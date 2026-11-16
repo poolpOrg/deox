@@ -83,7 +83,7 @@ Result[T, Error] // Error is the boxed interface (SPEC §7.1)
 
 ref T            // counted handle to an immutable object
 ref mut T        // counted handle to a mutable object (exclusivity flag)
-weak T           // non-owning; reads as Option[ref T]
+weak T           // non-owning handle on a ref T; weak mut T on a ref mut T
 chan T
 fn(int) -> bool  // function type
 
@@ -274,6 +274,27 @@ with db = pool.acquire()?, tx = db.begin()? {   // released in reverse order
     tx.commit()?                                // consumes tx: no rollback
 }                                               // early return: tx dropped, rolled back
 ```
+
+## 10b. Counted handles
+
+`ref x` moves `x` into a new counted box and yields a `ref T`; `ref mut x`
+yields a `ref mut T`. Fields and methods are reached through the handle
+directly; a `ref mut` may be assigned through. `weak h` makes a non-owning
+handle from a `ref`; `w.upgrade()` returns `Option[ref T]`, `None` once the
+object is gone.
+
+```
+let a = ref mut Node{ value: 1, next: None, prev: None }
+let b = ref mut Node{ value: 2, next: None, prev: Some(weak a) }
+a.next = Some(b.copy())                 // a and b now form a cycle
+match (weak a).upgrade() {
+    Some(n) => print(f"{n.value}")
+    None    => print("gone")
+}
+```
+
+Cycles through `ref mut` are collected by the runtime (SPEC §2.4);
+`runtime.collect_cycles()` runs a collection now.
 
 ## 11. Concurrency
 

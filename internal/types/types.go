@@ -121,8 +121,11 @@ type Ref struct {
 	Elem Type
 }
 
-// Weak is `weak T`.
-type Weak struct{ Elem Type }
+// Weak is `weak T` or `weak mut T`: a non-owning handle on a box.
+type Weak struct {
+	Mut  bool
+	Elem Type
+}
 
 // Chan is `chan T`.
 type Chan struct{ Elem Type }
@@ -389,7 +392,12 @@ func (t *Ref) String() string {
 	}
 	return "ref " + t.Elem.String()
 }
-func (t *Weak) String() string { return "weak " + t.Elem.String() }
+func (t *Weak) String() string {
+	if t.Mut {
+		return "weak mut " + t.Elem.String()
+	}
+	return "weak " + t.Elem.String()
+}
 func (t *Chan) String() string { return "chan " + t.Elem.String() }
 func (t *Ptr) String() string {
 	if t.Mut {
@@ -568,7 +576,7 @@ func Identical(a, b Type) bool {
 		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
 	case *Weak:
 		y, ok := b.(*Weak)
-		return ok && Identical(x.Elem, y.Elem)
+		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
 	case *Chan:
 		y, ok := b.(*Chan)
 		return ok && Identical(x.Elem, y.Elem)
@@ -678,7 +686,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ref:
 		return &Ref{Mut: x.Mut, Elem: Subst(x.Elem, m)}
 	case *Weak:
-		return &Weak{Elem: Subst(x.Elem, m)}
+		return &Weak{Mut: x.Mut, Elem: Subst(x.Elem, m)}
 	case *Chan:
 		return &Chan{Elem: Subst(x.Elem, m)}
 	case *Ptr:
@@ -817,7 +825,7 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 		return ok && a.Mut == p.Mut && Unify(p.Elem, a.Elem, binds)
 	case *Weak:
 		a, ok := actual.(*Weak)
-		return ok && Unify(p.Elem, a.Elem, binds)
+		return ok && a.Mut == p.Mut && Unify(p.Elem, a.Elem, binds)
 	case *Chan:
 		a, ok := actual.(*Chan)
 		return ok && Unify(p.Elem, a.Elem, binds)
@@ -1327,3 +1335,105 @@ func (s *Scope) Lookup(name string) Object {
 
 // Names returns every name declared directly in this scope.
 func (s *Scope) Names() map[string]Object { return s.names }
+
+// ---------------------------------------------------------------------------
+// Cycle capability (SPEC §2.4)
+
+// strongRefTargets collects the element types of every strong `ref mut`
+// reachable from t by value: through fields, payloads, tuples, arrays,
+// lists and maps, but not through another box, a weak handle, a channel,
+// a closure, or an interface. Only mutable boxes can close a cycle, since
+// an immutable one is complete before anything can point back at it.
+func strongRefTargets(t Type, out map[*Named]bool, seen map[Type]bool) {
+	if t == nil || seen[t] {
+		return
+	}
+	seen[t] = true
+	switch x := t.(type) {
+	case *Ref:
+		if !x.Mut {
+			return
+		}
+		if n, ok := x.Elem.(*Named); ok {
+			out[n.Origin()] = true
+		} else {
+			// A box of an unnamed type: look through it.
+			strongRefTargets(x.Elem, out, seen)
+		}
+	case *Tuple:
+		for _, e := range x.Elems {
+			strongRefTargets(e, out, seen)
+		}
+	case *Array:
+		strongRefTargets(x.Elem, out, seen)
+	case *Named:
+		switch u := x.Underlying().(type) {
+		case *Struct:
+			for _, f := range u.Fields {
+				strongRefTargets(f.Type, out, seen)
+			}
+		case *Enum:
+			for _, v := range u.Variants {
+				for _, f := range v.Fields {
+					strongRefTargets(f.Type, out, seen)
+				}
+			}
+		case *Opaque:
+			for _, a := range x.Args {
+				strongRefTargets(a, out, seen)
+			}
+		}
+	}
+}
+
+// CanCycle reports whether a value of type t can be part of a reference
+// cycle: some type reachable from t through strong mutable boxes reaches
+// itself again.
+func CanCycle(t Type) bool {
+	start := map[*Named]bool{}
+	strongRefTargets(t, start, map[Type]bool{})
+	// Explore the box graph from each starting target; a cycle exists if
+	// any node is reachable from itself.
+	visited := map[*Named]bool{}
+	var stack []*Named
+	for n := range start {
+		stack = append(stack, n)
+	}
+	reach := map[*Named]map[*Named]bool{}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if visited[n] {
+			continue
+		}
+		visited[n] = true
+		targets := map[*Named]bool{}
+		strongRefTargets(n, targets, map[Type]bool{})
+		reach[n] = targets
+		for m := range targets {
+			stack = append(stack, m)
+		}
+	}
+	// Floyd-Warshall-style closure is overkill; a DFS per node suffices.
+	for n := range visited {
+		if reaches(n, n, reach, map[*Named]bool{}) {
+			return true
+		}
+	}
+	return false
+}
+
+func reaches(from, to *Named, reach map[*Named]map[*Named]bool, seen map[*Named]bool) bool {
+	for m := range reach[from] {
+		if m == to {
+			return true
+		}
+		if !seen[m] {
+			seen[m] = true
+			if reaches(m, to, reach, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}

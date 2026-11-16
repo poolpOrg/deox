@@ -44,15 +44,22 @@ typedef struct { char _; } aj_unit;
 /* ------------------------------------------------------------------ */
 /* Counted object header                                               */
 
-enum { AJ_SHARED = 1u, AJ_IMMORTAL = 2u };
+enum {
+	AJ_SHARED = 1u,   /* counts are atomic: the object crossed a task */
+	AJ_IMMORTAL = 2u, /* a literal: never counted */
+	AJ_BUFFERED = 4u, /* in a task's cycle-root buffer */
+	AJ_DEAD = 8u,     /* strong count hit zero; memory kept for weak handles */
+	AJ_GRAY = 16u,    /* trial deletion colours */
+	AJ_WHITE = 32u
+};
 
 typedef struct aj_hdr {
 	int64_t count;
 	uint32_t flags;
-	uint32_t pad;
+	uint32_t weak; /* number of weak handles */
 } aj_hdr;
 
-static inline void aj_hdr_init(aj_hdr *h) { h->count = 1; h->flags = 0; h->pad = 0; }
+static inline void aj_hdr_init(aj_hdr *h) { h->count = 1; h->flags = 0; h->weak = 0; }
 
 static inline void aj_inc(aj_hdr *h) {
 	if (h->flags & AJ_IMMORTAL) return;
@@ -76,6 +83,39 @@ static inline void aj_share(aj_hdr *h) {
 	 * task at this point, and the crossing itself synchronises. */
 	h->flags |= AJ_SHARED;
 }
+
+/* ------------------------------------------------------------------ */
+/* Boxes: ref T, weak T, and the cycle collector (SPEC §2.4)            */
+
+/* A box whose type can take part in a reference cycle carries a
+ * descriptor right after its header; the collector finds children and
+ * frees values through it. */
+typedef struct aj_box_desc {
+	void (*drop)(aj_hdr *);         /* the value's full drop */
+	void (*drop_shallow)(aj_hdr *); /* everything but candidate children */
+	void (*trace)(aj_hdr *, void (*visit)(aj_hdr *, void *), void *ctx);
+} aj_box_desc;
+
+typedef struct aj_cbox {
+	aj_hdr hdr;
+	const aj_box_desc *desc;
+} aj_cbox;
+
+extern aj_size aj_live_boxes; /* boxes allocated and not yet dead */
+
+static inline void aj_box_alloc_note(void) { __atomic_fetch_add(&aj_live_boxes, 1, __ATOMIC_RELAXED); }
+/* Called once the strong count of a box has hit zero and its value has
+ * been dropped: frees the memory, or keeps it for weak handles. */
+void aj_box_dead(aj_hdr *h);
+/* Release a strong reference to a box that cannot be in a cycle. Returns
+ * true when the caller must drop the value and then call aj_box_dead. */
+static inline bool aj_box_dec(aj_hdr *h) { return aj_dec(h); }
+/* Release a strong reference to a cycle-candidate box. */
+void aj_cbox_release(aj_hdr *h);
+void aj_weak_inc(aj_hdr *h);
+void aj_weak_drop(aj_hdr *h);
+bool aj_weak_upgrade(aj_hdr *h); /* true and one more strong reference, or false */
+void aj_collect_cycles(void);
 
 /* ------------------------------------------------------------------ */
 /* Panics and checks                                                   */

@@ -241,9 +241,10 @@ type RefType struct {
 	Elem Type
 }
 
-// WeakType is `weak T`.
+// WeakType is `weak T` or `weak mut T`.
 type WeakType struct {
 	At   token.Pos
+	Mut  bool
 	Elem Type
 }
 
@@ -654,6 +655,24 @@ type ControlExpr struct {
 	Value Expr       // for return
 	Label string     // for break/continue
 }
+
+// RefExpr is `ref x` or `ref mut x`: moves x into a new counted box.
+type RefExpr struct {
+	At  token.Pos
+	Mut bool
+	X   Expr
+}
+
+// WeakExpr is `weak x`: a non-owning handle on the box x refers to.
+type WeakExpr struct {
+	At token.Pos
+	X  Expr
+}
+
+func (e *RefExpr) Pos() token.Pos  { return e.At }
+func (e *WeakExpr) Pos() token.Pos { return e.At }
+func (*RefExpr) exprNode()         {}
+func (*WeakExpr) exprNode()        {}
 
 // ChanExpr is `chan T` or `chan T(cap)` constructing a channel.
 type ChanExpr struct {

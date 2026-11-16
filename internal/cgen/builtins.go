@@ -96,6 +96,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Conn.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+	case "runtime..collect_cycles":
+		body = "aj_collect_cycles();"
+	case "runtime..live_boxes":
+		body = "return __atomic_load_n(&aj_live_boxes, __ATOMIC_RELAXED);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ aj_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.next":

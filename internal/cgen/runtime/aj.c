@@ -276,6 +276,10 @@ __asm__(
 enum { AJ_RUNNABLE, AJ_RUNNING, AJ_PARKED, AJ_FINISHED };
 
 struct aj_task {
+	/* Cycle-root buffer: candidate boxes whose count dropped without
+	 * reaching zero (SPEC §2.4). Per task, so no synchronisation. */
+	aj_hdr **roots;
+	aj_size nroots, croots, threshold;
 	aj_ctx ctx;
 	void *stack;
 	aj_size stack_size;
@@ -378,6 +382,8 @@ static void aj_stack_free(void *stack) {
 static void aj_task_entry(void) {
 	aj_task *t = aj_current();
 	t->fn(t->arg);
+	/* Whatever cycles the task left behind are its own to collect. */
+	if (t->nroots > 0) aj_collect_cycles();
 	t->state = AJ_FINISHED;
 	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
 	abort();
@@ -386,6 +392,7 @@ static void aj_task_entry(void) {
 static aj_task *aj_task_new(void (*fn)(void *), void *arg) {
 	aj_task *t = calloc(1, sizeof *t);
 	if (t == NULL) aj_panic_cstr("out of memory");
+	t->threshold = 64;
 	t->fn = fn;
 	t->arg = arg;
 	t->stack_size = aj_sched.stack_size;
@@ -449,6 +456,7 @@ static void aj_schedule(void) {
 				fflush(stdout);
 				exit(aj_exit_code);
 			}
+			free(t->roots);
 			aj_stack_free(t->stack);
 			free(t);
 			break;
@@ -1124,4 +1132,162 @@ aj_string aj_rt_local_addr(int fd) {
 	}
 	int n = snprintf(out, sizeof out, "%s:%d", host, port);
 	return aj_str_from(out, (aj_size)n);
+}
+
+/* ------------------------------------------------------------------ */
+/* Boxes and the cycle collector                                       */
+
+aj_size aj_live_boxes;
+
+void aj_box_dead(aj_hdr *h) {
+	__atomic_fetch_sub(&aj_live_boxes, 1, __ATOMIC_RELAXED);
+	__atomic_fetch_or(&h->flags, AJ_DEAD, __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&h->weak, __ATOMIC_SEQ_CST) == 0 && !(h->flags & AJ_BUFFERED)) free(h);
+}
+
+void aj_weak_inc(aj_hdr *h) { __atomic_fetch_add(&h->weak, 1, __ATOMIC_RELAXED); }
+
+void aj_weak_drop(aj_hdr *h) {
+	if (__atomic_sub_fetch(&h->weak, 1, __ATOMIC_SEQ_CST) == 0) {
+		uint32_t f = __atomic_load_n(&h->flags, __ATOMIC_SEQ_CST);
+		if ((f & AJ_DEAD) && !(f & AJ_BUFFERED)) free(h);
+	}
+}
+
+bool aj_weak_upgrade(aj_hdr *h) {
+	int64_t c = __atomic_load_n(&h->count, __ATOMIC_ACQUIRE);
+	for (;;) {
+		if (c <= 0) return false;
+		if (__atomic_compare_exchange_n(&h->count, &c, c + 1, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return true;
+	}
+}
+
+static inline const aj_box_desc *aj_desc(aj_hdr *h) { return ((aj_cbox *)h)->desc; }
+
+static void aj_roots_push(aj_task *t, aj_hdr *h) {
+	if (t->nroots == t->croots) {
+		t->croots = t->croots ? t->croots * 2 : 64;
+		t->roots = realloc(t->roots, sizeof(aj_hdr *) * t->croots);
+		if (t->roots == NULL) aj_panic_cstr("out of memory");
+	}
+	t->roots[t->nroots++] = h;
+}
+
+void aj_cbox_release(aj_hdr *h) {
+	if (aj_dec(h)) {
+		/* Gone for good: drop the value (which releases its children) and
+		 * free, unless the root buffer or a weak handle still names it. */
+		aj_desc(h)->drop(h);
+		aj_box_dead(h);
+		return;
+	}
+	/* Still referenced: it may now be only reachable from a cycle. */
+	if (h->flags & AJ_BUFFERED) return;
+	h->flags |= AJ_BUFFERED;
+	aj_task *t = aj_current();
+	aj_roots_push(t, h);
+	if (t->nroots > t->threshold) aj_collect_cycles();
+}
+
+/* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
+ * task's roots. Children are the candidate boxes directly reachable from
+ * a value; non-candidate references are ordinary resources of the value. */
+
+static void aj_mark_gray(aj_hdr *h);
+static void aj_mark_gray_child(aj_hdr *c, void *ctx) {
+	AJ_UNUSED(ctx);
+	c->count--;
+	aj_mark_gray(c);
+}
+static void aj_mark_gray(aj_hdr *h) {
+	if (h->flags & AJ_GRAY) return;
+	h->flags = (h->flags & ~AJ_WHITE) | AJ_GRAY;
+	aj_desc(h)->trace(h, aj_mark_gray_child, NULL);
+}
+
+static void aj_scan(aj_hdr *h);
+static void aj_scan_black(aj_hdr *h);
+static void aj_scan_black_child(aj_hdr *c, void *ctx) {
+	AJ_UNUSED(ctx);
+	c->count++;
+	if (c->flags & (AJ_GRAY | AJ_WHITE)) aj_scan_black(c);
+}
+static void aj_scan_black(aj_hdr *h) {
+	h->flags &= ~(AJ_GRAY | AJ_WHITE);
+	aj_desc(h)->trace(h, aj_scan_black_child, NULL);
+}
+static void aj_scan_child(aj_hdr *c, void *ctx) {
+	AJ_UNUSED(ctx);
+	aj_scan(c);
+}
+static void aj_scan(aj_hdr *h) {
+	if (!(h->flags & AJ_GRAY)) return;
+	if (h->count > 0) {
+		aj_scan_black(h);
+		return;
+	}
+	h->flags = (h->flags & ~AJ_GRAY) | AJ_WHITE;
+	aj_desc(h)->trace(h, aj_scan_child, NULL);
+}
+
+/* White nodes are gathered first and freed afterwards, so that no trace
+ * ever walks into memory a previous root already released. */
+static aj_hdr **aj_white;
+static aj_size aj_nwhite, aj_cwhite;
+
+static void aj_collect_white(aj_hdr *h);
+static void aj_collect_white_child(aj_hdr *c, void *ctx) {
+	AJ_UNUSED(ctx);
+	aj_collect_white(c);
+}
+static void aj_collect_white(aj_hdr *h) {
+	if (!(h->flags & AJ_WHITE) || (h->flags & AJ_BUFFERED)) return;
+	h->flags &= ~AJ_WHITE;
+	if (aj_nwhite == aj_cwhite) {
+		aj_cwhite = aj_cwhite ? aj_cwhite * 2 : 64;
+		aj_white = realloc(aj_white, sizeof(aj_hdr *) * aj_cwhite);
+		if (aj_white == NULL) aj_panic_cstr("out of memory");
+	}
+	aj_white[aj_nwhite++] = h;
+	aj_desc(h)->trace(h, aj_collect_white_child, NULL);
+}
+
+void aj_collect_cycles(void) {
+	aj_task *t = aj_current();
+	aj_size before = t->nroots;
+	aj_nwhite = 0;
+	/* Mark: drop dead entries, trial-delete from the live ones. */
+	aj_size k = 0;
+	for (aj_size i = 0; i < t->nroots; i++) {
+		aj_hdr *h = t->roots[i];
+		if ((h->flags & AJ_DEAD) || h->count <= 0) {
+			h->flags &= ~AJ_BUFFERED;
+			if ((h->flags & AJ_DEAD) && h->weak == 0) free(h);
+			continue;
+		}
+		t->roots[k++] = h;
+	}
+	t->nroots = k;
+	for (aj_size i = 0; i < t->nroots; i++) aj_mark_gray(t->roots[i]);
+	for (aj_size i = 0; i < t->nroots; i++) aj_scan(t->roots[i]);
+	for (aj_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~AJ_BUFFERED;
+	for (aj_size i = 0; i < t->nroots; i++) aj_collect_white(t->roots[i]);
+	/* Garbage: release what each value owns except its candidate children,
+	 * which are in this list themselves, then free. */
+	for (aj_size i = 0; i < aj_nwhite; i++) {
+		aj_hdr *h = aj_white[i];
+		aj_desc(h)->drop_shallow(h);
+		h->count = 0;
+		aj_box_dead(h);
+	}
+	aj_size freed = aj_nwhite;
+	aj_nwhite = 0;
+	t->nroots = 0;
+	/* Adapt: a collection that found little raises the bar, one that
+	 * found much lowers it. */
+	if (freed * 4 < before) {
+		if (t->threshold < (1u << 20)) t->threshold *= 2;
+	} else if (t->threshold > 64) {
+		t->threshold /= 2;
+	}
 }

@@ -1027,6 +1027,23 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 		return ""
 	case *ast.FuncLit:
 		return g.genClosure(x, consume)
+	case *ast.RefExpr:
+		rt := g.typeOf(x).(*types.Ref)
+		box := g.boxName(rt.Elem)
+		val := g.genExpr(x.X, true)
+		b := g.tmp("bx")
+		g.w("%s *%s = malloc(sizeof *%s); aj_hdr_init(&%s->hdr); aj_box_alloc_note();", box, b, b, b)
+		if types.CanCycle(rt.Elem) {
+			g.w("%s->desc = &%s;", b, g.boxDesc(rt.Elem))
+		}
+		g.w("%s->val = %s;", b, val)
+		return g.resultTemp(b, rt, consume)
+	case *ast.WeakExpr:
+		wt := g.typeOf(x)
+		src := g.genExpr(x.X, false)
+		w := g.tmp("wk")
+		g.w("%s %s = %s; aj_weak_inc(&%s->hdr);", g.cType(wt), w, src, w)
+		return g.resultTemp(w, wt, consume)
 	}
 	g.unsupported(fmt.Sprintf("expression at %s", e.Pos()))
 	return "0"
@@ -1663,6 +1680,12 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		default:
 			return fmt.Sprintf("(%s).len", recv)
 		}
+	case "upgrade":
+		optT := g.typeOf(x)
+		src := g.genExpr(ci.Recv, false)
+		o := g.tmp("o")
+		g.w("%s %s; { %s w_ = %s; if (aj_weak_upgrade(&w_->hdr)) { %s.tag = 0; %s.u.Some._0 = w_; } else { %s.tag = 1; } }", g.cType(optT), o, g.cType(recvT), src, o, o, o)
+		return g.resultTemp(o, optT, consume)
 	case "copy":
 		if isTrivial(recvT) {
 			return g.genExpr(ci.Recv, false)

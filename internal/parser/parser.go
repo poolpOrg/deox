@@ -566,7 +566,8 @@ func (p *Parser) parseType() ast.Type {
 		return &ast.RefType{At: pos, Mut: mut, Elem: p.parseType()}
 	case token.WEAK:
 		p.next()
-		return &ast.WeakType{At: pos, Elem: p.parseType()}
+		mut := p.got(token.MUT)
+		return &ast.WeakType{At: pos, Mut: mut, Elem: p.parseType()}
 	case token.CHAN:
 		p.next()
 		return &ast.ChanType{At: pos, Elem: p.parseType()}
@@ -912,7 +913,7 @@ func (p *Parser) startsExpr() bool {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.FSTRING,
 		token.RUNE, token.TRUE, token.FALSE, token.NIL, token.LPAREN, token.LBRACK,
 		token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.LARROW,
-		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE:
+		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK:
 		return true
 	}
 	return false
@@ -925,6 +926,13 @@ func (p *Parser) parseUnary() ast.Expr {
 		op := p.tok.Kind
 		p.next()
 		return &ast.UnaryExpr{At: pos, Op: op, X: p.parseUnary()}
+	case token.REF:
+		p.next()
+		mut := p.got(token.MUT)
+		return &ast.RefExpr{At: pos, Mut: mut, X: p.parseUnary()}
+	case token.WEAK:
+		p.next()
+		return &ast.WeakExpr{At: pos, X: p.parseUnary()}
 	case token.DOTDOT, token.DOTDOTEQ:
 		// A range with no lower bound, as in xs[..n].
 		inclusive := p.is(token.DOTDOTEQ)

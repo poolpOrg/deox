@@ -394,6 +394,28 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		return c.controlExpr(e)
 	case *ast.ChanExpr:
 		return c.chanExpr(e)
+	case *ast.RefExpr:
+		x := c.valueExpr(e.X, nil, "ref")
+		if x.mode == invalid {
+			return x
+		}
+		t := c.assignTo(x, nil, "ref", x.pos)
+		c.consume(x, "box with ref")
+		if x.borrowed && !types.IsTrivial(t) {
+			return c.invalidOp(e.At)
+		}
+		return &operand{mode: value, typ: &types.Ref{Mut: e.Mut, Elem: t}, pos: e.At}
+	case *ast.WeakExpr:
+		x := c.valueExpr(e.X, nil, "weak")
+		if x.mode == invalid {
+			return x
+		}
+		r, ok := x.typ.(*types.Ref)
+		if !ok {
+			c.errorf(e.At, "weak needs a ref, not %s", x.typ)
+			return c.invalidOp(e.At)
+		}
+		return &operand{mode: value, typ: &types.Weak{Mut: r.Mut, Elem: r.Elem}, pos: e.At}
 	case *ast.TypeExpr:
 		return &operand{mode: typexpr, typ: c.typeOf(e.T, c.fn.scope), pos: e.Pos()}
 	}
@@ -876,6 +898,10 @@ func (c *Checker) builtinMethod(t types.Type, name string) string {
 	switch name {
 	case "copy":
 		return "copy"
+	case "upgrade":
+		if _, ok := t.(*types.Weak); ok {
+			return "upgrade"
+		}
 	case "len":
 		switch u := types.Underlying(t).(type) {
 		case *types.Basic:
@@ -1285,6 +1311,9 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 			c.checkNotMoved(recv.v, recv.pos)
 		}
 		return &operand{mode: value, typ: recv.typ, pos: e.At}
+	case "upgrade":
+		w := recv.typ.(*types.Weak)
+		return &operand{mode: value, typ: c.optionType.Instantiate([]types.Type{&types.Ref{Mut: w.Mut, Elem: w.Elem}}), pos: e.At}
 	}
 	return c.invalidOp(e.At)
 }

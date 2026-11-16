@@ -124,6 +124,14 @@ shrinks after one that freed a lot. An explicit call collects at a known
 quiet point, and a per-program switch disables the collector entirely for
 code that has made every back-pointer weak.
 
+Implementation status: in. A box whose type can reach itself through
+strong handles carries a descriptor (full drop, shallow drop, trace); when
+its count drops without reaching zero it enters the task's root buffer,
+and trial deletion runs over that buffer at an adaptive threshold, on an
+explicit `runtime.collect_cycles()`, and when the task ends. Weak handles
+keep only the memory: a box whose strong count hit zero is dead, its
+value already dropped, and `upgrade()` on it yields `None`.
+
 **The collector is per task, and a shareable type may not be
 cycle-capable.** A type that can cross a task boundary (§6.3) and could form
 a cycle is a compile error until a `weak` field breaks the cycle.
@@ -869,8 +877,8 @@ signatures and C-layout types at the boundary.
   regular files are plain blocking calls (they are always ready to the
   poller anyway), stacks have a guard page instead of prologue checks,
   the run queue is one shared queue rather than per-worker queues with
-  stealing, panics abort without unwinding, there is no cycle collector,
-  and a count goes atomic per object when it first crosses a task.
+  stealing, panics abort without unwinding, and a count goes atomic per
+  object when it first crosses a task.
 - **Platforms exercised**: macOS arm64 natively; Linux arm64 and Linux
   amd64 in Docker (`scripts/linux-test.sh`), which covers the epoll poller
   and both context switches. OpenBSD is a target and has not been built

@@ -580,7 +580,7 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.RefType:
 		return &types.Ref{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.WeakType:
-		return &types.Weak{Elem: c.typeOf(t.Elem, scope)}
+		return &types.Weak{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.ChanType:
 		return &types.Chan{Elem: c.typeOf(t.Elem, scope)}
 	case *ast.PtrType:

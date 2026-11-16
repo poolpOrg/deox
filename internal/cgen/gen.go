@@ -63,6 +63,7 @@ type Gen struct {
 	errs    []string
 	globals map[*types.Var]*cvar
 	initFn  string // the globals initialiser, "" when there are none
+	shallow bool   // emitting a shallow drop: skip candidate children
 
 	optionType *types.Named
 	resultType *types.Named
@@ -302,6 +303,8 @@ func (g *Gen) cType(t types.Type) string {
 		return "aj_chan *"
 	case *types.Ref:
 		return g.boxName(x.Elem) + " *"
+	case *types.Weak:
+		return g.boxName(x.Elem) + " *"
 	case *types.Ptr:
 		return g.cType(x.Elem) + " *"
 	case *types.TypeParam:
@@ -451,8 +454,128 @@ func (g *Gen) boxName(elem types.Type) string {
 	name := g.uniqueName("ajt_box_" + g.mangle(elem))
 	g.typeNames[key] = name
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
-	fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; %s val; };\n", name, g.cType(elem))
+	if types.CanCycle(elem) {
+		// A cycle candidate: the descriptor follows the header (aj_cbox).
+		fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; const aj_box_desc *desc; %s val; };\n", name, g.cType(elem))
+	} else {
+		fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; %s val; };\n", name, g.cType(elem))
+	}
 	return name
+}
+
+// boxDesc returns the descriptor of a candidate box type, emitting the
+// drop, shallow drop, and trace functions it points at.
+func (g *Gen) boxDesc(elem types.Type) string {
+	key := "desc:" + g.typeKey(elem)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("ajd_" + g.mangle(elem))
+	g.helpers[key] = name
+	box := g.boxName(elem)
+	fmt.Fprintf(&g.protos, "static const aj_box_desc %s;\n", name)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static void %s_drop(aj_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.dropStmt(elem, "b->val"))
+	fmt.Fprintf(&sb, "static void %s_shallow(aj_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.shallowDropStmt(elem, "b->val"))
+	fmt.Fprintf(&sb, "static void %s_trace(aj_hdr *h, void (*visit)(aj_hdr *, void *), void *ctx) { %s *b = (%s *)h; %s(&b->val, visit, ctx); }\n", name, box, box, g.traceFn(elem))
+	fmt.Fprintf(&sb, "static const aj_box_desc %s = { %s_drop, %s_shallow, %s_trace };\n\n", name, name, name, name)
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// traceFn returns a function visiting every candidate box directly
+// reachable from a value of type t.
+func (g *Gen) traceFn(t types.Type) string {
+	key := "trace:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("ajh_trace_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	fmt.Fprintf(&g.protos, "static void %s(%s *v, void (*visit)(aj_hdr *, void *), void *ctx);\n", name, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static void %s(%s *v, void (*visit)(aj_hdr *, void *), void *ctx) {\n\t(void)visit; (void)ctx;\n", name, ct)
+	g.traceBody(&sb, t, "(*v)")
+	sb.WriteString("}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
+	switch x := t.(type) {
+	case *types.Ref:
+		if types.CanCycle(x.Elem) {
+			fmt.Fprintf(sb, "\tvisit(&%s->hdr, ctx);\n", path)
+		}
+	case *types.Tuple:
+		for i, e := range x.Elems {
+			g.traceBody(sb, e, fmt.Sprintf("%s._%d", path, i))
+		}
+	case *types.Array:
+		if types.CanCycle(x.Elem) {
+			fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %d; i++) %s(&%s.a[i], visit, ctx);\n", x.Len, g.traceFn(x.Elem), path)
+		}
+	case *types.Named:
+		switch u := x.Underlying().(type) {
+		case *types.Struct:
+			for _, f := range u.Fields {
+				g.traceBody(sb, f.Type, path+"."+sanitize(f.Name))
+			}
+		case *types.Enum:
+			sb.WriteString("\tswitch (" + path + ".tag) {\n")
+			for _, v := range u.Variants {
+				if len(v.Fields) == 0 {
+					continue
+				}
+				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
+				for i, f := range v.Fields {
+					g.traceBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(v.Name), fieldName(f, i)))
+				}
+				sb.WriteString("\t\tbreak;\n")
+			}
+			sb.WriteString("\tdefault: break;\n\t}\n")
+		case *types.Opaque:
+			switch x.Obj.Name() {
+			case "List":
+				if types.CanCycle(x.Args[0]) {
+					fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.len; i++) %s(&%s.items[i], visit, ctx);\n", path, g.traceFn(x.Args[0]), path)
+				}
+			case "Map":
+				if types.CanCycle(x.Args[0]) || types.CanCycle(x.Args[1]) {
+					fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.ents[i].used) { %s(&%s.ents[i].key, visit, ctx); %s(&%s.ents[i].val, visit, ctx); } }\n",
+						path, path, g.traceFn(x.Args[0]), path, g.traceFn(x.Args[1]), path)
+				}
+			}
+		}
+	}
+}
+
+// shallowDropStmt drops everything a value owns except its candidate
+// children, for the collector's white pass.
+func (g *Gen) shallowDropStmt(t types.Type, lvalue string) string {
+	if isTrivial(t) {
+		return ""
+	}
+	if !types.CanCycle(t) {
+		return g.dropStmt(t, lvalue)
+	}
+	key := "shallow:" + g.typeKey(t)
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("ajh_dropshallow_" + g.mangle(t))
+		g.helpers[key] = name
+		ct := g.cType(t)
+		fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "static void %s(%s *v) {\n", name, ct)
+		g.shallow = true
+		g.dropBody(&sb, t, "(*v)")
+		g.shallow = false
+		sb.WriteString("}\n\n")
+		g.funcs.WriteString(sb.String())
+	}
+	return fmt.Sprintf("%s(&%s);", name, lvalue)
 }
 
 func (g *Gen) resultCType(sig *types.Signature) string {
@@ -513,9 +636,15 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Signature:
 		fmt.Fprintf(sb, "\tif (%s.drop) %s.drop(%s.env);\n", path, path, path)
 	case *types.Ref:
-		box := g.boxName(x.Elem)
-		fmt.Fprintf(sb, "\tif (aj_dec(&%s->hdr)) { %s free(%s); }\n", path, g.dropStmt(x.Elem, path+"->val"), path)
-		_ = box
+		if types.CanCycle(x.Elem) {
+			if !g.shallow {
+				fmt.Fprintf(sb, "\taj_cbox_release(&%s->hdr);\n", path)
+			}
+			return
+		}
+		fmt.Fprintf(sb, "\tif (aj_box_dec(&%s->hdr)) { %s aj_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), path)
+	case *types.Weak:
+		fmt.Fprintf(sb, "\taj_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:
 	case *types.Named:
 		switch u := x.Underlying().(type) {
@@ -558,8 +687,15 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	}
 }
 
-// dropStmt returns a statement dropping the lvalue, or "".
+// dropStmt returns a statement dropping the lvalue, or "". While a
+// shallow drop is being emitted, nested values are dropped shallowly too.
 func (g *Gen) dropStmt(t types.Type, lvalue string) string {
+	if g.shallow && types.CanCycle(t) && !isTrivial(t) {
+		g.shallow = false
+		stmt := g.shallowDropStmt(t, lvalue)
+		g.shallow = true
+		return stmt
+	}
 	fn := g.dropFn(t)
 	if fn == "" {
 		return ""
@@ -610,6 +746,8 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		fmt.Fprintf(sb, "\t%s = aj_chan_copy(%s);\n", dst, src)
 	case *types.Ref:
 		fmt.Fprintf(sb, "\taj_inc(&%s->hdr);\n", src)
+	case *types.Weak:
+		fmt.Fprintf(sb, "\taj_weak_inc(&%s->hdr);\n", src)
 	case *types.Named:
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
