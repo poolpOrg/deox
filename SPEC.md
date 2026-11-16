@@ -107,6 +107,25 @@ layers:
 
 Model: Nim ORC for the collector, Swift for `weak`.
 
+**Trigger.** The collector is synchronous trial deletion. A cycle-capable
+object whose count drops but not to zero is a possible cycle root and enters
+a root buffer if not already there. Collection runs when the buffer exceeds
+a threshold, traces only from those roots and only through cycle-capable
+objects, so its cost is bounded by the candidate subgraph, never the heap.
+The threshold adapts: it doubles after a collection that freed little and
+shrinks after one that freed a lot. An explicit call collects at a known
+quiet point, and a per-program switch disables the collector entirely for
+code that has made every back-pointer weak.
+
+**The collector is per task, and a shareable type may not be
+cycle-capable.** A type that can cross a task boundary (§6.3) and could form
+a cycle is a compile error until a `weak` field breaks the cycle.
+Non-shareable cyclic objects belong to one task and are collected by that
+task, synchronously, with no synchronisation. Shareable objects are acyclic
+by construction and never traced. There is no background collector thread,
+no idle trigger, and no stop-the-world anywhere in the runtime; that is a
+rule, not an optimisation.
+
 ### 2.5 Nullability
 
 There is no null. A value that may be absent has type `Option<T>` and must be
@@ -463,11 +482,30 @@ Lightweight tasks in the goroutine sense: cheap to spawn, multiplexed over OS
 threads, blocking on channels and I/O without holding a thread.
 
 Tasks are **stackful**. Each task gets a fixed region of reserved virtual
-address space (on the order of 256 KiB to 1 MiB) with pages committed by the OS
-on first touch and a guard page at the bottom. On 64-bit this is effectively
-free: ten thousand tasks reserve gigabytes of address space and use a few
-megabytes of real memory. Stacks are never moved or grown by copying, which is
-what a tracing collector would be needed for.
+address space with pages committed by the OS on first touch. On 64-bit this
+is effectively free: ten thousand tasks reserve gigabytes of address space
+and use a few megabytes of real memory. Stacks are never moved or grown by
+copying, which is what a tracing collector would be needed for.
+
+- **Default reservation is 256 KiB per task**, with a per-spawn override and
+  a program-wide default. The main task runs on the OS main thread's stack.
+  Freed stacks are pooled and their pages released to the OS when the pool
+  is idle. OpenBSD accounts anonymous mappings against the data-size limit,
+  so a server holding a hundred thousand tasks there raises the limit or
+  lowers the default; Linux and macOS overcommit and do not care.
+- **Overflow is caught by a prologue check, not a guard page.** One compare
+  and branch per call against the task's stack limit, as Go does. A guard
+  page splits a mapping and Linux caps a process at about sixty-five
+  thousand mappings, so a hundred thousand guarded stacks cannot exist.
+  Without guard pages, stacks come from large slabs in a handful of
+  mappings, and overflow is a clean panic with a message rather than a
+  segmentation fault.
+- **Foreign calls run on the OS thread's own stack.** C code has no prologue
+  checks and may use arbitrary stack, so the runtime switches to the
+  thread's system stack for the duration of a foreign call and back
+  afterwards, at a cost of a few nanoseconds. This is also what makes "a
+  panic never unwinds into a foreign frame" (§7.6) mechanically obvious:
+  there is a stack boundary there.
 
 Consequences: a task can call C and block in it, recursion works, debuggers
 show an ordinary backtrace, and there are no coloured functions. Stackless
@@ -500,10 +538,20 @@ crosses. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
-### 6.4 Channels
+### 6.4 Channels and select
 
 Typed, optionally buffered, with the usual send/receive/close and a `select`
 over several. Sending moves. There is no way to send a borrow.
+
+**Select picks uniformly at random among the ready cases**, as in Go, with a
+non-blocking form that falls through when nothing is ready. First-ready in
+source order is deterministic and starves whatever is written last under
+load; starvation bugs are worse than nondeterminism. The runtime's random
+source is seedable, so a test that needs reproducible select behaviour can
+have it.
+
+Closing is done by the sending side. Receiving from a closed channel yields
+an absence rather than a value. Sending on a closed channel panics.
 
 ## 7. Errors and failure
 
@@ -704,8 +752,10 @@ Calling C is a first-class, zero-marshalling operation:
 - A foreign function is declared with its C signature and called directly.
 - A struct marked as C-layout has exactly the layout the platform C ABI gives
   it, so it can be passed to and received from C by pointer or by value.
-- Callbacks into aljunalang from C are supported on a task's own stack, which
-  stackful tasks make trivial.
+- Foreign calls run on the OS thread's system stack, not the task's (§6.1).
+  A callback from C into aljunalang runs on that system stack with a
+  borrowed task context, as Go does; the mechanics belong to the runtime
+  design, not this document.
 - Foreign calls are `unsafe`; the caller is responsible for the contract.
 
 Memory allocated by C stays C's: there is no collector that needs to know
@@ -755,14 +805,10 @@ signatures and C-layout types at the boundary.
 
 ## 11. Open questions
 
-Settled above: memory model, borrow rules, cycles, task stacks, scheduler,
-sharing rules, strong typing, generics, numerics, strings, errors and their
-composition, packages and modules, FFI stance, bootstrap plan.
+Every inner-workings question raised so far is settled. Two things remain:
 
-Still open, roughly in the order they need answering:
-
-1. Cycle collector trigger policy: allocation volume, explicit call, idle
-   time, or a mix.
-2. Task stack size default and whether it is per-spawn configurable.
-3. Which `select` semantics: Go's random fair choice, or priority order.
-4. All syntax.
+1. **All syntax.** Deliberately deferred until the semantics above were
+   fixed; next.
+2. **Flagged for revisiting once there is code to judge against:** methods
+   on foreign types (§3.1), one module version per build (§8.3), the 256 KiB
+   stack default on OpenBSD (§6.1).
