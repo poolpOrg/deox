@@ -221,6 +221,10 @@ typedef struct aj_list_raw {
 
 void aj_list_grow(aj_list_raw *l, aj_size elem_size);
 
+/* Stable merge sort over fixed-size elements; less decides the order. */
+void aj_sort(void *items, aj_size n, aj_size elem_size,
+	bool (*less)(void *ctx, const void *a, const void *b), void *ctx);
+
 /* ------------------------------------------------------------------ */
 /* Tasks and the scheduler (SPEC §6.1, §6.2)                           */
 /*                                                                     */

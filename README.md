@@ -27,9 +27,10 @@ The word counter and the three checker test programs (`internal/checker/
 testdata/ok`) compile to native binaries and run; the word counter beats
 Rust on the benchmark (`bench/RESULTS.md`). The backend covers structs,
 enums, generics, interfaces as values, closures as values, channels,
-spawn, select, with, defer, `?` with lifting and boxing, and `wrap`.
-Not yet: `List.sort`, `List.map`, `Map`, package-level variables, and
-equality on structs. `aljuna check` resolves names and types,
+spawn, select, with, defer, `?` with lifting and boxing, `wrap`, `List`
+with `sort` and `map`, `Map`, equality on any equatable type, and
+package-level values. The compiled test programs run leak-free under
+macOS `leaks`. `aljuna check` resolves names and types,
 infers generics, checks interface satisfaction, and enforces the ownership
 rules of SPEC §2. `aljuna build` monomorphises, emits C with drop flags for
 ownership, and calls the system C compiler.

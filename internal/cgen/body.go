@@ -298,6 +298,9 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		v, _ := g.info.Uses[id].(*types.Var)
 		cv := g.fn.vars[v]
 		if cv == nil {
+			cv = g.globals[v]
+		}
+		if cv == nil {
 			g.unsupported("assignment to " + id.Name)
 			return
 		}
@@ -878,7 +881,10 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		v, _ := g.info.Uses[x].(*types.Var)
 		cv := g.fn.vars[v]
 		if cv == nil {
-			g.unsupported("package-level variable " + x.Name)
+			cv = g.globals[v]
+		}
+		if cv == nil {
+			g.unsupported("variable " + x.Name)
 			return x.Name
 		}
 		if cv.ptr {
@@ -1046,7 +1052,10 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 	case *types.Var:
 		cv := g.fn.vars[o]
 		if cv == nil {
-			g.unsupported("package-level variable " + x.Name)
+			cv = g.globals[o]
+		}
+		if cv == nil {
+			g.unsupported("variable " + x.Name)
 			return x.Name
 		}
 		if consume && cv.owned {
@@ -1321,7 +1330,17 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 			return fmt.Sprintf("(aj_str_cmp(%s, %s) %s 0)", a, b, x.Op)
 		}
 		if _, ok := types.Underlying(ot).(*types.Basic); !ok {
-			g.unsupported("comparing values of type " + ot.String())
+			if x.Op != token.EQL && x.Op != token.NEQ {
+				g.unsupported("ordering values of type " + ot.String())
+				return "false"
+			}
+			la, lb := g.tmp("ea"), g.tmp("eb")
+			g.w("%s %s = %s; %s %s = %s;", g.cType(ot), la, a, g.cType(ot), lb, b)
+			eq := fmt.Sprintf("%s(&%s, &%s)", g.eqFn(ot), la, lb)
+			if x.Op == token.NEQ {
+				return "(!" + eq + ")"
+			}
+			return eq
 		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	case token.AND, token.OR, token.XOR:

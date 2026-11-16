@@ -59,8 +59,10 @@ type Gen struct {
 	tmpN     int
 	thunkN   int
 
-	fn   *fnState
-	errs []string
+	fn      *fnState
+	errs    []string
+	globals map[*types.Var]*cvar
+	initFn  string // the globals initialiser, "" when there are none
 
 	optionType *types.Named
 	resultType *types.Named
@@ -81,7 +83,7 @@ func Generate(info *checker.Info) (string, error) {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
 		typeActive: map[string]bool{}, helpers: map[string]string{},
-		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}}
+		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{}}
 	for _, p := range info.Packages {
 		if p.IsMain {
 			g.main = p
@@ -127,6 +129,7 @@ func Generate(info *checker.Info) (string, error) {
 	if mainFn == nil {
 		return "", &Error{"no main function"}
 	}
+	g.emitGlobals()
 	for len(g.fnQueue) > 0 {
 		inst := g.fnQueue[0]
 		g.fnQueue = g.fnQueue[1:]
@@ -423,6 +426,11 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 	switch n.Obj.Name() {
 	case "List":
 		return fmt.Sprintf("struct %s { %s *items; aj_size len; aj_size cap; };\n", name, g.cType(n.Args[0]))
+	case "Map":
+		// Open addressing with linear probing; cap is a power of two.
+		ent := name + "_ent"
+		return fmt.Sprintf("typedef struct %s { uint8_t used; %s key; %s val; } %s;\nstruct %s { %s *ents; aj_size len; aj_size cap; };\n",
+			ent, g.cType(n.Args[0]), g.cType(n.Args[1]), ent, name, ent)
 	case "strbuf":
 		return fmt.Sprintf("struct %s { aj_sb sb; };\n", name)
 	case "File", "Listener", "Conn":
@@ -534,6 +542,9 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			switch x.Obj.Name() {
 			case "List":
 				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.len; i++) { %s }\n\tfree(%s.items);\n", path, g.dropStmt(x.Args[0], path+".items[i]"), path)
+			case "Map":
+				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.ents[i].used) { %s %s } }\n\tfree(%s.ents);\n",
+					path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path)
 			case "strbuf":
 				fmt.Fprintf(sb, "\taj_sb_drop(&%s.sb);\n", path)
 			case "File", "Listener", "Conn":
@@ -627,6 +638,11 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				et := g.cType(x.Args[0])
 				fmt.Fprintf(sb, "\t%s.items = malloc(sizeof(%s) * (%s.len ? %s.len : 1));\n\t%s.cap = %s.len;\n", dst, et, src, src, dst, src)
 				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.len; i++) { %s.items[i] = %s(&%s.items[i]); }\n", src, dst, g.copyFn(x.Args[0]), src)
+			case "Map":
+				et := g.cType(x) + "_ent"
+				fmt.Fprintf(sb, "\t%s.ents = calloc(%s.cap ? %s.cap : 1, sizeof(%s));\n", dst, src, src, et)
+				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.ents[i].used) { %s.ents[i].used = 1; %s.ents[i].key = %s(&%s.ents[i].key); %s.ents[i].val = %s(&%s.ents[i].val); } }\n",
+					src, src, dst, dst, g.copyFn(x.Args[0]), src, dst, g.copyFn(x.Args[1]), src)
 			case "strbuf":
 				fmt.Fprintf(sb, "\t%s.sb = aj_sb_copy(&%s.sb);\n", dst, src)
 			case "Fields":
@@ -708,6 +724,18 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			case "List":
 				if fn := g.shareFn(x.Args[0]); fn != "" {
 					fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.len; i++) %s(&%s.items[i]);\n", path, fn, path)
+				}
+			case "Map":
+				kf, vf := g.shareFn(x.Args[0]), g.shareFn(x.Args[1])
+				if kf != "" || vf != "" {
+					fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.ents[i].used) {", path, path)
+					if kf != "" {
+						fmt.Fprintf(sb, " %s(&%s.ents[i].key);", kf, path)
+					}
+					if vf != "" {
+						fmt.Fprintf(sb, " %s(&%s.ents[i].val);", vf, path)
+					}
+					sb.WriteString(" } }\n")
 				}
 			case "Fields":
 				fmt.Fprintf(sb, "\taj_str_share(%s.s);\n", path)
@@ -881,6 +909,9 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) {
 func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 	inst := g.fnInsts[g.instKey(mainFn, nil)]
 	out.WriteString("\nstatic void aj_main_task(void *arg) {\n\t(void)arg;\n")
+	if g.initFn != "" {
+		fmt.Fprintf(out, "\t%s();\n", g.initFn)
+	}
 	if mainFn.Sig.Result == nil {
 		fmt.Fprintf(out, "\t%s();\n}\n", inst.name)
 	} else {
@@ -896,4 +927,209 @@ func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 		out.WriteString("\t\taj_exit_code = 1;\n\t}\n}\n")
 	}
 	out.WriteString("\nint main(int argc, char **argv) {\n\taj_init(argc, argv);\n\taj_run(aj_main_task, NULL);\n}\n")
+}
+
+// ---------------------------------------------------------------------------
+// Equality and hashing
+
+// eqFn returns a function `bool f(const T *a, const T *b)` for a type the
+// checker found equatable.
+func (g *Gen) eqFn(t types.Type) string {
+	key := "eq:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("ajh_eq_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	fmt.Fprintf(&g.protos, "static bool %s(const %s *a, const %s *b);\n", name, ct, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static bool %s(const %s *a, const %s *b) {\n", name, ct, ct)
+	sb.WriteString("\treturn " + g.eqExpr(t, "(*a)", "(*b)") + ";\n}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// eqExpr returns a C expression comparing two lvalues of type t.
+func (g *Gen) eqExpr(t types.Type, a, b string) string {
+	switch x := t.(type) {
+	case *types.Basic:
+		if x.Kind == types.String || x.Kind == types.Bytes {
+			return fmt.Sprintf("aj_str_eq(%s, %s)", a, b)
+		}
+		return fmt.Sprintf("(%s == %s)", a, b)
+	case *types.Ptr:
+		return fmt.Sprintf("(%s == %s)", a, b)
+	case *types.Tuple:
+		if len(x.Elems) == 0 {
+			return "true"
+		}
+		var parts []string
+		for i, e := range x.Elems {
+			parts = append(parts, g.eqExpr(e, fmt.Sprintf("%s._%d", a, i), fmt.Sprintf("%s._%d", b, i)))
+		}
+		return "(" + strings.Join(parts, " && ") + ")"
+	case *types.Array:
+		return fmt.Sprintf("({ bool r_ = true; for (aj_size i_ = 0; i_ < %d && r_; i_++) r_ = %s; r_; })", x.Len, g.eqExpr(x.Elem, a+".a[i_]", b+".a[i_]"))
+	case *types.Named:
+		if f := x.Method("equals"); f != nil {
+			inst := g.methodInstance(x, "equals", f, nil)
+			return fmt.Sprintf("%s(%s, %s)", inst.name, a, b)
+		}
+		switch u := x.Underlying().(type) {
+		case *types.Struct:
+			if len(u.Fields) == 0 {
+				return "true"
+			}
+			var parts []string
+			for _, f := range u.Fields {
+				parts = append(parts, g.eqExpr(f.Type, a+"."+sanitize(f.Name), b+"."+sanitize(f.Name)))
+			}
+			return "(" + strings.Join(parts, " && ") + ")"
+		case *types.Enum:
+			var sb strings.Builder
+			fmt.Fprintf(&sb, "({ bool r_ = %s.tag == %s.tag; if (r_) switch (%s.tag) {", a, b, a)
+			for _, v := range u.Variants {
+				if len(v.Fields) == 0 {
+					continue
+				}
+				fmt.Fprintf(&sb, " case %d:", v.Index)
+				for i, f := range v.Fields {
+					p := fmt.Sprintf(".u.%s.%s", sanitize(v.Name), fieldName(f, i))
+					fmt.Fprintf(&sb, " r_ = r_ && %s;", g.eqExpr(f.Type, a+p, b+p))
+				}
+				sb.WriteString(" break;")
+			}
+			sb.WriteString(" default: break; } r_; })")
+			return sb.String()
+		case *types.Basic:
+			return g.eqExpr(u, a+".v", b+".v")
+		}
+	}
+	g.unsupported("comparing values of type " + t.String())
+	return "false"
+}
+
+// hashFn returns a function `uint64_t f(const T *v)`.
+func (g *Gen) hashFn(t types.Type) string {
+	key := "hash:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("ajh_hash_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	fmt.Fprintf(&g.protos, "static uint64_t %s(const %s *v);\n", name, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static uint64_t %s(const %s *v) {\n\tuint64_t h = 1469598103934665603ULL;\n", name, ct)
+	g.hashBody(&sb, t, "(*v)")
+	sb.WriteString("\treturn h;\n}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// hashBody mixes the lvalue path into h (FNV-1a over the value's bytes,
+// field by field).
+func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
+	mix := func(expr string) {
+		fmt.Fprintf(sb, "\t{ uint64_t x_ = (uint64_t)(%s); for (int i_ = 0; i_ < 8; i_++) { h ^= (x_ >> (i_ * 8)) & 0xff; h *= 1099511628211ULL; } }\n", expr)
+	}
+	switch x := t.(type) {
+	case *types.Basic:
+		switch {
+		case x.Kind == types.String || x.Kind == types.Bytes:
+			fmt.Fprintf(sb, "\t{ const char *d_ = aj_str_data(%s); for (aj_size i_ = 0; i_ < %s.len; i_++) { h ^= (uint8_t)d_[i_]; h *= 1099511628211ULL; } }\n", path, path)
+		case x.IsFloat():
+			fmt.Fprintf(sb, "\t{ double f_ = (double)%s; uint64_t b_; memcpy(&b_, &f_, 8); %s }\n", path, "h ^= b_; h *= 1099511628211ULL;")
+		default:
+			mix(path)
+		}
+	case *types.Ptr:
+		mix("(uintptr_t)" + path)
+	case *types.Tuple:
+		for i, e := range x.Elems {
+			g.hashBody(sb, e, fmt.Sprintf("%s._%d", path, i))
+		}
+	case *types.Array:
+		fmt.Fprintf(sb, "\tfor (aj_size j_ = 0; j_ < %d; j_++) {\n", x.Len)
+		g.hashBody(sb, x.Elem, path+".a[j_]")
+		sb.WriteString("\t}\n")
+	case *types.Named:
+		if f := x.Method("hash"); f != nil {
+			inst := g.methodInstance(x, "hash", f, nil)
+			mix(fmt.Sprintf("%s(%s)", inst.name, path))
+			return
+		}
+		switch u := x.Underlying().(type) {
+		case *types.Struct:
+			for _, f := range u.Fields {
+				g.hashBody(sb, f.Type, path+"."+sanitize(f.Name))
+			}
+		case *types.Enum:
+			mix(path + ".tag")
+			fmt.Fprintf(sb, "\tswitch (%s.tag) {\n", path)
+			for _, v := range u.Variants {
+				if len(v.Fields) == 0 {
+					continue
+				}
+				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
+				for i, f := range v.Fields {
+					g.hashBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(v.Name), fieldName(f, i)))
+				}
+				sb.WriteString("\t\tbreak;\n")
+			}
+			sb.WriteString("\tdefault: break;\n\t}\n")
+		case *types.Basic:
+			g.hashBody(sb, u, path+".v")
+		default:
+			g.unsupported("hashing values of type " + t.String())
+		}
+	default:
+		g.unsupported("hashing values of type " + t.String())
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Package-level values
+
+// emitGlobals declares every package-level value as a C global and emits
+// the function that initialises them in declaration order, packages in
+// dependency order.
+func (g *Gen) emitGlobals() {
+	var decls []*checker.DeclInfo
+	for _, p := range g.info.Packages {
+		for _, d := range g.info.Decls[p] {
+			if d.Var != nil {
+				decls = append(decls, d)
+			}
+		}
+	}
+	if len(decls) == 0 {
+		return
+	}
+	g.initFn = "ajg_init"
+	fs := newFnState(&fnInst{name: "ajg_init", sig: &types.Signature{}})
+	g.fn = fs
+	g.pushScope(false, "")
+	for _, d := range decls {
+		v := d.Var
+		if v.Type == nil {
+			continue
+		}
+		name := g.uniqueName("ajg_" + sanitize(v.Name()))
+		cv := &cvar{v: v, name: name, typ: v.Type}
+		g.globals[v] = cv
+		fmt.Fprintf(&g.pre, "static %s %s;\n", g.cType(v.Type), name)
+		vd := d.Decl.(*ast.ValueDecl)
+		if vd.Value == nil {
+			continue
+		}
+		val := g.coerce(g.genExpr(vd.Value, true), g.typeOf(vd.Value), v.Type)
+		g.w("%s = %s;", name, val)
+		g.flushTemps()
+	}
+	g.fn.scopes = g.fn.scopes[:0]
+	g.fn = nil
+	fmt.Fprintf(&g.protos, "static void ajg_init(void);\n")
+	fmt.Fprintf(&g.funcs, "static void ajg_init(void) {\n%s%s}\n\n", fs.decls.String(), fs.body.String())
 }

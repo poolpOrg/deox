@@ -158,6 +158,36 @@ void aj_list_grow(aj_list_raw *l, aj_size elem_size) {
 	l->cap = cap;
 }
 
+void aj_sort(void *items, aj_size n, aj_size elem_size,
+	bool (*less)(void *ctx, const void *a, const void *b), void *ctx) {
+	if (n < 2) return;
+	char *a = items;
+	char *tmp = malloc(n * elem_size);
+	if (tmp == NULL) aj_panic_cstr("out of memory");
+	for (aj_size width = 1; width < n; width *= 2) {
+		for (aj_size lo = 0; lo < n; lo += 2 * width) {
+			aj_size mid = lo + width < n ? lo + width : n;
+			aj_size hi = lo + 2 * width < n ? lo + 2 * width : n;
+			aj_size i = lo, j = mid, k = lo;
+			while (i < mid && j < hi) {
+				/* Stable: take from the right only when strictly less. */
+				if (less(ctx, a + j * elem_size, a + i * elem_size)) {
+					memcpy(tmp + k * elem_size, a + j * elem_size, elem_size);
+					j++;
+				} else {
+					memcpy(tmp + k * elem_size, a + i * elem_size, elem_size);
+					i++;
+				}
+				k++;
+			}
+			if (i < mid) memcpy(tmp + k * elem_size, a + i * elem_size, (mid - i) * elem_size), k += mid - i;
+			if (j < hi) memcpy(tmp + k * elem_size, a + j * elem_size, (hi - j) * elem_size), k += hi - j;
+			memcpy(a + lo * elem_size, tmp + lo * elem_size, (hi - lo) * elem_size);
+		}
+	}
+	free(tmp);
+}
+
 /* ------------------------------------------------------------------ */
 /* Context switching                                                   */
 

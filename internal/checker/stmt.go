@@ -390,8 +390,8 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.errorf(id.At, "cannot assign to %s: it was declared with let; declare it with var", id.Name)
 		}
 		c.checkMutable(v, "assign to", id.At)
-		if v.Depth < c.fn.depth {
-			c.fn.captures[v] = id.At
+		if v.Depth < c.fn.depth && v.Pkg == nil {
+			c.capture(v, id.At)
 		}
 		lhs = &operand{mode: value, typ: v.Type, pos: id.At, v: v, place: true, mutable: true}
 		if s.Op == token.ASSIGN {

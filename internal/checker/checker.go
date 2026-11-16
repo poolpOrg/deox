@@ -1082,5 +1082,8 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 		c.errorf(d.At, "%s would hold a borrow at package level; package-level values must own their data", d.Name)
 	}
 	vd.obj.Type = t
+	if d.Mutable && !types.IsTrivial(t) {
+		c.errorf(d.At, "package-level var %s has type %s, which is not trivially copyable; a package-level var is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)
+	}
 	c.fn = nil
 }

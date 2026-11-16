@@ -97,6 +97,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2000\n4549500\n7\n",
 		},
 		{
+			file:    "collections.aj",
+			wantOut: "2 4 6 \n3 -1 2\n1000 v777\ntrue false true true 3 hi\n4\napple 3\n",
+		},
+		{
 			file:    "net.aj",
 			wantOut: "ping\npong\ndone\n",
 			workers: 1,

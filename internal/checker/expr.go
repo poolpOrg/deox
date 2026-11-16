@@ -170,6 +170,10 @@ func (c *Checker) consume(op *operand, what string) {
 			c.errorf(op.pos, "cannot move a field out of %s to %s; call .copy() on the field, or destructure %s with let", op.v.Name(), what, op.v.Name())
 			return
 		}
+		if op.v.Pkg != nil {
+			c.errorf(op.pos, "cannot move the package-level value %s; call %s.copy()", op.v.Name(), op.v.Name())
+			return
+		}
 		c.markMoved(op.v, op.pos)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/types"
 )
 
@@ -38,6 +39,21 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("if (p_i >= self.len) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = self.items[p_i] } };", rt, rt)
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
+	case "prelude.List.sort":
+		et := sig.Recv.Type.(*types.Named).Args[0]
+		ct := g.cType(et)
+		fnT := g.cType(sig.Params[0].Type)
+		tramp := g.uniqueName("ajs_less_" + g.mangle(et))
+		fmt.Fprintf(&g.funcs, "static bool %s(void *ctx, const void *a, const void *b) { %s *f = ctx; return f->fn(f->env, *(const %s *)a, *(const %s *)b); }\n\n", tramp, fnT, ct, ct)
+		body = fmt.Sprintf("aj_sort(self->items, self->len, sizeof(%s), %s, &p_less);\n\t%s", ct, tramp, g.dropLocal(sig.Params[0], "p_less"))
+	case "prelude.List.map":
+		rt := g.cType(sig.Result)
+		ut := g.cType(sig.Result.(*types.Named).Args[0])
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (aj_size i = 0; i < self.len; i++) {\n\t\tif (out.len == out.cap) aj_list_grow((aj_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = p_f.fn(p_f.env, self.items[i]);\n\t}\n\t%s\n\treturn out;", rt, ut, g.dropLocal(sig.Params[0], "p_f"))
+	case "prelude.Map.insert":
+		body = g.mapInsertBody(inst)
+	case "prelude.Map.get":
+		body = g.mapGetBody(inst)
 	case "prelude.Result.wrap":
 		body = g.wrapBody(inst)
 	case "prelude.strbuf.push":
@@ -90,6 +106,44 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "abort();"
 	}
 	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), body)
+}
+
+// dropLocal returns the statement dropping an own parameter at the end of
+// a builtin, or "" for a borrow.
+func (g *Gen) dropLocal(p *types.Param, name string) string {
+	if p.Mode != ast.Own {
+		return ""
+	}
+	return g.dropStmt(p.Type, name)
+}
+
+// mapProbe returns C code finding the slot for key in a map: index i_ of
+// the matching entry, or of the first free slot.
+func (g *Gen) mapProbe(mapT *types.Named, self, key string) string {
+	kt := mapT.Args[0]
+	return fmt.Sprintf("aj_size i_ = (aj_size)%s(&%s) & (%s.cap - 1);\n\twhile (%s.ents[i_].used && !%s(&%s.ents[i_].key, &%s)) i_ = (i_ + 1) & (%s.cap - 1);",
+		g.hashFn(kt), key, self, self, g.eqFn(kt), self, key, self)
+}
+
+func (g *Gen) mapInsertBody(inst *fnInst) string {
+	mapT := inst.sig.Recv.Type.(*types.Named)
+	kt, vt := mapT.Args[0], mapT.Args[1]
+	ent := g.cType(mapT) + "_ent"
+	var sb strings.Builder
+	// Grow at half full, rehashing by moving entries.
+	fmt.Fprintf(&sb, "if ((self->len + 1) * 2 > self->cap) {\n\t\taj_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; aj_size ocap = self->cap;\n\t\tself->ents = calloc(ncap, sizeof(%s)); self->cap = ncap;\n", ent, ent)
+	fmt.Fprintf(&sb, "\t\tfor (aj_size j_ = 0; j_ < ocap; j_++) { if (!old[j_].used) continue; aj_size i_ = (aj_size)%s(&old[j_].key) & (ncap - 1); while (self->ents[i_].used) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; }\n\t\tfree(old);\n\t}\n", g.hashFn(kt))
+	sb.WriteString("\t" + g.mapProbe(mapT, "(*self)", "p_k") + "\n")
+	fmt.Fprintf(&sb, "\tif (self->ents[i_].used) { %s %s self->ents[i_].val = p_v; return; }\n", g.dropStmt(vt, "self->ents[i_].val"), g.dropStmt(kt, "p_k"))
+	sb.WriteString("\tself->ents[i_].used = 1; self->ents[i_].key = p_k; self->ents[i_].val = p_v; self->len++;")
+	return sb.String()
+}
+
+func (g *Gen) mapGetBody(inst *fnInst) string {
+	mapT := inst.sig.Recv.Type.(*types.Named)
+	rt := g.cType(inst.sig.Result)
+	return fmt.Sprintf("if (self.cap == 0) return (%s){ .tag = 1 };\n\t%s\n\tif (self.ents[i_].used) return (%s){ .tag = 0, .u.Some = { ._0 = self.ents[i_].val } };\n\treturn (%s){ .tag = 1 };",
+		rt, g.mapProbe(mapT, "self", "p_k"), rt, rt)
 }
 
 // wrapBody implements Result[T, E].wrap(msg) -> Result[T, Error]: the
