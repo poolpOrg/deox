@@ -757,6 +757,26 @@ under that module's root. No search path, no include path, no environment
 variable. Two machines with the same manifest and lockfile resolve
 identically.
 
+The manifest is `aljuna.mod` at the module root, line based:
+
+```
+module example.com/app
+require example.com/lib ../lib
+```
+
+`module` states the import prefix; each `require` names a dependency's
+prefix and the directory holding it, relative to the manifest. Nothing
+else is in it yet; git locations and the lockfile of §8.3 extend it.
+The compiler finds the manifest by walking up from the package being
+built; a package with none above it is a lone package that can import
+only the standard library.
+
+Implementation status: in, for local dependencies. `aljuna build DIR`
+builds the package in a directory within its module; the internal rule
+of §8.4 and the file suffixes of §8.5 are enforced; the standard library
+is still located by `ALJUNA_STD` or a `std` directory above the working
+directory rather than by the toolchain installation.
+
 ### 8.2 Standard library
 
 Reserved by shape: an import path whose first element contains no dot is

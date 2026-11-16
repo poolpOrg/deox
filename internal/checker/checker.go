@@ -45,7 +45,8 @@ type Checker struct {
 
 	fn *funcState // current function, nil at package level
 
-	info *Info
+	info   *Info
+	module *Module // the module of the entry package; nil for a lone file
 
 	// escaping says whether the closure about to be checked will outlive
 	// the call it is passed to. Set by call-argument handling; the default
@@ -85,13 +86,22 @@ type valueDecl struct {
 	file string
 }
 
-// Check parses and checks the named file as a main package and returns
-// what it learned and the semantic errors. The standard library is loaded
-// from cfg.StdRoot.
+// Check parses and checks the named file as the entry package and returns
+// what it learned and the semantic errors. The file's directory decides
+// the module in scope (SPEC §8.1); the standard library is loaded from
+// cfg.StdRoot.
 func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
-	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo()}
-	c.universe = types.NewScope(nil)
-	c.declareUniverse()
+	c := newChecker(cfg)
+	dir := filepath.Dir(name)
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	if m, err := FindModule(dir); err != nil {
+		c.errors = append(c.errors, &Error{File: name, Msg: err.Error()})
+		return c.info, c.sortedErrors()
+	} else {
+		c.module = m
+	}
 	if err := c.loadPrelude(); err != nil {
 		return c.info, c.sortedErrors()
 	}
@@ -102,12 +112,59 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 		}
 		return c.info, c.sortedErrors()
 	}
-	p := &pkg{Package: &types.Package{Path: "main", Name: "main", Dir: filepath.Dir(name), IsMain: true}}
-	p.Scope = types.NewScope(c.universe)
-	p.files = []*ast.File{f}
-	c.pkgs["main"] = p
-	c.checkPackage(p)
+	c.checkEntry(dir, []*ast.File{f})
 	return c.info, c.sortedErrors()
+}
+
+// CheckDir checks the package in dir as the entry package: every selected
+// .aj file in it, resolved within the module that contains it.
+func CheckDir(cfg Config, dir string) (*Info, []*Error) {
+	c := newChecker(cfg)
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	m, err := FindModule(dir)
+	if err != nil {
+		c.errors = append(c.errors, &Error{File: dir, Msg: err.Error()})
+		return c.info, c.sortedErrors()
+	}
+	c.module = m
+	if err := c.loadPrelude(); err != nil {
+		return c.info, c.sortedErrors()
+	}
+	files, err := c.readPackageDir(dir, token.Pos{})
+	if err != nil {
+		c.errors = append(c.errors, &Error{File: dir, Msg: err.Error()})
+		return c.info, c.sortedErrors()
+	}
+	c.checkEntry(dir, files)
+	return c.info, c.sortedErrors()
+}
+
+func newChecker(cfg Config) *Checker {
+	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo()}
+	c.universe = types.NewScope(nil)
+	c.declareUniverse()
+	return c
+}
+
+// checkEntry checks the entry package. Its import path is its place in
+// the module, or "main" outside any module.
+func (c *Checker) checkEntry(dir string, files []*ast.File) {
+	path := "main"
+	if c.module != nil {
+		if rel, err := filepath.Rel(c.module.Root, dir); err == nil && !strings.HasPrefix(rel, "..") {
+			path = c.module.Prefix
+			if rel != "." {
+				path += "/" + filepath.ToSlash(rel)
+			}
+		}
+	}
+	p := &pkg{Package: &types.Package{Path: path, Name: filepath.Base(dir), Dir: dir, IsMain: true}}
+	p.Scope = types.NewScope(c.universe)
+	p.files = files
+	c.pkgs[path] = p
+	c.checkPackage(p)
 }
 
 func (c *Checker) sortedErrors() []*Error {
@@ -158,7 +215,7 @@ func (c *Checker) declareUniverse() {
 }
 
 func (c *Checker) loadPrelude() error {
-	p, err := c.loadPackage("prelude", token.Pos{})
+	p, err := c.loadPackage("prelude", token.Pos{}, "")
 	if err != nil {
 		return err
 	}
@@ -190,10 +247,10 @@ func isExported(obj types.Object) bool {
 	return false
 }
 
-// loadPackage resolves an import path to a directory, parses it, and
-// checks it. Only standard-library paths (no dot in the first element)
-// resolve today; module manifests are not implemented yet.
-func (c *Checker) loadPackage(path string, pos token.Pos) (*pkg, error) {
+// loadPackage resolves an import path through the module rules (SPEC §8),
+// parses the package's selected files, and checks it. importer is the path
+// of the importing package, for the internal rule.
+func (c *Checker) loadPackage(path string, pos token.Pos, importer string) (*pkg, error) {
 	if p, ok := c.pkgs[path]; ok {
 		if p.loading {
 			c.errorf(pos, "import cycle through %q; packages may not import each other in a cycle", path)
@@ -201,33 +258,47 @@ func (c *Checker) loadPackage(path string, pos token.Pos) (*pkg, error) {
 		}
 		return p, nil
 	}
-	first := path
-	if i := strings.IndexByte(path, '/'); i >= 0 {
-		first = path[:i]
+	if !allowedInternal(path, importer) {
+		c.errorf(pos, "cannot import %q from %q: packages under internal are importable only from %q and below (SPEC §8.4)", path, importer, internalRoot(path))
+		return nil, fmt.Errorf("internal")
 	}
-	if strings.Contains(first, ".") {
-		c.errorf(pos, "cannot import %q: only standard library imports resolve yet; module manifests are not implemented", path)
-		return nil, fmt.Errorf("unsupported import")
+	dir, reason := c.resolveImport(path)
+	if dir == "" {
+		c.errorf(pos, "cannot import %q: %s", path, reason)
+		return nil, fmt.Errorf("unresolved import")
 	}
-	dir := filepath.Join(c.cfg.StdRoot, filepath.FromSlash(path))
-	entries, err := os.ReadDir(dir)
+	files, err := c.readPackageDir(dir, pos)
 	if err != nil {
-		c.errorf(pos, "cannot import %q: no package at %s", path, dir)
+		c.errorf(pos, "cannot import %q: %v", path, err)
 		return nil, err
 	}
 	p := &pkg{Package: &types.Package{Path: path, Name: filepath.Base(path), Dir: dir}, loading: true}
 	p.Scope = types.NewScope(c.universe)
 	c.pkgs[path] = p
+	p.files = files
+	saved := c.file
+	c.checkPackage(p)
+	c.file = saved
+	p.loading = false
+	return p, nil
+}
+
+// readPackageDir parses every selected .aj file in dir, in name order.
+func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("no package at %s", dir)
+	}
+	var files []*ast.File
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".aj") || strings.HasSuffix(name, "_test.aj") {
+		if e.IsDir() || !strings.HasSuffix(name, ".aj") || !fileSelected(name) {
 			continue
 		}
 		full := filepath.Join(dir, name)
 		src, err := os.ReadFile(full)
 		if err != nil {
-			c.errorf(pos, "cannot read %s: %v", full, err)
-			continue
+			return nil, err
 		}
 		f, perr := parser.ParseFile(full, src)
 		if perr != nil {
@@ -236,18 +307,13 @@ func (c *Checker) loadPackage(path string, pos token.Pos) (*pkg, error) {
 			}
 		}
 		if f != nil {
-			p.files = append(p.files, f)
+			files = append(files, f)
 		}
 	}
-	if len(p.files) == 0 {
-		c.errorf(pos, "cannot import %q: no .aj files in %s", path, dir)
-		return nil, fmt.Errorf("empty package")
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no .aj files in %s", dir)
 	}
-	saved := c.file
-	c.checkPackage(p)
-	c.file = saved
-	p.loading = false
-	return p, nil
+	return files, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -343,7 +409,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *ast.ImportDecl:
-			imp, err := c.loadPackage(d.Path, d.At)
+			imp, err := c.loadPackage(d.Path, d.At, p.Path)
 			if err != nil {
 				continue
 			}

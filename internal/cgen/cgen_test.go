@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,6 +24,49 @@ func compile(t *testing.T, name string, src []byte) string {
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
+	dir := t.TempDir()
+	h, rt := Runtime()
+	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c} {
+		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(dir, "prog")
+	cmd := exec.Command("cc", "-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
+		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
+	}
+	return bin
+}
+
+// TestModuleProgram compiles the two-module fixture as a package
+// directory and runs it.
+func TestModuleProgram(t *testing.T) {
+	needCC(t)
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, "../checker/testdata/modules/app/cmd/app")
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	bin := compileC(t, c)
+	out, err := exec.Command(bin).CombinedOutput()
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	want := "hello module 42\ns3cret\n8 " + runtime.GOOS + " two files\n"
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// compileC builds a generated translation unit with the system C
+// compiler and returns the executable.
+func compileC(t *testing.T, c string) string {
+	t.Helper()
 	dir := t.TempDir()
 	h, rt := Runtime()
 	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c} {

@@ -52,5 +52,10 @@ exclusivity included.
 go build -o aljuna ./cmd/aljuna
 ./aljuna build -o wordcount examples/wordcount.aj
 ./wordcount examples/*.aj
+./aljuna build -o app internal/checker/testdata/modules/app/cmd/app   # a package in a module
 go test ./...
 ```
+
+A module is a directory tree with an `aljuna.mod` naming its import
+prefix and its local dependencies (SPEC §8). `internal/checker/testdata/
+modules` holds a two-module example.

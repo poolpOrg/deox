@@ -182,10 +182,10 @@ func sanitize(s string) string {
 }
 
 func (g *Gen) pkgPrefix(p *types.Package) string {
-	if p == nil || p.IsMain || p.Name == "prelude" {
+	if p == nil || p.IsMain || p.Path == "prelude" {
 		return ""
 	}
-	return sanitize(p.Name) + "_"
+	return sanitize(p.Path) + "_"
 }
 
 // mangle gives a readable, identifier-safe spelling of a type.

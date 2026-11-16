@@ -4,10 +4,13 @@
 //
 //	aljuna tokens FILE   print the token stream
 //	aljuna parse FILE    print the syntax tree
-//	aljuna check FILE    type-check FILE as a main package
-//	aljuna emit FILE     print the generated C
-//	aljuna build FILE    compile FILE to an executable (-o NAME)
+//	aljuna check PATH    type-check the package at PATH (a file or a directory)
+//	aljuna emit PATH     print the generated C
+//	aljuna build PATH    compile the package at PATH to an executable (-o NAME)
 //
+// A directory is a package: every selected .aj file in it. A file is a
+// one-file package. Either resolves imports through the module whose
+// aljuna.mod is found walking up from it (SPEC §8).
 // The standard library is found through $ALJUNA_STD, or a std/ directory
 // in the current directory or one of its parents.
 package main
@@ -32,9 +35,15 @@ func usage() {
 	os.Exit(2)
 }
 
-// generate checks the file and returns the C translation unit.
+// generate checks the package at name and returns the C translation unit.
 func generate(name string, src []byte) string {
-	info, errs := checker.Check(checker.Config{StdRoot: stdRoot()}, name, src)
+	var info *checker.Info
+	var errs []*checker.Error
+	if src == nil {
+		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot()}, name)
+	} else {
+		info, errs = checker.Check(checker.Config{StdRoot: stdRoot()}, name, src)
+	}
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, e)
 	}
@@ -68,7 +77,8 @@ func build(name, out string, src []byte) {
 		}
 	}
 	if out == "" {
-		out = strings.TrimSuffix(filepath.Base(name), ".aj")
+		abs, _ := filepath.Abs(name)
+		out = strings.TrimSuffix(filepath.Base(abs), ".aj")
 	}
 	cc := os.Getenv("CC")
 	if cc == "" {
@@ -123,10 +133,21 @@ func main() {
 		usage()
 	}
 	name := rest[0]
-	src, err := os.ReadFile(name)
+	st, err := os.Stat(name)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	var src []byte // nil for a directory
+	if !st.IsDir() {
+		src, err = os.ReadFile(name)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	} else if cmd == "tokens" || cmd == "parse" {
+		fmt.Fprintln(os.Stderr, cmd, "takes a file")
+		os.Exit(2)
 	}
 	switch cmd {
 	case "tokens":
@@ -155,7 +176,12 @@ func main() {
 			os.Exit(1)
 		}
 	case "check":
-		_, errs := checker.Check(checker.Config{StdRoot: stdRoot()}, name, src)
+		var errs []*checker.Error
+		if src == nil {
+			_, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot()}, name)
+		} else {
+			_, errs = checker.Check(checker.Config{StdRoot: stdRoot()}, name, src)
+		}
 		for _, e := range errs {
 			fmt.Fprintln(os.Stderr, e)
 		}
