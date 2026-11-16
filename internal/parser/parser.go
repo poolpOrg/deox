@@ -1112,7 +1112,10 @@ func (p *Parser) parsePrimary() ast.Expr {
 		p.next()
 		c := &ast.ChanExpr{At: pos, Elem: p.parseType()}
 		if p.got(token.LPAREN) {
-			c.Cap = p.parseExprAllowLit()
+			// chan T() is unbuffered; chan T(n) holds n values.
+			if !p.is(token.RPAREN) {
+				c.Cap = p.parseExprAllowLit()
+			}
 			p.expect(token.RPAREN)
 		}
 		return c

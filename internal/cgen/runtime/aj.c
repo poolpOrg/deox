@@ -2,14 +2,21 @@
 
 #include <inttypes.h>
 #include <math.h>
+#include <sys/mman.h>
 
 int aj_argc;
 char **aj_argv;
+static uint32_t aj_rand_state = 0x9e3779b9u;
 static pthread_mutex_t aj_print_mu = PTHREAD_MUTEX_INITIALIZER;
 
 void aj_init(int argc, char **argv) {
 	aj_argc = argc;
 	aj_argv = argv;
+	const char *seed = getenv("ALJUNA_SEED");
+	if (seed != NULL) {
+		uint32_t v = (uint32_t)strtoul(seed, NULL, 10);
+		if (v != 0) aj_rand_state = v;
+	}
 }
 
 __attribute__((noreturn)) void aj_panic_cstr(const char *msg) {
@@ -142,23 +149,381 @@ void aj_list_grow(aj_list_raw *l, aj_size elem_size) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Context switching                                                   */
+
+#if defined(__APPLE__)
+#define AJ_SYM(x) "_" #x
+#else
+#define AJ_SYM(x) #x
+#endif
+
+typedef struct aj_ctx {
+#if defined(__aarch64__)
+	uint64_t x19_x28[10]; /* 0   */
+	uint64_t x29;         /* 80  */
+	uint64_t x30;         /* 88  */
+	uint64_t sp;          /* 96  */
+	uint64_t d8_d15[8];   /* 104 */
+#elif defined(__x86_64__)
+	uint64_t rbx, rbp, r12, r13, r14, r15; /* 0..40 */
+	uint64_t rsp;                          /* 48    */
+#else
+#error "aljunalang runtime: unsupported architecture"
+#endif
+} aj_ctx;
+
+/* void aj_ctx_switch(aj_ctx *from, aj_ctx *to): saves the callee-saved
+ * state into from, restores to, and continues there. */
+void aj_ctx_switch(aj_ctx *from, aj_ctx *to);
+
+#if defined(__aarch64__)
+__asm__(
+	".text\n"
+	".globl " AJ_SYM(aj_ctx_switch) "\n"
+	".p2align 2\n"
+	AJ_SYM(aj_ctx_switch) ":\n"
+	"	stp x19, x20, [x0, #0]\n"
+	"	stp x21, x22, [x0, #16]\n"
+	"	stp x23, x24, [x0, #32]\n"
+	"	stp x25, x26, [x0, #48]\n"
+	"	stp x27, x28, [x0, #64]\n"
+	"	stp x29, x30, [x0, #80]\n"
+	"	mov x9, sp\n"
+	"	str x9, [x0, #96]\n"
+	"	stp d8, d9, [x0, #104]\n"
+	"	stp d10, d11, [x0, #120]\n"
+	"	stp d12, d13, [x0, #136]\n"
+	"	stp d14, d15, [x0, #152]\n"
+	"	ldp x19, x20, [x1, #0]\n"
+	"	ldp x21, x22, [x1, #16]\n"
+	"	ldp x23, x24, [x1, #32]\n"
+	"	ldp x25, x26, [x1, #48]\n"
+	"	ldp x27, x28, [x1, #64]\n"
+	"	ldp x29, x30, [x1, #80]\n"
+	"	ldr x9, [x1, #96]\n"
+	"	mov sp, x9\n"
+	"	ldp d8, d9, [x1, #104]\n"
+	"	ldp d10, d11, [x1, #120]\n"
+	"	ldp d12, d13, [x1, #136]\n"
+	"	ldp d14, d15, [x1, #152]\n"
+	"	ret\n");
+#elif defined(__x86_64__)
+__asm__(
+	".text\n"
+	".globl " AJ_SYM(aj_ctx_switch) "\n"
+	".p2align 4\n"
+	AJ_SYM(aj_ctx_switch) ":\n"
+	"	movq %rbx, 0(%rdi)\n"
+	"	movq %rbp, 8(%rdi)\n"
+	"	movq %r12, 16(%rdi)\n"
+	"	movq %r13, 24(%rdi)\n"
+	"	movq %r14, 32(%rdi)\n"
+	"	movq %r15, 40(%rdi)\n"
+	"	movq %rsp, 48(%rdi)\n"
+	"	movq 0(%rsi), %rbx\n"
+	"	movq 8(%rsi), %rbp\n"
+	"	movq 16(%rsi), %r12\n"
+	"	movq 24(%rsi), %r13\n"
+	"	movq 32(%rsi), %r14\n"
+	"	movq 40(%rsi), %r15\n"
+	"	movq 48(%rsi), %rsp\n"
+	"	ret\n");
+#endif
+
+/* ------------------------------------------------------------------ */
+/* Tasks                                                               */
+
+enum { AJ_RUNNABLE, AJ_RUNNING, AJ_PARKED, AJ_FINISHED };
+
+struct aj_task {
+	aj_ctx ctx;
+	void *stack;
+	aj_size stack_size;
+	void (*fn)(void *);
+	void *arg;
+	int state;
+	bool is_main;
+	aj_task *next; /* run queue link */
+	/* Set by a parking task: unlocked by the worker once the task is off
+	 * its stack, so a waker can never resume a task that is still running. */
+	pthread_mutex_t **unlock_after;
+	int unlock_count;
+};
+
+typedef struct aj_worker {
+	aj_ctx ctx;
+	aj_task *current;
+	int id;
+} aj_worker;
+
+static __thread aj_worker *aj_cur_worker;
+
+/* A task may resume on another OS thread after it parks, so thread-local
+ * state must be re-read through a call the compiler cannot hoist across
+ * the switch. */
+static __attribute__((noinline)) aj_worker *aj_worker_now(void) {
+	__asm__ volatile("" ::: "memory");
+	return aj_cur_worker;
+}
+
+static struct {
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	aj_task *head, *tail;
+	int idle;
+	int nworkers;
+	aj_size stack_size;
+	/* Stacks of finished tasks, reused. */
+	void **free_stacks;
+	int nfree, cfree;
+} aj_sched = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+int aj_exit_code;
+
+static inline aj_task *aj_current(void) { return aj_worker_now()->current; }
+
+static void aj_ready(aj_task *t) {
+	t->state = AJ_RUNNABLE;
+	t->next = NULL;
+	pthread_mutex_lock(&aj_sched.mu);
+	if (aj_sched.tail) aj_sched.tail->next = t; else aj_sched.head = t;
+	aj_sched.tail = t;
+	if (aj_sched.idle > 0) pthread_cond_signal(&aj_sched.cv);
+	pthread_mutex_unlock(&aj_sched.mu);
+}
+
+static aj_task *aj_next_task(void) {
+	pthread_mutex_lock(&aj_sched.mu);
+	while (aj_sched.head == NULL) {
+		aj_sched.idle++;
+		pthread_cond_wait(&aj_sched.cv, &aj_sched.mu);
+		aj_sched.idle--;
+	}
+	aj_task *t = aj_sched.head;
+	aj_sched.head = t->next;
+	if (aj_sched.head == NULL) aj_sched.tail = NULL;
+	pthread_mutex_unlock(&aj_sched.mu);
+	return t;
+}
+
+static void *aj_stack_alloc(aj_size size) {
+	pthread_mutex_lock(&aj_sched.mu);
+	if (aj_sched.nfree > 0) {
+		void *s = aj_sched.free_stacks[--aj_sched.nfree];
+		pthread_mutex_unlock(&aj_sched.mu);
+		return s;
+	}
+	pthread_mutex_unlock(&aj_sched.mu);
+	long page = sysconf(_SC_PAGESIZE);
+	void *m = mmap(NULL, size + (aj_size)page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (m == MAP_FAILED) aj_panic_cstr("cannot allocate a task stack");
+	/* Guard page at the low end; the spec's prologue checks come with a
+	 * backend that emits them. */
+	mprotect(m, (aj_size)page, PROT_NONE);
+	return (char *)m + page;
+}
+
+static void aj_stack_free(void *stack) {
+	pthread_mutex_lock(&aj_sched.mu);
+	if (aj_sched.nfree == aj_sched.cfree) {
+		aj_sched.cfree = aj_sched.cfree ? aj_sched.cfree * 2 : 64;
+		aj_sched.free_stacks = realloc(aj_sched.free_stacks, sizeof(void *) * (aj_size)aj_sched.cfree);
+	}
+	aj_sched.free_stacks[aj_sched.nfree++] = stack;
+	pthread_mutex_unlock(&aj_sched.mu);
+}
+
+/* The first thing a new task runs. The worker it is on may change every
+ * time it parks, so the current worker is re-read, never cached. */
+static void aj_task_entry(void) {
+	aj_task *t = aj_current();
+	t->fn(t->arg);
+	t->state = AJ_FINISHED;
+	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
+	abort();
+}
+
+static aj_task *aj_task_new(void (*fn)(void *), void *arg) {
+	aj_task *t = calloc(1, sizeof *t);
+	if (t == NULL) aj_panic_cstr("out of memory");
+	t->fn = fn;
+	t->arg = arg;
+	t->stack_size = aj_sched.stack_size;
+	t->stack = aj_stack_alloc(t->stack_size);
+	uintptr_t top = ((uintptr_t)t->stack + t->stack_size) & ~(uintptr_t)15;
+#if defined(__aarch64__)
+	t->ctx.sp = top;
+	t->ctx.x30 = (uint64_t)(uintptr_t)aj_task_entry;
+#elif defined(__x86_64__)
+	uint64_t *sp = (uint64_t *)(top - 16);
+	sp[0] = (uint64_t)(uintptr_t)aj_task_entry; /* popped by ret */
+	sp[1] = 0;                                   /* fake return address */
+	t->ctx.rsp = (uint64_t)(uintptr_t)sp;
+#endif
+	return t;
+}
+
+void aj_spawn(void (*fn)(void *), void *ctx) {
+	aj_ready(aj_task_new(fn, ctx));
+}
+
+/* aj_park switches to the worker; the worker releases the given mutexes
+ * once the task is off its stack. Returns when another task readies it. */
+static void aj_park(pthread_mutex_t **unlock, int n) {
+	aj_task *t = aj_current();
+	t->state = AJ_PARKED;
+	t->unlock_after = unlock;
+	t->unlock_count = n;
+	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
+}
+
+void aj_yield(void) {
+	aj_task *t = aj_current();
+	t->state = AJ_RUNNABLE;
+	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
+}
+
+static void aj_schedule(void) {
+	aj_worker *w = aj_cur_worker;
+	for (;;) {
+		aj_task *t = aj_next_task();
+		w->current = t;
+		t->state = AJ_RUNNING;
+		aj_ctx_switch(&w->ctx, &t->ctx);
+		w->current = NULL;
+		int state = t->state;
+		if (t->unlock_after) {
+			pthread_mutex_t **m = t->unlock_after;
+			int n = t->unlock_count;
+			t->unlock_after = NULL;
+			t->unlock_count = 0;
+			/* After the first unlock a waker may ready t on another worker;
+			 * t is not touched again below for the parked case. */
+			for (int i = 0; i < n; i++) pthread_mutex_unlock(m[i]);
+		}
+		switch (state) {
+		case AJ_FINISHED:
+			if (t->is_main) {
+				fflush(stdout);
+				exit(aj_exit_code);
+			}
+			aj_stack_free(t->stack);
+			free(t);
+			break;
+		case AJ_RUNNABLE:
+			aj_ready(t);
+			break;
+		default: /* parked: the waker requeues it */
+			break;
+		}
+	}
+}
+
+static void *aj_worker_main(void *p) {
+	aj_cur_worker = p;
+	aj_schedule();
+	return NULL;
+}
+
+void aj_run(void (*fn)(void *), void *arg) {
+	aj_sched.stack_size = 256 * 1024;
+	const char *env = getenv("ALJUNA_STACK");
+	if (env != NULL) {
+		long v = atol(env);
+		if (v >= 16 * 1024) aj_sched.stack_size = (aj_size)v;
+	}
+	int n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+	env = getenv("ALJUNA_WORKERS");
+	if (env != NULL) {
+		int v = atoi(env);
+		if (v > 0) n = v;
+	}
+	if (n < 1) n = 1;
+	aj_sched.nworkers = n;
+	aj_task *main_task = aj_task_new(fn, arg);
+	main_task->is_main = true;
+	aj_ready(main_task);
+	for (int i = 1; i < n; i++) {
+		aj_worker *w = calloc(1, sizeof *w);
+		w->id = i;
+		pthread_t th;
+		pthread_attr_t attr;
+		pthread_attr_init(&attr);
+		pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+		if (pthread_create(&th, &attr, aj_worker_main, w) != 0) aj_panic_cstr("cannot start a worker thread");
+		pthread_attr_destroy(&attr);
+	}
+	aj_worker *w0 = calloc(1, sizeof *w0);
+	aj_cur_worker = w0;
+	aj_schedule();
+	abort();
+}
+
+/* ------------------------------------------------------------------ */
 /* Channels                                                            */
+
+/* A waiter is a parked task's place in a channel queue. For a select,
+ * several waiters share one aj_sel; the first channel to fire claims it
+ * with a compare-and-swap, and the others find it taken. */
+typedef struct aj_sel {
+	int fired; /* 0 open, 1 claimed */
+	int index;
+} aj_sel;
+
+struct aj_waiter {
+	aj_task *task;
+	void *elem;
+	aj_sel *sel;
+	int index;
+	bool ok; /* set by the waker: a value arrived (false: closed) */
+	aj_waiter *next;
+};
+
+static void aj_wq_push(aj_waiter **head, aj_waiter **tail, aj_waiter *w) {
+	w->next = NULL;
+	if (*tail) (*tail)->next = w; else *head = w;
+	*tail = w;
+}
+
+static void aj_wq_remove(aj_waiter **head, aj_waiter **tail, aj_waiter *w) {
+	aj_waiter *prev = NULL;
+	for (aj_waiter *x = *head; x; prev = x, x = x->next) {
+		if (x != w) continue;
+		if (prev) prev->next = x->next; else *head = x->next;
+		if (*tail == x) *tail = prev;
+		return;
+	}
+}
+
+/* aj_wq_claim pops the first waiter whose select (if any) has not fired. */
+static aj_waiter *aj_wq_claim(aj_waiter **head, aj_waiter **tail) {
+	aj_waiter *prev = NULL;
+	for (aj_waiter *w = *head; w; prev = w, w = w->next) {
+		if (w->sel) {
+			int expected = 0;
+			if (!__atomic_compare_exchange_n(&w->sel->fired, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+				continue;
+			w->sel->index = w->index;
+		}
+		if (prev) prev->next = w->next; else *head = w->next;
+		if (*tail == w) *tail = prev;
+		return w;
+	}
+	return NULL;
+}
 
 aj_chan *aj_chan_new(aj_size elem_size, aj_size cap, void (*drop_elem)(void *)) {
 	aj_chan *c = calloc(1, sizeof *c);
 	if (c == NULL) aj_panic_cstr("out of memory");
 	aj_hdr_init(&c->hdr);
-	/* An unbuffered channel is a one-slot channel in this runtime; the
-	 * rendezvous semantics come with the scheduler. */
-	if (cap == 0) cap = 1;
-	c->buf = malloc(elem_size * cap);
-	if (c->buf == NULL) aj_panic_cstr("out of memory");
+	if (cap > 0) {
+		c->buf = malloc(elem_size * cap);
+		if (c->buf == NULL) aj_panic_cstr("out of memory");
+	}
 	c->elem = elem_size;
 	c->cap = cap;
 	c->drop_elem = drop_elem;
 	pthread_mutex_init(&c->mu, NULL);
-	pthread_cond_init(&c->can_send, NULL);
-	pthread_cond_init(&c->can_recv, NULL);
 	return c;
 }
 
@@ -174,65 +539,104 @@ static void aj_chan_take(aj_chan *c, void *out) {
 	c->len--;
 }
 
-void aj_chan_send(aj_chan *c, const void *elem) {
-	pthread_mutex_lock(&c->mu);
-	while (c->len == c->cap && !c->closed) pthread_cond_wait(&c->can_send, &c->mu);
+/* With c locked: try to complete a send without waiting. */
+static bool aj_send_now(aj_chan *c, const void *elem) {
 	if (c->closed) {
 		pthread_mutex_unlock(&c->mu);
 		aj_panic_cstr("send on closed channel");
 	}
-	aj_chan_put(c, elem);
-	pthread_cond_signal(&c->can_recv);
-	pthread_mutex_unlock(&c->mu);
+	aj_waiter *r = aj_wq_claim(&c->recvq, &c->recvq_tail);
+	if (r) {
+		memcpy(r->elem, elem, c->elem);
+		r->ok = true;
+		aj_ready(r->task);
+		return true;
+	}
+	if (c->cap > 0 && c->len < c->cap) {
+		aj_chan_put(c, elem);
+		return true;
+	}
+	return false;
+}
+
+/* With c locked: try to complete a receive without waiting. Returns 1
+ * with a value, -1 when closed and drained, 0 when it would wait. */
+static int aj_recv_now(aj_chan *c, void *out) {
+	if (c->len > 0) {
+		aj_chan_take(c, out);
+		/* Make room for a parked sender. */
+		aj_waiter *s = aj_wq_claim(&c->sendq, &c->sendq_tail);
+		if (s) {
+			aj_chan_put(c, s->elem);
+			s->ok = true;
+			aj_ready(s->task);
+		}
+		return 1;
+	}
+	aj_waiter *s = aj_wq_claim(&c->sendq, &c->sendq_tail);
+	if (s) {
+		memcpy(out, s->elem, c->elem);
+		s->ok = true;
+		aj_ready(s->task);
+		return 1;
+	}
+	if (c->closed) return -1;
+	return 0;
+}
+
+void aj_chan_send(aj_chan *c, const void *elem) {
+	pthread_mutex_lock(&c->mu);
+	if (aj_send_now(c, elem)) {
+		pthread_mutex_unlock(&c->mu);
+		return;
+	}
+	aj_waiter w = { aj_current(), (void *)elem, NULL, 0, false, NULL };
+	aj_wq_push(&c->sendq, &c->sendq_tail, &w);
+	pthread_mutex_t *mu = &c->mu;
+	aj_park(&mu, 1);
+	if (!w.ok) aj_panic_cstr("send on closed channel");
 }
 
 bool aj_chan_recv(aj_chan *c, void *out) {
 	pthread_mutex_lock(&c->mu);
-	while (c->len == 0 && !c->closed) pthread_cond_wait(&c->can_recv, &c->mu);
-	if (c->len == 0) {
+	int r = aj_recv_now(c, out);
+	if (r != 0) {
 		pthread_mutex_unlock(&c->mu);
-		return false;
+		return r > 0;
 	}
-	aj_chan_take(c, out);
-	pthread_cond_signal(&c->can_send);
-	pthread_mutex_unlock(&c->mu);
-	return true;
+	aj_waiter w = { aj_current(), out, NULL, 0, false, NULL };
+	aj_wq_push(&c->recvq, &c->recvq_tail, &w);
+	pthread_mutex_t *mu = &c->mu;
+	aj_park(&mu, 1);
+	return w.ok;
 }
 
 bool aj_chan_try_send(aj_chan *c, const void *elem) {
 	pthread_mutex_lock(&c->mu);
-	if (c->closed) {
-		pthread_mutex_unlock(&c->mu);
-		aj_panic_cstr("send on closed channel");
-	}
-	if (c->len == c->cap) {
-		pthread_mutex_unlock(&c->mu);
-		return false;
-	}
-	aj_chan_put(c, elem);
-	pthread_cond_signal(&c->can_recv);
+	bool ok = aj_send_now(c, elem);
 	pthread_mutex_unlock(&c->mu);
-	return true;
+	return ok;
 }
 
 int aj_chan_try_recv(aj_chan *c, void *out) {
 	pthread_mutex_lock(&c->mu);
-	if (c->len == 0) {
-		int r = c->closed ? -1 : 0;
-		pthread_mutex_unlock(&c->mu);
-		return r;
-	}
-	aj_chan_take(c, out);
-	pthread_cond_signal(&c->can_send);
+	int r = aj_recv_now(c, out);
 	pthread_mutex_unlock(&c->mu);
-	return 1;
+	return r;
 }
 
 void aj_chan_close(aj_chan *c) {
 	pthread_mutex_lock(&c->mu);
 	c->closed = true;
-	pthread_cond_broadcast(&c->can_recv);
-	pthread_cond_broadcast(&c->can_send);
+	aj_waiter *w;
+	while ((w = aj_wq_claim(&c->recvq, &c->recvq_tail)) != NULL) {
+		w->ok = false;
+		aj_ready(w->task);
+	}
+	while ((w = aj_wq_claim(&c->sendq, &c->sendq_tail)) != NULL) {
+		w->ok = false;
+		aj_ready(w->task);
+	}
 	pthread_mutex_unlock(&c->mu);
 }
 
@@ -248,42 +652,111 @@ void aj_chan_drop(aj_chan *c) {
 		}
 	}
 	pthread_mutex_destroy(&c->mu);
-	pthread_cond_destroy(&c->can_send);
-	pthread_cond_destroy(&c->can_recv);
 	free(c->buf);
 	free(c);
 }
 
 /* ------------------------------------------------------------------ */
-/* Tasks                                                               */
+/* select                                                              */
 
-struct aj_task_start {
-	void (*fn)(void *);
-	void *ctx;
-};
-
-static void *aj_task_main(void *p) {
-	struct aj_task_start s = *(struct aj_task_start *)p;
-	free(p);
-	s.fn(s.ctx);
-	return NULL;
+static int aj_cmp_chan(const void *a, const void *b) {
+	aj_chan *x = *(aj_chan *const *)a, *y = *(aj_chan *const *)b;
+	return x < y ? -1 : x > y ? 1 : 0;
 }
 
-void aj_spawn(void (*fn)(void *), void *ctx) {
-	struct aj_task_start *s = malloc(sizeof *s);
-	if (s == NULL) aj_panic_cstr("out of memory");
-	s->fn = fn;
-	s->ctx = ctx;
-	pthread_attr_t attr;
-	pthread_attr_init(&attr);
-	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	pthread_attr_setstacksize(&attr, 256 * 1024);
-	pthread_t t;
-	if (pthread_create(&t, &attr, aj_task_main, s) != 0) aj_panic_cstr("cannot spawn task");
-	pthread_attr_destroy(&attr);
+static uint32_t aj_rand(void) {
+	/* xorshift; seeded by aj_init when ALJUNA_SEED is set. */
+	uint32_t x = __atomic_load_n(&aj_rand_state, __ATOMIC_RELAXED);
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	__atomic_store_n(&aj_rand_state, x, __ATOMIC_RELAXED);
+	return x;
 }
 
-void aj_yield(void) { sched_yield(); }
+int aj_select(aj_sel_case *cases, int n, bool has_default) {
+	if (n == 0) {
+		if (has_default) return -1;
+		aj_park(NULL, 0); /* blocks forever, as in Go */
+		return -1;
+	}
+	/* Lock every channel once, in address order, so readiness is judged
+	 * atomically and the park cannot miss a wake-up. */
+	aj_chan **locks = malloc(sizeof(aj_chan *) * (aj_size)n);
+	int nl = 0;
+	for (int i = 0; i < n; i++) locks[nl++] = cases[i].c;
+	qsort(locks, (aj_size)nl, sizeof(aj_chan *), aj_cmp_chan);
+	int m = 0;
+	for (int i = 0; i < nl; i++)
+		if (m == 0 || locks[m - 1] != locks[i]) locks[m++] = locks[i];
+	nl = m;
+	for (int i = 0; i < nl; i++) pthread_mutex_lock(&locks[i]->mu);
+
+	int start = (int)(aj_rand() % (uint32_t)n);
+	for (int k = 0; k < n; k++) {
+		int i = (start + k) % n;
+		aj_sel_case *sc = &cases[i];
+		if (sc->dir == 1) {
+			if (sc->c->closed) {
+				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
+				free(locks);
+				aj_panic_cstr("send on closed channel");
+			}
+			if (aj_send_now(sc->c, sc->elem)) {
+				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
+				free(locks);
+				return i;
+			}
+		} else {
+			int r = aj_recv_now(sc->c, sc->elem);
+			if (r != 0) {
+				sc->ok = r > 0;
+				for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
+				free(locks);
+				return i;
+			}
+		}
+	}
+	if (has_default) {
+		for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
+		free(locks);
+		return -1;
+	}
+	/* Nothing ready: wait on all of them. */
+	aj_sel sel = { 0, -1 };
+	aj_waiter *ws = calloc((aj_size)n, sizeof *ws);
+	aj_task *t = aj_current();
+	for (int i = 0; i < n; i++) {
+		ws[i].task = t;
+		ws[i].elem = cases[i].elem;
+		ws[i].sel = &sel;
+		ws[i].index = i;
+		if (cases[i].dir == 1) aj_wq_push(&cases[i].c->sendq, &cases[i].c->sendq_tail, &ws[i]);
+		else aj_wq_push(&cases[i].c->recvq, &cases[i].c->recvq_tail, &ws[i]);
+	}
+	pthread_mutex_t **mus = malloc(sizeof(pthread_mutex_t *) * (aj_size)nl);
+	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
+	aj_park(mus, nl);
+	/* Woken: one case fired. Withdraw the other waiters. */
+	for (int j = 0; j < nl; j++) pthread_mutex_lock(&locks[j]->mu);
+	int chosen = sel.index;
+	for (int i = 0; i < n; i++) {
+		if (i == chosen) continue;
+		if (cases[i].dir == 1) aj_wq_remove(&cases[i].c->sendq, &cases[i].c->sendq_tail, &ws[i]);
+		else aj_wq_remove(&cases[i].c->recvq, &cases[i].c->recvq_tail, &ws[i]);
+	}
+	for (int j = 0; j < nl; j++) pthread_mutex_unlock(&locks[j]->mu);
+	bool ok = ws[chosen].ok;
+	free(mus);
+	free(locks);
+	free(ws);
+	if (cases[chosen].dir == 1) {
+		if (!ok) aj_panic_cstr("send on closed channel");
+	} else {
+		cases[chosen].ok = ok;
+	}
+	return chosen;
+}
 
 /* ------------------------------------------------------------------ */
 /* os                                                                  */

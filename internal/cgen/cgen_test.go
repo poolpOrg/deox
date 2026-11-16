@@ -91,6 +91,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1\n2\n3\n5 4 b 42 2 9 5 2 0 0 8\n4\n",
 		},
 		{
+			file:    "tasks.aj",
+			wantOut: "2000\n4549500\n7\n",
+		},
+		{
 			file:     "ownership.aj",
 			files:    map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"},
 			wantOut:  "5 5 5 5 x x\nline one\n\n",

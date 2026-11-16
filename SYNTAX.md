@@ -281,6 +281,7 @@ Go's arrows.
 
 ```
 let jobs = chan Job(100)                // buffered
+let done = chan ()()                    // unbuffered: a send waits for its receiver
 spawn worker(jobs)                      // captures by move; Job: shareable
 spawn fn() { ... }                      // closure, see §15
 
@@ -289,12 +290,15 @@ let j = <-jobs                          // Option[Job]: None when closed
 close(jobs)
 
 select {
-    case v := <-results: handle(v)
+    case v := <-results: handle(v)   // v: Option[T], None if results is closed
     case out <- v:       sent()
     case <-done:         return
     default:             continue
 }
 ```
+
+`select` is not a loop: `break` and `continue` inside a case refer to the
+enclosing loop.
 
 ## 12. Unsafe and foreign code
 

@@ -876,24 +876,24 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) {
 	g.fn.vars[v] = cv
 }
 
-// emitMain writes the C entry point.
+// emitMain writes the C entry point: the main function runs as the first
+// task of the scheduler, and its Result decides the exit code.
 func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 	inst := g.fnInsts[g.instKey(mainFn, nil)]
-	out.WriteString("\nint main(int argc, char **argv) {\n\taj_init(argc, argv);\n")
+	out.WriteString("\nstatic void aj_main_task(void *arg) {\n\t(void)arg;\n")
 	if mainFn.Sig.Result == nil {
-		fmt.Fprintf(out, "\t%s();\n\treturn 0;\n}\n", inst.name)
-		return
-	}
-	rt := g.cType(mainFn.Sig.Result)
-	fmt.Fprintf(out, "\t%s r = %s();\n\tif (r.tag == 1) {\n", rt, inst.name)
-	// Result[(), Error]: print the message.
-	if rn, ok := mainFn.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType {
-		et := rn.Args[1]
-		if en, ok := et.(*types.Named); ok && en.Origin() == g.errorType {
-			fmt.Fprintf(out, "\t\taj_string m = r.u.Err._0.vt->message(r.u.Err._0.box);\n\t\tfprintf(stderr, \"error: %%.*s\\n\", (int)m.len, aj_str_data(m));\n")
-		} else {
-			out.WriteString("\t\tfprintf(stderr, \"error\\n\");\n")
+		fmt.Fprintf(out, "\t%s();\n}\n", inst.name)
+	} else {
+		rt := g.cType(mainFn.Sig.Result)
+		fmt.Fprintf(out, "\t%s r = %s();\n\tif (r.tag == 1) {\n", rt, inst.name)
+		if rn, ok := mainFn.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType {
+			if en, ok := rn.Args[1].(*types.Named); ok && en.Origin() == g.errorType {
+				out.WriteString("\t\taj_string m = r.u.Err._0.vt->message(r.u.Err._0.box);\n\t\tfflush(stdout);\n\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, aj_str_data(m));\n")
+			} else {
+				out.WriteString("\t\tfflush(stdout);\n\t\tfprintf(stderr, \"error\\n\");\n")
+			}
 		}
+		out.WriteString("\t\taj_exit_code = 1;\n\t}\n}\n")
 	}
-	out.WriteString("\t\treturn 1;\n\t}\n\treturn 0;\n}\n")
+	out.WriteString("\nint main(int argc, char **argv) {\n\taj_init(argc, argv);\n\taj_run(aj_main_task, NULL);\n}\n")
 }

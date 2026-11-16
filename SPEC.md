@@ -850,13 +850,18 @@ signatures and C-layout types at the boundary.
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.
-- **Runtime version 0** (`internal/cgen/runtime`) stands in for the above
-  while the language settles: tasks are OS threads, an unbuffered channel
-  has one slot, `select` polls, panics abort without unwinding, there is
-  no cycle collector yet, and a count goes atomic per object when it first
-  crosses a task (the biased scheme of §6.3). Every one of these is a
-  placeholder, not a decision.
-- **Targets:** amd64 and arm64 on OpenBSD, Linux, and macOS.
+- **Runtime status** (`internal/cgen/runtime`). The scheduler of §6.1
+  and §6.2 is in: stackful tasks on mmap'd stacks with a context switch
+  in assembly (arm64 and x86-64), a pool of worker threads sized to the
+  machine, tasks that park on channels and are readied by whoever
+  completes the operation, unbuffered channels that rendezvous, and a
+  `select` that waits on all its channels with the uniformly random choice
+  of §6.4. Still standing in for the design: a blocking system call holds
+  its worker thread (the readiness integration is next), stacks have a
+  guard page instead of prologue checks, the run queue is one shared
+  queue rather than per-worker queues with stealing, panics abort without
+  unwinding, there is no cycle collector, and a count goes atomic per
+  object when it first crosses a task.
 
 ## 11. Open questions
 

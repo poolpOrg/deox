@@ -34,11 +34,11 @@ infers generics, checks interface satisfaction, and enforces the ownership
 rules of SPEC §2. `aljuna build` monomorphises, emits C with drop flags for
 ownership, and calls the system C compiler.
 
-The runtime is version 0 and says so: tasks are OS threads, an unbuffered
-channel has one slot, `select` polls, a panic aborts without unwinding,
-and reference counts go atomic per object the first time it crosses a
-task. The M:N scheduler, the cycle collector, and unwinding are the next
-runtime pieces. The checker does not yet enforce exclusivity.
+The runtime has the M:N scheduler from SPEC §6: stackful tasks switched in
+assembly, a worker pool, channels that park tasks, rendezvous for
+unbuffered channels, and a waiting `select`. A blocking system call still
+holds its worker thread, panics abort without unwinding, and there is no
+cycle collector yet. The checker does not yet enforce exclusivity.
 
 ```
 go build -o aljuna ./cmd/aljuna

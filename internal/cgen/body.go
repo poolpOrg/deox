@@ -645,56 +645,82 @@ func (g *Gen) genWith(s *ast.WithStmt) {
 	g.w("}")
 }
 
-// genSelect polls the cases in order until one is ready. The scheduler
-// will replace this with real waiting.
+// genSelect builds the case table and lets the runtime choose.
 func (g *Gen) genSelect(s *ast.SelectStmt) {
-	sc := g.pushScope(true, "")
-	g.w("for (;;) {")
-	g.fn.indent++
 	hasDefault := false
+	var cases []*ast.SelectCase
 	for _, cs := range s.Cases {
-		g.pushScope(false, "")
-		switch {
-		case cs.Default:
+		if cs.Default {
 			hasDefault = true
-			g.w("{")
-		case cs.Send != nil:
+			continue
+		}
+		cases = append(cases, cs)
+	}
+	tbl := g.tmp("sel")
+	g.w("aj_sel_case %s[%d];", tbl, max(len(cases), 1))
+	// Evaluate channels and send values up front; receive slots are
+	// declared per case.
+	slots := make([]string, len(cases))
+	for i, cs := range cases {
+		if cs.Send != nil {
 			ch := g.genExpr(cs.Send.Chan, false)
 			ct := types.Underlying(g.typeOf(cs.Send.Chan)).(*types.Chan)
-			val := g.genExpr(cs.Send.Value, true)
-			tmp := g.tmp("s")
-			g.w("%s %s = %s;", g.cType(ct.Elem), tmp, val)
+			val := g.coerce(g.genExpr(cs.Send.Value, true), g.typeOf(cs.Send.Value), ct.Elem)
+			slot := g.tmp("sv")
+			g.w("%s %s = %s;", g.cType(ct.Elem), slot, val)
 			if fn := g.shareFn(ct.Elem); fn != "" {
-				g.w("%s(&%s);", fn, tmp)
+				g.w("%s(&%s);", fn, slot)
 			}
-			g.w("if (aj_chan_try_send(%s, &%s)) {", ch, tmp)
-		default:
+			g.w("%s[%d] = (aj_sel_case){ %s, 1, &%s, false };", tbl, i, ch, slot)
+			slots[i] = slot
+		} else {
 			ch := g.genExpr(cs.Recv, false)
 			ct := types.Underlying(g.typeOf(cs.Recv)).(*types.Chan)
-			v := g.tmp("v")
-			g.w("%s %s;", g.cType(ct.Elem), v)
-			g.w("if (aj_chan_try_recv(%s, &%s) != 0) {", ch, v)
+			slot := g.tmp("rv")
+			g.w("%s %s;", g.cType(ct.Elem), slot)
+			g.w("%s[%d] = (aj_sel_case){ %s, 0, &%s, false };", tbl, i, ch, slot)
+			slots[i] = slot
+		}
+	}
+	chosen := g.tmp("ch")
+	g.w("int %s = aj_select(%s, %d, %v);", chosen, tbl, len(cases), hasDefault)
+	g.w("switch (%s) {", chosen)
+	for i, cs := range cases {
+		g.w("case %d: {", i)
+		g.fn.indent++
+		g.pushScope(false, "")
+		if cs.Send == nil {
+			ct := types.Underlying(g.typeOf(cs.Recv)).(*types.Chan)
 			if cs.Bind != nil {
-				g.fn.indent++
-				g.bindPattern(cs.Bind, ct.Elem, v, true)
-				g.fn.indent--
+				// The binding is Option[T]: None when the channel is closed.
+				optT := g.optionType.Instantiate([]types.Type{ct.Elem})
+				o := g.tmp("o")
+				g.w("%s %s; if (%s[%d].ok) { %s.tag = 0; %s.u.Some._0 = %s; } else { %s.tag = 1; }", g.cType(optT), o, tbl, i, o, o, slots[i], o)
+				g.bindPattern(cs.Bind, optT, o, true)
+			} else {
+				if d := g.dropStmt(ct.Elem, slots[i]); d != "" {
+					g.w("if (%s[%d].ok) { %s }", tbl, i, d)
+				}
 			}
 		}
-		g.fn.indent++
 		g.genBlockStmts(cs.Body)
 		g.popScope()
-		g.w("goto %s;", sc.brk)
+		g.w("break; }")
 		g.fn.indent--
-		g.w("}")
 	}
-	if !hasDefault {
-		g.w("aj_yield();")
+	for _, cs := range s.Cases {
+		if !cs.Default {
+			continue
+		}
+		g.w("default: {")
+		g.fn.indent++
+		g.pushScope(false, "")
+		g.genBlockStmts(cs.Body)
+		g.popScope()
+		g.w("break; }")
+		g.fn.indent--
 	}
-	g.w("%s:;", sc.cont)
-	g.fn.indent--
 	g.w("}")
-	g.w("%s:;", sc.brk)
-	g.popScope()
 }
 
 // ---------------------------------------------------------------------------

@@ -855,7 +855,9 @@ func (c *Checker) selectStmt(s *ast.SelectStmt) {
 				if !ok {
 					c.errorf(cs.At, "cannot receive from %s", ch.typ)
 				} else if cs.Bind != nil {
-					c.pattern(cs.Bind, ct.Elem, false, nil)
+					// As with <-ch, the binding is absent when the channel
+					// is closed.
+					c.pattern(cs.Bind, c.optionType.Instantiate([]types.Type{ct.Elem}), false, nil)
 				}
 			}
 		}

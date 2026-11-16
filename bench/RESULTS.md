@@ -13,6 +13,14 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-16, scheduler
+
+Same program, with tasks now multiplexed by the runtime's scheduler
+instead of one OS thread each: 54.0 ms, 258 MiB, 51 KiB stripped. The
+switch costs nothing on this program and lets `internal/checker/testdata/
+ok/tasks.aj` chain two thousand tasks through unbuffered channels in
+30 ms.
+
 ## 2026-11-16, first C backend
 
 | language | compile (s) | binary (KiB) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |

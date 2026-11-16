@@ -222,26 +222,47 @@ typedef struct aj_list_raw {
 void aj_list_grow(aj_list_raw *l, aj_size elem_size);
 
 /* ------------------------------------------------------------------ */
-/* Channels                                                            */
+/* Tasks and the scheduler (SPEC §6.1, §6.2)                           */
+/*                                                                     */
+/* A task is a stackful coroutine on its own mmap'd stack. Worker      */
+/* threads pull runnable tasks from a shared run queue; a task that    */
+/* blocks on a channel parks itself and is readied by whoever          */
+/* completes the operation. In this version a blocking system call     */
+/* holds its worker thread.                                            */
+
+typedef struct aj_task aj_task;
+
+/* Starts the scheduler, runs fn(arg) as the main task, and exits the
+ * process with the exit code the main task sets through aj_exit_code
+ * when it returns. Never returns. */
+__attribute__((noreturn)) void aj_run(void (*fn)(void *), void *arg);
+extern int aj_exit_code;
+
+void aj_spawn(void (*fn)(void *), void *ctx);
+void aj_yield(void);
+
+/* ------------------------------------------------------------------ */
+/* Channels (SPEC §6.4)                                                */
+
+typedef struct aj_waiter aj_waiter;
 
 typedef struct aj_chan {
 	aj_hdr hdr;
 	pthread_mutex_t mu;
-	pthread_cond_t can_send;
-	pthread_cond_t can_recv;
 	char *buf;
 	aj_size elem;
-	aj_size cap;
+	aj_size cap; /* 0: unbuffered, a send waits for its receiver */
 	aj_size head;
 	aj_size len;
 	bool closed;
+	aj_waiter *recvq, *recvq_tail;
+	aj_waiter *sendq, *sendq_tail;
 	void (*drop_elem)(void *);
 } aj_chan;
 
 aj_chan *aj_chan_new(aj_size elem_size, aj_size cap, void (*drop_elem)(void *));
 void aj_chan_send(aj_chan *c, const void *elem);
 bool aj_chan_recv(aj_chan *c, void *out);
-/* Non-blocking variants for select. */
 bool aj_chan_try_send(aj_chan *c, const void *elem);
 int aj_chan_try_recv(aj_chan *c, void *out); /* 1 got, 0 nothing, -1 closed */
 void aj_chan_close(aj_chan *c);
@@ -249,11 +270,19 @@ static inline aj_chan *aj_chan_copy(aj_chan *c) { aj_inc(&c->hdr); return c; }
 void aj_chan_drop(aj_chan *c);
 static inline void aj_chan_share(aj_chan *c) { aj_share(&c->hdr); }
 
-/* ------------------------------------------------------------------ */
-/* Tasks                                                               */
+/* select: one case per channel operation. aj_select returns the index
+ * of the case that completed, or -1 when has_default and none was ready.
+ * For a receive case, elem receives the value and ok says whether one
+ * arrived (false: the channel is closed). The choice among ready cases is
+ * uniformly random (SPEC §6.4). */
+typedef struct aj_sel_case {
+	aj_chan *c;
+	int dir; /* 0 receive, 1 send */
+	void *elem;
+	bool ok;
+} aj_sel_case;
 
-void aj_spawn(void (*fn)(void *), void *ctx);
-void aj_yield(void);
+int aj_select(aj_sel_case *cases, int n, bool has_default);
 
 /* ------------------------------------------------------------------ */
 /* Program                                                             */
