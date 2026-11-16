@@ -36,7 +36,7 @@ are spelled. Last updated: 2026-11-16.
 - Keywords (reserved): `fn let var pub struct enum interface type import
   if else for while loop match return break continue spawn select case
   default chan close with defer errdefer unsafe extern link own inout ref
-  mut weak copy discard or as in where true false nil`.
+  mut weak from discard or in where true false nil`.
 
 ## 3. Declarations
 
@@ -200,7 +200,7 @@ if let Some(v) = lookup(key) { use(v) } else { }
 
 match code {
     200 | 204  => ok()
-    400..499   => client_error(code)
+    400..=499  => client_error(code)
     _          => other()
 }
 ```
@@ -272,7 +272,7 @@ Go's arrows.
 ```
 let jobs = chan Job(100)                // buffered
 spawn worker(jobs)                      // captures by move; Job: shareable
-spawn fn() { ... }                      // closure form
+spawn fn() { ... }                      // closure, see §15
 
 jobs <- job                             // moves job
 let j = <-jobs                          // Option[Job]: None when closed
@@ -357,13 +357,116 @@ fn main() -> Result[(), Error] {
 }
 ```
 
-## 14. Open syntax questions
+## 14. Operators and precedence
 
-1. Operator precedence table.
-2. Attribute syntax beyond `@c`: build conditions (SPEC §8.5), inlining
-   hints, deprecation.
-3. Closure syntax: `fn(x) { }` as above, or a shorter form.
-4. Labelled `break` and `continue`.
-5. Whether `if` as an expression needs a distinct form.
-6. Interpolation escaping rules in `f"..."`.
-7. Visibility of enum variants: all exported with the enum, or per variant.
+Go's table, which is short enough to remember, plus `or` and ranges at the
+bottom. Highest first; operators on one line bind equally and associate
+left.
+
+```
+postfix   x.f   x[i]   f(x)   x?
+unary     -x   !x   ~x   &x   *p        (& only at a call site; * only in unsafe)
+mul       *   /   %   <<   >>   &
+add       +   -   |   ^
+compare   ==   !=   <   <=   >   >=
+and       &&
+or        ||
+range     ..   ..=
+fallback  or
+```
+
+- `!` is logical not, `~` is bitwise not, `^` is binary xor. There is no
+  `&^`.
+- No `++` or `--`. Assignment and compound assignment (`+= -= *= /= %=
+  <<= >>= &= |= ^=`) are statements, not expressions.
+- `..` is exclusive, `..=` inclusive. A range binds looser than arithmetic,
+  so `0..n+1` is `0..(n+1)`.
+- `or` is lowest and right-associative, so `a or b or c` tries each in
+  turn.
+- Numeric conversions are calls: `i32(x)` widens or traps on narrowing
+  (SPEC §4.4); `i8.truncate(x)` chops bits; `f64(x)` and `int(x)` cross
+  between integers and floats under the rules of §4.4.
+
+## 15. Closures
+
+One form, Go's `fn` literal, with an expression-bodied short form that
+reuses `=>` from `match`:
+
+```
+xs.sort(fn(a, b) { return a.key < b.key })
+xs.map(fn(x) => x * 2)
+spawn fn() { worker(jobs) }
+```
+
+Parameter types are inferred from the parameter the closure is passed to
+and may be written when they cannot be. Capture mode follows the callee's
+parameter mode (SPEC §2.9): a closure passed by borrow captures by borrow; a
+closure passed by `own`, stored, or spawned captures by move.
+
+## 16. Attributes
+
+`@name` or `@name(args)` immediately before the declaration it applies to.
+A file-level attribute is the first non-comment line of the file.
+
+```
+@c struct timeval { ... }              // C layout
+@inline fn hot() { }
+@cold fn unlikely() { }
+@deprecated("use open2") fn open() { }
+@test fn parses_empty() { }            // part of the test build
+
+@build(os == "openbsd" || arch == "arm64")   // file-level build condition
+```
+
+The set is closed: unknown attributes are errors, and new ones are added
+to this document, not invented in code.
+
+## 17. Labels
+
+Go's form. A label precedes a loop on its own line and is the target of
+`break` or `continue`.
+
+```
+outer:
+for row in rows {
+    for cell in row {
+        if cell.bad() { continue outer }
+        if cell.last() { break outer }
+    }
+}
+```
+
+## 18. Blocks as values
+
+`if` and `match` are expressions when used in value position. A block in
+value position yields its final expression. `if` used as a value must have
+an `else`. A function body is not a value position: `return` stays
+explicit.
+
+```
+let sign = if x < 0 { -1 } else { 1 }
+let label = match s {
+    Circle(_) => "round"
+    _         => "angular"
+}
+```
+
+## 19. Interpolation
+
+`f"..."` strings interpolate `{expr}` with any expression. `{{` and `}}`
+are literal braces. A format spec follows a colon, `{x:08x}`, with the
+mini-language defined by the formatting library, not the grammar. An
+interpolated value must satisfy the formatting interface; the compiler
+reports the type that does not.
+
+## 20. Enum variants
+
+Variants are exported with their enum; there is no per-variant visibility.
+Hiding a variant would make exhaustive matching impossible for callers.
+A type that wants to add variants later without breaking callers is
+declared `@nonexhaustive`, which forces callers to write a wildcard arm.
+
+## 21. Open syntax questions
+
+None. Everything here is a draft until a parser exists; the first thing a
+parser disagrees with gets rewritten.
