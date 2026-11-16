@@ -1,0 +1,331 @@
+# aljunalang — design specification
+
+Status: draft, inner workings only. Syntax is deliberately undecided.
+Author: Gilles Chehade. Last updated: 2026-11-16.
+
+## 1. Goals
+
+aljunalang is a compiled, statically typed, general-purpose language meant to
+cover the whole range from low-level system code to high-level programs such
+as network services and APIs.
+
+It exists because each of the languages it borrows from is missing something:
+
+- **C** reaches the metal but is too fragile to write large programs in.
+- **Rust** is safe and fast but demands lifetimes before a programmer can be
+  productive.
+- **Python** has excellent ergonomics, context managers in particular, but is
+  not compiled.
+- **Go** has the right concurrency model and feel, but its tracing garbage
+  collector costs memory and makes foreign allocations painful.
+
+Non-negotiable properties, in order:
+
+1. **Safe.** Safe code cannot read freed memory, overrun a buffer, dereference
+   null, or race on shared data. Undefined behaviour does not exist outside
+   explicitly marked unsafe regions.
+2. **Fast.** Native code, no tracing collector, no hidden allocation.
+3. **Memory efficient.** Deterministic destruction, no heap kept alive waiting
+   for a collector.
+4. **Learnable.** A C or Go programmer should write useful code on day one
+   without ever writing a lifetime annotation.
+
+Non-goals, for now: an ecosystem, a package manager, a standard library beyond
+what the compiler and the runtime need, and self-hosting.
+
+Audience: the author, alone, until the design stabilises.
+
+## 2. Memory model
+
+This is the central design decision; everything else follows from it.
+
+### 2.1 Ownership and moves
+
+Every value has exactly one owner. Passing a value to a function, storing it in
+a struct, or sending it on a channel **moves** it: the previous owner can no
+longer use it, and the compiler rejects any attempt to. There is no implicit
+copying of owned heap data.
+
+Plain structs of scalars have value semantics and copy freely; the compiler
+knows which types are trivially copyable.
+
+### 2.2 Borrows are lexically scoped
+
+A borrow is a temporary, non-owning reference to a value. The rule that keeps
+the language learnable:
+
+> A borrow may only be used within the lexical scope that created it. It
+> cannot be returned from a function, stored in a struct, captured by a
+> spawned task, or otherwise outlive that scope.
+
+This is checkable without annotations. The compiler never has to answer "how
+long does this live?" because the answer is always "until the closing brace".
+
+Mutable borrows are exclusive: while a mutable borrow is live, no other borrow
+of the same value may be used. Shared borrows may coexist. This is Rust's
+aliasing rule restricted to the cases that need no lifetime inference.
+
+### 2.3 Reference counting for everything that outlives a scope
+
+When a value needs more than one owner or needs to outlive the scope that
+created it, it lives in a **reference-counted** heap cell. Counting is
+automatic, destruction is deterministic and happens when the last owner goes
+away.
+
+Design choices that keep counting cheap:
+
+- The compiler elides count traffic for moves and for borrows, which are the
+  common case. Counts are only touched when ownership is genuinely duplicated.
+- Counts are **non-atomic by default**. A counted object is owned by a single
+  task until proven otherwise (see §4.3). Only objects that are allowed to
+  cross a task boundary use atomic counts.
+
+This is the Rust `Rc`/`Arc` fallback promoted to the default, instead of the
+borrow checker. The cost is a count increment in places where Rust would have
+proven a borrow safe for free. The gain is that nobody writes a lifetime.
+
+### 2.4 Cycles
+
+Reference counting leaks cyclic structures. The language handles this in two
+layers:
+
+- **Backup cycle collector.** The compiler determines, per type, whether a
+  value can participate in a cycle (it contains a counted pointer to something
+  that can transitively reach its own type). Only those types carry a cycle
+  bit in their header and are candidates for tracing. The collector runs on
+  demand over candidate objects only; it never scans the whole heap and never
+  stops the world. A struct of integers, a string, a buffer, a list of
+  strings: none of these are ever traced.
+- **Weak references.** A field may be declared `weak`. It does not own, it
+  reads as `Option`, and it opts the containing type out of cycle candidacy
+  when it breaks the only cycle. A programmer who cares about the last few
+  percent writes `weak` on back-pointers and gets Swift's cost profile.
+
+Model: Nim ORC for the collector, Swift for `weak`.
+
+### 2.5 Nullability
+
+There is no null. A value that may be absent has type `Option<T>` and must be
+unwrapped, through pattern matching or an explicit operator. Forced unwrap
+exists, traps on absence, and is the programmer saying "trust me".
+
+### 2.6 Runtime checks that cannot be disabled
+
+In safe code, always, in every build mode:
+
+- Array and slice indexing is bounds-checked and traps on violation.
+- Integer arithmetic traps on overflow. Wrapping and saturating arithmetic
+  exist as explicit operations.
+- Forced unwrap of an empty `Option` traps.
+
+There is no "danger" build flag that turns these off. A program that is wrong
+stops immediately with a defined trap rather than continuing with garbage.
+(Swift's stance; explicitly rejecting Nim's `-d:danger` and Rust's
+release-mode wrapping overflow.)
+
+### 2.7 Unsafe
+
+Low-level code that needs raw pointers, manual allocation, unchecked indexing,
+or foreign calls lives in `unsafe` regions. Inside them the language is
+roughly C with better types. Outside them raw pointers do not exist.
+
+Every unsafe region is syntactically marked so that a codebase can be audited
+by grepping for them. Calling a foreign function is unsafe by definition.
+
+### 2.8 Deterministic cleanup
+
+Because destruction happens when the last owner leaves scope, resource cleanup
+is a property of the type, not of the call site. A file, a lock guard, a
+transaction: each closes itself when dropped. Python's context manager is the
+special case where the resource is scoped to a block; here it is the general
+case, and a `with`-style block is sugar for "a scope that owns this value".
+
+Panics unwind the stack and run destructors on the way out, so cleanup is
+reliable even on failure.
+
+## 3. Type system
+
+- **Strong and static.** Every value has one type known at compile time.
+  There are no implicit conversions: an 8-bit integer does not silently widen
+  to 64 bits, an integer does not become a float, a byte buffer does not
+  become a string. Conversions are explicit and visible. Distinct named types
+  over the same representation are distinct types, so a file descriptor and a
+  byte count cannot be confused even if both are integers.
+- **Inferred locally.** Types of locals are inferred from their initialiser;
+  function signatures, struct fields, and package-level declarations are
+  always explicit, so a reader never needs the compiler to know a type.
+- **Generics from day one**, monomorphised. A counted language without generic
+  containers is unusable, and monomorphisation is what makes them free.
+- **Sum types** with exhaustive pattern matching. `Option` and `Result` are
+  ordinary sum types from the standard prelude.
+- **Interfaces are structural**, as in Go: a type satisfies an interface by
+  having the methods. A type may also declare that it implements an interface
+  explicitly, so the compiler checks the intent and reports the mismatch at
+  the declaration rather than at the use site.
+- **Marker properties are inferred** from a type's contents, not declared:
+  trivially copyable, can-form-cycles, shareable across tasks (§4.3).
+
+## 4. Concurrency
+
+### 4.1 Tasks
+
+Lightweight tasks in the goroutine sense: cheap to spawn, multiplexed over OS
+threads, blocking on channels and I/O without holding a thread.
+
+Tasks are **stackful**. Each task gets a fixed region of reserved virtual
+address space (on the order of 256 KiB to 1 MiB) with pages committed by the OS
+on first touch and a guard page at the bottom. On 64-bit this is effectively
+free: ten thousand tasks reserve gigabytes of address space and use a few
+megabytes of real memory. Stacks are never moved or grown by copying, which is
+what a tracing collector would be needed for.
+
+Consequences: a task can call C and block in it, recursion works, debuggers
+show an ordinary backtrace, and there are no coloured functions. Stackless
+state machines (Rust async) are explicitly rejected.
+
+### 4.2 Scheduler
+
+M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking
+I/O is integrated with the scheduler through the platform's readiness
+interface: kqueue on OpenBSD and macOS, epoll (later io_uring) on Linux. A
+task waiting on a socket costs no thread.
+
+A foreign call that blocks takes its OS thread with it. The scheduler detects
+this and starts another thread so remaining tasks keep running, as Go does.
+
+### 4.3 Sharing across tasks
+
+The compiler infers, per type, whether a value may cross a task boundary.
+Roughly: a value is **shareable** if everything it contains is shareable, and
+a counted pointer is shareable only if it uses atomic counts and points to
+something that is itself safe to share.
+
+Sending a value on a channel or capturing it in a spawned task **moves** it,
+and requires the type to be shareable. The compiler refuses anything else.
+This is Rust's `Send` inference without the trait vocabulary.
+
+Shared mutable state between tasks is only possible through explicit
+synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else
+crosses. The cost of atomic counting is paid only by objects that actually
+cross, which the type system identifies statically; everything else keeps
+plain integer counts.
+
+### 4.4 Channels
+
+Typed, optionally buffered, with the usual send/receive/close and a `select`
+over several. Sending moves. There is no way to send a borrow.
+
+## 5. Errors and failure
+
+- **Recoverable errors** are values. A function that can fail returns a
+  `Result<T, E>` and a single-character propagation operator forwards an
+  error to the caller. This keeps Go's "errors are values" without the
+  three-line ritual at every call.
+- **Panics** are for bugs: a failed bounds check, an overflow, a forced unwrap
+  of nothing, an explicit assertion. A panic unwinds the stack running
+  destructors, and an uncaught panic in a task aborts the process. There is no
+  catching a panic as control flow.
+
+## 6. Packages and modules
+
+Code is organised in **packages**, Go style: a package is a directory, every
+file in it belongs to it, and a package is the unit of compilation,
+visibility, and import.
+
+- **Imports** name a package by path. An import brings the package name into
+  scope; its exported members are reached through that name. No wildcard
+  imports, so every identifier in a file is traceable to a declaration.
+- **Visibility** is per declaration: a declaration is either exported from
+  its package or private to it. There is no finer-grained visibility to
+  start with; if a need for package-internal-but-shared-across-subpackages
+  appears, it is added later rather than designed in now.
+- **No cyclic imports.** The package graph is a DAG, which makes separate
+  compilation and incremental builds straightforward.
+- **Initialisation order** follows the import graph: a package's
+  package-level values are initialised after those of everything it imports.
+- A **program** is a package with an entry point; a **library** is a package
+  without one. Both compile the same way.
+
+The standard library is itself a set of packages with no special status
+beyond being found by default.
+
+## 7. Foreign function interface
+
+The C ABI is the lingua franca of the platform, and the FFI is built on it.
+Calling C is a first-class, zero-marshalling operation:
+
+- A foreign function is declared with its C signature and called directly.
+- A struct marked as C-layout has exactly the layout the platform C ABI gives
+  it, so it can be passed to and received from C by pointer or by value.
+- Callbacks into aljunalang from C are supported on a task's own stack, which
+  stackful tasks make trivial.
+- Foreign calls are `unsafe`; the caller is responsible for the contract.
+
+Memory allocated by C stays C's: there is no collector that needs to know
+about it and no hidden finaliser that might free it. Wrapping a foreign
+resource in an owned type with a destructor is how it becomes safe to use from
+safe code.
+
+### 7.1 Other languages
+
+The goal is to tap into existing libraries wherever they are written. The
+route is always the C ABI, because every language that matters can speak it:
+
+- **Rust, Zig, C++ (with `extern "C"`), Swift, Nim, OCaml:** build the
+  library as a C-ABI shared or static library and declare its functions as
+  foreign. No different from calling C.
+- **Go:** `go build -buildmode=c-shared` produces a C-ABI library with its
+  own runtime inside. Callable, with the caveat that the Go runtime brings
+  its own threads and collector along; acceptable for tapping a library,
+  not for mixing freely.
+- **Python, Lua, and other interpreted languages:** through their embedding
+  C API, by linking the interpreter and wrapping it in an owned type whose
+  destructor tears it down.
+
+Two things are explicitly not attempted: ABI-level interop with another
+language's native calling convention or object model (no direct C++ classes,
+no Rust generics), and a binding generator in the first version. Bindings are
+written by hand, in unsafe code, and wrapped in a safe package. A generator
+that reads C headers is a later tool, not a language feature.
+
+Going the other way, an aljunalang package can be built as a C-ABI library so
+that other languages can call it. Exported functions get C-compatible
+signatures and C-layout types at the boundary.
+
+## 8. Compiler and toolchain
+
+- **Implementation language: Go**, for immediate productivity. Self-hosting is
+  a non-goal until the language is stable.
+- **First backend: C.** Emitting C gives every platform, a debugger, and a
+  readable intermediate on day one. Codegen quality is not a concern while the
+  language is still moving.
+- **Later backend:** QBE or LLVM, once the frontend is stable enough that
+  codegen quality is the bottleneck.
+- **Runtime** is small: task scheduler, stack allocator, channel
+  implementation, cycle collector, panic/unwind support, and the allocator.
+  No tracing collector, no write barriers, no safepoints.
+- **Targets:** amd64 and arm64 on OpenBSD, Linux, and macOS.
+
+## 9. Open questions
+
+Settled above: memory model, cycles, task stacks, scheduler, sharing rules,
+strong typing, error model, package model, FFI stance, bootstrap plan.
+
+Still open, roughly in the order they need answering:
+
+1. Exact rules for borrow elision across function calls: when does passing a
+   borrow to a callee avoid a count touch, and what may the callee do with it.
+2. Cycle collector trigger policy: allocation volume, explicit call, idle
+   time, or a mix.
+3. Task stack size default and whether it is per-spawn configurable.
+4. Which `select` semantics: Go's random fair choice, or priority order.
+5. Error type ergonomics: how errors compose and convert when crossing module
+   boundaries.
+6. Generics constraints: structural interface bounds only, or also explicit
+   where-clauses.
+7. Package resolution: how an import path maps to a directory, and whether
+   there is a notion of a module root or workspace above packages.
+8. Strings: UTF-8 bytes with views, or a distinct text type.
+9. Numeric tower: which integer widths and float types exist, and what the
+   default integer literal type is.
+10. All syntax.
