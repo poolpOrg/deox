@@ -22,8 +22,9 @@ type funcState struct {
 
 	moved      map[*types.Var]token.Pos
 	deferMoved map[*types.Var]token.Pos
-	captures   map[*types.Var]token.Pos // outer variables used by this closure
-	varLoop    map[*types.Var]int       // loop depth at declaration
+	captures     map[*types.Var]token.Pos // outer variables used by this closure
+	captureOrder []*types.Var
+	varLoop      map[*types.Var]int // loop depth at declaration
 	assigned   map[*types.Var]bool      // assigned inside the current loop body
 	loopDepth  int
 	labels     map[string]bool
@@ -76,6 +77,8 @@ type operand struct {
 	mutRef   bool       // produced by &x for an inout argument
 	viaRef   bool       // reached through a ref handle
 
+	expr ast.Expr // the expression this operand came from
+
 	// Non-value operands.
 	pkg      *pkg
 	enum     *types.Named
@@ -126,6 +129,14 @@ func (c *Checker) consume(op *operand, what string) {
 	}
 }
 
+// capture records that the current closure uses an outer variable.
+func (c *Checker) capture(v *types.Var, pos token.Pos) {
+	if _, ok := c.fn.captures[v]; !ok {
+		c.fn.captureOrder = append(c.fn.captureOrder, v)
+	}
+	c.fn.captures[v] = pos
+}
+
 func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.Mode == ast.Borrow && v.IsParam {
 		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
@@ -139,7 +150,7 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 		// Moving a captured variable inside a closure body: the closure
 		// owns its captures only when it escapes; record and let the
 		// closure's own move set handle repeats.
-		c.fn.captures[v] = pos
+		c.capture(v, pos)
 	}
 	c.fn.moved[v] = pos
 }
@@ -175,11 +186,16 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 				c.errorf(pos, "nil has no type here; it is only a raw pointer value in unsafe code")
 				return types.Typ[types.Invalid]
 			}
-			return types.Default(b)
+			d := types.Default(b)
+			c.recordType(op, d)
+			return d
 		}
 		return op.typ
 	}
 	if c.assignable(op, want) {
+		if op.isUntyped() {
+			c.recordType(op, want)
+		}
 		return want
 	}
 	c.errorf(pos, "cannot use %s as %s in %s", c.describe(op), want, what)
@@ -247,7 +263,22 @@ func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
 	if op.pos.Line == 0 {
 		op.pos = e.Pos()
 	}
+	op.expr = e
+	if op.mode == value && op.typ != nil {
+		c.info.Types[e] = op.typ
+	} else if op.mode == novalue {
+		c.info.Types[e] = types.Unit
+	}
 	return op
+}
+
+// recordType overrides the recorded type of op's expression, after an
+// untyped constant took its type from context.
+func (c *Checker) recordType(op *operand, t types.Type) {
+	if op.expr != nil && t != nil {
+		c.info.Types[op.expr] = t
+		op.typ = t
+	}
 }
 
 // valueExpr checks e and requires a value.
@@ -324,6 +355,7 @@ func (c *Checker) ident(e *ast.Ident) *operand {
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
 	}
+	c.info.Uses[e] = obj
 	switch o := obj.(type) {
 	case *types.Var:
 		if o.Type == nil {
@@ -331,7 +363,7 @@ func (c *Checker) ident(e *ast.Ident) *operand {
 			return c.invalidOp(e.At)
 		}
 		if o.Depth < c.fn.depth && o.Pkg == nil {
-			c.fn.captures[o] = e.At
+			c.capture(o, e.At)
 		} else {
 			c.checkNotMoved(o, e.At)
 		}
@@ -347,7 +379,9 @@ func (c *Checker) ident(e *ast.Ident) *operand {
 	case *types.VariantName:
 		op := &operand{mode: variant, enum: o.Enum, variant: o.Variant, pos: e.At}
 		if len(o.Variant.Fields) == 0 {
-			return c.variantValue(op, nil, nil)
+			v := c.variantValue(op, nil, nil)
+			c.info.Variants[e] = &VariantInfo{Enum: v.enum, Variant: v.variant}
+			return v
 		}
 		return op
 	}
@@ -589,12 +623,14 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 			c.errorf(x.pos, "%s constant cannot be used as %s", xb, y.typ)
 			return nil, false
 		}
+		c.recordType(x, y.typ)
 		return y.typ, true
 	case yu:
 		if !types.Representable(yb, x.typ) {
 			c.errorf(y.pos, "%s constant cannot be used as %s", yb, x.typ)
 			return nil, false
 		}
+		c.recordType(y, x.typ)
 		return x.typ, true
 	}
 	if !types.Identical(x.typ, y.typ) {
@@ -654,17 +690,21 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			c.errorf(e.At, "package %s has no exported %s", x.pkg.Name, e.Sel)
 			return c.invalidOp(e.At)
 		}
+		c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: obj}
 		switch o := obj.(type) {
 		case *types.Func:
 			return &operand{mode: funcref, fn: o, sig: o.Sig, typ: o.Sig, pos: e.At}
 		case *types.TypeName:
+			c.info.Selections[e].Kind = SelType
 			return &operand{mode: typexpr, typ: o.Type, pos: e.At}
 		case *types.Var:
 			return &operand{mode: value, typ: o.Type, pos: e.At, v: o, place: true, mutable: o.Mutable}
 		case *types.VariantName:
 			op := &operand{mode: variant, enum: o.Enum, variant: o.Variant, pos: e.At}
 			if len(o.Variant.Fields) == 0 {
-				return c.variantValue(op, nil, nil)
+				v := c.variantValue(op, nil, nil)
+				c.info.Variants[e] = &VariantInfo{Enum: v.enum, Variant: v.variant}
+				return v
 			}
 			return op
 		}
@@ -680,8 +720,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 					return c.invalidOp(e.At)
 				}
 				op := &operand{mode: variant, enum: n, variant: v, pos: e.At}
+				c.info.Selections[e] = &Selection{Kind: SelVariant, Variant: &VariantInfo{Enum: n, Variant: v}}
 				if len(v.Fields) == 0 {
-					return c.variantValue(op, nil, nil)
+					val := c.variantValue(op, nil, nil)
+					c.info.Variants[e] = &VariantInfo{Enum: val.enum, Variant: val.variant}
+					return val
 				}
 				return op
 			}
@@ -701,13 +744,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		viaRef = true
 	}
 	if st, ok := types.Underlying(t).(*types.Struct); ok {
-		for _, f := range st.Fields {
+		for fi, f := range st.Fields {
 			if f.Name != e.Sel {
 				continue
 			}
 			if !f.Pub && !c.sameOwner(t) {
 				c.errorf(e.At, "field %s of %s is not exported; it can be read only inside its package", e.Sel, t)
 			}
+			c.info.Selections[e] = &Selection{Kind: SelField, Recv: x.typ, Index: fi, Field: f, Derefs: boolToInt(viaRef)}
 			op := &operand{mode: value, typ: f.Type, pos: e.At, v: x.v, field: true, place: x.place}
 			if viaRef {
 				op.borrowed = !types.IsTrivial(f.Type)
@@ -725,9 +769,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	}
 	// Methods: declared, builtin, or through an interface.
 	if m := c.lookupMethod(x.typ, e.Sel); m != nil {
+		c.info.Selections[e] = &Selection{Kind: SelMethod, Recv: x.typ, Method: m.fn, Sig: m.sig, Dynamic: m.dynamic, Derefs: m.derefs}
 		return &operand{mode: funcref, fn: m.fn, sig: m.sig, typ: m.sig, recv: x, method: m, pos: e.At}
 	}
 	if b := c.builtinMethod(x.typ, e.Sel); b != "" {
+		c.info.Selections[e] = &Selection{Kind: SelBuiltin, Recv: x.typ, Builtin: b}
 		return &operand{mode: builtinfn, builtin: b, recv: x, pos: e.At}
 	}
 	if _, ok := types.Underlying(t).(*types.Struct); ok {
@@ -736,6 +782,13 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.errorf(e.At, "%s has no method %s", x.typ, e.Sel)
 	}
 	return c.invalidOp(e.At)
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // sameOwner reports whether t is declared in the package being checked.
@@ -957,6 +1010,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			c.errorf(e.At, "%s has no default value; construct it with its fields", t)
 			return c.invalidOp(e.At)
 		}
+		c.info.Calls[e] = &CallInfo{Kind: CallDefault, ConvType: t}
 		return &operand{mode: value, typ: t, pos: e.At}
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
@@ -981,6 +1035,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	} else if !types.IsNumeric(x.typ) {
 		c.errorf(x.pos, "cannot convert %s to %s", x.typ, t)
 	}
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}}
 	return &operand{mode: value, typ: t, pos: e.At}
 }
 
@@ -1069,7 +1124,21 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 		}
 		t = en.Instantiate(targs)
 	}
-	return &operand{mode: value, typ: t, pos: pos, enum: en, variant: v}
+	op := &operand{mode: value, typ: t, pos: pos, enum: en, variant: v}
+	if e != nil {
+		vi := &VariantInfo{Enum: t.(*types.Named), Variant: v}
+		c.info.Calls[e] = &CallInfo{Kind: CallVariant, Variant: vi, Args: argExprs(args)}
+		c.info.Variants[e] = vi
+	}
+	return op
+}
+
+func argExprs(args []*ast.Arg) []ast.Expr {
+	out := make([]ast.Expr, len(args))
+	for i, a := range args {
+		out[i] = a.Value
+	}
+	return out
 }
 
 // variantValueWant constructs a variant of a known instance.
@@ -1100,6 +1169,11 @@ func (c *Checker) variantValueWant(callee *operand, e *ast.CallExpr, inst *types
 		c.assignTo(op, f.Type, inst.String()+"."+v.Name, op.pos)
 		c.consume(op, "construct "+v.Name)
 	}
+	vi := &VariantInfo{Enum: inst, Variant: v}
+	if e != nil {
+		c.info.Calls[e] = &CallInfo{Kind: CallVariant, Variant: vi, Args: argExprs(args)}
+		c.info.Variants[e] = vi
+	}
 	return &operand{mode: value, typ: inst, pos: pos, enum: inst, variant: v}
 }
 
@@ -1125,7 +1199,14 @@ func (c *Checker) fixOpen(op *operand, want types.Type) {
 			args[i] = a
 		}
 	}
-	op.typ = n.Origin().Instantiate(args)
+	inst := n.Origin().Instantiate(args)
+	op.typ = inst
+	if op.expr != nil {
+		c.info.Types[op.expr] = inst
+		if vi := c.info.Variants[op.expr]; vi != nil {
+			vi.Enum = inst
+		}
+	}
 }
 
 func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
@@ -1133,6 +1214,7 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		c.errorf(e.At, "%s() takes no arguments", callee.builtin)
 	}
 	recv := callee.recv
+	c.info.Calls[e] = &CallInfo{Kind: CallBuiltin, Builtin: callee.builtin, Recv: recv.expr}
 	switch callee.builtin {
 	case "len":
 		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
@@ -1284,6 +1366,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
 		}
 	}
+	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound}
+	if callee.recv != nil && callee.method != nil {
+		ci.Kind = CallMethod
+		ci.Recv = callee.recv.expr
+		ci.Dynamic = callee.method.dynamic
+		ci.Derefs = callee.method.derefs
+	} else if callee.fn == nil {
+		ci.Kind = CallValue
+	}
+	c.info.Calls[e] = ci
 	if sig.Result == nil {
 		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
 	}
@@ -1360,7 +1452,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 	}
 	mname := "this method"
 	if callee.fn != nil {
-		mname = mname
+		mname = callee.fn.Name()
 	}
 	if callee.method != nil && callee.method.derefs > 0 && recv.Mode != ast.Borrow {
 		if r, ok := x.typ.(*types.Ref); ok && !r.Mut && recv.Mode == ast.Inout {
@@ -1505,6 +1597,7 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		}
 		t = n.Instantiate(args)
 	}
+	c.info.StructLits[e] = t.(*types.Named)
 	return &operand{mode: value, typ: t, pos: e.At}
 }
 
@@ -1636,6 +1729,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		v.Mode = mode
 		v.Depth = fs.depth
 		c.declare(scope, prm.Name, v, prm.At)
+		c.info.Defs[prm] = v
 	}
 	if e.Result != nil {
 		sig.Result = c.typeOf(e.Result, scope)
@@ -1659,10 +1753,16 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 	}
 	c.fn = outer
+	ci := &ClosureInfo{Sig: sig, Escapes: escaping}
+	for _, v := range fs.captureOrder {
+		ci.Captures = append(ci.Captures, v)
+	}
+	c.info.Closures[e] = ci
 	// Captures.
 	for v, pos := range fs.captures {
 		if v.Depth < outer.depth && outer.depth > 0 {
-			outer.captures[v] = pos
+			c.fn = outer
+			c.capture(v, pos)
 		}
 		if !escaping {
 			c.checkNotMoved(v, pos)
@@ -1840,8 +1940,10 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 	case c.resultType:
 		if fr == nil || fr.Origin() != c.resultType {
 			c.errorf(e.At, "? on a Result needs the enclosing function to return a Result; it returns %s", resultString(fnRes))
-		} else if !c.errorConvertible(n.Args[1], fr.Args[1]) {
+		} else if conv := c.errorConversion(n.Args[1], fr.Args[1]); conv == nil {
 			c.errorf(e.At, "? cannot convert the error type %s into %s; add a variant %s(%s) to %s, or return Result[T, Error] to box it", n.Args[1], fr.Args[1], shortName(n.Args[1]), n.Args[1], fr.Args[1])
+		} else {
+			c.info.Conversions[e] = conv
 		}
 	}
 	if !x.borrowed {
@@ -1864,28 +1966,31 @@ func shortName(t types.Type) string {
 	return "Inner"
 }
 
-// errorConvertible implements the propagation conversions of SPEC §7.2:
-// identical, lifted into a variant, or boxed into Error.
-func (c *Checker) errorConvertible(from, to types.Type) bool {
+// errorConversion implements the propagation conversions of SPEC §7.2:
+// identical, lifted into a variant, or boxed into Error. It returns nil
+// when none applies.
+func (c *Checker) errorConversion(from, to types.Type) *ErrConversion {
 	if types.Identical(from, to) {
-		return true
+		return &ErrConversion{Kind: ConvNone, From: from, To: to}
 	}
 	tn, ok := to.(*types.Named)
 	if !ok {
-		return false
+		return nil
 	}
 	if _, isIface := tn.Underlying().(*types.Interface); isIface {
-		_, ok := c.implements(from, tn)
-		return ok
+		if _, ok := c.implements(from, tn); ok {
+			return &ErrConversion{Kind: ConvBox, From: from, To: to}
+		}
+		return nil
 	}
 	if en, ok := tn.Underlying().(*types.Enum); ok {
 		for _, v := range en.Variants {
 			if len(v.Fields) == 1 && types.Identical(v.Fields[0].Type, from) {
-				return true
+				return &ErrConversion{Kind: ConvLift, From: from, To: to, Variant: v}
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
@@ -1950,6 +2055,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 					if len(v.Fields) > 0 {
 						c.errorf(p.At, "variant %s carries %d value(s); match it as %s(...)", p.Name, len(v.Fields), p.Name)
 					}
+					c.info.Patterns[p] = &VariantInfo{Enum: n, Variant: v}
 					return 0
 				}
 			}
@@ -1959,6 +2065,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 				if len(vn.Variant.Fields) > 0 {
 					c.errorf(p.At, "variant %s carries a value; match it as %s(x)", p.Name, p.Name)
 				}
+				c.info.Patterns[p] = &VariantInfo{Enum: n, Variant: vn.Variant}
 				return 0
 			}
 		}
@@ -1967,6 +2074,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 		v.Depth = c.fn.depth
 		c.declare(c.fn.scope, p.Name, v, p.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
+		c.info.Defs[p] = v
 		return 1
 	case *ast.LitPat:
 		lit := c.basicLit(p.Lit)
@@ -1995,12 +2103,11 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 		if v == nil {
 			return 0
 		}
+		c.info.Patterns[p] = &VariantInfo{Enum: en, Variant: v}
 		if len(p.Args) != len(v.Fields) {
 			c.errorf(p.At, "%s carries %d value(s), pattern gives %d", v.Name, len(v.Fields), len(p.Args))
 			return 0
 		}
-		sub := en.MethodSig(&types.Func{Sig: &types.Signature{}}) // no-op
-		_ = sub
 		var fields []*types.Field
 		if inst, ok := en.Underlying().(*types.Enum); ok {
 			fields = inst.Variants[v.Index].Fields

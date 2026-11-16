@@ -87,13 +87,20 @@ set -- $(measure "$OUT/wc_go")
 row "Go (go build)" "$g_t" "$(size_of "$OUT/wc_go")" "$(size_of "$OUT/wc_go.stripped")" "$1" "$2"
 cp "$OUT/last.out" "$OUT/go.out"
 
-echo "| aljunalang | — | — | — | — | — |"
+# aljunalang: the compiler itself is built untimed; the timed step is
+# check + C generation + cc, which is what a user waits for.
+(cd .. && go build -o "$OUT/aljuna" ./cmd/aljuna)
+a_t=$(wall "$OUT/aljuna" build -o "$OUT/wc_aj" wordcount/aljuna/wordcount.aj)
+cp "$OUT/wc_aj" "$OUT/wc_aj.stripped" && strip "$OUT/wc_aj.stripped"
+set -- $(measure "$OUT/wc_aj")
+row "aljunalang (aljuna build)" "$a_t" "$(size_of "$OUT/wc_aj")" "$(size_of "$OUT/wc_aj.stripped")" "$1" "$2"
+cp "$OUT/last.out" "$OUT/aljuna.out"
 
 # Every implementation must agree on the total.
-for f in c rust go; do
+for f in c rust go aljuna; do
 	sort "$OUT/$f.out" >"$OUT/$f.sorted"
 done
-if cmp -s "$OUT/c.sorted" "$OUT/rust.sorted" && cmp -s "$OUT/c.sorted" "$OUT/go.sorted"; then
+if cmp -s "$OUT/c.sorted" "$OUT/rust.sorted" && cmp -s "$OUT/c.sorted" "$OUT/go.sorted" && cmp -s "$OUT/c.sorted" "$OUT/aljuna.sorted"; then
 	echo
 	echo "outputs agree: $(grep total "$OUT/c.out")"
 else

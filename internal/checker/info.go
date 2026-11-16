@@ -1,0 +1,174 @@
+package checker
+
+import (
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/types"
+)
+
+// Info is what the checker records for later phases. Every type in it may
+// still mention the type parameters of the enclosing generic declaration;
+// code generation substitutes them per instance.
+type Info struct {
+	// Types gives the type of every value expression.
+	Types map[ast.Expr]types.Type
+	// Uses resolves identifiers to the object they name.
+	Uses map[*ast.Ident]types.Object
+	// Defs gives the variable declared by a binding pattern or parameter.
+	Defs map[ast.Node]*types.Var
+	// Selections describes every x.sel.
+	Selections map[*ast.SelectorExpr]*Selection
+	// Calls describes every call, after inference.
+	Calls map[*ast.CallExpr]*CallInfo
+	// Variants describes every constructed variant value (with or without a
+	// call) by the expression that produced it.
+	Variants map[ast.Expr]*VariantInfo
+	// Patterns resolves variant patterns and bare-name variant patterns.
+	Patterns map[ast.Pattern]*VariantInfo
+	// Closures describes every function literal.
+	Closures map[*ast.FuncLit]*ClosureInfo
+	// Conversions records what ? and or had to do with the error type.
+	Conversions map[ast.Expr]*ErrConversion
+	// Iters records how each for loop iterates.
+	Iters map[*ast.ForStmt]*IterInfo
+	// Funcs maps declarations to their objects.
+	Funcs map[*ast.FuncDecl]*types.Func
+	// Packages in dependency order, main last.
+	Packages []*types.Package
+	// Decls per package, in file order.
+	Decls map[*types.Package][]*DeclInfo
+	// StructLits records the instantiated type of each struct literal.
+	StructLits map[*ast.StructLit]*types.Named
+}
+
+// DeclInfo is one top-level declaration with its file.
+type DeclInfo struct {
+	File string
+	Decl ast.Decl
+	Func *types.Func    // for functions and methods
+	Var  *types.Var     // for package-level values
+	Type *types.Named   // for type declarations
+}
+
+// SelectionKind classifies x.sel.
+type SelectionKind int
+
+const (
+	SelField SelectionKind = iota
+	SelMethod
+	SelBuiltin
+	SelVariant
+	SelPkgMember
+	SelType
+)
+
+// Selection is a resolved x.sel.
+type Selection struct {
+	Kind    SelectionKind
+	Recv    types.Type   // the receiver expression's type (fields and methods)
+	Index   int          // field index
+	Field   *types.Field // field
+	Method  *types.Func  // declared method; nil for interface dispatch
+	Sig     *types.Signature
+	Dynamic bool // dispatched through an interface or a type parameter
+	Derefs  int  // ref auto-derefs applied
+	Builtin string
+	Obj     types.Object // package member
+	Variant *VariantInfo
+}
+
+// CallKind classifies a call.
+type CallKind int
+
+const (
+	CallFunc CallKind = iota
+	CallMethod
+	CallValue // a function value
+	CallVariant
+	CallBuiltin
+	CallConversion
+	CallDefault
+)
+
+// CallInfo is a resolved call.
+type CallInfo struct {
+	Kind     CallKind
+	Fn       *types.Func
+	Sig      *types.Signature // after inference
+	Binds    map[*types.TypeParam]types.Type
+	Args     []ast.Expr // arguments in parameter order
+	Recv     ast.Expr   // method receiver
+	Dynamic  bool
+	Derefs   int
+	Builtin  string
+	Variant  *VariantInfo
+	ConvType types.Type
+}
+
+// VariantInfo is a resolved enum variant for a given instance.
+type VariantInfo struct {
+	Enum    *types.Named // the instantiated enum
+	Variant *types.Variant
+}
+
+// ClosureInfo describes a function literal.
+type ClosureInfo struct {
+	Sig      *types.Signature
+	Captures []*types.Var // outer variables used, in first-use order
+	Escapes  bool
+}
+
+// ErrConversion records how an error type converts on ? or or.
+type ErrConversion struct {
+	Kind    ConvKind
+	From    types.Type
+	To      types.Type
+	Variant *types.Variant // for ConvLift
+}
+
+// ConvKind is an error conversion kind.
+type ConvKind int
+
+const (
+	ConvNone ConvKind = iota // identical
+	ConvLift                 // into an enum variant
+	ConvBox                  // into the Error interface
+)
+
+// IterKind classifies a for loop.
+type IterKind int
+
+const (
+	IterRange IterKind = iota
+	IterSlice
+	IterArray
+	IterList
+	IterChan
+	IterNext // the Iterator protocol
+)
+
+// IterInfo describes a for loop's iteration.
+type IterInfo struct {
+	Kind     IterKind
+	Elem     types.Type
+	NextSig  *types.Signature
+	NextFn   *types.Func
+	Borrowed bool
+}
+
+func newInfo() *Info {
+	return &Info{
+		Types:       map[ast.Expr]types.Type{},
+		Uses:        map[*ast.Ident]types.Object{},
+		Defs:        map[ast.Node]*types.Var{},
+		Selections:  map[*ast.SelectorExpr]*Selection{},
+		Calls:       map[*ast.CallExpr]*CallInfo{},
+		Variants:    map[ast.Expr]*VariantInfo{},
+		Patterns:    map[ast.Pattern]*VariantInfo{},
+		Closures:    map[*ast.FuncLit]*ClosureInfo{},
+		Conversions: map[ast.Expr]*ErrConversion{},
+		Iters:       map[*ast.ForStmt]*IterInfo{},
+		Funcs:       map[*ast.FuncDecl]*types.Func{},
+		Decls:       map[*types.Package][]*DeclInfo{},
+		StructLits:  map[*ast.StructLit]*types.Named{},
+	}
+}

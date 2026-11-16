@@ -36,6 +36,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		v.Mode = sig.Recv.Mode
 		v.Depth = 1
 		c.declare(scope, d.Receiver.Name, v, d.Receiver.At)
+		c.info.Defs[d.Receiver] = v
 	}
 	for i, prm := range sig.Params {
 		v := types.NewVar(prm.Name, d.Params[i].At, prm.Type)
@@ -43,6 +44,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		v.Mode = prm.Mode
 		v.Depth = 1
 		c.declare(scope, prm.Name, v, d.Params[i].At)
+		c.info.Defs[d.Params[i]] = v
 	}
 	c.blockIn(d.Body, scope)
 	if sig.Result != nil && !c.terminates(d.Body) {
@@ -285,6 +287,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		v.Depth = c.fn.depth
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
+		c.info.Defs[bp] = v
 		// Declared but unassigned: reading it is a use of nothing.
 		c.fn.moved[v] = bp.At
 		return
@@ -316,6 +319,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		}
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
+		c.info.Defs[bp] = v
 		return
 	}
 	if !c.irrefutable(s.Pattern, t) {
@@ -359,6 +363,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.expr(s.RHS, nil)
 			return
 		}
+		c.info.Uses[id] = v
 		if !v.Mutable && !(v.IsParam && v.Mode == ast.Inout) {
 			c.errorf(id.At, "cannot assign to %s: it was declared with let; declare it with var", id.Name)
 		}
@@ -412,6 +417,8 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		if !c.assignable(rhs, lhs.typ) {
 			c.errorf(rhs.pos, "cannot use %s with %s of type %s", c.describe(rhs), s.Op, lhs.typ)
+		} else if rhs.isUntyped() {
+			c.recordType(rhs, lhs.typ)
 		}
 		return
 	}
@@ -613,8 +620,10 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 	before, savedAssigned := c.enterLoop(s.Label)
 	c.pushScope()
 	if iter.mode != invalid {
-		elem, borrowed := c.iterElem(iter, s.Iter.Pos())
-		if elem != nil {
+		ii := c.iterElem(iter, s.Iter.Pos())
+		if ii != nil {
+			c.info.Iters[s] = ii
+			elem, borrowed := ii.Elem, ii.Borrowed
 			if !c.irrefutable(s.Pattern, elem) {
 				c.errorf(s.Pattern.Pos(), "a for pattern must always match")
 			}
@@ -632,44 +641,36 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 
 // iterElem determines the element type of a for loop and whether elements
 // are borrowed from the iterated value.
-func (c *Checker) iterElem(iter *operand, pos token.Pos) (types.Type, bool) {
+func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 	switch u := types.Underlying(iter.typ).(type) {
 	case *types.Range:
-		return u.Elem, false
+		return &IterInfo{Kind: IterRange, Elem: u.Elem}
 	case *types.Slice:
-		return u.Elem, true
+		return &IterInfo{Kind: IterSlice, Elem: u.Elem, Borrowed: true}
 	case *types.Array:
-		return u.Elem, true
+		return &IterInfo{Kind: IterArray, Elem: u.Elem, Borrowed: true}
 	case *types.Chan:
-		return u.Elem, false
+		return &IterInfo{Kind: IterChan, Elem: u.Elem}
 	}
 	if c.isList(iter.typ) {
-		return iter.typ.(*types.Named).Args[0], true
+		return &IterInfo{Kind: IterList, Elem: iter.typ.(*types.Named).Args[0], Borrowed: true}
 	}
 	// The Iterator protocol: a next(inout) -> Option[Item] method.
 	if m := c.lookupMethod(iter.typ, "next"); m != nil {
 		sig := m.sig
 		if sig.Recv != nil && sig.Recv.Mode != ast.Inout {
 			c.errorf(pos, "%s has a next() method but it does not take its receiver by inout", iter.typ)
-			return nil, false
+			return nil
 		}
 		if rn, ok := sig.Result.(*types.Named); ok && rn.Origin() == c.optionType && len(sig.Params) == 0 {
 			if iter.v != nil && !iter.mutable {
 				c.errorf(pos, "cannot iterate %s: next() takes its receiver by inout and %s is immutable; declare it with var", iter.v.Name(), iter.v.Name())
 			}
-			return rn.Args[0], sig.ResultBorrow
+			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn}
 		}
 	}
-	if m := c.lookupMethod(iter.typ, "iter"); m != nil && m.sig.Result != nil && len(m.sig.Params) == 0 {
-		// A collection exposes an iterator over borrows of its elements.
-		if it := c.lookupMethod(m.sig.Result, "next"); it != nil {
-			if rn, ok := it.sig.Result.(*types.Named); ok && rn.Origin() == c.optionType {
-				return rn.Args[0], true
-			}
-		}
-	}
-	c.errorf(pos, "cannot iterate a value of type %s; it needs a next(inout) -> Option[T] method, or an iter() method returning one", iter.typ)
-	return nil, false
+	c.errorf(pos, "cannot iterate a value of type %s; it needs a next(inout) -> Option[T] method", iter.typ)
+	return nil
 }
 
 func (c *Checker) whileStmt(s *ast.WhileStmt) {
@@ -830,6 +831,7 @@ func (c *Checker) withStmt(s *ast.WithStmt) {
 		v.Depth = c.fn.depth
 		c.declare(c.fn.scope, b.Name, v, b.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
+		c.info.Defs[b] = v
 	}
 	c.block(s.Body, c.fn.scope)
 	c.popScope()

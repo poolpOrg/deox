@@ -410,6 +410,8 @@ type WithBinding struct {
 	Value Expr
 }
 
+func (b *WithBinding) Pos() token.Pos { return b.At }
+
 // WithStmt is `with a = x, b = y { }`.
 type WithStmt struct {
 	At       token.Pos

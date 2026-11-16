@@ -840,6 +840,12 @@ signatures and C-layout types at the boundary.
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.
+- **Runtime version 0** (`internal/cgen/runtime`) stands in for the above
+  while the language settles: tasks are OS threads, an unbuffered channel
+  has one slot, `select` polls, panics abort without unwinding, there is
+  no cycle collector yet, and a count goes atomic per object when it first
+  crosses a task (the biased scheme of §6.3). Every one of these is a
+  placeholder, not a decision.
 - **Targets:** amd64 and arm64 on OpenBSD, Linux, and macOS.
 
 ## 11. Open questions

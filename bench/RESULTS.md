@@ -13,6 +13,39 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-16, first C backend
+
+| language | compile (s) | binary (KiB) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|---:|
+| C (clang -O2) | 0.08 | 33 | 33 | 32.3 | 257 |
+| Rust (rustc -O) | 0.50 | 484 | 364 | 62.9 | 257 |
+| Go (go build) | 1.60 | 2467 | 2361 | 95.9 | 1002 |
+| aljunalang (aljuna build) | 0.42 | 53 | 51 | 55.5 | 257 |
+
+The aljunalang row is `examples/wordcount.aj` compiled by the first C
+backend (`internal/cgen`) with the version 0 runtime: reference counting
+with a per-object shared flag, tasks as OS threads, channels as mutex and
+condition variable. Against the targets set in the baseline:
+
+- **RSS at the C floor: met.** 257 MiB is the corpus. The lazily iterated
+  `strings.fields` and substrings that share the buffer are what keep it
+  there; Go's transliteration sits at 3.9× because `strings.Fields`
+  allocates a header per word.
+- **Run time within 1.5× of C: close, at 1.7×, and under Rust.** The hot
+  loop does, per word: scan, construct an `Option[string]` by value, one
+  non-atomic count increment on the shared buffer and one decrement. The
+  remaining gap to C is the `Option` return and the count pair, both of
+  which a later optimisation pass can elide for a `for _ in` loop whose
+  element is never bound.
+- **Binary under 500 KiB stripped: met, at 51 KiB.** The runtime is small
+  because there is no collector and no scheduler yet; the scheduler will
+  add some.
+- **Compile under Rust's: met, at 0.42 s**, of which the Go-written checker
+  and generator are about a tenth and clang on the generated C is the rest.
+
+Compile time measures `aljuna build` end to end: check, generate, and
+`cc -O2`. The aljuna binary itself is built beforehand and not timed.
+
 ## 2026-11-16, baseline before any aljunalang backend exists
 
 | language | compile (s) | binary (KiB) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |

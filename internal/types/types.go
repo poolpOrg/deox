@@ -436,6 +436,10 @@ func (t *Named) String() string {
 	return s
 }
 
+// KeyString returns a string that identifies t exactly, distinguishing
+// type parameters by identity. Two types with the same key are identical.
+func KeyString(t Type) string { return keyString(t) }
+
 // keyList is like typeListString but distinguishes type parameters by
 // identity, so Option[T] for two different Ts are different instances.
 func keyList(ts []Type) string {

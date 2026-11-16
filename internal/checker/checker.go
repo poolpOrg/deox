@@ -45,6 +45,8 @@ type Checker struct {
 
 	fn *funcState // current function, nil at package level
 
+	info *Info
+
 	// escaping says whether the closure about to be checked will outlive
 	// the call it is passed to. Set by call-argument handling; the default
 	// is true.
@@ -84,27 +86,28 @@ type valueDecl struct {
 }
 
 // Check parses and checks the named file as a main package and returns
-// the semantic errors. The standard library is loaded from cfg.StdRoot.
-func Check(cfg Config, name string, src []byte) []*Error {
-	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true}
+// what it learned and the semantic errors. The standard library is loaded
+// from cfg.StdRoot.
+func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
+	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo()}
 	c.universe = types.NewScope(nil)
 	c.declareUniverse()
 	if err := c.loadPrelude(); err != nil {
-		return c.sortedErrors()
+		return c.info, c.sortedErrors()
 	}
 	f, err := parser.ParseFile(name, src)
 	if err != nil {
 		for _, e := range err.(parser.ErrorList) {
 			c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg})
 		}
-		return c.sortedErrors()
+		return c.info, c.sortedErrors()
 	}
 	p := &pkg{Package: &types.Package{Path: "main", Name: "main", Dir: filepath.Dir(name), IsMain: true}}
 	p.Scope = types.NewScope(c.universe)
 	p.files = []*ast.File{f}
 	c.pkgs["main"] = p
 	c.checkPackage(p)
-	return c.sortedErrors()
+	return c.info, c.sortedErrors()
 }
 
 func (c *Checker) sortedErrors() []*Error {
@@ -296,6 +299,35 @@ func (c *Checker) checkPackage(p *pkg) {
 		c.checkBody(p, fd)
 	}
 	p.loading = false
+	c.info.Packages = append(c.info.Packages, p.Package)
+	for _, f := range p.files {
+		for _, d := range f.Decls {
+			di := &DeclInfo{File: f.Name, Decl: d}
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				di.Func = c.info.Funcs[d]
+			case *ast.ValueDecl:
+				di.Var, _ = p.Scope.LookupLocal(d.Name).(*types.Var)
+			case *ast.StructDecl:
+				di.Type = c.namedOf(p, d.Name)
+			case *ast.EnumDecl:
+				di.Type = c.namedOf(p, d.Name)
+			case *ast.InterfaceDecl:
+				di.Type = c.namedOf(p, d.Name)
+			case *ast.TypeDecl:
+				di.Type = c.namedOf(p, d.Name)
+			}
+			c.info.Decls[p.Package] = append(c.info.Decls[p.Package], di)
+		}
+	}
+}
+
+func (c *Checker) namedOf(p *pkg, name string) *types.Named {
+	if tn, ok := p.Scope.LookupLocal(name).(*types.TypeName); ok {
+		n, _ := tn.Type.(*types.Named)
+		return n
+	}
+	return nil
 }
 
 func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos token.Pos) {
@@ -341,6 +373,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			if d.Receiver == nil {
 				c.declare(p.Scope, d.Name, fo, d.At)
 			}
+			c.info.Funcs[d] = fo
 			p.funcs = append(p.funcs, &funcDecl{obj: fo, decl: d, file: f.Name})
 		case *ast.StructDecl:
 			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)

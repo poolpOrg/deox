@@ -23,7 +23,7 @@ func TestOK(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			errs := Check(Config{StdRoot: stdRoot}, name, src)
+			_, errs := Check(Config{StdRoot: stdRoot}, name, src)
 			for _, e := range errs {
 				t.Errorf("%v", e)
 			}
@@ -53,7 +53,7 @@ func TestErrors(t *testing.T) {
 					want[i+1] = append(want[i+1], m[1])
 				}
 			}
-			errs := Check(Config{StdRoot: stdRoot}, name, src)
+			_, errs := Check(Config{StdRoot: stdRoot}, name, src)
 			got := map[int][]string{}
 			for _, e := range errs {
 				if e.File != name {

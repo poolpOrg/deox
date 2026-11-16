@@ -1,0 +1,292 @@
+/* aljunalang runtime, version 0.
+ *
+ * Reference counting with a per-object shared flag: an object is counted
+ * without atomics until it first crosses a task boundary (SPEC §6.3).
+ * Tasks are OS threads in this version; the M:N scheduler comes later.
+ */
+#ifndef AJ_H
+#define AJ_H
+
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+typedef int64_t aj_int;
+typedef uint64_t aj_uint;
+typedef size_t aj_size;
+typedef int64_t aj_offset;
+typedef float aj_f32;
+typedef double aj_f64;
+typedef bool aj_bool;
+typedef uint32_t aj_rune;
+typedef int8_t aj_i8;
+typedef int16_t aj_i16;
+typedef int32_t aj_i32;
+typedef int64_t aj_i64;
+typedef __int128 aj_i128;
+typedef uint8_t aj_u8;
+typedef uint16_t aj_u16;
+typedef uint32_t aj_u32;
+typedef uint64_t aj_u64;
+typedef unsigned __int128 aj_u128;
+typedef struct { char _; } aj_unit;
+
+#define AJ_UNUSED(x) (void)(x)
+
+/* ------------------------------------------------------------------ */
+/* Counted object header                                               */
+
+enum { AJ_SHARED = 1u, AJ_IMMORTAL = 2u };
+
+typedef struct aj_hdr {
+	int64_t count;
+	uint32_t flags;
+	uint32_t pad;
+} aj_hdr;
+
+static inline void aj_hdr_init(aj_hdr *h) { h->count = 1; h->flags = 0; h->pad = 0; }
+
+static inline void aj_inc(aj_hdr *h) {
+	if (h->flags & AJ_IMMORTAL) return;
+	if (__builtin_expect(h->flags & AJ_SHARED, 0))
+		__atomic_fetch_add(&h->count, 1, __ATOMIC_RELAXED);
+	else
+		h->count++;
+}
+
+/* aj_dec returns true when the last reference went away. */
+static inline bool aj_dec(aj_hdr *h) {
+	if (h->flags & AJ_IMMORTAL) return false;
+	if (__builtin_expect(h->flags & AJ_SHARED, 0))
+		return __atomic_fetch_sub(&h->count, 1, __ATOMIC_ACQ_REL) == 1;
+	return --h->count == 0;
+}
+
+static inline void aj_share(aj_hdr *h) {
+	if (h->flags & AJ_IMMORTAL) return;
+	/* Setting the flag is a plain store: the object is still owned by one
+	 * task at this point, and the crossing itself synchronises. */
+	h->flags |= AJ_SHARED;
+}
+
+/* ------------------------------------------------------------------ */
+/* Panics and checks                                                   */
+
+struct aj_string;
+__attribute__((noreturn)) void aj_panic_cstr(const char *msg);
+__attribute__((noreturn)) void aj_panic(struct aj_string msg);
+
+static inline void aj_bounds(aj_size i, aj_size len) {
+	if (__builtin_expect(i >= len, 0)) aj_panic_cstr("index out of range");
+}
+
+static inline void aj_slice_bounds(aj_size lo, aj_size hi, aj_size len) {
+	if (__builtin_expect(lo > hi || hi > len, 0)) aj_panic_cstr("slice bounds out of range");
+}
+
+#define AJ_ARITH(T, NAME, OP, BUILTIN)                                              \
+	static inline T NAME(T a, T b) {                                                \
+		T r;                                                                        \
+		if (__builtin_expect(BUILTIN(a, b, &r), 0)) aj_panic_cstr("integer overflow in " #OP); \
+		return r;                                                                   \
+	}
+#define AJ_INT_OPS(T, S)                                            \
+	AJ_ARITH(T, aj_add_##S, +, __builtin_add_overflow)              \
+	AJ_ARITH(T, aj_sub_##S, -, __builtin_sub_overflow)              \
+	AJ_ARITH(T, aj_mul_##S, *, __builtin_mul_overflow)              \
+	static inline T aj_div_##S(T a, T b) {                          \
+		if (__builtin_expect(b == 0, 0)) aj_panic_cstr("division by zero"); \
+		if ((T)-1 < (T)0 && a == (T)((T)1 << (sizeof(T) * 8 - 1)) && b == (T)-1) \
+			aj_panic_cstr("integer overflow in /");                 \
+		return a / b;                                               \
+	}                                                               \
+	static inline T aj_rem_##S(T a, T b) {                          \
+		if (__builtin_expect(b == 0, 0)) aj_panic_cstr("division by zero"); \
+		if ((T)-1 < (T)0 && a == (T)((T)1 << (sizeof(T) * 8 - 1)) && b == (T)-1) return 0; \
+		return a % b;                                               \
+	}                                                               \
+	static inline T aj_shl_##S(T a, aj_uint n) {                    \
+		if (__builtin_expect(n >= sizeof(T) * 8, 0)) aj_panic_cstr("shift count out of range"); \
+		return (T)((aj_u64)a << n);                                 \
+	}                                                               \
+	static inline T aj_shr_##S(T a, aj_uint n) {                    \
+		if (__builtin_expect(n >= sizeof(T) * 8, 0)) aj_panic_cstr("shift count out of range"); \
+		return a >> n;                                              \
+	}
+
+AJ_INT_OPS(aj_int, int)
+AJ_INT_OPS(aj_uint, uint)
+AJ_INT_OPS(aj_size, size)
+AJ_INT_OPS(aj_offset, offset)
+AJ_INT_OPS(aj_i8, i8)
+AJ_INT_OPS(aj_i16, i16)
+AJ_INT_OPS(aj_i32, i32)
+AJ_INT_OPS(aj_i64, i64)
+AJ_INT_OPS(aj_u8, u8)
+AJ_INT_OPS(aj_u16, u16)
+AJ_INT_OPS(aj_u32, u32)
+AJ_INT_OPS(aj_u64, u64)
+
+static inline aj_int aj_neg_int(aj_int a) {
+	if (__builtin_expect(a == INT64_MIN, 0)) aj_panic_cstr("integer overflow in negation");
+	return -a;
+}
+
+/* Narrowing conversions trap when the value does not fit (SPEC §4.4). */
+#define AJ_CONV(FROM, TO, NAME)                                           \
+	static inline TO NAME(FROM v) {                                       \
+		TO r = (TO)v;                                                     \
+		if (__builtin_expect((FROM)r != v || ((r < 0) != (v < 0)), 0))    \
+			aj_panic_cstr("value does not fit in conversion");            \
+		return r;                                                         \
+	}
+
+/* ------------------------------------------------------------------ */
+/* Strings: a counted immutable buffer and a (buffer, offset, length)    */
+/* handle. Substrings share the buffer (SPEC §5.2).                      */
+
+typedef struct aj_strbuf {
+	aj_hdr hdr;
+	aj_size len;
+	char data[];
+} aj_strbuf;
+
+typedef struct aj_string {
+	aj_strbuf *buf;
+	aj_size off;
+	aj_size len;
+} aj_string;
+
+aj_string aj_str_from(const char *data, aj_size len);
+static inline aj_string aj_str_lit(aj_strbuf *lit) {
+	return (aj_string){lit, 0, lit->len};
+}
+static inline const char *aj_str_data(aj_string s) { return s.buf->data + s.off; }
+static inline aj_string aj_str_copy(aj_string s) { aj_inc(&s.buf->hdr); return s; }
+static inline void aj_str_drop(aj_string s) {
+	if (aj_dec(&s.buf->hdr)) free(s.buf);
+}
+static inline void aj_str_share(aj_string s) { aj_share(&s.buf->hdr); }
+static inline aj_string aj_str_slice(aj_string s, aj_size lo, aj_size hi) {
+	aj_slice_bounds(lo, hi, s.len);
+	return (aj_string){s.buf, s.off + lo, hi - lo};
+}
+static inline aj_u8 aj_str_at(aj_string s, aj_size i) {
+	aj_bounds(i, s.len);
+	return (aj_u8)s.buf->data[s.off + i];
+}
+aj_string aj_str_concat(aj_string a, aj_string b);
+bool aj_str_eq(aj_string a, aj_string b);
+int aj_str_cmp(aj_string a, aj_string b);
+
+/* ------------------------------------------------------------------ */
+/* strbuf: an owned, growable builder                                  */
+
+typedef struct aj_sb {
+	char *data;
+	aj_size len;
+	aj_size cap;
+} aj_sb;
+
+static inline aj_sb aj_sb_new(void) { return (aj_sb){NULL, 0, 0}; }
+void aj_sb_reserve(aj_sb *sb, aj_size extra);
+void aj_sb_push_bytes(aj_sb *sb, const char *data, aj_size len);
+static inline void aj_sb_push_str(aj_sb *sb, aj_string s) { aj_sb_push_bytes(sb, aj_str_data(s), s.len); }
+static inline void aj_sb_push_cstr(aj_sb *sb, const char *s) { aj_sb_push_bytes(sb, s, strlen(s)); }
+void aj_sb_push_int(aj_sb *sb, aj_int v);
+void aj_sb_push_uint(aj_sb *sb, aj_uint v);
+void aj_sb_push_f64(aj_sb *sb, aj_f64 v);
+void aj_sb_push_bool(aj_sb *sb, aj_bool v);
+void aj_sb_push_rune(aj_sb *sb, aj_rune r);
+aj_string aj_sb_into_string(aj_sb *sb);
+static inline void aj_sb_drop(aj_sb *sb) { free(sb->data); }
+aj_sb aj_sb_copy(const aj_sb *sb);
+
+/* ------------------------------------------------------------------ */
+/* Lists share one layout for every element type: {items, len, cap}.   */
+
+typedef struct aj_list_raw {
+	void *items;
+	aj_size len;
+	aj_size cap;
+} aj_list_raw;
+
+void aj_list_grow(aj_list_raw *l, aj_size elem_size);
+
+/* ------------------------------------------------------------------ */
+/* Channels                                                            */
+
+typedef struct aj_chan {
+	aj_hdr hdr;
+	pthread_mutex_t mu;
+	pthread_cond_t can_send;
+	pthread_cond_t can_recv;
+	char *buf;
+	aj_size elem;
+	aj_size cap;
+	aj_size head;
+	aj_size len;
+	bool closed;
+	void (*drop_elem)(void *);
+} aj_chan;
+
+aj_chan *aj_chan_new(aj_size elem_size, aj_size cap, void (*drop_elem)(void *));
+void aj_chan_send(aj_chan *c, const void *elem);
+bool aj_chan_recv(aj_chan *c, void *out);
+/* Non-blocking variants for select. */
+bool aj_chan_try_send(aj_chan *c, const void *elem);
+int aj_chan_try_recv(aj_chan *c, void *out); /* 1 got, 0 nothing, -1 closed */
+void aj_chan_close(aj_chan *c);
+static inline aj_chan *aj_chan_copy(aj_chan *c) { aj_inc(&c->hdr); return c; }
+void aj_chan_drop(aj_chan *c);
+static inline void aj_chan_share(aj_chan *c) { aj_share(&c->hdr); }
+
+/* ------------------------------------------------------------------ */
+/* Tasks                                                               */
+
+void aj_spawn(void (*fn)(void *), void *ctx);
+void aj_yield(void);
+
+/* ------------------------------------------------------------------ */
+/* Program                                                             */
+
+void aj_init(int argc, char **argv);
+void aj_print(aj_string s);
+extern int aj_argc;
+extern char **aj_argv;
+
+/* os and strings builtins (layout-independent helpers) */
+int aj_rt_open(aj_string path, int *fd_out);           /* 0 ok, else errno */
+int aj_rt_read_all(int fd, aj_string *out);            /* 0 ok, else errno */
+void aj_rt_close(int fd);
+
+static inline bool aj_is_space(char c) {
+	return c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f' || c == '\v';
+}
+
+/* Scans the next whitespace-separated field of s from *pos; the field is a
+ * view sharing s's buffer. */
+static inline bool aj_rt_next_field(aj_string s, aj_size *pos, aj_string *out) {
+	const char *d = aj_str_data(s);
+	aj_size i = *pos;
+	while (i < s.len && aj_is_space(d[i])) i++;
+	if (i >= s.len) {
+		*pos = i;
+		return false;
+	}
+	aj_size start = i;
+	while (i < s.len && !aj_is_space(d[i])) i++;
+	*pos = i;
+	*out = (aj_string){s.buf, s.off + start, i - start};
+	return true;
+}
+
+#endif
