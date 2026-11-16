@@ -439,14 +439,98 @@ over several. Sending moves. There is no way to send a borrow.
 
 ## 7. Errors and failure
 
-- **Recoverable errors** are values. A function that can fail returns a
-  `Result<T, E>` and a single-character propagation operator forwards an
-  error to the caller. This keeps Go's "errors are values" without the
-  three-line ritual at every call.
-- **Panics** are for bugs: a failed bounds check, an overflow, a forced unwrap
-  of nothing, an explicit assertion. A panic unwinds the stack running
-  destructors, and an uncaught panic in a task aborts the process. There is no
-  catching a panic as control flow.
+Recoverable errors are values; bugs are panics. This section is about the
+first; panics are §7.6.
+
+### 7.1 What an error is
+
+Any value can be an error. There is no base class, no required allocation,
+no required string. A function that can fail returns `Result<T, E>` and
+chooses `E`. For low-level code `E` is a small sum type that lives on the
+stack and costs nothing. An `errno` from a syscall becomes a typed variant
+in the FFI package, not an integer the caller must remember to check.
+
+One standard **structural interface, `Error`**, has a message method and an
+optional cause method for chaining. Any type with those methods satisfies
+it. It exists so that code which does not care about the specific error has
+a single type to name.
+
+### 7.2 Composition
+
+Rust gives every function a precise error type and makes the programmer
+write the conversions between them by hand, which is why `thiserror` and
+`anyhow` exist outside the language. Go makes every error the same interface,
+which composes trivially but tells the caller nothing statically. aljunalang
+keeps Rust's precision and removes the boilerplate:
+
+- **Automatic lifting into variants.** When the caller's error type is a sum
+  type with a variant whose payload is the callee's error type, the
+  propagation operator lifts the callee's error into that variant with no
+  declared conversion. Write the enum that lists what can go wrong, and
+  propagation just works.
+- **Explicit conversions** for everything else: a type may declare how to
+  build itself from another error type, and the operator uses it. This
+  covers a parse error that should pick up a line number on the way out.
+- **Boxing into `Error`, always.** Any error converts into the `Error`
+  interface through the operator with no declaration. The boxed form is a
+  counted handle: one allocation, cheap to pass around.
+
+A library defines its error enum and gets a precise signature. An
+application calling five libraries returns `Result<T, Error>` and the
+operator boxes everything. No glue, and the library's callers still see
+exactly what it can fail with.
+
+Conversion only goes **upward**. A typed error becomes boxed through the
+operator; a boxed one never silently becomes typed. Recovering a concrete
+error from the interface is an explicit downcast through the cause chain,
+the equivalent of Go's `errors.As`.
+
+### 7.3 Context
+
+An error crossing a layer usually needs a sentence attached, and experience
+shows people only attach one when it costs a single call. The boxed `Error`
+has a **wrap** operation that attaches a message and keeps the original as
+its cause. The compiler records the source location of the wrap as a
+constant, at no runtime cost.
+
+No backtraces by default: capturing one costs real time, and the cause chain
+with locations gives most of the value. Backtrace capture on construction can
+be enabled per build for debugging.
+
+### 7.4 The propagation operator
+
+On an error it converts as in §7.2, returns early, and runs destructors on
+the way out like any return. It works in any function returning a `Result`;
+in a function returning an `Option` it propagates the absence. A `main` that
+returns a `Result` prints the error chain and exits non-zero.
+
+### 7.5 Ignoring an error is a compile error
+
+A `Result` that is neither propagated, matched, nor explicitly discarded does
+not compile. Discarding is a deliberate, visible operation.
+
+Operations the syntax must provide, as a checklist: propagate; match on the
+variants exhaustively; unwrap with a default; unwrap or return a different
+error; unwrap or panic, for when failure is a bug; wrap with context;
+downcast through the chain.
+
+### 7.6 Panics
+
+Panics are for bugs: a failed bounds check, an overflow, a forced unwrap of
+nothing, an explicit assertion. A panic unwinds the stack running
+destructors, and an uncaught panic in any task aborts the process. There is
+no catching a panic as control flow.
+
+A panic **never unwinds into a foreign frame**. If one reaches the boundary
+of a callback invoked from C, the runtime aborts there rather than unwinding
+through stack frames it does not understand.
+
+### 7.7 Scope exit
+
+Destructors cover cleanup that belongs to a type (§2.8). For ad-hoc cleanup
+at a call site there is a **scope-exit statement**, Go's `defer` scoped to
+the enclosing block rather than the function, and a variant that runs only
+when the block exits through an error, after Zig's `errdefer`.
 
 ## 8. Packages and modules
 
@@ -531,8 +615,8 @@ signatures and C-layout types at the boundary.
 ## 11. Open questions
 
 Settled above: memory model, borrow rules, cycles, task stacks, scheduler,
-sharing rules, strong typing, numerics, strings, error model, package model,
-FFI stance, bootstrap plan.
+sharing rules, strong typing, numerics, strings, errors and their
+composition, package model, FFI stance, bootstrap plan.
 
 Still open, roughly in the order they need answering:
 
@@ -540,10 +624,8 @@ Still open, roughly in the order they need answering:
    time, or a mix.
 2. Task stack size default and whether it is per-spawn configurable.
 3. Which `select` semantics: Go's random fair choice, or priority order.
-4. Error type ergonomics: how errors compose and convert when crossing module
-   boundaries.
-5. Generics constraints: structural interface bounds only, or also explicit
+4. Generics constraints: structural interface bounds only, or also explicit
    where-clauses.
-6. Package resolution: how an import path maps to a directory, and whether
+5. Package resolution: how an import path maps to a directory, and whether
    there is a notion of a module root or workspace above packages.
-7. All syntax.
+6. All syntax.
