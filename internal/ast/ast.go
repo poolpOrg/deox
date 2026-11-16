@@ -1,0 +1,781 @@
+// Package ast defines the syntax tree of aljunalang as produced by the
+// parser. Nothing here is resolved or typed; names are strings and every
+// position refers back to the source.
+package ast
+
+import "github.com/poolpOrg/aljunalang/internal/token"
+
+// Node is any syntax tree node.
+type Node interface {
+	Pos() token.Pos
+}
+
+// ---------------------------------------------------------------------------
+// File and declarations
+
+// File is one source file.
+type File struct {
+	Name  string
+	Attrs []*Attr  // file-level attributes, e.g. @build(...)
+	Decls []Decl
+}
+
+func (f *File) Pos() token.Pos { return token.Pos{Line: 1, Col: 1} }
+
+// Attr is @name or @name(args).
+type Attr struct {
+	At   token.Pos
+	Name string
+	Args []Expr
+}
+
+func (a *Attr) Pos() token.Pos { return a.At }
+
+// Decl is a top-level declaration.
+type Decl interface {
+	Node
+	declNode()
+}
+
+// ImportDecl is `import "path"` or `import alias "path"`.
+type ImportDecl struct {
+	At    token.Pos
+	Alias string
+	Path  string
+}
+
+// LinkDecl is `link "lib"`.
+type LinkDecl struct {
+	At  token.Pos
+	Lib string
+}
+
+// ValueDecl is a package-level `let` or `var`.
+type ValueDecl struct {
+	At      token.Pos
+	Attrs   []*Attr
+	Pub     bool
+	Mutable bool
+	Name    string
+	Type    Type // may be nil
+	Value   Expr // may be nil for var
+}
+
+// Mode is a parameter passing mode (SPEC §2.9).
+type Mode int
+
+const (
+	Borrow Mode = iota
+	Inout
+	Own
+)
+
+func (m Mode) String() string {
+	switch m {
+	case Inout:
+		return "inout"
+	case Own:
+		return "own"
+	}
+	return "borrow"
+}
+
+// Param is a function parameter. For a receiver, Name may be empty in an
+// interface method signature.
+type Param struct {
+	At   token.Pos
+	Name string
+	Mode Mode
+	Type Type // nil for a bare receiver mode in an interface
+}
+
+func (p *Param) Pos() token.Pos { return p.At }
+
+// TypeParam is a generic parameter: `T`, `T: Bound`, `N: size`.
+type TypeParam struct {
+	At    token.Pos
+	Name  string
+	Bound Type // may be nil
+}
+
+// Constraint is one clause of a `where`: `T: Bound` or `T.Item == U`.
+type Constraint struct {
+	At    token.Pos
+	Left  Type
+	Bound Type // for `Left: Bound`
+	Equal Type // for `Left == Equal`
+}
+
+// FuncDecl is a function or method declaration. Body is nil for an extern
+// function or an interface method.
+type FuncDecl struct {
+	At         token.Pos
+	Attrs      []*Attr
+	Pub        bool
+	Extern     string // "c" for extern "c"
+	Receiver   *Param // nil for a plain function
+	Name       string
+	TypeParams []*TypeParam
+	Params     []*Param
+	Result     Type   // nil: returns nothing, cannot fail
+	From       string // parameter the returned borrow derives from
+	Where      []*Constraint
+	Body       *Block
+}
+
+// Field is a struct field or an enum variant payload field.
+type Field struct {
+	At   token.Pos
+	Pub  bool
+	Name string // may be empty in an enum variant payload
+	Type Type
+}
+
+// StructDecl is `struct Name[...] : Iface { fields }`.
+type StructDecl struct {
+	At         token.Pos
+	Attrs      []*Attr
+	Pub        bool
+	Name       string
+	TypeParams []*TypeParam
+	Implements []Type
+	Fields     []*Field
+}
+
+// Variant is one enum variant.
+type Variant struct {
+	At     token.Pos
+	Name   string
+	Fields []*Field
+}
+
+// EnumDecl is `enum Name[...] { variants }`.
+type EnumDecl struct {
+	At         token.Pos
+	Attrs      []*Attr
+	Pub        bool
+	Name       string
+	TypeParams []*TypeParam
+	Variants   []*Variant
+}
+
+// InterfaceDecl is `interface Name[...] { type Item; fn ... }`.
+type InterfaceDecl struct {
+	At         token.Pos
+	Attrs      []*Attr
+	Pub        bool
+	Name       string
+	TypeParams []*TypeParam
+	AssocTypes []string
+	Methods    []*FuncDecl
+}
+
+// TypeDecl is `type Name = T`, a distinct named type.
+type TypeDecl struct {
+	At         token.Pos
+	Attrs      []*Attr
+	Pub        bool
+	Name       string
+	TypeParams []*TypeParam
+	Type       Type
+}
+
+func (d *ImportDecl) Pos() token.Pos    { return d.At }
+func (d *LinkDecl) Pos() token.Pos      { return d.At }
+func (d *ValueDecl) Pos() token.Pos     { return d.At }
+func (d *FuncDecl) Pos() token.Pos      { return d.At }
+func (d *StructDecl) Pos() token.Pos    { return d.At }
+func (d *EnumDecl) Pos() token.Pos      { return d.At }
+func (d *InterfaceDecl) Pos() token.Pos { return d.At }
+func (d *TypeDecl) Pos() token.Pos      { return d.At }
+
+func (*ImportDecl) declNode()    {}
+func (*LinkDecl) declNode()      {}
+func (*ValueDecl) declNode()     {}
+func (*FuncDecl) declNode()      {}
+func (*StructDecl) declNode()    {}
+func (*EnumDecl) declNode()      {}
+func (*InterfaceDecl) declNode() {}
+func (*TypeDecl) declNode()      {}
+
+// ---------------------------------------------------------------------------
+// Types
+
+// Type is a syntactic type expression.
+type Type interface {
+	Node
+	typeNode()
+}
+
+// NamedType is `Name`, `pkg.Name`, or `Name[Args]`.
+type NamedType struct {
+	At   token.Pos
+	Path []string
+	Args []Type
+}
+
+// ArrayType is `[N]T`.
+type ArrayType struct {
+	At   token.Pos
+	Len  Expr
+	Elem Type
+}
+
+// SliceType is `[]T`.
+type SliceType struct {
+	At   token.Pos
+	Elem Type
+}
+
+// TupleType is `(A, B)`; with no elements it is the unit type `()`.
+type TupleType struct {
+	At    token.Pos
+	Elems []Type
+}
+
+// RefType is `ref T` or `ref mut T`.
+type RefType struct {
+	At   token.Pos
+	Mut  bool
+	Elem Type
+}
+
+// WeakType is `weak T`.
+type WeakType struct {
+	At   token.Pos
+	Elem Type
+}
+
+// ChanType is `chan T`.
+type ChanType struct {
+	At   token.Pos
+	Elem Type
+}
+
+// FuncType is `fn(A, B) -> R`.
+type FuncType struct {
+	At     token.Pos
+	Params []*Param
+	Result Type
+}
+
+// PtrType is `*T` or `*mut T`, unsafe only.
+type PtrType struct {
+	At   token.Pos
+	Mut  bool
+	Elem Type
+}
+
+func (t *NamedType) Pos() token.Pos { return t.At }
+func (t *ArrayType) Pos() token.Pos { return t.At }
+func (t *SliceType) Pos() token.Pos { return t.At }
+func (t *TupleType) Pos() token.Pos { return t.At }
+func (t *RefType) Pos() token.Pos   { return t.At }
+func (t *WeakType) Pos() token.Pos  { return t.At }
+func (t *ChanType) Pos() token.Pos  { return t.At }
+func (t *FuncType) Pos() token.Pos  { return t.At }
+func (t *PtrType) Pos() token.Pos   { return t.At }
+
+func (*NamedType) typeNode() {}
+func (*ArrayType) typeNode() {}
+func (*SliceType) typeNode() {}
+func (*TupleType) typeNode() {}
+func (*RefType) typeNode()   {}
+func (*WeakType) typeNode()  {}
+func (*ChanType) typeNode()  {}
+func (*FuncType) typeNode()  {}
+func (*PtrType) typeNode()   {}
+
+// ---------------------------------------------------------------------------
+// Statements
+
+// Stmt is a statement.
+type Stmt interface {
+	Node
+	stmtNode()
+}
+
+// Block is `{ stmts }`. Value is the trailing expression when the block is
+// in value position (SYNTAX.md §18); nil otherwise.
+type Block struct {
+	At    token.Pos
+	Stmts []Stmt
+	End   token.Pos
+}
+
+// ExprStmt is an expression used as a statement.
+type ExprStmt struct{ X Expr }
+
+// LetStmt is `let pat = v` or `var name: T = v`.
+type LetStmt struct {
+	At      token.Pos
+	Mutable bool
+	Pattern Pattern
+	Type    Type // may be nil
+	Value   Expr // may be nil for var
+}
+
+// AssignStmt is `lhs = rhs` or `lhs op= rhs`.
+type AssignStmt struct {
+	At  token.Pos
+	Op  token.Kind // ASSIGN or an op-assign
+	LHS Expr
+	RHS Expr
+}
+
+// SendStmt is `ch <- v`.
+type SendStmt struct {
+	At    token.Pos
+	Chan  Expr
+	Value Expr
+}
+
+// ReturnStmt is `return` or `return v`.
+type ReturnStmt struct {
+	At    token.Pos
+	Value Expr
+}
+
+// BreakStmt is `break` or `break label`.
+type BreakStmt struct {
+	At    token.Pos
+	Label string
+}
+
+// ContinueStmt is `continue` or `continue label`.
+type ContinueStmt struct {
+	At    token.Pos
+	Label string
+}
+
+// IfStmt is `if cond { } else ...`. When Let is non-nil it is an
+// `if let pat = X` and Cond is the scrutinee. Else is a *Block or an *IfStmt.
+type IfStmt struct {
+	At   token.Pos
+	Let  Pattern
+	Cond Expr
+	Then *Block
+	Else Stmt
+}
+
+// ForStmt is `for pat in iter { }`.
+type ForStmt struct {
+	At      token.Pos
+	Label   string
+	Pattern Pattern
+	Iter    Expr
+	Body    *Block
+}
+
+// WhileStmt is `while cond { }` or `while let pat = cond { }`.
+type WhileStmt struct {
+	At    token.Pos
+	Label string
+	Let   Pattern
+	Cond  Expr
+	Body  *Block
+}
+
+// LoopStmt is `loop { }`.
+type LoopStmt struct {
+	At    token.Pos
+	Label string
+	Body  *Block
+}
+
+// DeferStmt is `defer stmt` or `errdefer stmt`.
+type DeferStmt struct {
+	At    token.Pos
+	OnErr bool
+	Stmt  Stmt
+}
+
+// DiscardStmt is `discard expr`.
+type DiscardStmt struct {
+	At token.Pos
+	X  Expr
+}
+
+// SpawnStmt is `spawn call`.
+type SpawnStmt struct {
+	At   token.Pos
+	Call Expr
+}
+
+// WithBinding is one `name = value` in a with header.
+type WithBinding struct {
+	At    token.Pos
+	Name  string
+	Value Expr
+}
+
+// WithStmt is `with a = x, b = y { }`.
+type WithStmt struct {
+	At       token.Pos
+	Bindings []*WithBinding
+	Body     *Block
+}
+
+// UnsafeStmt is `unsafe { }`.
+type UnsafeStmt struct {
+	At   token.Pos
+	Body *Block
+}
+
+// SelectCase is one `case` of a select. Exactly one of Recv or Send is set,
+// or Default is true.
+type SelectCase struct {
+	At      token.Pos
+	Default bool
+	Bind    Pattern // for `case v := <-ch`; nil for `case <-ch`
+	Recv    Expr    // the channel received from
+	Send    *SendStmt
+	Body    []Stmt
+}
+
+// SelectStmt is `select { cases }`.
+type SelectStmt struct {
+	At    token.Pos
+	Cases []*SelectCase
+}
+
+func (s *Block) Pos() token.Pos        { return s.At }
+func (s *ExprStmt) Pos() token.Pos     { return s.X.Pos() }
+func (s *LetStmt) Pos() token.Pos      { return s.At }
+func (s *AssignStmt) Pos() token.Pos   { return s.At }
+func (s *SendStmt) Pos() token.Pos     { return s.At }
+func (s *ReturnStmt) Pos() token.Pos   { return s.At }
+func (s *BreakStmt) Pos() token.Pos    { return s.At }
+func (s *ContinueStmt) Pos() token.Pos { return s.At }
+func (s *IfStmt) Pos() token.Pos       { return s.At }
+func (s *ForStmt) Pos() token.Pos      { return s.At }
+func (s *WhileStmt) Pos() token.Pos    { return s.At }
+func (s *LoopStmt) Pos() token.Pos     { return s.At }
+func (s *DeferStmt) Pos() token.Pos    { return s.At }
+func (s *DiscardStmt) Pos() token.Pos  { return s.At }
+func (s *SpawnStmt) Pos() token.Pos    { return s.At }
+func (s *WithStmt) Pos() token.Pos     { return s.At }
+func (s *UnsafeStmt) Pos() token.Pos   { return s.At }
+func (s *SelectStmt) Pos() token.Pos   { return s.At }
+
+func (*Block) stmtNode()        {}
+func (*ExprStmt) stmtNode()     {}
+func (*LetStmt) stmtNode()      {}
+func (*AssignStmt) stmtNode()   {}
+func (*SendStmt) stmtNode()     {}
+func (*ReturnStmt) stmtNode()   {}
+func (*BreakStmt) stmtNode()    {}
+func (*ContinueStmt) stmtNode() {}
+func (*IfStmt) stmtNode()       {}
+func (*ForStmt) stmtNode()      {}
+func (*WhileStmt) stmtNode()    {}
+func (*LoopStmt) stmtNode()     {}
+func (*DeferStmt) stmtNode()    {}
+func (*DiscardStmt) stmtNode()  {}
+func (*SpawnStmt) stmtNode()    {}
+func (*WithStmt) stmtNode()     {}
+func (*UnsafeStmt) stmtNode()   {}
+func (*SelectStmt) stmtNode()   {}
+
+// ---------------------------------------------------------------------------
+// Expressions
+
+// Expr is an expression.
+type Expr interface {
+	Node
+	exprNode()
+}
+
+// Ident is a name.
+type Ident struct {
+	At   token.Pos
+	Name string
+}
+
+// BasicLit is a number, string, rune, bool, or nil literal.
+type BasicLit struct {
+	At   token.Pos
+	Kind token.Kind // INT, FLOAT, STRING, RAWSTRING, RUNE, TRUE, FALSE, NIL
+	Lit  string
+}
+
+// FStringPart is one segment of an interpolated string: either literal
+// Text or an interpolated expression with an optional format Spec.
+type FStringPart struct {
+	Text string
+	X    Expr
+	Spec string
+}
+
+// FString is `f"..."`.
+type FString struct {
+	At    token.Pos
+	Parts []*FStringPart
+}
+
+// UnaryExpr is `op x`: - ! ~ & * <-.
+type UnaryExpr struct {
+	At token.Pos
+	Op token.Kind
+	X  Expr
+}
+
+// BinaryExpr is `x op y`.
+type BinaryExpr struct {
+	At token.Pos
+	Op token.Kind
+	X  Expr
+	Y  Expr
+}
+
+// RangeExpr is `lo..hi` or `lo..=hi`; either bound may be nil in a slice
+// index.
+type RangeExpr struct {
+	At        token.Pos
+	Lo, Hi    Expr
+	Inclusive bool
+}
+
+// Arg is a call argument, optionally named.
+type Arg struct {
+	At    token.Pos
+	Name  string
+	Value Expr
+}
+
+// CallExpr is `f(args)`.
+type CallExpr struct {
+	At   token.Pos
+	Fun  Expr
+	Args []*Arg
+}
+
+// IndexExpr is `x[i]` or a generic instantiation `x[T, U]`; the parser
+// cannot tell them apart, so Index holds expressions that may also be
+// types (TypeExpr).
+type IndexExpr struct {
+	At    token.Pos
+	X     Expr
+	Index []Expr
+}
+
+// SelectorExpr is `x.name`.
+type SelectorExpr struct {
+	At  token.Pos
+	X   Expr
+	Sel string
+}
+
+// FieldInit is `name: value` in a struct literal.
+type FieldInit struct {
+	At    token.Pos
+	Name  string
+	Value Expr
+}
+
+// StructLit is `Type{ fields }`.
+type StructLit struct {
+	At     token.Pos
+	Type   Expr
+	Fields []*FieldInit
+}
+
+// TupleLit is `(a, b)`; `()` is the unit value.
+type TupleLit struct {
+	At    token.Pos
+	Elems []Expr
+}
+
+// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` / `[]T{a, b}` with an explicit
+// type; `[N]T{}` is a zeroed array.
+type ArrayLit struct {
+	At    token.Pos
+	Type  Type // nil for the untyped form
+	Elems []Expr
+}
+
+// ParenExpr is `(x)`.
+type ParenExpr struct {
+	At token.Pos
+	X  Expr
+}
+
+// FuncLit is `fn(params) -> R { body }` or `fn(params) => expr`.
+type FuncLit struct {
+	At     token.Pos
+	Params []*Param
+	Result Type
+	Body   *Block
+	Expr   Expr // for the => form
+}
+
+// IfExpr wraps an IfStmt used in value position.
+type IfExpr struct{ If *IfStmt }
+
+// MatchArm is `pattern => body`.
+type MatchArm struct {
+	At      token.Pos
+	Pattern Pattern
+	Body    Expr // a BlockExpr or any expression
+}
+
+// MatchExpr is `match x { arms }`.
+type MatchExpr struct {
+	At      token.Pos
+	Subject Expr
+	Arms    []*MatchArm
+}
+
+// BlockExpr is a block in value position.
+type BlockExpr struct{ Block *Block }
+
+// TryExpr is postfix `x?`.
+type TryExpr struct {
+	At token.Pos
+	X  Expr
+}
+
+// OrExpr is `x or fallback`. Fallback is an Expr, or one of the control
+// forms below.
+type OrExpr struct {
+	At       token.Pos
+	X        Expr
+	Fallback Expr
+}
+
+// ControlExpr is a `return v`, `break`, or `continue` used as an `or`
+// fallback.
+type ControlExpr struct {
+	At    token.Pos
+	Kind  token.Kind // RETURN, BREAK, CONTINUE
+	Value Expr       // for return
+	Label string     // for break/continue
+}
+
+// ChanExpr is `chan T` or `chan T(cap)` constructing a channel.
+type ChanExpr struct {
+	At   token.Pos
+	Elem Type
+	Cap  Expr
+}
+
+// TypeExpr wraps a type that appears where an expression is syntactically
+// allowed, such as a generic argument or a conversion target.
+type TypeExpr struct{ T Type }
+
+func (e *Ident) Pos() token.Pos        { return e.At }
+func (e *BasicLit) Pos() token.Pos     { return e.At }
+func (e *FString) Pos() token.Pos      { return e.At }
+func (e *UnaryExpr) Pos() token.Pos    { return e.At }
+func (e *BinaryExpr) Pos() token.Pos   { return e.At }
+func (e *RangeExpr) Pos() token.Pos    { return e.At }
+func (e *CallExpr) Pos() token.Pos     { return e.At }
+func (e *IndexExpr) Pos() token.Pos    { return e.At }
+func (e *SelectorExpr) Pos() token.Pos { return e.At }
+func (e *StructLit) Pos() token.Pos    { return e.At }
+func (e *TupleLit) Pos() token.Pos     { return e.At }
+func (e *ArrayLit) Pos() token.Pos     { return e.At }
+func (e *ParenExpr) Pos() token.Pos    { return e.At }
+func (e *FuncLit) Pos() token.Pos      { return e.At }
+func (e *IfExpr) Pos() token.Pos       { return e.If.At }
+func (e *MatchExpr) Pos() token.Pos    { return e.At }
+func (e *BlockExpr) Pos() token.Pos    { return e.Block.At }
+func (e *TryExpr) Pos() token.Pos      { return e.At }
+func (e *OrExpr) Pos() token.Pos       { return e.At }
+func (e *ControlExpr) Pos() token.Pos  { return e.At }
+func (e *ChanExpr) Pos() token.Pos     { return e.At }
+func (e *TypeExpr) Pos() token.Pos     { return e.T.Pos() }
+
+func (*Ident) exprNode()        {}
+func (*BasicLit) exprNode()     {}
+func (*FString) exprNode()      {}
+func (*UnaryExpr) exprNode()    {}
+func (*BinaryExpr) exprNode()   {}
+func (*RangeExpr) exprNode()    {}
+func (*CallExpr) exprNode()     {}
+func (*IndexExpr) exprNode()    {}
+func (*SelectorExpr) exprNode() {}
+func (*StructLit) exprNode()    {}
+func (*TupleLit) exprNode()     {}
+func (*ArrayLit) exprNode()     {}
+func (*ParenExpr) exprNode()    {}
+func (*FuncLit) exprNode()      {}
+func (*IfExpr) exprNode()       {}
+func (*MatchExpr) exprNode()    {}
+func (*BlockExpr) exprNode()    {}
+func (*TryExpr) exprNode()      {}
+func (*OrExpr) exprNode()       {}
+func (*ControlExpr) exprNode()  {}
+func (*ChanExpr) exprNode()     {}
+func (*TypeExpr) exprNode()     {}
+
+// ---------------------------------------------------------------------------
+// Patterns
+
+// Pattern is a destructuring pattern in let, for, if let, and match.
+type Pattern interface {
+	Node
+	patternNode()
+}
+
+// WildcardPat is `_`.
+type WildcardPat struct{ At token.Pos }
+
+// BindPat binds a name.
+type BindPat struct {
+	At   token.Pos
+	Name string
+}
+
+// LitPat matches a literal.
+type LitPat struct {
+	At  token.Pos
+	Lit *BasicLit
+	Neg bool // a leading minus
+}
+
+// RangePat is `a..b` or `a..=b` of literals.
+type RangePat struct {
+	At        token.Pos
+	Lo, Hi    *LitPat
+	Inclusive bool
+}
+
+// TuplePat is `(p, q)`.
+type TuplePat struct {
+	At    token.Pos
+	Elems []Pattern
+}
+
+// VariantPat is `Name`, `pkg.Name`, `Name(p, q)`: an enum variant or a
+// constructor such as Some(x). A bare capitalised path with no arguments
+// is ambiguous with a binding; the parser resolves names with a dot or
+// arguments as variants and leaves bare identifiers as BindPat for the
+// resolver to reinterpret.
+type VariantPat struct {
+	At   token.Pos
+	Path []string
+	Args []Pattern
+}
+
+// OrPat is `p | q`.
+type OrPat struct {
+	At   token.Pos
+	Alts []Pattern
+}
+
+func (p *WildcardPat) Pos() token.Pos { return p.At }
+func (p *BindPat) Pos() token.Pos     { return p.At }
+func (p *LitPat) Pos() token.Pos      { return p.At }
+func (p *RangePat) Pos() token.Pos    { return p.At }
+func (p *TuplePat) Pos() token.Pos    { return p.At }
+func (p *VariantPat) Pos() token.Pos  { return p.At }
+func (p *OrPat) Pos() token.Pos       { return p.At }
+
+func (*WildcardPat) patternNode() {}
+func (*BindPat) patternNode()     {}
+func (*LitPat) patternNode()      {}
+func (*RangePat) patternNode()    {}
+func (*TuplePat) patternNode()    {}
+func (*VariantPat) patternNode()  {}
+func (*OrPat) patternNode()       {}

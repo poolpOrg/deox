@@ -1,0 +1,116 @@
+package lexer
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/token"
+)
+
+func kinds(t *testing.T, src string) []token.Kind {
+	t.Helper()
+	toks, errs := All([]byte(src))
+	for _, e := range errs {
+		t.Errorf("lex error: %v", e)
+	}
+	var ks []token.Kind
+	for _, tk := range toks {
+		ks = append(ks, tk.Kind)
+	}
+	return ks
+}
+
+func expect(t *testing.T, src string, want ...token.Kind) {
+	t.Helper()
+	got := kinds(t, src)
+	want = append(want, token.EOF)
+	if len(got) != len(want) {
+		t.Fatalf("%q: got %v, want %v", src, got, want)
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Fatalf("%q: token %d: got %v, want %v (all: %v)", src, i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestOperators(t *testing.T) {
+	expect(t, "a -> b", token.IDENT, token.ARROW, token.IDENT, token.NEWLINE)
+	expect(t, "x => y", token.IDENT, token.FATARROW, token.IDENT, token.NEWLINE)
+	expect(t, "ch <- v", token.IDENT, token.LARROW, token.IDENT, token.NEWLINE)
+	expect(t, "0..n", token.INT, token.DOTDOT, token.IDENT, token.NEWLINE)
+	expect(t, "0..=n", token.INT, token.DOTDOTEQ, token.IDENT, token.NEWLINE)
+	expect(t, "a <<= 2", token.IDENT, token.SHL_ASSIGN, token.INT, token.NEWLINE)
+	expect(t, "f(x)?", token.IDENT, token.LPAREN, token.IDENT, token.RPAREN, token.QUESTION, token.NEWLINE)
+	expect(t, "a.b", token.IDENT, token.PERIOD, token.IDENT, token.NEWLINE)
+	expect(t, "1.5", token.FLOAT, token.NEWLINE)
+	expect(t, "~x", token.TILDE, token.IDENT, token.NEWLINE)
+}
+
+func TestKeywords(t *testing.T) {
+	expect(t, "fn own inout ref mut or", token.FN, token.OWN, token.INOUT, token.REF, token.MUT, token.ORKW)
+	expect(t, "orange", token.IDENT, token.NEWLINE)
+}
+
+func TestNewlineInsertion(t *testing.T) {
+	src := "let x = 1\nlet y = (\n  2\n)\n{\n}\n"
+	expect(t, src,
+		token.LET, token.IDENT, token.ASSIGN, token.INT, token.NEWLINE,
+		token.LET, token.IDENT, token.ASSIGN, token.LPAREN, token.INT, token.NEWLINE, token.RPAREN, token.NEWLINE,
+		token.LBRACE, token.RBRACE, token.NEWLINE,
+	)
+	// Trailing comma lets a call span lines.
+	expect(t, "f(a,\n b)\n", token.IDENT, token.LPAREN, token.IDENT, token.COMMA, token.IDENT, token.RPAREN, token.NEWLINE)
+	// Comments do not break newline insertion.
+	expect(t, "x // comment\ny", token.IDENT, token.NEWLINE, token.IDENT, token.NEWLINE)
+	expect(t, "x /* multi\nline */ y", token.IDENT, token.NEWLINE, token.IDENT, token.NEWLINE)
+	expect(t, "x /* same */ y", token.IDENT, token.IDENT, token.NEWLINE)
+}
+
+func TestNumbers(t *testing.T) {
+	toks, errs := All([]byte("42 0xff 0o755 0b1010 1_000 2.5e-3 1e9"))
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	want := []string{"42", "0xff", "0o755", "0b1010", "1_000", "2.5e-3", "1e9"}
+	for i, w := range want {
+		if toks[i].Lit != w {
+			t.Errorf("token %d: got %q want %q", i, toks[i].Lit, w)
+		}
+	}
+	if toks[5].Kind != token.FLOAT || toks[6].Kind != token.FLOAT || toks[4].Kind != token.INT {
+		t.Errorf("wrong kinds: %v", toks)
+	}
+}
+
+func TestStrings(t *testing.T) {
+	toks, errs := All([]byte(`"a\"b" r"raw\n" f"x={x} y={{lit}} s={f("q")}" 'a' '\n' '\u{1F600}'`))
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if toks[0].Kind != token.STRING || toks[0].Lit != `a\"b` {
+		t.Errorf("string: %v", toks[0])
+	}
+	if toks[1].Kind != token.RAWSTRING || toks[1].Lit != `raw\n` {
+		t.Errorf("raw: %v", toks[1])
+	}
+	if toks[2].Kind != token.FSTRING || toks[2].Lit != `x={x} y={{lit}} s={f("q")}` {
+		t.Errorf("fstring: %v", toks[2])
+	}
+	for i := 3; i <= 5; i++ {
+		if toks[i].Kind != token.RUNE {
+			t.Errorf("rune %d: %v", i, toks[i])
+		}
+	}
+}
+
+func TestErrors(t *testing.T) {
+	_, errs := All([]byte("\"unterminated\nx"))
+	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "unterminated string") {
+		t.Errorf("expected unterminated string error, got %v", errs)
+	}
+	_, errs = All([]byte("a $ b"))
+	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "unexpected character") {
+		t.Errorf("expected unexpected character error, got %v", errs)
+	}
+}

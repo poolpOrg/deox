@@ -1,0 +1,53 @@
+# Benchmark results
+
+Program: `wordcount`, one task per file, count whitespace-separated fields,
+print per-file counts and a total. The aljunalang source is
+`examples/wordcount.aj`; each other version is its idiomatic transliteration
+in `bench/wordcount/<lang>/`.
+
+Corpus: 8 files, 256 MiB of pseudo-random words (`bench/gen`, seed 42).
+Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
+21.0.0, rustc 1.92.0, go 1.26.10.
+
+Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
+invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
+around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
+
+## 2026-11-16, baseline before any aljunalang backend exists
+
+| language | compile (s) | binary (KiB) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|---:|
+| C (clang -O2) | 0.10 | 33 | 33 | 35.6 | 257 |
+| Rust (rustc -O) | 0.17 | 484 | 364 | 68.2 | 257 |
+| Go (go build) | 1.65 | 2467 | 2361 | 99.4 | 969 |
+| aljunalang | — | — | — | — | — |
+
+Reading the baseline:
+
+- **Peak RSS of 257 MiB for C and Rust is the corpus itself**: every file is
+  read whole and all eight are in memory at once. That is the floor for this
+  program shape. aljunalang's target is to sit on that floor.
+- **Go uses 3.8× that** because the transliteration calls `strings.Fields`,
+  which allocates a slice header for every word, and because `string(data)`
+  copies the file. The aljunalang source has the same `strings.fields` call,
+  so whether it lands at 257 or 969 MiB depends on whether that function
+  returns a lazily iterated view or an allocated list. The spec's borrow
+  rules make the lazy form the natural one; this row will tell.
+- **Rust is 2× slower than C** here because `read_to_string` validates
+  UTF-8 over the whole buffer before counting. aljunalang strings are not
+  validated (SPEC §5.1), so it should not pay this.
+- **Go's compile time** includes building the standard library from a cold
+  cache; its warm rebuild of just this file is around a tenth of that. The
+  aljunalang column will report the same cold number for fairness.
+
+Targets for the aljunalang row, in order of importance: RSS at the C floor,
+run time within 1.5× of C, binary under 500 KiB stripped, compile time under
+Rust's.
+
+## How to reproduce
+
+```
+cd bench && ./run.sh
+```
+
+The corpus is generated on first run into `bench/data/` (ignored by git).

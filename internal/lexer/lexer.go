@@ -1,0 +1,562 @@
+// Package lexer turns aljunalang source into tokens.
+//
+// Newline handling follows Go: a NEWLINE token is emitted at the end of a
+// line when the last token on that line could end a statement (an
+// identifier, a literal, return/break/continue/nil/true/false, a closing
+// bracket, or ?). Every other line break is whitespace.
+package lexer
+
+import (
+	"fmt"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/poolpOrg/aljunalang/internal/token"
+)
+
+// Error is a lexical error with a position.
+type Error struct {
+	Pos token.Pos
+	Msg string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Pos, e.Msg) }
+
+// Lexer holds scanning state.
+type Lexer struct {
+	src    []byte
+	off    int // current byte offset
+	line   int
+	col    int
+	last   token.Kind // last emitted token kind, for newline insertion
+	errors []*Error
+}
+
+// New returns a lexer over src.
+func New(src []byte) *Lexer {
+	return &Lexer{src: src, line: 1, col: 1, last: token.NEWLINE}
+}
+
+// Errors returns the errors encountered so far.
+func (l *Lexer) Errors() []*Error { return l.errors }
+
+func (l *Lexer) errorf(pos token.Pos, format string, args ...any) {
+	l.errors = append(l.errors, &Error{Pos: pos, Msg: fmt.Sprintf(format, args...)})
+}
+
+func (l *Lexer) pos() token.Pos { return token.Pos{Line: l.line, Col: l.col, Offset: l.off} }
+
+func (l *Lexer) peekByte(n int) byte {
+	if l.off+n < len(l.src) {
+		return l.src[l.off+n]
+	}
+	return 0
+}
+
+func (l *Lexer) advance(n int) {
+	for i := 0; i < n && l.off < len(l.src); i++ {
+		if l.src[l.off] == '\n' {
+			l.line++
+			l.col = 1
+		} else {
+			l.col++
+		}
+		l.off++
+	}
+}
+
+func (l *Lexer) emit(kind token.Kind, lit string, pos token.Pos) token.Token {
+	l.last = kind
+	return token.Token{Kind: kind, Lit: lit, Pos: pos}
+}
+
+// needsNewline reports whether a line break after the last token is a
+// statement terminator.
+func (l *Lexer) needsNewline() bool {
+	switch l.last {
+	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING,
+		token.FSTRING, token.RUNE, token.RETURN, token.BREAK, token.CONTINUE,
+		token.NIL, token.TRUE, token.FALSE, token.RPAREN, token.RBRACK,
+		token.RBRACE, token.QUESTION:
+		return true
+	}
+	return false
+}
+
+// Next returns the next token. At end of input it returns EOF forever,
+// preceded by a NEWLINE if one is pending.
+func (l *Lexer) Next() token.Token {
+	for {
+		// Skip horizontal whitespace.
+		for l.off < len(l.src) {
+			c := l.src[l.off]
+			if c == ' ' || c == '\t' || c == '\r' {
+				l.advance(1)
+				continue
+			}
+			break
+		}
+		if l.off >= len(l.src) {
+			if l.needsNewline() {
+				return l.emit(token.NEWLINE, "", l.pos())
+			}
+			return l.emit(token.EOF, "", l.pos())
+		}
+		pos := l.pos()
+		c := l.src[l.off]
+
+		if c == '\n' {
+			l.advance(1)
+			if l.needsNewline() {
+				return l.emit(token.NEWLINE, "", pos)
+			}
+			continue
+		}
+
+		// Comments.
+		if c == '/' && l.peekByte(1) == '/' {
+			for l.off < len(l.src) && l.src[l.off] != '\n' {
+				l.advance(1)
+			}
+			continue
+		}
+		if c == '/' && l.peekByte(1) == '*' {
+			l.advance(2)
+			sawNewline := false
+			for {
+				if l.off >= len(l.src) {
+					l.errorf(pos, "unterminated block comment")
+					break
+				}
+				if l.src[l.off] == '*' && l.peekByte(1) == '/' {
+					l.advance(2)
+					break
+				}
+				if l.src[l.off] == '\n' {
+					sawNewline = true
+				}
+				l.advance(1)
+			}
+			if sawNewline && l.needsNewline() {
+				return l.emit(token.NEWLINE, "", pos)
+			}
+			continue
+		}
+
+		// f-strings and raw strings.
+		if (c == 'f' || c == 'r') && l.peekByte(1) == '"' {
+			l.advance(1)
+			if c == 'f' {
+				return l.scanFString(pos)
+			}
+			return l.scanRawString(pos)
+		}
+
+		switch {
+		case isLetter(c):
+			return l.scanIdent(pos)
+		case isDigit(c):
+			return l.scanNumber(pos)
+		case c == '"':
+			return l.scanString(pos)
+		case c == '\'':
+			return l.scanRune(pos)
+		}
+
+		return l.scanOperator(pos)
+	}
+}
+
+func isLetter(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= utf8.RuneSelf
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+func (l *Lexer) scanIdent(pos token.Pos) token.Token {
+	start := l.off
+	for l.off < len(l.src) {
+		c := l.src[l.off]
+		if isLetter(c) || isDigit(c) {
+			if c >= utf8.RuneSelf {
+				r, size := utf8.DecodeRune(l.src[l.off:])
+				if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+					break
+				}
+				l.advance(size)
+				continue
+			}
+			l.advance(1)
+			continue
+		}
+		break
+	}
+	lit := string(l.src[start:l.off])
+	kind := token.Lookup(lit)
+	if kind != token.IDENT {
+		return l.emit(kind, "", pos)
+	}
+	return l.emit(token.IDENT, lit, pos)
+}
+
+func (l *Lexer) scanNumber(pos token.Pos) token.Token {
+	start := l.off
+	isFloat := false
+	digits := func(valid func(byte) bool) {
+		for l.off < len(l.src) && (valid(l.src[l.off]) || l.src[l.off] == '_') {
+			l.advance(1)
+		}
+	}
+	if l.src[l.off] == '0' && l.off+1 < len(l.src) {
+		switch l.src[l.off+1] {
+		case 'x', 'X':
+			l.advance(2)
+			digits(func(c byte) bool {
+				return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+			})
+			return l.emit(token.INT, string(l.src[start:l.off]), pos)
+		case 'o', 'O':
+			l.advance(2)
+			digits(func(c byte) bool { return c >= '0' && c <= '7' })
+			return l.emit(token.INT, string(l.src[start:l.off]), pos)
+		case 'b', 'B':
+			l.advance(2)
+			digits(func(c byte) bool { return c == '0' || c == '1' })
+			return l.emit(token.INT, string(l.src[start:l.off]), pos)
+		}
+	}
+	digits(isDigit)
+	// A '.' followed by a digit is a fraction; ".." is a range.
+	if l.off < len(l.src) && l.src[l.off] == '.' && isDigit(l.peekByte(1)) {
+		isFloat = true
+		l.advance(1)
+		digits(isDigit)
+	}
+	if l.off < len(l.src) && (l.src[l.off] == 'e' || l.src[l.off] == 'E') {
+		next := l.peekByte(1)
+		if isDigit(next) || ((next == '+' || next == '-') && isDigit(l.peekByte(2))) {
+			isFloat = true
+			l.advance(1)
+			if l.src[l.off] == '+' || l.src[l.off] == '-' {
+				l.advance(1)
+			}
+			digits(isDigit)
+		}
+	}
+	lit := string(l.src[start:l.off])
+	if isFloat {
+		return l.emit(token.FLOAT, lit, pos)
+	}
+	return l.emit(token.INT, lit, pos)
+}
+
+// scanEscape consumes an escape sequence after a backslash and reports
+// whether it was valid.
+func (l *Lexer) scanEscape(pos token.Pos, quote byte) {
+	l.advance(1) // backslash
+	if l.off >= len(l.src) {
+		l.errorf(pos, "unterminated escape sequence")
+		return
+	}
+	c := l.src[l.off]
+	switch c {
+	case 'n', 't', 'r', '\\', '0', quote:
+		l.advance(1)
+	case 'x':
+		l.advance(1)
+		for i := 0; i < 2; i++ {
+			if l.off < len(l.src) && isHex(l.src[l.off]) {
+				l.advance(1)
+			} else {
+				l.errorf(pos, "invalid \\x escape")
+				return
+			}
+		}
+	case 'u':
+		l.advance(1)
+		if l.peekByte(0) != '{' {
+			l.errorf(pos, "invalid \\u escape: expected '{'")
+			return
+		}
+		l.advance(1)
+		n := 0
+		for l.off < len(l.src) && isHex(l.src[l.off]) {
+			l.advance(1)
+			n++
+		}
+		if n == 0 || n > 6 || l.peekByte(0) != '}' {
+			l.errorf(pos, "invalid \\u escape")
+			return
+		}
+		l.advance(1)
+	default:
+		l.errorf(pos, "unknown escape sequence \\%c", c)
+		l.advance(1)
+	}
+}
+
+func isHex(c byte) bool {
+	return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+func (l *Lexer) scanString(pos token.Pos) token.Token {
+	l.advance(1) // opening quote
+	start := l.off
+	for {
+		if l.off >= len(l.src) || l.src[l.off] == '\n' {
+			l.errorf(pos, "unterminated string literal")
+			return l.emit(token.STRING, string(l.src[start:l.off]), pos)
+		}
+		c := l.src[l.off]
+		if c == '"' {
+			lit := string(l.src[start:l.off])
+			l.advance(1)
+			return l.emit(token.STRING, lit, pos)
+		}
+		if c == '\\' {
+			l.scanEscape(pos, '"')
+			continue
+		}
+		l.advance(1)
+	}
+}
+
+func (l *Lexer) scanRawString(pos token.Pos) token.Token {
+	l.advance(1) // opening quote
+	start := l.off
+	for {
+		if l.off >= len(l.src) {
+			l.errorf(pos, "unterminated raw string literal")
+			return l.emit(token.RAWSTRING, string(l.src[start:l.off]), pos)
+		}
+		if l.src[l.off] == '"' {
+			lit := string(l.src[start:l.off])
+			l.advance(1)
+			return l.emit(token.RAWSTRING, lit, pos)
+		}
+		l.advance(1)
+	}
+}
+
+// scanFString scans an interpolated string. Braces may nest and may
+// contain string literals; the literal text between the quotes is kept
+// verbatim for the parser to split (SYNTAX.md §19).
+func (l *Lexer) scanFString(pos token.Pos) token.Token {
+	l.advance(1) // opening quote
+	start := l.off
+	depth := 0
+	for {
+		if l.off >= len(l.src) || (depth == 0 && l.src[l.off] == '\n') {
+			l.errorf(pos, "unterminated f-string literal")
+			return l.emit(token.FSTRING, string(l.src[start:l.off]), pos)
+		}
+		c := l.src[l.off]
+		switch {
+		case depth == 0 && c == '"':
+			lit := string(l.src[start:l.off])
+			l.advance(1)
+			return l.emit(token.FSTRING, lit, pos)
+		case depth == 0 && c == '\\':
+			l.scanEscape(pos, '"')
+		case c == '{':
+			if depth == 0 && l.peekByte(1) == '{' {
+				l.advance(2)
+				continue
+			}
+			depth++
+			l.advance(1)
+		case c == '}':
+			if depth == 0 {
+				if l.peekByte(1) == '}' {
+					l.advance(2)
+					continue
+				}
+				l.errorf(pos, "unmatched '}' in f-string; write '}}' for a literal brace")
+				l.advance(1)
+				continue
+			}
+			depth--
+			l.advance(1)
+		case depth > 0 && c == '"':
+			// A nested string literal inside an interpolation.
+			l.advance(1)
+			for l.off < len(l.src) && l.src[l.off] != '"' && l.src[l.off] != '\n' {
+				if l.src[l.off] == '\\' {
+					l.advance(1)
+				}
+				l.advance(1)
+			}
+			l.advance(1)
+		default:
+			l.advance(1)
+		}
+	}
+}
+
+func (l *Lexer) scanRune(pos token.Pos) token.Token {
+	l.advance(1) // opening quote
+	start := l.off
+	if l.off < len(l.src) && l.src[l.off] == '\\' {
+		l.scanEscape(pos, '\'')
+	} else if l.off < len(l.src) {
+		_, size := utf8.DecodeRune(l.src[l.off:])
+		l.advance(size)
+	}
+	lit := string(l.src[start:l.off])
+	if l.peekByte(0) != '\'' {
+		l.errorf(pos, "unterminated rune literal")
+		return l.emit(token.RUNE, lit, pos)
+	}
+	l.advance(1)
+	return l.emit(token.RUNE, lit, pos)
+}
+
+func (l *Lexer) scanOperator(pos token.Pos) token.Token {
+	c := l.src[l.off]
+	n1, n2 := l.peekByte(1), l.peekByte(2)
+	three := func(k token.Kind) token.Token { l.advance(3); return l.emit(k, "", pos) }
+	two := func(k token.Kind) token.Token { l.advance(2); return l.emit(k, "", pos) }
+	one := func(k token.Kind) token.Token { l.advance(1); return l.emit(k, "", pos) }
+
+	switch c {
+	case '+':
+		if n1 == '=' {
+			return two(token.ADD_ASSIGN)
+		}
+		return one(token.ADD)
+	case '-':
+		if n1 == '>' {
+			return two(token.ARROW)
+		}
+		if n1 == '=' {
+			return two(token.SUB_ASSIGN)
+		}
+		return one(token.SUB)
+	case '*':
+		if n1 == '=' {
+			return two(token.MUL_ASSIGN)
+		}
+		return one(token.MUL)
+	case '/':
+		if n1 == '=' {
+			return two(token.QUO_ASSIGN)
+		}
+		return one(token.QUO)
+	case '%':
+		if n1 == '=' {
+			return two(token.REM_ASSIGN)
+		}
+		return one(token.REM)
+	case '<':
+		if n1 == '<' && n2 == '=' {
+			return three(token.SHL_ASSIGN)
+		}
+		if n1 == '<' {
+			return two(token.SHL)
+		}
+		if n1 == '=' {
+			return two(token.LEQ)
+		}
+		if n1 == '-' {
+			return two(token.LARROW)
+		}
+		return one(token.LSS)
+	case '>':
+		if n1 == '>' && n2 == '=' {
+			return three(token.SHR_ASSIGN)
+		}
+		if n1 == '>' {
+			return two(token.SHR)
+		}
+		if n1 == '=' {
+			return two(token.GEQ)
+		}
+		return one(token.GTR)
+	case '&':
+		if n1 == '&' {
+			return two(token.LAND)
+		}
+		if n1 == '=' {
+			return two(token.AND_ASSIGN)
+		}
+		return one(token.AND)
+	case '|':
+		if n1 == '|' {
+			return two(token.LOR)
+		}
+		if n1 == '=' {
+			return two(token.OR_ASSIGN)
+		}
+		return one(token.OR)
+	case '^':
+		if n1 == '=' {
+			return two(token.XOR_ASSIGN)
+		}
+		return one(token.XOR)
+	case '~':
+		return one(token.TILDE)
+	case '!':
+		if n1 == '=' {
+			return two(token.NEQ)
+		}
+		return one(token.NOT)
+	case '=':
+		if n1 == '=' {
+			return two(token.EQL)
+		}
+		if n1 == '>' {
+			return two(token.FATARROW)
+		}
+		return one(token.ASSIGN)
+	case ':':
+		if n1 == '=' {
+			return two(token.DEFINE)
+		}
+		return one(token.COLON)
+	case '(':
+		return one(token.LPAREN)
+	case ')':
+		return one(token.RPAREN)
+	case '[':
+		return one(token.LBRACK)
+	case ']':
+		return one(token.RBRACK)
+	case '{':
+		return one(token.LBRACE)
+	case '}':
+		return one(token.RBRACE)
+	case ',':
+		return one(token.COMMA)
+	case '.':
+		if n1 == '.' && n2 == '=' {
+			return three(token.DOTDOTEQ)
+		}
+		if n1 == '.' {
+			return two(token.DOTDOT)
+		}
+		return one(token.PERIOD)
+	case ';':
+		return one(token.SEMI)
+	case '?':
+		return one(token.QUESTION)
+	case '@':
+		return one(token.AT)
+	}
+	r, size := utf8.DecodeRune(l.src[l.off:])
+	l.errorf(pos, "unexpected character %q", r)
+	l.advance(size)
+	return l.emit(token.ILLEGAL, string(r), pos)
+}
+
+// All lexes the whole input and returns every token up to and including EOF.
+func All(src []byte) ([]token.Token, []*Error) {
+	l := New(src)
+	var toks []token.Token
+	for {
+		t := l.Next()
+		toks = append(toks, t)
+		if t.Kind == token.EOF {
+			return toks, l.errors
+		}
+	}
+}

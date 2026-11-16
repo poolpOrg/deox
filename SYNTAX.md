@@ -35,8 +35,9 @@ are spelled. Last updated: 2026-11-16.
   `{expr}` interpolation.
 - Keywords (reserved): `fn let var pub struct enum interface type import
   if else for while loop match return break continue spawn select case
-  default chan close with defer errdefer unsafe extern link own inout ref
-  mut weak from discard or in where true false nil`.
+  default chan with defer errdefer unsafe extern link own inout ref mut
+  weak from discard or in where true false nil`. `close`, `print`, `panic`
+  and the like are ordinary functions, not keywords.
 
 ## 3. Declarations
 
@@ -70,6 +71,7 @@ bool  rune  string  bytes  strbuf
 
 [4]u8            // fixed array, length is part of the type
 []u8             // slice: a borrow of contiguous elements
+                 // literals: [1, 2, 3] infers; [4]u8{} is zeroed; [4]u8{1, 2} fills
 List[T]          // generic type arguments in square brackets
 Map[K, V]
 (int, string)    // tuple
@@ -197,6 +199,7 @@ while cond { }
 loop { break }
 
 if let Some(v) = lookup(key) { use(v) } else { }
+while let Some(x) = it.next() { consume(x) }
 
 match code {
     200 | 204  => ok()

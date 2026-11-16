@@ -1,0 +1,228 @@
+// Package token defines the lexical tokens of aljunalang.
+package token
+
+import "fmt"
+
+// Kind identifies a token class.
+type Kind int
+
+const (
+	EOF Kind = iota
+	NEWLINE // statement terminator, inserted per SYNTAX.md §1
+	ILLEGAL
+
+	// Literals.
+	IDENT
+	INT
+	FLOAT
+	STRING
+	RAWSTRING
+	FSTRING
+	RUNE
+
+	// Operators and punctuation.
+	ADD    // +
+	SUB    // -
+	MUL    // *
+	QUO    // /
+	REM    // %
+	SHL    // <<
+	SHR    // >>
+	AND    // &
+	OR     // |
+	XOR    // ^
+	TILDE  // ~
+	NOT    // !
+	LAND   // &&
+	LOR    // ||
+	EQL    // ==
+	NEQ    // !=
+	LSS    // <
+	LEQ    // <=
+	GTR    // >
+	GEQ    // >=
+	ASSIGN // =
+	DEFINE // :=
+
+	ADD_ASSIGN // +=
+	SUB_ASSIGN // -=
+	MUL_ASSIGN // *=
+	QUO_ASSIGN // /=
+	REM_ASSIGN // %=
+	SHL_ASSIGN // <<=
+	SHR_ASSIGN // >>=
+	AND_ASSIGN // &=
+	OR_ASSIGN  // |=
+	XOR_ASSIGN // ^=
+
+	LPAREN   // (
+	RPAREN   // )
+	LBRACK   // [
+	RBRACK   // ]
+	LBRACE   // {
+	RBRACE   // }
+	COMMA    // ,
+	PERIOD   // .
+	COLON    // :
+	SEMI     // ;
+	ARROW    // ->
+	FATARROW // =>
+	LARROW   // <-
+	QUESTION // ?
+	DOTDOT   // ..
+	DOTDOTEQ // ..=
+	AT       // @
+
+	// Keywords.
+	keywordBeg
+	FN
+	LET
+	VAR
+	PUB
+	STRUCT
+	ENUM
+	INTERFACE
+	TYPE
+	IMPORT
+	IF
+	ELSE
+	FOR
+	WHILE
+	LOOP
+	MATCH
+	RETURN
+	BREAK
+	CONTINUE
+	SPAWN
+	SELECT
+	CASE
+	DEFAULT
+	CHAN
+	WITH
+	DEFER
+	ERRDEFER
+	UNSAFE
+	EXTERN
+	LINK
+	OWN
+	INOUT
+	REF
+	MUT
+	WEAK
+	FROM
+	DISCARD
+	ORKW // or
+	IN
+	WHERE
+	TRUE
+	FALSE
+	NIL
+	keywordEnd
+)
+
+var names = [...]string{
+	EOF: "EOF", NEWLINE: "newline", ILLEGAL: "ILLEGAL",
+	IDENT: "identifier", INT: "integer", FLOAT: "float", STRING: "string",
+	RAWSTRING: "raw string", FSTRING: "f-string", RUNE: "rune",
+
+	ADD: "+", SUB: "-", MUL: "*", QUO: "/", REM: "%", SHL: "<<", SHR: ">>",
+	AND: "&", OR: "|", XOR: "^", TILDE: "~", NOT: "!", LAND: "&&", LOR: "||",
+	EQL: "==", NEQ: "!=", LSS: "<", LEQ: "<=", GTR: ">", GEQ: ">=",
+	ASSIGN: "=", DEFINE: ":=",
+	ADD_ASSIGN: "+=", SUB_ASSIGN: "-=", MUL_ASSIGN: "*=", QUO_ASSIGN: "/=",
+	REM_ASSIGN: "%=", SHL_ASSIGN: "<<=", SHR_ASSIGN: ">>=", AND_ASSIGN: "&=",
+	OR_ASSIGN: "|=", XOR_ASSIGN: "^=",
+	LPAREN: "(", RPAREN: ")", LBRACK: "[", RBRACK: "]", LBRACE: "{", RBRACE: "}",
+	COMMA: ",", PERIOD: ".", COLON: ":", SEMI: ";", ARROW: "->", FATARROW: "=>",
+	LARROW: "<-", QUESTION: "?", DOTDOT: "..", DOTDOTEQ: "..=", AT: "@",
+
+	FN: "fn", LET: "let", VAR: "var", PUB: "pub", STRUCT: "struct", ENUM: "enum",
+	INTERFACE: "interface", TYPE: "type", IMPORT: "import", IF: "if", ELSE: "else",
+	FOR: "for", WHILE: "while", LOOP: "loop", MATCH: "match", RETURN: "return",
+	BREAK: "break", CONTINUE: "continue", SPAWN: "spawn", SELECT: "select",
+	CASE: "case", DEFAULT: "default", CHAN: "chan", WITH: "with",
+	DEFER: "defer", ERRDEFER: "errdefer", UNSAFE: "unsafe", EXTERN: "extern",
+	LINK: "link", OWN: "own", INOUT: "inout", REF: "ref", MUT: "mut", WEAK: "weak",
+	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where",
+	TRUE: "true", FALSE: "false", NIL: "nil",
+}
+
+func (k Kind) String() string {
+	if int(k) < len(names) && names[k] != "" {
+		return names[k]
+	}
+	return fmt.Sprintf("Kind(%d)", int(k))
+}
+
+var keywords map[string]Kind
+
+func init() {
+	keywords = make(map[string]Kind)
+	for k := keywordBeg + 1; k < keywordEnd; k++ {
+		keywords[names[k]] = k
+	}
+}
+
+// Lookup returns the keyword kind for ident, or IDENT.
+func Lookup(ident string) Kind {
+	if k, ok := keywords[ident]; ok {
+		return k
+	}
+	return IDENT
+}
+
+// IsKeyword reports whether k is a keyword.
+func (k Kind) IsKeyword() bool { return k > keywordBeg && k < keywordEnd }
+
+// IsLiteral reports whether k is a literal or identifier.
+func (k Kind) IsLiteral() bool { return k >= IDENT && k <= RUNE }
+
+// IsAssignOp reports whether k is an assignment operator (= or op=).
+func (k Kind) IsAssignOp() bool { return k == ASSIGN || (k >= ADD_ASSIGN && k <= XOR_ASSIGN) }
+
+// Pos is a position in a source file.
+type Pos struct {
+	Line, Col int // 1-based
+	Offset    int // byte offset
+}
+
+func (p Pos) String() string { return fmt.Sprintf("%d:%d", p.Line, p.Col) }
+
+// IsValid reports whether p refers to a real position.
+func (p Pos) IsValid() bool { return p.Line > 0 }
+
+// Token is a lexed token.
+type Token struct {
+	Kind Kind
+	Lit  string // literal text for IDENT and literals; "" otherwise
+	Pos  Pos
+}
+
+func (t Token) String() string {
+	if t.Lit != "" {
+		return fmt.Sprintf("%s(%q)", t.Kind, t.Lit)
+	}
+	return t.Kind.String()
+}
+
+// Precedence returns the binary operator precedence of k, 0 if not binary.
+// Highest binds tightest. See SYNTAX.md §14.
+func (k Kind) Precedence() int {
+	switch k {
+	case MUL, QUO, REM, SHL, SHR, AND:
+		return 8
+	case ADD, SUB, OR, XOR:
+		return 7
+	case EQL, NEQ, LSS, LEQ, GTR, GEQ:
+		return 6
+	case LAND:
+		return 5
+	case LOR:
+		return 4
+	case DOTDOT, DOTDOTEQ:
+		return 3
+	case ORKW:
+		return 2
+	}
+	return 0
+}
