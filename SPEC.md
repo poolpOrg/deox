@@ -610,18 +610,91 @@ visibility, and import.
   scope; its exported members are reached through that name. No wildcard
   imports, so every identifier in a file is traceable to a declaration.
 - **Visibility** is per declaration: a declaration is either exported from
-  its package or private to it. There is no finer-grained visibility to
-  start with; if a need for package-internal-but-shared-across-subpackages
-  appears, it is added later rather than designed in now.
+  its package or private to it. The only finer grain is the `internal`
+  directory rule in §8.4.
 - **No cyclic imports.** The package graph is a DAG, which makes separate
   compilation and incremental builds straightforward.
 - **Initialisation order** follows the import graph: a package's
   package-level values are initialised after those of everything it imports.
-- A **program** is a package with an entry point; a **library** is a package
-  without one. Both compile the same way.
+- A **program** is a package with an entry-point function; a **library** is
+  a package without one. Both compile the same way. A module may contain
+  several programs.
 
-The standard library is itself a set of packages with no special status
-beyond being found by default.
+### 8.1 Modules
+
+A **module** is the unit of distribution and versioning: a directory tree
+with a manifest file at its root, containing one or more packages. The
+manifest states the module's **import prefix** (`poolp.org/aljuna`, say) and
+lists its dependencies.
+
+An **import path** is a module prefix followed by a directory path within
+that module. Resolution is one rule: find the module whose prefix is the
+longest match for the import path, among the current module, the standard
+library, and the declared dependencies; map the remainder onto a directory
+under that module's root. No search path, no include path, no environment
+variable. Two machines with the same manifest and lockfile resolve
+identically.
+
+### 8.2 Standard library
+
+Reserved by shape: an import path whose first element contains no dot is
+the standard library, resolved from the toolchain installation. `io`, `net`,
+`os` are standard; anything from a domain is not. It needs no entry in any
+manifest.
+
+### 8.3 Dependencies
+
+A dependency is a module prefix and a location. In version one a location is
+a **local directory**, relative to the manifest or absolute, which covers
+vendoring and multi-module workspaces. Git locations come next, resolved to
+a commit and recorded in a **lockfile** so builds reproduce. Fetching is a
+tool, not the compiler: the compiler reads the lockfile and refuses to build
+if something it needs is absent.
+
+**One version of a module per build.** If two dependencies want different
+versions of a third, that is an error the root manifest resolves by
+choosing. Linking two versions of the same module is useful in a large
+ecosystem and confusing in a small one, and under monomorphisation it also
+duplicates every generic instantiation. The rule most likely to loosen
+later; strict first.
+
+### 8.4 Package names and internal packages
+
+A package's **name is its directory name**. There is no package clause in
+source files; a file belongs to the package of the directory it sits in. An
+import binds the last path element as the name by default; an alias is
+allowed at the import and required when the directory name is not a valid
+identifier or collides with another import.
+
+A package under a directory named **`internal`** can be imported only from
+packages rooted at that directory's parent. One path check at import
+resolution, and it is the whole answer to package-private-but-shared.
+
+### 8.5 Platform and test files
+
+Foreign-function code is platform-specific by nature, so the mechanism is
+cheap and greppable: a **file-name suffix** selects the operating system,
+the architecture, or both. A file ending in `_openbsd` builds only there,
+`_arm64` only there, `_linux_amd64` only on that pair. A file-level build
+condition handles combinations the suffix cannot express. A file with a
+`_test` suffix belongs to the package's test build and nothing else.
+
+### 8.6 Linking
+
+A package that calls C declares what it links against **in source, next to
+its foreign declarations**, and the compiler aggregates the requirements
+across the build. Platform differences live in the platform-suffixed files
+that already hold the platform-specific declarations. No build script for
+the common case; a build script is a later tool for the uncommon one.
+
+### 8.7 Separate compilation
+
+A package is compiled once per build, keyed by a hash of its sources, the
+target platform, and the hashes of its imports, with the output cached
+outside the source tree. The no-cycles rule and manifest-only resolution are
+what make this exact rather than heuristic. Generic instantiations are
+compiled where they are used; that is the cost of monomorphisation and it
+is accepted.
 
 ## 9. Foreign function interface
 
@@ -684,7 +757,7 @@ signatures and C-layout types at the boundary.
 
 Settled above: memory model, borrow rules, cycles, task stacks, scheduler,
 sharing rules, strong typing, generics, numerics, strings, errors and their
-composition, package model, FFI stance, bootstrap plan.
+composition, packages and modules, FFI stance, bootstrap plan.
 
 Still open, roughly in the order they need answering:
 
@@ -692,6 +765,4 @@ Still open, roughly in the order they need answering:
    time, or a mix.
 2. Task stack size default and whether it is per-spawn configurable.
 3. Which `select` semantics: Go's random fair choice, or priority order.
-4. Package resolution: how an import path maps to a directory, and whether
-   there is a notion of a module root or workspace above packages.
-5. All syntax.
+4. All syntax.
