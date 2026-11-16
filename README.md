@@ -42,8 +42,9 @@ The runtime has the M:N scheduler from SPEC §6: stackful tasks switched in
 assembly, a worker pool, channels that park tasks, rendezvous for
 unbuffered channels, a waiting `select`, and a readiness poller (kqueue,
 epoll) under the `net` package, so a task waiting on a socket holds no
-thread. The cycle collector of SPEC §2.4 reclaims `ref mut` cycles per task.
-Panics abort without unwinding. Tested on macOS arm64, Linux arm64, and Linux amd64; OpenBSD is a
+thread. The cycle collector of SPEC §2.4 reclaims `ref mut` cycles per task, and
+a panic runs destructors and defers from the innermost frame outward
+before aborting. Tested on macOS arm64, Linux arm64, and Linux amd64; OpenBSD is a
 target not yet built. The checker enforces every rule of SPEC §2.9,
 exclusivity included.
 

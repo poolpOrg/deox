@@ -118,7 +118,22 @@ bool aj_weak_upgrade(aj_hdr *h); /* true and one more strong reference, or false
 void aj_collect_cycles(void);
 
 /* ------------------------------------------------------------------ */
-/* Panics and checks                                                   */
+/* Panics and checks (SPEC §7.6)                                       */
+/*                                                                     */
+/* A panic prints its message, runs the cleanup handler of every frame  */
+/* of the current task from the innermost outward (destructors and      */
+/* defers, exactly what a normal exit would run), then aborts. Frames   */
+/* register their handler on a per-task stack; a frame that owns        */
+/* nothing registers nothing.                                           */
+
+typedef struct aj_pad {
+	void (*fn)(void *frame);
+	void *frame;
+	struct aj_pad *prev;
+} aj_pad;
+
+void aj_pad_push(aj_pad *p);
+void aj_pad_pop(void);
 
 struct aj_string;
 __attribute__((noreturn)) void aj_panic_cstr(const char *msg);

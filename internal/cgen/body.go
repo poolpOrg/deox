@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 
 type fnState struct {
 	inst    *fnInst
-	decls   strings.Builder // hoisted declarations (drop flags)
+	decls   strings.Builder // hoisted declarations
 	body    strings.Builder
 	indent  int
 	scopes  []*scope
@@ -25,20 +26,32 @@ type fnState struct {
 	temps   []*cvar // owned temporaries of the current statement
 	labelN  int
 	varN    int
+
+	// The frame: owned locals, drop flags, defer flags, and any local a
+	// deferred statement mentions live in a struct whose address the
+	// panic handler receives (SPEC §7.6). A function that owns nothing has
+	// no frame and registers no handler.
+	frame     strings.Builder // struct fields
+	hasFrame  bool
+	all       []cleanup // every cleanup ever registered, in order
+	frameVars map[*types.Var]bool
+	deferN    int
 }
 
 func newFnState(inst *fnInst) *fnState {
-	return &fnState{inst: inst, vars: map[*types.Var]*cvar{}, indent: 1}
+	return &fnState{inst: inst, vars: map[*types.Var]*cvar{}, indent: 1, frameVars: map[*types.Var]bool{}}
 }
 
 // cvar is a C local backing an aljunalang variable or a temporary.
 type cvar struct {
-	v     *types.Var
-	name  string
-	typ   types.Type
-	owned bool   // carries a drop flag
-	live  string // the flag's name
-	ptr   bool   // an inout parameter: accessed through *name
+	v          *types.Var
+	name       string
+	typ        types.Type
+	owned      bool   // carries a drop flag
+	live       string // the flag's name
+	ptr        bool   // an inout parameter: accessed through *name
+	inFrame    bool   // lives in the frame struct as f_.name
+	structural bool   // the receiver of its own drop method: drop fields only
 }
 
 type scope struct {
@@ -50,8 +63,9 @@ type scope struct {
 }
 
 type cleanup struct {
-	v     *cvar
+	v      *cvar
 	defer_ ast.Stmt
+	armed  string // the defer's reached-flag
 }
 
 func (g *Gen) w(format string, args ...any) {
@@ -80,17 +94,63 @@ func (g *Gen) popScope() {
 func (g *Gen) addCleanup(c cleanup) {
 	s := g.fn.scopes[len(g.fn.scopes)-1]
 	s.cleanups = append(s.cleanups, c)
+	g.fn.all = append(g.fn.all, c)
 }
 
 // emitScopeCleanups runs a scope's cleanups in reverse order.
 func (g *Gen) emitScopeCleanups(s *scope) {
 	for i := len(s.cleanups) - 1; i >= 0; i-- {
-		c := s.cleanups[i]
-		if c.defer_ != nil {
-			g.genStmt(c.defer_)
-			continue
+		g.emitCleanup(s.cleanups[i])
+	}
+}
+
+func (g *Gen) emitCleanup(c cleanup) {
+	if c.defer_ != nil {
+		g.w("if (%s) {", c.armed)
+		g.fn.indent++
+		g.w("%s = 0;", c.armed)
+		g.genStmt(c.defer_)
+		g.fn.indent--
+		g.w("}")
+		return
+	}
+	drop := g.dropStmt(c.v.typ, c.v.name)
+	if c.v.structural {
+		drop = g.structuralDropStmt(c.v.typ, c.v.name)
+	}
+	g.w("if (%s) { %s %s = 0; }", c.v.live, drop, c.v.live)
+}
+
+// frameSlot declares a field in the frame and returns its C path.
+func (g *Gen) frameSlot(ctype, base string) string {
+	g.fn.hasFrame = true
+	fmt.Fprintf(&g.fn.frame, "\t%s %s;\n", ctype, base)
+	return "f_." + base
+}
+
+// declLocal emits the definition of a local with an initial value; a
+// frame local is only assigned, since the frame is zeroed at entry.
+func (g *Gen) declLocal(cv *cvar, init string) {
+	if cv.inFrame {
+		if init != "" {
+			g.w("%s = %s;", cv.name, init)
 		}
-		g.w("if (%s) { %s %s = 0; }", c.v.live, g.dropStmt(c.v.typ, c.v.name), c.v.live)
+		return
+	}
+	if init == "" {
+		g.w("%s %s;", g.cType(cv.typ), cv.name)
+		return
+	}
+	g.w("%s %s = %s;", g.cType(cv.typ), cv.name, init)
+}
+
+// ret emits a return, unregistering the frame's handler first.
+func (g *Gen) ret(expr string) {
+	g.w("@POP@")
+	if expr == "" {
+		g.w("return;")
+	} else {
+		g.w("return %s;", expr)
 	}
 }
 
@@ -108,14 +168,20 @@ func (g *Gen) tmp(prefix string) string {
 	return fmt.Sprintf("%s%d", prefix, g.tmpN)
 }
 
-// newLocal declares a C local for an aljunalang variable.
+// newLocal declares a C local for an aljunalang variable. Owned locals
+// and locals a defer mentions go in the frame.
 func (g *Gen) newLocal(v *types.Var, t types.Type) *cvar {
 	g.fn.varN++
-	cv := &cvar{v: v, name: fmt.Sprintf("%s_%d", sanitize(v.Name()), g.fn.varN), typ: t}
-	if !isTrivial(t) && !v.Borrowed {
-		cv.owned = true
-		cv.live = cv.name + "_live"
-		fmt.Fprintf(&g.fn.decls, "\tbool %s = 0;\n", cv.live)
+	base := fmt.Sprintf("%s_%d", sanitize(v.Name()), g.fn.varN)
+	cv := &cvar{v: v, name: base, typ: t}
+	owned := !isTrivial(t) && !v.Borrowed
+	if owned || g.fn.frameVars[v] {
+		cv.inFrame = true
+		cv.name = g.frameSlot(g.cType(t), base)
+		if owned {
+			cv.owned = true
+			cv.live = g.frameSlot("bool", base+"_live")
+		}
 	}
 	g.fn.vars[v] = cv
 	return cv
@@ -191,7 +257,10 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		g.fn.indent--
 		g.w("}")
 	case *ast.DeferStmt:
-		g.addCleanup(cleanup{defer_: s.Stmt})
+		g.fn.deferN++
+		armed := g.frameSlot("bool", fmt.Sprintf("d%d_armed", g.fn.deferN))
+		g.w("%s = 1;", armed)
+		g.addCleanup(cleanup{defer_: s.Stmt, armed: armed})
 	case *ast.DiscardStmt:
 		g.genExprStmt(s.X)
 	case *ast.SpawnStmt:
@@ -227,11 +296,11 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		t := g.subst(v.Type)
 		cv := g.newLocal(v, t)
 		if s.Value == nil {
-			g.w("%s %s;", g.cType(t), cv.name)
+			g.declLocal(cv, "")
 			return
 		}
 		val := g.coerce(g.genExpr(s.Value, true), g.typeOf(s.Value), t)
-		g.w("%s %s = %s;", g.cType(t), cv.name, val)
+		g.declLocal(cv, val)
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
@@ -262,7 +331,7 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 			return
 		}
 		cv := g.newLocal(v, t)
-		g.w("%s %s = %s;", g.cType(t), cv.name, path)
+		g.declLocal(cv, path)
 		if cv.owned && owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
@@ -384,7 +453,7 @@ func (g *Gen) genReturn(e ast.Expr) {
 			g.genExprStmt(e)
 		}
 		g.emitCleanups(0)
-		g.w("return;")
+		g.ret("")
 		return
 	}
 	val := g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
@@ -392,7 +461,7 @@ func (g *Gen) genReturn(e ast.Expr) {
 	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
 	g.flushTemps()
 	g.emitCleanups(0)
-	g.w("return %s;", tmp)
+	g.ret(tmp)
 }
 
 func (g *Gen) loopScope(label string) (int, *scope) {
@@ -563,10 +632,10 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 			itPlace = g.genPlace(id)
 		} else {
 			val := g.genExpr(s.Iter, true)
-			itPlace = g.tmp("it")
-			g.w("%s %s = %s;", g.cType(itT), itPlace, val)
-			cv := &cvar{name: itPlace, typ: itT, owned: true, live: itPlace + "_live"}
-			fmt.Fprintf(&g.fn.decls, "\tbool %s = 0;\n", cv.live)
+			base := g.tmp("it")
+			itPlace = g.frameSlot(g.cType(itT), base)
+			cv := &cvar{name: itPlace, typ: itT, owned: true, live: g.frameSlot("bool", base+"_live"), inFrame: true}
+			g.w("%s = %s;", itPlace, val)
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
 		}
@@ -636,7 +705,7 @@ func (g *Gen) genWith(s *ast.WithStmt) {
 		t := g.subst(v.Type)
 		cv := g.newLocal(v, t)
 		val := g.genExpr(b.Value, true)
-		g.w("%s %s = %s;", g.cType(t), cv.name, val)
+		g.declLocal(cv, val)
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
@@ -811,10 +880,13 @@ func (g *Gen) emitThunk(captures []*types.Var, body func(), _ bool, lit *ast.Fun
 	g.fn = fs
 	g.pushScope(false, "")
 	g.w("struct %s *env = p;", env)
+	if lit != nil && lit.Body != nil {
+		fs.frameVars = g.deferVars(lit.Body)
+	}
 	for _, c := range caps {
 		cv := g.newLocal(c.v, c.t)
 		cv.owned = cv.owned && !c.v.Borrowed
-		g.w("%s %s = env->%s;", g.cType(c.t), cv.name, c.name)
+		g.declLocal(cv, "env->"+c.name)
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
@@ -823,9 +895,10 @@ func (g *Gen) emitThunk(captures []*types.Var, body func(), _ bool, lit *ast.Fun
 	g.w("free(env);")
 	body()
 	g.popScope()
+	g.w("@POP@")
 	g.fn = outer
 	fmt.Fprintf(&g.protos, "static void %s(void *p);\n", thunk)
-	fmt.Fprintf(&g.funcs, "static void %s(void *p) {\n%s%s}\n\n", thunk, fs.decls.String(), fs.body.String())
+	g.funcs.WriteString(g.assemble("static void "+thunk+"(void *p)", fs, thunk))
 }
 
 // emitThunkCall builds a task that calls inst with evaluated arguments.
@@ -1762,7 +1835,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	}
 	g.flushTemps()
 	g.emitCleanups(0)
-	g.w("return %s;", r)
+	g.ret(r)
 	g.fn.indent--
 	g.w("}")
 	inner := g.subst(xt.Args[0])
@@ -2100,13 +2173,16 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	outer := g.fn
 	fs := newFnState(outer.inst)
 	fs.retType = sig.Result
+	if lit.Body != nil {
+		fs.frameVars = g.deferVars(lit.Body)
+	}
 	g.fn = fs
 	g.pushScope(false, "")
 	g.w("struct %s *env = p;", env)
 	for _, c := range caps {
 		cv := g.newLocal(c.v, c.t)
 		cv.owned = false
-		g.w("%s %s = env->%s;", g.cType(c.t), cv.name, c.name)
+		g.declLocal(cv, "env->"+c.name)
 	}
 	var params []string
 	for i, p := range sig.Params {
@@ -2124,19 +2200,120 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.w("%s %s = %s;", g.cType(sig.Result), tmp, val)
 			g.flushTemps()
 			g.emitCleanups(0)
-			g.w("return %s;", tmp)
+			g.ret(tmp)
 		} else {
 			g.flushTemps()
 			g.popScope()
+			g.w("@POP@")
 		}
 	} else {
 		g.genBlockStmts(lit.Body.Stmts)
 		if !endsWithReturn(lit.Body) {
 			g.popScope()
+			g.w("@POP@")
 		}
 	}
 	g.fn = outer
-	fmt.Fprintf(&g.protos, "static %s %s(void *p%s);\n", g.resultCType(sig), thunk, prefixComma(params))
-	fmt.Fprintf(&g.funcs, "static %s %s(void *p%s) {\n%s%s}\n\n", g.resultCType(sig), thunk, prefixComma(params), fs.decls.String(), fs.body.String())
+	header := fmt.Sprintf("static %s %s(void *p%s)", g.resultCType(sig), thunk, prefixComma(params))
+	fmt.Fprintf(&g.protos, "%s;\n", header)
+	g.funcs.WriteString(g.assemble(header, fs, thunk))
 	return g.ownedTemp(sig, fmt.Sprintf("(%s){ %s, %s, %s }", fnT, e, thunk, dropName), consume)
+}
+
+// ---------------------------------------------------------------------------
+// Function assembly and the panic handler
+
+// assemble renders a function from its state. With a frame, the function
+// opens by zeroing the frame and registering its cleanup handler, and
+// every @POP@ marker unregisters it; without one the markers vanish.
+func (g *Gen) assemble(header string, fs *fnState, name string) string {
+	body := fs.body.String()
+	var sb strings.Builder
+	sb.WriteString(header + " {\n")
+	if fs.hasFrame {
+		frameT := "ajfr_" + name
+		unwind := "ajfu_" + name
+		fmt.Fprintf(&g.typeDefs, "struct %s {\n%s};\n", frameT, fs.frame.String())
+		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", unwind)
+		fmt.Fprintf(&g.funcs, "static void %s(void *p) {\n\tstruct %s *f = p;\n\t(void)f;\n%s}\n\n", unwind, frameT, g.unwindText(fs))
+		fmt.Fprintf(&sb, "\tstruct %s f_ = {0};\n\taj_pad pad_ = { %s, &f_, NULL };\n\taj_pad_push(&pad_);\n", frameT, unwind)
+		body = strings.ReplaceAll(body, "@POP@", "aj_pad_pop();")
+	} else {
+		body = strings.ReplaceAll(body, "\t@POP@\n", "")
+		body = strings.ReplaceAll(body, "@POP@", "")
+	}
+	sb.WriteString(fs.decls.String())
+	sb.WriteString(body)
+	sb.WriteString("}\n\n")
+	return sb.String()
+}
+
+// unwindText renders every cleanup the function ever registered, in
+// reverse order, as the body of its panic handler. Each is guarded by its
+// own flag, so only what is live at the panic runs.
+func (g *Gen) unwindText(fs *fnState) string {
+	saved := g.fn
+	g.fn = fs
+	var text strings.Builder
+	old := fs.body
+	fs.body = strings.Builder{}
+	oldIndent := fs.indent
+	fs.indent = 1
+	fs.scopes = append(fs.scopes, &scope{})
+	for i := len(fs.all) - 1; i >= 0; i-- {
+		g.emitCleanup(fs.all[i])
+	}
+	fs.scopes = fs.scopes[:len(fs.scopes)-1]
+	text.WriteString(fs.body.String())
+	fs.body = old
+	fs.indent = oldIndent
+	g.fn = saved
+	return strings.ReplaceAll(text.String(), "f_.", "f->")
+}
+
+// deferVars collects the local variables mentioned inside deferred
+// statements; they must live in the frame so the handler can reach them.
+func (g *Gen) deferVars(body *ast.Block) map[*types.Var]bool {
+	vars := map[*types.Var]bool{}
+	walkNodes(body, func(n any) {
+		d, ok := n.(*ast.DeferStmt)
+		if !ok {
+			return
+		}
+		walkNodes(d.Stmt, func(m any) {
+			if id, ok := m.(*ast.Ident); ok {
+				if v, ok := g.info.Uses[id].(*types.Var); ok && v.Pkg == nil {
+					vars[v] = true
+				}
+			}
+		})
+	})
+	return vars
+}
+
+// walkNodes visits every struct pointer reachable from n through fields,
+// slices, and interfaces, in source order.
+func walkNodes(n any, visit func(any)) {
+	walkValue(reflect.ValueOf(n), visit)
+}
+
+func walkValue(v reflect.Value, visit func(any)) {
+	switch v.Kind() {
+	case reflect.Interface, reflect.Ptr:
+		if v.IsNil() {
+			return
+		}
+		if v.Kind() == reflect.Ptr && v.Elem().Kind() == reflect.Struct {
+			visit(v.Interface())
+		}
+		walkValue(v.Elem(), visit)
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			walkValue(v.Field(i), visit)
+		}
+	case reflect.Slice:
+		for i := 0; i < v.Len(); i++ {
+			walkValue(v.Index(i), visit)
+		}
+	}
 }

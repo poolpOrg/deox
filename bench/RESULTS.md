@@ -13,6 +13,13 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-16, full runtime
+
+With the scheduler, readiness poller, cycle collector, and unwinding
+panics all in: 59.6 ms, 258 MiB, 68 KiB stripped, 0.34 s compile. The
+frame each owning function now registers for its panic handler costs
+about 5 ms on this program; still under Rust's 61.9 ms.
+
 ## 2026-11-16, scheduler
 
 Same program, with tasks now multiplexed by the runtime's scheduler

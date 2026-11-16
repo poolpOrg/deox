@@ -64,6 +64,9 @@ type Gen struct {
 	globals map[*types.Var]*cvar
 	initFn  string // the globals initialiser, "" when there are none
 	shallow bool   // emitting a shallow drop: skip candidate children
+	// structuralTop makes the next Named drop skip the type's own drop
+	// method, for the receiver inside that method.
+	structuralTop bool
 
 	optionType *types.Named
 	resultType *types.Named
@@ -647,6 +650,14 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		fmt.Fprintf(sb, "\taj_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:
 	case *types.Named:
+		// A type with its own drop method is dropped by calling it; the
+		// method's receiver is then dropped structurally (SPEC §2.8).
+		if f := x.Method("drop"); f != nil && !g.structuralTop {
+			inst := g.methodInstance(x, "drop", f, nil)
+			fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			return
+		}
+		g.structuralTop = false
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
 			for _, f := range u.Fields {
@@ -701,6 +712,31 @@ func (g *Gen) dropStmt(t types.Type, lvalue string) string {
 		return ""
 	}
 	return fmt.Sprintf("%s(&%s);", fn, lvalue)
+}
+
+// structuralDropStmt drops a value's fields without calling the type's
+// own drop method: what the receiver of that method needs at its end.
+func (g *Gen) structuralDropStmt(t types.Type, lvalue string) string {
+	n, ok := t.(*types.Named)
+	if !ok || n.Method("drop") == nil {
+		return g.dropStmt(t, lvalue)
+	}
+	key := "sdrop:" + g.typeKey(t)
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("ajh_dropfields_" + g.mangle(t))
+		g.helpers[key] = name
+		ct := g.cType(t)
+		fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "static void %s(%s *v) {\n", name, ct)
+		g.structuralTop = true
+		g.dropBody(&sb, t, "(*v)")
+		g.structuralTop = false
+		sb.WriteString("}\n\n")
+		g.funcs.WriteString(sb.String())
+	}
+	return fmt.Sprintf("%s(&%s);", name, lvalue)
 }
 
 // copyFn returns the name of a function returning a copy of *v.
@@ -987,13 +1023,19 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	d := inst.fn.Decl
 	sig := inst.sig
 	fs.retType = sig.Result
+	fs.frameVars = g.deferVars(d.Body)
 	g.pushScope(false, "")
 	// Parameters become locals: own parameters carry drop flags, inout
 	// parameters are pointers, borrows are plain.
 	if sig.Recv != nil {
 		v := g.info.Defs[d.Receiver]
 		if v != nil {
-			g.declareParam(v, "self", sig.Recv)
+			cv := g.declareParam(v, "self", sig.Recv)
+			// Inside a type's own drop method, the receiver's fields are
+			// dropped at the end, not the receiver through its method.
+			if d.Name == "drop" && cv != nil {
+				cv.structural = true
+			}
 		}
 	}
 	for i, p := range sig.Params {
@@ -1008,14 +1050,10 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.fn.scopes = g.fn.scopes[:len(g.fn.scopes)-1]
 	} else {
 		g.popScope()
+		g.w("@POP@")
 	}
 	g.fn = nil
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s {\n", g.signatureC(inst))
-	sb.WriteString(fs.decls.String())
-	sb.WriteString(fs.body.String())
-	sb.WriteString("}\n\n")
-	g.funcs.WriteString(sb.String())
+	g.funcs.WriteString(g.assemble(g.signatureC(inst), fs, inst.name))
 }
 
 func endsWithReturn(b *ast.Block) bool {
@@ -1026,20 +1064,30 @@ func endsWithReturn(b *ast.Block) bool {
 	return ok
 }
 
-func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) {
+func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	cv := &cvar{v: v, name: cname, typ: g.subst(v.Type)}
 	switch p.Mode {
 	case ast.Inout:
 		cv.ptr = true
 	case ast.Own:
 		if !isTrivial(cv.typ) {
+			// Owned: moved into the frame so the panic handler can drop it.
+			cv.inFrame = true
+			cv.name = g.frameSlot(g.cType(cv.typ), cname)
 			cv.owned = true
-			cv.live = cname + "_live"
-			fmt.Fprintf(&g.fn.decls, "\tbool %s = 1;\n", cv.live)
+			cv.live = g.frameSlot("bool", cname+"_live")
+			g.w("%s = %s; %s = 1;", cv.name, cname, cv.live)
 			g.addCleanup(cleanup{v: cv})
 		}
 	}
+	if !cv.inFrame && !cv.ptr && g.fn.frameVars[v] {
+		// A deferred statement mentions it: keep a copy in the frame.
+		cv.inFrame = true
+		cv.name = g.frameSlot(g.cType(cv.typ), cname)
+		g.w("%s = %s;", cv.name, cname)
+	}
 	g.fn.vars[v] = cv
+	return cv
 }
 
 // emitMain writes the C entry point: the main function runs as the first
@@ -1267,7 +1315,8 @@ func (g *Gen) emitGlobals() {
 		g.flushTemps()
 	}
 	g.fn.scopes = g.fn.scopes[:0]
+	g.w("@POP@")
 	g.fn = nil
 	fmt.Fprintf(&g.protos, "static void ajg_init(void);\n")
-	fmt.Fprintf(&g.funcs, "static void ajg_init(void) {\n%s%s}\n\n", fs.decls.String(), fs.body.String())
+	g.funcs.WriteString(g.assemble("static void ajg_init(void)", fs, "ajg_init"))
 }

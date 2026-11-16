@@ -173,7 +173,9 @@ by grepping for them. Calling a foreign function is unsafe by definition.
 ### 2.8 Deterministic cleanup
 
 Because destruction happens when the last owner leaves scope, resource cleanup
-is a property of the type, not of the call site. A file, a lock guard, a
+is a property of the type, not of the call site. A type declares its
+destructor as `fn (x: own T) drop()`; inside it, the receiver's fields are
+released at the end without calling the method again. A file, a lock guard, a
 transaction: each closes itself when dropped. Python's context manager is the
 special case where the resource is scoped to a block; here it is the general
 case, and a `with`-style block is sugar for "a scope that owns this value".
@@ -700,6 +702,15 @@ A panic **never unwinds into a foreign frame**. If one reaches the boundary
 of a callback invoked from C, the runtime aborts there rather than unwinding
 through stack frames it does not understand.
 
+Implementation status: in. A function that owns anything keeps its owned
+locals, drop flags, defer flags, and whatever a deferred statement
+mentions in a frame struct, and registers a cleanup handler for that
+frame on the task's handler stack at entry. A panic prints its message,
+runs every registered handler from the innermost frame outward, each
+guarded by the same flags a normal exit consults, then aborts. A function
+that owns nothing registers nothing. Temporaries of the statement that
+panicked are not released; the process is about to end.
+
 ### 7.7 Scope exit
 
 Destructors cover cleanup that belongs to a type (§2.8). For ad-hoc cleanup
@@ -877,8 +888,8 @@ signatures and C-layout types at the boundary.
   regular files are plain blocking calls (they are always ready to the
   poller anyway), stacks have a guard page instead of prologue checks,
   the run queue is one shared queue rather than per-worker queues with
-  stealing, panics abort without unwinding, and a count goes atomic per
-  object when it first crosses a task.
+  stealing, and a count goes atomic per object when it first crosses a
+  task.
 - **Platforms exercised**: macOS arm64 natively; Linux arm64 and Linux
   amd64 in Docker (`scripts/linux-test.sh`), which covers the epoll poller
   and both context switches. OpenBSD is a target and has not been built

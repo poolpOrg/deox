@@ -105,6 +105,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0\n1225 50\n7\ngone\n51\n",
 		},
 		{
+			file:     "panics.aj",
+			wantOut:  "in block\ndrop scoped\ndefer inner\ndrop inner\ndefer main\ndrop main\n",
+			wantExit: -1, // any failure: the process aborts
+		},
+		{
 			file:    "net.aj",
 			wantOut: "ping\npong\ndone\n",
 			workers: 1,
@@ -142,7 +147,14 @@ func TestPrograms(t *testing.T) {
 			} else if err != nil {
 				t.Fatalf("run: %v", err)
 			}
-			if exit != tc.wantExit {
+			if tc.wantExit == -1 {
+				if err == nil {
+					t.Errorf("expected the process to abort\nstderr: %s", stderr.String())
+				}
+				if !strings.Contains(stderr.String(), "panic: index out of range") {
+					t.Errorf("stderr lacks the panic message: %s", stderr.String())
+				}
+			} else if exit != tc.wantExit {
 				t.Errorf("exit %d, want %d\nstderr: %s", exit, tc.wantExit, stderr.String())
 			}
 			if !strings.HasPrefix(stdout.String(), tc.wantOut) {

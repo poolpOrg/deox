@@ -29,15 +29,23 @@ void aj_init(int argc, char **argv) {
 	}
 }
 
+static void aj_unwind(void);
+
 __attribute__((noreturn)) void aj_panic_cstr(const char *msg) {
+	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);
 	fflush(stderr);
+	aj_unwind();
+	fflush(stdout);
 	abort();
 }
 
 __attribute__((noreturn)) void aj_panic(aj_string msg) {
+	fflush(stdout);
 	fprintf(stderr, "panic: %.*s\n", (int)msg.len, aj_str_data(msg));
 	fflush(stderr);
+	aj_unwind();
+	fflush(stdout);
 	abort();
 }
 
@@ -276,6 +284,7 @@ __asm__(
 enum { AJ_RUNNABLE, AJ_RUNNING, AJ_PARKED, AJ_FINISHED };
 
 struct aj_task {
+	aj_pad *pads; /* cleanup handlers of the live frames, innermost first */
 	/* Cycle-root buffer: candidate boxes whose count dropped without
 	 * reaching zero (SPEC §2.4). Per task, so no synchronisation. */
 	aj_hdr **roots;
@@ -379,6 +388,32 @@ static void aj_stack_free(void *stack) {
 
 /* The first thing a new task runs. The worker it is on may change every
  * time it parks, so the current worker is re-read, never cached. */
+void aj_pad_push(aj_pad *p) {
+	aj_task *t = aj_current();
+	p->prev = t->pads;
+	t->pads = p;
+}
+
+void aj_pad_pop(void) {
+	aj_task *t = aj_current();
+	t->pads = t->pads->prev;
+}
+
+/* Runs every frame's cleanup handler, innermost first. Each handler is
+ * unregistered before it runs, so a panic inside a destructor continues
+ * with the frames above it. Outside any task (before aj_run) there is
+ * nothing to run. */
+static void aj_unwind(void) {
+	aj_worker *w = aj_worker_now();
+	if (w == NULL || w->current == NULL) return;
+	aj_task *t = w->current;
+	while (t->pads != NULL) {
+		aj_pad *p = t->pads;
+		t->pads = p->prev;
+		p->fn(p->frame);
+	}
+}
+
 static void aj_task_entry(void) {
 	aj_task *t = aj_current();
 	t->fn(t->arg);
