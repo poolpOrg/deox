@@ -3,6 +3,16 @@
 #include <inttypes.h>
 #include <math.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#if defined(__linux__)
+#include <sys/epoll.h>
+#else
+#include <sys/event.h>
+#endif
 
 int aj_argc;
 char **aj_argv;
@@ -383,6 +393,8 @@ void aj_yield(void) {
 	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
 }
 
+static void aj_poll_init(void);
+
 static void aj_schedule(void) {
 	aj_worker *w = aj_cur_worker;
 	for (;;) {
@@ -440,6 +452,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 	}
 	if (n < 1) n = 1;
 	aj_sched.nworkers = n;
+	aj_poll_init();
 	aj_task *main_task = aj_task_new(fn, arg);
 	main_task->is_main = true;
 	aj_ready(main_task);
@@ -817,3 +830,268 @@ void aj_rt_close(int fd) { close(fd); }
 
 /* ------------------------------------------------------------------ */
 /* strings                                                             */
+
+/* ------------------------------------------------------------------ */
+/* Readiness poller                                                    */
+
+typedef struct aj_pollwait {
+	aj_task *task;
+	int fd;
+	int err;
+} aj_pollwait;
+
+static int aj_poll_fd = -1;
+static pthread_mutex_t aj_poll_mu = PTHREAD_MUTEX_INITIALIZER;
+
+/* The poller thread: blocks for events and readies the waiting tasks. A
+ * task registers and parks under aj_poll_mu, released only once it is off
+ * its stack, so the poller can never ready a task that is still running. */
+static void *aj_poller_main(void *p) {
+	AJ_UNUSED(p);
+	for (;;) {
+#if defined(__linux__)
+		struct epoll_event evs[64];
+		int n = epoll_wait(aj_poll_fd, evs, 64, -1);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			aj_panic_cstr("epoll_wait failed");
+		}
+		pthread_mutex_lock(&aj_poll_mu);
+		for (int i = 0; i < n; i++) {
+			aj_pollwait *w = evs[i].data.ptr;
+			if (w == NULL) continue;
+			w->err = (evs[i].events & EPOLLERR) ? EIO : 0;
+			aj_ready(w->task);
+		}
+		pthread_mutex_unlock(&aj_poll_mu);
+#else
+		struct kevent evs[64];
+		int n = kevent(aj_poll_fd, NULL, 0, evs, 64, NULL);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			aj_panic_cstr("kevent failed");
+		}
+		pthread_mutex_lock(&aj_poll_mu);
+		for (int i = 0; i < n; i++) {
+			aj_pollwait *w = evs[i].udata;
+			if (w == NULL) continue;
+			w->err = (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0;
+			aj_ready(w->task);
+		}
+		pthread_mutex_unlock(&aj_poll_mu);
+#endif
+	}
+	return NULL;
+}
+
+static void aj_poll_init(void) {
+#if defined(__linux__)
+	aj_poll_fd = epoll_create1(EPOLL_CLOEXEC);
+#else
+	aj_poll_fd = kqueue();
+#endif
+	if (aj_poll_fd < 0) aj_panic_cstr("cannot create the poller");
+	pthread_t th;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	if (pthread_create(&th, &attr, aj_poller_main, NULL) != 0) aj_panic_cstr("cannot start the poller");
+	pthread_attr_destroy(&attr);
+}
+
+int aj_wait_fd(int fd, int events) {
+	aj_pollwait w = { aj_current(), fd, 0 };
+	pthread_mutex_lock(&aj_poll_mu);
+#if defined(__linux__)
+	struct epoll_event ev;
+	ev.events = EPOLLONESHOT | ((events & AJ_WAIT_READ) ? EPOLLIN : 0) | ((events & AJ_WAIT_WRITE) ? EPOLLOUT : 0);
+	ev.data.ptr = &w;
+	if (epoll_ctl(aj_poll_fd, EPOLL_CTL_MOD, fd, &ev) != 0) {
+		if (errno != ENOENT || epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) != 0) {
+			int e = errno;
+			pthread_mutex_unlock(&aj_poll_mu);
+			return e;
+		}
+	}
+#else
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)fd, (events & AJ_WAIT_WRITE) ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, &w);
+	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) {
+		int e = errno;
+		pthread_mutex_unlock(&aj_poll_mu);
+		return e;
+	}
+#endif
+	pthread_mutex_t *mu = &aj_poll_mu;
+	aj_park(&mu, 1);
+	return w.err;
+}
+
+/* ------------------------------------------------------------------ */
+/* net                                                                 */
+
+static int aj_set_nonblock(int fd) {
+	int fl = fcntl(fd, F_GETFL, 0);
+	if (fl < 0) return errno;
+	if (fcntl(fd, F_SETFL, fl | O_NONBLOCK) < 0) return errno;
+	return 0;
+}
+
+/* aj_resolve parses "host:port" into a socket address. */
+static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *len) {
+	char *s = malloc(addr.len + 1);
+	memcpy(s, aj_str_data(addr), addr.len);
+	s[addr.len] = 0;
+	char *colon = strrchr(s, ':');
+	if (colon == NULL) {
+		free(s);
+		return EINVAL;
+	}
+	*colon = 0;
+	const char *host = s[0] ? s : "0.0.0.0";
+	struct addrinfo hints = {0}, *res;
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_STREAM;
+	hints.ai_flags = AI_NUMERICSERV;
+	int rc = getaddrinfo(host, colon + 1, &hints, &res);
+	free(s);
+	if (rc != 0) return EINVAL;
+	memcpy(ss, res->ai_addr, res->ai_addrlen);
+	*len = res->ai_addrlen;
+	freeaddrinfo(res);
+	return 0;
+}
+
+int aj_rt_listen(aj_string addr, int *fd_out) {
+	struct sockaddr_storage ss;
+	socklen_t len;
+	int e = aj_resolve(addr, &ss, &len);
+	if (e) return e;
+	int fd = socket(ss.ss_family, SOCK_STREAM, 0);
+	if (fd < 0) return errno;
+	int one = 1;
+	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+	if (bind(fd, (struct sockaddr *)&ss, len) != 0 || listen(fd, 128) != 0 || (e = aj_set_nonblock(fd)) != 0) {
+		int err = e ? e : errno;
+		close(fd);
+		return err;
+	}
+	*fd_out = fd;
+	return 0;
+}
+
+int aj_rt_accept(int lfd, int *fd_out) {
+	for (;;) {
+		int fd = accept(lfd, NULL, NULL);
+		if (fd >= 0) {
+			int e = aj_set_nonblock(fd);
+			if (e) {
+				close(fd);
+				return e;
+			}
+			*fd_out = fd;
+			return 0;
+		}
+		if (errno == EINTR) continue;
+		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
+		int e = aj_wait_fd(lfd, AJ_WAIT_READ);
+		if (e) return e;
+	}
+}
+
+int aj_rt_dial(aj_string addr, int *fd_out) {
+	struct sockaddr_storage ss;
+	socklen_t len;
+	int e = aj_resolve(addr, &ss, &len);
+	if (e) return e;
+	int fd = socket(ss.ss_family, SOCK_STREAM, 0);
+	if (fd < 0) return errno;
+	if ((e = aj_set_nonblock(fd)) != 0) {
+		close(fd);
+		return e;
+	}
+	if (connect(fd, (struct sockaddr *)&ss, len) != 0) {
+		if (errno != EINPROGRESS) {
+			e = errno;
+			close(fd);
+			return e;
+		}
+		if ((e = aj_wait_fd(fd, AJ_WAIT_WRITE)) != 0) {
+			close(fd);
+			return e;
+		}
+		int err = 0;
+		socklen_t elen = sizeof err;
+		getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen);
+		if (err != 0) {
+			close(fd);
+			return err;
+		}
+	}
+	*fd_out = fd;
+	return 0;
+}
+
+int aj_rt_read(int fd, aj_size max, aj_string *out) {
+	if (max == 0) max = 1;
+	aj_strbuf *b = malloc(sizeof(aj_strbuf) + max + 1);
+	if (b == NULL) aj_panic_cstr("out of memory");
+	for (;;) {
+		ssize_t n = read(fd, b->data, max);
+		if (n >= 0) {
+			aj_hdr_init(&b->hdr);
+			b->len = (aj_size)n;
+			b->data[n] = 0;
+			*out = (aj_string){b, 0, (aj_size)n};
+			return 0;
+		}
+		if (errno == EINTR) continue;
+		if (errno != EAGAIN && errno != EWOULDBLOCK) {
+			int e = errno;
+			free(b);
+			return e;
+		}
+		int e = aj_wait_fd(fd, AJ_WAIT_READ);
+		if (e) {
+			free(b);
+			return e;
+		}
+	}
+}
+
+int aj_rt_write(int fd, aj_string data) {
+	const char *p = aj_str_data(data);
+	aj_size left = data.len;
+	while (left > 0) {
+		ssize_t n = write(fd, p, left);
+		if (n >= 0) {
+			p += n;
+			left -= (aj_size)n;
+			continue;
+		}
+		if (errno == EINTR) continue;
+		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
+		int e = aj_wait_fd(fd, AJ_WAIT_WRITE);
+		if (e) return e;
+	}
+	return 0;
+}
+
+aj_string aj_rt_local_addr(int fd) {
+	struct sockaddr_storage ss;
+	socklen_t len = sizeof ss;
+	if (getsockname(fd, (struct sockaddr *)&ss, &len) != 0) return aj_str_from("", 0);
+	char host[INET6_ADDRSTRLEN], out[INET6_ADDRSTRLEN + 16];
+	int port = 0;
+	if (ss.ss_family == AF_INET) {
+		struct sockaddr_in *a = (struct sockaddr_in *)&ss;
+		inet_ntop(AF_INET, &a->sin_addr, host, sizeof host);
+		port = ntohs(a->sin_port);
+	} else {
+		struct sockaddr_in6 *a = (struct sockaddr_in6 *)&ss;
+		inet_ntop(AF_INET6, &a->sin6_addr, host, sizeof host);
+		port = ntohs(a->sin6_port);
+	}
+	int n = snprintf(out, sizeof out, "%s:%d", host, port);
+	return aj_str_from(out, (aj_size)n);
+}

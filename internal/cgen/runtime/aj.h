@@ -292,6 +292,21 @@ void aj_print(aj_string s);
 extern int aj_argc;
 extern char **aj_argv;
 
+/* Readiness: a task that would block on a descriptor parks until the
+ * poller reports it ready. Regular files are always ready and are read
+ * with plain calls. */
+enum { AJ_WAIT_READ = 1, AJ_WAIT_WRITE = 2 };
+int aj_wait_fd(int fd, int events); /* 0, or errno */
+
+/* net builtins: every call retries after parking on EAGAIN. All return 0
+ * or an errno. */
+int aj_rt_listen(aj_string addr, int *fd_out);
+int aj_rt_accept(int lfd, int *fd_out);
+int aj_rt_dial(aj_string addr, int *fd_out);
+int aj_rt_read(int fd, aj_size max, aj_string *out); /* empty string at end of stream */
+int aj_rt_write(int fd, aj_string data);
+aj_string aj_rt_local_addr(int fd);
+
 /* os and strings builtins (layout-independent helpers) */
 int aj_rt_open(aj_string path, int *fd_out);           /* 0 ok, else errno */
 int aj_rt_read_all(int fd, aj_string *out);            /* 0 ok, else errno */

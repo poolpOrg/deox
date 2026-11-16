@@ -56,6 +56,30 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("aj_string s; int e = aj_rt_read_all(self.fd, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os.File.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+	case "net..listen", "net..dial":
+		rt := sig.Result.(*types.Named)
+		call := "aj_rt_listen"
+		if fn.Name() == "dial" {
+			call = "aj_rt_dial"
+		}
+		body = fmt.Sprintf("int fd; int e = %s(p_addr, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };",
+			call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "net.Listener.accept":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fd; int e = aj_rt_accept(self.fd, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "net.Listener.addr":
+		body = "return aj_rt_local_addr(self.fd);"
+	case "net.Conn.read":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "net.Conn.write":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_write(self.fd, p_data);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "net.Conn.close":
+		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ aj_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.next":

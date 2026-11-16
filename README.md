@@ -17,8 +17,8 @@ cleanup, no tracing garbage collector.
   ownership checker.
 - `internal/cgen` — the C backend and the C runtime (`runtime/aj.h`,
   `runtime/aj.c`).
-- `std/` — the standard library, written in aljunalang. Today it is
-  signatures with `@builtin` bodies plus a few real functions.
+- `std/` — the standard library, written in aljunalang: `prelude`, `io`,
+  `os`, `strings`, `net`. Mostly signatures with `@builtin` bodies.
 - `bench/` — the word-count benchmark against C, Rust, and Go, with results.
 
 ## Status
@@ -36,9 +36,10 @@ ownership, and calls the system C compiler.
 
 The runtime has the M:N scheduler from SPEC §6: stackful tasks switched in
 assembly, a worker pool, channels that park tasks, rendezvous for
-unbuffered channels, and a waiting `select`. A blocking system call still
-holds its worker thread, panics abort without unwinding, and there is no
-cycle collector yet. The checker enforces every rule of SPEC §2.9,
+unbuffered channels, a waiting `select`, and a readiness poller (kqueue,
+epoll) under the `net` package, so a task waiting on a socket holds no
+thread. Panics abort without unwinding, and there is no cycle collector
+yet. The checker enforces every rule of SPEC §2.9,
 exclusivity included.
 
 ```

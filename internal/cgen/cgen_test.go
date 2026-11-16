@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -81,6 +82,7 @@ func TestPrograms(t *testing.T) {
 		files    map[string]string // fixture files in the working directory
 		wantOut  string
 		wantExit int
+		workers  int // ALJUNA_WORKERS; 0 leaves the default
 	}{
 		{
 			file:    "basics.aj",
@@ -93,6 +95,11 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "tasks.aj",
 			wantOut: "2000\n4549500\n7\n",
+		},
+		{
+			file:    "net.aj",
+			wantOut: "ping\npong\ndone\n",
+			workers: 1,
 		},
 		{
 			file:     "ownership.aj",
@@ -114,6 +121,9 @@ func TestPrograms(t *testing.T) {
 			}
 			cmd := exec.Command(bin)
 			cmd.Dir = dir
+			if tc.workers > 0 {
+				cmd.Env = append(os.Environ(), "ALJUNA_WORKERS="+strconv.Itoa(tc.workers))
+			}
 			var stdout, stderr strings.Builder
 			cmd.Stdout = &stdout
 			cmd.Stderr = &stderr

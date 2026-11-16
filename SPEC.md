@@ -858,12 +858,16 @@ signatures and C-layout types at the boundary.
   machine, tasks that park on channels and are readied by whoever
   completes the operation, unbuffered channels that rendezvous, and a
   `select` that waits on all its channels with the uniformly random choice
-  of §6.4. Still standing in for the design: a blocking system call holds
-  its worker thread (the readiness integration is next), stacks have a
-  guard page instead of prologue checks, the run queue is one shared
-  queue rather than per-worker queues with stealing, panics abort without
-  unwinding, there is no cycle collector, and a count goes atomic per
-  object when it first crosses a task.
+  of §6.4. Readiness is integrated: a poller thread on kqueue (BSD, macOS)
+  or epoll (Linux) wakes tasks that parked on a socket, so a task waiting
+  on the network costs no thread; the `net` package (listen, accept, dial,
+  read, write) is built on it. Still standing in for the design: reads of
+  regular files are plain blocking calls (they are always ready to the
+  poller anyway), stacks have a guard page instead of prologue checks,
+  the run queue is one shared queue rather than per-worker queues with
+  stealing, panics abort without unwinding, there is no cycle collector,
+  and a count goes atomic per object when it first crosses a task. The
+  epoll path is written but has only been compiled on macOS.
 
 ## 11. Open questions
 
