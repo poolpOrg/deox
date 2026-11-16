@@ -20,6 +20,8 @@ cleanup, no tracing garbage collector.
 - `std/` — the standard library, written in aljunalang: `prelude`, `io`,
   `os`, `strings`, `net`. Mostly signatures with `@builtin` bodies.
 - `bench/` — the word-count benchmark against C, Rust, and Go, with results.
+- `scripts/linux-test.sh` — the suite and every test program on Linux
+  arm64 and amd64 in Docker.
 
 ## Status
 
@@ -40,7 +42,8 @@ assembly, a worker pool, channels that park tasks, rendezvous for
 unbuffered channels, a waiting `select`, and a readiness poller (kqueue,
 epoll) under the `net` package, so a task waiting on a socket holds no
 thread. Panics abort without unwinding, and there is no cycle collector
-yet. The checker enforces every rule of SPEC §2.9,
+yet. Tested on macOS arm64, Linux arm64, and Linux amd64; OpenBSD is a
+target not yet built. The checker enforces every rule of SPEC §2.9,
 exclusivity included.
 
 ```

@@ -870,8 +870,11 @@ signatures and C-layout types at the boundary.
   poller anyway), stacks have a guard page instead of prologue checks,
   the run queue is one shared queue rather than per-worker queues with
   stealing, panics abort without unwinding, there is no cycle collector,
-  and a count goes atomic per object when it first crosses a task. The
-  epoll path is written but has only been compiled on macOS.
+  and a count goes atomic per object when it first crosses a task.
+- **Platforms exercised**: macOS arm64 natively; Linux arm64 and Linux
+  amd64 in Docker (`scripts/linux-test.sh`), which covers the epoll poller
+  and both context switches. OpenBSD is a target and has not been built
+  yet.
 
 ## 11. Open questions
 
