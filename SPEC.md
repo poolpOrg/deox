@@ -55,15 +55,19 @@ A borrow is a temporary, non-owning reference to a value. The rule that keeps
 the language learnable:
 
 > A borrow may only be used within the lexical scope that created it. It
-> cannot be returned from a function, stored in a struct, captured by a
-> spawned task, or otherwise outlive that scope.
+> cannot be stored in a struct, global, or collection, sent on a channel,
+> captured by an escaping closure, or otherwise outlive that scope. It may
+> be returned only when derived from a borrowed parameter (§2.9).
 
 This is checkable without annotations. The compiler never has to answer "how
-long does this live?" because the answer is always "until the closing brace".
+long does this live?" because the answer is always "until the closing brace"
+or, for a returned borrow, "as long as the parameter it came from".
 
 Mutable borrows are exclusive: while a mutable borrow is live, no other borrow
 of the same value may be used. Shared borrows may coexist. This is Rust's
 aliasing rule restricted to the cases that need no lifetime inference.
+
+A borrow of a temporary lives until the end of the enclosing statement.
 
 ### 2.3 Reference counting for everything that outlives a scope
 
@@ -142,6 +146,113 @@ case, and a `with`-style block is sugar for "a scope that owns this value".
 
 Panics unwind the stack and run destructors on the way out, so cleanup is
 reliable even on failure.
+
+### 2.9 Borrow elision: when counts move
+
+The rule in one sentence:
+
+> A count changes only when an owned handle is explicitly duplicated or
+> dropped. Borrows, moves, returns, and field access never touch a count.
+
+The rest of this section makes that sentence hold without annotations.
+
+#### Parameter modes
+
+Every parameter has one of three modes, written in the signature:
+
+- **Borrow**, the default. The callee gets shared read access for the
+  duration of the call. No count traffic. The callee may read the value,
+  project fields out of it, and pass it on as a borrow to other functions.
+  It may not store it, send it, capture it in an escaping closure, or return
+  it except as a derived borrow (below). If it needs to keep the value it
+  makes an **explicit copy**, and that is where the increment appears,
+  visibly, at the point of need.
+- **Mutable borrow.** As above with exclusive access: for the duration of
+  the call nothing else may read or write the caller's value.
+- **Move.** Ownership transfers; no count traffic, the handle changes hands.
+  The callee may store, return, or send it. The caller cannot use it
+  afterwards and the compiler rejects any attempt.
+
+Moves are implicit at the call site when the parameter is in move mode: pass
+the value, lose it. **Duplicating a counted handle is never implicit.** This
+is the inverse of Swift, which copies implicitly and moves on proven last
+use, and it is what makes every count increment greppable in source.
+Trivially copyable types copy implicitly because there is nothing to count.
+
+The compiler may turn an explicit copy followed by a drop into a move when
+the source is dead afterwards. That optimises code the programmer wrote; it
+never changes what the code means.
+
+#### Returned borrows
+
+Without an exception to §2.2, every accessor would return a counted copy and
+reading an element out of a list would cost an increment. So:
+
+A function may return a borrow **derived from one of its borrowed
+parameters**. The returned borrow lives exactly as long as that parameter's
+borrow does at the call site. Which parameter it derives from is:
+
+- elided when there is exactly one borrowed parameter, or when there is a
+  receiver, in which case it is the receiver;
+- otherwise named explicitly, by parameter name, in the return type.
+
+This is Rust's lifetime elision rule with the lifetimes removed. There are no
+lifetime variables, no generic lifetime parameters, no variance, and no
+struct ever holds a borrow. Those four are where Rust's difficulty lives;
+returning a view into a receiver is not one of them.
+
+#### Closures
+
+A closure passed to a borrow-mode parameter captures by borrow, because the
+callee cannot keep it and so the borrow cannot escape. A closure passed to a
+move-mode parameter, stored anywhere, or handed to a spawned task must
+capture by move or explicit copy. The callee's parameter mode decides; there
+is no escaping annotation on the closure itself.
+
+#### Iteration
+
+Iterating a collection borrows it for the duration of the loop and yields
+elements as borrows derived from it. Mutating the collection inside the loop
+is rejected by exclusivity.
+
+#### Exclusivity and the one runtime cost
+
+A borrow **freezes the local it derives from**: while a shared borrow of any
+path through a local is live, that local cannot be mutated; while a mutable
+borrow is live, nothing else may touch it. Because every borrow is scoped,
+the compiler checks this statically.
+
+That check cannot be static across two counted handles to the same object:
+if one handle borrows a field and another replaces that field, the borrow
+dangles. This is precisely what Rust's borrow checker exists to prevent, and
+there is no borrow checker here. Two layers close the hole:
+
+- **Counted objects are immutable by default.** A counted string, a parsed
+  configuration, a request, a tree built once and then read: none of these
+  ever need a check, and a shared borrow into them is always safe because
+  nothing can replace what it points to. This is also how most real sharing
+  looks.
+- **Mutable counted objects are declared as such and carry a dynamic
+  exclusivity flag.** Taking a borrow through such a handle checks and sets
+  the flag; a conflicting borrow traps. The flag is a byte in the object
+  header and is **not atomic** for objects that cannot cross tasks, which is
+  most of them. The compiler elides the check whenever it can see that the
+  handle is unique or that no conflicting borrow can be live. This is
+  Swift's runtime exclusivity enforcement, restricted to objects that opted
+  into mutation.
+
+That flag is the tax that replaces lifetimes. It is paid only by mutable
+shared objects, only on borrows the compiler cannot prove safe, and it costs
+a byte compare. Data races across tasks are prevented statically by the
+shareability rule (§6.3), so the flag never needs to be atomic in safe code.
+
+#### What a borrow cannot do, listed once
+
+Be stored in a struct, global, or collection. Be sent on a channel. Be
+captured by an escaping closure. Be returned, unless derived from a borrowed
+parameter. Outlive the scope that created it. Coexist with a mutation of its
+root. Everything a borrow cannot do, an explicit copy to an owned handle can,
+and that copy is the only place a count moves.
 
 ## 3. Type system
 
@@ -419,22 +530,20 @@ signatures and C-layout types at the boundary.
 
 ## 11. Open questions
 
-Settled above: memory model, cycles, task stacks, scheduler, sharing rules,
-strong typing, numerics, strings, error model, package model, FFI stance,
-bootstrap plan.
+Settled above: memory model, borrow rules, cycles, task stacks, scheduler,
+sharing rules, strong typing, numerics, strings, error model, package model,
+FFI stance, bootstrap plan.
 
 Still open, roughly in the order they need answering:
 
-1. Exact rules for borrow elision across function calls: when does passing a
-   borrow to a callee avoid a count touch, and what may the callee do with it.
-2. Cycle collector trigger policy: allocation volume, explicit call, idle
+1. Cycle collector trigger policy: allocation volume, explicit call, idle
    time, or a mix.
-3. Task stack size default and whether it is per-spawn configurable.
-4. Which `select` semantics: Go's random fair choice, or priority order.
-5. Error type ergonomics: how errors compose and convert when crossing module
+2. Task stack size default and whether it is per-spawn configurable.
+3. Which `select` semantics: Go's random fair choice, or priority order.
+4. Error type ergonomics: how errors compose and convert when crossing module
    boundaries.
-6. Generics constraints: structural interface bounds only, or also explicit
+5. Generics constraints: structural interface bounds only, or also explicit
    where-clauses.
-7. Package resolution: how an import path maps to a directory, and whether
+6. Package resolution: how an import path maps to a directory, and whether
    there is a notion of a module root or workspace above packages.
-8. All syntax.
+7. All syntax.
