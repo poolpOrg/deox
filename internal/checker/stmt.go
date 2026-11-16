@@ -75,9 +75,28 @@ func (c *Checker) pushScope() {
 	s := types.NewScope(c.fn.scope)
 	s.Depth = c.fn.scope.Depth
 	c.fn.scope = s
+	c.enterBorrowScope()
 }
 
-func (c *Checker) popScope() { c.fn.scope = c.fn.scope.Parent }
+func (c *Checker) popScope() {
+	c.leaveBorrowScope()
+	c.fn.scope = c.fn.scope.Parent
+}
+
+// Borrow locals live until their scope ends; the borrow list follows the
+// scope stack.
+func (c *Checker) enterBorrowScope() {
+	c.fn.borrowMarks = append(c.fn.borrowMarks, len(c.fn.borrows))
+}
+
+func (c *Checker) leaveBorrowScope() {
+	n := len(c.fn.borrowMarks)
+	if n == 0 {
+		return
+	}
+	c.fn.borrows = c.fn.borrows[:c.fn.borrowMarks[n-1]]
+	c.fn.borrowMarks = c.fn.borrowMarks[:n-1]
+}
 
 type moveState struct {
 	moved      map[*types.Var]token.Pos
@@ -128,7 +147,9 @@ func (c *Checker) block(b *ast.Block, parent *types.Scope) {
 	saved := c.fn.scope
 	c.fn.scope = types.NewScope(parent)
 	c.fn.scope.Depth = parent.Depth
+	c.enterBorrowScope()
 	c.stmts(b.Stmts)
+	c.leaveBorrowScope()
 	c.fn.scope = saved
 }
 
@@ -320,6 +341,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
+		c.recordBorrow(v, op.v, bp.At)
 		return
 	}
 	if !c.irrefutable(s.Pattern, t) {
@@ -367,6 +389,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		if !v.Mutable && !(v.IsParam && v.Mode == ast.Inout) {
 			c.errorf(id.At, "cannot assign to %s: it was declared with let; declare it with var", id.Name)
 		}
+		c.checkMutable(v, "assign to", id.At)
 		if v.Depth < c.fn.depth {
 			c.fn.captures[v] = id.At
 		}
@@ -403,6 +426,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.errorf(s.At, "cannot assign through a shared borrow")
 		}
 		if lhs.v != nil {
+			c.checkMutable(lhs.v, "assign through", s.At)
 			c.fn.assigned[lhs.v] = true
 		}
 	}

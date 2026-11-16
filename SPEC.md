@@ -181,11 +181,13 @@ that can see or swallow an error on the way out.
 
 ### 2.9 Borrow elision: when counts move
 
-Implementation status: the checker in `internal/checker` enforces moves,
-borrow scoping, explicit copies, parameter modes, returned borrows, and
-shareability. It does not yet enforce exclusivity (mutating a variable
-while a borrow of it is live); that check is the next piece of this
-section to land.
+Implementation status: the checker in `internal/checker` enforces all of
+this section: moves, borrow scoping, explicit copies, parameter modes,
+returned borrows, shareability, and exclusivity. A borrow local records
+the variable it derives from and lives until its scope ends; while it
+lives, assigning to that variable, calling an inout method on it, passing
+it as `&x`, or moving it is an error that names the borrow. Within one
+call, `&x` may not appear together with any other use of `x`.
 
 The rule in one sentence:
 

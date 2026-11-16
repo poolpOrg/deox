@@ -35,6 +35,48 @@ type funcState struct {
 	inferResult bool
 	// runOnce marks a spawned closure, which may move its captures.
 	runOnce bool
+	// borrows are the live borrow locals, innermost scope last;
+	// borrowMarks records the length at each scope entry (SPEC §2.9,
+	// exclusivity).
+	borrows     []activeBorrow
+	borrowMarks []int
+}
+
+// activeBorrow is a borrow local in scope and the variable it borrows.
+type activeBorrow struct {
+	root   *types.Var
+	holder *types.Var
+	pos    token.Pos
+}
+
+// recordBorrow notes that holder borrows from root for the rest of the
+// current scope.
+func (c *Checker) recordBorrow(holder, root *types.Var, pos token.Pos) {
+	if holder == nil || root == nil || !holder.Borrowed {
+		return
+	}
+	holder.Root = root
+	c.fn.borrows = append(c.fn.borrows, activeBorrow{root: root, holder: holder, pos: pos})
+}
+
+// borrowedBy returns a live borrow of v, or nil.
+func (c *Checker) borrowedBy(v *types.Var) *activeBorrow {
+	for i := len(c.fn.borrows) - 1; i >= 0; i-- {
+		if c.fn.borrows[i].root == v {
+			return &c.fn.borrows[i]
+		}
+	}
+	return nil
+}
+
+// checkMutable reports a mutation or move of v while a borrow of it lives.
+func (c *Checker) checkMutable(v *types.Var, what string, pos token.Pos) bool {
+	if b := c.borrowedBy(v); b != nil {
+		c.errorf(pos, "cannot %s %s while %s borrows from it (declared at line %d); %s is read-only until %s goes out of scope",
+			what, v.Name(), b.holder.Name(), b.pos.Line, v.Name(), b.holder.Name())
+		return false
+	}
+	return true
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -147,6 +189,9 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	}
 	if v.Mode == ast.Inout && v.IsParam {
 		c.errorf(pos, "%s is an inout parameter and cannot be moved out of; assign a new value to it instead", v.Name())
+		return
+	}
+	if !c.checkMutable(v, "move", pos) {
 		return
 	}
 	if v.Depth < c.fn.depth && c.fn.depth > 0 {
@@ -473,6 +518,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		if x.borrowed && !x.viaRef && x.v != nil && !(x.v.IsParam && x.v.Mode == ast.Inout) {
 			c.errorf(e.At, "cannot borrow %s mutably through a shared borrow", x.v.Name())
+		}
+		if x.v != nil {
+			c.checkMutable(x.v, "borrow mutably", e.At)
 		}
 		x.mutRef = true
 		x.pos = e.At
@@ -1379,6 +1427,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 		}
 	}
+	c.checkCallConflicts(callee, sig, ops)
 	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound}
 	if callee.recv != nil && callee.method != nil {
 		ci.Kind = CallMethod
@@ -1404,6 +1453,37 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 	}
 	return res
+}
+
+// checkCallConflicts refuses a mutable borrow that shares a root with
+// another operand of the same call: f(&x, x), or x.grow(x.len()) when grow
+// takes its receiver by inout.
+func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops []*operand) {
+	type use struct {
+		op  *operand
+		mut bool
+	}
+	var uses []use
+	if callee.recv != nil && sig.Recv != nil && callee.recv.mode == value && callee.recv.v != nil {
+		uses = append(uses, use{callee.recv, sig.Recv.Mode == ast.Inout})
+	}
+	for _, op := range ops {
+		if op != nil && op.mode == value && op.v != nil && !types.IsTrivial(op.typ) {
+			uses = append(uses, use{op, op.mutRef})
+		}
+	}
+	for i, a := range uses {
+		if !a.mut {
+			continue
+		}
+		for j, b := range uses {
+			if i == j || a.op.v != b.op.v {
+				continue
+			}
+			c.errorf(b.op.pos, "%s is borrowed mutably and used again in the same call; evaluate the other use into a variable first", a.op.v.Name())
+			return
+		}
+	}
 }
 
 func containsParam(t types.Type) bool {
@@ -1497,6 +1577,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			c.errorf(x.pos, "cannot call %s through a shared borrow; the method takes its receiver by inout", mname)
 		}
 		if x.v != nil {
+			c.checkMutable(x.v, "call "+mname+" on", x.pos)
 			c.fn.assigned[x.v] = true
 		}
 	case ast.Own:
@@ -2089,6 +2170,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 		c.declare(c.fn.scope, p.Name, v, p.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[p] = v
+		c.recordBorrow(v, root, p.At)
 		return 1
 	case *ast.LitPat:
 		lit := c.basicLit(p.Lit)

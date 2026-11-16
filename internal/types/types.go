@@ -1198,6 +1198,7 @@ type Var struct {
 	Mode     ast.Mode // for parameters
 	IsParam  bool
 	Borrowed bool // holds a borrow
+	Root     *Var // the variable a borrow local derives from, if known
 	Pub      bool
 	Pkg      *Package
 	Depth    int // function nesting depth, for closure capture

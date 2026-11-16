@@ -38,7 +38,8 @@ The runtime has the M:N scheduler from SPEC §6: stackful tasks switched in
 assembly, a worker pool, channels that park tasks, rendezvous for
 unbuffered channels, and a waiting `select`. A blocking system call still
 holds its worker thread, panics abort without unwinding, and there is no
-cycle collector yet. The checker does not yet enforce exclusivity.
+cycle collector yet. The checker enforces every rule of SPEC §2.9,
+exclusivity included.
 
 ```
 go build -o aljuna ./cmd/aljuna
