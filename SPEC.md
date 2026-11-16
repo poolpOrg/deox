@@ -77,7 +77,7 @@ Design choices that keep counting cheap:
 - The compiler elides count traffic for moves and for borrows, which are the
   common case. Counts are only touched when ownership is genuinely duplicated.
 - Counts are **non-atomic by default**. A counted object is owned by a single
-  task until proven otherwise (see §4.3). Only objects that are allowed to
+  task until proven otherwise (see §6.3). Only objects that are allowed to
   cross a task boundary use atomic counts.
 
 This is the Rust `Rc`/`Arc` fallback promoted to the default, instead of the
@@ -163,11 +163,122 @@ reliable even on failure.
   explicitly, so the compiler checks the intent and reports the mismatch at
   the declaration rather than at the use site.
 - **Marker properties are inferred** from a type's contents, not declared:
-  trivially copyable, can-form-cycles, shareable across tasks (§4.3).
+  trivially copyable, can-form-cycles, shareable across tasks (§6.3).
 
-## 4. Concurrency
+## 4. Numerics
 
-### 4.1 Tasks
+Type names below are placeholders; syntax is still open. The semantics are
+not.
+
+### 4.1 Types
+
+- Fixed-width integers: `i8 i16 i32 i64 i128` and `u8 u16 u32 u64 u128`.
+  The 128-bit types are cheap through the C backend and useful for hashes
+  and timestamps.
+- Floats: `f32` and `f64`, IEEE 754. No `f16` for now.
+- **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
+  All supported targets are 64-bit, so there is no platform-sized ambiguity
+  to model. `int` is a distinct type, not an alias of `i64`, so that it means
+  "an ordinary number" and never "exactly this C type".
+- **`size`**: unsigned 64-bit, distinct. The type of every length, capacity,
+  index, and allocation size. Equivalent of `size_t`.
+- **`offset`**: signed 64-bit, distinct. File offsets, seek positions,
+  pointer differences, anything relative that may be negative. Equivalent of
+  `off_t` and `ptrdiff_t`, both 64-bit on all targets.
+- **`bool`** is not an integer: no arithmetic, no conversion without an
+  explicit call.
+- C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
+  only under C names in the FFI package, so a foreign signature reads like
+  its header. There is no signed-size type in safe code: a call that returns
+  a count or fails returns a `Result`, not minus one.
+
+### 4.2 Literals
+
+Literals are **untyped** until context gives them a type, Go style. `x + 1`
+works for any integer type without a conversion; `1 << 70` is a valid
+compile-time constant; a literal that does not fit the type it lands in is a
+compile error. With no context, an integer literal becomes `int` and a float
+literal `f64`. A loop over a range of a length infers its variable as `size`,
+so indexing rarely needs a conversion.
+
+This is the one piece of flexibility that keeps a no-implicit-conversion
+language pleasant to write.
+
+### 4.3 Arithmetic
+
+- Integer overflow **traps**, in every build mode, as do division by zero,
+  the minimum value divided by minus one, and a shift by the type's width or
+  more.
+- Each operation has explicit **wrapping**, **saturating**, and **checked**
+  variants. Checked variants return an `Option`.
+- Floats never trap: NaN propagates, division by zero yields infinity.
+
+### 4.4 Conversions
+
+- No implicit conversions between any two numeric types, including between
+  widths of the same signedness and between integers and floats.
+- **Widening** is a plain explicit conversion.
+- **Narrowing traps** if the value does not fit. A separate **truncating**
+  conversion chops bits and says so in its name.
+- `int` to `size` traps on a negative value, which is exactly the check
+  wanted at that point.
+- Float to integer traps on NaN or out of range; a saturating variant
+  exists.
+
+### 4.5 Byte order
+
+A library concern. Explicit big-endian and little-endian encode and decode
+functions; nothing in the language is endianness-aware.
+
+## 5. Strings
+
+The deciding question is whether `string` guarantees valid UTF-8. Rust says
+yes and pays with `OsStr`, `Path`, `CStr`, and the conversions between them,
+because file names and network data are not text. Go says no and treats a
+string as bytes that are usually UTF-8. aljunalang takes Go's side with one
+correction for strong typing.
+
+### 5.1 Types
+
+- **`string`**: an immutable sequence of bytes, UTF-8 by convention, not
+  enforced.
+- **`bytes`**: an immutable sequence of bytes with no textual pretension.
+- Same representation, distinct types, explicit and free conversion between
+  them. The distinction is intent, which is what the type checker is for.
+- **`rune`**: a distinct 32-bit type holding a Unicode scalar value.
+  Character literals are runes.
+- **`strbuf`**: a growable, exclusively owned builder for constructing text
+  in loops. Converted to a `string` by move, without copying.
+- A **C string** is a distinct NUL-terminated type that exists only in the
+  FFI package. Converting to it copies and appends the NUL; converting back
+  copies up to the NUL. Ordinary strings carry no hidden terminator, so a
+  substring can never be passed to C by accident.
+
+### 5.2 Representation
+
+A string is a **counted, immutable heap buffer**. Copying a string is a count
+increment. A **substring shares the buffer**: it is an offset and a length
+into the same counted allocation, so slicing never copies and never dangles.
+Passing a string to a function is a scoped borrow and touches no count.
+
+Small strings may be stored inline in the handle; that is an implementation
+detail the type does not expose.
+
+### 5.3 Operations
+
+- **Indexing yields bytes.** Length is byte length (a `size`), indexing by
+  `size` yields a `u8`, slicing is by byte offset. There is no O(n) character
+  indexing hiding behind an integer subscript.
+- **Decoding is explicit**: an iteration that yields runes and substitutes
+  the replacement character for invalid sequences.
+- Concatenation allocates a new string. Building in a loop goes through
+  `strbuf`.
+- **Comparison and hashing are bytewise.** Locale-aware collation is a
+  library.
+
+## 6. Concurrency
+
+### 6.1 Tasks
 
 Lightweight tasks in the goroutine sense: cheap to spawn, multiplexed over OS
 threads, blocking on channels and I/O without holding a thread.
@@ -183,7 +294,7 @@ Consequences: a task can call C and block in it, recursion works, debuggers
 show an ordinary backtrace, and there are no coloured functions. Stackless
 state machines (Rust async) are explicitly rejected.
 
-### 4.2 Scheduler
+### 6.2 Scheduler
 
 M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking
 I/O is integrated with the scheduler through the platform's readiness
@@ -193,7 +304,7 @@ task waiting on a socket costs no thread.
 A foreign call that blocks takes its OS thread with it. The scheduler detects
 this and starts another thread so remaining tasks keep running, as Go does.
 
-### 4.3 Sharing across tasks
+### 6.3 Sharing across tasks
 
 The compiler infers, per type, whether a value may cross a task boundary.
 Roughly: a value is **shareable** if everything it contains is shareable, and
@@ -210,12 +321,12 @@ crosses. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
-### 4.4 Channels
+### 6.4 Channels
 
 Typed, optionally buffered, with the usual send/receive/close and a `select`
 over several. Sending moves. There is no way to send a borrow.
 
-## 5. Errors and failure
+## 7. Errors and failure
 
 - **Recoverable errors** are values. A function that can fail returns a
   `Result<T, E>` and a single-character propagation operator forwards an
@@ -226,7 +337,7 @@ over several. Sending moves. There is no way to send a borrow.
   destructors, and an uncaught panic in a task aborts the process. There is no
   catching a panic as control flow.
 
-## 6. Packages and modules
+## 8. Packages and modules
 
 Code is organised in **packages**, Go style: a package is a directory, every
 file in it belongs to it, and a package is the unit of compilation,
@@ -249,7 +360,7 @@ visibility, and import.
 The standard library is itself a set of packages with no special status
 beyond being found by default.
 
-## 7. Foreign function interface
+## 9. Foreign function interface
 
 The C ABI is the lingua franca of the platform, and the FFI is built on it.
 Calling C is a first-class, zero-marshalling operation:
@@ -266,7 +377,7 @@ about it and no hidden finaliser that might free it. Wrapping a foreign
 resource in an owned type with a destructor is how it becomes safe to use from
 safe code.
 
-### 7.1 Other languages
+### 9.1 Other languages
 
 The goal is to tap into existing libraries wherever they are written. The
 route is always the C ABI, because every language that matters can speak it:
@@ -292,7 +403,7 @@ Going the other way, an aljunalang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
 signatures and C-layout types at the boundary.
 
-## 8. Compiler and toolchain
+## 10. Compiler and toolchain
 
 - **Implementation language: Go**, for immediate productivity. Self-hosting is
   a non-goal until the language is stable.
@@ -306,10 +417,11 @@ signatures and C-layout types at the boundary.
   No tracing collector, no write barriers, no safepoints.
 - **Targets:** amd64 and arm64 on OpenBSD, Linux, and macOS.
 
-## 9. Open questions
+## 11. Open questions
 
 Settled above: memory model, cycles, task stacks, scheduler, sharing rules,
-strong typing, error model, package model, FFI stance, bootstrap plan.
+strong typing, numerics, strings, error model, package model, FFI stance,
+bootstrap plan.
 
 Still open, roughly in the order they need answering:
 
@@ -325,7 +437,4 @@ Still open, roughly in the order they need answering:
    where-clauses.
 7. Package resolution: how an import path maps to a directory, and whether
    there is a notion of a module root or workspace above packages.
-8. Strings: UTF-8 bytes with views, or a distinct text type.
-9. Numeric tower: which integer widths and float types exist, and what the
-   default integer literal type is.
-10. All syntax.
+8. All syntax.
