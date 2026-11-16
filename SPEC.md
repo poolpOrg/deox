@@ -1,6 +1,6 @@
 # aljunalang — design specification
 
-Status: draft, inner workings only. Syntax is deliberately undecided.
+Status: draft. Inner workings here; syntax in SYNTAX.md.
 Author: Gilles Chehade. Last updated: 2026-11-16.
 
 ## 1. Goals
@@ -29,6 +29,13 @@ Non-negotiable properties, in order:
    for a collector.
 4. **Learnable.** A C or Go programmer should write useful code on day one
    without ever writing a lifetime annotation.
+5. **Writable by agents.** Code will be written by people and by language
+   models with no training corpus for this language. That makes four things
+   design constraints rather than follow-ups: a single reference document
+   that fits in a context window, compiler errors written as instructions
+   with the edit that fixes them, one formatter with no options, and a
+   context-free grammar. It also rules out syntax that diverges from Rust,
+   Go, and Swift for the sake of brevity (SYNTAX.md §1).
 
 Non-goals, for now: an ecosystem, a package manager, a standard library beyond
 what the compiler and the runtime need, and self-hosting.
@@ -165,6 +172,12 @@ case, and a `with`-style block is sugar for "a scope that owns this value".
 
 Panics unwind the stack and run destructors on the way out, so cleanup is
 reliable even on failure.
+
+What Python's `__exit__` does with the exception in hand, deciding whether
+to commit or roll back, is expressed as the **guard pattern**: the
+destructor does the failure action, and the success action is an explicit
+call that consumes the value so the destructor never runs. There is no hook
+that can see or swallow an error on the way out.
 
 ### 2.9 Borrow elision: when counts move
 
@@ -807,8 +820,7 @@ signatures and C-layout types at the boundary.
 
 Every inner-workings question raised so far is settled. Two things remain:
 
-1. **All syntax.** Deliberately deferred until the semantics above were
-   fixed; next.
+1. **Syntax**, drafted in SYNTAX.md with its own open list.
 2. **Flagged for revisiting once there is code to judge against:** methods
    on foreign types (§3.1), one module version per build (§8.3), the 256 KiB
    stack default on OpenBSD (§6.1).

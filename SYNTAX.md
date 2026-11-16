@@ -1,0 +1,369 @@
+# aljunalang — syntax
+
+Status: draft. Semantics are in SPEC.md; this document only decides how they
+are spelled. Last updated: 2026-11-16.
+
+## 1. Principles
+
+1. **Braces and newlines, no semicolons.** C family, Go's lexer rules for
+   newline termination.
+2. **`name: Type` order everywhere.** Parses unambiguously, reads left to
+   right, and is what Rust, Swift, Python annotations, and TypeScript do.
+3. **Spelled-out over sigils.** This language has no training corpus. Code
+   will be written by people and by models pattern-matching to Rust, Go,
+   and Swift, and every shorthand that diverges from those is a place both
+   will get wrong. Type-level shorthands (`?T`, `T!E`) are therefore
+   rejected in favour of `Option[T]` and `Result[T, E]`. The only sigils are
+   the three things typed constantly and already familiar: postfix `?` for
+   propagation, `&` for a mutable borrow at a call site, and channel arrows.
+4. **`pub` for export.** Explicit and greppable.
+5. **Tooling is part of the syntax design.** A single reference document
+   that fits in a context window, compiler errors written as instructions
+   with the edit that fixes them, one formatter with no options, and a
+   context-free grammar. These are design constraints, not follow-ups.
+
+## 2. Lexical
+
+- Identifiers: letters, digits, underscore; cannot start with a digit.
+- Comments: `//` to end of line, `/* */` block, `///` doc comment attached
+  to the following declaration.
+- Integer literals: `42`, `0xff`, `0o755`, `0b1010`, with `_` separators.
+  Untyped until context types them (SPEC §4.2).
+- Float literals: `1.0`, `2.5e-3`.
+- Rune literals: `'a'`, `'\n'`, `'\u{1F600}'`.
+- String literals: `"..."` with escapes; `r"..."` raw; `f"..."` with
+  `{expr}` interpolation.
+- Keywords (reserved): `fn let var pub struct enum interface type import
+  if else for while loop match return break continue spawn select case
+  default chan close with defer errdefer unsafe extern link own inout ref
+  mut weak copy discard or as in where true false nil`.
+
+## 3. Declarations
+
+```
+import "net/http"
+import json "encoding/json"       // alias
+
+let limit = 10                    // immutable binding, inferred int
+var count: size = 0               // mutable binding, explicit type
+
+pub fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+fn log(msg: string) {             // no arrow: returns nothing, cannot fail
+    ...
+}
+
+pub type Port = u16               // distinct named type, not an alias
+```
+
+Package-level `let` and `var` are allowed and initialised in import order
+(SPEC §8).
+
+## 4. Types
+
+```
+int  uint  size  offset
+i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
+bool  rune  string  bytes  strbuf
+
+[4]u8            // fixed array, length is part of the type
+[]u8             // slice: a borrow of contiguous elements
+List[T]          // generic type arguments in square brackets
+Map[K, V]
+(int, string)    // tuple
+()               // unit
+
+Option[T]
+Result[T, E]
+Result[T, Error] // Error is the boxed interface (SPEC §7.1)
+
+ref T            // counted handle to an immutable object
+ref mut T        // counted handle to a mutable object (exclusivity flag)
+weak T           // non-owning; reads as Option[ref T]
+chan T
+fn(int) -> bool  // function type
+
+*T  *mut T       // raw pointers, unsafe regions only
+```
+
+Square brackets for generics because `[N]T` and `[]T` already use them for
+arrays and the two coexist without ambiguity, and because `>>` never needs
+special lexing.
+
+## 5. Parameter modes
+
+Borrow is the default and is unmarked. The other two are keywords in the
+signature. A mutable borrow is also visible at the call site.
+
+```
+fn length(s: string) -> size              // borrow: no count traffic
+fn push(buf: inout strbuf, s: string)     // mutable borrow, exclusive
+fn consume(conn: own Connection)          // move: caller loses it
+
+push(&buf, "hello")                       // & marks the mutable borrow
+consume(conn)                             // move is implicit
+let again = conn                          // error: conn was moved
+```
+
+Explicit copy is a method call, because it is the only place a count moves:
+
+```
+let shared = config.copy()
+```
+
+Returned borrows (SPEC §2.9) need no annotation when there is one borrowed
+parameter or a receiver. Otherwise the source is named:
+
+```
+fn (l: List[T]) get(i: size) -> Option[T]            // derived from receiver
+fn pick(a: Table, b: Table, k: Key) -> Row from a   // derived from a
+```
+
+## 6. Structs, enums, methods
+
+Go's receiver syntax, because it reuses parameter modes without inventing
+anything. Field visibility is per field.
+
+```
+pub struct Point {
+    pub x: f64
+    pub y: f64
+}
+
+pub enum Shape {
+    Circle(r: f64)
+    Rect(w: f64, h: f64)
+    Empty
+}
+
+fn (p: Point) norm() -> f64 { return (p.x*p.x + p.y*p.y).sqrt() }
+fn (p: inout Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn (p: own Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
+
+fn (s: Shape) area() -> f64 {
+    match s {
+        Circle(r)  => 3.14159 * r * r
+        Rect(w, h) => w * h
+        Empty      => 0.0
+    }
+}
+
+let p = Point{ x: 1.0, y: 2.0 }
+let c = Shape.Circle(r: 2.0)
+```
+
+A destructor is a method with a reserved name:
+
+```
+fn (f: own File) drop() { close(f.fd) }
+```
+
+## 7. Interfaces and generics
+
+```
+pub interface Shape {
+    fn area() -> f64
+}
+
+pub interface Iterator {
+    type Item
+    fn next(inout) -> Option[Item]
+}
+
+struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
+
+fn largest[T: Shape](xs: []T) -> Option[T]
+fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
+fn zeroed[N: size]() -> [N]u8
+
+let xs = List[int]()                   // explicit when not inferable
+let ys: List[int] = List()             // inferred from expected type
+```
+
+Marker bounds use the inferred property names: `T: copyable`,
+`T: shareable`, `T: trivial`.
+
+## 8. Control flow
+
+```
+if cond { } else if other { } else { }
+
+for x in xs { }                        // borrows xs for the loop
+for i in 0..n { }                      // i: size when n is a size
+for (i, x) in xs.enumerate() { }
+while cond { }
+loop { break }
+
+if let Some(v) = lookup(key) { use(v) } else { }
+
+match code {
+    200 | 204  => ok()
+    400..499   => client_error(code)
+    _          => other()
+}
+```
+
+Blocks are expressions where it matters: `match` arms, `if` used as a
+value. `return` is explicit everywhere else.
+
+## 9. Errors
+
+Propagation is postfix `?`. Fallbacks use `or`, which reads as English and
+covers every operation listed in SPEC §7.5.
+
+```
+enum LoadError {
+    Io(io.Error)
+    Parse(ParseError)
+    Empty
+}
+
+fn load(path: string) -> Result[Config, LoadError] {
+    let f = File.open(path)?                        // io.Error lifts into Io
+    let text = f.read_all()?
+    let cfg = parse(text) or return Err(LoadError.Empty)
+    return Ok(cfg)
+}
+
+fn main() -> Result[(), Error] {
+    let cfg = load("app.conf").wrap("loading config")?   // boxed, with context
+    let port = cfg.port or 8080                          // default
+    let db = connect(cfg.db) or panic("db is required")  // failure is a bug
+    discard risky()                                      // explicit, else error
+    return Ok(())
+}
+```
+
+`or` accepts a value, `return ...`, `break`, `continue`, or `panic(...)`.
+
+Scope exit:
+
+```
+let fd = open(path)?
+defer close(fd)                         // at block exit
+errdefer log(f"failed handling {path}") // at block exit through an error
+```
+
+## 10. Scoped ownership: `with`
+
+A `with` block owns its bindings and drops them at block exit, on normal
+exit, on `?`, and during unwinding. It is sugar over a block with `let`, and
+it additionally forbids moving the binding out of the block. This is the
+Python context manager; the destructor is `__exit__`.
+
+```
+with f = File.open(path)? {
+    let data = f.read_all()?
+}
+
+with db = pool.acquire()?, tx = db.begin()? {   // released in reverse order
+    tx.exec(q1)?
+    tx.exec(q2)?
+    tx.commit()?                                // consumes tx: no rollback
+}                                               // early return: tx dropped, rolled back
+```
+
+## 11. Concurrency
+
+Go's arrows.
+
+```
+let jobs = chan Job(100)                // buffered
+spawn worker(jobs)                      // captures by move; Job: shareable
+spawn fn() { ... }                      // closure form
+
+jobs <- job                             // moves job
+let j = <-jobs                          // Option[Job]: None when closed
+close(jobs)
+
+select {
+    case v := <-results: handle(v)
+    case out <- v:       sent()
+    case <-done:         return
+    default:             continue
+}
+```
+
+## 12. Unsafe and foreign code
+
+```
+link "ssl"
+
+extern "c" fn SSL_new(ctx: *SSL_CTX) -> *SSL
+
+@c struct sockaddr_in {
+    sin_family: c_ushort
+    sin_port: c_ushort
+    sin_addr: c_uint
+}
+
+fn wrap(ctx: ref SslContext) -> Option[Ssl] {
+    unsafe {
+        let p = SSL_new(ctx.raw)
+        if p == nil { return None }
+        return Some(Ssl{ raw: p })
+    }
+}
+```
+
+`nil` exists only for raw pointers and only inside `unsafe`.
+
+## 13. A complete program
+
+A concurrent word counter over files.
+
+```
+import "os"
+import "io"
+import "strings"
+
+enum CountError {
+    Io(io.Error)
+    Empty(path: string)
+}
+
+fn count_words(path: string) -> Result[size, CountError] {
+    let f = os.open(path)?
+    defer f.close()
+    let text = f.read_all()?
+    if text.len() == 0 { return Err(CountError.Empty(path)) }
+    var n: size = 0
+    for _ in strings.fields(text) { n += 1 }
+    return Ok(n)
+}
+
+fn main() -> Result[(), Error] {
+    let paths = os.args()[1..]
+    let results = chan (string, Result[size, CountError])(paths.len())
+
+    for p in paths {
+        spawn fn() {
+            results <- (p, count_words(p))
+        }
+    }
+
+    var total: size = 0
+    for _ in 0..paths.len() {
+        let (path, r) = <-results or break
+        match r {
+            Ok(n)  => { total += n; print(f"{path}: {n}") }
+            Err(e) => print(f"{path}: {e}")
+        }
+    }
+    print(f"total: {total}")
+    return Ok(())
+}
+```
+
+## 14. Open syntax questions
+
+1. Operator precedence table.
+2. Attribute syntax beyond `@c`: build conditions (SPEC §8.5), inlining
+   hints, deprecation.
+3. Closure syntax: `fn(x) { }` as above, or a shorter form.
+4. Labelled `break` and `continue`.
+5. Whether `if` as an expression needs a distinct form.
+6. Interpolation escaping rules in `f"..."`.
+7. Visibility of enum variants: all exported with the enum, or per variant.
