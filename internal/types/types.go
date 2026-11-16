@@ -903,8 +903,11 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 	switch x := t.(type) {
 	case *Basic:
 		return x.Kind != String && x.Kind != Bytes
-	case *Ptr, *Signature:
+	case *Ptr:
 		return true
+	case *Signature:
+		// A closure owns its captured environment.
+		return false
 	case *Slice:
 		// A slice is a borrow; copying the view is free. Ownership tracking
 		// treats it as borrowed regardless.
@@ -957,10 +960,8 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 	switch x := t.(type) {
 	case *Basic:
 		return true
-	case *Ptr:
+	case *Ptr, *Signature:
 		return false
-	case *Signature:
-		return true
 	case *Slice:
 		return false // a borrow never crosses
 	case *Array:
@@ -1020,8 +1021,10 @@ func IsCopyable(t Type) bool { return isCopyable(t, map[*Named]bool{}) }
 
 func isCopyable(t Type, seen map[*Named]bool) bool {
 	switch x := t.(type) {
-	case *Basic, *Ptr, *Signature, *Slice, *Ref, *Weak, *Chan, *Interface:
+	case *Basic, *Ptr, *Slice, *Ref, *Weak, *Chan, *Interface:
 		return true
+	case *Signature:
+		return false
 	case *Array:
 		return isCopyable(x.Elem, seen)
 	case *Tuple:

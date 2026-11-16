@@ -304,6 +304,8 @@ func (g *Gen) cType(t types.Type) string {
 	case *types.TypeParam:
 		g.errorf("internal: unsubstituted type parameter %s", x.Name)
 		return "void"
+	case *types.Signature:
+		return g.ensureType(t)
 	}
 	return g.ensureType(t)
 }
@@ -337,6 +339,14 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			fmt.Fprintf(&sb, "\t%s _%d;\n", g.cType(e), i)
 		}
 		sb.WriteString("};\n")
+	case *types.Signature:
+		// A closure: an environment, the code, and how to free the
+		// environment (NULL for one that borrows from the caller's frame).
+		fmt.Fprintf(&sb, "struct %s { void *env; %s (*fn)(void *", name, g.resultCType(x))
+		for _, p := range x.Params {
+			fmt.Fprintf(&sb, ", %s", g.paramCType(p))
+		}
+		sb.WriteString("); void (*drop)(void *); };\n")
 	case *types.Slice:
 		fmt.Fprintf(&sb, "struct %s { %s *ptr; aj_size len; };\n", name, g.cType(x.Elem))
 	case *types.Array:
@@ -492,6 +502,8 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %d; i++) { %s }\n", x.Len, g.dropStmt(x.Elem, path+".a[i]"))
 	case *types.Chan:
 		fmt.Fprintf(sb, "\taj_chan_drop(%s);\n", path)
+	case *types.Signature:
+		fmt.Fprintf(sb, "\tif (%s.drop) %s.drop(%s.env);\n", path, path, path)
 	case *types.Ref:
 		box := g.boxName(x.Elem)
 		fmt.Fprintf(sb, "\tif (aj_dec(&%s->hdr)) { %s free(%s); }\n", path, g.dropStmt(x.Elem, path+"->val"), path)
@@ -809,6 +821,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	d := inst.fn.Decl
 	sig := inst.sig
 	fs.retType = sig.Result
+	g.pushScope(false, "")
 	// Parameters become locals: own parameters carry drop flags, inout
 	// parameters are pointers, borrows are plain.
 	if sig.Recv != nil {
@@ -823,7 +836,6 @@ func (g *Gen) emitFunc(inst *fnInst) {
 			g.declareParam(v, "p_"+sanitize(p.Name), p)
 		}
 	}
-	g.pushScope(false, "")
 	g.genBlockStmts(d.Body.Stmts)
 	if endsWithReturn(d.Body) {
 		// Nothing falls through; drop the scope without its cleanups.

@@ -10,17 +10,11 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/checker"
 )
 
-// TestWordcount generates C for the word counter, compiles it with the
-// system C compiler, runs it on two small files, and checks the output.
-func TestWordcount(t *testing.T) {
-	if _, err := exec.LookPath("cc"); err != nil {
-		t.Skip("no C compiler")
-	}
-	src, err := os.ReadFile("../../examples/wordcount.aj")
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "wordcount.aj", src)
+// compile checks and generates src, compiles it with the system C
+// compiler, and returns the path of the executable.
+func compile(t *testing.T, name string, src []byte) string {
+	t.Helper()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, name, src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -30,17 +24,36 @@ func TestWordcount(t *testing.T) {
 	}
 	dir := t.TempDir()
 	h, rt := Runtime()
-	for name, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c} {
+		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	bin := filepath.Join(dir, "wc")
+	bin := filepath.Join(dir, "prog")
 	cmd := exec.Command("cc", "-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
 		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
 	}
+	return bin
+}
+
+func needCC(t *testing.T) {
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("no C compiler")
+	}
+}
+
+// TestWordcount runs the word counter on two small files, an empty one,
+// and a missing one.
+func TestWordcount(t *testing.T) {
+	needCC(t)
+	src, err := os.ReadFile("../../examples/wordcount.aj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := compile(t, "wordcount.aj", src)
+	dir := t.TempDir()
 	a := filepath.Join(dir, "a.txt")
 	b := filepath.Join(dir, "b.txt")
 	empty := filepath.Join(dir, "empty.txt")
@@ -56,5 +69,66 @@ func TestWordcount(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("output lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+// TestPrograms compiles the checker's clean test programs and compares
+// their output with what they must print.
+func TestPrograms(t *testing.T) {
+	needCC(t)
+	cases := []struct {
+		file     string
+		files    map[string]string // fixture files in the working directory
+		wantOut  string
+		wantExit int
+	}{
+		{
+			file:    "basics.aj",
+			wantOut: "1 and round and true and -241\nok\n",
+		},
+		{
+			file:    "generics.aj",
+			wantOut: "1\n2\n3\n5 4 b 42 2 9 5 2 0 0 8\n4\n",
+		},
+		{
+			file:     "ownership.aj",
+			files:    map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"},
+			wantOut:  "5 5 5 5 x x\nline one\n\n",
+			wantExit: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.file, func(t *testing.T) {
+			src, err := os.ReadFile(filepath.Join("../checker/testdata/ok", tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := compile(t, tc.file, src)
+			dir := t.TempDir()
+			for name, content := range tc.files {
+				os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
+			}
+			cmd := exec.Command(bin)
+			cmd.Dir = dir
+			var stdout, stderr strings.Builder
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			err = cmd.Run()
+			exit := 0
+			if ee, ok := err.(*exec.ExitError); ok {
+				exit = ee.ExitCode()
+			} else if err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if exit != tc.wantExit {
+				t.Errorf("exit %d, want %d\nstderr: %s", exit, tc.wantExit, stderr.String())
+			}
+			if !strings.HasPrefix(stdout.String(), tc.wantOut) {
+				t.Errorf("stdout:\n%s\nwant prefix:\n%s", stdout.String(), tc.wantOut)
+			}
+			if tc.wantExit == 1 && !strings.Contains(stderr.String(), "reading x: not found") {
+				t.Errorf("stderr lacks the wrapped error: %s", stderr.String())
+			}
+		})
 	}
 }

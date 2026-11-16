@@ -33,6 +33,8 @@ type funcState struct {
 	// inferResult lets the first return with a value fix the result type
 	// of a closure whose signature did not state one.
 	inferResult bool
+	// runOnce marks a spawned closure, which may move its captures.
+	runOnce bool
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -84,6 +86,7 @@ type operand struct {
 	enum     *types.Named
 	variant  *types.Variant
 	fn       *types.Func
+	binds    map[*types.TypeParam]types.Type // explicit instantiation
 	sig      *types.Signature // for funcref: the (possibly generic) signature
 	recv     *operand         // bound method receiver
 	method   *methodRef
@@ -147,10 +150,14 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 		return
 	}
 	if v.Depth < c.fn.depth && c.fn.depth > 0 {
-		// Moving a captured variable inside a closure body: the closure
-		// owns its captures only when it escapes; record and let the
-		// closure's own move set handle repeats.
+		// Moving a captured variable: only a spawned closure runs once and
+		// may consume what it captured. Any other closure may be called
+		// again, so its captures are borrows.
 		c.capture(v, pos)
+		if !c.fn.runOnce {
+			c.errorf(pos, "cannot move %s out of a closure that may be called again; call %s.copy() instead", v.Name(), v.Name())
+			return
+		}
 	}
 	c.fn.moved[v] = pos
 }
@@ -957,7 +964,7 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 	}
 	inst := types.Subst(sig, m).(*types.Signature)
 	inst.TypeParams = nil
-	return &operand{mode: funcref, fn: x.fn, sig: inst, typ: inst, recv: x.recv, method: x.method, pos: e.At}
+	return &operand{mode: funcref, fn: x.fn, sig: inst, typ: inst, recv: x.recv, method: x.method, pos: e.At, binds: m}
 }
 
 // ---------------------------------------------------------------------------
@@ -1295,6 +1302,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	// what is known so far, so a closure's parameter types come from the
 	// call.
 	binds := map[*types.TypeParam]types.Type{}
+	for k, v := range callee.binds {
+		binds[k] = v
+	}
 	generic := len(sig.TypeParams) > 0
 	ops := make([]*operand, len(params))
 	if generic && want != nil && sig.Result != nil {
@@ -1364,6 +1374,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.errorf(op.pos, "parameter %s of %s is a borrow; pass %s without &", p.Name, name, exprString(bound[i]))
 			}
 			c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
+			if c.spawning && !types.IsTrivial(p.Type) {
+				c.errorf(op.pos, "spawn passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(bound[i]), name, p.Name)
+			}
 		}
 	}
 	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound}
@@ -1709,6 +1722,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	scope := types.NewScope(c.fn.scope)
 	outer := c.fn
 	fs := newFuncState(outer, sig, scope, nil)
+	fs.runOnce = spawning
 	scope.Depth = fs.depth
 	c.fn = fs
 	for i, prm := range e.Params {

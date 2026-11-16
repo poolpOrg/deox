@@ -247,6 +247,16 @@ move-mode parameter, stored anywhere, or handed to a spawned task must
 capture by move or explicit copy. The callee's parameter mode decides; there
 is no escaping annotation on the closure itself.
 
+A closure may be called more than once, so inside its body its captures
+are borrows and cannot be moved out; copy them. The one exception is a
+spawned closure, which runs exactly once and may consume what it captured.
+`spawn f(args)` likewise passes every non-trivial argument by own: the task
+may outlive the caller's frame, so it cannot borrow from it.
+
+A closure value owns its environment: it is not trivially copyable and not
+shareable. One that cannot outlive the call it is passed to keeps its
+environment on the caller's stack and costs no allocation.
+
 #### Iteration
 
 Iterating a collection borrows it for the duration of the loop and yields

@@ -38,6 +38,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("if (p_i >= self.len) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = self.items[p_i] } };", rt, rt)
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
+	case "prelude.Result.wrap":
+		body = g.wrapBody(inst)
 	case "prelude.strbuf.push":
 		body = "aj_sb_push_str(&self->sb, p_s);"
 	case "prelude.strbuf.into_string":
@@ -64,6 +66,35 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "abort();"
 	}
 	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), body)
+}
+
+// wrapBody implements Result[T, E].wrap(msg) -> Result[T, Error]: the
+// error is boxed into Error, then wrapped in a boxed value whose message
+// is "msg: cause".
+func (g *Gen) wrapBody(inst *fnInst) string {
+	self := inst.sig.Recv.Type.(*types.Named)
+	rt := inst.sig.Result.(*types.Named)
+	errT := rt.Args[1].(*types.Named) // Error
+	fromT := self.Args[1]
+	ifaceC := g.cType(errT)
+	box := g.boxName(fromT)
+	vt := g.vtable(errT, fromT)
+	// The wrapper box: a message and a cause.
+	wrapT := g.uniqueName("ajt_wrapped_" + g.mangle(fromT))
+	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", wrapT, wrapT)
+	fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; aj_string msg; %s cause; };\n", wrapT, ifaceC)
+	wvt := g.uniqueName("ajv_wrapped_" + g.mangle(fromT))
+	fmt.Fprintf(&g.funcs, `static void %s_drop(aj_hdr *h) { %s *w = (%s *)h; aj_str_drop(w->msg); if (aj_dec(w->cause.box)) w->cause.vt->drop(w->cause.box); free(w); }
+static aj_string %s_message(aj_hdr *h) { %s *w = (%s *)h; aj_string c = w->cause.vt->message(w->cause.box); aj_sb sb = aj_sb_new(); aj_sb_push_str(&sb, w->msg); aj_sb_push_cstr(&sb, ": "); aj_sb_push_str(&sb, c); aj_str_drop(c); return aj_sb_into_string(&sb); }
+static const struct %s_vt %s = { %s_drop, %s_message };
+
+`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, ifaceC, wvt, wvt, wvt)
+	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
+	return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.Ok = { ._0 = self.u.Ok._0 } };
+	%s *b = malloc(sizeof *b); aj_hdr_init(&b->hdr); b->val = self.u.Err._0;
+	%s *w = malloc(sizeof *w); aj_hdr_init(&w->hdr); w->msg = aj_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
+	return (%s){ .tag = 1, .u.Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
+		g.cType(rt), box, wrapT, ifaceC, vt, g.cType(rt), ifaceC, wvt)
 }
 
 // ioError builds an io.Error from an errno value.

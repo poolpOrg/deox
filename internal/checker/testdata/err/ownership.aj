@@ -5,6 +5,7 @@ struct Holder { name: string }
 fn takes(s: own string) -> size { return s.len() }
 fn borrows(s: string) -> size { return s.len() }
 fn grow(buf: inout strbuf) { buf.push("x") }
+fn lend(s: string) -> size { return s.len() }
 
 fn steal(s: string) -> size {
     return takes(s)                                 // ERROR "cannot pass s by own with a borrow of s"
@@ -22,7 +23,7 @@ fn local_borrow() -> borrow string {              // ERROR "has no borrowed para
 fn main() {
     let a = "hello"
     let n = takes(a)
-    let m = takes(a)                                // ERROR "was moved at line 24"
+    let m = takes(a)                                // ERROR "was moved at line 25"
     let h = Holder{ name: "n" }
     let moved_field = h.name                        // ERROR "cannot move a field"
     let b = "world"
@@ -42,9 +43,11 @@ fn main() {
     let bor = view[0]
     ch <- bor                                       // ERROR "cannot send a borrow"
     spawn fn() { print(bor) }                       // ERROR "which is a borrow"
+    let lent = "lent"
+    spawn lend(lent)                                // ERROR "by borrow, but the task may outlive it"
     let d = "d"
-    let closure = fn() => takes(d)
-    print(d)                                        // ERROR "was moved at line 46"
+    let closure = fn() => takes(d)                  // ERROR "cannot move d out of a closure"
+    print(d)                                        // ERROR "was moved at line 49"
     let immutable = 1
     immutable = 2                                   // ERROR "declared with let"
     let p = Some("p")

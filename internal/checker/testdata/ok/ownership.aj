@@ -40,7 +40,7 @@ fn boxed() -> Result[(), Error] {
     return Ok(())
 }
 
-fn worker(jobs: chan int, out: chan int) {
+fn worker(jobs: own chan int, out: own chan int) {
     loop {
         let j = <-jobs or break
         out <- j * 2
