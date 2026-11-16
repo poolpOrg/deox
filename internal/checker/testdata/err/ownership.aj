@@ -1,0 +1,53 @@
+import "os"
+
+struct Holder { name: string }
+
+fn takes(s: own string) -> size { return s.len() }
+fn borrows(s: string) -> size { return s.len() }
+fn grow(buf: inout strbuf) { buf.push("x") }
+
+fn steal(s: string) -> size {
+    return takes(s)                                 // ERROR "cannot pass s by own with a borrow of s"
+}
+
+fn leak(s: string) -> string {
+    return s                                        // ERROR "cannot return a borrow"
+}
+
+fn local_borrow() -> borrow string {              // ERROR "has no borrowed parameter"
+    let s = "x"
+    return s                                        // ERROR "cannot return the local"
+}
+
+fn main() {
+    let a = "hello"
+    let n = takes(a)
+    let m = takes(a)                                // ERROR "was moved at line 24"
+    let h = Holder{ name: "n" }
+    let moved_field = h.name                        // ERROR "cannot move a field"
+    let b = "world"
+    for _ in 0..3 {
+        let t = takes(b)                            // ERROR "moved inside a loop"
+    }
+    let args = os.args()
+    let view = args[1..]
+    let stored: List[string] = List()
+    let tmp = os.args()[1..]                        // ERROR "borrows a temporary"
+    var buf = strbuf()
+    grow(buf)                                       // ERROR "pass it as &buf"
+    let fixed = strbuf()
+    grow(&fixed)                                    // ERROR "it is immutable"
+    let c = "c"
+    let ch = chan string(1)
+    let bor = view[0]
+    ch <- bor                                       // ERROR "cannot send a borrow"
+    spawn fn() { print(bor) }                       // ERROR "which is a borrow"
+    let d = "d"
+    let closure = fn() => takes(d)
+    print(d)                                        // ERROR "was moved at line 46"
+    let immutable = 1
+    immutable = 2                                   // ERROR "declared with let"
+    let p = Some("p")
+    if let Some(inner) = p { print(inner) }
+    print(p.len())                                  // ERROR "has no method len"
+}

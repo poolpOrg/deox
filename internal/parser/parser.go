@@ -325,9 +325,13 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	d.Params = p.parseParams(token.RPAREN)
 	p.expect(token.RPAREN)
 	if p.got(token.ARROW) {
+		d.ResultBorrow = p.got(token.BORROW)
 		d.Result = p.parseType()
 	}
 	if p.got(token.FROM) {
+		if !d.ResultBorrow {
+			p.errorf(p.tok.Pos, "'from' names the source of a borrowed result; write '-> borrow T from %s'", p.tok.Lit)
+		}
 		d.From = p.expectIdent()
 	}
 	if p.got(token.WHERE) {
@@ -383,7 +387,7 @@ func (p *Parser) parseTypeParams() []*ast.TypeParam {
 	for !p.is(token.RBRACK) {
 		tp := &ast.TypeParam{At: p.tok.Pos, Name: p.expectIdent()}
 		if p.got(token.COLON) {
-			tp.Bound = p.parseType()
+			tp.Bounds = p.parseBounds()
 		}
 		tps = append(tps, tp)
 		if !p.got(token.COMMA) {
@@ -394,12 +398,21 @@ func (p *Parser) parseTypeParams() []*ast.TypeParam {
 	return tps
 }
 
+// parseBounds parses `A + B + C`.
+func (p *Parser) parseBounds() []ast.Type {
+	bounds := []ast.Type{p.parseType()}
+	for p.got(token.ADD) {
+		bounds = append(bounds, p.parseType())
+	}
+	return bounds
+}
+
 func (p *Parser) parseWhere() []*ast.Constraint {
 	var cs []*ast.Constraint
 	for {
 		c := &ast.Constraint{At: p.tok.Pos, Left: p.parseType()}
 		if p.got(token.COLON) {
-			c.Bound = p.parseType()
+			c.Bounds = p.parseBounds()
 		} else if p.got(token.EQL) {
 			c.Equal = p.parseType()
 		} else {
@@ -1236,7 +1249,7 @@ func (p *Parser) parseFString(pos token.Pos, body string) ast.Expr {
 				spec = inner[k+1:]
 				inner = inner[:k]
 			}
-			sub := &Parser{file: p.file, lex: lexer.New([]byte(inner))}
+			sub := &Parser{file: p.file, lex: lexer.NewAt([]byte(inner), token.Pos{Line: pos.Line, Col: pos.Col + 2 + i + 1, Offset: pos.Offset + 2 + i + 1})}
 			sub.next()
 			x := sub.parseExpr()
 			for _, e := range sub.errors {

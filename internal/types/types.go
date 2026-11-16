@@ -1,0 +1,1321 @@
+// Package types defines the semantic types of aljunalang and the
+// predicates the checker needs over them: identity, assignability,
+// instantiation of generics, unification for inference, and the ownership
+// properties from SPEC.md (trivial, copyable, shareable).
+package types
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/token"
+)
+
+// Type is any semantic type.
+type Type interface {
+	String() string
+}
+
+// ---------------------------------------------------------------------------
+// Basic types
+
+// BasicKind enumerates the predeclared scalar types and the untyped
+// constant kinds.
+type BasicKind int
+
+const (
+	Invalid BasicKind = iota
+	Bool
+	Int
+	Uint
+	Size
+	Offset
+	I8
+	I16
+	I32
+	I64
+	I128
+	U8
+	U16
+	U32
+	U64
+	U128
+	F32
+	F64
+	Rune
+	String
+	Bytes
+	Never // the type of panic() and of control expressions
+
+	UntypedInt
+	UntypedFloat
+	UntypedNil
+)
+
+// Basic is a predeclared scalar type.
+type Basic struct {
+	Kind BasicKind
+	Name string
+}
+
+func (b *Basic) String() string { return b.Name }
+
+// Typ holds the singleton Basic for each kind.
+var Typ = map[BasicKind]*Basic{}
+
+// Predeclared basic types, by name, in the universe.
+var basicNames = []struct {
+	k BasicKind
+	n string
+}{
+	{Invalid, "invalid"}, {Bool, "bool"}, {Int, "int"}, {Uint, "uint"}, {Size, "size"}, {Offset, "offset"},
+	{I8, "i8"}, {I16, "i16"}, {I32, "i32"}, {I64, "i64"}, {I128, "i128"},
+	{U8, "u8"}, {U16, "u16"}, {U32, "u32"}, {U64, "u64"}, {U128, "u128"},
+	{F32, "f32"}, {F64, "f64"}, {Rune, "rune"}, {String, "string"}, {Bytes, "bytes"},
+	{Never, "never"},
+	{UntypedInt, "untyped int"}, {UntypedFloat, "untyped float"}, {UntypedNil, "untyped nil"},
+}
+
+func init() {
+	for _, bn := range basicNames {
+		Typ[bn.k] = &Basic{Kind: bn.k, Name: bn.n}
+	}
+}
+
+func (b *Basic) IsUntyped() bool { return b.Kind >= UntypedInt }
+func (b *Basic) IsInteger() bool {
+	return (b.Kind >= Int && b.Kind <= U128) || b.Kind == UntypedInt
+}
+func (b *Basic) IsUnsigned() bool {
+	return b.Kind == Uint || b.Kind == Size || (b.Kind >= U8 && b.Kind <= U128)
+}
+func (b *Basic) IsFloat() bool   { return b.Kind == F32 || b.Kind == F64 || b.Kind == UntypedFloat }
+func (b *Basic) IsNumeric() bool { return b.IsInteger() || b.IsFloat() }
+func (b *Basic) IsOrdered() bool {
+	return b.IsNumeric() || b.Kind == String || b.Kind == Bytes || b.Kind == Rune
+}
+
+// ---------------------------------------------------------------------------
+// Composite types
+
+// Array is `[N]T`. Len is -1 when the length is a constant type parameter.
+type Array struct {
+	Len      int64
+	LenParam *TypeParam
+	Elem     Type
+}
+
+// Slice is `[]T`: a borrow of contiguous elements.
+type Slice struct{ Elem Type }
+
+// Tuple is `(A, B)`; the empty tuple is the unit type.
+type Tuple struct{ Elems []Type }
+
+// Unit is the unit type `()`.
+var Unit = &Tuple{}
+
+// Ref is `ref T` or `ref mut T`.
+type Ref struct {
+	Mut  bool
+	Elem Type
+}
+
+// Weak is `weak T`.
+type Weak struct{ Elem Type }
+
+// Chan is `chan T`.
+type Chan struct{ Elem Type }
+
+// Range is the type of `a..b`, used by for loops and slicing.
+type Range struct{ Elem Type }
+
+func (t *Range) String() string { return "range of " + t.Elem.String() }
+
+// Ptr is `*T` or `*mut T`.
+type Ptr struct {
+	Mut  bool
+	Elem Type
+}
+
+// Param is a function parameter with its passing mode.
+type Param struct {
+	Name string
+	Mode ast.Mode
+	Type Type
+}
+
+// Signature is a function type. It is also the type of function values.
+type Signature struct {
+	TypeParams   []*TypeParam
+	Recv         *Param // nil for a plain function
+	Params       []*Param
+	Result       Type // nil means no value
+	ResultBorrow bool
+	From         string
+}
+
+// Field is a struct field or an enum variant payload field.
+type Field struct {
+	Name string
+	Type Type
+	Pub  bool
+}
+
+// Struct is the underlying type of a struct declaration.
+type Struct struct{ Fields []*Field }
+
+// Variant is one enum variant.
+type Variant struct {
+	Name   string
+	Index  int
+	Fields []*Field
+}
+
+// Enum is the underlying type of an enum declaration.
+type Enum struct{ Variants []*Variant }
+
+// Lookup returns the variant named name, or nil.
+func (e *Enum) Lookup(name string) *Variant {
+	for _, v := range e.Variants {
+		if v.Name == name {
+			return v
+		}
+	}
+	return nil
+}
+
+// Method is an interface method.
+type Method struct {
+	Name string
+	Sig  *Signature
+}
+
+// Interface is the underlying type of an interface declaration. Marker
+// names the built-in marker interfaces (copyable, shareable, trivial,
+// equatable, ordered, numeric) that have no methods.
+type Interface struct {
+	Methods []*Method
+	// AssocParams are the interface's associated types, each a type
+	// parameter owned by the interface; satisfaction binds them.
+	AssocParams map[string]*TypeParam
+	AssocOrder  []string
+	Marker      string
+}
+
+// Lookup returns the method named name, or nil.
+func (i *Interface) Lookup(name string) *Method {
+	for _, m := range i.Methods {
+		if m.Name == name {
+			return m
+		}
+	}
+	return nil
+}
+
+// AssocRef is `P.Item` for a type parameter P bound by an interface with
+// an associated type Item, as seen inside a generic body.
+type AssocRef struct {
+	Param *TypeParam
+	Name  string
+}
+
+// Opaque is the underlying type of a @builtin struct: its layout is the
+// runtime's business and the checker knows only its ownership properties.
+type Opaque struct {
+	Name      string
+	Shareable bool
+	Copyable  bool
+}
+
+// TypeParam is a generic parameter. Bounds holds interface types, or one
+// basic type for a constant parameter (`N: size`). Assoc records the
+// bindings of its associated types from `where P.Item == T`.
+type TypeParam struct {
+	Name   string
+	Index  int
+	Bounds []Type
+	Assoc  map[string]Type
+}
+
+// IsConst reports whether the parameter is a constant (`N: size`).
+func (tp *TypeParam) IsConst() bool {
+	if len(tp.Bounds) != 1 {
+		return false
+	}
+	_, ok := tp.Bounds[0].(*Basic)
+	return ok
+}
+
+// InterfaceBounds returns the named interface bounds of the parameter.
+func (tp *TypeParam) InterfaceBounds() []*Named {
+	var out []*Named
+	for _, b := range tp.Bounds {
+		if n, ok := b.(*Named); ok {
+			if _, isIface := n.Underlying().(*Interface); isIface {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+// Named is a declared type: struct, enum, interface, or a distinct `type`
+// alias. A generic named type has TypeParams; an instance has Args and
+// points at its origin.
+type Named struct {
+	Obj        *TypeName
+	TypeParams []*TypeParam
+	Args       []Type
+	orig       *Named
+	underlying Type
+	methods    map[string]*Func
+	Attrs      map[string]bool
+	instances  map[string]*Named
+	assoc      map[string]Type
+}
+
+// NewNamed creates an uninstantiated named type; its underlying type is set
+// later with SetUnderlying.
+func NewNamed(obj *TypeName, tparams []*TypeParam) *Named {
+	n := &Named{Obj: obj, TypeParams: tparams, methods: map[string]*Func{}, Attrs: map[string]bool{}}
+	obj.Type = n
+	return n
+}
+
+// Origin returns the generic declaration this type instantiates, or itself.
+func (n *Named) Origin() *Named {
+	if n.orig != nil {
+		return n.orig
+	}
+	return n
+}
+
+// SetUnderlying sets the declared underlying type.
+func (n *Named) SetUnderlying(t Type) { n.underlying = t }
+
+// Underlying returns the underlying type, substituting type arguments for
+// an instance.
+func (n *Named) Underlying() Type {
+	if n.orig == nil {
+		return n.underlying
+	}
+	if n.underlying == nil {
+		u := n.orig.underlying
+		if u == nil {
+			return nil
+		}
+		n.underlying = Subst(u, n.substMap())
+	}
+	return n.underlying
+}
+
+func (n *Named) substMap() map[*TypeParam]Type {
+	m := map[*TypeParam]Type{}
+	for i, tp := range n.Origin().TypeParams {
+		if i < len(n.Args) {
+			m[tp] = n.Args[i]
+		}
+	}
+	return m
+}
+
+// AddMethod attaches a method to the origin type.
+func (n *Named) AddMethod(f *Func) { n.Origin().methods[f.Name()] = f }
+
+// Method returns the declared method named name on the origin, or nil.
+func (n *Named) Method(name string) *Func { return n.Origin().methods[name] }
+
+// Methods returns all declared methods on the origin.
+func (n *Named) Methods() map[string]*Func { return n.Origin().methods }
+
+// Instantiate returns the instance of n with the given type arguments,
+// creating and caching it. Instances are shared so that pointer identity
+// works for identical instantiations.
+func (n *Named) Instantiate(args []Type) *Named {
+	o := n.Origin()
+	if len(args) == 0 {
+		return o
+	}
+	key := keyList(args)
+	if o.instances == nil {
+		o.instances = map[string]*Named{}
+	}
+	if inst, ok := o.instances[key]; ok {
+		return inst
+	}
+	inst := &Named{Obj: o.Obj, TypeParams: o.TypeParams, Args: args, orig: o, Attrs: o.Attrs}
+	o.instances[key] = inst
+	return inst
+}
+
+// MethodSig returns f's signature with n's type arguments substituted.
+func (n *Named) MethodSig(f *Func) *Signature {
+	if n.orig == nil {
+		return f.Sig
+	}
+	return Subst(f.Sig, n.substMap()).(*Signature)
+}
+
+// Underlying returns t's underlying type, resolving Named.
+func Underlying(t Type) Type {
+	for {
+		n, ok := t.(*Named)
+		if !ok {
+			return t
+		}
+		u := n.Underlying()
+		if u == nil {
+			return nil
+		}
+		t = u
+	}
+}
+
+// ---------------------------------------------------------------------------
+// String
+
+func (t *Array) String() string {
+	if t.LenParam != nil {
+		return fmt.Sprintf("[%s]%s", t.LenParam.Name, t.Elem)
+	}
+	return fmt.Sprintf("[%d]%s", t.Len, t.Elem)
+}
+func (t *Slice) String() string { return "[]" + t.Elem.String() }
+func (t *Tuple) String() string { return "(" + typeListString(t.Elems) + ")" }
+func (t *Ref) String() string {
+	if t.Mut {
+		return "ref mut " + t.Elem.String()
+	}
+	return "ref " + t.Elem.String()
+}
+func (t *Weak) String() string { return "weak " + t.Elem.String() }
+func (t *Chan) String() string { return "chan " + t.Elem.String() }
+func (t *Ptr) String() string {
+	if t.Mut {
+		return "*mut " + t.Elem.String()
+	}
+	return "*" + t.Elem.String()
+}
+func (t *Signature) String() string {
+	var sb strings.Builder
+	sb.WriteString("fn(")
+	for i, p := range t.Params {
+		if i > 0 {
+			sb.WriteString(", ")
+		}
+		if p.Mode != ast.Borrow {
+			sb.WriteString(p.Mode.String() + " ")
+		}
+		sb.WriteString(p.Type.String())
+	}
+	sb.WriteString(")")
+	if t.Result != nil {
+		sb.WriteString(" -> ")
+		if t.ResultBorrow {
+			sb.WriteString("borrow ")
+		}
+		sb.WriteString(t.Result.String())
+	}
+	return sb.String()
+}
+func (t *Struct) String() string    { return "struct{...}" }
+func (t *Enum) String() string      { return "enum{...}" }
+func (t *Interface) String() string { return "interface{...}" }
+func (t *AssocRef) String() string  { return t.Param.Name + "." + t.Name }
+func (t *Opaque) String() string    { return t.Name }
+func (t *TypeParam) String() string { return t.Name }
+func (t *Named) String() string {
+	s := t.Obj.Name()
+	if t.Obj.Pkg != nil && t.Obj.Pkg.Name != "prelude" && !t.Obj.Pkg.IsMain {
+		s = t.Obj.Pkg.Name + "." + s
+	}
+	if len(t.Args) > 0 {
+		s += "[" + typeListString(t.Args) + "]"
+	}
+	return s
+}
+
+// keyList is like typeListString but distinguishes type parameters by
+// identity, so Option[T] for two different Ts are different instances.
+func keyList(ts []Type) string {
+	parts := make([]string, len(ts))
+	for i, t := range ts {
+		parts[i] = keyString(t)
+	}
+	return strings.Join(parts, ",")
+}
+
+func keyString(t Type) string {
+	switch x := t.(type) {
+	case *TypeParam:
+		return fmt.Sprintf("%s@%p", x.Name, x)
+	case *AssocRef:
+		return keyString(x.Param) + "." + x.Name
+	case *Named:
+		s := x.Obj.Name()
+		if x.Obj.Pkg != nil {
+			s = x.Obj.Pkg.Path + "." + s
+		}
+		if len(x.Args) > 0 {
+			s += "[" + keyList(x.Args) + "]"
+		}
+		return s
+	case *Array:
+		if x.LenParam != nil {
+			return "[" + keyString(x.LenParam) + "]" + keyString(x.Elem)
+		}
+		return fmt.Sprintf("[%d]%s", x.Len, keyString(x.Elem))
+	case *Slice:
+		return "[]" + keyString(x.Elem)
+	case *Tuple:
+		return "(" + keyList(x.Elems) + ")"
+	case *Ref:
+		if x.Mut {
+			return "ref mut " + keyString(x.Elem)
+		}
+		return "ref " + keyString(x.Elem)
+	case *Weak:
+		return "weak " + keyString(x.Elem)
+	case *Chan:
+		return "chan " + keyString(x.Elem)
+	case *Ptr:
+		if x.Mut {
+			return "*mut " + keyString(x.Elem)
+		}
+		return "*" + keyString(x.Elem)
+	case *Signature:
+		var sb strings.Builder
+		sb.WriteString("fn(")
+		for i, p := range x.Params {
+			if i > 0 {
+				sb.WriteString(",")
+			}
+			sb.WriteString(p.Mode.String() + " " + keyString(p.Type))
+		}
+		sb.WriteString(")")
+		if x.Result != nil {
+			sb.WriteString("->" + keyString(x.Result))
+		}
+		return sb.String()
+	case nil:
+		return "?"
+	}
+	return t.String()
+}
+
+func typeListString(ts []Type) string {
+	parts := make([]string, len(ts))
+	for i, t := range ts {
+		if t == nil {
+			parts[i] = "?"
+		} else {
+			parts[i] = t.String()
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+
+// Identical reports whether a and b are the same type.
+func Identical(a, b Type) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	switch x := a.(type) {
+	case *Basic:
+		y, ok := b.(*Basic)
+		return ok && x.Kind == y.Kind
+	case *Named:
+		y, ok := b.(*Named)
+		if !ok || x.Origin() != y.Origin() || len(x.Args) != len(y.Args) {
+			return false
+		}
+		for i := range x.Args {
+			if !Identical(x.Args[i], y.Args[i]) {
+				return false
+			}
+		}
+		return true
+	case *Array:
+		y, ok := b.(*Array)
+		return ok && x.Len == y.Len && x.LenParam == y.LenParam && Identical(x.Elem, y.Elem)
+	case *Slice:
+		y, ok := b.(*Slice)
+		return ok && Identical(x.Elem, y.Elem)
+	case *Tuple:
+		y, ok := b.(*Tuple)
+		if !ok || len(x.Elems) != len(y.Elems) {
+			return false
+		}
+		for i := range x.Elems {
+			if !Identical(x.Elems[i], y.Elems[i]) {
+				return false
+			}
+		}
+		return true
+	case *Ref:
+		y, ok := b.(*Ref)
+		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
+	case *Weak:
+		y, ok := b.(*Weak)
+		return ok && Identical(x.Elem, y.Elem)
+	case *Chan:
+		y, ok := b.(*Chan)
+		return ok && Identical(x.Elem, y.Elem)
+	case *Ptr:
+		y, ok := b.(*Ptr)
+		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
+	case *Signature:
+		y, ok := b.(*Signature)
+		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow {
+			return false
+		}
+		for i := range x.Params {
+			if x.Params[i].Mode != y.Params[i].Mode || !Identical(x.Params[i].Type, y.Params[i].Type) {
+				return false
+			}
+		}
+		return (x.Result == nil) == (y.Result == nil) && (x.Result == nil || Identical(x.Result, y.Result))
+	case *TypeParam:
+		return a == b
+	case *AssocRef:
+		y, ok := b.(*AssocRef)
+		return ok && x.Param == y.Param && x.Name == y.Name
+	case *Opaque:
+		y, ok := b.(*Opaque)
+		return ok && x.Name == y.Name
+	case *Interface:
+		return a == b
+	case *Struct, *Enum:
+		return a == b
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// Substitution
+
+// Subst replaces type parameters in t according to m. Types containing no
+// parameters are returned unchanged.
+func Subst(t Type, m map[*TypeParam]Type) Type {
+	if len(m) == 0 || t == nil {
+		return t
+	}
+	switch x := t.(type) {
+	case *Basic, *Opaque:
+		return t
+	case *TypeParam:
+		if r, ok := m[x]; ok {
+			return r
+		}
+		return t
+	case *AssocRef:
+		if r, ok := m[x.Param]; ok {
+			// The parameter was bound to a concrete type; look up its
+			// associated type through the bound.
+			if a := x.Param.Assoc[x.Name]; a != nil {
+				return Subst(a, m)
+			}
+			if n, ok := r.(*Named); ok {
+				if b := AssocOf(n, x.Name); b != nil {
+					return b
+				}
+			}
+			if tp, ok := r.(*TypeParam); ok {
+				return &AssocRef{Param: tp, Name: x.Name}
+			}
+		}
+		return t
+	case *Named:
+		if len(x.Args) == 0 {
+			return t
+		}
+		args := make([]Type, len(x.Args))
+		changed := false
+		for i, a := range x.Args {
+			args[i] = Subst(a, m)
+			if args[i] != a {
+				changed = true
+			}
+		}
+		if !changed {
+			return t
+		}
+		return x.Origin().Instantiate(args)
+	case *Array:
+		if x.LenParam != nil {
+			if r, ok := m[x.LenParam]; ok {
+				if c, ok := r.(*ConstValue); ok {
+					return &Array{Len: c.Val, Elem: Subst(x.Elem, m)}
+				}
+				if tp, ok := r.(*TypeParam); ok {
+					return &Array{Len: -1, LenParam: tp, Elem: Subst(x.Elem, m)}
+				}
+			}
+		}
+		return &Array{Len: x.Len, LenParam: x.LenParam, Elem: Subst(x.Elem, m)}
+	case *Slice:
+		return &Slice{Elem: Subst(x.Elem, m)}
+	case *Tuple:
+		if len(x.Elems) == 0 {
+			return t
+		}
+		es := make([]Type, len(x.Elems))
+		for i, e := range x.Elems {
+			es[i] = Subst(e, m)
+		}
+		return &Tuple{Elems: es}
+	case *Ref:
+		return &Ref{Mut: x.Mut, Elem: Subst(x.Elem, m)}
+	case *Weak:
+		return &Weak{Elem: Subst(x.Elem, m)}
+	case *Chan:
+		return &Chan{Elem: Subst(x.Elem, m)}
+	case *Ptr:
+		return &Ptr{Mut: x.Mut, Elem: Subst(x.Elem, m)}
+	case *Signature:
+		s := &Signature{TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From}
+		if x.Recv != nil {
+			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
+		}
+		for _, p := range x.Params {
+			s.Params = append(s.Params, &Param{Name: p.Name, Mode: p.Mode, Type: Subst(p.Type, m)})
+		}
+		if x.Result != nil {
+			s.Result = Subst(x.Result, m)
+		}
+		return s
+	case *Struct:
+		st := &Struct{}
+		for _, f := range x.Fields {
+			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m)})
+		}
+		return st
+	case *Enum:
+		en := &Enum{}
+		for _, v := range x.Variants {
+			nv := &Variant{Name: v.Name, Index: v.Index}
+			for _, f := range v.Fields {
+				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m)})
+			}
+			en.Variants = append(en.Variants, nv)
+		}
+		return en
+	case *Interface:
+		it := &Interface{AssocParams: x.AssocParams, AssocOrder: x.AssocOrder, Marker: x.Marker}
+		for _, me := range x.Methods {
+			it.Methods = append(it.Methods, &Method{Name: me.Name, Sig: Subst(me.Sig, m).(*Signature)})
+		}
+		return it
+	}
+	return t
+}
+
+// ConstValue is the binding of a constant type parameter (`N: size`).
+type ConstValue struct{ Val int64 }
+
+func (c *ConstValue) String() string { return fmt.Sprint(c.Val) }
+
+// AssocOf returns the concrete associated type named name of a type that
+// satisfies an interface declaring it, found by looking at the type's
+// `next`-style method results. It is resolved by the checker, which
+// records bindings here.
+func AssocOf(n *Named, name string) Type {
+	if n.Origin().assoc == nil {
+		return nil
+	}
+	return n.Origin().assoc[name]
+}
+
+// SetAssoc records a concrete associated type on a named type.
+func (n *Named) SetAssoc(name string, t Type) {
+	o := n.Origin()
+	if o.assoc == nil {
+		o.assoc = map[string]Type{}
+	}
+	o.assoc[name] = t
+}
+
+// ---------------------------------------------------------------------------
+// Unification (type argument inference)
+
+// Unify matches pattern against actual, binding type parameters in binds.
+// It reports whether the two can be made identical.
+func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
+	if pattern == nil || actual == nil {
+		return pattern == actual
+	}
+	switch p := pattern.(type) {
+	case *TypeParam:
+		if b, ok := binds[p]; ok {
+			if ab, ok := actual.(*Basic); ok && ab.IsUntyped() {
+				return true
+			}
+			return Identical(b, actual) || Unify(b, actual, binds)
+		}
+		if ab, ok := actual.(*Basic); ok && ab.IsUntyped() {
+			actual = Default(ab)
+		}
+		binds[p] = actual
+		return true
+	case *Basic:
+		a, ok := actual.(*Basic)
+		if !ok {
+			return false
+		}
+		if a.IsUntyped() {
+			return representable(a, p)
+		}
+		return a.Kind == p.Kind
+	case *Named:
+		a, ok := actual.(*Named)
+		if !ok || a.Origin() != p.Origin() || len(a.Args) != len(p.Args) {
+			return false
+		}
+		for i := range p.Args {
+			if !Unify(p.Args[i], a.Args[i], binds) {
+				return false
+			}
+		}
+		return true
+	case *Array:
+		a, ok := actual.(*Array)
+		if !ok || !Unify(p.Elem, a.Elem, binds) {
+			return false
+		}
+		if p.LenParam != nil {
+			binds[p.LenParam] = &ConstValue{Val: a.Len}
+			return true
+		}
+		return p.Len == a.Len
+	case *Slice:
+		a, ok := actual.(*Slice)
+		return ok && Unify(p.Elem, a.Elem, binds)
+	case *Tuple:
+		a, ok := actual.(*Tuple)
+		if !ok || len(a.Elems) != len(p.Elems) {
+			return false
+		}
+		for i := range p.Elems {
+			if !Unify(p.Elems[i], a.Elems[i], binds) {
+				return false
+			}
+		}
+		return true
+	case *Ref:
+		a, ok := actual.(*Ref)
+		return ok && a.Mut == p.Mut && Unify(p.Elem, a.Elem, binds)
+	case *Weak:
+		a, ok := actual.(*Weak)
+		return ok && Unify(p.Elem, a.Elem, binds)
+	case *Chan:
+		a, ok := actual.(*Chan)
+		return ok && Unify(p.Elem, a.Elem, binds)
+	case *Ptr:
+		a, ok := actual.(*Ptr)
+		return ok && a.Mut == p.Mut && Unify(p.Elem, a.Elem, binds)
+	case *Signature:
+		a, ok := actual.(*Signature)
+		if !ok || len(a.Params) != len(p.Params) {
+			return false
+		}
+		for i := range p.Params {
+			if !Unify(p.Params[i].Type, a.Params[i].Type, binds) {
+				return false
+			}
+		}
+		if (p.Result == nil) != (a.Result == nil) {
+			return false
+		}
+		return p.Result == nil || Unify(p.Result, a.Result, binds)
+	case *AssocRef:
+		// Bind through the parameter's associated type if known.
+		if t := p.Param.Assoc[p.Name]; t != nil {
+			return Unify(t, actual, binds)
+		}
+		if b, ok := binds[p.Param]; ok {
+			if n, ok := b.(*Named); ok {
+				if t := AssocOf(n, p.Name); t != nil {
+					return Identical(t, actual)
+				}
+			}
+		}
+		return true
+	}
+	return Identical(pattern, actual)
+}
+
+// Default returns the default type of an untyped constant kind.
+func Default(b *Basic) Type {
+	switch b.Kind {
+	case UntypedInt:
+		return Typ[Int]
+	case UntypedFloat:
+		return Typ[F64]
+	}
+	return b
+}
+
+// representable reports whether an untyped constant kind can become the
+// basic type target.
+func representable(untyped, target *Basic) bool {
+	switch untyped.Kind {
+	case UntypedInt:
+		return target.IsNumeric()
+	case UntypedFloat:
+		return target.IsFloat()
+	case UntypedNil:
+		return false
+	}
+	return untyped.Kind == target.Kind
+}
+
+// Representable reports whether an untyped constant of kind k can take
+// type t.
+func Representable(k *Basic, t Type) bool {
+	switch u := Underlying(t).(type) {
+	case *Basic:
+		return representable(k, u)
+	case *Ptr:
+		return k.Kind == UntypedNil
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// Ownership predicates (SPEC §2, §6.3)
+
+// IsTrivial reports whether values of t copy implicitly: scalars and
+// aggregates of scalars, raw pointers, and function values.
+func IsTrivial(t Type) bool { return isTrivial(t, map[*Named]bool{}) }
+
+func isTrivial(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.Kind != String && x.Kind != Bytes
+	case *Ptr, *Signature:
+		return true
+	case *Slice:
+		// A slice is a borrow; copying the view is free. Ownership tracking
+		// treats it as borrowed regardless.
+		return true
+	case *Array:
+		return isTrivial(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if !isTrivial(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *Ref, *Weak, *Chan, *Opaque, *Interface:
+		return false
+	case *TypeParam:
+		return hasMarker(x, "trivial")
+	case *AssocRef:
+		return false
+	case *Named:
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+		return isTrivial(x.Underlying(), seen)
+	case *Struct:
+		for _, f := range x.Fields {
+			if !isTrivial(f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	case *Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if !isTrivial(f.Type, seen) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// IsShareable reports whether a value of t may cross a task boundary.
+func IsShareable(t Type) bool { return isShareable(t, map[*Named]bool{}) }
+
+func isShareable(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return true
+	case *Ptr:
+		return false
+	case *Signature:
+		return true
+	case *Slice:
+		return false // a borrow never crosses
+	case *Array:
+		return isShareable(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if !isShareable(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *Ref:
+		return !x.Mut && isShareable(x.Elem, seen)
+	case *Weak:
+		return false
+	case *Chan:
+		return isShareable(x.Elem, seen)
+	case *Opaque:
+		return x.Shareable
+	case *Interface:
+		return false
+	case *TypeParam:
+		return hasMarker(x, "shareable")
+	case *AssocRef:
+		return false
+	case *Named:
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+		if x.Attrs["shareable"] {
+			return true
+		}
+		return isShareable(x.Underlying(), seen)
+	case *Struct:
+		for _, f := range x.Fields {
+			if !isShareable(f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	case *Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if !isShareable(f.Type, seen) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// IsCopyable reports whether t supports an explicit copy().
+func IsCopyable(t Type) bool { return isCopyable(t, map[*Named]bool{}) }
+
+func isCopyable(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Basic, *Ptr, *Signature, *Slice, *Ref, *Weak, *Chan, *Interface:
+		return true
+	case *Array:
+		return isCopyable(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if !isCopyable(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *Opaque:
+		return x.Copyable
+	case *TypeParam:
+		return hasMarker(x, "copyable") || hasMarker(x, "trivial")
+	case *AssocRef:
+		return false
+	case *Named:
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+		return isCopyable(x.Underlying(), seen)
+	case *Struct:
+		for _, f := range x.Fields {
+			if !isCopyable(f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	case *Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if !isCopyable(f.Type, seen) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// IsEquatable reports whether == is defined on t.
+func IsEquatable(t Type) bool { return isEquatable(t, map[*Named]bool{}) }
+
+func isEquatable(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.Kind != Never
+	case *Ptr:
+		return true
+	case *Signature, *Slice, *Ref, *Weak, *Chan, *Interface, *Opaque:
+		return false
+	case *Array:
+		return isEquatable(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if !isEquatable(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *TypeParam:
+		return hasMarker(x, "equatable") || hasMarker(x, "ordered") || hasMarker(x, "numeric")
+	case *Named:
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+		if x.Method("equals") != nil {
+			return true
+		}
+		return isEquatable(x.Underlying(), seen)
+	case *Struct:
+		for _, f := range x.Fields {
+			if !isEquatable(f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	case *Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if !isEquatable(f.Type, seen) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// IsOrdered reports whether < is defined on t.
+func IsOrdered(t Type) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.IsOrdered()
+	case *TypeParam:
+		return hasMarker(x, "ordered") || hasMarker(x, "numeric")
+	case *Named:
+		if x.Method("compare") != nil {
+			return true
+		}
+		if b, ok := x.Underlying().(*Basic); ok {
+			return b.IsOrdered()
+		}
+	}
+	return false
+}
+
+// IsNumeric reports whether arithmetic is defined on t.
+func IsNumeric(t Type) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.IsNumeric()
+	case *TypeParam:
+		return hasMarker(x, "numeric")
+	case *Named:
+		if b, ok := x.Underlying().(*Basic); ok {
+			return b.IsNumeric()
+		}
+	}
+	return false
+}
+
+// IsInteger reports whether t is an integer type.
+func IsInteger(t Type) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.IsInteger()
+	case *Named:
+		if b, ok := x.Underlying().(*Basic); ok {
+			return b.IsInteger()
+		}
+	}
+	return false
+}
+
+// hasMarker reports whether a type parameter's bounds include the named
+// marker interface.
+func hasMarker(tp *TypeParam, marker string) bool {
+	for _, b := range tp.InterfaceBounds() {
+		if it, ok := b.Underlying().(*Interface); ok && it.Marker == marker {
+			return true
+		}
+	}
+	return false
+}
+
+// IsInterface reports whether t is an interface type and returns it.
+func IsInterface(t Type) (*Interface, bool) {
+	it, ok := Underlying(t).(*Interface)
+	return it, ok
+}
+
+// ---------------------------------------------------------------------------
+// Objects and scopes
+
+// Object is a named entity: variable, function, type, package, variant.
+type Object interface {
+	Name() string
+	Pos() token.Pos
+}
+
+// Var is a local, a parameter, or a package-level let/var.
+type Var struct {
+	name     string
+	pos      token.Pos
+	Type     Type
+	Mutable  bool
+	Mode     ast.Mode // for parameters
+	IsParam  bool
+	Borrowed bool // holds a borrow
+	Pub      bool
+	Pkg      *Package
+	Depth    int // function nesting depth, for closure capture
+}
+
+// NewVar creates a variable object.
+func NewVar(name string, pos token.Pos, t Type) *Var {
+	return &Var{name: name, pos: pos, Type: t}
+}
+
+func (v *Var) Name() string   { return v.name }
+func (v *Var) Pos() token.Pos { return v.pos }
+
+// Func is a declared function or method.
+type Func struct {
+	name    string
+	pos     token.Pos
+	Sig     *Signature
+	Decl    *ast.FuncDecl
+	Pkg     *Package
+	Builtin bool
+	Extern  string
+	Recv    *Named // the type this is a method on, nil for a function
+	Pub     bool
+}
+
+func (f *Func) Pos() token.Pos { return f.pos }
+func (f *Func) Name() string   { return f.name }
+
+// NewFunc creates a function object.
+func NewFunc(name string, pos token.Pos, sig *Signature) *Func {
+	return &Func{name: name, pos: pos, Sig: sig}
+}
+
+// TypeName is a declared or predeclared type.
+type TypeName struct {
+	name string
+	pos  token.Pos
+	Type Type
+	Pkg  *Package
+	Pub  bool
+}
+
+// NewTypeName creates a type name object; Type is filled in by the caller.
+func NewTypeName(name string, pos token.Pos, pkg *Package) *TypeName {
+	return &TypeName{name: name, pos: pos, Pkg: pkg}
+}
+
+func (t *TypeName) Name() string   { return t.name }
+func (t *TypeName) Pos() token.Pos { return t.pos }
+
+// PkgName is an imported package bound to a name.
+type PkgName struct {
+	name string
+	pos  token.Pos
+	Pkg  *Package
+}
+
+func (p *PkgName) Name() string   { return p.name }
+func (p *PkgName) Pos() token.Pos { return p.pos }
+
+// VariantName is an enum variant exported into a scope by name, such as
+// Some, None, Ok, and Err from the prelude.
+type VariantName struct {
+	name    string
+	Enum    *Named
+	Variant *Variant
+}
+
+func (v *VariantName) Name() string   { return v.name }
+func (v *VariantName) Pos() token.Pos { return v.Enum.Obj.Pos() }
+
+// NewVariantName exports a variant under its own name.
+func NewVariantName(enum *Named, v *Variant) *VariantName {
+	return &VariantName{name: v.Name, Enum: enum, Variant: v}
+}
+
+// Package is a checked or loading package.
+type Package struct {
+	Path   string
+	Name   string
+	Dir    string
+	Scope  *Scope
+	IsMain bool
+}
+
+// Scope is a lexical scope.
+type Scope struct {
+	Parent *Scope
+	names  map[string]Object
+	// Func is the function this scope belongs to, for capture analysis.
+	Depth int
+}
+
+// NewScope creates a child scope of parent.
+func NewScope(parent *Scope) *Scope {
+	s := &Scope{Parent: parent, names: map[string]Object{}}
+	if parent != nil {
+		s.Depth = parent.Depth
+	}
+	return s
+}
+
+// Insert adds obj under name; it returns the previous object if the name
+// was already declared in this scope.
+func (s *Scope) Insert(name string, obj Object) Object {
+	if prev, ok := s.names[name]; ok {
+		return prev
+	}
+	s.names[name] = obj
+	return nil
+}
+
+// LookupLocal finds name in this scope only.
+func (s *Scope) LookupLocal(name string) Object { return s.names[name] }
+
+// Lookup finds name in this scope or any parent.
+func (s *Scope) Lookup(name string) Object {
+	for sc := s; sc != nil; sc = sc.Parent {
+		if o, ok := sc.names[name]; ok {
+			return o
+		}
+	}
+	return nil
+}
+
+// Names returns every name declared directly in this scope.
+func (s *Scope) Names() map[string]Object { return s.names }

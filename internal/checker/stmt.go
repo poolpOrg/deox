@@ -1,0 +1,928 @@
+package checker
+
+import (
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/aljunalang/internal/types"
+)
+
+// ---------------------------------------------------------------------------
+// Bodies
+
+func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
+	d := fd.decl
+	if fd.obj.Sig == nil {
+		return
+	}
+	if d.Body == nil {
+		if d.Extern == "" && !fd.obj.Builtin && !hasAttr(d.Attrs, "builtin") {
+			c.errorf(d.At, "%s has no body; give it one, or declare it extern \"c\"", d.Name)
+		}
+		return
+	}
+	if d.Extern != "" {
+		c.errorf(d.At, "extern function %s cannot have a body", d.Name)
+		return
+	}
+	scope := types.NewScope(fd.scope)
+	scope.Depth = 1
+	fs := newFuncState(nil, fd.obj.Sig, scope, fd.obj)
+	fs.depth = 1
+	c.fn = fs
+	sig := fd.obj.Sig
+	if sig.Recv != nil && d.Receiver != nil && d.Receiver.Name != "" {
+		v := types.NewVar(d.Receiver.Name, d.Receiver.At, sig.Recv.Type)
+		v.IsParam = true
+		v.Mode = sig.Recv.Mode
+		v.Depth = 1
+		c.declare(scope, d.Receiver.Name, v, d.Receiver.At)
+	}
+	for i, prm := range sig.Params {
+		v := types.NewVar(prm.Name, d.Params[i].At, prm.Type)
+		v.IsParam = true
+		v.Mode = prm.Mode
+		v.Depth = 1
+		c.declare(scope, prm.Name, v, d.Params[i].At)
+	}
+	c.blockIn(d.Body, scope)
+	if sig.Result != nil && !c.terminates(d.Body) {
+		c.errorf(d.Body.End, "%s must return a %s on every path; add a return at the end", d.Name, sig.Result)
+	}
+	if d.Name == "main" && p.IsMain && sig.Recv == nil {
+		c.checkMain(d, sig)
+	}
+	c.fn = nil
+}
+
+func (c *Checker) checkMain(d *ast.FuncDecl, sig *types.Signature) {
+	if len(sig.Params) != 0 {
+		c.errorf(d.At, "main takes no parameters; read arguments with os.args()")
+	}
+	if sig.Result != nil {
+		rn, ok := sig.Result.(*types.Named)
+		if !ok || rn.Origin() != c.resultType || !types.Identical(rn.Args[0], types.Unit) {
+			c.errorf(d.At, "main returns nothing or Result[(), Error], not %s", sig.Result)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Scopes and move state
+
+func (c *Checker) pushScope() {
+	s := types.NewScope(c.fn.scope)
+	s.Depth = c.fn.scope.Depth
+	c.fn.scope = s
+}
+
+func (c *Checker) popScope() { c.fn.scope = c.fn.scope.Parent }
+
+type moveState struct {
+	moved      map[*types.Var]token.Pos
+	terminated bool
+}
+
+func (c *Checker) snapshot() moveState {
+	m := map[*types.Var]token.Pos{}
+	for k, v := range c.fn.moved {
+		m[k] = v
+	}
+	return moveState{moved: m, terminated: c.fn.terminated}
+}
+
+func (c *Checker) restore(s moveState) {
+	m := map[*types.Var]token.Pos{}
+	for k, v := range s.moved {
+		m[k] = v
+	}
+	c.fn.moved = m
+	c.fn.terminated = s.terminated
+}
+
+// mergeMoves folds a sibling branch's moves into the current state: a
+// variable moved on either path counts as moved after the join, unless
+// that path cannot fall through.
+func (c *Checker) mergeMoves(other map[*types.Var]token.Pos, otherTerminated bool) {
+	if c.fn.terminated && !otherTerminated {
+		c.fn.moved = other
+		c.fn.terminated = false
+		return
+	}
+	if otherTerminated {
+		return
+	}
+	for v, p := range other {
+		if _, ok := c.fn.moved[v]; !ok {
+			c.fn.moved[v] = p
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Blocks
+
+// block checks a block in a fresh child scope.
+func (c *Checker) block(b *ast.Block, parent *types.Scope) {
+	saved := c.fn.scope
+	c.fn.scope = types.NewScope(parent)
+	c.fn.scope.Depth = parent.Depth
+	c.stmts(b.Stmts)
+	c.fn.scope = saved
+}
+
+// blockIn checks a block directly in scope (used for function bodies, so
+// parameters and locals share a scope).
+func (c *Checker) blockIn(b *ast.Block, scope *types.Scope) {
+	saved := c.fn.scope
+	c.fn.scope = scope
+	c.stmts(b.Stmts)
+	c.fn.scope = saved
+}
+
+func (c *Checker) stmts(ss []ast.Stmt) {
+	for i, s := range ss {
+		if c.fn.terminated {
+			c.errorf(s.Pos(), "unreachable code; the statement above never falls through")
+			c.fn.terminated = false
+		}
+		c.stmt(s)
+		if i == len(ss)-1 {
+			break
+		}
+	}
+}
+
+// blockValue checks a block in value position and returns the operand of
+// its final expression.
+func (c *Checker) blockValue(b *ast.Block, want types.Type) *operand {
+	c.pushScope()
+	defer c.popScope()
+	if len(b.Stmts) == 0 {
+		return &operand{mode: novalue, typ: types.Unit, pos: b.At, isUnit: true}
+	}
+	c.stmts(b.Stmts[:len(b.Stmts)-1])
+	last := b.Stmts[len(b.Stmts)-1]
+	if c.fn.terminated {
+		c.errorf(last.Pos(), "unreachable code")
+		c.fn.terminated = false
+	}
+	if es, ok := last.(*ast.ExprStmt); ok {
+		op := c.expr(es.X, want)
+		if op.mode == value && !c.valueIsUsedAsStatement(es.X) {
+			return op
+		}
+		if op.mode == novalue || op.mode == value {
+			return op
+		}
+		return op
+	}
+	c.stmt(last)
+	if c.fn.terminated {
+		return &operand{mode: value, typ: types.Typ[types.Never], pos: last.Pos()}
+	}
+	return &operand{mode: novalue, typ: types.Unit, pos: last.Pos(), isUnit: true}
+}
+
+func (c *Checker) valueIsUsedAsStatement(e ast.Expr) bool { return false }
+
+// ---------------------------------------------------------------------------
+// Statements
+
+func (c *Checker) stmt(s ast.Stmt) {
+	switch s := s.(type) {
+	case *ast.ExprStmt:
+		c.exprStmt(s)
+	case *ast.LetStmt:
+		c.letStmt(s)
+	case *ast.AssignStmt:
+		c.assignStmt(s)
+	case *ast.SendStmt:
+		c.sendStmt(s)
+	case *ast.ReturnStmt:
+		c.checkReturn(s.Value, s.At)
+		c.fn.terminated = true
+	case *ast.BreakStmt:
+		c.checkLoopControl(token.BREAK, s.Label, s.At)
+		c.fn.terminated = true
+	case *ast.ContinueStmt:
+		c.checkLoopControl(token.CONTINUE, s.Label, s.At)
+		c.fn.terminated = true
+	case *ast.IfStmt:
+		c.ifStmt(s)
+	case *ast.ForStmt:
+		c.forStmt(s)
+	case *ast.WhileStmt:
+		c.whileStmt(s)
+	case *ast.LoopStmt:
+		c.loopStmt(s)
+	case *ast.Block:
+		c.pushScope()
+		c.stmts(s.Stmts)
+		c.popScope()
+	case *ast.DeferStmt:
+		c.deferStmt(s)
+	case *ast.DiscardStmt:
+		op := c.expr(s.X, nil)
+		if op.mode == novalue {
+			c.errorf(s.At, "discard needs a value; this call returns nothing")
+		}
+	case *ast.SpawnStmt:
+		c.spawnStmt(s)
+	case *ast.WithStmt:
+		c.withStmt(s)
+	case *ast.UnsafeStmt:
+		c.fn.unsafe++
+		c.block(s.Body, c.fn.scope)
+		c.fn.unsafe--
+	case *ast.SelectStmt:
+		c.selectStmt(s)
+	default:
+		c.errorf(s.Pos(), "unsupported statement")
+	}
+}
+
+func (c *Checker) exprStmt(s *ast.ExprStmt) {
+	op := c.expr(s.X, nil)
+	if op.mode == value {
+		if isResultType(op.typ, c.resultType) {
+			c.errorf(s.X.Pos(), "this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it")
+		} else if isNever(op.typ) {
+			c.fn.terminated = true
+		} else if op.isUnit || types.Identical(op.typ, types.Unit) {
+			// A unit value, as from boxed()?, is nothing to use.
+		} else if _, isCall := s.X.(*ast.CallExpr); !isCall {
+			if _, isMatch := s.X.(*ast.MatchExpr); !isMatch {
+				if _, isIf := s.X.(*ast.IfExpr); !isIf {
+					c.errorf(s.X.Pos(), "this value of type %s is computed and never used", op.typ)
+				}
+			}
+		} else if !types.IsTrivial(op.typ) && !op.borrowed {
+			// Dropping an owned value is fine; it is destroyed here.
+		}
+	}
+	if op.mode != invalid && op.mode != value && op.mode != novalue {
+		c.describeNonValue(op, "statement")
+	}
+}
+
+func (c *Checker) letStmt(s *ast.LetStmt) {
+	var want types.Type
+	if s.Type != nil {
+		want = c.typeOf(s.Type, c.fn.scope)
+	}
+	if s.Value == nil {
+		if want == nil {
+			c.errorf(s.At, "var without a value needs a type: var name: T")
+			want = types.Typ[types.Invalid]
+		}
+		bp, ok := s.Pattern.(*ast.BindPat)
+		if !ok {
+			c.errorf(s.At, "a destructuring var needs a value")
+			return
+		}
+		v := types.NewVar(bp.Name, bp.At, want)
+		v.Mutable = true
+		v.Depth = c.fn.depth
+		c.declare(c.fn.scope, bp.Name, v, bp.At)
+		c.fn.varLoop[v] = c.fn.loopDepth
+		// Declared but unassigned: reading it is a use of nothing.
+		c.fn.moved[v] = bp.At
+		return
+	}
+	c.escaping = true
+	op := c.valueExpr(s.Value, want, "let")
+	if op.mode == invalid {
+		c.declarePatternInvalid(s.Pattern)
+		return
+	}
+	c.fixOpen(op, want)
+	t := c.assignTo(op, want, "let", op.pos)
+	if op.borrowed && op.tempRef {
+		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
+	}
+	bp, isBind := s.Pattern.(*ast.BindPat)
+	if isBind {
+		// Binding a borrow makes a borrow local; binding an owned value
+		// moves it.
+		if !op.borrowed {
+			c.consume(op, "bind to "+bp.Name)
+		}
+		v := types.NewVar(bp.Name, bp.At, t)
+		v.Mutable = s.Mutable
+		v.Borrowed = op.borrowed && !types.IsTrivial(t)
+		v.Depth = c.fn.depth
+		if v.Borrowed && s.Mutable {
+			c.errorf(s.At, "%s holds a borrow and cannot be var; a borrow is read-only", bp.Name)
+		}
+		c.declare(c.fn.scope, bp.Name, v, bp.At)
+		c.fn.varLoop[v] = c.fn.loopDepth
+		return
+	}
+	if !c.irrefutable(s.Pattern, t) {
+		c.errorf(s.Pattern.Pos(), "let needs a pattern that always matches; use if let or match for a refutable one")
+	}
+	if !op.borrowed {
+		c.consume(op, "destructure")
+	}
+	c.pattern(s.Pattern, t, op.borrowed, op.v)
+	if s.Mutable {
+		c.errorf(s.At, "var cannot destructure; use let, or declare each name with var")
+	}
+}
+
+func (c *Checker) declarePatternInvalid(p ast.Pattern) {
+	switch p := p.(type) {
+	case *ast.BindPat:
+		v := types.NewVar(p.Name, p.At, types.Typ[types.Invalid])
+		v.Depth = c.fn.depth
+		c.fn.scope.Insert(p.Name, v)
+	case *ast.TuplePat:
+		for _, e := range p.Elems {
+			c.declarePatternInvalid(e)
+		}
+	}
+}
+
+func (c *Checker) assignStmt(s *ast.AssignStmt) {
+	// The target: a mutable variable, or a field or element path rooted at
+	// one, or a path through ref mut.
+	var lhs *operand
+	if id, ok := s.LHS.(*ast.Ident); ok {
+		obj := c.fn.scope.Lookup(id.Name)
+		v, isVar := obj.(*types.Var)
+		if !isVar {
+			if obj == nil {
+				c.errorf(id.At, "undefined: %s", id.Name)
+			} else {
+				c.errorf(id.At, "cannot assign to %s", id.Name)
+			}
+			c.expr(s.RHS, nil)
+			return
+		}
+		if !v.Mutable && !(v.IsParam && v.Mode == ast.Inout) {
+			c.errorf(id.At, "cannot assign to %s: it was declared with let; declare it with var", id.Name)
+		}
+		if v.Depth < c.fn.depth {
+			c.fn.captures[v] = id.At
+		}
+		lhs = &operand{mode: value, typ: v.Type, pos: id.At, v: v, place: true, mutable: true}
+		if s.Op == token.ASSIGN {
+			// Plain assignment re-initialises a moved variable.
+			rhs := c.valueExpr(s.RHS, v.Type, "assignment")
+			c.fixOpen(rhs, v.Type)
+			c.assignTo(rhs, v.Type, "assignment to "+id.Name, rhs.pos)
+			if rhs.borrowed && !types.IsTrivial(v.Type) && !v.Borrowed {
+				c.errorf(rhs.pos, "cannot store a borrow in %s; call .copy() for an owned value", id.Name)
+			}
+			c.consume(rhs, "assign to "+id.Name)
+			delete(c.fn.moved, v)
+			c.fn.assigned[v] = true
+			return
+		}
+		c.checkNotMoved(v, id.At)
+	} else {
+		lhs = c.valueExpr(s.LHS, nil, "assignment target")
+		if lhs.mode == invalid {
+			c.expr(s.RHS, nil)
+			return
+		}
+		if !lhs.place {
+			c.errorf(s.At, "cannot assign to this expression; the target must be a variable, field, or element")
+		} else if !lhs.mutable {
+			if lhs.v != nil {
+				c.errorf(s.At, "cannot assign through %s: it is immutable; declare it with var", lhs.v.Name())
+			} else {
+				c.errorf(s.At, "cannot assign here: the target is immutable")
+			}
+		} else if lhs.borrowed && !lhs.viaRef {
+			c.errorf(s.At, "cannot assign through a shared borrow")
+		}
+		if lhs.v != nil {
+			c.fn.assigned[lhs.v] = true
+		}
+	}
+	rhs := c.valueExpr(s.RHS, lhs.typ, "assignment")
+	if rhs.mode == invalid {
+		return
+	}
+	c.fixOpen(rhs, lhs.typ)
+	if s.Op != token.ASSIGN {
+		if !types.IsNumeric(lhs.typ) {
+			c.errorf(s.At, "%s needs a numeric target, not %s", s.Op, lhs.typ)
+		}
+		if !c.assignable(rhs, lhs.typ) {
+			c.errorf(rhs.pos, "cannot use %s with %s of type %s", c.describe(rhs), s.Op, lhs.typ)
+		}
+		return
+	}
+	c.assignTo(rhs, lhs.typ, "assignment", rhs.pos)
+	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
+		c.errorf(rhs.pos, "cannot store a borrow; call .copy() for an owned value")
+	}
+	c.consume(rhs, "assign")
+}
+
+func (c *Checker) sendStmt(s *ast.SendStmt) {
+	ch := c.valueExpr(s.Chan, nil, "send")
+	if ch.mode == invalid {
+		c.expr(s.Value, nil)
+		return
+	}
+	ct, ok := types.Underlying(ch.typ).(*types.Chan)
+	if !ok {
+		c.errorf(s.At, "cannot send on %s; <- needs a channel", ch.typ)
+		c.expr(s.Value, nil)
+		return
+	}
+	v := c.valueExpr(s.Value, ct.Elem, "send")
+	if v.mode == invalid {
+		return
+	}
+	c.fixOpen(v, ct.Elem)
+	c.assignTo(v, ct.Elem, "send", v.pos)
+	if v.borrowed && !types.IsTrivial(ct.Elem) {
+		c.errorf(v.pos, "cannot send a borrow; the receiver would outlive it. Send an owned value, copying with .copy() if needed")
+		return
+	}
+	c.consume(v, "send")
+}
+
+func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
+	sig := c.fn.sig
+	if e == nil {
+		if sig.Result != nil {
+			c.errorf(pos, "return needs a value of type %s", sig.Result)
+		}
+		return
+	}
+	if sig.Result == nil {
+		op := c.expr(e, nil)
+		if op.mode == value && !op.isUnit {
+			if c.fn.inferResult {
+				sig.Result = c.assignTo(op, nil, "return", op.pos)
+				c.fn.inferResult = false
+				c.checkReturnOwnership(op, pos)
+				return
+			}
+			c.errorf(pos, "this function returns nothing; remove the value or declare a result type")
+		}
+		return
+	}
+	c.escaping = true
+	op := c.valueExpr(e, sig.Result, "return")
+	if op.mode == invalid {
+		return
+	}
+	c.fixOpen(op, sig.Result)
+	c.assignTo(op, sig.Result, "return", op.pos)
+	c.checkReturnOwnership(op, pos)
+}
+
+// checkReturnOwnership enforces SPEC §2.9 on a returned value: an owned
+// result is moved out; a borrowed result must derive from the declared
+// source parameter.
+func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
+	sig := c.fn.sig
+	if op.mode != value || types.IsTrivial(op.typ) {
+		return
+	}
+	if !sig.ResultBorrow {
+		if op.borrowed {
+			if op.v != nil && op.v.IsParam {
+				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or return %s.copy()", op.v.Name(), sig.Result, op.v.Name())
+			} else {
+				c.errorf(pos, "cannot return a borrow as an owned value; return a .copy(), or declare the result '-> borrow %s'", sig.Result)
+			}
+			return
+		}
+		c.consume(op, "return")
+		return
+	}
+	if !op.borrowed {
+		if op.v != nil && !op.v.IsParam {
+			c.errorf(pos, "cannot return the local %s as a borrow; it is destroyed when the function ends. Return it owned instead", op.v.Name())
+		}
+		return
+	}
+	if op.v == nil || !op.v.IsParam || op.v.Name() != sig.From {
+		c.errorf(pos, "a borrowed result must derive from parameter %s", sig.From)
+	}
+}
+
+func (c *Checker) checkLoopControl(kind token.Kind, label string, pos token.Pos) {
+	if c.fn.loopDepth == 0 {
+		c.errorf(pos, "%s outside a loop", kind)
+		return
+	}
+	if label != "" && !c.fn.labels[label] {
+		c.errorf(pos, "no enclosing loop is labelled %s", label)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// If
+
+// ifHeader checks the condition or the if-let binding and pushes the
+// scope the then-branch runs in.
+func (c *Checker) ifHeader(s *ast.IfStmt) {
+	c.pushScope()
+	if s.Let != nil {
+		subj := c.valueExpr(s.Cond, nil, "if let")
+		if subj.mode == invalid {
+			c.declarePatternInvalid(s.Let)
+			return
+		}
+		st := subj.typ
+		if subj.isUntyped() {
+			st = types.Default(st.(*types.Basic))
+		}
+		c.pattern(s.Let, st, subj.borrowed || subj.v != nil, subj.v)
+		if c.irrefutable(s.Let, st) {
+			c.errorf(s.Let.Pos(), "this pattern always matches; use let instead of if let")
+		}
+		return
+	}
+	cond := c.valueExpr(s.Cond, types.Typ[types.Bool], "if condition")
+	if cond.mode == value && !isBool(cond.typ) {
+		c.errorf(cond.pos, "if condition must be bool, not %s", cond.typ)
+	}
+}
+
+func (c *Checker) ifStmt(s *ast.IfStmt) {
+	saved := c.snapshot()
+	c.ifHeader(s)
+	c.block(s.Then, c.fn.scope)
+	c.popScope()
+	m1, t1 := c.fn.moved, c.fn.terminated
+	c.restore(saved)
+	if s.Else != nil {
+		switch el := s.Else.(type) {
+		case *ast.Block:
+			c.block(el, c.fn.scope)
+		case *ast.IfStmt:
+			c.ifStmt(el)
+		}
+	}
+	c.mergeMoves(m1, t1)
+	if s.Else == nil {
+		c.fn.terminated = false
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Loops
+
+func (c *Checker) enterLoop(label string) (moveState, map[*types.Var]bool) {
+	c.fn.loopDepth++
+	if label != "" {
+		c.fn.labels[label] = true
+	}
+	savedAssigned := c.fn.assigned
+	c.fn.assigned = map[*types.Var]bool{}
+	return c.snapshot(), savedAssigned
+}
+
+// exitLoop checks that no variable from outside the loop was moved inside
+// it without being reassigned, then restores state.
+func (c *Checker) exitLoop(label string, before moveState, savedAssigned map[*types.Var]bool) {
+	for v, p := range c.fn.moved {
+		if _, was := before.moved[v]; was {
+			continue
+		}
+		if c.fn.varLoop[v] >= c.fn.loopDepth {
+			continue
+		}
+		if c.fn.assigned[v] {
+			continue
+		}
+		c.errorf(p, "%s is moved inside a loop; the next iteration would use a moved value. Move it outside the loop, or call %s.copy() here", v.Name(), v.Name())
+	}
+	c.fn.loopDepth--
+	if label != "" {
+		delete(c.fn.labels, label)
+	}
+	for v := range c.fn.assigned {
+		savedAssigned[v] = true
+	}
+	c.fn.assigned = savedAssigned
+	c.fn.terminated = false
+}
+
+func (c *Checker) forStmt(s *ast.ForStmt) {
+	iter := c.valueExpr(s.Iter, nil, "for")
+	before, savedAssigned := c.enterLoop(s.Label)
+	c.pushScope()
+	if iter.mode != invalid {
+		elem, borrowed := c.iterElem(iter, s.Iter.Pos())
+		if elem != nil {
+			if !c.irrefutable(s.Pattern, elem) {
+				c.errorf(s.Pattern.Pos(), "a for pattern must always match")
+			}
+			c.pattern(s.Pattern, elem, borrowed, iter.v)
+		} else {
+			c.declarePatternInvalid(s.Pattern)
+		}
+	} else {
+		c.declarePatternInvalid(s.Pattern)
+	}
+	c.block(s.Body, c.fn.scope)
+	c.popScope()
+	c.exitLoop(s.Label, before, savedAssigned)
+}
+
+// iterElem determines the element type of a for loop and whether elements
+// are borrowed from the iterated value.
+func (c *Checker) iterElem(iter *operand, pos token.Pos) (types.Type, bool) {
+	switch u := types.Underlying(iter.typ).(type) {
+	case *types.Range:
+		return u.Elem, false
+	case *types.Slice:
+		return u.Elem, true
+	case *types.Array:
+		return u.Elem, true
+	case *types.Chan:
+		return u.Elem, false
+	}
+	if c.isList(iter.typ) {
+		return iter.typ.(*types.Named).Args[0], true
+	}
+	// The Iterator protocol: a next(inout) -> Option[Item] method.
+	if m := c.lookupMethod(iter.typ, "next"); m != nil {
+		sig := m.sig
+		if sig.Recv != nil && sig.Recv.Mode != ast.Inout {
+			c.errorf(pos, "%s has a next() method but it does not take its receiver by inout", iter.typ)
+			return nil, false
+		}
+		if rn, ok := sig.Result.(*types.Named); ok && rn.Origin() == c.optionType && len(sig.Params) == 0 {
+			if iter.v != nil && !iter.mutable {
+				c.errorf(pos, "cannot iterate %s: next() takes its receiver by inout and %s is immutable; declare it with var", iter.v.Name(), iter.v.Name())
+			}
+			return rn.Args[0], sig.ResultBorrow
+		}
+	}
+	if m := c.lookupMethod(iter.typ, "iter"); m != nil && m.sig.Result != nil && len(m.sig.Params) == 0 {
+		// A collection exposes an iterator over borrows of its elements.
+		if it := c.lookupMethod(m.sig.Result, "next"); it != nil {
+			if rn, ok := it.sig.Result.(*types.Named); ok && rn.Origin() == c.optionType {
+				return rn.Args[0], true
+			}
+		}
+	}
+	c.errorf(pos, "cannot iterate a value of type %s; it needs a next(inout) -> Option[T] method, or an iter() method returning one", iter.typ)
+	return nil, false
+}
+
+func (c *Checker) whileStmt(s *ast.WhileStmt) {
+	before, savedAssigned := c.enterLoop(s.Label)
+	c.pushScope()
+	if s.Let != nil {
+		subj := c.valueExpr(s.Cond, nil, "while let")
+		if subj.mode != invalid {
+			st := subj.typ
+			c.pattern(s.Let, st, subj.borrowed || subj.v != nil, subj.v)
+			if c.irrefutable(s.Let, st) {
+				c.errorf(s.Let.Pos(), "this pattern always matches; the loop would never end")
+			}
+		} else {
+			c.declarePatternInvalid(s.Let)
+		}
+	} else {
+		cond := c.valueExpr(s.Cond, types.Typ[types.Bool], "while condition")
+		if cond.mode == value && !isBool(cond.typ) {
+			c.errorf(cond.pos, "while condition must be bool, not %s", cond.typ)
+		}
+	}
+	c.block(s.Body, c.fn.scope)
+	c.popScope()
+	c.exitLoop(s.Label, before, savedAssigned)
+}
+
+func (c *Checker) loopStmt(s *ast.LoopStmt) {
+	before, savedAssigned := c.enterLoop(s.Label)
+	c.block(s.Body, c.fn.scope)
+	c.exitLoop(s.Label, before, savedAssigned)
+	// A loop with no break never falls through.
+	if !hasBreak(s.Body, s.Label) {
+		c.fn.terminated = true
+	}
+}
+
+// hasBreak reports whether a loop body breaks out of the loop labelled
+// label (or the innermost loop when label is empty).
+func hasBreak(b *ast.Block, label string) bool {
+	found := false
+	var walk func(s ast.Stmt, depth int)
+	walk = func(s ast.Stmt, depth int) {
+		switch s := s.(type) {
+		case *ast.BreakStmt:
+			if (s.Label == "" && depth == 0) || (s.Label != "" && s.Label == label) {
+				found = true
+			}
+		case *ast.Block:
+			for _, x := range s.Stmts {
+				walk(x, depth)
+			}
+		case *ast.IfStmt:
+			walk(s.Then, depth)
+			if s.Else != nil {
+				walk(s.Else, depth)
+			}
+		case *ast.ForStmt:
+			walk(s.Body, depth+1)
+		case *ast.WhileStmt:
+			walk(s.Body, depth+1)
+		case *ast.LoopStmt:
+			walk(s.Body, depth+1)
+		case *ast.WithStmt:
+			walk(s.Body, depth)
+		case *ast.UnsafeStmt:
+			walk(s.Body, depth)
+		case *ast.SelectStmt:
+			for _, cs := range s.Cases {
+				for _, x := range cs.Body {
+					walk(x, depth)
+				}
+			}
+		case *ast.ExprStmt:
+			if hasBreakExpr(s.X, depth, label) {
+				found = true
+			}
+		case *ast.LetStmt:
+			if s.Value != nil && hasBreakExpr(s.Value, depth, label) {
+				found = true
+			}
+		}
+	}
+	for _, s := range b.Stmts {
+		walk(s, 0)
+	}
+	return found
+}
+
+func hasBreakExpr(e ast.Expr, depth int, label string) bool {
+	switch e := e.(type) {
+	case *ast.OrExpr:
+		if ce, ok := e.Fallback.(*ast.ControlExpr); ok && ce.Kind == token.BREAK {
+			return (ce.Label == "" && depth == 0) || (ce.Label != "" && ce.Label == label)
+		}
+		return hasBreakExpr(e.X, depth, label)
+	case *ast.MatchExpr:
+		for _, arm := range e.Arms {
+			if be, ok := arm.Body.(*ast.BlockExpr); ok && hasBreak(be.Block, label) {
+				return true
+			}
+		}
+	case *ast.IfExpr:
+		return hasBreak(e.If.Then, label) || (e.If.Else != nil && hasBreak(&ast.Block{Stmts: []ast.Stmt{e.If.Else}}, label))
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// defer, spawn, with, select
+
+func (c *Checker) deferStmt(s *ast.DeferStmt) {
+	// A deferred statement runs at block exit, so its moves happen then.
+	saved := c.snapshot()
+	c.stmt(s.Stmt)
+	for v, p := range c.fn.moved {
+		if _, was := saved.moved[v]; !was {
+			c.fn.deferMoved[v] = p
+		}
+	}
+	c.restore(saved)
+}
+
+func (c *Checker) spawnStmt(s *ast.SpawnStmt) {
+	switch s.Call.(type) {
+	case *ast.CallExpr, *ast.FuncLit:
+	default:
+		c.errorf(s.At, "spawn takes a call or a closure")
+	}
+	c.spawning = true
+	c.escaping = true
+	op := c.expr(s.Call, nil)
+	c.spawning = false
+	if fl, ok := s.Call.(*ast.FuncLit); ok {
+		if sig, ok := op.typ.(*types.Signature); ok && len(sig.Params) != 0 {
+			c.errorf(fl.At, "a spawned closure takes no parameters")
+		}
+	}
+}
+
+func (c *Checker) withStmt(s *ast.WithStmt) {
+	c.pushScope()
+	for _, b := range s.Bindings {
+		c.escaping = true
+		op := c.valueExpr(b.Value, nil, "with")
+		if op.mode == invalid {
+			v := types.NewVar(b.Name, b.At, types.Typ[types.Invalid])
+			c.fn.scope.Insert(b.Name, v)
+			continue
+		}
+		t := c.assignTo(op, nil, "with", op.pos)
+		if op.borrowed {
+			c.errorf(b.At, "with needs an owned value to release at block exit; %s is a borrow", b.Name)
+		}
+		c.consume(op, "bind to "+b.Name)
+		v := types.NewVar(b.Name, b.At, t)
+		v.Mutable = true
+		v.Depth = c.fn.depth
+		c.declare(c.fn.scope, b.Name, v, b.At)
+		c.fn.varLoop[v] = c.fn.loopDepth
+	}
+	c.block(s.Body, c.fn.scope)
+	c.popScope()
+}
+
+func (c *Checker) selectStmt(s *ast.SelectStmt) {
+	saved := c.snapshot()
+	var branches []map[*types.Var]token.Pos
+	var terms []bool
+	for _, cs := range s.Cases {
+		c.restore(saved)
+		c.pushScope()
+		switch {
+		case cs.Default:
+		case cs.Send != nil:
+			c.sendStmt(cs.Send)
+		default:
+			ch := c.valueExpr(cs.Recv, nil, "select receive")
+			if ch.mode != invalid {
+				ct, ok := types.Underlying(ch.typ).(*types.Chan)
+				if !ok {
+					c.errorf(cs.At, "cannot receive from %s", ch.typ)
+				} else if cs.Bind != nil {
+					c.pattern(cs.Bind, ct.Elem, false, nil)
+				}
+			}
+		}
+		c.stmts(cs.Body)
+		c.popScope()
+		branches = append(branches, c.fn.moved)
+		terms = append(terms, c.fn.terminated)
+	}
+	c.restore(saved)
+	all := len(s.Cases) > 0
+	for i, m := range branches {
+		if !terms[i] {
+			all = false
+			for v, p := range m {
+				c.fn.moved[v] = p
+			}
+		}
+	}
+	c.fn.terminated = all
+}
+
+// ---------------------------------------------------------------------------
+// Termination
+
+// terminates reports whether control cannot fall out of the block.
+func (c *Checker) terminates(b *ast.Block) bool {
+	if len(b.Stmts) == 0 {
+		return false
+	}
+	return c.stmtTerminates(b.Stmts[len(b.Stmts)-1])
+}
+
+func (c *Checker) stmtTerminates(s ast.Stmt) bool {
+	switch s := s.(type) {
+	case *ast.ReturnStmt, *ast.BreakStmt, *ast.ContinueStmt:
+		return true
+	case *ast.Block:
+		return c.terminates(s)
+	case *ast.IfStmt:
+		if s.Else == nil {
+			return false
+		}
+		return c.terminates(s.Then) && c.stmtTerminates(s.Else)
+	case *ast.LoopStmt:
+		return !hasBreak(s.Body, s.Label)
+	case *ast.UnsafeStmt:
+		return c.terminates(s.Body)
+	case *ast.WithStmt:
+		return c.terminates(s.Body)
+	case *ast.ExprStmt:
+		switch x := s.X.(type) {
+		case *ast.CallExpr:
+			if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "panic" {
+				return true
+			}
+		case *ast.MatchExpr:
+			for _, arm := range x.Arms {
+				be, ok := arm.Body.(*ast.BlockExpr)
+				if !ok || !c.terminates(be.Block) {
+					if ce, ok := arm.Body.(*ast.CallExpr); ok {
+						if id, ok := ce.Fun.(*ast.Ident); ok && id.Name == "panic" {
+							continue
+						}
+					}
+					return false
+				}
+			}
+			return len(x.Arms) > 0
+		}
+	}
+	return false
+}

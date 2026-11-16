@@ -181,6 +181,12 @@ that can see or swallow an error on the way out.
 
 ### 2.9 Borrow elision: when counts move
 
+Implementation status: the checker in `internal/checker` enforces moves,
+borrow scoping, explicit copies, parameter modes, returned borrows, and
+shareability. It does not yet enforce exclusivity (mutating a variable
+while a borrow of it is live); that check is the next piece of this
+section to land.
+
 The rule in one sentence:
 
 > A count changes only when an owned handle is explicitly duplicated or
@@ -277,6 +283,17 @@ That flag is the tax that replaces lifetimes. It is paid only by mutable
 shared objects, only on borrows the compiler cannot prove safe, and it costs
 a byte compare. Data races across tasks are prevented statically by the
 shareability rule (§6.3), so the flag never needs to be atomic in safe code.
+
+#### Pattern bindings
+
+A `match`, `if let`, or `while let` on a **variable** binds its payloads as
+borrows of that variable; the variable is not moved and may be reassigned
+after the match. Only a **temporary** subject (a call result, a received
+value) hands its payloads over as owned values. A `let` destructure of a
+variable moves it. This is what makes "replace the best candidate so far"
+writable without a non-lexical borrow checker: match by borrow to decide,
+then assign. Moving a payload out of a variable through a pattern needs an
+explicit form that is not designed yet (SYNTAX.md §21).
 
 #### What a borrow cannot do, listed once
 
@@ -544,6 +561,15 @@ something that is itself safe to share.
 Sending a value on a channel or capturing it in a spawned task **moves** it,
 and requires the type to be shareable. The compiler refuses anything else.
 This is Rust's `Send` inference without the trait vocabulary.
+
+Immutable counted objects (`string`, `bytes`, `ref T`) are shareable: nothing
+can mutate them, so only their counts need care. A single type cannot have
+two count flavours, so the runtime uses **biased reference counting**: an
+object's header records the task that created it, and that task updates the
+count without atomics; the first time a handle crosses to another task the
+object is marked shared and every update from then on is atomic. Most
+strings never cross and never pay. `ref mut T` is never shareable; shared
+mutable state goes through the synchronised types.
 
 Shared mutable state between tasks is only possible through explicit
 synchronised types: a mutex-wrapped value, an atomic, a channel. Nothing else

@@ -55,15 +55,14 @@ fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T {
 
 fn zeroed[N: size]() -> [N]u8 { return [N]u8{} }
 
-fn (l: List[T]) get(i: size) -> Option[T] { return l.items[i] }
-fn pick(a: Table, b: Table, k: Key) -> Row from a { return a.lookup(k) }
+fn (l: List[T]) get(i: size) -> borrow Option[T] { return l.items[i] }
+fn pick(a: Table, b: Table, k: Key) -> borrow Row from a { return a.lookup(k) }
 
 fn demo() {
     let p = Point{ x: 1.0, y: 2.0 }
     let c = Shape.Circle(r: 2.0)
     var q = Point{ x: 0.0, y: 0.0 }
     q.scale(2.0)
-    scale(&q, 3.0)
     let xs = List[int]()
     let ys: List[int] = List()
     let sign = if p.x < 0.0 { -1 } else { 1 }

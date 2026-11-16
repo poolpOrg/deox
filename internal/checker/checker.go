@@ -1,0 +1,1053 @@
+// Package checker resolves names and types for aljunalang packages and
+// enforces the ownership rules of SPEC.md §2: moves, borrows that stay in
+// scope, explicit copies, and what may cross a task boundary.
+//
+// Error messages are written as instructions: what is wrong, and the edit
+// that fixes it (SPEC.md §1, goal 5).
+package checker
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/aljunalang/internal/types"
+)
+
+// Error is a semantic error with a position.
+type Error struct {
+	File string
+	Pos  token.Pos
+	Msg  string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, e.Msg) }
+
+// Config configures a check.
+type Config struct {
+	// StdRoot is the directory holding the standard library packages.
+	StdRoot string
+}
+
+// Checker holds the state of one check run.
+type Checker struct {
+	cfg      Config
+	pkgs     map[string]*pkg
+	universe *types.Scope
+	prelude  *pkg
+	errors   []*Error
+	file     string // current file, for errors
+
+	fn *funcState // current function, nil at package level
+
+	// escaping says whether the closure about to be checked will outlive
+	// the call it is passed to. Set by call-argument handling; the default
+	// is true.
+	escaping bool
+	// spawning marks the expression under a spawn, which adds the
+	// shareability requirement on captures and moved arguments.
+	spawning bool
+
+	resultType  *types.Named // prelude Result
+	optionType  *types.Named // prelude Option
+	listType    *types.Named // prelude List
+	errorType   *types.Named // prelude Error interface
+	formattableType *types.Named // prelude Formattable interface
+}
+
+// pkg is a package during checking.
+type pkg struct {
+	*types.Package
+	files   []*ast.File
+	funcs   []*funcDecl
+	values  []*valueDecl
+	loading bool
+	checked bool
+}
+
+type funcDecl struct {
+	obj   *types.Func
+	decl  *ast.FuncDecl
+	file  string
+	scope *types.Scope // scope with type parameters
+}
+
+type valueDecl struct {
+	obj  *types.Var
+	decl *ast.ValueDecl
+	file string
+}
+
+// Check parses and checks the named file as a main package and returns
+// the semantic errors. The standard library is loaded from cfg.StdRoot.
+func Check(cfg Config, name string, src []byte) []*Error {
+	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true}
+	c.universe = types.NewScope(nil)
+	c.declareUniverse()
+	if err := c.loadPrelude(); err != nil {
+		return c.sortedErrors()
+	}
+	f, err := parser.ParseFile(name, src)
+	if err != nil {
+		for _, e := range err.(parser.ErrorList) {
+			c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg})
+		}
+		return c.sortedErrors()
+	}
+	p := &pkg{Package: &types.Package{Path: "main", Name: "main", Dir: filepath.Dir(name), IsMain: true}}
+	p.Scope = types.NewScope(c.universe)
+	p.files = []*ast.File{f}
+	c.pkgs["main"] = p
+	c.checkPackage(p)
+	return c.sortedErrors()
+}
+
+func (c *Checker) sortedErrors() []*Error {
+	sort.SliceStable(c.errors, func(i, j int) bool {
+		a, b := c.errors[i], c.errors[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Pos.Line != b.Pos.Line {
+			return a.Pos.Line < b.Pos.Line
+		}
+		return a.Pos.Col < b.Pos.Col
+	})
+	// Drop exact duplicates.
+	var out []*Error
+	for _, e := range c.errors {
+		if len(out) > 0 && *out[len(out)-1] == *e {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func (c *Checker) errorf(pos token.Pos, format string, args ...any) {
+	c.errors = append(c.errors, &Error{File: c.file, Pos: pos, Msg: fmt.Sprintf(format, args...)})
+}
+
+// ---------------------------------------------------------------------------
+// Universe and prelude
+
+func (c *Checker) declareUniverse() {
+	for k, b := range types.Typ {
+		if b.IsUntyped() || k == types.Invalid {
+			continue
+		}
+		tn := types.NewTypeName(b.Name, token.Pos{}, nil)
+		tn.Type = b
+		_ = k
+		c.universe.Insert(b.Name, tn)
+	}
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "ordered", "numeric"} {
+		tn := types.NewTypeName(marker, token.Pos{}, nil)
+		n := types.NewNamed(tn, nil)
+		n.SetUnderlying(&types.Interface{Marker: marker})
+		c.universe.Insert(marker, tn)
+	}
+}
+
+func (c *Checker) loadPrelude() error {
+	p, err := c.loadPackage("prelude", token.Pos{})
+	if err != nil {
+		return err
+	}
+	c.prelude = p
+	if c.resultType == nil || c.optionType == nil || c.errorType == nil {
+		return fmt.Errorf("prelude is incomplete")
+	}
+	// Export the prelude into the universe so every package sees it
+	// unqualified.
+	for name, obj := range p.Scope.Names() {
+		if isExported(obj) {
+			c.universe.Insert(name, obj)
+		}
+	}
+	return nil
+}
+
+func isExported(obj types.Object) bool {
+	switch o := obj.(type) {
+	case *types.TypeName:
+		return o.Pub
+	case *types.Func:
+		return o.Pub
+	case *types.Var:
+		return o.Pub
+	case *types.VariantName:
+		return true
+	}
+	return false
+}
+
+// loadPackage resolves an import path to a directory, parses it, and
+// checks it. Only standard-library paths (no dot in the first element)
+// resolve today; module manifests are not implemented yet.
+func (c *Checker) loadPackage(path string, pos token.Pos) (*pkg, error) {
+	if p, ok := c.pkgs[path]; ok {
+		if p.loading {
+			c.errorf(pos, "import cycle through %q; packages may not import each other in a cycle", path)
+			return nil, fmt.Errorf("cycle")
+		}
+		return p, nil
+	}
+	first := path
+	if i := strings.IndexByte(path, '/'); i >= 0 {
+		first = path[:i]
+	}
+	if strings.Contains(first, ".") {
+		c.errorf(pos, "cannot import %q: only standard library imports resolve yet; module manifests are not implemented", path)
+		return nil, fmt.Errorf("unsupported import")
+	}
+	dir := filepath.Join(c.cfg.StdRoot, filepath.FromSlash(path))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		c.errorf(pos, "cannot import %q: no package at %s", path, dir)
+		return nil, err
+	}
+	p := &pkg{Package: &types.Package{Path: path, Name: filepath.Base(path), Dir: dir}, loading: true}
+	p.Scope = types.NewScope(c.universe)
+	c.pkgs[path] = p
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".aj") || strings.HasSuffix(name, "_test.aj") {
+			continue
+		}
+		full := filepath.Join(dir, name)
+		src, err := os.ReadFile(full)
+		if err != nil {
+			c.errorf(pos, "cannot read %s: %v", full, err)
+			continue
+		}
+		f, perr := parser.ParseFile(full, src)
+		if perr != nil {
+			for _, e := range perr.(parser.ErrorList) {
+				c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg})
+			}
+		}
+		if f != nil {
+			p.files = append(p.files, f)
+		}
+	}
+	if len(p.files) == 0 {
+		c.errorf(pos, "cannot import %q: no .aj files in %s", path, dir)
+		return nil, fmt.Errorf("empty package")
+	}
+	saved := c.file
+	c.checkPackage(p)
+	c.file = saved
+	p.loading = false
+	return p, nil
+}
+
+// ---------------------------------------------------------------------------
+// Package checking
+
+func (c *Checker) checkPackage(p *pkg) {
+	if p.checked {
+		return
+	}
+	p.checked = true
+	savedFn := c.fn
+	c.fn = nil
+	defer func() { c.fn = savedFn }()
+
+	// Pass 1: declare every name.
+	for _, f := range p.files {
+		c.file = f.Name
+		c.collectFile(p, f)
+	}
+	// Pass 2: resolve type declarations.
+	for _, f := range p.files {
+		c.file = f.Name
+		for _, d := range f.Decls {
+			c.resolveTypeDecl(p, d)
+		}
+	}
+	// Pass 3: function and method signatures.
+	for _, fd := range p.funcs {
+		c.file = fd.file
+		c.resolveSignature(p, fd)
+	}
+	// Pass 3b: interface claims on structs, now that methods exist.
+	for _, f := range p.files {
+		c.file = f.Name
+		for _, d := range f.Decls {
+			if sd, ok := d.(*ast.StructDecl); ok && len(sd.Implements) > 0 {
+				c.checkClaims(p, sd)
+			}
+		}
+	}
+	// Pass 4: package-level values.
+	for _, vd := range p.values {
+		c.file = vd.file
+		c.checkValueDecl(p, vd)
+	}
+	// Pass 5: bodies.
+	for _, fd := range p.funcs {
+		c.file = fd.file
+		c.checkBody(p, fd)
+	}
+	p.loading = false
+}
+
+func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos token.Pos) {
+	if name == "_" {
+		return
+	}
+	if prev := scope.Insert(name, obj); prev != nil {
+		c.errorf(pos, "%s is already declared at %s; rename one of them", name, prev.Pos())
+	}
+}
+
+func (c *Checker) collectFile(p *pkg, f *ast.File) {
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.ImportDecl:
+			imp, err := c.loadPackage(d.Path, d.At)
+			if err != nil {
+				continue
+			}
+			name := d.Alias
+			if name == "" {
+				name = imp.Name
+			}
+			c.file = f.Name
+			c.declare(p.Scope, name, &types.PkgName{Pkg: imp.Package}, d.At)
+			// Rebuild the loop's file context.
+		case *ast.LinkDecl:
+			// Linking is a backend concern.
+		case *ast.ValueDecl:
+			v := types.NewVar(d.Name, d.At, nil)
+			v.Mutable = d.Mutable
+			v.Pub = d.Pub
+			v.Pkg = p.Package
+			c.declare(p.Scope, d.Name, v, d.At)
+			p.values = append(p.values, &valueDecl{obj: v, decl: d, file: f.Name})
+		case *ast.FuncDecl:
+			fo := types.NewFunc(d.Name, d.At, nil)
+			fo.Decl = d
+			fo.Pkg = p.Package
+			fo.Pub = d.Pub
+			fo.Extern = d.Extern
+			fo.Builtin = hasAttr(d.Attrs, "builtin")
+			if d.Receiver == nil {
+				c.declare(p.Scope, d.Name, fo, d.At)
+			}
+			p.funcs = append(p.funcs, &funcDecl{obj: fo, decl: d, file: f.Name})
+		case *ast.StructDecl:
+			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)
+		case *ast.EnumDecl:
+			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)
+		case *ast.InterfaceDecl:
+			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)
+		case *ast.TypeDecl:
+			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)
+		}
+	}
+}
+
+func hasAttr(attrs []*ast.Attr, name string) bool {
+	for _, a := range attrs {
+		if a.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Checker) declareType(p *pkg, name string, pub bool, pos token.Pos, tparams []*ast.TypeParam, attrs []*ast.Attr) *types.Named {
+	tn := types.NewTypeName(name, pos, p.Package)
+	tn.Pub = pub
+	var tps []*types.TypeParam
+	for i, tp := range tparams {
+		tps = append(tps, &types.TypeParam{Name: tp.Name, Index: i})
+	}
+	n := types.NewNamed(tn, tps)
+	for _, a := range attrs {
+		n.Attrs[a.Name] = true
+	}
+	c.declare(p.Scope, name, tn, pos)
+	return n
+}
+
+// typeParamScope creates a scope declaring the type parameters of n (or of
+// a function) and resolves their bounds.
+func (c *Checker) typeParamScope(parent *types.Scope, decls []*ast.TypeParam, tps []*types.TypeParam) *types.Scope {
+	scope := types.NewScope(parent)
+	for i, tp := range tps {
+		tn := types.NewTypeName(tp.Name, decls[i].At, nil)
+		tn.Type = tp
+		c.declare(scope, tp.Name, tn, decls[i].At)
+	}
+	for i, tp := range tps {
+		for _, b := range decls[i].Bounds {
+			bt := c.typeOf(b, scope)
+			tp.Bounds = append(tp.Bounds, bt)
+			c.checkBound(tp, bt, b.Pos())
+		}
+	}
+	return scope
+}
+
+func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, pos token.Pos) {
+	switch b := bound.(type) {
+	case *types.Basic:
+		if !b.IsInteger() {
+			c.errorf(pos, "a constant parameter must have an integer type, not %s", b)
+		}
+		if len(tp.Bounds) > 1 {
+			c.errorf(pos, "a constant parameter has exactly one type")
+		}
+	case *types.Named:
+		if _, ok := b.Underlying().(*types.Interface); !ok {
+			c.errorf(pos, "bound %s is not an interface; a type parameter is constrained by interfaces or markers joined with +", b)
+		}
+	default:
+		c.errorf(pos, "bound %s is not an interface", bound)
+	}
+}
+
+func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
+	switch d := d.(type) {
+	case *ast.StructDecl:
+		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
+		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
+		if n.Attrs["builtin"] {
+			n.SetUnderlying(&types.Opaque{Name: d.Name, Shareable: n.Attrs["shareable"], Copyable: n.Attrs["copyable"]})
+			if p.Name == "prelude" && d.Name == "List" {
+				c.listType = n
+			}
+			return
+		}
+		st := &types.Struct{}
+		seen := map[string]bool{}
+		for _, f := range d.Fields {
+			if seen[f.Name] {
+				c.errorf(f.At, "field %s is declared twice in %s", f.Name, d.Name)
+			}
+			seen[f.Name] = true
+			ft := c.typeOf(f.Type, scope)
+			if _, ok := ft.(*types.Slice); ok {
+				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
+			}
+			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub})
+		}
+		n.SetUnderlying(st)
+	case *ast.EnumDecl:
+		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
+		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
+		en := &types.Enum{}
+		seen := map[string]bool{}
+		for i, v := range d.Variants {
+			if seen[v.Name] {
+				c.errorf(v.At, "variant %s is declared twice in %s", v.Name, d.Name)
+			}
+			seen[v.Name] = true
+			tv := &types.Variant{Name: v.Name, Index: i}
+			for _, f := range v.Fields {
+				tv.Fields = append(tv.Fields, &types.Field{Name: f.Name, Type: c.typeOf(f.Type, scope), Pub: true})
+			}
+			en.Variants = append(en.Variants, tv)
+		}
+		n.SetUnderlying(en)
+		if p == c.prelude || p.Name == "prelude" {
+			// Export prelude variants by name: Some, None, Ok, Err.
+			for _, v := range en.Variants {
+				c.declare(p.Scope, v.Name, types.NewVariantName(n, v), d.At)
+			}
+			switch d.Name {
+			case "Option":
+				c.optionType = n
+			case "Result":
+				c.resultType = n
+			}
+		}
+	case *ast.InterfaceDecl:
+		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
+		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
+		it := &types.Interface{AssocParams: map[string]*types.TypeParam{}}
+		for _, a := range d.AssocTypes {
+			tp := &types.TypeParam{Name: a}
+			it.AssocParams[a] = tp
+			it.AssocOrder = append(it.AssocOrder, a)
+			tn := types.NewTypeName(a, d.At, nil)
+			tn.Type = tp
+			c.declare(scope, a, tn, d.At)
+		}
+		n.SetUnderlying(it)
+		for _, m := range d.Methods {
+			sig := c.signatureOf(m, scope, nil)
+			if m.Receiver != nil {
+				sig.Recv = &types.Param{Mode: m.Receiver.Mode}
+			} else {
+				sig.Recv = &types.Param{Mode: ast.Borrow}
+			}
+			it.Methods = append(it.Methods, &types.Method{Name: m.Name, Sig: sig})
+		}
+		if p.Name == "prelude" {
+			switch d.Name {
+			case "Error":
+				c.errorType = n
+			case "Formattable":
+				c.formattableType = n
+			}
+		}
+	case *ast.TypeDecl:
+		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
+		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
+		n.SetUnderlying(c.typeOf(d.Type, scope))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Type expressions
+
+func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
+	switch t := t.(type) {
+	case *ast.NamedType:
+		return c.namedTypeOf(t, scope)
+	case *ast.ArrayType:
+		elem := c.typeOf(t.Elem, scope)
+		// Length: an integer literal or a constant type parameter.
+		switch n := t.Len.(type) {
+		case *ast.BasicLit:
+			if n.Kind == token.INT {
+				var v int64
+				fmt.Sscan(strings.ReplaceAll(n.Lit, "_", ""), &v)
+				return &types.Array{Len: v, Elem: elem}
+			}
+		case *ast.Ident:
+			if obj, ok := scope.Lookup(n.Name).(*types.TypeName); ok {
+				if tp, ok := obj.Type.(*types.TypeParam); ok {
+					return &types.Array{Len: -1, LenParam: tp, Elem: elem}
+				}
+			}
+		}
+		c.errorf(t.Len.Pos(), "array length must be an integer literal or a constant parameter")
+		return &types.Array{Len: 0, Elem: elem}
+	case *ast.SliceType:
+		return &types.Slice{Elem: c.typeOf(t.Elem, scope)}
+	case *ast.TupleType:
+		if len(t.Elems) == 0 {
+			return types.Unit
+		}
+		tt := &types.Tuple{}
+		for _, e := range t.Elems {
+			tt.Elems = append(tt.Elems, c.typeOf(e, scope))
+		}
+		return tt
+	case *ast.RefType:
+		return &types.Ref{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
+	case *ast.WeakType:
+		return &types.Weak{Elem: c.typeOf(t.Elem, scope)}
+	case *ast.ChanType:
+		return &types.Chan{Elem: c.typeOf(t.Elem, scope)}
+	case *ast.PtrType:
+		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
+	case *ast.FuncType:
+		sig := &types.Signature{}
+		for _, prm := range t.Params {
+			sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: c.typeOf(prm.Type, scope)})
+		}
+		if t.Result != nil {
+			sig.Result = c.typeOf(t.Result, scope)
+		}
+		return sig
+	}
+	c.errorf(t.Pos(), "unsupported type expression")
+	return types.Typ[types.Invalid]
+}
+
+func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
+	var obj types.Object
+	switch len(t.Path) {
+	case 1:
+		obj = scope.Lookup(t.Path[0])
+		if obj == nil {
+			c.errorf(t.At, "undefined type %s", t.Path[0])
+			return types.Typ[types.Invalid]
+		}
+	case 2:
+		first := scope.Lookup(t.Path[0])
+		switch f := first.(type) {
+		case *types.PkgName:
+			obj = f.Pkg.Scope.LookupLocal(t.Path[1])
+			if obj == nil || !isExported(obj) {
+				c.errorf(t.At, "package %s has no exported type %s", t.Path[0], t.Path[1])
+				return types.Typ[types.Invalid]
+			}
+		case *types.TypeName:
+			if tp, ok := f.Type.(*types.TypeParam); ok {
+				if a := tp.Assoc[t.Path[1]]; a != nil {
+					return a
+				}
+				if !c.boundHasAssoc(tp, t.Path[1]) {
+					c.errorf(t.At, "%s has no associated type %s in its bound", tp.Name, t.Path[1])
+				}
+				return &types.AssocRef{Param: tp, Name: t.Path[1]}
+			}
+			c.errorf(t.At, "%s is not a package or a type parameter", t.Path[0])
+			return types.Typ[types.Invalid]
+		default:
+			c.errorf(t.At, "undefined %s", t.Path[0])
+			return types.Typ[types.Invalid]
+		}
+	default:
+		c.errorf(t.At, "type paths have at most two elements")
+		return types.Typ[types.Invalid]
+	}
+	tn, ok := obj.(*types.TypeName)
+	if !ok {
+		c.errorf(t.At, "%s is not a type", strings.Join(t.Path, "."))
+		return types.Typ[types.Invalid]
+	}
+	switch typ := tn.Type.(type) {
+	case *types.Named:
+		if len(t.Args) == 0 {
+			if len(typ.TypeParams) > 0 {
+				c.errorf(t.At, "%s is generic and needs %d type argument(s), as in %s[...]", tn.Name(), len(typ.TypeParams), tn.Name())
+			}
+			return typ
+		}
+		if len(t.Args) != len(typ.TypeParams) {
+			c.errorf(t.At, "%s takes %d type argument(s), %d given", tn.Name(), len(typ.TypeParams), len(t.Args))
+			return typ
+		}
+		args := make([]types.Type, len(t.Args))
+		for i, a := range t.Args {
+			args[i] = c.typeOf(a, scope)
+			c.checkTypeArg(typ.TypeParams[i], args[i], a.Pos())
+		}
+		return typ.Instantiate(args)
+	default:
+		if len(t.Args) > 0 {
+			c.errorf(t.At, "%s is not generic", tn.Name())
+		}
+		return tn.Type
+	}
+}
+
+func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
+	for _, n := range tp.InterfaceBounds() {
+		if it, ok := n.Underlying().(*types.Interface); ok && it.AssocParams[name] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// checkTypeArg verifies that arg satisfies every bound of tp.
+func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Pos) {
+	if tp.IsConst() {
+		if _, ok := arg.(*types.ConstValue); !ok {
+			if _, ok := arg.(*types.TypeParam); !ok {
+				c.errorf(pos, "%s is a constant parameter of type %s; pass an integer constant", tp.Name, tp.Bounds[0])
+			}
+		}
+		return
+	}
+	for _, iface := range tp.InterfaceBounds() {
+		if missing, ok := c.implements(arg, iface); !ok {
+			c.errorf(pos, "%s does not satisfy %s: %s", arg, iface, missing)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Signatures
+
+func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.TypeParam) *types.Signature {
+	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, From: d.From}
+	for _, prm := range d.Params {
+		pt := c.typeOf(prm.Type, scope)
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt})
+		if _, ok := pt.(*types.Slice); ok && prm.Mode == ast.Own {
+			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
+		}
+	}
+	if d.Result != nil {
+		sig.Result = c.typeOf(d.Result, scope)
+		if _, ok := sig.Result.(*types.Slice); ok && !sig.ResultBorrow {
+			c.errorf(d.Result.Pos(), "result is a slice, which is a borrow; declare it '-> borrow %s'", sig.Result)
+		}
+	}
+	return sig
+}
+
+func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
+	d := fd.decl
+	var tps []*types.TypeParam
+	for i, tp := range d.TypeParams {
+		tps = append(tps, &types.TypeParam{Name: tp.Name, Index: i})
+	}
+	scope := p.Scope
+	var recvNamed *types.Named
+	if d.Receiver != nil {
+		// The receiver type names the type and binds its type parameters:
+		// fn (l: List[T]) push(...).
+		rt, ok := d.Receiver.Type.(*ast.NamedType)
+		if !ok || len(rt.Path) != 1 {
+			c.errorf(d.Receiver.At, "a method receiver must be a type declared in this package")
+			return
+		}
+		tn, ok := p.Scope.LookupLocal(rt.Path[0]).(*types.TypeName)
+		if !ok {
+			if p.Name == "prelude" {
+				// Methods on basic types live in the prelude.
+				if u, ok := c.universe.LookupLocal(rt.Path[0]).(*types.TypeName); ok {
+					if b, ok := u.Type.(*types.Basic); ok {
+						c.resolveBasicMethod(p, fd, b, tps)
+						return
+					}
+				}
+			}
+			c.errorf(d.Receiver.At, "%s is not a type declared in this package; methods are declared in the package that declares the type (SPEC §3.1)", rt.Path[0])
+			return
+		}
+		named, ok := tn.Type.(*types.Named)
+		if !ok {
+			c.errorf(d.Receiver.At, "%s is not a struct, enum, or named type", rt.Path[0])
+			return
+		}
+		recvNamed = named
+		if len(rt.Args) != len(named.TypeParams) {
+			c.errorf(d.Receiver.At, "receiver %s must name all %d type parameter(s) of %s", rt.Path[0], len(named.TypeParams), rt.Path[0])
+			return
+		}
+		scope = types.NewScope(p.Scope)
+		for i, a := range rt.Args {
+			an, ok := a.(*ast.NamedType)
+			if !ok || len(an.Path) != 1 || len(an.Args) != 0 {
+				c.errorf(a.Pos(), "receiver type arguments must be plain names binding the type's parameters")
+				continue
+			}
+			tn := types.NewTypeName(an.Path[0], a.Pos(), nil)
+			tn.Type = named.TypeParams[i]
+			c.declare(scope, an.Path[0], tn, a.Pos())
+		}
+	}
+	scope = c.typeParamScope(scope, d.TypeParams, tps)
+	sig := c.signatureOf(d, scope, tps)
+	if d.Where != nil {
+		c.resolveWhere(d.Where, scope)
+	}
+	if d.Receiver != nil && recvNamed != nil {
+		recvT := types.Type(recvNamed)
+		if len(recvNamed.TypeParams) > 0 {
+			args := make([]types.Type, len(recvNamed.TypeParams))
+			for i, tp := range recvNamed.TypeParams {
+				args[i] = tp
+			}
+			recvT = recvNamed.Instantiate(args)
+		}
+		sig.Recv = &types.Param{Name: d.Receiver.Name, Mode: d.Receiver.Mode, Type: recvT}
+		fd.obj.Recv = recvNamed
+		if prev := recvNamed.Method(d.Name); prev != nil {
+			c.errorf(d.At, "method %s is already declared on %s at %s", d.Name, recvNamed, prev.Pos())
+		} else {
+			recvNamed.AddMethod(fd.obj)
+		}
+		if d.Name == "drop" {
+			if d.Receiver.Mode != ast.Own || len(sig.Params) != 0 || sig.Result != nil {
+				c.errorf(d.At, "drop is the destructor: declare it as fn (x: own %s) drop() with no parameters and no result", recvNamed.Obj.Name())
+			}
+		}
+	}
+	c.checkBorrowResult(d, sig)
+	fd.obj.Sig = sig
+	fd.scope = scope
+}
+
+// resolveBasicMethod attaches a prelude method to a basic type.
+func (c *Checker) resolveBasicMethod(p *pkg, fd *funcDecl, b *types.Basic, tps []*types.TypeParam) {
+	d := fd.decl
+	scope := c.typeParamScope(p.Scope, d.TypeParams, tps)
+	sig := c.signatureOf(d, scope, tps)
+	sig.Recv = &types.Param{Name: d.Receiver.Name, Mode: d.Receiver.Mode, Type: b}
+	fd.obj.Sig = sig
+	fd.scope = scope
+	if basicMethods[b.Kind] == nil {
+		basicMethods[b.Kind] = map[string]*types.Func{}
+	}
+	basicMethods[b.Kind][d.Name] = fd.obj
+}
+
+// basicMethods holds prelude-declared methods on basic types.
+var basicMethods = map[types.BasicKind]map[string]*types.Func{}
+
+func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope) {
+	for _, con := range cs {
+		nt, ok := con.Left.(*ast.NamedType)
+		if !ok || len(nt.Path) == 0 || len(nt.Args) > 0 {
+			c.errorf(con.At, "a where clause constrains a type parameter: T: Bound or T.Item == U")
+			continue
+		}
+		tn, ok := scope.Lookup(nt.Path[0]).(*types.TypeName)
+		if !ok {
+			c.errorf(con.At, "undefined %s", nt.Path[0])
+			continue
+		}
+		tp, ok := tn.Type.(*types.TypeParam)
+		if !ok {
+			c.errorf(con.At, "%s is not a type parameter", nt.Path[0])
+			continue
+		}
+		switch {
+		case len(nt.Path) == 1 && len(con.Bounds) > 0:
+			for _, b := range con.Bounds {
+				bt := c.typeOf(b, scope)
+				tp.Bounds = append(tp.Bounds, bt)
+				c.checkBound(tp, bt, b.Pos())
+			}
+		case len(nt.Path) == 2 && con.Equal != nil:
+			if !c.boundHasAssoc(tp, nt.Path[1]) {
+				c.errorf(con.At, "%s has no associated type %s; constrain %s with an interface that declares it first", tp.Name, nt.Path[1], tp.Name)
+				continue
+			}
+			if tp.Assoc == nil {
+				tp.Assoc = map[string]types.Type{}
+			}
+			tp.Assoc[nt.Path[1]] = c.typeOf(con.Equal, scope)
+		default:
+			c.errorf(con.At, "a where clause is T: Bound or T.Item == U")
+		}
+	}
+}
+
+// checkBorrowResult validates `-> borrow T from p`.
+func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
+	if !sig.ResultBorrow {
+		return
+	}
+	var borrowed []string
+	if d.Receiver != nil && d.Receiver.Mode == ast.Borrow {
+		borrowed = append(borrowed, d.Receiver.Name)
+	}
+	for _, prm := range sig.Params {
+		if prm.Mode == ast.Borrow && !types.IsTrivial(prm.Type) {
+			borrowed = append(borrowed, prm.Name)
+		}
+	}
+	if sig.From != "" {
+		for _, b := range borrowed {
+			if b == sig.From {
+				return
+			}
+		}
+		c.errorf(d.At, "'from %s' must name a borrowed parameter of %s", sig.From, d.Name)
+		return
+	}
+	switch {
+	case d.Receiver != nil && d.Receiver.Mode == ast.Borrow:
+		sig.From = d.Receiver.Name
+	case len(borrowed) == 1:
+		sig.From = borrowed[0]
+	case len(borrowed) == 0:
+		c.errorf(d.At, "%s returns a borrow but has no borrowed parameter to borrow from; return an owned value instead", d.Name)
+	default:
+		c.errorf(d.At, "%s returns a borrow and has several borrowed parameters; say which with 'from %s' or 'from %s'", d.Name, borrowed[0], borrowed[1])
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Interface satisfaction and method lookup
+
+// methodRef is the result of looking up a method on a type.
+type methodRef struct {
+	fn      *types.Func      // declared method, nil for interface methods
+	sig     *types.Signature // signature with the receiver's type args applied
+	dynamic bool             // dispatched through an interface value
+	derefs  int              // ref auto-derefs applied to reach it
+}
+
+// lookupMethod finds a method by name on t. It looks through ref, through
+// a type parameter's bound, and at an interface's own methods.
+func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
+	derefs := 0
+	for {
+		switch x := t.(type) {
+		case *types.Ref:
+			t = x.Elem
+			derefs++
+			continue
+		case *types.Basic:
+			if m := basicMethods[x.Kind]; m != nil {
+				if f := m[name]; f != nil {
+					return &methodRef{fn: f, sig: f.Sig, derefs: derefs}
+				}
+			}
+			return nil
+		case *types.Named:
+			if f := x.Method(name); f != nil {
+				return &methodRef{fn: f, sig: x.MethodSig(f), derefs: derefs}
+			}
+			if it, ok := x.Underlying().(*types.Interface); ok {
+				if m := it.Lookup(name); m != nil {
+					// An interface value: associated types are whatever the
+					// dynamic value bound; they stay abstract here.
+					return &methodRef{sig: m.Sig, dynamic: true, derefs: derefs}
+				}
+			}
+			return nil
+		case *types.TypeParam:
+			for _, bn := range x.InterfaceBounds() {
+				it := bn.Underlying().(*types.Interface)
+				m := it.Lookup(name)
+				if m == nil {
+					continue
+				}
+				// Rewrite the interface's associated types to this parameter's.
+				sub := map[*types.TypeParam]types.Type{}
+				for an, ap := range it.AssocParams {
+					if a := x.Assoc[an]; a != nil {
+						sub[ap] = a
+					} else {
+						sub[ap] = &types.AssocRef{Param: x, Name: an}
+					}
+				}
+				return &methodRef{sig: types.Subst(m.Sig, sub).(*types.Signature), dynamic: true, derefs: derefs}
+			}
+			return nil
+		default:
+			return nil
+		}
+	}
+}
+
+// implements reports whether t satisfies the interface iface. On success it
+// records any associated type bindings on t.
+func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, ok bool) {
+	it, isIface := iface.Underlying().(*types.Interface)
+	if !isIface {
+		return "not an interface", false
+	}
+	if it.Marker != "" {
+		var sat bool
+		switch it.Marker {
+		case "copyable":
+			sat = types.IsCopyable(t)
+		case "shareable":
+			sat = types.IsShareable(t)
+		case "trivial":
+			sat = types.IsTrivial(t)
+		case "equatable":
+			sat = types.IsEquatable(t)
+		case "ordered":
+			sat = types.IsOrdered(t)
+		case "numeric":
+			sat = types.IsNumeric(t)
+		}
+		if !sat {
+			return "it is not " + it.Marker, false
+		}
+		return "", true
+	}
+	// An interface value satisfies itself and any interface whose methods
+	// it has.
+	if tn, ok := t.(*types.Named); ok && tn.Origin() == iface.Origin() {
+		return "", true
+	}
+	if tp, ok := t.(*types.TypeParam); ok {
+		for _, bn := range tp.InterfaceBounds() {
+			if bn.Origin() == iface.Origin() {
+				return "", true
+			}
+		}
+	}
+	binds := map[*types.TypeParam]types.Type{}
+	for _, m := range it.Methods {
+		ref := c.lookupMethod(t, m.Name)
+		if ref == nil {
+			return fmt.Sprintf("it has no method %s", m.Name), false
+		}
+		want, have := m.Sig, ref.sig
+		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode {
+			return fmt.Sprintf("method %s takes its receiver by %s, the interface wants %s", m.Name, have.Recv.Mode, want.Recv.Mode), false
+		}
+		if len(want.Params) != len(have.Params) {
+			return fmt.Sprintf("method %s has %d parameter(s), the interface wants %d", m.Name, len(have.Params), len(want.Params)), false
+		}
+		for i := range want.Params {
+			if want.Params[i].Mode != have.Params[i].Mode || !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
+				return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
+			}
+		}
+		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || want.ResultBorrow != have.ResultBorrow {
+			return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
+		}
+	}
+	if n, ok := t.(*types.Named); ok {
+		for name, ap := range it.AssocParams {
+			if b, ok := binds[ap]; ok {
+				n.SetAssoc(name, b)
+			}
+		}
+	}
+	return "", true
+}
+
+func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {
+	n := p.Scope.LookupLocal(sd.Name).(*types.TypeName).Type.(*types.Named)
+	scope := c.typeParamScope(p.Scope, sd.TypeParams, n.TypeParams)
+	var self types.Type = n
+	if len(n.TypeParams) > 0 {
+		args := make([]types.Type, len(n.TypeParams))
+		for i, tp := range n.TypeParams {
+			args[i] = tp
+		}
+		self = n.Instantiate(args)
+	}
+	for _, claim := range sd.Implements {
+		it := c.typeOf(claim, scope)
+		in, ok := it.(*types.Named)
+		if !ok {
+			c.errorf(claim.Pos(), "%s is not an interface", it)
+			continue
+		}
+		if _, ok := in.Underlying().(*types.Interface); !ok {
+			c.errorf(claim.Pos(), "%s is not an interface", it)
+			continue
+		}
+		if missing, ok := c.implements(self, in); !ok {
+			c.errorf(claim.Pos(), "%s claims to implement %s but %s", sd.Name, in, missing)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Package-level values
+
+func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
+	d := vd.decl
+	var want types.Type
+	if d.Type != nil {
+		want = c.typeOf(d.Type, p.Scope)
+	}
+	if d.Value == nil {
+		if want == nil {
+			c.errorf(d.At, "%s needs a type or an initial value", d.Name)
+			want = types.Typ[types.Invalid]
+		}
+		vd.obj.Type = want
+		return
+	}
+	// Package-level initializers are checked in a function context with no
+	// locals so that the expression machinery applies.
+	c.fn = newFuncState(nil, &types.Signature{}, p.Scope, nil)
+	op := c.expr(d.Value, want)
+	t := c.assignTo(op, want, "initializer of "+d.Name, d.Value.Pos())
+	c.consume(op, "initialize "+d.Name)
+	if op.borrowed {
+		c.errorf(d.At, "%s would hold a borrow at package level; package-level values must own their data", d.Name)
+	}
+	vd.obj.Type = t
+	c.fn = nil
+}

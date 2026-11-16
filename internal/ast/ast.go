@@ -91,19 +91,19 @@ type Param struct {
 
 func (p *Param) Pos() token.Pos { return p.At }
 
-// TypeParam is a generic parameter: `T`, `T: Bound`, `N: size`.
+// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: size`.
 type TypeParam struct {
-	At    token.Pos
-	Name  string
-	Bound Type // may be nil
+	At     token.Pos
+	Name   string
+	Bounds []Type // may be empty
 }
 
-// Constraint is one clause of a `where`: `T: Bound` or `T.Item == U`.
+// Constraint is one clause of a `where`: `T: A + B` or `T.Item == U`.
 type Constraint struct {
-	At    token.Pos
-	Left  Type
-	Bound Type // for `Left: Bound`
-	Equal Type // for `Left == Equal`
+	At     token.Pos
+	Left   Type
+	Bounds []Type // for `Left: A + B`
+	Equal  Type   // for `Left == Equal`
 }
 
 // FuncDecl is a function or method declaration. Body is nil for an extern
@@ -118,6 +118,7 @@ type FuncDecl struct {
 	TypeParams []*TypeParam
 	Params     []*Param
 	Result     Type   // nil: returns nothing, cannot fail
+	ResultBorrow bool // `-> borrow T`: the result is a borrow (SPEC §2.9)
 	From       string // parameter the returned borrow derives from
 	Where      []*Constraint
 	Body       *Block

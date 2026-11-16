@@ -35,8 +35,8 @@ are spelled. Last updated: 2026-11-16.
   `{expr}` interpolation.
 - Keywords (reserved): `fn let var pub struct enum interface type import
   if else for while loop match return break continue spawn select case
-  default chan with defer errdefer unsafe extern link own inout ref mut
-  weak from discard or in where true false nil`. `close`, `print`, `panic`
+  default chan with defer errdefer unsafe extern link own inout borrow ref
+  mut weak from discard or in where true false nil`. `close`, `print`, `panic`
   and the like are ordinary functions, not keywords.
 
 ## 3. Declarations
@@ -115,12 +115,14 @@ Explicit copy is a method call, because it is the only place a count moves:
 let shared = config.copy()
 ```
 
-Returned borrows (SPEC §2.9) need no annotation when there is one borrowed
-parameter or a receiver. Otherwise the source is named:
+A result that is a borrow says so with `borrow` (SPEC §2.9); without it
+the result is owned. The source of the borrow needs no annotation when
+there is one borrowed parameter or a receiver. Otherwise it is named:
 
 ```
-fn (l: List[T]) get(i: size) -> Option[T]            // derived from receiver
-fn pick(a: Table, b: Table, k: Key) -> Row from a   // derived from a
+fn (l: List[T]) get(i: size) -> borrow Option[T]            // from the receiver
+fn pick(a: Table, b: Table, k: Key) -> borrow Row from a   // from a
+fn (s: Shape) area() -> f64                                // owned result
 ```
 
 ## 6. Structs, enums, methods
@@ -185,7 +187,10 @@ let ys: List[int] = List()             // inferred from expected type
 ```
 
 Marker bounds use the inferred property names: `T: copyable`,
-`T: shareable`, `T: trivial`.
+`T: shareable`, `T: trivial`. Several bounds join with `+`:
+`[T: HasArea + copyable]`. A bare `T` can only be moved (SPEC §3.1), so a
+generic function that copies, compares, or shares a `T` says so in the
+bound.
 
 ## 8. Control flow
 
@@ -209,7 +214,9 @@ match code {
 ```
 
 Blocks are expressions where it matters: `match` arms, `if` used as a
-value. `return` is explicit everywhere else.
+value. `return` is explicit everywhere else. Bindings in `match`, `if let`,
+and `while let` borrow from the matched variable; only a temporary subject
+yields owned payloads (SPEC §2.9).
 
 ## 9. Errors
 
@@ -471,5 +478,10 @@ declared `@nonexhaustive`, which forces callers to write a wildcard arm.
 
 ## 21. Open syntax questions
 
-None. Everything here is a draft until a parser exists; the first thing a
-parser disagrees with gets rewritten.
+1. **Moving a payload out of a variable through a pattern.** `match x`,
+   `if let`, and `while let` borrow from a variable (SPEC §2.9); a form that
+   takes ownership instead, something like `match own x`, is needed for the
+   cases where the payload must be moved rather than copied.
+
+Everything else here has survived a parser and a type checker; the next
+thing either disagrees with gets rewritten.

@@ -30,11 +30,21 @@ type Lexer struct {
 	col    int
 	last   token.Kind // last emitted token kind, for newline insertion
 	errors []*Error
+	base   int // offset of src[0] in the enclosing file
 }
 
 // New returns a lexer over src.
 func New(src []byte) *Lexer {
 	return &Lexer{src: src, line: 1, col: 1, last: token.NEWLINE}
+}
+
+// NewAt returns a lexer over src whose positions start at base, for text
+// embedded in a larger file such as an f-string interpolation.
+func NewAt(src []byte, base token.Pos) *Lexer {
+	l := New(src)
+	l.line, l.col = base.Line, base.Col
+	l.base = base.Offset
+	return l
 }
 
 // Errors returns the errors encountered so far.
@@ -44,7 +54,7 @@ func (l *Lexer) errorf(pos token.Pos, format string, args ...any) {
 	l.errors = append(l.errors, &Error{Pos: pos, Msg: fmt.Sprintf(format, args...)})
 }
 
-func (l *Lexer) pos() token.Pos { return token.Pos{Line: l.line, Col: l.col, Offset: l.off} }
+func (l *Lexer) pos() token.Pos { return token.Pos{Line: l.line, Col: l.col, Offset: l.off + l.base} }
 
 func (l *Lexer) peekByte(n int) byte {
 	if l.off+n < len(l.src) {
