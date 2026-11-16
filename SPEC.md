@@ -267,6 +267,7 @@ and that copy is the only place a count moves.
   always explicit, so a reader never needs the compiler to know a type.
 - **Generics from day one**, monomorphised. A counted language without generic
   containers is unusable, and monomorphisation is what makes them free.
+  Details in §3.1.
 - **Sum types** with exhaustive pattern matching. `Option` and `Result` are
   ordinary sum types from the standard prelude.
 - **Interfaces are structural**, as in Go: a type satisfies an interface by
@@ -274,7 +275,74 @@ and that copy is the only place a count moves.
   explicitly, so the compiler checks the intent and reports the mismatch at
   the declaration rather than at the use site.
 - **Marker properties are inferred** from a type's contents, not declared:
-  trivially copyable, can-form-cycles, shareable across tasks (§6.3).
+  trivially copyable, copyable at all, can-form-cycles, shareable across
+  tasks (§6.3).
+
+### 3.1 Generics
+
+**Bounds are interfaces, written inline, with a `where` escape.** A type
+parameter is constrained by naming an interface, satisfied structurally.
+A `where` clause exists for what inline bounds cannot express: a relation
+between two type parameters, or a constraint on an associated type. It is
+the escape hatch, not the norm.
+
+**Interfaces may have associated types.** An iterator names what it yields;
+a container names its element type. Without this every such interface needs
+a type parameter that every use site repeats; this is the corner Go is still
+working its way out of. `where` is what constrains them.
+
+**An unconstrained type parameter can only be moved.** Generic code may
+store, move, and drop a bare `T` and nothing else: no copy, no comparison,
+no hashing, no formatting. Everything else requires a bound. Rust's default,
+the opposite of C++'s, and what makes generic code mean what it says.
+
+**Marker properties are bounds.** Trivially copyable, copyable, and
+shareable across tasks are nameable as bounds. A channel of `T` requires `T`
+shareable; a function that duplicates its argument requires it copyable.
+Inferred for concrete types, checked for generic ones, declared nowhere.
+
+**Operators go through well-known interfaces.** Structural interfaces are
+about methods, and `==` on an integer is not one. A small fixed set of
+built-in interfaces (equality, ordering, hashing, the arithmetic operators)
+is satisfied intrinsically by the built-in types and by a user type through
+the corresponding method; operators desugar to those methods. Two are
+derived automatically: a struct whose fields are all equatable is equatable,
+one whose fields are all hashable is hashable. Ordering is never derived,
+because field order is rarely the right order. Arithmetic is never derived.
+
+**Interfaces as values.** An interface is a bound at compile time and a type
+at runtime. As a type parameter bound it is static and monomorphised. As a
+parameter, field, or element type it is dynamic: a counted handle plus a
+method table. The interface value owns its underlying object. Converting a
+counted handle to an interface reuses the handle and allocates nothing;
+converting a plain value boxes it once. A borrowed interface value is a
+borrow plus a table and follows every rule of §2.9.
+
+**Constant parameters, integers only.** A fixed-size array needs its length
+as a parameter or arrays are second-class in generic code, so type
+parameters may also be integer constants. Nothing beyond integers, and no
+computation on them beyond a constant expression. Enough for arrays, fixed
+buffers, and small-vector types; well short of type-level programming.
+
+**Inference.** Type arguments are inferred from the value arguments and from
+the expected type when there is one, so a constructor assigned to an
+annotated variable needs none. When neither suffices they are written. No
+inference across statements.
+
+**Deliberately absent:**
+
+- *Default method bodies in interfaces.* With structural satisfaction a
+  default body makes every type satisfy the interface. Shared behaviour over
+  an interface is a generic free function.
+- *Adding methods to types from other packages.* Structural satisfaction
+  plus package-local methods lets two instantiations of the same generic
+  type disagree on what hashing means; this is why Rust has the orphan rule.
+  The answer is a wrapper type, as in Go. Most likely of these to be
+  revisited once there is code to judge it against, and only with a
+  coherence rule.
+- *Specialisation, variance, higher-kinded types.* Type parameters are
+  invariant, every instantiation is the same code with types substituted,
+  and an interface cannot be parameterised over a type constructor.
 
 ## 4. Numerics
 
@@ -615,7 +683,7 @@ signatures and C-layout types at the boundary.
 ## 11. Open questions
 
 Settled above: memory model, borrow rules, cycles, task stacks, scheduler,
-sharing rules, strong typing, numerics, strings, errors and their
+sharing rules, strong typing, generics, numerics, strings, errors and their
 composition, package model, FFI stance, bootstrap plan.
 
 Still open, roughly in the order they need answering:
@@ -624,8 +692,6 @@ Still open, roughly in the order they need answering:
    time, or a mix.
 2. Task stack size default and whether it is per-spawn configurable.
 3. Which `select` semantics: Go's random fair choice, or priority order.
-4. Generics constraints: structural interface bounds only, or also explicit
-   where-clauses.
-5. Package resolution: how an import path maps to a directory, and whether
+4. Package resolution: how an import path maps to a directory, and whether
    there is a notion of a module root or workspace above packages.
-6. All syntax.
+5. All syntax.
