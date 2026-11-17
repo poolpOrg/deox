@@ -16,16 +16,20 @@ import (
 // Function state
 
 type fnState struct {
-	inst    *fnInst
-	decls   strings.Builder // hoisted declarations
-	body    strings.Builder
-	indent  int
-	scopes  []*scope
-	vars    map[*types.Var]*cvar
-	retType types.Type
-	temps   []*cvar // owned temporaries of the current statement
-	labelN  int
-	varN    int
+	// branchTypes maps a branch result temporary to the type its
+	// branches must produce, so an arm of a concrete type is boxed when
+	// the result is an interface.
+	branchTypes map[string]types.Type
+	inst        *fnInst
+	decls       strings.Builder // hoisted declarations
+	body        strings.Builder
+	indent      int
+	scopes      []*scope
+	vars        map[*types.Var]*cvar
+	retType     types.Type
+	temps       []*cvar // owned temporaries of the current statement
+	labelN      int
+	varN        int
 	// keepTemps is set while emitting an early exit inside an expression.
 	keepTemps bool
 
@@ -554,8 +558,16 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 	g.w("}")
 }
 
+// branchType records the type a branch result temporary must receive.
+func (g *Gen) branchType(res string, t types.Type) {
+	if g.fn.branchTypes == nil {
+		g.fn.branchTypes = map[string]types.Type{}
+	}
+	g.fn.branchTypes[res] = t
+}
+
 // genBranch emits a block; with a result variable its final expression is
-// assigned to it.
+// assigned to it, boxed when the result is an interface.
 func (g *Gen) genBranch(b *ast.Block, result string) {
 	if result == "" {
 		g.genBlockStmts(b.Stmts)
@@ -571,7 +583,7 @@ func (g *Gen) genBranch(b *ast.Block, result string) {
 		g.fn.temps = nil
 		val := g.genExpr(es.X, true)
 		if val != "" {
-			g.w("%s = %s;", result, val)
+			g.w("%s = %s;", result, g.coerce(val, g.typeOf(es.X), g.fn.branchTypes[result]))
 		}
 		g.flushTemps()
 		g.fn.temps = saved
@@ -965,6 +977,34 @@ func (g *Gen) emitThunkCall(inst *fnInst, vals []string, typs []types.Type) {
 // Places
 
 // genPlace returns a C lvalue for an assignable expression.
+// isPlace reports whether e denotes storage that can be read and written
+// in place: a variable, a field of a place, an element of a place. An
+// index or field read of a place then needs no copy of the whole
+// aggregate, and a write through it lands in the original.
+func (g *Gen) isPlace(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.Ident:
+		v, ok := g.info.Uses[x].(*types.Var)
+		return ok && v != nil && (g.fn.vars[v] != nil || g.globals[v] != nil)
+	case *ast.ParenExpr:
+		return g.isPlace(x.X)
+	case *ast.SelectorExpr:
+		sel := g.info.Selections[x]
+		return sel != nil && sel.Kind == checker.SelField && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
+	case *ast.IndexExpr:
+		if _, ok := x.Index[0].(*ast.RangeExpr); ok {
+			return false
+		}
+		if b, ok := types.Underlying(g.typeOf(x.X)).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+			return false
+		}
+		return g.isPlace(x.X)
+	case *ast.UnaryExpr:
+		return x.Op == token.MUL
+	}
+	return false
+}
+
 func (g *Gen) genPlace(e ast.Expr) string {
 	switch x := e.(type) {
 	case *ast.Ident:
@@ -989,21 +1029,25 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			g.unsupported("assigning through this selector")
 			return "0"
 		}
-		base := g.genExpr(x.X, false)
 		if sel.Raw {
-			return fmt.Sprintf("%s->%s", base, sanitize(sel.Field.Name))
+			return fmt.Sprintf("%s->%s", g.genExpr(x.X, false), sanitize(sel.Field.Name))
 		}
 		if sel.Derefs > 0 {
-			return fmt.Sprintf("%s->val.%s", base, sanitize(sel.Field.Name))
+			return fmt.Sprintf("%s->val.%s", g.genExpr(x.X, false), sanitize(sel.Field.Name))
 		}
-		if _, ok := x.X.(*ast.Ident); ok {
+		var base string
+		if g.isPlace(x.X) {
 			base = g.genPlace(x.X)
+		} else {
+			base = g.genExpr(x.X, false)
 		}
 		return fmt.Sprintf("%s.%s", base, sanitize(sel.Field.Name))
 	case *ast.IndexExpr:
-		base := g.genExpr(x.X, false)
-		if _, ok := x.X.(*ast.Ident); ok {
+		var base string
+		if g.isPlace(x.X) {
 			base = g.genPlace(x.X)
+		} else {
+			base = g.genExpr(x.X, false)
 		}
 		idx := g.genExpr(x.Index[0], false)
 		return g.elementAt(g.typeOf(x.X), base, idx)
@@ -1078,6 +1122,7 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 		}
 		res := g.tmp("v")
 		g.w("%s %s;", g.cType(t), res)
+		g.branchType(res, t)
 		g.genIf(x.If, res)
 		return g.resultTemp(res, t, consume)
 	case *ast.BlockExpr:
@@ -1088,6 +1133,7 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 		}
 		res := g.tmp("v")
 		g.w("%s %s;", g.cType(t), res)
+		g.branchType(res, t)
 		g.w("{")
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -1602,9 +1648,16 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 
 func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 	xt := g.typeOf(x.X)
-	base := g.genExpr(x.X, false)
-	bt := g.tmp("b")
-	g.w("%s %s = %s;", g.cType(xt), bt, base)
+	var bt string
+	if g.isPlace(x.X) {
+		// Index the storage itself: no copy of the aggregate, and an
+		// element written through the result is the original.
+		bt = g.genPlace(x.X)
+	} else {
+		base := g.genExpr(x.X, false)
+		bt = g.tmp("b")
+		g.w("%s %s = %s;", g.cType(xt), bt, base)
+	}
 	if r, ok := x.Index[0].(*ast.RangeExpr); ok {
 		lo, hi := "0", ""
 		if r.Lo != nil {
@@ -2216,6 +2269,7 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 	if !isUnit(rt) && !isNever(rt) {
 		res = g.tmp("v")
 		g.w("%s %s;", g.cType(rt), res)
+		g.branchType(res, rt)
 	}
 	for i, arm := range x.Arms {
 		kw := "if"
@@ -2233,7 +2287,7 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 			g.fn.temps = nil
 			val := g.genExpr(arm.Body, true)
 			if res != "" && val != "" {
-				g.w("%s = %s;", res, val)
+				g.w("%s = %s;", res, g.coerce(val, g.typeOf(arm.Body), rt))
 			}
 			g.flushTemps()
 			g.fn.temps = saved

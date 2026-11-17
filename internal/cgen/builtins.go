@@ -68,8 +68,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		ct := g.cType(et)
 		fnT := g.cType(sig.Params[0].Type)
 		tramp := g.uniqueName("ajs_less_" + g.mangle(et))
-		fmt.Fprintf(&g.funcs, "static bool %s(void *ctx, const void *a, const void *b) { %s *f = ctx; return f->fn(f->env, *(const %s *)a, *(const %s *)b); }\n\n", tramp, fnT, ct, ct)
-		body = fmt.Sprintf("aj_sort(self->items, self->len, sizeof(%s), %s, &p_less);\n\t%s", ct, tramp, g.dropLocal(sig.Params[0], "p_less"))
+		sorter := g.uniqueName("ajs_sort_" + g.mangle(et))
+		fmt.Fprintf(&g.funcs, "static bool %s(void *ctx, const %s *a, const %s *b) { %s *f = ctx; return f->fn(f->env, *a, *b); }\n", tramp, ct, ct, fnT)
+		fmt.Fprintf(&g.funcs, "AJ_DEFINE_SORT(%s, %s)\n\n", sorter, ct)
+		body = fmt.Sprintf("%s(self->items, self->len, %s, &p_less);\n\t%s", sorter, tramp, g.dropLocal(sig.Params[0], "p_less"))
 	case "prelude.List.map":
 		rt := g.cType(sig.Result)
 		ut := g.cType(sig.Result.(*types.Named).Args[0])
@@ -223,6 +225,18 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("aj_string v;\n\tif (aj_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 	case "os..exit":
 		body = "fflush(stdout); exit((int)p_code);"
+	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2":
+		body = fmt.Sprintf("return %s(p_x);", fn.Name())
+	case "math..abs":
+		body = "return fabs(p_x);"
+	case "math..pow", "math..fmin", "math..fmax":
+		body = fmt.Sprintf("return %s(p_x, p_y);", fn.Name())
+	case "math..atan2":
+		body = "return atan2(p_y, p_x);"
+	case "math..nan":
+		body = "return NAN;"
+	case "math..inf":
+		body = "return INFINITY;"
 	case "time..now":
 		body = "return aj_now_ns();"
 	case "time..unix_nanos":

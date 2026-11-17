@@ -12,6 +12,7 @@
 #endif
 
 #include <ctype.h>
+#include <math.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -255,9 +256,21 @@ aj_string aj_str_concat(aj_string a, aj_string b);
 static inline aj_offset aj_str_index(aj_string s, aj_string sub) {
 	if (sub.len == 0) return 0;
 	if (sub.len > s.len) return -1;
-	const char *d = aj_str_data(s), *p = aj_str_data(sub);
-	for (aj_size i = 0; i + sub.len <= s.len; i++) {
-		if (d[i] == p[0] && memcmp(d + i, p, sub.len) == 0) return (aj_offset)i;
+	const unsigned char *d = (const unsigned char *)aj_str_data(s), *p = (const unsigned char *)aj_str_data(sub);
+	if (sub.len == 1) {
+		const void *at = memchr(d, p[0], s.len);
+		return at == NULL ? -1 : (aj_offset)((const unsigned char *)at - d);
+	}
+	/* Horspool: skip by the last byte's distance from the end of the
+	 * needle. A byte-at-a-time loop and the C library's memmem both ran
+	 * at about 2 GB/s on long haystacks; this skips most bytes. */
+	aj_size shift[256];
+	for (int i = 0; i < 256; i++) shift[i] = sub.len;
+	for (aj_size i = 0; i + 1 < sub.len; i++) shift[p[i]] = sub.len - 1 - i;
+	aj_size last = sub.len - 1;
+	for (aj_size i = 0; i + sub.len <= s.len;) {
+		if (d[i + last] == p[last] && memcmp(d + i, p, last) == 0) return (aj_offset)i;
+		i += shift[d[i + last]];
 	}
 	return -1;
 }
@@ -305,6 +318,31 @@ typedef struct aj_list_raw {
 void aj_list_grow(aj_list_raw *l, aj_size elem_size);
 
 /* Stable merge sort over fixed-size elements; less decides the order. */
+/* A stable bottom-up merge sort over elements of type T, defined per
+ * element type by the backend so that copies are typed assignments
+ * rather than memcpy calls of a runtime size, which cost more than the
+ * comparisons did. */
+#define AJ_DEFINE_SORT(name, T) \
+static void name(T *a, aj_size n, bool (*less)(void *, const T *, const T *), void *ctx) { \
+	if (n < 2) return; \
+	T *tmp = malloc(n * sizeof(T)); \
+	if (tmp == NULL) aj_panic_cstr("out of memory"); \
+	for (aj_size width = 1; width < n; width *= 2) { \
+		for (aj_size lo = 0; lo < n; lo += 2 * width) { \
+			aj_size mid = lo + width < n ? lo + width : n; \
+			aj_size hi = lo + 2 * width < n ? lo + 2 * width : n; \
+			aj_size i = lo, j = mid, k = lo; \
+			while (i < mid && j < hi) { \
+				if (less(ctx, &a[j], &a[i])) tmp[k++] = a[j++]; else tmp[k++] = a[i++]; \
+			} \
+			while (i < mid) tmp[k++] = a[i++]; \
+			while (j < hi) tmp[k++] = a[j++]; \
+			for (aj_size m = lo; m < hi; m++) a[m] = tmp[m]; \
+		} \
+	} \
+	free(tmp); \
+}
+
 void aj_sort(void *items, aj_size n, aj_size elem_size,
 	bool (*less)(void *ctx, const void *a, const void *b), void *ctx);
 
@@ -328,9 +366,16 @@ extern int aj_exit_code;
 void aj_spawn(void (*fn)(void *), void *ctx);
 void aj_yield(void);
 
-/* The running task's stack limit; generated prologues compare against
- * it and panic cleanly instead of hitting the guard page (SPEC §6.1). */
-extern __thread uintptr_t aj_stack_limit;
+/* Task stacks are a power of two in size and aligned to their size, so
+ * a stack's base is the stack pointer with its low bits cleared. The
+ * prologue check of every generated function therefore reads no
+ * thread-local: a task that moved to another thread while a caller held
+ * a cached thread-local address would compare against the wrong limit.
+ * aj_stack_mask is the stack size minus one, set once at start; the
+ * margin keeps room for the runtime's own frames below the last checked
+ * one (SPEC §6.1). */
+extern uintptr_t aj_stack_mask;
+#define AJ_STACK_MARGIN (64 * 1024)
 __attribute__((noreturn)) void aj_stack_overflow(void);
 
 /* Foreign calls run on the worker thread's own stack, not the task's
@@ -339,7 +384,7 @@ __attribute__((noreturn)) void aj_stack_overflow(void);
  * to the task's stack for the duration; a callback cannot park. */
 void aj_foreign_call(void (*fn)(void *), void *arg);
 void aj_callback_call(void (*fn)(void *), void *arg);
-#define AJ_STACK_CHECK() do { char probe_; if ((uintptr_t)&probe_ < aj_stack_limit) aj_stack_overflow(); } while (0)
+#define AJ_STACK_CHECK() do { char probe_; if (((uintptr_t)&probe_ & aj_stack_mask) < AJ_STACK_MARGIN) aj_stack_overflow(); } while (0)
 /* Parks the task until ns nanoseconds have passed. */
 void aj_sleep_ns(int64_t ns);
 int64_t aj_now_ns(void);  /* monotonic */

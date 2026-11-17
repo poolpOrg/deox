@@ -18,6 +18,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -89,12 +91,14 @@ func build(name, out string, src []byte) {
 	if cc == "" {
 		cc = "cc"
 	}
-	args := []string{"-std=gnu11", "-O2", "-pthread", "-lm", "-Wno-unused", "-Wno-parentheses-equality", "-o", out, filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir}
+	cflags := []string{"-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
+	if flags := os.Getenv("ALJUNA_CFLAGS"); flags != "" {
+		cflags = append(strings.Fields(flags), cflags...)
+	}
+	rtObj := runtimeObject(cc, cflags, dir, h, rt)
+	args := append(append([]string{}, cflags...), "-lm", "-o", out, filepath.Join(dir, "prog.c"), rtObj, "-I", dir)
 	for _, l := range libs {
 		args = append(args, "-l"+l)
-	}
-	if flags := os.Getenv("ALJUNA_CFLAGS"); flags != "" {
-		args = append(strings.Fields(flags), args...)
 	}
 	cmd := exec.Command(cc, args...)
 	cmd.Stdout = os.Stdout
@@ -105,6 +109,51 @@ func build(name, out string, src []byte) {
 		fmt.Fprintf(os.Stderr, "C compilation failed; generated code kept at %s\n", keep)
 		os.Exit(1)
 	}
+}
+
+// runtimeObject returns a compiled runtime, aj.o, from the user's cache,
+// compiling it once per runtime text, compiler and flags. The runtime is
+// the larger half of every build and never changes between two builds
+// with the same toolchain. The cache dir is $ALJUNA_CACHE, else
+// $XDG_CACHE_HOME/aljuna, else ~/.cache/aljuna; with none writable the
+// runtime is compiled in the build directory.
+func runtimeObject(cc string, cflags []string, dir, h, rt string) string {
+	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(cflags, " ") + "\x00" + h + "\x00" + rt))
+	key := hex.EncodeToString(sum[:16])
+	cache := os.Getenv("ALJUNA_CACHE")
+	if cache == "" {
+		if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
+			cache = filepath.Join(x, "aljuna")
+		} else if home, err := os.UserHomeDir(); err == nil {
+			cache = filepath.Join(home, ".cache", "aljuna")
+		}
+	}
+	obj := filepath.Join(dir, "aj.o")
+	cached := ""
+	if cache != "" {
+		if err := os.MkdirAll(filepath.Join(cache, "rt"), 0o755); err == nil {
+			cached = filepath.Join(cache, "rt", key+".o")
+			if _, err := os.Stat(cached); err == nil {
+				return cached
+			}
+		}
+	}
+	args := append(append([]string{}, cflags...), "-c", "-o", obj, filepath.Join(dir, "aj.c"))
+	cmd := exec.Command(cc, args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "compiling the runtime failed")
+		os.Exit(1)
+	}
+	if cached != "" {
+		// Rename into place so a concurrent build never sees a partial file.
+		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
+		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil && os.Rename(tmp, cached) == nil {
+			return cached
+		}
+	}
+	return obj
 }
 
 func stdRoot() string {

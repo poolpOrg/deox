@@ -375,7 +375,6 @@ typedef struct aj_worker {
 	uint32_t head, tail;
 	uint32_t rng;
 	bool spinning; /* counted in aj_sched.spinning */
-	uintptr_t sys_limit; /* the thread's own stack limit, for foreign calls */
 	/* A few stacks of finished tasks, reused without the global lock. */
 	void *stacks[16];
 	int nstacks;
@@ -391,8 +390,7 @@ static __attribute__((noinline)) aj_worker *aj_worker_now(void) {
 	return aj_cur_worker;
 }
 
-/* The running task's stack limit, read by generated prologues. */
-__thread uintptr_t aj_stack_limit;
+uintptr_t aj_stack_mask;
 
 static struct {
 	pthread_mutex_t mu;
@@ -579,25 +577,26 @@ static aj_task *aj_next_task(aj_worker *w) {
 	}
 }
 
-/* Stacks come from slabs of AJ_STACK_SLAB stacks in one mapping, with
- * no guard pages (SPEC §6.1): overflow is caught by the prologue check
- * generated into every function, against a limit AJ_STACK_MARGIN above
- * the stack's base so that the runtime's own frames below the last
- * checked one still fit. Linux caps a process at about 65k mappings;
- * guard pages would split each slab into 2*AJ_STACK_SLAB of them. */
+/* Stacks come from slabs of AJ_STACK_SLAB stacks in one mapping, each
+ * aligned to the stack size, with no guard pages (SPEC §6.1): overflow
+ * is caught by the prologue check generated into every function, which
+ * finds the stack's base by masking the stack pointer. Linux caps a
+ * process at about 65k mappings; guard pages would split each slab into
+ * 2*AJ_STACK_SLAB of them. */
 #define AJ_STACK_SLAB 32
-#define AJ_STACK_MARGIN (64 * 1024)
 
 static void *aj_stack_alloc(aj_size size) {
 	aj_worker *w = aj_cur_worker;
 	if (w != NULL && w->nstacks > 0) return w->stacks[--w->nstacks];
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.nfree == 0) {
-		char *m = mmap(NULL, size * AJ_STACK_SLAB, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		/* One stack of slack so the first can be aligned to the size. */
+		char *m = mmap(NULL, size * (AJ_STACK_SLAB + 1), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 		if (m == MAP_FAILED) {
 			pthread_mutex_unlock(&aj_sched.mu);
 			aj_panic_cstr("cannot allocate a task stack");
 		}
+		m = (char *)(((uintptr_t)m + size - 1) & ~(uintptr_t)(size - 1));
 		if (aj_sched.cfree < AJ_STACK_SLAB) {
 			aj_sched.cfree = AJ_STACK_SLAB;
 			aj_sched.free_stacks = realloc(aj_sched.free_stacks, sizeof(void *) * (aj_size)aj_sched.cfree);
@@ -698,23 +697,6 @@ void aj_spawn(void (*fn)(void *), void *ctx) {
  * switching functions themselves plus the ABI's red zone. */
 #define AJ_SWITCH_GAP 1024
 
-static uintptr_t aj_thread_stack_lo(void) {
-#if defined(__APPLE__)
-	pthread_t self = pthread_self();
-	return (uintptr_t)pthread_get_stackaddr_np(self) - pthread_get_stacksize_np(self);
-#elif defined(__linux__)
-	pthread_attr_t attr;
-	void *addr;
-	size_t size;
-	if (pthread_getattr_np(pthread_self(), &attr) != 0) return 0;
-	pthread_attr_getstack(&attr, &addr, &size);
-	pthread_attr_destroy(&attr);
-	return (uintptr_t)addr;
-#else
-	return 0; /* no check on the system stack */
-#endif
-}
-
 /* The system stack is the worker thread's own: below the scheduler loop
  * suspended in aj_ctx_switch, or below the innermost callback when one is
  * in progress. */
@@ -727,12 +709,10 @@ void aj_foreign_call(void (*fn)(void *), void *arg) {
 	}
 	char here;
 	uintptr_t base = t->callback > 0 ? t->sys_sp : AJ_CTX_SP(&w->ctx);
-	uintptr_t saved_sp = t->task_sp, saved_limit = aj_stack_limit;
+	uintptr_t saved_sp = t->task_sp;
 	t->task_sp = (uintptr_t)&here;
 	t->foreign++;
-	aj_stack_limit = w->sys_limit;
 	aj_call_on_stack((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
-	aj_stack_limit = saved_limit;
 	t->foreign--;
 	t->task_sp = saved_sp;
 }
@@ -740,18 +720,32 @@ void aj_foreign_call(void (*fn)(void *), void *arg) {
 void aj_callback_call(void (*fn)(void *), void *arg) {
 	aj_worker *w = aj_worker_now();
 	aj_task *t = w == NULL ? NULL : w->current;
-	if (t == NULL || t->foreign == 0) {
+	if (t == NULL) {
+		/* A thread of C's own, outside any task. Generated code needs an
+		 * aligned task-sized stack for its prologue checks, so the thread
+		 * borrows one, kept for its next callback. */
+		static __thread void *stack;
+		static __thread int depth;
+		if (depth > 0) {
+			fn(arg);
+			return;
+		}
+		if (stack == NULL) stack = aj_stack_alloc(aj_sched.stack_size);
+		depth++;
+		aj_call_on_stack((char *)stack + aj_sched.stack_size - 16, fn, arg);
+		depth--;
+		return;
+	}
+	if (t->foreign == 0) {
 		/* Not called from C after all: already on the task's stack. */
 		fn(arg);
 		return;
 	}
 	char here;
-	uintptr_t saved_sp = t->sys_sp, saved_limit = aj_stack_limit;
+	uintptr_t saved_sp = t->sys_sp;
 	t->sys_sp = (uintptr_t)&here;
 	t->callback++;
-	aj_stack_limit = (uintptr_t)t->stack + AJ_STACK_MARGIN;
 	aj_call_on_stack((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
-	aj_stack_limit = saved_limit;
 	t->callback--;
 	t->sys_sp = saved_sp;
 }
@@ -785,7 +779,6 @@ static void aj_schedule(void) {
 		aj_task *t = aj_next_task(w);
 		w->current = t;
 		t->state = AJ_RUNNING;
-		aj_stack_limit = (uintptr_t)t->stack + AJ_STACK_MARGIN;
 		aj_ctx_switch(&w->ctx, &t->ctx);
 		w->current = NULL;
 		int state = t->state;
@@ -819,18 +812,22 @@ static void aj_schedule(void) {
 
 static void *aj_worker_main(void *p) {
 	aj_cur_worker = p;
-	aj_cur_worker->sys_limit = aj_thread_stack_lo() + AJ_STACK_MARGIN;
 	aj_schedule();
 	return NULL;
 }
 
 void aj_run(void (*fn)(void *), void *arg) {
+	/* A power of two, at least twice the check margin: ALJUNA_STACK
+	 * rounds up. */
 	aj_sched.stack_size = 256 * 1024;
 	const char *env = getenv("ALJUNA_STACK");
 	if (env != NULL) {
 		long v = atol(env);
-		if (v >= 2 * AJ_STACK_MARGIN) aj_sched.stack_size = (aj_size)v;
+		aj_size size = 2 * AJ_STACK_MARGIN;
+		while ((long)size < v) size *= 2;
+		aj_sched.stack_size = size;
 	}
+	aj_stack_mask = aj_sched.stack_size - 1;
 	int n = (int)sysconf(_SC_NPROCESSORS_ONLN);
 	env = getenv("ALJUNA_WORKERS");
 	if (env != NULL) {
@@ -865,7 +862,6 @@ void aj_run(void (*fn)(void *), void *arg) {
 		pthread_attr_destroy(&attr);
 	}
 	aj_cur_worker = aj_sched.workers[0];
-	aj_cur_worker->sys_limit = aj_thread_stack_lo() + AJ_STACK_MARGIN;
 	aj_schedule();
 	abort();
 }
@@ -1501,6 +1497,12 @@ aj_size aj_live_boxes;
 
 void aj_box_dead(aj_hdr *h) {
 	__atomic_fetch_sub(&aj_live_boxes, 1, __ATOMIC_RELAXED);
+	if (!(h->flags & (AJ_SHARED | AJ_BUFFERED)) && h->weak == 0) {
+		/* Owned by this task and never weakly referenced: nobody else
+		 * can be looking at the header, so no atomics on the way out. */
+		free(h);
+		return;
+	}
 	__atomic_fetch_or(&h->flags, AJ_DEAD, __ATOMIC_SEQ_CST);
 	if (__atomic_load_n(&h->weak, __ATOMIC_SEQ_CST) == 0 && !(h->flags & AJ_BUFFERED)) free(h);
 }
