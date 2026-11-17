@@ -121,6 +121,11 @@ func TestPrograms(t *testing.T) {
 		dir      string // where the file lives; default ../checker/testdata/ok
 	}{
 		{
+			file:    "lisp.aj",
+			dir:     "../../examples",
+			wantOut: "3628800\n5\n(1 4 9 16)\n6765\nerror: car of an empty list\nerror: unbound symbol undefined\n",
+		},
+		{
 			file:    "callbacks.aj",
 			dir:     "../../examples",
 			wantOut: "1 3 5 7 9 true -1\n",

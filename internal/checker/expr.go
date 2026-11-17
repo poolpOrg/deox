@@ -386,6 +386,9 @@ func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
 	op.expr = e
 	if op.mode == value && op.typ != nil {
 		c.info.Types[e] = op.typ
+		if op.borrowed {
+			c.info.Borrowed[e] = true
+		}
 	} else if op.mode == novalue {
 		c.info.Types[e] = types.Unit
 	}
@@ -2060,9 +2063,17 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 // joinValues unifies the types of two branches of a value expression.
 func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *operand {
 	if want != nil {
+		c.fixOpen(a, want)
+		c.fixOpen(b, want)
 		ta := c.assignTo(a, want, "branch", a.pos)
 		c.assignTo(b, want, "branch", b.pos)
 		return &operand{mode: value, typ: ta, pos: pos, borrowed: a.borrowed || b.borrowed}
+	}
+	if a.mode == value && b.mode == value {
+		// A bare variant such as None takes its arguments from the other
+		// branch.
+		c.fixOpen(a, b.typ)
+		c.fixOpen(b, a.typ)
 	}
 	switch {
 	case a.mode == value && b.mode == value:

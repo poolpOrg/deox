@@ -42,6 +42,9 @@ type Info struct {
 	Tests []*types.Func
 	// FuncRefs records a function name used as a C function pointer.
 	FuncRefs map[ast.Expr]*types.Func
+	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
+	// the generator never takes ownership of or drops them.
+	Borrowed map[ast.Expr]bool
 }
 
 // DeclInfo is one top-level declaration with its file.
@@ -176,5 +179,6 @@ func newInfo() *Info {
 		Decls:       map[*types.Package][]*DeclInfo{},
 		StructLits:  map[*ast.StructLit]*types.Named{},
 		FuncRefs:    map[ast.Expr]*types.Func{},
+		Borrowed:    map[ast.Expr]bool{},
 	}
 }

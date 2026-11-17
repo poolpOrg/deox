@@ -54,6 +54,7 @@ type cvar struct {
 	ptr        bool   // an inout parameter: accessed through *name
 	inFrame    bool   // lives in the frame struct as f_.name
 	structural bool   // the receiver of its own drop method: drop fields only
+	cond       string // a temporary dropped only when this flag is set
 }
 
 type scope struct {
@@ -211,6 +212,10 @@ func (g *Gen) flushTemps() { g.dropTemps(true) }
 func (g *Gen) dropTemps(clear bool) {
 	for i := len(g.fn.temps) - 1; i >= 0; i-- {
 		cv := g.fn.temps[i]
+		if cv.cond != "" {
+			g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
+			continue
+		}
 		g.w("%s", g.dropStmt(cv.typ, cv.name))
 	}
 	if clear {
@@ -1866,7 +1871,7 @@ func (g *Gen) zeroValue(t types.Type) string {
 
 func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	xt := g.typeOf(x.X).(*types.Named)
-	val := g.genExpr(x.X, true)
+	val := g.genExpr(x.X, !g.info.Borrowed[x.X])
 	tmp := g.tmp("q")
 	g.w("%s %s = %s;", g.cType(xt), tmp, val)
 	rt := g.fn.retType.(*types.Named)
@@ -1901,10 +1906,14 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	g.fn.indent--
 	g.w("}")
 	inner := g.subst(xt.Args[0])
+	payload := tmp + ".u.Ok._0"
 	if isOption {
-		return g.resultTemp(tmp+".u.Some._0", inner, consume)
+		payload = tmp + ".u.Some._0"
 	}
-	return g.resultTemp(tmp+".u.Ok._0", inner, consume)
+	if g.info.Borrowed[x] {
+		return payload
+	}
+	return g.resultTemp(payload, inner, consume)
 }
 
 // boxInto builds an interface value from a concrete value.
@@ -1971,7 +1980,8 @@ func prefixComma(parts []string) string {
 func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	xt := g.typeOf(x.X).(*types.Named)
 	inner := g.subst(xt.Args[0])
-	val := g.genExpr(x.X, true)
+	borrowed := g.info.Borrowed[x.X]
+	val := g.genExpr(x.X, !borrowed)
 	tmp := g.tmp("q")
 	g.w("%s %s = %s;", g.cType(xt), tmp, val)
 	res := g.tmp("v")
@@ -1980,8 +1990,19 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	if xt.Origin() == g.optionType {
 		payload = tmp + ".u.Some._0"
 	}
+	// With a borrowed operand the payload is a borrow, but a fallback
+	// value is owned; it is dropped at statement end only when it was
+	// the path taken and the caller did not consume it.
+	fbFlag := ""
+	if borrowed && !isTrivial(inner) {
+		fbFlag = g.tmp("fb")
+		g.w("bool %s = 0;", fbFlag)
+	}
 	g.w("if (%s.tag == 0) { %s = %s; } else {", tmp, res, payload)
 	g.fn.indent++
+	if fbFlag != "" {
+		g.w("%s = 1;", fbFlag)
+	}
 	// The error payload, if any, is dropped on the fallback path.
 	if xt.Origin() == g.resultType {
 		if d := g.dropStmt(g.subst(xt.Args[1]), tmp+".u.Err._0"); d != "" {
@@ -2003,6 +2024,12 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	}
 	g.fn.indent--
 	g.w("}")
+	if borrowed {
+		if fbFlag != "" && !consume {
+			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, owned: true, cond: fbFlag})
+		}
+		return res
+	}
 	return g.resultTemp(res, inner, consume)
 }
 
@@ -2014,7 +2041,7 @@ func (g *Gen) matchSubject(e ast.Expr) (string, bool) {
 	switch e.(type) {
 	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.ParenExpr:
 	default:
-		owned = !isTrivial(t)
+		owned = !isTrivial(t) && !g.info.Borrowed[e]
 	}
 	val := g.genExpr(e, owned)
 	tmp := g.tmp("m")

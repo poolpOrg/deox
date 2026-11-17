@@ -939,11 +939,19 @@ signatures and C-layout types at the boundary.
 
 ## 11. Open questions
 
-Every inner-workings question raised so far is settled. Two real programs,
-the word counter and the HTTP server in `examples/`, have been written
-against the implementation; the server needed nothing from the language
-beyond three string functions, and found one code generation bug (a
-temporary leaked past a `?` that succeeded). Two things remain:
+Every inner-workings question raised so far is settled. Three real
+programs, the word counter, the HTTP server, and the Lisp interpreter in
+`examples/`, have been written against the implementation. The server
+needed three string functions and found a temporary leaked past a `?`
+that succeeded. The interpreter found two syntax frictions, now removed
+(`return` as an expression in a match arm, and `else` at the start of a
+line), two checker gaps (a match whose arms all return, and a bare `None`
+against the other branch's type), a layout bug (a box defined before the
+type it holds by value was complete), and one memory-safety bug: the
+generator took ownership of a borrowed `Option` matched or unwrapped
+with `or`, dropping what the list still owned. Expressions that are
+borrows are now recorded by the checker for the generator. Two things
+remain:
 
 1. **Syntax**, drafted in SYNTAX.md with its own open list.
 2. **Flagged for revisiting once there is code to judge against:** methods

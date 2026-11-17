@@ -50,6 +50,11 @@ type Gen struct {
 	typeDone   map[string]bool
 	typeActive map[string]bool
 	helpers    map[string]string // "drop:"+key -> function name (emitted)
+	// Definitions that may only be written once no type is being defined:
+	// what a pointer-only use of a type needs after its forward
+	// declaration, so by-value recursion through a pointer lays out.
+	pending   []func()
+	typeDepth int
 
 	fnInsts map[string]*fnInst
 	fnQueue []*fnInst
@@ -362,7 +367,7 @@ func (g *Gen) cType(t types.Type) string {
 		if n, ok := x.Elem.(*types.Named); ok && n.Obj.Name() == "c_void" && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "ffi" {
 			return "void *"
 		}
-		return g.cType(x.Elem) + " *"
+		return g.cTypeRef(x.Elem) + " *"
 	case *types.TypeParam:
 		g.errorf("internal: unsubstituted type parameter %s", x.Name)
 		return "void"
@@ -402,9 +407,50 @@ func (g *Gen) ensureType(t types.Type) string {
 	return name
 }
 
+// flushPending writes queued definitions once no type is being defined.
+func (g *Gen) flushPending() {
+	for g.typeDepth == 0 && len(g.pending) > 0 {
+		f := g.pending[0]
+		g.pending = g.pending[1:]
+		f()
+	}
+}
+
+// cTypeRef returns the C name of t for a pointer-only use: the forward
+// declaration is enough now and the definition is queued.
+func (g *Gen) cTypeRef(t types.Type) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return g.cType(t)
+	}
+	if _, isBasic := n.Underlying().(*types.Basic); isBasic {
+		return g.cType(t)
+	}
+	key := g.typeKey(t)
+	if name, ok := g.typeNames[key]; ok {
+		return name
+	}
+	name := g.uniqueName("ajt_" + g.mangle(t))
+	g.typeNames[key] = name
+	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
+	g.pending = append(g.pending, func() {
+		if !g.typeDone[key] && !g.typeActive[key] {
+			g.defineType(t, key, name)
+		}
+	})
+	g.flushPending()
+	return name
+}
+
 func (g *Gen) defineType(t types.Type, key, name string) {
 	g.typeActive[key] = true
-	defer func() { g.typeActive[key] = false; g.typeDone[key] = true }()
+	g.typeDepth++
+	defer func() {
+		g.typeActive[key] = false
+		g.typeDone[key] = true
+		g.typeDepth--
+		g.flushPending()
+	}()
 	var sb strings.Builder
 	switch x := t.(type) {
 	case *types.Tuple:
@@ -509,12 +555,16 @@ func fieldName(f *types.Field, i int) string {
 func (g *Gen) opaqueDef(n *types.Named, name string) string {
 	switch n.Obj.Name() {
 	case "List":
-		return fmt.Sprintf("struct %s { %s *items; aj_size len; aj_size cap; };\n", name, g.cType(n.Args[0]))
+		return fmt.Sprintf("struct %s { %s *items; aj_size len; aj_size cap; };\n", name, g.cTypeRef(n.Args[0]))
 	case "Map":
-		// Open addressing with linear probing; cap is a power of two.
+		// Open addressing with linear probing; cap is a power of two. The
+		// entry holds the key and value by value, so it is defined later.
 		ent := name + "_ent"
-		return fmt.Sprintf("typedef struct %s { uint8_t used; %s key; %s val; } %s;\nstruct %s { %s *ents; aj_size len; aj_size cap; };\n",
-			ent, g.cType(n.Args[0]), g.cType(n.Args[1]), ent, name, ent)
+		k, v := n.Args[0], n.Args[1]
+		g.pending = append(g.pending, func() {
+			fmt.Fprintf(&g.typeDefs, "struct %s { uint8_t used; %s key; %s val; };\n", ent, g.cType(k), g.cType(v))
+		})
+		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *ents; aj_size len; aj_size cap; };\n", ent, ent, name, ent)
 	case "strbuf":
 		return fmt.Sprintf("struct %s { aj_sb sb; };\n", name)
 	case "File", "Listener", "Conn":
@@ -539,12 +589,17 @@ func (g *Gen) boxName(elem types.Type) string {
 	name := g.uniqueName("ajt_box_" + g.mangle(elem))
 	g.typeNames[key] = name
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
-	if types.CanCycle(elem) {
-		// A cycle candidate: the descriptor follows the header (aj_cbox).
-		fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; const aj_box_desc *desc; %s val; };\n", name, g.cType(elem))
-	} else {
-		fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; %s val; };\n", name, g.cType(elem))
-	}
+	// The box holds its value by value, so its definition waits until no
+	// type is mid-definition; handles only need the forward declaration.
+	g.pending = append(g.pending, func() {
+		if types.CanCycle(elem) {
+			// A cycle candidate: the descriptor follows the header (aj_cbox).
+			fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; const aj_box_desc *desc; %s val; };\n", name, g.cType(elem))
+		} else {
+			fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; %s val; };\n", name, g.cType(elem))
+		}
+	})
+	g.flushPending()
 	return name
 }
 

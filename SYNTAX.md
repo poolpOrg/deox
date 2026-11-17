@@ -214,7 +214,9 @@ match code {
 ```
 
 Blocks are expressions where it matters: `match` arms, `if` used as a
-value. `return` is explicit everywhere else. Bindings in `match`, `if let`,
+value. `return` is explicit everywhere else. `return`, `break`, and
+`continue` are also expressions of type `never`, so a match arm or an `or`
+fallback can be `None => return Err(e)`. An `else` may begin a line. Bindings in `match`, `if let`,
 and `while let` borrow from the matched variable; only a temporary subject
 yields owned payloads (SPEC §2.9).
 

@@ -12,7 +12,7 @@ const stdRoot = "../../std"
 
 func TestOK(t *testing.T) {
 	files, _ := filepath.Glob("testdata/ok/*.aj")
-	for _, ex := range []string{"wordcount.aj", "http.aj", "ffi.aj", "callbacks.aj", "hello/hello.aj"} {
+	for _, ex := range []string{"wordcount.aj", "http.aj", "ffi.aj", "callbacks.aj", "lisp.aj", "hello/hello.aj"} {
 		files = append(files, filepath.Join("../../examples", ex))
 	}
 	if len(files) == 0 {

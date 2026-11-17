@@ -769,6 +769,10 @@ func (p *Parser) parseIf() *ast.IfStmt {
 	}
 	s.Cond = p.parseHeaderExpr()
 	s.Then = p.parseBlock()
+	// An else may start the next line.
+	if p.is(token.NEWLINE) && p.peek(1).Kind == token.ELSE {
+		p.next()
+	}
 	if p.got(token.ELSE) {
 		if p.is(token.IF) {
 			s.Else = p.parseIf()
@@ -924,7 +928,8 @@ func (p *Parser) startsExpr() bool {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.FSTRING,
 		token.RUNE, token.TRUE, token.FALSE, token.NIL, token.LPAREN, token.LBRACK,
 		token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.LARROW,
-		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK:
+		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK,
+		token.RETURN, token.BREAK, token.CONTINUE:
 		return true
 	}
 	return false
@@ -1127,6 +1132,9 @@ func (p *Parser) parsePrimary() ast.Expr {
 		return p.parseMatch()
 	case token.LBRACE:
 		return &ast.BlockExpr{Block: p.parseBlock()}
+	case token.RETURN, token.BREAK, token.CONTINUE:
+		// Control flow as an expression of type never, as in a match arm.
+		return p.parseOrFallback()
 	case token.CHAN:
 		p.next()
 		c := &ast.ChanExpr{At: pos, Elem: p.parseType()}

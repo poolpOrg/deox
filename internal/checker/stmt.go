@@ -917,6 +917,22 @@ func (c *Checker) selectStmt(s *ast.SelectStmt) {
 // ---------------------------------------------------------------------------
 // Termination
 
+// armTerminates reports whether a match arm's body never falls through:
+// a terminating block, a control expression, or a panic.
+func (c *Checker) armTerminates(body ast.Expr) bool {
+	switch b := body.(type) {
+	case *ast.BlockExpr:
+		return c.terminates(b.Block)
+	case *ast.ControlExpr:
+		return true
+	case *ast.CallExpr:
+		if id, ok := b.Fun.(*ast.Ident); ok && id.Name == "panic" {
+			return true
+		}
+	}
+	return false
+}
+
 // terminates reports whether control cannot fall out of the block.
 func (c *Checker) terminates(b *ast.Block) bool {
 	if len(b.Stmts) == 0 {
@@ -950,13 +966,7 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 			}
 		case *ast.MatchExpr:
 			for _, arm := range x.Arms {
-				be, ok := arm.Body.(*ast.BlockExpr)
-				if !ok || !c.terminates(be.Block) {
-					if ce, ok := arm.Body.(*ast.CallExpr); ok {
-						if id, ok := ce.Fun.(*ast.Ident); ok && id.Name == "panic" {
-							continue
-						}
-					}
+				if !c.armTerminates(arm.Body) {
 					return false
 				}
 			}

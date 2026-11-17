@@ -9,8 +9,10 @@ cleanup, no tracing garbage collector.
 - `SYNTAX.md` — how the semantics are spelled, with a complete example.
 - `examples/` — `hello`, the word counter, `http.aj` (an HTTP server with
   its own client: a task per connection, a hit counter kept by an actor
-  task behind channels), `ffi.aj` (libc and libm through the C FFI), and
-  `callbacks.aj` (`qsort` calling back into a comparator written here).
+  task behind channels), `ffi.aj` (libc and libm through the C FFI),
+  `callbacks.aj` (`qsort` calling back into a comparator written here),
+  and `lisp.aj` (a small Lisp interpreter: recursive values, shared
+  environments, closures, and the cycles they make).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`.
