@@ -75,6 +75,7 @@ Four costs, each measured before and after:
 | every `aljuna build` | 0.23–0.42 s | 0.08–0.10 s | the runtime is compiled once per toolchain into `~/.cache/aljuna` |
 | freeing an unshared box | 3 atomics | none | the fast path checks the flags and the weak count with plain loads |
 | wordcount (after this report) | 59.6 ms | 44.5 ms | field ends found a word at a time; no copy or drop of a discarded element |
+| 2M `buf.push(f"{i},")` (after this report) | 144 ms | 27 ms | formatted straight into the receiver; decimal conversion by hand |
 
 And one gap: there was no square root. `std/math` now wraps libm.
 
@@ -107,12 +108,14 @@ And one gap: there was no square root. `std/math` now wraps libm.
    scan to 1.35× C (44.5 ms, done after this report). What remains is
    inherent to stopping per field; a bulk `count()` would be
    branchless, and nothing else will be.
-3. **String formatting into a buffer allocates twice.** `buf.push(f"{i},")`
-   builds a temporary strbuf, turns it into a counted string, pushes it,
-   and frees it: 144 ms for 2M pieces, where Rust's `write!` into the
-   buffer is about 40. Formatting straight into the target when an
-   f-string is the argument of `push` is a backend change local to one
-   call shape.
+3. **String formatting into a buffer allocated twice.** `buf.push(f"{i},")`
+   built a temporary strbuf, turned it into a counted string, pushed it,
+   and freed it: 144 ms for 2M pieces, where Rust's `write!` into the
+   buffer is about 40. Done after this report: an f-string that is the
+   argument of `push` is formatted straight into the receiver's buffer
+   (83 ms), and integers are converted to decimal by hand instead of
+   through `snprintf`, which parses a format and consults the locale
+   per call (27 ms).
 4. **Substring search is scalar.** Horspool runs at 4 GB/s here; Rust's
    two-way search with SIMD prefilters is at 15. A vectorised first-byte
    or pair scan in `aj_str_index` is the remaining step; `to_upper` at

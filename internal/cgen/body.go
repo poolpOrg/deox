@@ -1432,6 +1432,13 @@ func unescape(s string) string {
 func (g *Gen) genFString(x *ast.FString, consume bool) string {
 	sb := g.tmp("sb")
 	g.w("aj_sb %s = aj_sb_new();", sb)
+	g.genFStringInto(x, sb)
+	return g.ownedTemp(types.Typ[types.String], fmt.Sprintf("aj_sb_into_string(&%s)", sb), consume)
+}
+
+// genFStringInto appends the pieces of an f-string to the aj_sb at sb,
+// an lvalue.
+func (g *Gen) genFStringInto(x *ast.FString, sb string) {
 	for _, part := range x.Parts {
 		if part.X == nil {
 			g.w("aj_sb_push_str(&%s, %s);", sb, g.stringLit(unescape(part.Text)))
@@ -1445,7 +1452,6 @@ func (g *Gen) genFString(x *ast.FString, consume bool) string {
 		}
 		g.pushFormatted(sb, t, val)
 	}
-	return g.ownedTemp(types.Typ[types.String], fmt.Sprintf("aj_sb_into_string(&%s)", sb), consume)
 }
 
 // pushWithSpec formats a value with an f-string spec such as 08x or .3f.
@@ -1869,6 +1875,15 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			return call
 		}
 		return g.ownedTemp(sig.Result, call, consume)
+	}
+	// buf.push(f"...") formats straight into buf: no temporary buffer,
+	// no counted string built, pushed and freed per call.
+	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
+		ci.Fn.Pkg.Name == "prelude" && ci.Fn.Recv.Obj.Name() == "strbuf" && ci.Fn.Name() == "push" && ci.Derefs == 0 {
+		if fs, ok := ci.Args[0].(*ast.FString); ok {
+			g.genFStringInto(fs, g.genPlace(ci.Recv)+".sb")
+			return ""
+		}
 	}
 	// Function or method.
 	var inst *fnInst

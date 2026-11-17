@@ -118,16 +118,27 @@ void aj_sb_push_bytes(aj_sb *sb, const char *data, aj_size len) {
 	sb->len += len;
 }
 
-void aj_sb_push_int(aj_sb *sb, aj_int v) {
-	char tmp[32];
-	int n = snprintf(tmp, sizeof tmp, "%" PRId64, v);
-	aj_sb_push_bytes(sb, tmp, (aj_size)n);
+/* Decimal conversion by hand: snprintf parses its format and goes
+ * through the locale for every call, several times the cost of the
+ * digits themselves. */
+void aj_sb_push_uint(aj_sb *sb, aj_uint v) {
+	char tmp[20];
+	int i = sizeof tmp;
+	do {
+		tmp[--i] = (char)('0' + v % 10);
+		v /= 10;
+	} while (v != 0);
+	aj_sb_push_bytes(sb, tmp + i, (aj_size)(sizeof tmp - (aj_size)i));
 }
 
-void aj_sb_push_uint(aj_sb *sb, aj_uint v) {
-	char tmp[32];
-	int n = snprintf(tmp, sizeof tmp, "%" PRIu64, v);
-	aj_sb_push_bytes(sb, tmp, (aj_size)n);
+void aj_sb_push_int(aj_sb *sb, aj_int v) {
+	if (v < 0) {
+		aj_sb_push_bytes(sb, "-", 1);
+		/* Negating INT64_MIN overflows; its magnitude as unsigned is fine. */
+		aj_sb_push_uint(sb, (aj_uint)0 - (aj_uint)v);
+		return;
+	}
+	aj_sb_push_uint(sb, (aj_uint)v);
 }
 
 void aj_sb_push_f64(aj_sb *sb, aj_f64 v) {
