@@ -76,6 +76,9 @@ Four costs, each measured before and after:
 | freeing an unshared box | 3 atomics | none | the fast path checks the flags and the weak count with plain loads |
 | wordcount (after this report) | 59.6 ms | 44.5 ms | field ends found a word at a time; no copy or drop of a discarded element |
 | 2M `buf.push(f"{i},")` (after this report) | 144 ms | 27 ms | formatted straight into the receiver; decimal conversion by hand |
+| 100 searches in 15 MB (after this report) | 403 ms | 225 ms | sixteen positions tested at once for the first and last needle byte |
+| strings benchmark (after this report) | 868 ms | 274 ms | the three rows above together; Rust is at 240, C with `strstr` at 817 |
+| `to_upper` of 15 MB (after this report) | 46 ms | 1 ms | sixteen bytes per step, no `toupper` call |
 
 And one gap: there was no square root. `std/math` now wraps libm.
 
@@ -116,10 +119,14 @@ And one gap: there was no square root. `std/math` now wraps libm.
    (83 ms), and integers are converted to decimal by hand instead of
    through `snprintf`, which parses a format and consults the locale
    per call (27 ms).
-4. **Substring search is scalar.** Horspool runs at 4 GB/s here; Rust's
-   two-way search with SIMD prefilters is at 15. A vectorised first-byte
-   or pair scan in `aj_str_index` is the remaining step; `to_upper` at
-   46 ms for 15 MB (a `toupper` call per byte) wants the same treatment.
+4. **Substring search was scalar.** Horspool ran at 4 GB/s here; Rust's
+   two-way search with SIMD prefilters is at 15. Done after this
+   report: the search tests sixteen positions at once for the needle's
+   first and last byte (NEON on arm64, SSE2 on x86-64) and compares
+   only where both match, 403 ms to 225 for the hundred searches; ASCII
+   case mapping does sixteen bytes per step, 46 ms to 1. The remaining
+   gap to Rust is its rarer-byte choice for the prefilter, which matters
+   for needles whose first and last bytes are common.
 5. **A task costs a page.** The storm's 100k tasks peak at 1.6 GB of
    resident memory because each fixed 256 KiB stack touches at least one
    16 KiB page on Apple Silicon (4 KiB on Linux); Go's goroutines start

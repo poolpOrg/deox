@@ -39,3 +39,32 @@
     }
     return Ok(())
 }
+
+// The position of sub in s as an int, -1 when absent.
+fn at(s: string, sub: string) -> int {
+    return match index(s, sub) {
+        Some(i) => int(i)
+        None    => -1
+    }
+}
+
+@test fn search_across_blocks() {
+    // Needles and matches placed around the sixteen-byte block boundary
+    // of the vectorised search, and a needle longer than a block.
+    let s = "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz"
+    assert(at(s, "a") == 0, "first byte")
+    assert(at(s, "9") == 35, "single byte in the second block")
+    assert(at(s, "op") == 14, "pair inside a block")
+    assert(at(s, "pq") == 15, "pair across the boundary")
+    assert(at(s, "9abc") == 35, "across the second boundary")
+    assert(at(s, "uvwxyz0") == 20, "spanning a boundary")
+    assert(at(s, "klmnopqrstuvwxyz0123456789abcdef") == 10, "longer than a block")
+    assert(at(s, "yz") == 24, "first of two occurrences")
+    assert(at(s, "zz") == -1, "absent with a present first and last byte")
+    assert(at(s, "0123456789abcdefghijklmnopqrstuvwxyzz") == -1, "absent and long")
+    assert(at(s, s) == 0, "the whole string")
+    assert(contains(s, "6789abcdefghijklmnopqrstuvwxyz"), "tail match")
+    assert(at("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "aab") == 32, "repeated first byte")
+    assert(to_upper("hello, w\u{f6}rld! abcdefghijklmnopqrstuvwxyz{") == "HELLO, W\u{f6}RLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ{", "upper leaves non-ascii alone")
+    assert(to_lower("HELLO, W\u{d6}RLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ@[") == "hello, w\u{d6}rld! abcdefghijklmnopqrstuvwxyz@[", "lower leaves non-ascii alone")
+}

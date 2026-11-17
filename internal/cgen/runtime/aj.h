@@ -253,27 +253,93 @@ static inline aj_u8 aj_str_at(aj_string s, aj_size i) {
 }
 aj_string aj_str_concat(aj_string a, aj_string b);
 /* Byte offset of sub in s, or -1. */
+/* Sixteen bytes at a time: NEON on arm64, SSE2 on x86-64 (both are
+ * baseline), a scalar loop elsewhere. aj_vec_eq_mask returns a bit per
+ * lane where the block equals the byte: on x86 one bit per lane, on
+ * arm64 four bits per lane (a narrowing shift of the comparison), which
+ * AJ_VEC_LANE_SHIFT accounts for. */
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#define AJ_VEC 1
+#define AJ_VEC_LANE_SHIFT 2
+#define AJ_VEC_LANE_BITS 0xFull
+typedef uint8x16_t aj_vec;
+static inline aj_vec aj_vec_load(const unsigned char *p) { return vld1q_u8(p); }
+static inline aj_vec aj_vec_splat(unsigned char c) { return vdupq_n_u8(c); }
+static inline uint64_t aj_vec_mask(aj_vec eq) {
+	return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)), 0);
+}
+static inline uint64_t aj_vec_eq_mask(aj_vec a, aj_vec b) { return aj_vec_mask(vceqq_u8(a, b)); }
+static inline uint64_t aj_vec_eq2_mask(aj_vec a, aj_vec ca, aj_vec b, aj_vec cb) {
+	return aj_vec_mask(vandq_u8(vceqq_u8(a, ca), vceqq_u8(b, cb)));
+}
+/* Lanes in [lo, hi] get bit 0x20 flipped: ASCII case mapping. */
+static inline void aj_vec_case(const unsigned char *src, unsigned char *dst, unsigned char lo, unsigned char hi) {
+	aj_vec v = vld1q_u8(src);
+	aj_vec in = vandq_u8(vcgeq_u8(v, vdupq_n_u8(lo)), vcleq_u8(v, vdupq_n_u8(hi)));
+	vst1q_u8(dst, veorq_u8(v, vandq_u8(in, vdupq_n_u8(0x20))));
+}
+#elif defined(__x86_64__)
+#include <emmintrin.h>
+#define AJ_VEC 1
+#define AJ_VEC_LANE_SHIFT 0
+#define AJ_VEC_LANE_BITS 0x1ull
+typedef __m128i aj_vec;
+static inline aj_vec aj_vec_load(const unsigned char *p) { return _mm_loadu_si128((const __m128i *)p); }
+static inline aj_vec aj_vec_splat(unsigned char c) { return _mm_set1_epi8((char)c); }
+static inline uint64_t aj_vec_eq_mask(aj_vec a, aj_vec b) { return (uint64_t)(unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(a, b)); }
+static inline uint64_t aj_vec_eq2_mask(aj_vec a, aj_vec ca, aj_vec b, aj_vec cb) {
+	return (uint64_t)(unsigned)_mm_movemask_epi8(_mm_and_si128(_mm_cmpeq_epi8(a, ca), _mm_cmpeq_epi8(b, cb)));
+}
+static inline void aj_vec_case(const unsigned char *src, unsigned char *dst, unsigned char lo, unsigned char hi) {
+	__m128i v = _mm_loadu_si128((const __m128i *)src);
+	/* No unsigned compare in SSE2: shift the range to the signed bottom. */
+	__m128i off = _mm_set1_epi8((char)0x80);
+	__m128i ge = _mm_cmpgt_epi8(_mm_xor_si128(v, off), _mm_set1_epi8((char)((lo - 1) ^ 0x80)));
+	__m128i le = _mm_cmplt_epi8(_mm_xor_si128(v, off), _mm_set1_epi8((char)((hi + 1) ^ 0x80)));
+	__m128i in = _mm_and_si128(ge, le);
+	_mm_storeu_si128((__m128i *)dst, _mm_xor_si128(v, _mm_and_si128(in, _mm_set1_epi8(0x20))));
+}
+#else
+#define AJ_VEC 0
+#endif
+
+/* The first occurrence of sub in s, or -1. Blocks of sixteen haystack
+ * positions are tested for the needle's first and last byte at once;
+ * only positions where both match are compared in full. The tail, and
+ * every target without vectors, uses Horspool. */
 static inline aj_offset aj_str_index(aj_string s, aj_string sub) {
 	if (sub.len == 0) return 0;
 	if (sub.len > s.len) return -1;
 	const unsigned char *d = (const unsigned char *)aj_str_data(s), *p = (const unsigned char *)aj_str_data(sub);
-	if (sub.len == 1) {
-		const void *at = memchr(d, p[0], s.len);
+	aj_size n = s.len, m = sub.len, last = m - 1;
+	if (m == 1) {
+		const void *at = memchr(d, p[0], n);
 		return at == NULL ? -1 : (aj_offset)((const unsigned char *)at - d);
 	}
-	/* Horspool: skip by the last byte's distance from the end of the
-	 * needle. A byte-at-a-time loop and the C library's memmem both ran
-	 * at about 2 GB/s on long haystacks; this skips most bytes. */
+	aj_size i = 0;
+#if AJ_VEC
+	aj_vec first = aj_vec_splat(p[0]), lastv = aj_vec_splat(p[last]);
+	while (i + last + 16 <= n) {
+		uint64_t mask = aj_vec_eq2_mask(aj_vec_load(d + i), first, aj_vec_load(d + i + last), lastv);
+		while (mask != 0) {
+			aj_size lane = (aj_size)(__builtin_ctzll(mask) >> AJ_VEC_LANE_SHIFT);
+			if (memcmp(d + i + lane + 1, p + 1, m - 2) == 0) return (aj_offset)(i + lane);
+			mask &= ~(AJ_VEC_LANE_BITS << (lane << AJ_VEC_LANE_SHIFT));
+		}
+		i += 16;
+	}
+#endif
 	aj_size shift[256];
-	for (int i = 0; i < 256; i++) shift[i] = sub.len;
-	for (aj_size i = 0; i + 1 < sub.len; i++) shift[p[i]] = sub.len - 1 - i;
-	aj_size last = sub.len - 1;
-	for (aj_size i = 0; i + sub.len <= s.len;) {
+	for (int k = 0; k < 256; k++) shift[k] = m;
+	for (aj_size k = 0; k + 1 < m; k++) shift[p[k]] = m - 1 - k;
+	while (i + m <= n) {
 		if (d[i + last] == p[last] && memcmp(d + i, p, last) == 0) return (aj_offset)i;
 		i += shift[d[i + last]];
 	}
 	return -1;
 }
+
 bool aj_str_eq(aj_string a, aj_string b);
 int aj_str_cmp(aj_string a, aj_string b);
 
@@ -303,6 +369,8 @@ void aj_sb_push_fmt_uint(aj_sb *sb, aj_uint v, const char *spec, aj_size speclen
 void aj_sb_push_fmt_f64(aj_sb *sb, aj_f64 v, const char *spec, aj_size speclen);
 void aj_sb_push_fmt_str(aj_sb *sb, aj_string v, const char *spec, aj_size speclen);
 aj_string aj_sb_into_string(aj_sb *sb);
+/* ASCII case mapping of s into a new string, sixteen bytes at a time. */
+aj_string aj_str_case(aj_string s, bool upper);
 static inline void aj_sb_drop(aj_sb *sb) { free(sb->data); }
 aj_sb aj_sb_copy(const aj_sb *sb);
 

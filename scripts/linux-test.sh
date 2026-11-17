@@ -25,6 +25,7 @@ run() {
 			/tmp/wc /src/examples/*.aj | tail -1
 			/tmp/aljuna build -o /tmp/pp /src/bench/tasks/aljuna/pingpong.aj >/dev/null 2>&1
 			/tmp/pp
+			for p in prelude strings math os time; do printf "std/%s: " $p; /tmp/aljuna test /src/std/$p | tail -1; done
 		'
 }
 

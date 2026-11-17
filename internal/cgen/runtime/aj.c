@@ -112,6 +112,24 @@ void aj_sb_reserve(aj_sb *sb, aj_size extra) {
 	sb->cap = cap;
 }
 
+aj_string aj_str_case(aj_string s, bool upper) {
+	aj_sb sb = aj_sb_new();
+	aj_sb_reserve(&sb, s.len);
+	const unsigned char *d = (const unsigned char *)aj_str_data(s);
+	unsigned char *o = (unsigned char *)sb.data;
+	unsigned char lo = upper ? 'a' : 'A', hi = upper ? 'z' : 'Z';
+	aj_size i = 0;
+#if AJ_VEC
+	for (; i + 16 <= s.len; i += 16) aj_vec_case(d + i, o + i, lo, hi);
+#endif
+	for (; i < s.len; i++) {
+		unsigned char c = d[i];
+		o[i] = (c >= lo && c <= hi) ? (unsigned char)(c ^ 0x20) : c;
+	}
+	sb.len = s.len;
+	return aj_sb_into_string(&sb);
+}
+
 void aj_sb_push_bytes(aj_sb *sb, const char *data, aj_size len) {
 	aj_sb_reserve(sb, len);
 	memcpy(sb->data + sb->len, data, len);

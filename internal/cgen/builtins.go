@@ -189,15 +189,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	return aj_sb_into_string(&sb);`
 	case "strings..to_upper", "strings..to_lower":
-		op := "toupper"
-		if fn.Name() == "to_lower" {
-			op = "tolower"
-		}
-		body = fmt.Sprintf(`aj_sb sb = aj_sb_new();
-	aj_sb_reserve(&sb, p_s.len);
-	const char *d = aj_str_data(p_s);
-	for (aj_size i = 0; i < p_s.len; i++) { char c = (char)%s((unsigned char)d[i]); aj_sb_push_bytes(&sb, &c, 1); }
-	return aj_sb_into_string(&sb);`, op)
+		body = fmt.Sprintf("return aj_str_case(p_s, %v);", fn.Name() == "to_upper")
 	case "strings..repeat":
 		body = `aj_sb sb = aj_sb_new();
 	for (aj_size i = 0; i < p_n; i++) aj_sb_push_str(&sb, p_s);
