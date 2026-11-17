@@ -23,11 +23,13 @@ cleanup, no tracing garbage collector.
 - `internal/cgen` — the C backend and the C runtime (`runtime/aj.h`,
   `runtime/aj.c`).
 - `std/` — the standard library, written in aljunalang: `prelude`, `io`,
-  `os`, `strings`, `net`, `time`, `runtime`, `ffi`. Mostly signatures
-  with `@builtin` bodies; each package's `_test.aj` files are its tests.
+  `os`, `strings`, `math`, `net`, `time`, `runtime`, `ffi`. Mostly
+  signatures with `@builtin` bodies; each package's `_test.aj` files are
+  its tests.
 - `internal/testrun` — `aljuna test DIR`: builds the package's test
   binary and runs each `@test` function in a process of its own.
-- `bench/` — the word-count benchmark against C, Rust, and Go, with results.
+- `bench/` — nine benchmarks against C, Rust, and Go (`python3 bench/suite.py`),
+  with results and the weak points they found in `bench/RESULTS.md`.
 - `scripts/linux-test.sh` — the suite and every test program on Linux
   arm64 and amd64 in Docker.
 
@@ -72,3 +74,10 @@ version (SPEC §8). `aljuna get DIR` fetches the git ones into the module
 cache and writes `aljuna.lock`; the compiler builds from the lockfile and
 never fetches. `internal/checker/testdata/modules` holds a two-module
 example.
+
+`aljuna build` compiles the C runtime once per toolchain into
+`~/.cache/aljuna` (or `$XDG_CACHE_HOME/aljuna`, or `$ALJUNA_CACHE`) and
+links it from there, so a build after the first is the generated C
+alone. At run time `ALJUNA_WORKERS` sets the worker thread count and
+`ALJUNA_STACK` the task stack size in bytes, rounded up to a power of
+two.

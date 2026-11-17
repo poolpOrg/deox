@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Build and measure every benchmark in every language.
+
+Each benchmark lives in bench/<name>/<lang>/ with one source file (a
+package directory for Go). Per language it measures the compile wall
+time, the stripped binary size, the best-of-N run wall time and the
+peak resident set, checks that every implementation prints the same
+thing, and writes a Markdown report to bench/out/report.md.
+
+    python3 suite.py [--runs N] [--only a,b,c]
+"""
+import argparse
+import glob
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(ROOT, "out")
+DATA = os.path.join(ROOT, "data")
+
+# name -> (arguments, outputs must agree)
+BENCHES = {
+    "wordcount": (None, True),  # the corpus, filled in below
+    "binarytrees": (["18"], True),
+    "nbody": (["5000000"], True),
+    "mandelbrot": (["2000"], True),
+    "sieve": (["50000000"], True),
+    "hashmap": (["2000000"], True),
+    "strings": (["2000000"], True),
+    "dispatch": (["1000000"], True),
+    "tasks": ([], False),  # prints its own timings
+}
+LANGS = ["c", "rust", "go", "aljuna"]
+LABEL = {"c": "C (clang -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "aljuna": "aljunalang (aljuna build)"}
+
+
+def wall(cmd, env=None):
+    t0 = time.perf_counter()
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    t = time.perf_counter() - t0
+    if r.returncode != 0:
+        sys.exit(f"{' '.join(cmd)}\n{r.stdout}{r.stderr}")
+    return t
+
+
+def build(name, lang, gocache):
+    src_dir = os.path.join(ROOT, name, lang)
+    binary = os.path.join(OUT, f"{name}_{lang}")
+    if lang == "c":
+        src = glob.glob(os.path.join(src_dir, "*.c"))
+        t = wall(["cc", "-std=gnu11", "-O2", "-o", binary, *src, "-lm", "-lpthread"])
+    elif lang == "rust":
+        src = glob.glob(os.path.join(src_dir, "*.rs"))
+        t = wall(["rustc", "-O", "-o", binary, *src])
+    elif lang == "go":
+        env = dict(os.environ, GOCACHE=gocache, GOFLAGS="-buildvcs=false")
+        t = wall(["go", "build", "-o", binary, "./" + os.path.relpath(src_dir, ROOT) + "/"], env=env)
+    else:
+        src = glob.glob(os.path.join(src_dir, "*.aj"))
+        t = wall([os.path.join(OUT, "aljuna"), "build", "-o", binary, *src])
+    stripped = binary + ".stripped"
+    shutil.copy(binary, stripped)
+    subprocess.run(["strip", stripped], check=True, capture_output=True)
+    return binary, t, os.path.getsize(stripped)
+
+
+def measure(binary, args, runs):
+    """Best-of-runs wall seconds, worst peak RSS in bytes, and stdout."""
+    best, rss, out = float("inf"), 0, ""
+    timeflag = "-l" if platform.system() == "Darwin" else "-v"
+    for _ in range(runs):
+        t0 = time.perf_counter()
+        r = subprocess.run(["/usr/bin/time", timeflag, binary, *args], capture_output=True, text=True)
+        t = time.perf_counter() - t0
+        if r.returncode != 0:
+            sys.exit(f"{binary} failed:\n{r.stdout}{r.stderr}")
+        best = min(best, t)
+        m = re.search(r"(\d+)\s+maximum resident set size", r.stderr)
+        if m:
+            rss = max(rss, int(m.group(1)))
+        m = re.search(r"Maximum resident set size \(kbytes\): (\d+)", r.stderr)
+        if m:
+            rss = max(rss, int(m.group(1)) * 1024)
+        out = r.stdout
+    return best, rss, out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--runs", type=int, default=5)
+    ap.add_argument("--only", default="")
+    a = ap.parse_args()
+    names = [n for n in BENCHES if not a.only or n in a.only.split(",")]
+    shutil.rmtree(OUT, ignore_errors=True)
+    os.makedirs(OUT)
+    if "wordcount" in names:
+        if not os.path.isdir(DATA):
+            subprocess.run(["go", "run", ".", "-dir", DATA, "-n", "8", "-size", str(32 << 20)], cwd=os.path.join(ROOT, "gen"), check=True)
+        BENCHES["wordcount"] = (sorted(glob.glob(os.path.join(DATA, "*.txt"))), True)
+    subprocess.run(["go", "build", "-o", os.path.join(OUT, "aljuna"), "./cmd/aljuna"], cwd=os.path.dirname(ROOT), check=True)
+    gocache = tempfile.mkdtemp()
+    lines = []
+    summary = []
+    for name in names:
+        args, compare = BENCHES[name]
+        lines.append(f"\n### {name}\n")
+        lines.append(f"| language | compile (s) | stripped (KiB) | run (ms, best of {a.runs}) | peak RSS (MiB) |")
+        lines.append("|---|---:|---:|---:|---:|")
+        outs = {}
+        times = {}
+        for lang in LANGS:
+            if not os.path.isdir(os.path.join(ROOT, name, lang)):
+                continue
+            binary, ct, size = build(name, lang, gocache)
+            t, rss, out = measure(binary, args, a.runs)
+            outs[lang] = out
+            times[lang] = t
+            lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | {t * 1000:.1f} | {rss // (1 << 20)} |")
+            print(f"{name:12} {lang:7} {t * 1000:9.1f} ms  {rss // (1 << 20):5} MiB", file=sys.stderr)
+        if compare:
+            ref = sorted(outs["c"].splitlines())
+            for lang, out in outs.items():
+                if sorted(out.splitlines()) != ref:
+                    sys.exit(f"{name}: {lang} output differs from C:\n{out}\n--- C ---\n{outs['c']}")
+            lines.append(f"\noutputs agree: `{outs['c'].splitlines()[-1].strip()}`")
+        else:
+            for lang, out in outs.items():
+                lines.append(f"\n{LABEL[lang]}:\n")
+                lines.append("```\n" + out.strip() + "\n```")
+        summary.append((name, times))
+    shutil.rmtree(gocache, ignore_errors=True)
+    head = ["| benchmark | C | Rust | Go | aljunalang | aljunalang / C |", "|---|---:|---:|---:|---:|---:|"]
+    for name, times in summary:
+        row = f"| {name} |"
+        for lang in LANGS:
+            row += f" {times[lang] * 1000:.1f} |" if lang in times else " — |"
+        row += f" {times['aljuna'] / times['c']:.2f}× |" if "aljuna" in times and "c" in times else " — |"
+        head.append(row)
+    report = "## Summary (run time, ms)\n\n" + "\n".join(head) + "\n\n## Details\n" + "\n".join(lines) + "\n"
+    with open(os.path.join(OUT, "report.md"), "w") as f:
+        f.write(report)
+    print(report)
+
+
+if __name__ == "__main__":
+    main()

@@ -13,6 +13,124 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-17, the suite: nine programs, four languages
+
+`bench/suite.py` builds and runs every program in `bench/<name>/<lang>/`,
+best of 5, and checks that the four implementations print the same
+checksum. Apple M4 Pro, macOS, 14 workers; Apple clang 21, rustc 1.92,
+go 1.26. Compile times are warm except Go's first, which builds the
+standard library.
+
+| benchmark | what it stresses | C | Rust | Go | aljunalang | aljuna / C |
+|---|---|---:|---:|---:|---:|---:|
+| wordcount | I/O, field scanning, tasks | 32.0 | 64.2 | 100.2 | 59.6 | 1.86× |
+| binarytrees | allocation and release | 971 | 1154 | 824 | 1187 | 1.22× |
+| nbody | f64 on an array of structs | 164 | 120 | 174 | 170 | 1.04× |
+| mandelbrot | pure arithmetic | 118 | 180 | 132 | 113 | 0.96× |
+| sieve | a 50M-element list, checked indexing | 170 | 179 | 182 | 181 | 1.06× |
+| hashmap | int and string keys | 212 | 233 | 290 | 188 | 0.89× |
+| strings | build, split, join, upper, search | 798 | 239 | 460 | 628 | 0.79× |
+| dispatch | interface calls, sort with a closure | 100 | 47 | 167 | 83 | 0.84× |
+| tasks | ping-pong, 100k-task storm | 30147 | 1478 | 102 | 257 | — |
+
+Run time in ms. Peak RSS, where it differs: binarytrees 17 / 18 / 40 /
+98 MiB; hashmap 199 / 144 / 133 / 205; tasks 1565 / 10 / 266 / 1584;
+sieve 49 / 49 / 126 / 51. Stripped binaries: C 32 KiB, Rust 345–397,
+Go 2.3 MiB, aljunalang 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
+0.11–0.33, aljunalang 0.08–0.10.
+
+The C rows are what a C programmer gets from the platform: `qsort`,
+`strstr`, a hand-rolled open-addressing map, pthreads with a condition
+variable per hand-off. The tasks row shows a thread per task costing
+30 s in C and 1.5 s in Rust; aljunalang's 257 ms is 14 ms of ping-pong
+and 160 ms of storm, against Go's 35 and 63.
+
+### What the suite found and what was fixed
+
+Three bugs, each found by a program that printed the wrong thing or
+failed to build:
+
+- **Indexing through an inout array copied the array.** `bodies[i].vx -=
+  …` with `bodies: inout [5]Body` wrote into a 280-byte temporary copy
+  made for every element access; n-body printed the same energy before
+  and after. Places (variables, fields of places, elements of places)
+  are now indexed in place. This was also the biggest hidden cost in
+  any program that indexes an array it was given.
+- **The stack check fired on healthy stacks at -O1.** The prologue
+  compared the stack pointer with a thread-local limit; a task that
+  parks and resumes on another thread continues in a caller that may
+  hold the old thread's address of that variable. Stacks are now a
+  power of two in size and aligned to it, and the check masks the stack
+  pointer: no thread-local, one `and`, one compare.
+- **A match arm of a concrete type was not boxed** when the match was
+  the value of a `let s: Shape = …`; the checker accepted it and the C
+  compiler did not.
+
+Four costs, each measured before and after:
+
+| cost | before | after | how |
+|---|---:|---:|---|
+| `List.sort` of 1M ints with a closure | 117 ms | 45 ms | typed merge sort per element type instead of `memcpy` of a runtime size |
+| `strings.contains`, 100 searches in 15 MB | 678 ms | 407 ms | Horspool instead of a byte loop (macOS `memmem` was slower than both, 1131 ms) |
+| every `aljuna build` | 0.23–0.42 s | 0.08–0.10 s | the runtime is compiled once per toolchain into `~/.cache/aljuna` |
+| freeing an unshared box | 3 atomics | none | the fast path checks the flags and the weak count with plain loads |
+
+And one gap: there was no square root. `std/math` now wraps libm.
+
+### Weak points that remain, in order of cost
+
+1. **Allocation-heavy code pays twice: a bigger node and a slower
+   free.** binarytrees is 1.22× C and uses 98 MiB where C uses 17. A
+   `Node` with two `Option[ref Node]` fields is 48 bytes plus malloc's
+   16 (the box header is 16, each `Option[ref]` is a tag plus a
+   pointer, 16), against C's 16 plus 16. Making `Option[ref T]` a
+   nullable pointer (None as NULL, no tag) would halve the node and
+   is the single most valuable layout change left: it also shrinks
+   every optional handle in every struct. The free path runs a
+   recursive drop helper and a global atomic allocation counter for
+   the cycle collector's threshold; phase timing shows release at 20
+   ms for 2M nodes against C's 13. Go wins this benchmark outright
+   (824 ms) by bump-allocating and freeing in bulk; that is the price
+   of deterministic release and it is worth paying, but the layout is
+   not.
+2. **The per-item cost of an iterator yielding owned values.**
+   wordcount is 1.86× C and it has been since the first backend: each
+   field is an `Option[string]` constructed and torn down, with a count
+   increment and decrement on the shared buffer. The loop variable is
+   `_`, so none of it is observable; a backend that elides the copy
+   and the Option for an unbound element, or a `count()` on the
+   iterator, would close most of the gap.
+3. **String formatting into a buffer allocates twice.** `buf.push(f"{i},")`
+   builds a temporary strbuf, turns it into a counted string, pushes it,
+   and frees it: 144 ms for 2M pieces, where Rust's `write!` into the
+   buffer is about 40. Formatting straight into the target when an
+   f-string is the argument of `push` is a backend change local to one
+   call shape.
+4. **Substring search is scalar.** Horspool runs at 4 GB/s here; Rust's
+   two-way search with SIMD prefilters is at 15. A vectorised first-byte
+   or pair scan in `aj_str_index` is the remaining step; `to_upper` at
+   46 ms for 15 MB (a `toupper` call per byte) wants the same treatment.
+5. **A task costs a page.** The storm's 100k tasks peak at 1.6 GB of
+   resident memory because each fixed 256 KiB stack touches at least one
+   16 KiB page on Apple Silicon (4 KiB on Linux); Go's goroutines start
+   at 8 KiB and share pages, 266 MiB. Nothing short of growable stacks
+   changes this; a smaller default stack would not, since the page is
+   the unit. The storm itself is 160 ms against Go's 63: a map and a
+   free-list lookup per spawn where Go has a bump allocator.
+6. **The hash map spends memory for its speed.** It is the fastest of
+   the four, but at 205 MiB against Go's 133: entries carry a `used`
+   flag padded to 8 bytes and the table doubles at half load, so 2M
+   int pairs sit in a 4M-slot table of 24-byte entries. A tombstone
+   byte array beside the entries, or a key niche, would cut a third.
+7. **Checked indexing and overflow checks cost about 5%** on sieve and
+   nbody; mandelbrot, with neither, is at parity. That is the price the
+   spec chose and it is low; nothing to do.
+
+Interface dispatch, generic instantiation, closures passed to sort,
+hash maps, float arithmetic and the scheduler are at or better than
+C's idiomatic equivalents, and the compile time with the runtime cached
+is within 2× of clang on the C program.
+
 ## 2026-11-17, scheduler pass
 
 Two changes to the runtime: the single shared run queue became a
@@ -120,7 +238,9 @@ Rust's.
 ## How to reproduce
 
 ```
-cd bench && ./run.sh
+python3 bench/suite.py            # all nine, best of 5, report in bench/out/report.md
+python3 bench/suite.py --only nbody,strings --runs 3
+cd bench && ./run.sh              # the word-count table alone
 ```
 
 The corpus is generated on first run into `bench/data/` (ignored by git).
