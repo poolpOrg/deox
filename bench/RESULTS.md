@@ -74,6 +74,7 @@ Four costs, each measured before and after:
 | `strings.contains`, 100 searches in 15 MB | 678 ms | 407 ms | Horspool instead of a byte loop (macOS `memmem` was slower than both, 1131 ms) |
 | every `aljuna build` | 0.23–0.42 s | 0.08–0.10 s | the runtime is compiled once per toolchain into `~/.cache/aljuna` |
 | freeing an unshared box | 3 atomics | none | the fast path checks the flags and the weak count with plain loads |
+| wordcount (after this report) | 59.6 ms | 44.5 ms | field ends found a word at a time; no copy or drop of a discarded element |
 
 And one gap: there was no square root. `std/math` now wraps libm.
 
@@ -92,13 +93,20 @@ And one gap: there was no square root. `std/math` now wraps libm.
    20 ms for 2M nodes against C's 13. Go wins this benchmark outright
    (824 ms) by bump-allocating and freeing in bulk; that is the price
    of deterministic release and it is worth paying.
-2. **The per-item cost of an iterator yielding owned values.**
-   wordcount is 1.86× C and it has been since the first backend: each
-   field is an `Option[string]` constructed and torn down, with a count
-   increment and decrement on the shared buffer. The loop variable is
-   `_`, so none of it is observable; a backend that elides the copy
-   and the Option for an unbound element, or a `count()` on the
-   iterator, would close most of the gap.
+2. **A field iterator pays a branch misprediction per field.**
+   wordcount was 1.86× C. Two things were suspected and measured: the
+   `Option[string]` built and dropped per field, with its count pair
+   on the shared buffer, and the scanner itself. Eliding the copy and
+   the drop when the loop binds `_` (a `_skip` form of the builtin
+   iterator) bought 4 ms of 27. The rest is the shape of the loop: C's
+   single pass with an in-word flag compiles to branchless code and
+   runs at 4.8 GB/s, while an iterator must stop at every field and
+   mispredicts the exit of its inner loop once per field, 0.85 GB/s
+   in plain C with the same two-loop shape. Finding the end of a field
+   eight bytes at a time cut the iterations per field and brought the
+   scan to 1.35× C (44.5 ms, done after this report). What remains is
+   inherent to stopping per field; a bulk `count()` would be
+   branchless, and nothing else will be.
 3. **String formatting into a buffer allocates twice.** `buf.push(f"{i},")`
    builds a temporary strbuf, turns it into a counted string, pushes it,
    and frees it: 144 ms for 2M pieces, where Rust's `write!` into the

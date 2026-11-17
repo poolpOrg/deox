@@ -679,10 +679,16 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("for (;;) {")
 		g.fn.indent++
 		g.pushScope(false, "")
-		o := g.tmp("o")
-		g.w("%s %s = %s(&%s);", g.cType(optT), o, nextInst.name, itPlace)
-		g.w("if %s break;", g.optIsNone(optT, o))
-		g.bindPattern(s.Pattern, elem, g.optPayload(optT, o), !ii.Borrowed)
+		if _, discard := s.Pattern.(*ast.WildcardPat); discard && g.skipsElements(nextInst) {
+			// The element is never bound: advance without building,
+			// copying and dropping it.
+			g.w("if (!%s_skip(&%s)) break;", nextInst.name, itPlace)
+		} else {
+			o := g.tmp("o")
+			g.w("%s %s = %s(&%s);", g.cType(optT), o, nextInst.name, itPlace)
+			g.w("if %s break;", g.optIsNone(optT, o))
+			g.bindPattern(s.Pattern, elem, g.optPayload(optT, o), !ii.Borrowed)
+		}
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	}
@@ -2588,6 +2594,16 @@ func walkValue(v reflect.Value, visit func(any)) {
 			walkValue(v.Index(i), visit)
 		}
 	}
+}
+
+// skipsElements reports whether a builtin iterator's next has a _skip
+// form that advances without producing the element (builtins.go).
+func (g *Gen) skipsElements(next *fnInst) bool {
+	fn := next.fn
+	if !fn.Builtin || fn.Recv == nil || fn.Pkg == nil {
+		return false
+	}
+	return fn.Pkg.Name == "strings" && fn.Recv.Obj.Name() == "Fields" && fn.Name() == "next"
 }
 
 // isNicheOption reports whether t is an Option represented as a nullable

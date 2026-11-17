@@ -466,22 +466,53 @@ bool aj_rt_parse_int(aj_string s, aj_int *out);
 int aj_rt_read_all(int fd, aj_string *out);            /* 0 ok, else errno */
 void aj_rt_close(int fd);
 
-static inline bool aj_is_space(char c) {
-	return c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f' || c == '\v';
-}
+/* ASCII whitespace, as a table: one load per byte in the field scanner,
+ * which runs over every byte of every file a word counter reads. */
+static const unsigned char aj_space_table[256] = {
+	['\t'] = 1, ['\n'] = 1, ['\v'] = 1, ['\f'] = 1, ['\r'] = 1, [' '] = 1,
+};
+static inline bool aj_is_space(char c) { return aj_space_table[(unsigned char)c]; }
 
 /* Scans the next whitespace-separated field of s from *pos; the field is a
  * view sharing s's buffer. */
+/* The high bit of every byte of v that is ASCII whitespace (9..13 or
+ * 32), eight bytes at a time; both tests are exact (the classic
+ * haszero and hasbetween bit tricks, operands kept to seven bits). */
+#define AJ_ONES 0x0101010101010101ull
+#define AJ_HIGHS 0x8080808080808080ull
+static inline uint64_t aj_space_bytes(uint64_t v) {
+	uint64_t x = v ^ (AJ_ONES * ' ');
+	uint64_t sp = (x - AJ_ONES) & ~x & AJ_HIGHS;
+	uint64_t low = v & (AJ_ONES * 127);
+	uint64_t ctl = ((AJ_ONES * (127 + 14)) - low) & ~v & (low + (AJ_ONES * (127 - 8))) & AJ_HIGHS;
+	return sp | ctl;
+}
+
+/* Scans the next whitespace-separated field of s from *pos; the field is a
+ * view sharing s's buffer. The end of a field is found a word at a
+ * time: a field iterator pays a branch misprediction at each boundary,
+ * and fewer loop iterations per field is what is left to save. */
 static inline bool aj_rt_next_field(aj_string s, aj_size *pos, aj_string *out) {
 	const char *d = aj_str_data(s);
-	aj_size i = *pos;
-	while (i < s.len && aj_is_space(d[i])) i++;
-	if (i >= s.len) {
+	aj_size i = *pos, n = s.len;
+	while (i < n && aj_is_space(d[i])) i++;
+	if (i >= n) {
 		*pos = i;
 		return false;
 	}
 	aj_size start = i;
-	while (i < s.len && !aj_is_space(d[i])) i++;
+	while (i + 8 <= n) {
+		uint64_t v;
+		memcpy(&v, d + i, 8);
+		uint64_t m = aj_space_bytes(v);
+		if (m != 0) {
+			i += (aj_size)(__builtin_ctzll(m) >> 3);
+			goto done;
+		}
+		i += 8;
+	}
+	while (i < n && !aj_is_space(d[i])) i++;
+done:
 	*pos = i;
 	*out = (aj_string){s.buf, s.off + start, i - start};
 	return true;

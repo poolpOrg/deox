@@ -250,6 +250,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "strings.Fields.next":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("aj_string out;\n\tif (aj_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = 0, .u.Some = { ._0 = aj_str_copy(out) } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		// A loop that discards the element (for _ in fields) advances
+		// without the copy and the drop of each field (skipsElements).
+		fmt.Fprintf(&g.protos, "static bool %s_skip(%s *self);\n", inst.name, g.cType(sig.Recv.Type))
+		fmt.Fprintf(&g.funcs, "static bool %s_skip(%s *self) { aj_string out; return aj_rt_next_field(self->s, &self->pos, &out); }\n\n", inst.name, g.cType(sig.Recv.Type))
 	default:
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
