@@ -26,6 +26,8 @@ type fnState struct {
 	temps   []*cvar // owned temporaries of the current statement
 	labelN  int
 	varN    int
+	// keepTemps is set while emitting an early exit inside an expression.
+	keepTemps bool
 
 	// The frame: owned locals, drop flags, defer flags, and any local a
 	// deferred statement mentions live in a struct whose address the
@@ -199,12 +201,21 @@ func (g *Gen) ownedTemp(t types.Type, init string, consume bool) string {
 	return name
 }
 
-func (g *Gen) flushTemps() {
+// flushTemps drops the statement's pending temporaries at its end.
+func (g *Gen) flushTemps() { g.dropTemps(true) }
+
+// dropTemps emits the drops of the pending temporaries. An early-exit
+// path inside an expression (a ? that fails, an `or return`) passes false
+// so the list survives for the path that continues; a statement-level
+// exit clears it.
+func (g *Gen) dropTemps(clear bool) {
 	for i := len(g.fn.temps) - 1; i >= 0; i-- {
 		cv := g.fn.temps[i]
 		g.w("%s", g.dropStmt(cv.typ, cv.name))
 	}
-	g.fn.temps = nil
+	if clear {
+		g.fn.temps = nil
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -452,6 +463,7 @@ func (g *Gen) genReturn(e ast.Expr) {
 		if e != nil {
 			g.genExprStmt(e)
 		}
+		g.dropTemps(!g.fn.keepTemps)
 		g.emitCleanups(0)
 		g.ret("")
 		return
@@ -459,7 +471,7 @@ func (g *Gen) genReturn(e ast.Expr) {
 	val := g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
 	tmp := g.tmp("r")
 	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
-	g.flushTemps()
+	g.dropTemps(!g.fn.keepTemps)
 	g.emitCleanups(0)
 	g.ret(tmp)
 }
@@ -480,7 +492,7 @@ func (g *Gen) genBreak(label string) {
 		g.errorf("internal: break outside loop")
 		return
 	}
-	g.flushTemps()
+	g.dropTemps(!g.fn.keepTemps)
 	g.emitCleanups(i + 1)
 	g.w("goto %s;", s.brk)
 }
@@ -491,7 +503,7 @@ func (g *Gen) genContinue(label string) {
 		g.errorf("internal: continue outside loop")
 		return
 	}
-	g.flushTemps()
+	g.dropTemps(!g.fn.keepTemps)
 	g.emitCleanups(i + 1)
 	g.w("goto %s;", s.cont)
 }
@@ -1281,7 +1293,7 @@ func (g *Gen) genFString(x *ast.FString, consume bool) string {
 	g.w("aj_sb %s = aj_sb_new();", sb)
 	for _, part := range x.Parts {
 		if part.X == nil {
-			g.w("aj_sb_push_str(&%s, %s);", sb, g.stringLit(part.Text))
+			g.w("aj_sb_push_str(&%s, %s);", sb, g.stringLit(unescape(part.Text)))
 			continue
 		}
 		t := g.typeOf(part.X)
@@ -1833,7 +1845,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		}
 		g.w("%s %s = { .tag = 1, .u.Err = { ._0 = %s } };", g.cType(rt), r, errVal)
 	}
-	g.flushTemps()
+	g.dropTemps(false)
 	g.emitCleanups(0)
 	g.ret(r)
 	g.fn.indent--
@@ -1928,7 +1940,9 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	}
 	switch fb := x.Fallback.(type) {
 	case *ast.ControlExpr:
+		g.fn.keepTemps = true
 		g.genExpr(fb, false)
+		g.fn.keepTemps = false
 	default:
 		if isNever(g.typeOf(fb)) {
 			g.genExpr(fb, false)

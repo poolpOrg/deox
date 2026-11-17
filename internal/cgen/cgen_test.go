@@ -126,8 +126,15 @@ func TestPrograms(t *testing.T) {
 		files    map[string]string // fixture files in the working directory
 		wantOut  string
 		wantExit int
-		workers  int // ALJUNA_WORKERS; 0 leaves the default
+		workers  int    // ALJUNA_WORKERS; 0 leaves the default
+		dir      string // where the file lives; default ../checker/testdata/ok
 	}{
+		{
+			file:    "http.aj",
+			dir:     "../../examples",
+			wantOut: "hello from aljunalang\nping\nnot found\n4\n",
+			workers: 1,
+		},
 		{
 			file:    "basics.aj",
 			wantOut: "1 and round and true and -241\nok\n",
@@ -167,7 +174,11 @@ func TestPrograms(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
-			src, err := os.ReadFile(filepath.Join("../checker/testdata/ok", tc.file))
+			srcDir := tc.dir
+			if srcDir == "" {
+				srcDir = "../checker/testdata/ok"
+			}
+			src, err := os.ReadFile(filepath.Join(srcDir, tc.file))
 			if err != nil {
 				t.Fatal(err)
 			}

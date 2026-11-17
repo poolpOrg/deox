@@ -917,7 +917,11 @@ signatures and C-layout types at the boundary.
 
 ## 11. Open questions
 
-Every inner-workings question raised so far is settled. Two things remain:
+Every inner-workings question raised so far is settled. Two real programs,
+the word counter and the HTTP server in `examples/`, have been written
+against the implementation; the server needed nothing from the language
+beyond three string functions, and found one code generation bug (a
+temporary leaked past a `?` that succeeded). Two things remain:
 
 1. **Syntax**, drafted in SYNTAX.md with its own open list.
 2. **Flagged for revisiting once there is code to judge against:** methods

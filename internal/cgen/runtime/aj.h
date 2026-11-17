@@ -239,6 +239,16 @@ static inline aj_u8 aj_str_at(aj_string s, aj_size i) {
 	return (aj_u8)s.buf->data[s.off + i];
 }
 aj_string aj_str_concat(aj_string a, aj_string b);
+/* Byte offset of sub in s, or -1. */
+static inline aj_offset aj_str_index(aj_string s, aj_string sub) {
+	if (sub.len == 0) return 0;
+	if (sub.len > s.len) return -1;
+	const char *d = aj_str_data(s), *p = aj_str_data(sub);
+	for (aj_size i = 0; i + sub.len <= s.len; i++) {
+		if (d[i] == p[0] && memcmp(d + i, p, sub.len) == 0) return (aj_offset)i;
+	}
+	return -1;
+}
 bool aj_str_eq(aj_string a, aj_string b);
 int aj_str_cmp(aj_string a, aj_string b);
 

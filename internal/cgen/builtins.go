@@ -100,6 +100,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "aj_collect_cycles();"
 	case "runtime..live_boxes":
 		body = "return __atomic_load_n(&aj_live_boxes, __ATOMIC_RELAXED);"
+	case "strings..index":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("aj_offset i = aj_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = (aj_size)i } };", rt, rt)
+	case "strings..contains":
+		body = "return aj_str_index(p_s, p_sub) >= 0;"
+	case "strings..starts_with":
+		body = "return p_prefix.len <= p_s.len && memcmp(aj_str_data(p_s), aj_str_data(p_prefix), p_prefix.len) == 0;"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ aj_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.next":

@@ -7,8 +7,9 @@ cleanup, no tracing garbage collector.
 - `SPEC.md` — semantics: memory model, concurrency, types, errors, packages,
   FFI, compiler plan.
 - `SYNTAX.md` — how the semantics are spelled, with a complete example.
-- `examples/` — the programs from `SYNTAX.md` as `.aj` files; they are the
-  parser's test inputs.
+- `examples/` — `hello`, the word counter, and `http.aj`, an HTTP server
+  with its own client: a task per connection, a hit counter kept by an
+  actor task behind channels. They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`.
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
