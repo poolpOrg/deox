@@ -309,6 +309,9 @@ func (g *Gen) cType(t types.Type) string {
 	case *types.Weak:
 		return g.boxName(x.Elem) + " *"
 	case *types.Ptr:
+		if n, ok := x.Elem.(*types.Named); ok && n.Obj.Name() == "c_void" && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "ffi" {
+			return "void *"
+		}
 		return g.cType(x.Elem) + " *"
 	case *types.TypeParam:
 		g.errorf("internal: unsubstituted type parameter %s", x.Name)
@@ -332,6 +335,15 @@ func (g *Gen) ensureType(t types.Type) string {
 	}
 	name := g.uniqueName("ajt_" + g.mangle(t))
 	g.typeNames[key] = name
+	// A distinct named type over a basic type is a typedef, so that the
+	// C types of the ffi package have exactly C's representation.
+	if n, ok := t.(*types.Named); ok {
+		if b, ok := n.Underlying().(*types.Basic); ok {
+			g.typeDone[key] = true
+			fmt.Fprintf(&g.pre, "typedef %s %s;\n", g.cType(b), name)
+			return name
+		}
+	}
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
 	g.defineType(t, key, name)
 	return name
@@ -408,9 +420,6 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			fmt.Fprintf(&sb, "struct %s { aj_hdr *box; const struct %s_vt *vt; };\n", name, name)
 		case *types.Opaque:
 			sb.WriteString(g.opaqueDef(x, name))
-		case *types.Basic:
-			// A distinct named type over a basic: same representation.
-			fmt.Fprintf(&sb, "struct %s { %s v; };\n", name, g.cType(u))
 		default:
 			g.errorf("internal: cannot lay out %s", t)
 		}
@@ -443,6 +452,10 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 		return fmt.Sprintf("struct %s { int fd; };\n", name)
 	case "Fields":
 		return fmt.Sprintf("struct %s { aj_string s; aj_size pos; };\n", name)
+	case "cstring":
+		return fmt.Sprintf("struct %s { char *p; };\n", name)
+	case "c_void":
+		return fmt.Sprintf("struct %s { char _; };\n", name)
 	}
 	g.unsupported("the builtin type " + n.Obj.Name())
 	return fmt.Sprintf("struct %s { char _; };\n", name)
@@ -691,9 +704,9 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				fmt.Fprintf(sb, "\tif (%s.fd >= 0) aj_rt_close(%s.fd);\n", path, path)
 			case "Fields":
 				fmt.Fprintf(sb, "\taj_str_drop(%s.s);\n", path)
+			case "cstring":
+				fmt.Fprintf(sb, "\tfree(%s.p);\n", path)
 			}
-		case *types.Basic:
-			g.dropBody(sb, u, path+".v")
 		}
 	}
 }
@@ -821,9 +834,9 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				fmt.Fprintf(sb, "\t%s.sb = aj_sb_copy(&%s.sb);\n", dst, src)
 			case "Fields":
 				fmt.Fprintf(sb, "\t%s.s = aj_str_copy(%s.s);\n", dst, src)
+			case "cstring":
+				fmt.Fprintf(sb, "\t%s.p = strdup(%s.p);\n", dst, src)
 			}
-		case *types.Basic:
-			g.copyBody(sb, u, src+".v", dst+".v")
 		}
 	}
 }
@@ -914,8 +927,6 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			case "Fields":
 				fmt.Fprintf(sb, "\taj_str_share(%s.s);\n", path)
 			}
-		case *types.Basic:
-			g.shareBody(sb, u, path+".v")
 		}
 	}
 }
@@ -986,10 +997,47 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 	inst := &fnInst{fn: fn, binds: binds, name: g.uniqueName(base)}
 	inst.sig = types.Subst(fn.Sig, binds).(*types.Signature)
 	g.fnInsts[key] = inst
+	if fn.Extern != "" {
+		// A C function: declared from its aljunalang signature under a
+		// private name bound to the real symbol, so the declaration can
+		// never clash with a header the runtime includes.
+		inst.name = g.uniqueName("ajx_" + sanitize(fn.Name()))
+		fmt.Fprintf(&g.protos, "extern %s AJ_ASM_NAME(%s);\n", g.externSignature(inst), fn.Name())
+		return inst
+	}
 	g.fnQueue = append(g.fnQueue, inst)
 	// Prototype now so that calls can precede the definition.
 	g.protos.WriteString(g.signatureC(inst) + ";\n")
 	return inst
+}
+
+// externSignature renders a C function's prototype without a storage
+// class, parameters by value.
+func (g *Gen) externSignature(inst *fnInst) string {
+	sig := inst.sig
+	var params []string
+	for _, p := range sig.Params {
+		params = append(params, g.cType(p.Type))
+	}
+	if len(params) == 0 {
+		params = []string{"void"}
+	}
+	return fmt.Sprintf("%s %s(%s)", g.resultCType(sig), inst.name, strings.Join(params, ", "))
+}
+
+// Links returns the libraries every package asked to link against.
+func Links(info *checker.Info) []string {
+	var libs []string
+	seen := map[string]bool{}
+	for _, p := range info.Packages {
+		for _, d := range info.Decls[p] {
+			if l, ok := d.Decl.(*ast.LinkDecl); ok && !seen[l.Lib] {
+				seen[l.Lib] = true
+				libs = append(libs, l.Lib)
+			}
+		}
+	}
+	return libs
 }
 
 // signatureC renders the C function header of an instance.
@@ -1014,6 +1062,9 @@ func (g *Gen) signatureC(inst *fnInst) string {
 
 // emitFunc generates the body of an instance.
 func (g *Gen) emitFunc(inst *fnInst) {
+	if inst.fn.Extern != "" {
+		return
+	}
 	if inst.fn.Builtin || inst.fn.Decl == nil || inst.fn.Decl.Body == nil {
 		g.emitBuiltin(inst)
 		return
@@ -1189,7 +1240,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 			sb.WriteString(" default: break; } r_; })")
 			return sb.String()
 		case *types.Basic:
-			return g.eqExpr(u, a+".v", b+".v")
+			return g.eqExpr(u, a, b)
 		}
 	}
 	g.unsupported("comparing values of type " + t.String())
@@ -1266,7 +1317,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
 		case *types.Basic:
-			g.hashBody(sb, u, path+".v")
+			g.hashBody(sb, u, path)
 		default:
 			g.unsupported("hashing values of type " + t.String())
 		}

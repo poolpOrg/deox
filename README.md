@@ -7,9 +7,10 @@ cleanup, no tracing garbage collector.
 - `SPEC.md` — semantics: memory model, concurrency, types, errors, packages,
   FFI, compiler plan.
 - `SYNTAX.md` — how the semantics are spelled, with a complete example.
-- `examples/` — `hello`, the word counter, and `http.aj`, an HTTP server
-  with its own client: a task per connection, a hit counter kept by an
-  actor task behind channels. They are test inputs and run in the suite.
+- `examples/` — `hello`, the word counter, `http.aj` (an HTTP server with
+  its own client: a task per connection, a hit counter kept by an actor
+  task behind channels), and `ffi.aj` (libc and libm through the C FFI).
+  They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`.
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
@@ -19,8 +20,8 @@ cleanup, no tracing garbage collector.
 - `internal/cgen` — the C backend and the C runtime (`runtime/aj.h`,
   `runtime/aj.c`).
 - `std/` — the standard library, written in aljunalang: `prelude`, `io`,
-  `os`, `strings`, `net`, `runtime`. Mostly signatures with `@builtin`
-  bodies.
+  `os`, `strings`, `net`, `runtime`, `ffi`. Mostly signatures with
+  `@builtin` bodies.
 - `bench/` — the word-count benchmark against C, Rust, and Go, with results.
 - `scripts/linux-test.sh` — the suite and every test program on Linux
   arm64 and amd64 in Docker.

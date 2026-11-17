@@ -41,6 +41,13 @@ typedef struct { char _; } aj_unit;
 
 #define AJ_UNUSED(x) (void)(x)
 
+/* Binds a declaration to a C symbol under another name. */
+#if defined(__APPLE__)
+#define AJ_ASM_NAME(sym) __asm__("_" #sym)
+#else
+#define AJ_ASM_NAME(sym) __asm__(#sym)
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Counted object header                                               */
 

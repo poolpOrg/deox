@@ -35,8 +35,9 @@ func usage() {
 	os.Exit(2)
 }
 
-// generate checks the package at name and returns the C translation unit.
-func generate(name string, src []byte) string {
+// generate checks the package at name and returns the C translation unit
+// and the libraries to link.
+func generate(name string, src []byte) (string, []string) {
 	var info *checker.Info
 	var errs []*checker.Error
 	if src == nil {
@@ -56,12 +57,12 @@ func generate(name string, src []byte) string {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	return c
+	return c, cgen.Links(info)
 }
 
 // build compiles the generated C with the system compiler.
 func build(name, out string, src []byte) {
-	c := generate(name, src)
+	c, libs := generate(name, src)
 	dir, err := os.MkdirTemp("", "aljuna-build-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -85,6 +86,9 @@ func build(name, out string, src []byte) {
 		cc = "cc"
 	}
 	args := []string{"-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", out, filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir}
+	for _, l := range libs {
+		args = append(args, "-l"+l)
+	}
 	if flags := os.Getenv("ALJUNA_CFLAGS"); flags != "" {
 		args = append(strings.Fields(flags), args...)
 	}
@@ -191,7 +195,8 @@ func main() {
 		}
 		fmt.Println("ok")
 	case "emit":
-		fmt.Print(generate(name, src))
+		c, _ := generate(name, src)
+		fmt.Print(c)
 	case "build":
 		build(name, out, src)
 	default:

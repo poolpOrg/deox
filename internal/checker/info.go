@@ -71,6 +71,7 @@ type Selection struct {
 	Sig     *types.Signature
 	Dynamic bool // dispatched through an interface or a type parameter
 	Derefs  int  // ref auto-derefs applied
+	Raw     bool // through a raw pointer rather than a ref
 	Builtin string
 	Obj     types.Object // package member
 	Variant *VariantInfo

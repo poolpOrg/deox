@@ -343,7 +343,14 @@ fn wrap(ctx: ref SslContext) -> Option[Ssl] {
 }
 ```
 
-`nil` exists only for raw pointers and only inside `unsafe`.
+`nil` exists only for raw pointers and only inside `unsafe`. Inside
+`unsafe`, `&x` is also a raw pointer to `x`: `*mut T` when `x` is mutable,
+usable wherever a `*T` or `*mut T` is wanted, and `p.field` reads through
+a pointer. C's types live in the `ffi` package under C's names, each a
+distinct type: `ffi.c_int(x)` converts. `ffi.to_cstring(s)` copies a
+string into an owned NUL-terminated `ffi.cstring`; `.ptr()` is what C
+receives, and `ffi.from_cstring(p)` copies back. A `link "m"` anywhere in
+the program adds `-lm` to the link.
 
 ## 13. A complete program
 

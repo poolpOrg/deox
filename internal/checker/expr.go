@@ -119,6 +119,7 @@ type operand struct {
 	place    bool       // addressable: a variable, field path, or element
 	mutable  bool       // the place may be assigned through
 	mutRef   bool       // produced by &x for an inout argument
+	rawPtr   bool       // &x in unsafe code: usable as a raw pointer
 	viaRef   bool       // reached through a ref handle
 
 	expr ast.Expr // the expression this operand came from
@@ -298,6 +299,15 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	}
 	if types.Identical(op.typ, want) {
 		return true
+	}
+	// A mutable raw pointer may be used where an immutable one is wanted.
+	if wp, ok := want.(*types.Ptr); ok {
+		if op.rawPtr && types.Identical(wp.Elem, op.typ) && (!wp.Mut || op.mutable) {
+			return true
+		}
+		if ap, ok := op.typ.(*types.Ptr); ok && ap.Mut && !wp.Mut && types.Identical(ap.Elem, wp.Elem) {
+			return true
+		}
 	}
 	// Boxing into an interface.
 	if wn, ok := want.(*types.Named); ok {
@@ -514,6 +524,10 @@ func (c *Checker) formattable(t types.Type) bool {
 		return x.Kind != types.Never && x.Kind != types.Bytes
 	case *types.Ref:
 		return c.formattable(x.Elem)
+	case *types.Named:
+		if b, ok := x.Underlying().(*types.Basic); ok && x.Method("format") == nil {
+			return c.formattable(b)
+		}
 	}
 	if c.formattableType != nil {
 		if _, ok := c.implements(t, c.formattableType); ok {
@@ -550,6 +564,10 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		x.mutRef = true
 		x.pos = e.At
+		if c.fn.unsafe > 0 {
+			// In unsafe code &x is also a raw pointer to x (SPEC §2.7).
+			x.rawPtr = true
+		}
 		return x
 	case token.LARROW:
 		x := c.valueExpr(e.X, nil, "receive")
@@ -817,12 +835,19 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.describeNonValue(x, "selector")
 		return c.invalidOp(e.At)
 	}
-	// Field access, through ref.
+	// Field access, through ref or, in unsafe code, through a raw pointer.
 	t := x.typ
 	viaRef := false
+	viaPtr := false
 	if r, ok := t.(*types.Ref); ok {
 		t = r.Elem
 		viaRef = true
+	} else if pt, ok := t.(*types.Ptr); ok {
+		if c.fn.unsafe == 0 {
+			c.errorf(e.At, "reading through a raw pointer needs an unsafe block")
+		}
+		t = pt.Elem
+		viaPtr = true
 	}
 	if st, ok := types.Underlying(t).(*types.Struct); ok {
 		for fi, f := range st.Fields {
@@ -832,8 +857,17 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			if !f.Pub && !c.sameOwner(t) {
 				c.errorf(e.At, "field %s of %s is not exported; it can be read only inside its package", e.Sel, t)
 			}
-			c.info.Selections[e] = &Selection{Kind: SelField, Recv: x.typ, Index: fi, Field: f, Derefs: boolToInt(viaRef)}
+			c.info.Selections[e] = &Selection{Kind: SelField, Recv: x.typ, Index: fi, Field: f, Derefs: boolToInt(viaRef || viaPtr), Raw: viaPtr}
 			op := &operand{mode: value, typ: f.Type, pos: e.At, v: x.v, field: true, place: x.place}
+			if viaPtr {
+				op.place = true
+				op.mutable = x.typ.(*types.Ptr).Mut
+				op.borrowed = !types.IsTrivial(f.Type)
+				op.viaRef = true
+				op.field = false
+				op.v = nil
+				return op
+			}
 			if viaRef {
 				op.borrowed = !types.IsTrivial(f.Type)
 				op.viaRef = true
@@ -1329,6 +1363,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if callee.recv != nil && sig.Recv != nil {
 		c.checkReceiver(callee, sig.Recv)
 	}
+	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
+		c.errorf(e.At, "calling the C function %s needs an unsafe block (SPEC §9)", name)
+	}
 	// Bind arguments to parameters.
 	params := sig.Params
 	bound := make([]ast.Expr, len(params))
@@ -1444,13 +1481,24 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			} else if !types.Identical(op.typ, p.Type) {
 				c.errorf(op.pos, "cannot pass &%s of type %s as inout %s", exprString(bound[i]), op.typ, p.Type)
 			}
-		case ast.Own:
-			c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
-			c.consume(op, "pass "+p.Name+" by own")
-			if c.spawning && !types.IsShareable(op.typ) {
-				c.errorf(op.pos, "cannot pass a value of type %s to a spawned task; it is not shareable (SPEC §6.3)", op.typ)
+		case ast.Borrow, ast.Own:
+			if pt, isPtr := p.Type.(*types.Ptr); isPtr && op.rawPtr {
+				// &x to a raw pointer parameter of a C function.
+				if !types.Identical(pt.Elem, op.typ) {
+					c.errorf(op.pos, "cannot pass &%s of type %s as %s", exprString(bound[i]), op.typ, p.Type)
+				} else if pt.Mut && !op.mutable {
+					c.errorf(op.pos, "cannot pass &%s as %s: %s is immutable", exprString(bound[i]), p.Type, exprString(bound[i]))
+				}
+				continue
 			}
-		default:
+			if p.Mode == ast.Own {
+				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
+				c.consume(op, "pass "+p.Name+" by own")
+				if c.spawning && !types.IsShareable(op.typ) {
+					c.errorf(op.pos, "cannot pass a value of type %s to a spawned task; it is not shareable (SPEC §6.3)", op.typ)
+				}
+				continue
+			}
 			if op.mutRef {
 				c.errorf(op.pos, "parameter %s of %s is a borrow; pass %s without &", p.Name, name, exprString(bound[i]))
 			}
@@ -1458,6 +1506,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			if c.spawning && !types.IsTrivial(p.Type) {
 				c.errorf(op.pos, "spawn passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(bound[i]), name, p.Name)
 			}
+			continue
 		}
 	}
 	c.checkCallConflicts(callee, sig, ops)

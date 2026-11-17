@@ -985,6 +985,9 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			return "0"
 		}
 		base := g.genExpr(x.X, false)
+		if sel.Raw {
+			return fmt.Sprintf("%s->%s", base, sanitize(sel.Field.Name))
+		}
 		if sel.Derefs > 0 {
 			return fmt.Sprintf("%s->val.%s", base, sanitize(sel.Field.Name))
 		}
@@ -1339,7 +1342,7 @@ func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
 			}
 		}
 		if b, ok := u.Underlying().(*types.Basic); ok {
-			g.pushFormatted(sb, b, val+".v")
+			g.pushFormatted(sb, b, val)
 			return
 		}
 	}
@@ -1464,6 +1467,9 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 	switch sel.Kind {
 	case checker.SelField:
 		base := g.genExpr(x.X, false)
+		if sel.Raw {
+			return fmt.Sprintf("%s->%s", base, sanitize(sel.Field.Name))
+		}
 		if sel.Derefs > 0 {
 			return fmt.Sprintf("%s->val.%s", base, sanitize(sel.Field.Name))
 		}

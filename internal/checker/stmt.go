@@ -320,6 +320,17 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		return
 	}
 	c.fixOpen(op, want)
+	if op.mutRef && !op.rawPtr {
+		c.errorf(op.pos, "& is only used to pass a mutable borrow to an inout parameter; in an unsafe block it makes a raw pointer")
+		c.declarePatternInvalid(s.Pattern)
+		return
+	}
+	if op.rawPtr && want == nil {
+		op.typ = &types.Ptr{Mut: op.mutable, Elem: op.typ}
+		op.borrowed = false
+		op.v = nil
+		c.recordType(op, op.typ)
+	}
 	t := c.assignTo(op, want, "let", op.pos)
 	if op.borrowed && op.tempRef {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")

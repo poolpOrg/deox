@@ -24,20 +24,7 @@ func compile(t *testing.T, name string, src []byte) string {
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
-	dir := t.TempDir()
-	h, rt := Runtime()
-	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c} {
-		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	bin := filepath.Join(dir, "prog")
-	cmd := exec.Command("cc", "-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
-	}
-	return bin
+	return compileC(t, c, Links(info)...)
 }
 
 // TestModuleProgram compiles the two-module fixture as a package
@@ -64,8 +51,8 @@ func TestModuleProgram(t *testing.T) {
 }
 
 // compileC builds a generated translation unit with the system C
-// compiler and returns the executable.
-func compileC(t *testing.T, c string) string {
+// compiler, linking the given libraries, and returns the executable.
+func compileC(t *testing.T, c string, libs ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	h, rt := Runtime()
@@ -75,8 +62,12 @@ func compileC(t *testing.T, c string) string {
 		}
 	}
 	bin := filepath.Join(dir, "prog")
-	cmd := exec.Command("cc", "-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir)
+	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
+		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir}
+	for _, l := range libs {
+		args = append(args, "-l"+l)
+	}
+	cmd := exec.Command("cc", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
 	}
@@ -129,6 +120,11 @@ func TestPrograms(t *testing.T) {
 		workers  int    // ALJUNA_WORKERS; 0 leaves the default
 		dir      string // where the file lives; default ../checker/testdata/ok
 	}{
+		{
+			file:    "ffi.aj",
+			dir:     "../../examples",
+			wantOut: "1 5 3 2 hello true 0 true\n",
+		},
 		{
 			file:    "http.aj",
 			dir:     "../../examples",

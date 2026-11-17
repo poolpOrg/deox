@@ -857,6 +857,16 @@ about it and no hidden finaliser that might free it. Wrapping a foreign
 resource in an owned type with a destructor is how it becomes safe to use from
 safe code.
 
+Implementation status: in. A foreign function's prototype is generated
+from its aljunalang signature under a private name bound to the real
+symbol with an assembler label, so it can never clash with a header the
+runtime includes; `@c` structs are emitted with their fields in order,
+which is C's layout since every field type has C's representation; the
+`ffi` package holds C's types as distinct typedefs, with platform files
+for the ones whose width differs; `link` directives become `-l` flags.
+Variadic C functions and callbacks from C into aljunalang are not
+supported yet, and foreign calls still run on the task's stack.
+
 ### 9.1 Other languages
 
 The goal is to tap into existing libraries wherever they are written. The

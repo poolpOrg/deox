@@ -100,6 +100,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "aj_collect_cycles();"
 	case "runtime..live_boxes":
 		body = "return __atomic_load_n(&aj_live_boxes, __ATOMIC_RELAXED);"
+	case "ffi..to_cstring":
+		body = fmt.Sprintf("%s c; c.p = malloc(p_s.len + 1); memcpy(c.p, aj_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
+	case "ffi..from_cstring":
+		body = "return aj_str_from((const char *)p_p, strlen((const char *)p_p));"
+	case "ffi.cstring.ptr":
+		body = fmt.Sprintf("return (%s)self.p;", g.cType(sig.Result))
 	case "strings..index":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("aj_offset i = aj_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = (aj_size)i } };", rt, rt)
