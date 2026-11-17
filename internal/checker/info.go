@@ -40,6 +40,8 @@ type Info struct {
 	StructLits map[*ast.StructLit]*types.Named
 	// Tests are the entry package's @test functions, in a test build.
 	Tests []*types.Func
+	// FuncRefs records a function name used as a C function pointer.
+	FuncRefs map[ast.Expr]*types.Func
 }
 
 // DeclInfo is one top-level declaration with its file.
@@ -173,5 +175,6 @@ func newInfo() *Info {
 		Funcs:       map[*ast.FuncDecl]*types.Func{},
 		Decls:       map[*types.Package][]*DeclInfo{},
 		StructLits:  map[*ast.StructLit]*types.Named{},
+		FuncRefs:    map[ast.Expr]*types.Func{},
 	}
 }

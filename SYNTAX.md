@@ -352,6 +352,19 @@ string into an owned NUL-terminated `ffi.cstring`; `.ptr()` is what C
 receives, and `ffi.from_cstring(p)` copies back. A `link "m"` anywhere in
 the program adds `-lm` to the link.
 
+A C function pointer type is `extern "c" fn(params) -> R`. A top-level
+function whose parameters and result all have C's representation
+converts to it by name, so C can call back into it; calling through such
+a pointer needs `unsafe`. `ffi.as_ptr[T](p)` and `ffi.as_void[T](p)` cast
+between `*c_void` and a typed pointer.
+
+```
+fn compare(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int { ... }
+extern "c" fn qsort(base: *ffi.c_void, n: size, width: size,
+                    cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, compare) }
+```
+
 ## 13. A complete program
 
 A concurrent word counter over files.

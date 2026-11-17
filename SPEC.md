@@ -871,8 +871,12 @@ runtime includes; `@c` structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
 `ffi` package holds C's types as distinct typedefs, with platform files
 for the ones whose width differs; `link` directives become `-l` flags.
-Variadic C functions and callbacks from C into aljunalang are not
-supported yet, and foreign calls still run on the task's stack.
+Callbacks are in: a top-level function with C's representation
+throughout converts to an `extern "c" fn` pointer, and C calls the
+generated function directly, on the task's stack and in the task's
+context, so a panic inside a callback unwinds the frames above it and
+aborts as usual. Variadic C functions are not supported yet, and foreign
+calls still run on the task's stack rather than the system stack.
 
 ### 9.1 Other languages
 

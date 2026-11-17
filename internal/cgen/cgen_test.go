@@ -121,6 +121,11 @@ func TestPrograms(t *testing.T) {
 		dir      string // where the file lives; default ../checker/testdata/ok
 	}{
 		{
+			file:    "callbacks.aj",
+			dir:     "../../examples",
+			wantOut: "1 3 5 7 9 true -1\n",
+		},
+		{
 			file:    "ffi.aj",
 			dir:     "../../examples",
 			wantOut: "1 5 3 2 hello true 0 true\n",

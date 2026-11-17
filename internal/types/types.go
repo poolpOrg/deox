@@ -148,8 +148,10 @@ type Param struct {
 	Type Type
 }
 
-// Signature is a function type. It is also the type of function values.
+// Signature is a function type. It is also the type of function values;
+// with Extern set it is a C function pointer type.
 type Signature struct {
+	Extern       string
 	TypeParams   []*TypeParam
 	Recv         *Param // nil for a plain function
 	Params       []*Param
@@ -407,6 +409,9 @@ func (t *Ptr) String() string {
 }
 func (t *Signature) String() string {
 	var sb strings.Builder
+	if t.Extern != "" {
+		fmt.Fprintf(&sb, "extern %q ", t.Extern)
+	}
 	sb.WriteString("fn(")
 	for i, p := range t.Params {
 		if i > 0 {
@@ -498,6 +503,9 @@ func keyString(t Type) string {
 		return "*" + keyString(x.Elem)
 	case *Signature:
 		var sb strings.Builder
+		if x.Extern != "" {
+			sb.WriteString("extern." + x.Extern + ".")
+		}
 		sb.WriteString("fn(")
 		for i, p := range x.Params {
 			if i > 0 {
@@ -585,7 +593,7 @@ func Identical(a, b Type) bool {
 		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
 	case *Signature:
 		y, ok := b.(*Signature)
-		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow {
+		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.Extern != y.Extern {
 			return false
 		}
 		for i := range x.Params {
@@ -692,7 +700,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From}
+		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}
@@ -914,8 +922,9 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 	case *Ptr:
 		return true
 	case *Signature:
-		// A closure owns its captured environment.
-		return false
+		// A closure owns its captured environment; a C function pointer is
+		// a plain scalar.
+		return x.Extern != ""
 	case *Slice:
 		// A slice is a borrow; copying the view is free. Ownership tracking
 		// treats it as borrowed regardless.
@@ -1032,7 +1041,7 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 	case *Basic, *Ptr, *Slice, *Ref, *Weak, *Chan, *Interface:
 		return true
 	case *Signature:
-		return false
+		return x.Extern != ""
 	case *Array:
 		return isCopyable(x.Elem, seen)
 	case *Tuple:

@@ -254,9 +254,11 @@ type ChanType struct {
 	Elem Type
 }
 
-// FuncType is `fn(A, B) -> R`.
+// FuncType is `fn(A, B) -> R`, or `extern "c" fn(A, B) -> R` for a C
+// function pointer.
 type FuncType struct {
 	At     token.Pos
+	Extern string
 	Params []*Param
 	Result Type
 }

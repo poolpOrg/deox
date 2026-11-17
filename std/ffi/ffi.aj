@@ -29,3 +29,8 @@ pub struct cstring { }
 @builtin pub fn from_cstring(p: *c_char) -> string
 /// The pointer to pass to C; valid while the cstring lives.
 @builtin pub fn (c: cstring) ptr() -> *c_char
+
+/// Casts between C's untyped pointer and a typed one. Unsafe: the caller
+/// vouches for what the pointer really points at.
+@builtin pub fn as_ptr[T](p: *c_void) -> *mut T
+@builtin pub fn as_void[T](p: *T) -> *c_void

@@ -367,6 +367,9 @@ func (g *Gen) cType(t types.Type) string {
 		g.errorf("internal: unsubstituted type parameter %s", x.Name)
 		return "void"
 	case *types.Signature:
+		if x.Extern != "" {
+			return g.ensureType(t) + "_fp"
+		}
 		return g.ensureType(t)
 	}
 	return g.ensureType(t)
@@ -411,6 +414,22 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 		}
 		sb.WriteString("};\n")
 	case *types.Signature:
+		if x.Extern != "" {
+			// A C function pointer. The typedef replaces the forward
+			// struct declaration the name already received.
+			fmt.Fprintf(&sb, "typedef %s (*%s_fp)(", g.resultCType(x), name)
+			for i, p := range x.Params {
+				if i > 0 {
+					sb.WriteString(", ")
+				}
+				sb.WriteString(g.cType(p.Type))
+			}
+			if len(x.Params) == 0 {
+				sb.WriteString("void")
+			}
+			sb.WriteString(");\n")
+			break
+		}
 		// A closure: an environment, the code, and how to free the
 		// environment (NULL for one that borrows from the caller's frame).
 		fmt.Fprintf(&sb, "struct %s { void *env; %s (*fn)(void *", name, g.resultCType(x))

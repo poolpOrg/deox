@@ -688,7 +688,7 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.PtrType:
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.FuncType:
-		sig := &types.Signature{}
+		sig := &types.Signature{Extern: t.Extern}
 		for _, prm := range t.Params {
 			sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: c.typeOf(prm.Type, scope)})
 		}

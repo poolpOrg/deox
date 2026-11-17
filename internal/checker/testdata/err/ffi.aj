@@ -15,3 +15,19 @@ fn main() {
         let np = nil                                // ERROR "nil has no type here"
     }
 }
+
+fn takes_owned(s: own string) -> ffi.c_int { return ffi.c_int(0) }
+fn (p: Pair) method(x: *ffi.c_void) -> ffi.c_int { return p.a }
+extern "c" fn register(cb: extern "c" fn(*ffi.c_void) -> ffi.c_int)
+
+fn callbacks() {
+    unsafe {
+        register(takes_owned)                       // ERROR "C's representation"
+        let f = fn(x: *ffi.c_void) -> ffi.c_int { return ffi.c_int(1) }
+        register(f)                                 // ERROR "-> ffi.c_int as extern"
+    }
+    let cb: extern "c" fn(*ffi.c_void) -> ffi.c_int = fine
+    discard cb(nil)                                 // ERROR "needs an unsafe block" // ERROR "nil exists only"
+}
+
+fn fine(x: *ffi.c_void) -> ffi.c_int { return ffi.c_int(1) }

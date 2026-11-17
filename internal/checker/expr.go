@@ -233,6 +233,17 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	if op.mode == invalid {
 		return types.Typ[types.Invalid]
 	}
+	if op.mode == funcref && want != nil {
+		if ws, ok := want.(*types.Signature); ok && ws.Extern != "" {
+			if c.cFunctionPointer(op, ws) {
+				c.info.FuncRefs[op.expr] = op.fn
+				c.recordType(op, ws)
+				op.mode = value
+				return ws
+			}
+			return types.Typ[types.Invalid]
+		}
+	}
 	if op.mode != value {
 		c.describeNonValue(op, what)
 		return types.Typ[types.Invalid]
@@ -257,6 +268,49 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	}
 	c.errorf(pos, "cannot use %s as %s in %s", c.describe(op), want, what)
 	return want
+}
+
+// cFunctionPointer checks that a referenced function can be handed to C
+// as a pointer of type want: a top-level, non-generic function whose
+// parameters are borrowed scalars of C's representation and whose result
+// is such a scalar or nothing, with the signature want spells.
+func (c *Checker) cFunctionPointer(op *operand, want *types.Signature) bool {
+	f := op.fn
+	if f == nil || op.recv != nil || f.Recv != nil || f.Sig.Recv != nil {
+		c.errorf(op.pos, "only a top-level function can be passed to C as a function pointer")
+		return false
+	}
+	if len(f.Sig.TypeParams) > 0 {
+		c.errorf(op.pos, "%s is generic and cannot be passed to C; instantiate it in a wrapper function", f.Name())
+		return false
+	}
+	if f.Extern != "" {
+		// A C function handed back to C: fine as long as the types agree.
+	}
+	if len(f.Sig.Params) != len(want.Params) {
+		c.errorf(op.pos, "%s takes %d parameter(s), the C function pointer type takes %d", f.Name(), len(f.Sig.Params), len(want.Params))
+		return false
+	}
+	for i, p := range f.Sig.Params {
+		if !types.Identical(p.Type, want.Params[i].Type) || !types.IsTrivial(p.Type) {
+			c.errorf(op.pos, "parameter %s of %s has type %s, the C function pointer wants %s with C's representation", p.Name, f.Name(), p.Type, want.Params[i].Type)
+			return false
+		}
+		if p.Mode != ast.Borrow && p.Mode != ast.Own {
+			c.errorf(op.pos, "parameter %s of %s is inout; C passes by value", p.Name, f.Name())
+			return false
+		}
+	}
+	switch {
+	case f.Sig.Result == nil && want.Result == nil:
+	case f.Sig.Result == nil || want.Result == nil:
+		c.errorf(op.pos, "%s returns %s, the C function pointer type returns %s", f.Name(), resultString(f.Sig.Result), resultString(want.Result))
+		return false
+	case !types.Identical(f.Sig.Result, want.Result) || !types.IsTrivial(f.Sig.Result) || f.Sig.ResultBorrow:
+		c.errorf(op.pos, "%s returns %s, the C function pointer type returns %s with C's representation", f.Name(), f.Sig.Result, want.Result)
+		return false
+	}
+	return true
 }
 
 func (c *Checker) describe(op *operand) string {
@@ -352,6 +406,13 @@ func (c *Checker) valueExpr(e ast.Expr, want types.Type, what string) *operand {
 	op := c.expr(e, want)
 	if op.mode == invalid {
 		return op
+	}
+	if op.mode == funcref {
+		// A function name becomes a value where a C function pointer is
+		// wanted; assignTo does the conversion.
+		if ws, ok := want.(*types.Signature); ok && ws.Extern != "" {
+			return op
+		}
 	}
 	if op.mode != value {
 		c.describeNonValue(op, what)
@@ -1365,6 +1426,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
 		c.errorf(e.At, "calling the C function %s needs an unsafe block (SPEC §9)", name)
+	}
+	if callee.fn == nil && sig.Extern != "" && c.fn.unsafe == 0 {
+		c.errorf(e.At, "calling through a C function pointer needs an unsafe block (SPEC §9)")
 	}
 	// Bind arguments to parameters.
 	params := sig.Params

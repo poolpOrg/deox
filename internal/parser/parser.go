@@ -575,6 +575,17 @@ func (p *Parser) parseType() ast.Type {
 		p.next()
 		mut := p.got(token.MUT)
 		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseType()}
+	case token.EXTERN:
+		p.next()
+		abi := p.expectString()
+		if !p.is(token.FN) {
+			p.errorExpected("'fn' after extern in a type")
+			panic(bailout{})
+		}
+		ft := p.parseType().(*ast.FuncType)
+		ft.Extern = abi
+		ft.At = pos
+		return ft
 	case token.FN:
 		p.next()
 		p.expect(token.LPAREN)

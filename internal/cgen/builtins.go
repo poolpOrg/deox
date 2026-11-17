@@ -124,6 +124,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "aj_collect_cycles();"
 	case "runtime..live_boxes":
 		body = "return __atomic_load_n(&aj_live_boxes, __ATOMIC_RELAXED);"
+	case "ffi..as_ptr":
+		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
+	case "ffi..as_void":
+		body = "return (void *)p_p;"
 	case "ffi..to_cstring":
 		body = fmt.Sprintf("%s c; c.p = malloc(p_s.len + 1); memcpy(c.p, aj_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
 	case "ffi..from_cstring":

@@ -1152,6 +1152,9 @@ func (g *Gen) resultTemp(name string, t types.Type, consume bool) string {
 }
 
 func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
+	if f := g.info.FuncRefs[x]; f != nil {
+		return g.instance(f, nil).name
+	}
 	obj := g.info.Uses[x]
 	switch o := obj.(type) {
 	case *types.Var:
@@ -1485,6 +1488,9 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 }
 
 func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
+	if f := g.info.FuncRefs[x]; f != nil {
+		return g.instance(f, nil).name
+	}
 	sel := g.info.Selections[x]
 	if sel == nil {
 		g.unsupported("selector at " + x.At.String())
@@ -1682,6 +1688,18 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	case checker.CallValue:
 		fv := g.genExpr(x.Fun, false)
 		sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
+		if sig.Extern != "" {
+			var cargs []string
+			for i, p := range sig.Params {
+				cargs = append(cargs, g.genExpr(ci.Args[i], p.Mode == ast.Own))
+			}
+			call := fmt.Sprintf("%s(%s)", fv, strings.Join(cargs, ", "))
+			if sig.Result == nil {
+				g.w("%s;", call)
+				return ""
+			}
+			return call
+		}
 		args := []string{fv + ".env"}
 		for i, p := range sig.Params {
 			args = append(args, g.coerce(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type))
