@@ -762,20 +762,23 @@ The manifest is `aljuna.mod` at the module root, line based:
 ```
 module example.com/app
 require example.com/lib ../lib
+require example.com/net https://host/net.git v1.2.0
 ```
 
 `module` states the import prefix; each `require` names a dependency's
-prefix and the directory holding it, relative to the manifest. Nothing
-else is in it yet; git locations and the lockfile of §8.3 extend it.
-The compiler finds the manifest by walking up from the package being
-built; a package with none above it is a lone package that can import
-only the standard library.
+prefix and its location: a directory relative to the manifest, or a git
+URL (anything with a scheme, a `git@` host, or a `.git` suffix) followed
+by a version, which is a tag, a branch, or a commit hash. The compiler
+finds the manifest by walking up from the package being built; a
+package with none above it is a lone package that can import only the
+standard library.
 
-Implementation status: in, for local dependencies. `aljuna build DIR`
-builds the package in a directory within its module; the internal rule
-of §8.4 and the file suffixes of §8.5 are enforced; the standard library
-is still located by `ALJUNA_STD` or a `std` directory above the working
-directory rather than by the toolchain installation.
+Implementation status: in. `aljuna build DIR` builds the package in a
+directory within its module; the internal rule of §8.4 and the file
+suffixes of §8.5 are enforced; git requires go through the lockfile of
+§8.3; the standard library is still located by `ALJUNA_STD` or a `std`
+directory above the working directory rather than by the toolchain
+installation.
 
 ### 8.2 Standard library
 
@@ -786,16 +789,31 @@ manifest.
 
 ### 8.3 Dependencies
 
-A dependency is a module prefix and a location. In version one a location is
-a **local directory**, relative to the manifest or absolute, which covers
-vendoring and multi-module workspaces. Git locations come next, resolved to
-a commit and recorded in a **lockfile** so builds reproduce. Fetching is a
-tool, not the compiler: the compiler reads the lockfile and refuses to build
-if something it needs is absent.
+A dependency is a module prefix and a location. A location is a **local
+directory**, relative to the manifest or absolute, which covers vendoring
+and multi-module workspaces, or a **git repository** at a version. A git
+location is resolved to a commit and recorded in a **lockfile** so builds
+reproduce. Fetching is a tool, not the compiler: the compiler reads the
+lockfile and refuses to build if something it needs is absent.
+
+`aljuna get DIR` is the tool. It walks the requires of the module above
+DIR and of every dependency's own manifest, resolves each git version
+with one `ls-remote` (an annotated tag to the commit it names), clones
+each module once at its commit into the **module cache** (`$ALJUNA_CACHE`,
+else `$XDG_CACHE_HOME/aljuna`, else `~/.cache/aljuna`, under
+`mod/<prefix>@<commit>`, without its `.git`), and writes `aljuna.lock`
+next to the manifest: one line per git module in the whole build, direct
+or not, `PREFIX URL VERSION COMMIT`. The compiler maps a git require to
+the cache directory its lock line names, and stops with a message saying
+to run `aljuna get` when the lockfile is missing, pins a different
+version than the manifest asks for, or names a commit the cache does
+not hold. A module's local requires are followed the same way without
+the lockfile.
 
 **One version of a module per build.** If two dependencies want different
 versions of a third, that is an error the root manifest resolves by
-choosing. Linking two versions of the same module is useful in a large
+choosing; `aljuna get` and the compiler both report it, naming the two
+requesters and what each asked for. Linking two versions of the same module is useful in a large
 ecosystem and confusing in a small one, and under monomorphisation it also
 duplicates every generic instantiation. The rule most likely to loosen
 later; strict first.

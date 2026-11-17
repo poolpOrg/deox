@@ -101,7 +101,7 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	if m, err := FindModule(dir); err != nil {
+	if m, err := LoadModule(dir); err != nil {
 		c.errors = append(c.errors, &Error{File: name, Msg: err.Error()})
 		return c.info, c.sortedErrors()
 	} else {
@@ -128,7 +128,7 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	m, err := FindModule(dir)
+	m, err := LoadModule(dir)
 	if err != nil {
 		c.errors = append(c.errors, &Error{File: dir, Msg: err.Error()})
 		return c.info, c.sortedErrors()

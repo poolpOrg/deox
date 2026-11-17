@@ -8,6 +8,7 @@
 //	aljuna emit PATH     print the generated C
 //	aljuna build PATH    compile the package at PATH to an executable (-o NAME)
 //	aljuna test DIR      build the test binary of the package at DIR and run its @test functions
+//	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock
 //
 // A directory is a package: every selected .aj file in it. A file is a
 // one-file package. Either resolves imports through the module whose
@@ -27,13 +28,14 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/cgen"
 	"github.com/poolpOrg/aljunalang/internal/checker"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
+	"github.com/poolpOrg/aljunalang/internal/modget"
 	"github.com/poolpOrg/aljunalang/internal/parser"
 	"github.com/poolpOrg/aljunalang/internal/testrun"
 	"github.com/poolpOrg/aljunalang/internal/token"
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v]) PATH")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v]|get) PATH")
 	os.Exit(2)
 }
 
@@ -87,7 +89,7 @@ func build(name, out string, src []byte) {
 	if cc == "" {
 		cc = "cc"
 	}
-	args := []string{"-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", out, filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir}
+	args := []string{"-std=gnu11", "-O2", "-pthread", "-lm", "-Wno-unused", "-Wno-parentheses-equality", "-o", out, filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir}
 	for _, l := range libs {
 		args = append(args, "-l"+l)
 	}
@@ -159,6 +161,13 @@ func main() {
 	} else if cmd == "tokens" || cmd == "parse" {
 		fmt.Fprintln(os.Stderr, cmd, "takes a file")
 		os.Exit(2)
+	}
+	if cmd == "get" {
+		if err := modget.Get(name, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if cmd == "test" {
 		if !st.IsDir() {

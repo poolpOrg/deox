@@ -15,20 +15,51 @@ import (
 //
 //	module example.com/app
 //	require example.com/lib ../lib
+//	require example.com/net https://host/net.git v1.2.0
 //
-// A require names a dependency's import prefix and the directory holding
-// it, relative to the manifest (SPEC §8.3: local directories first).
+// A require names a dependency's import prefix and its location: a
+// directory relative to the manifest, or a git URL and a version (a tag,
+// a branch, or a commit). Git dependencies are fetched by `aljuna get`
+// into the module cache and pinned by the lockfile (SPEC §8.3); the
+// compiler only reads the lockfile.
 type Module struct {
-	Root   string
-	Prefix string
-	Deps   map[string]string // import prefix -> absolute directory
+	Root    string
+	Prefix  string
+	Deps    map[string]string      // import prefix -> absolute directory, after Expand
+	Local   map[string]string      // local requires of this manifest
+	Git     map[string]*GitRequire // git requires of this manifest
+	Lock    map[string]*LockEntry  // the root's lockfile, by prefix
+	LockErr error                  // why the lockfile could not be read
+	// Requesters records, per prefix, which module required it; for
+	// conflict messages.
+	Requesters map[string]string
+}
+
+// GitRequire is `require PREFIX URL VERSION`.
+type GitRequire struct {
+	URL     string
+	Version string
+}
+
+// LockEntry is one line of aljuna.lock: a git require resolved to a
+// commit.
+type LockEntry struct {
+	Prefix  string
+	URL     string
+	Version string
+	Commit  string
 }
 
 // ManifestName is the file that marks a module root.
 const ManifestName = "aljuna.mod"
 
+// LockName is the lockfile next to the manifest.
+const LockName = "aljuna.lock"
+
 // FindModule walks up from dir looking for a manifest. It returns nil
 // without error when there is none: a lone package outside any module.
+// The result holds only the root's own requires; LoadModule resolves
+// them.
 func FindModule(dir string) (*Module, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -47,6 +78,138 @@ func FindModule(dir string) (*Module, error) {
 	}
 }
 
+// LoadModule finds the module above dir and resolves every dependency
+// it can reach: local requires through their manifests, git requires
+// through the lockfile and the module cache. It is what the compiler
+// uses; it fetches nothing.
+func LoadModule(dir string) (*Module, error) {
+	m, err := FindModule(dir)
+	if m == nil || err != nil {
+		return m, err
+	}
+	m.Lock, m.LockErr = ReadLock(filepath.Join(m.Root, LockName))
+	err = m.Expand(func(prefix string, r *GitRequire, requester string) (string, error) {
+		return m.cachedDir(prefix, r, requester)
+	})
+	return m, err
+}
+
+// cachedDir resolves a git require through the lockfile and the cache.
+func (m *Module) cachedDir(prefix string, r *GitRequire, requester string) (string, error) {
+	if m.LockErr != nil {
+		return "", fmt.Errorf("%s requires %s from git, but %s: run aljuna get", requester, prefix, m.LockErr)
+	}
+	e := m.Lock[prefix]
+	if e == nil {
+		return "", fmt.Errorf("%s requires %s from git, but %s has no entry for it: run aljuna get", requester, prefix, LockName)
+	}
+	if e.URL != r.URL || e.Version != r.Version {
+		return "", fmt.Errorf("%s requires %s at %s %s, but %s pins %s %s: run aljuna get", requester, prefix, r.URL, r.Version, LockName, e.URL, e.Version)
+	}
+	dir := CacheDir(prefix, e.Commit)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("%s at commit %s is not in the module cache (%s): run aljuna get", prefix, e.Commit, dir)
+	}
+	return dir, nil
+}
+
+// Expand walks the dependency graph from the root manifest: each local
+// require is a directory whose own manifest is followed, each git require
+// is turned into a directory by resolveGit (the lockfile and cache for
+// the compiler, a fetch for aljuna get) and followed likewise. One
+// location per prefix: a prefix required at two locations is an error
+// naming both requesters (SPEC §8.3).
+func (m *Module) Expand(resolveGit func(prefix string, r *GitRequire, requester string) (string, error)) error {
+	m.Deps = map[string]string{}
+	m.Requesters = map[string]string{}
+	type pending struct {
+		mod       *Module
+		requester string
+	}
+	queue := []pending{{m, m.Prefix}}
+	where := map[string]string{} // prefix -> how it was required, for messages
+	where[m.Prefix] = "the root module"
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		var prefixes []string
+		for p := range cur.mod.Local {
+			prefixes = append(prefixes, p)
+		}
+		for p := range cur.mod.Git {
+			prefixes = append(prefixes, p)
+		}
+		sort.Strings(prefixes)
+		for _, prefix := range prefixes {
+			var dir, desc string
+			if d, ok := cur.mod.Local[prefix]; ok {
+				dir, desc = d, "directory "+d
+			} else {
+				r := cur.mod.Git[prefix]
+				desc = r.URL + " " + r.Version
+				d, err := resolveGit(prefix, r, cur.mod.Prefix)
+				if err != nil {
+					return err
+				}
+				dir = d
+			}
+			if prefix == m.Prefix {
+				return fmt.Errorf("%s requires %s, which is the root module itself", cur.mod.Prefix, prefix)
+			}
+			if _, ok := m.Deps[prefix]; ok {
+				// The same prefix again: it must be asked for the same way.
+				// Two versions that happen to share a commit still count as
+				// two versions, so the manifests disagree in the open.
+				if where[prefix] != desc {
+					return fmt.Errorf("%s is required at %s by %s and at %s by %s: one version of a module per build (SPEC §8.3); the root manifest decides", prefix, where[prefix], m.Requesters[prefix], desc, cur.mod.Prefix)
+				}
+				continue
+			}
+			m.Deps[prefix] = dir
+			m.Requesters[prefix] = cur.mod.Prefix
+			where[prefix] = desc
+			manifest := filepath.Join(dir, ManifestName)
+			if st, err := os.Stat(manifest); err == nil && !st.IsDir() {
+				dm, err := ParseManifest(manifest)
+				if err != nil {
+					return err
+				}
+				if dm.Prefix != prefix {
+					return fmt.Errorf("%s requires %s at %s, but the manifest there declares module %s", cur.mod.Prefix, prefix, desc, dm.Prefix)
+				}
+				queue = append(queue, pending{dm, prefix})
+			}
+		}
+	}
+	return nil
+}
+
+// CacheRoot is where fetched modules live: $ALJUNA_CACHE, else
+// $XDG_CACHE_HOME/aljuna, else ~/.cache/aljuna.
+func CacheRoot() string {
+	if v := os.Getenv("ALJUNA_CACHE"); v != "" {
+		return v
+	}
+	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
+		return filepath.Join(v, "aljuna")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	return filepath.Join(home, ".cache", "aljuna")
+}
+
+// CacheDir is the checkout of a module at a commit.
+func CacheDir(prefix, commit string) string {
+	return filepath.Join(CacheRoot(), "mod", filepath.FromSlash(prefix)+"@"+commit)
+}
+
+// isGitLocation tells a git URL from a directory in a require line.
+func isGitLocation(loc string) bool {
+	return strings.Contains(loc, "://") || strings.HasPrefix(loc, "git@") || strings.HasSuffix(loc, ".git")
+}
+
 // ParseManifest reads a manifest file.
 func ParseManifest(path string) (*Module, error) {
 	f, err := os.Open(path)
@@ -54,7 +217,7 @@ func ParseManifest(path string) (*Module, error) {
 		return nil, err
 	}
 	defer f.Close()
-	m := &Module{Root: filepath.Dir(path), Deps: map[string]string{}}
+	m := &Module{Root: filepath.Dir(path), Deps: map[string]string{}, Local: map[string]string{}, Git: map[string]*GitRequire{}}
 	sc := bufio.NewScanner(f)
 	line := 0
 	for sc.Scan() {
@@ -74,17 +237,31 @@ func ParseManifest(path string) (*Module, error) {
 			}
 			m.Prefix = fields[1]
 		case "require":
+			if len(fields) < 3 || len(fields) > 4 {
+				return nil, fmt.Errorf("%s:%d: require takes an import prefix and a directory, or an import prefix, a git URL and a version", path, line)
+			}
+			prefix := fields[1]
+			if _, ok := m.Local[prefix]; ok {
+				return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, prefix)
+			}
+			if _, ok := m.Git[prefix]; ok {
+				return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, prefix)
+			}
+			if isGitLocation(fields[2]) {
+				if len(fields) != 4 {
+					return nil, fmt.Errorf("%s:%d: a git require needs a version after the URL: a tag, a branch, or a commit", path, line)
+				}
+				m.Git[prefix] = &GitRequire{URL: fields[2], Version: fields[3]}
+				continue
+			}
 			if len(fields) != 3 {
-				return nil, fmt.Errorf("%s:%d: require takes an import prefix and a directory", path, line)
+				return nil, fmt.Errorf("%s:%d: a directory require takes no version; a git URL has a scheme or ends in .git", path, line)
 			}
 			dir := fields[2]
 			if !filepath.IsAbs(dir) {
 				dir = filepath.Join(m.Root, filepath.FromSlash(dir))
 			}
-			if _, ok := m.Deps[fields[1]]; ok {
-				return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, fields[1])
-			}
-			m.Deps[fields[1]] = filepath.Clean(dir)
+			m.Local[prefix] = filepath.Clean(dir)
 		default:
 			return nil, fmt.Errorf("%s:%d: unknown directive %q; the manifest knows module and require", path, line, fields[0])
 		}
@@ -92,7 +269,51 @@ func ParseManifest(path string) (*Module, error) {
 	if m.Prefix == "" {
 		return nil, fmt.Errorf("%s: no module line", path)
 	}
+	// Before Expand, the direct local requires are what resolves.
+	for p, d := range m.Local {
+		m.Deps[p] = d
+	}
 	return m, nil
+}
+
+// ReadLock reads a lockfile: one `PREFIX URL VERSION COMMIT` per line.
+// A missing file is an empty lock with the error kept for messages.
+func ReadLock(path string) (map[string]*LockEntry, error) {
+	lock := map[string]*LockEntry{}
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return lock, fmt.Errorf("there is no %s", LockName)
+		}
+		return lock, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	line := 0
+	for sc.Scan() {
+		line++
+		text := strings.TrimSpace(sc.Text())
+		if text == "" || strings.HasPrefix(text, "//") {
+			continue
+		}
+		fields := strings.Fields(text)
+		if len(fields) != 4 {
+			return lock, fmt.Errorf("%s:%d: a lock line is PREFIX URL VERSION COMMIT", path, line)
+		}
+		lock[fields[0]] = &LockEntry{Prefix: fields[0], URL: fields[1], Version: fields[2], Commit: fields[3]}
+	}
+	return lock, nil
+}
+
+// WriteLock writes the lockfile, sorted by prefix.
+func WriteLock(path string, entries []*LockEntry) error {
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Prefix < entries[j].Prefix })
+	var sb strings.Builder
+	sb.WriteString("// Written by aljuna get: every git dependency of the build, direct or not, pinned to a commit.\n")
+	for _, e := range entries {
+		fmt.Fprintf(&sb, "%s %s %s %s\n", e.Prefix, e.URL, e.Version, e.Commit)
+	}
+	return os.WriteFile(path, []byte(sb.String()), 0o644)
 }
 
 // isStdPath reports whether an import path is the standard library: its

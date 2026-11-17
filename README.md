@@ -67,5 +67,8 @@ go test ./...
 ```
 
 A module is a directory tree with an `aljuna.mod` naming its import
-prefix and its local dependencies (SPEC §8). `internal/checker/testdata/
-modules` holds a two-module example.
+prefix and its dependencies, each a local directory or a git URL at a
+version (SPEC §8). `aljuna get DIR` fetches the git ones into the module
+cache and writes `aljuna.lock`; the compiler builds from the lockfile and
+never fetches. `internal/checker/testdata/modules` holds a two-module
+example.
