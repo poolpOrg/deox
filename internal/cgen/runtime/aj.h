@@ -7,6 +7,10 @@
 #ifndef AJ_H
 #define AJ_H
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* pthread_getattr_np */
+#endif
+
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -328,6 +332,13 @@ void aj_yield(void);
  * it and panic cleanly instead of hitting the guard page (SPEC §6.1). */
 extern __thread uintptr_t aj_stack_limit;
 __attribute__((noreturn)) void aj_stack_overflow(void);
+
+/* Foreign calls run on the worker thread's own stack, not the task's
+ * (SPEC §6.1): fn(arg) runs there and returns here. A callback from C
+ * into generated code goes through aj_callback_call, which switches back
+ * to the task's stack for the duration; a callback cannot park. */
+void aj_foreign_call(void (*fn)(void *), void *arg);
+void aj_callback_call(void (*fn)(void *), void *arg);
 #define AJ_STACK_CHECK() do { char probe_; if ((uintptr_t)&probe_ < aj_stack_limit) aj_stack_overflow(); } while (0)
 /* Parks the task until ns nanoseconds have passed. */
 void aj_sleep_ns(int64_t ns);

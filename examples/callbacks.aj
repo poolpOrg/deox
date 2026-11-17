@@ -6,17 +6,20 @@ import "ffi"
 
 var comparisons = 0
 
+// The callback runs on the task's stack even though qsort called it on
+// the thread's; the call to abs inside it goes back to the thread's.
 fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     comparisons += 1
     unsafe {
         let x = *ffi.as_ptr[ffi.c_int](a)
         let y = *ffi.as_ptr[ffi.c_int](b)
+        if abs(x - y) == ffi.c_int(0) { return ffi.c_int(0) }
         if x < y { return ffi.c_int(-1) }
-        if x > y { return ffi.c_int(1) }
-        return ffi.c_int(0)
+        return ffi.c_int(1)
     }
 }
 
+extern "c" fn abs(x: ffi.c_int) -> ffi.c_int
 extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 fn apply(cb: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int, a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {

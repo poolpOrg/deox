@@ -286,6 +286,42 @@ __asm__(
 	"	ret\n");
 #endif
 
+/* void aj_call_on_stack(void *sp, void (*fn)(void *), void *arg): calls
+ * fn(arg) with the stack pointer at sp (16-byte aligned) and returns on
+ * the original stack. The frame pointer, callee-saved, carries the
+ * original stack pointer across the call. */
+void aj_call_on_stack(void *sp, void (*fn)(void *), void *arg);
+
+#if defined(__aarch64__)
+__asm__(
+	".text\n"
+	".globl " AJ_SYM(aj_call_on_stack) "\n"
+	".p2align 2\n"
+	AJ_SYM(aj_call_on_stack) ":\n"
+	"	stp x29, x30, [sp, #-16]!\n"
+	"	mov x29, sp\n"
+	"	mov sp, x0\n"
+	"	mov x0, x2\n"
+	"	blr x1\n"
+	"	mov sp, x29\n"
+	"	ldp x29, x30, [sp], #16\n"
+	"	ret\n");
+#elif defined(__x86_64__)
+__asm__(
+	".text\n"
+	".globl " AJ_SYM(aj_call_on_stack) "\n"
+	".p2align 4\n"
+	AJ_SYM(aj_call_on_stack) ":\n"
+	"	pushq %rbp\n"
+	"	movq %rsp, %rbp\n"
+	"	movq %rdi, %rsp\n"
+	"	movq %rdx, %rdi\n"
+	"	callq *%rsi\n"
+	"	movq %rbp, %rsp\n"
+	"	popq %rbp\n"
+	"	ret\n");
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Tasks                                                               */
 
@@ -310,6 +346,12 @@ struct aj_task {
 	void *arg;
 	int state;
 	bool is_main;
+	/* Foreign calls in progress and callbacks from them (SPEC §6.1):
+	 * task_sp is where the task's stack was left by the innermost foreign
+	 * call, sys_sp where the system stack was left by the innermost
+	 * callback, so nested switches never overwrite live frames. */
+	int foreign, callback;
+	uintptr_t task_sp, sys_sp;
 	aj_task *next; /* run queue link */
 	/* Set by a parking task: unlocked by the worker once the task is off
 	 * its stack, so a waker can never resume a task that is still running. */
@@ -333,6 +375,7 @@ typedef struct aj_worker {
 	uint32_t head, tail;
 	uint32_t rng;
 	bool spinning; /* counted in aj_sched.spinning */
+	uintptr_t sys_limit; /* the thread's own stack limit, for foreign calls */
 	/* A few stacks of finished tasks, reused without the global lock. */
 	void *stacks[16];
 	int nstacks;
@@ -645,10 +688,82 @@ void aj_spawn(void (*fn)(void *), void *ctx) {
 	aj_ready(aj_task_new(fn, ctx));
 }
 
+#if defined(__aarch64__)
+#define AJ_CTX_SP(c) ((uintptr_t)(c)->sp)
+#else
+#define AJ_CTX_SP(c) ((uintptr_t)(c)->rsp)
+#endif
+
+/* Room left below a stack pointer before switching: the frames of the
+ * switching functions themselves plus the ABI's red zone. */
+#define AJ_SWITCH_GAP 1024
+
+static uintptr_t aj_thread_stack_lo(void) {
+#if defined(__APPLE__)
+	pthread_t self = pthread_self();
+	return (uintptr_t)pthread_get_stackaddr_np(self) - pthread_get_stacksize_np(self);
+#elif defined(__linux__)
+	pthread_attr_t attr;
+	void *addr;
+	size_t size;
+	if (pthread_getattr_np(pthread_self(), &attr) != 0) return 0;
+	pthread_attr_getstack(&attr, &addr, &size);
+	pthread_attr_destroy(&attr);
+	return (uintptr_t)addr;
+#else
+	return 0; /* no check on the system stack */
+#endif
+}
+
+/* The system stack is the worker thread's own: below the scheduler loop
+ * suspended in aj_ctx_switch, or below the innermost callback when one is
+ * in progress. */
+void aj_foreign_call(void (*fn)(void *), void *arg) {
+	aj_worker *w = aj_worker_now();
+	aj_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL) {
+		fn(arg);
+		return;
+	}
+	char here;
+	uintptr_t base = t->callback > 0 ? t->sys_sp : AJ_CTX_SP(&w->ctx);
+	uintptr_t saved_sp = t->task_sp, saved_limit = aj_stack_limit;
+	t->task_sp = (uintptr_t)&here;
+	t->foreign++;
+	aj_stack_limit = w->sys_limit;
+	aj_call_on_stack((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
+	aj_stack_limit = saved_limit;
+	t->foreign--;
+	t->task_sp = saved_sp;
+}
+
+void aj_callback_call(void (*fn)(void *), void *arg) {
+	aj_worker *w = aj_worker_now();
+	aj_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL || t->foreign == 0) {
+		/* Not called from C after all: already on the task's stack. */
+		fn(arg);
+		return;
+	}
+	char here;
+	uintptr_t saved_sp = t->sys_sp, saved_limit = aj_stack_limit;
+	t->sys_sp = (uintptr_t)&here;
+	t->callback++;
+	aj_stack_limit = (uintptr_t)t->stack + AJ_STACK_MARGIN;
+	aj_call_on_stack((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
+	aj_stack_limit = saved_limit;
+	t->callback--;
+	t->sys_sp = saved_sp;
+}
+
 /* aj_park switches to the worker; the worker releases the given mutexes
  * once the task is off its stack. Returns when another task readies it. */
 static void aj_park(pthread_mutex_t **unlock, int n) {
 	aj_task *t = aj_current();
+	if (t->callback > 0) {
+		for (int i = 0; i < n; i++) pthread_mutex_unlock(unlock[i]);
+		aj_panic_cstr("a callback from C cannot wait: no channel, timer or socket operation inside it");
+	}
 	t->state = AJ_PARKED;
 	t->unlock_after = unlock;
 	t->unlock_count = n;
@@ -704,6 +819,7 @@ static void aj_schedule(void) {
 
 static void *aj_worker_main(void *p) {
 	aj_cur_worker = p;
+	aj_cur_worker->sys_limit = aj_thread_stack_lo() + AJ_STACK_MARGIN;
 	aj_schedule();
 	return NULL;
 }
@@ -742,10 +858,14 @@ void aj_run(void (*fn)(void *), void *arg) {
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
 		pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+		/* Foreign code runs on this stack: give it what a C program's main
+		 * thread would have. */
+		pthread_attr_setstacksize(&attr, 8 << 20);
 		if (pthread_create(&th, &attr, aj_worker_main, w) != 0) aj_panic_cstr("cannot start a worker thread");
 		pthread_attr_destroy(&attr);
 	}
 	aj_cur_worker = aj_sched.workers[0];
+	aj_cur_worker->sys_limit = aj_thread_stack_lo() + AJ_STACK_MARGIN;
 	aj_schedule();
 	abort();
 }

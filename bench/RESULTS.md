@@ -35,7 +35,8 @@ hand-off went through the global lock and a condition variable; the
 next-slot keeps it on one thread. The storm's first run pays for mapping
 a hundred thousand stacks, the second reuses them. On `wordcount` the
 prologue checks are free: 58.0 ms, 258 MiB, 69 KiB stripped, 0.34 s
-compile.
+compile. Moving foreign calls onto the thread's system stack, done next,
+changed none of these numbers: no program here calls C.
 
 ## 2026-11-16, full runtime
 

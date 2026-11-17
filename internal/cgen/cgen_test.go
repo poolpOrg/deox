@@ -113,13 +113,13 @@ func TestWordcount(t *testing.T) {
 func TestPrograms(t *testing.T) {
 	needCC(t)
 	cases := []struct {
-		file     string
-		files    map[string]string // fixture files in the working directory
-		wantOut  string
-		wantExit int
+		file      string
+		files     map[string]string // fixture files in the working directory
+		wantOut   string
+		wantExit  int
 		wantPanic string // with wantExit -1: the panic message; default "index out of range"
-		workers  int    // ALJUNA_WORKERS; 0 leaves the default
-		dir      string // where the file lives; default ../checker/testdata/ok
+		workers   int    // ALJUNA_WORKERS; 0 leaves the default
+		dir       string // where the file lives; default ../checker/testdata/ok
 	}{
 		{
 			file:    "lisp.aj",
@@ -130,6 +130,12 @@ func TestPrograms(t *testing.T) {
 			file:    "callbacks.aj",
 			dir:     "../../examples",
 			wantOut: "1 3 5 7 9 true -1\n",
+		},
+		{
+			file:      "cbwait.aj",
+			wantOut:   "sorting\n",
+			wantExit:  -1,
+			wantPanic: "a callback from C cannot wait",
 		},
 		{
 			file:      "overflow.aj",

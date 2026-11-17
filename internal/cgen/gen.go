@@ -36,8 +36,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
-	info *checker.Info
-	main *types.Package
+	callbacks map[*fnInst]string // C-callable trampolines by target
+	info      *checker.Info
+	main      *types.Package
 
 	pre      strings.Builder // forward declarations
 	typeDefs strings.Builder // struct definitions, dependency order
@@ -474,6 +475,30 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				sb.WriteString("void")
 			}
 			sb.WriteString(");\n")
+			// Calls through the pointer run on the thread's system stack
+			// (SPEC §6.1): the arguments travel in a struct to a thunk the
+			// runtime runs there. Callback trampolines reuse the struct.
+			var fields, params, args []string
+			for i, p := range x.Params {
+				ct := g.cType(p.Type)
+				fields = append(fields, fmt.Sprintf(" %s a%d;", ct, i))
+				params = append(params, fmt.Sprintf(", %s a%d", ct, i))
+				args = append(args, fmt.Sprintf("a->a%d", i))
+			}
+			rt := g.resultCType(x)
+			assign, ret := "", ""
+			if x.Result != nil {
+				fields = append(fields, fmt.Sprintf(" %s r;", rt))
+				assign, ret = "a->r = ", " return a.r;"
+			}
+			fmt.Fprintf(&sb, "struct %s_args { %s_fp fp;%s };\n", name, name, strings.Join(fields, ""))
+			fmt.Fprintf(&sb, "static void %s_thunk(void *p) { struct %s_args *a = p; %sa->fp(%s); }\n", name, name, assign, strings.Join(args, ", "))
+			var inits []string
+			for i := range x.Params {
+				inits = append(inits, fmt.Sprintf(", a%d", i))
+			}
+			fmt.Fprintf(&sb, "static inline %s %s_call(%s_fp fp%s) { struct %s_args a = { fp%s }; aj_foreign_call(%s_thunk, &a);%s }\n",
+				rt, name, name, strings.Join(params, ""), name, strings.Join(inits, ""), name, ret)
 			break
 		}
 		// A closure: an environment, the code, and how to free the

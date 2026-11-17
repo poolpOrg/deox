@@ -1147,6 +1147,48 @@ func isNever(t types.Type) bool {
 	return ok && b.Kind == types.Never
 }
 
+// funcRef renders a function handed to C as a pointer. A C function is
+// its own symbol; a generated one gets a trampoline that moves back onto
+// the task's stack before running it (SPEC §6.1, §9).
+func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
+	inst := g.instance(f, nil)
+	if f.Extern != "" {
+		return inst.name
+	}
+	sig, ok := g.typeOf(x).(*types.Signature)
+	if !ok || sig.Extern == "" {
+		return inst.name
+	}
+	if name, ok := g.callbacks[inst]; ok {
+		return name
+	}
+	if g.callbacks == nil {
+		g.callbacks = map[*fnInst]string{}
+	}
+	name := g.uniqueName("ajcb_" + sanitize(f.Name()))
+	g.callbacks[inst] = name
+	st := g.ensureType(sig)
+	var params, args, inits []string
+	for i, p := range sig.Params {
+		params = append(params, fmt.Sprintf("%s a%d", g.cType(p.Type), i))
+		args = append(args, fmt.Sprintf("a->a%d", i))
+		inits = append(inits, fmt.Sprintf(", a%d", i))
+	}
+	if len(params) == 0 {
+		params = []string{"void"}
+	}
+	rt := g.resultCType(sig)
+	assign, ret := "", ""
+	if sig.Result != nil {
+		assign, ret = "a->r = ", " return a.r;"
+	}
+	fmt.Fprintf(&g.protos, "static %s %s(%s);\n", rt, name, strings.Join(params, ", "))
+	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, inst.name, strings.Join(args, ", "))
+	fmt.Fprintf(&g.funcs, "static %s %s(%s) { struct %s_args a = { 0%s }; aj_callback_call(%s_thunk, &a);%s }\n",
+		rt, name, strings.Join(params, ", "), st, strings.Join(inits, ""), name, ret)
+	return name
+}
+
 // resultTemp registers a named result temporary for dropping unless the
 // caller consumes it.
 func (g *Gen) resultTemp(name string, t types.Type, consume bool) string {
@@ -1158,7 +1200,7 @@ func (g *Gen) resultTemp(name string, t types.Type, consume bool) string {
 
 func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 	if f := g.info.FuncRefs[x]; f != nil {
-		return g.instance(f, nil).name
+		return g.funcRef(x, f)
 	}
 	obj := g.info.Uses[x]
 	switch o := obj.(type) {
@@ -1494,8 +1536,9 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 
 func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 	if f := g.info.FuncRefs[x]; f != nil {
-		return g.instance(f, nil).name
+		return g.funcRef(x, f)
 	}
+
 	sel := g.info.Selections[x]
 	if sel == nil {
 		g.unsupported("selector at " + x.At.String())
@@ -1694,11 +1737,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		fv := g.genExpr(x.Fun, false)
 		sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
 		if sig.Extern != "" {
-			var cargs []string
+			cargs := []string{fv}
 			for i, p := range sig.Params {
 				cargs = append(cargs, g.genExpr(ci.Args[i], p.Mode == ast.Own))
 			}
-			call := fmt.Sprintf("%s(%s)", fv, strings.Join(cargs, ", "))
+			call := fmt.Sprintf("%s_call(%s)", g.ensureType(sig), strings.Join(cargs, ", "))
 			if sig.Result == nil {
 				g.w("%s;", call)
 				return ""
@@ -1769,6 +1812,14 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 	}
 	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
+	if inst.fn.Extern != "" {
+		// On the system stack, through the wrapper of the C pointer type
+		// with this signature; the Func carries the ABI, its Signature
+		// does not.
+		es := *inst.sig
+		es.Extern = inst.fn.Extern
+		call = fmt.Sprintf("%s_call(%s)", g.ensureType(&es), strings.Join(append([]string{inst.name}, args...), ", "))
+	}
 	if inst.sig.Result == nil {
 		g.w("%s;", call)
 		return ""

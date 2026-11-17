@@ -872,11 +872,13 @@ which is C's layout since every field type has C's representation; the
 `ffi` package holds C's types as distinct typedefs, with platform files
 for the ones whose width differs; `link` directives become `-l` flags.
 Callbacks are in: a top-level function with C's representation
-throughout converts to an `extern "c" fn` pointer, and C calls the
-generated function directly, on the task's stack and in the task's
-context, so a panic inside a callback unwinds the frames above it and
-aborts as usual. Variadic C functions are not supported yet, and foreign
-calls still run on the task's stack rather than the system stack.
+throughout converts to an `extern "c" fn` pointer to a trampoline that
+moves back onto the task's stack and runs the generated function there,
+in the task's context, so a panic inside a callback unwinds the frames
+above it and aborts as usual; a callback cannot park (§6.1). Foreign
+calls run on the thread's system stack as §6.1 asks, through a wrapper
+per C pointer type that carries the arguments across the switch.
+Variadic C functions are not supported yet.
 
 ### 9.1 Other languages
 
@@ -927,9 +929,13 @@ signatures and C-layout types at the boundary.
   on the network costs no thread; the `net` package (listen, accept, dial,
   read, write) is built on it. Still standing in for the design: reads of
   regular files are plain blocking calls (they are always ready to the
-  poller anyway), foreign calls run on the task's stack rather than the
-  thread's, and a count goes atomic per object when it first crosses a
-  task. Stacks are as designed: slabs without guard pages, overflow caught
+  poller anyway) and a count goes atomic per object when it first crosses
+  a task. Foreign calls are as designed: a call to an `extern "c"`
+  function, direct or through a pointer, runs on the worker thread's own
+  stack (8 MiB), and a callback from C into generated code moves back
+  onto the task's stack for its duration, nesting either way; a callback
+  cannot park, so a channel, timer or socket operation inside one is a
+  panic. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
   below the limit kept for the runtime's own frames. The run queue is as
   designed too: a next-slot and a ring per worker, a global queue, and
