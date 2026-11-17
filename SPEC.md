@@ -878,7 +878,10 @@ in the task's context, so a panic inside a callback unwinds the frames
 above it and aborts as usual; a callback cannot park (§6.1). Foreign
 calls run on the thread's system stack as §6.1 asks, through a wrapper
 per C pointer type that carries the arguments across the switch.
-Variadic C functions are not supported yet.
+Variadic C functions are in: a trailing `...` in an `extern "c"`
+declaration or pointer type takes any further arguments, each a value
+with C's representation and its own type, passed with C's promotions;
+each call site gets its own carrier across the stack switch.
 
 ### 9.1 Other languages
 

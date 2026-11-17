@@ -538,6 +538,9 @@ func (l *Lexer) scanOperator(pos token.Pos) token.Token {
 	case ',':
 		return one(token.COMMA)
 	case '.':
+		if n1 == '.' && n2 == '.' {
+			return three(token.ELLIPSIS)
+		}
 		if n1 == '.' && n2 == '=' {
 			return three(token.DOTDOTEQ)
 		}

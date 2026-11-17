@@ -7,8 +7,8 @@ import "fmt"
 type Kind int
 
 const (
-	EOF Kind = iota
-	NEWLINE // statement terminator, inserted per SYNTAX.md §1
+	EOF     Kind = iota
+	NEWLINE      // statement terminator, inserted per SYNTAX.md §1
 	ILLEGAL
 
 	// Literals.
@@ -71,6 +71,7 @@ const (
 	QUESTION // ?
 	DOTDOT   // ..
 	DOTDOTEQ // ..=
+	ELLIPSIS // ... (variadic C functions)
 	AT       // @
 
 	// Keywords.
@@ -135,7 +136,7 @@ var names = [...]string{
 	OR_ASSIGN: "|=", XOR_ASSIGN: "^=",
 	LPAREN: "(", RPAREN: ")", LBRACK: "[", RBRACK: "]", LBRACE: "{", RBRACE: "}",
 	COMMA: ",", PERIOD: ".", COLON: ":", SEMI: ";", ARROW: "->", FATARROW: "=>",
-	LARROW: "<-", QUESTION: "?", DOTDOT: "..", DOTDOTEQ: "..=", AT: "@",
+	LARROW: "<-", QUESTION: "?", DOTDOT: "..", DOTDOTEQ: "..=", ELLIPSIS: "...", AT: "@",
 
 	FN: "fn", LET: "let", VAR: "var", PUB: "pub", STRUCT: "struct", ENUM: "enum",
 	INTERFACE: "interface", TYPE: "type", IMPORT: "import", IF: "if", ELSE: "else",

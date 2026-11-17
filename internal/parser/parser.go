@@ -322,7 +322,7 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		p.next()
 		p.got(token.COMMA)
 	}
-	d.Params = p.parseParams(token.RPAREN)
+	d.Params, d.Variadic = p.parseParams(token.RPAREN)
 	p.expect(token.RPAREN)
 	if p.got(token.ARROW) {
 		d.ResultBorrow = p.got(token.BORROW)
@@ -367,15 +367,24 @@ func (p *Parser) parseMode() ast.Mode {
 }
 
 // parseParams parses `name: mode Type, ...` up to (not including) end.
-func (p *Parser) parseParams(end token.Kind) []*ast.Param {
+// parseParams parses parameters up to end. A trailing `...` marks C's
+// variadic part and must come last.
+func (p *Parser) parseParams(end token.Kind) ([]*ast.Param, bool) {
 	var params []*ast.Param
 	for !p.is(end) && !p.is(token.EOF) {
+		if p.is(token.ELLIPSIS) {
+			p.next()
+			if !p.is(end) {
+				p.errorf(p.tok.Pos, "'...' must be the last parameter")
+			}
+			return params, true
+		}
 		params = append(params, p.parseParam())
 		if !p.got(token.COMMA) {
 			break
 		}
 	}
-	return params
+	return params, false
 }
 
 func (p *Parser) parseTypeParams() []*ast.TypeParam {
@@ -591,6 +600,14 @@ func (p *Parser) parseType() ast.Type {
 		p.expect(token.LPAREN)
 		t := &ast.FuncType{At: pos}
 		for !p.is(token.RPAREN) {
+			if p.is(token.ELLIPSIS) {
+				p.next()
+				t.Variadic = true
+				if !p.is(token.RPAREN) {
+					p.errorf(p.tok.Pos, "'...' must be the last parameter")
+				}
+				break
+			}
 			prm := &ast.Param{At: p.tok.Pos}
 			// Either `name: mode T` or just `mode T`.
 			if p.is(token.IDENT) && p.peek(1).Kind == token.COLON {

@@ -354,6 +354,12 @@ string into an owned NUL-terminated `ffi.cstring`; `.ptr()` is what C
 receives, and `ffi.from_cstring(p)` copies back. A `link "m"` anywhere in
 the program adds `-lm` to the link.
 
+A trailing `...` makes a C function variadic: `extern "c" fn printf(fmt:
+*ffi.c_char, ...) -> ffi.c_int`. The extra arguments are values with C's
+representation, each with its own type and C's promotions, so an `int`
+arrives as a `long long` and an untyped float as a `double`; write
+`ffi.c_int(x)` for a `%d`.
+
 A C function pointer type is `extern "c" fn(params) -> R`. A top-level
 function whose parameters and result all have C's representation
 converts to it by name, so C can call back into it; calling through such

@@ -16,7 +16,7 @@ type Node interface {
 // File is one source file.
 type File struct {
 	Name  string
-	Attrs []*Attr  // file-level attributes, e.g. @build(...)
+	Attrs []*Attr // file-level attributes, e.g. @build(...)
 	Decls []Decl
 }
 
@@ -109,19 +109,20 @@ type Constraint struct {
 // FuncDecl is a function or method declaration. Body is nil for an extern
 // function or an interface method.
 type FuncDecl struct {
-	At         token.Pos
-	Attrs      []*Attr
-	Pub        bool
-	Extern     string // "c" for extern "c"
-	Receiver   *Param // nil for a plain function
-	Name       string
-	TypeParams []*TypeParam
-	Params     []*Param
-	Result     Type   // nil: returns nothing, cannot fail
-	ResultBorrow bool // `-> borrow T`: the result is a borrow (SPEC §2.9)
-	From       string // parameter the returned borrow derives from
-	Where      []*Constraint
-	Body       *Block
+	At           token.Pos
+	Attrs        []*Attr
+	Pub          bool
+	Extern       string // "c" for extern "c"
+	Receiver     *Param // nil for a plain function
+	Name         string
+	TypeParams   []*TypeParam
+	Params       []*Param
+	Variadic     bool   // extern only: a trailing `...`, C's variadic part
+	Result       Type   // nil: returns nothing, cannot fail
+	ResultBorrow bool   // `-> borrow T`: the result is a borrow (SPEC §2.9)
+	From         string // parameter the returned borrow derives from
+	Where        []*Constraint
+	Body         *Block
 }
 
 // Field is a struct field or an enum variant payload field.
@@ -257,10 +258,11 @@ type ChanType struct {
 // FuncType is `fn(A, B) -> R`, or `extern "c" fn(A, B) -> R` for a C
 // function pointer.
 type FuncType struct {
-	At     token.Pos
-	Extern string
-	Params []*Param
-	Result Type
+	At       token.Pos
+	Extern   string
+	Params   []*Param
+	Variadic bool // extern only: a trailing `...`
+	Result   Type
 }
 
 // PtrType is `*T` or `*mut T`, unsafe only.

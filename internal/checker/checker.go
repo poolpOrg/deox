@@ -61,10 +61,10 @@ type Checker struct {
 	// shareability requirement on captures and moved arguments.
 	spawning bool
 
-	resultType  *types.Named // prelude Result
-	optionType  *types.Named // prelude Option
-	listType    *types.Named // prelude List
-	errorType   *types.Named // prelude Error interface
+	resultType      *types.Named // prelude Result
+	optionType      *types.Named // prelude Option
+	listType        *types.Named // prelude List
+	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface
 }
 
@@ -688,7 +688,13 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.PtrType:
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.FuncType:
-		sig := &types.Signature{Extern: t.Extern}
+		sig := &types.Signature{Extern: t.Extern, Variadic: t.Variadic}
+		if t.Variadic && t.Extern == "" {
+			c.errorf(t.At, "only a C function pointer type can be variadic")
+		}
+		if t.Variadic && len(t.Params) == 0 {
+			c.errorf(t.At, "a variadic C function needs at least one fixed parameter")
+		}
 		for _, prm := range t.Params {
 			sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: c.typeOf(prm.Type, scope)})
 		}
@@ -800,7 +806,12 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 // Signatures
 
 func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.TypeParam) *types.Signature {
-	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, From: d.From}
+	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, From: d.From, Variadic: d.Variadic}
+	if d.Variadic && d.Extern == "" {
+		c.errorf(d.At, "only an extern \"c\" function can be variadic")
+	} else if d.Variadic && len(d.Params) == 0 {
+		c.errorf(d.At, "a variadic C function needs at least one fixed parameter")
+	}
 	for _, prm := range d.Params {
 		pt := c.typeOf(prm.Type, scope)
 		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt})

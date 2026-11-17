@@ -155,6 +155,7 @@ type Signature struct {
 	TypeParams   []*TypeParam
 	Recv         *Param // nil for a plain function
 	Params       []*Param
+	Variadic     bool // extern only: C's `...` after Params
 	Result       Type // nil means no value
 	ResultBorrow bool
 	From         string
@@ -422,6 +423,9 @@ func (t *Signature) String() string {
 		}
 		sb.WriteString(p.Type.String())
 	}
+	if t.Variadic {
+		sb.WriteString(", ...")
+	}
 	sb.WriteString(")")
 	if t.Result != nil {
 		sb.WriteString(" -> ")
@@ -513,6 +517,9 @@ func keyString(t Type) string {
 			}
 			sb.WriteString(p.Mode.String() + " " + keyString(p.Type))
 		}
+		if x.Variadic {
+			sb.WriteString(",...")
+		}
 		sb.WriteString(")")
 		if x.Result != nil {
 			sb.WriteString("->" + keyString(x.Result))
@@ -593,7 +600,7 @@ func Identical(a, b Type) bool {
 		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
 	case *Signature:
 		y, ok := b.(*Signature)
-		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.Extern != y.Extern {
+		if !ok || len(x.Params) != len(y.Params) || x.ResultBorrow != y.ResultBorrow || x.Extern != y.Extern || x.Variadic != y.Variadic {
 			return false
 		}
 		for i := range x.Params {
@@ -700,7 +707,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From}
+		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From, Variadic: x.Variadic}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}
@@ -842,7 +849,7 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 		return ok && a.Mut == p.Mut && Unify(p.Elem, a.Elem, binds)
 	case *Signature:
 		a, ok := actual.(*Signature)
-		if !ok || len(a.Params) != len(p.Params) {
+		if !ok || len(a.Params) != len(p.Params) || a.Variadic != p.Variadic {
 			return false
 		}
 		for i := range p.Params {

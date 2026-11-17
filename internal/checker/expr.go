@@ -20,16 +20,16 @@ type funcState struct {
 	scope *types.Scope
 	depth int // closure nesting depth; package level is 0
 
-	moved      map[*types.Var]token.Pos
-	deferMoved map[*types.Var]token.Pos
+	moved        map[*types.Var]token.Pos
+	deferMoved   map[*types.Var]token.Pos
 	captures     map[*types.Var]token.Pos // outer variables used by this closure
 	captureOrder []*types.Var
-	varLoop      map[*types.Var]int // loop depth at declaration
-	assigned   map[*types.Var]bool      // assigned inside the current loop body
-	loopDepth  int
-	labels     map[string]bool
-	unsafe     int
-	terminated bool // control cannot continue past this point
+	varLoop      map[*types.Var]int  // loop depth at declaration
+	assigned     map[*types.Var]bool // assigned inside the current loop body
+	loopDepth    int
+	labels       map[string]bool
+	unsafe       int
+	terminated   bool // control cannot continue past this point
 	// inferResult lets the first return with a value fix the result type
 	// of a closure whose signature did not state one.
 	inferResult bool
@@ -130,8 +130,8 @@ type operand struct {
 	variant  *types.Variant
 	fn       *types.Func
 	binds    map[*types.TypeParam]types.Type // explicit instantiation
-	sig      *types.Signature // for funcref: the (possibly generic) signature
-	recv     *operand         // bound method receiver
+	sig      *types.Signature                // for funcref: the (possibly generic) signature
+	recv     *operand                        // bound method receiver
 	method   *methodRef
 	builtin  string
 	untyped  bool
@@ -289,6 +289,10 @@ func (c *Checker) cFunctionPointer(op *operand, want *types.Signature) bool {
 	}
 	if len(f.Sig.Params) != len(want.Params) {
 		c.errorf(op.pos, "%s takes %d parameter(s), the C function pointer type takes %d", f.Name(), len(f.Sig.Params), len(want.Params))
+		return false
+	}
+	if f.Sig.Variadic != want.Variadic {
+		c.errorf(op.pos, "%s and the C function pointer type disagree on being variadic", f.Name())
 		return false
 	}
 	for i, p := range f.Sig.Params {
@@ -520,7 +524,7 @@ func (c *Checker) ident(e *ast.Ident) *operand {
 			c.checkNotMoved(o, e.At)
 		}
 		return &operand{mode: value, typ: o.Type, pos: e.At, v: o, place: true,
-			mutable: o.Mutable || (o.IsParam && o.Mode == ast.Inout),
+			mutable:  o.Mutable || (o.IsParam && o.Mode == ast.Inout),
 			borrowed: o.Borrowed || (o.IsParam && o.Mode != ast.Own && !types.IsTrivial(o.Type))}
 	case *types.Func:
 		return &operand{mode: funcref, fn: o, sig: o.Sig, typ: o.Sig, pos: e.At}
@@ -1437,6 +1441,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	params := sig.Params
 	bound := make([]ast.Expr, len(params))
 	argPos := make([]token.Pos, len(params))
+	var extra []ast.Expr // the variadic part, after every parameter
 	next := 0
 	for _, a := range e.Args {
 		if a.Name != "" {
@@ -1459,16 +1464,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			argPos[idx] = a.At
 			continue
 		}
-		if next >= len(params) {
-			c.errorf(a.At, "too many arguments to %s: it takes %d", name, len(params))
-			c.expr(a.Value, nil)
-			continue
-		}
 		for next < len(params) && bound[next] != nil {
 			next++
 		}
 		if next >= len(params) {
-			c.errorf(a.At, "too many arguments to %s", name)
+			if sig.Variadic {
+				extra = append(extra, a.Value)
+				continue
+			}
+			c.errorf(a.At, "too many arguments to %s: it takes %d", name, len(params))
 			c.expr(a.Value, nil)
 			continue
 		}
@@ -1576,8 +1580,24 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			continue
 		}
 	}
+	// The variadic part of a C call: values with C's representation, each
+	// with its own type (an untyped literal takes its default), passed by
+	// value with C's promotions.
+	for _, x := range extra {
+		op := c.valueExpr(x, nil, "variadic argument")
+		if op.mode == invalid {
+			continue
+		}
+		if op.mutRef || op.rawPtr {
+			c.errorf(op.pos, "cannot pass &%s in the variadic part of %s; take the pointer into a variable first", exprString(x), name)
+			continue
+		}
+		if !types.IsTrivial(op.typ) {
+			c.errorf(op.pos, "cannot pass a value of type %s in the variadic part of %s: C takes only values with C's representation", op.typ, name)
+		}
+	}
 	c.checkCallConflicts(callee, sig, ops)
-	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound}
+	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound, Extra: extra}
 	if callee.recv != nil && callee.method != nil {
 		ci.Kind = CallMethod
 		ci.Recv = callee.recv.expr

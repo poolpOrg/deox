@@ -37,6 +37,7 @@ func (e *Error) Error() string { return e.Msg }
 // Gen holds the state of one generation.
 type Gen struct {
 	callbacks map[*fnInst]string // C-callable trampolines by target
+	variadicN int                // wrappers emitted by genVariadicCall
 	info      *checker.Info
 	main      *types.Package
 
@@ -474,7 +475,15 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			if len(x.Params) == 0 {
 				sb.WriteString("void")
 			}
+			if x.Variadic {
+				sb.WriteString(", ...")
+			}
 			sb.WriteString(");\n")
+			if x.Variadic {
+				// Each call site of a variadic function gets its own
+				// wrapper, since the arguments differ (genVariadicCall).
+				break
+			}
 			// Calls through the pointer run on the thread's system stack
 			// (SPEC §6.1): the arguments travel in a struct to a thunk the
 			// runtime runs there. Callback trampolines reuse the struct.
@@ -1170,6 +1179,9 @@ func (g *Gen) externSignature(inst *fnInst) string {
 	}
 	if len(params) == 0 {
 		params = []string{"void"}
+	}
+	if sig.Variadic {
+		params = append(params, "...")
 	}
 	return fmt.Sprintf("%s %s(%s)", g.resultCType(sig), inst.name, strings.Join(params, ", "))
 }

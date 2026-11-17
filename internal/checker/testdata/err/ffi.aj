@@ -31,3 +31,18 @@ fn callbacks() {
 }
 
 fn fine(x: *ffi.c_void) -> ffi.c_int { return ffi.c_int(1) }
+
+fn plain(a: ffi.c_int, ...) { }                     // ERROR "only an extern"
+extern "c" fn bare(...) -> ffi.c_int                // ERROR "at least one fixed parameter"
+extern "c" fn printf(fmt: *ffi.c_char, ...) -> ffi.c_int
+
+fn variadic() {
+    let s = "x"
+    var n: ffi.c_int = 1
+    unsafe {
+        let f = ffi.to_cstring("%s")
+        discard printf(f.ptr(), s)                  // ERROR "C's representation"
+        discard printf(f.ptr(), &n)                 // ERROR "take the pointer into a variable first"
+        discard getpid(ffi.c_int(1))                // ERROR "too many arguments"
+    }
+}

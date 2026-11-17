@@ -146,7 +146,7 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "ffi.aj",
 			dir:     "../../examples",
-			wantOut: "1 5 3 2 hello true 0 true\n",
+			wantOut: "1 5 3 2 hello true 0 true hello=42 2.5 1099511627776 26\n",
 		},
 		{
 			file:    "http.aj",

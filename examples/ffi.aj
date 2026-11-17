@@ -1,5 +1,6 @@
 // Calling C: libm, libc, a struct returned by value, a struct passed by
-// pointer, and C strings. Every foreign call sits in an unsafe block.
+// pointer, C strings, and a variadic function. Every foreign call sits
+// in an unsafe block.
 import "ffi"
 link "m"
 
@@ -11,6 +12,7 @@ extern "c" fn free(p: *ffi.c_void)
 extern "c" fn memset(p: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
 extern "c" fn div(a: ffi.c_int, b: ffi.c_int) -> Div
 extern "c" fn gettimeofday(tv: *mut Timeval, tz: *ffi.c_void) -> ffi.c_int
+extern "c" fn snprintf(buf: *mut ffi.c_char, n: size, fmt: *ffi.c_char, ...) -> ffi.c_int
 
 @c struct Div { quot: ffi.c_int, rem: ffi.c_int }
 @c struct Timeval { sec: ffi.c_long, usec: ffi.c_suseconds_t }
@@ -28,6 +30,14 @@ fn main() {
         var tv = Timeval{ sec: ffi.c_long(0), usec: ffi.c_suseconds_t(0) }
         let rc = gettimeofday(&tv, nil)
         let recent = tv.sec > ffi.c_long(1700000000)
-        print(f"{c} {n} {d.quot} {d.rem} {back} {getpid() > ffi.c_int(0)} {rc} {recent}")
+        // The variadic part takes values with C's representation, each
+        // with its own type: an int is C's long long, so %lld; an
+        // untyped float is f64, C's double.
+        let buf = ffi.as_ptr[ffi.c_char](malloc(64))
+        let fmt = ffi.to_cstring("%s=%d %.1f %lld")
+        let len = snprintf(buf, 64, fmt.ptr(), cs.ptr(), ffi.c_int(42), 2.5, 1 << 40)
+        let formatted = ffi.from_cstring(buf)
+        free(ffi.as_void[ffi.c_char](buf))
+        print(f"{c} {n} {d.quot} {d.rem} {back} {getpid() > ffi.c_int(0)} {rc} {recent} {formatted} {len}")
     }
 }

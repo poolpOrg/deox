@@ -51,9 +51,9 @@ type Info struct {
 type DeclInfo struct {
 	File string
 	Decl ast.Decl
-	Func *types.Func    // for functions and methods
-	Var  *types.Var     // for package-level values
-	Type *types.Named   // for type declarations
+	Func *types.Func  // for functions and methods
+	Var  *types.Var   // for package-level values
+	Type *types.Named // for type declarations
 }
 
 // SelectionKind classifies x.sel.
@@ -104,6 +104,7 @@ type CallInfo struct {
 	Sig      *types.Signature // after inference
 	Binds    map[*types.TypeParam]types.Type
 	Args     []ast.Expr // arguments in parameter order
+	Extra    []ast.Expr // the variadic part of a call to a C function
 	Recv     ast.Expr   // method receiver
 	Dynamic  bool
 	Derefs   int

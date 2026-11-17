@@ -1147,6 +1147,36 @@ func isNever(t types.Type) bool {
 	return ok && b.Kind == types.Never
 }
 
+// genVariadicCall renders a call to a variadic C function on the system
+// stack. The arguments' types differ per call site, so each site gets
+// its own carrier struct and thunk; args holds the callee first, then the
+// fixed arguments, and extra the variadic part.
+func (g *Gen) genVariadicCall(sig *types.Signature, args []string, extra []ast.Expr) string {
+	g.variadicN++
+	name := fmt.Sprintf("ajv_%d", g.variadicN)
+	st := g.ensureType(sig)
+	fields := []string{fmt.Sprintf("%s_fp fp;", st)}
+	var pass []string
+	for i, p := range sig.Params {
+		fields = append(fields, fmt.Sprintf(" %s a%d;", g.cType(p.Type), i))
+		pass = append(pass, fmt.Sprintf("a->a%d", i))
+	}
+	vals := append([]string{}, args...)
+	for i, e := range extra {
+		fields = append(fields, fmt.Sprintf(" %s v%d;", g.cType(g.typeOf(e)), i))
+		pass = append(pass, fmt.Sprintf("a->v%d", i))
+		vals = append(vals, g.genExpr(e, false))
+	}
+	assign, result := "", ""
+	if sig.Result != nil {
+		fields = append(fields, fmt.Sprintf(" %s r;", g.cType(sig.Result)))
+		assign, result = "a->r = ", " a_.r;"
+	}
+	fmt.Fprintf(&g.protos, "struct %s_args { %s };\n", name, strings.Join(fields, ""))
+	fmt.Fprintf(&g.protos, "static void %s_thunk(void *p) { struct %s_args *a = p; %sa->fp(%s); }\n", name, name, assign, strings.Join(pass, ", "))
+	return fmt.Sprintf("({ struct %s_args a_ = { %s }; aj_foreign_call(%s_thunk, &a_);%s })", name, strings.Join(vals, ", "), name, result)
+}
+
 // funcRef renders a function handed to C as a pointer. A C function is
 // its own symbol; a generated one gets a trampoline that moves back onto
 // the task's stack before running it (SPEC §6.1, §9).
@@ -1742,6 +1772,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 				cargs = append(cargs, g.genExpr(ci.Args[i], p.Mode == ast.Own))
 			}
 			call := fmt.Sprintf("%s_call(%s)", g.ensureType(sig), strings.Join(cargs, ", "))
+			if sig.Variadic {
+				call = g.genVariadicCall(sig, cargs, ci.Extra)
+			}
 			if sig.Result == nil {
 				g.w("%s;", call)
 				return ""
@@ -1819,6 +1852,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		es := *inst.sig
 		es.Extern = inst.fn.Extern
 		call = fmt.Sprintf("%s_call(%s)", g.ensureType(&es), strings.Join(append([]string{inst.name}, args...), ", "))
+		if es.Variadic {
+			call = g.genVariadicCall(&es, append([]string{inst.name}, args...), ci.Extra)
+		}
 	}
 	if inst.sig.Result == nil {
 		g.w("%s;", call)
