@@ -36,14 +36,16 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("if (self->len == self->cap) aj_list_grow((aj_list_raw *)self, sizeof(%s));\n\tself->items[self->len++] = p_x;", et)
 	case "prelude.List.get":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("if (p_i >= self.len) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = self.items[p_i] } };", rt, rt)
+		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
+		_ = rt
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
 	case "prelude..assert":
 		body = "if (!p_cond) aj_panic(p_msg);"
 	case "prelude.List.pop":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("if (self->len == 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = self->items[--self->len] } };", rt, rt)
+		body = fmt.Sprintf("if (self->len == 0) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self->items[--self->len]"))
+		_ = rt
 	case "prelude.List.remove":
 		et := g.cType(sig.Result)
 		body = fmt.Sprintf("aj_bounds(p_i, self->len);\n\t%s v = self->items[p_i];\n\tmemmove(&self->items[p_i], &self->items[p_i + 1], (self->len - p_i - 1) * sizeof(%s));\n\tself->len--;\n\treturn v;", et, et)
@@ -289,12 +291,11 @@ func (g *Gen) mapInsertBody(inst *fnInst) string {
 func (g *Gen) mapRemoveBody(inst *fnInst) string {
 	mapT := inst.sig.Recv.Type.(*types.Named)
 	kt := mapT.Args[0]
-	rt := g.cType(inst.sig.Result)
 	ent := g.cType(mapT) + "_ent"
 	// Remove by rehashing the cluster after the hole, so probing stays valid.
-	return fmt.Sprintf(`if (self->cap == 0) return (%s){ .tag = 1 };
+	return fmt.Sprintf(`if (self->cap == 0) return %s;
 	%s
-	if (!self->ents[i_].used) return (%s){ .tag = 1 };
+	if (!self->ents[i_].used) return %s;
 	%s v = self->ents[i_].val;
 	%s
 	self->ents[i_].used = 0;
@@ -308,15 +309,15 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 		self->ents[k_] = e_;
 		j_ = (j_ + 1) & (self->cap - 1);
 	}
-	return (%s){ .tag = 0, .u.Some = { ._0 = v } };`,
-		rt, strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), rt, g.cType(mapT.Args[1]), g.dropStmt(kt, "self->ents[i_].key"), ent, g.hashFn(kt), rt)
+	return %s;`,
+		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.dropStmt(kt, "self->ents[i_].key"), ent, g.hashFn(kt), g.optSome(inst.sig.Result, "v"))
 }
 
 func (g *Gen) mapGetBody(inst *fnInst) string {
 	mapT := inst.sig.Recv.Type.(*types.Named)
-	rt := g.cType(inst.sig.Result)
-	return fmt.Sprintf("if (self.cap == 0) return (%s){ .tag = 1 };\n\t%s\n\tif (self.ents[i_].used) return (%s){ .tag = 0, .u.Some = { ._0 = self.ents[i_].val } };\n\treturn (%s){ .tag = 1 };",
-		rt, g.mapProbe(mapT, "self", "p_k"), rt, rt)
+	rt := inst.sig.Result
+	return fmt.Sprintf("if (self.cap == 0) return %s;\n\t%s\n\tif (self.ents[i_].used) return %s;\n\treturn %s;",
+		g.optNone(rt), g.mapProbe(mapT, "self", "p_k"), g.optSome(rt, "self.ents[i_].val"), g.optNone(rt))
 }
 
 // wrapBody implements Result[T, E].wrap(msg) -> Result[T, Error]: the

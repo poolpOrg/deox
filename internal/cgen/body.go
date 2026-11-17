@@ -373,6 +373,12 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 			return
 		}
 		en := g.subst(vi.Enum).(*types.Named)
+		if pt, ok := g.optNiche(en); ok {
+			if vi.Variant.Index == 0 && len(p.Args) == 1 {
+				g.bindPattern(p.Args[0], pt, path, owned)
+			}
+			return
+		}
 		fields := en.Underlying().(*types.Enum).Variants[vi.Variant.Index].Fields
 		for i, a := range p.Args {
 			g.bindPattern(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(vi.Variant.Name), fieldName(fields[i], i)), owned)
@@ -675,8 +681,8 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.pushScope(false, "")
 		o := g.tmp("o")
 		g.w("%s %s = %s(&%s);", g.cType(optT), o, nextInst.name, itPlace)
-		g.w("if (%s.tag == 1) break;", o)
-		g.bindPattern(s.Pattern, elem, o+".u.Some._0", !ii.Borrowed)
+		g.w("if %s break;", g.optIsNone(optT, o))
+		g.bindPattern(s.Pattern, elem, g.optPayload(optT, o), !ii.Borrowed)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	}
@@ -796,7 +802,7 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 				// The binding is Option[T]: None when the channel is closed.
 				optT := g.optionType.Instantiate([]types.Type{ct.Elem})
 				o := g.tmp("o")
-				g.w("%s %s; if (%s[%d].ok) { %s.tag = 0; %s.u.Some._0 = %s; } else { %s.tag = 1; }", g.cType(optT), o, tbl, i, o, o, slots[i], o)
+				g.w("%s %s; if (%s[%d].ok) { %s } else { %s }", g.cType(optT), o, tbl, i, g.optSetSome(optT, o, slots[i]), g.optSetNone(optT, o))
 				g.bindPattern(cs.Bind, optT, o, true)
 			} else {
 				if d := g.dropStmt(ct.Elem, slots[i]); d != "" {
@@ -1511,7 +1517,11 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		optT := g.typeOf(x)
 		o := g.tmp("o")
 		g.w("%s %s;", g.cType(optT), o)
-		g.w("if (aj_chan_recv(%s, &%s.u.Some._0)) %s.tag = 0; else %s.tag = 1;", ch, o, o, o)
+		if _, ok := g.optNiche(optT); ok {
+			g.w("if (!aj_chan_recv(%s, &%s)) %s = NULL;", ch, o, o)
+		} else {
+			g.w("if (aj_chan_recv(%s, &%s.u.Some._0)) %s.tag = 0; else %s.tag = 1;", ch, o, o, o)
+		}
 		_ = ct
 		return g.resultTemp(o, optT, consume)
 	case token.MUL:
@@ -1746,6 +1756,12 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 	en := g.subst(vi.Enum).(*types.Named)
 	v := vi.Variant
 	ct := g.cType(en)
+	if _, ok := g.optNiche(en); ok {
+		if len(args) == 0 {
+			return g.ownedTemp(en, g.optNone(en), consume)
+		}
+		return g.ownedTemp(en, g.optSome(en, args[0]), consume)
+	}
 	if len(args) == 0 {
 		return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d }", ct, v.Index), consume)
 	}
@@ -1964,7 +1980,7 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		optT := g.typeOf(x)
 		src := g.genExpr(ci.Recv, false)
 		o := g.tmp("o")
-		g.w("%s %s; { %s w_ = %s; if (aj_weak_upgrade(&w_->hdr)) { %s.tag = 0; %s.u.Some._0 = w_; } else { %s.tag = 1; } }", g.cType(optT), o, g.cType(recvT), src, o, o, o)
+		g.w("%s %s; { %s w_ = %s; if (aj_weak_upgrade(&w_->hdr)) { %s } else { %s } }", g.cType(optT), o, g.cType(recvT), src, g.optSetSome(optT, o, "w_"), g.optSetNone(optT, o))
 		return g.resultTemp(o, optT, consume)
 	case "copy":
 		if isTrivial(recvT) {
@@ -1994,7 +2010,7 @@ func (g *Gen) zeroValue(t types.Type) string {
 		return "0"
 	case *types.Enum:
 		if n, ok := t.(*types.Named); ok && n.Origin() == g.optionType {
-			return fmt.Sprintf("(%s){ .tag = 1 }", g.cType(t))
+			return g.optNone(t)
 		}
 	case *types.Opaque:
 		n := t.(*types.Named)
@@ -2016,11 +2032,15 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	g.w("%s %s = %s;", g.cType(xt), tmp, val)
 	rt := g.fn.retType.(*types.Named)
 	isOption := xt.Origin() == g.optionType
-	g.w("if (%s.tag == 1) {", tmp)
+	if isOption {
+		g.w("if %s {", g.optIsNone(xt, tmp))
+	} else {
+		g.w("if (%s.tag == 1) {", tmp)
+	}
 	g.fn.indent++
 	r := g.tmp("r")
 	if isOption {
-		g.w("%s %s = { .tag = 1 };", g.cType(rt), r)
+		g.w("%s %s = %s;", g.cType(rt), r, g.optNone(rt))
 	} else {
 		conv := g.info.Conversions[x]
 		errT := g.subst(rt.Args[1])
@@ -2048,7 +2068,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	inner := g.subst(xt.Args[0])
 	payload := tmp + ".u.Ok._0"
 	if isOption {
-		payload = tmp + ".u.Some._0"
+		payload = g.optPayload(xt, tmp)
 	}
 	if g.info.Borrowed[x] {
 		return payload
@@ -2127,8 +2147,10 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	res := g.tmp("v")
 	g.w("%s %s;", g.cType(inner), res)
 	payload := tmp + ".u.Ok._0"
+	isSome := fmt.Sprintf("(%s.tag == 0)", tmp)
 	if xt.Origin() == g.optionType {
-		payload = tmp + ".u.Some._0"
+		payload = g.optPayload(xt, tmp)
+		isSome = g.optIsSome(xt, tmp)
 	}
 	// With a borrowed operand the payload is a borrow, but a fallback
 	// value is owned; it is dropped at statement end only when it was
@@ -2138,7 +2160,7 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		fbFlag = g.tmp("fb")
 		g.w("bool %s = 0;", fbFlag)
 	}
-	g.w("if (%s.tag == 0) { %s = %s; } else {", tmp, res, payload)
+	g.w("if %s { %s = %s; } else {", isSome, res, payload)
 	g.fn.indent++
 	if fbFlag != "" {
 		g.w("%s = 1;", fbFlag)
@@ -2197,6 +2219,12 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		return "1"
 	case *ast.BindPat:
 		if vi := g.info.Patterns[p]; vi != nil {
+			if en := g.subst(vi.Enum); isNicheOption(g, en) {
+				if vi.Variant.Index == 0 {
+					return g.optIsSome(en, path)
+				}
+				return g.optIsNone(en, path)
+			}
 			return fmt.Sprintf("%s.tag == %d", path, vi.Variant.Index)
 		}
 		return "1"
@@ -2242,6 +2270,18 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 			return "0"
 		}
 		en := g.subst(vi.Enum).(*types.Named)
+		if pt, ok := g.optNiche(en); ok {
+			if vi.Variant.Index != 0 {
+				return g.optIsNone(en, path)
+			}
+			conds := []string{g.optIsSome(en, path)}
+			if len(p.Args) == 1 {
+				if c := g.patternCond(p.Args[0], pt, path); c != "1" {
+					conds = append(conds, c)
+				}
+			}
+			return "(" + strings.Join(conds, " && ") + ")"
+		}
 		conds := []string{fmt.Sprintf("%s.tag == %d", path, vi.Variant.Index)}
 		fields := en.Underlying().(*types.Enum).Variants[vi.Variant.Index].Fields
 		for i, a := range p.Args {
@@ -2548,4 +2588,11 @@ func walkValue(v reflect.Value, visit func(any)) {
 			walkValue(v.Index(i), visit)
 		}
 	}
+}
+
+// isNicheOption reports whether t is an Option represented as a nullable
+// handle (option.go).
+func isNicheOption(g *Gen, t types.Type) bool {
+	_, ok := g.optNiche(t)
+	return ok
 }

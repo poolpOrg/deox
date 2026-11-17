@@ -80,19 +80,18 @@ And one gap: there was no square root. `std/math` now wraps libm.
 ### Weak points that remain, in order of cost
 
 1. **Allocation-heavy code pays twice: a bigger node and a slower
-   free.** binarytrees is 1.22× C and uses 98 MiB where C uses 17. A
-   `Node` with two `Option[ref Node]` fields is 48 bytes plus malloc's
-   16 (the box header is 16, each `Option[ref]` is a tag plus a
-   pointer, 16), against C's 16 plus 16. Making `Option[ref T]` a
-   nullable pointer (None as NULL, no tag) would halve the node and
-   is the single most valuable layout change left: it also shrinks
-   every optional handle in every struct. The free path runs a
-   recursive drop helper and a global atomic allocation counter for
-   the cycle collector's threshold; phase timing shows release at 20
-   ms for 2M nodes against C's 13. Go wins this benchmark outright
+   free.** binarytrees was 1.22× C and used 98 MiB where C uses 17. A
+   `Node` with two `Option[ref Node]` fields was 48 bytes plus malloc's
+   16 (the box header is 16, each `Option[ref]` was a tag plus a
+   pointer, 16), against C's 16 plus 16. `Option` over a handle is now
+   the nullable handle itself (done after this report: 1095 ms, 1.14×
+   C, 66 MiB), which also shrinks every optional handle in every
+   struct. What remains is the 16-byte box header against C's bare
+   node, and the free path: a recursive drop helper and a global
+   atomic allocation counter for the cycle collector's threshold,
+   20 ms for 2M nodes against C's 13. Go wins this benchmark outright
    (824 ms) by bump-allocating and freeing in bulk; that is the price
-   of deterministic release and it is worth paying, but the layout is
-   not.
+   of deterministic release and it is worth paying.
 2. **The per-item cost of an iterator yielding owned values.**
    wordcount is 1.86× C and it has been since the first backend: each
    field is an `Option[string]` constructed and torn down, with a count

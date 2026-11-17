@@ -147,6 +147,12 @@ There is no null. A value that may be absent has type `Option<T>` and must be
 unwrapped, through pattern matching or an explicit operator. Forced unwrap
 exists, traps on absence, and is the programmer saying "trust me".
 
+Implementation status: in. An `Option` over a handle (`ref`, `ref mut`,
+`weak`, `chan`) is represented as the handle itself with null standing
+for `None`, one word rather than a tag and a pointer, so the null the
+language forbids is exactly what the representation uses; every other
+`Option` carries a tag.
+
 ### 2.6 Runtime checks that cannot be disabled
 
 In safe code, always, in every build mode:

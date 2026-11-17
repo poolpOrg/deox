@@ -395,6 +395,12 @@ func (g *Gen) ensureType(t types.Type) string {
 	}
 	name := g.uniqueName("ajt_" + g.mangle(t))
 	g.typeNames[key] = name
+	// An Option over a handle is the nullable handle (option.go).
+	if pt, ok := g.optNiche(t); ok {
+		g.typeDone[key] = true
+		fmt.Fprintf(&g.pre, "typedef %s %s;\n", g.cType(pt), name)
+		return name
+	}
 	// A distinct named type over a basic type is a typedef, so that the
 	// C types of the ffi package have exactly C's representation.
 	if n, ok := t.(*types.Named); ok {
@@ -426,6 +432,9 @@ func (g *Gen) cTypeRef(t types.Type) string {
 		return g.cType(t)
 	}
 	if _, isBasic := n.Underlying().(*types.Basic); isBasic {
+		return g.cType(t)
+	}
+	if _, ok := g.optNiche(t); ok {
 		return g.cType(t)
 	}
 	key := g.typeKey(t)
@@ -691,6 +700,12 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 			fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %d; i++) %s(&%s.a[i], visit, ctx);\n", x.Len, g.traceFn(x.Elem), path)
 		}
 	case *types.Named:
+		if pt, ok := g.optNiche(x); ok {
+			if types.CanCycle(pt) {
+				fmt.Fprintf(sb, "\tif (%s != NULL) %s(&%s, visit, ctx);\n", path, g.traceFn(pt), path)
+			}
+			return
+		}
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
 			for _, f := range u.Fields {
@@ -829,6 +844,10 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			return
 		}
 		g.structuralTop = false
+		if pt, ok := g.optNiche(x); ok {
+			fmt.Fprintf(sb, "\tif (%s != NULL) { %s }\n", path, g.dropStmt(pt, path))
+			return
+		}
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
 			for _, f := range u.Fields {
@@ -956,6 +975,12 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 	case *types.Weak:
 		fmt.Fprintf(sb, "\taj_weak_inc(&%s->hdr);\n", src)
 	case *types.Named:
+		if pt, ok := g.optNiche(x); ok {
+			fmt.Fprintf(sb, "\tif (%s != NULL) {\n", src)
+			g.copyBody(sb, pt, src, dst)
+			sb.WriteString("\t}\n")
+			return
+		}
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
 			for _, f := range u.Fields {
@@ -1044,6 +1069,12 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			fmt.Fprintf(sb, "\t%s(&%s->val);\n", fn, path)
 		}
 	case *types.Named:
+		if pt, ok := g.optNiche(x); ok {
+			if fn := g.shareFn(pt); fn != "" {
+				fmt.Fprintf(sb, "\tif (%s != NULL) %s(&%s);\n", path, fn, path)
+			}
+			return
+		}
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
 			for _, f := range u.Fields {
@@ -1385,6 +1416,9 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 			}
 			return "(" + strings.Join(parts, " && ") + ")"
 		case *types.Enum:
+			if pt, ok := g.optNiche(x); ok {
+				return fmt.Sprintf("(%s == NULL ? %s == NULL : (%s != NULL && %s))", a, b, b, g.eqExpr(pt, a, b))
+			}
 			var sb strings.Builder
 			fmt.Fprintf(&sb, "({ bool r_ = %s.tag == %s.tag; if (r_) switch (%s.tag) {", a, b, a)
 			for _, v := range u.Variants {
@@ -1464,6 +1498,13 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 				g.hashBody(sb, f.Type, path+"."+sanitize(f.Name))
 			}
 		case *types.Enum:
+			if pt, ok := g.optNiche(x); ok {
+				mix("(" + path + " == NULL)")
+				fmt.Fprintf(sb, "\tif (%s != NULL) {\n", path)
+				g.hashBody(sb, pt, path)
+				sb.WriteString("\t}\n")
+				return
+			}
 			mix(path + ".tag")
 			fmt.Fprintf(sb, "\tswitch (%s.tag) {\n", path)
 			for _, v := range u.Variants {
