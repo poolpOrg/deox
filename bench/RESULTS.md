@@ -79,6 +79,7 @@ Four costs, each measured before and after:
 | 100 searches in 15 MB (after this report) | 403 ms | 225 ms | sixteen positions tested at once for the first and last needle byte |
 | strings benchmark (after this report) | 868 ms | 274 ms | the three rows above together; Rust is at 240, C with `strstr` at 817 |
 | `to_upper` of 15 MB (after this report) | 46 ms | 1 ms | sixteen bytes per step, no `toupper` call |
+| hashmap peak RSS (after this report) | 205 MiB | 149 MiB | occupancy flags in a byte array; growth at three quarters full |
 
 And one gap: there was no square root. `std/math` now wraps libm.
 
@@ -134,11 +135,13 @@ And one gap: there was no square root. `std/math` now wraps libm.
    changes this; a smaller default stack would not, since the page is
    the unit. The storm itself is 160 ms against Go's 63: a map and a
    free-list lookup per spawn where Go has a bump allocator.
-6. **The hash map spends memory for its speed.** It is the fastest of
-   the four, but at 205 MiB against Go's 133: entries carry a `used`
-   flag padded to 8 bytes and the table doubles at half load, so 2M
-   int pairs sit in a 4M-slot table of 24-byte entries. A tombstone
-   byte array beside the entries, or a key niche, would cut a third.
+6. **The hash map spent memory for its speed.** It was the fastest of
+   the four, but at 205 MiB against Go's 133: entries carried a `used`
+   flag padded to 8 bytes and the table doubled at half load, so 2M
+   int pairs sat in a 4M-slot table of 24-byte entries. Done after this
+   report: the flags are a byte array beside the entries, which are
+   now the key and the value alone, and the table grows at three
+   quarters full; 149 MiB and 156 ms, still the fastest of the four.
 7. **Checked indexing and overflow checks cost about 5%** on sieve and
    nbody; mandelbrot, with neither, is at parity. That is the price the
    spec chose and it is low; nothing to do.

@@ -601,13 +601,15 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 		return fmt.Sprintf("struct %s { %s *items; aj_size len; aj_size cap; };\n", name, g.cTypeRef(n.Args[0]))
 	case "Map":
 		// Open addressing with linear probing; cap is a power of two. The
-		// entry holds the key and value by value, so it is defined later.
+		// entry holds the key and value by value, so it is defined later;
+		// the occupancy flags live in a byte array beside the entries, so
+		// an entry carries no padded flag of its own.
 		ent := name + "_ent"
 		k, v := n.Args[0], n.Args[1]
 		g.pending = append(g.pending, func() {
-			fmt.Fprintf(&g.typeDefs, "struct %s { uint8_t used; %s key; %s val; };\n", ent, g.cType(k), g.cType(v))
+			fmt.Fprintf(&g.typeDefs, "struct %s { %s key; %s val; };\n", ent, g.cType(k), g.cType(v))
 		})
-		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *ents; aj_size len; aj_size cap; };\n", ent, ent, name, ent)
+		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *ents; uint8_t *used; aj_size len; aj_size cap; };\n", ent, ent, name, ent)
 	case "strbuf":
 		return fmt.Sprintf("struct %s { aj_sb sb; };\n", name)
 	case "File", "Listener", "Conn":
@@ -732,7 +734,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 				}
 			case "Map":
 				if types.CanCycle(x.Args[0]) || types.CanCycle(x.Args[1]) {
-					fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.ents[i].used) { %s(&%s.ents[i].key, visit, ctx); %s(&%s.ents[i].val, visit, ctx); } }\n",
+					fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s(&%s.ents[i].key, visit, ctx); %s(&%s.ents[i].val, visit, ctx); } }\n",
 						path, path, g.traceFn(x.Args[0]), path, g.traceFn(x.Args[1]), path)
 				}
 			}
@@ -873,8 +875,8 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			case "List":
 				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.len; i++) { %s }\n\tfree(%s.items);\n", path, g.dropStmt(x.Args[0], path+".items[i]"), path)
 			case "Map":
-				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.ents[i].used) { %s %s } }\n\tfree(%s.ents);\n",
-					path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path)
+				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\tfree(%s.ents); free(%s.used);\n",
+					path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
 			case "strbuf":
 				fmt.Fprintf(sb, "\taj_sb_drop(&%s.sb);\n", path)
 			case "File", "Listener", "Conn":
@@ -1010,9 +1012,9 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.len; i++) { %s.items[i] = %s(&%s.items[i]); }\n", src, dst, g.copyFn(x.Args[0]), src)
 			case "Map":
 				et := g.cType(x) + "_ent"
-				fmt.Fprintf(sb, "\t%s.ents = calloc(%s.cap ? %s.cap : 1, sizeof(%s));\n", dst, src, src, et)
-				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.ents[i].used) { %s.ents[i].used = 1; %s.ents[i].key = %s(&%s.ents[i].key); %s.ents[i].val = %s(&%s.ents[i].val); } }\n",
-					src, src, dst, dst, g.copyFn(x.Args[0]), src, dst, g.copyFn(x.Args[1]), src)
+				fmt.Fprintf(sb, "\t%s.ents = malloc((%s.cap ? %s.cap : 1) * sizeof(%s));\n\t%s.used = calloc(%s.cap ? %s.cap : 1, 1);\n\tif (%s.cap) memcpy(%s.used, %s.used, %s.cap);\n", dst, src, src, et, dst, src, src, src, dst, src, src)
+				fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s.ents[i].key = %s(&%s.ents[i].key); %s.ents[i].val = %s(&%s.ents[i].val); } }\n",
+					src, src, dst, g.copyFn(x.Args[0]), src, dst, g.copyFn(x.Args[1]), src)
 			case "strbuf":
 				fmt.Fprintf(sb, "\t%s.sb = aj_sb_copy(&%s.sb);\n", dst, src)
 			case "Fields":
@@ -1104,7 +1106,7 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			case "Map":
 				kf, vf := g.shareFn(x.Args[0]), g.shareFn(x.Args[1])
 				if kf != "" || vf != "" {
-					fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.ents[i].used) {", path, path)
+					fmt.Fprintf(sb, "\tfor (aj_size i = 0; i < %s.cap; i++) { if (%s.used[i]) {", path, path)
 					if kf != "" {
 						fmt.Fprintf(sb, " %s(&%s.ents[i].key);", kf, path)
 					}

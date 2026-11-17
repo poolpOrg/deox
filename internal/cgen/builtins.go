@@ -57,14 +57,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("for (aj_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return true;\n\treturn false;", g.eqFn(et))
 	case "prelude.Map.contains":
 		mapT := sig.Recv.Type.(*types.Named)
-		body = fmt.Sprintf("if (self.cap == 0) return false;\n\t%s\n\treturn self.ents[i_].used;", g.mapProbe(mapT, "self", "p_k"))
+		body = fmt.Sprintf("if (self.cap == 0) return false;\n\t%s\n\treturn self.used[i_];", g.mapProbe(mapT, "self", "p_k"))
 	case "prelude.Map.remove":
 		body = g.mapRemoveBody(inst)
 	case "prelude.Map.keys":
 		mapT := sig.Recv.Type.(*types.Named)
 		rt := g.cType(sig.Result)
 		kt := g.cType(mapT.Args[0])
-		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (aj_size i = 0; i < self.cap; i++) {\n\t\tif (!self.ents[i].used) continue;\n\t\tif (out.len == out.cap) aj_list_grow((aj_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].key);\n\t}\n\treturn out;", rt, kt, g.copyFn(mapT.Args[0]))
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (aj_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) aj_list_grow((aj_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].key);\n\t}\n\treturn out;", rt, kt, g.copyFn(mapT.Args[0]))
 	case "prelude.List.sort":
 		et := sig.Recv.Type.(*types.Named).Args[0]
 		ct := g.cType(et)
@@ -266,7 +266,7 @@ func (g *Gen) dropLocal(p *types.Param, name string) string {
 // the matching entry, or of the first free slot.
 func (g *Gen) mapProbe(mapT *types.Named, self, key string) string {
 	kt := mapT.Args[0]
-	return fmt.Sprintf("aj_size i_ = (aj_size)%s(&%s) & (%s.cap - 1);\n\twhile (%s.ents[i_].used && !%s(&%s.ents[i_].key, &%s)) i_ = (i_ + 1) & (%s.cap - 1);",
+	return fmt.Sprintf("aj_size i_ = (aj_size)%s(&%s) & (%s.cap - 1);\n\twhile (%s.used[i_] && !%s(&%s.ents[i_].key, &%s)) i_ = (i_ + 1) & (%s.cap - 1);",
 		g.hashFn(kt), key, self, self, g.eqFn(kt), self, key, self)
 }
 
@@ -275,12 +275,12 @@ func (g *Gen) mapInsertBody(inst *fnInst) string {
 	kt, vt := mapT.Args[0], mapT.Args[1]
 	ent := g.cType(mapT) + "_ent"
 	var sb strings.Builder
-	// Grow at half full, rehashing by moving entries.
-	fmt.Fprintf(&sb, "if ((self->len + 1) * 2 > self->cap) {\n\t\taj_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; aj_size ocap = self->cap;\n\t\tself->ents = calloc(ncap, sizeof(%s)); self->cap = ncap;\n", ent, ent)
-	fmt.Fprintf(&sb, "\t\tfor (aj_size j_ = 0; j_ < ocap; j_++) { if (!old[j_].used) continue; aj_size i_ = (aj_size)%s(&old[j_].key) & (ncap - 1); while (self->ents[i_].used) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; }\n\t\tfree(old);\n\t}\n", g.hashFn(kt))
+	// Grow at three quarters full, rehashing by moving entries.
+	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\taj_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; aj_size ocap = self->cap;\n\t\tself->ents = malloc(ncap * sizeof(%s)); self->used = calloc(ncap, 1); self->cap = ncap;\n", ent, ent)
+	fmt.Fprintf(&sb, "\t\tfor (aj_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; aj_size i_ = (aj_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\tfree(old); free(oused);\n\t}\n", g.hashFn(kt))
 	sb.WriteString("\t" + g.mapProbe(mapT, "(*self)", "p_k") + "\n")
-	fmt.Fprintf(&sb, "\tif (self->ents[i_].used) { %s %s self->ents[i_].val = p_v; return; }\n", g.dropStmt(vt, "self->ents[i_].val"), g.dropStmt(kt, "p_k"))
-	sb.WriteString("\tself->ents[i_].used = 1; self->ents[i_].key = p_k; self->ents[i_].val = p_v; self->len++;")
+	fmt.Fprintf(&sb, "\tif (self->used[i_]) { %s %s self->ents[i_].val = p_v; return; }\n", g.dropStmt(vt, "self->ents[i_].val"), g.dropStmt(kt, "p_k"))
+	sb.WriteString("\tself->used[i_] = 1; self->ents[i_].key = p_k; self->ents[i_].val = p_v; self->len++;")
 	return sb.String()
 }
 
@@ -291,18 +291,18 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 	// Remove by rehashing the cluster after the hole, so probing stays valid.
 	return fmt.Sprintf(`if (self->cap == 0) return %s;
 	%s
-	if (!self->ents[i_].used) return %s;
+	if (!self->used[i_]) return %s;
 	%s v = self->ents[i_].val;
 	%s
-	self->ents[i_].used = 0;
+	self->used[i_] = 0;
 	self->len--;
 	aj_size j_ = (i_ + 1) & (self->cap - 1);
-	while (self->ents[j_].used) {
+	while (self->used[j_]) {
 		%s e_ = self->ents[j_];
-		self->ents[j_].used = 0;
+		self->used[j_] = 0;
 		aj_size k_ = (aj_size)%s(&e_.key) & (self->cap - 1);
-		while (self->ents[k_].used) k_ = (k_ + 1) & (self->cap - 1);
-		self->ents[k_] = e_;
+		while (self->used[k_]) k_ = (k_ + 1) & (self->cap - 1);
+		self->ents[k_] = e_; self->used[k_] = 1;
 		j_ = (j_ + 1) & (self->cap - 1);
 	}
 	return %s;`,
@@ -312,7 +312,7 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 func (g *Gen) mapGetBody(inst *fnInst) string {
 	mapT := inst.sig.Recv.Type.(*types.Named)
 	rt := inst.sig.Result
-	return fmt.Sprintf("if (self.cap == 0) return %s;\n\t%s\n\tif (self.ents[i_].used) return %s;\n\treturn %s;",
+	return fmt.Sprintf("if (self.cap == 0) return %s;\n\t%s\n\tif (self.used[i_]) return %s;\n\treturn %s;",
 		g.optNone(rt), g.mapProbe(mapT, "self", "p_k"), g.optSome(rt, "self.ents[i_].val"), g.optNone(rt))
 }
 
