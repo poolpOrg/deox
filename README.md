@@ -12,7 +12,7 @@ cleanup, no tracing garbage collector.
   task behind channels), and `ffi.aj` (libc and libm through the C FFI).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
-  `build`.
+  `build`, `test`.
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
   the front end, in Go.
 - `internal/types`, `internal/checker` — semantic types and the type and
@@ -20,8 +20,10 @@ cleanup, no tracing garbage collector.
 - `internal/cgen` — the C backend and the C runtime (`runtime/aj.h`,
   `runtime/aj.c`).
 - `std/` — the standard library, written in aljunalang: `prelude`, `io`,
-  `os`, `strings`, `net`, `runtime`, `ffi`. Mostly signatures with
-  `@builtin` bodies.
+  `os`, `strings`, `net`, `time`, `runtime`, `ffi`. Mostly signatures
+  with `@builtin` bodies; each package's `_test.aj` files are its tests.
+- `internal/testrun` — `aljuna test DIR`: builds the package's test
+  binary and runs each `@test` function in a process of its own.
 - `bench/` — the word-count benchmark against C, Rust, and Go, with results.
 - `scripts/linux-test.sh` — the suite and every test program on Linux
   arm64 and amd64 in Docker.
@@ -55,6 +57,7 @@ go build -o aljuna ./cmd/aljuna
 ./aljuna build -o wordcount examples/wordcount.aj
 ./wordcount examples/*.aj
 ./aljuna build -o app internal/checker/testdata/modules/app/cmd/app   # a package in a module
+./aljuna test std/strings                                            # a package's @test functions
 go test ./...
 ```
 

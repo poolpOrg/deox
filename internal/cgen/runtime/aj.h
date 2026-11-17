@@ -7,6 +7,7 @@
 #ifndef AJ_H
 #define AJ_H
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -278,6 +279,12 @@ void aj_sb_push_uint(aj_sb *sb, aj_uint v);
 void aj_sb_push_f64(aj_sb *sb, aj_f64 v);
 void aj_sb_push_bool(aj_sb *sb, aj_bool v);
 void aj_sb_push_rune(aj_sb *sb, aj_rune r);
+/* Formatted pushes for f-string specs: [0|-][width][.prec][d|x|X|o|b|f|e|g].
+ * The spec is passed without its leading colon. */
+void aj_sb_push_fmt_int(aj_sb *sb, aj_int v, const char *spec, aj_size speclen);
+void aj_sb_push_fmt_uint(aj_sb *sb, aj_uint v, const char *spec, aj_size speclen);
+void aj_sb_push_fmt_f64(aj_sb *sb, aj_f64 v, const char *spec, aj_size speclen);
+void aj_sb_push_fmt_str(aj_sb *sb, aj_string v, const char *spec, aj_size speclen);
 aj_string aj_sb_into_string(aj_sb *sb);
 static inline void aj_sb_drop(aj_sb *sb) { free(sb->data); }
 aj_sb aj_sb_copy(const aj_sb *sb);
@@ -316,6 +323,10 @@ extern int aj_exit_code;
 
 void aj_spawn(void (*fn)(void *), void *ctx);
 void aj_yield(void);
+/* Parks the task until ns nanoseconds have passed. */
+void aj_sleep_ns(int64_t ns);
+int64_t aj_now_ns(void);  /* monotonic */
+int64_t aj_unix_ns(void); /* wall clock */
 
 /* ------------------------------------------------------------------ */
 /* Channels (SPEC §6.4)                                                */
@@ -385,6 +396,11 @@ aj_string aj_rt_local_addr(int fd);
 
 /* os and strings builtins (layout-independent helpers) */
 int aj_rt_open(aj_string path, int *fd_out);           /* 0 ok, else errno */
+int aj_rt_create(aj_string path, int *fd_out);         /* truncate or create, 0 ok, else errno */
+int aj_rt_write_all(int fd, aj_string data);           /* 0 ok, else errno */
+int aj_rt_remove(aj_string path);                      /* 0 ok, else errno */
+bool aj_rt_getenv(aj_string name, aj_string *out);
+bool aj_rt_parse_int(aj_string s, aj_int *out);
 int aj_rt_read_all(int fd, aj_string *out);            /* 0 ok, else errno */
 void aj_rt_close(int fd);
 

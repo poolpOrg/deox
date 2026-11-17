@@ -83,7 +83,14 @@ type fnInst struct {
 }
 
 // Generate returns the C translation unit for the checked program.
-func Generate(info *checker.Info) (string, error) {
+func Generate(info *checker.Info) (string, error) { return generate(info, false) }
+
+// GenerateTests returns a translation unit whose entry point lists the
+// package's tests with --list and runs one with --run NAME, exiting 0 on
+// success and 1 when the test returns an error. A panic aborts.
+func GenerateTests(info *checker.Info) (string, error) { return generate(info, true) }
+
+func generate(info *checker.Info, tests bool) (string, error) {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
 		typeActive: map[string]bool{}, helpers: map[string]string{},
@@ -130,7 +137,11 @@ func Generate(info *checker.Info) (string, error) {
 			_ = inst
 		}
 	}
-	if mainFn == nil {
+	if tests {
+		for _, t := range info.Tests {
+			g.instance(t, nil)
+		}
+	} else if mainFn == nil {
 		return "", &Error{"no main function"}
 	}
 	g.emitGlobals()
@@ -153,8 +164,47 @@ func Generate(info *checker.Info) (string, error) {
 	out.WriteString(g.protos.String())
 	out.WriteString("\n")
 	out.WriteString(g.funcs.String())
-	g.emitMain(&out, mainFn)
+	if tests {
+		g.emitTestMain(&out, info.Tests)
+	} else {
+		g.emitMain(&out, mainFn)
+	}
 	return out.String(), nil
+}
+
+// emitTestMain writes the entry point of a test binary.
+func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
+	out.WriteString("\nstatic const char *aj_test_names[] = {")
+	for _, t := range tests {
+		fmt.Fprintf(out, " \"%s\",", t.Name())
+	}
+	out.WriteString(" NULL };\n")
+	out.WriteString("static void aj_run_test(const char *name) {\n")
+	for _, t := range tests {
+		inst := g.fnInsts[g.instKey(t, nil)]
+		fmt.Fprintf(out, "\tif (strcmp(name, \"%s\") == 0) {\n", t.Name())
+		if t.Sig.Result == nil {
+			fmt.Fprintf(out, "\t\t%s();\n\t\treturn;\n\t}\n", inst.name)
+			continue
+		}
+		rt := g.cType(t.Sig.Result)
+		fmt.Fprintf(out, "\t\t%s r = %s();\n\t\tif (r.tag == 1) {\n", rt, inst.name)
+		if rn, ok := t.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType {
+			if en, ok := rn.Args[1].(*types.Named); ok && en.Origin() == g.errorType {
+				out.WriteString("\t\t\taj_string m = r.u.Err._0.vt->message(r.u.Err._0.box);\n\t\t\tfflush(stdout);\n\t\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, aj_str_data(m));\n")
+			}
+		}
+		out.WriteString("\t\t\taj_exit_code = 1;\n\t\t}\n\t\treturn;\n\t}\n")
+	}
+	out.WriteString("\tfprintf(stderr, \"no such test: %s\\n\", name);\n\taj_exit_code = 2;\n}\n")
+	out.WriteString("\nstatic void aj_main_task(void *arg) {\n\t(void)arg;\n")
+	if g.initFn != "" {
+		fmt.Fprintf(out, "\t%s();\n", g.initFn)
+	}
+	out.WriteString("\tif (aj_argc == 2 && strcmp(aj_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; aj_test_names[i]; i++) printf(\"%s\\n\", aj_test_names[i]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (aj_argc == 3 && strcmp(aj_argv[1], \"--run\") == 0) {\n\t\taj_run_test(aj_argv[2]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME\\n\", aj_argv[0]);\n\taj_exit_code = 2;\n}\n")
+	out.WriteString("\nint main(int argc, char **argv) {\n\taj_init(argc, argv);\n\taj_run(aj_main_task, NULL);\n}\n")
 }
 
 func (g *Gen) errorf(format string, args ...any) {

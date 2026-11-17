@@ -38,6 +38,8 @@ type Info struct {
 	Decls map[*types.Package][]*DeclInfo
 	// StructLits records the instantiated type of each struct literal.
 	StructLits map[*ast.StructLit]*types.Named
+	// Tests are the entry package's @test functions, in a test build.
+	Tests []*types.Func
 }
 
 // DeclInfo is one top-level declaration with its file.

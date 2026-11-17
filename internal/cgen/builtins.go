@@ -39,6 +39,30 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("if (p_i >= self.len) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = self.items[p_i] } };", rt, rt)
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
+	case "prelude..assert":
+		body = "if (!p_cond) aj_panic(p_msg);"
+	case "prelude.List.pop":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("if (self->len == 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = self->items[--self->len] } };", rt, rt)
+	case "prelude.List.remove":
+		et := g.cType(sig.Result)
+		body = fmt.Sprintf("aj_bounds(p_i, self->len);\n\t%s v = self->items[p_i];\n\tmemmove(&self->items[p_i], &self->items[p_i + 1], (self->len - p_i - 1) * sizeof(%s));\n\tself->len--;\n\treturn v;", et, et)
+	case "prelude.List.clear":
+		et := sig.Recv.Type.(*types.Named).Args[0]
+		body = fmt.Sprintf("for (aj_size i = 0; i < self->len; i++) { %s }\n\tself->len = 0;", g.dropStmt(et, "self->items[i]"))
+	case "prelude.List.contains":
+		et := sig.Recv.Type.(*types.Named).Args[0]
+		body = fmt.Sprintf("for (aj_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return true;\n\treturn false;", g.eqFn(et))
+	case "prelude.Map.contains":
+		mapT := sig.Recv.Type.(*types.Named)
+		body = fmt.Sprintf("if (self.cap == 0) return false;\n\t%s\n\treturn self.ents[i_].used;", g.mapProbe(mapT, "self", "p_k"))
+	case "prelude.Map.remove":
+		body = g.mapRemoveBody(inst)
+	case "prelude.Map.keys":
+		mapT := sig.Recv.Type.(*types.Named)
+		rt := g.cType(sig.Result)
+		kt := g.cType(mapT.Args[0])
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (aj_size i = 0; i < self.cap; i++) {\n\t\tif (!self.ents[i].used) continue;\n\t\tif (out.len == out.cap) aj_list_grow((aj_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].key);\n\t}\n\treturn out;", rt, kt, g.copyFn(mapT.Args[0]))
 	case "prelude.List.sort":
 		et := sig.Recv.Type.(*types.Named).Args[0]
 		ct := g.cType(et)
@@ -113,6 +137,94 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return aj_str_index(p_s, p_sub) >= 0;"
 	case "strings..starts_with":
 		body = "return p_prefix.len <= p_s.len && memcmp(aj_str_data(p_s), aj_str_data(p_prefix), p_prefix.len) == 0;"
+	case "strings..ends_with":
+		body = "return p_suffix.len <= p_s.len && memcmp(aj_str_data(p_s) + p_s.len - p_suffix.len, aj_str_data(p_suffix), p_suffix.len) == 0;"
+	case "strings..split":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf(`%s out = { NULL, 0, 0 };
+	aj_size start = 0;
+	for (;;) {
+		aj_offset rel = p_sep.len == 0 ? (start < p_s.len ? 1 : -1) : aj_str_index(aj_str_slice(p_s, start, p_s.len), p_sep);
+		if (p_sep.len == 0 && rel < 0) break;
+		aj_size end = rel < 0 ? p_s.len : start + (aj_size)rel;
+		if (out.len == out.cap) aj_list_grow((aj_list_raw *)&out, sizeof(aj_string));
+		out.items[out.len++] = aj_str_copy(aj_str_slice(p_s, start, end));
+		if (rel < 0) break;
+		start = end + (p_sep.len == 0 ? 1 : p_sep.len);
+		if (p_sep.len == 0 && start >= p_s.len) break;
+		if (p_sep.len > 0 && start > p_s.len) break;
+	}
+	return out;`, rt)
+	case "strings..join":
+		body = `aj_sb sb = aj_sb_new();
+	for (aj_size i = 0; i < p_parts.len; i++) {
+		if (i > 0) aj_sb_push_str(&sb, p_sep);
+		aj_sb_push_str(&sb, p_parts.items[i]);
+	}
+	return aj_sb_into_string(&sb);`
+	case "strings..trim_space":
+		body = `aj_size lo = 0, hi = p_s.len;
+	const char *d = aj_str_data(p_s);
+	while (lo < hi && aj_is_space(d[lo])) lo++;
+	while (hi > lo && aj_is_space(d[hi - 1])) hi--;
+	return aj_str_copy(aj_str_slice(p_s, lo, hi));`
+	case "strings..replace":
+		body = `aj_sb sb = aj_sb_new();
+	aj_size start = 0;
+	if (p_old.len == 0) return aj_str_copy(p_s);
+	for (;;) {
+		aj_offset rel = aj_str_index(aj_str_slice(p_s, start, p_s.len), p_old);
+		if (rel < 0) { aj_sb_push_str(&sb, aj_str_slice(p_s, start, p_s.len)); break; }
+		aj_sb_push_str(&sb, aj_str_slice(p_s, start, start + (aj_size)rel));
+		aj_sb_push_str(&sb, p_new);
+		start += (aj_size)rel + p_old.len;
+	}
+	return aj_sb_into_string(&sb);`
+	case "strings..to_upper", "strings..to_lower":
+		op := "toupper"
+		if fn.Name() == "to_lower" {
+			op = "tolower"
+		}
+		body = fmt.Sprintf(`aj_sb sb = aj_sb_new();
+	aj_sb_reserve(&sb, p_s.len);
+	const char *d = aj_str_data(p_s);
+	for (aj_size i = 0; i < p_s.len; i++) { char c = (char)%s((unsigned char)d[i]); aj_sb_push_bytes(&sb, &c, 1); }
+	return aj_sb_into_string(&sb);`, op)
+	case "strings..repeat":
+		body = `aj_sb sb = aj_sb_new();
+	for (aj_size i = 0; i < p_n; i++) aj_sb_push_str(&sb, p_s);
+	return aj_sb_into_string(&sb);`
+	case "strings..parse_int":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("aj_int v;\n\tif (aj_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+	case "os..create":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fd; int e = aj_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "os.File.write":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_write_all(self.fd, p_data);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..read_file":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fd; int e = aj_rt_open(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\taj_string s; e = aj_rt_read_all(fd, &s); aj_rt_close(fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..write_file":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fd; int e = aj_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\te = aj_rt_write_all(fd, p_data); aj_rt_close(fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..remove":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_remove(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..env":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("aj_string v;\n\tif (aj_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+	case "os..exit":
+		body = "fflush(stdout); exit((int)p_code);"
+	case "time..now":
+		body = "return aj_now_ns();"
+	case "time..unix_nanos":
+		body = "return aj_unix_ns();"
+	case "time..sleep":
+		body = "aj_sleep_ns(p_ms * 1000000LL);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ aj_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.next":
@@ -154,6 +266,32 @@ func (g *Gen) mapInsertBody(inst *fnInst) string {
 	fmt.Fprintf(&sb, "\tif (self->ents[i_].used) { %s %s self->ents[i_].val = p_v; return; }\n", g.dropStmt(vt, "self->ents[i_].val"), g.dropStmt(kt, "p_k"))
 	sb.WriteString("\tself->ents[i_].used = 1; self->ents[i_].key = p_k; self->ents[i_].val = p_v; self->len++;")
 	return sb.String()
+}
+
+func (g *Gen) mapRemoveBody(inst *fnInst) string {
+	mapT := inst.sig.Recv.Type.(*types.Named)
+	kt := mapT.Args[0]
+	rt := g.cType(inst.sig.Result)
+	ent := g.cType(mapT) + "_ent"
+	// Remove by rehashing the cluster after the hole, so probing stays valid.
+	return fmt.Sprintf(`if (self->cap == 0) return (%s){ .tag = 1 };
+	%s
+	if (!self->ents[i_].used) return (%s){ .tag = 1 };
+	%s v = self->ents[i_].val;
+	%s
+	self->ents[i_].used = 0;
+	self->len--;
+	aj_size j_ = (i_ + 1) & (self->cap - 1);
+	while (self->ents[j_].used) {
+		%s e_ = self->ents[j_];
+		self->ents[j_].used = 0;
+		aj_size k_ = (aj_size)%s(&e_.key) & (self->cap - 1);
+		while (self->ents[k_].used) k_ = (k_ + 1) & (self->cap - 1);
+		self->ents[k_] = e_;
+		j_ = (j_ + 1) & (self->cap - 1);
+	}
+	return (%s){ .tag = 0, .u.Some = { ._0 = v } };`,
+		rt, strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), rt, g.cType(mapT.Args[1]), g.dropStmt(kt, "self->ents[i_].key"), ent, g.hashFn(kt), rt)
 }
 
 func (g *Gen) mapGetBody(inst *fnInst) string {

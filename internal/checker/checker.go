@@ -32,6 +32,10 @@ func (e *Error) Error() string { return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, 
 type Config struct {
 	// StdRoot is the directory holding the standard library packages.
 	StdRoot string
+	// Test selects the test build of the entry package: its _test.aj
+	// files are included and its @test functions are collected
+	// (SPEC §8.5).
+	Test bool
 }
 
 // Checker holds the state of one check run.
@@ -45,8 +49,9 @@ type Checker struct {
 
 	fn *funcState // current function, nil at package level
 
-	info   *Info
-	module *Module // the module of the entry package; nil for a lone file
+	info      *Info
+	module    *Module // the module of the entry package; nil for a lone file
+	testBuild bool    // reading the entry package for its test build
 
 	// escaping says whether the closure about to be checked will outlive
 	// the call it is passed to. Set by call-argument handling; the default
@@ -132,7 +137,9 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 	if err := c.loadPrelude(); err != nil {
 		return c.info, c.sortedErrors()
 	}
+	c.testBuild = cfg.Test
 	files, err := c.readPackageDir(dir, token.Pos{})
+	c.testBuild = false
 	if err != nil {
 		c.errors = append(c.errors, &Error{File: dir, Msg: err.Error()})
 		return c.info, c.sortedErrors()
@@ -165,6 +172,33 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	p.files = files
 	c.pkgs[path] = p
 	c.checkPackage(p)
+	if c.cfg.Test {
+		c.collectTests(p)
+	}
+}
+
+// collectTests gathers the entry package's @test functions: no
+// parameters, no receiver, and either no result or Result[(), Error].
+func (c *Checker) collectTests(p *pkg) {
+	for _, fd := range p.funcs {
+		d := fd.decl
+		if !hasAttr(d.Attrs, "test") {
+			continue
+		}
+		c.file = fd.file
+		if d.Receiver != nil || len(d.Params) != 0 {
+			c.errorf(d.At, "a @test function takes no parameters and has no receiver")
+			continue
+		}
+		if sig := fd.obj.Sig; sig != nil && sig.Result != nil {
+			rn, ok := sig.Result.(*types.Named)
+			if !ok || rn.Origin() != c.resultType || !types.Identical(rn.Args[0], types.Unit) {
+				c.errorf(d.At, "a @test function returns nothing or Result[(), Error], not %s", sig.Result)
+				continue
+			}
+		}
+		c.info.Tests = append(c.info.Tests, fd.obj)
+	}
 }
 
 func (c *Checker) sortedErrors() []*Error {
@@ -293,7 +327,9 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, ".aj") || !fileSelected(name) {
-			continue
+			if !(c.testBuild && strings.HasSuffix(name, "_test.aj")) {
+				continue
+			}
 		}
 		full := filepath.Join(dir, name)
 		src, err := os.ReadFile(full)
@@ -901,6 +937,10 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope) {
 		}
 		switch {
 		case len(nt.Path) == 1 && len(con.Bounds) > 0:
+			if ownedByType(tp, scope) {
+				c.errorf(con.At, "%s belongs to the receiver's type and cannot be narrowed by a method; bound it on the type, or make the method generic over its own parameter", tp.Name)
+				continue
+			}
 			for _, b := range con.Bounds {
 				bt := c.typeOf(b, scope)
 				tp.Bounds = append(tp.Bounds, bt)
@@ -919,6 +959,20 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope) {
 			c.errorf(con.At, "a where clause is T: Bound or T.Item == U")
 		}
 	}
+}
+
+// ownedByType reports whether a type parameter in scope is one of the
+// receiver type's own, rather than the method's.
+func ownedByType(tp *types.TypeParam, scope *types.Scope) bool {
+	for s := scope; s != nil; s = s.Parent {
+		for _, obj := range s.Names() {
+			if tn, ok := obj.(*types.TypeName); ok && tn.Type == tp {
+				// The method's own parameters live in the innermost scope.
+				return s != scope
+			}
+		}
+	}
+	return false
 }
 
 // checkBorrowResult validates `-> borrow T from p`.

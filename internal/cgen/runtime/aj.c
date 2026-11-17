@@ -2,6 +2,7 @@
 
 #include <inttypes.h>
 #include <math.h>
+#include <time.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -283,6 +284,12 @@ __asm__(
 
 enum { AJ_RUNNABLE, AJ_RUNNING, AJ_PARKED, AJ_FINISHED };
 
+typedef struct aj_timer {
+	int64_t deadline;
+	aj_task *task;
+	struct aj_timer *next;
+} aj_timer;
+
 struct aj_task {
 	aj_pad *pads; /* cleanup handlers of the live frames, innermost first */
 	/* Cycle-root buffer: candidate boxes whose count dropped without
@@ -466,6 +473,7 @@ void aj_yield(void) {
 }
 
 static void aj_poll_init(void);
+static void aj_timer_init(void);
 
 static void aj_schedule(void) {
 	aj_worker *w = aj_cur_worker;
@@ -526,6 +534,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 	if (n < 1) n = 1;
 	aj_sched.nworkers = n;
 	aj_poll_init();
+	aj_timer_init();
 	aj_task *main_task = aj_task_new(fn, arg);
 	main_task->is_main = true;
 	aj_ready(main_task);
@@ -1325,4 +1334,263 @@ void aj_collect_cycles(void) {
 	} else if (t->threshold > 64) {
 		t->threshold /= 2;
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Timers                                                              */
+
+static pthread_mutex_t aj_timer_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t aj_timer_cv = PTHREAD_COND_INITIALIZER;
+static aj_timer *aj_timers; /* sorted by deadline */
+
+int64_t aj_now_ns(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+int64_t aj_unix_ns(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+/* The timer thread readies tasks whose deadline has passed. A sleeping
+ * task registers and parks under aj_timer_mu, released once it is off
+ * its stack, the same discipline as channels and the poller. */
+static void *aj_timer_main(void *p) {
+	AJ_UNUSED(p);
+	pthread_mutex_lock(&aj_timer_mu);
+	for (;;) {
+		if (aj_timers == NULL) {
+			pthread_cond_wait(&aj_timer_cv, &aj_timer_mu);
+			continue;
+		}
+		int64_t now = aj_now_ns();
+		if (aj_timers->deadline <= now) {
+			aj_timer *t = aj_timers;
+			aj_timers = t->next;
+			aj_ready(t->task);
+			continue;
+		}
+		int64_t wait = aj_timers->deadline - now;
+		struct timespec until;
+		clock_gettime(CLOCK_REALTIME, &until);
+		until.tv_sec += wait / 1000000000LL;
+		until.tv_nsec += wait % 1000000000LL;
+		if (until.tv_nsec >= 1000000000L) {
+			until.tv_sec++;
+			until.tv_nsec -= 1000000000L;
+		}
+		pthread_cond_timedwait(&aj_timer_cv, &aj_timer_mu, &until);
+	}
+	return NULL;
+}
+
+static void aj_timer_init(void) {
+	pthread_t th;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	if (pthread_create(&th, &attr, aj_timer_main, NULL) != 0) aj_panic_cstr("cannot start the timer thread");
+	pthread_attr_destroy(&attr);
+}
+
+void aj_sleep_ns(int64_t ns) {
+	if (ns <= 0) {
+		aj_yield();
+		return;
+	}
+	aj_timer t = { aj_now_ns() + ns, aj_current(), NULL };
+	pthread_mutex_lock(&aj_timer_mu);
+	aj_timer **pp = &aj_timers;
+	while (*pp != NULL && (*pp)->deadline <= t.deadline) pp = &(*pp)->next;
+	t.next = *pp;
+	*pp = &t;
+	pthread_cond_signal(&aj_timer_cv);
+	pthread_mutex_t *mu = &aj_timer_mu;
+	aj_park(&mu, 1);
+}
+
+/* ------------------------------------------------------------------ */
+/* Format specs                                                        */
+
+typedef struct aj_spec {
+	bool zero, left;
+	int width, prec;
+	char type;
+} aj_spec;
+
+static aj_spec aj_parse_spec(const char *s, aj_size n) {
+	aj_spec sp = { false, false, -1, -1, 0 };
+	aj_size i = 0;
+	while (i < n && (s[i] == '0' || s[i] == '-')) {
+		if (s[i] == '0') sp.zero = true; else sp.left = true;
+		i++;
+	}
+	if (i < n && s[i] >= '0' && s[i] <= '9') {
+		sp.width = 0;
+		while (i < n && s[i] >= '0' && s[i] <= '9') sp.width = sp.width * 10 + (s[i++] - '0');
+	}
+	if (i < n && s[i] == '.') {
+		i++;
+		sp.prec = 0;
+		while (i < n && s[i] >= '0' && s[i] <= '9') sp.prec = sp.prec * 10 + (s[i++] - '0');
+	}
+	if (i < n) sp.type = s[i];
+	return sp;
+}
+
+static void aj_pad_push_text(aj_sb *sb, const char *text, aj_size len, const aj_spec *sp, bool numeric) {
+	aj_size width = sp->width < 0 ? 0 : (aj_size)sp->width;
+	if (len >= width) {
+		aj_sb_push_bytes(sb, text, len);
+		return;
+	}
+	aj_size pad = width - len;
+	if (sp->left) {
+		aj_sb_push_bytes(sb, text, len);
+		for (aj_size i = 0; i < pad; i++) aj_sb_push_bytes(sb, " ", 1);
+		return;
+	}
+	if (sp->zero && numeric) {
+		/* The sign stays in front of the zeros. */
+		aj_size signlen = (len > 0 && (text[0] == '-' || text[0] == '+')) ? 1 : 0;
+		aj_sb_push_bytes(sb, text, signlen);
+		for (aj_size i = 0; i < pad; i++) aj_sb_push_bytes(sb, "0", 1);
+		aj_sb_push_bytes(sb, text + signlen, len - signlen);
+		return;
+	}
+	for (aj_size i = 0; i < pad; i++) aj_sb_push_bytes(sb, " ", 1);
+	aj_sb_push_bytes(sb, text, len);
+}
+
+static aj_size aj_fmt_base(char *out, aj_uint v, unsigned base, bool upper) {
+	char tmp[80];
+	int n = 0;
+	const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+	if (v == 0) tmp[n++] = '0';
+	while (v > 0) {
+		tmp[n++] = digits[v % base];
+		v /= base;
+	}
+	for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+	return (aj_size)n;
+}
+
+void aj_sb_push_fmt_uint(aj_sb *sb, aj_uint v, const char *spec, aj_size speclen) {
+	aj_spec sp = aj_parse_spec(spec, speclen);
+	char buf[96];
+	aj_size n;
+	switch (sp.type) {
+	case 'x': n = aj_fmt_base(buf, v, 16, false); break;
+	case 'X': n = aj_fmt_base(buf, v, 16, true); break;
+	case 'o': n = aj_fmt_base(buf, v, 8, false); break;
+	case 'b': n = aj_fmt_base(buf, v, 2, false); break;
+	default: n = (aj_size)snprintf(buf, sizeof buf, "%" PRIu64, v); break;
+	}
+	aj_pad_push_text(sb, buf, n, &sp, true);
+}
+
+void aj_sb_push_fmt_int(aj_sb *sb, aj_int v, const char *spec, aj_size speclen) {
+	aj_spec sp = aj_parse_spec(spec, speclen);
+	char buf[96];
+	aj_size n;
+	if (sp.type == 'x' || sp.type == 'X' || sp.type == 'o' || sp.type == 'b') {
+		/* Two's complement, as C's %x would print the unsigned bits. */
+		aj_sb_push_fmt_uint(sb, (aj_uint)v, spec, speclen);
+		return;
+	}
+	n = (aj_size)snprintf(buf, sizeof buf, "%" PRId64, v);
+	aj_pad_push_text(sb, buf, n, &sp, true);
+}
+
+void aj_sb_push_fmt_f64(aj_sb *sb, aj_f64 v, const char *spec, aj_size speclen) {
+	aj_spec sp = aj_parse_spec(spec, speclen);
+	char fmt[16], buf[128];
+	char type = sp.type == 'e' ? 'e' : sp.type == 'f' ? 'f' : 'g';
+	if (sp.prec >= 0) snprintf(fmt, sizeof fmt, "%%.%d%c", sp.prec, type);
+	else snprintf(fmt, sizeof fmt, "%%%c", type);
+	aj_size n = (aj_size)snprintf(buf, sizeof buf, fmt, v);
+	aj_pad_push_text(sb, buf, n, &sp, true);
+}
+
+void aj_sb_push_fmt_str(aj_sb *sb, aj_string v, const char *spec, aj_size speclen) {
+	aj_spec sp = aj_parse_spec(spec, speclen);
+	aj_size len = v.len;
+	if (sp.prec >= 0 && (aj_size)sp.prec < len) len = (aj_size)sp.prec;
+	aj_pad_push_text(sb, aj_str_data(v), len, &sp, false);
+}
+
+/* ------------------------------------------------------------------ */
+/* os helpers                                                          */
+
+static char *aj_cstr(aj_string s) {
+	char *c = malloc(s.len + 1);
+	memcpy(c, aj_str_data(s), s.len);
+	c[s.len] = 0;
+	return c;
+}
+
+int aj_rt_create(aj_string path, int *fd_out) {
+	char *c = aj_cstr(path);
+	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	free(c);
+	if (fd < 0) return errno;
+	*fd_out = fd;
+	return 0;
+}
+
+int aj_rt_write_all(int fd, aj_string data) {
+	const char *p = aj_str_data(data);
+	aj_size left = data.len;
+	while (left > 0) {
+		ssize_t n = write(fd, p, left);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			return errno;
+		}
+		p += n;
+		left -= (aj_size)n;
+	}
+	return 0;
+}
+
+int aj_rt_remove(aj_string path) {
+	char *c = aj_cstr(path);
+	int rc = unlink(c);
+	free(c);
+	return rc == 0 ? 0 : errno;
+}
+
+bool aj_rt_getenv(aj_string name, aj_string *out) {
+	char *c = aj_cstr(name);
+	const char *v = getenv(c);
+	free(c);
+	if (v == NULL) return false;
+	*out = aj_str_from(v, strlen(v));
+	return true;
+}
+
+bool aj_rt_parse_int(aj_string s, aj_int *out) {
+	const char *d = aj_str_data(s);
+	aj_size i = 0;
+	bool neg = false;
+	if (i < s.len && (d[i] == '-' || d[i] == '+')) neg = d[i++] == '-';
+	if (i >= s.len) return false;
+	aj_uint v = 0;
+	for (; i < s.len; i++) {
+		if (d[i] < '0' || d[i] > '9') return false;
+		aj_uint nv = v * 10 + (aj_uint)(d[i] - '0');
+		if (nv / 10 != v) return false;
+		v = nv;
+	}
+	if (neg) {
+		if (v > (aj_uint)INT64_MAX + 1) return false;
+		*out = (aj_int)(0 - v);
+	} else {
+		if (v > (aj_uint)INT64_MAX) return false;
+		*out = (aj_int)v;
+	}
+	return true;
 }

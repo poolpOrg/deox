@@ -821,6 +821,13 @@ the architecture, or both. A file ending in `_openbsd` builds only there,
 condition handles combinations the suffix cannot express. A file with a
 `_test` suffix belongs to the package's test build and nothing else.
 
+A test is a `@test` function with no parameters that returns nothing or
+`Result[(), Error]`; it fails by panicking or by returning an error.
+`aljuna test DIR` builds the test binary of the package in DIR and runs
+each test in a process of its own, so one test's panic cannot take the
+others down, and reports each with its output when it fails. The
+standard library's packages carry their own tests this way.
+
 ### 8.6 Linking
 
 A package that calls C declares what it links against **in source, next to
@@ -919,7 +926,8 @@ signatures and C-layout types at the boundary.
   poller anyway), stacks have a guard page instead of prologue checks,
   the run queue is one shared queue rather than per-worker queues with
   stealing, and a count goes atomic per object when it first crosses a
-  task.
+  task. Timers are in: `time.sleep` parks the task on a timer thread's
+  queue and the task is readied when its deadline passes.
 - **Platforms exercised**: macOS arm64 natively; Linux arm64 and Linux
   amd64 in Docker (`scripts/linux-test.sh`), which covers the epoll poller
   and both context switches. OpenBSD is a target and has not been built

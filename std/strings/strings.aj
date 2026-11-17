@@ -10,3 +10,20 @@ pub struct Fields { }
 @builtin pub fn index(s: string, sub: string) -> Option[size]
 @builtin pub fn contains(s: string, sub: string) -> bool
 @builtin pub fn starts_with(s: string, prefix: string) -> bool
+
+@builtin pub fn ends_with(s: string, suffix: string) -> bool
+/// The pieces of s between occurrences of sep; an empty sep splits bytes.
+@builtin pub fn split(s: string, sep: string) -> List[string]
+/// parts joined with sep between them.
+@builtin pub fn join(parts: List[string], sep: string) -> string
+/// s without leading and trailing ASCII whitespace.
+@builtin pub fn trim_space(s: string) -> string
+/// s with every occurrence of old replaced by new.
+@builtin pub fn replace(s: string, old: string, new: string) -> string
+/// ASCII case changes; other bytes pass through.
+@builtin pub fn to_upper(s: string) -> string
+@builtin pub fn to_lower(s: string) -> string
+/// s repeated n times.
+@builtin pub fn repeat(s: string, n: size) -> string
+/// A decimal integer with an optional sign, or None.
+@builtin pub fn parse_int(s: string) -> Option[int]

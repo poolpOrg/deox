@@ -7,6 +7,7 @@
 //	aljuna check PATH    type-check the package at PATH (a file or a directory)
 //	aljuna emit PATH     print the generated C
 //	aljuna build PATH    compile the package at PATH to an executable (-o NAME)
+//	aljuna test DIR      build the test binary of the package at DIR and run its @test functions
 //
 // A directory is a package: every selected .aj file in it. A file is a
 // one-file package. Either resolves imports through the module whose
@@ -27,11 +28,12 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/checker"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
 	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/aljunalang/internal/testrun"
 	"github.com/poolpOrg/aljunalang/internal/token"
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]) FILE")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v]) PATH")
 	os.Exit(2)
 }
 
@@ -133,6 +135,11 @@ func main() {
 		out = rest[1]
 		rest = rest[2:]
 	}
+	verbose := false
+	if cmd == "test" && len(rest) >= 2 && rest[0] == "-v" {
+		verbose = true
+		rest = rest[1:]
+	}
 	if len(rest) != 1 {
 		usage()
 	}
@@ -152,6 +159,21 @@ func main() {
 	} else if cmd == "tokens" || cmd == "parse" {
 		fmt.Fprintln(os.Stderr, cmd, "takes a file")
 		os.Exit(2)
+	}
+	if cmd == "test" {
+		if !st.IsDir() {
+			fmt.Fprintln(os.Stderr, "test takes a package directory")
+			os.Exit(2)
+		}
+		res, err := testrun.Run(testrun.Options{StdRoot: stdRoot(), CC: os.Getenv("CC"), Verbose: verbose}, name, os.Stdout)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if res.Failed > 0 {
+			os.Exit(1)
+		}
+		return
 	}
 	switch cmd {
 	case "tokens":

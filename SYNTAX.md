@@ -496,10 +496,13 @@ let label = match s {
 ## 19. Interpolation
 
 `f"..."` strings interpolate `{expr}` with any expression. `{{` and `}}`
-are literal braces. A format spec follows a colon, `{x:08x}`, with the
-mini-language defined by the formatting library, not the grammar. An
-interpolated value must satisfy the formatting interface; the compiler
-reports the type that does not.
+are literal braces. A format spec follows a colon: `[0|-][width][.prec]
+[type]`, where `0` pads numbers with zeros after the sign, `-` aligns
+left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
+`f`, `e`, or `g` for floats; `.prec` is digits for floats and a maximum
+length for strings. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
+`{"ab":-4}` is `ab  `. An interpolated value must be a number, a string,
+or satisfy `Formattable`; the compiler reports the type that does not.
 
 ## 20. Enum variants
 

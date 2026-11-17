@@ -1301,9 +1301,35 @@ func (g *Gen) genFString(x *ast.FString, consume bool) string {
 		}
 		t := g.typeOf(part.X)
 		val := g.genExpr(part.X, false)
+		if part.Spec != "" {
+			g.pushWithSpec(sb, t, val, part.Spec, part.X.Pos())
+			continue
+		}
 		g.pushFormatted(sb, t, val)
 	}
 	return g.ownedTemp(types.Typ[types.String], fmt.Sprintf("aj_sb_into_string(&%s)", sb), consume)
+}
+
+// pushWithSpec formats a value with an f-string spec such as 08x or .3f.
+func (g *Gen) pushWithSpec(sb string, t types.Type, val, spec string, pos token.Pos) {
+	lit := g.stringLit(spec)
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		switch {
+		case u.Kind == types.String || u.Kind == types.Bytes:
+			g.w("aj_sb_push_fmt_str(&%s, %s, aj_str_data(%s), %d);", sb, val, lit, len(spec))
+		case u.IsFloat():
+			g.w("aj_sb_push_fmt_f64(&%s, (aj_f64)%s, aj_str_data(%s), %d);", sb, val, lit, len(spec))
+		case u.IsUnsigned():
+			g.w("aj_sb_push_fmt_uint(&%s, (aj_uint)%s, aj_str_data(%s), %d);", sb, val, lit, len(spec))
+		case u.IsInteger():
+			g.w("aj_sb_push_fmt_int(&%s, (aj_int)%s, aj_str_data(%s), %d);", sb, val, lit, len(spec))
+		default:
+			g.errorf("%s: a format spec applies to numbers and strings, not %s", pos, t)
+		}
+	default:
+		g.errorf("%s: a format spec applies to numbers and strings, not %s", pos, t)
+	}
 }
 
 func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
