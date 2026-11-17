@@ -46,10 +46,11 @@ rules of SPEC §2. `aljuna build` monomorphises, emits C with drop flags for
 ownership, and calls the system C compiler.
 
 The runtime has the M:N scheduler from SPEC §6: stackful tasks switched in
-assembly, a worker pool, channels that park tasks, rendezvous for
-unbuffered channels, a waiting `select`, and a readiness poller (kqueue,
-epoll) under the `net` package, so a task waiting on a socket holds no
-thread. The cycle collector of SPEC §2.4 reclaims `ref mut` cycles per task, and
+assembly on slab-allocated stacks with prologue overflow checks, a worker
+pool with per-worker run queues and stealing, channels that park tasks,
+rendezvous for unbuffered channels, a waiting `select`, and a readiness
+poller (kqueue, epoll) under the `net` package, so a task waiting on a
+socket holds no thread. The cycle collector of SPEC §2.4 reclaims `ref mut` cycles per task, and
 a panic runs destructors and defers from the innermost frame outward
 before aborting. Tested on macOS arm64, Linux arm64, and Linux amd64; OpenBSD is a
 target not yet built. The checker enforces every rule of SPEC §2.9,

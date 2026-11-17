@@ -13,6 +13,30 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-17, scheduler pass
+
+Two changes to the runtime: the single shared run queue became a
+next-slot and a ring per worker, a global queue, and stealing, with
+unlocked idle and spinning counters so a push rarely touches the global
+lock; and task stacks come from slabs of 32 with no guard pages, overflow
+being caught by a compare in every generated prologue. `bench/tasks/
+pingpong.aj` and its Go transliteration measure a channel ping-pong
+between two tasks and a storm of a hundred thousand one-shot tasks, all
+workers (14 on this machine), best of 3:
+
+| program | before (ms) | after (ms) | Go (ms) |
+|---|---:|---:|---:|
+| ping-pong, 200 000 round trips | 1606 | 14 | 33 |
+| spawn storm, 100 000 tasks, first run | 974 | 209 | 72 |
+| spawn storm, same process, second run | — | 111 | — |
+
+The ping-pong was a hundred times slower than on one worker because every
+hand-off went through the global lock and a condition variable; the
+next-slot keeps it on one thread. The storm's first run pays for mapping
+a hundred thousand stacks, the second reuses them. On `wordcount` the
+prologue checks are free: 58.0 ms, 258 MiB, 69 KiB stripped, 0.34 s
+compile.
+
 ## 2026-11-16, full runtime
 
 With the scheduler, readiness poller, cycle collector, and unwinding

@@ -927,10 +927,14 @@ signatures and C-layout types at the boundary.
   on the network costs no thread; the `net` package (listen, accept, dial,
   read, write) is built on it. Still standing in for the design: reads of
   regular files are plain blocking calls (they are always ready to the
-  poller anyway), stacks have a guard page instead of prologue checks,
-  the run queue is one shared queue rather than per-worker queues with
-  stealing, and a count goes atomic per object when it first crosses a
-  task. Timers are in: `time.sleep` parks the task on a timer thread's
+  poller anyway), foreign calls run on the task's stack rather than the
+  thread's, and a count goes atomic per object when it first crosses a
+  task. Stacks are as designed: slabs without guard pages, overflow caught
+  by the prologue check every generated function starts with, 64 KiB
+  below the limit kept for the runtime's own frames. The run queue is as
+  designed too: a next-slot and a ring per worker, a global queue, and
+  stealing between workers, so a hand-off between two tasks stays on one
+  thread and a spawn storm spreads. Timers are in: `time.sleep` parks the task on a timer thread's
   queue and the task is readied when its deadline passes.
 - **Platforms exercised**: macOS arm64 natively; Linux arm64 and Linux
   amd64 in Docker (`scripts/linux-test.sh`), which covers the epoll poller

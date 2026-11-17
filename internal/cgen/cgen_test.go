@@ -117,6 +117,7 @@ func TestPrograms(t *testing.T) {
 		files    map[string]string // fixture files in the working directory
 		wantOut  string
 		wantExit int
+		wantPanic string // with wantExit -1: the panic message; default "index out of range"
 		workers  int    // ALJUNA_WORKERS; 0 leaves the default
 		dir      string // where the file lives; default ../checker/testdata/ok
 	}{
@@ -129,6 +130,12 @@ func TestPrograms(t *testing.T) {
 			file:    "callbacks.aj",
 			dir:     "../../examples",
 			wantOut: "1 3 5 7 9 true -1\n",
+		},
+		{
+			file:      "overflow.aj",
+			wantOut:   "1000\n",
+			wantExit:  -1,
+			wantPanic: "stack overflow",
 		},
 		{
 			file:    "ffi.aj",
@@ -212,7 +219,11 @@ func TestPrograms(t *testing.T) {
 				if err == nil {
 					t.Errorf("expected the process to abort\nstderr: %s", stderr.String())
 				}
-				if !strings.Contains(stderr.String(), "panic: index out of range") {
+				want := tc.wantPanic
+				if want == "" {
+					want = "index out of range"
+				}
+				if !strings.Contains(stderr.String(), "panic: "+want) {
 					t.Errorf("stderr lacks the panic message: %s", stderr.String())
 				}
 			} else if exit != tc.wantExit {

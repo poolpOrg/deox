@@ -2320,7 +2320,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	body := fs.body.String()
 	var sb strings.Builder
-	sb.WriteString(header + " {\n")
+	sb.WriteString(header + " {\n\tAJ_STACK_CHECK();\n")
 	if fs.hasFrame {
 		frameT := "ajfr_" + name
 		unwind := "ajfu_" + name

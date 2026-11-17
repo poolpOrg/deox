@@ -1,6 +1,7 @@
 #include "aj.h"
 
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <math.h>
 #include <time.h>
 #include <sys/mman.h>
@@ -31,6 +32,12 @@ void aj_init(int argc, char **argv) {
 }
 
 static void aj_unwind(void);
+
+__attribute__((noreturn)) void aj_stack_overflow(void) {
+	/* The limit leaves a margin, so this runs on the overflowing task's
+	 * own stack. */
+	aj_panic_cstr("stack overflow");
+}
 
 __attribute__((noreturn)) void aj_panic_cstr(const char *msg) {
 	fflush(stdout);
@@ -310,10 +317,25 @@ struct aj_task {
 	int unlock_count;
 };
 
+#define AJ_LOCAL_CAP 256
+
 typedef struct aj_worker {
 	aj_ctx ctx;
 	aj_task *current;
 	int id;
+	/* The task readied last by the running task: run next, on this very
+	 * thread, so a hand-off between two tasks never leaves the core. Owner
+	 * only. */
+	aj_task *runnext;
+	/* A ring of runnable tasks; stealers take from it under mu. */
+	pthread_mutex_t mu;
+	aj_task *local[AJ_LOCAL_CAP];
+	uint32_t head, tail;
+	uint32_t rng;
+	bool spinning; /* counted in aj_sched.spinning */
+	/* A few stacks of finished tasks, reused without the global lock. */
+	void *stacks[16];
+	int nstacks;
 } aj_worker;
 
 static __thread aj_worker *aj_cur_worker;
@@ -326,12 +348,17 @@ static __attribute__((noinline)) aj_worker *aj_worker_now(void) {
 	return aj_cur_worker;
 }
 
+/* The running task's stack limit, read by generated prologues. */
+__thread uintptr_t aj_stack_limit;
+
 static struct {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
-	aj_task *head, *tail;
-	int idle;
+	aj_task *head, *tail; /* the global queue */
+	_Atomic int idle;     /* workers parked on cv */
+	_Atomic int spinning; /* workers looking for work after a wake-up */
 	int nworkers;
+	aj_worker **workers;
 	aj_size stack_size;
 	/* Stacks of finished tasks, reused. */
 	void **free_stacks;
@@ -342,48 +369,210 @@ int aj_exit_code;
 
 static inline aj_task *aj_current(void) { return aj_worker_now()->current; }
 
-static void aj_ready(aj_task *t) {
-	t->state = AJ_RUNNABLE;
+/* The global queue, under aj_sched.mu. */
+static void aj_global_push_locked(aj_task *t) {
 	t->next = NULL;
-	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.tail) aj_sched.tail->next = t; else aj_sched.head = t;
 	aj_sched.tail = t;
-	if (aj_sched.idle > 0) pthread_cond_signal(&aj_sched.cv);
-	pthread_mutex_unlock(&aj_sched.mu);
 }
 
-static aj_task *aj_next_task(void) {
-	pthread_mutex_lock(&aj_sched.mu);
-	while (aj_sched.head == NULL) {
-		aj_sched.idle++;
-		pthread_cond_wait(&aj_sched.cv, &aj_sched.mu);
-		aj_sched.idle--;
-	}
+static aj_task *aj_global_pop_locked(void) {
 	aj_task *t = aj_sched.head;
+	if (t == NULL) return NULL;
 	aj_sched.head = t->next;
 	if (aj_sched.head == NULL) aj_sched.tail = NULL;
-	pthread_mutex_unlock(&aj_sched.mu);
 	return t;
 }
 
-static void *aj_stack_alloc(aj_size size) {
+/* Wakes one parked worker when nobody is already looking for work. */
+static void aj_wake_one(void) {
+	/* Unlocked hints: a stale read only delays a wake-up, and a worker
+	 * about to park re-checks the global queue under the lock. */
+	if (atomic_load_explicit(&aj_sched.idle, memory_order_acquire) == 0) return;
+	if (atomic_load_explicit(&aj_sched.spinning, memory_order_acquire) > 0) return;
 	pthread_mutex_lock(&aj_sched.mu);
-	if (aj_sched.nfree > 0) {
-		void *s = aj_sched.free_stacks[--aj_sched.nfree];
-		pthread_mutex_unlock(&aj_sched.mu);
-		return s;
+	if (aj_sched.idle > 0 && aj_sched.spinning == 0) {
+		aj_sched.spinning++;
+		pthread_cond_signal(&aj_sched.cv);
 	}
 	pthread_mutex_unlock(&aj_sched.mu);
-	long page = sysconf(_SC_PAGESIZE);
-	void *m = mmap(NULL, size + (aj_size)page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	if (m == MAP_FAILED) aj_panic_cstr("cannot allocate a task stack");
-	/* Guard page at the low end; the spec's prologue checks come with a
-	 * backend that emits them. */
-	mprotect(m, (aj_size)page, PROT_NONE);
-	return (char *)m + page;
+}
+
+/* A woken worker that found work stops spinning, and hands the baton on
+ * when there may be more. */
+static void aj_stop_spinning(aj_worker *w, bool more) {
+	if (!w->spinning) return;
+	w->spinning = false;
+	atomic_fetch_sub_explicit(&aj_sched.spinning, 1, memory_order_acq_rel);
+	if (more) aj_wake_one();
+}
+
+static void aj_global_push(aj_task *t) {
+	pthread_mutex_lock(&aj_sched.mu);
+	aj_global_push_locked(t);
+	pthread_mutex_unlock(&aj_sched.mu);
+	aj_wake_one();
+}
+
+/* Pushes onto the worker's ring; when it is full, half moves to the
+ * global queue so stealers and idle workers can find it. */
+static void aj_local_push(aj_worker *w, aj_task *t) {
+	pthread_mutex_lock(&w->mu);
+	if (w->tail - w->head == AJ_LOCAL_CAP) {
+		uint32_t n = AJ_LOCAL_CAP / 2;
+		pthread_mutex_lock(&aj_sched.mu);
+		for (uint32_t i = 0; i < n; i++) aj_global_push_locked(w->local[(w->head++) % AJ_LOCAL_CAP]);
+		pthread_mutex_unlock(&aj_sched.mu);
+		pthread_mutex_unlock(&w->mu);
+		aj_wake_one();
+		pthread_mutex_lock(&w->mu);
+	}
+	w->local[(w->tail++) % AJ_LOCAL_CAP] = t;
+	pthread_mutex_unlock(&w->mu);
+}
+
+static aj_task *aj_local_pop(aj_worker *w) {
+	pthread_mutex_lock(&w->mu);
+	aj_task *t = NULL;
+	if (w->tail != w->head) t = w->local[(w->head++) % AJ_LOCAL_CAP];
+	pthread_mutex_unlock(&w->mu);
+	return t;
+}
+
+/* Takes half of a victim's ring into w's; returns one to run. */
+static aj_task *aj_steal(aj_worker *w, aj_worker *victim) {
+	pthread_mutex_lock(&victim->mu);
+	uint32_t n = (victim->tail - victim->head + 1) / 2;
+	if (n == 0) {
+		pthread_mutex_unlock(&victim->mu);
+		return NULL;
+	}
+	aj_task *first = victim->local[(victim->head++) % AJ_LOCAL_CAP];
+	pthread_mutex_lock(&w->mu);
+	for (uint32_t i = 1; i < n && w->tail - w->head < AJ_LOCAL_CAP; i++)
+		w->local[(w->tail++) % AJ_LOCAL_CAP] = victim->local[(victim->head++) % AJ_LOCAL_CAP];
+	pthread_mutex_unlock(&w->mu);
+	pthread_mutex_unlock(&victim->mu);
+	return first;
+}
+
+static void aj_ready(aj_task *t) {
+	t->state = AJ_RUNNABLE;
+	aj_worker *w = aj_cur_worker;
+	if (w == NULL) {
+		/* From the poller or timer thread. */
+		aj_global_push(t);
+		return;
+	}
+	aj_task *old = w->runnext;
+	w->runnext = t;
+	if (old != NULL) aj_local_push(w, old);
+	/* Someone else can take the displaced task, or steal later. */
+	aj_wake_one();
+}
+
+/* Finds the next task for w: its next slot, its ring, the global queue,
+ * then other workers' rings; spins briefly, then parks. */
+static aj_task *aj_next_task(aj_worker *w) {
+	int spins = 0;
+	for (;;) {
+		aj_task *t = w->runnext;
+		if (t != NULL) {
+			w->runnext = NULL;
+			aj_stop_spinning(w, w->tail != w->head);
+			return t;
+		}
+		if ((t = aj_local_pop(w)) != NULL) {
+			aj_stop_spinning(w, w->tail != w->head);
+			return t;
+		}
+		if (aj_sched.head != NULL) { /* unlocked hint; the pop re-checks */
+			pthread_mutex_lock(&aj_sched.mu);
+			t = aj_global_pop_locked();
+			if (t != NULL) {
+				/* Bring a batch along so the next few are local. */
+				pthread_mutex_lock(&w->mu);
+				for (int i = 0; i < 32 && aj_sched.head != NULL && w->tail - w->head < AJ_LOCAL_CAP; i++)
+					w->local[(w->tail++) % AJ_LOCAL_CAP] = aj_global_pop_locked();
+				pthread_mutex_unlock(&w->mu);
+				bool more = aj_sched.head != NULL;
+				pthread_mutex_unlock(&aj_sched.mu);
+				aj_stop_spinning(w, true);
+				if (more) aj_wake_one();
+				return t;
+			}
+			pthread_mutex_unlock(&aj_sched.mu);
+		}
+		for (int i = 0; i < aj_sched.nworkers; i++) {
+			w->rng = w->rng * 1664525u + 1013904223u;
+			aj_worker *v = aj_sched.workers[(w->rng >> 16) % (uint32_t)aj_sched.nworkers];
+			if (v == w || v->tail == v->head) continue;
+			if ((t = aj_steal(w, v)) != NULL) {
+				aj_stop_spinning(w, w->tail != w->head);
+				return t;
+			}
+		}
+		if (spins < 50) {
+			spins++;
+			sched_yield();
+			continue;
+		}
+		/* Nothing anywhere: park until a push wakes a worker. */
+		pthread_mutex_lock(&aj_sched.mu);
+		if (aj_sched.head != NULL) {
+			pthread_mutex_unlock(&aj_sched.mu);
+			continue;
+		}
+		if (w->spinning) {
+			w->spinning = false;
+			aj_sched.spinning--;
+		}
+		aj_sched.idle++;
+		pthread_cond_wait(&aj_sched.cv, &aj_sched.mu);
+		aj_sched.idle--;
+		w->spinning = true; /* the waker counted this worker */
+		pthread_mutex_unlock(&aj_sched.mu);
+		spins = 0;
+	}
+}
+
+/* Stacks come from slabs of AJ_STACK_SLAB stacks in one mapping, with
+ * no guard pages (SPEC §6.1): overflow is caught by the prologue check
+ * generated into every function, against a limit AJ_STACK_MARGIN above
+ * the stack's base so that the runtime's own frames below the last
+ * checked one still fit. Linux caps a process at about 65k mappings;
+ * guard pages would split each slab into 2*AJ_STACK_SLAB of them. */
+#define AJ_STACK_SLAB 32
+#define AJ_STACK_MARGIN (64 * 1024)
+
+static void *aj_stack_alloc(aj_size size) {
+	aj_worker *w = aj_cur_worker;
+	if (w != NULL && w->nstacks > 0) return w->stacks[--w->nstacks];
+	pthread_mutex_lock(&aj_sched.mu);
+	if (aj_sched.nfree == 0) {
+		char *m = mmap(NULL, size * AJ_STACK_SLAB, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (m == MAP_FAILED) {
+			pthread_mutex_unlock(&aj_sched.mu);
+			aj_panic_cstr("cannot allocate a task stack");
+		}
+		if (aj_sched.cfree < AJ_STACK_SLAB) {
+			aj_sched.cfree = AJ_STACK_SLAB;
+			aj_sched.free_stacks = realloc(aj_sched.free_stacks, sizeof(void *) * (aj_size)aj_sched.cfree);
+		}
+		for (int i = AJ_STACK_SLAB - 1; i >= 0; i--)
+			aj_sched.free_stacks[aj_sched.nfree++] = m + (aj_size)i * size;
+	}
+	void *s = aj_sched.free_stacks[--aj_sched.nfree];
+	pthread_mutex_unlock(&aj_sched.mu);
+	return s;
 }
 
 static void aj_stack_free(void *stack) {
+	aj_worker *w = aj_cur_worker;
+	if (w != NULL && w->nstacks < 16) {
+		w->stacks[w->nstacks++] = stack;
+		return;
+	}
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.nfree == aj_sched.cfree) {
 		aj_sched.cfree = aj_sched.cfree ? aj_sched.cfree * 2 : 64;
@@ -478,9 +667,10 @@ static void aj_timer_init(void);
 static void aj_schedule(void) {
 	aj_worker *w = aj_cur_worker;
 	for (;;) {
-		aj_task *t = aj_next_task();
+		aj_task *t = aj_next_task(w);
 		w->current = t;
 		t->state = AJ_RUNNING;
+		aj_stack_limit = (uintptr_t)t->stack + AJ_STACK_MARGIN;
 		aj_ctx_switch(&w->ctx, &t->ctx);
 		w->current = NULL;
 		int state = t->state;
@@ -523,7 +713,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 	const char *env = getenv("ALJUNA_STACK");
 	if (env != NULL) {
 		long v = atol(env);
-		if (v >= 16 * 1024) aj_sched.stack_size = (aj_size)v;
+		if (v >= 2 * AJ_STACK_MARGIN) aj_sched.stack_size = (aj_size)v;
 	}
 	int n = (int)sysconf(_SC_NPROCESSORS_ONLN);
 	env = getenv("ALJUNA_WORKERS");
@@ -533,14 +723,21 @@ void aj_run(void (*fn)(void *), void *arg) {
 	}
 	if (n < 1) n = 1;
 	aj_sched.nworkers = n;
+	aj_sched.workers = calloc((aj_size)n, sizeof(aj_worker *));
+	for (int i = 0; i < n; i++) {
+		aj_worker *w = calloc(1, sizeof *w);
+		w->id = i;
+		w->rng = (uint32_t)(i + 1) * 2654435761u;
+		pthread_mutex_init(&w->mu, NULL);
+		aj_sched.workers[i] = w;
+	}
 	aj_poll_init();
 	aj_timer_init();
 	aj_task *main_task = aj_task_new(fn, arg);
 	main_task->is_main = true;
-	aj_ready(main_task);
+	aj_global_push(main_task);
 	for (int i = 1; i < n; i++) {
-		aj_worker *w = calloc(1, sizeof *w);
-		w->id = i;
+		aj_worker *w = aj_sched.workers[i];
 		pthread_t th;
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
@@ -548,8 +745,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 		if (pthread_create(&th, &attr, aj_worker_main, w) != 0) aj_panic_cstr("cannot start a worker thread");
 		pthread_attr_destroy(&attr);
 	}
-	aj_worker *w0 = calloc(1, sizeof *w0);
-	aj_cur_worker = w0;
+	aj_cur_worker = aj_sched.workers[0];
 	aj_schedule();
 	abort();
 }

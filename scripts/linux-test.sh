@@ -23,6 +23,8 @@ run() {
 			done
 			/tmp/aljuna build -o /tmp/wc /src/examples/wordcount.aj >/dev/null 2>&1
 			/tmp/wc /src/examples/*.aj | tail -1
+			/tmp/aljuna build -o /tmp/pp /src/bench/tasks/pingpong.aj >/dev/null 2>&1
+			/tmp/pp
 		'
 }
 
