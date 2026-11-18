@@ -752,6 +752,18 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *ents; uint8_t *used; aj_size len; aj_size cap; };\n", ent, ent, name, ent)
 	case "strbuf":
 		return fmt.Sprintf("struct %s { aj_sb sb; };\n", name)
+	case "Mutex":
+		// A handle to a counted cell holding the lock and the value.
+		cell := name + "_cell"
+		t := n.Args[0]
+		g.pending = append(g.pending, func() {
+			fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; aj_mutex mu; %s val; };\n", cell, g.cType(t))
+		})
+		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *p; };\n", cell, cell, name, cell)
+	case "AtomicInt":
+		return fmt.Sprintf("struct %s { aj_atomic *p; };\n", name)
+	case "WaitGroup":
+		return fmt.Sprintf("struct %s { aj_wg *p; };\n", name)
 	case "File", "Listener", "Conn", "Udp":
 		return fmt.Sprintf("struct %s { int fd; };\n", name)
 	case "Child":
@@ -1021,6 +1033,12 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 					path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
 			case "strbuf":
 				fmt.Fprintf(sb, "\taj_sb_drop(&%s.sb);\n", path)
+			case "Mutex":
+				fmt.Fprintf(sb, "\tif (aj_dec(&%s.p->hdr)) { %s aj_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
+			case "AtomicInt":
+				fmt.Fprintf(sb, "\tif (aj_dec(&%s.p->hdr)) free(%s.p);\n", path, path)
+			case "WaitGroup":
+				fmt.Fprintf(sb, "\tif (aj_dec(&%s.p->hdr)) aj_wg_free(%s.p);\n", path, path)
 			case "File", "Listener", "Conn", "Udp":
 				fmt.Fprintf(sb, "\tif (%s.fd >= 0) aj_rt_close(%s.fd);\n", path, path)
 			case "Child":
@@ -1161,6 +1179,8 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 					src, src, dst, g.copyFn(x.Args[0]), src, dst, g.copyFn(x.Args[1]), src)
 			case "strbuf":
 				fmt.Fprintf(sb, "\t%s.sb = aj_sb_copy(&%s.sb);\n", dst, src)
+			case "Mutex", "AtomicInt", "WaitGroup":
+				fmt.Fprintf(sb, "\t%s.p = %s.p; aj_inc(&%s.p->hdr);\n", dst, src, src)
 			case "Fields":
 				fmt.Fprintf(sb, "\t%s.s = aj_str_copy(%s.s);\n", dst, src)
 			case "cstring":
@@ -1261,6 +1281,8 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 				}
 			case "Fields":
 				fmt.Fprintf(sb, "\taj_str_share(%s.s);\n", path)
+			case "Mutex", "AtomicInt", "WaitGroup":
+				fmt.Fprintf(sb, "\taj_share(&%s.p->hdr);\n", path)
 			}
 		}
 	}

@@ -599,6 +599,37 @@ typedef struct aj_sel_case {
 
 int aj_select(aj_sel_case *cases, int n, bool has_default);
 
+/* sync: a lock, an atomic integer and a wait group that park tasks
+ * rather than threads (SPEC §6). Each is a counted cell behind a handle
+ * that copies by incrementing the count. */
+typedef struct aj_mutex {
+	pthread_mutex_t mu;
+	bool locked;
+	aj_waiter *head, *tail;
+} aj_mutex;
+
+void aj_mutex_init(aj_mutex *m);
+void aj_mutex_lock(aj_mutex *m);
+void aj_mutex_unlock(aj_mutex *m);
+void aj_mutex_destroy(aj_mutex *m);
+
+typedef struct aj_atomic {
+	aj_hdr hdr;
+	aj_int v; /* accessed only through __atomic builtins */
+} aj_atomic;
+
+typedef struct aj_wg {
+	aj_hdr hdr;
+	pthread_mutex_t mu;
+	aj_int count;
+	aj_waiter *head, *tail;
+} aj_wg;
+
+aj_wg *aj_wg_new(void);
+void aj_wg_add(aj_wg *w, aj_int n);
+void aj_wg_wait(aj_wg *w);
+void aj_wg_free(aj_wg *w);
+
 /* ------------------------------------------------------------------ */
 /* Program                                                             */
 

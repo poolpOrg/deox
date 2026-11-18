@@ -2166,6 +2166,82 @@ aj_u64 aj_rt_splitmix(aj_u64 *state) {
 }
 
 /* ------------------------------------------------------------------ */
+/* sync                                                                */
+
+void aj_mutex_init(aj_mutex *m) {
+	pthread_mutex_init(&m->mu, NULL);
+	m->locked = false;
+	m->head = m->tail = NULL;
+}
+
+/* The lock is handed over: an unlock with a waiter leaves it locked
+ * and readies the waiter, which owns it when it runs. */
+void aj_mutex_lock(aj_mutex *m) {
+	pthread_mutex_lock(&m->mu);
+	if (!m->locked) {
+		m->locked = true;
+		pthread_mutex_unlock(&m->mu);
+		return;
+	}
+	aj_waiter w = { aj_current(), NULL, NULL, 0, false, NULL };
+	aj_wq_push(&m->head, &m->tail, &w);
+	pthread_mutex_t *mu = &m->mu;
+	aj_park(&mu, 1);
+}
+
+void aj_mutex_unlock(aj_mutex *m) {
+	pthread_mutex_lock(&m->mu);
+	aj_waiter *w = aj_wq_claim(&m->head, &m->tail);
+	if (w == NULL) m->locked = false;
+	pthread_mutex_unlock(&m->mu);
+	if (w != NULL) aj_ready(w->task);
+}
+
+void aj_mutex_destroy(aj_mutex *m) {
+	pthread_mutex_destroy(&m->mu);
+}
+
+aj_wg *aj_wg_new(void) {
+	aj_wg *w = malloc(sizeof *w);
+	aj_hdr_init(&w->hdr);
+	pthread_mutex_init(&w->mu, NULL);
+	w->count = 0;
+	w->head = w->tail = NULL;
+	return w;
+}
+
+void aj_wg_add(aj_wg *w, aj_int n) {
+	pthread_mutex_lock(&w->mu);
+	w->count += n;
+	if (w->count < 0) {
+		pthread_mutex_unlock(&w->mu);
+		aj_panic_cstr("wait group count went negative");
+	}
+	if (w->count == 0) {
+		aj_waiter *x;
+		while ((x = aj_wq_claim(&w->head, &w->tail)) != NULL) aj_ready(x->task);
+	}
+	pthread_mutex_unlock(&w->mu);
+}
+
+void aj_wg_wait(aj_wg *w) {
+	pthread_mutex_lock(&w->mu);
+	if (w->count == 0) {
+		pthread_mutex_unlock(&w->mu);
+		return;
+	}
+	aj_waiter x = { aj_current(), NULL, NULL, 0, false, NULL };
+	aj_wq_push(&w->head, &w->tail, &x);
+	pthread_mutex_t *mu = &w->mu;
+	aj_park(&mu, 1);
+}
+
+void aj_wg_free(aj_wg *w) {
+	pthread_mutex_destroy(&w->mu);
+	free(w);
+}
+
+/* ------------------------------------------------------------------ */
 /* Processes and signals                                               */
 
 extern char **environ;

@@ -207,6 +207,33 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+	case "sync..mutex":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); aj_hdr_init(&c->hdr); aj_mutex_init(&c->mu); c->val = p_v; return (%s){ c };", rt, rt)
+	case "sync.Mutex.lock":
+		body = "aj_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val); aj_mutex_unlock(&self.p->mu);"
+	case "sync.Mutex.get":
+		body = fmt.Sprintf("aj_mutex_lock(&self.p->mu); %s r = p_f.fn(p_f.env, &self.p->val); aj_mutex_unlock(&self.p->mu); return r;", g.cType(sig.Result))
+	case "sync.Mutex.swap":
+		body = fmt.Sprintf("aj_mutex_lock(&self.p->mu); %s old = self.p->val; self.p->val = p_v; aj_mutex_unlock(&self.p->mu); return old;", g.cType(sig.Result))
+	case "sync..atomic":
+		body = fmt.Sprintf("aj_atomic *a = malloc(sizeof *a); aj_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
+	case "sync.AtomicInt.load":
+		body = "return __atomic_load_n(&self.p->v, __ATOMIC_SEQ_CST);"
+	case "sync.AtomicInt.store":
+		body = "__atomic_store_n(&self.p->v, p_v, __ATOMIC_SEQ_CST);"
+	case "sync.AtomicInt.add":
+		body = "return __atomic_add_fetch(&self.p->v, p_d, __ATOMIC_SEQ_CST);"
+	case "sync.AtomicInt.compare_swap":
+		body = "aj_int e = p_expected; return __atomic_compare_exchange_n(&self.p->v, &e, p_desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);"
+	case "sync..wait_group":
+		body = fmt.Sprintf("return (%s){ aj_wg_new() };", g.cType(sig.Result))
+	case "sync.WaitGroup.add":
+		body = "aj_wg_add(self.p, p_n);"
+	case "sync.WaitGroup.done":
+		body = "aj_wg_add(self.p, -1);"
+	case "sync.WaitGroup.wait":
+		body = "aj_wg_wait(self.p);"
 	case "hash..fnv64":
 		body = "return aj_rt_fnv64(p_s);"
 	case "hash..of":
