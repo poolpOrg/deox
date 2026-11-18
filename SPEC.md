@@ -528,7 +528,9 @@ correction for strong typing.
 - Same representation, distinct types, explicit and free conversion between
   them. The distinction is intent, which is what the type checker is for.
 - **`rune`**: a distinct 32-bit type holding a Unicode scalar value.
-  Character literals are runes. A rune converts to and from the integer
+  Character literals are runes; one below 128 is also a `u8` where a
+  byte is wanted, so `s[i] == '*'` compares a byte of a string, and one
+  above is not. A rune converts to and from the integer
   types with `rune(n)` and `u32(r)`, checked like any integer conversion.
 - **`strbuf`**: a growable, exclusively owned builder for constructing text
   in loops. Converted to a `string` by move, without copying.

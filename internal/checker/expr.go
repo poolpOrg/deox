@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
@@ -408,7 +409,7 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 		}
 		if b.IsUntyped() {
 			if tp, ok := want.(*types.TypeParam); ok {
-				return types.IsNumeric(tp) && b.Kind != types.UntypedNil
+				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune
 			}
 			return types.Representable(b, want)
 		}
@@ -618,6 +619,11 @@ func (c *Checker) basicLit(e *ast.BasicLit) *operand {
 	case token.STRING, token.RAWSTRING:
 		return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
 	case token.RUNE:
+		if asciiRune(e.Lit) {
+			// Text is scanned by byte as often as by rune, so a
+			// literal that is one byte is either.
+			return &operand{mode: value, typ: types.Typ[types.UntypedRune], pos: e.At, untyped: true}
+		}
 		return &operand{mode: value, typ: types.Typ[types.Rune], pos: e.At}
 	case token.TRUE, token.FALSE:
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
@@ -1313,7 +1319,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		if !types.IsNumeric(x.typ) {
 			c.errorf(x.pos, "%s.saturate takes a number, not %s", t, x.typ)
 		}
-	case x.isUntyped():
+	case x.isUntyped() && x.typ.(*types.Basic).Kind != types.UntypedRune:
 		if !types.Representable(x.typ.(*types.Basic), t) {
 			c.errorf(x.pos, "%s constant cannot be converted to %s", x.typ, t)
 		}
@@ -1330,7 +1336,26 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 // converts to and from the integer types.
 func isRuneType(t types.Type) bool {
 	b, ok := types.Underlying(t).(*types.Basic)
-	return ok && b.Kind == types.Rune
+	return ok && (b.Kind == types.Rune || b.Kind == types.UntypedRune)
+}
+
+// asciiRune reports whether the text of a rune literal, without its
+// quotes, names a code point below 128.
+func asciiRune(lit string) bool {
+	if !strings.HasPrefix(lit, `\`) {
+		return len(lit) == 1 && lit[0] < 0x80
+	}
+	var digits string
+	switch {
+	case strings.HasPrefix(lit, `\u{`):
+		digits = strings.TrimSuffix(lit[3:], "}")
+	case strings.HasPrefix(lit, `\x`):
+		digits = lit[2:]
+	default:
+		return true // \n, \t and the like
+	}
+	v, err := strconv.ParseUint(digits, 16, 32)
+	return err == nil && v < 0x80
 }
 
 // hasDefault reports whether T() is meaningful.

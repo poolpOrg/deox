@@ -30,7 +30,9 @@ are spelled. Last updated: 2026-11-16.
 - Integer literals: `42`, `0xff`, `0o755`, `0b1010`, with `_` separators.
   Untyped until context types them (SPEC §4.2).
 - Float literals: `1.0`, `2.5e-3`.
-- Rune literals: `'a'`, `'\n'`, `'\u{1F600}'`.
+- Rune literals: `'a'`, `'\n'`, `'\u{1F600}'`. One below 128 is a `u8`
+  where a byte is wanted: `s[i] == '*'`, `let b: u8 = 'x'`, a `'0'..='9'`
+  arm over a byte.
 - String literals: `"..."` with escapes; `r"..."` raw; `f"..."` with
   `{expr}` interpolation.
 - Keywords (reserved): `fn let var pub struct enum interface type import

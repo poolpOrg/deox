@@ -1876,7 +1876,13 @@ func (l *llGen) lit(x *ast.BasicLit, want types.Type) llVal {
 		if len(r) > 0 {
 			v = int32(r[0])
 		}
-		if want == nil || basicOf(want) == nil || basicOf(want).Kind != types.Rune {
+		// A literal of one byte is a u8 where the checker made it one,
+		// or where the pattern it stands in matches one.
+		switch {
+		case want != nil && basicOf(want) != nil && (basicOf(want).Kind == types.Rune || basicOf(want).Kind == types.U8):
+			t = want
+		case known && basicOf(t) != nil && basicOf(t).Kind == types.U8:
+		default:
 			t = types.Typ[types.Rune]
 		}
 		return llVal{t: t, v: strconv.FormatInt(int64(v), 10)}

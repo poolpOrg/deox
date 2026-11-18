@@ -51,6 +51,7 @@ const (
 	UntypedInt
 	UntypedFloat
 	UntypedNil
+	UntypedRune // a rune literal in ASCII, which may also be a u8
 )
 
 // Basic is a predeclared scalar type.
@@ -75,6 +76,7 @@ var basicNames = []struct {
 	{F32, "f32"}, {F64, "f64"}, {Rune, "rune"}, {String, "string"}, {Bytes, "bytes"},
 	{Never, "never"},
 	{UntypedInt, "untyped int"}, {UntypedFloat, "untyped float"}, {UntypedNil, "untyped nil"},
+	{UntypedRune, "rune"},
 }
 
 func init() {
@@ -93,7 +95,7 @@ func (b *Basic) IsUnsigned() bool {
 func (b *Basic) IsFloat() bool   { return b.Kind == F32 || b.Kind == F64 || b.Kind == UntypedFloat }
 func (b *Basic) IsNumeric() bool { return b.IsInteger() || b.IsFloat() }
 func (b *Basic) IsOrdered() bool {
-	return b.IsNumeric() || b.Kind == String || b.Kind == Bytes || b.Kind == Rune
+	return b.IsNumeric() || b.Kind == String || b.Kind == Bytes || b.Kind == Rune || b.Kind == UntypedRune
 }
 
 // ---------------------------------------------------------------------------
@@ -920,6 +922,8 @@ func Default(b *Basic) Type {
 		return Typ[Int]
 	case UntypedFloat:
 		return Typ[F64]
+	case UntypedRune:
+		return Typ[Rune]
 	}
 	return b
 }
@@ -934,6 +938,8 @@ func representable(untyped, target *Basic) bool {
 		return target.IsFloat()
 	case UntypedNil:
 		return false
+	case UntypedRune:
+		return target.Kind == Rune || target.Kind == U8
 	}
 	return untyped.Kind == target.Kind
 }
