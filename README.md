@@ -30,13 +30,14 @@ cleanup, no tracing garbage collector.
   the source and prints the display and the registers).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
-  `build`, `test`, `get`, `fmt`.
+  `build`, `test`, `get`, `fmt`. `-backend=llvm` on `build` and `emit`
+  selects the LLVM backend, which covers a subset so far (SPEC §10).
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
   the front end, in Go.
 - `internal/types`, `internal/checker` — semantic types and the type and
   ownership checker.
-- `internal/cgen` — the C backend and the C runtime (`runtime/aj.h`,
-  `runtime/aj.c`).
+- `internal/cgen` — the C backend, the LLVM backend over it (`llvm.go`)
+  and the C runtime (`runtime/aj.h`, `runtime/aj.c`).
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`,
   `strings`, `math`, `time`, `net`, `process`, `sync`, `random`, `hash`,
   `hex`, `base64`, `binary`, `json`, `runtime`, `ffi`. Written in

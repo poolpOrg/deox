@@ -390,3 +390,85 @@ func TestSeparateCompilation(t *testing.T) {
 		})
 	}
 }
+
+// clangPath is the clang that compiles IR: $ALJUNA_CLANG, else clang.
+func clangPath() string {
+	if c := os.Getenv("ALJUNA_CLANG"); c != "" {
+		return c
+	}
+	return "clang"
+}
+
+// compileLLVM builds a program from its bridging C unit and its IR unit.
+func compileLLVM(t *testing.T, c, ll string) string {
+	t.Helper()
+	dir := t.TempDir()
+	h, rt := Runtime()
+	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c, "prog.ll": ll} {
+		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	obj := filepath.Join(dir, "prog.ll.o")
+	if out, err := exec.Command(clangPath(), "-O2", "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
+		t.Fatalf("clang: %v\n%s\n--- generated IR ---\n%s", err, out, ll)
+	}
+	bin := filepath.Join(dir, "prog")
+	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
+		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), obj, "-I", dir, "-lm"}
+	if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		t.Fatalf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
+	}
+	return bin
+}
+
+// TestLLVMBackend builds the programs the LLVM backend covers with both
+// backends and checks they print the same thing.
+func TestLLVMBackend(t *testing.T) {
+	needCC(t)
+	if _, err := exec.LookPath(clangPath()); err != nil {
+		t.Skip("no clang")
+	}
+	cases := []struct {
+		file string
+		args []string
+	}{
+		{"../../examples/hello/hello.aj", nil},
+		{"../../bench/sieve/aljuna/sieve.aj", []string{"100000"}},
+		{"../../bench/mandelbrot/aljuna/mandelbrot.aj", []string{"120"}},
+		{"../../bench/nbody/aljuna/nbody.aj", []string{"2000"}},
+	}
+	for _, tc := range cases {
+		t.Run(filepath.Base(tc.file), func(t *testing.T) {
+			src, err := os.ReadFile(tc.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, tc.file, src)
+			if len(errs) > 0 {
+				t.Fatalf("check: %v", errs[0])
+			}
+			c, err := Generate(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cBin := compileC(t, c, Links(info)...)
+			bc, ll, err := GenerateLLVM(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			llBin := compileLLVM(t, bc, ll)
+			want, err := exec.Command(cBin, tc.args...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("c backend: %v\n%s", err, want)
+			}
+			got, err := exec.Command(llBin, tc.args...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("llvm backend: %v\n%s", err, got)
+			}
+			if string(got) != string(want) {
+				t.Errorf("outputs differ\nllvm:\n%s\nc:\n%s", got, want)
+			}
+		})
+	}
+}

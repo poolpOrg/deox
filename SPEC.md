@@ -988,6 +988,30 @@ signatures and C-layout types at the boundary.
   language is still moving.
 - **Later backend:** QBE or LLVM, once the frontend is stable enough that
   codegen quality is the bottleneck.
+- **LLVM backend status** (`internal/cgen/llvm.go`, `aljuna build
+  -backend=llvm`). Stage one is in: user functions are emitted as LLVM
+  IR and everything else stays C. The C unit is generated in a bridge
+  mode where literals and globals have external linkage and every C
+  function the IR calls is reached through a bridge that takes
+  aggregates by pointer and scalars as int64, double or pointer, so no
+  C calling convention is ever reproduced in IR; main is the one
+  function C calls, and it takes and returns nothing. Aggregates live
+  in memory in the IR as well, laid out as the C compiler lays out the
+  C type, which the C unit checks with `_Static_assert` on every size,
+  alignment and offset the IR assumes. Integer arithmetic traps through
+  the overflow intrinsics, the prologue stack check is the same mask
+  of the stack pointer, `List.push` and `List.len` are open-coded, and
+  `math.sqrt` is the intrinsic. What it covers: scalars, strings,
+  structs, fixed arrays, lists, ranges, `or` over Option and Result,
+  f-strings, the numeric conversions, globals, and calls into C
+  instances; hello and the sieve, mandelbrot and n-body benchmarks
+  build under both backends and print the same, at the same speed
+  (n-body a tenth faster, the sieve a tenth slower). Not yet: enums
+  and match, closures, tasks, channels, handles, interfaces, defers
+  and the cleanup on panic, generic user functions, and a main that
+  returns a Result; each reports itself as unsupported rather than
+  miscompiling. The IR is compiled by clang (`$ALJUNA_CLANG`, else
+  `clang`), which must speak opaque pointers (15 or later).
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.

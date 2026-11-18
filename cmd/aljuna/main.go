@@ -40,7 +40,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v]|get) PATH\n       aljuna fmt [-l] PATH...")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...")
 	os.Exit(2)
 }
 
@@ -75,13 +75,30 @@ func generate(name string, src []byte) (string, []string) {
 	return c, cgen.Links(info)
 }
 
+// backend is the code generator: "c" (one C unit per package) or
+// "llvm" (user functions as LLVM IR over a bridging C unit, SPEC §10).
+var backend = "c"
+
 // build compiles the generated C with the system compiler.
 func build(name, out string, src []byte) {
 	info := check(name, src)
-	units, err := cgen.GeneratePackages(info, false)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	var units []cgen.Unit
+	ll := ""
+	if backend == "llvm" {
+		c, ir, err := cgen.GenerateLLVM(info)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c}}
+		ll = ir
+	} else {
+		var err error
+		units, err = cgen.GeneratePackages(info, false)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	libs := cgen.Links(info)
 	dir, err := os.MkdirTemp("", "aljuna-build-")
@@ -134,6 +151,34 @@ func build(name, out string, src []byte) {
 				keep := filepath.Join(os.TempDir(), "aljuna-last-build.c")
 				os.WriteFile(keep, []byte(u.C), 0o644)
 				fmt.Fprintf(os.Stderr, "C compilation of package %s failed; generated code kept at %s\n", u.Pkg.Path, keep)
+				os.Exit(1)
+			}
+			os.Rename(tmp, obj)
+		}
+		objects = append(objects, obj)
+	}
+	if ll != "" {
+		// The IR unit, compiled by clang; cached like the C units.
+		clang := os.Getenv("ALJUNA_CLANG")
+		if clang == "" {
+			clang = "clang"
+		}
+		sum := sha256.Sum256([]byte(clang + "\x00" + ll))
+		obj := filepath.Join(cache, "obj", hex.EncodeToString(sum[:16])+".o")
+		if _, err := os.Stat(obj); err != nil {
+			src := filepath.Join(dir, "u.ll")
+			if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			tmp := obj + fmt.Sprintf(".%d", os.Getpid())
+			cmd := exec.Command(clang, "-O2", "-c", "-Wno-override-module", "-o", tmp, src)
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			if err := cmd.Run(); err != nil {
+				keep := filepath.Join(os.TempDir(), "aljuna-last-build.ll")
+				os.WriteFile(keep, []byte(ll), 0o644)
+				fmt.Fprintf(os.Stderr, "compiling the IR failed; generated code kept at %s\n", keep)
 				os.Exit(1)
 			}
 			os.Rename(tmp, obj)
@@ -318,9 +363,21 @@ func main() {
 		os.Exit(formatPaths(rest))
 	}
 	out := ""
+	for len(rest) > 0 && strings.HasPrefix(rest[0], "-backend=") {
+		backend = strings.TrimPrefix(rest[0], "-backend=")
+		rest = rest[1:]
+	}
 	if cmd == "build" && len(rest) >= 3 && rest[0] == "-o" {
 		out = rest[1]
 		rest = rest[2:]
+	}
+	for len(rest) > 0 && strings.HasPrefix(rest[0], "-backend=") {
+		backend = strings.TrimPrefix(rest[0], "-backend=")
+		rest = rest[1:]
+	}
+	if backend != "c" && backend != "llvm" {
+		fmt.Fprintf(os.Stderr, "unknown backend %q; use c or llvm\n", backend)
+		os.Exit(2)
 	}
 	verbose := false
 	if cmd == "test" && len(rest) >= 2 && rest[0] == "-v" {
@@ -411,6 +468,20 @@ func main() {
 		}
 		fmt.Println("ok")
 	case "emit":
+		if backend == "llvm" {
+			info := check(name, src)
+			c, ir, err := cgen.GenerateLLVM(info)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			fmt.Print(ir)
+			fmt.Print("\n; ---- the bridging C unit ----\n")
+			for _, line := range strings.Split(c, "\n") {
+				fmt.Println("; " + line)
+			}
+			return
+		}
 		c, _ := generate(name, src)
 		fmt.Print(c)
 	case "build":

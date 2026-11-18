@@ -36,7 +36,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
-	pkg       *types.Package     // the unit's package under separate compilation; nil for one unit
+	pkg       *types.Package // the unit's package under separate compilation; nil for one unit
+	bridge    bool           // the LLVM backend: user functions are IR, this unit bridges to them
+	ll        *llGen
 	callbacks map[*fnInst]string // C-callable trampolines by target
 	lastThunk string             // the C function of the closure genClosure built last
 	sortN     int                // sorts specialised at a call site
@@ -72,6 +74,7 @@ type Gen struct {
 	fn      *fnState
 	errs    []string
 	globals map[*types.Var]*cvar
+	seeded  bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
 	initFn  string // the globals initialiser, "" when there are none
 	shallow bool   // emitting a shallow drop: skip candidate children
 	// structuralTop makes the next Named drop skip the type's own drop
@@ -1372,6 +1375,15 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		return inst
 	}
 	g.fnQueue = append(g.fnQueue, inst)
+	if g.bridge && g.llEligible(fn) {
+		// Defined in IR under the IR's own convention: no C prototype,
+		// so generated C can never call it by accident, and an error
+		// when it would, since a bridge the other way does not exist yet.
+		if g.fn != nil || (g.ll != nil && g.ll.fn == nil && g.seeded) {
+			g.errorf("the llvm backend cannot call %s from generated C yet (a generic instance, closure or helper needs it)", fn.Name())
+		}
+		return inst
+	}
 	// Prototype now so that calls can precede the definition.
 	g.protos.WriteString(g.signatureC(inst) + ";\n")
 	return inst
@@ -1435,6 +1447,10 @@ func (g *Gen) signatureC(inst *fnInst) string {
 // emitFunc generates the body of an instance.
 func (g *Gen) emitFunc(inst *fnInst) {
 	if inst.fn.Extern != "" {
+		return
+	}
+	if g.bridge && g.llEligible(inst.fn) {
+		g.ll.emitFunc(inst)
 		return
 	}
 	if inst.fn.Builtin || inst.fn.Decl == nil || inst.fn.Decl.Body == nil {
@@ -1755,6 +1771,9 @@ func (g *Gen) emitGlobals() {
 	}
 	g.initFn = "ajg_init"
 	linkage := "static "
+	if g.bridge {
+		linkage = "" // the IR reads the globals by name
+	}
 	if g.pkg != nil {
 		g.initFn = "aje_init_" + pkgTag(g.pkg)
 		linkage = ""

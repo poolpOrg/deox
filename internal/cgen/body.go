@@ -1494,7 +1494,11 @@ func (g *Gen) stringLit(s string) string {
 				fmt.Fprintf(&esc, "\\%03o", c)
 			}
 		}
-		fmt.Fprintf(&g.lits, "static struct { aj_hdr hdr; aj_size len; char data[%d]; } ajl_%d = { {0, AJ_IMMORTAL, 0}, %d, \"%s\" };\n", len(s)+1, idx, len(s), esc.String())
+		linkage := "static "
+		if g.bridge {
+			linkage = "" // the IR refers to literals by name
+		}
+		fmt.Fprintf(&g.lits, "%sstruct { aj_hdr hdr; aj_size len; char data[%d]; } ajl_%d = { {0, AJ_IMMORTAL, 0}, %d, \"%s\" };\n", linkage, len(s)+1, idx, len(s), esc.String())
 	}
 	return fmt.Sprintf("aj_str_lit((aj_strbuf *)&ajl_%d)", idx)
 }
