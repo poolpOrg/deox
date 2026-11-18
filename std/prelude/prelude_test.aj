@@ -37,3 +37,34 @@
     let ok: Result[int, string] = Ok(1)
     assert((ok or 0) == 1, "or on Result")
 }
+
+struct Keyed { k: int, i: int }
+
+@test fn sort_large_and_stable() {
+    // A hundred thousand pseudo-random values through the run-based
+    // merge, then records sorted by key alone must keep their order.
+    var xs = List[int]()
+    var seed = 7
+    for _ in 0..100000 {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        xs.push(seed % 1000)
+    }
+    xs.sort(fn(a, b) => a < b)
+    var prev = -1
+    var ok = true
+    for x in xs { if x < prev { ok = false }; prev = x }
+    assert(ok && xs.len() == 100000, "sorted")
+    var ps = List[Keyed]()
+    for i in 0..5000 { ps.push(Keyed{ k: i % 7, i: i }) }
+    ps.sort(fn(a, b) => a.k < b.k)
+    var stable = true
+    var last_key = -1
+    var last_pos = -1
+    for p in ps {
+        if p.k == last_key && p.i < last_pos { stable = false }
+        if p.k < last_key { stable = false }
+        last_key = p.k
+        last_pos = p.i
+    }
+    assert(stable, "stable")
+}

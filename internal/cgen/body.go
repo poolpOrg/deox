@@ -1274,6 +1274,29 @@ func isNever(t types.Type) bool {
 	return ok && b.Kind == types.Never
 }
 
+// genSortInline emits List.sort with the closure literal lit as a sort
+// of its own, whose comparison calls the closure's code directly.
+func (g *Gen) genSortInline(ci *checker.CallInfo, lit *ast.FuncLit) {
+	recvT := g.typeOf(ci.Recv).(*types.Named)
+	ct := g.cType(g.subst(recvT.Args[0]))
+	place := g.genPlace(ci.Recv)
+	fv := g.genClosure(lit, true)
+	thunk := g.lastThunk
+	fnType := g.subst(ci.Sig.Params[0].Type)
+	fnT := g.cType(fnType)
+	g.sortN++
+	name := fmt.Sprintf("ajs_site%d", g.sortN)
+	fmt.Fprintf(&g.funcs, "static inline bool %s_less(void *ctx, const %s *a, const %s *b) { %s *f = ctx; return %s(f->env, *a, *b); }\n", name, ct, ct, fnT, thunk)
+	fmt.Fprintf(&g.funcs, "AJ_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n\n", name, ct, name)
+	fmt.Fprintf(&g.protos, "static void %s(%s *a, aj_size n, void *ctx);\n", name, ct)
+	less := g.tmp("less")
+	g.w("%s %s = %s;", fnT, less, fv)
+	g.w("%s(%s.items, %s.len, &%s);", name, place, place, less)
+	if d := g.dropStmt(fnType, less); d != "" {
+		g.w("%s", d)
+	}
+}
+
 // genVariadicCall renders a call to a variadic C function on the system
 // stack. The arguments' types differ per call site, so each site gets
 // its own carrier struct and thunk; args holds the callee first, then the
@@ -1958,6 +1981,16 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		ci.Fn.Pkg.Name == "prelude" && ci.Fn.Recv.Obj.Name() == "strbuf" && ci.Fn.Name() == "push" && ci.Derefs == 0 {
 		if fs, ok := ci.Args[0].(*ast.FString); ok {
 			g.genFStringInto(fs, g.genPlace(ci.Recv)+".sb")
+			return ""
+		}
+	}
+	// xs.sort(fn(a, b) => ...) with a closure literal: a sort specialised
+	// to this call site, whose comparison is a direct call the C
+	// compiler inlines.
+	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
+		ci.Fn.Pkg.Name == "prelude" && ci.Fn.Recv.Obj.Name() == "List" && ci.Fn.Name() == "sort" && ci.Derefs == 0 {
+		if lit, ok := ci.Args[0].(*ast.FuncLit); ok {
+			g.genSortInline(ci, lit)
 			return ""
 		}
 	}
@@ -2650,6 +2683,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	header := fmt.Sprintf("static %s %s(void *p%s)", g.resultCType(sig), thunk, prefixComma(params))
 	fmt.Fprintf(&g.protos, "%s;\n", header)
 	g.funcs.WriteString(g.assemble(header, fs, thunk))
+	g.lastThunk = thunk
 	return g.ownedTemp(sig, fmt.Sprintf("(%s){ %s, %s, %s }", fnT, e, thunk, dropName), consume)
 }
 

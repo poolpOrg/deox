@@ -328,10 +328,32 @@ static inline void aj_vec_case(const unsigned char *src, unsigned char *dst, uns
 #define AJ_VEC 0
 #endif
 
+/* How common a byte is in text, 0 for the rarest: the search picks the
+ * two rarest bytes of the needle to test first, so a needle like
+ * ";1999999;" is filtered on its digits rather than on the ';' that
+ * recurs every few bytes. Letters by English frequency, digits and
+ * punctuation lower, controls and non-ASCII lowest. */
+static const unsigned char aj_byte_rank[256] = {
+	[' '] = 255, ['e'] = 250, ['t'] = 245, ['a'] = 240, ['o'] = 235, ['i'] = 230, ['n'] = 225,
+	['s'] = 220, ['r'] = 215, ['h'] = 210, ['l'] = 205, ['d'] = 200, ['c'] = 195, ['u'] = 190,
+	['m'] = 185, ['f'] = 180, ['p'] = 175, ['g'] = 170, ['w'] = 165, ['y'] = 160, ['b'] = 155,
+	['v'] = 150, ['k'] = 145, ['x'] = 120, ['j'] = 115, ['q'] = 110, ['z'] = 105,
+	['E'] = 140, ['T'] = 138, ['A'] = 136, ['O'] = 134, ['I'] = 132, ['N'] = 130, ['S'] = 128,
+	['R'] = 126, ['H'] = 124, ['L'] = 122, ['D'] = 118, ['C'] = 116, ['U'] = 114, ['M'] = 112,
+	['F'] = 108, ['P'] = 106, ['G'] = 104, ['W'] = 102, ['Y'] = 100, ['B'] = 98, ['V'] = 96,
+	['K'] = 94, ['X'] = 80, ['J'] = 78, ['Q'] = 76, ['Z'] = 74,
+	['0'] = 92, ['1'] = 92, ['2'] = 90, ['3'] = 88, ['4'] = 88, ['5'] = 88, ['6'] = 86, ['7'] = 86, ['8'] = 86, ['9'] = 86,
+	['\n'] = 90, ['.'] = 84, [','] = 82, ['-'] = 70, ['_'] = 68, ['/'] = 66, [':'] = 64, [';'] = 62,
+	['\''] = 60, ['"'] = 58, ['('] = 56, [')'] = 56, ['='] = 54, ['<'] = 52, ['>'] = 52, ['*'] = 50,
+	['+'] = 48, ['#'] = 46, ['!'] = 44, ['?'] = 42, ['['] = 40, [']'] = 40, ['{'] = 38, ['}'] = 38,
+	['&'] = 36, ['%'] = 34, ['$'] = 32, ['@'] = 30, ['|'] = 28, ['\\'] = 26, ['^'] = 24, ['~'] = 22,
+	['`'] = 20, ['\t'] = 72, ['\r'] = 30,
+};
+
 /* The first occurrence of sub in s, or -1. Blocks of sixteen haystack
- * positions are tested for the needle's first and last byte at once;
- * only positions where both match are compared in full. The tail, and
- * every target without vectors, uses Horspool. */
+ * positions are tested at once for the needle's two rarest bytes; only
+ * positions where both match are compared in full. The tail, and every
+ * target without vectors, uses Horspool. */
 static inline aj_offset aj_str_index(aj_string s, aj_string sub) {
 	if (sub.len == 0) return 0;
 	if (sub.len > s.len) return -1;
@@ -343,12 +365,22 @@ static inline aj_offset aj_str_index(aj_string s, aj_string sub) {
 	}
 	aj_size i = 0;
 #if AJ_VEC
-	aj_vec first = aj_vec_splat(p[0]), lastv = aj_vec_splat(p[last]);
-	while (i + last + 16 <= n) {
-		uint64_t mask = aj_vec_eq2_mask(aj_vec_load(d + i), first, aj_vec_load(d + i + last), lastv);
+	/* The two rarest positions of the needle, p1 before p2. */
+	aj_size p1 = 0, p2 = last;
+	for (aj_size k = 0; k < m; k++) {
+		if (aj_byte_rank[p[k]] < aj_byte_rank[p[p1]]) p1 = k;
+	}
+	p2 = p1 == 0 ? 1 : 0;
+	for (aj_size k = 0; k < m; k++) {
+		if (k != p1 && aj_byte_rank[p[k]] < aj_byte_rank[p[p2]]) p2 = k;
+	}
+	if (p2 < p1) { aj_size t = p1; p1 = p2; p2 = t; }
+	aj_vec c1 = aj_vec_splat(p[p1]), c2 = aj_vec_splat(p[p2]);
+	while (i + p2 + 16 <= n && i + m <= n) {
+		uint64_t mask = aj_vec_eq2_mask(aj_vec_load(d + i + p1), c1, aj_vec_load(d + i + p2), c2);
 		while (mask != 0) {
 			aj_size lane = (aj_size)(__builtin_ctzll(mask) >> AJ_VEC_LANE_SHIFT);
-			if (memcmp(d + i + lane + 1, p + 1, m - 2) == 0) return (aj_offset)(i + lane);
+			if (i + lane + m <= n && memcmp(d + i + lane, p, m) == 0) return (aj_offset)(i + lane);
 			mask &= ~(AJ_VEC_LANE_BITS << (lane << AJ_VEC_LANE_SHIFT));
 		}
 		i += 16;
@@ -414,26 +446,50 @@ void aj_list_grow(aj_list_raw *l, aj_size elem_size);
  * element type by the backend so that copies are typed assignments
  * rather than memcpy calls of a runtime size, which cost more than the
  * comparisons did. */
-#define AJ_DEFINE_SORT(name, T) \
-static void name(T *a, aj_size n, bool (*less)(void *, const T *, const T *), void *ctx) { \
+/* A stable sort: runs of AJ_SORT_RUN sorted by insertion, then merged
+ * bottom-up between two buffers in turn, so each pass copies every
+ * element once rather than twice, and the result is copied back only
+ * when it ended up in the scratch buffer. */
+#define AJ_SORT_RUN 16
+#define AJ_SORT_BODY(T, LESS) \
 	if (n < 2) return; \
+	for (aj_size lo = 0; lo < n; lo += AJ_SORT_RUN) { \
+		aj_size hi = lo + AJ_SORT_RUN < n ? lo + AJ_SORT_RUN : n; \
+		for (aj_size i = lo + 1; i < hi; i++) { \
+			T x = a[i]; \
+			aj_size j = i; \
+			while (j > lo && LESS(ctx, &x, &a[j - 1])) { a[j] = a[j - 1]; j--; } \
+			a[j] = x; \
+		} \
+	} \
+	if (n <= AJ_SORT_RUN) return; \
 	T *tmp = malloc(n * sizeof(T)); \
 	if (tmp == NULL) aj_panic_cstr("out of memory"); \
-	for (aj_size width = 1; width < n; width *= 2) { \
+	T *src = a, *dst = tmp; \
+	for (aj_size width = AJ_SORT_RUN; width < n; width *= 2) { \
 		for (aj_size lo = 0; lo < n; lo += 2 * width) { \
 			aj_size mid = lo + width < n ? lo + width : n; \
 			aj_size hi = lo + 2 * width < n ? lo + 2 * width : n; \
 			aj_size i = lo, j = mid, k = lo; \
 			while (i < mid && j < hi) { \
-				if (less(ctx, &a[j], &a[i])) tmp[k++] = a[j++]; else tmp[k++] = a[i++]; \
+				if (LESS(ctx, &src[j], &src[i])) dst[k++] = src[j++]; else dst[k++] = src[i++]; \
 			} \
-			while (i < mid) tmp[k++] = a[i++]; \
-			while (j < hi) tmp[k++] = a[j++]; \
-			for (aj_size m = lo; m < hi; m++) a[m] = tmp[m]; \
+			while (i < mid) dst[k++] = src[i++]; \
+			while (j < hi) dst[k++] = src[j++]; \
 		} \
+		T *t_ = src; src = dst; dst = t_; \
 	} \
-	free(tmp); \
-}
+	if (src != a) memcpy(a, src, n * sizeof(T)); \
+	free(tmp);
+/* The comparison through a pointer: for a comparator the backend cannot
+ * name. */
+#define AJ_DEFINE_SORT(name, T) \
+static void name(T *a, aj_size n, bool (*less)(void *, const T *, const T *), void *ctx) { AJ_SORT_BODY(T, less) }
+/* The comparison as a direct call to the static function LESS, which
+ * the C compiler then inlines: for a sort whose comparator is a closure
+ * literal at the call site. */
+#define AJ_DEFINE_SORT_DIRECT(name, T, LESS) \
+static void name(T *a, aj_size n, void *ctx) { AJ_SORT_BODY(T, LESS) }
 
 void aj_sort(void *items, aj_size n, aj_size elem_size,
 	bool (*less)(void *ctx, const void *a, const void *b), void *ctx);

@@ -37,6 +37,8 @@ func (e *Error) Error() string { return e.Msg }
 // Gen holds the state of one generation.
 type Gen struct {
 	callbacks map[*fnInst]string // C-callable trampolines by target
+	lastThunk string             // the C function of the closure genClosure built last
+	sortN     int                // sorts specialised at a call site
 	variadicN int                // wrappers emitted by genVariadicCall
 	info      *checker.Info
 	main      *types.Package
