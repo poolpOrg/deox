@@ -126,6 +126,15 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file: "rx.aj",
+			dir:  "../../examples",
+			args: []string{"selftest"},
+			wantOut: "abc ~ xxabcxx: [2,5) \"abc\"\na.c ~ abc: [0,3) \"abc\"\na* ~ aaab: [0,3) \"aaa\"\na+b ~ caaab: [1,5) \"aaab\"\ncolou?r ~ the colour and the color: [4,10) \"colour\"\n^abc$ ~ abc: [0,3) \"abc\"\n^abc$ ~ abcd: no match\n" +
+				"(a|b)+c ~ xababc: [1,6) \"ababc\" 1=\"b\"\n(\\d+)-(\\d+) ~ tel 123-4567 ok: [4,12) \"123-4567\" 1=\"123\" 2=\"4567\"\n[a-c]+ ~ zzabcabz: [2,7) \"abcab\"\n[^a-c]+ ~ abcxyzabc: [3,6) \"xyz\"\n\\w+@\\w+\\.com ~ mail bob@example.com now: [5,20) \"bob@example.com\"\n" +
+				"(a*)(a*) ~ aaa: [0,3) \"aaa\" 1=\"aaa\" 2=\"\"\n(a|ab)(c|bcd)(d*) ~ abcd: [0,4) \"abcd\" 1=\"a\" 2=\"bcd\" 3=\"\"\nx(y)?z ~ xz: [0,2) \"xz\" 1=-\nx(y)?z ~ xyz: [0,3) \"xyz\" 1=\"y\"\n\\s+ ~ no  spaces: [2,4) \"  \"\na\\.b ~ a.b axb: [0,3) \"a.b\"\n(a+)+b ~ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaac: no match\n ~ anything: [0,0) \"\"\n" +
+				"(ab: rx: expected ) at offset 3\nab): rx: unmatched ) at offset 2\n[ab: rx: unterminated [ at offset 0\n*a: rx: unexpected operator at offset 0\na\\: rx: dangling backslash at offset 2\n",
+		},
+		{
 			file: "mk.aj",
 			dir:  "../../examples",
 			args: []string{"selftest"},

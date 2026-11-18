@@ -1096,29 +1096,41 @@ func (c *Checker) isList(t types.Type) bool {
 func (c *Checker) typeArgs(e *ast.IndexExpr) []types.Type {
 	var args []types.Type
 	for _, ix := range e.Index {
-		switch a := ix.(type) {
-		case *ast.TypeExpr:
-			args = append(args, c.typeOf(a.T, c.fn.scope))
-		case *ast.BasicLit:
-			if a.Kind == token.INT {
-				var v int64
-				fmt.Sscan(strings.ReplaceAll(a.Lit, "_", ""), &v)
-				args = append(args, &types.ConstValue{Val: v})
-				continue
-			}
-			c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
-			args = append(args, types.Typ[types.Invalid])
-		default:
-			op := c.expr(ix, nil)
-			if op.mode != typexpr {
-				c.errorf(ix.Pos(), "expected a type argument")
-				args = append(args, types.Typ[types.Invalid])
-				continue
-			}
-			args = append(args, op.typ)
-		}
+		args = append(args, c.typeArg(ix))
 	}
 	return args
+}
+
+// typeArg reads one explicit type argument, which the parser hands over
+// as an expression: a type, an integer constant, or a parenthesised
+// tuple of types such as List[(u8, u8)]().
+func (c *Checker) typeArg(ix ast.Expr) types.Type {
+	switch a := ix.(type) {
+	case *ast.TypeExpr:
+		return c.typeOf(a.T, c.fn.scope)
+	case *ast.BasicLit:
+		if a.Kind == token.INT {
+			var v int64
+			fmt.Sscan(strings.ReplaceAll(a.Lit, "_", ""), &v)
+			return &types.ConstValue{Val: v}
+		}
+		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
+		return types.Typ[types.Invalid]
+	case *ast.ParenExpr:
+		return c.typeArg(a.X)
+	case *ast.TupleLit:
+		t := &types.Tuple{}
+		for _, el := range a.Elems {
+			t.Elems = append(t.Elems, c.typeArg(el))
+		}
+		return t
+	}
+	op := c.expr(ix, nil)
+	if op.mode != typexpr {
+		c.errorf(ix.Pos(), "expected a type argument")
+		return types.Typ[types.Invalid]
+	}
+	return op.typ
 }
 
 func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {

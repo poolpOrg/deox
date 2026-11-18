@@ -19,7 +19,11 @@ cleanup, no tracing garbage collector.
   a JSON project of shell commands with dependencies and inputs, run in
   parallel as tasks waiting on child processes, skipped when their
   inputs' hashes are unchanged, and cancelled on Ctrl-C by killing the
-  children; `mk selftest` builds a project and runs it four times).
+  children; `mk selftest` builds a project and runs it four times), and
+  `rx.aj` (regular expressions with groups, alternation, classes and
+  anchors, compiled to a Pike VM that runs in linear time, and a grep
+  over files or standard input built on them; `rx selftest` prints a
+  table of matches).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`.
