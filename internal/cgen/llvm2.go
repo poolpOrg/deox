@@ -510,7 +510,7 @@ func (l *llGen) storeResult(rt types.Type, res string, v llVal, e ast.Expr) {
 
 func (l *llGen) ifLet(s *ast.IfStmt) {
 	l.pushScope()
-	subj, owned, st := l.subject(s.Cond, false)
+	subj, owned, st := l.subject(s.Cond, s.Own)
 	c := l.patternCond(s.Let, st, subj)
 	l.flushTemps()
 	then, els, done := l.label("iflet"), l.label("ifnot"), l.label("endiflet")
@@ -563,7 +563,7 @@ func (l *llGen) whileLet(s *ast.WhileStmt) {
 	l.emit("br label %%%s", head)
 	l.block(head)
 	l.pushScope()
-	subj, owned, st := l.subject(s.Cond, false)
+	subj, owned, st := l.subject(s.Cond, s.Own)
 	c := l.patternCond(s.Let, st, subj)
 	l.flushTemps()
 	switch {

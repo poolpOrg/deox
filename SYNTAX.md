@@ -583,6 +583,23 @@ let reply = match own msg {
 }
 ```
 
+`if let` and `while let` take the same `own`, after the `=`. The subject
+is consumed whether or not the pattern matches: when it does not, it is
+dropped before the else branch runs, and it is gone after the `if`
+either way. `while let pat = own x` consumes `x` each time round, so the
+body must assign `x` a new value, and `x` is gone after the loop.
+
+```
+if let Text(s) = own msg {
+    send(s)                               // s is owned
+}
+
+var next = Some(first)
+while let Some(job) = own next {
+    next = job.run()                      // run takes the job, returns what follows
+}
+```
+
 ## 21. Open syntax questions
 
 None open. Everything here has survived a parser, a type checker, a

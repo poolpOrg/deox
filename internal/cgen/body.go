@@ -688,7 +688,7 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		g.w("{")
 		g.pushScope(false, "")
 		st := g.subjectType(s.Cond)
-		subj, owned := g.matchSubject(s.Cond)
+		subj, owned := g.matchSubjectOwn(s.Cond, s.Own)
 		if owned {
 			unmatched = g.dropStmt(g.typeOf(s.Cond), subj)
 		}
@@ -916,7 +916,7 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 	g.pushScope(false, "")
 	if s.Let != nil {
 		st := g.subjectType(s.Cond)
-		subj, owned := g.matchSubject(s.Cond)
+		subj, owned := g.matchSubjectOwn(s.Cond, s.Own)
 		unmatched := ""
 		if owned {
 			// Nothing binds the subject that ends the loop.

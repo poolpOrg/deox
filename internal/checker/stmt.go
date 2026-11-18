@@ -584,6 +584,10 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 			st = types.Default(st.(*types.Basic))
 		}
 		borrow := subj.borrowed || subj.v != nil
+		if s.Own {
+			c.consume(subj, "use if let own")
+			borrow = false
+		}
 		if inner, ok := c.enumBehindHandle(st); ok {
 			st, borrow = inner, true
 			c.info.MatchDeref[s.Cond] = true
@@ -731,11 +735,19 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	before, savedAssigned := c.enterLoop(s.Label)
 	c.pushScope()
+	var consumed *types.Var
 	if s.Let != nil {
 		subj := c.valueExpr(s.Cond, nil, "while let")
 		if subj.mode != invalid {
 			st := subj.typ
 			borrow := subj.borrowed || subj.v != nil
+			if s.Own {
+				c.consume(subj, "use while let own")
+				borrow = false
+				if _, moved := c.fn.moved[subj.v]; subj.v != nil && moved {
+					consumed = subj.v
+				}
+			}
 			if inner, ok := c.enumBehindHandle(st); ok {
 				st, borrow = inner, true
 				c.info.MatchDeref[s.Cond] = true
@@ -755,7 +767,15 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	}
 	c.block(s.Body, c.fn.scope)
 	c.popScope()
+	if _, moved := c.fn.moved[consumed]; consumed != nil && moved && !c.fn.assigned[consumed] {
+		c.errorf(s.Cond.Pos(), "while let own consumes %s each time round; assign it a new value in the loop body", consumed.Name())
+		delete(c.fn.moved, consumed)
+	}
 	c.exitLoop(s.Label, before, savedAssigned)
+	if consumed != nil {
+		// The loop ends on the subject that did not match, already consumed.
+		c.fn.moved[consumed] = s.Cond.Pos()
+	}
 }
 
 func (c *Checker) loopStmt(s *ast.LoopStmt) {

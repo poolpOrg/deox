@@ -334,8 +334,10 @@ after the match. Only a **temporary** subject (a call result, a received
 value) hands its payloads over as owned values. A `let` destructure of a
 variable moves it. This is what makes "replace the best candidate so far"
 writable without a non-lexical borrow checker: match by borrow to decide,
-then assign. Moving a payload out of a variable through a pattern needs an
-explicit form that is not designed yet (SYNTAX.md §21).
+then assign. Moving a payload out of a variable through a pattern is
+asked for with `own` before the subject, in `match`, `if let` and
+`while let` (SYNTAX.md §20): the variable is consumed whether or not
+the pattern matches, and what no binding takes is dropped there.
 
 #### What a borrow cannot do, listed once
 

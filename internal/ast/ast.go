@@ -362,6 +362,7 @@ type ContinueStmt struct {
 type IfStmt struct {
 	At   token.Pos
 	Let  Pattern
+	Own  bool // `if let pat = own x`: the subject is consumed, as in `match own x`
 	Cond Expr
 	Then *Block
 	Else Stmt
@@ -381,6 +382,7 @@ type WhileStmt struct {
 	At    token.Pos
 	Label string
 	Let   Pattern
+	Own   bool // `while let pat = own x`: x is consumed each time round
 	Cond  Expr
 	Body  *Block
 }

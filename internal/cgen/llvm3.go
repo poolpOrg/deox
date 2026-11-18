@@ -433,7 +433,7 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 
 func (l *llGen) ifLetValue(s *ast.IfStmt, rt types.Type, res string) {
 	l.pushScope()
-	subj, owned, st := l.subject(s.Cond, false)
+	subj, owned, st := l.subject(s.Cond, s.Own)
 	c := l.patternCond(s.Let, st, subj)
 	l.flushTemps()
 	then, els, done := l.label("viflet"), l.label("vifnot"), l.label("vendiflet")

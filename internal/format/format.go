@@ -615,6 +615,9 @@ func (p *printer) stmt(s ast.Stmt) string {
 		out := "while "
 		if s.Let != nil {
 			out += "let " + p.pattern(s.Let) + " = "
+			if s.Own {
+				out += "own "
+			}
 		}
 		return out + p.expr(s.Cond) + " " + p.block(s.Body)
 	case *ast.LoopStmt:
@@ -649,6 +652,9 @@ func (p *printer) ifStmt(s *ast.IfStmt) string {
 	out := "if "
 	if s.Let != nil {
 		out += "let " + p.pattern(s.Let) + " = "
+		if s.Own {
+			out += "own "
+		}
 	}
 	out += p.expr(s.Cond) + " " + p.block(s.Then)
 	// An else that began a new line in the source keeps its line.

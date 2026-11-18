@@ -66,6 +66,35 @@ fn match_own_moves() {
     let again = b                                   // ERROR "moved"
 }
 
+fn if_let_own_moves() {
+    let b = Box2.Some2("x")
+    if let Some2(s) = own b {
+        print(s)
+    } else {
+        let lost = b                                // ERROR "moved"
+    }
+    let again = b                                   // ERROR "moved"
+}
+
+fn if_let_own_of_a_borrow(b: Box2) {
+    if let Some2(s) = own b { print(s) }            // ERROR "cannot use if let own with a borrow of b"
+}
+
+fn while_let_own_needs_a_new_value() {
+    var b = Box2.Some2("x")
+    while let Some2(s) = own b {                    // ERROR "assign it a new value"
+        print(s)
+    }
+}
+
+fn while_let_own_moves() {
+    var b = Box2.Some2("x")
+    while let Some2(s) = own b {
+        b = Box2.Nothing
+    }
+    let again = b                                   // ERROR "moved"
+}
+
 fn long(s: own string) -> bool { return s.len() > 100 }
 
 fn if_condition_moves() {
