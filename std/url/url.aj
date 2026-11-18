@@ -1,0 +1,339 @@
+// URLs: parsing into parts, assembling, percent-encoding and query
+// strings, after RFC 3986.
+import "strings"
+
+pub enum Error {
+    Empty
+    BadScheme(scheme: string)
+    BadPort(port: string)
+    BadEscape(at: size)
+}
+
+pub fn (e: Error) message() -> string {
+    return match e {
+        Empty             => "url: empty"
+        BadScheme(scheme) => f"url: bad scheme {scheme}"
+        BadPort(port)     => f"url: bad port {port}"
+        BadEscape(at)     => f"url: bad escape at offset {at}"
+    }
+}
+
+/// The parts of a URL. path and user are decoded; query and fragment
+/// are kept as written, since their escapes mean something to whoever
+/// reads them. port is 0 when the URL names none.
+pub struct Url {
+    pub scheme: string
+    pub user: string
+    pub host: string
+    pub port: int
+    pub path: string
+    pub query: string
+    pub fragment: string
+}
+
+fn is_scheme_rune(r: rune, first: bool) -> bool {
+    if strings.is_alpha(r) { return true }
+    if first { return false }
+    return strings.is_digit(r) || r == '+' || r == '-' || r == '.'
+}
+
+/// Parses an absolute URL or a relative reference: a scheme is
+/// optional, so are the authority and every part after it.
+pub fn parse(s: string) -> Result[Url, Error] {
+    if s.len() == 0 { return Err(Error.Empty) }
+    var rest = s.copy()
+    var fragment = ""
+    match strings.index(rest, "#") {
+        Some(i) => { fragment = rest[i + 1..].copy(); rest = rest[..i].copy() }
+        None    => { }
+    }
+    var query = ""
+    match strings.index(rest, "?") {
+        Some(i) => { query = rest[i + 1..].copy(); rest = rest[..i].copy() }
+        None    => { }
+    }
+    var scheme = ""
+    {
+        var i: size = 0
+        while i < rest.len() {
+            let r = rune(rest[i])
+            if r == ':' {
+                if i == 0 { return Err(Error.BadScheme("")) }
+                scheme = strings.to_lower(rest[..i])
+                rest = rest[i + 1..].copy()
+                break
+            }
+            if r == '/' { break }
+            if !is_scheme_rune(r, i == 0) {
+                if i == 0 { break }
+                return Err(Error.BadScheme(rest[..i + 1].copy()))
+            }
+            i += 1
+        }
+    }
+    var user = ""
+    var host = ""
+    var port = 0
+    if strings.starts_with(rest, "//") {
+        var authority = rest[2..].copy()
+        rest = ""
+        match strings.index(authority, "/") {
+            Some(i) => { rest = authority[i..].copy(); authority = authority[..i].copy() }
+            None    => { }
+        }
+        match strings.last_index(authority, "@") {
+            Some(i) => { user = unescape(authority[..i])?; authority = authority[i + 1..].copy() }
+            None    => { }
+        }
+        if strings.starts_with(authority, "[") {
+            let close = strings.index(authority, "]") or return Err(Error.BadPort(authority))
+            host = authority[..close + 1].copy()
+            let tail = authority[close + 1..]
+            if tail.len() > 0 {
+                if !strings.starts_with(tail, ":") { return Err(Error.BadPort(tail.copy())) }
+                port = parse_port(tail[1..])?
+            }
+        } else {
+            match strings.last_index(authority, ":") {
+                Some(i) => { host = strings.to_lower(authority[..i]); port = parse_port(authority[i + 1..])? }
+                None    => { host = strings.to_lower(authority) }
+            }
+        }
+    }
+    let path = unescape(rest)?
+    return Ok(Url{ scheme: scheme, user: user, host: host, port: port, path: path, query: query, fragment: fragment })
+}
+
+fn parse_port(s: string) -> Result[int, Error] {
+    if s.len() == 0 { return Ok(0) }
+    for i in 0..s.len() {
+        if !strings.is_digit(rune(s[i])) { return Err(Error.BadPort(s.copy())) }
+    }
+    let n = strings.parse_int(s) or return Err(Error.BadPort(s.copy()))
+    if n > 65535 { return Err(Error.BadPort(s.copy())) }
+    return Ok(n)
+}
+
+/// The URL written out again, with the path escaped.
+pub fn (u: Url) to_string() -> string {
+    var sb = strbuf()
+    if u.scheme.len() > 0 {
+        sb.push(u.scheme)
+        sb.push(":")
+    }
+    if u.host.len() > 0 || u.user.len() > 0 || u.scheme == "file" {
+        sb.push("//")
+        if u.user.len() > 0 {
+            sb.push(escape_user(u.user))
+            sb.push("@")
+        }
+        sb.push(u.host)
+        if u.port != 0 { sb.push(f":{u.port}") }
+    }
+    sb.push(escape_path(u.path))
+    if u.query.len() > 0 {
+        sb.push("?")
+        sb.push(u.query)
+    }
+    if u.fragment.len() > 0 {
+        sb.push("#")
+        sb.push(u.fragment)
+    }
+    return sb.into_string()
+}
+
+/// The port named, else the scheme's: 80 for http, 443 for https, 21
+/// for ftp, 0 otherwise.
+pub fn (u: Url) effective_port() -> int {
+    if u.port != 0 { return u.port }
+    return match u.scheme {
+        "http"  => 80
+        "https" => 443
+        "ftp"   => 21
+        _       => 0
+    }
+}
+
+/// "host:port" for dialing, with the scheme's port when none is named.
+pub fn (u: Url) host_port() -> string {
+    return f"{u.host}:{u.effective_port()}"
+}
+
+/// The path and query as a request line carries them: "/" at least.
+pub fn (u: Url) request_uri() -> string {
+    var out = if u.path.len() == 0 { "/" } else { escape_path(u.path) }
+    if u.query.len() > 0 { out = out + "?" + u.query }
+    return out
+}
+
+/// The query's key=value pairs, decoded, in order; a key without = has
+/// an empty value.
+pub fn (u: Url) query_pairs() -> List[(string, string)] {
+    return parse_query(u.query)
+}
+
+/// The first value of a query key, decoded.
+pub fn (u: Url) query_get(key: string) -> Option[string] {
+    for (k, v) in parse_query(u.query) {
+        if k == key { return Some(v.copy()) }
+    }
+    return None
+}
+
+/// Decodes a query string into its pairs; malformed escapes are kept
+/// as written.
+pub fn parse_query(q: string) -> List[(string, string)] {
+    var out = List[(string, string)]()
+    if q.len() == 0 { return out }
+    for part in strings.split(q, "&") {
+        if part.len() == 0 { continue }
+        let kv = strings.split_n(part, "=", 2)
+        let k = (kv.get(0) or "").copy()
+        let v = (kv.get(1) or "").copy()
+        out.push((query_unescape(k) or k.copy(), query_unescape(v) or v.copy()))
+    }
+    return out
+}
+
+/// Pairs joined as a query string, with every key and value escaped.
+pub fn encode_query(pairs: List[(string, string)]) -> string {
+    var sb = strbuf()
+    for (k, v) in pairs {
+        if sb.len() > 0 { sb.push("&") }
+        sb.push(query_escape(k))
+        sb.push("=")
+        sb.push(query_escape(v))
+    }
+    return sb.into_string()
+}
+
+/// A reference resolved against this URL, as a browser follows a link
+/// or a client a redirect: absolute references replace it, others
+/// replace from the authority, the path or the query down.
+pub fn (u: Url) resolve(reference: string) -> Result[Url, Error] {
+    var out = parse(reference)?
+    if out.scheme.len() > 0 { return Ok(out) }
+    out.scheme = u.scheme.copy()
+    if out.host.len() > 0 { return Ok(out) }
+    out.user = u.user.copy()
+    out.host = u.host.copy()
+    out.port = u.port
+    if out.path.len() == 0 {
+        out.path = u.path.copy()
+        if out.query.len() == 0 { out.query = u.query.copy() }
+        return Ok(out)
+    }
+    if !strings.starts_with(out.path, "/") {
+        var base = u.path.copy()
+        match strings.last_index(base, "/") {
+            Some(i) => { base = base[..i + 1].copy() }
+            None    => { base = "/" }
+        }
+        out.path = base + out.path
+    }
+    out.path = remove_dot_segments(out.path)
+    return Ok(out)
+}
+
+fn remove_dot_segments(p: string) -> string {
+    var parts = List[string]()
+    let segs = strings.split(p, "/")
+    for i in 0..segs.len() {
+        let seg = segs.get(i) or ""
+        if seg == "." {
+            if i == segs.len() - 1 { parts.push("") }
+            continue
+        }
+        if seg == ".." {
+            if parts.len() > 1 { discard parts.pop() }
+            if i == segs.len() - 1 { parts.push("") }
+            continue
+        }
+        parts.push(seg.copy())
+    }
+    return strings.join(parts, "/")
+}
+
+fn is_unreserved(r: rune) -> bool {
+    return strings.is_alnum(r) || r == '-' || r == '_' || r == '.' || r == '~'
+}
+
+fn hexdigit(v: int) -> u8 {
+    if v < 10 { return u8(48 + v) }
+    return u8(55 + v)
+}
+
+fn hexval(r: rune) -> Option[int] {
+    if r >= '0' && r <= '9' { return Some(int(r) - 48) }
+    if r >= 'a' && r <= 'f' { return Some(int(r) - 87) }
+    if r >= 'A' && r <= 'F' { return Some(int(r) - 55) }
+    return None
+}
+
+fn escape_with(s: string, keep: string, plus: bool) -> string {
+    var sb = strbuf()
+    for i in 0..s.len() {
+        let b = s[i]
+        let r = rune(b)
+        if b < 0x80 && (is_unreserved(r) || strings.contains(keep, s[i..i + 1])) {
+            sb.push_byte(b)
+        } else if plus && r == ' ' {
+            sb.push_byte(43)
+        } else {
+            sb.push_byte(37)
+            sb.push_byte(hexdigit(int(b) / 16))
+            sb.push_byte(hexdigit(int(b) % 16))
+        }
+    }
+    return sb.into_string()
+}
+
+/// Percent-encodes everything but the unreserved characters.
+pub fn escape(s: string) -> string {
+    return escape_with(s, "", false)
+}
+
+/// Percent-encodes a path, keeping / and the characters a path segment
+/// may hold.
+pub fn escape_path(s: string) -> string {
+    return escape_with(s, "/!$&'()*+,;=:@", false)
+}
+
+fn escape_user(s: string) -> string {
+    return escape_with(s, "!$&'()*+,;=:", false)
+}
+
+/// Percent-encodes a query key or value, with + for a space.
+pub fn query_escape(s: string) -> string {
+    return escape_with(s, "", true)
+}
+
+fn unescape_with(s: string, plus: bool) -> Result[string, Error] {
+    if !strings.contains(s, "%") && !(plus && strings.contains(s, "+")) { return Ok(s.copy()) }
+    var sb = strbuf()
+    var i: size = 0
+    while i < s.len() {
+        let b = s[i]
+        if b == 37 {
+            if i + 2 >= s.len() { return Err(Error.BadEscape(i)) }
+            let hi = hexval(rune(s[i + 1])) or return Err(Error.BadEscape(i))
+            let lo = hexval(rune(s[i + 2])) or return Err(Error.BadEscape(i))
+            sb.push_byte(u8(hi * 16 + lo))
+            i += 3
+            continue
+        }
+        if plus && b == 43 { sb.push_byte(32) } else { sb.push_byte(b) }
+        i += 1
+    }
+    return Ok(sb.into_string())
+}
+
+/// Decodes %XX escapes.
+pub fn unescape(s: string) -> Result[string, Error] {
+    return unescape_with(s, false)
+}
+
+/// Decodes a query key or value: %XX escapes and + as a space.
+pub fn query_unescape(s: string) -> Result[string, Error] {
+    return unescape_with(s, true)
+}

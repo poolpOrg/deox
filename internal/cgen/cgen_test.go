@@ -126,6 +126,10 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:    "exits.aj",
+			wantOut: "none\nlonger\n2 102 99\n42\n-1\n",
+		},
+		{
 			file:    "tools.aj",
 			wantOut: "true 3 1h30m -x\nflag --jobs=many: bad value many\n/a/c/d ../b ../c/d ?\n/usr/lib libc.so true true false\n4 a.txt sub/b.log true true\n2 2\n3\n143 0 hi\n\n",
 		},
@@ -260,7 +264,7 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "http.aj",
 			dir:     "../../examples",
-			wantOut: "hello from aljunalang\nping\nnot found\n4\n",
+			wantOut: "200 OK: hello from aljunalang\n200 OK: ping\n404 Not Found: not found\n200 OK: 4\n200 OK: QUIET WORDS (text/plain; charset=utf-8)\n",
 			workers: 1,
 		},
 		{
@@ -501,6 +505,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/textops.aj", must: true},
 		{file: "../checker/testdata/ok/numbers.aj", must: true},
 		{file: "../checker/testdata/ok/tools.aj", must: true},
+		{file: "../checker/testdata/ok/exits.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},
@@ -509,6 +514,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/generics.aj", must: true},
 		{file: "../../examples/chip8.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/rx.aj", args: []string{"selftest"}, must: true},
+		{file: "../../examples/http.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

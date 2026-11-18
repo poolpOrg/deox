@@ -863,13 +863,20 @@ constructors, parse_duration and a readable format, sleep, since,
 after, tick, and Date: Unix time to and from a calendar date in UTC or
 the local zone, weekday, yearday, arithmetic, RFC 3339 formatting and
 parsing); `net` (TCP and UDP);
-`process` (run, start, Child, run_timeout); `sync` (Mutex, AtomicInt, WaitGroup);
+`process` (run, start, Child, run_timeout); `url` (parse into scheme,
+user, host, port, path, query and fragment, to_string, host_port,
+request_uri, query pairs, relative resolution, percent and query
+escaping); `http` (HTTP/1.1 over net with string bodies: Headers,
+Request, Response, a client with get, post, head and send that follows
+redirects and reads Content-Length, chunked and close-delimited
+bodies, and a server that keeps connections alive and hands each
+request to a Handler, one task per connection); `sync` (Mutex, AtomicInt, WaitGroup);
 `random` (a seeded generator and entropy: integers, floats, gaussian,
 bytes, uuid, shuffle and pick); `hash`; `hex`, `base64`, `binary`,
 `json`; `runtime`; `ffi`.
 Each package's `_test.aj` files are its tests. Not in: time zones
-beyond the local one, TLS, HTTP, compression and logging,
-which are meant to be packages, as Rust does it.
+beyond the local one, TLS, compression and logging, which are meant
+to be packages, as Rust does it.
 
 ### 8.3 Dependencies
 

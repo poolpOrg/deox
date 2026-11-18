@@ -106,6 +106,12 @@ pub fn (b: inout BufReader[R]) read_line() -> Result[Option[string], Error] {
     }
 }
 
+/// The reader behind the buffer, for a peer that is written to as
+/// well, such as a connection.
+pub fn (b: BufReader[R]) source() -> borrow R {
+    return b.src
+}
+
 /// Reads up to max bytes, from the buffer first.
 pub fn (b: inout BufReader[R]) read(max: size) -> Result[string, Error] {
     if b.pos >= b.buf.len() {

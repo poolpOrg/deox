@@ -30,8 +30,11 @@ type fnState struct {
 	vars        map[*types.Var]*cvar
 	retType     types.Type
 	temps       []*cvar // owned temporaries of the current statement
-	labelN      int
-	varN        int
+	// outer holds the pending temporaries of the enclosing statements,
+	// innermost last, so an exit from a nested block drops them too.
+	outer  [][]*cvar
+	labelN int
+	varN   int
 	// keepTemps is set while emitting an early exit inside an expression.
 	keepTemps bool
 
@@ -73,6 +76,9 @@ type scope struct {
 	label    string
 	brk      string
 	cont     string
+	// tempDepth is len(fn.outer) when a loop scope was pushed: the
+	// entries above it belong to statements inside the loop.
+	tempDepth int
 }
 
 type cleanup struct {
@@ -92,7 +98,7 @@ func (g *Gen) w(format string, args ...any) {
 }
 
 func (g *Gen) pushScope(isLoop bool, label string) *scope {
-	s := &scope{isLoop: isLoop, label: label}
+	s := &scope{isLoop: isLoop, label: label, tempDepth: len(g.fn.outer)}
 	if isLoop {
 		g.fn.labelN++
 		s.brk = fmt.Sprintf("L%d_brk", g.fn.labelN)
@@ -272,16 +278,44 @@ func (g *Gen) flushTemps() { g.dropTemps(true) }
 // exit clears it.
 func (g *Gen) dropTemps(clear bool) {
 	for i := len(g.fn.temps) - 1; i >= 0; i-- {
-		cv := g.fn.temps[i]
-		if cv.cond != "" {
-			g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
-			continue
-		}
-		g.w("%s", g.dropStmt(cv.typ, cv.name))
+		g.dropTemp(g.fn.temps[i])
 	}
 	if clear {
 		g.fn.temps = nil
 	}
+}
+
+func (g *Gen) dropTemp(cv *cvar) {
+	if cv.cond != "" {
+		g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
+		return
+	}
+	g.w("%s", g.dropStmt(cv.typ, cv.name))
+}
+
+// dropPending drops the temporaries of the enclosing statements that an
+// exit leaves, innermost first: every one for a return, those of the
+// statements inside the loop for a break or continue. The lists stay
+// as they are, since the statements' own ends still drop them on the
+// path that gets there.
+func (g *Gen) dropPending(from int) {
+	for i := len(g.fn.outer) - 1; i >= from; i-- {
+		for j := len(g.fn.outer[i]) - 1; j >= 0; j-- {
+			g.dropTemp(g.fn.outer[i][j])
+		}
+	}
+}
+
+// pushTemps starts a fresh temporary list for a nested statement or
+// expression, keeping the enclosing one in outer; popTemps restores it.
+func (g *Gen) pushTemps() {
+	g.fn.outer = append(g.fn.outer, g.fn.temps)
+	g.fn.temps = nil
+}
+
+func (g *Gen) popTemps() {
+	g.fn.temps = g.fn.outer[len(g.fn.outer)-1]
+	g.fn.outer = g.fn.outer[:len(g.fn.outer)-1]
 }
 
 // ---------------------------------------------------------------------------
@@ -294,11 +328,10 @@ func (g *Gen) genBlockStmts(stmts []ast.Stmt) {
 }
 
 func (g *Gen) genStmt(s ast.Stmt) {
-	saved := g.fn.temps
-	g.fn.temps = nil
+	g.pushTemps()
 	g.genStmt0(s)
 	g.flushTemps()
-	g.fn.temps = saved
+	g.popTemps()
 }
 
 func (g *Gen) genStmt0(s ast.Stmt) {
@@ -543,6 +576,7 @@ func (g *Gen) genReturn(e ast.Expr) {
 			g.genExprStmt(e)
 		}
 		g.dropTemps(!g.fn.keepTemps)
+		g.dropPending(0)
 		g.emitCleanups(0)
 		g.ret("")
 		return
@@ -551,6 +585,7 @@ func (g *Gen) genReturn(e ast.Expr) {
 	tmp := g.tmp("r")
 	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
 	g.dropTemps(!g.fn.keepTemps)
+	g.dropPending(0)
 	// A return of an Err leaves through an error (SPEC §7.7): the
 	// errdefers run. The variant is tested at run time unless it is
 	// written out, and only when the function has an errdefer at all.
@@ -619,6 +654,7 @@ func (g *Gen) genBreak(label string) {
 		return
 	}
 	g.dropTemps(!g.fn.keepTemps)
+	g.dropPending(s.tempDepth + 1)
 	g.emitCleanups(i + 1)
 	g.w("goto %s;", s.brk)
 }
@@ -630,6 +666,7 @@ func (g *Gen) genContinue(label string) {
 		return
 	}
 	g.dropTemps(!g.fn.keepTemps)
+	g.dropPending(s.tempDepth + 1)
 	g.emitCleanups(i + 1)
 	g.w("goto %s;", s.cont)
 }
@@ -679,11 +716,10 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		// The nested if is a statement of the else block: its
 		// condition's temporaries are declared in that block and must
 		// be dropped before it closes, not at the outer statement's end.
-		saved := g.fn.temps
-		g.fn.temps = nil
+		g.pushTemps()
 		g.genIf(el, result)
 		g.flushTemps()
-		g.fn.temps = saved
+		g.popTemps()
 	}
 	g.popScope()
 	g.fn.indent--
@@ -711,14 +747,13 @@ func (g *Gen) genBranch(b *ast.Block, result string) {
 	g.genBlockStmts(b.Stmts[:len(b.Stmts)-1])
 	last := b.Stmts[len(b.Stmts)-1]
 	if es, ok := last.(*ast.ExprStmt); ok {
-		saved := g.fn.temps
-		g.fn.temps = nil
+		g.pushTemps()
 		val := g.genExpr(es.X, true)
 		if val != "" {
 			g.w("%s = %s;", result, g.coerce(val, g.typeOf(es.X), g.fn.branchTypes[result]))
 		}
 		g.flushTemps()
-		g.fn.temps = saved
+		g.popTemps()
 		return
 	}
 	g.genStmt(last)
@@ -2447,6 +2482,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		g.w("%s %s = { .tag = 1, .u.Err = { ._0 = %s } };", g.cType(rt), r, errVal)
 	}
 	g.dropTemps(false)
+	g.dropPending(0)
 	// A ? that propagates is an exit through an error.
 	g.fn.errExit = true
 	g.emitCleanups(0)

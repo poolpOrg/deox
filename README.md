@@ -40,8 +40,9 @@ cleanup, no tracing garbage collector.
   `llvm2.go`, `llvm3.go`) and the C runtime (`runtime/aj.h`,
   `runtime/aj.c`).
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
-  `strings`, `regex`, `math`, `time`, `net`, `process`, `sync`, `random`,
-  `hash`, `hex`, `base64`, `binary`, `json`, `runtime`, `ffi`. Written in
+  `strings`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
+  `sync`, `random`, `hash`, `hex`, `base64`, `binary`, `json`, `runtime`,
+  `ffi`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests.

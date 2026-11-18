@@ -1,7 +1,8 @@
-// A small HTTP server and a client for it, in one program. Each
-// connection is a task; the hit counter is a task of its own that
-// answers over channels, which is how shared state crosses tasks here.
-import "io"
+// An HTTP server and a client for it, in one program. The server hands
+// each request to a copy of the handler, so the hit counter lives in a
+// task of its own that answers over channels: that is how shared state
+// crosses tasks here.
+import "http"
 import "net"
 import "strings"
 
@@ -21,82 +22,42 @@ fn stats(inbox: own chan Msg) {
     }
 }
 
-fn read_request(conn: net.Conn) -> Result[string, io.Error] {
-    var req = ""
-    loop {
-        let chunk = conn.read(1024)?
-        if chunk.len() == 0 { break }
-        req = req + chunk
-        if strings.contains(req, "\r\n\r\n") { break }
-    }
-    return Ok(req)
+struct Site : http.Handler {
+    inbox: chan Msg
 }
 
-fn respond(conn: net.Conn, status: string, body: string) {
-    discard conn.write(f"HTTP/1.0 {status}\r\nContent-Length: {body.len()}\r\nContent-Type: text/plain\r\n\r\n{body}")
-}
-
-fn handle(conn: own net.Conn, inbox: own chan Msg) {
-    let req = read_request(conn) or return
-    var words = strings.fields(req)
-    let method = words.next() or return
-    let path = words.next() or return
-    inbox <- Msg.Hit
-    if method != "GET" {
-        respond(conn, "405 Method Not Allowed", "only GET")
-        return
+fn (s: Site) handle(req: http.Request) -> http.Response {
+    s.inbox <- Msg.Hit
+    let p = req.path()
+    if req.method == "POST" {
+        return http.response(200, strings.to_upper(req.body))
     }
-    if path == "/" {
-        respond(conn, "200 OK", "hello from aljunalang")
-    } else if strings.starts_with(path, "/echo/") {
-        respond(conn, "200 OK", path[6..])
-    } else if path == "/stats" {
+    if p == "/" {
+        return http.response(200, "hello from aljunalang")
+    }
+    if strings.starts_with(p, "/echo/") {
+        return http.response(200, p[6..])
+    }
+    if p == "/stats" {
         let reply = chan int(1)
-        inbox <- Msg.Get(reply.copy())
-        let n = <-reply or 0
-        respond(conn, "200 OK", f"{n}")
-    } else {
-        respond(conn, "404 Not Found", "not found")
+        s.inbox <- Msg.Get(reply.copy())
+        return http.response(200, f"{<-reply or 0}")
     }
-}
-
-fn serve(l: own net.Listener, inbox: own chan Msg) {
-    loop {
-        let conn = l.accept() or break
-        let ib = inbox.copy()
-        spawn handle(conn, ib)
-    }
-}
-
-fn get(addr: string, path: string) -> Result[string, io.Error] {
-    let c = net.dial(addr)?
-    c.write(f"GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n")?
-    var resp = ""
-    loop {
-        let chunk = c.read(4096)?
-        if chunk.len() == 0 { break }
-        resp = resp + chunk
-    }
-    let body = match strings.index(resp, "\r\n\r\n") {
-        Some(i) => resp[i + 4..].copy()
-        None    => resp.copy()
-    }
-    return Ok(body)
+    return http.response(404, "not found")
 }
 
 fn main() -> Result[(), Error] {
     let inbox = chan Msg(64)
-    let stats_inbox = inbox.copy()
-    spawn stats(stats_inbox)
-
+    spawn stats(inbox.copy())
     let l = net.listen("127.0.0.1:0")?
-    let addr = l.addr()
-    let serve_inbox = inbox.copy()
-    spawn serve(l, serve_inbox)
+    let base = "http://" + l.addr()
+    spawn http.serve(l, Site{ inbox: inbox.copy() })
 
     for path in ["/", "/echo/ping", "/nope", "/stats"] {
-        let body = get(addr, path)?
-        print(body)
+        let r = http.get(base + path)?
+        print(f"{r.status} {r.reason}: {r.body}")
     }
+    let r = http.post(base + "/shout", "text/plain", "quiet words")?
+    print(f"{r.status} {r.reason}: {r.body} ({r.headers.get("content-type") or "?"})")
     return Ok(())
 }
