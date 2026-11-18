@@ -1,5 +1,8 @@
 // List.sort and map, Map, struct equality, package-level values.
-struct P { x: int, y: int }
+struct P {
+    x: int
+    y: int
+}
 
 let limit = 3
 var counter = 0

@@ -1,5 +1,7 @@
 // A panic runs destructors and defers on its way out, then aborts.
-struct Guard { name: string }
+struct Guard {
+    name: string
+}
 fn (g: own Guard) drop() { print(f"drop {g.name}") }
 
 fn inner(xs: List[int]) {

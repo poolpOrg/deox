@@ -12,7 +12,7 @@ import "strings"
     remove(path)?
     match read_file(path) {
         Ok(_)  => panic("the file should be gone")
-        Err(_) => {}
+        Err(_) => { }
     }
     return Ok(())
 }
@@ -20,6 +20,6 @@ import "strings"
 @test fn environment() {
     match env("ALJUNA_SURELY_UNSET_VARIABLE") {
         Some(v) => panic(f"unexpected value {v}")
-        None    => {}
+        None    => { }
     }
 }

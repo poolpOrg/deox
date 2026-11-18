@@ -14,8 +14,14 @@ extern "c" fn div(a: ffi.c_int, b: ffi.c_int) -> Div
 extern "c" fn gettimeofday(tv: *mut Timeval, tz: *ffi.c_void) -> ffi.c_int
 extern "c" fn snprintf(buf: *mut ffi.c_char, n: size, fmt: *ffi.c_char, ...) -> ffi.c_int
 
-@c struct Div { quot: ffi.c_int, rem: ffi.c_int }
-@c struct Timeval { sec: ffi.c_long, usec: ffi.c_suseconds_t }
+@c struct Div {
+    quot: ffi.c_int
+    rem: ffi.c_int
+}
+@c struct Timeval {
+    sec: ffi.c_long
+    usec: ffi.c_suseconds_t
+}
 
 fn main() {
     unsafe {

@@ -41,9 +41,9 @@ fn main() -> Result[(), Error] {
     }
 
     match code {
-        200 | 204  => ok()
-        400..=499  => client_error(code)
-        _          => other()
+        200 | 204 => ok()
+        400..=499 => client_error(code)
+        _         => other()
     }
     return Ok(())
 }

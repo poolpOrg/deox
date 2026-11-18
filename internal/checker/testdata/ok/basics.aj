@@ -10,7 +10,7 @@ pub enum Shape {
     Empty
 }
 
-fn (p: Point) norm() -> f64 { return p.x*p.x + p.y*p.y }
+fn (p: Point) norm() -> f64 { return p.x * p.x + p.y * p.y }
 fn (p: inout Point) scale(k: f64) { p.x *= k; p.y *= k }
 fn (p: own Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
 
@@ -24,9 +24,9 @@ fn (s: Shape) area() -> f64 {
 
 fn classify(code: int) -> string {
     return match code {
-        200 | 204  => "ok"
-        400..=499  => "client error"
-        _          => "other"
+        200 | 204 => "ok"
+        400..=499 => "client error"
+        _         => "other"
     }
 }
 
@@ -35,6 +35,7 @@ fn loops(n: size) -> size {
     for i in 0..n { total += i }
     var k = 0
     while k < 10 { k += 1 }
+
     outer:
     for i in 0..n {
         for j in 0..n {

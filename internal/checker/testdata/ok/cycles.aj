@@ -59,7 +59,7 @@ fn main() {
             Some(_) => print("alive")
             None    => print("gone")
         }
-        None => print("none")
+        None     => print("none")
     }
     print(f"{runtime.live_boxes()}")
 }

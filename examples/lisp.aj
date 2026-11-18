@@ -80,7 +80,7 @@ fn parse(tokens: List[string], pos: inout size) -> Result[Value, string] {
 fn lookup(env: ref mut Env, name: string) -> Option[Value] {
     match env.vars.get(name) {
         Some(v) => return Some(v.copy())
-        None    => {}
+        None    => { }
     }
     return match env.parent {
         Some(p) => lookup(p.copy(), name)
@@ -155,7 +155,7 @@ fn apply_builtin(name: string, args: own List[Value]) -> Result[Value, string] {
 fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
     match expr {
         Num(_) | Bool(_) | Lambda(_) | Builtin(_) => return Ok(expr)
-        Sym(name) => return Ok(lookup(env, name) or return Err(f"unbound symbol {name}"))
+        Sym(name)   => return Ok(lookup(env, name) or return Err(f"unbound symbol {name}"))
         List(items) => {
             if items.len() == 0 { return Ok(Value.List(List[Value]())) }
             let head = (items.get(0) or Value.Num(0)).copy()
@@ -195,7 +195,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                                 env.vars.insert(name.copy(), f)
                                 return Ok(Value.Sym(name))
                             }
-                            _ => return Err("bad define")
+                            _               => return Err("bad define")
                         }
                     }
                     if form == "lambda" {
@@ -209,7 +209,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                                     }
                                 }
                             }
-                            _ => return Err("lambda needs a parameter list")
+                            _              => return Err("lambda needs a parameter list")
                         }
                         let body = (items.get(2) or Value.Num(0)).copy()
                         return Ok(Value.Lambda(ref Closure{ params: params, body: body, env: env.copy() }))
@@ -222,7 +222,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                         return Ok(last)
                     }
                 }
-                _ => {}
+                _         => { }
             }
             // A call: evaluate the operator and the operands.
             let op = eval(head, env.copy())?
@@ -232,7 +232,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
             }
             match op {
                 Builtin(name) => return apply_builtin(name.copy(), args)
-                Lambda(c) => {
+                Lambda(c)     => {
                     if c.params.len() != args.len() {
                         return Err(f"expected {c.params.len()} arguments, got {args.len()}")
                     }
@@ -242,7 +242,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                     }
                     return eval(c.body.copy(), frame)
                 }
-                _ => return Err(f"not a function: {show(op)}")
+                _             => return Err(f"not a function: {show(op)}")
             }
         }
     }

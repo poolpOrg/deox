@@ -6,9 +6,17 @@ interface Shape {
     fn area() -> f64
 }
 
-struct Circle : Shape { r: f64 }
-struct Rect : Shape { w: f64, h: f64 }
-struct Tri : Shape { b: f64, h: f64 }
+struct Circle : Shape {
+    r: f64
+}
+struct Rect : Shape {
+    w: f64
+    h: f64
+}
+struct Tri : Shape {
+    b: f64
+    h: f64
+}
 
 fn (c: Circle) area() -> f64 { return 3.141592653589793 * c.r * c.r }
 fn (r: Rect) area() -> f64 { return r.w * r.h }

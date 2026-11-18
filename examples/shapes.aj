@@ -10,7 +10,7 @@ pub enum Shape {
     Empty
 }
 
-fn (p: Point) norm() -> f64 { return (p.x*p.x + p.y*p.y).sqrt() }
+fn (p: Point) norm() -> f64 { return (p.x * p.x + p.y * p.y).sqrt() }
 fn (p: inout Point) scale(k: f64) { p.x *= k; p.y *= k }
 fn (p: own Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
 
@@ -33,7 +33,9 @@ pub interface Iterator {
     fn next(inout) -> Option[Item]
 }
 
-struct Circle : HasArea { r: f64 }
+struct Circle : HasArea {
+    r: f64
+}
 
 fn largest[T: HasArea](xs: []T) -> Option[T] {
     var best: Option[T] = None

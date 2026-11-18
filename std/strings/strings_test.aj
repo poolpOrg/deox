@@ -5,7 +5,7 @@
     assert((it.next() or "") == "three", "third field")
     match it.next() {
         Some(x) => panic(f"extra field {x}")
-        None    => {}
+        None    => { }
     }
 }
 
@@ -35,7 +35,7 @@
     assert((parse_int("007") or 0) == 7, "leading zeros")
     match parse_int("4x") {
         Some(v) => panic(f"parsed garbage as {v}")
-        None    => {}
+        None    => { }
     }
     return Ok(())
 }

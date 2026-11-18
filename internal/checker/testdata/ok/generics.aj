@@ -8,10 +8,15 @@ pub interface Iterator {
     fn next(inout) -> Option[Item]
 }
 
-struct Square : HasArea { side: f64 }
+struct Square : HasArea {
+    side: f64
+}
 fn (s: Square) area() -> f64 { return s.side * s.side }
 
-struct Counter { n: int, limit: int }
+struct Counter {
+    n: int
+    limit: int
+}
 fn (c: inout Counter) next() -> Option[int] {
     if c.n >= c.limit { return None }
     c.n += 1

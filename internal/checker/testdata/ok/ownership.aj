@@ -75,10 +75,14 @@ fn main() -> Result[(), Error] {
     jobs <- 1
     jobs <- 2
     select {
-        case v := <-out: print(f"{v or 0}")
-        case jobs <- 3: print("sent")
-        case <-out: print("got one")
-        default: print("nothing")
+        case v := <-out:
+            print(f"{v or 0}")
+        case jobs <- 3:
+            print("sent")
+        case <-out:
+            print("got one")
+        default:
+            print("nothing")
     }
     close(jobs)
 

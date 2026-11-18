@@ -42,8 +42,11 @@ fn main() {
     var got = 0
     loop {
         select {
-            case v := <-a: got = v or 0; break
-            case <-b: panic("b has nothing")
+            case v := <-a:
+                got = v or 0
+                break
+            case <-b:
+                panic("b has nothing")
         }
     }
     print(f"{got}")

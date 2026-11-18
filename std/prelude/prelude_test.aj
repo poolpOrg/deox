@@ -38,7 +38,10 @@
     assert((ok or 0) == 1, "or on Result")
 }
 
-struct Keyed { k: int, i: int }
+struct Keyed {
+    k: int
+    i: int
+}
 
 @test fn sort_large_and_stable() {
     // A hundred thousand pseudo-random values through the run-based
