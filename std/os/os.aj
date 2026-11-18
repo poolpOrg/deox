@@ -31,6 +31,22 @@ pub struct File { }
 @builtin pub fn env(name: string) -> Option[string]
 /// Ends the process now; destructors of live frames do not run.
 @builtin pub fn exit(code: int) -> never
+/// This process's id.
+@builtin pub fn pid() -> int
+
+/// The signals a program can subscribe to or send.
+pub enum Signal {
+    Interrupt
+    Terminate
+    Hangup
+    User1
+    User2
+}
+
+/// A channel that receives sig each time it arrives, replacing the
+/// default action. A signal that arrives while sixteen are already
+/// waiting on the channel is dropped.
+@builtin pub fn notify(sig: Signal) -> chan Signal
 
 /// What stat reports about a path.
 pub struct FileInfo {

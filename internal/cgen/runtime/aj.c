@@ -24,6 +24,9 @@ static pthread_mutex_t aj_print_mu = PTHREAD_MUTEX_INITIALIZER;
 void aj_init(int argc, char **argv) {
 	aj_argc = argc;
 	aj_argv = argv;
+	/* A write to a closed pipe or socket reports EPIPE instead of
+	 * ending the process. */
+	signal(SIGPIPE, SIG_IGN);
 	const char *seed = getenv("ALJUNA_SEED");
 	if (seed != NULL) {
 		uint32_t v = (uint32_t)strtoul(seed, NULL, 10);
@@ -456,6 +459,7 @@ static struct {
 	aj_task *head, *tail; /* the global queue */
 	_Atomic int idle;     /* workers parked on cv */
 	_Atomic int spinning; /* workers looking for work after a wake-up */
+	int wakes;            /* wake-ups signalled but not yet taken by a woken worker */
 	int nworkers;
 	aj_worker **workers;
 	aj_size stack_size;
@@ -492,6 +496,7 @@ static void aj_wake_one(void) {
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.idle > 0 && aj_sched.spinning == 0) {
 		aj_sched.spinning++;
+		aj_sched.wakes++;
 		pthread_cond_signal(&aj_sched.cv);
 	}
 	pthread_mutex_unlock(&aj_sched.mu);
@@ -629,7 +634,16 @@ static aj_task *aj_next_task(aj_worker *w) {
 		aj_sched.idle++;
 		pthread_cond_wait(&aj_sched.cv, &aj_sched.mu);
 		aj_sched.idle--;
-		w->spinning = true; /* the waker counted this worker */
+		/* The waker counted one spinning worker per signal; a worker
+		 * woken without one (a spurious wake-up, as after a signal
+		 * handler ran on this thread) looks around without being
+		 * counted, or the count would drift and wake-ups be lost. */
+		if (aj_sched.wakes > 0) {
+			aj_sched.wakes--;
+			w->spinning = true;
+		} else {
+			w->spinning = false;
+		}
 		pthread_mutex_unlock(&aj_sched.mu);
 		spins = 0;
 	}
@@ -2076,6 +2090,145 @@ aj_u64 aj_rt_splitmix(aj_u64 *state) {
 	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
 	z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
 	return z ^ (z >> 31);
+}
+
+/* ------------------------------------------------------------------ */
+/* Processes and signals                                               */
+
+extern char **environ;
+
+/* Starts cmd, found on PATH, with pipes on its three standard streams;
+ * the parent's ends are non-blocking so reads and writes park. */
+int aj_rt_spawn(aj_string cmd, aj_list_raw *args, int *pid, int *in_fd, int *out_fd, int *err_fd) {
+	aj_string *items = args->items;
+	char **argv = calloc(args->len + 2, sizeof(char *));
+	argv[0] = aj_cstr(cmd);
+	for (aj_size i = 0; i < args->len; i++) argv[i + 1] = aj_cstr(items[i]);
+	int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
+	int e = 0;
+	if (pipe(in) != 0 || pipe(out) != 0 || pipe(err) != 0) e = errno;
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	if (e == 0) {
+		posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+		posix_spawn_file_actions_adddup2(&fa, out[1], 1);
+		posix_spawn_file_actions_adddup2(&fa, err[1], 2);
+		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
+		for (int i = 0; i < 6; i++) posix_spawn_file_actions_addclose(&fa, fds[i]);
+		pid_t p;
+		e = posix_spawnp(&p, argv[0], &fa, NULL, argv, environ);
+		if (e == 0) *pid = (int)p;
+	}
+	posix_spawn_file_actions_destroy(&fa);
+	for (aj_size i = 0; i < args->len + 1; i++) free(argv[i]);
+	free(argv);
+	if (in[0] >= 0) close(in[0]);
+	if (out[1] >= 0) close(out[1]);
+	if (err[1] >= 0) close(err[1]);
+	if (e != 0) {
+		if (in[1] >= 0) close(in[1]);
+		if (out[0] >= 0) close(out[0]);
+		if (err[0] >= 0) close(err[0]);
+		return e;
+	}
+	aj_set_nonblock(in[1]);
+	aj_set_nonblock(out[0]);
+	aj_set_nonblock(err[0]);
+	*in_fd = in[1];
+	*out_fd = out[0];
+	*err_fd = err[0];
+	return 0;
+}
+
+/* Reaps the child: its exit status, or 128 plus the signal that ended
+ * it. The wait polls with a backoff that tops out at ten milliseconds,
+ * so it never holds a worker thread. */
+int aj_rt_wait(int pid, aj_int *status) {
+	int64_t backoff = 100000;
+	for (;;) {
+		int st;
+		pid_t r = waitpid((pid_t)pid, &st, WNOHANG);
+		if (r == (pid_t)pid) {
+			if (WIFEXITED(st)) *status = WEXITSTATUS(st);
+			else if (WIFSIGNALED(st)) *status = 128 + WTERMSIG(st);
+			else *status = -1;
+			return 0;
+		}
+		if (r < 0) {
+			if (errno == EINTR) continue;
+			return errno;
+		}
+		aj_sleep_ns(backoff);
+		if (backoff < 10000000) backoff *= 2;
+	}
+}
+
+int aj_rt_kill(int pid, int signo) {
+	return kill((pid_t)pid, signo) == 0 ? 0 : errno;
+}
+
+/* Signals: the handler writes the number to a pipe; a task of the
+ * runtime reads it and offers the signal to every channel subscribed
+ * to it, dropping it when the channel is full. */
+static int aj_sig_pipe[2] = {-1, -1};
+static pthread_mutex_t aj_sig_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { int signo; aj_chan *c; uint32_t tag; } aj_sig_subs[64];
+static int aj_sig_n;
+
+static void aj_sig_handler(int signo) {
+	unsigned char b = (unsigned char)signo;
+	int saved = errno;
+	ssize_t r = write(aj_sig_pipe[1], &b, 1);
+	(void)r;
+	errno = saved;
+}
+
+static void aj_sig_pump(void *ctx) {
+	(void)ctx;
+	for (;;) {
+		unsigned char buf[64];
+		ssize_t n = read(aj_sig_pipe[0], buf, sizeof buf);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			if (errno == EAGAIN || errno == EWOULDBLOCK) {
+				if (aj_wait_fd(aj_sig_pipe[0], AJ_WAIT_READ) != 0) return;
+				continue;
+			}
+			return;
+		}
+		for (ssize_t i = 0; i < n; i++) {
+			pthread_mutex_lock(&aj_sig_mu);
+			for (int j = 0; j < aj_sig_n; j++) {
+				if (aj_sig_subs[j].signo != buf[i]) continue;
+				uint32_t tag = aj_sig_subs[j].tag;
+				aj_chan_try_send(aj_sig_subs[j].c, &tag);
+			}
+			pthread_mutex_unlock(&aj_sig_mu);
+		}
+	}
+}
+
+void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag) {
+	pthread_mutex_lock(&aj_sig_mu);
+	if (aj_sig_pipe[0] < 0) {
+		if (pipe(aj_sig_pipe) != 0) aj_panic_cstr("cannot create the signal pipe");
+		aj_set_nonblock(aj_sig_pipe[0]);
+		aj_set_nonblock(aj_sig_pipe[1]);
+		aj_spawn(aj_sig_pump, NULL);
+	}
+	if (aj_sig_n < 64) {
+		aj_sig_subs[aj_sig_n].signo = signo;
+		aj_sig_subs[aj_sig_n].c = aj_chan_copy(c);
+		aj_sig_subs[aj_sig_n].tag = tag;
+		aj_sig_n++;
+	}
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = aj_sig_handler;
+	sa.sa_flags = SA_RESTART;
+	sigemptyset(&sa.sa_mask);
+	sigaction(signo, &sa, NULL);
+	pthread_mutex_unlock(&aj_sig_mu);
 }
 
 int aj_rt_create(aj_string path, int *fd_out) {

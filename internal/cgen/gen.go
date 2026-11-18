@@ -754,6 +754,8 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 		return fmt.Sprintf("struct %s { aj_sb sb; };\n", name)
 	case "File", "Listener", "Conn":
 		return fmt.Sprintf("struct %s { int fd; };\n", name)
+	case "Child":
+		return fmt.Sprintf("struct %s { int pid; int in_fd; int out_fd; int err_fd; };\n", name)
 	case "Fields":
 		return fmt.Sprintf("struct %s { aj_string s; aj_size pos; };\n", name)
 	case "cstring":
@@ -1021,6 +1023,8 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				fmt.Fprintf(sb, "\taj_sb_drop(&%s.sb);\n", path)
 			case "File", "Listener", "Conn":
 				fmt.Fprintf(sb, "\tif (%s.fd >= 0) aj_rt_close(%s.fd);\n", path, path)
+			case "Child":
+				fmt.Fprintf(sb, "\tif (%s.in_fd >= 0) aj_rt_close(%s.in_fd);\n\tif (%s.out_fd >= 0) aj_rt_close(%s.out_fd);\n\tif (%s.err_fd >= 0) aj_rt_close(%s.err_fd);\n", path, path, path, path, path, path)
 			case "Fields":
 				fmt.Fprintf(sb, "\taj_str_drop(%s.s);\n", path)
 			case "cstring":

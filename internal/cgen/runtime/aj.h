@@ -15,6 +15,9 @@
 #include <math.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <dirent.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -604,6 +607,10 @@ void aj_print(aj_string s);
 void aj_eprint(aj_string s);
 int aj_rt_std_fd(int which);
 int aj_rt_append(aj_string path, int *fd_out);
+int aj_rt_spawn(aj_string cmd, aj_list_raw *args, int *pid, int *in_fd, int *out_fd, int *err_fd);
+int aj_rt_wait(int pid, aj_int *status);
+int aj_rt_kill(int pid, int signo);
+void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag);
 aj_u64 aj_rt_entropy(void);
 aj_u64 aj_rt_splitmix(aj_u64 *state);
 bool aj_rt_parse_int_base(aj_string s, aj_int base, aj_int *out);
