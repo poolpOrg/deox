@@ -14,7 +14,7 @@ run() {
 			set -e
 			uname -m
 			# The LLVM backend needs a clang that speaks opaque pointers.
-			apt-get install -y -qq clang-16 > /dev/null 2>&1 && export ALJUNA_CLANG=clang-16 || echo "no clang-16: the LLVM backend test is skipped"
+			(apt-get update -qq && apt-get install -y -qq clang-16) > /dev/null 2>&1 && export ALJUNA_CLANG=clang-16 || echo "no clang-16: the LLVM backend test is skipped"
 			go vet ./...
 			go test ./... 2>&1 | grep -v "no test files"
 			go build -o /tmp/aljuna ./cmd/aljuna

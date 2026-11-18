@@ -64,7 +64,7 @@ func compileC(t *testing.T, c string, libs ...string) string {
 	}
 	bin := filepath.Join(dir, "prog")
 	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir}
+		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir, "-lm"}
 	for _, l := range libs {
 		args = append(args, "-l"+l)
 	}
