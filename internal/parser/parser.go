@@ -53,16 +53,24 @@ type Parser struct {
 
 // ParseFile parses src as the file named name.
 func ParseFile(name string, src []byte) (*ast.File, error) {
+	f, _, err := ParseFileComments(name, src)
+	return f, err
+}
+
+// ParseFileComments is ParseFile returning the comments too, in source
+// order, for the formatter.
+func ParseFileComments(name string, src []byte) (*ast.File, []lexer.Comment, error) {
 	p := &Parser{file: name, lex: lexer.New(src)}
 	p.next()
 	f := p.parseFile()
+	comments := p.lex.Comments
 	for _, e := range p.lex.Errors() {
 		p.errors = append(p.errors, &Error{File: name, Pos: e.Pos, Msg: e.Msg})
 	}
 	if len(p.errors) > 0 {
-		return f, p.errors
+		return f, comments, p.errors
 	}
-	return f, nil
+	return f, comments, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -462,7 +470,7 @@ func (p *Parser) parseStruct(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.St
 			p.skipNewlines()
 		}
 	}
-	p.expect(token.RBRACE)
+	d.End = p.expect(token.RBRACE)
 	return d
 }
 
@@ -498,7 +506,7 @@ func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.Enum
 			p.skipNewlines()
 		}
 	}
-	p.expect(token.RBRACE)
+	d.End = p.expect(token.RBRACE)
 	return d
 }
 
@@ -522,7 +530,7 @@ func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast
 		}
 		p.endStmt()
 	}
-	p.expect(token.RBRACE)
+	d.End = p.expect(token.RBRACE)
 	return d
 }
 
@@ -881,7 +889,7 @@ func (p *Parser) parseSelect() *ast.SelectStmt {
 		}
 		s.Cases = append(s.Cases, c)
 	}
-	p.expect(token.RBRACE)
+	s.End = p.expect(token.RBRACE)
 	return s
 }
 
@@ -1005,7 +1013,7 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 				p.skipNewlines()
 			}
 			p.skipNewlines()
-			p.expect(token.RPAREN)
+			c.End = p.expect(token.RPAREN)
 			x = c
 		case token.LBRACK:
 			p.next()
@@ -1074,7 +1082,7 @@ func (p *Parser) parseStructLit(typ ast.Expr) ast.Expr {
 		}
 		p.skipNewlines()
 	}
-	p.expect(token.RBRACE)
+	lit.End = p.expect(token.RBRACE)
 	return lit
 }
 
@@ -1133,7 +1141,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 				break
 			}
 		}
-		p.expect(token.RBRACK)
+		a.End = p.expect(token.RBRACK)
 		if len(a.Elems) == 1 && p.startsTypeAfterBracket() {
 			// It was `[N]T{...}` after all.
 			a.Type = &ast.ArrayType{At: pos, Len: a.Elems[0], Elem: p.parseType()}
@@ -1196,7 +1204,7 @@ func (p *Parser) parseArrayElems(a *ast.ArrayLit) {
 		}
 		p.skipNewlines()
 	}
-	p.expect(token.RBRACE)
+	a.End = p.expect(token.RBRACE)
 }
 
 func (p *Parser) parseFuncLit() ast.Expr {
@@ -1249,7 +1257,7 @@ func (p *Parser) parseMatch() ast.Expr {
 			p.skipNewlines()
 		}
 	}
-	p.expect(token.RBRACE)
+	m.End = p.expect(token.RBRACE)
 	return m
 }
 

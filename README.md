@@ -28,6 +28,9 @@ cleanup, no tracing garbage collector.
   its tests.
 - `internal/testrun` — `aljuna test DIR`: builds the package's test
   binary and runs each `@test` function in a process of its own.
+- `internal/format` — `aljuna fmt`: prints a parsed file back in the
+  canonical style with its comments, checked by a round trip over every
+  source file in the repository.
 - `bench/` — nine benchmarks against C, Rust, and Go (`python3 bench/suite.py`),
   with results and the weak points they found in `bench/RESULTS.md`.
 - `scripts/linux-test.sh` — the suite and every test program on Linux
@@ -65,6 +68,7 @@ go build -o aljuna ./cmd/aljuna
 ./wordcount examples/*.aj
 ./aljuna build -o app internal/checker/testdata/modules/app/cmd/app   # a package in a module
 ./aljuna test std/strings                                            # a package's @test functions
+./aljuna fmt std examples                                            # rewrite in the canonical style; -l lists
 go test ./...
 ```
 

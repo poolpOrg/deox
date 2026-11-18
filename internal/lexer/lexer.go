@@ -7,6 +7,7 @@
 package lexer
 
 import (
+	"strings"
 	"fmt"
 	"unicode"
 	"unicode/utf8"
@@ -23,6 +24,14 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Pos, e.Msg) }
 
 // Lexer holds scanning state.
+// Comment is a comment the lexer skipped, kept for the formatter: Text
+// is the source text including its delimiters.
+type Comment struct {
+	Pos   token.Pos
+	Text  string
+	Block bool
+}
+
 type Lexer struct {
 	src    []byte
 	off    int // current byte offset
@@ -30,6 +39,8 @@ type Lexer struct {
 	col    int
 	last   token.Kind // last emitted token kind, for newline insertion
 	errors []*Error
+	// Comments collects every comment in source order.
+	Comments []Comment
 	base   int // offset of src[0] in the enclosing file
 }
 
@@ -125,12 +136,15 @@ func (l *Lexer) Next() token.Token {
 
 		// Comments.
 		if c == '/' && l.peekByte(1) == '/' {
+			start := l.off
 			for l.off < len(l.src) && l.src[l.off] != '\n' {
 				l.advance(1)
 			}
+			l.Comments = append(l.Comments, Comment{Pos: pos, Text: strings.TrimRight(string(l.src[start:l.off]), " \t\r")})
 			continue
 		}
 		if c == '/' && l.peekByte(1) == '*' {
+			start := l.off
 			l.advance(2)
 			sawNewline := false
 			for {
@@ -147,6 +161,7 @@ func (l *Lexer) Next() token.Token {
 				}
 				l.advance(1)
 			}
+			l.Comments = append(l.Comments, Comment{Pos: pos, Text: string(l.src[start:l.off]), Block: true})
 			if sawNewline && l.needsNewline() {
 				return l.emit(token.NEWLINE, "", pos)
 			}

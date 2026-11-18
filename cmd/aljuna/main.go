@@ -8,6 +8,7 @@
 //	aljuna emit PATH     print the generated C
 //	aljuna build PATH    compile the package at PATH to an executable (-o NAME)
 //	aljuna test DIR      build the test binary of the package at DIR and run its @test functions
+//	aljuna fmt PATH...   rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead
 //	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock
 //
 // A directory is a package: every selected .aj file in it. A file is a
@@ -30,6 +31,7 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/cgen"
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/format"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
 	"github.com/poolpOrg/aljunalang/internal/modget"
 	"github.com/poolpOrg/aljunalang/internal/parser"
@@ -38,7 +40,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v]|get) PATH")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v]|get) PATH\n       aljuna fmt [-l] PATH...")
 	os.Exit(2)
 }
 
@@ -173,6 +175,66 @@ func runtimeObject(cc string, cflags []string, dir, h, rt string) string {
 	return obj
 }
 
+// formatPaths rewrites every .aj file under the given paths in the
+// canonical style (internal/format). With -l it only lists the files
+// that would change, and exits 1 when there are any.
+func formatPaths(args []string) int {
+	list := false
+	if len(args) > 0 && args[0] == "-l" {
+		list = true
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		usage()
+	}
+	var files []string
+	for _, a := range args {
+		st, err := os.Stat(a)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if !st.IsDir() {
+			files = append(files, a)
+			continue
+		}
+		filepath.Walk(a, func(path string, info os.FileInfo, err error) error {
+			if err == nil && !info.IsDir() && strings.HasSuffix(path, ".aj") {
+				files = append(files, path)
+			}
+			return nil
+		})
+	}
+	status := 0
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			status = 1
+			continue
+		}
+		out, err := format.Source(path, src)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			status = 1
+			continue
+		}
+		if string(out) == string(src) {
+			continue
+		}
+		if list {
+			fmt.Println(path)
+			status = 1
+			continue
+		}
+		if err := os.WriteFile(path, out, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			status = 1
+		}
+	}
+	return status
+}
+
 // stdRoot locates the standard library: $ALJUNA_STD when set, for work
 // on the library itself, else the copy embedded in this binary, unpacked
 // once per version into the cache directory.
@@ -209,6 +271,9 @@ func main() {
 	}
 	cmd := os.Args[1]
 	rest := os.Args[2:]
+	if cmd == "fmt" {
+		os.Exit(formatPaths(rest))
+	}
 	out := ""
 	if cmd == "build" && len(rest) >= 3 && rest[0] == "-o" {
 		out = rest[1]

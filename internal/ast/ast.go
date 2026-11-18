@@ -142,6 +142,7 @@ type StructDecl struct {
 	TypeParams []*TypeParam
 	Implements []Type
 	Fields     []*Field
+	End        token.Pos // the closing brace
 }
 
 // Variant is one enum variant.
@@ -159,6 +160,7 @@ type EnumDecl struct {
 	Name       string
 	TypeParams []*TypeParam
 	Variants   []*Variant
+	End        token.Pos // the closing brace
 }
 
 // InterfaceDecl is `interface Name[...] { type Item; fn ... }`.
@@ -170,6 +172,7 @@ type InterfaceDecl struct {
 	TypeParams []*TypeParam
 	AssocTypes []string
 	Methods    []*FuncDecl
+	End        token.Pos // the closing brace
 }
 
 // TypeDecl is `type Name = T`, a distinct named type.
@@ -445,6 +448,7 @@ type SelectCase struct {
 type SelectStmt struct {
 	At    token.Pos
 	Cases []*SelectCase
+	End   token.Pos // the closing brace
 }
 
 func (s *Block) Pos() token.Pos        { return s.At }
@@ -556,6 +560,7 @@ type CallExpr struct {
 	At   token.Pos
 	Fun  Expr
 	Args []*Arg
+	End  token.Pos // the closing parenthesis
 }
 
 // IndexExpr is `x[i]` or a generic instantiation `x[T, U]`; the parser
@@ -586,6 +591,7 @@ type StructLit struct {
 	At     token.Pos
 	Type   Expr
 	Fields []*FieldInit
+	End    token.Pos // the closing brace
 }
 
 // TupleLit is `(a, b)`; `()` is the unit value.
@@ -600,6 +606,7 @@ type ArrayLit struct {
 	At    token.Pos
 	Type  Type // nil for the untyped form
 	Elems []Expr
+	End   token.Pos // the closing bracket or brace
 }
 
 // ParenExpr is `(x)`.
@@ -633,6 +640,7 @@ type MatchExpr struct {
 	Own     bool // `match own x`: the subject is consumed, payloads are moved into the bindings
 	Subject Expr
 	Arms    []*MatchArm
+	End     token.Pos // the closing brace
 }
 
 // BlockExpr is a block in value position.
