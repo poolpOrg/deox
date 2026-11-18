@@ -49,6 +49,8 @@ pub struct List[T] { }
 /// Removes and returns the element at i, shifting the rest down.
 @builtin pub fn (l: inout List[T]) remove(i: size) -> T
 @builtin pub fn (l: inout List[T]) clear()
+/// Exchanges the elements at i and j.
+@builtin pub fn (l: inout List[T]) swap(i: size, j: size)
 @builtin pub fn (l: List[T]) contains(x: T) -> bool
 
 /// A hash map.

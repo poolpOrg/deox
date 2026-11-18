@@ -604,6 +604,8 @@ void aj_print(aj_string s);
 void aj_eprint(aj_string s);
 int aj_rt_std_fd(int which);
 int aj_rt_append(aj_string path, int *fd_out);
+aj_u64 aj_rt_entropy(void);
+aj_u64 aj_rt_splitmix(aj_u64 *state);
 bool aj_rt_parse_int_base(aj_string s, aj_int base, aj_int *out);
 bool aj_rt_parse_float(aj_string s, aj_f64 *out);
 int aj_rt_stat(aj_string path, aj_size *size, bool *is_dir, bool *is_file, aj_int *mtime, aj_int *mode);

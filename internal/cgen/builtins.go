@@ -112,6 +112,21 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int fd; int e = aj_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "prelude..eprint":
 		body = "aj_eprint(p_s);"
+	case "prelude.List.swap":
+		et := g.cType(sig.Recv.Type.(*types.Named).Args[0])
+		body = fmt.Sprintf("aj_bounds(p_i, self->len); aj_bounds(p_j, self->len);\n\t%s t = self->items[p_i]; self->items[p_i] = self->items[p_j]; self->items[p_j] = t;", et)
+	case "random..entropy":
+		body = "return aj_rt_entropy();"
+	case "random..seed":
+		body = fmt.Sprintf("aj_u64 st = p_s; %s r; r.s0 = aj_rt_splitmix(&st); r.s1 = aj_rt_splitmix(&st); r.s2 = aj_rt_splitmix(&st); r.s3 = aj_rt_splitmix(&st); return r;", g.cType(sig.Result))
+	case "random.Rng.next":
+		// xoshiro256**.
+		body = `aj_u64 result = self->s1 * 5; result = ((result << 7) | (result >> 57)) * 9;
+	aj_u64 t = self->s1 << 17;
+	self->s2 ^= self->s0; self->s3 ^= self->s1; self->s1 ^= self->s2; self->s0 ^= self->s3;
+	self->s2 ^= t;
+	self->s3 = (self->s3 << 45) | (self->s3 >> 19);
+	return result;`
 	case "os..stat":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("aj_size sz; bool d, f; aj_int m, md; int e = aj_rt_stat(p_path, &sz, &d, &f, &m, &md);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ .size = sz, .is_dir = d, .is_file = f, .modified = m, .mode = md } } };",

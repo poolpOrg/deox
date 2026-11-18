@@ -2053,6 +2053,31 @@ aj_string aj_rt_cwd(void) {
 	return aj_str_from(buf, strlen(buf));
 }
 
+/* Random bits from the operating system. */
+#if defined(__linux__)
+#include <sys/random.h>
+#endif
+aj_u64 aj_rt_entropy(void) {
+	aj_u64 v = 0;
+#if defined(__linux__)
+	if (getrandom(&v, sizeof v, 0) != (ssize_t)sizeof v) {
+		int fd = open("/dev/urandom", O_RDONLY);
+		if (fd >= 0) { if (read(fd, &v, sizeof v) != (ssize_t)sizeof v) v ^= (aj_u64)aj_now_ns(); close(fd); }
+	}
+#else
+	arc4random_buf(&v, sizeof v);
+#endif
+	return v;
+}
+
+/* splitmix64, which seeds the generator from one word. */
+aj_u64 aj_rt_splitmix(aj_u64 *state) {
+	aj_u64 z = (*state += 0x9e3779b97f4a7c15ULL);
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+	z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+	return z ^ (z >> 31);
+}
+
 int aj_rt_create(aj_string path, int *fd_out) {
 	char *c = aj_cstr(path);
 	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC, 0644);
