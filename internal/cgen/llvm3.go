@@ -1,0 +1,736 @@
+package cgen
+
+// The LLVM backend, stage 3: handles. A ref, ref mut or weak handle is
+// a pointer to a counted box the C unit defines (aj_hdr, the cycle
+// descriptor when the value can take part in a cycle, then the value);
+// the IR reaches the value at an offset the C unit asserts. Reading,
+// matching, calling and assigning through a handle follow the C
+// backend: a borrow through a ref mut counts itself in the header's
+// exclusivity field for its scope, a modification needs it to be zero.
+// C function pointers are called through a bridge that reaches the C
+// wrapper of the pointer type, and a function used as one is reached
+// through a constant the C unit exports.
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/types"
+)
+
+// ---------------------------------------------------------------------------
+// Boxes
+
+// boxValOff returns the offset of the value inside the box holding an
+// elem, and has the C unit check it.
+func (l *llGen) boxValOff(elem types.Type) int64 {
+	key := "boxoff:" + l.g.typeKey(elem)
+	if s, ok := l.bridges[key]; ok {
+		n, _ := strconv.ParseInt(s, 10, 64)
+		return n
+	}
+	hdr := int64(16)
+	if types.CanCycle(elem) {
+		hdr += 8
+	}
+	var align int64
+	if l.isScalar(elem) {
+		_, align = l.scalarLayout(elem)
+	} else {
+		align = l.layoutOf(elem).align
+	}
+	off := roundUp(hdr, align)
+	box := l.g.boxName(elem)
+	l.bridges[key] = strconv.FormatInt(off, 10)
+	fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(%s, val) == %d, \"llvm layout: %s.val\");\n", box, off, box)
+	return off
+}
+
+// derefPtr returns the address of the value behind a handle or raw
+// pointer value h of type t, and the value's type.
+func (l *llGen) derefPtr(h string, t types.Type) (string, types.Type) {
+	switch x := t.(type) {
+	case *types.Ref:
+		elem := l.g.subst(x.Elem)
+		return l.gep(h, l.boxValOff(elem)), elem
+	case *types.Weak:
+		elem := l.g.subst(x.Elem)
+		return l.gep(h, l.boxValOff(elem)), elem
+	case *types.Ptr:
+		return h, l.g.subst(x.Elem)
+	}
+	l.errorf("internal: %s is not a handle", t)
+	return h, t
+}
+
+// isMutRef reports whether t is a ref mut.
+func isMutRef(t types.Type) bool {
+	r, ok := t.(*types.Ref)
+	return ok && r.Mut
+}
+
+// handleField returns the address and type of the field x selects
+// through a handle or raw pointer. A write through a ref mut checks
+// that no borrow is live.
+func (l *llGen) handleField(x *ast.SelectorExpr, sel *checker.Selection, write bool) (string, types.Type) {
+	hv := l.expr(x.X, nil)
+	if write && isMutRef(hv.t) {
+		l.emit("call void @%s(ptr %s)", l.xlBridge("check"), hv.v)
+	}
+	base, elem := l.derefPtr(hv.v, hv.t)
+	p, ft := l.fieldPtr(elem, base, sanitize(sel.Field.Name))
+	return p, l.g.subst(ft)
+}
+
+// boxNewBridge returns the C function allocating a box around a value
+// of elem copied from memory.
+func (l *llGen) boxNewBridge(elem types.Type) string {
+	key := "boxnew:" + l.g.typeKey(elem)
+	if name, ok := l.bridges[key]; ok {
+		return name
+	}
+	l.bridgeN++
+	name := fmt.Sprintf("ajb_boxnew%d", l.bridgeN)
+	l.bridges[key] = name
+	box := l.g.boxName(elem)
+	desc := ""
+	if types.CanCycle(elem) {
+		desc = fmt.Sprintf(" b->desc = &%s;", l.g.boxDesc(elem))
+	}
+	fmt.Fprintf(&l.g.funcs, "void *%s(const %s *v) { %s *b = malloc(sizeof *b); if (b == NULL) aj_panic_cstr(\"out of memory\"); aj_hdr_init(&b->hdr); aj_box_alloc_note();%s b->val = *v; return b; }\n",
+		name, l.g.cType(elem), box, desc)
+	l.declare(name, fmt.Sprintf("declare ptr @%s(ptr)", name))
+	return name
+}
+
+// refExpr is `ref x` or `ref mut x`: x moves into a new box.
+func (l *llGen) refExpr(x *ast.RefExpr) llVal {
+	rt := l.g.subst(l.g.typeOf(x))
+	r, ok := rt.(*types.Ref)
+	if !ok {
+		l.errorf("%s: internal: ref of %s", x.At, rt)
+		return llVal{t: types.Typ[types.Invalid], v: "undef"}
+	}
+	elem := l.g.subst(r.Elem)
+	v := l.coerceTo(l.expr(x.X, elem), elem, x.X)
+	v = l.consume(v, x.X)
+	var src string
+	if l.isScalar(elem) {
+		src = l.allocaFor(elem, "boxv")
+		l.store(elem, src, l.coerce(v, elem).v)
+	} else {
+		src = v.v
+	}
+	h := l.tmp()
+	l.emit("%s = call ptr @%s(ptr %s)", h, l.boxNewBridge(elem), src)
+	slot := l.allocaFor(rt, "ref")
+	l.emit("store ptr %s, ptr %s", h, slot)
+	return llVal{t: rt, v: h, tmp: l.newTemp(rt, slot)}
+}
+
+// weakExpr is `weak x`: one more weak handle on x's box.
+func (l *llGen) weakExpr(x *ast.WeakExpr) llVal {
+	wt := l.g.subst(l.g.typeOf(x))
+	hv := l.expr(x.X, nil)
+	l.declare("aj_weak_inc", "declare void @aj_weak_inc(ptr)")
+	l.emit("call void @aj_weak_inc(ptr %s)", hv.v)
+	slot := l.allocaFor(wt, "weak")
+	l.emit("store ptr %s, ptr %s", hv.v, slot)
+	return llVal{t: wt, v: hv.v, tmp: l.newTemp(wt, slot)}
+}
+
+// upgradeCall is w.upgrade(): a strong handle while the box is alive.
+func (l *llGen) upgradeCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	optT := l.g.subst(l.g.typeOf(x))
+	hv := l.expr(ci.Recv, nil)
+	l.rtBridge("ajb_rt_weak_upgrade", "int64_t ajb_rt_weak_upgrade(void *h) { return aj_weak_upgrade(h); }", "declare i64 @ajb_rt_weak_upgrade(ptr)")
+	ok := l.tmp()
+	l.emit("%s = call i64 @ajb_rt_weak_upgrade(ptr %s)", ok, hv.v)
+	c := l.tmp()
+	l.emit("%s = icmp ne i64 %s, 0", c, ok)
+	r := l.tmp()
+	l.emit("%s = select i1 %s, ptr %s, ptr null", r, c, hv.v)
+	slot := l.allocaFor(optT, "up")
+	l.emit("store ptr %s, ptr %s", r, slot)
+	return llVal{t: optT, v: r, tmp: l.newTemp(optT, slot)}
+}
+
+// ---------------------------------------------------------------------------
+// Exclusivity through ref mut handles (SPEC §2.9)
+
+// xlBridge returns the bridge to one of the inline exclusivity
+// operations: begin, end, borrow, release or check.
+func (l *llGen) xlBridge(op string) string {
+	name := "ajb_rt_xl_" + op
+	return l.rtBridge(name, fmt.Sprintf("void %s(void *h) { aj_xl_%s(h); }", name, op), fmt.Sprintf("declare void @%s(ptr)", name))
+}
+
+// xlBorrow counts a borrow through the ref mut handle h for the rest
+// of the current scope; the release is a cleanup.
+func (l *llGen) xlBorrow(h string) {
+	slot := l.alloca("ptr", 8, "xl")
+	l.emit("store ptr %s, ptr %s", h, slot)
+	live := l.alloca("i8", 1, "xl.live")
+	l.emit("call void @%s(ptr %s)", l.xlBridge("borrow"), h)
+	l.emit("store i8 1, ptr %s", live)
+	l.addCleanup(l.fn.scopes[len(l.fn.scopes)-1], llCleanup{xl: slot, xlLive: live})
+}
+
+// releaseXl runs the cleanup of a counted borrow.
+func (l *llGen) releaseXl(c llCleanup) {
+	flag := l.tmp()
+	l.emit("%s = load i8, ptr %s", flag, c.xlLive)
+	on := l.tmp()
+	l.emit("%s = icmp ne i8 %s, 0", on, flag)
+	run, done := l.label("xlrel"), l.label("xlreleased")
+	l.emit("br i1 %s, label %%%s, label %%%s", on, run, done)
+	l.block(run)
+	h := l.tmp()
+	l.emit("%s = load ptr, ptr %s", h, c.xl)
+	l.emit("call void @%s(ptr %s)", l.xlBridge("release"), h)
+	l.emit("store i8 0, ptr %s", c.xlLive)
+	l.emit("br label %%%s", done)
+	l.block(done)
+}
+
+// letBorrow counts the borrow a let takes through a ref mut handle,
+// when its value reads a field through one.
+func (l *llGen) letBorrow(v *types.Var, value ast.Expr) {
+	if v == nil || !v.Borrowed {
+		return
+	}
+	if h, ok := l.g.mutHandleOf(value); ok {
+		hv := l.expr(h, nil)
+		l.xlBorrow(hv.v)
+	}
+}
+
+// handleSubject evaluates a match subject that is a handle to an enum:
+// the patterns apply to the object behind it, which a ref mut keeps
+// borrowed for the scope of the match.
+func (l *llGen) handleSubject(e ast.Expr) (ptr string, t types.Type) {
+	hv := l.expr(e, nil)
+	if isMutRef(hv.t) {
+		l.xlBorrow(hv.v)
+	}
+	return l.derefPtr(hv.v, hv.t)
+}
+
+// handleRecv evaluates the receiver of a method called through a
+// handle: the argument the method takes, and the ref mut handle held
+// exclusively for the call when the receiver is inout.
+func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, pos string) (arg, xl string) {
+	hv := l.expr(e, nil)
+	base, elem := l.derefPtr(hv.v, hv.t)
+	switch recv.Mode {
+	case ast.Inout:
+		if isMutRef(hv.t) {
+			l.emit("call void @%s(ptr %s)", l.xlBridge("begin"), hv.v)
+			xl = hv.v
+		}
+		return "ptr " + base, xl
+	case ast.Own:
+		l.errorf("%s: the llvm backend cannot move a value out of a handle", pos)
+		return "ptr " + base, ""
+	}
+	if l.isScalar(elem) {
+		return l.scalar(elem) + " " + l.load(elem, base), ""
+	}
+	return "ptr " + base, ""
+}
+
+// ---------------------------------------------------------------------------
+// Options over handles: a nullable pointer
+
+// orNiche is `x or fallback` over an Option of a handle.
+func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
+	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if owned {
+		l.consume(xv, x.X)
+	}
+	fb := l.fallbackFlag(owned)
+	res := l.allocaFor(inner, "or")
+	isSome := l.tmp()
+	l.emit("%s = icmp ne ptr %s, null", isSome, xv.v)
+	some, els, done := l.label("some"), l.label("none"), l.label("endor")
+	l.emit("br i1 %s, label %%%s, label %%%s", isSome, some, els)
+	l.block(some)
+	l.emit("store ptr %s, ptr %s", xv.v, res)
+	l.emit("br label %%%s", done)
+	l.block(els)
+	fv := l.expr(x.Fallback, inner)
+	if !l.fn.term {
+		if owned {
+			l.consume(fv, x.Fallback)
+		} else if fv.tmp != nil {
+			l.condTemp(fv.tmp, fb)
+		}
+		l.store(inner, res, l.coerce(fv, inner).v)
+		l.emit("br label %%%s", done)
+	}
+	l.block(done)
+	out := llVal{t: inner, v: l.load(inner, res)}
+	if owned {
+		out.tmp = l.newTemp(inner, res)
+	} else {
+		out.place = true
+	}
+	return out
+}
+
+// fallbackFlag returns the flag of a fallback temporary when the result
+// of an or is a borrow: zero on every path until the fallback is built.
+func (l *llGen) fallbackFlag(owned bool) string {
+	if owned {
+		return ""
+	}
+	fb := l.alloca("i8", 1, "fb")
+	l.emit("store i8 0, ptr %s", fb)
+	return fb
+}
+
+// condTemp makes a temporary built on one path only drop on that path:
+// its flag is set where it was built.
+func (l *llGen) condTemp(t *llTemp, flag string) {
+	if t.cond != "" || flag == "" {
+		return
+	}
+	t.cond = flag
+	l.emit("store i8 1, ptr %s", flag)
+}
+
+// variadicCall calls a variadic C function: a bridge of this call's
+// shape carries the fixed and the extra arguments to the thread's
+// stack, each extra with the C type of its value.
+func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst, fixed []string) llVal {
+	sig := inst.sig
+	l.bridgeN++
+	name := fmt.Sprintf("ajb_var%d", l.bridgeN)
+	var fields, pass, cParams, irParams, cInits []string
+	for i, p := range sig.Params {
+		ct := l.g.cType(p.Type)
+		fields = append(fields, fmt.Sprintf(" %s a%d;", ct, i))
+		pass = append(pass, fmt.Sprintf("a->a%d", i))
+		cT, irT := l.bridgeScalar(p.Type)
+		cParams = append(cParams, fmt.Sprintf("%s a%d", cT, i))
+		irParams = append(irParams, irT)
+		cInits = append(cInits, fmt.Sprintf("(%s)a%d", ct, i))
+	}
+	extra := fixed
+	for i, e := range ci.Extra {
+		et := l.g.subst(l.typeOf(e))
+		if b := basicOf(et); b != nil && b.IsUntyped() {
+			et = types.Default(b)
+		}
+		v := l.coerce(l.expr(e, et), et)
+		if !l.isScalar(et) {
+			l.errorf("%s: the llvm backend cannot pass %s to a variadic C function", e.Pos(), et)
+			continue
+		}
+		ct := l.g.cType(et)
+		fields = append(fields, fmt.Sprintf(" %s v%d;", ct, i))
+		pass = append(pass, fmt.Sprintf("a->v%d", i))
+		cT, irT := l.bridgeScalar(et)
+		cParams = append(cParams, fmt.Sprintf("%s v%d", cT, i))
+		irParams = append(irParams, irT)
+		cInits = append(cInits, fmt.Sprintf("(%s)v%d", ct, i))
+		extra = append(extra, irT+" "+l.widen(v, irT))
+	}
+	rt := sig.Result
+	hasResult := rt != nil && !isUnit(rt)
+	assign, result, cRet, irRet := "", "", "void", "void"
+	if hasResult {
+		fields = append(fields, fmt.Sprintf(" %s r;", l.g.cType(rt)))
+		cRet, irRet = l.bridgeScalar(rt)
+		assign, result = "a->r = ", fmt.Sprintf(" return (%s)a.r;", cRet)
+	}
+	fmt.Fprintf(&l.g.funcs, "struct %s_args {%s };\n", name, strings.Join(fields, ""))
+	fmt.Fprintf(&l.g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, name, assign, inst.name, joinComma(pass))
+	fmt.Fprintf(&l.g.funcs, "%s %s(%s) { struct %s_args a = { %s }; aj_foreign_call(%s_thunk, &a);%s }\n", cRet, name, joinComma(cParams), name, joinComma(cInits), name, result)
+	l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, joinComma(irParams)))
+	var args []string
+	for i, a := range fixed {
+		ty, v := splitArg(a)
+		if ty != irParams[i] {
+			w := l.tmp()
+			if ty == "i1" {
+				l.emit("%s = zext i1 %s to i64", w, v)
+			} else if irParams[i] == "double" {
+				l.emit("%s = fpext float %s to double", w, v)
+			} else if b := basicOf(l.g.subst(sig.Params[i].Type)); b != nil && isSignedKind(b) {
+				l.emit("%s = sext %s %s to i64", w, ty, v)
+			} else {
+				l.emit("%s = zext %s %s to i64", w, ty, v)
+			}
+			v = w
+		}
+		args = append(args, irParams[i]+" "+v)
+	}
+	args = append(args, extra[len(fixed):]...)
+	if !hasResult {
+		l.emit("call void @%s(%s)", name, joinComma(args))
+		return llVal{t: types.Unit, v: "undef"}
+	}
+	r := l.tmp()
+	l.emit("%s = call %s @%s(%s)", r, irRet, name, joinComma(args))
+	return l.narrow(r, irRet, rt)
+}
+
+// emitReturn returns the value held at ptr, dropping everything first.
+func (l *llGen) emitReturn(ptr string, rt types.Type) {
+	if l.isScalar(rt) {
+		v := llVal{t: rt, v: l.load(rt, ptr)}
+		w := l.widen(v, l.fn.retIR)
+		l.dropTemps()
+		l.dropAllScopes(0)
+		l.ret(fmt.Sprintf("ret %s %s", l.fn.retIR, w))
+		return
+	}
+	l.dropTemps()
+	l.dropAllScopes(0)
+	l.memcpy(l.fn.retOut, ptr, rt)
+	l.ret("ret void")
+}
+
+// tryNiche is postfix ? over an Option of a handle.
+func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
+	inner := l.g.subst(xt.Args[0])
+	rt, ok := l.fn.retT.(*types.Named)
+	if !ok {
+		l.errorf("%s: ? in a function that returns %s", x.At, l.fn.retT)
+		return llVal{t: types.Typ[types.Invalid], v: "undef"}
+	}
+	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if moved {
+		l.consume(xv, x.X)
+	}
+	bad := l.tmp()
+	l.emit("%s = icmp eq ptr %s, null", bad, xv.v)
+	fail, okb := l.label("tryfail"), l.label("tryok")
+	l.emit("br i1 %s, label %%%s, label %%%s", bad, fail, okb)
+	l.block(fail)
+	rv := l.allocaFor(rt, "trynone")
+	if _, rniche := l.g.optNiche(rt); rniche {
+		l.emit("store ptr null, ptr %s", rv)
+	} else {
+		l.emit("store i32 1, ptr %s", rv)
+	}
+	l.emitReturn(rv, rt)
+	l.block(okb)
+	if !moved {
+		return llVal{t: inner, v: xv.v, place: true}
+	}
+	slot := l.allocaFor(inner, "got")
+	l.emit("store ptr %s, ptr %s", xv.v, slot)
+	return llVal{t: inner, v: xv.v, tmp: l.newTemp(inner, slot)}
+}
+
+// ---------------------------------------------------------------------------
+// if let as a value
+
+func (l *llGen) ifLetValue(s *ast.IfStmt, rt types.Type, res string) {
+	l.pushScope()
+	subj, owned, st := l.subject(s.Cond, false)
+	c := l.patternCond(s.Let, st, subj)
+	l.flushTemps()
+	then, els, done := l.label("viflet"), l.label("vifnot"), l.label("vendiflet")
+	if c == "" {
+		l.emit("br label %%%s", then)
+	} else {
+		l.emit("br i1 %s, label %%%s, label %%%s", c, then, els)
+	}
+	l.block(then)
+	l.pushScope()
+	l.bindPattern(s.Let, st, subj, owned)
+	l.blockValue(s.Then, rt, res)
+	if !l.fn.term {
+		l.popScope()
+		l.emit("br label %%%s", done)
+	} else {
+		l.fn.scopes = l.fn.scopes[:len(l.fn.scopes)-1]
+	}
+	l.block(els)
+	switch el := s.Else.(type) {
+	case *ast.Block:
+		l.blockValue(el, rt, res)
+	case *ast.IfStmt:
+		l.pushScope()
+		l.ifValue(el, rt, res)
+		if l.fn.term {
+			l.fn.scopes = l.fn.scopes[:len(l.fn.scopes)-1]
+		} else {
+			l.popScope()
+		}
+	}
+	if !l.fn.term {
+		l.emit("br label %%%s", done)
+	}
+	l.block(done)
+	l.popScope()
+}
+
+// ---------------------------------------------------------------------------
+// C function pointers
+
+// funcRefValue is a function name used as a C function pointer: the
+// C unit exports its address (a callback trampoline for a function
+// written here, the symbol itself for an extern one).
+func (l *llGen) funcRefValue(x ast.Expr, f *types.Func) llVal {
+	// The value is the C pointer, whatever signature the name has.
+	var t types.Type = &types.Signature{Extern: "c"}
+	if sig, ok := l.g.subst(l.g.typeOf(x)).(*types.Signature); ok {
+		cp := *sig
+		cp.Extern = "c"
+		t = &cp
+	}
+	key := "fref:" + l.g.funcRef(x, f)
+	name, ok := l.bridges[key]
+	if !ok {
+		l.bridgeN++
+		name = fmt.Sprintf("ajb_fref%d", l.bridgeN)
+		l.bridges[key] = name
+		fmt.Fprintf(&l.g.funcs, "void *const %s = (void *)%s;\n", name, l.g.funcRef(x, f))
+		l.declare(name, fmt.Sprintf("@%s = external constant ptr", name))
+	}
+	p := l.tmp()
+	l.emit("%s = load ptr, ptr @%s", p, name)
+	return llVal{t: t, v: p}
+}
+
+// callExtern calls a C function pointer value through the wrapper of
+// its pointer type, which runs it on the thread's stack.
+func (l *llGen) callExtern(x *ast.CallExpr, ci *checker.CallInfo, fv llVal, sig *types.Signature) llVal {
+	key := "callfp:" + l.g.typeKey(sig)
+	name, ok := l.bridges[key]
+	hasAgg := sig.Result != nil && !isUnit(sig.Result) && !l.isScalar(sig.Result)
+	irRet := "void"
+	if sig.Result != nil && !isUnit(sig.Result) && l.isScalar(sig.Result) {
+		_, irRet = l.bridgeScalar(sig.Result)
+	}
+	if !ok {
+		l.bridgeN++
+		name = fmt.Sprintf("ajb_callfp%d", l.bridgeN)
+		l.bridges[key] = name
+		st := l.g.ensureType(sig)
+		var cParams, cArgs, irParams []string
+		if hasAgg {
+			cParams = append(cParams, fmt.Sprintf("%s *out", l.g.cType(sig.Result)))
+			irParams = append(irParams, "ptr")
+		}
+		cParams = append(cParams, "void *fp")
+		irParams = append(irParams, "ptr")
+		for i, p := range sig.Params {
+			pn := fmt.Sprintf("a%d", i)
+			ct := l.g.cType(p.Type)
+			if !l.isScalar(p.Type) {
+				cParams = append(cParams, fmt.Sprintf("const %s *%s", ct, pn))
+				cArgs = append(cArgs, "*"+pn)
+				irParams = append(irParams, "ptr")
+				continue
+			}
+			cT, irT := l.bridgeScalar(p.Type)
+			cParams = append(cParams, fmt.Sprintf("%s %s", cT, pn))
+			cArgs = append(cArgs, fmt.Sprintf("(%s)%s", ct, pn))
+			irParams = append(irParams, irT)
+		}
+		call := fmt.Sprintf("%s_call((%s_fp)fp%s)", st, st, prefixComma(cArgs))
+		cRet := "void"
+		var body string
+		switch {
+		case sig.Result == nil || isUnit(sig.Result):
+			body = call + ";"
+		case hasAgg:
+			body = "*out = " + call + ";"
+		default:
+			cRet, _ = l.bridgeScalar(sig.Result)
+			body = fmt.Sprintf("return (%s)%s;", cRet, call)
+		}
+		fmt.Fprintf(&l.g.funcs, "%s %s(%s) { %s }\n", cRet, name, joinComma(cParams), body)
+		l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, joinComma(irParams)))
+	}
+	var args []string
+	var out string
+	if hasAgg {
+		out = l.allocaFor(sig.Result, "fpret")
+		args = append(args, "ptr "+out)
+	}
+	args = append(args, "ptr "+fv.v)
+	for i, p := range sig.Params {
+		pt := l.g.subst(p.Type)
+		v := l.coerce(l.expr(ci.Args[i], pt), pt)
+		if !l.isScalar(pt) {
+			args = append(args, "ptr "+v.v)
+			continue
+		}
+		_, irT := l.bridgeScalar(pt)
+		args = append(args, irT+" "+l.widen(v, irT))
+	}
+	switch {
+	case hasAgg:
+		l.emit("call void @%s(%s)", name, joinComma(args))
+		return llVal{t: sig.Result, v: out, tmp: l.newTemp(sig.Result, out)}
+	case irRet != "void":
+		r := l.tmp()
+		l.emit("%s = call %s @%s(%s)", r, irRet, name, joinComma(args))
+		return l.narrow(r, irRet, sig.Result)
+	}
+	l.emit("call void @%s(%s)", name, joinComma(args))
+	return llVal{t: types.Unit, v: "undef"}
+}
+
+// scalarResult is the value a call returns in a register: a handle or
+// channel the caller owns is a temporary until something consumes it.
+func (l *llGen) scalarResult(rt types.Type, v string, borrowed bool) llVal {
+	if borrowed {
+		return llVal{t: rt, v: v, place: true}
+	}
+	if isTrivial(rt) {
+		return llVal{t: rt, v: v}
+	}
+	slot := l.allocaFor(rt, "res")
+	l.store(rt, slot, v)
+	return llVal{t: rt, v: v, tmp: l.newTemp(rt, slot)}
+}
+
+func joinComma(parts []string) string {
+	s := ""
+	for i, p := range parts {
+		if i > 0 {
+			s += ", "
+		}
+		s += p
+	}
+	return s
+}
+
+// ---------------------------------------------------------------------------
+// Cleanup on panic (SPEC §7.6)
+//
+// Every alloca of a function is a slot of one frame, whose first 24
+// bytes are an aj_pad. A function with cleanups registers the pad on
+// entry with a handler of its own, and unregisters it before every
+// return. The handler is an IR function over the frame that runs every
+// cleanup the function ever registered, innermost first, each guarded
+// by its own flag, so only what is live at the panic runs: what a
+// normal exit would run.
+
+type llSlot struct {
+	name string
+	off  int64
+}
+
+type llReload struct {
+	name string // a pointer parameter, or the environment of a closure
+	slot string // where the function saved it
+}
+
+type llDerived struct {
+	name string // a pointer computed from base
+	base string
+	off  int64
+}
+
+const llPadSize = 24
+
+// newFn starts a function's state with the pad at the frame's start.
+func (l *llGen) newFn(inst *fnInst, retT types.Type) *llFn {
+	return &llFn{inst: inst, vars: map[*types.Var]*llVar{}, retT: retT, frameSize: llPadSize}
+}
+
+// irTypeSize is the size of an alloca's type.
+func irTypeSize(ty string) int64 {
+	if strings.HasPrefix(ty, "[") {
+		n, _ := strconv.ParseInt(strings.TrimPrefix(strings.Fields(ty)[0], "["), 10, 64)
+		return n
+	}
+	switch ty {
+	case "i1", "i8":
+		return 1
+	case "i16":
+		return 2
+	case "i32", "float":
+		return 4
+	case "i128":
+		return 16
+	}
+	return 8
+}
+
+// savePtr keeps a pointer the function received in a slot, so the
+// handler can reach what it points at.
+func (l *llGen) savePtr(name string) {
+	if l.fn.handler {
+		return
+	}
+	slot := l.alloca("ptr", 8, "save")
+	l.emit("store ptr %s, ptr %s", name, slot)
+	l.fn.reloads = append(l.fn.reloads, llReload{name: name, slot: slot})
+}
+
+// ret returns from the function, unregistering its pad first.
+func (l *llGen) ret(text string) {
+	if !l.fn.handler {
+		l.emit("@POP@")
+	}
+	l.emit("%s", text)
+}
+
+// assemble writes the function: its frame, the pad when it has
+// cleanups, and then its handler.
+func (l *llGen) assemble(ret, name string, params []string, linkage string) {
+	fn := l.fn
+	body := fn.body.String()
+	hasPad := len(fn.all) > 0
+	if hasPad {
+		l.declare("aj_pad_push", "declare void @aj_pad_push(ptr)")
+		l.declare("aj_pad_pop", "declare void @aj_pad_pop()")
+		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 8\n\tstore ptr %%frame, ptr %%pad.frame\n\tcall void @aj_pad_push(ptr %%frame)\n", name)
+		body = strings.Replace(body, "\t@PUSH@\n", push, 1)
+		body = strings.ReplaceAll(body, "\t@POP@\n", "\tcall void @aj_pad_pop()\n")
+	} else {
+		body = strings.Replace(body, "\t@PUSH@\n", "", 1)
+		body = strings.ReplaceAll(body, "\t@POP@\n", "")
+	}
+	size := fn.frameSize
+	if size < llPadSize {
+		size = llPadSize
+	}
+	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s) {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), size, fn.entry.String(), body)
+	if hasPad {
+		l.emitHandler(fn, name)
+	}
+}
+
+// emitHandler writes the panic handler of a function: the slots of its
+// frame under their names, the pointers it saved, then every cleanup in
+// reverse order of registration.
+func (l *llGen) emitHandler(fn *llFn, name string) {
+	h := &llFn{inst: fn.inst, vars: fn.vars, n: fn.n, handler: true}
+	saved := l.fn
+	l.fn = h
+	for _, s := range fn.slots {
+		fmt.Fprintf(&h.entry, "\t%s = getelementptr inbounds i8, ptr %%frame, i64 %d\n", s.name, s.off)
+	}
+	for _, r := range fn.reloads {
+		fmt.Fprintf(&h.entry, "\t%s = load ptr, ptr %s\n", r.name, r.slot)
+	}
+	for _, d := range fn.derived {
+		fmt.Fprintf(&h.entry, "\t%s = getelementptr inbounds i8, ptr %s, i64 %d\n", d.name, d.base, d.off)
+	}
+	l.block("start")
+	h.scopes = append(h.scopes, &llScope{})
+	for i := len(fn.all) - 1; i >= 0; i-- {
+		c := fn.all[i]
+		if c.free != "" {
+			continue // the process is ending
+		}
+		l.runCleanup(c)
+	}
+	l.flushTemps()
+	l.emit("ret void")
+	fmt.Fprintf(&l.funcs, "define internal void @llu_%s(ptr %%frame) {\nentry:\n%s\tbr label %%start\n%s}\n\n", name, h.entry.String(), h.body.String())
+	l.fn = saved
+}

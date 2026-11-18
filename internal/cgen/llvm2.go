@@ -26,13 +26,14 @@ type llCleanup struct {
 	defer_ ast.Stmt
 	armed  string // the defer's flag
 	free   string // a pointer to free (a task's environment)
+	xl     string // a slot holding a ref mut handle whose borrow is released, with xlLive its flag
+	xlLive string
 }
 
 func (l *llGen) addDefer(s ast.Stmt) {
 	armed := l.alloca("i8", 1, "defer")
 	l.emit("store i8 1, ptr %s", armed)
-	sc := l.fn.scopes[len(l.fn.scopes)-1]
-	sc.items = append(sc.items, llCleanup{defer_: s, armed: armed})
+	l.addCleanup(l.fn.scopes[len(l.fn.scopes)-1], llCleanup{defer_: s, armed: armed})
 }
 
 func (l *llGen) runCleanup(c llCleanup) {
@@ -59,6 +60,8 @@ func (l *llGen) runCleanup(c llCleanup) {
 	case c.free != "":
 		l.declare("free", "declare void @free(ptr)")
 		l.emit("call void @free(ptr %s)", c.free)
+	case c.xl != "":
+		l.releaseXl(c)
 	}
 }
 
@@ -247,12 +250,14 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		switch {
 		case l.isScalar(t):
 			lv.ptr = l.allocaFor(t, sanitize(v.Name()))
+			lv.ownsSlot = true
 			l.store(t, lv.ptr, l.load(t, ptr))
 			if owned && !isTrivial(t) {
 				lv.owned = true
 			}
 		case owned:
 			lv.ptr = l.allocaFor(t, sanitize(v.Name()))
+			lv.ownsSlot = true
 			l.memcpy(lv.ptr, ptr, t)
 			lv.owned = !isTrivial(t)
 		default:
@@ -308,8 +313,8 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.Type) {
 	t = l.typeOf(e)
 	if l.g.info.MatchDeref[e] {
-		l.errorf("%s: the llvm backend does not match through handles yet", e.Pos())
-		return "undef", false, t
+		ptr, st := l.handleSubject(e)
+		return ptr, false, st
 	}
 	if l.isScalar(t) {
 		v := l.expr(e, nil)
@@ -332,7 +337,8 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	v := l.expr(e, nil)
 	owned = !isTrivial(t) && !l.g.info.Borrowed[e]
 	if owned && v.tmp != nil {
-		v.tmp.live = false // the bindings take the payloads
+		v.tmp.live = false   // the bindings take the payloads
+		v.tmp.adopted = true // and read the memory for the match
 	}
 	if v.tmp == nil && !v.place {
 		owned = false
@@ -353,9 +359,7 @@ func (l *llGen) matchExpr(x *ast.MatchExpr, want types.Type) llVal {
 		res = l.allocaFor(rt, "mv")
 	}
 	// A match whose value is a borrow copies bits, consuming nothing.
-	saved := l.fn.borrowValue
-	l.fn.borrowValue = l.g.info.Borrowed[x]
-	defer func() { l.fn.borrowValue = saved }()
+	l.markBorrowRes(res, l.g.info.Borrowed[x])
 	done := l.label("endmatch")
 	anyOpen := false
 	for i, arm := range x.Arms {
@@ -418,7 +422,7 @@ func (l *llGen) armValue(body ast.Expr, rt types.Type, res string) {
 	l.fn.temps = nil
 	v := l.expr(body, rt)
 	if res != "" && !l.fn.term && !isNeverT(v.t) {
-		l.storeValue(rt, res, v, body)
+		l.storeResult(rt, res, v, body)
 	}
 	l.flushTemps()
 	l.fn.temps = saved
@@ -436,7 +440,7 @@ func (l *llGen) blockValue(b *ast.Block, rt types.Type, res string) {
 				l.fn.temps = nil
 				v := l.expr(es.X, rt)
 				if !l.fn.term && !isNeverT(v.t) {
-					l.storeValue(rt, res, v, es.X)
+					l.storeResult(rt, res, v, es.X)
 				}
 				l.flushTemps()
 				l.fn.temps = saved
@@ -456,7 +460,7 @@ func (l *llGen) blockValue(b *ast.Block, rt types.Type, res string) {
 // an aggregate and boxing into an interface where the checker allowed it.
 func (l *llGen) storeValue(rt types.Type, dst string, v llVal, e ast.Expr) {
 	v = l.coerceTo(v, rt, e)
-	if !isTrivial(rt) && !l.fn.borrowValue {
+	if !isTrivial(rt) {
 		// A handle is a scalar that is owned all the same.
 		v = l.consume(v, e)
 	}
@@ -465,6 +469,32 @@ func (l *llGen) storeValue(rt types.Type, dst string, v llVal, e ast.Expr) {
 		return
 	}
 	l.memcpy(dst, v.v, rt)
+}
+
+// markBorrowRes records that the result slot res receives a borrow.
+func (l *llGen) markBorrowRes(res string, borrowed bool) {
+	if !borrowed || res == "" {
+		return
+	}
+	if l.fn.borrowRes == nil {
+		l.fn.borrowRes = map[string]bool{}
+	}
+	l.fn.borrowRes[res] = true
+}
+
+// storeResult puts the value of a branch into its result slot: bits
+// only when the result is a borrow, ownership otherwise.
+func (l *llGen) storeResult(rt types.Type, res string, v llVal, e ast.Expr) {
+	if l.fn.borrowRes[res] {
+		v = l.coerceTo(v, rt, e)
+		if l.isScalar(rt) {
+			l.store(rt, res, l.coerce(v, rt).v)
+			return
+		}
+		l.memcpy(res, v.v, rt)
+		return
+	}
+	l.storeValue(rt, res, v, e)
 }
 
 func (l *llGen) ifLet(s *ast.IfStmt) {
@@ -578,8 +608,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
 	if _, niche := l.g.optNiche(xt); niche {
-		l.errorf("%s: the llvm backend does not propagate handle options yet", x.At)
-		return llVal{t: types.Typ[types.Invalid], v: "undef"}
+		return l.tryNiche(x, xv, xt)
 	}
 	isOption := xt.Origin() == l.g.optionType
 	rt, ok := l.fn.retT.(*types.Named)
@@ -629,10 +658,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 			}
 		}
 	}
-	l.dropTemps()
-	l.dropAllScopes(0)
-	l.memcpy(l.fn.retOut, rv, rt)
-	l.emit("ret void")
+	l.emitReturn(rv, rt)
 	l.block(okb)
 	inner := l.g.subst(xt.Args[0])
 	payload := l.gep(xv.v, lo.unionOff+lo.variants[map[bool]string{true: "Some", false: "Ok"}[isOption]][0].off)
@@ -642,8 +668,11 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	if !moved {
 		return llVal{t: inner, v: payload, place: true}
 	}
-	// The payload moves out; the shell is not dropped.
-	return llVal{t: inner, v: payload, tmp: l.newTemp(inner, payload)}
+	// The payload moves out into memory of its own; the shell is not
+	// dropped.
+	got := l.allocaFor(inner, "got")
+	l.memcpy(got, payload, inner)
+	return llVal{t: inner, v: got, tmp: l.newTemp(inner, got)}
 }
 
 // valuePtr returns a pointer to a value of type t held at ptr: the
@@ -1050,7 +1079,7 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
 // a task the captures are owned and the environment is freed at the end.
 func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.FuncLit, caps []llCapture, lo *llLayout, task bool, spawnCall func()) {
 	outer := l.fn
-	fn := &llFn{inst: outer.inst, vars: map[*types.Var]*llVar{}, retT: nil}
+	fn := l.newFn(outer.inst, nil)
 	if sig != nil {
 		fn.retT = sig.Result
 	}
@@ -1081,15 +1110,19 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	l.emit("call void @aj_stack_overflow()")
 	l.emit("unreachable")
 	l.block("start")
+	l.emit("@PUSH@")
+	l.savePtr("%env")
 	l.pushScope()
 	if task {
 		// Freed last: the captures are dropped out of it first.
-		sc := fn.scopes[len(fn.scopes)-1]
-		sc.items = append(sc.items, llCleanup{free: "%env"})
+		l.addCleanup(fn.scopes[len(fn.scopes)-1], llCleanup{free: "%env"})
 	}
 	// Captures: borrowed in a closure, owned in a task.
 	for _, cp := range caps {
 		lv := &llVar{t: cp.t, ptr: l.gep("%env", cp.off)}
+		if lv.ptr != "%env" {
+			l.fn.derived = append(l.fn.derived, llDerived{name: lv.ptr, base: "%env", off: cp.off})
+		}
 		if task && !cp.v.Borrowed && !isTrivial(cp.t) {
 			lv.owned = true
 			lv.live = l.alloca("i8", 1, sanitize(cp.v.Name())+".live")
@@ -1118,6 +1151,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 			switch {
 			case pr.Mode == ast.Inout || !l.isScalar(lv.t):
 				lv.ptr = "%" + pn
+				l.savePtr(lv.ptr)
 				if pr.Mode == ast.Own && !isTrivial(lv.t) {
 					lv.owned = true
 					lv.live = l.alloca("i8", 1, pn+".live")
@@ -1141,12 +1175,12 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 				l.storeValue(sig.Result, fn.retOut, v, lit.Expr)
 				l.flushTemps()
 				l.dropAllScopes(0)
-				l.emit("ret void")
+				l.ret("ret void")
 			} else {
 				w := l.widen(l.coerce(v, sig.Result), ret)
 				l.flushTemps()
 				l.dropAllScopes(0)
-				l.emit("ret %s %s", ret, w)
+				l.ret(fmt.Sprintf("ret %s %s", ret, w))
 			}
 			l.fn.term = true
 		} else {
@@ -1158,7 +1192,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	if !fn.term {
 		l.popScope()
 		if ret == "void" {
-			l.emit("ret void")
+			l.ret("ret void")
 		} else {
 			l.emit("unreachable")
 		}
@@ -1168,7 +1202,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 			fn.body.WriteString("\tunreachable\n")
 		}
 	}
-	fmt.Fprintf(&l.funcs, "define %s @%s(%s) {\nentry:\n%s%s}\n\n", ret, name, strings.Join(params, ", "), fn.entry.String(), fn.body.String())
+	l.assemble(ret, name, params, "")
 	l.fn = outer
 }
 
@@ -1267,8 +1301,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
 	if sig.Extern != "" {
-		l.errorf("%s: the llvm backend does not call C function pointers yet", x.At)
-		return llVal{t: types.Typ[types.Invalid], v: "undef"}
+		return l.callExtern(x, ci, fv, sig)
 	}
 	key := "callv:" + l.g.typeKey(sig)
 	name, ok := l.bridges[key]
@@ -1760,6 +1793,7 @@ func (l *llGen) forIter(s *ast.ForStmt, ii *checker.IterInfo) {
 		}
 		if o.tmp != nil {
 			o.tmp.live = false // the binding takes the payload
+			o.tmp.adopted = true
 		}
 		l.flushTemps()
 		l.emit("br i1 %s, label %%%s, label %%%s", isSome, body, done)
@@ -1958,7 +1992,7 @@ func (l *llGen) withStmt(s *ast.WithStmt) {
 // ifValue runs an if whose branches produce a value into res.
 func (l *llGen) ifValue(s *ast.IfStmt, rt types.Type, res string) {
 	if s.Let != nil {
-		l.errorf("%s: the llvm backend does not support if let as a value yet", s.At)
+		l.ifLetValue(s, rt, res)
 		return
 	}
 	c := l.cond(s.Cond)
