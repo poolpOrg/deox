@@ -105,3 +105,25 @@ fn main() -> Result[(), Error] {
     boxed()?
     return Ok(())
 }
+
+// A move on a path that leaves the loop, and a move made good before the
+// next iteration, are both fine.
+fn loop_moves(n: int) -> size {
+    var s = "x".copy()
+    var total: size = 0
+    var i = 0
+    while i < n {
+        i += 1
+        total += eat(s)
+        s = "y".copy()
+        if i == 2 { continue }
+    }
+    let last = "z".copy()
+    loop {
+        total += eat(last)
+        break
+    }
+    return total + eat(s)
+}
+
+fn eat(s: own string) -> size { return s.len() }

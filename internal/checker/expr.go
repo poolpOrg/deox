@@ -24,8 +24,8 @@ type funcState struct {
 	deferMoved   map[*types.Var]token.Pos
 	captures     map[*types.Var]token.Pos // outer variables used by this closure
 	captureOrder []*types.Var
-	varLoop      map[*types.Var]int  // loop depth at declaration
-	assigned     map[*types.Var]bool // assigned inside the current loop body
+	varLoop      map[*types.Var]int // loop depth at declaration
+	loops        []*loopFrame       // the loops around the current statement, innermost last
 	loopDepth    int
 	labels       map[string]bool
 	unsafe       int
@@ -83,7 +83,7 @@ func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn
 	fs := &funcState{outer: outer, sig: sig, scope: scope, fn: fn,
 		moved: map[*types.Var]token.Pos{}, deferMoved: map[*types.Var]token.Pos{},
 		captures: map[*types.Var]token.Pos{}, varLoop: map[*types.Var]int{},
-		assigned: map[*types.Var]bool{}, labels: map[string]bool{}}
+		labels: map[string]bool{}}
 	if outer != nil {
 		fs.depth = outer.depth + 1
 		fs.unsafe = outer.unsafe
@@ -1889,7 +1889,6 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 		}
 		if x.v != nil {
 			c.checkMutable(x.v, "call "+mname+" on", x.pos)
-			c.fn.assigned[x.v] = true
 		}
 	case ast.Own:
 		c.consume(x, "call "+mname+" which takes its receiver by own")

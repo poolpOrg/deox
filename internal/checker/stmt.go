@@ -415,7 +415,6 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			}
 			c.consume(rhs, "assign to "+id.Name)
 			delete(c.fn.moved, v)
-			c.fn.assigned[v] = true
 			return
 		}
 		c.checkNotMoved(v, id.At)
@@ -440,7 +439,6 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		if lhs.v != nil {
 			c.checkMutable(lhs.v, "assign through", s.At)
-			c.fn.assigned[lhs.v] = true
 		}
 	}
 	rhs := c.valueExpr(s.RHS, lhs.typ, "assignment")
@@ -563,6 +561,23 @@ func (c *Checker) checkLoopControl(kind token.Kind, label string, pos token.Pos)
 	}
 	if label != "" && !c.fn.labels[label] {
 		c.errorf(pos, "no enclosing loop is labelled %s", label)
+		return
+	}
+	// The jump carries what is moved here to the next iteration or past
+	// the loop, whichever it reaches.
+	for i := len(c.fn.loops) - 1; i >= 0; i-- {
+		f := c.fn.loops[i]
+		if label != "" && f.label != label {
+			continue
+		}
+		into := f.after
+		if kind == token.CONTINUE {
+			into = f.next
+		}
+		for v, p := range c.fn.moved {
+			into[v] = p
+		}
+		return
 	}
 }
 
@@ -630,45 +645,67 @@ func (c *Checker) ifStmt(s *ast.IfStmt) {
 // ---------------------------------------------------------------------------
 // Loops
 
-func (c *Checker) enterLoop(label string) (moveState, map[*types.Var]bool) {
+// loopFrame is the move state of the paths that leave a loop's body.
+type loopFrame struct {
+	label  string
+	before moveState
+	next   map[*types.Var]token.Pos // moved where the next iteration starts
+	after  map[*types.Var]token.Pos // moved where a break leaves the loop
+	own    *types.Var               // what a `while let own` consumes each time round
+}
+
+func (c *Checker) enterLoop(label string) *loopFrame {
 	c.fn.loopDepth++
 	if label != "" {
 		c.fn.labels[label] = true
 	}
-	savedAssigned := c.fn.assigned
-	c.fn.assigned = map[*types.Var]bool{}
-	return c.snapshot(), savedAssigned
+	f := &loopFrame{label: label, before: c.snapshot(),
+		next: map[*types.Var]token.Pos{}, after: map[*types.Var]token.Pos{}}
+	c.fn.loops = append(c.fn.loops, f)
+	return f
 }
 
-// exitLoop checks that no variable from outside the loop was moved inside
-// it without being reassigned, then restores state.
-func (c *Checker) exitLoop(label string, before moveState, savedAssigned map[*types.Var]bool) {
-	for v, p := range c.fn.moved {
-		if _, was := before.moved[v]; was {
+// exitLoop checks that no path to the next iteration leaves a variable
+// from outside the loop moved, then sets the state after the loop.
+// mayskip says the loop can end at its head, without a break.
+func (c *Checker) exitLoop(f *loopFrame, mayskip bool) {
+	if !c.fn.terminated {
+		for v, p := range c.fn.moved {
+			f.next[v] = p
+		}
+	}
+	after := f.after
+	for v, p := range f.next {
+		after[v] = p
+		if _, was := f.before.moved[v]; was {
 			continue
 		}
 		if c.fn.varLoop[v] >= c.fn.loopDepth {
 			continue
 		}
-		if c.fn.assigned[v] {
+		if v == f.own {
+			c.errorf(p, "while let own consumes %s each time round; assign it a new value on every path through the loop body", v.Name())
 			continue
 		}
 		c.errorf(p, "%s is moved inside a loop; the next iteration would use a moved value. Move it outside the loop, or call %s.copy() here", v.Name(), v.Name())
 	}
+	if mayskip {
+		for v, p := range f.before.moved {
+			after[v] = p
+		}
+	}
+	c.fn.moved = after
+	c.fn.loops = c.fn.loops[:len(c.fn.loops)-1]
 	c.fn.loopDepth--
-	if label != "" {
-		delete(c.fn.labels, label)
+	if f.label != "" {
+		delete(c.fn.labels, f.label)
 	}
-	for v := range c.fn.assigned {
-		savedAssigned[v] = true
-	}
-	c.fn.assigned = savedAssigned
 	c.fn.terminated = false
 }
 
 func (c *Checker) forStmt(s *ast.ForStmt) {
 	iter := c.valueExpr(s.Iter, nil, "for")
-	before, savedAssigned := c.enterLoop(s.Label)
+	loop := c.enterLoop(s.Label)
 	c.pushScope()
 	if iter.mode != invalid {
 		ii := c.iterElem(iter, s.Iter.Pos())
@@ -687,7 +724,7 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 	}
 	c.block(s.Body, c.fn.scope)
 	c.popScope()
-	c.exitLoop(s.Label, before, savedAssigned)
+	c.exitLoop(loop, true)
 }
 
 // iterElem determines the element type of a for loop and whether elements
@@ -733,7 +770,7 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 }
 
 func (c *Checker) whileStmt(s *ast.WhileStmt) {
-	before, savedAssigned := c.enterLoop(s.Label)
+	loop := c.enterLoop(s.Label)
 	c.pushScope()
 	var consumed *types.Var
 	if s.Let != nil {
@@ -767,11 +804,8 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	}
 	c.block(s.Body, c.fn.scope)
 	c.popScope()
-	if _, moved := c.fn.moved[consumed]; consumed != nil && moved && !c.fn.assigned[consumed] {
-		c.errorf(s.Cond.Pos(), "while let own consumes %s each time round; assign it a new value in the loop body", consumed.Name())
-		delete(c.fn.moved, consumed)
-	}
-	c.exitLoop(s.Label, before, savedAssigned)
+	loop.own = consumed
+	c.exitLoop(loop, true)
 	if consumed != nil {
 		// The loop ends on the subject that did not match, already consumed.
 		c.fn.moved[consumed] = s.Cond.Pos()
@@ -779,9 +813,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 }
 
 func (c *Checker) loopStmt(s *ast.LoopStmt) {
-	before, savedAssigned := c.enterLoop(s.Label)
+	loop := c.enterLoop(s.Label)
 	c.block(s.Body, c.fn.scope)
-	c.exitLoop(s.Label, before, savedAssigned)
+	c.exitLoop(loop, false)
 	// A loop with no break never falls through.
 	if !hasBreak(s.Body, s.Label) {
 		c.fn.terminated = true

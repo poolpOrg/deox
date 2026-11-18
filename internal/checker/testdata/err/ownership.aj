@@ -82,7 +82,7 @@ fn if_let_own_of_a_borrow(b: Box2) {
 
 fn while_let_own_needs_a_new_value() {
     var b = Box2.Some2("x")
-    while let Some2(s) = own b {                    // ERROR "assign it a new value"
+    while let Some2(s) = own b {                    // ERROR "assign it a new value on every path"
         print(s)
     }
 }
@@ -103,5 +103,57 @@ fn if_condition_moves() {
         print("long")
     } else {
         print(s)                                    // ERROR "moved"
+    }
+}
+
+fn loop_move_reassigned_on_one_path(n: int) {
+    var s = "x".copy()
+    var i = 0
+    while i < n {
+        long(s)                                     // ERROR "moved inside a loop"
+        if i == 1 { s = "y".copy() }
+        i += 1
+    }
+}
+
+fn loop_move_reaches_continue(n: int) {
+    var s = "x".copy()
+    var i = 0
+    while i < n {
+        i += 1
+        long(s)                                     // ERROR "moved inside a loop"
+        if i == 1 { continue }
+        s = "y".copy()
+    }
+}
+
+fn loop_move_reaches_break(n: int) {
+    let s = "x".copy()
+    var i = 0
+    while i < n {
+        i += 1
+        if i == 2 {
+            long(s)
+            break
+        }
+    }
+    print(s)                                        // ERROR "moved"
+}
+
+fn loop_may_not_run(n: int) {
+    var s = "x".copy()
+    long(s)
+    var i = 0
+    while i < n {
+        s = "y".copy()
+        i += 1
+    }
+    print(s)                                        // ERROR "moved"
+}
+
+fn while_let_own_on_one_path(n: int) {
+    var b = Box2.Some2("x")
+    while let Some2(s) = own b {                    // ERROR "on every path"
+        if n > 0 { b = Box2.Nothing }
     }
 }
