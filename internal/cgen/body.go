@@ -481,7 +481,12 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 			g.bindPattern(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(vi.Variant.Name), fieldName(fields[i], i)), owned)
 		}
 	case *ast.LitPat, *ast.RangePat, *ast.OrPat:
-		// Nothing to bind.
+		// Nothing to bind, so nothing takes an owned value.
+		if owned {
+			if d := g.dropStmt(t, path); d != "" {
+				g.w("%s", d)
+			}
+		}
 	}
 }
 
@@ -674,6 +679,9 @@ func (g *Gen) genContinue(label string) {
 // genIf emits an if statement; when result is non-empty the branches are
 // value blocks assigning to it.
 func (g *Gen) genIf(s *ast.IfStmt, result string) {
+	// An owned subject the pattern did not match has no bindings to
+	// take it: the else path drops it.
+	unmatched := ""
 	if s.Let != nil {
 		// A scope for the subject: a borrow through a handle lasts for
 		// the whole if, else included, and no longer.
@@ -681,6 +689,9 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		g.pushScope(false, "")
 		st := g.subjectType(s.Cond)
 		subj, owned := g.matchSubject(s.Cond)
+		if owned {
+			unmatched = g.dropStmt(g.typeOf(s.Cond), subj)
+		}
 		cond := g.patternCond(s.Let, st, subj)
 		g.w("if (%s) {", cond)
 		g.fn.indent++
@@ -703,11 +714,20 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		g.fn.indent--
 	}
 	if s.Else == nil {
+		if unmatched != "" {
+			g.w("} else {")
+			g.fn.indent++
+			g.w("%s", unmatched)
+			g.fn.indent--
+		}
 		g.w("}")
 		return
 	}
 	g.w("} else {")
 	g.fn.indent++
+	if unmatched != "" {
+		g.w("%s", unmatched)
+	}
 	g.pushScope(false, "")
 	switch el := s.Else.(type) {
 	case *ast.Block:
@@ -897,7 +917,12 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 	if s.Let != nil {
 		st := g.subjectType(s.Cond)
 		subj, owned := g.matchSubject(s.Cond)
-		g.w("if (!(%s)) goto %s;", g.patternCond(s.Let, st, subj), sc.brk)
+		unmatched := ""
+		if owned {
+			// Nothing binds the subject that ends the loop.
+			unmatched = g.dropStmt(g.typeOf(s.Cond), subj)
+		}
+		g.w("if (!(%s)) { %s goto %s; }", g.patternCond(s.Let, st, subj), unmatched, sc.brk)
 		g.bindPattern(s.Let, st, subj, owned)
 	} else {
 		cond := g.genExpr(s.Cond, false)

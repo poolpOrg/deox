@@ -453,6 +453,7 @@ func (l *llGen) ifLetValue(s *ast.IfStmt, rt types.Type, res string) {
 		l.fn.scopes = l.fn.scopes[:len(l.fn.scopes)-1]
 	}
 	l.block(els)
+	l.dropUnbound(st, subj, owned)
 	switch el := s.Else.(type) {
 	case *ast.Block:
 		l.blockValue(el, rt, res)

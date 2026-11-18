@@ -257,6 +257,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 there 2 bytes pong\n",
 		},
 		{
+			file:    "unmatched.aj",
+			wantOut: "drop iflet\nafter if\ndrop match\nor arm\nafter match\ndrop matchown\nwild\nafter match own\ndrop whilelet\nend\n",
+		},
+		{
 			file:    "refmatch.aj",
 			wantOut: "6\n1\nfull of pear\nholding pear\nleaf 1 at depth 1\n",
 		},
@@ -507,6 +511,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/stdio.aj", stdin: "first\nsecond\nlast", must: true},
 		{file: "../checker/testdata/ok/ownership.aj", files: map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"}, must: true},
 		{file: "../checker/testdata/ok/matchown.aj", must: true},
+		{file: "../checker/testdata/ok/unmatched.aj", must: true},
 		{file: "../checker/testdata/ok/xlok.aj", must: true},
 		{file: "../checker/testdata/ok/cycles.aj", must: true},
 		{file: "../checker/testdata/ok/refmatch.aj", must: true},

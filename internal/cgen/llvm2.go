@@ -276,16 +276,9 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 		l.fn.vars[v] = lv
 		l.scopeAdd(lv)
-	case *ast.WildcardPat:
-		if owned && !isTrivial(t) {
-			if fn := l.dropBridge(t); fn != "" {
-				if l.isScalar(t) {
-					l.emit("call void @%s(ptr %s)", fn, ptr)
-				} else {
-					l.emit("call void @%s(ptr %s)", fn, ptr)
-				}
-			}
-		}
+	case *ast.WildcardPat, *ast.LitPat, *ast.RangePat, *ast.OrPat:
+		// Nothing binds here, so nothing takes an owned value.
+		l.dropUnbound(t, ptr, owned)
 	case *ast.TuplePat:
 		tt := types.Underlying(t).(*types.Tuple)
 		lo := l.layoutOf(t)
@@ -309,6 +302,17 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		for i, a := range p.Args {
 			l.bindPattern(a, l.g.subst(fields[i].typ), l.gep(ptr, lo.unionOff+fields[i].off), owned)
 		}
+	}
+}
+
+// dropUnbound drops the part of an owned subject at ptr that no binding
+// took.
+func (l *llGen) dropUnbound(t types.Type, ptr string, owned bool) {
+	if !owned || isTrivial(t) {
+		return
+	}
+	if fn := l.dropBridge(t); fn != "" {
+		l.emit("call void @%s(ptr %s)", fn, ptr)
 	}
 }
 
@@ -510,7 +514,10 @@ func (l *llGen) ifLet(s *ast.IfStmt) {
 	c := l.patternCond(s.Let, st, subj)
 	l.flushTemps()
 	then, els, done := l.label("iflet"), l.label("ifnot"), l.label("endiflet")
-	if s.Else == nil {
+	// An owned subject the pattern did not match is dropped on the
+	// else path, which then exists even without an else.
+	unmatched := owned && !isTrivial(st)
+	if s.Else == nil && !unmatched {
 		els = done
 	}
 	if c == "" {
@@ -528,8 +535,9 @@ func (l *llGen) ifLet(s *ast.IfStmt) {
 	} else {
 		l.fn.scopes = l.fn.scopes[:len(l.fn.scopes)-1]
 	}
-	if s.Else != nil {
+	if s.Else != nil || unmatched {
 		l.block(els)
+		l.dropUnbound(st, subj, owned)
 		switch el := s.Else.(type) {
 		case *ast.Block:
 			l.blockStmt(el)
@@ -558,9 +566,17 @@ func (l *llGen) whileLet(s *ast.WhileStmt) {
 	subj, owned, st := l.subject(s.Cond, false)
 	c := l.patternCond(s.Let, st, subj)
 	l.flushTemps()
-	if c == "" {
+	switch {
+	case c == "":
 		l.emit("br label %%%s", body)
-	} else {
+	case owned && !isTrivial(st):
+		// Nothing binds the subject that ends the loop.
+		not := l.label("wlnot")
+		l.emit("br i1 %s, label %%%s, label %%%s", c, body, not)
+		l.block(not)
+		l.dropUnbound(st, subj, owned)
+		l.emit("br label %%%s", done)
+	default:
 		l.emit("br i1 %s, label %%%s, label %%%s", c, body, done)
 	}
 	l.block(body)
