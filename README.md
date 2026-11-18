@@ -15,7 +15,11 @@ cleanup, no tracing garbage collector.
   environments, closures, and the cycles they make), and `kv.aj` (a
   key-value server with a line protocol over persistent connections,
   an owner task for the map, a sweeper on a timer, and a load test of a
-  thousand connections in the same program).
+  thousand connections in the same program), and `mk.aj` (a task runner:
+  a JSON project of shell commands with dependencies and inputs, run in
+  parallel as tasks waiting on child processes, skipped when their
+  inputs' hashes are unchanged, and cancelled on Ctrl-C by killing the
+  children; `mk selftest` builds a project and runs it four times).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`.

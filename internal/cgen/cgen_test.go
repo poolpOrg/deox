@@ -123,7 +123,17 @@ func TestPrograms(t *testing.T) {
 		dir       string // where the file lives; default ../checker/testdata/ok
 		stdin     string // fed to the program
 		wantErr   string // exact stderr, when set
+		args      []string
 	}{
+		{
+			file: "mk.aj",
+			dir:  "../../examples",
+			args: []string{"selftest"},
+			wantOut: "== run 1: everything\n  report | 10\n  report | SOME DATA\nblocked  after_flaky (needs flaky)\nok       count\nFAILED   flaky: exit 3: boom\nok       gen\nok       report\nok       upper\nran 4, up to date 0, failed 1, killed 0, blocked 1\n" +
+				"== run 2: the same project\nblocked  after_flaky (needs flaky)\nsame     count\nFAILED   flaky: exit 3: boom\nsame     gen\nsame     report\nsame     upper\nran 0, up to date 4, failed 1, killed 0, blocked 1\n" +
+				"== run 3: only report, after the seed changed\n  report | 12\n  report | OTHER DATA!\nok       count\nok       gen\nok       report\nok       upper\nran 4, up to date 0, failed 0, killed 0, blocked 0\n" +
+				"== run 4: interrupted\n  quick | quick\nok       quick\nkilled   slow\nran 1, up to date 0, failed 0, killed 1, blocked 0\n",
+		},
 		{
 			file:    "lisp.aj",
 			dir:     "../../examples",
@@ -252,7 +262,7 @@ func TestPrograms(t *testing.T) {
 			for name, content := range tc.files {
 				os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
 			}
-			cmd := exec.Command(bin)
+			cmd := exec.Command(bin, tc.args...)
 			cmd.Dir = dir
 			if tc.workers > 0 {
 				cmd.Env = append(os.Environ(), "ALJUNA_WORKERS="+strconv.Itoa(tc.workers))

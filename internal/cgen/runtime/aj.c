@@ -1281,7 +1281,7 @@ int aj_rt_open(aj_string path, int *fd_out) {
 	char *cpath = malloc(path.len + 1);
 	memcpy(cpath, aj_str_data(path), path.len);
 	cpath[path.len] = 0;
-	int fd = open(cpath, O_RDONLY);
+	int fd = open(cpath, O_RDONLY | O_CLOEXEC);
 	free(cpath);
 	if (fd < 0) return errno;
 	*fd_out = fd;
@@ -1433,7 +1433,17 @@ int aj_wait_fd(int fd, int events) {
 /* ------------------------------------------------------------------ */
 /* net                                                                 */
 
+/* Every descriptor the runtime makes is close-on-exec, so a child
+ * process spawned by one task does not hold open the pipes, sockets
+ * and files of the others: a pipe's reader would otherwise see no end
+ * of file until that unrelated child exited. */
+static void aj_cloexec(int fd) {
+	int fl = fcntl(fd, F_GETFD, 0);
+	if (fl >= 0) fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
+}
+
 static int aj_set_nonblock(int fd) {
+	aj_cloexec(fd);
 	int fl = fcntl(fd, F_GETFL, 0);
 	if (fl < 0) return errno;
 	if (fcntl(fd, F_SETFL, fl | O_NONBLOCK) < 0) return errno;
@@ -2034,7 +2044,7 @@ static char *aj_cstr(aj_string s) {
 
 int aj_rt_append(aj_string path, int *fd_out) {
 	char *c = aj_cstr(path);
-	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND, 0644);
+	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 	free(c);
 	if (fd < 0) return errno;
 	*fd_out = fd;
@@ -2275,6 +2285,10 @@ int aj_rt_spawn(aj_string cmd, aj_list_raw *args, int *pid, int *in_fd, int *out
 	int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
 	int e = 0;
 	if (pipe(in) != 0 || pipe(out) != 0 || pipe(err) != 0) e = errno;
+	if (e == 0) {
+		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
+		for (int i = 0; i < 6; i++) aj_cloexec(fds[i]);
+	}
 	posix_spawn_file_actions_t fa;
 	posix_spawn_file_actions_init(&fa);
 	if (e == 0) {
@@ -2401,7 +2415,7 @@ void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag) {
 
 int aj_rt_create(aj_string path, int *fd_out) {
 	char *c = aj_cstr(path);
-	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	free(c);
 	if (fd < 0) return errno;
 	*fd_out = fd;

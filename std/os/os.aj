@@ -47,6 +47,8 @@ pub enum Signal {
 /// default action. A signal that arrives while sixteen are already
 /// waiting on the channel is dropped.
 @builtin pub fn notify(sig: Signal) -> chan Signal
+/// Sends a signal to a process.
+@builtin pub fn kill(pid: int, sig: Signal) -> Result[(), io.Error]
 
 /// What stat reports about a path.
 pub struct FileInfo {

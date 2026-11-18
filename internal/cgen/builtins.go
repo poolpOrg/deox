@@ -122,6 +122,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return (aj_int)getpid();"
 	case "os..notify":
 		body = fmt.Sprintf("static const int signos[] = { SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 };\n\taj_chan *ch = aj_chan_new(sizeof(%s), 16, NULL);\n\taj_rt_signal_notify(signos[p_sig.tag], ch, p_sig.tag);\n\treturn ch;", g.cType(sig.Params[0].Type))
+	case "os..kill":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_kill((int)p_pid, ((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "process..start":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int pid, in_fd, out_fd, err_fd; int e = aj_rt_spawn(p_cmd, (aj_list_raw *)&p_args, &pid, &in_fd, &out_fd, &err_fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ pid, in_fd, out_fd, err_fd } } };",

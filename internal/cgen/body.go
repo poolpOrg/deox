@@ -617,7 +617,14 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 	case *ast.Block:
 		g.genBranch(el, result)
 	case *ast.IfStmt:
+		// The nested if is a statement of the else block: its
+		// condition's temporaries are declared in that block and must
+		// be dropped before it closes, not at the outer statement's end.
+		saved := g.fn.temps
+		g.fn.temps = nil
 		g.genIf(el, result)
+		g.flushTemps()
+		g.fn.temps = saved
 	}
 	g.popScope()
 	g.fn.indent--
