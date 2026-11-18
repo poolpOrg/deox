@@ -68,3 +68,10 @@ fn at(s: string, sub: string) -> int {
     assert(to_upper("hello, w\u{f6}rld! abcdefghijklmnopqrstuvwxyz{") == "HELLO, W\u{f6}RLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ{", "upper leaves non-ascii alone")
     assert(to_lower("HELLO, W\u{d6}RLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ@[") == "hello, w\u{d6}rld! abcdefghijklmnopqrstuvwxyz@[", "lower leaves non-ascii alone")
 }
+
+@test fn last_index_finds_the_final_match() {
+    assert((last_index("a/b/c", "/") or 99) == 3, "last slash")
+    assert((last_index("abc", "z") or 99) == 99, "no match")
+    assert((last_index("aaa", "aa") or 99) == 1, "overlapping")
+    assert((last_index("", "") or 99) == 0, "empty in empty")
+}

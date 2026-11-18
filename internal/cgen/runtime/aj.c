@@ -1950,6 +1950,109 @@ int aj_rt_std_fd(int which) {
 	return fd;
 }
 
+int aj_rt_stat(aj_string path, aj_size *size, bool *is_dir, bool *is_file, aj_int *mtime, aj_int *mode) {
+	char *c = aj_cstr(path);
+	struct stat st;
+	int r = stat(c, &st);
+	free(c);
+	if (r != 0) return errno;
+	*size = (aj_size)st.st_size;
+	*is_dir = S_ISDIR(st.st_mode);
+	*is_file = S_ISREG(st.st_mode);
+#if defined(__APPLE__)
+	*mtime = (aj_int)st.st_mtimespec.tv_sec * 1000000000LL + st.st_mtimespec.tv_nsec;
+#else
+	*mtime = (aj_int)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+#endif
+	*mode = (aj_int)(st.st_mode & 07777);
+	return 0;
+}
+
+static int aj_name_cmp(const void *a, const void *b) {
+	const aj_string *x = a, *y = b;
+	aj_size n = x->len < y->len ? x->len : y->len;
+	int r = memcmp(aj_str_data(*x), aj_str_data(*y), n);
+	if (r != 0) return r;
+	return x->len < y->len ? -1 : x->len > y->len;
+}
+
+/* The entries of a directory, without . and .., sorted by name. */
+int aj_rt_list_dir(aj_string path, aj_list_raw *out) {
+	char *c = aj_cstr(path);
+	DIR *d = opendir(c);
+	free(c);
+	if (d == NULL) return errno;
+	aj_string *items = NULL;
+	aj_size len = 0, cap = 0;
+	for (;;) {
+		errno = 0;
+		struct dirent *e = readdir(d);
+		if (e == NULL) {
+			if (errno != 0) {
+				int err = errno;
+				for (aj_size i = 0; i < len; i++) aj_str_drop(items[i]);
+				free(items);
+				closedir(d);
+				return err;
+			}
+			break;
+		}
+		if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
+		if (len == cap) {
+			cap = cap ? cap * 2 : 16;
+			items = realloc(items, cap * sizeof(aj_string));
+		}
+		items[len++] = aj_str_from(e->d_name, strlen(e->d_name));
+	}
+	closedir(d);
+	qsort(items, len, sizeof(aj_string), aj_name_cmp);
+	out->items = items;
+	out->len = len;
+	out->cap = cap;
+	return 0;
+}
+
+/* mkdir, taking an existing directory as success. */
+int aj_rt_mkdir(aj_string path) {
+	char *c = aj_cstr(path);
+	int r = mkdir(c, 0777);
+	int e = r != 0 ? errno : 0;
+	if (e == EEXIST) {
+		struct stat st;
+		if (stat(c, &st) == 0 && S_ISDIR(st.st_mode)) e = 0;
+	}
+	free(c);
+	return e;
+}
+
+int aj_rt_rmdir(aj_string path) {
+	char *c = aj_cstr(path);
+	int r = rmdir(c);
+	free(c);
+	return r != 0 ? errno : 0;
+}
+
+int aj_rt_rename(aj_string from, aj_string to) {
+	char *a = aj_cstr(from), *b = aj_cstr(to);
+	int r = rename(a, b);
+	free(a);
+	free(b);
+	return r != 0 ? errno : 0;
+}
+
+int aj_rt_chdir(aj_string path) {
+	char *c = aj_cstr(path);
+	int r = chdir(c);
+	free(c);
+	return r != 0 ? errno : 0;
+}
+
+aj_string aj_rt_cwd(void) {
+	char buf[4096];
+	if (getcwd(buf, sizeof buf) == NULL) return aj_str_from("", 0);
+	return aj_str_from(buf, strlen(buf));
+}
+
 int aj_rt_create(aj_string path, int *fd_out) {
 	char *c = aj_cstr(path);
 	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC, 0644);

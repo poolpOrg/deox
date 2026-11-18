@@ -15,6 +15,7 @@
 #include <math.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -603,6 +604,13 @@ void aj_print(aj_string s);
 void aj_eprint(aj_string s);
 int aj_rt_std_fd(int which);
 int aj_rt_append(aj_string path, int *fd_out);
+int aj_rt_stat(aj_string path, aj_size *size, bool *is_dir, bool *is_file, aj_int *mtime, aj_int *mode);
+int aj_rt_list_dir(aj_string path, aj_list_raw *out);
+int aj_rt_mkdir(aj_string path);
+int aj_rt_rmdir(aj_string path);
+int aj_rt_rename(aj_string from, aj_string to);
+int aj_rt_chdir(aj_string path);
+aj_string aj_rt_cwd(void);
 extern int aj_argc;
 extern char **aj_argv;
 

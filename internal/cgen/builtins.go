@@ -112,6 +112,29 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int fd; int e = aj_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "prelude..eprint":
 		body = "aj_eprint(p_s);"
+	case "os..stat":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_size sz; bool d, f; aj_int m, md; int e = aj_rt_stat(p_path, &sz, &d, &f, &m, &md);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ .size = sz, .is_dir = d, .is_file = f, .modified = m, .mode = md } } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "os..list_dir":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("%s l = { NULL, 0, 0 }; int e = aj_rt_list_dir(p_path, (aj_list_raw *)&l);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = l } };",
+			g.cType(rt.Args[0]), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..mkdir", "os..rmdir", "os..chdir":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_%s(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", fn.Name(), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..rename":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_rename(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..cwd":
+		body = "return aj_rt_cwd();"
+	case "strings..last_index":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf(`if (p_sub.len > p_s.len) return (%s){ .tag = 1 };
+	for (aj_size i = p_s.len - p_sub.len + 1; i > 0; i--) {
+		if (memcmp(aj_str_data(p_s) + i - 1, aj_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = 0, .u.Some = { ._0 = i - 1 } };
+	}
+	return (%s){ .tag = 1 };`, rt, rt, rt)
 	case "net..listen", "net..dial":
 		rt := sig.Result.(*types.Named)
 		call := "aj_rt_listen"

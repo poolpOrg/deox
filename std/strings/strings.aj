@@ -9,6 +9,8 @@ pub struct Fields { }
 /// The byte offset of the first occurrence of sub in s.
 @builtin pub fn index(s: string, sub: string) -> Option[size]
 @builtin pub fn contains(s: string, sub: string) -> bool
+/// The position of the last occurrence of sub in s.
+@builtin pub fn last_index(s: string, sub: string) -> Option[size]
 @builtin pub fn starts_with(s: string, prefix: string) -> bool
 
 @builtin pub fn ends_with(s: string, suffix: string) -> bool

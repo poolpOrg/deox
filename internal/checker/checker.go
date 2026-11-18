@@ -461,6 +461,10 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 				name = imp.Name
 			}
 			c.file = f.Name
+			if prev, ok := p.Scope.LookupLocal(name).(*types.PkgName); ok && prev.Pkg == imp.Package {
+				// Another file of the package imports it too.
+				continue
+			}
 			c.declare(p.Scope, name, &types.PkgName{Pkg: imp.Package}, d.At)
 			// Rebuild the loop's file context.
 		case *ast.LinkDecl:
