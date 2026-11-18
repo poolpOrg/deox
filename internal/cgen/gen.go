@@ -36,15 +36,16 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
-	pkg       *types.Package // the unit's package under separate compilation; nil for one unit
-	bridge    bool           // the LLVM backend: user functions are IR, this unit bridges to them
-	ll        *llGen
-	callbacks map[*fnInst]string // C-callable trampolines by target
-	lastThunk string             // the C function of the closure genClosure built last
-	sortN     int                // sorts specialised at a call site
-	variadicN int                // wrappers emitted by genVariadicCall
-	info      *checker.Info
-	main      *types.Package
+	pkg         *types.Package // the unit's package under separate compilation; nil for one unit
+	bridge      bool           // the LLVM backend: user functions are IR, this unit bridges to them
+	ll          *llGen
+	callbacks   map[*fnInst]string // C-callable trampolines by target
+	plainThunks map[*fnInst]string // closure code of named functions used as values
+	lastThunk   string             // the C function of the closure genClosure built last
+	sortN       int                // sorts specialised at a call site
+	variadicN   int                // wrappers emitted by genVariadicCall
+	info        *checker.Info
+	main        *types.Package
 
 	pre      strings.Builder // forward declarations
 	typeDefs strings.Builder // struct definitions, dependency order

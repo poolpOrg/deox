@@ -126,6 +126,10 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:    "fnvalues.aj",
+			wantOut: "a bb ccc\nHI!!\n[x]\nABC\nmixed!mixed!\n3 2 1\nfig,pear,banana\n",
+		},
+		{
 			file:    "hashes.aj",
 			wantOut: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\na9993e364706816aba3e25717850c26c9cd0d89d\ntrue 32\n5bdcc146bf60754e true false\nWARN job: careful\nERROR job: failed after 3 tries\n1000 true\n",
 		},
@@ -511,6 +515,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/tools.aj", must: true},
 		{file: "../checker/testdata/ok/exits.aj", must: true},
 		{file: "../checker/testdata/ok/hashes.aj", must: true},
+		{file: "../checker/testdata/ok/fnvalues.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},

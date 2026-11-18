@@ -479,6 +479,17 @@ func (l *llGen) ifLetValue(s *ast.IfStmt, rt types.Type, res string) {
 // C unit exports its address (a callback trampoline for a function
 // written here, the symbol itself for an extern one).
 func (l *llGen) funcRefValue(x ast.Expr, f *types.Func) llVal {
+	if sig, ok := l.g.subst(l.g.typeOf(x)).(*types.Signature); ok && sig.Extern == "" && f.Extern == "" {
+		// A closure value with no environment over the C thunk of the
+		// function (plainThunk), which the IR names directly.
+		thunk := l.g.plainThunk(l.g.instance(f, nil), f, sig, false)
+		l.declare(thunk, fmt.Sprintf("declare void @%s()", thunk))
+		p := l.allocaFor(sig, "closure")
+		l.emit("store ptr null, ptr %s", p)
+		l.emit("store ptr @%s, ptr %s", thunk, l.gep(p, 8))
+		l.emit("store ptr null, ptr %s", l.gep(p, 16))
+		return llVal{t: sig, v: p, tmp: l.newTemp(sig, p)}
+	}
 	// The value is the C pointer, whatever signature the name has.
 	var t types.Type = &types.Signature{Extern: "c"}
 	if sig, ok := l.g.subst(l.g.typeOf(x)).(*types.Signature); ok {

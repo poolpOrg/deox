@@ -469,6 +469,10 @@ func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos
 		return
 	}
 	if prev := scope.Insert(name, obj); prev != nil {
+		if pn, ok := prev.(*types.PkgName); ok {
+			c.errorf(pos, "%s is the name of an import of this package; alias the import (import other \"%s\") or rename the declaration", name, pn.Pkg.Path)
+			return
+		}
 		c.errorf(pos, "%s is already declared at %s; rename one of them", name, prev.Pos())
 	}
 }
@@ -487,6 +491,12 @@ func (c *Checker) importInto(p *pkg, f *ast.File, d *ast.ImportDecl) {
 	if prev, ok := p.Scope.LookupLocal(name).(*types.PkgName); ok && prev.Pkg == imp.Package {
 		// Another file of the package imports it too.
 		return
+	}
+	if prev := p.Scope.LookupLocal(name); prev != nil {
+		if _, isPkg := prev.(*types.PkgName); !isPkg {
+			c.errorf(d.At, "the package declares %s at %s; alias the import (import other \"%s\") or rename the declaration", name, prev.Pos(), d.Path)
+			return
+		}
 	}
 	c.declare(p.Scope, name, &types.PkgName{Pkg: imp.Package}, d.At)
 }

@@ -246,6 +246,12 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 			return types.Typ[types.Invalid]
 		}
 	}
+	if op.mode == funcref && c.funcValue(op, want) {
+		if op.mode == invalid {
+			return types.Typ[types.Invalid]
+		}
+		return op.typ
+	}
 	if op.mode != value {
 		c.describeNonValue(op, what)
 		return types.Typ[types.Invalid]
@@ -337,12 +343,52 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 	case variant:
 		c.errorf(op.pos, "%s.%s needs arguments to construct a value: %s.%s(...)", op.enum, op.variant.Name, op.enum, op.variant.Name)
 	case funcref:
+		if op.method != nil || op.recv != nil {
+			c.errorf(op.pos, "%s is a method; wrap it in a closure to pass it", op.fn.Name())
+			return
+		}
 		c.errorf(op.pos, "%s is a function; call it, or declare the parameter with a fn type to pass it", op.fn.Name())
 	case builtinfn:
 		c.errorf(op.pos, "%s is a method; call it", op.builtin)
 	case convfn:
 		c.errorf(op.pos, "%s.%s is a conversion; call it", op.typ, op.conv)
 	}
+}
+
+// funcValue turns a reference to a named function into a value of its
+// fn type where one is wanted, or where nothing in particular is: a let
+// without a type, an argument whose parameter type is still being
+// inferred. The backends wrap the function as a closure with an empty
+// environment. It reports whether it applied (a method, a C function
+// pointer target or an unrelated wanted type leave the operand alone),
+// and leaves op invalid with an error when the function cannot be one.
+func (c *Checker) funcValue(op *operand, want types.Type) bool {
+	if op.recv != nil || op.method != nil || op.fn == nil {
+		return false
+	}
+	ws, isSig := want.(*types.Signature)
+	if want != nil && (!isSig || ws.Extern != "") {
+		return false
+	}
+	switch {
+	case len(op.fn.Sig.TypeParams) > 0:
+		c.errorf(op.pos, "%s is generic; wrap it in a closure to pass it", op.fn.Name())
+	case op.fn.Extern != "":
+		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
+	case want != nil && !types.Identical(op.sig, ws):
+		c.errorf(op.pos, "%s has type %s, not %s", op.fn.Name(), op.sig, ws)
+	default:
+		t := op.sig
+		if want != nil {
+			t = ws
+		}
+		c.info.FuncRefs[op.expr] = op.fn
+		c.recordType(op, t)
+		op.mode = value
+		return true
+	}
+	op.mode = invalid
+	return true
 }
 
 // assignable reports whether op may be used as type want, converting
@@ -422,6 +468,12 @@ func (c *Checker) valueExpr(e ast.Expr, want types.Type, what string) *operand {
 		// A function name becomes a value where a C function pointer is
 		// wanted; assignTo does the conversion.
 		if ws, ok := want.(*types.Signature); ok && ws.Extern != "" {
+			return op
+		}
+		if c.funcValue(op, want) {
+			if op.mode == invalid {
+				return c.invalidOp(e.Pos())
+			}
 			return op
 		}
 	}

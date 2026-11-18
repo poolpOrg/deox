@@ -1487,9 +1487,14 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	if f.Extern != "" {
 		return inst.name
 	}
-	sig, ok := g.typeOf(x).(*types.Signature)
-	if !ok || sig.Extern == "" {
+	sig, ok := g.subst(g.typeOf(x)).(*types.Signature)
+	if !ok {
 		return inst.name
+	}
+	if sig.Extern == "" {
+		// A closure value with no environment: the code is a thunk that
+		// drops the environment argument and calls the function.
+		return fmt.Sprintf("(%s){ NULL, %s, NULL }", g.cType(sig), g.plainThunk(inst, f, sig, true))
 	}
 	if name, ok := g.callbacks[inst]; ok {
 		return name
@@ -1518,6 +1523,39 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, inst.name, strings.Join(args, ", "))
 	fmt.Fprintf(&g.funcs, "static %s %s(%s) { struct %s_args a = { 0%s }; aj_callback_call(%s_thunk, &a);%s }\n",
 		rt, name, strings.Join(params, ", "), st, strings.Join(inits, ""), name, ret)
+	return name
+}
+
+// plainThunk writes, once per function, the closure code of a named
+// function used as a fn value: it takes the environment the closure
+// convention passes, ignores it, and calls the function. The LLVM
+// backend's IR refers to the thunk by name, so there it is not static.
+func (g *Gen) plainThunk(inst *fnInst, f *types.Func, sig *types.Signature, static bool) string {
+	if name, ok := g.plainThunks[inst]; ok {
+		return name
+	}
+	if g.plainThunks == nil {
+		g.plainThunks = map[*fnInst]string{}
+	}
+	name := g.uniqueName("ajfr_" + sanitize(f.Name()))
+	g.plainThunks[inst] = name
+	params := []string{"void *env"}
+	var args []string
+	for i, p := range sig.Params {
+		params = append(params, fmt.Sprintf("%s a%d", g.paramCType(p), i))
+		args = append(args, fmt.Sprintf("a%d", i))
+	}
+	rt := g.resultCType(sig)
+	ret := "return "
+	if rt == "void" {
+		ret = ""
+	}
+	linkage := "static "
+	if !static {
+		linkage = ""
+	}
+	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", linkage, rt, name, strings.Join(params, ", "))
+	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { (void)env; %s%s(%s); }\n", linkage, rt, name, strings.Join(params, ", "), ret, inst.name, strings.Join(args, ", "))
 	return name
 }
 

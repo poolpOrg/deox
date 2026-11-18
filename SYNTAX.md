@@ -484,6 +484,17 @@ and may be written when they cannot be. Capture mode follows the callee's
 parameter mode (SPEC §2.9): a closure passed by borrow captures by borrow; a
 closure passed by `own`, stored, or spawned captures by move.
 
+A named function is a value of its `fn` type wherever one is wanted, and in
+a `let` that names no type, from this package or another:
+
+```
+xs.sort(by_len)
+let upper = strings.to_upper
+steps.push(shout)
+```
+
+A method or a generic function is passed as a closure that calls it.
+
 ## 16. Attributes
 
 `@name` or `@name(args)` immediately before the declaration it applies to.

@@ -19,7 +19,7 @@ fn compute(key: string, msg: string, hash: fn(string) -> string, block: size) ->
 
 /// HMAC-SHA256 of msg under key, as 32 raw bytes.
 pub fn sha256(key: string, msg: string) -> string {
-    return compute(key, msg, fn(s) => s256.sum(s), s256.block_size)
+    return compute(key, msg, s256.sum, s256.block_size)
 }
 
 /// HMAC-SHA256 in lowercase hex.
@@ -29,7 +29,7 @@ pub fn sha256_hex(key: string, msg: string) -> string {
 
 /// HMAC-SHA1 of msg under key, as 20 raw bytes.
 pub fn sha1(key: string, msg: string) -> string {
-    return compute(key, msg, fn(s) => s1.sum(s), s1.block_size)
+    return compute(key, msg, s1.sum, s1.block_size)
 }
 
 /// HMAC-SHA1 in lowercase hex.
