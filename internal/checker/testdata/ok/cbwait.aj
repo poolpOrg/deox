@@ -5,7 +5,7 @@ import "ffi"
 import "time"
 
 fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
-    time.sleep(1)
+    time.sleep(time.millisecond)
     return ffi.c_int(0)
 }
 

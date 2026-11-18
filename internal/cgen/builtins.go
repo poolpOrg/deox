@@ -315,8 +315,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return aj_now_ns();"
 	case "time..unix_nanos":
 		body = "return aj_unix_ns();"
-	case "time..sleep":
-		body = "aj_sleep_ns(p_ms * 1000000LL);"
+	case "time..sleep_ns":
+		body = "aj_sleep_ns(p_ns);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ aj_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.next":

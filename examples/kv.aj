@@ -110,7 +110,7 @@ fn store(cmds: own chan Cmd) {
 
 fn sweeper(cmds: own chan Cmd) {
     loop {
-        time.sleep(20)
+        time.sleep(20 * time.millisecond)
         cmds <- Cmd.Sweep
     }
 }
@@ -256,7 +256,7 @@ fn load_test(addr: string, workers: int, rounds: int) -> Result[(), Error] {
     // Expiry: a key with a short life is gone after the sweeper passes.
     discard c.call("SET short lived")?
     discard c.call("EXPIRE short 10")?
-    time.sleep(60)
+    time.sleep(60 * time.millisecond)
     print(f"expired key reads as {c.call("GET short")?}")
     print(f"missing key reads as {c.call("GET nothing")?}, bad command reads as {c.call("FROB x")?}")
     discard c.call("QUIT")

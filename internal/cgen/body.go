@@ -1068,6 +1068,10 @@ func (g *Gen) isPlace(e ast.Expr) bool {
 		return g.isPlace(x.X)
 	case *ast.SelectorExpr:
 		sel := g.info.Selections[x]
+		if sel != nil && sel.Kind == checker.SelPkgMember {
+			v, ok := sel.Obj.(*types.Var)
+			return ok && g.globalVar(v) != nil
+		}
 		return sel != nil && sel.Kind == checker.SelField && !sel.Raw && sel.Derefs == 0 && g.isPlace(x.X)
 	case *ast.IndexExpr:
 		if _, ok := x.Index[0].(*ast.RangeExpr); ok {
@@ -1103,6 +1107,16 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		return g.genPlace(x.X)
 	case *ast.SelectorExpr:
 		sel := g.info.Selections[x]
+		if sel != nil && sel.Kind == checker.SelPkgMember {
+			if v, ok := sel.Obj.(*types.Var); ok {
+				if cv := g.globalVar(v); cv != nil {
+					if cv.ptr {
+						return "(*" + cv.name + ")"
+					}
+					return cv.name
+				}
+			}
+		}
 		if sel == nil || sel.Kind != checker.SelField {
 			g.unsupported("assigning through this selector")
 			return "0"
@@ -1758,6 +1772,18 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 			_ = vn
 			if vi := g.info.Variants[x]; vi != nil {
 				return g.variantValue(vi, nil, consume)
+			}
+		}
+		if v, ok := sel.Obj.(*types.Var); ok {
+			// A package-level value of another package.
+			if cv := g.globalVar(v); cv != nil {
+				if consume && cv.owned {
+					g.w("%s = 0;", cv.live)
+				}
+				if cv.ptr {
+					return "(*" + cv.name + ")"
+				}
+				return cv.name
 			}
 		}
 	}
