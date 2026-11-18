@@ -617,6 +617,8 @@ static aj_task *aj_next_task(aj_worker *w) {
  * process at about 65k mappings; guard pages would split each slab into
  * 2*AJ_STACK_SLAB of them. */
 #define AJ_STACK_SLAB 32
+/* Free stacks kept warm (pages resident) before the rest are returned. */
+#define AJ_STACK_POOL_KEEP 256
 
 static void *aj_stack_alloc(aj_size size) {
 	aj_worker *w = aj_cur_worker;
@@ -624,7 +626,12 @@ static void *aj_stack_alloc(aj_size size) {
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.nfree == 0) {
 		/* One stack of slack so the first can be aligned to the size. */
-		char *m = mmap(NULL, size * (AJ_STACK_SLAB + 1), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#ifdef MAP_STACK
+		/* OpenBSD refuses a stack pointer outside a MAP_STACK mapping. */
+		flags |= MAP_STACK;
+#endif
+		char *m = mmap(NULL, size * (AJ_STACK_SLAB + 1), PROT_READ | PROT_WRITE, flags, -1, 0);
 		if (m == MAP_FAILED) {
 			pthread_mutex_unlock(&aj_sched.mu);
 			aj_panic_cstr("cannot allocate a task stack");
@@ -654,7 +661,18 @@ static void aj_stack_free(void *stack) {
 		aj_sched.free_stacks = realloc(aj_sched.free_stacks, sizeof(void *) * (aj_size)aj_sched.cfree);
 	}
 	aj_sched.free_stacks[aj_sched.nfree++] = stack;
+	bool crowded = aj_sched.nfree > AJ_STACK_POOL_KEEP;
 	pthread_mutex_unlock(&aj_sched.mu);
+	if (crowded) {
+		/* The pool holds more than a burst of tasks will need again:
+		 * give this stack's pages back to the OS while keeping the
+		 * mapping, so the peak of a spawn storm does not stay resident. */
+#if defined(MADV_FREE)
+		madvise(stack, aj_sched.stack_size, MADV_FREE);
+#elif defined(MADV_DONTNEED)
+		madvise(stack, aj_sched.stack_size, MADV_DONTNEED);
+#endif
+	}
 }
 
 /* The first thing a new task runs. The worker it is on may change every

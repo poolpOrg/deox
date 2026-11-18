@@ -978,15 +978,42 @@ signatures and C-layout types at the boundary.
   cannot park, so a channel, timer or socket operation inside one is a
   panic. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
-  below the limit kept for the runtime's own frames. The run queue is as
-  designed too: a next-slot and a ring per worker, a global queue, and
+  below the limit kept for the runtime's own frames. The check reads no
+  thread-local: stacks are a power of two in size and aligned to it, so
+  the base is the stack pointer masked, which stays right after a task
+  moves to another thread while a caller holds a cached thread-local
+  address (a C compiler at -O1 does exactly that). Stacks do not grow:
+  a task costs one resident page (16 KiB on Apple Silicon, 4 KiB on
+  Linux) for as long as it lives, against about 3 KiB for a goroutine,
+  and a hundred thousand parked tasks are 1.6 GiB on macOS. Growth was
+  weighed and declined. Copying stacks, Go's answer, is impossible
+  under a C backend, whose code holds raw pointers into frames.
+  Segmented stacks, which Go and Rust both abandoned, would need
+  segments smaller than a page to save anything on macOS, and the
+  prologue check can only promise a fixed margin below the stack
+  pointer: frames of the runtime's own C functions and of generated
+  functions with large locals are unknown to it, so a 2 KiB margin
+  inside a 4 KiB segment would turn those into silent corruption where
+  today's 64 KiB margin in 256 KiB absorbs them. What is done instead:
+  stacks of finished tasks are reused, and once the free pool holds
+  more than a burst needs the pages of further ones are given back to
+  the OS with madvise, so a storm's peak does not stay resident. The
+  run queue is as designed too: a next-slot and a ring per worker, a global queue, and
   stealing between workers, so a hand-off between two tasks stays on one
   thread and a spawn storm spreads. Timers are in: `time.sleep` parks the task on a timer thread's
   queue and the task is readied when its deadline passes.
 - **Platforms exercised**: macOS arm64 natively; Linux arm64 and Linux
   amd64 in Docker (`scripts/linux-test.sh`), which covers the epoll poller
-  and both context switches. OpenBSD is a target and has not been built
-  yet.
+  and both context switches. OpenBSD is a target that has not been
+  built yet; the runtime was audited for it: task stacks are mapped
+  with `MAP_STACK`, which its kernel requires of any memory a stack
+  pointer points into; the poller is kqueue as on macOS; thread-local
+  storage, `clock_gettime`, `madvise(MADV_FREE)`, `sched_yield` and the
+  assembly symbol names (no underscore prefix) are all as OpenBSD has
+  them; nothing uses `pthread_getattr_np`, `memmem` or epoll outside
+  Linux. What remains is to run it there, raise or lower the default
+  stack size against the data-size limit, and watch the storm's
+  mappings against the per-process limit.
 
 ## 11. Open questions
 
