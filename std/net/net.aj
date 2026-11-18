@@ -20,3 +20,17 @@ pub struct Conn { }
 @builtin pub fn (c: Conn) read(max: size) -> Result[string, io.Error]
 @builtin pub fn (c: Conn) write(data: string) -> Result[(), io.Error]
 @builtin pub fn (c: own Conn) close()
+
+/// A UDP socket; closed when dropped.
+@builtin @shareable
+pub struct Udp { }
+
+/// Binds a UDP socket to "host:port"; port 0 picks a free one.
+@builtin pub fn bind_udp(addr: string) -> Result[Udp, io.Error]
+@builtin pub fn (u: Udp) addr() -> string
+/// Sends one datagram to "host:port".
+@builtin pub fn (u: Udp) send_to(data: string, addr: string) -> Result[(), io.Error]
+/// Receives one datagram of up to max bytes, with the sender's
+/// "host:port"; a longer datagram is cut.
+@builtin pub fn (u: Udp) recv_from(max: size) -> Result[(string, string), io.Error]
+@builtin pub fn (u: own Udp) close()

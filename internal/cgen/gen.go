@@ -752,7 +752,7 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *ents; uint8_t *used; aj_size len; aj_size cap; };\n", ent, ent, name, ent)
 	case "strbuf":
 		return fmt.Sprintf("struct %s { aj_sb sb; };\n", name)
-	case "File", "Listener", "Conn":
+	case "File", "Listener", "Conn", "Udp":
 		return fmt.Sprintf("struct %s { int fd; };\n", name)
 	case "Child":
 		return fmt.Sprintf("struct %s { int pid; int in_fd; int out_fd; int err_fd; };\n", name)
@@ -1021,7 +1021,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 					path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
 			case "strbuf":
 				fmt.Fprintf(sb, "\taj_sb_drop(&%s.sb);\n", path)
-			case "File", "Listener", "Conn":
+			case "File", "Listener", "Conn", "Udp":
 				fmt.Fprintf(sb, "\tif (%s.fd >= 0) aj_rt_close(%s.fd);\n", path, path)
 			case "Child":
 				fmt.Fprintf(sb, "\tif (%s.in_fd >= 0) aj_rt_close(%s.in_fd);\n\tif (%s.out_fd >= 0) aj_rt_close(%s.out_fd);\n\tif (%s.err_fd >= 0) aj_rt_close(%s.err_fd);\n", path, path, path, path, path, path)

@@ -192,8 +192,25 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = aj_rt_accept(self.fd, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
-	case "net.Listener.addr":
+	case "net.Listener.addr", "net.Udp.addr":
 		body = "return aj_rt_local_addr(self.fd);"
+	case "net..bind_udp":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fd; int e = aj_rt_bind_udp(p_addr, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "net.Udp.send_to":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "net.Udp.recv_from":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_string s, from; int e = aj_rt_recv_from(self.fd, p_max, &s, &from);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "net.Udp.close":
+		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+	case "hash..fnv64":
+		body = "return aj_rt_fnv64(p_s);"
+	case "hash..of":
+		body = fmt.Sprintf("return (aj_u64)%s(&p_x);", g.hashFn(sig.Params[0].Type))
 	case "net.Conn.read":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",

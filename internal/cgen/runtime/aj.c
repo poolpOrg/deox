@@ -1561,10 +1561,8 @@ int aj_rt_write(int fd, aj_string data) {
 	return 0;
 }
 
-aj_string aj_rt_local_addr(int fd) {
-	struct sockaddr_storage ss;
-	socklen_t len = sizeof ss;
-	if (getsockname(fd, (struct sockaddr *)&ss, &len) != 0) return aj_str_from("", 0);
+static aj_string aj_format_addr(struct sockaddr_storage *ssp) {
+	struct sockaddr_storage ss = *ssp;
 	char host[INET6_ADDRSTRLEN], out[INET6_ADDRSTRLEN + 16];
 	int port = 0;
 	if (ss.ss_family == AF_INET) {
@@ -1578,6 +1576,81 @@ aj_string aj_rt_local_addr(int fd) {
 	}
 	int n = snprintf(out, sizeof out, "%s:%d", host, port);
 	return aj_str_from(out, (aj_size)n);
+}
+
+aj_string aj_rt_local_addr(int fd) {
+	struct sockaddr_storage ss;
+	socklen_t len = sizeof ss;
+	if (getsockname(fd, (struct sockaddr *)&ss, &len) != 0) return aj_str_from("", 0);
+	return aj_format_addr(&ss);
+}
+
+int aj_rt_bind_udp(aj_string addr, int *fd_out) {
+	struct sockaddr_storage ss;
+	socklen_t len;
+	int e = aj_resolve(addr, &ss, &len);
+	if (e) return e;
+	int fd = socket(ss.ss_family, SOCK_DGRAM, 0);
+	if (fd < 0) return errno;
+	if (bind(fd, (struct sockaddr *)&ss, len) != 0 || (e = aj_set_nonblock(fd)) != 0) {
+		int err = e ? e : errno;
+		close(fd);
+		return err;
+	}
+	*fd_out = fd;
+	return 0;
+}
+
+int aj_rt_send_to(int fd, aj_string data, aj_string addr) {
+	struct sockaddr_storage ss;
+	socklen_t len;
+	int e = aj_resolve(addr, &ss, &len);
+	if (e) return e;
+	for (;;) {
+		ssize_t n = sendto(fd, aj_str_data(data), data.len, 0, (struct sockaddr *)&ss, len);
+		if (n >= 0) return 0;
+		if (errno == EINTR) continue;
+		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
+		if ((e = aj_wait_fd(fd, AJ_WAIT_WRITE)) != 0) return e;
+	}
+}
+
+int aj_rt_recv_from(int fd, aj_size max, aj_string *out, aj_string *from) {
+	if (max == 0) max = 1;
+	aj_strbuf *b = malloc(sizeof(aj_strbuf) + max + 1);
+	if (b == NULL) aj_panic_cstr("out of memory");
+	for (;;) {
+		struct sockaddr_storage ss;
+		socklen_t len = sizeof ss;
+		ssize_t n = recvfrom(fd, b->data, max, 0, (struct sockaddr *)&ss, &len);
+		if (n >= 0) {
+			aj_hdr_init(&b->hdr);
+			b->len = (aj_size)n;
+			b->data[n] = 0;
+			*out = (aj_string){b, 0, (aj_size)n};
+			*from = aj_format_addr(&ss);
+			return 0;
+		}
+		if (errno == EINTR) continue;
+		if (errno != EAGAIN && errno != EWOULDBLOCK) {
+			int e = errno;
+			free(b);
+			return e;
+		}
+		int e = aj_wait_fd(fd, AJ_WAIT_READ);
+		if (e) {
+			free(b);
+			return e;
+		}
+	}
+}
+
+/* FNV-1a over the bytes. */
+aj_u64 aj_rt_fnv64(aj_string s) {
+	const unsigned char *d = (const unsigned char *)aj_str_data(s);
+	aj_u64 h = 0xcbf29ce484222325ULL;
+	for (aj_size i = 0; i < s.len; i++) h = (h ^ d[i]) * 0x100000001b3ULL;
+	return h;
 }
 
 /* ------------------------------------------------------------------ */
