@@ -1591,6 +1591,10 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 				return fmt.Sprintf("((%s)(((unsigned __int128)%sULL << 64) | %sULL))", litType(), hi.String(), lo.String())
 			}
 		}
+		if _, err := strconv.ParseInt(lit, 0, 64); err != nil {
+			// Beyond a signed long long: spelled unsigned, as C wants.
+			return fmt.Sprintf("((%s)%sULL)", litType(), lit)
+		}
 		return fmt.Sprintf("((%s)%sLL)", litType(), lit)
 	case token.FLOAT:
 		return fmt.Sprintf("((%s)%s)", litType(), strings.ReplaceAll(x.Lit, "_", ""))

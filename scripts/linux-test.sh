@@ -27,7 +27,14 @@ run() {
 			/tmp/wc /src/examples/*.aj | tail -1
 			/tmp/aljuna build -o /tmp/pp /src/bench/tasks/aljuna/pingpong.aj >/dev/null 2>&1
 			/tmp/pp
-			for p in $(ls /src/std); do [ -n "$(ls /src/std/$p/*_test.aj 2>/dev/null)" ] || continue; printf "std/%s: " $p; /tmp/aljuna test /src/std/$p | tail -1; done
+			fail=0
+			for p in $(ls /src/std); do
+				[ -n "$(ls /src/std/$p/*_test.aj 2>/dev/null)" ] || continue
+				out=$(/tmp/aljuna test /src/std/$p 2>&1 | tail -1)
+				printf "std/%s: %s\n" $p "$out"
+				case "$out" in ok:*) ;; *) fail=1 ;; esac
+			done
+			exit $fail
 		'
 }
 

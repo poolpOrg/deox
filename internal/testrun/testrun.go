@@ -66,8 +66,10 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	if cc == "" {
 		cc = "cc"
 	}
-	args := []string{"-std=gnu11", "-O1", "-pthread", "-lm", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "aj.c"), "-I", tmp}
+	// The libraries come after the sources: GNU ld resolves a library
+	// only for the objects named before it.
+	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
+		filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "aj.c"), "-I", tmp, "-lm"}
 	for _, l := range cgen.Links(info) {
 		args = append(args, "-l"+l)
 	}
