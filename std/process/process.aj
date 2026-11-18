@@ -2,6 +2,7 @@
 // spawn one and talk to it through its standard streams.
 import "io"
 import "os"
+import "time"
 
 /// What a finished command produced.
 pub struct Output {
@@ -84,4 +85,35 @@ fn drain(f: own os.File, out: own chan string) {
 /// outputs.
 pub fn run(cmd: string, args: List[string]) -> Result[Output, io.Error] {
     return command(cmd, args.copy()).run()
+}
+
+fn await(child: own Child, out: own chan Result[int, io.Error]) {
+    out <- child.wait()
+}
+
+/// Runs the command like run(), but ends it with Terminate once limit
+/// has passed; the status then reports the signal.
+pub fn (c: Command) run_timeout(limit: time.Duration) -> Result[Output, io.Error] {
+    var child = c.start()?
+    let pid = child.pid()
+    let input = child.stdin()
+    input.close()
+    var out = child.stdout()
+    let errs = chan string(1)
+    spawn drain(child.stderr(), errs.copy())
+    let outs = chan string(1)
+    spawn drain(out, outs.copy())
+    let done = chan Result[int, io.Error](1)
+    spawn await(child, done.copy())
+    var status: Result[int, io.Error] = Ok(0)
+    select {
+        case r := <-done: status = r or Ok(0)
+        case <-time.after(limit): {
+            discard os.kill(pid, os.Signal.Terminate)
+            status = <-done or Ok(0)
+        }
+    }
+    let stdout = <-outs or ""
+    let stderr = <-errs or ""
+    return Ok(Output{ status: status?, stdout: stdout, stderr: stderr })
 }

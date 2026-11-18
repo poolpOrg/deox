@@ -844,10 +844,16 @@ eprint, assert, panic; a for loop also walks a map's pairs and a set's
 members); `regex` (compile, is_match, find, find_from, find_all,
 replace, replace_with and split over a Pike VM with capture groups);
 `io` (Error, the Reader
-and Writer interfaces, BufReader with read_line, read_all, copy); `os`
-(files, streaming reads, the standard streams, the file system: stat,
-list_dir, mkdir_all, remove_all, rename, cwd, temp_dir; args, env,
-exit, pid, and signals through notify); `path`; `strings` (search,
+and Writer interfaces, BufReader with read_line, read_all, BufWriter
+that flushes when dropped, copy); `os`
+(files, streaming reads, the standard streams, stdin_lines, the file
+system: stat, is_dir, is_file, list_dir, walk, mkdir_all, remove_all,
+rename, copy_file, read_lines, write_lines, glob and glob_match, cwd,
+temp_dir; args, env, exit, pid, and signals through notify); `path`
+(join, base, dir, ext, clean, split, rel); `flag` (a flag set with
+bool, int, float, string and duration flags, long and short names,
+`--name=value`, `--` and the positional rest, parse_or_exit and a
+usage text); `strings` (search,
 split, join, trim, case, parse_int in any base, parse_float, runes:
 decoding, counting, classes and case maps for ASCII and Latin-1, lines,
 count, split_n, padding, reverse, and bytes to and from strings);
@@ -857,7 +863,7 @@ constructors, parse_duration and a readable format, sleep, since,
 after, tick, and Date: Unix time to and from a calendar date in UTC or
 the local zone, weekday, yearday, arithmetic, RFC 3339 formatting and
 parsing); `net` (TCP and UDP);
-`process` (run, start, Child); `sync` (Mutex, AtomicInt, WaitGroup);
+`process` (run, start, Child, run_timeout); `sync` (Mutex, AtomicInt, WaitGroup);
 `random` (a seeded generator and entropy: integers, floats, gaussian,
 bytes, uuid, shuffle and pick); `hash`; `hex`, `base64`, `binary`,
 `json`; `runtime`; `ffi`.

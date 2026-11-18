@@ -71,6 +71,7 @@ type Checker struct {
 
 // pkg is a package during checking.
 type pkg struct {
+	deferredImports []deferredImport // a test build's test-file imports, loaded after pass 3
 	*types.Package
 	files   []*ast.File
 	funcs   []*funcDecl
@@ -398,6 +399,11 @@ func (c *Checker) checkPackage(p *pkg) {
 			}
 		}
 	}
+	// Pass 3c: the imports of a test build's test files (collectFile).
+	for _, di := range p.deferredImports {
+		c.importInto(p, di.file, di.decl)
+	}
+	p.deferredImports = nil
 	// Pass 4: package-level values.
 	for _, vd := range p.values {
 		c.file = vd.file
@@ -449,25 +455,41 @@ func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos
 	}
 }
 
+// importInto loads an import and declares its name in the package.
+func (c *Checker) importInto(p *pkg, f *ast.File, d *ast.ImportDecl) {
+	imp, err := c.loadPackage(d.Path, d.At, p.Path)
+	if err != nil {
+		return
+	}
+	name := d.Alias
+	if name == "" {
+		name = imp.Name
+	}
+	c.file = f.Name
+	if prev, ok := p.Scope.LookupLocal(name).(*types.PkgName); ok && prev.Pkg == imp.Package {
+		// Another file of the package imports it too.
+		return
+	}
+	c.declare(p.Scope, name, &types.PkgName{Pkg: imp.Package}, d.At)
+}
+
+type deferredImport struct {
+	file *ast.File
+	decl *ast.ImportDecl
+}
+
 func (c *Checker) collectFile(p *pkg, f *ast.File) {
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *ast.ImportDecl:
-			imp, err := c.loadPackage(d.Path, d.At, p.Path)
-			if err != nil {
+			if c.cfg.Test && p.IsMain && strings.HasSuffix(f.Name, "_test.aj") {
+				// A test's import may pull in a package that imports the
+				// package under test back: it is loaded once this
+				// package's signatures exist, so that package sees them.
+				p.deferredImports = append(p.deferredImports, deferredImport{file: f, decl: d})
 				continue
 			}
-			name := d.Alias
-			if name == "" {
-				name = imp.Name
-			}
-			c.file = f.Name
-			if prev, ok := p.Scope.LookupLocal(name).(*types.PkgName); ok && prev.Pkg == imp.Package {
-				// Another file of the package imports it too.
-				continue
-			}
-			c.declare(p.Scope, name, &types.PkgName{Pkg: imp.Package}, d.At)
-			// Rebuild the loop's file context.
+			c.importInto(p, f, d)
 		case *ast.LinkDecl:
 			// Linking is a backend concern.
 		case *ast.ValueDecl:

@@ -122,3 +122,47 @@ pub fn (b: inout BufReader[R]) read(max: size) -> Result[string, Error] {
 pub fn (b: inout BufReader[R]) read_all() -> Result[string, Error] {
     return read_all(&b)
 }
+
+/// A Writer with a buffer in front of it: writes gather until the
+/// buffer fills or flush() is called; dropping it flushes, though a
+/// failure then is lost, so flush() first when it matters.
+pub struct BufWriter[W: Writer] {
+    dst: W
+    chunks: List[string]
+    held: size
+    cap: size
+    closing: bool
+}
+
+pub fn buffered_writer[W: Writer](w: own W) -> BufWriter[W] {
+    return BufWriter[W]{ dst: w, chunks: List[string](), held: 0, cap: 65536, closing: false }
+}
+
+pub fn (b: inout BufWriter[W]) write(data: string) -> Result[(), Error] {
+    if data.len() >= b.cap {
+        b.flush()?
+        return b.dst.write(data)
+    }
+    b.chunks.push(data.copy())
+    b.held += data.len()
+    if b.held >= b.cap { b.flush()? }
+    return Ok(())
+}
+
+/// Writes what the buffer holds.
+pub fn (b: inout BufWriter[W]) flush() -> Result[(), Error] {
+    if b.held == 0 { return Ok(()) }
+    let pending = strings.join(b.chunks, "")
+    b.chunks.clear()
+    b.held = 0
+    return b.dst.write(pending)
+}
+
+pub fn (b: own BufWriter[W]) drop() {
+    // The receiver moves into a variable that can flush; that variable
+    // is dropped in turn, and returns here at once.
+    if b.closing { return }
+    var w = b
+    w.closing = true
+    discard w.flush()
+}

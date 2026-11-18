@@ -1852,9 +1852,7 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	t := g.typeOf(x)
 	switch x.Op {
 	case token.LAND, token.LOR:
-		a := g.genExpr(x.X, false)
-		b := g.genExpr(x.Y, false)
-		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
+		return g.genLogical(x)
 	}
 	a := g.genExprHint(x.X, t, false)
 	b := g.genExprHint(x.Y, t, false)
@@ -1895,6 +1893,47 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		return g.ownedTemp(t, expr, consume)
 	}
 	return expr
+}
+
+// genLogical emits && and ||. The right operand is evaluated only when
+// the left one does not settle the result, so the statements it emits
+// (an or's fallback, a call's temporaries) go under a test of the left
+// side, with its temporaries dropped there.
+func (g *Gen) genLogical(x *ast.BinaryExpr) string {
+	a := g.genExpr(x.X, false)
+	mark := g.fn.body.Len()
+	n := len(g.fn.temps)
+	b := g.genExpr(x.Y, false)
+	if g.fn.body.Len() == mark && len(g.fn.temps) == n {
+		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
+	}
+	text := g.fn.body.String()
+	g.fn.body.Reset()
+	g.fn.body.WriteString(text[:mark])
+	r := g.tmp("lg")
+	g.w("bool %s = %s;", r, a)
+	if x.Op == token.LAND {
+		g.w("if (%s) {", r)
+	} else {
+		g.w("if (!%s) {", r)
+	}
+	g.fn.indent++
+	for _, line := range strings.Split(strings.TrimSuffix(text[mark:], "\n"), "\n") {
+		g.w("%s", strings.TrimLeft(line, "\t"))
+	}
+	g.w("%s = %s;", r, b)
+	for i := len(g.fn.temps) - 1; i >= n; i-- {
+		cv := g.fn.temps[i]
+		if cv.cond != "" {
+			g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
+			continue
+		}
+		g.w("%s", g.dropStmt(cv.typ, cv.name))
+	}
+	g.fn.temps = g.fn.temps[:n]
+	g.fn.indent--
+	g.w("}")
+	return r
 }
 
 func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
@@ -2528,7 +2567,13 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		g.fn.keepTemps = false
 	default:
 		if isNever(g.typeOf(fb)) {
+			// A fallback that never returns, such as panic(f"..."):
+			// its temporaries live in this branch and are never
+			// dropped, since nothing runs after it.
+			saved := g.fn.temps
+			g.fn.temps = nil
 			g.genExpr(fb, false)
+			g.fn.temps = saved
 		} else {
 			fv := g.coerce(g.genExpr(fb, true), g.typeOf(fb), inner)
 			g.w("%s = %s;", res, fv)

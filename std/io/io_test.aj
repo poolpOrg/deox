@@ -1,4 +1,5 @@
 import "os"
+import "strings"
 
 // A Reader that hands out fixed pieces, so lines can straddle reads.
 struct Pieces {
@@ -63,5 +64,27 @@ fn (p: inout Pieces) read(max: size) -> Result[string, Error] {
     assert(read_all(&whole)? == "alpha\nbeta\ngamma\ndelta\n", "read_all through the interface")
     os.remove(src)?
     os.remove(dst)?
+    return Ok(())
+}
+
+@test fn buffered_writer_gathers_and_flushes() -> Result[(), Error] {
+    let path = (os.env("TMPDIR") or "/tmp") + f"/aljuna_io_bufw_{os.pid()}.txt"
+    {
+        var w = buffered_writer(os.create(path)?)
+        w.write("alpha\n")?
+        w.write("beta\n")?
+        assert(os.read_file(path)? == "", "held in the buffer")
+        w.flush()?
+        assert(os.read_file(path)? == "alpha\nbeta\n", "flushed")
+        w.write("gamma\n")?
+    }
+    assert(os.read_file(path)? == "alpha\nbeta\ngamma\n", "dropping flushes")
+    {
+        var w = buffered_writer(os.create(path)?)
+        w.write("1")?
+        w.write(strings.repeat("x", 70000))?
+        assert(os.read_file(path)?.len() == 70001, "a write past the capacity goes through at once")
+    }
+    os.remove(path)?
     return Ok(())
 }

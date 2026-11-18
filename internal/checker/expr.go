@@ -1470,6 +1470,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if callee.fn != nil {
 		name = callee.fn.Name()
 	}
+	if sig == nil {
+		c.errorf(e.At, "internal: the %s being called has no signature (%s)", name, exprString(e.Fun))
+		return c.invalidOp(e.At)
+	}
 	// Receiver.
 	if callee.recv != nil && sig.Recv != nil {
 		c.checkReceiver(callee, sig.Recv)

@@ -378,7 +378,22 @@ func sanitize(s string) string {
 			sb.WriteByte('_')
 		}
 	}
+	// A C keyword or a name the C headers take (bool, true, false) is
+	// kept apart with a trailing underscore, in both backends alike.
+	if cKeywords[sb.String()] {
+		sb.WriteByte('_')
+	}
 	return sb.String()
+}
+
+var cKeywords = map[string]bool{
+	"auto": true, "break": true, "case": true, "char": true, "const": true, "continue": true,
+	"default": true, "do": true, "double": true, "else": true, "enum": true, "extern": true,
+	"float": true, "for": true, "goto": true, "if": true, "inline": true, "int": true,
+	"long": true, "register": true, "restrict": true, "return": true, "short": true,
+	"signed": true, "sizeof": true, "static": true, "struct": true, "switch": true,
+	"typedef": true, "union": true, "unsigned": true, "void": true, "volatile": true,
+	"while": true, "bool": true, "true": true, "false": true, "errno": true, "NULL": true,
 }
 
 func (g *Gen) pkgPrefix(p *types.Package) string {

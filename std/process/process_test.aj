@@ -1,6 +1,7 @@
 import "io"
 import "os"
 import "strings"
+import "time"
 
 @test fn run_captures_output_and_status() -> Result[(), Error] {
     var args = List[string]()
@@ -73,5 +74,19 @@ import "strings"
     assert(out.status == 0, "kill succeeded")
     let got = <-ch or panic("the channel closed")
     assert(got == os.Signal.User1, "the signal arrived")
+    return Ok(())
+}
+
+@test fn run_timeout_kills_a_slow_child() -> Result[(), Error] {
+    var sleeper = List[string]()
+    sleeper.push("5")
+    let before = time.now()
+    let out = command("sleep", sleeper).run_timeout(100 * time.millisecond)?
+    assert(out.status != 0, "the child did not exit on its own")
+    assert(time.since(before) < 3 * time.second, "it was stopped early")
+    var echo = List[string]()
+    echo.push("hi")
+    let quick = command("echo", echo).run_timeout(5 * time.second)?
+    assert(quick.status == 0 && quick.stdout == "hi\n", "a quick child runs to completion")
     return Ok(())
 }

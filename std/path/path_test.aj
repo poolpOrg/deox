@@ -13,3 +13,14 @@
     assert(dir("/x") == "/" && dir("x") == "." && dir("a/b/") == "a", "dir edge cases")
     assert(ext("a/b.tar.gz") == ".gz" && ext("a/b") == "" && ext(".bashrc") == "", "ext")
 }
+
+@test fn cleans_splits_and_relates() {
+    assert(clean("/a/./b/../c//d/") == "/a/c/d", "clean folds the noise")
+    assert(clean("a/../../b") == "../b" && clean("/../a") == "/a", "clean keeps .. only where it leads out")
+    assert(clean("") == "." && clean("a/..") == ".", "clean of nothing is .")
+    let (d, b) = split("/usr/lib/libc.so")
+    assert(d == "/usr/lib" && b == "libc.so", "split")
+    assert((rel("/a/b", "/a/c/d") or "?") == "../c/d", "rel climbs then descends")
+    assert((rel("/a/b", "/a/b") or "?") == "." && (rel("a", "a/b/c") or "?") == "b/c", "rel same and below")
+    assert((rel("/x", "y") or "?") == "?" && (rel("..", "a") or "?") == "?", "rel refuses what it cannot know")
+}

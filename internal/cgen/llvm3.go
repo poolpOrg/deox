@@ -261,7 +261,7 @@ func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 	l.emit("store ptr %s, ptr %s", xv.v, res)
 	l.emit("br label %%%s", done)
 	l.block(els)
-	fv := l.expr(x.Fallback, inner)
+	fv := l.neverSafe(x.Fallback, inner)
 	if !l.fn.term {
 		if owned {
 			l.consume(fv, x.Fallback)
@@ -944,4 +944,18 @@ func (l *llGen) forTable(s *ast.ForStmt, ii *checker.IterInfo, elem types.Type) 
 	l.emit("store i64 %s, ptr %s", n, iv)
 	l.emit("br label %%%s", head)
 	l.block(done)
+}
+
+// neverSafe evaluates a fallback; one that never returns, such as
+// panic(f"..."), keeps its temporaries to itself, since the statement's
+// end is not reached through it and the other path never built them.
+func (l *llGen) neverSafe(e ast.Expr, want types.Type) llVal {
+	if !isNeverT(l.g.typeOf(e)) {
+		return l.expr(e, want)
+	}
+	saved := l.fn.temps
+	l.fn.temps = nil
+	v := l.expr(e, want)
+	l.fn.temps = saved
+	return v
 }

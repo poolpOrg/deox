@@ -2285,7 +2285,7 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 			l.emit("call void @%s(ptr %s)", fn, l.gep(xv.v, lo.unionOff+lo.variants["Err"][0].off))
 		}
 	}
-	fv := l.expr(x.Fallback, inner)
+	fv := l.neverSafe(x.Fallback, inner)
 	if !l.fn.term {
 		if owned {
 			l.consume(fv, x.Fallback)
