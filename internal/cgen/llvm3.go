@@ -734,3 +734,21 @@ func (l *llGen) emitHandler(fn *llFn, name string) {
 	fmt.Fprintf(&l.funcs, "define internal void @llu_%s(ptr %%frame) {\nentry:\n%s\tbr label %%start\n%s}\n\n", name, h.entry.String(), h.body.String())
 	l.fn = saved
 }
+
+// errExitKind classifies a return value for the errdefers of the frame.
+func (l *llGen) errExitKind(e ast.Expr) int {
+	if !l.fn.hasErrDefer {
+		return errExitNever
+	}
+	rt, ok := l.fn.retT.(*types.Named)
+	if !ok || rt.Origin() != l.g.resultType {
+		return errExitNever
+	}
+	if vi := l.g.info.Variants[e]; vi != nil {
+		if vi.Variant.Name == "Err" {
+			return errExitAlways
+		}
+		return errExitNever
+	}
+	return errExitDynamic
+}

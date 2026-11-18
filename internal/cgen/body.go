@@ -38,11 +38,15 @@ type fnState struct {
 	// deferred statement mentions live in a struct whose address the
 	// panic handler receives (SPEC §7.6). A function that owns nothing has
 	// no frame and registers no handler.
-	frame     strings.Builder // struct fields
-	hasFrame  bool
-	all       []cleanup // every cleanup ever registered, in order
-	frameVars map[*types.Var]bool
-	deferN    int
+	frame    strings.Builder // struct fields
+	hasFrame bool
+	all      []cleanup // every cleanup ever registered, in order
+	// errExit is set while emitting an exit through an error, when the
+	// errdefers run; hasErrDefer says the function has one.
+	errExit     bool
+	hasErrDefer bool
+	frameVars   map[*types.Var]bool
+	deferN      int
 }
 
 func newFnState(inst *fnInst) *fnState {
@@ -74,6 +78,7 @@ type cleanup struct {
 	v      *cvar
 	defer_ ast.Stmt
 	armed  string // the defer's reached-flag
+	onErr  bool   // an errdefer: runs only on an exit through an error
 	xl     string // a handle whose exclusivity borrow is released, with xlLive its flag
 	xlLive string
 }
@@ -116,6 +121,9 @@ func (g *Gen) emitScopeCleanups(s *scope) {
 
 func (g *Gen) emitCleanup(c cleanup) {
 	if c.defer_ != nil {
+		if c.onErr && !g.fn.errExit {
+			return
+		}
 		g.w("if (%s) {", c.armed)
 		g.fn.indent++
 		g.w("%s = 0;", c.armed)
@@ -328,7 +336,10 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		g.fn.deferN++
 		armed := g.frameSlot("bool", fmt.Sprintf("d%d_armed", g.fn.deferN))
 		g.w("%s = 1;", armed)
-		g.addCleanup(cleanup{defer_: s.Stmt, armed: armed})
+		if s.OnErr {
+			g.fn.hasErrDefer = true
+		}
+		g.addCleanup(cleanup{defer_: s.Stmt, armed: armed, onErr: s.OnErr})
 	case *ast.DiscardStmt:
 		g.genExprStmt(s.X)
 	case *ast.SpawnStmt:
@@ -539,8 +550,55 @@ func (g *Gen) genReturn(e ast.Expr) {
 	tmp := g.tmp("r")
 	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
 	g.dropTemps(!g.fn.keepTemps)
-	g.emitCleanups(0)
+	// A return of an Err leaves through an error (SPEC §7.7): the
+	// errdefers run. The variant is tested at run time unless it is
+	// written out, and only when the function has an errdefer at all.
+	switch g.errExitKind(e) {
+	case errExitDynamic:
+		g.w("if (%s.tag == 1) {", tmp)
+		g.fn.indent++
+		g.fn.errExit = true
+		g.emitCleanups(0)
+		g.fn.errExit = false
+		g.fn.indent--
+		g.w("} else {")
+		g.fn.indent++
+		g.emitCleanups(0)
+		g.fn.indent--
+		g.w("}")
+	case errExitAlways:
+		g.fn.errExit = true
+		g.emitCleanups(0)
+		g.fn.errExit = false
+	default:
+		g.emitCleanups(0)
+	}
 	g.ret(tmp)
+}
+
+// An exit through an error, for the errdefers of the frame.
+const (
+	errExitNever   = iota // not an error: a plain value, an Ok, an Option
+	errExitAlways         // an Err written out, or a ? that propagates
+	errExitDynamic        // a Result whose variant the run time tells
+)
+
+// errExitKind classifies a return value.
+func (g *Gen) errExitKind(e ast.Expr) int {
+	if !g.fn.hasErrDefer {
+		return errExitNever
+	}
+	rt, ok := g.fn.retType.(*types.Named)
+	if !ok || rt.Origin() != g.resultType {
+		return errExitNever
+	}
+	if vi := g.info.Variants[e]; vi != nil {
+		if vi.Variant.Name == "Err" {
+			return errExitAlways
+		}
+		return errExitNever
+	}
+	return errExitDynamic
 }
 
 func (g *Gen) loopScope(label string) (int, *scope) {
@@ -2265,7 +2323,10 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		g.w("%s %s = { .tag = 1, .u.Err = { ._0 = %s } };", g.cType(rt), r, errVal)
 	}
 	g.dropTemps(false)
+	// A ? that propagates is an exit through an error.
+	g.fn.errExit = true
 	g.emitCleanups(0)
+	g.fn.errExit = false
 	g.ret(r)
 	g.fn.indent--
 	g.w("}")

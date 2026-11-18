@@ -126,6 +126,12 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:      "errdefer.aj",
+			wantOut:   "inner defer\ndefer 0\nok 1\ninner errdefer\ninner defer\nerrdefer 1\ndefer 1\nerr explicit\ninner defer\nerrdefer 2\ndefer 2\nerr negative\ninner defer\ndefer 3\nok 3\ninner defer\nerrdefer 4\ndefer 4\nerr negative\nfind done\nfind done\nfind failed\n6 -1\n",
+			wantExit:  -1,
+			wantPanic: "boom",
+		},
+		{
 			file:    "chip8.aj",
 			dir:     "../../examples",
 			args:    []string{"selftest"},
@@ -459,6 +465,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/cbwait.aj", must: true},
 		{file: "../checker/testdata/ok/panics.aj", must: true},
 		{file: "../checker/testdata/ok/panicdefer.aj", must: true},
+		{file: "../checker/testdata/ok/errdefer.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},

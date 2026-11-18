@@ -644,30 +644,32 @@ type llLoop struct {
 }
 
 type llFn struct {
-	inst      *fnInst
-	entry     strings.Builder
-	body      strings.Builder
-	n         int
-	blockN    int
-	vars      map[*types.Var]*llVar
-	scopes    []*llScope
-	loops     []llLoop
-	term      bool
-	retT      types.Type
-	retOut    string
-	retIR     string              // the IR type a scalar result is returned as (widened in closure bodies)
-	retBorrow bool                // the result is a borrow: returned as bits, never consumed
-	borrowRes map[string]bool     // result slots that receive a borrow: stored as bits, never consumed
-	pool      map[string][]string // free allocas by shape, for statement temporaries and scoped variables
-	slotKey   map[string]string   // the shape of every alloca handed out
-	frameSize int64               // the frame: every alloca is a slot in it, after the pad
-	slots     []llSlot            // the slots, by name
-	all       []llCleanup         // every cleanup ever registered, for the panic handler
-	reloads   []llReload          // pointers the handler reloads from the frame
-	derived   []llDerived         // pointers the handler recomputes
-	handler   bool                // this is a panic handler: allocas are its own
-	temps     []*llTemp
-	dead      bool // the open block is unreachable code after an exit and has no terminator yet
+	inst        *fnInst
+	entry       strings.Builder
+	body        strings.Builder
+	n           int
+	blockN      int
+	vars        map[*types.Var]*llVar
+	scopes      []*llScope
+	loops       []llLoop
+	term        bool
+	retT        types.Type
+	retOut      string
+	retIR       string              // the IR type a scalar result is returned as (widened in closure bodies)
+	retBorrow   bool                // the result is a borrow: returned as bits, never consumed
+	borrowRes   map[string]bool     // result slots that receive a borrow: stored as bits, never consumed
+	pool        map[string][]string // free allocas by shape, for statement temporaries and scoped variables
+	slotKey     map[string]string   // the shape of every alloca handed out
+	frameSize   int64               // the frame: every alloca is a slot in it, after the pad
+	slots       []llSlot            // the slots, by name
+	all         []llCleanup         // every cleanup ever registered, for the panic handler
+	reloads     []llReload          // pointers the handler reloads from the frame
+	derived     []llDerived         // pointers the handler recomputes
+	handler     bool                // this is a panic handler: allocas are its own
+	errExit     bool                // set while emitting an exit through an error: the errdefers run
+	hasErrDefer bool
+	temps       []*llTemp
+	dead        bool // the open block is unreachable code after an exit and has no terminator yet
 }
 
 func (l *llGen) emit(format string, args ...any) {
@@ -1214,8 +1216,7 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.SelectStmt:
 		l.selectStmt(s)
 	case *ast.DeferStmt:
-		// errdefer runs as a defer, as in the C backend.
-		l.addDefer(s.Stmt)
+		l.addDefer(s.Stmt, s.OnErr)
 	case *ast.WithStmt:
 		l.withStmt(s)
 	case *ast.UnsafeStmt:
@@ -1387,9 +1388,29 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 				l.consume(val, s.Value)
 			}
 			l.memcpy(l.fn.retOut, val.v, l.fn.retT)
+			// A return of an Err leaves through an error (SPEC §7.7).
+			switch l.errExitKind(s.Value) {
+			case errExitDynamic:
+				tag := l.tmp()
+				l.emit("%s = load i32, ptr %s", tag, l.fn.retOut)
+				isErr := l.tmp()
+				l.emit("%s = icmp eq i32 %s, 1", isErr, tag)
+				errb, okb := l.label("reterr"), l.label("retok")
+				l.emit("br i1 %s, label %%%s, label %%%s", isErr, errb, okb)
+				l.block(errb)
+				l.fn.errExit = true
+				l.dropTemps()
+				l.dropAllScopes(0)
+				l.ret("ret void")
+				l.fn.errExit = false
+				l.block(okb)
+			case errExitAlways:
+				l.fn.errExit = true
+			}
 			l.dropTemps()
 			l.dropAllScopes(0)
 			l.ret("ret void")
+			l.fn.errExit = false
 		}
 	} else {
 		if s.Value != nil {

@@ -744,7 +744,13 @@ panicked are not released; the process is about to end.
 Destructors cover cleanup that belongs to a type (§2.8). For ad-hoc cleanup
 at a call site there is a **scope-exit statement**, Go's `defer` scoped to
 the enclosing block rather than the function, and a variant that runs only
-when the block exits through an error, after Zig's `errdefer`.
+when the block exits through an error, after Zig's `errdefer`. A block
+exits through an error when a `?` in it propagates, or when a `return`
+leaves the function with a Result that is `Err`; the variant is tested at
+run time when it is not written out. Falling off the end, `break`,
+`continue`, a return of `Ok` or of a plain value, and a panic are not exits
+through an error: a panic runs the plain defers and the destructors (§7.6),
+never the `errdefer`s.
 
 ## 8. Packages and modules
 
@@ -1024,8 +1030,8 @@ signatures and C-layout types at the boundary.
   and `while let` as statements and as values, Option and Result with
   `or` and `?` (lifting and boxing the error), f-strings, the numeric
   conversions, globals, closures and their captures, `spawn`,
-  channels, `select`, `defer` and `errdefer` (which both backends run
-  as a defer for now), `with`, `for` over slices, lists, channels and
+  channels, `select`, `defer` and `errdefer`, `with`, `for` over
+  slices, lists, channels and
   iterators, labelled jumps, interfaces and dynamic dispatch, `ref`,
   `ref mut` and `weak` handles with `upgrade`, reading, matching,
   calling and assigning through them, raw pointers, C function

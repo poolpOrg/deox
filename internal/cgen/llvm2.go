@@ -25,15 +25,19 @@ type llCleanup struct {
 	v      *llVar
 	defer_ ast.Stmt
 	armed  string // the defer's flag
+	onErr  bool   // an errdefer: runs only on an exit through an error
 	free   string // a pointer to free (a task's environment)
 	xl     string // a slot holding a ref mut handle whose borrow is released, with xlLive its flag
 	xlLive string
 }
 
-func (l *llGen) addDefer(s ast.Stmt) {
-	armed := l.alloca("i8", 1, "defer")
+func (l *llGen) addDefer(s ast.Stmt, onErr bool) {
+	armed := l.alloca("i8", 1, "armed")
 	l.emit("store i8 1, ptr %s", armed)
-	l.addCleanup(l.fn.scopes[len(l.fn.scopes)-1], llCleanup{defer_: s, armed: armed})
+	if onErr {
+		l.fn.hasErrDefer = true
+	}
+	l.addCleanup(l.fn.scopes[len(l.fn.scopes)-1], llCleanup{defer_: s, armed: armed, onErr: onErr})
 }
 
 func (l *llGen) runCleanup(c llCleanup) {
@@ -44,6 +48,9 @@ func (l *llGen) runCleanup(c llCleanup) {
 	case c.v != nil:
 		l.dropVar(c.v)
 	case c.defer_ != nil:
+		if c.onErr && !l.fn.errExit {
+			return
+		}
 		flag := l.tmp()
 		l.emit("%s = load i8, ptr %s", flag, c.armed)
 		on := l.tmp()
@@ -658,7 +665,9 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 			}
 		}
 	}
+	l.fn.errExit = true // a ? that propagates is an exit through an error
 	l.emitReturn(rv, rt)
+	l.fn.errExit = false
 	l.block(okb)
 	inner := l.g.subst(xt.Args[0])
 	payload := l.gep(xv.v, lo.unionOff+lo.variants[map[bool]string{true: "Some", false: "Ok"}[isOption]][0].off)

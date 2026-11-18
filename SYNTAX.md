@@ -258,7 +258,7 @@ Scope exit:
 ```
 let fd = open(path)?
 defer close(fd)                         // at block exit
-errdefer log(f"failed handling {path}") // at block exit through an error
+errdefer log(f"failed handling {path}") // at block exit through an error: a ? that propagates, or a return of an Err
 ```
 
 ## 10. Scoped ownership: `with`
