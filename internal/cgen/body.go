@@ -2235,7 +2235,18 @@ func (g *Gen) subjectType(e ast.Expr) types.Type {
 }
 
 func (g *Gen) matchSubject(e ast.Expr) (string, bool) {
+	return g.matchSubjectOwn(e, false)
+}
+
+// matchSubjectOwn is matchSubject with the subject consumed when own is
+// set (`match own x`): the payloads then move into the bindings.
+func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 	t := g.typeOf(e)
+	if own && !g.info.MatchDeref[e] && !isTrivial(t) {
+		tmp := g.tmp("m")
+		g.w("%s %s = %s;", g.cType(t), tmp, g.genExpr(e, true))
+		return tmp, true
+	}
 	if g.info.MatchDeref[e] {
 		// The handle stays alive for the match (a temporary one is
 		// dropped with the statement) and the patterns read through it.
@@ -2354,7 +2365,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 	st := g.subjectType(x.Subject)
 	rt := g.typeOf(x)
-	subj, owned := g.matchSubject(x.Subject)
+	subj, owned := g.matchSubjectOwn(x.Subject, x.Own)
 	res := ""
 	if !isUnit(rt) && !isNever(rt) {
 		res = g.tmp("v")

@@ -1230,6 +1230,7 @@ func (p *Parser) parseFuncLit() ast.Expr {
 
 func (p *Parser) parseMatch() ast.Expr {
 	m := &ast.MatchExpr{At: p.expect(token.MATCH)}
+	m.Own = p.got(token.OWN)
 	m.Subject = p.parseHeaderExpr()
 	p.expect(token.LBRACE)
 	p.skipNewlines()

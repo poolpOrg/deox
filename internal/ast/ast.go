@@ -630,6 +630,7 @@ type MatchArm struct {
 // MatchExpr is `match x { arms }`.
 type MatchExpr struct {
 	At      token.Pos
+	Own     bool // `match own x`: the subject is consumed, payloads are moved into the bindings
 	Subject Expr
 	Arms    []*MatchArm
 }

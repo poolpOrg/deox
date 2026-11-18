@@ -2124,8 +2124,13 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		st = types.Default(st.(*types.Basic))
 	}
 	// Bindings borrow from a subject that is a place; only a temporary
-	// subject hands its payloads over as owned values.
+	// subject hands its payloads over as owned values, and `match own x`
+	// makes a variable one by moving it.
 	bindBorrow := subj.borrowed || subj.v != nil
+	if e.Own {
+		c.consume(subj, "match own")
+		bindBorrow = false
+	}
 	if inner, ok := c.enumBehindHandle(st); ok {
 		// Matching through a handle: the object is shared, so its
 		// payloads are never moved out, only borrowed.

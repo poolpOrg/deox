@@ -132,6 +132,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 3 5 7 9 true -1\n",
 		},
 		{
+			file:    "matchown.aj",
+			wantOut: "5 there 2 bytes pong\n",
+		},
+		{
 			file:    "refmatch.aj",
 			wantOut: "6\n1\nfull of pear\nholding pear\nleaf 1 at depth 1\n",
 		},

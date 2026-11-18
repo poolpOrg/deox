@@ -54,3 +54,14 @@ fn main() {
     if let Some(inner) = p { print(inner) }
     print(p.len())                                  // ERROR "has no method len"
 }
+
+enum Box2 { Some2(string), Nothing }
+
+fn match_own_moves() {
+    let b = Box2.Some2("x")
+    let n = match own b {
+        Some2(s) => s.len()
+        Nothing  => 0
+    }
+    let again = b                                   // ERROR "moved"
+}

@@ -545,12 +545,21 @@ Hiding a variant would make exhaustive matching impossible for callers.
 A type that wants to add variants later without breaking callers is
 declared `@nonexhaustive`, which forces callers to write a wildcard arm.
 
+`match x` borrows from a variable, so its bindings are borrows and a
+payload that must be kept is copied. `match own x` consumes `x` instead:
+the payloads move into the bindings, which own them, and `x` is gone
+after the match, as after any move.
+
+```
+let reply = match own msg {
+    Text(s)   => s                        // s is the string itself, not a copy
+    Binary(b) => encode(b)                // b is owned, so it can be passed by own
+    Ping      => "pong"
+}
+```
+
 ## 21. Open syntax questions
 
-1. **Moving a payload out of a variable through a pattern.** `match x`,
-   `if let`, and `while let` borrow from a variable (SPEC §2.9); a form that
-   takes ownership instead, something like `match own x`, is needed for the
-   cases where the payload must be moved rather than copied.
-
-Everything else here has survived a parser and a type checker; the next
-thing either disagrees with gets rewritten.
+None open. Everything here has survived a parser, a type checker, a
+backend and four programs; the next thing one of them disagrees with
+gets rewritten.
