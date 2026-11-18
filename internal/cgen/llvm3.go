@@ -683,7 +683,14 @@ func (l *llGen) ret(text string) {
 func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 	fn := l.fn
 	body := fn.body.String()
-	hasPad := len(fn.all) > 0
+	// A pad only when a panic would have something to run: an owned
+	// value to drop, a defer, a borrow to release.
+	hasPad := false
+	for _, c := range fn.all {
+		if (c.v != nil && c.v.owned) || c.defer_ != nil || c.xl != "" {
+			hasPad = true
+		}
+	}
 	if hasPad {
 		l.declare("aj_pad_push", "declare void @aj_pad_push(ptr)")
 		l.declare("aj_pad_pop", "declare void @aj_pad_pop()")
@@ -751,4 +758,111 @@ func (l *llGen) errExitKind(e ast.Expr) int {
 		return errExitNever
 	}
 	return errExitDynamic
+}
+
+// ---------------------------------------------------------------------------
+// Fast paths: interface calls in IR, sort sites with a closure literal
+
+// simpleABI reports whether a method's signature crosses from IR to C
+// without a bridge: every parameter and the result travel as a 64-bit
+// integer, a double or a pointer, which C and the IR pass alike.
+func (l *llGen) simpleABI(sig *types.Signature) bool {
+	simple := func(t types.Type) bool {
+		if !l.isScalar(t) {
+			return false
+		}
+		switch l.scalar(t) {
+		case "i64", "double", "ptr":
+			return true
+		}
+		return false
+	}
+	for _, p := range sig.Params {
+		if p.Mode != ast.Inout && !simple(p.Type) {
+			return false
+		}
+	}
+	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) && !simple(sig.Result) {
+		return false
+	}
+	return true
+}
+
+// dynDirect calls an interface method through its table in IR: the box
+// and the table are the two words of the value, the method is the
+// table's slot after drop.
+func (l *llGen) dynDirect(ci *checker.CallInfo, iface *types.Named, method string, sig *types.Signature) llVal {
+	u := iface.Underlying().(*types.Interface)
+	slot := -1
+	for i, m := range u.Methods {
+		if m.Name == method {
+			slot = i
+		}
+	}
+	if slot < 0 {
+		l.errorf("internal: %s has no method %s", iface, method)
+		return llVal{t: types.Typ[types.Invalid], v: "undef"}
+	}
+	base := l.exprBase(ci.Recv)
+	box := l.tmp()
+	l.emit("%s = load ptr, ptr %s", box, base)
+	vt := l.tmp()
+	l.emit("%s = load ptr, ptr %s", vt, l.gep(base, 8))
+	fnp := l.tmp()
+	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, int64(8*(slot+1))))
+	args := []string{"ptr " + box}
+	for i, p := range sig.Params {
+		pt := l.g.subst(p.Type)
+		e := ci.Args[i]
+		if p.Mode == ast.Inout {
+			args = append(args, "ptr "+l.place(stripAnd(e)))
+			continue
+		}
+		v := l.coerce(l.expr(e, pt), pt)
+		if p.Mode == ast.Own && !isTrivial(pt) {
+			v = l.consume(v, e)
+		}
+		args = append(args, l.scalar(pt)+" "+v.v)
+	}
+	rt := sig.Result
+	if rt == nil || isUnit(rt) || isNeverT(rt) {
+		l.emit("call void %s(%s)", fnp, joinComma(args))
+		if rt != nil && isNeverT(rt) {
+			l.emit("unreachable")
+			l.deadBlock("after.never")
+		}
+		return llVal{t: types.Unit, v: "undef"}
+	}
+	r := l.tmp()
+	l.emit("%s = call %s %s(%s)", r, l.scalar(rt), fnp, joinComma(args))
+	return l.scalarResult(rt, r, sig.ResultBorrow)
+}
+
+// sortSite is xs.sort(fn(a, b) => ...) with a closure literal: a sort of
+// its own in the C unit whose comparison calls the closure's IR body
+// directly, as the C backend does with the closure's C code.
+func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
+	recvT := l.typeOf(ci.Recv).(*types.Named)
+	elem := l.g.subst(recvT.Args[0])
+	place := l.place(stripAnd(ci.Recv))
+	cv := l.closureValue(lit)
+	body := l.lastClosureBody
+	l.sortN++
+	name := fmt.Sprintf("ajs_ll%d", l.sortN)
+	ct := l.g.cType(elem)
+	var args string
+	if l.isScalar(elem) {
+		cT, _ := l.bridgeScalar(elem)
+		args = fmt.Sprintf("(%s)*a, (%s)*b", cT, cT)
+	} else {
+		args = fmt.Sprintf("(%s *)a, (%s *)b", ct, ct)
+	}
+	fmt.Fprintf(&l.g.funcs, "static inline bool %s_less(void *ctx, const %s *a, const %s *b) { return (bool)%s(ctx, %s); }\n", name, ct, ct, body, args)
+	fmt.Fprintf(&l.g.funcs, "AJ_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n", name, ct, name)
+	fmt.Fprintf(&l.g.funcs, "void ajb_%s(%s *l, void *env) { %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), name)
+	l.declare("ajb_"+name, fmt.Sprintf("declare void @ajb_%s(ptr, ptr)", name))
+	env := l.tmp()
+	l.emit("%s = load ptr, ptr %s", env, cv.v)
+	l.emit("call void @ajb_%s(ptr %s, ptr %s)", name, place, env)
+	return llVal{t: types.Unit, v: "undef"}
 }

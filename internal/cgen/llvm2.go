@@ -256,7 +256,7 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		lv := &llVar{t: t}
 		switch {
 		case l.isScalar(t):
-			lv.ptr = l.allocaFor(t, sanitize(v.Name()))
+			lv.ptr = l.allocaVar(t, v, sanitize(v.Name()))
 			lv.ownsSlot = true
 			l.store(t, lv.ptr, l.load(t, ptr))
 			if owned && !isTrivial(t) {
@@ -749,6 +749,9 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	sel := x.Fun.(*ast.SelectorExpr)
 	sig := ci.Sig
+	if l.simpleABI(sig) {
+		return l.dynDirect(ci, iface, sel.Sel, sig)
+	}
 	key := "dyn:" + l.g.typeKey(iface) + ":" + sel.Sel
 	name, ok := l.bridges[key]
 	var irParams []string
@@ -994,6 +997,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	envName := fmt.Sprintf("ajc_env%d", n)
 	cThunk := fmt.Sprintf("ajc_c%d", n)
 	irBody := fmt.Sprintf("ajc_ll%d", n)
+	l.lastClosureBody = irBody
 	caps, typs := l.captures(ci.Captures)
 	lo := l.envLayout(envName, typs)
 	var env string
@@ -1092,6 +1096,9 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	if sig != nil {
 		fn.retT = sig.Result
 	}
+	if lit != nil && lit.Body != nil {
+		fn.deferVars = l.g.deferVars(lit.Body)
+	}
 	l.fn = fn
 	var params []string
 	ret := "void"
@@ -1167,7 +1174,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 					l.emit("store i8 1, ptr %s", lv.live)
 				}
 			default:
-				lv.ptr = l.allocaFor(lv.t, pn)
+				lv.ptr = l.allocaVar(lv.t, v, pn)
 				l.store(lv.t, lv.ptr, l.narrow("%"+pn, irT, lv.t).v)
 			}
 			fn.vars[v] = lv

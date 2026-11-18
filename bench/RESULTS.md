@@ -13,6 +13,49 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-18, the two backends
+
+`bench/suite.py` now builds every aljunalang program with both
+backends. Run time in ms, best of 5, same machine and toolchains; the
+C backend is `aljuna build`, the LLVM backend `aljuna build
+-backend=llvm` (clang 21 on the IR).
+
+| benchmark | C | Rust | Go | C backend | LLVM backend, first run | LLVM backend, now | now / C backend |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| wordcount | 34.4 | 65.7 | 102.7 | 45.7 | 58.3 | 56.7 | 1.24× |
+| binarytrees | 996.7 | 1174.8 | 865.3 | 1134.8 | 1784.6 | 1184.7 | 1.04× |
+| nbody | 169.6 | 122.7 | 177.7 | 213.4 | 186.4 | 164.6 | 0.77× |
+| mandelbrot | 115.7 | 185.0 | 137.7 | 117.1 | 152.2 | 131.5 | 1.12× |
+| sieve | 172.8 | 186.0 | 185.3 | 174.7 | 349.2 | 195.4 | 1.12× |
+| hashmap | 209.4 | 244.4 | 293.3 | 146.2 | 270.1 | 168.4 | 1.15× |
+| strings | 817.4 | 245.7 | 473.6 | 296.0 | 372.1 | 355.7 | 1.20× |
+| dispatch | 103.4 | 49.5 | 176.5 | 80.1 | 187.5 | 97.7 | 1.22× |
+| tasks | 31049.6 | 2033.8 | 112.0 | 237.1 | 229.4 | 233.0 | 0.98× |
+
+The first run of the LLVM backend was up to twice as slow as the C
+backend, for three reasons, each found by sampling: every alloca was a
+slot of one frame that escapes through the panic pad, which kept loop
+counters and float temporaries out of registers (sieve halved once
+only what the panic handler reads lives in the frame); a pad was
+pushed and popped, through a thread-local read, in every function
+with a parameter, so `Circle.area` paid for a cleanup it did not have
+(dispatch halved once a pad is pushed only when a panic would have
+something to run); and the float arithmetic carried no contract flag,
+so LLVM could not fuse the multiply-adds that clang fuses for C
+(mandelbrot and nbody). Interface calls whose signature travels in
+word-sized scalars are now made in IR through the table, and a sort
+with a closure literal gets a sort of its own whose comparison calls
+the closure's IR body directly, as the C backend's sort calls the
+closure's C code.
+
+What remains is the boundary: everything in the C unit (the
+collections, the strings, the runtime) is reached by a call the IR
+cannot inline, where the C backend sees it all in one translation
+unit. Linking the two units with `-flto` did not change the numbers
+on hashmap, so the rest is codegen detail rather than call overhead;
+the C backend also unrolls small literal loops, which the IR does not
+ask for yet. Peak memory is the same under both backends.
+
 ## 2026-11-18, the suite after the fixes
 
 The same nine programs, rerun once every weak point but the last had

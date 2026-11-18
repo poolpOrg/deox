@@ -36,8 +36,10 @@ BENCHES = {
     "dispatch": (["1000000"], True),
     "tasks": ([], False),  # prints its own timings
 }
-LANGS = ["c", "rust", "go", "aljuna"]
-LABEL = {"c": "C (clang -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "aljuna": "aljunalang (aljuna build)"}
+LANGS = ["c", "rust", "go", "aljuna", "llvm"]
+LABEL = {"c": "C (clang -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "aljuna": "aljunalang (C backend)", "llvm": "aljunalang (LLVM backend)"}
+# The two aljunalang backends build the same source.
+SRC_LANG = {"llvm": "aljuna"}
 
 
 def wall(cmd, env=None):
@@ -50,7 +52,7 @@ def wall(cmd, env=None):
 
 
 def build(name, lang, gocache):
-    src_dir = os.path.join(ROOT, name, lang)
+    src_dir = os.path.join(ROOT, name, SRC_LANG.get(lang, lang))
     binary = os.path.join(OUT, f"{name}_{lang}")
     if lang == "c":
         src = glob.glob(os.path.join(src_dir, "*.c"))
@@ -61,6 +63,9 @@ def build(name, lang, gocache):
     elif lang == "go":
         env = dict(os.environ, GOCACHE=gocache, GOFLAGS="-buildvcs=false")
         t = wall(["go", "build", "-o", binary, "./" + os.path.relpath(src_dir, ROOT) + "/"], env=env)
+    elif lang == "llvm":
+        src = glob.glob(os.path.join(src_dir, "*.aj"))
+        t = wall([os.path.join(OUT, "aljuna"), "build", "-backend=llvm", "-o", binary, *src])
     else:
         src = glob.glob(os.path.join(src_dir, "*.aj"))
         t = wall([os.path.join(OUT, "aljuna"), "build", "-o", binary, *src])
@@ -115,7 +120,7 @@ def main():
         outs = {}
         times = {}
         for lang in LANGS:
-            if not os.path.isdir(os.path.join(ROOT, name, lang)):
+            if not os.path.isdir(os.path.join(ROOT, name, SRC_LANG.get(lang, lang))):
                 continue
             binary, ct, size = build(name, lang, gocache)
             t, rss, out = measure(binary, args, a.runs)
@@ -135,12 +140,13 @@ def main():
                 lines.append("```\n" + out.strip() + "\n```")
         summary.append((name, times))
     shutil.rmtree(gocache, ignore_errors=True)
-    head = ["| benchmark | C | Rust | Go | aljunalang | aljunalang / C |", "|---|---:|---:|---:|---:|---:|"]
+    head = ["| benchmark | C | Rust | Go | aljunalang C backend | aljunalang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, times in summary:
         row = f"| {name} |"
         for lang in LANGS:
             row += f" {times[lang] * 1000:.1f} |" if lang in times else " — |"
-        row += f" {times['aljuna'] / times['c']:.2f}× |" if "aljuna" in times and "c" in times else " — |"
+        for num, den in (("aljuna", "c"), ("llvm", "c"), ("llvm", "aljuna")):
+            row += f" {times[num] / times[den]:.2f}× |" if num in times and den in times else " — |"
         head.append(row)
     report = "## Summary (run time, ms)\n\n" + "\n".join(head) + "\n\n## Details\n" + "\n".join(lines) + "\n"
     with open(os.path.join(OUT, "report.md"), "w") as f:

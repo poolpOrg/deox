@@ -3,6 +3,7 @@ package cgen
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"reflect"
 	"strconv"
 	"strings"
@@ -378,7 +379,7 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 			g.declLocal(cv, "")
 			return
 		}
-		val := g.coerce(g.genExpr(s.Value, true), g.typeOf(s.Value), t)
+		val := g.coerce(g.genExprHint(s.Value, t, true), g.typeOf(s.Value), t)
 		g.declLocal(cv, val)
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
@@ -1491,6 +1492,41 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 
 func (g *Gen) genLit(x *ast.BasicLit) string { return g.genLitTyped(x, nil) }
 
+// genExprHint renders e, giving an untyped constant expression under it
+// the type hint of its context, so a wide literal keeps its width through
+// a minus or an arithmetic operator the checker left untyped.
+func (g *Gen) genExprHint(e ast.Expr, hint types.Type, consume bool) string {
+	if b, ok := hint.(*types.Basic); !ok || b.IsUntyped() || !b.IsNumeric() {
+		return g.genExpr(e, consume)
+	}
+	et, ok := g.info.Types[e].(*types.Basic)
+	if !ok || !et.IsUntyped() {
+		return g.genExpr(e, consume)
+	}
+	switch x := e.(type) {
+	case *ast.BasicLit:
+		return g.genLitTyped(x, hint)
+	case *ast.ParenExpr:
+		return "(" + g.genExprHint(x.X, hint, consume) + ")"
+	case *ast.UnaryExpr:
+		if x.Op == token.SUB || x.Op == token.TILDE {
+			v := g.genExprHint(x.X, hint, false)
+			if x.Op == token.SUB {
+				return fmt.Sprintf("(-(%s))", v)
+			}
+			return fmt.Sprintf("(~(%s))", v)
+		}
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.SHL, token.SHR, token.AND, token.OR, token.XOR:
+			a := g.genExprHint(x.X, hint, false)
+			b := g.genExprHint(x.Y, hint, false)
+			return g.arith(x.Op, hint, a, b)
+		}
+	}
+	return g.genExpr(e, consume)
+}
+
 // genLitTyped renders a literal; hint supplies the type when the literal
 // is a pattern rather than an expression.
 func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
@@ -1509,6 +1545,15 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 		if strings.HasPrefix(lit, "0b") {
 			v, _ := strconv.ParseUint(lit[2:], 2, 64)
 			lit = fmt.Sprint(v)
+		}
+		if _, err := strconv.ParseUint(lit, 0, 64); err != nil {
+			// Wider than C's literals: assembled from two halves.
+			n := new(big.Int)
+			if _, ok := n.SetString(strings.ReplaceAll(x.Lit, "_", ""), 0); ok {
+				lo := new(big.Int).And(n, new(big.Int).SetUint64(^uint64(0)))
+				hi := new(big.Int).Rsh(n, 64)
+				return fmt.Sprintf("((%s)(((unsigned __int128)%sULL << 64) | %sULL))", litType(), hi.String(), lo.String())
+			}
 		}
 		return fmt.Sprintf("((%s)%sLL)", litType(), lit)
 	case token.FLOAT:
@@ -1719,8 +1764,8 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 	case token.MUL:
 		return "(*" + g.genExpr(x.X, false) + ")"
 	}
-	v := g.genExpr(x.X, false)
 	t := g.typeOf(x)
+	v := g.genExprHint(x.X, t, false)
 	switch x.Op {
 	case token.SUB:
 		if b, ok := t.(*types.Basic); ok && b.Kind == types.Int {
@@ -1771,8 +1816,8 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		b := g.genExpr(x.Y, false)
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	}
-	a := g.genExpr(x.X, false)
-	b := g.genExpr(x.Y, false)
+	a := g.genExprHint(x.X, t, false)
+	b := g.genExprHint(x.Y, t, false)
 	ot := g.typeOf(x.X)
 	if ob, ok := ot.(*types.Basic); ok && ob.IsUntyped() {
 		ot = g.typeOf(x.Y)
