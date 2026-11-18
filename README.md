@@ -78,8 +78,9 @@ example.
 The `aljuna` binary is self-contained: the standard library is embedded
 in it and unpacked once per version into `~/.cache/aljuna` (or
 `$XDG_CACHE_HOME/aljuna`, or `$ALJUNA_CACHE`), where the compiled C
-runtime is cached as well, so a build after the first is the generated
-C alone. `ALJUNA_STD` points the compiler at a source tree instead, for
+runtime and every built executable are cached as well, keyed by their
+inputs: a build after the first compiles the generated C alone, and a
+rebuild with nothing changed is a copy. `ALJUNA_STD` points the compiler at a source tree instead, for
 work on the library. At run time `ALJUNA_WORKERS` sets the worker thread count and
 `ALJUNA_STACK` the task stack size in bytes, rounded up to a power of
 two.

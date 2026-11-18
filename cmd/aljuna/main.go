@@ -101,6 +101,21 @@ func build(name, out string, src []byte) {
 	for _, l := range libs {
 		args = append(args, "-l"+l)
 	}
+	// The build cache: the same generated C, runtime, compiler, flags and
+	// libraries give the same executable, so a rebuild with nothing
+	// changed is a copy from the cache.
+	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(args[:len(args)-len(libs)-5], " ") + "\x00" + c + "\x00" + rtObj + "\x00" + strings.Join(libs, " ")))
+	cached := ""
+	if cache := cacheDir(); cache != "" {
+		if err := os.MkdirAll(filepath.Join(cache, "bin"), 0o755); err == nil {
+			cached = filepath.Join(cache, "bin", hex.EncodeToString(sum[:16]))
+			if data, err := os.ReadFile(cached); err == nil {
+				if os.WriteFile(out, data, 0o755) == nil {
+					return
+				}
+			}
+		}
+	}
 	cmd := exec.Command(cc, args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -109,6 +124,14 @@ func build(name, out string, src []byte) {
 		os.WriteFile(keep, []byte(c), 0o644)
 		fmt.Fprintf(os.Stderr, "C compilation failed; generated code kept at %s\n", keep)
 		os.Exit(1)
+	}
+	if cached != "" {
+		if data, err := os.ReadFile(out); err == nil {
+			tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
+			if os.WriteFile(tmp, data, 0o755) == nil {
+				os.Rename(tmp, cached)
+			}
+		}
 	}
 }
 
