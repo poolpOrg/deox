@@ -126,6 +126,10 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:    "cancels.aj",
+			wantOut: "accept: cancelled true\nread: cancelled\nread: got late\ndone /quick\nslow: http: cancelled true\ndone /again\nserver gone\n",
+		},
+		{
 			file:    "contexts.aj",
 			wantOut: "a stopped: context cancelled\nb stopped: context cancelled\nc stopped: context deadline exceeded\nfalse true true\n0 hi\n\ntrue\n",
 		},
@@ -521,6 +525,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/hashes.aj", must: true},
 		{file: "../checker/testdata/ok/fnvalues.aj", must: true},
 		{file: "../checker/testdata/ok/contexts.aj", must: true},
+		{file: "../checker/testdata/ok/cancels.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},

@@ -411,7 +411,7 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 			case "strbuf":
 				record([]nf{{"sb", &types.Tuple{Elems: []types.Type{ptrT, sizeT, sizeT}}}})
 			case "File", "Listener", "Conn", "Udp":
-				record([]nf{{"fd", types.Typ[types.I32]}})
+				record([]nf{{"fd", types.Typ[types.I32]}, {"stop", ptrT}})
 			case "Fields":
 				record([]nf{{"s", types.Typ[types.String]}, {"pos", sizeT}})
 			case "Child":

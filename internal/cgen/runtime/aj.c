@@ -1341,10 +1341,21 @@ typedef struct aj_pollwait {
 	aj_task *task;
 	int fd;
 	int err;
+	aj_sel *sel; /* shared with a channel waiter in aj_wait_fd_or, else NULL */
 } aj_pollwait;
 
 static int aj_poll_fd = -1;
 static pthread_mutex_t aj_poll_mu = PTHREAD_MUTEX_INITIALIZER;
+
+/* aj_pollwait_claim takes the wait's select, if it shares one with a
+ * channel waiter (aj_wait_fd_or): false when the channel fired first. */
+static bool aj_pollwait_claim(aj_pollwait *w) {
+	if (w->sel == NULL) return true;
+	int expected = 0;
+	if (!__atomic_compare_exchange_n(&w->sel->fired, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return false;
+	w->sel->index = 0;
+	return true;
+}
 
 /* The poller thread: blocks for events and readies the waiting tasks. A
  * task registers and parks under aj_poll_mu, released only once it is off
@@ -1362,7 +1373,7 @@ static void *aj_poller_main(void *p) {
 		pthread_mutex_lock(&aj_poll_mu);
 		for (int i = 0; i < n; i++) {
 			aj_pollwait *w = evs[i].data.ptr;
-			if (w == NULL) continue;
+			if (w == NULL || !aj_pollwait_claim(w)) continue;
 			w->err = (evs[i].events & EPOLLERR) ? EIO : 0;
 			aj_ready(w->task);
 		}
@@ -1377,7 +1388,7 @@ static void *aj_poller_main(void *p) {
 		pthread_mutex_lock(&aj_poll_mu);
 		for (int i = 0; i < n; i++) {
 			aj_pollwait *w = evs[i].udata;
-			if (w == NULL) continue;
+			if (w == NULL || !aj_pollwait_claim(w)) continue;
 			w->err = (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0;
 			aj_ready(w->task);
 		}
@@ -1402,31 +1413,96 @@ static void aj_poll_init(void) {
 	pthread_attr_destroy(&attr);
 }
 
-int aj_wait_fd(int fd, int events) {
-	aj_pollwait w = { aj_current(), fd, 0 };
-	pthread_mutex_lock(&aj_poll_mu);
+/* aj_poll_register arms a one-shot wait for fd under aj_poll_mu. */
+static int aj_poll_register(int fd, int events, aj_pollwait *w) {
 #if defined(__linux__)
 	struct epoll_event ev;
 	ev.events = EPOLLONESHOT | ((events & AJ_WAIT_READ) ? EPOLLIN : 0) | ((events & AJ_WAIT_WRITE) ? EPOLLOUT : 0);
-	ev.data.ptr = &w;
+	ev.data.ptr = w;
 	if (epoll_ctl(aj_poll_fd, EPOLL_CTL_MOD, fd, &ev) != 0) {
-		if (errno != ENOENT || epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) != 0) {
-			int e = errno;
-			pthread_mutex_unlock(&aj_poll_mu);
-			return e;
-		}
+		if (errno != ENOENT || epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) != 0) return errno;
 	}
 #else
 	struct kevent ev;
-	EV_SET(&ev, (uintptr_t)fd, (events & AJ_WAIT_WRITE) ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, &w);
-	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) {
-		int e = errno;
+	EV_SET(&ev, (uintptr_t)fd, (events & AJ_WAIT_WRITE) ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, w);
+	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) return errno;
+#endif
+	return 0;
+}
+
+/* aj_poll_unregister disarms a wait that did not fire, under aj_poll_mu,
+ * so the poller never sees its stack-held record again. */
+static void aj_poll_unregister(int fd, int events) {
+#if defined(__linux__)
+	epoll_ctl(aj_poll_fd, EPOLL_CTL_DEL, fd, NULL);
+#else
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)fd, (events & AJ_WAIT_WRITE) ? EVFILT_WRITE : EVFILT_READ, EV_DELETE, 0, 0, NULL);
+	kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL);
+#endif
+}
+
+int aj_wait_fd(int fd, int events) {
+	aj_pollwait w = { aj_current(), fd, 0, NULL };
+	pthread_mutex_lock(&aj_poll_mu);
+	int e = aj_poll_register(fd, events, &w);
+	if (e) {
 		pthread_mutex_unlock(&aj_poll_mu);
 		return e;
 	}
-#endif
 	pthread_mutex_t *mu = &aj_poll_mu;
 	aj_park(&mu, 1);
+	return w.err;
+}
+
+/* The task parks on the descriptor and on the stop channel at once, as
+ * a select does: the poller and the channel share one claim, so exactly
+ * one of them readies the task, and the other registration is
+ * withdrawn afterwards. */
+int aj_wait_fd_or(int fd, int events, aj_chan *stop) {
+	if (stop == NULL) return aj_wait_fd(fd, events);
+	char tmp[64];
+	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	pthread_mutex_lock(&stop->mu);
+	int r = aj_recv_now(stop, buf);
+	if (r != 0) {
+		pthread_mutex_unlock(&stop->mu);
+		if (r > 0 && stop->drop_elem) stop->drop_elem(buf);
+		if (buf != tmp) free(buf);
+		return ECANCELED;
+	}
+	aj_sel sel = { 0, -1 };
+	aj_pollwait w = { aj_current(), fd, 0, &sel };
+	pthread_mutex_lock(&aj_poll_mu);
+	int e = aj_poll_register(fd, events, &w);
+	if (e) {
+		pthread_mutex_unlock(&aj_poll_mu);
+		pthread_mutex_unlock(&stop->mu);
+		if (buf != tmp) free(buf);
+		return e;
+	}
+	aj_waiter cw;
+	memset(&cw, 0, sizeof cw);
+	cw.task = w.task;
+	cw.elem = buf;
+	cw.sel = &sel;
+	cw.index = 1;
+	aj_wq_push(&stop->recvq, &stop->recvq_tail, &cw);
+	pthread_mutex_t *mus[2] = { &aj_poll_mu, &stop->mu };
+	aj_park(mus, 2);
+	/* Woken by one side; take the other down. */
+	pthread_mutex_lock(&stop->mu);
+	if (sel.index != 1) aj_wq_remove(&stop->recvq, &stop->recvq_tail, &cw);
+	pthread_mutex_unlock(&stop->mu);
+	if (sel.index == 1) {
+		pthread_mutex_lock(&aj_poll_mu);
+		aj_poll_unregister(fd, events);
+		pthread_mutex_unlock(&aj_poll_mu);
+		if (cw.ok && stop->drop_elem) stop->drop_elem(buf);
+		if (buf != tmp) free(buf);
+		return ECANCELED;
+	}
+	if (buf != tmp) free(buf);
 	return w.err;
 }
 
@@ -1493,7 +1569,7 @@ int aj_rt_listen(aj_string addr, int *fd_out) {
 	return 0;
 }
 
-int aj_rt_accept(int lfd, int *fd_out) {
+int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop) {
 	for (;;) {
 		int fd = accept(lfd, NULL, NULL);
 		if (fd >= 0) {
@@ -1507,12 +1583,12 @@ int aj_rt_accept(int lfd, int *fd_out) {
 		}
 		if (errno == EINTR) continue;
 		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
-		int e = aj_wait_fd(lfd, AJ_WAIT_READ);
+		int e = aj_wait_fd_or(lfd, AJ_WAIT_READ, stop);
 		if (e) return e;
 	}
 }
 
-int aj_rt_dial(aj_string addr, int *fd_out) {
+int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop) {
 	struct sockaddr_storage ss;
 	socklen_t len;
 	int e = aj_resolve(addr, &ss, &len);
@@ -1529,7 +1605,7 @@ int aj_rt_dial(aj_string addr, int *fd_out) {
 			close(fd);
 			return e;
 		}
-		if ((e = aj_wait_fd(fd, AJ_WAIT_WRITE)) != 0) {
+		if ((e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop)) != 0) {
 			close(fd);
 			return e;
 		}
@@ -1545,7 +1621,7 @@ int aj_rt_dial(aj_string addr, int *fd_out) {
 	return 0;
 }
 
-int aj_rt_read(int fd, aj_size max, aj_string *out) {
+int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop) {
 	if (max == 0) max = 1;
 	aj_strbuf *b = malloc(sizeof(aj_strbuf) + max + 1);
 	if (b == NULL) aj_panic_cstr("out of memory");
@@ -1564,7 +1640,7 @@ int aj_rt_read(int fd, aj_size max, aj_string *out) {
 			free(b);
 			return e;
 		}
-		int e = aj_wait_fd(fd, AJ_WAIT_READ);
+		int e = aj_wait_fd_or(fd, AJ_WAIT_READ, stop);
 		if (e) {
 			free(b);
 			return e;
@@ -1572,7 +1648,7 @@ int aj_rt_read(int fd, aj_size max, aj_string *out) {
 	}
 }
 
-int aj_rt_write(int fd, aj_string data) {
+int aj_rt_write(int fd, aj_string data, aj_chan *stop) {
 	const char *p = aj_str_data(data);
 	aj_size left = data.len;
 	while (left > 0) {
@@ -1584,7 +1660,7 @@ int aj_rt_write(int fd, aj_string data) {
 		}
 		if (errno == EINTR) continue;
 		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
-		int e = aj_wait_fd(fd, AJ_WAIT_WRITE);
+		int e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop);
 		if (e) return e;
 	}
 	return 0;

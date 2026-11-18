@@ -15,6 +15,9 @@ pub struct File { }
 /// Creates or truncates a file for writing.
 @builtin pub fn create(path: string) -> Result[File, io.Error]
 @builtin pub fn (f: File) write(data: string) -> Result[(), io.Error]
+/// From now on a read or write that would wait fails with
+/// io.Error.Cancelled once stop receives or closes.
+@builtin pub fn (f: inout File) set_stop(stop: chan ())
 /// Opens a file for appending, creating it if needed.
 @builtin pub fn append(path: string) -> Result[File, io.Error]
 /// The standard streams, each as a File of its own. Reading standard

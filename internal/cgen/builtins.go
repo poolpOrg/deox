@@ -111,7 +111,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s){ aj_rt_std_fd(%d) };", g.cType(sig.Result), which)
 	case "os.File.read":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..append":
 		rt := sig.Result.(*types.Named)
@@ -183,18 +183,26 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		if (memcmp(aj_str_data(p_s) + i - 1, aj_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = 0, .u.Some = { ._0 = i - 1 } };
 	}
 	return (%s){ .tag = 1 };`, rt, rt, rt)
-	case "net..listen", "net..dial":
+	case "net..listen", "net..dial", "net..dial_until":
 		rt := sig.Result.(*types.Named)
-		call := "aj_rt_listen"
-		if fn.Name() == "dial" {
-			call = "aj_rt_dial"
+		call, stop, keep := "aj_rt_listen(p_addr, &fd)", "", "NULL"
+		switch fn.Name() {
+		case "dial":
+			call = "aj_rt_dial(p_addr, &fd, NULL)"
+		case "dial_until":
+			// The connection keeps watching the channel it dialed under.
+			call, keep = "aj_rt_dial(p_addr, &fd, p_stop)", "aj_chan_copy(p_stop)"
 		}
-		body = fmt.Sprintf("int fd; int e = %s(p_addr, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };",
-			call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+		_ = stop
+		body = fmt.Sprintf("int fd; int e = %s;\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd, %s } } };",
+			call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]), keep)
 	case "net.Listener.accept":
+		// An accepted connection watches the listener's stop channel.
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = aj_rt_accept(self.fd, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };",
+		body = fmt.Sprintf("int fd; int e = aj_rt_accept(self.fd, &fd, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd, self.stop ? aj_chan_copy(self.stop) : NULL } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "net.Conn.set_stop", "net.Listener.set_stop", "os.File.set_stop":
+		body = "if (self->stop) aj_chan_drop(self->stop);\n\tself->stop = aj_chan_copy(p_stop);"
 	case "net.Listener.addr", "net.Udp.addr":
 		body = "return aj_rt_local_addr(self.fd);"
 	case "net..bind_udp":
@@ -243,11 +251,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (aj_u64)%s(&p_x);", g.hashFn(sig.Params[0].Type))
 	case "net.Conn.read":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Conn.write":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_write(self.fd, p_data);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
+		body = fmt.Sprintf("int e = aj_rt_write(self.fd, p_data, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Conn.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
@@ -501,18 +509,20 @@ func (g *Gen) ioError(t types.Type, errnoVar string) string {
 		return "0"
 	}
 	en := n.Underlying().(*types.Enum)
-	var notFound, perm, other = -1, -1, -1
+	var notFound, perm, cancelled, other = -1, -1, -1, -1
 	for _, v := range en.Variants {
 		switch v.Name {
 		case "NotFound":
 			notFound = v.Index
 		case "Permission":
 			perm = v.Index
+		case "Cancelled":
+			cancelled = v.Index
 		case "Other":
 			other = v.Index
 		}
 	}
 	ct := g.cType(n)
-	return fmt.Sprintf("(%s == ENOENT ? (%s){ .tag = %d } : (%s == EACCES || %s == EPERM) ? (%s){ .tag = %d } : (%s){ .tag = %d, .u.Other = { .code = (aj_int)%s } })",
-		errnoVar, ct, notFound, errnoVar, errnoVar, ct, perm, ct, other, errnoVar)
+	return fmt.Sprintf("(%s == ENOENT ? (%s){ .tag = %d } : (%s == EACCES || %s == EPERM) ? (%s){ .tag = %d } : %s == ECANCELED ? (%s){ .tag = %d } : (%s){ .tag = %d, .u.Other = { .code = (aj_int)%s } })",
+		errnoVar, ct, notFound, errnoVar, errnoVar, ct, perm, errnoVar, ct, cancelled, ct, other, errnoVar)
 }

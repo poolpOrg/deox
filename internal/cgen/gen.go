@@ -804,7 +804,9 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 	case "WaitGroup":
 		return fmt.Sprintf("struct %s { aj_wg *p; };\n", name)
 	case "File", "Listener", "Conn", "Udp":
-		return fmt.Sprintf("struct %s { int fd; };\n", name)
+		// The descriptor, and the stop channel its blocking calls watch
+		// (set_stop), NULL for none.
+		return fmt.Sprintf("struct %s { int fd; aj_chan *stop; };\n", name)
 	case "Child":
 		return fmt.Sprintf("struct %s { int pid; int in_fd; int out_fd; int err_fd; };\n", name)
 	case "Fields":
@@ -1079,7 +1081,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			case "WaitGroup":
 				fmt.Fprintf(sb, "\tif (aj_dec(&%s.p->hdr)) aj_wg_free(%s.p);\n", path, path)
 			case "File", "Listener", "Conn", "Udp":
-				fmt.Fprintf(sb, "\tif (%s.fd >= 0) aj_rt_close(%s.fd);\n", path, path)
+				fmt.Fprintf(sb, "\tif (%s.fd >= 0) aj_rt_close(%s.fd);\n\tif (%s.stop) aj_chan_drop(%s.stop);\n", path, path, path, path)
 			case "Child":
 				fmt.Fprintf(sb, "\tif (%s.in_fd >= 0) aj_rt_close(%s.in_fd);\n\tif (%s.out_fd >= 0) aj_rt_close(%s.out_fd);\n\tif (%s.err_fd >= 0) aj_rt_close(%s.err_fd);\n", path, path, path, path, path, path)
 			case "Fields":

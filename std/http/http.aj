@@ -2,6 +2,7 @@
 // Content-Length, chunked and close-delimited bodies, and a server
 // that keeps connections alive and hands each request to a Handler.
 // Bodies are strings held whole; there is no TLS.
+import "context"
 import "io"
 import "net"
 import "strings"
@@ -411,11 +412,23 @@ pub fn client() -> Client {
     return Client{ max_redirects: 10, user_agent: "aljuna-http/0.1" }
 }
 
-/// One exchange on a fresh connection, closed afterwards.
-fn (c: Client) exchange(req: Request) -> Result[Response, Error] {
+/// Whether an error is the stop channel's doing.
+pub fn is_cancelled(e: Error) -> bool {
+    return match e {
+        Io(err) => match err {
+            Cancelled => true
+            _         => false
+        }
+        _ => false
+    }
+}
+
+/// One exchange on a fresh connection, closed afterwards; stop ends
+/// it with Cancelled.
+fn (c: Client) exchange(req: Request, stop: chan ()) -> Result[Response, Error] {
     if req.url.scheme != "http" { return Err(Error.Unsupported(what: f"scheme {req.url.scheme}")) }
     if req.url.host.len() == 0 { return Err(Error.Malformed(what: "request without a host")) }
-    var conn = net.dial(req.url.host_port())?
+    var conn = net.dial_until(req.url.host_port(), stop)?
     var out = Request{ method: req.method.copy(), url: req.url.copy(), proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
     if !out.headers.contains("User-Agent") && c.user_agent.len() > 0 { out.headers.add("User-Agent", c.user_agent) }
     if !out.headers.contains("Connection") { out.headers.add("Connection", "close") }
@@ -427,10 +440,20 @@ fn (c: Client) exchange(req: Request) -> Result[Response, Error] {
 /// Sends the request and follows redirects: 301, 302 and 303 turn a
 /// POST into a GET without its body; 307 and 308 repeat it as it was.
 pub fn (c: Client) send(req: own Request) -> Result[Response, Error] {
+    return c.send_until(req, chan ()(1))
+}
+
+/// send, given up with Cancelled once ctx is done.
+pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -> Result[Response, Error] {
+    return c.send_until(req, ctx.done())
+}
+
+/// send, given up with Cancelled once stop receives or closes.
+pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Result[Response, Error] {
     var current = req
     var hops = 0
     loop {
-        let resp = c.exchange(current)?
+        let resp = c.exchange(current, stop)?
         let is_redirect = resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308
         if !is_redirect { return Ok(resp) }
         let location = resp.headers.get("Location") or return Ok(resp)
@@ -451,6 +474,18 @@ pub fn (c: Client) get(target: string) -> Result[Response, Error] {
     return c.send(request("GET", target, "")?)
 }
 
+/// GET, given up once ctx is done.
+pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -> Result[Response, Error] {
+    return c.send_ctx(ctx, request("GET", target, "")?)
+}
+
+/// POST, given up once ctx is done.
+pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -> Result[Response, Error] {
+    var req = request("POST", target, body)?
+    req.headers.set("Content-Type", content_type)
+    return c.send_ctx(ctx, req)
+}
+
 pub fn (c: Client) head(target: string) -> Result[Response, Error] {
     return c.send(request("HEAD", target, "")?)
 }
@@ -469,6 +504,11 @@ pub fn get(target: string) -> Result[Response, Error] {
 /// POST with the default client.
 pub fn post(target: string, content_type: string, body: string) -> Result[Response, Error] {
     return client().post(target, content_type, body)
+}
+
+/// GET with the default client, given up once ctx is done.
+pub fn get_ctx(ctx: context.Context, target: string) -> Result[Response, Error] {
+    return client().get_ctx(ctx, target)
 }
 
 // ---------------------------------------------------------------------------
@@ -496,7 +536,9 @@ fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H) {
     loop {
         let got = match read_request(&r) {
             Ok(got) => got
-            Err(_)  => {
+            Err(e)  => {
+                // A stopped connection ends quietly; a bad request is told.
+                if is_cancelled(e) { break }
                 var bad = response(400, "bad request\n")
                 bad.headers.set("Connection", "close")
                 discard r.source().write(format_response(bad, false))
@@ -527,6 +569,17 @@ pub fn listen_and_serve[H: Handler + shareable + copyable](addr: string, h: own 
     return serve(l, h)
 }
 
+/// serve until ctx is done: accept stops, the listener closes, and
+/// every connection's next wait ends. Returns Ok then.
+pub fn serve_ctx[H: Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -> Result[(), Error] {
+    var stopping = l
+    stopping.set_stop(ctx.done())
+    return match serve(stopping, h) {
+        Ok(_)  => Ok(())
+        Err(e) => if is_cancelled(e) { Ok(()) } else { Err(e) }
+    }
+}
+
 /// A Handler over a function value: a named function, or a closure
 /// without captures, since the server copies it into every
 /// connection's task.
@@ -538,9 +591,14 @@ pub fn (h: FnHandler[F]) handle(req: Request) -> Response {
     return (h.f)(req)
 }
 
+/// A function as a Handler, for serve and serve_ctx.
+pub fn fn_handler[F: fn(Request) -> Response + shareable + copyable](f: own F) -> FnHandler[F] {
+    return FnHandler[F]{ f: f }
+}
+
 /// serve with a function as the handler.
 pub fn serve_fn[F: fn(Request) -> Response + shareable + copyable](l: own net.Listener, f: own F) -> Result[(), Error] {
-    return serve(l, FnHandler[F]{ f: f })
+    return serve(l, fn_handler(f))
 }
 
 /// listen_and_serve with a function as the handler.

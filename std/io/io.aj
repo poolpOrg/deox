@@ -4,6 +4,9 @@ import "strings"
 pub enum Error {
     NotFound
     Permission
+    /// The call was stopped by its stop channel (set_stop) before the
+    /// descriptor was ready.
+    Cancelled
     Other(code: int)
 }
 
@@ -11,6 +14,7 @@ pub fn (e: Error) message() -> string {
     return match e {
         NotFound    => "not found"
         Permission  => "permission denied"
+        Cancelled   => "cancelled"
         Other(code) => f"error {code}"
     }
 }

@@ -866,7 +866,8 @@ lcm and ipow, popcount and the zero counts); `time` (Duration with
 constructors, parse_duration and a readable format, sleep, since,
 after, tick, and Date: Unix time to and from a calendar date in UTC or
 the local zone, weekday, yearday, arithmetic, RFC 3339 formatting and
-parsing); `net` (TCP and UDP);
+parsing); `net` (TCP and UDP, with a stop channel on a listener or connection
+that wakes a blocked accept, read or write);
 `process` (run, start, Child, run_timeout, run_ctx, run_until);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
@@ -887,9 +888,14 @@ Logger over any Writer); `hex`, `base64`, `binary`,
 `json`; `runtime`; `ffi`.
 Each package's `_test.aj` files are its tests. Not in: time zones
 beyond the local one, TLS and compression, which are meant to be
-packages, as Rust does it. A context cannot interrupt a blocking read,
-write, accept or dial in `net`, `os` or `http`: that needs a wait the
-runtime can wake, which is not there yet.
+packages, as Rust does it. A blocking read, write, accept or dial in
+`net` and `os` watches a stop channel when one is set (`set_stop`,
+`dial_until`, `dial_ctx`): the task parks on the descriptor and on the
+channel at once, as a select does, and the call fails with
+`io.Error.Cancelled` when the channel receives or closes first. An
+accepted connection inherits its listener's channel, so `http.serve_ctx`
+and the client's `get_ctx`, `post_ctx` and `send_ctx` end with a
+context.
 
 ### 8.3 Dependencies
 

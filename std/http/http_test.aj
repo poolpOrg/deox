@@ -1,6 +1,8 @@
+import "context"
 import "io"
 import "net"
 import "strings"
+import "time"
 
 // A Reader that hands out fixed pieces, so lines and bodies straddle reads.
 struct Fixed {
@@ -163,5 +165,33 @@ fn plain_handler(req: Request) -> Response {
     spawn serve_fn(l2, fn(req) => typed(201, "text/x-closure", strings.to_upper(req.path())))
     let r = get(base2 + "/b")?
     assert(r.status == 201 && r.body == "/B", "a closure without captures as the handler")
+    return Ok(())
+}
+
+fn slow_or_quick(req: Request) -> Response {
+    if req.path() == "/slow" { time.sleep(300 * time.millisecond) }
+    return response(200, "done " + req.path())
+}
+
+@test fn contexts_end_servers_and_requests() -> Result[(), Error] {
+    let ctx = context.with_cancel(context.background())
+    let l = net.listen("127.0.0.1:0")?
+    let base = "http://" + l.addr()
+    spawn serve_ctx(l, fn_handler(slow_or_quick), ctx.copy())
+    assert(get(base + "/quick")?.body == "done /quick", "served")
+    let short = context.with_timeout(ctx, 30 * time.millisecond)
+    let before = time.now()
+    match get_ctx(short, base + "/slow") {
+        Ok(_)  => panic("the slow request completed")
+        Err(e) => assert(is_cancelled(e) && e.message() == "http: cancelled", e.message())
+    }
+    assert(time.since(before) < 200 * time.millisecond, "the client gave up at the deadline")
+    assert(get(base + "/again")?.body == "done /again", "the server is still up")
+    ctx.cancel()
+    time.sleep(20 * time.millisecond)
+    match get(base + "/gone") {
+        Ok(_)  => panic("served after the context ended")
+        Err(_) => { }
+    }
     return Ok(())
 }

@@ -666,14 +666,20 @@ extern char **aj_argv;
  * with plain calls. */
 enum { AJ_WAIT_READ = 1, AJ_WAIT_WRITE = 2 };
 int aj_wait_fd(int fd, int events); /* 0, or errno */
+/* As aj_wait_fd, but also returns ECANCELED when stop (a channel, or
+ * NULL for none) receives or closes first. */
+int aj_wait_fd_or(int fd, int events, aj_chan *stop);
 
 /* net builtins: every call retries after parking on EAGAIN. All return 0
  * or an errno. */
 int aj_rt_listen(aj_string addr, int *fd_out);
-int aj_rt_accept(int lfd, int *fd_out);
-int aj_rt_dial(aj_string addr, int *fd_out);
-int aj_rt_read(int fd, aj_size max, aj_string *out); /* empty string at end of stream */
-int aj_rt_write(int fd, aj_string data);
+/* The blocking calls take a stop channel (NULL for none): when it
+ * receives or closes before the descriptor is ready, they return
+ * ECANCELED. */
+int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop);
+int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop);
+int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop); /* empty string at end of stream */
+int aj_rt_write(int fd, aj_string data, aj_chan *stop);
 aj_string aj_rt_local_addr(int fd);
 
 /* os and strings builtins (layout-independent helpers) */
