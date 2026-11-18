@@ -20,30 +20,30 @@ been worked on. Run time in ms, best of 5, same machine and toolchains.
 
 | benchmark | C | Rust | Go | aljunalang before | aljunalang now | now / C |
 |---|---:|---:|---:|---:|---:|---:|
-| wordcount | 34.0 | 63.9 | 103.7 | 59.6 | 45.5 | 1.34× |
-| binarytrees | 946.6 | 1120.3 | 813.7 | 1186.9 | 1098.8 | 1.16× |
-| nbody | 161.2 | 114.9 | 166.5 | 170.0 | 162.8 | 1.01× |
-| mandelbrot | 111.8 | 177.3 | 132.7 | 112.9 | 110.8 | 0.99× |
-| sieve | 163.9 | 177.8 | 174.5 | 181.2 | 176.3 | 1.08× |
-| hashmap | 196.9 | 238.6 | 281.2 | 188.1 | 139.1 | 0.71× |
-| strings | 799.5 | 239.0 | 462.0 | 868.0 | 273.2 | 0.34× |
-| dispatch | 99.2 | 45.9 | 166.6 | 152.8 | 86.4 | 0.87× |
-| tasks | 29474.8 | 1594.7 | 106.9 | 257.1 | 292.9 | — |
+| wordcount | 33.4 | 67.9 | 108.1 | 59.6 | 47.3 | 1.42× |
+| binarytrees | 968.4 | 1152.1 | 843.2 | 1186.9 | 1116.1 | 1.15× |
+| nbody | 164.5 | 117.4 | 170.2 | 170.0 | 124.8 | 0.76× |
+| mandelbrot | 114.7 | 180.0 | 131.3 | 112.9 | 114.1 | 0.99× |
+| sieve | 173.0 | 184.8 | 187.3 | 181.2 | 181.4 | 1.05× |
+| hashmap | 206.2 | 243.6 | 292.4 | 188.1 | 147.2 | 0.71× |
+| strings | 813.5 | 241.2 | 464.8 | 868.0 | 272.5 | 0.34× |
+| dispatch | 102.2 | 47.4 | 168.6 | 152.8 | 86.8 | 0.85× |
+| tasks | 30351.6 | 1800.6 | 125.4 | 257.1 | 289.5 | — |
 
 Peak RSS moved where the layout did: binarytrees 98 → 66 MiB (C 17,
 Rust 18, Go 40), hashmap 205 → 149 (C 197, Rust 144, Go 134). The
-tasks row is 14 ms of ping-pong (Go 34, Rust 800, C 999) and 216 ms
+tasks row is 18 ms of ping-pong (Go 34, Rust 800, C 999) and 254 ms
 of storm (Go 74, Rust 788, C 29 124); the storm varies by ±40 ms
 between runs since it is bound by page faults for a hundred thousand
 stacks, the one weak point not worked on. Warm compile time is 0.11 to
 0.15 s against clang's 0.05 to 0.07 on the C program.
 
 Against C, every program but the two allocation-bound ones is now
-within 10%, and three are faster than C's idiomatic version because
+within 10%, and four are faster than C's idiomatic version because
 the runtime's map, sort and search are better than a hand-rolled table,
-`qsort` and `strstr`. Rust still wins dispatch (its sort inlines the
-comparison); Go still wins binarytrees (bulk freeing) and the spawn
-storm.
+`qsort` and `strstr`, and the fixed-count loops of nbody are unrolled.
+Rust still wins dispatch (its sort inlines the comparison) and nbody
+by 6%; Go still wins binarytrees (bulk freeing) and the spawn storm.
 
 Rust's nbody lead was verified against its assembly: its hot loop has
 no branches at all, the five-body pair loops are unrolled in full and
