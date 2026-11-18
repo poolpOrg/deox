@@ -159,6 +159,29 @@ type Signature struct {
 	Result       Type // nil means no value
 	ResultBorrow bool
 	From         string
+	// Plain marks the type of a value with no environment: a named
+	// function, or a closure without captures. Such a value is
+	// shareable and copyable; the flag never appears in written types
+	// and does not take part in identity.
+	Plain bool
+}
+
+// AsPlain is the signature marked Plain.
+func (s *Signature) AsPlain() *Signature {
+	c := *s
+	c.Plain = true
+	return &c
+}
+
+// SignatureBound returns the fn-type bound of the parameter, if any:
+// the parameter stands for a function value of that type.
+func (tp *TypeParam) SignatureBound() *Signature {
+	for _, b := range tp.Bounds {
+		if s, ok := b.(*Signature); ok {
+			return s
+		}
+	}
+	return nil
 }
 
 // Field is a struct field or an enum variant payload field.
@@ -707,7 +730,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Ptr:
 		return &Ptr{Mut: x.Mut, Elem: Subst(x.Elem, m)}
 	case *Signature:
-		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From, Variadic: x.Variadic}
+		s := &Signature{Extern: x.Extern, TypeParams: x.TypeParams, ResultBorrow: x.ResultBorrow, From: x.From, Variadic: x.Variadic, Plain: x.Plain}
 		if x.Recv != nil {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}
@@ -996,8 +1019,10 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 	switch x := t.(type) {
 	case *Basic:
 		return true
-	case *Ptr, *Signature:
+	case *Ptr:
 		return false
+	case *Signature:
+		return x.Plain
 	case *Slice:
 		return false // a borrow never crosses
 	case *Array:
@@ -1060,7 +1085,7 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 	case *Basic, *Ptr, *Slice, *Ref, *Weak, *Chan, *Interface:
 		return true
 	case *Signature:
-		return x.Extern != ""
+		return x.Extern != "" || x.Plain
 	case *Array:
 		return isCopyable(x.Elem, seen)
 	case *Tuple:

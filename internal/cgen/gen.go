@@ -1177,6 +1177,9 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		fmt.Fprintf(sb, "\taj_inc(&%s->hdr);\n", src)
 	case *types.Weak:
 		fmt.Fprintf(sb, "\taj_weak_inc(&%s->hdr);\n", src)
+	case *types.Signature:
+		// Only a plain function value is copyable (types.IsCopyable): it
+		// has no environment, so the struct copy already made is whole.
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			fmt.Fprintf(sb, "\tif (%s != NULL) {\n", src)

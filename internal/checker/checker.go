@@ -607,6 +607,12 @@ func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, pos token.Po
 		if _, ok := b.Underlying().(*types.Interface); !ok {
 			c.errorf(pos, "bound %s is not an interface; a type parameter is constrained by interfaces or markers joined with +", b)
 		}
+	case *types.Signature:
+		// The parameter stands for a function value of this type: a
+		// named function or a closure, with the markers it also lists.
+		if b.Extern != "" {
+			c.errorf(pos, "bound %s is a C function pointer type; use it as the parameter's type instead", b)
+		}
 	default:
 		c.errorf(pos, "bound %s is not an interface", bound)
 	}
@@ -863,6 +869,16 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 	for _, iface := range tp.InterfaceBounds() {
 		if missing, ok := c.implements(arg, iface); !ok {
 			c.errorf(pos, "%s does not satisfy %s: %s", arg, iface, missing)
+		}
+	}
+	if sb := tp.SignatureBound(); sb != nil {
+		ok := types.Identical(arg, sb)
+		if atp, isParam := arg.(*types.TypeParam); isParam && !ok {
+			// Another function's parameter with the same fn bound.
+			ok = atp.SignatureBound() != nil && types.Identical(atp.SignatureBound(), sb)
+		}
+		if !ok {
+			c.errorf(pos, "%s does not satisfy the bound %s", arg, sb)
 		}
 	}
 }

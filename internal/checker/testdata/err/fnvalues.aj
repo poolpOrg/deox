@@ -17,4 +17,11 @@ fn main() {
     discard apply(c.bump, 1)                        // ERROR "bump is a method"
     let f = shout
     discard f("ok")
+    var k = 2
+    let out = chan int(1)
+    spawn run(fn(x) => x + k, out.copy())              // ERROR "does not satisfy shareable"
+    let dbl = fn(x: int) => x * 2
+    spawn run(dbl, out.copy())
 }
+
+fn run[F: fn(int) -> int + shareable](f: own F, out: own chan int) { out <- f(1) }

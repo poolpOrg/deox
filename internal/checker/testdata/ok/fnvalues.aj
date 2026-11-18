@@ -11,6 +11,14 @@ fn count_down(n: int, out: chan int) {
     while i > 0 { out <- i; i -= 1 }
 }
 
+// A named function or a closure without captures has no environment:
+// it crosses into a task and copies, so a type parameter bounded by
+// its fn type can ask for shareable and copyable.
+fn run_all[F: fn(string) -> string + shareable + copyable](f: own F, words: own List[string], out: own chan string) {
+    let g = f.copy()
+    for w in words { out <- g(w) + f(w) }
+}
+
 fn apply_all(steps: List[fn(string) -> string], s: string) -> string {
     var out = s.copy()
     for st in steps { out = st(out) }
@@ -38,4 +46,14 @@ fn main() {
     for w in ["pear", "fig", "banana"] { xs.push(w.copy()) }
     xs.sort(by_len)
     print(strings.join(xs, ","))
+    let out = chan string(8)
+    var ws = List[string]()
+    ws.push("a")
+    spawn run_all(shout, ws, out.copy())
+    var ws2 = List[string]()
+    ws2.push("c")
+    spawn run_all(fn(s) => s + "?", ws2, out.copy())
+    let first = <-out or "?"
+    let second = <-out or "?"
+    print(if first < second { first + " " + second } else { second + " " + first })
 }

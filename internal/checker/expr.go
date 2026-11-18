@@ -252,6 +252,14 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		}
 		return op.typ
 	}
+	if ws, ok := want.(*types.Signature); ok && ws.Plain {
+		// A type parameter bound to a plain fn type: only a value
+		// without an environment may stand in for it.
+		if os, ok := op.typ.(*types.Signature); ok && !os.Plain && os.Extern == "" {
+			c.errorf(pos, "a closure with captures cannot be %s: a function value that crosses tasks or is copied must be a named function or a closure without captures", what)
+			return types.Typ[types.Invalid]
+		}
+	}
 	if op.mode != value {
 		c.describeNonValue(op, what)
 		return types.Typ[types.Invalid]
@@ -383,7 +391,7 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 			t = ws
 		}
 		c.info.FuncRefs[op.expr] = op.fn
-		c.recordType(op, t)
+		c.recordType(op, t.AsPlain())
 		op.mode = value
 		return true
 	}
@@ -1244,6 +1252,10 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 		return c.callSig(callee, e, want)
 	case value:
 		sig, ok := types.Underlying(callee.typ).(*types.Signature)
+		if tp, isParam := callee.typ.(*types.TypeParam); isParam && !ok {
+			// A type parameter bounded by a fn type is called as one.
+			sig, ok = tp.SignatureBound(), tp.SignatureBound() != nil
+		}
 		if !ok {
 			c.errorf(e.At, "cannot call a value of type %s", callee.typ)
 			return c.invalidOp(e.At)
@@ -1611,6 +1623,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			argWant := pt
 			if generic && containsParam(pt) && !isClosure {
 				argWant = nil
+			}
+			if tp, ok := pt.(*types.TypeParam); ok && isClosure {
+				// A closure for a parameter bounded by a fn type takes
+				// its parameter types from the bound.
+				if sb := tp.SignatureBound(); sb != nil {
+					argWant = types.Subst(sb, binds)
+				} else {
+					argWant = nil
+				}
 			}
 			c.escaping = p.Mode == ast.Own
 			ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
@@ -2166,6 +2187,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			c.errorf(pos, "spawned task captures %s of type %s, which is not shareable (SPEC §6.3)", v.Name(), v.Type)
 		}
 		c.markMoved(v, pos)
+	}
+	if ci := c.info.Closures[e]; ci != nil && len(ci.Captures) == 0 {
+		// Without captures the value has no environment: it may cross
+		// tasks and be copied, like a named function.
+		return &operand{mode: value, typ: sig.AsPlain(), pos: e.At}
 	}
 	return &operand{mode: value, typ: sig, pos: e.At}
 }

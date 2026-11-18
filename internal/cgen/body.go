@@ -2930,11 +2930,16 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	def.WriteString(" };\n")
 	g.typeDefs.WriteString(def.String())
 
-	// The environment, filled here.
+	// The environment, filled here. Without captures there is none:
+	// the value is plain (types.Signature.Plain), copied as a struct
+	// and shared between tasks, so nothing may be owned through it.
 	e := g.tmp("env")
-	if ci.Escapes {
+	switch {
+	case len(caps) == 0:
+		g.w("struct %s *%s = NULL;", env, e)
+	case ci.Escapes:
 		g.w("struct %s *%s = malloc(sizeof *%s);", env, e, e)
-	} else {
+	default:
 		g.w("struct %s %s_s; struct %s *%s = &%s_s;", env, e, env, e, e)
 	}
 	for _, c := range caps {
@@ -2955,7 +2960,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		}
 	}
 	dropName := "NULL"
-	if ci.Escapes {
+	if ci.Escapes && len(caps) > 0 {
 		dropName = env + "_drop"
 		var d strings.Builder
 		fmt.Fprintf(&d, "static void %s(void *p) { struct %s *env = p;", dropName, env)

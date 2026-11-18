@@ -526,3 +526,25 @@ pub fn listen_and_serve[H: Handler + shareable + copyable](addr: string, h: own 
     let l = net.listen(addr)?
     return serve(l, h)
 }
+
+/// A Handler over a function value: a named function, or a closure
+/// without captures, since the server copies it into every
+/// connection's task.
+pub struct FnHandler[F: fn(Request) -> Response + shareable + copyable] {
+    f: F
+}
+
+pub fn (h: FnHandler[F]) handle(req: Request) -> Response {
+    return (h.f)(req)
+}
+
+/// serve with a function as the handler.
+pub fn serve_fn[F: fn(Request) -> Response + shareable + copyable](l: own net.Listener, f: own F) -> Result[(), Error] {
+    return serve(l, FnHandler[F]{ f: f })
+}
+
+/// listen_and_serve with a function as the handler.
+pub fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: own F) -> Result[(), Error] {
+    let l = net.listen(addr)?
+    return serve_fn(l, f)
+}

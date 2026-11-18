@@ -7,7 +7,11 @@ time, the stripped binary size, the best-of-N run wall time and the
 peak resident set, checks that every implementation prints the same
 thing, and writes a Markdown report to bench/out/report.md.
 
-    python3 suite.py [--runs N] [--only a,b,c]
+    python3 suite.py [--runs N] [--only a,b,c] [--micro]
+
+With --micro, or --only micro, the library micro-benchmarks in
+bench/micro (@bench functions, see SPEC §8.5) run through
+`aljuna test -bench` and their ns/op join the report.
 """
 import argparse
 import glob
@@ -96,12 +100,29 @@ def measure(binary, args, runs):
     return best, rss, out
 
 
+def micro_report():
+    """Runs bench/micro through the test runner's bench mode and returns
+    its table: one row per @bench function with its ns/op."""
+    r = subprocess.run([os.path.join(OUT, "aljuna"), "test", "-bench", os.path.join(ROOT, "micro")], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"micro benchmarks failed:\n{r.stdout}{r.stderr}")
+    rows = ["\n## Library micro-benchmarks (C backend)\n", "| function | ns/op | iterations |", "|---|---:|---:|"]
+    for line in r.stdout.splitlines():
+        m = re.match(r"bench\s+(\S+)\s+(\d+) ns/op\s+\((\d+) iterations\)", line)
+        if m:
+            rows.append(f"| {m.group(1)} | {int(m.group(2)):,} | {int(m.group(3)):,} |")
+            print(f"micro        {m.group(1):22} {int(m.group(2)):9,} ns/op", file=sys.stderr)
+    return "\n".join(rows) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--only", default="")
+    ap.add_argument("--micro", action="store_true")
     a = ap.parse_args()
     names = [n for n in BENCHES if not a.only or n in a.only.split(",")]
+    micro = a.micro or a.only == "micro"
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(OUT)
     if "wordcount" in names:
@@ -149,6 +170,10 @@ def main():
             row += f" {times[num] / times[den]:.2f}× |" if num in times and den in times else " — |"
         head.append(row)
     report = "## Summary (run time, ms)\n\n" + "\n".join(head) + "\n\n## Details\n" + "\n".join(lines) + "\n"
+    if not names:
+        report = ""
+    if micro:
+        report += micro_report()
     with open(os.path.join(OUT, "report.md"), "w") as f:
         f.write(report)
     print(report)

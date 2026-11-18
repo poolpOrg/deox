@@ -1,3 +1,4 @@
+import "context"
 import "io"
 import "os"
 import "strings"
@@ -88,5 +89,25 @@ import "time"
     echo.push("hi")
     let quick = command("echo", echo).run_timeout(5 * time.second)?
     assert(quick.status == 0 && quick.stdout == "hi\n", "a quick child runs to completion")
+    return Ok(())
+}
+
+fn cancel_soon(ctx: own context.Context) {
+    time.sleep(50 * time.millisecond)
+    ctx.cancel()
+}
+
+@test fn run_ctx_stops_the_child_on_cancel() -> Result[(), Error] {
+    let ctx = context.with_cancel(context.background())
+    spawn cancel_soon(ctx.copy())
+    var sleeper = List[string]()
+    sleeper.push("5")
+    let before = time.now()
+    let out = command("sleep", sleeper).run_ctx(ctx)?
+    assert(out.status != 0 && time.since(before) < 3 * time.second, "stopped when the context was cancelled")
+    var echo = List[string]()
+    echo.push("hi")
+    let fine = command("echo", echo).run_ctx(context.background())?
+    assert(fine.status == 0 && fine.stdout == "hi\n", "a background context never interferes")
     return Ok(())
 }

@@ -148,3 +148,20 @@ fn (e: Echo) handle(req: Request) -> Response {
     assert(n == 24, f"the handler saw {n} requests")
     return Ok(())
 }
+
+fn plain_handler(req: Request) -> Response {
+    return response(200, "plain " + req.path())
+}
+
+@test fn a_function_serves() -> Result[(), Error] {
+    let l = net.listen("127.0.0.1:0")?
+    let base = "http://" + l.addr()
+    spawn serve_fn(l, plain_handler)
+    assert(get(base + "/a")?.body == "plain /a", "a named function as the handler")
+    let l2 = net.listen("127.0.0.1:0")?
+    let base2 = "http://" + l2.addr()
+    spawn serve_fn(l2, fn(req) => typed(201, "text/x-closure", strings.to_upper(req.path())))
+    let r = get(base2 + "/b")?
+    assert(r.status == 201 && r.body == "/B", "a closure without captures as the handler")
+    return Ok(())
+}

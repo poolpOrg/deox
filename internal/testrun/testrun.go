@@ -125,9 +125,10 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			}
 		}
 	}
-	if res.Failed > 0 {
+	switch {
+	case res.Failed > 0:
 		fmt.Fprintf(out, "FAIL: %d passed, %d failed\n", res.Passed, res.Failed)
-	} else {
+	case res.Passed > 0 || !opts.Bench:
 		fmt.Fprintf(out, "ok: %d passed\n", res.Passed)
 	}
 	if opts.Bench {

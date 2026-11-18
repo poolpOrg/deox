@@ -350,6 +350,7 @@ Rust's.
 ```
 python3 bench/suite.py            # all nine, best of 5, report in bench/out/report.md
 python3 bench/suite.py --only nbody,strings --runs 3
+python3 bench/suite.py --only micro   # the library micro-benchmarks, ns/op
 cd bench && ./run.sh              # the word-count table alone
 ```
 

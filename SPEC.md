@@ -616,7 +616,11 @@ and requires the type to be shareable. The compiler refuses anything else.
 This is Rust's `Send` inference without the trait vocabulary.
 
 Immutable counted objects (`string`, `bytes`, `ref T`) are shareable: nothing
-can mutate them, so only their counts need care. A single type cannot have
+can mutate them, so only their counts need care. A function value is
+shareable when it has no environment: a named function, or a closure
+without captures. A closure with captures is not, whatever it captures,
+since its environment is owned by the one value; a type parameter
+bounded by a `fn` type and `shareable` admits only the former. A single type cannot have
 two count flavours, so the runtime uses **biased reference counting**: an
 object's header records the task that created it, and that task updates the
 count without atomics; the first time a handle crosses to another task the
@@ -863,14 +867,18 @@ constructors, parse_duration and a readable format, sleep, since,
 after, tick, and Date: Unix time to and from a calendar date in UTC or
 the local zone, weekday, yearday, arithmetic, RFC 3339 formatting and
 parsing); `net` (TCP and UDP);
-`process` (run, start, Child, run_timeout); `url` (parse into scheme,
+`process` (run, start, Child, run_timeout, run_ctx, run_until);
+`context` (a tree of cancellation: background, with_cancel,
+with_deadline, with_timeout, done as a select arm, cancel, err,
+remaining; a context copies and crosses tasks); `url` (parse into scheme,
 user, host, port, path, query and fragment, to_string, host_port,
 request_uri, query pairs, relative resolution, percent and query
 escaping); `http` (HTTP/1.1 over net with string bodies: Headers,
 Request, Response, a client with get, post, head and send that follows
 redirects and reads Content-Length, chunked and close-delimited
 bodies, and a server that keeps connections alive and hands each
-request to a Handler, one task per connection); `sync` (Mutex, AtomicInt, WaitGroup);
+request to a Handler, or to a function through serve_fn, one task per
+connection); `sync` (Mutex, AtomicInt, WaitGroup);
 `random` (a seeded generator and entropy: integers, floats, gaussian,
 bytes, uuid, shuffle and pick); `hash`; `sha256` and `sha1` (a one-shot sum, a streaming Hasher that
 is an io.Writer, hex digests); `hmac` (over both, with a comparison in
@@ -879,7 +887,9 @@ Logger over any Writer); `hex`, `base64`, `binary`,
 `json`; `runtime`; `ffi`.
 Each package's `_test.aj` files are its tests. Not in: time zones
 beyond the local one, TLS and compression, which are meant to be
-packages, as Rust does it.
+packages, as Rust does it. A context cannot interrupt a blocking read,
+write, accept or dial in `net`, `os` or `http`: that needs a wait the
+runtime can wake, which is not there yet.
 
 ### 8.3 Dependencies
 

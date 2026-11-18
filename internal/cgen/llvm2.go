@@ -1012,16 +1012,21 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	}
 	lo := l.envLayout(envName, typs)
 	var env string
-	if ci.Escapes {
+	switch {
+	case len(caps) == 0:
+		// No environment: the value is plain (types.Signature.Plain),
+		// copied as a struct and shared between tasks.
+		env = "null"
+	case ci.Escapes:
 		l.declare("malloc", "declare ptr @malloc(i64)")
 		env = l.tmp()
 		l.emit("%s = call ptr @malloc(i64 %d)", env, lo.size)
-	} else {
+	default:
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
 	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes)
 	dropName := "null"
-	if ci.Escapes {
+	if ci.Escapes && len(caps) > 0 {
 		dropName = envName + "_drop"
 		var d strings.Builder
 		fmt.Fprintf(&d, "void %s(void *p) { struct %s *env = p;", dropName, envName)

@@ -41,8 +41,8 @@ cleanup, no tracing garbage collector.
   `runtime/aj.c`).
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
   `strings`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
-  `sync`, `random`, `log`, `hash`, `sha256`, `sha1`, `hmac`, `hex`,
-  `base64`, `binary`, `json`, `runtime`, `ffi`. Written in
+  `context`, `sync`, `random`, `log`, `hash`, `sha256`, `sha1`, `hmac`,
+  `hex`, `base64`, `binary`, `json`, `runtime`, `ffi`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests.

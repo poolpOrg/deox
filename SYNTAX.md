@@ -495,6 +495,14 @@ steps.push(shout)
 
 A method or a generic function is passed as a closure that calls it.
 
+A named function and a closure without captures have no environment, so
+they are shareable and copyable (SPEC §6.3). A type parameter may be
+bounded by a `fn` type, with markers, to ask for one:
+
+```
+fn serve_fn[F: fn(Request) -> Response + shareable + copyable](l: own net.Listener, f: own F)
+```
+
 ## 16. Attributes
 
 `@name` or `@name(args)` immediately before the declaration it applies to.
