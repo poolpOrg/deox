@@ -132,6 +132,26 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 3 5 7 9 true -1\n",
 		},
 		{
+			file:    "xlok.aj",
+			wantOut: "hits 2\nfirst 10\nsecond 11\n",
+		},
+		{
+			file:      "xlbad.aj",
+			wantOut:   "hits\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			file:    "narrow.aj",
+			wantOut: "100 -100 300 300 5 18446744073709551615 -2147483648 255 300 9223372036854775807\n",
+		},
+		{
+			file:      "narrowbad.aj",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "conversion to u8: value out of range",
+		},
+		{
 			file:    "matchown.aj",
 			wantOut: "5 there 2 bytes pong\n",
 		},

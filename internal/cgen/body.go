@@ -73,6 +73,8 @@ type cleanup struct {
 	v      *cvar
 	defer_ ast.Stmt
 	armed  string // the defer's reached-flag
+	xl     string // a handle whose exclusivity borrow is released, with xlLive its flag
+	xlLive string
 }
 
 func (g *Gen) w(format string, args ...any) {
@@ -121,11 +123,56 @@ func (g *Gen) emitCleanup(c cleanup) {
 		g.w("}")
 		return
 	}
+	if c.xl != "" {
+		g.w("if (%s) { aj_xl_release(&%s->hdr); %s = 0; }", c.xlLive, c.xl, c.xlLive)
+		return
+	}
 	drop := g.dropStmt(c.v.typ, c.v.name)
 	if c.v.structural {
 		drop = g.structuralDropStmt(c.v.typ, c.v.name)
 	}
 	g.w("if (%s) { %s %s = 0; }", c.v.live, drop, c.v.live)
+}
+
+// mutHandleOf returns the ref mut handle an expression reads through: the
+// handle of a field selection (possibly under further fields or
+// indexing) whose selection goes through a mutable box.
+func (g *Gen) mutHandleOf(e ast.Expr) (ast.Expr, bool) {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[x]
+			if sel == nil || sel.Kind != checker.SelField || sel.Raw {
+				return nil, false
+			}
+			if sel.Derefs > 0 {
+				if r, ok := g.typeOf(x.X).(*types.Ref); ok && r.Mut {
+					return x.X, true
+				}
+				return nil, false
+			}
+			e = x.X
+		default:
+			return nil, false
+		}
+	}
+}
+
+// xlBorrow takes an exclusivity borrow on the object behind handle for
+// the rest of the current scope (SPEC §2.9); the release is a cleanup,
+// so it also runs on early exits.
+func (g *Gen) xlBorrow(handle ast.Expr) {
+	t := g.typeOf(handle)
+	g.fn.varN++
+	hx := g.frameSlot(g.cType(t), fmt.Sprintf("hx_%d", g.fn.varN))
+	live := g.frameSlot("bool", fmt.Sprintf("hx_%d_live", g.fn.varN))
+	g.w("%s = %s;", hx, g.genExpr(handle, false))
+	g.w("aj_xl_borrow(&%s->hdr); %s = 1;", hx, live)
+	g.addCleanup(cleanup{xl: hx, xlLive: live})
 }
 
 // frameSlot declares a field in the frame and returns its C path.
@@ -324,6 +371,10 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
+		} else if v.Borrowed {
+			if h, ok := g.mutHandleOf(s.Value); ok {
+				g.xlBorrow(h)
+			}
 		}
 	case *ast.TuplePat:
 		t := g.typeOf(s.Value)
@@ -527,6 +578,10 @@ func (g *Gen) genContinue(label string) {
 // value blocks assigning to it.
 func (g *Gen) genIf(s *ast.IfStmt, result string) {
 	if s.Let != nil {
+		// A scope for the subject: a borrow through a handle lasts for
+		// the whole if, else included, and no longer.
+		g.w("{")
+		g.pushScope(false, "")
 		st := g.subjectType(s.Cond)
 		subj, owned := g.matchSubject(s.Cond)
 		cond := g.patternCond(s.Let, st, subj)
@@ -537,6 +592,10 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		g.genBranch(s.Then, result)
 		g.popScope()
 		g.fn.indent--
+		defer func() {
+			g.popScope()
+			g.w("}")
+		}()
 	} else {
 		cond := g.genExpr(s.Cond, false)
 		g.w("if (%s) {", cond)
@@ -1051,6 +1110,10 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			return fmt.Sprintf("%s->%s", g.genExpr(x.X, false), sanitize(sel.Field.Name))
 		}
 		if sel.Derefs > 0 {
+			ht := g.typeOf(x.X)
+			if r, ok := ht.(*types.Ref); ok && r.Mut {
+				return fmt.Sprintf("(*({ %s h_ = %s; aj_xl_check(&h_->hdr); &h_->val.%s; }))", g.cType(ht), g.genExpr(x.X, false), sanitize(sel.Field.Name))
+			}
 			return fmt.Sprintf("%s->val.%s", g.genExpr(x.X, false), sanitize(sel.Field.Name))
 		}
 		var base string
@@ -1845,8 +1908,15 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genBuiltinCall(x, ci, consume)
 	case checker.CallConversion:
 		t := g.subst(ci.ConvType)
+		if bt, ok := g.info.Types[ci.Args[0]].(*types.Basic); ok && bt.IsUntyped() {
+			// A constant the checker found representable: spelled in
+			// the target type directly, so no default type intervenes.
+			if lit, ok := g.untypedConst(ci.Args[0], t); ok {
+				return lit
+			}
+		}
 		v := g.genExpr(ci.Args[0], false)
-		return fmt.Sprintf("((%s)(%s))", g.cType(t), v)
+		return g.convExpr(g.typeOf(ci.Args[0]), t, v)
 	case checker.CallDefault:
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)
@@ -1894,6 +1964,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	// Function or method.
 	var inst *fnInst
 	var args []string
+	var xlHandle string // a ref mut receiver held exclusively for the call
 	if ci.Kind == checker.CallMethod {
 		sel := x.Fun.(*ast.SelectorExpr)
 		recvT := g.typeOf(ci.Recv)
@@ -1914,7 +1985,14 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		switch {
 		case recvParam.Mode == ast.Inout:
 			if ci.Derefs > 0 {
-				recv = "&" + g.genExpr(ci.Recv, false) + "->val"
+				if r, ok := recvT.(*types.Ref); ok && r.Mut {
+					xlHandle = g.tmp("hx")
+					g.w("%s %s = %s;", g.cType(recvT), xlHandle, g.genExpr(ci.Recv, false))
+					g.w("aj_xl_begin(&%s->hdr);", xlHandle)
+					recv = "&" + xlHandle + "->val"
+				} else {
+					recv = "&" + g.genExpr(ci.Recv, false) + "->val"
+				}
 			} else {
 				recv = "&" + g.genPlace(ci.Recv)
 			}
@@ -1941,6 +2019,15 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 	}
 	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
+	if xlHandle != "" {
+		// The exclusive access ends with the call; its result survives it.
+		if inst.sig.Result == nil || isNever(inst.sig.Result) {
+			g.w("%s;", call)
+			g.w("aj_xl_end(&%s->hdr);", xlHandle)
+			return ""
+		}
+		call = fmt.Sprintf("({ %s r_ = %s; aj_xl_end(&%s->hdr); r_; })", g.cType(inst.sig.Result), call, xlHandle)
+	}
 	if inst.fn.Extern != "" {
 		// On the system stack, through the wrapper of the C pointer type
 		// with this signature; the Func carries the ABI, its Signature
@@ -2258,6 +2345,15 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		}
 		tmp := g.tmp("m")
 		g.w("%s %s = %s;", g.cType(t), tmp, h)
+		if t.(*types.Ref).Mut {
+			// The bindings borrow through the handle for the match, which
+			// runs inside a scope of its own (genMatch, genIf, genWhile).
+			g.fn.varN++
+			hx := g.frameSlot(g.cType(t), fmt.Sprintf("hx_%d", g.fn.varN))
+			live := g.frameSlot("bool", fmt.Sprintf("hx_%d_live", g.fn.varN))
+			g.w("%s = %s; aj_xl_borrow(&%s->hdr); %s = 1;", hx, tmp, hx, live)
+			g.addCleanup(cleanup{xl: hx, xlLive: live})
+		}
 		return tmp + "->val", false
 	}
 	owned := false
@@ -2365,6 +2461,10 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 	st := g.subjectType(x.Subject)
 	rt := g.typeOf(x)
+	// A scope for the subject: a borrow through a handle is released
+	// when the match ends.
+	g.pushScope(false, "")
+	defer g.popScope()
 	subj, owned := g.matchSubjectOwn(x.Subject, x.Own)
 	res := ""
 	if !isUnit(rt) && !isNever(rt) {
@@ -2669,6 +2769,112 @@ func (g *Gen) smallLiteral(e ast.Expr) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// untypedConst renders a literal, possibly negated or parenthesised,
+// in the type t.
+func (g *Gen) untypedConst(e ast.Expr, t types.Type) (string, bool) {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return g.untypedConst(x.X, t)
+	case *ast.BasicLit:
+		return g.genLitTyped(x, t), true
+	case *ast.UnaryExpr:
+		if x.Op == token.SUB {
+			if s, ok := g.untypedConst(x.X, t); ok {
+				return "(-" + s + ")", true
+			}
+		}
+	}
+	return "", false
+}
+
+// intLimits describes an integer kind: its width and signedness.
+func intLimits(b *types.Basic) (bits int, signed bool, ok bool) {
+	switch b.Kind {
+	case types.Int, types.Offset, types.I64:
+		return 64, true, true
+	case types.Uint, types.Size, types.U64:
+		return 64, false, true
+	case types.I8:
+		return 8, true, true
+	case types.I16:
+		return 16, true, true
+	case types.I32:
+		return 32, true, true
+	case types.I128:
+		return 128, true, true
+	case types.U8:
+		return 8, false, true
+	case types.U16:
+		return 16, false, true
+	case types.U32:
+		return 32, false, true
+	case types.U128:
+		return 128, false, true
+	}
+	return 0, false, false
+}
+
+// convExpr renders a numeric conversion (SPEC §4.4): widening is a cast,
+// narrowing traps when the value does not fit, and a float to an
+// integer traps on NaN or a value out of range. Floats never trap.
+func (g *Gen) convExpr(from, to types.Type, v string) string {
+	ct := g.cType(to)
+	fb, ok1 := types.Underlying(from).(*types.Basic)
+	tb, ok2 := types.Underlying(to).(*types.Basic)
+	if !ok1 || !ok2 || fb.IsUntyped() {
+		return fmt.Sprintf("((%s)(%s))", ct, v)
+	}
+	tbits, tsigned, tInt := intLimits(tb)
+	if !tInt {
+		return fmt.Sprintf("((%s)(%s))", ct, v) // to a float
+	}
+	msg := g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
+	if fb.IsFloat() {
+		// Compare against the open upper bound MAX+1, which is exact in
+		// a double for every width; NaN fails both comparisons.
+		var lo, hi string
+		if tsigned {
+			lo = fmt.Sprintf("-%s", pow2(tbits-1))
+			hi = pow2(tbits - 1)
+		} else {
+			lo = "0.0"
+			hi = pow2(tbits)
+		}
+		return fmt.Sprintf("({ aj_f64 v_ = (aj_f64)(%s); if (!(v_ >= %s && v_ < %s)) aj_panic(%s); (%s)v_; })", v, lo, hi, msg, ct)
+	}
+	fbits, fsigned, fInt := intLimits(fb)
+	if !fInt {
+		return fmt.Sprintf("((%s)(%s))", ct, v)
+	}
+	fits := (tsigned && fsigned && fbits <= tbits) || (tsigned && !fsigned && fbits < tbits) || (!tsigned && !fsigned && fbits <= tbits)
+	if fits {
+		return fmt.Sprintf("((%s)(%s))", ct, v)
+	}
+	var conds []string
+	if fsigned && !tsigned {
+		conds = append(conds, "v_ < 0")
+	}
+	if tbits < 128 {
+		// The target's range in 128-bit arithmetic; a 128-bit source of
+		// the other signedness only needs the sign test above.
+		if tsigned {
+			conds = append(conds, fmt.Sprintf("(__int128)v_ < -((__int128)1 << %d)", tbits-1), fmt.Sprintf("(__int128)v_ > ((__int128)1 << %d) - 1", tbits-1))
+			if !fsigned {
+				conds = conds[1:] // an unsigned source is never below the minimum
+				conds = []string{fmt.Sprintf("(unsigned __int128)v_ > (unsigned __int128)(((__int128)1 << %d) - 1)", tbits-1)}
+			}
+		} else {
+			conds = append(conds, fmt.Sprintf("(unsigned __int128)v_ > (((unsigned __int128)1 << %d) - 1)", tbits))
+		}
+	}
+	return fmt.Sprintf("({ %s v_ = (%s); if (%s) aj_panic(%s); (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), msg, ct)
+}
+
+// pow2 is 2^n as a C double literal.
+func pow2(n int) string {
+	return fmt.Sprintf("0x1p%d", n)
 }
 
 // skipsElements reports whether a builtin iterator's next has a _skip

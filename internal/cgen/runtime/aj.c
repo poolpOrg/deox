@@ -39,6 +39,10 @@ __attribute__((noreturn)) void aj_stack_overflow(void) {
 	aj_panic_cstr("stack overflow");
 }
 
+__attribute__((noreturn)) void aj_xl_panic(void) {
+	aj_panic_cstr("exclusivity violation: the object is modified through a ref mut handle while a borrow through another handle is live");
+}
+
 __attribute__((noreturn)) void aj_panic_cstr(const char *msg) {
 	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);

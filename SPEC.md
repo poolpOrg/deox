@@ -203,7 +203,15 @@ returned borrows, shareability, and exclusivity. A borrow local records
 the variable it derives from and lives until its scope ends; while it
 lives, assigning to that variable, calling an inout method on it, passing
 it as `&x`, or moving it is an error that names the borrow. Within one
-call, `&x` may not appear together with any other use of `x`.
+call, `&x` may not appear together with any other use of `x`. The
+dynamic exclusivity flag is in: a sixteen-bit field of the box header
+counts the borrows live through `ref mut` handles (a `let` of a field, a
+`match`, `if let` or `while let` through the handle), an assignment
+through a handle requires it to be zero, and an inout method call
+through a handle holds it exclusively for the call, so a borrow taken
+through another handle meanwhile traps with a message naming the
+rule. Nothing is atomic: what a `ref mut` can reach never crosses a
+task.
 
 The rule in one sentence:
 
@@ -480,6 +488,12 @@ language pleasant to write.
   wanted at that point.
 - Float to integer traps on NaN or out of range; a saturating variant
   exists.
+
+Implementation status: in, for the trapping forms. A conversion to an
+integer type checks the value against the target's range in 128-bit
+arithmetic, or against the open upper bound for a float source, and a
+constant is spelled in the target type after the checker has found it
+representable. The truncating and saturating forms have no syntax yet.
 
 ### 4.5 Byte order
 

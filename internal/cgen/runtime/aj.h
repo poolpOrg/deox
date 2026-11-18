@@ -68,11 +68,35 @@ enum {
 
 typedef struct aj_hdr {
 	int64_t count;
-	uint32_t flags;
+	uint16_t flags;
+	uint16_t xl;   /* exclusivity: live borrows through ref mut handles, or AJ_XL_EXCL */
 	uint32_t weak; /* number of weak handles */
 } aj_hdr;
 
-static inline void aj_hdr_init(aj_hdr *h) { h->count = 1; h->flags = 0; h->weak = 0; }
+static inline void aj_hdr_init(aj_hdr *h) { h->count = 1; h->flags = 0; h->xl = 0; h->weak = 0; }
+
+/* The dynamic exclusivity flag of SPEC §2.9: an object reached through
+ * ref mut handles may be borrowed through one handle while another
+ * modifies it, which no static check sees. A borrow through a handle
+ * counts itself in xl for its lifetime; a modification through a handle
+ * needs xl to be zero and, for the duration of an inout method call,
+ * holds AJ_XL_EXCL so that a borrow taken meanwhile traps. Objects a
+ * ref mut can reach never cross tasks, so none of this is atomic. */
+#define AJ_XL_EXCL 0x8000u
+__attribute__((noreturn)) void aj_xl_panic(void);
+static inline void aj_xl_borrow(aj_hdr *h) {
+	if (__builtin_expect(h->xl & AJ_XL_EXCL, 0) || h->xl == AJ_XL_EXCL - 1) aj_xl_panic();
+	h->xl++;
+}
+static inline void aj_xl_release(aj_hdr *h) { h->xl--; }
+static inline void aj_xl_begin(aj_hdr *h) {
+	if (__builtin_expect(h->xl != 0, 0)) aj_xl_panic();
+	h->xl = AJ_XL_EXCL;
+}
+static inline void aj_xl_end(aj_hdr *h) { h->xl = 0; }
+static inline void aj_xl_check(aj_hdr *h) {
+	if (__builtin_expect(h->xl != 0, 0)) aj_xl_panic();
+}
 
 static inline void aj_inc(aj_hdr *h) {
 	if (h->flags & AJ_IMMORTAL) return;
