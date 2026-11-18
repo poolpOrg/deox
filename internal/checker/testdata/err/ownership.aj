@@ -65,3 +65,14 @@ fn match_own_moves() {
     }
     let again = b                                   // ERROR "moved"
 }
+
+fn long(s: own string) -> bool { return s.len() > 100 }
+
+fn if_condition_moves() {
+    let s = "x".copy()
+    if long(s) {
+        print("long")
+    } else {
+        print(s)                                    // ERROR "moved"
+    }
+}

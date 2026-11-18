@@ -601,8 +601,10 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 }
 
 func (c *Checker) ifStmt(s *ast.IfStmt) {
-	saved := c.snapshot()
+	// The header runs on both paths, so what it moves is moved in the
+	// else branch too.
 	c.ifHeader(s)
+	saved := c.snapshot()
 	c.block(s.Then, c.fn.scope)
 	c.popScope()
 	m1, t1 := c.fn.moved, c.fn.terminated
