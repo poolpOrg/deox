@@ -3069,7 +3069,7 @@ func intLimits(b *types.Basic) (bits int, signed bool, ok bool) {
 		return 8, false, true
 	case types.U16:
 		return 16, false, true
-	case types.U32:
+	case types.U32, types.Rune:
 		return 32, false, true
 	case types.U128:
 		return 128, false, true

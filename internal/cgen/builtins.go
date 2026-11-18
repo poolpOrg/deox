@@ -315,6 +315,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		start += (aj_size)rel + p_old.len;
 	}
 	return aj_sb_into_string(&sb);`
+	case "strings..to_bytes":
+		body = "return aj_str_copy(p_s);"
+	case "strings..from_bytes":
+		body = "return aj_str_copy(p_b);"
 	case "strings..to_upper", "strings..to_lower":
 		body = fmt.Sprintf("return aj_str_case(p_s, %v);", fn.Name() == "to_upper")
 	case "strings..repeat":

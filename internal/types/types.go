@@ -906,7 +906,7 @@ func Default(b *Basic) Type {
 func representable(untyped, target *Basic) bool {
 	switch untyped.Kind {
 	case UntypedInt:
-		return target.IsNumeric()
+		return target.IsNumeric() || target.Kind == Rune
 	case UntypedFloat:
 		return target.IsFloat()
 	case UntypedNil:

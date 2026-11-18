@@ -2433,9 +2433,9 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 			l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 			return llVal{t: types.Typ[types.Bool], v: c}
 		}
-		if bt := basicOf(opT); bt != nil && bt.Kind == types.String && x.Op == token.ADD {
+		if bt := basicOf(opT); bt != nil && (bt.Kind == types.String || bt.Kind == types.Bytes) && x.Op == token.ADD {
 			l.rtBridge("ajb_rt_str_concat", "void ajb_rt_str_concat(aj_string *out, const aj_string *a, const aj_string *b) { aj_sb sb = aj_sb_new(); aj_sb_push_str(&sb, *a); aj_sb_push_str(&sb, *b); *out = aj_sb_into_string(&sb); }", "declare void @ajb_rt_str_concat(ptr, ptr, ptr)")
-			st := types.Typ[types.String]
+			st := opT
 			out := l.allocaFor(st, "cat")
 			l.emit("call void @ajb_rt_str_concat(ptr %s, ptr %s, ptr %s)", out, a.v, b.v)
 			return llVal{t: st, v: out, tmp: l.newTemp(st, out)}

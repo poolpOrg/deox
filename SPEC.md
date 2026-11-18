@@ -526,7 +526,8 @@ correction for strong typing.
 - Same representation, distinct types, explicit and free conversion between
   them. The distinction is intent, which is what the type checker is for.
 - **`rune`**: a distinct 32-bit type holding a Unicode scalar value.
-  Character literals are runes.
+  Character literals are runes. A rune converts to and from the integer
+  types with `rune(n)` and `u32(r)`, checked like any integer conversion.
 - **`strbuf`**: a growable, exclusively owned builder for constructing text
   in loops. Converted to a `string` by move, without copying.
 - A **C string** is a distinct NUL-terminated type that exists only in the
@@ -840,17 +841,22 @@ first, last, each and each_range in key order), strbuf,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's
-members); `io` (Error, the Reader
+members); `regex` (compile, is_match, find, find_from, find_all,
+replace, replace_with and split over a Pike VM with capture groups);
+`io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_all, copy); `os`
 (files, streaming reads, the standard streams, the file system: stat,
 list_dir, mkdir_all, remove_all, rename, cwd, temp_dir; args, env,
 exit, pid, and signals through notify); `path`; `strings` (search,
-split, join, trim, case, parse_int in any base, parse_float); `math`;
+split, join, trim, case, parse_int in any base, parse_float, runes:
+decoding, counting, classes and case maps for ASCII and Latin-1, lines,
+count, split_n, padding, reverse, and bytes to and from strings);
+`math`;
 `time` (Duration, sleep, since, after, tick); `net` (TCP and UDP);
 `process` (run, start, Child); `sync` (Mutex, AtomicInt, WaitGroup);
 `random`; `hash`; `hex`, `base64`, `binary`, `json`; `runtime`; `ffi`.
 Each package's `_test.aj` files are its tests. Not in: dates and
-calendars, regular expressions, TLS, HTTP, compression and logging,
+calendars, TLS, HTTP, compression and logging,
 which are meant to be packages, as Rust does it.
 
 ### 8.3 Dependencies

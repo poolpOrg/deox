@@ -86,3 +86,42 @@ fn at(s: string, sub: string) -> int {
     let big = f"{3.14159:.2f} {255:x} {7:04} {1.5e10:e}"
     assert(big == "3.14 ff 0007 1.500000e+10", f"formatted {big}")
 }
+
+@test fn runes_decode_and_encode() {
+    var it = runes("aé😀\xff!")
+    assert((it.next() or ' ') == 'a' && (it.next() or ' ') == 'é' && (it.next() or ' ') == rune(0x1F600), "decoded runes")
+    assert((it.next() or ' ') == rune(0xFFFD) && (it.next() or ' ') == '!', "invalid byte becomes U+FFFD")
+    assert(rune_count("aé😀") == 3 && rune_len('😀') == 4 && rune_len('é') == 2 && rune_len('a') == 1, "counts and lengths")
+    var rs = List[rune]()
+    rs.push('o')
+    rs.push('k')
+    assert(from_runes(rs) == "ok", "from_runes")
+    assert(reverse("abé") == "éba", "reverse by rune")
+    assert(u32('A') == 65 && rune(66) == 'B' && int('é') == 233, "rune conversions")
+}
+
+@test fn rune_classes() {
+    assert(is_space(' ') && is_space('\n') && !is_space('x'), "space")
+    assert(is_digit('7') && !is_digit('x'), "digit")
+    assert(is_upper('Q') && is_upper('É') && !is_upper('q'), "upper")
+    assert(is_lower('q') && is_lower('é') && !is_lower('Q'), "lower")
+    assert(is_alpha('é') && is_alnum('9') && !is_alnum('-') && is_punct('-'), "alpha, alnum, punct")
+    assert(rune_upper('é') == 'É' && rune_lower('É') == 'é' && rune_upper('1') == '1', "case maps")
+}
+
+@test fn trims_lines_counts_pads() {
+    assert(trim("xxhixx", "x") == "hi" && trim_left("xxhi", "x") == "hi" && trim_right("hixx", "x") == "hi", "trim by cutset")
+    assert(trim_prefix("prefix-body", "prefix-") == "body" && trim_suffix("body.txt", ".txt") == "body" && trim_prefix("a", "b") == "a", "prefix and suffix")
+    let ls = lines("one\r\ntwo\nthree\n")
+    assert(ls.len() == 3 && (ls.get(0) or "") == "one" && (ls.get(2) or "") == "three", "lines")
+    assert(count("banana", "an") == 2 && count("aaa", "aa") == 1 && count("x", "") == 0, "count")
+    let parts = split_n("a,b,c,d", ",", 2)
+    assert(parts.len() == 2 && (parts.get(1) or "") == "b,c,d", "split_n")
+    assert(pad_left("é", 3, "-") == "--é" && pad_right("ab", 4, ".") == "ab..", "padding by runes")
+}
+
+@test fn bytes_round_trip() {
+    let b = to_bytes("ab") + to_bytes("c")
+    assert(b.len() == 3 && b[1] == 98 && from_bytes(b) == "abc", "bytes concat and back")
+    assert(to_bytes("a") < to_bytes("b") && to_bytes("x") == to_bytes("x"), "bytes compare")
+}

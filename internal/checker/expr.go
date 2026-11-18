@@ -1228,7 +1228,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		c.errorf(e.At, "a conversion takes exactly one argument")
 		return c.invalidOp(e.At)
 	}
-	if !types.IsNumeric(t) {
+	if !types.IsNumeric(t) && !isRuneType(t) {
 		c.errorf(e.At, "cannot convert to %s; only numeric conversions are written as %s(x)", t, t)
 		for _, a := range e.Args {
 			c.expr(a.Value, nil)
@@ -1253,11 +1253,20 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		if !types.Representable(x.typ.(*types.Basic), t) {
 			c.errorf(x.pos, "%s constant cannot be converted to %s", x.typ, t)
 		}
-	case !types.IsNumeric(x.typ):
+	case !types.IsNumeric(x.typ) && !isRuneType(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s", x.typ, t)
+	case isRuneType(x.typ) && !types.IsInteger(t) && !isRuneType(t), isRuneType(t) && !types.IsInteger(x.typ) && !isRuneType(x.typ):
+		c.errorf(x.pos, "cannot convert %s to %s; a rune converts to and from an integer", x.typ, t)
 	}
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
 	return &operand{mode: value, typ: t, pos: e.At}
+}
+
+// isRuneType reports whether t is rune: a 32-bit code point that
+// converts to and from the integer types.
+func isRuneType(t types.Type) bool {
+	b, ok := types.Underlying(t).(*types.Basic)
+	return ok && b.Kind == types.Rune
 }
 
 // hasDefault reports whether T() is meaningful.
