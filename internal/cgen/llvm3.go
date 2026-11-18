@@ -866,3 +866,72 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 	l.emit("call void @ajb_%s(ptr %s, ptr %s)", name, place, env)
 	return llVal{t: types.Unit, v: "undef"}
 }
+
+// ---------------------------------------------------------------------------
+// for over a map or a set: every used slot of the table
+
+// forTable loops over the entries of a Map (or of the map inside a Set),
+// binding the (key, value) pair, or the key, as a borrow. An entry is
+// laid out as the C struct { key; val }, which is the layout of the
+// tuple (K, V) with a unit value taking a byte as C's empty struct does.
+func (l *llGen) forTable(s *ast.ForStmt, ii *checker.IterInfo, elem types.Type) {
+	base := l.exprBase(s.Iter)
+	mt := l.typeOf(s.Iter)
+	var k, v types.Type
+	if ii.Kind == checker.IterSet {
+		base, _ = l.fieldPtr(mt, base, "m")
+		k, v = elem, types.Typ[types.U8]
+	} else {
+		tt := types.Underlying(elem).(*types.Tuple)
+		k, v = tt.Elems[0], tt.Elems[1]
+		if isUnit(v) {
+			v = types.Typ[types.U8]
+		}
+	}
+	entT := &types.Tuple{Elems: []types.Type{k, v}}
+	el := l.layoutOf(entT)
+	ents := l.tmp()
+	l.emit("%s = load ptr, ptr %s", ents, base)
+	used := l.tmp()
+	l.emit("%s = load ptr, ptr %s", used, l.gep(base, 8))
+	capv := l.tmp()
+	l.emit("%s = load i64, ptr %s", capv, l.gep(base, 24))
+	iv := l.alloca("i64", 8, "i")
+	l.emit("store i64 0, ptr %s", iv)
+	head, test, body, next, done := l.label("fortab"), l.label("tabused"), l.label("tabbody"), l.label("tabnext"), l.label("endfortab")
+	l.emit("br label %%%s", head)
+	l.block(head)
+	cur := l.tmp()
+	l.emit("%s = load i64, ptr %s", cur, iv)
+	c := l.tmp()
+	l.emit("%s = icmp ult i64 %s, %s", c, cur, capv)
+	l.emit("br i1 %s, label %%%s, label %%%s", c, test, done)
+	l.block(test)
+	flagp := l.tmp()
+	l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %s", flagp, used, cur)
+	flag := l.tmp()
+	l.emit("%s = load i8, ptr %s", flag, flagp)
+	on := l.tmp()
+	l.emit("%s = icmp ne i8 %s, 0", on, flag)
+	l.emit("br i1 %s, label %%%s, label %%%s", on, body, next)
+	l.block(body)
+	l.pushScope()
+	at := l.tmp()
+	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", at, el.size, ents, cur)
+	l.bindPattern(s.Pattern, elem, at, false)
+	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label})
+	l.stmts(s.Body.Stmts)
+	l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
+	if !l.fn.term {
+		l.popScope()
+		l.emit("br label %%%s", next)
+	} else {
+		l.fn.scopes = l.fn.scopes[:len(l.fn.scopes)-1]
+	}
+	l.block(next)
+	n := l.tmp()
+	l.emit("%s = add i64 %s, 1", n, cur)
+	l.emit("store i64 %s, ptr %s", n, iv)
+	l.emit("br label %%%s", head)
+	l.block(done)
+}

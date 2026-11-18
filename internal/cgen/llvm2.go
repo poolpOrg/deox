@@ -1754,6 +1754,8 @@ func (l *llGen) forIter(s *ast.ForStmt, ii *checker.IterInfo) {
 		l.emit("store i64 %s, ptr %s", inc, iv)
 		l.emit("br label %%%s", head)
 		l.block(done)
+	case checker.IterMap, checker.IterSet:
+		l.forTable(s, ii, elem)
 	case checker.IterChan:
 		ch := l.expr(s.Iter, nil)
 		l.rtBridge("ajb_rt_chan_recv", "int64_t ajb_rt_chan_recv(void *c, void *out) { return aj_chan_recv(c, out); }", "declare i64 @ajb_rt_chan_recv(ptr, ptr)")

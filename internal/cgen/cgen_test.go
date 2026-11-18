@@ -126,6 +126,10 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:    "iterators.aj",
+			wantOut: "5 16\n5 4\n3\n35\n1a\n2b\n10 7 true false\n6 4 99\n1 9 0\n6 11 30\n",
+		},
+		{
 			file:    "spawnmethod.aj",
 			wantOut: "alpha 1 beta 2\n7 3\n",
 		},
@@ -476,6 +480,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/errdefer.aj", must: true},
 		{file: "../checker/testdata/ok/corners.aj", must: true},
 		{file: "../checker/testdata/ok/spawnmethod.aj", must: true},
+		{file: "../checker/testdata/ok/iterators.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},

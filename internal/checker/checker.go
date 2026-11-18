@@ -64,6 +64,7 @@ type Checker struct {
 	resultType      *types.Named // prelude Result
 	optionType      *types.Named // prelude Option
 	listType        *types.Named // prelude List
+	mapType         *types.Named // prelude Map
 	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface
 }
@@ -570,6 +571,9 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			n.SetUnderlying(&types.Opaque{Name: d.Name, Shareable: n.Attrs["shareable"], Copyable: n.Attrs["copyable"]})
 			if p.Name == "prelude" && d.Name == "List" {
 				c.listType = n
+			}
+			if p.Name == "prelude" && d.Name == "Map" {
+				c.mapType = n
 			}
 			return
 		}

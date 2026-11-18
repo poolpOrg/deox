@@ -1561,6 +1561,28 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 	}
 	pass(false)
+	if generic {
+		// A closure's parameter types may name an associated type of a
+		// parameter the other arguments bound, such as I.Item: resolve
+		// them on the concrete type before typing the closure.
+		for _, tp := range sig.TypeParams {
+			if b, ok := binds[tp]; ok {
+				if _, isTP := b.(*types.TypeParam); !isTP {
+					for _, iface := range tp.InterfaceBounds() {
+						c.implements(b, iface)
+					}
+					// where I.Item == T binds T from the concrete type.
+					if bn, ok := b.(*types.Named); ok {
+						for name, want := range tp.Assoc {
+							if v := types.AssocOf(bn, name); v != nil {
+								types.Unify(want, v, binds)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 	pass(true)
 	if generic {
 		for _, tp := range sig.TypeParams {

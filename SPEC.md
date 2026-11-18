@@ -831,8 +831,12 @@ manifest.
 
 Implementation status: the library is small and written in aljunalang
 where it can be, with `@builtin` bodies in the C runtime where it must
-be. What is in: `prelude` (Option, Result, Error, List, Map, Set,
-Deque, strbuf, print, eprint, assert, panic); `io` (Error, the Reader
+be. What is in: `prelude` (Option, Result, Error, List with
+binary_search, insert_sorted and dedup, Map, Set, Deque, Heap, strbuf,
+the Iterator interface with range, into_iter and the adapters map,
+filter, take, enumerate, zip, fold, count, collect, any and all, print,
+eprint, assert, panic; a for loop also walks a map's pairs and a set's
+members); `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_all, copy); `os`
 (files, streaming reads, the standard streams, the file system: stat,
 list_dir, mkdir_all, remove_all, rename, cwd, temp_dir; args, env,

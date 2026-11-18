@@ -754,15 +754,27 @@ func (c *ConstValue) String() string { return fmt.Sprint(c.Val) }
 // `next`-style method results. It is resolved by the checker, which
 // records bindings here.
 func AssocOf(n *Named, name string) Type {
+	// An instantiation has its own: Mapped[RangeIter, int] and
+	// Mapped[RangeIter, string] yield different items. Instances are
+	// canonical (Instantiate), so the record is found again.
+	if n.assoc != nil {
+		if t, ok := n.assoc[name]; ok {
+			return t
+		}
+	}
 	if n.Origin().assoc == nil {
 		return nil
 	}
 	return n.Origin().assoc[name]
 }
 
-// SetAssoc records a concrete associated type on a named type.
+// SetAssoc records a concrete associated type on a named type, on the
+// instantiation when it is one.
 func (n *Named) SetAssoc(name string, t Type) {
-	o := n.Origin()
+	o := n
+	if len(n.Args) == 0 {
+		o = n.Origin()
+	}
 	if o.assoc == nil {
 		o.assoc = map[string]Type{}
 	}

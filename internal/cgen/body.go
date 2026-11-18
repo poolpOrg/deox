@@ -781,6 +781,29 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.bindPattern(s.Pattern, elem, at, false)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
+	case checker.IterMap, checker.IterSet:
+		// Every used slot of the table; a set is its map's keys.
+		coll := g.genExpr(s.Iter, false)
+		ct := g.tmp("c")
+		g.w("%s %s = %s;", g.cType(g.typeOf(s.Iter)), ct, coll)
+		m := ct
+		if ii.Kind == checker.IterSet {
+			m = ct + ".m"
+		}
+		idx := g.tmp("i")
+		g.w("for (aj_size %s = 0; %s < %s.cap; %s++) {", idx, idx, m, idx)
+		g.fn.indent++
+		g.w("if (!%s.used[%s]) continue;", m, idx)
+		g.pushScope(false, "")
+		if ii.Kind == checker.IterMap {
+			pair := g.tmp("e")
+			g.w("%s %s = { ._0 = %s.ents[%s].key, ._1 = %s.ents[%s].val };", g.cType(elem), pair, m, idx, m, idx)
+			g.bindPattern(s.Pattern, elem, pair, false)
+		} else {
+			g.bindPattern(s.Pattern, elem, fmt.Sprintf("%s.ents[%s].key", m, idx), false)
+		}
+		g.genBlockStmts(s.Body.Stmts)
+		g.popScope()
 	case checker.IterChan:
 		ch := g.genExpr(s.Iter, false)
 		g.w("for (;;) {")

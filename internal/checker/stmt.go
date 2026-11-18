@@ -700,6 +700,14 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 	if c.isList(iter.typ) {
 		return &IterInfo{Kind: IterList, Elem: iter.typ.(*types.Named).Args[0], Borrowed: true}
 	}
+	// A map yields its (key, value) pairs, a set its members, both
+	// borrowed, in no particular order.
+	if n, ok := iter.typ.(*types.Named); ok && c.mapType != nil && n.Origin() == c.mapType && len(n.Args) == 2 {
+		return &IterInfo{Kind: IterMap, Elem: &types.Tuple{Elems: []types.Type{n.Args[0], n.Args[1]}}, Borrowed: true}
+	}
+	if n, ok := iter.typ.(*types.Named); ok && n.Obj.Name() == "Set" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1 {
+		return &IterInfo{Kind: IterSet, Elem: n.Args[0], Borrowed: true}
+	}
 	// The Iterator protocol: a next(inout) -> Option[Item] method.
 	if m := c.lookupMethod(iter.typ, "next"); m != nil {
 		sig := m.sig

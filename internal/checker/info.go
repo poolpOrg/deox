@@ -158,6 +158,8 @@ const (
 	IterList
 	IterChan
 	IterNext // the Iterator protocol
+	IterMap  // (key, value) pairs of a Map, borrowed
+	IterSet  // the members of a Set, borrowed
 )
 
 // IterInfo describes a for loop's iteration.

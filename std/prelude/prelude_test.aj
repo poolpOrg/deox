@@ -95,3 +95,56 @@ struct Keyed {
     while let Some(x) = d.pop_front() { sum += x }
     assert(sum == 499500, "drained in order")
 }
+
+@test fn iterator_adapters() {
+    let squares = collect(map(range(0, 4), fn(x) => x * x))
+    assert(squares.len() == 4 && (squares.get(3) or 0) == 9, "map and collect")
+    assert(count(filter(range(0, 10), fn(x) => x % 3 == 0)) == 4, "filter and count")
+    assert(fold(take(range(1, 100), 3), 0, fn(acc, x) => acc + x) == 6, "take and fold")
+    var pairs = 0
+    for (i, x) in enumerate(range(5, 8)) { pairs += int(i) + x }
+    assert(pairs == 21, "enumerate")
+    var xs = List[string]()
+    xs.push("a")
+    xs.push("b")
+    var joined = ""
+    for (n, s) in zip(range(1, 3), xs.into_iter()) { joined = joined + f"{n}{s}" }
+    assert(joined == "1a2b", "zip over into_iter")
+    assert(any(range(0, 5), fn(x) => x == 4) && !all(range(0, 5), fn(x) => x < 4), "any and all")
+}
+
+@test fn sorted_list_operations() {
+    var xs = List[int]()
+    for x in [3, 1, 3, 2, 1] { xs.push(x) }
+    xs.sort(fn(a, b) => a < b)
+    xs.dedup(fn(a, b) => a == b)
+    assert(xs.len() == 3, "dedup")
+    xs.insert_sorted(0, fn(a, b) => a < b)
+    xs.insert(4, 9)
+    assert((xs.get(0) or -1) == 0 && (xs.get(4) or -1) == 9, "insert")
+    assert((xs.binary_search(3, fn(a, b) => a < b) or 99) == 3, "found")
+    assert((xs.binary_search(7, fn(a, b) => a < b) or 99) == 99, "absent")
+}
+
+@test fn heaps() {
+    var h = heap(fn(a: string, b: string) => a < b)
+    for w in ["pear", "apple", "fig"] { h.push(w.copy()) }
+    assert((h.peek() or "") == "apple" && h.len() == 3, "peek")
+    assert((h.pop() or "") == "apple" && (h.pop() or "") == "fig" && (h.pop() or "") == "pear", "pop in order")
+    assert(h.len() == 0, "empty")
+}
+
+@test fn map_and_set_loops() {
+    var m = Map[int, int]()
+    for i in 0..5 { m.insert(i, i * i) }
+    var keys = 0
+    var vals = 0
+    for (k, v) in m { keys += k; vals += v }
+    assert(keys == 10 && vals == 30, "map pairs")
+    var s = Set[string]()
+    s.insert("x")
+    s.insert("y")
+    var n: size = 0
+    for w in s { n += w.len() }
+    assert(n == 2, "set members")
+}
