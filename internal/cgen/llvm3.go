@@ -632,6 +632,7 @@ func joinComma(parts []string) string {
 type llSlot struct {
 	name string
 	off  int64
+	flag bool // an i8: a drop flag, a defer's or a borrow's
 }
 
 type llReload struct {
@@ -708,6 +709,15 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		l.declare("aj_pad_push", "declare void @aj_pad_push(ptr)")
 		l.declare("aj_pad_pop", "declare void @aj_pad_pop()")
 		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 8\n\tstore ptr %%frame, ptr %%pad.frame\n\tcall void @aj_pad_push(ptr %%frame)\n", name)
+		// The handler reads every flag of the frame, set or not: a
+		// panic before a local is initialised must find its flag clear.
+		var clear strings.Builder
+		for _, s := range fn.slots {
+			if s.flag {
+				fmt.Fprintf(&clear, "\tstore i8 0, ptr %s\n", s.name)
+			}
+		}
+		push = clear.String() + push
 		body = strings.Replace(body, "\t@PUSH@\n", push, 1)
 		body = strings.ReplaceAll(body, "\t@POP@\n", "\tcall void @aj_pad_pop()\n")
 	} else {

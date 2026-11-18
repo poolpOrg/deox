@@ -736,7 +736,7 @@ func (l *llGen) alloca(ty string, align int64, what string) string {
 	// A slot of the frame, which the panic handler can reach.
 	off := roundUp(l.fn.frameSize, align)
 	l.fn.frameSize = off + irTypeSize(ty)
-	l.fn.slots = append(l.fn.slots, llSlot{name: name, off: off})
+	l.fn.slots = append(l.fn.slots, llSlot{name: name, off: off, flag: ty == "i8"})
 	fmt.Fprintf(&l.fn.entry, "\t%s = getelementptr inbounds i8, ptr %%frame, i64 %d\n", name, off)
 	return name
 }
