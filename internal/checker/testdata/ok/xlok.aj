@@ -7,6 +7,9 @@ struct Counter {
 
 fn (c: inout Counter) bump() { c.n += 1 }
 
+// Assigning a counted field through an inout receiver.
+fn (c: inout Counter) rename(s: string) { c.name = s.copy() }
+
 enum Tag {
     Named(name: string)
     Anonymous
@@ -25,6 +28,7 @@ fn main() {
     }
     b.bump()  // fine: the borrow is gone
     a.n = 10  // an assignment through a handle: no live borrow
+    b.rename("count")
     let t = ref mut Tag.Named(name: "first")
     let u = t.copy()
     if let Named(name) = t { print(f"{name} {a.n}") }

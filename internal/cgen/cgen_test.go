@@ -127,6 +127,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "3628800\n5\n(1 4 9 16)\n6765\nerror: car of an empty list\nerror: unbound symbol undefined\n",
 		},
 		{
+			file:    "kv.aj",
+			dir:     "../../examples",
+			wantOut: "16 workers x 50 rounds: 2400 of 2400 answers right, counter 800, keys=801 ops=2402\nexpired key reads as (nil)\nmissing key reads as (nil), bad command reads as ERR unknown command FROB\n",
+		},
+		{
 			file:    "callbacks.aj",
 			dir:     "../../examples",
 			wantOut: "1 3 5 7 9 true -1\n",

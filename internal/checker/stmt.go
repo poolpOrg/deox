@@ -433,7 +433,9 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			} else {
 				c.errorf(s.At, "cannot assign here: the target is immutable")
 			}
-		} else if lhs.borrowed && !lhs.viaRef {
+		} else if lhs.borrowed && !lhs.viaRef && !(lhs.v != nil && lhs.v.IsParam && lhs.v.Mode == ast.Inout) {
+			// A field of an inout parameter is a borrow too, but a mutable
+			// one: assigning to it is what inout is for.
 			c.errorf(s.At, "cannot assign through a shared borrow")
 		}
 		if lhs.v != nil {

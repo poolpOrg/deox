@@ -11,11 +11,14 @@ cleanup, no tracing garbage collector.
   its own client: a task per connection, a hit counter kept by an actor
   task behind channels), `ffi.aj` (libc and libm through the C FFI),
   `callbacks.aj` (`qsort` calling back into a comparator written here),
-  and `lisp.aj` (a small Lisp interpreter: recursive values, shared
-  environments, closures, and the cycles they make).
+  `lisp.aj` (a small Lisp interpreter: recursive values, shared
+  environments, closures, and the cycles they make), and `kv.aj` (a
+  key-value server with a line protocol over persistent connections,
+  an owner task for the map, a sweeper on a timer, and a load test of a
+  thousand connections in the same program).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
-  `build`, `test`.
+  `build`, `test`, `get`, `fmt`.
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
   the front end, in Go.
 - `internal/types`, `internal/checker` — semantic types and the type and

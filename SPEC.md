@@ -1017,9 +1017,13 @@ signatures and C-layout types at the boundary.
 
 ## 11. Open questions
 
-Every inner-workings question raised so far is settled. Three real
-programs, the word counter, the HTTP server, and the Lisp interpreter in
-`examples/`, have been written against the implementation. The server
+Every inner-workings question raised so far is settled. Four real
+programs, the word counter, the HTTP server, the Lisp interpreter and
+the key-value server in `examples/`, have been written against the
+implementation. The key-value server, an owner task for a map answering
+over channels and a thousand connection tasks, found one checker gap
+(a counted field of an inout parameter could not be assigned, only
+op-assigned) and nothing else. The server
 needed three string functions and found a temporary leaked past a `?`
 that succeeded. The interpreter found two syntax frictions, now removed
 (`return` as an expression in a match arm, and `else` at the start of a
@@ -1028,10 +1032,8 @@ against the other branch's type), a layout bug (a box defined before the
 type it holds by value was complete), and one memory-safety bug: the
 generator took ownership of a borrowed `Option` matched or unwrapped
 with `or`, dropping what the list still owned. Expressions that are
-borrows are now recorded by the checker for the generator. Two things
-remain:
-
-1. **Syntax**, drafted in SYNTAX.md with its own open list.
-2. **Flagged for revisiting once there is code to judge against:** methods
-   on foreign types (§3.1), one module version per build (§8.3), the 256 KiB
-   stack default on OpenBSD (§6.1).
+borrows are now recorded by the checker for the generator. What
+remains is flagged for revisiting once there is code to judge against:
+methods on foreign types (§3.1), one module version per build (§8.3),
+the 256 KiB stack default on OpenBSD (§6.1), and separate compilation
+of packages, which the build cache stands in for (§8.1).
