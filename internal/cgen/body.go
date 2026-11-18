@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
@@ -1580,6 +1581,10 @@ func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
 			g.w("aj_sb_push_rune(&%s, %s);", sb, val)
 		case u.IsFloat():
 			g.w("aj_sb_push_f64(&%s, (aj_f64)%s);", sb, val)
+		case u.Kind == types.U128:
+			g.w("aj_sb_push_u128(&%s, %s);", sb, val)
+		case u.Kind == types.I128:
+			g.w("aj_sb_push_i128(&%s, %s);", sb, val)
 		case u.IsUnsigned():
 			g.w("aj_sb_push_uint(&%s, (aj_uint)%s);", sb, val)
 		default:
@@ -1934,12 +1939,27 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		if bt, ok := g.info.Types[ci.Args[0]].(*types.Basic); ok && bt.IsUntyped() {
 			// A constant the checker found representable: spelled in
 			// the target type directly, so no default type intervenes.
+			// Spelled in C that is a cast, which is also what truncate
+			// means; saturate needs the value in its default type first.
+			if ci.Conv != "" {
+				if bt.Kind == types.UntypedFloat {
+					return g.convExprMode(types.Typ[types.F64], t, g.genExpr(ci.Args[0], false), ci.Conv)
+				}
+				if n, ok := g.constInt(ci.Args[0]); ok {
+					return g.convExprMode(types.Typ[types.Int], t, intLit(n), ci.Conv)
+				}
+				if lit, ok := g.untypedConst(ci.Args[0], t); ok {
+					// Beyond int's range: the literal itself fits the
+					// target or the checker would have refused it.
+					return fmt.Sprintf("((%s)(%s))", g.cType(t), lit)
+				}
+			}
 			if lit, ok := g.untypedConst(ci.Args[0], t); ok {
 				return lit
 			}
 		}
 		v := g.genExpr(ci.Args[0], false)
-		return g.convExpr(g.typeOf(ci.Args[0]), t, v)
+		return g.convExprMode(g.typeOf(ci.Args[0]), t, v, ci.Conv)
 	case checker.CallDefault:
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)
@@ -2854,6 +2874,47 @@ func intLimits(b *types.Basic) (bits int, signed bool, ok bool) {
 // narrowing traps when the value does not fit, and a float to an
 // integer traps on NaN or a value out of range. Floats never trap.
 func (g *Gen) convExpr(from, to types.Type, v string) string {
+	return g.convExprMode(from, to, v, "")
+}
+
+// constInt is smallLiteral with a leading minus allowed.
+func (g *Gen) constInt(e ast.Expr) (int64, bool) {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return g.constInt(x.X)
+	case *ast.UnaryExpr:
+		if x.Op == token.SUB {
+			if n, ok := g.constInt(x.X); ok && n != math.MinInt64 {
+				return -n, true
+			}
+			return 0, false
+		}
+	}
+	return g.smallLiteral(e)
+}
+
+// intLit spells an int constant in C.
+func intLit(n int64) string {
+	if n == math.MinInt64 {
+		return "((aj_int)(-9223372036854775807LL - 1))"
+	}
+	return fmt.Sprintf("((aj_int)%dLL)", n)
+}
+
+// intBounds spells the minimum and maximum of an integer kind as C
+// expressions, in 128-bit arithmetic so that every width is covered.
+func intBounds(bits int, signed bool) (lo, hi string) {
+	if signed {
+		hi = fmt.Sprintf("((__int128)(~(unsigned __int128)0 >> %d))", 129-bits)
+		return "(-" + hi + " - 1)", hi
+	}
+	return "0", fmt.Sprintf("(~(unsigned __int128)0 >> %d)", 128-bits)
+}
+
+// convExprMode converts v from one numeric type to another. mode "" is
+// the trapping conversion, "truncate" keeps the low bits, "saturate"
+// clamps to the target's range (SPEC §4.4).
+func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	ct := g.cType(to)
 	fb, ok1 := types.Underlying(from).(*types.Basic)
 	tb, ok2 := types.Underlying(to).(*types.Basic)
@@ -2863,6 +2924,15 @@ func (g *Gen) convExpr(from, to types.Type, v string) string {
 	tbits, tsigned, tInt := intLimits(tb)
 	if !tInt {
 		return fmt.Sprintf("((%s)(%s))", ct, v) // to a float
+	}
+	if mode == "truncate" {
+		// C's conversion to an unsigned type is reduction modulo 2^n;
+		// to a signed one it is implementation-defined, and every
+		// compiler the backend supports defines it the same way.
+		return fmt.Sprintf("((%s)(%s))", ct, v)
+	}
+	if mode == "saturate" {
+		return g.saturate(fb, tb, ct, v)
 	}
 	msg := g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
 	if fb.IsFloat() {
@@ -2904,6 +2974,48 @@ func (g *Gen) convExpr(from, to types.Type, v string) string {
 		}
 	}
 	return fmt.Sprintf("({ %s v_ = (%s); if (%s) aj_panic(%s); (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), msg, ct)
+}
+
+// saturate is the clamping conversion: a float source maps NaN to zero
+// and either infinity to the nearest bound; an integer source clamps.
+func (g *Gen) saturate(fb, tb *types.Basic, ct, v string) string {
+	tbits, tsigned, _ := intLimits(tb)
+	lo, hi := intBounds(tbits, tsigned)
+	if fb.IsFloat() {
+		var flo, fhi string
+		if tsigned {
+			flo, fhi = "-"+pow2(tbits-1), pow2(tbits-1)
+		} else {
+			flo, fhi = "0.0", pow2(tbits)
+		}
+		return fmt.Sprintf("({ aj_f64 v_ = (aj_f64)(%s); v_ != v_ ? (%s)0 : v_ <= %s ? (%s)%s : v_ >= %s ? (%s)%s : (%s)v_; })", v, ct, flo, ct, lo, fhi, ct, hi, ct)
+	}
+	fbits, fsigned, _ := intLimits(fb)
+	fits := (tsigned && fsigned && fbits <= tbits) || (tsigned && !fsigned && fbits < tbits) || (!tsigned && !fsigned && fbits <= tbits)
+	if fits {
+		return fmt.Sprintf("((%s)(%s))", ct, v)
+	}
+	var low, high string
+	if fsigned {
+		low = fmt.Sprintf("(__int128)v_ < %s", lo)
+	}
+	switch {
+	case !fsigned:
+		// Never below; above when the value exceeds the maximum.
+		high = fmt.Sprintf("(unsigned __int128)v_ > (unsigned __int128)%s", hi)
+	case tsigned || fbits > tbits:
+		// A signed source checked against a signed target, or against
+		// a narrower unsigned one after the sign test.
+		high = fmt.Sprintf("(__int128)v_ > (__int128)%s", hi)
+	}
+	r := fmt.Sprintf("(%s)v_", ct)
+	if high != "" {
+		r = fmt.Sprintf("%s ? (%s)%s : %s", high, ct, hi, r)
+	}
+	if low != "" {
+		r = fmt.Sprintf("%s ? (%s)%s : %s", low, ct, lo, r)
+	}
+	return fmt.Sprintf("({ %s v_ = (%s); %s; })", g.cType(fb), v, r)
 }
 
 // pow2 is 2^n as a C double literal.

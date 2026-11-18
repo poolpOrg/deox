@@ -460,8 +460,9 @@ fallback  or
 - `or` is lowest and right-associative, so `a or b or c` tries each in
   turn.
 - Numeric conversions are calls: `i32(x)` widens or traps on narrowing
-  (SPEC §4.4); `i8.truncate(x)` chops bits; `f64(x)` and `int(x)` cross
-  between integers and floats under the rules of §4.4.
+  (SPEC §4.4); `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
+  and takes a float too; `f64(x)` and `int(x)` cross between integers
+  and floats under the rules of §4.4.
 
 ## 15. Closures
 

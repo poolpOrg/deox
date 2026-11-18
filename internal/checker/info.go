@@ -115,6 +115,7 @@ type CallInfo struct {
 	Builtin  string
 	Variant  *VariantInfo
 	ConvType types.Type
+	Conv     string // "truncate" or "saturate" for T.truncate(x) and T.saturate(x); "" traps
 }
 
 // VariantInfo is a resolved enum variant for a given instance.

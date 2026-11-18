@@ -489,11 +489,15 @@ language pleasant to write.
 - Float to integer traps on NaN or out of range; a saturating variant
   exists.
 
-Implementation status: in, for the trapping forms. A conversion to an
-integer type checks the value against the target's range in 128-bit
+Implementation status: in. `T(x)` is the trapping conversion: to an
+integer type it checks the value against the target's range in 128-bit
 arithmetic, or against the open upper bound for a float source, and a
 constant is spelled in the target type after the checker has found it
-representable. The truncating and saturating forms have no syntax yet.
+representable. `T.truncate(x)` keeps the low bits of an integer
+source; it refuses a float, which has no bits to keep. `T.saturate(x)`
+clamps a number to `T`'s range; for a float source NaN becomes zero and
+the infinities the bounds. Both exist for every integer `T` and nothing
+else, and both are plain C once the checker has sized them.
 
 ### 4.5 Byte order
 

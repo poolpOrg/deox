@@ -102,6 +102,7 @@ const (
 	variant
 	funcref
 	builtinfn
+	convfn // T.truncate or T.saturate, a conversion awaiting its argument
 )
 
 // operand is the result of checking an expression: a type plus the
@@ -125,6 +126,7 @@ type operand struct {
 	expr ast.Expr // the expression this operand came from
 
 	// Non-value operands.
+	conv     string // for convfn: "truncate" or "saturate"
 	pkg      *pkg
 	enum     *types.Named
 	variant  *types.Variant
@@ -338,6 +340,8 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 		c.errorf(op.pos, "%s is a function; call it, or declare the parameter with a fn type to pass it", op.fn.Name())
 	case builtinfn:
 		c.errorf(op.pos, "%s is a method; call it", op.builtin)
+	case convfn:
+		c.errorf(op.pos, "%s.%s is a conversion; call it", op.typ, op.conv)
 	}
 }
 
@@ -896,6 +900,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				return op
 			}
 		}
+		if e.Sel == "truncate" || e.Sel == "saturate" {
+			// The non-trapping narrowing conversions (SPEC §4.4).
+			if !types.IsInteger(x.typ) {
+				c.errorf(e.At, "%s.%s: only integer types have a %s conversion", x.typ, e.Sel, e.Sel)
+				return c.invalidOp(e.At)
+			}
+			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
+		}
 		c.errorf(e.At, "%s.%s: %s is not an enum", x.typ, e.Sel, x.typ)
 		return c.invalidOp(e.At)
 	case value:
@@ -1158,7 +1170,7 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 			c.expr(a.Value, nil)
 		}
 		return callee
-	case typexpr:
+	case typexpr, convfn:
 		return c.conversion(callee, e, want)
 	case variant:
 		return c.variantValue(callee, e, want)
@@ -1179,10 +1191,10 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	return c.invalidOp(e.At)
 }
 
-// conversion handles T(x) and T().
+// conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
 	t := callee.typ
-	if len(e.Args) == 0 {
+	if len(e.Args) == 0 && callee.conv == "" {
 		// Default value.
 		if n, ok := t.(*types.Named); ok && len(n.TypeParams) > 0 && len(n.Args) == 0 {
 			// Infer the instantiation from the expected type.
@@ -1215,14 +1227,24 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	if x.mode == invalid {
 		return x
 	}
-	if x.isUntyped() {
+	switch {
+	case callee.conv == "truncate":
+		// Chops bits: an integer source only; a float has no bits to keep.
+		if !types.IsInteger(x.typ) && !(x.isUntyped() && x.typ.(*types.Basic).Kind == types.UntypedInt) {
+			c.errorf(x.pos, "%s.truncate takes an integer, not %s; use %s.saturate or %s for a float", t, x.typ, t, t)
+		}
+	case callee.conv == "saturate":
+		if !types.IsNumeric(x.typ) {
+			c.errorf(x.pos, "%s.saturate takes a number, not %s", t, x.typ)
+		}
+	case x.isUntyped():
 		if !types.Representable(x.typ.(*types.Basic), t) {
 			c.errorf(x.pos, "%s constant cannot be converted to %s", x.typ, t)
 		}
-	} else if !types.IsNumeric(x.typ) {
+	case !types.IsNumeric(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s", x.typ, t)
 	}
-	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}}
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
 	return &operand{mode: value, typ: t, pos: e.At}
 }
 

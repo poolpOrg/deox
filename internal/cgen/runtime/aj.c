@@ -163,6 +163,25 @@ void aj_sb_push_int(aj_sb *sb, aj_int v) {
 	aj_sb_push_uint(sb, (aj_uint)v);
 }
 
+void aj_sb_push_u128(aj_sb *sb, aj_u128 v) {
+	char tmp[40];
+	int i = sizeof tmp;
+	do {
+		tmp[--i] = (char)('0' + (int)(v % 10));
+		v /= 10;
+	} while (v != 0);
+	aj_sb_push_bytes(sb, tmp + i, (aj_size)(sizeof tmp - (aj_size)i));
+}
+
+void aj_sb_push_i128(aj_sb *sb, aj_i128 v) {
+	if (v < 0) {
+		aj_sb_push_bytes(sb, "-", 1);
+		aj_sb_push_u128(sb, (aj_u128)0 - (aj_u128)v);
+		return;
+	}
+	aj_sb_push_u128(sb, (aj_u128)v);
+}
+
 void aj_sb_push_f64(aj_sb *sb, aj_f64 v) {
 	char tmp[64];
 	int n = snprintf(tmp, sizeof tmp, "%g", v);

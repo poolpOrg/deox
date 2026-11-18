@@ -414,6 +414,8 @@ void aj_sb_push_bytes(aj_sb *sb, const char *data, aj_size len);
 static inline void aj_sb_push_str(aj_sb *sb, aj_string s) { aj_sb_push_bytes(sb, aj_str_data(s), s.len); }
 static inline void aj_sb_push_cstr(aj_sb *sb, const char *s) { aj_sb_push_bytes(sb, s, strlen(s)); }
 void aj_sb_push_int(aj_sb *sb, aj_int v);
+void aj_sb_push_u128(aj_sb *sb, aj_u128 v);
+void aj_sb_push_i128(aj_sb *sb, aj_i128 v);
 void aj_sb_push_uint(aj_sb *sb, aj_uint v);
 void aj_sb_push_f64(aj_sb *sb, aj_f64 v);
 void aj_sb_push_bool(aj_sb *sb, aj_bool v);
