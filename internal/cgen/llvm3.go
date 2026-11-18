@@ -631,6 +631,7 @@ type llDerived struct {
 	name string // a pointer computed from base
 	base string
 	off  int64
+	load bool // loaded from base+off rather than being that address
 }
 
 const llPadSize = 24
@@ -725,6 +726,15 @@ func (l *llGen) emitHandler(fn *llFn, name string) {
 		fmt.Fprintf(&h.entry, "\t%s = load ptr, ptr %s\n", r.name, r.slot)
 	}
 	for _, d := range fn.derived {
+		if d.load {
+			at := d.base
+			if d.off != 0 {
+				at = d.name + ".at"
+				fmt.Fprintf(&h.entry, "\t%s = getelementptr inbounds i8, ptr %s, i64 %d\n", at, d.base, d.off)
+			}
+			fmt.Fprintf(&h.entry, "\t%s = load ptr, ptr %s\n", d.name, at)
+			continue
+		}
 		fmt.Fprintf(&h.entry, "\t%s = getelementptr inbounds i8, ptr %s, i64 %d\n", d.name, d.base, d.off)
 	}
 	l.block("start")

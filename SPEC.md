@@ -278,7 +278,9 @@ capture by move or explicit copy. The callee's parameter mode decides; there
 is no escaping annotation on the closure itself.
 
 A closure may be called more than once, so inside its body its captures
-are borrows and cannot be moved out; copy them. The one exception is a
+are borrows and cannot be moved out; copy them. A capture by borrow is
+the variable itself: an assignment to it inside the closure is seen
+outside, where a closure that captured by move writes its own copy. The one exception is a
 spawned closure, which runs exactly once and may consume what it captured.
 `spawn f(args)` likewise passes every non-trivial argument by own: the task
 may outlive the caller's frame, so it cannot borrow from it.
@@ -832,7 +834,9 @@ manifest.
 Implementation status: the library is small and written in aljunalang
 where it can be, with `@builtin` bodies in the C runtime where it must
 be. What is in: `prelude` (Option, Result, Error, List with
-binary_search, insert_sorted and dedup, Map, Set, Deque, Heap, strbuf,
+binary_search, insert_sorted and dedup, Map, Set, Deque, Heap,
+OrderedMap (an AVL tree over index-linked nodes: insert, get, remove,
+first, last, each and each_range in key order), strbuf,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's

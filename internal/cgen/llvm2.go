@@ -966,11 +966,15 @@ func (l *llGen) captures(vars []*types.Var) ([]llCapture, []types.Type) {
 
 // fillEnv copies the captures into an environment; move says the
 // sources give their values up.
-func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool) {
+func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, byRef bool) {
 	for i := range caps {
 		caps[i].off = lo.fields[i].off
 		c := caps[i]
 		dst := l.gep(env, c.off)
+		if byRef {
+			l.emit("store ptr %s, ptr %s", c.src.ptr, dst)
+			continue
+		}
 		if l.isScalar(c.t) {
 			l.store(c.t, dst, l.load(c.t, c.src.ptr))
 		} else {
@@ -999,6 +1003,13 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	irBody := fmt.Sprintf("ajc_ll%d", n)
 	l.lastClosureBody = irBody
 	caps, typs := l.captures(ci.Captures)
+	if !ci.Escapes {
+		// A closure the callee cannot keep captures by borrow: the
+		// environment points at the variables (SPEC §2.9).
+		for i, t := range typs {
+			typs[i] = &types.Ptr{Elem: t}
+		}
+	}
 	lo := l.envLayout(envName, typs)
 	var env string
 	if ci.Escapes {
@@ -1008,7 +1019,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	} else {
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
-	l.fillEnv(env, lo, caps, ci.Escapes)
+	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes)
 	dropName := "null"
 	if ci.Escapes {
 		dropName = envName + "_drop"
@@ -1027,7 +1038,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		dropName = "@" + dropName
 	}
 	// The C thunk and the IR body.
-	l.emitClosureBody(irBody, sig, lit, caps, lo, false, nil)
+	l.emitClosureBody(irBody, sig, lit, caps, lo, false, !ci.Escapes, nil)
 	l.emitCThunk(cThunk, irBody, sig)
 	l.declare(cThunk, fmt.Sprintf("declare void @%s()", cThunk))
 	p := l.allocaFor(sig, "closure")
@@ -1090,7 +1101,7 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
 
 // emitClosureBody emits the IR function of a closure or task body. For
 // a task the captures are owned and the environment is freed at the end.
-func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.FuncLit, caps []llCapture, lo *llLayout, task bool, spawnCall func()) {
+func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.FuncLit, caps []llCapture, lo *llLayout, task bool, byRef bool, spawnCall func()) {
 	outer := l.fn
 	fn := l.newFn(outer.inst, nil)
 	if sig != nil {
@@ -1135,9 +1146,17 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	}
 	// Captures: borrowed in a closure, owned in a task.
 	for _, cp := range caps {
-		lv := &llVar{t: cp.t, ptr: l.gep("%env", cp.off)}
-		if lv.ptr != "%env" {
-			l.fn.derived = append(l.fn.derived, llDerived{name: lv.ptr, base: "%env", off: cp.off})
+		var lv *llVar
+		if byRef {
+			p := l.tmp()
+			l.emit("%s = load ptr, ptr %s", p, l.gep("%env", cp.off))
+			lv = &llVar{t: cp.t, ptr: p}
+			l.fn.derived = append(l.fn.derived, llDerived{name: p, base: "%env", off: cp.off, load: true})
+		} else {
+			lv = &llVar{t: cp.t, ptr: l.gep("%env", cp.off)}
+			if lv.ptr != "%env" {
+				l.fn.derived = append(l.fn.derived, llDerived{name: lv.ptr, base: "%env", off: cp.off})
+			}
 		}
 		if task && !cp.v.Borrowed && !isTrivial(cp.t) {
 			lv.owned = true
@@ -1238,13 +1257,13 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 		lo := l.envLayout(envName, typs)
 		env = l.tmp()
 		l.emit("%s = call ptr @malloc(i64 %d)", env, lo.size)
-		l.fillEnv(env, lo, caps, true)
+		l.fillEnv(env, lo, caps, true, false)
 		for i, c := range caps {
 			if fn := l.g.shareFn(c.t); fn != "" && !c.v.Borrowed {
 				l.emit("call void @%s(ptr %s)", l.shareBridge(c.t, fn), l.gep(env, lo.fields[i].off))
 			}
 		}
-		l.emitClosureBody(irBody, nil, call, caps, lo, true, nil)
+		l.emitClosureBody(irBody, nil, call, caps, lo, true, false, nil)
 	case *ast.CallExpr:
 		info := l.g.info.Calls[call]
 		if info == nil || (info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0 {
@@ -1286,7 +1305,7 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 				l.emit("call void @%s(ptr %s)", l.shareBridge(typs[i], fn), l.gep(env, lo.fields[i].off))
 			}
 		}
-		l.emitClosureBody(irBody, nil, nil, nil, lo, true, func() {
+		l.emitClosureBody(irBody, nil, nil, nil, lo, true, false, func() {
 			var vals []llVal
 			for i := range typs {
 				at := l.gep("%env", lo.fields[i].off)

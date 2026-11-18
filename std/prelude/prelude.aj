@@ -444,3 +444,309 @@ pub fn (h: Heap[T]) peek() -> borrow Option[T] {
 pub fn (h: Heap[T]) len() -> size {
     return h.items.len()
 }
+
+/// A map whose keys stay sorted: an AVL tree over index-linked nodes
+/// in a list, so no handles and no pointers. Lookups, inserts and
+/// removals are logarithmic; each() walks the pairs in key order.
+pub struct OrderedMap[K: ordered, V] {
+    nodes: List[TreeNode[K, V]]
+    root: size
+    dead: size
+}
+
+/// A node: its value in a one-element list, so get() can lend it and
+/// remove() can take it; children and height for balancing.
+pub struct TreeNode[K: ordered, V] {
+    key: K
+    vals: List[V]
+    left: size
+    right: size
+    height: int
+}
+
+/// The index of no node.
+let tree_nil: size = 18446744073709551615
+
+pub fn ordered_map[K: ordered, V]() -> OrderedMap[K, V] {
+    return OrderedMap[K, V]{ nodes: List[TreeNode[K, V]](), root: tree_nil, dead: tree_nil }
+}
+
+pub fn (m: OrderedMap[K, V]) len() -> size {
+    return m.nodes.len()
+}
+
+pub fn (m: inout OrderedMap[K, V]) clear() {
+    m.nodes.clear()
+    m.root = tree_nil
+}
+
+fn (m: OrderedMap[K, V]) find(k: K) -> size {
+    var n = m.root
+    while n != tree_nil {
+        let node = m.nodes.get(n) or panic("ordered map: index")
+        if k < node.key { n = node.left }
+        else if node.key < k { n = node.right }
+        else { return n }
+    }
+    return tree_nil
+}
+
+pub fn (m: OrderedMap[K, V]) get(k: K) -> borrow Option[V] {
+    let n = m.find(k)
+    if n == tree_nil { return None }
+    let node = m.nodes.get(n) or panic("ordered map: index")
+    return node.vals.get(0)
+}
+
+pub fn (m: OrderedMap[K, V]) contains(k: K) -> bool {
+    return m.find(k) != tree_nil
+}
+
+fn (m: OrderedMap[K, V]) height_of(n: size) -> int {
+    if n == tree_nil { return 0 }
+    let node = m.nodes.get(n) or panic("ordered map: index")
+    return node.height
+}
+
+fn (m: inout OrderedMap[K, V]) refresh(n: size) {
+    let hl = m.height_of(m.left_of(n))
+    let hr = m.height_of(m.right_of(n))
+    m.nodes[n].height = (if hl > hr { hl } else { hr }) + 1
+}
+
+fn (m: OrderedMap[K, V]) balance_of(n: size) -> int {
+    let node = m.nodes.get(n) or panic("ordered map: index")
+    return m.height_of(node.left) - m.height_of(node.right)
+}
+
+fn (m: OrderedMap[K, V]) left_of(n: size) -> size {
+    let node = m.nodes.get(n) or panic("ordered map: index")
+    return node.left
+}
+
+fn (m: OrderedMap[K, V]) right_of(n: size) -> size {
+    let node = m.nodes.get(n) or panic("ordered map: index")
+    return node.right
+}
+
+fn (m: inout OrderedMap[K, V]) rotate_right(n: size) -> size {
+    let l = m.left_of(n)
+    let lr = m.right_of(l)
+    m.nodes[n].left = lr
+    m.nodes[l].right = n
+    m.refresh(n)
+    m.refresh(l)
+    return l
+}
+
+fn (m: inout OrderedMap[K, V]) rotate_left(n: size) -> size {
+    let r = m.right_of(n)
+    let rl = m.left_of(r)
+    m.nodes[n].right = rl
+    m.nodes[r].left = n
+    m.refresh(n)
+    m.refresh(r)
+    return r
+}
+
+/// Restores the AVL invariant at n after a change below it.
+fn (m: inout OrderedMap[K, V]) rebalance(n: size) -> size {
+    m.refresh(n)
+    let b = m.balance_of(n)
+    if b > 1 {
+        if m.balance_of(m.left_of(n)) < 0 {
+            let nl = m.rotate_left(m.left_of(n))
+            m.nodes[n].left = nl
+        }
+        return m.rotate_right(n)
+    }
+    if b < -1 {
+        if m.balance_of(m.right_of(n)) > 0 {
+            let nr = m.rotate_right(m.right_of(n))
+            m.nodes[n].right = nr
+        }
+        return m.rotate_left(n)
+    }
+    return n
+}
+
+/// Inserts under n, returning the subtree's new root; a present key
+/// takes the new value.
+fn (m: inout OrderedMap[K, V]) insert_at(n: size, k: own K, v: own V) -> size {
+    if n == tree_nil {
+        var vals = List[V]()
+        vals.push(v)
+        m.nodes.push(TreeNode[K, V]{ key: k, vals: vals, left: tree_nil, right: tree_nil, height: 1 })
+        return m.nodes.len() - 1
+    }
+    let goes_left = { let node = m.nodes.get(n) or panic("ordered map: index"); k < node.key }
+    let goes_right = { let node = m.nodes.get(n) or panic("ordered map: index"); node.key < k }
+    if goes_left {
+        let nl = m.insert_at(m.left_of(n), k, v)
+        m.nodes[n].left = nl
+    } else if goes_right {
+        let nr = m.insert_at(m.right_of(n), k, v)
+        m.nodes[n].right = nr
+    } else {
+        m.nodes[n].vals.clear()
+        m.nodes[n].vals.push(v)
+        return n
+    }
+    return m.rebalance(n)
+}
+
+/// Inserts k with v, replacing the value of a key already present.
+pub fn (m: inout OrderedMap[K, V]) insert(k: own K, v: own V) {
+    let r = m.insert_at(m.root, k, v)
+    m.root = r
+}
+
+fn (m: OrderedMap[K, V]) min_of(n: size) -> size {
+    var cur = n
+    while m.left_of(cur) != tree_nil { cur = m.left_of(cur) }
+    return cur
+}
+
+/// Exchanges the keys and values of two nodes, leaving their places in
+/// the tree as they are.
+fn (m: inout OrderedMap[K, V]) swap_payloads(a: size, b: size) {
+    let al = m.left_of(a)
+    let ar = m.right_of(a)
+    let ah = m.height_of(a)
+    let bl = m.left_of(b)
+    let br = m.right_of(b)
+    let bh = m.height_of(b)
+    m.nodes.swap(a, b)
+    m.nodes[a].left = al
+    m.nodes[a].right = ar
+    m.nodes[a].height = ah
+    m.nodes[b].left = bl
+    m.nodes[b].right = br
+    m.nodes[b].height = bh
+}
+
+/// Unlinks the node holding k under n, returning the subtree's new root
+/// and leaving the node's index in m.dead.
+fn (m: inout OrderedMap[K, V]) remove_at(n: size, k: K) -> size {
+    if n == tree_nil { return tree_nil }
+    let goes_left = { let node = m.nodes.get(n) or panic("ordered map: index"); k < node.key }
+    let goes_right = { let node = m.nodes.get(n) or panic("ordered map: index"); node.key < k }
+    if goes_left {
+        let nl = m.remove_at(m.left_of(n), k)
+        m.nodes[n].left = nl
+        return m.rebalance(n)
+    }
+    if goes_right {
+        let nr = m.remove_at(m.right_of(n), k)
+        m.nodes[n].right = nr
+        return m.rebalance(n)
+    }
+    let l = m.left_of(n)
+    let r = m.right_of(n)
+    if l == tree_nil || r == tree_nil {
+        m.dead = n
+        return if l == tree_nil { r } else { l }
+    }
+    // Two children: the successor's payload comes here, and the
+    // successor's node, now holding k, leaves from the right subtree.
+    let s = m.min_of(r)
+    m.swap_payloads(n, s)
+    let nr = m.remove_at(r, k)
+    m.nodes[n].right = nr
+    return m.rebalance(n)
+}
+
+/// Moves the node at index from to index to, keeping the tree linked.
+fn (m: inout OrderedMap[K, V]) relocate(from: size, to: size) {
+    if from == to { return }
+    m.nodes.swap(from, to)
+    if m.root == from {
+        m.root = to
+        return
+    }
+    var n = m.root
+    loop {
+        let l = m.left_of(n)
+        let r = m.right_of(n)
+        if l == from {
+            m.nodes[n].left = to
+            return
+        }
+        if r == from {
+            m.nodes[n].right = to
+            return
+        }
+        let goes_left = {
+            let node = m.nodes.get(n) or panic("ordered map: index")
+            let moved = m.nodes.get(to) or panic("ordered map: index")
+            moved.key < node.key
+        }
+        n = if goes_left { l } else { r }
+    }
+}
+
+/// Removes k, returning its value.
+pub fn (m: inout OrderedMap[K, V]) remove(k: K) -> Option[V] {
+    if m.find(k) == tree_nil { return None }
+    m.dead = tree_nil
+    let r = m.remove_at(m.root, k)
+    m.root = r
+    let d = m.dead
+    let v = m.nodes[d].vals.pop()
+    let last = m.nodes.len() - 1
+    m.relocate(last, d)
+    discard m.nodes.pop()
+    return v
+}
+
+/// The value of the smallest key.
+pub fn (m: OrderedMap[K, V]) first() -> borrow Option[V] {
+    if m.root == tree_nil { return None }
+    let node = m.nodes.get(m.min_of(m.root)) or panic("ordered map: index")
+    return node.vals.get(0)
+}
+
+/// The value of the largest key.
+pub fn (m: OrderedMap[K, V]) last() -> borrow Option[V] {
+    if m.root == tree_nil { return None }
+    var cur = m.root
+    while m.right_of(cur) != tree_nil { cur = m.right_of(cur) }
+    let node = m.nodes.get(cur) or panic("ordered map: index")
+    return node.vals.get(0)
+}
+
+/// Calls f on every pair in key order.
+pub fn (m: OrderedMap[K, V]) each(f: fn(K, V)) {
+    var stack = List[size]()
+    var n = m.root
+    while n != tree_nil || stack.len() > 0 {
+        while n != tree_nil {
+            stack.push(n)
+            n = m.left_of(n)
+        }
+        n = stack.pop() or panic("ordered map: stack")
+        let node = m.nodes.get(n) or panic("ordered map: index")
+        f(node.key, node.vals.get(0) or panic("ordered map: value"))
+        n = node.right
+    }
+}
+
+/// Calls f on every pair whose key is in [lo, hi), in key order.
+pub fn (m: OrderedMap[K, V]) each_range(lo: K, hi: K, f: fn(K, V)) {
+    var stack = List[size]()
+    var n = m.root
+    while n != tree_nil || stack.len() > 0 {
+        while n != tree_nil {
+            stack.push(n)
+            let node = m.nodes.get(n) or panic("ordered map: index")
+            n = if node.key < lo { tree_nil } else { node.left }
+        }
+        n = stack.pop() or panic("ordered map: stack")
+        let node = m.nodes.get(n) or panic("ordered map: index")
+        if !(node.key < lo) {
+            if !(node.key < hi) { return }
+            f(node.key, node.vals.get(0) or panic("ordered map: value"))
+        }
+        n = node.right
+    }
+}

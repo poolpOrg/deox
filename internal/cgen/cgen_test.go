@@ -126,6 +126,10 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:    "orderedmap.aj",
+			wantOut: "10 thirty none true v10 v80\n10 20 25 30 35 50 60 65 70 80 \n25:v25 30:thirty 35:v35 50:v50 60:v60 \nv50 v10 none 8\n20 25 30 35 60 65 70 80 \ntrue true true true\n",
+		},
+		{
 			file:    "iterators.aj",
 			wantOut: "5 16\n5 4\n3\n35\n1a\n2b\n10 7 true false\n6 4 99\n1 9 0\n6 11 30\n",
 		},
@@ -481,6 +485,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/corners.aj", must: true},
 		{file: "../checker/testdata/ok/spawnmethod.aj", must: true},
 		{file: "../checker/testdata/ok/iterators.aj", must: true},
+		{file: "../checker/testdata/ok/orderedmap.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},

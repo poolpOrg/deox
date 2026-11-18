@@ -2792,7 +2792,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		t := g.subst(v.Type)
 		c := cap{v: v, src: src, t: t, name: fmt.Sprintf("c%d", i)}
 		caps = append(caps, c)
-		fmt.Fprintf(&def, " %s %s;", g.cType(t), c.name)
+		if ci.Escapes {
+			fmt.Fprintf(&def, " %s %s;", g.cType(t), c.name)
+		} else {
+			// A closure the callee cannot keep captures by borrow: the
+			// environment points at the variables, so a write inside the
+			// closure is a write to the variable (SPEC §2.9).
+			fmt.Fprintf(&def, " %s *%s;", g.cType(t), c.name)
+		}
 	}
 	if len(caps) == 0 {
 		def.WriteString(" char _;")
@@ -2809,11 +2816,18 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	}
 	for _, c := range caps {
 		src := c.src.name
+		if !ci.Escapes {
+			if !c.src.ptr {
+				src = "&" + src
+			}
+			g.w("%s->%s = %s;", e, c.name, src)
+			continue
+		}
 		if c.src.ptr {
 			src = "(*" + src + ")"
 		}
 		g.w("%s->%s = %s;", e, c.name, src)
-		if ci.Escapes && c.src.owned && !c.v.Borrowed {
+		if c.src.owned && !c.v.Borrowed {
 			g.w("%s = 0;", c.src.live)
 		}
 	}
@@ -2845,6 +2859,20 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	g.pushScope(false, "")
 	g.w("struct %s *env = p;", env)
 	for _, c := range caps {
+		if !ci.Escapes {
+			// Through the pointer, like an inout parameter: declared as
+			// one, typed as the variable so a write drops the old value.
+			cv := g.newLocal(c.v, &types.Ptr{Elem: c.t})
+			if cv.inFrame {
+				g.w("%s = env->%s;", cv.name, c.name)
+			} else {
+				g.w("%s *%s = env->%s;", g.cType(c.t), cv.name, c.name)
+			}
+			cv.typ = c.t
+			cv.owned = false
+			cv.ptr = true
+			continue
+		}
 		cv := g.newLocal(c.v, c.t)
 		cv.owned = false
 		g.declLocal(cv, "env->"+c.name)

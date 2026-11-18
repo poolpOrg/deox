@@ -148,3 +148,35 @@ struct Keyed {
     for w in s { n += w.len() }
     assert(n == 2, "set members")
 }
+
+@test fn ordered_maps() {
+    var m = ordered_map[string, int]()
+    for w in ["pear", "apple", "fig", "kiwi"] { m.insert(w.copy(), int(w.len())) }
+    m.insert("fig", 30)
+    assert(m.len() == 4 && (m.get("fig") or 0) == 30 && !m.contains("plum"), "insert and get")
+    var order = ""
+    m.each(fn(k, v) { order = order + k + " " })
+    assert(order == "apple fig kiwi pear ", "in key order")
+    var mid = ""
+    m.each_range("b", "l", fn(k, v) { mid = mid + k + " " })
+    assert(mid == "fig kiwi ", "range")
+    assert((m.remove("apple") or 0) == 5 && m.len() == 3, "remove")
+    assert((m.first() or 0) == 30 && (m.last() or 0) == 4, "first and last")
+    var big = ordered_map[int, int]()
+    for i in 0..500 { big.insert((i * 7919) % 1000, i) }
+    for i in 0..250 { discard big.remove(i * 2) }
+    var prev = -1
+    var sorted = true
+    big.each(fn(k, v) { if k <= prev { sorted = false }; prev = k })
+    assert(sorted, "still sorted after removals")
+}
+
+@test fn closures_write_their_captures() {
+    var n = 0
+    let bump = fn(k: int) { n += k }
+    bump(2)
+    assert(n == 0, "a stored closure captured its own copy")
+    var m = 0
+    fold(range(0, 4), 0, fn(acc, x) => { m += x; acc })
+    assert(m == 6, "a passed closure writes the variable")
+}
