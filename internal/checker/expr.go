@@ -2351,6 +2351,10 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 		return c.invalidOp(e.At)
 	}
 	inner := n.Args[0]
+	// A fallback that leaves (return, break, continue, panic) moves
+	// only on the path that leaves; what it moved is not moved on the
+	// path that continues with the value.
+	saved := c.snapshot()
 	fb := c.expr(e.Fallback, inner)
 	switch fb.mode {
 	case invalid:
@@ -2359,6 +2363,8 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 		if !isNever(fb.typ) {
 			c.assignTo(fb, inner, "or fallback", fb.pos)
 			c.consume(fb, "use as a fallback")
+		} else {
+			c.restore(saved)
 		}
 	case novalue:
 		c.errorf(fb.pos, "the fallback of or must produce a %s, return, break, continue, or panic", inner)
@@ -2378,6 +2384,9 @@ func (c *Checker) controlExpr(e *ast.ControlExpr) *operand {
 	case token.BREAK, token.CONTINUE:
 		c.checkLoopControl(e.Kind, e.Label, e.At)
 	}
+	// The path ends here, as after the statement forms; a match arm
+	// that is one of these keeps its moves off the other arms.
+	c.fn.terminated = true
 	return &operand{mode: value, typ: types.Typ[types.Never], pos: e.At}
 }
 

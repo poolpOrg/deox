@@ -92,7 +92,7 @@ pub fn (b: inout BufReader[R]) read_line() -> Result[Option[string], Error] {
                     b.pos += i + 1
                     return Ok(Some(line.into_string()))
                 }
-                None => {
+                None    => {
                     line.push(b.buf[b.pos..])
                     b.pos = b.buf.len()
                     any = true

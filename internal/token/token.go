@@ -161,6 +161,11 @@ var keywords map[string]Kind
 func init() {
 	keywords = make(map[string]Kind)
 	for k := keywordBeg + 1; k < keywordEnd; k++ {
+		if k == WITH || k == FROM || k == IN {
+			// Contextual: the parser recognises the word where the
+			// grammar expects it, and it is an identifier elsewhere.
+			continue
+		}
 		keywords[names[k]] = k
 	}
 }

@@ -35,9 +35,12 @@ are spelled. Last updated: 2026-11-16.
   `{expr}` interpolation.
 - Keywords (reserved): `fn let var pub struct enum interface type import
   if else for while loop match return break continue spawn select case
-  default chan with defer errdefer unsafe extern link own inout borrow ref
-  mut weak from discard or in where true false nil`. `close`, `print`, `panic`
-  and the like are ordinary functions, not keywords.
+  default chan defer errdefer unsafe extern link own inout borrow ref
+  mut weak discard or where true false nil`. `with`, `from` and `in` are
+  contextual: keywords where the grammar expects them (`with x = ...`,
+  `-> borrow T from p`, `for x in xs`) and ordinary names elsewhere.
+  `close`, `print`, `panic` and the like are ordinary functions, not
+  keywords.
 
 ## 3. Declarations
 

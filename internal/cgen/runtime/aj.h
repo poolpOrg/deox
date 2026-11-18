@@ -642,7 +642,7 @@ int aj_rt_bind_udp(aj_string addr, int *fd_out);
 int aj_rt_send_to(int fd, aj_string data, aj_string addr);
 int aj_rt_recv_from(int fd, aj_size max, aj_string *out, aj_string *from);
 aj_u64 aj_rt_fnv64(aj_string s);
-int aj_rt_spawn(aj_string cmd, aj_list_raw *args, int *pid, int *in_fd, int *out_fd, int *err_fd);
+int aj_rt_spawn(aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *env, int *pid, int *in_fd, int *out_fd, int *err_fd);
 int aj_rt_wait(int pid, aj_int *status);
 int aj_rt_kill(int pid, int signo);
 void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag);

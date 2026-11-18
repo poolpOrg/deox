@@ -16,9 +16,42 @@ pub struct Output {
 @builtin @shareable
 pub struct Child { }
 
-/// Starts cmd, found on PATH, with args, with a pipe on each standard
-/// stream. The environment is inherited.
-@builtin pub fn start(cmd: string, args: List[string]) -> Result[Child, io.Error]
+/// A command to start: the program, found on PATH, its arguments, the
+/// directory to run it in ("" for the current one), and KEY=VALUE
+/// entries added to the inherited environment, overriding its own.
+pub struct Command {
+    pub cmd: string
+    pub args: List[string]
+    pub dir: string
+    pub env: List[string]
+}
+
+pub fn command(cmd: string, args: own List[string]) -> Command {
+    return Command{ cmd: cmd.copy(), args: args, dir: "", env: List[string]() }
+}
+
+/// Starts the command with a pipe on each standard stream.
+@builtin pub fn (c: Command) start() -> Result[Child, io.Error]
+
+/// Runs the command to completion, with nothing on its standard
+/// input, and captures both outputs.
+pub fn (c: Command) run() -> Result[Output, io.Error] {
+    var child = c.start()?
+    let input = child.stdin()
+    input.close()
+    var out = child.stdout()
+    let errs = chan string(1)
+    spawn drain(child.stderr(), errs.copy())
+    let stdout = io.read_all(&out)?
+    let stderr = <-errs or ""
+    let status = child.wait()?
+    return Ok(Output{ status: status, stdout: stdout, stderr: stderr })
+}
+
+/// Starts cmd with args in the current directory and environment.
+pub fn start(cmd: string, args: List[string]) -> Result[Child, io.Error] {
+    return command(cmd, args.copy()).start()
+}
 
 @builtin pub fn (c: Child) pid() -> int
 
@@ -46,17 +79,9 @@ fn drain(f: own os.File, out: own chan string) {
     out <- (io.read_all(&src) or "")
 }
 
-/// Runs cmd with args to completion, with nothing on its standard
-/// input, and captures both outputs.
+/// Runs cmd with args to completion in the current directory and
+/// environment, with nothing on its standard input, and captures both
+/// outputs.
 pub fn run(cmd: string, args: List[string]) -> Result[Output, io.Error] {
-    var child = start(cmd, args)?
-    let input = child.stdin()
-    input.close()
-    var out = child.stdout()
-    let errs = chan string(1)
-    spawn drain(child.stderr(), errs.copy())
-    let stdout = io.read_all(&out)?
-    let stderr = <-errs or ""
-    let status = child.wait()?
-    return Ok(Output{ status: status, stdout: stdout, stderr: stderr })
+    return command(cmd, args.copy()).run()
 }

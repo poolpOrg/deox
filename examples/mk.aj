@@ -58,11 +58,11 @@ fn strings_of(v: json.Value, key: string) -> Result[List[string], MkError] {
                         let s = x.as_string() or return Err(MkError.Config(msg: f"{key} must hold strings"))
                         out.push(s)
                     }
-                    None => { }
+                    None    => { }
                 }
             }
         }
-        None => { }
+        None      => { }
     }
     return Ok(out)
 }
@@ -86,14 +86,14 @@ fn load(dir: string) -> Result[List[Task], MkError] {
                                 }
                                 tasks.push(Task{ name: name.copy(), cmd: cmd, deps: strings_of(spec, "deps")?, inputs: strings_of(spec, "inputs")? })
                             }
-                            None => { }
+                            None       => { }
                         }
                     }
                 }
-                _ => return Err(MkError.Config(msg: "tasks must be an object"))
+                _         => return Err(MkError.Config(msg: "tasks must be an object"))
             }
         }
-        None => return Err(MkError.Config(msg: "no tasks"))
+        None    => return Err(MkError.Config(msg: "no tasks"))
     }
     for t in tasks {
         for d in t.deps {
@@ -121,7 +121,7 @@ fn load_cache(dir: string) -> Map[string, string] {
                 }
             }
         }
-        _ => { }
+        _         => { }
     }
     return cache
 }
@@ -181,8 +181,10 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
     let start = time.now()
     var args = List[string]()
     args.push("-c")
-    args.push(f"cd '{dir}' && {t.cmd}")
-    var child = match process.start("sh", args) {
+    args.push(t.cmd.copy())
+    var command = process.command("sh", args)
+    command.dir = dir.copy()
+    var child = match command.start() {
         Ok(c)  => c
         Err(e) => {
             done <- Report{ name: t.name.copy(), outcome: Outcome.Failed(status: -1, stderr: e.message()) }
@@ -257,7 +259,7 @@ fn wanted(tasks: List[Task], names: List[string]) -> Result[Set[string], MkError
 /// per task, sorted by name.
 fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Shared]) -> List[Report] {
     let done = chan Report(tasks.len())
-    var finished = Map[string, bool]()   // true: succeeded or up to date
+    var finished = Map[string, bool]()  // true: succeeded or up to date
     var running = Set[string]()
     var reports = List[Report]()
     var left = want.len()
@@ -303,9 +305,9 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
         let r = <-done or break
         discard running.remove(r.name)
         let ok = match r.outcome {
-            Ran(_)    => true
-            UpToDate  => true
-            _         => false
+            Ran(_)   => true
+            UpToDate => true
+            _        => false
         }
         finished.insert(r.name.copy(), ok)
         reports.push(r)
@@ -347,14 +349,8 @@ fn write_project(dir: string, slow: bool) -> Result[(), MkError] {
     let text = if slow {
         "{\"tasks\": {\"slow\": {\"cmd\": \"sleep 5\"}, \"quick\": {\"cmd\": \"echo quick\"}}}"
     } else {
-        "{\"tasks\": {" +
-        "\"gen\": {\"cmd\": \"cat seed.txt > gen.txt\", \"inputs\": [\"seed.txt\"]}, " +
-        "\"count\": {\"cmd\": \"wc -c < gen.txt | tr -d ' ' > count.txt\", \"deps\": [\"gen\"], \"inputs\": [\"gen.txt\"]}, " +
-        "\"upper\": {\"cmd\": \"tr a-z A-Z < gen.txt > upper.txt\", \"deps\": [\"gen\"], \"inputs\": [\"gen.txt\"]}, " +
-        "\"report\": {\"cmd\": \"cat count.txt upper.txt\", \"deps\": [\"count\", \"upper\"], \"inputs\": [\"count.txt\", \"upper.txt\"]}, " +
-        "\"flaky\": {\"cmd\": \"echo boom 1>&2; exit 3\"}, " +
-        "\"after_flaky\": {\"cmd\": \"echo never\", \"deps\": [\"flaky\"]}" +
-        "}}"
+
+        "{\"tasks\": {" + "\"gen\": {\"cmd\": \"cat seed.txt > gen.txt\", \"inputs\": [\"seed.txt\"]}, " + "\"count\": {\"cmd\": \"wc -c < gen.txt | tr -d ' ' > count.txt\", \"deps\": [\"gen\"], \"inputs\": [\"gen.txt\"]}, " + "\"upper\": {\"cmd\": \"tr a-z A-Z < gen.txt > upper.txt\", \"deps\": [\"gen\"], \"inputs\": [\"gen.txt\"]}, " + "\"report\": {\"cmd\": \"cat count.txt upper.txt\", \"deps\": [\"count\", \"upper\"], \"inputs\": [\"count.txt\", \"upper.txt\"]}, " + "\"flaky\": {\"cmd\": \"echo boom 1>&2; exit 3\"}, " + "\"after_flaky\": {\"cmd\": \"echo never\", \"deps\": [\"flaky\"]}" + "}}"
     }
     os.write_file(path.join(dir, "mk.json"), text)?
     if !slow { os.write_file(path.join(dir, "seed.txt"), "some data\n")? }
@@ -369,11 +365,11 @@ fn summary(reports: List[Report]) -> string {
     var blocked = 0
     for r in reports {
         match r.outcome {
-            Ran(_)        => { ran += 1 }
-            UpToDate      => { same += 1 }
-            Failed(_, _)  => { failed += 1 }
-            Killed        => { killed += 1 }
-            Blocked(_)    => { blocked += 1 }
+            Ran(_)       => { ran += 1 }
+            UpToDate     => { same += 1 }
+            Failed(_, _) => { failed += 1 }
+            Killed       => { killed += 1 }
+            Blocked(_)   => { blocked += 1 }
         }
     }
     return f"ran {ran}, up to date {same}, failed {failed}, killed {killed}, blocked {blocked}"

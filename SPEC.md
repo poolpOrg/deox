@@ -199,7 +199,11 @@ that can see or swallow an error on the way out.
 
 Implementation status: the checker in `internal/checker` enforces all of
 this section: moves, borrow scoping, explicit copies, parameter modes,
-returned borrows, shareability, and exclusivity. A borrow local records
+returned borrows, shareability, and exclusivity. Moves are tracked per
+path: what a branch, a match arm or an `or` fallback moves before it
+leaves through `return`, `break`, `continue` or `panic` is moved on
+that path only, so `let v = lookup() or return cache` leaves `cache`
+usable where the lookup succeeded. A borrow local records
 the variable it derives from and lives until its scope ends; while it
 lives, assigning to that variable, calling an inout method on it, passing
 it as `&x`, or moving it is an error that names the borrow. Within one

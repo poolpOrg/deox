@@ -103,6 +103,28 @@ func (p *Parser) got(k token.Kind) bool {
 	return false
 }
 
+// isWord reports whether the token is the identifier w: the contextual
+// keywords with, from and in are identifiers the grammar recognises
+// in place.
+func (p *Parser) isWord(w string) bool {
+	return p.tok.Kind == token.IDENT && p.tok.Lit == w
+}
+
+func (p *Parser) gotWord(w string) bool {
+	if p.isWord(w) {
+		p.next()
+		return true
+	}
+	return false
+}
+
+func (p *Parser) expectWord(w string) {
+	if !p.gotWord(w) {
+		p.errorExpected("'" + w + "'")
+		panic(bailout{})
+	}
+}
+
 func (p *Parser) errorf(pos token.Pos, format string, args ...any) {
 	p.errors = append(p.errors, &Error{File: p.file, Pos: pos, Msg: fmt.Sprintf(format, args...)})
 }
@@ -336,7 +358,7 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		d.ResultBorrow = p.got(token.BORROW)
 		d.Result = p.parseType()
 	}
-	if p.got(token.FROM) {
+	if p.gotWord("from") {
 		if !d.ResultBorrow {
 			p.errorf(p.tok.Pos, "'from' names the source of a borrowed result; write '-> borrow T from %s'", p.tok.Lit)
 		}
@@ -697,6 +719,10 @@ func (p *Parser) parseHeaderExpr() ast.Expr {
 
 func (p *Parser) parseStmt() ast.Stmt {
 	pos := p.tok.Pos
+	// `with name = ...` is a statement; any other `with` is a name.
+	if p.isWord("with") && p.peek(1).Kind == token.IDENT && p.peek(2).Kind == token.ASSIGN {
+		return p.parseWith()
+	}
 	switch p.tok.Kind {
 	case token.LET, token.VAR:
 		mutable := p.is(token.VAR)
@@ -749,8 +775,6 @@ func (p *Parser) parseStmt() ast.Stmt {
 	case token.SPAWN:
 		p.next()
 		return &ast.SpawnStmt{At: pos, Call: p.parseExpr()}
-	case token.WITH:
-		return p.parseWith()
 	case token.UNSAFE:
 		p.next()
 		return &ast.UnsafeStmt{At: pos, Body: p.parseBlock()}
@@ -814,7 +838,7 @@ func (p *Parser) parseLoop(label string) ast.Stmt {
 	case token.FOR:
 		p.next()
 		s := &ast.ForStmt{At: pos, Label: label, Pattern: p.parsePattern()}
-		p.expect(token.IN)
+		p.expectWord("in")
 		s.Iter = p.parseHeaderExpr()
 		s.Body = p.parseBlock()
 		return s
@@ -835,7 +859,8 @@ func (p *Parser) parseLoop(label string) ast.Stmt {
 }
 
 func (p *Parser) parseWith() *ast.WithStmt {
-	s := &ast.WithStmt{At: p.expect(token.WITH)}
+	s := &ast.WithStmt{At: p.tok.Pos}
+	p.expectWord("with")
 	for {
 		b := &ast.WithBinding{At: p.tok.Pos, Name: p.expectIdent()}
 		p.expect(token.ASSIGN)

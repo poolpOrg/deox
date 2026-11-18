@@ -125,9 +125,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..kill":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int e = aj_rt_kill((int)p_pid, ((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
-	case "process..start":
+	case "process.Command.start":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int pid, in_fd, out_fd, err_fd; int e = aj_rt_spawn(p_cmd, (aj_list_raw *)&p_args, &pid, &in_fd, &out_fd, &err_fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ pid, in_fd, out_fd, err_fd } } };",
+		body = fmt.Sprintf("int pid, in_fd, out_fd, err_fd; int e = aj_rt_spawn(self.cmd, (aj_list_raw *)&self.args, self.dir, (aj_list_raw *)&self.env, &pid, &in_fd, &out_fd, &err_fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ pid, in_fd, out_fd, err_fd } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "process.Child.pid":
 		body = "return self.pid;"

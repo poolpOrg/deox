@@ -2277,11 +2277,33 @@ extern char **environ;
 
 /* Starts cmd, found on PATH, with pipes on its three standard streams;
  * the parent's ends are non-blocking so reads and writes park. */
-int aj_rt_spawn(aj_string cmd, aj_list_raw *args, int *pid, int *in_fd, int *out_fd, int *err_fd) {
+/* The child's environment: the given KEY=VALUE entries, then the
+ * parent's entries whose keys they do not override. */
+static char **aj_child_env(aj_list_raw *env) {
+	aj_string *items = env->items;
+	aj_size n = 0;
+	while (environ[n] != NULL) n++;
+	char **out = calloc(env->len + n + 1, sizeof(char *));
+	aj_size k = 0;
+	for (aj_size i = 0; i < env->len; i++) out[k++] = aj_cstr(items[i]);
+	for (aj_size j = 0; j < n; j++) {
+		const char *eq = strchr(environ[j], '=');
+		aj_size klen = eq ? (aj_size)(eq - environ[j]) : strlen(environ[j]);
+		bool overridden = false;
+		for (aj_size i = 0; i < env->len && !overridden; i++)
+			overridden = items[i].len > klen && aj_str_data(items[i])[klen] == '=' && memcmp(aj_str_data(items[i]), environ[j], klen) == 0;
+		if (!overridden) out[k++] = strdup(environ[j]);
+	}
+	return out;
+}
+
+int aj_rt_spawn(aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *env, int *pid, int *in_fd, int *out_fd, int *err_fd) {
 	aj_string *items = args->items;
 	char **argv = calloc(args->len + 2, sizeof(char *));
 	argv[0] = aj_cstr(cmd);
 	for (aj_size i = 0; i < args->len; i++) argv[i + 1] = aj_cstr(items[i]);
+	char **envp = env->len > 0 ? aj_child_env(env) : environ;
+	char *cdir = dir.len > 0 ? aj_cstr(dir) : NULL;
 	int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
 	int e = 0;
 	if (pipe(in) != 0 || pipe(out) != 0 || pipe(err) != 0) e = errno;
@@ -2297,13 +2319,19 @@ int aj_rt_spawn(aj_string cmd, aj_list_raw *args, int *pid, int *in_fd, int *out
 		posix_spawn_file_actions_adddup2(&fa, err[1], 2);
 		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
 		for (int i = 0; i < 6; i++) posix_spawn_file_actions_addclose(&fa, fds[i]);
+		if (cdir != NULL) posix_spawn_file_actions_addchdir_np(&fa, cdir);
 		pid_t p;
-		e = posix_spawnp(&p, argv[0], &fa, NULL, argv, environ);
+		e = posix_spawnp(&p, argv[0], &fa, NULL, argv, envp);
 		if (e == 0) *pid = (int)p;
 	}
 	posix_spawn_file_actions_destroy(&fa);
 	for (aj_size i = 0; i < args->len + 1; i++) free(argv[i]);
 	free(argv);
+	free(cdir);
+	if (envp != environ) {
+		for (char **q = envp; *q != NULL; q++) free(*q);
+		free(envp);
+	}
 	if (in[0] >= 0) close(in[0]);
 	if (out[1] >= 0) close(out[1]);
 	if (err[1] >= 0) close(err[1]);
