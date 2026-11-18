@@ -872,11 +872,14 @@ redirects and reads Content-Length, chunked and close-delimited
 bodies, and a server that keeps connections alive and hands each
 request to a Handler, one task per connection); `sync` (Mutex, AtomicInt, WaitGroup);
 `random` (a seeded generator and entropy: integers, floats, gaussian,
-bytes, uuid, shuffle and pick); `hash`; `hex`, `base64`, `binary`,
+bytes, uuid, shuffle and pick); `hash`; `sha256` and `sha1` (a one-shot sum, a streaming Hasher that
+is an io.Writer, hex digests); `hmac` (over both, with a comparison in
+constant time); `log` (levels, a prefix, a time stamp, to stderr or a
+Logger over any Writer); `hex`, `base64`, `binary`,
 `json`; `runtime`; `ffi`.
 Each package's `_test.aj` files are its tests. Not in: time zones
-beyond the local one, TLS, compression and logging, which are meant
-to be packages, as Rust does it.
+beyond the local one, TLS and compression, which are meant to be
+packages, as Rust does it.
 
 ### 8.3 Dependencies
 
@@ -936,6 +939,12 @@ A test is a `@test` function with no parameters that returns nothing or
 each test in a process of its own, so one test's panic cannot take the
 others down, and reports each with its output when it fails. The
 standard library's packages carry their own tests this way.
+
+A benchmark is a `@bench` function with one `int` parameter, the
+iteration count, that runs its body that many times. `aljuna test
+-bench DIR` runs the tests and then each benchmark in a process of its
+own, doubling the count until a run takes half a second, and reports
+the nanoseconds per iteration of that run.
 
 ### 8.6 Linking
 

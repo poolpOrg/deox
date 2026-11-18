@@ -40,7 +40,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...")
 	os.Exit(2)
 }
 
@@ -379,9 +379,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown backend %q; use c or llvm\n", backend)
 		os.Exit(2)
 	}
-	verbose := false
-	if cmd == "test" && len(rest) >= 2 && rest[0] == "-v" {
-		verbose = true
+	verbose, bench := false, false
+	for cmd == "test" && len(rest) >= 2 && (rest[0] == "-v" || rest[0] == "-bench") {
+		if rest[0] == "-v" {
+			verbose = true
+		} else {
+			bench = true
+		}
 		rest = rest[1:]
 	}
 	if len(rest) != 1 {
@@ -416,7 +420,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "test takes a package directory")
 			os.Exit(2)
 		}
-		res, err := testrun.Run(testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), Verbose: verbose}, name, os.Stdout)
+		res, err := testrun.Run(testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), Verbose: verbose, Bench: bench}, name, os.Stdout)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

@@ -24,12 +24,21 @@ type Options struct {
 	CC      string        // the C compiler; "cc" when empty
 	Timeout time.Duration // per test; 60s when zero
 	Verbose bool          // print each test's output even when it passes
+	Bench   bool          // run the @bench functions after the tests
 }
 
 // Result summarises a run.
 type Result struct {
 	Passed, Failed int
 	Names          []string
+	Benches        []BenchResult
+}
+
+// BenchResult is one @bench function's measurement.
+type BenchResult struct {
+	Name    string
+	Iters   int64
+	NsPerOp int64
 }
 
 // Run builds the test binary for the package at dir and runs its tests,
@@ -42,7 +51,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
-	if len(info.Tests) == 0 {
+	if len(info.Tests) == 0 && (!opts.Bench || len(info.Benches) == 0) {
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
@@ -121,5 +130,41 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	} else {
 		fmt.Fprintf(out, "ok: %d passed\n", res.Passed)
 	}
+	if opts.Bench {
+		if err := runBenches(bin, dir, res, out); err != nil {
+			return res, err
+		}
+	}
 	return res, nil
+}
+
+// runBenches runs each @bench function in a process of its own and
+// prints its nanoseconds per iteration.
+func runBenches(bin, dir string, res *Result, out io.Writer) error {
+	list, err := exec.Command(bin, "--list-benches").Output()
+	if err != nil {
+		return fmt.Errorf("listing benches: %v", err)
+	}
+	for _, name := range strings.Fields(string(list)) {
+		cmd := exec.Command(bin, "--bench", name)
+		cmd.Dir = dir
+		var output bytes.Buffer
+		cmd.Stdout = &output
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			fmt.Fprintf(out, "FAIL bench %s (%v)\n", name, err)
+			res.Failed++
+			continue
+		}
+		var got string
+		var iters, ns int64
+		if _, err := fmt.Sscanf(output.String(), "%s %d %d", &got, &iters, &ns); err != nil || got != name {
+			fmt.Fprintf(out, "FAIL bench %s (unreadable result %q)\n", name, output.String())
+			res.Failed++
+			continue
+		}
+		res.Benches = append(res.Benches, BenchResult{Name: name, Iters: iters, NsPerOp: ns})
+		fmt.Fprintf(out, "bench %-30s %12d ns/op  (%d iterations)\n", name, ns, iters)
+	}
+	return nil
 }

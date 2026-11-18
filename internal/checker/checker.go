@@ -187,10 +187,28 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 }
 
 // collectTests gathers the entry package's @test functions: no
-// parameters, no receiver, and either no result or Result[(), Error].
+// parameters, no receiver, and either no result or Result[(), Error];
+// and its @bench functions: one int parameter, the iteration count,
+// and no result.
 func (c *Checker) collectTests(p *pkg) {
 	for _, fd := range p.funcs {
 		d := fd.decl
+		if hasAttr(d.Attrs, "bench") {
+			c.file = fd.file
+			sig := fd.obj.Sig
+			ok := d.Receiver == nil && sig != nil && len(sig.Params) == 1 && sig.Result == nil
+			if ok {
+				if b, isBasic := sig.Params[0].Type.(*types.Basic); !isBasic || b.Kind != types.Int {
+					ok = false
+				}
+			}
+			if !ok {
+				c.errorf(d.At, "a @bench function takes one int parameter, the iteration count, and returns nothing")
+				continue
+			}
+			c.info.Benches = append(c.info.Benches, fd.obj)
+			continue
+		}
 		if !hasAttr(d.Attrs, "test") {
 			continue
 		}

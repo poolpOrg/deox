@@ -45,3 +45,26 @@ func TestFailures(t *testing.T) {
 		}
 	}
 }
+
+// TestBench checks that -bench runs the @bench functions after the
+// tests and reports a measurement for each.
+func TestBench(t *testing.T) {
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("no C compiler")
+	}
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Bench: true}, "testdata/benching", &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if res.Passed != 1 || res.Failed != 0 || len(res.Benches) != 1 {
+		t.Fatalf("want 1 passed, 0 failed, 1 bench; got %d, %d, %d:\n%s", res.Passed, res.Failed, len(res.Benches), out.String())
+	}
+	b := res.Benches[0]
+	if b.Name != "repeats" || b.Iters < 1 || b.NsPerOp < 1 {
+		t.Errorf("bench result %+v:\n%s", b, out.String())
+	}
+	if !strings.Contains(out.String(), "bench repeats") || !strings.Contains(out.String(), "ns/op") {
+		t.Errorf("output lacks the bench line:\n%s", out.String())
+	}
+}

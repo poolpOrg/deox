@@ -41,13 +41,14 @@ cleanup, no tracing garbage collector.
   `runtime/aj.c`).
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
   `strings`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
-  `sync`, `random`, `hash`, `hex`, `base64`, `binary`, `json`, `runtime`,
-  `ffi`. Written in
+  `sync`, `random`, `log`, `hash`, `sha256`, `sha1`, `hmac`, `hex`,
+  `base64`, `binary`, `json`, `runtime`, `ffi`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests.
 - `internal/testrun` — `aljuna test DIR`: builds the package's test
-  binary and runs each `@test` function in a process of its own.
+  binary and runs each `@test` function in a process of its own; with
+  `-bench`, each `@bench` function after them, reporting ns/op.
 - `internal/format` — `aljuna fmt`: prints a parsed file back in the
   canonical style with its comments, checked by a round trip over every
   source file in the repository.
@@ -88,6 +89,7 @@ go build -o aljuna ./cmd/aljuna
 ./wordcount examples/*.aj
 ./aljuna build -o app internal/checker/testdata/modules/app/cmd/app   # a package in a module
 ./aljuna test std/strings                                            # a package's @test functions
+./aljuna test -bench std/sha256                                      # its tests, then its @bench functions
 ./aljuna fmt std examples                                            # rewrite in the canonical style; -l lists
 go test ./...
 ```

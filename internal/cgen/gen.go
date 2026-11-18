@@ -257,6 +257,9 @@ func generate(info *checker.Info, tests bool) (string, error) {
 		for _, t := range info.Tests {
 			g.instance(t, nil)
 		}
+		for _, b := range info.Benches {
+			g.instance(b, nil)
+		}
 	} else if mainFn == nil {
 		return "", &Error{"no main function"}
 	}
@@ -348,12 +351,29 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 		out.WriteString("\t\t\taj_exit_code = 1;\n\t\t}\n\t\treturn;\n\t}\n")
 	}
 	out.WriteString("\tfprintf(stderr, \"no such test: %s\\n\", name);\n\taj_exit_code = 2;\n}\n")
+	// Benches: the function runs n iterations; n doubles until a run
+	// takes half a second, and the line gives n and the nanoseconds
+	// per iteration of that run.
+	out.WriteString("\nstatic const char *aj_bench_names[] = {")
+	for _, b := range g.info.Benches {
+		fmt.Fprintf(out, " \"%s\",", b.Name())
+	}
+	out.WriteString(" NULL };\n")
+	out.WriteString("static void aj_bench_loop(const char *name, void (*f)(aj_int)) {\n\taj_int n = 1;\n\tfor (;;) {\n\t\taj_int t0 = aj_now_ns();\n\t\tf(n);\n\t\taj_int dt = aj_now_ns() - t0;\n\t\tif (dt >= 500000000 || n >= 1000000000) {\n\t\t\tprintf(\"%s %lld %lld\\n\", name, (long long)n, (long long)(dt / n));\n\t\t\treturn;\n\t\t}\n\t\tn = dt < 10000000 ? n * 10 : n * 2;\n\t}\n}\n")
+	out.WriteString("static void aj_run_bench(const char *name) {\n")
+	for _, b := range g.info.Benches {
+		inst := g.fnInsts[g.instKey(b, nil)]
+		fmt.Fprintf(out, "\tif (strcmp(name, \"%s\") == 0) { aj_bench_loop(name, %s); return; }\n", b.Name(), inst.name)
+	}
+	out.WriteString("\tfprintf(stderr, \"no such bench: %s\\n\", name);\n\taj_exit_code = 2;\n}\n")
 	g.emitInits(out)
 	out.WriteString("\nstatic void aj_main_task(void *arg) {\n\t(void)arg;\n")
 	g.callInits(out)
 	out.WriteString("\tif (aj_argc == 2 && strcmp(aj_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; aj_test_names[i]; i++) printf(\"%s\\n\", aj_test_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (aj_argc == 3 && strcmp(aj_argv[1], \"--run\") == 0) {\n\t\taj_run_test(aj_argv[2]);\n\t\treturn;\n\t}\n")
-	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME\\n\", aj_argv[0]);\n\taj_exit_code = 2;\n}\n")
+	out.WriteString("\tif (aj_argc == 2 && strcmp(aj_argv[1], \"--list-benches\") == 0) {\n\t\tfor (int i = 0; aj_bench_names[i]; i++) printf(\"%s\\n\", aj_bench_names[i]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (aj_argc == 3 && strcmp(aj_argv[1], \"--bench\") == 0) {\n\t\taj_run_bench(aj_argv[2]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME | --list-benches | --bench NAME\\n\", aj_argv[0]);\n\taj_exit_code = 2;\n}\n")
 	out.WriteString("\nint main(int argc, char **argv) {\n\taj_init(argc, argv);\n\taj_run(aj_main_task, NULL);\n}\n")
 }
 

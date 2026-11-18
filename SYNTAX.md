@@ -495,6 +495,7 @@ A file-level attribute is the first non-comment line of the file.
 @cold fn unlikely() { }
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
+@bench fn hash_1k(n: int) { }          // runs n iterations under aljuna test -bench
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition
 ```

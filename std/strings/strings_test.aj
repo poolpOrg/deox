@@ -125,3 +125,8 @@ fn at(s: string, sub: string) -> int {
     assert(b.len() == 3 && b[1] == 98 && from_bytes(b) == "abc", "bytes concat and back")
     assert(to_bytes("a") < to_bytes("b") && to_bytes("x") == to_bytes("x"), "bytes compare")
 }
+
+@bench fn split_and_join(n: int) {
+    let line = repeat("alpha,beta,gamma,", 20)
+    for _ in 0..n { discard join(split(line, ","), ";") }
+}
