@@ -75,3 +75,14 @@ fn at(s: string, sub: string) -> int {
     assert((last_index("aaa", "aa") or 99) == 1, "overlapping")
     assert((last_index("", "") or 99) == 0, "empty in empty")
 }
+
+@test fn parsing_numbers() {
+    assert((parse_int_base("ff", 16) or 0) == 255 && (parse_int_base("-101", 2) or 0) == -5, "bases")
+    assert((parse_int_base("0x1_000", 0) or 0) == 4096 && (parse_int_base("0o17", 0) or 0) == 15 && (parse_int_base("42", 0) or 0) == 42, "prefixes")
+    assert((parse_int_base("zz", 36) or 0) == 1295, "base 36")
+    assert((parse_int_base("12", 1) or -1) == -1 && (parse_int_base("", 10) or -1) == -1 && (parse_int_base("1a", 10) or -1) == -1, "refusals")
+    assert((parse_float("2.5") or 0.0) == 2.5 && (parse_float("-1e3") or 0.0) == -1000.0 && (parse_float("7") or 0.0) == 7.0, "floats")
+    assert((parse_float("x") or -1.0) == -1.0 && (parse_float("1.5 ") or -1.0) == -1.0 && (parse_float("") or -1.0) == -1.0, "float refusals")
+    let big = f"{3.14159:.2f} {255:x} {7:04} {1.5e10:e}"
+    assert(big == "3.14 ff 0007 1.500000e+10", f"formatted {big}")
+}

@@ -229,6 +229,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = `aj_sb sb = aj_sb_new();
 	for (aj_size i = 0; i < p_n; i++) aj_sb_push_str(&sb, p_s);
 	return aj_sb_into_string(&sb);`
+	case "strings..parse_int_base":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("aj_int v;\n\tif (aj_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+	case "strings..parse_float":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("aj_f64 v;\n\tif (aj_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 	case "strings..parse_int":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("aj_int v;\n\tif (aj_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)

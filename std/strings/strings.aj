@@ -29,3 +29,10 @@ pub struct Fields { }
 @builtin pub fn repeat(s: string, n: size) -> string
 /// A decimal integer with an optional sign, or None.
 @builtin pub fn parse_int(s: string) -> Option[int]
+/// An integer in a base from 2 to 36, with an optional sign and
+/// underscores between digits; base 0 reads a 0x, 0o or 0b prefix and
+/// is otherwise 10.
+@builtin pub fn parse_int_base(s: string, base: int) -> Option[int]
+/// A float in the usual syntax, including exponents, inf and nan; the
+/// whole string must be the number.
+@builtin pub fn parse_float(s: string) -> Option[f64]

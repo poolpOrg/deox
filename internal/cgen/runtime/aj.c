@@ -2093,6 +2093,67 @@ bool aj_rt_getenv(aj_string name, aj_string *out) {
 	return true;
 }
 
+/* An integer in the given base, 2 to 36, with an optional sign; base 0
+ * takes the base from a 0x, 0o or 0b prefix and is otherwise 10.
+ * Underscores between digits are skipped. */
+bool aj_rt_parse_int_base(aj_string s, aj_int base, aj_int *out) {
+	const char *d = aj_str_data(s);
+	aj_size i = 0;
+	bool neg = false;
+	if (base != 0 && (base < 2 || base > 36)) return false;
+	if (i < s.len && (d[i] == '-' || d[i] == '+')) neg = d[i++] == '-';
+	if (base == 0) {
+		base = 10;
+		if (i + 1 < s.len && d[i] == '0') {
+			char p = d[i + 1] | 0x20;
+			if (p == 'x') { base = 16; i += 2; }
+			else if (p == 'o') { base = 8; i += 2; }
+			else if (p == 'b') { base = 2; i += 2; }
+		}
+	}
+	if (i >= s.len) return false;
+	aj_uint v = 0;
+	bool any = false;
+	for (; i < s.len; i++) {
+		char ch = d[i];
+		if (ch == '_' && any && i + 1 < s.len) continue;
+		int dig;
+		if (ch >= '0' && ch <= '9') dig = ch - '0';
+		else if ((ch | 0x20) >= 'a' && (ch | 0x20) <= 'z') dig = (ch | 0x20) - 'a' + 10;
+		else return false;
+		if (dig >= base) return false;
+		aj_uint nv = v * (aj_uint)base + (aj_uint)dig;
+		if (nv / (aj_uint)base != v) return false;
+		v = nv;
+		any = true;
+	}
+	if (!any) return false;
+	if (neg) {
+		if (v > (aj_uint)INT64_MAX + 1) return false;
+		*out = (aj_int)(0 - v);
+	} else {
+		if (v > (aj_uint)INT64_MAX) return false;
+		*out = (aj_int)v;
+	}
+	return true;
+}
+
+/* A float in C's syntax, the whole string; "inf", "nan" and hex floats
+ * are accepted as strtod does, surrounding space is not. */
+bool aj_rt_parse_float(aj_string s, aj_f64 *out) {
+	if (s.len == 0 || s.len > 512) return false;
+	char buf[513];
+	memcpy(buf, aj_str_data(s), s.len);
+	buf[s.len] = 0;
+	if (buf[0] == ' ' || buf[0] == '\t' || buf[0] == '\n') return false;
+	char *end;
+	errno = 0;
+	double v = strtod(buf, &end);
+	if (end != buf + s.len) return false;
+	*out = v;
+	return true;
+}
+
 bool aj_rt_parse_int(aj_string s, aj_int *out) {
 	const char *d = aj_str_data(s);
 	aj_size i = 0;
