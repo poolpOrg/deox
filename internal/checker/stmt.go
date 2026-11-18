@@ -548,7 +548,10 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		}
 		return
 	}
-	if op.v == nil || !op.v.IsParam || op.v.Name() != sig.From {
+	// A borrow local, such as a match binding, derives from what it
+	// borrows; follow that chain to the parameter.
+	root := borrowRoot(op.v)
+	if root == nil || !root.IsParam || root.Name() != sig.From {
 		c.errorf(pos, "a borrowed result must derive from parameter %s", sig.From)
 	}
 }

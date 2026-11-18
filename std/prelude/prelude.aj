@@ -71,6 +71,12 @@ pub struct Map[K, V] { }
 pub struct strbuf { }
 
 @builtin pub fn (b: inout strbuf) push(s: string)
+/// Appends one byte.
+@builtin pub fn (b: inout strbuf) push_byte(x: u8)
+/// Appends a rune as UTF-8.
+@builtin pub fn (b: inout strbuf) push_rune(r: rune)
+/// The bytes so far.
+@builtin pub fn (b: strbuf) len() -> size
 @builtin pub fn (b: own strbuf) into_string() -> string
 
 /// A set of values, kept in a Map with unit values.

@@ -2103,13 +2103,38 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 }
 
 // joinValues unifies the types of two branches of a value expression.
+// borrowRoot follows a borrow local to the variable it ultimately
+// borrows from.
+func borrowRoot(v *types.Var) *types.Var {
+	for v != nil && v.Root != nil && !v.IsParam {
+		v = v.Root
+	}
+	return v
+}
+
+// joinedVar is the variable a joined value borrows from: the one the
+// borrowed branch borrows, or the shared root when both do.
+func joinedVar(a, b *operand) *types.Var {
+	switch {
+	case a.borrowed && !b.borrowed:
+		return a.v
+	case b.borrowed && !a.borrowed:
+		return b.v
+	case a.borrowed && b.borrowed:
+		if a.v != nil && b.v != nil && borrowRoot(a.v) == borrowRoot(b.v) {
+			return a.v
+		}
+	}
+	return nil
+}
+
 func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *operand {
 	if want != nil {
 		c.fixOpen(a, want)
 		c.fixOpen(b, want)
 		ta := c.assignTo(a, want, "branch", a.pos)
 		c.assignTo(b, want, "branch", b.pos)
-		return &operand{mode: value, typ: ta, pos: pos, borrowed: a.borrowed || b.borrowed}
+		return &operand{mode: value, typ: ta, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
 	}
 	if a.mode == value && b.mode == value {
 		// A bare variant such as None takes its arguments from the other
@@ -2120,10 +2145,10 @@ func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *ope
 	switch {
 	case a.mode == value && b.mode == value:
 		if c.assignable(b, a.typ) && !a.isUntyped() {
-			return &operand{mode: value, typ: a.typ, pos: pos, borrowed: a.borrowed || b.borrowed}
+			return &operand{mode: value, typ: a.typ, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
 		}
 		if c.assignable(a, b.typ) {
-			return &operand{mode: value, typ: b.typ, pos: pos, borrowed: a.borrowed || b.borrowed}
+			return &operand{mode: value, typ: b.typ, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
 		}
 		c.errorf(pos, "branches have different types %s and %s", a.typ, b.typ)
 		return c.invalidOp(pos)

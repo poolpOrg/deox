@@ -86,6 +86,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = g.wrapBody(inst)
 	case "prelude.strbuf.push":
 		body = "aj_sb_push_str(&self->sb, p_s);"
+	case "prelude.strbuf.push_byte":
+		body = "char c = (char)p_x; aj_sb_push_bytes(&self->sb, &c, 1);"
+	case "prelude.strbuf.push_rune":
+		body = "aj_sb_push_rune(&self->sb, p_r);"
+	case "prelude.strbuf.len":
+		body = "return self.sb.len;"
 	case "prelude.strbuf.into_string":
 		body = "return aj_sb_into_string(&self.sb);"
 	case "os..args":
