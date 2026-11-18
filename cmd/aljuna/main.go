@@ -13,8 +13,8 @@
 // A directory is a package: every selected .aj file in it. A file is a
 // one-file package. Either resolves imports through the module whose
 // aljuna.mod is found walking up from it (SPEC §8).
-// The standard library is found through $ALJUNA_STD, or a std/ directory
-// in the current directory or one of its parents.
+// The standard library is embedded in the binary and unpacked into the
+// cache directory on first use; $ALJUNA_STD overrides it.
 package main
 
 import (
@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	aljunalang "github.com/poolpOrg/aljunalang"
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/cgen"
 	"github.com/poolpOrg/aljunalang/internal/checker"
@@ -120,14 +121,7 @@ func build(name, out string, src []byte) {
 func runtimeObject(cc string, cflags []string, dir, h, rt string) string {
 	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(cflags, " ") + "\x00" + h + "\x00" + rt))
 	key := hex.EncodeToString(sum[:16])
-	cache := os.Getenv("ALJUNA_CACHE")
-	if cache == "" {
-		if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
-			cache = filepath.Join(x, "aljuna")
-		} else if home, err := os.UserHomeDir(); err == nil {
-			cache = filepath.Join(home, ".cache", "aljuna")
-		}
-	}
+	cache := cacheDir()
 	obj := filepath.Join(dir, "aj.o")
 	cached := ""
 	if cache != "" {
@@ -156,23 +150,34 @@ func runtimeObject(cc string, cflags []string, dir, h, rt string) string {
 	return obj
 }
 
+// stdRoot locates the standard library: $ALJUNA_STD when set, for work
+// on the library itself, else the copy embedded in this binary, unpacked
+// once per version into the cache directory.
 func stdRoot() string {
 	if s := os.Getenv("ALJUNA_STD"); s != "" {
 		return s
 	}
-	dir, _ := os.Getwd()
-	for {
-		cand := filepath.Join(dir, "std")
-		if st, err := os.Stat(filepath.Join(cand, "prelude")); err == nil && st.IsDir() {
-			return cand
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
+	root, err := aljunalang.StdRoot(cacheDir())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot unpack the standard library: %v\n", err)
+		os.Exit(1)
 	}
-	return "std"
+	return root
+}
+
+// cacheDir is $ALJUNA_CACHE, else $XDG_CACHE_HOME/aljuna, else
+// ~/.cache/aljuna; a temporary directory when none of those exists.
+func cacheDir() string {
+	if c := os.Getenv("ALJUNA_CACHE"); c != "" {
+		return c
+	}
+	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
+		return filepath.Join(x, "aljuna")
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".cache", "aljuna")
+	}
+	return filepath.Join(os.TempDir(), "aljuna-cache")
 }
 
 func main() {

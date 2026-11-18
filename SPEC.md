@@ -796,9 +796,9 @@ standard library.
 Implementation status: in. `aljuna build DIR` builds the package in a
 directory within its module; the internal rule of §8.4 and the file
 suffixes of §8.5 are enforced; git requires go through the lockfile of
-§8.3; the standard library is still located by `ALJUNA_STD` or a `std`
-directory above the working directory rather than by the toolchain
-installation.
+§8.3; the standard library is embedded in the `aljuna` binary and
+unpacked once per version into the user's cache, with `ALJUNA_STD`
+overriding it for work on the library itself.
 
 ### 8.2 Standard library
 

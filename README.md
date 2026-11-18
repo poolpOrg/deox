@@ -75,9 +75,11 @@ cache and writes `aljuna.lock`; the compiler builds from the lockfile and
 never fetches. `internal/checker/testdata/modules` holds a two-module
 example.
 
-`aljuna build` compiles the C runtime once per toolchain into
-`~/.cache/aljuna` (or `$XDG_CACHE_HOME/aljuna`, or `$ALJUNA_CACHE`) and
-links it from there, so a build after the first is the generated C
-alone. At run time `ALJUNA_WORKERS` sets the worker thread count and
+The `aljuna` binary is self-contained: the standard library is embedded
+in it and unpacked once per version into `~/.cache/aljuna` (or
+`$XDG_CACHE_HOME/aljuna`, or `$ALJUNA_CACHE`), where the compiled C
+runtime is cached as well, so a build after the first is the generated
+C alone. `ALJUNA_STD` points the compiler at a source tree instead, for
+work on the library. At run time `ALJUNA_WORKERS` sets the worker thread count and
 `ALJUNA_STACK` the task stack size in bytes, rounded up to a power of
 two.
