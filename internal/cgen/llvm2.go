@@ -1247,33 +1247,48 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 		l.emitClosureBody(irBody, nil, call, caps, lo, true, nil)
 	case *ast.CallExpr:
 		info := l.g.info.Calls[call]
-		if info == nil || info.Kind != checker.CallFunc {
+		if info == nil || (info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0 {
 			l.errorf("%s: the llvm backend cannot spawn this call yet", s.At)
 			return
 		}
-		inst := l.g.instance(info.Fn, info.Binds)
+		// The receiver of a method, then the arguments: each moved into
+		// the environment, called from it in the task.
+		var inst *fnInst
+		var exprs []ast.Expr
 		var typs []types.Type
-		for _, p := range inst.sig.Params {
+		if info.Kind == checker.CallMethod && info.Recv != nil {
+			inst = l.g.methodInstance(l.typeOf(info.Recv), info.Fn.Name(), info.Fn, info.Binds)
+			recv := inst.sig.Recv
+			if recv.Mode != ast.Own && !isTrivial(recv.Type) {
+				l.errorf("%s: spawning a method call on a borrowed receiver", s.At)
+				return
+			}
+			exprs = append(exprs, info.Recv)
+			typs = append(typs, l.g.subst(recv.Type))
+		} else {
+			inst = l.g.instance(info.Fn, info.Binds)
+		}
+		for i, p := range inst.sig.Params {
 			if p.Mode != ast.Own && !isTrivial(p.Type) {
 				l.errorf("%s: spawning a call with borrowed arguments", s.At)
 				return
 			}
+			exprs = append(exprs, info.Args[i])
 			typs = append(typs, l.g.subst(p.Type))
 		}
 		lo := l.envLayout(envName, typs)
 		env = l.tmp()
 		l.emit("%s = call ptr @malloc(i64 %d)", env, lo.size)
-		for i, p := range inst.sig.Params {
-			v := l.expr(info.Args[i], typs[i])
-			l.storeValue(typs[i], l.gep(env, lo.fields[i].off), v, info.Args[i])
+		for i, e := range exprs {
+			v := l.expr(e, typs[i])
+			l.storeValue(typs[i], l.gep(env, lo.fields[i].off), v, e)
 			if fn := l.g.shareFn(typs[i]); fn != "" {
 				l.emit("call void @%s(ptr %s)", l.shareBridge(typs[i], fn), l.gep(env, lo.fields[i].off))
 			}
-			_ = p
 		}
 		l.emitClosureBody(irBody, nil, nil, nil, lo, true, func() {
 			var vals []llVal
-			for i := range inst.sig.Params {
+			for i := range typs {
 				at := l.gep("%env", lo.fields[i].off)
 				vals = append(vals, llVal{t: typs[i], v: l.load(typs[i], at), place: true})
 			}
@@ -1427,7 +1442,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 		if hasResult {
 			r := l.tmp()
 			l.emit("%s = call %s @ll_%s(%s)", r, l.scalar(rt), inst.name, strings.Join(args, ", "))
-			return llVal{t: rt, v: r}
+			return l.scalarResult(rt, r, sig.ResultBorrow)
 		}
 		l.emit("call void @ll_%s(%s)", inst.name, strings.Join(args, ", "))
 		if rt != nil && isNeverT(rt) {

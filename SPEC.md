@@ -1045,10 +1045,8 @@ signatures and C-layout types at the boundary.
   cbwait, panics and panicdefer, and the examples kv, mk, chip8,
   lisp, rx, callbacks, ffi, and the corners program (rune literals,
   slice indexing, variables declared before their value, 128-bit
-  literals). The one construct the checker accepts and neither backend
-  compiles yet is spawning a method call; anything else the backend
-  finds it does not cover reports itself as unsupported rather than
-  miscompiling. The IR is compiled by clang
+  literals, spawning a method call). Anything the backend finds it does
+  not cover reports itself as unsupported rather than miscompiling. The IR is compiled by clang
   (`$ALJUNA_CLANG`, else `clang`), which must speak opaque pointers
   (15 or later).
 - **Runtime** is small: task scheduler, stack allocator, channel

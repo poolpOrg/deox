@@ -977,15 +977,28 @@ func (g *Gen) genSpawn(s *ast.SpawnStmt) {
 		ci := g.info.Closures[call]
 		g.emitThunk(ci.Captures, func() { g.genBlockStmts(call.Body.Stmts) }, call.Body != nil, call)
 	case *ast.CallExpr:
-		// spawn f(a, b): evaluate the arguments now, call in the task.
+		// spawn f(a, b) or spawn x.m(a, b): evaluate the receiver and
+		// the arguments now, call in the task.
 		info := g.info.Calls[call]
-		if info == nil || info.Kind != checker.CallFunc {
+		if info == nil || (info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0 {
 			g.unsupported("spawning this call")
 			return
 		}
-		inst := g.instance(info.Fn, info.Binds)
+		var inst *fnInst
 		var vals []string
 		var typs []types.Type
+		if info.Kind == checker.CallMethod && info.Recv != nil {
+			inst = g.methodInstance(g.typeOf(info.Recv), info.Fn.Name(), info.Fn, info.Binds)
+			recv := inst.sig.Recv
+			if recv.Mode != ast.Own && !isTrivial(recv.Type) {
+				g.unsupported("spawning a method call on a borrowed receiver")
+				return
+			}
+			vals = append(vals, g.genExpr(info.Recv, true))
+			typs = append(typs, recv.Type)
+		} else {
+			inst = g.instance(info.Fn, info.Binds)
+		}
 		for i, p := range inst.sig.Params {
 			if p.Mode != ast.Own && !isTrivial(p.Type) {
 				g.unsupported("spawning a call with borrowed arguments")

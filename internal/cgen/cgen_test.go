@@ -126,6 +126,10 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:    "spawnmethod.aj",
+			wantOut: "alpha 1 beta 2\n7 3\n",
+		},
+		{
 			file:    "corners.aj",
 			wantOut: "a é true 2 4\n15 18 9\n3 2\n3 later 1\n340282366920938463463374607431768211455 -170141183460469231731687303715884105727 18446744073709551615 511 10 18446744073709551616 340282366920938463463374607431768211454 9223372036854775808 -170141183460469231731687303715884105726 55340232221128654848\n",
 		},
@@ -471,6 +475,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicdefer.aj", must: true},
 		{file: "../checker/testdata/ok/errdefer.aj", must: true},
 		{file: "../checker/testdata/ok/corners.aj", must: true},
+		{file: "../checker/testdata/ok/spawnmethod.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},
