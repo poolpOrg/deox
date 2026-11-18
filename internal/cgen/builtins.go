@@ -100,6 +100,18 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("aj_string s; int e = aj_rt_read_all(self.fd, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os.File.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+	case "os..stdin", "os..stdout", "os..stderr":
+		which := map[string]int{"stdin": 0, "stdout": 1, "stderr": 2}[fn.Name()]
+		body = fmt.Sprintf("return (%s){ aj_rt_std_fd(%d) };", g.cType(sig.Result), which)
+	case "os.File.read":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..append":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fd; int e = aj_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "prelude..eprint":
+		body = "aj_eprint(p_s);"
 	case "net..listen", "net..dial":
 		rt := sig.Result.(*types.Named)
 		call := "aj_rt_listen"

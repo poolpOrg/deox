@@ -28,6 +28,8 @@ pub interface Formattable {
 @builtin pub fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]
 
 @builtin pub fn print(s: string)
+/// Prints a line to standard error.
+@builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.
 @builtin pub fn assert(cond: bool, msg: string)
 @builtin pub fn close[T](ch: chan T)

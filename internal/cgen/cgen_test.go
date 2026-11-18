@@ -121,6 +121,8 @@ func TestPrograms(t *testing.T) {
 		wantPanic string // with wantExit -1: the panic message; default "index out of range"
 		workers   int    // ALJUNA_WORKERS; 0 leaves the default
 		dir       string // where the file lives; default ../checker/testdata/ok
+		stdin     string // fed to the program
+		wantErr   string // exact stderr, when set
 	}{
 		{
 			file:    "lisp.aj",
@@ -154,6 +156,12 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "convert.aj",
 			wantOut: "44 44 255 1 65534 56\n255 0 -128 127 42\n2147483647 -2147483648 0 18446744073709551615 32767 -32768 2 0\n9223372036854775807 0 0 32767 18446744073709551615 18446744073709551615 0 9223372036854775807\n",
+		},
+		{
+			file:    "stdio.aj",
+			stdin:   "first\nsecond\nlast",
+			wantOut: "1: first\n2: second\n3: last\nbye\n",
+			wantErr: "done\n",
 		},
 		{
 			file:      "narrowbad.aj",
@@ -249,6 +257,9 @@ func TestPrograms(t *testing.T) {
 			if tc.workers > 0 {
 				cmd.Env = append(os.Environ(), "ALJUNA_WORKERS="+strconv.Itoa(tc.workers))
 			}
+			if tc.stdin != "" {
+				cmd.Stdin = strings.NewReader(tc.stdin)
+			}
 			var stdout, stderr strings.Builder
 			cmd.Stdout = &stdout
 			cmd.Stderr = &stderr
@@ -272,6 +283,9 @@ func TestPrograms(t *testing.T) {
 				}
 			} else if exit != tc.wantExit {
 				t.Errorf("exit %d, want %d\nstderr: %s", exit, tc.wantExit, stderr.String())
+			}
+			if tc.wantErr != "" && stderr.String() != tc.wantErr {
+				t.Errorf("stderr:\n%s\nwant:\n%s", stderr.String(), tc.wantErr)
 			}
 			if !strings.HasPrefix(stdout.String(), tc.wantOut) {
 				t.Errorf("stdout:\n%s\nwant prefix:\n%s", stdout.String(), tc.wantOut)

@@ -61,12 +61,18 @@ __attribute__((noreturn)) void aj_panic(aj_string msg) {
 	abort();
 }
 
-void aj_print(aj_string s) {
+/* print and eprint write the line with one write(2) each under a lock,
+ * so lines from different tasks never interleave and a write through
+ * os.stdout() never overtakes an earlier print. */
+static void aj_print_fd(int fd, aj_string s) {
 	pthread_mutex_lock(&aj_print_mu);
-	fwrite(aj_str_data(s), 1, s.len, stdout);
-	fputc('\n', stdout);
+	aj_rt_write_all(fd, s);
+	aj_rt_write_all(fd, aj_str_from("\n", 1));
 	pthread_mutex_unlock(&aj_print_mu);
 }
+
+void aj_print(aj_string s) { aj_print_fd(1, s); }
+void aj_eprint(aj_string s) { aj_print_fd(2, s); }
 
 /* ------------------------------------------------------------------ */
 /* Strings                                                             */
@@ -1918,6 +1924,30 @@ static char *aj_cstr(aj_string s) {
 	memcpy(c, aj_str_data(s), s.len);
 	c[s.len] = 0;
 	return c;
+}
+
+int aj_rt_append(aj_string path, int *fd_out) {
+	char *c = aj_cstr(path);
+	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND, 0644);
+	free(c);
+	if (fd < 0) return errno;
+	*fd_out = fd;
+	return 0;
+}
+
+/* A standard stream as a descriptor of its own, so that closing the
+ * File closes a duplicate. Standard input that is a pipe or a socket
+ * is made non-blocking so reads park the task instead of the thread;
+ * a terminal is left as it is, since the flag would leak to the shell,
+ * so reading from one blocks its worker. */
+int aj_rt_std_fd(int which) {
+	int fd = dup(which);
+	if (fd < 0) return -1;
+	if (which == 0) {
+		struct stat st;
+		if (fstat(fd, &st) == 0 && (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))) aj_set_nonblock(fd);
+	}
+	return fd;
 }
 
 int aj_rt_create(aj_string path, int *fd_out) {

@@ -600,6 +600,9 @@ int aj_select(aj_sel_case *cases, int n, bool has_default);
 
 void aj_init(int argc, char **argv);
 void aj_print(aj_string s);
+void aj_eprint(aj_string s);
+int aj_rt_std_fd(int which);
+int aj_rt_append(aj_string path, int *fd_out);
 extern int aj_argc;
 extern char **aj_argv;
 

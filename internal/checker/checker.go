@@ -167,6 +167,13 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 			}
 		}
 	}
+	if std, err := filepath.Abs(c.cfg.StdRoot); err == nil {
+		// A standard package under test keeps its import path, so a
+		// package it pulls in that imports it back shares its types.
+		if rel, err := filepath.Rel(std, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			path = filepath.ToSlash(rel)
+		}
+	}
 	p := &pkg{Package: &types.Package{Path: path, Name: filepath.Base(dir), Dir: dir, IsMain: true}}
 	p.Scope = types.NewScope(c.universe)
 	p.files = files
@@ -1133,7 +1140,10 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			return fmt.Sprintf("it has no method %s", m.Name), false
 		}
 		want, have := m.Sig, ref.sig
-		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode {
+		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode && !(want.Recv.Mode == ast.Inout && have.Recv.Mode == ast.Borrow) {
+			// A method that only borrows satisfies an interface that
+			// offers exclusive access: the caller gives more than it
+			// needs. The reverse would let a borrow mutate.
 			return fmt.Sprintf("method %s takes its receiver by %s, the interface wants %s", m.Name, have.Recv.Mode, want.Recv.Mode), false
 		}
 		if len(want.Params) != len(have.Params) {

@@ -1,3 +1,5 @@
+import "strings"
+
 /// Errors from the operating system's I/O calls.
 pub enum Error {
     NotFound
@@ -11,4 +13,112 @@ pub fn (e: Error) message() -> string {
         Permission  => "permission denied"
         Other(code) => f"error {code}"
     }
+}
+
+/// A source of bytes. read returns up to max bytes, and an empty
+/// string at the end.
+pub interface Reader {
+    fn read(inout, max: size) -> Result[string, Error]
+}
+
+/// A sink of bytes. write writes all of data or fails.
+pub interface Writer {
+    fn write(inout, data: string) -> Result[(), Error]
+}
+
+/// Reads a Reader to its end.
+pub fn read_all[R: Reader](r: inout R) -> Result[string, Error] {
+    var sb = strbuf()
+    loop {
+        let chunk = r.read(65536)?
+        if chunk.len() == 0 { break }
+        sb.push(chunk)
+    }
+    return Ok(sb.into_string())
+}
+
+/// Copies src to dst until src ends; returns the byte count.
+pub fn copy[W: Writer, R: Reader](dst: inout W, src: inout R) -> Result[size, Error] {
+    var n: size = 0
+    loop {
+        let chunk = src.read(65536)?
+        if chunk.len() == 0 { break }
+        dst.write(chunk)?
+        n += chunk.len()
+    }
+    return Ok(n)
+}
+
+/// A Reader with a buffer in front of it, for reading by line.
+pub struct BufReader[R: Reader] {
+    src: R
+    buf: string
+    pos: size
+    eof: bool
+}
+
+/// Wraps a Reader for buffered and line-wise reading.
+pub fn buffered[R: Reader](r: own R) -> BufReader[R] {
+    return BufReader[R]{ src: r, buf: "", pos: 0, eof: false }
+}
+
+// fill reads the next chunk behind whatever is unread; false at the end.
+fn (b: inout BufReader[R]) fill() -> Result[bool, Error] {
+    if b.eof { return Ok(false) }
+    let chunk = b.src.read(65536)?
+    if chunk.len() == 0 {
+        b.eof = true
+        return Ok(false)
+    }
+    if b.pos >= b.buf.len() {
+        b.buf = chunk
+    } else {
+        b.buf = b.buf[b.pos..].copy() + chunk
+    }
+    b.pos = 0
+    return Ok(true)
+}
+
+/// The next line without its newline, or None at the end. A last line
+/// without a newline is returned as it is.
+pub fn (b: inout BufReader[R]) read_line() -> Result[Option[string], Error] {
+    var line = strbuf()
+    var any = false
+    loop {
+        if b.pos < b.buf.len() {
+            match strings.index(b.buf[b.pos..], "\n") {
+                Some(i) => {
+                    line.push(b.buf[b.pos..b.pos + i])
+                    b.pos += i + 1
+                    return Ok(Some(line.into_string()))
+                }
+                None => {
+                    line.push(b.buf[b.pos..])
+                    b.pos = b.buf.len()
+                    any = true
+                }
+            }
+        }
+        if !b.fill()? {
+            if any { return Ok(Some(line.into_string())) }
+            return Ok(None)
+        }
+    }
+}
+
+/// Reads up to max bytes, from the buffer first.
+pub fn (b: inout BufReader[R]) read(max: size) -> Result[string, Error] {
+    if b.pos >= b.buf.len() {
+        if !b.fill()? { return Ok("") }
+    }
+    let avail = b.buf.len() - b.pos
+    let n = if max < avail { max } else { avail }
+    let out = b.buf[b.pos..b.pos + n].copy()
+    b.pos += n
+    return Ok(out)
+}
+
+/// The rest of the input.
+pub fn (b: inout BufReader[R]) read_all() -> Result[string, Error] {
+    return read_all(&b)
 }

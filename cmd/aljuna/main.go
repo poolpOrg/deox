@@ -280,6 +280,19 @@ func stdRoot() string {
 	return root
 }
 
+// stdRootFor is stdRoot, except for a package inside a standard library
+// source tree, which tests against that tree: its sibling packages must
+// be the same packages, not the embedded copies.
+func stdRootFor(dir string) string {
+	if os.Getenv("ALJUNA_STD") == "" {
+		parent := filepath.Dir(dir)
+		if _, err := os.Stat(filepath.Join(parent, "prelude", "prelude.aj")); err == nil {
+			return parent
+		}
+	}
+	return stdRoot()
+}
+
 // cacheDir is $ALJUNA_CACHE, else $XDG_CACHE_HOME/aljuna, else
 // ~/.cache/aljuna; a temporary directory when none of those exists.
 func cacheDir() string {
@@ -346,7 +359,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "test takes a package directory")
 			os.Exit(2)
 		}
-		res, err := testrun.Run(testrun.Options{StdRoot: stdRoot(), CC: os.Getenv("CC"), Verbose: verbose}, name, os.Stdout)
+		res, err := testrun.Run(testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), Verbose: verbose}, name, os.Stdout)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
