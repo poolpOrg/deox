@@ -988,30 +988,48 @@ signatures and C-layout types at the boundary.
   language is still moving.
 - **Later backend:** QBE or LLVM, once the frontend is stable enough that
   codegen quality is the bottleneck.
-- **LLVM backend status** (`internal/cgen/llvm.go`, `aljuna build
-  -backend=llvm`). Stage one is in: user functions are emitted as LLVM
-  IR and everything else stays C. The C unit is generated in a bridge
-  mode where literals and globals have external linkage and every C
-  function the IR calls is reached through a bridge that takes
-  aggregates by pointer and scalars as int64, double or pointer, so no
-  C calling convention is ever reproduced in IR; main is the one
-  function C calls, and it takes and returns nothing. Aggregates live
+- **LLVM backend status** (`internal/cgen/llvm.go`, `llvm2.go`,
+  `aljuna build -backend=llvm`). Stages one and two are in: user
+  functions are emitted as LLVM IR and everything else stays C. The C
+  unit is generated in a bridge mode where literals and globals have
+  external linkage and every C function the IR calls is reached
+  through a bridge that takes aggregates by pointer and scalars as
+  int64, double or pointer, so no C calling convention is ever
+  reproduced in IR; the other way round, every IR function also gets a
+  C thunk under its C name, which is how generic C instances, closure
+  thunks, task entries and main's C wrapper reach it. Aggregates live
   in memory in the IR as well, laid out as the C compiler lays out the
   C type, which the C unit checks with `_Static_assert` on every size,
   alignment and offset the IR assumes. Integer arithmetic traps through
   the overflow intrinsics, the prologue stack check is the same mask
   of the stack pointer, `List.push` and `List.len` are open-coded, and
-  `math.sqrt` is the intrinsic. What it covers: scalars, strings,
-  structs, fixed arrays, lists, ranges, `or` over Option and Result,
-  f-strings, the numeric conversions, globals, and calls into C
-  instances; hello and the sieve, mandelbrot and n-body benchmarks
-  build under both backends and print the same, at the same speed
-  (n-body a tenth faster, the sieve a tenth slower). Not yet: enums
-  and match, closures, tasks, channels, handles, interfaces, defers
-  and the cleanup on panic, generic user functions, and a main that
-  returns a Result; each reports itself as unsupported rather than
-  miscompiling. The IR is compiled by clang (`$ALJUNA_CLANG`, else
-  `clang`), which must speak opaque pointers (15 or later).
+  `math.sqrt` is the intrinsic. Ownership is tracked as in the C
+  backend: owned variables and `own` parameters carry a live flag,
+  statement temporaries are dropped at the end of the statement or on
+  the path that leaves it early (`return`, `?`, `break`, `continue`),
+  and every scope exit, jumps included, drops the bindings of the
+  scopes it leaves. What it covers: scalars, strings, structs, tuples,
+  fixed arrays, lists, maps and the other collections through their C
+  instances, ranges, slices, enums and `match` with nested patterns,
+  `if let` and `while let`, Option and Result with `or`
+  and `?` (lifting and boxing the error), f-strings, the numeric
+  conversions, globals, closures and their captures, `spawn`,
+  channels, `select`, `defer`, `with`, `for` over slices, lists,
+  channels and iterators, labelled jumps, interfaces and dynamic
+  dispatch, calls into generic C instances and calls from them back
+  into IR, and a main that returns a Result. Seventeen programs build
+  under both backends and print the same, leak-free under `leaks`:
+  hello, the sieve, mandelbrot and n-body benchmarks, wordcount, the
+  basics, collections, tasks, net, words, convert, narrow, stdio,
+  ownership, matchown and generics checker programs, kv, mk and
+  chip8. Not yet: handles (`ref`, `weak`, `ref mut`, `upgrade`) and
+  reading, matching, calling or assigning through them, `errdefer`,
+  `if let` as a value, the cleanup on panic, and C function pointers;
+  the lisp, rx, xlok, cycles and refmatch programs stay on the C
+  backend for that, and each construct reports itself as unsupported
+  rather than miscompiling. The IR is compiled by clang
+  (`$ALJUNA_CLANG`, else `clang`), which must speak opaque pointers
+  (15 or later).
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.

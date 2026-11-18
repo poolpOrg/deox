@@ -1376,12 +1376,10 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 	}
 	g.fnQueue = append(g.fnQueue, inst)
 	if g.bridge && g.llEligible(fn) {
-		// Defined in IR under the IR's own convention: no C prototype,
-		// so generated C can never call it by accident, and an error
-		// when it would, since a bridge the other way does not exist yet.
-		if g.fn != nil || (g.ll != nil && g.ll.fn == nil && g.seeded) {
-			g.errorf("the llvm backend cannot call %s from generated C yet (a generic instance, closure or helper needs it)", fn.Name())
-		}
+		// Defined in IR as ll_<name> under the IR's convention; the C
+		// name is a thunk with the C convention, so generated C (a
+		// generic instance, a helper) calls it as any function.
+		g.ll.cThunkFor(inst)
 		return inst
 	}
 	// Prototype now so that calls can precede the definition.

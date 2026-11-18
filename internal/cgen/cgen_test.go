@@ -422,21 +422,46 @@ func compileLLVM(t *testing.T, c, ll string) string {
 	return bin
 }
 
-// TestLLVMBackend builds the programs the LLVM backend covers with both
-// backends and checks they print the same thing.
+// TestLLVMBackend builds programs with both backends and checks they
+// print the same and exit the same. A program the LLVM backend refuses
+// is reported as such; "must" marks the ones it has to accept.
 func TestLLVMBackend(t *testing.T) {
 	needCC(t)
 	if _, err := exec.LookPath(clangPath()); err != nil {
 		t.Skip("no clang")
 	}
 	cases := []struct {
-		file string
-		args []string
+		file  string
+		args  []string
+		stdin string
+		files map[string]string
+		must  bool
+		lines int // compare only the first lines (a timing line follows)
 	}{
-		{"../../examples/hello/hello.aj", nil},
-		{"../../bench/sieve/aljuna/sieve.aj", []string{"100000"}},
-		{"../../bench/mandelbrot/aljuna/mandelbrot.aj", []string{"120"}},
-		{"../../bench/nbody/aljuna/nbody.aj", []string{"2000"}},
+		{file: "../../examples/hello/hello.aj", must: true},
+		{file: "../../bench/sieve/aljuna/sieve.aj", args: []string{"100000"}, must: true},
+		{file: "../../bench/mandelbrot/aljuna/mandelbrot.aj", args: []string{"120"}, must: true},
+		{file: "../../bench/nbody/aljuna/nbody.aj", args: []string{"2000"}, must: true},
+		{file: "../../examples/wordcount.aj", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
+		{file: "../checker/testdata/ok/basics.aj", must: true},
+		{file: "../checker/testdata/ok/collections.aj", must: true},
+		{file: "../checker/testdata/ok/tasks.aj", must: true},
+		{file: "../checker/testdata/ok/net.aj", must: true},
+		{file: "../checker/testdata/ok/words.aj", must: true},
+		{file: "../checker/testdata/ok/convert.aj", must: true},
+		{file: "../checker/testdata/ok/narrow.aj", must: true},
+		{file: "../checker/testdata/ok/stdio.aj", stdin: "first\nsecond\nlast", must: true},
+		{file: "../checker/testdata/ok/ownership.aj", files: map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"}, must: true},
+		{file: "../checker/testdata/ok/matchown.aj", must: true},
+		{file: "../checker/testdata/ok/xlok.aj"},
+		{file: "../checker/testdata/ok/cycles.aj"},
+		{file: "../checker/testdata/ok/refmatch.aj"},
+		{file: "../../examples/lisp.aj"},
+		{file: "../../examples/kv.aj", lines: 2, must: true},
+		{file: "../../examples/mk.aj", args: []string{"selftest"}, must: true},
+		{file: "../checker/testdata/ok/generics.aj", must: true},
+		{file: "../../examples/chip8.aj", args: []string{"selftest"}, must: true},
+		{file: "../../examples/rx.aj", args: []string{"selftest"}},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
@@ -448,26 +473,57 @@ func TestLLVMBackend(t *testing.T) {
 			if len(errs) > 0 {
 				t.Fatalf("check: %v", errs[0])
 			}
+			bc, ll, err := GenerateLLVM(info)
+			if err != nil {
+				if tc.must {
+					t.Fatal(err)
+				}
+				t.Logf("not covered yet: %v", err)
+				return
+			}
 			c, err := Generate(info)
 			if err != nil {
 				t.Fatal(err)
 			}
 			cBin := compileC(t, c, Links(info)...)
-			bc, ll, err := GenerateLLVM(info)
-			if err != nil {
-				t.Fatal(err)
-			}
 			llBin := compileLLVM(t, bc, ll)
-			want, err := exec.Command(cBin, tc.args...).CombinedOutput()
-			if err != nil {
-				t.Fatalf("c backend: %v\n%s", err, want)
+			dir := t.TempDir()
+			for name, content := range tc.files {
+				os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
 			}
-			got, err := exec.Command(llBin, tc.args...).CombinedOutput()
-			if err != nil {
-				t.Fatalf("llvm backend: %v\n%s", err, got)
+			run := func(bin string) (string, int) {
+				cmd := exec.Command(bin, tc.args...)
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "ALJUNA_WORKERS=1") // one worker: the same interleaving under both backends
+				if tc.stdin != "" {
+					cmd.Stdin = strings.NewReader(tc.stdin)
+				}
+				var out strings.Builder
+				cmd.Stdout = &out
+				cmd.Stderr = &out
+				err := cmd.Run()
+				code := 0
+				if ee, ok := err.(*exec.ExitError); ok {
+					code = ee.ExitCode()
+				} else if err != nil {
+					t.Fatalf("run: %v", err)
+				}
+				return out.String(), code
 			}
-			if string(got) != string(want) {
-				t.Errorf("outputs differ\nllvm:\n%s\nc:\n%s", got, want)
+			want, wantCode := run(cBin)
+			got, gotCode := run(llBin)
+			if tc.lines > 0 {
+				cut := func(s string) string {
+					parts := strings.SplitAfterN(s, "\n", tc.lines+1)
+					if len(parts) > tc.lines {
+						parts = parts[:tc.lines]
+					}
+					return strings.Join(parts, "")
+				}
+				want, got = cut(want), cut(got)
+			}
+			if got != want || gotCode != wantCode {
+				t.Errorf("outputs differ (exit %d vs %d)\nllvm:\n%s\nc:\n%s", gotCode, wantCode, got, want)
 			}
 		})
 	}
