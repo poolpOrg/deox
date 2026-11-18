@@ -23,7 +23,11 @@ cleanup, no tracing garbage collector.
   `rx.aj` (regular expressions with groups, alternation, classes and
   anchors, compiled to a Pike VM that runs in linear time, and a grep
   over files or standard input built on them; `rx selftest` prints a
-  table of matches).
+  table of matches), and `chip8.aj` (a CHIP-8 emulator: the machine is
+  one struct of fixed-size arrays, the 35 instructions are decoded with
+  shifts and masks and computed in the machine's own widths with the
+  truncating conversions; `chip8 selftest` runs a program assembled in
+  the source and prints the display and the registers).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`.
