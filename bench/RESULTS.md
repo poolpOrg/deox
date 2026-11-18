@@ -177,7 +177,11 @@ And one gap: there was no square root. `std/math` now wraps libm.
    at 8 KiB and share pages, 266 MiB. Nothing short of growable stacks
    changes this; a smaller default stack would not, since the page is
    the unit. The storm itself is 160 ms against Go's 63: a map and a
-   free-list lookup per spawn where Go has a bump allocator.
+   free-list lookup per spawn where Go has a bump allocator. Decided
+   after this report: stacks stay fixed, for the reasons SPEC §6.1 now
+   gives (no copying under a C backend, no safe margin in a sub-page
+   segment); the pages of surplus free stacks are returned to the OS
+   after a burst.
 6. **The hash map spent memory for its speed.** It was the fastest of
    the four, but at 205 MiB against Go's 133: entries carried a `used`
    flag padded to 8 bytes and the table doubled at half load, so 2M
