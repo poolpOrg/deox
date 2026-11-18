@@ -623,6 +623,9 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		if r.Inclusive {
 			op = "<="
 		}
+		if n, ok := g.smallLiteral(r.Hi); ok && n <= 64 {
+			g.w("AJ_UNROLL_FULL")
+		}
 		g.w("for (%s %s = %s; %s %s %s; %s++) {", g.cType(elem), idx, lo, idx, op, hiT, idx)
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -642,6 +645,9 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 			length, at = fmt.Sprint(types.Underlying(g.typeOf(s.Iter)).(*types.Array).Len), ct+".a["+idx+"]"
 		case checker.IterList:
 			length, at = ct+".len", ct+".items["+idx+"]"
+		}
+		if arr, ok := types.Underlying(g.typeOf(s.Iter)).(*types.Array); ok && ii.Kind == checker.IterArray && arr.Len <= 64 {
+			g.w("AJ_UNROLL_FULL")
 		}
 		g.w("for (aj_size %s = 0; %s < %s; %s++) {", idx, idx, length, idx)
 		g.fn.indent++
@@ -2609,6 +2615,26 @@ func walkValue(v reflect.Value, visit func(any)) {
 			walkValue(v.Index(i), visit)
 		}
 	}
+}
+
+// smallLiteral returns the value of an integer literal, possibly inside
+// parentheses or a conversion such as size(5): a loop bound the C
+// compiler can count.
+func (g *Gen) smallLiteral(e ast.Expr) (int64, bool) {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return g.smallLiteral(x.X)
+	case *ast.BasicLit:
+		if x.Kind == token.INT {
+			v, err := strconv.ParseInt(strings.ReplaceAll(x.Lit, "_", ""), 0, 64)
+			return v, err == nil
+		}
+	case *ast.CallExpr:
+		if ci := g.info.Calls[x]; ci != nil && ci.Kind == checker.CallConversion && len(ci.Args) == 1 {
+			return g.smallLiteral(ci.Args[0])
+		}
+	}
+	return 0, false
 }
 
 // skipsElements reports whether a builtin iterator's next has a _skip

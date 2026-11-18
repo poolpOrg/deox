@@ -42,8 +42,18 @@ Against C, every program but the two allocation-bound ones is now
 within 10%, and three are faster than C's idiomatic version because
 the runtime's map, sort and search are better than a hand-rolled table,
 `qsort` and `strstr`. Rust still wins dispatch (its sort inlines the
-comparison) and nbody (better float code from LLVM's own pipeline);
-Go still wins binarytrees (bulk freeing) and the spawn storm.
+comparison); Go still wins binarytrees (bulk freeing) and the spawn
+storm.
+
+Rust's nbody lead was verified against its assembly: its hot loop has
+no branches at all, the five-body pair loops are unrolled in full and
+the square roots and divisions run two to a vector lane, which LLVM
+does for a `&mut [Body; 5]` with its known length. Our generated C
+kept the three-deep loop nest and went through memory for every body,
+and `restrict` on the parameter changed nothing; a full-unroll pragma
+on the loops alone took it from 0.15 s to 0.12, Rust's 0.11. The
+backend now emits that hint for a loop over a literal range or a
+fixed-length array of at most 64 elements.
 
 ## 2026-11-17, the suite: nine programs, four languages
 
@@ -112,6 +122,7 @@ Four costs, each measured before and after:
 | strings benchmark (after this report) | 868 ms | 274 ms | the three rows above together; Rust is at 240, C with `strstr` at 817 |
 | `to_upper` of 15 MB (after this report) | 46 ms | 1 ms | sixteen bytes per step, no `toupper` call |
 | hashmap peak RSS (after this report) | 205 MiB | 149 MiB | occupancy flags in a byte array; growth at three quarters full |
+| nbody (after this report) | 163 ms | 125 ms | loops over small literal ranges unrolled in full, as Rust's are; Rust is at 118 |
 
 And one gap: there was no square root. `std/math` now wraps libm.
 

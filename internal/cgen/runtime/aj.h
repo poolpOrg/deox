@@ -434,6 +434,18 @@ extern int aj_exit_code;
 void aj_spawn(void (*fn)(void *), void *ctx);
 void aj_yield(void);
 
+/* A loop over a small literal range is unrolled in full: with the trip
+ * count fixed the C compiler keeps the loop's values in registers and
+ * packs pairs of operations into vector lanes, as it does for Rust's
+ * fixed-length arrays, which was a third of n-body's run time. */
+#if defined(__clang__)
+#define AJ_UNROLL_FULL _Pragma("clang loop unroll(full)")
+#elif defined(__GNUC__)
+#define AJ_UNROLL_FULL _Pragma("GCC unroll 64")
+#else
+#define AJ_UNROLL_FULL
+#endif
+
 /* Task stacks are a power of two in size and aligned to their size, so
  * a stack's base is the stack pointer with its low bits cleared. The
  * prologue check of every generated function therefore reads no
