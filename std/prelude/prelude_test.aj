@@ -71,3 +71,27 @@ struct Keyed {
     }
     assert(stable, "stable")
 }
+
+@test fn sets() {
+    var s = Set[string]()
+    assert(s.insert("a") && s.insert("b") && !s.insert("a"), "insert reports novelty")
+    assert(s.len() == 2 && s.contains("a") && !s.contains("c"), "membership")
+    assert(s.remove("a") && !s.remove("a") && s.len() == 1, "remove reports presence")
+    var items = s.items()
+    assert(items.len() == 1 && (items.get(0) or "") == "b", "items")
+}
+
+@test fn deques() {
+    var d = Deque[int]()
+    d.push_back(2)
+    d.push_back(3)
+    d.push_front(1)
+    assert(d.len() == 3 && (d.front() or 0) == 1 && (d.back() or 0) == 3, "ends")
+    assert((d.get(1) or 0) == 2, "indexing")
+    assert((d.pop_front() or 0) == 1 && (d.pop_back() or 0) == 3 && (d.pop_front() or 0) == 2, "pops")
+    assert(d.len() == 0 && (d.pop_front() or -1) == -1 && (d.back() or -1) == -1, "empty")
+    for i in 0..1000 { d.push_back(i) }
+    var sum = 0
+    while let Some(x) = d.pop_front() { sum += x }
+    assert(sum == 499500, "drained in order")
+}
