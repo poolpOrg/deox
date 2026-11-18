@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -273,6 +274,71 @@ func TestPrograms(t *testing.T) {
 			}
 			if tc.wantExit == 1 && !strings.Contains(stderr.String(), "reading x: not found") {
 				t.Errorf("stderr lacks the wrapped error: %s", stderr.String())
+			}
+		})
+	}
+}
+
+// TestSeparateCompilation builds programs as one translation unit per
+// package and links them, checking that external names, globals and
+// initialisers agree across units.
+func TestSeparateCompilation(t *testing.T) {
+	needCC(t)
+	cases := []struct {
+		name, path, want string
+		dir              bool
+	}{
+		{"modules", "../checker/testdata/modules/app/cmd/app", "hello module 42\ns3cret\n8 " + runtime.GOOS + " two files\n", true},
+		{"kv", "../../examples/kv.aj", "16 workers x 50 rounds: 2400 of 2400 answers right, counter 800, keys=801 ops=2402\n", false},
+		{"lisp", "../../examples/lisp.aj", "3628800\n5\n", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var info *checker.Info
+			var errs []*checker.Error
+			if tc.dir {
+				info, errs = checker.CheckDir(checker.Config{StdRoot: "../../std"}, tc.path)
+			} else {
+				src, err := os.ReadFile(tc.path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, errs = checker.Check(checker.Config{StdRoot: "../../std"}, tc.path, src)
+			}
+			if len(errs) > 0 {
+				t.Fatalf("check: %v", errs[0])
+			}
+			units, err := GeneratePackages(info, false)
+			if err != nil {
+				t.Fatalf("generate: %v", err)
+			}
+			dir := t.TempDir()
+			h, rt := Runtime()
+			for fname, content := range map[string]string{"aj.h": h, "aj.c": rt} {
+				if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", filepath.Join(dir, "prog"), "-I", dir, filepath.Join(dir, "aj.c")}
+			for i, u := range units {
+				f := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
+				if err := os.WriteFile(f, []byte(u.C), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, f)
+			}
+			for _, l := range Links(info) {
+				args = append(args, "-l"+l)
+			}
+			if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+				t.Fatalf("cc: %v\n%s", err, out)
+			}
+			out, err := exec.Command(filepath.Join(dir, "prog")).Output()
+			if err != nil {
+				t.Fatalf("run: %v\n%s", err, out)
+			}
+			if !strings.HasPrefix(string(out), tc.want) {
+				t.Errorf("stdout:\n%s\nwant prefix:\n%s", out, tc.want)
 			}
 		})
 	}

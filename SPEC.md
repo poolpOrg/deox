@@ -798,7 +798,15 @@ directory within its module; the internal rule of §8.4 and the file
 suffixes of §8.5 are enforced; git requires go through the lockfile of
 §8.3; the standard library is embedded in the `aljuna` binary and
 unpacked once per version into the user's cache, with `ALJUNA_STD`
-overriding it for work on the library itself.
+overriding it for work on the library itself. Packages are compiled
+separately: each package is generated as one C translation unit and
+compiled to an object cached by the hash of its own C, so a change to
+one package recompiles that package alone, and the standard library's
+objects are shared by every program that imports them. Plain functions
+and globals have external linkage under names mangled from their
+package path; generic instantiations, interface tables and runtime
+helpers are emitted as statics in every unit that uses them, since
+they are instantiated on demand rather than per package.
 
 ### 8.2 Standard library
 
@@ -1035,5 +1043,4 @@ with `or`, dropping what the list still owned. Expressions that are
 borrows are now recorded by the checker for the generator. What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
-the 256 KiB stack default on OpenBSD (§6.1), and separate compilation
-of packages, which the build cache stands in for (§8.1).
+and the 256 KiB stack default on OpenBSD (§6.1).

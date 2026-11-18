@@ -36,6 +36,7 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	pkg       *types.Package     // the unit's package under separate compilation; nil for one unit
 	callbacks map[*fnInst]string // C-callable trampolines by target
 	lastThunk string             // the C function of the closure genClosure built last
 	sortN     int                // sorts specialised at a call site
@@ -89,17 +90,115 @@ type fnInst struct {
 	binds map[*types.TypeParam]types.Type
 	name  string
 	sig   *types.Signature
+	// external marks a plain function with a translation unit of its own
+	// (separate compilation): defined without static in its package's
+	// unit, declared extern in every other.
+	external bool
 }
 
-// Generate returns the C translation unit for the checked program.
+// Generate returns one C translation unit for the whole checked program.
 func Generate(info *checker.Info) (string, error) { return generate(info, false) }
+
+// Unit is the C translation unit of one package under separate
+// compilation: its plain functions and globals with external linkage,
+// and a static copy of every generic instance, helper, type and builtin
+// it uses. The main package's unit also holds the entry point.
+type Unit struct {
+	Pkg *types.Package
+	C   string
+}
+
+// GeneratePackages returns one translation unit per package. Units can
+// be compiled on their own and cached by their text: a change to one
+// package recompiles its unit and the units whose generated text that
+// change reached, and the rest are linked as they were.
+func GeneratePackages(info *checker.Info, tests bool) ([]Unit, error) {
+	var units []Unit
+	for _, p := range info.Packages {
+		g := newGen(info)
+		g.pkg = p
+		if g.main == nil {
+			return nil, &Error{"no main package"}
+		}
+		g.pre.WriteString("typedef struct aj_unit_ { char _; } aj_unit_;\n")
+		var mainFn *types.Func
+		for _, d := range info.Decls[p] {
+			if d.Func == nil || d.Func.Sig == nil || !g.isExternal(d.Func) {
+				continue
+			}
+			g.instance(d.Func, nil)
+			if p.IsMain && d.Func.Name() == "main" && d.Func.Recv == nil {
+				mainFn = d.Func
+			}
+		}
+		if p.IsMain && tests {
+			for _, t := range info.Tests {
+				g.instance(t, nil)
+			}
+		} else if p.IsMain && mainFn == nil {
+			return nil, &Error{"no main function"}
+		}
+		g.emitGlobals()
+		g.drain()
+		if len(g.errs) > 0 {
+			return nil, &Error{strings.Join(g.errs, "\n")}
+		}
+		var out strings.Builder
+		g.writeUnit(&out)
+		if p.IsMain {
+			if tests {
+				g.emitTestMain(&out, info.Tests)
+			} else {
+				g.emitMain(&out, mainFn)
+			}
+		}
+		units = append(units, Unit{Pkg: p, C: out.String()})
+	}
+	return units, nil
+}
+
+// pkgTag names a package in external symbols.
+func pkgTag(p *types.Package) string {
+	if p == nil || p.IsMain {
+		return "main"
+	}
+	return sanitize(p.Path)
+}
+
+// isExternal reports whether fn gets external linkage under separate
+// compilation: a plain function or method with a body, generic in
+// nothing, so that exactly one unit defines it. Generic functions,
+// builtins and closures are instantiated where they are used.
+func (g *Gen) isExternal(fn *types.Func) bool {
+	if g.pkg == nil || fn.Pkg == nil || fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
+		return false
+	}
+	if len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
+		return false
+	}
+	return true
+}
+
+// externalName is the symbol of an external function, the same in every
+// unit: the package tag, the receiver type and the name.
+func externalName(fn *types.Func) string {
+	s := "aje_" + pkgTag(fn.Pkg) + "_"
+	if fn.Recv != nil {
+		s += sanitize(fn.Recv.Obj.Name()) + "_m_"
+	} else {
+		s += "f_"
+	}
+	return s + sanitize(fn.Name())
+}
 
 // GenerateTests returns a translation unit whose entry point lists the
 // package's tests with --list and runs one with --run NAME, exiting 0 on
 // success and 1 when the test returns an error. A panic aborts.
 func GenerateTests(info *checker.Info) (string, error) { return generate(info, true) }
 
-func generate(info *checker.Info, tests bool) (string, error) {
+// newGen prepares a generator over a checked program, finding the main
+// package and the prelude's types.
+func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
 		typeActive: map[string]bool{}, helpers: map[string]string{},
@@ -126,6 +225,11 @@ func generate(info *checker.Info, tests bool) (string, error) {
 			}
 		}
 	}
+	return g
+}
+
+func generate(info *checker.Info, tests bool) (string, error) {
+	g := newGen(info)
 	if g.main == nil {
 		return "", &Error{"no main package"}
 	}
@@ -154,15 +258,31 @@ func generate(info *checker.Info, tests bool) (string, error) {
 		return "", &Error{"no main function"}
 	}
 	g.emitGlobals()
+	g.drain()
+	if len(g.errs) > 0 {
+		return "", &Error{strings.Join(g.errs, "\n")}
+	}
+	var out strings.Builder
+	g.writeUnit(&out)
+	if tests {
+		g.emitTestMain(&out, info.Tests)
+	} else {
+		g.emitMain(&out, mainFn)
+	}
+	return out.String(), nil
+}
+
+// drain emits every queued instance, and what those pull in.
+func (g *Gen) drain() {
 	for len(g.fnQueue) > 0 {
 		inst := g.fnQueue[0]
 		g.fnQueue = g.fnQueue[1:]
 		g.emitFunc(inst)
 	}
-	if len(g.errs) > 0 {
-		return "", &Error{strings.Join(g.errs, "\n")}
-	}
-	var out strings.Builder
+}
+
+// writeUnit assembles the sections of a translation unit.
+func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString("/* generated by aljuna; do not edit */\n#include \"aj.h\"\n\n")
 	out.WriteString(g.pre.String())
 	out.WriteString("\n")
@@ -173,12 +293,31 @@ func generate(info *checker.Info, tests bool) (string, error) {
 	out.WriteString(g.protos.String())
 	out.WriteString("\n")
 	out.WriteString(g.funcs.String())
-	if tests {
-		g.emitTestMain(&out, info.Tests)
-	} else {
-		g.emitMain(&out, mainFn)
+}
+
+// emitInits declares the initialisers the entry point calls: every
+// package's under separate compilation, in dependency order.
+func (g *Gen) emitInits(out *strings.Builder) {
+	if g.pkg == nil {
+		return
 	}
-	return out.String(), nil
+	for _, p := range g.info.Packages {
+		if p != g.pkg {
+			fmt.Fprintf(out, "void aje_init_%s(void);\n", pkgTag(p))
+		}
+	}
+}
+
+func (g *Gen) callInits(out *strings.Builder) {
+	if g.pkg == nil {
+		if g.initFn != "" {
+			fmt.Fprintf(out, "\t%s();\n", g.initFn)
+		}
+		return
+	}
+	for _, p := range g.info.Packages {
+		fmt.Fprintf(out, "\taje_init_%s();\n", pkgTag(p))
+	}
 }
 
 // emitTestMain writes the entry point of a test binary.
@@ -206,10 +345,9 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 		out.WriteString("\t\t\taj_exit_code = 1;\n\t\t}\n\t\treturn;\n\t}\n")
 	}
 	out.WriteString("\tfprintf(stderr, \"no such test: %s\\n\", name);\n\taj_exit_code = 2;\n}\n")
+	g.emitInits(out)
 	out.WriteString("\nstatic void aj_main_task(void *arg) {\n\t(void)arg;\n")
-	if g.initFn != "" {
-		fmt.Fprintf(out, "\t%s();\n", g.initFn)
-	}
+	g.callInits(out)
 	out.WriteString("\tif (aj_argc == 2 && strcmp(aj_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; aj_test_names[i]; i++) printf(\"%s\\n\", aj_test_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (aj_argc == 3 && strcmp(aj_argv[1], \"--run\") == 0) {\n\t\taj_run_test(aj_argv[2]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME\\n\", aj_argv[0]);\n\taj_exit_code = 2;\n}\n")
@@ -1190,6 +1328,15 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 	inst := &fnInst{fn: fn, binds: binds, name: g.uniqueName(base)}
 	inst.sig = types.Subst(fn.Sig, binds).(*types.Signature)
 	g.fnInsts[key] = inst
+	if g.isExternal(fn) {
+		inst.name = externalName(fn)
+		inst.external = true
+		if fn.Pkg != g.pkg {
+			// Defined in its own package's unit: a declaration is enough.
+			g.protos.WriteString(g.signatureC(inst) + ";\n")
+			return inst
+		}
+	}
 	if fn.Extern != "" {
 		// A C function: declared from its aljunalang signature under a
 		// private name bound to the real symbol, so the declaration can
@@ -1240,7 +1387,10 @@ func Links(info *checker.Info) []string {
 func (g *Gen) signatureC(inst *fnInst) string {
 	sig := inst.sig
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "static %s %s(", g.resultCType(sig), inst.name)
+	if !inst.external {
+		sb.WriteString("static ")
+	}
+	fmt.Fprintf(&sb, "%s %s(", g.resultCType(sig), inst.name)
 	var params []string
 	if sig.Recv != nil {
 		params = append(params, fmt.Sprintf("%s self", g.paramCType(sig.Recv)))
@@ -1341,10 +1491,9 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 // task of the scheduler, and its Result decides the exit code.
 func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 	inst := g.fnInsts[g.instKey(mainFn, nil)]
+	g.emitInits(out)
 	out.WriteString("\nstatic void aj_main_task(void *arg) {\n\t(void)arg;\n")
-	if g.initFn != "" {
-		fmt.Fprintf(out, "\t%s();\n", g.initFn)
-	}
+	g.callInits(out)
 	if mainFn.Sig.Result == nil {
 		fmt.Fprintf(out, "\t%s();\n}\n", inst.name)
 	} else {
@@ -1538,20 +1687,53 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 // emitGlobals declares every package-level value as a C global and emits
 // the function that initialises them in declaration order, packages in
 // dependency order.
+// externalGlobal is the symbol of a package-level value under separate
+// compilation.
+func externalGlobal(v *types.Var) string {
+	return "aje_g_" + pkgTag(v.Pkg) + "_" + sanitize(v.Name())
+}
+
+// globalVar returns the C variable of a package-level value, declaring
+// it extern on first use when another unit defines it.
+func (g *Gen) globalVar(v *types.Var) *cvar {
+	if cv := g.globals[v]; cv != nil {
+		return cv
+	}
+	if g.pkg == nil || v.Pkg == nil || v.Type == nil {
+		return nil
+	}
+	cv := &cvar{v: v, name: externalGlobal(v), typ: v.Type}
+	g.globals[v] = cv
+	fmt.Fprintf(&g.pre, "extern %s %s;\n", g.cType(v.Type), cv.name)
+	return cv
+}
+
+// emitGlobals defines the package-level values and their initialiser:
+// every package's in one unit, or the unit's own package's under
+// separate compilation, where the symbols are external and the main
+// unit calls each package's initialiser in dependency order.
 func (g *Gen) emitGlobals() {
 	var decls []*checker.DeclInfo
 	for _, p := range g.info.Packages {
+		if g.pkg != nil && p != g.pkg {
+			continue
+		}
 		for _, d := range g.info.Decls[p] {
 			if d.Var != nil {
 				decls = append(decls, d)
 			}
 		}
 	}
-	if len(decls) == 0 {
+	if len(decls) == 0 && g.pkg == nil {
 		return
 	}
 	g.initFn = "ajg_init"
-	fs := newFnState(&fnInst{name: "ajg_init", sig: &types.Signature{}})
+	linkage := "static "
+	if g.pkg != nil {
+		g.initFn = "aje_init_" + pkgTag(g.pkg)
+		linkage = ""
+	}
+	fs := newFnState(&fnInst{name: g.initFn, sig: &types.Signature{}})
 	g.fn = fs
 	g.pushScope(false, "")
 	for _, d := range decls {
@@ -1560,9 +1742,12 @@ func (g *Gen) emitGlobals() {
 			continue
 		}
 		name := g.uniqueName("ajg_" + sanitize(v.Name()))
+		if g.pkg != nil {
+			name = externalGlobal(v)
+		}
 		cv := &cvar{v: v, name: name, typ: v.Type}
 		g.globals[v] = cv
-		fmt.Fprintf(&g.pre, "static %s %s;\n", g.cType(v.Type), name)
+		fmt.Fprintf(&g.pre, "%s%s %s;\n", linkage, g.cType(v.Type), name)
 		vd := d.Decl.(*ast.ValueDecl)
 		if vd.Value == nil {
 			continue
@@ -1574,6 +1759,6 @@ func (g *Gen) emitGlobals() {
 	g.fn.scopes = g.fn.scopes[:0]
 	g.w("@POP@")
 	g.fn = nil
-	fmt.Fprintf(&g.protos, "static void ajg_init(void);\n")
-	g.funcs.WriteString(g.assemble("static void ajg_init(void)", fs, "ajg_init"))
+	fmt.Fprintf(&g.protos, "%svoid %s(void);\n", linkage, g.initFn)
+	g.funcs.WriteString(g.assemble(fmt.Sprintf("%svoid %s(void)", linkage, g.initFn), fs, g.initFn))
 }

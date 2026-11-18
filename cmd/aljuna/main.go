@@ -44,9 +44,8 @@ func usage() {
 	os.Exit(2)
 }
 
-// generate checks the package at name and returns the C translation unit
-// and the libraries to link.
-func generate(name string, src []byte) (string, []string) {
+// check type-checks the package at name and exits on errors.
+func check(name string, src []byte) *checker.Info {
 	var info *checker.Info
 	var errs []*checker.Error
 	if src == nil {
@@ -61,6 +60,13 @@ func generate(name string, src []byte) (string, []string) {
 		fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
 		os.Exit(1)
 	}
+	return info
+}
+
+// generate checks the package at name and returns the whole program as
+// one C translation unit, for `aljuna emit`, and the libraries to link.
+func generate(name string, src []byte) (string, []string) {
+	info := check(name, src)
 	c, err := cgen.Generate(info)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -71,7 +77,13 @@ func generate(name string, src []byte) (string, []string) {
 
 // build compiles the generated C with the system compiler.
 func build(name, out string, src []byte) {
-	c, libs := generate(name, src)
+	info := check(name, src)
+	units, err := cgen.GeneratePackages(info, false)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	libs := cgen.Links(info)
 	dir, err := os.MkdirTemp("", "aljuna-build-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -79,8 +91,7 @@ func build(name, out string, src []byte) {
 	}
 	defer os.RemoveAll(dir)
 	h, rt := cgen.Runtime()
-	files := map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c}
-	for fname, content := range files {
+	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt} {
 		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -98,41 +109,60 @@ func build(name, out string, src []byte) {
 	if flags := os.Getenv("ALJUNA_CFLAGS"); flags != "" {
 		cflags = append(strings.Fields(flags), cflags...)
 	}
-	rtObj := runtimeObject(cc, cflags, dir, h, rt)
-	args := append(append([]string{}, cflags...), "-lm", "-o", out, filepath.Join(dir, "prog.c"), rtObj, "-I", dir)
+	cache := cacheDir()
+	os.MkdirAll(filepath.Join(cache, "obj"), 0o755)
+	// Separate compilation: each package's unit is compiled on its own
+	// and cached by the hash of its text, the compiler, the flags and
+	// the runtime header, so a change recompiles only the units it
+	// reached; the rest are linked as they were.
+	objects := []string{runtimeObject(cc, cflags, dir, h, rt)}
+	for i, u := range units {
+		sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(cflags, " ") + "\x00" + h + "\x00" + u.C))
+		obj := filepath.Join(cache, "obj", hex.EncodeToString(sum[:16])+".o")
+		if _, err := os.Stat(obj); err != nil {
+			src := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
+			if err := os.WriteFile(src, []byte(u.C), 0o644); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			tmp := obj + fmt.Sprintf(".%d", os.Getpid())
+			args := append(append([]string{}, cflags...), "-c", "-I", dir, "-o", tmp, src)
+			cmd := exec.Command(cc, args...)
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			if err := cmd.Run(); err != nil {
+				keep := filepath.Join(os.TempDir(), "aljuna-last-build.c")
+				os.WriteFile(keep, []byte(u.C), 0o644)
+				fmt.Fprintf(os.Stderr, "C compilation of package %s failed; generated code kept at %s\n", u.Pkg.Path, keep)
+				os.Exit(1)
+			}
+			os.Rename(tmp, obj)
+		}
+		objects = append(objects, obj)
+	}
+	// The executable itself is cached by its objects and libraries.
+	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(objects, " ") + "\x00" + strings.Join(libs, " ")))
+	cached := filepath.Join(cache, "bin", hex.EncodeToString(sum[:16]))
+	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
+	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
+		return
+	}
+	args := append(append([]string{}, cflags...), "-lm", "-o", out)
+	args = append(args, objects...)
 	for _, l := range libs {
 		args = append(args, "-l"+l)
-	}
-	// The build cache: the same generated C, runtime, compiler, flags and
-	// libraries give the same executable, so a rebuild with nothing
-	// changed is a copy from the cache.
-	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(args[:len(args)-len(libs)-5], " ") + "\x00" + c + "\x00" + rtObj + "\x00" + strings.Join(libs, " ")))
-	cached := ""
-	if cache := cacheDir(); cache != "" {
-		if err := os.MkdirAll(filepath.Join(cache, "bin"), 0o755); err == nil {
-			cached = filepath.Join(cache, "bin", hex.EncodeToString(sum[:16]))
-			if data, err := os.ReadFile(cached); err == nil {
-				if os.WriteFile(out, data, 0o755) == nil {
-					return
-				}
-			}
-		}
 	}
 	cmd := exec.Command(cc, args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		keep := filepath.Join(os.TempDir(), "aljuna-last-build.c")
-		os.WriteFile(keep, []byte(c), 0o644)
-		fmt.Fprintf(os.Stderr, "C compilation failed; generated code kept at %s\n", keep)
+		fmt.Fprintln(os.Stderr, "linking failed")
 		os.Exit(1)
 	}
-	if cached != "" {
-		if data, err := os.ReadFile(out); err == nil {
-			tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
-			if os.WriteFile(tmp, data, 0o755) == nil {
-				os.Rename(tmp, cached)
-			}
+	if data, err := os.ReadFile(out); err == nil {
+		tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
+		if os.WriteFile(tmp, data, 0o755) == nil {
+			os.Rename(tmp, cached)
 		}
 	}
 }

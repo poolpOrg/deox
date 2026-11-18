@@ -444,7 +444,7 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		v, _ := g.info.Uses[id].(*types.Var)
 		cv := g.fn.vars[v]
 		if cv == nil {
-			cv = g.globals[v]
+			cv = g.globalVar(v)
 		}
 		if cv == nil {
 			g.unsupported("assignment to " + id.Name)
@@ -1062,7 +1062,7 @@ func (g *Gen) isPlace(e ast.Expr) bool {
 	switch x := e.(type) {
 	case *ast.Ident:
 		v, ok := g.info.Uses[x].(*types.Var)
-		return ok && v != nil && (g.fn.vars[v] != nil || g.globals[v] != nil)
+		return ok && v != nil && (g.fn.vars[v] != nil || g.globalVar(v) != nil)
 	case *ast.ParenExpr:
 		return g.isPlace(x.X)
 	case *ast.SelectorExpr:
@@ -1088,7 +1088,7 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		v, _ := g.info.Uses[x].(*types.Var)
 		cv := g.fn.vars[v]
 		if cv == nil {
-			cv = g.globals[v]
+			cv = g.globalVar(v)
 		}
 		if cv == nil {
 			g.unsupported("variable " + x.Name)
@@ -1387,7 +1387,7 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 	case *types.Var:
 		cv := g.fn.vars[o]
 		if cv == nil {
-			cv = g.globals[o]
+			cv = g.globalVar(o)
 		}
 		if cv == nil {
 			g.unsupported("variable " + x.Name)
