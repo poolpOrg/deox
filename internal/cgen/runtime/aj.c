@@ -67,10 +67,29 @@ __attribute__((noreturn)) void aj_panic(aj_string msg) {
 /* print and eprint write the line with one write(2) each under a lock,
  * so lines from different tasks never interleave and a write through
  * os.stdout() never overtakes an earlier print. */
+static void aj_write_raw(int fd, const char *p, aj_size left) {
+	while (left > 0) {
+		ssize_t n = write(fd, p, left);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			return;
+		}
+		p += n;
+		left -= (aj_size)n;
+	}
+}
+
 static void aj_print_fd(int fd, aj_string s) {
+	char buf[4096];
 	pthread_mutex_lock(&aj_print_mu);
-	aj_rt_write_all(fd, s);
-	aj_rt_write_all(fd, aj_str_from("\n", 1));
+	if (s.len < sizeof buf) {
+		memcpy(buf, aj_str_data(s), s.len);
+		buf[s.len] = '\n';
+		aj_write_raw(fd, buf, s.len + 1);
+	} else {
+		aj_write_raw(fd, aj_str_data(s), s.len);
+		aj_write_raw(fd, "\n", 1);
+	}
 	pthread_mutex_unlock(&aj_print_mu);
 }
 

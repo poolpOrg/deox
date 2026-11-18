@@ -819,6 +819,22 @@ the standard library, resolved from the toolchain installation. `io`, `net`,
 `os` are standard; anything from a domain is not. It needs no entry in any
 manifest.
 
+Implementation status: the library is small and written in aljunalang
+where it can be, with `@builtin` bodies in the C runtime where it must
+be. What is in: `prelude` (Option, Result, Error, List, Map, Set,
+Deque, strbuf, print, eprint, assert, panic); `io` (Error, the Reader
+and Writer interfaces, BufReader with read_line, read_all, copy); `os`
+(files, streaming reads, the standard streams, the file system: stat,
+list_dir, mkdir_all, remove_all, rename, cwd, temp_dir; args, env,
+exit, pid, and signals through notify); `path`; `strings` (search,
+split, join, trim, case, parse_int in any base, parse_float); `math`;
+`time` (Duration, sleep, since, after, tick); `net` (TCP and UDP);
+`process` (run, start, Child); `sync` (Mutex, AtomicInt, WaitGroup);
+`random`; `hash`; `hex`, `base64`, `binary`, `json`; `runtime`; `ffi`.
+Each package's `_test.aj` files are its tests. Not in: dates and
+calendars, regular expressions, TLS, HTTP, compression and logging,
+which are meant to be packages, as Rust does it.
+
 ### 8.3 Dependencies
 
 A dependency is a module prefix and a location. A location is a **local

@@ -25,10 +25,12 @@ cleanup, no tracing garbage collector.
   ownership checker.
 - `internal/cgen` — the C backend and the C runtime (`runtime/aj.h`,
   `runtime/aj.c`).
-- `std/` — the standard library, written in aljunalang: `prelude`, `io`,
-  `os`, `strings`, `math`, `net`, `time`, `runtime`, `ffi`. Mostly
-  signatures with `@builtin` bodies; each package's `_test.aj` files are
-  its tests.
+- `std/` — the standard library: `prelude`, `io`, `os`, `path`,
+  `strings`, `math`, `time`, `net`, `process`, `sync`, `random`, `hash`,
+  `hex`, `base64`, `binary`, `json`, `runtime`, `ffi`. Written in
+  aljunalang where it can be, with `@builtin` bodies in the C runtime
+  where it must be (SPEC §8.2); each package's `_test.aj` files are its
+  tests.
 - `internal/testrun` — `aljuna test DIR`: builds the package's test
   binary and runs each `@test` function in a process of its own.
 - `internal/format` — `aljuna fmt`: prints a parsed file back in the
