@@ -1187,7 +1187,15 @@ against the other branch's type), a layout bug (a box defined before the
 type it holds by value was complete), and one memory-safety bug: the
 generator took ownership of a borrowed `Option` matched or unwrapped
 with `or`, dropping what the list still owned. Expressions that are
-borrows are now recorded by the checker for the generator. What
+borrows are now recorded by the checker for the generator. Four more,
+a diff, a parallel file hasher, a Markdown converter and a maze solver,
+found one friction, now removed (a character literal could not be
+compared with a byte of a string, so parsers wrote character codes),
+and one bug in the LLVM backend: a panic read the drop flags of locals
+not yet initialised. They also met two things left as they are: a
+tuple cannot be built from two borrows to match them together, and the
+wrapping operations of §4.3 are not written yet, so a generator
+multiplies wide and truncates. What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
 and the 256 KiB stack default on OpenBSD (§6.1).

@@ -27,7 +27,13 @@ cleanup, no tracing garbage collector.
   one struct of fixed-size arrays, the 35 instructions are decoded with
   shifts and masks and computed in the machine's own widths with the
   truncating conversions; `chip8 selftest` runs a program assembled in
-  the source and prints the display and the registers).
+  the source and prints the display and the registers), and `diff.aj`
+  (line differences as hunks with context, from a longest-common-
+  subsequence table), `sum.aj` (SHA-256 of a tree of files, hashed by a
+  pool of tasks and checked against a list), `md.aj` (a subset of
+  Markdown to HTML, scanned by byte) and `maze.aj` (a maze carved from a
+  seed and solved with A* over a heap, checked by a breadth-first
+  search); each has a `selftest`.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`. `-backend=llvm` on `build` and `emit`
