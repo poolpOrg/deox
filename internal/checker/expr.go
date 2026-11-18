@@ -2126,6 +2126,12 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	// Bindings borrow from a subject that is a place; only a temporary
 	// subject hands its payloads over as owned values.
 	bindBorrow := subj.borrowed || subj.v != nil
+	if inner, ok := c.enumBehindHandle(st); ok {
+		// Matching through a handle: the object is shared, so its
+		// payloads are never moved out, only borrowed.
+		st, bindBorrow = inner, true
+		c.info.MatchDeref[e.Subject] = true
+	}
 	var result *operand
 	saved := c.snapshot()
 	var branchMoves []map[*types.Var]token.Pos
@@ -2180,6 +2186,21 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
 	}
 	return result
+}
+
+// enumBehindHandle returns the enum a ref or ref mut handle points at,
+// so a match can look through the handle (SPEC §2.3).
+func (c *Checker) enumBehindHandle(t types.Type) (types.Type, bool) {
+	r, ok := t.(*types.Ref)
+	if !ok {
+		return nil, false
+	}
+	if n, ok := r.Elem.(*types.Named); ok {
+		if _, isEnum := n.Underlying().(*types.Enum); isEnum {
+			return n, true
+		}
+	}
+	return nil, false
 }
 
 func isNever(t types.Type) bool {

@@ -295,6 +295,19 @@ match (weak a).upgrade() {
 }
 ```
 
+A `match`, `if let` or `while let` whose subject is a handle to an enum
+looks through the handle: the patterns name the enum's variants and the
+bindings borrow through the handle, which stays alive for the match.
+
+```
+fn sum(t: ref Tree) -> int {
+    return match t {
+        Leaf(v)    => v
+        Node(l, r) => sum(l) + sum(r)
+    }
+}
+```
+
 Cycles through `ref mut` are collected by the runtime (SPEC §2.4);
 `runtime.collect_cycles()` runs a collection now.
 

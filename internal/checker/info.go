@@ -45,6 +45,10 @@ type Info struct {
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
+	// MatchDeref marks a match, if-let or while-let subject that is a
+	// handle to an enum: the patterns apply to the object behind it and
+	// the bindings borrow through the handle.
+	MatchDeref map[ast.Expr]bool
 }
 
 // DeclInfo is one top-level declaration with its file.
@@ -181,5 +185,6 @@ func newInfo() *Info {
 		StructLits:  map[*ast.StructLit]*types.Named{},
 		FuncRefs:    map[ast.Expr]*types.Func{},
 		Borrowed:    map[ast.Expr]bool{},
+		MatchDeref:  map[ast.Expr]bool{},
 	}
 }

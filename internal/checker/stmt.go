@@ -578,7 +578,12 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 		if subj.isUntyped() {
 			st = types.Default(st.(*types.Basic))
 		}
-		c.pattern(s.Let, st, subj.borrowed || subj.v != nil, subj.v)
+		borrow := subj.borrowed || subj.v != nil
+		if inner, ok := c.enumBehindHandle(st); ok {
+			st, borrow = inner, true
+			c.info.MatchDeref[s.Cond] = true
+		}
+		c.pattern(s.Let, st, borrow, subj.v)
 		if c.irrefutable(s.Let, st) {
 			c.errorf(s.Let.Pos(), "this pattern always matches; use let instead of if let")
 		}
@@ -715,7 +720,12 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 		subj := c.valueExpr(s.Cond, nil, "while let")
 		if subj.mode != invalid {
 			st := subj.typ
-			c.pattern(s.Let, st, subj.borrowed || subj.v != nil, subj.v)
+			borrow := subj.borrowed || subj.v != nil
+			if inner, ok := c.enumBehindHandle(st); ok {
+				st, borrow = inner, true
+				c.info.MatchDeref[s.Cond] = true
+			}
+			c.pattern(s.Let, st, borrow, subj.v)
 			if c.irrefutable(s.Let, st) {
 				c.errorf(s.Let.Pos(), "this pattern always matches; the loop would never end")
 			}
@@ -804,8 +814,20 @@ func hasBreakExpr(e ast.Expr, depth int, label string) bool {
 		return hasBreakExpr(e.X, depth, label)
 	case *ast.MatchExpr:
 		for _, arm := range e.Arms {
-			if be, ok := arm.Body.(*ast.BlockExpr); ok && hasBreak(be.Block, label) {
-				return true
+			switch b := arm.Body.(type) {
+			case *ast.BlockExpr:
+				if hasBreak(b.Block, label) {
+					return true
+				}
+			case *ast.ControlExpr:
+				// An arm that is a bare break: `None => break`.
+				if b.Kind == token.BREAK && ((b.Label == "" && depth == 0) || (b.Label != "" && b.Label == label)) {
+					return true
+				}
+			default:
+				if hasBreakExpr(b, depth, label) {
+					return true
+				}
 			}
 		}
 	case *ast.IfExpr:

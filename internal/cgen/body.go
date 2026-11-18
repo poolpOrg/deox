@@ -527,7 +527,7 @@ func (g *Gen) genContinue(label string) {
 // value blocks assigning to it.
 func (g *Gen) genIf(s *ast.IfStmt, result string) {
 	if s.Let != nil {
-		st := g.typeOf(s.Cond)
+		st := g.subjectType(s.Cond)
 		subj, owned := g.matchSubject(s.Cond)
 		cond := g.patternCond(s.Let, st, subj)
 		g.w("if (%s) {", cond)
@@ -711,7 +711,7 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 	g.fn.indent++
 	g.pushScope(false, "")
 	if s.Let != nil {
-		st := g.typeOf(s.Cond)
+		st := g.subjectType(s.Cond)
 		subj, owned := g.matchSubject(s.Cond)
 		g.w("if (!(%s)) goto %s;", g.patternCond(s.Let, st, subj), sc.brk)
 		g.bindPattern(s.Let, st, subj, owned)
@@ -2224,8 +2224,31 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 
 // matchSubject evaluates a subject into a named C value and reports
 // whether its payloads are owned by the match (a temporary subject).
+// subjectType is the type the patterns of a match apply to: the enum
+// behind the handle when the subject is one.
+func (g *Gen) subjectType(e ast.Expr) types.Type {
+	t := g.typeOf(e)
+	if g.info.MatchDeref[e] {
+		return t.(*types.Ref).Elem
+	}
+	return t
+}
+
 func (g *Gen) matchSubject(e ast.Expr) (string, bool) {
 	t := g.typeOf(e)
+	if g.info.MatchDeref[e] {
+		// The handle stays alive for the match (a temporary one is
+		// dropped with the statement) and the patterns read through it.
+		var h string
+		if g.isPlace(e) {
+			h = g.genPlace(e)
+		} else {
+			h = g.ownedTemp(t, g.genExpr(e, true), false)
+		}
+		tmp := g.tmp("m")
+		g.w("%s %s = %s;", g.cType(t), tmp, h)
+		return tmp + "->val", false
+	}
 	owned := false
 	switch e.(type) {
 	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.ParenExpr:
@@ -2329,7 +2352,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 }
 
 func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
-	st := g.typeOf(x.Subject)
+	st := g.subjectType(x.Subject)
 	rt := g.typeOf(x)
 	subj, owned := g.matchSubject(x.Subject)
 	res := ""
