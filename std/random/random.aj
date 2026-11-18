@@ -1,6 +1,8 @@
 // Pseudo-random numbers: a seeded generator (xoshiro256**) that is
 // deterministic from its seed, and entropy from the operating system
 // to seed it when reproducibility is not wanted.
+import "math"
+import "strings"
 
 /// A generator; copy it to fork the sequence.
 @copyable
@@ -61,4 +63,59 @@ pub fn (r: inout Rng) shuffle[T](xs: inout List[T]) {
 pub fn (r: inout Rng) pick[T](xs: List[T]) -> borrow Option[T] from xs {
     if xs.len() == 0 { return None }
     return xs.get(size(r.below(int(xs.len()))))
+}
+
+/// A normally distributed number with mean 0 and deviation 1.
+pub fn (r: inout Rng) gaussian() -> f64 {
+    var u1 = r.float()
+    while u1 == 0.0 { u1 = r.float() }
+    let u2 = r.float()
+    return math.sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi * u2)
+}
+
+/// n random bytes from the generator.
+pub fn (r: inout Rng) bytes(n: size) -> bytes {
+    var sb = strbuf()
+    var left = n
+    while left > 0 {
+        var word = r.next()
+        var k: size = 0
+        while k < 8 && left > 0 {
+            sb.push_byte(u8.truncate(word))
+            word >>= 8
+            left -= 1
+            k += 1
+        }
+    }
+    return strings.to_bytes(sb.into_string())
+}
+
+/// n random bytes from the operating system's entropy.
+pub fn entropy_bytes(n: size) -> bytes {
+    var r = new()
+    return r.bytes(n)
+}
+
+let hexdigits = "0123456789abcdef"
+
+/// A version 4 UUID from the generator, such as
+/// 7f1e9c3a-4b2d-4e8f-9a1c-0d2e3f4a5b6c.
+pub fn (r: inout Rng) uuid() -> string {
+    let raw = r.bytes(16)
+    var sb = strbuf()
+    for i in 0..raw.len() {
+        var b = raw[i]
+        if i == 6 { b = (b & 0x0F) | 0x40 }
+        if i == 8 { b = (b & 0x3F) | 0x80 }
+        if i == 4 || i == 6 || i == 8 || i == 10 { sb.push("-") }
+        sb.push_byte(hexdigits[size(b >> 4)])
+        sb.push_byte(hexdigits[size(b & 0x0F)])
+    }
+    return sb.into_string()
+}
+
+/// A version 4 UUID from the operating system's entropy.
+pub fn uuid() -> string {
+    var r = new()
+    return r.uuid()
 }

@@ -851,12 +851,18 @@ exit, pid, and signals through notify); `path`; `strings` (search,
 split, join, trim, case, parse_int in any base, parse_float, runes:
 decoding, counting, classes and case maps for ASCII and Latin-1, lines,
 count, split_n, padding, reverse, and bytes to and from strings);
-`math`;
-`time` (Duration, sleep, since, after, tick); `net` (TCP and UDP);
+`math` (libm, nan and inf tests, integer min, max, abs, clamp, gcd,
+lcm and ipow, popcount and the zero counts); `time` (Duration with
+constructors, parse_duration and a readable format, sleep, since,
+after, tick, and Date: Unix time to and from a calendar date in UTC or
+the local zone, weekday, yearday, arithmetic, RFC 3339 formatting and
+parsing); `net` (TCP and UDP);
 `process` (run, start, Child); `sync` (Mutex, AtomicInt, WaitGroup);
-`random`; `hash`; `hex`, `base64`, `binary`, `json`; `runtime`; `ffi`.
-Each package's `_test.aj` files are its tests. Not in: dates and
-calendars, TLS, HTTP, compression and logging,
+`random` (a seeded generator and entropy: integers, floats, gaussian,
+bytes, uuid, shuffle and pick); `hash`; `hex`, `base64`, `binary`,
+`json`; `runtime`; `ffi`.
+Each package's `_test.aj` files are its tests. Not in: time zones
+beyond the local one, TLS, HTTP, compression and logging,
 which are meant to be packages, as Rust does it.
 
 ### 8.3 Dependencies

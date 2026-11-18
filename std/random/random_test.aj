@@ -57,3 +57,26 @@
     var g = new()
     assert(g.below(100) < 100, "a generator seeded from entropy works")
 }
+
+@test fn gaussian_bytes_uuid() {
+    var r = seed(42)
+    var sum = 0.0
+    var sumsq = 0.0
+    for _ in 0..4000 {
+        let g = r.gaussian()
+        sum += g
+        sumsq += g * g
+    }
+    let mean = sum / 4000.0
+    let variance = sumsq / 4000.0 - mean * mean
+    assert(mean > -0.1 && mean < 0.1 && variance > 0.8 && variance < 1.2, f"mean {mean} variance {variance}")
+    let b = r.bytes(11)
+    assert(b.len() == 11, "eleven bytes")
+    assert(entropy_bytes(0).len() == 0 && entropy_bytes(3).len() == 3, "entropy bytes")
+    let u = r.uuid()
+    assert(u.len() == 36 && u[8] == 45 && u[13] == 45 && u[14] == 52 && u[18] == 45 && u[23] == 45, f"uuid shape: {u}")
+    assert(uuid() != uuid(), "fresh uuids differ")
+    var again = seed(42)
+    var fresh = seed(42)
+    assert(again.gaussian() == fresh.gaussian(), "deterministic from the seed")
+}

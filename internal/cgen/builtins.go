@@ -356,8 +356,19 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("aj_string v;\n\tif (aj_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 	case "os..exit":
 		body = "fflush(stdout); exit((int)p_code);"
-	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2":
+	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
+		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2":
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())
+	case "math..hypot":
+		body = "return hypot(p_x, p_y);"
+	case "math..popcount":
+		body = "return __builtin_popcountll(p_x);"
+	case "math..leading_zeros":
+		body = "return p_x == 0 ? 64 : __builtin_clzll(p_x);"
+	case "math..trailing_zeros":
+		body = "return p_x == 0 ? 64 : __builtin_ctzll(p_x);"
+	case "time..local_offset":
+		body = "time_t t = (time_t)p_unix; struct tm tm; localtime_r(&t, &tm); return (aj_int)tm.tm_gmtoff;"
 	case "math..abs":
 		body = "return fabs(p_x);"
 	case "math..pow", "math..fmin", "math..fmax":

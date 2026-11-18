@@ -126,6 +126,10 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:    "numbers.aj",
+			wantOut: "-2 3 5 3 1024 true true\n-2 3 7 10 6 12 1024 8 63 3\n1h30m 1.5 1.5 1.5s -1ns\n2023-11-14T22:13:20Z 2 318 1700000000\n2026-11-18T13:34:56.25+01:00 2026-11-18T12:34:56.25Z 2026-11-20T01:34:56.25+01:00 26390.4 2026-11-18\n60 false 28 1969-12-31T00:00:00Z\ntrue 4 36 52 true\n",
+		},
+		{
 			file:    "textops.aj",
 			wantOut: "97 233 128512 33 | 3 \u00e9ba \u00c9 true true\nhi body 2 2 007 2\n3 99 abc true\nbob@example: bob at example\nann@corp: ann at corp\nmail <x> and <x> today | 3 | false\na<1>b<22>\nregex: unterminated [ at offset 0\n",
 		},
@@ -491,6 +495,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/iterators.aj", must: true},
 		{file: "../checker/testdata/ok/orderedmap.aj", must: true},
 		{file: "../checker/testdata/ok/textops.aj", must: true},
+		{file: "../checker/testdata/ok/numbers.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},
