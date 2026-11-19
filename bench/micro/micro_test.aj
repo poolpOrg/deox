@@ -6,8 +6,10 @@ import "aesgcm"
 import "blake3"
 import "chacha20poly1305"
 import "hex"
+import "hmac"
 import "json"
 import "md5"
+import "pbkdf2"
 import "regex"
 import "sha1"
 import "sha256"
@@ -49,6 +51,15 @@ fn words(n: int) -> List[string] {
 @bench fn sha3_256_64k(n: int) {
     let data = strings.repeat("x", 65536)
     for _ in 0..n { discard sha3.sum(data) }
+}
+
+@bench fn hmac_sha256_64_bytes(n: int) {
+    let msg = strings.repeat("x", 64)
+    for _ in 0..n { discard hmac.sum(sha256.hash, "a key of some length", msg) }
+}
+
+@bench fn pbkdf2_sha256_1000_iterations(n: int) {
+    for _ in 0..n { discard pbkdf2.derive(sha256.hash, "password", "salt", 1000, 32) }
 }
 
 @bench fn blake3_1k(n: int) {
