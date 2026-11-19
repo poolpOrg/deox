@@ -360,12 +360,64 @@ int aj_str_cmp(aj_string a, aj_string b) {
 /* strbuf                                                              */
 
 void aj_sb_reserve(aj_sb *sb, aj_size extra) {
-	if (sb->len + extra <= sb->cap) return;
+	if (extra <= sb->cap - sb->len) return;
+	if (extra > (SIZE_MAX >> 2) - sb->len) aj_panic_cstr("out of memory");
 	aj_size cap = sb->cap ? sb->cap * 2 : 64;
 	while (cap < sb->len + extra) cap *= 2;
-	sb->data = realloc(sb->data, cap);
-	if (sb->data == NULL) aj_panic_cstr("out of memory");
+	/* The block is an aj_strbuf with room for cap bytes and the NUL
+	 * that ends a string's buffer. */
+	char *blk = realloc(sb->data ? sb->data - AJ_SB_HDR : NULL, AJ_SB_HDR + cap + 1);
+	if (blk == NULL) aj_panic_cstr("out of memory");
+	sb->data = blk + AJ_SB_HDR;
 	sb->cap = cap;
+}
+
+void aj_sb_copy_within_slow(aj_sb *sb, aj_size from, aj_size n) {
+	aj_size len = sb->len;
+	if (from >= len) {
+		if (n == 0 && from == len) return;
+		aj_panic_cstr("index out of range");
+	}
+	if (n == 0) return;
+	/* Thirty-two bytes more than asked, so that the matches that
+	 * follow find the room their fixed copies need. */
+	if (sb->cap - len < n || sb->cap - len - n < 32) {
+		if (n > (SIZE_MAX >> 3)) aj_panic_cstr("out of memory");
+		aj_sb_reserve(sb, n + 32);
+	}
+	char *d = sb->data + len;
+	const char *s = sb->data + from;
+	aj_size dist = len - from;
+	if (dist >= n) {
+		memcpy(d, s, n);
+	} else if (dist == 1) {
+		memset(d, (unsigned char)*s, n);
+	} else {
+		/* The pattern of dist bytes, then what is written so far
+		 * again, doubling: each copy reads only bytes already there. */
+		memcpy(d, s, dist);
+		aj_size done = dist;
+		while (done < n) {
+			aj_size k = done < n - done ? done : n - done;
+			memcpy(d + done, d, k);
+			done += k;
+		}
+	}
+	sb->len = len + n;
+}
+
+aj_offset aj_bytes_index(const void *hay, aj_size n, const void *needle, aj_size m) {
+	if (m == 0) return 0;
+	if (m > n) return -1;
+	const unsigned char *h = hay, *nd = needle;
+	const unsigned char *p = h, *end = h + (n - m) + 1;
+	while (p < end) {
+		p = memchr(p, nd[0], (size_t)(end - p));
+		if (p == NULL) return -1;
+		if (memcmp(p, nd, m) == 0) return (aj_offset)(p - h);
+		p++;
+	}
+	return -1;
 }
 
 /* ASCII case mapping of a string that is all ASCII; false, and nothing
@@ -470,12 +522,23 @@ void aj_sb_push_rune(aj_sb *sb, aj_rune r) {
 	aj_sb_push_bytes(sb, tmp, (aj_size)n);
 }
 
+/* The builder's block becomes the string's buffer: no byte is copied.
+ * What the builder had in reserve is given back first, so a string
+ * never holds more than its bytes. */
 aj_string aj_sb_into_string(aj_sb *sb) {
-	aj_string s = aj_str_from(sb->data ? sb->data : "", sb->len);
-	free(sb->data);
+	if (sb->data == NULL) return aj_str_from("", 0);
+	aj_strbuf *b = (aj_strbuf *)(sb->data - AJ_SB_HDR);
+	aj_size len = sb->len;
+	if (sb->cap != len) {
+		aj_strbuf *t = realloc(b, AJ_SB_HDR + len + 1);
+		if (t != NULL) b = t;
+	}
+	aj_hdr_init(&b->hdr);
+	b->len = len;
+	b->data[len] = 0;
 	sb->data = NULL;
 	sb->len = sb->cap = 0;
-	return s;
+	return (aj_string){b, 0, len};
 }
 
 aj_sb aj_sb_copy(const aj_sb *sb) {

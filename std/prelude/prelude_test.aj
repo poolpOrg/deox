@@ -347,3 +347,144 @@ struct Slot {
     let through = h.held.take() or "none"
     assert(through == "h" && h.held == None, "take through a ref mut handle")
 }
+
+// What copy_within must do, one byte at a time.
+fn copy_model(seed: string, from: size, n: size) -> string {
+    var sb = strbuf()
+    sb.push(seed)
+    var at = from
+    for _ in 0..n {
+        sb.push_byte(sb.get(at) or 0)
+        at += 1
+    }
+    return sb.into_string()
+}
+
+fn pattern(len: size, salt: u64) -> string {
+    var sb = strbuf()
+    var x = salt
+    for _ in 0..len {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        sb.push_byte(u8.truncate(x >> 33))
+    }
+    return sb.into_string()
+}
+
+@test fn strbuf_copy_within_matches_a_byte_at_a_time() {
+    // Every start and length over every short builder: distances
+    // below, at and above the sixteen bytes the fast path copies, with
+    // and without overlap, on a fresh builder and on one with room.
+    for len in 1..size(41) {
+        let seed = pattern(len, u64(len))
+        for from in 0..len {
+            for n in 0..size(71) {
+                var a = strbuf()
+                a.push(seed)
+                a.copy_within(from, n)
+                var b = strbuf()
+                b.reserve(4096)
+                b.push(seed)
+                b.copy_within(from, n)
+                let want = copy_model(seed, from, n)
+                assert(a.into_string() == want, f"copy_within({from}, {n}) on {len} bytes")
+                assert(b.into_string() == want, f"copy_within({from}, {n}) on {len} bytes, with room")
+            }
+        }
+    }
+    // Long ones at random.
+    var x: u64 = 88172645463325252
+    for round in 0..size(300) {
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+        let len = 1 + size(x % 5000)
+        let from = size((x >> 16) % u64(len))
+        let n = size((x >> 32) % 70000)
+        let seed = pattern(len, x)
+        var a = strbuf()
+        a.push(seed)
+        a.copy_within(from, n)
+        assert(a.into_string() == copy_model(seed, from, n), f"round {round}: copy_within({from}, {n}) on {len} bytes")
+    }
+    // Chained, as a decoder does: each copy reads what the last wrote.
+    var c = strbuf()
+    var m = strbuf()
+    c.push("abc")
+    m.push("abc")
+    for i in 0..size(2000) {
+        let from = (i * 7) % c.len()
+        let n = (i * 13) % 40
+        c.copy_within(from, n)
+        var at = from
+        for _ in 0..n {
+            m.push_byte(m.get(at) or 0)
+            at += 1
+        }
+    }
+    assert(c.into_string() == m.into_string(), "chained copies")
+    var e = strbuf()
+    e.copy_within(0, 0)
+    assert(e.len() == 0, "nothing from an empty builder")
+}
+
+@test fn strbuf_bulk_bytes() {
+    var sb = strbuf()
+    let block: [5]u8 = [104, 101, 108, 108, 111]
+    sb.push_bytes(block)
+    sb.push_bytes(block[1..3])
+    sb.push_bytes(block[5..])
+    var list = List[u8]()
+    list.push(33)
+    sb.push_bytes(list)
+    assert(sb.substring(0, sb.len()) == "helloel!", "push_bytes of an array, a view and a list")
+    sb.push_repeat('-', 3)
+    sb.push_repeat('x', 0)
+    assert(sb.substring(8, 11) == "---" && sb.substring(3, 3) == "", "push_repeat and substring")
+    if sb.len() == 11 {
+        let view = sb.as_bytes()
+        assert(view.len() == 11 && view[0] == 104 && view[10] == 45, "as_bytes is the bytes so far")
+    }
+    sb.truncate(100)
+    assert(sb.len() == 11, "truncate past the end changes nothing")
+    sb.truncate(5)
+    sb.remove_front(2)
+    sb.remove_front(0)
+    assert(sb.len() == 3, "truncate and remove_front")
+    sb.reserve(1000)
+    sb.push("!")
+    assert(sb.into_string() == "llo!", "what is left")
+    var empty = strbuf()
+    assert(empty.as_bytes().len() == 0 && empty.substring(0, 0) == "", "an empty builder")
+    empty.truncate(0)
+    empty.remove_front(0)
+    assert(empty.into_string() == "", "and its string")
+}
+
+@test fn strbuf_into_string_keeps_every_byte() {
+    // The builder's block becomes the string: at every length around
+    // the sizes it grows by, the string is what was pushed.
+    for n in 0..size(300) {
+        let want = pattern(n, 7)
+        var sb = strbuf()
+        for i in 0..n { sb.push_byte(want[i]) }
+        let got = sb.into_string()
+        assert(got == want && got.len() == n, f"{n} bytes")
+        let again = got + got
+        assert(again.len() == 2 * n && again[n..] == want, f"{n} bytes, joined")
+    }
+    // Short pushes take a path of their own: from the middle and the
+    // end of a longer string, and from a string of their own.
+    let text = pattern(100, 9)
+    for at in 0..size(100) {
+        for k in 0..size(20) {
+            if at + k > 100 { continue }
+            var sb = strbuf()
+            sb.push("0123456789abcdef0123456789abcdef")
+            sb.push(text[at..at + k])
+            sb.push(text[at..at + k].copy())
+            sb.push("|")
+            let got = sb.into_string()
+            assert(got.len() == 33 + 2 * k && got[32..32 + k] == text[at..at + k] && got[32 + k..32 + 2 * k] == text[at..at + k] && got[32 + 2 * k] == 124, f"push of {k} bytes at {at}")
+        }
+    }
+}

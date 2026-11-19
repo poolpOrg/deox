@@ -82,7 +82,7 @@ on, and clang 15 or later for `-backend=llvm`.
   language with no C and in constant time, `rand`, the operating
   system's random bytes, `pem`, and `rsa`, `ecdsa`, `ecdh` and `x509`
   over `pkey`, a binding to the system's libcrypto), `hex`, `base64`,
-  `binary`, `json`, `flate`, `gzip`, `zlib`,
+  `binary`, `bytes`, `slices`, `json`, `flate`, `gzip`, `zlib`,
   the other compression formats (`zstd` and `lz4` both ways, `xz` and
   `bzip2` to decompress, `xxhash` for their checksums), the archives
   (`tar`, `zip`, and `archive`, which tells formats apart and holds the

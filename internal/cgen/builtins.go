@@ -121,6 +121,50 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("if (p_i >= self.sb.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(aj_u8)self.sb.data[p_i]"))
 	case "prelude.strbuf.into_string":
 		body = "return aj_sb_into_string(&self.sb);"
+	case "prelude.strbuf.push_bytes":
+		body = "aj_sb_push_data(&self->sb, p_xs.ptr, p_xs.len);"
+	case "prelude.strbuf.copy_within":
+		body = "aj_sb_copy_within(&self->sb, p_from, p_n);"
+	case "prelude.strbuf.push_repeat":
+		body = "aj_sb_push_repeat(&self->sb, p_x, p_n);"
+	case "prelude.strbuf.truncate":
+		body = "if (p_n < self->sb.len) self->sb.len = p_n;"
+	case "prelude.strbuf.reserve":
+		body = "aj_sb_reserve(&self->sb, p_extra);"
+	case "prelude.strbuf.remove_front":
+		body = "aj_span_bounds(0, p_n, self->sb.len);\n\tif (p_n == 0) return;\n\tmemmove(self->sb.data, self->sb.data + p_n, self->sb.len - p_n);\n\tself->sb.len -= p_n;"
+	case "prelude.strbuf.substring":
+		body = "aj_slice_bounds(p_lo, p_hi, self.sb.len);\n\treturn aj_str_from(self.sb.data ? self.sb.data + p_lo : \"\", p_hi - p_lo);"
+	case "prelude.strbuf.as_bytes":
+		body = fmt.Sprintf("return (%s){ (aj_u8 *)self.sb.data, self.sb.len };", g.cType(sig.Result))
+	case "binary..u16_le", "binary..u32_le", "binary..u64_le", "binary..u16_be", "binary..u32_be", "binary..u64_be":
+		body = fmt.Sprintf("aj_span_bounds(p_at, sizeof(%s), p_s.len);\n\treturn aj_load_%s(aj_str_data(p_s) + p_at);", g.cType(sig.Result), fn.Name())
+	case "binary..get_u16_le", "binary..get_u32_le", "binary..get_u64_le", "binary..get_u16_be", "binary..get_u32_be", "binary..get_u64_be":
+		body = fmt.Sprintf("aj_span_bounds(p_at, sizeof(%s), p_xs.len);\n\treturn aj_load_%s(p_xs.ptr + p_at);", g.cType(sig.Result), strings.TrimPrefix(fn.Name(), "get_"))
+	case "binary..put_u16_le", "binary..put_u32_le", "binary..put_u64_le", "binary..put_u16_be", "binary..put_u32_be", "binary..put_u64_be":
+		body = fmt.Sprintf("aj_span_bounds(p_at, sizeof p_v, p_xs->len);\n\taj_store_%s(p_xs->ptr + p_at, p_v);", strings.TrimPrefix(fn.Name(), "put_"))
+	case "binary..push_u16_le", "binary..push_u32_le", "binary..push_u64_le", "binary..push_u16_be", "binary..push_u32_be", "binary..push_u64_be":
+		body = fmt.Sprintf("aj_sb_%s(&p_sb->sb, p_v);", fn.Name())
+	case "bytes..to_string":
+		body = "return aj_str_from(p_xs.len ? (const char *)p_xs.ptr : \"\", p_xs.len);"
+	case "bytes..from_string":
+		body = "aj_span_bounds(0, p_s.len, p_dst->len);\n\tif (p_s.len != 0) memcpy(p_dst->ptr, aj_str_data(p_s), p_s.len);"
+	case "bytes..equal":
+		body = "return p_a.len == p_b.len && (p_a.len == 0 || memcmp(p_a.ptr, p_b.ptr, p_a.len) == 0);"
+	case "bytes..index_of":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("aj_offset i = aj_bytes_index(p_hay.ptr, p_hay.len, p_needle.ptr, p_needle.len);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.v_Some = { ._0 = (aj_size)i } };", rt, rt)
+	case "bytes..common_prefix":
+		body = "return aj_common_prefix(p_a.ptr, p_b.ptr, p_a.len < p_b.len ? p_a.len : p_b.len);"
+	case "strings..common_prefix":
+		body = "return aj_common_prefix(aj_str_data(p_a), aj_str_data(p_b), p_a.len < p_b.len ? p_a.len : p_b.len);"
+	case "slices..fill":
+		// T is trivial: its bytes are its value, so one of them
+		// repeated is a memset and anything else a plain store.
+		body = "if (sizeof *p_xs->ptr == 1) { if (p_xs->len != 0) memset(p_xs->ptr, *(const unsigned char *)&p_v, p_xs->len); return; }\n\tfor (aj_size i = 0; i < p_xs->len; i++) p_xs->ptr[i] = p_v;"
+	case "slices..copy":
+		// The two may be views of one array that overlap: memmove.
+		body = "aj_span_bounds(0, p_src.len, p_dst->len);\n\tif (p_src.len != 0) memmove(p_dst->ptr, p_src.ptr, p_src.len * sizeof *p_src.ptr);"
 	case "os..args":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("%s l = { NULL, 0, 0 };\n\tfor (int i = 0; i < aj_argc; i++) {\n\t\tif (l.len == l.cap) aj_list_grow((aj_list_raw *)&l, sizeof(aj_string));\n\t\tl.items[l.len++] = aj_str_from(aj_argv[i], strlen(aj_argv[i]));\n\t}\n\treturn l;", rt)

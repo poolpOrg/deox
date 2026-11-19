@@ -441,6 +441,33 @@ pub struct strbuf { }
 /// Everything pushed, as a string. The builder is consumed: start a
 /// new strbuf() for more.
 @builtin pub fn (b: own strbuf) into_string() -> string
+/// Appends the bytes of xs, an array, a List or a slice of bytes, in
+/// one copy.
+@builtin pub fn (b: inout strbuf) push_bytes(xs: []u8)
+/// Appends n bytes read from the builder itself, starting at offset
+/// `from`, as if one byte at a time: when from + n passes the end, the
+/// bytes just appended are read in turn, so the last len() - from
+/// bytes repeat. This is the match copy of an LZ77 decoder, at the
+/// cost of a memory copy. `from` must be below len(), or equal to it
+/// when n is 0; anything else panics as an index out of range does.
+@builtin pub fn (b: inout strbuf) copy_within(from: size, n: size)
+/// Appends the byte x, n times.
+@builtin pub fn (b: inout strbuf) push_repeat(x: u8, n: size)
+/// Drops the bytes from offset n on; a builder of n bytes or fewer is
+/// left alone. The memory is kept for what is pushed next.
+@builtin pub fn (b: inout strbuf) truncate(n: size)
+/// Makes room for `extra` more bytes now, so that pushing them does
+/// not allocate.
+@builtin pub fn (b: inout strbuf) reserve(extra: size)
+/// Removes the first n bytes and moves the rest down; n above len()
+/// panics.
+@builtin pub fn (b: inout strbuf) remove_front(n: size)
+/// A copy of the bytes from lo up to hi, as a string; the builder is
+/// left as it is. Bounds are checked as a slice's are.
+@builtin pub fn (b: strbuf) substring(lo: size, hi: size) -> string
+/// The bytes so far as a slice, without a copy. The slice borrows the
+/// builder: nothing can be pushed while it is in use.
+@builtin pub fn (b: strbuf) as_bytes() -> borrow []u8
 
 /// A set of values, kept in a Map with unit values.
 pub struct Set[T: hashable + equatable] {

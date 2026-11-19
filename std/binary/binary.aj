@@ -1,71 +1,66 @@
-// Fixed-width integers as bytes, little- and big-endian, appended to
-// a strbuf or read from a string at an offset.
+// Fixed-width integers as bytes, little- and big-endian: appended to
+// a strbuf, read from a string at an offset, read from and written to
+// a slice of bytes. Each is one unaligned load or store, with one
+// bounds check.
 //
 //   binary.push_u32_be(&sb, 0xCAFEBABE)
 //   let n = binary.u32_be(header, 4)
+//   binary.put_u64_le(&block[8..16], 0, counter)
 
 /// Appends v to sb as two bytes, least significant first.
-pub fn push_u16_le(sb: inout strbuf, v: u16) {
-    sb.push_byte(u8.truncate(v))
-    sb.push_byte(u8.truncate(v >> 8))
-}
-
+@builtin pub fn push_u16_le(sb: inout strbuf, v: u16)
 /// Appends v to sb as two bytes, most significant first.
-pub fn push_u16_be(sb: inout strbuf, v: u16) {
-    sb.push_byte(u8.truncate(v >> 8))
-    sb.push_byte(u8.truncate(v))
-}
-
+@builtin pub fn push_u16_be(sb: inout strbuf, v: u16)
 /// Appends v to sb as four bytes, least significant first.
-pub fn push_u32_le(sb: inout strbuf, v: u32) {
-    push_u16_le(&sb, u16.truncate(v))
-    push_u16_le(&sb, u16.truncate(v >> 16))
-}
-
+@builtin pub fn push_u32_le(sb: inout strbuf, v: u32)
 /// Appends v to sb as four bytes, most significant first.
-pub fn push_u32_be(sb: inout strbuf, v: u32) {
-    push_u16_be(&sb, u16.truncate(v >> 16))
-    push_u16_be(&sb, u16.truncate(v))
-}
-
+@builtin pub fn push_u32_be(sb: inout strbuf, v: u32)
 /// Appends v to sb as eight bytes, least significant first.
-pub fn push_u64_le(sb: inout strbuf, v: u64) {
-    push_u32_le(&sb, u32.truncate(v))
-    push_u32_le(&sb, u32.truncate(v >> 32))
-}
-
+@builtin pub fn push_u64_le(sb: inout strbuf, v: u64)
 /// Appends v to sb as eight bytes, most significant first.
-pub fn push_u64_be(sb: inout strbuf, v: u64) {
-    push_u32_be(&sb, u32.truncate(v >> 32))
-    push_u32_be(&sb, u32.truncate(v))
-}
+@builtin pub fn push_u64_be(sb: inout strbuf, v: u64)
 
 /// The two bytes at `at`, little-endian; out of range panics.
-pub fn u16_le(s: string, at: size) -> u16 {
-    return u16(s[at]) | (u16(s[at + 1]) << 8)
-}
-
+@builtin pub fn u16_le(s: string, at: size) -> u16
 /// The two bytes at `at`, big-endian; out of range panics.
-pub fn u16_be(s: string, at: size) -> u16 {
-    return (u16(s[at]) << 8) | u16(s[at + 1])
-}
-
+@builtin pub fn u16_be(s: string, at: size) -> u16
 /// The four bytes at `at`, little-endian; out of range panics.
-pub fn u32_le(s: string, at: size) -> u32 {
-    return u32(u16_le(s, at)) | (u32(u16_le(s, at + 2)) << 16)
-}
-
+@builtin pub fn u32_le(s: string, at: size) -> u32
 /// The four bytes at `at`, big-endian; out of range panics.
-pub fn u32_be(s: string, at: size) -> u32 {
-    return (u32(u16_be(s, at)) << 16) | u32(u16_be(s, at + 2))
-}
-
+@builtin pub fn u32_be(s: string, at: size) -> u32
 /// The eight bytes at `at`, little-endian; out of range panics.
-pub fn u64_le(s: string, at: size) -> u64 {
-    return u64(u32_le(s, at)) | (u64(u32_le(s, at + 4)) << 32)
-}
-
+@builtin pub fn u64_le(s: string, at: size) -> u64
 /// The eight bytes at `at`, big-endian; out of range panics.
-pub fn u64_be(s: string, at: size) -> u64 {
-    return (u64(u32_be(s, at)) << 32) | u64(u32_be(s, at + 4))
-}
+@builtin pub fn u64_be(s: string, at: size) -> u64
+
+/// The two bytes at `at` of xs, little-endian; out of range panics.
+@builtin pub fn get_u16_le(xs: []u8, at: size) -> u16
+/// The two bytes at `at` of xs, big-endian; out of range panics.
+@builtin pub fn get_u16_be(xs: []u8, at: size) -> u16
+/// The four bytes at `at` of xs, little-endian; out of range panics.
+@builtin pub fn get_u32_le(xs: []u8, at: size) -> u32
+/// The four bytes at `at` of xs, big-endian; out of range panics.
+@builtin pub fn get_u32_be(xs: []u8, at: size) -> u32
+/// The eight bytes at `at` of xs, little-endian; out of range panics.
+@builtin pub fn get_u64_le(xs: []u8, at: size) -> u64
+/// The eight bytes at `at` of xs, big-endian; out of range panics.
+@builtin pub fn get_u64_be(xs: []u8, at: size) -> u64
+
+/// Writes v at `at` of xs as two bytes, least significant first; out
+/// of range panics and writes nothing.
+@builtin pub fn put_u16_le(xs: inout []u8, at: size, v: u16)
+/// Writes v at `at` of xs as two bytes, most significant first; out
+/// of range panics and writes nothing.
+@builtin pub fn put_u16_be(xs: inout []u8, at: size, v: u16)
+/// Writes v at `at` of xs as four bytes, least significant first; out
+/// of range panics and writes nothing.
+@builtin pub fn put_u32_le(xs: inout []u8, at: size, v: u32)
+/// Writes v at `at` of xs as four bytes, most significant first; out
+/// of range panics and writes nothing.
+@builtin pub fn put_u32_be(xs: inout []u8, at: size, v: u32)
+/// Writes v at `at` of xs as eight bytes, least significant first;
+/// out of range panics and writes nothing.
+@builtin pub fn put_u64_le(xs: inout []u8, at: size, v: u64)
+/// Writes v at `at` of xs as eight bytes, most significant first; out
+/// of range panics and writes nothing.
+@builtin pub fn put_u64_be(xs: inout []u8, at: size, v: u64)

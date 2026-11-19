@@ -522,7 +522,18 @@ static inline void aj_sb_push_byte(aj_sb *sb, char c) {
 	if (__builtin_expect(sb->len == sb->cap, 0)) aj_sb_reserve(sb, 1);
 	sb->data[sb->len++] = c;
 }
-static inline void aj_sb_push_str(aj_sb *sb, aj_string s) { aj_sb_push_bytes(sb, aj_str_data(s), s.len); }
+/* A short string is copied as sixteen bytes whatever its length, when
+ * there is room for them and the string's own buffer holds that many
+ * from where it starts: the load stays inside the buffer the string
+ * shares, the store inside the builder's capacity. */
+static inline void aj_sb_push_str(aj_sb *sb, aj_string s) {
+	if (s.len <= 16 && sb->cap - sb->len >= 16 && s.buf->len >= s.off && s.buf->len - s.off >= 16) {
+		memcpy(sb->data + sb->len, s.buf->data + s.off, 16);
+		sb->len += s.len;
+		return;
+	}
+	aj_sb_push_bytes(sb, aj_str_data(s), s.len);
+}
 static inline void aj_sb_push_cstr(aj_sb *sb, const char *s) { aj_sb_push_bytes(sb, s, strlen(s)); }
 void aj_sb_push_int(aj_sb *sb, aj_int v);
 void aj_sb_push_u128(aj_sb *sb, aj_u128 v);
@@ -541,8 +552,113 @@ aj_string aj_sb_into_string(aj_sb *sb);
 /* ASCII case mapping of s into a new string, sixteen bytes at a time;
  * false when s is not all ASCII. */
 bool aj_str_case_ascii(aj_string s, bool upper, aj_string *out);
-static inline void aj_sb_drop(aj_sb *sb) { free(sb->data); }
+/* A builder's bytes lie where a string's do, behind the header of an
+ * aj_strbuf: aj_sb_into_string hands the block over instead of copying
+ * it. data is NULL until the first byte is pushed. */
+#define AJ_SB_HDR offsetof(aj_strbuf, data)
+static inline void aj_sb_drop(aj_sb *sb) { if (sb->data) free(sb->data - AJ_SB_HDR); }
 aj_sb aj_sb_copy(const aj_sb *sb);
+
+/* n bytes at `at` of something len long, checked once. */
+static inline void aj_span_bounds(aj_size at, aj_size n, aj_size len) {
+	if (__builtin_expect(at > len || n > len - at, 0)) aj_panic_cstr("index out of range");
+}
+
+/* Fixed-width integers at any address, in either byte order: one
+ * unaligned load or store, which is what the memcpy compiles to. */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define AJ_LE16(v) __builtin_bswap16(v)
+#define AJ_LE32(v) __builtin_bswap32(v)
+#define AJ_LE64(v) __builtin_bswap64(v)
+#define AJ_BE16(v) (v)
+#define AJ_BE32(v) (v)
+#define AJ_BE64(v) (v)
+#else
+#define AJ_LE16(v) (v)
+#define AJ_LE32(v) (v)
+#define AJ_LE64(v) (v)
+#define AJ_BE16(v) __builtin_bswap16(v)
+#define AJ_BE32(v) __builtin_bswap32(v)
+#define AJ_BE64(v) __builtin_bswap64(v)
+#endif
+#define AJ_WORD(NAME, T, FIX)                                                                      \
+	static inline T aj_load_##NAME(const void *p) { T v; memcpy(&v, p, sizeof v); return FIX(v); } \
+	static inline void aj_store_##NAME(void *p, T v) { v = FIX(v); memcpy(p, &v, sizeof v); }
+AJ_WORD(u16_le, uint16_t, AJ_LE16)
+AJ_WORD(u32_le, uint32_t, AJ_LE32)
+AJ_WORD(u64_le, uint64_t, AJ_LE64)
+AJ_WORD(u16_be, uint16_t, AJ_BE16)
+AJ_WORD(u32_be, uint32_t, AJ_BE32)
+AJ_WORD(u64_be, uint64_t, AJ_BE64)
+
+/* How many leading bytes of a and b are equal, of n: eight at a time
+ * while eight remain, then one at a time, so that no load reaches past
+ * a + n or b + n. */
+static inline aj_size aj_common_prefix(const void *pa, const void *pb, aj_size n) {
+	const unsigned char *a = pa, *b = pb;
+	aj_size i = 0;
+	while (n - i >= 8) {
+		uint64_t x, y;
+		memcpy(&x, a + i, 8);
+		memcpy(&y, b + i, 8);
+		x ^= y;
+		if (x != 0) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+			return i + ((aj_size)__builtin_clzll(x) >> 3);
+#else
+			return i + ((aj_size)__builtin_ctzll(x) >> 3);
+#endif
+		}
+		i += 8;
+	}
+	while (i < n && a[i] == b[i]) i++;
+	return i;
+}
+
+/* Byte offset of the first occurrence of needle in hay, or -1. */
+aj_offset aj_bytes_index(const void *hay, aj_size n, const void *needle, aj_size m);
+
+static inline void aj_sb_push_data(aj_sb *sb, const void *data, aj_size n) {
+	if (n != 0) aj_sb_push_bytes(sb, data, n);
+}
+static inline void aj_sb_push_repeat(aj_sb *sb, aj_u8 x, aj_size n) {
+	aj_sb_reserve(sb, n);
+	if (n != 0) memset(sb->data + sb->len, x, n);
+	sb->len += n;
+}
+#define AJ_SB_WORD(NAME, T)                                                                 \
+	static inline void aj_sb_push_##NAME(aj_sb *sb, T v) {                                  \
+		if (__builtin_expect(sb->cap - sb->len < sizeof v, 0)) aj_sb_reserve(sb, sizeof v); \
+		aj_store_##NAME(sb->data + sb->len, v);                                             \
+		sb->len += sizeof v;                                                                \
+	}
+AJ_SB_WORD(u16_le, uint16_t)
+AJ_SB_WORD(u32_le, uint32_t)
+AJ_SB_WORD(u64_le, uint64_t)
+AJ_SB_WORD(u16_be, uint16_t)
+AJ_SB_WORD(u32_be, uint32_t)
+AJ_SB_WORD(u64_be, uint64_t)
+
+/* Appends n bytes starting at offset `from` of the builder itself, as
+ * if one byte at a time: when from + n passes the end, the bytes just
+ * written are read again, which repeats the last len - from bytes (an
+ * LZ77 match). The common case, a short match at a distance of sixteen
+ * or more with room to spare, is two fixed copies of sixteen bytes:
+ * the second may read what the first wrote, never anything unwritten,
+ * and both stay inside the capacity. Everything else is the slow path. */
+void aj_sb_copy_within_slow(aj_sb *sb, aj_size from, aj_size n);
+static inline void aj_sb_copy_within(aj_sb *sb, aj_size from, aj_size n) {
+	aj_size len = sb->len;
+	if (__builtin_expect(from < len && len - from >= 16 && n <= 32 && sb->cap - len >= 32, 1)) {
+		char *d = sb->data + len;
+		const char *s = sb->data + from;
+		memcpy(d, s, 16);
+		memcpy(d + 16, s + 16, 16);
+		sb->len = len + n;
+		return;
+	}
+	aj_sb_copy_within_slow(sb, from, n);
+}
 
 /* ------------------------------------------------------------------ */
 /* Lists share one layout for every element type: {items, len, cap}.   */

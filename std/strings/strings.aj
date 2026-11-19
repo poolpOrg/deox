@@ -36,6 +36,10 @@ pub struct Fields { }
 /// The byte offset of the last occurrence of sub in s; the length of s
 /// for an empty sub.
 @builtin pub fn last_index(s: string, sub: string) -> Option[size]
+/// How many bytes a and b have in common from their start, compared
+/// eight at a time: the length of a match, for a compressor. Never
+/// more than the shorter of the two.
+@builtin pub fn common_prefix(a: string, b: string) -> size
 /// Whether s begins with the bytes of prefix; true for an empty prefix.
 @builtin pub fn starts_with(s: string, prefix: string) -> bool
 

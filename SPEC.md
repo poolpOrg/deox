@@ -1541,7 +1541,13 @@ binary_search, insert_sorted and dedup, first, last, index_of, reverse,
 extend and truncate, Map with keys, values, clear, and update and
 upsert, which change a stored value in place, Set, Deque, Heap,
 OrderedMap (an AVL tree over index-linked nodes: insert, get, remove,
-update, upsert, first, last, each and each_range in key order), strbuf,
+update, upsert, first, last, each and each_range in key order), strbuf
+(push, push_byte, push_rune and push_bytes; copy_within, which appends
+bytes read from the builder itself and repeats them when the range
+passes the end, the match copy of an LZ77 decoder; push_repeat,
+truncate, reserve, remove_front, substring, as_bytes, a borrowed view
+that keeps the builder from growing while it lives; into_string hands
+the builder's memory to the string and copies nothing),
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's
@@ -1660,7 +1666,14 @@ in aljunalang, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
 (authenticated encryption, `seal` and `open` with the errors and the
 run-time choice of `aead`; in aljunalang and in constant time, over
 `chacha20`, `poly1305` and a bitsliced `aes` that also has CTR and CBC); `log` (levels, a prefix, a time stamp, to stderr or a
-Logger over any Writer); `hex`, `base64`, `binary`;
+Logger over any Writer); `hex`, `base64`, `binary` (fixed-width
+integers in either byte order, appended to a strbuf, read from a string
+or read from and written to a `[]u8`: one unaligned load or store and
+one bounds check each), `bytes` (a `[]u8` to and from a string, equal,
+index_of, and common_prefix, the match length of two byte ranges
+compared eight bytes at a time and never read past either end;
+`strings.common_prefix` is the same on strings) and `slices` (fill and
+copy over elements that are plain bytes, as one memory operation);
 `json` (a Value tree, an encoder, and a parser for untrusted text: it
 does not recurse, refuses nesting past max_depth, numbers no f64
 holds, invalid UTF-8 and lone surrogates, and returns an error for

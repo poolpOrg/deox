@@ -211,6 +211,17 @@ fn bars(l: List[string]) -> string {
     assert(to_bytes("a") < to_bytes("b") && to_bytes("x") == to_bytes("x"), "bytes compare")
 }
 
+@test fn common_prefix_counts_equal_bytes() {
+    assert(common_prefix("", "") == 0 && common_prefix("abc", "") == 0 && common_prefix("abc", "abd") == 2, "short ones")
+    let a = repeat("0123456789", 5)
+    for k in 0..size(50) {
+        let b = a[..k] + "x" + a[k + 1..]
+        assert(common_prefix(a, b) == k && common_prefix(b, a) == k, f"differ at {k}")
+        assert(common_prefix(a[..k], a) == k, f"a prefix {k} long")
+        assert(common_prefix(a[k..], a[k..]) == 50 - k, f"the same tail from {k}")
+    }
+}
+
 @bench fn split_and_join(n: int) {
     let line = repeat("alpha,beta,gamma,", 20)
     for _ in 0..n { discard join(split(line, ","), ";") }
