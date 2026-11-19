@@ -164,7 +164,7 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 	case *ast.StructPat:
 		cond := ""
 		for _, f := range p.Fields {
-			fp, ft := l.fieldPtr(t, ptr, sanitize(f.Name))
+			fp, ft := l.fieldPtr(t, ptr, fieldC(f.Name))
 			cond = l.andCond(cond, l.patternCond(f.Pat, ft, fp))
 		}
 		return cond
@@ -302,7 +302,7 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 	case *ast.StructPat:
 		for _, f := range p.Fields {
-			fp, ft := l.fieldPtr(t, ptr, sanitize(f.Name))
+			fp, ft := l.fieldPtr(t, ptr, fieldC(f.Name))
 			l.bindPattern(f.Pat, ft, fp, owned)
 		}
 	case *ast.VariantPat:
@@ -844,7 +844,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.bridgeN++
 		name = fmt.Sprintf("ajb_dyn%d_%s", l.bridgeN, sanitize(sel.Sel))
 		l.bridges[key] = name
-		call := fmt.Sprintf("self->vt->%s(%s)", sanitize(sel.Sel), strings.Join(append([]string{"self->box"}, cArgs...), ", "))
+		call := fmt.Sprintf("self->vt->%s(%s)", fieldC(sel.Sel), strings.Join(append([]string{"self->box"}, cArgs...), ", "))
 		var body string
 		switch {
 		case sig.Result == nil || isUnit(sig.Result):
@@ -2123,7 +2123,7 @@ func (l *llGen) pushFormatted(sb string, v llVal) bool {
 			l.bridgeN++
 			name = fmt.Sprintf("ajb_msg%d", l.bridgeN)
 			l.bridges[key] = name
-			fmt.Fprintf(&l.g.funcs, "void %s(aj_string *out, %s const *v) { *out = v->vt->%s(v->box); }\n", name, l.g.cType(n), m)
+			fmt.Fprintf(&l.g.funcs, "void %s(aj_string *out, %s const *v) { *out = v->vt->%s(v->box); }\n", name, l.g.cType(n), fieldC(m))
 			l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 		}
 		out := l.allocaFor(st, "msg")

@@ -1763,7 +1763,17 @@ signatures and C-layout types at the boundary.
   prints one; a local that owns something (a string, a list, anything
   with a destructor) is a field of the frame struct `f_`, next to its
   drop flag: `print f_.label_2`. Parameters are `p_<name>`, the
-  receiver is `self`. A string prints as its buffer, offset and
+  receiver is `self`. A struct's fields are `m_<name>`, `print
+  p_2.m_x`, and an enum is a `tag` and a union `u` with a member
+  `v_<Name>` for each variant that has a payload, its fields `m_<name>`
+  when they are named and `_0`, `_1` when they are not. No name of the
+  program reaches the C compiler as it was written: the C library's
+  headers define macros under names anyone might choose (`unix`,
+  `linux`, `EOF`, `errno`, `stdout`, `st_atime`, `M_PI_2`), a different
+  set on every system, and C has its keywords, so every name is behind
+  a prefix of the generator's, or before a number. A local whose name
+  does not start with a lowercase letter is `l_<name>_<n>` for the
+  same reason. A string prints as its buffer, offset and
   length; `print *s.buf.data@s.len` shows the text. A debug build's
   frames are larger, so a program that recurses deeply may need
   `ALJUNA_STACK` or `ALJUNA_MAIN_STACK` raised (§6.1). The flags are part of the key every object is

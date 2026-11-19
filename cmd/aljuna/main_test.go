@@ -255,6 +255,7 @@ func TestGDB(t *testing.T) {
 		"-ex", "print f_.label_2.len",
 		"-ex", "up",
 		"-ex", "print p_2",
+		"-ex", "print p_2.m_x",
 		bin)
 	cmd.Env = append(os.Environ(), "ALJUNA_WORKERS=1")
 	raw, _ := cmd.CombinedOutput()
@@ -279,7 +280,8 @@ func TestGDB(t *testing.T) {
 		"label_2_live = true",      // the frame struct, with its owned local
 		"$1 = 16",                  // print total_1
 		"$2 = 3",                   // print f_.label_2.len: "n=8"
-		"$3 = {x = 7, y = 1}",      // print p_2 in outer
+		"$3 = {m_x = 7, m_y = 1}",  // print p_2 in outer: fields are m_<name>
+		"$4 = 7",                   // print p_2.m_x
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("gdb output lacks %q", want)
@@ -321,7 +323,7 @@ func TestLLDB(t *testing.T) {
 		"aje_main_f_worker(",
 		"debug.aj:" + lineWorker,
 		"(aj_int) total_1 = 16",
-		"(ajt_Point) p_2 = (x = 7, y = 1)",
+		"(ajt_Point) p_2 = (m_x = 7, m_y = 1)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lldb output lacks %q", want)

@@ -127,10 +127,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..open":
 		rt := sig.Result.(*types.Named)
 		fileT := g.cType(rt.Args[0])
-		body = fmt.Sprintf("int fd; int e = aj_rt_open(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), fileT)
+		body = fmt.Sprintf("int fd; int e = aj_rt_open(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), fileT)
 	case "os.File.read_all":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("aj_string s; int e = aj_rt_read_all(self.fd, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read_all(self.fd, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os.File.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
 	case "os..stdin", "os..stdout", "os..stderr":
@@ -138,11 +138,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s){ aj_rt_std_fd(%d) };", g.cType(sig.Result), which)
 	case "os.File.read":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..append":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = aj_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+		body = fmt.Sprintf("int fd; int e = aj_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "prelude..eprint":
 		body = "aj_eprint(p_s);"
 	case "os..pid":
@@ -151,10 +151,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("static const int signos[] = { SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 };\n\taj_chan *ch = aj_chan_new(sizeof(%s), 16, NULL);\n\taj_rt_signal_notify(signos[p_sig.tag], ch, p_sig.tag);\n\treturn ch;", g.cType(sig.Params[0].Type))
 	case "os..kill":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_kill((int)p_pid, ((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_kill((int)p_pid, ((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "process.Command.start":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int pid, in_fd, out_fd, err_fd; int e = aj_rt_spawn(self.cmd, (aj_list_raw *)&self.args, self.dir, (aj_list_raw *)&self.env, &pid, &in_fd, &out_fd, &err_fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ pid, in_fd, out_fd, err_fd } } };",
+		body = fmt.Sprintf("int pid, in_fd, out_fd, err_fd; int e = aj_rt_spawn(self.m_cmd, (aj_list_raw *)&self.m_args, self.m_dir, (aj_list_raw *)&self.m_env, &pid, &in_fd, &out_fd, &err_fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ pid, in_fd, out_fd, err_fd } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "process.Child.pid":
 		body = "return self.pid;"
@@ -163,7 +163,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int fd = self->%s; self->%s = -1; return (%s){ fd };", field, field, g.cType(sig.Result))
 	case "process.Child.wait":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("if (self.in_fd >= 0) aj_rt_close(self.in_fd);\n\tif (self.out_fd >= 0) aj_rt_close(self.out_fd);\n\tif (self.err_fd >= 0) aj_rt_close(self.err_fd);\n\taj_int st; int e = aj_rt_wait(self.pid, &st);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = st } };",
+		body = fmt.Sprintf("if (self.in_fd >= 0) aj_rt_close(self.in_fd);\n\tif (self.out_fd >= 0) aj_rt_close(self.out_fd);\n\tif (self.err_fd >= 0) aj_rt_close(self.err_fd);\n\taj_int st; int e = aj_rt_wait(self.pid, &st);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = st } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "process.Child.kill", "process.Child.signal":
 		rt := sig.Result.(*types.Named)
@@ -171,7 +171,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		if fn.Name() == "signal" {
 			signo = "((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]"
 		}
-		body = fmt.Sprintf("int e = aj_rt_kill(self.pid, %s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", signo, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_kill(self.pid, %s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", signo, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "prelude.List.swap":
 		et := g.cType(sig.Recv.Type.(*types.Named).Args[0])
 		body = fmt.Sprintf("aj_bounds(p_i, self->len); aj_bounds(p_j, self->len);\n\t%s t = self->items[p_i]; self->items[p_i] = self->items[p_j]; self->items[p_j] = t;", et)
@@ -180,14 +180,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "rand..bytes":
 		body = "return aj_rt_random_bytes(p_n);"
 	case "random..seed":
-		body = fmt.Sprintf("aj_u64 st = p_s; %s r; r.s0 = aj_rt_splitmix(&st); r.s1 = aj_rt_splitmix(&st); r.s2 = aj_rt_splitmix(&st); r.s3 = aj_rt_splitmix(&st); return r;", g.cType(sig.Result))
+		body = fmt.Sprintf("aj_u64 st = p_s; %s r; r.m_s0 = aj_rt_splitmix(&st); r.m_s1 = aj_rt_splitmix(&st); r.m_s2 = aj_rt_splitmix(&st); r.m_s3 = aj_rt_splitmix(&st); return r;", g.cType(sig.Result))
 	case "random.Rng.next":
 		// xoshiro256**.
-		body = `aj_u64 result = self->s1 * 5; result = ((result << 7) | (result >> 57)) * 9;
-	aj_u64 t = self->s1 << 17;
-	self->s2 ^= self->s0; self->s3 ^= self->s1; self->s1 ^= self->s2; self->s0 ^= self->s3;
-	self->s2 ^= t;
-	self->s3 = (self->s3 << 45) | (self->s3 >> 19);
+		body = `aj_u64 result = self->m_s1 * 5; result = ((result << 7) | (result >> 57)) * 9;
+	aj_u64 t = self->m_s1 << 17;
+	self->m_s2 ^= self->m_s0; self->m_s3 ^= self->m_s1; self->m_s1 ^= self->m_s2; self->m_s0 ^= self->m_s3;
+	self->m_s2 ^= t;
+	self->m_s3 = (self->m_s3 << 45) | (self->m_s3 >> 19);
 	return result;`
 	case "os..stat", "os..lstat":
 		// FileInfo is filled by field name, so its layout is the
@@ -197,43 +197,43 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		if fn.Name() == "lstat" {
 			follow = "false"
 		}
-		body = fmt.Sprintf("aj_size sz; bool d, f, l; aj_int m, md; int e = aj_rt_stat(p_path, %s, &sz, &d, &f, &l, &m, &md);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ .size = sz, .is_dir = d, .is_file = f, .is_link = l, .modified = m, .mode = md } } };",
+		body = fmt.Sprintf("aj_size sz; bool d, f, l; aj_int m, md; int e = aj_rt_stat(p_path, %s, &sz, &d, &f, &l, &m, &md);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ .m_size = sz, .m_is_dir = d, .m_is_file = f, .m_is_link = l, .m_modified = m, .m_mode = md } } };",
 			follow, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "os..set_modified":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_set_modified(p_path, p_unix_nanos);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_set_modified(p_path, p_unix_nanos);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..symlink":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_symlink(p_target, p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_symlink(p_target, p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..hard_link":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_link(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_link(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..truncate":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_truncate(p_path, p_size);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_truncate(p_path, p_size);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..read_link":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("aj_string s; int e = aj_rt_read_link(p_path, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read_link(p_path, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..list_dir":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("%s l = { NULL, 0, 0 }; int e = aj_rt_list_dir(p_path, (aj_list_raw *)&l);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = l } };",
+		body = fmt.Sprintf("%s l = { NULL, 0, 0 }; int e = aj_rt_list_dir(p_path, (aj_list_raw *)&l);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = l } };",
 			g.cType(rt.Args[0]), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..mkdir", "os..rmdir", "os..chdir":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_%s(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", fn.Name(), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_%s(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", fn.Name(), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..chmod":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_chmod(p_path, p_mode);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_chmod(p_path, p_mode);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..rename":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_rename(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_rename(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..cwd":
 		body = "return aj_rt_cwd();"
 	case "strings..last_index":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf(`if (p_sub.len > p_s.len) return (%s){ .tag = 1 };
 	for (aj_size i = p_s.len - p_sub.len + 1; i > 0; i--) {
-		if (memcmp(aj_str_data(p_s) + i - 1, aj_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = 0, .u.Some = { ._0 = i - 1 } };
+		if (memcmp(aj_str_data(p_s) + i - 1, aj_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = 0, .u.v_Some = { ._0 = i - 1 } };
 	}
 	return (%s){ .tag = 1 };`, rt, rt, rt)
 	case "net..listen", "net..dial", "net..dial_until":
@@ -247,12 +247,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			call, keep = "aj_rt_dial(p_addr, &fd, p_stop)", "aj_chan_copy(p_stop)"
 		}
 		_ = stop
-		body = fmt.Sprintf("int fd; int e = %s;\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd, %s } } };",
+		body = fmt.Sprintf("int fd; int e = %s;\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd, %s } } };",
 			call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]), keep)
 	case "net.Listener.accept":
 		// An accepted connection watches the listener's stop channel.
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = aj_rt_accept(self.fd, &fd, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd, self.stop ? aj_chan_copy(self.stop) : NULL } } };",
+		body = fmt.Sprintf("int fd; int e = aj_rt_accept(self.fd, &fd, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd, self.stop ? aj_chan_copy(self.stop) : NULL } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Conn.set_stop", "net.Listener.set_stop", "os.File.set_stop":
 		body = "if (self->stop) aj_chan_drop(self->stop);\n\tself->stop = aj_chan_copy(p_stop);"
@@ -260,14 +260,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return aj_rt_local_addr(self.fd);"
 	case "net..bind_udp":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = aj_rt_bind_udp(p_addr, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };",
+		body = fmt.Sprintf("int fd; int e = aj_rt_bind_udp(p_addr, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.send_to":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Udp.recv_from":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("aj_string s, from; int e = aj_rt_recv_from(self.fd, p_max, &s, &from);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
+		body = fmt.Sprintf("aj_string s, from; int e = aj_rt_recv_from(self.fd, p_max, &s, &from);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
@@ -304,11 +304,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (aj_u64)%s(&p_x);", g.hashFn(sig.Params[0].Type))
 	case "net.Conn.read":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(self.fd, p_max, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Conn.write":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_write(self.fd, p_data, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
+		body = fmt.Sprintf("int e = aj_rt_write(self.fd, p_data, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Conn.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
@@ -333,10 +333,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "runtime..start_cpu_profile", "runtime..write_heap_profile":
 		rt := sig.Result.(*types.Named)
 		cfn := map[string]string{"start_cpu_profile": "aj_prof_cpu_start", "write_heap_profile": "aj_prof_heap_write"}[fn.Name()]
-		body = fmt.Sprintf("int e = %s(aj_str_data(p_path), p_path.len);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", cfn, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = %s(aj_str_data(p_path), p_path.len);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", cfn, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "runtime..stop_cpu_profile":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_prof_cpu_stop();\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_prof_cpu_stop();\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "runtime..dump_tasks":
 		body = "aj_dump_tasks();"
 	case "ffi..as_ptr":
@@ -355,7 +355,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)self.p;", g.cType(sig.Result))
 	case "strings..index":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("aj_offset i = aj_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.Some = { ._0 = (aj_size)i } };", rt, rt)
+		body = fmt.Sprintf("aj_offset i = aj_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.v_Some = { ._0 = (aj_size)i } };", rt, rt)
 	case "strings..contains":
 		body = "return aj_str_index(p_s, p_sub) >= 0;"
 	case "strings..starts_with":
@@ -423,42 +423,42 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return aj_str_copy(p_b);"
 	case "strings..ascii_upper", "strings..ascii_lower":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s r;\n\tr.tag = !aj_str_case_ascii(p_s, %v, &r.u.Some._0);\n\treturn r;", rt, fn.Name() == "ascii_upper")
+		body = fmt.Sprintf("%s r;\n\tr.tag = !aj_str_case_ascii(p_s, %v, &r.u.v_Some._0);\n\treturn r;", rt, fn.Name() == "ascii_upper")
 	case "strings..repeat":
 		body = `aj_sb sb = aj_sb_new();
 	for (aj_size i = 0; i < p_n; i++) aj_sb_push_str(&sb, p_s);
 	return aj_sb_into_string(&sb);`
 	case "strings..parse_int_base":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("aj_int v;\n\tif (aj_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("aj_int v;\n\tif (aj_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 	case "strings..parse_float":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("aj_f64 v;\n\tif (aj_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("aj_f64 v;\n\tif (aj_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 	case "strings..parse_int":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("aj_int v;\n\tif (aj_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("aj_int v;\n\tif (aj_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 	case "os..create":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = aj_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+		body = fmt.Sprintf("int fd; int e = aj_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "os.File.write":
 		rt := sig.Result.(*types.Named)
 		// As a connection's write: a pipe or socket that is full parks
 		// the task and watches the stop channel.
-		body = fmt.Sprintf("int e = aj_rt_write(self.fd, p_data, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_write(self.fd, p_data, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..read_file":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = aj_rt_open(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\taj_string s; e = aj_rt_read_all(fd, &s, NULL); aj_rt_close(fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };",
+		body = fmt.Sprintf("int fd; int e = aj_rt_open(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\taj_string s; e = aj_rt_read_all(fd, &s, NULL); aj_rt_close(fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..write_file":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int fd; int e = aj_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\te = aj_rt_write_all(fd, p_data); aj_rt_close(fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
+		body = fmt.Sprintf("int fd; int e = aj_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\te = aj_rt_write_all(fd, p_data); aj_rt_close(fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..remove":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = aj_rt_remove(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = aj_rt_remove(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..env":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("aj_string v;\n\tif (aj_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("aj_string v;\n\tif (aj_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 	case "os..exit":
 		body = "aj_exit((int)p_code);"
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
@@ -500,7 +500,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s){ aj_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.next":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("aj_string out;\n\tif (aj_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = 0, .u.Some = { ._0 = aj_str_copy(out) } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("aj_string out;\n\tif (aj_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = 0, .u.v_Some = { ._0 = aj_str_copy(out) } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 		// A loop that discards the element (for _ in fields) advances
 		// without the copy and the drop of each field (skipsElements).
 		fmt.Fprintf(&g.protos, "static bool %s_skip(%s *self);\n", inst.name, g.cType(sig.Recv.Type))
@@ -632,21 +632,21 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	fmt.Fprintf(&g.typeDefs, "struct %s { aj_hdr hdr; aj_string msg; %s cause; };\n", wrapT, ifaceC)
 	wvt := g.uniqueName("ajv_wrapped_" + g.mangle(fromT))
 	fmt.Fprintf(&g.funcs, `static void %s_drop(aj_hdr *h) { %s *w = (%s *)h; aj_str_drop(w->msg); if (aj_dec(w->cause.box)) w->cause.vt->drop(w->cause.box); free(w); }
-static aj_string %s_message(aj_hdr *h) { %s *w = (%s *)h; aj_string c = w->cause.vt->message(w->cause.box); aj_sb sb = aj_sb_new(); aj_sb_push_str(&sb, w->msg); aj_sb_push_cstr(&sb, ": "); aj_sb_push_str(&sb, c); aj_str_drop(c); return aj_sb_into_string(&sb); }
+static aj_string %s_message(aj_hdr *h) { %s *w = (%s *)h; aj_string c = w->cause.vt->m_message(w->cause.box); aj_sb sb = aj_sb_new(); aj_sb_push_str(&sb, w->msg); aj_sb_push_cstr(&sb, ": "); aj_sb_push_str(&sb, c); aj_str_drop(c); return aj_sb_into_string(&sb); }
 static const struct %s_vt %s = { %s_drop, %s_message };
 
 `, wvt, wrapT, wrapT, wvt, wrapT, wrapT, ifaceC, wvt, wvt, wvt)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
-		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.Ok = { ._0 = self.u.Ok._0 } };
-	%s *w = malloc(sizeof *w); aj_hdr_init(&w->hdr); w->msg = aj_str_copy(p_msg); w->cause = self.u.Err._0;
-	return (%s){ .tag = 1, .u.Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
+		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
+	%s *w = malloc(sizeof *w); aj_hdr_init(&w->hdr); w->msg = aj_str_copy(p_msg); w->cause = self.u.v_Err._0;
+	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
 			g.cType(rt), wrapT, g.cType(rt), ifaceC, wvt)
 	}
-	return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.Ok = { ._0 = self.u.Ok._0 } };
-	%s *b = malloc(sizeof *b); aj_hdr_init(&b->hdr); b->val = self.u.Err._0;
+	return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
+	%s *b = malloc(sizeof *b); aj_hdr_init(&b->hdr); b->val = self.u.v_Err._0;
 	%s *w = malloc(sizeof *w); aj_hdr_init(&w->hdr); w->msg = aj_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
-	return (%s){ .tag = 1, .u.Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
+	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
 		g.cType(rt), box, wrapT, ifaceC, vt, g.cType(rt), ifaceC, wvt)
 }
 
@@ -672,6 +672,6 @@ func (g *Gen) ioError(t types.Type, errnoVar string) string {
 		}
 	}
 	ct := g.cType(n)
-	return fmt.Sprintf("(%s == ENOENT ? (%s){ .tag = %d } : (%s == EACCES || %s == EPERM) ? (%s){ .tag = %d } : %s == ECANCELED ? (%s){ .tag = %d } : (%s){ .tag = %d, .u.Other = { .code = (aj_int)%s } })",
+	return fmt.Sprintf("(%s == ENOENT ? (%s){ .tag = %d } : (%s == EACCES || %s == EPERM) ? (%s){ .tag = %d } : %s == ECANCELED ? (%s){ .tag = %d } : (%s){ .tag = %d, .u.v_Other = { .m_code = (aj_int)%s } })",
 		errnoVar, ct, notFound, errnoVar, errnoVar, ct, perm, errnoVar, ct, cancelled, ct, other, errnoVar)
 }

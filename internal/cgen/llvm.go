@@ -375,7 +375,7 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 		case *types.Struct:
 			var fs []nf
 			for _, f := range u.Fields {
-				fs = append(fs, nf{sanitize(f.Name), f.Type})
+				fs = append(fs, nf{fieldC(f.Name), f.Type})
 			}
 			record(fs)
 		case *types.Enum:
@@ -483,7 +483,7 @@ func (l *llGen) assertLayout(t types.Type, lo *llLayout) {
 		fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, u) == %d, \"llvm layout: %s.u\");\n", ct, lo.unionOff, ct)
 		for vn, fields := range lo.variants {
 			for _, f := range fields {
-				fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, u.%s.%s) == %d, \"llvm layout: %s.%s.%s\");\n", ct, sanitize(vn), f.name, lo.unionOff+f.off, ct, vn, f.name)
+				fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, u.%s.%s) == %d, \"llvm layout: %s.%s.%s\");\n", ct, variantC(vn), f.name, lo.unionOff+f.off, ct, vn, f.name)
 			}
 		}
 	}
@@ -2067,7 +2067,7 @@ func (l *llGen) place(e ast.Expr) string {
 					l.store(v.t, base, v.v)
 				}
 			}
-			p, _ := l.fieldPtr(l.typeOf(x.X), base, sanitize(sel.Field.Name))
+			p, _ := l.fieldPtr(l.typeOf(x.X), base, selFieldC(x, sel.Field))
 			return p
 		}
 		if sel != nil && sel.Kind == checker.SelPkgMember {
@@ -2194,7 +2194,7 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 			return llVal{t: ft, v: l.load(ft, p), place: true}
 		}
 		base := l.exprBase(x.X)
-		p, ft := l.fieldPtr(l.typeOf(x.X), base, sanitize(sel.Field.Name))
+		p, ft := l.fieldPtr(l.typeOf(x.X), base, selFieldC(x, sel.Field))
 		return llVal{t: l.g.subst(ft), v: l.load(l.g.subst(ft), p), place: true}
 	case checker.SelPkgMember:
 		if v, ok := sel.Obj.(*types.Var); ok {
@@ -2228,7 +2228,7 @@ func (l *llGen) structLit(x *ast.StructLit) llVal {
 				ft = l.g.subst(f.Type)
 			}
 		}
-		fp, _ := l.fieldPtr(t, p, sanitize(fi.Name))
+		fp, _ := l.fieldPtr(t, p, fieldC(fi.Name))
 		l.storeValue(ft, fp, l.expr(fi.Value, ft), fi.Value)
 	}
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}

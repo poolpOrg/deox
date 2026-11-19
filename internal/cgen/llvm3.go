@@ -81,7 +81,7 @@ func (l *llGen) handleField(x *ast.SelectorExpr, sel *checker.Selection, write b
 		l.emit("call void @%s(ptr %s)", l.xlBridge("check"), hv.v)
 	}
 	base, elem := l.derefPtr(hv.v, hv.t)
-	p, ft := l.fieldPtr(elem, base, sanitize(sel.Field.Name))
+	p, ft := l.fieldPtr(elem, base, selFieldC(x, sel.Field))
 	return p, l.g.subst(ft)
 }
 
@@ -911,7 +911,7 @@ func (l *llGen) forTable(s *ast.ForStmt, ii *checker.IterInfo, elem types.Type) 
 	mt := l.typeOf(s.Iter)
 	var k, v types.Type
 	if ii.Kind == checker.IterSet {
-		base, _ = l.fieldPtr(mt, base, "m")
+		base, _ = l.fieldPtr(mt, base, fieldC("m"))
 		k, v = elem, types.Typ[types.U8]
 	} else {
 		tt := types.Underlying(elem).(*types.Tuple)

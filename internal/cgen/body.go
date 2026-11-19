@@ -285,7 +285,7 @@ func (g *Gen) tmp(prefix string) string {
 // and locals a defer mentions go in the frame.
 func (g *Gen) newLocal(v *types.Var, t types.Type) *cvar {
 	g.fn.varN++
-	base := fmt.Sprintf("%s_%d", sanitize(v.Name()), g.fn.varN)
+	base := fmt.Sprintf("%s_%d", localC(v.Name()), g.fn.varN)
 	cv := &cvar{v: v, name: base, typ: t}
 	owned := !isTrivial(t) && !v.Borrowed
 	if owned || g.fn.frameVars[v] {
@@ -527,7 +527,7 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		}
 	case *ast.StructPat:
 		for _, f := range p.Fields {
-			g.bindPattern(f.Pat, g.structFieldType(t, f.Name), path+"."+sanitize(f.Name), owned)
+			g.bindPattern(f.Pat, g.structFieldType(t, f.Name), path+"."+fieldC(f.Name), owned)
 		}
 	case *ast.VariantPat:
 		vi := g.info.Patterns[p]
@@ -543,7 +543,7 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		}
 		fields := en.Underlying().(*types.Enum).Variants[vi.Variant.Index].Fields
 		for i, a := range p.Args {
-			g.bindPattern(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(vi.Variant.Name), fieldName(fields[i], i)), owned)
+			g.bindPattern(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i)), owned)
 		}
 	case *ast.LitPat, *ast.RangePat, *ast.OrPat:
 		// Nothing to bind, so nothing takes an owned value.
@@ -993,7 +993,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.Iter)), ct, coll)
 		m := ct
 		if ii.Kind == checker.IterSet {
-			m = ct + ".m"
+			m = ct + "." + fieldC("m")
 		}
 		idx := g.tmp("i")
 		sc.header = false
@@ -1455,14 +1455,14 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			return "0"
 		}
 		if sel.Raw {
-			return fmt.Sprintf("%s->%s", g.genExpr(x.X, false), sanitize(sel.Field.Name))
+			return fmt.Sprintf("%s->%s", g.genExpr(x.X, false), selFieldC(x, sel.Field))
 		}
 		if sel.Derefs > 0 {
 			ht := g.typeOf(x.X)
 			if r, ok := ht.(*types.Ref); ok && r.Mut {
-				return fmt.Sprintf("(*({ %s h_ = %s; aj_xl_check(&h_->hdr); &h_->val.%s; }))", g.cType(ht), g.genExpr(x.X, false), sanitize(sel.Field.Name))
+				return fmt.Sprintf("(*({ %s h_ = %s; aj_xl_check(&h_->hdr); &h_->val.%s; }))", g.cType(ht), g.genExpr(x.X, false), selFieldC(x, sel.Field))
 			}
-			return fmt.Sprintf("%s->val.%s", g.genExpr(x.X, false), sanitize(sel.Field.Name))
+			return fmt.Sprintf("%s->val.%s", g.genExpr(x.X, false), selFieldC(x, sel.Field))
 		}
 		var base string
 		if g.isPlace(x.X) {
@@ -1470,7 +1470,7 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		} else {
 			base = g.genExpr(x.X, false)
 		}
-		return fmt.Sprintf("%s.%s", base, sanitize(sel.Field.Name))
+		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 	case *ast.IndexExpr:
 		var base string
 		if g.isPlace(x.X) {
@@ -2063,7 +2063,7 @@ func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
 	case *types.Named:
 		if _, ok := u.Underlying().(*types.Interface); ok {
 			if m := u.Underlying().(*types.Interface).Lookup("message"); m != nil {
-				g.w("{ aj_string m_ = %s.vt->message(%s.box); aj_sb_push_str(&%s, m_); aj_str_drop(m_); }", val, val, sb)
+				g.w("{ aj_string m_ = %s.vt->m_message(%s.box); aj_sb_push_str(&%s, m_); aj_str_drop(m_); }", val, val, sb)
 				return
 			}
 		}
@@ -2095,7 +2095,7 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		if _, ok := g.optNiche(optT); ok {
 			g.w("if (!aj_chan_recv(%s, &%s)) %s = NULL;", ch, o, o)
 		} else {
-			g.w("if (aj_chan_recv(%s, &%s.u.Some._0)) %s.tag = 0; else %s.tag = 1;", ch, o, o, o)
+			g.w("if (aj_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = 0; else %s.tag = 1;", ch, o, o, o)
 		}
 		_ = ct
 		return g.resultTemp(o, optT, consume)
@@ -2291,12 +2291,12 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 	case checker.SelField:
 		base := g.genExpr(x.X, false)
 		if sel.Raw {
-			return fmt.Sprintf("%s->%s", base, sanitize(sel.Field.Name))
+			return fmt.Sprintf("%s->%s", base, selFieldC(x, sel.Field))
 		}
 		if sel.Derefs > 0 {
-			return fmt.Sprintf("%s->val.%s", base, sanitize(sel.Field.Name))
+			return fmt.Sprintf("%s->val.%s", base, selFieldC(x, sel.Field))
 		}
-		return fmt.Sprintf("%s.%s", base, sanitize(sel.Field.Name))
+		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 	case checker.SelVariant:
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.variantValue(vi, nil, consume)
@@ -2385,7 +2385,7 @@ func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 	for _, f := range st.Fields {
 		for _, fi := range x.Fields {
 			if fi.Name == f.Name {
-				parts = append(parts, fmt.Sprintf(".%s = %s", sanitize(f.Name), g.coerce(g.genExpr(fi.Value, true), g.typeOf(fi.Value), f.Type)))
+				parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), g.coerce(g.genExpr(fi.Value, true), g.typeOf(fi.Value), f.Type)))
 			}
 		}
 	}
@@ -2451,7 +2451,7 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 	for i, a := range args {
 		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), a))
 	}
-	return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d, .u.%s = { %s } }", ct, v.Index, sanitize(v.Name), strings.Join(parts, ", ")), consume)
+	return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d, .u.%s = { %s } }", ct, v.Index, variantC(v.Name), strings.Join(parts, ", ")), consume)
 }
 
 // ---------------------------------------------------------------------------
@@ -2721,7 +2721,7 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 	for i, p := range sig.Params {
 		args = append(args, g.genExpr(ci.Args[i], p.Mode == ast.Own))
 	}
-	call := fmt.Sprintf("%s.vt->%s(%s)", recv, sanitize(sel.Sel), strings.Join(args, ", "))
+	call := fmt.Sprintf("%s.vt->%s(%s)", recv, fieldC(sel.Sel), strings.Join(args, ", "))
 	if sig.Result == nil {
 		g.w("%s;", call)
 		return ""
@@ -2819,7 +2819,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		conv := g.info.Conversions[x]
 		errT := g.subst(rt.Args[1])
 		fromT := g.subst(xt.Args[1])
-		src := tmp + ".u.Err._0"
+		src := tmp + ".u.v_Err._0"
 		var errVal string
 		switch {
 		case conv == nil || conv.Kind == checker.ConvNone:
@@ -2828,11 +2828,11 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 			en := errT.(*types.Named)
 			v := conv.Variant
 			f := en.Underlying().(*types.Enum).Variants[v.Index].Fields[0]
-			errVal = fmt.Sprintf("(%s){ .tag = %d, .u.%s = { .%s = %s } }", g.cType(en), v.Index, sanitize(v.Name), fieldName(f, 0), src)
+			errVal = fmt.Sprintf("(%s){ .tag = %d, .u.%s = { .%s = %s } }", g.cType(en), v.Index, variantC(v.Name), fieldName(f, 0), src)
 		case conv.Kind == checker.ConvBox:
 			errVal = g.boxInto(errT.(*types.Named), fromT, src)
 		}
-		g.w("%s %s = { .tag = 1, .u.Err = { ._0 = %s } };", g.cType(rt), r, errVal)
+		g.w("%s %s = { .tag = 1, .u.v_Err = { ._0 = %s } };", g.cType(rt), r, errVal)
 	}
 	g.dropTemps(false)
 	g.dropPending(0)
@@ -2844,7 +2844,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	g.fn.indent--
 	g.w("}")
 	inner := g.subst(xt.Args[0])
-	payload := tmp + ".u.Ok._0"
+	payload := tmp + ".u.v_Ok._0"
 	if isOption {
 		payload = g.optPayload(xt, tmp)
 	}
@@ -2924,7 +2924,7 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	g.w("%s %s = %s;", g.cType(xt), tmp, val)
 	res := g.tmp("v")
 	g.w("%s %s;", g.cType(inner), res)
-	payload := tmp + ".u.Ok._0"
+	payload := tmp + ".u.v_Ok._0"
 	isSome := fmt.Sprintf("(%s.tag == 0)", tmp)
 	if xt.Origin() == g.optionType {
 		payload = g.optPayload(xt, tmp)
@@ -2945,7 +2945,7 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	}
 	// The error payload, if any, is dropped on the fallback path.
 	if xt.Origin() == g.resultType {
-		if d := g.dropStmt(g.subst(xt.Args[1]), tmp+".u.Err._0"); d != "" {
+		if d := g.dropStmt(g.subst(xt.Args[1]), tmp+".u.v_Err._0"); d != "" {
 			g.w("%s", d)
 		}
 	}
@@ -3109,7 +3109,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 	case *ast.StructPat:
 		var conds []string
 		for _, f := range p.Fields {
-			c := g.patternCond(f.Pat, g.structFieldType(t, f.Name), path+"."+sanitize(f.Name))
+			c := g.patternCond(f.Pat, g.structFieldType(t, f.Name), path+"."+fieldC(f.Name))
 			if c != "1" {
 				conds = append(conds, c)
 			}
@@ -3139,7 +3139,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		conds := []string{fmt.Sprintf("%s.tag == %d", path, vi.Variant.Index)}
 		fields := en.Underlying().(*types.Enum).Variants[vi.Variant.Index].Fields
 		for i, a := range p.Args {
-			c := g.patternCond(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(vi.Variant.Name), fieldName(fields[i], i)))
+			c := g.patternCond(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i)))
 			if c != "1" {
 				conds = append(conds, c)
 			}

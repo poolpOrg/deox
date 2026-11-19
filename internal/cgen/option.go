@@ -31,7 +31,7 @@ func (g *Gen) optSome(t types.Type, val string) string {
 	if _, ok := g.optNiche(t); ok {
 		return "(" + val + ")"
 	}
-	return fmt.Sprintf("(%s){ .tag = 0, .u.Some = { ._0 = %s } }", g.cType(t), val)
+	return fmt.Sprintf("(%s){ .tag = 0, .u.v_Some = { ._0 = %s } }", g.cType(t), val)
 }
 
 // optNone builds an empty Option.
@@ -63,7 +63,7 @@ func (g *Gen) optPayload(t types.Type, expr string) string {
 	if _, ok := g.optNiche(t); ok {
 		return expr
 	}
-	return expr + ".u.Some._0"
+	return expr + ".u.v_Some._0"
 }
 
 // optSetSome and optSetNone are C statements storing into the Option
@@ -72,7 +72,7 @@ func (g *Gen) optSetSome(t types.Type, o, val string) string {
 	if _, ok := g.optNiche(t); ok {
 		return fmt.Sprintf("%s = %s;", o, val)
 	}
-	return fmt.Sprintf("%s.tag = 0; %s.u.Some._0 = %s;", o, o, val)
+	return fmt.Sprintf("%s.tag = 0; %s.u.v_Some._0 = %s;", o, o, val)
 }
 
 func (g *Gen) optSetNone(t types.Type, o string) string {

@@ -190,7 +190,7 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 				if !c.add(g.constExpr(fi.Value, f.Type)) {
 					return nil
 				}
-				c.names = append(c.names, sanitize(f.Name))
+				c.names = append(c.names, fieldC(f.Name))
 			}
 		}
 		return c
@@ -521,7 +521,7 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 	case constEnum:
 		fmt.Fprintf(sb, "{ .tag = %d", c.variant.Index)
 		if len(c.elems) > 0 {
-			fmt.Fprintf(sb, ", .u.%s = ", sanitize(c.variant.Name))
+			fmt.Fprintf(sb, ", .u.%s = ", variantC(c.variant.Name))
 			g.writeConstList(sb, c, depth, false)
 		}
 		sb.WriteString(" }")

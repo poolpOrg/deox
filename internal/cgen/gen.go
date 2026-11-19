@@ -312,7 +312,7 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 			// What prints a returned error is generated here, while the
 			// methods it calls can still be queued.
 			if rn, ok := t.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType && len(rn.Args) == 2 {
-				g.testErrs[t] = g.testErrorText(rn.Args[1], "r.u.Err._0", "sb_")
+				g.testErrs[t] = g.testErrorText(rn.Args[1], "r.u.v_Err._0", "sb_")
 			}
 		}
 		for _, b := range info.Benches {
@@ -513,7 +513,7 @@ func (g *Gen) pushErrorText(sb string, t types.Type, val string, depth int) {
 					if i > 0 {
 						text(", ")
 					}
-					g.pushErrorText(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", val, sanitize(v.Name), fieldName(f, i)), depth+1)
+					g.pushErrorText(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", val, variantC(v.Name), fieldName(f, i)), depth+1)
 				}
 				text(")")
 			}
@@ -538,7 +538,34 @@ func (g *Gen) unsupported(what string) {
 // ---------------------------------------------------------------------------
 // Names
 
-func sanitize(s string) string {
+// A name the program chose never reaches the C compiler as it was
+// written: the C headers define macros under names anyone might pick
+// (unix, linux, EOF, EINVAL, errno, stdout, st_atime, major, M_PI_2),
+// a different set on every system, and C reserves its keywords and
+// every identifier that begins with two underscores or an underscore
+// and a capital. Each kind of name is therefore written behind a prefix
+// of the generator's own, which starts with a lowercase letter and
+// which no header the runtime includes uses for a macro:
+//
+//	a struct field, a named payload field,
+//	an interface method's slot                m_<name>     (fieldC)
+//	an enum variant                           v_<Name>     (variantC)
+//	a parameter                               p_<name>
+//	a local                                   <name>_<n>, or l_<name>_<n>
+//	                                          when the name does not start
+//	                                          with a lowercase letter (localC)
+//	a function, a method, a package value     aje_..., ajf_..., ajg_...
+//	a type                                    ajt_...
+//
+// Positional payload fields and tuple elements are _0, _1, ...; they
+// are members, where a leading underscore is the program's to use.
+// What the generator's own C text reads by name (builtins.go: the
+// fields of os.FileInfo, process.Command and random.Rng, the code of
+// io.Error.Other, the variants of Option and Result, the message slot
+// of Error) is spelled there with the same prefixes.
+
+// cIdent replaces what is not a letter, a digit or an underscore.
+func cIdent(s string) string {
 	var sb strings.Builder
 	for _, r := range s {
 		switch {
@@ -548,12 +575,49 @@ func sanitize(s string) string {
 			sb.WriteByte('_')
 		}
 	}
+	return sb.String()
+}
+
+// fieldC is the C member for a struct field, a named payload field of a
+// variant, or an interface method's slot in a method table.
+func fieldC(name string) string { return "m_" + cIdent(name) }
+
+// selFieldC is the C member a field selector reads. A tuple's element,
+// t.0, is selected as a field the checker names _0, and is the member
+// _0 of the tuple's struct, not a field of the program's naming.
+func selFieldC(x *ast.SelectorExpr, f *types.Field) string {
+	if x.Sel != "" && x.Sel[0] >= '0' && x.Sel[0] <= '9' {
+		return f.Name
+	}
+	return fieldC(f.Name)
+}
+
+// variantC is the C member of an enum's union for a variant.
+func variantC(name string) string { return "v_" + cIdent(name) }
+
+// localC is the stem of a local variable's C name, which a number
+// follows. A name that starts with a lowercase letter is kept, so that
+// a debugger shows `total_1`: no keyword ends in a number, and the
+// headers' macros of that shape are capitals (M_PI_2, M_SQRT1_2).
+// Any other is prefixed.
+func localC(name string) string {
+	s := sanitize(name)
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return "l_" + s
+	}
+	return s
+}
+
+func sanitize(s string) string {
+	s = cIdent(s)
 	// A C keyword or a name the C headers take (bool, true, false) is
 	// kept apart with a trailing underscore, in both backends alike.
-	if cKeywords[sb.String()] {
-		sb.WriteByte('_')
+	// Every use is behind a prefix (p_, aje_, ajf_, ajg_) or before a
+	// number, so this only keeps old spellings as they were.
+	if cKeywords[s] {
+		s += "_"
 	}
-	return sb.String()
+	return s
 }
 
 var cKeywords = map[string]bool{
@@ -564,9 +628,10 @@ var cKeywords = map[string]bool{
 	"signed": true, "sizeof": true, "static": true, "struct": true, "switch": true,
 	"typedef": true, "union": true, "unsigned": true, "void": true, "volatile": true,
 	"while": true, "bool": true, "true": true, "false": true, "errno": true, "NULL": true,
-	// The standard streams are macros on musl, macOS and the BSDs and
-	// plain names on glibc, so a field called stdout (std/process has
-	// one) compiled on glibc and nowhere else.
+	// From when a field was written as it was named: the standard
+	// streams are macros on musl, macOS and the BSDs. Fields are m_
+	// names now; these stay so that the functions os.stdin, os.stdout
+	// and os.stderr keep the C names they had.
 	"stdin": true, "stdout": true, "stderr": true,
 }
 
@@ -895,7 +960,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				sb.WriteString("\tchar _;\n")
 			}
 			for _, f := range u.Fields {
-				fmt.Fprintf(&sb, "\t%s %s;\n", g.cType(f.Type), sanitize(f.Name))
+				fmt.Fprintf(&sb, "\t%s %s;\n", g.cType(f.Type), fieldC(f.Name))
 			}
 			sb.WriteString("};\n")
 		case *types.Enum:
@@ -916,7 +981,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 					for i, f := range v.Fields {
 						fmt.Fprintf(&sb, " %s %s;", g.cType(f.Type), fieldName(f, i))
 					}
-					fmt.Fprintf(&sb, " } %s;\n", sanitize(v.Name))
+					fmt.Fprintf(&sb, " } %s;\n", variantC(v.Name))
 				}
 				sb.WriteString("\t} u;\n")
 			}
@@ -925,7 +990,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			// A boxed value with a method table.
 			fmt.Fprintf(&sb, "struct %s_vt {\n\tvoid (*drop)(aj_hdr *);\n", name)
 			for _, m := range u.Methods {
-				fmt.Fprintf(&sb, "\t%s (*%s)(aj_hdr *", g.resultCType(m.Sig), sanitize(m.Name))
+				fmt.Fprintf(&sb, "\t%s (*%s)(aj_hdr *", g.resultCType(m.Sig), fieldC(m.Name))
 				for _, p := range m.Sig.Params {
 					fmt.Fprintf(&sb, ", %s", g.paramCType(p))
 				}
@@ -948,7 +1013,7 @@ func fieldName(f *types.Field, i int) string {
 	if f.Name == "" {
 		return fmt.Sprintf("_%d", i)
 	}
-	return sanitize(f.Name)
+	return fieldC(f.Name)
 }
 
 // opaqueDef lays out a @builtin type.
@@ -1088,7 +1153,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 			g.traceBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.traceBody(sb, f.Type, path+"."+sanitize(f.Name))
+				g.traceBody(sb, f.Type, path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -1098,7 +1163,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.traceBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(v.Name), fieldName(f, i)))
+					g.traceBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -1234,7 +1299,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			g.dropBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.dropBody(sb, f.Type, path+"."+sanitize(f.Name))
+				g.dropBody(sb, f.Type, path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -1244,7 +1309,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.dropBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(v.Name), fieldName(f, i)))
+					g.dropBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -1382,7 +1447,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 			g.copyBody(sb, u, src, dst)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.copyBody(sb, f.Type, src+"."+sanitize(f.Name), dst+"."+sanitize(f.Name))
+				g.copyBody(sb, f.Type, src+"."+fieldC(f.Name), dst+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + src + ".tag) {\n")
@@ -1392,7 +1457,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					p := fmt.Sprintf(".u.%s.%s", sanitize(v.Name), fieldName(f, i))
+					p := fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i))
 					g.copyBody(sb, f.Type, src+p, dst+p)
 				}
 				sb.WriteString("\t\tbreak;\n")
@@ -1482,7 +1547,7 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			g.shareBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.shareBody(sb, f.Type, path+"."+sanitize(f.Name))
+				g.shareBody(sb, f.Type, path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -1492,7 +1557,7 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.shareBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(v.Name), fieldName(f, i)))
+					g.shareBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -1805,7 +1870,7 @@ func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 		fmt.Fprintf(out, "\t%s r = %s();\n\tif (r.tag == 1) {\n", rt, inst.name)
 		if rn, ok := mainFn.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType {
 			if en, ok := rn.Args[1].(*types.Named); ok && en.Origin() == g.errorType {
-				out.WriteString("\t\taj_string m = r.u.Err._0.vt->message(r.u.Err._0.box);\n\t\tfflush(stdout);\n\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, aj_str_data(m));\n")
+				out.WriteString("\t\taj_string m = r.u.v_Err._0.vt->m_message(r.u.v_Err._0.box);\n\t\tfflush(stdout);\n\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, aj_str_data(m));\n")
 			} else {
 				out.WriteString("\t\tfflush(stdout);\n\t\tfprintf(stderr, \"error\\n\");\n")
 			}
@@ -1898,7 +1963,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 			}
 			var parts []string
 			for _, f := range u.Fields {
-				parts = append(parts, g.eqExpr(f.Type, a+"."+sanitize(f.Name), b+"."+sanitize(f.Name)))
+				parts = append(parts, g.eqExpr(f.Type, a+"."+fieldC(f.Name), b+"."+fieldC(f.Name)))
 			}
 			return "(" + strings.Join(parts, " && ") + ")"
 		case *types.Enum:
@@ -1913,7 +1978,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 				}
 				fmt.Fprintf(&sb, " case %d:", v.Index)
 				for i, f := range v.Fields {
-					p := fmt.Sprintf(".u.%s.%s", sanitize(v.Name), fieldName(f, i))
+					p := fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i))
 					fmt.Fprintf(&sb, " r_ = r_ && %s;", g.eqExpr(f.Type, a+p, b+p))
 				}
 				sb.WriteString(" break;")
@@ -1983,7 +2048,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.hashBody(sb, f.Type, path+"."+sanitize(f.Name))
+				g.hashBody(sb, f.Type, path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			if pt, ok := g.optNiche(x); ok {
@@ -2001,7 +2066,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.hashBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, sanitize(v.Name), fieldName(f, i)))
+					g.hashBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
