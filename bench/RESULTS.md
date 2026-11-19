@@ -13,6 +13,89 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-19, bulk bytes: one buffer, word loads, positioned reads
+
+The decoders, ciphers and archives were written against a library that
+moved one byte at a time: a strbuf could not copy from itself, a word
+was four or eight checked byte loads, `into_string` copied the builder,
+and a file could not be read at an offset. Measured against the commit
+before the change (`f3bd940`), C backend, same 4-core x86-64 Linux VM,
+gcc 13, `-O2`.
+
+Three other jobs were running on the machine (load average 8 on four
+cores), so every figure is the best of five to seven runs in one
+process, the two builds were run one after the other, and a second
+pass moved single figures by up to 20%. Read the ratios, not the last
+digit.
+
+Decompression of 64 MiB, in memory, a fresh output each run (so every
+run pays for 64 MiB of new pages, about 29 ms here), content checksum
+verified. `text` is Go's source tree, `bin` executables.
+
+| | before, MB/s | after, MB/s | | reference, in memory | reference, command |
+|---|---:|---:|---:|---:|---:|
+| lz4 -1 frame, text | 223 | 634 | 2.8x | `lz4 -b`: 2597 | `lz4 -dc`: 480 to 820 |
+| lz4 -1 frame, bin | 213 | 605 | 2.8x | 2537 | 890 |
+| lz4 -1, no content checksum, text | 232 | 708 | 3.1x | | |
+| zstd -1, text | 178 | 349 | 2.0x | `zstd -b`: 1250 | |
+| zstd -3, text | 178 | 366 | 2.1x | 1114 | `zstd -dc`: 730 to 880 |
+| zstd -19, text | 192 | 383 | 2.0x | | |
+| zstd -1, bin | 148 | 240 | 1.6x | 865 | |
+| zstd -3, bin | 136 | 246 | 1.8x | 750 | 660 |
+| inflate, level 6, 8 MiB of text | 235 | 381 | 1.6x | | `gzip -dc`: 174 |
+| xz -6, text (unchanged) | 64 | 66 | | | `xz -dc`: 99 to 116 |
+
+zstd is now at three times the reference's in-memory figure (2.8 to
+3.6), where it was six; lz4 is at four times `lz4 -b`, where it was
+twelve. `lz4 -b` decodes into a buffer it keeps and verifies no
+checksum: of the 100 ms a run of ours takes on text, about 29 are page
+faults on the new output and 17 the XXH32 pass, which leaves the
+decoder itself at about 1200 MB/s, half the reference. Against the
+commands, which allocate and verify as we do, lz4 is within a factor
+of 1.5 and zstd of 2.7. What remains in zstd, on binaries, is the
+sequence decoder (54% of the time) and one Huffman stream at a time
+where the reference interleaves four (27%). xz and bzip2 were measured and left alone: the
+range decoder and the inverse transform are their cost, not the copies.
+
+The rest:
+
+| | before | after | |
+|---|---:|---:|---:|
+| XXH64, 64 MiB | 2180 MB/s | 5230 MB/s | 2.4x |
+| XXH32, 64 MiB | 2150 MB/s | 4180 MB/s | 1.9x |
+| ChaCha20, 16 MiB | 142 MB/s | 439 MB/s | 3.1x |
+| ChaCha20-Poly1305 seal, 16 MiB | 102 MB/s | 251 MB/s | 2.5x |
+| AES-256-CTR, 16 MiB | 63 MB/s | 93 MB/s | 1.5x |
+| AES-256-GCM seal, 16 MiB | 45 MB/s | 62 MB/s | 1.4x |
+| SHAKE256 output, 16 MiB | 168 MB/s | 249 MB/s | 1.5x |
+| BLAKE3 output, 16 MiB | 255 MB/s | 491 MB/s | 1.9x |
+| lz4 compression, text | 99 MB/s | 258 MB/s | 2.6x |
+| lz4 compression, bin | 83 MB/s | 144 MB/s | 1.7x |
+| zstd compression level 3, text | 52 MB/s | 73 MB/s | 1.4x |
+| deflate level 6, 8 MiB of text | 18.1 MB/s | 19.9 MB/s | |
+| a zip of 1000 members of 1 KiB | 120 ms | 57 ms | 2.1x |
+| a Deflater made and used for 16 bytes | 68 µs | 14 µs | 4.8x |
+| `zip.open` of a 128 MiB archive and one small member, peak memory | 133.5 MiB | 2.6 MiB | |
+
+Compressed output is byte for byte what it was at every level tried
+(lz4, zstd 3, deflate 1, 6 and 9, whole and in pieces).
+
+The XXH figures before are with the constants copied into locals by
+hand, as the source then had them. With the package-level constants
+written where they are used, the commit before read 2100 MB/s for both
+sums and the constants change alone 2270, a difference inside the
+noise: the gain the earlier report described, 900 to 1400 MB/s, was
+not reproduced on this machine, where gcc kept the two loads out of
+the loop either way. The word loads are what moved the sums.
+
+Where the time went in a strbuf: a store through its `char *` may
+alias the builder itself, so the C compiler reloaded pointer, length
+and capacity after every byte. `copy_within` and `push` reload them
+once per match or run, and copy sixteen bytes at a time: a push of 32
+bytes or fewer and a match at a distance of 8 or more are fixed-size
+copies done inline, inside the capacity of the builder and, for the
+source of a push, inside the buffer its string shares.
+
 ## 2026-11-19, what a call costs: leaves, large borrows, helpers
 
 Four changes to generated code, measured together against the commit
