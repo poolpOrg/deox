@@ -3,6 +3,9 @@
 // Each @bench function runs its body n times; the runner reports ns/op.
 import "aes"
 import "aesgcm"
+import "argon2"
+import "bcrypt"
+import "blake2"
 import "blake3"
 import "chacha20poly1305"
 import "ed25519"
@@ -10,8 +13,10 @@ import "hex"
 import "hmac"
 import "json"
 import "md5"
+import "password"
 import "pbkdf2"
 import "regex"
+import "scrypt"
 import "sha1"
 import "sha256"
 import "sha3"
@@ -72,6 +77,38 @@ fn words(n: int) -> List[string] {
 @bench fn blake3_64k(n: int) {
     let data = strings.repeat("x", 65536)
     for _ in 0..n { discard blake3.sum(data) }
+}
+
+@bench fn blake2b_64k(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard blake2.sum_b(data) }
+}
+
+@bench fn blake2s_64k(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard blake2.sum_s(data) }
+}
+
+// The password hashes at small costs: a real one is 64 times this
+// Argon2, 32 times this scrypt and 16 times this bcrypt.
+@bench fn argon2id_1_mib_3_passes(n: int) {
+    for _ in 0..n { discard argon2.id("password", "0123456789abcdef", 3, 1024, 1, 32) }
+}
+
+@bench fn argon2id_1_mib_3_passes_4_lanes(n: int) {
+    for _ in 0..n { discard argon2.id("password", "0123456789abcdef", 3, 1024, 4, 32) }
+}
+
+@bench fn scrypt_n_1024_r_8(n: int) {
+    for _ in 0..n { discard scrypt.derive("password", "0123456789abcdef", 1024, 8, 1, 32) }
+}
+
+@bench fn bcrypt_cost_8(n: int) {
+    for _ in 0..n { discard bcrypt.hash_with_salt("password", 8, "0123456789abcdef") }
+}
+
+@bench fn password_verify_refused(n: int) {
+    for _ in 0..n { discard password.verify("pw", "$argon2id$v=19$m=4194304,t=3,p=4$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA") }
 }
 
 @bench fn hex_encode_1k(n: int) {

@@ -1420,6 +1420,8 @@ like the Map's differs between runs, CRC-32 and Adler-32, and the
 `sha3`, `sha1` and `md5` (a one-shot sum, a streaming Hasher that is
 an io.Writer, hex digests); `hmac` (over any of them, with a streaming
 Mac and a comparison in constant time); `hkdf` and `pbkdf2`; `subtle`;
+`password` (stored passwords: hash, verify, needs_rehash) over
+`argon2`, `scrypt` and `bcrypt`; `blake2` (BLAKE2b and BLAKE2s);
 `blake3` (the same shape as `sha256`, with a keyed mode
 that is a MAC, key derivation from a context and key material, and an
 output of any length read as a stream; the portable scalar algorithm
@@ -1511,10 +1513,25 @@ NIST curves and X.509 go through the system's libcrypto, alongside
 `tls`. What exists: `sha256` (with SHA-224), `sha512` (with SHA-384,
 SHA-512/256 and SHA-512/224), `sha3` (SHA3-224 to 512, SHAKE128 and
 SHAKE256 with an output read as a stream, cSHAKE and KMAC), `blake3`,
-and `sha1` and `md5`, which are broken for collision resistance and
-kept for the protocols that name them; `hmac` (RFC 2104), `hkdf`
-(RFC 5869) and `pbkdf2` (RFC 8018); `subtle` (comparison, selection
-and xor in constant time); `rand`. A hash package exports a one-shot
+`blake2` (BLAKE2b and BLAKE2s of RFC 7693, with any digest length, a
+key, a salt and a personalisation), and `sha1` and `md5`, which are
+broken for collision resistance and kept for the protocols that name
+them; `hmac` (RFC 2104), `hkdf` (RFC 5869) and `pbkdf2` (RFC 8018);
+`subtle` (comparison, selection and xor in constant time, and `wipe`);
+`rand`. For the passwords of users there is `password`, the one
+package an application calls: `password.hash(pw)` returns an Argon2id
+string in the PHC format with the second recommended parameters of
+RFC 9106 under a random salt, `password.verify(pw, stored)` reads the
+parameters back and compares in constant time, and
+`password.needs_rehash(stored, params)` says which stored strings to
+replace at the next login. `verify` also reads Argon2i and Argon2d,
+scrypt, bcrypt and passlib's PBKDF2 strings, parses strictly, and
+refuses, before allocating, a string that asks for more memory or
+time than a `Limits` value allows, since whoever can write a stored
+string decides what verifying it costs. Underneath are `argon2`
+(RFC 9106, the three kinds, with the lanes of a slice computed by
+tasks), `scrypt` (RFC 7914) and `bcrypt` (`$2b$`, with passwords over
+its 72 bytes an error and not a silent cut). A hash package exports a one-shot
 `sum` and `hex_sum`, a Hasher with `update`, `write` and a `sum` that
 does not end it, `digest_size` and `block_size`, and a fresh Hasher
 under the name `hash` that stands for the function: the code that
@@ -1525,8 +1542,16 @@ that value, as in `hmac.sum(sha256.hash, key, msg)`,
 choice of hash costs no allocation and no indirect call. A length or
 a count out of range is an error value. The hashes are portable
 scalar code, with no assembly and no SIMD; none branches or indexes
-memory on the bytes it is given, and nothing wipes a key from memory,
-which the language cannot yet express. `rand` is the one piece with a
+memory on the bytes it is given. The password hashes do index memory
+by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
+through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
+struct of numbers, a List's elements or a strbuf with zeros through a
+runtime builtin (explicit_bzero, or memset through a volatile pointer)
+that no compiler may drop; the password hashes wipe their memory and
+working blocks with it, `hmac` and `pbkdf2` the padded key and their
+blocks, and the keyed BLAKE2 one-shots their hasher. A `string` is
+immutable and may be shared, so the password or the key that arrived
+as one is never wiped. `rand` is the other piece with a
 builtin: getrandom(2) on Linux, with /dev/urandom for a kernel
 without it, and arc4random_buf on macOS and the BSDs; when the system
 gives no random bytes the program ends, and nothing weaker is ever

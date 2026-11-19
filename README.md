@@ -74,8 +74,9 @@ on, and clang 15 or later for `-backend=llvm`.
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
   `strings`, `unicode`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
   `context`, `sync`, `random`, `log`, `hash`, the cryptography
-  (`sha256`, `sha512`, `sha3`, `blake3`, `sha1`, `md5`, `hmac`, `hkdf`,
-  `pbkdf2`, `subtle`, and the ciphers `chacha20`, `poly1305`,
+  (`sha256`, `sha512`, `sha3`, `blake3`, `blake2`, `sha1`, `md5`, `hmac`, `hkdf`,
+  `pbkdf2`, `subtle`, `password` for the passwords of users, over `argon2`,
+  `scrypt` and `bcrypt`, the ciphers `chacha20`, `poly1305`,
   `chacha20poly1305`, `aes`, `aesgcm`, `aead`, and the public-key
   packages `x25519` and `ed25519` over `curve25519`, all written in the
   language with no C and in constant time, `rand`, the operating
