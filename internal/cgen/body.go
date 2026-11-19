@@ -53,6 +53,10 @@ type fnState struct {
 	varN   int
 	// keepTemps is set while emitting an early exit inside an expression.
 	keepTemps bool
+	// ptrParams says the parameters are those of a declared function,
+	// whose large borrowed ones arrive by address (conv.go); a
+	// closure's and a thunk's are values.
+	ptrParams bool
 	// noCheck says the function is emitted without a stack check: a
 	// leaf that runs in its caller's margin (leaf.go).
 	noCheck bool
@@ -1595,12 +1599,12 @@ func (g *Gen) emitThunkCall(inst *fnInst, vals []string, typs []types.Type) {
 	var body strings.Builder
 	fmt.Fprintf(&body, "static void %s(void *p) {\n\tstruct %s *env = p;\n", thunk, env)
 	if inst.sig.Result != nil {
-		fmt.Fprintf(&body, "\t%s r = %s(%s);\n", g.cType(inst.sig.Result), inst.name, strings.Join(args, ", "))
+		fmt.Fprintf(&body, "\t%s r = %s(%s);\n", g.cType(inst.sig.Result), g.entryV(inst), strings.Join(args, ", "))
 		if d := g.dropStmt(inst.sig.Result, "r"); d != "" {
 			fmt.Fprintf(&body, "\t%s\n", d)
 		}
 	} else {
-		fmt.Fprintf(&body, "\t%s(%s);\n", inst.name, strings.Join(args, ", "))
+		fmt.Fprintf(&body, "\t%s(%s);\n", g.entryV(inst), strings.Join(args, ", "))
 	}
 	body.WriteString("\tfree(env);\n}\n")
 	fmt.Fprintf(&g.protos, "static void %s(void *p);\n", thunk)
@@ -2137,7 +2141,7 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	}
 	sig, ok := g.subst(g.typeOf(x)).(*types.Signature)
 	if !ok {
-		return inst.name
+		return g.entryV(inst)
 	}
 	if sig.Extern == "" {
 		// A closure value with no environment: the code is a thunk that
@@ -2168,7 +2172,7 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 		assign, ret = "a->r = ", " return a.r;"
 	}
 	fmt.Fprintf(&g.protos, "static %s %s(%s);\n", rt, name, strings.Join(params, ", "))
-	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, inst.name, strings.Join(args, ", "))
+	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, g.entryV(inst), strings.Join(args, ", "))
 	fmt.Fprintf(&g.funcs, "static %s %s(%s) { struct %s_args a = { 0%s }; aj_callback_call(%s_thunk, &a);%s }\n",
 		rt, name, strings.Join(params, ", "), st, strings.Join(inits, ""), name, ret)
 	return name
@@ -2203,7 +2207,7 @@ func (g *Gen) plainThunk(inst *fnInst, f *types.Func, sig *types.Signature, stat
 		linkage = ""
 	}
 	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", linkage, rt, name, strings.Join(params, ", "))
-	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { (void)env; %s%s(%s); }\n", linkage, rt, name, strings.Join(params, ", "), ret, inst.name, strings.Join(args, ", "))
+	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { (void)env; %s%s(%s); }\n", linkage, rt, name, strings.Join(params, ", "), ret, g.entryV(inst), strings.Join(args, ", "))
 	return name
 }
 
@@ -2538,7 +2542,7 @@ func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
 		for _, name := range []string{"format", "message"} {
 			if f := u.Method(name); f != nil {
 				inst := g.methodInstance(u, name, f, nil)
-				g.w("{ aj_string m_ = %s(%s); aj_sb_push_str(&%s, m_); aj_str_drop(m_); }", inst.name, val, sb)
+				g.w("{ aj_string m_ = %s(%s); aj_sb_push_str(&%s, m_); aj_str_drop(m_); }", g.entryV(inst), val, sb)
 				return
 			}
 		}
@@ -3180,10 +3184,18 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		case recvParam.Mode == ast.Own:
 			recv = g.pin(g.genExpr(ci.Recv, true), ci.Recv, ci.Args...)
+		case g.byPtr(inst, recvParam) && ci.Derefs == 0:
+			// By address: the receiver's own storage, or a temporary.
+			recv = g.addrArg(ci.Recv, recvParam.Type, false)
 		default:
 			recv = g.pin(g.genExpr(ci.Recv, false), ci.Recv, ci.Args...)
 			if ci.Derefs > 0 {
 				recv = g.xlHold(x, recvT, recv) + "->val"
+			}
+			if g.byPtr(inst, recvParam) {
+				// The object behind the handle, which the handle keeps
+				// where it is for the call.
+				recv = "&" + recv
 			}
 		}
 		args = append(args, recv)
@@ -3199,6 +3211,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		case ast.Own:
 			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
 		default:
+			if g.byPtr(inst, p) {
+				coerced := !types.Identical(g.subst(g.typeOf(ci.Args[i])), g.subst(p.Type))
+				a, ct = g.addrArg(ci.Args[i], p.Type, coerced), g.cType(p.Type)+" *"
+				break
+			}
 			a, ct = g.coerce(g.genExpr(ci.Args[i], false), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
 		}
 		if xlField != nil {
@@ -3442,9 +3459,9 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		}
 		fmt.Fprintf(&sb, "static %s %s(aj_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
 		if m.Sig.Result != nil {
-			fmt.Fprintf(&sb, "return %s(%s); }\n", inst.name, strings.Join(args, ", "))
+			fmt.Fprintf(&sb, "return %s(%s); }\n", g.entryV(inst), strings.Join(args, ", "))
 		} else {
-			fmt.Fprintf(&sb, "%s(%s); }\n", inst.name, strings.Join(args, ", "))
+			fmt.Fprintf(&sb, "%s(%s); }\n", g.entryV(inst), strings.Join(args, ", "))
 		}
 		entries = append(entries, wrapper)
 	}

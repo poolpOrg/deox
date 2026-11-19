@@ -895,7 +895,22 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	l.emit("@PUSH@")
 	l.pushScope()
 	bind := func(v *types.Var, p *types.Param, name string) {
-		params = append(params, fmt.Sprintf("%s %%%s", l.paramIR(p), name))
+		attrs := ""
+		if p.Mode == ast.Borrow && !l.isScalar(l.g.subst(p.Type)) {
+			// A borrowed aggregate, by address. readonly: the function
+			// never writes through the pointer, a borrowed parameter
+			// being immutable and never dropped. noalias: the memory
+			// is not written through any other pointer while the
+			// function runs, which is the borrow rule (SPEC §2.9: no
+			// operand, inout parameter or closure of the call may
+			// change what an argument was read from; a package-level
+			// var is passed as a copy; a change through a second
+			// handle traps before it is made). Not nocapture: the
+			// function saves the pointer in its frame for its panic
+			// handler, which the runtime reaches.
+			attrs = " noalias readonly"
+		}
+		params = append(params, fmt.Sprintf("%s%s %%%s", l.paramIR(p), attrs, name))
 		if v == nil {
 			return
 		}
@@ -3355,6 +3370,15 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			v := l.coerceTo(l.expr(e, pt), pt, e)
 			if p.Mode == ast.Own {
 				v = l.consume(v, e)
+			}
+			if l.g.rootedAtGlobalVar(e) {
+				// A package-level var is not the caller's to lend: the
+				// callee, or anything it calls, may assign it by name.
+				// The argument is its value now, as in the C backend
+				// (conv.go, stablePlace).
+				tmp := l.allocaFor(pt, "garg")
+				l.memcpy(tmp, v.v, pt)
+				v.v = tmp
 			}
 			return "ptr " + v.v
 		default:

@@ -505,7 +505,7 @@ func (g *Gen) pushErrorText(sb string, t types.Type, val string, depth int) {
 				}
 			}
 			inst := g.instance(f, binds)
-			g.w("{ aj_string m_ = %s(%s); aj_sb_push_str(&%s, m_); aj_str_drop(m_); }", inst.name, val, sb)
+			g.w("{ aj_string m_ = %s(%s); aj_sb_push_str(&%s, m_); aj_str_drop(m_); }", g.entryV(inst), val, sb)
 			return
 		}
 		if b, ok := u.Underlying().(*types.Basic); ok {
@@ -1757,11 +1757,19 @@ func (g *Gen) signatureC(inst *fnInst) string {
 	sb.WriteString(g.inlineAttrC(inst))
 	fmt.Fprintf(&sb, "%s %s(", g.resultCType(sig), inst.name)
 	var params []string
+	// A large borrowed parameter is the address of the caller's value,
+	// which nothing writes during the call (conv.go): restrict.
+	ctype := func(p *types.Param) string {
+		if g.byPtr(inst, p) {
+			return g.cType(p.Type) + " *restrict"
+		}
+		return g.paramCType(p)
+	}
 	if sig.Recv != nil {
-		params = append(params, fmt.Sprintf("%s self", g.paramCType(sig.Recv)))
+		params = append(params, fmt.Sprintf("%s self", ctype(sig.Recv)))
 	}
 	for _, p := range sig.Params {
-		params = append(params, fmt.Sprintf("%s p_%s", g.paramCType(p), sanitize(p.Name)))
+		params = append(params, fmt.Sprintf("%s p_%s", ctype(p), sanitize(p.Name)))
 	}
 	if len(params) == 0 {
 		sb.WriteString("void")
@@ -1808,6 +1816,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		return
 	}
 	fs := newFnState(inst)
+	fs.ptrParams = true
 	fs.noCheck = g.uncheckedLeaf(inst)
 	if fs.noCheck && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
@@ -1887,6 +1896,19 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	switch p.Mode {
 	case ast.Inout:
 		cv.ptr = true
+	case ast.Borrow:
+		// A large borrowed value arrives by address and is read
+		// through it (conv.go); one that a deferred statement
+		// mentions is copied into the frame below, as before.
+		if g.fn.ptrParams && g.byPtr(g.fn.inst, p) {
+			if g.fn.frameVars[v] {
+				cv.inFrame = true
+				cv.name = g.frameSlot(g.cType(cv.typ), cname)
+				g.w("%s = *%s;", cv.name, cname)
+			} else {
+				cv.ptr = true
+			}
+		}
 	case ast.Own:
 		if !isTrivial(cv.typ) {
 			// Owned: moved into the frame so the panic handler can drop it.
@@ -1974,7 +1996,7 @@ func (g *Gen) cmpFn(t types.Type) string {
 	ct := g.cType(t)
 	inst := g.methodInstance(n, "compare", f, nil)
 	fmt.Fprintf(&g.protos, "static int64_t %s(%s const *a, %s const *b);\n", name, ct, ct)
-	fmt.Fprintf(&g.funcs, "static int64_t %s(%s const *a, %s const *b) {\n\treturn (int64_t)%s((*a), (*b));\n}\n\n", name, ct, ct, inst.name)
+	fmt.Fprintf(&g.funcs, "static int64_t %s(%s const *a, %s const *b) {\n\treturn (int64_t)%s((*a), (*b));\n}\n\n", name, ct, ct, g.entryV(inst))
 	return name
 }
 
@@ -2002,7 +2024,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 	case *types.Named:
 		if f := x.Method("equals"); f != nil {
 			inst := g.methodInstance(x, "equals", f, nil)
-			return fmt.Sprintf("%s(%s, %s)", inst.name, a, b)
+			return fmt.Sprintf("%s(%s, %s)", g.entryV(inst), a, b)
 		}
 		if g.listType != nil && x.Origin() == g.listType && len(x.Args) == 1 {
 			eq := g.eqFn(g.subst(x.Args[0]))
@@ -2150,7 +2172,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Named:
 		if f := x.Method("hash"); f != nil {
 			inst := g.methodInstance(x, "hash", f, nil)
-			mix(fmt.Sprintf("%s(%s)", inst.name, path))
+			mix(fmt.Sprintf("%s(%s)", g.entryV(inst), path))
 			return
 		}
 		switch u := x.Underlying().(type) {

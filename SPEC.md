@@ -2139,6 +2139,29 @@ signatures and C-layout types at the boundary.
 - **First backend: C.** Emitting C gives every platform, a debugger, and a
   readable intermediate on day one. Codegen quality is not a concern while the
   language is still moving.
+- **Calling convention.** An `inout` parameter is a pointer to the
+  caller's place, and an `own` parameter is the value, which the callee
+  holds from then on. A borrowed parameter, the default mode, is the
+  value when it is small, a number, a handle, a slice, a string, a
+  struct of up to 32 bytes, and the address of the caller's value when
+  it is larger: a key schedule, a hash state or a block of words is
+  read where it lies and not copied at each call. That is sound
+  because an argument is a borrow whatever its type (§2.9): from where
+  it is evaluated until the call returns nothing may change the place
+  it was read from, so the address is as good as a copy, and the
+  pointers of one call alias nothing the call writes. The C backend
+  declares them `restrict`; the LLVM backend, which passes every
+  aggregate by address, marks a borrowed one `noalias readonly`. Where
+  an argument has no storage of the caller's own that stays unchanged,
+  the result of a call, a value reached through a handle, a
+  package-level `var` (which the callee may assign by name), a
+  temporary holds it for the call. In the C backend the pointer form
+  is the function itself, and whatever reaches a function without
+  seeing its declaration goes through a by-value entry that the C
+  compiler inlines: function values, interface method tables, spawned
+  calls, C callbacks, and the helpers behind `==`, `<`, a Map key and
+  an f-string. Closures, builtins and C functions take values. The
+  rule is written out where it is decided, `internal/cgen/conv.go`.
 - **LLVM backend status** (`internal/cgen/llvm.go`, `llvm2.go`,
   `llvm3.go`, `aljuna build -backend=llvm`). Stages one to three are
   in: user functions are emitted as LLVM IR and everything else stays

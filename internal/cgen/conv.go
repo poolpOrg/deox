@@ -1,0 +1,331 @@
+package cgen
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/types"
+)
+
+// The calling convention of generated functions (SPEC §10).
+//
+// A parameter passed by `inout` is a pointer to the caller's place; one
+// passed by `own` is the value, which the callee now holds. A borrowed
+// parameter, the default mode, is the value too when it is small: a
+// number, a handle, a slice, a string, a struct of a few words, which
+// travel in registers or cost a copy of at most ptrThreshold bytes. A
+// larger borrowed value is passed by address: the 968 bytes of an AES
+// key schedule, a hash state, a block of 128 words were copied at
+// every call, and the callee only reads them.
+//
+// That is sound because an argument is a borrow whatever its type
+// (SPEC §2.9): from where it is evaluated until the call returns,
+// nothing may change the place it was read from, not another operand,
+// not the callee through an `inout` parameter of the same call, not a
+// closure handed to it. So the address of the caller's own storage is
+// as good as a copy, and the pointers of one call do not alias a
+// place that the call writes: they are declared `restrict`. Where the
+// argument has no storage of its own that is safe to point at, the
+// result of a call, an element reached through a handle, a
+// package-level `var` (which the callee could assign by name), it is
+// computed into a temporary and the temporary's address is passed,
+// which costs what passing it by value did.
+//
+// The pointer form is the function itself. Everything that reaches a
+// function without seeing the call, and so passes values, goes
+// through its by-value entry (entryV), a wrapper the C compiler
+// inlines into them: function values and the thunks around them,
+// interface method tables, spawned calls, the equals, compare, hash
+// and format helpers, C callbacks. Builtins, C functions and closures
+// keep parameters by value: their bodies are not generated from a
+// declaration. The LLVM backend passes every aggregate by address
+// already, in its own functions and through its bridges, and in a
+// bridged build the C functions keep the by-value form the bridges
+// were written for.
+const ptrThreshold = 32
+
+// byPtr reports whether the instance takes the parameter p (its
+// receiver or one of its parameters) by address.
+func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
+	if p == nil || p.Mode != ast.Borrow || !g.ptrImpl(inst) {
+		return false
+	}
+	return sizeAtLeast(p.Type) > ptrThreshold
+}
+
+// ptrImpl reports whether the instance is a function generated from a
+// declaration with a body in this C unit, the only kind that takes
+// anything by address.
+func (g *Gen) ptrImpl(inst *fnInst) bool {
+	if g.bridge || inst == nil || inst.fn == nil || inst.sig == nil {
+		return false
+	}
+	fn := inst.fn
+	return !fn.Builtin && fn.Extern == "" && fn.Decl != nil && fn.Decl.Body != nil && !inst.sig.Variadic
+}
+
+// anyByPtr reports whether the instance takes at least one parameter
+// by address, and so has a by-value entry beside it.
+func (g *Gen) anyByPtr(inst *fnInst) bool {
+	if !g.ptrImpl(inst) {
+		return false
+	}
+	if g.byPtr(inst, inst.sig.Recv) {
+		return true
+	}
+	for _, p := range inst.sig.Params {
+		if g.byPtr(inst, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// entryV returns the name under which the instance is called with
+// every borrowed parameter passed by value: the function itself when
+// it takes nothing by address, else a wrapper emitted once per unit.
+func (g *Gen) entryV(inst *fnInst) string {
+	if !g.anyByPtr(inst) {
+		return inst.name
+	}
+	key := "entryv:" + inst.name
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := inst.name + "__v"
+	g.helpers[key] = name
+	sig := inst.sig
+	var params, args []string
+	add := func(p *types.Param, cname string) {
+		params = append(params, fmt.Sprintf("%s %s", g.paramCType(p), cname))
+		if g.byPtr(inst, p) {
+			args = append(args, "&"+cname)
+		} else {
+			args = append(args, cname)
+		}
+	}
+	if sig.Recv != nil {
+		add(sig.Recv, "self")
+	}
+	for i, p := range sig.Params {
+		add(p, fmt.Sprintf("a%d", i))
+	}
+	ret := "return "
+	if sig.Result == nil {
+		ret = ""
+	}
+	header := fmt.Sprintf("static inline %s %s(%s)", g.resultCType(sig), name, strings.Join(params, ", "))
+	fmt.Fprintf(&g.protos, "%s;\n", header)
+	fmt.Fprintf(&g.funcs, "%s { %s%s(%s); }\n\n", header, ret, inst.name, strings.Join(args, ", "))
+	return name
+}
+
+// addrArg renders the argument e of a parameter taken by address: the
+// address of the caller's own storage when e names a place that
+// nothing can change during the call, else the address of a
+// temporary holding the value (v is e already generated as a value,
+// or "" to generate it here).
+func (g *Gen) addrArg(e ast.Expr, t types.Type, coerced bool) string {
+	if !coerced && g.stablePlace(e) {
+		return "&" + g.readPlace(e)
+	}
+	v := g.coerce(g.genExpr(e, false), g.typeOf(e), t)
+	if !coerced && cName(v) && !g.rootedAtGlobalVar(e) {
+		// Already in a C local of this function, a temporary the
+		// expression was computed into: its address will do, and a
+		// second copy of the value is not made.
+		return "&" + v
+	}
+	tmp := g.tmp("a")
+	g.w("%s %s = %s;", g.cType(t), tmp, v)
+	return "&" + tmp
+}
+
+// cName reports whether s is a plain C identifier.
+func cName(s string) bool {
+	if s == "" || s[0] >= '0' && s[0] <= '9' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '_' && (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// stablePlace reports whether e is a local variable, a parameter or a
+// capture, a field path under one, or an element of one: storage of
+// the calling function that stays put and unchanged while a call it
+// is an operand of runs. A package-level value is left out, since any
+// function may assign a `var` by name, and so is anything reached
+// through a handle or a raw pointer.
+func (g *Gen) stablePlace(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return g.stablePlace(x.X)
+	case *ast.Ident:
+		v, ok := g.info.Uses[x].(*types.Var)
+		return ok && v != nil && g.fn.vars[v] != nil
+	case *ast.SelectorExpr:
+		sel := g.info.Selections[x]
+		return sel != nil && sel.Kind == checker.SelField && !sel.Raw && sel.Derefs == 0 && g.stablePlace(x.X)
+	case *ast.IndexExpr:
+		if _, slice := x.Index[0].(*ast.RangeExpr); slice {
+			return false
+		}
+		switch types.Underlying(g.typeOf(x.X)).(type) {
+		case *types.Array:
+			return g.isPlace(x) && g.stablePlace(x.X)
+		}
+		return false
+	}
+	return false
+}
+
+// sizeAtLeast estimates the bytes of a value of type t as C lays it
+// out. It is exact for numbers and close for aggregates of them; for
+// the rest it is a floor. Only the comparison with ptrThreshold is
+// made of it, and what matters there is that a type gives the same
+// answer wherever it is asked.
+func sizeAtLeast(t types.Type) int64 {
+	n, _ := sizeAlign(t, 0)
+	return n
+}
+
+func sizeAlign(t types.Type, depth int) (size, align int64) {
+	if t == nil || depth > 32 {
+		return 0, 1
+	}
+	switch u := t.(type) {
+	case *types.Named:
+		if u.Obj != nil {
+			switch u.Obj.Name() {
+			case "List":
+				return 24, 8
+			}
+		}
+		if len(u.Args) == 1 {
+			if isHandle(u.Args[0]) && u.Obj != nil && u.Obj.Name() == "Option" {
+				return 8, 8 // the niche: a null handle is None
+			}
+		}
+		return sizeAlign(u.Underlying(), depth+1)
+	case *types.Basic:
+		switch u.Kind {
+		case types.Bool, types.I8, types.U8:
+			return 1, 1
+		case types.I16, types.U16:
+			return 2, 2
+		case types.I32, types.U32, types.F32, types.Rune:
+			return 4, 4
+		case types.I128, types.U128:
+			return 16, 16
+		case types.String, types.Bytes:
+			return 24, 8
+		}
+		return 8, 8
+	case *types.Ptr, *types.Ref, *types.Weak, *types.Chan:
+		return 8, 8
+	case *types.Signature:
+		if u.Extern != "" {
+			return 8, 8
+		}
+		return 24, 8
+	case *types.Slice:
+		return 16, 8
+	case *types.Interface:
+		return 16, 8
+	case *types.Array:
+		s, a := sizeAlign(u.Elem, depth+1)
+		return s * u.Len, a
+	case *types.Tuple:
+		return recordSize(u.Elems, depth)
+	case *types.Struct:
+		ts := make([]types.Type, len(u.Fields))
+		for i, f := range u.Fields {
+			ts[i] = f.Type
+		}
+		return recordSize(ts, depth)
+	case *types.Enum:
+		var most, align int64 = 0, 4
+		for _, v := range u.Variants {
+			ts := make([]types.Type, len(v.Fields))
+			for i, f := range v.Fields {
+				ts[i] = f.Type
+			}
+			s, a := recordSize(ts, depth)
+			if s > most {
+				most = s
+			}
+			if a > align {
+				align = a
+			}
+		}
+		if most == 0 {
+			return 4, 4
+		}
+		return (4+align-1)/align*align + most, align
+	case *types.Opaque:
+		return 24, 8
+	}
+	return 0, 1
+}
+
+func recordSize(ts []types.Type, depth int) (size, align int64) {
+	align = 1
+	for _, t := range ts {
+		s, a := sizeAlign(t, depth+1)
+		if a < 1 {
+			a = 1
+		}
+		size = (size + a - 1) / a * a
+		size += s
+		if a > align {
+			align = a
+		}
+	}
+	return (size + align - 1) / align * align, align
+}
+
+func isHandle(t types.Type) bool {
+	switch t.(type) {
+	case *types.Ref, *types.Weak, *types.Chan:
+		return true
+	}
+	return false
+}
+
+// rootedAtGlobalVar reports whether e reads a package-level `var`, or
+// a field or an element under one.
+func (g *Gen) rootedAtGlobalVar(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[x]
+			if sel == nil {
+				return false
+			}
+			if sel.Kind == checker.SelPkgMember {
+				v, ok := sel.Obj.(*types.Var)
+				return ok && v.Mutable
+			}
+			if sel.Kind != checker.SelField || sel.Derefs > 0 || sel.Raw {
+				return false
+			}
+			e = x.X
+		case *ast.Ident:
+			v, ok := g.info.Uses[x].(*types.Var)
+			return ok && v != nil && v.Pkg != nil && v.Mutable
+		default:
+			return false
+		}
+	}
+}
