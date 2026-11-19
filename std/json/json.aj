@@ -78,7 +78,7 @@ pub fn (v: Value) is_null() -> bool {
 // Parsing
 
 fn is_space(b: u8) -> bool {
-    return b == 32 || b == 9 || b == 10 || b == 13
+    return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
 fn skip_space(s: string, pos: inout size) {
@@ -98,9 +98,9 @@ fn expect(s: string, pos: inout size, word: string) -> Result[(), Error] {
 }
 
 fn hex_digit(b: u8) -> int {
-    if b >= 48 && b <= 57 { return int(b) - 48 }
-    if b >= 97 && b <= 102 { return int(b) - 87 }
-    if b >= 65 && b <= 70 { return int(b) - 55 }
+    if b >= '0' && b <= '9' { return int(b) - int('0') }
+    if b >= 'a' && b <= 'f' { return int(b) - int('a') + 10 }
+    if b >= 'A' && b <= 'F' { return int(b) - int('A') + 10 }
     return -1
 }
 
@@ -140,12 +140,12 @@ fn parse_string(s: string, pos: inout size) -> Result[string, Error] {
     loop {
         if pos >= s.len() { return fail(pos, "unterminated string") }
         let c = s[pos]
-        if c == 34 {
+        if c == '"' {
             pos += 1
             return Ok(sb.into_string())
         }
         if c < 32 { return fail(pos, "control character in string") }
-        if c != 92 {
+        if c != '\\' {
             sb.push_byte(c)
             pos += 1
             continue
@@ -154,19 +154,19 @@ fn parse_string(s: string, pos: inout size) -> Result[string, Error] {
         if pos >= s.len() { return fail(pos, "unterminated escape") }
         let e = s[pos]
         pos += 1
-        if e == 34 { sb.push_byte(34) }
-        else if e == 92 { sb.push_byte(92) }
-        else if e == 47 { sb.push_byte(47) }
-        else if e == 98 { sb.push_byte(8) }
-        else if e == 102 { sb.push_byte(12) }
-        else if e == 110 { sb.push_byte(10) }
-        else if e == 114 { sb.push_byte(13) }
-        else if e == 116 { sb.push_byte(9) }
-        else if e == 117 {
+        if e == '"' { sb.push_byte('"') }
+        else if e == '\\' { sb.push_byte('\\') }
+        else if e == '/' { sb.push_byte('/') }
+        else if e == 'b' { sb.push_byte(8) }
+        else if e == 'f' { sb.push_byte(12) }
+        else if e == 'n' { sb.push_byte('\n') }
+        else if e == 'r' { sb.push_byte('\r') }
+        else if e == 't' { sb.push_byte('\t') }
+        else if e == 'u' {
             var code = parse_hex4(s, &pos)?
             if code >= 0xD800 && code <= 0xDBFF {
                 // A high surrogate must be followed by \u and a low one.
-                if pos + 6 <= s.len() && s[pos] == 92 && s[pos + 1] == 117 {
+                if pos + 6 <= s.len() && s[pos] == '\\' && s[pos + 1] == 'u' {
                     pos += 2
                     let low = parse_hex4(s, &pos)?
                     if low < 0xDC00 || low > 0xDFFF { return fail(pos, "bad low surrogate") }
@@ -184,26 +184,26 @@ fn parse_string(s: string, pos: inout size) -> Result[string, Error] {
 }
 
 fn is_digit(b: u8) -> bool {
-    return b >= 48 && b <= 57
+    return b >= '0' && b <= '9'
 }
 
 fn parse_number(s: string, pos: inout size) -> Result[Value, Error] {
     let start = pos
-    if pos < s.len() && s[pos] == 45 { pos += 1 }
+    if pos < s.len() && s[pos] == '-' { pos += 1 }
     if pos >= s.len() || !is_digit(s[pos]) { return fail(pos, "expected a digit") }
-    if s[pos] == 48 {
+    if s[pos] == '0' {
         pos += 1
     } else {
         while pos < s.len() && is_digit(s[pos]) { pos += 1 }
     }
-    if pos < s.len() && s[pos] == 46 {
+    if pos < s.len() && s[pos] == '.' {
         pos += 1
         if pos >= s.len() || !is_digit(s[pos]) { return fail(pos, "expected a digit after the point") }
         while pos < s.len() && is_digit(s[pos]) { pos += 1 }
     }
-    if pos < s.len() && (s[pos] == 101 || s[pos] == 69) {
+    if pos < s.len() && (s[pos] == 'e' || s[pos] == 'E') {
         pos += 1
-        if pos < s.len() && (s[pos] == 43 || s[pos] == 45) { pos += 1 }
+        if pos < s.len() && (s[pos] == '+' || s[pos] == '-') { pos += 1 }
         if pos >= s.len() || !is_digit(s[pos]) { return fail(pos, "expected a digit in the exponent") }
         while pos < s.len() && is_digit(s[pos]) { pos += 1 }
     }
@@ -215,7 +215,7 @@ fn parse_array(s: string, pos: inout size) -> Result[Value, Error] {
     pos += 1
     var items = List[Value]()
     skip_space(s, &pos)
-    if pos < s.len() && s[pos] == 93 {
+    if pos < s.len() && s[pos] == ']' {
         pos += 1
         return Ok(Value.Array(items))
     }
@@ -226,8 +226,8 @@ fn parse_array(s: string, pos: inout size) -> Result[Value, Error] {
         if pos >= s.len() { return fail(pos, "unterminated array") }
         let c = s[pos]
         pos += 1
-        if c == 93 { return Ok(Value.Array(items)) }
-        if c != 44 { return fail(pos - 1, "expected , or ] in array") }
+        if c == ']' { return Ok(Value.Array(items)) }
+        if c != ',' { return fail(pos - 1, "expected , or ] in array") }
     }
 }
 
@@ -235,13 +235,13 @@ fn parse_object(s: string, pos: inout size) -> Result[Value, Error] {
     pos += 1
     var members = Map[string, Value]()
     skip_space(s, &pos)
-    if pos < s.len() && s[pos] == 125 {
+    if pos < s.len() && s[pos] == '}' {
         pos += 1
         return Ok(Value.Object(members))
     }
     loop {
         skip_space(s, &pos)
-        if pos >= s.len() || s[pos] != 34 { return fail(pos, "expected a string key") }
+        if pos >= s.len() || s[pos] != '"' { return fail(pos, "expected a string key") }
         let key = parse_string(s, &pos)?
         skip_space(s, &pos)
         expect(s, &pos, ":")?
@@ -251,8 +251,8 @@ fn parse_object(s: string, pos: inout size) -> Result[Value, Error] {
         if pos >= s.len() { return fail(pos, "unterminated object") }
         let c = s[pos]
         pos += 1
-        if c == 125 { return Ok(Value.Object(members)) }
-        if c != 44 { return fail(pos - 1, "expected , or } in object") }
+        if c == '}' { return Ok(Value.Object(members)) }
+        if c != ',' { return fail(pos - 1, "expected , or } in object") }
     }
 }
 
@@ -260,25 +260,25 @@ fn parse_value(s: string, pos: inout size) -> Result[Value, Error] {
     skip_space(s, &pos)
     if pos >= s.len() { return fail(pos, "unexpected end") }
     let c = s[pos]
-    if c == 123 { return parse_object(s, &pos) }
-    if c == 91 { return parse_array(s, &pos) }
-    if c == 34 {
+    if c == '{' { return parse_object(s, &pos) }
+    if c == '[' { return parse_array(s, &pos) }
+    if c == '"' {
         let str = parse_string(s, &pos)?
         return Ok(Value.String(str))
     }
-    if c == 116 {
+    if c == 't' {
         expect(s, &pos, "true")?
         return Ok(Value.Bool(true))
     }
-    if c == 102 {
+    if c == 'f' {
         expect(s, &pos, "false")?
         return Ok(Value.Bool(false))
     }
-    if c == 110 {
+    if c == 'n' {
         expect(s, &pos, "null")?
         return Ok(Value.Null)
     }
-    if c == 45 || is_digit(c) { return parse_number(s, &pos) }
+    if c == '-' || is_digit(c) { return parse_number(s, &pos) }
     return fail(pos, "unexpected character")
 }
 
@@ -297,14 +297,14 @@ pub fn parse(s: string) -> Result[Value, Error] {
 let hex_digits = "0123456789abcdef"
 
 fn write_string(s: string, sb: inout strbuf) {
-    sb.push_byte(34)
+    sb.push_byte('"')
     for i in 0..s.len() {
         let b = s[i]
-        if b == 34 { sb.push("\\\"") }
-        else if b == 92 { sb.push("\\\\") }
-        else if b == 10 { sb.push("\\n") }
-        else if b == 13 { sb.push("\\r") }
-        else if b == 9 { sb.push("\\t") }
+        if b == '"' { sb.push("\\\"") }
+        else if b == '\\' { sb.push("\\\\") }
+        else if b == '\n' { sb.push("\\n") }
+        else if b == '\r' { sb.push("\\r") }
+        else if b == '\t' { sb.push("\\t") }
         else if b < 32 {
             sb.push("\\u00")
             sb.push_byte(hex_digits[size(b >> 4)])
@@ -312,7 +312,7 @@ fn write_string(s: string, sb: inout strbuf) {
         }
         else { sb.push_byte(b) }
     }
-    sb.push_byte(34)
+    sb.push_byte('"')
 }
 
 fn write_number(n: f64, sb: inout strbuf) {
