@@ -1524,7 +1524,13 @@ that is an io.Reader and an io.Writer with close, peer_certificate,
 version, cipher, alpn and key_update); `https` (http's client and
 server over tls, with the same limits, timeouts and strictness: get,
 post, a Client that follows redirects between the two schemes, a
-Server, serve and listen_and_serve); `websocket` (RFC 6455 over a
+Server, serve and listen_and_serve; both ends speak HTTP/2 when ALPN
+agrees on it, the server with the same Handler and the client over
+one connection per origin, and HTTP/1.1 otherwise); `http2` (RFC 9113
+with HPACK: what https speaks, a cleartext server for clients that
+start with it, and a ClientConn that many tasks send requests over;
+header blocks, streams, resets, control frames and windows are
+bounded, and server push is refused); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,

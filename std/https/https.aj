@@ -11,10 +11,20 @@
 // The client fetches http:// URLs too, and follows a redirect from one
 // scheme to the other; the scheme is part of the origin, so such a
 // redirect goes without the request's credentials, as one to another
-// host does. It verifies the server's chain and name, offers
-// "http/1.1" by ALPN, and takes the end of a body from the peer's
-// close_notify: a server that just hangs up in the middle of a body
-// without a length is an error, as it has to be.
+// host does. It verifies the server's chain and name, and takes the
+// end of an HTTP/1.1 body from the peer's close_notify: a server that
+// just hangs up in the middle of a body without a length is an error,
+// as it has to be.
+//
+// Both ends speak HTTP/2 (`http2`) when the other does, by ALPN, and
+// HTTP/1.1 otherwise; nothing in a handler or a call says which. A
+// server gives each HTTP/2 request to the same handler in a task of
+// its own. A client keeps one HTTP/2 connection per origin and sends
+// its requests over it, any number at a time, from any number of
+// tasks; an HTTP/1.1 exchange has a connection to itself, as in http.
+// A Config that names its protocols decides instead: alpn of
+// "http/1.1" alone keeps either end to HTTP/1.1, and "h2" alone makes
+// a client refuse a server that does not speak HTTP/2.
 //
 // Everything http bounds is bounded here by the same code: the
 // client's limits and timeout, the server's limits and its header,
@@ -25,25 +35,31 @@
 // sends half a request line.
 import "context"
 import "http"
+import "http2"
 import "log"
 import "net"
+import "sync"
 import "time"
 import "tls"
 
-/// Why an exchange failed: http's reasons, and TLS's own.
+/// Why an exchange failed: http's reasons, TLS's own, and HTTP/2's.
 pub enum Error {
     /// What http reports: the connection, the URL, the message.
     Http(err: http.Error)
     /// The handshake or the session failed: a certificate that does not
     /// verify, a protocol error, a stream cut short.
     Tls(err: tls.Error)
+    /// What only HTTP/2 can report: the server reset the request's
+    /// stream, or ended the connection under it.
+    Http2(err: http2.Error)
 }
 
-/// The error as one line: http's or tls's message.
+/// The error as one line: http's, tls's or http2's message.
 pub fn (e: Error) message() -> string {
     return match e {
-        Http(err) => err.message()
-        Tls(err)  => err.message()
+        Http(err)  => err.message()
+        Tls(err)   => err.message()
+        Http2(err) => err.message()
     }
 }
 
@@ -53,6 +69,7 @@ pub fn (e: Error) is_cancelled() -> bool {
     return match e {
         Http(err) => http.is_cancelled(err)
         Tls(err)  => err.is_cancelled()
+        Http2(_)  => false
     }
 }
 
@@ -60,25 +77,45 @@ pub fn (e: Error) is_cancelled() -> bool {
 pub fn (e: Error) is_timeout() -> bool {
     return match e {
         Http(err) => http.is_timeout(err)
-        Tls(_)    => false
+        _         => false
+    }
+}
+
+// An error of http2's as this package reports it: what is http's own
+// stays http's.
+fn from_h2(e: own http2.Error) -> Error {
+    return match own e {
+        Http(err) => Error.Http(err: err)
+        other     => Error.Http2(err: other)
     }
 }
 
 // ---------------------------------------------------------------------------
 // Client
 
-/// A client for https:// and http:// URLs.
+/// A client for https:// and http:// URLs. It copies and crosses
+/// tasks; every copy shares the HTTP/2 connections it keeps, one per
+/// origin.
 pub struct Client {
     /// The redirect limit, the User-Agent, the timeout and the limits, as
     /// http's client has them and with its defaults.
     pub http: http.Client
     ctx: tls.Context
+    // The HTTP/2 connections that are open, by "host:port".
+    pool: sync.Mutex[Map[string, http2.ClientConn]]
+    // Whether HTTP/1.1 is among the protocols offered: when it is
+    // not, a server that does not agree on "h2" is not spoken to.
+    http1: bool
 }
 
-// The protocols this package speaks, for a Config that names none.
+// The protocols this package speaks, most wanted first, for a Config
+// that names none.
 fn with_alpn(config: tls.Config) -> tls.Config {
     var c = config.copy()
-    if c.alpn.len() == 0 { c.alpn.push("http/1.1") }
+    if c.alpn.len() == 0 {
+        c.alpn.push("h2")
+        c.alpn.push("http/1.1")
+    }
     return c
 }
 
@@ -88,25 +125,80 @@ pub fn client() -> Result[Client, Error] {
 }
 
 /// A client with its own Config: other roots, a client certificate. The
-/// name verified is always the URL's host; "http/1.1" is offered when
-/// the Config names no protocol.
+/// name verified is always the URL's host. "h2" and "http/1.1" are
+/// offered, in that order, when the Config names no protocol; one that
+/// names "http/1.1" alone, or "h2" alone, keeps the client to that
+/// version.
 pub fn client_with(config: tls.Config) -> Result[Client, Error] {
-    let ctx = tls.client_context(with_alpn(config))?
-    return Ok(Client{ http: http.client(), ctx: ctx })
+    let offered = with_alpn(config)
+    let ctx = tls.client_context(offered)?
+    return Ok(Client{ http: http.client(), ctx: ctx, pool: sync.mutex(Map[string, http2.ClientConn]()), http1: offered.alpn.contains("http/1.1") })
 }
 
-// One exchange on a fresh connection, over TLS or not as the scheme
-// says.
+/// Ends the HTTP/2 connections the client keeps, each once its
+/// requests in progress are done. A client that is not closed keeps
+/// them until they have been idle for a minute and a half.
+pub fn (c: Client) close() {
+    c.pool.lock(fn(open) {
+        for (_, cc) in open { cc.close() }
+        open.clear()
+    })
+}
+
+// The HTTP/2 connection to an origin, if one is open and has not been
+// told to go away.
+fn (c: Client) pooled(origin: string) -> Option[http2.ClientConn] {
+    return c.pool.get(fn(open) -> Option[http2.ClientConn] {
+        let cc = (open.get(origin) or return None).copy()
+        if cc.usable() { return Some(cc) }
+        discard open.remove(origin)
+        return None
+    })
+}
+
+// One exchange, over TLS or not as the scheme says: on the origin's
+// HTTP/2 connection when there is one, or on a fresh connection, which
+// becomes the origin's when the server takes "h2".
 fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Response, Error] {
     if req.url.scheme != "https" { return Ok(c.http.exchange(req, stop)?) }
     if req.url.host.len() == 0 { return Err(Error.Http(err: http.Error.Malformed(what: "request without a host"))) }
     // Before the connection: a request that cannot be sent reaches nobody.
     let out = c.http.outgoing(req)?
-    let tcp = match net.dial_until(req.url.host_port(), stop.copy()) {
+    let origin = req.url.host_port()
+    if let Some(cc) = c.pooled(origin) {
+        match cc.send(out, stop) {
+            Ok(resp) => return Ok(resp)
+            Err(e)   => match e {
+                // The connection was on its way out and the request
+                // was not acted on: it goes on a new one.
+                Unprocessed => { }
+                _           => return Err(from_h2(e))
+            }
+        }
+    }
+    let tcp = match net.dial_until(origin, stop.copy()) {
         Ok(tcp) => tcp
         Err(e)  => return Err(Error.Http(err: http.Error.Io(err: e)))
     }
     let conn = c.ctx.client(tcp, req.url.host)?
+    if (conn.alpn() or "") == "h2" {
+        var settings = http2.client()
+        settings.limits = c.http.limits.copy()
+        let cc = http2.connect(conn, settings)
+        let fresh = cc.copy()
+        c.pool.lock(fn(open) {
+            if let Some(old) = open.get(origin) { old.close() }
+            open.insert(origin.copy(), fresh.copy())
+        })
+        return match cc.send(out, stop) {
+            Ok(resp) => Ok(resp)
+            Err(e)   => Err(from_h2(e))
+        }
+    }
+    if !c.http1 {
+        conn.close()
+        return Err(Error.Http(err: http.Error.Unsupported(what: "HTTP/1.1, which is all the server speaks: the client's Config names h2 alone")))
+    }
     let (outcome, used) = c.http.exchange_on(conn, out)
     match own outcome {
         Ok(resp) => {
@@ -194,20 +286,30 @@ pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: 
 }
 
 /// GET with a client that trusts the system's roots. The roots are
-/// loaded on every call: for more than a few, make a client().
+/// loaded and a connection made on every call: for more than a few,
+/// make a client(), which also keeps its HTTP/2 connections.
 pub fn get(target: string) -> Result[http.Response, Error] {
-    return client()?.get(target)
+    let c = client()?
+    let outcome = c.get(target)
+    c.close()
+    return outcome
 }
 
 /// POST with a client that trusts the system's roots.
 pub fn post(target: string, content_type: string, body: string) -> Result[http.Response, Error] {
-    return client()?.post(target, content_type, body)
+    let c = client()?
+    let outcome = c.post(target, content_type, body)
+    c.close()
+    return outcome
 }
 
 /// GET with a client that trusts the system's roots, given up once ctx
 /// is done.
 pub fn get_ctx(ctx: context.Context, target: string) -> Result[http.Response, Error] {
-    return client()?.get_ctx(ctx, target)
+    let c = client()?
+    let outcome = c.get_ctx(ctx, target)
+    c.close()
+    return outcome
 }
 
 // ---------------------------------------------------------------------------
@@ -217,28 +319,51 @@ pub fn get_ctx(ctx: context.Context, target: string) -> Result[http.Response, Er
 /// serve applies to every connection from the moment it is accepted.
 pub struct Server {
     /// The limits and the header, body and write timeouts, as http's
-    /// server has them and with its defaults. The header timeout covers
-    /// the TLS handshake.
+    /// server has them and with its defaults. The header timeout is
+    /// also the time the TLS handshake has, and the time an HTTP/2
+    /// connection may be without a request.
     pub http: http.Server
+    /// What an HTTP/2 connection may hold, as http2's server has it and
+    /// with its defaults.
+    pub http2: http2.Limits
 }
 
-/// The settings serve uses: those of http.server().
+/// The settings serve uses: those of http.server() and
+/// http2.limits().
 pub fn server() -> Server {
-    return Server{ http: http.server() }
+    return Server{ http: http.server(), http2: http2.limits() }
 }
 
-// One connection: the handshake, the requests, and a goodbye. The
-// session waits on the channel of its Watch, which is the channel of
-// the connection under it: a deadline that passes ends the handshake
-// or the request in progress.
-fn connection[H: http.Handler + shareable + copyable](conn: own tls.Conn, h: own H, cfg: own http.Server, w: own http.Watch) {
+// One connection: the handshake, the requests in the protocol the
+// handshake agreed on, and a goodbye. The session waits on the channel
+// of its Watch, which is the channel of the connection under it: a
+// deadline that passes ends the handshake or the request in progress.
+fn connection[H: http.Handler + shareable + copyable](conn: own tls.Conn, h: own H, cfg: own Server, w: own http.Watch) {
     var c = conn
     c.set_stop(w.stop())
-    cfg.serve_conn(c, h, w)
+    // The handshake first, within the time a request's head has: what
+    // it agreed on says who serves the connection.
+    if !w.arm(cfg.http.header_timeout) { return }
+    let shaken = c.handshake()
+    let in_time = w.disarm()
+    let sound = match shaken {
+        Ok(_)  => true
+        Err(_) => false
+    }
+    if !in_time || !sound {
+        w.finish()
+        return
+    }
+    if (c.alpn() or "") == "h2" {
+        let h2 = http2.Server{ http: cfg.http.copy(), limits: cfg.http2.copy() }
+        h2.serve_conn(c, h, w, "")
+    } else {
+        cfg.http.serve_conn(c, h, w)
+    }
 }
 
-/// Listens on "host:port" for HTTPS: tls.listen, with "http/1.1" as
-/// the protocol when the Config names none.
+/// Listens on "host:port" for HTTPS: tls.listen, with "h2" and
+/// "http/1.1" as the protocols when the Config names none.
 pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
     return Ok(tls.listen(addr, with_alpn(config))?)
 }
@@ -267,7 +392,7 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
             }
         }
         pause = time.Duration(0)
-        spawn connection(conn, h.copy(), s.http.copy(), keeper.watch())
+        spawn connection(conn, h.copy(), s.copy(), keeper.watch())
     }
 }
 

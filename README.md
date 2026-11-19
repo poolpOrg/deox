@@ -83,7 +83,7 @@ on, and clang 15 or later for `-backend=llvm`.
   system's random bytes, `pem`, and `rsa`, `ecdsa`, `ecdh` and `x509`
   over `pkey`, a binding to the system's libcrypto), `hex`, `base64`,
   `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
-  `ffi`, `tls`, `https`, `websocket`, `wss`. Written in
+  `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests. `time` has named time zones, read from the system's IANA
@@ -91,6 +91,8 @@ on, and clang 15 or later for `-backend=llvm`.
   the system's OpenSSL 3 through the FFI, and `https` is `http` over
   it: `https.get("https://example.com/")`, `tls.dial(addr,
   tls.config())`, `tls.listen(addr, tls.server_config(cert, key))`.
+  `https` speaks HTTP/2 (`http2`, RFC 9113 with HPACK) to whoever
+  agrees on it by ALPN, with the handlers and the calls of HTTP/1.1.
   `websocket` is RFC 6455 with permessage-deflate, a server inside an
   `http` handler (`websocket.upgrade(req, opts, f)`) and a client
   (`websocket.dial("ws://...")`); `wss` dials it over `tls`.

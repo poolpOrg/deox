@@ -42,7 +42,17 @@
 // - a connection without a stream for the server's header timeout is
 //   closed, a request not whole after its body timeout is answered
 //   with 408, and a response the client's window has not let out
-//   after the write timeout is reset.
+//   after the write timeout is reset; a deadline that passes also
+//   ends the connection, once its other requests are done.
+//
+// The task that owns a connection cannot wait for its peer and for
+// its own side at once. A server's waits for its handlers while any
+// runs, and a client's for requests, and each looks at the socket in
+// between (http.look_again): what a peer sends while a handler runs,
+// and a response to a client, are noticed within an eighth of the
+// time since something last happened on the connection, a quarter of
+// a second at most. A server with no handler running waits for the
+// peer alone, and notices at once.
 //
 // A request that can be read two ways is refused, as http refuses it:
 // a header name with a capital letter, a field of an HTTP/1.1

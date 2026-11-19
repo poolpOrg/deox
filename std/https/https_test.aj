@@ -188,14 +188,21 @@ fn serve_door(l: own net.Listener, door: own Door) {
     let landed = c.get(plain_base + "/landed")?
     assert(landed.body == "plain GET ", landed.body)
 
-    // The server speaks http/1.1 by ALPN, and only that.
+    // The server speaks HTTP/2 to a client that offers it, whatever the
+    // client's order, and HTTP/1.1 to one that does not.
     var offer = tls.config()
     offer.roots_file = dir + "/ca.pem"
-    offer.alpn.push("h2")
     offer.alpn.push("http/1.1")
+    offer.alpn.push("h2")
     let raw = tls.client(net.dial(addr) or panic("dial"), offer, "localhost")?
-    assert((raw.alpn() or "none") == "http/1.1", f"ALPN chose {raw.alpn() or "none"}")
+    assert((raw.alpn() or "none") == "h2", f"ALPN chose {raw.alpn() or "none"}")
     raw.close()
+    var old = tls.config()
+    old.roots_file = dir + "/ca.pem"
+    old.alpn.push("http/1.1")
+    let older = tls.client(net.dial(addr) or panic("dial"), old, "localhost")?
+    assert((older.alpn() or "none") == "http/1.1", f"ALPN chose {older.alpn() or "none"}")
+    older.close()
     discard os.remove_all(dir)
     return Ok(())
 }
@@ -215,7 +222,7 @@ fn serve_door(l: own net.Listener, door: own Door) {
                 Certificate(reason) => assert(reason.len() > 0, "a reason")
                 _                   => panic(err.message())
             }
-            Http(err) => panic(err.message())
+            _         => panic(e.message())
         }
     }
     // The right authority, the wrong name: a server whose certificate

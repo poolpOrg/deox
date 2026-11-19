@@ -195,6 +195,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "accept: cancelled true\nread: cancelled\nread: got late\ndone /quick\nslow: http: cancelled true\ndone /again\nserver gone\n",
 		},
 		{
+			file: "webstack.aj",
+			wantOut: "websocket: subprotocol shout.v1, compressed true\n  text HELLO, WEBSOCKET\n  binary of 90000 bytes ending in cba\n  text A MESSAGE WRITTEN IN PARTS\n  text AFTER A PING, pongs 1\n  websocket: text that is not UTF-8\n  closed\n  websocket: handshake: the server answered 200 OK (status 200)\n" +
+				"http2: HTTP/2 POST sum=6\n  12 of 12 concurrent requests answered right\n  404 HTTP/2: no /nowhere\n  a body of 400000 bytes: HTTP/2 POST sum=1400000\n  http2: the server did not process the request\nhttp: HTTP/1.1 POST sum=42\nserver stopped\n",
+		},
+		{
 			file:    "contexts.aj",
 			wantOut: "a stopped: context cancelled\nb stopped: context cancelled\nc stopped: context deadline exceeded\nfalse true true\n0 hi\n\ntrue\n",
 		},
@@ -1086,6 +1091,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/fnvalues.aj", must: true},
 		{file: "../checker/testdata/ok/contexts.aj", must: true},
 		{file: "../checker/testdata/ok/cancels.aj", must: true},
+		{file: "../checker/testdata/ok/webstack.aj", must: true},
 		{file: "../../examples/lisp.aj", must: true},
 		{file: "../../examples/callbacks.aj", must: true},
 		{file: "../../examples/ffi.aj", must: true},
