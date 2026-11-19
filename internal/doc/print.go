@@ -120,6 +120,10 @@ func (p *printer) funcSig(d *ast.FuncDecl, inInterface bool) {
 			p.text(") ")
 		}
 	}
+	if d.Owner != nil {
+		p.typ(d.Owner)
+		p.text(".")
+	}
 	p.text(d.Name)
 	p.typeParams(d.TypeParams)
 	p.text("(")

@@ -2280,7 +2280,7 @@ fn finish(last: inout [128]u64, n: size) -> string {
 fn run_flat(s: Shape, h0: inout [72]u8, n: size) -> string {
     // All of it at once, as zeros the system has not written yet: a
     // list that grows to this size holds twice as much on the way.
-    var m = list_filled(128 * s.q * s.lanes, u64(0))
+    var m = List.filled(128 * s.q * s.lanes, u64(0))
     for lane in 0..s.lanes {
         first_block(&h0, 0, lane, &m, 128 * s.q * lane)
         first_block(&h0, 1, lane, &m, 128 * s.q * lane + 128)
@@ -2305,7 +2305,7 @@ fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
     var m = Shared{ pieces: List() }
     for lane in 0..s.lanes {
         for slice in 0..size(4) {
-            var words = list_filled(128 * s.seg, u64(0))
+            var words = List.filled(128 * s.seg, u64(0))
             if slice == 0 {
                 first_block(&h0, 0, lane, &words, 0)
                 first_block(&h0, 1, lane, &words, 128)

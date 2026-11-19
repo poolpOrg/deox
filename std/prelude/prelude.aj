@@ -88,9 +88,13 @@ pub struct List[T] { }
 /// allocate. For a list whose size is known before it is filled; one
 /// that grows by pushes alone doubles its room as it goes, and holds
 /// the old and the new while it moves.
-@builtin pub fn list_with_capacity[T](n: size) -> List[T]
+///
+///   var out = List[u8].with_capacity(input.len())
+@builtin pub fn List[T].with_capacity(n: size) -> List[T]
 /// A list of n copies of value, allocated once and to that size.
-@builtin pub fn list_filled[T: copyable](n: size, value: T) -> List[T]
+///
+///   var seen = List.filled(n, false)
+@builtin pub fn List[T].filled(n: size, value: T) -> List[T] where T: copyable
 
 /// Appends x, in constant time amortised.
 @builtin pub fn (l: inout List[T]) push(x: own T)
@@ -402,6 +406,10 @@ pub struct Map[K: hashable + equatable, V] { }
 /// Sets the value of k to v, replacing the value of a key already
 /// present.
 @builtin pub fn (m: inout Map[K, V]) insert(k: own K, v: own V)
+/// An empty map with room for n entries: the first n inserts do not
+/// grow the table, which a map that starts empty rehashes several
+/// times on its way up.
+@builtin pub fn Map[K, V].with_capacity(n: size) -> Map[K, V]
 /// The value of k, borrowed from the map, or None when k is not a key.
 @builtin pub fn (m: Map[K, V]) get(k: K) -> borrow Option[V]
 /// The number of keys.

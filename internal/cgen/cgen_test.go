@@ -139,6 +139,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "4 4 eth0 hello 7\n9 round imported\n1 square\n5 5 5\n",
 		},
 		{
+			file:    "assocfn.aj",
+			wantOut: "1 2\n1 8 0 2 inferred 3 1.5 5 6\nhigh\n1 2 0\ndrop temp\nkept 3 4\n1 4 0 0\ndrop kept\n",
+		},
+		{
+			file:    "limits.aj",
+			wantOut: "0 255 -128 127\n65535 -32768 4294967295 -2147483648 2147483647\n18446744073709551615 -9223372036854775808 9223372036854775807\n-9223372036854775808 9223372036854775807 18446744073709551615 18446744073709551615 -9223372036854775808\n340282366920938463463374607431768211455 -170141183460469231731687303715884105728 170141183460469231731687303715884105727\n65535 0 4294967295 -32768 32767\n255 3\n1.79769e+308 -1.79769e+308 2.22045e-16\ntrue true true\ntrue false true\ntrue true\n-3 0 true\n",
+		},
+		{
 			file:    "tempfield.aj",
 			wantOut: "xxx xxxx ? xxxxxx xxxxxx eeeeeeee ee ee bbbbbbbbb qqqqqqqqq\neee xxx llll generic 42\nxx 3 ee xx tt 200 4 205\ng 1 drop g\n",
 		},
@@ -1174,6 +1182,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/nbody/aljuna/nbody.aj", args: []string{"2000"}, must: true},
 		{file: "../../examples/wordcount.aj", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.aj", must: true},
+		{file: "../checker/testdata/ok/limits.aj", must: true},
+		{file: "../checker/testdata/ok/assocfn.aj", must: true},
 		{file: "../checker/testdata/ok/declwords.aj", must: true},
 		{file: "../checker/testdata/ok/noinline.aj", must: true},
 		{file: "../checker/testdata/ok/guards.aj", must: true},

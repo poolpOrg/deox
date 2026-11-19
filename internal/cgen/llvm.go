@@ -2036,7 +2036,7 @@ func (l *llGen) lit(x *ast.BasicLit, want types.Type) llVal {
 	case token.INT:
 		if isFloatKind(basicOf(t)) {
 			f, _ := strconv.ParseFloat(strings.ReplaceAll(x.Lit, "_", ""), 64)
-			return llVal{t: t, v: floatLit(f)}
+			return llVal{t: t, v: floatLitOf(t, f)}
 		}
 		lit := strings.ReplaceAll(x.Lit, "_", "")
 		n := new(big.Int)
@@ -2064,7 +2064,7 @@ func (l *llGen) lit(x *ast.BasicLit, want types.Type) llVal {
 		return llVal{t: t, v: strconv.FormatInt(int64(v), 10)}
 	case token.FLOAT:
 		f, _ := strconv.ParseFloat(strings.ReplaceAll(x.Lit, "_", ""), 64)
-		return llVal{t: t, v: floatLit(f)}
+		return llVal{t: t, v: floatLitOf(t, f)}
 	case token.TRUE:
 		return llVal{t: types.Typ[types.Bool], v: "true"}
 	case token.FALSE:
@@ -2122,6 +2122,16 @@ func (l *llGen) scalarConst(v *types.Var) (string, bool) {
 		return floatLit(f), true
 	}
 	return "", false
+}
+
+// floatLitOf spells a float constant of type t. LLVM writes a float as
+// the double it widens to and refuses one that no float holds, so a
+// literal that lands in an f32 is rounded to one first, as C does.
+func floatLitOf(t types.Type, f float64) string {
+	if b := basicOf(t); b != nil && b.Kind == types.F32 {
+		f = float64(float32(f))
+	}
+	return floatLit(f)
 }
 
 // floatLit spells a double as LLVM wants it: an exact hex pattern.
@@ -2379,6 +2389,8 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
 	switch sel.Kind {
+	case checker.SelConst:
+		return l.expr(sel.Const, sel.Recv) // u32.max: its literal
 	case checker.SelField:
 		if sel.Raw || sel.Derefs > 0 {
 			p, ft := l.handleField(x, sel, false)

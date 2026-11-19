@@ -10,7 +10,7 @@ import (
 
 const listsWant = "10 81 100000 0 3 n10 last 0.25 4 36\n"
 
-// TestListsMadeToSize: list_with_capacity and list_filled under both
+// TestListsMadeToSize: List.with_capacity and List.filled under both
 // backends, for elements that are plain bytes (where a fill with zero
 // asks the system for zeroed memory) and for ones that own memory.
 func TestListsMadeToSize(t *testing.T) {

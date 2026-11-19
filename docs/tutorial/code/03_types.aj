@@ -51,7 +51,7 @@ fn amount(text: string) -> Result[int, BankError] {
     return Ok(n)
 }
 
-fn parse(line: string) -> Result[Command, BankError] {
+fn Command.parse(line: string) -> Result[Command, BankError] {
     let words = strings.split(line, " ")
     let verb = words.get(0) or ""
     let arg = words.get(1) or ""
@@ -65,7 +65,7 @@ fn parse(line: string) -> Result[Command, BankError] {
 }
 
 fn run(a: inout Account, line: string) -> Result[(), BankError] {
-    let c = parse(line)?
+    let c = Command.parse(line)?
     a.apply(c)?
     return Ok(())
 }

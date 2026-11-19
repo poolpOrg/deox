@@ -394,8 +394,28 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		d.Receiver = p.parseParam()
 		p.expect(token.RPAREN)
 	}
+	nameAt := p.tok.Pos
 	d.Name = p.expectIdent()
 	d.TypeParams = p.parseTypeParams()
+	if p.is(token.PERIOD) && !inInterface {
+		// fn Type[T].name(...): a function in the type's namespace. What
+		// was read so far is the type, applied to names for its
+		// parameters as a receiver's type is.
+		if d.Receiver != nil {
+			p.errorf(p.tok.Pos, "a method has its receiver before its name and is called on a value; a function declared on the type, fn %s.name(...), has none: keep one of the two", d.Name)
+		}
+		owner := &ast.NamedType{At: nameAt, Path: []string{d.Name}}
+		for _, tp := range d.TypeParams {
+			if len(tp.Bounds) > 0 {
+				p.errorf(tp.At, "%s names a parameter of %s here, and its bounds are those the type declares; write the name alone, and narrow it for this function with 'where %s: ...'", tp.Name, d.Name, tp.Name)
+			}
+			owner.Args = append(owner.Args, &ast.NamedType{At: tp.At, Path: []string{tp.Name}})
+		}
+		p.next()
+		d.Owner = owner
+		d.Name = p.expectIdent()
+		d.TypeParams = p.parseTypeParams()
+	}
 	d.ParamsAt = p.expect(token.LPAREN)
 	// In an interface, a bare mode as first parameter is the receiver mode.
 	if inInterface && (p.is(token.INOUT) || p.is(token.OWN)) && (p.peek(1).Kind == token.RPAREN || p.peek(1).Kind == token.COMMA) {

@@ -109,11 +109,14 @@ type Constraint struct {
 // FuncDecl is a function or method declaration. Body is nil for an extern
 // function or an interface method.
 type FuncDecl struct {
-	At           token.Pos
-	Attrs        []*Attr
-	Pub          bool
-	Extern       string // "c" for extern "c"
-	Receiver     *Param // nil for a plain function
+	At       token.Pos
+	Attrs    []*Attr
+	Pub      bool
+	Extern   string // "c" for extern "c"
+	Receiver *Param // nil for a plain function
+	// Owner is the type an associated function is declared on, with the
+	// names it gives the type's parameters: `fn List[T].filled(...)`.
+	Owner        *NamedType
 	Name         string
 	TypeParams   []*TypeParam
 	ParamsAt     token.Pos // the parenthesis that opens the parameters

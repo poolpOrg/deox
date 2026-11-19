@@ -670,7 +670,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			fo.Pub = d.Pub
 			fo.Extern = d.Extern
 			fo.Builtin = hasAttr(d.Attrs, "builtin")
-			if d.Receiver == nil {
+			if d.Receiver == nil && d.Owner == nil {
 				c.declare(p.Scope, d.Name, fo, d.At)
 			}
 			c.info.Funcs[d] = fo
@@ -1233,6 +1233,10 @@ func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
 	}
 	scope := p.Scope
 	var recvNamed *types.Named
+	if d.Owner != nil {
+		c.resolveAssoc(p, fd)
+		return
+	}
 	if d.Receiver != nil {
 		// The receiver type names the type and binds its type parameters:
 		// fn (l: List[T]) push(...).
@@ -1295,6 +1299,8 @@ func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
 		fd.obj.Recv = recvNamed
 		if prev := recvNamed.Method(d.Name); prev != nil {
 			c.errorf(d.At, "method %s is already declared on %s at %s", d.Name, recvNamed, prev.Pos())
+		} else if prev := recvNamed.AssocFunc(d.Name); prev != nil {
+			c.errorf(d.At, "%s has a function %s.%s, declared at %s; a function on the type and a method may not share a name, so that %s.%s and x.%s are told apart by more than what stands before the dot", recvNamed, recvNamed, d.Name, prev.Pos(), recvNamed, d.Name, d.Name)
 		} else {
 			recvNamed.AddMethod(fd.obj)
 		}
@@ -1307,6 +1313,118 @@ func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
 	c.checkBorrowResult(d, sig)
 	fd.obj.Sig = sig
 	fd.scope = scope
+}
+
+// resolveAssoc resolves a function declared on a type, `fn T[A].name()`.
+// It has no receiver: it is a function of the package that lives in
+// the type's namespace, generic in the type's parameters, under the
+// names written, and then in its own. The parameters are its own
+// objects with the bounds the type declares, so a where clause may
+// narrow one for this function alone.
+func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
+	d := fd.decl
+	own := d.Owner
+	tn, ok := p.Scope.LookupLocal(own.Path[0]).(*types.TypeName)
+	if !ok {
+		c.errorf(own.At, "%s is not a type declared in this package; a function is declared on a type, fn %s.%s(...), in the package that declares the type (SPEC §3.1)", own.Path[0], own.Path[0], d.Name)
+		return
+	}
+	named, ok := tn.Type.(*types.Named)
+	if !ok {
+		c.errorf(own.At, "%s is not a struct, an enum or a named type, and has no functions of its own", own.Path[0])
+		return
+	}
+	if len(own.Args) != len(named.TypeParams) {
+		var names []string
+		for _, tp := range named.TypeParams {
+			names = append(names, tp.Name)
+		}
+		c.errorf(own.At, "%s has %d type parameter(s): name each of them, as in fn %s[%s].%s(...)", own.Path[0], len(named.TypeParams), own.Path[0], strings.Join(names, ", "), d.Name)
+		return
+	}
+	var tps []*types.TypeParam
+	var decls []*ast.TypeParam
+	renamed := map[*types.TypeParam]types.Type{}
+	for i, a := range own.Args {
+		an := a.(*ast.NamedType)
+		tp := &types.TypeParam{Name: an.Path[0], Index: i}
+		renamed[named.TypeParams[i]] = tp
+		tps = append(tps, tp)
+		decls = append(decls, &ast.TypeParam{At: an.At, Name: an.Path[0]})
+	}
+	for i, tp := range tps {
+		orig := named.TypeParams[i]
+		for _, b := range orig.Bounds {
+			tp.Bounds = append(tp.Bounds, types.Subst(b, renamed))
+		}
+		for name, t := range orig.Assoc {
+			if tp.Assoc == nil {
+				tp.Assoc = map[string]types.Type{}
+			}
+			tp.Assoc[name] = types.Subst(t, renamed)
+		}
+	}
+	for i, tp := range d.TypeParams {
+		tps = append(tps, &types.TypeParam{Name: tp.Name, Index: len(own.Args) + i})
+		decls = append(decls, tp)
+	}
+	scope := c.typeParamScope(p.Scope, decls, tps)
+	sig := c.signatureOf(d, scope, tps)
+	if d.Where != nil {
+		c.resolveWhere(d.Where, scope)
+	}
+	c.checkBorrowResult(d, sig)
+	fd.obj.Sig = sig
+	fd.obj.Recv = named // its name: package.Type.name
+	fd.scope = scope
+	switch {
+	case named.AssocFunc(d.Name) != nil:
+		c.errorf(d.At, "%s.%s is already declared at %s", named, d.Name, named.AssocFunc(d.Name).Pos())
+		return
+	case named.Method(d.Name) != nil:
+		c.errorf(d.At, "%s has a method %s, declared at %s; a function on the type and a method may not share a name, so that %s.%s and x.%s are told apart by more than what stands before the dot", named, d.Name, named.Method(d.Name).Pos(), named, d.Name, d.Name)
+		return
+	}
+	if en, ok := named.Underlying().(*types.Enum); ok {
+		if en.Lookup(d.Name) != nil {
+			c.errorf(d.At, "%s has a variant %s, and %s.%s names it; pick another name", named, d.Name, named, d.Name)
+			return
+		}
+	}
+	if builtinAssoc(named, d.Name) {
+		c.errorf(d.At, "%s.%s is built in for this type; pick another name", named, d.Name)
+		return
+	}
+	named.AddAssocFunc(fd.obj)
+}
+
+// builtinAssoc reports whether T.name is one of the operations the
+// language defines on the type itself: the ordinal operations of an
+// enum without payloads, and the conversions, the non-trapping
+// arithmetic and the limits of a type declared over a number.
+func builtinAssoc(n *types.Named, name string) bool {
+	if en, ok := n.Underlying().(*types.Enum); ok {
+		if !EnumOp(name) {
+			return false
+		}
+		for _, v := range en.Variants {
+			if len(v.Fields) > 0 {
+				return false
+			}
+		}
+		return true
+	}
+	if !types.IsNumeric(n) {
+		return false
+	}
+	if _, _, ok := IntOp(name); ok {
+		return true
+	}
+	switch name {
+	case "truncate", "saturate", "min", "max", "epsilon":
+		return true
+	}
+	return false
 }
 
 // resolveBasicMethod attaches a prelude method to a basic type.

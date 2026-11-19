@@ -1218,6 +1218,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		return c.invalidOp(e.At)
 	case typexpr:
 		n, ok := x.typ.(*types.Named)
+		if ok && n.AssocFunc(e.Sel) != nil {
+			return c.assocRef(n, n.AssocFunc(e.Sel), e)
+		}
 		if ok {
 			if en, ok := n.Underlying().(*types.Enum); ok {
 				v := en.Lookup(e.Sel)
@@ -1256,6 +1259,17 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				return c.invalidOp(e.At)
 			}
 			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
+		}
+		if lim := c.typeLimit(x.typ, e); lim != nil {
+			return lim
+		}
+		if ok {
+			if m := n.Method(e.Sel); m != nil {
+				c.errorf(e.At, "%s is a method of %s and is called on a value, x.%s(...); %s has no function %s of its own", e.Sel, n, e.Sel, n, e.Sel)
+				return c.invalidOp(e.At)
+			}
+			c.errorf(e.At, "%s has no function %s; one is declared as fn %s.%s(...) in the package of %s", n, e.Sel, n.Obj.Name(), e.Sel, n.Obj.Name())
+			return c.invalidOp(e.At)
 		}
 		c.errorf(e.At, "%s.%s: %s is not an enum", x.typ, e.Sel, x.typ)
 		return c.invalidOp(e.At)
@@ -1677,6 +1691,99 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 	return op.typ
 }
 
+// typeLimit handles the constants of a numeric type: T.max and T.min,
+// the largest and the smallest value of an integer type and the
+// largest and the most negative finite value of a float type, and
+// T.epsilon, the gap between 1 and the next float. Each is the literal
+// it stands for, so it costs what a literal costs. It returns nil for
+// anything else.
+func (c *Checker) typeLimit(t types.Type, e *ast.SelectorExpr) *operand {
+	b, ok := types.Underlying(t).(*types.Basic)
+	if !ok || b.IsUntyped() {
+		return nil
+	}
+	text, neg, kind := "", false, token.INT
+	switch {
+	case b.IsInteger() && e.Sel == "max":
+		text = intMax(b).String()
+	case b.IsInteger() && e.Sel == "min" && b.IsUnsigned():
+		text = "0"
+	case b.IsInteger() && e.Sel == "min":
+		lo := intMax(b)
+		text, neg = lo.Add(lo, big.NewInt(1)).String(), true
+	case b.IsFloat() && (e.Sel == "max" || e.Sel == "min" || e.Sel == "epsilon"):
+		kind = token.FLOAT
+		wide := b.Kind == types.F64
+		switch {
+		case e.Sel == "epsilon" && wide:
+			text = "2.220446049250313e-16"
+		case e.Sel == "epsilon":
+			text = "1.1920928955078125e-7"
+		case wide:
+			text = "1.7976931348623157e308"
+		default:
+			text = "3.4028234663852886e38"
+		}
+		neg = e.Sel == "min"
+	case b.IsInteger() && e.Sel == "epsilon":
+		c.errorf(e.At, "%s.epsilon: only a float type has an epsilon; an integer type has %s.min and %s.max", t, t, t)
+		return c.invalidOp(e.At)
+	default:
+		return nil
+	}
+	var lit ast.Expr = &ast.BasicLit{At: e.At, Kind: kind, Lit: text}
+	if neg {
+		lit = &ast.UnaryExpr{At: e.At, Op: token.SUB, X: lit}
+	}
+	op := c.expr(lit, t)
+	if op.mode == invalid {
+		return op
+	}
+	c.recordType(op, t)
+	c.info.Selections[e] = &Selection{Kind: SelConst, Recv: t, Const: lit}
+	return &operand{mode: value, typ: t, pos: e.At}
+}
+
+// funcDisplay is the name a message gives fn: a function declared on a
+// type goes by both names, Type.name.
+func funcDisplay(fn *types.Func) string {
+	if fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil {
+		return fn.Recv.Obj.Name() + "." + fn.Name()
+	}
+	return fn.Name()
+}
+
+// assocRef is the function fn declared on the type n, reached as
+// n.name. Type arguments written on the type, List[int].filled, bind
+// the parameters the function shares with it; the rest are inferred at
+// the call like those of any generic function.
+func (c *Checker) assocRef(n *types.Named, fn *types.Func, e *ast.SelectorExpr) *operand {
+	if !fn.Pub && fn.Pkg != c.currentPkg() {
+		c.errorf(e.At, "%s.%s is not exported by package %s", n.Obj.Name(), e.Sel, fn.Pkg.Name)
+		return c.invalidOp(e.At)
+	}
+	if fn.Sig == nil {
+		return c.invalidOp(e.At) // its declaration has its own error
+	}
+	c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: fn}
+	op := &operand{mode: funcref, fn: fn, sig: fn.Sig, typ: fn.Sig, pos: e.At}
+	if len(n.Args) == 0 {
+		return op
+	}
+	op.binds = map[*types.TypeParam]types.Type{}
+	for i, a := range n.Args {
+		// The function may ask more of a parameter than the type does.
+		c.checkTypeArg(fn.Sig.TypeParams[i], a, e.At)
+		op.binds[fn.Sig.TypeParams[i]] = a
+	}
+	if len(n.Args) == len(fn.Sig.TypeParams) {
+		inst := types.Subst(fn.Sig, op.binds).(*types.Signature)
+		inst.TypeParams = nil
+		op.sig, op.typ = inst, inst
+	}
+	return op
+}
+
 func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 	n, ok := x.typ.(*types.Named)
 	if !ok || len(n.TypeParams) == 0 {
@@ -1697,18 +1804,28 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 	sig := x.sig
 	if len(sig.TypeParams) == 0 {
-		c.errorf(e.At, "%s is not generic", x.fn.Name())
+		c.errorf(e.At, "%s is not generic", funcDisplay(x.fn))
 		return c.invalidOp(e.At)
 	}
 	args := c.typeArgs(e)
-	if len(args) != len(sig.TypeParams) {
-		c.errorf(e.At, "%s takes %d type argument(s), %d given", x.fn.Name(), len(sig.TypeParams), len(args))
+	// A function declared on a generic type already has the type's
+	// arguments: List[int].convert[string] gives it its own.
+	m := map[*types.TypeParam]types.Type{}
+	var open []*types.TypeParam
+	for _, tp := range sig.TypeParams {
+		if b, ok := x.binds[tp]; ok {
+			m[tp] = b
+		} else {
+			open = append(open, tp)
+		}
+	}
+	if len(args) != len(open) {
+		c.errorf(e.At, "%s takes %d type argument(s), %d given", funcDisplay(x.fn), len(open), len(args))
 		return c.invalidOp(e.At)
 	}
-	m := map[*types.TypeParam]types.Type{}
 	for i, a := range args {
-		c.checkTypeArg(sig.TypeParams[i], a, e.Index[i].Pos())
-		m[sig.TypeParams[i]] = a
+		c.checkTypeArg(open[i], a, e.Index[i].Pos())
+		m[open[i]] = a
 	}
 	inst := types.Subst(sig, m).(*types.Signature)
 	inst.TypeParams = nil
@@ -2182,7 +2299,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	sig := callee.sig
 	name := "function"
 	if callee.fn != nil {
-		name = callee.fn.Name()
+		name = funcDisplay(callee.fn)
 	}
 	if sig == nil {
 		c.errorf(e.At, "internal: the %s being called has no signature (%s)", name, exprString(e.Fun))
@@ -2341,6 +2458,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if generic {
 		for _, tp := range sig.TypeParams {
 			if _, ok := binds[tp]; !ok {
+				if fn := callee.fn; fn != nil && fn.Recv != nil && fn.Sig != nil && fn.Sig.Recv == nil && tp.Index < len(fn.Recv.TypeParams) {
+					c.errorf(e.At, "cannot infer %s for %s; write the type's arguments, %s[...].%s(...)", tp.Name, name, fn.Recv.Obj.Name(), fn.Name())
+					return c.invalidOp(e.At)
+				}
 				c.errorf(e.At, "cannot infer %s for %s; write %s[...](...)", tp.Name, name, name)
 				return c.invalidOp(e.At)
 			}

@@ -85,6 +85,7 @@ type Value struct {
 type Func struct {
 	Name     string
 	Recv     string
+	OnType   bool // declared on the type, fn T.name(...), and not a method
 	Exported bool
 	Decl     Decl
 	Doc      string
@@ -378,6 +379,18 @@ func (b *builder) file(s *source) {
 						if at, ok := a.(*ast.NamedType); ok && len(at.Path) == 1 && len(at.Args) == 0 && !b.declared[at.Path[0]] {
 							p.tparams[at.Path[0]] = true
 						}
+					}
+				}
+				p.where = f.Recv + "." + d.Name
+			}
+			if d.Owner != nil {
+				// A function declared on a type is listed with the type,
+				// among its methods; the names it gives the type's
+				// parameters are parameters here too.
+				f.Recv, f.OnType = receiverName(d.Owner), true
+				for _, a := range d.Owner.Args {
+					if at, ok := a.(*ast.NamedType); ok && len(at.Path) == 1 && !b.declared[at.Path[0]] {
+						p.tparams[at.Path[0]] = true
 					}
 				}
 				p.where = f.Recv + "." + d.Name

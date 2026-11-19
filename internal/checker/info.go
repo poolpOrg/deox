@@ -118,6 +118,9 @@ const (
 	SelVariant
 	SelPkgMember
 	SelType
+	// SelConst is a constant of a numeric type, T.max, T.min or
+	// T.epsilon: Const is the literal it stands for, already typed.
+	SelConst
 )
 
 // Selection is a resolved x.sel.
@@ -128,9 +131,10 @@ type Selection struct {
 	Field   *types.Field // field
 	Method  *types.Func  // declared method; nil for interface dispatch
 	Sig     *types.Signature
-	Dynamic bool // dispatched through an interface or a type parameter
-	Derefs  int  // ref auto-derefs applied
-	Raw     bool // through a raw pointer rather than a ref
+	Dynamic bool     // dispatched through an interface or a type parameter
+	Derefs  int      // ref auto-derefs applied
+	Raw     bool     // through a raw pointer rather than a ref
+	Const   ast.Expr // SelConst: the literal
 	// FromTemp marks a field read out of a value that no variable owns
 	// and that is no borrow: the result of a call, of a ?, of a block.
 	// Taking the field then takes the temporary apart, and what is left

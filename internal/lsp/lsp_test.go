@@ -477,6 +477,11 @@ fn (p: Point) norm2() -> f64 {
 fn double(n: int) -> int {
     return n * 2
 }
+
+/// The point at zero.
+pub fn Point.origin() -> Point {
+    return Point{ x: 0.0, y: 0.0 }
+}
 `
 
 const prog = `import "hex"
@@ -488,7 +493,7 @@ fn main() {
     let h = hex.encode("é𝄞")
     let pair = (d, "one")
     print(f"é𝄞 {p.norm2()} {d} {h}")
-    print(f"{pair.1}")
+    print(f"{pair.1} {Point.origin().x} {u8.max}")
     match s {
         Circle(r) => print(f"{r}")
         Empty => print("none")
@@ -541,7 +546,9 @@ func TestHover(t *testing.T) {
 		{"hex.", 0, 0, []string{`import "hex"`}},
 		{"21", 0, 0, []string{"21: int"}},
 		{"r) =>", 0, 0, []string{"let r: f64"}},
-		{"pair.1", 0, 5, []string{"(int, string).1: string"}}, // a tuple's element, by position
+		{"pair.1", 0, 5, []string{"(int, string).1: string"}},                              // a tuple's element, by position
+		{"origin", 0, 0, []string{"pub fn Point.origin() -> Point", "The point at zero."}}, // a function declared on a type
+		{"u8.max", 0, 3, []string{"u8.max: u8"}},                                           // a constant of a numeric type
 	} {
 		got, _ := hover(tc.marker, tc.n, tc.delta)
 		for _, w := range tc.want {
@@ -665,11 +672,16 @@ func TestReferences(t *testing.T) {
 		[]Location{one(mainPath, prog, "double", 0), one(shapesPath, shapes, "double", 0)})
 	same("double, without", refs(shapesPath, shapes, "double", 0, false),
 		[]Location{one(mainPath, prog, "double", 0)})
-	// A field: its declaration, the literal, and both reads.
+	// A field: its declaration, the literals, and the reads, one of
+	// them of the result of a function declared on the type.
 	same("the field x", refs(shapesPath, shapes, "x: f64", 0, true), []Location{
-		one(mainPath, prog, "x: 1.0", 0),
+		one(mainPath, prog, "x: 1.0", 0), one(mainPath, prog, "x} {u8", 0),
 		one(shapesPath, shapes, "x: f64", 0), one(shapesPath, shapes, "x * p.x", 0), one(shapesPath, shapes, "x +", 0),
+		one(shapesPath, shapes, "x: 0.0", 0),
 	})
+	// A function declared on a type: its declaration and its call.
+	same("Point.origin", refs(mainPath, prog, "origin", 0, true),
+		[]Location{one(mainPath, prog, "origin", 0), one(shapesPath, shapes, "origin", 0)})
 	// A local: the receiver p of norm2 is not main's p.
 	same("the receiver p", refs(shapesPath, shapes, "p: Point", 0, false), []Location{
 		one(shapesPath, shapes, "p.x", 0), one(shapesPath, shapes, "p.x", 1), one(shapesPath, shapes, "p.y", 0), one(shapesPath, shapes, "p.y", 1),
@@ -690,7 +702,7 @@ func TestSymbols(t *testing.T) {
 		}
 		got = append(got, line)
 	}
-	want := []string{"Point/23 x/8 y/8", "Shape/10 Circle/22 Empty/22", "Point.norm2/6", "double/12"}
+	want := []string{"Point/23 x/8 y/8", "Shape/10 Circle/22 Empty/22", "Point.norm2/6", "double/12", "Point.origin/12"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("outline:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -776,6 +788,12 @@ func TestCompletion(t *testing.T) {
 
 	items = complete("    let e = Shape.")
 	check("after an enum", items, []string{"Circle", "Empty"}, []string{"x", "double"})
+
+	items = complete("    let o = Point.")
+	check("after a type", items, []string{"origin"}, []string{"x", "norm2", "double"})
+	if it := items["origin"]; it.Kind != itemFunction || !strings.Contains(it.Detail, "Point") {
+		t.Errorf("origin proposed as %+v, want a function with its signature", it)
+	}
 
 	items = complete("    let n = do")
 	check("in scope", items, []string{"p", "d", "s", "h", "double", "main", "Point", "Shape", "hex", "print", "Some", "int"},

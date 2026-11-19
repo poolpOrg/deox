@@ -276,7 +276,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.List.swap":
 		et := g.cType(sig.Recv.Type.(*types.Named).Args[0])
 		body = fmt.Sprintf("aj_bounds(p_i, self->len); aj_bounds(p_j, self->len);\n\t%s t = self->items[p_i]; self->items[p_i] = self->items[p_j]; self->items[p_j] = t;", et)
-	case "prelude..list_with_capacity", "prelude..list_filled":
+	case "prelude.Map.with_capacity":
+		// The table at the size it would have grown to: a power of two
+		// that n entries fill to three quarters at most (mapGrow).
+		mt := g.cType(sig.Result)
+		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif (p_n > SIZE_MAX / 8 / sizeof(%s_ent)) aj_panic_cstr(\"a map of more entries than memory can hold\");\n\taj_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = malloc(cap * sizeof(%s_ent)); m.used = calloc(cap, 1);\n\tif (m.ents == NULL || m.used == NULL) aj_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
+	case "prelude.List.with_capacity", "prelude.List.filled":
 		// One allocation of exactly n elements. A fill with a value
 		// that is all zero bytes asks for zeroed memory instead of
 		// writing it, which the system gives without touching a page
@@ -285,7 +290,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		et := g.cType(lt.Args[0])
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif (p_n > SIZE_MAX / sizeof(%s)) aj_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
-		if fn.Name() == "list_with_capacity" {
+		if fn.Name() == "with_capacity" {
 			fmt.Fprintf(&sb, "\tl.items = malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) aj_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\treturn l;", et)
 		} else {
 			zero := "false"

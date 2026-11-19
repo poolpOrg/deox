@@ -603,7 +603,13 @@ func exported(t *testing.T, dir string) (names []string, funcs int) {
 			if !d.Pub {
 				continue
 			}
-			if d.Receiver == nil {
+			if d.Owner != nil {
+				// A function declared on a type is listed with it.
+				if pubTypes[d.Owner.Path[0]] {
+					names = append(names, d.Owner.Path[0]+"."+d.Name)
+					funcs++
+				}
+			} else if d.Receiver == nil {
 				names = append(names, d.Name)
 				funcs++
 			} else if nt, ok := d.Receiver.Type.(*ast.NamedType); ok && pubTypes[nt.Path[0]] {

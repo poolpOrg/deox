@@ -278,7 +278,7 @@ pub fn (x: Int) to_hex() -> string {
 /// The non-negative Int whose big-endian bytes are b; the empty string
 /// is zero.
 pub fn from_bytes_be(b: string) -> Int {
-    var m = list_filled[u64]((b.len() + 7) / 8, 0)
+    var m = List[u64].filled((b.len() + 7) / 8, 0)
     for i in 0..b.len() {
         let at = b.len() - 1 - i
         m[at / 8] = m[at / 8] | (u64(b[i]) << u64(8 * (at % 8)))
@@ -289,7 +289,7 @@ pub fn from_bytes_be(b: string) -> Int {
 
 /// The non-negative Int whose little-endian bytes are b.
 pub fn from_bytes_le(b: string) -> Int {
-    var m = list_filled[u64]((b.len() + 7) / 8, 0)
+    var m = List[u64].filled((b.len() + 7) / 8, 0)
     for i in 0..b.len() { m[i / 8] = m[i / 8] | (u64(b[i]) << u64(8 * (i % 8))) }
     trim(&m)
     return Int{ neg: false, mag: m }
@@ -666,7 +666,7 @@ fn bit_op(x: Int, y: Int, op: int) -> Int {
     let b = y.twos_base()
     var n = a.len()
     if b.len() > n { n = b.len() }
-    var r = list_with_capacity[u64](n + 1)
+    var r = List[u64].with_capacity(n + 1)
     for i in 0..n {
         let p = twos_limb(x.neg, a, i)
         let q = twos_limb(y.neg, b, i)
@@ -863,7 +863,7 @@ pub fn (x: Int) is_square() -> bool {
 pub fn random_bits(bits: size) -> Int {
     let n = (bits + 7) / 8
     let raw = rand.bytes(n)
-    var m = list_filled[u64]((n + 7) / 8, 0)
+    var m = List[u64].filled((n + 7) / 8, 0)
     for i in 0..n { m[i / 8] = m[i / 8] | (u64(raw[i]) << u64(8 * (i % 8))) }
     if bits % 64 != 0 && m.len() > 0 {
         let top = m.len() - 1

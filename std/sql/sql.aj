@@ -287,7 +287,7 @@ fn bind_all(c: ref mut Cached, args: []Value) -> Result[(), Error] {
 fn bind_named(c: ref mut Cached, args: []Named) -> Result[(), Error] {
     c.stmt.reset()
     let want = c.stmt.param_count()
-    var bound = list_filled[bool](want, false)
+    var bound = List[bool].filled(want, false)
     for i in 0..args.len() {
         let at = c.stmt.param_index(args[i].name) or return Err(error(Kind.Arguments, f"the statement has no parameter named {args[i].name}"))
         if at >= want || bound[at] { return Err(error(Kind.Arguments, f"the parameter {args[i].name} is given twice")) }

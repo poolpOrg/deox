@@ -167,6 +167,9 @@ func documentSymbols(doc *document) []DocumentSymbol {
 				kind = symMethod
 			}
 		}
+		if d.Owner != nil {
+			name = d.Owner.Path[0] + "." + d.Name
+		}
 		end := lineEnd(d.At)
 		if d.Body != nil {
 			end = t.offsetOf(d.Body.End) + 1
@@ -295,12 +298,14 @@ func (sn *snapshot) members(sel *ast.SelectorExpr, items map[string]CompletionIt
 			return
 		case *types.TypeName:
 			variantItems(o.Type, items)
+			sn.assocItems(o.Type, items)
 			return
 		}
 	case *ast.SelectorExpr:
 		if s := info.Selections[x]; s != nil && s.Kind == checker.SelType {
 			if tn, ok := s.Obj.(*types.TypeName); ok {
 				variantItems(tn.Type, items)
+				sn.assocItems(tn.Type, items)
 			}
 			return
 		}
@@ -333,6 +338,19 @@ func variantItems(t types.Type, items map[string]CompletionItem) {
 	if en, ok := named.Underlying().(*types.Enum); ok {
 		for _, v := range en.Variants {
 			items[v.Name] = CompletionItem{Label: v.Name, Kind: itemEnumMember, Detail: named.Obj.Name()}
+		}
+	}
+}
+
+// assocItems lists the functions declared on the type t: T.name(...).
+func (sn *snapshot) assocItems(t types.Type, items map[string]CompletionItem) {
+	named, ok := t.(*types.Named)
+	if !ok {
+		return
+	}
+	for name, f := range named.AssocFuncs() {
+		if (f.Pub || f.Pkg == sn.main) && f.Sig != nil {
+			items[name] = CompletionItem{Label: name, Kind: itemFunction, Detail: f.Sig.String()}
 		}
 	}
 }

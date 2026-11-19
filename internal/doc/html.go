@@ -213,7 +213,11 @@ func (s *site) page(p *Package) string {
 				s.declBlock(&sb, p, t.Decl, t.Doc)
 			}
 			for _, m := range t.Methods {
-				anchor(&sb, "h4", t.Name+"."+m.Name, "fn ("+t.Name+") "+m.Name)
+				if m.OnType {
+					anchor(&sb, "h4", t.Name+"."+m.Name, "fn "+t.Name+"."+m.Name)
+				} else {
+					anchor(&sb, "h4", t.Name+"."+m.Name, "fn ("+t.Name+") "+m.Name)
+				}
 				sb.WriteString("<div class=\"method\">\n")
 				s.declBlock(&sb, p, m.Decl, m.Doc)
 				sb.WriteString("</div>\n")

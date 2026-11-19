@@ -304,6 +304,7 @@ type Named struct {
 	Attrs      map[string]bool
 	instances  map[string]*Named
 	assoc      map[string]Type
+	assocFns   map[string]*Func // functions declared on the type: T.name(...)
 }
 
 // NewNamed creates an uninstantiated named type; its underlying type is set
@@ -353,6 +354,21 @@ func (n *Named) substMap() map[*TypeParam]Type {
 
 // AddMethod attaches a method to the origin type.
 func (n *Named) AddMethod(f *Func) { n.Origin().methods[f.Name()] = f }
+
+// AddAssoc declares a function in the type's namespace: T.name(...).
+func (n *Named) AddAssocFunc(f *Func) {
+	o := n.Origin()
+	if o.assocFns == nil {
+		o.assocFns = map[string]*Func{}
+	}
+	o.assocFns[f.Name()] = f
+}
+
+// Assoc returns the function named name declared on the type, or nil.
+func (n *Named) AssocFunc(name string) *Func { return n.Origin().assocFns[name] }
+
+// Assocs returns the functions declared on the type.
+func (n *Named) AssocFuncs() map[string]*Func { return n.Origin().assocFns }
 
 // Method returns the declared method named name on the origin, or nil.
 func (n *Named) Method(name string) *Func { return n.Origin().methods[name] }

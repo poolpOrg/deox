@@ -57,7 +57,7 @@ fn amount(text: string) -> Result[int, BankError] {
     return Ok(n)
 }
 
-fn parse(line: string) -> Result[Command, BankError] {
+fn Command.parse(line: string) -> Result[Command, BankError] {
     let words = strings.split(line, " ")
     let verb = words.get(0) or ""
     let arg = words.get(1) or ""
@@ -71,7 +71,7 @@ fn parse(line: string) -> Result[Command, BankError] {
 }
 
 fn run(a: inout Account, line: string) -> Result[(), BankError] {
-    let c = parse(line)?
+    let c = Command.parse(line)?
     a.apply(c)?
     return Ok(())
 }
@@ -111,6 +111,13 @@ A `struct` has named fields. A value is built by naming them:
 A method is a function with a receiver in front of its name, as in Go.
 `fn (a: Account) describe()` reads the account. `fn (a: inout Account)
 apply(...)` changes it; `inout` is explained in the next chapter.
+
+A function that belongs with a type and has no value of it to be called
+on, most often one that makes a value, is declared on the type: `fn
+Command.parse(line: string)` is called as `Command.parse(line)`. It is
+an ordinary function under the type's name. The library's types have
+them too: `List[int].with_capacity(64)` is an empty list with room for
+64 elements, and `List.filled(64, 0)` is 64 zeros.
 
 ## Enums carry data
 
@@ -159,7 +166,7 @@ returns it at once; otherwise the expression is the value.
 
 ```aj part=code/03_types.aj
 fn run(a: inout Account, line: string) -> Result[(), BankError] {
-    let c = parse(line)?
+    let c = Command.parse(line)?
     a.apply(c)?
     return Ok(())
 }

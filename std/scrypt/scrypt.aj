@@ -467,7 +467,7 @@ pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, 
     let b = pbkdf2.derive(sha256.hash, password, salt, 1, 128 * r * p) or panic("scrypt: a PBKDF2 output in range")
     // The memory, allocated once: V, the block being mixed and a
     // scratch block.
-    var m = list_filled((n + 2) * w, u32(0))
+    var m = List.filled((n + 2) * w, u32(0))
     let x = n * w
     let y = x + w
     var mixed = strbuf()

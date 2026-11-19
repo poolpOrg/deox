@@ -397,7 +397,7 @@ pub struct DirEntry {
 /// are examined one by one, links not followed.
 pub fn read_dir(path: string) -> Result[List[DirEntry], io.Error] {
     let (names, kinds) = read_dir_raw(path)?
-    var out = list_with_capacity[DirEntry](names.len())
+    var out = List[DirEntry].with_capacity(names.len())
     for i in 0..names.len() {
         out.push(DirEntry{ name: names[i].copy(), kind: EntryKind.from_ordinal(kinds[i]) or EntryKind.Unknown })
     }

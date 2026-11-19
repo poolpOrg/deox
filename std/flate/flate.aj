@@ -980,8 +980,8 @@ fn (d: inout Deflater) compress(out: inout strbuf, buf: string, start: size, fin
     if d.head.len() == 0 {
         // Zeroed memory from the system, which costs nothing for the
         // pages a short input never touches.
-        d.head = list_filled(window, u32(0))
-        d.prev = list_filled(window, u32(0))
+        d.head = List.filled(window, u32(0))
+        d.prev = List.filled(window, u32(0))
         d.base = 0
     } else if d.base > 0x80000000 {
         // Positions are about to pass what 32 bits hold: start over.

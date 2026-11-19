@@ -251,6 +251,43 @@ A field and a method may share a name: `p.x` reads the field and
 `p.x()` calls the method. A call looks for the method first, then for a
 field that holds a function.
 
+A function may be declared on a type instead of on a value of it. It
+has no receiver, the type stands before its name, and it is called the
+same way; a constructor is the usual one.
+
+```
+fn Point.origin() -> Point { return Point{ x: 0.0, y: 0.0 } }
+fn Shape.parse(text: string) -> Option[Shape] { ... }
+
+let o = Point.origin()
+let s = Shape.parse("circle 2")
+```
+
+On a generic type the declaration names the type's parameters, as a
+receiver does, and may add its own after the function's name. The call
+writes the type's arguments or leaves them to inference, from the
+arguments and from the type wanted:
+
+```
+fn Stack[T].of(x: own T) -> Stack[T]
+fn Stack[T].repeat(x: T, n: size) -> Stack[T] where T: copyable
+fn Stack[T].mapped[U](from: List[U], f: fn(U) -> T) -> Stack[T]
+
+let a = Stack[int].of(7)
+let b = Stack.of("inferred")              // a Stack[string]
+let c: Stack[u8] = Stack.repeat(0, 16)
+```
+
+It is declared in the package that declares the type, like a method,
+and `pub` exports it. A type's functions and its methods are one set of
+names: `Point.origin` and `p.origin()` cannot both exist. Nor can a
+function take the name of a variant, or of what the language defines
+on the type itself: `E.count()` and `E.from_ordinal(n)` on an enum
+(§20), and on a type declared over a number the conversions and
+arithmetic of §14 and its limits. Every numeric type has those:
+`u32.max`, `i64.min`, `f64.max`, `f64.min` (the most negative finite
+value) and `f64.epsilon` are constants of the type.
+
 A destructor is a method with a reserved name:
 
 ```
@@ -277,8 +314,9 @@ fn zeroed[N: size]() -> [N]u8            // N is also a size in the body: for i 
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type
-let zs = list_filled(64, 0)            // 64 zeros, allocated once
-let ws = list_with_capacity[int](64)   // empty, with room for 64 pushes
+let zs = List.filled(64, 0)            // 64 zeros, allocated once
+let ws = List[int].with_capacity(64)   // empty, with room for 64 pushes
+let ms = Map[string, int].with_capacity(1000)
 ```
 
 Marker bounds use the inferred property names: `T: copyable`,

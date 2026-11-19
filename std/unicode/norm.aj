@@ -171,11 +171,11 @@ fn (r: inout Run) order() {
                 r.buf[m] = e
             }
         } else {
-            var counts = list_filled[size](257, 0)
+            var counts = List[size].filled(257, 0)
             for k in i..j { counts[size(r.buf[k] >> 21) + 1] += 1 }
             let classes: size = 257
             for c in 1..classes { counts[c] += counts[c - 1] }
-            var sorted = list_filled[u32](j - i, 0)
+            var sorted = List[u32].filled(j - i, 0)
             for k in i..j {
                 let cc = size(r.buf[k] >> 21)
                 sorted[counts[cc]] = r.buf[k]

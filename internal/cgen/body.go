@@ -2800,6 +2800,9 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 		g.unsupported("selector at " + x.At.String())
 		return "0"
 	}
+	if sel.Kind == checker.SelConst {
+		return g.genExpr(sel.Const, consume) // u32.max: its literal
+	}
 	switch sel.Kind {
 	case checker.SelField:
 		if consume && sel.FromTemp && !isTrivial(g.typeOf(x)) {

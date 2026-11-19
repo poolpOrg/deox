@@ -12,7 +12,7 @@ struct Pair {
     for w in words { assert(w == 0x0102030405060708, "words") }
     fill(&words[2..2], 9)
     assert(words[2] == 0x0102030405060708, "an empty view writes nothing")
-    var list = list_filled(4, false)
+    var list = List.filled(4, false)
     fill(&list[..], true)
     assert(list[0] && list[3], "a list of bools")
     var pairs: [3]Pair = [Pair{ a: 0, b: 0 }, Pair{ a: 0, b: 0 }, Pair{ a: 0, b: 0 }]
@@ -29,7 +29,7 @@ struct Pair {
     assert(dst[0] == 10 && dst[2] == 30 && dst[3] == 20, "a view exactly as long")
     copy(&dst[..], src[1..1])
     assert(dst[0] == 10, "nothing from an empty source")
-    var out = list_filled(3, u8(0))
+    var out = List.filled(3, u8(0))
     let text: [3]u8 = [120, 121, 122]
     copy(&out[..], text)
     assert(out[0] == 120 && out[2] == 122, "into a list")

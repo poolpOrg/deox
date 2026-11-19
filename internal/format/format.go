@@ -534,6 +534,9 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 			fmt.Fprintf(&sb, "(%s) ", p.param(d.Receiver))
 		}
 	}
+	if d.Owner != nil {
+		sb.WriteString(p.typ(d.Owner) + ".")
+	}
 	sb.WriteString(d.Name)
 	sb.WriteString(p.typeParams(d.TypeParams))
 	for _, prm := range d.Params {

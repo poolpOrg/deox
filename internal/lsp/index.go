@@ -166,6 +166,13 @@ func (b *indexer) typeParams(d ast.Decl) map[string]token.Pos {
 	switch d := d.(type) {
 	case *ast.FuncDecl:
 		list = d.TypeParams
+		if d.Owner != nil {
+			for _, a := range d.Owner.Args {
+				if an, ok := a.(*ast.NamedType); ok && len(an.Path) == 1 {
+					out[an.Path[0]] = an.At
+				}
+			}
+		}
 		if d.Receiver != nil {
 			if nt, ok := d.Receiver.Type.(*ast.NamedType); ok {
 				for _, a := range nt.Args {
@@ -557,6 +564,8 @@ func (b *indexer) selectorTarget(n *ast.SelectorExpr) *target {
 		}
 	case checker.SelPkgMember, checker.SelType:
 		return sn.objTarget(sel.Obj, n.Sel, b.fi.path)
+	case checker.SelConst:
+		return &target{name: n.Sel, code: fmt.Sprintf("%s.%s: %s // a constant of the type", sel.Recv, n.Sel, sel.Recv)}
 	}
 	return nil
 }
@@ -838,6 +847,27 @@ func nameAfter(toks []token.Token, pos token.Pos, name string, keywords ...token
 
 // funcNamePos finds the name of a function or method declaration.
 func funcNamePos(toks []token.Token, d *ast.FuncDecl) (token.Pos, bool) {
+	if d.Owner != nil {
+		// fn Type[T].name: the name follows the dot after the type.
+		i := tokenAt(toks, d.Owner.At) + 1
+		if i < len(toks) && toks[i].Kind == token.LBRACK {
+			for depth := 0; i < len(toks); i++ {
+				if toks[i].Kind == token.LBRACK {
+					depth++
+				} else if toks[i].Kind == token.RBRACK {
+					depth--
+					if depth == 0 {
+						i++
+						break
+					}
+				}
+			}
+		}
+		if i+1 < len(toks) && toks[i].Kind == token.PERIOD && toks[i+1].Kind == token.IDENT && toks[i+1].Lit == d.Name {
+			return toks[i+1].Pos, true
+		}
+		return token.Pos{}, false
+	}
 	return nameAfter(toks, d.At, d.Name, token.FN)
 }
 

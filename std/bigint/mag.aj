@@ -35,7 +35,7 @@ fn trim(m: inout List[u64]) {
 }
 
 fn copy_mag(a: []u64) -> List[u64] {
-    var r = list_with_capacity[u64](a.len())
+    var r = List[u64].with_capacity(a.len())
     for i in 0..a.len() { r.push(a[i]) }
     return r
 }
@@ -66,7 +66,7 @@ fn cmp_mag(a: []u64, b: []u64) -> int {
 
 fn add_mag(a: []u64, b: []u64) -> List[u64] {
     if a.len() < b.len() { return add_mag(b, a) }
-    var r = list_with_capacity[u64](a.len() + 1)
+    var r = List[u64].with_capacity(a.len() + 1)
     var carry: u64 = 0
     for i in 0..a.len() {
         var y: u64 = 0
@@ -82,7 +82,7 @@ fn add_mag(a: []u64, b: []u64) -> List[u64] {
 
 // a - b, for a >= b.
 fn sub_mag(a: []u64, b: []u64) -> List[u64] {
-    var r = list_with_capacity[u64](a.len())
+    var r = List[u64].with_capacity(a.len())
     var borrow: u64 = 0
     for i in 0..a.len() {
         var y: u64 = 0
@@ -125,7 +125,7 @@ fn sub_from(r: inout List[u64], x: []u64) {
 
 // a * m + add.
 fn mul_small(a: []u64, m: u64, add: u64) -> List[u64] {
-    var r = list_with_capacity[u64](a.len() + 1)
+    var r = List[u64].with_capacity(a.len() + 1)
     var carry = add
     for i in 0..a.len() {
         let t = muladd(a[i], m, carry, 0)
@@ -139,7 +139,7 @@ fn mul_small(a: []u64, m: u64, add: u64) -> List[u64] {
 
 // The quotient and the remainder of a by one limb, not zero.
 fn divrem_small(a: []u64, d: u64) -> (List[u64], u64) {
-    var q = list_filled[u64](a.len(), 0)
+    var q = List[u64].filled(a.len(), 0)
     var rem: u64 = 0
     var i = a.len()
     if d >> 32 == 0 {
@@ -169,7 +169,7 @@ fn shl_mag(a: []u64, bits: size) -> List[u64] {
     if a.len() == 0 { return List[u64]() }
     let words = bits / 64
     let s = u64(bits % 64)
-    var r = list_filled[u64](words, 0)
+    var r = List[u64].filled(words, 0)
     if s == 0 {
         for i in 0..a.len() { r.push(a[i]) }
         return r
@@ -187,7 +187,7 @@ fn shr_mag(a: []u64, bits: size) -> List[u64] {
     let words = bits / 64
     if words >= a.len() { return List[u64]() }
     let s = u64(bits % 64)
-    var r = list_with_capacity[u64](a.len() - words)
+    var r = List[u64].with_capacity(a.len() - words)
     for i in words..a.len() {
         if s == 0 {
             r.push(a[i])
@@ -218,7 +218,7 @@ fn bit_len_mag(a: []u64) -> size {
 }
 
 fn mul_school(a: []u64, b: []u64) -> List[u64] {
-    var r = list_filled[u64](a.len() + b.len(), 0)
+    var r = List[u64].filled(a.len() + b.len(), 0)
     let n = b.len()
     for i in 0..a.len() {
         let x = a[i]
@@ -251,7 +251,7 @@ fn mul_mag(a: []u64, b: []u64) -> List[u64] {
     }
     let la = a.len()
     let lb = b.len()
-    var r = list_filled[u64](la + lb, 0)
+    var r = List[u64].filled(la + lb, 0)
     if la >= 2 * lb {
         // Very different sizes: the long one in pieces of the short
         // one's length, each product balanced.
@@ -310,7 +310,7 @@ fn divrem_mag(a: []u64, b: []u64) -> (List[u64], List[u64]) {
     let v = shl_mag(b, s)
     var u = shl_mag(a, s)
     while u.len() < a.len() + 1 { u.push(0) }
-    var q = list_filled[u64](m + 1, 0)
+    var q = List[u64].filled(m + 1, 0)
     let v1 = v[n - 1]
     let v2 = v[n - 2]
     var j = m + 1
@@ -399,7 +399,7 @@ struct Mont {
 
 // a with zero limbs up to k.
 fn padded(a: []u64, k: size) -> List[u64] {
-    var r = list_with_capacity[u64](k)
+    var r = List[u64].with_capacity(k)
     for i in 0..a.len() { r.push(a[i]) }
     while r.len() < k { r.push(0) }
     return r
@@ -411,9 +411,9 @@ fn new_mont(n: []u64) -> Mont {
     // round, from the 3 that x = n has for an odd n.
     var x = n[0]
     for _ in 0..6 { x = u64.wrapping_mul(x, u64.wrapping_sub(2, u64.wrapping_mul(n[0], x))) }
-    var r = list_filled[u64](k, 0)
+    var r = List[u64].filled(k, 0)
     r.push(1)
-    var r2 = list_filled[u64](2 * k, 0)
+    var r2 = List[u64].filled(2 * k, 0)
     r2.push(1)
     return Mont{ n: copy_mag(n), n0: u64.wrapping_sub(0, x), one: padded(rem_mag(r, n), k), rr: padded(rem_mag(r2, n), k) }
 }
@@ -476,16 +476,16 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
     let b = padded(base, k)
     var table = List[List[u64]]()
     table.push(m.one.copy())
-    var first = list_filled[u64](k, 0)
+    var first = List[u64].filled(k, 0)
     m.mul(b, m.rr, &first)
     table.push(first)
     for i in 2..16 {
-        var next = list_filled[u64](k, 0)
+        var next = List[u64].filled(k, 0)
         m.mul(table[size(i) - 1], table[1], &next)
         table.push(next)
     }
     var acc = m.one.copy()
-    var tmp = list_filled[u64](k, 0)
+    var tmp = List[u64].filled(k, 0)
     var i = e.len() * 16
     while i > 0 {
         i -= 1
@@ -499,7 +499,7 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
             swap(&acc, &tmp)
         }
     }
-    var unit = list_filled[u64](k, 0)
+    var unit = List[u64].filled(k, 0)
     unit[0] = 1
     m.mul(acc, unit, &tmp)
     trim(&tmp)

@@ -872,6 +872,30 @@ inference across statements.
   invariant, every instantiation is the same code with types substituted,
   and an interface cannot be parameterised over a type constructor.
 
+**Functions on a type.** `fn T.name(...)` declares a function in the
+namespace of the type `T`: it has no receiver, and `T.name(...)` calls
+it. It is an ordinary function of the package, which is how both
+backends compile it; what the type gives it is a name, so that what
+makes a `Point` is found under `Point` and two types may each have an
+`origin` or a `parse`. On a generic type it is generic in the type's
+parameters, under the names the declaration writes, `fn List[T].filled`,
+and then in its own, `fn Stack[T].mapped[U]`. The parameters are the
+function's own, with the bounds the type declares: a `where` clause
+narrows one for this function alone (`where T: copyable`), which a
+method cannot do, since a method's receiver already is a value of the
+type as declared. At a call the type's arguments are written,
+`List[int].with_capacity(8)`, or inferred like any type argument, from
+the value arguments and from the type wanted. Like a method it is
+declared only in the package of its type (below, on methods of foreign
+types), and a type's methods and its functions are one set of names, so
+that `T.f` and `x.f` never mean two things. It may not be named as a
+variant is, nor as an operation the language defines on the type:
+`from_ordinal` and `count` (§3.2), the conversions and the non-trapping
+arithmetic (§4.3, §4.4) and the limits (§4.1), each on the types that
+have them. There is no associated constant on a user's type: a
+function without parameters says the same, and a package-level `let`
+is the constant form.
+
 ### 3.2 Enum ordinals
 
 An enum none of whose variants carries a payload numbers its variants in
@@ -958,6 +982,13 @@ not.
   `off_t` and `ptrdiff_t`, both 64-bit on all targets.
 - **`bool`** is not an integer: no arithmetic, and no conversion but the
   explicit one to an integer type (§4.4).
+- **Limits are constants of the type.** `T.max` and `T.min` are the
+  largest and the smallest value of an integer type; of a float type
+  they are the largest finite value and its negation, and `T.epsilon`
+  is the gap between 1 and the next value. Each is the literal it
+  stands for, typed, so `u8.max - b` is a `u8` and a table of them is
+  static data. A type declared over a number has them too
+  (`Port.max`).
 - C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
   only under C names in the FFI package, so a foreign signature reads like
   its header. There is no signed-size type in safe code: a call that returns
@@ -998,9 +1029,10 @@ so its type is the one wanted of it: a `[0]T`, or the `[]T` of a
 borrowed parameter, `total([])`. With nothing wanted it is an error.
 No literal becomes a `List`, so the empty list stays `List[T]()`, or
 `List()` where the type is wanted. A list whose size is known is made
-at that size: `list_filled(n, x)` is n copies of x in one allocation,
-and `list_with_capacity[T](n)` an empty list whose first n pushes
-allocate nothing.
+at that size: `List.filled(n, x)` is n copies of x in one allocation,
+and `List[T].with_capacity(n)` an empty list whose first n pushes
+allocate nothing; `Map[K, V].with_capacity(n)` is a table that n
+inserts do not rehash.
 
 This is the one piece of flexibility that keeps a no-implicit-conversion
 language pleasant to write.

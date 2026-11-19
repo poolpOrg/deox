@@ -191,7 +191,7 @@ let basis: u64 = 0xcbf29ce484222325
 @test fn every_code_point() {
     var block: u32 = 0
     while block < 0x110000 {
-        var sums = list_filled[u64](7, basis)
+        var sums = List[u64].filled(7, basis)
         for c in block..block + 256 {
             if c >= 0xD800 && c <= 0xDFFF { continue }
             var sb = strbuf()
@@ -213,7 +213,7 @@ let basis: u64 = 0xcbf29ce484222325
     for line in strings.lines(file) {
         if line.len() == 0 { continue }
         let s = text_of(line)
-        var sums = list_filled[u64](5, basis)
+        var sums = List[u64].filled(5, basis)
         for k in 0..4 {
             let f = form(size(k))
             let n = unicode.normalize(s, f)

@@ -153,6 +153,9 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.constVariant(vi, nil, want)
 		}
+		if sel := g.info.Selections[x]; sel != nil && sel.Kind == checker.SelConst {
+			return g.constExpr(sel.Const, want)
+		}
 		if sel := g.info.Selections[x]; sel != nil && sel.Kind == checker.SelPkgMember {
 			if v, ok := sel.Obj.(*types.Var); ok {
 				return g.constRef(v, want)
