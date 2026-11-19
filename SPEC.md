@@ -1532,14 +1532,72 @@ without it, and arc4random_buf on macOS and the BSDs; when the system
 gives no random bytes the program ends, and nothing weaker is ever
 substituted.
 
+Public keys follow the same policy, and it draws the line through
+them. `x25519` (RFC 7748 key agreement) and `ed25519` (RFC 8032
+signatures, with Ed25519ctx and Ed25519ph) are written in the
+language over `curve25519`, a low-level package that holds the field
+modulo 2^255 - 19 in five 51-bit limbs with 128-bit products, the
+Montgomery ladder, the Edwards curve and the scalars modulo the group
+order; its constants and its table of base multiples are generated
+(`scripts/curve25519_tables.py`), and its arithmetic is tested against
+Python's integers. They are the ones to use by default: any 32 bytes
+are a key, there is no parameter to choose, and nothing links. Making
+a key, signing and agreeing on a secret take the same time whatever
+the secrets hold: no branch and no table index depends on one, the
+ladder swaps by a mask and the signing multiplication reads every
+entry of a table row for each digit. Verification works on public
+values and does not try to. A shared secret of all zeros, which is
+what a peer's point of low order gives, is an error value.
+`ed25519.verify` is strict, and says exactly how, because verifiers
+that disagree are how systems that must agree fork: RFC 8032 without
+the cofactor, S below the group order, canonical encodings of the key
+and of R, and neither of them a point of small order, which are the
+verdicts of libsodium and of dalek's `verify_strict` on the twelve
+cases of ed25519-speccheck; it refuses nothing an honest signer
+produces, and it refuses the keys of small order that OpenSSL and Go
+take. Keys of both read and write as PKCS #8 and SubjectPublicKeyInfo
+(RFC 8410), DER or PEM.
+
+`rsa` (PSS and PKCS #1 v1.5 signatures, OAEP encryption), `ecdsa` and
+`ecdh` (P-256, P-384, P-521) and `x509` are for interoperability, and
+go through the system's libcrypto by way of `pkey`, the binding they
+share: an owning handle on an EVP_PKEY, and `pkey.Error`, the error
+of all of them, which carries the library's own reason for every call
+that fails; nothing aborts. A program that imports one of them links
+`libcrypto`, as
+one that imports `tls` links `libssl`; the rest of the library does
+not. Only the EVP layer is used, and only calls that OpenSSL 1.1.1
+and LibreSSL also export, with two marked exceptions; what OpenSSL 3
+renamed is read out of the SubjectPublicKeyInfo instead, with a few
+lines of DER in the language. The glue is where these packages can be
+wrong, so it is strict: a hash is named and an unknown name is an
+error; `rsa.generate` refuses a key below 2048 bits; a PSS verifier
+holds the salt to the length asked, where the library's default takes
+any; a failed OAEP decryption says nothing about why; PKCS #1 v1.5
+encryption is left out; an ECDSA signature has two encodings, DER and
+the fixed-width r||s of JOSE, each with its own functions and a
+strict conversion between them; a public key that the library reads
+but that is not DER is refused; an EC point off its curve is an error.
+`pem` (RFC 7468) is written in the language and is strict inside a
+block. `x509` parses a certificate into plain data, verifies a chain
+against the system's roots or a pool given explicitly, for a name, a
+time and a usage, with a distinct error value for an expired
+certificate, one not yet valid, an unknown issuer, a name mismatch, a
+bad signature and a wrong usage, and makes self-signed certificates,
+signing requests and certificates signed by an authority, which is
+enough for a private CA; revocation is not checked. `tls` still takes
+its certificate and key as files: `cert.pem()` and the key's PEM
+written to disk are the bridge.
+
 TLS is a package, as Rust has it, and the protocol is not written
 here: `tls` binds the system's OpenSSL through the FFI of §9. It lives
 in the standard library and not in a module to fetch because the
 library does not come to depend on OpenSSL by it: a `link` directive
 reaches only the programs that import its package (§8.6), so `tls`
-and `https` are the two packages that need `libssl` and `libcrypto`,
-at build time and at run time, and a program that imports neither,
-the compiler included, builds and runs on a machine that has neither.
+and `https` are the two packages that need `libssl`, and they and the
+packages over `pkey` the ones that need `libcrypto`, at build time
+and at run time, and a program that imports none of them, the
+compiler included, builds and runs on a machine that has neither.
 No headers are needed anywhere: the C functions are declared by hand.
 `http` therefore does not import `tls`. It speaks `http://`, answers
 an `https://` URL with an error that names the `https` package, and

@@ -66,9 +66,12 @@ cleanup, no tracing garbage collector.
   `context`, `sync`, `random`, `log`, `hash`, the cryptography
   (`sha256`, `sha512`, `sha3`, `blake3`, `sha1`, `md5`, `hmac`, `hkdf`,
   `pbkdf2`, `subtle`, and the ciphers `chacha20`, `poly1305`,
-  `chacha20poly1305`, `aes`, `aesgcm`, `aead`, written in the language
-  with no C and in constant time, and `rand`, the operating system's
-  random bytes), `hex`, `base64`, `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
+  `chacha20poly1305`, `aes`, `aesgcm`, `aead`, and the public-key
+  packages `x25519` and `ed25519` over `curve25519`, all written in the
+  language with no C and in constant time, `rand`, the operating
+  system's random bytes, `pem`, and `rsa`, `ecdsa`, `ecdh` and `x509`
+  over `pkey`, a binding to the system's libcrypto), `hex`, `base64`,
+  `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
   `ffi`, `tls`, `https`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
@@ -78,9 +81,10 @@ cleanup, no tracing garbage collector.
   it: `https.get("https://example.com/")`, `tls.dial(addr,
   tls.config())`, `tls.listen(addr, tls.server_config(cert, key))`.
   Only a program that imports one of the two links `libssl` and
-  `libcrypto`; everything else, `http` included, builds and runs
-  without them, and their tests are skipped where the library is
-  missing.
+  `libcrypto`, and only one that imports `rsa`, `ecdsa`, `ecdh`, `x509`
+  or `pkey` links `libcrypto`; everything else, `http`, `ed25519` and
+  `x25519` included, builds and runs without them, and their tests are
+  skipped where the library is missing.
 - `internal/testrun` — `aljuna test DIR`: builds the package's test
   binary and runs each `@test` function in a process of its own; with
   `-bench`, each `@bench` function after them, reporting ns/op; with

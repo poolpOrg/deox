@@ -5,6 +5,7 @@ import "aes"
 import "aesgcm"
 import "blake3"
 import "chacha20poly1305"
+import "ed25519"
 import "hex"
 import "hmac"
 import "json"
@@ -16,6 +17,7 @@ import "sha256"
 import "sha3"
 import "sha512"
 import "strings"
+import "x25519"
 
 fn words(n: int) -> List[string] {
     var out = List[string]()
@@ -146,4 +148,26 @@ let cipher_key = "0123456789abcdef0123456789abcdef"
     let c = aes.new(cipher_key) or panic("aes")
     let data = strings.repeat("x", 65536)
     for _ in 0..n { discard c.ctr("0123456789abcdef", data) }
+}
+
+// Curve25519 under fixed keys: operations per second is 1e9 / (ns/op).
+let curve_secret = "0123456789abcdef0123456789abcdef"
+
+@bench fn x25519_shared(n: int) {
+    let peer = x25519.public_key("fedcba9876543210fedcba9876543210") or panic("x25519")
+    for _ in 0..n { discard x25519.shared(curve_secret, peer) }
+}
+
+@bench fn ed25519_sign_64_bytes(n: int) {
+    let s = ed25519.signer(curve_secret) or panic("ed25519")
+    let msg = strings.repeat("x", 64)
+    for _ in 0..n { discard s.sign(msg) }
+}
+
+@bench fn ed25519_verify_64_bytes(n: int) {
+    let s = ed25519.signer(curve_secret) or panic("ed25519")
+    let msg = strings.repeat("x", 64)
+    let sig = s.sign(msg)
+    let public = s.public_key()
+    for _ in 0..n { discard ed25519.verify(public, msg, sig) }
 }
