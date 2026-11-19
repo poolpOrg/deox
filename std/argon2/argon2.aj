@@ -35,13 +35,9 @@
 // time, so the memory is held as one piece per lane and slice, each
 // in a `sync.Mutex`. A task takes its own piece out for the time it
 // fills it and copies each block it refers to out of another piece
-// under that piece's lock. Two tasks that want one piece at once
-// must not meet on the Mutex, which parks the second and hands it
-// the lock when it next runs, a thousand times the copy it waits
-// for: each piece has a flag beside it that a task takes first,
-// trying again at once when it is taken. That costs a few percent
-// over the lanes in turn and is repaid by the lanes running side by
-// side.
+// under that piece's lock, which is held for the copy of a kilobyte
+// and seldom found taken. That costs a few percent over the lanes in
+// turn and is repaid by the lanes running side by side.
 //
 // The memory is allocated once, as 8-byte words with nothing per
 // block, and a call uses `memory_kib` KiB and little more; with tasks,
@@ -66,7 +62,6 @@
 import "blake2"
 import "subtle"
 import "sync"
-import "time"
 
 /// The version of Argon2 this computes: 0x13, which is 1.3.
 pub let version: size = 0x13
@@ -2178,41 +2173,16 @@ fn fill_segment(m: inout List[u64], s: Shape, pass: size, slice: size, lane: siz
 // slice, each behind a lock, and the pieces travel together.
 struct Shared {
     pieces: List[sync.Mutex[List[u64]]]
-    // One gate per piece, 1 while a task reads it. Reading a block is a
-    // copy of a kilobyte, and a Mutex that two tasks want at once
-    // parks the second and hands it the lock for when it runs again:
-    // the piece then stays locked across a trip through the scheduler,
-    // every other reader parks behind it, and the lanes run one at a
-    // time and slower than in turn. So a task takes the gate first,
-    // trying again at once while it is taken, and the Mutex, which is
-    // still what makes the piece reachable, is never found held.
-    gates: List[sync.AtomicInt]
 }
-
-// How often a task tries a gate before it sleeps a moment.
-let turns: int = 4096
 
 // fetch copies block `column` of a lane out of the piece that holds
 // it, under the lock of that piece.
 fn fetch(m: Shared, s: Shape, lane: size, column: size, out: inout [128]u64) {
     let at = 128 * (column % s.seg)
     let i = 4 * lane + column / s.seg
-    // The gate is always taken before the lock, so the lock is never
-    // found held and never parks.
-    var tries = 0
-    while !m.gates[i].compare_swap(0, 1) {
-        tries += 1
-        if tries == turns {
-            // Whoever holds the gate has lost its thread: wait out of
-            // its way.
-            time.sleep(time.microseconds(50))
-            tries = 0
-        }
-    }
     m.pieces[i].lock(fn(words) {
         for k in 0..size(128) { out[k] = words[at + k] }
     })
-    m.gates[i].store(0)
 }
 
 // fill_piece is fill_segment as a task: it takes its own piece out of
@@ -2330,7 +2300,7 @@ fn run_flat(s: Shape, h0: inout [72]u8, n: size) -> string {
 // The lanes of each slice by as many tasks, the memory in one piece
 // per lane and slice.
 fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
-    var m = Shared{ pieces: List(), gates: List() }
+    var m = Shared{ pieces: List() }
     for lane in 0..s.lanes {
         for slice in 0..size(4) {
             var words = List[u64]()
@@ -2340,7 +2310,6 @@ fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
             }
             while words.len() < 128 * s.seg { words.push(0) }
             m.pieces.push(sync.mutex(words))
-            m.gates.push(sync.atomic(0))
         }
     }
     for pass in 0..s.passes {

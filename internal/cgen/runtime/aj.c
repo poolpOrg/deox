@@ -1521,7 +1521,11 @@ static void aj_schedule(void) {
 			free(t);
 			break;
 		case AJ_RUNNABLE:
-			aj_ready(t);
+			/* It yielded: behind what this worker has to run, where
+			 * another worker can take it. The next slot would run it
+			 * again at once. */
+			aj_local_push(w, t);
+			aj_wake_one();
 			break;
 		default: /* parked: the waker requeues it */
 			break;
@@ -4110,33 +4114,174 @@ void aj_rt_wipe(void *p, aj_size n) {
 /* ------------------------------------------------------------------ */
 /* sync                                                                */
 
+/* A Mutex is Go's sync.Mutex, and for Go's reasons. A lock that is
+ * handed to the first waiter stays held, by a task that is not running,
+ * for a trip through the scheduler; every task that wants it meanwhile
+ * queues behind, and four tasks on four threads get less done than one.
+ * So an unlock frees the lock and wakes one waiter, which takes the lock
+ * if no task that was already running took it first (barging), and a
+ * task that finds the lock held spins for a moment before it parks,
+ * since most locks are held for nanoseconds.
+ *
+ * Barging can keep a waiter waiting for ever. One that has waited
+ * AJ_MUTEX_STARVE_NS turns the lock to starving: an unlock then hands
+ * the lock to the first waiter and lets it run, new arrivals queue
+ * behind without trying, and the lock goes back to normal with the
+ * last waiter or one that waited less.
+ *
+ * state is the lock bit, a bit for a waiter that has been woken and
+ * not yet parked again or taken the lock (while it is set an unlock
+ * wakes nobody else), the starving bit, and the number of waiters
+ * from AJ_MU_SHIFT up. A waiter counts itself in state before it
+ * parks, and an unlock that takes one off the count owes one wake-up:
+ * sema keeps those sent before their waiter reached the queue. */
+enum { AJ_MU_LOCKED = 1, AJ_MU_WOKEN = 2, AJ_MU_STARVING = 4, AJ_MU_SHIFT = 3 };
+#define AJ_MUTEX_STARVE_NS 1000000
+#define AJ_MUTEX_SPINS 4
+
 void aj_mutex_init(aj_mutex *m) {
 	pthread_mutex_init(&m->mu, NULL);
-	m->locked = false;
+	m->state = 0;
+	m->sema = 0;
 	m->head = m->tail = NULL;
 }
 
-/* The lock is handed over: an unlock with a waiter leaves it locked
- * and readies the waiter, which owns it when it runs. */
-void aj_mutex_lock(aj_mutex *m) {
+static inline bool aj_mu_cas(aj_mutex *m, int32_t *old, int32_t new) {
+	return __atomic_compare_exchange_n(&m->state, old, new, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+}
+
+static inline void aj_cpu_relax(void) {
+#if defined(__x86_64__)
+	__asm__ volatile("pause");
+#elif defined(__aarch64__)
+	__asm__ volatile("yield");
+#endif
+}
+
+/* Parks until an unlock sends a wake-up, or takes one sent already. A
+ * waiter that waited before goes to the front. */
+static void aj_mutex_sleep(aj_mutex *m, bool first) {
 	pthread_mutex_lock(&m->mu);
-	if (!m->locked) {
-		m->locked = true;
+	if (m->sema > 0) {
+		m->sema--;
 		pthread_mutex_unlock(&m->mu);
 		return;
 	}
 	aj_waiter w = { aj_current(), NULL, NULL, 0, false, NULL };
-	aj_wq_push(&m->head, &m->tail, &w);
+	if (first) {
+		w.next = m->head;
+		m->head = &w;
+		if (m->tail == NULL) m->tail = &w;
+	} else {
+		aj_wq_push(&m->head, &m->tail, &w);
+	}
 	pthread_mutex_t *mu = &m->mu;
 	aj_park(AJ_WAIT_MUTEX, m, &mu, 1);
 }
 
-void aj_mutex_unlock(aj_mutex *m) {
+/* Sends one wake-up. A woken task goes where any worker can take it:
+ * the unlocking task runs on, so its worker's next slot would keep the
+ * waiter until that task parks. With handoff the lock is the waiter's
+ * already (starving), and the unlocking task steps aside for it. */
+static void aj_mutex_wake(aj_mutex *m, bool handoff) {
 	pthread_mutex_lock(&m->mu);
-	aj_waiter *w = aj_wq_claim(&m->head, &m->tail);
-	if (w == NULL) m->locked = false;
+	aj_waiter *x = m->head;
+	aj_task *t = NULL;
+	if (x == NULL) {
+		m->sema++;
+	} else {
+		m->head = x->next;
+		if (m->head == NULL) m->tail = NULL;
+		t = x->task;
+	}
 	pthread_mutex_unlock(&m->mu);
-	if (w != NULL) aj_ready(w->task);
+	if (t == NULL) return;
+	aj_worker *w = aj_cur_worker;
+	aj_task *self = w == NULL ? NULL : w->current;
+	if (handoff && self != NULL && self->callback == 0 && self->foreign == 0) {
+		aj_ready(t);
+		aj_yield();
+		return;
+	}
+	t->state = AJ_RUNNABLE;
+	if (w == NULL) {
+		aj_global_push(t);
+		return;
+	}
+	aj_local_push(w, t);
+	aj_wake_one();
+}
+
+static void aj_mutex_lock_slow(aj_mutex *m) {
+	int64_t wait_start = 0;
+	bool starving = false, awoke = false;
+	int iter = 0;
+	int32_t old = __atomic_load_n(&m->state, __ATOMIC_RELAXED);
+	for (;;) {
+		/* Held and not starving: worth a short spin while another
+		 * thread can be the holder. */
+		if ((old & (AJ_MU_LOCKED | AJ_MU_STARVING)) == AJ_MU_LOCKED && iter < AJ_MUTEX_SPINS && aj_sched.nworkers > 1) {
+			/* A spinner says so, and the unlock wakes no waiter to
+			 * race it. */
+			if (!awoke && (old & AJ_MU_WOKEN) == 0 && (old >> AJ_MU_SHIFT) != 0) {
+				int32_t seen = old;
+				if (aj_mu_cas(m, &seen, old | AJ_MU_WOKEN)) awoke = true;
+			}
+			for (int i = 0; i < 30; i++) aj_cpu_relax();
+			iter++;
+			old = __atomic_load_n(&m->state, __ATOMIC_RELAXED);
+			continue;
+		}
+		int32_t new = old;
+		/* A starving lock is not taken: it is handed over. */
+		if ((old & AJ_MU_STARVING) == 0) new |= AJ_MU_LOCKED;
+		if ((old & (AJ_MU_LOCKED | AJ_MU_STARVING)) != 0) new += 1 << AJ_MU_SHIFT;
+		if (starving && (old & AJ_MU_LOCKED) != 0) new |= AJ_MU_STARVING;
+		if (awoke) new &= ~AJ_MU_WOKEN;
+		if (!aj_mu_cas(m, &old, new)) continue; /* old is what was there */
+		if ((old & (AJ_MU_LOCKED | AJ_MU_STARVING)) == 0) return; /* taken */
+		bool first = wait_start != 0;
+		if (wait_start == 0) wait_start = aj_now_ns();
+		aj_mutex_sleep(m, first);
+		starving = starving || aj_now_ns() - wait_start > AJ_MUTEX_STARVE_NS;
+		old = __atomic_load_n(&m->state, __ATOMIC_RELAXED);
+		if ((old & AJ_MU_STARVING) != 0) {
+			/* Handed over: the lock bit is this task's to set, and its
+			 * place among the waiters to give up. Starving ends with
+			 * the last waiter, or with one that did not wait long. */
+			int32_t delta = AJ_MU_LOCKED - (1 << AJ_MU_SHIFT);
+			if (!starving || (old >> AJ_MU_SHIFT) == 1) delta -= AJ_MU_STARVING;
+			__atomic_add_fetch(&m->state, delta, __ATOMIC_ACQ_REL);
+			return;
+		}
+		awoke = true;
+		iter = 0;
+	}
+}
+
+void aj_mutex_lock(aj_mutex *m) {
+	int32_t free = 0;
+	if (aj_mu_cas(m, &free, AJ_MU_LOCKED)) return;
+	aj_mutex_lock_slow(m);
+}
+
+void aj_mutex_unlock(aj_mutex *m) {
+	int32_t new = __atomic_sub_fetch(&m->state, AJ_MU_LOCKED, __ATOMIC_ACQ_REL);
+	if (new == 0) return;
+	if ((new & AJ_MU_STARVING) != 0) {
+		aj_mutex_wake(m, true);
+		return;
+	}
+	int32_t old = new;
+	for (;;) {
+		/* Nobody to wake, or somebody is awake already: a task that
+		 * took the lock, a waiter on its way, a spinner. */
+		if ((old >> AJ_MU_SHIFT) == 0 || (old & (AJ_MU_LOCKED | AJ_MU_WOKEN | AJ_MU_STARVING)) != 0) return;
+		if (aj_mu_cas(m, &old, (old - (1 << AJ_MU_SHIFT)) | AJ_MU_WOKEN)) {
+			aj_mutex_wake(m, false);
+			return;
+		}
+	}
 }
 
 void aj_mutex_destroy(aj_mutex *m) {

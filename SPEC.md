@@ -1157,6 +1157,20 @@ crosses. The cost of atomic counting is paid only by objects that actually
 cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
+A `sync.Mutex` is not fair in the short run and is in the long run, as
+Go's is. A release frees the lock and wakes one waiter, and a task that
+is already running may take the lock before that waiter gets to it; a
+task that finds the lock held spins for a moment before it parks. A
+lock handed straight to the first waiter would stay held, by a task
+that is not running, for a trip through the scheduler, with every other
+task queueing behind it: four tasks on four threads then get less done
+than one. A waiter that has waited a millisecond turns this around: the
+lock is handed to the waiters in turn, each let run at once, until none
+is left or one comes that has not waited that long. So no task waits
+for ever, and none waits much longer than a millisecond plus its turn
+while the holders keep giving their thread up; a task that never parks
+keeps its thread whatever it holds (§6.2).
+
 ### 6.4 Channels and select
 
 Typed, optionally buffered, with the usual send/receive/close and a `select`

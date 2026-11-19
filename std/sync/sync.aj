@@ -15,7 +15,10 @@ pub struct Mutex[T] { }
 /// Wraps v in a new lock.
 @builtin pub fn mutex[T](v: own T) -> Mutex[T]
 
-/// Runs f with exclusive access to the value, waiting for the lock.
+/// Runs f with exclusive access to the value, waiting for the lock. A
+/// lock that is released goes to whichever task takes it first, one
+/// that was waiting or one that was not; a task that has waited a
+/// millisecond is handed it ahead of the rest (SPEC §6.3).
 @builtin pub fn (m: Mutex[T]) lock(f: fn(inout T))
 
 /// Like lock, returning what f returns. A closure that returns nothing

@@ -752,8 +752,13 @@ int aj_select(aj_sel_case *cases, int n, bool has_default);
  * rather than threads (SPEC §6). Each is a counted cell behind a handle
  * that copies by incrementing the count. */
 typedef struct aj_mutex {
+	/* Locked, a waiter on its way, starving, and the count of waiters
+	 * (aj_mutex_lock); accessed only through __atomic builtins. */
+	int32_t state;
+	/* The parked waiters, and the wake-ups sent before their waiter had
+	 * parked; under mu. */
+	uint32_t sema;
 	pthread_mutex_t mu;
-	bool locked;
 	aj_waiter *head, *tail;
 } aj_mutex;
 
