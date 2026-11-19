@@ -455,6 +455,11 @@ fn pattern(len: size, salt: u64) -> string {
     assert(sb.into_string() == "llo!", "what is left")
     var empty = strbuf()
     assert(empty.as_bytes().len() == 0 && empty.substring(0, 0) == "", "an empty builder")
+    // Nothing pushed onto a builder that has no memory yet.
+    empty.push("")
+    empty.push_bytes(block[2..2])
+    empty.push_repeat(0, 0)
+    assert(empty.len() == 0, "still empty")
     empty.truncate(0)
     empty.remove_front(0)
     assert(empty.into_string() == "", "and its string")

@@ -455,6 +455,9 @@ bool aj_str_case_ascii(aj_string s, bool upper, aj_string *out) {
 }
 
 void aj_sb_push_bytes(aj_sb *sb, const char *data, aj_size len) {
+	/* Nothing onto a builder that has no block yet would be a copy
+	 * to a null pointer. */
+	if (len == 0) return;
 	aj_sb_reserve(sb, len);
 	memcpy(sb->data + sb->len, data, len);
 	sb->len += len;
