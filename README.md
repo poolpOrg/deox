@@ -33,7 +33,20 @@ cleanup, no tracing garbage collector.
   pool of tasks and checked against a list), `md.aj` (a subset of
   Markdown to HTML, scanned by byte) and `maze.aj` (a maze carved from a
   seed and solved with A* over a heap, checked by a breadth-first
-  search); each has a `selftest`.
+  search); each has a `selftest`. Twelve more of the same kind:
+  `calc.aj`, `csv.aj`, `tpl.aj` (parsing: a Pratt calculator, a CSV
+  query tool, a template engine over JSON), `chat.aj`, `pipe.aj`,
+  `fetch.aj` (tasks and sockets: a chat broker, a cancellable pipeline,
+  an HTTP checker with retries), `lru.aj`, `sim.aj`, `big.aj` (generic
+  containers on counted handles, a discrete-event simulation, big
+  integers), and `tar.aj`, `asm.aj`, `pack.aj` (binary data: a ustar
+  archiver, an assembler and its virtual machine, an LZ77 and Huffman
+  compressor).
+  Known gaps these left open: borrows are per variable, not per field;
+  no in-place update of a map's value; no ordinal for an enum; no
+  `hashable` bound; an array is not a slice without `[..]`; the main
+  task has the same 256 KiB stack as any other; `aljuna fmt` cannot
+  keep a table in rows or a comment inside a list literal.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`. `-backend=llvm` on `build` and `emit`
