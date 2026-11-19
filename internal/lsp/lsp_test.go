@@ -486,7 +486,9 @@ fn main() {
     let d = double(21)
     let s = Shape.Circle(r: 2.0)
     let h = hex.encode("é𝄞")
+    let pair = (d, "one")
     print(f"é𝄞 {p.norm2()} {d} {h}")
+    print(f"{pair.1}")
     match s {
         Circle(r) => print(f"{r}")
         Empty => print("none")
@@ -539,6 +541,7 @@ func TestHover(t *testing.T) {
 		{"hex.", 0, 0, []string{`import "hex"`}},
 		{"21", 0, 0, []string{"21: int"}},
 		{"r) =>", 0, 0, []string{"let r: f64"}},
+		{"pair.1", 0, 5, []string{"(int, string).1: string"}}, // a tuple's element, by position
 	} {
 		got, _ := hover(tc.marker, tc.n, tc.delta)
 		for _, w := range tc.want {
@@ -748,6 +751,12 @@ func TestCompletion(t *testing.T) {
 	check("after a package", items, []string{"encode", "decode", "digit"}, []string{"digits", "main", "p", "print"})
 	if it := items["encode"]; it.Kind != itemFunction || !strings.Contains(it.Detail, "string") {
 		t.Errorf("encode proposed as %+v, want a function with its signature", it)
+	}
+
+	items = complete("    let n = pair.")
+	check("after a tuple", items, []string{"0", "1", "copy"}, []string{"2", "x", "len"})
+	if it := items["1"]; it.Kind != itemField || it.Detail != "string" {
+		t.Errorf("1 proposed as %+v, want a field of type string", it)
 	}
 
 	items = complete("    let n = p.")

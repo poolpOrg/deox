@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"sort"
+	"strconv"
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/checker"
@@ -358,6 +359,13 @@ func (sn *snapshot) valueItems(t types.Type, items map[string]CompletionItem) {
 			for _, m := range it.Methods {
 				method(m.Name, m.Sig)
 			}
+		}
+	}
+	// A tuple's elements, by position: t.0, t.1.
+	if tt, ok := types.Underlying(t).(*types.Tuple); ok {
+		for i, et := range tt.Elems {
+			name := strconv.Itoa(i)
+			items[name] = CompletionItem{Label: name, Kind: itemField, Detail: et.String()}
 		}
 	}
 	switch x := t.(type) {

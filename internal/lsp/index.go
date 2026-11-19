@@ -529,6 +529,15 @@ func (b *indexer) selectorTarget(n *ast.SelectorExpr) *target {
 	}
 	switch sel.Kind {
 	case checker.SelField:
+		if n.Sel != "" && n.Sel[0] >= '0' && n.Sel[0] <= '9' && sel.Field != nil && sel.Field.Type != nil {
+			// A tuple's element, selected by position: it has no
+			// declaration to go to.
+			recv := sel.Recv
+			if r, ok := recv.(*types.Ref); ok {
+				recv = r.Elem
+			}
+			return &target{name: n.Sel, code: fmt.Sprintf("%s.%s: %s", recv, n.Sel, sel.Field.Type)}
+		}
 		return sn.fieldTarget(sel.Recv, n.Sel)
 	case checker.SelMethod:
 		if sel.Method != nil {
