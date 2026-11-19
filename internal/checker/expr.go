@@ -2178,20 +2178,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.errorf(op.pos, "cannot pass a value of type %s in the variadic part of %s: C takes only values with C's representation", op.typ, name)
 		}
 	}
-	if callee.fn != nil && callee.fn.Builtin && callee.recv != nil && name == "values" {
-		// The one builtin that copies what the map's own bounds do not
-		// promise can be copied.
-		rt := callee.recv.typ
-		for {
-			r, ok := rt.(*types.Ref)
-			if !ok {
-				break
-			}
-			rt = r.Elem
-		}
-		if c.isMap(rt) && !types.IsCopyable(rt.(*types.Named).Args[1]) {
-			c.errorf(e.At, "values() copies the values, and %s cannot be copied; walk the map with for (k, v) in m", rt.(*types.Named).Args[1])
-		}
+	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
+		c.checkBuiltinNeeds(callee.recv.typ, name, e.At)
 	}
 	c.checkCallConflicts(callee, sig, ops, bound)
 	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound, Extra: extra}
@@ -2220,6 +2208,57 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 	}
 	return res
+}
+
+// checkBuiltinNeeds checks the prelude methods that copy or compare
+// what a collection holds, which the collection's own bounds do not
+// promise can be done: keys() and values() of a Map and items() of a
+// Set copy, contains() and index_of() of a List compare with ==. A
+// builtin has no body for the checker to find the copy or the
+// comparison in, and a method cannot narrow its receiver's parameter,
+// so the call is where it is asked, of a type parameter as of a
+// concrete type. The prelude's own wrappers over the builtins are let
+// through: their callers are the ones asked.
+func (c *Checker) checkBuiltinNeeds(rt types.Type, name string, pos token.Pos) {
+	if p := c.currentPkg(); p != nil && p.Name == "prelude" {
+		return
+	}
+	for {
+		r, ok := rt.(*types.Ref)
+		if !ok {
+			break
+		}
+		rt = r.Elem
+	}
+	isSet := false
+	if n, ok := rt.(*types.Named); ok && n.Obj != nil && n.Obj.Name() == "Set" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1 {
+		isSet = true
+	}
+	copied := func(what string, t types.Type) {
+		if types.IsCopyable(t) {
+			return
+		}
+		how := "walk the map with for (k, v) in m"
+		if isSet {
+			how = "walk the set with for x in s"
+		}
+		if tp, ok := t.(*types.TypeParam); ok {
+			how = fmt.Sprintf("bound it [%s: copyable], or %s", tp, how)
+		}
+		c.errorf(pos, "%s() copies the %s, and %s cannot be copied; %s", name, what, t, how)
+	}
+	switch {
+	case c.isMap(rt) && name == "keys":
+		copied("keys", rt.(*types.Named).Args[0])
+	case c.isMap(rt) && name == "values":
+		copied("values", rt.(*types.Named).Args[1])
+	case isSet && name == "items":
+		copied("members", rt.(*types.Named).Args[0])
+	case c.isList(rt) && (name == "contains" || name == "index_of"):
+		if t := rt.(*types.Named).Args[0]; !types.IsEquatable(t) {
+			c.errorf(pos, "%s() compares the elements with ==, and %s cannot be compared; %s", name, t, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
+		}
+	}
 }
 
 // checkCallConflicts refuses a mutable borrow that overlaps another

@@ -1272,7 +1272,12 @@ method cannot return a mutable borrow, so `OrderedMap` has `update`
 and `upsert` only. Through a `ref mut` handle, `h.m[k]` reads, and
 changes a number in place; anything else there goes through the
 methods, which take the exclusivity flag. `values()` asks for values
-that can be copied; `OrderedMap` has no `keys()`, since its `K` is
+that can be copied, and so do `keys()` of its keys and a `Set`'s
+`items()` of its members; a `List`'s `contains` and `index_of` ask for
+elements that `==` compares. The collection's own bounds promise none
+of these, so each is asked at the call, of a type parameter (which
+then needs the bound, `[K: copyable]` or `[T: equatable]`) as of a
+concrete type. `OrderedMap` has no `keys()`, since its `K` is
 only `ordered`. Zones
 live in `time` and not in a package of their own because a zone and a
 Date are defined in terms of each other; the database itself is the
