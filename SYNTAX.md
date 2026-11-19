@@ -120,7 +120,8 @@ i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
 bool  rune  string  bytes  strbuf
 
 [4]u8            // fixed array, length is part of the type
-[]u8             // slice: a borrow of contiguous elements
+[]u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
+                 // and an array or a List passed to a []T parameter is borrowed so
                  // literals: [1, 2, 3] infers; [4]u8{} is zeroed; [4]u8{1, 2} fills
 List[T]          // generic type arguments in square brackets
 Map[K, V]

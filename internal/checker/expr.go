@@ -302,7 +302,7 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 	if literalAdapts(op, want) {
 		return want
 	}
-	c.errorf(pos, "cannot use %s as %s in %s", c.describe(op), want, what)
+	c.errorf(pos, "cannot use %s as %s in %s%s", c.describe(op), want, what, c.sliceHint(op, want))
 	return want
 }
 
@@ -1882,7 +1882,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				continue
 			}
 			if generic {
-				if !types.Unify(pt, ops[i].typ, binds) {
+				if !c.unifyArg(p, pt, ops[i].typ, binds) {
 					c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
 				}
 			}
@@ -1956,10 +1956,15 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 			if op.mutRef {
 				c.errorf(op.pos, "parameter %s of %s is a borrow; pass %s without &", p.Name, name, exprString(bound[i]))
+			} else if whole := c.sliceArg(op, p.Type); whole != nil {
+				// An array or a List borrowed as a slice (SPEC §3).
+				bound[i] = whole
+			} else {
+				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
 			}
-			c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
-			if c.spawning && !types.IsTrivial(p.Type) {
-				c.errorf(op.pos, "spawn passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(bound[i]), name, p.Name)
+			if _, isSlice := p.Type.(*types.Slice); c.spawning && (!types.IsTrivial(p.Type) || isSlice) {
+				// A slice copies freely and is a borrow all the same.
+				c.errorf(op.pos, "spawn passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
 			}
 			continue
 		}
@@ -2363,8 +2368,12 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			return c.invalidOp(e.At)
 		}
 	} else if want != nil {
-		if a, ok := types.Underlying(want).(*types.Array); ok {
-			elem = a.Elem
+		switch u := types.Underlying(want).(type) {
+		case *types.Array:
+			elem = u.Elem
+		case *types.Slice:
+			// An array literal where a slice is borrowed (sliceArg).
+			elem = u.Elem
 		}
 	}
 	if length >= 0 && int64(len(e.Elems)) > length && len(e.Elems) != 0 {

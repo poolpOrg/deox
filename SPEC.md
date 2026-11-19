@@ -355,6 +355,20 @@ and that copy is the only place a count moves.
   become a string. Conversions are explicit and visible. Distinct named types
   over the same representation are distinct types, so a file descriptor and a
   byte count cannot be confused even if both are integers.
+- **One exception, deliberately: an array or a `List` passed to a borrowed
+  slice parameter.** `total(a)` with `a: [3]int`, `total(xs)` with a
+  `List[int]` and `total([1, 2, 3])` are accepted where `total` takes a
+  `[]int`, as if `a[..]` had been written. It is not a conversion of a value:
+  a slice is a borrow (§2.2), an unmarked parameter is a borrow, and
+  borrowing all of an array for the length of a call is what passing it by
+  borrow already means. The argument only has to outlive the call, which a
+  variable does and a temporary does too, since it lives to the end of its
+  statement. Nothing is copied and no type changes representation, which is
+  what the rule against implicit conversions is there to prevent. It stops
+  at the call: a slice that is stored in a `let` or returned is written
+  `a[..]`, because there the borrow outlives the expression and should be
+  seen; `inout` and `own` parameters take what they name; and a spawned
+  task takes no slice at all, since it may outlive what the slice borrows.
 - **Inferred locally.** Types of locals are inferred from their initialiser;
   function signatures, struct fields, and package-level declarations are
   always explicit, so a reader never needs the compiler to know a type.
@@ -1446,8 +1460,7 @@ patterns, to take an owned struct apart; equality of lists; a format
 spec on a Formattable; `math.fmod`, `os.chmod`, `strbuf.get`, the
 system's text for an error code, and no delay on TCP sockets. Left as
 they are and listed in the README: borrows are per variable and not
-per field, a map's value cannot be updated in place, an array is not
-accepted where a slice is wanted, and the formatter cannot keep a
+per field, a map's value cannot be updated in place, and the formatter cannot keep a
 table in rows or a comment inside a list. What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
