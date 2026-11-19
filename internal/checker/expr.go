@@ -1207,6 +1207,13 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.mutable = x.typ.(*types.Ref).Mut
 				op.field = false
 				op.v = nil
+				// What is read through a handle lives as long as the
+				// handle stays where it is: the value holds the place
+				// of the handle, and the field under it (SPEC §2.9).
+				// It is rooted at no variable, since it is never moved
+				// and may be assigned through whatever the variable is.
+				op.srcs = fieldPlaces(c.throughOf(x), f.Name)
+				op.tempRef = x.tempRef || x.mixed || (op.borrowed && op.srcs == nil && !x.borrowed)
 			} else {
 				op.selectField(x, e.Sel)
 				op.borrowed = x.borrowed && !types.IsTrivial(f.Type)
@@ -1406,16 +1413,23 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		if b, ok := types.Underlying(x.typ).(*types.Basic); ok {
 			st = b // a substring shares the buffer and stays a string
 		}
-		op := &operand{mode: value, typ: st, pos: e.At, borrowed: true, v: x.v, tempRef: x.v == nil && !x.borrowed, place: x.place, mutable: x.mutable}
+		op := &operand{mode: value, typ: st, pos: e.At, borrowed: true, v: x.v, tempRef: x.tempRef || (x.v == nil && !x.borrowed), place: x.place, mutable: x.mutable}
 		op.endPath(x)
 		return op
 	}
 	c.assignTo(ix, types.Typ[types.Size], "index", ix.pos)
 	op := &operand{mode: value, typ: elem, pos: e.At, place: true, mutable: x.mutable,
-		borrowed: !types.IsTrivial(elem), v: x.v, field: true, tempRef: x.v == nil && !types.IsTrivial(elem)}
+		borrowed: !types.IsTrivial(elem), v: x.v, field: true, tempRef: !types.IsTrivial(elem) && isTemp(x)}
 	// Two indices cannot be told apart: an element is all of x.
 	op.endPath(x)
 	return op
+}
+
+// isTemp reports whether what is reached inside x dies with the
+// statement: x is a temporary, or is rooted at no variable and holds no
+// place, as a call's result is.
+func isTemp(x *operand) bool {
+	return x.tempRef || x.mixed || (x.v == nil && x.srcs == nil)
 }
 
 // isMap reports whether t is an instance of the prelude Map.
@@ -1448,7 +1462,7 @@ func (c *Checker) mapIndex(e *ast.IndexExpr, x *operand) *operand {
 		c.info.MapStores[e] = mt
 	}
 	op := &operand{mode: value, typ: vt, pos: e.At, place: true, mutable: x.mutable,
-		borrowed: !types.IsTrivial(vt), v: x.v, field: true, tempRef: x.v == nil && !types.IsTrivial(vt)}
+		borrowed: !types.IsTrivial(vt), v: x.v, field: true, tempRef: !types.IsTrivial(vt) && isTemp(x)}
 	// As with a list element, a value in the map is all of the map: an
 	// insert may move every one of them.
 	op.endPath(x)
@@ -2216,7 +2230,19 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		if src != nil {
 			// The result may point anywhere into its source.
 			res.endPath(src)
-			res.tempRef = src.v == nil && !src.borrowed
+			if src == callee.recv && callee.method != nil && callee.method.derefs > 0 {
+				// A method called through a handle: the result points
+				// into the object behind it.
+				res.srcs = endPlaces(c.throughOf(src))
+			}
+			if holdsHandle(src.typ, map[*types.Named]bool{}) {
+				// The callee may have followed a handle of its own.
+				if res.srcs == nil {
+					res.srcs = c.placesOf(res)
+				}
+				res.srcs = deepPlaces(res.srcs)
+			}
+			res.tempRef = src.tempRef || src.mixed || (src.v == nil && src.srcs == nil && !src.borrowed)
 			res.place = src.place
 			res.mutable = src.mutable
 		}
@@ -2292,6 +2318,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 		places []borrowPlace
 		mut    bool // exclusive: an inout use or a move
 		moved  bool // passed by own: the callee may destroy it
+		handle bool // a ref mut handle: the callee may change the object behind it
 	}
 	type capture struct {
 		pos     token.Pos
@@ -2303,8 +2330,11 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 	var nested []callUse
 	if x := callee.recv; x != nil && sig.Recv != nil && x.mode == value {
 		if ps := c.placesOf(x); ps != nil {
+			if callee.method != nil && callee.method.derefs > 0 {
+				ps = throughPlaces(ps)
+			}
 			moved := sig.Recv.Mode == ast.Own && !x.borrowed && !types.IsTrivial(x.typ)
-			uses = append(uses, use{pos: x.pos, places: ps, mut: sig.Recv.Mode == ast.Inout || moved, moved: moved})
+			uses = append(uses, use{pos: x.pos, places: ps, mut: sig.Recv.Mode == ast.Inout || moved, moved: moved, handle: isMutHandle(x.typ) && !(callee.method != nil && callee.method.derefs > 0)})
 			if x.expr != nil {
 				nested = append(nested, callUse{expr: x.expr, mut: sig.Recv.Mode == ast.Inout, borrows: true, places: ps})
 			}
@@ -2351,7 +2381,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 		borrows := ps != nil && (!trivial || op.mutRef)
 		if borrows {
 			moved := i < len(sig.Params) && sig.Params[i].Mode == ast.Own && !op.borrowed && !trivial
-			uses = append(uses, use{pos: op.pos, places: ps, mut: op.mutRef || moved, moved: moved})
+			uses = append(uses, use{pos: op.pos, places: ps, mut: op.mutRef || moved, moved: moved, handle: isMutHandle(op.typ) && !op.mutRef})
 		}
 		// Every argument is looked into; only one that borrows from a
 		// variable is itself a use of it.
@@ -2367,7 +2397,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 			}
 			for _, p := range a.places {
 				for _, q := range b.places {
-					if !p.conflicts(q) {
+					if !p.disturbs(q) {
 						continue
 					}
 					if a.moved {
@@ -2376,6 +2406,27 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 					}
 					c.errorf(b.pos, "%s is borrowed mutably and used again in the same call; evaluate the other use into a variable first", p)
 					return
+				}
+			}
+		}
+	}
+	// A ref mut handle given to the callee lets it change the object
+	// while another operand points into that same object through the
+	// same handle; no run-time check covers a borrow made for a call.
+	for i, a := range uses {
+		if !a.handle {
+			continue
+		}
+		for j, b := range uses {
+			if i == j {
+				continue
+			}
+			for _, p := range a.places {
+				for _, q := range b.places {
+					if (q.depth > p.depth || q.deep) && p.conflicts(q) {
+						c.errorf(b.pos, "this operand points into the object behind %s, and the call is also given that ref mut handle, through which it may change the object; pass a .copy() of what is read here", p)
+						return
+					}
 				}
 			}
 		}
@@ -2404,6 +2455,12 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 			}
 		}
 	}
+}
+
+// isMutHandle reports whether t is a ref mut handle.
+func isMutHandle(t types.Type) bool {
+	r, ok := t.(*types.Ref)
+	return ok && r.Mut
 }
 
 func containsParam(t types.Type) bool {
@@ -2480,6 +2537,10 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 	switch recv.Mode {
 	case ast.Inout:
 		if callee.method != nil && callee.method.derefs > 0 {
+			// The object behind the handle is changed, not the handle:
+			// what borrows from inside it through this place is in
+			// the way; another handle to it is the run-time check's.
+			c.checkMutablePlaces(c.throughOf(x), "call "+mname+" on", x.pos)
 			return
 		}
 		if !x.place || !x.mutable {
@@ -3166,6 +3227,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		// Matching through a handle: the object is shared, so its
 		// payloads are never moved out, only borrowed.
 		st, bindBorrow = inner, true
+		subj = c.behindHandle(subj)
 		c.info.MatchDeref[e.Subject] = true
 	}
 	var result *operand

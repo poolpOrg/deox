@@ -645,6 +645,7 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 		}
 		if inner, ok := c.enumBehindHandle(st); ok {
 			st, borrow = inner, true
+			subj = c.behindHandle(subj)
 			c.info.MatchDeref[s.Cond] = true
 		}
 		c.subjectPattern(s.Let, st, borrow, subj)
@@ -840,6 +841,7 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 			}
 			if inner, ok := c.enumBehindHandle(st); ok {
 				st, borrow = inner, true
+				subj = c.behindHandle(subj)
 				c.info.MatchDeref[s.Cond] = true
 			}
 			c.subjectPattern(s.Let, st, borrow, subj)

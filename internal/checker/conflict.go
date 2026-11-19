@@ -11,8 +11,8 @@ import (
 // pathPlace follows a place expression down to the variable it is rooted
 // at, through parentheses, fields, elements and a leading &, and returns
 // the place it names: the variable and the fields selected under it, up
-// to the first element, call or counted handle, which end the static
-// path (SPEC §2.9). interior says the path goes through an element or a
+// to the first element or call, which end the static path, with the
+// number of counted handles gone through (SPEC §2.9). interior says the path goes through an element or a
 // call, so the storage it names lives inside a collection that a
 // mutation of the root may move or free; indices are the index
 // expressions met on the way. ok is false when e is not rooted at a
@@ -35,10 +35,9 @@ func (c *Checker) pathPlace(e ast.Expr) (p borrowPlace, interior bool, indices [
 		case *ast.SelectorExpr:
 			if sel := c.info.Selections[x]; sel != nil && sel.Kind == SelField {
 				if sel.Derefs > 0 {
-					end() // through a handle: the handle itself is the place
-				} else {
-					fields = append(fields, x.Sel)
+					p.depth++ // inside the object behind the handle
 				}
+				fields = append(fields, x.Sel)
 			}
 			e = x.X
 		case *ast.IndexExpr:
@@ -54,6 +53,10 @@ func (c *Checker) pathPlace(e ast.Expr) (p borrowPlace, interior bool, indices [
 			}
 			interior = true
 			end()
+			if ci.Derefs > 0 {
+				p.depth++
+			}
+			p.deep = true
 			e = ci.Recv
 		case *ast.Ident:
 			v, isVar := c.info.Uses[x].(*types.Var)
@@ -79,7 +82,7 @@ func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borro
 	var at token.Pos
 	var what borrowPlace
 	found := false
-	check := func(x ast.Expr, pos token.Pos) {
+	check := func(x ast.Expr, pos token.Pos, through bool) {
 		if found {
 			return
 		}
@@ -87,8 +90,11 @@ func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borro
 		if !ok {
 			return
 		}
+		if through {
+			q.depth++
+		}
 		for _, p := range places {
-			if p.conflicts(q) {
+			if q.disturbs(p) {
 				at, what, found = pos, p, true
 				return
 			}
@@ -98,7 +104,7 @@ func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borro
 		switch x := n.(type) {
 		case *ast.UnaryExpr:
 			if x.Op == token.AND {
-				check(x.X, x.At)
+				check(x.X, x.At, false)
 			}
 		case *ast.CallExpr:
 			ci := c.info.Calls[x]
@@ -106,7 +112,7 @@ func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borro
 				return
 			}
 			if ci.Recv != nil && ci.Sig.Recv != nil && ci.Sig.Recv.Mode != ast.Borrow {
-				check(ci.Recv, x.At)
+				check(ci.Recv, x.At, ci.Derefs > 0)
 			}
 			for i, a := range ci.Args {
 				if a == nil || i >= len(ci.Sig.Params) || ci.Sig.Params[i].Mode != ast.Own {
@@ -116,11 +122,11 @@ func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borro
 					continue
 				}
 				if _, isCall := a.(*ast.CallExpr); !isCall {
-					check(a, a.Pos())
+					check(a, a.Pos(), false)
 				}
 			}
 		case *ast.AssignStmt:
-			check(x.LHS, x.At)
+			check(x.LHS, x.At, false)
 		}
 	})
 	return at, what, found

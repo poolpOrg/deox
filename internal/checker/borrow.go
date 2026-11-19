@@ -17,10 +17,21 @@ import (
 // other. closed says the static path has ended: an index, a call or a
 // pattern into a payload was applied, and a field selected after that
 // still means the same place.
+//
+// depth counts the counted handles gone through on the way: a place of
+// depth 1 is inside the object behind a handle stored at this path or
+// above it, and that object lives while the handle stays there. deep
+// says the place may be deeper than depth tells, as the result of a
+// call that could follow handles of its own. via are the borrow locals
+// the place was reached through a handle held by: a change made there
+// is made behind what they point at.
 type borrowPlace struct {
 	root   *types.Var
 	path   []string
 	closed bool
+	depth  int
+	deep   bool
+	via    []*types.Var
 }
 
 // field is the place of field name under p.
@@ -30,7 +41,9 @@ func (p borrowPlace) field(name string) borrowPlace {
 	}
 	path := make([]string, 0, len(p.path)+1)
 	path = append(append(path, p.path...), name)
-	return borrowPlace{root: p.root, path: path}
+	q := p
+	q.path = path
+	return q
 }
 
 // end is p with its static path ended.
@@ -57,6 +70,18 @@ func (p borrowPlace) conflicts(q borrowPlace) bool {
 	return true
 }
 
+// disturbs reports whether changing the place p invalidates a borrow of
+// q. They must overlap, and the change must be made no deeper than the
+// borrow points: one made inside an object, through a handle, leaves
+// alone a borrow of the place the handle is stored in, such as a
+// binding that is itself a handle.
+func (p borrowPlace) disturbs(q borrowPlace) bool {
+	if p.depth > q.depth && !q.deep {
+		return false
+	}
+	return p.conflicts(q)
+}
+
 func (p borrowPlace) String() string {
 	if len(p.path) == 0 {
 		return p.root.Name()
@@ -74,6 +99,88 @@ func fieldPlaces(ps []borrowPlace, name string) []borrowPlace {
 		out[i] = p.field(name)
 	}
 	return out
+}
+
+// throughPlaces is ps seen through a counted handle stored there: the
+// places of what the object behind the handle holds.
+func throughPlaces(ps []borrowPlace) []borrowPlace {
+	if ps == nil {
+		return nil
+	}
+	out := make([]borrowPlace, len(ps))
+	for i, p := range ps {
+		p.depth++
+		out[i] = p
+	}
+	return out
+}
+
+// deepPlaces is ps as the source of a borrow a call returned: the
+// callee may have followed handles stored there.
+func deepPlaces(ps []borrowPlace) []borrowPlace {
+	if ps == nil {
+		return nil
+	}
+	out := make([]borrowPlace, len(ps))
+	for i, p := range ps {
+		p.deep = true
+		out[i] = p
+	}
+	return out
+}
+
+// throughOf returns the places of the object behind the handle x.
+func (c *Checker) throughOf(x *operand) []borrowPlace {
+	if x.srcs != nil || x.v == nil {
+		return throughPlaces(c.placesOf(x))
+	}
+	return c.resolve(borrowPlace{root: x.v, path: x.path, closed: x.closed, depth: 1})
+}
+
+// holdsHandle reports whether a value of type t may hold a counted
+// handle, so that a borrow a call derives from it may point into the
+// object behind one.
+func holdsHandle(t types.Type, seen map[*types.Named]bool) bool {
+	switch x := t.(type) {
+	case *types.Ref, *types.TypeParam, *types.AssocRef, *types.Interface:
+		return true
+	case *types.Slice:
+		return holdsHandle(x.Elem, seen)
+	case *types.Array:
+		return holdsHandle(x.Elem, seen)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if holdsHandle(e, seen) {
+				return true
+			}
+		}
+	case *types.Named:
+		if seen[x] {
+			return false
+		}
+		seen[x] = true
+		for _, a := range x.Args {
+			if holdsHandle(a, seen) {
+				return true
+			}
+		}
+		return holdsHandle(x.Underlying(), seen)
+	case *types.Struct:
+		for _, f := range x.Fields {
+			if holdsHandle(f.Type, seen) {
+				return true
+			}
+		}
+	case *types.Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if holdsHandle(f.Type, seen) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // endPlaces is ps with every static path ended.
@@ -107,6 +214,15 @@ func (op *operand) endPath(x *operand) {
 	op.path = x.path
 	op.closed = true
 	op.srcs = endPlaces(x.srcs)
+}
+
+// behindHandle is the subject of a match made through a handle to an
+// enum: the object behind the handle, whose payloads the bindings
+// borrow.
+func (c *Checker) behindHandle(subj *operand) *operand {
+	o := *subj
+	o.srcs = c.throughOf(subj)
+	return &o
 }
 
 // activeBorrow is a live borrow and the places it holds. holder is the
@@ -155,6 +271,16 @@ func (c *Checker) resolve(p borrowPlace) []borrowPlace {
 		if p.closed {
 			s = s.end()
 		}
+		s.depth += p.depth
+		s.deep = s.deep || p.deep
+		if len(p.via) > 0 || p.depth > 0 {
+			via := make([]*types.Var, 0, len(s.via)+len(p.via)+1)
+			via = append(append(via, s.via...), p.via...)
+			if p.depth > 0 {
+				via = append(via, p.root)
+			}
+			s.via = via
+		}
 		out = append(out, s)
 	}
 	return out
@@ -201,6 +327,13 @@ func (c *Checker) recordBorrowOf(holder, root *types.Var, places []borrowPlace, 
 				break
 			}
 		}
+		for _, p := range places {
+			if p.depth > 0 || p.deep {
+				// Read through a handle: not a borrow of the variable
+				// itself, and so not one a function may return.
+				root = nil
+			}
+		}
 	}
 	holder.Root = root
 	if c.fn.sources == nil {
@@ -216,14 +349,28 @@ func (c *Checker) recordBorrowOf(holder, root *types.Var, places []borrowPlace, 
 func (c *Checker) borrowedBy(p borrowPlace) (*activeBorrow, borrowPlace) {
 	for fs := c.fn; fs != nil; fs = fs.outer {
 		for i := len(fs.borrows) - 1; i >= 0; i-- {
+			if h := fs.borrows[i].holder; h != nil && viaHolder(p, h) {
+				continue
+			}
 			for _, q := range fs.borrows[i].places {
-				if p.conflicts(q) {
+				if p.disturbs(q) {
 					return &fs.borrows[i], q
 				}
 			}
 		}
 	}
 	return nil, borrowPlace{}
+}
+
+// viaHolder reports whether the place p was reached through a handle
+// that the borrow local h holds.
+func viaHolder(p borrowPlace, h *types.Var) bool {
+	for _, v := range p.via {
+		if v == h {
+			return true
+		}
+	}
+	return false
 }
 
 // checkMutable reports a mutation or move of the whole of v while a

@@ -233,7 +233,9 @@ through a handle requires it to be zero, and an inout method call
 through a handle, on the object or on one of its fields, holds it
 exclusively for the call, so a borrow or a change made through
 another handle meanwhile traps with a message naming the rule. Nothing is atomic: what a `ref mut` can reach never crosses a
-task.
+task. A borrow through a handle also holds, statically, the place the
+handle is stored in, so the object outlives the borrow (below, under
+Exclusivity).
 
 The rule in one sentence:
 
@@ -366,8 +368,44 @@ what is reached through them borrows the place reached so far, whole.
   from. A map lookup is such a call.
 - A payload: what `?`, `or`, or a variant or tuple pattern reaches inside
   `x.state` borrows `x.state`, since assigning `x.state` would drop it.
-- A counted handle: what is reached through `ref` or `ref mut` has no
-  static place at all and is covered by the two layers below.
+
+A counted handle does not end the path; it adds a level to it. What is
+read through a handle stored at `p` is inside the object behind it, and
+that object is only known to live while the handle stays at `p`. So a
+borrow taken through a handle **holds the place of the handle**: while
+it lives the handle cannot be assigned, moved or passed by `&`, and
+neither can anything it is stored in.
+
+```
+var h = ref mut Noisy{ name: f"n{1}" }
+let a = h.name
+h = other            // refused: a borrows h.name, and this drops the object
+```
+
+This holds for `ref` as for `ref mut`, for a handle in a field
+(`s.h.name` holds `s.h`), in a collection (`xs[0].name` holds `xs`), or
+in another object (`p.inner.name` holds `p` and `p.inner`), for the
+bindings of a `match`, `if let` or `while let` and for a `for` loop
+through a handle. The walk `while let Some(n) = cur.next { cur = n.copy() }`
+is refused for that reason, `n` being read through `cur`: take the next
+handle in a scope of its own, `let next = match cur.next { Some(n) =>
+n.copy(), None => break }`, then assign. A borrow through a temporary
+handle, `make().name`, lasts for the statement, like any borrow of a
+temporary.
+
+A change made through the same place, `h.name = x`, `h.rename()`,
+`&h.items`, is one level down too and is checked by the same prefix
+rule against the borrows taken there: `let a = h.items.get(0)` refuses
+`h.items.clear()` and leaves `h.hits` alone. It never conflicts with a
+borrow of the place the handle itself is stored in, so a binding that
+is a handle may be assigned through, as in `Some(n) => { n.name = x }`.
+A borrow that a call returned through a handle may point anywhere in
+the object, behind further handles included. A `ref mut` handle handed
+to a call may not sit beside an operand that points into the object
+behind it, `f(h.name, h)`: the callee could change the object under
+the borrow, and no run-time check covers a borrow made for one call.
+What a second handle to the same object does elsewhere cannot be seen
+statically and is covered by the two layers below.
 
 A struct pattern does extend the path: over a place, the bindings of
 `Name{ a, b }` borrow `x.a` and `x.b`. A borrow taken from a borrow
