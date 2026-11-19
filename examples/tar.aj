@@ -1,4 +1,4 @@
-// tar: an archiver for the ustar format.
+// tar: an archiver over std/tar.
 //
 //   tar c ARCHIVE PATH...   write the paths, walking directories
 //   tar t ARCHIVE           list the archive: mode, size, name
@@ -6,320 +6,145 @@
 //   tar selftest            archive a throwaway tree, list it, extract it,
 //                           compare, and feed it bad and hostile archives
 //
-// An archive is a run of 512-byte blocks: a header per member (name,
-// mode, size and mtime in octal, a checksum of the header itself, a
-// type flag, the target of a symbolic link, and a prefix for names
-// longer than 100 bytes), then the contents padded to a block, and two
-// blocks of zeros at the end. Files, directories and symbolic links are
-// archived; a link is stored as a link and never followed. The
-// checksum is verified on reading, and a name that is absolute or has
-// a `..` element is refused before anything is written. So is a member
-// whose path leads through a symbolic link, which is how an archive
-// would otherwise write outside the directory: a link first, then a
-// file "under" it. Permission bits are restored with chmod(2), reached
-// through the C FFI, and modification times with os.set_modified.
-import "ffi"
+// The package does the work: tar.Writer and tar.Reader for the format
+// (ustar, with PAX headers where ustar falls short, and on reading the
+// GNU extensions too), tar.extract for getting members onto disk
+// without letting an archive write outside the directory it is
+// extracted into. What is left here is the command line and the
+// compression around the archive. On writing, the name decides:
+// .tar.gz or .tgz is gzipped, .tar.zst is Zstandard, anything else is
+// plain. On reading, the first bytes decide, whatever the name:
+// gzip, Zstandard, xz and bzip2 are recognised by archive.detect.
+import "archive"
+import "bzip2"
+import "gzip"
 import "io"
 import "os"
 import "path"
 import "strings"
-
-extern "c" fn chmod(path: *ffi.c_char, mode: ffi.c_uint) -> ffi.c_int
-
-let block: size = 512
+import "tar"
+import "xz"
+import "zstd"
 
 enum TarError {
     Io(io.Error)
+    Tar(tar.Error)
     Bad(msg: string)
 }
 
 fn (e: TarError) message() -> string {
     return match e {
         Io(err)  => err.message()
+        Tar(err) => err.message()
         Bad(msg) => msg.copy()
     }
 }
 
-struct Entry {
-    name: string
-    mode: int
-    size: size
-    /// Seconds since the epoch.
-    mtime: int
-    /// '0' for a file, '5' for a directory, '2' for a symbolic link.
-    kind: u8
-    /// What a symbolic link holds; empty for the rest.
-    target: string
+// Head gives back the bytes read to recognise the format, then the
+// rest of the file.
+struct Head {
+    first: string
+    f: os.File
 }
 
-fn put_str(h: inout [512]u8, at: size, s: string) {
-    for i in 0..s.len() { h[at + i] = s[i] }
-}
-
-// put_octal writes v as width-1 zero-padded octal digits; the byte
-// after them stays NUL.
-fn put_octal(h: inout [512]u8, at: size, width: size, v: int) {
-    var rest = v
-    var i = width - 1
-    while i > 0 {
-        i -= 1
-        h[at + i] = '0' + u8(rest % 8)
-        rest /= 8
+fn (h: inout Head) read(max: size) -> Result[string, io.Error] {
+    if max == 0 { return Ok("") }
+    if h.first.len() > 0 {
+        let n = if max < h.first.len() { max } else { h.first.len() }
+        let out = h.first[..n].copy()
+        h.first = h.first[n..].copy()
+        return Ok(out)
     }
+    return h.f.read(max)
 }
 
-// split_name fits a name into the 155-byte prefix and 100-byte name
-// fields, cutting at a slash.
-fn split_name(name: string) -> Result[(string, string), TarError] {
-    if name.len() <= 100 { return Ok(("", name.copy())) }
-    for i in 0..name.len() {
-        if name[i] == '/' && i <= 155 && name.len() - i - 1 <= 100 && i + 1 < name.len() {
-            return Ok((name[..i].copy(), name[i + 1..].copy()))
-        }
+// open_archive reads an archive whatever it is compressed with.
+fn open_archive(name: string) -> Result[tar.Reader[io.Reader], TarError] {
+    let f = os.open(name)?
+    var first = strbuf()
+    while first.len() < 512 {
+        let piece = f.read(512 - first.len())?
+        if piece.len() == 0 { break }
+        first.push(piece)
     }
-    return Err(TarError.Bad(msg: f"name too long for ustar: {name}"))
-}
-
-fn header(e: Entry) -> Result[string, TarError] {
-    let (prefix, name) = split_name(e.name)?
-    if e.target.len() > 100 { return Err(TarError.Bad(msg: f"link target too long for ustar: {e.name} -> {e.target}")) }
-    var h = [512]u8{}
-    put_str(&h, 0, name)
-    put_octal(&h, 100, 8, e.mode)
-    put_octal(&h, 108, 8, 0)
-    put_octal(&h, 116, 8, 0)
-    put_octal(&h, 124, 12, int(e.size))
-    put_octal(&h, 136, 12, e.mtime)
-    // The checksum counts its own field as spaces.
-    put_str(&h, 148, "        ")
-    h[156] = e.kind
-    put_str(&h, 157, e.target)
-    put_str(&h, 257, "ustar")
-    put_str(&h, 263, "00")
-    put_str(&h, 345, prefix)
-    var sum = 0
-    for i in 0..block { sum += int(h[i]) }
-    put_octal(&h, 148, 7, sum)
-    h[154] = 0
-    var sb = strbuf()
-    for i in 0..block { sb.push_byte(h[i]) }
-    return Ok(sb.into_string())
-}
-
-// field is the text of a header field, up to its first NUL.
-fn field(h: string, at: size, width: size) -> string {
-    var end = at
-    while end < at + width && h[end] != 0 { end += 1 }
-    return h[at..end].copy()
-}
-
-fn octal(h: string, at: size, width: size) -> Result[int, TarError] {
-    let text = strings.trim(field(h, at, width), " ")
-    if text.len() == 0 { return Ok(0) }
-    let v = strings.parse_int_base(text, 8) or return Err(TarError.Bad(msg: f"bad octal field at offset {at}"))
-    return Ok(v)
-}
-
-// parse_header decodes one block; None is the block of zeros that
-// ends an archive.
-fn parse_header(h: string) -> Result[Option[Entry], TarError] {
-    var sum = 0
-    var zeros = true
-    for i in 0..block {
-        if h[i] != 0 { zeros = false }
-        sum += if i >= 148 && i < 156 { 32 } else { int(h[i]) }
+    let head = Head{ first: first.into_string(), f: f }
+    let src: io.Reader = match archive.detect(head.first) {
+        Gzip  => gzip.reader(head)
+        Zstd  => zstd.reader(head)
+        Xz    => xz.reader(head)
+        Bzip2 => bzip2.reader(head)
+        _     => head
     }
-    if zeros { return Ok(None) }
-    if octal(h, 148, 8)? != sum { return Err(TarError.Bad(msg: "header checksum does not match")) }
-    if field(h, 257, 5) != "ustar" { return Err(TarError.Bad(msg: "not a ustar archive")) }
-    var name = field(h, 0, 100)
-    let prefix = field(h, 345, 155)
-    if prefix.len() > 0 { name = prefix + "/" + name }
-    let size_field = octal(h, 124, 12)?
-    if size_field < 0 { return Err(TarError.Bad(msg: "negative size")) }
-    let kind = if h[156] == 0 { '0' } else { h[156] }
-    // Eleven octal digits is all a well-formed field holds; a wider
-    // value would not survive the conversion to nanoseconds.
-    let mtime = octal(h, 136, 12)?
-    if mtime < 0 || mtime >= 8_589_934_592 { return Err(TarError.Bad(msg: "modification time out of range")) }
-    return Ok(Some(Entry{ name: name, mode: octal(h, 100, 8)?, size: size(size_field), mtime: mtime, kind: kind, target: field(h, 157, 100) }))
+    return Ok(tar.reader(src))
 }
 
-// read_full reads exactly n bytes, or fewer at the end of the file.
-fn read_full(f: os.File, n: size) -> Result[string, TarError] {
-    var sb = strbuf()
-    while sb.len() < n {
-        let chunk = f.read(n - sb.len())?
-        if chunk.len() == 0 { break }
-        sb.push(chunk)
-    }
-    return Ok(sb.into_string())
+// Sink lets the archive writer and this program share the output, so
+// that a compressor in front of the file can be closed, and its last
+// bytes seen to be written, once the archive is complete.
+struct Sink[W: io.Writer] {
+    out: ref mut W
 }
 
-fn padded(n: size) -> size {
-    return (n + block - 1) / block * block
+fn (s: inout Sink[W]) write(data: string) -> Result[(), io.Error] {
+    return s.out.write(data)
 }
 
-// next_entry reads the next header; None at the end of the archive.
-fn next_entry(f: os.File) -> Result[Option[Entry], TarError] {
-    let h = read_full(f, block)?
-    if h.len() == 0 { return Ok(None) }
-    if h.len() < block { return Err(TarError.Bad(msg: "truncated header")) }
-    return parse_header(h)
-}
-
-// contents reads a member's bytes and skips its padding.
-fn contents(f: os.File, e: Entry) -> Result[string, TarError] {
-    let data = read_full(f, padded(e.size))?
-    if data.len() < padded(e.size) { return Err(TarError.Bad(msg: f"truncated contents of {e.name}")) }
-    return Ok(data[..e.size].copy())
-}
-
-// add writes one member. The path is described with lstat: a symbolic
-// link is archived as the link it is, whatever it points to.
-fn add(out: os.File, p: string) -> Result[(), TarError] {
-    let info = os.lstat(p)?
-    var name = strings.trim_left(path.clean(p), "/")
-    if !info.is_dir && !info.is_file && !info.is_link { return Err(TarError.Bad(msg: f"{p}: not a file, a directory or a symbolic link")) }
-    if info.is_dir { name = name + "/" }
-    let mtime = info.modified / 1_000_000_000
-    if info.is_link {
-        // The mode of a link means nothing and differs between systems.
-        out.write(header(Entry{ name: name, mode: 0o777, size: 0, mtime: mtime, kind: '2', target: os.read_link(p)? })?)?
-        return Ok(())
-    }
-    if info.is_dir {
-        out.write(header(Entry{ name: name, mode: info.mode & 0o7777, size: 0, mtime: mtime, kind: '5', target: "" })?)?
-        return Ok(())
-    }
-    let data = os.read_file(p)?
-    out.write(header(Entry{ name: name, mode: info.mode & 0o7777, size: data.len(), mtime: mtime, kind: '0', target: "" })?)?
-    out.write(data)?
-    out.write(strings.repeat("\0", padded(data.len()) - data.len()))?
-    return Ok(())
-}
-
-fn create(archive: string, paths: List[string]) -> Result[(), TarError] {
-    let out = os.create(archive)?
-    defer out.close()
+// pack writes the archive of paths to out and ends it.
+fn pack[W: io.Writer](out: own ref mut W, paths: List[string]) -> Result[(), TarError] {
+    var w = tar.writer(Sink[W]{ out: out })
+    // Each file's own time; the owner is whoever extracts.
+    var o = tar.create_options()
+    o.mtime = None
     for p in paths {
-        add(out, p)?
-        // A link to a directory is one member, not a tree.
-        if os.is_dir(p) && !os.is_link(p) {
-            for q in os.walk(p)? { add(out, q)? }
-        }
+        let member = strings.trim_left(path.clean(p), "/")
+        discard w.add_tree(p, member, o)?
     }
-    out.write(strings.repeat("\0", 2 * block))?
+    w.close()?
     return Ok(())
 }
 
-fn list(archive: string) -> Result[List[string], TarError] {
-    let f = os.open(archive)?
-    defer f.close()
+fn create(name: string, paths: List[string]) -> Result[(), TarError] {
+    let f = os.create(name)?
+    if strings.ends_with(name, ".gz") || strings.ends_with(name, ".tgz") {
+        let gz = ref mut gzip.writer(f, 6)
+        pack(gz.copy(), paths)?
+        gz.close()?
+    } else if strings.ends_with(name, ".zst") {
+        let zst = ref mut zstd.writer(f, 3)
+        pack(zst.copy(), paths)?
+        zst.close()?
+    } else {
+        pack(ref mut f, paths)?
+    }
+    return Ok(())
+}
+
+fn list(name: string) -> Result[List[string], TarError] {
+    var r = open_archive(name)?
     var lines = List[string]()
-    while let Some(e) = next_entry(f)? {
-        discard contents(f, e)?
-        if e.kind == '2' {
-            lines.push(f"{e.mode:04o} {e.size:8} {e.name} -> {e.target}")
+    while let Some(h) = r.next()? {
+        if h.kind == tar.Kind.Symlink {
+            lines.push(f"{h.mode:04o} {h.size:8} {h.name} -> {h.link}")
         } else {
-            lines.push(f"{e.mode:04o} {e.size:8} {e.name}")
+            lines.push(f"{h.mode:04o} {h.size:8} {h.name}")
         }
     }
     return Ok(lines)
 }
 
-// safe is whether a member name stays under the directory it is
-// extracted into.
-fn safe(name: string) -> bool {
-    if name.len() == 0 || path.is_abs(name) { return false }
-    for part in strings.split(name, "/") {
-        if part == ".." { return false }
-    }
-    return true
-}
-
-fn set_mode(p: string, mode: int) -> Result[(), TarError] {
-    let c = ffi.to_cstring(p)
-    var rc = ffi.c_int(0)
-    unsafe { rc = chmod(c.ptr(), ffi.c_uint(mode & 0o7777)) }
-    if rc != ffi.c_int(0) { return Err(TarError.Bad(msg: f"cannot set the mode of {p}")) }
-    return Ok(())
-}
-
-// through_link is the first symbolic link on the way from dir to the
-// member name, the member's own place excluded: the link an earlier
-// member planted for this one to be written through. What a link
-// points to is not examined: a path through any link is refused,
-// since deciding where a chain of links ends is the mistake to avoid.
-fn through_link(dir: string, name: string) -> Option[string] {
-    let parts = strings.split(strings.trim_right(name, "/"), "/")
-    var at = dir.copy()
-    var seen = ""
-    for i in 0..parts.len() {
-        if i + 1 == parts.len() { break }
-        let part = parts.get(i) or break
-        if part.len() == 0 || part == "." { continue }
-        at = path.join(at, part)
-        seen = if seen.len() == 0 { part.copy() } else { seen + "/" + part }
-        if os.is_link(at) { return Some(seen) }
-    }
-    return None
-}
-
-// extract returns how many members it wrote. Directory modes and times
-// are set last, so that a read-only directory can still be filled and
-// filling it does not move its time.
-fn extract(archive: string, dir: string) -> Result[int, TarError] {
-    let f = os.open(archive)?
-    defer f.close()
-    var dirs = List[(string, int, int)]()
-    var count = 0
-    while let Some(e) = next_entry(f)? {
-        if !safe(e.name) { return Err(TarError.Bad(msg: f"refusing unsafe name {e.name}")) }
-        if let Some(l) = through_link(dir, e.name) {
-            return Err(TarError.Bad(msg: f"refusing to write {e.name} through the symbolic link {l}"))
-        }
-        let data = contents(f, e)?
-        let dest = path.join(dir, strings.trim_right(e.name, "/"))
-        let when = e.mtime * 1_000_000_000
-        match e.kind {
-            '5' => {
-                // An existing link here would have its target chmod'ed.
-                if os.is_link(dest) { return Err(TarError.Bad(msg: f"refusing to use the symbolic link {e.name} as a directory")) }
-                os.mkdir_all(dest)?
-                dirs.push((dest, e.mode, when))
-            }
-            '0' => {
-                os.mkdir_all(path.dir(dest))?
-                // A link in the member's own place is replaced, not
-                // written through.
-                if os.is_link(dest) { os.remove(dest)? }
-                os.write_file(dest, data)?
-                set_mode(dest, e.mode)?
-                os.set_modified(dest, when)?
-            }
-            '2' => {
-                os.mkdir_all(path.dir(dest))?
-                if os.is_link(dest) { os.remove(dest)? }
-                os.symlink(e.target, dest)?
-                // Not every system can set the time of a link itself.
-                discard os.set_modified(dest, when)
-            }
-            _   => return Err(TarError.Bad(msg: f"{e.name}: unsupported member type"))
-        }
-        count += 1
-    }
-    while let Some((d, mode, when)) = dirs.pop() {
-        set_mode(d, mode)?
-        os.set_modified(d, when)?
-    }
-    return Ok(count)
+// extract writes the archive under dir, as the files' modes say and
+// no further: the umask is not applied on top.
+fn extract(name: string, dir: string) -> Result[tar.Report, TarError] {
+    var r = open_archive(name)?
+    var o = tar.options()
+    o.umask = 0
+    return Ok(tar.extract(&r, dir, o)?)
 }
 
 // same_tree compares two directories: names, kinds, modes, contents,
-// modification times to the second (what the format keeps), and where
-// links point. A link's own mode and time are not compared: systems
-// differ on whether a link has them.
+// modification times to the second, and where links point. A link's
+// own mode and time are not compared: systems differ on whether a link
+// has them.
 fn same_tree(a: string, b: string) -> Result[bool, TarError] {
     let left = os.walk(a)?
     let right = os.walk(b)?
@@ -342,21 +167,37 @@ fn same_tree(a: string, b: string) -> Result[bool, TarError] {
     return Ok(true)
 }
 
-fn verdict(r: Result[int, TarError]) -> string {
+// verdict says what an extraction did: how many members it wrote and,
+// when it refused any, the first and why.
+fn verdict(r: Result[tar.Report, TarError]) -> string {
     return match r {
-        Ok(n)  => f"extracted {n} members"
-        Err(e) => f"rejected: {e.message()}"
+        Ok(rep) => {
+            match rep.failed.first() {
+                Some(f) => f"extracted {rep.entries} members, refused {rep.failed.len()}: {f.name}: {f.why}"
+                None    => f"extracted {rep.entries} members"
+            }
+        }
+        Err(e)  => f"rejected: {e.message()}"
     }
 }
 
-// member is one member as it sits in an archive: header, contents,
-// padding.
-fn member(e: Entry, body: string) -> Result[string, TarError] {
-    var sb = strbuf()
-    sb.push(header(e)?)
-    sb.push(body)
-    sb.push(strings.repeat("\0", padded(body.len()) - body.len()))
-    return Ok(sb.into_string())
+// hostile writes an archive of members given as (kind, name, link
+// target): 'f' a file, 'd' a directory of mode 000, 'l' a link.
+fn hostile(name: string, members: [](u8, string, string)) -> Result[(), TarError] {
+    var w = tar.writer(os.create(name)?)
+    for (kind, member, target) in members {
+        if kind == 'l' {
+            w.write_header(tar.symlink(member, target))?
+        } else if kind == 'd' {
+            var h = tar.dir(member)
+            h.mode = 0
+            w.write_header(h)?
+        } else {
+            w.add(tar.file(member, 0), "gotcha\n")?
+        }
+    }
+    w.close()?
+    return Ok(())
 }
 
 fn selftest() -> Result[(), TarError] {
@@ -384,57 +225,66 @@ fn selftest() -> Result[(), TarError] {
     // comparison below can tell a restored time from a fresh one.
     var tick = 1_700_000_000
     for p in os.walk("src")? {
-        if !os.is_link(p) { set_mode(p, if os.is_dir(p) { 0o755 } else { 0o644 })? }
+        if !os.is_link(p) { os.chmod(p, if os.is_dir(p) { 0o755 } else { 0o644 })? }
         tick += 3600
         discard os.set_modified(p, tick * 1_000_000_000)
     }
-    set_mode("src/sub/run.sh", 0o750)?
-    set_mode("src/empty", 0o600)?
+    os.chmod("src/sub/run.sh", 0o750)?
+    os.chmod("src/empty", 0o600)?
+    discard os.set_modified("src", 1_700_000_000 * 1_000_000_000)
 
     var roots = List[string]()
     roots.push("src")
     create("a.tar", roots)?
-    let archive = os.read_file("a.tar")?
-    print(f"archive: {archive.len()} bytes, {archive.len() / block} blocks")
+    let plain = os.read_file("a.tar")?
+    print(f"archive: {plain.len()} bytes, {plain.len() / 512} blocks")
     for line in list("a.tar")? { print(line) }
     print(verdict(extract("a.tar", "out")))
     print(f"extracted tree matches: {same_tree("src", "out/src")?}")
     print(f"a time restored: {os.stat("out/src/hello.txt")?.modified == os.stat("src/hello.txt")?.modified}, to 2023: {os.stat("out/src/sub")?.modified / 1_000_000_000 / 86400 == 19676}")
     print(f"a link restored: greeting -> {os.read_link("out/src/greeting")?}, {os.read_file("out/src/greeting")?.len()} bytes through it")
 
+    // Compressed, by the name on writing and by the first bytes on
+    // reading: the last archive is gzip under a name that says nothing.
+    for name in ["a.tar.gz", "a.tgz", "a.tar.zst"] {
+        create(name, roots)?
+        let packed = os.read_file(name)?
+        let dest = "out-" + name
+        let got = verdict(extract(name, dest))
+        print(f"{name}: {archive.detect(packed).name()}, smaller: {packed.len() < plain.len()}, {got}, tree matches: {same_tree("src", dest + "/src")?}")
+    }
+    os.write_file("renamed.bin", os.read_file("a.tar.gz")?)?
+    print(f"renamed.bin: {list("renamed.bin")?.len()} members listed")
+
     // One flipped bit in the second header.
     var bad = strbuf()
-    bad.push(archive[..block + 2])
-    bad.push_byte(archive[block + 2] ^ 0x01)
-    bad.push(archive[block + 3..])
+    bad.push(plain[..512 + 2])
+    bad.push_byte(plain[512 + 2] ^ 0x01)
+    bad.push(plain[512 + 3..])
     os.write_file("flipped.tar", bad.into_string())?
     print(f"flipped bit: {verdict(extract("flipped.tar", "out2"))}")
-    os.write_file("short.tar", archive[..archive.len() - 2 * block - 100])?
+    os.write_file("short.tar", plain[..plain.len() - 2 * 512 - 100])?
     print(f"cut short: {verdict(extract("short.tar", "out3"))}")
     os.write_file("text.tar", strings.repeat("this is not an archive\n", 40))?
     print(f"not an archive: {verdict(extract("text.tar", "out4"))}")
+    let zst = os.read_file("a.tar.zst")?
+    os.write_file("short.tar.zst", zst[..zst.len() / 2])?
+    print(f"a compressed archive cut short: {verdict(extract("short.tar.zst", "out5"))}")
 
     // Archives whose names try to leave the directory.
     for name in ["../escaped", "/tmp/aljuna-tar-absolute", "ok/../../escaped"] {
-        let body = "gotcha\n"
-        var evil = strbuf()
-        evil.push(header(Entry{ name: name.copy(), mode: 0o644, size: body.len(), mtime: 0, kind: '0', target: "" })?)
-        evil.push(body)
-        evil.push(strings.repeat("\0", padded(body.len()) - body.len() + 2 * block))
-        os.write_file("evil.tar", evil.into_string())?
+        hostile("evil.tar", [('f', name.copy(), "")])?
         print(f"{name}: {verdict(extract("evil.tar", "jail"))}")
     }
     // Archives that plant a link and then write through it: to a
     // directory beside the jail, to an absolute path, and one level down.
     os.mkdir_all("beside")?
     for target in ["../beside", "/tmp", "../../beside"] {
-        let body = "gotcha\n"
         let planted = if target == "../../beside" { "ok/door" } else { "door" }
-        var evil = strbuf()
-        evil.push(member(Entry{ name: planted.copy(), mode: 0o777, size: 0, mtime: 0, kind: '2', target: target.copy() }, "")?)
-        evil.push(member(Entry{ name: planted + "/aljuna-tar-through", mode: 0o644, size: body.len(), mtime: 0, kind: '0', target: "" }, body)?)
-        evil.push(strings.repeat("\0", 2 * block))
-        os.write_file("evil.tar", evil.into_string())?
+        hostile("evil.tar", [
+            ('l', planted.copy(), target.copy()),
+            ('f', planted + "/aljuna-tar-through", ""),
+        ])?
         os.remove_all("jail")?
         print(f"{planted} -> {target}: {verdict(extract("evil.tar", "jail"))}")
     }
@@ -442,18 +292,10 @@ fn selftest() -> Result[(), TarError] {
     // on the link's target, then a file of the same name, which takes
     // the link's place instead of being written where it points.
     os.write_file("beside/victim", "intact\n")?
-    var twice = strbuf()
-    twice.push(member(Entry{ name: "door", mode: 0o777, size: 0, mtime: 0, kind: '2', target: "../beside" }, "")?)
-    twice.push(member(Entry{ name: "door/", mode: 0o000, size: 0, mtime: 0, kind: '5', target: "" }, "")?)
-    twice.push(strings.repeat("\0", 2 * block))
-    os.write_file("evil.tar", twice.into_string())?
+    hostile("evil.tar", [('l', "door", "../beside"), ('d', "door/", "")])?
     os.remove_all("jail")?
     print(f"door -> ../beside, then door/: {verdict(extract("evil.tar", "jail"))}")
-    var swap = strbuf()
-    swap.push(member(Entry{ name: "door", mode: 0o777, size: 0, mtime: 0, kind: '2', target: "../beside/victim" }, "")?)
-    swap.push(member(Entry{ name: "door", mode: 0o644, size: 9, mtime: 0, kind: '0', target: "" }, "replaced\n")?)
-    swap.push(strings.repeat("\0", 2 * block))
-    os.write_file("evil.tar", swap.into_string())?
+    hostile("evil.tar", [('l', "door", "../beside/victim"), ('f', "door", "")])?
     os.remove_all("jail")?
     print(f"door -> ../beside/victim, then door: {verdict(extract("evil.tar", "jail"))}; door is a file: {os.is_file("jail/door") && !os.is_link("jail/door")}; victim {strings.trim_space(os.read_file("beside/victim")?)}")
     let beside_mode = os.stat("beside")?.mode & 0o777
@@ -475,7 +317,9 @@ fn main() -> Result[(), Error] {
     } else if cmd == "t" && args.len() == 3 {
         for line in list(args.get(2) or "")? { print(line) }
     } else if cmd == "x" && args.len() == 4 {
-        discard extract(args.get(2) or "", args.get(3) or "")?
+        let rep = extract(args.get(2) or "", args.get(3) or "")?
+        for f in rep.failed { eprint(f"tar: {f.name}: {f.why}") }
+        if rep.failed.len() > 0 { os.exit(1) }
     } else {
         eprint("usage: tar c ARCHIVE PATH... | tar t ARCHIVE | tar x ARCHIVE DIR | tar selftest")
         os.exit(2)
