@@ -26,7 +26,7 @@ pub fn sign(x: int) -> int {
 pub fn grade(n: int) -> string {
     if n > 90 {  // cov: +1
         return "a"  // cov: -1
-    } else if n > 50 {
+    } else if n > 50 {  // cov: +1
         return "b"  // cov: +1
     }
     return "c"  // cov: -1

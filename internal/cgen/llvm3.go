@@ -579,6 +579,7 @@ func (l *llGen) ifLetValue(s *ast.IfStmt, rt types.Type, res string) {
 		l.blockValue(el, rt, res)
 	case *ast.IfStmt:
 		l.pushScope()
+		l.coverStmt(el)
 		l.ifValue(el, rt, res)
 		if l.fn.term {
 			l.fn.scopes = l.fn.scopes[:len(l.fn.scopes)-1]

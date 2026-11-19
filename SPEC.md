@@ -2272,6 +2272,9 @@ signatures and C-layout types at the boundary.
   what follows it starts another, and what it holds are blocks
   themselves: a branch, a loop body, a match arm, a select case, a
   closure body, a deferred statement, the block or the jump of an `or`.
+  The condition of an `else if` is a block of one statement, from its
+  `if` to its body, as Go counts it: its count is how often the
+  condition before it was false.
   A counter belongs to a place in the source, so the instances of a
   generic function share one set, and a generic function nothing
   instantiates is listed as not run. Code in `_test.aj` files is not
@@ -2295,10 +2298,22 @@ signatures and C-layout types at the boundary.
   directory `$ALJUNA_COVERDIR`; `aljuna test` gives each test one and
   merges them, and `-coverprofile=FILE` keeps the result. `aljuna
   build -cover` makes any program write one the same way.
-  `aljuna cover -func=FILE` prints the share of each function and the
-  total, and `aljuna cover -html=FILE -o OUT.html` writes one static
-  page of the sources with what ran and what did not marked; FILE may
-  be a directory of profiles. Without `-cover` the generated C is byte
+  `aljuna cover -func=FILE` prints the share of each function, of each
+  package after its functions, and the total, and `aljuna cover
+  -html=FILE -o OUT.html` writes one static page of the sources with
+  what ran and what did not marked; for a count profile what ran is
+  shaded by how often, in ten steps of the logarithm up to the busiest
+  block, and says its count when pointed at. FILE may be a directory
+  of profiles, and the sources are looked for from the root of the
+  module the command is run in, at any depth. `aljuna test DIR/...`
+  (`...` for the current directory) tests every package below DIR,
+  each directory with a `.aj` file but for `testdata`, `vendor` and
+  names that start with a dot or an underscore: every package is built
+  and run by a process of its own, `-p N` at a time (the number of
+  processors by default), and reported on one line in the order of the
+  directories, with its output when it failed; with `-cover` the last
+  line has the coverage of the profiles merged, which `-coverprofile`
+  keeps. Without `-cover` the generated C is byte
   for byte what it was, and the objects of a coverage build have cache
   keys of their own. `-cover` composes with `-g`. The LLVM backend
   counts the same blocks: they are found from the syntax tree, the

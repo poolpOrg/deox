@@ -209,7 +209,7 @@ func TestReports(t *testing.T) {
 	if err := WriteFuncs(&report, p, src); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.Join(strings.Fields(report.String()), " "), "h.aj:2: tag 66.7% h.aj:7: (package level) 0.0% total: (statements) 50.0%"; got != want {
+	if got, want := strings.Join(strings.Fields(report.String()), " "), "h.aj:2: tag 66.7% h.aj:7: (package level) 0.0% .: (package) 50.0% total: (statements) 50.0%"; got != want {
 		t.Errorf("the function report reads\n%s\nwant\n%s", got, want)
 	}
 
@@ -247,6 +247,92 @@ func TestReports(t *testing.T) {
 		if err := WriteHTML(io.Discard, mustParse(t, stale), src); err == nil {
 			t.Errorf("no error for the stale profile %q", stale)
 		}
+	}
+}
+
+// TestPackageLines checks that the function report gives each package
+// its own figure after its functions, and the profile's after them all.
+func TestPackageLines(t *testing.T) {
+	src := func(name string) ([]byte, error) {
+		return []byte("fn one() -> int {\n    return 1\n}\n\nfn two() -> int {\n    return 2\n}\n"), nil
+	}
+	p := mustParse(t, "mode: set\na/x.aj:2.5,2.13 1 1\na/x.aj:6.5,6.13 1 0\na/y.aj:2.5,2.13 1 1\nb/c/z.aj:2.5,2.13 1 0\nb/c/z.aj:6.5,6.13 1 0\n/std/hex/hex.aj:2.5,2.13 3 1\n")
+	var report strings.Builder
+	if err := WriteFuncs(&report, p, src); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(report.String()), "\n") {
+		lines = append(lines, strings.Join(strings.Fields(l), " "))
+	}
+	// A profile is kept in the order of its files' names.
+	want := []string{
+		"/std/hex/hex.aj:1: one 100.0%",
+		"/std/hex: (package) 100.0%",
+		"a/x.aj:1: one 100.0%",
+		"a/x.aj:5: two 0.0%",
+		"a/y.aj:1: one 100.0%",
+		"a: (package) 66.7%",
+		"b/c/z.aj:1: one 0.0%",
+		"b/c/z.aj:5: two 0.0%",
+		"b/c: (package) 0.0%",
+		"total: (statements) 62.5%",
+	}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Errorf("the function report reads\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	names, covered, total := p.Packages()
+	if strings.Join(names, " ") != "/std/hex a b/c" || covered["a"] != 2 || total["a"] != 3 || covered["b/c"] != 0 || total["/std/hex"] != 3 {
+		t.Errorf("Packages: %v %v %v", names, covered, total)
+	}
+}
+
+// TestCountPage checks the page of a count profile: a block that ran is
+// shaded by how often, on a logarithmic scale up to the busiest block,
+// and says its count; a set profile has one shade, as before.
+func TestCountPage(t *testing.T) {
+	for _, c := range []struct {
+		count, most uint64
+		want        int
+	}{{0, 100, 0}, {1, 100, 1}, {100, 100, 10}, {10, 100, 5}, {99, 100, 9}, {1, 1, 10}, {5, 0, 10}, {1000000, 1000000000000, 5}} {
+		if got := heat(c.count, c.most); got != c.want {
+			t.Errorf("heat(%d, %d) = %d, want %d", c.count, c.most, got, c.want)
+		}
+	}
+	src := func(name string) ([]byte, error) {
+		return []byte("fn f() {\n    a()\n    b()\n    c()\n    d()\n}\n"), nil
+	}
+	var page strings.Builder
+	if err := WriteHTML(&page, mustParse(t, "mode: count\nf.aj:2.5,2.8 1 1\nf.aj:3.5,3.8 1 1000\nf.aj:4.5,4.8 1 0\nf.aj:5.5,5.8 1 31\n"), src); err != nil {
+		t.Fatal(err)
+	}
+	html := page.String()
+	for _, want := range []string{
+		`<span class="hit h1" title="ran 1 time">a()</span>`,
+		`<span class="hit h10" title="ran 1000 times">b()</span>`,
+		`<span class="miss">c()</span>`,
+		`<span class="hit h5" title="ran 31 times">d()</span>`,
+		`<span class="hit h10">1000 times</span>`, // the key
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("the count page lacks %s\n%s", want, html)
+		}
+	}
+	dec := xml.NewDecoder(strings.NewReader(html))
+	dec.Strict = true
+	for {
+		if _, err := dec.Token(); err == io.EOF {
+			break
+		} else if err != nil {
+			t.Fatalf("the count page is not well-formed: %v\n%s", err, html)
+		}
+	}
+	page.Reset()
+	if err := WriteHTML(&page, mustParse(t, "mode: set\nf.aj:2.5,2.8 1 1\n"), src); err != nil {
+		t.Fatal(err)
+	}
+	if html := page.String(); !strings.Contains(html, `<span class="hit">a()</span>`) || strings.Contains(html, `class="hit h`) || strings.Contains(html, "title=") {
+		t.Errorf("the page of a set profile is shaded by count:\n%s", html)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -122,16 +123,50 @@ func Funcs(p *Profile, src Source) ([]FuncCoverage, error) {
 	return out, nil
 }
 
-// WriteFuncs prints a line per function and a total, as `go tool cover
-// -func` does.
+// PackageOf is the package a file of a profile belongs to: its
+// directory, as the profile names it.
+func PackageOf(file string) string {
+	if i := strings.LastIndexByte(file, '/'); i >= 0 {
+		return file[:i]
+	}
+	return "."
+}
+
+// Packages gives the statements of each package of the profile, covered
+// and in all, in the profile's order.
+func (p *Profile) Packages() (names []string, covered, total map[string]int) {
+	covered, total = map[string]int{}, map[string]int{}
+	for _, b := range p.Blocks {
+		pkg := PackageOf(b.File)
+		if _, ok := total[pkg]; !ok {
+			names = append(names, pkg)
+		}
+		total[pkg] += b.Stmts
+		if b.Count > 0 {
+			covered[pkg] += b.Stmts
+		}
+	}
+	return names, covered, total
+}
+
+// WriteFuncs prints a line per function, as `go tool cover -func` does,
+// a line per package after its functions, and a total.
 func WriteFuncs(w io.Writer, p *Profile, src Source) error {
 	funcs, err := Funcs(p, src)
 	if err != nil {
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 1, 8, 1, '\t', 0)
-	for _, f := range funcs {
+	// The functions come file by file, so a package's are together:
+	// after the last of each, the package's own figure.
+	pkgCovered, pkgTotal := 0, 0
+	for i, f := range funcs {
 		fmt.Fprintf(tw, "%s:%d:\t%s\t%.1f%%\n", f.File, f.Line, f.Name, Percent(f.Covered, f.Total))
+		pkgCovered, pkgTotal = pkgCovered+f.Covered, pkgTotal+f.Total
+		if pkg := PackageOf(f.File); i+1 == len(funcs) || PackageOf(funcs[i+1].File) != pkg {
+			fmt.Fprintf(tw, "%s:\t(package)\t%.1f%%\n", pkg, Percent(pkgCovered, pkgTotal))
+			pkgCovered, pkgTotal = 0, 0
+		}
 	}
 	covered, total := p.Statements()
 	fmt.Fprintf(tw, "total:\t(statements)\t%.1f%%\n", Percent(covered, total))
@@ -161,7 +196,36 @@ pre { font: 0.85rem/1.45 ui-monospace, monospace; overflow-x: auto; tab-size: 4;
 .hit { color: var(--hit); background: var(--hitbg); }
 .miss { color: var(--miss); background: var(--missbg); }
 .key span { padding: 0 0.4rem; }
+.h1 { background: color-mix(in srgb, var(--hitbg) 35%, var(--bg)); }
+.h2 { background: color-mix(in srgb, var(--hitbg) 45%, var(--bg)); }
+.h3 { background: color-mix(in srgb, var(--hitbg) 55%, var(--bg)); }
+.h4 { background: color-mix(in srgb, var(--hitbg) 65%, var(--bg)); }
+.h5 { background: color-mix(in srgb, var(--hitbg) 75%, var(--bg)); }
+.h6 { background: color-mix(in srgb, var(--hitbg) 85%, var(--bg)); }
+.h7 { background: var(--hitbg); }
+.h8 { background: color-mix(in srgb, var(--hit) 22%, var(--hitbg)); }
+.h9 { background: color-mix(in srgb, var(--hit) 38%, var(--hitbg)); }
+.h10 { background: color-mix(in srgb, var(--hit) 55%, var(--hitbg)); color: var(--fg); }
 `
+
+// heatLevels is the number of shades a count mode page tells blocks
+// that ran apart by.
+const heatLevels = 10
+
+// heat is the shade, 1 to heatLevels, of a block that ran count times
+// in a profile whose busiest block ran max times: by the logarithm, as
+// counts in a program span orders of magnitude, so that a loop body
+// does not make everything else look alike.
+func heat(count, most uint64) int {
+	if count == 0 {
+		return 0
+	}
+	if most <= 1 || count >= most {
+		return heatLevels
+	}
+	level := 1 + int(math.Log(float64(count))/math.Log(float64(most))*float64(heatLevels-1))
+	return min(max(level, 1), heatLevels)
+}
 
 // esc escapes text for the page and replaces what no XML document may
 // contain: control characters and bytes that are not UTF-8.
@@ -183,7 +247,30 @@ func WriteHTML(w io.Writer, p *Profile, src Source) error {
 	covered, total := p.Statements()
 	fmt.Fprintf(bw, "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"/>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>\n<title>Coverage</title>\n<style>%s</style>\n</head>\n<body>\n", pageStyle)
 	fmt.Fprintf(bw, "<h1>Coverage: %.1f%% of statements</h1>\n", Percent(covered, total))
-	bw.WriteString("<p class=\"key\"><span class=\"hit\">ran</span> <span class=\"miss\">did not run</span> the rest is not counted</p>\n<table>\n")
+	// In count mode a block that ran is shaded by how often, and says
+	// how often when pointed at.
+	var most uint64
+	if p.Mode == "count" {
+		for _, b := range p.Blocks {
+			most = max(most, b.Count)
+		}
+	}
+	if most > 0 {
+		bw.WriteString("<p class=\"key\"><span class=\"miss\">did not run</span> ran:")
+		for level := 1; level <= heatLevels; level++ {
+			label := "&#160;"
+			switch level {
+			case 1:
+				label = "once"
+			case heatLevels:
+				label = fmt.Sprintf("%d times", most)
+			}
+			fmt.Fprintf(bw, " <span class=\"hit h%d\">%s</span>", level, label)
+		}
+		bw.WriteString(" the rest is not counted</p>\n<table>\n")
+	} else {
+		bw.WriteString("<p class=\"key\"><span class=\"hit\">ran</span> <span class=\"miss\">did not run</span> the rest is not counted</p>\n<table>\n")
+	}
 	for i, name := range names {
 		c, t := (&Profile{Blocks: blocks[name]}).Statements()
 		fmt.Fprintf(bw, "<tr><td><a href=\"#file%d\">%s</a></td><td class=\"n\">%.1f%%</td><td class=\"n\">%d of %d</td></tr>\n", i, esc(name), Percent(c, t), c, t)
@@ -195,7 +282,7 @@ func WriteHTML(w io.Writer, p *Profile, src Source) error {
 			return err
 		}
 		fmt.Fprintf(bw, "<h2 id=\"file%d\">%s</h2>\n<pre>", i, esc(name))
-		if err := writeSource(bw, name, text, blocks[name]); err != nil {
+		if err := writeSource(bw, name, text, blocks[name], most); err != nil {
 			return err
 		}
 		bw.WriteString("</pre>\n")
@@ -208,8 +295,9 @@ func WriteHTML(w io.Writer, p *Profile, src Source) error {
 }
 
 // writeSource prints a file line by line, each stretch of a line in the
-// class of the block it belongs to.
-func writeSource(bw *bufio.Writer, name string, text []byte, blocks []Block) error {
+// class of the block it belongs to. most is the count of the profile's
+// busiest block in count mode, 0 otherwise.
+func writeSource(bw *bufio.Writer, name string, text []byte, blocks []Block, most uint64) error {
 	lines := []int{0}
 	for i, c := range text {
 		if c == '\n' {
@@ -225,8 +313,10 @@ func writeSource(bw *bufio.Writer, name string, text []byte, blocks []Block) err
 	}
 	// 0 for what is not counted, 1 for a block that did not run, 2 for
 	// one that did. Blocks do not overlap; were two to, the later wins.
+	// which is the block of each byte, for its count.
 	class := make([]byte, len(text))
-	for _, b := range blocks {
+	which := make([]int32, len(text))
+	for bi, b := range blocks {
 		from, ok1 := offset(b.StartLine, b.StartCol)
 		to, ok2 := offset(b.EndLine, b.EndCol)
 		if !ok1 || !ok2 || to < from {
@@ -239,6 +329,7 @@ func writeSource(bw *bufio.Writer, name string, text []byte, blocks []Block) err
 		}
 		for i := from; i < to; i++ {
 			class[i] = c
+			which[i] = int32(bi)
 		}
 	}
 	width := len(fmt.Sprint(len(lines)))
@@ -253,14 +344,17 @@ func writeSource(bw *bufio.Writer, name string, text []byte, blocks []Block) err
 		fmt.Fprintf(bw, "<span class=\"ln\">%*d  </span>", width, n+1)
 		for i := start; i < end; {
 			j := i
-			for j < end && class[j] == class[i] {
+			for j < end && class[j] == class[i] && (class[i] == 0 || which[j] == which[i]) {
 				j++
 			}
 			seg := esc(string(text[i:j]))
-			switch class[i] {
-			case 1:
+			switch {
+			case class[i] == 1:
 				fmt.Fprintf(bw, "<span class=\"miss\">%s</span>", seg)
-			case 2:
+			case class[i] == 2 && most > 0:
+				n := blocks[which[i]].Count
+				fmt.Fprintf(bw, "<span class=\"hit h%d\" title=\"ran %d time%s\">%s</span>", heat(n, most), n, plural(n), seg)
+			case class[i] == 2:
 				fmt.Fprintf(bw, "<span class=\"hit\">%s</span>", seg)
 			default:
 				bw.WriteString(seg)
@@ -270,4 +364,11 @@ func writeSource(bw *bufio.Writer, name string, text []byte, blocks []Block) err
 		bw.WriteByte('\n')
 	}
 	return nil
+}
+
+func plural(n uint64) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }

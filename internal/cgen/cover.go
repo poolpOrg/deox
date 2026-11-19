@@ -18,7 +18,8 @@ import (
 // is Go's: a block is a run of statements entered only at its top, so a
 // statement that may leave or that holds code of its own (an if, a loop,
 // a match, a closure, a ?, an `or return`) ends its block, and what it
-// holds are blocks themselves. Blocks are found once, from the syntax
+// holds are blocks themselves. The condition of an else-if is one too.
+// Blocks are found once, from the syntax
 // tree and the tokens of each file, and keyed by syntax node: every
 // instance of a generic function, and every copy of a deferred statement,
 // writes the one counter of its source. The generator asks at each
@@ -280,6 +281,20 @@ func (cf *coverFile) walkNode(n any) bool {
 			end = token.Pos{}
 		}
 		cf.list(x.Stmts, end)
+	case *ast.IfStmt:
+		if x.Let != nil {
+			cf.walk(reflect.ValueOf(x.Let))
+		}
+		cf.walk(reflect.ValueOf(x.Cond))
+		cf.walkNode(x.Then)
+		// An else-if is the one statement of its else: a block of its
+		// own, from its `if` to its body, as Go counts it. Its counter
+		// says how often the first condition was false.
+		if elif, ok := x.Else.(*ast.IfStmt); ok {
+			cf.list([]ast.Stmt{elif}, token.Pos{})
+		} else if x.Else != nil {
+			cf.walk(reflect.ValueOf(x.Else))
+		}
 	case *ast.MatchExpr:
 		cf.walk(reflect.ValueOf(x.Subject))
 		for _, arm := range x.Arms {

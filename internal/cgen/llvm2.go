@@ -2251,6 +2251,7 @@ func (l *llGen) ifValue(s *ast.IfStmt, rt types.Type, res string) {
 	case *ast.Block:
 		l.blockValue(el, rt, res)
 	case *ast.IfStmt:
+		l.coverStmt(el)
 		l.ifValue(el, rt, res)
 	}
 	if !l.fn.term {

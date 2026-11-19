@@ -175,6 +175,7 @@ go build -o aljuna ./cmd/aljuna
 ./aljuna test std/strings                                            # a package's @test functions
 ./aljuna test -bench std/sha256                                      # its tests, then its @bench functions
 ./aljuna test -cover -coverprofile=cover.out std/json                # and the share of its statements they ran
+./aljuna test -cover std/...                                         # every package below a directory, a line each
 ./aljuna cover -func=cover.out                                       # per function; -html=cover.out -o cover.html for a page
 ./aljuna fmt std examples                                            # rewrite in the canonical style; -l lists
 ./aljuna doc strings.split                                           # a declaration's documentation; doc strings for the package
@@ -197,7 +198,7 @@ aljuna emit PATH                   print the generated C
 aljuna build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
                                    check, emit and build take -target OS/ARCH to work for another platform
 aljuna run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
-aljuna test DIR                    build the test binary of the package at DIR and run its @test functions
+aljuna test DIR                    build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR
                                    -cover reports the share of the package's statements the tests ran,
                                    -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
 aljuna cover -func=FILE            print the coverage of each function in a profile, and the total

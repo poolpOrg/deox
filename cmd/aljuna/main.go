@@ -9,7 +9,7 @@
 //	aljuna build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
 //	                                   check, emit and build take -target OS/ARCH to work for another platform
 //	aljuna run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
-//	aljuna test DIR                    build the test binary of the package at DIR and run its @test functions
+//	aljuna test DIR                    build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR
 //	                                   -cover reports the share of the package's statements the tests ran,
 //	                                   -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
 //	aljuna cover -func=FILE            print the coverage of each function in a profile, and the total
@@ -50,6 +50,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	aljunalang "github.com/poolpOrg/aljunalang"
@@ -736,9 +737,16 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown backend %q; use c or llvm\n", backend)
 		os.Exit(2)
 	}
-	verbose, bench := false, false
+	verbose, bench, jobs := false, false, 0
 	for cmd == "test" && len(rest) >= 2 {
-		if rest[0] == "-v" {
+		if v, n, ok := flagValue(rest, "-p"); ok {
+			// How many packages of a tree are tested at once.
+			if jobs, err = strconv.Atoi(v); err != nil || jobs < 1 {
+				fmt.Fprintf(os.Stderr, "-p takes the number of packages to test at once, 1 or more; got %q\n", v)
+				os.Exit(2)
+			}
+			rest = rest[n:]
+		} else if rest[0] == "-v" {
 			verbose = true
 			rest = rest[1:]
 		} else if rest[0] == "-bench" {
@@ -783,6 +791,9 @@ func main() {
 		usage()
 	}
 	name := rest[0]
+	if root, tree := treePattern(name); cmd == "test" && tree {
+		os.Exit(testTree(root, jobs, verbose, bench, cov, os.Stdout, os.Stderr))
+	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
 	if err != nil {

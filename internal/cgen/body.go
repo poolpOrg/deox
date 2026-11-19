@@ -974,6 +974,7 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		// condition's temporaries are declared in that block and must
 		// be dropped before it closes, not at the outer statement's end.
 		g.pushTemps()
+		g.coverStmt(el)
 		g.genIf(el, result)
 		g.flushTemps()
 		g.popTemps()
