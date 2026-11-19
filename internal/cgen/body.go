@@ -710,6 +710,9 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		// the whole if, else included, and no longer.
 		g.w("{")
 		g.pushScope(false, "")
+		// The subject's temporaries are declared in that scope, so
+		// they are dropped in it too, not at the statement's end.
+		g.pushTemps()
 		st := g.subjectType(s.Cond)
 		subj, owned := g.matchSubjectOwn(s.Cond, s.Own)
 		if owned {
@@ -724,6 +727,8 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		g.popScope()
 		g.fn.indent--
 		defer func() {
+			g.flushTemps()
+			g.popTemps()
 			g.popScope()
 			g.w("}")
 		}()
