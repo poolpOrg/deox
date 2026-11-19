@@ -1107,20 +1107,37 @@ fn watch() -> Watch {
     return Watch{ state: sync.atomic(0), kick: chan ()(1) }
 }
 
-// Sets the deadline d from now; false when the connection is over.
-fn (w: Watch) arm(d: time.Duration) -> bool {
+/// Sets a deadline d from now for what the connection does next, when
+/// it has none: once it passes, the channel of stop() closes and the
+/// connection is over. False when the connection is over already. A d
+/// of zero or less sets none. For a server over a transport of its
+/// own that waits where serve_stream does not, a handshake say.
+pub fn (w: Watch) arm(d: time.Duration) -> bool {
     if d <= time.Duration(0) { return w.state.load() >= 0 }
     return w.state.compare_swap(0, time.now() + d.nanos())
 }
 
-// Clears the deadline; false when it passed first, or the server
-// stopped.
-fn (w: Watch) disarm() -> bool {
+/// Clears the deadline; false when it passed first, or the server
+/// stopped: the connection is then over.
+pub fn (w: Watch) disarm() -> bool {
     loop {
         let v = w.state.load()
         if v < 0 { return false }
         if w.state.compare_swap(v, 0) { return true }
     }
+}
+
+/// Says that the connection is over, so that the keeper forgets it:
+/// what serve_stream and serve_conn do themselves, and what a server
+/// that speaks another protocol on the connection must do when it is
+/// done. Later calls do nothing.
+pub fn (w: Watch) finish() {
+    w.end(-1)
+}
+
+/// Whether the connection is over because a deadline passed.
+pub fn (w: Watch) timed_out() -> bool {
+    return w.state.load() == -2
 }
 
 // Ends the connection for reason, a state below zero, unless it is
@@ -1378,6 +1395,12 @@ struct Outgoing {
 /// while any number send, which a stream by itself does not allow. A
 /// Raw copies and crosses tasks; every copy is the same connection.
 ///
+/// The task waits for what there is to send, and looks at the stream
+/// for what the peer sent in between: at once after anything
+/// happened, then less and less often, so that what arrives after a
+/// silence of some length is noticed within an eighth of that length,
+/// a quarter of a second at most. A send is never kept waiting.
+///
 /// While a piece is being written to a peer that is slow to take it,
 /// nothing is read: what the peer sends meanwhile waits in the
 /// system's buffers. A send therefore takes a stop channel, and the
@@ -1385,17 +1408,20 @@ struct Outgoing {
 pub struct Raw {
     incoming: chan Result[string, io.Error]
     outgoing: chan Outgoing
-    // Ends the stream's read when there is something to write.
-    kick: chan ()
     // Closed when the connection is over, by whoever ended it first.
     quit: chan ()
+    // Closed from the start: a read with it as its stop channel does
+    // not wait.
+    at_once: chan ()
     over: sync.AtomicInt
     // When the write in progress began, by time.now(); 0 for none.
     writing: sync.AtomicInt
 }
 
 fn new_raw() -> Raw {
-    return Raw{ incoming: chan Result[string, io.Error](4), outgoing: chan Outgoing(16), kick: chan ()(1), quit: chan ()(1), over: sync.atomic(0), writing: sync.atomic(0) }
+    let at_once = chan ()(1)
+    close(at_once)
+    return Raw{ incoming: chan Result[string, io.Error](4), outgoing: chan Outgoing(16), quit: chan ()(1), at_once: at_once, over: sync.atomic(0), writing: sync.atomic(0) }
 }
 
 // What a send on a connection that is over fails with: the system's
@@ -1439,10 +1465,6 @@ pub fn (r: Raw) send(data: string, stop: chan ()) -> Result[(), io.Error] {
             return Err(io.Error.Cancelled)
     }
     select {
-        case r.kick <- (): { }
-        default:           { }
-    }
-    select {
         case outcome := <-done:
             return outcome or Err(gone())
         case <-r.quit:
@@ -1459,10 +1481,6 @@ pub fn (r: Raw) send(data: string, stop: chan ()) -> Result[(), io.Error] {
 pub fn (r: Raw) close() {
     if !r.over.compare_swap(0, 1) { return }
     close(r.quit)
-    select {
-        case r.kick <- (): { }
-        default:           { }
-    }
 }
 
 /// The channel that closes when the connection is over, whoever ended
@@ -1500,15 +1518,30 @@ fn (r: Raw) put[S: Stream](s: inout S, o: own Outgoing) -> bool {
     return ok
 }
 
-// The task that owns the stream of a Raw. It writes what is queued,
-// then reads, and a send kicks it out of a read that waits: the
-// stream's stop channel is the kick while it reads and the end of the
-// connection while it writes, so a kick never cuts a write short.
-// first is what was read from the stream before the Raw was made.
+/// How long to wait before looking at a connection again for what its
+/// peer may have sent, when quiet is how long nothing has come or
+/// gone: an eighth of it, between 50 microseconds and a quarter of a
+/// second. For a task that cannot wait for its peer and for its own
+/// side at once, and so looks at the peer between waits for its side.
+pub fn look_again(quiet: time.Duration) -> time.Duration {
+    let gap = time.nanoseconds(quiet.nanos() / 8)
+    if gap < 50 * time.microsecond { return 50 * time.microsecond }
+    if gap > 250 * time.millisecond { return 250 * time.millisecond }
+    return gap
+}
+
+// The task that owns the stream of a Raw. It never waits in a read:
+// a read that waits can only be ended by its stop channel, and the
+// task must also wake for what there is to send. So it reads what is
+// there, with a stop channel that is closed already, and waits on its
+// channels until the next look (look_again). A write does wait, with
+// the end of the connection as its stop channel. first is what was
+// read from the stream before the Raw was made.
 fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
     var s = stream
     var held = first
     var open = true
+    var active = time.now()
     loop {
         if r.over.load() != 0 { break }
         if held.len() > 0 {
@@ -1521,6 +1554,7 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
                 case <-r.quit:
                     break
             }
+            active = time.now()
             continue
         }
         if !open {
@@ -1533,18 +1567,7 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
             }
             continue
         }
-        var sound = true
-        loop {
-            select {
-                case o := <-r.outgoing:
-                    sound = r.put(&s, o or break)
-                    if !sound { break }
-                default:
-                    break
-            }
-        }
-        if !sound { break }
-        s.set_stop(r.kick)
+        s.set_stop(r.at_once)
         match s.read(65536) {
             Ok(chunk) => {
                 if chunk.len() == 0 {
@@ -1553,8 +1576,10 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
                 } else {
                     held = chunk
                 }
+                continue
             }
             Err(e)    => match e {
+                // Nothing there yet.
                 Cancelled => { }
                 _         => {
                     select {
@@ -1564,6 +1589,15 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
                     break
                 }
             }
+        }
+        select {
+            case o := <-r.outgoing:
+                if !r.put(&s, o or break) { break }
+                active = time.now()
+            case <-r.quit:
+                break
+            case <-time.after(look_again(time.since(active))):
+                { }
         }
     }
     if r.over.compare_swap(0, 1) { close(r.quit) }
