@@ -179,6 +179,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2 1 right left\nright new 2 9\nnoisy-12 noisy-11 buffer-10 0\ntook noisy-10\ndrop noisy-10\ntrue\ntrue\nreplaced noisy-20\nnoisy-32 noisy-30 gone 30 0\nnext was 40\nnoisy-50 noisy-12 noisy-52\ntrue true x true\nend\ndrop noisy-50\ndrop noisy-12\ndrop noisy-51\ndrop noisy-40\ndrop noisy-41\ndrop noisy-42\ndrop noisy-30\ndrop noisy-32\ndrop noisy-31\ndrop noisy-20\ndrop noisy-21\ndrop noisy-52\ndrop noisy-11\n",
 		},
 		{
+			file:      "leafstack.aj",
+			wantOut:   "14307947146370603388 432345564227567618 9223372036854775808 42\n",
+			wantExit:  -1,
+			wantPanic: "stack overflow",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1026,6 +1032,19 @@ func TestSeparateCompilation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("generate: %v", err)
 			}
+			if tc.name == "modules" {
+				// util.double is @inline: each unit that calls it holds
+				// its body, so that the C compiler can inline it there.
+				holders := 0
+				for _, u := range units {
+					if strings.Contains(u.C, "inline __attribute__((always_inline)) aj_int") && strings.Contains(u.C, "util_double_(aj_int p_x) {") {
+						holders++
+					}
+				}
+				if holders < 2 {
+					t.Errorf("the body of the @inline util.double is in %d units, want it in each of the two that call it", holders)
+				}
+			}
 			dir := t.TempDir()
 			h, rt := Runtime()
 			for fname, content := range map[string]string{"aj.h": h, "aj.c": rt} {
@@ -1113,6 +1132,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
+		{file: "../checker/testdata/ok/leafstack.aj", must: true},
 		{file: "../checker/testdata/ok/swapreplace.aj", must: true},
 		{file: "../checker/testdata/ok/names.aj", must: true},
 		{file: "../checker/testdata/ok/backendsagree.aj", must: true},

@@ -692,6 +692,8 @@ type llLoop struct {
 
 type llFn struct {
 	inst        *fnInst
+	leafNeed    int    // for a function that may go unchecked: its stack bound (leaf.go)
+	attrs       string // function attributes, after the parameters
 	entry       strings.Builder
 	body        strings.Builder
 	n           int
@@ -856,31 +858,39 @@ func (l *llGen) emitFunc(inst *fnInst) {
 			params = append(params, "ptr %ret.out")
 		}
 	}
-	// The stack check of every prologue (SPEC §6.1).
-	l.declare("aj_stack_mask", "@aj_stack_mask = external global i64")
-	l.declare("aj_stack_strip", "declare preserve_mostcc i32 @aj_stack_strip() cold nounwind readonly")
-	l.declare("aj_stack_overflow", "declare void @aj_stack_overflow()")
-	probe := l.alloca("i8", 1, "probe")
-	p := l.tmp()
-	l.emit("%s = ptrtoint ptr %s to i64", p, probe)
-	m := l.tmp()
-	l.emit("%s = load i64, ptr @aj_stack_mask", m)
-	a := l.tmp()
-	l.emit("%s = and i64 %s, %s", a, p, m)
-	c := l.tmp()
-	l.emit("%s = icmp ult i64 %s, 65536", c, a)
-	l.emit("br i1 %s, label %%stack.fail, label %%start", c)
-	l.block("stack.fail")
-	// Zero when the stack pointer is only at a stride boundary of a
-	// larger stack; every general register is kept across it (aj.h).
-	strip := l.tmp()
-	l.emit("%s = call preserve_mostcc i32 @aj_stack_strip()", strip)
-	over := l.tmp()
-	l.emit("%s = icmp ne i32 %s, 0", over, strip)
-	l.emit("br i1 %s, label %%stack.over, label %%start", over)
-	l.block("stack.over")
-	l.emit("call void @aj_stack_overflow()")
-	l.emit("unreachable")
+	// The stack check of every prologue (SPEC §6.1), but for a leaf
+	// that runs in its caller's margin: the C backend's decision, by
+	// the same predicate (leaf.go).
+	if l.g.uncheckedLeaf(inst) {
+		// Decided again once the frame is known (assemble).
+		fn.leafNeed, _ = l.g.leafNeed(inst.fn)
+		l.emit("@LEAF@")
+	} else {
+		l.declare("aj_stack_mask", "@aj_stack_mask = external global i64")
+		l.declare("aj_stack_strip", "declare preserve_mostcc i32 @aj_stack_strip() cold nounwind readonly")
+		l.declare("aj_stack_overflow", "declare void @aj_stack_overflow()")
+		probe := l.alloca("i8", 1, "probe")
+		p := l.tmp()
+		l.emit("%s = ptrtoint ptr %s to i64", p, probe)
+		m := l.tmp()
+		l.emit("%s = load i64, ptr @aj_stack_mask", m)
+		a := l.tmp()
+		l.emit("%s = and i64 %s, %s", a, p, m)
+		c := l.tmp()
+		l.emit("%s = icmp ult i64 %s, 65536", c, a)
+		l.emit("br i1 %s, label %%stack.fail, label %%start", c)
+		l.block("stack.fail")
+		// Zero when the stack pointer is only at a stride boundary of a
+		// larger stack; every general register is kept across it (aj.h).
+		strip := l.tmp()
+		l.emit("%s = call preserve_mostcc i32 @aj_stack_strip()", strip)
+		over := l.tmp()
+		l.emit("%s = icmp ne i32 %s, 0", over, strip)
+		l.emit("br i1 %s, label %%stack.over, label %%start", over)
+		l.block("stack.over")
+		l.emit("call void @aj_stack_overflow()")
+		l.emit("unreachable")
+	}
 	l.block("start")
 	l.emit("@PUSH@")
 	l.pushScope()
@@ -934,6 +944,15 @@ func (l *llGen) emitFunc(inst *fnInst) {
 		if fn.dead {
 			fn.body.WriteString("\tunreachable\n")
 		}
+	}
+	// @inline and @cold, as the C backend spells them (inlineAttrC).
+	switch {
+	case fnAttr(inst.fn, "inline") && !l.g.recursive(inst.fn):
+		l.fn.attrs = " alwaysinline"
+	case fnAttr(inst.fn, "inline"):
+		l.fn.attrs = " inlinehint"
+	case fnAttr(inst.fn, "cold"):
+		l.fn.attrs = " cold noinline"
 	}
 	l.assemble(ret, "ll_"+inst.name, params, "")
 	l.fn = nil

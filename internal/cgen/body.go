@@ -53,6 +53,9 @@ type fnState struct {
 	varN   int
 	// keepTemps is set while emitting an early exit inside an expression.
 	keepTemps bool
+	// noCheck says the function is emitted without a stack check: a
+	// leaf that runs in its caller's margin (leaf.go).
+	noCheck bool
 	// mutSlice is set while a slice is taken to be written through,
 	// &xs[a..b]: what it views is located as a place.
 	mutSlice int
@@ -3967,7 +3970,11 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	body := fs.body.String()
 	var sb strings.Builder
-	sb.WriteString(header + " {\n\tAJ_STACK_CHECK();\n")
+	if fs.noCheck && !fs.hasFrame {
+		sb.WriteString(header + " {\n")
+	} else {
+		sb.WriteString(header + " {\n\tAJ_STACK_CHECK();\n")
+	}
 	if fs.hasFrame {
 		frameT := "ajfr_" + name
 		unwind := "ajfu_" + name

@@ -848,7 +848,25 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 	if size < llPadSize {
 		size = llPadSize
 	}
-	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s) {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), size, fn.entry.String(), body)
+	if fn.leafNeed > 0 {
+		// A leaf goes unchecked when the frame this backend gave it,
+		// every aggregate local and temporary in memory, is within
+		// the bound taken from its source, with the same factor of
+		// two the C frames are held to. Otherwise it is checked: more
+		// than the rule asks, never less.
+		check := "\tbr label %start\n"
+		if 2*int(size) > fn.leafNeed || hasPad {
+			l.declare("aj_stack_mask", "@aj_stack_mask = external global i64")
+			l.declare("aj_stack_strip", "declare preserve_mostcc i32 @aj_stack_strip() cold nounwind readonly")
+			l.declare("aj_stack_overflow", "declare void @aj_stack_overflow()")
+			check = "\t%leaf.probe = alloca i8, align 1\n\t%leaf.p = ptrtoint ptr %leaf.probe to i64\n\t%leaf.m = load i64, ptr @aj_stack_mask\n" +
+				"\t%leaf.a = and i64 %leaf.p, %leaf.m\n\t%leaf.c = icmp ult i64 %leaf.a, 65536\n\tbr i1 %leaf.c, label %leaf.fail, label %start\n" +
+				"leaf.fail:\n\t%leaf.s = call preserve_mostcc i32 @aj_stack_strip()\n\t%leaf.o = icmp ne i32 %leaf.s, 0\n\tbr i1 %leaf.o, label %leaf.over, label %start\n" +
+				"leaf.over:\n\tcall void @aj_stack_overflow()\n\tunreachable\n"
+		}
+		body = strings.Replace(body, "\t@LEAF@\n", check, 1)
+	}
+	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s)%s {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), fn.attrs, size, fn.entry.String(), body)
 	if hasPad {
 		l.emitHandler(fn, name)
 	}

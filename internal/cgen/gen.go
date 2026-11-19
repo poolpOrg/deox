@@ -72,6 +72,9 @@ type Gen struct {
 	typeDepth int
 
 	fnInsts map[string]*fnInst
+	// leaves says, per function, whether it goes without a stack check
+	// (leaf.go).
+	leaves  map[*types.Func]*leafInfo
 	fnQueue []*fnInst
 	fnDone  map[string]bool
 
@@ -220,7 +223,10 @@ func pkgTag(p *types.Package) string {
 // nothing, so that exactly one unit defines it. Generic functions,
 // builtins and closures are instantiated where they are used.
 func (g *Gen) isExternal(fn *types.Func) bool {
-	return g.pkg != nil && plainFunc(fn)
+	// An @inline function has no unit of its own: each unit that
+	// calls it holds a copy of its body, which is what lets the C
+	// compiler inline it there.
+	return g.pkg != nil && plainFunc(fn) && !fnAttr(fn, "inline")
 }
 
 // plainFunc reports whether fn is a function or method written with a
@@ -1748,6 +1754,7 @@ func (g *Gen) signatureC(inst *fnInst) string {
 	if !inst.external {
 		sb.WriteString("static ")
 	}
+	sb.WriteString(g.inlineAttrC(inst))
 	fmt.Fprintf(&sb, "%s %s(", g.resultCType(sig), inst.name)
 	var params []string
 	if sig.Recv != nil {
@@ -1764,6 +1771,29 @@ func (g *Gen) signatureC(inst *fnInst) string {
 	return sb.String()
 }
 
+// leafSink, when set by a test, is told each function emitted without
+// a stack check and the stack it was allowed.
+var leafSink func(name string, need int)
+
+// inlineAttrC spells @inline and @cold for the C compiler (SYNTAX §16).
+// @inline is always_inline, which also holds without optimisation; a
+// function that reaches itself cannot be inlined into itself, and
+// there the attribute is the hint `inline` only. @cold keeps the
+// function out of line and out of the way of the hot code.
+func (g *Gen) inlineAttrC(inst *fnInst) string {
+	switch {
+	case inst.external || inst.fn == nil:
+		return ""
+	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
+		return "inline "
+	case fnAttr(inst.fn, "inline"):
+		return "inline __attribute__((always_inline)) "
+	case fnAttr(inst.fn, "cold"):
+		return "__attribute__((cold, noinline)) "
+	}
+	return ""
+}
+
 // emitFunc generates the body of an instance.
 func (g *Gen) emitFunc(inst *fnInst) {
 	if inst.fn.Extern != "" {
@@ -1778,6 +1808,11 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		return
 	}
 	fs := newFnState(inst)
+	fs.noCheck = g.uncheckedLeaf(inst)
+	if fs.noCheck && leafSink != nil {
+		need, _ := g.leafNeed(inst.fn)
+		leafSink(inst.name, need)
+	}
 	g.fn = fs
 	d := inst.fn.Decl
 	if g.debug {

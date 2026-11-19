@@ -1152,6 +1152,30 @@ copying, which is what a tracing collector would be needed for.
   the larger ones, and a larger one pays that call, a few nanoseconds,
   for each function entered while the stack pointer is in a quarter of
   its depth beyond the first 192 KiB.
+- **A leaf goes unchecked.** A function that passes its check is
+  entered with at least the margin below it, 64 KiB, in which its own
+  frame and the runtime's C functions run. A small function that calls
+  nothing checked runs there too, without a check of its own: `add`,
+  `rotr`, `load32`, a field multiplication, the helpers that hashes and
+  ciphers are written with, for which a compare and a branch on every
+  call cost more than the body. The rule: such a function is written
+  with a body and is generic in nothing; its parameters, locals and
+  result are numbers or aggregates of numbers without a destructor (a
+  parameter may also be a string or a slice, read where it lies); it
+  makes no call through a function value, an interface or a handle, no
+  foreign call, no call into the runtime that could allocate, park or
+  unwind, and no call of a checked function, so it reaches nothing
+  that recurses. Along any chain of such functions the frames, bounded
+  from the source at twice the size of every parameter and local, four
+  times that of every aggregate an expression makes and 32 bytes per
+  expression, add up to no more than 8 KiB: an eighth of the margin,
+  the rest being what it was for. Everything else is checked,
+  including every closure and every function reached indirectly. Both
+  backends decide by this one rule; the LLVM backend, whose frames
+  hold every aggregate in memory, checks a leaf after all when its
+  frame is more than half the bound. A test compiles the hashes and
+  the public-key code without optimisation and holds each unchecked
+  function's real frame to half its bound.
 - **Foreign calls run on the OS thread's own stack.** C code has no prologue
   checks and may use arbitrary stack, so the runtime switches to the
   thread's system stack for the duration of a foreign call and back
