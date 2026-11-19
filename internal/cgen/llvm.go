@@ -3201,7 +3201,16 @@ func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		recv := ci.Recv
 		rt := l.typeOf(recv)
 		if isTrivial(rt) {
-			return l.expr(recv, nil)
+			v := l.expr(recv, nil)
+			if l.isScalar(rt) || !v.place {
+				return v
+			}
+			// A copy of an aggregate that has a place is a value of
+			// its own, made here: what is evaluated after it may change
+			// the place (`f(p.copy(), bump(&p.x))`, SPEC §2.9).
+			out := l.allocaFor(rt, "copy")
+			l.memcpy(out, v.v, rt)
+			return llVal{t: rt, v: out}
 		}
 		var src string
 		if l.isScalar(rt) {

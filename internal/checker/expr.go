@@ -2546,24 +2546,29 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 			nested = append(nested, callUse{expr: bound[i]})
 			continue
 		}
-		// A trivial value is copied into the call and uses nothing,
-		// unless it is passed by &. A slice is trivial to copy and
-		// still a borrow of what it views.
+		// A number, a bool or a raw pointer is copied where it is
+		// evaluated and uses nothing, unless it is passed by &. Any
+		// other argument is handed to the callee where it lies, by
+		// address, and is a use of its place until the call is made:
+		// a struct, a tuple, an array or an enum, however small and
+		// however trivial to copy (SPEC §2.9, §5.4). A slice is a
+		// borrow of what it views.
 		var ps []borrowPlace
-		trivial := true
+		trivial, copied := true, true
 		if op.mode == value {
 			ps = c.placesOf(op)
 			trivial = types.IsTrivial(op.typ)
+			copied = copiedWhereRead(op.typ)
 			if _, view := types.Underlying(op.typ).(*types.Slice); view {
 				trivial = false
 			}
 			if i < len(sig.Params) {
 				if _, view := types.Underlying(sig.Params[i].Type).(*types.Slice); view {
-					trivial = false
+					trivial, copied = false, false
 				}
 			}
 		}
-		borrows := ps != nil && (!trivial || op.mutRef)
+		borrows := ps != nil && (!copied || op.mutRef)
 		if borrows {
 			moved := i < len(sig.Params) && sig.Params[i].Mode == ast.Own && !op.borrowed && !trivial
 			uses = append(uses, use{pos: op.pos, places: ps, mut: op.mutRef || moved, moved: moved, handle: isMutHandle(op.typ) && !op.mutRef})

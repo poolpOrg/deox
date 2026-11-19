@@ -151,6 +151,10 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "boom",
 		},
 		{
+			file:    "trivarg.aj",
+			wantOut: "1101 302\n5301 5003\n401103 1101 1101\n401501 501601 1007\n601 701 103 5 203\n1402 701 701001 701002 701\n201 101 101 201\n",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1085,6 +1089,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
+		{file: "../checker/testdata/ok/trivarg.aj", must: true},
 		{file: "../checker/testdata/ok/deferborrow.aj", must: true},
 		{file: "../checker/testdata/ok/closuremut.aj", must: true},
 		{file: "../checker/testdata/ok/namednum.aj", must: true},

@@ -244,8 +244,8 @@ func (c *Checker) checkHeldAcross(first *operand, what string, later ...ast.Expr
 	if first == nil || first.mode != value || first.typ == nil {
 		return
 	}
-	if types.IsTrivial(first.typ) && !isView(first.typ) {
-		return // copied where it was evaluated
+	if copiedWhereRead(first.typ) {
+		return // a number, a bool, a raw pointer: copied where it was evaluated
 	}
 	places := c.placesOf(first)
 	if len(places) == 0 {

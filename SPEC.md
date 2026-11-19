@@ -463,9 +463,21 @@ element. A borrow may not leave a block as its value when it borrows
 from a variable declared in that block.
 
 The same rule orders the arguments of one call: two `&` arguments, or a
-`&` argument and any other non-trivial argument or the receiver, may not
-have conflicting places. `f(&x.a, &x.b)` is allowed; `f(&x.a, &x.a)` and
-`f(&x, &x.a)` are not. A value passed by `own` conflicts the same way
+`&` argument and any other argument that is read where it lies, or the
+receiver, may not have conflicting places. `f(&x.a, &x.b)` is allowed;
+`f(&x.a, &x.a)` and `f(&x, &x.a)` are not.
+
+**An argument is a borrow whatever its type.** A number, a bool, a rune
+or a raw pointer is copied where it is evaluated, and is finished
+there. Every other argument is handed to the callee where it lies: a
+struct, a tuple, an array or an enum is a use of its place until the
+call returns, even when its type is trivial to copy, and even when the
+parameter is `own`, whose copy is made as the call is made. So with a
+`p` of two integers, `first(p, bump(&p.x))` is refused like any other
+borrow beside a change: evaluate one of the two into a variable first,
+or pass `p.copy()`. Without the rule the callee would see `p` as it was
+before `bump` ran or after, depending on whether the value travels in
+registers or by address (§10, calling convention). A value passed by `own` conflicts the same way
 with every other use of it in the call. The rule reaches into the
 operands: one that changes a place may not sit beside one that borrows
 from inside a conflicting place, as in `xs[0].push(grow(&xs))`, while
@@ -491,12 +503,13 @@ as `f` left it. Both backends implement this order; the C backend
 computes an operand into a temporary wherever C would leave the order
 open.
 
-An operand that is copied where it is evaluated, a number or any other
-trivially copyable value, is finished there: `n + bump(&n)` reads `n`
+An operand that is copied where it is evaluated, a number, a bool, a
+rune or a raw pointer, is finished there: `n + bump(&n)` reads `n`
 and then calls. An operand that is read where it lies is still needed
 after the operands that follow it: the left side of `==`, `<` or `+` on
-strings and other values that are not copied, the collection of an
-index, an element of a tuple of borrows written as a match subject. Such
+strings, structs, tuples and other values that are not copied, the
+collection of an index, a fixed array included, an element of a tuple
+of borrows written as a match subject. Such
 an operand may not be followed, in the same expression, by one that
 changes or moves a place it reads from, or that hands a callee the
 `ref mut` handle it was read through (another handle to the same object
