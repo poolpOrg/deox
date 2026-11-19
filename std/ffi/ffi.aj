@@ -50,6 +50,13 @@ pub struct cstring { }
 /// NUL. p must point at a NUL-terminated string: nothing bounds the
 /// scan.
 @builtin pub fn from_cstring(p: *c_char) -> string
+/// A new string holding the n bytes at p, NULs included: what a C
+/// function wrote into a buffer. p must point at n readable bytes.
+@builtin pub fn string_from(p: *c_void, n: size) -> string
+/// The bytes of s as C reads them, without a copy and without a NUL
+/// after them: pass s.len() along. Valid while s lives; C must not
+/// write through it.
+@builtin pub fn string_data(s: string) -> *c_void
 /// The pointer to pass to C; valid while the cstring lives.
 @builtin pub fn (c: cstring) ptr() -> *c_char
 

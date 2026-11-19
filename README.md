@@ -64,11 +64,18 @@ cleanup, no tracing garbage collector.
   `strings`, `unicode`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
   `context`, `sync`, `random`, `log`, `hash`, `sha256`, `sha1`, `hmac`,
   `hex`, `base64`, `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
-  `ffi`. Written in
+  `ffi`, `tls`, `https`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests. `time` has named time zones, read from the system's IANA
-  database (`time.load_zone("Europe/Paris")`).
+  database (`time.load_zone("Europe/Paris")`). `tls` is a binding to
+  the system's OpenSSL 3 through the FFI, and `https` is `http` over
+  it: `https.get("https://example.com/")`, `tls.dial(addr,
+  tls.config())`, `tls.listen(addr, tls.server_config(cert, key))`.
+  Only a program that imports one of the two links `libssl` and
+  `libcrypto`; everything else, `http` included, builds and runs
+  without them, and their tests are skipped where the library is
+  missing.
 - `internal/testrun` — `aljuna test DIR`: builds the package's test
   binary and runs each `@test` function in a process of its own; with
   `-bench`, each `@bench` function after them, reporting ns/op.

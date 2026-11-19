@@ -170,6 +170,19 @@ pub fn (b: BufReader[R]) source() -> borrow R {
     return b.src
 }
 
+/// Writes data to the reader behind the buffer, for one that is a
+/// Writer as well: the answer on a connection that is read by line.
+pub fn write_source[R: Reader + Writer](b: inout BufReader[R], data: string) -> Result[(), Error] {
+    return b.src.write(data)
+}
+
+/// Gives the reader behind the buffer back. What the buffer holds
+/// unread is lost.
+pub fn (b: own BufReader[R]) into_source() -> R {
+    let BufReader{ src, buf: _, pos: _, eof: _ } = b
+    return src
+}
+
 /// Reads up to max bytes, from the buffer first, and from the source
 /// only when the buffer is empty; "" at the end, and at once for a max
 /// of 0.

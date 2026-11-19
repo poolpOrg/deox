@@ -1,7 +1,11 @@
 // HTTP/1.1 over net: a client that follows redirects and reads
 // Content-Length, chunked and close-delimited bodies, and a server
 // that keeps connections alive and hands each request to a Handler.
-// Bodies are strings held whole; there is no TLS.
+// Bodies are strings held whole. This package speaks http:// only and
+// links nothing; `https` is the same client and server over TLS, built
+// from what is exported here for any transport: outgoing, exchange_on,
+// redirected and deadline for a client, keeper and serve_stream for a
+// server.
 //
 //   let resp = http.get("http://example.com/")?
 //   if resp.ok() { print(resp.body) }
@@ -55,8 +59,9 @@ pub enum Error {
     /// ways, the request names no host, or a message to send holds what
     /// cannot be sent; what says which part.
     Malformed(what: string)
-    /// A scheme other than http, https included, or a transfer encoding
-    /// other than chunked.
+    /// A scheme other than http, or a transfer encoding other than
+    /// chunked. https is the `https` package's: this one does not link
+    /// a TLS library.
     Unsupported(what: string)
     /// The redirects went on past the client's max_redirects.
     TooManyRedirects
@@ -653,7 +658,8 @@ pub fn format_request(req: Request) -> string {
     if !req.headers.contains("Host") {
         sb.push("Host: ")
         sb.push(req.url.host)
-        if req.url.port != 0 && !(req.url.scheme == "http" && req.url.port == 80) {
+        let default_port = (req.url.scheme == "http" && req.url.port == 80) || (req.url.scheme == "https" && req.url.port == 443)
+        if req.url.port != 0 && !default_port {
             sb.push(f":{req.url.port}")
         }
         sb.push("\r\n")
@@ -789,25 +795,80 @@ pub fn is_timeout(e: Error) -> bool {
     }
 }
 
-/// One exchange on a fresh connection, closed afterwards; stop ends
-/// it with Cancelled.
-fn (c: Client) exchange(req: Request, stop: chan ()) -> Result[Response, Error] {
-    if req.url.scheme != "http" { return Err(Error.Unsupported(what: f"scheme {req.url.scheme}")) }
-    if req.url.host.len() == 0 { return Err(Error.Malformed(what: "request without a host")) }
+/// The request as this client sends it: with the client's User-Agent
+/// and "Connection: close" where the request sets neither, and checked
+/// by check_request, so that a request that cannot be sent is an error
+/// before anybody is connected to.
+pub fn (c: Client) outgoing(req: Request) -> Result[Request, Error] {
     var out = Request{ method: req.method.copy(), url: req.url.copy(), proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
     if !out.headers.contains("User-Agent") && c.user_agent.len() > 0 { out.headers.add("User-Agent", c.user_agent) }
     if !out.headers.contains("Connection") { out.headers.add("Connection", "close") }
-    // Before the connection: a request that cannot be sent reaches nobody.
     check_request(out)?
-    var conn = net.dial_until(req.url.host_port(), stop)?
-    write_request(&conn, out)?
+    return Ok(out)
+}
+
+/// One exchange over a stream that is already connected to the
+/// request's host, with no redirect followed: out, which outgoing made,
+/// is written, and the response is read within the client's limits.
+/// The stream comes back with the outcome, for its owner to close.
+/// This is what a transport other than TCP builds on.
+pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: own S, out: Request) -> (Result[Response, Error], S) {
+    var conn = stream
+    match write_request(&conn, out) {
+        Ok(_)  => { }
+        Err(e) => return (Err(e), conn)
+    }
     var r = io.buffered(conn)
-    return read_response_with(&r, req.method == "HEAD", c.limits)
+    let resp = read_response_with(&r, out.method == "HEAD", c.limits)
+    return (resp, r.into_source())
+}
+
+/// One exchange over http:// on a fresh connection, closed afterwards,
+/// with no redirect followed and no timeout but stop, which ends it
+/// with Cancelled.
+pub fn (c: Client) exchange(req: Request, stop: chan ()) -> Result[Response, Error] {
+    if req.url.scheme != "http" {
+        if req.url.scheme == "https" { return Err(Error.Unsupported(what: "scheme https: the https package fetches it")) }
+        return Err(Error.Unsupported(what: f"scheme {req.url.scheme}"))
+    }
+    if req.url.host.len() == 0 { return Err(Error.Malformed(what: "request without a host")) }
+    // Before the connection: a request that cannot be sent reaches nobody.
+    let out = c.outgoing(req)?
+    let conn = net.dial_until(req.url.host_port(), stop)?
+    let (resp, _) = c.exchange_on(conn, out)
+    return resp
 }
 
 // Whether two URLs name the same origin: scheme, host and port.
 fn same_origin(a: url.Url, b: url.Url) -> bool {
     return a.scheme == b.scheme && same(a.host, b.host) && a.effective_port() == b.effective_port()
+}
+
+/// The request that follows req when resp redirects it, or None when
+/// resp is the answer: 301, 302 and 303 turn a POST into a GET without
+/// its body; 307 and 308 repeat it as it was. A redirect to another
+/// origin, which is another scheme, host or port, goes without the
+/// request's Authorization, Proxy-Authorization, Cookie and Host:
+/// what was meant for one origin is not handed to another on a
+/// server's say-so.
+pub fn redirected(req: Request, resp: Response) -> Result[Option[Request], Error] {
+    let is_redirect = resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308
+    if !is_redirect { return Ok(None) }
+    let location = resp.headers.get("Location") or return Ok(None)
+    var next = Request{ method: req.method.copy(), url: req.url.resolve(location)?, proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
+    if resp.status == 303 || ((resp.status == 301 || resp.status == 302) && req.method == "POST") {
+        next.method = "GET"
+        next.body = ""
+        next.headers.remove("Content-Length")
+        next.headers.remove("Content-Type")
+    }
+    if !same_origin(req.url, next.url) {
+        next.headers.remove("Authorization")
+        next.headers.remove("Proxy-Authorization")
+        next.headers.remove("Cookie")
+        next.headers.remove("Host")
+    }
+    return Ok(Some(next))
 }
 
 // The exchanges of one call: the request, then each redirect.
@@ -816,27 +877,10 @@ fn (c: Client) follow(req: own Request, stop: chan ()) -> Result[Response, Error
     var hops = 0
     loop {
         let resp = c.exchange(current, stop)?
-        let is_redirect = resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308
-        if !is_redirect { return Ok(resp) }
-        let location = resp.headers.get("Location") or return Ok(resp)
+        let next = redirected(current, resp)? or return Ok(resp)
         if hops >= c.max_redirects { return Err(Error.TooManyRedirects) }
         hops += 1
-        let next = current.url.resolve(location)?
-        if resp.status == 303 || ((resp.status == 301 || resp.status == 302) && current.method == "POST") {
-            current.method = "GET"
-            current.body = ""
-            current.headers.remove("Content-Length")
-            current.headers.remove("Content-Type")
-        }
-        // What was meant for one origin is not handed to another on a
-        // server's say-so.
-        if !same_origin(current.url, next) {
-            current.headers.remove("Authorization")
-            current.headers.remove("Proxy-Authorization")
-            current.headers.remove("Cookie")
-            current.headers.remove("Host")
-        }
-        current.url = next
+        current = next
     }
 }
 
@@ -865,6 +909,46 @@ fn expire(ctx: own context.Context, late: own sync.AtomicInt, at: int) {
     }
 }
 
+/// The time limit of one call: the channel its connections watch, and
+/// whether it was the clock that closed it. A client's deadline() makes
+/// one; send does this itself, and a client over another transport
+/// does the same around its own exchanges.
+pub struct Deadline {
+    watched: chan ()
+    ctx: context.Context
+    late: sync.AtomicInt
+    timed: bool
+}
+
+/// Starts the client's timeout: the result's stop() is done when stop
+/// receives or closes, or when the timeout passes. Without a timeout
+/// it is stop itself.
+pub fn (c: Client) deadline(stop: own chan ()) -> Deadline {
+    let late = sync.atomic(0)
+    if c.timeout <= time.Duration(0) {
+        return Deadline{ watched: stop, ctx: context.background(), late: late, timed: false }
+    }
+    // One channel for the connections to watch, ended by the caller's
+    // or by the clock.
+    let ctx = context.with_cancel(context.background())
+    spawn relay(stop, ctx.copy())
+    spawn expire(ctx.copy(), late.copy(), time.now() + c.timeout.nanos())
+    return Deadline{ watched: ctx.done(), ctx: ctx, late: late, timed: true }
+}
+
+/// The channel to give every connection of the call.
+pub fn (d: Deadline) stop() -> chan () {
+    return d.watched.copy()
+}
+
+/// Ends the deadline, which the call must do when it is over; true
+/// when the timeout had passed, so that a Cancelled the call ended
+/// with is to be reported as Timeout.
+pub fn (d: Deadline) finish() -> bool {
+    if d.timed { d.ctx.cancel() }
+    return d.late.load() == 1
+}
+
 /// Sends the request and follows redirects: 301, 302 and 303 turn a
 /// POST into a GET without its body; 307 and 308 repeat it as it was.
 /// A redirect to another scheme, host or port goes without the
@@ -881,18 +965,12 @@ pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -> Result[Re
 
 /// send, given up with Cancelled once stop receives or closes.
 pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Result[Response, Error] {
-    if c.timeout <= time.Duration(0) { return c.follow(req, stop) }
-    // One channel for the connections to watch, ended by the caller's
-    // or by the clock.
-    let ctx = context.with_cancel(context.background())
-    let late = sync.atomic(0)
-    spawn relay(stop, ctx.copy())
-    spawn expire(ctx.copy(), late.copy(), time.now() + c.timeout.nanos())
-    let out = c.follow(req, ctx.done())
-    ctx.cancel()
+    let limit = c.deadline(stop)
+    let out = c.follow(req, limit.stop())
+    let late = limit.finish()
     return match own out {
         Ok(resp) => Ok(resp)
-        Err(e)   => if late.load() == 1 && is_cancelled(e) { Err(Error.Timeout) } else { Err(e) }
+        Err(e)   => if late && is_cancelled(e) { Err(Error.Timeout) } else { Err(e) }
     }
 }
 
@@ -991,15 +1069,25 @@ fn wants_close(req: Request) -> bool {
     return req.proto == "HTTP/1.0"
 }
 
-// One connection's deadline, and the channel its reads and writes
-// watch. state is 0 when no deadline is set, the monotonic time of the
+// A Watch's state is 0 when no deadline is set, the monotonic time of the
 // deadline when one is, and below zero once the connection is over:
 // -1 it ended by itself, -2 its deadline passed, -3 the server stopped.
 // The channel is closed in the last two cases, by whoever moved state
 // there, so it is closed once.
-struct Watch {
+
+/// One connection's deadline, and the channel its reads and writes
+/// watch: a Keeper hands one out for each connection, and serve_stream
+/// keeps it.
+pub struct Watch {
     state: sync.AtomicInt
     kick: chan ()
+}
+
+/// The channel the connection must watch (set_stop) before it is
+/// served: it closes when a deadline passes or the server stops, and
+/// that is the only way either ends a wait.
+pub fn (w: Watch) stop() -> chan () {
+    return w.kick.copy()
 }
 
 fn watch() -> Watch {
@@ -1096,16 +1184,16 @@ fn refusal(e: Error, w: Watch) -> int {
 }
 
 // Answers with a bare status and asks for the close that follows.
-fn refuse(conn: net.Conn, status: int) {
+fn refuse[S: io.Reader + io.Writer](r: inout io.BufReader[S], status: int) {
     if status == 0 { return }
     var bad = response(status, strings.to_lower(reason(status)) + "\n")
     bad.headers.set("Connection", "close")
-    discard conn.write(format_response(bad, false))
+    discard io.write_source(&r, format_response(bad, false))
 }
 
 // One request and its response; false when the connection is to be
 // closed afterwards.
-fn serve_one[H: Handler](r: inout io.BufReader[net.Conn], h: H, cfg: Server, w: Watch) -> bool {
+fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: H, cfg: Server, w: Watch) -> bool {
     // The head, within its time: this is also how long an idle
     // connection is kept.
     if !w.arm(cfg.header_timeout) { return false }
@@ -1114,12 +1202,12 @@ fn serve_one[H: Handler](r: inout io.BufReader[net.Conn], h: H, cfg: Server, w: 
     let (first, f) = match own head {
         Ok(got) => got or return false
         Err(e)  => {
-            refuse(r.source(), refusal(e, w))
+            refuse(&r, refusal(e, w))
             return false
         }
     }
     if !in_time {
-        refuse(r.source(), if w.state.load() == -2 { 408 } else { 0 })
+        refuse(&r, if w.state.load() == -2 { 408 } else { 0 })
         return false
     }
     // The body, within its own.
@@ -1130,12 +1218,12 @@ fn serve_one[H: Handler](r: inout io.BufReader[net.Conn], h: H, cfg: Server, w: 
     match own body {
         Ok(text) => req.body = text
         Err(e)   => {
-            refuse(r.source(), refusal(e, w))
+            refuse(&r, refusal(e, w))
             return false
         }
     }
     if !body_in_time {
-        refuse(r.source(), if w.state.load() == -2 { 408 } else { 0 })
+        refuse(&r, if w.state.load() == -2 { 408 } else { 0 })
         return false
     }
     var close = wants_close(req)
@@ -1152,7 +1240,7 @@ fn serve_one[H: Handler](r: inout io.BufReader[net.Conn], h: H, cfg: Server, w: 
     }
     if close { resp.headers.set("Connection", "close") }
     if !w.arm(cfg.write_timeout) { return false }
-    let sent = r.source().write(format_response(resp, head_only))
+    let sent = io.write_source(&r, format_response(resp, head_only))
     if !w.disarm() { return false }
     return match sent {
         Ok(_)  => !close
@@ -1160,14 +1248,53 @@ fn serve_one[H: Handler](r: inout io.BufReader[net.Conn], h: H, cfg: Server, w: 
     }
 }
 
+/// Serves the requests of one connection with h, under the server's
+/// limits and timeouts, until the peer is done, asks for the connection
+/// to be closed, sends what cannot be served, or runs out of time. The
+/// stream must already watch w.stop(); it comes back for its owner to
+/// close. serve does this with every connection it accepts; a server
+/// over another transport calls it itself.
+pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: own S, h: H, w: own Watch) -> S {
+    var r = io.buffered(stream)
+    while serve_one(&r, h, s, w) { }
+    w.end(-1)
+    return r.into_source()
+}
+
 fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H, cfg: own Server, w: own Watch) {
     var c = conn
     // The connection waits on its own channel: the server's keeper of
     // deadlines closes it when a deadline passes or the server stops.
-    c.set_stop(w.kick.copy())
-    var r = io.buffered(c)
-    while serve_one(&r, h, cfg, w) { }
-    w.end(-1)
+    c.set_stop(w.stop())
+    discard cfg.serve_stream(c, h, w)
+}
+
+/// The one task that keeps the deadlines of a server's connections,
+/// seen from the loop that accepts them.
+pub struct Keeper {
+    incoming: chan Watch
+    shutdown: chan ()
+}
+
+/// Starts the task that keeps deadlines for the connections of one
+/// listener: a loop that accepts asks it for a Watch per connection,
+/// and calls its stop() when accepting ends.
+pub fn (s: Server) keeper() -> Keeper {
+    let k = Keeper{ incoming: chan Watch(64), shutdown: chan ()(1) }
+    spawn reap(k.incoming.copy(), k.shutdown.copy(), s.tick())
+    return k
+}
+
+/// A Watch for a connection just accepted.
+pub fn (k: Keeper) watch() -> Watch {
+    let w = watch()
+    k.incoming <- w.copy()
+    return w
+}
+
+/// Ends the keeping: every connection's next wait ends. Call it once.
+pub fn (k: Keeper) stop() {
+    close(k.shutdown)
 }
 
 // How often deadlines are looked at: an eighth of the shortest
@@ -1189,20 +1316,16 @@ fn (s: Server) tick() -> time.Duration {
 /// timeouts. When accept fails, as it does once the listener's stop
 /// channel fires, every connection's next wait ends too.
 pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), Error] {
-    let incoming = chan Watch(64)
-    let shutdown = chan ()(1)
-    spawn reap(incoming.copy(), shutdown.copy(), s.tick())
+    let keeper = s.keeper()
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
             Err(e) => {
-                close(shutdown)
+                keeper.stop()
                 return Err(Error.Io(err: e))
             }
         }
-        let w = watch()
-        incoming <- w.copy()
-        spawn connection(conn, h.copy(), s.copy(), w)
+        spawn connection(conn, h.copy(), s.copy(), keeper.watch())
     }
 }
 

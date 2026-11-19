@@ -5,9 +5,29 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// linksOpenSSL names the packages whose test binaries link libssl and
+// libcrypto: tls says `link "ssl"`, and https imports it.
+var linksOpenSSL = map[string]bool{"tls": true, "https": true}
+
+// haveOpenSSL reports whether the C compiler can link libssl and
+// libcrypto, by linking an empty program against them once.
+var haveOpenSSL = sync.OnceValue(func() bool {
+	dir, err := os.MkdirTemp("", "aljuna-probe-")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(dir)
+	src := filepath.Join(dir, "probe.c")
+	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+		return false
+	}
+	return exec.Command("cc", "-o", filepath.Join(dir, "probe"), src, "-lssl", "-lcrypto").Run() == nil
+})
 
 // stdPackages lists the packages under root, split into those with at
 // least one _test.aj file and those with none.
@@ -56,6 +76,9 @@ func TestStdPackages(t *testing.T) {
 	}
 	for _, pkg := range tested {
 		t.Run(pkg, func(t *testing.T) {
+			if linksOpenSSL[pkg] && !haveOpenSSL() {
+				t.Skipf("std/%s binds OpenSSL and this machine has no libssl and libcrypto to link; nothing else in the library needs them", pkg)
+			}
 			t.Parallel()
 			var out strings.Builder
 			res, err := Run(Options{StdRoot: root, Timeout: 30 * time.Second}, filepath.Join(root, pkg), &out)

@@ -1209,9 +1209,15 @@ Huffman code per block; an Inflater and a Deflater fed in pieces),
 `gzip` (compress and decompress, header fields, several members, a
 Reader and a Writer over io's interfaces) and `zlib` (compress and
 decompress); `runtime` (collect_cycles, live_boxes, and with_stack and
-with_stack_get, which run a closure on a larger stack, §6.1); `ffi`.
-Each package's `_test.aj` files are its tests. Not in: TLS, which is
-meant to be a package, as Rust does it.
+with_stack_get, which run a closure on a larger stack, §6.1); `ffi`;
+`tls` (a binding to the system's OpenSSL: a Config, a Context made
+from it once, client, server, dial, dial_ctx and listen, and a Conn
+that is an io.Reader and an io.Writer with close, peer_certificate,
+version, cipher, alpn and key_update); `https` (http's client and
+server over tls, with the same limits, timeouts and strictness: get,
+post, a Client that follows redirects between the two schemes, a
+Server, serve and listen_and_serve).
+Each package's `_test.aj` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
 under the rules of a list element (§2.9): `m[k] += 1`,
@@ -1250,6 +1256,71 @@ channel at once, as a select does, and the call fails with
 accepted connection inherits its listener's channel, so `http.serve_ctx`
 and the client's `get_ctx`, `post_ctx` and `send_ctx` end with a
 context.
+
+TLS is a package, as Rust has it, and the protocol is not written
+here: `tls` binds the system's OpenSSL through the FFI of §9. It lives
+in the standard library and not in a module to fetch because the
+library does not come to depend on OpenSSL by it: a `link` directive
+reaches only the programs that import its package (§8.6), so `tls`
+and `https` are the two packages that need `libssl` and `libcrypto`,
+at build time and at run time, and a program that imports neither,
+the compiler included, builds and runs on a machine that has neither.
+No headers are needed anywhere: the C functions are declared by hand.
+`http` therefore does not import `tls`. It speaks `http://`, answers
+an `https://` URL with an error that names the `https` package, and
+exports the pieces a transport is built from: for a client,
+`outgoing`, the request as it is sent, checked; `exchange_on`, one
+request and response over any Reader and Writer, within the client's
+limits; `redirected`, the request a redirect asks for, without its
+credentials when the origin changes, and the scheme is part of the
+origin; `deadline`, the client's timeout as a channel; for a server,
+`keeper`, the task that keeps the deadlines of a listener's
+connections, and `serve_stream`, the server's loop over one
+connection. `https` is those over a `tls.Conn`, with a redirect loop
+that picks the transport by scheme, so it has http's limits, timeouts
+and refusals and none of its own, and the price of HTTPS is one
+import, paid only by the programs that write it. A server's deadline
+closes the stop channel of the `net.Conn` under the session, which
+ends a handshake that stalls as it ends a request that does.
+
+The library never sees the socket. An `SSL` object reads and writes
+two memory BIOs, and `tls.Conn` moves the bytes between them and its
+`net.Conn`: when the library wants more input the task reads the
+connection, which parks it on the descriptor and on the stop channel
+like any other read, and what the library wants sent goes out with an
+ordinary write. No call into OpenSSL can block a worker thread, the
+runtime needed no new way to wait on a descriptor, and cancellation is
+net's own. OpenSSL keeps its error queue per thread and a task changes
+threads when it parks, so the queue is cleared before every call that
+can fail and read right after it, before anything that can wait; no
+error is left on it. Every `SSL_CTX`, `SSL`, `BIO` and `X509` is held
+by a private struct whose destructor frees it (§2.8). A Context is
+shareable and copies, since a configured `SSL_CTX` is safe to use from
+many threads; a Conn is shareable and does not copy, so it can be
+handed to a task but never used by two.
+
+A client verifies the chain against the roots (the system's store, or
+a file or directory the Config names) and the name against the
+certificate, DNS name or IP address, and sends the name as SNI; there
+is no way to get a session that skipped this short of setting
+`insecure_skip_verify`. The end of a stream is the peer's
+close_notify: a connection that ends without one is
+`tls.Error.Truncated`, never an empty read, and `close()` sends one,
+while dropping a Conn does not, so that a writer that failed half way
+is not taken for one that finished. The minimum version is TLS 1.2
+unless the Config says otherwise, and renegotiation is off.
+
+Written and tested against OpenSSL 3.x (3.0.13). OpenSSL 1.1.1 has
+every function used but one, `SSL_get1_peer_certificate`, which is
+`SSL_get_peer_certificate` there; LibreSSL needs that same name, has
+`SSL_CTX_set_options` only as a macro over `SSL_CTX_ctrl`, and may
+lack `OPENSSL_sk_num` and `OPENSSL_sk_value` under those names. Each
+is marked where it is declared in `std/tls/tls.aj`; a platform file
+with the other spelling is what a port takes. Not in: session
+resumption on the client, choosing a certificate by SNI on the server,
+certificates and keys from memory rather than from PEM files,
+revocation checking, and a Conn split into a reading and a writing
+half for two tasks.
 
 ### 8.3 Dependencies
 
@@ -1397,7 +1468,10 @@ symbol with an assembler label, so it can never clash with a header the
 runtime includes; `@c` structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
 `ffi` package holds C's types as distinct typedefs, with platform files
-for the ones whose width differs; `link` directives become `-l` flags.
+for the ones whose width differs, C strings, and `string_data` and
+`string_from` to pass a string's bytes to C and to take a buffer's
+back; `link` directives become `-l` flags, collected from the
+packages a program imports and from no others.
 Callbacks are in: a top-level function with C's representation
 throughout converts to an `extern "c" fn` pointer to a trampoline that
 moves back onto the task's stack and runs the generated function there,

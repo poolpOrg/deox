@@ -424,8 +424,11 @@ usable wherever a `*T` or `*mut T` is wanted, and `p.field` reads through
 a pointer. C's types live in the `ffi` package under C's names, each a
 distinct type: `ffi.c_int(x)` converts. `ffi.to_cstring(s)` copies a
 string into an owned NUL-terminated `ffi.cstring`; `.ptr()` is what C
-receives, and `ffi.from_cstring(p)` copies back. A `link "m"` anywhere in
-the program adds `-lm` to the link.
+receives, and `ffi.from_cstring(p)` copies back. For bytes that are not
+text, `ffi.string_data(s)` is a pointer to the bytes of `s` themselves,
+to pass with `s.len()`, and `ffi.string_from(p, n)` copies `n` bytes at
+`p` into a string. A `link "m"` anywhere in the program adds `-lm` to
+the link.
 
 A trailing `...` makes a C function variadic: `extern "c" fn printf(fmt:
 *ffi.c_char, ...) -> ffi.c_int`. The extra arguments are values with C's

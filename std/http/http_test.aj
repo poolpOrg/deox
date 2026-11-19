@@ -80,6 +80,10 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
     assert(text == "POST /a%20b?x=1 HTTP/1.1\r\nHost: example.com:8080\r\nX-Thing: yes\r\nContent-Length: 4\r\n\r\ndata", text)
     let plain = format_request(request("GET", "http://example.com/", "")?)
     assert(plain == "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", plain)
+    let secure = format_request(request("GET", "https://example.com:443/", "")?)
+    assert(secure == "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", secure)
+    let odd = format_request(request("GET", "https://example.com:80/", "")?)
+    assert(odd == "GET / HTTP/1.1\r\nHost: example.com:80\r\n\r\n", odd)
     var resp = typed(201, "application/json", "{}")
     resp.headers.add("X-Id", "7")
     let out = format_response(resp, false)
@@ -139,7 +143,7 @@ fn (e: Echo) handle(req: Request) -> Response {
     assert(head.status == 200 && head.body == "" && (head.headers.get("content-length") or "?") == "5", "HEAD")
     match get("https://" + addr + "/") {
         Ok(_)  => panic("spoke https")
-        Err(e) => assert(e.message() == "http: unsupported scheme https", e.message())
+        Err(e) => assert(e.message() == "http: unsupported scheme https: the https package fetches it", e.message())
     }
 
     // Keep-alive: two requests on one connection, then a bad one.
@@ -723,7 +727,16 @@ fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
     let base = "http://" + addr
     // A value with a line in it would be a header of the caller's
     // choosing, or a second request.
-    for (name, value) in [("X", "1\r\nX-Injected: yes"), ("X", "1\nGET /second HTTP/1.1"), ("X", "a\rb"), ("X", "a\x00b"), ("X Y", "1"), ("X:", "1"), ("", "1"), ("X\r\nY", "1")] {
+    for (name, value) in [
+        ("X", "1\r\nX-Injected: yes"),
+        ("X", "1\nGET /second HTTP/1.1"),
+        ("X", "a\rb"),
+        ("X", "a\x00b"),
+        ("X Y", "1"),
+        ("X:", "1"),
+        ("", "1"),
+        ("X\r\nY", "1"),
+    ] {
         var req = request("GET", base + "/", "")?
         req.headers.add(name, value)
         match client().send(req) {
@@ -833,5 +846,78 @@ fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
     }
     assert(limits().max_line == 8192 && limits().max_headers == 100 && limits().max_body == 1048576, "the server's defaults")
     assert(client().limits.max_line == 8192 && client().limits.max_headers == 100 && client().limits.max_body == 67108864, "the client's")
+    return Ok(())
+}
+
+// A stream that is not a socket: what it is asked is kept, and it
+// answers from a script.
+struct Scripted {
+    answer: string
+    pos: size
+    asked: string
+}
+
+fn (s: inout Scripted) read(max: size) -> Result[string, io.Error] {
+    if s.pos >= s.answer.len() { return Ok("") }
+    var n = s.answer.len() - s.pos
+    if n > max { n = max }
+    let out = s.answer[s.pos..s.pos + n].copy()
+    s.pos += n
+    return Ok(out)
+}
+
+fn (s: inout Scripted) write(data: string) -> Result[(), io.Error] {
+    s.asked = s.asked + data
+    return Ok(())
+}
+
+struct Upper { }
+
+fn (u: Upper) handle(req: Request) -> Response {
+    return response(200, strings.to_upper(req.body))
+}
+
+@test fn exchanges_and_serves_over_any_stream() -> Result[(), Error] {
+    let c = client()
+    let script = Scripted{ answer: "HTTP/1.1 302 Found\r\nLocation: https://example.com/next\r\nContent-Length: 0\r\n\r\n", pos: 0, asked: "" }
+    var req = request("POST", "http://example.com/start", "data")?
+    req.headers.set("Authorization", "Bearer secret")
+    let (outcome, used) = c.exchange_on(script, c.outgoing(req)?)
+    let resp = outcome?
+    assert(resp.status == 302, f"status {resp.status}")
+    assert(used.asked == "POST /start HTTP/1.1\r\nHost: example.com\r\nAuthorization: Bearer secret\r\nUser-Agent: aljuna-http/0.1\r\nConnection: close\r\nContent-Length: 4\r\n\r\ndata", used.asked)
+    // The same host under another scheme is another origin.
+    let next = redirected(req, resp)? or panic("a 302 with a Location is a redirect")
+    assert(next.method == "GET" && next.body == "" && next.url.scheme == "https" && next.url.host == "example.com" && next.url.path == "/next", "a 302 turns the POST into a GET at the new place, scheme and all")
+    assert(!next.headers.contains("Authorization"), "http to https is another origin: the credentials stay behind")
+    var here = response(307, "")
+    here.headers.set("Location", "/elsewhere")
+    let kept = redirected(req, here)? or panic("a 307 is a redirect")
+    assert(kept.method == "POST" && kept.body == "data" && (kept.headers.get("Authorization") or "") == "Bearer secret", "the same origin keeps the request whole")
+    match redirected(req, response(200, "done"))? { Some(_) => panic("a 200 is not a redirect"), None => { } }
+    match redirected(req, response(302, ""))? { Some(_) => panic("no Location, no redirect"), None => { } }
+    // What cannot be sent is refused before any stream is needed.
+    var split = request("GET", "http://example.com/", "")?
+    split.headers.add("X-A", "1\r\nX-B: 2")
+    match c.outgoing(split) { Ok(_) => panic("a header with a line break went out"), Err(e) => assert(strings.starts_with(e.message(), "http: malformed"), e.message()) }
+    // The client's limits hold over any stream.
+    var small = client()
+    small.limits.max_body = 4
+    let big = Scripted{ answer: "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", pos: 0, asked: "" }
+    let (too_big, _) = small.exchange_on(big, small.outgoing(request("GET", "http://example.com/", "")?)?)
+    match too_big { Ok(_) => panic("a body past the limit"), Err(e) => assert(e.message() == "http: body larger than 4 bytes", e.message()) }
+
+    // A server's loop over a stream, with the server's limits.
+    let srv = server()
+    let keeper = srv.keeper()
+    let two = Scripted{ answer: "POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\n\r\nhiPOST /b HTTP/1.1\r\nHost: h\r\nConnection: close\r\nContent-Length: 3\r\n\r\nbye", pos: 0, asked: "" }
+    let served = srv.serve_stream(two, Upper{}, keeper.watch())
+    assert(served.asked == "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHIHTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBYE", served.asked)
+    var strict = server()
+    strict.limits.max_headers = 1
+    let many = Scripted{ answer: "GET / HTTP/1.1\r\nHost: h\r\nX-A: 1\r\n\r\n", pos: 0, asked: "" }
+    let refused = strict.serve_stream(many, Upper{}, keeper.watch())
+    assert(strings.starts_with(refused.asked, "HTTP/1.1 431 "), refused.asked)
+    keeper.stop()
     return Ok(())
 }

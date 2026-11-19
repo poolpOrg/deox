@@ -149,3 +149,32 @@ fn (c: inout Counted) read(max: size) -> Result[string, Error] {
     assert(g == "" && !found_g, "a limit of nothing reads nothing")
     return Ok(())
 }
+
+// A Reader that is a Writer as well, as a connection is.
+struct Loop {
+    data: string
+}
+
+fn (l: inout Loop) read(max: size) -> Result[string, Error] {
+    var n = l.data.len()
+    if n > max { n = max }
+    let out = l.data[..n].copy()
+    l.data = l.data[n..].copy()
+    return Ok(out)
+}
+
+fn (l: inout Loop) write(data: string) -> Result[(), Error] {
+    l.data = l.data + data
+    return Ok(())
+}
+
+@test fn buffer_gives_its_source_back() -> Result[(), Error] {
+    var r = buffered(Loop{ data: "first\n" })
+    assert((r.read_line()? or "?") == "first", "a line through the buffer")
+    write_source(&r, "second\n")?
+    assert((r.read_line()? or "?") == "second", "what was written to the source is read back")
+    write_source(&r, "left")?
+    var src = r.into_source()
+    assert(src.read(10)? == "left", "the source comes back with what the buffer never read")
+    return Ok(())
+}

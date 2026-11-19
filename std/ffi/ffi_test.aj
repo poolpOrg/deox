@@ -32,3 +32,15 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
     }
     assert(dst[3] == c_int(4), "memcpy wrote through the pointer")
 }
+
+@test fn buffers_cross_without_a_nul() {
+    let s = "ab\x00cd"
+    var dst = [8]c_uchar{}
+    unsafe {
+        discard memcpy(as_void[c_uchar](&dst[0]), string_data(s), s.len())
+        assert(string_from(as_void[c_uchar](&dst[0]), 5) == s, "five bytes back, the NUL among them")
+        assert(string_from(string_data(s[3..]), 2) == "cd", "a slice's data starts at the slice")
+        assert(string_from(as_void[c_uchar](&dst[0]), 0) == "", "no bytes is the empty string")
+    }
+    assert(dst[2] == c_uchar(0) && dst[4] == c_uchar(100), "memcpy read the string's bytes")
+}

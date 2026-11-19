@@ -336,6 +336,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("%s c; c.p = malloc(p_s.len + 1); memcpy(c.p, aj_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
 	case "ffi..from_cstring":
 		body = "return aj_str_from((const char *)p_p, strlen((const char *)p_p));"
+	case "ffi..string_from":
+		body = "return aj_str_from((const char *)p_p, p_n);"
+	case "ffi..string_data":
+		body = "return (void *)aj_str_data(p_s);"
 	case "ffi.cstring.ptr":
 		body = fmt.Sprintf("return (%s)self.p;", g.cType(sig.Result))
 	case "strings..index":
