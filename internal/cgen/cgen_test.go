@@ -222,6 +222,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "43 files\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  abc\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty\n2f869ec6ab78d5d9f9d3a9d4a251b98e9f87daebb730d3124691e118ae812a62  sub/big\none worker agrees: true\nclean: true\nsub/deep/f07: DIFFERS\nsub/deep/f31: MISSING\nafter a change and a removal: false\n",
 		},
 		{
+			file:    "rewrap.aj",
+			wantOut: "ok 3\nerror: main: outer: middle: bad\n",
+		},
+		{
+			file:    "fortemp.aj",
+			wantOut: "true false 0\n3 is over 2\n3 0\n26 0\ndog\ncat with 9 lives\ndog\n",
+		},
+		{
 			file:    "md.aj",
 			dir:     "../../examples",
 			args:    []string{"selftest"},
@@ -797,6 +805,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/diff.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sum.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/md.aj", args: []string{"selftest"}, must: true},
+		{file: "../checker/testdata/ok/rewrap.aj", must: true},
+		{file: "../checker/testdata/ok/fortemp.aj", must: true},
 		{file: "../../examples/maze.aj", args: []string{"selftest"}, must: true},
 		{file: "../checker/testdata/ok/bytelit.aj", must: true},
 		{file: "../checker/testdata/ok/panicflags.aj", must: true},

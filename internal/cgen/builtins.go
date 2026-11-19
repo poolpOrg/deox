@@ -491,8 +491,14 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	errT := rt.Args[1].(*types.Named) // Error
 	fromT := self.Args[1]
 	ifaceC := g.cType(errT)
-	box := g.boxName(fromT)
-	vt := g.vtable(errT, fromT)
+	// An error that is already the boxed Error is the cause as it is;
+	// any other is boxed first.
+	boxed := types.Identical(fromT, errT)
+	var box, vt string
+	if !boxed {
+		box = g.boxName(fromT)
+		vt = g.vtable(errT, fromT)
+	}
 	// The wrapper box: a message and a cause.
 	wrapT := g.uniqueName("ajt_wrapped_" + g.mangle(fromT))
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", wrapT, wrapT)
@@ -504,6 +510,12 @@ static const struct %s_vt %s = { %s_drop, %s_message };
 
 `, wvt, wrapT, wrapT, wvt, wrapT, wrapT, ifaceC, wvt, wvt, wvt)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
+	if boxed {
+		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.Ok = { ._0 = self.u.Ok._0 } };
+	%s *w = malloc(sizeof *w); aj_hdr_init(&w->hdr); w->msg = aj_str_copy(p_msg); w->cause = self.u.Err._0;
+	return (%s){ .tag = 1, .u.Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
+			g.cType(rt), wrapT, g.cType(rt), ifaceC, wvt)
+	}
 	return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.Ok = { ._0 = self.u.Ok._0 } };
 	%s *b = malloc(sizeof *b); aj_hdr_init(&b->hdr); b->val = self.u.Err._0;
 	%s *w = malloc(sizeof *w); aj_hdr_init(&w->hdr); w->msg = aj_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };

@@ -1779,11 +1779,31 @@ func (l *llGen) memzero2(ptr string, size int64) {
 // ---------------------------------------------------------------------------
 // Iterator loops
 
+// adoptTemps hands the live temporaries of the statement so far to the
+// innermost scope, which drops them when it ends, however it ends.
+func (l *llGen) adoptTemps() {
+	for _, t := range l.fn.temps {
+		if !t.live || t.adopted || t.cond != "" {
+			continue
+		}
+		held := &llVar{t: t.t, ptr: t.ptr, owned: true, live: l.alloca("i8", 1, "iterarg.live")}
+		l.emit("store i8 1, ptr %s", held.live)
+		l.scopeAdd(held)
+		t.live = false
+		t.adopted = true
+	}
+}
+
 func (l *llGen) forIter(s *ast.ForStmt, ii *checker.IterInfo) {
 	elem := l.g.subst(ii.Elem)
 	switch ii.Kind {
 	case checker.IterSlice, checker.IterArray, checker.IterList:
+		// A temporary that is iterated, the list a call returned, is
+		// read on every turn and must be dropped by a return from the
+		// body too: it belongs to a scope around the loop.
+		l.pushScope()
 		base := l.exprBase(s.Iter)
+		l.adoptTemps()
 		it := l.typeOf(s.Iter)
 		var items, length string
 		switch ii.Kind {
@@ -1834,6 +1854,7 @@ func (l *llGen) forIter(s *ast.ForStmt, ii *checker.IterInfo) {
 		l.emit("store i64 %s, ptr %s", inc, iv)
 		l.emit("br label %%%s", head)
 		l.block(done)
+		l.popScope()
 	case checker.IterMap, checker.IterSet:
 		l.forTable(s, ii, elem)
 	case checker.IterChan:
@@ -1886,16 +1907,7 @@ func (l *llGen) forIter(s *ast.ForStmt, ii *checker.IterInfo) {
 			// What the iterator was built from, a temporary string for
 			// one, is read on every turn: it belongs to the loop's
 			// scope, not to the statement that the first turn ends.
-			for _, t := range l.fn.temps {
-				if !t.live || t.adopted || t.cond != "" {
-					continue
-				}
-				held := &llVar{t: t.t, ptr: t.ptr, owned: true, live: l.alloca("i8", 1, "iterarg.live")}
-				l.emit("store i8 1, ptr %s", held.live)
-				l.scopeAdd(held)
-				t.live = false
-				t.adopted = true
-			}
+			l.adoptTemps()
 		}
 		nextInst := l.g.methodInstance(itT, "next", ii.NextFn, nil)
 		optT := l.g.subst(ii.NextSig.Result)

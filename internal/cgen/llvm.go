@@ -3030,9 +3030,15 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	self := l.place(stripAnd(ci.Recv))
 	v := l.expr(ci.Args[0], et)
 	if !l.isScalar(et) {
-		v = l.consume(v, ci.Args[0])
+		// A list of an interface type takes any value that satisfies
+		// it: boxed here, as an argument of an ordinary call is.
+		v = l.consume(l.coerceTo(v, et, ci.Args[0]), ci.Args[0])
 	} else {
 		v = l.coerce(v, et)
+		if !isTrivial(et) {
+			// A handle is a scalar that owns: the list takes it.
+			v = l.consume(v, ci.Args[0])
+		}
 	}
 	el := l.layoutOf(et)
 	lenP, capP := l.gep(self, 8), l.gep(self, 16)
