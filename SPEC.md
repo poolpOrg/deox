@@ -781,22 +781,56 @@ is effectively free: ten thousand tasks reserve gigabytes of address space
 and use a few megabytes of real memory. Stacks are never moved or grown by
 copying, which is what a tracing collector would be needed for.
 
-- **Default reservation is 256 KiB per task**, with a per-spawn override and
-  a program-wide default (`ALJUNA_STACK`, in bytes). The main task is a
-  task like any other and gets the same reservation, so recursion several
-  thousand frames deep needs the default raised; the per-spawn override
-  is not in yet.
-  Freed stacks are pooled and their pages released to the OS when the pool
-  is idle. OpenBSD accounts anonymous mappings against the data-size limit,
-  so a server holding a hundred thousand tasks there raises the limit or
-  lowers the default; Linux and macOS overcommit and do not care.
+- **Default reservation is 256 KiB per task**, with a program-wide
+  default (`ALJUNA_STACK`, in bytes, rounded up to a power of two and
+  never below 128 KiB). The last 64 KiB are the margin of the check
+  below, so a function with trivial frames recurses four to six
+  thousand deep in the default, by backend, and three in a debug build.
+- **The main task reserves 8 MiB**, what a C program's main thread
+  has, since a program that spawns nothing does all its work there,
+  recursion included. `ALJUNA_MAIN_STACK` (in bytes) sets it, up or down
+  to the default; it is also raised to the default when `ALJUNA_STACK`
+  is larger. It is address space like any other stack: the pages are
+  committed as the recursion reaches them.
+- **A larger stack is asked for where it is needed**, with a library
+  call rather than at the spawn: `runtime.with_stack(bytes, f)` runs
+  `f` on a fresh stack of at least `bytes` and returns when it does, and
+  `runtime.with_stack_get` returns what `f` returns. `spawn` has no
+  syntax for a size and gets none: the call covers a spawned task
+  (`spawn fn() { runtime.with_stack(64 << 20, fn() { walk(tree) }) }`)
+  and also the case `spawn` could not, a deep walk in the middle of a
+  task that is otherwise shallow, with the closure borrowing the
+  caller's locals. The task may park while it is on the larger stack.
+  A size is rounded up to a power of two and is never less than the
+  default.
+- **Freed stacks are pooled.** Those of the default size come from
+  slabs of 32 and go back to a free list, whose pages are released to
+  the OS once it holds more than a burst needs. A larger stack is a
+  mapping of its own; when it is freed its pages are given back with
+  madvise and the mapping is kept for the next request of that size,
+  sixteen of them at most, the rest being unmapped. OpenBSD accounts anonymous
+  mappings against the data-size limit, so a server holding a hundred
+  thousand tasks there raises the limit or lowers the default, and the
+  main task's 8 MiB counts there too; Linux and macOS overcommit and do
+  not care.
 - **Overflow is caught by a prologue check, not a guard page.** One compare
-  and branch per call against the task's stack limit, as Go does. A guard
+  and branch per call, as Go does. A guard
   page splits a mapping and Linux caps a process at about sixty-five
   thousand mappings, so a hundred thousand guarded stacks cannot exist.
   Without guard pages, stacks come from large slabs in a handful of
   mappings, and overflow is a clean panic with a message rather than a
-  segmentation fault.
+  segmentation fault, on a stack of any size. The check masks the stack
+  pointer with the default size and compares what is left with a margin
+  of 64 KiB, so it reads one global and no per-task state. A stack of
+  the default size is aligned to its size, and the check is exact. A
+  larger stack is a whole number of default-sized strides, and in it
+  the same check also fires in the lowest 64 KiB of every stride; the
+  call it then makes looks at the task's real bounds, returns when the
+  stack pointer is only at a stride boundary, and panics when it is in
+  the last 64 KiB of the stack. So the default stack pays nothing for
+  the larger ones, and a larger one pays that call, a few nanoseconds,
+  for each function entered while the stack pointer is in a quarter of
+  its depth beyond the first 192 KiB.
 - **Foreign calls run on the OS thread's own stack.** C code has no prologue
   checks and may use arbitrary stack, so the runtime switches to the
   thread's system stack for the duration of a foreign call and back
@@ -1100,7 +1134,10 @@ that flushes when dropped, copy); `os`
 (files, streaming reads, the standard streams, stdin_lines, the file
 system: stat, is_dir, is_file, list_dir, walk, mkdir_all, remove_all,
 rename, copy_file, read_lines, write_lines, glob and glob_match, cwd,
-temp_dir; args, env, exit, pid, and signals through notify); `path`
+temp_dir; what an archiver restores: chmod, set_modified, truncate,
+hard_link, and symbolic links through symlink, read_link, lstat and
+is_link, which walk and remove_all list and remove but never follow;
+args, env, exit, pid, and signals through notify); `path`
 (join, base, dir, ext, clean, split, rel); `flag` (a flag set with
 bool, int, float, string and duration flags, long and short names,
 `--name=value`, `--` and the positional rest, parse_or_exit and a
@@ -1152,7 +1189,8 @@ deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces),
 `gzip` (compress and decompress, header fields, several members, a
 Reader and a Writer over io's interfaces) and `zlib` (compress and
-decompress); `runtime`; `ffi`.
+decompress); `runtime` (collect_cycles, live_boxes, and with_stack and
+with_stack_get, which run a closure on a larger stack, §6.1); `ffi`.
 Each package's `_test.aj` files are its tests. Not in: TLS, which is
 meant to be a package, as Rust does it.
 
@@ -1473,7 +1511,7 @@ signatures and C-layout types at the boundary.
   receiver is `self`. A string prints as its buffer, offset and
   length; `print *s.buf.data@s.len` shows the text. A debug build's
   frames are larger, so a program that recurses deeply may need
-  `ALJUNA_STACK` raised. The flags are part of the key every object is
+  `ALJUNA_STACK` or `ALJUNA_MAIN_STACK` raised (§6.1). The flags are part of the key every object is
   cached under, so debug and release builds share nothing. `-g` with
   `-backend=llvm` is refused: the IR writer emits no debug metadata.
 - **Runtime** is small: task scheduler, stack allocator, channel
@@ -1499,10 +1537,25 @@ signatures and C-layout types at the boundary.
   panic. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
   below the limit kept for the runtime's own frames. The check reads no
-  thread-local: stacks are a power of two in size and aligned to it, so
-  the base is the stack pointer masked, which stays right after a task
+  thread-local: stacks are a power of two in size and aligned to the
+  default size, so the base of a default stack is the stack pointer
+  masked, which stays right after a task
   moves to another thread while a caller holds a cached thread-local
-  address (a C compiler at -O1 does exactly that). Stacks do not grow:
+  address (a C compiler at -O1 does exactly that). That is also why a
+  larger stack does not get a limit of its own in a thread-local or in
+  the task: generated code has nowhere safe to read it from. The mask
+  stays global, and the stride boundaries it finds inside a larger
+  stack are told from its end by `aj_stack_strip`, a few instructions
+  of assembly around a C function that reads the current task afresh.
+  It returns with every general register as it found it, and its
+  callers are told so (clang's `preserve_most` in C and in the IR; on
+  x86-64 under gcc, which has no such convention, the call is made in
+  inline assembly below the red zone), so the code of a function up to
+  the branch is what it was when the check could only panic: nothing
+  is saved or moved on account of a call the default path never makes.
+  Two exceptions: under gcc on arm64 it is an ordinary call, and under
+  clang on arm64 a function with floating-point parameters keeps them
+  in callee-saved registers across it. Stacks do not grow:
   a task costs one resident page (16 KiB on Apple Silicon, 4 KiB on
   Linux) for as long as it lives, against about 3 KiB for a goroutine,
   and a hundred thousand parked tasks are 1.6 GiB on macOS. Growth was

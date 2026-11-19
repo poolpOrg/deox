@@ -94,6 +94,9 @@ pub struct FileInfo {
     /// Whether it is a regular file: false for a directory, a device, a
     /// pipe or a socket.
     pub is_file: bool
+    /// A symbolic link. Only lstat reports one: stat follows it and
+    /// describes what it leads to.
+    pub is_link: bool
     /// Last modification, in nanoseconds since the Unix epoch.
     pub modified: int
     /// Permission bits.
@@ -103,6 +106,32 @@ pub struct FileInfo {
 /// What is at path, following symbolic links: a link is reported as
 /// what it points at, and a link to nothing as NotFound.
 @builtin pub fn stat(path: string) -> Result[FileInfo, io.Error]
+/// What is at path itself: a symbolic link is reported as one
+/// (is_link, with its own size, time and mode) and never followed.
+@builtin pub fn lstat(path: string) -> Result[FileInfo, io.Error]
+
+/// Whether path is a symbolic link, whatever it points to.
+pub fn is_link(path: string) -> bool {
+    return match lstat(path) {
+        Ok(info) => info.is_link
+        Err(_)   => false
+    }
+}
+
+/// Sets a path's modification time, in nanoseconds since the Unix
+/// epoch, as FileInfo.modified reports it; the access time is left
+/// alone. A symbolic link is not followed: the time set is the
+/// link's own.
+@builtin pub fn set_modified(path: string, unix_nanos: int) -> Result[(), io.Error]
+/// Creates path as a symbolic link holding target, which is stored as
+/// written and need not exist.
+@builtin pub fn symlink(target: string, path: string) -> Result[(), io.Error]
+/// The target a symbolic link holds, as it was written.
+@builtin pub fn read_link(path: string) -> Result[string, io.Error]
+/// Creates dst as another name for the file src: a hard link, link(2).
+@builtin pub fn hard_link(src: string, dst: string) -> Result[(), io.Error]
+/// Cuts a file to size bytes, or extends it with zeros.
+@builtin pub fn truncate(path: string, size: size) -> Result[(), io.Error]
 
 /// Whether anything exists at path.
 pub fn exists(path: string) -> bool {
@@ -140,10 +169,13 @@ pub fn mkdir_all(path: string) -> Result[(), io.Error] {
 }
 
 /// Removes a path and, for a directory, everything under it. A path
-/// that does not exist is not an error.
+/// that does not exist is not an error. A symbolic link is removed
+/// and never followed, so nothing outside path is touched.
 pub fn remove_all(path: string) -> Result[(), io.Error] {
-    if !exists(path) { return Ok(()) }
-    let info = stat(path)?
+    let info = match lstat(path) {
+        Ok(i)  => i
+        Err(_) => return Ok(())
+    }
     if info.is_dir {
         for name in list_dir(path)? {
             remove_all(path + "/" + name)?
@@ -177,7 +209,8 @@ pub fn is_file(path: string) -> bool {
 }
 
 /// Every path under root, depth first with each directory's names in
-/// order, root itself excluded.
+/// order, root itself excluded. A symbolic link is listed and not
+/// followed, so the walk stays under root and ends.
 pub fn walk(root: string) -> Result[List[string], io.Error] {
     var out = List[string]()
     walk_into(root, &out)?
@@ -188,7 +221,11 @@ fn walk_into(dir: string, out: inout List[string]) -> Result[(), io.Error] {
     for name in list_dir(dir)? {
         let p = dir + "/" + name
         out.push(p.copy())
-        if is_dir(p) { walk_into(p, &out)? }
+        let descend = match lstat(p) {
+            Ok(info) => info.is_dir
+            Err(_)   => false
+        }
+        if descend { walk_into(p, &out)? }
     }
     return Ok(())
 }

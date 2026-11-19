@@ -80,3 +80,85 @@ import "strings"
     remove_all(root)?
     return Ok(())
 }
+
+@test fn times_sizes_and_links() -> Result[(), Error] {
+    let root = temp_dir() + f"/aljuna_os_meta_{pid()}"
+    remove_all(root)?
+    mkdir_all(root + "/tree/sub")?
+    mkdir_all(root + "/outside")?
+    write_file(root + "/outside/keep.txt", "keep")?
+    let f = root + "/tree/f.txt"
+    write_file(f, "0123456789")?
+
+    // Whole seconds are asserted: not every filesystem keeps nanoseconds.
+    set_modified(f, 1_000_000_000_123_456_789)?
+    assert(stat(f)?.modified / 1_000_000_000 == 1_000_000_000, "the time that was set is the time reported")
+    set_modified(f, 0)?
+    assert(stat(f)?.modified == 0, "the epoch itself")
+    set_modified(root + "/tree/sub", 86_400_000_000_000)?
+    assert(stat(root + "/tree/sub")?.modified == 86_400_000_000_000, "a directory's time")
+    match set_modified(root + "/nope", 0) {
+        Ok(_)  => panic("set_modified of a missing path succeeded")
+        Err(e) => assert(e.message() == io.Error.NotFound.message(), "a missing path is NotFound")
+    }
+
+    truncate(f, 4)?
+    assert(read_file(f)? == "0123", "truncate cuts")
+    truncate(f, 6)?
+    assert(read_file(f)? == "0123\0\0", "truncate extends with zeros")
+
+    let g = root + "/tree/g.txt"
+    hard_link(f, g)?
+    write_file(g, "through the other name")?
+    assert(read_file(f)? == "through the other name", "two names, one file")
+    remove(g)?
+    assert(exists(f), "removing one name leaves the other")
+    hard_link(f, g)?
+
+    let l = root + "/tree/l"
+    symlink("f.txt", l)?
+    assert(read_link(l)? == "f.txt", "the target as written")
+    let through = stat(l)?
+    let itself = lstat(l)?
+    assert(through.is_file && !through.is_link, "stat follows the link")
+    assert(itself.is_link && !itself.is_file && !itself.is_dir, "lstat does not")
+    assert(is_link(l) && !is_link(f) && !is_link(root + "/nope"), "is_link")
+    assert(!lstat(f)?.is_link && lstat(root + "/tree")?.is_dir, "lstat of what is not a link")
+    match read_link(f) {
+        Ok(_)  => panic("read_link of a regular file succeeded")
+        Err(_) => { }
+    }
+    match symlink("f.txt", l) {
+        Ok(_)  => panic("symlink over an existing name succeeded")
+        Err(_) => { }
+    }
+    symlink("missing", root + "/tree/dangling")?
+    assert(!exists(root + "/tree/dangling") && is_link(root + "/tree/dangling"), "a link to nothing is still a link")
+
+    // The link's own time, where the system can set one; never the
+    // target's.
+    set_modified(f, 1_000_000_000_000_000_000)?
+    match set_modified(l, 2_000_000_000_000_000_000) {
+        Ok(_)  => assert(lstat(l)?.modified / 1_000_000_000 == 2_000_000_000, "the link's time")
+        Err(_) => { }
+    }
+    assert(stat(f)?.modified / 1_000_000_000 == 1_000_000_000, "the target's time is untouched")
+
+    // Neither walk nor remove_all goes through a link: not out of the
+    // tree, and not round a cycle.
+    symlink("../../outside", root + "/tree/sub/out")?
+    symlink("..", root + "/tree/sub/loop")?
+    assert(is_dir(root + "/tree/sub/out") && exists(root + "/tree/sub/out/keep.txt"), "the link leads outside")
+    let all = walk(root + "/tree")?
+    assert(all.len() == 7, f"walk found {all.len()} entries")
+    assert((all.get(5) or "") == root + "/tree/sub/loop" && (all.get(6) or "") == root + "/tree/sub/out", "links are listed, not entered")
+    remove_all(root + "/tree")?
+    assert(!exists(root + "/tree") && !is_link(root + "/tree/dangling"), "the tree is gone, dangling link included")
+    assert(read_file(root + "/outside/keep.txt")? == "keep", "what a link pointed to outside the tree survives")
+    symlink("outside", root + "/alias")?
+    remove_all(root + "/alias")?
+    assert(!is_link(root + "/alias") && read_file(root + "/outside/keep.txt")? == "keep", "remove_all of a link removes the link")
+    remove_all(root)?
+    assert(!exists(root), "cleaned up")
+    return Ok(())
+}

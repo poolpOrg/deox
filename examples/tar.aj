@@ -4,15 +4,20 @@
 //   tar t ARCHIVE           list the archive: mode, size, name
 //   tar x ARCHIVE DIR       extract under DIR
 //   tar selftest            archive a throwaway tree, list it, extract it,
-//                           compare, and feed it three bad archives
+//                           compare, and feed it bad and hostile archives
 //
 // An archive is a run of 512-byte blocks: a header per member (name,
 // mode, size and mtime in octal, a checksum of the header itself, a
-// type flag, and a prefix for names longer than 100 bytes), then the
-// contents padded to a block, and two blocks of zeros at the end. The
+// type flag, the target of a symbolic link, and a prefix for names
+// longer than 100 bytes), then the contents padded to a block, and two
+// blocks of zeros at the end. Files, directories and symbolic links are
+// archived; a link is stored as a link and never followed. The
 // checksum is verified on reading, and a name that is absolute or has
-// a `..` element is refused before anything is written. Permission
-// bits are restored with chmod(2), reached through the C FFI.
+// a `..` element is refused before anything is written. So is a member
+// whose path leads through a symbolic link, which is how an archive
+// would otherwise write outside the directory: a link first, then a
+// file "under" it. Permission bits are restored with chmod(2), reached
+// through the C FFI, and modification times with os.set_modified.
 import "ffi"
 import "io"
 import "os"
@@ -41,8 +46,10 @@ struct Entry {
     size: size
     /// Seconds since the epoch.
     mtime: int
-    /// '0' for a file, '5' for a directory.
+    /// '0' for a file, '5' for a directory, '2' for a symbolic link.
     kind: u8
+    /// What a symbolic link holds; empty for the rest.
+    target: string
 }
 
 fn put_str(h: inout [512]u8, at: size, s: string) {
@@ -75,6 +82,7 @@ fn split_name(name: string) -> Result[(string, string), TarError] {
 
 fn header(e: Entry) -> Result[string, TarError] {
     let (prefix, name) = split_name(e.name)?
+    if e.target.len() > 100 { return Err(TarError.Bad(msg: f"link target too long for ustar: {e.name} -> {e.target}")) }
     var h = [512]u8{}
     put_str(&h, 0, name)
     put_octal(&h, 100, 8, e.mode)
@@ -85,6 +93,7 @@ fn header(e: Entry) -> Result[string, TarError] {
     // The checksum counts its own field as spaces.
     put_str(&h, 148, "        ")
     h[156] = e.kind
+    put_str(&h, 157, e.target)
     put_str(&h, 257, "ustar")
     put_str(&h, 263, "00")
     put_str(&h, 345, prefix)
@@ -129,7 +138,11 @@ fn parse_header(h: string) -> Result[Option[Entry], TarError] {
     let size_field = octal(h, 124, 12)?
     if size_field < 0 { return Err(TarError.Bad(msg: "negative size")) }
     let kind = if h[156] == 0 { '0' } else { h[156] }
-    return Ok(Some(Entry{ name: name, mode: octal(h, 100, 8)?, size: size(size_field), mtime: octal(h, 136, 12)?, kind: kind }))
+    // Eleven octal digits is all a well-formed field holds; a wider
+    // value would not survive the conversion to nanoseconds.
+    let mtime = octal(h, 136, 12)?
+    if mtime < 0 || mtime >= 8_589_934_592 { return Err(TarError.Bad(msg: "modification time out of range")) }
+    return Ok(Some(Entry{ name: name, mode: octal(h, 100, 8)?, size: size(size_field), mtime: mtime, kind: kind, target: field(h, 157, 100) }))
 }
 
 // read_full reads exactly n bytes, or fewer at the end of the file.
@@ -162,18 +175,25 @@ fn contents(f: os.File, e: Entry) -> Result[string, TarError] {
     return Ok(data[..e.size].copy())
 }
 
+// add writes one member. The path is described with lstat: a symbolic
+// link is archived as the link it is, whatever it points to.
 fn add(out: os.File, p: string) -> Result[(), TarError] {
-    let info = os.stat(p)?
+    let info = os.lstat(p)?
     var name = strings.trim_left(path.clean(p), "/")
-    if !info.is_dir && !info.is_file { return Err(TarError.Bad(msg: f"{p}: not a file or a directory")) }
+    if !info.is_dir && !info.is_file && !info.is_link { return Err(TarError.Bad(msg: f"{p}: not a file, a directory or a symbolic link")) }
     if info.is_dir { name = name + "/" }
     let mtime = info.modified / 1_000_000_000
+    if info.is_link {
+        // The mode of a link means nothing and differs between systems.
+        out.write(header(Entry{ name: name, mode: 0o777, size: 0, mtime: mtime, kind: '2', target: os.read_link(p)? })?)?
+        return Ok(())
+    }
     if info.is_dir {
-        out.write(header(Entry{ name: name, mode: info.mode & 0o7777, size: 0, mtime: mtime, kind: '5' })?)?
+        out.write(header(Entry{ name: name, mode: info.mode & 0o7777, size: 0, mtime: mtime, kind: '5', target: "" })?)?
         return Ok(())
     }
     let data = os.read_file(p)?
-    out.write(header(Entry{ name: name, mode: info.mode & 0o7777, size: data.len(), mtime: mtime, kind: '0' })?)?
+    out.write(header(Entry{ name: name, mode: info.mode & 0o7777, size: data.len(), mtime: mtime, kind: '0', target: "" })?)?
     out.write(data)?
     out.write(strings.repeat("\0", padded(data.len()) - data.len()))?
     return Ok(())
@@ -184,7 +204,8 @@ fn create(archive: string, paths: List[string]) -> Result[(), TarError] {
     defer out.close()
     for p in paths {
         add(out, p)?
-        if os.is_dir(p) {
+        // A link to a directory is one member, not a tree.
+        if os.is_dir(p) && !os.is_link(p) {
             for q in os.walk(p)? { add(out, q)? }
         }
     }
@@ -198,7 +219,11 @@ fn list(archive: string) -> Result[List[string], TarError] {
     var lines = List[string]()
     while let Some(e) = next_entry(f)? {
         discard contents(f, e)?
-        lines.push(f"{e.mode:04o} {e.size:8} {e.name}")
+        if e.kind == '2' {
+            lines.push(f"{e.mode:04o} {e.size:8} {e.name} -> {e.target}")
+        } else {
+            lines.push(f"{e.mode:04o} {e.size:8} {e.name}")
+        }
     }
     return Ok(lines)
 }
@@ -221,36 +246,80 @@ fn set_mode(p: string, mode: int) -> Result[(), TarError] {
     return Ok(())
 }
 
-// extract returns how many members it wrote. Directory modes are set
-// last, so that a read-only directory can still be filled.
+// through_link is the first symbolic link on the way from dir to the
+// member name, the member's own place excluded: the link an earlier
+// member planted for this one to be written through. What a link
+// points to is not examined: a path through any link is refused,
+// since deciding where a chain of links ends is the mistake to avoid.
+fn through_link(dir: string, name: string) -> Option[string] {
+    let parts = strings.split(strings.trim_right(name, "/"), "/")
+    var at = dir.copy()
+    var seen = ""
+    for i in 0..parts.len() {
+        if i + 1 == parts.len() { break }
+        let part = parts.get(i) or break
+        if part.len() == 0 || part == "." { continue }
+        at = path.join(at, part)
+        seen = if seen.len() == 0 { part.copy() } else { seen + "/" + part }
+        if os.is_link(at) { return Some(seen) }
+    }
+    return None
+}
+
+// extract returns how many members it wrote. Directory modes and times
+// are set last, so that a read-only directory can still be filled and
+// filling it does not move its time.
 fn extract(archive: string, dir: string) -> Result[int, TarError] {
     let f = os.open(archive)?
     defer f.close()
-    var dirs = List[(string, int)]()
+    var dirs = List[(string, int, int)]()
     var count = 0
     while let Some(e) = next_entry(f)? {
         if !safe(e.name) { return Err(TarError.Bad(msg: f"refusing unsafe name {e.name}")) }
+        if let Some(l) = through_link(dir, e.name) {
+            return Err(TarError.Bad(msg: f"refusing to write {e.name} through the symbolic link {l}"))
+        }
         let data = contents(f, e)?
-        let dest = path.join(dir, e.name)
+        let dest = path.join(dir, strings.trim_right(e.name, "/"))
+        let when = e.mtime * 1_000_000_000
         match e.kind {
             '5' => {
+                // An existing link here would have its target chmod'ed.
+                if os.is_link(dest) { return Err(TarError.Bad(msg: f"refusing to use the symbolic link {e.name} as a directory")) }
                 os.mkdir_all(dest)?
-                dirs.push((dest, e.mode))
+                dirs.push((dest, e.mode, when))
             }
             '0' => {
                 os.mkdir_all(path.dir(dest))?
+                // A link in the member's own place is replaced, not
+                // written through.
+                if os.is_link(dest) { os.remove(dest)? }
                 os.write_file(dest, data)?
                 set_mode(dest, e.mode)?
+                os.set_modified(dest, when)?
+            }
+            '2' => {
+                os.mkdir_all(path.dir(dest))?
+                if os.is_link(dest) { os.remove(dest)? }
+                os.symlink(e.target, dest)?
+                // Not every system can set the time of a link itself.
+                discard os.set_modified(dest, when)
             }
             _   => return Err(TarError.Bad(msg: f"{e.name}: unsupported member type"))
         }
         count += 1
     }
-    while let Some((d, mode)) = dirs.pop() { set_mode(d, mode)? }
+    while let Some((d, mode, when)) = dirs.pop() {
+        set_mode(d, mode)?
+        os.set_modified(d, when)?
+    }
     return Ok(count)
 }
 
-// same_tree compares two directories: names, kinds, modes, contents.
+// same_tree compares two directories: names, kinds, modes, contents,
+// modification times to the second (what the format keeps), and where
+// links point. A link's own mode and time are not compared: systems
+// differ on whether a link has them.
 fn same_tree(a: string, b: string) -> Result[bool, TarError] {
     let left = os.walk(a)?
     let right = os.walk(b)?
@@ -259,9 +328,15 @@ fn same_tree(a: string, b: string) -> Result[bool, TarError] {
         let l = left.get(i) or break
         let r = right.get(i) or break
         if l[a.len()..] != r[b.len()..] { return Ok(false) }
-        let li = os.stat(l)?
-        let ri = os.stat(r)?
-        if li.is_dir != ri.is_dir || li.mode & 0o7777 != ri.mode & 0o7777 { return Ok(false) }
+        let li = os.lstat(l)?
+        let ri = os.lstat(r)?
+        if li.is_dir != ri.is_dir || li.is_file != ri.is_file || li.is_link != ri.is_link { return Ok(false) }
+        if li.is_link {
+            if os.read_link(l)? != os.read_link(r)? { return Ok(false) }
+            continue
+        }
+        if li.mode & 0o7777 != ri.mode & 0o7777 { return Ok(false) }
+        if li.modified / 1_000_000_000 != ri.modified / 1_000_000_000 { return Ok(false) }
         if li.is_file && os.read_file(l)? != os.read_file(r)? { return Ok(false) }
     }
     return Ok(true)
@@ -272,6 +347,16 @@ fn verdict(r: Result[int, TarError]) -> string {
         Ok(n)  => f"extracted {n} members"
         Err(e) => f"rejected: {e.message()}"
     }
+}
+
+// member is one member as it sits in an archive: header, contents,
+// padding.
+fn member(e: Entry, body: string) -> Result[string, TarError] {
+    var sb = strbuf()
+    sb.push(header(e)?)
+    sb.push(body)
+    sb.push(strings.repeat("\0", padded(body.len()) - body.len()))
+    return Ok(sb.into_string())
 }
 
 fn selftest() -> Result[(), TarError] {
@@ -289,8 +374,20 @@ fn selftest() -> Result[(), TarError] {
     os.write_file("src/sub/deep/block", strings.repeat("x", 512))?
     os.write_file("src/sub/run.sh", "#!/bin/sh\necho ran\n")?
     os.write_file(long, "deep\n")?
-    // The modes a fresh file gets depend on the umask; pin them.
-    for p in os.walk("src")? { set_mode(p, if os.is_dir(p) { 0o755 } else { 0o644 })? }
+    // Links: to a file, to a directory, upwards, and to nothing.
+    os.symlink("hello.txt", "src/greeting")?
+    os.symlink("sub/deep", "src/shortcut")?
+    os.symlink("../empty", "src/sub/up")?
+    os.symlink("nowhere", "src/dangling")?
+    // The modes a fresh file gets depend on the umask; pin them. Times
+    // are pinned too, each to a second of its own in 2023, so that the
+    // comparison below can tell a restored time from a fresh one.
+    var tick = 1_700_000_000
+    for p in os.walk("src")? {
+        if !os.is_link(p) { set_mode(p, if os.is_dir(p) { 0o755 } else { 0o644 })? }
+        tick += 3600
+        discard os.set_modified(p, tick * 1_000_000_000)
+    }
     set_mode("src/sub/run.sh", 0o750)?
     set_mode("src/empty", 0o600)?
 
@@ -302,6 +399,8 @@ fn selftest() -> Result[(), TarError] {
     for line in list("a.tar")? { print(line) }
     print(verdict(extract("a.tar", "out")))
     print(f"extracted tree matches: {same_tree("src", "out/src")?}")
+    print(f"a time restored: {os.stat("out/src/hello.txt")?.modified == os.stat("src/hello.txt")?.modified}, to 2023: {os.stat("out/src/sub")?.modified / 1_000_000_000 / 86400 == 19676}")
+    print(f"a link restored: greeting -> {os.read_link("out/src/greeting")?}, {os.read_file("out/src/greeting")?.len()} bytes through it")
 
     // One flipped bit in the second header.
     var bad = strbuf()
@@ -319,13 +418,46 @@ fn selftest() -> Result[(), TarError] {
     for name in ["../escaped", "/tmp/aljuna-tar-absolute", "ok/../../escaped"] {
         let body = "gotcha\n"
         var evil = strbuf()
-        evil.push(header(Entry{ name: name.copy(), mode: 0o644, size: body.len(), mtime: 0, kind: '0' })?)
+        evil.push(header(Entry{ name: name.copy(), mode: 0o644, size: body.len(), mtime: 0, kind: '0', target: "" })?)
         evil.push(body)
         evil.push(strings.repeat("\0", padded(body.len()) - body.len() + 2 * block))
         os.write_file("evil.tar", evil.into_string())?
         print(f"{name}: {verdict(extract("evil.tar", "jail"))}")
     }
-    print(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/aljuna-tar-absolute")}")
+    // Archives that plant a link and then write through it: to a
+    // directory beside the jail, to an absolute path, and one level down.
+    os.mkdir_all("beside")?
+    for target in ["../beside", "/tmp", "../../beside"] {
+        let body = "gotcha\n"
+        let planted = if target == "../../beside" { "ok/door" } else { "door" }
+        var evil = strbuf()
+        evil.push(member(Entry{ name: planted.copy(), mode: 0o777, size: 0, mtime: 0, kind: '2', target: target.copy() }, "")?)
+        evil.push(member(Entry{ name: planted + "/aljuna-tar-through", mode: 0o644, size: body.len(), mtime: 0, kind: '0', target: "" }, body)?)
+        evil.push(strings.repeat("\0", 2 * block))
+        os.write_file("evil.tar", evil.into_string())?
+        os.remove_all("jail")?
+        print(f"{planted} -> {target}: {verdict(extract("evil.tar", "jail"))}")
+    }
+    // A link, then a directory of the same name whose mode would land
+    // on the link's target, then a file of the same name, which takes
+    // the link's place instead of being written where it points.
+    os.write_file("beside/victim", "intact\n")?
+    var twice = strbuf()
+    twice.push(member(Entry{ name: "door", mode: 0o777, size: 0, mtime: 0, kind: '2', target: "../beside" }, "")?)
+    twice.push(member(Entry{ name: "door/", mode: 0o000, size: 0, mtime: 0, kind: '5', target: "" }, "")?)
+    twice.push(strings.repeat("\0", 2 * block))
+    os.write_file("evil.tar", twice.into_string())?
+    os.remove_all("jail")?
+    print(f"door -> ../beside, then door/: {verdict(extract("evil.tar", "jail"))}")
+    var swap = strbuf()
+    swap.push(member(Entry{ name: "door", mode: 0o777, size: 0, mtime: 0, kind: '2', target: "../beside/victim" }, "")?)
+    swap.push(member(Entry{ name: "door", mode: 0o644, size: 9, mtime: 0, kind: '0', target: "" }, "replaced\n")?)
+    swap.push(strings.repeat("\0", 2 * block))
+    os.write_file("evil.tar", swap.into_string())?
+    os.remove_all("jail")?
+    print(f"door -> ../beside/victim, then door: {verdict(extract("evil.tar", "jail"))}; door is a file: {os.is_file("jail/door") && !os.is_link("jail/door")}; victim {strings.trim_space(os.read_file("beside/victim")?)}")
+    let beside_mode = os.stat("beside")?.mode & 0o777
+    print(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/aljuna-tar-absolute") || os.exists("beside/aljuna-tar-through") || os.exists("/tmp/aljuna-tar-through") || beside_mode == 0}")
     os.chdir("/")?
     os.remove_all(dir)?
     return Ok(())

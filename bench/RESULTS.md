@@ -13,6 +13,67 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-19, stack sizes
+
+The main task now has an 8 MiB stack and `runtime.with_stack` hands out
+larger ones (SPEC §6.1); stacks still do not grow. The prologue check is
+the same mask and compare, and what it calls when it fires may now
+return, because inside a larger stack it also fires at every 256 KiB
+stride. Measured on a different machine from the rest of this file, a
+shared 4-core x86-64 Linux VM (gcc 13.3 for the C backend, clang 18 for
+the IR), so the numbers compare with each other and with nothing above.
+Wall time in ms, best of 11, and instructions executed under cachegrind
+with one worker (dispatch 300000, binarytrees 14), which do not depend
+on what else the machine is doing:
+
+| program | before (ms) | after (ms) | instructions before | after |
+|---|---:|---:|---:|---:|
+| binarytrees, C backend | 3811.5 | 3850.3 | 991 945 402 | 991 951 482 |
+| binarytrees, LLVM backend | 3851.1 | 3860.6 | 979 164 913 | 979 171 575 |
+| dispatch, C backend | 222.2 | 226.9 | 297 855 121 | 299 826 688 |
+| dispatch, LLVM backend | 283.1 | 282.6 | 422 694 436 | 422 699 404 |
+| tasks, C backend | 353.4 | 349.9 | | |
+| tasks, LLVM backend | 372.0 | 367.2 | | |
+
+The times are within the noise of that machine. The instruction counts
+are equal but for dispatch under gcc, 0.7% more: its sort has the
+comparison closure inlined into its loops with the closure's own check,
+and with a path that comes back from the check gcc allocates the
+registers of the insertion loop a little differently. The code of a
+function that is not inlined is the same instruction for instruction
+up to the branch.
+
+Three other ways to give a task a larger stack were measured or ruled
+out first:
+
+- **A per-task limit in a thread-local**, compared with the stack
+  pointer. This is the check that fired on healthy stacks (2026-11-17):
+  a caller may hold the thread-local's address across a park. It was
+  built anyway to see what it would buy: dispatch 303 761 715
+  instructions, 2.0% more than the mask; binarytrees the same.
+- **The call that may return made as an ordinary call.** Every function
+  then keeps its arguments in callee-saved registers across a call it
+  never makes, which it pushes and pops on the path it does take:
+  dispatch 314 546 339 instructions, 5.6% more; binarytrees 0.2% more.
+  Hence the assembly entry that keeps the registers, and telling the
+  compiler so. Without also telling it that the call writes no memory,
+  a check inlined into a loop was reloaded and retested every turn:
+  dispatch 312 036 025 under gcc, 4.8% more, and 7.2% more with clang
+  as the C compiler.
+- **One period for every stack**, the largest size, with each stack at
+  the bottom of a slot that big. The check stays exact and can only
+  panic, but a 256 KiB task then holds 8 MiB of address space and a
+  page-table page of its own, which is a second page per task where
+  finding 5 of 2026-11-17 already counts one.
+
+What a larger stack pays: the call at a stride boundary, for each
+function entered while the stack pointer is in the lowest quarter of a
+stride. Two hundred recursions 600 000 deep on a 32 MiB stack take
+1955 ms over 256 KiB strides and 1914 ms with the default raised to
+32 MiB, where there is no boundary to find (C backend; 1904 and 1948
+under the LLVM backend): nothing that shows next to the cache misses of
+a recursion that deep.
+
 ## 2026-11-18, the two backends
 
 `bench/suite.py` now builds every aljunalang program with both

@@ -40,14 +40,12 @@ cleanup, no tracing garbage collector.
   an HTTP checker with retries), `lru.aj`, `sim.aj`, `big.aj` (generic
   containers on counted handles, a discrete-event simulation, big
   integers), and `tar.aj`, `asm.aj`, `pack.aj` (binary data: a ustar
-  archiver, an assembler and its virtual machine, an LZ77 and Huffman
+  archiver that keeps times and symbolic links, an assembler and its virtual machine, an LZ77 and Huffman
   compressor). And `gz.aj` (gzip files through the standard
   library's `gzip`, streamed both ways and readable by gzip(1)).
   Two short tours with a fixed output: `errors.aj` (an error enum per
   layer, `?`, `or`, `wrap`, `defer` and `errdefer`) and `shapes.aj`
   (structs, an enum, methods, an interface and generic functions).
-  A known gap these left open: the main task has the same 256 KiB
-  stack as any other.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`, `doc`, `lsp`. `-backend=llvm` on `build` and `emit`
@@ -208,5 +206,7 @@ change to one package recompiles that package and relinks, the standard
 library's objects are shared by every program, and a rebuild with
 nothing changed is a copy. `ALJUNA_STD` points the compiler at a source
 tree instead, for work on the library. At run time `ALJUNA_WORKERS` sets the worker thread count and
-`ALJUNA_STACK` the task stack size in bytes, rounded up to a power of
-two.
+`ALJUNA_STACK` the stack size of a spawned task in bytes, rounded up to a
+power of two (256 KiB by default), and `ALJUNA_MAIN_STACK` that of the
+main task (8 MiB by default); `runtime.with_stack` runs a closure on a
+larger stack where a deep recursion needs one (SPEC §6.1).

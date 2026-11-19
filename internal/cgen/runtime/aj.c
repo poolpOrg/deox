@@ -5,6 +5,7 @@
 #include <math.h>
 #include <time.h>
 #include <sys/mman.h>
+#include <sys/time.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -421,6 +422,69 @@ __asm__(
 	"	ret\n");
 #endif
 
+/* int aj_stack_strip(void): what a prologue check calls when the stack
+ * pointer is in the lowest AJ_STACK_MARGIN bytes of a default-sized
+ * stride. The answer is aj_stack_strip_c's: nonzero at the end of the
+ * stack, zero at a stride boundary inside a larger one. Every general
+ * register but the result's is returned as it was found, which is what
+ * the callers were promised (aj.h): on x86-64 all of them, and the C
+ * function is built not to touch the vector ones; on arm64 x9 to x15 on
+ * top of what the C convention keeps. The x86-64 version may be entered
+ * with the stack pointer at any alignment, so it aligns it itself. */
+int aj_stack_strip_c(uintptr_t sp);
+
+#if defined(__aarch64__)
+__asm__(
+	".text\n"
+	".globl " AJ_SYM(aj_stack_strip) "\n"
+	".p2align 2\n"
+	AJ_SYM(aj_stack_strip) ":\n"
+	"	stp x29, x30, [sp, #-80]!\n"
+	"	mov x29, sp\n"
+	"	stp x9, x10, [sp, #16]\n"
+	"	stp x11, x12, [sp, #32]\n"
+	"	stp x13, x14, [sp, #48]\n"
+	"	str x15, [sp, #64]\n"
+	"	add x0, sp, #80\n"
+	"	bl " AJ_SYM(aj_stack_strip_c) "\n"
+	"	ldp x9, x10, [sp, #16]\n"
+	"	ldp x11, x12, [sp, #32]\n"
+	"	ldp x13, x14, [sp, #48]\n"
+	"	ldr x15, [sp, #64]\n"
+	"	ldp x29, x30, [sp], #80\n"
+	"	ret\n");
+#elif defined(__x86_64__)
+__asm__(
+	".text\n"
+	".globl " AJ_SYM(aj_stack_strip) "\n"
+	".p2align 4\n"
+	AJ_SYM(aj_stack_strip) ":\n"
+	"	pushq %rbp\n"
+	"	movq %rsp, %rbp\n"
+	"	pushq %rcx\n"
+	"	pushq %rdx\n"
+	"	pushq %rsi\n"
+	"	pushq %rdi\n"
+	"	pushq %r8\n"
+	"	pushq %r9\n"
+	"	pushq %r10\n"
+	"	pushq %r11\n"
+	"	andq $-16, %rsp\n"
+	"	leaq 16(%rbp), %rdi\n"
+	"	callq " AJ_SYM(aj_stack_strip_c) "\n"
+	"	leaq -64(%rbp), %rsp\n"
+	"	popq %r11\n"
+	"	popq %r10\n"
+	"	popq %r9\n"
+	"	popq %r8\n"
+	"	popq %rdi\n"
+	"	popq %rsi\n"
+	"	popq %rdx\n"
+	"	popq %rcx\n"
+	"	popq %rbp\n"
+	"	ret\n");
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Tasks                                                               */
 
@@ -492,6 +556,9 @@ static __attribute__((noinline)) aj_worker *aj_worker_now(void) {
 
 uintptr_t aj_stack_mask;
 
+/* Larger stacks kept mapped for the next task that asks for one. */
+#define AJ_BIG_POOL 16
+
 static struct {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
@@ -501,15 +568,39 @@ static struct {
 	int wakes;            /* wake-ups signalled but not yet taken by a woken worker */
 	int nworkers;
 	aj_worker **workers;
-	aj_size stack_size;
-	/* Stacks of finished tasks, reused. */
+	aj_size stack_size; /* the default, a power of two */
+	/* Stacks of finished tasks, reused: those of the default size, and
+	 * a few larger ones. */
 	void **free_stacks;
 	int nfree, cfree;
+	struct {
+		void *stack;
+		aj_size size;
+	} big[AJ_BIG_POOL];
+	int nbig;
 } aj_sched = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
 int aj_exit_code;
 
 static inline aj_task *aj_current(void) { return aj_worker_now()->current; }
+
+/* Whether a prologue check that fired at sp found the end of the stack
+ * (1) or only a stride boundary inside a larger one (0). Called from
+ * aj_stack_strip, which keeps the general registers; nothing here may
+ * use a vector register on the way to returning 0, and the thread-local
+ * is read afresh on every call, so a task that moved is seen where it
+ * is. Off any task (a callback on a thread of C's own) the stack is a
+ * borrowed one of the default size, where the check is exact. */
+#if defined(__x86_64__)
+__attribute__((target("general-regs-only")))
+#endif
+__attribute__((noinline, used)) int aj_stack_strip_c(uintptr_t sp) {
+	aj_worker *w = aj_cur_worker;
+	if (w == NULL) return 1;
+	aj_task *t = w->current;
+	if (t == NULL) return 1;
+	return sp - (uintptr_t)t->stack < AJ_STACK_MARGIN || sp - (uintptr_t)t->stack >= t->stack_size;
+}
 
 /* The global queue, under aj_sched.mu. */
 static void aj_global_push_locked(aj_task *t) {
@@ -714,18 +805,81 @@ static aj_task *aj_next_task(aj_worker *w) {
 /* Free stacks kept warm (pages resident) before the rest are returned. */
 #define AJ_STACK_POOL_KEEP 256
 
+static void aj_stack_release(void *stack, aj_size size) {
+#if defined(MADV_FREE)
+	madvise(stack, size, MADV_FREE);
+#elif defined(MADV_DONTNEED)
+	madvise(stack, size, MADV_DONTNEED);
+#endif
+}
+
+static int aj_stack_flags(void) {
+	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#ifdef MAP_STACK
+	/* OpenBSD refuses a stack pointer outside a MAP_STACK mapping. */
+	flags |= MAP_STACK;
+#endif
+	return flags;
+}
+
+/* A stack size as the allocator hands them out: a power of two, never
+ * less than floor. */
+static aj_size aj_stack_round(aj_size bytes, aj_size floor) {
+	aj_size size = floor;
+	while (size < bytes && size <= SIZE_MAX / 2) size *= 2;
+	return size;
+}
+
+/* A stack larger than the default is a mapping of its own, aligned to
+ * the default size so the prologue check's strides start at its base.
+ * There are few of them (the main task's, those of runtime.with_stack),
+ * so a mapping each is no threat to the mapping limit; a freed one gives
+ * its pages back and stays mapped for the next of its size, up to
+ * AJ_BIG_POOL of them. */
+static void *aj_big_stack_alloc(aj_size size) {
+	pthread_mutex_lock(&aj_sched.mu);
+	for (int i = 0; i < aj_sched.nbig; i++) {
+		if (aj_sched.big[i].size != size) continue;
+		void *s = aj_sched.big[i].stack;
+		aj_sched.big[i] = aj_sched.big[--aj_sched.nbig];
+		pthread_mutex_unlock(&aj_sched.mu);
+		return s;
+	}
+	pthread_mutex_unlock(&aj_sched.mu);
+	aj_size align = aj_sched.stack_size;
+	if (size > SIZE_MAX - align) aj_panic_cstr("cannot allocate a task stack");
+	char *m = mmap(NULL, size + align, PROT_READ | PROT_WRITE, aj_stack_flags(), -1, 0);
+	if (m == MAP_FAILED) aj_panic_cstr("cannot allocate a task stack");
+	char *s = (char *)(((uintptr_t)m + align - 1) & ~(uintptr_t)(align - 1));
+	/* Keep exactly the stack, so that unmapping it later is exact too. */
+	if (s > m) munmap(m, (aj_size)(s - m));
+	if (s + size < m + size + align) munmap(s + size, (aj_size)((m + size + align) - (s + size)));
+	return s;
+}
+
+static void aj_big_stack_free(void *stack, aj_size size) {
+	/* Released before it is listed: once listed it may be taken. */
+	aj_stack_release(stack, size);
+	pthread_mutex_lock(&aj_sched.mu);
+	if (aj_sched.nbig < AJ_BIG_POOL) {
+		aj_sched.big[aj_sched.nbig].stack = stack;
+		aj_sched.big[aj_sched.nbig].size = size;
+		aj_sched.nbig++;
+		pthread_mutex_unlock(&aj_sched.mu);
+		return;
+	}
+	pthread_mutex_unlock(&aj_sched.mu);
+	munmap(stack, size);
+}
+
 static void *aj_stack_alloc(aj_size size) {
+	if (size != aj_sched.stack_size) return aj_big_stack_alloc(size);
 	aj_worker *w = aj_cur_worker;
 	if (w != NULL && w->nstacks > 0) return w->stacks[--w->nstacks];
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.nfree == 0) {
 		/* One stack of slack so the first can be aligned to the size. */
-		int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#ifdef MAP_STACK
-		/* OpenBSD refuses a stack pointer outside a MAP_STACK mapping. */
-		flags |= MAP_STACK;
-#endif
-		char *m = mmap(NULL, size * (AJ_STACK_SLAB + 1), PROT_READ | PROT_WRITE, flags, -1, 0);
+		char *m = mmap(NULL, size * (AJ_STACK_SLAB + 1), PROT_READ | PROT_WRITE, aj_stack_flags(), -1, 0);
 		if (m == MAP_FAILED) {
 			pthread_mutex_unlock(&aj_sched.mu);
 			aj_panic_cstr("cannot allocate a task stack");
@@ -743,7 +897,11 @@ static void *aj_stack_alloc(aj_size size) {
 	return s;
 }
 
-static void aj_stack_free(void *stack) {
+static void aj_stack_free(void *stack, aj_size size) {
+	if (size != aj_sched.stack_size) {
+		aj_big_stack_free(stack, size);
+		return;
+	}
 	aj_worker *w = aj_cur_worker;
 	if (w != NULL && w->nstacks < 16) {
 		w->stacks[w->nstacks++] = stack;
@@ -757,16 +915,10 @@ static void aj_stack_free(void *stack) {
 	aj_sched.free_stacks[aj_sched.nfree++] = stack;
 	bool crowded = aj_sched.nfree > AJ_STACK_POOL_KEEP;
 	pthread_mutex_unlock(&aj_sched.mu);
-	if (crowded) {
-		/* The pool holds more than a burst of tasks will need again:
-		 * give this stack's pages back to the OS while keeping the
-		 * mapping, so the peak of a spawn storm does not stay resident. */
-#if defined(MADV_FREE)
-		madvise(stack, aj_sched.stack_size, MADV_FREE);
-#elif defined(MADV_DONTNEED)
-		madvise(stack, aj_sched.stack_size, MADV_DONTNEED);
-#endif
-	}
+	/* The pool holds more than a burst of tasks will need again: give
+	 * this stack's pages back to the OS while keeping the mapping, so
+	 * the peak of a spawn storm does not stay resident. */
+	if (crowded) aj_stack_release(stack, size);
 }
 
 /* The first thing a new task runs. The worker it is on may change every
@@ -807,13 +959,13 @@ static void aj_task_entry(void) {
 	abort();
 }
 
-static aj_task *aj_task_new(void (*fn)(void *), void *arg) {
+static aj_task *aj_task_new(void (*fn)(void *), void *arg, aj_size stack_size) {
 	aj_task *t = calloc(1, sizeof *t);
 	if (t == NULL) aj_panic_cstr("out of memory");
 	t->threshold = 64;
 	t->fn = fn;
 	t->arg = arg;
-	t->stack_size = aj_sched.stack_size;
+	t->stack_size = stack_size;
 	t->stack = aj_stack_alloc(t->stack_size);
 	uintptr_t top = ((uintptr_t)t->stack + t->stack_size) & ~(uintptr_t)15;
 #if defined(__aarch64__)
@@ -829,7 +981,31 @@ static aj_task *aj_task_new(void (*fn)(void *), void *arg) {
 }
 
 void aj_spawn(void (*fn)(void *), void *ctx) {
-	aj_ready(aj_task_new(fn, ctx));
+	aj_ready(aj_task_new(fn, ctx, aj_sched.stack_size));
+}
+
+/* The task's stack and its size name the stack it is running on, which
+ * is what the prologue check and the panic trace go by, so they are
+ * swapped for the duration. The task may park inside fn and come back
+ * on another thread; it is the task that is kept, never the worker. */
+void aj_with_stack(aj_size bytes, void (*fn)(void *), void *arg) {
+	aj_worker *w = aj_worker_now();
+	aj_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL) {
+		/* A callback on a thread of C's own has only its borrowed stack. */
+		fn(arg);
+		return;
+	}
+	aj_size size = aj_stack_round(bytes, aj_sched.stack_size);
+	void *stack = aj_stack_alloc(size);
+	void *saved = t->stack;
+	aj_size saved_size = t->stack_size;
+	t->stack = stack;
+	t->stack_size = size;
+	aj_call_on_stack((char *)stack + size - 16, fn, arg);
+	t->stack = saved;
+	t->stack_size = saved_size;
+	aj_stack_free(stack, size);
 }
 
 #if defined(__aarch64__)
@@ -943,7 +1119,7 @@ static void aj_schedule(void) {
 				exit(aj_exit_code);
 			}
 			free(t->roots);
-			aj_stack_free(t->stack);
+			aj_stack_free(t->stack, t->stack_size);
 			free(t);
 			break;
 		case AJ_RUNNABLE:
@@ -967,12 +1143,19 @@ void aj_run(void (*fn)(void *), void *arg) {
 	aj_sched.stack_size = 256 * 1024;
 	const char *env = getenv("ALJUNA_STACK");
 	if (env != NULL) {
-		long v = atol(env);
-		aj_size size = 2 * AJ_STACK_MARGIN;
-		while ((long)size < v) size *= 2;
-		aj_sched.stack_size = size;
+		long long v = atoll(env);
+		aj_sched.stack_size = aj_stack_round(v > 0 ? (aj_size)v : 0, 2 * AJ_STACK_MARGIN);
 	}
 	aj_stack_mask = aj_sched.stack_size - 1;
+	/* The main task is where a program that spawns nothing does all its
+	 * work, recursion included, so it gets what a C program's main thread
+	 * has; ALJUNA_MAIN_STACK says otherwise, down to the default. */
+	aj_size main_stack = aj_stack_round(8 << 20, aj_sched.stack_size);
+	env = getenv("ALJUNA_MAIN_STACK");
+	if (env != NULL) {
+		long long v = atoll(env);
+		if (v > 0) main_stack = aj_stack_round((aj_size)v, aj_sched.stack_size);
+	}
 	int n = (int)sysconf(_SC_NPROCESSORS_ONLN);
 	env = getenv("ALJUNA_WORKERS");
 	if (env != NULL) {
@@ -991,7 +1174,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 	}
 	aj_poll_init();
 	aj_timer_init();
-	aj_task *main_task = aj_task_new(fn, arg);
+	aj_task *main_task = aj_task_new(fn, arg, main_stack);
 	main_task->is_main = true;
 	aj_global_push(main_task);
 	for (int i = 1; i < n; i++) {
@@ -2805,15 +2988,19 @@ int aj_rt_std_fd(int which) {
 	return fd;
 }
 
-int aj_rt_stat(aj_string path, aj_size *size, bool *is_dir, bool *is_file, aj_int *mtime, aj_int *mode) {
+/* follow is stat(2), which reports what a symbolic link leads to; without
+ * it lstat(2), which reports the link itself. */
+int aj_rt_stat(aj_string path, bool follow, aj_size *size, bool *is_dir, bool *is_file, bool *is_link, aj_int *mtime, aj_int *mode) {
 	char *c = aj_cstr(path);
 	struct stat st;
-	int r = stat(c, &st);
+	int r = follow ? stat(c, &st) : lstat(c, &st);
+	int e = errno;
 	free(c);
-	if (r != 0) return errno;
+	if (r != 0) return e;
 	*size = (aj_size)st.st_size;
 	*is_dir = S_ISDIR(st.st_mode);
 	*is_file = S_ISREG(st.st_mode);
+	*is_link = S_ISLNK(st.st_mode);
 #if defined(__APPLE__)
 	*mtime = (aj_int)st.st_mtimespec.tv_sec * 1000000000LL + st.st_mtimespec.tv_nsec;
 #else
@@ -2885,6 +3072,108 @@ int aj_rt_chmod(aj_string path, aj_int mode) {
 	int rc = chmod(c, (mode_t)(mode & 07777));
 	free(c);
 	return rc == 0 ? 0 : errno;
+}
+
+/* Sets the modification time and leaves the access time alone. A final
+ * symbolic link is not followed: it is the link's own time that is set,
+ * which is what restoring a tree needs. */
+int aj_rt_set_modified(aj_string path, aj_int ns) {
+	char *c = aj_cstr(path);
+	/* Floor division, so that a time before the epoch keeps a
+	 * nanosecond part in range. */
+	aj_int sec = ns / 1000000000LL, nsec = ns % 1000000000LL;
+	if (nsec < 0) {
+		sec--;
+		nsec += 1000000000LL;
+	}
+	int rc, e;
+#if defined(UTIME_OMIT) && defined(AT_SYMLINK_NOFOLLOW)
+	struct timespec ts[2];
+	ts[0].tv_sec = 0;
+	ts[0].tv_nsec = UTIME_OMIT;
+	ts[1].tv_sec = (time_t)sec;
+	ts[1].tv_nsec = (long)nsec;
+	rc = utimensat(AT_FDCWD, c, ts, AT_SYMLINK_NOFOLLOW);
+	e = errno;
+#else
+	/* No utimensat: the access time has to be read back to be kept, and
+	 * the times have microseconds. */
+	struct stat st;
+	struct timeval tv[2];
+	rc = lstat(c, &st);
+	e = errno;
+	if (rc == 0) {
+		tv[0].tv_sec = st.st_atime;
+		tv[0].tv_usec = 0;
+		tv[1].tv_sec = (time_t)sec;
+		tv[1].tv_usec = (suseconds_t)(nsec / 1000);
+		rc = lutimes(c, tv);
+		e = errno;
+	}
+#endif
+	free(c);
+	return rc == 0 ? 0 : e;
+}
+
+int aj_rt_symlink(aj_string target, aj_string link) {
+	char *a = aj_cstr(target), *b = aj_cstr(link);
+	int r = symlink(a, b);
+	int e = errno;
+	free(a);
+	free(b);
+	return r != 0 ? e : 0;
+}
+
+/* The target of a symbolic link. readlink(2) truncates without saying
+ * so, so the buffer grows until the answer is shorter than it; a target
+ * is a path, and anything past a megabyte is refused as too long. */
+int aj_rt_read_link(aj_string path, aj_string *out) {
+	char *c = aj_cstr(path);
+	size_t cap = 256;
+	for (;;) {
+		char *buf = malloc(cap);
+		if (buf == NULL) {
+			free(c);
+			return ENOMEM;
+		}
+		ssize_t n = readlink(c, buf, cap);
+		if (n < 0) {
+			int e = errno;
+			free(buf);
+			free(c);
+			return e;
+		}
+		if ((size_t)n < cap) {
+			*out = aj_str_from(buf, (aj_size)n);
+			free(buf);
+			free(c);
+			return 0;
+		}
+		free(buf);
+		if (cap >= (1u << 20)) {
+			free(c);
+			return ENAMETOOLONG;
+		}
+		cap *= 2;
+	}
+}
+
+int aj_rt_link(aj_string from, aj_string to) {
+	char *a = aj_cstr(from), *b = aj_cstr(to);
+	int r = link(a, b);
+	int e = errno;
+	free(a);
+	free(b);
+	return r != 0 ? e : 0;
+}
+
+int aj_rt_truncate(aj_string path, aj_size size) {
+	if (size > (aj_size)INT64_MAX) return EFBIG;
+	char *c = aj_cstr(path);
+	int r = truncate(c, (off_t)size);
+	int e = errno;
+	free(c);
+	return r != 0 ? e : 0;
 }
 
 int aj_rt_rmdir(aj_string path) {

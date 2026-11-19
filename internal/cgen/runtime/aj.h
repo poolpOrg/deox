@@ -543,17 +543,56 @@ void aj_yield(void);
 #define AJ_UNROLL_FULL
 #endif
 
-/* Task stacks are a power of two in size and aligned to their size, so
- * a stack's base is the stack pointer with its low bits cleared. The
- * prologue check of every generated function therefore reads no
- * thread-local: a task that moved to another thread while a caller held
- * a cached thread-local address would compare against the wrong limit.
- * aj_stack_mask is the stack size minus one, set once at start; the
- * margin keeps room for the runtime's own frames below the last checked
- * one (SPEC §6.1). */
+/* Task stacks are a power of two in size and aligned to the default
+ * size, so in a stack of the default size the base is the stack pointer
+ * with its low bits cleared. The prologue check of every generated
+ * function therefore reads no thread-local: a task that moved to another
+ * thread while a caller held a cached thread-local address would compare
+ * against the wrong limit. aj_stack_mask is the default stack size minus
+ * one, set once at start; the margin keeps room for the runtime's own
+ * frames below the last checked one (SPEC §6.1).
+ *
+ * A larger stack (the main task's, runtime.with_stack) is a whole number
+ * of default-sized strides, so the same check also fires in the lowest
+ * margin of every stride inside it. aj_stack_strip, which the check
+ * then calls, tells the two apart: zero when the stack pointer is only
+ * at a stride boundary, nonzero when it is in the margin of the stack
+ * itself. It is written in assembly and keeps every general register
+ * but the one its result comes back in, and it is called so that the
+ * compiler knows: no argument is moved to a callee-saved register or
+ * spilled on account of a call the usual path never makes, and the
+ * function's code up to the branch is what it was when the check could
+ * only panic. clang is told with a calling convention; gcc on x86-64
+ * has none to say it with, so there the call is made in assembly, below
+ * the red zone the compiler may be using. It is declared pure, which it
+ * is (it reads the stack pointer and the task, and writes nothing): a
+ * check inlined into a loop then does not make the compiler reload the
+ * mask and test again on every turn. */
 extern uintptr_t aj_stack_mask;
 #define AJ_STACK_MARGIN (64 * 1024)
 __attribute__((noreturn)) void aj_stack_overflow(void);
+#if defined(__clang__) && (defined(__x86_64__) || defined(__aarch64__))
+__attribute__((preserve_most, pure)) int aj_stack_strip(void);
+#define AJ_STACK_STRIP() aj_stack_strip()
+#elif defined(__GNUC__) && defined(__x86_64__) && !defined(__APPLE__)
+static inline __attribute__((always_inline)) int aj_stack_strip_call(void) {
+	/* No "memory" among the clobbers: nothing the compiler can see is
+	 * written, and a function inlined into a loop keeps its check out
+	 * of the loop only if the mask is known to survive this. */
+	int over;
+	__asm__ volatile("leaq -128(%%rsp), %%rsp\n\tcall aj_stack_strip\n\tleaq 128(%%rsp), %%rsp" : "=a"(over) : : "cc");
+	return over;
+}
+#define AJ_STACK_STRIP() aj_stack_strip_call()
+#else
+/* An ordinary call: correct, since the callee keeps more than the C
+ * convention asks, but the caller cannot take advantage of it. */
+__attribute__((pure)) int aj_stack_strip(void);
+#define AJ_STACK_STRIP() aj_stack_strip()
+#endif
+/* Runs fn(arg) on a fresh stack of at least bytes (rounded up to a power
+ * of two, never less than the default) and returns when it does. */
+void aj_with_stack(aj_size bytes, void (*fn)(void *), void *arg);
 
 /* Foreign calls run on the worker thread's own stack, not the task's
  * (SPEC §6.1): fn(arg) runs there and returns here. A callback from C
@@ -561,7 +600,7 @@ __attribute__((noreturn)) void aj_stack_overflow(void);
  * to the task's stack for the duration; a callback cannot park. */
 void aj_foreign_call(void (*fn)(void *), void *arg);
 void aj_callback_call(void (*fn)(void *), void *arg);
-#define AJ_STACK_CHECK() do { char probe_; if (((uintptr_t)&probe_ & aj_stack_mask) < AJ_STACK_MARGIN) aj_stack_overflow(); } while (0)
+#define AJ_STACK_CHECK() do { char probe_; if (__builtin_expect(((uintptr_t)&probe_ & aj_stack_mask) < AJ_STACK_MARGIN, 0) && AJ_STACK_STRIP()) aj_stack_overflow(); } while (0)
 /* Parks the task until ns nanoseconds have passed. */
 void aj_sleep_ns(int64_t ns);
 int64_t aj_now_ns(void);  /* monotonic */
@@ -661,7 +700,13 @@ aj_u64 aj_rt_entropy(void);
 aj_u64 aj_rt_splitmix(aj_u64 *state);
 bool aj_rt_parse_int_base(aj_string s, aj_int base, aj_int *out);
 bool aj_rt_parse_float(aj_string s, aj_f64 *out);
-int aj_rt_stat(aj_string path, aj_size *size, bool *is_dir, bool *is_file, aj_int *mtime, aj_int *mode);
+int aj_rt_stat(aj_string path, bool follow, aj_size *size, bool *is_dir, bool *is_file, bool *is_link, aj_int *mtime, aj_int *mode);
+/* Each 0, else errno. */
+int aj_rt_set_modified(aj_string path, aj_int ns);
+int aj_rt_symlink(aj_string target, aj_string link);
+int aj_rt_read_link(aj_string path, aj_string *out);
+int aj_rt_link(aj_string from, aj_string to);
+int aj_rt_truncate(aj_string path, aj_size size);
 int aj_rt_list_dir(aj_string path, aj_list_raw *out);
 int aj_rt_mkdir(aj_string path);
 int aj_rt_rmdir(aj_string path);

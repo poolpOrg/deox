@@ -187,10 +187,31 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	self->s2 ^= t;
 	self->s3 = (self->s3 << 45) | (self->s3 >> 19);
 	return result;`
-	case "os..stat":
+	case "os..stat", "os..lstat":
+		// FileInfo is filled by field name, so its layout is the
+		// generated struct's under both backends.
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("aj_size sz; bool d, f; aj_int m, md; int e = aj_rt_stat(p_path, &sz, &d, &f, &m, &md);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ .size = sz, .is_dir = d, .is_file = f, .modified = m, .mode = md } } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+		follow := "true"
+		if fn.Name() == "lstat" {
+			follow = "false"
+		}
+		body = fmt.Sprintf("aj_size sz; bool d, f, l; aj_int m, md; int e = aj_rt_stat(p_path, %s, &sz, &d, &f, &l, &m, &md);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = (%s){ .size = sz, .is_dir = d, .is_file = f, .is_link = l, .modified = m, .mode = md } } };",
+			follow, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "os..set_modified":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_set_modified(p_path, p_unix_nanos);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..symlink":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_symlink(p_target, p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..hard_link":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_link(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..truncate":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_truncate(p_path, p_size);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..read_link":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read_link(p_path, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..list_dir":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("%s l = { NULL, 0, 0 }; int e = aj_rt_list_dir(p_path, (aj_list_raw *)&l);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.Ok = { ._0 = l } };",
@@ -291,6 +312,20 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
 	case "runtime..collect_cycles":
 		body = "aj_collect_cycles();"
+	case "runtime..with_stack":
+		// The closure crosses the stack switch by address; the trampoline
+		// is what runs on the new stack.
+		fnT := g.cType(sig.Params[1].Type)
+		tramp := g.uniqueName("ajs_with_stack")
+		fmt.Fprintf(&g.funcs, "static void %s(void *p) { %s *f = p; f->fn(f->env); }\n", tramp, fnT)
+		body = fmt.Sprintf("aj_with_stack(p_bytes, %s, &p_f);", tramp)
+	case "runtime..with_stack_get":
+		// As with_stack, with the result in a record of this frame.
+		fnT := g.cType(sig.Params[1].Type)
+		rt := g.cType(sig.Result)
+		tramp := g.uniqueName("ajs_with_stack")
+		fmt.Fprintf(&g.funcs, "struct %s_args { %s *f; %s r; };\nstatic void %s(void *p) { struct %s_args *a = p; a->r = a->f->fn(a->f->env); }\n", tramp, fnT, rt, tramp, tramp)
+		body = fmt.Sprintf("struct %s_args a = { .f = &p_f };\n\taj_with_stack(p_bytes, %s, &a);\n\treturn a.r;", tramp, tramp)
 	case "runtime..live_boxes":
 		body = "return __atomic_load_n(&aj_live_boxes, __ATOMIC_RELAXED);"
 	case "ffi..as_ptr":

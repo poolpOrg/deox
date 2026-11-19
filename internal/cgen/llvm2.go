@@ -1195,6 +1195,14 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	l.emit("%s = icmp ult i64 %s, 65536", c, a)
 	l.emit("br i1 %s, label %%stack.fail, label %%start", c)
 	l.block("stack.fail")
+	// Zero when the stack pointer is only at a stride boundary of a
+	// larger stack; every general register is kept across it (aj.h).
+	strip := l.tmp()
+	l.emit("%s = call preserve_mostcc i32 @aj_stack_strip()", strip)
+	over := l.tmp()
+	l.emit("%s = icmp ne i32 %s, 0", over, strip)
+	l.emit("br i1 %s, label %%stack.over, label %%start", over)
+	l.block("stack.over")
 	l.emit("call void @aj_stack_overflow()")
 	l.emit("unreachable")
 	l.block("start")
