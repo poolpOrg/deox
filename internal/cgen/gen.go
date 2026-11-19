@@ -51,6 +51,7 @@ type Gen struct {
 	pre      strings.Builder // forward declarations
 	typeDefs strings.Builder // struct definitions, dependency order
 	lits     strings.Builder // string literals
+	data     strings.Builder // package-level values that are static data (static.go)
 	protos   strings.Builder // function prototypes
 	funcs    strings.Builder // function bodies
 
@@ -76,9 +77,13 @@ type Gen struct {
 	fn      *fnState
 	errs    []string
 	globals map[*types.Var]*cvar
-	seeded  bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
-	initFn  string // the globals initialiser, "" when there are none
-	shallow bool   // emitting a shallow drop: skip candidate children
+	// The declarations of the package-level values and the constants
+	// their initialisers evaluate to, nil for one that is not constant.
+	valueDecls   map[*types.Var]*ast.ValueDecl
+	constGlobals map[*types.Var]*constVal
+	seeded       bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
+	initFn       string // the globals initialiser, "" when there are none
+	shallow      bool   // emitting a shallow drop: skip candidate children
 	// structuralTop makes the next Named drop skip the type's own drop
 	// method, for the receiver inside that method.
 	structuralTop bool
@@ -328,6 +333,10 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString(g.typeDefs.String())
 	out.WriteString("\n")
 	out.WriteString(g.lits.String())
+	if g.data.Len() > 0 {
+		out.WriteString("\n")
+		out.WriteString(g.data.String())
+	}
 	out.WriteString("\n")
 	out.WriteString(g.protos.String())
 	out.WriteString("\n")
@@ -1851,8 +1860,33 @@ func (g *Gen) globalVar(v *types.Var) *cvar {
 	}
 	cv := &cvar{v: v, name: externalGlobal(v), typ: v.Type}
 	g.globals[v] = cv
-	fmt.Fprintf(&g.pre, "extern %s %s;\n", g.cType(v.Type), cv.name)
+	ct := g.cType(v.Type)
+	if g.staticGlobal(v) != nil && !g.valueDecl(v).Mutable {
+		fmt.Fprintf(&g.pre, "extern const %s %s;\n", ct, cv.name)
+		cv.readOnly(ct)
+		return cv
+	}
+	fmt.Fprintf(&g.pre, "extern %s %s;\n", ct, cv.name)
 	return cv
+}
+
+// readOnly makes cv the variable of a constant defined in read-only
+// data: the C object is const, and generated code, which takes
+// addresses and builds slices with unqualified types, reaches it
+// through a pointer that drops the qualifier. Nothing stores through
+// it, the checker having refused every assignment to a `let`.
+func (cv *cvar) readOnly(ctype string) {
+	cv.sym = cv.name
+	cv.name = fmt.Sprintf("((%s *)&%s)", ctype, cv.sym)
+	cv.ptr = true
+}
+
+// symbol is the C symbol of a package-level value.
+func (cv *cvar) symbol() string {
+	if cv.sym != "" {
+		return cv.sym
+	}
+	return cv.name
 }
 
 // emitGlobals defines the package-level values and their initialiser:
@@ -1886,10 +1920,18 @@ func (g *Gen) emitGlobals() {
 	fs := newFnState(&fnInst{name: g.initFn, sig: &types.Signature{}})
 	g.fn = fs
 	g.pushScope(false, "")
+	// Whether code of the package being initialised may have run: only
+	// its own functions can name its values, and only an initialiser
+	// that is not a constant can call them.
+	var pkg *types.Package
+	ran := false
 	for _, d := range decls {
 		v := d.Var
 		if v.Type == nil {
 			continue
+		}
+		if v.Pkg != pkg {
+			pkg, ran = v.Pkg, false
 		}
 		name := g.uniqueName("ajg_" + sanitize(v.Name()))
 		if g.pkg != nil {
@@ -1897,10 +1939,31 @@ func (g *Gen) emitGlobals() {
 		}
 		cv := &cvar{v: v, name: name, typ: v.Type}
 		g.globals[v] = cv
-		fmt.Fprintf(&g.pre, "%s%s %s;\n", linkage, g.cType(v.Type), name)
 		vd := d.Decl.(*ast.ValueDecl)
+		c := g.staticGlobal(v)
+		if vd.Mutable && ran {
+			// An earlier initialiser may have stored into this variable,
+			// and its own, running now, overwrites that as it always did.
+			c = nil
+		}
+		if c != nil {
+			// Static data: nothing to run at start-up. A constant read
+			// before its turn has its value already, where it used to
+			// read as zero.
+			ct, qual := g.cType(v.Type), ""
+			if !vd.Mutable {
+				qual = "const "
+				cv.readOnly(ct)
+			}
+			fmt.Fprintf(&g.data, "%s%s%s %s = %s;\n", linkage, qual, ct, name, g.constInit(c))
+			continue
+		}
+		fmt.Fprintf(&g.pre, "%s%s %s;\n", linkage, g.cType(v.Type), name)
 		if vd.Value == nil {
 			continue
+		}
+		if g.constGlobal(v) == nil {
+			ran = true
 		}
 		if g.debug {
 			fs.file = g.absFile(d.File)

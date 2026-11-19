@@ -1943,11 +1943,11 @@ func (l *llGen) ident(x *ast.Ident) llVal {
 		if cv := l.g.globals[o]; cv != nil {
 			t := cv.typ
 			if l.isScalar(t) {
-				l.declare(cv.name, fmt.Sprintf("@%s = external global %s", cv.name, l.mem(t)))
+				l.declare(cv.symbol(), fmt.Sprintf("@%s = external global %s", cv.symbol(), l.mem(t)))
 			} else {
-				l.declare(cv.name, fmt.Sprintf("@%s = external global i8", cv.name))
+				l.declare(cv.symbol(), fmt.Sprintf("@%s = external global i8", cv.symbol()))
 			}
-			return llVal{t: t, v: l.load(t, "@"+cv.name), place: true}
+			return llVal{t: t, v: l.load(t, "@"+cv.symbol()), place: true}
 		}
 		l.errorf("%s: the llvm backend cannot reach %s yet", x.At, x.Name)
 	default:
@@ -1970,7 +1970,7 @@ func (l *llGen) place(e ast.Expr) string {
 			}
 			if cv := l.g.globals[v]; cv != nil {
 				l.ident(x)
-				return "@" + cv.name
+				return "@" + cv.symbol()
 			}
 		}
 	case *ast.IndexExpr:
@@ -2003,8 +2003,8 @@ func (l *llGen) place(e ast.Expr) string {
 		if sel != nil && sel.Kind == checker.SelPkgMember {
 			if v, ok := sel.Obj.(*types.Var); ok {
 				if cv := l.g.globalVar(v); cv != nil {
-					l.declare(cv.name, fmt.Sprintf("@%s = external global i8", cv.name))
-					return "@" + cv.name
+					l.declare(cv.symbol(), fmt.Sprintf("@%s = external global i8", cv.symbol()))
+					return "@" + cv.symbol()
 				}
 			}
 		}
@@ -2118,11 +2118,11 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 			if cv := l.g.globalVar(v); cv != nil {
 				t := cv.typ
 				if l.isScalar(t) {
-					l.declare(cv.name, fmt.Sprintf("@%s = external global %s", cv.name, l.mem(t)))
+					l.declare(cv.symbol(), fmt.Sprintf("@%s = external global %s", cv.symbol(), l.mem(t)))
 				} else {
-					l.declare(cv.name, fmt.Sprintf("@%s = external global i8", cv.name))
+					l.declare(cv.symbol(), fmt.Sprintf("@%s = external global i8", cv.symbol()))
 				}
-				return llVal{t: t, v: l.load(t, "@"+cv.name), place: true}
+				return llVal{t: t, v: l.load(t, "@"+cv.symbol()), place: true}
 			}
 		}
 	}

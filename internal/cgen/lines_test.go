@@ -18,7 +18,7 @@ import (
 // and no function starts under a source line it did not ask for.
 func TestDebugLines(t *testing.T) {
 	directive := regexp.MustCompile(`^\t*#line ([0-9]+) "(.*)"$`)
-	for _, path := range []string{"../../examples/kv.aj", "../../examples/lisp.aj", "../../examples/md.aj", "../checker/testdata/ok/panics.aj"} {
+	for _, path := range []string{"../../examples/kv.aj", "../../examples/lisp.aj", "../../examples/md.aj", "../checker/testdata/ok/panics.aj", "../checker/testdata/ok/statics.aj"} {
 		t.Run(path, func(t *testing.T) {
 			src, err := os.ReadFile(path)
 			if err != nil {

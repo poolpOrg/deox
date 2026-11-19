@@ -1,0 +1,561 @@
+package cgen
+
+import (
+	"fmt"
+	"math"
+	"math/big"
+	"strings"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/aljunalang/internal/types"
+)
+
+// Static data. A package-level array, tuple or struct whose initialiser
+// is a compile-time constant is emitted as an initialised C object, read
+// only for a `let`, instead of being built in the package initialiser
+// and copied into a global at start-up: no code runs for it, the pages
+// are shared and paged in on demand, and the C compiler does not have to
+// optimise a function holding one aggregate temporary per element, which
+// took gcc time quadratic in the size of a table.
+//
+// The constant is evaluated here rather than left to C, because the
+// language's arithmetic traps and C's constant expressions do not:
+// whatever cannot be shown to be in range is not a constant, and keeps
+// the initialiser path, where it traps as it always did.
+
+type constKind int
+
+const (
+	constInt constKind = iota
+	constFloat
+	constBool
+	constString
+	constTuple
+	constArray
+	constStruct
+	constEnum
+)
+
+// constVal is a value known at compile time.
+type constVal struct {
+	kind    constKind
+	i       *big.Int
+	f       string // a float, spelled in C
+	b       bool
+	s       string      // a string's bytes
+	elems   []*constVal // elements, fields in declaration order, or a variant's payload
+	names   []string    // the C names of a struct's or a payload's fields
+	variant *types.Variant
+	// agg is set when the value holds an aggregate somewhere, which
+	// decides how an array of it is laid out on the page.
+	agg bool
+}
+
+// staticGlobal returns the constant a package-level value is emitted as,
+// or nil when it is initialised at start-up: only aggregates are static,
+// so that a scalar constant is spelled as it always was.
+func (g *Gen) staticGlobal(v *types.Var) *constVal {
+	switch t := v.Type.(type) {
+	case *types.Array:
+	case *types.Tuple:
+		if len(t.Elems) == 0 {
+			return nil
+		}
+	case *types.Named:
+		if _, ok := t.Underlying().(*types.Struct); !ok {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return g.constGlobal(v)
+}
+
+// valueDecl returns the declaration of a package-level value.
+func (g *Gen) valueDecl(v *types.Var) *ast.ValueDecl {
+	if g.valueDecls == nil {
+		g.valueDecls = map[*types.Var]*ast.ValueDecl{}
+		for _, p := range g.info.Packages {
+			for _, d := range g.info.Decls[p] {
+				if vd, ok := d.Decl.(*ast.ValueDecl); ok && d.Var != nil {
+					g.valueDecls[d.Var] = vd
+				}
+			}
+		}
+	}
+	return g.valueDecls[v]
+}
+
+// constGlobal evaluates the initialiser of a package-level value, nil
+// when it is not a constant.
+func (g *Gen) constGlobal(v *types.Var) *constVal {
+	if c, ok := g.constGlobals[v]; ok {
+		return c
+	}
+	if g.constGlobals == nil {
+		g.constGlobals = map[*types.Var]*constVal{}
+	}
+	// Not a constant while it is being evaluated: the checker refuses a
+	// value that reads itself, and this must not loop if it ever did not.
+	g.constGlobals[v] = nil
+	vd := g.valueDecl(v)
+	if vd == nil || vd.Value == nil || v.Type == nil {
+		return nil
+	}
+	c := g.constExpr(vd.Value, v.Type)
+	g.constGlobals[v] = c
+	return c
+}
+
+// constExpr evaluates e as a constant of type want, nil when it is not
+// one this backend can lay out.
+func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return g.constExpr(x.X, want)
+	case *ast.BasicLit:
+		return g.constLit(x, want)
+	case *ast.UnaryExpr:
+		return g.constUnary(x, want)
+	case *ast.BinaryExpr:
+		return g.constBinary(x, want)
+	case *ast.Ident:
+		if vi := g.info.Variants[x]; vi != nil {
+			return g.constVariant(vi, nil, want)
+		}
+		if v, ok := g.info.Uses[x].(*types.Var); ok {
+			return g.constRef(v, want)
+		}
+	case *ast.SelectorExpr:
+		if vi := g.info.Variants[x]; vi != nil {
+			return g.constVariant(vi, nil, want)
+		}
+		if sel := g.info.Selections[x]; sel != nil && sel.Kind == checker.SelPkgMember {
+			if v, ok := sel.Obj.(*types.Var); ok {
+				return g.constRef(v, want)
+			}
+		}
+	case *ast.CallExpr:
+		ci := g.info.Calls[x]
+		if ci == nil {
+			return nil
+		}
+		switch ci.Kind {
+		case checker.CallVariant:
+			return g.constVariant(ci.Variant, ci.Args, want)
+		case checker.CallConversion:
+			return g.constConversion(ci, want)
+		}
+	case *ast.TupleLit:
+		t, ok := want.(*types.Tuple)
+		if !ok || len(t.Elems) != len(x.Elems) || g.info.Borrowed[x] {
+			return nil
+		}
+		c := &constVal{kind: constTuple, agg: true}
+		for i, el := range x.Elems {
+			if !c.add(g.constExpr(el, t.Elems[i])) {
+				return nil
+			}
+		}
+		return c
+	case *ast.ArrayLit:
+		t, ok := want.(*types.Array)
+		if !ok || len(x.Elems) == 0 || int64(len(x.Elems)) != int64(t.Len) {
+			return nil
+		}
+		c := &constVal{kind: constArray, agg: true}
+		for _, el := range x.Elems {
+			if !c.add(g.constExpr(el, t.Elem)) {
+				return nil
+			}
+		}
+		return c
+	case *ast.StructLit:
+		n, ok := want.(*types.Named)
+		if !ok || g.info.StructLits[x] == nil || !types.Identical(g.info.StructLits[x], n) {
+			return nil
+		}
+		st, ok := n.Underlying().(*types.Struct)
+		if !ok {
+			return nil
+		}
+		c := &constVal{kind: constStruct, agg: true}
+		for _, f := range st.Fields {
+			for _, fi := range x.Fields {
+				if fi.Name != f.Name {
+					continue
+				}
+				if !c.add(g.constExpr(fi.Value, f.Type)) {
+					return nil
+				}
+				c.names = append(c.names, sanitize(f.Name))
+			}
+		}
+		return c
+	}
+	return nil
+}
+
+func (c *constVal) add(el *constVal) bool {
+	if el == nil {
+		return false
+	}
+	c.elems = append(c.elems, el)
+	return true
+}
+
+// constRef is the value of another package-level constant. A `var` is
+// not one: its value is whatever the program last stored in it. The
+// checker refuses a use before the declaration is complete, so the
+// constant named was initialised before this one in either scheme.
+func (g *Gen) constRef(v *types.Var, want types.Type) *constVal {
+	vd := g.valueDecl(v)
+	if vd == nil || vd.Mutable || v.Mutable || v.Type == nil || !types.Identical(v.Type, want) {
+		return nil
+	}
+	return g.constGlobal(v)
+}
+
+// constVariant builds an enum value in the tagged layout; an Option
+// kept in a nullable handle has no constant payload to hold.
+func (g *Gen) constVariant(vi *checker.VariantInfo, args []ast.Expr, want types.Type) *constVal {
+	en, ok := want.(*types.Named)
+	if !ok || vi.Enum == nil || !types.Identical(vi.Enum, en) {
+		return nil
+	}
+	if _, niche := g.optNiche(en); niche {
+		return nil
+	}
+	u, ok := en.Underlying().(*types.Enum)
+	if !ok || vi.Variant.Index >= len(u.Variants) {
+		return nil
+	}
+	fields := u.Variants[vi.Variant.Index].Fields
+	if len(fields) != len(args) {
+		return nil
+	}
+	c := &constVal{kind: constEnum, variant: vi.Variant, agg: true}
+	for i, a := range args {
+		if !c.add(g.constExpr(a, fields[i].Type)) {
+			return nil
+		}
+		c.names = append(c.names, fieldName(fields[i], i))
+	}
+	return c
+}
+
+// constLit evaluates a literal in the type its context gives it.
+func (g *Gen) constLit(x *ast.BasicLit, want types.Type) *constVal {
+	b, ok := want.(*types.Basic)
+	if !ok {
+		return nil
+	}
+	switch x.Kind {
+	case token.INT:
+		n, ok := new(big.Int).SetString(strings.ReplaceAll(x.Lit, "_", ""), 0)
+		if !ok {
+			return nil
+		}
+		if b.Kind == types.F32 || b.Kind == types.F64 {
+			return &constVal{kind: constFloat, f: n.String() + ".0"}
+		}
+		if b.Kind == types.Rune {
+			return nil
+		}
+		return constInteger(n, b)
+	case token.FLOAT:
+		if b.Kind != types.F32 && b.Kind != types.F64 {
+			return nil
+		}
+		return &constVal{kind: constFloat, f: strings.ReplaceAll(x.Lit, "_", "")}
+	case token.RUNE:
+		// A rune, or a byte where the context wants one.
+		if b.Kind != types.Rune && b.Kind != types.U8 {
+			return nil
+		}
+		r := []rune(unescape(x.Lit))
+		if len(r) == 0 {
+			return nil
+		}
+		return constInteger(big.NewInt(int64(r[0])), b)
+	case token.STRING:
+		if b.Kind != types.String {
+			return nil
+		}
+		return &constVal{kind: constString, s: unescape(x.Lit)}
+	case token.RAWSTRING:
+		if b.Kind != types.String {
+			return nil
+		}
+		return &constVal{kind: constString, s: x.Lit}
+	case token.TRUE, token.FALSE:
+		if b.Kind != types.Bool {
+			return nil
+		}
+		return &constVal{kind: constBool, b: x.Kind == token.TRUE}
+	}
+	return nil
+}
+
+// constInteger is n as a value of the integer type b, nil when it does
+// not fit: the initialiser path then decides, by trapping or not, what
+// the program means. Values wider than 64 bits are left to that path
+// too, C having no literal for them.
+func constInteger(n *big.Int, b *types.Basic) *constVal {
+	bits, signed, ok := intLimits(b)
+	if !ok || b.IsUntyped() {
+		return nil
+	}
+	if bits > 64 {
+		bits = 64
+	}
+	lo, hi := big.NewInt(0), new(big.Int).Lsh(big.NewInt(1), uint(bits))
+	if signed {
+		hi.Rsh(hi, 1)
+		lo.Neg(hi)
+	}
+	if n.Cmp(lo) < 0 || n.Cmp(hi) >= 0 {
+		return nil
+	}
+	return &constVal{kind: constInt, i: n}
+}
+
+func (g *Gen) constUnary(x *ast.UnaryExpr, want types.Type) *constVal {
+	b, ok := want.(*types.Basic)
+	if !ok {
+		return nil
+	}
+	if x.Op != token.SUB && x.Op != token.TILDE {
+		return nil
+	}
+	if b.Kind == types.F32 || b.Kind == types.F64 {
+		v := g.constExpr(x.X, want)
+		if v == nil || v.kind != constFloat || x.Op != token.SUB {
+			return nil
+		}
+		return &constVal{kind: constFloat, f: "-(" + v.f + ")"}
+	}
+	bits, signed, ok := intLimits(b)
+	if !ok {
+		return nil
+	}
+	if x.Op == token.SUB {
+		// The operand of a minus may be one past the type's maximum.
+		if lit, ok := unparenLit(x.X); ok && lit.Kind == token.INT && signed {
+			n, ok := new(big.Int).SetString(strings.ReplaceAll(lit.Lit, "_", ""), 0)
+			if !ok {
+				return nil
+			}
+			return constInteger(n.Neg(n), b)
+		}
+		v := g.constExpr(x.X, want)
+		if v == nil || v.kind != constInt {
+			return nil
+		}
+		return constInteger(new(big.Int).Neg(v.i), b)
+	}
+	v := g.constExpr(x.X, want)
+	if v == nil || v.kind != constInt || bits > 64 {
+		return nil
+	}
+	n := new(big.Int).Not(v.i)
+	if !signed {
+		n.And(n, new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), uint(bits)), big.NewInt(1)))
+	}
+	return constInteger(n, b)
+}
+
+func unparenLit(e ast.Expr) (*ast.BasicLit, bool) {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.BasicLit:
+			return x, true
+		default:
+			return nil, false
+		}
+	}
+}
+
+// constBinary folds integer arithmetic whose operands and result all fit
+// the type; anything that would trap is not a constant.
+func (g *Gen) constBinary(x *ast.BinaryExpr, want types.Type) *constVal {
+	b, ok := want.(*types.Basic)
+	if !ok {
+		return nil
+	}
+	bits, _, ok := intLimits(b)
+	if !ok || bits > 64 {
+		return nil
+	}
+	switch x.Op {
+	case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.SHL, token.SHR:
+	default:
+		return nil
+	}
+	l := g.constExpr(x.X, want)
+	if l == nil || l.kind != constInt {
+		return nil
+	}
+	n := new(big.Int)
+	if x.Op == token.SHL || x.Op == token.SHR {
+		c, ok := g.constInt(x.Y)
+		if !ok || c < 0 || c >= int64(bits) {
+			return nil
+		}
+		if x.Op == token.SHL {
+			if l.i.Sign() < 0 {
+				return nil
+			}
+			return constInteger(n.Lsh(l.i, uint(c)), b)
+		}
+		return constInteger(n.Rsh(l.i, uint(c)), b)
+	}
+	r := g.constExpr(x.Y, want)
+	if r == nil || r.kind != constInt {
+		return nil
+	}
+	switch x.Op {
+	case token.ADD:
+		n.Add(l.i, r.i)
+	case token.SUB:
+		n.Sub(l.i, r.i)
+	case token.MUL:
+		n.Mul(l.i, r.i)
+	case token.QUO, token.REM:
+		if r.i.Sign() == 0 {
+			return nil
+		}
+		// Truncated, as the language and C divide.
+		if x.Op == token.QUO {
+			n.Quo(l.i, r.i)
+		} else {
+			n.Rem(l.i, r.i)
+		}
+	case token.AND:
+		n.And(l.i, r.i)
+	case token.OR:
+		n.Or(l.i, r.i)
+	case token.XOR:
+		n.Xor(l.i, r.i)
+	}
+	return constInteger(n, b)
+}
+
+// constConversion folds T(x) between numeric types when the value fits,
+// which is when the conversion does not trap (SPEC §4.4).
+func (g *Gen) constConversion(ci *checker.CallInfo, want types.Type) *constVal {
+	b, ok := want.(*types.Basic)
+	if !ok || ci.Conv != "" || len(ci.Args) != 1 || ci.ConvType == nil || !types.Identical(ci.ConvType, want) {
+		return nil
+	}
+	at, ok := g.info.Types[ci.Args[0]].(*types.Basic)
+	if !ok {
+		return nil
+	}
+	if at.IsUntyped() {
+		// A constant the checker found representable in the target.
+		return g.constExpr(ci.Args[0], want)
+	}
+	v := g.constExpr(ci.Args[0], at)
+	if v == nil {
+		return nil
+	}
+	switch {
+	case at.Kind == b.Kind:
+		return v
+	case v.kind != constInt || at.Kind == types.Rune || b.Kind == types.Rune:
+		return nil
+	case b.Kind == types.F32 || b.Kind == types.F64:
+		return &constVal{kind: constFloat, f: v.i.String() + ".0"}
+	}
+	return constInteger(v.i, b)
+}
+
+// constInit spells a constant as a C initialiser. Tuples and arrays are
+// positional, in the order defineType lays them out; structs and enum
+// payloads name their fields.
+func (g *Gen) constInit(c *constVal) string {
+	var sb strings.Builder
+	g.writeConst(&sb, c, 1)
+	return sb.String()
+}
+
+func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
+	switch c.kind {
+	case constInt:
+		switch {
+		case c.i.IsInt64() && c.i.Int64() == math.MinInt64:
+			sb.WriteString("(-9223372036854775807LL - 1)")
+		case c.i.IsInt64():
+			sb.WriteString(c.i.String())
+		default:
+			sb.WriteString(c.i.String() + "ULL")
+		}
+	case constFloat:
+		sb.WriteString(c.f)
+	case constBool:
+		fmt.Fprint(sb, c.b)
+	case constString:
+		// What aj_str_lit returns, which C cannot call here.
+		fmt.Fprintf(sb, "{ (aj_strbuf *)&ajl_%d, 0, %d }", g.litObject(c.s), len(c.s))
+	case constTuple:
+		if len(c.elems) == 0 {
+			sb.WriteString("{ 0 }")
+			return
+		}
+		g.writeConstList(sb, c, depth, false)
+	case constArray:
+		sb.WriteString("{ ")
+		g.writeConstList(sb, c, depth, true)
+		sb.WriteString(" }")
+	case constStruct:
+		if len(c.elems) == 0 {
+			sb.WriteString("{ 0 }")
+			return
+		}
+		g.writeConstList(sb, c, depth, false)
+	case constEnum:
+		fmt.Fprintf(sb, "{ .tag = %d", c.variant.Index)
+		if len(c.elems) > 0 {
+			fmt.Fprintf(sb, ", .u.%s = ", sanitize(c.variant.Name))
+			g.writeConstList(sb, c, depth, false)
+		}
+		sb.WriteString(" }")
+	}
+}
+
+// writeConstList writes the braced elements of c. An array of
+// aggregates puts one on each line, so that a table reads as one and no
+// line of the unit is as long as the table.
+func (g *Gen) writeConstList(sb *strings.Builder, c *constVal, depth int, array bool) {
+	rows := array && len(c.elems) > 1 && c.elems[0].agg
+	sep := ", "
+	if rows {
+		sep = ",\n" + strings.Repeat("\t", depth)
+		sb.WriteString("{\n" + strings.Repeat("\t", depth))
+	} else {
+		sb.WriteString("{ ")
+	}
+	for i, el := range c.elems {
+		if i > 0 {
+			if !rows && array && i%16 == 0 && len(c.elems) > 32 {
+				sb.WriteString(",\n" + strings.Repeat("\t", depth))
+			} else {
+				sb.WriteString(sep)
+			}
+		}
+		if i < len(c.names) {
+			fmt.Fprintf(sb, ".%s = ", c.names[i])
+		}
+		g.writeConst(sb, el, depth+1)
+	}
+	if rows {
+		sb.WriteString("\n" + strings.Repeat("\t", depth-1) + "}")
+	} else {
+		sb.WriteString(" }")
+	}
+}

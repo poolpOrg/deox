@@ -497,6 +497,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 0\ndrop unmatched\n0\ndrop held\nheld\nnone\ndrop else\nnot text\nafter if\nrun job 2\ndrop job\nrun job' 1\ndrop job'\nrun job'' 0\ndrop job''\nran\n3\ndrop loop\ndrop again\nend\n",
 		},
 		{
+			// Package-level aggregates: static data and what is still
+			// initialised at start-up, in declaration order.
+			file:    "statics.aj",
+			wantOut: "init first 43 (counts 10, cursor 5)\ninit squares 16 (counts 11, cursor 5)\ninit total 59 (counts 12, cursor 5)\n41 2 13 40 4294967295\n0-9 -1\n10-19 2\n32-126 -32\n4294967295-4294967295 0\n(1, 2)\n(-3, 4)\n(42, 80)\n1 3 97 255 2 3\n[alpha] 5\n[] 0\n[tab\there] 8\n[raw\\n] 5\norigin 0 0.5 -2\n0\n147\n-600\n0\ntrue é -9223372036854775808 18446744073709551615\n40 -7\n41 3 40 40 -40 40 128\n43 4 9 16 59 alpha\n42 80 43 7 8\n13 43 30 85 12 12\n",
+		},
+		{
 			file:    "unmatched.aj",
 			wantOut: "drop iflet\nafter if\ndrop match\nor arm\nafter match\ndrop matchown\nwild\nafter match own\ndrop whilelet\nend\n",
 		},
@@ -796,6 +802,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/itertemp.aj", must: true},
 		{file: "../checker/testdata/ok/iflettemp.aj", must: true},
 		{file: "../checker/testdata/ok/patconst.aj", must: true},
+		{file: "../checker/testdata/ok/statics.aj", must: true},
 		{file: "../checker/testdata/ok/shortcircuit.aj", must: true},
 		{file: "../checker/testdata/ok/selectreturn.aj", must: true},
 		{file: "../checker/testdata/ok/stdmore.aj", must: true},

@@ -102,7 +102,8 @@ Rust on the benchmark (`bench/RESULTS.md`). The backend covers structs,
 enums, generics, interfaces as values, closures as values, channels,
 spawn, select, with, defer, `?` with lifting and boxing, `wrap`, `List`
 with `sort` and `map`, `Map`, equality on any equatable type, and
-package-level values. The compiled test programs run leak-free under
+package-level values (a constant array, tuple or struct is static data,
+not start-up code). The compiled test programs run leak-free under
 macOS `leaks`. `aljuna check` resolves names and types,
 infers generics, checks interface satisfaction, and enforces the ownership
 rules of SPEC §2. `aljuna build` monomorphises, emits C with drop flags for

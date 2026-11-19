@@ -73,6 +73,7 @@ func newFnState(inst *fnInst) *fnState {
 type cvar struct {
 	v          *types.Var
 	name       string
+	sym        string // a read-only package-level value: its C symbol, name reaching it unqualified
 	typ        types.Type
 	owned      bool   // carries a drop flag
 	live       string // the flag's name
@@ -1810,6 +1811,12 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 
 // stringLit returns an expression for an immortal string literal.
 func (g *Gen) stringLit(s string) string {
+	return fmt.Sprintf("aj_str_lit((aj_strbuf *)&ajl_%d)", g.litObject(s))
+}
+
+// litObject returns the number of the static object holding the bytes
+// of a string literal, defining it on first use.
+func (g *Gen) litObject(s string) int {
 	idx, ok := g.litIndex[s]
 	if !ok {
 		idx = len(g.litIndex)
@@ -1833,7 +1840,7 @@ func (g *Gen) stringLit(s string) string {
 		}
 		fmt.Fprintf(&g.lits, "%sstruct { aj_hdr hdr; aj_size len; char data[%d]; } ajl_%d = { {0, AJ_IMMORTAL, 0}, %d, \"%s\" };\n", linkage, len(s)+1, idx, len(s), esc.String())
 	}
-	return fmt.Sprintf("aj_str_lit((aj_strbuf *)&ajl_%d)", idx)
+	return idx
 }
 
 func unescape(s string) string {
@@ -3240,7 +3247,8 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 
 // assemble renders a function from its state. With a frame, the function
 // opens by zeroing the frame and registering its cleanup handler, and
-// every @POP@ marker unregisters it; without one the markers vanish.
+// every @POP@ marker unregisters it; without one the markers vanish
+// (dropPops).
 func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	body := fs.body.String()
 	var sb strings.Builder
@@ -3253,11 +3261,8 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 		fmt.Fprintf(&g.funcs, "static void %s(void *p) {\n\tstruct %s *f = p;\n\t(void)f;\n%s}\n\n", unwind, frameT, g.unwindText(fs))
 		fmt.Fprintf(&sb, "\tstruct %s f_ = {0};\n\taj_pad pad_ = { %s, &f_, NULL };\n\taj_pad_push(&pad_);\n", frameT, unwind)
 		body = strings.ReplaceAll(body, "@POP@", "aj_pad_pop();")
-	} else if g.debug {
-		body = dropPops(body)
 	} else {
-		body = strings.ReplaceAll(body, "\t@POP@\n", "")
-		body = strings.ReplaceAll(body, "@POP@", "")
+		body = dropPops(body)
 	}
 	sb.WriteString(fs.decls.String())
 	if g.debug {

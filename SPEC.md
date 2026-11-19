@@ -826,6 +826,13 @@ visibility, and import.
   compilation and incremental builds straightforward.
 - **Initialisation order** follows the import graph: a package's
   package-level values are initialised after those of everything it imports.
+  An array, tuple or struct whose initialiser is a compile-time constant
+  (literals, integer arithmetic that cannot trap, aggregates and enum
+  values of them, and constants declared before it) is not initialised at
+  all: it is static data in the executable, read-only for a `let`, so a
+  table costs nothing at start-up and exists before any initialiser runs.
+  A `var` is laid out this way only while no initialiser of its package
+  has run, so a store made by one is never kept past the variable's own.
 - **Package-level values** own their data and cannot be moved; copy them.
   A package-level `var` is unsynchronised state visible to every task, so
   it may only hold a trivially copyable type. Anything else that tasks must

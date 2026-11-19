@@ -194,15 +194,14 @@ func resolveLineResets(c, file string) string {
 	return strings.Join(lines, "\n")
 }
 
-// popLine is a marker line of a function with no frame, with the
-// directive of the line after it.
-var popLine = regexp.MustCompile(`(\t*)\t@POP@\n(#line [^\n]*\n)?`)
+// popLine is a marker line of a function with no frame.
+var popLine = regexp.MustCompile(`(?m)^\t*@POP@\n`)
 
-// dropPops takes the frame markers out of a body with directives the way
-// assemble takes them out of one without: what indentation the marker
-// had beyond the first tab stays, in front of the next line of code
-// rather than of its directive, so the two builds differ in directives
-// and nothing else.
+// dropPops takes the frame markers out of the body of a function with
+// no frame: a marker on a line of its own goes with its line, whatever
+// its indentation, and one inside a line leaves the rest. A debug body
+// is treated the same, its directives being lines of their own, so the
+// two builds differ in directives and nothing else.
 func dropPops(body string) string {
-	return strings.ReplaceAll(popLine.ReplaceAllString(body, "$2$1"), "@POP@", "")
+	return strings.ReplaceAll(popLine.ReplaceAllString(body, ""), "@POP@", "")
 }
