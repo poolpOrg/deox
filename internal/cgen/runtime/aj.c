@@ -36,7 +36,8 @@
  * valgrind.h and memcheck.h of Valgrind 3.22
  * (VALGRIND_DO_CLIENT_REQUEST_EXPR for amd64 and arm64,
  * VG_USERREQ__RUNNING_ON_VALGRIND, VG_USERREQ__STACK_REGISTER,
- * VG_USERREQ__STACK_DEREGISTER, VG_USERREQ__MAKE_MEM_UNDEFINED), so
+ * VG_USERREQ__STACK_DEREGISTER, VG_USERREQ__CHANGE_ERR_DISABLEMENT,
+ * VG_USERREQ__MAKE_MEM_UNDEFINED, VG_USERREQ__MAKE_MEM_DEFINED), so
  * that the runtime needs no header a system may not have. They are an
  * altered excerpt of those files, not the original, and the notice
  * both carry applies to them:
@@ -123,6 +124,8 @@
 #define AJ_VG_STACK_REGISTER 0x1501
 #define AJ_VG_STACK_DEREGISTER 0x1502
 #define AJ_VG_MAKE_MEM_UNDEFINED 0x4D430001 /* memcheck's: 'M', 'C', 1 */
+#define AJ_VG_MAKE_MEM_DEFINED 0x4D430002
+#define AJ_VG_CHANGE_ERR_DISABLEMENT 0x1801
 
 /* Set once, before the first task: whether the program runs under
  * Valgrind. */
@@ -5709,9 +5712,21 @@ static bool aj_dump_after_call(uintptr_t v) {
 
 static int aj_dump_scan(uintptr_t sp, uintptr_t hi, uintptr_t *pcs, int n, int max) {
 	sp = (sp + 7) & ~(uintptr_t)7;
+	/* The scan reads words no frame has written yet, on purpose, and
+	 * what it finds decides what is printed: under memcheck that is a
+	 * use of uninitialised memory at every step after. It is told not
+	 * to report here, and that the result is what it is. */
+	if (aj_valgrind) (void)AJ_VALGRIND_REQUEST(0, AJ_VG_CHANGE_ERR_DISABLEMENT, 1, 0);
 	for (uintptr_t p = sp; p + sizeof(uintptr_t) <= hi && n < max; p += sizeof(uintptr_t)) {
 		uintptr_t v = *(const uintptr_t *)p;
 		if (aj_dump_after_call(v)) pcs[n++] = v - 1;
+	}
+	if (aj_valgrind) {
+		volatile int found = n;
+		(void)AJ_VALGRIND_REQUEST(0, AJ_VG_MAKE_MEM_DEFINED, pcs, (size_t)max * sizeof *pcs);
+		(void)AJ_VALGRIND_REQUEST(0, AJ_VG_MAKE_MEM_DEFINED, &found, sizeof found);
+		n = found;
+		(void)AJ_VALGRIND_REQUEST(0, AJ_VG_CHANGE_ERR_DISABLEMENT, -1, 0);
 	}
 	return n;
 }

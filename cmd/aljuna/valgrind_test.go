@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -34,10 +35,13 @@ func TestValgrindClean(t *testing.T) {
 		return bin
 	}
 	tasks := build("testdata/tasks.aj")
+	prof := build("testdata/prof.aj")
+	profDir := t.TempDir()
 	cases := []struct {
 		name     string
 		bin      string
 		args     []string
+		env      []string
 		flags    []string
 		wantOut  string
 		wantErr  string // a line of the program's own stderr
@@ -47,6 +51,16 @@ func TestValgrindClean(t *testing.T) {
 		{name: "tasks", bin: tasks, wantOut: "22140 391\ntimer\necho hi\n"},
 		// The same, ended by os.exit with a task still parked.
 		{name: "exit", bin: tasks, args: []string{"exit"}, wantOut: "22140 391\ntimer\necho hi\n", wantExit: 3},
+		// The profilers at work: a signal on every thread 250 times a
+		// second while tasks run, each allocation looked at, and both
+		// profiles written at the end, after the threads are joined.
+		{name: "cpu profile", bin: prof, args: []string{"tasks", "2"},
+			env: []string{"ALJUNA_CPUPROFILE=" + filepath.Join(profDir, "cpu.pb"), "ALJUNA_CPUPROFILE_HZ=250", "ALJUNA_WORKERS=4"}},
+		{name: "heap profile", bin: prof, args: []string{"heap", filepath.Join(profDir, "snap.pb")},
+			env: []string{"ALJUNA_MEMPROFILE=" + filepath.Join(profDir, "mem.pb"), "ALJUNA_MEMPROFILE_RATE=8192"}},
+		// A task dump of a release build reads the parked stacks for
+		// what looks like return addresses, written or not.
+		{name: "task dump", bin: prof, args: []string{"deadlock", "dump"}, wantErr: "task dump: 5 tasks"},
 		// C calls back into the program: the switches between a task's
 		// stack and its worker's own.
 		{name: "callback", bin: build("../../examples/callbacks.aj"), wantOut: ""},
@@ -61,6 +75,7 @@ func TestValgrindClean(t *testing.T) {
 			args := append([]string{"--error-exitcode=99", "--leak-check=full"}, tc.flags...)
 			args = append(append(args, tc.bin), tc.args...)
 			cmd := exec.Command("valgrind", args...)
+			cmd.Env = append(os.Environ(), tc.env...)
 			var stdout, stderr strings.Builder
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			err := cmd.Run()

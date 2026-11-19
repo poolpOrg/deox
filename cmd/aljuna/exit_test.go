@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -68,5 +69,53 @@ func TestExitWithBusyTasks(t *testing.T) {
 				t.Errorf("took %s to exit", d)
 			}
 		})
+	}
+}
+
+// TestExitWritesProfiles: however a program ends, by the return of
+// main or by os.exit from a spawned task, with the runtime's threads
+// joined first, its CPU profile, its heap profile and its coverage
+// profile are written, each once and whole: aljuna prof and aljuna
+// cover read them.
+func TestExitWritesProfiles(t *testing.T) {
+	cache := t.TempDir()
+	plain := buildFile(t, cache, "exits.aj", nil)
+	cover := buildFile(t, cache, "exits.aj", nil, "-cover")
+	for _, tc := range []struct {
+		mode     string
+		wantExit int
+	}{{"none", 0}, {"code", 7}} {
+		dir := t.TempDir()
+		cpu, mem := filepath.Join(dir, "cpu.pb"), filepath.Join(dir, "mem.pb")
+		cmd := exec.Command(plain, tc.mode)
+		cmd.Env = append(os.Environ(), "ALJUNA_CPUPROFILE="+cpu, "ALJUNA_MEMPROFILE="+mem)
+		out, err := cmd.CombinedOutput()
+		exit := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			exit = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if exit != tc.wantExit {
+			t.Errorf("%s: exit %d, want %d\n%s", tc.mode, exit, tc.wantExit, out)
+		}
+		for _, file := range []string{cpu, mem} {
+			if o, err := aljuna(t, cache, nil, "prof", file); err != nil {
+				t.Errorf("%s: aljuna prof %s: %v\n%s", tc.mode, filepath.Base(file), err, o)
+			}
+		}
+		covDir := t.TempDir()
+		cmd = exec.Command(cover, tc.mode)
+		cmd.Env = append(os.Environ(), "ALJUNA_COVERDIR="+covDir)
+		out, _ = cmd.CombinedOutput()
+		written, err := os.ReadDir(covDir)
+		if err != nil || len(written) != 1 {
+			t.Errorf("%s: %d coverage profiles written, want 1\n%s", tc.mode, len(written), out)
+			continue
+		}
+		if o, err := aljuna(t, cache, nil, "cover", "-func="+covDir); err != nil || !strings.Contains(o, "main") {
+			t.Errorf("%s: aljuna cover -func: %v\n%s", tc.mode, err, o)
+		}
 	}
 }
