@@ -167,6 +167,9 @@ func TestMessages(t *testing.T) {
 		{"fn main() {\n    print(f\"{up(\\\"a\\\")} {1}\")\n}", "t.aj:2:17: inside the braces of an f-string a string is written with plain quotes, without backslashes"},
 		{"fn main() {\n    var own = 1\n}", "own is a keyword and cannot be used as a name"},
 		{"struct S {\n    case: int\n}", "case is a keyword and cannot be used as a name"},
+		{"fn main() {\n    struct P { x: int }\n}", "t.aj:2:5: struct opens a declaration, and declarations stand at package level; move this one out of the function"},
+		{"fn main() {\n    type Id = int\n}", "t.aj:2:5: type opens a declaration, and declarations stand at package level"},
+		{"fn main() {\n    import \"os\"\n}", "t.aj:2:5: import opens a declaration, and declarations stand at package level"},
 	}
 	for _, tc := range cases {
 		_, err := ParseFile("t.aj", []byte(tc.src))
@@ -287,6 +290,38 @@ func TestContextualKeywords(t *testing.T) {
 	sel := d.Body.Stmts[1].(*ast.SelectStmt)
 	if len(sel.Cases) != 2 || !sel.Cases[1].Default || len(sel.Cases[0].Body) != 1 {
 		t.Fatalf("select: %s", ast.Sprint(sel))
+	}
+}
+
+// type, struct, enum, interface and import are keywords only where a
+// declaration begins, and names anywhere else.
+func TestDeclarationWords(t *testing.T) {
+	f := parseOK(t, "import \"os\"\nimport enum \"x/enum\"\npub type Kind = u8\nstruct Token {\n    type: Kind\n    pub interface: string\n}\n"+
+		"interface Typed {\n    type Item\n    fn type() -> Kind\n}\nenum E { A, B }\n"+
+		"fn (t: Token) type() -> Kind { return t.type }\n"+
+		"fn import(type: Kind, struct: int) -> Token {\n    let enum = struct\n    for type in 0..enum { }\n    return Token{ type: type, interface: \"x\" }\n}")
+	if len(f.Decls) != 8 {
+		t.Fatalf("got %d declarations, want 8", len(f.Decls))
+	}
+	if d, ok := f.Decls[1].(*ast.ImportDecl); !ok || d.Alias != "enum" {
+		t.Fatalf("import enum \"x/enum\": %s", ast.Sprint(f.Decls[1]))
+	}
+	if d, ok := f.Decls[2].(*ast.TypeDecl); !ok || d.Name != "Kind" || !d.Pub {
+		t.Fatalf("pub type Kind: %s", ast.Sprint(f.Decls[2]))
+	}
+	st := f.Decls[3].(*ast.StructDecl)
+	if len(st.Fields) != 2 || st.Fields[0].Name != "type" || st.Fields[1].Name != "interface" || !st.Fields[1].Pub {
+		t.Fatalf("struct Token: %s", ast.Sprint(st))
+	}
+	in := f.Decls[4].(*ast.InterfaceDecl)
+	if len(in.AssocTypes) != 1 || in.AssocTypes[0] != "Item" || len(in.Methods) != 1 || in.Methods[0].Name != "type" {
+		t.Fatalf("interface Typed: %s", ast.Sprint(in))
+	}
+	if m := f.Decls[6].(*ast.FuncDecl); m.Name != "type" || m.Receiver == nil {
+		t.Fatalf("method type: %s", ast.Sprint(m))
+	}
+	if fn := f.Decls[7].(*ast.FuncDecl); fn.Name != "import" || len(fn.Params) != 2 || fn.Params[0].Name != "type" || len(fn.Body.Stmts) != 3 {
+		t.Fatalf("fn import: %s", ast.Sprint(fn))
 	}
 }
 

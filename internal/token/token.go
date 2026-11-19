@@ -168,6 +168,12 @@ func init() {
 			// Each is wanted in one position only, and no name can
 			// stand there (SYNTAX §2).
 			continue
+		case TYPE, STRUCT, ENUM, INTERFACE, IMPORT:
+			// Contextual as well: each only opens a declaration, at
+			// package level (and `type` in an interface), where
+			// nothing begins with a name. So a field, a method or a
+			// parameter may be called `type`.
+			continue
 		}
 		keywords[names[k]] = k
 	}

@@ -43,11 +43,13 @@ server's, which is what `aljuna fmt` writes. To turn it off:
 - `package.json`: the language id `aljuna`, the `.aj` extension, the
   grammar, the settings.
 - `syntaxes/aljuna.tmLanguage.json`: the TextMate grammar. Reserved
-  words are the lexer's (`internal/token/token.go`). The seven
-  contextual words (`with from in link borrow default where`) are
-  keywords in one position each and ordinary names elsewhere, so each
-  is matched with its surroundings: `in` after a `for`, `borrow` after
-  `->`, `default` before a colon at the start of a line, and so on.
+  words are the lexer's (`internal/token/token.go`). The contextual
+  words (`with from in link borrow default where`, and `type struct
+  enum interface import`, which open a declaration) are keywords in
+  one position each and ordinary names elsewhere, so each is matched
+  with its surroundings: `in` after a `for`, `borrow` after `->`,
+  `default` before a colon at the start of a line, `type` before the
+  name it declares, and so on.
   F-strings are scoped as strings with their interpolations as code,
   nested braces and nested strings included.
 - `language-configuration.json`: brackets, comments, indentation.

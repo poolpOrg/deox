@@ -111,6 +111,27 @@ func (p *Parser) isWord(w string) bool {
 	return p.tok.Kind == token.IDENT && p.tok.Lit == w
 }
 
+// declKind is the token's kind as a declaration reads it: the words
+// that open a declaration (type, struct, enum, interface, import) are
+// identifiers to the lexer and keywords where a declaration may begin.
+func declKind(t token.Token) token.Kind {
+	if t.Kind == token.IDENT {
+		switch t.Lit {
+		case "type":
+			return token.TYPE
+		case "struct":
+			return token.STRUCT
+		case "enum":
+			return token.ENUM
+		case "interface":
+			return token.INTERFACE
+		case "import":
+			return token.IMPORT
+		}
+	}
+	return t.Kind
+}
+
 func (p *Parser) gotWord(w string) bool {
 	if p.isWord(w) {
 		p.next()
@@ -209,7 +230,7 @@ func (p *Parser) endStmt() {
 func (p *Parser) recoverTo(stop ...token.Kind) {
 	for p.tok.Kind != token.EOF {
 		for _, k := range stop {
-			if p.tok.Kind == k {
+			if declKind(p.tok) == k {
 				return
 			}
 		}
@@ -290,7 +311,7 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 		attrs = append(attrs, a)
 		// An attribute may sit on its own line above the declaration.
 		if p.is(token.NEWLINE) && p.peek(1).Kind != token.EOF && p.peek(1).Kind != token.NEWLINE {
-			switch p.peek(1).Kind {
+			switch declKind(p.peek(1)) {
 			case token.FN, token.STRUCT, token.ENUM, token.INTERFACE, token.TYPE, token.PUB, token.LET, token.VAR, token.EXTERN, token.AT:
 				p.next()
 			}
@@ -308,7 +329,7 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 		return &ast.LinkDecl{At: pos, Lib: p.expectString()}
 	}
 	pub := p.got(token.PUB)
-	switch p.tok.Kind {
+	switch declKind(p.tok) {
 	case token.IMPORT:
 		if pub {
 			p.errorf(pos, "import cannot be pub")
@@ -507,7 +528,7 @@ func (p *Parser) parseWhere() []*ast.Constraint {
 }
 
 func (p *Parser) parseStruct(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.StructDecl {
-	p.expect(token.STRUCT)
+	p.next() // struct
 	d := &ast.StructDecl{At: pos, Attrs: attrs, Pub: pub, Name: p.expectIdent()}
 	d.TypeParams = p.parseTypeParams()
 	if p.got(token.COLON) {
@@ -538,7 +559,7 @@ func (p *Parser) parseStruct(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.St
 }
 
 func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.EnumDecl {
-	p.expect(token.ENUM)
+	p.next() // enum
 	d := &ast.EnumDecl{At: pos, Attrs: attrs, Pub: pub, Name: p.expectIdent()}
 	d.TypeParams = p.parseTypeParams()
 	p.expect(token.LBRACE)
@@ -575,13 +596,13 @@ func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.Enum
 }
 
 func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.InterfaceDecl {
-	p.expect(token.INTERFACE)
+	p.next() // interface
 	d := &ast.InterfaceDecl{At: pos, Attrs: attrs, Pub: pub, Name: p.expectIdent()}
 	d.TypeParams = p.parseTypeParams()
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
-		switch p.tok.Kind {
+		switch declKind(p.tok) {
 		case token.TYPE:
 			p.next()
 			d.AssocTypes = append(d.AssocTypes, p.expectIdent())
@@ -773,6 +794,12 @@ func (p *Parser) parseStmt() ast.Stmt {
 	// `with name = ...` is a statement; any other `with` is a name.
 	if p.isWord("with") && p.peek(1).Kind == token.IDENT && p.peek(2).Kind == token.ASSIGN {
 		return p.parseWith()
+	}
+	if k := declKind(p.tok); k != p.tok.Kind && (p.peek(1).Kind == token.IDENT || k == token.IMPORT && p.peek(1).Kind == token.STRING) {
+		// Two names in a row begin no statement: this is a declaration
+		// written inside a function.
+		p.errorf(pos, "%s opens a declaration, and declarations stand at package level; move this one out of the function", p.tok.Lit)
+		panic(bailout{})
 	}
 	switch p.tok.Kind {
 	case token.LET, token.VAR:

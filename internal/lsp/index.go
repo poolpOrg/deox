@@ -802,9 +802,14 @@ func tokenAt(toks []token.Token, pos token.Pos) int {
 // can have before it.
 func nameAfter(toks []token.Token, pos token.Pos, name string, keywords ...token.Kind) (token.Pos, bool) {
 	i := tokenAt(toks, pos)
+	first := i
 	for end := i + 8; i < len(toks) && i < end; i++ {
 		for _, k := range keywords {
-			if toks[i].Kind != k {
+			// The words that open a type's declaration are identifiers
+			// to the lexer (SYNTAX §2): one is the keyword where the
+			// declaration begins, alone or after `pub`.
+			word := toks[i].Kind == token.IDENT && toks[i].Lit == k.String() && (i == first || toks[i-1].Kind == token.PUB)
+			if toks[i].Kind != k && !word {
 				continue
 			}
 			i++

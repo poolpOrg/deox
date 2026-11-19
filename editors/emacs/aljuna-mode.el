@@ -44,11 +44,13 @@
   :safe #'booleanp)
 
 (defconst aljuna-keywords
-  '("fn" "let" "var" "pub" "struct" "enum" "interface" "type" "import"
+  '("fn" "let" "var" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
     "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "extern"
     "own" "inout" "ref" "mut" "weak" "discard" "or")
-  "The reserved words, less the three constants.")
+  "The reserved words, less the three constants.
+The words that open a declaration (type, struct, enum, interface,
+import) are names anywhere else and are matched where they stand.")
 
 (defconst aljuna-constants '("true" "false" "nil")
   "The reserved words that are values.")
@@ -109,8 +111,9 @@ A comment that opens its line with exactly three slashes is a doc comment."
       ;; fn name(  and  fn (recv: T) name(
       (,(concat "\\_<fn\\s-+\\(?:([^)\n]*)\\s-*\\)?\\(" ident "\\)\\s-*[[(]")
        1 font-lock-function-name-face)
-      (,(concat "\\_<\\(?:struct\\|enum\\|interface\\|type\\)\\s-+\\(" ident "\\)")
-       1 font-lock-type-face)
+      (,(concat "\\(?:^\\|[^.A-Za-z0-9_]\\)\\(struct\\|enum\\|interface\\|type\\)\\s-+\\(" ident "\\)")
+       (1 font-lock-keyword-face) (2 font-lock-type-face))
+      (,(concat "^\\s-*\\(import\\)\\s-+\\(?:" ident "\\s-+\\)?\"") 1 font-lock-keyword-face)
       ;; The contextual words, each where the grammar takes it as a keyword.
       (,(concat "^\\s-*\\(with\\)\\s-+" ident "\\s-*=[^=]") 1 font-lock-keyword-face)
       ("\\_<for\\_>[^\n]*?\\_<\\(in\\)\\_>" 1 font-lock-keyword-face)

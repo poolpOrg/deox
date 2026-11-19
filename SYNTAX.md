@@ -35,19 +35,27 @@ are spelled. Last updated: 2026-11-19.
   arm over a byte.
 - String literals: `"..."` with escapes; `r"..."` raw; `f"..."` with
   `{expr}` interpolation.
-- Keywords (reserved): `fn let var pub struct enum interface type import
-  if else for while loop match return break continue spawn select case
-  chan defer errdefer unsafe extern own inout ref mut weak discard or
-  true false nil`. Using one as a name is an error that says so.
-- Contextual keywords: `with from in link borrow default where`. Each is
-  a keyword in the one place the grammar expects it, where no name can
-  stand, and an ordinary name everywhere else: `with x = ...` opening a
-  statement, `from p` and `where T: ...` after a result type, `for x in
-  xs`, `link "lib"` opening a declaration, `borrow` between `->` and a
-  type, `default:` where a `select` case may start. So a function, a
-  field or a parameter may be called `link` or `default`. The reserved
+- Keywords (reserved): `fn let var pub if else for while loop match
+  return break continue spawn select case chan defer errdefer unsafe
+  extern own inout ref mut weak discard or true false nil`. Using one
+  as a name is an error that says so.
+- Contextual keywords: `with from in link borrow default where`, and
+  the words that open a declaration, `type struct enum interface
+  import`. Each is a keyword in the one place the grammar expects it,
+  where no name can stand, and an ordinary name everywhere else: `with
+  x = ...` opening a statement, `from p` and `where T: ...` after a
+  result type, `for x in xs`, `link "lib"` opening a declaration,
+  `borrow` between `->` and a type, `default:` where a `select` case
+  may start. A declaration stands at package level, where nothing
+  begins with a name, so `type Port = u16` and `struct Token {` are
+  declarations there (as `type Item` is in an interface) and `type` is
+  a name in a struct's fields, a parameter list and a function body. So
+  a function, a field or a parameter may be called `link`, `default`
+  or `type`: `struct Token { type: Kind }`, `fn (t: Token) type()`,
+  `fn parse(type: Kind)`. The reserved
   ones stay reserved because they open an expression, a type or a
-  statement, where a name can stand too: `own x`, `ref mut T`, `case`.
+  statement, where a name can stand too: `own x`, `ref mut T`, `case`,
+  `loop {`, `discard x`, `chan T`, `extern "c" fn(...)` as a type.
   `select` is one of them: it opens a statement where a call
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).

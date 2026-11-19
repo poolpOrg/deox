@@ -50,6 +50,9 @@ func TestOperators(t *testing.T) {
 func TestKeywords(t *testing.T) {
 	expect(t, "fn own inout ref mut or", token.FN, token.OWN, token.INOUT, token.REF, token.MUT, token.ORKW)
 	expect(t, "orange", token.IDENT, token.NEWLINE)
+	// The words that open a declaration are identifiers to the lexer:
+	// the parser takes them as keywords where a declaration begins.
+	expect(t, "type struct enum interface import", token.IDENT, token.IDENT, token.IDENT, token.IDENT, token.IDENT, token.NEWLINE)
 }
 
 func TestNewlineInsertion(t *testing.T) {

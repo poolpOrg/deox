@@ -13,7 +13,7 @@ syn keyword aljunaConditional if else match select case
 syn keyword aljunaRepeat for while loop
 syn keyword aljunaStatement return break continue defer errdefer spawn discard
 syn keyword aljunaOperatorWord or
-syn keyword aljunaDeclaration fn let var struct enum interface type import extern unsafe
+syn keyword aljunaDeclaration fn let var extern unsafe
 syn keyword aljunaModifier pub own inout ref mut weak chan
 syn keyword aljunaBoolean true false
 syn keyword aljunaConstant nil
@@ -21,6 +21,10 @@ syn keyword aljunaConstant nil
 " Contextual words: each is a keyword in one place and a name anywhere
 " else (SYNTAX.md §2), so each is matched with its surroundings.
 syn match aljunaContextual "^\s*\zswith\ze\s\+\h\w*\s*=[^=]"
+" The words that open a declaration are names anywhere else: a field
+" may be called `type`. Each is a keyword before the name it declares.
+syn match aljunaDeclaration "\%([.A-Za-z0-9_]\)\@<!\<\%(struct\|enum\|interface\|type\)\>\ze\s\+\%(in\>\)\@!\h"
+syn match aljunaDeclaration "^\s*\zsimport\ze\s\+\%(\h\w*\s\+\)\?\""
 syn match aljunaContextual "\%(\<for\>\%(\%(\<in\>\)\@!.\)\{-}\)\@<=\<in\>"
 syn match aljunaContextual "^\s*\zslink\ze\s\+\""
 syn match aljunaContextual "->\s*\zsborrow\>"

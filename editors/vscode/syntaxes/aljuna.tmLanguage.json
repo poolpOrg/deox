@@ -264,7 +264,7 @@
           }
         },
         {
-          "match": "\\b(struct|enum|interface|type)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "(?<![.\\w])(struct|enum|interface|type)\\s+(?!in\\b)([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.type.aljuna"
@@ -312,6 +312,14 @@
             },
             "3": {
               "name": "keyword.control.in.aljuna"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(import)(?=\\s+(?:[A-Za-z_][A-Za-z0-9_]*\\s+)?\")",
+          "captures": {
+            "1": {
+              "name": "storage.type.import.aljuna"
             }
           }
         },
@@ -365,7 +373,7 @@
         },
         {
           "name": "storage.type.aljuna",
-          "match": "\\b(?:fn|let|var|struct|enum|interface|type|import|extern|unsafe)\\b"
+          "match": "\\b(?:fn|let|var|extern|unsafe)\\b"
         },
         {
           "name": "storage.modifier.aljuna",
