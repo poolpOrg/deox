@@ -746,7 +746,7 @@ func (l *llGen) alloca(ty string, align int64, what string) string {
 		return name
 	}
 	l.fn.n++
-	name := fmt.Sprintf("%%%s%d", what, l.fn.n)
+	name := fmt.Sprintf("%%%s.%d", what, l.fn.n)
 	l.fn.slotKey[name] = key
 	// A slot of the frame, which the panic handler can reach.
 	off := roundUp(l.fn.frameSize, align)
@@ -770,7 +770,7 @@ func (l *llGen) recycle(name string) {
 // allocaPlain reserves memory the handler never reads.
 func (l *llGen) allocaPlain(ty string, align int64, what string) string {
 	l.fn.n++
-	name := fmt.Sprintf("%%%s%d", what, l.fn.n)
+	name := fmt.Sprintf("%%%s.%d", what, l.fn.n)
 	fmt.Fprintf(&l.fn.entry, "\t%s = alloca %s, align %d\n", name, ty, align)
 	return name
 }
@@ -2250,6 +2250,21 @@ func (l *llGen) place(e ast.Expr) string {
 				}
 			}
 		}
+	}
+	switch unparen(e).(type) {
+	case *ast.CallExpr, *ast.TryExpr, *ast.OrExpr, *ast.MatchExpr, *ast.IfExpr, *ast.BlockExpr, *ast.StructLit:
+		// A value that is no place, as the receiver of an inout method
+		// called on a temporary: it sits in memory for the statement
+		// (a scalar is put there) and is dropped with its temporaries.
+		l.fn.placing--
+		v := l.expr(e, nil)
+		l.fn.placing++
+		if l.isScalar(v.t) {
+			p := l.allocaFor(v.t, "base")
+			l.store(v.t, p, v.v)
+			return p
+		}
+		return v.v
 	}
 	l.errorf("%s: the llvm backend cannot assign through this expression yet", e.Pos())
 	return "undef"

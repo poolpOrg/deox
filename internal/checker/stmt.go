@@ -610,6 +610,7 @@ func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
 		op := c.expr(e, nil)
 		if op.mode == value && !op.isUnit {
 			if c.fn.inferResult {
+				c.fixOpenFrom(op, c.fn.resultHint)
 				sig.Result = c.assignTo(op, nil, "return", op.pos)
 				c.fn.inferResult = false
 				c.checkReturnOwnership(op, pos)
@@ -1187,12 +1188,21 @@ func (c *Checker) armTerminates(body ast.Expr) bool {
 		return c.terminates(b.Block)
 	case *ast.ControlExpr:
 		return true
-	case *ast.CallExpr:
-		if id, ok := b.Fun.(*ast.Ident); ok && id.Name == "panic" {
+	}
+	return c.neverExpr(body)
+}
+
+// neverExpr reports whether an expression that was checked has the type
+// never: a panic, or a call of any function declared to return never,
+// such as os.exit. The type is what says it, not the callee's name.
+func (c *Checker) neverExpr(e ast.Expr) bool {
+	if call, ok := e.(*ast.CallExpr); ok {
+		if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "panic" {
 			return true
 		}
 	}
-	return false
+	t, ok := c.info.Types[e]
+	return ok && isNever(t)
 }
 
 // terminates reports whether control cannot fall out of the block.
@@ -1229,12 +1239,7 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 	case *ast.WithStmt:
 		return c.terminates(s.Body)
 	case *ast.ExprStmt:
-		switch x := s.X.(type) {
-		case *ast.CallExpr:
-			if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "panic" {
-				return true
-			}
-		case *ast.MatchExpr:
+		if x, ok := s.X.(*ast.MatchExpr); ok {
 			for _, arm := range x.Arms {
 				if !c.armTerminates(arm.Body) {
 					return false
@@ -1242,6 +1247,7 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 			}
 			return len(x.Arms) > 0
 		}
+		return c.neverExpr(s.X)
 	}
 	return false
 }

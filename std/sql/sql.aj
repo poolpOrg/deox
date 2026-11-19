@@ -765,25 +765,28 @@ pub fn (t: own Tx) rollback() -> Result[(), Error] {
 
 /// Runs f inside a transaction: committed when f returns Ok, rolled
 /// back when it returns Err, and rolled back if f panics or the
-/// commit fails. An error of f is returned as it is. What f works
-/// out, it leaves in a variable of the caller's.
-pub fn (c: Conn) transaction(f: fn(Tx) -> Result[(), Error]) -> Result[(), Error] {
+/// commit fails. An error of f is returned as it is, and what f
+/// works out is the result: `let id = db.transaction(fn(tx) { ...
+/// return Ok(id) })?`.
+pub fn (c: Conn) transaction[T](f: fn(Tx) -> Result[T, Error]) -> Result[T, Error] {
     let tx = c.begin()?
-    f(tx)?
-    return tx.commit()
+    let out = f(tx)?
+    tx.commit()?
+    return Ok(out)
 }
 
 /// Runs f inside a savepoint of this transaction: kept when f returns
 /// Ok, undone when it returns Err or panics, and the transaction
-/// around it goes on either way.
-pub fn (t: Tx) nested(f: fn(Tx) -> Result[(), Error]) -> Result[(), Error] {
+/// around it goes on either way. What f works out is the result.
+pub fn (t: Tx) nested[T](f: fn(Tx) -> Result[T, Error]) -> Result[T, Error] {
     let level = t.state.depth
     if level != t.level + 1 { return Err(error(Kind.Arguments, "a savepoint inside this one is still open")) }
     t.state.command(f"SAVEPOINT aj_sp_{level}")?
     t.state.depth = level + 1
     let inner = Tx{ state: t.state.copy(), level: level, finished: false }
-    f(inner)?
-    return inner.commit()
+    let out = f(inner)?
+    inner.commit()?
+    return Ok(out)
 }
 
 /// exec, inside the transaction.

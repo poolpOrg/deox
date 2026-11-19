@@ -255,15 +255,25 @@ fn joined(log: ref mut Log) -> string {
 }
 
 fn transfer(db: Conn, fail: bool) -> Result[int, Error] {
-    var moved = 0
-    db.transaction(fn(tx) {
+    // What the closure returns is what the transaction returns.
+    return db.transaction(fn(tx) {
         discard tx.exec("debit ?", [int(10)])?
         if fail { discard tx.exec("fail credit", [])? }
         discard tx.exec("credit ?", [int(10)])?
-        moved = 10
-        return Ok(())
+        return Ok(10)
+    })
+}
+
+fn nested_count(db: Conn) -> Result[size, Error] {
+    // Neither call says its result type: each closure's Ok fixes it.
+    let n = db.transaction(fn(tx) {
+        let inner = tx.nested(fn(sp) {
+            discard sp.exec("credit ?", [int(1)])?
+            return Ok("kept")
+        })?
+        return Ok(inner.len())
     })?
-    return Ok(moved)
+    return Ok(n)
 }
 
 @test fn transactions_commit_or_roll_back() -> Result[(), Error] {
@@ -287,6 +297,9 @@ fn transfer(db: Conn, fail: bool) -> Result[int, Error] {
     let tx2 = db.begin()?
     tx2.rollback()?
     assert(joined(log) == "BEGIN; COMMIT; BEGIN; ROLLBACK", "commit and rollback by hand, each once")
+    log.lines.clear()
+    assert(nested_count(db)? == 4, "a savepoint's result, then the transaction's")
+    assert(joined(log) == "BEGIN; SAVEPOINT aj_sp_1; credit ? 1; RELEASE aj_sp_1; COMMIT", "both kept")
     return Ok(())
 }
 

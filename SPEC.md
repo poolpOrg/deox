@@ -1913,7 +1913,8 @@ code and the SQLSTATE. A value never becomes part of the text of a
 query: it travels beside it, bound by its type, and no function takes
 a query assembled from data. `transaction` runs a function inside a
 transaction, committed when it returns Ok and rolled back when it
-returns Err; a `Tx` that is dropped any other way, an early return or
+returns Err, and what the function returns in its Ok is the result of
+`transaction`, whatever its type; a `Tx` that is dropped any other way, an early return or
 a panic, rolls back in its destructor; `nested` does the same with a
 savepoint. A Conn keeps the statements it has prepared, by their
 text. A driver is a package that implements the `DriverConn` and

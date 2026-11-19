@@ -436,6 +436,21 @@ func (g *Gen) newLocal(v *types.Var, t types.Type) *cvar {
 	return cv
 }
 
+// isLvaluePath reports whether the C expression s is a variable or a
+// path of fields from one, which can be changed where it lies.
+func isLvaluePath(s string) bool {
+	if s == "" || (s[0] >= '0' && s[0] <= '9') {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '_' && c != '.' && (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
 // ownedTemp declares a temporary holding an owned value and registers it
 // to be dropped at the end of the statement unless it is consumed.
 func (g *Gen) ownedTemp(t types.Type, init string, consume bool) string {
@@ -1772,7 +1787,21 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			return "(*" + g.genExpr(x.X, false) + ")"
 		}
 	}
-	g.unsupported("this assignment target")
+	switch e.(type) {
+	case *ast.CallExpr, *ast.TryExpr, *ast.OrExpr, *ast.MatchExpr, *ast.IfExpr, *ast.BlockExpr, *ast.StructLit:
+		// A value that is no place, as the receiver of an inout method
+		// called on a temporary (make()?.next()): it is given a slot
+		// for the statement, the method changes it there, and it is
+		// dropped with the statement's other temporaries.
+		v := g.genExpr(e, false)
+		if isLvaluePath(v) {
+			// Already held for the statement: a hoisted temporary, or
+			// the payload of one (q.u.v_Ok._0 after a ?).
+			return v
+		}
+		return g.ownedTemp(g.typeOf(e), v, false)
+	}
+	g.unsupported(fmt.Sprintf("the assignment target at %s", e.Pos()))
 	return "0"
 }
 

@@ -141,6 +141,23 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zero\nnegative\ndigit 7\nround 20\neven\nodd\nempty\n!bang-with-a-long-tail\ntext plain\ndrop second\ndrop first\nfirst\ndrop one\ndrop a-long-name\nlong a-long-name\ndrop y\ndrop x\nx+y\nbig\nnum 5\nstop\n42 99 4 0\nnone\ndrop made-1\ngot made-1\ndrop made-2\nanother\nmade-7\n6\nend\ndrop made-7\n",
 		},
 		{
+			file:     "neverend.aj",
+			wantOut:  "3 1\n",
+			wantExit: 7,
+		},
+		{
+			file:    "closinfer.aj",
+			wantOut: "2 <1> 10\n1 is odd\ndone\n6\n",
+		},
+		{
+			file:    "inouttemp.aj",
+			wantOut: "drop a at 1\ndrop b at 11\ndrop c at 6\n1 11 6 22\ndrop f at 11\ndrop e at 11\n22\ndrop a at 1\ndrop b at 11\ndrop c at 6\n1 11 6 22\ndrop e at 11\nno f\n",
+		},
+		{
+			file:    "labelnames.aj",
+			wantOut: "8592\n",
+		},
+		{
 			file:    "noinline.aj",
 			wantOut: "111 112 b 1\n",
 		},
@@ -1229,6 +1246,10 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.aj", must: true},
 		{file: "../checker/testdata/ok/noinline.aj", must: true},
 		{file: "../checker/testdata/ok/guards.aj", must: true},
+		{file: "../checker/testdata/ok/neverend.aj", must: true},
+		{file: "../checker/testdata/ok/closinfer.aj", must: true},
+		{file: "../checker/testdata/ok/inouttemp.aj", must: true},
+		{file: "../checker/testdata/ok/labelnames.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
 		{file: "../checker/testdata/ok/roundhelpers.aj", must: true},

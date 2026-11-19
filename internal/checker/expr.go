@@ -35,6 +35,11 @@ type funcState struct {
 	// inferResult lets the first return with a value fix the result type
 	// of a closure whose signature did not state one.
 	inferResult bool
+	// resultHint is the result the closure is wanted to have while it is
+	// being inferred, type parameters of the callee included: what it
+	// says outright (the error of a Result[T, Fail]) settles what the
+	// first return leaves open.
+	resultHint types.Type
 	// runOnce marks a spawned closure, which may move its captures.
 	runOnce bool
 	// borrows are the live borrow locals, innermost scope last;
@@ -2360,6 +2365,42 @@ func (c *Checker) fixOpen(op *operand, want types.Type) {
 	}
 }
 
+// fixOpenFrom settles the arguments a variant constructor left open
+// from a hint that may itself hold type parameters of a callee being
+// inferred: only what the hint says outright is taken. Ok(1) under the
+// hint Result[T, Fail] becomes a Result[int, Fail], and T is then bound
+// to int by the call.
+func (c *Checker) fixOpenFrom(op *operand, hint types.Type) {
+	if hint == nil || !isOpen(op) {
+		return
+	}
+	n := op.typ.(*types.Named)
+	hn, ok := hint.(*types.Named)
+	if !ok || hn.Origin() != n.Origin() || len(hn.Args) != len(n.Args) {
+		return
+	}
+	args := make([]types.Type, len(n.Args))
+	changed := false
+	for i, a := range n.Args {
+		args[i] = a
+		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] && !containsParam(hn.Args[i]) {
+			args[i] = hn.Args[i]
+			changed = true
+		}
+	}
+	if !changed {
+		return
+	}
+	inst := n.Origin().Instantiate(args)
+	op.typ = inst
+	if op.expr != nil {
+		c.info.Types[op.expr] = inst
+		if vi := c.info.Variants[op.expr]; vi != nil {
+			vi.Enum = inst
+		}
+	}
+}
+
 // isOpen reports whether op is a variant constructor that left a type
 // parameter of its enum open: None, or Ok(x) whose error type nothing
 // has said yet.
@@ -3467,9 +3508,15 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		sig.Result = wsig.Result
 	} else {
 		fs.inferResult = true
+		if wsig != nil {
+			fs.resultHint = wsig.Result
+		}
 	}
 	if e.Expr != nil {
 		op := c.valueExpr(e.Expr, sig.Result, "closure body")
+		if sig.Result == nil {
+			c.fixOpenFrom(op, fs.resultHint)
+		}
 		if sig.Result == nil && op.mode == value && !op.isUnit {
 			sig.Result = c.assignTo(op, nil, "closure body", op.pos)
 		} else if sig.Result != nil {
@@ -3962,6 +4009,15 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 		return c.invalidOp(e.At)
 	}
 	fnRes := c.fn.sig.Result
+	if fnRes == nil && c.fn.inferResult && c.fn.resultHint != nil {
+		// A closure whose result is still being inferred, as one passed
+		// for a fn(Tx) -> Result[T, Error]: a ? before its first return
+		// propagates into what the closure is wanted to return, whose
+		// error is known though T is not yet.
+		if hn, ok := c.fn.resultHint.(*types.Named); ok && hn.Origin() == n.Origin() && (hn.Origin() == c.optionType || !containsParam(hn.Args[1])) {
+			fnRes = hn
+		}
+	}
 	fr, _ := fnRes.(*types.Named)
 	switch n.Origin() {
 	case c.optionType:
