@@ -345,8 +345,10 @@ method `let m = b.members.get(id)` leaves `b.slow.push(id)` free, while
 `b.note(id)`, which takes all of `b` by `inout`, stays refused until `m`
 goes out of scope.
 
-Only field names extend a path. These **end the static path**: what is
-reached through them borrows the place reached so far, whole.
+Only field names extend a path, and a tuple's positions are field
+names: `t.0` and `t.1` are sibling places, so `f(&t.0, &t.1)` is allowed
+and a borrow of `t.1` leaves `t.0` free. These **end the static path**:
+what is reached through them borrows the place reached so far, whole.
 
 - An index or a slice: `xs[i]` and `xs[a..b]` borrow `xs`, because two
   indices cannot be proven distinct, and a push may move every element.

@@ -133,7 +133,7 @@ bool  rune  string  bytes  strbuf
                  // branch or the other side of ==; [4]u8{} is zeroed; [4]u8{1, 2} fills
 List[T]          // generic type arguments in square brackets
 Map[K, V]
-(int, string)    // tuple
+(int, string)    // tuple; t.0 and t.1 are its elements, places like a struct's fields
 ()               // unit
 
 Option[T]
@@ -510,7 +510,7 @@ bottom. Highest first; operators on one line bind equally and associate
 left.
 
 ```
-postfix   x.f   x[i]   f(x)   x?
+postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p        (& only at a call site; * only in unsafe)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
@@ -528,6 +528,10 @@ fallback  or
   read or to change in place (`m[k] += 1`, `m[k].items.push(x)`), and a
   panic on a key that is not; `m[k] = v` inserts or replaces
   (SPEC §8.2).
+- `t.0`, `t.1` select a tuple's elements by position, counted from
+  zero: places to read, to assign through a mutable tuple (`t.0 = 1`),
+  and to borrow, each on its own (`f(&t.0, &t.1)`). They nest, `t.1.0`,
+  and work through a handle and on a named tuple type.
 - No `++` or `--`. Assignment and compound assignment (`+= -= *= /= %=
   <<= >>= &= |= ^=`) are statements, not expressions. A match arm may be
   one (§8); nothing else that takes an expression does.

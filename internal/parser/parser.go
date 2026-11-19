@@ -7,6 +7,7 @@ package parser
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
@@ -1079,6 +1080,10 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 		switch p.tok.Kind {
 		case token.PERIOD:
 			p.next()
+			if p.is(token.INT) || p.is(token.FLOAT) {
+				x = p.parseTupleIndex(x, pos)
+				continue
+			}
 			x = &ast.SelectorExpr{At: pos, X: x, Sel: p.expectIdent()}
 		case token.LPAREN:
 			p.next()
@@ -1130,6 +1135,36 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			return x
 		}
 	}
+}
+
+// parseTupleIndex parses the position after the dot of `t.0`: a tuple's
+// element, held as a selector whose name is the decimal position. The
+// lexer reads the `0.1` of `t.0.1` as one float, which is two positions
+// here.
+func (p *Parser) parseTupleIndex(x ast.Expr, dot token.Pos) ast.Expr {
+	lit, at := p.tok.Lit, p.tok.Pos
+	parts := []string{lit}
+	if p.is(token.FLOAT) {
+		parts = strings.Split(lit, ".")
+	}
+	for _, part := range parts {
+		ok := part != "" && (part == "0" || part[0] != '0')
+		for i := 0; ok && i < len(part); i++ {
+			ok = part[i] >= '0' && part[i] <= '9'
+		}
+		if !ok || len(parts) > 2 {
+			p.errorf(at, "expected a field name or a tuple position after '.', found %s %q; a tuple's elements are t.0, t.1, and so on", p.tok.Kind, lit)
+			panic(bailout{})
+		}
+	}
+	p.next()
+	for _, part := range parts {
+		x = &ast.SelectorExpr{At: dot, X: x, Sel: part}
+		// The second position of `t.0.1` follows the dot inside the float.
+		dot.Col += len(part) + 1
+		dot.Offset += len(part) + 1
+	}
+	return x
 }
 
 // parseExprAllowLit parses an expression inside brackets, where a struct

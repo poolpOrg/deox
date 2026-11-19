@@ -1073,9 +1073,22 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		t = pt.Elem
 		viaPtr = true
 	}
+	var fields []*types.Field
 	if st, ok := types.Underlying(t).(*types.Struct); ok {
-		for fi, f := range st.Fields {
-			if f.Name != e.Sel {
+		fields = st.Fields
+	}
+	if isTuplePos(e.Sel) {
+		// t.0: an element of a tuple is a field named by its position.
+		f, fi, ok := c.tupleField(t, e)
+		if !ok {
+			return c.invalidOp(e.At)
+		}
+		fields = make([]*types.Field, fi+1)
+		fields[fi] = f
+	}
+	{
+		for fi, f := range fields {
+			if f == nil || (f.Name != e.Sel && !isTuplePos(e.Sel)) {
 				continue
 			}
 			if !f.Pub && !c.sameOwner(t) {
@@ -1099,7 +1112,7 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.field = false
 				op.v = nil
 			} else {
-				op.selectField(x, f.Name)
+				op.selectField(x, e.Sel)
 				op.borrowed = x.borrowed && !types.IsTrivial(f.Type)
 				op.mutable = x.mutable
 				op.tempRef = x.tempRef || (x.v == nil && !x.borrowed && !types.IsTrivial(f.Type))
@@ -1122,6 +1135,29 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		c.errorf(e.At, "%s has no method %s", x.typ, e.Sel)
 	}
 	return c.invalidOp(e.At)
+}
+
+// isTuplePos reports whether the name of a selector is a tuple
+// position, as the parser writes one: decimal digits.
+func isTuplePos(sel string) bool {
+	return sel != "" && sel[0] >= '0' && sel[0] <= '9'
+}
+
+// tupleField resolves t.N on a value of type t (a handle already looked
+// through): the element as a field under the name the backends give it,
+// and its index.
+func (c *Checker) tupleField(t types.Type, e *ast.SelectorExpr) (*types.Field, int, bool) {
+	tt, ok := types.Underlying(t).(*types.Tuple)
+	if !ok {
+		c.errorf(e.At, "%s is not a tuple; .%s selects an element of one", t, e.Sel)
+		return nil, 0, false
+	}
+	n, err := strconv.Atoi(e.Sel)
+	if err != nil || n >= len(tt.Elems) {
+		c.errorf(e.At, "%s has %d elements, numbered from 0; there is no .%s", t, len(tt.Elems), e.Sel)
+		return nil, 0, false
+	}
+	return &types.Field{Name: "_" + e.Sel, Type: tt.Elems[n], Pub: true}, n, true
 }
 
 func boolToInt(b bool) int {

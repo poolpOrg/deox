@@ -163,7 +163,7 @@ func TestMessages(t *testing.T) {
 		want string
 	}{
 		{"fn main() {\n    print(f\"{1 +}\")\n}", "t.aj:2:17: in f-string: expected expression"},
-		{"fn main() {\n    let t = (1, 2)\n    print(f\"{t.1}\")\n}", "in f-string: expected identifier"},
+		{"fn main() {\n    let t = (1, 2)\n    print(f\"{t.}\")\n}", "in f-string: expected identifier"},
 		{"fn main() {\n    var own = 1\n}", "own is a keyword and cannot be used as a name"},
 		{"struct S {\n    case: int\n}", "case is a keyword and cannot be used as a name"},
 	}
@@ -286,5 +286,45 @@ func TestContextualKeywords(t *testing.T) {
 	sel := d.Body.Stmts[1].(*ast.SelectStmt)
 	if len(sel.Cases) != 2 || !sel.Cases[1].Default || len(sel.Cases[0].Body) != 1 {
 		t.Fatalf("select: %s", ast.Sprint(sel))
+	}
+}
+
+// t.0 selects a tuple's element. The lexer reads the 0.1 of t.0.1 as a
+// float, which the parser takes apart into two positions.
+func TestTupleIndex(t *testing.T) {
+	sel := func(e ast.Expr) []string {
+		var out []string
+		for {
+			s, ok := e.(*ast.SelectorExpr)
+			if !ok {
+				return append(out, e.(*ast.Ident).Name)
+			}
+			out = append(out, s.Sel)
+			e = s.X
+		}
+	}
+	for src, want := range map[string]string{
+		"let x = t.0":       "0 t",
+		"let x = t.12":      "12 t",
+		"let x = t.0.1":     "1 0 t",
+		"let x = t.1.0.2":   "2 0 1 t",
+		"let x = t.0.1.2.3": "3 2 1 0 t",
+		"let x = t.a.0.b":   "b 0 a t",
+	} {
+		got := strings.Join(sel(parseOK(t, src).Decls[0].(*ast.ValueDecl).Value), " ")
+		if got != want {
+			t.Errorf("%s: selectors %s, want %s", src, got, want)
+		}
+	}
+	// The second position of t.0.1 is reported where it is.
+	x := parseOK(t, "let x = t.0.1").Decls[0].(*ast.ValueDecl).Value.(*ast.SelectorExpr)
+	if x.At.Col != 12 || x.X.(*ast.SelectorExpr).At.Col != 10 {
+		t.Errorf("t.0.1: dots at columns %d and %d, want 10 and 12", x.X.(*ast.SelectorExpr).At.Col, x.At.Col)
+	}
+	parseOK(t, "fn f() {\n    t.0 = 1\n    g(&t.1, t.0.len(), f\"{t.1}\", t.0..3)\n}")
+	for _, src := range []string{"let x = t.01", "let x = t.0x1", "let x = t.1e3", "let x = t.1_0", "let x = t.1.5e3"} {
+		if _, err := ParseFile("t.aj", []byte(src)); err == nil || !strings.Contains(err.Error(), "a tuple's elements are t.0, t.1") {
+			t.Errorf("%s: got %v, want the tuple position error", src, err)
+		}
 	}
 }
