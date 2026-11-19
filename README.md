@@ -83,7 +83,7 @@ on, and clang 15 or later for `-backend=llvm`.
   system's random bytes, `pem`, and `rsa`, `ecdsa`, `ecdh` and `x509`
   over `pkey`, a binding to the system's libcrypto), `hex`, `base64`,
   `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
-  `ffi`, `tls`, `https`. Written in
+  `ffi`, `tls`, `https`, `websocket`, `wss`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests. `time` has named time zones, read from the system's IANA
@@ -91,9 +91,12 @@ on, and clang 15 or later for `-backend=llvm`.
   the system's OpenSSL 3 through the FFI, and `https` is `http` over
   it: `https.get("https://example.com/")`, `tls.dial(addr,
   tls.config())`, `tls.listen(addr, tls.server_config(cert, key))`.
-  Only a program that imports one of the two links `libssl` and
+  `websocket` is RFC 6455 with permessage-deflate, a server inside an
+  `http` handler (`websocket.upgrade(req, opts, f)`) and a client
+  (`websocket.dial("ws://...")`); `wss` dials it over `tls`.
+  Only a program that imports `tls`, `https` or `wss` links `libssl` and
   `libcrypto`, and only one that imports `rsa`, `ecdsa`, `ecdh`, `x509`
-  or `pkey` links `libcrypto`; everything else, `http`, `ed25519` and
+  or `pkey` links `libcrypto`; everything else, `http`, `websocket`, `ed25519` and
   `x25519` included, builds and runs without them, and their tests are
   skipped where the library is missing.
 - `internal/testrun` — `aljuna test DIR`: builds the package's test

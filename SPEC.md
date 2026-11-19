@@ -1524,7 +1524,12 @@ that is an io.Reader and an io.Writer with close, peer_certificate,
 version, cipher, alpn and key_update); `https` (http's client and
 server over tls, with the same limits, timeouts and strictness: get,
 post, a Client that follows redirects between the two schemes, a
-Server, serve and listen_and_serve).
+Server, serve and listen_and_serve); `websocket` (RFC 6455 over a
+connection an http handler takes over, or one dialed: accept and
+upgrade with an Origin check and subprotocols, dial, a Conn that
+reads messages while any number of tasks write through its Sender,
+pings answered, the closing handshake, limits on message and frame
+size, permessage-deflate) and `wss` (its dial over tls).
 Each package's `_test.aj` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
@@ -1693,8 +1698,8 @@ TLS is a package, as Rust has it, and the protocol is not written
 here: `tls` binds the system's OpenSSL through the FFI of §9. It lives
 in the standard library and not in a module to fetch because the
 library does not come to depend on OpenSSL by it: a `link` directive
-reaches only the programs that import its package (§8.6), so `tls`
-and `https` are the two packages that need `libssl`, and they and the
+reaches only the programs that import its package (§8.6), so `tls`,
+`https` and `wss` are the packages that need `libssl`, and they and the
 packages over `pkey` the ones that need `libcrypto`, at build time
 and at run time, and a program that imports none of them, the
 compiler included, builds and runs on a machine that has neither.
@@ -1709,7 +1714,10 @@ credentials when the origin changes, and the scheme is part of the
 origin; `deadline`, the client's timeout as a channel; for a server,
 `keeper`, the task that keeps the deadlines of a listener's
 connections, and `serve_stream`, the server's loop over one
-connection. `https` is those over a `tls.Conn`, with a redirect loop
+connection, with `serve_conn` for one that a handler may take over
+(`Response.take_over`, which is how `websocket` gets its connection:
+as a `Raw`, bytes both ways through one task that owns the stream).
+`https` is those over a `tls.Conn`, with a redirect loop
 that picks the transport by scheme, so it has http's limits, timeouts
 and refusals and none of its own, and the price of HTTPS is one
 import, paid only by the programs that write it. A server's deadline
