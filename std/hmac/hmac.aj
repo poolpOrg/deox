@@ -38,8 +38,10 @@
 //
 // The time taken depends on the lengths of the key and of the message
 // and not on their bytes, as far as the hash underneath keeps that
-// promise, and all of those in the library make it. The key is not
-// wiped from memory.
+// promise, and all of those in the library make it. The padded copies
+// of the key that `new` works with are wiped before it returns; the
+// key itself is a string, which cannot be, and a Mac holds two hash
+// states that depend on the key for as long as it lives.
 import "hash"
 import "hex"
 import "io"
@@ -73,6 +75,7 @@ pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {
         var d = [64]u8{}
         kh.sum_into(&d)
         for i in 0..h.digest_size() { k[i] = d[i] }
+        subtle.wipe(&d)
     } else {
         for i in 0..key.len() { k[i] = key[i] }
     }
@@ -83,6 +86,8 @@ pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {
     var outer = h.copy()
     for i in 0..block { pad[i] = k[i] ^ 0x5c }
     outer.update_bytes(pad[..block])
+    subtle.wipe(&k)
+    subtle.wipe(&pad)
     return Mac[H]{ inner: inner, outer: outer }
 }
 

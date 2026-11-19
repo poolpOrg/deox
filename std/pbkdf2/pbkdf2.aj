@@ -8,6 +8,11 @@
 //   let again = pbkdf2.derive(sha256.hash, attempt, salt, 600000, 32)?
 //   if subtle.equal(again, key) { ... }
 //
+// To store and check the passwords of users, use `password`: it
+// hashes with Argon2id, keeps the parameters and the salt in one
+// string, and still verifies PBKDF2 hashes that exist. This package
+// is the function itself.
+//
 // A password has little entropy, so whoever steals a stored hash tries
 // candidates until one fits. PBKDF2 makes each try cost `iterations`
 // HMACs: the count is the whole defence, and is chosen as high as the
@@ -34,10 +39,13 @@
 // one iteration and one byte: a request outside that is an error and
 // not a panic. The time taken depends on the lengths of the password
 // and the salt, on the count and on the length asked for, and not on
-// the bytes of the password. The password and the key are not wiped
-// from memory.
+// the bytes of the password. The blocks the rounds work in, and the
+// padded key that keys the HMAC, are wiped before the call returns;
+// the password and the key derived are strings, which cannot be, and
+// the keyed states of the hash are not wiped either.
 import "hash"
 import "hmac"
+import "subtle"
 
 /// What can be wrong with a request.
 pub enum Error {
@@ -97,6 +105,8 @@ pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, ite
         let left = n - out.len()
         let take = if left < hlen { left } else { hlen }
         for i in 0..take { out.push_byte(t[i]) }
+        subtle.wipe(&u)
+        subtle.wipe(&t)
     }
     return Ok(out.into_string())
 }
