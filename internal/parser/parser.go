@@ -1219,7 +1219,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 			}
 		}
 		a.End = p.expect(token.RBRACK)
-		if len(a.Elems) == 1 && p.startsTypeAfterBracket() {
+		if len(a.Elems) == 1 && p.startsTypeAfterBracket() && (!p.is(token.LBRACK) || p.arrayTypeAhead()) {
 			// It was `[N]T{...}` after all.
 			a.Type = &ast.ArrayType{At: pos, Len: a.Elems[0], Elem: p.parseType()}
 			a.Elems = nil
@@ -1260,6 +1260,72 @@ func (p *Parser) startsTypeAfterBracket() bool {
 	switch p.tok.Kind {
 	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.FN:
 		return true
+	}
+	return false
+}
+
+// arrayTypeAhead decides what a `[` right after a one-element `[x]`
+// begins: the element type of a typed literal, `[2][3]u8{...}`, or an
+// index or slice of the literal, `[x][0]` and `[x][..]`. It looks past
+// the bracket groups: a type goes on with a name or a type keyword,
+// where an expression has an operator or ends. An empty `[]` is a slice
+// type, since an index is never empty.
+func (p *Parser) arrayTypeAhead() bool {
+	kind := func(i int) token.Kind {
+		if i == 0 {
+			return p.tok.Kind
+		}
+		return p.peek(i).Kind
+	}
+	// skip moves past the bracketed group that starts at i.
+	skip := func(i int) (int, bool) {
+		depth := 0
+		for {
+			switch kind(i) {
+			case token.LBRACK, token.LPAREN, token.LBRACE:
+				depth++
+			case token.RBRACK, token.RPAREN, token.RBRACE:
+				depth--
+			case token.EOF:
+				return i, false
+			}
+			i++
+			if depth == 0 {
+				return i, true
+			}
+		}
+	}
+	i := 0
+	for kind(i) == token.LBRACK {
+		if kind(i+1) == token.RBRACK {
+			return true
+		}
+		var ok bool
+		if i, ok = skip(i); !ok {
+			return false
+		}
+	}
+	switch kind(i) {
+	case token.IDENT, token.REF, token.WEAK, token.CHAN, token.FN:
+		return true
+	case token.LPAREN:
+		// A tuple type is followed by the elements; a call is not.
+		i, ok := skip(i)
+		return ok && kind(i) == token.LBRACE
+	case token.MUL:
+		// `*T{` is a pointer element type; anything else multiplies.
+		// Where a block may follow, in a header, it multiplies too.
+		if p.exprLevel < 0 {
+			return false
+		}
+		i++
+		if kind(i) == token.MUT {
+			i++
+		}
+		for kind(i) == token.IDENT && kind(i+1) == token.PERIOD {
+			i += 2
+		}
+		return kind(i) == token.IDENT && kind(i+1) == token.LBRACE
 	}
 	return false
 }
