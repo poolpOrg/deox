@@ -7,8 +7,8 @@
 package lexer
 
 import (
-	"strings"
 	"fmt"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -41,7 +41,7 @@ type Lexer struct {
 	errors []*Error
 	// Comments collects every comment in source order.
 	Comments []Comment
-	base   int // offset of src[0] in the enclosing file
+	base     int // offset of src[0] in the enclosing file
 }
 
 // New returns a lexer over src.
