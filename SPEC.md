@@ -481,8 +481,14 @@ language pleasant to write.
 - Integer overflow **traps**, in every build mode, as do division by zero,
   the minimum value divided by minus one, and a shift by the type's width or
   more.
-- Each operation has explicit **wrapping**, **saturating**, and **checked**
-  variants. Checked variants return an `Option`.
+- Addition, subtraction and multiplication have explicit **wrapping**,
+  **saturating**, and **checked** variants, named on the type as the
+  conversions are: `u64.wrapping_mul(a, b)` keeps the low bits,
+  `u8.saturating_add(a, b)` clamps to the type's range, and
+  `i32.checked_sub(a, b)` is an `Option[i32]`, `None` where the others
+  would differ from the true result. Both operands have the type named.
+- Negating the smallest value of a signed type traps, as subtracting it
+  from zero does; `-128` written as an `i8` is a constant, not a negation.
 - Floats never trap: NaN propagates, division by zero yields infinity.
 
 ### 4.4 Conversions

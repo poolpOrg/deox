@@ -214,6 +214,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lower space lower space zero other backslash \n2 120 120 true true true 66 1\ntrue false 233 97 122\n",
 		},
 		{
+			file:    "intops.aj",
+			wantOut: "4 254 36 56 -44\n1 2147483647 0 -9223372036854775808\n255 0 255 3\n-128 127 -128 127 -128 127 -12\n9223372036854775807 -9223372036854775808 0\nnone 42 none none -20\n7 7806831264735756412 9396908728118811419\ntrue true true\n0\n",
+		},
+		{
 			file:      "minlit.aj",
 			wantOut:   "-2147483648 -128 -2147483648\n-9223372036854775808 -9223372036854775808 -32768 -5\n",
 			wantExit:  -1,
@@ -591,6 +595,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/maze.aj", args: []string{"selftest"}, must: true},
 		{file: "../checker/testdata/ok/bytelit.aj", must: true},
 		{file: "../checker/testdata/ok/panicflags.aj", must: true},
+		{file: "../checker/testdata/ok/intops.aj", must: true},
 		{file: "../checker/testdata/ok/minlit.aj", must: true},
 	}
 	for _, tc := range cases {

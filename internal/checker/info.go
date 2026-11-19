@@ -101,6 +101,7 @@ const (
 	CallBuiltin
 	CallConversion
 	CallDefault
+	CallIntOp // T.wrapping_add(a, b) and its kin: Conv names the operation
 )
 
 // CallInfo is a resolved call.

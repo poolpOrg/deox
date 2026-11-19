@@ -17,8 +17,7 @@ struct Rng {
 }
 
 fn (r: inout Rng) below(n: size) -> size {
-    // Overflow traps, so the product is taken wide and cut back.
-    r.state = u64.truncate(u128(r.state) * 6364136223846793005 + 1442695040888963407)
+    r.state = u64.wrapping_add(u64.wrapping_mul(r.state, 6364136223846793005), 1442695040888963407)
     return size((r.state >> 33) % u64(n))
 }
 

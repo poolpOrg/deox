@@ -2608,6 +2608,72 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 	return llVal{t: t, v: r}
 }
 
+// intOp is the arithmetic that does not trap: wrapping, saturating
+// and checked addition, subtraction and multiplication.
+func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	t := l.g.subst(ci.ConvType)
+	ty := l.scalar(t)
+	bt := basicOf(t)
+	mode, op, _ := checker.IntOp(ci.Conv)
+	a := l.coerce(l.expr(ci.Args[0], t), t)
+	b := l.coerce(l.expr(ci.Args[1], t), t)
+	if mode == "wrapping" {
+		r := l.tmp()
+		l.emit("%s = %s %s %s, %s", r, op, ty, a.v, b.v)
+		return llVal{t: t, v: r}
+	}
+	signed := isSignedKind(bt)
+	pre := "u"
+	if signed {
+		pre = "s"
+	}
+	intr := fmt.Sprintf("llvm.%s%s.with.overflow.%s", pre, op, ty)
+	l.declare(intr, fmt.Sprintf("declare { %s, i1 } @%s(%s, %s)", ty, intr, ty, ty))
+	pair, r, ov := l.tmp(), l.tmp(), l.tmp()
+	l.emit("%s = call { %s, i1 } @%s(%s %s, %s %s)", pair, ty, intr, ty, a.v, ty, b.v)
+	l.emit("%s = extractvalue { %s, i1 } %s, 0", r, ty, pair)
+	l.emit("%s = extractvalue { %s, i1 } %s, 1", ov, ty, pair)
+	if mode == "checked" {
+		optT := l.g.subst(l.g.typeOf(x))
+		lo := l.layoutOf(optT)
+		p := l.allocaFor(optT, "checked")
+		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
+		tag := l.tmp()
+		l.emit("%s = select i1 %s, i32 1, i32 0", tag, ov)
+		l.emit("store i32 %s, ptr %s", tag, p)
+		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
+	}
+	// Which bound an overflow passed: the sign of what was added, or
+	// of the product.
+	bound := "-1" // every bit set: the largest unsigned value
+	switch {
+	case !signed && op == "sub":
+		bound = "0"
+	case signed:
+		lo, hi := minLit(intBits(bt)), maxLit(intBits(bt))
+		if intBits(bt) == 128 {
+			hi = "170141183460469231731687303715884105727"
+		}
+		up := l.tmp()
+		if op == "mul" {
+			na, nb := l.tmp(), l.tmp()
+			l.emit("%s = icmp slt %s %s, 0", na, ty, a.v)
+			l.emit("%s = icmp slt %s %s, 0", nb, ty, b.v)
+			l.emit("%s = icmp eq i1 %s, %s", up, na, nb)
+		} else {
+			l.emit("%s = icmp sgt %s %s, 0", up, ty, b.v)
+			if op == "sub" {
+				lo, hi = hi, lo
+			}
+		}
+		bound = l.tmp()
+		l.emit("%s = select i1 %s, %s %s, %s %s", bound, up, ty, hi, ty, lo)
+	}
+	sat := l.tmp()
+	l.emit("%s = select i1 %s, %s %s, %s %s", sat, ov, ty, bound, ty, r)
+	return llVal{t: t, v: sat}
+}
+
 func minLit(bits int) string {
 	switch bits {
 	case 8:
@@ -2648,6 +2714,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		}
 		v := l.expr(ci.Args[0], nil)
 		return l.convert(v, t, ci.Conv, x.At)
+	case checker.CallIntOp:
+		return l.intOp(x, ci)
 	case checker.CallDefault:
 		t := l.g.subst(ci.ConvType)
 		if l.isScalar(t) {

@@ -2294,6 +2294,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		v := g.genExpr(ci.Args[0], false)
 		return g.convExprMode(g.typeOf(ci.Args[0]), t, v, ci.Conv)
+	case checker.CallIntOp:
+		return g.genIntOp(x, ci)
 	case checker.CallDefault:
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)
@@ -3286,6 +3288,52 @@ func intBounds(bits int, signed bool) (lo, hi string) {
 		return "(-" + hi + " - 1)", hi
 	}
 	return "0", fmt.Sprintf("(~(unsigned __int128)0 >> %d)", 128-bits)
+}
+
+// genIntOp is the arithmetic that does not trap: T.wrapping_add(a, b)
+// keeps the low bits, T.saturating_add clamps to T's range, and
+// T.checked_add is None where the others would differ from the sum.
+func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
+	t := g.subst(ci.ConvType)
+	ct := g.cType(t)
+	mode, op, _ := checker.IntOp(ci.Conv)
+	bits, signed, _ := intLimits(types.Underlying(t).(*types.Basic))
+	a := g.genExpr(ci.Args[0], false)
+	b := g.genExpr(ci.Args[1], false)
+	if mode == "wrapping" {
+		// Unsigned arithmetic wraps in C, and its low bits are those
+		// of the signed result; wide enough that nothing is promoted
+		// to a signed int on the way.
+		wide := "aj_u64"
+		if bits == 128 {
+			wide = "aj_u128"
+		}
+		sym := map[string]string{"add": "+", "sub": "-", "mul": "*"}[op]
+		return fmt.Sprintf("((%s)((%s)(%s) %s (%s)(%s)))", ct, wide, a, sym, wide, b)
+	}
+	va, vb, vr := g.tmp("a"), g.tmp("b"), g.tmp("r")
+	over := fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, va, vb, vr)
+	head := fmt.Sprintf("({ %s %s = %s; %s %s = %s; %s %s; ", ct, va, a, ct, vb, b, ct, vr)
+	if mode == "checked" {
+		ot := g.typeOf(x)
+		return fmt.Sprintf("%s%s ? %s : %s; })", head, over, g.optNone(ot), g.optSome(ot, vr))
+	}
+	lo, hi := intBounds(bits, signed)
+	lo, hi = fmt.Sprintf("((%s)%s)", ct, lo), fmt.Sprintf("((%s)%s)", ct, hi)
+	// Which bound an overflow passed: the sign of what was added, or
+	// of the product.
+	bound := hi
+	switch {
+	case !signed && op == "sub":
+		bound = lo
+	case signed && op == "add":
+		bound = fmt.Sprintf("(%s > 0 ? %s : %s)", vb, hi, lo)
+	case signed && op == "sub":
+		bound = fmt.Sprintf("(%s > 0 ? %s : %s)", vb, lo, hi)
+	case signed && op == "mul":
+		bound = fmt.Sprintf("((%s < 0) != (%s < 0) ? %s : %s)", va, vb, lo, hi)
+	}
+	return fmt.Sprintf("%s%s ? %s : %s; })", head, over, bound, vr)
 }
 
 // convExprMode converts v from one numeric type to another. mode "" is

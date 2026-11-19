@@ -465,6 +465,9 @@ fallback  or
   so `0..n+1` is `0..(n+1)`.
 - `or` is lowest and right-associative, so `a or b or c` tries each in
   turn.
+- Arithmetic that does not trap is a call on the type (SPEC §4.3):
+  `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
+  `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.
 - Numeric conversions are calls: `i32(x)` widens or traps on narrowing
   (SPEC §4.4); `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
   and takes a float too; `f64(x)` and `int(x)` cross between integers

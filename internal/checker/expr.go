@@ -1032,6 +1032,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			}
 			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
 		}
+		if _, _, ok := IntOp(e.Sel); ok {
+			// The arithmetic that does not trap (SPEC §4.3).
+			if !types.IsInteger(x.typ) {
+				c.errorf(e.At, "%s.%s: only integer types have %s", x.typ, e.Sel, e.Sel)
+				return c.invalidOp(e.At)
+			}
+			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
+		}
 		c.errorf(e.At, "%s.%s: %s is not an enum", x.typ, e.Sel, x.typ)
 		return c.invalidOp(e.At)
 	case value:
@@ -1331,8 +1339,62 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	return c.invalidOp(e.At)
 }
 
+// IntOp splits the name of an integer operation that does not trap,
+// such as wrapping_add, into its mode (wrapping, saturating or checked)
+// and its operator (add, sub or mul).
+func IntOp(name string) (mode, op string, ok bool) {
+	mode, op, ok = strings.Cut(name, "_")
+	if !ok {
+		return "", "", false
+	}
+	switch mode {
+	case "wrapping", "saturating", "checked":
+	default:
+		return "", "", false
+	}
+	switch op {
+	case "add", "sub", "mul":
+		return mode, op, true
+	}
+	return "", "", false
+}
+
+// intOp handles T.wrapping_add(a, b) and its kin: both operands are of
+// type T, and the result is a T, or an Option[T] for the checked ones.
+func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
+	t := callee.typ
+	mode, _, _ := IntOp(callee.conv)
+	if len(e.Args) != 2 || e.Args[0].Name != "" || e.Args[1].Name != "" {
+		c.errorf(e.At, "%s.%s takes two operands", t, callee.conv)
+		for _, a := range e.Args {
+			c.expr(a.Value, nil)
+		}
+		return c.invalidOp(e.At)
+	}
+	args := make([]ast.Expr, 2)
+	for i, a := range e.Args {
+		x := c.valueExpr(a.Value, t, "operand")
+		if x.mode == invalid {
+			return x
+		}
+		c.assignTo(x, t, fmt.Sprintf("operand of %s.%s", t, callee.conv), x.pos)
+		if x.isUntyped() {
+			c.recordType(x, t)
+		}
+		args[i] = a.Value
+	}
+	c.info.Calls[e] = &CallInfo{Kind: CallIntOp, ConvType: t, Args: args, Conv: callee.conv}
+	if mode == "checked" {
+		return &operand{mode: value, typ: c.optionType.Instantiate([]types.Type{t}), pos: e.At}
+	}
+	return &operand{mode: value, typ: t, pos: e.At}
+}
+
 // conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
+	if _, _, ok := IntOp(callee.conv); ok {
+		return c.intOp(callee, e)
+	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {
 		// Default value.

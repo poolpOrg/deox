@@ -29,7 +29,7 @@ pub fn hex_sum(s: string) -> string {
     return hex.encode(sum(s))
 }
 
-fn add(a: u32, b: u32) -> u32 { return u32.truncate(u64(a) + u64(b)) }
+fn add(a: u32, b: u32) -> u32 { return u32.wrapping_add(a, b) }
 fn rotl(x: u32, n: u32) -> u32 { return (x << n) | (x >> (32 - n)) }
 
 fn word(s: string, at: size) -> u32 {
