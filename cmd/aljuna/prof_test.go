@@ -195,8 +195,10 @@ func TestCPUProfileHotFunction(t *testing.T) {
 			total := p.Total(1)
 			top := p.Top(1)
 			hot := b.fn("spin")
-			if b.llvm && top[0].Func == b.fn("work") {
-				hot = b.fn("work") // LLVM inlined spin into its only caller
+			if b.name != "debug" && top[0].Func == b.fn("work") {
+				// spin is a leaf without a stack check, and either C
+				// compiler inlines it into its only caller.
+				hot = b.fn("work")
 			}
 			if b.name == "debug" {
 				// Unoptimised, the arithmetic of spin is calls to the
@@ -276,7 +278,7 @@ func TestCPUProfileTasks(t *testing.T) {
 				p.WriteTop(&s, 1, 12)
 				for _, pair := range [][2]string{{"burn_a", "run_a"}, {"burn_b", "run_b"}} {
 					c := cum(p, 1, b.fn(pair[0]))
-					if b.llvm && c == 0 {
+					if c == 0 {
 						c = cum(p, 1, b.fn(pair[1])) // inlined into its caller
 					}
 					// Two tasks on two workers share the time evenly on an
@@ -719,18 +721,25 @@ func TestProfCommand(t *testing.T) {
 		}
 		return string(out)
 	}
-	if out := run(path); !strings.Contains(out, "flat%") || !strings.Contains(out, "main.spin") {
-		t.Errorf("the flat table does not show main.spin:\n%s", out)
+	// spin is a leaf, which the C compiler may inline into work, its
+	// only caller: the hot frame is then work's.
+	flat := run(path)
+	hot, stack := "main.spin", "aj_task_entry;main.main;main.work;main.spin "
+	if !strings.Contains(flat, "main.spin") {
+		hot, stack = "main.work", "aj_task_entry;main.main;main.work "
+	}
+	if !strings.Contains(flat, "flat%") || !strings.Contains(flat, hot) {
+		t.Errorf("the flat table does not show %s:\n%s", hot, flat)
 	}
 	if out := run("-top", "1", path); strings.Count(out, "main.") != 1 {
 		t.Errorf("-top 1 shows more or less than one function:\n%s", out)
 	}
 	tree := run("-tree", path)
-	if !(strings.Index(tree, "main.main") < strings.Index(tree, "main.work") && strings.Index(tree, "main.work") < strings.Index(tree, "main.spin")) {
-		t.Errorf("the tree does not put main, work and spin in that order:\n%s", tree)
+	if !(strings.Index(tree, "main.main") < strings.Index(tree, "main.work") && strings.Index(tree, "main.work") <= strings.Index(tree, hot)) {
+		t.Errorf("the tree does not put main, work and %s in that order:\n%s", hot, tree)
 	}
-	if out := run("-collapsed", path); !strings.Contains(out, "aj_task_entry;main.main;main.work;main.spin ") {
-		t.Errorf("the folded stacks have no aj_task_entry;main.main;main.work;main.spin:\n%s", out)
+	if out := run("-collapsed", path); !strings.Contains(out, stack) {
+		t.Errorf("the folded stacks have no %s:\n%s", stack, out)
 	}
 	html := filepath.Join(t.TempDir(), "flame.html")
 	run("-html", html, path)
@@ -738,8 +747,8 @@ func TestProfCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(page, []byte("main.spin")) || bytes.Contains(page, []byte("<script")) || bytes.Contains(page, []byte("http")) {
-		t.Errorf("the flame graph does not show main.spin, or is not self-contained")
+	if !bytes.Contains(page, []byte(hot)) || bytes.Contains(page, []byte("<script")) || bytes.Contains(page, []byte("http")) {
+		t.Errorf("the flame graph does not show %s, or is not self-contained", hot)
 	}
 	out, err := exec.Command(driver(t), "prof", filepath.Join(t.TempDir(), "missing")).CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "no such file") {
