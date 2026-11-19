@@ -1114,6 +1114,16 @@ I/O is integrated with the scheduler through the platform's readiness
 interface: kqueue on OpenBSD and macOS, epoll (later io_uring) on Linux. A
 task waiting on a socket costs no thread.
 
+Any number of tasks may wait on one descriptor. A connection's reader
+and its writer are two tasks, each woken by its own event. Tasks that
+wait in the same direction, several accepting on one listener say, are
+all woken when the descriptor is ready and each tries again: which of
+them gets the connection or the bytes is not defined, as it is not for
+two threads in one `read`. A descriptor closed while tasks wait on it
+wakes them with the system's "Bad file descriptor"; only foreign code
+can do that, since a `Conn` or a `File` stays open while anything holds
+it.
+
 A foreign call that blocks takes its OS thread with it. The scheduler detects
 this and starts another thread so remaining tasks keep running, as Go does.
 

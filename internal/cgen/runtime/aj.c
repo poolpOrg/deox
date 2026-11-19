@@ -2633,8 +2633,6 @@ int aj_rt_read_all(int fd, aj_string *out, aj_chan *stop) {
 	return 0;
 }
 
-void aj_rt_close(int fd) { close(fd); }
-
 /* ------------------------------------------------------------------ */
 /* strings                                                             */
 
@@ -2646,21 +2644,48 @@ void aj_rt_close(int fd) { close(fd); }
  * events out of the kernel before it takes aj_poll_mu: an event already
  * taken can be looked at after the wait it was for has ended (its stop
  * channel fired) and its frame is gone. So the kernel is never given
- * the record. An event names its descriptor, the poller finds the wait
- * through aj_fds under aj_poll_mu, and a wait takes itself out of
- * aj_fds under the same lock before it returns: a record is reachable
- * exactly while its task cannot return. An event that finds no wait is
- * dropped; one that finds a later wait on the same descriptor wakes it
- * early, and every caller tries its system call again. */
+ * the record. An event names its descriptor, the poller finds the
+ * waits through aj_fds under aj_poll_mu, and a wait takes itself out
+ * of aj_fds under the same lock before it returns: a record is
+ * reachable exactly while its task cannot return. An event that finds
+ * no wait is dropped; one that finds a later wait on the same
+ * descriptor wakes it early, and every caller tries its system call
+ * again.
+ *
+ * A descriptor has the tasks waiting to read it and those waiting to
+ * write it, any number of each: a connection's reader and its writer
+ * are two tasks. The kernel holds one registration per descriptor, for
+ * the directions somebody waits in. On Linux it is level-triggered and
+ * one-shot (EPOLLONESHOT), re-armed with EPOLL_CTL_MOD whenever the
+ * set of waits grows and after an event that leaves waits behind. Not
+ * edge-triggered and kept for the life of the descriptor, which would
+ * save the system call of each wait: that needs the runtime to see
+ * every descriptor made and closed, and a descriptor closed behind its
+ * back (by foreign code) and made again under the same number would
+ * never wake anybody, where MOD says ENOENT and the wait registers
+ * afresh. Level-triggered, so that a wait registered after the data
+ * came still fires; one-shot, so that a descriptor nobody waits on
+ * costs the poller nothing. kqueue has a filter per direction, each
+ * EV_ONESHOT.
+ *
+ * All the tasks waiting in a direction are woken together and try
+ * again: which of two readers gets the bytes is not defined, as it is
+ * not for two threads in read(2). */
 typedef struct aj_pollwait {
 	aj_task *task;
 	int err;
+	bool queued; /* in its descriptor's list */
 	aj_sel *sel; /* shared with a channel waiter in aj_wait_fd_or, else NULL */
+	struct aj_pollwait *next;
 } aj_pollwait;
 
 /* What is known of a descriptor, by its number. Under aj_poll_mu. */
 typedef struct aj_fdrec {
-	aj_pollwait *w; /* the task waiting on it, or NULL */
+	aj_pollwait *q[2]; /* the tasks waiting to read, and to write */
+	/* Counts aj_rt_close: an event carries the count it was registered
+	 * under, so one for a descriptor since closed never wakes the tasks
+	 * waiting on the next descriptor of that number. */
+	uint32_t gen;
 } aj_fdrec;
 
 static int aj_poll_fd = -1;
@@ -2668,10 +2693,15 @@ static pthread_mutex_t aj_poll_mu = PTHREAD_MUTEX_INITIALIZER;
 static aj_fdrec *aj_fds;
 static int aj_nfds;
 
-/* What an event carries instead of a pointer: the descriptor, or one
- * of two marks no descriptor has. */
+/* What an event carries instead of a pointer: the descriptor in the low
+ * half and its count of closes in the high half, or one of two marks no
+ * descriptor has. */
 #define AJ_POLL_STOP UINT64_MAX       /* the pipe of aj_poll_stop */
 #define AJ_POLL_DUMP (UINT64_MAX - 1) /* the task dump's pipe */
+#define AJ_POLL_MARK(fd, r) ((uint64_t)(r)->gen << 32 | (uint32_t)(fd))
+
+/* The list an AJ_WAIT_* direction waits in. */
+#define AJ_POLL_DIR(events) (((events) & AJ_WAIT_WRITE) ? 1 : 0)
 
 /* The record of fd, made if need be; NULL for a number that is no
  * descriptor's. Under aj_poll_mu; good until the lock is released. */
@@ -2700,22 +2730,67 @@ static bool aj_pollwait_claim(aj_pollwait *w) {
 	return true;
 }
 
-/* An event for the descriptor named by mark: its wait, if it still has
- * one, is over, with err. Under aj_poll_mu. */
-static void aj_poll_event(uint64_t mark, int err) {
+/* Ends every wait of r in the directions dirs (AJ_WAIT_* bits) with
+ * err. Under aj_poll_mu. */
+static void aj_poll_wake(aj_fdrec *r, int dirs, int err) {
+	for (int d = 0; d < 2; d++) {
+		if ((dirs & (1 << d)) == 0) continue;
+		aj_pollwait *w = r->q[d];
+		r->q[d] = NULL;
+		while (w != NULL) {
+			/* Once readied, a task may return and take w with it. */
+			aj_pollwait *next = w->next;
+			w->queued = false;
+			/* A wait whose channel fired first is left to its task. */
+			if (aj_pollwait_claim(w)) {
+				w->err = err;
+				aj_ready(w->task);
+			}
+			w = next;
+		}
+	}
+}
+
+/* Has the kernel watch fd for what the tasks in r wait for, or for dir
+ * alone where each direction has a registration of its own. Under
+ * aj_poll_mu; 0 or errno. */
+static int aj_poll_arm(int fd, aj_fdrec *r, int dir) {
+#if defined(__linux__)
+	AJ_UNUSED(dir);
+	struct epoll_event ev;
+	ev.events = EPOLLONESHOT | (r->q[0] != NULL ? EPOLLIN : 0) | (r->q[1] != NULL ? EPOLLOUT : 0);
+	ev.data.u64 = AJ_POLL_MARK(fd, r);
+	if (epoll_ctl(aj_poll_fd, EPOLL_CTL_MOD, fd, &ev) != 0) {
+		if (errno != ENOENT || epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) != 0) return errno;
+	}
+#else
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)fd, dir == 1 ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, (void *)(uintptr_t)AJ_POLL_MARK(fd, r));
+	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) return errno;
+#endif
+	return 0;
+}
+
+/* An event carrying mark, for the directions dirs: the waits of its
+ * descriptor in those directions are over, with err. Under aj_poll_mu. */
+static void aj_poll_event(uint64_t mark, int dirs, int err) {
 	if (mark == AJ_POLL_DUMP) {
 		aj_prof_poll_event();
 		return;
 	}
-	if (mark > 0x7fffffff) return;
-	aj_fdrec *r = aj_fd_rec((int)mark, false);
-	if (r == NULL || r->w == NULL) return;
-	aj_pollwait *w = r->w;
-	r->w = NULL;
-	/* A wait whose channel fired first is left to its task. */
-	if (!aj_pollwait_claim(w)) return;
-	w->err = err;
-	aj_ready(w->task);
+	if ((mark & 0xffffffffu) > 0x7fffffffu) return;
+	int fd = (int)(mark & 0xffffffffu);
+	aj_fdrec *r = aj_fd_rec(fd, false);
+	if (r == NULL || r->gen != (uint32_t)(mark >> 32)) return;
+	aj_poll_wake(r, dirs, err);
+#if defined(__linux__)
+	/* The event disarmed the registration: the other direction's tasks
+	 * still wait. If the kernel will not have it they are told so. */
+	if (r->q[0] != NULL || r->q[1] != NULL) {
+		int e = aj_poll_arm(fd, r, 0);
+		if (e != 0) aj_poll_wake(r, AJ_WAIT_READ | AJ_WAIT_WRITE, e);
+	}
+#endif
 }
 
 /* The poller thread: blocks for events and readies the waiting tasks. A
@@ -2734,7 +2809,14 @@ static void *aj_poller_main(void *p) {
 			aj_panic_cstr("epoll_wait failed");
 		}
 		pthread_mutex_lock(&aj_poll_mu);
-		for (int i = 0; i < n; i++) aj_poll_event(evs[i].data.u64, (evs[i].events & EPOLLERR) ? EIO : 0);
+		for (int i = 0; i < n; i++) {
+			uint32_t e = evs[i].events;
+			/* An error or a hang-up ends both directions: neither will
+			 * ever see its own event, and the system call each task
+			 * tries next says what happened. */
+			int dirs = ((e & (EPOLLIN | EPOLLERR | EPOLLHUP)) ? AJ_WAIT_READ : 0) | ((e & (EPOLLOUT | EPOLLERR | EPOLLHUP)) ? AJ_WAIT_WRITE : 0);
+			aj_poll_event(evs[i].data.u64, dirs, (e & EPOLLERR) ? EIO : 0);
+		}
 		pthread_mutex_unlock(&aj_poll_mu);
 #else
 		struct kevent evs[64];
@@ -2744,7 +2826,10 @@ static void *aj_poller_main(void *p) {
 			aj_panic_cstr("kevent failed");
 		}
 		pthread_mutex_lock(&aj_poll_mu);
-		for (int i = 0; i < n; i++) aj_poll_event((uint64_t)(uintptr_t)evs[i].udata, (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0);
+		for (int i = 0; i < n; i++) {
+			int dirs = evs[i].filter == EVFILT_WRITE ? AJ_WAIT_WRITE : AJ_WAIT_READ;
+			aj_poll_event((uint64_t)(uintptr_t)evs[i].udata, dirs, (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0);
+		}
 		pthread_mutex_unlock(&aj_poll_mu);
 #endif
 	}
@@ -2792,46 +2877,68 @@ static void aj_poll_stop(void) {
 	(void)r;
 }
 
-/* aj_poll_register arms a one-shot wait for fd under aj_poll_mu. */
+/* aj_poll_register puts w among the waits of fd and arms the kernel
+ * for it, under aj_poll_mu. */
 static int aj_poll_register(int fd, int events, aj_pollwait *w) {
 	aj_fdrec *r = aj_fd_rec(fd, true);
 	if (r == NULL) return EBADF;
-#if defined(__linux__)
-	struct epoll_event ev;
-	ev.events = EPOLLONESHOT | ((events & AJ_WAIT_READ) ? EPOLLIN : 0) | ((events & AJ_WAIT_WRITE) ? EPOLLOUT : 0);
-	ev.data.u64 = (uint64_t)fd;
-	if (epoll_ctl(aj_poll_fd, EPOLL_CTL_MOD, fd, &ev) != 0) {
-		if (errno != ENOENT || epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) != 0) return errno;
+	int d = AJ_POLL_DIR(events);
+	w->next = r->q[d];
+	w->queued = true;
+	r->q[d] = w;
+	int e = aj_poll_arm(fd, r, d);
+	if (e != 0) {
+		r->q[d] = w->next;
+		w->queued = false;
 	}
-#else
-	struct kevent ev;
-	EV_SET(&ev, (uintptr_t)fd, (events & AJ_WAIT_WRITE) ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, (void *)(uintptr_t)fd);
-	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) return errno;
-#endif
-	r->w = w;
-	return 0;
+	return e;
 }
 
 /* aj_poll_unregister ends a wait that did not fire, under aj_poll_mu:
  * from here on no event can reach the record w. */
 static void aj_poll_unregister(int fd, int events, aj_pollwait *w) {
+	/* Taken out already by an event that lost the claim, or by a close. */
+	if (!w->queued) return;
 	aj_fdrec *r = aj_fd_rec(fd, false);
-	/* Not this wait's any more when an event that lost the claim took
-	 * it out, or another task's wait took its place. */
-	if (r == NULL || r->w != w) return;
-	r->w = NULL;
+	if (r == NULL) return;
+	int d = AJ_POLL_DIR(events);
+	for (aj_pollwait **x = &r->q[d]; *x != NULL; x = &(*x)->next) {
+		if (*x != w) continue;
+		*x = w->next;
+		break;
+	}
+	w->queued = false;
 #if defined(__linux__)
-	AJ_UNUSED(events);
-	epoll_ctl(aj_poll_fd, EPOLL_CTL_DEL, fd, NULL);
+	/* What is left is for the tasks that still wait; an event for a
+	 * direction nobody waits in any more would only be dropped, so the
+	 * kernel is told only when nobody is left at all. */
+	if (r->q[0] == NULL && r->q[1] == NULL) epoll_ctl(aj_poll_fd, EPOLL_CTL_DEL, fd, NULL);
+	else if (r->q[d] == NULL) aj_poll_arm(fd, r, 0);
 #else
-	struct kevent ev;
-	EV_SET(&ev, (uintptr_t)fd, (events & AJ_WAIT_WRITE) ? EVFILT_WRITE : EVFILT_READ, EV_DELETE, 0, 0, NULL);
-	kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL);
+	if (r->q[d] == NULL) {
+		struct kevent ev;
+		EV_SET(&ev, (uintptr_t)fd, d == 1 ? EVFILT_WRITE : EVFILT_READ, EV_DELETE, 0, 0, NULL);
+		kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL);
+	}
 #endif
 }
 
+/* Closes fd. The tasks waiting on it are woken first, with EBADF: the
+ * kernel forgets a closed descriptor without a word, so they would wait
+ * for ever, or be woken by the next descriptor to get the number. */
+void aj_rt_close(int fd) {
+	pthread_mutex_lock(&aj_poll_mu);
+	aj_fdrec *r = aj_fd_rec(fd, false);
+	if (r != NULL) {
+		r->gen++;
+		aj_poll_wake(r, AJ_WAIT_READ | AJ_WAIT_WRITE, EBADF);
+	}
+	pthread_mutex_unlock(&aj_poll_mu);
+	close(fd);
+}
+
 int aj_wait_fd(int fd, int events) {
-	aj_pollwait w = { aj_current(), 0, NULL };
+	aj_pollwait w = { aj_current(), 0, false, NULL, NULL };
 	pthread_mutex_lock(&aj_poll_mu);
 	int e = aj_poll_register(fd, events, &w);
 	if (e) {
@@ -2860,7 +2967,7 @@ int aj_wait_fd_or(int fd, int events, aj_chan *stop) {
 		return ECANCELED;
 	}
 	aj_sel sel = { 0, -1 };
-	aj_pollwait w = { aj_current(), 0, &sel };
+	aj_pollwait w = { aj_current(), 0, false, &sel, NULL };
 	pthread_mutex_lock(&aj_poll_mu);
 	int e = aj_poll_register(fd, events, &w);
 	if (e) {
@@ -3090,15 +3197,23 @@ static int aj_dial_one(const struct sockaddr *sa, socklen_t len, int *fd_out, aj
 			close(fd);
 			return e;
 		}
-		e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop);
-		/* The poller reports a failed connect as an error on the
-		 * descriptor; the socket knows which one. */
-		int err = 0;
-		socklen_t elen = sizeof err;
-		if (e != ECANCELED && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen) == 0 && err != 0) e = err;
-		if (e != 0) {
-			close(fd);
-			return e;
+		for (;;) {
+			e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop);
+			/* The poller reports a failed connect as an error on the
+			 * descriptor; the socket knows which one. */
+			int err = 0;
+			socklen_t elen = sizeof err;
+			if (e != ECANCELED && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen) == 0 && err != 0) e = err;
+			if (e != 0) {
+				aj_rt_close(fd);
+				return e;
+			}
+			/* A wait can end early (aj_pollwait), and no system call
+			 * follows this one to find that out: a socket with no
+			 * error and no peer is still connecting. */
+			struct sockaddr_storage peer;
+			socklen_t plen = sizeof peer;
+			if (getpeername(fd, (struct sockaddr *)&peer, &plen) == 0 || errno != ENOTCONN) break;
 		}
 	}
 	aj_nodelay(fd);
