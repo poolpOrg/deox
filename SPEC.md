@@ -926,7 +926,7 @@ each module once at its commit into the **module cache** (`$ALJUNA_CACHE`,
 else `$XDG_CACHE_HOME/aljuna`, else `~/.cache/aljuna`, under
 `mod/<prefix>@<commit>`, without its `.git`), and writes `aljuna.lock`
 next to the manifest: one line per git module in the whole build, direct
-or not, `PREFIX URL VERSION COMMIT`. Beside it goes `aljuna.sig`, which
+or not, `PREFIX URL VERSION COMMIT`. Beside it goes `aljuna.sum`, which
 is to the manifest what `go.sum` is to `go.mod`: for each of those
 modules at its commit, `PREFIX COMMIT h1:HASH` with the SHA-256 of the
 fetched tree (every file by path, size and bytes) and

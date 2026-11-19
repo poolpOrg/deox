@@ -36,8 +36,8 @@ func Get(dir string, out io.Writer) error {
 	// What was pinned and hashed before, if anything: a commit that
 	// was fetched once must hash the same when it is fetched again.
 	before, _ := checker.ReadLock(filepath.Join(m.Root, checker.LockName))
-	known, _ := checker.ReadSig(filepath.Join(m.Root, checker.SigName))
-	sig := checker.Sig{}
+	known, _ := checker.ReadSum(filepath.Join(m.Root, checker.SumName))
+	sum := checker.Sum{}
 	var entries []*checker.LockEntry
 	err = m.Expand(func(prefix string, r *checker.GitRequire, requester string) (string, error) {
 		commit, err := resolveVersion(r.URL, r.Version)
@@ -57,21 +57,21 @@ func Get(dir string, out io.Writer) error {
 		if err != nil {
 			return "", fmt.Errorf("%s requires %s at %s %s: %w", requester, prefix, r.URL, r.Version, err)
 		}
-		key := checker.SigKey(prefix, commit)
+		key := checker.SumKey(prefix, commit)
 		if old := known[key]; old != "" && old != hash {
-			return "", fmt.Errorf("%s at commit %s hashes to %s, but %s recorded %s: the module cache (%s) or the repository does not hold what was fetched before; remove that directory and run aljuna get again, and do not build until the two agree", prefix, commit[:12], hash, checker.SigName, old, cache)
+			return "", fmt.Errorf("%s at commit %s hashes to %s, but %s recorded %s: the module cache (%s) or the repository does not hold what was fetched before; remove that directory and run aljuna get again, and do not build until the two agree", prefix, commit[:12], hash, checker.SumName, old, cache)
 		}
 		if old := before[prefix]; old != nil && old.Commit != commit && old.URL == r.URL && old.Version == r.Version {
 			fmt.Fprintf(out, "moved %s %s: %s was pinned, the remote now has %s\n", prefix, r.Version, old.Commit[:12], commit[:12])
 		}
-		sig[key] = hash
+		sum[key] = hash
 		manifest := filepath.Join(cache, checker.ManifestName)
 		if st, err := os.Stat(manifest); err == nil && !st.IsDir() {
 			mh, err := checker.FileHash(manifest)
 			if err != nil {
 				return "", err
 			}
-			sig[key+"/"+checker.ManifestName] = mh
+			sum[key+"/"+checker.ManifestName] = mh
 		}
 		entries = append(entries, &checker.LockEntry{Prefix: prefix, URL: r.URL, Version: r.Version, Commit: commit})
 		return cache, nil
@@ -80,10 +80,10 @@ func Get(dir string, out io.Writer) error {
 		return err
 	}
 	path := filepath.Join(m.Root, checker.LockName)
-	sigPath := filepath.Join(m.Root, checker.SigName)
+	sumPath := filepath.Join(m.Root, checker.SumName)
 	if len(entries) == 0 {
 		// Nothing from git: no lockfile and no hashes, and stale ones go.
-		for _, p := range []string{path, sigPath} {
+		for _, p := range []string{path, sumPath} {
 			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 				return err
 			}
@@ -94,15 +94,15 @@ func Get(dir string, out io.Writer) error {
 	if err := checker.WriteLock(path, entries); err != nil {
 		return err
 	}
-	if err := checker.WriteSig(sigPath, sig); err != nil {
+	if err := checker.WriteSum(sumPath, sum); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "wrote %s and %s with %d module(s)\n", checker.LockName, checker.SigName, len(entries))
+	fmt.Fprintf(out, "wrote %s and %s with %d module(s)\n", checker.LockName, checker.SumName, len(entries))
 	return nil
 }
 
 // Verify hashes every git dependency in the module cache again and
-// compares it with aljuna.sig: the check the compiler does not make on
+// compares it with aljuna.sum: the check the compiler does not make on
 // each build. It reports every module that differs and fails if any did.
 func Verify(dir string, out io.Writer) error {
 	m, err := checker.LoadModule(dir)
@@ -125,15 +125,15 @@ func Verify(dir string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if want := m.Sig[checker.SigKey(prefix, e.Commit)]; want != hash {
-			fmt.Fprintf(out, "%s at %s: the cache hashes to %s, %s says %s\n", prefix, e.Commit[:12], hash, checker.SigName, want)
+		if want := m.Sum[checker.SumKey(prefix, e.Commit)]; want != hash {
+			fmt.Fprintf(out, "%s at %s: the cache hashes to %s, %s says %s\n", prefix, e.Commit[:12], hash, checker.SumName, want)
 			bad++
 			continue
 		}
 		fmt.Fprintf(out, "%s at %s: ok\n", prefix, e.Commit[:12])
 	}
 	if bad > 0 {
-		return fmt.Errorf("%d module(s) in the cache are not what %s records", bad, checker.SigName)
+		return fmt.Errorf("%d module(s) in the cache are not what %s records", bad, checker.SumName)
 	}
 	return nil
 }

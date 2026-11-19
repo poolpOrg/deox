@@ -179,33 +179,33 @@ func TestUnknownVersion(t *testing.T) {
 	}
 }
 
-// aljuna.sig records the hash of each fetched tree and of its
+// aljuna.sum records the hash of each fetched tree and of its
 // manifest: a cache that no longer holds what was fetched is refused by
 // get and reported by verify, and the compiler wants the file.
-func TestSig(t *testing.T) {
+func TestSum(t *testing.T) {
 	pkg, _, libCommit, _, utilCommit := setup(t)
 	root := filepath.Dir(filepath.Dir(pkg))
 	var out strings.Builder
 	if err := Get(pkg, &out); err != nil {
 		t.Fatalf("get: %v\n%s", err, out.String())
 	}
-	sigPath := filepath.Join(root, checker.SigName)
-	sig, err := checker.ReadSig(sigPath)
+	sumPath := filepath.Join(root, checker.SumName)
+	sum, err := checker.ReadSum(sumPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := checker.CacheDir("example.com/lib", libCommit)
 	for _, key := range []string{
-		checker.SigKey("example.com/lib", libCommit),
-		checker.SigKey("example.com/lib", libCommit) + "/aljuna.mod",
-		checker.SigKey("example.com/util", utilCommit),
-		checker.SigKey("example.com/util", utilCommit) + "/aljuna.mod",
+		checker.SumKey("example.com/lib", libCommit),
+		checker.SumKey("example.com/lib", libCommit) + "/aljuna.mod",
+		checker.SumKey("example.com/util", utilCommit),
+		checker.SumKey("example.com/util", utilCommit) + "/aljuna.mod",
 	} {
-		if len(sig[key]) != len("h1:")+64 {
-			t.Errorf("no hash for %q in %s: %v", key, checker.SigName, sig)
+		if len(sum[key]) != len("h1:")+64 {
+			t.Errorf("no hash for %q in %s: %v", key, checker.SumName, sum)
 		}
 	}
-	if again, err := checker.TreeHash(dir); err != nil || again != sig[checker.SigKey("example.com/lib", libCommit)] {
+	if again, err := checker.TreeHash(dir); err != nil || again != sum[checker.SumKey("example.com/lib", libCommit)] {
 		t.Fatalf("the cached tree hashes to %s (%v), not what was recorded", again, err)
 	}
 	out.Reset()
@@ -222,12 +222,12 @@ func TestSig(t *testing.T) {
 		t.Errorf("get accepted a changed tree: %v", err)
 	}
 	// Without the file the compiler does not build.
-	if err := os.Remove(sigPath); err != nil {
+	if err := os.Remove(sumPath); err != nil {
 		t.Fatal(err)
 	}
 	_, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg)
-	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "there is no "+checker.SigName) {
-		t.Errorf("the compiler built without %s: %v", checker.SigName, errs)
+	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "there is no "+checker.SumName) {
+		t.Errorf("the compiler built without %s: %v", checker.SumName, errs)
 	}
 }
 

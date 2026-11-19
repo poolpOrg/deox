@@ -33,8 +33,8 @@ type Module struct {
 	Git     map[string]*GitRequire // git requires of this manifest
 	Lock    map[string]*LockEntry  // the root's lockfile, by prefix
 	LockErr error                  // why the lockfile could not be read
-	Sig     Sig                    // the root's aljuna.sig
-	SigErr  error                  // why it could not be read
+	Sum     Sum                    // the root's aljuna.sum
+	SumErr  error                  // why it could not be read
 	// Requesters records, per prefix, which module required it; for
 	// conflict messages.
 	Requesters map[string]string
@@ -55,17 +55,17 @@ type LockEntry struct {
 	Commit  string
 }
 
-// SigName is the file of hashes next to the manifest, as go.sum is
+// SumName is the file of hashes next to the manifest, as go.sum is
 // next to go.mod: for each git dependency at its pinned commit, the
 // hash of its tree and the hash of its manifest.
-const SigName = "aljuna.sig"
+const SumName = "aljuna.sum"
 
-// Sig maps "PREFIX COMMIT" and "PREFIX COMMIT/aljuna.mod" to an h1 hash.
-type Sig map[string]string
+// Sum maps "PREFIX COMMIT" and "PREFIX COMMIT/aljuna.mod" to an h1 hash.
+type Sum map[string]string
 
-// SigKey is the key of a module's tree hash in a Sig; the manifest's is
+// SumKey is the key of a module's tree hash in a Sum; the manifest's is
 // the same with "/aljuna.mod" appended.
-func SigKey(prefix, commit string) string { return prefix + " " + commit }
+func SumKey(prefix, commit string) string { return prefix + " " + commit }
 
 // ManifestName is the file that marks a module root.
 const ManifestName = "aljuna.mod"
@@ -105,7 +105,7 @@ func LoadModule(dir string) (*Module, error) {
 		return m, err
 	}
 	m.Lock, m.LockErr = ReadLock(filepath.Join(m.Root, LockName))
-	m.Sig, m.SigErr = ReadSig(filepath.Join(m.Root, SigName))
+	m.Sum, m.SumErr = ReadSum(filepath.Join(m.Root, SumName))
 	err = m.Expand(func(prefix string, r *GitRequire, requester string) (string, error) {
 		return m.cachedDir(prefix, r, requester)
 	})
@@ -124,11 +124,11 @@ func (m *Module) cachedDir(prefix string, r *GitRequire, requester string) (stri
 	if e.URL != r.URL || e.Version != r.Version {
 		return "", fmt.Errorf("%s requires %s at %s %s, but %s pins %s %s: run aljuna get", requester, prefix, r.URL, r.Version, LockName, e.URL, e.Version)
 	}
-	if m.SigErr != nil {
-		return "", fmt.Errorf("%s requires %s from git, but %s: run aljuna get", requester, prefix, m.SigErr)
+	if m.SumErr != nil {
+		return "", fmt.Errorf("%s requires %s from git, but %s: run aljuna get", requester, prefix, m.SumErr)
 	}
-	if m.Sig[SigKey(prefix, e.Commit)] == "" {
-		return "", fmt.Errorf("%s has no hash for %s at commit %s: run aljuna get", SigName, prefix, e.Commit)
+	if m.Sum[SumKey(prefix, e.Commit)] == "" {
+		return "", fmt.Errorf("%s has no hash for %s at commit %s: run aljuna get", SumName, prefix, e.Commit)
 	}
 	dir := CacheDir(prefix, e.Commit)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
@@ -300,7 +300,7 @@ func ParseManifest(path string) (*Module, error) {
 	return m, nil
 }
 
-// TreeHash is the content hash recorded in aljuna.sig for a fetched
+// TreeHash is the content hash recorded in aljuna.sum for a fetched
 // module: SHA-256 over every file under dir in path order, each as its
 // slash-separated path, a NUL, its size in decimal, a NUL and its
 // bytes. A symbolic link is hashed as its target's text, not followed,
@@ -356,7 +356,7 @@ func TreeHash(dir string) (string, error) {
 }
 
 // FileHash is the h1 hash of one file's bytes, for a manifest's line in
-// aljuna.sig.
+// aljuna.sum.
 func FileHash(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -370,17 +370,17 @@ func FileHash(path string) (string, error) {
 	return "h1:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ReadSig reads aljuna.sig: `PREFIX COMMIT h1:HASH` for a module's
+// ReadSum reads aljuna.sum: `PREFIX COMMIT h1:HASH` for a module's
 // tree and `PREFIX COMMIT/aljuna.mod h1:HASH` for its manifest. A
-// missing file is an empty Sig with the error kept for messages.
-func ReadSig(path string) (Sig, error) {
-	sig := Sig{}
+// missing file is an empty Sum with the error kept for messages.
+func ReadSum(path string) (Sum, error) {
+	sum := Sum{}
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return sig, fmt.Errorf("there is no %s", SigName)
+			return sum, fmt.Errorf("there is no %s", SumName)
 		}
-		return sig, err
+		return sum, err
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
@@ -393,27 +393,27 @@ func ReadSig(path string) (Sig, error) {
 		}
 		fields := strings.Fields(text)
 		if len(fields) != 3 || !strings.HasPrefix(fields[2], "h1:") {
-			return sig, fmt.Errorf("%s:%d: a line is PREFIX COMMIT h1:HASH or PREFIX COMMIT/%s h1:HASH", path, line, ManifestName)
+			return sum, fmt.Errorf("%s:%d: a line is PREFIX COMMIT h1:HASH or PREFIX COMMIT/%s h1:HASH", path, line, ManifestName)
 		}
 		key := fields[0] + " " + fields[1]
-		if old, ok := sig[key]; ok && old != fields[2] {
-			return sig, fmt.Errorf("%s:%d: %s is given two different hashes", path, line, key)
+		if old, ok := sum[key]; ok && old != fields[2] {
+			return sum, fmt.Errorf("%s:%d: %s is given two different hashes", path, line, key)
 		}
-		sig[key] = fields[2]
+		sum[key] = fields[2]
 	}
-	return sig, sc.Err()
+	return sum, sc.Err()
 }
 
-// WriteSig writes aljuna.sig, sorted.
-func WriteSig(path string, sig Sig) error {
-	keys := make([]string, 0, len(sig))
-	for k := range sig {
+// WriteSum writes aljuna.sum, sorted.
+func WriteSum(path string, sum Sum) error {
+	keys := make([]string, 0, len(sum))
+	for k := range sum {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	var sb strings.Builder
 	for _, k := range keys {
-		fmt.Fprintf(&sb, "%s %s\n", k, sig[k])
+		fmt.Fprintf(&sb, "%s %s\n", k, sum[k])
 	}
 	return os.WriteFile(path, []byte(sb.String()), 0o644)
 }
