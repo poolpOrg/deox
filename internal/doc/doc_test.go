@@ -803,7 +803,11 @@ func TestCommand(t *testing.T) {
 	ok("package strings\n", "strings")
 	ok("pub fn (l: inout List[T]) push(x: own T)\n", "prelude.List.push")
 	ok("pub fn (l: inout List[T]) push(x: own T)\n", "prelude", "List.push")
-	ok("hex      Hexadecimal text for bytes.\n", "std")
+	// The summaries start in one column, past the longest name, so
+	// the gap after a name moves when a package is added.
+	if list := ok("", "std"); !strings.Contains(strings.Join(strings.Fields(list), " "), " hex Hexadecimal text for bytes. ") {
+		t.Errorf("aljuna doc std lacks hex and its summary:\n%s", list)
+	}
 	// A package inside a std tree, by path, is named as an import names it.
 	ok("package hex\n", filepath.Join(stdDir, "hex"))
 	// -all.
