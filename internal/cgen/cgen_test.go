@@ -238,6 +238,19 @@ func TestPrograms(t *testing.T) {
 			wantOut: "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\n6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85\n157f8b4b104070014ab0b3b7aff364f794e010e92b1c976318e892f380b53406\na BLAKE3 key is 32 bytes, not 9\n4c5ac7cc954534135f1b9de80e710ef9d25ab2419d2a4d058166ea6c889d99ca\n5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b687952256303096de31d71d741034\nbc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085 true\ntrue 1099511627776 b451bdc051242a4feea131458ace7c872b50d63cbd1058143a536562615ac9defa0248f365106e94\n",
 		},
 		{
+			// The listings are Python's tarfile, zipfile and hashlib over
+			// archives GNU tar and Info-ZIP made; the lines after them
+			// are this library reading what it wrote.
+			file:    "archives.aj",
+			wantOut: "tar dir t\ntar 0640 t/a.txt 16 9569fefd18a9b61820660f2dc9f02a74de7b34ab0d0e4da479d7456174117b1c\ntar dir t/dir\ntar 0644 t/dir/b.bin 256 40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880\ntar dir t/dir/sub\ntar 0644 t/dir/sub/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn 28 d54e63bc73f8f1195ed48c33d1cdbf65d3a5cdca7d208741ce5b8db11fe4da46\ntar 0644 t/empty 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\ntar link t/link -> a.txt\nzip dir t/\nzip dir t/dir/\nzip 0644 t/dir/b.bin 256 40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880\nzip dir t/dir/sub/\nzip 0644 t/dir/sub/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn 28 d54e63bc73f8f1195ed48c33d1cdbf65d3a5cdca7d208741ce5b8db11fe4da46\nzip 0644 t/empty 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nzip link t/link -> a.txt\nzip 0640 t/a.txt 16 9569fefd18a9b61820660f2dc9f02a74de7b34ab0d0e4da479d7456174117b1c\ntar zip gzip\nwritten and read back: 4 files; tar 7680 bytes in whole blocks: true; zip members: 8\nt/ t/a.txt t/dir/ t/dir/b.bin t/dir/sub/\nok/file: extracted as ok/file\n../escape: refused, a .. element in the name\n/etc/passwd: refused, an absolute name\na/../../b: refused, a .. element in the name\nC:\\x: refused, a name with a drive letter\n",
+		},
+		{
+			// The lengths and digests are what zstd, lz4, xz and bzip2
+			// give back themselves; the checksums are the published ones.
+			file:    "packers.aj",
+			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
+		},
+		{
 			// What OpenSSL and libsodium compute for the same inputs,
 			// not what this library printed.
 			file:    "ciphers.aj",
@@ -1082,7 +1095,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/tools.aj", must: true},
 		{file: "../checker/testdata/ok/exits.aj", must: true},
 		{file: "../checker/testdata/ok/hashes.aj", must: true},
+		{file: "../checker/testdata/ok/archives.aj", must: true},
 		{file: "../checker/testdata/ok/blake3.aj", must: true},
+		{file: "../checker/testdata/ok/packers.aj", must: true},
 		{file: "../checker/testdata/ok/ciphers.aj", must: true},
 		{file: "../checker/testdata/ok/curves.aj", must: true},
 		{file: "../checker/testdata/ok/digests.aj", must: true},

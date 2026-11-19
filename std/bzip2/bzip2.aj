@@ -317,8 +317,9 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
             if run > most - count { return (p_large, 0, 0, 0, 0) }
             let v = unseq[size(mtf[0])]
             freq[size(v)] += run
+            // tt grows to the largest block met, and no further.
             for _ in 0..run {
-                tt[count] = u32(v)
+                if count < tt.len() { tt[count] = u32(v) } else { tt.push(u32(v)) }
                 count += 1
             }
             run = 0
@@ -335,7 +336,7 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
         mtf[0] = front
         let v = unseq[size(front)]
         freq[size(v)] += 1
-        tt[count] = u32(v)
+        if count < tt.len() { tt[count] = u32(v) } else { tt.push(u32(v)) }
         count += 1
     }
     if orig >= count { return (p_origin, 0, 0, 0, 0) }
@@ -511,7 +512,6 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
                     return corrupt(here, "not a bzip2 file")
                 }
                 r.most = size(r.buf[at + 3] - '0') * 100000
-                while r.tt.len() < r.most { r.tt.push(0) }
                 r.bit += 32
                 r.stream_crc = 0
                 r.state = at_block
