@@ -91,13 +91,17 @@ pub fn (h: inout Hasher64) update(data: string) {
         v4 = round64(v4, le64(first, 24))
     }
     let n = data.len()
+    // The primes as locals: a package-level value is read from memory
+    // at each use.
+    let k1: u64 = 0x9E3779B185EBCA87
+    let k2: u64 = 0xC2B2AE3D27D4EB4F
     while at + 32 <= n {
         // One slice, so the eight loads below check their bounds once.
         let s = data[at..at + 32]
-        v1 = u64.wrapping_mul(rotl64(u64.wrapping_add(v1, u64.wrapping_mul(le64(s, 0), p64_2)), 31), p64_1)
-        v2 = u64.wrapping_mul(rotl64(u64.wrapping_add(v2, u64.wrapping_mul(le64(s, 8), p64_2)), 31), p64_1)
-        v3 = u64.wrapping_mul(rotl64(u64.wrapping_add(v3, u64.wrapping_mul(le64(s, 16), p64_2)), 31), p64_1)
-        v4 = u64.wrapping_mul(rotl64(u64.wrapping_add(v4, u64.wrapping_mul(le64(s, 24), p64_2)), 31), p64_1)
+        v1 = u64.wrapping_mul(rotl64(u64.wrapping_add(v1, u64.wrapping_mul((u64(s[0]) | u64(s[1]) << 8 | u64(s[2]) << 16 | u64(s[3]) << 24 | u64(s[4]) << 32 | u64(s[5]) << 40 | u64(s[6]) << 48 | u64(s[7]) << 56), k2)), 31), k1)
+        v2 = u64.wrapping_mul(rotl64(u64.wrapping_add(v2, u64.wrapping_mul((u64(s[8]) | u64(s[9]) << 8 | u64(s[10]) << 16 | u64(s[11]) << 24 | u64(s[12]) << 32 | u64(s[13]) << 40 | u64(s[14]) << 48 | u64(s[15]) << 56), k2)), 31), k1)
+        v3 = u64.wrapping_mul(rotl64(u64.wrapping_add(v3, u64.wrapping_mul((u64(s[16]) | u64(s[17]) << 8 | u64(s[18]) << 16 | u64(s[19]) << 24 | u64(s[20]) << 32 | u64(s[21]) << 40 | u64(s[22]) << 48 | u64(s[23]) << 56), k2)), 31), k1)
+        v4 = u64.wrapping_mul(rotl64(u64.wrapping_add(v4, u64.wrapping_mul((u64(s[24]) | u64(s[25]) << 8 | u64(s[26]) << 16 | u64(s[27]) << 24 | u64(s[28]) << 32 | u64(s[29]) << 40 | u64(s[30]) << 48 | u64(s[31]) << 56), k2)), 31), k1)
         at += 32
     }
     h.v1 = v1
@@ -188,12 +192,14 @@ pub fn (h: inout Hasher32) update(data: string) {
         v4 = round32(v4, le32(first, 12))
     }
     let n = data.len()
+    let k1: u32 = 0x9E3779B1
+    let k2: u32 = 0x85EBCA77
     while at + 16 <= n {
         let s = data[at..at + 16]
-        v1 = u32.wrapping_mul(rotl32(u32.wrapping_add(v1, u32.wrapping_mul(le32(s, 0), p32_2)), 13), p32_1)
-        v2 = u32.wrapping_mul(rotl32(u32.wrapping_add(v2, u32.wrapping_mul(le32(s, 4), p32_2)), 13), p32_1)
-        v3 = u32.wrapping_mul(rotl32(u32.wrapping_add(v3, u32.wrapping_mul(le32(s, 8), p32_2)), 13), p32_1)
-        v4 = u32.wrapping_mul(rotl32(u32.wrapping_add(v4, u32.wrapping_mul(le32(s, 12), p32_2)), 13), p32_1)
+        v1 = u32.wrapping_mul(rotl32(u32.wrapping_add(v1, u32.wrapping_mul(u32(s[0]) | u32(s[1]) << 8 | u32(s[2]) << 16 | u32(s[3]) << 24, k2)), 13), k1)
+        v2 = u32.wrapping_mul(rotl32(u32.wrapping_add(v2, u32.wrapping_mul(u32(s[4]) | u32(s[5]) << 8 | u32(s[6]) << 16 | u32(s[7]) << 24, k2)), 13), k1)
+        v3 = u32.wrapping_mul(rotl32(u32.wrapping_add(v3, u32.wrapping_mul(u32(s[8]) | u32(s[9]) << 8 | u32(s[10]) << 16 | u32(s[11]) << 24, k2)), 13), k1)
+        v4 = u32.wrapping_mul(rotl32(u32.wrapping_add(v4, u32.wrapping_mul(u32(s[12]) | u32(s[13]) << 8 | u32(s[14]) << 16 | u32(s[15]) << 24, k2)), 13), k1)
         at += 16
     }
     h.v1 = v1
