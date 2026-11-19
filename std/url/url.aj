@@ -18,6 +18,10 @@ pub enum Error {
     /// The port is not a number from 0 to 65535, or an IPv6 host is not
     /// closed by a bracket.
     BadPort(port: string)
+    /// The host holds a colon outside brackets, as an IPv6 address
+    /// written bare does, or the brackets hold something that is not
+    /// an IPv6 address.
+    BadHost(host: string)
     /// A `%` at byte offset at is not followed by two hex digits.
     BadEscape(at: size)
 }
@@ -28,6 +32,7 @@ pub fn (e: Error) message() -> string {
         Empty             => "url: empty"
         BadScheme(scheme) => f"url: bad scheme {scheme}"
         BadPort(port)     => f"url: bad port {port}"
+        BadHost(host)     => f"url: bad host {host}"
         BadEscape(at)     => f"url: bad escape at offset {at}"
     }
 }
@@ -42,7 +47,7 @@ pub struct Url {
     /// What stands before the `@`, decoded: "name" or "name:password".
     pub user: string
     /// The host in lower case; an IPv6 address keeps its brackets and its
-    /// case.
+    /// case, "[::1]", so that host and port join with a colon.
     pub host: string
     /// The port, or 0 when the URL names none: effective_port() fills in
     /// the scheme's.
@@ -112,6 +117,7 @@ pub fn parse(s: string) -> Result[Url, Error] {
         if strings.starts_with(authority, "[") {
             let close = strings.index(authority, "]") or return Err(Error.BadPort(authority))
             host = authority[..close + 1].copy()
+            if !is_ipv6_literal(authority[1..close]) { return Err(Error.BadHost(host)) }
             let tail = authority[close + 1..]
             if tail.len() > 0 {
                 if !strings.starts_with(tail, ":") { return Err(Error.BadPort(tail.copy())) }
@@ -122,10 +128,31 @@ pub fn parse(s: string) -> Result[Url, Error] {
                 Some(i) => { host = strings.to_lower(authority[..i]); port = parse_port(authority[i + 1..])? }
                 None    => { host = strings.to_lower(authority) }
             }
+            // An IPv6 address without brackets: no telling its port from
+            // its last group.
+            if strings.contains(host, ":") || strings.contains(host, "]") { return Err(Error.BadHost(host)) }
         }
     }
     let path = unescape(rest)?
     return Ok(Url{ scheme: scheme, user: user, host: host, port: port, path: path, query: query, fragment: fragment })
+}
+
+// Whether s could stand between brackets: hex digits, colons (one at
+// least) and the dots of an embedded IPv4 address, then perhaps a zone
+// after a percent sign. Whether the groups add up is the resolver's
+// business.
+fn is_ipv6_literal(s: string) -> bool {
+    var colons = 0
+    for i in 0..s.len() {
+        let b = s[i]
+        if b == '%' { return colons > 0 && i + 1 < s.len() }
+        if b == ':' {
+            colons += 1
+        } else if b != '.' && !(b >= '0' && b <= '9') && !(b >= 'a' && b <= 'f') && !(b >= 'A' && b <= 'F') {
+            return false
+        }
+    }
+    return colons > 0
 }
 
 fn parse_port(s: string) -> Result[int, Error] {
@@ -178,7 +205,8 @@ pub fn (u: Url) effective_port() -> int {
     }
 }
 
-/// "host:port" for dialing, with the scheme's port when none is named.
+/// "host:port" for dialing, with the scheme's port when none is named;
+/// an IPv6 host is in its brackets, "[::1]:80", as net.dial wants it.
 pub fn (u: Url) host_port() -> string {
     return f"{u.host}:{u.effective_port()}"
 }

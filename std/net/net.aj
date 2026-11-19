@@ -1,14 +1,63 @@
-// TCP and UDP sockets. An address is "host:port", the host a name or
-// an IPv4 address, and an empty host every interface. Waiting for a
-// connection or for data parks the task, never its worker thread; a
-// host name is looked up with the system's resolver, which does block.
+// TCP and UDP sockets. An address is "host:port", the host a name, an
+// IPv4 address, or an IPv6 address in brackets as a URL writes it,
+// "[::1]:8080"; an empty host is every IPv4 interface and "[::]" every
+// IPv6 one. Without brackets nothing says which colon of an IPv6
+// address ends it, so a bare one is refused, with or without a port,
+// as is anything else in brackets. The port is decimal, 0 to 65535.
+// Addresses come back in the same form, so what addr() prints can be
+// dialed. A malformed address fails with Other(EINVAL), "Invalid
+// argument"; a name that does not resolve is NotFound.
+//
+// Waiting for a connection or for data parks the task, never its
+// worker thread; a host name is looked up with the system's resolver,
+// which does block.
 //
 //   let l = net.listen("127.0.0.1:8080")?
 //   let conn = l.accept()?
 //   let c = net.dial("example.com:80")?
+//   let six = net.dial("[2001:db8::1]:80")?
 
 import "context"
 import "io"
+import "strings"
+
+/// The host and the port of "host:port", as text, the host without the
+/// brackets of an IPv6 address. None for what listen and dial refuse:
+/// no colon, an IPv6 address without brackets, brackets around
+/// something else, or a port that is not a number up to 65535. The
+/// port may be empty, which listen takes as 0.
+pub fn split_host_port(addr: string) -> Option[(string, string)] {
+    var host = ""
+    var port = ""
+    if strings.starts_with(addr, "[") {
+        let end = strings.index(addr, "]")?
+        host = addr[1..end].copy()
+        if end + 1 >= addr.len() || addr[end + 1] != ':' { return None }
+        port = addr[end + 2..].copy()
+        if !strings.contains(host, ":") { return None }
+    } else {
+        let colon = strings.last_index(addr, ":")?
+        host = addr[..colon].copy()
+        port = addr[colon + 1..].copy()
+        if strings.contains(host, ":") { return None }
+    }
+    if strings.contains(host, "[") || strings.contains(host, "]") { return None }
+    if port.len() > 5 { return None }
+    var n = 0
+    for i in 0..port.len() {
+        if port[i] < '0' || port[i] > '9' { return None }
+        n = n * 10 + int(port[i] - '0')
+    }
+    if n > 65535 { return None }
+    return Some((host, port))
+}
+
+/// "host:port" from its parts, with brackets around a host that holds
+/// a colon, an IPv6 address: what listen and dial read.
+pub fn join_host_port(host: string, port: int) -> string {
+    if strings.contains(host, ":") { return f"[{host}]:{port}" }
+    return f"{host}:{port}"
+}
 
 /// A listening TCP socket; closed when dropped.
 @builtin @shareable
@@ -18,19 +67,21 @@ pub struct Listener { }
 @builtin @shareable
 pub struct Conn { }
 
-/// Listens on "host:port". Port 0 picks a free port; addr() tells which.
+/// Listens on "host:port", or "[v6]:port". Port 0 picks a free port;
+/// addr() tells which.
 @builtin pub fn listen(addr: string) -> Result[Listener, io.Error]
 /// Waits for a connection; one accepted watches the listener's stop
 /// channel too.
 @builtin pub fn (l: Listener) accept() -> Result[Conn, io.Error]
 /// The address the listener is bound to, as "ip:port" with the real
-/// port when 0 was asked for; "" if the system cannot tell.
+/// port when 0 was asked for and an IPv6 address in brackets, so it
+/// can be dialed as it is; "" if the system cannot tell.
 @builtin pub fn (l: Listener) addr() -> string
 /// From now on accept() fails with io.Error.Cancelled once stop
 /// receives or closes; a context's done() is the usual channel.
 @builtin pub fn (l: inout Listener) set_stop(stop: chan ())
 
-/// Connects to "host:port".
+/// Connects to "host:port", or "[v6]:port".
 @builtin pub fn dial(addr: string) -> Result[Conn, io.Error]
 /// Connects, giving up with io.Error.Cancelled once stop receives or
 /// closes; the connection keeps watching stop (set_stop).
@@ -57,15 +108,17 @@ pub fn dial_ctx(addr: string, ctx: context.Context) -> Result[Conn, io.Error] {
 @builtin @shareable
 pub struct Udp { }
 
-/// Binds a UDP socket to "host:port"; port 0 picks a free one.
+/// Binds a UDP socket to "host:port" or "[v6]:port"; port 0 picks a
+/// free one.
 @builtin pub fn bind_udp(addr: string) -> Result[Udp, io.Error]
 /// The address the socket is bound to, as "ip:port" with the real port
-/// when 0 was asked for; "" if the system cannot tell.
+/// when 0 was asked for and an IPv6 address in brackets; "" if the
+/// system cannot tell.
 @builtin pub fn (u: Udp) addr() -> string
-/// Sends one datagram to "host:port".
+/// Sends one datagram to "host:port" or "[v6]:port".
 @builtin pub fn (u: Udp) send_to(data: string, addr: string) -> Result[(), io.Error]
 /// Receives one datagram of up to max bytes, with the sender's
-/// "host:port"; a longer datagram is cut. A max of 0 is taken as 1: a
+/// "ip:port", in the form send_to takes; a longer datagram is cut. A max of 0 is taken as 1: a
 /// datagram is always received.
 @builtin pub fn (u: Udp) recv_from(max: size) -> Result[(string, string), io.Error]
 /// Closes the socket now instead of when it is dropped.

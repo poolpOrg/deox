@@ -48,7 +48,10 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
     assert(req.proto == "HTTP/1.1" && (req.headers.get("x-a") or "?") == "1" && req.body == "hello", f"body {req.body}")
     let second = read_request(&r)? or panic("no second request")
     assert(second.method == "GET" && second.proto == "HTTP/1.0" && second.body == "", "a second request on the same stream")
-    match read_request(&r)? { Some(_) => panic("a third request"), None => { } }
+    match read_request(&r)? {
+        Some(_) => panic("a third request")
+        None    => { }
+    }
     var chunked = fixed("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n6;ext=1\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\nTrailer: x\r\n\r\n", 5)
     let resp = read_response(&chunked, false)?
     assert(resp.status == 200 && resp.reason == "OK" && resp.body == "Wikipedia in \r\n\r\nchunks.", f"chunked body {resp.body}")
@@ -58,9 +61,15 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
     var head = fixed("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n", 64)
     assert(read_response(&head, true)?.body == "", "HEAD has no body whatever the length says")
     var short = fixed("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc", 64)
-    match read_response(&short, false) { Ok(_) => panic("accepted a short body"), Err(e) => assert(e.message() == "http: malformed body ended early", e.message()) }
+    match read_response(&short, false) {
+        Ok(_)  => panic("accepted a short body")
+        Err(e) => assert(e.message() == "http: malformed body ended early", e.message())
+    }
     var bad = fixed("HTTP/1.1 200 OK\r\nno colon\r\n\r\n", 64)
-    match read_response(&bad, false) { Ok(_) => panic("accepted a bad header"), Err(e) => assert(strings.starts_with(e.message(), "http: malformed header line"), e.message()) }
+    match read_response(&bad, false) {
+        Ok(_)  => panic("accepted a bad header")
+        Err(e) => assert(strings.starts_with(e.message(), "http: malformed header line"), e.message())
+    }
     return Ok(())
 }
 
@@ -118,14 +127,20 @@ fn (e: Echo) handle(req: Request) -> Response {
     assert(hopped.body == "GET  -", f"302 then 303 turn a POST into a GET: {hopped.body}")
     let kept = post(base + "/keep", "text/plain", "body")?
     assert(kept.body == "POST body text/plain", f"307 repeats the POST: {kept.body}")
-    match get(base + "/loop") { Ok(_) => panic("followed a loop"), Err(e) => assert(e.message() == "http: too many redirects", e.message()) }
+    match get(base + "/loop") {
+        Ok(_)  => panic("followed a loop")
+        Err(e) => assert(e.message() == "http: too many redirects", e.message())
+    }
     let big = get(base + "/big")?
     assert(big.body.len() == 200000, f"big body {big.body.len()}")
     let empty = get(base + "/empty")?
     assert(empty.status == 204 && empty.body == "", "204")
     let head = client().head(base + "/")?
     assert(head.status == 200 && head.body == "" && (head.headers.get("content-length") or "?") == "5", "HEAD")
-    match get("https://" + addr + "/") { Ok(_) => panic("spoke https"), Err(e) => assert(e.message() == "http: unsupported scheme https", e.message()) }
+    match get("https://" + addr + "/") {
+        Ok(_)  => panic("spoke https")
+        Err(e) => assert(e.message() == "http: unsupported scheme https", e.message())
+    }
 
     // Keep-alive: two requests on one connection, then a bad one.
     var raw = net.dial(addr)?
@@ -142,8 +157,10 @@ fn (e: Echo) handle(req: Request) -> Response {
     var n = 0
     loop {
         select {
-            case v := <-hits: n += v or 0
-            default:          break
+            case v := <-hits:
+                n += v or 0
+            default:
+                break
         }
     }
     // Every request above, with the redirect hops and the loop's 11 tries.
@@ -192,6 +209,34 @@ fn slow_or_quick(req: Request) -> Response {
     match get(base + "/gone") {
         Ok(_)  => panic("served after the context ended")
         Err(_) => { }
+    }
+    return Ok(())
+}
+
+@test fn serves_and_fetches_over_ipv6() -> Result[(), Error] {
+    let l = match net.listen("[::1]:0") {
+        Ok(l)  => l
+        Err(_) => {
+            print("skipped: no IPv6 loopback on this machine")
+            return Ok(())
+        }
+    }
+    let addr = l.addr()
+    assert(strings.starts_with(addr, "[::1]:"), f"bound to {addr}")
+    spawn serve_fn(l, fn(req) => response(200, f"{req.path()} for {req.headers.get("host") or "nobody"}"))
+    let r = get("http://" + addr + "/six")?
+    assert(r.status == 200 && r.body == f"/six for {addr}", r.body)
+    return Ok(())
+}
+
+@test fn an_ipv6_host_is_written_in_brackets() -> Result[(), Error] {
+    let text = format_request(request("GET", "http://[2001:db8::7]:8080/x", "")?)
+    assert(text == "GET /x HTTP/1.1\r\nHost: [2001:db8::7]:8080\r\n\r\n", text)
+    let plain = format_request(request("GET", "http://[::1]/", "")?)
+    assert(plain == "GET / HTTP/1.1\r\nHost: [::1]\r\n\r\n", plain)
+    match request("GET", "http://::1:8080/", "") {
+        Ok(_)  => panic("took a bare IPv6 address")
+        Err(e) => assert(e.message() == "http: url: bad host ::1", e.message())
     }
     return Ok(())
 }

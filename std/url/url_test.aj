@@ -9,6 +9,11 @@
     assert(bare.path == "" && bare.request_uri() == "/" && bare.host_port() == "example.com:443", "defaults")
     let v6 = parse("http://[::1]:8000/x")?
     assert(v6.host == "[::1]" && v6.port == 8000, f"ipv6 {v6.host} {v6.port}")
+    assert(v6.host_port() == "[::1]:8000" && v6.to_string() == "http://[::1]:8000/x", f"ipv6 written back: {v6.to_string()}")
+    let v6bare = parse("https://user@[2001:DB8::7]/")?
+    assert(v6bare.host == "[2001:DB8::7]" && v6bare.port == 0 && v6bare.host_port() == "[2001:DB8::7]:443", "ipv6 without a port")
+    assert(parse("http://[::ffff:192.0.2.1]:80/")?.host == "[::ffff:192.0.2.1]" && parse("http://[fe80::1%25eth0]/")?.host == "[fe80::1%25eth0]", "an embedded IPv4 address, a zone")
+    assert(parse("http://a/")?.resolve("//[::1]:81/y")?.host_port() == "[::1]:81", "a reference to an IPv6 host")
     let mail = parse("mailto:someone@example.com")?
     assert(mail.scheme == "mailto" && mail.path == "someone@example.com" && mail.host == "", "no authority")
     let rel = parse("/just/a/path?q")?
@@ -17,10 +22,50 @@
 }
 
 @test fn rejects_what_it_cannot_read() {
-    match parse("") { Ok(_) => panic("accepted empty"), Err(e) => assert(e.message() == "url: empty", e.message()) }
-    match parse("http://host:abc/") { Ok(_) => panic("accepted a port"), Err(e) => assert(e.message() == "url: bad port abc", e.message()) }
-    match parse("http://host/%zz") { Ok(_) => panic("accepted an escape"), Err(e) => assert(e.message() == "url: bad escape at offset 1", e.message()) }
-    match parse("1http://host/") { Ok(u) => assert(u.scheme == "" && u.path == "1http://host/", "a digit cannot start a scheme"), Err(e) => panic(e.message()) }
+    match parse("") {
+        Ok(_)  => panic("accepted empty")
+        Err(e) => assert(e.message() == "url: empty", e.message())
+    }
+    match parse("http://host:abc/") {
+        Ok(_)  => panic("accepted a port")
+        Err(e) => assert(e.message() == "url: bad port abc", e.message())
+    }
+    match parse("http://::1:8080/") {
+        Ok(u)  => panic(f"took a bare IPv6 address as host {u.host} port {u.port}")
+        Err(e) => assert(e.message() == "url: bad host ::1", e.message())
+    }
+    match parse("http://::1/") {
+        Ok(_)  => panic("took a bare IPv6 address")
+        Err(e) => assert(e.message() == "url: bad host :", e.message())
+    }
+    match parse("http://[host]:80/") {
+        Ok(_)  => panic("took a name in brackets")
+        Err(e) => assert(e.message() == "url: bad host [host]", e.message())
+    }
+    match parse("http://[127.0.0.1]/") {
+        Ok(_)  => panic("took IPv4 in brackets")
+        Err(e) => assert(e.message() == "url: bad host [127.0.0.1]", e.message())
+    }
+    match parse("http://[]/") {
+        Ok(_)  => panic("took empty brackets")
+        Err(e) => assert(e.message() == "url: bad host []", e.message())
+    }
+    match parse("http://[::1/") {
+        Ok(_)  => panic("took an open bracket")
+        Err(e) => assert(e.message() == "url: bad port [::1", e.message())
+    }
+    match parse("http://[::1]80/") {
+        Ok(_)  => panic("took a port without its colon")
+        Err(e) => assert(e.message() == "url: bad port 80", e.message())
+    }
+    match parse("http://host/%zz") {
+        Ok(_)  => panic("accepted an escape")
+        Err(e) => assert(e.message() == "url: bad escape at offset 1", e.message())
+    }
+    match parse("1http://host/") {
+        Ok(u)  => assert(u.scheme == "" && u.path == "1http://host/", "a digit cannot start a scheme")
+        Err(e) => panic(e.message())
+    }
 }
 
 @test fn escapes_and_queries() -> Result[(), Error] {

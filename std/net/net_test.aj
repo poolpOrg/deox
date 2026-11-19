@@ -1,5 +1,6 @@
 import "context"
 import "io"
+import "strings"
 import "time"
 @test fn udp_round_trip() -> Result[(), Error] {
     let a = bind_udp("127.0.0.1:0")?
@@ -136,5 +137,99 @@ fn read_slowly(c: own Conn, out: own chan size) {
     assert(srv.read(0)? == "" && srv.read(16)? == "wxyz", "and no byte is taken")
     c.close()
     assert(srv.read(16)? == "" && srv.read(0)? == "", "the peer closed")
+    return Ok(())
+}
+
+fn split(addr: string) -> string {
+    return match split_host_port(addr) {
+        Some((host, port)) => f"{host}|{port}"
+        None               => "refused"
+    }
+}
+
+@test fn host_and_port_split_and_join() {
+    assert(split("example.com:80") == "example.com|80" && split("127.0.0.1:8080") == "127.0.0.1|8080", "names and IPv4")
+    assert(split(":8080") == "|8080" && split("host:") == "host|" && split("host:0") == "host|0", "an empty host, an empty port")
+    assert(split("[::1]:8080") == "::1|8080" && split("[2001:db8::7]:443") == "2001:db8::7|443", "IPv6 in brackets")
+    assert(split("[::]:0") == "::|0" && split("[fe80::1%eth0]:22") == "fe80::1%eth0|22", "every interface, and a zone")
+    assert(split("::1") == "refused" && split("::1:8080") == "refused" && split("2001:db8::7:443") == "refused", "a bare IPv6 address")
+    assert(split("[::1]") == "refused" && split("[::1]8080") == "refused" && split("[::1:8080") == "refused", "brackets without a port")
+    assert(split("[127.0.0.1]:80") == "refused" && split("[host]:80") == "refused" && split("[]:80") == "refused", "brackets around something else")
+    assert(split("host") == "refused" && split("") == "refused" && split("a]b:80") == "refused", "no colon")
+    assert(split("host:http") == "refused" && split("host:65536") == "refused" && split("host:-1") == "refused" && split("host: 80") == "refused", "ports")
+    assert(split("host:65535") == "host|65535" && split("host:000080") == "refused", "the largest port, and too many digits")
+    assert(join_host_port("example.com", 80) == "example.com:80" && join_host_port("::1", 8080) == "[::1]:8080" && join_host_port("", 0) == ":0", "join")
+    assert(split(join_host_port("2001:db8::7", 443)) == "2001:db8::7|443", "what join writes, split reads")
+}
+
+fn refusal(addr: string) -> string {
+    return match listen(addr) {
+        Ok(l)  => "listening on " + l.addr()
+        Err(e) => e.message()
+    }
+}
+
+@test fn malformed_addresses_are_refused_before_any_lookup() {
+    // Invalid, not NotFound: these never reach the resolver.
+    for addr in ["::1", "::1:0", "[::1]", "[::1", "[::1]:0:0", "[127.0.0.1]:0", "[localhost]:0", "[]:0", "nocolon", ""] {
+        assert(refusal(addr) == "Invalid argument", f"{addr}: {refusal(addr)}")
+        assert(split(addr) == "refused", f"split_host_port takes {addr}")
+    }
+    // The resolver would wrap 65616 around to port 80.
+    for addr in ["127.0.0.1:65616", "127.0.0.1:+0", "127.0.0.1: 0", "127.0.0.1:http", "127.0.0.1:0x50"] {
+        assert(refusal(addr) == "Invalid argument", f"{addr}: {refusal(addr)}")
+        assert(split(addr) == "refused", f"split_host_port takes {addr}")
+    }
+    match dial("localhost\x00.example.com:80") {
+        Ok(_)  => panic("dialed a name with a NUL in it")
+        Err(e) => assert(e.message() == "Invalid argument", e.message())
+    }
+    assert(strings.starts_with(refusal(":0"), "listening on 0.0.0.0:"), "an empty host is every interface")
+    assert(strings.starts_with(refusal("127.0.0.1:"), "listening on 127.0.0.1:"), "an empty port is 0")
+}
+
+// Whether this machine has an IPv6 loopback to test over.
+fn has_ipv6() -> bool {
+    return match listen("[::1]:0") {
+        Ok(_)  => true
+        Err(_) => false
+    }
+}
+
+@test fn tcp_over_ipv6_loopback() -> Result[(), Error] {
+    if !has_ipv6() {
+        print("skipped: no IPv6 loopback on this machine")
+        return Ok(())
+    }
+    let l = listen("[::1]:0")?
+    let addr = l.addr()
+    assert(strings.starts_with(addr, "[::1]:") && addr != "[::1]:0", f"bound to {addr}")
+    let (host, port) = split_host_port(addr) or panic(f"addr() gave {addr}, which does not split")
+    assert(host == "::1" && port.len() > 0, "the parts of the bound address")
+    // What addr() prints is what dial reads.
+    let c = dial(addr)?
+    let srv = l.accept()?
+    c.write("over six")?
+    assert(srv.read(64)? == "over six", "a round trip over ::1")
+    srv.write("and back")?
+    assert(c.read(64)? == "and back", "and the other way")
+    let any = listen("[::]:0")?
+    assert(strings.starts_with(any.addr(), "[::]:"), f"every interface: {any.addr()}")
+    return Ok(())
+}
+
+@test fn udp_over_ipv6_loopback() -> Result[(), Error] {
+    if !has_ipv6() {
+        print("skipped: no IPv6 loopback on this machine")
+        return Ok(())
+    }
+    let a = bind_udp("[::1]:0")?
+    let b = bind_udp("[::1]:0")?
+    a.send_to("ping", b.addr())?
+    let (data, sender) = b.recv_from(64)?
+    assert(data == "ping" && sender == a.addr() && strings.starts_with(sender, "[::1]:"), f"{data} from {sender}")
+    b.send_to("pong", sender)?
+    let (reply, _) = a.recv_from(64)?
+    assert(reply == "pong", "the sender's address can be answered")
     return Ok(())
 }

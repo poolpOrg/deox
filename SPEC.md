@@ -1164,7 +1164,9 @@ and utc_zone: offset_at, abbrev_at and is_dst_at an instant, in_zone
 to show one, format_zone to print it with the zone's abbreviation, and
 zoned and resolve to go from a wall clock back to an instant, with the
 gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a stop channel on a listener or connection
-that wakes a blocked accept, read or write);
+that wakes a blocked accept, read or write; an address is `host:port`
+with an IPv6 address in brackets, `[::1]:8080`, read and printed that
+way, and split_host_port and join_host_port for its parts);
 `process` (run, start, Child, run_timeout, run_ctx, run_until);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,

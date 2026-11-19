@@ -2386,27 +2386,54 @@ static void aj_nodelay(int fd) {
 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
 }
 
-/* aj_resolve parses "host:port" into a socket address. */
+/* aj_resolve parses "host:port" into a socket address. An IPv6
+ * address stands in brackets, "[::1]:80", as in a URL: without them
+ * nothing says which colon ends the host, so a bare one is refused, and
+ * so is a bracketed host that is not an IPv6 address. An empty host is
+ * every IPv4 interface. The port is decimal, 0 to 65535, or empty for
+ * 0: the resolver would take 65616 and bind 80. */
 static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *len) {
+	if (memchr(aj_str_data(addr), 0, addr.len) != NULL) return EINVAL;
 	char *s = malloc(addr.len + 1);
+	if (s == NULL) aj_panic_cstr("out of memory");
 	memcpy(s, aj_str_data(addr), addr.len);
 	s[addr.len] = 0;
-	char *colon = strrchr(s, ':');
-	if (colon == NULL) {
+	const char *host, *port;
+	bool v6 = s[0] == '[';
+	if (v6) {
+		char *end = strchr(s, ']');
+		if (end == NULL || end[1] != ':' || strchr(end + 2, ':') != NULL) {
+			free(s);
+			return EINVAL;
+		}
+		*end = 0;
+		host = s + 1;
+		port = end + 2;
+	} else {
+		char *colon = strrchr(s, ':');
+		if (colon == NULL || strchr(s, ':') != colon) {
+			free(s);
+			return EINVAL;
+		}
+		*colon = 0;
+		host = s[0] ? s : "0.0.0.0";
+		port = colon + 1;
+	}
+	size_t nd = strspn(port, "0123456789");
+	if (port[nd] != 0 || nd > 5 || atoi(port) > 65535) {
 		free(s);
 		return EINVAL;
 	}
-	*colon = 0;
-	const char *host = s[0] ? s : "0.0.0.0";
 	struct addrinfo hints = {0}, *res;
-	hints.ai_family = AF_UNSPEC;
+	hints.ai_family = v6 ? AF_INET6 : AF_UNSPEC;
 	hints.ai_socktype = SOCK_STREAM;
-	hints.ai_flags = AI_NUMERICSERV;
-	int rc = getaddrinfo(host, colon + 1, &hints, &res);
+	hints.ai_flags = AI_NUMERICSERV | (v6 ? AI_NUMERICHOST : 0);
+	int rc = getaddrinfo(host, port[0] ? port : "0", &hints, &res);
 	free(s);
 	/* A name that does not resolve is not found; anything else the
-	 * resolver refuses is a malformed address. */
-	if (rc == EAI_NONAME || rc == EAI_AGAIN || rc == EAI_FAIL) return ENOENT;
+	 * resolver refuses, and anything in brackets that is not an
+	 * address, is a malformed address. */
+	if (!v6 && (rc == EAI_NONAME || rc == EAI_AGAIN || rc == EAI_FAIL)) return ENOENT;
 	if (rc != 0) return EINVAL;
 	memcpy(ss, res->ai_addr, res->ai_addrlen);
 	*len = res->ai_addrlen;
@@ -2558,7 +2585,8 @@ static aj_string aj_format_addr(struct sockaddr_storage *ssp) {
 		inet_ntop(AF_INET6, &a->sin6_addr, host, sizeof host);
 		port = ntohs(a->sin6_port);
 	}
-	int n = snprintf(out, sizeof out, "%s:%d", host, port);
+	/* An IPv6 address is printed as aj_resolve reads it. */
+	int n = snprintf(out, sizeof out, ss.ss_family == AF_INET6 ? "[%s]:%d" : "%s:%d", host, port);
 	return aj_str_from(out, (aj_size)n);
 }
 
