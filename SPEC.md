@@ -917,13 +917,20 @@ bodies, and a server that keeps connections alive and hands each
 request to a Handler, or to a function through serve_fn, one task per
 connection); `sync` (Mutex, AtomicInt, WaitGroup);
 `random` (a seeded generator and entropy: integers, floats, gaussian,
-bytes, uuid, shuffle and pick); `hash`; `sha256` and `sha1` (a one-shot sum, a streaming Hasher that
+bytes, uuid, shuffle and pick); `hash` (FNV-1a, the hash of any Map
+key, CRC-32 and Adler-32); `sha256` and `sha1` (a one-shot sum, a streaming Hasher that
 is an io.Writer, hex digests); `hmac` (over both, with a comparison in
 constant time); `log` (levels, a prefix, a time stamp, to stderr or a
 Logger over any Writer); `hex`, `base64`, `binary`,
-`json`; `runtime`; `ffi`.
-Each package's `_test.aj` files are its tests. Not in: TLS and
-compression, which are meant to be packages, as Rust does it. Zones
+`json`; `flate` (DEFLATE in the language itself: inflate with an output
+limit, 1 GiB by default, and every malformed stream an error value;
+deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
+Huffman code per block; an Inflater and a Deflater fed in pieces),
+`gzip` (compress and decompress, header fields, several members, a
+Reader and a Writer over io's interfaces) and `zlib` (compress and
+decompress); `runtime`; `ffi`.
+Each package's `_test.aj` files are its tests. Not in: TLS, which is
+meant to be a package, as Rust does it. Zones
 live in `time` and not in a package of their own because a zone and a
 Date are defined in terms of each other; the database itself is the
 system's, searched for in `$ZONEINFO` and the usual directories, and

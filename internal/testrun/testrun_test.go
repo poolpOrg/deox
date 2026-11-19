@@ -11,7 +11,7 @@ func TestStdPackages(t *testing.T) {
 	if _, err := exec.LookPath("cc"); err != nil {
 		t.Skip("no C compiler")
 	}
-	for _, pkg := range []string{"prelude", "strings", "unicode", "os", "time"} {
+	for _, pkg := range []string{"prelude", "strings", "unicode", "os", "time", "hash", "flate", "gzip", "zlib"} {
 		t.Run(pkg, func(t *testing.T) {
 			var out strings.Builder
 			res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second}, "../../std/"+pkg, &out)

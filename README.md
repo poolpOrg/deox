@@ -41,7 +41,8 @@ cleanup, no tracing garbage collector.
   containers on counted handles, a discrete-event simulation, big
   integers), and `tar.aj`, `asm.aj`, `pack.aj` (binary data: a ustar
   archiver, an assembler and its virtual machine, an LZ77 and Huffman
-  compressor).
+  compressor). And `gz.aj` (gzip files through the standard
+  library's `gzip`, streamed both ways and readable by gzip(1)).
   Known gaps these left open: borrows are per variable, not per field;
   no in-place update of a map's value; no ordinal for an enum; no
   `hashable` bound; an array is not a slice without `[..]`; the main
@@ -61,7 +62,8 @@ cleanup, no tracing garbage collector.
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
   `strings`, `unicode`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
   `context`, `sync`, `random`, `log`, `hash`, `sha256`, `sha1`, `hmac`,
-  `hex`, `base64`, `binary`, `json`, `runtime`, `ffi`. Written in
+  `hex`, `base64`, `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
+  `ffi`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests. `time` has named time zones, read from the system's IANA
