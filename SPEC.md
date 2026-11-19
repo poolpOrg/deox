@@ -2339,7 +2339,14 @@ signatures and C-layout types at the boundary.
   stack (8 MiB), and a callback from C into generated code moves back
   onto the task's stack for its duration, nesting either way; a callback
   cannot park, so a channel, timer or socket operation inside one is a
-  panic. Stacks are as designed: slabs without guard pages, overflow caught
+  panic. Not yet as designed: no thread is started in the place of a
+  worker that a foreign call holds (§6.2), so a call that blocks keeps
+  the tasks queued on its worker waiting until another worker is free
+  to steal them, and with one worker keeps the program. The runtime's
+  own blocking call is off the workers: a host name is looked up by
+  the system's resolver on a helper thread (eight at most, each gone
+  when no lookup is left) while the task parks, and a stop channel ends
+  the wait and lets the late answer be dropped. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
   below the limit kept for the runtime's own frames. The check reads no
   thread-local: stacks are a power of two in size and aligned to the

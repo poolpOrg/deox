@@ -9,8 +9,10 @@
 // argument"; a name that does not resolve is NotFound.
 //
 // Waiting for a connection or for data parks the task, never its
-// worker thread; a host name is looked up with the system's resolver,
-// which does block.
+// worker thread. A host name is looked up with the system's resolver,
+// which blocks, on a thread of its own: the task parks for that too,
+// and dial_until's stop channel ends the wait for a name server that
+// does not answer.
 //
 //   let l = net.listen("127.0.0.1:8080")?
 //   let conn = l.accept()?

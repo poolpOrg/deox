@@ -3032,13 +3032,168 @@ static void aj_nodelay(int fd) {
 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
 }
 
+/* A host name is looked up by the system's resolver, which blocks for
+ * as long as the network likes: seconds, when a name server does not
+ * answer. On a worker that would hold every task the worker has, and
+ * with one worker the whole program, so a lookup runs on a thread of
+ * its own while its task parks, on the answer and on its stop channel
+ * at once.
+ *
+ * A lookup belongs to its task and to the thread that runs it, and is
+ * freed by whichever lets go last: the resolver cannot be interrupted,
+ * so a task that was stopped leaves, and the answer that comes late is
+ * freed with the lookup by the thread. The threads are at most
+ * AJ_DNS_THREADS, beyond which lookups queue; each ends when the queue
+ * is empty, so a program that is not looking anything up has none, and
+ * none has to be told that the process is ending. */
+#define AJ_DNS_THREADS 8
+
+typedef struct aj_lookup {
+	char *buf; /* holds host and port */
+	const char *host, *port;
+	struct addrinfo hints;
+	/* The answer: written by the thread before it sends on done. */
+	int rc;
+	struct addrinfo *res;
+	aj_chan *done; /* one byte, once */
+	int refs;      /* the task's and the thread's; atomic */
+	struct aj_lookup *next;
+} aj_lookup;
+
+static struct {
+	pthread_mutex_t mu;
+	aj_lookup *head, *tail;
+	int threads; /* those that will look at the queue again */
+} aj_dns = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+static void aj_lookup_unref(aj_lookup *l) {
+	if (__atomic_sub_fetch(&l->refs, 1, __ATOMIC_ACQ_REL) != 0) return;
+	if (l->res != NULL) freeaddrinfo(l->res);
+	aj_chan_drop(l->done);
+	free(l->buf);
+	free(l);
+}
+
+static void *aj_dns_main(void *p) {
+	AJ_UNUSED(p);
+	for (;;) {
+		pthread_mutex_lock(&aj_dns.mu);
+		aj_lookup *l = aj_dns.head;
+		if (l == NULL) {
+			aj_dns.threads--;
+			pthread_mutex_unlock(&aj_dns.mu);
+			return NULL;
+		}
+		aj_dns.head = l->next;
+		if (aj_dns.head == NULL) aj_dns.tail = NULL;
+		pthread_mutex_unlock(&aj_dns.mu);
+		l->rc = getaddrinfo(l->host, l->port, &l->hints, &l->res);
+		char one = 1;
+		aj_chan_try_send(l->done, &one);
+		aj_lookup_unref(l);
+	}
+}
+
+/* Queues l and sees that a thread will take it. False when there is no
+ * thread to be had: l is then off the queue again and the caller's. */
+static bool aj_dns_submit(aj_lookup *l) {
+	pthread_mutex_lock(&aj_dns.mu);
+	l->next = NULL;
+	if (aj_dns.tail != NULL) aj_dns.tail->next = l; else aj_dns.head = l;
+	aj_dns.tail = l;
+	bool start = aj_dns.threads < AJ_DNS_THREADS;
+	if (start) aj_dns.threads++;
+	pthread_mutex_unlock(&aj_dns.mu);
+	if (!start) return true;
+	/* The program's signals are for its own threads. */
+	sigset_t all, old;
+	sigfillset(&all);
+	pthread_sigmask(SIG_BLOCK, &all, &old);
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	pthread_t th;
+	int e = pthread_create(&th, &attr, aj_dns_main, NULL);
+	pthread_attr_destroy(&attr);
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
+	if (e == 0) return true;
+	pthread_mutex_lock(&aj_dns.mu);
+	aj_dns.threads--;
+	bool taken = true;
+	if (aj_dns.threads == 0) {
+		/* Nobody will come for it. */
+		aj_lookup *prev = NULL;
+		for (aj_lookup *x = aj_dns.head; x != NULL; prev = x, x = x->next) {
+			if (x != l) continue;
+			if (prev != NULL) prev->next = x->next; else aj_dns.head = x->next;
+			if (aj_dns.tail == x) aj_dns.tail = prev;
+			taken = false;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&aj_dns.mu);
+	return taken;
+}
+
+/* getaddrinfo for a name, off the worker when the caller is a task that
+ * can park. buf holds host and port and is taken over. Returns the
+ * resolver's code, or -1 when stop fired first. */
+static int aj_dns_lookup(char *buf, const char *host, const char *port, const struct addrinfo *hints, struct addrinfo **res, aj_chan *stop) {
+	aj_worker *w = aj_worker_now();
+	aj_task *t = w == NULL ? NULL : w->current;
+	aj_lookup *l = NULL;
+	if (t != NULL && t->callback == 0 && t->foreign == 0) l = calloc(1, sizeof *l);
+	if (l != NULL) {
+		l->buf = buf;
+		l->host = host;
+		l->port = port;
+		l->hints = *hints;
+		l->done = aj_chan_new(1, 1, NULL);
+		l->refs = 2;
+		if (!aj_dns_submit(l)) {
+			l->refs = 1;
+			l->buf = NULL;
+			aj_lookup_unref(l);
+			l = NULL;
+		}
+	}
+	if (l == NULL) {
+		/* A callback from C, or no thread to be had: here and now. */
+		int rc = getaddrinfo(host, port, hints, res);
+		free(buf);
+		return rc;
+	}
+	char got;
+	bool answered = true;
+	if (stop == NULL) {
+		aj_chan_recv(l->done, &got);
+	} else {
+		char tmp[64];
+		void *sbuf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+		aj_sel_case cases[2] = { { l->done, 0, &got, false }, { stop, 0, sbuf, false } };
+		answered = aj_select(cases, 2, false) == 0;
+		if (!answered && cases[1].ok && stop->drop_elem) stop->drop_elem(sbuf);
+		if (sbuf != tmp) free(sbuf);
+	}
+	int rc = -1;
+	if (answered) {
+		rc = l->rc;
+		*res = l->res;
+		l->res = NULL;
+	}
+	aj_lookup_unref(l);
+	return rc;
+}
+
 /* aj_resolve parses "host:port" into a socket address. An IPv6
  * address stands in brackets, "[::1]:80", as in a URL: without them
  * nothing says which colon ends the host, so a bare one is refused, and
  * so is a bracketed host that is not an IPv6 address. An empty host is
  * every IPv4 interface. The port is decimal, 0 to 65535, or empty for
- * 0: the resolver would take 65616 and bind 80. */
-static int aj_resolve_all(aj_string addr, struct addrinfo **out) {
+ * 0: the resolver would take 65616 and bind 80. A host that is an
+ * address is parsed here; a name is looked up off the worker
+ * (aj_dns_lookup), and ECANCELED says that stop fired first. */
+static int aj_resolve_all(aj_string addr, struct addrinfo **out, aj_chan *stop) {
 	if (memchr(aj_str_data(addr), 0, addr.len) != NULL) return EINVAL;
 	char *s = malloc(addr.len + 1);
 	if (s == NULL) aj_panic_cstr("out of memory");
@@ -3075,12 +3230,20 @@ static int aj_resolve_all(aj_string addr, struct addrinfo **out) {
 		free(s);
 		return EINVAL;
 	}
-	struct addrinfo hints = {0}, *res;
+	if (port[0] == 0) port = "0";
+	struct addrinfo hints = {0}, *res = NULL;
 	hints.ai_family = v6 ? AF_INET6 : AF_UNSPEC;
 	hints.ai_socktype = SOCK_STREAM;
-	hints.ai_flags = AI_NUMERICSERV | (v6 ? AI_NUMERICHOST : 0);
-	int rc = getaddrinfo(host, port[0] ? port : "0", &hints, &res);
-	free(s);
+	/* An address first: that reads nothing and asks nobody. */
+	hints.ai_flags = AI_NUMERICSERV | AI_NUMERICHOST;
+	int rc = getaddrinfo(host, port, &hints, &res);
+	if (rc == EAI_NONAME && !v6) {
+		hints.ai_flags = AI_NUMERICSERV;
+		rc = aj_dns_lookup(s, host, port, &hints, &res, stop);
+		if (rc == -1) return ECANCELED;
+	} else {
+		free(s);
+	}
 	/* A name that does not resolve is not found; anything else the
 	 * resolver refuses, and anything in brackets that is not an
 	 * address, is a malformed address. */
@@ -3093,7 +3256,7 @@ static int aj_resolve_all(aj_string addr, struct addrinfo **out) {
 /* The first address of aj_resolve_all: what a listener binds. */
 static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *len) {
 	struct addrinfo *res;
-	int e = aj_resolve_all(addr, &res);
+	int e = aj_resolve_all(addr, &res, NULL);
 	if (e) return e;
 	memcpy(ss, res->ai_addr, res->ai_addrlen);
 	*len = res->ai_addrlen;
@@ -3231,7 +3394,7 @@ static int aj_dial_one(const struct sockaddr *sa, socklen_t len, int *fd_out, aj
  * first is the one reported when none answers. */
 int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop) {
 	struct addrinfo *res;
-	int e = aj_resolve_all(addr, &res);
+	int e = aj_resolve_all(addr, &res, stop);
 	if (e) return e;
 	int first = 0;
 	for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
