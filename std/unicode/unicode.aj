@@ -1,7 +1,8 @@
 // Unicode character classes and case mappings, for every code point.
-// The data is in tables.aj, generated from Go's unicode package (see
-// its header for the Unicode version and how to regenerate it); the
-// answers are the ones Go's unicode package gives.
+// The data is in tables.aj, generated from Go's unicode package and
+// the Unicode Character Database (see its header for the Unicode
+// version and how to regenerate it); the answers for classes and case
+// are the ones Go's unicode package gives.
 //
 // The rune functions are the simple, one-to-one mappings. The string
 // functions add the full mappings that change length and turn up in

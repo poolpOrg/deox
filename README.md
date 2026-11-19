@@ -125,10 +125,14 @@ on, and clang 15 or later for `-backend=llvm`.
   its source and its `///` comments, as text in the terminal or as a
   static HTML site, checked against every package of the standard
   library.
-- `internal/unicodegen` — writes `std/unicode/tables.aj`, the range
-  tables of the `unicode` package, from Go's own `unicode` package
-  (`go run ./internal/unicodegen`); its test compares what the library
-  answers for every code point with Go.
+- `internal/unicodegen` — writes `std/unicode/tables.aj`, the tables
+  of the `unicode` package, from Go's own `unicode` package and, for
+  normalisation, segmentation, width, folding, categories and scripts,
+  from the files of the Unicode Character Database of the same version
+  pinned in `ucd/` (`go run ./internal/unicodegen`); its tests compare
+  what the library answers for every code point with Go and with
+  Python's `unicodedata`, and run every line of the official
+  `NormalizationTest.txt` and `GraphemeBreakTest.txt`.
 - `internal/prof` — `aljuna prof`: reads the pprof profiles a program
   writes (`ALJUNA_CPUPROFILE`, `ALJUNA_MEMPROFILE`) and prints the flat
   table, the call tree, folded stacks or a static flame graph.
