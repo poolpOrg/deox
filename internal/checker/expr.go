@@ -1034,6 +1034,12 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok {
 			if en, ok := n.Underlying().(*types.Enum); ok {
 				v := en.Lookup(e.Sel)
+				if v == nil && EnumOp(e.Sel) {
+					if _, ok := c.ordinalEnum(n, e.At); !ok {
+						return c.invalidOp(e.At)
+					}
+					return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
+				}
 				if v == nil {
 					c.errorf(e.At, "%s has no variant %s", n, e.Sel)
 					return c.invalidOp(e.At)
@@ -1463,6 +1469,9 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	if _, _, ok := IntOp(callee.conv); ok {
 		return c.intOp(callee, e)
 	}
+	if EnumOp(callee.conv) {
+		return c.enumOp(callee, e)
+	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {
 		// Default value.
@@ -1487,7 +1496,11 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.invalidOp(e.At)
 	}
 	if !types.IsNumeric(t) && !isRuneType(t) {
-		c.errorf(e.At, "cannot convert to %s; only numeric conversions are written as %s(x)", t, t)
+		if isEnumType(t) {
+			c.errorf(e.At, "cannot convert to %s; write %s.from_ordinal(n), which is None when n is not a variant's ordinal, or name the variant", t, t)
+		} else {
+			c.errorf(e.At, "cannot convert to %s; only numeric conversions are written as %s(x)", t, t)
+		}
 		for _, a := range e.Args {
 			c.expr(a.Value, nil)
 		}
@@ -1511,6 +1524,12 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		if !types.Representable(x.typ.(*types.Basic), t) {
 			c.errorf(x.pos, "%s constant cannot be converted to %s", x.typ, t)
 		}
+	case isEnumType(x.typ) && callee.conv == "":
+		// An enum's ordinal (SPEC §3.2).
+		if !c.ordinalConversion(x, t, e) {
+			return c.invalidOp(e.At)
+		}
+		return &operand{mode: value, typ: t, pos: e.At}
 	case !types.IsNumeric(x.typ) && !isRuneType(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s", x.typ, t)
 	case isRuneType(x.typ) && !types.IsInteger(t) && !isRuneType(t), isRuneType(t) && !types.IsInteger(x.typ) && !isRuneType(x.typ):

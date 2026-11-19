@@ -30,30 +30,55 @@ enum Shape {
     Target
 }
 
-// The instructions; the opcode of each is its index here.
-let count: size = 20
-let table: [20](string, Shape) = [
-    ("halt", Shape.Bare),
-    ("li", Shape.RegImm),
-    ("addi", Shape.RegImm),
-    ("mov", Shape.RegReg),
-    ("add", Shape.RegReg),
-    ("sub", Shape.RegReg),
-    ("mul", Shape.RegReg),
-    ("div", Shape.RegReg),
-    ("cmp", Shape.RegReg),
-    ("jmp", Shape.Target),
-    ("jne", Shape.Target),
-    ("jlt", Shape.Target),
-    ("jge", Shape.Target),
-    ("call", Shape.Target),
-    ("ret", Shape.Bare),
-    ("push", Shape.Reg),
-    ("pop", Shape.Reg),
-    ("load", Shape.RegReg),
-    ("store", Shape.RegReg),
-    ("print", Shape.Reg),
-]
+// The instructions; the opcode of each is its ordinal.
+enum Op {
+    Halt
+    Li
+    Addi
+    Mov
+    Add
+    Sub
+    Mul
+    Div
+    Cmp
+    Jmp
+    Jne
+    Jlt
+    Jge
+    Call
+    Ret
+    Push
+    Pop
+    Load
+    Store
+    Print
+}
+
+// spec gives the mnemonic and the operand shape of an instruction.
+fn spec(op: Op) -> (string, Shape) {
+    return match op {
+        Halt  => ("halt", Shape.Bare)
+        Li    => ("li", Shape.RegImm)
+        Addi  => ("addi", Shape.RegImm)
+        Mov   => ("mov", Shape.RegReg)
+        Add   => ("add", Shape.RegReg)
+        Sub   => ("sub", Shape.RegReg)
+        Mul   => ("mul", Shape.RegReg)
+        Div   => ("div", Shape.RegReg)
+        Cmp   => ("cmp", Shape.RegReg)
+        Jmp   => ("jmp", Shape.Target)
+        Jne   => ("jne", Shape.Target)
+        Jlt   => ("jlt", Shape.Target)
+        Jge   => ("jge", Shape.Target)
+        Call  => ("call", Shape.Target)
+        Ret   => ("ret", Shape.Bare)
+        Push  => ("push", Shape.Reg)
+        Pop   => ("pop", Shape.Reg)
+        Load  => ("load", Shape.RegReg)
+        Store => ("store", Shape.RegReg)
+        Print => ("print", Shape.Reg)
+    }
+}
 
 struct AsmError {
     line: int
@@ -134,9 +159,10 @@ fn assemble(source: string) -> Result[string, AsmError] {
     for line in lines {
         let name = line.words.get(0) or ""
         var found: Option[(u8, Shape)] = None
-        for i in 0..count {
-            let (mnemonic, shape) = table[i]
-            if mnemonic == name { found = Some((u8(i), shape)) }
+        for i in 0..Op.count() {
+            let op = Op.from_ordinal(i) or break
+            let (mnemonic, shape) = spec(op)
+            if mnemonic == name { found = Some((u8(op), shape)) }
         }
         let (opcode, shape) = found or return fail(line.number, f"unknown instruction {name}")
         let want: size = match shape {
@@ -165,7 +191,7 @@ fn assemble(source: string) -> Result[string, AsmError] {
 
 // A decoded instruction; `text` is its assembly.
 struct Ins {
-    name: string
+    op: Op
     a: size
     b: size
     imm: u16
@@ -175,20 +201,20 @@ struct Ins {
 fn decode(code: string, pc: size) -> Result[Ins, string] {
     let at = pc * 4
     if at + 4 > code.len() { return Err("ran off the end of the program") }
-    if size(code[at]) >= count { return Err(f"invalid opcode {code[at]:02x}") }
-    let (name, shape) = table[size(code[at])]
+    let op = Op.from_ordinal(code[at]) or return Err(f"invalid opcode {code[at]:02x}")
+    let (name, shape) = spec(op)
     let a = size(code[at + 1] >> 4)
     let b = size(code[at + 1] & 0x0F)
     let imm = u16(code[at + 2]) << 8 | u16(code[at + 3])
     if a > 7 || b > 7 { return Err(f"invalid register in {code[at + 1]:02x}") }
     let text = match shape {
-        Bare   => name.copy()
+        Bare   => name
         Reg    => f"{name} r{a}"
         RegReg => f"{name} r{a}, r{b}"
         RegImm => f"{name} r{a}, {i16.truncate(imm)}"
         Target => f"{name} {imm}"
     }
-    return Ok(Ins{ name: name.copy(), a: a, b: b, imm: imm, text: text })
+    return Ok(Ins{ op: op, a: a, b: b, imm: imm, text: text })
 }
 
 fn disassemble(code: string) -> string {
@@ -246,28 +272,27 @@ fn (m: inout Machine) step() -> Result[(), string] {
     let x = m.reg[ins.a]
     let y = m.reg[ins.b]
     var next = m.pc + 1
-    match ins.name {
-        "halt"  => { m.halted = true }
-        "li"    => { m.reg[ins.a] = u32.truncate(i16.truncate(ins.imm)) }
-        "addi"  => { m.reg[ins.a] = u32.wrapping_add(x, u32.truncate(i16.truncate(ins.imm))) }
-        "mov"   => { m.reg[ins.a] = y }
-        "add"   => { m.reg[ins.a] = u32.wrapping_add(x, y) }
-        "sub"   => { m.reg[ins.a] = u32.wrapping_sub(x, y) }
-        "mul"   => { m.reg[ins.a] = u32.wrapping_mul(x, y) }
-        "div"   => { if y == 0 { return Err("division by zero") }; m.reg[ins.a] = x / y }
-        "cmp"   => { m.equal = x == y; m.below = x < y }
-        "jmp"   => { next = size(ins.imm) }
-        "jne"   => { if !m.equal { next = size(ins.imm) } }
-        "jlt"   => { if m.below { next = size(ins.imm) } }
-        "jge"   => { if !m.below { next = size(ins.imm) } }
-        "call"  => { m.push(u32(next))?; next = size(ins.imm) }
-        "ret"   => { next = size(m.pop()?) }
-        "push"  => { m.push(x)? }
-        "pop"   => { m.reg[ins.a] = m.pop()? }
-        "load"  => { m.reg[ins.a] = m.mem[address(y)?] }
-        "store" => { m.mem[address(y)?] = x }
-        "print" => { m.printed.push(f"{x}") }
-        _       => return Err(f"{ins.name} is in the table but not in the machine")
+    match ins.op {
+        Halt  => { m.halted = true }
+        Li    => { m.reg[ins.a] = u32.truncate(i16.truncate(ins.imm)) }
+        Addi  => { m.reg[ins.a] = u32.wrapping_add(x, u32.truncate(i16.truncate(ins.imm))) }
+        Mov   => { m.reg[ins.a] = y }
+        Add   => { m.reg[ins.a] = u32.wrapping_add(x, y) }
+        Sub   => { m.reg[ins.a] = u32.wrapping_sub(x, y) }
+        Mul   => { m.reg[ins.a] = u32.wrapping_mul(x, y) }
+        Div   => { if y == 0 { return Err("division by zero") }; m.reg[ins.a] = x / y }
+        Cmp   => { m.equal = x == y; m.below = x < y }
+        Jmp   => { next = size(ins.imm) }
+        Jne   => { if !m.equal { next = size(ins.imm) } }
+        Jlt   => { if m.below { next = size(ins.imm) } }
+        Jge   => { if !m.below { next = size(ins.imm) } }
+        Call  => { m.push(u32(next))?; next = size(ins.imm) }
+        Ret   => { next = size(m.pop()?) }
+        Push  => { m.push(x)? }
+        Pop   => { m.reg[ins.a] = m.pop()? }
+        Load  => { m.reg[ins.a] = m.mem[address(y)?] }
+        Store => { m.mem[address(y)?] = x }
+        Print => { m.printed.push(f"{x}") }
     }
     m.pc = next
     return Ok(())

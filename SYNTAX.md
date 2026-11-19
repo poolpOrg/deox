@@ -607,6 +607,22 @@ Hiding a variant would make exhaustive matching impossible for callers.
 A type that wants to add variants later without breaking callers is
 declared `@nonexhaustive`, which forces callers to write a wildcard arm.
 
+An enum without payloads has ordinals, its variants numbered from zero
+in declaration order (SPEC §3.2): an integer conversion reads one,
+`from_ordinal` on the type goes back, `count` says how many there are.
+
+```
+enum Op {
+    Halt
+    Add
+    Jump
+}
+
+let code = u8(Op.Jump)                    // 2
+let op = Op.from_ordinal(code)            // Option[Op]: None when out of range
+for i in 0..Op.count() { ... }            // 3 variants
+```
+
 A `match` covers every value of its subject, and coverage is computed
 through nested patterns: a variant's payload, a tuple's elements, a
 struct's fields, `true` and `false`. A number, a rune or a string is only

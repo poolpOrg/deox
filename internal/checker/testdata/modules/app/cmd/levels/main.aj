@@ -33,3 +33,9 @@ fn nested_open(l: Option[util.Level]) -> int {
 fn main() {
     print(f"{open(util.Level.Low)} {closed(util.Level.High)} {nested(None)} {nested_open(None)} {util.rank(util.Level.Low)}")
 }
+
+fn ordinals(l: util.Level) -> int {
+    let known = util.Level.count()
+    let back = util.Level.from_ordinal(0)
+    return int(l) + int(util.code(l))
+}

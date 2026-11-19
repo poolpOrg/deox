@@ -441,6 +441,36 @@ inference across statements.
   invariant, every instantiation is the same code with types substituted,
   and an interface cannot be parameterised over a type constructor.
 
+### 3.2 Enum ordinals
+
+An enum none of whose variants carries a payload numbers its variants in
+declaration order, from zero. That number is the variant's ordinal, and
+it is reached by conversion, never implicitly:
+
+- `int(e)`, `u8(e)` and the other integer conversions give the ordinal.
+  Nothing traps: the checker knows how many variants there are and
+  refuses a target they do not fit in, so an enum of 300 variants does
+  not convert to `u8`.
+- `E.from_ordinal(n)` is the way back, an `Option[E]` that is `None`
+  when `n` is negative or not below the count. `n` is any integer. There
+  is no `E(n)`: a number that names no variant is ordinary input, not a
+  bug, so the conversion that can fail returns an `Option`.
+- `E.count()` is the number of variants, an `int`. All the variants are
+  `for i in 0..E.count()` with `E.from_ordinal(i)`; there is no list of
+  them, which would be an allocation for a loop.
+
+An enum with a payload variant has no ordinals and says so. Reordering
+the variants of an enum renumbers them, so what is written to disk or
+sent on a wire is an ordinal only when the declaration says the order is
+the format. For the same reason a `@nonexhaustive` enum's ordinals belong
+to its package: outside it all three forms are refused, since the
+attribute is a promise that callers do not depend on the variant list.
+The package exports a function when it wants to commit to a numbering.
+
+Implementation status: in. An enum's tag is its variant's index in both
+backends, so the conversion reads it and `from_ordinal` writes it after
+one unsigned comparison.
+
 ## 4. Numerics
 
 Type names below are placeholders; syntax is still open. The semantics are
@@ -1369,9 +1399,9 @@ patterns, to take an owned struct apart; equality of lists; a format
 spec on a Formattable; `math.fmod`, `os.chmod`, `strbuf.get`, the
 system's text for an error code, and no delay on TCP sockets. Left as
 they are and listed in the README: borrows are per variable and not
-per field, a map's value cannot be updated in place, an enum has no
-ordinal, a bare type parameter may still be hashed, and an array is not
-accepted where a slice is wanted. What
+per field, a map's value cannot be updated in place, a bare type parameter may still be hashed, an array is not
+accepted where a slice is wanted, and the formatter cannot keep a
+table in rows or a comment inside a list. What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
 and the 256 KiB stack default on OpenBSD (§6.1).

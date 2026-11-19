@@ -2722,6 +2722,59 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	return llVal{t: t, v: sat}
 }
 
+// enumOp emits an enum ordinal operation (SPEC §3.2): the ordinal is
+// the tag, which the checker made sure the target type holds.
+func (l *llGen) enumOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	t := l.g.subst(ci.ConvType)
+	switch ci.Conv {
+	case "ordinal":
+		ev := l.expr(ci.Args[0], nil)
+		tag := l.tmp()
+		l.emit("%s = load i32, ptr %s", tag, ev.v)
+		ty := l.scalar(t)
+		r := tag
+		switch bits := intBits(basicOf(t)); {
+		case bits > 32:
+			r = l.tmp()
+			l.emit("%s = zext i32 %s to %s", r, tag, ty)
+		case bits < 32:
+			r = l.tmp()
+			l.emit("%s = trunc i32 %s to %s", r, tag, ty)
+		}
+		return llVal{t: t, v: r}
+	case "count":
+		return llVal{t: types.Typ[types.Int], v: strconv.Itoa(len(types.Underlying(t).(*types.Enum).Variants))}
+	}
+	n := len(types.Underlying(t).(*types.Enum).Variants)
+	at := l.typeOf(ci.Args[0])
+	a := l.coerce(l.expr(ci.Args[0], at), at)
+	bt := basicOf(at)
+	ty := l.scalar(at)
+	// Compared unsigned, at 64 bits or wider so that the count fits: a
+	// negative ordinal is then a huge one.
+	wide, wty := a.v, ty
+	if intBits(bt) < 64 {
+		wide, wty = l.tmp(), "i64"
+		ext := "zext"
+		if isSignedKind(bt) {
+			ext = "sext"
+		}
+		l.emit("%s = %s %s %s to i64", wide, ext, ty, a.v)
+	}
+	ok := l.tmp()
+	l.emit("%s = icmp ult %s %s, %d", ok, wty, wide, n)
+	tagv := l.tmp()
+	l.emit("%s = trunc %s %s to i32", tagv, wty, wide)
+	optT := l.g.subst(l.g.typeOf(x))
+	lo := l.layoutOf(optT)
+	p := l.allocaFor(optT, "ordinal")
+	l.emit("store i32 %s, ptr %s", tagv, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
+	otag := l.tmp()
+	l.emit("%s = select i1 %s, i32 0, i32 1", otag, ok)
+	l.emit("store i32 %s, ptr %s", otag, p)
+	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
+}
+
 func minLit(bits int) string {
 	switch bits {
 	case 8:
@@ -2764,6 +2817,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.convert(v, t, ci.Conv, x.At)
 	case checker.CallIntOp:
 		return l.intOp(x, ci)
+	case checker.CallEnumOp:
+		return l.enumOp(x, ci)
 	case checker.CallDefault:
 		t := l.g.subst(ci.ConvType)
 		if l.isScalar(t) {

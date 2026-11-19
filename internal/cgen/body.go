@@ -2418,6 +2418,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.convExprMode(g.typeOf(ci.Args[0]), t, v, ci.Conv)
 	case checker.CallIntOp:
 		return g.genIntOp(x, ci)
+	case checker.CallEnumOp:
+		return g.genEnumOp(x, ci)
 	case checker.CallDefault:
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)
@@ -3505,6 +3507,34 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 		bound = fmt.Sprintf("((%s < 0) != (%s < 0) ? %s : %s)", va, vb, lo, hi)
 	}
 	return fmt.Sprintf("%s%s ? %s : %s; })", head, over, bound, vr)
+}
+
+// genEnumOp emits an enum ordinal operation (SPEC §3.2). An enum's tag
+// is its variant's index, so the ordinal is the tag; the checker made
+// sure the target of a conversion holds every ordinal.
+func (g *Gen) genEnumOp(x *ast.CallExpr, ci *checker.CallInfo) string {
+	t := g.subst(ci.ConvType)
+	switch ci.Conv {
+	case "ordinal":
+		return fmt.Sprintf("((%s)(%s).tag)", g.cType(t), g.genExpr(ci.Args[0], false))
+	case "count":
+		return intLit(int64(len(types.Underlying(t).(*types.Enum).Variants)))
+	}
+	n := len(types.Underlying(t).(*types.Enum).Variants)
+	at := g.typeOf(ci.Args[0])
+	bits, signed, _ := intLimits(types.Underlying(at).(*types.Basic))
+	v := g.tmp("n")
+	wide := "aj_u64"
+	if bits == 128 {
+		wide = "aj_u128"
+	}
+	cond := fmt.Sprintf("(%s)%s < %d", wide, v, n)
+	if signed {
+		cond = fmt.Sprintf("%s >= 0 && %s", v, cond)
+	}
+	ot := g.typeOf(x)
+	some := g.optSome(ot, fmt.Sprintf("(%s){ .tag = (uint32_t)%s }", g.cType(t), v))
+	return fmt.Sprintf("({ %s %s = %s; (%s) ? %s : %s; })", g.cType(at), v, g.genExpr(ci.Args[0], false), cond, some, g.optNone(ot))
 }
 
 // convExprMode converts v from one numeric type to another. mode "" is

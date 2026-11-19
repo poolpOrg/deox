@@ -47,7 +47,7 @@ cleanup, no tracing garbage collector.
   layer, `?`, `or`, `wrap`, `defer` and `errdefer`) and `shapes.aj`
   (structs, an enum, methods, an interface and generic functions).
   Known gaps these left open: borrows are per variable, not per field;
-  no in-place update of a map's value; no ordinal for an enum; no
+  no in-place update of a map's value; no
   `hashable` bound; an array is not a slice without `[..]`; the main
   task has the same 256 KiB stack as any other.
   They are test inputs and run in the suite.

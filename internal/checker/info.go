@@ -105,6 +105,11 @@ const (
 	CallConversion
 	CallDefault
 	CallIntOp // T.wrapping_add(a, b) and its kin: Conv names the operation
+	// CallEnumOp is an enum ordinal operation. Conv "ordinal" is the
+	// conversion ConvType(e) of an enum to an integer; "from_ordinal"
+	// and "count" are E.from_ordinal(n) and E.count() on the enum
+	// ConvType.
+	CallEnumOp
 )
 
 // CallInfo is a resolved call.

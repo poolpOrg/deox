@@ -69,12 +69,16 @@ func TestModuleErrors(t *testing.T) {
 
 // TestNonexhaustive checks that another package's @nonexhaustive enum
 // needs a wildcard arm wherever it is matched, also inside a payload,
-// and that the declaring package does not.
+// and that the declaring package does not; and that only the declaring
+// package uses its ordinals.
 func TestNonexhaustive(t *testing.T) {
 	_, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/app/cmd/levels")
 	want := map[int]string{
 		11: "util.Level is @nonexhaustive; add a wildcard arm",
 		18: "Some(_) not covered; util.Level is @nonexhaustive",
+		38: "util.Level is @nonexhaustive and its ordinals belong to its package",
+		39: "util.Level is @nonexhaustive and its ordinals belong to its package",
+		40: "util.Level is @nonexhaustive and its ordinals belong to its package",
 	}
 	for _, e := range errs {
 		sub, ok := want[e.Pos.Line]
