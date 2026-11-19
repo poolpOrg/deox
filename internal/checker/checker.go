@@ -462,45 +462,19 @@ func (c *Checker) checkPackage(p *pkg) {
 	// Bounds on type arguments written in declarations wait until every
 	// type has its fields and its methods (checkTypeArg).
 	savedDefer, savedPending := c.deferBounds, c.pendingBounds
-	c.deferBounds, c.pendingBounds = true, nil
 	defer func() { c.deferBounds, c.pendingBounds = savedDefer, savedPending }()
-	// Pass 2: resolve type declarations.
-	for _, f := range p.files {
-		c.file = f.Name
-		for _, d := range f.Decls {
-			c.resolveTypeDecl(p, d)
-		}
-	}
-	// Pass 3: function and method signatures.
-	for _, fd := range p.funcs {
-		c.file = fd.file
-		c.resolveSignature(p, fd)
-	}
-	c.deferBounds = false
-	for _, check := range c.pendingBounds {
-		check()
-	}
-	c.pendingBounds = nil
-	for _, fd := range p.funcs {
-		if fd.decl.Receiver != nil && fd.decl.Name == "hash" {
-			c.file = fd.file
-			c.checkHashMethod(fd)
-		}
-	}
-	// Pass 3b: interface claims on structs, now that methods exist.
-	for _, f := range p.files {
-		c.file = f.Name
-		for _, d := range f.Decls {
-			if sd, ok := d.(*ast.StructDecl); ok && len(sd.Implements) > 0 {
-				c.checkClaims(p, sd)
-			}
-		}
-	}
-	// Pass 3c: the imports of a test build's test files (collectFile).
+	// Passes 2 and 3 run over the package's own files first. A test
+	// build's test files wait: their imports are loaded once the
+	// package's signatures exist (collectFile), and their own types and
+	// signatures, which may name what those imports bring, come after.
+	c.resolveDecls(p, false)
 	for _, di := range p.deferredImports {
 		c.importInto(p, di.file, di.decl)
 	}
 	p.deferredImports = nil
+	if c.cfg.Test && p.IsMain {
+		c.resolveDecls(p, true)
+	}
 	// Pass 4: package-level values.
 	for _, vd := range p.values {
 		c.file = vd.file
@@ -531,6 +505,60 @@ func (c *Checker) checkPackage(p *pkg) {
 				di.Type = c.namedOf(p, d.Name)
 			}
 			c.info.Decls[p.Package] = append(c.info.Decls[p.Package], di)
+		}
+	}
+}
+
+// deferredFile reports whether a file's imports are loaded late: a test
+// file of the package under test (collectFile).
+func (c *Checker) deferredFile(p *pkg, name string) bool {
+	return c.cfg.Test && p.IsMain && strings.HasSuffix(name, "_test.aj")
+}
+
+// resolveDecls runs the passes between names and bodies over one half
+// of the package: its own files, or (late) the test files of a test
+// build.
+func (c *Checker) resolveDecls(p *pkg, late bool) {
+	c.deferBounds, c.pendingBounds = true, nil
+	// Pass 2: resolve type declarations.
+	for _, f := range p.files {
+		if c.deferredFile(p, f.Name) != late {
+			continue
+		}
+		c.file = f.Name
+		for _, d := range f.Decls {
+			c.resolveTypeDecl(p, d)
+		}
+	}
+	// Pass 3: function and method signatures.
+	for _, fd := range p.funcs {
+		if c.deferredFile(p, fd.file) != late {
+			continue
+		}
+		c.file = fd.file
+		c.resolveSignature(p, fd)
+	}
+	c.deferBounds = false
+	for _, check := range c.pendingBounds {
+		check()
+	}
+	c.pendingBounds = nil
+	for _, fd := range p.funcs {
+		if c.deferredFile(p, fd.file) == late && fd.decl.Receiver != nil && fd.decl.Name == "hash" {
+			c.file = fd.file
+			c.checkHashMethod(fd)
+		}
+	}
+	// Pass 3b: interface claims on structs, now that methods exist.
+	for _, f := range p.files {
+		if c.deferredFile(p, f.Name) != late {
+			continue
+		}
+		c.file = f.Name
+		for _, d := range f.Decls {
+			if sd, ok := d.(*ast.StructDecl); ok && len(sd.Implements) > 0 {
+				c.checkClaims(p, sd)
+			}
 		}
 	}
 }
@@ -589,7 +617,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *ast.ImportDecl:
-			if c.cfg.Test && p.IsMain && strings.HasSuffix(f.Name, "_test.aj") {
+			if c.deferredFile(p, f.Name) {
 				// A test's import may pull in a package that imports the
 				// package under test back: it is loaded once this
 				// package's signatures exist, so that package sees them.

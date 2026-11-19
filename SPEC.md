@@ -1443,6 +1443,13 @@ each test in a process of its own, so one test's panic cannot take the
 others down, and reports each with its output when it fails. The
 standard library's packages carry their own tests this way.
 
+A test file may import what the package itself does not, and its own
+types and helper functions may name what it imports, as in `fn
+wait_for(c: own process.Child)`. Such an import may even be of a package
+that imports the one under test: the test files' imports are loaded
+once the package's own signatures exist, and the test files' types and
+signatures are resolved after them.
+
 A benchmark is a `@bench` function with one `int` parameter, the
 iteration count, that runs its body that many times. `aljuna test
 -bench DIR` runs the tests and then each benchmark in a process of its
