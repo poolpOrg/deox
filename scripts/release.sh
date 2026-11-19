@@ -7,7 +7,8 @@
 # cross-compiles ./cmd/aljuna (the driver is pure Go, so the Go toolchain
 # builds all four from any machine) and writes
 # OUTDIR/aljuna-VERSION-OS-ARCH.tar.gz, holding one directory of the same
-# name with the binary, README.md, LICENSE and a VERSION file, and then
+# name with the binary (which answers `aljuna version` with VERSION),
+# README.md, LICENSE and a VERSION file, and then
 # OUTDIR/SHA256SUMS over the archives. The release workflow runs this on
 # a tag; install.sh reads what it writes.
 #
@@ -56,6 +57,10 @@ trap 'rm -rf "$stage"' EXIT
 
 # The commit's date, so that two builds of one tag make the same archive.
 stamp=$(git log -1 --format=%ct 2>/dev/null || echo 0)
+# What `aljuna version` prints: the tag, the commit and the commit's date,
+# never the time of the build, which would make two builds differ.
+rev=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+when=$(git log -1 --format=%cI 2>/dev/null || echo unknown)
 
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
 	os=${target%/*}
@@ -63,7 +68,8 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
 	name="aljuna-$version-$os-$arch"
 	mkdir "$stage/$name"
 	echo "building $name"
-	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags='-s -w' \
+	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
+		-ldflags="-s -w -X main.version=$version -X main.commit=$rev -X main.date=$when" \
 		-o "$stage/$name/aljuna" ./cmd/aljuna
 	cp README.md LICENSE "$stage/$name/"
 	printf '%s\n' "$version" >"$stage/$name/VERSION"

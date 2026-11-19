@@ -167,6 +167,17 @@ main() {
 	tar -xzf "$tmp/$name.tar.gz" -C "$tmp" "$name/aljuna" || die "the archive holds no $name/aljuna"
 	[ -f "$tmp/$name/aljuna" ] || die "the archive holds no $name/aljuna"
 
+	# The binary says which release it is; one that says another is not
+	# what was asked for. A release older than the version command says
+	# nothing and is taken on its checksum alone.
+	chmod 755 "$tmp/$name/aljuna"
+	if said=$("$tmp/$name/aljuna" version 2>/dev/null | sed -n 1p) && [ -n "$said" ]; then
+		if [ "$said" != "aljuna $version" ]; then
+			die "the binary in $name.tar.gz says it is '$said', not 'aljuna $version': nothing was installed"
+		fi
+		say "version ok ($said)"
+	fi
+
 	bindir="$prefix/bin"
 	mkdir -p "$bindir" || die "cannot create $bindir"
 	# Written beside the destination and renamed, so that a running aljuna is never half replaced.

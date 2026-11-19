@@ -2,23 +2,30 @@
 //
 // Usage:
 //
-//	aljuna tokens FILE   print the token stream
-//	aljuna parse FILE    print the syntax tree
-//	aljuna check PATH    type-check the package at PATH (a file or a directory)
-//	aljuna emit PATH     print the generated C
-//	aljuna build PATH    compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
-//	                     check, emit and build take -target OS/ARCH to work for another platform
-//	aljuna test DIR      build the test binary of the package at DIR and run its @test functions
-//	                     -cover reports the share of the package's statements the tests ran,
-//	                     -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
-//	aljuna cover -func=FILE          print the coverage of each function in a profile, and the total
-//	aljuna cover -html=FILE -o OUT   write a page of the sources with what ran and what did not
-//	aljuna fmt PATH...   rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead
-//	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock and aljuna.sum
-//	aljuna mod tidy DIR  drop the requirements nothing imports, then fetch; mod verify DIR checks aljuna.sum
-//	aljuna doc PATH      print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
-//	aljuna prof FILE     print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
-//	aljuna lsp           serve the Language Server Protocol on standard input and output
+//	aljuna tokens FILE                 print the token stream
+//	aljuna parse FILE                  print the syntax tree
+//	aljuna check PATH                  type-check the package at PATH (a file or a directory)
+//	aljuna emit PATH                   print the generated C
+//	aljuna build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
+//	                                   check, emit and build take -target OS/ARCH to work for another platform
+//	aljuna run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
+//	aljuna test DIR                    build the test binary of the package at DIR and run its @test functions
+//	                                   -cover reports the share of the package's statements the tests ran,
+//	                                   -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
+//	aljuna cover -func=FILE            print the coverage of each function in a profile, and the total
+//	aljuna cover -html=FILE -o OUT     write a page of the sources with what ran and what did not
+//	aljuna fmt PATH...                 rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead,
+//	                                   -d prints what would change as a diff, and - formats standard input to standard output
+//	aljuna get DIR                     fetch the git dependencies of the module above DIR and write aljuna.lock and aljuna.sum
+//	aljuna mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks aljuna.sum
+//	aljuna doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
+//	aljuna prof FILE                   print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
+//	aljuna lsp                         serve the Language Server Protocol on standard input and output
+//	aljuna version                     print the version, the commit and date it was built from, and the toolchain it will use
+//	aljuna env [NAME]                  print the cache directory, the standard library, the target and the C compiler in use
+//	aljuna clean                       empty the build cache; -modcache also removes the fetched dependencies
+//	aljuna completion SHELL            print a completion script for bash, zsh or fish
+//	aljuna help [COMMAND]              print this list, or the flags of one command
 //
 // A directory is a package: every selected .aj file in it. A file is a
 // one-file package. Either resolves imports through the module whose
@@ -49,7 +56,6 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/checker"
 	"github.com/poolpOrg/aljunalang/internal/cover"
 	"github.com/poolpOrg/aljunalang/internal/doc"
-	"github.com/poolpOrg/aljunalang/internal/format"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
 	"github.com/poolpOrg/aljunalang/internal/lsp"
 	"github.com/poolpOrg/aljunalang/internal/modget"
@@ -62,7 +68,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-g] [-profile] [-cover] [-o OUT]|test [-v] [-bench] [-cover]|get) [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] PATH\n       aljuna test [-cover] [-covermode=set|count] [-coverpkg=PATH,...] [-coverprofile=FILE] DIR\n       aljuna cover -func=FILE\n       aljuna cover -html=FILE -o OUT.html\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH..\n       aljuna prof [-top N] [-tree] [-collapsed] [-html OUT] [-sample NAME] FILE\n       aljuna lsp\n\n-target OS/ARCH makes check, emit and build work for another platform: linux, linux-musl, darwin,\nopenbsd, freebsd or netbsd on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH).\nThe C compiler for another target is $CC, else zig cc when zig is installed, else clang --target=TRIPLE;\n-sysroot DIR (default $ALJUNA_SYSROOT) is passed to it as --sysroot. test runs what it builds, so it\ntakes only this machine as its target.\n\n-cover counts the statements that run, in the package under test or, with -coverpkg, in the packages\nnamed (import paths, PATH/..., ./... for the module, ... for everything). test prints the share and\n-coverprofile=FILE keeps the profile, in the format of Go's, for aljuna cover; a program from build -cover\nwrites one into the directory $ALJUNA_COVERDIR each time it ends. The C backend only.")
+	fmt.Fprint(os.Stderr, usageText())
 	os.Exit(2)
 }
 
@@ -529,66 +535,6 @@ func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) string {
 	return obj
 }
 
-// formatPaths rewrites every .aj file under the given paths in the
-// canonical style (internal/format). With -l it only lists the files
-// that would change, and exits 1 when there are any.
-func formatPaths(args []string) int {
-	list := false
-	if len(args) > 0 && args[0] == "-l" {
-		list = true
-		args = args[1:]
-	}
-	if len(args) == 0 {
-		usage()
-	}
-	var files []string
-	for _, a := range args {
-		st, err := os.Stat(a)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		if !st.IsDir() {
-			files = append(files, a)
-			continue
-		}
-		filepath.Walk(a, func(path string, info os.FileInfo, err error) error {
-			if err == nil && !info.IsDir() && strings.HasSuffix(path, ".aj") {
-				files = append(files, path)
-			}
-			return nil
-		})
-	}
-	status := 0
-	for _, path := range files {
-		src, err := os.ReadFile(path)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			status = 1
-			continue
-		}
-		out, err := format.Source(path, src)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			status = 1
-			continue
-		}
-		if string(out) == string(src) {
-			continue
-		}
-		if list {
-			fmt.Println(path)
-			status = 1
-			continue
-		}
-		if err := os.WriteFile(path, out, 0o644); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			status = 1
-		}
-	}
-	return status
-}
-
 // stdRoot locates the standard library: $ALJUNA_STD when set, for work
 // on the library itself, else the copy embedded in this binary, unpacked
 // once per version into the cache directory.
@@ -687,6 +633,9 @@ func flagValue(args []string, name string) (string, int, bool) {
 }
 
 func main() {
+	if code, ok := dispatch(os.Args[1:]); ok {
+		os.Exit(code)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "lsp" {
 		os.Exit(serveLSP())
 	}
@@ -695,9 +644,6 @@ func main() {
 	}
 	cmd := os.Args[1]
 	rest := os.Args[2:]
-	if cmd == "fmt" {
-		os.Exit(formatPaths(rest))
-	}
 	if cmd == "mod" {
 		os.Exit(modCommand(rest))
 	}

@@ -2229,6 +2229,26 @@ signatures and C-layout types at the boundary.
   not cover reports itself as unsupported rather than miscompiling. The IR is compiled by clang
   (`$ALJUNA_CLANG`, else `clang`), which must speak opaque pointers
   (15 or later).
+- **The driver** (`cmd/aljuna`). `aljuna help` lists the commands and
+  `aljuna help COMMAND`, or `-h` after any command, its flags; the list
+  is one table in `cmd/aljuna/help.go`, which the usage text, the
+  completions (`aljuna completion bash|zsh|fish`), the package comment
+  and the README are generated from or tested against. `aljuna version`
+  (also `-version`, `--version`) prints `aljuna VERSION` and then the
+  commit, the date, the Go version, the default backend, the host, the
+  target and the C compiler a build would run; a release carries its
+  tag, linked in by `scripts/release.sh`, and any other build what the
+  Go toolchain stamped it with. `aljuna env` prints what the driver
+  resolved from the environment as `NAME=value` lines, and `aljuna env
+  NAME` one value. `aljuna run PATH ARGS` builds for this machine into
+  the cache and runs the program, whose exit status is its own.
+  `aljuna clean` removes the cached objects, executables, debug sources
+  and unpacked standard library, and with `-modcache` the fetched
+  dependencies. `aljuna fmt -l` (or `-check`) lists the files that are
+  not in the canonical style and `-d` prints the change as a unified
+  diff, both exiting 1 when there is one; `aljuna fmt -` formats
+  standard input to standard output and, for a file that does not
+  parse, writes nothing and exits 1 with the error on standard error.
 - **Documentation** (`internal/doc`, `aljuna doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
   every exported declaration printed as source. `aljuna doc PATH` prints

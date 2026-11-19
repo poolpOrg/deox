@@ -183,6 +183,45 @@ ALJUNA_CPUPROFILE=cpu.prof ./lisp && ./aljuna prof cpu.prof          # where the
 go test ./...
 ```
 
+The commands, as `aljuna help` lists them (`aljuna help COMMAND` or
+`aljuna COMMAND -h` prints the flags of one):
+
+```
+aljuna tokens FILE                 print the token stream
+aljuna parse FILE                  print the syntax tree
+aljuna check PATH                  type-check the package at PATH (a file or a directory)
+aljuna emit PATH                   print the generated C
+aljuna build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
+                                   check, emit and build take -target OS/ARCH to work for another platform
+aljuna run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
+aljuna test DIR                    build the test binary of the package at DIR and run its @test functions
+                                   -cover reports the share of the package's statements the tests ran,
+                                   -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
+aljuna cover -func=FILE            print the coverage of each function in a profile, and the total
+aljuna cover -html=FILE -o OUT     write a page of the sources with what ran and what did not
+aljuna fmt PATH...                 rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead,
+                                   -d prints what would change as a diff, and - formats standard input to standard output
+aljuna get DIR                     fetch the git dependencies of the module above DIR and write aljuna.lock and aljuna.sum
+aljuna mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks aljuna.sum
+aljuna doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
+aljuna prof FILE                   print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
+aljuna lsp                         serve the Language Server Protocol on standard input and output
+aljuna version                     print the version, the commit and date it was built from, and the toolchain it will use
+aljuna env [NAME]                  print the cache directory, the standard library, the target and the C compiler in use
+aljuna clean                       empty the build cache; -modcache also removes the fetched dependencies
+aljuna completion SHELL            print a completion script for bash, zsh or fish
+aljuna help [COMMAND]              print this list, or the flags of one command
+```
+
+`aljuna version` says what the binary was built from and which C
+compiler it will run, `aljuna env` what it resolved from the environment
+(the cache, the standard library, the target), `aljuna run FILE ARGS`
+builds into the cache and runs, and `aljuna clean` empties the cache.
+`aljuna fmt -l` (or `-check`) lists the files that are not formatted and
+`-d` prints the diff, both with status 1 when there are any; `aljuna fmt
+-` formats standard input, for an editor. `aljuna completion
+bash|zsh|fish` prints a completion script.
+
 `aljuna build -g` makes a program a debugger can follow in its `.aj`
 source: gdb and lldb set breakpoints by `.aj` file and line, step by
 statement and show `.aj` lines in backtraces. Locals are listed by

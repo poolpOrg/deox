@@ -29,13 +29,15 @@ what Helix, Zed and Neovim's tree-sitter highlighting would need.
 
 ## Formatting on save
 
-`aljuna fmt FILE` rewrites a file in the canonical style; it has no
-options and it does not read standard input. An editor formats either
-through the language server (`textDocument/formatting`, which returns
-what `aljuna fmt` would write, for the buffer as it is) or by running
-`aljuna fmt` on the file after it is saved and reloading it. Each
-editor's page says which and how. A file that does not parse is left
-unchanged either way.
+`aljuna fmt FILE` rewrites a file in the canonical style, and `aljuna
+fmt -` writes standard input formatted to standard output, which is what
+an editor's external formatter setting wants. An editor formats through
+the language server (`textDocument/formatting`, which returns what
+`aljuna fmt` would write, for the buffer as it is), by piping the buffer
+through `aljuna fmt -`, or by running `aljuna fmt` on the file after it
+is saved and reloading it. Each editor's page says which and how. A file
+that does not parse is left unchanged either way: `aljuna fmt -` writes
+nothing and exits 1 with the error on standard error.
 
 ## Helix
 
@@ -72,9 +74,20 @@ Zed learns a language and its language server only from an extension,
 and an extension's language needs a tree-sitter grammar. Neither is
 provided, so in Zed today `.aj` files are plain text with no language
 server. Zed's external formatter setting pipes the buffer through a
-command's standard input, which `aljuna fmt` does not read, so there is
-no format on save either. Running `aljuna check` and `aljuna fmt` from
-Zed's terminal or a task works as anywhere:
+command, which `aljuna fmt -` is:
+
+```json
+{
+  "languages": {
+    "Plain Text": {
+      "formatter": { "external": { "command": "aljuna", "arguments": ["fmt", "-"] } }
+    }
+  }
+}
+```
+
+Running `aljuna check` and `aljuna fmt` from Zed's terminal or a task
+works as anywhere:
 
 ```json
 [

@@ -1,0 +1,423 @@
+package main
+
+import (
+	"bytes"
+	"go/parser"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"testing"
+)
+
+// cli runs the driver with a cache of its own and returns its standard
+// output, its standard error and its exit status.
+func cli(t *testing.T, cache, dir, stdin string, args ...string) (string, string, int) {
+	t.Helper()
+	cmd := exec.Command(driver(t), args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+cache)
+	cmd.Stdin = strings.NewReader(stdin)
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	code := 0
+	if err := cmd.Run(); err != nil {
+		ee, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("aljuna %s: %v", strings.Join(args, " "), err)
+		}
+		code = ee.ExitCode()
+	}
+	return out.String(), errs.String(), code
+}
+
+// TestCommandListInSync holds the two hand-kept copies of the command
+// list, the package comment and the README, to the table they come from.
+func TestCommandListInSync(t *testing.T) {
+	list := commandList()
+	f, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, parser.ParseComments|parser.PackageClauseOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := f.Doc.Text(); !strings.Contains(doc, "\t"+strings.ReplaceAll(strings.TrimSuffix(list, "\n"), "\n", "\n\t")+"\n") {
+		t.Errorf("the package comment of main.go does not hold the command list of help.go; it must contain, each line after `//\\t`:\n%s", list)
+	}
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(readme), "```\n"+list+"```\n") {
+		t.Errorf("README.md does not hold the command list of help.go in a code block; it must contain:\n%s", list)
+	}
+}
+
+// TestHelp checks that every command of the table answers -h and `help`
+// with its own text on standard output, and that an unknown command line
+// gets the list on standard error.
+func TestHelp(t *testing.T) {
+	cache := t.TempDir()
+	out, _, code := cli(t, cache, "", "", "help")
+	if code != 0 || !strings.Contains(out, commandList()) {
+		t.Fatalf("aljuna help: exit %d\n%s", code, out)
+	}
+	for _, flag := range []string{"-h", "--help"} {
+		if got, _, code := cli(t, cache, "", "", flag); code != 0 || got != out {
+			t.Errorf("aljuna %s: exit %d, want the text of aljuna help:\n%s", flag, code, got)
+		}
+	}
+	seen := map[string]bool{}
+	for _, c := range commands {
+		if seen[c.name] {
+			continue
+		}
+		seen[c.name] = true
+		want, _, code := cli(t, cache, "", "", "help", c.name)
+		if code != 0 || !strings.HasPrefix(want, "aljuna "+c.name) || !strings.Contains(want, c.lines[0]) {
+			t.Errorf("aljuna help %s: exit %d\n%s", c.name, code, want)
+		}
+		for _, flag := range []string{"-h", "-help", "--help"} {
+			if got, errs, code := cli(t, cache, "", "", c.name, flag); code != 0 || got != want || errs != "" {
+				t.Errorf("aljuna %s %s: exit %d, want the text of aljuna help %s:\n%s%s", c.name, flag, code, c.name, got, errs)
+			}
+		}
+	}
+	if _, errs, code := cli(t, cache, "", "", "help", "frobnicate"); code != 2 || !strings.Contains(errs, "no command") {
+		t.Errorf("aljuna help frobnicate: exit %d: %s", code, errs)
+	}
+	if out, errs, code := cli(t, cache, "", "", "frobnicate", "x"); code != 2 || out != "" || !strings.Contains(errs, commandList()) {
+		t.Errorf("aljuna frobnicate x: exit %d, want the usage on standard error:\n%s%s", code, out, errs)
+	}
+}
+
+// TestVersion checks the three spellings, the lines a user reads, and
+// that the linker flags of a release win over the toolchain's stamps.
+func TestVersion(t *testing.T) {
+	cache := t.TempDir()
+	out, _, code := cli(t, cache, "", "", "version")
+	if code != 0 {
+		t.Fatalf("aljuna version: exit %d\n%s", code, out)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if !strings.HasPrefix(lines[0], "aljuna ") || len(strings.Fields(lines[0])) != 2 {
+		t.Errorf("the first line is %q, want `aljuna VERSION`", lines[0])
+	}
+	for _, key := range []string{"commit: ", "built: ", "go: go", "backend: c", "host: ", "target: ", "cc: "} {
+		if !strings.Contains(out, "\n"+key) {
+			t.Errorf("aljuna version has no %q line:\n%s", key, out)
+		}
+	}
+	for _, flag := range []string{"-version", "--version"} {
+		if got, _, code := cli(t, cache, "", "", flag); code != 0 || got != out {
+			t.Errorf("aljuna %s: exit %d\n%s", flag, code, got)
+		}
+	}
+	// The compiler it will use is the one the environment names.
+	cmd := exec.Command(driver(t), "version")
+	cmd.Env = append(os.Environ(), "CC=some-cc-that-is-not-there", "ALJUNA_OS=", "ALJUNA_ARCH=")
+	got, err := cmd.Output()
+	if err != nil || !strings.Contains(string(got), "cc: some-cc-that-is-not-there (not found on PATH)") {
+		t.Errorf("CC=some-cc-that-is-not-there aljuna version: %v\n%s", err, got)
+	}
+
+	// A release: what scripts/release.sh links in.
+	rel := filepath.Join(t.TempDir(), "aljuna")
+	build := exec.Command("go", "build", "-trimpath", "-buildvcs=false",
+		"-ldflags=-X main.version=v9.8.7 -X main.commit=0123abc -X main.date=2026-01-02T03:04:05Z", "-o", rel, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building a release driver: %v\n%s", err, out)
+	}
+	got, err = exec.Command(rel, "version").Output()
+	if err != nil || !strings.HasPrefix(string(got), "aljuna v9.8.7\ncommit: 0123abc\nbuilt: 2026-01-02T03:04:05Z\n") {
+		t.Errorf("the release driver says:\n%s(%v)", got, err)
+	}
+}
+
+// TestStamp checks what a build that is not a release reads from the Go
+// toolchain.
+func TestStamp(t *testing.T) {
+	bi := &debug.BuildInfo{Settings: []debug.BuildSetting{
+		{Key: "vcs.revision", Value: "abcdef"}, {Key: "vcs.time", Value: "2026-05-06T00:00:00Z"}, {Key: "vcs.modified", Value: "true"}}}
+	bi.Main.Version = "(devel)"
+	if got, want := stampFrom("", "", "", bi, true), (buildStamp{"devel+dirty", "abcdef", "2026-05-06T00:00:00Z"}); got != want {
+		t.Errorf("from VCS stamps: %+v, want %+v", got, want)
+	}
+	bi.Main.Version = "v1.2.3"
+	if got := stampFrom("", "", "", bi, true); got.version != "v1.2.3" {
+		t.Errorf("from the module version: %+v", got)
+	}
+	if got, want := stampFrom("v2.0.0", "c", "d", bi, true), (buildStamp{"v2.0.0", "c", "d"}); got != want {
+		t.Errorf("linker flags must win: %+v", got)
+	}
+	if got, want := stampFrom("", "", "", nil, false), (buildStamp{"devel", "unknown", "unknown"}); got != want {
+		t.Errorf("with nothing known: %+v", got)
+	}
+}
+
+const unformatted = "fn main() {\nprint(\"hi\")\n        return\n}\n"
+const formatted = "fn main() {\n    print(\"hi\")\n    return\n}\n"
+
+// TestFmtStdin checks `aljuna fmt -`: the formatted text and nothing
+// else on standard output, and for a file that does not parse the error
+// on standard error, status 1 and no output.
+func TestFmtStdin(t *testing.T) {
+	cache := t.TempDir()
+	out, errs, code := cli(t, cache, "", unformatted, "fmt", "-")
+	if code != 0 || out != formatted || errs != "" {
+		t.Errorf("aljuna fmt -: exit %d\nstdout:\n%sstderr:\n%s", code, out, errs)
+	}
+	out, errs, code = cli(t, cache, "", "fn main( {\n", "fmt", "-")
+	if code != 1 || out != "" || !strings.Contains(errs, "<stdin>:1:") {
+		t.Errorf("aljuna fmt - on a syntax error: exit %d\nstdout:\n%sstderr:\n%s", code, out, errs)
+	}
+	if out, _, code := cli(t, cache, "", unformatted, "fmt", "-l", "-"); code != 1 || out != "<stdin>\n" {
+		t.Errorf("aljuna fmt -l -: exit %d: %s", code, out)
+	}
+	if out, _, code := cli(t, cache, "", formatted, "fmt", "-d", "-"); code != 0 || out != "" {
+		t.Errorf("aljuna fmt -d - on a formatted file: exit %d: %s", code, out)
+	}
+}
+
+// TestFmtCheckAndDiff checks that -l, -check and -d change nothing, exit
+// 1 exactly when a file would change, and that the diff -d prints is one
+// patch(1) applies to get what `aljuna fmt` writes.
+func TestFmtCheckAndDiff(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	good, bad := filepath.Join(dir, "good.aj"), filepath.Join(dir, "bad.aj")
+	// Changes far apart, to make more than one hunk.
+	var long strings.Builder
+	long.WriteString("fn main() {\nprint(\"first\")\n")
+	for i := 0; i < 30; i++ {
+		long.WriteString("    print(\"middle\")\n")
+	}
+	long.WriteString("  print(\"last\")\n    return\n}")
+	for path, text := range map[string]string{good: formatted, bad: long.String()} {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, flag := range []string{"-l", "-check"} {
+		out, errs, code := cli(t, cache, dir, "", "fmt", flag, ".")
+		if code != 1 || out != "bad.aj\n" || errs != "" {
+			t.Errorf("aljuna fmt %s .: exit %d\n%s%s", flag, code, out, errs)
+		}
+		if out, _, code := cli(t, cache, dir, "", "fmt", flag, "good.aj"); code != 0 || out != "" {
+			t.Errorf("aljuna fmt %s good.aj: exit %d\n%s", flag, code, out)
+		}
+	}
+	diff, _, code := cli(t, cache, dir, "", "fmt", "-d", "bad.aj")
+	if code != 1 || !strings.HasPrefix(diff, "--- bad.aj.orig\n+++ bad.aj\n@@ -1,5 +1,5 @@\n") || strings.Count(diff, "\n@@ ") != 2 ||
+		!strings.Contains(diff, "-print(\"first\")\n+    print(\"first\")\n") || !strings.Contains(diff, "\\ No newline at end of file") {
+		t.Errorf("aljuna fmt -d bad.aj: exit %d\n%s", code, diff)
+	}
+	if now, _ := os.ReadFile(bad); string(now) != long.String() {
+		t.Fatalf("aljuna fmt -d rewrote the file")
+	}
+	if _, err := exec.LookPath("patch"); err == nil {
+		patched := filepath.Join(dir, "patched.aj")
+		if err := os.WriteFile(patched, []byte(long.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("patch", "-s", patched)
+		cmd.Stdin = strings.NewReader(diff)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("patch does not take the diff: %v\n%s\n%s", err, out, diff)
+		}
+		if _, _, code := cli(t, cache, dir, "", "fmt", "bad.aj"); code != 0 {
+			t.Fatalf("aljuna fmt bad.aj: exit %d", code)
+		}
+		a, _ := os.ReadFile(patched)
+		b, _ := os.ReadFile(bad)
+		if string(a) != string(b) {
+			t.Errorf("the patched file is not what aljuna fmt writes:\n%s\n---\n%s", a, b)
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "fmt", "-x", "good.aj"); code != 2 || !strings.Contains(errs, "unknown flag -x") {
+		t.Errorf("aljuna fmt -x: exit %d: %s", code, errs)
+	}
+}
+
+// TestUnifiedDiff checks the hunk headers at the edges of a file.
+func TestUnifiedDiff(t *testing.T) {
+	for _, c := range []struct{ a, b, want string }{
+		{"a\n", "a\n", ""},
+		{"", "a\n", "--- x\n+++ y\n@@ -0,0 +1,1 @@\n+a\n"},
+		{"a\n", "", "--- x\n+++ y\n@@ -1,1 +0,0 @@\n-a\n"},
+		{"a\nb\nc\n", "a\nB\nc\n", "--- x\n+++ y\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"},
+	} {
+		if got := unifiedDiff("x", "y", c.a, c.b); got != c.want {
+			t.Errorf("unifiedDiff(%q, %q):\n%s\nwant:\n%s", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// TestEnvAndClean checks that env reports the cache the environment
+// names, that clean removes what a build left there and nothing else,
+// and that the dependencies stay unless -modcache asks.
+func TestEnvAndClean(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	out, _, code := cli(t, cache, dir, "", "env")
+	if code != 0 || !strings.Contains(out, "ALJUNA_CACHE="+cache+"\n") || !strings.Contains(out, "\nCC=") || !strings.Contains(out, "\nTARGET=") {
+		t.Fatalf("aljuna env: exit %d\n%s", code, out)
+	}
+	if out, _, code := cli(t, cache, dir, "", "env", "ALJUNA_CACHE", "BACKEND"); code != 0 || out != cache+"\nc\n" {
+		t.Errorf("aljuna env ALJUNA_CACHE BACKEND: exit %d\n%s", code, out)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "env", "NOPE"); code != 2 || !strings.Contains(errs, "no setting NOPE") {
+		t.Errorf("aljuna env NOPE: exit %d: %s", code, errs)
+	}
+	src := filepath.Join(dir, "p.aj")
+	if err := os.WriteFile(src, []byte(formatted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "build", "-o", filepath.Join(dir, "p"), src); code != 0 {
+		t.Fatalf("aljuna build: exit %d: %s", code, errs)
+	}
+	// Something of the user's in the cache directory, and a fetched module.
+	keep := filepath.Join(cache, "mine.txt")
+	mod := filepath.Join(cache, "mod", "example.org", "m@abc")
+	if err := os.MkdirAll(mod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keep, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listed, _, code := cli(t, cache, dir, "", "clean", "-n")
+	if code != 0 || !strings.Contains(listed, filepath.Join(cache, "obj")+"\n") || strings.Contains(listed, "mod") {
+		t.Errorf("aljuna clean -n: exit %d\n%s", code, listed)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "obj")); err != nil {
+		t.Fatalf("aljuna clean -n removed the objects")
+	}
+	if _, errs, code := cli(t, cache, dir, "", "clean"); code != 0 {
+		t.Fatalf("aljuna clean: exit %d: %s", code, errs)
+	}
+	for _, d := range []string{"obj", "bin", "rt", "std"} {
+		if _, err := os.Stat(filepath.Join(cache, d)); err == nil {
+			t.Errorf("aljuna clean left %s", d)
+		}
+	}
+	for _, p := range []string{keep, mod} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("aljuna clean removed %s", p)
+		}
+	}
+	if _, _, code := cli(t, cache, dir, "", "clean", "-modcache"); code != 0 {
+		t.Fatalf("aljuna clean -modcache: exit %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "mod")); err == nil {
+		t.Errorf("aljuna clean -modcache left the modules")
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("aljuna clean -modcache removed %s", keep)
+	}
+}
+
+// TestRun checks that run builds and runs, hands over the arguments,
+// the standard input and the exit status, and leaves nothing in the
+// directory of the source.
+func TestRun(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := filepath.Join(dir, "echo.aj")
+	prog := `import "io"
+import "os"
+import "strings"
+
+fn main() -> Result[(), io.Error] {
+    let args = os.args()
+    for i in 1..args.len() {
+        print(args[i])
+    }
+    var in = os.stdin()
+    let text = io.read_all(&in)?
+    if text.len() > 0 {
+        print(strings.trim(text, "\n"))
+    }
+    if args.len() > 1 && args[1] == "fail" {
+        os.exit(7)
+    }
+    return Ok(())
+}
+`
+	if err := os.WriteFile(src, []byte(prog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, errs, code := cli(t, cache, dir, "from stdin\n", "run", "echo.aj", "-h", "two words")
+	if code != 0 || out != "-h\ntwo words\nfrom stdin\n" {
+		t.Fatalf("aljuna run echo.aj -h 'two words': exit %d\n%s%s", code, out, errs)
+	}
+	if out, _, code := cli(t, cache, dir, "", "run", "echo.aj", "fail"); code != 7 || out != "fail\n" {
+		t.Errorf("aljuna run echo.aj fail: exit %d, want the program's 7\n%s", code, out)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("aljuna run left files beside the source: %v %v", entries, err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(cache, "run")); len(left) != 0 {
+		t.Errorf("aljuna run left %d executables in the cache", len(left))
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "-g", "echo.aj"); code != 2 || !strings.Contains(errs, "unknown flag -g") {
+		t.Errorf("aljuna run -g: exit %d: %s", code, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "none.aj"); code != 1 || !strings.Contains(errs, "none.aj") {
+		t.Errorf("aljuna run none.aj: exit %d: %s", code, errs)
+	}
+}
+
+// TestCompletion checks that each script names every command and the
+// flags of one, and that the shells that are installed accept theirs:
+// bash by completing with it, the others by parsing it.
+func TestCompletion(t *testing.T) {
+	cache := t.TempDir()
+	scripts := map[string]string{}
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		out, errs, code := cli(t, cache, "", "", "completion", shell)
+		if code != 0 || errs != "" {
+			t.Fatalf("aljuna completion %s: exit %d: %s", shell, code, errs)
+		}
+		for _, c := range commands {
+			if !strings.Contains(out, c.name) {
+				t.Errorf("the %s completion does not name %s", shell, c.name)
+			}
+		}
+		if !strings.Contains(out, "coverprofile") {
+			t.Errorf("the %s completion has no flag of test", shell)
+		}
+		scripts[shell] = out
+	}
+	if _, errs, code := cli(t, cache, "", "", "completion", "tcsh"); code != 2 || !strings.Contains(errs, "bash, zsh and fish") {
+		t.Errorf("aljuna completion tcsh: exit %d: %s", code, errs)
+	}
+	if _, err := exec.LookPath("bash"); err == nil {
+		complete := func(words ...string) string {
+			script := scripts["bash"] + "\nCOMP_WORDS=(" + strings.Join(words, " ") + ")\nCOMP_CWORD=$((${#COMP_WORDS[@]}-1))\n_aljuna\nprintf '%s\\n' \"${COMPREPLY[@]}\"\n"
+			out, err := exec.Command("bash", "-c", script).CombinedOutput()
+			if err != nil {
+				t.Fatalf("bash does not run the completion: %v\n%s", err, out)
+			}
+			return string(out)
+		}
+		if got := complete("aljuna", "bu"); got != "build \n" {
+			t.Errorf("bash completes `aljuna bu` to %q", got)
+		}
+		if got := complete("aljuna", "test", "-coverpr"); got != "-coverprofile=\n" {
+			t.Errorf("bash completes `aljuna test -coverpr` to %q", got)
+		}
+		if got := complete("aljuna", "help", "comp"); !strings.HasPrefix(got, "completion \n") {
+			t.Errorf("bash completes `aljuna help comp` to %q", got)
+		}
+	}
+	for shell, check := range map[string][]string{"zsh": {"zsh", "-n"}, "fish": {"fish", "--no-execute"}} {
+		if _, err := exec.LookPath(shell); err != nil {
+			continue
+		}
+		path := filepath.Join(t.TempDir(), "completion")
+		if err := os.WriteFile(path, []byte(scripts[shell]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(check[0], append(check[1:], path)...).CombinedOutput(); err != nil {
+			t.Errorf("%s does not parse its completion: %v\n%s", shell, err, out)
+		}
+	}
+}

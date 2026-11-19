@@ -27,8 +27,8 @@ jobs:
           cache: false
       - name: Build
         # The driver is pure Go, so one runner cross-compiles all four
-        # targets. It has no version command yet, so the version is in
-        # the archive's name and in its VERSION file, not in the binary.
+        # targets. The tag is linked into each binary, which says it to
+        # `aljuna version`; install.sh refuses a binary that says another.
         env:
           TAG: ${{ github.ref_name }}
         run: scripts/release.sh "$TAG" dist
@@ -38,6 +38,7 @@ jobs:
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
           ALJUNA_RELEASE_BASE="file://$PWD/dist" sh install.sh --version "$TAG" --prefix "$RUNNER_TEMP/prefix"
+          test "$("$RUNNER_TEMP/prefix/bin/aljuna" version | sed -n 1p)" = "aljuna $TAG"
           "$RUNNER_TEMP/prefix/bin/aljuna" build -o "$RUNNER_TEMP/hello" examples/hello/hello.aj
           test "$("$RUNNER_TEMP/hello")" = "hello, world"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
