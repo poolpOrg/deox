@@ -3358,6 +3358,65 @@ aj_u64 aj_rt_splitmix(aj_u64 *state) {
 	return z ^ (z >> 31);
 }
 
+/* Cryptographic randomness for std/rand: n bytes from the operating
+ * system's generator, or no return. A program that asked for key
+ * material must never be handed anything weaker, so a source that
+ * fails ends the program with the reason; there is no fallback to the
+ * clock or to a seeded generator. */
+__attribute__((noreturn)) static void aj_random_failed(const char *what, int err) {
+	char msg[200];
+	snprintf(msg, sizeof msg, "rand: the operating system gave no random bytes: %s: %s", what, strerror(err));
+	aj_panic_cstr(msg);
+}
+
+#if defined(__linux__)
+/* /dev/urandom, for a kernel older than getrandom(2). */
+static void aj_random_urandom(unsigned char *buf, size_t n) {
+	int fd;
+	do {
+		fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	} while (fd < 0 && errno == EINTR);
+	if (fd < 0) aj_random_failed("open /dev/urandom", errno);
+	size_t done = 0;
+	while (done < n) {
+		ssize_t r = read(fd, buf + done, n - done);
+		if (r > 0) { done += (size_t)r; continue; }
+		if (r < 0 && errno == EINTR) continue;
+		/* End of file on a random device is as much a failure as an error. */
+		int err = r < 0 ? errno : EIO;
+		close(fd);
+		aj_random_failed("read /dev/urandom", err);
+	}
+	close(fd);
+}
+#endif
+
+static void aj_random_fill(unsigned char *buf, size_t n) {
+#if defined(__linux__)
+	size_t done = 0;
+	while (done < n) {
+		/* No flags: block until the pool is initialised, once per boot,
+		 * then never. One call yields at most 32 MiB less a byte. */
+		ssize_t r = getrandom(buf + done, n - done, 0);
+		if (r > 0) { done += (size_t)r; continue; }
+		if (r < 0 && errno == EINTR) continue;
+		if (r < 0 && errno == ENOSYS) { aj_random_urandom(buf + done, n - done); return; }
+		aj_random_failed("getrandom", r < 0 ? errno : EIO);
+	}
+#elif defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
+	/* Cannot fail, and is seeded from the kernel on every one of them. */
+	arc4random_buf(buf, n);
+#else
+#error "aljunalang runtime: no cryptographic random source for this system (getrandom on Linux, arc4random_buf on macOS and the BSDs)"
+#endif
+}
+
+aj_string aj_rt_random_bytes(aj_size n) {
+	aj_strbuf *b = aj_strbuf_alloc(n);
+	aj_random_fill((unsigned char *)b->data, n);
+	return (aj_string){b, 0, n};
+}
+
 /* ------------------------------------------------------------------ */
 /* sync                                                                */
 

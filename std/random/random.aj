@@ -5,6 +5,13 @@
 //   var r = random.new()
 //   r.below(6)                     // 0 to 5
 //   var same = random.seed(42)     // the same sequence every run
+//
+// It is not cryptographic. Whoever sees some of a generator's output
+// can work out the rest, and a generator from `new` holds 64 bits of
+// entropy however many bytes are drawn from it. Keys, nonces, salts,
+// tokens, session and password-reset identifiers and anything else an
+// attacker must not guess come from `rand`, which asks the operating
+// system for every byte.
 import "math"
 import "strings"
 
@@ -94,7 +101,8 @@ pub fn (r: inout Rng) bytes(n: size) -> bytes {
     return strings.to_bytes(sb.into_string())
 }
 
-/// n random bytes from the operating system's entropy.
+/// n bytes from a generator seeded with 64 bits of the operating
+/// system's entropy. Not for secrets, whatever n is: `rand.bytes` is.
 pub fn entropy_bytes(n: size) -> bytes {
     var r = new()
     return r.bytes(n)
@@ -118,7 +126,9 @@ pub fn (r: inout Rng) uuid() -> string {
     return sb.into_string()
 }
 
-/// A version 4 UUID from the operating system's entropy.
+/// A version 4 UUID from a generator seeded with 64 bits of the
+/// operating system's entropy: unique enough to name things, not
+/// unguessable. An identifier that must not be guessed is `rand.hex`.
 pub fn uuid() -> string {
     var r = new()
     return r.uuid()

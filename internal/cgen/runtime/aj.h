@@ -758,6 +758,9 @@ int aj_rt_kill(int pid, int signo);
 void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag);
 aj_u64 aj_rt_entropy(void);
 aj_u64 aj_rt_splitmix(aj_u64 *state);
+/* n bytes from the operating system's cryptographic generator; ends the
+ * program when it fails. */
+aj_string aj_rt_random_bytes(aj_size n);
 bool aj_rt_parse_int_base(aj_string s, aj_int base, aj_int *out);
 bool aj_rt_parse_float(aj_string s, aj_f64 *out);
 int aj_rt_stat(aj_string path, bool follow, aj_size *size, bool *is_dir, bool *is_file, bool *is_link, aj_int *mtime, aj_int *mode);

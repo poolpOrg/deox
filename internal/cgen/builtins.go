@@ -177,6 +177,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("aj_bounds(p_i, self->len); aj_bounds(p_j, self->len);\n\t%s t = self->items[p_i]; self->items[p_i] = self->items[p_j]; self->items[p_j] = t;", et)
 	case "random..entropy":
 		body = "return aj_rt_entropy();"
+	case "rand..bytes":
+		body = "return aj_rt_random_bytes(p_n);"
 	case "random..seed":
 		body = fmt.Sprintf("aj_u64 st = p_s; %s r; r.s0 = aj_rt_splitmix(&st); r.s1 = aj_rt_splitmix(&st); r.s2 = aj_rt_splitmix(&st); r.s3 = aj_rt_splitmix(&st); return r;", g.cType(sig.Result))
 	case "random.Rng.next":
