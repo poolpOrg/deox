@@ -12,7 +12,9 @@ project is tested on.
 
 ## Install
 
-From a release, with the script at the root of the repository:
+From a release, with the script at the root of the repository. (At
+the time of writing no release has been tagged yet; until one is, build
+from source as shown below.)
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/poolpOrg/aljunalang/main/install.sh

@@ -4,6 +4,16 @@ A compiled, statically typed, general-purpose language: C's reach, Go's
 feel and concurrency, Rust's safety without lifetimes, deterministic
 cleanup, no tracing garbage collector.
 
+New here: `docs/` has a [tutorial](docs/tutorial/README.md) and a page
+of equivalents for readers of [Go](docs/from-go.md),
+[Rust](docs/from-rust.md), [Python](docs/from-python.md) and
+[C](docs/from-c.md); [`editors/`](editors/README.md) has support for VS
+Code, Vim, Emacs and Helix; [CONTRIBUTING.md](CONTRIBUTING.md) says how
+to build and test. To install a release, `sh install.sh` (it verifies
+the download's checksum and installs to `~/.local/bin`, or `--prefix
+DIR`); the `aljuna` binary needs a C compiler on the machine it runs
+on, and clang 15 or later for `-backend=llvm`.
+
 - `SPEC.md` — semantics: memory model, concurrency, types, errors, packages,
   FFI, compiler plan.
 - `SYNTAX.md` — how the semantics are spelled, with a complete example.
@@ -48,7 +58,7 @@ cleanup, no tracing garbage collector.
   (structs, an enum, methods, an interface and generic functions).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
-  `build`, `test`, `get`, `fmt`, `doc`, `prof`, `lsp`. `-backend=llvm` on `build` and `emit`
+  `build`, `test`, `cover`, `get`, `mod`, `fmt`, `doc`, `prof`, `lsp`. `-backend=llvm` on `build` and `emit`
   selects the LLVM backend, which covers the language (SPEC §10);
   `-g` on `build` makes a debug build with the C backend, `-profile` a
   release build that keeps frame pointers for the profiler.
@@ -218,39 +228,11 @@ library too; references within the package; the outline; completion
 after `pkg.`, after a value's dot, and of the names in scope. It needs
 no configuration and no project file: a directory is a package, and
 `aljuna.mod` is found by walking up (SPEC §8). Any editor with an LSP
-client can start it. Neovim, with its built-in client:
-
-```lua
-vim.filetype.add({ extension = { aj = 'aljuna' } })
-vim.api.nvim_create_autocmd('FileType', {
-  pattern = 'aljuna',
-  callback = function(args)
-    vim.lsp.start({
-      name = 'aljuna',
-      cmd = { 'aljuna', 'lsp' },
-      root_dir = vim.fs.root(args.buf, { 'aljuna.mod', '.git' }),
-    })
-  end,
-})
-```
-
-VS Code has no client of its own outside extensions, and this
-repository ships none; a generic client extension does, such as Generic
-LSP Client (`llllvvuu.llllvvuu-glspc`), in `settings.json`:
-
-```json
-{
-  "glspc.serverCommand": "aljuna",
-  "glspc.serverCommandArguments": ["lsp"],
-  "glspc.languageId": "plaintext",
-  "files.associations": { "*.aj": "plaintext" }
-}
-```
-
-The language id is `plaintext` because VS Code learns a new one only
-from an extension; the server goes by the file name and leaves alone
-whatever does not end in `.aj`. In both editors
-`aljuna` must be on the `PATH`, or the command its full path. The
+client can start it. [`editors/`](editors/README.md) has a VS Code
+extension with a grammar and a client, Vim files with the Neovim client
+snippet, an Emacs mode registered with Eglot, and a Helix
+configuration, each with how to format on save. `aljuna` must be on the
+`PATH`, or the editor given its full path. The
 server writes nothing but protocol frames to standard output; what it
 has to say otherwise, a handler that failed for instance, goes to
 standard error, where the editor's LSP log shows it.
