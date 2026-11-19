@@ -173,22 +173,24 @@ PARTS = {
     "store the words": lambda: [f"b[{i}] = r{i}" for i in range(128)],
 }
 
-BEGIN = re.compile(r"^(\s*)// generated: (.+) \(scripts/hashgen/gen_blake2\.py\)$")
-
-
-def rewrite(path):
+def rewrite(path, parts=None, script="gen_blake2.py"):
+    """Replaces every generated part of the file at path: the lines from
+    one that names a part of `parts` and this script to the next
+    `// end of generated`."""
+    parts = PARTS if parts is None else parts
+    begin = re.compile(r"^(\s*)// generated: (.+) \(scripts/hashgen/" + re.escape(script) + r"\)$")
     lines = open(path).read().split("\n")
     out, i, done = [], 0, 0
     while i < len(lines):
-        m = BEGIN.match(lines[i])
+        m = begin.match(lines[i])
         out.append(lines[i])
         i += 1
         if not m:
             continue
         indent, name = m.group(1), m.group(2)
-        if name not in PARTS:
+        if name not in parts:
             sys.exit(f"{path}: no generator for {name!r}")
-        out += [indent + l for l in PARTS[name]()]
+        out += [indent + l for l in parts[name]()]
         while not lines[i].strip() == "// end of generated":
             i += 1
         done += 1
