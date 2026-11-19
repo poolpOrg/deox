@@ -134,6 +134,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "a stopped: context cancelled\nb stopped: context cancelled\nc stopped: context deadline exceeded\nfalse true true\n0 hi\n\ntrue\n",
 		},
 		{
+			file:    "exhaustive.aj",
+			wantOut: "done full need input error x\nax ay bx by\non a on b off\n1 2 3 3 4\n1 2 3 4 5 6\nzero a one a b\n",
+		},
+		{
 			file:    "fnvalues.aj",
 			wantOut: "a bb ccc\nHI!!\n[x]\nABC\nmixed!mixed!\n3 2 1\nfig,pear,banana\nA!A! c?c?\n",
 		},
@@ -783,6 +787,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/tuplematch.aj", must: true},
 		{file: "../checker/testdata/ok/intops.aj", must: true},
 		{file: "../checker/testdata/ok/minlit.aj", must: true},
+		{file: "../checker/testdata/ok/exhaustive.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

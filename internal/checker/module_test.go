@@ -67,6 +67,28 @@ func TestModuleErrors(t *testing.T) {
 	}
 }
 
+// TestNonexhaustive checks that another package's @nonexhaustive enum
+// needs a wildcard arm wherever it is matched, also inside a payload,
+// and that the declaring package does not.
+func TestNonexhaustive(t *testing.T) {
+	_, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/app/cmd/levels")
+	want := map[int]string{
+		11: "util.Level is @nonexhaustive; add a wildcard arm",
+		18: "Some(_) not covered; util.Level is @nonexhaustive",
+	}
+	for _, e := range errs {
+		sub, ok := want[e.Pos.Line]
+		if !ok || filepath.Base(e.File) != "main.aj" || !strings.Contains(e.Msg, sub) {
+			t.Errorf("unexpected error: %v", e)
+			continue
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, sub := range want {
+		t.Errorf("line %d: expected an error containing %q", line, sub)
+	}
+}
+
 func TestFileSelection(t *testing.T) {
 	cases := map[string]bool{
 		"a.aj": true, "a_test.aj": false, "a_" + runtime.GOOS + ".aj": true,

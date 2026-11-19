@@ -604,6 +604,13 @@ Hiding a variant would make exhaustive matching impossible for callers.
 A type that wants to add variants later without breaking callers is
 declared `@nonexhaustive`, which forces callers to write a wildcard arm.
 
+A `match` covers every value of its subject, and coverage is computed
+through nested patterns: a variant's payload, a tuple's elements, a
+struct's fields, `true` and `false`. A number, a rune or a string is only
+covered by a wildcard or a binding. The error names a missing case, such
+as `Ok(Full)` or `(A, Y)`. An arm that the arms above it already cover
+is an error as well.
+
 `match x` borrows from a variable, so its bindings are borrows and a
 payload that must be kept is copied. `match own x` consumes `x` instead:
 the payloads move into the bindings, which own them, and `x` is gone
