@@ -17,7 +17,8 @@
 //	aljuna fmt PATH...                 rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead,
 //	                                   -d prints what would change as a diff, and - formats standard input to standard output
 //	aljuna get DIR                     fetch the git dependencies of the module above DIR and write aljuna.lock and aljuna.sum
-//	aljuna mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks aljuna.sum
+//	aljuna mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks aljuna.sum;
+//	                                   mod download fetches what aljuna.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
 //	aljuna doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	aljuna prof FILE                   print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
 //	aljuna lsp                         serve the Language Server Protocol on standard input and output
@@ -636,9 +637,24 @@ func cacheDir() string {
 	return filepath.Join(os.TempDir(), "aljuna-cache")
 }
 
-// modCommand is `aljuna mod tidy [DIR]` and `aljuna mod verify [DIR]`.
+// modCommand is `aljuna mod SUBCOMMAND [DIR]`, and `aljuna mod why PKG
+// [DIR]`.
 func modCommand(args []string) int {
 	dir := "."
+	if len(args) >= 1 && args[0] == "why" {
+		// why PKG [DIR]
+		if len(args) < 2 || len(args) > 3 {
+			usage()
+		}
+		if len(args) == 3 {
+			dir = args[2]
+		}
+		if err := modget.Why(dir, args[1], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) == 2 {
 		dir = args[1]
 	}
@@ -651,6 +667,12 @@ func modCommand(args []string) int {
 		err = modget.Tidy(dir, os.Stdout)
 	case "verify":
 		err = modget.Verify(dir, os.Stdout)
+	case "graph":
+		err = modget.Graph(dir, os.Stdout)
+	case "download":
+		err = modget.Download(dir, os.Stdout)
+	case "vendor":
+		err = modget.Vendor(dir, os.Stdout)
 	default:
 		usage()
 	}

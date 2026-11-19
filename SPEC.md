@@ -2253,6 +2253,35 @@ an error naming the file: there is no registry and no short form, a
 dependency is always written with the URL it is fetched from, so the
 tool cannot add it.
 
+`aljuna mod download` fetches into the module cache what `aljuna.lock`
+pins and the cache lacks, and checks every pinned tree against
+`aljuna.sum`. It resolves no version and writes neither file, which is
+what tells it from `aljuna get`: it is for a machine that must build
+exactly what was committed, and it builds nothing.
+
+`aljuna mod vendor` copies each git dependency, as the lockfile pins
+it and the cache holds it, to `vendor/PREFIX@COMMIT` at the module
+root, and lists them in `vendor/aljuna.vendor`. A module that has that
+list is built from `vendor/` and never from the cache: there is no
+flag, and no fallback, so the same sources build the same way on every
+machine and with no network. Each tree is hashed against `aljuna.sum`
+before it is copied and after, and `aljuna mod verify` hashes
+`vendor/` instead of the cache for such a module. The compiler stops,
+saying to run `aljuna mod vendor`, when the list lacks a module the
+lockfile pins or holds it at another commit; removing `vendor/` goes
+back to the cache. Local requires are directories already and are not
+copied. `aljuna mod tidy`, `aljuna test DIR/...` and the language
+server do not read `vendor/` as the module's own sources. The command
+refuses to replace a `vendor` directory it did not write.
+
+`aljuna mod graph` prints the requirement graph, an edge a line: the
+module that requires, the one required, and where it comes from (the
+URL, the version asked for and the commit pinned, or a directory).
+`aljuna mod why PKG` prints the shortest chain of imports from a
+package of the module to the package, or to the first package of the
+module, that PKG names; the module's test files count, a dependency's
+do not.
+
 **One version of a module per build.** If two dependencies want different
 versions of a third, that is an error the root manifest resolves by
 choosing; `aljuna get` and the compiler both report it, naming the two

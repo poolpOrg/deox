@@ -41,6 +41,10 @@ type Module struct {
 	// Requesters records, per prefix, which module required it; for
 	// conflict messages.
 	Requesters map[string]string
+	// Vendor is what vendor/aljuna.vendor lists, prefix to commit; nil
+	// when the module vendors nothing.
+	Vendor    map[string]string
+	VendorErr error // why the list could not be read
 }
 
 // GitRequire is `require PREFIX URL VERSION`.
@@ -76,6 +80,54 @@ const ManifestName = "aljuna.mod"
 // LockName is the lockfile next to the manifest.
 const LockName = "aljuna.lock"
 
+// VendorDir is the directory at a module's root that `aljuna mod
+// vendor` copies the git dependencies into, each as PREFIX@COMMIT, and
+// VendorName the list of them there. A module that has the list is
+// built from that directory and not from the module cache.
+const (
+	VendorDir  = "vendor"
+	VendorName = "aljuna.vendor"
+)
+
+// VendoredDir is where a module's vendor directory keeps a dependency.
+func VendoredDir(root, prefix, commit string) string {
+	return filepath.Join(root, VendorDir, filepath.FromSlash(prefix)+"@"+commit)
+}
+
+// ReadVendor reads the list of vendored modules of the module at root:
+// `PREFIX COMMIT` a line, prefix to commit. It is nil without an error
+// when the module vendors nothing.
+func ReadVendor(root string) (map[string]string, error) {
+	path := filepath.Join(root, VendorDir, VendorName)
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer f.Close()
+	out := map[string]string{}
+	sc := bufio.NewScanner(f)
+	line := 0
+	for sc.Scan() {
+		line++
+		text := strings.TrimSpace(sc.Text())
+		if text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		f := strings.Fields(text)
+		if len(f) != 2 {
+			return nil, fmt.Errorf("%s:%d: expected `PREFIX COMMIT`; run aljuna mod vendor to write it again", path, line)
+		}
+		out[f[0]] = f[1]
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return out, nil
+}
+
 // FindModule walks up from dir looking for a manifest. It returns nil
 // without error when there is none: a lone package outside any module.
 // The result holds only the root's own requires; LoadModule resolves
@@ -109,6 +161,7 @@ func LoadModule(dir string) (*Module, error) {
 	}
 	m.Lock, m.LockErr = ReadLock(filepath.Join(m.Root, LockName))
 	m.Sum, m.SumErr = ReadSum(filepath.Join(m.Root, SumName))
+	m.Vendor, m.VendorErr = ReadVendor(m.Root)
 	err = m.Expand(func(prefix string, r *GitRequire, requester string) (string, error) {
 		return m.cachedDir(prefix, r, requester)
 	})
@@ -132,6 +185,25 @@ func (m *Module) cachedDir(prefix string, r *GitRequire, requester string) (stri
 	}
 	if m.Sum[SumKey(prefix, e.Commit)] == "" {
 		return "", fmt.Errorf("%s has no hash for %s at commit %s: run aljuna get", SumName, prefix, e.Commit)
+	}
+	// A module that vendors its dependencies is built from them alone:
+	// the cache is not a fallback, or a build would depend on which
+	// machine it runs on.
+	if m.VendorErr != nil {
+		return "", fmt.Errorf("%s requires %s from git, but %w", requester, prefix, m.VendorErr)
+	}
+	if m.Vendor != nil {
+		dir := VendoredDir(m.Root, prefix, e.Commit)
+		switch commit, ok := m.Vendor[prefix]; {
+		case !ok:
+			return "", fmt.Errorf("%s requires %s from git, and %s/%s does not list it: run aljuna mod vendor, or remove %s to build from the module cache", requester, prefix, VendorDir, VendorName, VendorDir)
+		case commit != e.Commit:
+			return "", fmt.Errorf("%s holds %s at commit %s, but %s pins %s: run aljuna mod vendor", VendorDir, prefix, commit, LockName, e.Commit)
+		}
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			return "", fmt.Errorf("%s lists %s at commit %s, but %s is not there: run aljuna mod vendor", VendorName, prefix, e.Commit, dir)
+		}
+		return dir, nil
 	}
 	dir := CacheDir(prefix, e.Commit)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {

@@ -231,7 +231,8 @@ aljuna cover -html=FILE -o OUT     write a page of the sources with what ran and
 aljuna fmt PATH...                 rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead,
                                    -d prints what would change as a diff, and - formats standard input to standard output
 aljuna get DIR                     fetch the git dependencies of the module above DIR and write aljuna.lock and aljuna.sum
-aljuna mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks aljuna.sum
+aljuna mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks aljuna.sum;
+                                   mod download fetches what aljuna.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
 aljuna doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 aljuna prof FILE                   print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
 aljuna lsp                         serve the Language Server Protocol on standard input and output
@@ -350,8 +351,14 @@ cache and writes `aljuna.lock`, which pins each to a commit, and
 `aljuna.sum`, which records the hash of each fetched tree as `go.sum`
 does; the compiler builds from the two and never fetches. `aljuna mod
 tidy` drops the requires nothing imports and brings both files up to
-date; `aljuna mod verify` hashes the cache again. `internal/checker/testdata/modules` holds a two-module
-example.
+date; `aljuna mod verify` hashes the dependencies again. `aljuna mod
+download` fetches what the lockfile pins and nothing else, for a
+machine that builds what was committed; `aljuna mod vendor` copies the
+dependencies under `vendor/`, from which the module is then built with
+neither cache nor network; `aljuna mod graph` prints which module
+requires which, and `aljuna mod why PKG` the chain of imports that
+leads to a package. `internal/checker/testdata/modules` holds a
+two-module example.
 
 The `aljuna` binary is self-contained: the standard library is embedded
 in it and unpacked once per version into `~/.cache/aljuna` (or

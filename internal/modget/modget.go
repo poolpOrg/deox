@@ -117,8 +117,16 @@ func Verify(dir string, out io.Writer) error {
 		prefixes = append(prefixes, p)
 	}
 	sort.Strings(prefixes)
-	bad := 0
+	// A module that vendors is built from vendor/: that is what is
+	// checked, and the cache need not hold anything.
+	bad, err := verifyVendor(m, out)
+	if err != nil {
+		return err
+	}
 	for _, prefix := range prefixes {
+		if m.Vendor != nil {
+			break
+		}
 		e := m.Lock[prefix]
 		cache := checker.CacheDir(prefix, e.Commit)
 		hash, err := checker.TreeHash(cache)
@@ -133,7 +141,11 @@ func Verify(dir string, out io.Writer) error {
 		fmt.Fprintf(out, "%s at %s: ok\n", prefix, e.Commit[:12])
 	}
 	if bad > 0 {
-		return fmt.Errorf("%d module(s) in the cache are not what %s records", bad, checker.SumName)
+		where := "the cache"
+		if m.Vendor != nil {
+			where = checker.VendorDir
+		}
+		return fmt.Errorf("%d module(s) in %s are not what %s records", bad, where, checker.SumName)
 	}
 	return nil
 }
@@ -228,6 +240,13 @@ func moduleImports(root string) ([]sourceImport, error) {
 			}
 			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" {
 				return filepath.SkipDir
+			}
+			// The vendored copies of the dependencies are not the
+			// module's own sources.
+			if name == checker.VendorDir && filepath.Dir(p) == root {
+				if st, err := os.Stat(filepath.Join(p, checker.VendorName)); err == nil && !st.IsDir() {
+					return filepath.SkipDir
+				}
 			}
 			if st, err := os.Stat(filepath.Join(p, checker.ManifestName)); err == nil && !st.IsDir() {
 				return filepath.SkipDir
