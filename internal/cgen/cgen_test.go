@@ -441,6 +441,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "short\nlong\nother\nshort\nnone\n",
 		},
 		{
+			file:    "ifletelse.aj",
+			wantOut: "made-3\nouter\nfirst made-1 outer-q-2\nsecond outer-p-0 made-2\nneither outer-p-0 outer-q-0\n4 108\nstatement-1\n",
+		},
+		{
 			file:    "patconst.aj",
 			wantOut: "halt jump op 9\ngreeted\njump x\nbound 5\n",
 		},
@@ -927,6 +931,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/orreturn.aj", must: true},
 		{file: "../checker/testdata/ok/itertemp.aj", must: true},
 		{file: "../checker/testdata/ok/iflettemp.aj", must: true},
+		{file: "../checker/testdata/ok/ifletelse.aj", must: true},
 		{file: "../checker/testdata/ok/patconst.aj", must: true},
 		{file: "../checker/testdata/ok/statics.aj", must: true},
 		{file: "../checker/testdata/ok/shortcircuit.aj", must: true},

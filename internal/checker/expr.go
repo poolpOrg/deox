@@ -2973,6 +2973,10 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 	m1 := c.fn.moved
 	t1 := c.fn.terminated
 	c.restore(saved)
+	// The names an if let binds exist in the then branch only: the else
+	// branch runs when the pattern did not match and nothing was bound.
+	c.checkEscape(thenOp, c.fn.scope)
+	c.popScope()
 	var elseOp *operand
 	if s.Else != nil {
 		switch el := s.Else.(type) {
@@ -2986,8 +2990,6 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 		}
 	}
 	c.mergeMoves(m1, t1)
-	c.checkEscape(thenOp, c.fn.scope)
-	c.popScope()
 	if thenOp.mode == invalid || elseOp == nil || elseOp.mode == invalid {
 		return c.invalidOp(s.At)
 	}

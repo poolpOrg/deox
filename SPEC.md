@@ -434,6 +434,12 @@ asked for with `own` before the subject, in `match`, `if let` and
 `while let` (SYNTAX.md §20): the variable is consumed whether or not
 the pattern matches, and what no binding takes is dropped there.
 
+What a pattern binds exists only where the pattern matched: the then
+branch of an `if let`, the body of a `while let`, the one arm of a
+`match`. The `else` branch of an `if let`, as a statement or as a value,
+and each later `else if`, runs with nothing bound, and a name the pattern
+used means there what it meant outside.
+
 #### What a borrow cannot do, listed once
 
 Be stored in a struct, global, or collection. Be sent on a channel. Be
