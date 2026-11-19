@@ -267,6 +267,13 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	} else if profile {
 		cflags = append(cflags, profileFlags...)
 	}
+	// A release build leaves out what the program does not reach: its
+	// objects are cut in sections and the link drops the unused ones.
+	var sectionFlags, gcFlags []string
+	if !debug {
+		sectionFlags, gcFlags = tc.target.SectionFlags(), tc.target.GCFlags()
+		cflags = append(cflags, sectionFlags...)
+	}
 	if cov != nil {
 		// Nothing reads the macro: it is in the flags, and so in every
 		// cache key below, to keep the objects and the executable of a
@@ -351,7 +358,8 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 		if debug {
 			irLevel = "-O0"
 		}
-		obj := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irLevel), "", ll)+".o")
+		irFlags := append([]string{irLevel}, sectionFlags...)
+		obj := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", ll)+".o")
 		if _, err := os.Stat(obj); err != nil {
 			src := filepath.Join(dir, "u.ll")
 			if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
@@ -359,7 +367,7 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 				os.Exit(1)
 			}
 			tmp := obj + fmt.Sprintf(".%d", os.Getpid())
-			args := append(append([]string{}, tc.ir...), irLevel, "-c", "-Wno-override-module", "-o", tmp, src)
+			args := append(append(append([]string{}, tc.ir...), irFlags...), "-c", "-Wno-override-module", "-o", tmp, src)
 			if err := tc.run("compile", "", args); err != nil {
 				keep := filepath.Join(os.TempDir(), "aljuna-last-build.ll")
 				os.WriteFile(keep, []byte(ll), 0o644)
@@ -397,6 +405,7 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	// from a library only what it has already seen a need for.
 	args = append(args, "-lm")
 	args = append(args, tc.target.LDFlags()...)
+	args = append(args, gcFlags...)
 	if err := tc.run("link", "", args); err != nil {
 		fmt.Fprintln(os.Stderr, "linking failed")
 		os.Exit(1)

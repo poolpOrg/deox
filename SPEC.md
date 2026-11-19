@@ -2372,6 +2372,16 @@ across the build. Platform differences live in the platform-suffixed files
 that already hold the platform-specific declarations. No build script for
 the common case; a build script is a later tool for the uncommon one.
 
+A program holds what it reaches. A release build compiles every
+function and every package-level table into a section of its own and
+the link leaves out those nothing refers to, so importing a package for
+one function does not bring the tables of the others: `unicode` for
+`is_letter` adds a few kilobytes to a program, not the 180 its tables
+take. A `-g` build links everything, since the debugger reads a
+description of the program that the program itself never refers to.
+On Windows nothing is left out: the format's unwind tables refer to
+every function.
+
 ### 8.7 Separate compilation
 
 A package is compiled once per build, keyed by a hash of its sources, the

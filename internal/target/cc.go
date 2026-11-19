@@ -45,6 +45,40 @@ func (t Target) LDFlags() []string {
 	return nil
 }
 
+// SectionFlags make the compiler put every function and every table in
+// a section of its own, so that the linker can leave out what nothing
+// reaches (GCFlags): a package-level table the program never reads, a
+// function of the runtime it never calls. Mach-O needs none: its
+// linker strips by symbol. Windows gets none either, see GCFlags.
+func (t Target) SectionFlags() []string {
+	switch t.Resolve().OS {
+	case "darwin", "windows":
+		return nil
+	}
+	return []string{"-ffunction-sections", "-fdata-sections"}
+}
+
+// GCFlags make the linker leave out the sections nothing reaches from
+// the entry point. What a constructor registers (a coverage unit) is
+// reached through the constructor, which every linker keeps. A section
+// that nothing refers to and a tool reads from the file, as the debug
+// description is, would go: a debug build is linked without these.
+//
+// Not for Windows: mingw's linker accepts --gc-sections and drops next
+// to nothing, since the unwind tables (.pdata) refer to every function
+// and so keep them all, while -fdata-sections moves what was .bss into
+// the file. Measured with binutils 2.41, a hello that imports unicode
+// lost 1% of its code and its stripped file grew by 8%.
+func (t Target) GCFlags() []string {
+	switch t.Resolve().OS {
+	case "darwin":
+		return []string{"-Wl,-dead_strip"}
+	case "windows":
+		return nil
+	}
+	return []string{"-Wl,--gc-sections"}
+}
+
 // HostCC is the C compiler of this machine when nothing names one: cc,
 // which every Unix has under that name, and on Windows gcc or, failing
 // that, clang, as mingw-w64 distributions install them. has reports

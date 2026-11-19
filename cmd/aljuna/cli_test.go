@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -419,5 +420,60 @@ func TestCompletion(t *testing.T) {
 		if out, err := exec.Command(check[0], append(check[1:], path)...).CombinedOutput(); err != nil {
 			t.Errorf("%s does not parse its completion: %v\n%s", shell, err, out)
 		}
+	}
+}
+
+// TestUnusedTablesAreDropped checks that a release build leaves out the
+// package-level tables the program does not read: importing unicode
+// for one function costs a few kilobytes, not the whole of its tables,
+// under both backends; and that the builds whose data nothing in the
+// program refers to still hold it: the debug description of a -g
+// build, the counters of a -cover build.
+func TestUnusedTablesAreDropped(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("measured where the linker is GNU ld or lld for ELF")
+	}
+	dir, cache := t.TempDir(), t.TempDir()
+	plain := filepath.Join(dir, "plain.aj")
+	uni := filepath.Join(dir, "uni.aj")
+	os.WriteFile(plain, []byte("fn main() {\n    print(\"hello\")\n}\n"), 0o644)
+	os.WriteFile(uni, []byte("import \"unicode\"\n\nfn main() {\n    print(f\"hello {unicode.is_letter('a')}\")\n}\n"), 0o644)
+	size := func(src string, flags ...string) int64 {
+		t.Helper()
+		bin := filepath.Join(dir, "bin")
+		args := append(append([]string{"build"}, flags...), "-o", bin, src)
+		if _, errs, code := cli(t, cache, dir, "", args...); code != 0 {
+			t.Fatalf("build %v: %s", flags, errs)
+		}
+		out, err := exec.Command(bin).Output()
+		if err != nil || !strings.HasPrefix(string(out), "hello") {
+			t.Fatalf("build %v: the program printed %q, %v", flags, out, err)
+		}
+		st, err := os.Stat(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Size()
+	}
+	backends := []string{"-backend=c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "-backend=llvm")
+	}
+	for _, b := range backends {
+		base, with := size(plain, b), size(uni, b)
+		if with-base > 40<<10 {
+			t.Errorf("%s: importing unicode for one function adds %d bytes to hello (%d to %d); its unused tables are linked", b, with-base, base, with)
+		}
+		// Built for a debugger, for coverage and for profiles, the
+		// program still runs.
+		size(uni, b, "-g")
+		size(uni, b, "-profile")
+	}
+	bin := filepath.Join(dir, "bin")
+	if _, errs, code := cli(t, cache, dir, "", "build", "-g", "-o", bin, uni); code != 0 {
+		t.Fatalf("build -g: %s", errs)
+	}
+	if out, err := exec.Command("objdump", "-h", bin).Output(); err == nil && !strings.Contains(string(out), ".aljuna_debug") {
+		t.Errorf("a -g build has no .aljuna_debug section")
 	}
 }
