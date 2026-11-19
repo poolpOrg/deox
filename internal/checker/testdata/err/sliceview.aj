@@ -146,7 +146,7 @@ fn spawned() {
     let xs = ints(4)
     let s = xs[..]
     let done = chan int(1)
-    spawn fn() { done <- s[0] }()  // ERROR "closure captures s, which is a borrow"
+    spawn fn() { done <- s[0] }  // ERROR "closure captures s, which is a borrow"
 }
 
 fn from_closure() {

@@ -556,7 +556,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 		add(p, fmt.Sprintf("a%d", i))
 	}
 	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(cArgs, ", "))
-	if inst.fn.Extern != "" {
+	if inst.fn != nil && inst.fn.Extern != "" {
 		// A C function runs on the thread's stack, through the wrapper
 		// of its pointer type (SPEC §6.1).
 		es := *sig

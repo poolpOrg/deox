@@ -1039,6 +1039,9 @@ func (c *Checker) spawnStmt(s *ast.SpawnStmt) {
 	c.escaping = true
 	op := c.expr(s.Call, nil)
 	c.spawning = false
+	if call, ok := s.Call.(*ast.CallExpr); ok && op.mode != invalid {
+		c.checkSpawnCall(s, call)
+	}
 	if fl, ok := s.Call.(*ast.FuncLit); ok {
 		if sig, ok := op.typ.(*types.Signature); ok && len(sig.Params) != 0 {
 			c.errorf(fl.At, "a spawned closure takes no parameters")

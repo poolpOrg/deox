@@ -334,7 +334,15 @@ the variable itself: an assignment to it inside the closure is seen
 outside, where a closure that captured by move writes its own copy. The one exception is a
 spawned closure, which runs exactly once and may consume what it captured.
 `spawn f(args)` likewise passes every non-trivial argument by own: the task
-may outlive the caller's frame, so it cannot borrow from it.
+may outlive the caller's frame, so it cannot borrow from it. The callee
+is a named function, a method that takes its receiver by own (or whose
+receiver is trivial to copy), or a function value that is shareable: a
+named function held in a variable, a closure without captures, a type
+parameter bound `fn(...) + shareable`. The value and the arguments are
+evaluated where the spawn is written. A method reached through an
+interface, a type parameter or a handle, a built-in method and a
+function value that may carry an environment are refused: write
+`spawn fn() { ... }`, which says what the task captures.
 
 A closure value owns its environment: it is not trivially copyable and not
 shareable. One that cannot outlive the call it is passed to keeps its

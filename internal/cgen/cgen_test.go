@@ -163,6 +163,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1\n2\n23\n9\n1\n2\n3\n9\n1\n7\n7\n7\n",
 		},
 		{
+			file:    "spawnvalue.aj",
+			wantOut: "8\n20\n21\n60\n55\n61\n72\n",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1097,6 +1101,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
+		{file: "../checker/testdata/ok/spawnvalue.aj", must: true},
 		{file: "../checker/testdata/ok/inoutslice.aj", must: true},
 		{file: "../checker/testdata/ok/arrayloop.aj", must: true},
 		{file: "../checker/testdata/ok/trivarg.aj", must: true},

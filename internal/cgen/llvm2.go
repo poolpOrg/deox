@@ -921,7 +921,13 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 		}
 		return "ptr " + v.v
 	}
-	v := l.coerce(l.expr(e, pt), pt)
+	v := l.expr(e, pt)
+	if p.Mode == ast.Own && !isTrivial(pt) {
+		// A handle is a scalar that is owned all the same: the callee
+		// takes it, and the statement must not drop it as well.
+		v = l.consume(v, e)
+	}
+	v = l.coerce(v, pt)
 	_, irT := l.bridgeScalar(pt)
 	return irT + " " + l.widen(v, irT)
 }
@@ -1351,7 +1357,8 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 		l.emitClosureBody(irBody, nil, call, caps, lo, true, false, nil)
 	case *ast.CallExpr:
 		info := l.g.info.Calls[call]
-		if info == nil || (info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0 {
+		byValue := info != nil && info.Kind == checker.CallValue
+		if info == nil || !byValue && ((info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0) {
 			l.errorf("%s: the llvm backend cannot spawn this call yet", s.At)
 			return
 		}
@@ -1360,7 +1367,14 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 		var inst *fnInst
 		var exprs []ast.Expr
 		var typs []types.Type
-		if info.Kind == checker.CallMethod && info.Recv != nil {
+		if byValue {
+			// A function value: it goes first, as bits, and the task
+			// calls through it in C (fnValueCaller).
+			sig := types.Subst(info.Sig, l.g.currentBinds()).(*types.Signature)
+			inst = l.g.fnValueCaller(sig)
+			exprs = append(exprs, call.Fun)
+			typs = append(typs, sig)
+		} else if info.Kind == checker.CallMethod && info.Recv != nil {
 			inst = l.g.methodInstance(l.typeOf(info.Recv), info.Fn.Name(), info.Fn, info.Binds)
 			recv := inst.sig.Recv
 			if recv.Mode != ast.Own && !isTrivial(recv.Type) {
@@ -1373,6 +1387,13 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 			inst = l.g.instance(info.Fn, info.Binds)
 		}
 		for i, p := range inst.sig.Params {
+			if byValue {
+				if i > 0 {
+					exprs = append(exprs, info.Args[i-1])
+					typs = append(typs, l.g.subst(p.Type))
+				}
+				continue
+			}
 			if p.Mode != ast.Own && !isTrivial(p.Type) {
 				l.errorf("%s: spawning a call with borrowed arguments", s.At)
 				return
@@ -1437,6 +1458,13 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	if sig.Extern != "" {
 		return l.callExtern(x, ci, fv, sig)
+	}
+	if ci.Sig != nil {
+		// The signature the checker called through, as the C backend
+		// reads it: its parameter modes say which arguments move.
+		if cs, ok := types.Subst(ci.Sig, l.g.currentBinds()).(*types.Signature); ok && len(cs.Params) == len(sig.Params) {
+			sig = cs
+		}
 	}
 	key := "callv:" + l.g.typeKey(sig)
 	name, ok := l.bridges[key]
@@ -1529,7 +1557,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 	all = append(all, sig.Params...)
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
-	if l.g.llEligible(fn) {
+	if fn != nil && l.g.llEligible(fn) {
 		var args []string
 		for i, p := range all {
 			pt := l.g.subst(p.Type)

@@ -1407,6 +1407,22 @@ func (g *Gen) genSpawn(s *ast.SpawnStmt) {
 		// spawn f(a, b) or spawn x.m(a, b): evaluate the receiver and
 		// the arguments now, call in the task.
 		info := g.info.Calls[call]
+		if info != nil && info.Kind == checker.CallValue {
+			// spawn f(a, b) with f a function value: the value and
+			// the arguments are evaluated now, and the task calls
+			// through the value. The checker has seen that the value
+			// is shareable, so it has no environment to own.
+			sig := types.Subst(info.Sig, g.currentBinds()).(*types.Signature)
+			inst := g.fnValueCaller(sig)
+			vals := []string{g.genExpr(call.Fun, false)}
+			typs := []types.Type{sig}
+			for i, p := range sig.Params {
+				vals = append(vals, g.coerce(g.genExpr(info.Args[i], true), g.typeOf(info.Args[i]), p.Type))
+				typs = append(typs, p.Type)
+			}
+			g.emitThunkCall(inst, vals, typs)
+			return
+		}
 		if info == nil || (info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0 {
 			g.unsupported("spawning this call")
 			return
@@ -1513,6 +1529,36 @@ func (g *Gen) emitThunk(captures []*types.Var, body func(), _ bool, lit *ast.Fun
 	g.fn = outer
 	fmt.Fprintf(&g.protos, "static void %s(void *p);\n", thunk)
 	g.funcs.WriteString(g.assemble("static void "+thunk+"(void *p)", fs, thunk))
+}
+
+// fnValueCaller returns a C function that calls a function value of
+// type sig with the arguments that follow it: what a task spawned on
+// `f(a, b)` runs, for both backends. The value is taken as bits and
+// not dropped: a function value that crosses tasks owns nothing.
+func (g *Gen) fnValueCaller(sig *types.Signature) *fnInst {
+	hsig := &types.Signature{Result: sig.Result}
+	hsig.Params = append(hsig.Params, &types.Param{Name: "f", Type: sig, Mode: ast.Own})
+	hsig.Params = append(hsig.Params, sig.Params...)
+	key := "callfn:" + g.typeKey(sig)
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("ajh_callfn_" + g.mangle(sig))
+		g.helpers[key] = name
+		params := []string{g.cType(sig) + " p_f"}
+		args := []string{"p_f.env"}
+		for i, p := range sig.Params {
+			params = append(params, fmt.Sprintf("%s p_%d", g.paramCType(p), i))
+			args = append(args, fmt.Sprintf("p_%d", i))
+		}
+		ret := ""
+		if sig.Result != nil {
+			ret = "return "
+		}
+		header := fmt.Sprintf("static %s %s(%s)", g.resultCType(sig), name, strings.Join(params, ", "))
+		fmt.Fprintf(&g.protos, "%s;\n", header)
+		fmt.Fprintf(&g.funcs, "%s {\n\t%sp_f.fn(%s);\n}\n\n", header, ret, strings.Join(args, ", "))
+	}
+	return &fnInst{name: name, sig: hsig}
 }
 
 // emitThunkCall builds a task that calls inst with evaluated arguments.
