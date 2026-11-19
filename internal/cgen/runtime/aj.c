@@ -189,9 +189,32 @@ char **aj_argv;
 static uint32_t aj_rand_state = 0x9e3779b9u;
 static pthread_mutex_t aj_print_mu = PTHREAD_MUTEX_INITIALIZER;
 
+uint64_t aj_hash_k0, aj_hash_k1;
+uint64_t aj_hash_a0, aj_hash_a1, aj_hash_b0, aj_hash_b1;
+
+aj_u64 aj_rt_entropy(void);
+aj_u64 aj_rt_splitmix(aj_u64 *state);
+
+/* The keys of the tables' hashes (aj.h): six words of the system's
+ * entropy, different in every process, so that neither the slots a set
+ * of keys falls in nor the order a table is walked in can be known
+ * beforehand. ALJUNA_HASH_SEED, a number, fixes them: for a run that
+ * must be repeated exactly, and for the tests of the hashes themselves. */
+static void aj_hash_seed(void) {
+	uint64_t *keys[6] = { &aj_hash_k0, &aj_hash_k1, &aj_hash_a0, &aj_hash_a1, &aj_hash_b0, &aj_hash_b1 };
+	const char *env = getenv("ALJUNA_HASH_SEED");
+	if (env != NULL && *env != '\0') {
+		aj_u64 state = (aj_u64)strtoull(env, NULL, 0);
+		for (int i = 0; i < 6; i++) *keys[i] = aj_rt_splitmix(&state);
+		return;
+	}
+	for (int i = 0; i < 6; i++) *keys[i] = aj_rt_entropy();
+}
+
 void aj_init(int argc, char **argv) {
 	aj_argc = argc;
 	aj_argv = argv;
+	aj_hash_seed();
 	/* A write to a closed pipe or socket reports EPIPE instead of
 	 * ending the process. */
 	signal(SIGPIPE, SIG_IGN);

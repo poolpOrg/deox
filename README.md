@@ -273,4 +273,7 @@ tree instead, for work on the library. At run time `ALJUNA_WORKERS` sets the wor
 `ALJUNA_STACK` the stack size of a spawned task in bytes, rounded up to a
 power of two (256 KiB by default), and `ALJUNA_MAIN_STACK` that of the
 main task (8 MiB by default); `runtime.with_stack` runs a closure on a
-larger stack where a deep recursion needs one (SPEC §6.1).
+larger stack where a deep recursion needs one (SPEC §6.1). A Map and a
+Set hash under a key that is new in every process, so the order they
+are walked in changes from run to run; `ALJUNA_HASH_SEED` fixes the
+key when a run has to be repeated exactly (SPEC §8.2).

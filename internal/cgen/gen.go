@@ -2006,26 +2006,81 @@ func (g *Gen) hashFn(t types.Type) string {
 	ct := g.cType(t)
 	fmt.Fprintf(&g.protos, "static uint64_t %s(%s const *v);\n", name, ct)
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "static uint64_t %s(%s const *v) {\n\tuint64_t h = 1469598103934665603ULL;\n", name, ct)
-	g.hashBody(&sb, t, "(*v)")
-	sb.WriteString("\treturn h;\n}\n\n")
+	// The keyed hashes of the runtime (aj.h). A key that is one word
+	// or one string takes the short way; any other is fed to the
+	// hasher h as words.
+	fmt.Fprintf(&sb, "static uint64_t %s(%s const *v) {\n", name, ct)
+	switch hashShape(t) {
+	case hashWord:
+		sb.WriteString("\treturn aj_hash_u64((uint64_t)(*v));\n}\n\n")
+	case hashFloat:
+		sb.WriteString("\tdouble f_ = (double)(*v); uint64_t b_; memcpy(&b_, &f_, 8);\n\treturn aj_hash_u64(b_);\n}\n\n")
+	case hashString:
+		sb.WriteString("\treturn aj_hash_str(aj_str_data(*v), (*v).len);\n}\n\n")
+	default:
+		sb.WriteString("\taj_hasher h;\n\taj_hash_init(&h);\n")
+		g.hashBody(&sb, t, "(*v)")
+		sb.WriteString("\treturn aj_hash_finish(&h);\n}\n\n")
+	}
 	g.funcs.WriteString(sb.String())
 	return name
 }
 
-// hashBody mixes the lvalue path into h (FNV-1a over the value's bytes,
-// field by field).
+// The shapes of key that have a hash of their own.
+const (
+	hashWords  = iota // anything else: a sequence of words
+	hashWord          // an integer of 64 bits or fewer, a bool, a rune, a raw pointer
+	hashFloat         // a float, hashed by its bits as a double
+	hashString        // a string or bytes
+)
+
+// hashShape classifies a key type, looking through a named type over
+// a basic one (`type Port = u16`) that has no hash method of its own.
+func hashShape(t types.Type) int {
+	switch x := t.(type) {
+	case *types.Basic:
+		switch {
+		case x.Kind == types.String || x.Kind == types.Bytes:
+			return hashString
+		case x.IsFloat():
+			return hashFloat
+		case x.Kind == types.I128 || x.Kind == types.U128:
+			return hashWords
+		}
+		return hashWord
+	case *types.Ptr:
+		return hashWord
+	case *types.Named:
+		if x.Method("hash") != nil {
+			return hashWords
+		}
+		if b, ok := x.Underlying().(*types.Basic); ok {
+			return hashShape(b)
+		}
+	}
+	return hashWords
+}
+
+// hashBody feeds the lvalue path to the hasher h, field by field, as
+// the words that say what the value is and nothing else's (aj.h): a
+// scalar is one word, a string its length and its bytes, an enum its
+// tag and then the payload of that variant.
 func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 	mix := func(expr string) {
-		fmt.Fprintf(sb, "\t{ uint64_t x_ = (uint64_t)(%s); for (int i_ = 0; i_ < 8; i_++) { h ^= (x_ >> (i_ * 8)) & 0xff; h *= 1099511628211ULL; } }\n", expr)
+		fmt.Fprintf(sb, "\taj_hash_word(&h, (uint64_t)(%s));\n", expr)
 	}
 	switch x := t.(type) {
 	case *types.Basic:
 		switch {
 		case x.Kind == types.String || x.Kind == types.Bytes:
-			fmt.Fprintf(sb, "\t{ const char *d_ = aj_str_data(%s); for (aj_size i_ = 0; i_ < %s.len; i_++) { h ^= (uint8_t)d_[i_]; h *= 1099511628211ULL; } }\n", path, path)
+			fmt.Fprintf(sb, "\taj_hash_bytes(&h, aj_str_data(%s), %s.len);\n", path, path)
 		case x.IsFloat():
-			fmt.Fprintf(sb, "\t{ double f_ = (double)%s; uint64_t b_; memcpy(&b_, &f_, 8); %s }\n", path, "h ^= b_; h *= 1099511628211ULL;")
+			fmt.Fprintf(sb, "\t{ double f_ = (double)%s; uint64_t b_; memcpy(&b_, &f_, 8); aj_hash_word(&h, b_); }\n", path)
+		case x.Kind == types.I128 || x.Kind == types.U128:
+			// Both halves: one word would make every pair of keys that
+			// differ above bit 63 collide.
+			mix(path)
+			mix(fmt.Sprintf("(unsigned __int128)%s >> 64", path))
 		default:
 			mix(path)
 		}

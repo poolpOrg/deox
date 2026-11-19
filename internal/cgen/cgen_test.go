@@ -258,7 +258,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "mapindex.aj",
-			wantOut: "2 2 7 2\nbob 2\n30 1 1 1 3\n105 7 2\n42 1\n2 yan\n2 via handle\ndrop first\nrenamed\ndrop third\ndrop fourth\ndrop unused\nfifth! sixth? 2\ndrop fifth!\ndrop sixth?\ncleared 0\nend of drops\ndrop last\nfalse\ntrue 2 1 1\n1000 3000 3\n0 false 0\n1\nfalse\ntrue 20\n10 1 151 202\nnone none\na e 2 99\nedcbaxy\n3 c\n0\n",
+			wantOut: "2 2 7 2\nbob 2\n30 1 1 1 3\n105 7 2\n42 1\n2 yan\n2 via handle\ndrop first\nrenamed\ndrop third\ndrop fourth\ndrop unused\nfifth! sixth? 2\ndrop sixth?\ndrop fifth!\ncleared 0\nend of drops\ndrop last\nfalse\ntrue 2 1 1\n1000 3000 3\n0 false 0\n1\nfalse\ntrue 20\n10 1 151 202\nnone none\na e 2 99\nedcbaxy\n3 c\n0\n",
 		},
 		{
 			file:      "mapmissing.aj",

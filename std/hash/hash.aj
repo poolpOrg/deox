@@ -2,6 +2,12 @@
 // Map can key on, and the two checksums of the compression formats,
 // CRC-32 and Adler-32. None of them is cryptographic.
 //
+// fnv64, crc32 and adler32 are the named algorithms and give the same
+// value everywhere. of is the hash the Map uses, which is keyed with
+// what the process drew from the system's entropy when it started: it
+// is for tables of one's own, in one run, and nothing to store or to
+// send.
+//
 //   hash.crc32("hello")
 //   hash.crc32_update(hash.crc32("hel"), "lo")     // the same value
 //   hash.fnv64(key)
@@ -21,8 +27,11 @@
 /// FNV-1a, 64 bits, over the bytes of s.
 @builtin pub fn fnv64(s: string) -> u64
 
-/// The hash a Map would use for x. Equal values hash equally; the
-/// value is stable within one build, not across builds.
+/// The hash a Map would use for x. Equal values hash equally, in one
+/// run of the program: the hash is keyed, and the key is new in every
+/// process, unless ALJUNA_HASH_SEED fixes it (SPEC §8.2). So the
+/// value differs from run to run, and cannot be found by someone who
+/// only chooses x.
 @builtin pub fn of[T: hashable](x: T) -> u64
 
 // The CRC-32 table for the reflected polynomial 0xEDB88320: entry n is

@@ -92,6 +92,8 @@ fn drops() {
     louds.upsert("x", Loud{ name: "unused" }, fn(l) { l.name = f"{l.name}!" })
     louds.upsert("y", Loud{ name: "sixth" }, fn(l) { l.name = f"{l.name}?" })
     print(f"{louds["x"].name} {louds["y"].name} {louds.len()}")
+    // One at a time: clear drops in the map's order, which is not fixed.
+    discard louds.remove("y")
     louds.clear()
     print(f"cleared {louds.len()}")
     louds["z"] = Loud{ name: "last" }

@@ -1166,7 +1166,21 @@ update, upsert, first, last, each and each_range in key order), strbuf,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's
-members); `regex` (compile, is_match, find, find_from, find_all,
+members). The order in which a Map or a Set is walked, by a for loop,
+`keys` or `values`, is unspecified and differs from one run of a
+program to the next, deliberately, as in Go: code that needs an order
+sorts the keys, or uses OrderedMap. The cause is that the tables' hash
+is keyed: its key is drawn from the system's entropy when the process
+starts, so that someone who chooses the keys of a table (the names in
+a JSON object, a request's headers, numbers in a file) cannot choose
+them to fall in one run of slots, which with an unkeyed hash made
+20 000 inserts cost 3 seconds where they cost 10 ms. A key of one
+word, an integer, a bool, a rune, is hashed by multiply-add-shift in
+128 bits, a strongly universal family; a string by SipHash-1-3; any
+other key, a tuple, a struct, an enum, by SipHash-1-3 over its
+scalars and length-prefixed strings in turn. `ALJUNA_HASH_SEED=n`
+fixes the key, for a run that must repeat exactly; a test that passes
+only with it set is wrong. `regex` (compile, is_match, find, find_from, find_all,
 replace, replace_with and split over a Pike VM with capture groups;
 nesting is limited to max_nesting and matching does not recurse, so
 no pattern overflows the stack);
@@ -1230,7 +1244,8 @@ goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup);
 `random` (a seeded generator and entropy: integers, floats, gaussian,
 bytes, uuid, shuffle and pick; not for secrets); `rand` (bytes and
 unbiased numbers from the operating system's generator, for secrets);
-`hash` (FNV-1a, the hash of any Map key, CRC-32 and Adler-32, and the
+`hash` (FNV-1a as it is defined, the keyed hash of any Map key, which
+like the Map's differs between runs, CRC-32 and Adler-32, and the
 `Hash` interface of the cryptographic ones); `sha256`, `sha512`,
 `sha3`, `sha1` and `md5` (a one-shot sum, a streaming Hasher that is
 an io.Writer, hex digests); `hmac` (over any of them, with a streaming

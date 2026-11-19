@@ -763,6 +763,131 @@ aj_u64 aj_rt_splitmix(aj_u64 *state);
 /* n bytes from the operating system's cryptographic generator; ends the
  * program when it fails. */
 aj_string aj_rt_random_bytes(aj_size n);
+
+/* The hashes of Map and Set keys, and hash.of. All three are keyed, by
+ * words drawn once per process from the system's entropy or derived
+ * from ALJUNA_HASH_SEED. Whoever chooses the keys of a table (the names
+ * in a JSON object, the headers of a request, the numbers in a file)
+ * cannot aim them at one run of slots without the key: an unkeyed
+ * hash, or a seed XORed into FNV, has collisions that hold for every
+ * seed, and with linear probing they make n inserts cost n squared.
+ *
+ * A key that is one word (an integer, a bool, a rune, a float's bits, a
+ * pointer) is hashed by aj_hash_u64: multiply-add-shift in 128 bits,
+ * the high half of a * x + b for a and b of 128 secret bits each. That
+ * family is strongly universal (Dietzfelbinger 1996; Thorup, "High
+ * Speed Hashing for Integers and Strings", 3.5): for any two different
+ * x, over the choice of a and b, the two results are independent and
+ * uniform, in every bit. So no set of integers chosen beforehand,
+ * arithmetic progressions included, collides more than random pairs
+ * would, and a table probed linearly costs at worst the square root
+ * of its size per insertion in expectation, where it cost its size.
+ * It is two multiplications, where SipHash is five rounds: the hashmap
+ * benchmark is why (bench/RESULTS.md).
+ *
+ * A string is hashed by aj_hash_str: SipHash-1-3 of its bytes
+ * (Aumasson and Bernstein's SipHash with one compression round and
+ * three finalisation rounds, as Rust's and Python's tables use).
+ *
+ * Any other key is hashed as a sequence of 64-bit words that says what
+ * it is without ambiguity: a scalar or a tag is one word, a string is
+ * its length and then its bytes in words, the last padded with zeros.
+ * Two different keys of one type never give the same words, nor one a
+ * prefix of the other's. The words, little-endian, are a message;
+ * aj_hash_finish adds SipHash's own last block, the length of the
+ * message, so the result is SipHash-1-3 of that message. */
+extern uint64_t aj_hash_k0, aj_hash_k1;
+extern uint64_t aj_hash_a0, aj_hash_a1, aj_hash_b0, aj_hash_b1;
+
+static inline uint64_t aj_hash_u64(uint64_t x) {
+	/* (a1 * 2^64 + a0) * x + b, modulo 2^128, shifted down by 64. */
+	unsigned __int128 lo = (unsigned __int128)aj_hash_a0 * x + (((unsigned __int128)aj_hash_b1 << 64) | aj_hash_b0);
+	return (uint64_t)(lo >> 64) + aj_hash_a1 * x;
+}
+
+typedef struct aj_hasher {
+	uint64_t v0, v1, v2, v3;
+	uint64_t words;
+} aj_hasher;
+
+#define AJ_ROTL64(x, b) (((x) << (b)) | ((x) >> (64 - (b))))
+#define AJ_SIPROUND(h)                                                         \
+	do {                                                                       \
+		(h)->v0 += (h)->v1; (h)->v1 = AJ_ROTL64((h)->v1, 13); (h)->v1 ^= (h)->v0; (h)->v0 = AJ_ROTL64((h)->v0, 32); \
+		(h)->v2 += (h)->v3; (h)->v3 = AJ_ROTL64((h)->v3, 16); (h)->v3 ^= (h)->v2;                                   \
+		(h)->v0 += (h)->v3; (h)->v3 = AJ_ROTL64((h)->v3, 21); (h)->v3 ^= (h)->v0;                                   \
+		(h)->v2 += (h)->v1; (h)->v1 = AJ_ROTL64((h)->v1, 17); (h)->v1 ^= (h)->v2; (h)->v2 = AJ_ROTL64((h)->v2, 32); \
+	} while (0)
+
+static inline void aj_hash_init(aj_hasher *h) {
+	h->v0 = aj_hash_k0 ^ 0x736f6d6570736575ULL;
+	h->v1 = aj_hash_k1 ^ 0x646f72616e646f6dULL;
+	h->v2 = aj_hash_k0 ^ 0x6c7967656e657261ULL;
+	h->v3 = aj_hash_k1 ^ 0x7465646279746573ULL;
+	h->words = 0;
+}
+
+static inline void aj_hash_word(aj_hasher *h, uint64_t m) {
+	h->v3 ^= m;
+	AJ_SIPROUND(h);
+	h->v0 ^= m;
+	h->words++;
+}
+
+static inline void aj_hash_bytes(aj_hasher *h, const char *p, aj_size len) {
+	aj_hash_word(h, (uint64_t)len);
+	aj_size i = 0;
+	for (; i + 8 <= len; i += 8) {
+		uint64_t m;
+		memcpy(&m, p + i, 8);
+		aj_hash_word(h, m);
+	}
+	if (i < len) {
+		uint64_t m = 0;
+		memcpy(&m, p + i, len - i);
+		aj_hash_word(h, m);
+	}
+}
+
+static inline uint64_t aj_hash_finish(aj_hasher *h);
+
+/* SipHash-1-3 of len bytes: the words of the message, then a last word
+ * of what is left with the length in its top byte. */
+static inline uint64_t aj_hash_str(const char *p, aj_size len) {
+	aj_hasher h;
+	aj_hash_init(&h);
+	aj_size i = 0;
+	for (; i + 8 <= len; i += 8) {
+		uint64_t m;
+		memcpy(&m, p + i, 8);
+		aj_hash_word(&h, m);
+	}
+	uint64_t b = 0;
+	memcpy(&b, p + i, len - i);
+	b |= (uint64_t)len << 56;
+	h.v3 ^= b;
+	AJ_SIPROUND(&h);
+	h.v0 ^= b;
+	h.v2 ^= 0xff;
+	AJ_SIPROUND(&h);
+	AJ_SIPROUND(&h);
+	AJ_SIPROUND(&h);
+	return h.v0 ^ h.v1 ^ h.v2 ^ h.v3;
+}
+
+static inline uint64_t aj_hash_finish(aj_hasher *h) {
+	/* The message is words * 8 bytes long, and SipHash ends with its
+	 * length modulo 256 in the top byte of a last word. */
+	uint64_t b = (h->words * 8) << 56;
+	h->v3 ^= b;
+	AJ_SIPROUND(h);
+	h->v0 ^= b;
+	h->v2 ^= 0xff;
+	AJ_SIPROUND(h);
+	AJ_SIPROUND(h);
+	AJ_SIPROUND(h);
+	return h->v0 ^ h->v1 ^ h->v2 ^ h->v3;
+}
 bool aj_rt_parse_int_base(aj_string s, aj_int base, aj_int *out);
 bool aj_rt_parse_float(aj_string s, aj_f64 *out);
 int aj_rt_stat(aj_string path, bool follow, aj_size *size, bool *is_dir, bool *is_file, bool *is_link, aj_int *mtime, aj_int *mode);

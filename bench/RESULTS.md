@@ -13,6 +13,53 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-19, a keyed hash for Map and Set
+
+The tables hashed with FNV-1a and no key, byte by byte, integers
+included, and probe linearly: keys chosen to share their low hash bits
+made n inserts cost n squared, 20 000 names in a JSON object taking
+3.2 s to parse. The hash is keyed now, per process (SPEC §8.2). Three
+ways to do it were measured on `bench/hashmap` (2 000 000 integer
+keys inserted, found and missed, then 250 000 short strings), same
+4-core x86-64 Linux VM as below: wall time in ms, best of 7, and
+instructions under cachegrind with one worker for 200 000 keys.
+
+| hash | C backend, ms | LLVM backend, ms | instructions, C | LLVM |
+|---|---:|---:|---:|---:|
+| FNV-1a, no key (before) | 454.1 | 493.9 | 145 102 080 | 155 162 895 |
+| SipHash-1-3 for every key | 617.4 | 597.3 | 181 071 136 | 197 547 508 |
+| multiply-add-shift for one word, SipHash-1-3 for the rest (kept) | 296.8 | 349.2 | 94 759 692 | 104 238 096 |
+
+SipHash-1-3 for an integer is five rounds, about ninety instructions
+where FNV's eight multiplications were twenty-four: 25% more
+instructions and 36% more time over the whole benchmark. An integer,
+and any other key that is one word, is hashed instead by the high half
+of a·x + b in 128 bits, with a and b of 128 secret bits: two
+multiplications, and a strongly universal family, which is the
+property a table needs of it (the comment in `aj.h` has the argument
+and what it does not claim). That is 35% fewer instructions than the
+unkeyed hash had.
+
+Strings pay for the key. Three loops outside the suite, 500 000 keys
+inserted and each found four times, best of 3:
+
+| keys | before, ms | after, ms |
+|---|---:|---:|
+| `key-N`, ten bytes | 669 | 759 |
+| a 52-byte path and a number | 158 | 124 |
+| `(int, int)` | 166 | 149 |
+
+A long string gains, eight bytes a round against one byte a
+multiplication. A short one loses 13%, and not to the rounds: the
+loop's instruction count rises 5%, and the rest is that FNV sent
+`key-1`, `key-2`, ... to slots a regular stride apart, which a
+prefetcher follows, and a keyed hash sends them anywhere in a table
+larger than the cache, as it would any keys that are not consecutive.
+
+The flood itself, `json.parse` of 20 000 keys chosen to collide under
+the old hash against 20 000 that were not: 3053 ms and 13 ms before,
+10 ms and 11 ms after.
+
 ## 2026-11-19, the profiler
 
 The runtime gained a sampling CPU profiler, a heap profiler and a task

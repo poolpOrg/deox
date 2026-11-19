@@ -30,3 +30,20 @@ import "strings"
     let p = (1, "one")
     assert(of(p) == of((1, "one")), "tuples")
 }
+
+@test fn of_tells_keys_of_every_shape_apart() {
+    // Not one collision among a few thousand keys of each shape: with
+    // 64 bits a single one would be a broken hash, whatever the key.
+    var seen = Set[u64]()
+    for i in 0..2000 { seen.insert(of(i)) }
+    for i in 1..2001 { seen.insert(of(i << 32)) }
+    for i in 0..2000 { seen.insert(of(f"k{i}")) }
+    for i in 0..2000 { seen.insert(of((i, "x"))) }
+    for i in 0..2000 { seen.insert(of(("x", i))) }
+    assert(seen.len() == 10000, f"{seen.len()} different hashes of 10000 keys")
+    // A string is not confused with its halves: what separates two
+    // strings in a pair is hashed too.
+    assert(of(("ab", "c")) != of(("a", "bc")), "pairs of strings that join to the same text")
+    assert(of(("", "abc")) != of(("abc", "")), "an empty string on either side")
+    assert(of(u128(1) << 64) != of(u128(0)), "the high half of 128 bits counts")
+}

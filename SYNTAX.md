@@ -265,7 +265,7 @@ if cond { } else if other { } else { }
 
 for x in xs { }                        // borrows xs for the loop
 for i in 0..n { }                      // i: size when n is a size
-for (k, v) in m { }                   // a map's pairs, a set's members, borrowed
+for (k, v) in m { }                   // a map's pairs, a set's members, borrowed; the order is not fixed (SPEC §8.2)
 for (i, x) in enumerate(xs.into_iter()) { }
 while cond { }
 loop { break }
