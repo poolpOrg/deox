@@ -341,7 +341,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.recordType(op, op.typ)
 	}
 	t := c.assignTo(op, want, "let", op.pos)
-	if op.borrowed && op.tempRef {
+	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}
 	bp, isBind := s.Pattern.(*ast.BindPat)

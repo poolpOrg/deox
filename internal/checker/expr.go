@@ -3127,6 +3127,9 @@ func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *ope
 	// A borrow joined with a value made in the other branch lives only
 	// as long as that value does: to the end of the statement.
 	r.mixed = a.mixed || b.mixed || (r.borrowed && (ownsNew(a) || ownsNew(b)))
+	// What is reached inside such a value, a field, an element or a
+	// borrowed result, may lie in the temporary one branch made.
+	r.tempRef = r.tempRef || r.mixed || (r.borrowed && (a.tempRef || b.tempRef))
 	if r.mode == value && r.borrowed {
 		// The value borrows from whichever branch ran, so it holds the
 		// places of both: a mutation of either must be refused.

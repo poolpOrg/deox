@@ -457,6 +457,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "binary\n  l\n  r\n3\n  a\n  b\n  c\n-1\n  l\n  r\ntrue\n  l\n  m\n  r\n<l><m><r>\n  l\n  r\nfalse\n12\n42\n166\nfalse\ntrue\n127\ncall arguments\n  a\n  b\n  c\n123\n6881\n  c\n  a\n  b\n123\n  recv\n  arg\n10\nliterals\n  a\n  b\n  c\n123\n71 81 81\n  a\n  b\n  c\n123\n81 91 91\n  c\n  a\n  b\n123\n91 101 101\n101 111\ninterpolation\n  a\n  b\n  c\n1 2 3\n111 121 121\nindex\n  i\n  j\n15\n4\n7\n11\n  row\n  col\n3\nconditions\nthen\n  a\n  b\neq\n  else\n2\n  c1\n151 161\n  a\n  b\n12\nranges and slices\n  lo\n  hi\n0\n1\n  from\n  to\n2\nassignment\n  value\n  target\n5\n2 6\n332\n20\n684\n  cv\n  ct\n7\nor and short circuit\n  a\n  c\nfalse true\n  k\n  fallback\n-1\na change before a read, and reads that are copies\ntrue\nrefilled-2 refilled-1 1\ntrue\ntrue\nfalse\nnested\n  a\n  b\n  c\n  d\n  e\n  f\n3760\n",
 		},
 		{
+			file:    "mixedreach.aj",
+			wantOut: "made-3-0\nmade-4-0\n3 p5 made-3-1 made-2-1\nmade-2-0\nmade-2-0\n2 p2 made-2-1 made-2-0\n",
+		},
+		{
 			file:    "ifletelse.aj",
 			wantOut: "made-3\nouter\nfirst made-1 outer-q-2\nsecond outer-p-0 made-2\nneither outer-p-0 outer-q-0\n4 108\nstatement-1\n",
 		},
@@ -948,6 +952,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/itertemp.aj", must: true},
 		{file: "../checker/testdata/ok/iflettemp.aj", must: true},
 		{file: "../checker/testdata/ok/ifletelse.aj", must: true},
+		{file: "../checker/testdata/ok/mixedreach.aj", must: true},
 		{file: "../checker/testdata/ok/evalorder.aj", must: true},
 		{file: "../checker/testdata/ok/sliceview.aj", must: true},
 		{file: "../checker/testdata/ok/handleborrow.aj", must: true},

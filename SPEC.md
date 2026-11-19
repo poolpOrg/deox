@@ -79,6 +79,10 @@ A borrow of `b.members` and a mutation of `b.slow` are of different
 values and do not conflict; §2.9 gives the exact rule.
 
 A borrow of a temporary lives until the end of the enclosing statement.
+So does a borrow that may be one: the value of `if c { xs } else {
+make() }` borrows `xs` on one path and a temporary on the other, and
+neither it nor anything reached inside it, a field, an element, a slice
+or a borrowed result, can be bound to a name.
 
 A **slice** `[]T` is a borrow that has a type: a pointer and a length
 into storage that a list, an array or another slice owns. It copies
