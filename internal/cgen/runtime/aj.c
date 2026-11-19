@@ -2185,8 +2185,9 @@ int aj_rt_open(aj_string path, int *fd_out) {
 	memcpy(cpath, aj_str_data(path), path.len);
 	cpath[path.len] = 0;
 	int fd = open(cpath, O_RDONLY | O_CLOEXEC);
+	int e = errno;
 	free(cpath);
-	if (fd < 0) return errno;
+	if (fd < 0) return e;
 	*fd_out = fd;
 	return 0;
 }
@@ -3096,8 +3097,9 @@ static char *aj_cstr(aj_string s) {
 int aj_rt_append(aj_string path, int *fd_out) {
 	char *c = aj_cstr(path);
 	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	int e = errno;
 	free(c);
-	if (fd < 0) return errno;
+	if (fd < 0) return e;
 	*fd_out = fd;
 	return 0;
 }
@@ -3151,8 +3153,9 @@ static int aj_name_cmp(const void *a, const void *b) {
 int aj_rt_list_dir(aj_string path, aj_list_raw *out) {
 	char *c = aj_cstr(path);
 	DIR *d = opendir(c);
+	int oe = errno;
 	free(c);
-	if (d == NULL) return errno;
+	if (d == NULL) return oe;
 	aj_string *items = NULL;
 	aj_size len = 0, cap = 0;
 	for (;;) {
@@ -3199,8 +3202,9 @@ int aj_rt_mkdir(aj_string path) {
 int aj_rt_chmod(aj_string path, aj_int mode) {
 	char *c = aj_cstr(path);
 	int rc = chmod(c, (mode_t)(mode & 07777));
+	int e = errno;
 	free(c);
-	return rc == 0 ? 0 : errno;
+	return rc == 0 ? 0 : e;
 }
 
 /* Sets the modification time and leaves the access time alone. A final
@@ -3308,23 +3312,26 @@ int aj_rt_truncate(aj_string path, aj_size size) {
 int aj_rt_rmdir(aj_string path) {
 	char *c = aj_cstr(path);
 	int r = rmdir(c);
+	int e = errno;
 	free(c);
-	return r != 0 ? errno : 0;
+	return r != 0 ? e : 0;
 }
 
 int aj_rt_rename(aj_string from, aj_string to) {
 	char *a = aj_cstr(from), *b = aj_cstr(to);
 	int r = rename(a, b);
+	int e = errno;
 	free(a);
 	free(b);
-	return r != 0 ? errno : 0;
+	return r != 0 ? e : 0;
 }
 
 int aj_rt_chdir(aj_string path) {
 	char *c = aj_cstr(path);
 	int r = chdir(c);
+	int e = errno;
 	free(c);
-	return r != 0 ? errno : 0;
+	return r != 0 ? e : 0;
 }
 
 aj_string aj_rt_cwd(void) {
@@ -3667,8 +3674,9 @@ void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag) {
 int aj_rt_create(aj_string path, int *fd_out) {
 	char *c = aj_cstr(path);
 	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int e = errno;
 	free(c);
-	if (fd < 0) return errno;
+	if (fd < 0) return e;
 	*fd_out = fd;
 	return 0;
 }
@@ -3691,8 +3699,9 @@ int aj_rt_write_all(int fd, aj_string data) {
 int aj_rt_remove(aj_string path) {
 	char *c = aj_cstr(path);
 	int rc = unlink(c);
+	int e = errno;
 	free(c);
-	return rc == 0 ? 0 : errno;
+	return rc == 0 ? 0 : e;
 }
 
 bool aj_rt_getenv(aj_string name, aj_string *out) {
