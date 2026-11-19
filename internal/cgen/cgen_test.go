@@ -203,6 +203,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\n6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85\n157f8b4b104070014ab0b3b7aff364f794e010e92b1c976318e892f380b53406\na BLAKE3 key is 32 bytes, not 9\n4c5ac7cc954534135f1b9de80e710ef9d25ab2419d2a4d058166ea6c889d99ca\n5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b687952256303096de31d71d741034\nbc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085 true\ntrue 1099511627776 b451bdc051242a4feea131458ace7c872b50d63cbd1058143a536562615ac9defa0248f365106e94\n",
 		},
 		{
+			// What OpenSSL and libsodium compute for the same inputs,
+			// not what this library printed.
+			file:    "ciphers.aj",
+			wantOut: "10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4ed2826446079faa0914c2d705d98b02a2b5129cd1de164eb9cbd083e8a2503c4e\n8ad5a08b905f81cc815040274ab29471a833b637e3fd0da508dbb8e2fdd1a646\n5c6db1aaab065ff91a8bd9bda0411b50\na ChaCha20 nonce is 12 bytes, or 24 for XChaCha20, not 5\nd31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd0600691\nLadies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.\nanother header: the message is not authentic\na short key: the key is 5 bytes, which is not a key length of this cipher\nhalf a tag: 8 bytes is shorter than an authentication tag\nxchacha20: bd6d179d3e83d43b9576579493c0e939572a85ae5133fb9f0d3e608ea09f91b6c3ea\n8ea2b7ca516745bfeafc49904b496089\nde61a9e446e5a0aa340dc613255c1778af321e2ed14552e11acf3001291be7fdea4c4e3d343fcca1\nb0d0fa793e8db27dc089cdc994a3ac943d6c1e6b08bc5b8951bcea93d337aeee32150a660bbff9e38e7f6169e181672f\nLadies and Gentlemen of the class of '99\nthe padding of the decrypted data is wrong\naes-128-gcm: 2d2482c3e8a1012032a37adef10ddead8235b9ed8e88ee5da85927fcbbedbfe07db6\naes-192-gcm: 54878f531b051c88fe0b0e98063211901fb60347997738de461b5a7c8926e01a9503\naes-256-gcm: dd3e55c0a30059a659d3eebcebb29f5afcd1f40ffff61e463c42fc2b091448267c88\na flipped bit: the message is not authentic\nChaCha20-Poly1305: key 32, nonce 12, +16: f9752621d42c4cb1a0660c46af03ed21f35354ecc5 hello\nXChaCha20-Poly1305: key 32, nonce 24, +16: 713fc4cf54b437e24669007cb90b4cb95da7c49efc hello\nAES-256-GCM: key 32, nonce 12, +16: a6c6b8af1960746a18818e94907ec3c2dccb1e8543 hello\nAES-128-GCM: key 16, nonce 12, +16: 26c8e7dc8156b4a822ac83babab3d033f6494c4a4b hello\n",
+		},
+		{
 			file:    "exits.aj",
 			wantOut: "none\nlonger\n2 102 99\n42\n-1\n",
 		},
@@ -870,6 +876,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/exits.aj", must: true},
 		{file: "../checker/testdata/ok/hashes.aj", must: true},
 		{file: "../checker/testdata/ok/blake3.aj", must: true},
+		{file: "../checker/testdata/ok/ciphers.aj", must: true},
 		{file: "../checker/testdata/ok/handles.aj", must: true},
 		{file: "../checker/testdata/ok/fnvalues.aj", must: true},
 		{file: "../checker/testdata/ok/contexts.aj", must: true},
