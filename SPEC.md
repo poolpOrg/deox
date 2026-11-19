@@ -1437,7 +1437,11 @@ is not something a suffix or a condition can ask about; what differs by
 C library is the runtime's business, in C, where the preprocessor knows.
 
 A test is a `@test` function with no parameters that returns nothing or
-`Result[(), Error]`; it fails by panicking or by returning an error.
+a `Result[(), E]`; it fails by panicking or by returning an error. The
+error is printed whatever `E` is: a boxed `Error` or a type with
+`message()` by its message, one with `format()` by that, and an enum
+without either by its variant and payload, `ParseError.Bad(7, a stray
+comma)`.
 `aljuna test DIR` builds the test binary of the package in DIR and runs
 each test in a process of its own, so one test's panic cannot take the
 others down, and reports each with its output when it fails. The

@@ -103,10 +103,21 @@ func TestFailures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if res.Passed != 1 || res.Failed != 2 {
-		t.Errorf("want 1 passed, 2 failed; got %d, %d:\n%s", res.Passed, res.Failed, out.String())
+	if res.Passed != 2 || res.Failed != 8 {
+		t.Errorf("want 2 passed, 8 failed; got %d, %d:\n%s", res.Passed, res.Failed, out.String())
 	}
-	for _, want := range []string{"ok   passes", "FAIL panics", "panic: index out of range", "FAIL returns_error", "error: wrapped: the error value"} {
+	for _, want := range []string{
+		"ok   passes", "FAIL panics", "panic: index out of range", "FAIL returns_error", "error: wrapped: the error value",
+		// An error that is not boxed says what it is too: a variant by
+		// its name and payload, or through message() or format().
+		"FAIL returns_variant", "error: ParseError.Empty\n",
+		"FAIL returns_payload", "error: ParseError.Bad(7, a stray comma)",
+		"FAIL returns_nested", "error: ParseError.Inner(denied)",
+		"FAIL returns_message", "error: not found",
+		"FAIL returns_formattable", "error: line 12",
+		"FAIL returns_string", "error: plain text",
+		"ok   returns_ok",
+	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}

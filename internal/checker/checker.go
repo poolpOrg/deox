@@ -230,7 +230,7 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 }
 
 // collectTests gathers the entry package's @test functions: no
-// parameters, no receiver, and either no result or Result[(), Error];
+// parameters, no receiver, and either no result or a Result[(), E];
 // and its @bench functions: one int parameter, the iteration count,
 // and no result.
 func (c *Checker) collectTests(p *pkg) {
@@ -263,7 +263,7 @@ func (c *Checker) collectTests(p *pkg) {
 		if sig := fd.obj.Sig; sig != nil && sig.Result != nil {
 			rn, ok := sig.Result.(*types.Named)
 			if !ok || rn.Origin() != c.resultType || !types.Identical(rn.Args[0], types.Unit) {
-				c.errorf(d.At, "a @test function returns nothing or Result[(), Error], not %s", sig.Result)
+				c.errorf(d.At, "a @test function returns nothing or a Result[(), E], not %s", sig.Result)
 				continue
 			}
 		}

@@ -40,11 +40,12 @@ type Gen struct {
 	pkg         *types.Package // the unit's package under separate compilation; nil for one unit
 	bridge      bool           // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
-	callbacks   map[*fnInst]string // C-callable trampolines by target
-	plainThunks map[*fnInst]string // closure code of named functions used as values
-	lastThunk   string             // the C function of the closure genClosure built last
-	sortN       int                // sorts specialised at a call site
-	variadicN   int                // wrappers emitted by genVariadicCall
+	callbacks   map[*fnInst]string     // C-callable trampolines by target
+	plainThunks map[*fnInst]string     // closure code of named functions used as values
+	lastThunk   string                 // the C function of the closure genClosure built last
+	testErrs    map[*types.Func]string // per @test function: the C that formats the error it returned
+	sortN       int                    // sorts specialised at a call site
+	variadicN   int                    // wrappers emitted by genVariadicCall
 	info        *checker.Info
 	main        *types.Package
 
@@ -299,8 +300,14 @@ func generate(info *checker.Info, tests bool) (string, error) {
 		}
 	}
 	if tests {
+		g.testErrs = map[*types.Func]string{}
 		for _, t := range info.Tests {
 			g.instance(t, nil)
+			// What prints a returned error is generated here, while the
+			// methods it calls can still be queued.
+			if rn, ok := t.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType && len(rn.Args) == 2 {
+				g.testErrs[t] = g.testErrorText(rn.Args[1], "r.u.Err._0", "sb_")
+			}
 		}
 		for _, b := range info.Benches {
 			g.instance(b, nil)
@@ -392,11 +399,10 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 		}
 		rt := g.cType(t.Sig.Result)
 		fmt.Fprintf(out, "\t\t%s r = %s();\n\t\tif (r.tag == 1) {\n", rt, inst.name)
-		if rn, ok := t.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType {
-			if en, ok := rn.Args[1].(*types.Named); ok && en.Origin() == g.errorType {
-				out.WriteString("\t\t\taj_string m = r.u.Err._0.vt->message(r.u.Err._0.box);\n\t\t\tfflush(stdout);\n\t\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, aj_str_data(m));\n")
-			}
-		}
+		// The error, whatever its type: a test that fails says why.
+		out.WriteString("\t\t\taj_sb sb_ = aj_sb_new();\n")
+		out.WriteString(g.testErrs[t])
+		out.WriteString("\t\t\taj_string m = aj_sb_into_string(&sb_);\n\t\t\tfflush(stdout);\n\t\t\tfprintf(stderr, \"error: %.*s\\n\", (int)m.len, aj_str_data(m));\n")
 		out.WriteString("\t\t\taj_exit_code = 1;\n\t\t}\n\t\treturn;\n\t}\n")
 	}
 	out.WriteString("\tfprintf(stderr, \"no such test: %s\\n\", name);\n\taj_exit_code = 2;\n}\n")
@@ -424,6 +430,93 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\tif (aj_argc == 3 && strcmp(aj_argv[1], \"--bench\") == 0) {\n\t\taj_run_bench(aj_argv[2]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME | --list-benches | --bench NAME\\n\", aj_argv[0]);\n\taj_exit_code = 2;\n}\n")
 	out.WriteString("\nint main(int argc, char **argv) {\n\taj_init(argc, argv);\n\taj_run(aj_main_task, NULL);\n}\n")
+}
+
+// testErrorText returns the C statements that append to the aj_sb named
+// sb what a failed test's error says: val is the error, of type t.
+func (g *Gen) testErrorText(t types.Type, val, sb string) string {
+	saved := g.fn
+	fs := newFnState(&fnInst{}) // no function: nothing is bound
+	fs.indent = 3
+	g.fn = fs
+	g.pushErrorText(sb, t, val, 0)
+	g.fn = saved
+	return fs.body.String()
+}
+
+// pushErrorText formats an error value for the test runner: through its
+// message() when it has one, as a boxed Error does; else through its
+// format(); else, for an enum, as the variant's name with the payloads
+// that are numbers, strings or errors themselves.
+func (g *Gen) pushErrorText(sb string, t types.Type, val string, depth int) {
+	text := func(s string) { g.w("aj_sb_push_str(&%s, %s);", sb, g.stringLit(s)) }
+	switch u := t.(type) {
+	case *types.Basic:
+		if u.Kind != types.Never && u.Kind != types.Invalid && !u.IsUntyped() {
+			g.pushFormatted(sb, u, val)
+			return
+		}
+	case *types.Named:
+		if it, ok := u.Underlying().(*types.Interface); ok {
+			if it.Lookup("message") != nil {
+				g.pushFormatted(sb, u, val)
+				return
+			}
+			break
+		}
+		for _, name := range []string{"message", "format"} {
+			f := u.Method(name)
+			if f == nil || f.Sig == nil || f.Sig.Recv == nil || f.Sig.Recv.Mode != ast.Borrow || len(f.Sig.Params) != 0 || len(f.Sig.TypeParams) != 0 {
+				continue
+			}
+			if b, ok := f.Sig.Result.(*types.Basic); !ok || b.Kind != types.String {
+				continue
+			}
+			// The receiver's own type arguments instantiate the method.
+			binds := map[*types.TypeParam]types.Type{}
+			for i, tp := range u.Origin().TypeParams {
+				if i < len(u.Args) {
+					binds[tp] = u.Args[i]
+				}
+			}
+			inst := g.instance(f, binds)
+			g.w("{ aj_string m_ = %s(%s); aj_sb_push_str(&%s, m_); aj_str_drop(m_); }", inst.name, val, sb)
+			return
+		}
+		if b, ok := u.Underlying().(*types.Basic); ok {
+			g.pushErrorText(sb, b, val, depth)
+			return
+		}
+		en, ok := u.Underlying().(*types.Enum)
+		if _, niche := g.optNiche(u); !ok || niche {
+			break
+		}
+		if depth == 0 {
+			text(u.Obj.Name() + ".")
+		}
+		g.w("switch (%s.tag) {", val)
+		for _, v := range en.Variants {
+			g.w("case %d:", v.Index)
+			g.fn.indent++
+			text(v.Name)
+			if len(v.Fields) > 0 && depth < 2 {
+				text("(")
+				for i, f := range v.Fields {
+					if i > 0 {
+						text(", ")
+					}
+					g.pushErrorText(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", val, sanitize(v.Name), fieldName(f, i)), depth+1)
+				}
+				text(")")
+			}
+			g.w("break;")
+			g.fn.indent--
+		}
+		g.w("}")
+		return
+	}
+	// A payload with no text of its own: its type stands for it.
+	text("<" + t.String() + ">")
 }
 
 func (g *Gen) errorf(format string, args ...any) {
