@@ -189,6 +189,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "43 43 64570064 129140128 59 193710192 91 99 290565288\n322850364 548845605 161425214\n10761672 1000 14359668672\n116 387420384 124 516560640\n43 255 43 255 43 140\ntrue false true 1 <state-1 1> state-3 1\ndeferred state-3\n59 93 64570064\n64570064\n59 <state-3 4>\n",
 		},
 		{
+			file:      "boundsproof.aj",
+			wantOut:   "897 39 360 90 360 3 36\n",
+			wantExit:  -1,
+			wantPanic: "index out of range",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1136,6 +1142,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
+		{file: "../checker/testdata/ok/boundsproof.aj", must: true},
 		{file: "../checker/testdata/ok/byaddress.aj", must: true},
 		{file: "../checker/testdata/ok/leafstack.aj", must: true},
 		{file: "../checker/testdata/ok/swapreplace.aj", must: true},

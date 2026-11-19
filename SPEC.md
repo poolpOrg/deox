@@ -182,6 +182,18 @@ In safe code, always, in every build mode:
   exist as explicit operations.
 - Forced unwrap of an empty `Option` traps.
 
+A check is left out only where the source alone proves that it cannot
+fail, which changes nothing a program can observe: a constant index
+below the length of a fixed array; an index masked or reduced by a
+constant that keeps it below that length, `a[i & 15]` or `a[i % 16]`
+on a `[16]T`; the variable of a `for i in lo..hi` loop, which cannot
+be assigned, where `hi` is a constant no greater than the length of
+the fixed array indexed, or is `xs.len()` of the collection indexed
+and `xs` is a borrowed parameter or a `let`, whose length cannot
+change while the loop runs. An index computed from the loop variable,
+a bound that is a variable, a collection the body could shorten: each
+keeps its check.
+
 There is no "danger" build flag that turns these off. A program that is wrong
 stops immediately with a defined trap rather than continuing with garbage.
 (Swift's stance; explicitly rejecting Nim's `-d:danger` and Rust's

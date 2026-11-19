@@ -1093,7 +1093,9 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.fn.indent++
 		g.pushScope(false, "")
 		g.bindPattern(s.Pattern, elem, idx, false)
+		leave := g.enterRange(s)
 		g.genBlockStmts(s.Body.Stmts)
+		leave()
 		g.popScope()
 	case checker.IterSlice, checker.IterArray, checker.IterList:
 		coll := g.genExpr(s.Iter, false)
@@ -1742,7 +1744,7 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			}
 		}
 		idx := g.indexValue(x.Index[0])
-		return g.elementAt(g.typeOf(x.X), base, idx)
+		return g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x))
 	case *ast.UnaryExpr:
 		if x.Op == token.MUL {
 			return "(*" + g.genExpr(x.X, false) + ")"
@@ -1804,15 +1806,25 @@ func (g *Gen) readPlace(e ast.Expr) string {
 }
 
 // elementAt returns an lvalue for element idx of a collection with a
-// bounds check.
-func (g *Gen) elementAt(t types.Type, base, idx string) string {
+// bounds check, or without one when the index is proven to be within
+// it (bounds.go).
+func (g *Gen) elementAt(t types.Type, base, idx string, proven bool) string {
 	switch u := types.Underlying(t).(type) {
 	case *types.Slice:
+		if proven {
+			return fmt.Sprintf("%s.ptr[%s]", base, idx)
+		}
 		return fmt.Sprintf("(*({ aj_size i_ = %s; aj_bounds(i_, %s.len); &%s.ptr[i_]; }))", idx, base, base)
 	case *types.Array:
+		if proven {
+			return fmt.Sprintf("%s.a[%s]", base, idx)
+		}
 		return fmt.Sprintf("(*({ aj_size i_ = %s; aj_bounds(i_, %d); &%s.a[i_]; }))", idx, u.Len, base)
 	case *types.Opaque:
 		if u.Name == "List" {
+			if proven {
+				return fmt.Sprintf("%s.items[%s]", base, idx)
+			}
 			return fmt.Sprintf("(*({ aj_size i_ = %s; aj_bounds(i_, %s.len); &%s.items[i_]; }))", idx, base, base)
 		}
 		if n, ok := t.(*types.Named); ok && isMapType(t) {
@@ -2911,9 +2923,12 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 	}
 	idx := g.indexValue(x.Index[0])
 	if b, ok := types.Underlying(xt).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+		if g.indexProven(x) {
+			return fmt.Sprintf("((aj_u8)%s.buf->data[%s.off + (%s)])", bt, bt, idx)
+		}
 		return fmt.Sprintf("aj_str_at(%s, %s)", bt, idx)
 	}
-	return g.elementAt(xt, bt, idx)
+	return g.elementAt(xt, bt, idx, g.indexProven(x))
 }
 
 func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {

@@ -1800,7 +1800,9 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 	}
 	// A jump leaves the body scope and the loop variable with it.
 	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label})
+	leave := l.g.enterRange(s)
 	l.blockStmt(s.Body)
+	leave()
 	l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 	if !l.fn.term {
 		l.emit("br label %%%s", next)
@@ -2288,9 +2290,13 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 		l.errorf("%s: the llvm backend cannot index %s yet", x.At, xt)
 		return "undef"
 	}
-	bad := l.tmp()
-	l.emit("%s = icmp uge i64 %s, %s", bad, i, lenV)
-	l.check(bad, "index out of range")
+	if !l.g.indexProven(x) {
+		// Checked, unless the source alone proves the index within the
+		// collection (bounds.go).
+		bad := l.tmp()
+		l.emit("%s = icmp uge i64 %s, %s", bad, i, lenV)
+		l.check(bad, "index out of range")
+	}
 	el := l.layoutOf(elem)
 	p := l.tmp()
 	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", p, el.size, items, i)
