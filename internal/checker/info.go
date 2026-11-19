@@ -144,6 +144,8 @@ type ClosureInfo struct {
 	Sig      *types.Signature
 	Captures []*types.Var // outer variables used, in first-use order
 	Escapes  bool
+	// mutated are the captures the body assigns, mutates or moves.
+	mutated map[*types.Var]bool
 }
 
 // ErrConversion records how an error type converts on ? or or.

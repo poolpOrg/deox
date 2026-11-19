@@ -42,43 +42,10 @@ type funcState struct {
 	// exclusivity).
 	borrows     []activeBorrow
 	borrowMarks []int
-}
-
-// activeBorrow is a borrow local in scope and the variable it borrows.
-type activeBorrow struct {
-	root   *types.Var
-	holder *types.Var
-	pos    token.Pos
-}
-
-// recordBorrow notes that holder borrows from root for the rest of the
-// current scope.
-func (c *Checker) recordBorrow(holder, root *types.Var, pos token.Pos) {
-	if holder == nil || root == nil || !holder.Borrowed {
-		return
-	}
-	holder.Root = root
-	c.fn.borrows = append(c.fn.borrows, activeBorrow{root: root, holder: holder, pos: pos})
-}
-
-// borrowedBy returns a live borrow of v, or nil.
-func (c *Checker) borrowedBy(v *types.Var) *activeBorrow {
-	for i := len(c.fn.borrows) - 1; i >= 0; i-- {
-		if c.fn.borrows[i].root == v {
-			return &c.fn.borrows[i]
-		}
-	}
-	return nil
-}
-
-// checkMutable reports a mutation or move of v while a borrow of it lives.
-func (c *Checker) checkMutable(v *types.Var, what string, pos token.Pos) bool {
-	if b := c.borrowedBy(v); b != nil {
-		c.errorf(pos, "cannot %s %s while %s borrows from it (declared at line %d); %s is read-only until %s goes out of scope",
-			what, v.Name(), b.holder.Name(), b.pos.Line, v.Name(), b.holder.Name())
-		return false
-	}
-	return true
+	// sources are the places each borrow local of this function holds
+	// (borrow.go); mutated are the outer variables a closure mutates.
+	sources map[*types.Var][]borrowPlace
+	mutated map[*types.Var]bool
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -128,9 +95,8 @@ type operand struct {
 	expr ast.Expr // the expression this operand came from
 
 	// Non-value operands.
-	mixed    bool         // a borrow from an if or match that also yields a value of its own
-	roots    []*types.Var // for a tuple of borrows: the variable each element borrows from
-	conv     string       // for convfn: "truncate" or "saturate"
+	mixed    bool   // a borrow from an if or match that also yields a value of its own
+	conv     string // for convfn: "truncate" or "saturate"
 	pkg      *pkg
 	enum     *types.Named
 	variant  *types.Variant
@@ -143,6 +109,12 @@ type operand struct {
 	untyped  bool
 	isUnit   bool
 	nilConst bool
+
+	// The place under v, for borrow tracking (borrow.go).
+	path   []string        // the fields selected under v, while every step was a field
+	closed bool            // the static path ended: an index, a call or a payload was reached
+	srcs   []borrowPlace   // a borrow joined from several branches: every place it may borrow
+	roots  [][]borrowPlace // for a tuple of borrows: the places each element borrows from
 }
 
 func (c *Checker) invalidOp(pos token.Pos) *operand {
@@ -773,8 +745,8 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if x.borrowed && !x.viaRef && x.v != nil && !ownedRoot(x.v) {
 			c.errorf(e.At, "cannot borrow %s mutably through a shared borrow", x.v.Name())
 		}
-		if x.v != nil {
-			c.checkMutable(x.v, "borrow mutably", e.At)
+		if x.v != nil || x.srcs != nil {
+			c.checkMutableOp(x, "borrow mutably", e.At)
 		}
 		x.mutRef = true
 		x.pos = e.At
@@ -1127,6 +1099,7 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.field = false
 				op.v = nil
 			} else {
+				op.selectField(x, f.Name)
 				op.borrowed = x.borrowed && !types.IsTrivial(f.Type)
 				op.mutable = x.mutable
 				op.tempRef = x.tempRef || (x.v == nil && !x.borrowed && !types.IsTrivial(f.Type))
@@ -1301,11 +1274,16 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		if b, ok := types.Underlying(x.typ).(*types.Basic); ok {
 			st = b // a substring shares the buffer and stays a string
 		}
-		return &operand{mode: value, typ: st, pos: e.At, borrowed: true, v: x.v, tempRef: x.v == nil && !x.borrowed, place: x.place, mutable: x.mutable}
+		op := &operand{mode: value, typ: st, pos: e.At, borrowed: true, v: x.v, tempRef: x.v == nil && !x.borrowed, place: x.place, mutable: x.mutable}
+		op.endPath(x)
+		return op
 	}
 	c.assignTo(ix, types.Typ[types.Size], "index", ix.pos)
-	return &operand{mode: value, typ: elem, pos: e.At, place: true, mutable: x.mutable,
+	op := &operand{mode: value, typ: elem, pos: e.At, place: true, mutable: x.mutable,
 		borrowed: !types.IsTrivial(elem), v: x.v, field: true, tempRef: x.v == nil && !types.IsTrivial(elem)}
+	// Two indices cannot be told apart: an element is all of x.
+	op.endPath(x)
+	return op
 }
 
 // isMap reports whether t is an instance of the prelude Map.
@@ -1337,8 +1315,12 @@ func (c *Checker) mapIndex(e *ast.IndexExpr, x *operand) *operand {
 		c.consume(k, "store the key of this assignment")
 		c.info.MapStores[e] = mt
 	}
-	return &operand{mode: value, typ: vt, pos: e.At, place: true, mutable: x.mutable,
+	op := &operand{mode: value, typ: vt, pos: e.At, place: true, mutable: x.mutable,
 		borrowed: !types.IsTrivial(vt), v: x.v, field: true, tempRef: x.v == nil && !types.IsTrivial(vt)}
+	// As with a list element, a value in the map is all of the map: an
+	// insert may move every one of them.
+	op.endPath(x)
+	return op
 }
 
 // isList reports whether t is an instance of the prelude List.
@@ -2061,7 +2043,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		res.borrowed = true
 		src := c.borrowSource(callee, sig, ops)
 		if src != nil {
-			res.v = src.v
+			// The result may point anywhere into its source.
+			res.endPath(src)
 			res.tempRef = src.v == nil && !src.borrowed
 			res.place = src.place
 			res.mutable = src.mutable
@@ -2070,47 +2053,135 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	return res
 }
 
-// checkCallConflicts refuses a mutable borrow that shares a root with
-// another operand of the same call: f(&x, x), or x.grow(x.len()) when grow
-// takes its receiver by inout.
+// checkCallConflicts refuses a mutable borrow that overlaps another
+// operand of the same call: f(&x, x), or x.grow(x) when grow takes its
+// receiver by inout.
+//
+// The uses are compared by place: f(&x.a, &x.b) passes two disjoint
+// fields and is allowed, f(&x.a, &x.a) and f(&x, &x.a) are not. A value
+// passed by own may not be used again in the call. Then the operands
+// are looked into (checkNestedConflicts), and last a closure handed to
+// the call is held to what it captures, whole: a capture may not be
+// moved into the call, nor mutated by the closure while the call uses
+// it in any other way. One fault is reported once.
 func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops []*operand, bound []ast.Expr) {
 	type use struct {
-		op  *operand
-		mut bool
+		pos    token.Pos
+		places []borrowPlace
+		mut    bool // exclusive: an inout use or a move
+		moved  bool // passed by own: the callee may destroy it
+	}
+	type capture struct {
+		pos     token.Pos
+		v       *types.Var
+		mutates bool
 	}
 	var uses []use
+	var captures []capture
 	var nested []callUse
-	if callee.recv != nil && sig.Recv != nil && callee.recv.mode == value && callee.recv.v != nil {
-		uses = append(uses, use{callee.recv, sig.Recv.Mode == ast.Inout})
-		if callee.recv.expr != nil {
-			nested = append(nested, callUse{callee.recv.expr, sig.Recv.Mode == ast.Inout, true})
+	if x := callee.recv; x != nil && sig.Recv != nil && x.mode == value {
+		if ps := c.placesOf(x); ps != nil {
+			moved := sig.Recv.Mode == ast.Own && !x.borrowed && !types.IsTrivial(x.typ)
+			uses = append(uses, use{pos: x.pos, places: ps, mut: sig.Recv.Mode == ast.Inout || moved, moved: moved})
+			if x.expr != nil {
+				nested = append(nested, callUse{expr: x.expr, mut: sig.Recv.Mode == ast.Inout, borrows: true, places: ps})
+			}
 		}
 	}
 	for i, op := range ops {
-		if op != nil && op.mode == value && op.v != nil && !types.IsTrivial(op.typ) {
-			uses = append(uses, use{op, op.mutRef})
-		}
 		if op == nil || bound[i] == nil {
 			continue
 		}
+		arg := op.expr
+		for {
+			p, ok := arg.(*ast.ParenExpr)
+			if !ok {
+				break
+			}
+			arg = p.X
+		}
+		if fl, ok := arg.(*ast.FuncLit); ok && op.mode == value {
+			if ci := c.info.Closures[fl]; ci != nil {
+				for _, v := range ci.Captures {
+					captures = append(captures, capture{pos: op.pos, v: v, mutates: ci.mutated[v]})
+				}
+			}
+			nested = append(nested, callUse{expr: bound[i]})
+			continue
+		}
+		// A trivial value is copied into the call and uses nothing,
+		// unless it is passed by &. A slice is trivial to copy and
+		// still a borrow of what it views.
+		var ps []borrowPlace
+		trivial := true
+		if op.mode == value {
+			ps = c.placesOf(op)
+			trivial = types.IsTrivial(op.typ)
+			if _, view := types.Underlying(op.typ).(*types.Slice); view {
+				trivial = false
+			}
+			if i < len(sig.Params) {
+				if _, view := types.Underlying(sig.Params[i].Type).(*types.Slice); view {
+					trivial = false
+				}
+			}
+		}
+		borrows := ps != nil && (!trivial || op.mutRef)
+		if borrows {
+			moved := i < len(sig.Params) && sig.Params[i].Mode == ast.Own && !op.borrowed && !trivial
+			uses = append(uses, use{pos: op.pos, places: ps, mut: op.mutRef || moved, moved: moved})
+		}
 		// Every argument is looked into; only one that borrows from a
 		// variable is itself a use of it.
-		borrows := op.mode == value && op.v != nil && (op.mutRef || !types.IsTrivial(op.typ))
-		nested = append(nested, callUse{bound[i], op.mutRef, borrows})
+		nested = append(nested, callUse{expr: bound[i], mut: op.mutRef, borrows: borrows, places: ps})
 	}
 	for i, a := range uses {
 		if !a.mut {
 			continue
 		}
 		for j, b := range uses {
-			if i == j || a.op.v != b.op.v {
+			if i == j {
 				continue
 			}
-			c.errorf(b.op.pos, "%s is borrowed mutably and used again in the same call; evaluate the other use into a variable first", a.op.v.Name())
-			return
+			for _, p := range a.places {
+				for _, q := range b.places {
+					if !p.conflicts(q) {
+						continue
+					}
+					if a.moved {
+						c.errorf(b.pos, "%s is moved into this call and used again in it; the callee may destroy it first. Call .copy() on the other use", p)
+						return
+					}
+					c.errorf(b.pos, "%s is borrowed mutably and used again in the same call; evaluate the other use into a variable first", p)
+					return
+				}
+			}
 		}
 	}
-	c.checkNestedConflicts(nested)
+	if c.checkNestedConflicts(nested) {
+		return
+	}
+	// What looking into the operands does not see: a capture moved into
+	// the call, and a capture the closure mutates by other means than
+	// the ones mutationOf knows (a for loop over an iterator).
+	for _, cap := range captures {
+		whole := borrowPlace{root: cap.v}
+		for _, u := range uses {
+			for _, p := range u.places {
+				if !p.conflicts(whole) {
+					continue
+				}
+				switch {
+				case u.moved:
+					c.errorf(cap.pos, "%s is moved into this call and used again in it; the callee may destroy it first. Call .copy() on the other use", p)
+					return
+				case cap.mutates:
+					c.errorf(cap.pos, "%s is changed here while another operand of the same call borrows from it; evaluate this into a variable first", cap.v.Name())
+					return
+				}
+			}
+		}
+	}
 }
 
 func containsParam(t types.Type) bool {
@@ -2203,8 +2274,8 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
 			c.errorf(x.pos, "cannot call %s through a shared borrow; the method takes its receiver by inout", mname)
 		}
-		if x.v != nil {
-			c.checkMutable(x.v, "call "+mname+" on", x.pos)
+		if x.v != nil || x.srcs != nil {
+			c.checkMutableOp(x, "call "+mname+" on", x.pos)
 		}
 	case ast.Own:
 		c.consume(x, "call "+mname+" which takes its receiver by own")
@@ -2363,9 +2434,9 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 			}
 		}
 		if anyBorrow && !anyTemp {
-			roots := make([]*types.Var, len(ops))
+			roots := make([][]borrowPlace, len(ops))
 			for i, op := range ops {
-				roots[i] = op.v
+				roots[i] = c.placesOf(op)
 			}
 			return &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
 		}
@@ -2404,7 +2475,7 @@ func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, sub
 	c.refutable = true
 	defer func() { c.refutable = false }()
 	if subj.roots == nil {
-		c.pattern(p, t, borrowed, subj.v)
+		c.pattern(p, t, borrowed, c.placesOf(subj))
 		return
 	}
 	tp, isTuple := p.(*ast.TuplePat)
@@ -2555,9 +2626,12 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 	}
 	c.fn = outer
-	ci := &ClosureInfo{Sig: sig, Escapes: escaping}
+	ci := &ClosureInfo{Sig: sig, Escapes: escaping, mutated: fs.mutated}
 	for _, v := range fs.captureOrder {
 		ci.Captures = append(ci.Captures, v)
+	}
+	for v := range fs.mutated {
+		c.noteMutated(v) // a closure nested in a closure mutates for both
 	}
 	c.info.Closures[e] = ci
 	// Captures.
@@ -2616,6 +2690,7 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 		}
 	}
 	c.mergeMoves(m1, t1)
+	c.checkEscape(thenOp, c.fn.scope)
 	c.popScope()
 	if thenOp.mode == invalid || elseOp == nil || elseOp.mode == invalid {
 		return c.invalidOp(s.At)
@@ -2654,6 +2729,15 @@ func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *ope
 	// A borrow joined with a value made in the other branch lives only
 	// as long as that value does: to the end of the statement.
 	r.mixed = a.mixed || b.mixed || (r.borrowed && (ownsNew(a) || ownsNew(b)))
+	if r.mode == value && r.borrowed {
+		// The value borrows from whichever branch ran, so it holds the
+		// places of both: a mutation of either must be refused.
+		for _, op := range []*operand{a, b} {
+			if op.borrowed {
+				r.srcs = append(r.srcs, c.placesOf(op)...)
+			}
+		}
+	}
 	return r
 }
 
@@ -2770,6 +2854,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 			// A statement-position match that yields a Result silently is
 			// the same mistake as an unused Result.
 		}
+		c.checkEscape(op, c.fn.scope)
 		c.popScope()
 		branchMoves = append(branchMoves, c.fn.moved)
 		branchTerm = append(branchTerm, c.fn.terminated)
@@ -2859,7 +2944,9 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 	if !x.borrowed {
 		c.consume(x, "unwrap with ?")
 	}
-	return &operand{mode: value, typ: n.Args[0], pos: e.At, borrowed: x.borrowed && !types.IsTrivial(n.Args[0]), v: x.v, tempRef: x.tempRef}
+	res := &operand{mode: value, typ: n.Args[0], pos: e.At, borrowed: x.borrowed && !types.IsTrivial(n.Args[0]), v: x.v, tempRef: x.tempRef}
+	res.endPath(x) // a payload: assigning x would drop it
+	return res
 }
 
 func resultString(t types.Type) string {
@@ -2939,7 +3026,9 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	if !x.borrowed {
 		c.consume(x, "unwrap with or")
 	}
-	return &operand{mode: value, typ: inner, pos: e.At, borrowed: x.borrowed && !types.IsTrivial(inner), v: x.v, tempRef: x.tempRef}
+	res := &operand{mode: value, typ: inner, pos: e.At, borrowed: x.borrowed && !types.IsTrivial(inner), v: x.v, tempRef: x.tempRef}
+	res.endPath(x) // a payload: assigning x would drop it
+	return res
 }
 
 func (c *Checker) controlExpr(e *ast.ControlExpr) *operand {
@@ -2981,8 +3070,10 @@ func (c *Checker) constPattern(p *ast.BindPat, t types.Type) *ast.Ident {
 
 // pattern checks p against type t, declaring its bindings in the current
 // scope, and returns how many names it binds. borrowed says the bindings
-// are borrows; root is the variable they borrow from.
-func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *types.Var) int {
+// are borrows; from are the places they borrow. A binding under a struct
+// pattern borrows its own field; one under a variant or a tuple borrows
+// all of what was matched.
+func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []borrowPlace) int {
 	switch p := p.(type) {
 	case *ast.WildcardPat:
 		return 0
@@ -3019,7 +3110,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 		c.declare(c.fn.scope, p.Name, v, p.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[p] = v
-		c.recordBorrow(v, root, p.At)
+		c.recordBorrowOf(v, nil, from, p.At)
 		return 1
 	case *ast.LitPat:
 		lit := c.basicLit(p.Lit)
@@ -3049,14 +3140,14 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 		}
 		n := 0
 		for i, el := range p.Elems {
-			n += c.pattern(el, tt.Elems[i], borrowed, root)
+			n += c.pattern(el, tt.Elems[i], borrowed, endPlaces(from))
 		}
 		return n
 	case *ast.StructPat:
 		n, st := c.structOfPattern(p, t)
 		if st == nil {
 			for _, f := range p.Fields {
-				c.pattern(f.Pat, types.Typ[types.Invalid], borrowed, root)
+				c.pattern(f.Pat, types.Typ[types.Invalid], borrowed, from)
 			}
 			return 0
 		}
@@ -3077,7 +3168,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 				c.errorf(f.At, "field %s is named twice", f.Name)
 			}
 			seen[f.Name] = true
-			count += c.pattern(f.Pat, ft, borrowed, root)
+			count += c.pattern(f.Pat, ft, borrowed, fieldPlaces(from, f.Name))
 		}
 		for _, sf := range st.Fields {
 			if !seen[sf.Name] {
@@ -3101,13 +3192,13 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 		}
 		n := 0
 		for i, a := range p.Args {
-			n += c.pattern(a, fields[i].Type, borrowed, root)
+			n += c.pattern(a, fields[i].Type, borrowed, endPlaces(from))
 		}
 		return n
 	case *ast.OrPat:
 		n := 0
 		for i, alt := range p.Alts {
-			k := c.pattern(alt, t, borrowed, root)
+			k := c.pattern(alt, t, borrowed, from)
 			if k > 0 {
 				c.errorf(alt.Pos(), "an alternative in an or-pattern cannot bind names; split the arms")
 			}

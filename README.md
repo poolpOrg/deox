@@ -46,8 +46,8 @@ cleanup, no tracing garbage collector.
   Two short tours with a fixed output: `errors.aj` (an error enum per
   layer, `?`, `or`, `wrap`, `defer` and `errdefer`) and `shapes.aj`
   (structs, an enum, methods, an interface and generic functions).
-  Known gaps these left open: borrows are per variable, not per field;
-  the main task has the same 256 KiB stack as any other.
+  A known gap these left open: the main task has the same 256 KiB
+  stack as any other.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`, `doc`, `lsp`. `-backend=llvm` on `build` and `emit`

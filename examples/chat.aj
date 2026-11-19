@@ -48,16 +48,14 @@ struct Broker {
 // send queues a line for one member without waiting; a member with a
 // full queue is marked slow and reaped after the command in hand.
 fn (b: inout Broker) send(id: int, line: string) {
-    var full = false
-    if let Some(m) = b.members.get(id) {
-        select {
-            case m.out <- line.copy():
-                { }
-            default:
-                full = true
-        }
+    let m = b.members.get(id) or return
+    select {
+        case m.out <- line.copy():
+            { }
+        default:
+            // m borrows b.members only, so b.slow is free to change.
+            if !b.slow.contains(id) { b.slow.push(id) }
     }
-    if full && !b.slow.contains(id) { b.slow.push(id) }
 }
 
 fn (b: inout Broker) broadcast(room: string, line: string) {

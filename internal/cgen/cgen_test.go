@@ -340,6 +340,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop ann\n3: ann arrives\n4: 7 leaves\nat the start | a departure at 5 | number 5\ndrop bob\ndone!\nnot nine\n",
 		},
 		{
+			file:    "placeborrow.aj",
+			wantOut: "kept 4 7 13 1\nkept 2 2\nslow 1\ndrop other1\npayload job1 other2\ndrop job1\nsibling other2\nelement item0 11\ndrop other2\nreborrow field1 1\njoined other3\ndrop job2\njoined field1\ndrop other3\ndrop field1\ntogether left4 right4\ndrop left4\npair job2 item1\ndrop other5\nfields right4 2\nloop item0\nloop item1\nloops 4 5\ncount 2115 log 5\ndrop job2\ndrop other6\ndrop right4\ndrop item0\ndrop item1\ndrop item2\ndrop item3\n",
+		},
+		{
 			file:    "branchborrow.aj",
 			wantOut: "a\ndrop fresh\nfresh\na\ndrop a\na 3 16\nend\n",
 		},
@@ -834,6 +838,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/listeq.aj", must: true},
 		{file: "../checker/testdata/ok/fmtpad.aj", must: true},
 		{file: "../checker/testdata/ok/structpat.aj", must: true},
+		{file: "../checker/testdata/ok/placeborrow.aj", must: true},
 		{file: "../checker/testdata/ok/branchborrow.aj", must: true},
 		{file: "../checker/testdata/ok/ifborrow.aj", must: true},
 		{file: "../checker/testdata/ok/letifborrow.aj", must: true},

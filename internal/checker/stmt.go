@@ -191,6 +191,7 @@ func (c *Checker) blockValue(b *ast.Block, want types.Type) *operand {
 	}
 	if es, ok := last.(*ast.ExprStmt); ok {
 		op := c.expr(es.X, want)
+		c.checkEscape(op, c.fn.scope)
 		if op.mode == value && !c.valueIsUsedAsStatement(es.X) {
 			return op
 		}
@@ -355,7 +356,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
-		c.recordBorrow(v, op.v, bp.At)
+		c.recordBorrow(v, op, bp.At)
 		return
 	}
 	if !c.irrefutable(s.Pattern, t) {
@@ -364,7 +365,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if !op.borrowed {
 		c.consume(op, "destructure")
 	}
-	c.pattern(s.Pattern, t, op.borrowed, op.v)
+	c.pattern(s.Pattern, t, op.borrowed, c.placesOf(op))
 	if s.Mutable {
 		c.errorf(s.At, "var cannot destructure; use let, or declare each name with var")
 	}
@@ -453,8 +454,8 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			// one: assigning to it is what inout is for.
 			c.errorf(s.At, "cannot assign through a shared borrow")
 		}
-		if lhs.v != nil {
-			c.checkMutable(lhs.v, "assign through", s.At)
+		if lhs.v != nil || lhs.srcs != nil {
+			c.checkMutableOp(lhs, "assign through", s.At)
 		}
 	}
 	rhs := c.valueExpr(s.RHS, lhs.typ, "assignment")
@@ -731,7 +732,20 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 			if !c.irrefutable(s.Pattern, elem) {
 				c.errorf(s.Pattern.Pos(), "a for pattern must always match")
 			}
-			c.pattern(s.Pattern, elem, borrowed, iter.v)
+			from := endPlaces(c.placesOf(iter))
+			if ii.Kind == IterNext && iter.v != nil {
+				// Each round calls next on the iterator, by inout.
+				c.checkMutableOp(iter, "iterate", s.Iter.Pos())
+			}
+			if borrowed && len(from) > 0 && ii.Kind != IterNext && ii.Kind != IterArray {
+				// The loop reads the collection's storage on every
+				// round, whether or not it binds an element that
+				// borrows, and a push or an insert may move that
+				// storage: the collection is read-only for the body.
+				// An array's storage never moves.
+				c.fn.borrows = append(c.fn.borrows, activeBorrow{places: from, pos: s.Iter.Pos()})
+			}
+			c.pattern(s.Pattern, elem, borrowed, from)
 		} else {
 			c.declarePatternInvalid(s.Pattern)
 		}

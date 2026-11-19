@@ -74,6 +74,10 @@ Mutable borrows are exclusive: while a mutable borrow is live, no other borrow
 of the same value may be used. Shared borrows may coexist. This is Rust's
 aliasing rule restricted to the cases that need no lifetime inference.
 
+"The same value" is a place: a variable and the fields selected under it.
+A borrow of `b.members` and a mutation of `b.slow` are of different
+values and do not conflict; §2.9 gives the exact rule.
+
 A borrow of a temporary lives until the end of the enclosing statement.
 
 ### 2.3 Reference counting for everything that outlives a scope
@@ -205,10 +209,12 @@ path: what a branch, a match arm or an `or` fallback moves before it
 leaves through `return`, `break`, `continue` or `panic` is moved on
 that path only, so `let v = lookup() or return cache` leaves `cache`
 usable where the lookup succeeded. A borrow local records
-the variable it derives from and lives until its scope ends; while it
-lives, assigning to that variable, calling an inout method on it, passing
-it as `&x`, or moving it is an error that names the borrow. Within one
-call, `&x` may not appear together with any other use of `x`, and the
+the places it derives from and lives until its scope ends; while it
+lives, assigning to a place that overlaps one of them, calling an inout
+method on it, passing it as `&x`, or moving it is an error that names
+the borrow (the exact rule is under Exclusivity below). Within one
+call, `&x` may not appear together with any other use of a place that
+overlaps `x`, and the
 rule reaches into the operands: a closure passed to a call that holds
 `x` by inout may not use `x`, and an operand that changes `x` may not
 sit beside one that borrows from inside it, as in
@@ -299,14 +305,80 @@ environment on the caller's stack and costs no allocation.
 
 Iterating a collection borrows it for the duration of the loop and yields
 elements as borrows derived from it. Mutating the collection inside the loop
-is rejected by exclusivity.
+is rejected by exclusivity, whatever the loop binds: a loop over a list, a
+map, a set or a slice holds the collection even when its elements are
+numbers or the pattern is `_`, because the loop itself reads storage that a
+push or an insert may move. A loop that must change what it walks walks an
+index instead.
 
 #### Exclusivity and the one runtime cost
 
-A borrow **freezes the local it derives from**: while a shared borrow of any
-path through a local is live, that local cannot be mutated; while a mutable
-borrow is live, nothing else may touch it. Because every borrow is scoped,
-the compiler checks this statically.
+A borrow **freezes the place it derives from**: while a shared borrow of a
+place is live, nothing that overlaps that place can be mutated or moved;
+while a mutable borrow is live, nothing else may touch it. Because every
+borrow is scoped, the compiler checks this statically.
+
+A **place** is a variable and the sequence of field names selected under
+it: `b`, `b.members`, `s.config.limits`. The variable may be a local, an
+`own` or `inout` parameter, or a borrowed one. A borrow records the place
+it was taken from, and a place stands for everything stored under it.
+
+> Two places **conflict** when they are rooted at the same variable and
+> the path of one is a prefix of the path of the other, equal paths
+> included. `x.a` conflicts with `x.a`, with `x.a.b` and with `x`; it does
+> not conflict with `x.b`.
+
+While a borrow lives, each of these is refused when its place conflicts
+with a place the borrow holds: assigning to the place or through it,
+passing it as `&p`, calling a method on it that takes its receiver by
+`inout` or `own`, and moving it. An operation on a whole variable
+(`x = y`, `&x`, an `inout` method called on `x`, passing `x` by `own`)
+has the place `x` and so conflicts with every borrow under `x`: the
+callee may touch any field. Sibling fields never conflict, so inside a
+method `let m = b.members.get(id)` leaves `b.slow.push(id)` free, while
+`b.note(id)`, which takes all of `b` by `inout`, stays refused until `m`
+goes out of scope.
+
+Only field names extend a path. These **end the static path**: what is
+reached through them borrows the place reached so far, whole.
+
+- An index or a slice: `xs[i]` and `xs[a..b]` borrow `xs`, because two
+  indices cannot be proven distinct, and a push may move every element.
+  A map index `m[k]` is the same: it borrows `m`.
+- A call that returns a borrow: `b.members.get(id)` borrows `b.members`,
+  the place of the receiver or of the named parameter the result derives
+  from. A map lookup is such a call.
+- A payload: what `?`, `or`, or a variant or tuple pattern reaches inside
+  `x.state` borrows `x.state`, since assigning `x.state` would drop it.
+- A counted handle: what is reached through `ref` or `ref mut` has no
+  static place at all and is covered by the two layers below.
+
+A struct pattern does extend the path: over a place, the bindings of
+`Name{ a, b }` borrow `x.a` and `x.b`. A borrow taken from a borrow
+local holds the longer place (`let a = x.inner` then `let b = a.field`
+holds `x.inner.field`), and keeps holding it if it leaves the block or
+the match arm that made it. A value that may come from several places,
+`if c { x.a } else { y.b }` or a `match` whose arms differ, holds all of
+them, and a tuple written as a match subject holds one place per
+element. A borrow may not leave a block as its value when it borrows
+from a variable declared in that block.
+
+The same rule orders the arguments of one call: two `&` arguments, or a
+`&` argument and any other non-trivial argument or the receiver, may not
+have conflicting places. `f(&x.a, &x.b)` is allowed; `f(&x.a, &x.a)` and
+`f(&x, &x.a)` are not. A value passed by `own` conflicts the same way
+with every other use of it in the call. The rule reaches into the
+operands: one that changes a place may not sit beside one that borrows
+from inside a conflicting place, as in `xs[0].push(grow(&xs))`, while
+`f(x.a, grow(&x.b))` is allowed. A closure passed to the call uses,
+whole, each variable it captures: it may not use a variable the call
+holds by inout or takes by own, it may not change one that another
+operand borrows, and its body may not mutate a variable while a borrow
+of it lives outside the closure. A slice argument is a use of what it
+views, written `xs[a..b]` or made from a list or an array.
+
+Moves stay per variable: a field cannot be moved out of its struct, and
+a moved variable is gone whole.
 
 That check cannot be static across two counted handles to the same object:
 if one handle borrows a field and another replaces that field, the borrow
@@ -335,7 +407,8 @@ shareability rule (§6.3), so the flag never needs to be atomic in safe code.
 #### Pattern bindings
 
 A `match`, `if let`, or `while let` on a **variable** binds its payloads as
-borrows of that variable; the variable is not moved and may be reassigned
+borrows of that variable, or of the place matched when the subject is a
+field path; the variable is not moved and may be reassigned
 after the match. Only a **temporary** subject (a call result, a received
 value) hands its payloads over as owned values. A `let` destructure of a
 variable moves it. This is what makes "replace the best candidate so far"
@@ -349,8 +422,8 @@ the pattern matches, and what no binding takes is dropped there.
 
 Be stored in a struct, global, or collection. Be sent on a channel. Be
 captured by an escaping closure. Be returned, unless derived from a borrowed
-parameter. Outlive the scope that created it. Coexist with a mutation of its
-root. Everything a borrow cannot do, an explicit copy to an owned handle can,
+parameter. Outlive the scope that created it. Coexist with a mutation or a move
+of a place that conflicts with the one it borrows. Everything a borrow cannot do, an explicit copy to an owned handle can,
 and that copy is the only place a count moves.
 
 ## 3. Type system
@@ -1509,9 +1582,9 @@ was checked and not compiled. Added because they were missed: struct
 patterns, to take an owned struct apart; equality of lists; a format
 spec on a Formattable; `math.fmod`, `os.chmod`, `strbuf.get`, the
 system's text for an error code, and no delay on TCP sockets. Left as
-they are and listed in the README: borrows are per variable and not
-per field. A map's value could not be updated in place; it can now
-(§8.2). What
+they are and listed in the README: borrows were per variable and not
+per field; they are per place now (§2.9). A map's value could not be
+updated in place; it can now (§8.2). What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
 and the 256 KiB stack default on OpenBSD (§6.1).

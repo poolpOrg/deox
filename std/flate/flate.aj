@@ -1118,7 +1118,9 @@ fn (d: inout Deflater) block(out: inout strbuf, buf: string, from: size, to: siz
         lcodes = codes_of(llens)
         dcodes = codes_of(dlens)
     }
-    for t in d.tokens {
+    // By index: put takes d by inout, which a loop over d.tokens forbids.
+    for i in 0..d.tokens.len() {
+        let t = d.tokens[i]
         if t < 256 {
             let c = lcodes[size(t)]
             d.put(&out, u64(c & 0xFFFF), u64(c >> 16))

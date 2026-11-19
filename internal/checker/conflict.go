@@ -8,73 +8,105 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/types"
 )
 
-// pathRoot follows a place expression down to the variable it is rooted
-// at: through parentheses, fields, elements and a leading &. interior
-// says the path goes through an element or a call, so the storage it
-// names lives inside a collection that a mutation of the root may move
-// or free; indices are the index expressions met on the way.
-func (c *Checker) pathRoot(e ast.Expr) (v *types.Var, interior bool, indices []ast.Expr) {
+// pathPlace follows a place expression down to the variable it is rooted
+// at, through parentheses, fields, elements and a leading &, and returns
+// the place it names: the variable and the fields selected under it, up
+// to the first element, call or counted handle, which end the static
+// path (SPEC §2.9). interior says the path goes through an element or a
+// call, so the storage it names lives inside a collection that a
+// mutation of the root may move or free; indices are the index
+// expressions met on the way. ok is false when e is not rooted at a
+// variable.
+func (c *Checker) pathPlace(e ast.Expr) (p borrowPlace, interior bool, indices []ast.Expr, ok bool) {
+	var fields []string // outermost last while walking in; reversed below
+	end := func() {
+		fields = fields[:0]
+		p.closed = true
+	}
 	for {
 		switch x := e.(type) {
 		case *ast.ParenExpr:
 			e = x.X
 		case *ast.UnaryExpr:
 			if x.Op != token.AND {
-				return nil, interior, indices
+				return p, interior, indices, false
 			}
 			e = x.X
 		case *ast.SelectorExpr:
+			if sel := c.info.Selections[x]; sel != nil && sel.Kind == SelField {
+				if sel.Derefs > 0 {
+					end() // through a handle: the handle itself is the place
+				} else {
+					fields = append(fields, x.Sel)
+				}
+			}
 			e = x.X
 		case *ast.IndexExpr:
 			interior = true
 			indices = append(indices, x.Index...)
+			end()
 			e = x.X
 		case *ast.CallExpr:
 			// A borrow returned by a method derives from its receiver.
 			ci := c.info.Calls[x]
 			if ci == nil || ci.Recv == nil {
-				return nil, interior, indices
+				return p, interior, indices, false
 			}
 			interior = true
+			end()
 			e = ci.Recv
 		case *ast.Ident:
-			v, _ = c.info.Uses[x].(*types.Var)
-			return v, interior, indices
+			v, isVar := c.info.Uses[x].(*types.Var)
+			if !isVar {
+				return p, interior, indices, false
+			}
+			p.root = v
+			for i := len(fields) - 1; i >= 0; i-- {
+				p.path = append(p.path, fields[i])
+			}
+			return p, interior, indices, true
 		default:
-			return nil, interior, indices
+			return p, interior, indices, false
 		}
 	}
 }
 
-// mutationOf looks inside e for something that changes v or what v
-// holds: a mutable borrow &v..., a call of an inout or own method on a
-// path from v, a move of v into an own parameter, an assignment through
-// v. It returns where.
-func (c *Checker) mutationOf(e ast.Expr, v *types.Var) (token.Pos, bool) {
+// mutationOf looks inside e for something that changes one of places or
+// what it holds: a mutable borrow &p..., a call of an inout or own
+// method on a path that overlaps it, a move into an own parameter, an
+// assignment through it. It returns where, and the place changed.
+func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borrowPlace, bool) {
 	var at token.Pos
+	var what borrowPlace
 	found := false
-	hit := func(pos token.Pos) {
-		if !found {
-			at, found = pos, true
+	check := func(x ast.Expr, pos token.Pos) {
+		if found {
+			return
 		}
-	}
-	rooted := func(x ast.Expr) bool {
-		r, _, _ := c.pathRoot(x)
-		return r == v
+		q, _, _, ok := c.pathPlace(x)
+		if !ok {
+			return
+		}
+		for _, p := range places {
+			if p.conflicts(q) {
+				at, what, found = pos, p, true
+				return
+			}
+		}
 	}
 	walkAST(reflect.ValueOf(e), func(n any) {
 		switch x := n.(type) {
 		case *ast.UnaryExpr:
-			if x.Op == token.AND && rooted(x.X) {
-				hit(x.At)
+			if x.Op == token.AND {
+				check(x.X, x.At)
 			}
 		case *ast.CallExpr:
 			ci := c.info.Calls[x]
 			if ci == nil || ci.Sig == nil {
 				return
 			}
-			if ci.Recv != nil && ci.Sig.Recv != nil && ci.Sig.Recv.Mode != ast.Borrow && rooted(ci.Recv) {
-				hit(x.At)
+			if ci.Recv != nil && ci.Sig.Recv != nil && ci.Sig.Recv.Mode != ast.Borrow {
+				check(ci.Recv, x.At)
 			}
 			for i, a := range ci.Args {
 				if a == nil || i >= len(ci.Sig.Params) || ci.Sig.Params[i].Mode != ast.Own {
@@ -83,17 +115,15 @@ func (c *Checker) mutationOf(e ast.Expr, v *types.Var) (token.Pos, bool) {
 				if types.IsTrivial(ci.Sig.Params[i].Type) {
 					continue
 				}
-				if _, isCall := a.(*ast.CallExpr); !isCall && rooted(a) {
-					hit(a.Pos())
+				if _, isCall := a.(*ast.CallExpr); !isCall {
+					check(a, a.Pos())
 				}
 			}
 		case *ast.AssignStmt:
-			if rooted(x.LHS) {
-				hit(x.At)
-			}
+			check(x.LHS, x.At)
 		}
 	})
-	return at, found
+	return at, what, found
 }
 
 // walkAST visits every node reachable from v, in source order.
@@ -123,36 +153,39 @@ func walkAST(v reflect.Value, visit func(any)) {
 type callUse struct {
 	expr    ast.Expr
 	mut     bool
-	borrows bool // the operand is, or borrows from, a variable
+	borrows bool          // the operand is, or borrows from, a variable
+	places  []borrowPlace // the places it borrows, when the operand knows them
 }
 
 // checkNestedConflicts refuses a call in which one operand borrows from
-// a variable and another operand changes that variable on the way: a
-// closure that touches m passed to a method holding m by inout, or
-// xs[0].push(grow(&xs)), where the element's address is taken before
+// a place and another operand changes a place that overlaps it on the
+// way: a closure that touches m passed to a method holding m by inout,
+// or xs[0].push(grow(&xs)), where the element's address is taken before
 // grow moves the elements. A mutable borrow of a plain variable or
 // field path may still be mutated by the arguments, which are evaluated
-// before the call: xs.push(xs.pop() or 0).
-func (c *Checker) checkNestedConflicts(uses []callUse) {
+// before the call: xs.push(xs.pop() or 0). Sibling fields do not
+// overlap: f(x.a, grow(&x.b)) is allowed. A closure uses what it
+// captures whole. It reports at most one fault and says whether it did.
+func (c *Checker) checkNestedConflicts(uses []callUse) bool {
 	for i, a := range uses {
 		if !a.borrows {
 			continue
 		}
-		v, interior, indices := c.pathRoot(a.expr)
-		if v == nil {
+		p, interior, indices, ok := c.pathPlace(a.expr)
+		places := a.places
+		if ok && places == nil {
+			places = c.resolve(p)
+		}
+		if len(places) == 0 {
 			continue
 		}
-		report := func(pos token.Pos, inClosure bool) {
-			if inClosure {
-				c.errorf(pos, "this closure uses %s, which the call holds by inout while the closure runs; pass what the closure needs as an argument, or read it into a variable first", v.Name())
-				return
-			}
-			c.errorf(pos, "%s is changed here while another operand of the same call borrows from it; evaluate this into a variable first", v.Name())
+		changed := func(pos token.Pos, q borrowPlace) {
+			c.errorf(pos, "%s is changed here while another operand of the same call borrows from it; evaluate this into a variable first", q.root.Name())
 		}
 		for _, ix := range indices {
-			if pos, ok := c.mutationOf(ix, v); ok {
-				report(pos, false)
-				return
+			if pos, q, ok := c.mutationOf(ix, places); ok {
+				changed(pos, q)
+				return true
 			}
 		}
 		for j, b := range uses {
@@ -160,20 +193,23 @@ func (c *Checker) checkNestedConflicts(uses []callUse) {
 				continue
 			}
 			if a.mut {
-				if pos, ok := c.closureUse(b.expr, v); ok {
-					report(pos, true)
-					return
+				for _, q := range places {
+					if pos, ok := c.closureUse(b.expr, q.root); ok {
+						c.errorf(pos, "this closure uses %s, which the call holds by inout while the closure runs; pass what the closure needs as an argument, or read it into a variable first", q.root.Name())
+						return true
+					}
 				}
 				if !interior {
 					continue
 				}
 			}
-			if pos, ok := c.mutationOf(b.expr, v); ok {
-				report(pos, false)
-				return
+			if pos, q, ok := c.mutationOf(b.expr, places); ok {
+				changed(pos, q)
+				return true
 			}
 		}
 	}
+	return false
 }
 
 // closureUse finds a closure inside e that captures v, and returns
