@@ -751,6 +751,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "184393432\n65.699084\n",
 		},
 		{
+			file:    "floatkey.aj",
+			wantOut: "zero true true\n1 negative zero\n1 11\n1 true\n1 2\n3 false never found\n2\n",
+		},
+		{
 			file:    "narrow.aj",
 			wantOut: "100 -100 300 300 5 18446744073709551615 -2147483648 255 300 9223372036854775807\n",
 		},
@@ -1144,6 +1148,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicflags.aj", must: true},
 		{file: "../checker/testdata/ok/tuplematch.aj", must: true},
 		{file: "../checker/testdata/ok/intops.aj", must: true},
+		{file: "../checker/testdata/ok/floatkey.aj", must: true},
 		{file: "../checker/testdata/ok/unrollnest.aj", must: true},
 		{file: "../checker/testdata/ok/constparam.aj", must: true},
 		{file: "../checker/testdata/ok/boolint.aj", must: true},

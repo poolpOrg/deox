@@ -1418,7 +1418,12 @@ them to fall in one run of slots, which with an unkeyed hash made
 word, an integer, a bool, a rune, is hashed by multiply-add-shift in
 128 bits, a strongly universal family; a string by SipHash-1-3; any
 other key, a tuple, a struct, an enum, by SipHash-1-3 over its
-scalars and length-prefixed strings in turn. `ALJUNA_HASH_SEED=n`
+scalars and length-prefixed strings in turn. A float is hashed by a
+canonical form of its bits, since keys that compare equal must hash
+alike: `0.0` and `-0.0` are one key, alone or inside a tuple or a
+struct. A NaN equals nothing, itself included, so a NaN key is never
+found again: `insert` adds an entry each time, `get` and `contains`
+miss, and only a walk of the map reaches it, as in Go. `ALJUNA_HASH_SEED=n`
 fixes the key, for a run that must repeat exactly; a test that passes
 only with it set is wrong. `regex` (compile, is_match, find, find_from, find_all,
 replace, replace_with and split over a Pike VM with capture groups;

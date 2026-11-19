@@ -2031,7 +2031,8 @@ func (g *Gen) hashFn(t types.Type) string {
 	case hashWord:
 		sb.WriteString("\treturn aj_hash_u64((uint64_t)(*v));\n}\n\n")
 	case hashFloat:
-		sb.WriteString("\tdouble f_ = (double)(*v); uint64_t b_; memcpy(&b_, &f_, 8);\n\treturn aj_hash_u64(b_);\n}\n\n")
+		// By its canonical bits: 0.0 and -0.0 are one key (aj_float_bits).
+		sb.WriteString("\treturn aj_hash_u64(aj_float_bits((double)(*v)));\n}\n\n")
 	case hashString:
 		sb.WriteString("\treturn aj_hash_str(aj_str_data(*v), (*v).len);\n}\n\n")
 	default:
@@ -2092,7 +2093,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		case x.Kind == types.String || x.Kind == types.Bytes:
 			fmt.Fprintf(sb, "\taj_hash_bytes(&h, aj_str_data(%s), %s.len);\n", path, path)
 		case x.IsFloat():
-			fmt.Fprintf(sb, "\t{ double f_ = (double)%s; uint64_t b_; memcpy(&b_, &f_, 8); aj_hash_word(&h, b_); }\n", path)
+			fmt.Fprintf(sb, "\taj_hash_word(&h, aj_float_bits((double)%s));\n", path)
 		case x.Kind == types.I128 || x.Kind == types.U128:
 			// Both halves: one word would make every pair of keys that
 			// differ above bit 63 collide.

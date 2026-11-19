@@ -842,6 +842,19 @@ static inline uint64_t aj_hash_u64(uint64_t x) {
 	return (uint64_t)(lo >> 64) + aj_hash_a1 * x;
 }
 
+/* The bits a float is hashed by. Keys that compare equal must hash
+ * alike, and 0.0 == -0.0 though their bits differ: both zeros hash as
+ * +0.0. A NaN equals nothing, itself included, so no lookup finds one
+ * whatever it hashes to; every NaN hashes as the same one, so that
+ * what a program does with them does not depend on their payloads. */
+static inline uint64_t aj_float_bits(double f) {
+	uint64_t b;
+	if (f == 0.0) f = 0.0;
+	if (f != f) return 0x7ff8000000000000ull;
+	memcpy(&b, &f, 8);
+	return b;
+}
+
 typedef struct aj_hasher {
 	uint64_t v0, v1, v2, v3;
 	uint64_t words;
