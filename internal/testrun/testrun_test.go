@@ -150,3 +150,43 @@ func TestBench(t *testing.T) {
 		t.Errorf("output lacks the bench line:\n%s", out.String())
 	}
 }
+
+// TestBenchOptLevel checks that the binary whose benchmarks are timed
+// is compiled as a release build is, and the binary of a plain test run
+// at the level that compiles fastest: a figure from -bench is that of
+// the code a built program runs.
+func TestBenchOptLevel(t *testing.T) {
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("no C compiler")
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "cc.log")
+	wrapper := filepath.Join(dir, "cc.sh")
+	script := "#!/bin/sh\necho \"$@\" >> " + log + "\nexec cc \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		bench     bool
+		want, not string
+	}{
+		{bench: false, want: "-O1", not: "-O2"},
+		{bench: true, want: "-O2", not: "-O1"},
+	} {
+		if err := os.RemoveAll(log); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		if _, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Bench: tc.bench, CC: wrapper}, "testdata/benching", &out); err != nil {
+			t.Fatalf("bench=%v: %v\n%s", tc.bench, err, out.String())
+		}
+		args, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flags := " " + strings.ReplaceAll(string(args), "\n", " ") + " "
+		if !strings.Contains(flags, " "+tc.want+" ") || strings.Contains(flags, " "+tc.not+" ") {
+			t.Errorf("bench=%v: the C compiler was run with %q; want %s and no %s", tc.bench, strings.TrimSpace(string(args)), tc.want, tc.not)
+		}
+	}
+}

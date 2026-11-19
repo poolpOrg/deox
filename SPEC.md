@@ -1863,7 +1863,10 @@ A benchmark is a `@bench` function with one `int` parameter, the
 iteration count, that runs its body that many times. `aljuna test
 -bench DIR` runs the tests and then each benchmark in a process of its
 own, doubling the count until a run takes half a second, and reports
-the nanoseconds per iteration of that run. `aljuna test -cover DIR`
+the nanoseconds per iteration of that run. A test binary is compiled at
+the optimisation level that compiles fastest; with `-bench` it is
+compiled as `aljuna build` compiles a program, so that a figure is that
+of the code a built program runs. `aljuna test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
 

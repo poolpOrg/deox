@@ -99,7 +99,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	// The libraries come after the sources: GNU ld resolves a library
 	// only for the objects named before it.
-	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
+	args := []string{"-std=gnu11", optLevel(opts), "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
 		filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "aj.c"), "-I", tmp, "-lm"}
 	for _, l := range cgen.Links(info) {
 		args = append(args, "-l"+l)
@@ -204,6 +204,17 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// optLevel is the optimisation level of the test binary: the level
+// that compiles fastest for a run of the tests, and that of a release
+// build (aljuna build) when benchmarks are timed, so that their figures
+// are those of the code a program would run.
+func optLevel(opts Options) string {
+	if opts.Bench {
+		return "-O2"
+	}
+	return "-O1"
 }
 
 // runBenches runs each @bench function in a process of its own and
