@@ -33,12 +33,19 @@ instructions under cachegrind with one worker for 200 000 keys.
 SipHash-1-3 for an integer is five rounds, about ninety instructions
 where FNV's eight multiplications were twenty-four: 25% more
 instructions and 36% more time over the whole benchmark. An integer,
-and any other key that is one word, is hashed instead by the high half
-of a·x + b in 128 bits, with a and b of 128 secret bits: two
-multiplications, and a strongly universal family, which is the
-property a table needs of it (the comment in `aj.h` has the argument
-and what it does not claim). That is 35% fewer instructions than the
-unkeyed hash had.
+and any other key that is one word, was hashed instead by the high half
+of a·x + b in 128 bits: two multiplications, 35% fewer instructions
+than the unkeyed hash had. That one did not last: it keeps a
+progression of keys a progression of hashes, and under about one
+secret in a hundred such keys fell in runs of slots and cost 20 to 70
+times as much. The word hash is now two folded multiplications (the
+128-bit product's halves XORed, twice), still two multiplications;
+600 random secrets showed no progression above 3 times the cost of
+random keys. The benchmark itself pays for it, 311 ms to 431 ms on the
+C backend: its keys are consecutive integers, which the first hash
+laid in consecutive slots, and a hash that scatters them misses the
+cache as any real hash does. One folded round was no faster (418 ms)
+and still had outliers of 10 to 27 times.
 
 Strings pay for the key. Three loops outside the suite, 500 000 keys
 inserted and each found four times, best of 3:

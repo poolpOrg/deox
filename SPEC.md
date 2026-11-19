@@ -1415,8 +1415,8 @@ starts, so that someone who chooses the keys of a table (the names in
 a JSON object, a request's headers, numbers in a file) cannot choose
 them to fall in one run of slots, which with an unkeyed hash made
 20 000 inserts cost 3 seconds where they cost 10 ms. A key of one
-word, an integer, a bool, a rune, is hashed by multiply-add-shift in
-128 bits, a strongly universal family; a string by SipHash-1-3; any
+word, an integer, a bool, a rune, is hashed by two folded
+multiplications with secret words; a string by SipHash-1-3; any
 other key, a tuple, a struct, an enum, by SipHash-1-3 over its
 scalars and length-prefixed strings in turn. A float is hashed by a
 canonical form of its bits, since keys that compare equal must hash

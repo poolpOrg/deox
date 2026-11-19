@@ -810,17 +810,13 @@ aj_string aj_rt_random_bytes(aj_size n);
  * seed, and with linear probing they make n inserts cost n squared.
  *
  * A key that is one word (an integer, a bool, a rune, a float's bits, a
- * pointer) is hashed by aj_hash_u64: multiply-add-shift in 128 bits,
- * the high half of a * x + b for a and b of 128 secret bits each. That
- * family is strongly universal (Dietzfelbinger 1996; Thorup, "High
- * Speed Hashing for Integers and Strings", 3.5): for any two different
- * x, over the choice of a and b, the two results are independent and
- * uniform, in every bit. So no set of integers chosen beforehand,
- * arithmetic progressions included, collides more than random pairs
- * would, and a table probed linearly costs at worst the square root
- * of its size per insertion in expectation, where it cost its size.
- * It is two multiplications, where SipHash is five rounds: the hashmap
- * benchmark is why (bench/RESULTS.md).
+ * pointer) is hashed by aj_hash_u64: two rounds of a folded
+ * multiplication by secret words, two multiplications in all where
+ * SipHash is five rounds (the hashmap benchmark is why:
+ * bench/RESULTS.md). It makes no claim a proof stands behind; what is
+ * measured is that sets of integers chosen beforehand, arithmetic
+ * progressions included, cost what random ones cost under every key
+ * tried (TestHashFlood; 600 random keys by hand, where one multiply-add-shift failed for 1 in 100).
  *
  * A string is hashed by aj_hash_str: SipHash-1-3 of its bytes
  * (Aumasson and Bernstein's SipHash with one compression round and
@@ -837,9 +833,17 @@ extern uint64_t aj_hash_k0, aj_hash_k1;
 extern uint64_t aj_hash_a0, aj_hash_a1, aj_hash_b0, aj_hash_b1;
 
 static inline uint64_t aj_hash_u64(uint64_t x) {
-	/* (a1 * 2^64 + a0) * x + b, modulo 2^128, shifted down by 64. */
-	unsigned __int128 lo = (unsigned __int128)aj_hash_a0 * x + (((unsigned __int128)aj_hash_b1 << 64) | aj_hash_b0);
-	return (uint64_t)(lo >> 64) + aj_hash_a1 * x;
+	/* Two folded multiplications: each is the full 128-bit product of
+	 * the word, offset by a secret, and an odd secret, its halves XORed
+	 * together. One multiply-add-shift keeps a progression of keys a
+	 * progression of hashes, and for about one key in a hundred its
+	 * step lands the keys in runs of slots: measured, 20 to 70 times
+	 * the cost of an insertion. The fold breaks the line, and the
+	 * second round leaves no word that a single product maps to zero. */
+	unsigned __int128 m = (unsigned __int128)(x ^ aj_hash_b0) * (aj_hash_a0 | 1);
+	uint64_t y = (uint64_t)m ^ (uint64_t)(m >> 64);
+	m = (unsigned __int128)(y ^ aj_hash_b1) * (aj_hash_a1 | 1);
+	return (uint64_t)m ^ (uint64_t)(m >> 64);
 }
 
 /* The bits a float is hashed by. Keys that compare equal must hash

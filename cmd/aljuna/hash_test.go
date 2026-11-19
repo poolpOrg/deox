@@ -98,12 +98,12 @@ func hashKeys(seed uint64) (k [6]uint64) {
 	return k
 }
 
-// wordHash is the hash of a key that is one word: the high half of
-// a*x + b in 128 bits.
+// wordHash is the hash of a key that is one word: two folded
+// multiplications, as aj_hash_u64 does them.
 func wordHash(k [6]uint64, x uint64) uint64 {
-	hi, lo := bits.Mul64(k[2], x)
-	_, carry := bits.Add64(lo, k[4], 0)
-	return hi + k[5] + carry + k[3]*x
+	hi, lo := bits.Mul64(x^k[4], k[2]|1)
+	hi, lo = bits.Mul64(hi^lo^k[5], k[3]|1)
+	return hi ^ lo
 }
 
 // words is a key as the sequence of words the runtime hashes it as.
@@ -120,7 +120,7 @@ func (w *words) str(s string) {
 
 // TestHashValues runs testdata/hashes.aj under two seeds and checks
 // every hash it prints against the algorithms the runtime documents:
-// multiply-add-shift for a key of one word, SipHash-1-3 of the bytes
+// two folded multiplications for a key of one word, SipHash-1-3 of the bytes
 // for a string, SipHash-1-3 of the key's words for anything else. Then
 // that the order of a map differs between the seeds and is the same
 // for one seed.
