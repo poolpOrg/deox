@@ -266,4 +266,15 @@ of it is in a release build, and nothing reads it at run time.
 `internal/cgen/debuginfo.go` writes it and `internal/debugger` holds the
 scripts.
 
-The LLVM backend takes no `-g` yet: its IR carries no debug metadata.
+## The LLVM backend
+
+`aljuna build -g -backend=llvm` is in its first stage: lines. The IR
+carries its own debug information, with the source names as the names
+of the functions, so everything about where the program is works as
+above, `break main.parse`, `break FILE.aj:LINE`, `next`, `step`,
+backtraces, `info tasks`, `task N`, and the panic trace has files and
+lines. What the program holds does not yet: the IR describes neither
+locals nor types, so `info locals` and `aljuna-locals` are empty in a
+function compiled to IR, and the line gdb prints at a stop has no
+arguments. Generic instances and the runtime stay C and are debugged
+as C. Build with the C backend to look at values.

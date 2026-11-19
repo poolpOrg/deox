@@ -391,6 +391,68 @@ func TestGDBCore(t *testing.T) {
 	)
 }
 
+// TestGDBLLVM checks a debug build of the LLVM backend, whose IR carries
+// its own debug information, lines for now: breakpoints by source name
+// and by line, stepping by statement, backtraces in source names and
+// lines without the C that leads into the IR, the tasks and the stack
+// of a parked one, and a panic trace with files and lines.
+func TestGDBLLVM(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang")
+	}
+	src, err := filepath.Abs("testdata/dbgtypes.aj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "prog")
+	build := exec.Command(driver(t), "build", "-g", "-backend=llvm", "-o", bin, src)
+	build.Env = append(os.Environ(), "ALJUNA_CACHE="+filepath.Join(dir, "cache"), "ALJUNA_STD="+std)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("aljuna build -g -backend=llvm: %v\n%s", err, out)
+	}
+	if trace := runPanic(t, bin, nil); !strings.Contains(trace, "panic: shadow\n  at main.main ("+src+":158)\n") {
+		t.Errorf("the panic trace of the debug build does not name the line of the panic:\n%s", trace)
+	}
+	out := gdbBatch(t, bin, nil,
+		"break main.parse", "break dbgtypes.aj:"+stopLine(t, "tasks"),
+		"run", "bt", "next", "next", "next",
+		"continue", "bt", "info tasks", "task 5", "bt")
+	for _, want := range []string{
+		"Breakpoint 1, ll_aje_main_f_parse () at " + src + ":50",
+		"#0  main.parse () at " + src + ":50",
+		"\n51\t    let total = limit + int(text.len())\n",
+		"\n52\t    if total > 100 {\n",
+		"\n53\t        let total = \"shadow\"\n",
+		"#0  main.tasks () at " + src + ":" + stopLine(t, "tasks"),
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("gdb output lacks %q", want)
+		}
+	}
+	wantMatches(t, out,
+		`^#1 +0x[0-9a-f]+ in main\.main \(\) at .*dbgtypes\.aj:152$`,
+		`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.tasks at dbgtypes\.aj:[0-9]+$`,
+		`^  5 +parked: select on 2 channel operations +main\.chooser at dbgtypes\.aj:[0-9]+$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(\) at .*dbgtypes\.aj:126$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in <spawn [0-9]+> \(\) at .*dbgtypes\.aj:140$`,
+	)
+	// The C functions that lead into the IR are on the generated file's
+	// own lines, and a backtrace of the program leaves them out.
+	for _, glue := range []string{"main.aj.c", "aj_task_entry"} {
+		if strings.Contains(out, glue) {
+			t.Errorf("the backtraces show %s", glue)
+		}
+	}
+	if t.Failed() {
+		t.Logf("gdb output:\n%s", out)
+	}
+}
+
 // lldbBatch runs lldb on the program with the script imported.
 func lldbBatch(t *testing.T, bin string, commands ...string) string {
 	t.Helper()

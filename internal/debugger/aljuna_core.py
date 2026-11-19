@@ -104,6 +104,10 @@ def aljuna_source_function(info, cname):
     function of the program: the runtime, helpers, handlers."""
     if not cname:
         return None
+    if cname in info.by_source or cname.startswith(("<closure ", "<spawn ")):
+        # The LLVM backend's debug information names a function as the
+        # source does.
+        return cname
     if cname in info.funcs:
         return info.funcs[cname]["n"]
     if cname.startswith("ll_") and cname[3:] in info.funcs:
@@ -120,13 +124,11 @@ def aljuna_source_function(info, cname):
 def aljuna_is_runtime_function(cname, filename):
     """Whether a frame is the runtime's or generated glue, which a
     backtrace of the program leaves out."""
-    if not cname:
-        return False
-    if cname.startswith(("aj_", "ajfu_", "ajv_", "ajb_", "ajfr_", "ajrt_", "ajh_", "ajcb_")):
-        return True
     if filename and (filename.endswith("/aj.c") or filename == "aj.c" or filename.endswith(".aj.c")):
         return True
-    return False
+    if not cname:
+        return False
+    return cname.startswith(("aj_", "ajfu_", "ajv_", "ajb_", "ajfr_", "ajrt_", "ajh_", "ajcb_"))
 
 
 def aljuna_source_local(cname, argument=False):

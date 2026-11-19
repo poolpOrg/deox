@@ -866,7 +866,7 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		}
 		body = strings.Replace(body, "\t@LEAF@\n", check, 1)
 	}
-	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s)%s {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), fn.attrs, size, fn.entry.String(), body)
+	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s)%s {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), fn.attrs+l.dbgDefine(name), size, fn.entry.String(), body)
 	if hasPad {
 		l.emitHandler(fn, name)
 	}

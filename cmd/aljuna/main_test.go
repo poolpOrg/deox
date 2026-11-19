@@ -226,19 +226,6 @@ func TestDebugCache(t *testing.T) {
 	}
 }
 
-// TestDebugLLVM checks that -g with the LLVM backend is refused with a
-// message that says what to do instead.
-func TestDebugLLVM(t *testing.T) {
-	cmd := exec.Command(driver(t), "build", "-g", "-backend=llvm", "-o", filepath.Join(t.TempDir(), "prog"), "testdata/debug.aj")
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		t.Fatalf("expected an error, got:\n%s", out)
-	}
-	if !strings.Contains(string(out), "-g is not supported by the LLVM backend") || !strings.Contains(string(out), "C backend") {
-		t.Errorf("the error does not say to use the C backend:\n%s", out)
-	}
-}
-
 // TestGDB stops a debug build at a line of the .aj source and checks
 // that gdb names the source there, in the backtrace of a task's stack,
 // and prints the locals.

@@ -47,6 +47,12 @@ func GenerateLLVMTestsCover(info *checker.Info, opts CoverOptions) (c string, ll
 // generateLLVM is generate for the LLVM backend: the bridging C unit and
 // the IR unit of a program, or of a package's tests.
 func generateLLVM(info *checker.Info, tests bool, cov *coverPlan) (c string, ll string, err error) {
+	return generateLLVMWith(info, tests, cov, "")
+}
+
+// generateLLVMWith is generateLLVM, for a debug build when debugFile is
+// not empty: the name the C unit will be compiled under (llvmdebug.go).
+func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile string) (c string, ll string, err error) {
 	g := newGen(info)
 	if g.main == nil {
 		return "", "", &Error{"no main package"}
@@ -54,6 +60,10 @@ func generateLLVM(info *checker.Info, tests bool, cov *coverPlan) (c string, ll 
 	g.cov = cov.unit(nil)
 	g.bridge = true
 	g.ll = newLLGen(g)
+	if debugFile != "" {
+		g.debug, g.genFile = true, debugFile
+		g.ll.dbg = newLLDebug()
+	}
 	g.pre.WriteString("typedef struct aj_unit_ { char _; } aj_unit_;\n")
 	var mainFn *types.Func
 	for _, d := range info.Decls[g.main] {

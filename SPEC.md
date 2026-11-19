@@ -2357,7 +2357,18 @@ signatures and C-layout types at the boundary.
   frames are larger, so a program that recurses deeply may need
   `ALJUNA_STACK` or `ALJUNA_MAIN_STACK` raised (§6.1). The flags are part of the key every object is
   cached under, so debug and release builds share nothing. `-g` with
-  `-backend=llvm` is refused: the IR writer emits no debug metadata.
+  `-backend=llvm` is in its first stage, lines
+  (`internal/cgen/llvmdebug.go`): the IR carries a compile unit, a
+  file per source file, a subprogram per function whose name is the
+  source name (`main.parse`, `<closure 3>`, `<spawn 2>`) and whose
+  linkage name is the IR symbol, and on every instruction the line of
+  the statement it was emitted for, or of the call it belongs to when
+  the statement spans several. It is compiled at `-O0` with frame
+  pointers. So a debugger stops by file and line and by source name,
+  steps by statement, and shows source names and lines in backtraces,
+  for tasks too; locals and their types are not described yet, and
+  `info locals` in an IR frame is empty. The C the IR bridges to, the
+  generic instances and the runtime, is debugged as in the C backend.
   The C names above are what the debugger's own commands take. So that
   a program can be read as its source, a debug build also says what the
   C compiler's debug information cannot (`internal/cgen/debuginfo.go`):

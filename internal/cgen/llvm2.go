@@ -473,6 +473,7 @@ func (l *llGen) blockValue(b *ast.Block, rt types.Type, res string) {
 		if es, ok := stmts[len(stmts)-1].(*ast.ExprStmt); ok {
 			l.stmts(stmts[:len(stmts)-1])
 			if !l.fn.term {
+				l.dbgAt(es.Pos())
 				l.coverStmt(es)
 				saved := l.fn.temps
 				l.fn.temps = nil

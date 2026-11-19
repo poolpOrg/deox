@@ -79,6 +79,7 @@ type llGen struct {
 	// lastClosureBody is the IR body of the closure closureValue built last.
 	lastClosureBody string
 	sortN           int
+	dbg             *llDebug // a debug build's metadata (llvmdebug.go)
 }
 
 func newLLGen(g *Gen) *llGen {
@@ -100,6 +101,7 @@ func (l *llGen) unit() string {
 	}
 	out.WriteString("\n")
 	out.WriteString(l.funcs.String())
+	out.WriteString(l.dbgMetadata())
 	return out.String()
 }
 
@@ -691,7 +693,7 @@ type llFn struct {
 }
 
 func (l *llGen) emit(format string, args ...any) {
-	fmt.Fprintf(&l.fn.body, "\t"+format+"\n", args...)
+	fmt.Fprintf(&l.fn.body, "\t"+format+l.dbgSuffix(format)+"\n", args...)
 }
 
 func (l *llGen) tmp() string {
@@ -1297,12 +1299,14 @@ func (l *llGen) blockStmt(b *ast.Block) {
 }
 
 func (l *llGen) stmt(s ast.Stmt) {
+	restore := l.dbgAt(s.Pos())
 	l.coverStmt(s)
 	saved := l.fn.temps
 	l.fn.temps = nil
 	l.stmt0(s)
 	l.flushTemps()
 	l.fn.temps = saved
+	restore()
 }
 
 func (l *llGen) stmt0(s ast.Stmt) {
@@ -1896,6 +1900,7 @@ func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
 
 func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 	l.coverExpr(e)
+	l.dbgCall(e)
 	if l.fn.placing > 0 || l.fn.reading > 0 {
 		// An operand inside a place is its own expression.
 		p, r := l.fn.placing, l.fn.reading

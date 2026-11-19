@@ -325,13 +325,17 @@ class AljunaFrameDecorator(FrameDecorator):
 def _aj_hidden(frame):
     """Whether a backtrace of the program leaves this frame out."""
     name = frame.name()
+    sal = frame.find_sal()
+    filename = sal.symtab.filename if sal.symtab else None
     if aljuna_source_function(_aj_info, name) is not None:
-        return False
+        # A function of the program, unless this is the C that leads to
+        # it under the LLVM backend, which is on the generated file's
+        # own lines.
+        return aljuna_is_runtime_function(None, filename)
     if name is None:
         # The end of a task's stack: no caller, no code.
         return frame.pc() == 0 or frame.older() is None
-    sal = frame.find_sal()
-    return aljuna_is_runtime_function(name, sal.symtab.filename if sal.symtab else None)
+    return aljuna_is_runtime_function(name, filename)
 
 
 class AljunaFrameFilter(object):

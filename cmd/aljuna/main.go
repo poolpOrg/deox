@@ -141,10 +141,6 @@ func fatal(err error) {
 // build compiles the generated C with the system compiler. A debug build
 // carries #line directives and debug information (SPEC §10).
 func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
-	if debug && backend == "llvm" {
-		fmt.Fprintln(os.Stderr, "-g is not supported by the LLVM backend: its IR carries no debug metadata; build with the C backend (drop -backend=llvm) to debug")
-		os.Exit(2)
-	}
 	info := check(name, src)
 	var units []cgen.Unit
 	ll := ""
@@ -155,9 +151,14 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 			fatal(err)
 		}
 		if backend == "llvm" {
-			var c string
-			if c, ll, err = cgen.GenerateLLVMCover(info, opts); err == nil {
-				units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c}}
+			var c, file string
+			if debug {
+				c, ll, file, err = cgen.GenerateLLVMDebugCover(info, opts)
+			} else {
+				c, ll, err = cgen.GenerateLLVMCover(info, opts)
+			}
+			if err == nil {
+				units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c, File: file}}
 			}
 		} else {
 			units, err = cgen.GeneratePackagesCover(info, opts, debug)
@@ -173,6 +174,14 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 				fmt.Fprintf(os.Stderr, "warning: -coverpkg: no package of this program matches %s\n", p)
 			}
 		}
+	} else if debug && backend == "llvm" {
+		// The IR carries its own debug metadata (llvmdebug.go).
+		c, ir, file, err := cgen.GenerateLLVMDebug(info)
+		if err != nil {
+			fatal(err)
+		}
+		units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c, File: file}}
+		ll = ir
 	} else if debug {
 		var err error
 		units, err = cgen.GenerateDebug(info)
@@ -305,8 +314,13 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 		objects = append(objects, obj)
 	}
 	if ll != "" {
-		// The IR unit, compiled by clang; cached like the C units.
-		obj := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], tc.ir[1:], "", ll)+".o")
+		// The IR unit, compiled by clang; cached like the C units. A
+		// debug build is not optimised, as its C is not.
+		irLevel := "-O2"
+		if debug {
+			irLevel = "-O0"
+		}
+		obj := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irLevel), "", ll)+".o")
 		if _, err := os.Stat(obj); err != nil {
 			src := filepath.Join(dir, "u.ll")
 			if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
@@ -314,7 +328,7 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 				os.Exit(1)
 			}
 			tmp := obj + fmt.Sprintf(".%d", os.Getpid())
-			args := append(append([]string{}, tc.ir...), "-O2", "-c", "-Wno-override-module", "-o", tmp, src)
+			args := append(append([]string{}, tc.ir...), irLevel, "-c", "-Wno-override-module", "-o", tmp, src)
 			if err := tc.run("compile", "", args); err != nil {
 				keep := filepath.Join(os.TempDir(), "aljuna-last-build.ll")
 				os.WriteFile(keep, []byte(ll), 0o644)
