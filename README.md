@@ -87,7 +87,7 @@ on, and clang 15 or later for `-backend=llvm`.
   `bzip2` to decompress, `xxhash` for their checksums), the archives
   (`tar`, `zip`, and `archive`, which tells formats apart and holds the
   rules of safe extraction), `runtime`,
-  `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`. Written in
+  `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`, `sql`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests. `time` has named time zones, read from the system's IANA
@@ -103,6 +103,10 @@ on, and clang 15 or later for `-backend=llvm`.
   `decimal` is exact decimal arithmetic for money, 38 digits and a
   scale, where rounding is always asked for by name
   (`total.div(count, 2, decimal.Rounding.HalfEven)?`).
+  `sql` is the interface to SQL databases: parameters bound by type,
+  never spliced into the text, typed rows, and transactions that a
+  panic or an early return rolls back
+  (`db.query("select name from item where id = ?", [sql.int(id)])?`).
   `websocket` is RFC 6455 with permessage-deflate, a server inside an
   `http` handler (`websocket.upgrade(req, opts, f)`) and a client
   (`websocket.dial("ws://...")`); `wss` dials it over `tls`.

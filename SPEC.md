@@ -1755,6 +1755,23 @@ written. Its tests compare checksums with Python's `decimal` module
 on operands both sides draw (`scripts/decimal_vectors.py`); a Go test
 asks a running `python3` at random and runs the cases of the General
 Decimal Arithmetic test suite that apply to a fixed scale.
+`sql` is a small interface to SQL databases, the same over every
+driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
+with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
+for parameters given by name and `_ctx` forms that a context stops;
+`Rows` read one `Row` at a time, with typed columns by position and
+by name (`int`, `float`, `text`, `blob`, `bool`, `decimal`, `time`,
+`is_null`, and `opt_` forms that give None for NULL); a `Value` enum
+with Null; and errors as values that carry a `Kind`, the driver's
+code and the SQLSTATE. A value never becomes part of the text of a
+query: it travels beside it, bound by its type, and no function takes
+a query assembled from data. `transaction` runs a function inside a
+transaction, committed when it returns Ok and rolled back when it
+returns Err; a `Tx` that is dropped any other way, an early return or
+a panic, rolls back in its destructor; `nested` does the same with a
+savepoint. A Conn keeps the statements it has prepared, by their
+text. A driver is a package that implements the `DriverConn` and
+`DriverStmt` interfaces and returns `sql.connect` of the first.
 Each package's `_test.aj` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
