@@ -1199,9 +1199,12 @@ found one friction, now removed (a character literal could not be
 compared with a byte of a string, so parsers wrote character codes),
 and one bug in the LLVM backend: a panic read the drop flags of locals
 not yet initialised. They also met two things left as they are: a
-tuple cannot be built from two borrows to match them together, and the
-wrapping operations of §4.3 are not written yet, so a generator
-multiplies wide and truncates. What
+tuple could not be built from two borrows to match them together, and
+the wrapping operations of §4.3 were not written, so a generator
+multiplied wide and truncated; both are in now. Writing those found
+that a literal too large for its type was accepted, and that the
+backends disagreed on negating the smallest value of a narrow type.
+What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
 and the 256 KiB stack default on OpenBSD (§6.1).

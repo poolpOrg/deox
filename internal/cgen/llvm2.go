@@ -1902,6 +1902,20 @@ func (l *llGen) tupleLit(x *ast.TupleLit, want types.Type) llVal {
 	tt := types.Underlying(t).(*types.Tuple)
 	lo := l.layoutOf(t)
 	p := l.allocaFor(t, "tup")
+	if l.g.info.Borrowed[x] {
+		// A match subject made of borrows: the bits of each element,
+		// which stays where it is and is dropped by its owner.
+		for i, e := range x.Elems {
+			et := l.g.subst(tt.Elems[i])
+			v := l.coerceTo(l.expr(e, et), et, e)
+			if l.isScalar(et) {
+				l.store(et, l.gep(p, lo.fields[i].off), l.coerce(v, et).v)
+			} else {
+				l.memcpy(l.gep(p, lo.fields[i].off), v.v, et)
+			}
+		}
+		return llVal{t: t, v: p}
+	}
 	for i, e := range x.Elems {
 		et := l.g.subst(tt.Elems[i])
 		v := l.expr(e, et)

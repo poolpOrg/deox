@@ -589,7 +589,7 @@ func (c *Checker) checkLoopControl(kind token.Kind, label string, pos token.Pos)
 func (c *Checker) ifHeader(s *ast.IfStmt) {
 	c.pushScope()
 	if s.Let != nil {
-		subj := c.valueExpr(s.Cond, nil, "if let")
+		subj := c.subjectExpr(s.Cond, s.Own, "if let")
 		if subj.mode == invalid {
 			c.declarePatternInvalid(s.Let)
 			return
@@ -607,7 +607,7 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 			st, borrow = inner, true
 			c.info.MatchDeref[s.Cond] = true
 		}
-		c.pattern(s.Let, st, borrow, subj.v)
+		c.subjectPattern(s.Let, st, borrow, subj)
 		if c.irrefutable(s.Let, st) {
 			c.errorf(s.Let.Pos(), "this pattern always matches; use let instead of if let")
 		}
@@ -774,7 +774,7 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	c.pushScope()
 	var consumed *types.Var
 	if s.Let != nil {
-		subj := c.valueExpr(s.Cond, nil, "while let")
+		subj := c.subjectExpr(s.Cond, s.Own, "while let")
 		if subj.mode != invalid {
 			st := subj.typ
 			borrow := subj.borrowed || subj.v != nil
@@ -789,7 +789,7 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 				st, borrow = inner, true
 				c.info.MatchDeref[s.Cond] = true
 			}
-			c.pattern(s.Let, st, borrow, subj.v)
+			c.subjectPattern(s.Let, st, borrow, subj)
 			if c.irrefutable(s.Let, st) {
 				c.errorf(s.Let.Pos(), "this pattern always matches; the loop would never end")
 			}

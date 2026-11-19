@@ -224,6 +224,10 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "integer overflow in -",
 		},
 		{
+			file:    "tuplematch.aj",
+			wantOut: "same | abc != abd | left failed | right failed: gone | held one two | mixed\n6 0\nmine and one\nstill mine\nend\ndrop mine\ndrop two\ndrop one\n",
+		},
+		{
 			file:      "panicflags.aj",
 			wantOut:   "65280\n",
 			wantExit:  -1,
@@ -595,6 +599,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/maze.aj", args: []string{"selftest"}, must: true},
 		{file: "../checker/testdata/ok/bytelit.aj", must: true},
 		{file: "../checker/testdata/ok/panicflags.aj", must: true},
+		{file: "../checker/testdata/ok/tuplematch.aj", must: true},
 		{file: "../checker/testdata/ok/intops.aj", must: true},
 		{file: "../checker/testdata/ok/minlit.aj", must: true},
 	}

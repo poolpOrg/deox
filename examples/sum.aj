@@ -84,14 +84,6 @@ fn hash_all(files: own List[string], workers: int) -> List[Done] {
     return out
 }
 
-// digest is the hex digest of a file that was hashed, or nothing.
-fn digest(d: Done) -> string {
-    return match d.outcome {
-        Digest(hex) => hex.copy()
-        Failed(_)   => ""
-    }
-}
-
 fn report(done: List[Done]) -> bool {
     var ok = true
     for d in done {
@@ -163,7 +155,10 @@ fn selftest() -> Result[(), io.Error] {
     for i in 0..again.len() {
         let a = again.get(i) or break
         let b = done.get(i) or break
-        if a.name != b.name || digest(a) != digest(b) { same = false }
+        match (a.outcome, b.outcome) {
+            (Digest(x), Digest(y)) => { if x != y || a.name != b.name { same = false } }
+            _                      => { same = false }
+        }
     }
     print(f"one worker agrees: {same}")
     os.write_lines("list", lines)?

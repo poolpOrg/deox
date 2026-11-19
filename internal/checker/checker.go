@@ -61,12 +61,13 @@ type Checker struct {
 	// shareability requirement on captures and moved arguments.
 	spawning bool
 
-	resultType      *types.Named // prelude Result
-	optionType      *types.Named // prelude Option
-	listType        *types.Named // prelude List
-	mapType         *types.Named // prelude Map
-	errorType       *types.Named // prelude Error interface
-	formattableType *types.Named // prelude Formattable interface
+	resultType      *types.Named  // prelude Result
+	optionType      *types.Named  // prelude Option
+	subjectTuple    *ast.TupleLit // the tuple being checked as the subject of a match
+	listType        *types.Named  // prelude List
+	mapType         *types.Named  // prelude Map
+	errorType       *types.Named  // prelude Error interface
+	formattableType *types.Named  // prelude Formattable interface
 }
 
 // pkg is a package during checking.

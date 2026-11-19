@@ -128,7 +128,8 @@ type operand struct {
 	expr ast.Expr // the expression this operand came from
 
 	// Non-value operands.
-	conv     string // for convfn: "truncate" or "saturate"
+	roots    []*types.Var // for a tuple of borrows: the variable each element borrows from
+	conv     string       // for convfn: "truncate" or "saturate"
 	pkg      *pkg
 	enum     *types.Named
 	variant  *types.Variant
@@ -2161,7 +2162,10 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 			wt = nil
 		}
 	}
+	view := c.subjectTuple == e
+	c.subjectTuple = nil
 	tt := &types.Tuple{}
+	var ops []*operand
 	for i, el := range e.Elems {
 		var ew types.Type
 		if wt != nil {
@@ -2169,10 +2173,77 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 		}
 		op := c.valueExpr(el, ew, "tuple element")
 		t := c.assignTo(op, ew, "tuple element", el.Pos())
-		c.consume(op, "build a tuple")
+		ops = append(ops, op)
 		tt.Elems = append(tt.Elems, t)
 	}
+	if view {
+		// The subject of a match: when an element cannot be moved and
+		// none is a temporary, nothing is moved and the bindings borrow,
+		// each from the variable its element came from.
+		anyBorrow, anyTemp := false, false
+		for _, op := range ops {
+			if op.mode != value || types.IsTrivial(op.typ) {
+				continue
+			}
+			if op.borrowed || (op.v != nil && op.field) {
+				// A borrow, or a field that cannot be moved out.
+				anyBorrow = true
+			} else if op.v == nil {
+				anyTemp = true
+			}
+		}
+		if anyBorrow && !anyTemp {
+			roots := make([]*types.Var, len(ops))
+			for i, op := range ops {
+				roots[i] = op.v
+			}
+			return &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
+		}
+	}
+	for _, op := range ops {
+		c.consume(op, "build a tuple")
+	}
 	return &operand{mode: value, typ: tt, pos: e.At}
+}
+
+// subjectExpr checks the subject of a match, an if let or a while let.
+// A tuple written there may be a view of borrows (see tupleLit) unless
+// the subject is consumed with own.
+func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
+	inner := e
+	for {
+		p, ok := inner.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		inner = p.X
+	}
+	if t, ok := inner.(*ast.TupleLit); ok && !own {
+		c.subjectTuple = t
+	}
+	op := c.valueExpr(e, nil, what)
+	c.subjectTuple = nil
+	return op
+}
+
+// subjectPattern checks a pattern against a subject. The bindings of a
+// tuple of borrows borrow from the variable of their own element.
+func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, subj *operand) {
+	if subj.roots == nil {
+		c.pattern(p, t, borrowed, subj.v)
+		return
+	}
+	tp, isTuple := p.(*ast.TuplePat)
+	tt, _ := types.Underlying(t).(*types.Tuple)
+	if !isTuple || tt == nil || len(tp.Elems) != len(tt.Elems) || len(tp.Elems) != len(subj.roots) {
+		if c.pattern(p, t, borrowed, nil) > 0 {
+			c.errorf(p.Pos(), "a tuple of borrows is matched element by element; write a tuple pattern here")
+		}
+		return
+	}
+	for i, el := range tp.Elems {
+		c.pattern(el, tt.Elems[i], borrowed, subj.roots[i])
+	}
 }
 
 func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
@@ -2428,7 +2499,7 @@ func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *ope
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
-	subj := c.valueExpr(e.Subject, nil, "match subject")
+	subj := c.subjectExpr(e.Subject, e.Own, "match subject")
 	if subj.mode == invalid {
 		for _, arm := range e.Arms {
 			c.expr(arm.Body, nil)
@@ -2463,7 +2534,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.restore(saved)
 		c.pushScope()
 		pats = append(pats, arm.Pattern)
-		c.pattern(arm.Pattern, st, bindBorrow, subj.v)
+		c.subjectPattern(arm.Pattern, st, bindBorrow, subj)
 		var op *operand
 		if be, ok := arm.Body.(*ast.BlockExpr); ok {
 			op = c.blockValue(be.Block, want)

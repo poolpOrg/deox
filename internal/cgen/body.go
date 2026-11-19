@@ -2176,6 +2176,14 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 		return "(aj_unit_){ 0 }"
 	}
 	var parts []string
+	if g.info.Borrowed[x] {
+		// A match subject made of borrows: the bits of each element,
+		// which stays where it is and is dropped by its owner.
+		for i, el := range x.Elems {
+			parts = append(parts, fmt.Sprintf("._%d = %s", i, g.genExpr(el, false)))
+		}
+		return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
+	}
 	for i, el := range x.Elems {
 		parts = append(parts, fmt.Sprintf("._%d = %s", i, g.genExpr(el, true)))
 	}

@@ -588,6 +588,18 @@ let reply = match own msg {
 }
 ```
 
+A tuple written as the subject is matched element by element. When an
+element is a borrow, or a field that cannot be moved out, nothing is
+moved: each binding borrows from the variable its element came from,
+which stays read-only for the arm.
+
+```
+match (a.outcome, b.outcome) {
+    (Digest(x), Digest(y)) => x == y
+    _                      => false
+}
+```
+
 `if let` and `while let` take the same `own`, after the `=`. The subject
 is consumed whether or not the pattern matches: when it does not, it is
 dropped before the else branch runs, and it is gone after the `if`
