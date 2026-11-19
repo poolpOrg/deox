@@ -740,6 +740,14 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 		}
 		n.SetUnderlying(it)
 		for _, m := range d.Methods {
+			if len(m.TypeParams) > 0 {
+				// An interface is also a type at runtime (SPEC §3.1), and
+				// its method table has one entry per method: there is no
+				// one function a generic method could put there.
+				tp := m.TypeParams[0]
+				c.errorf(tp.At, "an interface method cannot have type parameters: an interface is also a type with a method table, which holds one function per method (SPEC §3.1); take it out of the interface and write it as a free function bounded by the interface: fn %s[S: %s, %s](s: S, ...)", m.Name, d.Name, tp.Name)
+				continue
+			}
 			sig := c.signatureOf(m, scope, nil)
 			if m.Receiver != nil {
 				sig.Recv = &types.Param{Mode: m.Receiver.Mode}

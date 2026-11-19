@@ -427,6 +427,10 @@ inference across statements.
 - *Default method bodies in interfaces.* With structural satisfaction a
   default body makes every type satisfy the interface. Shared behaviour over
   an interface is a generic free function.
+- *Type parameters on an interface method.* Every interface is also a
+  type with a method table, and a table holds one function per method. A
+  method that needs its own type parameter is a generic free function
+  bounded by the interface.
 - *Adding methods to types from other packages.* Structural satisfaction
   plus package-local methods lets two instantiations of the same generic
   type disagree on what hashing means; this is why Rust has the orphan rule.
