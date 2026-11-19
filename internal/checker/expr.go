@@ -243,17 +243,44 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 		// again, so its captures are borrows.
 		c.capture(v, pos)
 		if !c.fn.runOnce {
-			c.errorf(pos, "cannot move %s out of a closure that may be called again; call %s.copy() instead", v.Name(), v.Name())
+			c.errorf(pos, "cannot move %s out of a closure that may be called again; %s", v.Name(), c.secondUse(v, "here"))
 			return
 		}
 	}
 	c.fn.moved[v] = pos
 }
 
+// secondUse says how to use v where it was moved (at, as "at line 3" or
+// "here") and still have it afterwards, by what its type allows: a
+// copy for a copyable type, which for a ref is another handle to the
+// same object; a borrow or another order of things for a type that
+// cannot be copied, where telling the reader to call .copy() would
+// send them to a second error.
+func (c *Checker) secondUse(v *types.Var, at string) string {
+	name, t := v.Name(), v.Type
+	if _, ok := t.(*types.Ref); ok {
+		return fmt.Sprintf("call %s.copy() %s to pass a second handle: copying a ref copies the handle, and both name the same object", name, at)
+	}
+	if t == nil || types.IsCopyable(t) {
+		return fmt.Sprintf("call %s.copy() %s if both uses are needed", name, at)
+	}
+	why := fmt.Sprintf("%s cannot be copied", t)
+	if tp, ok := t.(*types.TypeParam); ok {
+		why = fmt.Sprintf("%s is not known to be copyable (bound it [%s: copyable] to copy it)", tp, tp)
+	}
+	s := fmt.Sprintf("%s, so %s can be used once: borrow it %s instead (pass it without own), or restructure so that the move is its last use", why, name, at)
+	if n, ok := t.(*types.Named); ok && n.Obj != nil && n.Method("drop") == nil {
+		if _, isStruct := n.Underlying().(*types.Struct); isStruct {
+			s += fmt.Sprintf(", or take it apart with let %s{ ... } = %s and move the fields", n.Obj.Name(), name)
+		}
+	}
+	return s
+}
+
 // checkNotMoved reports a use after move.
 func (c *Checker) checkNotMoved(v *types.Var, pos token.Pos) {
 	if mp, ok := c.fn.moved[v]; ok {
-		c.errorf(pos, "%s was moved at line %d and cannot be used again; call %s.copy() at line %d if both uses are needed", v.Name(), mp.Line, v.Name(), mp.Line)
+		c.errorf(pos, "%s was moved at line %d and cannot be used again; %s", v.Name(), mp.Line, c.secondUse(v, fmt.Sprintf("at line %d", mp.Line)))
 		return
 	}
 	if mp, ok := c.fn.deferMoved[v]; ok {

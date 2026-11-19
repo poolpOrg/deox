@@ -704,7 +704,7 @@ func (c *Checker) exitLoop(f *loopFrame, mayskip bool) {
 			c.errorf(p, "while let own consumes %s each time round; assign it a new value on every path through the loop body", v.Name())
 			continue
 		}
-		c.errorf(p, "%s is moved inside a loop; the next iteration would use a moved value. Move it outside the loop, or call %s.copy() here", v.Name(), v.Name())
+		c.errorf(p, "%s is moved inside a loop; the next iteration would use a moved value. Move it outside the loop, or: %s", v.Name(), c.secondUse(v, "here"))
 	}
 	if mayskip {
 		for v, p := range f.before.moved {
