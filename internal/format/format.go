@@ -489,6 +489,16 @@ func (p *printer) pattern(pt ast.Pattern) string {
 			parts = append(parts, p.pattern(e))
 		}
 		return "(" + strings.Join(parts, ", ") + ")"
+	case *ast.StructPat:
+		var parts []string
+		for _, f := range pt.Fields {
+			if b, ok := f.Pat.(*ast.BindPat); ok && b.Name == f.Name {
+				parts = append(parts, f.Name)
+			} else {
+				parts = append(parts, f.Name+": "+p.pattern(f.Pat))
+			}
+		}
+		return strings.Join(pt.Path, ".") + "{ " + strings.Join(parts, ", ") + " }"
 	case *ast.VariantPat:
 		s := strings.Join(pt.Path, ".")
 		if len(pt.Args) > 0 {

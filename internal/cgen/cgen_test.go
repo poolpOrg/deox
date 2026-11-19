@@ -234,6 +234,70 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "integer overflow in *",
 		},
 		{
+			file:    "letborrow.aj",
+			wantOut: "1\n1\n1\n",
+		},
+		{
+			file:    "usercmp.aj",
+			wantOut: "true false true true\n1.0 one\n2.0 two\n3.1\n",
+		},
+		{
+			file:    "localinout.aj",
+			wantOut: "2 1\n",
+		},
+		{
+			file:    "listeq.aj",
+			wantOut: "true\ntrue\n",
+		},
+		{
+			file:    "fmtpad.aj",
+			wantOut: "[    #7] [#7    ]\n",
+		},
+		{
+			file:    "structpat.aj",
+			wantOut: "drop ann\n3: ann arrives\n4: 7 leaves\nat the start | a departure at 5 | number 5\ndrop bob\ndone!\nnot nine\n",
+		},
+		{
+			file:    "branchborrow.aj",
+			wantOut: "a\ndrop fresh\nfresh\na\ndrop a\na 3 16\nend\n",
+		},
+		{
+			file:    "ifborrow.aj",
+			wantOut: "1\n1\n",
+		},
+		{
+			file:    "letifborrow.aj",
+			wantOut: "zero\none\nend\ndrop zero\ndrop one\n",
+		},
+		{
+			file:    "fieldofcall.aj",
+			wantOut: "num 7\n",
+		},
+		{
+			file:    "orreturn.aj",
+			wantOut: "x?\n",
+		},
+		{
+			file:    "itertemp.aj",
+			wantOut: "li|r0|1\nfrob|r0\nhalt\n",
+		},
+		{
+			file:    "patconst.aj",
+			wantOut: "halt jump op 9\ngreeted\njump x\nbound 5\n",
+		},
+		{
+			file:    "shortcircuit.aj",
+			wantOut: "kept string 0\nanother one 0\nkept string 1\nanother one 1\nkept string 2\nanother one 2\nkept string 3\nanother one 3\n",
+		},
+		{
+			file:    "selectreturn.aj",
+			wantOut: "true\n",
+		},
+		{
+			file:    "stdmore.aj",
+			wantOut: "1.5 -1.5 99 0\n600\nusage: demo [flags] [arguments]\nabout\nflags:\n  --desc, -d                largest first\n  --help, -h                this text\n\n",
+		},
+		{
 			file: "rx.aj",
 			dir:  "../../examples",
 			args: []string{"selftest"},
@@ -593,6 +657,22 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/chip8.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/rx.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/http.aj", must: true},
+		{file: "../checker/testdata/ok/letborrow.aj", must: true},
+		{file: "../checker/testdata/ok/usercmp.aj", must: true},
+		{file: "../checker/testdata/ok/localinout.aj", must: true},
+		{file: "../checker/testdata/ok/listeq.aj", must: true},
+		{file: "../checker/testdata/ok/fmtpad.aj", must: true},
+		{file: "../checker/testdata/ok/structpat.aj", must: true},
+		{file: "../checker/testdata/ok/branchborrow.aj", must: true},
+		{file: "../checker/testdata/ok/ifborrow.aj", must: true},
+		{file: "../checker/testdata/ok/letifborrow.aj", must: true},
+		{file: "../checker/testdata/ok/fieldofcall.aj", must: true},
+		{file: "../checker/testdata/ok/orreturn.aj", must: true},
+		{file: "../checker/testdata/ok/itertemp.aj", must: true},
+		{file: "../checker/testdata/ok/patconst.aj", must: true},
+		{file: "../checker/testdata/ok/shortcircuit.aj", must: true},
+		{file: "../checker/testdata/ok/selectreturn.aj", must: true},
+		{file: "../checker/testdata/ok/stdmore.aj", must: true},
 		{file: "../../examples/diff.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sum.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/md.aj", args: []string{"selftest"}, must: true},

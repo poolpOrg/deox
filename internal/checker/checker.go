@@ -64,6 +64,7 @@ type Checker struct {
 	resultType      *types.Named  // prelude Result
 	optionType      *types.Named  // prelude Option
 	subjectTuple    *ast.TupleLit // the tuple being checked as the subject of a match
+	refutable       bool          // checking a pattern that may fail to match
 	listType        *types.Named  // prelude List
 	mapType         *types.Named  // prelude Map
 	errorType       *types.Named  // prelude Error interface
@@ -839,7 +840,9 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 			args[i] = c.typeOf(a, scope)
 			c.checkTypeArg(typ.TypeParams[i], args[i], a.Pos())
 		}
-		return typ.Instantiate(args)
+		inst := typ.Instantiate(args)
+		c.checkMapKey(inst, t.Pos())
+		return inst
 	default:
 		if len(t.Args) > 0 {
 			c.errorf(t.At, "%s is not generic", tn.Name())
@@ -858,6 +861,21 @@ func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
 }
 
 // checkTypeArg verifies that arg satisfies every bound of tp.
+// checkMapKey reports a Map or a Set whose key cannot be hashed, where
+// the type is written rather than in the backend.
+func (c *Checker) checkMapKey(t types.Type, pos token.Pos) {
+	n, ok := t.(*types.Named)
+	if !ok || n.Obj == nil || len(n.Args) == 0 || c.prelude == nil || n.Obj.Pkg != c.prelude.Package {
+		return
+	}
+	if name := n.Obj.Name(); name != "Map" && name != "Set" {
+		return
+	}
+	if !types.IsHashable(n.Args[0]) {
+		c.errorf(pos, "%s cannot be a key of %s: it holds something that cannot be hashed (a function, a list, a channel or a handle); give it a hash() -> u64 method, or key by something else", n.Args[0], n.Obj.Name())
+	}
+}
+
 func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Pos) {
 	if tp.IsConst() {
 		if _, ok := arg.(*types.ConstValue); !ok {

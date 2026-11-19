@@ -153,6 +153,26 @@ func TestErrorsAndRecovery(t *testing.T) {
 	}
 }
 
+// An error inside an f-string's braces is reported where it is, and
+// does not take the statement around it away; a keyword used as a name
+// is said to be one.
+func TestMessages(t *testing.T) {
+	cases := []struct {
+		src  string
+		want string
+	}{
+		{"fn main() {\n    print(f\"{1 +}\")\n}", "t.aj:2:17: in f-string: expected expression"},
+		{"fn main() {\n    let t = (1, 2)\n    print(f\"{t.1}\")\n}", "in f-string: expected identifier"},
+		{"fn main() {\n    var borrow = 1\n}", "borrow is a keyword and cannot be used as a name"},
+	}
+	for _, tc := range cases {
+		_, err := ParseFile("t.aj", []byte(tc.src))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: got %v, want an error containing %q", tc.src, err, tc.want)
+		}
+	}
+}
+
 func TestExtern(t *testing.T) {
 	f := parseOK(t, `extern "c" fn write(fd: c_int, buf: *u8, n: size) -> c_ssize_t`)
 	d := f.Decls[0].(*ast.FuncDecl)

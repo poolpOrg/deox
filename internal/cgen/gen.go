@@ -1613,6 +1613,31 @@ func (g *Gen) eqFn(t types.Type) string {
 	return name
 }
 
+// cmpFn returns the name of a helper that orders two values of a type
+// with a compare() method: negative, zero or positive. It is empty for
+// a type that has none.
+func (g *Gen) cmpFn(t types.Type) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return ""
+	}
+	f := n.Method("compare")
+	if f == nil {
+		return ""
+	}
+	key := "cmp:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("ajh_cmp_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	inst := g.methodInstance(n, "compare", f, nil)
+	fmt.Fprintf(&g.protos, "static int64_t %s(%s const *a, %s const *b);\n", name, ct, ct)
+	fmt.Fprintf(&g.funcs, "static int64_t %s(%s const *a, %s const *b) {\n\treturn (int64_t)%s((*a), (*b));\n}\n\n", name, ct, ct, inst.name)
+	return name
+}
+
 // eqExpr returns a C expression comparing two lvalues of type t.
 func (g *Gen) eqExpr(t types.Type, a, b string) string {
 	switch x := t.(type) {
@@ -1638,6 +1663,10 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 		if f := x.Method("equals"); f != nil {
 			inst := g.methodInstance(x, "equals", f, nil)
 			return fmt.Sprintf("%s(%s, %s)", inst.name, a, b)
+		}
+		if g.listType != nil && x.Origin() == g.listType && len(x.Args) == 1 {
+			eq := g.eqFn(g.subst(x.Args[0]))
+			return fmt.Sprintf("({ bool lr_ = %s.len == %s.len; for (aj_size li_ = 0; lr_ && li_ < %s.len; li_++) lr_ = %s(&%s.items[li_], &%s.items[li_]); lr_; })", a, b, a, eq, a, b)
 		}
 		switch u := x.Underlying().(type) {
 		case *types.Struct:

@@ -131,6 +131,10 @@ func (p *Parser) errorf(pos token.Pos, format string, args ...any) {
 
 func (p *Parser) errorExpected(what string) {
 	found := p.tok.Kind.String()
+	if p.tok.Kind.IsKeyword() && (what == "identifier" || what == "pattern") {
+		p.errorf(p.tok.Pos, "%s is a keyword and cannot be used as a name; pick another", found)
+		return
+	}
 	if p.tok.Lit != "" {
 		found = fmt.Sprintf("%s %q", p.tok.Kind, p.tok.Lit)
 	}
@@ -1333,10 +1337,29 @@ func (p *Parser) parseFString(pos token.Pos, body string) ast.Expr {
 				inner = inner[:k]
 			}
 			sub := &Parser{file: p.file, lex: lexer.NewAt([]byte(inner), token.Pos{Line: pos.Line, Col: pos.Col + 2 + i + 1, Offset: pos.Offset + 2 + i + 1})}
-			sub.next()
-			x := sub.parseExpr()
+			// An error in the expression is this f-string's error: it
+			// must not unwind past it and take the statement along.
+			var x ast.Expr
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						if _, ok := r.(bailout); !ok {
+							panic(r)
+						}
+					}
+				}()
+				sub.next()
+				x = sub.parseExpr()
+				sub.skipNewlines()
+				if !sub.is(token.EOF) {
+					sub.errorExpected("the end of the expression")
+				}
+			}()
 			for _, e := range sub.errors {
-				p.errors = append(p.errors, &Error{File: p.file, Pos: pos, Msg: "in f-string: " + e.Msg})
+				p.errors = append(p.errors, &Error{File: p.file, Pos: e.Pos, Msg: "in f-string: " + e.Msg})
+			}
+			if x == nil {
+				x = &ast.BasicLit{At: pos, Kind: token.STRING, Lit: ""}
 			}
 			fs.Parts = append(fs.Parts, &ast.FStringPart{X: x, Spec: spec})
 			i = j - 1
@@ -1410,6 +1433,28 @@ func (p *Parser) parsePatternAlt() ast.Pattern {
 			}
 			p.expect(token.RPAREN)
 			return v
+		}
+		if p.is(token.LBRACE) {
+			// Name{ field, other: pattern }: a struct taken apart.
+			p.next()
+			sp := &ast.StructPat{At: pos, Path: path}
+			p.skipNewlines()
+			for !p.is(token.RBRACE) && !p.is(token.EOF) {
+				f := &ast.FieldPat{At: p.tok.Pos, Name: p.expectIdent()}
+				if p.got(token.COLON) {
+					f.Pat = p.parsePattern()
+				} else {
+					f.Pat = &ast.BindPat{At: f.At, Name: f.Name}
+				}
+				sp.Fields = append(sp.Fields, f)
+				if !p.got(token.COMMA) {
+					p.skipNewlines()
+					break
+				}
+				p.skipNewlines()
+			}
+			p.expect(token.RBRACE)
+			return sp
 		}
 		if len(path) > 1 {
 			return &ast.VariantPat{At: pos, Path: path}

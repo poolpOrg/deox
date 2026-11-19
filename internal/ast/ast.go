@@ -795,6 +795,22 @@ type VariantPat struct {
 	Args []Pattern
 }
 
+// StructPat is `Name{ field, other: pat }`: it takes a struct apart,
+// binding each field to its own name or matching it against a pattern.
+type StructPat struct {
+	At     token.Pos
+	Path   []string
+	Fields []*FieldPat
+}
+
+// FieldPat is one field of a StructPat; Pat is a BindPat of the field's
+// name when none was written.
+type FieldPat struct {
+	At   token.Pos
+	Name string
+	Pat  Pattern
+}
+
 // OrPat is `p | q`.
 type OrPat struct {
 	At   token.Pos
@@ -806,6 +822,7 @@ func (p *BindPat) Pos() token.Pos     { return p.At }
 func (p *LitPat) Pos() token.Pos      { return p.At }
 func (p *RangePat) Pos() token.Pos    { return p.At }
 func (p *TuplePat) Pos() token.Pos    { return p.At }
+func (p *StructPat) Pos() token.Pos   { return p.At }
 func (p *VariantPat) Pos() token.Pos  { return p.At }
 func (p *OrPat) Pos() token.Pos       { return p.At }
 
@@ -814,5 +831,6 @@ func (*BindPat) patternNode()     {}
 func (*LitPat) patternNode()      {}
 func (*RangePat) patternNode()    {}
 func (*TuplePat) patternNode()    {}
+func (*StructPat) patternNode()   {}
 func (*VariantPat) patternNode()  {}
 func (*OrPat) patternNode()       {}

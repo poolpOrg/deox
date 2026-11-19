@@ -128,6 +128,7 @@ type operand struct {
 	expr ast.Expr // the expression this operand came from
 
 	// Non-value operands.
+	mixed    bool         // a borrow from an if or match that also yields a value of its own
 	roots    []*types.Var // for a tuple of borrows: the variable each element borrows from
 	conv     string       // for convfn: "truncate" or "saturate"
 	pkg      *pkg
@@ -173,7 +174,7 @@ func (c *Checker) consume(op *operand, what string) {
 	}
 	if op.v != nil {
 		if op.field {
-			c.errorf(op.pos, "cannot move a field out of %s to %s; call .copy() on the field, or destructure %s with let", op.v.Name(), what, op.v.Name())
+			c.errorf(op.pos, "cannot move a field out of %s to %s; call .copy() on the field, or take %s apart with let Name{ field, ... } = %s", op.v.Name(), what, op.v.Name(), op.v.Name())
 			return
 		}
 		if op.v.Pkg != nil {
@@ -182,6 +183,19 @@ func (c *Checker) consume(op *operand, what string) {
 		}
 		c.markMoved(op.v, op.pos)
 	}
+}
+
+// ownedRoot reports whether a place rooted at v may be mutated through:
+// v is an inout parameter, or a variable that owns its value. An element
+// or a field reached from one is a borrow in name only.
+func ownedRoot(v *types.Var) bool {
+	if v == nil {
+		return false
+	}
+	if v.IsParam {
+		return v.Mode == ast.Inout || v.Mode == ast.Own
+	}
+	return !v.Borrowed
 }
 
 // capture records that the current closure uses an outer variable.
@@ -866,11 +880,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		switch e.Op {
 		case token.EQL, token.NEQ:
 			if !types.IsEquatable(t) {
-				c.errorf(e.At, "cannot compare values of type %s with %s; give %s an equals() method", t, e.Op, t)
+				c.errorf(e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
 			}
 		default:
 			if !types.IsOrdered(t) {
-				c.errorf(e.At, "cannot order values of type %s with %s; give %s a compare() method", t, e.Op, t)
+				c.errorf(e.At, "cannot order values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "ordered", "a compare(other) -> int"))
 			}
 		}
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
@@ -900,6 +914,15 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		untyped = true
 	}
 	return &operand{mode: value, typ: t, pos: e.At, untyped: untyped}
+}
+
+// howToCompare says what would make == or < work on t: a bound on a
+// type parameter, a method on anything else.
+func (c *Checker) howToCompare(t types.Type, marker, method string) string {
+	if tp, ok := t.(*types.TypeParam); ok {
+		return fmt.Sprintf("bound it: [%s: %s]", tp, marker)
+	}
+	return fmt.Sprintf("give %s %s method", t, method)
 }
 
 // sameType unifies the operand types of a binary expression.
@@ -1280,7 +1303,9 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 	for i, a := range args {
 		c.checkTypeArg(n.TypeParams[i], a, e.Index[i].Pos())
 	}
-	return &operand{mode: typexpr, typ: n.Instantiate(args), pos: e.At}
+	inst := n.Instantiate(args)
+	c.checkMapKey(inst, e.At)
+	return &operand{mode: typexpr, typ: inst, pos: e.At}
 }
 
 func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
@@ -2030,7 +2055,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			c.errorf(x.pos, "cannot call %s on %s: the method takes its receiver by inout and %s is immutable; declare it with var", mname, name, name)
 			return
 		}
-		if x.borrowed && !x.viaRef && !(x.v != nil && x.v.IsParam && x.v.Mode == ast.Inout) {
+		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
 			c.errorf(x.pos, "cannot call %s through a shared borrow; the method takes its receiver by inout", mname)
 		}
 		if x.v != nil {
@@ -2229,6 +2254,10 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 // subjectPattern checks a pattern against a subject. The bindings of a
 // tuple of borrows borrow from the variable of their own element.
 func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, subj *operand) {
+	// Only here may a pattern fail, so only here is a name that is a
+	// package-level constant compared rather than bound.
+	c.refutable = true
+	defer func() { c.refutable = false }()
 	if subj.roots == nil {
 		c.pattern(p, t, borrowed, subj.v)
 		return
@@ -2469,6 +2498,34 @@ func joinedVar(a, b *operand) *types.Var {
 }
 
 func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *operand {
+	r := c.joinValues0(a, b, want, pos)
+	// A borrow joined with a value made in the other branch lives only
+	// as long as that value does: to the end of the statement.
+	r.mixed = a.mixed || b.mixed || (r.borrowed && (ownsNew(a) || ownsNew(b)))
+	return r
+}
+
+// ownsNew reports whether a branch yields a value it owns, other than a
+// string literal, which is never freed.
+func ownsNew(op *operand) bool {
+	if op.mode != value || op.borrowed || op.typ == nil || types.IsTrivial(op.typ) || isNever(op.typ) {
+		return false
+	}
+	e := op.expr
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	if lit, ok := e.(*ast.BasicLit); ok && (lit.Kind == token.STRING || lit.Kind == token.RAWSTRING) {
+		return false
+	}
+	return true
+}
+
+func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *operand {
 	if want != nil {
 		c.fixOpen(a, want)
 		c.fixOpen(b, want)
@@ -2733,6 +2790,27 @@ func (c *Checker) controlExpr(e *ast.ControlExpr) *operand {
 // ---------------------------------------------------------------------------
 // Patterns
 
+// constPattern reports whether a bare name in a refutable pattern is a
+// constant to compare against: a package-level let of a number, a rune,
+// a bool or a string, of the subject's type. It returns a use of that
+// value for the backends to read; anything else is a binding.
+func (c *Checker) constPattern(p *ast.BindPat, t types.Type) *ast.Ident {
+	if !c.refutable {
+		return nil
+	}
+	pv, ok := c.fn.scope.Lookup(p.Name).(*types.Var)
+	if !ok || pv.Pkg == nil || pv.Mutable || !types.Identical(pv.Type, t) {
+		return nil
+	}
+	if _, basic := types.Underlying(t).(*types.Basic); !basic {
+		return nil
+	}
+	id := &ast.Ident{At: p.At, Name: p.Name}
+	c.info.Uses[id] = pv
+	c.info.Types[id] = pv.Type
+	return id
+}
+
 // pattern checks p against type t, declaring its bindings in the current
 // scope, and returns how many names it binds. borrowed says the bindings
 // are borrows; root is the variable they borrow from.
@@ -2762,6 +2840,10 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 				c.info.Patterns[p] = &VariantInfo{Enum: n, Variant: vn.Variant}
 				return 0
 			}
+		}
+		if id := c.constPattern(p, t); id != nil {
+			c.info.PatConsts[p] = id
+			return 0
 		}
 		v := types.NewVar(p.Name, p.At, t)
 		v.Borrowed = borrowed && !types.IsTrivial(t)
@@ -2793,6 +2875,39 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 			n += c.pattern(el, tt.Elems[i], borrowed, root)
 		}
 		return n
+	case *ast.StructPat:
+		n, st := c.structOfPattern(p, t)
+		if st == nil {
+			for _, f := range p.Fields {
+				c.pattern(f.Pat, types.Typ[types.Invalid], borrowed, root)
+			}
+			return 0
+		}
+		count := 0
+		seen := map[string]bool{}
+		for _, f := range p.Fields {
+			var ft types.Type
+			for _, sf := range st.Fields {
+				if sf.Name == f.Name {
+					ft = sf.Type
+				}
+			}
+			switch {
+			case ft == nil:
+				c.errorf(f.At, "%s has no field %s", n, f.Name)
+				ft = types.Typ[types.Invalid]
+			case seen[f.Name]:
+				c.errorf(f.At, "field %s is named twice", f.Name)
+			}
+			seen[f.Name] = true
+			count += c.pattern(f.Pat, ft, borrowed, root)
+		}
+		for _, sf := range st.Fields {
+			if !seen[sf.Name] {
+				c.errorf(p.At, "the pattern leaves out field %s of %s; name it, or write %s: _ to drop it", sf.Name, n, sf.Name)
+			}
+		}
+		return count
 	case *ast.VariantPat:
 		en, v := c.resolveVariantPat(p, t)
 		if v == nil {
@@ -2832,6 +2947,31 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 func isRune(t types.Type) bool {
 	b, ok := types.Underlying(t).(*types.Basic)
 	return ok && b.Kind == types.Rune
+}
+
+// structOfPattern checks that a struct pattern names the struct type
+// of the value it is matched against, and that the type may be taken
+// apart: one with a destructor may not, since its drop would then run
+// on a value whose fields are gone.
+func (c *Checker) structOfPattern(p *ast.StructPat, t types.Type) (*types.Named, *types.Struct) {
+	if b, ok := t.(*types.Basic); ok && b.Kind == types.Invalid {
+		return nil, nil
+	}
+	name := p.Path[len(p.Path)-1]
+	n, ok := t.(*types.Named)
+	var st *types.Struct
+	if ok {
+		st, _ = n.Underlying().(*types.Struct)
+	}
+	if st == nil || n.Obj == nil || n.Obj.Name() != name {
+		c.errorf(p.At, "pattern %s{...} does not match a value of type %s", strings.Join(p.Path, "."), t)
+		return nil, nil
+	}
+	if n.Method("drop") != nil {
+		c.errorf(p.At, "%s has a destructor and cannot be taken apart; its drop() is the only way it ends", n)
+		return nil, nil
+	}
+	return n, st
 }
 
 // resolveVariantPat finds the enum variant a pattern names, relative to
@@ -2893,6 +3033,9 @@ func (c *Checker) irrefutable(p ast.Pattern, t types.Type) bool {
 	case *ast.WildcardPat:
 		return true
 	case *ast.BindPat:
+		if c.info.PatConsts[p] != nil {
+			return false
+		}
 		if n, ok := t.(*types.Named); ok {
 			if en, ok := n.Underlying().(*types.Enum); ok && en.Lookup(p.Name) != nil {
 				return len(en.Variants) == 1
@@ -2912,6 +3055,19 @@ func (c *Checker) irrefutable(p ast.Pattern, t types.Type) bool {
 		for i, el := range p.Elems {
 			if !c.irrefutable(el, tt.Elems[i]) {
 				return false
+			}
+		}
+		return true
+	case *ast.StructPat:
+		st, ok := types.Underlying(t).(*types.Struct)
+		if !ok {
+			return false
+		}
+		for _, f := range p.Fields {
+			for _, sf := range st.Fields {
+				if sf.Name == f.Name && !c.irrefutable(f.Pat, sf.Type) {
+					return false
+				}
 			}
 		}
 		return true

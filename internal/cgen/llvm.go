@@ -522,7 +522,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 			irParams = append(irParams, "ptr")
 			cArgs = append(cArgs, cname)
 		case !l.isScalar(p.Type):
-			cParams = append(cParams, fmt.Sprintf("const %s *%s", ct, cname))
+			cParams = append(cParams, fmt.Sprintf("%s const *%s", ct, cname))
 			irParams = append(irParams, "ptr")
 			cArgs = append(cArgs, "*"+cname)
 		default:
@@ -606,7 +606,7 @@ func (l *llGen) copyBridge(t types.Type) string {
 	}
 	l.bridges["copy:"+fn] = name
 	ct := l.g.cType(t)
-	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, const %s *in) { *out = %s(in); }\n", name, ct, ct, fn)
+	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { *out = %s(in); }\n", name, ct, ct, fn)
 	l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 	return name
 }
@@ -661,7 +661,7 @@ type llFn struct {
 	retOut      string
 	retIR       string              // the IR type a scalar result is returned as (widened in closure bodies)
 	retBorrow   bool                // the result is a borrow: returned as bits, never consumed
-	borrowRes   map[string]bool     // result slots that receive a borrow: stored as bits, never consumed
+	borrowRes   map[string]string   // result slots that may receive a borrow, and the i8 flag set when a branch stores a value it owns instead
 	pool        map[string][]string // free allocas by shape, for statement temporaries and scoped variables
 	slotKey     map[string]string   // the shape of every alloca handed out
 	frameSize   int64               // the frame: every alloca is a slot in it, after the pad
@@ -1261,7 +1261,7 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 	case *ast.BindPat:
 		v = l.g.info.Defs[p]
 	case *ast.WildcardPat:
-	case *ast.TuplePat:
+	case *ast.TuplePat, *ast.StructPat:
 		if s.Value == nil {
 			l.errorf("%s: the llvm backend needs an initialiser here", s.At)
 			return
@@ -1323,7 +1323,7 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 			lv.owned = true
 		}
 		l.store(want, lv.ptr, l.coerce(val, want).v)
-	case val.tmp != nil && !val.place:
+	case val.tmp != nil && !val.place && val.tmp.cond == "":
 		// A fresh temporary: the variable adopts its memory.
 		val.tmp.live = false
 		val.tmp.adopted = true
@@ -1804,8 +1804,9 @@ func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
 		l.markBorrowRes(res, l.g.info.Borrowed[x])
 		l.blockValue(x.Block, rt, res)
 		out := llVal{t: rt, v: l.load(rt, res)}
-		if !l.isScalar(rt) && !isTrivial(rt) {
-			out.tmp = l.newTemp(rt, res)
+		out.tmp = l.resultTemp(rt, res)
+		if l.g.info.Borrowed[x] {
+			out.place = true
 		}
 		return out
 	case *ast.IfExpr:
@@ -1821,8 +1822,9 @@ func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
 		l.markBorrowRes(res, l.g.info.Borrowed[x])
 		l.ifValue(x.If, rt, res)
 		out := llVal{t: rt, v: l.load(rt, res)}
-		if !l.isScalar(rt) && !isTrivial(rt) {
-			out.tmp = l.newTemp(rt, res)
+		out.tmp = l.resultTemp(rt, res)
+		if l.g.info.Borrowed[x] {
+			out.place = true
 		}
 		return out
 	case *ast.ControlExpr:
@@ -1980,7 +1982,21 @@ func (l *llGen) place(e ast.Expr) string {
 			return p
 		}
 		if sel != nil && sel.Kind == checker.SelField {
-			base := l.place(x.X)
+			var base string
+			switch unparen(x.X).(type) {
+			case *ast.Ident, *ast.IndexExpr, *ast.SelectorExpr, *ast.UnaryExpr:
+				base = l.place(x.X)
+			default:
+				// A field of a value that is not a place, such as a
+				// call's result: the value sits in memory already,
+				// unless it is a scalar, which is put there.
+				v := l.expr(x.X, nil)
+				base = v.v
+				if l.isScalar(v.t) {
+					base = l.allocaFor(v.t, "base")
+					l.store(v.t, base, v.v)
+				}
+			}
 			p, _ := l.fieldPtr(l.typeOf(x.X), base, sanitize(sel.Field.Name))
 			return p
 		}
@@ -2180,6 +2196,16 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 			break
 		}
 		t := v.t
+		if _, named := t.(*types.Named); named && part.Spec != "" {
+			// The spec applies to the text the value formats to.
+			tmp := l.allocaFor(sbT, "sbpad")
+			l.memzero(tmp, sbT)
+			if l.pushFormatted(tmp, v) {
+				l.rtBridge("ajb_rt_push_fmt_sb", "void ajb_rt_push_fmt_sb(aj_sb *sb, aj_sb *tmp, const char *spec, int64_t n) { aj_string s = aj_sb_into_string(tmp); aj_sb_push_fmt_str(sb, s, spec, (aj_size)n); aj_str_drop(s); }", "declare void @ajb_rt_push_fmt_sb(ptr, ptr, ptr, i64)")
+				l.emit("call void @ajb_rt_push_fmt_sb(ptr %s, ptr %s, ptr %s, i64 %d)", sb, tmp, l.cstr(part.Spec), len(part.Spec))
+				continue
+			}
+		}
 		if _, named := t.(*types.Named); named && l.pushFormatted(sb, v) {
 			continue
 		}
@@ -2383,7 +2409,13 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 			l.emit("br i1 %s, label %%%s, label %%%s", a, done, rhs)
 		}
 		l.block(rhs)
+		// What the right side makes exists only when it ran: it is
+		// dropped here, not with the statement.
+		saved := l.fn.temps
+		l.fn.temps = nil
 		b := l.cond(x.Y)
+		l.flushTemps()
+		l.fn.temps = saved
 		fromRhs := l.curBlockRef()
 		l.emit("br label %%%s", done)
 		l.block(done)
@@ -2450,6 +2482,22 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 			out := l.allocaFor(st, "cat")
 			l.emit("call void @ajb_rt_str_concat(ptr %s, ptr %s, ptr %s)", out, a.v, b.v)
 			return llVal{t: st, v: out, tmp: l.newTemp(st, out)}
+		}
+		if fn := l.g.cmpFn(opT); fn != "" && isComparison(x.Op) {
+			// Ordering is the sign of the type's compare().
+			name := "ajb_cmp_" + fn
+			if _, ok := l.bridges["cmp:"+fn]; !ok {
+				l.bridges["cmp:"+fn] = name
+				ct := l.g.cType(opT)
+				fmt.Fprintf(&l.g.funcs, "int64_t %s(%s const *a, %s const *b) { return %s(a, b); }\n", name, ct, ct, fn)
+				l.declare(name, fmt.Sprintf("declare i64 @%s(ptr, ptr)", name))
+			}
+			r := l.tmp()
+			l.emit("%s = call i64 @%s(ptr %s, ptr %s)", r, name, a.v, b.v)
+			c := l.tmp()
+			cmp := map[token.Kind]string{token.LSS: "slt", token.LEQ: "sle", token.GTR: "sgt", token.GEQ: "sge"}[x.Op]
+			l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
+			return llVal{t: types.Typ[types.Bool], v: c}
 		}
 		l.errorf("%s: the llvm backend does not support this operator on %s yet", x.At, opT)
 		return llVal{t: rt, v: "undef"}

@@ -24,6 +24,9 @@ type Info struct {
 	Variants map[ast.Expr]*VariantInfo
 	// Patterns resolves variant patterns and bare-name variant patterns.
 	Patterns map[ast.Pattern]*VariantInfo
+	// PatConsts maps a bare name in a pattern that is a package-level
+	// constant to a use of it: the pattern compares against its value.
+	PatConsts map[*ast.BindPat]*ast.Ident
 	// Closures describes every function literal.
 	Closures map[*ast.FuncLit]*ClosureInfo
 	// Conversions records what ? and or had to do with the error type.
@@ -183,6 +186,7 @@ func newInfo() *Info {
 		Calls:       map[*ast.CallExpr]*CallInfo{},
 		Variants:    map[ast.Expr]*VariantInfo{},
 		Patterns:    map[ast.Pattern]*VariantInfo{},
+		PatConsts:   map[*ast.BindPat]*ast.Ident{},
 		Closures:    map[*ast.FuncLit]*ClosureInfo{},
 		Conversions: map[ast.Expr]*ErrConversion{},
 		Iters:       map[*ast.ForStmt]*IterInfo{},

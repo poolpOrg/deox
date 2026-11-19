@@ -449,6 +449,7 @@ typedef struct aj_worker {
 	 * thread, so a hand-off between two tasks never leaves the core. Owner
 	 * only. */
 	aj_task *runnext;
+	uint32_t tick;        /* scheduling turns, for the fairness checks */
 	/* A ring of runnable tasks; stealers take from it under mu. */
 	pthread_mutex_t mu;
 	aj_task *local[AJ_LOCAL_CAP];
@@ -598,6 +599,22 @@ static void aj_ready(aj_task *t) {
  * then other workers' rings; spins briefly, then parks. */
 static aj_task *aj_next_task(aj_worker *w) {
 	int spins = 0;
+	/* Fairness, as Go keeps it: tasks that hand work to each other
+	 * through channels refill the next slot for ever, so now and then
+	 * the global queue, where the timer and the poller put what they
+	 * wake, and the ring are served first. */
+	w->tick++;
+	if (w->tick % 61 == 0 && aj_sched.head != NULL) {
+		pthread_mutex_lock(&aj_sched.mu);
+		aj_task *g = aj_global_pop_locked();
+		pthread_mutex_unlock(&aj_sched.mu);
+		if (g != NULL) return g;
+	}
+	if (w->tick % 31 == 0 && w->runnext != NULL && w->tail != w->head) {
+		aj_task *displaced = w->runnext;
+		w->runnext = NULL;
+		aj_local_push(w, displaced);
+	}
 	for (;;) {
 		aj_task *t = w->runnext;
 		if (t != NULL) {
@@ -1526,6 +1543,13 @@ static int aj_set_nonblock(int fd) {
 	return 0;
 }
 
+/* Small writes go out as they are made: a line protocol that answers
+ * in two writes otherwise waits on the peer's delayed acknowledgement. */
+static void aj_nodelay(int fd) {
+	int one = 1;
+	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+}
+
 /* aj_resolve parses "host:port" into a socket address. */
 static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *len) {
 	char *s = malloc(addr.len + 1);
@@ -1544,6 +1568,9 @@ static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *le
 	hints.ai_flags = AI_NUMERICSERV;
 	int rc = getaddrinfo(host, colon + 1, &hints, &res);
 	free(s);
+	/* A name that does not resolve is not found; anything else the
+	 * resolver refuses is a malformed address. */
+	if (rc == EAI_NONAME || rc == EAI_AGAIN || rc == EAI_FAIL) return ENOENT;
 	if (rc != 0) return EINVAL;
 	memcpy(ss, res->ai_addr, res->ai_addrlen);
 	*len = res->ai_addrlen;
@@ -1578,6 +1605,7 @@ int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop) {
 				close(fd);
 				return e;
 			}
+			aj_nodelay(fd);
 			*fd_out = fd;
 			return 0;
 		}
@@ -1605,18 +1633,18 @@ int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop) {
 			close(fd);
 			return e;
 		}
-		if ((e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop)) != 0) {
+		e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop);
+		/* The poller reports a failed connect as an error on the
+		 * descriptor; the socket knows which one. */
+		int err = 0;
+		socklen_t elen = sizeof err;
+		if (e != ECANCELED && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen) == 0 && err != 0) e = err;
+		if (e != 0) {
 			close(fd);
 			return e;
 		}
-		int err = 0;
-		socklen_t elen = sizeof err;
-		getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen);
-		if (err != 0) {
-			close(fd);
-			return err;
-		}
 	}
+	aj_nodelay(fd);
 	*fd_out = fd;
 	return 0;
 }
@@ -2215,6 +2243,13 @@ int aj_rt_mkdir(aj_string path) {
 	}
 	free(c);
 	return e;
+}
+
+int aj_rt_chmod(aj_string path, aj_int mode) {
+	char *c = aj_cstr(path);
+	int rc = chmod(c, (mode_t)(mode & 07777));
+	free(c);
+	return rc == 0 ? 0 : errno;
 }
 
 int aj_rt_rmdir(aj_string path) {

@@ -250,6 +250,7 @@ pub fn (f: Flags) usage() -> string {
         if show_default { sb.push(f" (default {s.default_})") }
         sb.push("\n")
     }
-    sb.push("  --help, -h              this text\n")
+    sb.push(strings.pad_right("  --help, -h", 28, " "))
+    sb.push("this text\n")
     return sb.into_string()
 }

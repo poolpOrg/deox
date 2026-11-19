@@ -78,6 +78,8 @@ pub fn exists(path: string) -> bool {
 @builtin pub fn list_dir(path: string) -> Result[List[string], io.Error]
 /// Creates a directory; an existing directory is not an error.
 @builtin pub fn mkdir(path: string) -> Result[(), io.Error]
+/// Sets a file's permission bits, as chmod(2): 0o644, 0o755.
+@builtin pub fn chmod(path: string, mode: int) -> Result[(), io.Error]
 /// Removes an empty directory.
 @builtin pub fn rmdir(path: string) -> Result[(), io.Error]
 @builtin pub fn rename(src: string, dst: string) -> Result[(), io.Error]

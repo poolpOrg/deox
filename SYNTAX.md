@@ -600,6 +600,31 @@ match (a.outcome, b.outcome) {
 }
 ```
 
+A struct is taken apart by naming its fields; each binds under its own
+name, or is matched against a pattern after a colon, and `field: _`
+drops one. Every field is named. A type with a destructor cannot be
+taken apart.
+
+```
+let Timed{ at, seq: _, event } = t        // t is gone; at and event are owned
+match t {
+    Timed{ at: 0, seq: _, event: _ } => "at the start"
+    Timed{ at, seq: _, event: _ }    => f"later, at {at}"
+}
+```
+
+A bare name in a pattern that may fail to match is compared, not bound,
+when it names a package-level `let` of a number, a rune, a bool or a
+string of the subject's type; any other name binds.
+
+```
+let halt: u8 = 3
+match op {
+    halt  => stop()                       // op == 3
+    other => run(other)
+}
+```
+
 `if let` and `while let` take the same `own`, after the `=`. The subject
 is consumed whether or not the pattern matches: when it does not, it is
 dropped before the else branch runs, and it is gone after the `if`
@@ -620,5 +645,5 @@ while let Some(job) = own next {
 ## 21. Open syntax questions
 
 None open. Everything here has survived a parser, a type checker, a
-backend and eleven programs; the next thing one of them disagrees with
+backend and twenty-three programs; the next thing one of them disagrees with
 gets rewritten.

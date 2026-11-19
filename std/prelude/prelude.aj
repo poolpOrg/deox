@@ -304,6 +304,8 @@ pub struct strbuf { }
 @builtin pub fn (b: inout strbuf) push_rune(r: rune)
 /// The bytes so far.
 @builtin pub fn (b: strbuf) len() -> size
+/// The byte at i of what has been pushed so far, or None past the end.
+@builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
 @builtin pub fn (b: own strbuf) into_string() -> string
 
 /// A set of values, kept in a Map with unit values.

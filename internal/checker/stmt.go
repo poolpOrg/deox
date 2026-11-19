@@ -315,6 +315,9 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	c.escaping = true
 	op := c.valueExpr(s.Value, want, "let")
+	if op.mode == value && op.borrowed && op.mixed {
+		c.errorf(op.pos, "one branch yields a borrow and another a new value, which would not outlive this statement; call .copy() on the borrowed branch so every branch owns what it yields")
+	}
 	if op.mode == invalid {
 		c.declarePatternInvalid(s.Pattern)
 		return
@@ -432,7 +435,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			} else {
 				c.errorf(s.At, "cannot assign here: the target is immutable")
 			}
-		} else if lhs.borrowed && !lhs.viaRef && !(lhs.v != nil && lhs.v.IsParam && lhs.v.Mode == ast.Inout) {
+		} else if lhs.borrowed && !lhs.viaRef && !ownedRoot(lhs.v) {
 			// A field of an inout parameter is a borrow too, but a mutable
 			// one: assigning to it is what inout is for.
 			c.errorf(s.At, "cannot assign through a shared borrow")
@@ -1047,6 +1050,14 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 		return !hasBreak(s.Body, s.Label)
 	case *ast.UnsafeStmt:
 		return c.terminates(s.Body)
+	case *ast.SelectStmt:
+		// A select runs exactly one of its cases.
+		for _, cs := range s.Cases {
+			if len(cs.Body) == 0 || !c.stmtTerminates(cs.Body[len(cs.Body)-1]) {
+				return false
+			}
+		}
+		return len(s.Cases) > 0
 	case *ast.WithStmt:
 		return c.terminates(s.Body)
 	case *ast.ExprStmt:

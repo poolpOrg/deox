@@ -92,6 +92,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "aj_sb_push_rune(&self->sb, p_r);"
 	case "prelude.strbuf.len":
 		body = "return self.sb.len;"
+	case "prelude.strbuf.get":
+		body = fmt.Sprintf("if (p_i >= self.sb.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(aj_u8)self.sb.data[p_i]"))
 	case "prelude.strbuf.into_string":
 		body = "return aj_sb_into_string(&self.sb);"
 	case "os..args":
@@ -171,6 +173,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..mkdir", "os..rmdir", "os..chdir":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int e = aj_rt_%s(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", fn.Name(), g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "os..chmod":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_chmod(p_path, p_mode);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..rename":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int e = aj_rt_rename(p_src, p_dst);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
@@ -367,8 +372,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
 		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2":
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())
+	case "io..describe":
+		body = "const char *m = strerror((int)p_code);\n\treturn aj_str_from(m, strlen(m));"
 	case "math..hypot":
 		body = "return hypot(p_x, p_y);"
+	case "math..fmod":
+		body = "return fmod(p_x, p_y);"
 	case "math..popcount":
 		body = "return __builtin_popcountll(p_x);"
 	case "math..leading_zeros":

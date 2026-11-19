@@ -15,9 +15,12 @@ pub fn (e: Error) message() -> string {
         NotFound    => "not found"
         Permission  => "permission denied"
         Cancelled   => "cancelled"
-        Other(code) => f"error {code}"
+        Other(code) => describe(code)
     }
 }
+
+/// The system's text for an error code, such as "Connection refused".
+@builtin pub fn describe(code: int) -> string
 
 /// A source of bytes. read returns up to max bytes, and an empty
 /// string at the end.

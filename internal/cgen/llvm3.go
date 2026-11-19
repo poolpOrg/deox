@@ -538,7 +538,7 @@ func (l *llGen) callExtern(x *ast.CallExpr, ci *checker.CallInfo, fv llVal, sig 
 			pn := fmt.Sprintf("a%d", i)
 			ct := l.g.cType(p.Type)
 			if !l.isScalar(p.Type) {
-				cParams = append(cParams, fmt.Sprintf("const %s *%s", ct, pn))
+				cParams = append(cParams, fmt.Sprintf("%s const *%s", ct, pn))
 				cArgs = append(cArgs, "*"+pn)
 				irParams = append(irParams, "ptr")
 				continue
@@ -889,7 +889,7 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 	} else {
 		args = fmt.Sprintf("(%s *)a, (%s *)b", ct, ct)
 	}
-	fmt.Fprintf(&l.g.funcs, "static inline bool %s_less(void *ctx, const %s *a, const %s *b) { return (bool)%s(ctx, %s); }\n", name, ct, ct, body, args)
+	fmt.Fprintf(&l.g.funcs, "static inline bool %s_less(void *ctx, %s const *a, %s const *b) { return (bool)%s(ctx, %s); }\n", name, ct, ct, body, args)
 	fmt.Fprintf(&l.g.funcs, "AJ_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n", name, ct, name)
 	fmt.Fprintf(&l.g.funcs, "void ajb_%s(%s *l, void *env) { %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), name)
 	l.declare("ajb_"+name, fmt.Sprintf("declare void @ajb_%s(ptr, ptr)", name))

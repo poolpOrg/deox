@@ -17,6 +17,8 @@
 @builtin pub fn trunc(x: f64) -> f64
 @builtin pub fn cbrt(x: f64) -> f64
 @builtin pub fn hypot(x: f64, y: f64) -> f64
+/// The remainder of x / y with the sign of x, as C's fmod; `%` is for integers.
+@builtin pub fn fmod(x: f64, y: f64) -> f64
 @builtin pub fn asin(x: f64) -> f64
 @builtin pub fn acos(x: f64) -> f64
 @builtin pub fn atan(x: f64) -> f64

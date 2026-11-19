@@ -22,6 +22,10 @@ type fnState struct {
 	// branches must produce, so an arm of a concrete type is boxed when
 	// the result is an interface.
 	branchTypes map[string]types.Type
+	// branchOwned maps the result temporary of an if or a match whose
+	// value may be a borrow to the flag a branch sets when what it
+	// yields is owned instead.
+	branchOwned map[string]string
 	inst        *fnInst
 	decls       strings.Builder // hoisted declarations
 	body        strings.Builder
@@ -422,17 +426,32 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 				g.xlBorrow(h)
 			}
 		}
-	case *ast.TuplePat:
+	case *ast.TuplePat, *ast.StructPat:
 		t := g.typeOf(s.Value)
-		val := g.genExpr(s.Value, true)
+		// A borrowed value is read, not taken apart: its bindings
+		// borrow and what `_` skips stays with the owner.
+		owned := !g.info.Borrowed[s.Value]
+		val := g.genExpr(s.Value, owned)
 		tmp := g.tmp("d")
 		g.w("%s %s = %s;", g.cType(t), tmp, val)
-		g.bindPattern(p, t, tmp, true)
+		g.bindPattern(p, t, tmp, owned)
 	case *ast.WildcardPat:
 		g.genExprStmt(s.Value)
 	default:
 		g.unsupported("this let pattern")
 	}
+}
+
+// structFieldType is the type of a named field of the struct type t.
+func (g *Gen) structFieldType(t types.Type, name string) types.Type {
+	if st, ok := types.Underlying(g.subst(t)).(*types.Struct); ok {
+		for _, f := range st.Fields {
+			if f.Name == name {
+				return g.subst(f.Type)
+			}
+		}
+	}
+	return types.Typ[types.Invalid]
 }
 
 // bindPattern declares the bindings of an irrefutable pattern over the C
@@ -463,6 +482,10 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		tt := types.Underlying(t).(*types.Tuple)
 		for i, el := range p.Elems {
 			g.bindPattern(el, tt.Elems[i], fmt.Sprintf("%s._%d", path, i), owned)
+		}
+	case *ast.StructPat:
+		for _, f := range p.Fields {
+			g.bindPattern(f.Pat, g.structFieldType(t, f.Name), path+"."+sanitize(f.Name), owned)
 		}
 	case *ast.VariantPat:
 		vi := g.info.Patterns[p]
@@ -768,15 +791,55 @@ func (g *Gen) genBranch(b *ast.Block, result string) {
 	last := b.Stmts[len(b.Stmts)-1]
 	if es, ok := last.(*ast.ExprStmt); ok {
 		g.pushTemps()
-		val := g.genExpr(es.X, true)
-		if val != "" {
-			g.w("%s = %s;", result, g.coerce(val, g.typeOf(es.X), g.fn.branchTypes[result]))
-		}
+		g.assignBranch(result, es.X)
 		g.flushTemps()
 		g.popTemps()
 		return
 	}
 	g.genStmt(last)
+}
+
+// borrowedResult prepares the result temporary of an if or a match
+// that the checker found to be a borrow: one branch may still yield an
+// owned value, so a flag says at run time whether the result is to be
+// dropped. It returns the flag, empty when the result is always owned.
+func (g *Gen) borrowedResult(x ast.Expr, res string, t types.Type) string {
+	if !g.info.Borrowed[x] || isTrivial(t) {
+		return ""
+	}
+	flag := g.tmp("own")
+	g.w("bool %s = 0;", flag)
+	if g.fn.branchOwned == nil {
+		g.fn.branchOwned = map[string]string{}
+	}
+	g.fn.branchOwned[res] = flag
+	return flag
+}
+
+// assignBranch stores the value of a branch in the result temporary:
+// a borrow by its bits, anything else by ownership.
+func (g *Gen) assignBranch(result string, e ast.Expr) {
+	flag := g.fn.branchOwned[result]
+	own := flag == "" || (!g.info.Borrowed[e] && !isTrivial(g.typeOf(e)) && !isNever(g.typeOf(e)))
+	val := g.genExpr(e, own)
+	if val == "" {
+		return
+	}
+	g.w("%s = %s;", result, g.coerce(val, g.typeOf(e), g.fn.branchTypes[result]))
+	if flag != "" && own {
+		g.w("%s = 1;", flag)
+	}
+}
+
+// branchResult hands over the result of an if or a match.
+func (g *Gen) branchResult(res string, t types.Type, flag string, consume bool) string {
+	if flag == "" {
+		return g.resultTemp(res, t, consume)
+	}
+	if !consume {
+		g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: t, owned: true, cond: flag})
+	}
+	return res
 }
 
 func (g *Gen) genFor(s *ast.ForStmt) {
@@ -1381,8 +1444,9 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 		res := g.tmp("v")
 		g.w("%s %s;", g.cType(t), res)
 		g.branchType(res, t)
+		flag := g.borrowedResult(x, res, t)
 		g.genIf(x.If, res)
-		return g.resultTemp(res, t, consume)
+		return g.branchResult(res, t, flag, consume)
 	case *ast.BlockExpr:
 		t := g.typeOf(x)
 		if isUnit(t) {
@@ -1828,11 +1892,21 @@ func (g *Gen) pushWithSpec(sb string, t types.Type, val, spec string, pos token.
 		case u.IsInteger():
 			g.w("aj_sb_push_fmt_int(&%s, (aj_int)%s, aj_str_data(%s), %d);", sb, val, lit, len(spec))
 		default:
-			g.errorf("%s: a format spec applies to numbers and strings, not %s", pos, t)
+			g.pushPadded(sb, t, val, lit, len(spec))
 		}
 	default:
-		g.errorf("%s: a format spec applies to numbers and strings, not %s", pos, t)
+		g.pushPadded(sb, t, val, lit, len(spec))
 	}
+}
+
+// pushPadded formats a value that is neither a number nor a string, a
+// Formattable for one, and applies the spec to the text it gives: a
+// width, an alignment, a maximum length.
+func (g *Gen) pushPadded(sb string, t types.Type, val, lit string, n int) {
+	tmp, s := g.tmp("sb"), g.tmp("s")
+	g.w("{ aj_sb %s = aj_sb_new();", tmp)
+	g.pushFormatted(tmp, t, val)
+	g.w("aj_string %s = aj_sb_into_string(&%s); aj_sb_push_fmt_str(&%s, %s, aj_str_data(%s), %d); aj_str_drop(%s); }", s, tmp, sb, s, lit, n, s)
 }
 
 func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
@@ -1987,12 +2061,17 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 			return fmt.Sprintf("(aj_str_cmp(%s, %s) %s 0)", a, b, x.Op)
 		}
 		if _, ok := types.Underlying(ot).(*types.Basic); !ok {
-			if x.Op != token.EQL && x.Op != token.NEQ {
-				g.unsupported("ordering values of type " + ot.String())
-				return "false"
-			}
 			la, lb := g.tmp("ea"), g.tmp("eb")
 			g.w("%s %s = %s; %s %s = %s;", g.cType(ot), la, a, g.cType(ot), lb, b)
+			if x.Op != token.EQL && x.Op != token.NEQ {
+				// Ordering is the sign of the type's compare().
+				fn := g.cmpFn(ot)
+				if fn == "" {
+					g.unsupported("ordering values of type " + ot.String())
+					return "false"
+				}
+				return fmt.Sprintf("(%s(&%s, &%s) %s 0)", fn, la, lb, x.Op)
+			}
 			eq := fmt.Sprintf("%s(&%s, &%s)", g.eqFn(ot), la, lb)
 			if x.Op == token.NEQ {
 				return "(!" + eq + ")"
@@ -2688,9 +2767,17 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	}
 	switch fb := x.Fallback.(type) {
 	case *ast.ControlExpr:
+		// The jump drops the statement's temporaries on its way out
+		// and keeps the list for the path that stays. What the jump
+		// itself made, such as an argument of the value it returns,
+		// lives in this block only and is not on that list.
+		before := len(g.fn.temps)
 		g.fn.keepTemps = true
 		g.genExpr(fb, false)
 		g.fn.keepTemps = false
+		if len(g.fn.temps) > before {
+			g.fn.temps = g.fn.temps[:before]
+		}
 	default:
 		if isNever(g.typeOf(fb)) {
 			// A fallback that never returns, such as panic(f"..."):
@@ -2791,6 +2878,13 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 			}
 			return fmt.Sprintf("%s.tag == %d", path, vi.Variant.Index)
 		}
+		if id := g.info.PatConsts[p]; id != nil {
+			val := g.genExpr(id, false)
+			if b, ok := types.Underlying(t).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+				return fmt.Sprintf("aj_str_eq(%s, %s)", path, val)
+			}
+			return fmt.Sprintf("%s == %s", path, val)
+		}
 		return "1"
 	case *ast.LitPat:
 		lit := g.genLitTyped(p.Lit, t)
@@ -2820,6 +2914,18 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		var conds []string
 		for i, el := range p.Elems {
 			c := g.patternCond(el, tt.Elems[i], fmt.Sprintf("%s._%d", path, i))
+			if c != "1" {
+				conds = append(conds, c)
+			}
+		}
+		if len(conds) == 0 {
+			return "1"
+		}
+		return "(" + strings.Join(conds, " && ") + ")"
+	case *ast.StructPat:
+		var conds []string
+		for _, f := range p.Fields {
+			c := g.patternCond(f.Pat, g.structFieldType(t, f.Name), path+"."+sanitize(f.Name))
 			if c != "1" {
 				conds = append(conds, c)
 			}
@@ -2873,11 +2979,12 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 	g.pushScope(false, "")
 	defer g.popScope()
 	subj, owned := g.matchSubjectOwn(x.Subject, x.Own)
-	res := ""
+	res, flag := "", ""
 	if !isUnit(rt) && !isNever(rt) {
 		res = g.tmp("v")
 		g.w("%s %s;", g.cType(rt), res)
 		g.branchType(res, rt)
+		flag = g.borrowedResult(x, res, rt)
 	}
 	for i, arm := range x.Arms {
 		kw := "if"
@@ -2893,9 +3000,10 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 		} else {
 			saved := g.fn.temps
 			g.fn.temps = nil
-			val := g.genExpr(arm.Body, true)
-			if res != "" && val != "" {
-				g.w("%s = %s;", res, g.coerce(val, g.typeOf(arm.Body), rt))
+			if res != "" {
+				g.assignBranch(res, arm.Body)
+			} else {
+				g.genExpr(arm.Body, true)
 			}
 			g.flushTemps()
 			g.fn.temps = saved
@@ -2907,7 +3015,7 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 	if res == "" {
 		return ""
 	}
-	return g.resultTemp(res, rt, consume)
+	return g.branchResult(res, rt, flag, consume)
 }
 
 // ---------------------------------------------------------------------------

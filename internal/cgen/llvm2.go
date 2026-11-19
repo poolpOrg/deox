@@ -97,6 +97,20 @@ func (l *llGen) shortAnd(first string, rest func() string) string {
 	return out
 }
 
+// equalsCond compares the value in memory at ptr with lit: an i1.
+func (l *llGen) equalsCond(t types.Type, ptr string, lit llVal, at token.Pos) string {
+	if b := basicOf(t); b != nil && (b.Kind == types.String || b.Kind == types.Bytes) {
+		l.rtBridge("ajb_rt_str_eq", "int64_t ajb_rt_str_eq(const aj_string *a, const aj_string *b) { return aj_str_eq(*a, *b); }", "declare i64 @ajb_rt_str_eq(ptr, ptr)")
+		r := l.tmp()
+		l.emit("%s = call i64 @ajb_rt_str_eq(ptr %s, ptr %s)", r, ptr, lit.v)
+		c := l.tmp()
+		l.emit("%s = icmp ne i64 %s, 0", c, r)
+		return c
+	}
+	v := llVal{t: t, v: l.load(t, ptr)}
+	return l.binary(token.EQL, v, l.coerce(lit, t), t, at).v
+}
+
 // patternCond returns an i1 saying whether the value in memory at ptr
 // matches p, or "" when it always does.
 func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
@@ -106,6 +120,9 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 	case *ast.BindPat:
 		vi := l.g.info.Patterns[p]
 		if vi == nil {
+			if id := l.g.info.PatConsts[p]; id != nil {
+				return l.equalsCond(t, ptr, l.expr(id, t), p.At)
+			}
 			return ""
 		}
 		return l.variantTagCond(vi, t, ptr)
@@ -114,16 +131,7 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 		if p.Neg {
 			lit = l.unaryNeg(lit, t)
 		}
-		if b := basicOf(t); b != nil && (b.Kind == types.String || b.Kind == types.Bytes) {
-			l.rtBridge("ajb_rt_str_eq", "int64_t ajb_rt_str_eq(const aj_string *a, const aj_string *b) { return aj_str_eq(*a, *b); }", "declare i64 @ajb_rt_str_eq(ptr, ptr)")
-			r := l.tmp()
-			l.emit("%s = call i64 @ajb_rt_str_eq(ptr %s, ptr %s)", r, ptr, lit.v)
-			c := l.tmp()
-			l.emit("%s = icmp ne i64 %s, 0", c, r)
-			return c
-		}
-		v := llVal{t: t, v: l.load(t, ptr)}
-		return l.binary(token.EQL, v, l.coerce(lit, t), t, p.At).v
+		return l.equalsCond(t, ptr, lit, p.At)
 	case *ast.RangePat:
 		v := llVal{t: t, v: l.load(t, ptr)}
 		lo := l.lit(p.Lo.Lit, t)
@@ -151,6 +159,13 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 			f := lo.fields[i]
 			c := l.patternCond(el, l.g.subst(tt.Elems[i]), l.gep(ptr, f.off))
 			cond = l.andCond(cond, c)
+		}
+		return cond
+	case *ast.StructPat:
+		cond := ""
+		for _, f := range p.Fields {
+			fp, ft := l.fieldPtr(t, ptr, sanitize(f.Name))
+			cond = l.andCond(cond, l.patternCond(f.Pat, ft, fp))
 		}
 		return cond
 	case *ast.VariantPat:
@@ -285,6 +300,11 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		for i, el := range p.Elems {
 			l.bindPattern(el, l.g.subst(tt.Elems[i]), l.gep(ptr, lo.fields[i].off), owned)
 		}
+	case *ast.StructPat:
+		for _, f := range p.Fields {
+			fp, ft := l.fieldPtr(t, ptr, sanitize(f.Name))
+			l.bindPattern(f.Pat, ft, fp, owned)
+		}
 	case *ast.VariantPat:
 		vi := l.g.info.Patterns[p]
 		if vi == nil {
@@ -414,9 +434,7 @@ func (l *llGen) matchExpr(x *ast.MatchExpr, want types.Type) llVal {
 		return llVal{t: rt, v: "undef"}
 	}
 	out := llVal{t: rt, v: l.load(rt, res)}
-	if !l.isScalar(rt) && !isTrivial(rt) && !l.g.info.Borrowed[x] {
-		out.tmp = l.newTemp(rt, res)
-	}
+	out.tmp = l.resultTemp(rt, res)
 	if l.g.info.Borrowed[x] {
 		out.place = true
 	}
@@ -482,21 +500,43 @@ func (l *llGen) storeValue(rt types.Type, dst string, v llVal, e ast.Expr) {
 	l.memcpy(dst, v.v, rt)
 }
 
+// resultTemp is the temporary for the result slot of an if, a match or
+// a block: dropped with the statement, and when the result may be a
+// borrow, only if the branch taken stored a value of its own.
+func (l *llGen) resultTemp(rt types.Type, res string) *llTemp {
+	if l.isScalar(rt) || isTrivial(rt) {
+		return nil
+	}
+	tmp := l.newTemp(rt, res)
+	if flag := l.fn.borrowRes[res]; flag != "" {
+		tmp.cond = flag
+	}
+	return tmp
+}
+
 // markBorrowRes records that the result slot res receives a borrow.
 func (l *llGen) markBorrowRes(res string, borrowed bool) {
 	if !borrowed || res == "" {
 		return
 	}
 	if l.fn.borrowRes == nil {
-		l.fn.borrowRes = map[string]bool{}
+		l.fn.borrowRes = map[string]string{}
 	}
-	l.fn.borrowRes[res] = true
+	flag := l.alloca("i8", 1, "resown")
+	l.emit("store i8 0, ptr %s", flag)
+	l.fn.borrowRes[res] = flag
 }
 
 // storeResult puts the value of a branch into its result slot: bits
 // only when the result is a borrow, ownership otherwise.
 func (l *llGen) storeResult(rt types.Type, res string, v llVal, e ast.Expr) {
-	if l.fn.borrowRes[res] {
+	if flag := l.fn.borrowRes[res]; flag != "" {
+		if !l.g.info.Borrowed[e] && !isTrivial(rt) {
+			// This branch made the value: the result owns it.
+			l.storeValue(rt, res, v, e)
+			l.emit("store i8 1, ptr %s", flag)
+			return
+		}
 		v = l.coerceTo(v, rt, e)
 		if l.isScalar(rt) {
 			l.store(rt, res, l.coerce(v, rt).v)
@@ -750,7 +790,7 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 	l.bridges[key] = name
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
-	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, const %s *in) { %s *b = malloc(sizeof *b); aj_hdr_init(&b->hdr); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = malloc(sizeof *b); aj_hdr_init(&b->hdr); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
 		name, l.g.cType(iface), l.g.cType(concrete), box, l.g.cType(iface), vt)
 	l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 	return name
@@ -775,7 +815,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	// Build the bridge: the receiver by pointer, then the parameters as
 	// a bridge takes them.
 	var cParams, cArgs []string
-	cParams = append(cParams, fmt.Sprintf("const %s *self", l.g.cType(iface)))
+	cParams = append(cParams, fmt.Sprintf("%s const *self", l.g.cType(iface)))
 	cRet := "void"
 	if sig.Result != nil && !isUnit(sig.Result) {
 		if l.isScalar(sig.Result) {
@@ -792,7 +832,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			cParams = append(cParams, fmt.Sprintf("%s *%s", ct, pn))
 			cArgs = append(cArgs, pn)
 		case !l.isScalar(p.Type):
-			cParams = append(cParams, fmt.Sprintf("const %s *%s", ct, pn))
+			cParams = append(cParams, fmt.Sprintf("%s const *%s", ct, pn))
 			cArgs = append(cArgs, "*"+pn)
 		default:
 			cT, _ := l.bridgeScalar(p.Type)
@@ -1391,7 +1431,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			cParams = append(cParams, fmt.Sprintf("%s *out", l.g.cType(sig.Result)))
 			irParams = append(irParams, "ptr")
 		}
-		cParams = append(cParams, fmt.Sprintf("const %s *f", fnT))
+		cParams = append(cParams, fmt.Sprintf("%s const *f", fnT))
 		irParams = append(irParams, "ptr")
 		for i, p := range sig.Params {
 			pn := fmt.Sprintf("a%d", i)
@@ -1402,7 +1442,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 				cArgs = append(cArgs, pn)
 				irParams = append(irParams, "ptr")
 			case !l.isScalar(p.Type):
-				cParams = append(cParams, fmt.Sprintf("const %s *%s", ct, pn))
+				cParams = append(cParams, fmt.Sprintf("%s const *%s", ct, pn))
 				cArgs = append(cArgs, "*"+pn)
 				irParams = append(irParams, "ptr")
 			default:
@@ -1843,6 +1883,19 @@ func (l *llGen) forIter(s *ast.ForStmt, ii *checker.IterInfo) {
 				l.emit("store i8 1, ptr %s", lv.live)
 			}
 			l.scopeAdd(lv)
+			// What the iterator was built from, a temporary string for
+			// one, is read on every turn: it belongs to the loop's
+			// scope, not to the statement that the first turn ends.
+			for _, t := range l.fn.temps {
+				if !t.live || t.adopted || t.cond != "" {
+					continue
+				}
+				held := &llVar{t: t.t, ptr: t.ptr, owned: true, live: l.alloca("i8", 1, "iterarg.live")}
+				l.emit("store i8 1, ptr %s", held.live)
+				l.scopeAdd(held)
+				t.live = false
+				t.adopted = true
+			}
 		}
 		nextInst := l.g.methodInstance(itT, "next", ii.NextFn, nil)
 		optT := l.g.subst(ii.NextSig.Result)

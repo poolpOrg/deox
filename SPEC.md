@@ -581,7 +581,10 @@ and use a few megabytes of real memory. Stacks are never moved or grown by
 copying, which is what a tracing collector would be needed for.
 
 - **Default reservation is 256 KiB per task**, with a per-spawn override and
-  a program-wide default. The main task runs on the OS main thread's stack.
+  a program-wide default (`ALJUNA_STACK`, in bytes). The main task is a
+  task like any other and gets the same reservation, so recursion several
+  thousand frames deep needs the default raised; the per-spawn override
+  is not in yet.
   Freed stacks are pooled and their pages released to the OS when the pool
   is idle. OpenBSD accounts anonymous mappings against the data-size limit,
   so a server holding a hundred thousand tasks there raises the limit or
@@ -1204,7 +1207,30 @@ the wrapping operations of §4.3 were not written, so a generator
 multiplied wide and truncated; both are in now. Writing those found
 that a literal too large for its type was accepted, and that the
 backends disagreed on negating the smallest value of a narrow type.
-What
+Twelve more, written at once (a calculator, a CSV query tool, a
+template engine, a chat broker, a staged pipeline, an HTTP checker, an
+LRU cache with a trie and a Bloom filter, a shop simulation, big
+integers, a tar archiver, an assembler with its machine, and a
+compressor), found the most so far. Memory safety: an `if` or a `match`
+that yields a borrow in one branch was dropped as if it owned it, on
+both backends; `let (n, _) = pair` of a borrowed tuple dropped what `_`
+skipped; under LLVM a temporary on the right of `&&` was dropped when
+it had not been made, and one an iterator was built from was dropped
+after the first turn. The scheduler starved a task woken by a timer
+while others handed work to each other on one worker. The checker
+swallowed a syntax error inside an f-string along with its statement,
+bound a package-level constant named in a pattern instead of comparing
+it, refused an inout call through an indexed local, and refused a
+function ending in a select whose cases all return. A user `compare()`
+was checked and not compiled. Added because they were missed: struct
+patterns, to take an owned struct apart; equality of lists; a format
+spec on a Formattable; `math.fmod`, `os.chmod`, `strbuf.get`, the
+system's text for an error code, and no delay on TCP sockets. Left as
+they are and listed in the README: borrows are per variable and not
+per field, a map's value cannot be updated in place, an enum has no
+ordinal, a bare type parameter may still be hashed, an array is not
+accepted where a slice is wanted, and the formatter cannot keep a
+table in rows or a comment inside a list. What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
 and the 256 KiB stack default on OpenBSD (§6.1).

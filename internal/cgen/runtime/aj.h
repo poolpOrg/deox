@@ -664,6 +664,7 @@ int aj_rt_stat(aj_string path, aj_size *size, bool *is_dir, bool *is_file, aj_in
 int aj_rt_list_dir(aj_string path, aj_list_raw *out);
 int aj_rt_mkdir(aj_string path);
 int aj_rt_rmdir(aj_string path);
+int aj_rt_chmod(aj_string path, aj_int mode);            /* 0 ok, else errno */
 int aj_rt_rename(aj_string from, aj_string to);
 int aj_rt_chdir(aj_string path);
 aj_string aj_rt_cwd(void);

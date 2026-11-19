@@ -1,0 +1,20 @@
+import "math"
+import "os"
+import "flag"
+
+fn main() {
+    var sb = strbuf()
+    sb.push("abc")
+    let last = sb.get(2) or 0
+    let none = sb.get(3) or 0
+    print(f"{math.fmod(7.5, 2.0)} {math.fmod(-7.5, 2.0)} {last} {none}")
+    let p = f"{os.temp_dir()}/aljuna-chmod-{os.pid()}"
+    os.write_file(p, "x") or panic("write")
+    os.chmod(p, 0o600) or panic("chmod")
+    let info = os.stat(p) or panic("stat")
+    print(f"{info.mode & 0o777:o}")
+    os.remove(p) or panic("remove")
+    var f = flag.set("demo", "about")
+    f.bool("desc", "d", "largest first")
+    print(f.usage())
+}

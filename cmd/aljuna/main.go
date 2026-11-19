@@ -192,11 +192,14 @@ func build(name, out string, src []byte) {
 	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
 		return
 	}
-	args := append(append([]string{}, cflags...), "-lm", "-o", out)
+	args := append(append([]string{}, cflags...), "-o", out)
 	args = append(args, objects...)
 	for _, l := range libs {
 		args = append(args, "-l"+l)
 	}
+	// After the objects: a linker that reads its arguments once keeps
+	// from a library only what it has already seen a need for.
+	args = append(args, "-lm")
 	cmd := exec.Command(cc, args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

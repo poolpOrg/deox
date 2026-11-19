@@ -1163,6 +1163,10 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 		if x.Method("equals") != nil {
 			return true
 		}
+		if op, ok := x.Underlying().(*Opaque); ok && op.Name == "List" && len(x.Args) == 1 {
+			// Two lists are equal when their elements are, in order.
+			return isEquatable(x.Args[0], seen)
+		}
 		return isEquatable(x.Underlying(), seen)
 	case *Struct:
 		for _, f := range x.Fields {
@@ -1180,6 +1184,58 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 			}
 		}
 		return true
+	}
+	return false
+}
+
+// IsHashable reports whether a value of type t can be a map key: a
+// scalar, a string, or a tuple, array, struct or enum of such, or a type
+// with a hash() method. A type parameter is taken on trust.
+func IsHashable(t Type) bool { return isHashable(t, map[*Named]bool{}) }
+
+func isHashable(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.Kind != Never
+	case *Ptr, *TypeParam:
+		return true
+	case *Array:
+		return isHashable(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if !isHashable(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *Named:
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+		if x.Method("hash") != nil {
+			return true
+		}
+		switch u := x.Underlying().(type) {
+		case *Basic:
+			return true
+		case *Struct:
+			for _, f := range u.Fields {
+				if !isHashable(f.Type, seen) {
+					return false
+				}
+			}
+			return true
+		case *Enum:
+			for _, v := range u.Variants {
+				for _, f := range v.Fields {
+					if !isHashable(f.Type, seen) {
+						return false
+					}
+				}
+			}
+			return true
+		}
 	}
 	return false
 }
