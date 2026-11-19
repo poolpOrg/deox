@@ -149,6 +149,41 @@ func lldFor(t target.Target, e toolEnv) []string {
 	return []string{"-fuse-ld=lld"}
 }
 
+// needsFramePointers reports whether a release build for the target
+// must keep frame pointers for a panic to print its frames (SPEC §7.6).
+// arm64 and macOS keep them anyway, and with glibc the runtime uses
+// libgcc's unwinder, which costs nothing until a panic. Everywhere else
+// on x86-64 (musl, the BSDs) there is no unwinder the runtime can count
+// on, so the frame-pointer chain is the only record of the callers; it
+// costs about 2% of the instructions of call-heavy code
+// (bench/RESULTS.md).
+func (tc toolchain) needsFramePointers() bool {
+	t := tc.target
+	if t.Arch != "amd64" || t.OS == "darwin" {
+		return false
+	}
+	if t.OS != "linux" || t.Libc == "musl" {
+		return true
+	}
+	if tc.cross {
+		// The preflight has checked that the headers are glibc's.
+		return false
+	}
+	return !tc.isGlibc()
+}
+
+// isGlibc asks the native compiler whether its C library is glibc: on
+// a musl system, or with CC=musl-gcc, the target is still "this
+// machine". A compiler that cannot be asked is taken to be the usual
+// one.
+func (tc toolchain) isGlibc() bool {
+	args := append(append([]string{}, tc.cc[1:]...), "-E", "-P", "-x", "c", "-")
+	cmd := exec.Command(tc.cc[0], args...)
+	cmd.Stdin = strings.NewReader("#include <features.h>\n#ifndef __GLIBC__\naj_not_glibc\n#endif\n")
+	out, err := cmd.Output()
+	return err != nil || !strings.Contains(string(out), "aj_not_glibc")
+}
+
 // headerProbe is a C file that compiles only against the C library
 // headers of t: the ones the runtime needs must exist, and they must be
 // the target's own. A clang with no sysroot reads the host's

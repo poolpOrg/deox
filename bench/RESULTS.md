@@ -39,6 +39,39 @@ profile at its default rate costs binarytrees 8 %: every allocation
 counts its bytes down in a call, and every release looks its address up
 in a filter. Frame pointers (`aljuna build -profile`) are 2 % more
 instructions on both, and between nothing and 6 % of the time.
+## 2026-11-19, frame pointers in release builds
+
+A release build's panic printed no frames on x86-64 with musl, nor on a
+BSD: the trace used glibc's `backtrace()`. Two ways out were measured
+on the 4-core x86-64 Linux VM of the next section (gcc 13.3, clang 18):
+frame pointers in every release build, walked as a debug build's are,
+or an unwinder over the unwind tables. Wall time in ms, best of 7
+(binarytrees 16, dispatch 1000000, nbody 5000000), and instructions
+under cachegrind with one worker (binarytrees 14, dispatch 300000,
+nbody 200000):
+
+| program | ms | with frame pointers | instructions | with frame pointers | |
+|---|---:|---:|---:|---:|---:|
+| binarytrees, C backend | 805.9 | 819.5 | 991 948 553 | 1 014 504 983 | +2.3% |
+| dispatch, C backend | 229.8 | 227.1 | 299 822 011 | 305 777 794 | +2.0% |
+| nbody, C backend | 281 | 281 | 90 780 976 | 91 181 832 | +0.4% |
+| binarytrees, LLVM backend | 790.5 | 789.1 | 979 172 458 | 998 504 846 | +2.0% |
+| dispatch, LLVM backend | 276.2 | 276.9 | 422 700 265 | 449 204 546 | +6.3% |
+| nbody, LLVM backend | 293.6 | 287.9 | 102 145 388 | 102 744 653 | +0.6% |
+
+The times are inside the noise of that machine; the instructions are
+not, and they are the push, the move and the pop of every call.
+Omitting the frame pointer of leaf functions only
+(`-momit-leaf-frame-pointer`, `"frame-pointer"="non-leaf"`) changes
+none of the counts by more than a few thousand. The unwinder costs
+nothing until a panic, but only glibc is sure to have one a C program
+links: `_Unwind_Backtrace` through Debian's `musl-gcc` fails to link
+(its `libgcc_eh.a` is glibc's and wants `_dl_find_object`), and OpenBSD
+keeps its unwinder in the C++ runtime. So a release build with glibc
+keeps the tables and its speed, through libgcc's `_Unwind_Backtrace`
+called directly and bounded by the task's stack, and a release build
+for x86-64 with musl or for a BSD is compiled with frame pointers and
+pays the column above. arm64 and macOS always had them.
 
 ## 2026-11-19, stack sizes
 

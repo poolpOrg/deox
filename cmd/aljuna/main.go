@@ -206,6 +206,15 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 		fatal(err)
 	}
 	cc := tc.cc[0]
+	if !debug && !profile && tc.needsFramePointers() {
+		// Where a panic has nothing but the frame-pointer chain to find
+		// its callers by (target.go), every release build keeps it, as
+		// a -profile build does anywhere.
+		profile = true
+		if ll != "" {
+			ll = cgen.FramePointers(ll)
+		}
+	}
 	cflags := []string{"-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
 	if debug {
 		// The flags are part of every object's cache key below, so a debug

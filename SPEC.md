@@ -1050,10 +1050,13 @@ and a function the C compiler inlined has no frame to show. The runtime
 reads the executable's own symbol and line tables for this and runs no
 other program; a stripped executable prints the message alone. Only the
 innermost 64 frames are listed. `ALJUNA_BACKTRACE=0` turns the trace
-off. On Linux x86-64 a release build is walked through its unwind
-tables and a debug build, like every build on arm64, through the frame
-pointers, inside the task's stack and never past it; elsewhere than
-Linux the names come from the dynamic linker and there are no lines.
+off. On Linux x86-64 with glibc a release build is walked through its
+unwind tables, by the unwinder of libgcc; every other build is walked
+through the frame pointers, inside the task's stack and never past it:
+a debug build, every build on arm64 and macOS, and a release build for
+x86-64 with musl or on a BSD, which the driver compiles with frame
+pointers because no unwinder is sure to be there. Elsewhere than Linux
+the names come from the dynamic linker and there are no lines.
 
 ### 7.7 Scope exit
 

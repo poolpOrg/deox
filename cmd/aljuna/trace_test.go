@@ -1,0 +1,114 @@
+package main
+
+import (
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/cgen"
+	"github.com/poolpOrg/aljunalang/internal/target"
+)
+
+// TestNeedsFramePointers: release code keeps frame pointers exactly
+// where the runtime has nothing else to find a panic's frames with.
+func TestNeedsFramePointers(t *testing.T) {
+	cases := []struct {
+		target string
+		want   bool
+	}{
+		{"linux-musl/amd64", true},
+		{"openbsd/amd64", true},
+		{"freebsd/amd64", true},
+		{"netbsd/amd64", true},
+		{"darwin/amd64", false}, // macOS keeps them itself
+		{"darwin/arm64", false},
+		{"linux/arm64", false}, // so does arm64
+		{"linux-musl/arm64", false},
+		{"openbsd/arm64", false},
+	}
+	for _, tc := range cases {
+		tg, err := target.Parse(tc.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tg.IsHost() {
+			continue // asks the compiler, below
+		}
+		got := toolchain{target: tg.Resolve(), cross: true, cc: []string{"cc"}}.needsFramePointers()
+		if got != tc.want {
+			t.Errorf("%s: frame pointers %v, want %v", tc.target, got, tc.want)
+		}
+	}
+	// A cross build for glibc has had its headers checked.
+	if (toolchain{target: target.Target{OS: "linux", Arch: "amd64"}, cross: true, cc: []string{"cc"}}).needsFramePointers() {
+		t.Error("linux/amd64, cross: frame pointers though glibc has an unwinder")
+	}
+	// This machine: the compiler says which C library it has.
+	if h := target.Host(); h.OS == "linux" && h.Arch == "amd64" {
+		if _, err := exec.LookPath("cc"); err == nil {
+			got := toolchain{target: h, cc: []string{"cc"}}.needsFramePointers()
+			if want := isMusl(t); got != want {
+				t.Errorf("this machine: frame pointers %v, but its C library is musl: %v", got, want)
+			}
+		}
+		if _, err := exec.LookPath("musl-gcc"); err == nil {
+			if !(toolchain{target: h, cc: []string{"musl-gcc"}}).needsFramePointers() {
+				t.Error("CC=musl-gcc for this machine: no frame pointers, and musl has no unwinder")
+			}
+		}
+	}
+}
+
+// TestFramePointersAttribute: every definition of an IR unit gets the
+// attribute and nothing else changes.
+func TestFramePointersAttribute(t *testing.T) {
+	in := "declare void @f(i64)\ndefine i64 @ll_ajf_g(i64 %p_n) {\nentry:\n\tret i64 0\n}\n\ndefine internal void @llu_g(ptr %frame) {\nentry:\n\tret void\n}\n"
+	want := "declare void @f(i64)\ndefine i64 @ll_ajf_g(i64 %p_n) \"frame-pointer\"=\"all\" {\nentry:\n\tret i64 0\n}\n\ndefine internal void @llu_g(ptr %frame) \"frame-pointer\"=\"all\" {\nentry:\n\tret void\n}\n"
+	if got := cgen.FramePointers(in); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestPanicTraceMusl: a release build against musl, which has no
+// backtrace() and whose compiler wrapper cannot link libgcc's unwinder,
+// still prints the frames of a panic, in the main task and in a spawned
+// one, under both backends.
+func TestPanicTraceMusl(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("musl-gcc is tested on linux/amd64")
+	}
+	if _, err := exec.LookPath("musl-gcc"); err != nil {
+		t.Skip("no musl-gcc")
+	}
+	backends := []string{"c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "llvm")
+	}
+	cache := t.TempDir()
+	for _, backend := range backends {
+		bin := filepath.Join(t.TempDir(), "prog")
+		if out, err := aljuna(t, cache, []string{"CC=musl-gcc"}, "build", "-backend="+backend, "-target", "linux-musl/amd64", "-o", bin, "testdata/debug.aj"); err != nil {
+			t.Fatalf("%s backend: %v\n%s", backend, err, out)
+		}
+		for mode, frames := range map[string][]string{
+			"main":    {"inner", "outer", "main"},
+			"task":    {"inner", "outer", "worker"},
+			"closure": {"inner", "outer"},
+		} {
+			got := runPanic(t, bin, nil, mode)
+			at := 0
+			for _, f := range frames {
+				// The C backend's names carry the package; the LLVM
+				// backend's do not.
+				i := strings.Index(got[at:], f+"\n")
+				if i < 0 || !strings.Contains(got[at:at+i], "  at ") {
+					t.Errorf("%s backend, %s: no frame of %s, in order, in:\n%s", backend, mode, f, got)
+					break
+				}
+				at += i
+			}
+		}
+	}
+}

@@ -1265,13 +1265,41 @@ void aj_run(void (*fn)(void *), void *arg) {
 
 /* Frames are found through the frame-pointer chain where the compiler
  * keeps one: a build with -g (which says so with AJ_FRAME_POINTERS),
- * arm64 and macOS. A release build on x86-64 Linux omits frame pointers,
- * so there the C library's unwinder reads the unwind tables instead. */
+ * arm64 and macOS. A release build on x86-64 with glibc omits frame
+ * pointers (keeping them costs 2% of the instructions of call-heavy
+ * code under gcc and up to 6% under LLVM, bench/RESULTS.md), and there
+ * the unwinder of libgcc reads the unwind tables instead, as glibc's
+ * backtrace() does. No other system is sure to have one a C program
+ * can link: musl-gcc's is glibc's and does not link, OpenBSD keeps its
+ * own in the C++ runtime. So for every other x86-64 target the driver
+ * builds release code with frame pointers too and says so with
+ * AJ_FRAME_POINTERS (needsFramePointers in cmd/aljuna). */
 #if defined(AJ_FRAME_POINTERS) || defined(__aarch64__) || defined(__APPLE__)
 #define AJ_BT_FP 1
 #elif defined(__linux__) && defined(__GLIBC__)
-#include <execinfo.h>
+#include <unwind.h>
 #define AJ_BT_UNWIND 1
+
+typedef struct aj_bt_walk {
+	void **pcs;
+	int n, max;
+	uintptr_t lo, hi; /* the task's stack */
+} aj_bt_walk;
+
+/* One frame of the unwinder's walk. It stops at the first frame whose
+ * stack address is not above the last one inside the task's stack: the
+ * tables of a frame that has none (the entry of a task, a C library
+ * built without them) say nothing true about its caller. */
+static _Unwind_Reason_Code aj_bt_step(struct _Unwind_Context *ctx, void *arg) {
+	aj_bt_walk *w = arg;
+	uintptr_t cfa = (uintptr_t)_Unwind_GetCFA(ctx);
+	if (cfa < w->lo || cfa > w->hi) return _URC_END_OF_STACK;
+	w->lo = cfa;
+	uintptr_t pc = (uintptr_t)_Unwind_GetIP(ctx);
+	if (pc == 0 || w->n == w->max) return _URC_END_OF_STACK;
+	w->pcs[w->n++] = (void *)pc;
+	return _URC_NO_REASON;
+}
 #endif
 
 /* The chain is followed only inside the current task's stack, upward,
@@ -1299,8 +1327,14 @@ static __attribute__((noinline)) int aj_bt_capture(void **pcs, int max) {
 		fp = (uintptr_t *)next;
 	}
 #elif defined(AJ_BT_UNWIND)
-	n = backtrace(pcs, max);
-	if (n < 0) n = 0;
+	aj_worker *w = aj_worker_now();
+	aj_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL) return 0;
+	uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+	aj_bt_walk walk = { pcs, 0, max, (uintptr_t)t->stack, (uintptr_t)t->stack + t->stack_size };
+	if (here < walk.lo || here >= walk.hi) return 0;
+	_Unwind_Backtrace(aj_bt_step, &walk);
+	n = walk.n;
 #else
 	(void)pcs;
 	(void)max;
