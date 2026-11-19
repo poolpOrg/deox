@@ -645,8 +645,12 @@ type MatchExpr struct {
 	End     token.Pos // the closing brace
 }
 
-// BlockExpr is a block in value position.
-type BlockExpr struct{ Block *Block }
+// BlockExpr is a block in value position. Bare marks a match arm that
+// is one assignment or send written without braces: `pat => n += 1`.
+type BlockExpr struct {
+	Block *Block
+	Bare  bool
+}
 
 // TryExpr is postfix `x?`.
 type TryExpr struct {

@@ -1393,7 +1393,7 @@ func (p *Parser) parseMatch() ast.Expr {
 		if p.is(token.LBRACE) {
 			arm.Body = &ast.BlockExpr{Block: valueBlock(p.parseBlock())}
 		} else {
-			arm.Body = p.parseExprAllowLit()
+			arm.Body = p.parseArmBody()
 		}
 		m.Arms = append(m.Arms, arm)
 		if !p.got(token.COMMA) {
@@ -1404,6 +1404,28 @@ func (p *Parser) parseMatch() ast.Expr {
 	}
 	m.End = p.expect(token.RBRACE)
 	return m
+}
+
+// parseArmBody parses a match arm written without braces: an
+// expression, or one assignment or send. Those two are statements
+// (SYNTAX §14) and stay so: the arm is the block `{ n += 1 }` with its
+// braces left out, and yields nothing.
+func (p *Parser) parseArmBody() ast.Expr {
+	at := p.tok.Pos
+	x := p.parseExprAllowLit()
+	var s ast.Stmt
+	switch {
+	case p.tok.Kind.IsAssignOp():
+		op := p.tok.Kind
+		p.next()
+		s = &ast.AssignStmt{At: at, Op: op, LHS: x, RHS: p.parseExprAllowLit()}
+	case p.is(token.LARROW):
+		p.next()
+		s = &ast.SendStmt{At: at, Chan: x, Value: p.parseExprAllowLit()}
+	default:
+		return x
+	}
+	return &ast.BlockExpr{Bare: true, Block: &ast.Block{At: at, Stmts: []ast.Stmt{s}, End: at}}
 }
 
 // parseFString splits an f-string body into literal and interpolated parts

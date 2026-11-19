@@ -251,7 +251,9 @@ match code {
 Blocks are expressions where it matters: `match` arms, `if` used as a
 value. `return` is explicit everywhere else. `return`, `break`, and
 `continue` are also expressions of type `never`, so a match arm or an `or`
-fallback can be `None => return Err(e)`. An `else` may begin a line. Bindings in `match`, `if let`,
+fallback can be `None => return Err(e)`. An arm may also be one assignment
+or one send without braces, `Err(_) => bad += 1`: it is the block
+`{ bad += 1 }` and yields nothing. An `else` may begin a line. Bindings in `match`, `if let`,
 and `while let` borrow from the matched variable; only a temporary subject
 yields owned payloads (SPEC §2.9).
 
@@ -489,7 +491,8 @@ fallback  or
 - `!` is logical not, `~` is bitwise not, `^` is binary xor. There is no
   `&^`.
 - No `++` or `--`. Assignment and compound assignment (`+= -= *= /= %=
-  <<= >>= &= |= ^=`) are statements, not expressions.
+  <<= >>= &= |= ^=`) are statements, not expressions. A match arm may be
+  one (§8); nothing else that takes an expression does.
 - `..` is exclusive, `..=` inclusive. A range binds looser than arithmetic,
   so `0..n+1` is `0..(n+1)`.
 - `or` is lowest and right-associative, so `a or b or c` tries each in

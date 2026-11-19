@@ -134,6 +134,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 3 6 8 1\n2 3 4 5\n1 3 3 4 3 3 11\n2 1 10\n",
 		},
 		{
+			file:    "armassign.aj",
+			wantOut: "4 1 8 empty 1 1 0\n",
+		},
+		{
 			file:    "armvalue.aj",
 			wantOut: "n2 small none\n12 4 3 0 -1\n12 0 -1\na!! b! -\n1 2\n",
 		},
@@ -803,6 +807,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/armvalue.aj", must: true},
 		{file: "../checker/testdata/ok/arraylit.aj", must: true},
 		{file: "../checker/testdata/ok/arraytypes.aj", must: true},
+		{file: "../checker/testdata/ok/armassign.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

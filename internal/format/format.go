@@ -955,7 +955,9 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 		for i, arm := range e.Arms {
 			p.begin(arm.At.Line)
 			var b string
-			if be, ok := arm.Body.(*ast.BlockExpr); ok {
+			if be, ok := arm.Body.(*ast.BlockExpr); ok && be.Bare && len(be.Block.Stmts) == 1 {
+				b = p.stmt(be.Block.Stmts[0])
+			} else if ok {
 				b = p.block(be.Block)
 			} else {
 				b = p.expr(arm.Body)
