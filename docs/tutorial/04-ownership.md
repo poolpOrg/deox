@@ -1,0 +1,287 @@
+# 4. Ownership, told by the compiler
+
+There is no garbage collector. Every value has one owner, and it is
+freed when its owner goes out of scope. The compiler keeps track, and
+when it objects, the message says what to change. This chapter is those
+messages. Each program below is wrong in one way, and what follows it
+is what `aljuna check` prints.
+
+If you know Rust, the model is the same with two differences: there are
+no lifetime annotations, because a borrow never outlives the block it
+was made in, and a copy is always written out.
+
+## A value moves once
+
+A parameter marked `own` takes the value. After the call the caller no
+longer has it.
+
+```aj fails=code/04_moved.aj
+struct Conn {
+    name: string
+}
+
+fn finish(c: own Conn) {
+    print(f"closing {c.name}")
+}
+
+fn main() {
+    let c = Conn{ name: "db" }
+    finish(c)
+    print(c.name)
+}
+```
+
+```text error
+code/04_moved.aj:12:11: c was moved at line 11 and cannot be used again; call c.copy() at line 11 if both uses are needed
+1 error(s)
+```
+
+The fix is in the message: `finish(c.copy())` if both uses are needed,
+or use `c` before giving it away. A plain `let b = a` moves as well.
+Numbers, booleans and other small plain values are simply copied; the
+rule is about values that own something, such as a string, a list or a
+struct holding one.
+
+## Parameters borrow unless they say otherwise
+
+A parameter with no keyword is a read-only borrow: the function looks,
+the caller keeps the value and nothing is copied. A function that
+changes its argument declares it `inout`, and the call marks the
+argument with `&` so that the change is visible where it happens.
+
+```aj fails=code/04_inout.aj
+fn add_header(buf: inout strbuf, key: string, value: string) {
+    buf.push(f"{key}: {value}\n")
+}
+
+fn main() {
+    var buf = strbuf()
+    add_header(buf, "Host", "example.org")
+    print(buf.into_string())
+}
+```
+
+```text error
+code/04_inout.aj:7:16: parameter buf of add_header is inout; pass it as &buf
+1 error(s)
+```
+
+## let is not var
+
+```aj fails=code/04_assign.aj
+fn main() {
+    let total = 0
+    for i in 0..10 {
+        total += i
+    }
+    print(f"{total}")
+}
+```
+
+```text error
+code/04_assign.aj:4:9: cannot assign to total: it was declared with let; declare it with var
+1 error(s)
+```
+
+## A borrow cannot be kept
+
+Inside `for w in words`, `w` borrows an element of the list. Storing it
+in a variable that outlives the loop body would keep a borrow alive, so
+it is refused. The compiler reports it from both sides, the variable
+and the value:
+
+```aj fails=code/04_keep.aj
+fn longest(words: List[string]) -> string {
+    var best = ""
+    for w in words {
+        if w.len() > best.len() {
+            best = w
+        }
+    }
+    return best
+}
+
+fn main() {
+    var words = List[string]()
+    words.push("borrow")
+    words.push("own")
+    print(longest(words))
+}
+```
+
+```text error
+code/04_keep.aj:5:20: cannot store a borrow in best; call .copy() for an owned value
+code/04_keep.aj:5:20: cannot assign to best with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
+2 error(s)
+```
+
+`best = w.copy()` makes an owned string. The same holds for a struct
+field: a struct owns what it holds, so it cannot hold a slice, which is
+a borrow of someone else's storage.
+
+```aj fails=code/04_field.aj
+struct View {
+    window: []u8
+}
+
+fn main() {
+    let data: [4]u8 = [1, 2, 3, 4]
+    let v = View{ window: data[1..3] }
+    print(f"{v.window.len()}")
+}
+```
+
+```text error
+code/04_field.aj:2:13: field window is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead
+code/04_field.aj:7:31: a slice is a borrow of the storage it views and cannot be kept in a struct (SPEC §2.2); keep a List or an array, or the bounds, and slice where the view is used
+2 error(s)
+```
+
+## What is borrowed cannot change underneath
+
+While `n` borrows from `names`, the list is read-only. A `push` could
+move its storage and leave `n` pointing nowhere.
+
+```aj fails=code/04_loop.aj
+fn main() {
+    var names = List[string]()
+    names.push("ada")
+    names.push("grace")
+    for n in names {
+        if n == "ada" {
+            names.push("ada again")
+        }
+    }
+    print(f"{names.len()}")
+}
+```
+
+```text error
+code/04_loop.aj:7:13: cannot call push on names while n borrows from it (declared at line 5); names is read-only until n goes out of scope
+1 error(s)
+```
+
+Collect what to add in a second list and append after the loop, or
+loop over indices.
+
+The same rule covers one call: a value cannot be passed both to change
+and to read.
+
+```aj fails=code/04_alias.aj
+fn append_all(dst: inout List[int], src: List[int]) {
+    for x in src {
+        dst.push(x)
+    }
+}
+
+fn main() {
+    var xs = List[int]()
+    xs.push(1)
+    append_all(&xs, xs)
+    print(f"{xs.len()}")
+}
+```
+
+```text error
+code/04_alias.aj:10:21: xs is borrowed mutably and used again in the same call; evaluate the other use into a variable first
+1 error(s)
+```
+
+## A result is not ignored
+
+Not ownership, but the same compiler: a `Result` must be used.
+
+```aj fails=code/04_discard.aj
+import "os"
+
+fn main() {
+    os.remove("/tmp/scratch.txt")
+    print("done")
+}
+```
+
+```text error
+code/04_discard.aj:4:14: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+1 error(s)
+```
+
+## The three modes together
+
+```aj file=code/04_modes.aj
+struct Conn {
+    name: string
+    sent: int
+}
+
+// Borrow, the default: the function reads and the caller keeps the value.
+fn label(c: Conn) -> string { return f"{c.name} ({c.sent} sent)" }
+
+// inout: the function changes the caller's value. The call says so with &.
+fn send(c: inout Conn, msg: string) {
+    c.sent += int(msg.len())
+}
+
+// own: the function takes the value. The caller cannot use it afterwards.
+fn finish(c: own Conn) {
+    print(f"closing {c.name}")
+}
+
+// A result that is a borrow says so; it borrows from the one parameter.
+fn longest(words: List[string]) -> borrow string {
+    var best: size = 0
+    for i in 0..words.len() {
+        if words[i].len() > words[best].len() { best = i }
+    }
+    return words[best]
+}
+
+fn main() {
+    var c = Conn{ name: "db", sent: 0 }
+    send(&c, "hello")
+    print(label(c))
+
+    let spare = c.copy()  // an explicit copy: two values now
+    finish(c)             // c is gone
+    print(label(spare))   // spare is not
+
+    var words = List[string]()
+    words.push("borrow")
+    words.push("own")
+    {
+        let w = longest(words)  // a borrow of words, until the block ends
+        print(w)
+    }
+    let kept = longest(words).copy()  // an owned string
+    words.push("inout")               // fine: nothing borrows words any more
+    print(f"{kept} is still here; {words.len()} words")
+}
+```
+
+```text output=code/04_modes.aj
+db (5 sent)
+closing db
+db (5 sent)
+borrow
+borrow is still here; 3 words
+```
+
+A function that returns a borrow says `-> borrow T`. The caller's
+borrow lasts until the end of the block it was made in, which is why
+`w` sits in a block of its own here: once that block ends, `words` may
+change again. `longest(words).copy()` is the other way out.
+
+The rules in one place:
+
+- A value has one owner. Passing it to an `own` parameter, assigning it
+  to another name, or returning it moves it.
+- A parameter borrows by default, changes with `inout` (and `&` at the
+  call), takes with `own`.
+- A borrow lasts until the end of its block. While it lasts, what it
+  borrows from is read-only.
+- A struct, a list or a channel holds owned values, never borrows.
+- `.copy()` is the only thing that copies, and you always see it.
+
+When data really has several owners, or points back at its parent, you
+want a handle: [chapter 7](07-handles.md).
+
+Next: [collections, strings and slices](05-collections.md).
