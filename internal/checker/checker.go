@@ -786,6 +786,9 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 			if n.Kind == token.INT {
 				var v int64
 				fmt.Sscan(strings.ReplaceAll(n.Lit, "_", ""), &v)
+				// A length is a size; recorded for tools, as for any
+				// other literal.
+				c.info.Types[n] = types.Typ[types.Size]
 				return &types.Array{Len: v, Elem: elem}
 			}
 		case *ast.Ident:

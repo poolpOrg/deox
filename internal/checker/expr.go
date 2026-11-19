@@ -2906,11 +2906,20 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, root *type
 		lit := c.basicLit(p.Lit)
 		if lit.mode == value && !c.assignable(lit, t) {
 			c.errorf(p.At, "pattern %s does not match a value of type %s", p.Lit.Lit, t)
+		} else if lit.mode == value {
+			// The literal has the subject's type; tools ask for it.
+			c.info.Types[p.Lit] = t
 		}
 		return 0
 	case *ast.RangePat:
 		if !types.IsInteger(t) && !isRune(t) {
 			c.errorf(p.At, "a range pattern needs an integer or rune subject, not %s", t)
+		} else {
+			for _, b := range []*ast.LitPat{p.Lo, p.Hi} {
+				if b != nil && b.Lit != nil {
+					c.info.Types[b.Lit] = t
+				}
+			}
 		}
 		return 0
 	case *ast.TuplePat:
