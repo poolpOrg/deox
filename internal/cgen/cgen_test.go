@@ -1266,6 +1266,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.aj", must: true},
 		{file: "../checker/testdata/ok/noinline.aj", must: true},
 		{file: "../checker/testdata/ok/guards.aj", must: true},
+		{file: "../../docs/tutorial/code/07_handles.aj", must: true},
 		{file: "../checker/testdata/ok/tartrunc.aj", must: true},
 		{file: "../checker/testdata/ok/intoinner.aj", must: true},
 		{file: "../checker/testdata/ok/matchinout.aj", must: true},

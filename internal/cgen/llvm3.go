@@ -158,7 +158,9 @@ func (l *llGen) upgradeCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	l.emit("%s = icmp ne i64 %s, 0", c, ok)
 	r := l.tmp()
 	l.emit("%s = select i1 %s, ptr %s, ptr null", r, c, hv.v)
-	slot := l.allocaFor(optT, "up")
+	// A frame slot: the temporary may be kept for a scope (the subject
+	// of an if let), and the panic handler then drops it from there.
+	slot := l.allocaVar(optT, nil, "up")
 	l.emit("store ptr %s, ptr %s", r, slot)
 	return llVal{t: optT, v: r, tmp: l.newTemp(optT, slot)}
 }
