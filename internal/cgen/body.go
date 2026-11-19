@@ -2712,6 +2712,24 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	case token.LAND, token.LOR:
 		return g.genLogical(x)
 	}
+	if tt := g.info.TagTests[x]; tt != nil {
+		// opt == None on an Option whose payload == cannot compare:
+		// which variant it is, and nothing of what it holds.
+		en := g.subst(tt.Variant.Enum)
+		v := g.tmp("tv")
+		g.w("%s %s = %s;", g.cType(en), v, g.genExpr(tt.Value, false))
+		is := fmt.Sprintf("(%s.tag == %d)", v, tt.Variant.Variant.Index)
+		if isNicheOption(g, en) {
+			is = g.optIsNone(en, v)
+			if tt.Variant.Variant.Index == 0 {
+				is = g.optIsSome(en, v)
+			}
+		}
+		if x.Op == token.NEQ {
+			return "(!" + is + ")"
+		}
+		return is
+	}
 	a := g.pin(g.genExprHint(x.X, t, false), x.X, x.Y)
 	b := g.genExprHint(x.Y, t, false)
 	ot := g.typeOf(x.X)

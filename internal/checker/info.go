@@ -26,6 +26,10 @@ type Info struct {
 	// Variants describes every constructed variant value (with or without a
 	// call) by the expression that produced it.
 	Variants map[ast.Expr]*VariantInfo
+	// TagTests are the comparisons x == V and x != V with a variant V
+	// that carries nothing, on an enum whose payloads == cannot
+	// compare: only the tag is looked at.
+	TagTests map[*ast.BinaryExpr]*TagTest
 	// Patterns resolves variant patterns and bare-name variant patterns.
 	Patterns map[ast.Pattern]*VariantInfo
 	// PatConsts maps a bare name in a pattern that is a package-level
@@ -181,6 +185,12 @@ type CallInfo struct {
 	Conv     string // "truncate" or "saturate" for T.truncate(x) and T.saturate(x); "" traps
 }
 
+// TagTest is x == V for a variant V without a payload: Value is x.
+type TagTest struct {
+	Value   ast.Expr
+	Variant *VariantInfo
+}
+
 // VariantInfo is a resolved enum variant for a given instance.
 type VariantInfo struct {
 	Enum    *types.Named // the instantiated enum
@@ -246,6 +256,7 @@ func newInfo() *Info {
 		Variants:    map[ast.Expr]*VariantInfo{},
 		Patterns:    map[ast.Pattern]*VariantInfo{},
 		PatConsts:   map[*ast.BindPat]*ast.Ident{},
+		TagTests:    map[*ast.BinaryExpr]*TagTest{},
 		Closures:    map[*ast.FuncLit]*ClosureInfo{},
 		Conversions: map[ast.Expr]*ErrConversion{},
 		Iters:       map[*ast.ForStmt]*IterInfo{},

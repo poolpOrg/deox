@@ -67,6 +67,17 @@ pub interface Formattable {
 ///   let old = replace(&conn.buffer, strbuf())
 @builtin pub fn replace[T](place: inout T, v: own T) -> T
 
+/// Whether a value is there. It asks nothing of T: `o != None` is the
+/// same question, for an Option of anything.
+pub fn (o: Option[T]) is_some() -> bool {
+    return o != None
+}
+
+/// Whether no value is there: `o == None`.
+pub fn (o: Option[T]) is_none() -> bool {
+    return o == None
+}
+
 /// Leaves None in the option and returns what it held: the payload
 /// moves out of a field without a flag or a copy.
 ///

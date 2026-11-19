@@ -802,6 +802,11 @@ let op = Op.from_ordinal(code)            // Option[Op]: None when out of range
 for i in 0..Op.count() { ... }            // 3 variants
 ```
 
+A value is compared with a variant that carries nothing whatever its
+other variants hold: `opt == None`, `opt != None`, `slot == Slot.Empty`
+look at the tag alone, so they need no payload to have `==`. An
+`Option` also answers `opt.is_none()` and `opt.is_some()`.
+
 A `match` covers every value of its subject, and coverage is computed
 through nested patterns: a variant's payload, a tuple's elements, a
 struct's fields, `true` and `false`. A number, a rune or a string is only

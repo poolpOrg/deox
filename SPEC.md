@@ -839,6 +839,11 @@ the corresponding method; operators desugar to those methods. Two are
 derived automatically: a struct whose fields are all equatable is equatable,
 one whose fields are all hashable is hashable. Ordering is never derived,
 because field order is rarely the right order. Arithmetic is never derived.
+One comparison asks nothing of what a value holds: `x == V` and `x != V`
+with a variant `V` that carries nothing test which variant `x` is, so
+`opt == None` is written for an `Option` of anything, a handle, a
+closure, a type with no `==`, and `is_none()` and `is_some()` say the
+same. Two values, or a variant with a payload, are compared in full.
 
 **Interfaces as values.** An interface is a bound at compile time and a type
 at runtime. As a type parameter bound it is static and monomorphised. As a

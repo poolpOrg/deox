@@ -1055,7 +1055,7 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if isCmp {
 		switch e.Op {
 		case token.EQL, token.NEQ:
-			if !types.IsEquatable(t) {
+			if !types.IsEquatable(t) && !c.tagTest(e, t) {
 				c.errorf(e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
 			}
 		default:
@@ -1092,11 +1092,45 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	return &operand{mode: value, typ: t, pos: e.At, untyped: untyped}
 }
 
+// tagTest reports whether e compares a value with a variant that
+// carries nothing, as in opt == None: that asks which variant the value
+// is and looks at no payload, so it needs none of them to be
+// equatable. It is recorded for the backends, which test the tag.
+func (c *Checker) tagTest(e *ast.BinaryExpr, t types.Type) bool {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return false
+	}
+	if _, isEnum := n.Underlying().(*types.Enum); !isEnum {
+		return false
+	}
+	for _, p := range [][2]ast.Expr{{e.X, e.Y}, {e.Y, e.X}} {
+		lit := p[1]
+		for {
+			par, ok := lit.(*ast.ParenExpr)
+			if !ok {
+				break
+			}
+			lit = par.X
+		}
+		if vi := c.info.Variants[lit]; vi != nil && len(vi.Variant.Fields) == 0 {
+			c.info.TagTests[e] = &TagTest{Value: p[0], Variant: &VariantInfo{Enum: n, Variant: vi.Variant}}
+			return true
+		}
+	}
+	return false
+}
+
 // howToCompare says what would make == or < work on t: a bound on a
 // type parameter, a method on anything else.
 func (c *Checker) howToCompare(t types.Type, marker, method string) string {
 	if tp, ok := t.(*types.TypeParam); ok {
 		return fmt.Sprintf("bound it: [%s: %s]", tp, marker)
+	}
+	if n, ok := t.(*types.Named); ok && marker == "equatable" && (n.Origin() == c.optionType || n.Origin() == c.resultType) {
+		// No method can be added to the prelude's types: say what can
+		// be asked of one whose payload has no ==.
+		return fmt.Sprintf("%s is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None, is_none() and is_some() on an Option", t)
 	}
 	return fmt.Sprintf("give %s %s method", t, method)
 }

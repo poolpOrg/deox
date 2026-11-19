@@ -2769,6 +2769,21 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.emit("%s = phi i1 [ %s, %%%s ], [ %s, %%%s ]", r, short, from, b, fromRhs)
 		return llVal{t: types.Typ[types.Bool], v: r}
 	}
+	if tt := l.g.info.TagTests[x]; tt != nil {
+		// opt == None on an Option whose payload == cannot compare:
+		// which variant it is, and nothing of what it holds.
+		l.pushScope()
+		subj, owned, st := l.subject(tt.Value, false)
+		is := l.variantTagCond(tt.Variant, st, subj)
+		l.dropUnbound(st, subj, owned)
+		l.popScope()
+		if x.Op == token.NEQ {
+			not := l.tmp()
+			l.emit("%s = xor i1 %s, true", not, is)
+			is = not
+		}
+		return llVal{t: types.Typ[types.Bool], v: is}
+	}
 	// The operand type: the typed side, else the context, else int.
 	rt := l.typeOf(x)
 	lt, rtt := l.rawType(x.X), l.rawType(x.Y)
