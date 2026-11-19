@@ -600,7 +600,7 @@ func TestDefinition(t *testing.T) {
 		{"a variant constructed", mainPath, "Circle", 0, 0, shapesPath, shapes, "Circle", 0, 6},
 		{"a variant in a pattern", mainPath, "Circle", 1, 0, shapesPath, shapes, "Circle", 0, 6},
 		{"a bare variant in a pattern", mainPath, "Empty", 0, 0, shapesPath, shapes, "Empty", 0, 5},
-		{"a function of the standard library", mainPath, "encode", 0, 0, hexPath, string(hexSrc), "encode", 0, 6},
+		{"a function of the standard library", mainPath, "encode", 0, 0, hexPath, string(hexSrc), "encode(s:", 0, 6},
 	} {
 		src := prog
 		if tc.from == shapesPath {
