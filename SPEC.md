@@ -1712,6 +1712,27 @@ upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
 pings answered, the closing handshake, limits on message and frame
 size, permessage-deflate) and `wss` (its dial over tls).
+`bigint` is integers of any size: an `Int` is a sign and limbs of 64
+bits, a value that every operation returns anew, made from any integer
+type, from text in any base from 2 to 36 and from bytes of either
+order, and converted back with an error when it does not fit. Its
+arithmetic methods are named `add`, `sub`, `mul`, `div`, `rem` and
+`neg`; division is spelled in its four conventions (`div` and `rem`
+truncate as the built-in integers do, `div_floor` and `mod_floor`,
+`div_euclid` and `rem_euclid`, `div_ceil`), and dividing by zero
+panics as it does there, with `checked_div_rem` for a None instead.
+`pow`, `mod_pow`, `mod_inv`, `gcd`, `lcm`, `ext_gcd`, `sqrt`,
+`nth_root`, shifts, and the bit operations with a negative number in
+two's complement; `compare`, `equals`, `hash` and `format`, so `==`,
+`<`, a Map key and an f-string work; `is_prime`, exact below 2^64 and
+Miller-Rabin with random bases above; random numbers below a bound
+from `rand`. Multiplication is schoolbook, then Karatsuba from forty
+limbs; division is Knuth's algorithm D; a power modulo an odd number
+is Montgomery's. None of it is constant time, and the package says
+so: arithmetic on secrets stays with `curve25519` and libcrypto.
+Its tests draw the operands a Python script drew and compare
+checksums of every result (`scripts/bigint_vectors.py`), and a Go
+test asks a running `python3` and `math/big`.
 Each package's `_test.aj` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
