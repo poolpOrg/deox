@@ -2,6 +2,12 @@
 // joining, trimming, case, parsing numbers, and runes. Offsets and
 // lengths count bytes unless a function says runes.
 //
+// The empty string occurs at every byte offset of a string, its end
+// included, and every function here agrees on it: index finds it at 0
+// and last_index at the length, count is the length plus one, replace
+// inserts at each of those places, and split and split_n cut a string
+// into its bytes. Bytes, not runes: runes are decoded on request.
+//
 //   strings.split(line, ",")
 //   strings.trim_space(s)
 //   strings.parse_int("42")        // Some(42)
@@ -20,24 +26,29 @@ pub struct Fields { }
 /// after the last.
 @builtin pub fn (it: inout Fields) next() -> Option[string]
 
-/// The byte offset of the first occurrence of sub in s.
+/// The byte offset of the first occurrence of sub in s; 0 for an empty
+/// sub.
 @builtin pub fn index(s: string, sub: string) -> Option[size]
 /// Whether sub occurs in s; an empty sub occurs in every string.
 @builtin pub fn contains(s: string, sub: string) -> bool
-/// The position of the last occurrence of sub in s.
+/// The byte offset of the last occurrence of sub in s; the length of s
+/// for an empty sub.
 @builtin pub fn last_index(s: string, sub: string) -> Option[size]
 /// Whether s begins with the bytes of prefix; true for an empty prefix.
 @builtin pub fn starts_with(s: string, prefix: string) -> bool
 
 /// Whether s ends with the bytes of suffix; true for an empty suffix.
 @builtin pub fn ends_with(s: string, suffix: string) -> bool
-/// The pieces of s between occurrences of sep; an empty sep splits bytes.
+/// The pieces of s between occurrences of sep: one more than there are
+/// occurrences, so an empty s gives one empty piece. An empty sep splits
+/// s into its bytes, one to a piece, and an empty s into no pieces.
 @builtin pub fn split(s: string, sep: string) -> List[string]
 /// parts joined with sep between them.
 @builtin pub fn join(parts: List[string], sep: string) -> string
 /// s without leading and trailing ASCII whitespace.
 @builtin pub fn trim_space(s: string) -> string
-/// s with every occurrence of old replaced by new.
+/// s with every occurrence of old replaced by new. An empty old puts
+/// new before every byte of s and at its end.
 @builtin pub fn replace(s: string, old: string, new: string) -> string
 // The case of an all-ASCII string changed sixteen bytes at a time, or
 // None when a byte of s is not ASCII.
@@ -237,13 +248,14 @@ pub fn trim_right(s: string, cutset: string) -> string {
     return s[..hi].copy()
 }
 
-/// s without prefix at its start, or s.
+/// s without prefix at its start, or s; an empty prefix removes
+/// nothing.
 pub fn trim_prefix(s: string, prefix: string) -> string {
     if starts_with(s, prefix) { return s[prefix.len()..].copy() }
     return s.copy()
 }
 
-/// s without suffix at its end, or s.
+/// s without suffix at its end, or s; an empty suffix removes nothing.
 pub fn trim_suffix(s: string, suffix: string) -> string {
     if ends_with(s, suffix) { return s[..s.len() - suffix.len()].copy() }
     return s.copy()
@@ -271,10 +283,10 @@ pub fn lines(s: string) -> List[string] {
     return out
 }
 
-/// The number of non-overlapping occurrences of sub in s; 0 for an
-/// empty sub.
+/// The number of non-overlapping occurrences of sub in s; the length
+/// of s plus one for an empty sub.
 pub fn count(s: string, sub: string) -> size {
-    if sub.len() == 0 { return 0 }
+    if sub.len() == 0 { return s.len() + 1 }
     var n: size = 0
     var pos: size = 0
     while pos <= s.len() {
@@ -285,16 +297,26 @@ pub fn count(s: string, sub: string) -> size {
     return n
 }
 
-/// At most n pieces of s split on sep, the last holding the rest.
+/// At most n pieces of s split on sep, the last holding the rest; no
+/// pieces when n is 0. As split does, an empty sep cuts off one byte
+/// at a time, and gives no pieces for an empty s.
 pub fn split_n(s: string, sep: string, n: size) -> List[string] {
     var out = List[string]()
     if n == 0 { return out }
     var pos: size = 0
+    if sep.len() == 0 {
+        if s.len() == 0 { return out }
+        while out.len() + 1 < n && pos + 1 < s.len() {
+            out.push(s[pos..pos + 1].copy())
+            pos += 1
+        }
+        out.push(s[pos..].copy())
+        return out
+    }
     while out.len() + 1 < n {
         let rel = index(s[pos..], sep) or break
         out.push(s[pos..pos + rel].copy())
         pos += rel + sep.len()
-        if sep.len() == 0 { break }
     }
     out.push(s[pos..].copy())
     return out

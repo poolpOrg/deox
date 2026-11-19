@@ -138,10 +138,46 @@ fn at(s: string, sub: string) -> int {
     assert(trim_prefix("prefix-body", "prefix-") == "body" && trim_suffix("body.txt", ".txt") == "body" && trim_prefix("a", "b") == "a", "prefix and suffix")
     let ls = lines("one\r\ntwo\nthree\n")
     assert(ls.len() == 3 && (ls.get(0) or "") == "one" && (ls.get(2) or "") == "three", "lines")
-    assert(count("banana", "an") == 2 && count("aaa", "aa") == 1 && count("x", "") == 0, "count")
+    assert(count("banana", "an") == 2 && count("aaa", "aa") == 1, "count")
     let parts = split_n("a,b,c,d", ",", 2)
     assert(parts.len() == 2 && (parts.get(1) or "") == "b,c,d", "split_n")
     assert(pad_left("é", 3, "-") == "--é" && pad_right("ab", 4, ".") == "ab..", "padding by runes")
+}
+
+// The pieces of a list between bars, with their number in front.
+fn bars(l: List[string]) -> string {
+    return f"{l.len()}:{join(l, "|")}"
+}
+
+@test fn empty_separator_splits_bytes() {
+    assert(bars(split("abcd", "")) == "4:a|b|c|d", bars(split("abcd", "")))
+    assert(bars(split("a", "")) == "1:a" && bars(split("", "")) == "0:", "one byte and none")
+    // Bytes, not runes: é is two pieces, and joining them restores it.
+    let e = split("é!", "")
+    assert(e.len() == 3 && (e.get(0) or "") == "\xc3" && join(e, "") == "é!", "a rune is cut into its bytes")
+    assert(bars(split_n("abc", "", 3)) == "3:a|b|c", bars(split_n("abc", "", 3)))
+    assert(bars(split_n("abc", "", 2)) == "2:a|bc" && bars(split_n("abc", "", 1)) == "1:abc", "split_n keeps the rest")
+    assert(bars(split_n("abc", "", 9)) == "3:a|b|c" && bars(split_n("", "", 3)) == "0:", "more pieces asked than bytes")
+    assert(split_n("abc", "", 0).len() == 0 && split_n("abc", ",", 0).len() == 0, "no pieces asked")
+    // What split_n gives with room for every piece is what split gives.
+    assert(bars(split_n("a,b,,c,", ",", 99)) == bars(split("a,b,,c,", ",")), "split_n agrees with split")
+    assert(bars(split_n("", ",", 3)) == "1:" && bars(split("a,", ",")) == "2:a|", "empty pieces with a separator")
+    assert(bars(split("abab", "ab")) == "3:||" && bars(split("abc", "abc")) == "2:|", "separators only")
+}
+
+@test fn empty_needle_occurs_at_every_offset() {
+    assert((index("abc", "") or 99) == 0 && (index("", "") or 99) == 0, "index")
+    assert((last_index("abc", "") or 99) == 3 && (last_index("", "") or 99) == 0, "last_index")
+    assert(contains("abc", "") && contains("", "") && !contains("", "a"), "contains")
+    assert(starts_with("abc", "") && ends_with("abc", "") && starts_with("", "") && ends_with("", ""), "affixes")
+    assert(count("abc", "") == 4 && count("", "") == 1 && count("", "a") == 0, "count")
+    assert(replace("abc", "", "-") == "-a-b-c-" && replace("", "", "-") == "-" && replace("abc", "", "") == "abc", "replace")
+    // count is the number of replacements replace makes.
+    assert(replace("abc", "", "-").len() == 3 + count("abc", ""), "count and replace agree")
+    assert(replace("", "a", "b") == "" && replace("aaa", "a", "") == "" && replace("aaa", "aa", "b") == "ba", "replace with a needle")
+    assert(trim_prefix("abc", "") == "abc" && trim_suffix("abc", "") == "abc", "empty affix removes nothing")
+    assert(trim_prefix("", "") == "" && trim_suffix("", "") == "" && trim_prefix("", "a") == "" && trim_suffix("", "a") == "", "empty string")
+    assert(trim_prefix("aaa", "a") == "aa" && trim_suffix("abc", "abc") == "", "one removal, and the whole string")
 }
 
 @test fn bytes_round_trip() {

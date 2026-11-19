@@ -348,19 +348,25 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "strings..ends_with":
 		body = "return p_suffix.len <= p_s.len && memcmp(aj_str_data(p_s) + p_s.len - p_suffix.len, aj_str_data(p_suffix), p_suffix.len) == 0;"
 	case "strings..split":
+		// An empty separator occurs before every byte, so the pieces are
+		// the bytes of s; there is no piece for the end of the string.
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf(`%s out = { NULL, 0, 0 };
 	aj_size start = 0;
+	if (p_sep.len == 0) {
+		for (; start < p_s.len; start++) {
+			if (out.len == out.cap) aj_list_grow((aj_list_raw *)&out, sizeof(aj_string));
+			out.items[out.len++] = aj_str_copy(aj_str_slice(p_s, start, start + 1));
+		}
+		return out;
+	}
 	for (;;) {
-		aj_offset rel = p_sep.len == 0 ? (start < p_s.len ? 1 : -1) : aj_str_index(aj_str_slice(p_s, start, p_s.len), p_sep);
-		if (p_sep.len == 0 && rel < 0) break;
+		aj_offset rel = aj_str_index(aj_str_slice(p_s, start, p_s.len), p_sep);
 		aj_size end = rel < 0 ? p_s.len : start + (aj_size)rel;
 		if (out.len == out.cap) aj_list_grow((aj_list_raw *)&out, sizeof(aj_string));
 		out.items[out.len++] = aj_str_copy(aj_str_slice(p_s, start, end));
 		if (rel < 0) break;
-		start = end + (p_sep.len == 0 ? 1 : p_sep.len);
-		if (p_sep.len == 0 && start >= p_s.len) break;
-		if (p_sep.len > 0 && start > p_s.len) break;
+		start = end + p_sep.len;
 	}
 	return out;`, rt)
 	case "strings..join":
@@ -379,7 +385,15 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "strings..replace":
 		body = `aj_sb sb = aj_sb_new();
 	aj_size start = 0;
-	if (p_old.len == 0) return aj_str_copy(p_s);
+	if (p_old.len == 0) {
+		// The empty string occurs before every byte and at the end.
+		for (; start < p_s.len; start++) {
+			aj_sb_push_str(&sb, p_new);
+			aj_sb_push_bytes(&sb, aj_str_data(p_s) + start, 1);
+		}
+		aj_sb_push_str(&sb, p_new);
+		return aj_sb_into_string(&sb);
+	}
 	for (;;) {
 		aj_offset rel = aj_str_index(aj_str_slice(p_s, start, p_s.len), p_old);
 		if (rel < 0) { aj_sb_push_str(&sb, aj_str_slice(p_s, start, p_s.len)); break; }
