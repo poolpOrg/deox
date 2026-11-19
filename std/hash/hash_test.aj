@@ -47,3 +47,9 @@ import "strings"
     assert(of(("", "abc")) != of(("abc", "")), "an empty string on either side")
     assert(of(u128(1) << 64) != of(u128(0)), "the high half of 128 bits counts")
 }
+
+@test fn crc64_known_answers() {
+    assert(crc64("") == 0, "of nothing")
+    assert(crc64("123456789") == 0x995DC9BBDF1939FA, "the check value of CRC-64/XZ")
+    assert(crc64_update(crc64("12345"), "6789") == crc64("123456789"), "in two pieces")
+}

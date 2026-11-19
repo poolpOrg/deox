@@ -1,8 +1,8 @@
 // Hashing: FNV-1a over bytes, the runtime's own hash of any value a
-// Map can key on, and the two checksums of the compression formats,
-// CRC-32 and Adler-32. None of them is cryptographic.
+// Map can key on, and the checksums of the compression formats,
+// CRC-32, CRC-64 and Adler-32. None of them is cryptographic.
 //
-// fnv64, crc32 and adler32 are the named algorithms and give the same
+// fnv64, crc32, crc64 and adler32 are the named algorithms and give the same
 // value everywhere. of is the hash the Map uses, which is keyed with
 // what the process drew from the system's entropy when it started: it
 // is for tables of one's own, in one run, and nothing to store or to
@@ -59,6 +59,32 @@ pub fn crc32(s: string) -> u32 {
 pub fn crc32_update(crc: u32, s: string) -> u32 {
     var c = ~crc
     for i in 0..s.len() { c = crc32_of[size((c ^ u32(s[i])) & 0xFF)] ^ (c >> 8) }
+    return ~c
+}
+
+fn crc64_table() -> [256]u64 {
+    var t = [256]u64{}
+    for i in 0..size(256) {
+        var c = u64(i)
+        for _ in 0..8 { c = if c & 1 != 0 { 0xC96C5795D7870F42 ^ (c >> 1) } else { c >> 1 } }
+        t[i] = c
+    }
+    return t
+}
+
+let crc64_of: [256]u64 = crc64_table()
+
+/// CRC-64 of the bytes of s as xz computes it (CRC-64/XZ: the ECMA-182
+/// polynomial, reflected).
+pub fn crc64(s: string) -> u64 {
+    return crc64_update(0, s)
+}
+
+/// Continues a CRC-64 over more bytes: crc64_update(crc64(a), b) is
+/// crc64(a + b), and 0 is the sum of nothing.
+pub fn crc64_update(crc: u64, s: string) -> u64 {
+    var c = ~crc
+    for i in 0..s.len() { c = crc64_of[size((c ^ u64(s[i])) & 0xFF)] ^ (c >> 8) }
     return ~c
 }
 
