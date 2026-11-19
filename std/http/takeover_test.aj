@@ -207,12 +207,15 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
         c.write("ping")?
         assert(read_n(c, 4) == "PING", "the answer")
         let took = time.since(before)
-        if took < 5 * time.millisecond { prompt += 1 }
+        if took < 25 * time.millisecond { prompt += 1 }
         if took > slowest { slowest = took }
     }
-    // A machine that is busy may be late once or twice; a task that
-    // looks every 50 ms is late nine times in ten.
-    assert(prompt >= 3, f"{5 - prompt} of 5 answers after 400 ms of silence took 5 ms or more, the slowest {slowest.format()}")
+    // A machine that is busy may be late once or twice, and one whose
+    // threads have slept for 400 ms takes its time to wake four of
+    // them in turn (20 ms on a shared macOS runner, where 5 ms was
+    // asked for at first); a task that looks every 50 ms is late more
+    // often than not.
+    assert(prompt >= 3, f"{5 - prompt} of 5 answers after 400 ms of silence took 25 ms or more, the slowest {slowest.format()}")
     ctx.cancel()
     discard <-over
     return Ok(())

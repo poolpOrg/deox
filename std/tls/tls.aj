@@ -181,9 +181,9 @@ pub enum Error {
     /// The peer ended the session cleanly, with a close_notify, where
     /// more was required: in the middle of a handshake.
     Closed
-    /// The connection ended without a close_notify: the peer went away,
-    /// or someone cut the stream. What was read before it may be
-    /// incomplete.
+    /// The connection ended without a close_notify, or was reset: the
+    /// peer went away, or someone cut the stream. What was read before
+    /// it may be incomplete.
     Truncated
     /// The peer's certificate was refused: reason is the library's text,
     /// "certificate has expired", "hostname mismatch", "self-signed
@@ -816,7 +816,16 @@ fn (c: inout Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
                 // Nothing was taken from the stream: the session is
                 // whole and the call may be made again.
                 Cancelled => return Err(Error.Io(err: e))
-                _         => return Err(c.fail(Error.Io(err: e)))
+                // A reset is the stream cut short under another
+                // name: the peer went away without a close_notify
+                // and its system said so with a reset instead of an
+                // end, as it does when the peer left something
+                // unread (Windows and macOS more readily than Linux).
+                Other(code) => {
+                    if code == econnreset { return Err(c.fail(Error.Truncated)) }
+                    return Err(c.fail(Error.Io(err: e)))
+                }
+                _ => return Err(c.fail(Error.Io(err: e)))
             }
         }
         if chunk.len() == 0 { return Err(c.fail(Error.Truncated)) }
