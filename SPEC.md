@@ -1477,8 +1477,7 @@ patterns, to take an owned struct apart; equality of lists; a format
 spec on a Formattable; `math.fmod`, `os.chmod`, `strbuf.get`, the
 system's text for an error code, and no delay on TCP sockets. Left as
 they are and listed in the README: borrows are per variable and not
-per field, a map's value cannot be updated in place, and the formatter cannot keep a
-table in rows or a comment inside a list. What
+per field, and a map's value cannot be updated in place. What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
 and the 256 KiB stack default on OpenBSD (§6.1).
