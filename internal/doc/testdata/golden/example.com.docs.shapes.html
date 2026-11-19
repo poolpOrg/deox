@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>example.com/docs/shapes</title>
+<style>
+:root { color-scheme: light dark; --fg: #1c1c1c; --bg: #ffffff; --dim: #5f6368; --box: #f4f4f5; --link: #0b57d0; --rule: #dcdcdc; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e3e3e3; --bg: #15171a; --dim: #9aa0a6; --box: #20242a; --link: #8ab4f8; --rule: #34383e; }
+}
+body { margin: 0 auto; padding: 1.5rem; max-width: 56rem; color: var(--fg); background: var(--bg); font: 1rem/1.5 system-ui, sans-serif; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+nav { color: var(--dim); font-size: 0.9rem; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.25rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
+h3 { font-size: 1.05rem; margin-top: 1.6rem; }
+h4 { font-size: 1rem; margin: 1.2rem 0 0 1.5rem; }
+h3 a, h4 a { color: inherit; }
+code, pre { font: 0.9rem/1.45 ui-monospace, monospace; }
+pre { background: var(--box); padding: 0.6rem 0.8rem; border-radius: 4px; overflow-x: auto; }
+.method { margin-left: 1.5rem; }
+.index { list-style: none; padding-left: 0; }
+.index ul { list-style: none; padding-left: 1.5rem; }
+td { padding: 0.15rem 1rem 0.15rem 0; vertical-align: top; }
+</style>
+</head>
+<body>
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package shapes</h1>
+<p><code>import &quot;example.com/docs/shapes&quot;</code></p>
+<p>Shapes on a plane: the fixture of the documentation generator. It
+declares one of everything a package can export.</p>
+<p>A list follows a blank line:</p>
+<ul>
+<li>points and sizes are plain structs;</li>
+<li>a Shape is an enum over them,
+and this line continues the item.</li>
+</ul>
+<p>Indented lines are code:</p>
+<pre><code>let p = shapes.origin()
+if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
+<p>Markup in a comment stays text: &lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt; &amp; <code>a &lt; b</code>.</p>
+<p>A second file adds a paragraph to the overview.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#sides"><code>pub let sides: int = 4</code></a></li>
+<li><a href="#names"><code>pub let names = ...</code></a></li>
+<li><a href="#drawn"><code>pub var drawn = 0</code></a></li>
+<li><a href="#origin"><code>pub fn origin() -&gt; Point</code></a></li>
+<li><a href="#undocumented"><code>pub fn undocumented(a: int, b: int) -&gt; int</code></a></li>
+<li><a href="#largest"><code>pub fn largest[T: Sized + copyable](xs: []T) -&gt; Option[T]</code></a></li>
+<li><a href="#collect_all"><code>pub fn collect_all[S, T](it: own S) -&gt; List[T] where S: Source, S.Item == T</code></a></li>
+<li><a href="#zeroed"><code>pub fn zeroed[N: size]() -&gt; [N]u8</code></a></li>
+<li><a href="#pick"><code>pub fn pick(a: Grid[int], b: Grid[int], i: size) -&gt; borrow Option[int] from a</code></a></li>
+<li><a href="#fill"><code>pub fn fill(g: inout Grid[int], v: int, done: own chan ())</code></a></li>
+<li><a href="#apply"><code>pub fn apply[F: fn(Point) -&gt; Point + shareable + copyable](f: own F, p: Point) -&gt; Point</code></a></li>
+<li><a href="#handles"><code>pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -&gt; (ref Point, bool)</code></a></li>
+<li><a href="#write_to"><code>pub fn write_to[W: io.Writer](w: inout W, s: Shape) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#zero"><code>pub fn zero() -&gt; Point</code></a></li>
+<li><a href="#printf"><code>pub extern &#34;c&#34; fn printf(fmt: *u8, ...) -&gt; i32</code></a></li>
+<li><a href="#qsort"><code>pub extern &#34;c&#34; fn qsort(base: *mut u8, n: size, width: size, cmp: extern &#34;c&#34; fn(*u8, *u8) -&gt; i32)</code></a></li>
+<li><a href="#Point"><code>pub struct Point { ... }</code></a>
+<ul>
+<li><a href="#Point.norm2"><code>pub fn (p: Point) norm2() -&gt; f64</code></a></li>
+<li><a href="#Point.scale"><code>pub fn (p: inout Point) scale(k: f64)</code></a></li>
+<li><a href="#Point.into_tuple"><code>pub fn (p: own Point) into_tuple() -&gt; (f64, f64)</code></a></li>
+<li><a href="#Point.is_origin"><code>pub fn (p: Point) is_origin() -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Grid"><code>pub struct Grid[T: copyable] : Sized { ... }</code></a>
+<ul>
+<li><a href="#Grid.get"><code>pub fn (g: Grid[T]) get(i: size) -&gt; borrow Option[T]</code></a></li>
+<li><a href="#Grid.area"><code>pub fn (g: Grid[T]) area() -&gt; f64</code></a></li>
+<li><a href="#Grid.reshape"><code>pub fn (g: Grid[T]) reshape[U: copyable](f: fn(T) -&gt; U) -&gt; Grid[U]</code></a></li>
+</ul>
+</li>
+<li><a href="#Handle"><code>pub struct Handle { }</code></a></li>
+<li><a href="#Shape"><code>pub enum Shape { ... }</code></a>
+<ul>
+<li><a href="#Shape.area"><code>pub fn (s: Shape) area() -&gt; f64</code></a></li>
+</ul>
+</li>
+<li><a href="#Sized"><code>pub interface Sized { ... }</code></a></li>
+<li><a href="#Source"><code>pub interface Source { ... }</code></a></li>
+<li><a href="#Layer"><code>pub type Layer = u16</code></a>
+<ul>
+<li><a href="#Layer.above"><code>pub fn (l: Layer) above() -&gt; Layer</code></a></li>
+</ul>
+</li>
+<li><a href="#Pair"><code>pub type Pair[T] = (T, T)</code></a></li>
+</ul>
+<h2>Constants</h2>
+<h3 id="sides"><a href="#sides">let sides</a></h3>
+<pre>pub let sides: int = 4</pre>
+<p>The number of sides of a rectangle.</p>
+<h3 id="names"><a href="#names">let names</a></h3>
+<pre>pub let names = ...</pre>
+<p>A value too long to show is elided.</p>
+<h2>Variables</h2>
+<h3 id="drawn"><a href="#drawn">var drawn</a></h3>
+<pre>pub var drawn = 0</pre>
+<p>How many shapes were drawn. Not synchronised.</p>
+<h2>Functions</h2>
+<h3 id="origin"><a href="#origin">fn origin</a></h3>
+<pre>pub fn origin() -&gt; <a href="#Point">Point</a></pre>
+<p>The origin.</p>
+<h3 id="undocumented"><a href="#undocumented">fn undocumented</a></h3>
+<pre>pub fn undocumented(a: int, b: int) -&gt; int</pre>
+<h3 id="largest"><a href="#largest">fn largest</a></h3>
+<pre>pub fn largest[T: <a href="#Sized">Sized</a> + copyable](xs: []T) -&gt; Option[T]</pre>
+<p>The largest of xs by area, or None when there is none.</p>
+<h3 id="collect_all"><a href="#collect_all">fn collect_all</a></h3>
+<pre>pub fn collect_all[S, T](it: own S) -&gt; List[T] where S: <a href="#Source">Source</a>, S.Item == T</pre>
+<p>Drains a source into a list.</p>
+<h3 id="zeroed"><a href="#zeroed">fn zeroed</a></h3>
+<pre>pub fn zeroed[N: size]() -&gt; [N]u8</pre>
+<p>N zero bytes.</p>
+<h3 id="pick"><a href="#pick">fn pick</a></h3>
+<pre>pub fn pick(a: <a href="#Grid">Grid</a>[int], b: <a href="#Grid">Grid</a>[int], i: size) -&gt; borrow Option[int] from a</pre>
+<p>A cell of a, never of b.</p>
+<h3 id="fill"><a href="#fill">fn fill</a></h3>
+<pre>pub fn fill(g: inout <a href="#Grid">Grid</a>[int], v: int, done: own chan ())</pre>
+<p>Fills g with v, then signals done.</p>
+<h3 id="apply"><a href="#apply">fn apply</a></h3>
+<pre>pub fn apply[F: fn(<a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a> + shareable + copyable](f: own F, p: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
+<p>Applies a function that can cross tasks.</p>
+<h3 id="handles"><a href="#handles">fn handles</a></h3>
+<pre>pub fn handles(a: ref <a href="#Point">Point</a>, b: ref mut <a href="#Point">Point</a>, c: weak <a href="#Point">Point</a>, d: weak mut <a href="#Point">Point</a>) -&gt; (ref <a href="#Point">Point</a>, bool)</pre>
+<p>Every kind of handle in one signature.</p>
+<h3 id="write_to"><a href="#write_to">fn write_to</a></h3>
+<pre>pub fn write_to[W: io.Writer](w: inout W, s: <a href="#Shape">Shape</a>) -&gt; Result[(), io.Error]</pre>
+<p>Writes a shape&#39;s name to w.</p>
+<h3 id="zero"><a href="#zero">fn zero</a></h3>
+<pre>@deprecated(&#34;use origin&#34;)
+pub fn zero() -&gt; <a href="#Point">Point</a></pre>
+<p>The origin, under its old name.</p>
+<h3 id="printf"><a href="#printf">fn printf</a></h3>
+<pre>pub extern &#34;c&#34; fn printf(fmt: *u8, ...) -&gt; i32</pre>
+<p>C&#39;s printf.</p>
+<h3 id="qsort"><a href="#qsort">fn qsort</a></h3>
+<pre>pub extern &#34;c&#34; fn qsort(base: *mut u8, n: size, width: size, cmp: extern &#34;c&#34; fn(*u8, *u8) -&gt; i32)</pre>
+<p>C&#39;s qsort, with its callback.</p>
+<h2>Types</h2>
+<h3 id="Point"><a href="#Point">struct Point</a></h3>
+<pre>pub struct Point {
+    /// Distance from the left edge.
+    pub x: f64
+    pub y: f64
+}</pre>
+<p>A point of the plane.</p>
+<h4 id="Point.norm2"><a href="#Point.norm2">fn (Point) norm2</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Point">Point</a>) norm2() -&gt; f64</pre>
+<p>The square of the distance from the origin.</p>
+</div>
+<h4 id="Point.scale"><a href="#Point.scale">fn (Point) scale</a></h4>
+<div class="method">
+<pre>pub fn (p: inout <a href="#Point">Point</a>) scale(k: f64)</pre>
+</div>
+<h4 id="Point.into_tuple"><a href="#Point.into_tuple">fn (Point) into_tuple</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#Point">Point</a>) into_tuple() -&gt; (f64, f64)</pre>
+<p>Consumes the point.</p>
+</div>
+<h4 id="Point.is_origin"><a href="#Point.is_origin">fn (Point) is_origin</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Point">Point</a>) is_origin() -&gt; bool</pre>
+<p>A method declared in another file than its type.</p>
+</div>
+<h3 id="Grid"><a href="#Grid">struct Grid</a></h3>
+<pre>@shareable
+pub struct Grid[T: copyable] : <a href="#Sized">Sized</a> {
+    /// Cells per row.
+    pub width: size
+    // private fields omitted
+}</pre>
+<p>A grid of cells with a hidden store.</p>
+<pre><code>let g = shapes.grid[int](4)
+g.get(0) or panic(&#34;&lt;empty&gt;&#34;)</code></pre>
+<h4 id="Grid.get"><a href="#Grid.get">fn (Grid) get</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Grid">Grid</a>[T]) get(i: size) -&gt; borrow Option[T]</pre>
+<p>The cell at i, borrowed from the grid.</p>
+</div>
+<h4 id="Grid.area"><a href="#Grid.area">fn (Grid) area</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Grid">Grid</a>[T]) area() -&gt; f64</pre>
+<p>The number of cells.</p>
+</div>
+<h4 id="Grid.reshape"><a href="#Grid.reshape">fn (Grid) reshape</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Grid">Grid</a>[T]) reshape[U: copyable](f: fn(T) -&gt; U) -&gt; <a href="#Grid">Grid</a>[U]</pre>
+<p>A grid of the same width over other cells.</p>
+</div>
+<h3 id="Handle"><a href="#Handle">struct Handle</a></h3>
+<pre>pub struct Handle { }</pre>
+<p>An opaque handle.</p>
+<h3 id="Shape"><a href="#Shape">enum Shape</a></h3>
+<pre>@nonexhaustive
+pub enum Shape {
+    /// A circle of radius r.
+    Circle(r: f64)
+    Rect(w: f64, h: f64)
+    Tagged(string, <a href="#Point">Point</a>)
+    Empty
+}</pre>
+<p>What can be drawn.</p>
+<h4 id="Shape.area"><a href="#Shape.area">fn (Shape) area</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Shape">Shape</a>) area() -&gt; f64</pre>
+<p>The area covered by a shape.</p>
+</div>
+<h3 id="Sized"><a href="#Sized">interface Sized</a></h3>
+<pre>pub interface Sized {
+    /// The area covered.
+    fn area() -&gt; f64
+}</pre>
+<p>Anything with an extent.</p>
+<h3 id="Source"><a href="#Source">interface Source</a></h3>
+<pre>pub interface Source {
+    type Item
+    fn next(inout) -&gt; Option[Item]
+    /// Consumes the source; f sees what was left.
+    fn close(own, f: fn(Item) -&gt; bool)
+}</pre>
+<p>A source of items.</p>
+<h3 id="Layer"><a href="#Layer">type Layer</a></h3>
+<pre>pub type Layer = u16</pre>
+<p>A distinct integer for layers.</p>
+<h4 id="Layer.above"><a href="#Layer.above">fn (Layer) above</a></h4>
+<div class="method">
+<pre>pub fn (l: <a href="#Layer">Layer</a>) above() -&gt; <a href="#Layer">Layer</a></pre>
+<p>The layer above this one.</p>
+</div>
+<h3 id="Pair"><a href="#Pair">type Pair</a></h3>
+<pre>pub type Pair[T] = (T, T)</pre>
+</main>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>example.com/docs/use</title>
+<style>
+:root { color-scheme: light dark; --fg: #1c1c1c; --bg: #ffffff; --dim: #5f6368; --box: #f4f4f5; --link: #0b57d0; --rule: #dcdcdc; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e3e3e3; --bg: #15171a; --dim: #9aa0a6; --box: #20242a; --link: #8ab4f8; --rule: #34383e; }
+}
+body { margin: 0 auto; padding: 1.5rem; max-width: 56rem; color: var(--fg); background: var(--bg); font: 1rem/1.5 system-ui, sans-serif; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+nav { color: var(--dim); font-size: 0.9rem; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.25rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
+h3 { font-size: 1.05rem; margin-top: 1.6rem; }
+h4 { font-size: 1rem; margin: 1.2rem 0 0 1.5rem; }
+h3 a, h4 a { color: inherit; }
+code, pre { font: 0.9rem/1.45 ui-monospace, monospace; }
+pre { background: var(--box); padding: 0.6rem 0.8rem; border-radius: 4px; overflow-x: auto; }
+.method { margin-left: 1.5rem; }
+.index { list-style: none; padding-left: 0; }
+.index ul { list-style: none; padding-left: 1.5rem; }
+td { padding: 0.15rem 1rem 0.15rem 0; vertical-align: top; }
+</style>
+</head>
+<body>
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package use</h1>
+<p><code>import &quot;example.com/docs/use&quot;</code></p>
+<p>A package that uses another, for links between pages.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#first"><code>pub fn first(d: Drawing) -&gt; Option[shapes.Point]</code></a></li>
+<li><a href="#same"><code>pub fn same[Point](a: Point, b: Point) -&gt; Drawing</code></a></li>
+<li><a href="#Drawing"><code>pub struct Drawing { ... }</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="first"><a href="#first">fn first</a></h3>
+<pre>pub fn first(d: <a href="#Drawing">Drawing</a>) -&gt; Option[<a href="example.com.docs.shapes.html#Point">shapes.Point</a>]</pre>
+<p>The first point of a drawing.</p>
+<h3 id="same"><a href="#same">fn same</a></h3>
+<pre>pub fn same[Point](a: Point, b: Point) -&gt; <a href="#Drawing">Drawing</a></pre>
+<p>A type parameter named like a type elsewhere is not that type.</p>
+<h2>Types</h2>
+<h3 id="Drawing"><a href="#Drawing">struct Drawing</a></h3>
+<pre>pub struct Drawing {
+    pub shapes: List[<a href="example.com.docs.shapes.html#Shape">shapes.Shape</a>]
+    pub layer: <a href="example.com.docs.shapes.html#Layer">sh.Layer</a>
+    /// Not in the generated set: no link.
+    pub log: Option[io.Error]
+}</pre>
+<p>A drawing is shapes on layers.</p>
+</main>
+</body>
+</html>

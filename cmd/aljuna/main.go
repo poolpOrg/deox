@@ -10,6 +10,7 @@
 //	aljuna test DIR      build the test binary of the package at DIR and run its @test functions
 //	aljuna fmt PATH...   rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead
 //	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock
+//	aljuna doc PATH      print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //
 // A directory is a package: every selected .aj file in it. A file is a
 // one-file package. Either resolves imports through the module whose
@@ -31,6 +32,7 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/cgen"
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/doc"
 	"github.com/poolpOrg/aljunalang/internal/format"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
 	"github.com/poolpOrg/aljunalang/internal/modget"
@@ -40,7 +42,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH...")
 	os.Exit(2)
 }
 
@@ -392,6 +394,9 @@ func main() {
 	}
 	if cmd == "mod" {
 		os.Exit(modCommand(rest))
+	}
+	if cmd == "doc" {
+		os.Exit(doc.Main(rest, stdRoot, os.Stdout, os.Stderr))
 	}
 	out := ""
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "-backend=") {

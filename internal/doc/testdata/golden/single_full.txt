@@ -1,0 +1,25 @@
+package single
+
+    A package of one file.
+
+pub fn twice(x: int) -> int
+pub fn marked()
+pub fn plain()
+pub fn detached()
+
+package single
+
+pub fn twice(x: int) -> int
+    Twice x.
+
+pub fn marked()
+    A doc comment may hold markup: <script>alert(1)</script> and "quotes".
+
+    1. first
+    2. second, with `code < span`
+
+    A lone ` stays.
+
+pub fn plain()
+
+pub fn detached()

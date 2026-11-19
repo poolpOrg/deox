@@ -1141,6 +1141,15 @@ signatures and C-layout types at the boundary.
   not cover reports itself as unsupported rather than miscompiling. The IR is compiled by clang
   (`$ALJUNA_CLANG`, else `clang`), which must speak opaque pointers
   (15 or later).
+- **Documentation** (`internal/doc`, `aljuna doc`) is generated from
+  source: the `///` comments and the package overview of SYNTAX §2, and
+  every exported declaration printed as source. `aljuna doc PATH` prints
+  a package as text, `aljuna doc PATH NAME` one declaration in full, and
+  `aljuna doc -html -o DIR PATH...` writes a static site, a page per
+  package with links between the types they name; `std` as a path is
+  the whole standard library, and a standard package is named by its
+  import path alone. It reads the parser's tree and checks nothing, so
+  it documents the files the platform selects (§8.5), without the tests.
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.

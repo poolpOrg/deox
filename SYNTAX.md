@@ -1,7 +1,7 @@
 # aljunalang — syntax
 
 Status: draft. Semantics are in SPEC.md; this document only decides how they
-are spelled. Last updated: 2026-11-16.
+are spelled. Last updated: 2026-11-19.
 
 ## 1. Principles
 
@@ -43,6 +43,35 @@ are spelled. Last updated: 2026-11-16.
   `-> borrow T from p`, `for x in xs`) and ordinary names elsewhere.
   `close`, `print`, `panic` and the like are ordinary functions, not
   keywords.
+
+A doc comment is one or more `///` lines directly above what it
+documents, with no blank line between: a declaration, above its
+attributes when it has any, a struct field, an enum variant, or an
+interface method. A `///` that shares its line with code, and a line of
+four or more slashes, are ordinary comments.
+
+The package overview is the `//` comment that opens a file: the lines
+from the first line of the file down to the first line that is not a
+`//` comment alone on its line. A `///` there documents the first
+declaration instead. When several files of a package open with one, the
+file named after the package leads and the others follow in name order,
+a paragraph each.
+
+`aljuna doc` reads doc text as a small subset of Markdown. Blocks are
+separated by blank lines. A block whose first line is indented by two
+spaces is code, as are the lines between two ``` fences; a block whose
+first line starts with `- `, `* ` or `1. ` is a list, one item per
+marker; anything else is a paragraph, in which `` `x` `` is a code
+span. Nothing else is markup.
+
+```
+// Hexadecimal text for bytes.
+//
+//   hex.encode("hi")       // "6869"
+
+/// The bytes of a hex string; None on an odd length or a bad digit.
+pub fn decode(s: string) -> Option[string]
+```
 
 ## 3. Declarations
 

@@ -1,0 +1,779 @@
+package doc
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"flag"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/parser"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files under testdata/golden")
+
+const stdDir = "../../std"
+
+func mustBuild(t *testing.T, path string, opts Options) *Package {
+	t.Helper()
+	p, err := Build(path, opts)
+	if err != nil {
+		t.Fatalf("Build(%s): %v", path, err)
+	}
+	if len(p.Problems) > 0 {
+		t.Fatalf("Build(%s): %s", path, strings.Join(p.Problems, "; "))
+	}
+	return p
+}
+
+func golden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join("testdata", "golden", name)
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test ./internal/doc -update to write it)", err)
+	}
+	if got != string(want) {
+		t.Errorf("%s differs from the golden file.\n--- got\n%s\n--- want\n%s", name, got, want)
+	}
+}
+
+// everything returns each declaration of the package, for the full view.
+func everything(p *Package) []Item {
+	var items []Item
+	for _, v := range p.Consts {
+		items = append(items, v)
+	}
+	for _, v := range p.Vars {
+		items = append(items, v)
+	}
+	for _, f := range p.Funcs {
+		items = append(items, f)
+	}
+	for _, t := range p.Types {
+		items = append(items, t)
+	}
+	return items
+}
+
+func text(t *testing.T, p *Package) string {
+	t.Helper()
+	var sb strings.Builder
+	if err := WriteText(&sb, p); err != nil {
+		t.Fatal(err)
+	}
+	return sb.String()
+}
+
+func items(t *testing.T, p *Package, its []Item) string {
+	t.Helper()
+	var sb strings.Builder
+	if err := WriteItems(&sb, p, its); err != nil {
+		t.Fatal(err)
+	}
+	return sb.String()
+}
+
+func TestGoldenText(t *testing.T) {
+	shapes := mustBuild(t, "testdata/shapes", Options{})
+	golden(t, "shapes.txt", text(t, shapes))
+	golden(t, "shapes_full.txt", items(t, shapes, everything(shapes)))
+	all := mustBuild(t, "testdata/shapes", Options{All: true})
+	golden(t, "shapes_all.txt", text(t, all))
+	golden(t, "shapes_all_full.txt", items(t, all, everything(all)))
+	use := mustBuild(t, "testdata/use", Options{})
+	golden(t, "use_full.txt", text(t, use)+"\n"+items(t, use, everything(use)))
+	single := mustBuild(t, "testdata/single.aj", Options{})
+	golden(t, "single_full.txt", text(t, single)+"\n"+items(t, single, everything(single)))
+}
+
+func fixtureSite(t *testing.T) map[string]string {
+	t.Helper()
+	files, err := Site([]*Package{
+		mustBuild(t, "testdata/shapes", Options{}),
+		mustBuild(t, "testdata/use", Options{}),
+		mustBuild(t, "testdata/single.aj", Options{}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestGoldenHTML(t *testing.T) {
+	files := fixtureSite(t)
+	var names []string
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	want := []string{"example.com.docs.shapes.html", "example.com.docs.use.html", "index.html", "single.html"}
+	if strings.Join(names, " ") != strings.Join(want, " ") {
+		t.Fatalf("pages are %v, want %v", names, want)
+	}
+	for _, name := range names {
+		golden(t, name, files[name])
+	}
+}
+
+func TestImportPathAndNames(t *testing.T) {
+	shapes := mustBuild(t, "testdata/shapes", Options{})
+	if shapes.ImportPath != "example.com/docs/shapes" || shapes.Name != "shapes" {
+		t.Errorf("import path %q, name %q; want the module prefix and the directory", shapes.ImportPath, shapes.Name)
+	}
+	single := mustBuild(t, "testdata/single.aj", Options{})
+	if single.ImportPath != "single" {
+		t.Errorf("a one-file package is named after its file, got %q", single.ImportPath)
+	}
+}
+
+func TestVisibility(t *testing.T) {
+	p := mustBuild(t, "testdata/shapes", Options{})
+	for _, hidden := range []string{"hidden_limit", "cache_hits", "helper", "secret", "secret.leak", "Point.private_method", "only_in_tests", "origin_is_zero"} {
+		if len(p.Find(hidden)) != 0 {
+			t.Errorf("%s is documented without -all", hidden)
+		}
+	}
+	out := items(t, p, everything(p))
+	if strings.Contains(out, "cells:") {
+		t.Errorf("a private field is printed without -all:\n%s", out)
+	}
+	all := mustBuild(t, "testdata/shapes", Options{All: true})
+	for _, shown := range []string{"hidden_limit", "cache_hits", "helper", "secret", "secret.leak", "Point.private_method"} {
+		if len(all.Find(shown)) == 0 {
+			t.Errorf("%s is missing with -all", shown)
+		}
+	}
+	// Test files are another build, with or without -all.
+	if len(all.Find("only_in_tests")) != 0 {
+		t.Errorf("a declaration of a _test file is documented")
+	}
+	if !strings.Contains(items(t, all, everything(all)), "cells: List[T]") {
+		t.Errorf("-all does not print private fields")
+	}
+}
+
+func TestFind(t *testing.T) {
+	p := mustBuild(t, "testdata/shapes", Options{})
+	one := func(name string) Item {
+		t.Helper()
+		got := p.Find(name)
+		if len(got) != 1 {
+			t.Fatalf("Find(%q) returned %d items, want 1", name, len(got))
+		}
+		return got[0]
+	}
+	if f, ok := one("pick").(*Func); !ok || f.Decl.String() != "pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a" {
+		t.Errorf("pick: %v", one("pick"))
+	}
+	if m, ok := one("Grid.get").(*Func); !ok || m.Recv != "Grid" || m.Doc != "The cell at i, borrowed from the grid." {
+		t.Errorf("Grid.get: %+v", one("Grid.get"))
+	}
+	if _, ok := one("Shape").(*Type); !ok {
+		t.Errorf("Shape is not a type")
+	}
+	// A bare method name finds the methods of every type that has one.
+	if got := p.Find("area"); len(got) != 2 {
+		t.Errorf("Find(area) returned %d items, want the methods of Grid and Shape", len(got))
+	}
+	if got := p.Find("nothing"); len(got) != 0 {
+		t.Errorf("Find(nothing) returned %d items", len(got))
+	}
+}
+
+func TestDocAttachment(t *testing.T) {
+	p := mustBuild(t, "testdata/single.aj", Options{})
+	docs := map[string]string{}
+	for _, f := range p.Funcs {
+		docs[f.Name] = f.Doc
+	}
+	if docs["twice"] != "Twice x." {
+		t.Errorf("twice: %q", docs["twice"])
+	}
+	if docs["plain"] != "" {
+		t.Errorf("a // comment was taken for a doc comment: %q", docs["plain"])
+	}
+	if docs["detached"] != "" {
+		t.Errorf("a doc comment above a blank line was attached: %q", docs["detached"])
+	}
+	if p.Doc != "A package of one file." {
+		t.Errorf("overview: %q", p.Doc)
+	}
+	undoc := strings.Join(p.Undocumented(), " ")
+	if undoc != "plain detached" {
+		t.Errorf("Undocumented() = %q", undoc)
+	}
+}
+
+// write puts files into a new directory named name and returns it.
+func write(t *testing.T, name string, files map[string]string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for file, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestOverviewRule(t *testing.T) {
+	dir := write(t, "pkg", map[string]string{
+		"a.aj":   "// From a.\npub fn a() { }\n",
+		"pkg.aj": "// The package.\n//\n// Second paragraph.\n\n// Not the overview: below a blank line.\npub fn p() { }\n",
+		"z.aj":   "/// A doc comment opens this file: it belongs to z.\npub fn z() { }\n",
+		"y.aj":   "import \"io\" // not alone on its line\n// nor is this the first line\npub fn y() { }\n",
+	})
+	p := mustBuild(t, dir, Options{})
+	want := "The package.\n\nSecond paragraph.\n\nFrom a."
+	if p.Doc != want {
+		t.Errorf("overview is %q, want %q", p.Doc, want)
+	}
+	if got := p.Find("z"); len(got) != 1 || got[0].(*Func).Doc != "A doc comment opens this file: it belongs to z." {
+		t.Errorf("the /// comment that opens z.aj did not document z")
+	}
+	if p.Synopsis() != "The package." {
+		t.Errorf("synopsis: %q", p.Synopsis())
+	}
+}
+
+func TestMethodsOnForeignType(t *testing.T) {
+	// The checker refuses this outside the declaring package; the
+	// generator reads unchecked source and must still file the method.
+	dir := write(t, "ext", map[string]string{"ext.aj": "/// Louder.\npub fn (s: string) shout() -> string { return s }\npub fn (xs: []int) total() -> int { return 0 }\n"})
+	p := mustBuild(t, dir, Options{})
+	out := text(t, p)
+	for _, want := range []string{"// methods on string\n    pub fn (s: string) shout() -> string\n", "// methods on []int\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if len(p.Find("string.shout")) != 1 {
+		t.Errorf("string.shout is not found")
+	}
+	files, err := Site([]*Package{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wellFormed(t, "ext.html", files["ext.html"])
+}
+
+func TestBuildErrors(t *testing.T) {
+	broken := write(t, "broken", map[string]string{"broken.aj": "pub fn (\n"})
+	if _, err := Build(broken, Options{}); err == nil || !strings.Contains(err.Error(), "does not parse") {
+		t.Errorf("a file that does not parse: %v", err)
+	}
+	empty := write(t, "empty", map[string]string{"notes.txt": "x", "empty_test.aj": "@test fn t() { }\n"})
+	if _, err := Build(empty, Options{}); err == nil || !strings.Contains(err.Error(), "no package") {
+		t.Errorf("a directory without source: %v", err)
+	}
+	if _, err := Build(filepath.Join(empty, "notes.txt"), Options{}); err == nil {
+		t.Errorf("a file that is not .aj was accepted")
+	}
+	if _, err := Build(filepath.Join(empty, "missing"), Options{}); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a missing path: %v", err)
+	}
+}
+
+func TestSitePageCollision(t *testing.T) {
+	a := &Package{Name: "b", ImportPath: "a/b"}
+	b := &Package{Name: "b", ImportPath: "a.b"}
+	if _, err := Site([]*Package{a, b}); err == nil {
+		t.Errorf("two packages that share a page name were both written")
+	}
+	files, err := Site([]*Package{{Name: "index", ImportPath: "index"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Errorf("a package named index overwrote the index: %d files", len(files))
+	}
+}
+
+func TestDocHTML(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"One line.", "<p>One line.</p>\n"},
+		{"Two\nlines.\n\nNext.", "<p>Two\nlines.</p>\n<p>Next.</p>\n"},
+		{"Use `a < b` here.", "<p>Use <code>a &lt; b</code> here.</p>\n"},
+		{"A lone ` stays.", "<p>A lone ` stays.</p>\n"},
+		{"An empty `` pair too, before `code`.", "<p>An empty `` pair too, before <code>code</code>.</p>\n"},
+		{"<script>alert('x')</script> & more", "<p>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; more</p>\n"},
+		{"Code:\n\n    let x = 1\n      if x < 2 { }\n\n    more\n\nAfter.", "<p>Code:</p>\n<pre><code>let x = 1\n  if x &lt; 2 { }\n\nmore</code></pre>\n<p>After.</p>\n"},
+		{"```\n<b>raw</b>\n\n- not a list\n```\ntail", "<pre><code>&lt;b&gt;raw&lt;/b&gt;\n\n- not a list</code></pre>\n<p>tail</p>\n"},
+		{"```\nnever closed", "<pre><code>never closed</code></pre>\n"},
+		{"- one\n- two `x`\n  continued\n* three", "<ul>\n<li>one</li>\n<li>two <code>x</code>\ncontinued</li>\n<li>three</li>\n</ul>\n"},
+		{"1. first\n2) second", "<ol>\n<li>first</li>\n<li>second</li>\n</ol>\n"},
+		// A marker inside a paragraph is prose: std writes "* for any run".
+		{"Matches with\n* for any run.", "<p>Matches with\n* for any run.</p>\n"},
+		{"[link](javascript:alert(1)) <a href=x>", "<p>[link](javascript:alert(1)) &lt;a href=x&gt;</p>\n"},
+		{"bad \x00 byte \xff end", "<p>bad \ufffd byte \ufffd end</p>\n"},
+		{"", ""},
+	}
+	for _, c := range cases {
+		var sb strings.Builder
+		docHTML(&sb, c.in)
+		if sb.String() != c.want {
+			t.Errorf("docHTML(%q)\n got %q\nwant %q", c.in, sb.String(), c.want)
+		}
+	}
+}
+
+// wellFormed parses a page back as strict XML, which every page is
+// written to be, and returns the ids it declares and the links it makes.
+func wellFormed(t *testing.T, name, page string) (ids map[string]bool, hrefs []string) {
+	t.Helper()
+	ids = map[string]bool{}
+	d := xml.NewDecoder(strings.NewReader(page))
+	d.Strict = true
+	depth, sawHTML := 0, false
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("%s is not well-formed: %v", name, err)
+		}
+		switch tok := tok.(type) {
+		case xml.StartElement:
+			depth++
+			if tok.Name.Local == "html" {
+				sawHTML = true
+			}
+			if tok.Name.Local == "script" {
+				t.Errorf("%s holds a script element", name)
+			}
+			for _, a := range tok.Attr {
+				switch {
+				case a.Name.Local == "id":
+					if ids[a.Value] {
+						t.Errorf("%s declares the id %q twice", name, a.Value)
+					}
+					ids[a.Value] = true
+				case a.Name.Local == "href":
+					hrefs = append(hrefs, a.Value)
+				case strings.HasPrefix(a.Name.Local, "on"):
+					t.Errorf("%s holds an event handler attribute %s", name, a.Name.Local)
+				}
+			}
+		case xml.EndElement:
+			depth--
+		}
+	}
+	if depth != 0 || !sawHTML {
+		t.Errorf("%s: unbalanced or without an html element", name)
+	}
+	if !strings.HasPrefix(page, "<!DOCTYPE html>\n") {
+		t.Errorf("%s does not start with a doctype", name)
+	}
+	return ids, hrefs
+}
+
+// checkSite parses every page back and follows every link.
+func checkSite(t *testing.T, files map[string]string) map[string]map[string]bool {
+	t.Helper()
+	ids := map[string]map[string]bool{}
+	links := map[string][]string{}
+	for name, page := range files {
+		ids[name], links[name] = wellFormed(t, name, page)
+	}
+	for name, hrefs := range links {
+		for _, href := range hrefs {
+			page, frag, _ := strings.Cut(href, "#")
+			if u, err := url.PathUnescape(frag); err == nil {
+				frag = u
+			}
+			if page == "" {
+				page = name
+			}
+			target, ok := ids[page]
+			if !ok {
+				t.Errorf("%s links to %s, which is not a page of the site", name, href)
+				continue
+			}
+			if frag != "" && !target[frag] {
+				t.Errorf("%s links to %s, which is not an anchor there", name, href)
+			}
+		}
+	}
+	return ids
+}
+
+func TestHTMLFixtures(t *testing.T) {
+	files := fixtureSite(t)
+	ids := checkSite(t, files)
+	shapes := files["example.com.docs.shapes.html"]
+	single := files["single.html"]
+	for name, page := range files {
+		if strings.Contains(strings.ToLower(page), "<script") {
+			t.Errorf("%s: a <script> from a doc comment reached the page", name)
+		}
+	}
+	for _, want := range []string{
+		"&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt; &amp; <code>a &lt; b</code>", // the overview
+		"<pre><code>let p = shapes.origin()\nif p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>",
+		"<li>a Shape is an enum over them,\nand this line continues the item.</li>",
+		"g.get(0) or panic(&#34;&lt;empty&gt;&#34;)", // a fenced block
+		// Option is the prelude's, which is not in this set: no link.
+		"pub fn (g: Grid[T]) get(i: size) -&gt; borrow Option[T]",
+	} {
+		if !strings.Contains(shapes, want) {
+			t.Errorf("the shapes page lacks %q", want)
+		}
+	}
+	if !strings.Contains(single, "&lt;script&gt;alert(1)&lt;/script&gt; and &#34;quotes&#34;") {
+		t.Errorf("the <script> of a doc comment is not escaped in single.html")
+	}
+	// Anchors per declaration.
+	for _, id := range []string{"sides", "drawn", "origin", "Point", "Point.norm2", "Point.is_origin", "Grid.get", "Shape", "Sized", "Layer", "Layer.above", "printf"} {
+		if !ids["example.com.docs.shapes.html"][id] {
+			t.Errorf("the shapes page has no anchor %q", id)
+		}
+	}
+	// Links from signatures: within the page, and across pages through
+	// an import under its own name and under an alias.
+	if !strings.Contains(shapes, `pub fn origin() -&gt; <a href="#Point">Point</a>`) {
+		t.Errorf("origin's result does not link to Point")
+	}
+	use := files["example.com.docs.use.html"]
+	for _, want := range []string{
+		`<a href="example.com.docs.shapes.html#Shape">shapes.Shape</a>`,
+		`<a href="example.com.docs.shapes.html#Layer">sh.Layer</a>`,
+		`Option[io.Error]`, // io is not in the set
+		`pub fn same[Point](a: Point, b: Point) -&gt; <a href="#Drawing">Drawing</a>`,
+	} {
+		if !strings.Contains(use, want) {
+			t.Errorf("the use page lacks %q", want)
+		}
+	}
+	if !strings.Contains(files["index.html"], `<a href="example.com.docs.use.html">example.com/docs/use</a></td><td>A package that uses another, for links between pages.`) {
+		t.Errorf("the index lacks the use package and its synopsis")
+	}
+	// One stylesheet, inline, answering both colour schemes.
+	if strings.Count(shapes, "<style>") != 1 || !strings.Contains(shapes, "prefers-color-scheme: dark") || strings.Contains(shapes, "<link") {
+		t.Errorf("the page's stylesheet is not one inline sheet with a dark scheme")
+	}
+}
+
+// stdPackages returns the directories under std that hold source.
+func stdPackages(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(stdDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dirs []string
+	for _, e := range entries {
+		if e.IsDir() {
+			dirs = append(dirs, e.Name())
+		}
+	}
+	if len(dirs) < 20 {
+		t.Fatalf("only %d packages under %s", len(dirs), stdDir)
+	}
+	return dirs
+}
+
+// exported lists, straight from the parser, what the package exports:
+// names at package level, and Type.method for methods of exported types.
+func exported(t *testing.T, dir string) (names []string, funcs int) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decls []ast.Decl
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".aj") || !checker.FileSelected(e.Name()) {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := parser.ParseFile(e.Name(), src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decls = append(decls, f.Decls...)
+	}
+	pubTypes := map[string]bool{}
+	for _, d := range decls {
+		switch d := d.(type) {
+		case *ast.StructDecl:
+			pubTypes[d.Name] = d.Pub
+		case *ast.EnumDecl:
+			pubTypes[d.Name] = d.Pub
+		case *ast.InterfaceDecl:
+			pubTypes[d.Name] = d.Pub
+		case *ast.TypeDecl:
+			pubTypes[d.Name] = d.Pub
+		}
+	}
+	for name, pub := range pubTypes {
+		if pub {
+			names = append(names, name)
+		}
+	}
+	for _, d := range decls {
+		switch d := d.(type) {
+		case *ast.ValueDecl:
+			if d.Pub {
+				names = append(names, d.Name)
+			}
+		case *ast.FuncDecl:
+			if !d.Pub {
+				continue
+			}
+			if d.Receiver == nil {
+				names = append(names, d.Name)
+				funcs++
+			} else if nt, ok := d.Receiver.Type.(*ast.NamedType); ok && pubTypes[nt.Path[0]] {
+				names = append(names, nt.Path[0]+"."+d.Name)
+				funcs++
+			}
+		}
+	}
+	sort.Strings(names)
+	return names, funcs
+}
+
+// reparse checks that a printed declaration is source the parser takes,
+// and that printing what it parsed gives the same text again.
+func reparse(t *testing.T, where string, d Decl, exact bool) {
+	t.Helper()
+	src := d.String()
+	s, err := parseSource(where, []byte(src))
+	if err != nil {
+		t.Errorf("%s is printed as %q, which is not source: %v", where, src, err)
+		return
+	}
+	b := &builder{pkg: &Package{}, opts: Options{All: true}, types: map[string]*Type{}, declared: map[string]bool{}}
+	b.file(s)
+	b.attachMethods()
+	var again []string
+	for _, f := range b.pkg.Funcs {
+		again = append(again, f.Decl.String())
+	}
+	for _, typ := range b.pkg.Types {
+		if typ.Kind != "" {
+			again = append(again, typ.Decl.String())
+		}
+		for _, m := range typ.Methods {
+			again = append(again, m.Decl.String())
+		}
+	}
+	if exact && (len(again) != 1 || again[0] != src) {
+		t.Errorf("%s: printed as\n%s\nwhich parses and prints as\n%s", where, src, strings.Join(again, "\n"))
+	}
+}
+
+// TestStd runs the generator over the standard library: every package
+// builds, every exported declaration the parser sees is in the model, in
+// the text and on its page under its own anchor, every signature printed
+// is source that parses back to itself, and the site is well-formed with
+// no dangling link. Run with -v for the count of exported functions
+// without a doc comment, per package.
+func TestStd(t *testing.T) {
+	var pkgs []*Package
+	total := 0
+	for _, name := range stdPackages(t) {
+		dir := filepath.Join(stdDir, name)
+		p, err := Build(dir, Options{ImportPath: name})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		for _, problem := range p.Problems {
+			t.Errorf("%s: could not render: %s", name, problem)
+		}
+		pkgs = append(pkgs, p)
+		summary := text(t, p)
+		names, funcs := exported(t, dir)
+		for _, want := range names {
+			found := p.Find(want)
+			if len(found) != 1 {
+				t.Errorf("%s: exported %s is found %d times in the model", name, want, len(found))
+				continue
+			}
+			var line string
+			switch it := found[0].(type) {
+			case *Value:
+				line = lastLine(it.Decl.String())
+			case *Func:
+				line = lastLine(it.Decl.String())
+			case *Type:
+				line = it.Summary.String()
+				// With private fields left out the text still parses,
+				// but not back to itself.
+				reparse(t, name+"."+want, it.Decl, false)
+			}
+			if line == "" || !strings.Contains(summary, line+"\n") {
+				t.Errorf("%s: exported %s is not in the text output (as %q)", name, want, line)
+			}
+			if strings.Contains(line, "?") {
+				t.Errorf("%s: %s is printed with a placeholder: %s", name, want, line)
+			}
+		}
+		all, err := Build(dir, Options{All: true, ImportPath: name})
+		if err != nil {
+			t.Errorf("%s with -all: %v", name, err)
+			continue
+		}
+		for _, f := range all.Funcs {
+			reparse(t, name+"."+f.Name, f.Decl, true)
+		}
+		for _, typ := range all.Types {
+			reparse(t, name+"."+typ.Name, typ.Decl, true)
+			for _, m := range typ.Methods {
+				reparse(t, name+"."+typ.Name+"."+m.Name, m.Decl, true)
+			}
+		}
+		undoc := p.Undocumented()
+		if len(undoc) > funcs {
+			t.Errorf("%s: %d undocumented functions out of %d exported", name, len(undoc), funcs)
+		}
+		total += len(undoc)
+		t.Logf("%-8s %3d of %3d exported functions and methods have no /// comment; overview: %v", name, len(undoc), funcs, p.Doc != "")
+	}
+	t.Logf("total    %3d", total)
+
+	files, err := Site(pkgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != len(pkgs)+1 {
+		t.Errorf("%d pages for %d packages", len(files), len(pkgs))
+	}
+	ids := checkSite(t, files)
+	for _, p := range pkgs {
+		names, _ := exported(t, filepath.Join(stdDir, p.ImportPath))
+		for _, want := range names {
+			if !ids[p.ImportPath+".html"][want] {
+				t.Errorf("%s.html has no anchor for %s", p.ImportPath, want)
+			}
+		}
+	}
+	// Links across std pages: a prelude type from another package, and
+	// a type through an import.
+	if !strings.Contains(files["strings.html"], `<a href="prelude.html#List">List</a>`) {
+		t.Errorf("strings.html does not link List to the prelude")
+	}
+	if !strings.Contains(files["os.html"], `<a href="io.html#Error">io.Error</a>`) {
+		t.Errorf("os.html does not link io.Error to io")
+	}
+}
+
+func run(t *testing.T, args ...string) (stdout, stderr string, status int) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	status = Main(args, func() string { return stdDir }, &out, &errb)
+	return out.String(), errb.String(), status
+}
+
+func TestCommand(t *testing.T) {
+	ok := func(want string, args ...string) string {
+		t.Helper()
+		out, errs, status := run(t, args...)
+		if status != 0 || errs != "" {
+			t.Fatalf("aljuna doc %v: status %d, stderr %q", args, status, errs)
+		}
+		if !strings.Contains(out, want) {
+			t.Errorf("aljuna doc %v lacks %q:\n%s", args, want, out)
+		}
+		return out
+	}
+	// A directory, a name beside it, and the same in one word.
+	ok("package shapes // import \"example.com/docs/shapes\"\n", "testdata/shapes")
+	a := ok("pub fn (g: Grid[T]) get(i: size) -> borrow Option[T]\n    The cell at i, borrowed from the grid.\n", "testdata/shapes", "Grid.get")
+	if b := ok("", "testdata/shapes.Grid.get"); a != b {
+		t.Errorf("PATH NAME and PATH.NAME differ:\n%s\n%s", a, b)
+	}
+	ok("pub fn twice(x: int) -> int\n    Twice x.\n", "testdata/single.aj", "twice")
+	ok("pub fn twice(x: int) -> int\n    Twice x.\n", "testdata/single.aj.twice")
+	// The standard library by import path.
+	ok("pub fn split(s: string, sep: string) -> List[string]\n    The pieces of s between occurrences of sep; an empty sep splits bytes.\n", "strings.split")
+	ok("package strings\n", "strings")
+	ok("pub fn (l: inout List[T]) push(x: own T)\n", "prelude.List.push")
+	ok("pub fn (l: inout List[T]) push(x: own T)\n", "prelude", "List.push")
+	ok("hex      Hexadecimal text for bytes.\n", "std")
+	// A package inside a std tree, by path, is named as an import names it.
+	ok("package hex\n", filepath.Join(stdDir, "hex"))
+	// -all.
+	ok("fn helper() -> int\n", "-all", "testdata/shapes", "helper")
+
+	fail := func(wantStatus int, want string, args ...string) {
+		t.Helper()
+		out, errs, status := run(t, args...)
+		if status != wantStatus || out != "" || !strings.Contains(errs, want) {
+			t.Errorf("aljuna doc %v: status %d, stdout %q, stderr %q; want status %d and %q", args, status, out, errs, wantStatus, want)
+		}
+	}
+	fail(1, "helper is not exported from package example.com/docs/shapes; -all shows it", "testdata/shapes", "helper")
+	fail(1, "declares no nothing", "testdata/shapes", "nothing")
+	fail(1, "is not a file, a directory or a standard library package", "no/such/thing")
+	fail(1, "is not a file, a directory or a standard library package", "../../std/hex/../../../etc")
+	// A standard library import path does not leave the library.
+	fail(1, "is not a file, a directory or a standard library package", "../internal/doc")
+	fail(2, "usage: aljuna doc", "-html", "testdata/shapes")
+	fail(2, "usage: aljuna doc", "-o", "x", "testdata/shapes")
+	fail(2, "usage: aljuna doc")
+	fail(2, "usage: aljuna doc", "a", "b", "c")
+}
+
+func TestCommandHTML(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "site")
+	out, errs, status := run(t, "-html", "-o", dir, "std", "testdata/shapes", "testdata/use", "hex")
+	if status != 0 || errs != "" {
+		t.Fatalf("status %d, stderr %q", status, errs)
+	}
+	if out != filepath.Join(dir, "index.html")+"\n" {
+		t.Errorf("stdout %q", out)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[e.Name()] = string(data)
+	}
+	// Every std package once (hex was named twice), the two fixtures,
+	// and the index.
+	if want := len(stdPackages(t)) + 3; len(files) != want {
+		t.Errorf("%d files written, want %d", len(files), want)
+	}
+	checkSite(t, files)
+	// With the prelude and io in the set, the fixture's references to
+	// them are links now.
+	if !strings.Contains(files["example.com.docs.shapes.html"], `<a href="io.html#Writer">io.Writer</a>`) {
+		t.Errorf("shapes does not link io.Writer into the std pages")
+	}
+	if !strings.Contains(files["example.com.docs.shapes.html"], `<a href="prelude.html#Option">Option</a>`) {
+		t.Errorf("shapes does not link Option to the prelude")
+	}
+}

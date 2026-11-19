@@ -1,0 +1,684 @@
+// Package doc builds a model of a package's exported API from its source
+// and renders it as plain text (`aljuna doc PATH`) or as a static HTML
+// site (`aljuna doc -html`). It reads the parser's tree and the comments
+// beside it; nothing is type-checked, so a package documents even when
+// its imports are not at hand.
+//
+// A doc comment is a run of `///` lines directly above a declaration, a
+// struct field, an enum variant or an interface method, above its
+// attributes when it has any. The package overview is the `//` comment
+// that opens a file (SYNTAX.md §2).
+package doc
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/lexer"
+	"github.com/poolpOrg/aljunalang/internal/parser"
+)
+
+// maxSource bounds one source file: far above any real one, and enough
+// to refuse a path that is not source at all.
+const maxSource = 16 << 20
+
+// Options select what Build keeps.
+type Options struct {
+	// All keeps unexported declarations and fields too.
+	All bool
+	// ImportPath names the package; empty derives it from the module
+	// manifest above the directory, else from the directory's name.
+	ImportPath string
+}
+
+// Package is the documented API of one package.
+type Package struct {
+	Name       string // the last element of ImportPath
+	ImportPath string
+	Dir        string // the directory, or the file of a one-file package
+	Doc        string // the overview
+	Consts     []*Value
+	Vars       []*Value
+	Funcs      []*Func
+	Types      []*Type
+	// Problems lists declarations that could not be printed in full;
+	// empty for any source the parser accepts today.
+	Problems []string
+}
+
+// Piece is a fragment of a printed declaration. One with a Name is a
+// reference to the type Name of the package imported as Pkg, or of this
+// package or the prelude when Pkg is empty; the HTML output links it.
+type Piece struct {
+	Text string
+	Pkg  string
+	Name string
+}
+
+// Decl is a declaration printed as source.
+type Decl []Piece
+
+// String returns the declaration as plain text.
+func (d Decl) String() string {
+	var sb strings.Builder
+	for _, p := range d {
+		sb.WriteString(p.Text)
+	}
+	return sb.String()
+}
+
+// Value is a package-level `let` (a constant) or `var`.
+type Value struct {
+	Name     string
+	Exported bool
+	Decl     Decl
+	Doc      string
+}
+
+// Func is a function, or a method when Recv names its receiver type.
+type Func struct {
+	Name     string
+	Recv     string
+	Exported bool
+	Decl     Decl
+	Doc      string
+}
+
+// Type is a struct, an enum, an interface or a named type, with the
+// methods declared on it.
+type Type struct {
+	Name     string
+	Kind     string // "struct", "enum", "interface", "type"; "" when the package only adds methods to a type declared elsewhere
+	Exported bool
+	Summary  Decl // one line, members elided
+	Decl     Decl // in full: fields, variants or methods, each under its doc comment
+	Doc      string
+	Methods  []*Func
+}
+
+// Build documents the package at path: a directory, read as the compiler
+// reads it (the files selected for this platform, without its tests), or
+// a single file, a package of its own.
+func Build(path string, opts Options) (*Package, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("doc: %w", err)
+	}
+	var names []string
+	dir := path
+	base := filepath.Base(path)
+	if st.IsDir() {
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return nil, fmt.Errorf("doc: %w", err)
+		}
+		if abs, err := filepath.Abs(path); err == nil {
+			base = filepath.Base(abs)
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".aj") && checker.FileSelected(e.Name()) {
+				names = append(names, e.Name())
+			}
+		}
+		if len(names) == 0 {
+			return nil, fmt.Errorf("doc: no package at %s: no .aj file is selected there", path)
+		}
+		// The file named after the package leads, so its overview and its
+		// declarations come first; the rest follow in name order.
+		sort.SliceStable(names, func(i, j int) bool {
+			return names[i] == base+".aj" && names[j] != base+".aj"
+		})
+	} else {
+		if !strings.HasSuffix(path, ".aj") {
+			return nil, fmt.Errorf("doc: %s is not a .aj file or a package directory", path)
+		}
+		dir = filepath.Dir(path)
+		names = []string{filepath.Base(path)}
+		base = strings.TrimSuffix(base, ".aj")
+	}
+
+	pkg := &Package{ImportPath: opts.ImportPath, Dir: path}
+	if pkg.ImportPath == "" {
+		pkg.ImportPath = importPath(dir, st.IsDir(), base)
+	}
+	pkg.Name = pkg.ImportPath[strings.LastIndexByte(pkg.ImportPath, '/')+1:]
+
+	var files []*source
+	for _, name := range names {
+		src, err := readSource(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, src)
+	}
+	b := &builder{pkg: pkg, opts: opts, types: map[string]*Type{}, declared: map[string]bool{}}
+	for _, src := range files {
+		for _, d := range src.file.Decls {
+			switch d := d.(type) {
+			case *ast.StructDecl:
+				b.declared[d.Name] = true
+			case *ast.EnumDecl:
+				b.declared[d.Name] = true
+			case *ast.InterfaceDecl:
+				b.declared[d.Name] = true
+			case *ast.TypeDecl:
+				b.declared[d.Name] = true
+			}
+		}
+	}
+	var overview []string
+	for _, src := range files {
+		if o := src.overview(); o != "" {
+			overview = append(overview, o)
+		}
+		b.file(src)
+	}
+	pkg.Doc = strings.Join(overview, "\n\n")
+	b.attachMethods()
+	return pkg, nil
+}
+
+// importPath names the package in dir: the module prefix and the path
+// below the module root when a manifest is found, else the base name.
+func importPath(dir string, isDir bool, base string) string {
+	m, err := checker.FindModule(dir)
+	if err != nil || m == nil || m.Prefix == "" || !isDir {
+		return base
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return base
+	}
+	rel, err := filepath.Rel(m.Root, abs)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return base
+	}
+	if rel == "." {
+		return m.Prefix
+	}
+	return m.Prefix + "/" + filepath.ToSlash(rel)
+}
+
+// source is one parsed file with its comments indexed by line.
+type source struct {
+	file *ast.File
+	// doc and plain hold the text of the `///` and `//` comments that
+	// stand alone on their line, without the slashes.
+	doc     map[int]string
+	plain   map[int]string
+	imports map[string]string // local name -> import path
+}
+
+func readSource(path string) (*source, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("doc: %w", err)
+	}
+	defer f.Close()
+	src, err := io.ReadAll(io.LimitReader(f, maxSource+1))
+	if err != nil {
+		return nil, fmt.Errorf("doc: reading %s: %w", path, err)
+	}
+	if len(src) > maxSource {
+		return nil, fmt.Errorf("doc: %s is larger than %d bytes; not reading it as source", path, maxSource)
+	}
+	return parseSource(path, src)
+}
+
+func parseSource(path string, src []byte) (*source, error) {
+	file, comments, err := parser.ParseFileComments(path, src)
+	if err != nil {
+		// A file that does not parse has no trustworthy tree: say why
+		// instead of documenting half of it.
+		return nil, fmt.Errorf("doc: %s does not parse: %w", path, err)
+	}
+	s := &source{file: file, doc: map[int]string{}, plain: map[int]string{}, imports: map[string]string{}}
+	for _, c := range comments {
+		if c.Block || !aloneOnLine(src, c) {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(c.Text, "////"):
+			// A rule of slashes is decoration, not documentation.
+		case strings.HasPrefix(c.Text, "///"):
+			s.doc[c.Pos.Line] = strings.TrimPrefix(strings.TrimPrefix(c.Text, "///"), " ")
+		default:
+			s.plain[c.Pos.Line] = strings.TrimPrefix(strings.TrimPrefix(c.Text, "//"), " ")
+		}
+	}
+	for _, d := range file.Decls {
+		if imp, ok := d.(*ast.ImportDecl); ok {
+			name := imp.Alias
+			if name == "" {
+				name = imp.Path[strings.LastIndexByte(imp.Path, '/')+1:]
+			}
+			s.imports[name] = imp.Path
+		}
+	}
+	return s, nil
+}
+
+// aloneOnLine reports whether only blanks precede the comment on its line.
+func aloneOnLine(src []byte, c lexer.Comment) bool {
+	for i := c.Pos.Offset - 1; i >= 0 && i < len(src) && src[i] != '\n'; i-- {
+		if src[i] != ' ' && src[i] != '\t' && src[i] != '\r' {
+			return false
+		}
+	}
+	return true
+}
+
+// docAbove returns the doc comment that ends on the line above line.
+func (s *source) docAbove(line int) string {
+	first := line
+	for {
+		if _, ok := s.doc[first-1]; !ok {
+			break
+		}
+		first--
+	}
+	lines := make([]string, 0, line-first)
+	for l := first; l < line; l++ {
+		lines = append(lines, s.doc[l])
+	}
+	return strings.Join(lines, "\n")
+}
+
+// overview returns the `//` comment that opens the file: the lines from
+// the first one down to the first line that is not such a comment.
+func (s *source) overview() string {
+	var lines []string
+	for l := 1; ; l++ {
+		text, ok := s.plain[l]
+		if !ok {
+			break
+		}
+		lines = append(lines, text)
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// firstLine is where a declaration starts: its first attribute when it
+// has attributes, which is where its doc comment ends.
+func firstLine(at int, attrs []*ast.Attr) int {
+	for _, a := range attrs {
+		if a.At.Line < at {
+			at = a.At.Line
+		}
+	}
+	return at
+}
+
+type builder struct {
+	pkg      *Package
+	opts     Options
+	types    map[string]*Type
+	declared map[string]bool // every type name of the package, exported or not
+	methods  []*Func
+}
+
+func (b *builder) problem(format string, args ...any) {
+	b.pkg.Problems = append(b.pkg.Problems, fmt.Sprintf(format, args...))
+}
+
+func (b *builder) printer(s *source, where string, tparams ...[]*ast.TypeParam) *printer {
+	p := &printer{imports: s.imports, tparams: map[string]bool{}, where: where, problem: b.problem}
+	for _, tps := range tparams {
+		for _, tp := range tps {
+			p.tparams[tp.Name] = true
+		}
+	}
+	return p
+}
+
+func (b *builder) file(s *source) {
+	for _, d := range s.file.Decls {
+		switch d := d.(type) {
+		case *ast.ValueDecl:
+			if !d.Pub && !b.opts.All {
+				continue
+			}
+			p := b.printer(s, d.Name)
+			p.attrs(d.Attrs)
+			p.value(d)
+			v := &Value{Name: d.Name, Exported: d.Pub, Decl: p.out, Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))}
+			if d.Mutable {
+				b.pkg.Vars = append(b.pkg.Vars, v)
+			} else {
+				b.pkg.Consts = append(b.pkg.Consts, v)
+			}
+		case *ast.FuncDecl:
+			if !d.Pub && !b.opts.All {
+				continue
+			}
+			f := &Func{Name: d.Name, Exported: d.Pub, Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))}
+			p := b.printer(s, d.Name, d.TypeParams)
+			if d.Receiver != nil && d.Receiver.Type != nil {
+				f.Recv = receiverName(d.Receiver.Type)
+				// The receiver's type arguments are the type's parameters
+				// under the names this method gives them.
+				if nt, ok := d.Receiver.Type.(*ast.NamedType); ok {
+					for _, a := range nt.Args {
+						if at, ok := a.(*ast.NamedType); ok && len(at.Path) == 1 && len(at.Args) == 0 && !b.declared[at.Path[0]] {
+							p.tparams[at.Path[0]] = true
+						}
+					}
+				}
+				p.where = f.Recv + "." + d.Name
+			}
+			p.attrs(d.Attrs)
+			p.funcSig(d, false)
+			f.Decl = p.out
+			if f.Recv != "" {
+				b.methods = append(b.methods, f)
+			} else {
+				b.pkg.Funcs = append(b.pkg.Funcs, f)
+			}
+		case *ast.StructDecl:
+			if d.Pub || b.opts.All {
+				b.structType(s, d)
+			}
+		case *ast.EnumDecl:
+			if d.Pub || b.opts.All {
+				b.enumType(s, d)
+			}
+		case *ast.InterfaceDecl:
+			if d.Pub || b.opts.All {
+				b.interfaceType(s, d)
+			}
+		case *ast.TypeDecl:
+			if !d.Pub && !b.opts.All {
+				continue
+			}
+			p := b.printer(s, d.Name, d.TypeParams)
+			p.text(pub(d.Pub) + "type " + d.Name)
+			p.typeParams(d.TypeParams)
+			p.text(" = ")
+			p.typ(d.Type)
+			summary := p.out
+			full := b.printer(s, d.Name)
+			full.attrs(d.Attrs)
+			b.addType(&Type{Name: d.Name, Kind: "type", Exported: d.Pub, Summary: summary,
+				Decl: append(full.out, summary...), Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))})
+		case *ast.ImportDecl, *ast.LinkDecl:
+		default:
+			b.problem("%s: a declaration of a kind this generator does not know (%T)", s.file.Name, d)
+		}
+	}
+}
+
+func (b *builder) addType(t *Type) {
+	b.types[t.Name] = t
+	b.pkg.Types = append(b.pkg.Types, t)
+}
+
+func (b *builder) structType(s *source, d *ast.StructDecl) {
+	p := b.printer(s, d.Name, d.TypeParams)
+	p.text(pub(d.Pub) + "struct " + d.Name)
+	p.typeParams(d.TypeParams)
+	if len(d.Implements) > 0 {
+		p.text(" : ")
+		p.typeList(d.Implements, ", ")
+	}
+	head := p.out
+	p = b.printer(s, d.Name, d.TypeParams)
+	p.attrs(d.Attrs)
+	p.out = append(p.out, head...)
+	hidden := 0
+	shown := 0
+	for _, f := range d.Fields {
+		if !f.Pub && !b.opts.All {
+			hidden++
+			continue
+		}
+		if shown == 0 {
+			p.text(" {\n")
+		}
+		shown++
+		p.docLines(s.docAbove(f.At.Line))
+		p.text("    " + pub(f.Pub) + f.Name + ": ")
+		p.typ(f.Type)
+		p.text("\n")
+	}
+	switch {
+	case hidden > 0 && shown == 0:
+		p.text(" {\n    // private fields omitted\n}")
+	case hidden > 0:
+		p.text("    // private fields omitted\n}")
+	case shown > 0:
+		p.text("}")
+	default:
+		p.text(" { }")
+	}
+	summary := append(Decl{}, head...)
+	if len(d.Fields) > 0 {
+		summary = append(summary, Piece{Text: " { ... }"})
+	} else {
+		summary = append(summary, Piece{Text: " { }"})
+	}
+	b.addType(&Type{Name: d.Name, Kind: "struct", Exported: d.Pub, Summary: summary, Decl: p.out,
+		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))})
+}
+
+func (b *builder) enumType(s *source, d *ast.EnumDecl) {
+	p := b.printer(s, d.Name, d.TypeParams)
+	p.text(pub(d.Pub) + "enum " + d.Name)
+	p.typeParams(d.TypeParams)
+	head := p.out
+	p = b.printer(s, d.Name, d.TypeParams)
+	p.attrs(d.Attrs)
+	p.out = append(p.out, head...)
+	if len(d.Variants) == 0 {
+		p.text(" { }")
+	} else {
+		p.text(" {\n")
+		for _, v := range d.Variants {
+			p.docLines(s.docAbove(v.At.Line))
+			p.text("    " + v.Name)
+			if len(v.Fields) > 0 {
+				p.text("(")
+				for i, f := range v.Fields {
+					if i > 0 {
+						p.text(", ")
+					}
+					if f.Name != "" {
+						p.text(f.Name + ": ")
+					}
+					p.typ(f.Type)
+				}
+				p.text(")")
+			}
+			p.text("\n")
+		}
+		p.text("}")
+	}
+	summary := append(Decl{}, head...)
+	if len(d.Variants) > 0 {
+		summary = append(summary, Piece{Text: " { ... }"})
+	} else {
+		summary = append(summary, Piece{Text: " { }"})
+	}
+	b.addType(&Type{Name: d.Name, Kind: "enum", Exported: d.Pub, Summary: summary, Decl: p.out,
+		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))})
+}
+
+func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
+	p := b.printer(s, d.Name, d.TypeParams)
+	p.text(pub(d.Pub) + "interface " + d.Name)
+	p.typeParams(d.TypeParams)
+	head := p.out
+	p = b.printer(s, d.Name, d.TypeParams)
+	// An associated type is a name of the interface's own, not a type
+	// to link to.
+	for _, a := range d.AssocTypes {
+		p.tparams[a] = true
+	}
+	p.attrs(d.Attrs)
+	p.out = append(p.out, head...)
+	if len(d.AssocTypes)+len(d.Methods) == 0 {
+		p.text(" { }")
+	} else {
+		p.text(" {\n")
+		for _, a := range d.AssocTypes {
+			p.text("    type " + a + "\n")
+		}
+		for _, m := range d.Methods {
+			p.docLines(s.docAbove(m.At.Line))
+			p.text("    ")
+			saved := p.tparams
+			p.tparams = map[string]bool{}
+			for k := range saved {
+				p.tparams[k] = true
+			}
+			for _, tp := range m.TypeParams {
+				p.tparams[tp.Name] = true
+			}
+			p.where = d.Name + "." + m.Name
+			p.funcSig(m, true)
+			p.tparams = saved
+			p.text("\n")
+		}
+		p.text("}")
+	}
+	summary := append(Decl{}, head...)
+	if len(d.AssocTypes)+len(d.Methods) > 0 {
+		summary = append(summary, Piece{Text: " { ... }"})
+	} else {
+		summary = append(summary, Piece{Text: " { }"})
+	}
+	b.addType(&Type{Name: d.Name, Kind: "interface", Exported: d.Pub, Summary: summary, Decl: p.out,
+		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))})
+}
+
+// attachMethods files each method under its receiver type. A method of a
+// type the package hides is hidden with it; a method of a type declared
+// elsewhere (the prelude adds methods to built-in types) gets an entry
+// of its own, after the declared types.
+func (b *builder) attachMethods() {
+	for _, m := range b.methods {
+		t := b.types[m.Recv]
+		if t == nil {
+			if b.declared[m.Recv] {
+				continue
+			}
+			t = &Type{Name: m.Recv, Exported: true}
+			b.addType(t)
+		}
+		t.Methods = append(t.Methods, m)
+	}
+}
+
+// receiverName is the name a method is filed under: the receiver's type
+// without its arguments, looking through a handle.
+func receiverName(t ast.Type) string {
+	switch t := t.(type) {
+	case *ast.NamedType:
+		return strings.Join(t.Path, ".")
+	case *ast.RefType:
+		return receiverName(t.Elem)
+	}
+	p := &printer{tparams: map[string]bool{}, problem: func(string, ...any) {}}
+	p.typ(t)
+	return p.out.String()
+}
+
+func pub(b bool) string {
+	if b {
+		return "pub "
+	}
+	return ""
+}
+
+// Item is what Find returns: a *Value, a *Func or a *Type.
+type Item any
+
+// Find returns the declarations called name: a constant, a variable, a
+// function or a type; `Type.method` for one method; and, when nothing at
+// package level has the name, every method called that.
+func (p *Package) Find(name string) []Item {
+	var items []Item
+	if tn, mn, ok := strings.Cut(name, "."); ok {
+		for _, t := range p.Types {
+			if t.Name != tn {
+				continue
+			}
+			for _, m := range t.Methods {
+				if m.Name == mn {
+					items = append(items, m)
+				}
+			}
+		}
+		return items
+	}
+	for _, v := range p.Consts {
+		if v.Name == name {
+			items = append(items, v)
+		}
+	}
+	for _, v := range p.Vars {
+		if v.Name == name {
+			items = append(items, v)
+		}
+	}
+	for _, f := range p.Funcs {
+		if f.Name == name {
+			items = append(items, f)
+		}
+	}
+	for _, t := range p.Types {
+		if t.Name == name {
+			items = append(items, t)
+		}
+	}
+	if len(items) > 0 {
+		return items
+	}
+	for _, t := range p.Types {
+		for _, m := range t.Methods {
+			if m.Name == name {
+				items = append(items, m)
+			}
+		}
+	}
+	return items
+}
+
+// Undocumented returns the exported functions and methods that have no
+// doc comment, methods as `Type.method`.
+func (p *Package) Undocumented() []string {
+	var names []string
+	for _, f := range p.Funcs {
+		if f.Exported && f.Doc == "" {
+			names = append(names, f.Name)
+		}
+	}
+	for _, t := range p.Types {
+		if !t.Exported {
+			continue
+		}
+		for _, m := range t.Methods {
+			if m.Exported && m.Doc == "" {
+				names = append(names, t.Name+"."+m.Name)
+			}
+		}
+	}
+	return names
+}
+
+// Synopsis is the first sentence of the overview, on one line.
+func (p *Package) Synopsis() string {
+	para, _, _ := strings.Cut(p.Doc, "\n\n")
+	para = strings.Join(strings.Fields(para), " ")
+	for i := 0; i < len(para); i++ {
+		if para[i] == '.' && (i+1 == len(para) || para[i+1] == ' ') {
+			return para[:i+1]
+		}
+	}
+	return para
+}

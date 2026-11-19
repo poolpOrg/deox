@@ -49,7 +49,7 @@ cleanup, no tracing garbage collector.
   keep a table in rows or a comment inside a list literal.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
-  `build`, `test`, `get`, `fmt`. `-backend=llvm` on `build` and `emit`
+  `build`, `test`, `get`, `fmt`, `doc`. `-backend=llvm` on `build` and `emit`
   selects the LLVM backend, which covers the language (SPEC §10).
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
   the front end, in Go.
@@ -71,6 +71,10 @@ cleanup, no tracing garbage collector.
 - `internal/format` — `aljuna fmt`: prints a parsed file back in the
   canonical style with its comments, checked by a round trip over every
   source file in the repository.
+- `internal/doc` — `aljuna doc`: the exported API of a package from
+  its source and its `///` comments, as text in the terminal or as a
+  static HTML site, checked against every package of the standard
+  library.
 - `bench/` — nine benchmarks against C, Rust, and Go (`python3 bench/suite.py`),
   with results and the weak points they found in `bench/RESULTS.md`.
 - `scripts/linux-test.sh` — the suite and every test program on Linux
@@ -110,6 +114,8 @@ go build -o aljuna ./cmd/aljuna
 ./aljuna test std/strings                                            # a package's @test functions
 ./aljuna test -bench std/sha256                                      # its tests, then its @bench functions
 ./aljuna fmt std examples                                            # rewrite in the canonical style; -l lists
+./aljuna doc strings.split                                           # a declaration's documentation; doc strings for the package
+./aljuna doc -html -o site std                                       # the standard library as a static site
 go test ./...
 ```
 

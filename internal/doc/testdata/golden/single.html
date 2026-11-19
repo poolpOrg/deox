@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>single</title>
+<style>
+:root { color-scheme: light dark; --fg: #1c1c1c; --bg: #ffffff; --dim: #5f6368; --box: #f4f4f5; --link: #0b57d0; --rule: #dcdcdc; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e3e3e3; --bg: #15171a; --dim: #9aa0a6; --box: #20242a; --link: #8ab4f8; --rule: #34383e; }
+}
+body { margin: 0 auto; padding: 1.5rem; max-width: 56rem; color: var(--fg); background: var(--bg); font: 1rem/1.5 system-ui, sans-serif; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+nav { color: var(--dim); font-size: 0.9rem; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.25rem; margin-top: 2rem; border-bottom: 1px solid var(--rule); }
+h3 { font-size: 1.05rem; margin-top: 1.6rem; }
+h4 { font-size: 1rem; margin: 1.2rem 0 0 1.5rem; }
+h3 a, h4 a { color: inherit; }
+code, pre { font: 0.9rem/1.45 ui-monospace, monospace; }
+pre { background: var(--box); padding: 0.6rem 0.8rem; border-radius: 4px; overflow-x: auto; }
+.method { margin-left: 1.5rem; }
+.index { list-style: none; padding-left: 0; }
+.index ul { list-style: none; padding-left: 1.5rem; }
+td { padding: 0.15rem 1rem 0.15rem 0; vertical-align: top; }
+</style>
+</head>
+<body>
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package single</h1>
+<p><code>import &quot;single&quot;</code></p>
+<p>A package of one file.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#twice"><code>pub fn twice(x: int) -&gt; int</code></a></li>
+<li><a href="#marked"><code>pub fn marked()</code></a></li>
+<li><a href="#plain"><code>pub fn plain()</code></a></li>
+<li><a href="#detached"><code>pub fn detached()</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="twice"><a href="#twice">fn twice</a></h3>
+<pre>pub fn twice(x: int) -&gt; int</pre>
+<p>Twice x.</p>
+<h3 id="marked"><a href="#marked">fn marked</a></h3>
+<pre>pub fn marked()</pre>
+<p>A doc comment may hold markup: &lt;script&gt;alert(1)&lt;/script&gt; and &#34;quotes&#34;.</p>
+<ol>
+<li>first</li>
+<li>second, with <code>code &lt; span</code></li>
+</ol>
+<p>A lone ` stays.</p>
+<h3 id="plain"><a href="#plain">fn plain</a></h3>
+<pre>pub fn plain()</pre>
+<h3 id="detached"><a href="#detached">fn detached</a></h3>
+<pre>pub fn detached()</pre>
+</main>
+</body>
+</html>

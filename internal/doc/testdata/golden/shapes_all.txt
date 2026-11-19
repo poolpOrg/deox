@@ -1,0 +1,70 @@
+package shapes // import "example.com/docs/shapes"
+
+    Shapes on a plane: the fixture of the documentation generator. It
+    declares one of everything a package can export.
+
+    A list follows a blank line:
+
+    - points and sizes are plain structs;
+    - a Shape is an enum over them,
+      and this line continues the item.
+
+    Indented lines are code:
+
+      let p = shapes.origin()
+      if p.x < 1.0 { print("<left>") }
+
+    Markup in a comment stays text: <script>alert("x")</script> & `a < b`.
+
+    A second file adds a paragraph to the overview.
+
+pub let sides: int = 4
+pub let names = ...
+let hidden_limit = 10
+
+pub var drawn = 0
+var cache_hits = 0
+
+pub fn origin() -> Point
+pub fn undocumented(a: int, b: int) -> int
+fn helper() -> int
+pub fn largest[T: Sized + copyable](xs: []T) -> Option[T]
+pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T
+pub fn zeroed[N: size]() -> [N]u8
+pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a
+pub fn fill(g: inout Grid[int], v: int, done: own chan ())
+pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point
+pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
+pub fn write_to[W: io.Writer](w: inout W, s: Shape) -> Result[(), io.Error]
+pub fn zero() -> Point
+pub extern "c" fn printf(fmt: *u8, ...) -> i32
+pub extern "c" fn qsort(base: *mut u8, n: size, width: size, cmp: extern "c" fn(*u8, *u8) -> i32)
+
+pub struct Point { ... }
+    pub fn (p: Point) norm2() -> f64
+    pub fn (p: inout Point) scale(k: f64)
+    pub fn (p: own Point) into_tuple() -> (f64, f64)
+    fn (p: Point) private_method() -> bool
+    pub fn (p: Point) is_origin() -> bool
+
+pub struct Grid[T: copyable] : Sized { ... }
+    pub fn (g: Grid[T]) get(i: size) -> borrow Option[T]
+    pub fn (g: Grid[T]) area() -> f64
+    pub fn (g: Grid[T]) reshape[U: copyable](f: fn(T) -> U) -> Grid[U]
+
+pub struct Handle { }
+
+pub enum Shape { ... }
+    pub fn (s: Shape) area() -> f64
+
+pub interface Sized { ... }
+
+pub interface Source { ... }
+
+pub type Layer = u16
+    pub fn (l: Layer) above() -> Layer
+
+pub type Pair[T] = (T, T)
+
+struct secret { ... }
+    pub fn (s: secret) leak() -> int

@@ -534,6 +534,14 @@ var knownArch = map[string]bool{"amd64": true, "arm64": true}
 // files belong to the test build; _<os>, _<arch>, and _<os>_<arch>
 // suffixes select the platform.
 func fileSelected(name string) bool {
+	return FileSelected(name)
+}
+
+// FileSelected reports whether the file named name belongs to a build of
+// its package on this platform (SPEC §8.5): not a _test file and not one
+// suffixed for another system. Tools that read a package without checking
+// it, such as the documentation generator, select files with it.
+func FileSelected(name string) bool {
 	base := strings.TrimSuffix(name, ".aj")
 	parts := strings.Split(base, "_")
 	if len(parts) == 1 {

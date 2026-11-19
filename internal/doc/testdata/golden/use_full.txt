@@ -1,0 +1,24 @@
+package use // import "example.com/docs/use"
+
+    A package that uses another, for links between pages.
+
+pub fn first(d: Drawing) -> Option[shapes.Point]
+pub fn same[Point](a: Point, b: Point) -> Drawing
+
+pub struct Drawing { ... }
+
+package use // import "example.com/docs/use"
+
+pub fn first(d: Drawing) -> Option[shapes.Point]
+    The first point of a drawing.
+
+pub fn same[Point](a: Point, b: Point) -> Drawing
+    A type parameter named like a type elsewhere is not that type.
+
+pub struct Drawing {
+    pub shapes: List[shapes.Shape]
+    pub layer: sh.Layer
+    /// Not in the generated set: no link.
+    pub log: Option[io.Error]
+}
+    A drawing is shapes on layers.

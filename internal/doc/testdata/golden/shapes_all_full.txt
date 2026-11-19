@@ -1,0 +1,142 @@
+package shapes // import "example.com/docs/shapes"
+
+pub let sides: int = 4
+    The number of sides of a rectangle.
+
+pub let names = ...
+    A value too long to show is elided.
+
+let hidden_limit = 10
+
+pub var drawn = 0
+    How many shapes were drawn. Not synchronised.
+
+var cache_hits = 0
+
+pub fn origin() -> Point
+    The origin.
+
+pub fn undocumented(a: int, b: int) -> int
+
+fn helper() -> int
+
+pub fn largest[T: Sized + copyable](xs: []T) -> Option[T]
+    The largest of xs by area, or None when there is none.
+
+pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T
+    Drains a source into a list.
+
+pub fn zeroed[N: size]() -> [N]u8
+    N zero bytes.
+
+pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a
+    A cell of a, never of b.
+
+pub fn fill(g: inout Grid[int], v: int, done: own chan ())
+    Fills g with v, then signals done.
+
+pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point
+    Applies a function that can cross tasks.
+
+pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
+    Every kind of handle in one signature.
+
+pub fn write_to[W: io.Writer](w: inout W, s: Shape) -> Result[(), io.Error]
+    Writes a shape's name to w.
+
+@deprecated("use origin")
+pub fn zero() -> Point
+    The origin, under its old name.
+
+pub extern "c" fn printf(fmt: *u8, ...) -> i32
+    C's printf.
+
+pub extern "c" fn qsort(base: *mut u8, n: size, width: size, cmp: extern "c" fn(*u8, *u8) -> i32)
+    C's qsort, with its callback.
+
+pub struct Point {
+    /// Distance from the left edge.
+    pub x: f64
+    pub y: f64
+}
+    A point of the plane.
+
+pub fn (p: Point) norm2() -> f64
+    The square of the distance from the origin.
+
+pub fn (p: inout Point) scale(k: f64)
+
+pub fn (p: own Point) into_tuple() -> (f64, f64)
+    Consumes the point.
+
+fn (p: Point) private_method() -> bool
+
+pub fn (p: Point) is_origin() -> bool
+    A method declared in another file than its type.
+
+@shareable
+pub struct Grid[T: copyable] : Sized {
+    /// Cells per row.
+    pub width: size
+    cells: List[T]
+}
+    A grid of cells with a hidden store.
+
+    ```
+    let g = shapes.grid[int](4)
+    g.get(0) or panic("<empty>")
+    ```
+
+pub fn (g: Grid[T]) get(i: size) -> borrow Option[T]
+    The cell at i, borrowed from the grid.
+
+pub fn (g: Grid[T]) area() -> f64
+    The number of cells.
+
+pub fn (g: Grid[T]) reshape[U: copyable](f: fn(T) -> U) -> Grid[U]
+    A grid of the same width over other cells.
+
+pub struct Handle { }
+    An opaque handle.
+
+@nonexhaustive
+pub enum Shape {
+    /// A circle of radius r.
+    Circle(r: f64)
+    Rect(w: f64, h: f64)
+    Tagged(string, Point)
+    Empty
+}
+    What can be drawn.
+
+pub fn (s: Shape) area() -> f64
+    The area covered by a shape.
+
+pub interface Sized {
+    /// The area covered.
+    fn area() -> f64
+}
+    Anything with an extent.
+
+pub interface Source {
+    type Item
+    fn next(inout) -> Option[Item]
+    /// Consumes the source; f sees what was left.
+    fn close(own, f: fn(Item) -> bool)
+}
+    A source of items.
+
+pub type Layer = u16
+    A distinct integer for layers.
+
+pub fn (l: Layer) above() -> Layer
+    The layer above this one.
+
+pub type Pair[T] = (T, T)
+
+struct secret {
+    n: int
+}
+
+pub fn (s: secret) leak() -> int
+    Exported, but its type is not: hidden with it.
