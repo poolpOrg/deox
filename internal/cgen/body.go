@@ -195,6 +195,23 @@ func (g *Gen) mutHandleOf(e ast.Expr) (ast.Expr, bool) {
 	}
 }
 
+// purePath reports whether e is a variable or a field path from one:
+// evaluating it twice costs nothing and changes nothing.
+func purePath(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.Ident:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
 // xlBorrow takes an exclusivity borrow on the object behind handle for
 // the rest of the current scope (SPEC §2.9); the release is a cleanup,
 // so it also runs on early exits.
@@ -561,18 +578,27 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		g.w("%s = %s;", target, rhs)
 		return
 	}
-	place := g.genPlace(s.LHS)
+	// The right side is evaluated to the end before the target is
+	// located, and the target is located once: what the right side does
+	// to the collection the target lives in cannot leave the address
+	// dangling, and an index is not evaluated twice.
 	t := g.typeOf(s.LHS)
+	r := g.tmp("r")
+	p := g.tmp("p")
 	if s.Op != token.ASSIGN {
 		rhs := g.genExpr(s.RHS, false)
-		g.w("%s = %s;", place, g.arith(opOf(s.Op), t, place, rhs))
+		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
+		g.w("%s *%s = &%s;", g.cType(t), p, g.genPlace(s.LHS))
+		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
 		return
 	}
 	rhs := g.genExpr(s.RHS, true)
-	if d := g.dropStmt(t, place); d != "" {
+	g.w("%s %s = %s;", g.cType(t), r, rhs)
+	g.w("%s *%s = &%s;", g.cType(t), p, g.genPlace(s.LHS))
+	if d := g.dropStmt(t, "(*"+p+")"); d != "" {
 		g.w("%s", d)
 	}
-	g.w("%s = %s;", place, rhs)
+	g.w("*%s = %s;", p, r)
 }
 
 func opOf(k token.Kind) token.Kind {
@@ -2492,7 +2518,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	// compiler inlines.
 	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
 		ci.Fn.Pkg.Name == "prelude" && ci.Fn.Recv.Obj.Name() == "List" && ci.Fn.Name() == "sort" && ci.Derefs == 0 {
-		if lit, ok := ci.Args[0].(*ast.FuncLit); ok {
+		// Not through a ref mut handle: the general call below holds
+		// the object while the comparison runs.
+		_, held := g.mutHandleOf(ci.Recv)
+		if lit, ok := ci.Args[0].(*ast.FuncLit); ok && !held {
 			g.genSortInline(ci, lit)
 			return ""
 		}
@@ -2500,7 +2529,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	// Function or method.
 	var inst *fnInst
 	var args []string
-	var xlHandle string // a ref mut receiver held exclusively for the call
+	var xlHandle string  // a ref mut receiver held exclusively for the call
+	var xlField ast.Expr // the handle a field receiver is reached through
 	if ci.Kind == checker.CallMethod {
 		sel := x.Fun.(*ast.SelectorExpr)
 		recvT := g.typeOf(ci.Recv)
@@ -2529,6 +2559,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 				} else {
 					recv = "&" + g.genExpr(ci.Recv, false) + "->val"
 				}
+			} else if h, ok := g.mutHandleOf(ci.Recv); ok && purePath(h) {
+				// An inout method on a field of the object behind a
+				// handle holds the object too: located below, once the
+				// arguments are evaluated.
+				xlField = h
 			} else {
 				recv = "&" + g.genPlace(ci.Recv)
 			}
@@ -2545,14 +2580,31 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		inst = g.instance(ci.Fn, ci.Binds)
 	}
 	for i, p := range inst.sig.Params {
+		var a, ct string
 		switch p.Mode {
 		case ast.Inout:
-			args = append(args, g.genExpr(ci.Args[i], false)) // &place
+			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
 		case ast.Own:
-			args = append(args, g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type))
+			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
 		default:
-			args = append(args, g.coerce(g.genExpr(ci.Args[i], false), g.typeOf(ci.Args[i]), p.Type))
+			a, ct = g.coerce(g.genExpr(ci.Args[i], false), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
 		}
+		if xlField != nil {
+			// Evaluated to the end before the object is held, so an
+			// argument may still go through the handle.
+			t := g.tmp("a")
+			g.w("%s %s = %s;", ct, t, a)
+			a = t
+		}
+		args = append(args, a)
+	}
+	if xlField != nil {
+		xlHandle = g.tmp("hx")
+		rp := g.tmp("rp")
+		g.w("%s %s = %s;", g.cType(g.typeOf(xlField)), xlHandle, g.genExpr(xlField, false))
+		g.w("%s *%s = &%s;", g.cType(inst.sig.Recv.Type), rp, g.genPlace(ci.Recv))
+		g.w("aj_xl_begin(&%s->hdr);", xlHandle)
+		args[0] = rp
 	}
 	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
 	if xlHandle != "" {

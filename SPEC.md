@@ -207,14 +207,19 @@ usable where the lookup succeeded. A borrow local records
 the variable it derives from and lives until its scope ends; while it
 lives, assigning to that variable, calling an inout method on it, passing
 it as `&x`, or moving it is an error that names the borrow. Within one
-call, `&x` may not appear together with any other use of `x`. The
+call, `&x` may not appear together with any other use of `x`, and the
+rule reaches into the operands: a closure passed to a call that holds
+`x` by inout may not use `x`, and an operand that changes `x` may not
+sit beside one that borrows from inside it, as in
+`xs[0].push(grow(&xs))`. An assignment evaluates its right side before
+it locates its target, so `xs[i] = f(&xs)` is defined. The
 dynamic exclusivity flag is in: a sixteen-bit field of the box header
 counts the borrows live through `ref mut` handles (a `let` of a field, a
 `match`, `if let` or `while let` through the handle), an assignment
 through a handle requires it to be zero, and an inout method call
-through a handle holds it exclusively for the call, so a borrow taken
-through another handle meanwhile traps with a message naming the
-rule. Nothing is atomic: what a `ref mut` can reach never crosses a
+through a handle, on the object or on one of its fields, holds it
+exclusively for the call, so a borrow or a change made through
+another handle meanwhile traps with a message naming the rule. Nothing is atomic: what a `ref mut` can reach never crosses a
 task.
 
 The rule in one sentence:

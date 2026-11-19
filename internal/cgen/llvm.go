@@ -1353,9 +1353,12 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 func (l *llGen) assign(s *ast.AssignStmt) {
 	target := s.LHS
 	t := l.typeOf(target)
-	ptr := l.place(target)
+	// The right side is evaluated before the target is located: what
+	// it does to the collection the target lives in cannot leave the
+	// address dangling.
 	if s.Op == token.ASSIGN {
 		val := l.coerceTo(l.expr(s.RHS, t), t, s.RHS)
+		ptr := l.place(target)
 		// The old value is dropped first; a variable that was moved out
 		// of holds nothing, which its flag says.
 		var owner *llVar
@@ -1385,8 +1388,9 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		return
 	}
 	// A compound assignment: read, operate, write.
-	cur := llVal{t: t, v: l.load(t, ptr)}
 	rhs := l.expr(s.RHS, t)
+	ptr := l.place(target)
+	cur := llVal{t: t, v: l.load(t, ptr)}
 	op := compoundOp(s.Op)
 	res := l.binary(op, cur, l.coerce(rhs, t), t, s.At)
 	l.store(t, ptr, res.v)
@@ -2932,7 +2936,16 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.errorf("%s: the llvm backend does not support calls through values yet", x.At)
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
-	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Recv != nil && fn.Recv.Obj.Name() == "List" && ci.Derefs == 0 {
+	// The handle an inout method on a field goes through: the object
+	// behind it is held for the call, as the C backend holds it, so
+	// the open-coded list operations step aside.
+	var xlField ast.Expr
+	if ci.Recv != nil && ci.Derefs == 0 && fn.Sig != nil && fn.Sig.Recv != nil && fn.Sig.Recv.Mode == ast.Inout {
+		if h, ok := l.g.mutHandleOf(ci.Recv); ok && purePath(h) {
+			xlField = h
+		}
+	}
+	if xlField == nil && fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Recv != nil && fn.Recv.Obj.Name() == "List" && ci.Derefs == 0 {
 		switch fn.Name() {
 		case "sort":
 			if lit, ok := unparen(ci.Args[0]).(*ast.FuncLit); ok && len(ci.Args) == 1 {
@@ -2967,13 +2980,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	if ci.Recv != nil && ci.Derefs > 0 && sig.Recv != nil {
 		recvArg, xlEnd = l.handleRecv(sig.Recv, ci.Recv, x.At.String())
 	}
-	if xlEnd != "" {
-		defer func() {
-			if !l.fn.term {
-				l.emit("call void @%s(ptr %s)", l.xlBridge("end"), xlEnd)
-			}
-		}()
-	}
+	defer func() {
+		if xlEnd != "" && !l.fn.term {
+			l.emit("call void @%s(ptr %s)", l.xlBridge("end"), xlEnd)
+		}
+	}()
 	// Arguments: pointers for inout and aggregates, registers for scalars.
 	var args []string
 	arg := func(p *types.Param, e ast.Expr) string {
@@ -2997,11 +3008,20 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	if sig.Recv != nil && recvArg != "" {
 		args = append(args, recvArg)
-	} else if sig.Recv != nil {
+	} else if sig.Recv != nil && xlField == nil {
 		args = append(args, arg(sig.Recv, ci.Recv))
 	}
 	for i, p := range sig.Params {
 		args = append(args, arg(p, ci.Args[i]))
+	}
+	if xlField != nil {
+		// The arguments are evaluated; now the receiver is located and
+		// the object held until the call returns.
+		recv := "ptr " + l.place(ci.Recv)
+		hv := l.expr(xlField, nil)
+		l.emit("call void @%s(ptr %s)", l.xlBridge("begin"), hv.v)
+		xlEnd = hv.v
+		args = append([]string{recv}, args...)
 	}
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)

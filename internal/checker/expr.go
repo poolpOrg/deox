@@ -770,7 +770,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 				c.errorf(e.At, "& needs a mutable variable, field, or element")
 			}
 		}
-		if x.borrowed && !x.viaRef && x.v != nil && !(x.v.IsParam && x.v.Mode == ast.Inout) {
+		if x.borrowed && !x.viaRef && x.v != nil && !ownedRoot(x.v) {
 			c.errorf(e.At, "cannot borrow %s mutably through a shared borrow", x.v.Name())
 		}
 		if x.v != nil {
@@ -1987,7 +1987,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.errorf(op.pos, "cannot pass a value of type %s in the variadic part of %s: C takes only values with C's representation", op.typ, name)
 		}
 	}
-	c.checkCallConflicts(callee, sig, ops)
+	c.checkCallConflicts(callee, sig, ops, bound)
 	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound, Extra: extra}
 	if callee.recv != nil && callee.method != nil {
 		ci.Kind = CallMethod
@@ -2018,19 +2018,30 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 // checkCallConflicts refuses a mutable borrow that shares a root with
 // another operand of the same call: f(&x, x), or x.grow(x.len()) when grow
 // takes its receiver by inout.
-func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops []*operand) {
+func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops []*operand, bound []ast.Expr) {
 	type use struct {
 		op  *operand
 		mut bool
 	}
 	var uses []use
+	var nested []callUse
 	if callee.recv != nil && sig.Recv != nil && callee.recv.mode == value && callee.recv.v != nil {
 		uses = append(uses, use{callee.recv, sig.Recv.Mode == ast.Inout})
+		if callee.recv.expr != nil {
+			nested = append(nested, callUse{callee.recv.expr, sig.Recv.Mode == ast.Inout, true})
+		}
 	}
-	for _, op := range ops {
+	for i, op := range ops {
 		if op != nil && op.mode == value && op.v != nil && !types.IsTrivial(op.typ) {
 			uses = append(uses, use{op, op.mutRef})
 		}
+		if op == nil || bound[i] == nil {
+			continue
+		}
+		// Every argument is looked into; only one that borrows from a
+		// variable is itself a use of it.
+		borrows := op.mode == value && op.v != nil && (op.mutRef || !types.IsTrivial(op.typ))
+		nested = append(nested, callUse{bound[i], op.mutRef, borrows})
 	}
 	for i, a := range uses {
 		if !a.mut {
@@ -2044,6 +2055,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 			return
 		}
 	}
+	c.checkNestedConflicts(nested)
 }
 
 func containsParam(t types.Type) bool {

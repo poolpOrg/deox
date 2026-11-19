@@ -182,6 +182,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "97 233 128512 33 | 3 \u00e9ba \u00c9 true true\nhi body 2 2 007 2\n3 99 abc true\nbob@example: bob at example\nann@corp: ann at corp\nmail <x> and <x> today | 3 | false\na<1>b<22>\nregex: unterminated [ at offset 0\n",
 		},
 		{
+			file:      "xlfield.aj",
+			wantOut:   "1 3 11 11\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			file:    "assignorder.aj",
+			wantOut: "grown 1001\n6 1001\n0 10 7 0 2\n",
+		},
+		{
 			file:    "orderedmap.aj",
 			wantOut: "10 thirty none true v10 v80\n10 20 25 30 35 50 60 65 70 80 \n25:v25 30:thirty 35:v35 50:v50 60:v60 \nv50 v10 none 8\n20 25 30 35 60 65 70 80 \ntrue true true true\n",
 		},
@@ -862,6 +872,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/arraylit.aj", must: true},
 		{file: "../checker/testdata/ok/arraytypes.aj", must: true},
 		{file: "../checker/testdata/ok/armassign.aj", must: true},
+		{file: "../checker/testdata/ok/assignorder.aj", must: true},
+		{file: "../checker/testdata/ok/xlfield.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
