@@ -141,6 +141,10 @@ func TestPrograms(t *testing.T) {
 				"fresh-noisy-value-60\ndrop fresh-noisy-value-60\n",
 		},
 		{
+			file:    "closuremut.aj",
+			wantOut: "41\n80\n1 2 3 0\n",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1075,6 +1079,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
+		{file: "../checker/testdata/ok/closuremut.aj", must: true},
 		{file: "../checker/testdata/ok/namednum.aj", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.aj", must: true},
 		{file: "../checker/testdata/ok/unitclosure.aj", must: true},

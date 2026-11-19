@@ -3816,9 +3816,20 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			cv.ptr = true
 			continue
 		}
-		cv := g.newLocal(c.v, c.t)
+		// A capture by move lives in the environment, and the body
+		// works on it there: a change the closure makes, a push that
+		// moves a list's storage or an assignment, must be what the
+		// next call finds and what the environment drops. A local
+		// copy would leave the environment with the old bits.
+		cv := g.newLocal(c.v, &types.Ptr{Elem: c.t})
+		if cv.inFrame {
+			g.w("%s = &env->%s;", cv.name, c.name)
+		} else {
+			g.w("%s *%s = &env->%s;", g.cType(c.t), cv.name, c.name)
+		}
+		cv.typ = c.t
 		cv.owned = false
-		g.declLocal(cv, "env->"+c.name)
+		cv.ptr = true
 	}
 	var params []string
 	for i, p := range sig.Params {
