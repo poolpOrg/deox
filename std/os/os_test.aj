@@ -178,6 +178,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
             Permission  => -13
             Cancelled   => -125
             Other(code) => code
+            _           => -1
         }
     }
 }

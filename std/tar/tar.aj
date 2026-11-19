@@ -704,17 +704,17 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
     return Ok(strings.repeat("\0", n))
 }
 
-/// read_some as the io.Reader interface spells it. An io.Error has no
-/// way to say "bad archive", so that comes back as Other(5), the
-/// system's I/O error, and failure() has the reason.
+/// read_some as the io.Reader interface spells it. Data that is not
+/// what the format allows comes back as io.Error.Data with the reason,
+/// which failure() has as well.
 pub fn (r: inout Reader[R]) read(max: size) -> Result[string, io.Error] {
     return match r.read_some(max) {
         Ok(s)  => Ok(s)
         Err(e) => {
             r.why = e.message()
             match e {
-                Io(inner) => Err(inner)
-                _         => Err(io.Error.Other(code: 5))
+                Io(inner) => Err(inner.copy())
+                _         => Err(io.Error.Data(why: e.message()))
             }
         }
     }
@@ -930,15 +930,15 @@ pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
 }
 
 /// write_some as the io.Writer interface spells it; a misuse comes
-/// back as Other(5), and failure() has the reason.
+/// back as io.Error.Data with the reason, which failure() has as well.
 pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
     return match w.write_some(data) {
         Ok(_)  => Ok(())
         Err(e) => {
             w.why = e.message()
             match e {
-                Io(inner) => Err(inner)
-                _         => Err(io.Error.Other(code: 5))
+                Io(inner) => Err(inner.copy())
+                _         => Err(io.Error.Data(why: e.message()))
             }
         }
     }

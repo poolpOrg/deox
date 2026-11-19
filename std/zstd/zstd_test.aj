@@ -269,11 +269,11 @@ fn patched(data: string, at: size, flip: u8) -> string {
     same(outcome(decompress_with(unhex(by_zstd_long), 1 << 20, 1 << 20, no_dict())), "zstd: the frame needs a window of 134217728 bytes, over the limit of 1048576")
     var r = reader_with(Src{ data: unhex(by_zstd_long), pos: 0, step: 5 }, 1 << 20, no_dict())
     same(outcome(read_all(&r)), "zstd: the frame needs a window of 134217728 bytes, over the limit of 1048576")
-    // Through io.Reader the reason is kept for failure().
+    // Through io.Reader the error carries the reason, and failure() has it too.
     var bad = reader(Src{ data: patched(good, good.len() - 1, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
-        Err(Other(5)) => true
-        _             => false
+        Err(Data(why)) => why == "zstd: the checksum does not match"
+        _              => false
     }, "a bad checksum through io.Reader")
     same(bad.failure(), "zstd: the checksum does not match")
     return Ok(())

@@ -166,8 +166,8 @@ fn patched(data: string, at: size, flip: u8) -> string {
     same(outcome(decompress_max(good, text.len() - 1)), f"bzip2: the output passes the limit of {text.len() - 1} bytes")
     var bad = reader(Src{ data: patched(good, 10, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
-        Err(Other(5)) => true
-        _             => false
+        Err(Data(why)) => why == "bzip2: the CRC of the block does not match"
+        _              => false
     }, "a bad CRC through io.Reader")
     same(bad.failure(), "bzip2: the CRC of the block does not match")
     return Ok(())

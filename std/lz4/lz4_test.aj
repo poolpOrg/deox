@@ -267,8 +267,8 @@ fn patched(data: string, at: size, flip: u8) -> string {
     same(outcome(decompress_max(good, 1499)), "lz4: the output passes the limit of 1499 bytes")
     var bad = reader(Src{ data: patched(good, good.len() - 1, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
-        Err(Other(5)) => true
-        _             => false
+        Err(Data(why)) => why == "lz4: the checksum of the content does not match"
+        _              => false
     }, "a bad checksum through io.Reader")
     same(bad.failure(), "lz4: the checksum of the content does not match")
     return Ok(())

@@ -193,8 +193,8 @@ fn patched(data: string, at: size, flip: u8) -> string {
     same(outcome(decompress_with(good, 1 << 20, 1 << 20)), "xz: the file needs a dictionary of 8388608 bytes, over the limit of 1048576")
     var bad = reader(Src{ data: patched(good, sum_at, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
-        Err(Other(5)) => true
-        _             => false
+        Err(Data(why)) => why == "xz: the CRC64 of a block does not match"
+        _              => false
     }, "a bad check through io.Reader")
     same(bad.failure(), "xz: the CRC64 of a block does not match")
     return Ok(())

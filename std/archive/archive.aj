@@ -256,7 +256,7 @@ pub fn finish_file(f: own os.File, written: string, target: string, atomic: bool
     f.close()
     let done = match synced {
         Ok(_)  => os.rename(written, target)
-        Err(e) => Err(e)
+        Err(e) => Err(e.copy())
     }
     if let Err(_) = done { discard os.remove(written) }
     return done

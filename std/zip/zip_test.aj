@@ -448,7 +448,15 @@ fn summary(a: Archive) -> string {
     // Every archive of the tests above, from a file through open and
     // from memory through read: the same members with the same bytes.
     let dir = os.mkdir_temp("", "aljuna-zip-*")?
-    let all = [by_zip.copy(), by_zip_stored.copy(), by_zip_zip64.copy(), by_zip_streamed.copy(), by_zip_encrypted.copy(), by_python.copy(), with_prefix.copy()]
+    let all = [
+        by_zip.copy(),
+        by_zip_stored.copy(),
+        by_zip_zip64.copy(),
+        by_zip_streamed.copy(),
+        by_zip_encrypted.copy(),
+        by_python.copy(),
+        with_prefix.copy(),
+    ]
     for i in 0..all.len() {
         let data = unhex(all[i])
         let path = dir + f"/{i}.zip"
@@ -525,4 +533,17 @@ fn summary(a: Archive) -> string {
     assert(os.stat(dir + "/plain/t/hello.txt")?.mode == after.mode && os.stat(dir + "/plain/t/hello.txt")?.modified == after.modified, "the same mode and time")
     os.remove_all(dir)?
     return Ok(())
+}
+
+@test fn io_writer_carries_the_reason() {
+    // Bytes written through io.Writer with no member begun: the
+    // refusal is an io.Error.Data that says so.
+    var w = writer(Mem{ sb: strbuf() })
+    match w.write("stray") {
+        Err(Data(why)) => {
+            assert(strings.starts_with(why, "zip: "), why)
+            same(why, w.failure())
+        }
+        _              => assert(false, "a misuse through io.Writer is an io.Error.Data")
+    }
 }

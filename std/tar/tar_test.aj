@@ -788,3 +788,23 @@ fn untimed(listing: string) -> string {
     }
     return out.into_string()
 }
+
+@test fn a_truncated_compressed_archive_says_what_ended() -> Result[(), Error] {
+    // A .tar.gz cut in half: the gzip reader's reason comes through
+    // the archive reader, which reads it as an io.Reader.
+    let packed = gzip.compress(sample()?, 6)
+    var r = reader(gzip.reader(Src{ data: packed[..packed.len() / 2].copy(), pos: 0, step: 1 << 30 }))
+    var why = ""
+    loop {
+        match r.next() {
+            Ok(Some(_)) => { }
+            Ok(None)    => break
+            Err(e)      => {
+                why = e.message()
+                break
+            }
+        }
+    }
+    assert(strings.starts_with(why, "tar: gzip: ") && strings.contains(why, "ends early"), why)
+    return Ok(())
+}

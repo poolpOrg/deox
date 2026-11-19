@@ -244,11 +244,11 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
         Err(Truncated) => { }
         _              => assert(false, "an empty source")
     }
-    // Through the io.Reader interface the reason is kept aside.
+    // Through the io.Reader interface the error carries the reason.
     var r = reader(Trickle{ data: file[..n - 8] + "\0\0\0\0" + file[n - 4..], pos: 0, step: 5000 })
     match io.read_all(&r) {
-        Err(Other(code)) => assert(code == 5 && r.failure() == "gzip: the checksum does not match", r.failure())
-        _                => assert(false, "a wrong CRC through io.read_all")
+        Err(Data(why)) => assert(why == "gzip: the checksum does not match" && r.failure() == why, r.failure())
+        _              => assert(false, "a wrong CRC through io.read_all")
     }
 }
 
@@ -302,4 +302,18 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     assert(io.read_all(&back)? == text, "file to file")
     os.remove(path)?
     return Ok(())
+}
+
+@test fn io_reader_carries_the_reason() {
+    // Half a file, read through io.Reader: the error says what ended,
+    // where an errno could only say that something failed.
+    let file = compress(prose(3, 50000), 6)
+    var r = reader(Trickle{ data: file[..file.len() / 2].copy(), pos: 0, step: 4096 })
+    match io.read_all(&r) {
+        Err(Data(why)) => {
+            assert(strings.starts_with(why, "gzip: ") && strings.contains(why, "ends early"), why)
+            assert(why == r.failure(), "failure() has the same words")
+        }
+        _              => assert(false, "a truncated file through io.Reader is an io.Error.Data")
+    }
 }

@@ -2047,10 +2047,24 @@ channel at once, as a select does, and the call fails with
 accepted connection inherits its listener's channel, so `http.serve_ctx`
 and the client's `get_ctx`, `post_ctx` and `send_ctx` end with a
 context. An accept that fails for want of a file descriptor or of
-memory says nothing against the listener. `io.Error` keeps its four
-variants, since every exhaustive match on it would break with a fifth,
-and the raw code under `Other` differs between systems: the method
+memory says nothing against the listener. The raw code under
+`io.Error.Other` differs between systems: the method
 `is_temporary()` asks the runtime, which knows this system's numbers.
+`io.Error` kept its four variants for a long time, since every
+exhaustive match on it would have broken with a fifth, and paid for it:
+a reader that decodes a format had only `Other(5)`, the system's "I/O
+error", to say that a checksum was wrong, and kept the reason aside in
+a `failure()` that nothing above it asked. It now has a fifth,
+`Data(why: string)` (`io.Error.data(why)` builds one from a borrowed
+string), for bytes that are not what was expected of them, and is
+`@nonexhaustive`, so that this was the last time a variant could break
+a match: outside `io` a match on it ends in a wildcard. The `Reader`s
+of `zstd`, `xz`, `bzip2`, `lz4`, `gzip`, `tar` and `zip` return their
+own error's words that way, so a `.tar.zst` cut short fails with
+"tar: zstd: the frame ends early" where it failed with "Input/output
+error". With a string in it an `io.Error` is no longer trivially
+copyable: one that is kept while it is also returned is copied,
+`e.copy()`.
 `accept` passes over a connection its peer gave up before it was
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second

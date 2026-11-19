@@ -12,8 +12,10 @@
 
 import "strings"
 
-/// Errors from the operating system's I/O calls.
-pub enum Error {
+/// Errors from the operating system's I/O calls, and from what reads
+/// and writes through them. A match on it outside this package ends
+/// in a wildcard arm: the set of variants is open.
+@nonexhaustive pub enum Error {
     /// No such file or directory; from net, a host name that does not
     /// resolve.
     NotFound
@@ -25,6 +27,11 @@ pub enum Error {
     /// Any other failure: code is the system's errno, and message() its
     /// text.
     Other(code: int)
+    /// The bytes are not what was expected of them: a stream that ends
+    /// early, a checksum that does not match, a field out of range.
+    /// why says what and where, as a reader that decodes a format
+    /// words it: "zstd: the input ends inside block 3, at byte 1042".
+    Data(why: string)
 }
 
 /// The error as lowercase text for NotFound, Permission and Cancelled,
@@ -35,7 +42,13 @@ pub fn (e: Error) message() -> string {
         Permission  => "permission denied"
         Cancelled   => "cancelled"
         Other(code) => describe(code)
+        Data(why)   => why.copy()
     }
+}
+
+/// An error that carries its reason: Error.Data with a copy of why.
+pub fn Error.data(why: string) -> Error {
+    return Error.Data(why: why.copy())
 }
 
 /// The system's text for an error code, such as "Connection refused".

@@ -778,7 +778,7 @@ fn (c: inout Conn) flush() -> Result[(), Error] {
         match c.conn.write(data) {
             Ok(_)  => { }
             Err(e) => {
-                c.werr = Some(Error.Io(err: e))
+                c.werr = Some(Error.Io(err: e.copy()))
                 return Err(Error.Io(err: e))
             }
         }

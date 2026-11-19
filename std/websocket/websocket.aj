@@ -1032,7 +1032,7 @@ fn handshake_failed(e: http.Error) -> Error {
     return match e {
         Io(err) => match err {
             Cancelled => Error.Cancelled
-            _         => Error.Io(err: err)
+            _         => Error.Io(err: err.copy())
         }
         _       => Error.Handshake(status: 0, what: e.message())
     }
