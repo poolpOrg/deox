@@ -6,10 +6,41 @@
 //   let resp = http.get("http://example.com/")?
 //   if resp.ok() { print(resp.body) }
 //   http.listen_and_serve_fn("127.0.0.1:8080", hello)?
+//
+// Both ends are written for a peer that means harm. What a peer may
+// make the process hold is bounded by Limits: the length of a line,
+// the number of header fields, the size of a body; past one, reading
+// fails with HeadersTooLarge, UriTooLong or BodyTooLarge, and the
+// server answers 431, 414 or 413 and closes. Time is bounded too. A
+// client gives up on a request after its timeout, 30 seconds unless
+// it is set otherwise, with the error Timeout. A server gives a
+// connection header_timeout to send a request's head, counted from
+// the moment it starts to wait for one, body_timeout for the body and
+// write_timeout to take the response, answers 408 where it still can,
+// and closes. The defaults are client() and server(); change the
+// fields of what they return.
+//
+// A message that can be read two ways is refused, not guessed at,
+// since two readings are how a request is smuggled past a proxy: both
+// Content-Length and Transfer-Encoding, more than one Content-Length
+// or one that is not plain digits, a transfer encoding other than
+// chunked alone, a chunk size that is not plain hex, a line that ends
+// without a carriage return, a folded header line, a space before the
+// colon, a control character anywhere in the head, a version other
+// than HTTP/1.0 or 1.1, a request without exactly one Host under 1.1.
+// The server answers 400 to these and 501 to the encoding. Nothing
+// goes out that could be read two ways either: a method, a header
+// name or value, or a target that holds a line break or does not have
+// the right shape is an error before a byte is sent, from the client
+// and from a handler's response alike, and a redirect to another
+// origin does not carry Authorization, Cookie or Proxy-Authorization
+// along.
 import "context"
 import "io"
 import "net"
 import "strings"
+import "sync"
+import "time"
 import "url"
 
 /// Why an exchange failed. A response with an error status, 404 or
@@ -20,25 +51,66 @@ pub enum Error {
     Io(err: io.Error)
     /// The target, or the Location of a redirect, is not a URL.
     Url(err: url.Error)
-    /// The peer sent something that is not HTTP, or the request names no
-    /// host; what says which part.
+    /// The peer sent something that is not HTTP or that can be read two
+    /// ways, the request names no host, or a message to send holds what
+    /// cannot be sent; what says which part.
     Malformed(what: string)
     /// A scheme other than http, https included, or a transfer encoding
     /// other than chunked.
     Unsupported(what: string)
     /// The redirects went on past the client's max_redirects.
     TooManyRedirects
+    /// A status line or a header line is longer than Limits.max_line, or
+    /// there are more header fields than Limits.max_headers; what says
+    /// which. The server answers 431.
+    HeadersTooLarge(what: string)
+    /// The request line is longer than limit bytes, Limits.max_line. The
+    /// server answers 414.
+    UriTooLong(limit: size)
+    /// The body is, or announces itself as, longer than limit bytes,
+    /// Limits.max_body. The server answers 413.
+    BodyTooLarge(limit: size)
+    /// The client's timeout passed before the response was complete.
+    Timeout
 }
 
 /// The error as one line starting with "http: ".
 pub fn (e: Error) message() -> string {
     return match e {
-        Io(err)           => f"http: {err.message()}"
-        Url(err)          => f"http: {err.message()}"
-        Malformed(what)   => f"http: malformed {what}"
-        Unsupported(what) => f"http: unsupported {what}"
-        TooManyRedirects  => "http: too many redirects"
+        Io(err)               => f"http: {err.message()}"
+        Url(err)              => f"http: {err.message()}"
+        Malformed(what)       => f"http: malformed {what}"
+        Unsupported(what)     => f"http: unsupported {what}"
+        TooManyRedirects      => "http: too many redirects"
+        HeadersTooLarge(what) => f"http: {what}"
+        UriTooLong(limit)     => f"http: request line longer than {limit} bytes"
+        BodyTooLarge(limit)   => f"http: body larger than {limit} bytes"
+        Timeout               => "http: timeout"
     }
+}
+
+/// How much of one message a reader accepts from its peer.
+pub struct Limits {
+    /// The longest request line, status line, header line or chunk-size
+    /// line, in bytes without its line ending.
+    pub max_line: size
+    /// The most header fields in a message, and the most trailer fields
+    /// after a chunked body.
+    pub max_headers: size
+    /// The largest body, in bytes, after decoding from chunks.
+    pub max_body: size
+}
+
+/// The limits of server(): lines of 8192 bytes, 100 header fields, and
+/// a body of 1 MiB. A message at its limits is under 2 MiB held.
+pub fn limits() -> Limits {
+    return Limits{ max_line: 8192, max_headers: 100, max_body: 1048576 }
+}
+
+// text cut to what fits an error message.
+fn shown(text: string) -> string {
+    if text.len() <= 60 { return text.copy() }
+    return text[..60].copy() + "..."
 }
 
 // ---------------------------------------------------------------------------
@@ -89,7 +161,9 @@ pub fn (h: Headers) contains(name: string) -> bool {
     return false
 }
 
-/// Appends a field, keeping any under the same name.
+/// Appends a field, keeping any under the same name. Nothing is
+/// checked here: a name or a value that cannot go on the wire is an
+/// error when the message is written.
 pub fn (h: inout Headers) add(name: string, value: string) {
     h.names.push(name.copy())
     h.values.push(value.copy())
@@ -135,6 +209,79 @@ fn (h: Headers) write_to(sb: inout strbuf) {
     }
 }
 
+// Whether s is a token of RFC 9110: what a method and a header name
+// are made of. Not empty, and no space, colon or control character.
+fn is_token(s: string) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let b = s[i]
+        let alnum = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        if !alnum && !strings.contains("!#$%&'*+-.^_`|~", s[i..i + 1]) { return false }
+    }
+    return true
+}
+
+// Whether s can stand in a line of a head: no control character but
+// the tab, so nothing that ends the line.
+fn is_text(s: string) -> bool {
+    for i in 0..s.len() {
+        let b = s[i]
+        if (b < 0x20 && b != '\t') || b == 0x7f { return false }
+    }
+    return true
+}
+
+// Whether s can be a Host: one word with nothing that belongs to
+// another part of a URL. Empty is not a host.
+fn is_host(s: string) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let b = s[i]
+        if b <= 0x20 || b >= 0x7f || strings.contains("/?#@\\\"<>,", s[i..i + 1]) { return false }
+    }
+    return true
+}
+
+// A Content-Length: digits and nothing else, not so many that they
+// could overflow.
+fn parse_length(s: string) -> Option[size] {
+    if s.len() == 0 || s.len() > 18 { return None }
+    var n: size = 0
+    for i in 0..s.len() {
+        if s[i] < '0' || s[i] > '9' { return None }
+        n = n * 10 + size(s[i] - '0')
+    }
+    return Some(n)
+}
+
+// A chunk size: hex digits and nothing else, no sign, prefix or
+// underscore, and not so many that they could overflow.
+fn parse_chunk_size(s: string) -> Option[size] {
+    if s.len() == 0 || s.len() > 15 { return None }
+    var n: size = 0
+    for i in 0..s.len() {
+        let b = s[i]
+        var d: size = 0
+        if b >= '0' && b <= '9' { d = size(b - '0') }
+        else if b >= 'a' && b <= 'f' { d = size(b - 'a') + 10 }
+        else if b >= 'A' && b <= 'F' { d = size(b - 'A') + 10 }
+        else { return None }
+        n = n * 16 + d
+    }
+    return Some(n)
+}
+
+// The headers of a message to send: names that are tokens, values
+// without a line break.
+fn check_headers(h: Headers) -> Result[(), Error] {
+    for i in 0..h.names.len() {
+        let name = h.names.get(i) or ""
+        if !is_token(name) { return Err(Error.Malformed(what: f"header name {shown(name)}")) }
+        if !is_text(h.values.get(i) or "") { return Err(Error.Malformed(what: f"value of header {name}: control character")) }
+    }
+    return Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Messages
 
@@ -147,10 +294,11 @@ pub struct Request {
     /// The target. A client needs it absolute; a server sees the path and
     /// query only, unless the client sent an absolute one.
     pub url: url.Url
-    /// The protocol version on the request line: "HTTP/1.1".
+    /// The protocol version on the request line: "HTTP/1.1" or "HTTP/1.0".
     pub proto: string
     /// The header fields. Sending adds Host, and Content-Length when there
-    /// is a body.
+    /// is a body. One read by the server holds exactly one Host when the
+    /// protocol is HTTP/1.1.
     pub headers: Headers
     /// The body, whole and decoded from chunks; "" for none.
     pub body: string
@@ -238,6 +386,7 @@ pub fn reason(status: int) -> string {
         414 => "URI Too Long"
         415 => "Unsupported Media Type"
         429 => "Too Many Requests"
+        431 => "Request Header Fields Too Large"
         500 => "Internal Server Error"
         501 => "Not Implemented"
         502 => "Bad Gateway"
@@ -250,23 +399,46 @@ pub fn reason(status: int) -> string {
 // ---------------------------------------------------------------------------
 // Reading messages
 
-fn read_line[R: io.Reader](r: inout io.BufReader[R]) -> Result[Option[string], Error] {
-    let line = r.read_line()?
-    return match line {
-        Some(l) => Ok(Some(strings.trim_suffix(l, "\r").copy()))
-        None    => Ok(None)
+// One line of a message head without its CRLF, or None when the input
+// ends before a byte of it. No more than max bytes and the line ending
+// are read; a line that ends in a bare line feed is refused, and so is
+// one that holds a control character other than the tab, a lone
+// carriage return among them.
+fn read_line[R: io.Reader](r: inout io.BufReader[R], max: size, what: string) -> Result[Option[string], Error] {
+    let (text, found) = r.read_until('\n', max + 2)?
+    if !found {
+        if text.len() == 0 { return Ok(None) }
+        if text.len() >= max + 2 { return Err(Error.HeadersTooLarge(what: f"{what} longer than {max} bytes")) }
+        return Err(Error.Malformed(what: f"{what}: unexpected end"))
     }
+    if text.len() == 0 || text[text.len() - 1] != '\r' {
+        return Err(Error.Malformed(what: f"{what}: line ending without a carriage return"))
+    }
+    let line = text[..text.len() - 1].copy()
+    if !is_text(line) { return Err(Error.Malformed(what: f"{what}: control character")) }
+    return Ok(Some(line))
+}
+
+// s without the spaces and tabs around it: the optional white space of
+// a header value, and nothing else.
+fn trim_ows(s: string) -> string {
+    return strings.trim(s, " \t")
 }
 
 /// Header lines up to the empty one.
-fn read_headers[R: io.Reader](r: inout io.BufReader[R]) -> Result[Headers, Error] {
+fn read_headers[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Headers, Error] {
     var h = headers()
     loop {
-        let line = read_line(&r)? or return Err(Error.Malformed(what: "headers: unexpected end"))
+        let line = read_line(&r, lim.max_line, "header line")? or return Err(Error.Malformed(what: "headers: unexpected end"))
         if line.len() == 0 { break }
-        let colon = strings.index(line, ":") or return Err(Error.Malformed(what: f"header line {line}"))
-        if colon == 0 { return Err(Error.Malformed(what: f"header line {line}")) }
-        h.add(line[..colon], strings.trim_space(line[colon + 1..]))
+        if h.len() >= lim.max_headers { return Err(Error.HeadersTooLarge(what: f"more than {lim.max_headers} header fields")) }
+        // A line that starts with white space continues the one before
+        // it for some readers and not for others.
+        if line[0] == ' ' || line[0] == '\t' { return Err(Error.Malformed(what: f"header line {shown(line)}: folded")) }
+        let colon = strings.index(line, ":") or return Err(Error.Malformed(what: f"header line {shown(line)}"))
+        // No space before the colon either: is_token has none.
+        if !is_token(line[..colon]) { return Err(Error.Malformed(what: f"header line {shown(line)}")) }
+        h.add(line[..colon], trim_ows(line[colon + 1..]))
     }
     return Ok(h)
 }
@@ -283,86 +455,180 @@ fn read_exact[R: io.Reader](r: inout io.BufReader[R], n: size) -> Result[string,
     return Ok(sb.into_string())
 }
 
-fn read_chunked[R: io.Reader](r: inout io.BufReader[R]) -> Result[string, Error] {
+fn read_chunked[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[string, Error] {
     var sb = strbuf()
     loop {
-        let line = read_line(&r)? or return Err(Error.Malformed(what: "chunked body ended early"))
+        let line = read_line(&r, lim.max_line, "chunk size")? or return Err(Error.Malformed(what: "chunked body ended early"))
+        // An extension after a semicolon is read and ignored; white
+        // space may stand before the semicolon and nowhere else.
         let size_text = match strings.index(line, ";") {
-            Some(i) => strings.trim_space(line[..i])
-            None    => strings.trim_space(line)
+            Some(i) => strings.trim_right(line[..i], " \t")
+            None    => line.copy()
         }
-        let n = strings.parse_int_base(size_text, 16) or return Err(Error.Malformed(what: f"chunk size {line}"))
-        if n < 0 { return Err(Error.Malformed(what: f"chunk size {line}")) }
+        let n = parse_chunk_size(size_text) or return Err(Error.Malformed(what: f"chunk size {shown(line)}"))
         if n == 0 { break }
-        sb.push(read_exact(&r, size(n))?)
-        let crlf = read_line(&r)? or return Err(Error.Malformed(what: "chunked body ended early"))
-        if crlf.len() != 0 { return Err(Error.Malformed(what: "chunk without its CRLF")) }
+        if n > lim.max_body || sb.len() + n > lim.max_body { return Err(Error.BodyTooLarge(limit: lim.max_body)) }
+        sb.push(read_exact(&r, n)?)
+        // Exactly the two bytes that end a chunk: one more byte of
+        // data than the size said is not looked for further on.
+        var end = ""
+        while end.len() < 2 {
+            let piece = r.read(2 - end.len())?
+            if piece.len() == 0 { return Err(Error.Malformed(what: "chunked body ended early")) }
+            end = end + piece
+        }
+        if end != "\r\n" { return Err(Error.Malformed(what: "chunk without its CRLF")) }
     }
-    // Trailers, up to the empty line.
-    loop {
-        let line = read_line(&r)? or break
-        if line.len() == 0 { break }
+    // Trailers, up to the empty line that ends the message: read under
+    // the limits of headers, checked as headers are, and dropped.
+    discard match read_headers(&r, lim) {
+        Ok(trailers) => trailers
+        Err(e)       => return Err(match e {
+            Malformed(what) => if what == "headers: unexpected end" { Error.Malformed(what: "chunked body ended early") } else { Error.Malformed(what: what.copy()) }
+            _               => e
+        })
     }
     return Ok(sb.into_string())
 }
 
-/// The body the headers announce: chunked, Content-Length, or, when
-/// until_close, the rest of the stream.
-fn read_body[R: io.Reader](r: inout io.BufReader[R], h: Headers, until_close: bool) -> Result[string, Error] {
-    match h.get("Transfer-Encoding") {
-        Some(te) => {
-            if same(strings.trim_space(te), "chunked") { return read_chunked(&r) }
-            return Err(Error.Unsupported(what: f"transfer encoding {te}"))
-        }
-        None => { }
+// The rest of the stream, as far as the limit allows.
+fn read_to_close[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[string, Error] {
+    var sb = strbuf()
+    loop {
+        let chunk = r.read(65536)?
+        if chunk.len() == 0 { break }
+        if sb.len() + chunk.len() > lim.max_body { return Err(Error.BodyTooLarge(limit: lim.max_body)) }
+        sb.push(chunk)
     }
-    match h.get("Content-Length") {
-        Some(cl) => {
-            let n = strings.parse_int(strings.trim_space(cl)) or return Err(Error.Malformed(what: f"content length {cl}"))
-            if n < 0 { return Err(Error.Malformed(what: f"content length {cl}")) }
-            return read_exact(&r, size(n))
-        }
-        None => { }
-    }
-    if until_close {
-        return Ok(r.read_all()?)
-    }
-    return Ok("")
+    return Ok(sb.into_string())
 }
 
-/// Reads one request; None when the peer closed before sending one.
-pub fn read_request[R: io.Reader](r: inout io.BufReader[R]) -> Result[Option[Request], Error] {
-    var first = ""
-    loop {
-        let line = read_line(&r)? or return Ok(None)
-        if line.len() > 0 { first = line; break }
+// How the headers say the body is delimited.
+enum Framing {
+    Empty
+    Length(n: size)
+    Chunked
+    ToClose
+}
+
+// The one way to read the body that the headers allow, or an error
+// when they allow two. to_close is what the absence of both headers
+// means: the rest of the stream for a response, no body for a request.
+fn framing(h: Headers, lim: Limits, to_close: bool) -> Result[Framing, Error] {
+    let encodings = h.get_all("Transfer-Encoding")
+    let lengths = h.get_all("Content-Length")
+    if encodings.len() > 0 {
+        if lengths.len() > 0 { return Err(Error.Malformed(what: "message with both Content-Length and Transfer-Encoding")) }
+        let te = encodings.get(0) or ""
+        if encodings.len() != 1 || !same(te, "chunked") { return Err(Error.Unsupported(what: f"transfer encoding {shown(te)}")) }
+        return Ok(Framing.Chunked)
     }
-    let words = strings.split_n(first, " ", 3)
-    if words.len() != 3 { return Err(Error.Malformed(what: f"request line {first}")) }
+    if lengths.len() > 1 { return Err(Error.Malformed(what: "message with more than one Content-Length")) }
+    if lengths.len() == 1 {
+        let cl = lengths.get(0) or ""
+        let n = parse_length(cl) or return Err(Error.Malformed(what: f"content length {shown(cl)}"))
+        if n > lim.max_body { return Err(Error.BodyTooLarge(limit: lim.max_body)) }
+        return Ok(Framing.Length(n: n))
+    }
+    return Ok(if to_close { Framing.ToClose } else { Framing.Empty })
+}
+
+fn read_framed[R: io.Reader](r: inout io.BufReader[R], f: Framing, lim: Limits) -> Result[string, Error] {
+    return match f {
+        Empty     => Ok("")
+        Length(n) => read_exact(&r, n)
+        Chunked   => read_chunked(&r, lim)
+        ToClose   => read_to_close(&r, lim)
+    }
+}
+
+// The request line: the first line that is not empty, of the two a
+// client may put in front of it. None when the peer closed instead.
+fn read_request_line[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Option[string], Error] {
+    for _ in 0..3 {
+        let got = read_line(&r, lim.max_line, "request line")
+        match own got {
+            Ok(line) => {
+                let text = line or return Ok(None)
+                if text.len() > 0 { return Ok(Some(text)) }
+            }
+            Err(e)   => return Err(match e {
+                HeadersTooLarge(_) => Error.UriTooLong(limit: lim.max_line)
+                _                  => e
+            })
+        }
+    }
+    return Err(Error.Malformed(what: "request line: empty lines only"))
+}
+
+// A request up to the end of its headers, its body still unread, and
+// how the body is to be read.
+fn read_request_head[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Option[(Request, Framing)], Error] {
+    let first = read_request_line(&r, lim)? or return Ok(None)
+    // Three words with one space between: a tab is not a space, and a
+    // second space is a fourth word.
+    let words = strings.split(first, " ")
+    if words.len() != 3 || strings.contains(first, "\t") { return Err(Error.Malformed(what: f"request line {shown(first)}")) }
     let method = (words.get(0) or "").copy()
     let target = words.get(1) or ""
     let proto = (words.get(2) or "").copy()
-    if !strings.starts_with(proto, "HTTP/1.") { return Err(Error.Malformed(what: f"protocol {proto}")) }
+    if !is_token(method) { return Err(Error.Malformed(what: f"request line {shown(first)}")) }
+    if proto != "HTTP/1.1" && proto != "HTTP/1.0" { return Err(Error.Malformed(what: f"protocol {shown(proto)}")) }
     let u = url.parse(target)?
-    let h = read_headers(&r)?
-    let body = read_body(&r, h, false)?
-    return Ok(Some(Request{ method: method, url: u, proto: proto, headers: h, body: body }))
+    // A path, an absolute http URL, or the asterisk of OPTIONS.
+    if !strings.starts_with(target, "/") && target != "*" {
+        if (u.scheme != "http" && u.scheme != "https") || u.host.len() == 0 { return Err(Error.Malformed(what: f"request target {shown(target)}")) }
+    }
+    let h = read_headers(&r, lim)?
+    // Which host is asked for must not depend on which Host is read.
+    let hosts = h.get_all("Host")
+    if hosts.len() > 1 { return Err(Error.Malformed(what: "request with more than one Host")) }
+    if proto == "HTTP/1.1" && hosts.len() == 0 { return Err(Error.Malformed(what: "request without a Host")) }
+    let host = hosts.get(0) or ""
+    if host.len() > 0 && !is_host(host) { return Err(Error.Malformed(what: f"Host {shown(host)}")) }
+    // Chunks came with 1.1: a 1.0 peer that names them is not one.
+    if proto == "HTTP/1.0" && h.contains("Transfer-Encoding") { return Err(Error.Malformed(what: "Transfer-Encoding in an HTTP/1.0 request")) }
+    let f = framing(h, lim, false)?
+    return Ok(Some((Request{ method: method, url: u, proto: proto, headers: h, body: "" }, f)))
 }
 
-/// Reads one response; for a HEAD request, or a status without a body,
-/// the body is empty whatever the headers say.
+/// Reads one request under limits(); None when the peer closed before
+/// sending one. What can be read two ways is an error (see the
+/// package overview).
+pub fn read_request[R: io.Reader](r: inout io.BufReader[R]) -> Result[Option[Request], Error] {
+    return read_request_with(&r, limits())
+}
+
+/// read_request under limits of the caller's.
+pub fn read_request_with[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Option[Request], Error] {
+    let (head, f) = read_request_head(&r, lim)? or return Ok(None)
+    var req = head
+    req.body = read_framed(&r, f, lim)?
+    return Ok(Some(req))
+}
+
+/// Reads one response under the limits of client(); for a HEAD
+/// request, or a status without a body, the body is empty whatever the
+/// headers say.
 pub fn read_response[R: io.Reader](r: inout io.BufReader[R], head: bool) -> Result[Response, Error] {
-    let first = read_line(&r)? or return Err(Error.Malformed(what: "response: no status line"))
+    return read_response_with(&r, head, client().limits)
+}
+
+/// read_response under limits of the caller's.
+pub fn read_response_with[R: io.Reader](r: inout io.BufReader[R], head: bool, lim: Limits) -> Result[Response, Error] {
+    let first = read_line(&r, lim.max_line, "status line")? or return Err(Error.Malformed(what: "response: no status line"))
     let words = strings.split_n(first, " ", 3)
-    if words.len() < 2 || !strings.starts_with(words.get(0) or "", "HTTP/1.") {
-        return Err(Error.Malformed(what: f"status line {first}"))
+    let proto = words.get(0) or ""
+    let code = words.get(1) or ""
+    if words.len() < 2 || (proto != "HTTP/1.1" && proto != "HTTP/1.0") || code.len() != 3 {
+        return Err(Error.Malformed(what: f"status line {shown(first)}"))
     }
-    let status = strings.parse_int(words.get(1) or "") or return Err(Error.Malformed(what: f"status line {first}"))
+    let status = int(parse_length(code) or return Err(Error.Malformed(what: f"status line {shown(first)}")))
     let phrase = (words.get(2) or "").copy()
-    let h = read_headers(&r)?
+    let h = read_headers(&r, lim)?
     var body = ""
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
-        body = read_body(&r, h, true)?
+        body = read_framed(&r, framing(h, lim, true)?, lim)?
     }
     return Ok(Response{ status: status, reason: phrase, headers: h, body: body })
 }
@@ -375,7 +641,9 @@ fn needs_body(method: string) -> bool {
 }
 
 /// The request on the wire: the request line, Host first, the headers,
-/// Content-Length when there is a body, and the body.
+/// Content-Length when there is a body, and the body. It writes what
+/// it is given: check_request says whether that is fit to send, and
+/// write_request asks it first.
 pub fn format_request(req: Request) -> string {
     var sb = strbuf()
     sb.push(req.method)
@@ -399,15 +667,40 @@ pub fn format_request(req: Request) -> string {
     return sb.into_string()
 }
 
-/// Writes format_request(req).
+/// Whether a request can be sent as one request and nothing else: a
+/// method and header names that are tokens, no control character in a
+/// value, a host that is one word, a target without a space, no
+/// Transfer-Encoding (a body goes out with its length), and no
+/// Content-Length other than the length of the body.
+pub fn check_request(req: Request) -> Result[(), Error] {
+    if !is_token(req.method) { return Err(Error.Malformed(what: f"method {shown(req.method)}")) }
+    check_headers(req.headers)?
+    if req.headers.contains("Transfer-Encoding") { return Err(Error.Unsupported(what: "Transfer-Encoding on a request to send")) }
+    let lengths = req.headers.get_all("Content-Length")
+    if lengths.len() > 1 || (lengths.len() == 1 && (parse_length(lengths.get(0) or "") or req.body.len() + 1) != req.body.len()) {
+        return Err(Error.Malformed(what: "Content-Length that is not the length of the body"))
+    }
+    let hosts = req.headers.get_all("Host")
+    if hosts.len() > 1 || (hosts.len() == 1 && !is_host(hosts.get(0) or "")) { return Err(Error.Malformed(what: "Host header")) }
+    if hosts.len() == 0 && !is_host(req.url.host) { return Err(Error.Malformed(what: "request without a host")) }
+    let target = req.url.request_uri()
+    for i in 0..target.len() {
+        if target[i] <= 0x20 || target[i] == 0x7f { return Err(Error.Malformed(what: "request target: space or control character")) }
+    }
+    return Ok(())
+}
+
+/// Writes format_request(req), once check_request has passed it.
 pub fn write_request[W: io.Writer](w: inout W, req: Request) -> Result[(), Error] {
+    check_request(req)?
     w.write(format_request(req))?
     return Ok(())
 }
 
 /// The response on the wire, with Content-Length always and a
 /// text/plain Content-Type when there is a body and no type; head
-/// leaves the body out, as a HEAD request wants.
+/// leaves the body out, as a HEAD request wants. It writes what it is
+/// given: check_response says whether that is fit to send.
 pub fn format_response(resp: Response, head: bool) -> string {
     var sb = strbuf()
     sb.push(f"HTTP/1.1 {resp.status} {resp.reason}\r\n")
@@ -423,8 +716,27 @@ pub fn format_response(resp: Response, head: bool) -> string {
     return sb.into_string()
 }
 
-/// Writes format_response(resp, head).
+/// Whether a response can be sent as one response and nothing else: a
+/// status of three digits, no control character in the reason or in a
+/// header, names that are tokens, no Transfer-Encoding, and a
+/// Content-Length, if the handler set one, that is a number.
+pub fn check_response(resp: Response) -> Result[(), Error] {
+    if resp.status < 100 || resp.status > 999 { return Err(Error.Malformed(what: f"status {resp.status}")) }
+    if !is_text(resp.reason) { return Err(Error.Malformed(what: "reason phrase: control character")) }
+    check_headers(resp.headers)?
+    if resp.headers.contains("Transfer-Encoding") { return Err(Error.Unsupported(what: "Transfer-Encoding on a response to send")) }
+    let lengths = resp.headers.get_all("Content-Length")
+    if lengths.len() > 1 { return Err(Error.Malformed(what: "more than one Content-Length")) }
+    if lengths.len() == 1 {
+        discard parse_length(lengths.get(0) or "") or return Err(Error.Malformed(what: "Content-Length that is not a number"))
+    }
+    return Ok(())
+}
+
+/// Writes format_response(resp, head), once check_response has passed
+/// it.
 pub fn write_response[W: io.Writer](w: inout W, resp: Response, head: bool) -> Result[(), Error] {
+    check_response(resp)?
     w.write(format_response(resp, head))?
     return Ok(())
 }
@@ -432,29 +744,48 @@ pub fn write_response[W: io.Writer](w: inout W, resp: Response, head: bool) -> R
 // ---------------------------------------------------------------------------
 // Client
 
-/// A client: how many redirects it follows and what it calls itself.
+/// A client: how many redirects it follows, what it calls itself, how
+/// long it waits and how much it reads.
 pub struct Client {
     /// How many redirects one request may follow; one more fails with
     /// TooManyRedirects, so 0 refuses them all.
     pub max_redirects: int
     /// The User-Agent sent when the request sets none; "" sends none.
     pub user_agent: string
+    /// How long one call may take from its first connection to the end of
+    /// its last response, redirects included; then it fails with Timeout.
+    /// Zero or less is no timeout: the call ends only with the stop
+    /// channel or the context it was given, if any.
+    pub timeout: time.Duration
+    /// How much of a response is read: past these the call fails with
+    /// HeadersTooLarge or BodyTooLarge.
+    pub limits: Limits
 }
 
-/// A client that follows up to 10 redirects and calls itself
-/// "aljuna-http/0.1".
+/// A client that follows up to 10 redirects, calls itself
+/// "aljuna-http/0.1", gives up after 30 seconds, and reads responses
+/// with lines of 8192 bytes, 100 header fields and a body of 64 MiB.
 pub fn client() -> Client {
-    return Client{ max_redirects: 10, user_agent: "aljuna-http/0.1" }
+    return Client{ max_redirects: 10, user_agent: "aljuna-http/0.1", timeout: 30 * time.second, limits: Limits{ max_line: 8192, max_headers: 100, max_body: 67108864 } }
 }
 
-/// Whether an error is the stop channel's doing.
+/// Whether an error is the stop channel's doing: the channel or the
+/// context given to the call, not the client's own timeout.
 pub fn is_cancelled(e: Error) -> bool {
     return match e {
         Io(err) => match err {
             Cancelled => true
             _         => false
         }
-        _ => false
+        _       => false
+    }
+}
+
+/// Whether an error is the client's timeout.
+pub fn is_timeout(e: Error) -> bool {
+    return match e {
+        Timeout => true
+        _       => false
     }
 }
 
@@ -463,28 +794,24 @@ pub fn is_cancelled(e: Error) -> bool {
 fn (c: Client) exchange(req: Request, stop: chan ()) -> Result[Response, Error] {
     if req.url.scheme != "http" { return Err(Error.Unsupported(what: f"scheme {req.url.scheme}")) }
     if req.url.host.len() == 0 { return Err(Error.Malformed(what: "request without a host")) }
-    var conn = net.dial_until(req.url.host_port(), stop)?
     var out = Request{ method: req.method.copy(), url: req.url.copy(), proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
     if !out.headers.contains("User-Agent") && c.user_agent.len() > 0 { out.headers.add("User-Agent", c.user_agent) }
     if !out.headers.contains("Connection") { out.headers.add("Connection", "close") }
+    // Before the connection: a request that cannot be sent reaches nobody.
+    check_request(out)?
+    var conn = net.dial_until(req.url.host_port(), stop)?
     write_request(&conn, out)?
     var r = io.buffered(conn)
-    return read_response(&r, req.method == "HEAD")
+    return read_response_with(&r, req.method == "HEAD", c.limits)
 }
 
-/// Sends the request and follows redirects: 301, 302 and 303 turn a
-/// POST into a GET without its body; 307 and 308 repeat it as it was.
-pub fn (c: Client) send(req: own Request) -> Result[Response, Error] {
-    return c.send_until(req, chan ()(1))
+// Whether two URLs name the same origin: scheme, host and port.
+fn same_origin(a: url.Url, b: url.Url) -> bool {
+    return a.scheme == b.scheme && same(a.host, b.host) && a.effective_port() == b.effective_port()
 }
 
-/// send, given up with Cancelled once ctx is done.
-pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -> Result[Response, Error] {
-    return c.send_until(req, ctx.done())
-}
-
-/// send, given up with Cancelled once stop receives or closes.
-pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Result[Response, Error] {
+// The exchanges of one call: the request, then each redirect.
+fn (c: Client) follow(req: own Request, stop: chan ()) -> Result[Response, Error] {
     var current = req
     var hops = 0
     loop {
@@ -501,13 +828,77 @@ pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Result[Res
             current.headers.remove("Content-Length")
             current.headers.remove("Content-Type")
         }
+        // What was meant for one origin is not handed to another on a
+        // server's say-so.
+        if !same_origin(current.url, next) {
+            current.headers.remove("Authorization")
+            current.headers.remove("Proxy-Authorization")
+            current.headers.remove("Cookie")
+            current.headers.remove("Host")
+        }
         current.url = next
     }
 }
 
+// Ends ctx when stop receives or closes, and itself when ctx is done.
+fn relay(stop: own chan (), ctx: own context.Context) {
+    select {
+        case <-stop:
+            ctx.cancel()
+        case <-ctx.done():
+            { }
+    }
+}
+
+// Ends ctx at the monotonic time at, marking late; it sleeps in short
+// pieces so that it is gone soon after the call it guards.
+fn expire(ctx: own context.Context, late: own sync.AtomicInt, at: int) {
+    loop {
+        if ctx.is_done() { return }
+        let left = at - time.now()
+        if left <= 0 {
+            late.store(1)
+            ctx.cancel()
+            return
+        }
+        time.sleep(time.nanoseconds(if left < 50000000 { left } else { 50000000 }))
+    }
+}
+
+/// Sends the request and follows redirects: 301, 302 and 303 turn a
+/// POST into a GET without its body; 307 and 308 repeat it as it was.
+/// A redirect to another scheme, host or port goes without the
+/// request's Authorization, Proxy-Authorization, Cookie and Host. The
+/// whole call ends with Timeout once the client's timeout has passed.
+pub fn (c: Client) send(req: own Request) -> Result[Response, Error] {
+    return c.send_until(req, chan ()(1))
+}
+
+/// send, given up with Cancelled once ctx is done.
+pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -> Result[Response, Error] {
+    return c.send_until(req, ctx.done())
+}
+
+/// send, given up with Cancelled once stop receives or closes.
+pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Result[Response, Error] {
+    if c.timeout <= time.Duration(0) { return c.follow(req, stop) }
+    // One channel for the connections to watch, ended by the caller's
+    // or by the clock.
+    let ctx = context.with_cancel(context.background())
+    let late = sync.atomic(0)
+    spawn relay(stop, ctx.copy())
+    spawn expire(ctx.copy(), late.copy(), time.now() + c.timeout.nanos())
+    let out = c.follow(req, ctx.done())
+    ctx.cancel()
+    return match own out {
+        Ok(resp) => Ok(resp)
+        Err(e)   => if late.load() == 1 && is_cancelled(e) { Err(Error.Timeout) } else { Err(e) }
+    }
+}
+
 /// Sends a GET for an absolute http:// URL and follows redirects.
-/// Every call opens a connection and closes it after the response.
-/// There is no timeout: for one, get_ctx.
+/// Every call opens a connection and closes it after the response, and
+/// fails with Timeout after the client's timeout.
 pub fn (c: Client) get(target: string) -> Result[Response, Error] {
     return c.send(request("GET", target, "")?)
 }
@@ -564,6 +955,30 @@ pub interface Handler {
     fn handle(req: Request) -> Response
 }
 
+/// How a server reads and how long it waits: the settings of serve.
+pub struct Server {
+    /// How much of a request is read; past these the server answers 431,
+    /// 414 or 413 and closes the connection.
+    pub limits: Limits
+    /// How long a connection has to send the request line and the headers,
+    /// from the moment the server starts to wait for a request: the time
+    /// an idle connection is kept, and the time a slow one is given. Past
+    /// it the server answers 408 and closes. Zero or less is no limit.
+    pub header_timeout: time.Duration
+    /// How long the body may take to arrive once the headers have.
+    pub body_timeout: time.Duration
+    /// How long the peer may take to accept the response.
+    pub write_timeout: time.Duration
+}
+
+/// The settings serve uses: limits(), 10 seconds for a request's head,
+/// 60 for its body and 60 for the peer to take the response. A timeout
+/// is noticed within an eighth of the shortest one, a quarter of a
+/// second at most.
+pub fn server() -> Server {
+    return Server{ limits: limits(), header_timeout: 10 * time.second, body_timeout: 60 * time.second, write_timeout: 60 * time.second }
+}
+
 /// Whether the peer wants the connection closed after this exchange.
 fn wants_close(req: Request) -> bool {
     match req.headers.get("Connection") {
@@ -571,41 +986,242 @@ fn wants_close(req: Request) -> bool {
             if same(strings.trim_space(v), "close") { return true }
             if same(strings.trim_space(v), "keep-alive") { return false }
         }
-        None => { }
+        None    => { }
     }
     return req.proto == "HTTP/1.0"
 }
 
-fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H) {
-    var r = io.buffered(conn)
+// One connection's deadline, and the channel its reads and writes
+// watch. state is 0 when no deadline is set, the monotonic time of the
+// deadline when one is, and below zero once the connection is over:
+// -1 it ended by itself, -2 its deadline passed, -3 the server stopped.
+// The channel is closed in the last two cases, by whoever moved state
+// there, so it is closed once.
+struct Watch {
+    state: sync.AtomicInt
+    kick: chan ()
+}
+
+fn watch() -> Watch {
+    return Watch{ state: sync.atomic(0), kick: chan ()(1) }
+}
+
+// Sets the deadline d from now; false when the connection is over.
+fn (w: Watch) arm(d: time.Duration) -> bool {
+    if d <= time.Duration(0) { return w.state.load() >= 0 }
+    return w.state.compare_swap(0, time.now() + d.nanos())
+}
+
+// Clears the deadline; false when it passed first, or the server
+// stopped.
+fn (w: Watch) disarm() -> bool {
     loop {
-        let got = match read_request(&r) {
-            Ok(got) => got
-            Err(e)  => {
-                // A stopped connection ends quietly; a bad request is told.
-                if is_cancelled(e) { break }
-                var bad = response(400, "bad request\n")
-                bad.headers.set("Connection", "close")
-                discard r.source().write(format_response(bad, false))
+        let v = w.state.load()
+        if v < 0 { return false }
+        if w.state.compare_swap(v, 0) { return true }
+    }
+}
+
+// Ends the connection for reason, a state below zero, unless it is
+// over already; kick is closed for -2 and -3.
+fn (w: Watch) end(reason: int) {
+    loop {
+        let v = w.state.load()
+        if v < 0 { return }
+        if w.state.compare_swap(v, reason) {
+            if reason != -1 { close(w.kick) }
+            return
+        }
+    }
+}
+
+// Ends the connections whose deadline has passed, forgets those that
+// are over, and returns the channel of the next tick.
+fn sweep(watches: inout List[Watch], tick: time.Duration) -> chan () {
+    let now = time.now()
+    var live = List[Watch]()
+    for w in watches {
+        let v = w.state.load()
+        if v > 0 && v <= now && w.state.compare_swap(v, -2) { close(w.kick) }
+        if w.state.load() >= 0 { live.push(w.copy()) }
+    }
+    watches = live
+    return time.after(tick)
+}
+
+// The one task that keeps the deadlines of a server's connections: it
+// learns of each connection from incoming, sweeps them every tick, and
+// ends them all when shutdown closes.
+fn reap(incoming: own chan Watch, shutdown: own chan (), tick: time.Duration) {
+    var watches = List[Watch]()
+    // Without a timeout there is nothing to tick for.
+    var timer = if tick > time.Duration(0) { time.after(tick) } else { chan ()() }
+    loop {
+        select {
+            case w := <-incoming:
+                watches.push(w or break)
+            case <-shutdown:
                 break
+            case <-timer:
+                timer = sweep(&watches, tick)
+        }
+    }
+    // The connections accepted last may still be on their way here;
+    // nothing is sent once shutdown has closed.
+    loop {
+        select {
+            case w := <-incoming:
+                watches.push(w or break)
+            default:
+                break
+        }
+    }
+    for w in watches { w.end(-3) }
+}
+
+// The status that answers a request that could not be read, or 0 when
+// there is nobody to answer: the peer left, or the server is stopping.
+fn refusal(e: Error, w: Watch) -> int {
+    return match e {
+        Io(_)              => if w.state.load() == -2 { 408 } else { 0 }
+        Url(_)             => 400
+        Malformed(_)       => 400
+        Unsupported(_)     => 501
+        HeadersTooLarge(_) => 431
+        UriTooLong(_)      => 414
+        BodyTooLarge(_)    => 413
+        Timeout            => 408
+        TooManyRedirects   => 500
+    }
+}
+
+// Answers with a bare status and asks for the close that follows.
+fn refuse(conn: net.Conn, status: int) {
+    if status == 0 { return }
+    var bad = response(status, strings.to_lower(reason(status)) + "\n")
+    bad.headers.set("Connection", "close")
+    discard conn.write(format_response(bad, false))
+}
+
+// One request and its response; false when the connection is to be
+// closed afterwards.
+fn serve_one[H: Handler](r: inout io.BufReader[net.Conn], h: H, cfg: Server, w: Watch) -> bool {
+    // The head, within its time: this is also how long an idle
+    // connection is kept.
+    if !w.arm(cfg.header_timeout) { return false }
+    let head = read_request_head(&r, cfg.limits)
+    let in_time = w.disarm()
+    let (first, f) = match own head {
+        Ok(got) => got or return false
+        Err(e)  => {
+            refuse(r.source(), refusal(e, w))
+            return false
+        }
+    }
+    if !in_time {
+        refuse(r.source(), if w.state.load() == -2 { 408 } else { 0 })
+        return false
+    }
+    // The body, within its own.
+    if !w.arm(cfg.body_timeout) { return false }
+    let body = read_framed(&r, f, cfg.limits)
+    let body_in_time = w.disarm()
+    var req = first
+    match own body {
+        Ok(text) => req.body = text
+        Err(e)   => {
+            refuse(r.source(), refusal(e, w))
+            return false
+        }
+    }
+    if !body_in_time {
+        refuse(r.source(), if w.state.load() == -2 { 408 } else { 0 })
+        return false
+    }
+    var close = wants_close(req)
+    let head_only = req.method == "HEAD"
+    var resp = h.handle(req)
+    // A handler that put a line break in a header, perhaps from the
+    // request, does not get to write two responses.
+    match check_response(resp) {
+        Ok(_)  => { }
+        Err(_) => {
+            resp = response(500, "internal server error\n")
+            close = true
+        }
+    }
+    if close { resp.headers.set("Connection", "close") }
+    if !w.arm(cfg.write_timeout) { return false }
+    let sent = r.source().write(format_response(resp, head_only))
+    if !w.disarm() { return false }
+    return match sent {
+        Ok(_)  => !close
+        Err(_) => false
+    }
+}
+
+fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H, cfg: own Server, w: own Watch) {
+    var c = conn
+    // The connection waits on its own channel: the server's keeper of
+    // deadlines closes it when a deadline passes or the server stops.
+    c.set_stop(w.kick.copy())
+    var r = io.buffered(c)
+    while serve_one(&r, h, cfg, w) { }
+    w.end(-1)
+}
+
+// How often deadlines are looked at: an eighth of the shortest
+// timeout, between 5 ms and 250 ms; 0 when there is none to keep.
+fn (s: Server) tick() -> time.Duration {
+    var least = time.Duration(0)
+    for d in [s.header_timeout, s.body_timeout, s.write_timeout] {
+        if d > time.Duration(0) && (least == time.Duration(0) || d < least) { least = d }
+    }
+    if least == time.Duration(0) { return least }
+    var t = time.nanoseconds(least.nanos() / 8)
+    if t < 5 * time.millisecond { t = 5 * time.millisecond }
+    if t > 250 * time.millisecond { t = 250 * time.millisecond }
+    return t
+}
+
+/// Accepts connections until accept fails; each one is a task that
+/// serves requests with a copy of the handler, under these limits and
+/// timeouts. When accept fails, as it does once the listener's stop
+/// channel fires, every connection's next wait ends too.
+pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), Error] {
+    let incoming = chan Watch(64)
+    let shutdown = chan ()(1)
+    spawn reap(incoming.copy(), shutdown.copy(), s.tick())
+    loop {
+        let conn = match l.accept() {
+            Ok(c)  => c
+            Err(e) => {
+                close(shutdown)
+                return Err(Error.Io(err: e))
             }
         }
-        let req = got or break
-        let close = wants_close(req)
-        var resp = h.handle(req)
-        if close { resp.headers.set("Connection", "close") }
-        r.source().write(format_response(resp, req.method == "HEAD")) or break
-        if close { break }
+        let w = watch()
+        incoming <- w.copy()
+        spawn connection(conn, h.copy(), s.copy(), w)
+    }
+}
+
+/// serve until ctx is done: accept stops, the listener closes, and
+/// every connection's next wait ends. Returns Ok then.
+pub fn (s: Server) serve_ctx[H: Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -> Result[(), Error] {
+    var stopping = l
+    stopping.set_stop(ctx.done())
+    return match s.serve(stopping, h) {
+        Ok(_)  => Ok(())
+        Err(e) => if is_cancelled(e) { Ok(()) } else { Err(e) }
     }
 }
 
 /// Accepts connections until accept fails; each one is a task that
-/// serves requests with a copy of the handler.
+/// serves requests with a copy of the handler, with the limits and
+/// timeouts of server().
 pub fn serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), Error] {
-    loop {
-        let conn = l.accept()?
-        spawn connection(conn, h.copy())
-    }
+    return server().serve(l, h)
 }
 
 /// Listens on "host:port" and serves.
@@ -617,12 +1233,7 @@ pub fn listen_and_serve[H: Handler + shareable + copyable](addr: string, h: own 
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
 pub fn serve_ctx[H: Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -> Result[(), Error] {
-    var stopping = l
-    stopping.set_stop(ctx.done())
-    return match serve(stopping, h) {
-        Ok(_)  => Ok(())
-        Err(e) => if is_cancelled(e) { Ok(()) } else { Err(e) }
-    }
+    return server().serve_ctx(l, h, ctx)
 }
 
 /// A Handler over a function value: a named function, or a closure

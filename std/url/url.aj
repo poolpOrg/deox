@@ -19,8 +19,8 @@ pub enum Error {
     /// closed by a bracket.
     BadPort(port: string)
     /// The host holds a colon outside brackets, as an IPv6 address
-    /// written bare does, or the brackets hold something that is not
-    /// an IPv6 address.
+    /// written bare does, the brackets hold something that is not an
+    /// IPv6 address, or the host holds a space or a control character.
     BadHost(host: string)
     /// A `%` at byte offset at is not followed by two hex digits.
     BadEscape(at: size)
@@ -131,6 +131,11 @@ pub fn parse(s: string) -> Result[Url, Error] {
             // An IPv6 address without brackets: no telling its port from
             // its last group.
             if strings.contains(host, ":") || strings.contains(host, "]") { return Err(Error.BadHost(host)) }
+            // A host is what a client connects to and names in a header:
+            // nothing in it may end a line or a word there.
+            for i in 0..host.len() {
+                if host[i] <= 0x20 || host[i] == 0x7f { return Err(Error.BadHost(host)) }
+            }
         }
     }
     let path = unescape(rest)?
@@ -165,7 +170,9 @@ fn parse_port(s: string) -> Result[int, Error] {
     return Ok(n)
 }
 
-/// The URL written out again, with the path escaped.
+/// The URL written out again, with the path escaped, and in the query
+/// and the fragment what could not stand in a URL: spaces, control
+/// characters and bytes past ASCII.
 pub fn (u: Url) to_string() -> string {
     var sb = strbuf()
     if u.scheme.len() > 0 {
@@ -184,11 +191,35 @@ pub fn (u: Url) to_string() -> string {
     sb.push(escape_path(u.path))
     if u.query.len() > 0 {
         sb.push("?")
-        sb.push(u.query)
+        sb.push(as_written(u.query))
     }
     if u.fragment.len() > 0 {
         sb.push("#")
-        sb.push(u.fragment)
+        sb.push(as_written(u.fragment))
+    }
+    return sb.into_string()
+}
+
+// A query or a fragment for output: as it was written, its escapes
+// untouched, except that a space, a control character or a byte past
+// ASCII is percent-encoded, so that no URL written out can end the
+// line or the word it is written into.
+fn as_written(s: string) -> string {
+    var clean = true
+    for i in 0..s.len() {
+        if s[i] <= 0x20 || s[i] >= 0x7f { clean = false; break }
+    }
+    if clean { return s.copy() }
+    var sb = strbuf()
+    for i in 0..s.len() {
+        let b = s[i]
+        if b <= 0x20 || b >= 0x7f {
+            sb.push_byte(37)
+            sb.push_byte(hexdigit(int(b) / 16))
+            sb.push_byte(hexdigit(int(b) % 16))
+        } else {
+            sb.push_byte(b)
+        }
     }
     return sb.into_string()
 }
@@ -212,9 +243,12 @@ pub fn (u: Url) host_port() -> string {
 }
 
 /// The path and query as a request line carries them: "/" at least.
+/// The path is escaped; the query is as it was written, but for
+/// spaces, control characters and bytes past ASCII, which are escaped
+/// too: the result is one word whatever the URL held.
 pub fn (u: Url) request_uri() -> string {
     var out = if u.path.len() == 0 { "/" } else { escape_path(u.path) }
-    if u.query.len() > 0 { out = out + "?" + u.query }
+    if u.query.len() > 0 { out = out + "?" + as_written(u.query) }
     return out
 }
 

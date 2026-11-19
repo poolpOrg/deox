@@ -118,8 +118,8 @@ pub struct Udp { }
 /// Sends one datagram to "host:port" or "[v6]:port".
 @builtin pub fn (u: Udp) send_to(data: string, addr: string) -> Result[(), io.Error]
 /// Receives one datagram of up to max bytes, with the sender's
-/// "ip:port", in the form send_to takes; a longer datagram is cut. A max of 0 is taken as 1: a
-/// datagram is always received.
+/// "ip:port", in the form send_to takes; a longer datagram is cut. A
+/// max of 0 is taken as 1: a datagram is always received.
 @builtin pub fn (u: Udp) recv_from(max: size) -> Result[(string, string), io.Error]
 /// Closes the socket now instead of when it is dropped.
 @builtin pub fn (u: own Udp) close()

@@ -1131,8 +1131,9 @@ replace, replace_with and split over a Pike VM with capture groups;
 nesting is limited to max_nesting and matching does not recurse, so
 no pattern overflows the stack);
 `io` (Error, the Reader
-and Writer interfaces, BufReader with read_line, read_all, BufWriter
-that flushes when dropped, copy); `os`
+and Writer interfaces, BufReader with read_line, read_until, which
+stops at a length, and read_all, BufWriter that flushes when dropped,
+copy); `os`
 (files, streaming reads, the standard streams, stdin_lines, the file
 system: stat, is_dir, is_file, list_dir, walk, mkdir_all, remove_all,
 rename, copy_file, read_lines, write_lines, glob and glob_match, cwd,
@@ -1180,7 +1181,12 @@ Request, Response, a client with get, post, head and send that follows
 redirects and reads Content-Length, chunked and close-delimited
 bodies, and a server that keeps connections alive and hands each
 request to a Handler, or to a function through serve_fn, one task per
-connection); `sync` (Mutex, AtomicInt, WaitGroup);
+connection; both ends read under Limits on line length, header count
+and body size, the client gives up after its timeout and the server
+after its header, body and write timeouts, with 431, 414, 413 and 408
+for answers; a message that can be read two ways is refused, as is
+one to send that holds a line break, and a redirect to another origin
+goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup);
 `random` (a seeded generator and entropy: integers, floats, gaussian,
 bytes, uuid, shuffle and pick); `hash` (FNV-1a, the hash of any Map
 key, CRC-32 and Adler-32); `sha256` and `sha1` (a one-shot sum, a streaming Hasher that

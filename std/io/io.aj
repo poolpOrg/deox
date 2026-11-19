@@ -111,7 +111,8 @@ fn (b: inout BufReader[R]) fill() -> Result[bool, Error] {
 }
 
 /// The next line without its newline, or None at the end. A last line
-/// without a newline is returned as it is.
+/// without a newline is returned as it is. A line is read whole
+/// however long it is: read_until bounds it.
 pub fn (b: inout BufReader[R]) read_line() -> Result[Option[string], Error] {
     var line = strbuf()
     var any = false
@@ -134,6 +135,32 @@ pub fn (b: inout BufReader[R]) read_line() -> Result[Option[string], Error] {
             if any { return Ok(Some(line.into_string())) }
             return Ok(None)
         }
+    }
+}
+
+/// Reads up to the next byte equal to delim, within max bytes: the
+/// bytes before it and true, the delimiter consumed and left out. When
+/// max bytes go by without one, or the input ends first, the result is
+/// what was read and false. Unlike read_line it never holds more than
+/// max bytes of a line, so it is the one to use on input that someone
+/// else chose the length of.
+pub fn (b: inout BufReader[R]) read_until(delim: u8, max: size) -> Result[(string, bool), Error] {
+    var out = strbuf()
+    loop {
+        if out.len() >= max { return Ok((out.into_string(), false)) }
+        if b.pos >= b.buf.len() {
+            if !b.fill()? { return Ok((out.into_string(), false)) }
+        }
+        var end = b.buf.len()
+        if end - b.pos > max - out.len() { end = b.pos + (max - out.len()) }
+        var i = b.pos
+        while i < end && b.buf[i] != delim { i += 1 }
+        out.push(b.buf[b.pos..i])
+        if i < end {
+            b.pos = i + 1
+            return Ok((out.into_string(), true))
+        }
+        b.pos = i
     }
 }
 

@@ -1,3 +1,5 @@
+import "strings"
+
 @test fn parses_the_parts() -> Result[(), Error] {
     let u = parse("HTTP://user:p%40ss@Example.com:8080/a%20b/c?x=1&y=two#frag")?
     assert(u.scheme == "http" && u.host == "example.com" && u.port == 8080, f"authority {u.scheme} {u.host} {u.port}")
@@ -66,6 +68,32 @@
         Ok(u)  => assert(u.scheme == "" && u.path == "1http://host/", "a digit cannot start a scheme")
         Err(e) => panic(e.message())
     }
+}
+
+@test fn nothing_written_out_can_end_a_line() -> Result[(), Error] {
+    // What a careless caller may put after the question mark.
+    let u = parse("http://example.com/a b?q=1 HTTP/1.1\r\nX-Injected: yes\r\n\r\n#frag ment\x7f")?
+    assert(u.request_uri() == "/a%20b?q=1%20HTTP/1.1%0D%0AX-Injected:%20yes%0D%0A%0D%0A", u.request_uri())
+    assert(u.to_string() == "http://example.com/a%20b?q=1%20HTTP/1.1%0D%0AX-Injected:%20yes%0D%0A%0D%0A#frag%20ment%7F", u.to_string())
+    assert(parse("/s?k=caf\xc3\xa9&x=%41+b")?.request_uri() == "/s?k=caf%C3%A9&x=%41+b", "bytes past ASCII are escaped, escapes are left alone")
+    assert(parse("/p\r\nX: y")?.request_uri() == "/p%0D%0AX:%20y", "and the path always was")
+    match parse("http://exa mple.com/") {
+        Ok(_)  => panic("took a space in a host")
+        Err(e) => assert(e.message() == "url: bad host exa mple.com", e.message())
+    }
+    match parse("http://example.com\r\nHost: other/") {
+        Ok(_)  => panic("took a line break in a host")
+        Err(e) => assert(e.message() == "url: bad port  other", e.message())
+    }
+    match parse("http://example.com\r\nX/") {
+        Ok(_)  => panic("took a line break in a host")
+        Err(e) => assert(strings.starts_with(e.message(), "url: bad host example.com"), e.message())
+    }
+    match parse("http://a\x00b/") {
+        Ok(_)  => panic("took a NUL in a host")
+        Err(_) => { }
+    }
+    return Ok(())
 }
 
 @test fn escapes_and_queries() -> Result[(), Error] {

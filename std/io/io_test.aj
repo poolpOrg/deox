@@ -123,3 +123,29 @@ fn (c: inout Counted) read(max: size) -> Result[string, Error] {
     assert(r.read(1)? == "" && r.read(0)? == "", "the end, and nothing after it")
     return Ok(())
 }
+
+@test fn read_until_stops_at_the_delimiter_or_the_limit() -> Result[(), Error] {
+    var parts = List[string]()
+    parts.push("one\ntw")
+    parts.push("o\n")
+    parts.push("a long line without an end")
+    parts.push(" in sight\nlast")
+    var r = buffered(Pieces{ parts: parts, i: 0 })
+    let (a, found_a) = r.read_until('\n', 100)?
+    assert(a == "one" && found_a, "a line inside a chunk")
+    let (b, found_b) = r.read_until('\n', 100)?
+    assert(b == "two" && found_b, "a line across chunks")
+    // Ten bytes and no more, though the line goes on; the rest is unread.
+    let (c, found_c) = r.read_until('\n', 10)?
+    assert(c == "a long lin" && !found_c, f"cut at the limit: {c}")
+    let (d, found_d) = r.read_until('\n', 26)?
+    assert(d == "e without an end in sight" && found_d, f"the delimiter as the last byte allowed: {d}")
+    let (e, found_e) = r.read_until('\n', 100)?
+    assert(e == "last" && !found_e, "the end of the input")
+    let (f, found_f) = r.read_until('\n', 100)?
+    assert(f == "" && !found_f, "and nothing after it")
+    var z = buffered(Pieces{ parts: List[string](), i: 0 })
+    let (g, found_g) = z.read_until('\n', 0)?
+    assert(g == "" && !found_g, "a limit of nothing reads nothing")
+    return Ok(())
+}
