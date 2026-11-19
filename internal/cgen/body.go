@@ -1165,6 +1165,17 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 	}
 	chosen := g.tmp("ch")
 	g.w("int %s = aj_select(%s, %d, %v);", chosen, tbl, len(cases), hasDefault)
+	// A value offered by a send case that was not the one taken went
+	// nowhere: it was moved into its slot, so it is dropped from there.
+	for i, cs := range cases {
+		if cs.Send == nil {
+			continue
+		}
+		ct := types.Underlying(g.typeOf(cs.Send.Chan)).(*types.Chan)
+		if d := g.dropStmt(ct.Elem, slots[i]); d != "" {
+			g.w("if (%s != %d) { %s }", chosen, i, d)
+		}
+	}
 	g.w("switch (%s) {", chosen)
 	for i, cs := range cases {
 		g.w("case %d: {", i)

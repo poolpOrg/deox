@@ -1705,6 +1705,25 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 		hd = "1"
 	}
 	l.emit("%s = call i64 @ajb_rt_select(ptr %s, i64 %d, i64 %s)", chosen, tbl, len(cases), hd)
+	// A value offered by a send case that was not the one taken went
+	// nowhere: it was moved into its slot, so it is dropped from there.
+	for i, cs := range cases {
+		if cs.Send == nil {
+			continue
+		}
+		et := l.g.subst(types.Underlying(l.typeOf(cs.Send.Chan)).(*types.Chan).Elem)
+		if isTrivial(et) || l.dropBridge(et) == "" {
+			continue
+		}
+		taken := l.tmp()
+		l.emit("%s = icmp eq i64 %s, %d", taken, chosen, i)
+		unsent, next := l.label("unsent"), l.label("sent")
+		l.emit("br i1 %s, label %%%s, label %%%s", taken, next, unsent)
+		l.block(unsent)
+		l.dropUnbound(et, slots[i], true)
+		l.emit("br label %%%s", next)
+		l.block(next)
+	}
 	done := l.label("endselect")
 	var labels []string
 	for i := range cases {
