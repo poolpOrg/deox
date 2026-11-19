@@ -25,6 +25,7 @@
 // sends half a request line.
 import "context"
 import "http"
+import "log"
 import "net"
 import "time"
 import "tls"
@@ -246,7 +247,7 @@ pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
 /// Accepts connections until accept fails for good; each one is a task
 /// that does the handshake and serves requests with a copy of the
 /// handler, under these limits and timeouts. A temporary failure is
-/// reported on stderr and waited out, as http's serve does. When
+/// logged as a warning and waited out, as http's serve does. When
 /// accept fails otherwise, as it does once the listener's stop channel
 /// fires, every connection's next wait ends too.
 pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> Result[(), Error] {
@@ -258,7 +259,7 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
             Err(e) => {
                 if e.is_temporary() {
                     pause = net.retry_pause(pause)
-                    eprint(f"https: accept: {e.message()}; trying again in {pause.format()}")
+                    log.warn(f"https: accept: {e.message()}; trying again in {pause.format()}")
                     time.sleep(pause)
                     continue
                 }

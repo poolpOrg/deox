@@ -6,7 +6,6 @@
 //   var l = log.new(file, "worker")
 //   l.warn("retrying")
 import "io"
-import "os"
 import "time"
 
 /// How much a line matters, least first. A logger drops the lines below
@@ -110,9 +109,14 @@ pub fn set_stamped(on: bool) {
 }
 
 /// Writes a line to stderr when level is at or above the package's.
+/// The line goes to the descriptor itself, in one write: nothing is
+/// opened for it, so it is not lost when the process has run out of
+/// file descriptors, which is when a server has most to say.
 pub fn log(level: Level, msg: string) {
     if level.rank() < threshold { return }
-    discard os.stderr().write(format(level, "", msg, stamps))
+    let line = format(level, "", msg, stamps)
+    // eprint ends the line itself.
+    eprint(line[0..line.len() - 1])
 }
 
 /// Logs msg to stderr at Debug, which the package drops until

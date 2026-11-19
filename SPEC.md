@@ -1330,7 +1330,7 @@ and the raw code under `Other` differs between systems: the method
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second
 (`net.retry_pause`), and `http.Server.serve` and `https`'s do the same
-and report each on stderr. All three still end at once on any other
+and log each as a warning (`log` writes to the descriptor itself, so the line is not lost for want of one). All three still end at once on any other
 error, and within a pause of a stop channel that fires.
 
 Cryptography. The policy is that what is small, fixed and checkable
