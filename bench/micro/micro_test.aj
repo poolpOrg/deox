@@ -7,7 +7,9 @@ import "blake3"
 import "chacha20poly1305"
 import "hex"
 import "json"
+import "md5"
 import "regex"
+import "sha1"
 import "sha256"
 import "sha3"
 import "sha512"
@@ -22,6 +24,16 @@ fn words(n: int) -> List[string] {
 @bench fn sha256_1k(n: int) {
     let data = strings.repeat("x", 1024)
     for _ in 0..n { discard sha256.sum(data) }
+}
+
+@bench fn md5_64k(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard md5.sum(data) }
+}
+
+@bench fn sha1_64k(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard sha1.sum(data) }
 }
 
 @bench fn sha256_64k(n: int) {
