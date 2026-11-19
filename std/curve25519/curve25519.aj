@@ -145,13 +145,30 @@ fn fe_mul(f: Fe, g: Fe) -> Fe {
     let g2_19 = u64.wrapping_mul(g2, 19)
     let g3_19 = u64.wrapping_mul(g3, 19)
     let g4_19 = u64.wrapping_mul(g4, 19)
-    return fe_carry(
-        sum5(m(f0, g0), m(f4, g1_19), m(f3, g2_19), m(f2, g3_19), m(f1, g4_19)),
-        sum5(m(f1, g0), m(f0, g1), m(f4, g2_19), m(f3, g3_19), m(f2, g4_19)),
-        sum5(m(f2, g0), m(f1, g1), m(f0, g2), m(f4, g3_19), m(f3, g4_19)),
-        sum5(m(f3, g0), m(f2, g1), m(f1, g2), m(f0, g3), m(f4, g4_19)),
-        sum5(m(f4, g0), m(f3, g1), m(f2, g2), m(f1, g3), m(f0, g4)),
-    )
+    let c0 = sum5(m(f0, g0), m(f4, g1_19), m(f3, g2_19), m(f2, g3_19), m(f1, g4_19))
+    let c1 = sum5(m(f1, g0), m(f0, g1), m(f4, g2_19), m(f3, g3_19), m(f2, g4_19))
+    let c2 = sum5(m(f2, g0), m(f1, g1), m(f0, g2), m(f4, g3_19), m(f3, g4_19))
+    let c3 = sum5(m(f3, g0), m(f2, g1), m(f1, g2), m(f0, g3), m(f4, g4_19))
+    let c4 = sum5(m(f4, g0), m(f3, g1), m(f2, g2), m(f1, g3), m(f0, g4))
+    // Carry: what leaves the top comes back at the bottom nineteen
+    // times over, since 2^255 = 19. Written out here and in fe_sq
+    // rather than called: five 128-bit arguments cost more to pass
+    // than the carries cost to do.
+    let mask: u64 = 0x7_FFFF_FFFF_FFFF
+    let d1 = u128.wrapping_add(c1, c0 >> 51)
+    let d2 = u128.wrapping_add(c2, d1 >> 51)
+    let d3 = u128.wrapping_add(c3, d2 >> 51)
+    let d4 = u128.wrapping_add(c4, d3 >> 51)
+    let top = u64.truncate(d4 >> 51)
+    let l0 = u64.wrapping_add(u64.truncate(c0) & mask, u64.wrapping_mul(top, 19))
+    let l1 = u64.wrapping_add(u64.truncate(d1) & mask, l0 >> 51)
+    return Fe{ v: [
+        l0 & mask,
+        l1,
+        u64.truncate(d2) & mask,
+        u64.truncate(d3) & mask,
+        u64.truncate(d4) & mask,
+    ] }
 }
 
 // f * f, reduced, under the bounds of fe_mul.
@@ -168,13 +185,27 @@ fn fe_sq(f: Fe) -> Fe {
     let f1_38 = u64.wrapping_mul(f1, 38)
     let f2_38 = u64.wrapping_mul(f2, 38)
     let f3_38 = u64.wrapping_mul(f3, 38)
-    return fe_carry(
-        sum3(m(f0, f0), m(f1_38, f4), m(f2_38, f3)),
-        sum3(m(f0_2, f1), m(f2_38, f4), m(f3_19, f3)),
-        sum3(m(f0_2, f2), m(f1, f1), m(f3_38, f4)),
-        sum3(m(f0_2, f3), m(f1_2, f2), m(f4_19, f4)),
-        sum3(m(f0_2, f4), m(f1_2, f3), m(f2, f2)),
-    )
+    let c0 = sum3(m(f0, f0), m(f1_38, f4), m(f2_38, f3))
+    let c1 = sum3(m(f0_2, f1), m(f2_38, f4), m(f3_19, f3))
+    let c2 = sum3(m(f0_2, f2), m(f1, f1), m(f3_38, f4))
+    let c3 = sum3(m(f0_2, f3), m(f1_2, f2), m(f4_19, f4))
+    let c4 = sum3(m(f0_2, f4), m(f1_2, f3), m(f2, f2))
+    // The carry of fe_mul.
+    let mask: u64 = 0x7_FFFF_FFFF_FFFF
+    let d1 = u128.wrapping_add(c1, c0 >> 51)
+    let d2 = u128.wrapping_add(c2, d1 >> 51)
+    let d3 = u128.wrapping_add(c3, d2 >> 51)
+    let d4 = u128.wrapping_add(c4, d3 >> 51)
+    let top = u64.truncate(d4 >> 51)
+    let l0 = u64.wrapping_add(u64.truncate(c0) & mask, u64.wrapping_mul(top, 19))
+    let l1 = u64.wrapping_add(u64.truncate(d1) & mask, l0 >> 51)
+    return Fe{ v: [
+        l0 & mask,
+        l1,
+        u64.truncate(d2) & mask,
+        u64.truncate(d3) & mask,
+        u64.truncate(d4) & mask,
+    ] }
 }
 
 // f squared n times: f^(2^n).
