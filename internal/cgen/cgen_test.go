@@ -815,7 +815,10 @@ func TestLLVMBackend(t *testing.T) {
 			run := func(bin string) (string, int) {
 				cmd := exec.Command(bin, tc.args...)
 				cmd.Dir = dir
-				cmd.Env = append(os.Environ(), "ALJUNA_WORKERS=1") // one worker: the same interleaving under both backends
+				// One worker: the same interleaving under both backends. No
+				// panic trace: which frames survive inlining is each
+				// compiler's business, not something the backends agree on.
+				cmd.Env = append(os.Environ(), "ALJUNA_WORKERS=1", "ALJUNA_BACKTRACE=0")
 				if tc.stdin != "" {
 					cmd.Stdin = strings.NewReader(tc.stdin)
 				}

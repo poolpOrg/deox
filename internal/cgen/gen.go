@@ -15,6 +15,7 @@ import (
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/token"
 	"github.com/poolpOrg/aljunalang/internal/types"
 )
 
@@ -82,6 +83,13 @@ type Gen struct {
 	// method, for the receiver inside that method.
 	structuralTop bool
 
+	// Debug builds (lines.go): line directives are written, resets name
+	// genFile, and declFiles maps a function to its source file.
+	debug     bool
+	genFile   string
+	declFiles map[*ast.FuncDecl]string
+	absFiles  map[string]string
+
 	optionType *types.Named
 	resultType *types.Named
 	errorType  *types.Named
@@ -110,6 +118,10 @@ func Generate(info *checker.Info) (string, error) { return generate(info, false)
 type Unit struct {
 	Pkg *types.Package
 	C   string
+	// File is the name the unit's own lines go by in a debug build
+	// (GenerateDebug): the unit must be compiled from a file of that name
+	// for a debugger to find it. Empty otherwise.
+	File string
 }
 
 // GeneratePackages returns one translation unit per package. Units can
@@ -117,10 +129,26 @@ type Unit struct {
 // package recompiles its unit and the units whose generated text that
 // change reached, and the rest are linked as they were.
 func GeneratePackages(info *checker.Info, tests bool) ([]Unit, error) {
+	return generatePackages(info, tests, false)
+}
+
+// GenerateDebug is GeneratePackages for a debug build (SPEC §10): every
+// statement is preceded by a #line directive naming its .aj file and
+// line, and what has no source line (helpers, thunks, cleanup handlers)
+// is put back on the lines of the generated file, which is Unit.File.
+func GenerateDebug(info *checker.Info) ([]Unit, error) {
+	return generatePackages(info, false, true)
+}
+
+func generatePackages(info *checker.Info, tests, debug bool) ([]Unit, error) {
 	var units []Unit
 	for _, p := range info.Packages {
 		g := newGen(info)
 		g.pkg = p
+		if debug {
+			g.debug = true
+			g.genFile = pkgTag(p) + ".aj.c"
+		}
 		if g.main == nil {
 			return nil, &Error{"no main package"}
 		}
@@ -156,7 +184,11 @@ func GeneratePackages(info *checker.Info, tests bool) ([]Unit, error) {
 				g.emitMain(&out, mainFn)
 			}
 		}
-		units = append(units, Unit{Pkg: p, C: out.String()})
+		c := out.String()
+		if g.debug {
+			c = resolveLineResets(c, g.genFile)
+		}
+		units = append(units, Unit{Pkg: p, C: c, File: g.genFile})
 	}
 	return units, nil
 }
@@ -1499,6 +1531,9 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	fs := newFnState(inst)
 	g.fn = fs
 	d := inst.fn.Decl
+	if g.debug {
+		g.begin(fs, g.fileOf(d), d.Pos())
+	}
 	sig := inst.sig
 	fs.retType = sig.Result
 	fs.frameVars = g.deferVars(d.Body)
@@ -1527,6 +1562,8 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		// Nothing falls through; drop the scope without its cleanups.
 		g.fn.scopes = g.fn.scopes[:len(g.fn.scopes)-1]
 	} else {
+		// Leaving by the end: the cleanups are the closing brace's.
+		g.at(d.Body.End)
 		g.popScope()
 		g.w("@POP@")
 	}
@@ -1865,10 +1902,15 @@ func (g *Gen) emitGlobals() {
 		if vd.Value == nil {
 			continue
 		}
+		if g.debug {
+			fs.file = g.absFile(d.File)
+			g.at(vd.Pos())
+		}
 		val := g.coerce(g.genExpr(vd.Value, true), g.typeOf(vd.Value), v.Type)
 		g.w("%s = %s;", name, val)
 		g.flushTemps()
 	}
+	fs.pos = token.Pos{}
 	g.fn.scopes = g.fn.scopes[:0]
 	g.w("@POP@")
 	g.fn = nil

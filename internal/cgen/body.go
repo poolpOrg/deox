@@ -55,6 +55,14 @@ type fnState struct {
 	hasErrDefer bool
 	frameVars   map[*types.Var]bool
 	deferN      int
+
+	// Debug builds (lines.go): the source file of the function, the
+	// position of its declaration and of the statement being emitted, and
+	// what the last line directive written into body left in effect.
+	file    string
+	declPos token.Pos
+	pos     token.Pos
+	line    lineState
 }
 
 func newFnState(inst *fnInst) *fnState {
@@ -96,6 +104,10 @@ type cleanup struct {
 
 func (g *Gen) w(format string, args ...any) {
 	fs := g.fn
+	if g.debug {
+		g.wDebug(fs, fmt.Sprintf(format, args...))
+		return
+	}
 	fs.body.WriteString(strings.Repeat("\t", fs.indent))
 	fmt.Fprintf(&fs.body, format, args...)
 	fs.body.WriteByte('\n')
@@ -332,10 +344,12 @@ func (g *Gen) genBlockStmts(stmts []ast.Stmt) {
 }
 
 func (g *Gen) genStmt(s ast.Stmt) {
+	saved := g.at(s.Pos())
 	g.pushTemps()
 	g.genStmt0(s)
 	g.flushTemps()
 	g.popTemps()
+	g.fn.pos = saved
 }
 
 func (g *Gen) genStmt0(s ast.Stmt) {
@@ -795,10 +809,12 @@ func (g *Gen) genBranch(b *ast.Block, result string) {
 	g.genBlockStmts(b.Stmts[:len(b.Stmts)-1])
 	last := b.Stmts[len(b.Stmts)-1]
 	if es, ok := last.(*ast.ExprStmt); ok {
+		saved := g.at(es.Pos())
 		g.pushTemps()
 		g.assignBranch(result, es.X)
 		g.flushTemps()
 		g.popTemps()
+		g.fn.pos = saved
 		return
 	}
 	g.genStmt(last)
@@ -1214,6 +1230,7 @@ func (g *Gen) emitThunk(captures []*types.Var, body func(), _ bool, lit *ast.Fun
 	// The entry function: captures become owned locals.
 	outer := g.fn
 	fs := newFnState(outer.inst)
+	g.begin(fs, outer.file, outer.pos)
 	g.fn = fs
 	g.pushScope(false, "")
 	g.w("struct %s *env = p;", env)
@@ -1276,8 +1293,14 @@ func (g *Gen) emitThunkCall(inst *fnInst, vals []string, typs []types.Type) {
 	} else {
 		fmt.Fprintf(&body, "\t%s(%s);\n", inst.name, strings.Join(args, ", "))
 	}
-	body.WriteString("\tfree(env);\n}\n\n")
+	body.WriteString("\tfree(env);\n}\n")
 	fmt.Fprintf(&g.protos, "static void %s(void *p);\n", thunk)
+	if g.debug {
+		// The task's entry is the spawn statement's line.
+		g.funcs.WriteString(onLine(g.fn.file, g.fn.pos, body.String()) + lineReset + "\n\n")
+		return
+	}
+	body.WriteString("\n")
 	g.funcs.WriteString(body.String())
 }
 
@@ -2118,7 +2141,7 @@ func (g *Gen) genLogical(x *ast.BinaryExpr) string {
 	}
 	g.fn.indent++
 	for _, line := range strings.Split(strings.TrimSuffix(text[mark:], "\n"), "\n") {
-		g.w("%s", strings.TrimLeft(line, "\t"))
+		g.replay(strings.TrimLeft(line, "\t"))
 	}
 	g.w("%s = %s;", r, b)
 	for i := len(g.fn.temps) - 1; i >= n; i-- {
@@ -3005,12 +3028,14 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 		} else {
 			saved := g.fn.temps
 			g.fn.temps = nil
+			pos := g.at(arm.Body.Pos())
 			if res != "" {
 				g.assignBranch(res, arm.Body)
 			} else {
 				g.genExpr(arm.Body, true)
 			}
 			g.flushTemps()
+			g.fn.pos = pos
 			g.fn.temps = saved
 		}
 		g.popScope()
@@ -3144,6 +3169,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	// The code: captures are read from the environment as borrows.
 	outer := g.fn
 	fs := newFnState(outer.inst)
+	g.begin(fs, outer.file, lit.Pos())
 	fs.retType = sig.Result
 	if lit.Body != nil {
 		fs.frameVars = g.deferVars(lit.Body)
@@ -3180,6 +3206,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		}
 	}
 	if lit.Expr != nil {
+		g.at(lit.Expr.Pos())
 		val := g.coerce(g.genExpr(lit.Expr, true), g.typeOf(lit.Expr), sig.Result)
 		if sig.Result != nil {
 			tmp := g.tmp("r")
@@ -3195,6 +3222,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	} else {
 		g.genBlockStmts(lit.Body.Stmts)
 		if !endsWithReturn(lit.Body) {
+			g.at(lit.Body.End)
 			g.popScope()
 			g.w("@POP@")
 		}
@@ -3225,11 +3253,19 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 		fmt.Fprintf(&g.funcs, "static void %s(void *p) {\n\tstruct %s *f = p;\n\t(void)f;\n%s}\n\n", unwind, frameT, g.unwindText(fs))
 		fmt.Fprintf(&sb, "\tstruct %s f_ = {0};\n\taj_pad pad_ = { %s, &f_, NULL };\n\taj_pad_push(&pad_);\n", frameT, unwind)
 		body = strings.ReplaceAll(body, "@POP@", "aj_pad_pop();")
+	} else if g.debug {
+		body = dropPops(body)
 	} else {
 		body = strings.ReplaceAll(body, "\t@POP@\n", "")
 		body = strings.ReplaceAll(body, "@POP@", "")
 	}
 	sb.WriteString(fs.decls.String())
+	if g.debug {
+		// The body carries its own directives; whatever is written after
+		// this function has no source line.
+		prologue := g.onDeclLine(fs, sb.String())
+		return prologue + body + "}\n" + lineReset + "\n\n"
+	}
 	sb.WriteString(body)
 	sb.WriteString("}\n\n")
 	return sb.String()
@@ -3246,15 +3282,24 @@ func (g *Gen) unwindText(fs *fnState) string {
 	fs.body = strings.Builder{}
 	oldIndent := fs.indent
 	fs.indent = 1
+	oldPos, oldLine := fs.pos, fs.line
+	fs.pos, fs.line = token.Pos{}, lineState{}
 	fs.scopes = append(fs.scopes, &scope{})
 	for i := len(fs.all) - 1; i >= 0; i-- {
 		g.emitCleanup(fs.all[i])
 	}
 	fs.scopes = fs.scopes[:len(fs.scopes)-1]
+	if g.debug {
+		g.endLines(fs)
+	}
 	text.WriteString(fs.body.String())
 	fs.body = old
 	fs.indent = oldIndent
+	fs.pos, fs.line = oldPos, oldLine
 	g.fn = saved
+	if g.debug {
+		return frameToPointer(text.String())
+	}
 	return strings.ReplaceAll(text.String(), "f_.", "f->")
 }
 

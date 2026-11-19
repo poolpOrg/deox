@@ -769,6 +769,30 @@ guarded by the same flags a normal exit consults, then aborts. A function
 that owns nothing registers nothing. Temporaries of the statement that
 panicked are not released; the process is about to end.
 
+After the message, which stays the first line, a panic prints the stack
+of the panicking task to standard error, innermost frame first, before
+any destructor runs:
+
+```
+panic: index out of range
+  at main.Counter.check (/src/app/main.aj:9)
+  at main.main (/src/app/main.aj:35)
+```
+
+A frame is `package.function`, `package.Type.method`, an instance of a
+generic function with its type arguments in brackets, `<closure>`, or
+`<spawn>` for the entry of a task, where the trace of a spawned task
+ends. The file and line are there when the program was built with `-g`
+(§10). Without it the names are read back from the generated C names,
+and a function the C compiler inlined has no frame to show. The runtime
+reads the executable's own symbol and line tables for this and runs no
+other program; a stripped executable prints the message alone. Only the
+innermost 64 frames are listed. `ALJUNA_BACKTRACE=0` turns the trace
+off. On Linux x86-64 a release build is walked through its unwind
+tables and a debug build, like every build on arm64, through the frame
+pointers, inside the task's stack and never past it; elsewhere than
+Linux the names come from the dynamic linker and there are no lines.
+
 ### 7.7 Scope exit
 
 Destructors cover cleanup that belongs to a type (§2.8). For ad-hoc cleanup
@@ -1197,6 +1221,33 @@ signatures and C-layout types at the boundary.
   or file by file when two of its files declare `main`. Positions are
   converted between the compiler's byte columns and the protocol's
   UTF-16 code units, and a message is read only up to 16 MiB.
+- **Debugging** (`aljuna build -g`, C backend). The generated C carries
+  `#line` directives, so gdb and lldb see the `.aj` source: `break
+  main.aj:12` stops there, `next` and `step` move by source statement,
+  and a backtrace shows `.aj` files and lines, for a task's stack as for
+  any other, since a task's frames are ordinary C frames (§6.1). Every
+  line of C written for a statement is on that statement's line; a
+  function's prologue is on the line of its `fn`, the cleanups it runs
+  when it falls off its end on its closing brace, and a task's entry on
+  its `spawn`. What has no source (drop and equality helpers, cleanup
+  handlers, instances of builtins) is on the lines of the generated C,
+  which is kept with the runtime's sources under `debug/` in the cache
+  so the debugger can show that too. The build is `-g -O0` with frame
+  pointers: at `-Og` the C compiler still merges statements and answers
+  "optimized out" for locals, and a debug build is for stepping.
+  Functions go by their C names: `aje_<package>_f_<name>`,
+  `aje_<package>_<Type>_m_<name>`, `ajf_...` for a generic instance.
+  Locals go by their source name and a number, in order of declaration
+  in the function, so `info locals` lists them and `print total_1`
+  prints one; a local that owns something (a string, a list, anything
+  with a destructor) is a field of the frame struct `f_`, next to its
+  drop flag: `print f_.label_2`. Parameters are `p_<name>`, the
+  receiver is `self`. A string prints as its buffer, offset and
+  length; `print *s.buf.data@s.len` shows the text. A debug build's
+  frames are larger, so a program that recurses deeply may need
+  `ALJUNA_STACK` raised. The flags are part of the key every object is
+  cached under, so debug and release builds share nothing. `-g` with
+  `-backend=llvm` is refused: the IR writer emits no debug metadata.
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.

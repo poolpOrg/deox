@@ -51,7 +51,8 @@ cleanup, no tracing garbage collector.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`, `doc`, `lsp`. `-backend=llvm` on `build` and `emit`
-  selects the LLVM backend, which covers the language (SPEC §10).
+  selects the LLVM backend, which covers the language (SPEC §10);
+  `-g` on `build` makes a debug build with the C backend.
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
   the front end, in Go.
 - `internal/types`, `internal/checker` — semantic types and the type and
@@ -126,8 +127,18 @@ go build -o aljuna ./cmd/aljuna
 ./aljuna fmt std examples                                            # rewrite in the canonical style; -l lists
 ./aljuna doc strings.split                                           # a declaration's documentation; doc strings for the package
 ./aljuna doc -html -o site std                                       # the standard library as a static site
+./aljuna build -g -o lisp examples/lisp.aj && gdb ./lisp             # a debug build: break lisp.aj:120, next, bt
 go test ./...
 ```
+
+`aljuna build -g` makes a program a debugger can follow in its `.aj`
+source: gdb and lldb set breakpoints by `.aj` file and line, step by
+statement and show `.aj` lines in backtraces. Locals are listed by
+`info locals` under their source name and a number (`total_1`), the
+owning ones inside the frame struct `f_` (SPEC §10). A panic prints the
+stack of its task after the message, with files and lines in a `-g`
+build and function names alone otherwise; `ALJUNA_BACKTRACE=0` turns
+that off (SPEC §7.6).
 
 ## Editors
 

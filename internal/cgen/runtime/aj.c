@@ -35,6 +35,7 @@ void aj_init(int argc, char **argv) {
 }
 
 static void aj_unwind(void);
+static void aj_backtrace(void);
 
 __attribute__((noreturn)) void aj_stack_overflow(void) {
 	/* The limit leaves a margin, so this runs on the overflowing task's
@@ -50,6 +51,7 @@ __attribute__((noreturn)) void aj_panic_cstr(const char *msg) {
 	fflush(stdout);
 	fprintf(stderr, "panic: %s\n", msg);
 	fflush(stderr);
+	aj_backtrace();
 	aj_unwind();
 	fflush(stdout);
 	abort();
@@ -59,6 +61,7 @@ __attribute__((noreturn)) void aj_panic(aj_string msg) {
 	fflush(stdout);
 	fprintf(stderr, "panic: %.*s\n", (int)msg.len, aj_str_data(msg));
 	fflush(stderr);
+	aj_backtrace();
 	aj_unwind();
 	fflush(stdout);
 	abort();
@@ -1006,6 +1009,622 @@ void aj_run(void (*fn)(void *), void *arg) {
 	aj_cur_worker = aj_sched.workers[0];
 	aj_schedule();
 	abort();
+}
+
+/* ------------------------------------------------------------------ */
+/* Panic stack traces                                                  */
+
+/* A panic prints the frames of the panicking task after its message
+ * (SPEC §7.6): the return addresses on the task's stack, each resolved
+ * to a function through the executable's own symbol table and, when the
+ * program was built with -g, to a file and line through its DWARF line
+ * table. Nothing is run and nothing but the executable is read.
+ * ALJUNA_BACKTRACE=0 turns it off. */
+
+#define AJ_BT_MAX 64
+
+/* Frames are found through the frame-pointer chain where the compiler
+ * keeps one: a build with -g (which says so with AJ_FRAME_POINTERS),
+ * arm64 and macOS. A release build on x86-64 Linux omits frame pointers,
+ * so there the C library's unwinder reads the unwind tables instead. */
+#if defined(AJ_FRAME_POINTERS) || defined(__aarch64__) || defined(__APPLE__)
+#define AJ_BT_FP 1
+#elif defined(__linux__) && defined(__GLIBC__)
+#include <execinfo.h>
+#define AJ_BT_UNWIND 1
+#endif
+
+/* The chain is followed only inside the current task's stack, upward,
+ * and no word outside the stack is ever read: a frame that kept no
+ * frame pointer ends the walk or yields an address that names nothing,
+ * never a fault. Off a task stack (a callback on a thread of C's own,
+ * the runtime before the first task) there is no trace. */
+static __attribute__((noinline)) int aj_bt_capture(void **pcs, int max) {
+	int n = 0;
+#if defined(AJ_BT_FP)
+	aj_worker *w = aj_worker_now();
+	aj_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL) return 0;
+	uintptr_t *fp = __builtin_frame_address(0);
+	uintptr_t lo = (uintptr_t)fp;
+	uintptr_t hi = (uintptr_t)t->stack + t->stack_size;
+	if (lo < (uintptr_t)t->stack || lo >= hi) return 0;
+	while (n < max) {
+		uintptr_t a = (uintptr_t)fp;
+		if (a < lo || a > hi - 2 * sizeof(uintptr_t) || (a & (sizeof(uintptr_t) - 1)) != 0) break;
+		uintptr_t next = fp[0], pc = fp[1];
+		if (pc == 0) break;
+		pcs[n++] = (void *)pc;
+		if (next <= a) break;
+		fp = (uintptr_t *)next;
+	}
+#elif defined(AJ_BT_UNWIND)
+	n = backtrace(pcs, max);
+	if (n < 0) n = 0;
+#else
+	(void)pcs;
+	(void)max;
+#endif
+	return n;
+}
+
+/* Appends to a bounded buffer; what does not fit is dropped. */
+typedef struct aj_bt_buf {
+	char *p;
+	size_t len, cap;
+} aj_bt_buf;
+
+static void aj_bt_put(aj_bt_buf *b, const char *s, size_t n) {
+	if (n > b->cap - b->len) n = b->cap - b->len;
+	memcpy(b->p + b->len, s, n);
+	b->len += n;
+}
+
+static void aj_bt_puts(aj_bt_buf *b, const char *s) { aj_bt_put(b, s, strlen(s)); }
+
+static bool aj_bt_prefix(const char **s, const char *prefix) {
+	size_t n = strlen(prefix);
+	if (strncmp(*s, prefix, n) != 0) return false;
+	*s += n;
+	return true;
+}
+
+static bool aj_bt_upper(char c) { return c >= 'A' && c <= 'Z'; }
+
+/* Turns the C name of a generated function back into the source form,
+ * package.function or package.Type.method. The C names are what the
+ * generator's mangling made of them (externalName and instance in
+ * gen.go), which does not keep every boundary, so this is a reading of
+ * them: a type is taken to start with a capital, and a name that reads
+ * two ways is given the likelier. Returns false for what is not a
+ * function of the program: the runtime, the helpers, the handlers. */
+static bool aj_bt_demangle(const char *sym, aj_bt_buf *b) {
+	aj_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
+	if (strcmp(sym, "ajf_panic") == 0) return false; /* says nothing the message has not */
+	if (aj_bt_prefix(&sym, "ajc_fn")) {
+		aj_bt_puts(b, "<closure>");
+		return true;
+	}
+	if (aj_bt_prefix(&sym, "ajc_thunk")) {
+		aj_bt_puts(b, "<spawn>");
+		return true;
+	}
+	if (aj_bt_prefix(&sym, "aje_init_")) {
+		aj_bt_puts(b, sym);
+		aj_bt_puts(b, ".<init>");
+		return true;
+	}
+	if (aj_bt_prefix(&sym, "aje_")) {
+		/* aje_<package>_f_<name> or aje_<package>_<Type>_m_<name>:
+		 * whichever marker comes first. */
+		const char *f = strstr(sym, "_f_"), *m = strstr(sym, "_m_");
+		if (f != NULL && (m == NULL || f < m)) {
+			aj_bt_put(b, sym, (size_t)(f - sym));
+			aj_bt_puts(b, ".");
+			aj_bt_puts(b, f + 3);
+			return true;
+		}
+		if (m != NULL) {
+			/* The type is the last component with a capital, else the
+			 * last one. */
+			size_t n = (size_t)(m - sym), cut = 0;
+			for (size_t i = 1; i < n; i++)
+				if (sym[i - 1] == '_' && aj_bt_upper(sym[i])) cut = i;
+			if (cut == 0)
+				for (size_t i = 1; i < n; i++)
+					if (sym[i - 1] == '_') cut = i;
+			if (cut > 0) {
+				aj_bt_put(b, sym, cut - 1);
+				aj_bt_puts(b, ".");
+			}
+			aj_bt_put(b, sym + cut, n - cut);
+			aj_bt_puts(b, ".");
+			aj_bt_puts(b, m + 3);
+			return true;
+		}
+		aj_bt_puts(b, sym);
+		return true;
+	}
+	if (aj_bt_prefix(&sym, "ajf_")) {
+		/* ajf_[<package>_][<Type>_]<name>[__<type arguments>]: an
+		 * instance of a generic function, or any function of a program
+		 * built as one unit. Without a type the package cannot be told
+		 * from the name, and the underscores stay. */
+		const char *args = strstr(sym, "__");
+		size_t n = args != NULL ? (size_t)(args - sym) : strlen(sym);
+		size_t type = n, name = n;
+		for (size_t i = 0; i < n; i++) {
+			if (i > 0 && sym[i - 1] != '_') continue;
+			if (type == n) {
+				if (aj_bt_upper(sym[i])) type = i;
+			} else if (name == n) {
+				name = i;
+			}
+		}
+		if (type != n && name != n) {
+			if (type > 0) {
+				aj_bt_put(b, sym, type - 1);
+				aj_bt_puts(b, ".");
+			}
+			aj_bt_put(b, sym + type, name - 1 - type);
+			aj_bt_puts(b, ".");
+			aj_bt_put(b, sym + name, n - name);
+		} else {
+			aj_bt_put(b, sym, n);
+		}
+		if (args != NULL && args[2] != '\0') {
+			aj_bt_puts(b, "[");
+			aj_bt_puts(b, args + 2);
+			aj_bt_puts(b, "]");
+		}
+		return true;
+	}
+	return false;
+}
+
+#if defined(__linux__) && defined(__ELF__) && UINTPTR_MAX == UINT64_MAX
+#include <elf.h>
+#include <link.h>
+#define AJ_BT_ELF 1
+
+/* The executable, mapped read-only, and the sections a trace needs. */
+typedef struct aj_bt_image {
+	const uint8_t *map;
+	size_t size;
+	uintptr_t base; /* load address: 0 unless position-independent */
+	const Elf64_Sym *syms;
+	size_t nsyms;
+	const char *str;
+	size_t strsz;
+	const uint8_t *line, *line_str, *debug_str;
+	size_t linesz, line_strsz, debug_strsz;
+} aj_bt_image;
+
+static int aj_bt_base(struct dl_phdr_info *info, size_t size, void *data) {
+	(void)size;
+	*(uintptr_t *)data = (uintptr_t)info->dlpi_addr;
+	return 1; /* the first object is the executable */
+}
+
+static bool aj_bt_open(aj_bt_image *im) {
+	memset(im, 0, sizeof *im);
+	int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return false;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(Elf64_Ehdr)) {
+		close(fd);
+		return false;
+	}
+	void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	close(fd);
+	if (m == MAP_FAILED) return false;
+	im->map = m;
+	im->size = (size_t)st.st_size;
+	const Elf64_Ehdr *eh = m;
+	if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 || eh->e_ident[EI_CLASS] != ELFCLASS64 ||
+	    eh->e_shentsize != sizeof(Elf64_Shdr) || eh->e_shoff > im->size ||
+	    (size_t)eh->e_shnum > (im->size - eh->e_shoff) / sizeof(Elf64_Shdr) || eh->e_shstrndx >= eh->e_shnum)
+		return false;
+	const Elf64_Shdr *sh = (const Elf64_Shdr *)(im->map + eh->e_shoff);
+	const Elf64_Shdr *names = &sh[eh->e_shstrndx];
+	if (names->sh_offset > im->size || names->sh_size > im->size - names->sh_offset) return false;
+	for (size_t i = 0; i < eh->e_shnum; i++) {
+		const Elf64_Shdr *s = &sh[i];
+		if (s->sh_type == SHT_NOBITS || s->sh_offset > im->size || s->sh_size > im->size - s->sh_offset) continue;
+		if (s->sh_name >= names->sh_size) continue;
+		const char *name = (const char *)im->map + names->sh_offset + s->sh_name;
+		size_t room = names->sh_size - s->sh_name;
+		const uint8_t *data = im->map + s->sh_offset;
+		if (s->sh_type == SHT_SYMTAB && s->sh_link < eh->e_shnum) {
+			const Elf64_Shdr *str = &sh[s->sh_link];
+			if (str->sh_offset > im->size || str->sh_size > im->size - str->sh_offset) continue;
+			im->syms = (const Elf64_Sym *)data;
+			im->nsyms = s->sh_size / sizeof(Elf64_Sym);
+			im->str = (const char *)im->map + str->sh_offset;
+			im->strsz = str->sh_size;
+		} else if (s->sh_flags & SHF_COMPRESSED) {
+			continue; /* compressed debug sections are not read */
+		} else if (strncmp(name, ".debug_line", room) == 0) {
+			im->line = data, im->linesz = s->sh_size;
+		} else if (strncmp(name, ".debug_line_str", room) == 0) {
+			im->line_str = data, im->line_strsz = s->sh_size;
+		} else if (strncmp(name, ".debug_str", room) == 0) {
+			im->debug_str = data, im->debug_strsz = s->sh_size;
+		}
+	}
+	dl_iterate_phdr(aj_bt_base, &im->base);
+	return true;
+}
+
+static void aj_bt_close(aj_bt_image *im) {
+	if (im->map != NULL) munmap((void *)im->map, im->size);
+	im->map = NULL;
+}
+
+/* The name of the function whose code holds the address addr of the
+ * file, NULL when there is none. */
+static const char *aj_bt_symbol(const aj_bt_image *im, uintptr_t addr) {
+	/* The string table must end with a NUL for its names to. */
+	if (im->strsz == 0 || im->str[im->strsz - 1] != '\0') return NULL;
+	for (size_t i = 0; i < im->nsyms; i++) {
+		const Elf64_Sym *s = &im->syms[i];
+		if (ELF64_ST_TYPE(s->st_info) != STT_FUNC || s->st_shndx == SHN_UNDEF) continue;
+		if (addr < s->st_value || addr - s->st_value >= s->st_size) continue;
+		if (s->st_name >= im->strsz) return NULL;
+		return im->str + s->st_name;
+	}
+	return NULL;
+}
+
+/* A cursor over DWARF data. A read past the end sets bad and returns
+ * zero; every loop over the data stops on bad. */
+typedef struct aj_dw {
+	const uint8_t *p, *end;
+	bool bad;
+} aj_dw;
+
+static uint64_t aj_dw_u(aj_dw *d, int n) {
+	if ((size_t)(d->end - d->p) < (size_t)n) {
+		d->bad = true;
+		d->p = d->end;
+		return 0;
+	}
+	uint64_t v = 0;
+	for (int i = 0; i < n; i++) v |= (uint64_t)d->p[i] << (8 * i);
+	d->p += n;
+	return v;
+}
+
+static uint64_t aj_dw_uleb(aj_dw *d) {
+	uint64_t v = 0;
+	for (int shift = 0;; shift += 7) {
+		uint8_t b = (uint8_t)aj_dw_u(d, 1);
+		if (shift < 64) v |= (uint64_t)(b & 0x7f) << shift;
+		if (!(b & 0x80) || d->bad) return v;
+	}
+}
+
+static int64_t aj_dw_sleb(aj_dw *d) {
+	uint64_t v = 0;
+	int shift = 0;
+	for (;;) {
+		uint8_t b = (uint8_t)aj_dw_u(d, 1);
+		if (shift < 64) v |= (uint64_t)(b & 0x7f) << shift;
+		shift += 7;
+		if (!(b & 0x80) || d->bad) {
+			if (shift < 64 && (b & 0x40)) v |= ~(uint64_t)0 << shift;
+			return (int64_t)v;
+		}
+	}
+}
+
+/* A NUL-terminated string inside the data, NULL when it runs off the end. */
+static const char *aj_dw_str(aj_dw *d) {
+	const uint8_t *nul = memchr(d->p, 0, (size_t)(d->end - d->p));
+	if (nul == NULL) {
+		d->bad = true;
+		d->p = d->end;
+		return NULL;
+	}
+	const char *s = (const char *)d->p;
+	d->p = nul + 1;
+	return s;
+}
+
+static const char *aj_dw_strp(const uint8_t *sec, size_t size, uint64_t off) {
+	if (sec == NULL || off >= size || memchr(sec + off, 0, size - off) == NULL) return NULL;
+	return (const char *)sec + off;
+}
+
+/* The header of one unit's line program: where its tables are. */
+typedef struct aj_dw_unit {
+	const aj_bt_image *im;
+	int version;
+	const uint8_t *dirs, *files, *end; /* the directory and file tables */
+} aj_dw_unit;
+
+/* Reads one entry of a version 5 directory or file table, described by
+ * nfmt (content type, form) pairs at fmt, keeping its path and its
+ * directory index. */
+static void aj_dw_entry(const aj_dw_unit *u, aj_dw *d, const uint8_t *fmt, int nfmt, const char **path, uint64_t *dir) {
+	aj_dw f = { fmt, u->end, false };
+	for (int i = 0; i < nfmt && !d->bad; i++) {
+		uint64_t type = aj_dw_uleb(&f), form = aj_dw_uleb(&f);
+		const char *s = NULL;
+		uint64_t v = 0;
+		switch (form) {
+		case 0x08: /* string */
+			s = aj_dw_str(d);
+			break;
+		case 0x1f: /* line_strp */
+			s = aj_dw_strp(u->im->line_str, u->im->line_strsz, aj_dw_u(d, 4));
+			break;
+		case 0x0e: /* strp */
+			s = aj_dw_strp(u->im->debug_str, u->im->debug_strsz, aj_dw_u(d, 4));
+			break;
+		case 0x0f: /* udata */
+			v = aj_dw_uleb(d);
+			break;
+		case 0x0b: /* data1 */
+			v = aj_dw_u(d, 1);
+			break;
+		case 0x05: /* data2 */
+			v = aj_dw_u(d, 2);
+			break;
+		case 0x06: /* data4 */
+			v = aj_dw_u(d, 4);
+			break;
+		case 0x07: /* data8 */
+			v = aj_dw_u(d, 8);
+			break;
+		case 0x1e: /* data16: an MD5 */
+			aj_dw_u(d, 8);
+			aj_dw_u(d, 8);
+			break;
+		case 0x09: { /* block */
+			uint64_t n = aj_dw_uleb(d);
+			if (n > (uint64_t)(d->end - d->p)) d->bad = true;
+			else d->p += n;
+			break;
+		}
+		default:
+			d->bad = true;
+			break;
+		}
+		if (type == 1) *path = s;
+		else if (type == 2) *dir = v;
+	}
+	if (f.bad) d->bad = true;
+}
+
+/* Finds entry index of a table (dirs or files) of the unit. */
+static bool aj_dw_lookup(const aj_dw_unit *u, const uint8_t *table, uint64_t index, const char **path, uint64_t *dir) {
+	aj_dw d = { table, u->end, false };
+	*path = NULL;
+	*dir = 0;
+	if (u->version >= 5) {
+		int nfmt = (int)aj_dw_u(&d, 1);
+		const uint8_t *fmt = d.p;
+		for (int i = 0; i < 2 * nfmt; i++) aj_dw_uleb(&d);
+		uint64_t count = aj_dw_uleb(&d);
+		if (index >= count) return false;
+		for (uint64_t i = 0; i <= index && !d.bad; i++) aj_dw_entry(u, &d, fmt, nfmt, path, dir);
+		return !d.bad && *path != NULL;
+	}
+	/* Versions 2 to 4: lists of strings ended by an empty one, numbered
+	 * from 1; a file carries its directory, time and length. */
+	for (uint64_t i = 1;; i++) {
+		const char *s = aj_dw_str(&d);
+		if (s == NULL || *s == '\0') return false;
+		uint64_t dv = 0;
+		if (table == u->files) {
+			dv = aj_dw_uleb(&d);
+			aj_dw_uleb(&d);
+			aj_dw_uleb(&d);
+		}
+		if (d.bad) return false;
+		if (i == index) {
+			*path = s;
+			*dir = dv;
+			return true;
+		}
+	}
+}
+
+/* Writes the path of file number index of the unit. */
+static void aj_dw_file(const aj_dw_unit *u, uint64_t index, char *out, size_t cap) {
+	const char *name, *dir = NULL, *sub;
+	uint64_t di, unused;
+	out[0] = '\0';
+	if (!aj_dw_lookup(u, u->files, index, &name, &di)) return;
+	if (name[0] != '/' && (u->version >= 5 || di != 0) && aj_dw_lookup(u, u->dirs, di, &sub, &unused)) dir = sub;
+	if (dir != NULL) snprintf(out, cap, "%s/%s", dir, name);
+	else snprintf(out, cap, "%s", name);
+}
+
+/* What a trace knows of one frame. */
+typedef struct aj_bt_frame {
+	uintptr_t addr; /* in the file, inside the call instruction */
+	int line;       /* 0: unknown */
+	char file[256];
+} aj_bt_frame;
+
+/* Runs every line program of the executable once, giving each frame the
+ * row that covers its address. */
+static void aj_bt_lines(const aj_bt_image *im, aj_bt_frame *fr, int n) {
+	aj_dw all = { im->line, im->line + im->linesz, false };
+	while (all.p < all.end && !all.bad) {
+		uint64_t len = aj_dw_u(&all, 4);
+		/* 64-bit DWARF is not read. */
+		if (all.bad || len == 0xffffffffu || len > (uint64_t)(all.end - all.p)) return;
+		aj_dw d = { all.p, all.p + len, false };
+		all.p += len;
+		aj_dw_unit u = { im, (int)aj_dw_u(&d, 2), NULL, NULL, d.end };
+		if (u.version < 2 || u.version > 5) continue;
+		if (u.version >= 5) {
+			aj_dw_u(&d, 1); /* address size */
+			aj_dw_u(&d, 1); /* segment selector size */
+		}
+		uint64_t hlen = aj_dw_u(&d, 4);
+		if (d.bad || hlen > (uint64_t)(d.end - d.p)) continue;
+		const uint8_t *prog = d.p + hlen;
+		uint64_t min_inst = aj_dw_u(&d, 1);
+		uint64_t max_ops = u.version >= 4 ? aj_dw_u(&d, 1) : 1;
+		aj_dw_u(&d, 1); /* default is_stmt */
+		int line_base = (int8_t)aj_dw_u(&d, 1);
+		uint64_t line_range = aj_dw_u(&d, 1);
+		uint64_t opcode_base = aj_dw_u(&d, 1);
+		const uint8_t *oplens = d.p;
+		if (d.bad || line_range == 0 || opcode_base == 0 || max_ops != 1 || opcode_base - 1 > (uint64_t)(d.end - d.p)) continue;
+		d.p += opcode_base - 1;
+		u.dirs = d.p;
+		if (u.version >= 5) {
+			/* Skip the directory table to find the file table. */
+			int nfmt = (int)aj_dw_u(&d, 1);
+			const uint8_t *fmt = d.p;
+			for (int i = 0; i < 2 * nfmt; i++) aj_dw_uleb(&d);
+			uint64_t count = aj_dw_uleb(&d);
+			for (uint64_t i = 0; i < count && !d.bad; i++) {
+				const char *s;
+				uint64_t v;
+				aj_dw_entry(&u, &d, fmt, nfmt, &s, &v);
+			}
+		} else {
+			for (;;) {
+				const char *s = aj_dw_str(&d);
+				if (s == NULL || *s == '\0') break;
+			}
+		}
+		if (d.bad) continue;
+		u.files = d.p;
+		d.p = prog;
+		/* The state machine: a row covers the addresses up to the next
+		 * row of its sequence. */
+		uint64_t addr = 0, file = 1, prev_addr = 0, prev_file = 0;
+		int64_t line = 1, prev_line = 0;
+		bool have_prev = false;
+		while (d.p < d.end && !d.bad) {
+			bool row = false, end_seq = false;
+			uint64_t op = aj_dw_u(&d, 1);
+			if (op >= opcode_base) {
+				uint64_t adj = op - opcode_base;
+				addr += min_inst * (adj / line_range);
+				line += line_base + (int64_t)(adj % line_range);
+				row = true;
+			} else if (op == 0) {
+				uint64_t size = aj_dw_uleb(&d);
+				if (d.bad || size == 0 || size > (uint64_t)(d.end - d.p)) break;
+				const uint8_t *next = d.p + size;
+				uint64_t sub = aj_dw_u(&d, 1);
+				if (sub == 1) row = end_seq = true;
+				else if (sub == 2) addr = aj_dw_u(&d, size - 1 == 4 ? 4 : 8);
+				d.p = next;
+			} else {
+				switch (op) {
+				case 1: /* copy */
+					row = true;
+					break;
+				case 2: /* advance_pc */
+					addr += min_inst * aj_dw_uleb(&d);
+					break;
+				case 3: /* advance_line */
+					line += aj_dw_sleb(&d);
+					break;
+				case 4: /* set_file */
+					file = aj_dw_uleb(&d);
+					break;
+				case 8: /* const_add_pc */
+					addr += min_inst * ((255 - opcode_base) / line_range);
+					break;
+				case 9: /* fixed_advance_pc */
+					addr += aj_dw_u(&d, 2);
+					break;
+				default:
+					for (uint8_t i = 0; i < oplens[op - 1]; i++) aj_dw_uleb(&d);
+					break;
+				}
+			}
+			if (!row) continue;
+			if (have_prev && prev_addr < addr && prev_line > 0 && prev_line <= INT32_MAX) {
+				for (int i = 0; i < n; i++) {
+					if (fr[i].addr < prev_addr || fr[i].addr >= addr || fr[i].line != 0) continue;
+					fr[i].line = (int)prev_line;
+					aj_dw_file(&u, prev_file, fr[i].file, sizeof fr[i].file);
+				}
+			}
+			prev_addr = addr, prev_file = file, prev_line = line, have_prev = !end_seq;
+			if (end_seq) addr = 0, file = 1, line = 1;
+		}
+	}
+}
+#else
+#include <dlfcn.h>
+#endif
+
+static void aj_backtrace(void) {
+	const char *env = getenv("ALJUNA_BACKTRACE");
+	if (env != NULL && strcmp(env, "0") == 0) return;
+	void *pcs[AJ_BT_MAX];
+	int n = aj_bt_capture(pcs, AJ_BT_MAX);
+	if (n == 0) return;
+	/* One buffer and one write, so two tasks panicking together do not
+	 * interleave; it is static because the panicking stack may be nearly
+	 * full. A panic while another is printing goes without a trace. */
+	static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+	static char text[16384];
+	if (pthread_mutex_trylock(&mu) != 0) return;
+	aj_bt_buf b = { text, 0, sizeof text };
+#if defined(AJ_BT_ELF)
+	static aj_bt_frame fr[AJ_BT_MAX];
+	static aj_bt_image im;
+	if (aj_bt_open(&im)) {
+		for (int i = 0; i < n; i++) {
+			/* A return address is the instruction after the call: one
+			 * byte back is inside the call, on its line. */
+			fr[i].addr = (uintptr_t)pcs[i] - im.base - 1;
+			fr[i].line = 0;
+			fr[i].file[0] = '\0';
+		}
+		if (im.line != NULL) aj_bt_lines(&im, fr, n);
+		for (int i = 0; i < n; i++) {
+			const char *sym = aj_bt_symbol(&im, fr[i].addr);
+			size_t mark = b.len;
+			aj_bt_puts(&b, "  at ");
+			if (sym == NULL || !aj_bt_demangle(sym, &b)) {
+				b.len = mark;
+				continue;
+			}
+			/* Only source lines: a builtin's place in the generated C is
+			 * of no use to the reader of a trace. */
+			size_t flen = strlen(fr[i].file);
+			if (fr[i].line > 0 && flen > 3 && strcmp(fr[i].file + flen - 3, ".aj") == 0) {
+				char num[24];
+				snprintf(num, sizeof num, ":%d)", fr[i].line);
+				aj_bt_puts(&b, " (");
+				aj_bt_puts(&b, fr[i].file);
+				aj_bt_puts(&b, num);
+			}
+			aj_bt_puts(&b, "\n");
+		}
+	}
+	aj_bt_close(&im);
+#else
+	/* Elsewhere the dynamic linker names what it can: exported functions,
+	 * and on macOS the static ones of an unstripped executable. */
+	for (int i = 0; i < n; i++) {
+		Dl_info info;
+		size_t mark = b.len;
+		aj_bt_puts(&b, "  at ");
+		if (dladdr((char *)pcs[i] - 1, &info) == 0 || info.dli_sname == NULL || !aj_bt_demangle(info.dli_sname, &b)) {
+			b.len = mark;
+			continue;
+		}
+		aj_bt_puts(&b, "\n");
+	}
+#endif
+	if (b.len > 0 && n == AJ_BT_MAX) aj_bt_puts(&b, "  ...\n"); /* the innermost frames only */
+	if (b.len > 0) aj_write_raw(2, b.p, b.len);
+	pthread_mutex_unlock(&mu);
 }
 
 /* ------------------------------------------------------------------ */
