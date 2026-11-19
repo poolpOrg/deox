@@ -947,9 +947,16 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 	var obj types.Object
 	switch len(t.Path) {
 	case 1:
-		obj = scope.Lookup(t.Path[0])
+		// Only a type can stand here: a function or a variable of the
+		// same name, nearer, does not hide it (shadow.go).
+		var hidden types.Object
+		obj, hidden = typeNamed(scope, t.Path[0])
 		if obj == nil {
-			c.errorf(t.At, "undefined type %s", t.Path[0])
+			if hidden != nil {
+				c.errorf(t.At, "%s is not a type: it is the %s %s", t.Path[0], kindOf(hidden), c.declaredAt(hidden))
+			} else {
+				c.errorf(t.At, "undefined type %s", t.Path[0])
+			}
 			return types.Typ[types.Invalid]
 		}
 	case 2:

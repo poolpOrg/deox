@@ -1296,6 +1296,18 @@ visibility, and import.
 - **Visibility** is per declaration: a declaration is either exported from
   its package or private to it. The only finer grain is the `internal`
   directory rule in §8.4.
+- **One namespace, and types where types are written.** The functions,
+  values, types and imports of a package share its names, and a local
+  declaration hides an outer one of the same name. Where the grammar
+  asks for a type, though, only a type can stand: in a signature, a
+  field, `let x: T`, a type argument. A name written there means the
+  nearest type of that name, whatever hides it in expressions, so
+  `fn u64() -> u64` is a function that returns a `u64`. In an
+  expression the nearest declaration wins: in that package `u64(x)`
+  calls the function, and the conversion cannot be written. An error
+  that comes of a hidden name says so, with both declarations: a local
+  `at` called where the function `at` was meant, a function called
+  where a conversion was.
 - **No cyclic imports.** The package graph is a DAG, which makes separate
   compilation and incremental builds straightforward.
 - **Initialisation order** follows the import graph: a package's

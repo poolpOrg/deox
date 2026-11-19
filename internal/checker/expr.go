@@ -1566,6 +1566,14 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		}
 		return t
 	}
+	if id, ok := ix.(*ast.Ident); ok {
+		// A type argument is a place where only a type can stand: a
+		// function or a variable of the same name does not hide it.
+		if obj, _ := typeNamed(c.fn.scope, id.Name); obj != nil && c.fn.scope.Lookup(id.Name) != obj {
+			c.info.Uses[id] = obj
+			return obj.(*types.TypeName).Type
+		}
+	}
 	op := c.expr(ix, nil)
 	if op.mode != typexpr {
 		c.errorf(ix.Pos(), "expected a type argument")
@@ -1650,7 +1658,11 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 			sig, ok = tp.SignatureBound(), tp.SignatureBound() != nil
 		}
 		if !ok {
-			c.errorf(e.At, "cannot call a value of type %s", callee.typ)
+			if note := c.hidesNote(e.Fun); note != "" {
+				c.errorf(e.At, "cannot call a value of type %s: %s", callee.typ, note)
+			} else {
+				c.errorf(e.At, "cannot call a value of type %s", callee.typ)
+			}
 			return c.invalidOp(e.At)
 		}
 		callee.sig = sig
@@ -2115,7 +2127,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				extra = append(extra, a.Value)
 				continue
 			}
-			c.errorf(a.At, "too many arguments to %s: it takes %d", name, len(params))
+			c.errorf(a.At, "too many arguments to %s: it takes %d%s", name, len(params), c.hidesType(e.Fun))
 			c.expr(a.Value, nil)
 			continue
 		}
