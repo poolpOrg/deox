@@ -817,12 +817,15 @@ The manifest is `aljuna.mod` at the module root, line based:
 module example.com/app
 require example.com/lib ../lib
 require example.com/net https://host/net.git v1.2.0
+require github.com/user/text @v0.3.1
 ```
 
 `module` states the import prefix; each `require` names a dependency's
 prefix and its location: a directory relative to the manifest, or a git
 URL (anything with a scheme, a `git@` host, or a `.git` suffix) followed
-by a version, which is a tag, a branch, or a commit hash. The compiler
+by a version, which is a tag, a branch, or a commit hash. `@VERSION`
+alone is the short form for the common case where the prefix names the
+repository: the URL is `https://` in front of the prefix. The compiler
 finds the manifest by walking up from the package being built; a
 package with none above it is a lone package that can import only the
 standard library.
@@ -926,12 +929,19 @@ each module once at its commit into the **module cache** (`$ALJUNA_CACHE`,
 else `$XDG_CACHE_HOME/aljuna`, else `~/.cache/aljuna`, under
 `mod/<prefix>@<commit>`, without its `.git`), and writes `aljuna.lock`
 next to the manifest: one line per git module in the whole build, direct
-or not, `PREFIX URL VERSION COMMIT`. The compiler maps a git require to
-the cache directory its lock line names, and stops with a message saying
-to run `aljuna get` when the lockfile is missing, pins a different
-version than the manifest asks for, or names a commit the cache does
-not hold. A module's local requires are followed the same way without
-the lockfile.
+or not, `PREFIX URL VERSION COMMIT h1:HASH`. The hash is SHA-256 over
+the fetched tree, every file by path, size and bytes: `aljuna get`
+checks it each time it runs, fetched or cached, and stops when a commit
+it pinned before no longer hashes the same, so a cache that was edited
+or a repository that serves something else for the same commit is
+caught before the build. It also says when a tag or a branch has moved
+to another commit since it was pinned. The compiler maps a git require
+to the cache directory its lock line names, and stops with a message
+saying to run `aljuna get` when the lockfile is missing, has no hash,
+pins a different version than the manifest asks for, or names a commit
+the cache does not hold; it does not hash the cache itself on every
+build. A module's local requires are followed the same way without the
+lockfile. There is no registry: a module's name is where it lives.
 
 **One version of a module per build.** If two dependencies want different
 versions of a third, that is an error the root manifest resolves by

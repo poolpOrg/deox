@@ -97,7 +97,7 @@ func TestGetAndBuild(t *testing.T) {
 		"example.com/lib " + libURL + " v1.0.0 " + libCommit,
 		"example.com/util " + utilURL + " v0.1.0 " + utilCommit,
 	} {
-		if !strings.Contains(string(lock), want+"\n") {
+		if !strings.Contains(string(lock), want+" h1:") {
 			t.Errorf("lockfile lacks %q:\n%s", want, lock)
 		}
 	}
@@ -143,7 +143,7 @@ func TestMissingLock(t *testing.T) {
 	}
 	// A lock that pins a different version than the manifest asks for.
 	root := filepath.Dir(filepath.Dir(pkg))
-	write(t, filepath.Join(root, checker.LockName), "example.com/lib file:///nowhere/lib.git v0.9.0 0123456789abcdef0123456789abcdef01234567\n")
+	write(t, filepath.Join(root, checker.LockName), "example.com/lib file:///nowhere/lib.git v0.9.0 0123456789abcdef0123456789abcdef01234567 h1:0000000000000000000000000000000000000000000000000000000000000000\n")
 	_, errs = checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg)
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "pins") {
 		t.Errorf("a stale lock was accepted: %v", errs)
@@ -176,5 +176,85 @@ func TestUnknownVersion(t *testing.T) {
 	err := Get(pkg, &out)
 	if err == nil || !strings.Contains(err.Error(), "no tag or branch v9.9.9") {
 		t.Errorf("unexpected: %v", err)
+	}
+}
+
+// The lockfile pins the tree as well as the commit: a cache that no
+// longer holds what was fetched is refused, and so is a lockfile from
+// before there was a hash.
+func TestLockHash(t *testing.T) {
+	pkg, _, libCommit, _, _ := setup(t)
+	root := filepath.Dir(filepath.Dir(pkg))
+	var out strings.Builder
+	if err := Get(pkg, &out); err != nil {
+		t.Fatalf("get: %v\n%s", err, out.String())
+	}
+	lockPath := filepath.Join(root, checker.LockName)
+	lock, err := checker.ReadLock(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := lock["example.com/lib"]
+	if e == nil || len(e.Hash) != len("h1:")+64 {
+		t.Fatalf("no tree hash for example.com/lib: %+v", e)
+	}
+	dir := checker.CacheDir("example.com/lib", libCommit)
+	again, err := checker.TreeHash(dir)
+	if err != nil || again != e.Hash {
+		t.Fatalf("the cached tree hashes to %s (%v), the lock says %s", again, err, e.Hash)
+	}
+	// One byte changes in the cache.
+	write(t, filepath.Join(dir, "greet", "greet.aj"), "pub fn hello(n: int) -> string { return \"tampered\" }\n")
+	err = Get(pkg, &out)
+	if err == nil || !strings.Contains(err.Error(), "hashes to") {
+		t.Errorf("get accepted a changed tree: %v", err)
+	}
+	// A lockfile without hashes is from an older get.
+	data, err := os.ReadFile(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old []string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if f := strings.Fields(line); len(f) == 5 && !strings.HasPrefix(line, "//") {
+			line = strings.Join(f[:4], " ")
+		}
+		old = append(old, line)
+	}
+	write(t, lockPath, strings.Join(old, "\n")+"\n")
+	_, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg)
+	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "no content hash") {
+		t.Errorf("the compiler accepted a lockfile without hashes: %v", errs)
+	}
+}
+
+// `require PREFIX @VERSION` takes the repository from the prefix.
+func TestShortRequire(t *testing.T) {
+	pkg, _, libCommit, _, _ := setup(t)
+	root := filepath.Dir(filepath.Dir(pkg))
+	// Stand in for the host: https://example.com/ is the test's directory.
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+filepath.Dir(root)+"/.insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://example.com/")
+	write(t, filepath.Join(root, "aljuna.mod"), "module example.com/app\nrequire example.com/lib @v1.0.0\n")
+	var out strings.Builder
+	if err := Get(pkg, &out); err != nil {
+		t.Fatalf("get: %v\n%s", err, out.String())
+	}
+	lock, err := checker.ReadLock(filepath.Join(root, checker.LockName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := lock["example.com/lib"]; e == nil || e.URL != "https://example.com/lib" || e.Commit != libCommit {
+		t.Errorf("lock entry: %+v, want https://example.com/lib at %s", e, libCommit)
+	}
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg); len(errs) > 0 {
+		t.Errorf("check: %v", errs[0])
+	}
+	for _, bad := range []string{"require lib @v1.0.0", "require example.com/lib @"} {
+		write(t, filepath.Join(root, "aljuna.mod"), "module example.com/app\n"+bad+"\n")
+		if _, err := checker.ParseManifest(filepath.Join(root, "aljuna.mod")); err == nil || !strings.Contains(err.Error(), "short form") {
+			t.Errorf("%q: got %v, want a short-form error", bad, err)
+		}
 	}
 }

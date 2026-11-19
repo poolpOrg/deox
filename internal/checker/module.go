@@ -2,7 +2,10 @@ package checker
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,10 +19,12 @@ import (
 //	module example.com/app
 //	require example.com/lib ../lib
 //	require example.com/net https://host/net.git v1.2.0
+//	require github.com/user/text @v0.3.1
 //
 // A require names a dependency's import prefix and its location: a
 // directory relative to the manifest, or a git URL and a version (a tag,
-// a branch, or a commit). Git dependencies are fetched by `aljuna get`
+// a branch, or a commit). `@VERSION` alone takes the URL from the
+// prefix: https:// in front of it. Git dependencies are fetched by `aljuna get`
 // into the module cache and pinned by the lockfile (SPEC §8.3); the
 // compiler only reads the lockfile.
 type Module struct {
@@ -42,12 +47,13 @@ type GitRequire struct {
 }
 
 // LockEntry is one line of aljuna.lock: a git require resolved to a
-// commit.
+// commit, and the hash of the tree that commit was fetched as.
 type LockEntry struct {
 	Prefix  string
 	URL     string
 	Version string
 	Commit  string
+	Hash    string // "h1:" and the hex SHA-256 of the tree, see TreeHash
 }
 
 // ManifestName is the file that marks a module root.
@@ -238,9 +244,24 @@ func ParseManifest(path string) (*Module, error) {
 			m.Prefix = fields[1]
 		case "require":
 			if len(fields) < 3 || len(fields) > 4 {
-				return nil, fmt.Errorf("%s:%d: require takes an import prefix and a directory, or an import prefix, a git URL and a version", path, line)
+				return nil, fmt.Errorf("%s:%d: require takes an import prefix and a directory, an import prefix and @VERSION, or an import prefix, a git URL and a version", path, line)
 			}
 			prefix := fields[1]
+			if len(fields) == 3 && strings.HasPrefix(fields[2], "@") {
+				// The prefix names the repository: no URL to repeat.
+				version := fields[2][1:]
+				if isStdPath(prefix) || version == "" {
+					return nil, fmt.Errorf("%s:%d: require %s %s: the short form needs a prefix that starts with a host, such as github.com/user/name, and a version after the @", path, line, prefix, fields[2])
+				}
+				if _, ok := m.Local[prefix]; ok {
+					return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, prefix)
+				}
+				if _, ok := m.Git[prefix]; ok {
+					return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, prefix)
+				}
+				m.Git[prefix] = &GitRequire{URL: "https://" + prefix, Version: version}
+				continue
+			}
 			if _, ok := m.Local[prefix]; ok {
 				return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, prefix)
 			}
@@ -276,7 +297,62 @@ func ParseManifest(path string) (*Module, error) {
 	return m, nil
 }
 
-// ReadLock reads a lockfile: one `PREFIX URL VERSION COMMIT` per line.
+// TreeHash is the content hash recorded in the lockfile for a fetched
+// module: SHA-256 over every file under dir in path order, each as its
+// slash-separated path, a NUL, its size in decimal, a NUL and its
+// bytes. A symbolic link is hashed as its target's text, not followed,
+// so nothing outside the tree is read.
+func TreeHash(dir string) (string, error) {
+	var paths []string
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			paths = append(paths, p)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("hash %s: %w", dir, err)
+	}
+	sort.Strings(paths)
+	h := sha256.New()
+	for _, p := range paths {
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return "", fmt.Errorf("hash %s: %w", dir, err)
+		}
+		st, err := os.Lstat(p)
+		if err != nil {
+			return "", fmt.Errorf("hash %s: %w", dir, err)
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(p)
+			if err != nil {
+				return "", fmt.Errorf("hash %s: %w", dir, err)
+			}
+			fmt.Fprintf(h, "%s\x00link\x00%s\x00", filepath.ToSlash(rel), target)
+			continue
+		}
+		if !st.Mode().IsRegular() {
+			return "", fmt.Errorf("hash %s: %s is neither a file nor a link", dir, rel)
+		}
+		fmt.Fprintf(h, "%s\x00%d\x00", filepath.ToSlash(rel), st.Size())
+		f, err := os.Open(p)
+		if err != nil {
+			return "", fmt.Errorf("hash %s: %w", dir, err)
+		}
+		_, err = io.Copy(h, io.LimitReader(f, st.Size()))
+		f.Close()
+		if err != nil {
+			return "", fmt.Errorf("hash %s: %w", dir, err)
+		}
+	}
+	return "h1:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// ReadLock reads a lockfile: one `PREFIX URL VERSION COMMIT HASH` per line.
 // A missing file is an empty lock with the error kept for messages.
 func ReadLock(path string) (map[string]*LockEntry, error) {
 	lock := map[string]*LockEntry{}
@@ -297,10 +373,13 @@ func ReadLock(path string) (map[string]*LockEntry, error) {
 			continue
 		}
 		fields := strings.Fields(text)
-		if len(fields) != 4 {
-			return lock, fmt.Errorf("%s:%d: a lock line is PREFIX URL VERSION COMMIT", path, line)
+		if len(fields) == 4 {
+			return lock, fmt.Errorf("%s:%d: this lock line has no content hash; it was written by an older aljuna get", path, line)
 		}
-		lock[fields[0]] = &LockEntry{Prefix: fields[0], URL: fields[1], Version: fields[2], Commit: fields[3]}
+		if len(fields) != 5 || !strings.HasPrefix(fields[4], "h1:") {
+			return lock, fmt.Errorf("%s:%d: a lock line is PREFIX URL VERSION COMMIT h1:HASH", path, line)
+		}
+		lock[fields[0]] = &LockEntry{Prefix: fields[0], URL: fields[1], Version: fields[2], Commit: fields[3], Hash: fields[4]}
 	}
 	return lock, nil
 }
@@ -309,9 +388,9 @@ func ReadLock(path string) (map[string]*LockEntry, error) {
 func WriteLock(path string, entries []*LockEntry) error {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Prefix < entries[j].Prefix })
 	var sb strings.Builder
-	sb.WriteString("// Written by aljuna get: every git dependency of the build, direct or not, pinned to a commit.\n")
+	sb.WriteString("// Written by aljuna get: every git dependency of the build, direct or not, pinned to a commit and to the hash of its tree.\n")
 	for _, e := range entries {
-		fmt.Fprintf(&sb, "%s %s %s %s\n", e.Prefix, e.URL, e.Version, e.Commit)
+		fmt.Fprintf(&sb, "%s %s %s %s %s\n", e.Prefix, e.URL, e.Version, e.Commit, e.Hash)
 	}
 	return os.WriteFile(path, []byte(sb.String()), 0o644)
 }

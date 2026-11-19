@@ -30,6 +30,9 @@ func Get(dir string, out io.Writer) error {
 	if m == nil {
 		return fmt.Errorf("no module manifest (%s) above %s", checker.ManifestName, dir)
 	}
+	// What the lockfile pinned before, if anything: a commit that was
+	// fetched once must hash the same when it is fetched again.
+	before, _ := checker.ReadLock(filepath.Join(m.Root, checker.LockName))
 	var entries []*checker.LockEntry
 	err = m.Expand(func(prefix string, r *checker.GitRequire, requester string) (string, error) {
 		commit, err := resolveVersion(r.URL, r.Version)
@@ -45,7 +48,19 @@ func Get(dir string, out io.Writer) error {
 		} else {
 			fmt.Fprintf(out, "cached %s %s (%s)\n", prefix, r.Version, commit[:12])
 		}
-		entries = append(entries, &checker.LockEntry{Prefix: prefix, URL: r.URL, Version: r.Version, Commit: commit})
+		hash, err := checker.TreeHash(cache)
+		if err != nil {
+			return "", fmt.Errorf("%s requires %s at %s %s: %w", requester, prefix, r.URL, r.Version, err)
+		}
+		if old := before[prefix]; old != nil && old.Hash != "" {
+			switch {
+			case old.Commit == commit && old.Hash != hash:
+				return "", fmt.Errorf("%s at commit %s hashes to %s, but %s recorded %s: the module cache (%s) or the repository does not hold what was fetched before; remove that directory and run aljuna get again, and do not build until the two agree", prefix, commit[:12], hash, checker.LockName, old.Hash, cache)
+			case old.Commit != commit && old.URL == r.URL && old.Version == r.Version:
+				fmt.Fprintf(out, "moved %s %s: %s was pinned, the remote now has %s\n", prefix, r.Version, old.Commit[:12], commit[:12])
+			}
+		}
+		entries = append(entries, &checker.LockEntry{Prefix: prefix, URL: r.URL, Version: r.Version, Commit: commit, Hash: hash})
 		return cache, nil
 	})
 	if err != nil {
