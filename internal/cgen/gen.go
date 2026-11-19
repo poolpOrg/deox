@@ -37,6 +37,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// unrollCalls is what a call to each function costs an unrolled
+	// loop (unroll.go).
+	unrollCalls map[*types.Func]int64
 	pkg         *types.Package // the unit's package under separate compilation; nil for one unit
 	bridge      bool           // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen

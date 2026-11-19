@@ -264,7 +264,9 @@ kept the three-deep loop nest and went through memory for every body,
 and `restrict` on the parameter changed nothing; a full-unroll pragma
 on the loops alone took it from 0.15 s to 0.12, Rust's 0.11. The
 backend now emits that hint for a loop over a literal range or a
-fixed-length array of at most 64 elements.
+fixed-length array of at most 64 elements, as long as what unrolling
+makes of the loop stays small: the hint is an order, and through a nest
+of four such loops around a call it made 360 copies of the callee.
 
 ## 2026-11-17, the suite: nine programs, four languages
 

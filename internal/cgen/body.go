@@ -1075,7 +1075,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		if r.Inclusive {
 			op = "<="
 		}
-		if n, ok := g.smallLiteral(r.Hi); ok && n <= 64 && !g.neverTurns(s.Body.Stmts, s.Label) {
+		if g.unrolls(s) {
 			g.w("AJ_UNROLL_FULL")
 		}
 		sc.header = false
@@ -1099,7 +1099,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		case checker.IterList:
 			length, at = ct+".len", ct+".items["+idx+"]"
 		}
-		if arr, ok := types.Underlying(g.typeOf(s.Iter)).(*types.Array); ok && ii.Kind == checker.IterArray && arr.Len <= 64 && !g.neverTurns(s.Body.Stmts, s.Label) {
+		if g.unrolls(s) {
 			g.w("AJ_UNROLL_FULL")
 		}
 		sc.header = false
