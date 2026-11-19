@@ -121,12 +121,12 @@ pub fn public_from_key(key: own pkey.Key) -> Result[PublicKey, pkey.Error] {
 
 /// The key of the library under the PrivateKey, for the packages that
 /// take one, such as `x509`.
-pub fn (k: PrivateKey) key() -> pkey.Key {
+pub fn (k: PrivateKey) pkey() -> pkey.Key {
     return k.key.clone()
 }
 
 /// The key of the library under the PublicKey.
-pub fn (k: PublicKey) key() -> pkey.Key {
+pub fn (k: PublicKey) pkey() -> pkey.Key {
     return k.key.clone()
 }
 
