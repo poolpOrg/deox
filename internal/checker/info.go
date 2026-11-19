@@ -64,7 +64,20 @@ type Info struct {
 	// the binding ends. The value is the binding: the *ast.LetStmt, the
 	// *ast.ForStmt, or the subject expression of a match, an if let or
 	// a while let.
+	// a while let. For a borrow made for one operation only (an argument
+	// of a call, an operand of an operator, a collection being indexed)
+	// that the code running meanwhile could reach through another
+	// handle, it is an XlOp naming the operation: the count is released
+	// when that expression has been evaluated.
 	XlBorrow map[ast.Expr]any
+	// XlTemps marks the operations some XlBorrow names in an XlOp.
+	XlTemps map[ast.Expr]bool
+	// XlExcl marks a place passed by & that is reached through a ref
+	// mut handle and whose callee could reach another handle to the
+	// object: the box counts a borrow from where the place is located,
+	// and is held exclusively, as by an inout method, for the call
+	// itself, which expects XlHeld borrows in it.
+	XlExcl map[ast.Expr]bool
 	// XlHeld gives, for a change made through a ref mut handle (the
 	// field selection through the handle in an assignment target or a
 	// & argument, the call of an inout method), the number of borrows
@@ -75,6 +88,15 @@ type Info struct {
 	// with the map's type: it inserts or replaces, where every other
 	// m[k] names the value of a key that is there.
 	MapStores map[*ast.IndexExpr]*types.Named
+}
+
+// XlOp is the value of Info.XlBorrow for a borrow counted while one
+// operation is evaluated: Expr is the call, the operator, the index or
+// the interpolated string, of which Part, counted from one, is the
+// part being formatted.
+type XlOp struct {
+	Expr ast.Expr
+	Part int
 }
 
 // DeclInfo is one top-level declaration with its file.
@@ -225,6 +247,8 @@ func newInfo() *Info {
 		Borrowed:    map[ast.Expr]bool{},
 		MatchDeref:  map[ast.Expr]bool{},
 		XlBorrow:    map[ast.Expr]any{},
+		XlTemps:     map[ast.Expr]bool{},
+		XlExcl:      map[ast.Expr]bool{},
 		XlHeld:      map[ast.Expr]int{},
 		MapStores:   map[*ast.IndexExpr]*types.Named{},
 	}

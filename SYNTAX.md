@@ -359,7 +359,10 @@ a `for x in h.items`) is counted in the object until its scope ends:
 meanwhile `h` cannot be replaced, a change to another field through
 `h` goes ahead, and a change through any other handle to the object
 panics. Copy first (`h.name.copy()`), or let the borrow's scope end
-(SPEC §2.9). `weak h` makes a non-owning
+(SPEC §2.9). A borrow made for one call, `f(h.name, k)`, is counted
+until the call returns when the callee is handed something that could
+lead to another handle to the object, as `k` here; `f(h.name)` costs
+nothing. `weak h` makes a non-owning
 handle from a `ref`; `w.upgrade()` returns `Option[ref T]`, `None` once the
 object is gone.
 

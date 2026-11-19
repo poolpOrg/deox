@@ -32,14 +32,20 @@ type fnState struct {
 	// is set while a place is generated to be read, not changed.
 	xlScope map[any]*scope
 	reading int
-	inst    *fnInst
-	decls   strings.Builder // hoisted declarations
-	body    strings.Builder
-	indent  int
-	scopes  []*scope
-	vars    map[*types.Var]*cvar
-	retType types.Type
-	temps   []*cvar // owned temporaries of the current statement
+	// xlTemps are the borrows counted so far for each operation that
+	// holds them until it has been evaluated (Info.XlBorrow, XlOp).
+	xlTemps map[checker.XlOp][]xlTemp
+	// unwinding is set while the panic handler is rendered: the
+	// process is ending, and a deferred statement counts nothing.
+	unwinding bool
+	inst      *fnInst
+	decls     strings.Builder // hoisted declarations
+	body      strings.Builder
+	indent    int
+	scopes    []*scope
+	vars      map[*types.Var]*cvar
+	retType   types.Type
+	temps     []*cvar // owned temporaries of the current statement
 	// outer holds the pending temporaries of the enclosing statements,
 	// innermost last, so an exit from a nested block drops them too.
 	outer  [][]*cvar
@@ -102,6 +108,16 @@ type scope struct {
 	// evaluated once, before the loop, so a break or a continue in it
 	// (`for x in (m.get(k) or continue)`) is the enclosing loop's.
 	header bool
+}
+
+// xlTemp is a borrow counted in the box behind the handle held in the
+// C local hx, live while the flag says so. excl marks a place passed by
+// &: the box is also held exclusively for the call, which expects n
+// borrows in it.
+type xlTemp struct {
+	hx, live string
+	excl     bool
+	n        int
 }
 
 type cleanup struct {
@@ -234,6 +250,9 @@ func (g *Gen) xlHold(node ast.Expr, ht types.Type, h string) string {
 	if b == nil {
 		return h
 	}
+	if op, ok := b.(checker.XlOp); ok {
+		return g.xlHoldTemp(op, node, ht, h)
+	}
 	g.fn.varN++
 	hx := g.frameSlot(g.cType(ht), fmt.Sprintf("hx_%d", g.fn.varN))
 	live := g.frameSlot("bool", fmt.Sprintf("hx_%d_live", g.fn.varN))
@@ -246,6 +265,84 @@ func (g *Gen) xlHold(node ast.Expr, ht types.Type, h string) string {
 	sc.cleanups = append(sc.cleanups, c)
 	g.fn.all = append(g.fn.all, c)
 	return hx
+}
+
+// xlHoldTemp counts a borrow that lasts until the operation op has been
+// evaluated (xlFinish). The handle and its flag are plain locals: a
+// panic ends the process, so only the exits that leave the operation
+// half-evaluated, a ? or a return in a later operand, need to find
+// them, and those run the cleanups of the scope the operation is in.
+func (g *Gen) xlHoldTemp(op checker.XlOp, node ast.Expr, ht types.Type, h string) string {
+	if g.fn.unwinding {
+		return h
+	}
+	g.fn.varN++
+	hx := fmt.Sprintf("hx_%d", g.fn.varN)
+	live := hx + "_live"
+	fmt.Fprintf(&g.fn.decls, "\t%s %s; bool %s = 0;\n", g.cType(ht), hx, live)
+	g.w("%s = %s; aj_xl_borrow(&%s->hdr); %s = 1;", hx, h, hx, live)
+	sc := g.fn.xlScope[op]
+	if sc == nil {
+		sc = g.fn.scopes[len(g.fn.scopes)-1]
+	}
+	sc.cleanups = append(sc.cleanups, cleanup{xl: hx, xlLive: live})
+	if g.fn.xlTemps == nil {
+		g.fn.xlTemps = map[checker.XlOp][]xlTemp{}
+	}
+	g.fn.xlTemps[op] = append(g.fn.xlTemps[op], xlTemp{hx: hx, live: live, excl: g.info.XlExcl[node], n: g.info.XlHeld[node]})
+	return hx
+}
+
+// xlExclBegin holds exclusively, for the call x about to be made, the
+// boxes of the places it passes by & that were counted where they were
+// located. The arguments are computed to the end first, so that
+// nothing they run finds the box held.
+func (g *Gen) xlExclBegin(x ast.Expr, args []string) {
+	var held []xlTemp
+	for _, t := range g.fn.xlTemps[checker.XlOp{Expr: x}] {
+		if t.excl {
+			held = append(held, t)
+		}
+	}
+	if len(held) == 0 {
+		return
+	}
+	for i, a := range args {
+		if a == "" {
+			continue
+		}
+		name := g.tmp("a")
+		g.w("__auto_type %s = %s;", name, a)
+		args[i] = name
+	}
+	for _, t := range held {
+		g.w("aj_xl_begin_n(&%s->hdr, %d);", t.hx, t.n)
+	}
+}
+
+// xlFinish releases the borrows counted for the operation op once its
+// value v is computed, and returns the value.
+func (g *Gen) xlFinish(op checker.XlOp, v string) string {
+	held := g.fn.xlTemps[op]
+	if len(held) == 0 {
+		return v
+	}
+	delete(g.fn.xlTemps, op)
+	if v != "" {
+		name := g.tmp("o")
+		g.w("__auto_type %s = %s;", name, v)
+		v = name
+	}
+	for i := len(held) - 1; i >= 0; i-- {
+		if t := held[i]; t.excl {
+			g.w("aj_xl_end_n(&%s->hdr, %d);", t.hx, t.n)
+		}
+	}
+	for i := len(held) - 1; i >= 0; i-- {
+		t := held[i]
+		g.w("if (%s) { aj_xl_release(&%s->hdr); %s = 0; }", t.live, t.hx, t.live)
+	}
+	return v
 }
 
 // xlBinding notes the scope in which the binding b, a let, a for or
@@ -1521,6 +1618,11 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			ht := g.typeOf(x.X)
 			reading := g.fn.reading > 0
 			h := g.xlHold(x, ht, g.genExpr(x.X, false))
+			if _, held := g.info.XlBorrow[x].(checker.XlOp); held && !reading {
+				// Passed by & and counted for the call, which checks
+				// the box when it takes it (xlExclBegin).
+				return fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field))
+			}
 			if r, ok := ht.(*types.Ref); ok && r.Mut && !reading {
 				// A place to change: the box may hold the borrows the
 				// checker counted, and no other.
@@ -1536,6 +1638,18 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		}
 		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 	case *ast.IndexExpr:
+		if op := (checker.XlOp{Expr: x}); g.fn.reading > 0 && g.info.XlTemps[x] && g.fn.xlScope[op] == nil {
+			// An element read where it lies, of a collection that
+			// counts a borrow while the index is evaluated: located
+			// now, so that the count ends with the index.
+			g.xlBinding(op)
+			p := g.genPlace(x)
+			delete(g.fn.xlScope, op)
+			if len(g.fn.xlTemps[op]) == 0 {
+				return p
+			}
+			return "(*" + g.xlFinish(op, "&"+p) + ")"
+		}
 		var base string
 		if g.isPlace(x.X) || g.throughHandle(x.X) {
 			// A collection behind a handle is a place too: an element
@@ -1753,6 +1867,20 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 		g.fn.reading = 0
 		defer func() { g.fn.reading = saved }()
 	}
+	if g.info.XlTemps[e] {
+		if _, fs := e.(*ast.FString); !fs {
+			// An operand counts a borrow until e has been evaluated.
+			op := checker.XlOp{Expr: e}
+			g.xlBinding(op)
+			v := g.genExpr0(e, consume)
+			delete(g.fn.xlScope, op)
+			return g.xlFinish(op, v)
+		}
+	}
+	return g.genExpr0(e, consume)
+}
+
+func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	g.coverExpr(e)
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -2218,18 +2346,27 @@ func (g *Gen) genFString(x *ast.FString, consume bool) string {
 // genFStringInto appends the pieces of an f-string to the aj_sb at sb,
 // an lvalue.
 func (g *Gen) genFStringInto(x *ast.FString, sb string) {
-	for _, part := range x.Parts {
+	for i, part := range x.Parts {
 		if part.X == nil {
 			g.w("aj_sb_push_str(&%s, %s);", sb, g.stringLit(unescape(part.Text)))
 			continue
+		}
+		// A part may count a borrow until it has been formatted.
+		op := checker.XlOp{Expr: x, Part: i + 1}
+		if g.info.XlTemps[x] {
+			g.xlBinding(op)
 		}
 		t := g.typeOf(part.X)
 		val := g.genExpr(part.X, false)
 		if part.Spec != "" {
 			g.pushWithSpec(sb, t, val, part.Spec, part.X.Pos())
-			continue
+		} else {
+			g.pushFormatted(sb, t, val)
 		}
-		g.pushFormatted(sb, t, val)
+		if g.info.XlTemps[x] {
+			delete(g.fn.xlScope, op)
+			g.xlFinish(op, "")
+		}
 	}
 }
 
@@ -2800,6 +2937,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			p := sig.Params[i]
 			return g.coerce(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type)
 		})...)
+		g.xlExclBegin(x, args)
 		call := fmt.Sprintf("%s.fn(%s)", fv, strings.Join(args, ", "))
 		if sig.Result == nil || isNever(sig.Result) {
 			g.w("%s;", call)
@@ -2905,6 +3043,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		return a
 	})...)
+	g.xlExclBegin(x, args)
 	if xlField != nil {
 		xlHandle = g.tmp("hx")
 		rp := g.tmp("rp")
@@ -2960,6 +3099,7 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
 		return g.genExpr(ci.Args[i], sig.Params[i].Mode == ast.Own)
 	})...)
+	g.xlExclBegin(x, args)
 	call := fmt.Sprintf("%s.vt->%s(%s)", recv, fieldC(sel.Sel), strings.Join(args, ", "))
 	if sig.Result == nil {
 		g.w("%s;", call)
@@ -3685,9 +3825,11 @@ func (g *Gen) unwindText(fs *fnState) string {
 	oldPos, oldLine := fs.pos, fs.line
 	fs.pos, fs.line = token.Pos{}, lineState{}
 	fs.scopes = append(fs.scopes, &scope{})
+	fs.unwinding = true
 	for i := len(fs.all) - 1; i >= 0; i-- {
 		g.emitCleanup(fs.all[i])
 	}
+	fs.unwinding = false
 	fs.scopes = fs.scopes[:len(fs.scopes)-1]
 	if g.debug {
 		g.endLines(fs)

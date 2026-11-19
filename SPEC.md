@@ -253,7 +253,9 @@ that same handle place, and an inout method call through a handle, on
 the object or on one of its fields, holds it exclusively for the call,
 so a borrow or a change made through another handle meanwhile traps
 with a message naming the rule (the exact rule is under Exclusivity
-below). Nothing is atomic: what a `ref mut` can reach never crosses a
+below). A borrow made for one call or one operator counts itself the
+same way, for that operation, when what runs meanwhile could reach
+another handle to the object, which its types tell. Nothing is atomic: what a `ref mut` can reach never crosses a
 task. A borrow through a handle also holds, statically, the place the
 handle is stored in, so the object outlives the borrow (below, under
 Exclusivity).
@@ -424,9 +426,9 @@ A borrow that a call returned through a handle may point anywhere in
 the object, behind further handles included. A `ref mut` handle handed
 to a call may not sit beside an operand that points into the object
 behind it, `f(h.name, h)`: the callee could change the object under
-the borrow, and no run-time check covers a borrow made for one call.
-What a second handle to the same object does elsewhere cannot be seen
-statically and is covered by the two layers below.
+the borrow, and the checker can see that it is the same handle. What a
+second handle to the same object does, in the callee or elsewhere,
+cannot be seen statically and is covered by the two layers below.
 
 A variable that holds a slice borrows what the slice views from its
 declaration to the end of its scope, like any borrow local:
@@ -494,7 +496,8 @@ strings and other values that are not copied, the collection of an
 index, an element of a tuple of borrows written as a match subject. Such
 an operand may not be followed, in the same expression, by one that
 changes or moves a place it reads from, or that hands a callee the
-`ref mut` handle it was read through:
+`ref mut` handle it was read through (another handle to the same object
+is the run-time count's, below):
 
 ```
 xs[0] == take_all(&xs)       // refused: == reads xs[0] after take_all has run
@@ -546,17 +549,47 @@ nothing and the else branch included; those of a `while let`, for one
 round; a `for` loop. What the borrow is made of does not matter: a
 field, an element, a slice, the result of a call that returns a borrow,
 the value of a branch or a block, in which case it is held where the
-value lands. The handle is evaluated once, where the borrow is read. A
-borrow made for one expression, an argument or an operand, takes no
-count: the static rules above cover it against the handle it was read
-through, and nothing covers it against a second handle that the same
-call is not given.
+value lands. The handle is evaluated once, where the borrow is read.
+
+A borrow made for one operation, an argument of a call or its receiver,
+an operand of an operator, a collection being indexed, a part of an
+interpolated string, lives until that operation is done. The static
+rules cover it against the handle it was read through. It takes a count
+for the operation only when the code that runs meanwhile could reach a
+`ref mut` handle to an object of the same type: the callee, through
+another argument, its receiver, what a closure argument mentions, the
+borrowed value itself or a package-level value; an operand evaluated
+after it, through what it passes to a call or changes. Types alone
+decide: a value leads to a handle through its fields, payloads,
+elements and handles, and a closure with an environment, an interface
+and a type parameter may hide one.
+
+```
+f(h.name)            // no count: nothing f is given leads to a handle
+f(h.name, g.name)    // no count
+f(h.name, k)         // k is a ref mut of h's type: h.name counts until f returns
+node.depth()         // a Node holds handles to Nodes: the object counts for the call
+h.items.len()        // no count: len() runs no code
+h.name == wipe(k)    // h.name counts until == is done: wipe(k) traps if it changes h's object
+```
+
+A number, a bool or a raw pointer is copied where it is read and never
+counts; a larger value that is trivial to copy does, since a callee may
+be handed it where it lies. A place passed by `&` through a handle
+counts the same way from where it is located, and for the call itself
+the object is held exclusively, as by an inout method: the callee may
+read it through another handle, and may neither change it nor keep a
+borrow of it that way while it writes through the place. Two places
+passed by `&` through the same handle place, `swap(&h.a, &h.b)`, share
+one hold.
 
 A change through a handle, an assignment, a `&` argument, an inout
 method on the object or on one of its fields, checks the count of its
 box. It may find exactly the borrows the checker has accounted for:
 those live in the same function that were read through the same handle
-place, which the place rule has already found disjoint from the change.
+place, which the place rule has already found disjoint from the change,
+and the borrows that an operation around the change counts for itself
+through that place, as `h.name` in `f(h.name, bump(&h.hits), k)`.
 Any other count is a borrow through another handle, and the change
 traps.
 

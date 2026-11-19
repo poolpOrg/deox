@@ -793,11 +793,20 @@ func (c *Checker) basicLit(e *ast.BasicLit) *operand {
 }
 
 func (c *Checker) fstring(e *ast.FString) *operand {
-	for _, part := range e.Parts {
+	for pi, part := range e.Parts {
 		if part.X == nil {
 			continue
 		}
+		// Each part is formatted before the next is evaluated; a
+		// format() method is handed the value and nothing else.
+		self := XlOp{Expr: e, Part: pi + 1}
+		c.openXl(self)
 		op := c.valueExpr(part.X, nil, "f-string")
+		if op.mode == value {
+			_, basic := op.typ.(*types.Basic)
+			c.holdOps(self, []xlItem{{op: op, expr: part.X, typ: op.typ}}, false, basic)
+		}
+		c.closeXl()
 		if op.mode == invalid {
 			continue
 		}
@@ -950,8 +959,13 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if e.Op.Precedence() >= 7 { // arithmetic
 		opWant = want
 	}
+	c.openXl(XlOp{Expr: e})
+	defer c.closeXl()
+	m0 := c.xlMark()
 	x := c.valueExpr(e.X, opWant, "operand")
+	m1 := c.xlMark()
 	y := c.valueExpr(e.Y, nil, "operand")
+	m2 := c.xlMark()
 	if x.mode == invalid || y.mode == invalid {
 		return c.invalidOp(e.At)
 	}
@@ -960,6 +974,13 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if !ok {
 		return c.invalidOp(e.At)
 	}
+	// An operator on a basic type calls nothing; equals() and compare()
+	// of anything else are handed both operands.
+	_, basic := t.(*types.Basic)
+	c.holdOps(XlOp{Expr: e}, []xlItem{
+		{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
+		{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
+	}, false, basic)
 	isCmp := e.Op == token.EQL || e.Op == token.NEQ || e.Op == token.LSS || e.Op == token.LEQ || e.Op == token.GTR || e.Op == token.GEQ
 	if isCmp {
 		switch e.Op {
@@ -1377,6 +1398,10 @@ func indexedLiteralWant(e *ast.IndexExpr, want types.Type) types.Type {
 }
 
 func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
+	// The collection is located, then the index is evaluated: a borrow
+	// read through a ref mut handle may have to count itself meanwhile.
+	c.openXl(XlOp{Expr: e})
+	defer c.closeXl()
 	x := c.expr(e.X, indexedLiteralWant(e, want))
 	switch x.mode {
 	case invalid:
@@ -1397,11 +1422,16 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	if c.isMap(x.typ) {
 		return c.mapIndex(e, x)
 	}
+	m0 := c.xlMark()
 	ix := c.valueExpr(e.Index[0], nil, "index")
 	if ix.mode == invalid {
 		return ix
 	}
 	c.checkHeldAcross(x, "the collection being indexed", e.Index[0])
+	c.holdOps(XlOp{Expr: e}, []xlItem{
+		{op: x, expr: e.X, typ: x.typ},
+		{op: ix, expr: e.Index[0], typ: ix.typ, chg: [2]int{m0, c.xlMark()}},
+	}, false, true)
 	var elem types.Type
 	switch u := types.Underlying(x.typ).(type) {
 	case *types.Array:
@@ -1470,6 +1500,7 @@ func (c *Checker) mapIndex(e *ast.IndexExpr, x *operand) *operand {
 		c.errorf(e.At, "a map has no ranges; index it with one key")
 		return c.invalidOp(e.At)
 	}
+	m0 := c.xlMark()
 	k := c.valueExpr(e.Index[0], kt, "key")
 	if k.mode == invalid {
 		return k
@@ -1477,6 +1508,12 @@ func (c *Checker) mapIndex(e *ast.IndexExpr, x *operand) *operand {
 	c.fixOpen(k, kt)
 	c.assignTo(k, kt, "key", k.pos)
 	c.checkHeldAcross(x, "the map being indexed", e.Index[0])
+	// The lookup hashes and compares keys, which a key type may do
+	// with methods of its own.
+	c.holdOps(XlOp{Expr: e}, []xlItem{
+		{op: x, expr: e.X, typ: x.typ},
+		{op: k, expr: e.Index[0], typ: k.typ, chg: [2]int{m0, c.xlMark()}},
+	}, false, false)
 	if store {
 		c.consume(k, "store the key of this assignment")
 		c.info.MapStores[e] = mt
@@ -1579,6 +1616,14 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 // Calls
 
 func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
+	// A borrow an operand reads through a ref mut handle may have to
+	// count itself until the call returns (holdOps).
+	c.openXl(XlOp{Expr: e})
+	defer c.closeXl()
+	return c.call0(e, want)
+}
+
+func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	if t := c.tupleType(e.Fun); t != nil {
 		// (int, string)(p): a tuple type written as a conversion.
 		return c.conversion(&operand{mode: typexpr, typ: t, pos: e.Fun.Pos()}, e, want)
@@ -2017,16 +2062,17 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		return c.invalidOp(e.At)
 	}
 	// Receiver.
+	recvChg := [2]int{c.xlMark(), c.xlMark()}
 	if callee.recv != nil && sig.Recv != nil {
 		c.checkReceiver(callee, sig.Recv)
 		if x := callee.recv; sig.Recv.Mode == ast.Inout && x.mode == value {
 			if callee.method != nil && callee.method.derefs > 0 && isMutHandle(x.typ) {
-				c.info.XlHeld[e] = c.xlHeld(c.handleKey(x))
+				c.logChange(c.handleKey(x), handleBox(x.typ), e)
 			} else if x.xlNode != nil {
-				c.changeThrough(x)
-				c.info.XlHeld[e] = c.info.XlHeld[x.xlNode]
+				c.changeThrough(x, e)
 			}
 		}
+		recvChg[1] = c.xlMark()
 	}
 	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
 		c.errorf(e.At, "calling the C function %s needs an unsafe block (SPEC §9)", name)
@@ -2093,6 +2139,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	}
 	generic := len(sig.TypeParams) > 0
 	ops := make([]*operand, len(params))
+	opChg := make([][2]int, len(params))
 	if generic && want != nil && sig.Result != nil {
 		types.Unify(sig.Result, want, binds)
 	}
@@ -2120,7 +2167,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				}
 			}
 			c.escaping = p.Mode == ast.Own
+			opChg[i][0] = c.xlMark()
 			ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+			opChg[i][1] = c.xlMark()
 			c.escaping = true
 			if ops[i].mode == invalid {
 				continue
@@ -2239,6 +2288,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		c.checkBuiltinNeeds(callee.recv.typ, name, e.At)
 	}
 	c.checkCallConflicts(callee, sig, ops, bound)
+	c.holdCall(e, callee, sig, ops, bound, recvChg, opChg)
 	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound, Extra: extra}
 	if callee.recv != nil && callee.method != nil {
 		ci.Kind = CallMethod
@@ -2445,7 +2495,8 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 	}
 	// A ref mut handle given to the callee lets it change the object
 	// while another operand points into that same object through the
-	// same handle; no run-time check covers a borrow made for a call.
+	// same handle. That much is seen here; another handle to the object
+	// is what the count of a borrow made for a call is for (holdOps).
 	for i, a := range uses {
 		if !a.handle {
 			continue

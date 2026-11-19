@@ -812,7 +812,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	sel := x.Fun.(*ast.SelectorExpr)
 	sig := ci.Sig
 	if l.simpleABI(sig) {
-		return l.dynDirect(ci, iface, sel.Sel, sig)
+		return l.dynDirect(x, ci, iface, sel.Sel, sig)
 	}
 	key := "dyn:" + l.g.typeKey(iface) + ":" + sel.Sel
 	name, ok := l.bridges[key]
@@ -887,6 +887,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
 	}
 	args = append(args, vals...)
+	l.xlExclBegin(x)
 	switch {
 	case hasAgg:
 		l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
@@ -1495,6 +1496,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
 	}
 	args = append(args, vals...)
+	l.xlExclBegin(x)
 	switch {
 	case hasAgg:
 		l.emit("call void @%s(%s)", name, strings.Join(args, ", "))

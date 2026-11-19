@@ -672,9 +672,10 @@ type llFn struct {
 	blockN      int
 	vars        map[*types.Var]*llVar
 	scopes      []*llScope
-	xlScope     map[any]*llScope // where each binding keeps its run-time borrows (xlHold)
-	placing     int              // inside place(): the address of something that may be changed
-	reading     int              // inside exprBase() on its own: the address of something only read
+	xlScope     map[any]*llScope            // where each binding keeps its run-time borrows (xlHold)
+	xlTemps     map[checker.XlOp][]llXlTemp // the borrows counted for each operation until it is evaluated
+	placing     int                         // inside place(): the address of something that may be changed
+	reading     int                         // inside exprBase() on its own: the address of something only read
 	loops       []llLoop
 	term        bool
 	retT        types.Type
@@ -1808,6 +1809,21 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 }
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
+	if l.g.info.XlTemps[e] {
+		if _, fs := e.(*ast.FString); !fs {
+			// An operand counts a borrow until e has been evaluated.
+			op := checker.XlOp{Expr: e}
+			l.xlBinding(op)
+			v := l.expr0(e, want)
+			delete(l.fn.xlScope, op)
+			l.xlFinish(op)
+			return v
+		}
+	}
+	return l.expr0(e, want)
+}
+
+func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 	if l.fn.placing > 0 || l.fn.reading > 0 {
 		// An operand inside a place is its own expression.
 		p, r := l.fn.placing, l.fn.reading
@@ -2179,6 +2195,16 @@ func (l *llGen) exprBase(e ast.Expr) string {
 		return l.place(x)
 	case *ast.IndexExpr:
 		if _, ok := x.Index[0].(*ast.RangeExpr); !ok {
+			op := checker.XlOp{Expr: x}
+			if l.fn.reading > 0 && l.g.info.XlTemps[x] && l.fn.xlScope[op] == nil {
+				// An element read where it lies, of a collection that
+				// counts a borrow while the index is evaluated.
+				l.xlBinding(op)
+				p := l.place(x)
+				delete(l.fn.xlScope, op)
+				l.xlFinish(op)
+				return p
+			}
 			return l.place(x)
 		}
 	case *ast.SelectorExpr:
@@ -2274,84 +2300,95 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 	sb := l.allocaFor(sbT, "sb")
 	l.memzero(sb, sbT)
 	l.declare("aj_sb_push_bytes", "declare void @aj_sb_push_bytes(ptr, ptr, i64)")
-	for _, part := range x.Parts {
+	for i, part := range x.Parts {
 		if part.X == nil {
 			if text := unescape(part.Text); text != "" {
 				l.emit("call void @aj_sb_push_bytes(ptr %s, ptr %s, i64 %d)", sb, l.cstr(text), len(text))
 			}
 			continue
 		}
-		v := l.expr(part.X, nil)
-		for {
-			switch v.t.(type) {
-			case *types.Ref, *types.Weak:
-				base, elem := l.derefPtr(v.v, v.t)
-				if l.isScalar(elem) {
-					v = llVal{t: elem, v: l.load(elem, base), place: true}
-				} else {
-					v = llVal{t: elem, v: base, place: true}
+		// A part may count a borrow until it has been formatted.
+		op := checker.XlOp{Expr: x, Part: i + 1}
+		if l.g.info.XlTemps[x] {
+			l.xlBinding(op)
+		}
+		func() {
+			v := l.expr(part.X, nil)
+			for {
+				switch v.t.(type) {
+				case *types.Ref, *types.Weak:
+					base, elem := l.derefPtr(v.v, v.t)
+					if l.isScalar(elem) {
+						v = llVal{t: elem, v: l.load(elem, base), place: true}
+					} else {
+						v = llVal{t: elem, v: base, place: true}
+					}
+					continue
 				}
-				continue
+				break
 			}
-			break
-		}
-		t := v.t
-		if _, named := t.(*types.Named); named && part.Spec != "" {
-			// The spec applies to the text the value formats to.
-			tmp := l.allocaFor(sbT, "sbpad")
-			l.memzero(tmp, sbT)
-			if l.pushFormatted(tmp, v) {
-				l.rtBridge("ajb_rt_push_fmt_sb", "void ajb_rt_push_fmt_sb(aj_sb *sb, aj_sb *tmp, const char *spec, int64_t n) { aj_string s = aj_sb_into_string(tmp); aj_sb_push_fmt_str(sb, s, spec, (aj_size)n); aj_str_drop(s); }", "declare void @ajb_rt_push_fmt_sb(ptr, ptr, ptr, i64)")
-				l.emit("call void @ajb_rt_push_fmt_sb(ptr %s, ptr %s, ptr %s, i64 %d)", sb, tmp, l.cstr(part.Spec), len(part.Spec))
-				continue
+			t := v.t
+			if _, named := t.(*types.Named); named && part.Spec != "" {
+				// The spec applies to the text the value formats to.
+				tmp := l.allocaFor(sbT, "sbpad")
+				l.memzero(tmp, sbT)
+				if l.pushFormatted(tmp, v) {
+					l.rtBridge("ajb_rt_push_fmt_sb", "void ajb_rt_push_fmt_sb(aj_sb *sb, aj_sb *tmp, const char *spec, int64_t n) { aj_string s = aj_sb_into_string(tmp); aj_sb_push_fmt_str(sb, s, spec, (aj_size)n); aj_str_drop(s); }", "declare void @ajb_rt_push_fmt_sb(ptr, ptr, ptr, i64)")
+					l.emit("call void @ajb_rt_push_fmt_sb(ptr %s, ptr %s, ptr %s, i64 %d)", sb, tmp, l.cstr(part.Spec), len(part.Spec))
+					return
+				}
 			}
-		}
-		if _, named := t.(*types.Named); named && l.pushFormatted(sb, v) {
-			continue
-		}
-		b := basicOf(t)
-		spec := part.Spec
-		switch {
-		case b != nil && (b.Kind == types.String || b.Kind == types.Bytes):
-			if spec != "" {
-				l.rtBridge("ajb_rt_push_fmt_str", "void ajb_rt_push_fmt_str(aj_sb *sb, const aj_string *s, const char *spec, int64_t n) { aj_sb_push_fmt_str(sb, *s, spec, (aj_size)n); }", "declare void @ajb_rt_push_fmt_str(ptr, ptr, ptr, i64)")
-				l.emit("call void @ajb_rt_push_fmt_str(ptr %s, ptr %s, ptr %s, i64 %d)", sb, v.v, l.cstr(spec), len(spec))
-			} else {
-				l.rtBridge("ajb_rt_push_str", "void ajb_rt_push_str(aj_sb *sb, const aj_string *s) { aj_sb_push_str(sb, *s); }", "declare void @ajb_rt_push_str(ptr, ptr)")
-				l.emit("call void @ajb_rt_push_str(ptr %s, ptr %s)", sb, v.v)
+			if _, named := t.(*types.Named); named && l.pushFormatted(sb, v) {
+				return
 			}
-		case b != nil && b.Kind == types.Bool:
-			l.declare("aj_sb_push_bool", "declare void @aj_sb_push_bool(ptr, i1 zeroext)")
-			l.emit("call void @aj_sb_push_bool(ptr %s, i1 zeroext %s)", sb, v.v)
-		case b != nil && b.Kind == types.Rune:
-			l.declare("aj_sb_push_rune", "declare void @aj_sb_push_rune(ptr, i32)")
-			l.emit("call void @aj_sb_push_rune(ptr %s, i32 %s)", sb, v.v)
-		case b != nil && isFloatKind(b):
-			d := l.coerce(v, types.Typ[types.F64]).v
-			if spec != "" {
-				l.declare("aj_sb_push_fmt_f64", "declare void @aj_sb_push_fmt_f64(ptr, double, ptr, i64)")
-				l.emit("call void @aj_sb_push_fmt_f64(ptr %s, double %s, ptr %s, i64 %d)", sb, d, l.cstr(spec), len(spec))
-			} else {
-				l.declare("aj_sb_push_f64", "declare void @aj_sb_push_f64(ptr, double)")
-				l.emit("call void @aj_sb_push_f64(ptr %s, double %s)", sb, d)
+			b := basicOf(t)
+			spec := part.Spec
+			switch {
+			case b != nil && (b.Kind == types.String || b.Kind == types.Bytes):
+				if spec != "" {
+					l.rtBridge("ajb_rt_push_fmt_str", "void ajb_rt_push_fmt_str(aj_sb *sb, const aj_string *s, const char *spec, int64_t n) { aj_sb_push_fmt_str(sb, *s, spec, (aj_size)n); }", "declare void @ajb_rt_push_fmt_str(ptr, ptr, ptr, i64)")
+					l.emit("call void @ajb_rt_push_fmt_str(ptr %s, ptr %s, ptr %s, i64 %d)", sb, v.v, l.cstr(spec), len(spec))
+				} else {
+					l.rtBridge("ajb_rt_push_str", "void ajb_rt_push_str(aj_sb *sb, const aj_string *s) { aj_sb_push_str(sb, *s); }", "declare void @ajb_rt_push_str(ptr, ptr)")
+					l.emit("call void @ajb_rt_push_str(ptr %s, ptr %s)", sb, v.v)
+				}
+			case b != nil && b.Kind == types.Bool:
+				l.declare("aj_sb_push_bool", "declare void @aj_sb_push_bool(ptr, i1 zeroext)")
+				l.emit("call void @aj_sb_push_bool(ptr %s, i1 zeroext %s)", sb, v.v)
+			case b != nil && b.Kind == types.Rune:
+				l.declare("aj_sb_push_rune", "declare void @aj_sb_push_rune(ptr, i32)")
+				l.emit("call void @aj_sb_push_rune(ptr %s, i32 %s)", sb, v.v)
+			case b != nil && isFloatKind(b):
+				d := l.coerce(v, types.Typ[types.F64]).v
+				if spec != "" {
+					l.declare("aj_sb_push_fmt_f64", "declare void @aj_sb_push_fmt_f64(ptr, double, ptr, i64)")
+					l.emit("call void @aj_sb_push_fmt_f64(ptr %s, double %s, ptr %s, i64 %d)", sb, d, l.cstr(spec), len(spec))
+				} else {
+					l.declare("aj_sb_push_f64", "declare void @aj_sb_push_f64(ptr, double)")
+					l.emit("call void @aj_sb_push_f64(ptr %s, double %s)", sb, d)
+				}
+			case b != nil && l.isScalar(t) && intBits(b) == 128:
+				fn := map[bool]string{true: "i128", false: "u128"}[isSignedKind(b)]
+				l.declare("aj_sb_push_"+fn, fmt.Sprintf("declare void @aj_sb_push_%s(ptr, i128)", fn))
+				l.emit("call void @aj_sb_push_%s(ptr %s, i128 %s)", fn, sb, v.v)
+			case b != nil && l.isScalar(t) && intBits(b) <= 64:
+				signed := isSignedKind(b)
+				wide := l.coerce(v, map[bool]types.Type{true: types.Typ[types.Int], false: types.Typ[types.Uint]}[signed]).v
+				fn := map[bool]string{true: "int", false: "uint"}[signed]
+				if spec != "" {
+					l.declare("aj_sb_push_fmt_"+fn, fmt.Sprintf("declare void @aj_sb_push_fmt_%s(ptr, i64, ptr, i64)", fn))
+					l.emit("call void @aj_sb_push_fmt_%s(ptr %s, i64 %s, ptr %s, i64 %d)", fn, sb, wide, l.cstr(spec), len(spec))
+				} else {
+					l.declare("aj_sb_push_"+fn, fmt.Sprintf("declare void @aj_sb_push_%s(ptr, i64)", fn))
+					l.emit("call void @aj_sb_push_%s(ptr %s, i64 %s)", fn, sb, wide)
+				}
+			default:
+				l.errorf("%s: the llvm backend cannot format %s yet", part.X.Pos(), t)
 			}
-		case b != nil && l.isScalar(t) && intBits(b) == 128:
-			fn := map[bool]string{true: "i128", false: "u128"}[isSignedKind(b)]
-			l.declare("aj_sb_push_"+fn, fmt.Sprintf("declare void @aj_sb_push_%s(ptr, i128)", fn))
-			l.emit("call void @aj_sb_push_%s(ptr %s, i128 %s)", fn, sb, v.v)
-		case b != nil && l.isScalar(t) && intBits(b) <= 64:
-			signed := isSignedKind(b)
-			wide := l.coerce(v, map[bool]types.Type{true: types.Typ[types.Int], false: types.Typ[types.Uint]}[signed]).v
-			fn := map[bool]string{true: "int", false: "uint"}[signed]
-			if spec != "" {
-				l.declare("aj_sb_push_fmt_"+fn, fmt.Sprintf("declare void @aj_sb_push_fmt_%s(ptr, i64, ptr, i64)", fn))
-				l.emit("call void @aj_sb_push_fmt_%s(ptr %s, i64 %s, ptr %s, i64 %d)", fn, sb, wide, l.cstr(spec), len(spec))
-			} else {
-				l.declare("aj_sb_push_"+fn, fmt.Sprintf("declare void @aj_sb_push_%s(ptr, i64)", fn))
-				l.emit("call void @aj_sb_push_%s(ptr %s, i64 %s)", fn, sb, wide)
-			}
-		default:
-			l.errorf("%s: the llvm backend cannot format %s yet", part.X.Pos(), t)
+		}()
+		if l.g.info.XlTemps[x] {
+			delete(l.fn.xlScope, op)
+			l.xlFinish(op)
 		}
 	}
 	l.rtBridge("ajb_rt_sb_into_string", "void ajb_rt_sb_into_string(aj_string *out, aj_sb *sb) { *out = aj_sb_into_string(sb); }", "declare void @ajb_rt_sb_into_string(ptr, ptr)")
@@ -3139,6 +3176,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		vals[i] = arg(sig.Params[i], ci.Args[i])
 	}
 	args = append(args, vals...)
+	l.xlExclBegin(x)
 	if xlField != nil {
 		// The arguments are evaluated; now the receiver is located and
 		// the object held until the call returns.

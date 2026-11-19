@@ -90,6 +90,15 @@ type Checker struct {
 	// patDerefs are the boxes the subject being matched was read
 	// through, for the bindings of its pattern to remember.
 	patDerefs []xlDeref
+	// xlChanges logs, in the order they are checked, the changes made
+	// through ref mut handles, and xlHolds what each operation that
+	// counts a borrow for its own duration marked (xl.go).
+	xlChanges []xlChange
+	xlHolds   map[XlOp]*xlOpHold
+	// reach caches what a value of each type can lead to, and
+	// globalReach what the package-level values can (reach.go).
+	reach       map[types.Type]*mutReach
+	globalReach *mutReach
 
 	resultType      *types.Named  // prelude Result
 	optionType      *types.Named  // prelude Option
@@ -1530,6 +1539,7 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 		}
 		c.noViewIn(want, "a package-level value", d.At)
 		vd.obj.Type = want
+		c.noteGlobal(want)
 		return
 	}
 	// Package-level initializers are checked in a function context with no
@@ -1542,6 +1552,7 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 		c.errorf(d.At, "%s would hold a borrow at package level; package-level values must own their data", d.Name)
 	}
 	vd.obj.Type = t
+	c.noteGlobal(t)
 	c.noViewIn(t, "a package-level value", d.At)
 	if d.Mutable && !types.IsTrivial(t) {
 		c.errorf(d.At, "package-level var %s has type %s, which is not trivially copyable; a package-level var is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)

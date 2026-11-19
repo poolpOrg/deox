@@ -641,6 +641,22 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "exclusivity violation",
 		},
 		{
+			file:    "xlarg.aj",
+			wantOut: "14\n14\nnoisy-4\n0 noisy-91\nnoisy-92 noisy-93\n11\nnoisy-92-1\nnoisy-3\ntrue\nnoisy-92/2\nnoisy-7 0\n2\nhead\ndeferred 15\n",
+		},
+		{
+			file:      "xlbadarg.aj",
+			wantOut:   "called\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			file:      "xlbadinout.aj",
+			wantOut:   "called\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			file:    "narrow.aj",
 			wantOut: "100 -100 300 300 5 18446744073709551615 -2147483648 255 300 9223372036854775807\n",
 		},
@@ -997,6 +1013,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/iflettemp.aj", must: true},
 		{file: "../checker/testdata/ok/ifletelse.aj", must: true},
 		{file: "../checker/testdata/ok/xlcount.aj", must: true},
+		{file: "../checker/testdata/ok/xlarg.aj", must: true},
 		{file: "../checker/testdata/ok/mixedreach.aj", must: true},
 		{file: "../checker/testdata/ok/evalorder.aj", must: true},
 		{file: "../checker/testdata/ok/sliceview.aj", must: true},

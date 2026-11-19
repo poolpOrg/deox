@@ -78,7 +78,10 @@ func isMutRef(t types.Type) bool {
 func (l *llGen) handleField(x *ast.SelectorExpr, sel *checker.Selection, write bool) (string, types.Type) {
 	hv := l.expr(x.X, nil)
 	l.xlHold(x, hv.v)
-	if (write || l.fn.placing > 0) && l.fn.reading == 0 && isMutRef(hv.t) {
+	if _, held := l.g.info.XlBorrow[x].(checker.XlOp); held && (write || l.fn.placing > 0) && l.fn.reading == 0 {
+		// Passed by & and counted for the call, which checks the box
+		// when it takes it (xlExclBegin).
+	} else if (write || l.fn.placing > 0) && l.fn.reading == 0 && isMutRef(hv.t) {
 		// The box may hold the borrows the checker counted, no other.
 		l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("check"), hv.v, l.g.info.XlHeld[x])
 	}
@@ -170,6 +173,32 @@ func (l *llGen) xlBridge(op string) string {
 	return l.rtBridge(name, fmt.Sprintf("void %s(void *h) { aj_xl_%s(h); }", name, op), fmt.Sprintf("declare void @%s(ptr)", name))
 }
 
+// xlCount counts a borrow in the box behind the handle h, or releases
+// one, in line: what aj_xl_borrow and aj_xl_release do, where a call
+// to a bridge would cost more than the count. A box held exclusively,
+// or one whose count is full, traps.
+func (l *llGen) xlCount(h string, up bool) {
+	l.rtBridge("aj_xl_panic", "_Static_assert(offsetof(aj_hdr, xl) == 10 && sizeof(((aj_hdr *)0)->xl) == 2 && AJ_XL_EXCL == 0x8000u, \"llvm layout: aj_hdr.xl\");", "declare void @aj_xl_panic() noreturn")
+	p := l.gep(h, 10)
+	x, y := l.tmp(), l.tmp()
+	l.emit("%s = load i16, ptr %s, align 2", x, p)
+	if !up {
+		l.emit("%s = sub i16 %s, 1", y, x)
+		l.emit("store i16 %s, ptr %s, align 2", y, p)
+		return
+	}
+	bad := l.tmp()
+	l.emit("%s = icmp ugt i16 %s, 32766", bad, x)
+	trap, ok := l.label("xltrap"), l.label("xlok")
+	l.emit("br i1 %s, label %%%s, label %%%s", bad, trap, ok)
+	l.block(trap)
+	l.emit("call void @aj_xl_panic()")
+	l.emit("unreachable")
+	l.block(ok)
+	l.emit("%s = add i16 %s, 1", y, x)
+	l.emit("store i16 %s, ptr %s, align 2", y, p)
+}
+
 // xlBridgeN is the bridge to begin, end or check with the number of
 // borrows the box may hold.
 func (l *llGen) xlBridgeN(op string) string {
@@ -186,6 +215,10 @@ func (l *llGen) xlHold(node ast.Expr, h string) {
 	if b == nil {
 		return
 	}
+	if op, ok := b.(checker.XlOp); ok {
+		l.xlHoldTemp(op, node, h)
+		return
+	}
 	sc := l.fn.xlScope[b]
 	if sc == nil {
 		sc = l.fn.scopes[len(l.fn.scopes)-1]
@@ -193,9 +226,80 @@ func (l *llGen) xlHold(node ast.Expr, h string) {
 	slot := l.alloca("ptr", 8, "xl")
 	l.emit("store ptr %s, ptr %s", h, slot)
 	live := l.alloca("i8", 1, "xl.live")
-	l.emit("call void @%s(ptr %s)", l.xlBridge("borrow"), h)
+	l.xlCount(h, true)
 	l.emit("store i8 1, ptr %s", live)
 	l.addCleanup(sc, llCleanup{xl: slot, xlLive: live})
+}
+
+// llXlTemp is a borrow counted for one operation: the slot holding the
+// handle, the flag that says the count is up, and, for a place passed
+// by &, the number of borrows the call expects when it takes the box
+// exclusively.
+type llXlTemp struct {
+	slot, live string
+	excl       bool
+	n          int
+}
+
+// xlHoldTemp counts a borrow that lasts until the operation op has been
+// evaluated (xlFinish). Its slot and flag are plain allocas: a panic
+// ends the process, so only an exit that leaves the operation
+// half-evaluated needs them, and it runs the cleanups of the scope.
+func (l *llGen) xlHoldTemp(op checker.XlOp, node ast.Expr, h string) {
+	sc := l.fn.xlScope[op]
+	if sc == nil {
+		sc = l.fn.scopes[len(l.fn.scopes)-1]
+	}
+	slot := l.allocaPlain("ptr", 8, "xlt")
+	live := l.allocaPlain("i8", 1, "xlt.live")
+	fmt.Fprintf(&l.fn.entry, "\tstore i8 0, ptr %s\n", live)
+	l.emit("store ptr %s, ptr %s", h, slot)
+	l.xlCount(h, true)
+	l.emit("store i8 1, ptr %s", live)
+	sc.items = append(sc.items, llCleanup{xl: slot, xlLive: live})
+	if l.fn.xlTemps == nil {
+		l.fn.xlTemps = map[checker.XlOp][]llXlTemp{}
+	}
+	l.fn.xlTemps[op] = append(l.fn.xlTemps[op], llXlTemp{slot: slot, live: live, excl: l.g.info.XlExcl[node], n: l.g.info.XlHeld[node]})
+}
+
+// xlExclBegin holds exclusively, for the call x about to be made, the
+// boxes of the places it passes by & that were counted where they were
+// located. Every argument has been evaluated by now.
+func (l *llGen) xlExclBegin(x ast.Expr) {
+	if l.fn.term {
+		return
+	}
+	for _, t := range l.fn.xlTemps[checker.XlOp{Expr: x}] {
+		if t.excl {
+			h := l.tmp()
+			l.emit("%s = load ptr, ptr %s", h, t.slot)
+			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), h, t.n)
+		}
+	}
+}
+
+// xlFinish releases the borrows counted for the operation op, now that
+// it has been evaluated.
+func (l *llGen) xlFinish(op checker.XlOp) {
+	held := l.fn.xlTemps[op]
+	if len(held) == 0 {
+		return
+	}
+	delete(l.fn.xlTemps, op)
+	if l.fn.term {
+		return
+	}
+	for i := len(held) - 1; i >= 0; i-- {
+		if t := held[i]; t.excl {
+			h := l.tmp()
+			l.emit("%s = load ptr, ptr %s", h, t.slot)
+			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("end"), h, t.n)
+		}
+	}
+	for i := len(held) - 1; i >= 0; i-- {
+		l.releaseXl(llCleanup{xl: held[i].slot, xlLive: held[i].live})
+	}
 }
 
 // xlBinding notes the scope in which the binding b, a let, a for or
@@ -218,7 +322,7 @@ func (l *llGen) releaseXl(c llCleanup) {
 	l.block(run)
 	h := l.tmp()
 	l.emit("%s = load ptr, ptr %s", h, c.xl)
-	l.emit("call void @%s(ptr %s)", l.xlBridge("release"), h)
+	l.xlCount(h, false)
 	l.emit("store i8 0, ptr %s", c.xlLive)
 	l.emit("br label %%%s", done)
 	l.block(done)
@@ -839,7 +943,7 @@ func (l *llGen) simpleABI(sig *types.Signature) bool {
 // dynDirect calls an interface method through its table in IR: the box
 // and the table are the two words of the value, the method is the
 // table's slot after drop.
-func (l *llGen) dynDirect(ci *checker.CallInfo, iface *types.Named, method string, sig *types.Signature) llVal {
+func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, method string, sig *types.Signature) llVal {
 	u := iface.Underlying().(*types.Interface)
 	slot := -1
 	for i, m := range u.Methods {
@@ -874,6 +978,7 @@ func (l *llGen) dynDirect(ci *checker.CallInfo, iface *types.Named, method strin
 		}
 		args[1+i] = l.scalar(pt) + " " + v.v
 	}
+	l.xlExclBegin(x)
 	rt := sig.Result
 	if rt == nil || isUnit(rt) || isNeverT(rt) {
 		l.emit("call void %s(%s)", fnp, joinComma(args))

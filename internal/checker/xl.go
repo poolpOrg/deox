@@ -27,6 +27,7 @@ type xlDeref struct {
 	node ast.Expr      // the selector or call that goes through the handle
 	key  string        // the handle's place, when it is a variable and fields; "" otherwise
 	slot []borrowPlace // where the handle is stored
+	box  string        // the kind of object behind the handle (boxKey)
 	open []any         // the bindings whose value was being checked at node
 }
 
@@ -59,7 +60,7 @@ func (c *Checker) handleKey(x *operand) string {
 // x at node: a kept borrow of op counts itself in that box, and a
 // change made at op checks it.
 func (c *Checker) throughMut(op, x *operand, node ast.Expr) {
-	d := xlDeref{node: node, key: c.handleKey(x), slot: c.placesOf(x), open: append([]any(nil), c.xlOpen...)}
+	d := xlDeref{node: node, key: c.handleKey(x), slot: c.placesOf(x), box: handleBox(x.typ), open: append([]any(nil), c.xlOpen...)}
 	op.derefs = append(append([]xlDeref(nil), x.derefs...), d)
 	op.xlNode, op.xlKey = node, d.key
 }
@@ -119,11 +120,34 @@ func (c *Checker) xlHeld(key string) int {
 }
 
 // changeThrough records, for a change made at the place op through a
-// ref mut handle, how many borrows its box may hold.
-func (c *Checker) changeThrough(op *operand) {
-	if op != nil && op.xlNode != nil {
-		c.info.XlHeld[op.xlNode] = c.xlHeld(op.xlKey)
+// ref mut handle, how many borrows its box may hold, under the
+// selection through the handle and under also, the call of an inout
+// method on the place. The change is logged: an operation that counts
+// a borrow of its own while the change runs looks it up (holdOps).
+func (c *Checker) changeThrough(op *operand, also ...ast.Expr) {
+	if op == nil || op.xlNode == nil {
+		return
 	}
+	// The place is changed: an index on the way to it located an
+	// element to change, and held nothing to read.
+	c.unholdPlace(op.expr)
+	box := ""
+	for _, d := range op.derefs {
+		if d.node == op.xlNode {
+			box = d.box
+		}
+	}
+	c.logChange(op.xlKey, box, append([]ast.Expr{op.xlNode}, also...)...)
+}
+
+// logChange records a change through the handle place key to a box of
+// the kind box, checked at nodes.
+func (c *Checker) logChange(key, box string, nodes ...ast.Expr) {
+	n := c.xlHeld(key)
+	for _, e := range nodes {
+		c.info.XlHeld[e] = n
+	}
+	c.xlChanges = append(c.xlChanges, xlChange{nodes: nodes, key: key, box: box})
 }
 
 // conditional is ds as read on one path only: counted where they are
@@ -145,7 +169,7 @@ func conditional(ds []xlDeref) []xlDeref {
 // that one that leaves as the value of an arm hands them on.
 func (c *Checker) holdSubject(e ast.Expr, subj *operand, through bool, label string) {
 	if through {
-		d := xlDeref{node: e, key: c.handleKey(subj), slot: c.placesOf(subj), open: append(append([]any(nil), c.xlOpen...), e)}
+		d := xlDeref{node: e, key: c.handleKey(subj), slot: c.placesOf(subj), box: handleBox(subj.typ), open: append(append([]any(nil), c.xlOpen...), e)}
 		held := *subj
 		held.derefs = append(append([]xlDeref(nil), subj.derefs...), d)
 		subj = &held
