@@ -1,20 +1,64 @@
 package testrun
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
+// stdPackages lists the packages under root, split into those with at
+// least one _test.aj file and those with none.
+func stdPackages(t *testing.T, root string) (tested, untested []string) {
+	t.Helper()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("reading the standard library: %v", err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		tests, err := filepath.Glob(filepath.Join(root, e.Name(), "*_test.aj"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tests) > 0 {
+			tested = append(tested, e.Name())
+		} else {
+			untested = append(untested, e.Name())
+		}
+	}
+	return tested, untested
+}
+
+// TestStdPackages runs the @test functions of every standard library
+// package, found by listing std/, and fails for a package that has
+// none: a package nobody tests is not even compiled by this suite.
+//
+// The packages run in parallel. A run shares nothing with another: the
+// checker keeps no state between checks, the C sources and the binary
+// go to a temporary directory of the run, and the tests run in their
+// own package's directory.
 func TestStdPackages(t *testing.T) {
 	if _, err := exec.LookPath("cc"); err != nil {
 		t.Skip("no C compiler")
 	}
-	for _, pkg := range []string{"prelude", "strings", "unicode", "os", "time", "hash", "flate", "gzip", "zlib"} {
+	const root = "../../std"
+	tested, untested := stdPackages(t, root)
+	if len(tested) < 9 {
+		t.Fatalf("only %d packages with tests under %s: %v", len(tested), root, tested)
+	}
+	for _, pkg := range untested {
+		t.Errorf("std/%s has no _test.aj file", pkg)
+	}
+	for _, pkg := range tested {
 		t.Run(pkg, func(t *testing.T) {
+			t.Parallel()
 			var out strings.Builder
-			res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second}, "../../std/"+pkg, &out)
+			res, err := Run(Options{StdRoot: root, Timeout: 30 * time.Second}, filepath.Join(root, pkg), &out)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
 			}

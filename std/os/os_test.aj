@@ -2,7 +2,7 @@ import "strings"
 
 @test fn file_round_trip() -> Result[(), Error] {
     let tmp = env("TMPDIR") or "/tmp"
-    let path = tmp + "/aljuna_os_test.txt"
+    let path = tmp + f"/aljuna_os_test_{pid()}.txt"
     write_file(path, "one\ntwo\n")?
     let text = read_file(path)?
     assert(text == "one\ntwo\n", "read back what was written")

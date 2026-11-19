@@ -423,6 +423,11 @@ func stdRoot() string {
 // be the same packages, not the embedded copies.
 func stdRootFor(dir string) string {
 	if os.Getenv("ALJUNA_STD") == "" {
+		// The parent of the directory itself, however it was named:
+		// "std/io/" and "." have no useful parent as written.
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
 		parent := filepath.Dir(dir)
 		if _, err := os.Stat(filepath.Join(parent, "prelude", "prelude.aj")); err == nil {
 			return parent

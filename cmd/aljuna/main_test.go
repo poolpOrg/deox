@@ -164,6 +164,38 @@ func TestPanicTrace(t *testing.T) {
 	}
 }
 
+// TestStdPackageInPlace checks that `aljuna test` on a package of a
+// standard library source tree tests against that tree however the
+// directory is named. std/io is the witness: its tests import os, which
+// imports io back, and against the embedded copy that is a second io
+// whose types are not the tested package's.
+func TestStdPackageInPlace(t *testing.T) {
+	bin := driver(t)
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "ALJUNA_STD=") && !strings.HasPrefix(kv, "ALJUNA_CACHE=") {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "ALJUNA_CACHE="+t.TempDir())
+	for _, tc := range []struct{ dir, arg string }{
+		{std, "io"},
+		{std, "io/"},
+		{filepath.Join(std, "io"), "."},
+	} {
+		cmd := exec.Command(bin, "test", tc.arg)
+		cmd.Dir = tc.dir
+		cmd.Env = env
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "ok: ") {
+			t.Errorf("aljuna test %s in %s: %v\n%s", tc.arg, tc.dir, err, out)
+		}
+	}
+}
+
 // TestDebugCache checks that a debug build and a release build of the
 // same program share no object: neither the units nor the runtime.
 func TestDebugCache(t *testing.T) {

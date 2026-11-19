@@ -42,8 +42,8 @@ fn (p: inout Pieces) read(max: size) -> Result[string, Error] {
 
 @test fn files_stream_and_copy() -> Result[(), Error] {
     let tmp = os.env("TMPDIR") or "/tmp"
-    let src = tmp + "/aljuna_io_src.txt"
-    let dst = tmp + "/aljuna_io_dst.txt"
+    let src = tmp + f"/aljuna_io_src_{os.pid()}.txt"
+    let dst = tmp + f"/aljuna_io_dst_{os.pid()}.txt"
     os.write_file(src, "alpha\nbeta\ngamma\n")?
     var f = os.open(src)?
     var r = buffered(f)
