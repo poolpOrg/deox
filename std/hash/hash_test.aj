@@ -53,3 +53,33 @@ import "strings"
     assert(crc64("123456789") == 0x995DC9BBDF1939FA, "the check value of CRC-64/XZ")
     assert(crc64_update(crc64("12345"), "6789") == crc64("123456789"), "in two pieces")
 }
+
+// The sums take eight bytes at a step; byte by byte is the definition.
+@test fn crc_in_steps_of_eight_is_crc_byte_by_byte() {
+    var state: u64 = 2026
+    var sb = strbuf()
+    for _ in 0..1000 {
+        state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
+        sb.push_byte(u8.truncate(state >> 56))
+    }
+    let data = sb.into_string()
+    for n in [0, 1, 7, 8, 9, 15, 16, 17, 63, 64, 65, 999, 1000] {
+        var slow32: u32 = 0xFFFFFFFF
+        var slow64: u64 = 0xFFFFFFFFFFFFFFFF
+        for i in 0..size(n) {
+            var c = (slow32 ^ u32(data[i])) & 0xFF
+            for _ in 0..8 { c = if c & 1 == 1 { 0xEDB88320 ^ (c >> 1) } else { c >> 1 } }
+            slow32 = c ^ (slow32 >> 8)
+            var d = (slow64 ^ u64(data[i])) & 0xFF
+            for _ in 0..8 { d = if d & 1 == 1 { 0xC96C5795D7870F42 ^ (d >> 1) } else { d >> 1 } }
+            slow64 = d ^ (slow64 >> 8)
+        }
+        assert(crc32(data[..size(n)]) == ~slow32, f"CRC-32 of {n} bytes")
+        assert(crc64(data[..size(n)]) == ~slow64, f"CRC-64 of {n} bytes")
+        // And from the middle of a sum, at an odd offset.
+        if n > 3 {
+            assert(crc32_update(crc32(data[..3]), data[3..size(n)]) == ~slow32, f"CRC-32 of {n} bytes in two pieces")
+            assert(crc64_update(crc64(data[..3]), data[3..size(n)]) == ~slow64, f"CRC-64 of {n} bytes in two pieces")
+        }
+    }
+}

@@ -48,6 +48,24 @@ fn crc32_table() -> [256]u32 {
 
 let crc32_of: [256]u32 = crc32_table()
 
+// Eight tables side by side, for eight bytes at a step: table k, at
+// k * 256, is the CRC of a byte followed by k zero bytes.
+fn crc32_by8() -> [2048]u32 {
+    var t = [2048]u32{}
+    let first = crc32_table()
+    for n in 0..size(256) {
+        var c = first[n]
+        t[n] = c
+        for k in 1..size(8) {
+            c = first[size(c & 0xFF)] ^ (c >> 8)
+            t[k * 256 + n] = c
+        }
+    }
+    return t
+}
+
+let crc32_wide: [2048]u32 = crc32_by8()
+
 /// CRC-32 of the bytes of s: the IEEE 802.3 polynomial, as gzip, zip
 /// and PNG use it.
 pub fn crc32(s: string) -> u32 {
@@ -58,7 +76,21 @@ pub fn crc32(s: string) -> u32 {
 /// crc32(a + b), and 0 is the CRC of nothing.
 pub fn crc32_update(crc: u32, s: string) -> u32 {
     var c = ~crc
-    for i in 0..s.len() { c = crc32_of[size((c ^ u32(s[i])) & 0xFF)] ^ (c >> 8) }
+    let n = s.len()
+    var i: size = 0
+    // Eight bytes at a step: the lookups of one step do not wait on
+    // each other, where byte by byte each waits on the one before.
+    while n - i >= 8 {
+        let w = s[i..i + 8]
+        let a = c ^ (u32(w[0]) | u32(w[1]) << 8 | u32(w[2]) << 16 | u32(w[3]) << 24)
+        c = crc32_wide[1792 + size(a & 0xFF)] ^ crc32_wide[1536 + size((a >> 8) & 0xFF)] ^ crc32_wide[1280 + size((a >> 16) & 0xFF)] ^ crc32_wide[1024 + size(a >> 24)] ^
+            crc32_wide[768 + size(w[4])] ^ crc32_wide[512 + size(w[5])] ^ crc32_wide[256 + size(w[6])] ^ crc32_wide[size(w[7])]
+        i += 8
+    }
+    while i < n {
+        c = crc32_of[size((c ^ u32(s[i])) & 0xFF)] ^ (c >> 8)
+        i += 1
+    }
     return ~c
 }
 
@@ -74,6 +106,23 @@ fn crc64_table() -> [256]u64 {
 
 let crc64_of: [256]u64 = crc64_table()
 
+// As crc32_by8, for the 64-bit sum.
+fn crc64_by8() -> [2048]u64 {
+    var t = [2048]u64{}
+    let first = crc64_table()
+    for n in 0..size(256) {
+        var c = first[n]
+        t[n] = c
+        for k in 1..size(8) {
+            c = first[size(c & 0xFF)] ^ (c >> 8)
+            t[k * 256 + n] = c
+        }
+    }
+    return t
+}
+
+let crc64_wide: [2048]u64 = crc64_by8()
+
 /// CRC-64 of the bytes of s as xz computes it (CRC-64/XZ: the ECMA-182
 /// polynomial, reflected).
 pub fn crc64(s: string) -> u64 {
@@ -84,7 +133,19 @@ pub fn crc64(s: string) -> u64 {
 /// crc64(a + b), and 0 is the sum of nothing.
 pub fn crc64_update(crc: u64, s: string) -> u64 {
     var c = ~crc
-    for i in 0..s.len() { c = crc64_of[size((c ^ u64(s[i])) & 0xFF)] ^ (c >> 8) }
+    let n = s.len()
+    var i: size = 0
+    while n - i >= 8 {
+        let w = s[i..i + 8]
+        let a = c ^ (u64(w[0]) | u64(w[1]) << 8 | u64(w[2]) << 16 | u64(w[3]) << 24 | u64(w[4]) << 32 | u64(w[5]) << 40 | u64(w[6]) << 48 | u64(w[7]) << 56)
+        c = crc64_wide[1792 + size(a & 0xFF)] ^ crc64_wide[1536 + size((a >> 8) & 0xFF)] ^ crc64_wide[1280 + size((a >> 16) & 0xFF)] ^ crc64_wide[1024 + size((a >> 24) & 0xFF)] ^
+            crc64_wide[768 + size((a >> 32) & 0xFF)] ^ crc64_wide[512 + size((a >> 40) & 0xFF)] ^ crc64_wide[256 + size((a >> 48) & 0xFF)] ^ crc64_wide[size(a >> 56)]
+        i += 8
+    }
+    while i < n {
+        c = crc64_of[size((c ^ u64(s[i])) & 0xFF)] ^ (c >> 8)
+        i += 1
+    }
     return ~c
 }
 
