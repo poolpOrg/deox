@@ -3864,14 +3864,13 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 			} else {
 				g.bindPattern(arm.Pattern, st, subj, owned)
 			}
-			saved := g.fn.temps
-			g.fn.temps = nil
+			g.pushTemps()
 			pos := g.at(arm.Guard.Pos())
 			ok := g.tmp("gd")
 			g.w("bool %s = %s;", ok, g.genExpr(arm.Guard, false))
 			g.flushTemps()
 			g.fn.pos = pos
-			g.fn.temps = saved
+			g.popTemps()
 			g.w("if (%s) {", ok)
 			g.fn.indent++
 			g.w("%s = 1;", taken)
@@ -3888,8 +3887,10 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 		if be, ok := arm.Body.(*ast.BlockExpr); ok {
 			g.genBranch(be.Block, res)
 		} else {
-			saved := g.fn.temps
-			g.fn.temps = nil
+			// The arm's own temporaries are a list of their own, and
+			// the statement's stay pending behind it: a return, a ? or
+			// a break written as the arm drops them on its way out.
+			g.pushTemps()
 			pos := g.at(arm.Body.Pos())
 			if res != "" {
 				g.assignBranch(res, arm.Body)
@@ -3898,7 +3899,7 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 			}
 			g.flushTemps()
 			g.fn.pos = pos
-			g.fn.temps = saved
+			g.popTemps()
 		}
 		if arm.Guard != nil {
 			g.popScope()

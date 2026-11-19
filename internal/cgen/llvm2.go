@@ -424,11 +424,10 @@ func (l *llGen) matchExpr(x *ast.MatchExpr, want types.Type) llVal {
 			// The guard reads the bindings where the subject lies; they
 			// take what they bind only once it holds (SPEC §2.9).
 			l.bindPattern(arm.Pattern, st, subj, false)
-			saved := l.fn.temps
-			l.fn.temps = nil
+			l.pushTemps()
 			g := l.cond(arm.Guard)
 			l.flushTemps()
-			l.fn.temps = saved
+			l.popTemps()
 			held, fail := l.label("guardok"), l.label("guardno")
 			l.emit("br i1 %s, label %%%s, label %%%s", g, held, fail)
 			l.block(fail)
@@ -483,14 +482,13 @@ func (l *llGen) armValue(body ast.Expr, rt types.Type, res string) {
 		l.blockValue(be.Block, rt, res)
 		return
 	}
-	saved := l.fn.temps
-	l.fn.temps = nil
+	l.pushTemps()
 	v := l.expr(body, rt)
 	if res != "" && !l.fn.term && !isNeverT(v.t) {
 		l.storeResult(rt, res, v, body)
 	}
 	l.flushTemps()
-	l.fn.temps = saved
+	l.popTemps()
 }
 
 // blockValue runs a block whose last expression statement is its value.
@@ -503,14 +501,13 @@ func (l *llGen) blockValue(b *ast.Block, rt types.Type, res string) {
 			if !l.fn.term {
 				l.dbgAt(es.Pos())
 				l.coverStmt(es)
-				saved := l.fn.temps
-				l.fn.temps = nil
+				l.pushTemps()
 				v := l.expr(es.X, rt)
 				if !l.fn.term && !isNeverT(v.t) {
 					l.storeResult(rt, res, v, es.X)
 				}
 				l.flushTemps()
-				l.fn.temps = saved
+				l.popTemps()
 			}
 			stmts = nil
 		}
@@ -666,7 +663,7 @@ func (l *llGen) whileLet(s *ast.WhileStmt) {
 	l.pushScope()
 	l.bindPattern(s.Let, st, subj, owned)
 	// A jump leaves the binding scope and the subject scope.
-	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes) - 2, label: s.Label})
+	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes) - 2, label: s.Label, temps: len(l.fn.outer)})
 	l.stmts(s.Body.Stmts)
 	l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 	if !l.fn.term {
@@ -1957,7 +1954,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		at := l.tmp()
 		l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", at, el.size, items, cur)
 		l.bindPattern(s.Pattern, elem, at, false)
-		l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label})
+		l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
 		l.stmts(s.Body.Stmts)
 		l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 		if !l.fn.term {
@@ -1992,7 +1989,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		l.block(body)
 		l.pushScope()
 		l.bindPattern(s.Pattern, elem, slot, true)
-		l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes) - 1, label: s.Label})
+		l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
 		l.stmts(s.Body.Stmts)
 		l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 		if !l.fn.term {
@@ -2058,7 +2055,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		l.block(body)
 		l.pushScope()
 		l.bindPattern(s.Pattern, elem, payload, !ii.Borrowed)
-		l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes) - 1, label: s.Label})
+		l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
 		l.stmts(s.Body.Stmts)
 		l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 		if !l.fn.term {
@@ -2271,11 +2268,10 @@ func (l *llGen) ifValue(s *ast.IfStmt, rt types.Type, res string) {
 	// The condition's temporaries end with the condition. Those of the
 	// expression this if is an operand of, an argument evaluated before
 	// it, live to the end of their statement (SPEC §2.9).
-	saved := l.fn.temps
-	l.fn.temps = nil
+	l.pushTemps()
 	c := l.cond(s.Cond)
 	l.flushTemps()
-	l.fn.temps = saved
+	l.popTemps()
 	then, els, done := l.label("vthen"), l.label("velse"), l.label("vendif")
 	l.emit("br i1 %s, label %%%s, label %%%s", c, then, els)
 	l.block(then)

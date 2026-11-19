@@ -162,6 +162,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 0 0 3 0\n/a/../??/a ??= ??( ??) ??< ??> ??! ??' ??- ???\nwhat??/ 7\n",
 		},
 		{
+			file:    "exittemps.aj",
+			wantOut: "drop m!\nerr label-0-with-a-long-tail-so-it-allocates\ndrop i!\nerr label-0-with-a-long-tail-so-it-allocates\nok 120\ndrop m!\nerr 1 is odd, and this message allocates\ndrop i!\nerr 1 is odd, and this message allocates\nerr 1 is odd, and this message allocateslabel-9-with-a-long-tail-so-it-allocates\ndrop m!\nok 44\ndrop i!\nok 43\nok 120\ndrop m!\nok 45\ndrop i!\nerr 3 is odd, and this message allocates\nerr 3 is odd, and this message allocateslabel-9-with-a-long-tail-so-it-allocates\ndrop o!\nok 45\ndrop o!\nerr label-20-with-a-long-tail-so-it-allocates\ndrop l!\ndrop l!\ndrop l!\ndrop l!\ndrop l!\n133\n",
+		},
+		{
 			file:    "noinline.aj",
 			wantOut: "111 112 b 1\n",
 		},
@@ -1250,6 +1254,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.aj", must: true},
 		{file: "../checker/testdata/ok/noinline.aj", must: true},
 		{file: "../checker/testdata/ok/guards.aj", must: true},
+		{file: "../checker/testdata/ok/exittemps.aj", must: true},
 		{file: "../checker/testdata/ok/zeroarr.aj", must: true},
 		{file: "../checker/testdata/ok/neverend.aj", must: true},
 		{file: "../checker/testdata/ok/closinfer.aj", must: true},

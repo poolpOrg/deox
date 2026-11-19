@@ -654,6 +654,9 @@ type llLoop struct {
 	brk, cont string
 	depth     int
 	label     string
+	// temps is len(fn.outer) when the loop began: the lists above it
+	// belong to statements inside the loop, which a break leaves.
+	temps int
 }
 
 type llFn struct {
@@ -689,7 +692,8 @@ type llFn struct {
 	hasErrDefer bool
 	deferVars   map[*types.Var]bool // variables a deferred statement mentions: the handler reaches them
 	temps       []*llTemp
-	dead        bool // the open block is unreachable code after an exit and has no terminator yet
+	outer       [][]*llTemp // the lists of the enclosing statements, pending
+	dead        bool        // the open block is unreachable code after an exit and has no terminator yet
 }
 
 func (l *llGen) emit(format string, args ...any) {
@@ -1138,6 +1142,33 @@ func (l *llGen) dropTemps() {
 	}
 }
 
+// pushTemps starts a list of temporaries for a nested statement or
+// expression and keeps the enclosing one pending behind it; popTemps
+// restores it. A list that is pending is what an exit from inside
+// still has to drop (dropPending).
+func (l *llGen) pushTemps() {
+	l.fn.outer = append(l.fn.outer, l.fn.temps)
+	l.fn.temps = nil
+}
+
+func (l *llGen) popTemps() {
+	l.fn.temps = l.fn.outer[len(l.fn.outer)-1]
+	l.fn.outer = l.fn.outer[:len(l.fn.outer)-1]
+}
+
+// dropPending drops the temporaries of the enclosing statements that
+// an exit leaves, innermost first: all of them for a return or a ?,
+// those of the statements inside the loop for a break or a continue.
+// The lists stay, for the path that goes on.
+func (l *llGen) dropPending(from int) {
+	cur := l.fn.temps
+	for i := len(l.fn.outer) - 1; i >= from; i-- {
+		l.fn.temps = l.fn.outer[i]
+		l.dropTemps()
+	}
+	l.fn.temps = cur
+}
+
 // consume takes ownership of a value: a temporary stops being dropped,
 // a variable's live flag clears. A borrow is copied.
 func (l *llGen) consume(v llVal, e ast.Expr) llVal {
@@ -1304,11 +1335,10 @@ func (l *llGen) blockStmt(b *ast.Block) {
 func (l *llGen) stmt(s ast.Stmt) {
 	restore := l.dbgAt(s.Pos())
 	l.coverStmt(s)
-	saved := l.fn.temps
-	l.fn.temps = nil
+	l.pushTemps()
 	l.stmt0(s)
 	l.flushTemps()
-	l.fn.temps = saved
+	l.popTemps()
 	restore()
 }
 
@@ -1581,6 +1611,7 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 			}
 			w := l.widen(v, l.fn.retIR)
 			l.dropTemps()
+			l.dropPending(0)
 			l.dropAllScopes(0)
 			l.ret(fmt.Sprintf("ret %s %s", l.fn.retIR, w))
 		} else {
@@ -1601,6 +1632,7 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 				l.block(errb)
 				l.fn.errExit = true
 				l.dropTemps()
+				l.dropPending(0)
 				l.dropAllScopes(0)
 				l.ret("ret void")
 				l.fn.errExit = false
@@ -1609,6 +1641,7 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 				l.fn.errExit = true
 			}
 			l.dropTemps()
+			l.dropPending(0)
 			l.dropAllScopes(0)
 			l.ret("ret void")
 			l.fn.errExit = false
@@ -1618,6 +1651,7 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 			l.expr(s.Value, nil)
 		}
 		l.dropTemps()
+		l.dropPending(0)
 		l.dropAllScopes(0)
 		l.ret("ret void")
 	}
@@ -1675,7 +1709,7 @@ func (l *llGen) whileStmt(s *ast.WhileStmt) {
 	l.flushTemps()
 	l.emit("br i1 %s, label %%%s, label %%%s", c, body, done)
 	l.block(body)
-	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes), label: s.Label})
+	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes), label: s.Label, temps: len(l.fn.outer)})
 	l.blockStmt(s.Body)
 	l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 	if !l.fn.term {
@@ -1688,7 +1722,7 @@ func (l *llGen) loopStmt(s *ast.LoopStmt) {
 	head, done := l.label("loop"), l.label("endloop")
 	l.emit("br label %%%s", head)
 	l.block(head)
-	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes), label: s.Label})
+	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: head, depth: len(l.fn.scopes), label: s.Label, temps: len(l.fn.outer)})
 	l.blockStmt(s.Body)
 	l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 	if !l.fn.term {
@@ -1711,6 +1745,7 @@ func (l *llGen) jump(label string, isBreak bool) {
 		return
 	}
 	l.dropTemps()
+	l.dropPending(lp.temps + 1)
 	l.dropAllScopes(lp.depth)
 	if isBreak {
 		l.emit("br label %%%s", lp.brk)
@@ -1778,7 +1813,7 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 		l.dbgVar(v, lv, false)
 	}
 	// A jump leaves the body scope and the loop variable with it.
-	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label})
+	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
 	leave := l.g.enterRange(s)
 	l.blockStmt(s.Body)
 	leave()
@@ -2782,11 +2817,10 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.block(rhs)
 		// What the right side makes exists only when it ran: it is
 		// dropped here, not with the statement.
-		saved := l.fn.temps
-		l.fn.temps = nil
+		l.pushTemps()
 		b := l.cond(x.Y)
 		l.flushTemps()
-		l.fn.temps = saved
+		l.popTemps()
 		fromRhs := l.curBlockRef()
 		l.emit("br label %%%s", done)
 		l.block(done)

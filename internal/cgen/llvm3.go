@@ -505,11 +505,13 @@ func (l *llGen) emitReturn(ptr string, rt types.Type) {
 		v := llVal{t: rt, v: l.load(rt, ptr)}
 		w := l.widen(v, l.fn.retIR)
 		l.dropTemps()
+		l.dropPending(0)
 		l.dropAllScopes(0)
 		l.ret(fmt.Sprintf("ret %s %s", l.fn.retIR, w))
 		return
 	}
 	l.dropTemps()
+	l.dropPending(0)
 	l.dropAllScopes(0)
 	l.memcpy(l.fn.retOut, ptr, rt)
 	l.ret("ret void")
@@ -556,12 +558,11 @@ func (l *llGen) ifLetValue(s *ast.IfStmt, rt types.Type, res string) {
 	// The subject's temporaries live as long as the bindings may borrow
 	// from them, the whole if; those of the expression around it are
 	// not this if's to drop (SPEC §2.9).
-	saved := l.fn.temps
-	l.fn.temps = nil
+	l.pushTemps()
 	subj, owned, st := l.subject(s.Cond, s.Own)
 	c := l.patternCond(s.Let, st, subj)
 	l.keepTemps()
-	l.fn.temps = saved
+	l.popTemps()
 	then, els, done := l.label("viflet"), l.label("vifnot"), l.label("vendiflet")
 	if c == "" {
 		l.emit("br label %%%s", then)
@@ -1099,7 +1100,7 @@ func (l *llGen) forTable(s *ast.ForStmt, ii *checker.IterInfo, elem types.Type) 
 	at := l.tmp()
 	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", at, el.size, ents, cur)
 	l.bindPattern(s.Pattern, elem, at, false)
-	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label})
+	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
 	l.stmts(s.Body.Stmts)
 	l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]
 	if !l.fn.term {
@@ -1123,9 +1124,8 @@ func (l *llGen) neverSafe(e ast.Expr, want types.Type) llVal {
 	if !isNeverT(l.g.typeOf(e)) {
 		return l.expr(e, want)
 	}
-	saved := l.fn.temps
-	l.fn.temps = nil
+	l.pushTemps()
 	v := l.expr(e, want)
-	l.fn.temps = saved
+	l.popTemps()
 	return v
 }
