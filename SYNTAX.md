@@ -300,11 +300,23 @@ if let Some(v) = lookup(key) { use(v) } else { }
 while let Some(x) = it.next() { consume(x) }
 
 match code {
-    200 | 204  => ok()
-    400..=499  => client_error(code)
-    _          => other()
+    200 | 204         => ok()
+    400..=499         => client_error(code)
+    n if n % 100 == 0 => round(n)         // a guard: taken when it holds
+    n @ 500..=599     => server_error(n)  // n is what the range matched
+    _                 => other()
 }
 ```
+
+An arm may carry a guard, `pattern if cond =>`: the arm is taken when
+the pattern matches and the condition holds, and the arms below are
+tried when it does not. A guard only reads. What its pattern binds is
+borrowed in it, also where the arm's body will own it (`match own x`, a
+temporary subject): the bindings take their values once the guard has
+held. So a guard moves nothing, and it does not leave the function or
+a loop (`?`, `return`, `break`, `continue`). `name @ pattern` binds the
+whole value that the pattern matched; when that value is owned, the
+pattern beside it binds nothing more.
 
 Blocks are expressions where it matters: `match` arms, `if` used as a
 value. `return` is explicit everywhere else. `return`, `break`, and
@@ -743,7 +755,9 @@ through nested patterns: a variant's payload, a tuple's elements, a
 struct's fields, `true` and `false`. A number, a rune or a string is only
 covered by a wildcard or a binding. The error names a missing case, such
 as `Ok(Full)` or `(A, Y)`. An arm that the arms above it already cover
-is an error as well.
+is an error as well. An arm with a guard covers nothing, since its
+guard may be false: it does not complete a match and hides no arm below
+it, so `x if x > 0` and `x if x <= 0` still need a last arm.
 
 `match x` borrows from a variable, so its bindings are borrows and a
 payload that must be kept is copied. `match own x` consumes `x` instead:

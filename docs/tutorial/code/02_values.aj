@@ -1,13 +1,12 @@
 fn classify(n: int) -> string {
-    if n < 0 {
-        return "negative"
-    } else if n == 0 {
+    if n == 0 {
         return "zero"
     }
     return match n {
-        1 | 2 | 3 => "small"
-        4..=99    => "medium"
-        _         => "large"
+        x if x < 0 => "negative"
+        1 | 2 | 3  => "small"
+        4..=99     => "medium"
+        _          => "large"
     }
 }
 

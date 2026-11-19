@@ -225,6 +225,7 @@ func (c *Checker) stmt(s ast.Stmt) {
 	case *ast.SendStmt:
 		c.sendStmt(s)
 	case *ast.ReturnStmt:
+		c.guardExit(s.At, "return")
 		c.checkReturn(s.Value, s.At)
 		c.fn.terminated = true
 	case *ast.BreakStmt:

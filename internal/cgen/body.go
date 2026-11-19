@@ -647,6 +647,11 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
 		}
+	case *ast.AtPat:
+		// The name takes the whole value; what the pattern beside it
+		// binds reads from it and owns nothing.
+		g.bindPattern(p.Bind, t, path, owned)
+		g.bindPattern(p.Pat, t, path, false)
 	case *ast.WildcardPat:
 		if owned {
 			if d := g.dropStmt(t, path); d != "" {
@@ -3733,6 +3738,8 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 			conds = append(conds, g.patternCond(alt, t, path))
 		}
 		return "(" + strings.Join(conds, " || ") + ")"
+	case *ast.AtPat:
+		return g.patternCond(p.Pat, t, path)
 	}
 	return "0"
 }
@@ -3753,17 +3760,57 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 		flag = g.borrowedResult(x, res, rt)
 	}
 	open := false
+	// With a guard an arm may match and still not be taken, so the arms
+	// are not an else-if chain: a flag says that one was taken.
+	taken := ""
+	for _, arm := range x.Arms {
+		if arm.Guard != nil && taken == "" {
+			taken = g.tmp("mt")
+			g.w("bool %s = 0;", taken)
+		}
+	}
 	for i, arm := range x.Arms {
 		kw := "if"
-		if i > 0 {
+		if i > 0 && taken == "" {
 			kw = "else if"
 		}
 		cond := g.patternCond(arm.Pattern, st, subj)
-		open = cond != "1"
+		open = cond != "1" || arm.Guard != nil
+		if taken != "" {
+			cond = "!" + taken + " && " + cond
+		}
 		g.w("%s (%s) {", kw, cond)
 		g.fn.indent++
 		g.pushScope(false, "")
-		g.bindPattern(arm.Pattern, st, subj, owned)
+		if arm.Guard != nil {
+			// The guard reads the bindings where the subject lies; they
+			// take what they bind only once it holds (SPEC §2.9).
+			if owned {
+				g.bindPattern(arm.Pattern, st, subj, false)
+			} else {
+				g.bindPattern(arm.Pattern, st, subj, owned)
+			}
+			saved := g.fn.temps
+			g.fn.temps = nil
+			pos := g.at(arm.Guard.Pos())
+			ok := g.tmp("gd")
+			g.w("bool %s = %s;", ok, g.genExpr(arm.Guard, false))
+			g.flushTemps()
+			g.fn.pos = pos
+			g.fn.temps = saved
+			g.w("if (%s) {", ok)
+			g.fn.indent++
+			g.w("%s = 1;", taken)
+			g.pushScope(false, "")
+			if owned {
+				g.bindPattern(arm.Pattern, st, subj, true)
+			}
+		} else {
+			if taken != "" {
+				g.w("%s = 1;", taken)
+			}
+			g.bindPattern(arm.Pattern, st, subj, owned)
+		}
 		if be, ok := arm.Body.(*ast.BlockExpr); ok {
 			g.genBranch(be.Block, res)
 		} else {
@@ -3779,11 +3826,18 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 			g.fn.pos = pos
 			g.fn.temps = saved
 		}
+		if arm.Guard != nil {
+			g.popScope()
+			g.fn.indent--
+			g.w("}")
+		}
 		g.popScope()
 		g.fn.indent--
 		g.w("}")
 	}
-	if open {
+	if open && taken != "" {
+		g.w("if (!%s) { __builtin_trap(); }", taken)
+	} else if open {
 		// The arms cover every value (the checker requires it), which
 		// the C compiler cannot know: without this it sees a path on
 		// which the result is never set and no arm's return is taken.

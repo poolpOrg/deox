@@ -49,6 +49,10 @@ type funcState struct {
 	sources   map[*types.Var][]borrowPlace
 	varDerefs map[*types.Var][]xlDeref
 	mutated   map[*types.Var]bool
+	// guardVars are the bindings of the arm whose guard is being
+	// checked: borrows until the guard holds.
+	guardVars map[*types.Var]bool
+	inGuard   bool
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -190,7 +194,9 @@ func (c *Checker) consume(op *operand, what string) {
 		return
 	}
 	if op.borrowed {
-		if op.v != nil {
+		if op.v != nil && c.fn != nil && c.fn.guardVars[op.v] {
+			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; call %s.copy(), or do this in the arm's body", what, op.v.Name(), op.v.Name())
+		} else if op.v != nil {
 			c.errorf(op.pos, "cannot %s with a borrow of %s; call %s.copy() to get an owned value, or pass ownership of %s with own", what, op.v.Name(), op.v.Name(), op.v.Name())
 		} else {
 			c.errorf(op.pos, "cannot %s with a borrowed value; call .copy() to get an owned one", what)
@@ -3446,6 +3452,68 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 	return &operand{mode: novalue, typ: types.Unit, pos: pos, isUnit: true, noval: nv}
 }
 
+// armGuard checks the guard of a match arm. The guard runs after the
+// pattern has matched and before the arm is chosen, and it may be
+// false: so in it the bindings are borrows whatever the subject, and
+// nothing is moved, since the arms below would find it gone.
+func (c *Checker) armGuard(arm *ast.MatchArm) {
+	var lent []*types.Var
+	if c.fn.guardVars == nil {
+		c.fn.guardVars = map[*types.Var]bool{}
+	}
+	patternBinds(arm.Pattern, func(b *ast.BindPat) {
+		if v := c.info.Defs[b]; v != nil && !v.Borrowed && !types.IsTrivial(v.Type) {
+			v.Borrowed = true
+			lent = append(lent, v)
+			c.fn.guardVars[v] = true
+		}
+	})
+	before := c.snapshot()
+	c.fn.inGuard = true
+	cond := c.valueExpr(arm.Guard, types.Typ[types.Bool], "guard")
+	c.fn.inGuard = false
+	if cond.mode == value && !isBool(cond.typ) {
+		c.errorf(cond.pos, "a guard must be bool, not %s", cond.typ)
+	}
+	for v, pos := range c.fn.moved {
+		if _, was := before.moved[v]; !was {
+			c.errorf(pos, "a guard cannot move %s: when the guard is false the arms below run, and they would find %s gone; move it in the arm's body, or before the match", v.Name(), v.Name())
+		}
+	}
+	c.restore(before)
+	for _, v := range lent {
+		v.Borrowed = false
+		delete(c.fn.guardVars, v)
+	}
+}
+
+// patternBinds calls f for each name a pattern binds or compares.
+func patternBinds(p ast.Pattern, f func(*ast.BindPat)) {
+	switch p := p.(type) {
+	case *ast.BindPat:
+		f(p)
+	case *ast.AtPat:
+		f(p.Bind)
+		patternBinds(p.Pat, f)
+	case *ast.TuplePat:
+		for _, el := range p.Elems {
+			patternBinds(el, f)
+		}
+	case *ast.StructPat:
+		for _, fp := range p.Fields {
+			patternBinds(fp.Pat, f)
+		}
+	case *ast.VariantPat:
+		for _, a := range p.Args {
+			patternBinds(a, f)
+		}
+	case *ast.OrPat:
+		for _, a := range p.Alts {
+			patternBinds(a, f)
+		}
+	}
+}
+
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	c.openXl(e.Subject)
 	subj := c.subjectExpr(e.Subject, e.Own, "match subject")
@@ -3494,6 +3562,9 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		pats = append(pats, arm.Pattern)
 		c.patDerefs = heldBoxes
 		c.subjectPattern(arm.Pattern, st, bindBorrow, subj)
+		if arm.Guard != nil {
+			c.armGuard(arm)
+		}
 		var op *operand
 		if be, ok := arm.Body.(*ast.BlockExpr); ok {
 			op = c.blockValue(be.Block, want)
@@ -3537,7 +3608,11 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		}
 	}
 	c.fn.terminated = allTerm && len(e.Arms) > 0
-	c.exhaustive(pats, st, e.At)
+	guarded := make([]bool, len(e.Arms))
+	for i, arm := range e.Arms {
+		guarded[i] = arm.Guard != nil
+	}
+	c.exhaustive(pats, guarded, st, e.At)
 	if result == nil {
 		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
 	}
@@ -3569,7 +3644,17 @@ func isResultType(t types.Type, result *types.Named) bool {
 	return ok && result != nil && n.Origin() == result
 }
 
+// guardExit refuses a way out of the function or the loop written in a
+// guard: a guard answers yes or no, and the subject it was asked about
+// is still to be matched by the arms below.
+func (c *Checker) guardExit(pos token.Pos, what string) {
+	if c.fn != nil && c.fn.inGuard {
+		c.errorf(pos, "%s cannot be written in a guard: a guard only says whether its arm is taken; move it into the arm's body, or compute the condition before the match", what)
+	}
+}
+
 func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
+	c.guardExit(e.Pos(), "?")
 	x := c.valueExpr(e.X, nil, "?")
 	if x.mode == invalid {
 		return x
@@ -3686,6 +3771,7 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 }
 
 func (c *Checker) controlExpr(e *ast.ControlExpr) *operand {
+	c.guardExit(e.At, e.Kind.String())
 	switch e.Kind {
 	case token.RETURN:
 		c.checkReturn(e.Value, e.At)
@@ -3758,20 +3844,18 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 			c.info.PatConsts[p] = id
 			return 0
 		}
-		v := types.NewVar(p.Name, p.At, t)
-		v.Borrowed = (borrowed && !types.IsTrivial(t)) || isView(t)
-		v.Depth = c.fn.depth
-		c.declare(c.fn.scope, p.Name, v, p.At)
-		c.fn.varLoop[v] = c.fn.loopDepth
-		c.info.Defs[p] = v
-		c.recordBorrowOf(v, nil, from, p.At)
-		if v.Borrowed && len(c.patDerefs) > 0 {
-			if c.fn.varDerefs == nil {
-				c.fn.varDerefs = map[*types.Var][]xlDeref{}
-			}
-			c.fn.varDerefs[v] = c.patDerefs
-		}
+		c.bindWhole(p, t, borrowed, from)
 		return 1
+	case *ast.AtPat:
+		if !c.refutable {
+			c.errorf(p.Pos(), "%s @ pattern belongs where a pattern may fail to match: in a match arm, an if let or a while let; here the pattern always matches, so bind %s alone", p.Bind.Name, p.Bind.Name)
+		}
+		whole := c.bindWhole(p.Bind, t, borrowed, from)
+		inner := c.pattern(p.Pat, t, borrowed, from)
+		if inner > 0 && !whole.Borrowed && !types.IsTrivial(t) {
+			c.errorf(p.Pat.Pos(), "%s takes the whole value, so the pattern after @ cannot take a part of it as well; bind %s alone and read the part from it, or match by borrow", p.Bind.Name, p.Bind.Name)
+		}
+		return inner + 1
 	case *ast.LitPat:
 		lit := c.basicLit(p.Lit)
 		if lit.mode == value && !c.assignable(lit, t) {
@@ -3870,6 +3954,24 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 	}
 	c.errorf(p.Pos(), "unsupported pattern")
 	return 0
+}
+
+// bindWhole declares the variable a pattern binds to a value of type t.
+func (c *Checker) bindWhole(p *ast.BindPat, t types.Type, borrowed bool, from []borrowPlace) *types.Var {
+	v := types.NewVar(p.Name, p.At, t)
+	v.Borrowed = (borrowed && !types.IsTrivial(t)) || isView(t)
+	v.Depth = c.fn.depth
+	c.declare(c.fn.scope, p.Name, v, p.At)
+	c.fn.varLoop[v] = c.fn.loopDepth
+	c.info.Defs[p] = v
+	c.recordBorrowOf(v, nil, from, p.At)
+	if v.Borrowed && len(c.patDerefs) > 0 {
+		if c.fn.varDerefs == nil {
+			c.fn.varDerefs = map[*types.Var][]xlDeref{}
+		}
+		c.fn.varDerefs[v] = c.patDerefs
+	}
+	return v
 }
 
 func isRune(t types.Type) bool {
@@ -4005,6 +4107,8 @@ func (c *Checker) irrefutable(p ast.Pattern, t types.Type) bool {
 				return true
 			}
 		}
+	case *ast.AtPat:
+		return c.irrefutable(p.Pat, t)
 	}
 	return false
 }

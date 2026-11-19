@@ -4,15 +4,14 @@ One program shows most of it:
 
 ```aj file=code/02_values.aj
 fn classify(n: int) -> string {
-    if n < 0 {
-        return "negative"
-    } else if n == 0 {
+    if n == 0 {
         return "zero"
     }
     return match n {
-        1 | 2 | 3 => "small"
-        4..=99    => "medium"
-        _         => "large"
+        x if x < 0 => "negative"
+        1 | 2 | 3  => "small"
+        4..=99     => "medium"
+        _          => "large"
     }
 }
 
@@ -134,8 +133,12 @@ When wrapping is what you want, ask for it:
 operator, and no `++`.
 
 `match` compares a value against patterns, top to bottom. `1 | 2 | 3`
-is an alternative, `4..=99` a range, `_` anything. A `match` must cover
-every case, so on a number it ends with `_` or a name.
+is an alternative, `4..=99` a range, `_` anything, and a name binds the
+value. An arm may add a condition after its pattern, `x if x < 0`: the
+arm is taken when the pattern matches and the condition holds, and the
+arms below are tried when it does not. A `match` must cover every case,
+and an arm with a condition covers none, so on a number it ends with
+`_` or a name.
 
 A function body is not a value position: `return` is always written.
 

@@ -1483,6 +1483,9 @@ func (p *Parser) parseMatch() ast.Expr {
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
 		arm := &ast.MatchArm{At: p.tok.Pos}
 		arm.Pattern = p.parsePattern()
+		if p.got(token.IF) {
+			arm.Guard = p.parseHeaderExpr()
+		}
 		p.expect(token.FATARROW)
 		if p.is(token.LBRACE) {
 			arm.Body = &ast.BlockExpr{Block: valueBlock(p.parseBlock())}
@@ -1701,6 +1704,11 @@ func (p *Parser) parsePatternAlt() ast.Pattern {
 		}
 		if len(path) > 1 {
 			return &ast.VariantPat{At: pos, Path: path}
+		}
+		if p.got(token.AT) {
+			// name @ pattern: the alternatives to its right are all of
+			// the pattern, since none of them can bind the name itself.
+			return &ast.AtPat{Bind: &ast.BindPat{At: pos, Name: path[0]}, Pat: p.parsePattern()}
 		}
 		return &ast.BindPat{At: pos, Name: path[0]}
 	case token.LPAREN:

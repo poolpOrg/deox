@@ -721,6 +721,8 @@ func (p *printer) pattern(pt ast.Pattern) string {
 			parts = append(parts, p.pattern(a))
 		}
 		return strings.Join(parts, " | ")
+	case *ast.AtPat:
+		return pt.Bind.Name + " @ " + p.pattern(pt.Pat)
 	}
 	return fmt.Sprintf("/* unknown pattern %T */", pt)
 }
@@ -1269,11 +1271,18 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 		}
 		return p.expr(arm.Body)
 	}
+	// A guard is part of what stands left of the arrow.
+	armHead := func(arm *ast.MatchArm) string {
+		if arm.Guard != nil {
+			return p.pattern(arm.Pattern) + " if " + p.expr(arm.Guard)
+		}
+		return p.pattern(arm.Pattern)
+	}
 	// Like a block, a match written on one line stays on one.
 	if len(e.Arms) > 0 && p.oneLine(e.At, e.End) {
 		var arms []string
 		for _, arm := range e.Arms {
-			arms = append(arms, p.pattern(arm.Pattern)+" => "+armBody(arm))
+			arms = append(arms, armHead(arm)+" => "+armBody(arm))
 		}
 		return head + " " + strings.Join(arms, ", ") + " }"
 	}
@@ -1291,7 +1300,7 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 	pats := make([]string, len(e.Arms))
 	widths := make([]int, len(e.Arms))
 	for i, arm := range e.Arms {
-		pats[i] = p.pattern(arm.Pattern)
+		pats[i] = armHead(arm)
 		widths[i] = utf8.RuneCountInString(pats[i])
 	}
 	cols := columns(widths, alignSpan)

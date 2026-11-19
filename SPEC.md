@@ -699,6 +699,26 @@ asked for with `own` before the subject, in `match`, `if let` and
 `while let` (SYNTAX.md §20): the variable is consumed whether or not
 the pattern matches, and what no binding takes is dropped there.
 
+A match arm may have a **guard**, `pattern if cond => body`. The guard
+is evaluated after the pattern has matched and before the arm is
+chosen; when it is false the next arm is tried, against a subject that
+is as it was. That fixes what a guard may do. In it the bindings are
+borrows whatever the subject is, a variable, a temporary or the
+subject of a `match own`: they become owned values, and the payloads
+that no binding takes are dropped, only once the guard has held, so a
+guard that fails has moved nothing out of the subject. A guard may not
+move any other variable either, since the arms below would run after
+the move, and it may not leave through `?`, `return`, `break` or
+`continue`, with the subject still to be matched. It is evaluated once
+for each arm that reaches it, in order, and its temporaries are dropped
+before the arm's body runs. For exhaustiveness a guarded arm covers
+nothing: it is left out when the checker asks whether every value is
+matched and whether a later arm can be reached, and is itself
+unreachable when the unguarded arms above it already match all it
+does. `name @ pattern` binds the whole of what `pattern` matched, as a
+borrow where the bindings borrow and as the owner otherwise; an owner
+leaves nothing for the pattern beside it to bind, which is refused.
+
 What a pattern binds exists only where the pattern matched: the then
 branch of an `if let`, the body of a `while let`, the one arm of a
 `match`. The `else` branch of an `if let`, as a statement or as a value,

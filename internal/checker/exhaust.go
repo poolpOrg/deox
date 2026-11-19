@@ -182,6 +182,8 @@ func (x *exhaust) lower(p ast.Pattern, t types.Type) *mpat {
 			m.args = append(m.args, x.lower(a, fields[i].Type))
 		}
 		return m
+	case *ast.AtPat:
+		return x.lower(p.Pat, t)
 	case *ast.OrPat:
 		m := &mpat{kind: mOr}
 		for _, a := range p.Alts {
@@ -397,24 +399,48 @@ func (x *exhaust) useful(rows [][]*mpat, q []*mpat, tys []types.Type) bool {
 }
 
 // exhaustive checks that the arm patterns cover every value of t, and
-// that each arm can be reached.
-func (c *Checker) exhaustive(pats []ast.Pattern, t types.Type, pos token.Pos) {
+// that each arm can be reached. An arm with a guard covers nothing: its
+// guard may be false, so it neither completes the match nor hides an
+// arm below it, while the arms above may still hide it.
+func (c *Checker) exhaustive(pats []ast.Pattern, guarded []bool, t types.Type, pos token.Pos) {
 	x := &exhaust{c: c}
 	tys := []types.Type{t}
-	rows := make([][]*mpat, len(pats))
+	lowered := make([][]*mpat, len(pats))
 	for i, p := range pats {
-		rows[i] = []*mpat{x.lower(p, t)}
+		lowered[i] = []*mpat{x.lower(p, t)}
 	}
 	if x.bad {
 		return
 	}
+	var rows [][]*mpat // the arms without a guard, so far
+	anyGuard := false
 	for i, p := range pats {
-		if !x.useful(rows[:i], rows[i], tys) {
+		if !x.useful(rows, lowered[i], tys) {
 			c.errorf(p.Pos(), "this arm is never reached: the arms above it already match every value it does; remove it, or move it above them")
 		}
+		if guarded[i] {
+			anyGuard = true
+			continue
+		}
+		rows = append(rows, lowered[i])
 	}
 	ws := x.missing(rows, tys)
 	if ws == nil {
+		return
+	}
+	if anyGuard {
+		var names []string
+		for _, w := range ws {
+			names = append(names, w[0])
+		}
+		if len(names) > maxWitnesses {
+			names = append(names[:maxWitnesses], "others")
+		}
+		if len(names) == 1 && names[0] == "_" {
+			c.errorf(pos, "match is not exhaustive: an arm with a guard covers nothing, since its guard may be false; end with a wildcard arm")
+			return
+		}
+		c.errorf(pos, "match is not exhaustive: %s not covered; an arm with a guard covers nothing, since its guard may be false, so end with an arm for what is left, or a wildcard arm", strings.Join(names, ", "))
 		return
 	}
 	var names []string

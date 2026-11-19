@@ -117,6 +117,8 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 	switch p := p.(type) {
 	case *ast.WildcardPat:
 		return ""
+	case *ast.AtPat:
+		return l.patternCond(p.Pat, t, ptr)
 	case *ast.BindPat:
 		vi := l.g.info.Patterns[p]
 		if vi == nil {
@@ -291,6 +293,11 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 		l.fn.vars[v] = lv
 		l.scopeAdd(lv)
+	case *ast.AtPat:
+		// The name takes the whole value; what the pattern beside it
+		// binds reads from it and owns nothing.
+		l.bindPattern(p.Bind, t, ptr, owned)
+		l.bindPattern(p.Pat, t, ptr, false)
 	case *ast.WildcardPat, *ast.LitPat, *ast.RangePat, *ast.OrPat:
 		// Nothing binds here, so nothing takes an owned value.
 		l.dropUnbound(t, ptr, owned)
@@ -412,7 +419,27 @@ func (l *llGen) matchExpr(x *ast.MatchExpr, want types.Type) llVal {
 			l.emit("br i1 %s, label %%%s, label %%%s", c, body, next)
 		}
 		l.block(body)
-		l.bindPattern(arm.Pattern, st, subj, owned)
+		if arm.Guard != nil {
+			// The guard reads the bindings where the subject lies; they
+			// take what they bind only once it holds (SPEC §2.9).
+			l.bindPattern(arm.Pattern, st, subj, false)
+			saved := l.fn.temps
+			l.fn.temps = nil
+			g := l.cond(arm.Guard)
+			l.flushTemps()
+			l.fn.temps = saved
+			held, fail := l.label("guardok"), l.label("guardno")
+			l.emit("br i1 %s, label %%%s, label %%%s", g, held, fail)
+			l.block(fail)
+			l.dropScope(l.fn.scopes[len(l.fn.scopes)-1])
+			l.emit("br label %%%s", next)
+			l.block(held)
+			if owned {
+				l.bindPattern(arm.Pattern, st, subj, true)
+			}
+		} else {
+			l.bindPattern(arm.Pattern, st, subj, owned)
+		}
 		l.armValue(arm.Body, rt, res)
 		if !l.fn.term {
 			l.popScope()

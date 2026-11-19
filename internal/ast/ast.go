@@ -642,10 +642,11 @@ type FuncLit struct {
 // IfExpr wraps an IfStmt used in value position.
 type IfExpr struct{ If *IfStmt }
 
-// MatchArm is `pattern => body`.
+// MatchArm is `pattern => body`, or `pattern if guard => body`.
 type MatchArm struct {
 	At      token.Pos
 	Pattern Pattern
+	Guard   Expr // nil without one
 	Body    Expr // a BlockExpr or any expression
 }
 
@@ -837,6 +838,14 @@ type OrPat struct {
 	Alts []Pattern
 }
 
+// AtPat is `name @ pattern`: the value is matched against the pattern
+// and, when it matches, bound whole to the name.
+type AtPat struct {
+	Bind *BindPat
+	Pat  Pattern
+}
+
+func (p *AtPat) Pos() token.Pos       { return p.Bind.At }
 func (p *WildcardPat) Pos() token.Pos { return p.At }
 func (p *BindPat) Pos() token.Pos     { return p.At }
 func (p *LitPat) Pos() token.Pos      { return p.At }
@@ -854,3 +863,4 @@ func (*TuplePat) patternNode()    {}
 func (*StructPat) patternNode()   {}
 func (*VariantPat) patternNode()  {}
 func (*OrPat) patternNode()       {}
+func (*AtPat) patternNode()       {}
