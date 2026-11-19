@@ -64,7 +64,8 @@ cleanup, no tracing garbage collector.
   `hex`, `base64`, `binary`, `json`, `runtime`, `ffi`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
-  tests.
+  tests. `time` has named time zones, read from the system's IANA
+  database (`time.load_zone("Europe/Paris")`).
 - `internal/testrun` — `aljuna test DIR`: builds the package's test
   binary and runs each `@test` function in a process of its own; with
   `-bench`, each `@bench` function after them, reporting ns/op.

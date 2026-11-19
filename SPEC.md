@@ -879,7 +879,12 @@ lcm and ipow, popcount and the zero counts); `time` (Duration with
 constructors, parse_duration and a readable format, sleep, since,
 after, tick, and Date: Unix time to and from a calendar date in UTC or
 the local zone, weekday, yearday, arithmetic, RFC 3339 formatting and
-parsing); `net` (TCP and UDP, with a stop channel on a listener or connection
+parsing; and Zone, a named zone of the IANA database read from the
+system's TZif files by load_zone, or made by posix_zone, fixed_zone
+and utc_zone: offset_at, abbrev_at and is_dst_at an instant, in_zone
+to show one, format_zone to print it with the zone's abbreviation, and
+zoned and resolve to go from a wall clock back to an instant, with the
+gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write);
 `process` (run, start, Child, run_timeout, run_ctx, run_until);
 `context` (a tree of cancellation: background, with_cancel,
@@ -899,9 +904,14 @@ is an io.Writer, hex digests); `hmac` (over both, with a comparison in
 constant time); `log` (levels, a prefix, a time stamp, to stderr or a
 Logger over any Writer); `hex`, `base64`, `binary`,
 `json`; `runtime`; `ffi`.
-Each package's `_test.aj` files are its tests. Not in: time zones
-beyond the local one, TLS and compression, which are meant to be
-packages, as Rust does it. A blocking read, write, accept or dial in
+Each package's `_test.aj` files are its tests. Not in: TLS and
+compression, which are meant to be packages, as Rust does it. Zones
+live in `time` and not in a package of their own because a zone and a
+Date are defined in terms of each other; the database itself is the
+system's, searched for in `$ZONEINFO` and the usual directories, and
+is not embedded. A Date still carries only its offset: the
+abbreviation is a fact of the zone and the instant, so format_zone
+takes the zone. A blocking read, write, accept or dial in
 `net` and `os` watches a stop channel when one is set (`set_stop`,
 `dial_until`, `dial_ctx`): the task parks on the descriptor and on the
 channel at once, as a select does, and the call fails with
