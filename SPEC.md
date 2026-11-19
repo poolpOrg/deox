@@ -1585,13 +1585,28 @@ no pattern overflows the stack);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
-copy); `os`
-(files, streaming reads, the standard streams, stdin_lines, the file
+copy and copy_n; ReaderAt and Seeker for sources read at an offset,
+StringReader and SectionReader, which are such sources over a string
+and over a window of another, and the adapters limit, tee,
+multi_reader and discard_writer); `os`
+(files, streaming reads, the standard streams, stdin_lines; a File
+opened by open_with as OpenOptions says, create_new included, with
+seek and tell, read_at and write_at that leave the position alone,
+truncate, sync and datasync, stat and size of the open file, and
+advisory locks, lock, try_lock, their shared forms and unlock, where
+lock waits by sleeping the task; the file
 system: stat, is_dir, is_file, list_dir, walk, mkdir_all, remove_all,
 rename, copy_file, read_lines, write_lines, glob and glob_match, cwd,
 temp_dir; what an archiver restores: chmod, set_modified, truncate,
 hard_link, and symbolic links through symlink, read_link, lstat and
 is_link, which walk and remove_all list and remove but never follow;
+stat also reports uid, gid, nlink, inode, device, the access and
+change times, the block size and the storage taken; chown and lchown,
+mkfifo, read_dir, whose entries carry their kind without a stat each,
+create_temp and mkdir_temp, sync_dir, and write_file_atomic, which
+writes beside the path, syncs, renames over it and syncs the
+directory, so that the file is at every moment and after a crash
+either what it was or all of the new data;
 args, env, exit, pid, and signals through notify); `path`
 (join, base, dir, ext, clean, split, rel); `flag` (a flag set with
 bool, int, float, string and duration flags, long and short names,

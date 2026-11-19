@@ -4240,6 +4240,332 @@ int aj_rt_chdir(aj_string path) {
 	return r != 0 ? e : 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* os: positioned I/O, metadata, locks, directories.                   */
+/*                                                                     */
+/* Every function from here to the end of this block is a thin wrapper */
+/* over POSIX calls (open, lseek, pread, pwrite, ftruncate, fsync,     */
+/* fdatasync, flock, fstat, stat, lstat, fstatat, chown, lchown,       */
+/* mkfifo, mkdir, opendir, readdir, dirfd, closedir) and nothing else  */
+/* in the runtime depends on them: the block moves as one piece when   */
+/* the OS-dependent code is split out. Like read and write on a        */
+/* regular file, each call runs on the worker thread of the task that  */
+/* makes it and blocks that thread for as long as the system takes: a  */
+/* regular file is never polled. None of them waits for another        */
+/* process: aj_rt_flock only tries.                                    */
+
+#include <sys/file.h>
+
+static aj_int aj_ts_ns(time_t sec, long nsec) {
+	return (aj_int)sec * 1000000000LL + (aj_int)nsec;
+}
+
+int aj_rt_stat_full(aj_string path, int fd, bool follow, aj_stat_info *out) {
+	struct stat st;
+	int r, e;
+	if (fd >= 0) {
+		r = fstat(fd, &st);
+		e = errno;
+	} else {
+		char *c = aj_cstr(path);
+		r = follow ? stat(c, &st) : lstat(c, &st);
+		e = errno;
+		free(c);
+	}
+	if (r != 0) return e;
+	out->size = (aj_size)st.st_size;
+	out->is_dir = S_ISDIR(st.st_mode);
+	out->is_file = S_ISREG(st.st_mode);
+	out->is_link = S_ISLNK(st.st_mode);
+#if defined(__APPLE__)
+	out->modified = aj_ts_ns(st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec);
+	out->accessed = aj_ts_ns(st.st_atimespec.tv_sec, st.st_atimespec.tv_nsec);
+	out->changed = aj_ts_ns(st.st_ctimespec.tv_sec, st.st_ctimespec.tv_nsec);
+#else
+	out->modified = aj_ts_ns(st.st_mtim.tv_sec, st.st_mtim.tv_nsec);
+	out->accessed = aj_ts_ns(st.st_atim.tv_sec, st.st_atim.tv_nsec);
+	out->changed = aj_ts_ns(st.st_ctim.tv_sec, st.st_ctim.tv_nsec);
+#endif
+	out->mode = (aj_int)(st.st_mode & 07777);
+	out->uid = (aj_int)st.st_uid;
+	out->gid = (aj_int)st.st_gid;
+	out->nlink = (aj_int)st.st_nlink;
+	out->block_size = (aj_int)st.st_blksize;
+	out->inode = (aj_u64)st.st_ino;
+	out->device = (aj_u64)st.st_dev;
+	out->allocated = (aj_size)st.st_blocks * 512;
+	return 0;
+}
+
+int aj_rt_open_with(aj_string path, bool rd, bool wr, bool append, bool create, bool create_new, bool trunc, aj_int mode, int *fd_out) {
+	if (append) wr = true;
+	/* Nothing to do with the file, or a change asked of one opened
+	 * only for reading: refused here, where the system would either
+	 * refuse or quietly truncate. */
+	if ((!rd && !wr) || ((create || create_new || trunc) && !wr)) return EINVAL;
+	int flags = O_CLOEXEC | (rd && wr ? O_RDWR : wr ? O_WRONLY : O_RDONLY);
+	if (append) flags |= O_APPEND;
+	if (create_new) flags |= O_CREAT | O_EXCL;
+	else if (create) flags |= O_CREAT;
+	if (trunc) flags |= O_TRUNC;
+	char *c = aj_cstr(path);
+	int fd = open(c, flags, (mode_t)(mode & 07777));
+	int e = errno;
+	free(c);
+	if (fd < 0) return e;
+	*fd_out = fd;
+	return 0;
+}
+
+int aj_rt_seek(int fd, aj_int offset, int whence, aj_u64 *pos) {
+	off_t r = lseek(fd, (off_t)offset, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END);
+	if (r < 0) return errno;
+	*pos = (aj_u64)r;
+	return 0;
+}
+
+/* Up to max bytes at offset, without moving the file's position. The
+ * read is repeated until max bytes are there or the file ends, so a
+ * short result always means the end. What is asked of a regular file
+ * beyond its length is not allocated: a caller may ask for "the rest"
+ * with a large max. */
+int aj_rt_pread(int fd, aj_size max, aj_u64 offset, aj_string *out) {
+	if (offset > (aj_u64)INT64_MAX) return EINVAL;
+	struct stat st;
+	if (max != 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+		aj_u64 size = (aj_u64)st.st_size;
+		if (offset >= size) max = 0;
+		else if (max > size - offset) max = (aj_size)(size - offset);
+	}
+	if (max == 0) {
+		*out = aj_str_from("", 0);
+		return 0;
+	}
+	aj_strbuf *b = malloc(sizeof(aj_strbuf) + max + 1);
+	if (b == NULL) aj_panic_cstr("out of memory");
+	aj_size len = 0;
+	while (len < max) {
+		ssize_t n = pread(fd, b->data + len, max - len, (off_t)(offset + len));
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			int e = errno;
+			free(b);
+			return e;
+		}
+		if (n == 0) break;
+		len += (aj_size)n;
+	}
+	if (len < max) {
+		aj_strbuf *t = realloc(b, sizeof(aj_strbuf) + len + 1);
+		if (t != NULL) b = t;
+	}
+	aj_hdr_init(&b->hdr);
+	b->len = len;
+	b->data[len] = 0;
+	*out = (aj_string){b, 0, len};
+	return 0;
+}
+
+int aj_rt_pwrite(int fd, aj_string data, aj_u64 offset) {
+	if (offset > (aj_u64)INT64_MAX || data.len > (aj_u64)INT64_MAX - offset) return EFBIG;
+	const char *p = aj_str_data(data);
+	aj_size done = 0;
+	while (done < data.len) {
+		ssize_t n = pwrite(fd, p + done, data.len - done, (off_t)(offset + done));
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			return errno;
+		}
+		done += (aj_size)n;
+	}
+	return 0;
+}
+
+int aj_rt_ftruncate(int fd, aj_u64 len) {
+	if (len > (aj_u64)INT64_MAX) return EFBIG;
+	for (;;) {
+		if (ftruncate(fd, (off_t)len) == 0) return 0;
+		if (errno != EINTR) return errno;
+	}
+}
+
+int aj_rt_fsync(int fd, bool data_only) {
+	for (;;) {
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+		int r = data_only ? fdatasync(fd) : fsync(fd);
+#else
+		int r = fsync(fd);
+#endif
+		if (r == 0) return 0;
+		if (errno != EINTR) return errno;
+	}
+}
+
+int aj_rt_flock(int fd, int op, bool *got) {
+	int how = op == 0 ? LOCK_UN : (op == 1 ? LOCK_SH : LOCK_EX) | LOCK_NB;
+	for (;;) {
+		if (flock(fd, how) == 0) {
+			*got = true;
+			return 0;
+		}
+		if (errno == EINTR) continue;
+		if (errno == EWOULDBLOCK) {
+			*got = false;
+			return 0;
+		}
+		return errno;
+	}
+}
+
+int aj_rt_chown(aj_string path, aj_int uid, aj_int gid, bool follow) {
+	char *c = aj_cstr(path);
+	uid_t u = uid < 0 ? (uid_t)-1 : (uid_t)uid;
+	gid_t g = gid < 0 ? (gid_t)-1 : (gid_t)gid;
+	int r = follow ? chown(c, u, g) : lchown(c, u, g);
+	int e = errno;
+	free(c);
+	return r != 0 ? e : 0;
+}
+
+int aj_rt_mkfifo(aj_string path, aj_int mode) {
+	char *c = aj_cstr(path);
+	int r = mkfifo(c, (mode_t)(mode & 07777));
+	int e = errno;
+	free(c);
+	return r != 0 ? e : 0;
+}
+
+int aj_rt_mkdir_new(aj_string path, aj_int mode) {
+	char *c = aj_cstr(path);
+	int r = mkdir(c, (mode_t)(mode & 07777));
+	int e = errno;
+	free(c);
+	return r != 0 ? e : 0;
+}
+
+typedef struct aj_dirent {
+	aj_string name;
+	uint8_t kind;
+} aj_dirent;
+
+static int aj_dirent_cmp(const void *a, const void *b) {
+	return aj_name_cmp(&((const aj_dirent *)a)->name, &((const aj_dirent *)b)->name);
+}
+
+/* The kind of a file from the type bits of its mode, in the order of
+ * os.EntryKind: file, directory, link, fifo, socket, character device,
+ * block device, unknown. */
+static uint8_t aj_mode_kind(mode_t m) {
+	if (S_ISREG(m)) return 0;
+	if (S_ISDIR(m)) return 1;
+	if (S_ISLNK(m)) return 2;
+	if (S_ISFIFO(m)) return 3;
+	if (S_ISSOCK(m)) return 4;
+	if (S_ISCHR(m)) return 5;
+	if (S_ISBLK(m)) return 6;
+	return 7;
+}
+
+/* The entries of a directory without . and .., sorted by name, each
+ * with its kind as the directory records it (d_type), so that listing
+ * costs no stat per entry. A file system that records none is asked
+ * with fstatat for the entries it left unknown, links not followed. */
+int aj_rt_read_dir(aj_string path, aj_list_raw *names, aj_list_raw *kinds) {
+	char *c = aj_cstr(path);
+	DIR *d = opendir(c);
+	int oe = errno;
+	free(c);
+	if (d == NULL) return oe;
+	aj_dirent *items = NULL;
+	aj_size len = 0, cap = 0;
+	for (;;) {
+		errno = 0;
+		struct dirent *e = readdir(d);
+		if (e == NULL) {
+			if (errno != 0) {
+				int err = errno;
+				for (aj_size i = 0; i < len; i++) aj_str_drop(items[i].name);
+				free(items);
+				closedir(d);
+				return err;
+			}
+			break;
+		}
+		if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
+		uint8_t kind = 7;
+#if defined(DT_UNKNOWN)
+		switch (e->d_type) {
+		case DT_REG: kind = 0; break;
+		case DT_DIR: kind = 1; break;
+		case DT_LNK: kind = 2; break;
+		case DT_FIFO: kind = 3; break;
+		case DT_SOCK: kind = 4; break;
+		case DT_CHR: kind = 5; break;
+		case DT_BLK: kind = 6; break;
+		default: break;
+		}
+#endif
+		if (kind == 7) {
+			struct stat st;
+			if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0) kind = aj_mode_kind(st.st_mode);
+		}
+		if (len == cap) {
+			cap = cap ? cap * 2 : 16;
+			items = realloc(items, cap * sizeof(aj_dirent));
+			if (items == NULL) aj_panic_cstr("out of memory");
+		}
+		items[len].name = aj_str_from(e->d_name, strlen(e->d_name));
+		items[len].kind = kind;
+		len++;
+	}
+	closedir(d);
+	if (len == 0) {
+		free(items);
+		*names = (aj_list_raw){NULL, 0, 0};
+		*kinds = (aj_list_raw){NULL, 0, 0};
+		return 0;
+	}
+	qsort(items, len, sizeof(aj_dirent), aj_dirent_cmp);
+	aj_string *ns = malloc(len * sizeof(aj_string));
+	uint8_t *ks = malloc(len);
+	if (ns == NULL || ks == NULL) aj_panic_cstr("out of memory");
+	for (aj_size i = 0; i < len; i++) {
+		ns[i] = items[i].name;
+		ks[i] = items[i].kind;
+	}
+	free(items);
+	*names = (aj_list_raw){ns, len, len};
+	*kinds = (aj_list_raw){ks, len, len};
+	return 0;
+}
+
+/* Makes the names in a directory durable: what rename, create and
+ * remove changed in it reaches the disk. A file system that cannot
+ * sync a directory says EINVAL, which is success here: there is
+ * nothing more it could be asked. */
+int aj_rt_sync_dir(aj_string path) {
+	char *c = aj_cstr(path);
+#if defined(O_DIRECTORY)
+	int fd = open(c, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+#else
+	int fd = open(c, O_RDONLY | O_CLOEXEC);
+#endif
+	int e = errno;
+	free(c);
+	if (fd < 0) return e;
+	e = 0;
+	while (fsync(fd) != 0) {
+		if (errno == EINTR) continue;
+		if (errno != EINVAL) e = errno;
+		break;
+	}
+	close(fd);
+	return e;
+}
+
+/* End of the os block. */
+/* ------------------------------------------------------------------ */
+
 aj_string aj_rt_cwd(void) {
 	char buf[4096];
 	if (getcwd(buf, sizeof buf) == NULL) return aj_str_from("", 0);

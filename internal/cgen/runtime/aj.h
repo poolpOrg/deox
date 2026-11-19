@@ -1134,6 +1134,31 @@ int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop); /* empty at 
 int aj_rt_write(int fd, aj_string data, aj_chan *stop);
 aj_string aj_rt_local_addr(int fd);
 
+/* os: positioned I/O, metadata, locks, directories (aj.c keeps them in
+ * one block). Each returns 0, else errno. */
+typedef struct aj_stat_info {
+	aj_size size;
+	bool is_dir, is_file, is_link;
+	aj_int modified, accessed, changed; /* nanoseconds since the Unix epoch */
+	aj_int mode, uid, gid, nlink, block_size;
+	aj_u64 inode, device;
+	aj_size allocated; /* bytes of storage, st_blocks * 512 */
+} aj_stat_info;
+/* fd >= 0 describes that open file and path is ignored. */
+int aj_rt_stat_full(aj_string path, int fd, bool follow, aj_stat_info *out);
+int aj_rt_open_with(aj_string path, bool rd, bool wr, bool append, bool create, bool create_new, bool trunc, aj_int mode, int *fd_out);
+int aj_rt_seek(int fd, aj_int offset, int whence, aj_u64 *pos); /* whence: 0 start, 1 current, 2 end */
+int aj_rt_pread(int fd, aj_size max, aj_u64 offset, aj_string *out); /* short only at the end of the file */
+int aj_rt_pwrite(int fd, aj_string data, aj_u64 offset);
+int aj_rt_ftruncate(int fd, aj_u64 len);
+int aj_rt_fsync(int fd, bool data_only);
+int aj_rt_flock(int fd, int op, bool *got); /* op: 0 unlock, 1 shared, 2 exclusive; never waits */
+int aj_rt_chown(aj_string path, aj_int uid, aj_int gid, bool follow); /* -1 keeps an id */
+int aj_rt_mkfifo(aj_string path, aj_int mode);
+int aj_rt_mkdir_new(aj_string path, aj_int mode); /* EEXIST when something is there */
+int aj_rt_read_dir(aj_string path, aj_list_raw *names, aj_list_raw *kinds); /* sorted by name; kinds are bytes */
+int aj_rt_sync_dir(aj_string path);
+
 /* os and strings builtins (layout-independent helpers) */
 int aj_rt_open(aj_string path, int *fd_out);           /* 0 ok, else errno */
 int aj_rt_create(aj_string path, int *fd_out);         /* truncate or create, 0 ok, else errno */

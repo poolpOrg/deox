@@ -321,16 +321,60 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	self->m_s2 ^= t;
 	self->m_s3 = (self->m_s3 << 45) | (self->m_s3 >> 19);
 	return result;`
-	case "os..stat", "os..lstat":
+	case "os..stat", "os..lstat", "os.File.stat":
 		// FileInfo is filled by field name, so its layout is the
 		// generated struct's under both backends.
 		rt := sig.Result.(*types.Named)
-		follow := "true"
-		if fn.Name() == "lstat" {
-			follow = "false"
+		call := "aj_rt_stat_full(p_path, -1, true, &st)"
+		switch fn.Name() + recv {
+		case "lstat":
+			call = "aj_rt_stat_full(p_path, -1, false, &st)"
+		case "statFile":
+			call = "aj_rt_stat_full((aj_string){0}, self.fd, true, &st)"
 		}
-		body = fmt.Sprintf("aj_size sz; bool d, f, l; aj_int m, md; int e = aj_rt_stat(p_path, %s, &sz, &d, &f, &l, &m, &md);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ .m_size = sz, .m_is_dir = d, .m_is_file = f, .m_is_link = l, .m_modified = m, .m_mode = md } } };",
-			follow, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+		body = fmt.Sprintf("aj_stat_info st; int e = %s;\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ .m_size = st.size, .m_is_dir = st.is_dir, .m_is_file = st.is_file, .m_is_link = st.is_link, .m_modified = st.modified, .m_mode = st.mode, .m_uid = st.uid, .m_gid = st.gid, .m_nlink = st.nlink, .m_inode = st.inode, .m_device = st.device, .m_accessed = st.accessed, .m_changed = st.changed, .m_block_size = st.block_size, .m_allocated = st.allocated } } };",
+			call, g.errReturn(rt), g.cType(rt), g.cType(rt.Args[0]))
+	case "os..open_with":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fd; int e = aj_rt_open_with(p_path, p_o.m_read, p_o.m_write, p_o.m_append, p_o.m_create, p_o.m_create_new, p_o.m_truncate, p_o.m_mode, &fd);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.errReturn(rt), g.cType(rt), g.cType(rt.Args[0]))
+	case "os.File.seek":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_u64 pos; int e = aj_rt_seek(self.fd, p_offset, (int)p_whence.tag, &pos);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = pos } };", g.errReturn(rt), g.cType(rt))
+	case "os.File.read_at":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_pread(self.fd, p_max, p_offset, &s);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };", g.errReturn(rt), g.cType(rt))
+	case "os.File.write_at":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_pwrite(self.fd, p_data, p_offset);\n\t%s\n\treturn (%s){ .tag = 0 };", g.errReturn(rt), g.cType(rt))
+	case "os.File.truncate":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_ftruncate(self.fd, p_len);\n\t%s\n\treturn (%s){ .tag = 0 };", g.errReturn(rt), g.cType(rt))
+	case "os.File.sync", "os.File.datasync":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_fsync(self.fd, %v);\n\t%s\n\treturn (%s){ .tag = 0 };", fn.Name() == "datasync", g.errReturn(rt), g.cType(rt))
+	case "os.File.flock":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("bool got; int e = aj_rt_flock(self.fd, (int)p_op, &got);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = got } };", g.errReturn(rt), g.cType(rt))
+	case "os..chown", "os..lchown":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_chown(p_path, p_uid, p_gid, %v);\n\t%s\n\treturn (%s){ .tag = 0 };", fn.Name() == "chown", g.errReturn(rt), g.cType(rt))
+	case "os..mkfifo", "os..mkdir_new":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_%s(p_path, p_mode);\n\t%s\n\treturn (%s){ .tag = 0 };", fn.Name(), g.errReturn(rt), g.cType(rt))
+	case "os..sync_dir":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_sync_dir(p_path);\n\t%s\n\treturn (%s){ .tag = 0 };", g.errReturn(rt), g.cType(rt))
+	case "os..read_dir_raw":
+		// Two lists side by side, names and kinds: the entries are
+		// put together in the language, whose layouts it knows.
+		rt := sig.Result.(*types.Named)
+		tup := rt.Args[0].(*types.Tuple)
+		body = fmt.Sprintf("%s names = { NULL, 0, 0 }; %s kinds = { NULL, 0, 0 };\n\tint e = aj_rt_read_dir(p_path, (aj_list_raw *)&names, (aj_list_raw *)&kinds);\n\t%s\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = names, ._1 = kinds } } };",
+			g.cType(tup.Elems[0]), g.cType(tup.Elems[1]), g.errReturn(rt), g.cType(rt), g.cType(tup))
+	case "os..pause_ns":
+		body = "aj_sleep_ns(p_ns);"
+	case "os..entropy":
+		body = "return aj_rt_entropy();"
 	case "os..set_modified":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int e = aj_rt_set_modified(p_path, p_unix_nanos);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
@@ -780,6 +824,12 @@ static const struct %s_vt %s = { %s_drop, %s_message };
 	%s *w = malloc(sizeof *w); aj_hdr_init(&w->hdr); w->msg = aj_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
 	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
 		g.cType(rt), box, wrapT, ifaceC, vt, g.cType(rt), ifaceC, wvt)
+}
+
+// errReturn is the statement with which a builtin returning a
+// Result[T, io.Error] leaves when its errno, in e, is not zero.
+func (g *Gen) errReturn(rt *types.Named) string {
+	return fmt.Sprintf("if (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };", g.cType(rt), g.ioError(rt.Args[1], "e"))
 }
 
 // ioError builds an io.Error from an errno value.

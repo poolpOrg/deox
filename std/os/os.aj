@@ -4,7 +4,27 @@
 //
 //   let text = os.read_file("notes.txt")?
 //   os.write_file("copy.txt", text)?
+//   os.write_file_atomic("state.json", text)?
 //   for arg in os.args() { ... }
+//
+// A File reads and writes at its position, or at an offset that
+// leaves the position alone (read_at, write_at), and can be measured,
+// cut, locked and made durable:
+//
+//   var o = os.open_options()
+//   o.read = true
+//   o.write = true
+//   o.create = true
+//   let f = os.open_with("index.db", o)?
+//   f.lock()?
+//   f.write_at(page, 4096 * n)?
+//   f.sync()?
+//
+// A call on a regular file, a directory or a path runs on the thread
+// of the task that makes it and keeps that thread until the system
+// answers: files are not polled, and there is no pool of helper
+// threads behind them. Only a pipe, a socket or a terminal that has
+// nothing yet parks the task instead.
 
 import "io"
 import "strings"
@@ -27,6 +47,150 @@ pub struct File { }
 @builtin pub fn (f: File) read(max: size) -> Result[string, io.Error]
 /// Closes the file now instead of when it is dropped.
 @builtin pub fn (f: own File) close()
+
+/// How a file is opened by open_with: what may be done with it, and
+/// what happens when it exists or does not. open_options() is the one
+/// with everything off.
+pub struct OpenOptions {
+    /// The file may be read.
+    pub read: bool
+    /// The file may be written.
+    pub write: bool
+    /// Every write goes to the end of the file, whatever its position;
+    /// implies write.
+    pub append: bool
+    /// The file is created when it does not exist. Needs write.
+    pub create: bool
+    /// The file is created and must not exist: opening fails when
+    /// anything is at the path, a dangling symbolic link included. The
+    /// check and the creation are one step, so of several programs
+    /// that try, one succeeds. Needs write.
+    pub create_new: bool
+    /// The file is cut to no bytes when it is opened. Needs write.
+    pub truncate: bool
+    /// The permission bits of a file that is created, less what the
+    /// process's umask removes.
+    pub mode: int
+}
+
+/// Options with nothing asked for, and mode 0o644 for a file that is
+/// created: set the fields that are wanted.
+pub fn open_options() -> OpenOptions {
+    return OpenOptions{ read: false, write: false, append: false, create: false, create_new: false, truncate: false, mode: 0o644 }
+}
+
+/// Opens a file as o says. Options that ask for nothing (neither read
+/// nor write), or for a change to a file opened only for reading
+/// (create, create_new or truncate without write), fail with
+/// Other(EINVAL) before the system is asked.
+@builtin pub fn open_with(path: string, o: OpenOptions) -> Result[File, io.Error]
+
+/// Moves the file's position: offset bytes from its start, from where
+/// it is, or from its end (io.Whence), and returns the new position
+/// counted from the start. A position past the end is allowed: a
+/// write there leaves a hole that reads as zeros. A pipe or a socket
+/// has no position and fails.
+@builtin pub fn (f: File) seek(offset: int, whence: io.Whence) -> Result[u64, io.Error]
+
+/// The file's position, counted from its start.
+pub fn (f: File) tell() -> Result[u64, io.Error] {
+    return f.seek(0, io.Whence.Current)
+}
+
+/// Up to max bytes at offset, without moving the file's position, so
+/// that several tasks may read one File at once (pread). The result is
+/// shorter than max only when the file ends there, and "" at or past
+/// its end; asking a regular file for more than it holds costs only
+/// what it holds.
+@builtin pub fn (f: File) read_at(max: size, offset: u64) -> Result[string, io.Error]
+
+/// Writes all of data at offset, without moving the file's position
+/// (pwrite). On a file opened for appending the system writes at the
+/// end instead, whatever the offset.
+@builtin pub fn (f: File) write_at(data: string, offset: u64) -> Result[(), io.Error]
+
+/// Cuts the file to len bytes, or extends it with zeros; the position
+/// does not move.
+@builtin pub fn (f: File) truncate(len: u64) -> Result[(), io.Error]
+
+/// truncate under the name other libraries give it.
+pub fn (f: File) set_len(len: u64) -> Result[(), io.Error] {
+    return f.truncate(len)
+}
+
+/// Returns once the file's data and what describes it (length, times)
+/// are on the disk, as far as the system can tell (fsync). Until then
+/// a write that returned Ok may still be lost in a crash. It does not
+/// make the file's name durable: that is sync_dir on its directory.
+@builtin pub fn (f: File) sync() -> Result[(), io.Error]
+
+/// sync without the metadata that reading the data back does not
+/// need, such as the modification time (fdatasync); a plain sync
+/// where the system has no such call.
+@builtin pub fn (f: File) datasync() -> Result[(), io.Error]
+
+/// What stat reports, of the open file itself: still right after the
+/// path has been renamed or removed.
+@builtin pub fn (f: File) stat() -> Result[FileInfo, io.Error]
+
+/// The file's length in bytes.
+pub fn (f: File) size() -> Result[u64, io.Error] {
+    return Ok(u64(f.stat()?.size))
+}
+
+// flock(2) without waiting: op 0 unlocks, 1 asks for a shared lock, 2
+// for an exclusive one; false when another holder is in the way.
+@builtin fn (f: File) flock(op: int) -> Result[bool, io.Error]
+
+/// Takes the exclusive advisory lock on the file if nobody holds one:
+/// true when it was taken. The lock (flock) is advisory: it keeps out
+/// only those who ask for it too. It belongs to this open File, also
+/// against another File of the same process on the same path, and is
+/// released by unlock, by closing or dropping the File, and when the
+/// process ends, however it ends.
+pub fn (f: File) try_lock() -> Result[bool, io.Error] {
+    return f.flock(2)
+}
+
+/// try_lock for the shared lock, which any number may hold together
+/// while nobody holds the exclusive one.
+pub fn (f: File) try_lock_shared() -> Result[bool, io.Error] {
+    return f.flock(1)
+}
+
+/// Takes the exclusive lock, waiting until it is free. The task
+/// sleeps between tries, a millisecond at first and up to fifty, so
+/// the wait holds no thread: the holder may be another task of this
+/// program.
+pub fn (f: File) lock() -> Result[(), io.Error] {
+    var wait = 1000000
+    while !f.flock(2)? {
+        pause_ns(wait)
+        if wait < 50000000 { wait *= 2 }
+    }
+    return Ok(())
+}
+
+/// lock for the shared lock.
+pub fn (f: File) lock_shared() -> Result[(), io.Error] {
+    var wait = 1000000
+    while !f.flock(1)? {
+        pause_ns(wait)
+        if wait < 50000000 { wait *= 2 }
+    }
+    return Ok(())
+}
+
+/// Releases the lock this File holds; without one it does nothing.
+pub fn (f: File) unlock() -> Result[(), io.Error] {
+    discard f.flock(0)?
+    return Ok(())
+}
+
+// Parks the task for ns nanoseconds (time.sleep, which imports os).
+@builtin fn pause_ns(ns: int)
+// A word of the system's randomness, for names nobody can guess.
+@builtin fn entropy() -> u64
 
 /// Creates or truncates a file for writing.
 @builtin pub fn create(path: string) -> Result[File, io.Error]
@@ -107,6 +271,28 @@ pub struct FileInfo {
     pub modified: int
     /// Permission bits.
     pub mode: int
+    /// The owning user's id.
+    pub uid: int
+    /// The owning group's id.
+    pub gid: int
+    /// How many names the file has: above 1 for a file with hard
+    /// links.
+    pub nlink: int
+    /// The file's number on its device. Two paths with the same
+    /// inode and device are the same file.
+    pub inode: u64
+    /// The device the file is on.
+    pub device: u64
+    /// Last access, in nanoseconds since the Unix epoch.
+    pub accessed: int
+    /// Last change of the file's metadata (owner, mode, links) or
+    /// data, in nanoseconds since the Unix epoch.
+    pub changed: int
+    /// The size the file system prefers for reads and writes.
+    pub block_size: int
+    /// The storage the file takes, in bytes: less than size for a
+    /// file with holes.
+    pub allocated: size
 }
 
 /// What is at path, following symbolic links: a link is reported as
@@ -139,6 +325,24 @@ pub fn is_link(path: string) -> bool {
 /// Cuts a file to size bytes, or extends it with zeros.
 @builtin pub fn truncate(path: string, size: size) -> Result[(), io.Error]
 
+/// Gives a path to a user and a group, by id; -1 leaves one as it is.
+/// A symbolic link is followed. Only a privileged process may give a
+/// file away: anyone else gets Permission, as a value.
+@builtin pub fn chown(path: string, uid: int, gid: int) -> Result[(), io.Error]
+/// chown of the path itself: a symbolic link is changed and not
+/// followed.
+@builtin pub fn lchown(path: string, uid: int, gid: int) -> Result[(), io.Error]
+/// Creates a named pipe with the given permission bits, less the
+/// umask; something already at path is an error.
+@builtin pub fn mkfifo(path: string, mode: int) -> Result[(), io.Error]
+// mkdir that fails when anything is at path.
+@builtin fn mkdir_new(path: string, mode: int) -> Result[(), io.Error]
+/// Makes the names in a directory durable: after a file is created,
+/// renamed or removed in it, the change survives a crash once this
+/// returns. A file system with nothing to sync for a directory
+/// counts as success.
+@builtin pub fn sync_dir(path: string) -> Result[(), io.Error]
+
 /// Whether anything exists at path.
 pub fn exists(path: string) -> bool {
     return match stat(path) {
@@ -149,14 +353,69 @@ pub fn exists(path: string) -> bool {
 
 /// The names in a directory, sorted, without . and ..
 @builtin pub fn list_dir(path: string) -> Result[List[string], io.Error]
+
+/// What a directory entry is.
+pub enum EntryKind {
+    /// A regular file.
+    File
+    /// A directory.
+    Dir
+    /// A symbolic link, whatever it points at.
+    Link
+    /// A named pipe.
+    Fifo
+    /// A socket.
+    Socket
+    /// A character device, such as a terminal.
+    CharDevice
+    /// A block device, such as a disk.
+    BlockDevice
+    /// The entry went away, or could not be examined, between being
+    /// listed and being asked about.
+    Unknown
+}
+
+/// One entry of a directory: its name, without the directory's path,
+/// and what it is.
+pub struct DirEntry {
+    /// The entry's name.
+    pub name: string
+    /// What the entry is. A symbolic link is a Link: it is not
+    /// followed.
+    pub kind: EntryKind
+}
+
+@builtin fn read_dir_raw(path: string) -> Result[(List[string], List[u8]), io.Error]
+
+/// The entries of a directory, sorted by name, without . and .., each
+/// with its kind. The kind comes from the directory itself where the
+/// file system records it there, which the common ones do, so a
+/// listing costs no stat per entry; where it does not, the entries
+/// are examined one by one, links not followed.
+pub fn read_dir(path: string) -> Result[List[DirEntry], io.Error] {
+    let (names, kinds) = read_dir_raw(path)?
+    var out = list_with_capacity[DirEntry](names.len())
+    for i in 0..names.len() {
+        out.push(DirEntry{ name: names[i].copy(), kind: EntryKind.from_ordinal(kinds[i]) or EntryKind.Unknown })
+    }
+    return Ok(out)
+}
 /// Creates a directory; an existing directory is not an error.
 @builtin pub fn mkdir(path: string) -> Result[(), io.Error]
 /// Sets a file's permission bits, as chmod(2): 0o644, 0o755.
 @builtin pub fn chmod(path: string, mode: int) -> Result[(), io.Error]
 /// Removes an empty directory.
 @builtin pub fn rmdir(path: string) -> Result[(), io.Error]
-/// Moves src to dst, replacing a file already at dst, as rename(2).
-/// Both must be on one file system.
+/// Moves src to dst, as rename(2). Both must be on one file system.
+///
+/// A file already at dst is replaced in one step: at every moment,
+/// and after a crash, dst names either the old file or the new one
+/// whole, never neither and never a mixture, and a program that has
+/// the old file open goes on reading the old file. That is what makes
+/// "write a new file beside it, then rename over it" the way to
+/// change a file safely (write_file_atomic). A directory replaces
+/// only an empty directory; a file never replaces a directory. The
+/// rename is durable once sync_dir of the directory returns.
 @builtin pub fn rename(src: string, dst: string) -> Result[(), io.Error]
 /// The current directory, absolute; "" if the system cannot tell.
 @builtin pub fn cwd() -> string
@@ -194,6 +453,160 @@ pub fn remove_all(path: string) -> Result[(), io.Error] {
 /// The directory for temporary files: $TMPDIR, else /tmp.
 pub fn temp_dir() -> string {
     return env("TMPDIR") or "/tmp"
+}
+
+// A name made from pattern: its last * replaced by sixteen hex digits
+// of the system's randomness, which are appended when it has none.
+fn temp_name(pattern: string) -> string {
+    var sb = strbuf()
+    let star = strings.last_index(pattern, "*")
+    match star {
+        Some(i) => sb.push(pattern[..i])
+        None    => sb.push(pattern)
+    }
+    var x = entropy()
+    for _ in 0..size(16) {
+        sb.push_byte("0123456789abcdef"[size(x & 15)])
+        x >>= 4
+    }
+    if let Some(i) = star { sb.push(pattern[i + 1..]) }
+    return sb.into_string()
+}
+
+fn temp_parent(dir: string) -> string {
+    if dir.len() == 0 { return temp_dir() }
+    return dir.copy()
+}
+
+fn is_exists(e: io.Error) -> bool {
+    return match e {
+        // EEXIST is 17 on every system this runs on.
+        Other(code) => code == 17
+        _           => false
+    }
+}
+
+/// Creates a new file in dir ("" for temp_dir()) for reading and
+/// writing, with a name nobody could have guessed, and returns it with
+/// its path. The name is pattern with its last * replaced by random
+/// hex digits, or with them appended: "upload-*.part". The file is
+/// created with create_new and mode 0o600, so it is never one that
+/// was already there and nobody else can open it. The caller removes
+/// it.
+pub fn create_temp(dir: string, pattern: string) -> Result[(File, string), io.Error] {
+    let parent = temp_parent(dir)
+    var o = open_options()
+    o.read = true
+    o.write = true
+    o.create_new = true
+    o.mode = 0o600
+    var tries = 0
+    loop {
+        let path = parent + "/" + temp_name(pattern)
+        match open_with(path, o) {
+            Ok(f)  => return Ok((f, path))
+            Err(e) => {
+                tries += 1
+                if !is_exists(e) || tries >= 100 { return Err(e) }
+            }
+        }
+    }
+}
+
+/// Creates a new directory in dir ("" for temp_dir()) with mode 0o700
+/// and a name made as create_temp makes one, and returns its path.
+/// The caller removes it (remove_all).
+pub fn mkdir_temp(dir: string, pattern: string) -> Result[string, io.Error] {
+    let parent = temp_parent(dir)
+    var tries = 0
+    loop {
+        let path = parent + "/" + temp_name(pattern)
+        match mkdir_new(path, 0o700) {
+            Ok(_)  => return Ok(path)
+            Err(e) => {
+                tries += 1
+                if !is_exists(e) || tries >= 100 { return Err(e) }
+            }
+        }
+    }
+}
+
+// The directory part of a path, "." when it has none.
+fn dir_of(path: string) -> string {
+    return match strings.last_index(path, "/") {
+        Some(i) => if i == 0 { "/" } else { path[..i].copy() }
+        None    => "."
+    }
+}
+
+/// Writes data as the whole file at path so that the file is, at
+/// every moment and after a crash at any moment, either what it was
+/// before or all of data: never empty, never a part.
+///
+/// The data goes to a new file beside path (same directory, a random
+/// name ending in .tmp, created with create_new), which is synced,
+/// given the mode of the file it replaces (0o644, less the umask, for
+/// a new one), and renamed over path; then the directory is synced so
+/// that the rename itself survives a crash. A reader that opens path
+/// meanwhile gets the old file or the new one, whole. When anything
+/// fails the temporary file is removed and path is as it was. A
+/// symbolic link at path is replaced by the file, not written
+/// through. After a crash a leftover *.tmp file may remain beside
+/// path; it is never mistaken for it.
+pub fn write_file_atomic(path: string, data: string) -> Result[(), io.Error] {
+    return write_file_atomic_mode(path, data, -1)
+}
+
+/// write_file_atomic with the permission bits of the file given
+/// instead of taken from the file it replaces: 0o600 for a secret.
+pub fn write_file_atomic_mode(path: string, data: string, mode: int) -> Result[(), io.Error] {
+    let dir = dir_of(path)
+    let base = match strings.last_index(path, "/") {
+        Some(i) => path[i + 1..].copy()
+        None    => path.copy()
+    }
+    let (f, tmp) = create_temp(dir, "." + base + ".*.tmp")?
+    var want = mode
+    if want < 0 {
+        want = match stat(path) {
+            Ok(info) => info.mode
+            Err(_)   => -1
+        }
+    }
+    let done = finish_atomic(f, tmp, path, dir, data, want)
+    if let Err(_) = done { discard remove(tmp) }
+    return done
+}
+
+fn finish_atomic(f: own File, tmp: string, path: string, dir: string, data: string, mode: int) -> Result[(), io.Error] {
+    f.write(data)?
+    // The mode before the rename: the file never appears under its
+    // name with the wrong one. A new file gets what create would
+    // have given it, 0o644 less the umask, by being created so.
+    if mode >= 0 {
+        chmod(tmp, mode)?
+    } else {
+        widen(tmp)?
+    }
+    f.sync()?
+    f.close()
+    rename(tmp, path)?
+    return sync_dir(dir)
+}
+
+// Gives the temporary file, created 0o600, the mode a file created
+// by create would have: a file is created beside it to learn what the
+// umask leaves of 0o644.
+fn widen(tmp: string) -> Result[(), io.Error] {
+    let probe = tmp + ".mode"
+    var o = open_options()
+    o.write = true
+    o.create_new = true
+    let p = open_with(probe, o)?
+    let info = p.stat()
+    p.close()
+    discard remove(probe)
+    return chmod(tmp, info?.mode)
 }
 
 /// Whether path is a directory, or a symbolic link to one; false when
