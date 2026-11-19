@@ -1,0 +1,179 @@
+====================
+every form of type
+====================
+
+fn f(
+    a: [4]u8,
+    b: []u8,
+    c: List[T],
+    d: Map[K, V],
+    e: (int, string),
+    g: (),
+    h: ref T,
+    i: ref mut T,
+    j: weak mut T,
+    k: chan Job,
+    l: fn(int, own string) -> bool,
+    m: *mut T,
+    n: io.Error,
+    o: Result[(), prelude.Error],
+    p: [2][3]u8,
+)
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (array_type
+          (integer_literal)
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (slice_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (tuple_type
+          (type_identifier)
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (tuple_type))
+      (parameter
+        (identifier)
+        (ref_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (ref_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (weak_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (chan_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (function_type
+          (function_type_parameter
+            (type_identifier))
+          (function_type_parameter
+            (mode)
+            (type_identifier))
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (pointer_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (qualified_type
+          (identifier)
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (tuple_type)
+            (qualified_type
+              (identifier)
+              (type_identifier)))))
+      (parameter
+        (identifier)
+        (array_type
+          (integer_literal)
+          (array_type
+            (integer_literal)
+            (type_identifier)))))))
+
+====================
+types between the brackets of an expression
+====================
+
+fn f() {
+    let a = List[ref mut Node]()
+    let b = List[fn(string) -> string]()
+    let c = Map[string, []u8].with_capacity(10)
+    let d = ffi.as_ptr[*ffi.c_int](p)
+    let e = List[chan int]()
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (ref_type
+              (type_identifier)))
+          (arguments)))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (function_type
+              (function_type_parameter
+                (type_identifier))
+              (type_identifier)))
+          (arguments)))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (selector_expression
+            (index_expression
+              (identifier)
+              (identifier)
+              (slice_type
+                (type_identifier)))
+            (field_identifier))
+          (arguments
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (selector_expression
+              (identifier)
+              (field_identifier))
+            (pointer_type
+              (qualified_type
+                (identifier)
+                (type_identifier))))
+          (arguments
+            (identifier))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (index_expression
+            (identifier)
+            (chan_type
+              (type_identifier)))
+          (arguments))))))

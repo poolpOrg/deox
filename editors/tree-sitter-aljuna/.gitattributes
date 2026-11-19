@@ -1,0 +1,6 @@
+# What `tree-sitter generate` writes: committed because Helix, Neovim
+# and Zed build the parser from src/, and not for review.
+src/parser.c linguist-generated -diff
+src/grammar.json linguist-generated -diff
+src/node-types.json linguist-generated -diff
+src/tree_sitter/** linguist-generated -diff

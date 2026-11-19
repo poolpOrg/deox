@@ -1,0 +1,24 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "aljuna",
+      "camelcase": "Aljuna",
+      "scope": "source.aljuna",
+      "path": ".",
+      "file-types": ["aj"],
+      "highlights": "queries/highlights.scm",
+      "locals": "queries/locals.scm",
+      "injections": "queries/injections.scm",
+      "injection-regex": "^(aljuna|aj)$"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "ISC",
+    "description": "aljunalang grammar for tree-sitter",
+    "links": {
+      "repository": "https://github.com/poolpOrg/aljunalang"
+    }
+  }
+}

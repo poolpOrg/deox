@@ -1,0 +1,653 @@
+====================
+imports, link and package values
+====================
+
+import "net/http"
+import json "encoding/json"
+link "ssl"
+
+let limit = 10
+pub var count: size = 0
+
+---
+
+(source_file
+  (import_declaration
+    (string_literal
+      (string_content)))
+  (import_declaration
+    (identifier)
+    (string_literal
+      (string_content)))
+  (link_declaration
+    (string_literal
+      (string_content)))
+  (let_declaration
+    (binding_pattern)
+    (integer_literal))
+  (let_declaration
+    (visibility_modifier)
+    (binding_pattern)
+    (type_identifier)
+    (integer_literal)))
+
+====================
+functions, methods and modes
+====================
+
+pub fn add(a: int, b: int) -> int { return a + b }
+fn (p: inout Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn consume(conn: own Connection)
+fn pick(a: Table, b: Table, k: Key) -> borrow Row from a
+
+---
+
+(source_file
+  (function_declaration
+    (visibility_modifier)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (return_expression
+          (binary_expression
+            (identifier)
+            (identifier))))))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (mode)
+        (type_identifier)))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block
+      (assignment_statement
+        (selector_expression
+          (identifier)
+          (field_identifier))
+        (identifier))
+      (assignment_statement
+        (selector_expression
+          (identifier)
+          (field_identifier))
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (mode)
+        (type_identifier))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (borrow_modifier)
+    (type_identifier)
+    (from_clause
+      (identifier))))
+
+====================
+functions on a type
+====================
+
+fn Point.origin() -> Point { return Point{ x: 0.0, y: 0.0 } }
+fn Stack[T].mapped[U](from: List[U], f: fn(U) -> T) -> Stack[T] where T: copyable
+
+---
+
+(source_file
+  (function_declaration
+    (type_identifier)
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (block
+      (expression_statement
+        (return_expression
+          (struct_literal
+            (identifier)
+            (field_initializer_list
+              (field_initializer
+                (field_identifier)
+                (float_literal))
+              (field_initializer
+                (field_identifier)
+                (float_literal))))))))
+  (function_declaration
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (parameters
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (function_type
+          (function_type_parameter
+            (type_identifier))
+          (type_identifier))))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (where_clause
+      (constraint
+        (type_identifier)
+        (bounds
+          (type_identifier))))))
+
+====================
+generics, bounds, where and const generics
+====================
+
+fn largest[T: Shape + copyable](xs: []T) -> Option[T]
+fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
+fn zeroed[N: size]() -> [N]u8
+fn serve_fn[F: fn(Request) -> Response + shareable](l: own net.Listener, f: own F)
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (type_identifier)
+          (type_identifier))))
+    (parameters
+      (parameter
+        (identifier)
+        (slice_type
+          (type_identifier))))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier))
+      (type_parameter
+        (type_identifier)))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (where_clause
+      (constraint
+        (type_identifier)
+        (bounds
+          (type_identifier)))
+      (constraint
+        (qualified_type
+          (identifier)
+          (type_identifier))
+        (type_identifier))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (type_identifier))))
+    (parameters)
+    (array_type
+      (identifier)
+      (type_identifier)))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (function_type
+            (function_type_parameter
+              (type_identifier))
+            (type_identifier))
+          (type_identifier))))
+    (parameters
+      (parameter
+        (identifier)
+        (mode)
+        (qualified_type
+          (identifier)
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (mode)
+        (type_identifier)))))
+
+====================
+structs, enums, interfaces and named types
+====================
+
+pub struct Point {
+    pub x: f64
+    y: f64
+}
+struct Circle : Shape { r: f64 }
+struct Cache[K: hashable + equatable, V] { entries: Map[K, V] }
+pub enum Shape {
+    Circle(r: f64)
+    Rect(w: f64, h: f64),
+    Io(io.Error)
+    Empty
+}
+pub interface Iterator {
+    type Item
+    fn next(inout) -> Option[Item]
+}
+pub type Port = u16
+type Pair = (int, string)
+
+---
+
+(source_file
+  (struct_declaration
+    (visibility_modifier)
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (visibility_modifier)
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (field_identifier)
+        (type_identifier))))
+  (struct_declaration
+    (type_identifier)
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (type_identifier))))
+  (struct_declaration
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (type_identifier)
+          (type_identifier)))
+      (type_parameter
+        (type_identifier)))
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (type_identifier))))))
+  (enum_declaration
+    (visibility_modifier)
+    (type_identifier)
+    (enum_variant_list
+      (enum_variant
+        (identifier)
+        (variant_field
+          (field_identifier)
+          (type_identifier)))
+      (enum_variant
+        (identifier)
+        (variant_field
+          (field_identifier)
+          (type_identifier))
+        (variant_field
+          (field_identifier)
+          (type_identifier)))
+      (enum_variant
+        (identifier)
+        (variant_field
+          (qualified_type
+            (identifier)
+            (type_identifier))))
+      (enum_variant
+        (identifier))))
+  (interface_declaration
+    (visibility_modifier)
+    (type_identifier)
+    (interface_body
+      (associated_type
+        (type_identifier))
+      (function_declaration
+        (identifier)
+        (parameters
+          (mode))
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier))))))
+  (type_declaration
+    (visibility_modifier)
+    (type_identifier)
+    (type_identifier))
+  (type_declaration
+    (type_identifier)
+    (tuple_type
+      (type_identifier)
+      (type_identifier))))
+
+====================
+attributes
+====================
+
+@build(os == "openbsd" || arch == "arm64")
+
+@c struct timeval { sec: i64 }
+@inline fn hot() { }
+@noinline
+@cold
+fn unlikely() { }
+@test fn parses_empty() { }
+@bench fn hash_1k(n: int) { }
+@deprecated("use open2") fn open() { }
+@builtin fn len(s: string) -> size
+
+---
+
+(source_file
+  (attribute
+    (identifier)
+    (attribute_arguments
+      (binary_expression
+        (binary_expression
+          (identifier)
+          (string_literal
+            (string_content)))
+        (binary_expression
+          (identifier)
+          (string_literal
+            (string_content))))))
+  (attribute
+    (identifier))
+  (struct_declaration
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (type_identifier))))
+  (attribute
+    (identifier))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block))
+  (attribute
+    (identifier))
+  (attribute
+    (identifier))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block))
+  (attribute
+    (identifier))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block))
+  (attribute
+    (identifier))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block))
+  (attribute
+    (identifier)
+    (attribute_arguments
+      (string_literal
+        (string_content))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block))
+  (attribute
+    (identifier))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)))
+
+====================
+extern and C function pointers
+====================
+
+extern "c" fn SSL_new(ctx: *SSL_CTX) -> *mut SSL
+extern "c" fn printf(fmt: *ffi.c_char, ...) -> ffi.c_int
+extern "c" fn qsort(base: *ffi.c_void, n: size,
+                    cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+
+---
+
+(source_file
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (pointer_type
+          (type_identifier))))
+    (pointer_type
+      (type_identifier)))
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (pointer_type
+          (qualified_type
+            (identifier)
+            (type_identifier))))
+      (variadic_marker))
+    (qualified_type
+      (identifier)
+      (type_identifier)))
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (pointer_type
+          (qualified_type
+            (identifier)
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (function_type
+          (string_literal
+            (string_content))
+          (function_type_parameter
+            (pointer_type
+              (qualified_type
+                (identifier)
+                (type_identifier))))
+          (function_type_parameter
+            (pointer_type
+              (qualified_type
+                (identifier)
+                (type_identifier))))
+          (qualified_type
+            (identifier)
+            (type_identifier)))))))
+
+====================
+contextual keywords are names elsewhere
+====================
+
+struct Token { type: Kind, link: int, default: int }
+fn (t: Token) type() -> Kind { return t.type }
+fn parse(type: Kind, import: string, from: int, where: int) {
+    let struct = type
+    let enum = with + in
+    interface(struct, enum, borrow)
+}
+
+---
+
+(source_file
+  (struct_declaration
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (field_identifier)
+        (type_identifier))))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (block
+      (expression_statement
+        (return_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block
+      (let_declaration
+        (binding_pattern)
+        (identifier))
+      (let_declaration
+        (binding_pattern)
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)
+            (identifier)
+            (identifier)))))))
+
+====================
+default arguments, variadic parameters, spread, mutable match
+====================
+
+fn open(path: string, mode: int = 0o644, flags: ..Flag) -> File
+fn f() {
+    g(..list)
+    match inout slot {
+        Some(x) => x += 1
+        None    => { }
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)
+        (integer_literal))
+      (parameter
+        (identifier)
+        (variadic_modifier)
+        (type_identifier)))
+    (type_identifier))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (range_expression
+              (identifier)))))
+      (expression_statement
+        (match_expression
+          (subject_mode)
+          (identifier)
+          (match_block
+            (match_arm
+              (variant_pattern
+                (identifier)
+                (binding_pattern))
+              (assignment_statement
+                (identifier)
+                (integer_literal)))
+            (match_arm
+              (binding_pattern)
+              (block))))))))

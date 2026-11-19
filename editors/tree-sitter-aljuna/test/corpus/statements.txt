@@ -1,0 +1,524 @@
+====================
+terminators: newlines, semicolons, and none before a brace
+====================
+
+fn f() {
+    let a = 1; let b = 2
+
+    a = b +
+        c
+    g(
+        a,
+        b
+    )
+    h(a, b,
+    )
+    return
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (integer_literal))
+      (let_declaration
+        (binding_pattern)
+        (integer_literal))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)
+            (identifier))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)
+            (identifier))))
+      (expression_statement
+        (return_expression)))))
+
+====================
+an else may begin a line
+====================
+
+fn f() {
+    if a { b() }
+    else if c { d() }
+    // a comment between
+    else { e() }
+    let x = if a { 1 }
+    else { 2 }
+    if a { b() }
+    g()
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (if_expression
+          (identifier)
+          (block
+            (expression_statement
+              (call_expression
+                (identifier)
+                (arguments))))
+          (else_clause
+            (if_expression
+              (identifier)
+              (block
+                (expression_statement
+                  (call_expression
+                    (identifier)
+                    (arguments))))
+              (else_clause
+                (comment)
+                (block
+                  (expression_statement
+                    (call_expression
+                      (identifier)
+                      (arguments)))))))))
+      (let_declaration
+        (binding_pattern)
+        (if_expression
+          (identifier)
+          (block
+            (expression_statement
+              (integer_literal)))
+          (else_clause
+            (block
+              (expression_statement
+                (integer_literal))))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (block
+            (expression_statement
+              (call_expression
+                (identifier)
+                (arguments))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments))))))
+
+====================
+a block after a name is a block where a header ends
+====================
+
+fn f() {
+    if x == y { }
+    for x in xs { use(x) }
+    while n < limit { n += 1 }
+    match x { A => 1, B => 2 }
+    if p == Point{ x: 1 }.norm() { }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (if_expression
+          (binary_expression
+            (identifier)
+            (identifier))
+          (block)))
+      (for_statement
+        (binding_pattern)
+        (identifier)
+        (block
+          (expression_statement
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier))))))
+      (while_statement
+        (binary_expression
+          (identifier)
+          (identifier))
+        (block
+          (assignment_statement
+            (identifier)
+            (integer_literal))))
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_block
+            (match_arm
+              (binding_pattern)
+              (integer_literal))
+            (match_arm
+              (binding_pattern)
+              (integer_literal)))))
+      (expression_statement
+        (if_expression
+          (binary_expression
+            (identifier)
+            (call_expression
+              (selector_expression
+                (struct_literal
+                  (identifier)
+                  (field_initializer_list
+                    (field_initializer
+                      (field_identifier)
+                      (integer_literal))))
+                (field_identifier))
+              (arguments)))
+          (block))))))
+
+====================
+loops, labels, let conditions
+====================
+
+fn f() {
+    outer:
+    for row in rows {
+        for (i, cell) in enumerate(row) {
+            if cell.bad() { continue outer }
+            break outer
+        }
+    }
+    while let Some(x) = own next { next = x.run() }
+    if let Text(s) = own msg { send(s) }
+    loop { break }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (labeled_statement
+        (label)
+        (for_statement
+          (binding_pattern)
+          (identifier)
+          (block
+            (for_statement
+              (tuple_pattern
+                (binding_pattern)
+                (binding_pattern))
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)))
+              (block
+                (expression_statement
+                  (if_expression
+                    (call_expression
+                      (selector_expression
+                        (identifier)
+                        (field_identifier))
+                      (arguments))
+                    (block
+                      (expression_statement
+                        (continue_expression
+                          (label))))))
+                (expression_statement
+                  (break_expression
+                    (label))))))))
+      (while_statement
+        (let_condition
+          (variant_pattern
+            (identifier)
+            (binding_pattern))
+          (subject_mode)
+          (identifier))
+        (block
+          (assignment_statement
+            (identifier)
+            (call_expression
+              (selector_expression
+                (identifier)
+                (field_identifier))
+              (arguments)))))
+      (expression_statement
+        (if_expression
+          (let_condition
+            (variant_pattern
+              (identifier)
+              (binding_pattern))
+            (subject_mode)
+            (identifier))
+          (block
+            (expression_statement
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)))))))
+      (loop_statement
+        (block
+          (expression_statement
+            (break_expression)))))))
+
+====================
+defer, discard, spawn, unsafe, with
+====================
+
+fn f() {
+    defer close(fd)
+    errdefer log(f"failed {path}")
+    discard risky()
+    spawn worker(jobs)
+    spawn fn() { worker(jobs) }
+    unsafe { let p = SSL_new(ctx.raw); if p == nil { return None } }
+    with db = pool.acquire()?, tx = db.begin()? {
+        tx.commit()?
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (defer_statement
+        (expression_statement
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)))))
+      (defer_statement
+        (expression_statement
+          (call_expression
+            (identifier)
+            (arguments
+              (fstring_literal
+                (string_content)
+                (interpolation
+                  (identifier)))))))
+      (discard_statement
+        (call_expression
+          (identifier)
+          (arguments)))
+      (spawn_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier))))
+      (spawn_statement
+        (closure_expression
+          (closure_parameters)
+          (block
+            (expression_statement
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)))))))
+      (unsafe_block
+        (block
+          (let_declaration
+            (binding_pattern)
+            (call_expression
+              (identifier)
+              (arguments
+                (selector_expression
+                  (identifier)
+                  (field_identifier)))))
+          (expression_statement
+            (if_expression
+              (binary_expression
+                (identifier)
+                (nil_literal))
+              (block
+                (expression_statement
+                  (return_expression
+                    (identifier))))))))
+      (with_statement
+        (with_binding
+          (identifier)
+          (try_expression
+            (call_expression
+              (selector_expression
+                (identifier)
+                (field_identifier))
+              (arguments))))
+        (with_binding
+          (identifier)
+          (try_expression
+            (call_expression
+              (selector_expression
+                (identifier)
+                (field_identifier))
+              (arguments))))
+        (block
+          (expression_statement
+            (try_expression
+              (call_expression
+                (selector_expression
+                  (identifier)
+                  (field_identifier))
+                (arguments)))))))))
+
+====================
+channels and select
+====================
+
+fn f() {
+    let jobs = chan Job(100)
+    let done = chan ()()
+    let r = chan (string, Result[size, E])(paths.len())
+    jobs <- job
+    let j = <-jobs
+    select {
+        case v := <-results: handle(v)
+        case (a, b) := <-pairs:
+            use(a)
+            use(b)
+        case out <- v:       sent()
+        case <-done:         return
+        default:             continue
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (chan_expression
+          (type_identifier)
+          (integer_literal)))
+      (let_declaration
+        (binding_pattern)
+        (chan_expression
+          (tuple_type)))
+      (let_declaration
+        (binding_pattern)
+        (chan_expression
+          (tuple_type
+            (type_identifier)
+            (generic_type
+              (type_identifier)
+              (type_arguments
+                (type_identifier)
+                (type_identifier))))
+          (call_expression
+            (selector_expression
+              (identifier)
+              (field_identifier))
+            (arguments))))
+      (send_statement
+        (identifier)
+        (identifier))
+      (let_declaration
+        (binding_pattern)
+        (unary_expression
+          (identifier)))
+      (select_statement
+        (select_case
+          (identifier)
+          (unary_expression
+            (identifier))
+          (expression_statement
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)))))
+        (select_case
+          (tuple_expression
+            (identifier)
+            (identifier))
+          (unary_expression
+            (identifier))
+          (expression_statement
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier))))
+          (expression_statement
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)))))
+        (select_case
+          (send_statement
+            (identifier)
+            (identifier))
+          (expression_statement
+            (call_expression
+              (identifier)
+              (arguments))))
+        (select_case
+          (unary_expression
+            (identifier))
+          (expression_statement
+            (return_expression)))
+        (default_case
+          (expression_statement
+            (continue_expression)))))))
+
+====================
+assignment forms
+====================
+
+fn f() {
+    a = 1
+    a.b[i] += 2
+    m[k] <<= 3
+    t.0 = t.1.0
+    x ^= y
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (integer_literal))
+      (assignment_statement
+        (index_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (identifier))
+        (integer_literal))
+      (assignment_statement
+        (index_expression
+          (identifier)
+          (identifier))
+        (integer_literal))
+      (assignment_statement
+        (selector_expression
+          (identifier)
+          (tuple_index))
+        (selector_expression
+          (selector_expression
+            (identifier)
+            (tuple_index))
+          (tuple_index)))
+      (assignment_statement
+        (identifier)
+        (identifier)))))

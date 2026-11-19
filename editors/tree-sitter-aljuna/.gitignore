@@ -1,0 +1,8 @@
+node_modules/
+build/
+target/
+*.so
+*.dylib
+*.dll
+*.wasm
+package-lock.json

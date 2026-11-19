@@ -8,7 +8,8 @@ New here: `docs/` has a [tutorial](docs/tutorial/README.md) and a page
 of equivalents for readers of [Go](docs/from-go.md),
 [Rust](docs/from-rust.md), [Python](docs/from-python.md) and
 [C](docs/from-c.md); [`editors/`](editors/README.md) has support for VS
-Code, Vim, Emacs and Helix; [CONTRIBUTING.md](CONTRIBUTING.md) says how
+Code, Vim, Emacs, Helix and Zed, and a tree-sitter grammar;
+[CONTRIBUTING.md](CONTRIBUTING.md) says how
 to build and test. To install a release, `sh install.sh` (it verifies
 the download's checksum and installs to `~/.local/bin`, or `--prefix
 DIR`); the `aljuna` binary needs a C compiler on the machine it runs
@@ -328,8 +329,9 @@ no configuration and no project file: a directory is a package, and
 `aljuna.mod` is found by walking up (SPEC §8). Any editor with an LSP
 client can start it. [`editors/`](editors/README.md) has a VS Code
 extension with a grammar and a client, Vim files with the Neovim client
-snippet, an Emacs mode registered with Eglot, and a Helix
-configuration, each with how to format on save. `aljuna` must be on the
+snippet, an Emacs mode registered with Eglot, a tree-sitter grammar
+with its queries, a Helix configuration and a Zed extension that use
+it, each with how to format on save. `aljuna` must be on the
 `PATH`, or the editor given its full path. The
 server writes nothing but protocol frames to standard output; what it
 has to say otherwise, a handler that failed for instance, goes to

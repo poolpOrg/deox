@@ -1,0 +1,151 @@
+====================
+strings and escapes
+====================
+
+let a = "plain // not a comment"
+let b = "esc \n \x41 \u{1F600} \" end"
+let c = r"raw \ no escapes
+second line"
+let d = ""
+
+---
+
+(source_file
+  (let_declaration
+    (binding_pattern)
+    (string_literal
+      (string_content)))
+  (let_declaration
+    (binding_pattern)
+    (string_literal
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)))
+  (let_declaration
+    (binding_pattern)
+    (raw_string_literal))
+  (let_declaration
+    (binding_pattern)
+    (string_literal)))
+
+====================
+f-strings
+====================
+
+let a = f"total: {total}"
+let b = f"{255:08x} {3.14159:.2f} {"ab":-4}"
+let c = f"{{literal}} {quote("a\"b")} {count(s, '}')} {tag("k:v")}"
+let d = f"{m[k].name} // {f(fn(x) => x + 1)}"
+let e = f""
+
+---
+
+(source_file
+  (let_declaration
+    (binding_pattern)
+    (fstring_literal
+      (string_content)
+      (interpolation
+        (identifier))))
+  (let_declaration
+    (binding_pattern)
+    (fstring_literal
+      (interpolation
+        (integer_literal)
+        (format_spec))
+      (string_content)
+      (interpolation
+        (float_literal)
+        (format_spec))
+      (string_content)
+      (interpolation
+        (string_literal
+          (string_content))
+        (format_spec))))
+  (let_declaration
+    (binding_pattern)
+    (fstring_literal
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (interpolation
+        (call_expression
+          (identifier)
+          (arguments
+            (string_literal
+              (string_content)
+              (escape_sequence)
+              (string_content)))))
+      (string_content)
+      (interpolation
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)
+            (rune_literal))))
+      (string_content)
+      (interpolation
+        (call_expression
+          (identifier)
+          (arguments
+            (string_literal
+              (string_content)))))))
+  (let_declaration
+    (binding_pattern)
+    (fstring_literal
+      (interpolation
+        (selector_expression
+          (index_expression
+            (identifier)
+            (identifier))
+          (field_identifier)))
+      (string_content)
+      (interpolation
+        (call_expression
+          (identifier)
+          (arguments
+            (closure_expression
+              (closure_parameters
+                (closure_parameter
+                  (identifier)))
+              (binary_expression
+                (identifier)
+                (integer_literal))))))))
+  (let_declaration
+    (binding_pattern)
+    (fstring_literal)))
+
+====================
+comments
+====================
+
+// overview
+/// doc
+fn f() { } // trailing
+/* block
+   comment */
+fn g() { /* inline */ }
+
+---
+
+(source_file
+  (comment)
+  (comment)
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block))
+  (comment)
+  (comment)
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (comment))))

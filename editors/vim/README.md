@@ -78,6 +78,7 @@ augroup END
   body one level below its case. A line broken after a binary operator
   is not indented further; `aljuna fmt` is the authority on layout.
 
-There is no tree-sitter grammar, so Neovim's tree-sitter highlighting
-and text objects are not available; the regex syntax file above is what
-highlights.
+Neovim's tree-sitter highlighting uses the grammar in
+[`../tree-sitter-aljuna`](../tree-sitter-aljuna): [the editors
+page](../README.md#neovim-with-tree-sitter) says how to install it.
+Without it the regex syntax file above is what highlights.

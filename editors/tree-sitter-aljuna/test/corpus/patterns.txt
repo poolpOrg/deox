@@ -1,0 +1,229 @@
+====================
+match arms: guards, bindings, alternatives, ranges
+====================
+
+fn f() {
+    match code {
+        200 | 204         => ok()
+        400..=499         => client_error(code)
+        n if n % 100 == 0 => round(n)
+        n @ 500..=599     => server_error(n)
+        -1                => neg()
+        'a'..'z'          => lower()
+        "x" | r"y"        => text()
+        _                 => other()
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_block
+            (match_arm
+              (or_pattern
+                (literal_pattern
+                  (integer_literal))
+                (literal_pattern
+                  (integer_literal)))
+              (call_expression
+                (identifier)
+                (arguments)))
+            (match_arm
+              (range_pattern
+                (literal_pattern
+                  (integer_literal))
+                (literal_pattern
+                  (integer_literal)))
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier))))
+            (match_arm
+              (binding_pattern)
+              (match_guard
+                (binary_expression
+                  (binary_expression
+                    (identifier)
+                    (integer_literal))
+                  (integer_literal)))
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier))))
+            (match_arm
+              (at_pattern
+                (binding_pattern)
+                (range_pattern
+                  (literal_pattern
+                    (integer_literal))
+                  (literal_pattern
+                    (integer_literal))))
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier))))
+            (match_arm
+              (literal_pattern
+                (integer_literal))
+              (call_expression
+                (identifier)
+                (arguments)))
+            (match_arm
+              (range_pattern
+                (literal_pattern
+                  (rune_literal))
+                (literal_pattern
+                  (rune_literal)))
+              (call_expression
+                (identifier)
+                (arguments)))
+            (match_arm
+              (or_pattern
+                (literal_pattern
+                  (string_literal
+                    (string_content)))
+                (literal_pattern
+                  (raw_string_literal)))
+              (call_expression
+                (identifier)
+                (arguments)))
+            (match_arm
+              (wildcard_pattern)
+              (call_expression
+                (identifier)
+                (arguments)))))))))
+
+====================
+variants, tuples and structs
+====================
+
+fn f() {
+    match own msg {
+        Text(s)                          => s
+        Shape.Rect(w, h)                 => w * h
+        LoadError.Empty                  => 0
+        (Digest(x), Digest(y))           => x == y
+        Timed{ at: 0, seq: _, event }    => at
+        Ok(Some((a, b))) | Err(E.X(a, b)) => a
+        Err(_)                           => bad += 1
+        Done                             => out <- 1
+    }
+    let Timed{ at, seq: _, event } = t
+    let (n, s) = b
+    var total: size = 0
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (match_expression
+          (subject_mode)
+          (identifier)
+          (match_block
+            (match_arm
+              (variant_pattern
+                (identifier)
+                (binding_pattern))
+              (identifier))
+            (match_arm
+              (variant_pattern
+                (qualified_identifier
+                  (identifier)
+                  (identifier))
+                (binding_pattern)
+                (binding_pattern))
+              (binary_expression
+                (identifier)
+                (identifier)))
+            (match_arm
+              (variant_pattern
+                (qualified_identifier
+                  (identifier)
+                  (identifier)))
+              (integer_literal))
+            (match_arm
+              (tuple_pattern
+                (variant_pattern
+                  (identifier)
+                  (binding_pattern))
+                (variant_pattern
+                  (identifier)
+                  (binding_pattern)))
+              (binary_expression
+                (identifier)
+                (identifier)))
+            (match_arm
+              (struct_pattern
+                (identifier)
+                (field_pattern
+                  (field_identifier)
+                  (literal_pattern
+                    (integer_literal)))
+                (field_pattern
+                  (field_identifier)
+                  (wildcard_pattern))
+                (field_pattern
+                  (field_identifier)))
+              (identifier))
+            (match_arm
+              (or_pattern
+                (variant_pattern
+                  (identifier)
+                  (variant_pattern
+                    (identifier)
+                    (tuple_pattern
+                      (binding_pattern)
+                      (binding_pattern))))
+                (variant_pattern
+                  (identifier)
+                  (variant_pattern
+                    (qualified_identifier
+                      (identifier)
+                      (identifier))
+                    (binding_pattern)
+                    (binding_pattern))))
+              (identifier))
+            (match_arm
+              (variant_pattern
+                (identifier)
+                (wildcard_pattern))
+              (assignment_statement
+                (identifier)
+                (integer_literal)))
+            (match_arm
+              (binding_pattern)
+              (send_statement
+                (identifier)
+                (integer_literal))))))
+      (let_declaration
+        (struct_pattern
+          (identifier)
+          (field_pattern
+            (field_identifier))
+          (field_pattern
+            (field_identifier)
+            (wildcard_pattern))
+          (field_pattern
+            (field_identifier)))
+        (identifier))
+      (let_declaration
+        (tuple_pattern
+          (binding_pattern)
+          (binding_pattern))
+        (identifier))
+      (let_declaration
+        (binding_pattern)
+        (type_identifier)
+        (integer_literal)))))

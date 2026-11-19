@@ -30,7 +30,7 @@ always read `std/` from the tree.
 | `std/` | the standard library, in aljunalang; each package's `_test.aj` files are its tests |
 | `examples/` | programs that are also test inputs: each has an expected output in `internal/cgen/cgen_test.go` |
 | `docs/` | the tutorial and the pages for readers of other languages, checked by `internal/tutorial` |
-| `editors/` | editor support |
+| `editors/` | editor support; `tree-sitter-aljuna/` is the tree-sitter grammar, which `go test ./editors` checks against the tree when `tree-sitter` is installed |
 | `SPEC.md`, `SYNTAX.md` | the language: semantics, and how they are spelled |
 | `scripts/` | `ci-test.sh` (the suite, failing on unexpected skips), `release.sh`, `linux-test.sh` (the suite in Docker) |
 

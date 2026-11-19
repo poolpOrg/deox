@@ -1,0 +1,468 @@
+====================
+precedence follows Go, with ranges and or below
+====================
+
+fn f() {
+    let a = 1 + 2 * 3 << 4 & 5
+    let b = x == y && !z || w
+    let c = 0..n+1
+    let d = v or w or return Err(e)
+    let e = -a.b(c)?.d[0]
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (binary_expression
+          (integer_literal)
+          (binary_expression
+            (binary_expression
+              (binary_expression
+                (integer_literal)
+                (integer_literal))
+              (integer_literal))
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (binary_expression
+          (binary_expression
+            (binary_expression
+              (identifier)
+              (identifier))
+            (unary_expression
+              (identifier)))
+          (identifier)))
+      (let_declaration
+        (binding_pattern)
+        (range_expression
+          (integer_literal)
+          (binary_expression
+            (identifier)
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (or_expression
+          (identifier)
+          (or_expression
+            (identifier)
+            (return_expression
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)))))))
+      (let_declaration
+        (binding_pattern)
+        (unary_expression
+          (index_expression
+            (selector_expression
+              (try_expression
+                (call_expression
+                  (selector_expression
+                    (identifier)
+                    (field_identifier))
+                  (arguments
+                    (identifier))))
+              (field_identifier))
+            (integer_literal)))))))
+
+====================
+ranges and slices
+====================
+
+fn f() {
+    a(xs[..], xs[1..], xs[..n], xs[a..=b])
+    for i in 0..n { }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (index_expression
+              (identifier)
+              (range_expression))
+            (index_expression
+              (identifier)
+              (range_expression
+                (integer_literal)))
+            (index_expression
+              (identifier)
+              (range_expression
+                (identifier)))
+            (index_expression
+              (identifier)
+              (range_expression
+                (identifier)
+                (identifier))))))
+      (for_statement
+        (binding_pattern)
+        (range_expression
+          (integer_literal)
+          (identifier))
+        (block)))))
+
+====================
+calls, named arguments, mutable borrows
+====================
+
+fn f() {
+    push(&buf, "hello")
+    zero(&block[16..32])
+    let c = Shape.Circle(r: 2.0)
+    let m = u32.max
+    let w = u64.wrapping_mul(a, b)
+    let o = Stack[int].of(7)
+    let p: prelude.Error = e
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (unary_expression
+              (identifier))
+            (string_literal
+              (string_content)))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (unary_expression
+              (index_expression
+                (identifier)
+                (range_expression
+                  (integer_literal)
+                  (integer_literal)))))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (arguments
+            (named_argument
+              (identifier)
+              (float_literal)))))
+      (let_declaration
+        (binding_pattern)
+        (selector_expression
+          (identifier)
+          (field_identifier)))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (arguments
+            (identifier)
+            (identifier))))
+      (let_declaration
+        (binding_pattern)
+        (call_expression
+          (selector_expression
+            (index_expression
+              (identifier)
+              (identifier))
+            (field_identifier))
+          (arguments
+            (integer_literal))))
+      (let_declaration
+        (binding_pattern)
+        (qualified_type
+          (identifier)
+          (type_identifier))
+        (identifier)))))
+
+====================
+literals
+====================
+
+fn f() {
+    let a = [1, 2, 3]
+    let b = [4]u8{}
+    let c = [4]u8(Quad([1, 2, 3, 4]))
+    let d = (1, "one")
+    let e = ()
+    let g = (x)
+    let h = []
+    let i = [0x1f, 0o755, 0b1010, 1_000, 1.5, 2.5e-3, 'a', '\n', '\u{1F600}']
+    let j = nil
+    let k = true
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (integer_literal)
+          (integer_literal)
+          (integer_literal)))
+      (let_declaration
+        (binding_pattern)
+        (typed_array_literal
+          (array_type
+            (integer_literal)
+            (type_identifier))
+          (array_elements)))
+      (let_declaration
+        (binding_pattern)
+        (array_conversion
+          (array_type
+            (integer_literal)
+            (type_identifier))
+          (arguments
+            (call_expression
+              (identifier)
+              (arguments
+                (array_literal
+                  (integer_literal)
+                  (integer_literal)
+                  (integer_literal)
+                  (integer_literal)))))))
+      (let_declaration
+        (binding_pattern)
+        (tuple_expression
+          (integer_literal)
+          (string_literal
+            (string_content))))
+      (let_declaration
+        (binding_pattern)
+        (unit_expression))
+      (let_declaration
+        (binding_pattern)
+        (parenthesized_expression
+          (identifier)))
+      (let_declaration
+        (binding_pattern)
+        (array_literal))
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (integer_literal)
+          (integer_literal)
+          (integer_literal)
+          (integer_literal)
+          (float_literal)
+          (float_literal)
+          (rune_literal)
+          (rune_literal)
+          (rune_literal)))
+      (let_declaration
+        (binding_pattern)
+        (nil_literal))
+      (let_declaration
+        (binding_pattern)
+        (boolean_literal)))))
+
+====================
+closures
+====================
+
+fn f() {
+    xs.sort(fn(a, b) { return a.key < b.key })
+    xs.map(fn(x) => x * 2)
+    let g = fn(x: int, y: own string) -> int { return x }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (arguments
+            (closure_expression
+              (closure_parameters
+                (closure_parameter
+                  (identifier))
+                (closure_parameter
+                  (identifier)))
+              (block
+                (expression_statement
+                  (return_expression
+                    (binary_expression
+                      (selector_expression
+                        (identifier)
+                        (field_identifier))
+                      (selector_expression
+                        (identifier)
+                        (field_identifier))))))))))
+      (expression_statement
+        (call_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (arguments
+            (closure_expression
+              (closure_parameters
+                (closure_parameter
+                  (identifier)))
+              (binary_expression
+                (identifier)
+                (integer_literal))))))
+      (let_declaration
+        (binding_pattern)
+        (closure_expression
+          (closure_parameters
+            (closure_parameter
+              (identifier)
+              (type_identifier))
+            (closure_parameter
+              (identifier)
+              (mode)
+              (type_identifier)))
+          (type_identifier)
+          (block
+            (expression_statement
+              (return_expression
+                (identifier)))))))))
+
+====================
+handles
+====================
+
+fn f() {
+    let a = ref mut Node{ value: 1, next: None }
+    let b = ref x
+    match (weak a).upgrade() {
+        Some(n) => print(f"{n.value}")
+        None    => print("gone")
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (ref_expression
+          (struct_literal
+            (identifier)
+            (field_initializer_list
+              (field_initializer
+                (field_identifier)
+                (integer_literal))
+              (field_initializer
+                (field_identifier)
+                (identifier))))))
+      (let_declaration
+        (binding_pattern)
+        (ref_expression
+          (identifier)))
+      (expression_statement
+        (match_expression
+          (call_expression
+            (selector_expression
+              (parenthesized_expression
+                (weak_expression
+                  (identifier)))
+              (field_identifier))
+            (arguments))
+          (match_block
+            (match_arm
+              (variant_pattern
+                (identifier)
+                (binding_pattern))
+              (call_expression
+                (identifier)
+                (arguments
+                  (fstring_literal
+                    (interpolation
+                      (selector_expression
+                        (identifier)
+                        (field_identifier)))))))
+            (match_arm
+              (binding_pattern)
+              (call_expression
+                (identifier)
+                (arguments
+                  (string_literal
+                    (string_content)))))))))))
+
+====================
+if and match as values
+====================
+
+fn f() {
+    let sign = if x < 0 { -1 } else { 1 }
+    let label = match s {
+        Circle(_) => "round"
+        _         => { "angular" }
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (if_expression
+          (binary_expression
+            (identifier)
+            (integer_literal))
+          (block
+            (expression_statement
+              (unary_expression
+                (integer_literal))))
+          (else_clause
+            (block
+              (expression_statement
+                (integer_literal))))))
+      (let_declaration
+        (binding_pattern)
+        (match_expression
+          (identifier)
+          (match_block
+            (match_arm
+              (variant_pattern
+                (identifier)
+                (wildcard_pattern))
+              (string_literal
+                (string_content)))
+            (match_arm
+              (wildcard_pattern)
+              (block
+                (expression_statement
+                  (string_literal
+                    (string_content)))))))))))
