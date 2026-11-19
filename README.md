@@ -50,7 +50,7 @@ cleanup, no tracing garbage collector.
   keep a table in rows or a comment inside a list literal.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
-  `build`, `test`, `get`, `fmt`, `doc`. `-backend=llvm` on `build` and `emit`
+  `build`, `test`, `get`, `fmt`, `doc`, `lsp`. `-backend=llvm` on `build` and `emit`
   selects the LLVM backend, which covers the language (SPEC §10).
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
   the front end, in Go.
@@ -82,6 +82,9 @@ cleanup, no tracing garbage collector.
   tables of the `unicode` package, from Go's own `unicode` package
   (`go run ./internal/unicodegen`); its test compares what the library
   answers for every code point with Go.
+- `internal/lsp` — `aljuna lsp`: a language server on standard input and
+  output, answering from the same parser, checker and formatter, with the
+  editor's unsaved buffers laid over the files (see Editors below).
 - `bench/` — nine benchmarks against C, Rust, and Go (`python3 bench/suite.py`),
   with results and the weak points they found in `bench/RESULTS.md`.
 - `scripts/linux-test.sh` — the suite and every test program on Linux
@@ -125,6 +128,53 @@ go build -o aljuna ./cmd/aljuna
 ./aljuna doc -html -o site std                                       # the standard library as a static site
 go test ./...
 ```
+
+## Editors
+
+`aljuna lsp` speaks the Language Server Protocol on standard input and
+output: diagnostics as you type, for the whole package and from unsaved
+buffers; formatting (what `aljuna fmt` would write); hover with types,
+signatures and `///` comments; go to definition, into the standard
+library too; references within the package; the outline; completion
+after `pkg.`, after a value's dot, and of the names in scope. It needs
+no configuration and no project file: a directory is a package, and
+`aljuna.mod` is found by walking up (SPEC §8). Any editor with an LSP
+client can start it. Neovim, with its built-in client:
+
+```lua
+vim.filetype.add({ extension = { aj = 'aljuna' } })
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'aljuna',
+  callback = function(args)
+    vim.lsp.start({
+      name = 'aljuna',
+      cmd = { 'aljuna', 'lsp' },
+      root_dir = vim.fs.root(args.buf, { 'aljuna.mod', '.git' }),
+    })
+  end,
+})
+```
+
+VS Code has no client of its own outside extensions, and this
+repository ships none; a generic client extension does, such as Generic
+LSP Client (`llllvvuu.llllvvuu-glspc`), in `settings.json`:
+
+```json
+{
+  "glspc.serverCommand": "aljuna",
+  "glspc.serverCommandArguments": ["lsp"],
+  "glspc.languageId": "plaintext",
+  "files.associations": { "*.aj": "plaintext" }
+}
+```
+
+The language id is `plaintext` because VS Code learns a new one only
+from an extension; the server goes by the file name and leaves alone
+whatever does not end in `.aj`. In both editors
+`aljuna` must be on the `PATH`, or the command its full path. The
+server writes nothing but protocol frames to standard output; what it
+has to say otherwise, a handler that failed for instance, goes to
+standard error, where the editor's LSP log shows it.
 
 A module is a directory tree with an `aljuna.mod` naming its import
 prefix and its dependencies, each a local directory or a git URL at a

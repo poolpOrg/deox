@@ -36,6 +36,14 @@ type Config struct {
 	// files are included and its @test functions are collected
 	// (SPEC §8.5).
 	Test bool
+	// Overlay maps absolute file paths to contents that stand in for the
+	// files on disk, for a tool that checks buffers an editor has not
+	// saved. A path with no file on disk is a new file of its directory.
+	Overlay map[string][]byte
+	// Partial makes Check go on with what parsed of a file with syntax
+	// errors, as CheckDir does for the files of a package, so a tool can
+	// ask about the rest of a file that is being edited.
+	Partial bool
 }
 
 // Checker holds the state of one check run.
@@ -121,7 +129,9 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 		for _, e := range err.(parser.ErrorList) {
 			c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg})
 		}
-		return c.info, c.sortedErrors()
+		if !cfg.Partial || f == nil {
+			return c.info, c.sortedErrors()
+		}
 	}
 	c.checkEntry(dir, []*ast.File{f})
 	return c.info, c.sortedErrors()
@@ -349,23 +359,43 @@ func (c *Checker) loadPackage(path string, pos token.Pos, importer string) (*pkg
 }
 
 // readPackageDir parses every selected .aj file in dir, in name order.
+// Files in the overlay replace or join the ones on disk.
 func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error) {
 	entries, err := os.ReadDir(dir)
-	if err != nil {
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	added := false
+	for path := range c.cfg.Overlay {
+		if filepath.Dir(path) != dir {
+			continue
+		}
+		if _, serr := os.Stat(path); serr != nil {
+			names = append(names, filepath.Base(path))
+			added = true
+		}
+	}
+	if err != nil && !added {
 		return nil, fmt.Errorf("no package at %s", dir)
 	}
+	sort.Strings(names)
 	var files []*ast.File
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".aj") || !fileSelected(name) {
+	for _, name := range names {
+		if !strings.HasSuffix(name, ".aj") || !fileSelected(name) {
 			if !(c.testBuild && strings.HasSuffix(name, "_test.aj")) {
 				continue
 			}
 		}
 		full := filepath.Join(dir, name)
-		src, err := os.ReadFile(full)
-		if err != nil {
-			return nil, err
+		src, ok := c.cfg.Overlay[full]
+		if !ok {
+			src, err = os.ReadFile(full)
+			if err != nil {
+				return nil, err
+			}
 		}
 		f, perr := parser.ParseFile(full, src)
 		if perr != nil {

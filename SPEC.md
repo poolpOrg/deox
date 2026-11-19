@@ -1185,6 +1185,18 @@ signatures and C-layout types at the boundary.
   the whole standard library, and a standard package is named by its
   import path alone. It reads the parser's tree and checks nothing, so
   it documents the files the platform selects (§8.5), without the tests.
+- **Language server** (`internal/lsp`, `aljuna lsp`). The Language
+  Server Protocol over standard input and output, with the JSON-RPC
+  framing and the protocol's types written by hand, since the toolchain
+  depends on nothing but Go's standard library. It is the compiler's own
+  parser, checker and formatter behind another door: open buffers are
+  laid over the files the checker reads, a document's package is
+  checked from them a moment after each edit, and diagnostics, hover,
+  definitions, references and completion are read off what the checker
+  recorded. A directory is checked as a package with its test files,
+  or file by file when two of its files declare `main`. Positions are
+  converted between the compiler's byte columns and the protocol's
+  UTF-16 code units, and a message is read only up to 16 MiB.
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.

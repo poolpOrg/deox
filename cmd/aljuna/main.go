@@ -11,6 +11,7 @@
 //	aljuna fmt PATH...   rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead
 //	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock
 //	aljuna doc PATH      print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
+//	aljuna lsp           serve the Language Server Protocol on standard input and output
 //
 // A directory is a package: every selected .aj file in it. A file is a
 // one-file package. Either resolves imports through the module whose
@@ -35,6 +36,7 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/doc"
 	"github.com/poolpOrg/aljunalang/internal/format"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
+	"github.com/poolpOrg/aljunalang/internal/lsp"
 	"github.com/poolpOrg/aljunalang/internal/modget"
 	"github.com/poolpOrg/aljunalang/internal/parser"
 	"github.com/poolpOrg/aljunalang/internal/testrun"
@@ -42,7 +44,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH...")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH..\n       aljuna lsp")
 	os.Exit(2)
 }
 
@@ -383,7 +385,22 @@ func modCommand(args []string) int {
 	return 0
 }
 
+// serveLSP runs the language server on standard input and output until
+// the client says exit. Standard output carries protocol frames and
+// nothing else; everything the server has to say goes to standard error.
+func serveLSP() int {
+	err := lsp.New(lsp.Options{StdRoot: stdRoot(), Log: os.Stderr}).Run(os.Stdin, os.Stdout)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "aljuna lsp:", err)
+		return 1
+	}
+	return 0
+}
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "lsp" {
+		os.Exit(serveLSP())
+	}
 	if len(os.Args) < 3 {
 		usage()
 	}
