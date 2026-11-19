@@ -50,6 +50,8 @@ func TestTriples(t *testing.T) {
 		"freebsd/arm64":    {"aarch64-unknown-freebsd", ""},
 		"netbsd/amd64":     {"x86_64-unknown-netbsd", ""},
 		"netbsd/arm64":     {"aarch64-unknown-netbsd", ""},
+		"windows/amd64":    {"x86_64-w64-mingw32", "x86_64-windows-gnu"},
+		"windows/arm64":    {"aarch64-w64-mingw32", "aarch64-windows-gnu"},
 	}
 	for s, w := range want {
 		tg, err := target.Parse(s)
@@ -73,7 +75,7 @@ func TestTriples(t *testing.T) {
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "windows/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}
@@ -396,7 +398,7 @@ func TestTargetErrors(t *testing.T) {
 		env  []string
 		want []string
 	}{
-		{args: []string{"check", "-target", "windows/amd64", "testdata/debug.aj"}, want: []string{`unknown operating system "windows"`, "linux"}},
+		{args: []string{"check", "-target", "plan9/amd64", "testdata/debug.aj"}, want: []string{`unknown operating system "plan9"`, "linux"}},
 		{args: []string{"build", "-target", "linux/riscv64", "testdata/debug.aj"}, want: []string{`unknown architecture "riscv64"`, "arm64"}},
 		{args: []string{"build", "-target", "linux", "testdata/debug.aj"}, want: []string{"is not OS/ARCH", "linux/arm64"}},
 		{args: []string{"check", "testdata/debug.aj"}, env: []string{"ALJUNA_ARCH=mips"}, want: []string{"ALJUNA_ARCH", `unknown architecture "mips"`}},

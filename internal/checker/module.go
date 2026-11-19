@@ -308,27 +308,34 @@ func ParseManifest(path string) (*Module, error) {
 // slash-separated path, a NUL, its size in decimal, a NUL and its
 // bytes. A symbolic link is hashed as its target's text, not followed,
 // so nothing outside the tree is read.
+//
+// The hash is the same on every system for the same tree: the order is
+// that of the slash-separated paths, whatever the system separates
+// paths with (a backslash sorts after the digits and the capitals, a
+// slash before them), and a link's target is hashed with slashes,
+// which is how git keeps it and not how Windows stores it.
 func TreeHash(dir string) (string, error) {
-	var paths []string
+	var rels []string
 	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if !d.IsDir() {
-			paths = append(paths, p)
+			rel, err := filepath.Rel(dir, p)
+			if err != nil {
+				return err
+			}
+			rels = append(rels, filepath.ToSlash(rel))
 		}
 		return nil
 	})
 	if err != nil {
 		return "", fmt.Errorf("hash %s: %w", dir, err)
 	}
-	sort.Strings(paths)
+	sort.Strings(rels)
 	h := sha256.New()
-	for _, p := range paths {
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return "", fmt.Errorf("hash %s: %w", dir, err)
-		}
+	for _, rel := range rels {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
 		st, err := os.Lstat(p)
 		if err != nil {
 			return "", fmt.Errorf("hash %s: %w", dir, err)
@@ -338,13 +345,13 @@ func TreeHash(dir string) (string, error) {
 			if err != nil {
 				return "", fmt.Errorf("hash %s: %w", dir, err)
 			}
-			fmt.Fprintf(h, "%s\x00link\x00%s\x00", filepath.ToSlash(rel), target)
+			fmt.Fprintf(h, "%s\x00link\x00%s\x00", rel, filepath.ToSlash(target))
 			continue
 		}
 		if !st.Mode().IsRegular() {
 			return "", fmt.Errorf("hash %s: %s is neither a file nor a link", dir, rel)
 		}
-		fmt.Fprintf(h, "%s\x00%d\x00", filepath.ToSlash(rel), st.Size())
+		fmt.Fprintf(h, "%s\x00%d\x00", rel, st.Size())
 		f, err := os.Open(p)
 		if err != nil {
 			return "", fmt.Errorf("hash %s: %w", dir, err)

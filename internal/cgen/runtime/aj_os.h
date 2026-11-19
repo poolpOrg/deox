@@ -4,11 +4,15 @@
  * errno, pthreads. What POSIX does not say, or says differently from
  * one system to the next, is behind the few names declared here, and
  * each system's half of the runtime defines them: aj_os_posix.c for
- * Linux, macOS and the BSDs. Both this file and that one are part of
- * aj.c (it includes them); nothing here is seen by generated code. */
+ * Linux, macOS and the BSDs, aj_os_windows.c for Windows, where POSIX
+ * itself is provided by aj_os_windows.h. All of them are part of aj.c
+ * (it includes them); nothing here is seen by generated code. */
 #ifndef AJ_OS_H
 #define AJ_OS_H
 
+#if defined(_WIN32)
+#include "aj_os_windows.h"
+#else
 #include <sys/mman.h>
 #include <sys/time.h>
 #include <sys/socket.h>
@@ -79,6 +83,7 @@ static inline void aj_ctx_init(aj_ctx *c, void *stack, size_t size, uintptr_t to
  * system's half. */
 extern char **environ;
 static char **aj_child_env(aj_list_raw *env);
+#endif /* !_WIN32 */
 
 /* ------------------------------------------------------------------ */
 /* The interface                                                       */
@@ -138,7 +143,7 @@ static void aj_os_poll_stop(uint64_t mark);
 static int aj_os_poll_wait(aj_os_pollev *evs, int max);
 #if defined(__linux__)
 #define AJ_OS_POLL_REARM 1
-#else
+#elif !defined(AJ_OS_POLL_REARM)
 #define AJ_OS_POLL_REARM 0
 #endif
 
@@ -152,6 +157,8 @@ static int aj_os_poll_wait(aj_os_pollev *evs, int max);
  *                      innermost first, and returns how many;
  *   AJ_OS_DLADDR       it declares dladdr and Dl_info itself, there
  *                      being no <dlfcn.h>;
+ *   AJ_OS_NO_VALGRIND  Valgrind does not run there: the requests that
+ *                      tell it of the task stacks are compiled out;
  *   AJ_OS_NO_PROFILER  it has no signals to sample with: the profiler
  *                      and the task dump of aj.c are left out, and the
  *                      system's half defines what the rest of the

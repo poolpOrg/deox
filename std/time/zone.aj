@@ -159,9 +159,12 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
 }
 
 /// The zone the IANA database calls name, such as `Europe/Paris`,
-/// from the first of these directories that has it: `$ZONEINFO`,
-/// `/usr/share/zoneinfo`, `/usr/lib/zoneinfo`,
-/// `/usr/share/lib/zoneinfo`, `/etc/zoneinfo`. `UTC` needs no file. A
+/// from the first of these directories that has it:
+/// `$ALJUNA_ZONEINFO`, `$ZONEINFO`, `/usr/share/zoneinfo`,
+/// `/usr/lib/zoneinfo`, `/usr/share/lib/zoneinfo`, `/etc/zoneinfo`.
+/// Windows keeps no such database, so there one of the two variables
+/// has to name a directory of TZif files (the `zoneinfo` of a tzdata
+/// package, or of MSYS2). `UTC` needs no file. A
 /// name that is absolute or has `..` in it is refused before any file
 /// is looked for, and a file that is found and is not a valid TZif
 /// file is an error, not a reason to look further.
@@ -169,6 +172,9 @@ pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
     if !zone_name_ok(name) { return Err(ZoneError.BadName(name.copy())) }
     if name == "UTC" { return Ok(utc_zone()) }
     var dirs = List[string]()
+    if let Some(dir) = os.env("ALJUNA_ZONEINFO") {
+        if dir.len() > 0 { dirs.push(dir.copy()) }
+    }
     if let Some(dir) = os.env("ZONEINFO") {
         if dir.len() > 0 { dirs.push(dir.copy()) }
     }

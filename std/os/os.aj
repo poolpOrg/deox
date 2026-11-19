@@ -327,13 +327,16 @@ pub fn is_link(path: string) -> bool {
 
 /// Gives a path to a user and a group, by id; -1 leaves one as it is.
 /// A symbolic link is followed. Only a privileged process may give a
-/// file away: anyone else gets Permission, as a value.
+/// file away: anyone else gets Permission, as a value. Windows has no
+/// numeric owners: there chown and lchown fail, "not supported", and
+/// the uid and gid of a FileInfo are 0.
 @builtin pub fn chown(path: string, uid: int, gid: int) -> Result[(), io.Error]
 /// chown of the path itself: a symbolic link is changed and not
 /// followed.
 @builtin pub fn lchown(path: string, uid: int, gid: int) -> Result[(), io.Error]
 /// Creates a named pipe with the given permission bits, less the
-/// umask; something already at path is an error.
+/// umask; something already at path is an error. Windows keeps no
+/// named pipes among its files: there it fails, "not supported".
 @builtin pub fn mkfifo(path: string, mode: int) -> Result[(), io.Error]
 // mkdir that fails when anything is at path.
 @builtin fn mkdir_new(path: string, mode: int) -> Result[(), io.Error]
@@ -426,7 +429,7 @@ pub fn read_dir(path: string) -> Result[List[DirEntry], io.Error] {
 /// Creates a directory and every missing parent.
 pub fn mkdir_all(path: string) -> Result[(), io.Error] {
     if path.len() == 0 || exists(path) { return Ok(()) }
-    match strings.last_index(path, "/") {
+    match last_separator(path) {
         Some(i) => { if i > 0 { mkdir_all(path[..i])? } }
         None    => { }
     }
@@ -450,9 +453,10 @@ pub fn remove_all(path: string) -> Result[(), io.Error] {
     return remove(path)
 }
 
-/// The directory for temporary files: $TMPDIR, else /tmp.
+/// The directory for temporary files: $TMPDIR when it is set; else
+/// /tmp, or on Windows what %TEMP% or %TMP% names.
 pub fn temp_dir() -> string {
-    return env("TMPDIR") or "/tmp"
+    return env("TMPDIR") or system_temp_dir()
 }
 
 // A name made from pattern: its last * replaced by sixteen hex digits

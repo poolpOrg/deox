@@ -59,7 +59,10 @@
  *   WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
  *   NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  *   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. */
-#if defined(__x86_64__)
+#if defined(AJ_OS_NO_VALGRIND)
+/* A system Valgrind does not run on (aj_os.h). */
+#define AJ_VALGRIND_REQUEST(dflt, request, arg1, arg2) ((void)(arg1), (void)(arg2), (unsigned long int)(dflt))
+#elif defined(__x86_64__)
 #define AJ_VALGRIND_REQUEST(dflt, request, arg1, arg2)                        \
 	__extension__({                                                           \
 		volatile unsigned long int zzq_args[6];                               \
@@ -5056,7 +5059,11 @@ bool aj_rt_parse_int(aj_string s, aj_int *out) {
 }
 
 /* The system's half of the runtime: what aj_os.h declares. */
+#if defined(_WIN32)
+#include "aj_os_windows.c"
+#else
 #include "aj_os_posix.c"
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Coverage (SPEC §10): begin                                          */

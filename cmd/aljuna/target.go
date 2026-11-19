@@ -37,7 +37,8 @@ type toolchain struct {
 	// compiler exactly as a build with no target named does.
 	cross bool
 	// kind says how the compiler was chosen: "native", "cc" ($CC taken
-	// as a cross compiler for the target), "clang" or "zig".
+	// as a cross compiler for the target), "mingw" (the mingw-w64 gcc
+	// for a Windows target), "clang" or "zig".
 	kind string
 	// cc is the compiler and the arguments that make it build for the
 	// target; they lead every compile and the link.
@@ -79,6 +80,12 @@ func targetFromEnv(getenv func(string) string) (target.Target, error) {
 // --target=TRIPLE`, which needs the target's headers and libraries from
 // a sysroot or from the system's cross packages, and a linker that
 // writes the target's format (lld when it is installed).
+//
+// Windows is built with mingw-w64 either way: on Windows itself $CC,
+// else gcc, else clang, whichever is on PATH (MSYS2, WinLibs and
+// LLVM-MinGW all provide one), since there is no cc there; for Windows
+// from another system the cross gcc (x86_64-w64-mingw32-gcc) when it is
+// installed, before zig and clang.
 func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 	t = t.Resolve()
 	clang := e.getenv("ALJUNA_CLANG")
@@ -88,7 +95,7 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 	tc := toolchain{target: t, cross: !t.IsHost(), kind: "native"}
 	userCC := e.getenv("CC")
 	if !tc.cross {
-		tc.cc = []string{"cc"}
+		tc.cc = []string{target.HostCC(e.has)}
 		if userCC != "" {
 			tc.cc = []string{userCC}
 		}
@@ -121,6 +128,9 @@ func selectToolchain(t target.Target, sysroot string, e toolEnv) toolchain {
 		} else if sysroot != "" {
 			tc.cc = append(tc.cc, "--sysroot="+sysroot)
 		}
+	case t.OS == "windows" && sysroot == "" && e.has(t.Triple()+"-gcc"):
+		tc.kind = "mingw"
+		tc.cc = []string{t.Triple() + "-gcc"}
 	case sysroot == "" && zt != "" && e.has("zig"):
 		tc.kind = "zig"
 		tc.cc = []string{"zig", "cc", "-target", zt}
@@ -143,6 +153,9 @@ func lldFor(t target.Target, e toolEnv) []string {
 		}
 		return nil
 	}
+	if t.OS == "windows" && !e.has(t.Triple()+"-ld") && !e.has("ld.lld") && e.has("lld") {
+		return []string{"-fuse-ld=lld"}
+	}
 	if e.has(t.Triple()+"-ld") || !e.has("ld.lld") {
 		return nil
 	}
@@ -160,6 +173,10 @@ func lldFor(t target.Target, e toolEnv) []string {
 func (tc toolchain) needsFramePointers() bool {
 	t := tc.target
 	if t.Arch != "amd64" || t.OS == "darwin" {
+		return false
+	}
+	if t.OS == "windows" {
+		// The system's unwinder reads the tables every x64 function has.
 		return false
 	}
 	if t.OS != "linux" || t.Libc == "musl" {
@@ -191,7 +208,11 @@ func (tc toolchain) isGlibc() bool {
 // silently succeeds for others (musl on a glibc machine).
 func headerProbe(t target.Target) string {
 	var b strings.Builder
-	b.WriteString("#include <stdio.h>\n#include <pthread.h>\n#include <sys/mman.h>\n#include <sys/param.h>\n")
+	if t.OS == "windows" {
+		b.WriteString("#include <stdio.h>\n#include <pthread.h>\n#include <winsock2.h>\n#include <windows.h>\n")
+	} else {
+		b.WriteString("#include <stdio.h>\n#include <pthread.h>\n#include <sys/mman.h>\n#include <sys/param.h>\n")
+	}
 	want := func(cond, what string) {
 		fmt.Fprintf(&b, "#if !(%s)\n#error \"aljuna-probe: these are not the C headers of %s\"\n#endif\n", cond, what)
 	}
@@ -211,6 +232,8 @@ func headerProbe(t target.Target) string {
 		want("defined(__FreeBSD_version)", "FreeBSD")
 	case "netbsd":
 		want("defined(__NetBSD_Version__)", "NetBSD")
+	case "windows":
+		want("defined(__MINGW64_VERSION_MAJOR)", "mingw-w64")
 	}
 	b.WriteString("int aj_probe;\n")
 	return b.String()
@@ -220,6 +243,9 @@ func headerProbe(t target.Target) string {
 // that the compiler exists and reads the target's C headers. dir is a
 // scratch directory.
 func (tc toolchain) preflight(dir string) error {
+	if err := tc.windowsCompiler(); err != nil {
+		return err
+	}
 	if !tc.cross {
 		return nil
 	}
@@ -233,6 +259,30 @@ func (tc toolchain) preflight(dir string) error {
 		return nil
 	}
 	return errors.New(tc.explain("headers", err, string(out)))
+}
+
+// windowsCompiler refuses, for a Windows target, what cannot build the
+// generated C: Microsoft's compiler under either of its names, and no
+// compiler at all, which on Windows is the usual state of a machine.
+func (tc toolchain) windowsCompiler() error {
+	if tc.target.OS != "windows" {
+		return nil
+	}
+	if tc.target.Arch != "amd64" {
+		return fmt.Errorf("cannot build for %s: the runtime's context switch is written for x86-64 Windows only; check works for this target, build does not yet", tc.target)
+	}
+	const gnu = "The generated C is GNU C (statement expressions, __auto_type, __int128, inline assembly), which Microsoft's compiler does not read; build with mingw-w64's gcc or clang instead (MSYS2: pacman -S mingw-w64-ucrt-x86_64-gcc; or WinLibs; or LLVM-MinGW), with its bin directory on PATH, or name it with $CC. See docs/windows.md."
+	base := strings.ToLower(strings.TrimSuffix(filepath.Base(tc.cc[0]), ".exe"))
+	if base == "cl" || base == "clang-cl" {
+		return fmt.Errorf("cannot build for %s with %s. %s", tc.target, tc.cc[0], gnu)
+	}
+	if tc.cross {
+		return nil
+	}
+	if _, err := exec.LookPath(tc.cc[0]); err != nil {
+		return fmt.Errorf("cannot build: no C compiler (%s) on PATH. %s", tc.cc[0], gnu)
+	}
+	return nil
 }
 
 // run runs the compiler. A native build shows the compiler's own words
@@ -320,6 +370,9 @@ func (tc toolchain) howTo() string {
 		fmt.Fprintf(&b, "  - set $CC to a cross compiler for the target, such as %s-gcc.\n", t.Triple())
 	case t.OS == "linux" && t.Libc == "musl" && t.Arch == target.Host().Arch:
 		b.WriteString("  - on Debian or Ubuntu, install musl-tools and set CC=musl-gcc.\n")
+	case t.OS == "windows":
+		fmt.Fprintf(&b, "  - install the mingw-w64 cross compiler, which is then used by itself: on Debian or Ubuntu the package gcc-mingw-w64-x86-64 (%s-gcc), on macOS `brew install mingw-w64`;\n", t.Triple())
+		fmt.Fprintf(&b, "  - set $CC to a mingw-w64 compiler for the target (one whose name contains clang is given --target=%s). Microsoft's cl is not one: the generated C is GNU C.\n", t.Triple())
 	default:
 		fmt.Fprintf(&b, "  - set $CC to a cross compiler for the target (a compiler whose name contains clang is given --target=%s; any other is run as it is).\n", t.Triple())
 	}
@@ -337,6 +390,8 @@ func sysrootHint(t target.Target) string {
 		return "base.txz of a FreeBSD release, unpacked"
 	case "netbsd":
 		return "the base and comp sets of a NetBSD release, unpacked"
+	case "windows":
+		return "a mingw-w64 tree (the include and lib of " + t.Triple() + ")"
 	}
 	if t.Libc == "musl" {
 		return "the root of a musl system or of a musl cross toolchain (usr/include and usr/lib of " + t.Triple() + ")"

@@ -14,7 +14,7 @@ import (
 // Target is an operating system, an architecture and, on Linux, an
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
-	OS   string // darwin, linux, openbsd, freebsd, netbsd
+	OS   string // darwin, linux, openbsd, freebsd, netbsd, windows
 	Arch string // amd64, arm64
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
@@ -24,7 +24,7 @@ type Target struct {
 	Libc string
 }
 
-var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true}
+var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true}
 var knownArch = map[string]bool{"amd64": true, "arm64": true}
 
 // KnownOS reports whether name is an operating system a file suffix or
@@ -161,8 +161,21 @@ func (t Target) Triple() string {
 			return "arm64-apple-macos"
 		}
 		return "x86_64-apple-macos"
+	case "windows":
+		// The mingw-w64 toolchain: the generated C is GNU C, which
+		// Microsoft's compiler does not read.
+		return t.cArch() + "-w64-mingw32"
 	}
 	return t.cArch() + "-unknown-" + t.OS
+}
+
+// ExeSuffix is what the target's executables are named with: ".exe" on
+// Windows, nothing elsewhere.
+func (t Target) ExeSuffix() string {
+	if t.Resolve().OS == "windows" {
+		return ".exe"
+	}
+	return ""
 }
 
 // ZigTriple is the target as `zig cc -target` wants it, or "" for a
@@ -177,6 +190,8 @@ func (t Target) ZigTriple() string {
 		return t.cArch() + "-linux-gnu"
 	case "darwin":
 		return t.cArch() + "-macos"
+	case "windows":
+		return t.cArch() + "-windows-gnu"
 	}
 	return ""
 }

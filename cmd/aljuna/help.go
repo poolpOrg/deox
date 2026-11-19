@@ -24,7 +24,7 @@ type command struct {
 }
 
 const (
-	targetHelp = "-target OS/ARCH works for another platform: linux, linux-musl, darwin, openbsd, freebsd or\nnetbsd on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH). The C compiler for\nanother target is $CC, else zig cc when zig is installed, else clang --target=TRIPLE; -sysroot DIR\n(default $ALJUNA_SYSROOT) is passed to it as --sysroot. -backend=llvm emits the user's functions\nas LLVM IR, compiled by clang."
+	targetHelp = "-target OS/ARCH works for another platform: linux, linux-musl, darwin, openbsd, freebsd,\nnetbsd or windows on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH). The C compiler\nfor another target is $CC, else the mingw-w64 gcc for windows, else zig cc when zig is installed, else\nclang --target=TRIPLE; -sysroot DIR (default $ALJUNA_SYSROOT) is passed to it as --sysroot. -backend=llvm emits the user's functions\nas LLVM IR, compiled by clang."
 	coverHelp  = "-cover counts the statements that run, in the package under test or, with -coverpkg, in the\npackages named (import paths, PATH/..., ./... for the module, ... for everything); -covermode=set\n(the default) records whether a block ran, count how many times. Either backend counts."
 )
 

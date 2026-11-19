@@ -17,13 +17,14 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/cgen"
 	"github.com/poolpOrg/aljunalang/internal/checker"
 	"github.com/poolpOrg/aljunalang/internal/cover"
+	"github.com/poolpOrg/aljunalang/internal/target"
 	"github.com/poolpOrg/aljunalang/internal/types"
 )
 
 // Options configures a run.
 type Options struct {
 	StdRoot string
-	CC      string        // the C compiler; "cc" when empty
+	CC      string        // the C compiler; the system's (target.HostCC) when empty
 	Timeout time.Duration // per test; 60s when zero
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
@@ -104,15 +105,18 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			return nil, err
 		}
 	}
-	bin := filepath.Join(tmp, "test")
+	host := target.Host()
+	bin := filepath.Join(tmp, "test"+host.ExeSuffix())
 	cc := opts.CC
 	if cc == "" {
-		cc = "cc"
+		cc = target.HostCC(target.OnPath)
 	}
 	// The libraries come after the sources: GNU ld resolves a library
 	// only for the objects named before it.
-	args := []string{"-std=gnu11", optLevel(opts), "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "aj.c")}
+	args := append([]string{"-std=gnu11", optLevel(opts)}, host.ThreadFlags()...)
+	args = append(args, host.CFlags()...)
+	args = append(args, "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
+		filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "aj.c"))
 	if ll != "" {
 		// The IR unit, compiled by clang into an object the C compiler
 		// links with the rest.
@@ -130,9 +134,12 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		args = append(args, obj)
 	}
 	args = append(args, "-I", tmp, "-lm")
-	for _, l := range cgen.Links(info) {
+	libs := cgen.Links(info)
+	args = append(args, target.HostLibraryFlags(libs)...)
+	for _, l := range libs {
 		args = append(args, "-l"+l)
 	}
+	args = append(args, host.LDFlags()...)
 	if ccOut, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("C compilation failed:\n%s", ccOut)
 	}

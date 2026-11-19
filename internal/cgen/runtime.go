@@ -7,6 +7,7 @@ import (
 )
 
 //go:embed runtime/aj.h runtime/aj.c runtime/aj_os.h runtime/aj_os_posix.c
+//go:embed runtime/aj_os_windows.h runtime/aj_os_windows.c runtime/aj_os_wintext.h
 var runtimeFS embed.FS
 
 var (

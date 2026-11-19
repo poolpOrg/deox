@@ -1,0 +1,123 @@
+name: platforms
+
+# The suites that are too dear to run on every push: a private
+# repository pays for a macOS minute as for ten of Linux's. The driver's
+# and the backends' tests on macOS, and FreeBSD in a virtual machine,
+# run once a week and whenever somebody asks (Actions, "platforms", Run
+# workflow). What runs on every push is in ci.yml: the macOS job
+# (build, check, the library's tests, the selftests) and Windows.
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays, 03:17 UTC.
+    - cron: '17 3 * * 1'
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  macos-suite:
+    name: macOS (${{ matrix.name }})
+    runs-on: macos-15
+    timeout-minutes: 90
+    # The driver's tests and the backends', split as on Linux. They have
+    # never run on a GitHub macOS runner: this reports without failing
+    # the workflow, every skip is allowed and listed, and the lists of
+    # what must not be skipped are to be written from the first runs.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: test ./cmd/aljuna
+            log: driver
+            args: ./cmd/aljuna -timeout 80m
+          - name: test ./internal/cgen (c)
+            log: backends-c
+            args: ./internal/cgen -timeout 80m -skip TestLLVMBackend
+          - name: test ./internal/cgen (llvm)
+            log: backends-llvm
+            args: ./internal/cgen -timeout 80m -run TestLLVMBackend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Caches/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ runner.arch }}-macos-suite-${{ hashFiles('go.mod', '**/*.go') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-macos-suite-
+      - name: What is installed
+        run: |
+          sw_vers
+          cc --version
+          clang --version
+          go version
+          brew --prefix openssl@3
+          for tool in git python3 openssl gzip lldb; do command -v "$tool" || echo "no $tool"; done
+      - name: go test
+        env:
+          CI_TEST_LOG: test-macos-${{ matrix.log }}.log
+          ALLOW_SKIPS: '.'
+        run: scripts/ci-test.sh ${{ matrix.args }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-macos-${{ matrix.log }}-log
+          path: test-macos-${{ matrix.log }}.log
+          retention-days: 7
+
+  freebsd:
+    name: FreeBSD (build, check, std tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # In a virtual machine on the Linux runner. It has never run: it
+    # reports without failing the workflow until it has been green.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        with:
+          usesh: true
+          # cc is the base system's clang, and OpenSSL is in the base
+          # system too. The go package may be older than go.mod asks
+          # for: it then fetches the toolchain that is.
+          prepare: |
+            pkg install -y go git bash
+          run: |
+            set -e
+            freebsd-version
+            cc --version
+            export GOTOOLCHAIN=auto GOFLAGS=-buildvcs=false
+            go version
+            go build -o aljuna ./cmd/aljuna
+            ./aljuna build -o hello examples/hello/hello.aj
+            test "$(./hello)" = "hello, world"
+            status=0
+            for unit in std/*/ examples/*.aj examples/hello; do
+              ./aljuna check "$unit" > /dev/null || { echo "aljuna check $unit failed"; status=1; }
+            done
+            go test -v ./internal/testrun -timeout 40m > test-freebsd.log 2>&1 || status=1
+            grep -E '^(---|===|ok|FAIL|panic)|^\s+--- (FAIL|SKIP)' test-freebsd.log | grep -v '^=== ' | tail -200
+            exit $status
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-freebsd-log
+          path: test-freebsd.log
+          retention-days: 7

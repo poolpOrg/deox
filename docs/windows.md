@@ -1,0 +1,156 @@
+# aljunalang on Windows
+
+Programs build for Windows on x86-64 (`windows/amd64`), on Windows
+itself or from another system. This page says what to install and
+what is different there. The port is new: what it has been shown to
+do is in the table of SPEC §10, and what it does not do yet is at the
+end of this page.
+
+## A C compiler
+
+The compiler writes C and a C compiler makes the program. The C is
+GNU C (statement expressions, `__auto_type`, `__int128`, inline
+assembly), so the compiler has to be gcc or clang built for
+**mingw-w64**. Microsoft's `cl.exe` does not read it, and neither does
+`clang-cl`; the driver says so if `CC` names either. Any of these
+provides one:
+
+- **MSYS2** (msys2.org): in the UCRT64 shell, `pacman -S
+  mingw-w64-ucrt-x86_64-gcc`. Add `C:\msys64\ucrt64\bin` to `PATH` to
+  use it outside that shell.
+- **WinLibs** (winlibs.com): unpack the archive and add its `bin`
+  directory to `PATH`.
+- **LLVM-MinGW** (github.com/mstorsjo/llvm-mingw): the same, with
+  clang.
+
+The driver runs `$CC` when it is set, else `gcc`, else `clang`,
+whichever is on `PATH`. With none it says what to install. A clang
+that targets Microsoft's toolchain (the one Visual Studio installs)
+is not a mingw-w64 compiler; it might be made to work with lld and
+its own `__int128` support, and nobody has tried.
+
+```
+go build -o aljuna.exe ./cmd/aljuna
+aljuna build examples\hello\hello.aj
+hello.exe
+```
+
+An executable is named with `.exe` when `-o` does not name it. It
+needs no DLL but the system's: the threads library (winpthreads) and
+the compiler's support library are linked in. A program that uses
+`tls`, `https`, `wss`, `pkey`, `rsa`, `ecdsa`, `ecdh` or `x509` links
+OpenSSL, which MSYS2 has as `mingw-w64-ucrt-x86_64-openssl` and which
+then has to be found at run time (its DLLs on `PATH`, or beside the
+program); `sql` will need `sqlite3` the same way.
+`ALJUNA_OPENSSL_DIR` names an OpenSSL elsewhere (its `lib` is given
+to the linker).
+
+The cache of compiled objects is `%LocalAppData%\aljuna`, or
+`ALJUNA_CACHE`.
+
+## From Linux or macOS
+
+`aljuna build -target windows/amd64 -o prog.exe prog.aj` uses the
+mingw-w64 cross compiler when it is installed: `apt install
+gcc-mingw-w64-x86-64` on Debian and Ubuntu, `brew install mingw-w64`
+on macOS. Without it the driver tries `zig cc -target
+x86_64-windows-gnu`, then `clang --target=x86_64-w64-mingw32`. This
+is how the continuous integration builds what its Windows machine
+then runs. `aljuna test` runs what it builds, so it takes only the
+machine it is on.
+
+## What is different
+
+**Paths.** A path is UTF-8 in the program and UTF-16 for Windows; a
+name that is not valid UTF-16 (half a surrogate pair) survives the
+trip, written as WTF-8. Either separator works, and the library
+itself joins with `/`. Paths longer than 260 characters work: the
+runtime hands them over in the `\\?\` form. `path` is about
+slash-separated paths on every system, which is what goes into an
+archive or a URL; `winpath` knows drives, `\\host\share` and both
+separators, follows Go's `path/filepath`, and works on any system.
+`os.temp_dir()` is `%TEMP%`.
+
+**Files.** Files are opened so that another handle may rename or
+delete them meanwhile, as on POSIX. Nothing translates line ends:
+bytes are bytes. `os.chmod` sets or clears the one permission
+Windows keeps per file, read-only (the owner's write bit), and
+ignores the rest of the mode and directories; `os.stat` reports
+0666 or 0444 for files and 0777 for directories. `os.remove`
+deletes a read-only file.
+
+**Symbolic links.** Making one needs the right to: an administrator,
+or Developer Mode (Settings, System, For developers). Without it
+`os.symlink` fails with a permission error. A link remembers whether
+it names a directory, decided when it is made from what is at the
+target then. Junctions are read as links. The module fetcher refuses
+a repository whose links git could only write as files, because the
+tree would hash differently than everywhere else (`aljuna.sum`).
+
+**The console.** `print` writes Unicode to a console whatever its
+code page, and the program's arguments are read from the UTF-16
+command line, so non-ASCII arguments arrive whole.
+
+**Processes.** `process` starts a program with a command line quoted
+by the rules its C runtime reads arguments with, so arguments arrive
+as given, spaces, quotes and backslashes included. The program is
+looked for on `PATH` with the extensions of `PATHEXT`, and not in the
+current directory. A batch file (`.bat`, `.cmd`) is refused: `cmd.exe`
+reads a command line by other rules, under which no quoting is safe;
+run `cmd.exe` with `/c` to say that is what is meant.
+
+**Signals.** Windows has none. `os.notify(Interrupt)` receives
+Ctrl-C and Ctrl-Break; `Terminate` receives the console being closed,
+a log-off and a shutdown, after which Windows ends the process within
+seconds. `Hangup`, `User1` and `User2` never arrive. `os.kill` ends
+the process, whatever the signal: its exit status is 128 plus the
+signal's number.
+
+**Sockets.** A listener does not set `SO_REUSEADDR`, which on Windows
+would let another program bind the same port; an address just closed
+can be bound again there without it. A listener on `[::]` takes IPv6
+connections only, Windows' default.
+
+**Time zones.** Local time is the zone Windows is set to, with its
+rules for the year asked about. Named zones (`time.load_zone`) are
+read from a directory of TZif files, and Windows has none: set
+`ALJUNA_ZONEINFO` or `ZONEINFO` to one (MSYS2's `/usr/share/zoneinfo`,
+or the `zoneinfo` of any tzdata package).
+
+**TLS roots.** OpenSSL does not read the Windows certificate store,
+so `tls` and `x509` read the system's roots from it (the store named
+ROOT) and hand them over. A root Windows has not fetched yet is not
+there; it fetches most on first use by any program.
+
+**C's `long`** is 32 bits on Windows: `ffi.c_long` and `ffi.c_ulong`
+are `i32` and `u32` there, and 64 bits elsewhere.
+
+**Panics.** A trace names the functions, from the symbol table gcc
+and clang leave in the executable; it has no file names and line
+numbers yet, and a stripped program's trace is empty. The process
+ends with exit status 3. gdb reads the debug information of a `-g`
+build.
+
+## Not there yet
+
+- Profiling (`ALJUNA_CPUPROFILE`, `ALJUNA_MEMPROFILE`,
+  `runtime.start_cpu_profile`) and the task dump: there is no
+  `SIGPROF` to sample with. They answer "not supported" and the
+  program carries on.
+- The LLVM backend (`-backend=llvm`).
+- `windows/arm64`: the context switch is written for x86-64 only.
+  `aljuna check -target windows/arm64` works.
+- The poller asks `select` about every socket a task waits on, and
+  looks at pipes every millisecond or so: correct, and slower than
+  it will be with many connections.
+- An embedded zone database, and the names Windows gives its zones.
+
+## Working on the port
+
+The runtime is written against POSIX (`internal/cgen/runtime/aj.c`).
+What Windows needs is in `aj_os_windows.h`, which gives `aj.c` the
+POSIX calls it makes, and `aj_os_windows.c`, which implements them
+and the rest of `aj_os.h`. The parts that are text and nothing else
+(command-line quoting, UTF-16) are in `aj_os_wintext.h` and are
+tested on every system. CONTRIBUTING.md says how to test a change
+without a Windows machine.

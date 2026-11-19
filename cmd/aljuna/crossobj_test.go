@@ -75,7 +75,9 @@ func TestCrossObjects(t *testing.T) {
 			want := map[string]string{"amd64": "x86-64", "arm64": "aarch64"}[tg.Arch]
 			for _, src := range sources {
 				obj := strings.TrimSuffix(src, ".c") + ".o"
-				args := append(append([]string{}, tc.cc[1:]...), "-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-c", "-I", ".", "-o", obj, src)
+				args := append(append([]string{}, tc.cc[1:]...), "-std=gnu11", "-O2")
+				args = append(append(args, tg.ThreadFlags()...), tg.CFlags()...)
+				args = append(args, "-Wno-unused", "-Wno-parentheses-equality", "-c", "-I", ".", "-o", obj, src)
 				cmd := exec.Command(tc.cc[0], args...)
 				cmd.Dir = dir
 				if out, err := cmd.CombinedOutput(); err != nil {
@@ -84,7 +86,8 @@ func TestCrossObjects(t *testing.T) {
 				}
 				if out, err := exec.Command("file", "-b", filepath.Join(dir, obj)).Output(); err == nil {
 					desc := strings.ToLower(string(out))
-					if !strings.Contains(desc, want) && !(want == "aarch64" && strings.Contains(desc, "arm64")) {
+					// file(1) names the machine of a COFF object its own way.
+					if !strings.Contains(desc, want) && !(want == "aarch64" && strings.Contains(desc, "arm64")) && !(want == "x86-64" && strings.Contains(desc, "amd64")) {
 						t.Errorf("%s for %s is: %s", obj, tg, out)
 					}
 				}

@@ -18,7 +18,6 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
     unsafe {
         assert(abs(c_int(-42)) == c_int(42), "a c_int crosses the call")
     }
-    assert(int(c_long(1 << 40)) == 1 << 40, "long is 64 bits on every target")
     assert(c_uchar(200) > c_uchar(127), "c_uchar is unsigned")
 }
 

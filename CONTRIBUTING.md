@@ -161,12 +161,44 @@ are joined with a comma. The body says what the change does and why, in
 plain sentences, and what was found on the way. Read `git log` for the
 tone.
 
+## Changing the runtime for Windows
+
+The runtime is written against POSIX, and what a system does its own
+way is behind `internal/cgen/runtime/aj_os.h`: `aj_os_posix.c` for
+Linux, macOS and the BSDs, `aj_os_windows.h` and `aj_os_windows.c`
+for Windows. `aj.c` never names a system; a POSIX call it starts
+making needs a counterpart in `aj_os_windows.h` (the list of names
+there, and the same list undone at the top of `aj_os_windows.c`).
+
+Without a Windows machine a change can be compiled, linked and, where
+it is text, tested:
+
+```
+sudo apt install gcc-mingw-w64-x86-64
+./aljuna build -target windows/amd64 -o hello.exe examples/hello/hello.aj
+go test ./cmd/aljuna -run 'TestWindows|TestCrossObjects'   # every example and every std package's tests, compiled and linked
+go test ./internal/cgen -run TestWindows                   # command-line quoting and UTF-16, on this machine
+./aljuna test std/winpath                                  # Windows path rules, on this machine
+```
+
+The runtime's Windows files are kept free of warnings under `-Wall
+-Wextra` with both `x86_64-w64-mingw32-gcc` and `clang
+--target=x86_64-w64-mingw32`. Running is the Windows job's part in
+CI: it builds natively under MSYS2, runs the standard library's tests
+and the examples' selftests, and runs what the Linux job cross-built;
+read its log, every step of it runs whatever the one before did.
+docs/windows.md describes what users see.
+
 ## Continuous integration and releases
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull
 request: gofmt, vet and shellcheck; the fast packages; `./cmd/aljuna`;
-`./internal/cgen` in two halves; and a macOS job that does not yet fail
-the workflow. `.github/workflows/release.yml` runs on a tag `v*`:
+`./internal/cgen` in two halves; and jobs for macOS and Windows (native,
+and cross-built on Linux) that do not yet fail the workflow.
+`.github/workflows/platforms.yml` runs once a week and on request
+(Actions, "platforms", Run workflow): the driver's and the backends'
+suites on macOS, and FreeBSD in a virtual machine, which cost too many
+runner-minutes for every push. `.github/workflows/release.yml` runs on a tag `v*`:
 `scripts/release.sh` builds the driver for linux and darwin on amd64
 and arm64, and the archives and their `SHA256SUMS` are attested and
 published. `install.sh` at the root installs from a release.

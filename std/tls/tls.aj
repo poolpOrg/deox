@@ -538,7 +538,7 @@ fn build(config: Config, server: bool) -> Result[Context, Error] {
         }
         discard SSL_CTX_set_options(raw, ssl_op_no_renegotiation)
         if config.roots_file.len() == 0 && config.roots_dir.len() == 0 {
-            if SSL_CTX_set_default_verify_paths(raw) != ffi.c_int(1) { return Err(config_error("loading the system's roots")) }
+            if !load_system_roots(raw) { return Err(config_error("loading the system's roots")) }
         } else {
             var file: *ffi.c_char = nil
             var dir: *ffi.c_char = nil

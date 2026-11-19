@@ -332,16 +332,50 @@ func fetch(url, commit, cache string) error {
 	if _, err := git(tmp, "checkout", "-q", commit); err != nil {
 		return fmt.Errorf("the repository has no commit %s", commit)
 	}
+	if err := checkLinks(tmp); err != nil {
+		return err
+	}
 	if err := os.RemoveAll(filepath.Join(tmp, ".git")); err != nil {
 		return err
 	}
 	return os.Rename(tmp, cache)
 }
 
+// checkLinks refuses a checkout in which git wrote a symbolic link as
+// a plain file holding the link's target, which is what it does where
+// it cannot make links (Windows without Developer Mode or an
+// administrator's rights). Such a tree would hash differently from the
+// same commit fetched anywhere else, and aljuna.sum would call it
+// tampered with; and a program reading through the link would read the
+// target's name instead of its contents.
+func checkLinks(dir string) error {
+	out, err := git(dir, "ls-files", "-s", "-z")
+	if err != nil {
+		return err
+	}
+	for _, entry := range strings.Split(out, "\x00") {
+		// "<mode> <object> <stage>\t<path>"
+		meta, path, ok := strings.Cut(entry, "\t")
+		if !ok || !strings.HasPrefix(meta, "120000 ") {
+			continue
+		}
+		st, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(path)))
+		if err != nil || st.Mode()&os.ModeSymlink == 0 {
+			return fmt.Errorf("the repository holds a symbolic link, %s, and git could not make it here, so the tree would not be the one aljuna.sum records. On Windows, turn on Developer Mode (Settings, System, For developers) or run as an administrator, then fetch again", path)
+		}
+	}
+	return nil
+}
+
 // git runs a git command in dir ("" for the current directory) and
 // returns its standard output; stderr becomes the error text.
+//
+// Two settings are fixed, whatever the user's configuration says, so
+// that a commit checks out as the same bytes on every system: no
+// conversion of line ends (Git for Windows converts to CRLF unless
+// told not to), and symbolic links as links.
 func git(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", append([]string{"-c", "core.autocrlf=false", "-c", "core.symlinks=true"}, args...)...)
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

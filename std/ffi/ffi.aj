@@ -1,7 +1,7 @@
 // C's own types under C's names, and C strings, for declarations of
 // `extern "c"` functions (SPEC §4.1, §9). Each type is distinct: an int
-// does not silently become a c_int; convert with c_int(x). All three
-// targets are LP64, so long is 64 bits.
+// does not silently become a c_int; convert with c_int(x). c_long and
+// c_ulong are 64 bits everywhere but on Windows, where C's long is 32.
 //
 //   extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 //   let c = ffi.to_cstring("hello")
@@ -19,10 +19,6 @@ pub type c_ushort = u16
 pub type c_int = i32
 /// C's `unsigned int`: 32 bits.
 pub type c_uint = u32
-/// C's `long`: 64 bits on every supported target.
-pub type c_long = i64
-/// C's `unsigned long`: 64 bits on every supported target.
-pub type c_ulong = u64
 /// C's `long long`: 64 bits.
 pub type c_longlong = i64
 /// C's `unsigned long long`: 64 bits.

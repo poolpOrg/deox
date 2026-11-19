@@ -37,11 +37,12 @@
 //
 // The target is this machine unless -target OS/ARCH says otherwise
 // ($ALJUNA_OS and $ALJUNA_ARCH set the default): linux, darwin, openbsd,
-// freebsd or netbsd on amd64 or arm64, and linux-musl for Linux with
-// musl. It selects the platform files and @build conditions (SPEC §8.5)
-// and the C toolchain (SPEC §10): for another target, $CC when set, else
-// `zig cc` when zig is installed, else `clang --target=TRIPLE`, with
-// -sysroot DIR or $ALJUNA_SYSROOT passed as --sysroot.
+// freebsd, netbsd or windows on amd64 or arm64, and linux-musl for Linux
+// with musl. It selects the platform files and @build conditions (SPEC
+// §8.5) and the C toolchain (SPEC §10): for another target, $CC when
+// set, else the mingw-w64 gcc for Windows, else `zig cc` when zig is
+// installed, else `clang --target=TRIPLE`, with -sysroot DIR or
+// $ALJUNA_SYSROOT passed as --sysroot.
 package main
 
 import (
@@ -50,6 +51,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -142,6 +144,10 @@ func fatal(err error) {
 // build compiles the generated C with the system compiler. A debug build
 // carries #line directives and debug information (SPEC §10).
 func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
+	if backend == "llvm" && tgt.Resolve().OS == "windows" {
+		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
+		os.Exit(2)
+	}
 	info := check(name, src)
 	var units []cgen.Unit
 	ll := ""
@@ -224,7 +230,7 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	}
 	if out == "" {
 		abs, _ := filepath.Abs(name)
-		out = strings.TrimSuffix(filepath.Base(abs), ".aj")
+		out = strings.TrimSuffix(filepath.Base(abs), ".aj") + tgt.ExeSuffix()
 	}
 	tc := selectToolchain(tgt, sysroot, hostEnv())
 	if err := tc.preflight(dir); err != nil {
@@ -240,7 +246,8 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 			ll = cgen.FramePointers(ll)
 		}
 	}
-	cflags := []string{"-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
+	cflags := append(append([]string{"-std=gnu11", "-O2"}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	cflags = append(cflags, tc.target.CFlags()...)
 	if debug {
 		// The flags are part of every object's cache key below, so a debug
 		// object is never linked into a release build or the reverse.
@@ -340,8 +347,14 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 		}
 		objects = append(objects, obj)
 	}
+	var libFlags []string
+	if !tc.cross || os.Getenv("ALJUNA_OPENSSL_DIR") != "" {
+		// Where this machine keeps a library the default path does not
+		// have (OpenSSL on macOS), or where the user says it is.
+		libFlags = target.HostLibraryFlags(libs)
+	}
 	// The executable itself is cached by its objects and libraries.
-	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(libs, " ")))
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " ")))
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
 		return
@@ -349,12 +362,14 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	args := append(append([]string{cc}, cflags...), tc.link...)
 	args = append(args, "-o", out)
 	args = append(args, objects...)
+	args = append(args, libFlags...)
 	for _, l := range libs {
 		args = append(args, "-l"+l)
 	}
 	// After the objects: a linker that reads its arguments once keeps
 	// from a library only what it has already seen a need for.
 	args = append(args, "-lm")
+	args = append(args, tc.target.LDFlags()...)
 	if err := tc.run("link", "", args); err != nil {
 		fmt.Fprintln(os.Stderr, "linking failed")
 		os.Exit(1)
@@ -600,13 +615,20 @@ func stdRootFor(dir string) string {
 }
 
 // cacheDir is $ALJUNA_CACHE, else $XDG_CACHE_HOME/aljuna, else
-// ~/.cache/aljuna; a temporary directory when none of those exists.
+// ~/.cache/aljuna, or %LocalAppData%\aljuna on Windows; a temporary
+// directory when none of those exists.
 func cacheDir() string {
 	if c := os.Getenv("ALJUNA_CACHE"); c != "" {
 		return c
 	}
 	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
 		return filepath.Join(x, "aljuna")
+	}
+	if runtime.GOOS == "windows" {
+		// %LocalAppData%, where Windows keeps what can be made again.
+		if dir, err := os.UserCacheDir(); err == nil {
+			return filepath.Join(dir, "aljuna")
+		}
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		return filepath.Join(home, ".cache", "aljuna")

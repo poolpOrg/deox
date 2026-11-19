@@ -126,17 +126,20 @@ jobs:
         # gcc and clang (both backends, the warning-free check, cross
         # objects); gdb and lldb for the debugger tests; valgrind; musl-tools for
         # the linux-musl target; the arm64 cross C library, lld and
-        # qemu-user-static to build for linux/arm64 and run it; file(1)
-        # to look at what was built.
+        # qemu-user-static to build for linux/arm64 and run it; the
+        # mingw-w64 cross compiler to build and link every example and
+        # every std package's tests for windows/amd64; file(1) to look at
+        # what was built.
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc clang lld gdb lldb valgrind musl-tools \
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross \
-            qemu-user-static file libssl-dev
-          for tool in cc gcc clang gdb lldb valgrind musl-gcc qemu-aarch64-static aarch64-linux-gnu-gcc file; do
+            gcc-mingw-w64-x86-64 qemu-user-static file libssl-dev
+          for tool in cc gcc clang gdb lldb valgrind musl-gcc qemu-aarch64-static aarch64-linux-gnu-gcc x86_64-w64-mingw32-gcc file; do
             command -v "$tool"
           done
           clang --version
+          x86_64-w64-mingw32-gcc --version
       - name: go test ./cmd/aljuna
         env:
           CI_TEST_LOG: test-driver.log
@@ -148,10 +151,14 @@ jobs:
           # which finds a target's C library headers only for glibc on
           # arm64 here (libc6-dev-arm64-cross): macOS and the BSDs have
           # none, and musl's are found by musl-gcc, not by clang. The
-          # linux/arm64 subtest must run. This list was worked out from
-          # the tests' conditions, not from a run: correct it from the
-          # first run's "skipped tests" summary.
-          ALLOW_SKIPS: '^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers'
+          # linux/arm64 and windows/amd64 subtests must run; windows/arm64
+          # is refused by the driver, which has no context switch for it.
+          # There is no Windows build of OpenSSL or SQLite here, so the
+          # examples and the std packages that bind them are compiled for
+          # Windows and not linked. This list was worked out from the
+          # tests' conditions, not from a run: correct it from the first
+          # run's "skipped tests" summary.
+          ALLOW_SKIPS: '^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers|^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_]+: compiled; not linked: '
         run: scripts/ci-test.sh ./cmd/aljuna -timeout 40m
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -195,12 +202,14 @@ jobs:
         # b3sum and the zone database as references; python3 with the
         # modules the interop tests import. The tests run `python3 -I`,
         # which ignores user site-packages, so the modules go into a
-        # virtual environment whose python3 comes first on the PATH.
+        # virtual environment whose python3 comes first on the PATH. The
+        # mingw-w64 cross compiler reads the runtime's Windows half, which
+        # must compile without a warning.
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv \
             zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server \
-            libsqlite3-dev postgresql valgrind
+            libsqlite3-dev postgresql valgrind gcc-mingw-w64-x86-64
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet cryptography cryptography-vectors pynacl blake3 argon2-cffi bcrypt passlib websockets h2 hpack httpx
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
@@ -231,14 +240,13 @@ jobs:
           retention-days: 7
 
   macos:
-    name: macOS (build, check, std tests)
+    name: macOS (build, check, std tests, selftests)
     runs-on: macos-15
-    timeout-minutes: 45
-    # This job has never run: the suite was developed on macOS arm64 by
-    # hand and on Linux in Docker, and nothing here has been tried on a
-    # GitHub macOS runner. It reports without failing the workflow. When
-    # it has been green for a while, delete this line, and consider
-    # adding ./cmd/aljuna and ./internal/cgen as on Linux.
+    timeout-minutes: 60
+    # This job reports without failing the workflow: the suite was
+    # developed on macOS arm64 by hand and on Linux in Docker, and what
+    # runs here is corrected from each run's log. When it has been green
+    # for a while, delete this line.
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -255,6 +263,20 @@ jobs:
             ~/go/pkg/mod
           key: go-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('go.mod', '**/*.go') }}
           restore-keys: go-${{ runner.os }}-${{ runner.arch }}-macos-
+      - name: What is installed
+        # OpenSSL is Homebrew's, which keeps it off the default path; the
+        # driver and the test runner ask `brew --prefix openssl@3` for it
+        # (or $ALJUNA_OPENSSL_DIR), so std/tls and the packages over it
+        # are built and tested here like the rest.
+        run: |
+          sw_vers
+          uname -a
+          cc --version
+          go version
+          brew --prefix openssl@3
+          ls "$(brew --prefix openssl@3)/lib"
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
+          cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -L"$(brew --prefix openssl@3)/lib" -lssl -lcrypto
       - name: Build the driver
         run: go build -o aljuna ./cmd/aljuna
       - name: Check the standard library and the examples
@@ -265,10 +287,272 @@ jobs:
           done
           exit $status
       - name: Build and run hello
+        if: ${{ !cancelled() }}
         run: |
           ./aljuna build -o hello examples/hello/hello.aj
           test "$(./hello)" = "hello, world"
       - name: go test ./internal/testrun
-        # No ALLOW_SKIPS wrapper here: std/tls and std/https skip unless
-        # the linker finds OpenSSL, which Homebrew keeps off the default path.
-        run: go test ./internal/testrun
+        if: ${{ !cancelled() }}
+        env:
+          CI_TEST_LOG: test-macos.log
+        run: scripts/ci-test.sh ./internal/testrun -timeout 40m
+      - name: The examples' selftests
+        if: ${{ !cancelled() }}
+        run: scripts/selftests.sh ./aljuna 2>&1 | tee selftests-macos.log
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-macos-log
+          path: |
+            test-macos.log
+            selftests-macos.log
+          retention-days: 7
+
+  windows-cross:
+    name: Windows, cross-built on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # How a program is shipped to Windows from Linux: `aljuna build
+    # -target windows/amd64` with the mingw-w64 cross compiler. The
+    # executables are handed to the Windows job, which runs them.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install the cross compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc gcc-mingw-w64-x86-64 file
+          x86_64-w64-mingw32-gcc --version
+      - name: Build the examples for windows/amd64
+        run: |
+          go build -o aljuna ./cmd/aljuna
+          mkdir cross
+          ./aljuna build -target windows/amd64 -o cross/hello.exe examples/hello/hello.aj
+          status=0
+          for src in examples/*.aj; do
+            name=$(basename "$src" .aj)
+            grep -q '"selftest"' "$src" || continue
+            # What links a C library needs a Windows build of it, which
+            # this machine has none of.
+            if grep -Eq '^link "' "$src"; then echo "skipping $name: it links a C library"; continue; fi
+            ./aljuna build -target windows/amd64 -o "cross/$name.exe" "$src" || { echo "building $name for windows/amd64 failed"; status=1; }
+          done
+          file cross/*.exe
+          exit $status
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-cross-examples
+          path: cross/*.exe
+          retention-days: 3
+
+  windows:
+    name: Windows (build, check, std tests, selftests)
+    runs-on: windows-latest
+    needs: windows-cross
+    if: ${{ !cancelled() }}
+    timeout-minutes: 90
+    # The Windows port was written on Linux, where its programs compile
+    # and link and cannot be run. This job is where they run: it reports
+    # without failing the workflow until it is green, and every step
+    # runs whatever the one before it did, so that one run shows
+    # everything that is wrong. Delete continue-on-error when it passes.
+    continue-on-error: true
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      # Everything a failing test knows is wanted in the log.
+      ALJUNA_BACKTRACE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~\AppData\Local\go-build
+            ~\go\pkg\mod
+          key: go-${{ runner.os }}-${{ runner.arch }}-windows-${{ hashFiles('go.mod', '**/*.go') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-windows-
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        with:
+          # mingw-w64 with the Universal C runtime, the usual choice;
+          # the runner's own PATH is kept so that go is found. OpenSSL
+          # for std/tls and what is built on it; clang to try a second
+          # compiler. The packages are kept from one run to the next.
+          msystem: UCRT64
+          update: false
+          cache: true
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-gdb
+            git
+      - name: What is installed
+        run: |
+          uname -a
+          cmd //c ver
+          echo "PATH=$PATH"
+          for tool in go gcc cc clang git openssl gdb; do command -v "$tool" || echo "no $tool"; done
+          go version
+          go env GOOS GOARCH GOCACHE CGO_ENABLED
+          gcc --version
+          gcc -v 2>&1 | tail -3
+          clang --version || true
+          openssl version || true
+          ls /ucrt64/lib/libssl* /ucrt64/lib/libcrypto* /ucrt64/lib/libwinpthread* /ucrt64/lib/libbcrypt* 2>&1 || true
+          chcp.com || true
+          # For every later step: a temporary directory under a name
+          # Windows programs read ($TMPDIR is what the tests ask for
+          # first), and the zone database MSYS2 has, for std/time's
+          # named zones, which Windows itself has none of.
+          echo "TMPDIR=$(cygpath -m "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+          if [ -d /usr/share/zoneinfo ]; then
+            echo "ALJUNA_ZONEINFO=$(cygpath -m /usr/share/zoneinfo)" >> "$GITHUB_ENV"
+          else
+            echo "no /usr/share/zoneinfo: std/time's named zones will not be found"
+          fi
+      - name: Build the driver
+        if: ${{ !cancelled() }}
+        run: go build -v -o aljuna.exe ./cmd/aljuna
+      - name: Build and run hello
+        if: ${{ !cancelled() }}
+        run: |
+          set -x
+          ./aljuna.exe build -o hello.exe examples/hello/hello.aj
+          ls -l hello.exe
+          objdump -p hello.exe | grep -i 'DLL Name' || true
+          ./hello.exe; echo "exit status $?"
+          ./hello.exe | od -c | head -5
+          test "$(./hello.exe)" = "hello, world"
+      - name: A panic and its trace
+        if: ${{ !cancelled() }}
+        # Not a test: what a panic looks like here, for the log.
+        run: |
+          printf 'fn boom(n: int) -> int {\n    if n == 0 { panic("boom") }\n    return boom(n - 1) + 1\n}\n\nfn main() {\n    print(f"{boom(3)}")\n}\n' > boom.aj
+          ./aljuna.exe build -o boom.exe boom.aj
+          ./boom.exe; echo "exit status $?"
+          ./aljuna.exe build -g -o boomg.exe boom.aj
+          ./boomg.exe; echo "exit status $? (built with -g)"
+      - name: Check the standard library and the examples
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          for unit in std/*/ examples/*.aj examples/hello; do
+            ./aljuna.exe check "$unit" > /dev/null || { echo "aljuna check $unit failed"; ./aljuna.exe check "$unit" 2>&1 | head -5; status=1; }
+          done
+          exit $status
+      - name: go test ./internal/testrun
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          echo "TMPDIR=$TMPDIR ALJUNA_ZONEINFO=${ALJUNA_ZONEINFO:-}"
+          go test -v ./internal/testrun -timeout 60m 2>&1 | tee test-windows.log
+      - name: The examples' selftests
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          scripts/selftests.sh ./aljuna.exe 2>&1 | tee selftests-windows.log
+      - name: The same with clang
+        if: ${{ !cancelled() }}
+        # mingw-w64's clang, as LLVM-MinGW users have it.
+        run: |
+          set -x
+          CC=clang ALJUNA_CACHE="$RUNNER_TEMP/cache-clang" ./aljuna.exe build -o hello-clang.exe examples/hello/hello.aj
+          ./hello-clang.exe; echo "exit status $?"
+          CC=clang ALJUNA_CACHE="$RUNNER_TEMP/cache-clang" ./aljuna.exe build -o sum-clang.exe examples/sum.aj
+          ./sum-clang.exe selftest; echo "exit status $?"
+      - name: Fetch what Linux built
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-cross-examples
+          path: cross
+      - name: Run what Linux built
+        if: ${{ !cancelled() }}
+        # From cmd, with nothing of MSYS2 on the PATH: an executable
+        # built for Windows on Linux needs no DLL but the system's.
+        shell: cmd
+        run: |
+          set PATH=%SystemRoot%\system32;%SystemRoot%
+          dir cross
+          cross\hello.exe || exit /b 1
+          set failed=0
+          for %%f in (cross\*.exe) do (
+            if /i not "%%~nxf"=="hello.exe" (
+              echo === %%~nf
+              "%%f" selftest || (echo --- FAIL: %%~nf & set failed=1)
+            )
+          )
+          exit /b %failed%
+      - name: With the runner's own gcc, outside MSYS2
+        if: ${{ !cancelled() }}
+        # The path of somebody who installed a mingw-w64 gcc and nothing
+        # else: PowerShell, no POSIX shell anywhere.
+        shell: pwsh
+        run: |
+          Get-Command gcc -ErrorAction SilentlyContinue | Format-List Source, Version
+          gcc --version
+          $env:ALJUNA_CACHE = "$env:RUNNER_TEMP\cache-native"
+          .\aljuna.exe build -o hello-native.exe examples\hello\hello.aj
+          .\hello-native.exe
+          if ((.\hello-native.exe) -ne "hello, world") { exit 1 }
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-windows-log
+          path: |
+            test-windows.log
+            selftests-windows.log
+          retention-days: 7
+
+  linux-arm64:
+    name: Linux arm64 (all but the driver and the backends)
+    # GitHub hosts arm64 Linux runners for public repositories. While
+    # this one is private the job is skipped; linux/arm64 is then
+    # covered by the driver job, which cross-builds for it and runs the
+    # result under qemu.
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install what the tests use
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc git libssl-dev
+          uname -m
+          cc --version
+      - name: go test
+        env:
+          CI_TEST_LOG: test-linux-arm64.log
+          ALLOW_SKIPS: '^TestTreeIsFormatted: |: the tables are Unicode '
+        run: go list ./... | grep -v -e '/cmd/aljuna$' -e '/internal/cgen$' | xargs scripts/ci-test.sh
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-linux-arm64-log
+          path: test-linux-arm64.log
+          retention-days: 7

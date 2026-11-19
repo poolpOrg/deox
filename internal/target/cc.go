@@ -1,0 +1,128 @@
+package target
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// What the C compiler is told for a target on top of every build's
+// flags. The driver and the test runner both compile the runtime, and
+// both ask here.
+
+// CFlags are the compiler flags the target needs. On Windows: mingw's
+// own printf and scanf, which know %lld and %zu whatever C runtime the
+// program is linked with, and the Windows 10 API
+// (GetSystemTimePreciseAsFileTime, the flags of CreateSymbolicLinkW).
+func (t Target) CFlags() []string {
+	if t.Resolve().OS == "windows" {
+		return []string{"-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00"}
+	}
+	return nil
+}
+
+// ThreadFlags is what makes the compiler build for threads: -pthread,
+// except for Windows, where it would link winpthreads as a DLL the
+// program then needs beside it (LDFlags links it in).
+func (t Target) ThreadFlags() []string {
+	if t.Resolve().OS == "windows" {
+		return nil
+	}
+	return []string{"-pthread"}
+}
+
+// LDFlags are the libraries and linker flags the runtime needs on the
+// target, after the objects. On Windows: winpthreads and the
+// compiler's support library linked in, so that the executable needs
+// no DLL but the system's; Winsock and the system's random generator;
+// and a main thread stack of 8 MiB, which is what the other systems
+// give and foreign code is promised (SPEC §6.1), where Windows gives
+// 1 MiB.
+func (t Target) LDFlags() []string {
+	if t.Resolve().OS == "windows" {
+		return []string{"-Wl,-Bstatic", "-lwinpthread", "-Wl,-Bdynamic", "-lws2_32", "-lbcrypt", "-static-libgcc", "-Wl,--stack,8388608"}
+	}
+	return nil
+}
+
+// HostCC is the C compiler of this machine when nothing names one: cc,
+// which every Unix has under that name, and on Windows gcc or, failing
+// that, clang, as mingw-w64 distributions install them. has reports
+// whether a program is on PATH.
+func HostCC(has func(string) bool) string {
+	if Host().OS != "windows" {
+		return "cc"
+	}
+	if !has("gcc") && has("clang") {
+		return "clang"
+	}
+	return "gcc"
+}
+
+// OnPath reports whether a program is on PATH: what HostCC asks of the
+// real machine.
+func OnPath(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+// LibraryFlags returns the -L flags the linker needs to find libs, for
+// a program built on this machine to run on it. Only OpenSSL needs
+// any: macOS ships no libssl a program may link, and Homebrew, which
+// most people get one from, keeps its own off the default path because
+// the system has an older library of the same name. So when libs has
+// ssl or crypto: the lib directory of $ALJUNA_OPENSSL_DIR when that is
+// set, on any system; else, on macOS, of `brew --prefix openssl@3`, or
+// of where Homebrew puts it when brew itself is not on PATH.
+//
+// getenv reads the environment, run runs a command and returns what it
+// printed, isDir reports whether a directory exists.
+func LibraryFlags(libs []string, getenv func(string) string, run func(name string, args ...string) (string, error), isDir func(string) bool) []string {
+	need := false
+	for _, l := range libs {
+		if l == "ssl" || l == "crypto" {
+			need = true
+		}
+	}
+	if !need {
+		return nil
+	}
+	if dir := getenv("ALJUNA_OPENSSL_DIR"); dir != "" {
+		var out []string
+		for _, sub := range []string{"lib", "lib64"} {
+			if d := dir + "/" + sub; isDir(d) {
+				out = append(out, "-L"+d)
+			}
+		}
+		if len(out) == 0 {
+			// Named and not there: the linker's complaint then says so.
+			out = append(out, "-L"+dir+"/lib")
+		}
+		return out
+	}
+	if Host().OS != "darwin" {
+		return nil
+	}
+	var prefixes []string
+	if out, err := run("brew", "--prefix", "openssl@3"); err == nil {
+		prefixes = append(prefixes, strings.TrimSpace(out))
+	}
+	prefixes = append(prefixes, "/opt/homebrew/opt/openssl@3", "/usr/local/opt/openssl@3")
+	for _, p := range prefixes {
+		if p != "" && isDir(p+"/lib") {
+			return []string{"-L" + p + "/lib"}
+		}
+	}
+	return nil
+}
+
+// HostLibraryFlags is LibraryFlags asking the real machine.
+func HostLibraryFlags(libs []string) []string {
+	return LibraryFlags(libs, os.Getenv, func(name string, args ...string) (string, error) {
+		out, err := exec.Command(name, args...).Output()
+		return string(out), err
+	}, func(dir string) bool {
+		st, err := os.Stat(dir)
+		return err == nil && st.IsDir()
+	})
+}

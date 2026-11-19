@@ -94,7 +94,7 @@ func TestBuildConditionMatrix(t *testing.T) {
 			`os == "openbsd" || arch == "arm64"`: o == "openbsd" || a == "arm64",
 			`os == "darwin" && arch == "arm64"`:  o == "darwin" && a == "arm64",
 			`!(os == "darwin")`:                  o != "darwin",
-			`!(os == "linux" || os == "darwin")`: bsd,
+			`!(os == "linux" || os == "darwin")`: o != "linux" && o != "darwin",
 			`os == "openbsd" || os == "freebsd" || os == "netbsd"`:                  bsd,
 			`(os == "linux" || os == "darwin") && arch == "amd64"`:                  (o == "linux" || o == "darwin") && a == "amd64",
 			`os == "linux" && arch == "amd64" || os == "darwin" && arch == "arm64"`: (o == "linux" && a == "amd64") || (o == "darwin" && a == "arm64"),
@@ -162,12 +162,13 @@ func writePkg(t *testing.T, files map[string]string) string {
 // right one.
 func TestTargetSelectsPackageFiles(t *testing.T) {
 	dir := writePkg(t, map[string]string{
-		"main.aj":        "fn main() {\n\tprint(platform())\n\tprint(word())\n}\n",
-		"plat_linux.aj":  "fn platform() -> string { return \"linux\" }\n",
-		"plat_darwin.aj": "fn platform() -> string { return \"darwin\" }\n",
-		"plat_bsd.aj":    "@build(os == \"openbsd\" || os == \"freebsd\" || os == \"netbsd\")\n\nfn platform() -> string { return \"bsd\" }\n",
-		"word_arm64.aj":  "fn word() -> string { return \"arm64\" }\n",
-		"word_other.aj":  "@build(arch != \"arm64\")\n\nfn word() -> string { return \"other\" }\n",
+		"main.aj":         "fn main() {\n\tprint(platform())\n\tprint(word())\n}\n",
+		"plat_linux.aj":   "fn platform() -> string { return \"linux\" }\n",
+		"plat_darwin.aj":  "fn platform() -> string { return \"darwin\" }\n",
+		"plat_bsd.aj":     "@build(os == \"openbsd\" || os == \"freebsd\" || os == \"netbsd\")\n\nfn platform() -> string { return \"bsd\" }\n",
+		"plat_windows.aj": "fn platform() -> string { return \"windows\" }\n",
+		"word_arm64.aj":   "fn word() -> string { return \"arm64\" }\n",
+		"word_other.aj":   "@build(arch != \"arm64\")\n\nfn word() -> string { return \"other\" }\n",
 		// A suffix and a condition must both hold.
 		"extra_linux.aj": "@build(arch == \"arm64\")\n\nfn only_linux_arm64() {}\n",
 	})

@@ -643,7 +643,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "io..temporary":
 		body = "return aj_rt_errno_temporary((int)p_code);"
 	case "io..describe":
-		body = "const char *m = strerror((int)p_code);\n\treturn aj_str_from(m, strlen(m));"
+		body = "const char *m = aj_rt_strerror((int)p_code);\n\treturn aj_str_from(m, strlen(m));"
 	case "math..hypot":
 		body = "return hypot(p_x, p_y);"
 	case "math..fmod":
@@ -655,7 +655,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "math..trailing_zeros":
 		body = "return p_x == 0 ? 64 : __builtin_ctzll(p_x);"
 	case "time..local_offset":
-		body = "time_t t = (time_t)p_unix; struct tm tm; localtime_r(&t, &tm); return (aj_int)tm.tm_gmtoff;"
+		body = "return aj_rt_local_offset(p_unix);"
 	case "math..abs":
 		body = "return fabs(p_x);"
 	case "math..pow", "math..fmin", "math..fmax":

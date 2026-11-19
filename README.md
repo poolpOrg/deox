@@ -186,7 +186,8 @@ poller (kqueue, epoll) under the `net` package, so a task waiting on a
 socket holds no thread. Foreign calls run on the thread's own stack and
 callbacks from C come back onto the task's. The cycle collector of SPEC §2.4 reclaims `ref mut` cycles per task, and
 a panic runs destructors and defers from the innermost frame outward
-before aborting. Tested on macOS arm64, Linux arm64, and Linux amd64; OpenBSD is a
+before aborting. Tested on macOS arm64, Linux arm64, and Linux amd64; Windows on
+x86-64 is a new port (docs/windows.md); OpenBSD is a
 target not yet built. The checker enforces every rule of SPEC §2.9,
 exclusivity included.
 
@@ -285,7 +286,7 @@ Cross-compiling: `aljuna build -target OS/ARCH` builds for another
 platform, as Go's `GOOS`/`GOARCH` do, with `ALJUNA_OS` and `ALJUNA_ARCH`
 as the defaults; `check` and `emit` take the flag too, and `test` does
 not, since it runs what it builds. The targets are `linux`, `darwin`,
-`openbsd`, `freebsd` and `netbsd` on `amd64` and `arm64`, and
+`openbsd`, `freebsd`, `netbsd` and `windows` on `amd64` and `arm64`, and
 `linux-musl` for Linux with musl. The target picks the platform files
 (`_linux.aj`, `_arm64.aj`, `@build(os == "openbsd")`, SPEC §8.5); the
 rest is a C compiler that can build for it: `$CC` if set, else `zig cc`
@@ -303,6 +304,17 @@ or zig for macOS, and have not been built this way yet; `aljuna check
 -target` works for all of them. When the compiler cannot build for the
 target, the error says what is missing (compiler, headers, linker,
 libraries) and how to provide it. Cached objects are kept per target.
+
+Windows: `aljuna build -target windows/amd64 -o prog.exe prog.aj` from
+Linux with the mingw-w64 cross compiler (`apt install
+gcc-mingw-w64-x86-64`), or on Windows itself with a mingw-w64 gcc or
+clang on `PATH` (MSYS2, WinLibs, LLVM-MinGW; not Microsoft's `cl`,
+which does not read GNU C). The executable needs no DLL but the
+system's. [docs/windows.md](docs/windows.md) says what to install and
+what differs there: paths, signals, chmod, symbolic links, time zones,
+OpenSSL, and what is not ported yet (profiling, the LLVM backend,
+arm64). SPEC §10 has the table of what is supported on which system
+and how it is verified.
 
 ## Editors
 

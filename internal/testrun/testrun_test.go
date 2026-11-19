@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // needsLibrary names the packages whose test binaries link a library of
@@ -46,15 +48,19 @@ func haveLibraries(libs []string) bool {
 		if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
 			return false
 		}
-		args := []string{"-o", filepath.Join(dir, "probe"), src}
+		args := []string{"-o", filepath.Join(dir, "probe"+target.Host().ExeSuffix()), src}
+		args = append(args, target.HostLibraryFlags(libs)...)
 		for _, l := range libs {
 			args = append(args, "-l"+l)
 		}
-		return exec.Command("cc", args...).Run() == nil
+		return exec.Command(hostCC(), args...).Run() == nil
 	}()
 	libraryFound[key] = found
 	return found
 }
+
+// hostCC is the C compiler the runner uses on this machine.
+func hostCC() string { return target.HostCC(target.OnPath) }
 
 // stdPackages lists the packages under root, split into those with at
 // least one _test.aj file and those with none.
@@ -90,7 +96,7 @@ func stdPackages(t *testing.T, root string) (tested, untested []string) {
 // go to a temporary directory of the run, and the tests run in their
 // own package's directory.
 func TestStdPackages(t *testing.T) {
-	if _, err := exec.LookPath("cc"); err != nil {
+	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
 	const root = "../../std"
@@ -122,7 +128,7 @@ func TestStdPackages(t *testing.T) {
 // TestFailures checks that a panicking test and a test returning an error
 // are reported as failures with their output, without stopping the run.
 func TestFailures(t *testing.T) {
-	if _, err := exec.LookPath("cc"); err != nil {
+	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
 	var out strings.Builder
@@ -154,7 +160,7 @@ func TestFailures(t *testing.T) {
 // TestBench checks that -bench runs the @bench functions after the
 // tests and reports a measurement for each.
 func TestBench(t *testing.T) {
-	if _, err := exec.LookPath("cc"); err != nil {
+	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
 	var out strings.Builder
@@ -179,7 +185,7 @@ func TestBench(t *testing.T) {
 // at the level that compiles fastest: a figure from -bench is that of
 // the code a built program runs.
 func TestBenchOptLevel(t *testing.T) {
-	if _, err := exec.LookPath("cc"); err != nil {
+	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
 	dir := t.TempDir()

@@ -16,8 +16,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#if !defined(_WIN32)
 #include <spawn.h>
 #include <sys/wait.h>
+#endif
 #include <dirent.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -29,6 +31,28 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+/* Windows (mingw-w64): the C library has no signals but the console's
+ * interrupt, so the ones os.Signal names get numbers here (Linux's;
+ * only Interrupt and Terminate ever arrive), and it has no words for
+ * the error codes of sockets, so the runtime describes those itself. */
+#if defined(_WIN32)
+#ifndef SIGHUP
+#define SIGHUP 1
+#endif
+#ifndef SIGKILL
+#define SIGKILL 9
+#endif
+#ifndef SIGUSR1
+#define SIGUSR1 10
+#endif
+#ifndef SIGUSR2
+#define SIGUSR2 12
+#endif
+const char *aj_rt_strerror(int code);
+#else
+#define aj_rt_strerror strerror
+#endif
 
 /* The compiler and this runtime assume a 64-bit little-endian target:
  * size is 64 bits, a pointer fits a uint64, and integers are stored and
@@ -933,6 +957,18 @@ void aj_init(int argc, char **argv);
 void aj_print(aj_string s);
 void aj_eprint(aj_string s);
 int aj_rt_std_fd(int which);
+/* How many seconds east of UTC local time is at the instant secs of
+ * Unix time: what the system's time zone, or TZ, says. */
+#if defined(_WIN32)
+aj_int aj_rt_local_offset(aj_int secs);
+#else
+static inline aj_int aj_rt_local_offset(aj_int secs) {
+	time_t t = (time_t)secs;
+	struct tm tm;
+	localtime_r(&t, &tm);
+	return (aj_int)tm.tm_gmtoff;
+}
+#endif
 int aj_rt_append(aj_string path, int *fd_out);
 int aj_rt_bind_udp(aj_string addr, int *fd_out);
 int aj_rt_send_to(int fd, aj_string data, aj_string addr);

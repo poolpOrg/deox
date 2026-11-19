@@ -132,7 +132,7 @@ func compareBlocks(t *testing.T, file string, got, want map[int][]string) {
 // returns the run's output and the profile's path.
 func runFixture(t *testing.T, opts Options) (string, *Result, string) {
 	t.Helper()
-	if _, err := exec.LookPath("cc"); err != nil {
+	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
 	opts.StdRoot, opts.Timeout, opts.Cover = "../../std", 30*time.Second, true
@@ -375,7 +375,7 @@ func TestCoverReports(t *testing.T) {
 
 // TestCoverNoStatements checks a package with nothing to count.
 func TestCoverNoStatements(t *testing.T) {
-	if _, err := exec.LookPath("cc"); err != nil {
+	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
 	var out strings.Builder

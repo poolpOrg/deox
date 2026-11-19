@@ -941,7 +941,8 @@ pub struct Pool {
 }
 
 /// The roots the system trusts: the library's default store, which
-/// SSL_CERT_FILE and SSL_CERT_DIR move. More can be added to it.
+/// SSL_CERT_FILE and SSL_CERT_DIR move, and on Windows the system's
+/// own store of root certificates as well. More can be added to it.
 pub fn system_roots() -> Pool {
     return Pool{ system: true, certs: List[string]() }
 }
@@ -1025,7 +1026,7 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> Result[(), Error] {
     unsafe {
         let store = Store{ raw: X509_STORE_new() }
         if store.raw == nil { return Err(library("out of memory")) }
-        if options.roots.system && X509_STORE_set_default_paths(store.raw) != ffi.c_int(1) {
+        if options.roots.system && !add_system_roots(store.raw) {
             return Err(library("loading the system's roots"))
         }
         for der in options.roots.certs {

@@ -1608,7 +1608,11 @@ writes beside the path, syncs, renames over it and syncs the
 directory, so that the file is at every moment and after a crash
 either what it was or all of the new data;
 args, env, exit, pid, and signals through notify); `path`
-(join, base, dir, ext, clean, split, rel); `flag` (a flag set with
+(join, base, dir, ext, clean, split, rel, of slash-separated paths on
+every system); `winpath` (the same and volume, is_abs, join_all,
+to_slash and from_slash for Windows paths, with drives, `\\host\share`
+and both separators, by the rules of Go's path/filepath, on any
+system); `flag` (a flag set with
 bool, int, float, string and duration flags, long and short names,
 `--name=value`, `--` and the positional rest, parse_or_exit and a
 usage text); `strings` (search,
@@ -2176,8 +2180,8 @@ the architecture, or both. A file ending in `_openbsd` builds only there,
 condition handles combinations the suffix cannot express. A file with a
 `_test` suffix belongs to the package's test build and nothing else.
 
-The systems are `darwin`, `linux`, `openbsd`, `freebsd` and `netbsd`, the
-architectures `amd64` and `arm64`; any other word after an underscore is
+The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd` and
+`windows`, the architectures `amd64` and `arm64`; any other word after an underscore is
 part of the file's name. The platform is the **target** of the build, not
 the machine the compiler runs on: the two differ under `-target` (§10),
 and every tool that reads a package for a target selects its files the
@@ -2691,8 +2695,17 @@ signatures and C-layout types at the boundary.
   from `-sysroot DIR` (`$ALJUNA_SYSROOT`), passed as `--sysroot`, and
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
-  `arm64-apple-macos`, `x86_64-apple-macos` and
-  `ARCH-unknown-openbsd|freebsd|netbsd`. Linux has a second C library:
+  `arm64-apple-macos`, `x86_64-apple-macos`,
+  `ARCH-unknown-openbsd|freebsd|netbsd` and `ARCH-w64-mingw32`.
+  Windows is built with mingw-w64, since the generated C is GNU C and
+  Microsoft's compiler does not read it: on Windows `$CC`, else `gcc`,
+  else `clang` from `PATH`, there being no `cc`; for Windows from
+  another system the cross gcc (`x86_64-w64-mingw32-gcc`) when it is
+  installed, before zig and clang. Its executables are named `.exe`,
+  link winpthreads and the compiler's support library in so that they
+  need no DLL but the system's, and ask for a main thread stack of
+  8 MiB. Only the C backend builds for Windows, and only x86-64
+  (docs/windows.md). Linux has a second C library:
   `linux-musl/amd64` and `linux-musl/arm64` are targets of their own
   (`x86_64-linux-musl`, `aarch64-linux-musl`). The C library is in the
   target's name because it is in the triple, the sysroot and the
@@ -2709,9 +2722,13 @@ signatures and C-layout types at the boundary.
   provide it, before the compiler's own words. Every cached object is
   keyed by the target's name as well as the compiler and its flags, so
   one cache serves every target and none borrows another's objects.
-  What the runtime needs of a target is listed in its `#if`s: an
-  x86-64 or arm64 context switch, epoll or kqueue, and for panic
-  traces either an ELF executable on Linux or `dladdr` elsewhere.
+  What the runtime needs of a target is declared in one header,
+  `aj_os.h`: a context switch, memory for task stacks, a readiness
+  poller, random bytes, process spawning, and the frames and names of
+  a panic's trace. One file provides it for Linux, macOS and the BSDs
+  (epoll or kqueue, an x86-64 or arm64 switch, an ELF executable or
+  `dladdr`); for Windows another does, together with the POSIX calls
+  the rest of the runtime is written in, over Win32.
   Status: from Linux amd64, `linux/arm64` is built with clang, lld and
   the distribution's cross C library and every example's selftest runs
   the same under qemu's user-mode emulation as natively, under both
@@ -2719,7 +2736,26 @@ signatures and C-layout types at the boundary.
   static libraries and runs. The macOS and BSD targets are checked,
   their file selection is tested, and nothing more: no SDK or sysroot
   for them has been tried, and the zig path is tested only as the
-  command line it produces.
+  command line it produces. `windows/amd64` is built with the
+  mingw-w64 cross gcc: every example, and the test binary of every
+  standard package, compiles and links (those that bind OpenSSL
+  compile, there being no Windows build of it to link here), and
+  the continuous integration runs on Windows what Linux built.
+
+  What is supported, and how it is known:
+
+  | Target | Built | Verified |
+  |---|---|---|
+  | `linux/amd64` | natively | run in CI: the whole suite |
+  | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
+  | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
+  | `darwin/arm64` | natively | run in CI: build, check, the standard library's tests, the examples' selftests; the driver's and the backends' suites weekly, reporting without failing the workflow |
+  | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, the standard library's tests; reports without failing the workflow |
+  | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | built and run in CI, natively and cross-built on Linux then run on Windows: build, check, the standard library's tests, the examples' selftests; reports without failing the workflow until it is green |
+  | `darwin/amd64`, `linux-musl/arm64`, `freebsd/arm64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`aljuna check -target`) |
+
+  A job that reports without failing the workflow has not yet been
+  seen to pass; its line says what it is meant to show.
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.
