@@ -1547,6 +1547,7 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 		c.noViewIn(want, "a package-level value", d.At)
 		vd.obj.Type = want
 		c.noteGlobal(want)
+		c.checkGlobalType(d, want)
 		return
 	}
 	// Package-level initializers are checked in a function context with no
@@ -1561,8 +1562,27 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 	vd.obj.Type = t
 	c.noteGlobal(t)
 	c.noViewIn(t, "a package-level value", d.At)
-	if d.Mutable && !types.IsTrivial(t) {
-		c.errorf(d.At, "package-level var %s has type %s, which is not trivially copyable; a package-level var is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)
-	}
+	c.checkGlobalType(d, t)
 	c.fn = nil
+}
+
+// checkGlobalType holds a package-level value to what every task may
+// reach at once (SPEC §6.3, §8): a var is unsynchronised state and
+// holds only a trivially copyable type; a let is read by any task and
+// must be shareable, as what a spawned task captures must be. A ref
+// mut, a weak handle, an interface value or a closure with captures
+// at package level would be one task's object in every task's hands.
+func (c *Checker) checkGlobalType(d *ast.ValueDecl, t types.Type) {
+	if t == nil || t == types.Typ[types.Invalid] {
+		return
+	}
+	if d.Mutable {
+		if !types.IsTrivial(t) {
+			c.errorf(d.At, "package-level var %s has type %s, which is not trivially copyable; a package-level var is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)
+		}
+		return
+	}
+	if !types.IsTrivial(t) && !types.IsShareable(t) {
+		c.errorf(d.At, "package-level value %s has type %s, which is not shareable: every task can reach a package-level value, and a value of this type belongs to one task (SPEC §6.3). Put it behind a sync.Mutex, or make it a local and pass it to the code that needs it", d.Name, t)
+	}
 }

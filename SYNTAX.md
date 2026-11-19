@@ -101,7 +101,8 @@ pub type Port = u16               // distinct named type, not an alias
 ```
 
 Package-level `let` and `var` are allowed and initialised in import order
-(SPEC §8). Names share one namespace and an inner declaration hides an
+(SPEC §8). Every task can reach them: a `let` must be shareable, so not a
+`ref mut` nor anything that holds one, and a `var` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so `fn u64() -> u64` is allowed and hides
 only the conversion `u64(x)`, in its own package.

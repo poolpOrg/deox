@@ -12,8 +12,9 @@
 @builtin @shareable @copyable
 pub struct Mutex[T] { }
 
-/// Wraps v in a new lock.
-@builtin pub fn mutex[T](v: own T) -> Mutex[T]
+/// Wraps v in a new lock. The value must be shareable: the lock is
+/// handed to other tasks, and each of them reaches what it holds.
+@builtin pub fn mutex[T: shareable](v: own T) -> Mutex[T]
 
 /// Runs f with exclusive access to the value, waiting for the lock. A
 /// lock that is released goes to whichever task takes it first, one

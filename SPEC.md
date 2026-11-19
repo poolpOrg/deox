@@ -1393,9 +1393,21 @@ visibility, and import.
   A `var` is laid out this way only while no initialiser of its package
   has run, so a store made by one is never kept past the variable's own.
 - **Package-level values** own their data and cannot be moved; copy them.
-  A package-level `var` is unsynchronised state visible to every task, so
-  it may only hold a trivially copyable type. Anything else that tasks must
-  share goes through a channel or a synchronised type (§6.3).
+  Every task can reach one, so its type is held to what may cross a task
+  boundary. A package-level `let` must be shareable (§6.3), as what a
+  spawned task captures must be: a number, a string, a table of them, a
+  `ref T` to something shareable, a `sync.Mutex`. A `ref mut`, a `weak`
+  handle, an interface value or a closure with captures is one task's
+  object, and at package level it would be in every task's hands, with
+  counts and an exclusivity flag that are not atomic: the compiler
+  refuses it and says to put it behind a `sync.Mutex` or to make it a
+  local that is passed down. A package-level `var` is unsynchronised
+  state visible to every task, so it may only hold a trivially copyable
+  type: a write by one task and a read by another are not ordered, and
+  of a value wider than a machine word a reader may see half, which is
+  wrong and never unsafe, since such a value holds nothing that is
+  owned. State that tasks must agree on goes through `sync/atomic`, a
+  channel or a synchronised type (§6.3).
 - A **program** is a package with an entry-point function; a **library** is
   a package without one. Both compile the same way. A module may contain
   several programs.
