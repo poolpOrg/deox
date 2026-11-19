@@ -587,6 +587,8 @@ typedef struct aj_task aj_task;
  * when it returns. Never returns. */
 __attribute__((noreturn)) void aj_run(void (*fn)(void *), void *arg);
 extern int aj_exit_code;
+/* os.exit: ends the process as the return of the main task does. */
+__attribute__((noreturn)) void aj_exit(int code);
 
 void aj_spawn(void (*fn)(void *), void *ctx);
 void aj_yield(void);

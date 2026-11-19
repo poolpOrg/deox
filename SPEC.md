@@ -1841,6 +1841,22 @@ signatures and C-layout types at the boundary.
   is read for return addresses instead, which finds every live frame
   and now and then one that has already returned; the dump says when
   it did so.
+- **Valgrind.** A program runs under `valgrind` as any C program does,
+  release or debug: the runtime registers every task stack with it
+  (its client requests, a few instructions that do nothing outside
+  valgrind, so no header and no flag is needed), and tells memcheck of
+  the word a call writes when it enters a stack by a switch, to and
+  from foreign code. When the main task returns, or on `os.exit`, the
+  runtime stops its worker, poller and timer threads and joins them
+  before it calls `exit`, so that exit handlers do not run under
+  threads still at work and no thread is reported lost. A worker stops
+  between two tasks; one that has not after a tenth of a second (a
+  task inside a C call that blocks, a task that never parks) is left
+  running and the process exits as before. `valgrind
+  --error-exitcode=1 --leak-check=full` on the examples and on the
+  standard library's tests reports no error and nothing definitely
+  lost. A panic aborts at once, with its threads as they are, so its
+  report lists what the C library keeps for them as possibly lost.
 - **Cross-compilation.** A build has a target, an operating system and
   an architecture written `OS/ARCH` as Go writes them: `aljuna build
   -target linux/arm64`, with `$ALJUNA_OS` and `$ALJUNA_ARCH` as the

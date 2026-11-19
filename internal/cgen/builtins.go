@@ -460,7 +460,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("aj_string v;\n\tif (aj_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
 	case "os..exit":
-		body = "fflush(stdout); exit((int)p_code);"
+		body = "aj_exit((int)p_code);"
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
 		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2":
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())

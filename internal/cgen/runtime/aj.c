@@ -21,6 +21,169 @@
 #error "aljunalang runtime: no readiness poller for this system (epoll on Linux, kqueue on macOS and the BSDs)"
 #endif
 
+/* ------------------------------------------------------------------ */
+/* Valgrind                                                            */
+
+/* Valgrind follows one stack per thread and takes a stack pointer that
+ * jumps elsewhere for a wild one: every access to a task's stack was
+ * reported as an invalid read or write. The runtime tells it where the
+ * task stacks are, with Valgrind's client requests: a sequence of
+ * instructions that does nothing on a real processor (four rotations
+ * that add up to none, and an exchange or an or of a register with
+ * itself) and that Valgrind recognises in the code it translates.
+ *
+ * AJ_VALGRIND_REQUEST and the request numbers below are taken from
+ * valgrind.h and memcheck.h of Valgrind 3.22
+ * (VALGRIND_DO_CLIENT_REQUEST_EXPR for amd64 and arm64,
+ * VG_USERREQ__RUNNING_ON_VALGRIND, VG_USERREQ__STACK_REGISTER,
+ * VG_USERREQ__STACK_DEREGISTER, VG_USERREQ__MAKE_MEM_UNDEFINED), so
+ * that the runtime needs no header a system may not have. They are an
+ * altered excerpt of those files, not the original, and the notice
+ * both carry applies to them:
+ *
+ *   Copyright (C) 2000-2017 Julian Seward.  All rights reserved.
+ *
+ *   Redistribution and use in source and binary forms, with or without
+ *   modification, are permitted provided that the following conditions
+ *   are met:
+ *
+ *   1. Redistributions of source code must retain the above copyright
+ *      notice, this list of conditions and the following disclaimer.
+ *
+ *   2. The origin of this software must not be misrepresented; you must
+ *      not claim that you wrote the original software.  If you use this
+ *      software in a product, an acknowledgment in the product
+ *      documentation would be appreciated but is not required.
+ *
+ *   3. Altered source versions must be plainly marked as such, and must
+ *      not be misrepresented as being the original software.
+ *
+ *   4. The name of the author may not be used to endorse or promote
+ *      products derived from this software without specific prior written
+ *      permission.
+ *
+ *   THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS
+ *   OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ *   WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ *   ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+ *   DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ *   DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+ *   GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ *   INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ *   WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ *   NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ *   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. */
+#if defined(__x86_64__)
+#define AJ_VALGRIND_REQUEST(dflt, request, arg1, arg2)                        \
+	__extension__({                                                           \
+		volatile unsigned long int zzq_args[6];                               \
+		volatile unsigned long int zzq_result;                                \
+		zzq_args[0] = (unsigned long int)(request);                           \
+		zzq_args[1] = (unsigned long int)(arg1);                              \
+		zzq_args[2] = (unsigned long int)(arg2);                              \
+		zzq_args[3] = 0;                                                      \
+		zzq_args[4] = 0;                                                      \
+		zzq_args[5] = 0;                                                      \
+		__asm__ volatile("rolq $3,  %%rdi ; rolq $13, %%rdi\n\t"              \
+		                 "rolq $61, %%rdi ; rolq $51, %%rdi\n\t"              \
+		                 /* %RDX = client_request ( %RAX ) */                 \
+		                 "xchgq %%rbx,%%rbx"                                  \
+		                 : "=d"(zzq_result)                                   \
+		                 : "a"(&zzq_args[0]), "0"((unsigned long int)(dflt))  \
+		                 : "cc", "memory");                                   \
+		zzq_result;                                                           \
+	})
+#elif defined(__aarch64__)
+#define AJ_VALGRIND_REQUEST(dflt, request, arg1, arg2)                        \
+	__extension__({                                                           \
+		volatile unsigned long int zzq_args[6];                               \
+		volatile unsigned long int zzq_result;                                \
+		zzq_args[0] = (unsigned long int)(request);                           \
+		zzq_args[1] = (unsigned long int)(arg1);                              \
+		zzq_args[2] = (unsigned long int)(arg2);                              \
+		zzq_args[3] = 0;                                                      \
+		zzq_args[4] = 0;                                                      \
+		zzq_args[5] = 0;                                                      \
+		__asm__ volatile("mov x3, %1\n\t" /*default*/                         \
+		                 "mov x4, %2\n\t" /*ptr*/                             \
+		                 "ror x12, x12, #3  ;  ror x12, x12, #13 \n\t"        \
+		                 "ror x12, x12, #51 ;  ror x12, x12, #61 \n\t"        \
+		                 /* X3 = client_request ( X4 ) */                     \
+		                 "orr x10, x10, x10\n\t"                              \
+		                 "mov %0, x3" /*result*/                              \
+		                 : "=r"(zzq_result)                                   \
+		                 : "r"((unsigned long int)(dflt)), "r"(&zzq_args[0])  \
+		                 : "cc", "memory", "x3", "x4");                       \
+		zzq_result;                                                           \
+	})
+#else
+#define AJ_VALGRIND_REQUEST(dflt, request, arg1, arg2) ((unsigned long int)(dflt))
+#endif
+#define AJ_VG_RUNNING_ON_VALGRIND 0x1001
+#define AJ_VG_STACK_REGISTER 0x1501
+#define AJ_VG_STACK_DEREGISTER 0x1502
+#define AJ_VG_MAKE_MEM_UNDEFINED 0x4D430001 /* memcheck's: 'M', 'C', 1 */
+
+/* Set once, before the first task: whether the program runs under
+ * Valgrind. */
+static bool aj_valgrind;
+
+/* Tells Valgrind of a stack, and returns the name it gives it; natively
+ * nothing and 0. */
+static unsigned long aj_vg_stack_register(void *stack, aj_size size) {
+	return AJ_VALGRIND_REQUEST(0, AJ_VG_STACK_REGISTER, stack, (char *)stack + size);
+}
+
+/* A call is about to be made with the stack pointer moved to sp
+ * (aj_call_on_stack), on a stack that is in use further up: a worker's
+ * own under its scheduler, a task's under a foreign call. Memcheck
+ * takes the move for the switch it is and marks nothing, and then
+ * reports the return address the call pushes, the one word written
+ * there before a frame is opened in the ordinary way, as written to
+ * memory nobody owns. It is told that the word may be written. */
+static inline void aj_vg_enter_stack(void *sp) {
+	if (aj_valgrind) (void)AJ_VALGRIND_REQUEST(0, AJ_VG_MAKE_MEM_UNDEFINED, (uintptr_t)sp - sizeof(void *), sizeof(void *));
+}
+
+/* The stacks that are unmapped again, the large ones, are deregistered
+ * first, which takes the name Valgrind gave: kept here, and only under
+ * Valgrind. */
+static struct {
+	pthread_mutex_t mu;
+	struct {
+		void *stack;
+		unsigned long id;
+	} *v;
+	int n, cap;
+} aj_vg_big = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+static void aj_vg_big_register(void *stack, aj_size size) {
+	if (!aj_valgrind) return;
+	unsigned long id = aj_vg_stack_register(stack, size);
+	pthread_mutex_lock(&aj_vg_big.mu);
+	if (aj_vg_big.n == aj_vg_big.cap) {
+		aj_vg_big.cap = aj_vg_big.cap ? aj_vg_big.cap * 2 : 8;
+		aj_vg_big.v = realloc(aj_vg_big.v, sizeof *aj_vg_big.v * (aj_size)aj_vg_big.cap);
+		if (aj_vg_big.v == NULL) abort();
+	}
+	aj_vg_big.v[aj_vg_big.n].stack = stack;
+	aj_vg_big.v[aj_vg_big.n].id = id;
+	aj_vg_big.n++;
+	pthread_mutex_unlock(&aj_vg_big.mu);
+}
+
+static void aj_vg_big_deregister(void *stack) {
+	if (!aj_valgrind) return;
+	pthread_mutex_lock(&aj_vg_big.mu);
+	for (int i = 0; i < aj_vg_big.n; i++) {
+		if (aj_vg_big.v[i].stack != stack) continue;
+		(void)AJ_VALGRIND_REQUEST(0, AJ_VG_STACK_DEREGISTER, aj_vg_big.v[i].id, 0);
+		aj_vg_big.v[i] = aj_vg_big.v[--aj_vg_big.n];
+		break;
+	}
+	pthread_mutex_unlock(&aj_vg_big.mu);
+}
+
 int aj_argc;
 char **aj_argv;
 static uint32_t aj_rand_state = 0x9e3779b9u;
@@ -573,6 +736,7 @@ typedef struct aj_worker {
 	uint32_t head, tail;
 	uint32_t rng;
 	bool spinning; /* counted in aj_sched.spinning */
+	bool ending;   /* this worker began the end of the process (aj_stop) */
 	/* A few stacks of finished tasks, reused without the global lock. */
 	void *stacks[16];
 	int nstacks;
@@ -615,6 +779,31 @@ static struct {
 } aj_sched = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
 int aj_exit_code;
+
+/* The end of the process (the main task returned, or os.exit): the
+ * runtime's threads leave their loops and are joined before exit is
+ * called, so that exit handlers, C's and the libraries', do not run
+ * under threads still at work, and a leak checker finds no thread
+ * abandoned with what the C library allocated for it. threads holds
+ * the workers by id, worker 0 being the program's first thread, then
+ * the poller and the timer. */
+typedef struct aj_rt_thread {
+	pthread_t th;
+	bool started; /* by pthread_create, and not yet joined or detached */
+	bool done;    /* left its loop; under aj_stop.mu */
+} aj_rt_thread;
+
+static struct {
+	_Atomic int on;
+	int code;
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	aj_rt_thread *threads;
+	int n;
+	bool handoff; /* worker 0 is to finish: join the rest, call exit */
+} aj_stop = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+static inline bool aj_stopping(void) { return atomic_load_explicit(&aj_stop.on, memory_order_relaxed) != 0; }
 
 static inline aj_task *aj_current(void) { return aj_worker_now()->current; }
 
@@ -796,6 +985,7 @@ static aj_task *aj_next_task(aj_worker *w) {
 				return t;
 			}
 		}
+		if (aj_stopping()) return NULL;
 		if (spins < 50) {
 			spins++;
 			sched_yield();
@@ -803,6 +993,11 @@ static aj_task *aj_next_task(aj_worker *w) {
 		}
 		/* Nothing anywhere: park until a push wakes a worker. */
 		pthread_mutex_lock(&aj_sched.mu);
+		if (aj_stopping()) {
+			/* Set before the broadcast that is sent under this lock. */
+			pthread_mutex_unlock(&aj_sched.mu);
+			return NULL;
+		}
 		if (aj_sched.head != NULL) {
 			pthread_mutex_unlock(&aj_sched.mu);
 			continue;
@@ -888,6 +1083,7 @@ static void *aj_big_stack_alloc(aj_size size) {
 	/* Keep exactly the stack, so that unmapping it later is exact too. */
 	if (s > m) munmap(m, (aj_size)(s - m));
 	if (s + size < m + size + align) munmap(s + size, (aj_size)((m + size + align) - (s + size)));
+	aj_vg_big_register(s, size);
 	return s;
 }
 
@@ -903,6 +1099,7 @@ static void aj_big_stack_free(void *stack, aj_size size) {
 		return;
 	}
 	pthread_mutex_unlock(&aj_sched.mu);
+	aj_vg_big_deregister(stack);
 	munmap(stack, size);
 }
 
@@ -924,8 +1121,12 @@ static void *aj_stack_alloc(aj_size size) {
 			aj_sched.cfree = AJ_STACK_SLAB;
 			aj_sched.free_stacks = realloc(aj_sched.free_stacks, sizeof(void *) * (aj_size)aj_sched.cfree);
 		}
-		for (int i = AJ_STACK_SLAB - 1; i >= 0; i--)
+		for (int i = AJ_STACK_SLAB - 1; i >= 0; i--) {
 			aj_sched.free_stacks[aj_sched.nfree++] = m + (aj_size)i * size;
+			/* Each its own, or a switch to a neighbour would read as
+			 * one stack growing. A slab is never unmapped. */
+			if (aj_valgrind) aj_vg_stack_register(m + (aj_size)i * size, size);
+		}
 	}
 	void *s = aj_sched.free_stacks[--aj_sched.nfree];
 	pthread_mutex_unlock(&aj_sched.mu);
@@ -1046,6 +1247,7 @@ void aj_with_stack(aj_size bytes, void (*fn)(void *), void *arg) {
 	t->stack_size = size;
 	__asm__ volatile("" ::: "memory");
 	t->swapping = false;
+	aj_vg_enter_stack((char *)stack + size - 16);
 	aj_call_on_stack((char *)stack + size - 16, fn, arg);
 	t->swapping = true;
 	__asm__ volatile("" ::: "memory");
@@ -1082,6 +1284,7 @@ void aj_foreign_call(void (*fn)(void *), void *arg) {
 	t->task_sp = (uintptr_t)&here;
 	t->task_fp = (uintptr_t)__builtin_frame_address(0);
 	t->foreign++;
+	aj_vg_enter_stack((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15));
 	aj_call_on_stack((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
 	t->foreign--;
 	t->task_sp = saved_sp;
@@ -1103,6 +1306,7 @@ void aj_callback_call(void (*fn)(void *), void *arg) {
 		}
 		if (stack == NULL) stack = aj_stack_alloc(aj_sched.stack_size);
 		depth++;
+		aj_vg_enter_stack((char *)stack + aj_sched.stack_size - 16);
 		aj_call_on_stack((char *)stack + aj_sched.stack_size - 16, fn, arg);
 		depth--;
 		return;
@@ -1116,6 +1320,7 @@ void aj_callback_call(void (*fn)(void *), void *arg) {
 	uintptr_t saved_sp = t->sys_sp;
 	t->sys_sp = (uintptr_t)&here;
 	t->callback++;
+	aj_vg_enter_stack((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15));
 	aj_call_on_stack((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
 	t->callback--;
 	t->sys_sp = saved_sp;
@@ -1145,11 +1350,124 @@ void aj_yield(void) {
 
 static void aj_poll_init(void);
 static void aj_timer_init(void);
+static void aj_poll_stop(void);
+static void aj_timer_stop(void);
+
+/* Begins the end of the process with this exit code: every thread of
+ * the runtime is told to leave its loop. False when another thread
+ * began it first, with its own code. */
+static bool aj_stop_begin(int code) {
+	int expected = 0;
+	if (!atomic_compare_exchange_strong(&aj_stop.on, &expected, 1)) return false;
+	aj_stop.code = code;
+	pthread_mutex_lock(&aj_sched.mu);
+	pthread_cond_broadcast(&aj_sched.cv);
+	pthread_mutex_unlock(&aj_sched.mu);
+	aj_timer_stop();
+	aj_poll_stop();
+	return true;
+}
+
+/* A thread of the runtime has left its loop. */
+static void aj_thread_done(int idx) {
+	pthread_mutex_lock(&aj_stop.mu);
+	aj_stop.threads[idx].done = true;
+	pthread_cond_broadcast(&aj_stop.cv);
+	pthread_mutex_unlock(&aj_stop.mu);
+}
+
+/* How long the end of the process waits for the other threads. A
+ * worker leaves between two tasks, so one that is inside a foreign
+ * call that blocks, or a task that never parks, would hold the exit
+ * for ever: past this they are left as they are, as every thread was
+ * before. Valgrind runs one thread at a time and slowly. */
+#define AJ_STOP_GRACE_MS 100
+#define AJ_STOP_GRACE_VALGRIND_MS 20000
+
+/* Waits until every thread but self is done, or the grace period is
+ * over. Under aj_stop.mu. */
+static void aj_stop_wait(int self) {
+	struct timespec until;
+	clock_gettime(CLOCK_REALTIME, &until);
+	long ms = aj_valgrind ? AJ_STOP_GRACE_VALGRIND_MS : AJ_STOP_GRACE_MS;
+	until.tv_sec += ms / 1000;
+	until.tv_nsec += (ms % 1000) * 1000000L;
+	if (until.tv_nsec >= 1000000000L) {
+		until.tv_sec++;
+		until.tv_nsec -= 1000000000L;
+	}
+	for (;;) {
+		bool all = true;
+		for (int i = 0; i < aj_stop.n; i++) {
+			if (i != self && !aj_stop.threads[i].done) all = false;
+		}
+		if (all) return;
+		if (pthread_cond_timedwait(&aj_stop.cv, &aj_stop.mu, &until) == ETIMEDOUT) return;
+	}
+}
+
+/* Joins the threads that are done, lets go of the others, and ends
+ * the process. Under aj_stop.mu, on the thread self. */
+__attribute__((noreturn)) static void aj_stop_finish(int self) {
+	for (int i = 0; i < aj_stop.n; i++) {
+		aj_rt_thread *t = &aj_stop.threads[i];
+		if (i == self || !t->started) continue;
+		t->started = false;
+		if (t->done) pthread_join(t->th, NULL); else pthread_detach(t->th);
+	}
+	pthread_mutex_unlock(&aj_stop.mu);
+	fflush(stdout);
+	exit(aj_stop.code);
+}
+
+/* A worker has left its loop, on its own thread and stack. The worker
+ * that began the end waits for the others; exit itself is called on
+ * the program's first thread when that one is free to, since it is the
+ * one thread that cannot be joined, and by the beginner otherwise.
+ * Returns on a thread that is to end. */
+static void aj_worker_end(aj_worker *w) {
+	int self = w->id;
+	pthread_mutex_lock(&aj_stop.mu);
+	aj_stop.threads[self].done = true;
+	pthread_cond_broadcast(&aj_stop.cv);
+	if (w->ending) {
+		aj_stop_wait(self);
+		if (self == 0 || !aj_stop.threads[0].done) aj_stop_finish(self);
+		aj_stop.handoff = true;
+		pthread_cond_broadcast(&aj_stop.cv);
+		pthread_mutex_unlock(&aj_stop.mu);
+		return;
+	}
+	if (self == 0) {
+		/* Until the beginner hands over, or ends the process itself. */
+		while (!aj_stop.handoff) pthread_cond_wait(&aj_stop.cv, &aj_stop.mu);
+		aj_stop_finish(0);
+	}
+	pthread_mutex_unlock(&aj_stop.mu);
+}
+
+/* os.exit. From a task the process ends as when the main task returns:
+ * the task is left where it is, never to run again, and its worker
+ * begins the end. Under frames of C (a callback), which a switch away
+ * would abandon in the middle of their call, and off any task, it is
+ * C's exit. */
+__attribute__((noreturn)) void aj_exit(int code) {
+	fflush(stdout);
+	aj_worker *w = aj_worker_now();
+	aj_task *t = w == NULL ? NULL : w->current;
+	if (t == NULL || t->callback > 0 || t->foreign > 0) exit(code);
+	if (aj_stop_begin(code)) w->ending = true;
+	t->state = AJ_PARKED;
+	aj_ctx_switch(&t->ctx, &w->ctx);
+	abort();
+}
 
 static void aj_schedule(void) {
 	aj_worker *w = aj_cur_worker;
 	for (;;) {
+		if (aj_stopping()) break;
 		aj_task *t = aj_next_task(w);
+		if (t == NULL) break;
 		w->current = t;
 		t->state = AJ_RUNNING;
 		aj_ctx_switch(&w->ctx, &t->ctx);
@@ -1168,7 +1486,8 @@ static void aj_schedule(void) {
 		case AJ_FINISHED:
 			if (t->is_main) {
 				fflush(stdout);
-				exit(aj_exit_code);
+				if (aj_stop_begin(aj_exit_code)) w->ending = true;
+				break;
 			}
 			free(t->roots);
 			*AJ_STACK_OWNER(t->stack, t->stack_size) = NULL;
@@ -1182,6 +1501,7 @@ static void aj_schedule(void) {
 			break;
 		}
 	}
+	aj_worker_end(w);
 }
 
 static void *aj_worker_main(void *p) {
@@ -1192,6 +1512,7 @@ static void *aj_worker_main(void *p) {
 }
 
 void aj_run(void (*fn)(void *), void *arg) {
+	aj_valgrind = AJ_VALGRIND_REQUEST(0, AJ_VG_RUNNING_ON_VALGRIND, 0, 0) != 0;
 	/* A power of two, at least twice the check margin: ALJUNA_STACK
 	 * rounds up. */
 	aj_sched.stack_size = 256 * 1024;
@@ -1226,6 +1547,9 @@ void aj_run(void (*fn)(void *), void *arg) {
 		pthread_mutex_init(&w->mu, NULL);
 		aj_sched.workers[i] = w;
 	}
+	aj_stop.n = n + 2;
+	aj_stop.threads = calloc((aj_size)aj_stop.n, sizeof(aj_rt_thread));
+	if (aj_sched.workers == NULL || aj_stop.threads == NULL) aj_panic_cstr("out of memory");
 	aj_poll_init();
 	aj_timer_init();
 	aj_task *main_task = aj_task_new(fn, arg, main_stack);
@@ -1235,20 +1559,22 @@ void aj_run(void (*fn)(void *), void *arg) {
 	aj_global_push(main_task);
 	for (int i = 1; i < n; i++) {
 		aj_worker *w = aj_sched.workers[i];
-		pthread_t th;
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
-		pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 		/* Foreign code runs on this stack: give it what a C program's main
 		 * thread would have. */
 		pthread_attr_setstacksize(&attr, 8 << 20);
-		if (pthread_create(&th, &attr, aj_worker_main, w) != 0) aj_panic_cstr("cannot start a worker thread");
+		if (pthread_create(&aj_stop.threads[i].th, &attr, aj_worker_main, w) != 0) aj_panic_cstr("cannot start a worker thread");
+		aj_stop.threads[i].started = true;
 		pthread_attr_destroy(&attr);
 	}
 	aj_cur_worker = aj_sched.workers[0];
 	aj_prof_thread_start(AJ_THR_WORKER, aj_cur_worker);
 	aj_schedule();
-	abort();
+	/* The end of the process was begun elsewhere and its beginner will
+	 * call exit; this thread has nothing left to do, and returning to
+	 * main would be a second exit. */
+	for (;;) pause();
 }
 
 /* ------------------------------------------------------------------ */
@@ -2316,6 +2642,7 @@ static void *aj_poller_main(void *p) {
 	AJ_UNUSED(p);
 	aj_prof_thread_start(AJ_THR_POLLER, NULL);
 	for (;;) {
+		if (aj_stopping()) break;
 #if defined(__linux__)
 		struct epoll_event evs[64];
 		int n = epoll_wait(aj_poll_fd, evs, 64, -1);
@@ -2350,6 +2677,7 @@ static void *aj_poller_main(void *p) {
 		pthread_mutex_unlock(&aj_poll_mu);
 #endif
 	}
+	aj_thread_done(aj_sched.nworkers);
 	return NULL;
 }
 
@@ -2360,12 +2688,31 @@ static void aj_poll_init(void) {
 	aj_poll_fd = kqueue();
 #endif
 	if (aj_poll_fd < 0) aj_panic_cstr("cannot create the poller");
-	pthread_t th;
-	pthread_attr_t attr;
-	pthread_attr_init(&attr);
-	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	if (pthread_create(&th, &attr, aj_poller_main, NULL) != 0) aj_panic_cstr("cannot start the poller");
-	pthread_attr_destroy(&attr);
+	aj_rt_thread *t = &aj_stop.threads[aj_sched.nworkers];
+	if (pthread_create(&t->th, NULL, aj_poller_main, NULL) != 0) aj_panic_cstr("cannot start the poller");
+	t->started = true;
+}
+
+/* Wakes the poller for the end of the process: a pipe with a byte in
+ * it, made now so that a running program holds no descriptors for
+ * this, and registered with no waiter, which the poller passes over.
+ * If there is no descriptor to be had the poller stays where it is and
+ * is not waited for. */
+static void aj_poll_stop(void) {
+	int p[2];
+	if (pipe(p) != 0) return;
+#if defined(__linux__)
+	struct epoll_event ev;
+	ev.events = EPOLLIN;
+	ev.data.ptr = NULL;
+	if (epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, p[0], &ev) != 0) return;
+#else
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)p[0], EVFILT_READ, EV_ADD, 0, 0, NULL);
+	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) return;
+#endif
+	ssize_t r = write(p[1], "", 1);
+	(void)r;
 }
 
 /* aj_poll_register arms a one-shot wait for fd under aj_poll_mu. */
@@ -3005,6 +3352,7 @@ static void *aj_timer_main(void *p) {
 	aj_prof_thread_start(AJ_THR_TIMER, NULL);
 	pthread_mutex_lock(&aj_timer_mu);
 	for (;;) {
+		if (aj_stopping()) break;
 		if (aj_timers == NULL) {
 			pthread_cond_wait(&aj_timer_cv, &aj_timer_mu);
 			continue;
@@ -3027,16 +3375,22 @@ static void *aj_timer_main(void *p) {
 		}
 		pthread_cond_timedwait(&aj_timer_cv, &aj_timer_mu, &until);
 	}
+	pthread_mutex_unlock(&aj_timer_mu);
+	aj_thread_done(aj_sched.nworkers + 1);
 	return NULL;
 }
 
 static void aj_timer_init(void) {
-	pthread_t th;
-	pthread_attr_t attr;
-	pthread_attr_init(&attr);
-	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	if (pthread_create(&th, &attr, aj_timer_main, NULL) != 0) aj_panic_cstr("cannot start the timer thread");
-	pthread_attr_destroy(&attr);
+	aj_rt_thread *t = &aj_stop.threads[aj_sched.nworkers + 1];
+	if (pthread_create(&t->th, NULL, aj_timer_main, NULL) != 0) aj_panic_cstr("cannot start the timer thread");
+	t->started = true;
+}
+
+/* Wakes the timer thread for the end of the process. */
+static void aj_timer_stop(void) {
+	pthread_mutex_lock(&aj_timer_mu);
+	pthread_cond_signal(&aj_timer_cv);
+	pthread_mutex_unlock(&aj_timer_mu);
 }
 
 void aj_sleep_ns(int64_t ns) {
@@ -5405,6 +5759,9 @@ static void aj_dump_puts(aj_pb *b, const char *s) { aj_pb_bytes(b, s, strlen(s))
  * signal handler, wherever it was) nothing here takes a lock or
  * allocates from the C library: one of them may be holding either. */
 static void aj_dump_run(void) {
+	/* The process is ending: its workers are leaving, to be joined,
+	 * and a thread that is gone is not to be signalled. */
+	if (aj_stopping()) return;
 	pthread_mutex_lock(&aj_prof_mu);
 	aj_prof_install();
 	pthread_mutex_unlock(&aj_prof_mu);

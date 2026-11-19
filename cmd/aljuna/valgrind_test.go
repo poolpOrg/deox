@@ -1,0 +1,96 @@
+package main
+
+import (
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+var (
+	vgErrors = regexp.MustCompile(`ERROR SUMMARY: (\d+) errors`)
+	vgLost   = regexp.MustCompile(`definitely lost: ([\d,]+) bytes`)
+)
+
+// TestValgrindClean runs small programs under valgrind and requires a
+// clean report of each: no error and nothing definitely lost. Without
+// the runtime telling valgrind where the task stacks are, every one of
+// them reports invalid reads and writes by the thousand; without the
+// runtime's threads being joined at exit, each thread is reported lost.
+// What is left to find is then the program's own.
+func TestValgrindClean(t *testing.T) {
+	if _, err := exec.LookPath("valgrind"); err != nil {
+		t.Skip("no valgrind")
+	}
+	cache := t.TempDir()
+	build := func(src string) string {
+		t.Helper()
+		bin := filepath.Join(t.TempDir(), "prog")
+		if out, err := aljuna(t, cache, nil, "build", "-o", bin, src); err != nil {
+			t.Fatalf("build %s: %v\n%s", src, err, out)
+		}
+		return bin
+	}
+	tasks := build("testdata/tasks.aj")
+	cases := []struct {
+		name     string
+		bin      string
+		args     []string
+		flags    []string
+		wantOut  string
+		wantErr  string // a line of the program's own stderr
+		wantExit int    // -1: killed by a signal
+	}{
+		// Tasks, channels, select, the timer and the poller; main returns.
+		{name: "tasks", bin: tasks, wantOut: "22140 391\ntimer\necho hi\n"},
+		// The same, ended by os.exit with a task still parked.
+		{name: "exit", bin: tasks, args: []string{"exit"}, wantOut: "22140 391\ntimer\necho hi\n", wantExit: 3},
+		// C calls back into the program: the switches between a task's
+		// stack and its worker's own.
+		{name: "callback", bin: build("../../examples/callbacks.aj"), wantOut: ""},
+		// A panic in a spawned task. abort gives the C library no chance
+		// to free the stacks it keeps for threads that ended, which are
+		// then "possibly lost": only what is definitely lost counts.
+		{name: "panic", bin: build("testdata/debug.aj"), args: []string{"task"}, flags: []string{"--errors-for-leak-kinds=definite"},
+			wantOut: "first 6\n", wantErr: "panic: boom n=8", wantExit: -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--error-exitcode=99", "--leak-check=full"}, tc.flags...)
+			args = append(append(args, tc.bin), tc.args...)
+			cmd := exec.Command("valgrind", args...)
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			report := stderr.String()
+			exit := 0
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
+				exit = ee.ExitCode()
+			} else if err != nil {
+				t.Fatalf("valgrind: %v", err)
+			}
+			if exit != tc.wantExit {
+				t.Errorf("exit %d, want %d", exit, tc.wantExit)
+			}
+			if tc.wantOut != "" && stdout.String() != tc.wantOut {
+				t.Errorf("stdout:\n%s\nwant:\n%s", stdout.String(), tc.wantOut)
+			}
+			if tc.wantErr != "" && !strings.Contains(report, tc.wantErr) {
+				t.Errorf("stderr lacks %q", tc.wantErr)
+			}
+			if m := vgErrors.FindStringSubmatch(report); m == nil || m[1] != "0" {
+				t.Errorf("valgrind reports errors, or no summary")
+			}
+			// Nothing in use at exit and there is no leak summary at all.
+			if m := vgLost.FindStringSubmatch(report); m != nil && m[1] != "0" {
+				t.Errorf("valgrind reports %s bytes definitely lost", m[1])
+			}
+			if t.Failed() {
+				t.Logf("valgrind's report:\n%s", report)
+			}
+		})
+	}
+}
