@@ -173,6 +173,16 @@ func (p *Parser) expectString() string {
 	return s
 }
 
+// more reports whether a bracketed list goes on after an element: it
+// consumes the comma if there is one, and the line breaks before what
+// follows either way, so a list may end `elem NEWLINE ]` with or
+// without a trailing comma.
+func (p *Parser) more() bool {
+	ok := p.got(token.COMMA)
+	p.skipNewlines()
+	return ok
+}
+
 // skipNewlines consumes any run of NEWLINE and ';' tokens.
 func (p *Parser) skipNewlines() {
 	for p.tok.Kind == token.NEWLINE || p.tok.Kind == token.SEMI {
@@ -270,7 +280,7 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 			p.next()
 			for !p.is(token.RPAREN) {
 				a.Args = append(a.Args, p.parseExpr())
-				if !p.got(token.COMMA) {
+				if !p.more() {
 					break
 				}
 			}
@@ -361,7 +371,7 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	}
 	d.Name = p.expectIdent()
 	d.TypeParams = p.parseTypeParams()
-	p.expect(token.LPAREN)
+	d.ParamsAt = p.expect(token.LPAREN)
 	// In an interface, a bare mode as first parameter is the receiver mode.
 	if inInterface && (p.is(token.INOUT) || p.is(token.OWN)) && (p.peek(1).Kind == token.RPAREN || p.peek(1).Kind == token.COMMA) {
 		mode := ast.Inout
@@ -431,7 +441,7 @@ func (p *Parser) parseParams(end token.Kind) ([]*ast.Param, bool) {
 			return params, true
 		}
 		params = append(params, p.parseParam())
-		if !p.got(token.COMMA) {
+		if !p.more() {
 			break
 		}
 	}
@@ -451,7 +461,7 @@ func (p *Parser) parseTypeParams() []*ast.TypeParam {
 			tp.Bounds = p.parseBounds()
 		}
 		tps = append(tps, tp)
-		if !p.got(token.COMMA) {
+		if !p.more() {
 			break
 		}
 	}
@@ -539,11 +549,11 @@ func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.Enum
 				}
 				f.Type = p.parseType()
 				v.Fields = append(v.Fields, f)
-				if !p.got(token.COMMA) {
+				if !p.more() {
 					break
 				}
 			}
-			p.expect(token.RPAREN)
+			v.End = p.expect(token.RPAREN)
 		}
 		d.Variants = append(d.Variants, v)
 		if !p.got(token.COMMA) {
@@ -597,11 +607,11 @@ func (p *Parser) parseType() ast.Type {
 			p.next()
 			for !p.is(token.RBRACK) {
 				t.Args = append(t.Args, p.parseType())
-				if !p.got(token.COMMA) {
+				if !p.more() {
 					break
 				}
 			}
-			p.expect(token.RBRACK)
+			t.End = p.expect(token.RBRACK)
 		}
 		return t
 	case token.LBRACK:
@@ -617,11 +627,11 @@ func (p *Parser) parseType() ast.Type {
 		t := &ast.TupleType{At: pos}
 		for !p.is(token.RPAREN) {
 			t.Elems = append(t.Elems, p.parseType())
-			if !p.got(token.COMMA) {
+			if !p.more() {
 				break
 			}
 		}
-		p.expect(token.RPAREN)
+		t.End = p.expect(token.RPAREN)
 		return t
 	case token.REF:
 		p.next()
@@ -672,11 +682,11 @@ func (p *Parser) parseType() ast.Type {
 			prm.Mode = p.parseMode()
 			prm.Type = p.parseType()
 			t.Params = append(t.Params, prm)
-			if !p.got(token.COMMA) {
+			if !p.more() {
 				break
 			}
 		}
-		p.expect(token.RPAREN)
+		t.ParamsEnd = p.expect(token.RPAREN)
 		if p.got(token.ARROW) {
 			t.Result = p.parseType()
 		}
@@ -1076,11 +1086,11 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 				} else {
 					ix.Index = append(ix.Index, p.parseExprAllowLit())
 				}
-				if !p.got(token.COMMA) {
+				if !p.more() {
 					break
 				}
 			}
-			p.expect(token.RBRACK)
+			ix.End = p.expect(token.RBRACK)
 			x = ix
 		case token.QUESTION:
 			p.next()
@@ -1203,23 +1213,22 @@ func (p *Parser) parsePrimary() ast.Expr {
 		old := p.exprLevel
 		p.exprLevel = 0
 		defer func() { p.exprLevel = old }()
-		if p.got(token.RPAREN) {
-			return &ast.TupleLit{At: pos}
+		if p.is(token.RPAREN) {
+			return &ast.TupleLit{At: pos, End: p.expect(token.RPAREN)}
 		}
 		first := p.parseExpr()
-		if p.got(token.COMMA) {
+		if p.more() {
 			t := &ast.TupleLit{At: pos, Elems: []ast.Expr{first}}
 			for !p.is(token.RPAREN) {
 				t.Elems = append(t.Elems, p.parseExpr())
-				if !p.got(token.COMMA) {
+				if !p.more() {
 					break
 				}
 			}
-			p.expect(token.RPAREN)
+			t.End = p.expect(token.RPAREN)
 			return t
 		}
-		p.expect(token.RPAREN)
-		return &ast.ParenExpr{At: pos, X: first}
+		return &ast.ParenExpr{At: pos, X: first, End: p.expect(token.RPAREN)}
 	case token.LBRACK:
 		// `[]T{...}` and `[N]T{...}` are typed array literals: the bracket
 		// is followed by a type, which an untyped literal `[a, b]` never is.
@@ -1230,7 +1239,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 		a := &ast.ArrayLit{At: pos}
 		for !p.is(token.RBRACK) && !p.is(token.EOF) {
 			a.Elems = append(a.Elems, p.parseExprAllowLit())
-			if !p.got(token.COMMA) {
+			if !p.more() {
 				break
 			}
 		}
@@ -1381,11 +1390,11 @@ func (p *Parser) parseFuncLit() ast.Expr {
 			prm.Type = p.parseType()
 		}
 		f.Params = append(f.Params, prm)
-		if !p.got(token.COMMA) {
+		if !p.more() {
 			break
 		}
 	}
-	p.expect(token.RPAREN)
+	f.ParamsEnd = p.expect(token.RPAREN)
 	if p.got(token.ARROW) {
 		f.Result = p.parseType()
 	}
@@ -1583,11 +1592,11 @@ func (p *Parser) parsePatternAlt() ast.Pattern {
 			v := &ast.VariantPat{At: pos, Path: path}
 			for !p.is(token.RPAREN) && !p.is(token.EOF) {
 				v.Args = append(v.Args, p.parsePattern())
-				if !p.got(token.COMMA) {
+				if !p.more() {
 					break
 				}
 			}
-			p.expect(token.RPAREN)
+			v.End = p.expect(token.RPAREN)
 			return v
 		}
 		if p.is(token.LBRACE) {
@@ -1610,7 +1619,7 @@ func (p *Parser) parsePatternAlt() ast.Pattern {
 				}
 				p.skipNewlines()
 			}
-			p.expect(token.RBRACE)
+			sp.End = p.expect(token.RBRACE)
 			return sp
 		}
 		if len(path) > 1 {
@@ -1622,11 +1631,11 @@ func (p *Parser) parsePatternAlt() ast.Pattern {
 		t := &ast.TuplePat{At: pos}
 		for !p.is(token.RPAREN) && !p.is(token.EOF) {
 			t.Elems = append(t.Elems, p.parsePattern())
-			if !p.got(token.COMMA) {
+			if !p.more() {
 				break
 			}
 		}
-		p.expect(token.RPAREN)
+		t.End = p.expect(token.RPAREN)
 		return t
 	case token.SUB, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.RUNE, token.TRUE, token.FALSE:
 		lo := p.parseLitPat()

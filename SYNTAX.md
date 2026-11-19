@@ -742,8 +742,15 @@ A body written on one line stays on one line: a block, a `struct`, an
 `enum`, a one-method `interface`, a `match` (its arms joined by commas).
 Written across lines, it takes one member to a line.
 
-A list is a literal's elements, a call's arguments, a struct literal's
-fields, or a function's parameters. Written on one line it stays on one.
+Anything written between brackets and separated by commas may break
+after a comma, and may close on a line of its own after its last
+element, with a trailing comma or without one: literals, arguments,
+parameters, generic arguments, type lists and patterns alike.
+
+A list is an array, list or tuple literal's elements, a call's
+arguments, a struct literal's fields, or a function's parameters; the
+formatter keeps its line breaks, and joins any other bracketed sequence
+onto one line. Written on one line it stays on one.
 When an element starts a line of its own the list is printed in rows:
 the opening delimiter ends its line, each source line of elements makes
 one row, indented, every row ends in a comma, and the closing delimiter

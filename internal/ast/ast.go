@@ -116,6 +116,7 @@ type FuncDecl struct {
 	Receiver     *Param // nil for a plain function
 	Name         string
 	TypeParams   []*TypeParam
+	ParamsAt     token.Pos // the parenthesis that opens the parameters
 	Params       []*Param
 	Variadic     bool      // extern only: a trailing `...`, C's variadic part
 	ParamsEnd    token.Pos // the parenthesis that closes the parameters
@@ -151,6 +152,7 @@ type Variant struct {
 	At     token.Pos
 	Name   string
 	Fields []*Field
+	End    token.Pos // the closing parenthesis, when there are fields
 }
 
 // EnumDecl is `enum Name[...] { variants }`.
@@ -218,6 +220,7 @@ type NamedType struct {
 	At   token.Pos
 	Path []string
 	Args []Type
+	End  token.Pos // the closing bracket, when there are arguments
 }
 
 // ArrayType is `[N]T`.
@@ -237,6 +240,7 @@ type SliceType struct {
 type TupleType struct {
 	At    token.Pos
 	Elems []Type
+	End   token.Pos // the closing parenthesis
 }
 
 // RefType is `ref T` or `ref mut T`.
@@ -262,11 +266,12 @@ type ChanType struct {
 // FuncType is `fn(A, B) -> R`, or `extern "c" fn(A, B) -> R` for a C
 // function pointer.
 type FuncType struct {
-	At       token.Pos
-	Extern   string
-	Params   []*Param
-	Variadic bool // extern only: a trailing `...`
-	Result   Type
+	At        token.Pos
+	Extern    string
+	Params    []*Param
+	Variadic  bool      // extern only: a trailing `...`
+	ParamsEnd token.Pos // the parenthesis that closes the parameters
+	Result    Type
 }
 
 // PtrType is `*T` or `*mut T`, unsafe only.
@@ -576,6 +581,7 @@ type IndexExpr struct {
 	At    token.Pos
 	X     Expr
 	Index []Expr
+	End   token.Pos // the closing bracket
 }
 
 // SelectorExpr is `x.name`.
@@ -604,6 +610,7 @@ type StructLit struct {
 type TupleLit struct {
 	At    token.Pos
 	Elems []Expr
+	End   token.Pos // the closing parenthesis
 }
 
 // ArrayLit is `[a, b, c]`, or `[N]T{a, b}` / `[]T{a, b}` with an explicit
@@ -617,17 +624,19 @@ type ArrayLit struct {
 
 // ParenExpr is `(x)`.
 type ParenExpr struct {
-	At token.Pos
-	X  Expr
+	At  token.Pos
+	X   Expr
+	End token.Pos // the closing parenthesis
 }
 
 // FuncLit is `fn(params) -> R { body }` or `fn(params) => expr`.
 type FuncLit struct {
-	At     token.Pos
-	Params []*Param
-	Result Type
-	Body   *Block
-	Expr   Expr // for the => form
+	At        token.Pos
+	Params    []*Param
+	ParamsEnd token.Pos // the parenthesis that closes the parameters
+	Result    Type
+	Body      *Block
+	Expr      Expr // for the => form
 }
 
 // IfExpr wraps an IfStmt used in value position.
@@ -790,6 +799,7 @@ type RangePat struct {
 type TuplePat struct {
 	At    token.Pos
 	Elems []Pattern
+	End   token.Pos // the closing parenthesis
 }
 
 // VariantPat is `Name`, `pkg.Name`, `Name(p, q)`: an enum variant or a
@@ -801,6 +811,7 @@ type VariantPat struct {
 	At   token.Pos
 	Path []string
 	Args []Pattern
+	End  token.Pos // the closing parenthesis, when there are arguments
 }
 
 // StructPat is `Name{ field, other: pat }`: it takes a struct apart,
@@ -809,6 +820,7 @@ type StructPat struct {
 	At     token.Pos
 	Path   []string
 	Fields []*FieldPat
+	End    token.Pos // the closing brace
 }
 
 // FieldPat is one field of a StructPat; Pat is a BindPat of the field's

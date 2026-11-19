@@ -236,3 +236,30 @@ fn f[U](a: int, b: U) -> int {
 	same("the field x of the pattern", m.Arms[0].Pattern.(*ast.StructPat).Fields[0].At, col(12, "x: 0"))
 	same("the second arm", m.Arms[1].At, col(13, "other"))
 }
+
+// A bracketed list may end `elem NEWLINE closer`, with or without a
+// trailing comma, in every kind of list alike.
+func TestNewlineBeforeCloser(t *testing.T) {
+	for _, src := range []string{
+		"let xs = [\n    1,\n    2\n]",
+		"let xs = [\n    1,\n    2,\n]",
+		"let t = (\n    1,\n    \"two\"\n)",
+		"let p = P{\n    x: 1,\n    y: 2\n}",
+		"let v = f(\n    1,\n    2\n)",
+		"let m: Map[\n    string,\n    int\n] = Map()",
+		"let g = id[\n    int\n](1)",
+		"fn add(\n    a: int,\n    b: int\n) -> int { return a + b }",
+		"fn first[\n    T,\n    U\n](a: T, b: U) { }",
+		"enum E {\n    A(\n        int,\n        int\n    )\n}",
+		"type F = fn(\n    int,\n    int\n) -> (\n    int,\n    int\n)",
+		"fn f() {\n    match e {\n        A(\n            a,\n            b\n        ) => a\n        (\n            c,\n            d\n        ) => c\n        P{\n            x,\n            y\n        } => x\n    }\n}",
+		"let f = fn(\n    a: int,\n    b: int\n) => a + b",
+		"let x = (\n    1 + 2\n)",
+	} {
+		parseOK(t, src)
+	}
+	// The list still needs its commas.
+	if _, err := ParseFile("test.aj", []byte("let xs = [\n    1\n    2\n]")); err == nil {
+		t.Error("elements on two lines without a comma parsed")
+	}
+}

@@ -544,7 +544,7 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 	if d.Variadic {
 		params = append(params, elem{last, last, func() string { return "..." }})
 	}
-	sb.WriteString(p.list("(", ")", false, d.At.Line, d.ParamsEnd, nil, params))
+	sb.WriteString(p.list("(", ")", false, d.ParamsAt.Line, d.ParamsEnd, nil, params))
 	if d.Result != nil {
 		sb.WriteString(" -> ")
 		if d.ResultBorrow {
@@ -1014,10 +1014,17 @@ func (p *printer) expr(e ast.Expr) string {
 	case *ast.StructLit:
 		return p.expr(e.Type) + p.structFields(e)
 	case *ast.TupleLit:
-		if len(e.Elems) == 1 {
-			return "(" + p.expr(e.Elems[0]) + ",)"
+		var elems []elem
+		for _, x := range e.Elems {
+			first, last := lines(x)
+			elems = append(elems, elem{first, last, func() string { return p.expr(x) }})
 		}
-		return "(" + p.exprList(e.Elems) + ")"
+		s := p.list("(", ")", false, e.At.Line, e.End, nil, elems)
+		if len(e.Elems) == 1 && !strings.Contains(s, ",") {
+			// One element needs its comma to be a tuple.
+			return s[:len(s)-1] + ",)"
+		}
+		return s
 	case *ast.ArrayLit:
 		var elems []elem
 		for _, x := range e.Elems {
