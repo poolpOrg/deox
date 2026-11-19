@@ -9,6 +9,7 @@ import "hex"
 import "json"
 import "regex"
 import "sha256"
+import "sha512"
 import "strings"
 
 fn words(n: int) -> List[string] {
@@ -25,6 +26,11 @@ fn words(n: int) -> List[string] {
 @bench fn sha256_64k(n: int) {
     let data = strings.repeat("x", 65536)
     for _ in 0..n { discard sha256.sum(data) }
+}
+
+@bench fn sha512_64k(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard sha512.sum(data) }
 }
 
 @bench fn blake3_1k(n: int) {
