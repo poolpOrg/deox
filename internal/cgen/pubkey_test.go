@@ -7,9 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/checker"
 )
 
 // haveLibcrypto reports whether the C compiler can link libcrypto, by
@@ -318,5 +321,44 @@ func TestWycheproofPublicKey(t *testing.T) {
 	sort.Strings(names)
 	for _, c := range names {
 		t.Logf("%4d  %s", classes[c], c)
+	}
+}
+
+// TestLibcryptoLinkedOnlyWhenImported checks the line the public-key
+// packages are drawn along: x25519, ed25519 and pem are written in the
+// language and link nothing, and only a program that imports rsa,
+// ecdsa, ecdh, x509 or pkey links libcrypto.
+func TestLibcryptoLinkedOnlyWhenImported(t *testing.T) {
+	links := func(imports ...string) []string {
+		t.Helper()
+		var src strings.Builder
+		for _, name := range imports {
+			fmt.Fprintf(&src, "import %q\n", name)
+		}
+		src.WriteString("\nfn main() {\n    print(\"ok\")\n}\n")
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "links.aj", []byte(src.String()))
+		// An import nothing uses is an error of its own; the links are
+		// known all the same.
+		for _, e := range errs {
+			if !strings.Contains(e.Error(), "imported and not used") && !strings.Contains(e.Error(), "unused") {
+				t.Fatalf("check: %v", e)
+			}
+		}
+		if info == nil {
+			t.Fatalf("no information for a program that imports %v", imports)
+		}
+		return Links(info)
+	}
+	if libs := links("x25519", "ed25519", "curve25519", "pem"); slices.Contains(libs, "crypto") || slices.Contains(libs, "ssl") {
+		t.Errorf("a program that imports x25519, ed25519 and pem links %v", libs)
+	}
+	for _, name := range []string{"rsa", "ecdsa", "ecdh", "x509", "pkey"} {
+		libs := links(name)
+		if !slices.Contains(libs, "crypto") {
+			t.Errorf("a program that imports %s links %v, without libcrypto", name, libs)
+		}
+		if slices.Contains(libs, "ssl") {
+			t.Errorf("a program that imports %s links libssl", name)
+		}
 	}
 }
