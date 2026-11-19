@@ -423,9 +423,10 @@ fn digits(s: string, at: size, n: size) -> Option[int] {
     return Some(v)
 }
 
-/// A date (2026-11-18) or a date and time (2026-11-18T12:34:56, with
-/// an optional fraction and Z or an offset such as +01:00) as RFC 3339
-/// writes them; None for anything else or an impossible date.
+/// A date (2026-11-18) or a date and time as RFC 3339 writes them
+/// (2026-11-18T12:34:56Z: an optional fraction, then Z or an offset such
+/// as +01:00, which is required: a time with no zone names no instant);
+/// None for anything else or an impossible date.
 pub fn parse(s: string) -> Option[Date] {
     let year = digits(s, 0, 4) or return None
     if s.len() < 10 || s[4] != 45 || s[7] != 45 { return None }

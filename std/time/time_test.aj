@@ -26,7 +26,7 @@
     let slow = chan int(1)
     var timed_out = false
     select {
-        case v := <-slow: panic(f"nothing was sent, got {v or -1}")
+        case v := <-slow:               panic(f"nothing was sent, got {v or -1}")
         case <-after(10 * millisecond): timed_out = true
     }
     assert(timed_out, "the timeout arm fired")
@@ -89,6 +89,10 @@
     assert(day.hour == 0 && day.yearday() == 60, "a date alone")
     match parse("2023-02-29") {
         Some(_) => panic("accepted an impossible day")
+        None    => { }
+    }
+    match parse("2026-11-18T12:34:56") {
+        Some(_) => panic("accepted a time with no zone")
         None    => { }
     }
     match parse("2023-13-01T00:00:00Z") {
