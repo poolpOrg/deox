@@ -181,6 +181,7 @@ there is one borrowed parameter or a receiver. Otherwise it is named:
 
 ```
 fn (l: List[T]) get(i: size) -> borrow Option[T]            // from the receiver
+fn first(xs: []string) -> borrow string                     // from xs: a slice is a borrowed parameter
 fn pick(a: Table, b: Table, k: Key) -> borrow Row from a   // from a
 fn (s: Shape) area() -> f64                                // owned result
 ```

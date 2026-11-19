@@ -1293,7 +1293,10 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 		borrowed = append(borrowed, d.Receiver.Name)
 	}
 	for _, prm := range sig.Params {
-		if prm.Mode == ast.Borrow && !types.IsTrivial(prm.Type) {
+		// A slice copies freely and is a borrow all the same: what is
+		// reached through it lives as long as what it views.
+		_, isSlice := types.Underlying(prm.Type).(*types.Slice)
+		if prm.Mode == ast.Borrow && (!types.IsTrivial(prm.Type) || isSlice) {
 			borrowed = append(borrowed, prm.Name)
 		}
 	}

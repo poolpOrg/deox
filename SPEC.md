@@ -282,6 +282,14 @@ borrow does at the call site. Which parameter it derives from is:
   receiver, in which case it is the receiver;
 - otherwise named explicitly, by parameter name, in the return type.
 
+A slice parameter is a borrowed parameter here, though a slice copies
+freely: `fn first(xs: []string) -> borrow string` returns an element of
+what `xs` views, and `fn tail(xs: []T) -> borrow []T` a part of it. At
+the call the result borrows what the argument does, the array or the
+list that was passed. Inside, the result must be reached from the
+parameter itself, `xs[i]` or `xs[a..b]`: a slice first held in a local
+is refused, since what a local slice views is not tracked.
+
 This is Rust's lifetime elision rule with the lifetimes removed. There are no
 lifetime variables, no generic lifetime parameters, no variance, and no
 struct ever holds a borrow. Those four are where Rust's difficulty lives;

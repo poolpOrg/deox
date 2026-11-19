@@ -542,7 +542,21 @@ func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
 // source parameter.
 func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 	sig := c.fn.sig
-	if op.mode != value || types.IsTrivial(op.typ) {
+	// A slice is trivial to copy and a borrow all the same: returned as
+	// one, it must derive from the source like any other borrow.
+	_, isSlice := types.Underlying(op.typ).(*types.Slice)
+	if op.mode != value || (types.IsTrivial(op.typ) && !(isSlice && sig.ResultBorrow)) {
+		return
+	}
+	if isSlice && op.v != nil && !op.borrowed && sig.From != "" {
+		// A slice held in a variable: a parameter is the source or it is
+		// not; a local's own source is not tracked.
+		switch {
+		case !op.v.IsParam:
+			c.errorf(pos, "cannot return the slice %s as a borrow: what a slice held in a local borrows from is not tracked; return the slicing expression itself, as in return %s[a..b]", op.v.Name(), sig.From)
+		case op.v.Name() != sig.From:
+			c.errorf(pos, "a borrowed result must derive from parameter %s, and this is parameter %s", sig.From, op.v.Name())
+		}
 		return
 	}
 	if !sig.ResultBorrow {
@@ -566,8 +580,16 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 	// A borrow local, such as a match binding, derives from what it
 	// borrows; follow that chain to the parameter.
 	root := borrowRoot(op.v)
+	if sig.From == "" {
+		// The declaration has no source to name, and said so.
+		return
+	}
 	if root == nil || !root.IsParam || root.Name() != sig.From {
-		c.errorf(pos, "a borrowed result must derive from parameter %s", sig.From)
+		from := "a value made here"
+		if root != nil {
+			from = root.Name()
+		}
+		c.errorf(pos, "a borrowed result must derive from parameter %s, and this derives from %s", sig.From, from)
 	}
 }
 
