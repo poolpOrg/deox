@@ -1,6 +1,10 @@
 // Hashing: FNV-1a over bytes, the runtime's own hash of any value a
 // Map can key on, and the two checksums of the compression formats,
-// CRC-32 and Adler-32.
+// CRC-32 and Adler-32. None of them is cryptographic.
+//
+//   hash.crc32("hello")
+//   hash.crc32_update(hash.crc32("hel"), "lo")     // the same value
+//   hash.fnv64(key)
 
 /// FNV-1a, 64 bits, over the bytes of s.
 @builtin pub fn fnv64(s: string) -> u64

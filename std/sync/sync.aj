@@ -3,6 +3,10 @@
 // copy() hands another task the same cell, and waiting parks the task,
 // never its worker thread. Channels remain the first choice (SPEC §6);
 // these are for the counters and caches where a channel is too much.
+//
+//   let hits = sync.mutex(0)
+//   hits.lock(fn(n) { n += 1 })
+//   let wg = sync.wait_group()
 
 /// A value behind a lock.
 @builtin @shareable @copyable
@@ -24,8 +28,11 @@ pub struct Mutex[T] { }
 @builtin @shareable @copyable
 pub struct AtomicInt { }
 
+/// A new atomic integer holding v.
 @builtin pub fn atomic(v: int) -> AtomicInt
+/// The current value.
 @builtin pub fn (a: AtomicInt) load() -> int
+/// Sets the value to v.
 @builtin pub fn (a: AtomicInt) store(v: int)
 /// Adds d and returns the new value.
 @builtin pub fn (a: AtomicInt) add(d: int) -> int
@@ -37,7 +44,13 @@ pub struct AtomicInt { }
 @builtin @shareable @copyable
 pub struct WaitGroup { }
 
+/// A new wait group with a count of zero.
 @builtin pub fn wait_group() -> WaitGroup
+/// Adds n, which may be negative, to the count, and wakes the waiting
+/// tasks when it reaches zero. Panics if the count goes below zero.
 @builtin pub fn (w: WaitGroup) add(n: int)
+/// Takes one off the count: add(-1).
 @builtin pub fn (w: WaitGroup) done()
+/// Parks the task until the count is zero; returns at once when it
+/// already is. Any number of tasks may wait.
 @builtin pub fn (w: WaitGroup) wait()

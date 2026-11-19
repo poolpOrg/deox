@@ -1,56 +1,87 @@
 // The prelude is imported into every package without a name. Everything
-// exported here is reachable unqualified.
+// exported here is reachable unqualified: Option and Result, printing
+// and panicking, the collections, and the iterator adapters.
+//
+//   var xs = List[int]()
+//   xs.push(3)
+//   let first = xs.get(0) or 0
+//   print(f"{xs.len()} items, the first is {first}")
 
 /// An optional value.
 pub enum Option[T] {
+    /// A value is there.
     Some(T)
+    /// No value.
     None
 }
 
 /// A value or an error.
 pub enum Result[T, E] {
+    /// Success, with its value.
     Ok(T)
+    /// Failure, with what went wrong.
     Err(E)
 }
 
 /// The boxed error interface (SPEC §7.1). Any type with a message()
 /// method converts into it through ? and or.
 pub interface Error {
+    /// The error as text for a person, without a trailing newline.
     fn message() -> string
 }
 
 /// What an f-string can interpolate, beyond the built-in types.
 pub interface Formattable {
+    /// The text an f-string puts in place of `{x}`.
     fn format() -> string
 }
 
 /// Attach context to an error on the way out (SPEC §7.3).
 @builtin pub fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]
 
+/// Writes s and a newline to standard output, at once and whole: lines
+/// from different tasks do not interleave, and nothing is buffered.
 @builtin pub fn print(s: string)
 /// Prints a line to standard error.
 @builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.
 @builtin pub fn assert(cond: bool, msg: string)
+/// Closes a channel. Values already sent can still be received; after
+/// them a receive gives None at once and a `for` over the channel
+/// ends, while a send panics. Closing twice is harmless.
 @builtin pub fn close[T](ch: chan T)
+/// Ends the program: writes "panic: " and msg and a stack trace to
+/// standard error and aborts the whole process, every task with it.
+/// For bugs; a failure a caller could handle is a Result.
 @builtin pub fn panic(msg: string) -> never
 
 /// A growable, uniquely owned sequence.
 @builtin @shareable @copyable
 pub struct List[T] { }
 
+/// Appends x, in constant time amortised.
 @builtin pub fn (l: inout List[T]) push(x: own T)
+/// The element at i, borrowed from the list; None when i is len() or
+/// more.
 @builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
+/// The number of elements.
 @builtin pub fn (l: List[T]) len() -> size
+/// Sorts the list in place so that less(b, a) holds for no a before b.
+/// The sort is stable: elements neither less than the other keep their
+/// order.
 @builtin pub fn (l: inout List[T]) sort(less: fn(T, T) -> bool)
+/// A new list of f applied to every element, in order.
 @builtin pub fn (l: List[T]) map[U](f: fn(T) -> U) -> List[U]
 /// Removes and returns the last element.
 @builtin pub fn (l: inout List[T]) pop() -> Option[T]
 /// Removes and returns the element at i, shifting the rest down.
 @builtin pub fn (l: inout List[T]) remove(i: size) -> T
+/// Removes every element, keeping the list's storage for reuse.
 @builtin pub fn (l: inout List[T]) clear()
 /// Exchanges the elements at i and j.
 @builtin pub fn (l: inout List[T]) swap(i: size, j: size)
+/// Whether some element equals x by `==`, searching from the front: a
+/// linear scan.
 @builtin pub fn (l: List[T]) contains(x: T) -> bool
 
 /// Inserts x at i, shifting the rest up; i may be len().
@@ -121,6 +152,8 @@ pub struct ListIter[T] {
     items: List[T]
 }
 
+/// The next element of the list, moved out of the iterator, or None
+/// after the last.
 pub fn (it: inout ListIter[T]) next() -> Option[T] {
     return it.items.pop()
 }
@@ -131,6 +164,7 @@ pub fn (it: inout ListIter[T]) next() -> Option[T] {
 /// iterators the adapters can wrap.
 pub interface Iterator {
     type Item
+    /// The next element, or None when there are no more.
     fn next(inout) -> Option[Item]
 }
 
@@ -140,10 +174,13 @@ pub struct RangeIter {
     hi: int
 }
 
+/// An iterator over lo, lo + 1, and so on up to hi - 1; none at all
+/// when hi is not above lo. A `for` loop writes the same as `lo..hi`.
 pub fn range(lo: int, hi: int) -> RangeIter {
     return RangeIter{ i: lo, hi: hi }
 }
 
+/// The next integer, or None once hi is reached.
 pub fn (r: inout RangeIter) next() -> Option[int] {
     if r.i >= r.hi { return None }
     r.i += 1
@@ -156,10 +193,14 @@ pub struct Mapped[I: Iterator, U] {
     f: fn(I.Item) -> U
 }
 
+/// An iterator over f applied to each element of it. Nothing is
+/// computed until the result is driven, and then one element at a time.
 pub fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -> U) -> Mapped[I, U] {
     return Mapped[I, U]{ it: it, f: f }
 }
 
+/// f applied to the next element of the iterator underneath, or None
+/// at its end.
 pub fn (m: inout Mapped[I, U]) next() -> Option[U] {
     return match m.it.next() {
         Some(x) => Some((m.f)(x))
@@ -173,10 +214,14 @@ pub struct Filtered[I: Iterator] {
     keep: fn(I.Item) -> bool
 }
 
+/// An iterator over the elements of it for which keep returns true, in
+/// order.
 pub fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -> bool) -> Filtered[I] {
     return Filtered[I]{ it: it, keep: keep }
 }
 
+/// The next element keep accepts, skipping those it refuses, or None
+/// at the end.
 pub fn (f: inout Filtered[I]) next() -> Option[I.Item] {
     while let Some(x) = f.it.next() {
         if (f.keep)(x) { return Some(x) }
@@ -190,10 +235,13 @@ pub struct Taken[I: Iterator] {
     left: size
 }
 
+/// An iterator over the first n elements of it, or all of them when it
+/// has fewer. It asks it for no more than n.
 pub fn take[I: Iterator](it: own I, n: size) -> Taken[I] {
     return Taken[I]{ it: it, left: n }
 }
 
+/// The next element while fewer than n have been given; None after.
 pub fn (t: inout Taken[I]) next() -> Option[I.Item] {
     if t.left == 0 { return None }
     t.left -= 1
@@ -206,10 +254,12 @@ pub struct Enumerated[I: Iterator] {
     i: size
 }
 
+/// An iterator over (index, element) pairs, the index counting from 0.
 pub fn enumerate[I: Iterator](it: own I) -> Enumerated[I] {
     return Enumerated[I]{ it: it, i: 0 }
 }
 
+/// The next element with its index, or None at the end.
 pub fn (e: inout Enumerated[I]) next() -> Option[(size, I.Item)] {
     return match e.it.next() {
         Some(x) => {
@@ -226,10 +276,13 @@ pub struct Zipped[A: Iterator, B: Iterator] {
     b: B
 }
 
+/// An iterator over pairs of the elements of a and b, ending when
+/// either one ends.
 pub fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -> Zipped[A, B] {
     return Zipped[A, B]{ a: a, b: b }
 }
 
+/// The next pair, or None once either iterator has ended.
 pub fn (z: inout Zipped[A, B]) next() -> Option[(A.Item, B.Item)] {
     let x = z.a.next() or return None
     let y = z.b.next() or return None
@@ -284,9 +337,14 @@ pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
 @builtin @shareable @copyable
 pub struct Map[K, V] { }
 
+/// Sets the value of k to v, replacing the value of a key already
+/// present.
 @builtin pub fn (m: inout Map[K, V]) insert(k: own K, v: own V)
+/// The value of k, borrowed from the map, or None when k is not a key.
 @builtin pub fn (m: Map[K, V]) get(k: K) -> borrow Option[V]
+/// The number of keys.
 @builtin pub fn (m: Map[K, V]) len() -> size
+/// Whether k is a key.
 @builtin pub fn (m: Map[K, V]) contains(k: K) -> bool
 /// Removes k and returns its value.
 @builtin pub fn (m: inout Map[K, V]) remove(k: K) -> Option[V]
@@ -297,6 +355,7 @@ pub struct Map[K, V] { }
 @builtin @shareable @copyable
 pub struct strbuf { }
 
+/// Appends the bytes of s.
 @builtin pub fn (b: inout strbuf) push(s: string)
 /// Appends one byte.
 @builtin pub fn (b: inout strbuf) push_byte(x: u8)
@@ -306,6 +365,8 @@ pub struct strbuf { }
 @builtin pub fn (b: strbuf) len() -> size
 /// The byte at i of what has been pushed so far, or None past the end.
 @builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
+/// Everything pushed, as a string. The builder is consumed: start a
+/// new strbuf() for more.
 @builtin pub fn (b: own strbuf) into_string() -> string
 
 /// A set of values, kept in a Map with unit values.
@@ -320,6 +381,7 @@ pub fn (s: inout Set[T]) insert(x: own T) -> bool {
     return true
 }
 
+/// Whether x is a member.
 pub fn (s: Set[T]) contains(x: T) -> bool {
     return s.m.contains(x)
 }
@@ -332,6 +394,7 @@ pub fn (s: inout Set[T]) remove(x: T) -> bool {
     }
 }
 
+/// The number of members.
 pub fn (s: Set[T]) len() -> size {
     return s.m.len()
 }
@@ -348,14 +411,18 @@ pub struct Deque[T] {
     tail: List[T]
 }
 
+/// Adds x at the back.
 pub fn (d: inout Deque[T]) push_back(x: own T) {
     d.tail.push(x)
 }
 
+/// Adds x at the front.
 pub fn (d: inout Deque[T]) push_front(x: own T) {
     d.head.push(x)
 }
 
+/// Removes and returns the front element; None when the deque is
+/// empty.
 pub fn (d: inout Deque[T]) pop_front() -> Option[T] {
     if d.head.len() == 0 {
         while let Some(x) = d.tail.pop() { d.head.push(x) }
@@ -363,6 +430,7 @@ pub fn (d: inout Deque[T]) pop_front() -> Option[T] {
     return d.head.pop()
 }
 
+/// Removes and returns the back element; None when the deque is empty.
 pub fn (d: inout Deque[T]) pop_back() -> Option[T] {
     if d.tail.len() == 0 {
         while let Some(x) = d.head.pop() { d.tail.push(x) }
@@ -370,6 +438,7 @@ pub fn (d: inout Deque[T]) pop_back() -> Option[T] {
     return d.tail.pop()
 }
 
+/// The number of elements.
 pub fn (d: Deque[T]) len() -> size {
     return d.head.len() + d.tail.len()
 }
@@ -381,10 +450,12 @@ pub fn (d: Deque[T]) get(i: size) -> borrow Option[T] {
     return d.tail.get(i - nf)
 }
 
+/// The front element, borrowed; None when the deque is empty.
 pub fn (d: Deque[T]) front() -> borrow Option[T] {
     return d.get(0)
 }
 
+/// The back element, borrowed; None when the deque is empty.
 pub fn (d: Deque[T]) back() -> borrow Option[T] {
     if d.len() == 0 { return None }
     return d.get(d.len() - 1)
@@ -396,6 +467,8 @@ pub struct Heap[T] {
     less: fn(T, T) -> bool
 }
 
+/// An empty heap ordered by less, which says whether its first
+/// argument comes out before its second.
 pub fn heap[T](less: own fn(T, T) -> bool) -> Heap[T] {
     return Heap[T]{ items: List[T](), less: less }
 }
@@ -406,6 +479,7 @@ fn (h: Heap[T]) before(i: size, j: size) -> bool {
     return (h.less)(a, b)
 }
 
+/// Adds x, in time logarithmic in the heap's size.
 pub fn (h: inout Heap[T]) push(x: own T) {
     h.items.push(x)
     var i = h.items.len() - 1
@@ -443,6 +517,7 @@ pub fn (h: Heap[T]) peek() -> borrow Option[T] {
     return h.items.get(0)
 }
 
+/// The number of elements.
 pub fn (h: Heap[T]) len() -> size {
     return h.items.len()
 }
@@ -469,14 +544,17 @@ pub struct TreeNode[K: ordered, V] {
 /// The index of no node.
 let tree_nil: size = 18446744073709551615
 
+/// An empty OrderedMap.
 pub fn ordered_map[K: ordered, V]() -> OrderedMap[K, V] {
     return OrderedMap[K, V]{ nodes: List[TreeNode[K, V]](), root: tree_nil, dead: tree_nil }
 }
 
+/// The number of keys.
 pub fn (m: OrderedMap[K, V]) len() -> size {
     return m.nodes.len()
 }
 
+/// Removes every key.
 pub fn (m: inout OrderedMap[K, V]) clear() {
     m.nodes.clear()
     m.root = tree_nil
@@ -493,6 +571,7 @@ fn (m: OrderedMap[K, V]) find(k: K) -> size {
     return tree_nil
 }
 
+/// The value of k, borrowed from the map, or None when k is not a key.
 pub fn (m: OrderedMap[K, V]) get(k: K) -> borrow Option[V] {
     let n = m.find(k)
     if n == tree_nil { return None }
@@ -500,6 +579,7 @@ pub fn (m: OrderedMap[K, V]) get(k: K) -> borrow Option[V] {
     return node.vals.get(0)
 }
 
+/// Whether k is a key.
 pub fn (m: OrderedMap[K, V]) contains(k: K) -> bool {
     return m.find(k) != tree_nil
 }

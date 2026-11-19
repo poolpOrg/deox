@@ -1,20 +1,37 @@
 // JSON: a Value tree, a parser that accepts exactly RFC 8259, and an
 // encoder that writes object keys in sorted order so output is stable.
+//
+//   let v = json.parse(text)?
+//   if let Some(name) = v.get("name") { print(name.as_string() or "") }
+//   let out = v.encode()
 import "strings"
 
+/// One JSON value. Build one from its variants; read one by matching,
+/// or with get, at and the as_ methods.
 pub enum Value {
+    /// `null`.
     Null
+    /// `true` or `false`.
     Bool(bool)
+    /// Every number is an f64, so an integer beyond 2^53 loses its low
+    /// digits.
     Number(f64)
+    /// A string, unescaped: the text itself, not its JSON spelling.
     String(string)
+    /// The elements in order.
     Array(List[Value])
+    /// The members by key. Of a key that the text repeats, the last value
+    /// stands.
     Object(Map[string, Value])
 }
 
+/// Why a text is not JSON.
 pub enum Error {
+    /// What was wrong and the byte offset in the text where it was noticed.
     Syntax(at: size, msg: string)
 }
 
+/// The error as one line: "json: MSG at byte AT".
 pub fn (e: Error) message() -> string {
     return match e {
         Syntax(at, msg) => f"json: {msg} at byte {at}"
@@ -46,6 +63,8 @@ pub fn (v: Value) len() -> size {
     }
 }
 
+/// A copy of the text of a String; None for any other kind of value,
+/// numbers included.
 pub fn (v: Value) as_string() -> Option[string] {
     return match v {
         String(s) => Some(s.copy())
@@ -53,6 +72,8 @@ pub fn (v: Value) as_string() -> Option[string] {
     }
 }
 
+/// The value of a Number; None for any other kind, including a String
+/// that holds digits.
 pub fn (v: Value) as_number() -> Option[f64] {
     return match v {
         Number(n) => Some(n)
@@ -60,6 +81,7 @@ pub fn (v: Value) as_number() -> Option[f64] {
     }
 }
 
+/// The value of a Bool; None for any other kind.
 pub fn (v: Value) as_bool() -> Option[bool] {
     return match v {
         Bool(b) => Some(b)
@@ -67,6 +89,8 @@ pub fn (v: Value) as_bool() -> Option[bool] {
     }
 }
 
+/// Whether the value is Null. A member that is absent is not a value
+/// at all: get returns None for it.
 pub fn (v: Value) is_null() -> bool {
     return match v {
         Null => true

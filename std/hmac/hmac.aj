@@ -1,5 +1,8 @@
 // HMAC (RFC 2104) over sha256 and sha1, and a comparison of tags that
 // takes the same time whatever differs.
+//
+//   let tag = hmac.sha256(key, msg)
+//   if hmac.equal(tag, given) { ... }
 import "hex"
 import s1 "sha1"
 import s256 "sha256"

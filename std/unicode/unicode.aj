@@ -12,6 +12,10 @@
 // a capital I with a dot lowers to a plain i and a dotless i raises to
 // a plain I, as in Go, and a final sigma lowers to the same sigma as
 // any other.
+//
+//   unicode.to_upper("straße")     // "STRASSE"
+//   unicode.is_letter(r)
+//   unicode.equal_fold("Äb", "äB") // true
 
 // What find_run returns for a code point outside every run.
 let none: u32 = 0xFFFFFFFF

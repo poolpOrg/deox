@@ -1,15 +1,30 @@
+// Reader and Writer, the two interfaces bytes move through, the error
+// of the operating system's I/O calls, and buffering over either.
+// Files, connections, hashers and compressors implement them.
+//
+//   var r = io.buffered(file)
+//   while let Some(line) = r.read_line()? { ... }
+//   let n = io.copy(&dst, &src)?
+
 import "strings"
 
 /// Errors from the operating system's I/O calls.
 pub enum Error {
+    /// No such file or directory; from net, a host name that does not
+    /// resolve.
     NotFound
+    /// The system refused for lack of permission (EACCES or EPERM).
     Permission
     /// The call was stopped by its stop channel (set_stop) before the
     /// descriptor was ready.
     Cancelled
+    /// Any other failure: code is the system's errno, and message() its
+    /// text.
     Other(code: int)
 }
 
+/// The error as lowercase text for NotFound, Permission and Cancelled,
+/// and as the system words it for the rest: describe(code).
 pub fn (e: Error) message() -> string {
     return match e {
         NotFound    => "not found"
@@ -25,11 +40,14 @@ pub fn (e: Error) message() -> string {
 /// A source of bytes. read returns up to max bytes, and an empty
 /// string at the end.
 pub interface Reader {
+    /// Up to max bytes, waiting until at least one is there; an empty
+    /// string only at the end of the input.
     fn read(inout, max: size) -> Result[string, Error]
 }
 
 /// A sink of bytes. write writes all of data or fails.
 pub interface Writer {
+    /// Writes all of data, or fails having written an unknown part of it.
     fn write(inout, data: string) -> Result[(), Error]
 }
 
@@ -147,10 +165,15 @@ pub struct BufWriter[W: Writer] {
     closing: bool
 }
 
+/// Wraps a Writer, which it owns from then on, behind a buffer of
+/// 65536 bytes.
 pub fn buffered_writer[W: Writer](w: own W) -> BufWriter[W] {
     return BufWriter[W]{ dst: w, chunks: List[string](), held: 0, cap: 65536, closing: false }
 }
 
+/// Adds data to the buffer, writing the buffer out when it is full. A
+/// piece of 65536 bytes or more goes straight through, after what was
+/// buffered before it.
 pub fn (b: inout BufWriter[W]) write(data: string) -> Result[(), Error] {
     if data.len() >= b.cap {
         b.flush()?
@@ -171,6 +194,8 @@ pub fn (b: inout BufWriter[W]) flush() -> Result[(), Error] {
     return b.dst.write(pending)
 }
 
+/// Runs when a BufWriter goes out of scope: flushes, discarding any
+/// error.
 pub fn (b: own BufWriter[W]) drop() {
     // The receiver moves into a variable that can flush; that variable
     // is dropped in turn, and returns here at once.

@@ -2,15 +2,23 @@
 // when it is cancelled, when its deadline passes, or when its parent
 // is done; a task selects on done() to find out. A Context copies and
 // crosses tasks: every copy is the same context.
+//
+//   let ctx = context.with_timeout(context.background(), time.seconds(5))
+//   select { case <-ctx.done(): return }
+//   ctx.cancel()
 import "sync"
 import "time"
 
 /// Why a context is done.
 pub enum Error {
+    /// cancel() was called on the context or on one of its ancestors.
     Cancelled
+    /// The deadline of the context, or of an ancestor, passed.
     DeadlineExceeded
 }
 
+/// The reason as text: "context cancelled" or "context deadline
+/// exceeded".
 pub fn (e: Error) message() -> string {
     return match e {
         Cancelled        => "context cancelled"
@@ -18,6 +26,8 @@ pub fn (e: Error) message() -> string {
     }
 }
 
+/// One node of the tree. A copy is the same context, not a child: make
+/// children with with_cancel, with_deadline and with_timeout.
 pub struct Context {
     done_ch: chan ()
     state: sync.AtomicInt

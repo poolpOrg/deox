@@ -1,5 +1,9 @@
 // Child processes: run one to completion with its output captured, or
 // spawn one and talk to it through its standard streams.
+//
+//   let out = process.run("git", args)?
+//   if out.status != 0 { eprint(out.stderr) }
+//   var child = process.start("cat", List[string]())?
 import "io"
 import "os"
 import "context"
@@ -9,7 +13,9 @@ import "time"
 pub struct Output {
     /// The exit status, or 128 plus the signal that ended it.
     pub status: int
+    /// Everything the command wrote to its standard output.
     pub stdout: string
+    /// Everything the command wrote to its standard error.
     pub stderr: string
 }
 
@@ -22,12 +28,19 @@ pub struct Child { }
 /// directory to run it in ("" for the current one), and KEY=VALUE
 /// entries added to the inherited environment, overriding its own.
 pub struct Command {
+    /// The program: a path when it holds a slash, else a name looked up on
+    /// PATH.
     pub cmd: string
+    /// The arguments after the program's name.
     pub args: List[string]
+    /// The directory to run in; "" for the current one.
     pub dir: string
+    /// KEY=VALUE entries added to the inherited environment.
     pub env: List[string]
 }
 
+/// A Command for cmd with args, in the current directory and
+/// environment; set dir and env on the result to change them.
 pub fn command(cmd: string, args: own List[string]) -> Command {
     return Command{ cmd: cmd.copy(), args: args, dir: "", env: List[string]() }
 }
@@ -55,6 +68,7 @@ pub fn start(cmd: string, args: List[string]) -> Result[Child, io.Error] {
     return command(cmd, args.copy()).start()
 }
 
+/// The child's process id.
 @builtin pub fn (c: Child) pid() -> int
 
 /// The child's standard input, as a File. Taking it moves the pipe out

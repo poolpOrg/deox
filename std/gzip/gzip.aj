@@ -5,6 +5,10 @@
 //
 // A file may hold several members one after another, as `cat a.gz
 // b.gz` makes; reading gives their contents joined.
+//
+//   let packed = gzip.compress(data, 6)
+//   let data = gzip.decompress(packed)?
+//   var r = gzip.reader(file)
 import "binary"
 import "flate"
 import "hash"
@@ -27,6 +31,7 @@ pub enum Error {
     Io(io.Error)
 }
 
+/// The error as one line starting with "gzip: ".
 pub fn (e: Error) message() -> string {
     return match e {
         Header(why)  => f"gzip: {why}"
@@ -437,6 +442,9 @@ pub fn (w: inout Writer[W]) close() -> Result[(), io.Error] {
     return w.emit(true, false)
 }
 
+/// Runs when a Writer goes out of scope: closes it if close() was not
+/// called, discarding any error. Call close() yourself to see whether
+/// the last bytes were written.
 pub fn (w: own Writer[W]) drop() {
     // The receiver moves into a variable that can close; that
     // variable is dropped in turn, and returns here at once.

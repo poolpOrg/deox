@@ -17,12 +17,18 @@ import "time"
 
 /// Why the arguments did not parse; Help when --help or -h was given.
 pub enum Error {
+    /// An argument looked like a flag and names none that was declared;
+    /// name is the argument as written.
     Unknown(name: string)
+    /// The last argument is a flag that takes a value, and none follows.
     Missing(name: string)
+    /// The value does not parse as the flag's type.
     Bad(name: string, value: string)
+    /// `--help` or `-h` was among the flags.
     Help
 }
 
+/// The error as one line for the user, without the program's name.
 pub fn (e: Error) message() -> string {
     return match e {
         Unknown(name)    => f"unknown flag {name}"
@@ -48,6 +54,8 @@ struct Spec {
     help: string
 }
 
+/// The flags a program declares and, after parse, their values and the
+/// positional arguments.
 pub struct Flags {
     program: string
     about: string
@@ -71,14 +79,18 @@ pub fn (f: inout Flags) bool(name: string, short: string, help: string) {
     f.declare(name, short, Kind.Bool, "false", help)
 }
 
+/// A flag holding a decimal integer; short may be "".
 pub fn (f: inout Flags) int(name: string, short: string, default_: int, help: string) {
     f.declare(name, short, Kind.Int, f"{default_}", help)
 }
 
+/// A flag holding a number as strings.parse_float reads it; short may
+/// be "".
 pub fn (f: inout Flags) float(name: string, short: string, default_: f64, help: string) {
     f.declare(name, short, Kind.Float, f"{default_}", help)
 }
 
+/// A flag holding any text; short may be "".
 pub fn (f: inout Flags) string(name: string, short: string, default_: string, help: string) {
     f.declare(name, short, Kind.Str, default_, help)
 }
@@ -198,22 +210,35 @@ fn (f: Flags) raw(name: string) -> string {
     return (f.values.get(name) or panic(f"flag {name} was not declared")).copy()
 }
 
+/// The value of the bool flag declared under the full name `name`:
+/// what the arguments gave, else false. Panics on a name that was not
+/// declared.
 pub fn (f: Flags) get_bool(name: string) -> bool {
     return f.raw(name) == "true"
 }
 
+/// The value of an int flag by its full name: what the arguments gave,
+/// else its default. Panics on a name that was not declared or whose
+/// value is not an integer.
 pub fn (f: Flags) get_int(name: string) -> int {
     return strings.parse_int(f.raw(name)) or panic(f"flag {name} holds no integer")
 }
 
+/// The value of a float flag by its full name, else its default.
+/// Panics on a name that was not declared or that holds no number.
 pub fn (f: Flags) get_float(name: string) -> f64 {
     return strings.parse_float(f.raw(name)) or panic(f"flag {name} holds no number")
 }
 
+/// The value of a flag by its full name as text, whatever its type:
+/// what the arguments gave, else its default. Panics on a name that was
+/// not declared.
 pub fn (f: Flags) get_string(name: string) -> string {
     return f.raw(name)
 }
 
+/// The value of a duration flag by its full name, else its default.
+/// Panics on a name that was not declared or that holds no duration.
 pub fn (f: Flags) get_duration(name: string) -> time.Duration {
     return time.parse_duration(f.raw(name)) or panic(f"flag {name} holds no duration")
 }

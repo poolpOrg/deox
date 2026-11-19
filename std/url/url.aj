@@ -1,14 +1,28 @@
 // URLs: parsing into parts, assembling, percent-encoding and query
 // strings, after RFC 3986.
+//
+//   let u = url.parse("https://example.com/a%20b?q=1")?
+//   u.host                         // "example.com"
+//   u.query_get("q")               // Some("1")
+//   url.query_escape("a b&c")      // "a+b%26c"
 import "strings"
 
+/// Why a string is not a URL, or not escaped text.
 pub enum Error {
+    /// The string to parse is empty.
     Empty
+    /// What stands before the first colon is not a scheme; scheme is the
+    /// text up to and including the offending character, "" when the colon
+    /// comes first.
     BadScheme(scheme: string)
+    /// The port is not a number from 0 to 65535, or an IPv6 host is not
+    /// closed by a bracket.
     BadPort(port: string)
+    /// A `%` at byte offset at is not followed by two hex digits.
     BadEscape(at: size)
 }
 
+/// The error as one line starting with "url: ".
 pub fn (e: Error) message() -> string {
     return match e {
         Empty             => "url: empty"
@@ -22,12 +36,22 @@ pub fn (e: Error) message() -> string {
 /// are kept as written, since their escapes mean something to whoever
 /// reads them. port is 0 when the URL names none.
 pub struct Url {
+    /// The scheme in lower case, without the colon; "" for a relative
+    /// reference.
     pub scheme: string
+    /// What stands before the `@`, decoded: "name" or "name:password".
     pub user: string
+    /// The host in lower case; an IPv6 address keeps its brackets and its
+    /// case.
     pub host: string
+    /// The port, or 0 when the URL names none: effective_port() fills in
+    /// the scheme's.
     pub port: int
+    /// The path, decoded, with its leading slash when it has one.
     pub path: string
+    /// What follows the `?`, without it, still escaped.
     pub query: string
+    /// What follows the `#`, without it, still escaped.
     pub fragment: string
 }
 

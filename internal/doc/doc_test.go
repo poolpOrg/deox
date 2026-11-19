@@ -220,6 +220,9 @@ func TestDocAttachment(t *testing.T) {
 	if undoc != "plain detached" {
 		t.Errorf("Undocumented() = %q", undoc)
 	}
+	if missing := strings.Join(p.Missing(), " "); missing != undoc {
+		t.Errorf("Missing() = %q", missing)
+	}
 }
 
 // write puts files into a new directory named name and returns it.
@@ -235,6 +238,61 @@ func write(t *testing.T, name string, files map[string]string) string {
 		}
 	}
 	return dir
+}
+
+// TestMissing checks what counts as undocumented: every kind of exported
+// name, members under their type, and nothing that is private or that
+// has its comment.
+func TestMissing(t *testing.T) {
+	dir := write(t, "gaps", map[string]string{"gaps.aj": `// Gaps.
+
+pub let limit = 3
+/// Documented.
+pub let other = 4
+let hidden = 5
+
+pub struct Point {
+    pub x: int
+    /// Documented.
+    pub y: int
+    z: int
+}
+
+/// Documented.
+pub enum Shade {
+    Dark
+    /// Documented.
+    Light
+}
+
+pub interface Named {
+    fn name() -> string
+    /// Documented.
+    fn title() -> string
+}
+
+struct Private {
+    pub open: int
+}
+
+pub type Id = int
+
+pub fn (p: Point) norm() -> int { return 0 }
+pub fn (p: Private) leak() -> int { return 0 }
+pub fn free() { }
+fn local() { }
+`})
+	p, err := Build(dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "limit Point Point.x Named Named.name Id free Point.norm"
+	if got := strings.Join(p.Missing(), " "); got != want {
+		t.Errorf("Missing() = %q, want %q", got, want)
+	}
+	if got := strings.Join(p.Variants(), " "); got != "Shade.Dark" {
+		t.Errorf("Variants() = %q", got)
+	}
 }
 
 func TestOverviewRule(t *testing.T) {
@@ -588,15 +646,24 @@ func reparse(t *testing.T, where string, d Decl, exact bool) {
 	}
 }
 
+// stdUndocumented is the allow-list of TestStd: exported std names, as
+// `package.name` or `package.Type.member`, that deliberately carry no doc
+// comment, each with the reason. Keep it short; the rule is that every
+// exported name is documented.
+var stdUndocumented = map[string]string{}
+
 // TestStd runs the generator over the standard library: every package
 // builds, every exported declaration the parser sees is in the model, in
 // the text and on its page under its own anchor, every signature printed
 // is source that parses back to itself, and the site is well-formed with
-// no dangling link. Run with -v for the count of exported functions
-// without a doc comment, per package.
+// no dangling link. It also fails when a package has no overview or an
+// exported function, method, type, value, public field or interface
+// method has no doc comment. Enum variants may go without one; run with
+// -v for those, per package.
 func TestStd(t *testing.T) {
 	var pkgs []*Package
 	total := 0
+	excused := map[string]bool{}
 	for _, name := range stdPackages(t) {
 		dir := filepath.Join(stdDir, name)
 		p, err := Build(dir, Options{ImportPath: name})
@@ -649,14 +716,34 @@ func TestStd(t *testing.T) {
 				reparse(t, name+"."+typ.Name+"."+m.Name, m.Decl, true)
 			}
 		}
-		undoc := p.Undocumented()
-		if len(undoc) > funcs {
-			t.Errorf("%s: %d undocumented functions out of %d exported", name, len(undoc), funcs)
+		// The library stays documented: an overview for every package
+		// and a doc comment on every exported name, except the names
+		// stdUndocumented excuses.
+		if p.Doc == "" {
+			t.Errorf("%s: no package overview: open %s/%s.aj with a `//` comment saying what the package is for (SYNTAX.md §2)", name, name, name)
 		}
-		total += len(undoc)
-		t.Logf("%-8s %3d of %3d exported functions and methods have no /// comment; overview: %v", name, len(undoc), funcs, p.Doc != "")
+		missing := 0
+		for _, m := range p.Missing() {
+			if _, ok := stdUndocumented[name+"."+m]; ok {
+				excused[name+"."+m] = true
+				continue
+			}
+			missing++
+			t.Errorf("%s.%s is exported and has no /// doc comment", name, m)
+		}
+		total += missing
+		variants := p.Variants()
+		t.Logf("%-8s %3d of %3d exported functions and methods documented; %d enum variants without a comment %v", name, funcs-len(p.Undocumented()), funcs, len(variants), variants)
 	}
-	t.Logf("total    %3d", total)
+	t.Logf("total    %3d undocumented", total)
+	for name, why := range stdUndocumented {
+		if why == "" {
+			t.Errorf("stdUndocumented[%q] gives no reason", name)
+		}
+		if !excused[name] {
+			t.Errorf("stdUndocumented lists %s, which is documented or gone: remove it", name)
+		}
+	}
 
 	files, err := Site(pkgs)
 	if err != nil {

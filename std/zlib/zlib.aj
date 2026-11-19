@@ -1,6 +1,9 @@
 // The zlib format (RFC 1950): two bytes of header, a DEFLATE stream,
 // and the Adler-32 of the original. It is what PNG, git objects and
 // HTTP's "deflate" carry.
+//
+//   let packed = zlib.compress(data, 6)
+//   let data = zlib.decompress(packed)?
 import "binary"
 import "flate"
 import "hash"
@@ -19,6 +22,7 @@ pub enum Error {
     Trailing
 }
 
+/// The error as one line starting with "zlib: ".
 pub fn (e: Error) message() -> string {
     return match e {
         Header(why)  => f"zlib: {why}"

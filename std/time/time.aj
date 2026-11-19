@@ -1,14 +1,26 @@
-// Clocks, durations, sleeping, and timers that deliver on channels.
+// Clocks, durations, sleeping, timers that deliver on channels, and
+// calendar dates with their RFC 3339 text.
+//
+//   let start = time.now()
+//   time.sleep(time.milliseconds(250))
+//   print(f"took {time.since(start)}")
+//   print(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z
 
 /// A span of time in nanoseconds. A distinct type, so a count of
 /// milliseconds cannot be passed where a Duration is wanted.
 pub type Duration = int
 
+/// One nanosecond, the unit a Duration counts.
 pub let nanosecond: Duration = Duration(1)
+/// One microsecond: 1000 nanoseconds.
 pub let microsecond: Duration = Duration(1000)
+/// One millisecond: a million nanoseconds.
 pub let millisecond: Duration = Duration(1000000)
+/// One second: 10^9 nanoseconds.
 pub let second: Duration = Duration(1000000000)
+/// One minute.
 pub let minute: Duration = Duration(60000000000)
+/// One hour.
 pub let hour: Duration = Duration(3600000000000)
 
 /// Monotonic nanoseconds since an arbitrary start; subtract two readings.
@@ -32,18 +44,28 @@ pub fn sleep(d: Duration) {
     sleep_ns(int(d))
 }
 
+/// A count of nanoseconds as whole milliseconds, rounded toward zero:
+/// for the difference of two readings of now().
 pub fn millis(ns: int) -> int { return ns / 1000000 }
 
-/// Durations of n units.
+/// A Duration of n hours; traps when it overflows 64 bits.
 pub fn hours(n: int) -> Duration { return Duration(n * 3600000000000) }
+/// A Duration of n minutes.
 pub fn minutes(n: int) -> Duration { return Duration(n * 60000000000) }
+/// A Duration of n seconds.
 pub fn seconds(n: int) -> Duration { return Duration(n * 1000000000) }
+/// A Duration of n milliseconds.
 pub fn milliseconds(n: int) -> Duration { return Duration(n * 1000000) }
+/// A Duration of n microseconds.
 pub fn microseconds(n: int) -> Duration { return Duration(n * 1000) }
+/// A Duration of n nanoseconds.
 pub fn nanoseconds(n: int) -> Duration { return Duration(n) }
 
+/// The duration as a count of nanoseconds.
 pub fn (d: Duration) nanos() -> int { return int(d) }
+/// The duration in minutes, with its fraction: 1.5 for 90 seconds.
 pub fn (d: Duration) minutes() -> f64 { return f64(d) / 60000000000.0 }
+/// The duration in hours, with its fraction.
 pub fn (d: Duration) hours() -> f64 { return f64(d) / 3600000000000.0 }
 
 /// A duration written as a signed sequence of numbers with units,
@@ -89,10 +111,12 @@ pub fn parse_duration(s: string) -> Option[Duration] {
     return Some(Duration(int(total) * sign))
 }
 
+/// The duration in whole milliseconds, rounded toward zero.
 pub fn (d: Duration) millis() -> int {
     return int(d) / 1000000
 }
 
+/// The duration in seconds, with its fraction: 1.5 for 1500ms.
 pub fn (d: Duration) seconds() -> f64 {
     return f64(d) / 1000000000.0
 }
@@ -135,6 +159,7 @@ pub fn after(d: Duration) -> chan () {
 /// A channel that receives every d until stop() is called. A tick the
 /// receiver has not collected yet is skipped rather than queued.
 pub struct Ticker {
+    /// Receives a unit at each tick.
     pub c: chan ()
     stop_ch: chan ()
 }
@@ -153,6 +178,9 @@ fn run_ticker(d: Duration, out: own chan (), stop_ch: own chan ()) {
     }
 }
 
+/// A Ticker whose channel receives every d, the first time after d.
+/// The task behind it runs until stop() is called, even when the
+/// Ticker is dropped.
 pub fn tick(d: Duration) -> Ticker {
     let c = chan ()(1)
     let stop_ch = chan ()(1)
@@ -172,23 +200,35 @@ pub fn (t: Ticker) stop() {
 /// given by its offset east of UTC in seconds. Months and days count
 /// from 1, hours from 0; weekday() counts Sunday as 0.
 pub struct Date {
+    /// The year; 0 is 1 BC and negative years lie before it.
     pub year: int
+    /// The month, 1 to 12.
     pub month: int
+    /// The day of the month, from 1.
     pub day: int
+    /// The hour, 0 to 23.
     pub hour: int
+    /// The minute, 0 to 59.
     pub minute: int
+    /// The second, 0 to 59: there are no leap seconds.
     pub second: int
+    /// The fraction of the second, in nanoseconds.
     pub nanos: int
+    /// The zone the other fields are shown in, in seconds east of UTC:
+    /// 3600 for +01:00, 0 for UTC.
     pub offset: int
 }
 
 /// Seconds east of UTC in the local zone at the Unix time secs.
 @builtin fn local_offset(unix: int) -> int
 
+/// Whether year has a 29th of February in the Gregorian calendar.
 pub fn is_leap(year: int) -> bool {
     return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
+/// The number of days in a month, 1 to 12, of a year. A month outside
+/// that range is not checked and answers 31.
 pub fn days_in_month(year: int, month: int) -> int {
     if month == 2 { return if is_leap(year) { 29 } else { 28 } }
     if month == 4 || month == 6 || month == 9 || month == 11 { return 30 }
@@ -255,11 +295,13 @@ pub fn local(secs: int) -> Date {
     return at(secs, local_offset(secs))
 }
 
-/// The current date in UTC, and in the local zone.
+/// The current date and time in UTC, to the nanosecond.
 pub fn now_utc() -> Date {
     return from_unix_nanos(unix_nanos())
 }
 
+/// The current date and time in the system's local zone, with that
+/// zone's offset at this moment.
 pub fn now_local() -> Date {
     let ns = unix_nanos()
     let secs = floor_div(ns, 1000000000)
@@ -268,20 +310,25 @@ pub fn now_local() -> Date {
     return d
 }
 
-/// A date at midnight UTC, and a date and time in UTC.
+/// A date at midnight UTC. The fields are stored as given: nothing
+/// checks that the day exists, and unix() counts an impossible one
+/// onward, so the 31st of February is the 3rd of March.
 pub fn date(year: int, month: int, day: int) -> Date {
     return Date{ year: year, month: month, day: day, hour: 0, minute: 0, second: 0, nanos: 0, offset: 0 }
 }
 
+/// A date and time in UTC, the fields stored as given, unchecked.
 pub fn datetime(year: int, month: int, day: int, hour: int, minute: int, second: int) -> Date {
     return Date{ year: year, month: month, day: day, hour: hour, minute: minute, second: second, nanos: 0, offset: 0 }
 }
 
-/// The Unix time of the date, in seconds and in nanoseconds.
+/// The Unix time of the date in seconds, the offset taken into
+/// account and the fraction of a second left out.
 pub fn (d: Date) unix() -> int {
     return days_from_civil(d.year, d.month, d.day) * 86400 + d.hour * 3600 + d.minute * 60 + d.second - d.offset
 }
 
+/// The Unix time of the date in nanoseconds.
 pub fn (d: Date) unix_nanos() -> int {
     return d.unix() * 1000000000 + d.nanos
 }
@@ -293,15 +340,17 @@ pub fn (d: Date) in_offset(offset: int) -> Date {
     return out
 }
 
+/// The same instant shown in UTC.
 pub fn (d: Date) utc() -> Date {
     return d.in_offset(0)
 }
 
-/// The day of the week, Sunday being 0, and the day of the year from 1.
+/// The day of the week, Sunday being 0 and Saturday 6.
 pub fn (d: Date) weekday() -> int {
     return floor_mod(days_from_civil(d.year, d.month, d.day) + 4, 7)
 }
 
+/// The day of the year, the 1st of January being 1.
 pub fn (d: Date) yearday() -> int {
     return days_from_civil(d.year, d.month, d.day) - days_from_civil(d.year, 1, 1) + 1
 }

@@ -1,3 +1,11 @@
+// The operating system: files and directories, the arguments and the
+// environment, the standard streams, signals, and ending the process.
+// Paths are the system's own; a relative one starts at cwd().
+//
+//   let text = os.read_file("notes.txt")?
+//   os.write_file("copy.txt", text)?
+//   for arg in os.args() { ... }
+
 import "io"
 import "strings"
 
@@ -5,32 +13,51 @@ import "strings"
 @builtin @shareable
 pub struct File { }
 
+/// The command line: the program's name as it was run, then its
+/// arguments.
 @builtin pub fn args() -> List[string]
+/// Opens an existing file for reading only; a write to it fails.
 @builtin pub fn open(path: string) -> Result[File, io.Error]
+/// Everything from the file's position to its end, which may be "".
 @builtin pub fn (f: File) read_all() -> Result[string, io.Error]
-/// Reads up to max bytes; an empty string means end of file.
+/// Up to max bytes from the file's position; an empty string means end
+/// of file. A max of 0 is taken as 1.
 @builtin pub fn (f: File) read(max: size) -> Result[string, io.Error]
+/// Closes the file now instead of when it is dropped.
 @builtin pub fn (f: own File) close()
 
 /// Creates or truncates a file for writing.
 @builtin pub fn create(path: string) -> Result[File, io.Error]
+/// Writes all of data at the file's position, straight to the system:
+/// File keeps no buffer, so many small writes are many system calls
+/// (io.buffered_writer gathers them).
 @builtin pub fn (f: File) write(data: string) -> Result[(), io.Error]
 /// From now on a read or write that would wait fails with
 /// io.Error.Cancelled once stop receives or closes.
 @builtin pub fn (f: inout File) set_stop(stop: chan ())
 /// Opens a file for appending, creating it if needed.
 @builtin pub fn append(path: string) -> Result[File, io.Error]
-/// The standard streams, each as a File of its own. Reading standard
-/// input parks the task when it is a pipe or a socket; a terminal
-/// blocks the worker thread instead.
+/// Standard input, as a File of its own each call: closing or dropping
+/// it leaves the process's input open. Reading parks the task when
+/// input is a pipe or a socket; a terminal blocks the worker thread
+/// instead.
 @builtin pub fn stdin() -> File
+/// Standard output, as a File of its own each call: closing or
+/// dropping it leaves the process's output open. Writes are not
+/// buffered.
 @builtin pub fn stdout() -> File
+/// Standard error, as a File of its own each call; writes are not
+/// buffered.
 @builtin pub fn stderr() -> File
 /// The whole file as a string.
 @builtin pub fn read_file(path: string) -> Result[string, io.Error]
 /// Writes data as the whole file.
 @builtin pub fn write_file(path: string, data: string) -> Result[(), io.Error]
+/// Removes a file, or a symbolic link without touching what it points
+/// at. A directory is an error: rmdir or remove_all.
 @builtin pub fn remove(path: string) -> Result[(), io.Error]
+/// The value of an environment variable; None when it is not set,
+/// Some("") when it is set and empty.
 @builtin pub fn env(name: string) -> Option[string]
 /// Ends the process now; destructors of live frames do not run.
 @builtin pub fn exit(code: int) -> never
@@ -39,10 +66,15 @@ pub struct File { }
 
 /// The signals a program can subscribe to or send.
 pub enum Signal {
+    /// SIGINT, what Ctrl-C sends.
     Interrupt
+    /// SIGTERM, the polite request to end.
     Terminate
+    /// SIGHUP: the terminal went away; by convention, reload.
     Hangup
+    /// SIGUSR1, for the program's own use.
     User1
+    /// SIGUSR2, for the program's own use.
     User2
 }
 
@@ -55,8 +87,12 @@ pub enum Signal {
 
 /// What stat reports about a path.
 pub struct FileInfo {
+    /// The length in bytes.
     pub size: size
+    /// Whether it is a directory.
     pub is_dir: bool
+    /// Whether it is a regular file: false for a directory, a device, a
+    /// pipe or a socket.
     pub is_file: bool
     /// Last modification, in nanoseconds since the Unix epoch.
     pub modified: int
@@ -64,6 +100,8 @@ pub struct FileInfo {
     pub mode: int
 }
 
+/// What is at path, following symbolic links: a link is reported as
+/// what it points at, and a link to nothing as NotFound.
 @builtin pub fn stat(path: string) -> Result[FileInfo, io.Error]
 
 /// Whether anything exists at path.
@@ -82,8 +120,13 @@ pub fn exists(path: string) -> bool {
 @builtin pub fn chmod(path: string, mode: int) -> Result[(), io.Error]
 /// Removes an empty directory.
 @builtin pub fn rmdir(path: string) -> Result[(), io.Error]
+/// Moves src to dst, replacing a file already at dst, as rename(2).
+/// Both must be on one file system.
 @builtin pub fn rename(src: string, dst: string) -> Result[(), io.Error]
+/// The current directory, absolute; "" if the system cannot tell.
 @builtin pub fn cwd() -> string
+/// Makes path the current directory of the whole process, every task
+/// included.
 @builtin pub fn chdir(path: string) -> Result[(), io.Error]
 
 /// Creates a directory and every missing parent.
@@ -115,6 +158,8 @@ pub fn temp_dir() -> string {
     return env("TMPDIR") or "/tmp"
 }
 
+/// Whether path is a directory, or a symbolic link to one; false when
+/// nothing is there.
 pub fn is_dir(path: string) -> bool {
     return match stat(path) {
         Ok(info) => info.is_dir
@@ -122,6 +167,8 @@ pub fn is_dir(path: string) -> bool {
     }
 }
 
+/// Whether path is a regular file, or a symbolic link to one; false
+/// when nothing is there.
 pub fn is_file(path: string) -> bool {
     return match stat(path) {
         Ok(info) => info.is_file

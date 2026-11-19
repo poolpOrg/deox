@@ -7,12 +7,18 @@
 // Syntax: literals, . [abc] [a-z] [^...] * + ? | (...) ^ $ and the
 // escapes \d \w \s \D \W \S plus \ before any other character. Matching
 // is over bytes; a UTF-8 sequence in the pattern matches itself.
+//
+//   let re = regex.compile(r"(\w+)@(\w+)\.com")?
+//   re.is_match(line)
+//   if let Some(m) = re.find(line) { print(m.text(line)) }
 
 /// A pattern that did not parse.
 pub enum Error {
+    /// What is wrong with the pattern and the byte offset in it.
     Syntax(at: size, msg: string)
 }
 
+/// The error as one line: "regex: MSG at offset AT".
 pub fn (e: Error) message() -> string {
     return match e {
         Syntax(at, msg) => f"regex: {msg} at offset {at}"
@@ -306,11 +312,15 @@ fn (prog: inout Program) compile_ref(n: ref Node) {
     }
 }
 
+/// A compiled pattern. It is not changed by matching, so one Regex
+/// serves any number of texts.
 pub struct Regex {
     prog: Program
     groups: int
 }
 
+/// Compiles a pattern, or says where it is malformed. Compile once and
+/// keep the Regex: matching does not compile again.
 pub fn compile(pat: string) -> Result[Regex, Error] {
     let (node, groups) = parse(pat)?
     var prog = Program{ insts: List[Inst](), slots: 2 * (groups + 1) }

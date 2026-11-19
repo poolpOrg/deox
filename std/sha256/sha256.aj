@@ -1,10 +1,16 @@
 // SHA-256 (FIPS 180-4): a one-shot sum and a streaming Hasher that is
 // also an io.Writer, so a Reader can be copied into it.
+//
+//   sha256.hex_sum("abc")
+//   var h = sha256.new()
+//   h.update(chunk)
+//   let digest = h.sum()
 import "hex"
 import "io"
 
-/// The digest size in bytes, and the block size HMAC needs.
+/// The size of a digest in bytes.
 pub let digest_size: size = 32
+/// The size in bytes of the blocks the hash works on, which HMAC needs.
 pub let block_size: size = 64
 
 /// A hash in progress.

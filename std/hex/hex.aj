@@ -1,4 +1,7 @@
 // Hexadecimal text for bytes.
+//
+//   hex.encode("hi")       // "6869"
+//   hex.decode("6869")     // Some("hi")
 
 let digits = "0123456789abcdef"
 

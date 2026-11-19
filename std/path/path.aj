@@ -1,7 +1,12 @@
 // Slash-separated paths, as strings; nothing here touches the file
 // system.
+//
+//   path.join(dir, "notes.txt")
+//   path.base("/var/log/app.log")      // "app.log"
+//   path.clean("a/./b/../c")           // "a/c"
 import "strings"
 
+/// Whether p starts with a slash.
 pub fn is_abs(p: string) -> bool {
     return strings.starts_with(p, "/")
 }

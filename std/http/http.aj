@@ -2,20 +2,35 @@
 // Content-Length, chunked and close-delimited bodies, and a server
 // that keeps connections alive and hands each request to a Handler.
 // Bodies are strings held whole; there is no TLS.
+//
+//   let resp = http.get("http://example.com/")?
+//   if resp.ok() { print(resp.body) }
+//   http.listen_and_serve_fn("127.0.0.1:8080", hello)?
 import "context"
 import "io"
 import "net"
 import "strings"
 import "url"
 
+/// Why an exchange failed. A response with an error status, 404 or
+/// 500, is not one of these: it is an Ok response whose ok() is false.
 pub enum Error {
+    /// The connection failed: the host was not found or refused, the peer
+    /// went away, or a stop channel ended the wait (is_cancelled).
     Io(err: io.Error)
+    /// The target, or the Location of a redirect, is not a URL.
     Url(err: url.Error)
+    /// The peer sent something that is not HTTP, or the request names no
+    /// host; what says which part.
     Malformed(what: string)
+    /// A scheme other than http, https included, or a transfer encoding
+    /// other than chunked.
     Unsupported(what: string)
+    /// The redirects went on past the client's max_redirects.
     TooManyRedirects
 }
 
+/// The error as one line starting with "http: ".
 pub fn (e: Error) message() -> string {
     return match e {
         Io(err)           => f"http: {err.message()}"
@@ -36,6 +51,7 @@ pub struct Headers {
     values: List[string]
 }
 
+/// An empty set of header fields.
 pub fn headers() -> Headers {
     return Headers{ names: List[string](), values: List[string]() }
 }
@@ -65,6 +81,7 @@ pub fn (h: Headers) get_all(name: string) -> List[string] {
     return out
 }
 
+/// Whether a field is present under name, whatever its case.
 pub fn (h: Headers) contains(name: string) -> bool {
     for i in 0..h.names.len() {
         if same(h.names.get(i) or "", name) { return true }
@@ -84,6 +101,7 @@ pub fn (h: inout Headers) set(name: string, value: string) {
     h.add(name, value)
 }
 
+/// Removes every field under name; nothing happens when there is none.
 pub fn (h: inout Headers) remove(name: string) {
     var i: size = 0
     while i < h.names.len() {
@@ -96,6 +114,7 @@ pub fn (h: inout Headers) remove(name: string) {
     }
 }
 
+/// The number of fields, a name that repeats counting each time.
 pub fn (h: Headers) len() -> size {
     return h.names.len()
 }
@@ -123,10 +142,17 @@ fn (h: Headers) write_to(sb: inout strbuf) {
 /// alone on the server side, unless the client sent an absolute one),
 /// the protocol the peer spoke, headers and the body.
 pub struct Request {
+    /// The method in capitals: "GET", "POST".
     pub method: string
+    /// The target. A client needs it absolute; a server sees the path and
+    /// query only, unless the client sent an absolute one.
     pub url: url.Url
+    /// The protocol version on the request line: "HTTP/1.1".
     pub proto: string
+    /// The header fields. Sending adds Host, and Content-Length when there
+    /// is a body.
     pub headers: Headers
+    /// The body, whole and decoded from chunks; "" for none.
     pub body: string
 }
 
@@ -149,9 +175,13 @@ pub fn (r: Request) query(key: string) -> Option[string] {
 
 /// A response: the status, its reason phrase, headers and the body.
 pub struct Response {
+    /// The status code: 200, 404.
     pub status: int
+    /// The phrase that goes with the status: "OK", "Not Found".
     pub reason: string
+    /// The header fields.
     pub headers: Headers
+    /// The body, whole and decoded from chunks; "" for none.
     pub body: string
 }
 
@@ -404,10 +434,15 @@ pub fn write_response[W: io.Writer](w: inout W, resp: Response, head: bool) -> R
 
 /// A client: how many redirects it follows and what it calls itself.
 pub struct Client {
+    /// How many redirects one request may follow; one more fails with
+    /// TooManyRedirects, so 0 refuses them all.
     pub max_redirects: int
+    /// The User-Agent sent when the request sets none; "" sends none.
     pub user_agent: string
 }
 
+/// A client that follows up to 10 redirects and calls itself
+/// "aljuna-http/0.1".
 pub fn client() -> Client {
     return Client{ max_redirects: 10, user_agent: "aljuna-http/0.1" }
 }
@@ -470,6 +505,9 @@ pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Result[Res
     }
 }
 
+/// Sends a GET for an absolute http:// URL and follows redirects.
+/// Every call opens a connection and closes it after the response.
+/// There is no timeout: for one, get_ctx.
 pub fn (c: Client) get(target: string) -> Result[Response, Error] {
     return c.send(request("GET", target, "")?)
 }
@@ -486,10 +524,14 @@ pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: 
     return c.send_ctx(ctx, req)
 }
 
+/// Sends a HEAD and follows redirects: the status and headers a GET
+/// would answer with, and an empty body.
 pub fn (c: Client) head(target: string) -> Result[Response, Error] {
     return c.send(request("HEAD", target, "")?)
 }
 
+/// Sends a POST of body under the given Content-Type and follows
+/// redirects; a 301, 302 or 303 turns it into a GET without the body.
 pub fn (c: Client) post(target: string, content_type: string, body: string) -> Result[Response, Error] {
     var req = request("POST", target, body)?
     req.headers.set("Content-Type", content_type)
@@ -516,6 +558,9 @@ pub fn get_ctx(ctx: context.Context, target: string) -> Result[Response, Error] 
 
 /// What a server calls with each request.
 pub interface Handler {
+    /// The response to one request. The server calls it from a task per
+    /// connection, on its own copy of the handler, so several calls may
+    /// run at once.
     fn handle(req: Request) -> Response
 }
 
@@ -587,6 +632,7 @@ pub struct FnHandler[F: fn(Request) -> Response + shareable + copyable] {
     f: F
 }
 
+/// Calls the function with the request.
 pub fn (h: FnHandler[F]) handle(req: Request) -> Response {
     return (h.f)(req)
 }

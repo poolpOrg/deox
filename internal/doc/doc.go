@@ -100,6 +100,16 @@ type Type struct {
 	Decl     Decl // in full: fields, variants or methods, each under its doc comment
 	Doc      string
 	Methods  []*Func
+	// Members are the fields, variants or interface methods Decl shows,
+	// in source order.
+	Members []*Member
+}
+
+// Member is a struct field, an enum variant or an interface method.
+type Member struct {
+	Name string
+	Kind string // "field", "variant", "method"
+	Doc  string
 }
 
 // Build documents the package at path: a directory, read as the compiler
@@ -432,6 +442,7 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 	p.out = append(p.out, head...)
 	hidden := 0
 	shown := 0
+	var members []*Member
 	for _, f := range d.Fields {
 		if !f.Pub && !b.opts.All {
 			hidden++
@@ -441,7 +452,11 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 			p.text(" {\n")
 		}
 		shown++
-		p.docLines(s.docAbove(f.At.Line))
+		doc := s.docAbove(f.At.Line)
+		if f.Pub {
+			members = append(members, &Member{Name: f.Name, Kind: "field", Doc: doc})
+		}
+		p.docLines(doc)
 		p.text("    " + pub(f.Pub) + f.Name + ": ")
 		p.typ(f.Type)
 		p.text("\n")
@@ -463,7 +478,7 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 		summary = append(summary, Piece{Text: " { }"})
 	}
 	b.addType(&Type{Name: d.Name, Kind: "struct", Exported: d.Pub, Summary: summary, Decl: p.out,
-		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))})
+		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs)), Members: members})
 }
 
 func (b *builder) enumType(s *source, d *ast.EnumDecl) {
@@ -474,12 +489,15 @@ func (b *builder) enumType(s *source, d *ast.EnumDecl) {
 	p = b.printer(s, d.Name, d.TypeParams)
 	p.attrs(d.Attrs)
 	p.out = append(p.out, head...)
+	var members []*Member
 	if len(d.Variants) == 0 {
 		p.text(" { }")
 	} else {
 		p.text(" {\n")
 		for _, v := range d.Variants {
-			p.docLines(s.docAbove(v.At.Line))
+			doc := s.docAbove(v.At.Line)
+			members = append(members, &Member{Name: v.Name, Kind: "variant", Doc: doc})
+			p.docLines(doc)
 			p.text("    " + v.Name)
 			if len(v.Fields) > 0 {
 				p.text("(")
@@ -505,7 +523,7 @@ func (b *builder) enumType(s *source, d *ast.EnumDecl) {
 		summary = append(summary, Piece{Text: " { }"})
 	}
 	b.addType(&Type{Name: d.Name, Kind: "enum", Exported: d.Pub, Summary: summary, Decl: p.out,
-		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))})
+		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs)), Members: members})
 }
 
 func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
@@ -521,6 +539,7 @@ func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
 	}
 	p.attrs(d.Attrs)
 	p.out = append(p.out, head...)
+	var members []*Member
 	if len(d.AssocTypes)+len(d.Methods) == 0 {
 		p.text(" { }")
 	} else {
@@ -529,7 +548,9 @@ func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
 			p.text("    type " + a + "\n")
 		}
 		for _, m := range d.Methods {
-			p.docLines(s.docAbove(m.At.Line))
+			doc := s.docAbove(m.At.Line)
+			members = append(members, &Member{Name: m.Name, Kind: "method", Doc: doc})
+			p.docLines(doc)
 			p.text("    ")
 			saved := p.tparams
 			p.tparams = map[string]bool{}
@@ -553,7 +574,7 @@ func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
 		summary = append(summary, Piece{Text: " { }"})
 	}
 	b.addType(&Type{Name: d.Name, Kind: "interface", Exported: d.Pub, Summary: summary, Decl: p.out,
-		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs))})
+		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs)), Members: members})
 }
 
 // attachMethods files each method under its receiver type. A method of a
@@ -664,6 +685,52 @@ func (p *Package) Undocumented() []string {
 		}
 		for _, m := range t.Methods {
 			if m.Exported && m.Doc == "" {
+				names = append(names, t.Name+"."+m.Name)
+			}
+		}
+	}
+	return names
+}
+
+// Missing returns every exported name that has no doc comment: values,
+// functions, declared types, methods, public struct fields and interface
+// methods, members as `Type.member`. Enum variants are left out, since a
+// variant's name often says all there is to say; Variants lists those.
+func (p *Package) Missing() []string {
+	var names []string
+	for _, vs := range [][]*Value{p.Consts, p.Vars} {
+		for _, v := range vs {
+			if v.Exported && v.Doc == "" {
+				names = append(names, v.Name)
+			}
+		}
+	}
+	for _, t := range p.Types {
+		if !t.Exported {
+			continue
+		}
+		if t.Kind != "" && t.Doc == "" {
+			names = append(names, t.Name)
+		}
+		for _, m := range t.Members {
+			if m.Kind != "variant" && m.Doc == "" {
+				names = append(names, t.Name+"."+m.Name)
+			}
+		}
+	}
+	return append(names, p.Undocumented()...)
+}
+
+// Variants returns the variants of exported enums that have no doc
+// comment, as `Enum.Variant`.
+func (p *Package) Variants() []string {
+	var names []string
+	for _, t := range p.Types {
+		if !t.Exported {
+			continue
+		}
+		for _, m := range t.Members {
+			if m.Kind == "variant" && m.Doc == "" {
 				names = append(names, t.Name+"."+m.Name)
 			}
 		}

@@ -1,3 +1,11 @@
+// Strings as bytes and as UTF-8 text: searching, splitting and
+// joining, trimming, case, parsing numbers, and runes. Offsets and
+// lengths count bytes unless a function says runes.
+//
+//   strings.split(line, ",")
+//   strings.trim_space(s)
+//   strings.parse_int("42")        // Some(42)
+
 import "unicode"
 
 /// Lazily iterates the whitespace-separated fields of a string. Each field
@@ -5,16 +13,23 @@ import "unicode"
 @builtin @shareable @copyable
 pub struct Fields { }
 
+/// An iterator over the pieces of s between runs of ASCII white space,
+/// without empty pieces: none at all for an empty or all-blank s.
 @builtin pub fn fields(s: string) -> Fields
+/// The next field, sharing the buffer of the string iterated, or None
+/// after the last.
 @builtin pub fn (it: inout Fields) next() -> Option[string]
 
 /// The byte offset of the first occurrence of sub in s.
 @builtin pub fn index(s: string, sub: string) -> Option[size]
+/// Whether sub occurs in s; an empty sub occurs in every string.
 @builtin pub fn contains(s: string, sub: string) -> bool
 /// The position of the last occurrence of sub in s.
 @builtin pub fn last_index(s: string, sub: string) -> Option[size]
+/// Whether s begins with the bytes of prefix; true for an empty prefix.
 @builtin pub fn starts_with(s: string, prefix: string) -> bool
 
+/// Whether s ends with the bytes of suffix; true for an empty suffix.
 @builtin pub fn ends_with(s: string, suffix: string) -> bool
 /// The pieces of s between occurrences of sep; an empty sep splits bytes.
 @builtin pub fn split(s: string, sep: string) -> List[string]
@@ -40,9 +55,11 @@ pub struct Fields { }
 /// whole string must be the number.
 @builtin pub fn parse_float(s: string) -> Option[f64]
 
-/// The bytes of a string as bytes, and back: the same representation,
-/// so neither copies the data (SPEC §5.2).
+/// The bytes of s as bytes: the same representation, so the result
+/// shares the buffer of s and nothing is copied (SPEC §5.2).
 @builtin pub fn to_bytes(s: string) -> bytes
+/// The bytes of b as a string, sharing its buffer. Nothing checks that
+/// they are UTF-8.
 @builtin pub fn from_bytes(b: bytes) -> string
 
 // ---------------------------------------------------------------------
@@ -60,10 +77,13 @@ pub struct Runes {
     pos: size
 }
 
+/// An iterator over the runes of s, as decode_rune reads them: each
+/// invalid byte comes out as U+FFFD.
 pub fn runes(s: string) -> Runes {
     return Runes{ s: s.copy(), pos: 0 }
 }
 
+/// The next rune, or None at the end of the string.
 pub fn (it: inout Runes) next() -> Option[rune] {
     if it.pos >= it.s.len() { return None }
     let (r, n) = decode_rune(it.s, it.pos)
@@ -201,12 +221,16 @@ pub fn trim(s: string, cutset: string) -> string {
     return s[lo..hi].copy()
 }
 
+/// s without leading bytes from cutset. cutset is a set of bytes, not
+/// a prefix: for that, trim_prefix.
 pub fn trim_left(s: string, cutset: string) -> string {
     var lo: size = 0
     while lo < s.len() && has_byte(cutset, s[lo]) { lo += 1 }
     return s[lo..].copy()
 }
 
+/// s without trailing bytes from cutset. cutset is a set of bytes, not
+/// a suffix: for that, trim_suffix.
 pub fn trim_right(s: string, cutset: string) -> string {
     var hi = s.len()
     while hi > 0 && has_byte(cutset, s[hi - 1]) { hi -= 1 }

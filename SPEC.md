@@ -1220,6 +1220,9 @@ signatures and C-layout types at the boundary.
   the whole standard library, and a standard package is named by its
   import path alone. It reads the parser's tree and checks nothing, so
   it documents the files the platform selects (§8.5), without the tests.
+  The standard library is documented throughout, and its tests keep it
+  so: a package without an overview, or an exported name without its
+  comment, fails `go test ./internal/doc`.
 - **Language server** (`internal/lsp`, `aljuna lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain

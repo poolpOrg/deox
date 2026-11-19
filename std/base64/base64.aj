@@ -1,7 +1,12 @@
 // Base64 text for bytes, the standard alphabet with padding (RFC 4648).
+//
+//   base64.encode("hi")        // "aGk="
+//   base64.decode("aGk=")      // Some("hi")
 
 let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
+/// The base64 text of the bytes of s, padded with `=` to a multiple of
+/// four characters, without line breaks. An empty s gives "".
 pub fn encode(s: string) -> string {
     var sb = strbuf()
     var i: size = 0

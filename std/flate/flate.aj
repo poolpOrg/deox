@@ -8,6 +8,9 @@
 // Nothing here trusts its input: every malformed stream is an Error
 // value, and an output limit keeps a small input from expanding
 // without bound.
+//
+//   let packed = flate.deflate(data, 6)
+//   let data = flate.inflate(packed)?
 
 /// The most output inflate, gzip.decompress and zlib.decompress
 /// produce before giving up with TooLarge: 1 GiB. The _max forms take
@@ -27,6 +30,8 @@ pub enum Error {
     TooLarge(limit: size)
 }
 
+/// The error as one line; for Corrupt it says what is wrong with the
+/// stream, for TooLarge it names the limit.
 pub fn (e: Error) message() -> string {
     return match e {
         Corrupt(why)    => f"corrupt deflate stream: {why}"

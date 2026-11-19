@@ -1,18 +1,26 @@
 // SHA-1 (FIPS 180-4), for the protocols that still need it: a one-shot
 // sum and a streaming Hasher that is also an io.Writer. Not for new
 // designs; sha256 is.
+//
+//   sha1.hex_sum("abc")
+//   var h = sha1.new()
+//   h.update(chunk)
 import "hex"
 import "io"
 
+/// The size of a digest in bytes.
 pub let digest_size: size = 20
+/// The size in bytes of the blocks the hash works on, which HMAC needs.
 pub let block_size: size = 64
 
+/// A hash in progress.
 pub struct Hasher {
     h: [5]u32
     pending: string
     total: u64
 }
 
+/// A fresh hasher, with nothing fed to it.
 pub fn new() -> Hasher {
     return Hasher{ h: [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0], pending: "", total: 0 }
 }
@@ -120,6 +128,7 @@ pub fn (h: Hasher) sum() -> string {
     return out.into_string()
 }
 
+/// sum in lowercase hex: 40 characters.
 pub fn (h: Hasher) hex_sum() -> string {
     return hex.encode(h.sum())
 }

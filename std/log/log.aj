@@ -1,13 +1,24 @@
 // Logging: lines with a level, a time and a prefix, to stderr through
 // the package's functions or to any io.Writer through a Logger.
+//
+//   log.info("listening on :8080")
+//   log.set_level(log.Level.Debug)
+//   var l = log.new(file, "worker")
+//   l.warn("retrying")
 import "io"
 import "os"
 import "time"
 
+/// How much a line matters, least first. A logger drops the lines below
+/// the level it is set to.
 pub enum Level {
+    /// Detail for whoever is debugging; dropped unless asked for.
     Debug
+    /// What the program is doing, in normal running.
     Info
+    /// Something is off, and the program carries on.
     Warn
+    /// Something failed.
     Error
 }
 
@@ -21,6 +32,8 @@ pub fn (l: Level) rank() -> int {
     }
 }
 
+/// The level in capitals, as a line shows it: "DEBUG", "INFO", "WARN",
+/// "ERROR".
 pub fn (l: Level) name() -> string {
     return match l {
         Debug => "DEBUG"
@@ -51,9 +64,13 @@ pub fn format(level: Level, prefix: string, msg: string, stamped: bool) -> strin
 
 /// A logger over a Writer: lines below its level are dropped.
 pub struct Logger[W: io.Writer] {
+    /// Where the lines go.
     pub dst: W
+    /// Printed after the level, followed by a colon; nothing when empty.
     pub prefix: string
+    /// The lowest level written.
     pub level: Level
+    /// Whether a line starts with the UTC time in RFC 3339.
     pub stamped: bool
 }
 
@@ -69,9 +86,13 @@ pub fn (l: inout Logger[W]) log(level: Level, msg: string) {
     discard l.dst.write(format(level, l.prefix, msg, l.stamped))
 }
 
+/// Logs msg at Debug.
 pub fn (l: inout Logger[W]) debug(msg: string) { l.log(Level.Debug, msg) }
+/// Logs msg at Info.
 pub fn (l: inout Logger[W]) info(msg: string) { l.log(Level.Info, msg) }
+/// Logs msg at Warn.
 pub fn (l: inout Logger[W]) warn(msg: string) { l.log(Level.Warn, msg) }
+/// Logs msg at Error.
 pub fn (l: inout Logger[W]) error(msg: string) { l.log(Level.Error, msg) }
 
 // The default logger: stderr, Info and above, stamped, no prefix.
@@ -94,7 +115,12 @@ pub fn log(level: Level, msg: string) {
     discard os.stderr().write(format(level, "", msg, stamps))
 }
 
+/// Logs msg to stderr at Debug, which the package drops until
+/// set_level(Level.Debug).
 pub fn debug(msg: string) { log(Level.Debug, msg) }
+/// Logs msg to stderr at Info.
 pub fn info(msg: string) { log(Level.Info, msg) }
+/// Logs msg to stderr at Warn.
 pub fn warn(msg: string) { log(Level.Warn, msg) }
+/// Logs msg to stderr at Error. It does not exit or panic.
 pub fn error(msg: string) { log(Level.Error, msg) }

@@ -1,6 +1,10 @@
 // Pseudo-random numbers: a seeded generator (xoshiro256**) that is
 // deterministic from its seed, and entropy from the operating system
 // to seed it when reproducibility is not wanted.
+//
+//   var r = random.new()
+//   r.below(6)                     // 0 to 5
+//   var same = random.seed(42)     // the same sequence every run
 import "math"
 import "strings"
 
