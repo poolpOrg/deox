@@ -199,7 +199,8 @@ func (c *Checker) consume(op *operand, what string) {
 	}
 	if op.v != nil {
 		if op.field {
-			c.errorf(op.pos, "cannot move a field out of %s to %s; call .copy() on the field, or take %s apart with let Name{ field, ... } = %s", op.v.Name(), what, op.v.Name(), op.v.Name())
+			part := partOf(op.v.Type)
+			c.errorf(op.pos, "cannot move %s out of %s to %s; call .copy() on the %s%s", withArticle(part), op.v.Name(), what, part, takeApart(op.v))
 			return
 		}
 		if op.v.Pkg != nil {
@@ -208,6 +209,49 @@ func (c *Checker) consume(op *operand, what string) {
 		}
 		c.markMoved(op.v, op.pos)
 	}
+}
+
+// partOf names what is selected inside a value of type t: an element
+// of a tuple or a collection, a field of anything else.
+func partOf(t types.Type) string {
+	switch types.Underlying(t).(type) {
+	case *types.Tuple, *types.Array, *types.Slice, *types.Opaque:
+		return "element"
+	}
+	return "field"
+}
+
+// withArticle puts "a" or "an" before a noun.
+func withArticle(noun string) string {
+	if strings.ContainsRune("aeiou", rune(noun[0])) {
+		return "an " + noun
+	}
+	return "a " + noun
+}
+
+// takeApart is the other way to get an owned part of the variable v,
+// for the error that refuses to move one out: the pattern that takes a
+// tuple or a struct apart, written for v's type. It is "" for a type
+// no pattern takes apart.
+func takeApart(v *types.Var) string {
+	switch u := types.Underlying(v.Type).(type) {
+	case *types.Tuple:
+		names := make([]string, len(u.Elems))
+		for i := range names {
+			names[i] = string(rune('a' + i%26))
+		}
+		return fmt.Sprintf(", or take %s apart with let (%s) = %s", v.Name(), strings.Join(names, ", "), v.Name())
+	case *types.Struct:
+		name := "Name"
+		if n, ok := v.Type.(*types.Named); ok && n.Obj != nil {
+			if n.Method("drop") != nil {
+				return "" // a type with a destructor is not taken apart
+			}
+			name = n.Obj.Name()
+		}
+		return fmt.Sprintf(", or take %s apart with let %s{ field, ... } = %s", v.Name(), name, v.Name())
+	}
+	return ""
 }
 
 // yieldOwned moves an owned value out of the branch, the match arm or

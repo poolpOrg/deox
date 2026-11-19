@@ -19,9 +19,9 @@ fn view(s: string) -> borrow string {
 fn main() {
     let t = (1, "two")
     print(f"{t.2}")  // ERROR "(int, string) has 2 elements, numbered from 0; there is no .2"
-    t.0 = 3  // ERROR "cannot assign through t: it is immutable"
+    t.0 = 3          // ERROR "cannot assign through t: it is immutable"
     let p = P{ x: 1 }
-    print(f"{p.0}")  // ERROR "P is not a tuple; .0 selects an element of one"
+    print(f"{p.0}")    // ERROR "P is not a tuple; .0 selects an element of one"
     print(f"{p.x.0}")  // ERROR "int is not a tuple"
 
     var m = ("a", "b", 1)
@@ -32,6 +32,14 @@ fn main() {
     grow(&m.1)  // ERROR "cannot borrow mutably m.1 while held borrows m.1"
     m.2 = 2
     print(held)
-    let moved = m.0  // ERROR "cannot move a field out of m"
+    let moved = m.0  // ERROR "cannot move an element out of m to bind to moved; call .copy() on the element, or take m apart with let (a, b, c) = m"
     print(moved)
+}
+
+// The value of a branch owns what it holds, so an element of an owned
+// tuple cannot be it: the error offers the pattern that takes a tuple
+// apart, not a struct's.
+fn yields(c: bool) -> string {
+    let p = ("first", "second")
+    return if c { p.0 } else { "none" }  // ERROR "cannot move an element out of p to be the value of this branch; call .copy() on the element, or take p apart with let (a, b) = p"
 }
