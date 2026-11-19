@@ -197,12 +197,20 @@ uint64_t aj_hash_a0, aj_hash_a1, aj_hash_b0, aj_hash_b1;
 
 aj_u64 aj_rt_entropy(void);
 aj_u64 aj_rt_splitmix(aj_u64 *state);
+/* The random bytes being asked for are the keys below: a failure says
+ * what would let the program run without them. */
+static bool aj_random_seeding;
 
 /* The keys of the tables' hashes (aj.h): six words of the system's
  * entropy, different in every process, so that neither the slots a set
  * of keys falls in nor the order a table is walked in can be known
- * beforehand. ALJUNA_HASH_SEED, a number, fixes them: for a run that
- * must be repeated exactly, and for the tests of the hashes themselves. */
+ * beforehand. They come from the source std/rand has, and like it the
+ * program ends with the reason when the system gives none: keys a
+ * stranger can guess are what the keys are there to prevent, and a
+ * program must not run on them without having said so.
+ * ALJUNA_HASH_SEED, a number, fixes them, and nothing is asked of the
+ * system: for a run that must be repeated exactly, for the tests of
+ * the hashes themselves, and for a system with no random source. */
 static void aj_hash_seed(void) {
 	uint64_t *keys[6] = { &aj_hash_k0, &aj_hash_k1, &aj_hash_a0, &aj_hash_a1, &aj_hash_b0, &aj_hash_b1 };
 	const char *env = getenv("ALJUNA_HASH_SEED");
@@ -211,7 +219,9 @@ static void aj_hash_seed(void) {
 		for (int i = 0; i < 6; i++) *keys[i] = aj_rt_splitmix(&state);
 		return;
 	}
+	aj_random_seeding = true;
 	for (int i = 0; i < 6; i++) *keys[i] = aj_rt_entropy();
+	aj_random_seeding = false;
 }
 
 void aj_init(int argc, char **argv) {
@@ -4173,20 +4183,16 @@ aj_string aj_rt_cwd(void) {
 	return aj_str_from(buf, strlen(buf));
 }
 
-/* Random bits from the operating system. */
 #if defined(__linux__)
 #include <sys/random.h>
 #endif
+static void aj_random_fill(unsigned char *buf, size_t n);
+
+/* Random bits from the operating system, or no return (aj_random_fill):
+ * the keys of the tables' hashes and random.entropy(). */
 aj_u64 aj_rt_entropy(void) {
 	aj_u64 v = 0;
-#if defined(__linux__)
-	if (getrandom(&v, sizeof v, 0) != (ssize_t)sizeof v) {
-		int fd = open("/dev/urandom", O_RDONLY);
-		if (fd >= 0) { if (read(fd, &v, sizeof v) != (ssize_t)sizeof v) v ^= (aj_u64)aj_now_ns(); close(fd); }
-	}
-#else
-	arc4random_buf(&v, sizeof v);
-#endif
+	aj_random_fill((unsigned char *)&v, sizeof v);
 	return v;
 }
 
@@ -4204,8 +4210,9 @@ aj_u64 aj_rt_splitmix(aj_u64 *state) {
  * fails ends the program with the reason; there is no fallback to the
  * clock or to a seeded generator. */
 __attribute__((noreturn)) static void aj_random_failed(const char *what, int err) {
-	char msg[200];
-	snprintf(msg, sizeof msg, "rand: the operating system gave no random bytes: %s: %s", what, strerror(err));
+	char msg[400];
+	snprintf(msg, sizeof msg, "rand: the operating system gave no random bytes: %s: %s%s", what, strerror(err),
+		aj_random_seeding ? " (they were for the keys of the tables' hashes; ALJUNA_HASH_SEED set to a number runs the program with fixed keys instead)" : "");
 	aj_panic_cstr(msg);
 }
 
@@ -4251,8 +4258,77 @@ static void aj_random_fill(unsigned char *buf, size_t n) {
 #endif
 }
 
+/* On Linux every call of getrandom is a system call, a third of a
+ * microsecond for eight bytes, so small requests are served from a
+ * page of the kernel's bytes kept per thread. A byte handed out is
+ * zeroed in the page, so what a program drew cannot be read back out of
+ * its memory later; the page is kept out of core dumps; and the kernel
+ * zeroes it in a child of fork (MADV_WIPEONFORK, Linux 4.14), where
+ * its count of bytes then reads none, so parent and child never draw
+ * the same bytes, however the child was made. A kernel that will not
+ * promise that gets no page: each call asks it, as before. The other
+ * systems' arc4random_buf does all of this itself. */
+#if defined(__linux__) && defined(MADV_WIPEONFORK)
+#define AJ_RANDOM_POOL 1
+#define AJ_RANDOM_SMALL 64 /* requests above this go to the kernel */
+
+typedef struct aj_random_pool {
+	size_t have; /* bytes left, the last ones of data; 0 after a fork */
+	unsigned char data[1024];
+} aj_random_pool;
+
+static __thread aj_random_pool *aj_random_tls;
+static __thread bool aj_random_tls_off;
+static pthread_key_t aj_random_key;
+static pthread_once_t aj_random_once = PTHREAD_ONCE_INIT;
+
+static void aj_random_pool_free(void *p) {
+	aj_rt_wipe(p, sizeof(aj_random_pool));
+	munmap(p, 4096);
+}
+
+static void aj_random_key_make(void) {
+	/* Without the key a thread's page would outlive it: no pages. */
+	if (pthread_key_create(&aj_random_key, aj_random_pool_free) != 0) aj_random_key = (pthread_key_t)-1;
+}
+
+static aj_random_pool *aj_random_pool_get(void) {
+	if (aj_random_tls != NULL) return aj_random_tls;
+	if (aj_random_tls_off) return NULL;
+	aj_random_tls_off = true;
+	pthread_once(&aj_random_once, aj_random_key_make);
+	if (aj_random_key == (pthread_key_t)-1) return NULL;
+	void *p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (p == MAP_FAILED) return NULL;
+	if (madvise(p, 4096, MADV_WIPEONFORK) != 0 || pthread_setspecific(aj_random_key, p) != 0) {
+		munmap(p, 4096);
+		return NULL;
+	}
+#if defined(MADV_DONTDUMP)
+	madvise(p, 4096, MADV_DONTDUMP);
+#endif
+	aj_random_tls_off = false;
+	aj_random_tls = p;
+	return p;
+}
+#endif
+
 aj_string aj_rt_random_bytes(aj_size n) {
 	aj_strbuf *b = aj_strbuf_alloc(n);
+#if defined(AJ_RANDOM_POOL)
+	_Static_assert(sizeof(aj_random_pool) <= 4096, "the pool is one page");
+	aj_random_pool *p = n <= AJ_RANDOM_SMALL ? aj_random_pool_get() : NULL;
+	if (p != NULL) {
+		if (p->have < n) {
+			aj_random_fill(p->data, sizeof p->data);
+			p->have = sizeof p->data;
+		}
+		p->have -= n;
+		memcpy(b->data, p->data + p->have, n);
+		aj_rt_wipe(p->data + p->have, n);
+		return (aj_string){b, 0, n};
+	}
+#endif
 	aj_random_fill((unsigned char *)b->data, n);
 	return (aj_string){b, 0, n};
 }

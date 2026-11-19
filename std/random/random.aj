@@ -6,13 +6,15 @@
 //   r.below(6)                     // 0 to 5
 //   var same = random.seed(42)     // the same sequence every run
 //
-// It is not cryptographic. Whoever sees some of a generator's output
-// can work out the rest, and a generator from `new` holds 64 bits of
-// entropy however many bytes are drawn from it. Keys, nonces, salts,
-// tokens, session and password-reset identifiers and anything else an
-// attacker must not guess come from `rand`, which asks the operating
-// system for every byte.
+// A generator is not cryptographic. Whoever sees some of its output
+// can work out the rest, and one from `new` holds 64 bits of entropy
+// however many bytes are drawn from it. Keys, nonces, salts, tokens,
+// session and password-reset identifiers and anything else an
+// attacker must not guess come from `rand`, which takes every byte
+// from the operating system. The two functions here that take no
+// generator, `uuid` and `entropy_bytes`, do the same.
 import "math"
+import "rand"
 import "strings"
 
 /// A generator; copy it to fork the sequence.
@@ -24,7 +26,8 @@ pub struct Rng {
     s3: u64
 }
 
-/// Random bits from the operating system.
+/// Random bits from the operating system's cryptographic generator;
+/// the program ends with the reason if the system gives none.
 @builtin pub fn entropy() -> u64
 
 /// A generator whose sequence is fixed by s.
@@ -101,11 +104,10 @@ pub fn (r: inout Rng) bytes(n: size) -> bytes {
     return strings.to_bytes(sb.into_string())
 }
 
-/// n bytes from a generator seeded with 64 bits of the operating
-/// system's entropy. Not for secrets, whatever n is: `rand.bytes` is.
+/// n bytes from the operating system's cryptographic generator, every
+/// one of them: `rand.bytes` as bytes.
 pub fn entropy_bytes(n: size) -> bytes {
-    var r = new()
-    return r.bytes(n)
+    return strings.to_bytes(rand.bytes(n))
 }
 
 let hexdigits = "0123456789abcdef"
@@ -113,7 +115,13 @@ let hexdigits = "0123456789abcdef"
 /// A version 4 UUID from the generator, such as
 /// 7f1e9c3a-4b2d-4e8f-9a1c-0d2e3f4a5b6c.
 pub fn (r: inout Rng) uuid() -> string {
-    let raw = r.bytes(16)
+    return uuid_of(r.bytes(16))
+}
+
+// The version 4 UUID of 16 random bytes: the version in the high half
+// of the seventh, the variant in the top two bits of the ninth, and
+// the other 122 bits as they came.
+fn uuid_of(raw: bytes) -> string {
     var sb = strbuf()
     for i in 0..raw.len() {
         var b = raw[i]
@@ -126,10 +134,9 @@ pub fn (r: inout Rng) uuid() -> string {
     return sb.into_string()
 }
 
-/// A version 4 UUID from a generator seeded with 64 bits of the
-/// operating system's entropy: unique enough to name things, not
-/// unguessable. An identifier that must not be guessed is `rand.hex`.
+/// A version 4 UUID whose 122 random bits come from the operating
+/// system's cryptographic generator: as hard to guess as a UUID can
+/// be.
 pub fn uuid() -> string {
-    var r = new()
-    return r.uuid()
+    return uuid_of(strings.to_bytes(rand.bytes(16)))
 }

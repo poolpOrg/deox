@@ -912,7 +912,10 @@ an integer literal in any base, `[0x10]u8`.
 so its type is the one wanted of it: a `[0]T`, or the `[]T` of a
 borrowed parameter, `total([])`. With nothing wanted it is an error.
 No literal becomes a `List`, so the empty list stays `List[T]()`, or
-`List()` where the type is wanted.
+`List()` where the type is wanted. A list whose size is known is made
+at that size: `list_filled(n, x)` is n copies of x in one allocation,
+and `list_with_capacity[T](n)` an empty list whose first n pushes
+allocate nothing.
 
 This is the one piece of flexibility that keeps a no-implicit-conversion
 language pleasant to write.
@@ -1438,7 +1441,11 @@ is keyed: its key is drawn from the system's entropy when the process
 starts, so that someone who chooses the keys of a table (the names in
 a JSON object, a request's headers, numbers in a file) cannot choose
 them to fall in one run of slots, which with an unkeyed hash made
-20 000 inserts cost 3 seconds where they cost 10 ms. A key of one
+20 000 inserts cost 3 seconds where they cost 10 ms. The key comes
+from the source `rand` has, and a process that cannot have it ends
+with the reason, as `rand` does, rather than run on a key that can be
+guessed; `ALJUNA_HASH_SEED`, a number, fixes the key and asks the
+system for nothing. A key of one
 word, an integer, a bool, a rune, is hashed by two folded
 multiplications with secret words; a string by SipHash-1-3; any
 other key, a tuple, a struct, an enum, by SipHash-1-3 over its
@@ -1510,9 +1517,11 @@ after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup);
-`random` (a seeded generator and entropy: integers, floats, gaussian,
-bytes, uuid, shuffle and pick; not for secrets); `rand` (bytes and
-unbiased numbers from the operating system's generator, for secrets);
+`random` (a seeded generator: integers, floats, gaussian, bytes,
+shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
+which take no generator and every byte from the system's); `rand`
+(bytes and unbiased numbers from the operating system's generator,
+for secrets);
 `hash` (FNV-1a as it is defined, the keyed hash of any Map key, which
 like the Map's differs between runs, CRC-32 and Adler-32, and the
 `Hash` interface of the cryptographic ones); `sha256`, `sha512`,
@@ -1685,7 +1694,14 @@ as one is never wiped. `rand` is the other piece with a
 builtin: getrandom(2) on Linux, with /dev/urandom for a kernel
 without it, and arc4random_buf on macOS and the BSDs; when the system
 gives no random bytes the program ends, and nothing weaker is ever
-substituted.
+substituted. On Linux a request of up to 64 bytes is served from a
+page of the kernel's bytes that each thread keeps, which makes
+`rand.uint64()` 50 ns where the system call made it 400: a byte is
+zeroed in the page as it is handed out, the page stays out of core
+dumps, and the kernel empties it in a child of fork
+(`MADV_WIPEONFORK`), so parent and child never draw the same bytes; a
+kernel that will not promise that gets a system call per request, as
+before.
 
 Public keys follow the same policy, and it draws the line through
 them. `x25519` (RFC 7748 key agreement) and `ed25519` (RFC 8032

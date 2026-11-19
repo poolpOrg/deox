@@ -80,3 +80,49 @@
     var fresh = seed(42)
     assert(again.gaussian() == fresh.gaussian(), "deterministic from the seed")
 }
+
+fn is_hex_digit(c: u8) -> bool {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+}
+
+// uuid() and entropy_bytes() take their bytes from the system's
+// cryptographic generator: a UUID is version 4 in the variant of RFC
+// 9562, its other 122 bits vary, and no two are the same.
+@test fn uuids_and_bytes_from_the_system() {
+    var seen = Map[string, bool]()
+    // Which digits turned up where: a bit per digit, for each position.
+    var digits = [36]u32{}
+    for _ in 0..2000 {
+        let u = uuid()
+        assert(u.len() == 36, f"length of {u}")
+        for i in 0..size(36) {
+            if i == 8 || i == 13 || i == 18 || i == 23 {
+                assert(u[i] == '-', f"a hyphen at {i} of {u}")
+            } else {
+                assert(is_hex_digit(u[i]), f"a lowercase hex digit at {i} of {u}")
+                let d = if u[i] <= '9' { u32(u[i] - '0') } else { u32(u[i] - 'a') + 10 }
+                digits[i] = digits[i] | (u32(1) << d)
+            }
+        }
+        assert(u[14] == '4', f"version 4: {u}")
+        assert(u[19] == '8' || u[19] == '9' || u[19] == 'a' || u[19] == 'b', f"the variant 10xx: {u}")
+        assert(!seen.contains(u), f"{u} twice in 2000")
+        seen.insert(u, true)
+    }
+    for i in 0..size(36) {
+        if i == 8 || i == 13 || i == 18 || i == 23 || i == 14 { continue }
+        // The variant digit has two free bits, every other one four.
+        let want: u32 = if i == 19 { 0x0F00 } else { 0xFFFF }
+        assert(digits[i] == want, f"position {i} took the digits {digits[i]} over 2000 UUIDs")
+    }
+
+    let a = entropy_bytes(32)
+    let b = entropy_bytes(32)
+    assert(a.len() == 32 && b.len() == 32 && a != b, "two draws of 32 bytes")
+    let big = entropy_bytes(8192)
+    var values = [256]bool{}
+    for i in 0..big.len() { values[size(big[i])] = true }
+    var distinct = 0
+    for i in 0..size(256) { if values[i] { distinct += 1 } }
+    assert(big.len() == 8192 && distinct == 256, f"{distinct} byte values in 8192 bytes")
+}

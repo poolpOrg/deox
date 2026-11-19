@@ -10,10 +10,15 @@
 //   var salt = [16]u8{}
 //   rand.fill(&salt)
 //
-// Every call asks the kernel: getrandom(2) on Linux, with /dev/urandom
+// Every byte is the kernel's: getrandom(2) on Linux, with /dev/urandom
 // for a kernel too old to have it, and arc4random_buf on macOS and the
-// BSDs. There is no state in the program to seed, copy across a fork
-// or leak, and no way to make the output repeat.
+// BSDs. Nothing in the program is seeded and nothing makes the output
+// repeat. On Linux a request of up to 64 bytes is served from a page
+// of the kernel's bytes that each thread keeps, a system call for
+// every thousand bytes instead of one for each request: a byte is
+// zeroed in the page as it is handed out, and the kernel empties the
+// page in a child of fork, so a child never draws what its parent
+// drew.
 //
 // It cannot fail in a way the caller sees. If the operating system
 // gives no random bytes the program ends with a message that says so:
@@ -22,9 +27,7 @@
 //
 // It is not for simulations, games, shuffles in tests or anything that
 // wants a sequence it can replay: that is `random`, a seeded generator
-// that is much faster per number and must never make a secret. Each
-// call here is a system call, so take many bytes at once with `bytes`
-// when many are needed.
+// that is faster per number and must never make a secret.
 import "io"
 
 /// n bytes from the operating system's cryptographic generator, as a
