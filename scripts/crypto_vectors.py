@@ -24,6 +24,13 @@ Wycheproof, and from the root of the repository:
                 and from github.com/RustCrypto/stream-ciphers,
                 chacha20/tests/kats.rs as rust_chacha_kats.rs
 
+The tables of the public-key packages, std/{curve25519,x25519,ed25519}/
+vectors_test.aj, are written by the same script under another first
+argument; scripts/pubkey_vectors.py holds that half and says what it
+reads:
+
+    python3 -I scripts/crypto_vectors.py pubkey WYCHEPROOF COMMIT MISC
+
 The NIST CAVP response files and the RFC 7539 appendix vectors are read
 from the cryptography_vectors module (pip install cryptography-vectors), which
 packages them unchanged.
@@ -393,4 +400,14 @@ def main():
     ])
 
 
-main()
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "pubkey":
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "pubkey_vectors", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pubkey_vectors.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.main(sys.argv[2:], sys.modules[__name__])
+    else:
+        main()
