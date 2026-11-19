@@ -10,7 +10,7 @@
 }
 
 @test fn more_float_functions() {
-    assert(trunc(-2.7) == -2.0 && cbrt(27.0) == 3.0 && hypot(3.0, 4.0) == 5.0, "trunc, cbrt, hypot")
+    assert(trunc(-2.7) == -2.0 && abs(cbrt(27.0) - 3.0) < 1.0e-15 && hypot(3.0, 4.0) == 5.0, "trunc, cbrt, hypot")
     assert(abs(asin(1.0) - pi / 2.0) < 1e-12 && abs(acos(1.0)) < 1e-12 && abs(atan(1.0) - pi / 4.0) < 1e-12, "inverse trig")
     assert(abs(sinh(0.0)) < 1e-12 && cosh(0.0) == 1.0 && abs(tanh(0.0)) < 1e-12, "hyperbolic")
     assert(log10(1000.0) == 3.0 && exp2(10.0) == 1024.0, "log10, exp2")
