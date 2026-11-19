@@ -11,11 +11,15 @@ import (
 )
 
 // TestDebugLines generates programs with and without line directives
-// and checks that the directives are all a debug build adds: a build
-// without -g has none, and taking them out of a debug unit leaves the
-// release unit byte for byte. It also checks each directive: one that
+// and checks that the directives are all a debug build adds to the code:
+// a build without -g has none, and taking them out of a debug unit,
+// with what the unit says to a debugger (debuginfo.go: its description
+// and the scope markers of the frame's locals), leaves the release unit
+// byte for byte. It also checks each directive: one that
 // returns to the generated file gives the next line its real number,
 // and no function starts under a source line it did not ask for.
+var scopeMarker = regexp.MustCompile(`^\t*char [A-Za-z0-9_]+_in_\[0\];$`)
+
 func TestDebugLines(t *testing.T) {
 	directive := regexp.MustCompile(`^\t*#line ([0-9]+) "(.*)"$`)
 	for _, path := range []string{"../../examples/kv.aj", "../../examples/lisp.aj", "../../examples/md.aj", "../checker/testdata/ok/panics.aj", "../checker/testdata/ok/statics.aj"} {
@@ -52,7 +56,18 @@ func TestDebugLines(t *testing.T) {
 				// Whether the line being read is numbered in a .aj file,
 				// and whether the directive saying so is right above it.
 				inSource, fresh := false, false
+				described := false
 				for n, line := range lines {
+					switch {
+					case line == debugBegin:
+						described = true
+						continue
+					case line == debugEnd:
+						described = false
+						continue
+					case described || scopeMarker.MatchString(line):
+						continue
+					}
 					m := directive.FindStringSubmatch(line)
 					if m == nil {
 						if strings.Contains(line, "#line") {

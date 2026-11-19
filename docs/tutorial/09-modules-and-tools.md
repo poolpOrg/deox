@@ -277,22 +277,54 @@ is in pprof's format, so `go tool pprof` reads it too.
 ## Debugging
 
 `aljuna build -g` makes a build that gdb and lldb follow in the `.aj`
-source: breakpoints by file and line, stepping by statement, `.aj`
-lines in backtraces.
+source: breakpoints by file and line or by function, stepping by
+statement, and values, backtraces and tasks shown as the source reads.
+The build carries a script that teaches gdb all of this; gdb loads it
+once you have told it to trust the directory, with a line in
+`~/.config/gdb/gdbinit`:
+
+```
+add-auto-load-safe-path /home/me/src
+```
 
 ```sh
 aljuna build -g -o primes primes.aj
 gdb ./primes
-(gdb) break primes.aj:14
-(gdb) run
-(gdb) bt
-(gdb) print count_1
 ```
 
-Functions and variables appear under the names of the generated C. A
-function `count_primes` of the main package is `aje_main_f_count_primes`,
-a parameter `limit` is `p_limit`, and a local is its name and a number,
-`count_1`; `info locals` lists them. SPEC §10 has the whole scheme.
+```
+(gdb) break primes.aj:14
+(gdb) run
+Thread 4 "primes" hit Breakpoint 1, aje_main_f_count_primes (p_limit=3000000) at primes.aj:14
+14	        if is_prime(n) { count += 1 }
+(gdb) bt
+#0  main.count_primes (limit=3000000) at primes.aj:14
+#1  0x000055555557041c in main.main () at primes.aj:20
+(gdb) aljuna-locals
+limit = 3000000
+count = 0
+n = 0
+(gdb) break main.is_prime
+(gdb) continue
+(gdb) bt
+#0  main.is_prime (n=0) at primes.aj:2
+#1  0x0000555555570330 in main.count_primes (limit=3000000) at primes.aj:14
+#2  0x000055555557041c in main.main () at primes.aj:20
+(gdb) info tasks
+  Id   State                          Where
+* 1    running on worker 1 (thread 4) main.is_prime at primes.aj:2
+```
+
+`aljuna-locals` lists a frame's variables under their own names; a
+string, a list, an enum or a struct prints as you would write it.
+`info tasks` lists every task and what it waits on, and `task N` shows
+the stack of one that is parked. Under gdb's own commands, `print` and
+`info locals`, a variable goes by the name of the generated C: a local
+is its name and a number, `count_1`, a parameter `limit` is `p_limit`,
+and the function is `aje_main_f_count_primes`, which is also what gdb
+calls it on the line it prints when the program stops.
+[Debugging](../debugging.md) has the rest: lldb, core files after a
+panic, and what `step` does.
 
 A panic prints the stack of the task that panicked. In a `-g` build the
 frames carry files and lines.

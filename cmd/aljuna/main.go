@@ -21,6 +21,8 @@
 //	aljuna doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	aljuna prof FILE                   print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
 //	aljuna lsp                         serve the Language Server Protocol on standard input and output
+//	aljuna gdb-script                  print the path of the script that makes gdb show a program as its source reads; lldb-script for lldb
+//	aljuna lldb-script                 the same for lldb
 //	aljuna version                     print the version, the commit and date it was built from, and the toolchain it will use
 //	aljuna env [NAME]                  print the cache directory, the standard library, the target and the C compiler in use
 //	aljuna clean                       empty the build cache; -modcache also removes the fetched dependencies
@@ -291,6 +293,14 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 				os.Exit(1)
 			}
 			os.Rename(tmp, obj)
+		}
+		objects = append(objects, obj)
+	}
+	if debug {
+		// gdb's script goes with the program (dbgcmd.go).
+		obj, err := debuggerObject(tc, cflags, dir, cache)
+		if err != nil {
+			fatal(err)
 		}
 		objects = append(objects, obj)
 	}

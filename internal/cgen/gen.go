@@ -108,6 +108,8 @@ type Gen struct {
 
 	// A coverage build (cover.go): the counters of this unit.
 	cov *coverUnit
+	// What a debug build tells a debugger (debuginfo.go).
+	dbg *debugState
 
 	optionType *types.Named
 	resultType *types.Named
@@ -383,6 +385,7 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString(g.protos.String())
 	out.WriteString("\n")
 	out.WriteString(g.funcs.String())
+	out.WriteString(g.debugData())
 }
 
 // emitInits declares the initialisers the entry point calls: every
@@ -826,6 +829,7 @@ func (g *Gen) ensureType(t types.Type) string {
 	}
 	name := g.uniqueName("ajt_" + g.mangle(t))
 	g.typeNames[key] = name
+	g.debugNote(name, t)
 	// An Option over a handle is the nullable handle (option.go).
 	if pt, ok := g.optNiche(t); ok {
 		g.typeDone[key] = true
@@ -885,6 +889,7 @@ func (g *Gen) cTypeRef(t types.Type) string {
 	}
 	name := g.uniqueName("ajt_" + g.mangle(t))
 	g.typeNames[key] = name
+	g.debugNote(name, t)
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
 	g.pending = append(g.pending, func() {
 		if !g.typeDone[key] && !g.typeActive[key] {

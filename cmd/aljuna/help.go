@@ -69,6 +69,12 @@ var commands = []command{
 		flags: []string{"-top", "-tree", "-collapsed", "-html", "-sample"},
 		long:  "usage: aljuna prof [-top N] [-tree] [-collapsed] [-html OUT] [-sample NAME] FILE"},
 	{name: "lsp", lines: []string{"serve the Language Server Protocol on standard input and output"}},
+	{name: "gdb-script", lines: []string{"print the path of the script that makes gdb show a program as its source reads; lldb-script for lldb"},
+		flags: []string{"-print"},
+		long:  "usage: aljuna gdb-script [-print]\n       aljuna lldb-script [-print]\n\nWrites the script into the cache and prints its path; -print writes the script itself to\nstandard output. A program built with -g carries gdb's script, which gdb loads when the program\nis under its auto-load safe-path; otherwise, or for any program:\n\n  gdb:   echo \"source $(aljuna gdb-script)\" >> ~/.gdbinit\n  lldb:  echo \"command script import $(aljuna lldb-script)\" >> ~/.lldbinit\n\ndocs/debugging.md says what the scripts add."},
+	{name: "lldb-script", lines: []string{"the same for lldb"},
+		flags: []string{"-print"},
+		long:  "usage: aljuna lldb-script [-print]\n\nSee `aljuna help gdb-script`."},
 	{name: "version", lines: []string{"print the version, the commit and date it was built from, and the toolchain it will use"},
 		long: "usage: aljuna version\n\nAlso -version and --version. The first line is `aljuna VERSION`: the tag of a release, or the\ncommit of a build from a checkout."},
 	{name: "env", args: "[NAME]", lines: []string{"print the cache directory, the standard library, the target and the C compiler in use"},
@@ -217,6 +223,8 @@ func dispatch(args []string) (int, bool) {
 		return completionCommand(rest, os.Stdout, os.Stderr), true
 	case "run":
 		return runCommand(rest), true
+	case "gdb-script", "lldb-script":
+		return scriptCommand(cmd, rest, os.Stdout, os.Stderr), true
 	}
 	return 0, false
 }

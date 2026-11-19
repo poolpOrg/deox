@@ -69,7 +69,7 @@ func TestCoverAddsOnly(t *testing.T) {
 					t.Fatalf("generate with coverage and lines: %v", err)
 				}
 				for i, u := range debug {
-					if got := lineLine.ReplaceAllString(u.C, ""); got != cov[i].C {
+					if got := lineLine.ReplaceAllString(stripDebugNotes(u.C), ""); got != cov[i].C {
 						t.Errorf("%s: the debug coverage unit without its directives is not the coverage unit%s", u.Pkg.Path, firstDifference(got, cov[i].C))
 					}
 				}

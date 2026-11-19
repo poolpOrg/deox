@@ -6629,3 +6629,22 @@ static void aj_prof_init(void) {
 		if (e != 0) fprintf(stderr, "aljuna: cannot take the CPU profile %s: %s\n", env, strerror(e));
 	}
 }
+
+/* ---- debugger support (internal/debugger) -------------------------------
+ * What the gdb and lldb scripts cannot read from debug information,
+ * because it is a macro or an enumerator of an anonymous enum: the
+ * version of this table, the number of stacks in a slab, the states of a
+ * task, the things a parked task waits on, in the order the scripts name
+ * them, and the kind of a worker thread. Nothing in the runtime reads it.
+ * A change to the structures the scripts walk (aj_task, aj_worker,
+ * aj_ctx, the stack slabs and their owner word, aj_prof_thread) or to
+ * this table bumps the version here and in aljuna_core.py. */
+__attribute__((used)) const int aj_debug_layout[16] = {
+	1,
+	AJ_STACK_SLAB,
+	AJ_RUNNABLE, AJ_RUNNING, AJ_PARKED, AJ_FINISHED,
+	AJ_WAIT_NONE, AJ_WAIT_CHAN_SEND, AJ_WAIT_CHAN_RECV, AJ_WAIT_SELECT, AJ_WAIT_FOREVER,
+	AJ_WAIT_SLEEP, AJ_WAIT_FD, AJ_WAIT_WG, AJ_WAIT_MUTEX,
+	AJ_THR_WORKER,
+};
+/* ---- end of debugger support ------------------------------------------ */

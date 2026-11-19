@@ -1,0 +1,481 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// The debugger tests run gdb and lldb in batch mode on testdata/dbgtypes.aj,
+// built with -g, and read what they print. The program marks the lines to
+// stop on with "stop: NAME" comments.
+
+var (
+	typesOnce sync.Once
+	typesBin  string
+	typesErr  error
+)
+
+// typesProgram builds testdata/dbgtypes.aj with -g, once, into a
+// directory of its own that the debuggers are told to trust.
+func typesProgram(t *testing.T) (bin, src string) {
+	t.Helper()
+	bin0 := driver(t)
+	src, err := filepath.Abs("testdata/dbgtypes.aj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	typesOnce.Do(func() {
+		std, err := filepath.Abs("../../std")
+		if err != nil {
+			typesErr = err
+			return
+		}
+		dir := filepath.Join(driverDir, "dbgtypes")
+		typesBin = filepath.Join(dir, "prog")
+		cmd := exec.Command(bin0, "build", "-g", "-o", typesBin, src)
+		cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+filepath.Join(dir, "cache"), "ALJUNA_STD="+std)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			typesErr = err
+			return
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			typesErr = fmt.Errorf("aljuna build -g: %v\n%s", err, out)
+		}
+	})
+	if typesErr != nil {
+		t.Fatal(typesErr)
+	}
+	return typesBin, src
+}
+
+// stopLine is the line of testdata/dbgtypes.aj marked "stop: name".
+func stopLine(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile("testdata/dbgtypes.aj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range strings.Split(string(data), "\n") {
+		if strings.HasSuffix(line, "// stop: "+name) {
+			return fmt.Sprint(i + 1)
+		}
+	}
+	t.Fatalf("testdata/dbgtypes.aj has no line marked stop: %s", name)
+	return ""
+}
+
+// gdbBatch runs gdb on the program with the commands, each a -ex, and
+// returns what it printed. gdb loads the script the program carries: the
+// program's directory is on its auto-load safe-path. extra goes before
+// the program on the command line.
+func gdbBatch(t *testing.T, bin string, extra []string, commands ...string) string {
+	t.Helper()
+	gdb, err := exec.LookPath("gdb")
+	if err != nil {
+		t.Skip("no gdb")
+	}
+	args := []string{"-batch", "-nx", "-iex", "add-auto-load-safe-path " + filepath.Dir(bin)}
+	for _, c := range commands {
+		args = append(args, "-ex", c)
+	}
+	args = append(args, bin)
+	args = append(args, extra...)
+	cmd := exec.Command(gdb, args...)
+	cmd.Env = append(os.Environ(), "ALJUNA_WORKERS=2", "LC_ALL=C")
+	raw, _ := cmd.CombinedOutput()
+	out := string(raw)
+	if strings.Contains(out, "ptrace") || strings.Contains(out, "Cannot create process") || strings.Contains(out, "not permitted") {
+		t.Skipf("gdb cannot run a process here:\n%s", out)
+	}
+	if strings.Contains(out, "Python Exception") || strings.Contains(out, "Error occurred in Python") {
+		t.Errorf("the script raised an exception:\n%s", out)
+	}
+	return out
+}
+
+// wantLines checks that out holds each of the lines, whole.
+func wantLines(t *testing.T, out string, lines ...string) {
+	t.Helper()
+	have := map[string]bool{}
+	for _, l := range strings.Split(out, "\n") {
+		have[strings.TrimRight(l, " \r")] = true
+	}
+	for _, l := range lines {
+		if !have[l] {
+			t.Errorf("the output lacks the line %q", l)
+		}
+	}
+	if t.Failed() {
+		t.Logf("output:\n%s", out)
+	}
+}
+
+// valuesWant is what a debugger shows for the locals of values() in
+// testdata/dbgtypes.aj, one of each kind of value, under their source
+// names. The Map and the Set are apart: gdb shows their elements as
+// children.
+var valuesWant = []string{
+	`s = "h\u{E9}llo\n\"q\""`,
+	`empty = ""`,
+	`sb = strbuf("abc")`,
+	`some = Some(42)`,
+	`none = None`,
+	`opt_s = Some("text")`,
+	`good = Ok(5)`,
+	`bad = Err("broken")`,
+	`circle = Circle{r: 1.5}`,
+	`rect = Rect{w: 3, h: 4}`,
+	`label = Label("tag")`,
+	`nothing = Empty`,
+	`color = Green`,
+	`p = Point{x: 3, y: 4}`,
+	`pair = (7, "seven")`,
+	`shared = ref Point{x: 5, y: 6} (count 2, weak 1)`,
+	`shared2 = ref Point{x: 5, y: 6} (count 2, weak 1)`,
+	`node = ref Node{value: 9, next: None} (count 1)`,
+	`w = ref Point{x: 5, y: 6} (count 2, weak 1)`,
+	`c = chan(len 2, cap 4)`,
+	`f = fn main.double`,
+	`k = 5`,
+	`add = <closure 1>`,
+	`dur = 1m30.5s`,
+	`date = 1970-01-02T02:01:01+01:00`,
+	`flag = true`,
+	`ratio = 2.5`,
+	`letter = 'x'`,
+	`small = 200`,
+}
+
+// TestGDBValues checks the pretty-printers: every kind of value, as the
+// source writes it, under the name the source gives it.
+func TestGDBValues(t *testing.T) {
+	bin, _ := typesProgram(t)
+	out := gdbBatch(t, bin, nil,
+		"break dbgtypes.aj:"+stopLine(t, "values"), "run",
+		"aljuna-locals",
+		"print f_.xs_4", "print arr_6", "print/r p_20",
+		"info locals")
+	wantLines(t, out, valuesWant...)
+	wantLines(t, out,
+		`xs = List[int] (len 3, cap 8) = {10, 20, 30}`,
+		`names = List[string] (len 2, cap 8) = {"ann", "bob"}`,
+		`arr = [4]int = {1, 2, 3, 4}`,
+		`sl = []int (len 2) = {2, 3}`,
+		`seen = Set[int] (len 1) = {7}`,
+		`$1 = List[int] (len 3, cap 8) = {10, 20, 30}`,
+		`$2 = [4]int = {1, 2, 3, 4}`,
+		`$3 = {m_x = 3, m_y = 4}`,  // print/r: the C value, as it lies
+		`p_20 = Point{x: 3, y: 4}`, // info locals: C names, printed values
+		`color_19 = Green`,
+	)
+	// A Map's order is its table's, which a seed decides.
+	if !strings.Contains(out, `m = Map[string, int] (len 2) = {["one"] = 1, ["two"] = 2}`) &&
+		!strings.Contains(out, `m = Map[string, int] (len 2) = {["two"] = 2, ["one"] = 1}`) {
+		t.Errorf("the Map is not printed with its pairs:\n%s", out)
+	}
+	for _, temp := range []string{"\nt12 = ", "\npad_ = ", "\nf_ = "} {
+		if i := strings.Index(out, "\ns = "); i >= 0 && strings.Contains(out[i:strings.Index(out, "$1 = ")], temp) {
+			t.Errorf("aljuna-locals lists the temporary %q", strings.TrimSpace(temp))
+		}
+	}
+}
+
+// TestGDBFrames checks the backtrace and the locals of a frame: source
+// names for the functions, arguments and locals, of two locals with one
+// name the innermost in scope, no frame of the runtime, and everything
+// back with -no-filters. An interface value shows its dynamic type.
+func TestGDBFrames(t *testing.T) {
+	bin, src := typesProgram(t)
+	out := gdbBatch(t, bin, nil,
+		"break dbgtypes.aj:"+stopLine(t, "shadow"), "run",
+		"bt", "aljuna-locals", "up", "aljuna-locals",
+		"bt -no-filters",
+		"break dbgtypes.aj:"+stopLine(t, "iface"), "continue", "bt 1")
+	wantLines(t, out,
+		`#0  main.parse (text="abc", limit=200) at `+src+":"+stopLine(t, "shadow"),
+		`text = "abc"`,
+		`limit = 200`,
+		`total = "shadow"`, // the inner total, a string; the outer is 203
+		`n = 52`,           // in main, one frame up
+		`#0  main.describe (n=Named(Dog{age: 3})) at `+src+":"+stopLine(t, "iface"),
+	)
+	filtered, raw, ok := strings.Cut(out, "\n#0  aje_main_f_parse (")
+	if !ok {
+		t.Fatalf("bt -no-filters does not show the C frames:\n%s", out)
+	}
+	if !regexp.MustCompile(`#1  0x[0-9a-f]+ in main\.main \(\) at `).MatchString(filtered) {
+		t.Errorf("the backtrace does not name main.main:\n%s", filtered)
+	}
+	// The backtrace alone: gdb's own line for a frame it selects (up)
+	// is not a filter's to write.
+	filtered = filtered[strings.Index(filtered, "#0  main.parse"):]
+	filtered = filtered[:strings.Index(filtered, "\ntext = ")]
+	for _, runtime := range []string{"aj_main_task", "aj_task_entry", "aje_main_f_"} {
+		if strings.Contains(filtered, runtime) {
+			t.Errorf("the filtered backtrace shows %s", runtime)
+		}
+		if !strings.Contains(raw, runtime) && runtime != "aje_main_f_" {
+			t.Errorf("bt -no-filters does not show %s", runtime)
+		}
+	}
+}
+
+// TestGDBBreakAndStep checks breakpoints by source name, on a function
+// and on a method, natively and through aljuna-break, and that stepping
+// follows the source's lines and steps into the function called, not
+// into the runtime's arithmetic on the way.
+func TestGDBBreakAndStep(t *testing.T) {
+	bin, _ := typesProgram(t)
+	out := gdbBatch(t, bin, nil,
+		"break main.parse", "break main.Dog.name", "aljuna-break describe",
+		"run", "next", "next", "bt 1",
+		"continue", "bt 1",
+		"continue", "bt 1",
+		"delete", "break dbgtypes.aj:102", "run", "step", "bt 2", "finish")
+	for _, want := range []string{
+		"Breakpoint 1, aje_main_f_parse (p_text=\"abc\", p_limit=200)",
+		"\n51\t    let total = limit + int(text.len())\n", // next
+		"\n52\t    if total > 100 {\n",                    // next
+		"#0  main.parse (text=\"abc\", limit=200)",
+		"#0  main.describe (n=Named(Dog{age: 3}))",
+		"#0  main.Dog.name (d=Dog{age: 3})", // the receiver under its own name
+		// step at `let date = time.at(86400 + 3661, 3600)`: into time.at,
+		// past the checked addition of its argument.
+		"#0  time.at (secs=90061, offset=3600)",
+		"in main.values () at ",
+		"Value returned is $1 = 1970-01-02T02:01:01+01:00",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("gdb output lacks %q", want)
+		}
+	}
+	if t.Failed() {
+		t.Logf("gdb output:\n%s", out)
+	}
+	if out := gdbBatch(t, bin, nil, "aljuna-break main.nothing"); !strings.Contains(out, "no function main.nothing in the program") {
+		t.Errorf("aljuna-break on a name that is no function:\n%s", out)
+	}
+}
+
+// tasksWant matches the task list at the "tasks" stop: the main task
+// running, and one task parked in each way the program parks one.
+var tasksWant = []string{
+	`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.tasks at dbgtypes\.aj:[0-9]+$`,
+	`^  2 +parked: chan send on 0x[0-9a-f]+ +main\.sender at dbgtypes\.aj:[0-9]+$`,
+	`^  3 +parked: chan receive on 0x[0-9a-f]+ +main\.receiver at dbgtypes\.aj:[0-9]+$`,
+	`^  4 +parked: sleep +time\.sleep at time\.aj:[0-9]+$`,
+	`^  5 +parked: select on 2 channel operations +main\.chooser at dbgtypes\.aj:[0-9]+$`,
+	`^  6 +parked: chan receive on 0x[0-9a-f]+ +<spawn [0-9]+> at dbgtypes\.aj:[0-9]+$`,
+}
+
+func wantMatches(t *testing.T, out string, patterns ...string) {
+	t.Helper()
+	for _, p := range patterns {
+		if !regexp.MustCompile("(?m)" + p).MatchString(out) {
+			t.Errorf("no line of the output matches %s", p)
+		}
+	}
+	if t.Failed() {
+		t.Logf("output:\n%s", out)
+	}
+}
+
+// TestGDBTasks checks the task list, the view of a parked task's stack
+// (its backtrace and its locals, read as any frame's), going back to the
+// thread, and a command applied to every task.
+func TestGDBTasks(t *testing.T) {
+	bin, _ := typesProgram(t)
+	out := gdbBatch(t, bin, nil,
+		"break dbgtypes.aj:"+stopLine(t, "tasks"), "run",
+		"info tasks",
+		"task 2", "bt", "aljuna-locals", "task",
+		"task 6", "aljuna-locals",
+		"task off", "bt 1",
+		"task apply all bt",
+		"task 99")
+	wantMatches(t, out, tasksWant...)
+	wantMatches(t, out,
+		// task 2: the frame selected is the program's, not the runtime's.
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.sender \(c=chan\(len 0, cap 0, 1 task sending\)\) at .*dbgtypes\.aj:[0-9]+$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in <spawn [0-9]+> \(\) at .*dbgtypes\.aj:[0-9]+$`,
+		`^c = chan\(len 0, cap 0, 1 task sending\)$`,
+		`^\[Current task is 2: parked: chan send on 0x[0-9a-f]+\]$`,
+		// task 6, a spawned closure: its captured channel and its local.
+		`^quiet = chan\(len 0, cap 0, 2 tasks receiving\)$`,
+		`^held = 0$`,
+		// task off: the thread's own stack again.
+		`^#0  main\.tasks \(\) at `,
+		`^Task 1 \(running on worker [0-9]+ \(thread [0-9]+\)\):$`,
+		`^Task 4 \(parked: sleep\):$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.sleeper \(\) at `,
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(len 0, cap 0, 1 task receiving\)\) at `,
+		`^there is no task 99; .aljuna-tasks. lists them$`,
+	)
+	// Under a task's view the thread's own frame is not shown.
+	view := out[strings.Index(out, "\n#"):]
+	if i := strings.Index(view, "[Current task is 2"); i < 0 || strings.Contains(view[:i], "main.tasks") {
+		t.Errorf("the backtrace of task 2 shows the frames of the thread it is viewed from:\n%s", out)
+	}
+}
+
+// TestGDBScriptFile checks the other way to the script: the file `aljuna
+// gdb-script` writes, sourced, with auto-loading declined.
+func TestGDBScriptFile(t *testing.T) {
+	gdb, err := exec.LookPath("gdb")
+	if err != nil {
+		t.Skip("no gdb")
+	}
+	bin, _ := typesProgram(t)
+	cache := t.TempDir()
+	path, errs, code := cli(t, cache, "", "", "gdb-script")
+	path = strings.TrimSpace(path)
+	if code != 0 || !strings.HasSuffix(path, "aljuna_gdb.py") {
+		t.Fatalf("aljuna gdb-script: exit %d: %s%s", code, path, errs)
+	}
+	text, _, code := cli(t, cache, "", "", "gdb-script", "-print")
+	onDisk, err := os.ReadFile(path)
+	if code != 0 || err != nil || text != string(onDisk) {
+		t.Fatalf("aljuna gdb-script -print differs from the file it installs (exit %d, %v)", code, err)
+	}
+	cmd := exec.Command(gdb, "-batch", "-nx", "-iex", "set auto-load python-scripts off", "-x", path,
+		"-ex", "break dbgtypes.aj:"+stopLine(t, "shadow"), "-ex", "run", "-ex", "bt 1", bin)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	raw, _ := cmd.CombinedOutput()
+	if out := string(raw); strings.Contains(out, "Breakpoint 1, ") && !strings.Contains(out, `#0  main.parse (text="abc", limit=200)`) {
+		t.Errorf("with the script sourced, the backtrace is not the source's:\n%s", out)
+	}
+}
+
+// TestGDBCore checks post-mortem debugging: the program ends in a panic,
+// which aborts, and the core it leaves has the stack of the task that
+// panicked and of every other, read with the same commands.
+func TestGDBCore(t *testing.T) {
+	if _, err := exec.LookPath("gdb"); err != nil {
+		t.Skip("no gdb")
+	}
+	if pattern, err := os.ReadFile("/proc/sys/kernel/core_pattern"); err != nil || strings.TrimSpace(string(pattern)) != "core" {
+		t.Skipf("the kernel does not write a core file named core in the working directory (core_pattern %q)", strings.TrimSpace(string(pattern)))
+	}
+	bin, src := typesProgram(t)
+	dir := t.TempDir()
+	run := exec.Command("sh", "-c", "ulimit -c unlimited && exec \"$0\"", bin)
+	run.Dir = dir
+	var stderr bytes.Buffer
+	run.Stderr = &stderr
+	if err := run.Run(); err == nil || !strings.Contains(stderr.String(), "panic: shadow") {
+		t.Fatalf("the program did not panic: %v\n%s", err, stderr.String())
+	}
+	core := filepath.Join(dir, "core")
+	if _, err := os.Stat(core); err != nil {
+		matches, _ := filepath.Glob(filepath.Join(dir, "core*"))
+		if len(matches) == 0 {
+			t.Skip("the panic left no core file here (a limit on core size that cannot be raised)")
+		}
+		core = matches[0]
+	}
+	out := gdbBatch(t, bin, []string{core}, "bt", "aljuna-locals", "info tasks", "task 2", "aljuna-locals", "task apply 5 bt")
+	wantMatches(t, out,
+		// The task that panicked, at the line of the panic.
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.main \(\) at `+regexp.QuoteMeta(src)+`:[0-9]+$`,
+		`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.main at dbgtypes\.aj:[0-9]+$`,
+		`^  2 +parked: chan send on 0x[0-9a-f]+ +main\.sender at dbgtypes\.aj:[0-9]+$`,
+		`^c = chan\(len 0, cap 0, 1 task sending\)$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(`,
+	)
+}
+
+// lldbBatch runs lldb on the program with the script imported.
+func lldbBatch(t *testing.T, bin string, commands ...string) string {
+	t.Helper()
+	lldb, err := exec.LookPath("lldb")
+	if err != nil {
+		t.Skip("no lldb")
+	}
+	path, errs, code := cli(t, t.TempDir(), "", "", "lldb-script")
+	if code != 0 {
+		t.Fatalf("aljuna lldb-script: exit %d: %s", code, errs)
+	}
+	args := []string{"-b", "-x", "-o", "command script import " + strings.TrimSpace(path)}
+	for _, c := range commands {
+		args = append(args, "-o", c)
+	}
+	args = append(args, "-o", "kill", bin)
+	cmd := exec.Command(lldb, args...)
+	cmd.Env = append(os.Environ(), "ALJUNA_WORKERS=2")
+	raw, _ := cmd.CombinedOutput()
+	out := string(raw)
+	if !strings.Contains(out, "stop reason = breakpoint") {
+		t.Skipf("lldb did not run the program to the breakpoint:\n%s", out)
+	}
+	if strings.Contains(out, "Traceback (most recent call last)") {
+		t.Errorf("the script raised an exception:\n%s", out)
+	}
+	return out
+}
+
+// TestLLDBValues checks lldb's formatters on the same values.
+func TestLLDBValues(t *testing.T) {
+	bin, _ := typesProgram(t)
+	out := lldbBatch(t, bin,
+		"breakpoint set -f dbgtypes.aj -l "+stopLine(t, "values"), "run",
+		"aljuna-locals",
+		"frame variable p_20 color_19 f_.circle_15 f_.xs_4 arr_6")
+	// lldb writes UTF-8 whatever the locale.
+	want := append([]string{}, valuesWant...)
+	want[0] = `s = "héllo\n\"q\""`
+	wantLines(t, out, want...)
+	wantLines(t, out,
+		`xs = [10, 20, 30]`,
+		`names = ["ann", "bob"]`,
+		`arr = [1, 2, 3, 4]`,
+		`sl = [2, 3]`,
+		`seen = Set[int]{7}`,
+		`(ajt_Point) p_20 = Point{x: 3, y: 4}`,
+		`(ajt_Color) color_19 = Green`,
+		`(ajt_Shape) f_.circle_15 = Circle{r: 1.5}`,
+		`(ajt_List_int) f_.xs_4 = List[int] (len 3, cap 8) {`,
+		`  [2] = 30`,
+		`(ajt_arr4_int) arr_6 = [4]int {`,
+	)
+	if !strings.Contains(out, `m = {"one": 1, "two": 2}`) && !strings.Contains(out, `m = {"two": 2, "one": 1}`) {
+		t.Errorf("the Map is not printed with its pairs:\n%s", out)
+	}
+}
+
+// TestLLDBTasks checks lldb's task list and the stack of a parked task,
+// and a breakpoint by source name.
+func TestLLDBTasks(t *testing.T) {
+	bin, _ := typesProgram(t)
+	out := lldbBatch(t, bin,
+		"aljuna-break main.parse",
+		"breakpoint set -f dbgtypes.aj -l "+stopLine(t, "tasks"), "run", "bt 1",
+		"continue",
+		"aljuna-tasks", "aljuna-task 4", "aljuna-task all")
+	if !strings.Contains(out, "Breakpoint 1: main.parse at dbgtypes.aj:51") || !strings.Contains(out, "aje_main_f_parse(p_text=\"abc\", p_limit=200) at dbgtypes.aj:51") {
+		t.Errorf("aljuna-break main.parse did not stop in parse, on its first line:\n%s", out)
+	}
+	if !strings.Contains(out, "aljuna-tasks") {
+		t.Skipf("lldb did not reach the second breakpoint:\n%s", out)
+	}
+	list := out[strings.Index(out, "(lldb) aljuna-tasks"):]
+	var patterns []string
+	for _, p := range tasksWant {
+		p = strings.Replace(p, `\(thread [0-9]+\)`, `\(thread #[0-9]+\)`, 1)
+		patterns = append(patterns, strings.Replace(p, `^\* 1`, `^[* ] 1`, 1))
+	}
+	wantMatches(t, list, patterns...)
+	wantMatches(t, list,
+		`^Task 4 \(parked: sleep\):$`,
+		`^  #0 time\.sleep at time\.aj:[0-9]+$`,
+		`^  #1 main\.sleeper at dbgtypes\.aj:[0-9]+$`,
+		`^  #2 <spawn [0-9]+> at dbgtypes\.aj:[0-9]+$`,
+		`^  #0 main\.chooser at dbgtypes\.aj:[0-9]+$`,
+	)
+}

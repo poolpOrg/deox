@@ -213,14 +213,16 @@ func TestDebugCache(t *testing.T) {
 	if release == 0 {
 		t.Fatal("the release build cached no object")
 	}
+	// A debug build has one object more: the one that carries gdb's
+	// script (dbgcmd.go).
 	buildProgram(t, cache, "-g")
-	if got := count(); got != 2*release {
-		t.Errorf("%d objects after the debug build, want %d: every unit and the runtime compiled again", got, 2*release)
+	if got := count(); got != 2*release+1 {
+		t.Errorf("%d objects after the debug build, want %d: every unit and the runtime compiled again, and gdb's script", got, 2*release+1)
 	}
 	buildProgram(t, cache)
 	buildProgram(t, cache, "-g")
-	if got := count(); got != 2*release {
-		t.Errorf("%d objects after rebuilding both, want %d: nothing new", got, 2*release)
+	if got := count(); got != 2*release+1 {
+		t.Errorf("%d objects after rebuilding both, want %d: nothing new", got, 2*release+1)
 	}
 }
 

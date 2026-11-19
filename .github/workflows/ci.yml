@@ -124,23 +124,26 @@ jobs:
           restore-keys: go-${{ runner.os }}-${{ runner.arch }}-driver-
       - name: Install what the tests use
         # gcc and clang (both backends, the warning-free check, cross
-        # objects); gdb for the debug-build test; valgrind; musl-tools for
+        # objects); gdb and lldb for the debugger tests; valgrind; musl-tools for
         # the linux-musl target; the arm64 cross C library, lld and
         # qemu-user-static to build for linux/arm64 and run it; file(1)
         # to look at what was built.
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc clang lld gdb valgrind musl-tools \
+          sudo apt-get install -y -qq gcc clang lld gdb lldb valgrind musl-tools \
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross \
             qemu-user-static file libssl-dev
-          for tool in cc gcc clang gdb valgrind musl-gcc qemu-aarch64-static aarch64-linux-gnu-gcc file; do
+          for tool in cc gcc clang gdb lldb valgrind musl-gcc qemu-aarch64-static aarch64-linux-gnu-gcc file; do
             command -v "$tool"
           done
           clang --version
       - name: go test ./cmd/aljuna
         env:
           CI_TEST_LOG: test-driver.log
-          # lldb is not installed: gdb covers the debug build on Linux.
+          # gdb and lldb are installed and their tests must run.
+          # TestGDBCore needs the kernel to write a core file into the
+          # working directory, which a runner whose core_pattern pipes
+          # to a collector does not.
           # TestCrossObjects compiles with a bare `clang --target=TRIPLE`,
           # which finds a target's C library headers only for glibc on
           # arm64 here (libc6-dev-arm64-cross): macOS and the BSDs have
@@ -148,7 +151,7 @@ jobs:
           # linux/arm64 subtest must run. This list was worked out from
           # the tests' conditions, not from a run: correct it from the
           # first run's "skipped tests" summary.
-          ALLOW_SKIPS: '^TestLLDB: no lldb|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers'
+          ALLOW_SKIPS: '^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers'
         run: scripts/ci-test.sh ./cmd/aljuna -timeout 40m
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -2358,6 +2358,41 @@ signatures and C-layout types at the boundary.
   `ALJUNA_STACK` or `ALJUNA_MAIN_STACK` raised (§6.1). The flags are part of the key every object is
   cached under, so debug and release builds share nothing. `-g` with
   `-backend=llvm` is refused: the IR writer emits no debug metadata.
+  The C names above are what the debugger's own commands take. So that
+  a program can be read as its source, a debug build also says what the
+  C compiler's debug information cannot (`internal/cgen/debuginfo.go`):
+  a JSON text per unit in the section `.aljuna_debug` with the source
+  type behind each C type name, a struct's fields, an enum's variants
+  in tag order with their payloads, the source name of each function
+  and the type behind each interface method table; on ELF a weak,
+  typeless second symbol for every function with external linkage that
+  is its source name, so `break main.parse` works; and an empty marker
+  `<local>_in_` in the C block of each local kept in the frame struct,
+  which has no scopes of its own. The scripts of `internal/debugger`
+  read these. For gdb the script is in the program itself
+  (`.debug_gdb_scripts`), loaded when the program is under gdb's
+  `auto-load safe-path`, and `aljuna gdb-script` writes it to a file to
+  `source`; `aljuna lldb-script` is lldb's, to `command script import`.
+  They print every value as the source writes it (strings, lists,
+  maps, sets, arrays, slices, enums by variant, structs by field,
+  tuples, handles with their counts, channels with their waiters,
+  function values, interface values with their dynamic type,
+  durations and dates), name frames `package.function` and leave the
+  runtime's out, list a frame's locals under their own names with the
+  innermost of two in scope (`aljuna-locals`), set breakpoints by
+  source name on every instance of a generic function
+  (`aljuna-break`), and list the tasks (`info tasks`, `aljuna-tasks`):
+  every live task found as the runtime's own dump finds them, by the
+  owner word of each stack, with its state and what it waits on. In gdb
+  `task N` shows a parked task's stack in place of the selected
+  thread's, through an unwinder that gives the thread's innermost
+  frame the registers the task was switched out with (x86-64 and
+  arm64), so `bt`, `up` and the locals work in it, also on a core file
+  left by a panic; lldb prints such a stack by its frame pointers.
+  `runtime/aj.c` ends with the one table the scripts need that debug
+  information does not hold, `aj_debug_layout`: the numbers behind the
+  runtime's macros and anonymous enumerators, with a version.
+  `docs/debugging.md` is the user's page.
 - **Profiling.** Any program can be looked at while it runs, with
   nothing but its own executable and `aljuna`; none of it costs anything
   until it is asked for.

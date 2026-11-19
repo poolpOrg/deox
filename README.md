@@ -114,6 +114,9 @@ on, and clang 15 or later for `-backend=llvm`.
   places a counter per basic block): merging them, `aljuna cover
   -func` for a figure per function and `aljuna cover -html` for a page
   of the sources with what ran and what did not.
+- `internal/debugger` — the gdb and lldb scripts (Python) that show a
+  `-g` build as its source reads, and the C that puts gdb's inside the
+  build; `internal/cgen/debuginfo.go` writes what they read.
 - `internal/format` — `aljuna fmt`: prints a parsed file back in the
   canonical style of SYNTAX.md §20b with its comments, checked by a
   golden pair for each rule and a round trip over every source file in
@@ -206,6 +209,8 @@ aljuna mod tidy DIR                drop the requirements nothing imports, then f
 aljuna doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 aljuna prof FILE                   print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
 aljuna lsp                         serve the Language Server Protocol on standard input and output
+aljuna gdb-script                  print the path of the script that makes gdb show a program as its source reads; lldb-script for lldb
+aljuna lldb-script                 the same for lldb
 aljuna version                     print the version, the commit and date it was built from, and the toolchain it will use
 aljuna env [NAME]                  print the cache directory, the standard library, the target and the C compiler in use
 aljuna clean                       empty the build cache; -modcache also removes the fetched dependencies
@@ -223,9 +228,17 @@ builds into the cache and runs, and `aljuna clean` empties the cache.
 bash|zsh|fish` prints a completion script.
 
 `aljuna build -g` makes a program a debugger can follow in its `.aj`
-source: gdb and lldb set breakpoints by `.aj` file and line, step by
-statement and show `.aj` lines in backtraces. Locals are listed by
-`info locals` under their source name and a number (`total_1`), the
+source: gdb and lldb set breakpoints by `.aj` file and line or by
+source name (`break main.parse`), step by statement and show `.aj`
+lines in backtraces. The build carries a script for gdb, and `aljuna
+lldb-script` gives lldb's: values print as the source writes them
+(`Some(42)`, `Rect{w: 3, h: 4}`, a list's elements, a string's text),
+backtraces name `main.parse` and leave the runtime out,
+`aljuna-locals` lists a frame's variables under their own names, and
+`info tasks` and `task N` show every task and the stack of a parked
+one, also in the core a panic left ([docs/debugging.md](docs/debugging.md)).
+Under the debugger's own commands locals go by
+their source name and a number (`total_1`), the
 owning ones inside the frame struct `f_`; a struct's fields are
 `m_<name>` (SPEC §10). A panic prints the
 stack of its task after the message, with files and lines in a `-g`

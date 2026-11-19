@@ -430,6 +430,7 @@ func (g *Gen) newLocal(v *types.Var, t types.Type) *cvar {
 			cv.owned = true
 			cv.live = g.frameSlot("bool", base+"_live")
 		}
+		g.debugScope(base)
 	}
 	g.fn.vars[v] = cv
 	return cv
@@ -3451,6 +3452,7 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	g.helpers[key] = name
 	it := iface.Underlying().(*types.Interface)
 	box := g.boxName(concrete)
+	g.debugVtable(name, iface, concrete, box)
 	ifaceC := g.cType(iface)
 	var sb strings.Builder
 	// drop: destroy the boxed value and free the box.
