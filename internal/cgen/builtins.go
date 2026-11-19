@@ -172,6 +172,58 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			signo = "((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]"
 		}
 		body = fmt.Sprintf("int e = aj_rt_kill(self.pid, %s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", signo, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	// BEGIN pty and terminal (std/pty, std/term): the runtime's side is
+	// the block of the same name in aj.c.
+	case "term..fd":
+		body = "return (aj_int)p_f.fd;"
+	case "term..rt_isatty":
+		body = "return aj_rt_term_isatty((int)p_fd) != 0;"
+	case "term..rt_get_size":
+		// Rows above bit 16, columns below.
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int rows, cols; int e = aj_rt_term_get_size((int)p_fd, &rows, &cols);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = ((aj_int)rows << 16) | (aj_int)cols } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "term..rt_get_attrs":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_term_get((int)p_fd, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "term..rt_set_size", "term..rt_set_attrs", "term..rt_make_raw", "term..rt_set_echo":
+		rt := sig.Result.(*types.Named)
+		call := map[string]string{
+			"rt_set_size":  "aj_rt_term_set_size((int)p_fd, (int)p_rows, (int)p_cols)",
+			"rt_set_attrs": "aj_rt_term_set((int)p_fd, p_saved)",
+			"rt_make_raw":  "aj_rt_term_raw((int)p_fd)",
+			"rt_set_echo":  "aj_rt_term_echo((int)p_fd, p_on ? 1 : 0)",
+		}[fn.Name()]
+		body = fmt.Sprintf("int e = %s;\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "term..window_changes":
+		body = "aj_chan *ch = aj_chan_new(sizeof(uint32_t), 16, NULL);\n\tint signo = aj_rt_term_winch();\n\tif (signo != 0) aj_rt_signal_notify(signo, ch, 0);\n\treturn ch;"
+	case "pty..rt_open":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fd; int e = aj_rt_pty_open(&fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "pty..rt_name":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_pty_name((int)p_fd, &s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "pty..rt_spawn":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int pid; int e = aj_rt_pty_spawn(p_slave, p_cmd, (aj_list_raw *)&p_args, p_dir, (aj_list_raw *)&p_env, (int)p_rows, (int)p_cols, &pid);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (aj_int)pid } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "pty..rt_read":
+		// A master whose slave end is closed answers EIO on Linux and
+		// an end of input elsewhere: both are the end.
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_string s; int e = aj_rt_read(p_f.fd, p_max, &s, p_f.stop);\n\tif (e == EIO) { s = aj_str_from(\"\", 0); e = 0; }\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "pty..rt_wait":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("aj_int st; int e = aj_rt_wait((int)p_pid, &st);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = st } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "pty..rt_kill":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_rt_kill((int)p_pid, p_hard ? SIGKILL : SIGHUP);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	// END pty and terminal
 	case "prelude..swap":
 		// Bits change places: nothing is copied, nothing is dropped.
 		body = fmt.Sprintf("%s t = *p_a; *p_a = *p_b; *p_b = t;", g.cType(sig.Params[0].Type))

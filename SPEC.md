@@ -1787,6 +1787,25 @@ it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
 needs no other task to run. Not in: user-defined functions, the
 backup API, a pool.
+`term` is the terminal a program runs in: `is_terminal`, `size` and
+`set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
+which returns a guard that owns the file, reads keys through it and
+puts the terminal back when it is dropped, at the end of a scope, on
+an early return or on a panic, `read_password`, which turns echo off
+before the prompt shows, and the ANSI sequences kept small: sixteen
+colours with `fg`, `bg` and `paint`, `colors`, which is false off a
+terminal, under NO_COLOR and for a dumb terminal, and the cursor.
+`pty` is pseudo-terminals: `open` gives a `Master` that knows the
+path of its slave, and `start` runs a `process.Command` on a new one
+at a given size, as the leader of a session whose controlling
+terminal it is; the `Session` reads and writes the master through
+the poller, so a task waiting for the child parks, resizes it
+(`resize`, `match_size`), hangs up, kills and waits, and reaps the
+child when it is dropped without a wait. The end of the output is an
+empty read, on Linux too, where the system reports it as an error.
+Both sit on one marked block of the runtime (`posix_openpt`, `fork`
+and `setsid` for the child, `ioctl` for sizes, termios); a system
+without POSIX terminals gets the calls with ENOSYS behind them.
 Each package's `_test.aj` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place

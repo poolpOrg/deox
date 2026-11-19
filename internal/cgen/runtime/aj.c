@@ -4674,6 +4674,239 @@ int aj_rt_kill(int pid, int signo) {
 	return kill((pid_t)pid, signo) == 0 ? 0 : errno;
 }
 
+/* ================================================================== */
+/* BEGIN pty and terminal (std/pty, std/term)                          */
+/*                                                                     */
+/* Self-contained: nothing above or below calls into this block, and   */
+/* it calls nothing of the runtime but aj_cstr, aj_str_from,           */
+/* aj_str_data, aj_cloexec, aj_set_nonblock and aj_child_env. The libc */
+/* calls it makes: posix_openpt, grantpt, unlockpt, ptsname_r (ptsname */
+/* off Linux), open, close, read, write, pipe, fcntl, ioctl with       */
+/* TIOCGWINSZ, TIOCSWINSZ and TIOCSCTTY, fork, setsid, dup2, chdir,    */
+/* execvp, _exit, waitpid, isatty, tcgetattr, tcsetattr, cfmakeraw.    */
+/* A system without pseudo-terminals answers ENOSYS to all of it.      */
+/* ================================================================== */
+
+#if defined(_WIN32)
+
+int aj_rt_pty_open(int *master_fd) { (void)master_fd; return ENOSYS; }
+int aj_rt_pty_name(int master_fd, aj_string *name) { (void)master_fd; (void)name; return ENOSYS; }
+int aj_rt_pty_spawn(aj_string slave, aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *env, int rows, int cols, int *pid) {
+	(void)slave; (void)cmd; (void)args; (void)dir; (void)env; (void)rows; (void)cols; (void)pid;
+	return ENOSYS;
+}
+int aj_rt_term_get_size(int fd, int *rows, int *cols) { (void)fd; (void)rows; (void)cols; return ENOSYS; }
+int aj_rt_term_set_size(int fd, int rows, int cols) { (void)fd; (void)rows; (void)cols; return ENOSYS; }
+int aj_rt_term_isatty(int fd) { (void)fd; return 0; }
+int aj_rt_term_get(int fd, aj_string *saved) { (void)fd; (void)saved; return ENOSYS; }
+int aj_rt_term_set(int fd, aj_string saved) { (void)fd; (void)saved; return ENOSYS; }
+int aj_rt_term_raw(int fd) { (void)fd; return ENOSYS; }
+int aj_rt_term_echo(int fd, int on) { (void)fd; (void)on; return ENOSYS; }
+int aj_rt_term_winch(void) { return 0; }
+
+#else
+
+#include <termios.h>
+#include <sys/ioctl.h>
+#include <sys/wait.h>
+
+/* A new pseudo-terminal: the master end, unlocked, non-blocking so
+ * that reads and writes park in the poller, and not inherited. */
+int aj_rt_pty_open(int *master_fd) {
+	int fd = posix_openpt(O_RDWR | O_NOCTTY);
+	if (fd < 0) return errno;
+	if (grantpt(fd) != 0 || unlockpt(fd) != 0) {
+		int e = errno;
+		close(fd);
+		return e;
+	}
+	aj_cloexec(fd);
+	aj_set_nonblock(fd);
+	*master_fd = fd;
+	return 0;
+}
+
+/* The path of the slave end. */
+int aj_rt_pty_name(int master_fd, aj_string *name) {
+	char buf[128];
+#if defined(__linux__)
+	int e = ptsname_r(master_fd, buf, sizeof buf);
+	if (e != 0) return e > 0 ? e : errno;
+#else
+	/* ptsname answers from one static buffer: one caller at a time. */
+	static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&mu);
+	const char *p = ptsname(master_fd);
+	int e = p == NULL ? errno : 0;
+	if (p != NULL && strlen(p) >= sizeof buf) e = ERANGE;
+	if (e == 0) strcpy(buf, p);
+	pthread_mutex_unlock(&mu);
+	if (e != 0) return e;
+#endif
+	*name = aj_str_from(buf, strlen(buf));
+	return 0;
+}
+
+/* Starts cmd, found on PATH, in a session of its own whose
+ * controlling terminal is the slave end, which is also its three
+ * standard streams. The child is forked, not spawned: becoming the
+ * session leader and taking the terminal are steps no spawn attribute
+ * has everywhere. Between fork and exec it makes system calls only.
+ * A pipe that closes on exec brings back the errno of a step that
+ * failed, so that a command that cannot run is an error here and not
+ * a child that exits 127. */
+int aj_rt_pty_spawn(aj_string slave, aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *env, int rows, int cols, int *pid) {
+	aj_string *items = args->items;
+	char **argv = calloc(args->len + 2, sizeof(char *));
+	if (argv == NULL) return ENOMEM;
+	argv[0] = aj_cstr(cmd);
+	for (aj_size i = 0; i < args->len; i++) argv[i + 1] = aj_cstr(items[i]);
+	char **envp = env->len > 0 ? aj_child_env(env) : environ;
+	char *cdir = dir.len > 0 ? aj_cstr(dir) : NULL;
+	char *cslave = aj_cstr(slave);
+	struct winsize ws;
+	memset(&ws, 0, sizeof ws);
+	ws.ws_row = (unsigned short)rows;
+	ws.ws_col = (unsigned short)cols;
+	int report[2] = {-1, -1};
+	int e = 0;
+	pid_t child = -1;
+	if (pipe(report) != 0) e = errno;
+	if (e == 0) {
+		aj_cloexec(report[0]);
+		aj_cloexec(report[1]);
+		child = fork();
+		if (child < 0) e = errno;
+	}
+	if (e == 0 && child == 0) {
+		int failed = 0;
+		if (setsid() < 0) failed = errno;
+		int tty = -1;
+		if (failed == 0 && (tty = open(cslave, O_RDWR)) < 0) failed = errno;
+#if defined(TIOCSCTTY)
+		/* Linux gave the session its terminal at the open; the BSDs
+		 * and macOS want to be asked. */
+		if (failed == 0 && ioctl(tty, TIOCSCTTY, 0) != 0 && errno != EPERM) failed = errno;
+#endif
+		if (failed == 0 && rows > 0 && cols > 0 && ioctl(tty, TIOCSWINSZ, &ws) != 0) failed = errno;
+		if (failed == 0 && (dup2(tty, 0) < 0 || dup2(tty, 1) < 0 || dup2(tty, 2) < 0)) failed = errno;
+		if (failed == 0 && tty > 2) close(tty);
+		if (failed == 0 && cdir != NULL && chdir(cdir) != 0) failed = errno;
+		if (failed == 0) {
+			environ = envp;
+			execvp(argv[0], argv);
+			failed = errno;
+		}
+		ssize_t r = write(report[1], &failed, sizeof failed);
+		(void)r;
+		_exit(127);
+	}
+	if (report[1] >= 0) close(report[1]);
+	if (e == 0) {
+		/* Empty when the exec went through and closed the other end. */
+		int failed = 0;
+		ssize_t n;
+		do {
+			n = read(report[0], &failed, sizeof failed);
+		} while (n < 0 && errno == EINTR);
+		if (n == (ssize_t)sizeof failed && failed != 0) {
+			int st;
+			while (waitpid(child, &st, 0) < 0 && errno == EINTR) { }
+			e = failed;
+		}
+	}
+	if (report[0] >= 0) close(report[0]);
+	for (aj_size i = 0; i < args->len + 1; i++) free(argv[i]);
+	free(argv);
+	free(cdir);
+	free(cslave);
+	if (envp != environ) {
+		for (char **q = envp; *q != NULL; q++) free(*q);
+		free(envp);
+	}
+	if (e == 0) *pid = (int)child;
+	return e;
+}
+
+int aj_rt_term_get_size(int fd, int *rows, int *cols) {
+	struct winsize ws;
+	if (ioctl(fd, TIOCGWINSZ, &ws) != 0) return errno;
+	*rows = ws.ws_row;
+	*cols = ws.ws_col;
+	return 0;
+}
+
+/* The kernel sends SIGWINCH to the terminal's foreground processes
+ * when the size changes. */
+int aj_rt_term_set_size(int fd, int rows, int cols) {
+	struct winsize ws;
+	memset(&ws, 0, sizeof ws);
+	if (rows < 0 || rows > 0xFFFF || cols < 0 || cols > 0xFFFF) return EINVAL;
+	ws.ws_row = (unsigned short)rows;
+	ws.ws_col = (unsigned short)cols;
+	return ioctl(fd, TIOCSWINSZ, &ws) == 0 ? 0 : errno;
+}
+
+int aj_rt_term_isatty(int fd) {
+	return isatty(fd) == 1;
+}
+
+/* The terminal's settings, as the bytes of a struct termios: opaque
+ * to the program, which only hands them back to aj_rt_term_set. */
+int aj_rt_term_get(int fd, aj_string *saved) {
+	struct termios t;
+	/* The padding too: two readings of the same settings are the same
+	 * bytes. */
+	memset(&t, 0, sizeof t);
+	if (tcgetattr(fd, &t) != 0) return errno;
+	*saved = aj_str_from((const char *)&t, sizeof t);
+	return 0;
+}
+
+int aj_rt_term_set(int fd, aj_string saved) {
+	struct termios t;
+	if (saved.len != sizeof t) return EINVAL;
+	memcpy(&t, aj_str_data(saved), sizeof t);
+	for (;;) {
+		if (tcsetattr(fd, TCSADRAIN, &t) == 0) return 0;
+		if (errno != EINTR) return errno;
+	}
+}
+
+/* Raw mode: bytes as they are typed, no echo, no signals from keys. */
+int aj_rt_term_raw(int fd) {
+	struct termios t;
+	if (tcgetattr(fd, &t) != 0) return errno;
+	cfmakeraw(&t);
+	t.c_cc[VMIN] = 1;
+	t.c_cc[VTIME] = 0;
+	for (;;) {
+		if (tcsetattr(fd, TCSADRAIN, &t) == 0) return 0;
+		if (errno != EINTR) return errno;
+	}
+}
+
+int aj_rt_term_echo(int fd, int on) {
+	struct termios t;
+	if (tcgetattr(fd, &t) != 0) return errno;
+	if (on) t.c_lflag |= ECHO;
+	else t.c_lflag &= ~(tcflag_t)ECHO;
+	for (;;) {
+		if (tcsetattr(fd, TCSADRAIN, &t) == 0) return 0;
+		if (errno != EINTR) return errno;
+	}
+}
+
+/* The number of the signal a window change sends. */
+int aj_rt_term_winch(void) {
+	return SIGWINCH;
+}
+
+#endif
+
+/* END pty and terminal                                                */
+/* ================================================================== */
+
 /* Signals: the handler writes the number to a pipe; a task of the
  * runtime reads it and offers the signal to every channel subscribed
  * to it, dropping it when the channel is full. */

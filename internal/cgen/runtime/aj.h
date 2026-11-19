@@ -806,6 +806,20 @@ int aj_rt_spawn(aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *en
 int aj_rt_wait(int pid, aj_int *status);
 int aj_rt_kill(int pid, int signo);
 void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag);
+/* BEGIN pty and terminal (std/pty, std/term): see the block of the
+ * same name in aj.c. */
+int aj_rt_pty_open(int *master_fd);
+int aj_rt_pty_name(int master_fd, aj_string *name);
+int aj_rt_pty_spawn(aj_string slave, aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *env, int rows, int cols, int *pid);
+int aj_rt_term_get_size(int fd, int *rows, int *cols);
+int aj_rt_term_set_size(int fd, int rows, int cols);
+int aj_rt_term_isatty(int fd);
+int aj_rt_term_get(int fd, aj_string *saved);
+int aj_rt_term_set(int fd, aj_string saved);
+int aj_rt_term_raw(int fd);
+int aj_rt_term_echo(int fd, int on);
+int aj_rt_term_winch(void);
+/* END pty and terminal */
 aj_u64 aj_rt_entropy(void);
 aj_u64 aj_rt_splitmix(aj_u64 *state);
 /* n bytes from the operating system's cryptographic generator; ends the
