@@ -13,6 +13,33 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-19, the profiler
+
+The runtime gained a sampling CPU profiler, a heap profiler and a task
+dump (SPEC §10). What they cost when off is one load and one branch
+around every allocation and release (the heap profiler's switch), a
+store per task for the dump to find it by, and nothing for the CPU
+profiler: no timer, no handler. Same shared 4-core x86-64 Linux VM as
+the section below, busy with other work while this ran, so times are
+the minimum CPU time (user plus system) of 9 interleaved runs and good
+to about 3 %; the instruction counts are valgrind's and exact.
+
+| program (C backend) | before | off | CPU profile on | heap profile on | `-profile` build | `-profile`, CPU profile on |
+|---|---:|---:|---:|---:|---:|---:|
+| binarytrees 18, ms | 3711 | 3774 | 3680 | 4031 | 3722 | 3694 |
+| strings 2000000, ms | 624 | 627 | 620 | 613 | 662 | 670 |
+| tasks, ms | 424 | 438 | 424 | 457 | 448 | 441 |
+| binarytrees 14, instructions | 991.9 M | 1011.3 M | | | 1033.9 M | |
+| strings 200000, instructions | 753.6 M | 755.9 M | | | 770.1 M | |
+
+Off, the allocation check is 2.0 % more instructions in binarytrees,
+which does little but allocate and free, and 0.3 % in strings; neither
+shows in the times. Sampling at 100 Hz is not measurable. The heap
+profile at its default rate costs binarytrees 8 %: every allocation
+counts its bytes down in a call, and every release looks its address up
+in a filter. Frame pointers (`aljuna build -profile`) are 2 % more
+instructions on both, and between nothing and 6 % of the time.
+
 ## 2026-11-19, stack sizes
 
 The main task now has an 8 MiB stack and `runtime.with_stack` hands out

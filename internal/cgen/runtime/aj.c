@@ -42,6 +42,19 @@ void aj_init(int argc, char **argv) {
 static void aj_unwind(void);
 static void aj_backtrace(void);
 
+/* The profiler and the task dump live in their own section at the end of
+ * this file; these are its hooks in the rest of the runtime. */
+enum { AJ_THR_WORKER, AJ_THR_TIMER, AJ_THR_POLLER };
+enum {
+	AJ_WAIT_NONE, AJ_WAIT_CHAN_SEND, AJ_WAIT_CHAN_RECV, AJ_WAIT_SELECT, AJ_WAIT_FOREVER,
+	AJ_WAIT_SLEEP, AJ_WAIT_FD, AJ_WAIT_WG, AJ_WAIT_MUTEX
+};
+static void aj_prof_init(void);
+static void aj_prof_thread_start(int kind, void *worker);
+static bool aj_prof_poll_event(void *p);
+static void aj_prof_slab(char *base);
+static void aj_prof_flush(void);
+
 __attribute__((noreturn)) void aj_stack_overflow(void) {
 	/* The limit leaves a margin, so this runs on the overflowing task's
 	 * own stack. */
@@ -60,6 +73,7 @@ __attribute__((noreturn)) void aj_panic_cstr(const char *msg) {
 	aj_unwind();
 	fflush(stdout);
 	aj_cov_flush();
+	aj_prof_flush();
 	abort();
 }
 
@@ -71,6 +85,7 @@ __attribute__((noreturn)) void aj_panic(aj_string msg) {
 	aj_unwind();
 	fflush(stdout);
 	aj_cov_flush();
+	aj_prof_flush();
 	abort();
 }
 
@@ -526,7 +541,20 @@ struct aj_task {
 	 * its stack, so a waker can never resume a task that is still running. */
 	pthread_mutex_t **unlock_after;
 	int unlock_count;
+	/* For the task dump and the profiler: what a parked task waits on,
+	 * the frame of the innermost foreign call, and whether stack and
+	 * stack_size are being swapped (aj_with_stack) and disagree. */
+	int wait;
+	void *wait_on;
+	uintptr_t task_fp;
+	volatile bool swapping;
 };
+
+/* The last word of a task's stack names the task while it lives: the
+ * task dump finds every task by reading that word of every stack, so
+ * spawning one costs a store and no lock. */
+#define AJ_STACK_OWNER(stack, size) ((aj_task **)((char *)(stack) + (size) - sizeof(aj_task *)))
+static aj_task *aj_main_task_ptr;
 
 #define AJ_LOCAL_CAP 256
 
@@ -891,6 +919,7 @@ static void *aj_stack_alloc(aj_size size) {
 			aj_panic_cstr("cannot allocate a task stack");
 		}
 		m = (char *)(((uintptr_t)m + size - 1) & ~(uintptr_t)(size - 1));
+		aj_prof_slab(m);
 		if (aj_sched.cfree < AJ_STACK_SLAB) {
 			aj_sched.cfree = AJ_STACK_SLAB;
 			aj_sched.free_stacks = realloc(aj_sched.free_stacks, sizeof(void *) * (aj_size)aj_sched.cfree);
@@ -973,7 +1002,8 @@ static aj_task *aj_task_new(void (*fn)(void *), void *arg, aj_size stack_size) {
 	t->arg = arg;
 	t->stack_size = stack_size;
 	t->stack = aj_stack_alloc(t->stack_size);
-	uintptr_t top = ((uintptr_t)t->stack + t->stack_size) & ~(uintptr_t)15;
+	/* Below the owner word (AJ_STACK_OWNER). */
+	uintptr_t top = ((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15;
 #if defined(__aarch64__)
 	t->ctx.sp = top;
 	t->ctx.x30 = (uint64_t)(uintptr_t)aj_task_entry;
@@ -983,6 +1013,7 @@ static aj_task *aj_task_new(void (*fn)(void *), void *arg, aj_size stack_size) {
 	sp[1] = 0;                                   /* fake return address */
 	t->ctx.rsp = (uint64_t)(uintptr_t)sp;
 #endif
+	*AJ_STACK_OWNER(t->stack, t->stack_size) = t;
 	return t;
 }
 
@@ -1006,11 +1037,22 @@ void aj_with_stack(aj_size bytes, void (*fn)(void *), void *arg) {
 	void *stack = aj_stack_alloc(size);
 	void *saved = t->stack;
 	aj_size saved_size = t->stack_size;
+	/* A profiling signal between the two stores must not take one
+	 * stack's base with the other's size: the flag is set around them,
+	 * and the compiler kept from moving the stores past it. */
+	t->swapping = true;
+	__asm__ volatile("" ::: "memory");
 	t->stack = stack;
 	t->stack_size = size;
+	__asm__ volatile("" ::: "memory");
+	t->swapping = false;
 	aj_call_on_stack((char *)stack + size - 16, fn, arg);
+	t->swapping = true;
+	__asm__ volatile("" ::: "memory");
 	t->stack = saved;
 	t->stack_size = saved_size;
+	__asm__ volatile("" ::: "memory");
+	t->swapping = false;
 	aj_stack_free(stack, size);
 }
 
@@ -1036,12 +1078,14 @@ void aj_foreign_call(void (*fn)(void *), void *arg) {
 	}
 	char here;
 	uintptr_t base = t->callback > 0 ? t->sys_sp : AJ_CTX_SP(&w->ctx);
-	uintptr_t saved_sp = t->task_sp;
+	uintptr_t saved_sp = t->task_sp, saved_fp = t->task_fp;
 	t->task_sp = (uintptr_t)&here;
+	t->task_fp = (uintptr_t)__builtin_frame_address(0);
 	t->foreign++;
 	aj_call_on_stack((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
 	t->foreign--;
 	t->task_sp = saved_sp;
+	t->task_fp = saved_fp;
 }
 
 void aj_callback_call(void (*fn)(void *), void *arg) {
@@ -1079,8 +1123,10 @@ void aj_callback_call(void (*fn)(void *), void *arg) {
 
 /* aj_park switches to the worker; the worker releases the given mutexes
  * once the task is off its stack. Returns when another task readies it. */
-static void aj_park(pthread_mutex_t **unlock, int n) {
+static void aj_park(int why, void *on, pthread_mutex_t **unlock, int n) {
 	aj_task *t = aj_current();
+	t->wait = why;
+	t->wait_on = on;
 	if (t->callback > 0) {
 		for (int i = 0; i < n; i++) pthread_mutex_unlock(unlock[i]);
 		aj_panic_cstr("a callback from C cannot wait: no channel, timer or socket operation inside it");
@@ -1125,6 +1171,7 @@ static void aj_schedule(void) {
 				exit(aj_exit_code);
 			}
 			free(t->roots);
+			*AJ_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			aj_stack_free(t->stack, t->stack_size);
 			free(t);
 			break;
@@ -1139,6 +1186,7 @@ static void aj_schedule(void) {
 
 static void *aj_worker_main(void *p) {
 	aj_cur_worker = p;
+	aj_prof_thread_start(AJ_THR_WORKER, p);
 	aj_schedule();
 	return NULL;
 }
@@ -1182,6 +1230,8 @@ void aj_run(void (*fn)(void *), void *arg) {
 	aj_timer_init();
 	aj_task *main_task = aj_task_new(fn, arg, main_stack);
 	main_task->is_main = true;
+	aj_main_task_ptr = main_task;
+	aj_prof_init();
 	aj_global_push(main_task);
 	for (int i = 1; i < n; i++) {
 		aj_worker *w = aj_sched.workers[i];
@@ -1196,6 +1246,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 		pthread_attr_destroy(&attr);
 	}
 	aj_cur_worker = aj_sched.workers[0];
+	aj_prof_thread_start(AJ_THR_WORKER, aj_cur_worker);
 	aj_schedule();
 	abort();
 }
@@ -1640,7 +1691,9 @@ typedef struct aj_bt_frame {
 
 /* Runs every line program of the executable once, giving each frame the
  * row that covers its address. */
-static void aj_bt_lines(const aj_bt_image *im, aj_bt_frame *fr, int n) {
+/* With sorted set the frames are in address order (the profiler's, by
+ * the thousand), and a row looks only at those it covers. */
+static void aj_bt_lines(const aj_bt_image *im, aj_bt_frame *fr, int n, bool sorted) {
 	aj_dw all = { im->line, im->line + im->linesz, false };
 	while (all.p < all.end && !all.bad) {
 		uint64_t len = aj_dw_u(&all, 4);
@@ -1735,7 +1788,16 @@ static void aj_bt_lines(const aj_bt_image *im, aj_bt_frame *fr, int n) {
 			}
 			if (!row) continue;
 			if (have_prev && prev_addr < addr && prev_line > 0 && prev_line <= INT32_MAX) {
-				for (int i = 0; i < n; i++) {
+				int i = 0;
+				if (sorted) {
+					int hi = n;
+					while (i < hi) {
+						int mid = i + (hi - i) / 2;
+						if (fr[mid].addr < prev_addr) i = mid + 1; else hi = mid;
+					}
+				}
+				for (; i < n; i++) {
+					if (sorted && fr[i].addr >= addr) break;
 					if (fr[i].addr < prev_addr || fr[i].addr >= addr || fr[i].line != 0) continue;
 					fr[i].line = (int)prev_line;
 					aj_dw_file(&u, prev_file, fr[i].file, sizeof fr[i].file);
@@ -1774,7 +1836,7 @@ static void aj_backtrace(void) {
 			fr[i].line = 0;
 			fr[i].file[0] = '\0';
 		}
-		if (im.line != NULL) aj_bt_lines(&im, fr, n);
+		if (im.line != NULL) aj_bt_lines(&im, fr, n, false);
 		for (int i = 0; i < n; i++) {
 			const char *sym = aj_bt_symbol(&im, fr[i].addr);
 			size_t mark = b.len;
@@ -1950,7 +2012,7 @@ void aj_chan_send(aj_chan *c, const void *elem) {
 	aj_waiter w = { aj_current(), (void *)elem, NULL, 0, false, NULL };
 	aj_wq_push(&c->sendq, &c->sendq_tail, &w);
 	pthread_mutex_t *mu = &c->mu;
-	aj_park(&mu, 1);
+	aj_park(AJ_WAIT_CHAN_SEND, c, &mu, 1);
 	if (!w.ok) aj_panic_cstr("send on closed channel");
 }
 
@@ -1964,7 +2026,7 @@ bool aj_chan_recv(aj_chan *c, void *out) {
 	aj_waiter w = { aj_current(), out, NULL, 0, false, NULL };
 	aj_wq_push(&c->recvq, &c->recvq_tail, &w);
 	pthread_mutex_t *mu = &c->mu;
-	aj_park(&mu, 1);
+	aj_park(AJ_WAIT_CHAN_RECV, c, &mu, 1);
 	return w.ok;
 }
 
@@ -2034,7 +2096,7 @@ static uint32_t aj_rand(void) {
 int aj_select(aj_sel_case *cases, int n, bool has_default) {
 	if (n == 0) {
 		if (has_default) return -1;
-		aj_park(NULL, 0); /* blocks forever, as in Go */
+		aj_park(AJ_WAIT_FOREVER, NULL, NULL, 0); /* blocks forever, as in Go */
 		return -1;
 	}
 	/* Lock every channel once, in address order, so readiness is judged
@@ -2093,7 +2155,7 @@ int aj_select(aj_sel_case *cases, int n, bool has_default) {
 	}
 	pthread_mutex_t **mus = malloc(sizeof(pthread_mutex_t *) * (aj_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
-	aj_park(mus, nl);
+	aj_park(AJ_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
 	/* Woken: one case fired. Withdraw the other waiters. */
 	for (int j = 0; j < nl; j++) pthread_mutex_lock(&locks[j]->mu);
 	int chosen = sel.index;
@@ -2217,6 +2279,7 @@ static bool aj_pollwait_claim(aj_pollwait *w) {
  * its stack, so the poller can never ready a task that is still running. */
 static void *aj_poller_main(void *p) {
 	AJ_UNUSED(p);
+	aj_prof_thread_start(AJ_THR_POLLER, NULL);
 	for (;;) {
 #if defined(__linux__)
 		struct epoll_event evs[64];
@@ -2228,6 +2291,7 @@ static void *aj_poller_main(void *p) {
 		pthread_mutex_lock(&aj_poll_mu);
 		for (int i = 0; i < n; i++) {
 			aj_pollwait *w = evs[i].data.ptr;
+			if (aj_prof_poll_event(w)) continue; /* a task dump was asked for */
 			if (w == NULL || !aj_pollwait_claim(w)) continue;
 			w->err = (evs[i].events & EPOLLERR) ? EIO : 0;
 			aj_ready(w->task);
@@ -2243,6 +2307,7 @@ static void *aj_poller_main(void *p) {
 		pthread_mutex_lock(&aj_poll_mu);
 		for (int i = 0; i < n; i++) {
 			aj_pollwait *w = evs[i].udata;
+			if (aj_prof_poll_event(w)) continue; /* a task dump was asked for */
 			if (w == NULL || !aj_pollwait_claim(w)) continue;
 			w->err = (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0;
 			aj_ready(w->task);
@@ -2306,7 +2371,7 @@ int aj_wait_fd(int fd, int events) {
 		return e;
 	}
 	pthread_mutex_t *mu = &aj_poll_mu;
-	aj_park(&mu, 1);
+	aj_park(AJ_WAIT_FD, (void *)(uintptr_t)((unsigned)fd << 2 | (unsigned)(events & 3)), &mu, 1);
 	return w.err;
 }
 
@@ -2344,7 +2409,7 @@ int aj_wait_fd_or(int fd, int events, aj_chan *stop) {
 	cw.index = 1;
 	aj_wq_push(&stop->recvq, &stop->recvq_tail, &cw);
 	pthread_mutex_t *mus[2] = { &aj_poll_mu, &stop->mu };
-	aj_park(mus, 2);
+	aj_park(AJ_WAIT_FD, (void *)(uintptr_t)((unsigned)fd << 2 | (unsigned)(events & 3)), mus, 2);
 	/* Woken by one side; take the other down. */
 	pthread_mutex_lock(&stop->mu);
 	if (sel.index != 1) aj_wq_remove(&stop->recvq, &stop->recvq_tail, &cw);
@@ -2855,6 +2920,7 @@ int64_t aj_unix_ns(void) {
  * its stack, the same discipline as channels and the poller. */
 static void *aj_timer_main(void *p) {
 	AJ_UNUSED(p);
+	aj_prof_thread_start(AJ_THR_TIMER, NULL);
 	pthread_mutex_lock(&aj_timer_mu);
 	for (;;) {
 		if (aj_timers == NULL) {
@@ -2904,7 +2970,7 @@ void aj_sleep_ns(int64_t ns) {
 	*pp = &t;
 	pthread_cond_signal(&aj_timer_cv);
 	pthread_mutex_t *mu = &aj_timer_mu;
-	aj_park(&mu, 1);
+	aj_park(AJ_WAIT_SLEEP, NULL, &mu, 1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3313,7 +3379,7 @@ void aj_mutex_lock(aj_mutex *m) {
 	aj_waiter w = { aj_current(), NULL, NULL, 0, false, NULL };
 	aj_wq_push(&m->head, &m->tail, &w);
 	pthread_mutex_t *mu = &m->mu;
-	aj_park(&mu, 1);
+	aj_park(AJ_WAIT_MUTEX, m, &mu, 1);
 }
 
 void aj_mutex_unlock(aj_mutex *m) {
@@ -3360,7 +3426,7 @@ void aj_wg_wait(aj_wg *w) {
 	aj_waiter x = { aj_current(), NULL, NULL, 0, false, NULL };
 	aj_wq_push(&w->head, &w->tail, &x);
 	pthread_mutex_t *mu = &w->mu;
-	aj_park(&mu, 1);
+	aj_park(AJ_WAIT_WG, w, &mu, 1);
 }
 
 void aj_wg_free(aj_wg *w) {
@@ -3734,3 +3800,1693 @@ void aj_cov_flush(void) {
 
 /* Coverage: end                                                       */
 /* ------------------------------------------------------------------ */
+/* Profiling and the task dump                                         */
+
+/* Three tools for looking at a running program (SPEC §10), all off
+ * until asked for:
+ *
+ *   - a CPU profile, by sampling: ALJUNA_CPUPROFILE=FILE, or
+ *     runtime.start_cpu_profile for a window. A timer interrupts each
+ *     thread as it uses CPU time; the handler records where it was.
+ *   - a heap profile: ALJUNA_MEMPROFILE=FILE. One allocation in every
+ *     ALJUNA_MEMPROFILE_RATE bytes (512 KiB) is recorded with its stack,
+ *     and its release is noticed, so the profile knows what is in use.
+ *     It counts what malloc hands out. A task's stack is not that: it
+ *     is address space from a pool, touched as far as the task goes and
+ *     reused by the next; a task shows as its descriptor, allocated
+ *     where it was spawned.
+ *   - a task dump: SIGQUIT (ALJUNA_TASKDUMP names another signal, or 0
+ *     for none), or runtime.dump_tasks. Every task, what it waits on,
+ *     and its stack, on stderr; the program carries on.
+ *
+ * Profiles are written in pprof's format (profile.proto, uncompressed),
+ * with the names already resolved by the panic trace's symboliser, so
+ * the file stands alone: `aljuna prof` and `go tool pprof` both read it.
+ *
+ * The memory this section allocates for itself is not profiled: below
+ * this line malloc and free are the C library's again. */
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+
+#if !defined(AJ_BT_ELF)
+#include <dlfcn.h>
+#endif
+
+/* Program counters below this are not addresses but the names of what a
+ * sample could not be walked through. */
+enum {
+	AJ_SYN_SCHED = 1, /* a worker with no task: looking for work, switching */
+	AJ_SYN_FOREIGN,   /* C code called from a task: its frames are not walked */
+	AJ_SYN_TIMER,     /* the timer thread */
+	AJ_SYN_POLLER,    /* the poller thread */
+	AJ_SYN_UNWALKED,  /* a task whose stack could not be told (mid stack switch) */
+	AJ_SYN_LOST,      /* samples dropped: the buffer was full */
+	AJ_SYN_OTHER,     /* a thread that is not the runtime's */
+	AJ_SYN_RUNTIME,   /* an allocation made outside any task */
+	AJ_SYN_MAX
+};
+
+static const char *const aj_syn_names[AJ_SYN_MAX] = {
+	"", "runtime.scheduler", "runtime.foreign", "runtime.timer", "runtime.poller",
+	"runtime.unwalkable", "runtime.lost_samples", "runtime.other_threads", "runtime.outside_tasks",
+};
+
+#define AJ_PROF_DEPTH 64
+
+/* One record per thread of the runtime, never freed; the list is only
+ * added to at its head, so it can be read without a lock. */
+typedef struct aj_prof_thread {
+	struct aj_prof_thread *next;
+	pthread_t th;
+	long tid;
+	int kind;
+	aj_worker *w;
+	/* CPU samples: stacks with their counts, in a table only this thread
+	 * writes (in its signal handler). An entry is hash, count, depth and
+	 * the addresses; index maps a hash to an entry's offset plus one. */
+	uintptr_t *arena;
+	uint32_t *index;
+	size_t used;
+	uint64_t lost;
+	_Atomic int busy;
+	uintptr_t scratch[AJ_PROF_DEPTH];
+#if defined(__linux__)
+	timer_t timer;
+	bool has_timer;
+#endif
+	/* The task dump: where this worker was when it was stopped. */
+	_Atomic int dump_ack;
+	int dump_n;
+	uintptr_t dump_sp;
+	uintptr_t dump_pcs[AJ_PROF_DEPTH];
+} aj_prof_thread;
+
+#define AJ_PROF_ARENA ((size_t)1 << 19) /* words: 4 MiB of address space a thread */
+#define AJ_PROF_SLOTS ((size_t)1 << 15)
+
+static _Atomic(aj_prof_thread *) aj_prof_threads;
+static __thread aj_prof_thread *aj_prof_self;
+static pthread_mutex_t aj_prof_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static struct {
+	_Atomic int on;
+	int fd;
+	int hz;
+	bool itimer; /* one process-wide timer instead of one a thread */
+	bool handler;
+	int64_t started;
+	_Atomic uint64_t stray; /* samples that landed on threads not ours */
+	char path[4096];
+	bool at_exit;
+} aj_cpu = { .fd = -1 };
+
+static struct {
+	_Atomic int req;  /* the number of the dump being taken */
+	_Atomic int hold; /* workers stay stopped while this is the dump's number */
+	_Atomic int done; /* the last dump finished */
+	int pipe[2];
+	int signo;
+} aj_dump = { .pipe = { -1, -1 } };
+
+/* The machine state a signal interrupted. Without it (a system this
+ * was not written for) there is no CPU profile and a running task's
+ * stack is not shown. */
+#if defined(__linux__) && defined(__x86_64__)
+#include <ucontext.h>
+#define AJ_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.gregs[REG_RIP], sp = (uintptr_t)(uc)->uc_mcontext.gregs[REG_RSP], fp = (uintptr_t)(uc)->uc_mcontext.gregs[REG_RBP])
+#elif defined(__linux__) && defined(__aarch64__)
+#include <ucontext.h>
+#define AJ_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext.pc, sp = (uintptr_t)(uc)->uc_mcontext.sp, fp = (uintptr_t)(uc)->uc_mcontext.regs[29])
+#define AJ_UC_LR(uc) ((uintptr_t)(uc)->uc_mcontext.regs[30])
+#elif defined(__APPLE__) && defined(__x86_64__)
+#include <sys/ucontext.h>
+#define AJ_UC(uc, pc, sp, fp) (pc = (uintptr_t)(uc)->uc_mcontext->__ss.__rip, sp = (uintptr_t)(uc)->uc_mcontext->__ss.__rsp, fp = (uintptr_t)(uc)->uc_mcontext->__ss.__rbp)
+#elif defined(__APPLE__) && defined(__aarch64__)
+#include <sys/ucontext.h>
+#define AJ_UC(uc, pc, sp, fp) (pc = (uintptr_t)__darwin_arm_thread_state64_get_pc((uc)->uc_mcontext->__ss), sp = (uintptr_t)__darwin_arm_thread_state64_get_sp((uc)->uc_mcontext->__ss), fp = (uintptr_t)__darwin_arm_thread_state64_get_fp((uc)->uc_mcontext->__ss))
+#define AJ_UC_LR(uc) ((uintptr_t)__darwin_arm_thread_state64_get_lr((uc)->uc_mcontext->__ss))
+#endif
+#if !defined(AJ_UC_LR)
+#define AJ_UC_LR(uc) ((uintptr_t)0)
+#endif
+
+/* The caller of the function a signal interrupted, when the function
+ * was at an instruction where its frame record does not exist: on its
+ * way in, before the record is made, or on its way out, after it is
+ * undone. The frame pointer is then still (or again) the caller's, and
+ * following it alone would skip the caller. Returns 0 anywhere else.
+ * Reads the instruction at pc, which was about to be executed, and at
+ * most one word of the stack inside [sp, hi). */
+static uintptr_t aj_prof_entry_caller(uintptr_t pc, uintptr_t sp, uintptr_t hi, uintptr_t lr) {
+#if defined(__x86_64__)
+	AJ_UNUSED(lr);
+	if (pc >> 47 != 0) return 0; /* not the program's code: the kernel's vsyscall page cannot be read */
+	const uint8_t *ip = (const uint8_t *)pc;
+	uintptr_t at;
+	if (ip[0] == 0x55 || ip[0] == 0xc3) at = sp; /* push %rbp; ret */
+	else if (ip[0] == 0xf3 && ip[1] == 0x0f && ip[2] == 0x1e && ip[3] == 0xfa) at = sp; /* endbr64 */
+	else if (ip[0] == 0x48 && ip[1] == 0x89 && ip[2] == 0xe5) at = sp + 8; /* mov %rsp, %rbp */
+	else return 0;
+	if (at < sp || at > hi - sizeof(uintptr_t) || (at & 7) != 0) return 0;
+	return *(const uintptr_t *)at;
+#elif defined(__aarch64__)
+	AJ_UNUSED(sp);
+	AJ_UNUSED(hi);
+	if ((pc & 3) != 0) return 0;
+	uint32_t insn = *(const uint32_t *)pc;
+	/* stp x29, x30, [sp, #-N]!; mov x29, sp; ret */
+	if ((insn & 0xffc07fffu) == 0xa9807bfdu || insn == 0x910003fdu || insn == 0xd65f03c0u) return lr;
+	return 0;
+#else
+	return 0;
+#endif
+}
+
+/* The routines written in assembly have no size in the symbol table,
+ * and a sample inside one is told by its address: which of them holds
+ * pc, NULL for none. They are laid out in the order they are written. */
+extern const char aj_prof_strip[] __asm__(AJ_SYM(aj_stack_strip));
+
+static const char *aj_prof_asm(uintptr_t pc) {
+	uintptr_t sw = (uintptr_t)aj_ctx_switch, call = (uintptr_t)aj_call_on_stack, strip = (uintptr_t)aj_prof_strip;
+	if (pc >= sw && pc - sw < (call > sw && call - sw < 256 ? call - sw : 64)) return "aj_ctx_switch";
+	if (pc >= call && pc - call < (strip > call && strip - call < 64 ? strip - call : 32)) return "aj_call_on_stack";
+	if (pc >= strip && pc - strip < 96) return "aj_stack_strip";
+	return NULL;
+}
+
+/* Follows frame records upward from fp, reading only inside [lo, hi),
+ * and appends the callers' addresses, each one byte inside its call
+ * instruction. A frame that kept no frame pointer ends the walk or
+ * yields an address that names nothing. Async-signal-safe. */
+static int aj_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pcs, int n, int max) {
+	if (hi < 2 * sizeof(uintptr_t)) return n;
+	while (n < max) {
+		if (fp < lo || fp > hi - 2 * sizeof(uintptr_t) || (fp & (sizeof(uintptr_t) - 1)) != 0) break;
+		uintptr_t next = ((const uintptr_t *)fp)[0], ret = ((const uintptr_t *)fp)[1];
+		/* The outermost frame of a task has no caller: on arm64 what it
+		 * holds as one is the address the task was started at. */
+		if (ret < 4096 || ret == (uintptr_t)aj_task_entry) break;
+		pcs[n++] = ret - 1;
+		if (next <= fp) break;
+		lo = fp + 2 * sizeof(uintptr_t);
+		fp = next;
+	}
+	return n;
+}
+
+/* The stack of the code a signal interrupted on this thread, innermost
+ * first, as addresses and AJ_SYN_ markers. What state the thread is in
+ * is told from its stack pointer: inside the current task's stack it is
+ * the task's code; outside it with a foreign call in progress it is C
+ * code on the thread's own stack; otherwise it is the scheduler, which
+ * includes the instants of a context switch, where the registers belong
+ * half to one side and half to the other. Only a task's stack is ever
+ * read, and only between the stack pointer and its end.
+ * Async-signal-safe. */
+static int aj_prof_walk(aj_prof_thread *pt, uintptr_t pc, uintptr_t sp, uintptr_t fp, uintptr_t lr, uintptr_t *pcs, int max) {
+	int n = 0;
+	pcs[n++] = pc;
+	if (pt->kind == AJ_THR_TIMER) {
+		pcs[n++] = AJ_SYN_TIMER;
+		return n;
+	}
+	if (pt->kind == AJ_THR_POLLER) {
+		pcs[n++] = AJ_SYN_POLLER;
+		return n;
+	}
+	aj_task *t = pt->w->current;
+	const char *in_asm = aj_prof_asm(pc);
+	if (t == NULL || (in_asm != NULL && in_asm[3] == 'c' && in_asm[4] == 't')) { /* aj_ctx_switch */
+		pcs[n++] = AJ_SYN_SCHED;
+		return n;
+	}
+	if (t->swapping) {
+		pcs[n++] = AJ_SYN_UNWALKED;
+		return n;
+	}
+	uintptr_t lo = (uintptr_t)t->stack, hi = lo + t->stack_size - sizeof(aj_task *);
+	bool on_task = sp >= lo && sp < hi;
+	if (!on_task && t->foreign == 0) {
+		pcs[n++] = AJ_SYN_SCHED;
+		return n;
+	}
+#if defined(AJ_BT_FP)
+	if (on_task) {
+		uintptr_t caller = aj_prof_entry_caller(pc, sp, hi, lr);
+		if (caller >= 4096) pcs[n++] = caller - 1;
+		n = aj_prof_chain(fp, sp, hi, pcs, n, max - 2);
+	}
+	if (t->foreign > 0 && n < max - 2) {
+		/* In C, or in a callback from it: the C frames in between are on
+		 * the thread's stack and keep no frame pointers; the task's own
+		 * resume at the frame of the foreign call. */
+		uintptr_t tfp = t->task_fp;
+		if (tfp >= lo && tfp <= hi - 2 * sizeof(uintptr_t) && (tfp & (sizeof(uintptr_t) - 1)) == 0 && (!on_task || tfp > sp)) {
+			/* Unless the walk above already came through it (the task is
+			 * between entering the call and leaving its stack). */
+			bool seen = false;
+			uintptr_t ret = ((const uintptr_t *)tfp)[1];
+			for (int i = 1; i < n; i++)
+				if (pcs[i] == ret - 1) seen = true;
+			if (!seen) {
+				pcs[n++] = AJ_SYN_FOREIGN;
+				n = aj_prof_chain(tfp, lo, hi, pcs, n, max);
+			}
+		} else if (!on_task) {
+			pcs[n++] = AJ_SYN_FOREIGN;
+		}
+	}
+#else
+	/* No frame pointers in this build: the innermost address is exact,
+	 * and under it only what the task was started with is known. */
+	AJ_UNUSED(lr);
+	if (!on_task) pcs[n++] = AJ_SYN_FOREIGN;
+	pcs[n++] = (uintptr_t)t->fn;
+#endif
+	return n;
+}
+
+static uint64_t aj_prof_hash(const uintptr_t *pcs, int n) {
+	uint64_t h = 0x9e3779b97f4a7c15ull ^ (uint64_t)n;
+	for (int i = 0; i < n; i++) {
+		h ^= (uint64_t)pcs[i];
+		h *= 0xff51afd7ed558ccdull;
+		h ^= h >> 29;
+	}
+	return h | 1;
+}
+
+/* Counts weight samples of the stack in the thread's table. Only the
+ * thread itself calls this, from its handler. */
+static void aj_prof_record(aj_prof_thread *pt, const uintptr_t *pcs, int n, uintptr_t weight) {
+	if (pt->arena == NULL) return;
+	uint64_t h = aj_prof_hash(pcs, n);
+	size_t slot = (size_t)(h >> 20) & (AJ_PROF_SLOTS - 1);
+	for (size_t probe = 0; probe < 64; probe++, slot = (slot + 1) & (AJ_PROF_SLOTS - 1)) {
+		uint32_t at = pt->index[slot];
+		if (at == 0) {
+			if (pt->used + 3 + (size_t)n > AJ_PROF_ARENA) break;
+			uintptr_t *e = pt->arena + pt->used;
+			e[0] = (uintptr_t)h;
+			e[1] = weight;
+			e[2] = (uintptr_t)n;
+			for (int i = 0; i < n; i++) e[3 + i] = pcs[i];
+			pt->index[slot] = (uint32_t)pt->used + 1;
+			pt->used += 3 + (size_t)n;
+			return;
+		}
+		uintptr_t *e = pt->arena + (at - 1);
+		if (e[0] != (uintptr_t)h || e[2] != (uintptr_t)n) continue;
+		bool same = true;
+		for (int i = 0; i < n && same; i++) same = e[3 + i] == pcs[i];
+		if (same) {
+			e[1] += weight;
+			return;
+		}
+	}
+	pt->lost += weight;
+}
+
+/* SIGPROF: a profiling tick, or the task dump stopping the workers. */
+static void aj_prof_handler(int sig, siginfo_t *si, void *ucv) {
+	AJ_UNUSED(sig);
+	int saved = errno;
+	aj_prof_thread *pt = aj_prof_self;
+	bool tick = true;
+#if defined(SI_TKILL)
+	if (si != NULL && si->si_code == SI_TKILL) tick = false;
+#endif
+	if (si != NULL && si->si_code == SI_USER) tick = false;
+	if (pt == NULL) {
+		if (tick && atomic_load(&aj_cpu.on)) atomic_fetch_add(&aj_cpu.stray, 1);
+		errno = saved;
+		return;
+	}
+	uintptr_t pc = 0, sp = 0, fp = 0, lr = 0;
+#if defined(AJ_UC)
+	const ucontext_t *uc = ucv;
+	AJ_UC(uc, pc, sp, fp);
+	lr = AJ_UC_LR(uc);
+#else
+	AJ_UNUSED(ucv);
+#endif
+	int req = atomic_load(&aj_dump.req);
+	if (pt->kind == AJ_THR_WORKER && req != atomic_load(&pt->dump_ack) && atomic_load(&aj_dump.hold) == req) {
+		pt->dump_n = pc != 0 ? aj_prof_walk(pt, pc, sp, fp, lr, pt->dump_pcs, AJ_PROF_DEPTH) : 0;
+		pt->dump_sp = sp;
+		atomic_store(&pt->dump_ack, req);
+		while (atomic_load(&aj_dump.hold) == req) {
+			struct timespec ts = { 0, 200000 };
+			nanosleep(&ts, NULL);
+		}
+	}
+	if (tick && pc != 0 && atomic_load(&aj_cpu.on)) {
+		atomic_store(&pt->busy, 1);
+		if (atomic_load(&aj_cpu.on)) {
+			/* A timer that expired again before its signal was taken (the
+			 * kernel counts CPU time in ticks, coarser than a high sampling
+			 * rate) says how often: this stack stands for them all. */
+			uintptr_t weight = 1;
+#if defined(__linux__) && defined(SI_TIMER)
+			if (si != NULL && si->si_code == SI_TIMER && si->si_overrun > 0) weight += (uintptr_t)si->si_overrun;
+#endif
+			int n = aj_prof_walk(pt, pc, sp, fp, lr, pt->scratch, AJ_PROF_DEPTH);
+			aj_prof_record(pt, pt->scratch, n, weight);
+		}
+		atomic_store(&pt->busy, 0);
+	}
+	errno = saved;
+}
+
+static void aj_prof_install(void) {
+	if (aj_cpu.handler) return;
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_sigaction = aj_prof_handler;
+	sa.sa_flags = SA_SIGINFO | SA_RESTART;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGPROF, &sa, NULL);
+	aj_cpu.handler = true;
+}
+
+static void *aj_prof_map(size_t bytes) {
+	void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	return m == MAP_FAILED ? NULL : m;
+}
+
+/* Per-thread CPU-time timers (Linux): each thread is interrupted in
+ * proportion to the CPU time it used itself. One process-wide
+ * ITIMER_PROF undercounts a program on several cores, because the kernel
+ * delivers its signal to one thread at a time and merges those still
+ * pending, which is why Go left it for these. The timer functions are
+ * weak, so a C library that keeps them in a librt the program was not
+ * linked with falls back on the process-wide timer. */
+#if defined(__linux__)
+#include <sys/syscall.h>
+#pragma weak timer_create
+#pragma weak timer_settime
+#pragma weak timer_delete
+static bool aj_prof_timer_arm(aj_prof_thread *pt) {
+	if (timer_create == NULL || timer_settime == NULL || timer_delete == NULL) return false;
+	clockid_t clock;
+	if (pthread_getcpuclockid(pt->th, &clock) != 0) return false;
+	struct sigevent sev;
+	memset(&sev, 0, sizeof sev);
+	sev.sigev_notify = SIGEV_THREAD_ID;
+	sev.sigev_signo = SIGPROF;
+#if defined(sigev_notify_thread_id)
+	sev.sigev_notify_thread_id = (pid_t)pt->tid;
+#else
+	sev._sigev_un._tid = (pid_t)pt->tid;
+#endif
+	if (timer_create(clock, &sev, &pt->timer) != 0) return false;
+	long ns = 1000000000L / aj_cpu.hz;
+	struct itimerspec its = { { ns / 1000000000L, ns % 1000000000L }, { ns / 1000000000L, ns % 1000000000L } };
+	if (timer_settime(pt->timer, 0, &its, NULL) != 0) {
+		timer_delete(pt->timer);
+		return false;
+	}
+	pt->has_timer = true;
+	return true;
+}
+
+static void aj_prof_timer_disarm(aj_prof_thread *pt) {
+	if (!pt->has_timer) return;
+	timer_delete(pt->timer);
+	pt->has_timer = false;
+}
+#else
+static bool aj_prof_timer_arm(aj_prof_thread *pt) {
+	AJ_UNUSED(pt);
+	return false;
+}
+static void aj_prof_timer_disarm(aj_prof_thread *pt) { AJ_UNUSED(pt); }
+#endif
+
+static void aj_prof_itimer(int hz) {
+	struct itimerval it;
+	memset(&it, 0, sizeof it);
+	if (hz > 0) {
+		it.it_interval.tv_sec = 0;
+		it.it_interval.tv_usec = 1000000 / hz;
+		if (it.it_interval.tv_usec == 0) it.it_interval.tv_usec = 1;
+		it.it_value = it.it_interval;
+	}
+	setitimer(ITIMER_PROF, &it, NULL);
+}
+
+/* With aj_prof_mu held: an empty sample table for the thread. */
+static bool aj_prof_thread_reset(aj_prof_thread *pt) {
+	if (pt->arena == NULL) {
+		uintptr_t *arena = aj_prof_map(AJ_PROF_ARENA * sizeof(uintptr_t));
+		uint32_t *index = aj_prof_map(AJ_PROF_SLOTS * sizeof(uint32_t));
+		if (arena == NULL || index == NULL) return false;
+		pt->index = index;
+		pt->arena = arena;
+	} else {
+		memset(pt->index, 0, AJ_PROF_SLOTS * sizeof(uint32_t));
+	}
+	pt->used = 0;
+	pt->lost = 0;
+	return true;
+}
+
+static void aj_prof_thread_start(int kind, void *worker) {
+	aj_prof_thread *pt = calloc(1, sizeof *pt);
+	if (pt == NULL) return;
+	pt->th = pthread_self();
+	pt->kind = kind;
+	pt->w = worker;
+#if defined(__linux__)
+	pt->tid = (long)syscall(SYS_gettid);
+#endif
+	pthread_mutex_lock(&aj_prof_mu);
+	pt->next = atomic_load(&aj_prof_threads);
+	aj_prof_self = pt;
+	atomic_store(&aj_prof_threads, pt);
+	/* A thread that starts while a profile is being taken joins it. */
+	if (atomic_load(&aj_cpu.on) && aj_prof_thread_reset(pt) && !aj_cpu.itimer && !aj_prof_timer_arm(pt)) {
+		aj_cpu.itimer = true;
+		for (aj_prof_thread *o = pt; o != NULL; o = o->next) aj_prof_timer_disarm(o);
+		aj_prof_itimer(aj_cpu.hz);
+	}
+	pthread_mutex_unlock(&aj_prof_mu);
+}
+
+/* A growing byte buffer; mem is set when memory ran out, and whatever
+ * was being built is then not written. */
+typedef struct aj_pb {
+	uint8_t *p;
+	size_t len, cap;
+	bool mem;
+} aj_pb;
+
+static void aj_pb_bytes(aj_pb *b, const void *data, size_t n) {
+	if (b->mem) return;
+	if (b->len + n > b->cap) {
+		size_t cap = b->cap ? b->cap * 2 : 4096;
+		while (cap < b->len + n) cap *= 2;
+		uint8_t *p = realloc(b->p, cap);
+		if (p == NULL) {
+			b->mem = true;
+			return;
+		}
+		b->p = p;
+		b->cap = cap;
+	}
+	memcpy(b->p + b->len, data, n);
+	b->len += n;
+}
+
+static void aj_pb_varint(aj_pb *b, uint64_t v) {
+	uint8_t tmp[10];
+	int n = 0;
+	do {
+		tmp[n] = (uint8_t)(v & 0x7f);
+		v >>= 7;
+		if (v != 0) tmp[n] |= 0x80;
+		n++;
+	} while (v != 0);
+	aj_pb_bytes(b, tmp, (size_t)n);
+}
+
+/* The protocol buffer encodings a profile needs: an integer field, and
+ * a field holding bytes (a string, a message, a packed list). */
+static void aj_pb_int(aj_pb *b, int field, uint64_t v) {
+	if (v == 0) return;
+	aj_pb_varint(b, (uint64_t)field << 3);
+	aj_pb_varint(b, v);
+}
+
+static void aj_pb_data(aj_pb *b, int field, const void *data, size_t n) {
+	aj_pb_varint(b, (uint64_t)field << 3 | 2);
+	aj_pb_varint(b, n);
+	aj_pb_bytes(b, data, n);
+}
+
+/* What is known of one address of a profile or a dump. */
+typedef struct aj_prof_loc {
+	uintptr_t addr;
+	uint64_t name, sysname, file; /* string table indexes */
+	int line;
+	uint64_t func; /* function id, 1-based */
+	bool program;  /* a function of the program, not the runtime's or C's */
+} aj_prof_loc;
+
+/* Interned strings: the profile's string table. */
+typedef struct aj_prof_strs {
+	char **v;
+	size_t n, cap;
+	uint32_t *slots; /* index plus one */
+	size_t nslots;
+	bool mem;
+} aj_prof_strs;
+
+static uint64_t aj_prof_strhash(const char *s) {
+	uint64_t h = 0xcbf29ce484222325ull;
+	for (; *s != '\0'; s++) h = (h ^ (uint8_t)*s) * 0x100000001b3ull;
+	return h ^ h >> 29;
+}
+
+static uint64_t aj_prof_str(aj_prof_strs *t, const char *s) {
+	if (t->mem) return 0;
+	if ((t->n + 1) * 2 > t->nslots) {
+		size_t ns = t->nslots ? t->nslots * 2 : 1024;
+		uint32_t *slots = calloc(ns, sizeof *slots);
+		if (slots == NULL) {
+			t->mem = true;
+			return 0;
+		}
+		for (size_t i = 0; i < t->n; i++) {
+			size_t h = (size_t)aj_prof_strhash(t->v[i]) & (ns - 1);
+			while (slots[h] != 0) h = (h + 1) & (ns - 1);
+			slots[h] = (uint32_t)i + 1;
+		}
+		free(t->slots);
+		t->slots = slots;
+		t->nslots = ns;
+	}
+	size_t h = (size_t)aj_prof_strhash(s) & (t->nslots - 1);
+	for (; t->slots[h] != 0; h = (h + 1) & (t->nslots - 1))
+		if (strcmp(t->v[t->slots[h] - 1], s) == 0) return t->slots[h] - 1;
+	if (t->n == t->cap) {
+		size_t cap = t->cap ? t->cap * 2 : 256;
+		char **v = realloc(t->v, cap * sizeof *v);
+		if (v == NULL) {
+			t->mem = true;
+			return 0;
+		}
+		t->v = v;
+		t->cap = cap;
+	}
+	char *copy = strdup(s);
+	if (copy == NULL) {
+		t->mem = true;
+		return 0;
+	}
+	t->v[t->n] = copy;
+	t->slots[h] = (uint32_t)t->n + 1;
+	return t->n++;
+}
+
+static void aj_prof_strs_free(aj_prof_strs *t) {
+	for (size_t i = 0; i < t->n; i++) free(t->v[i]);
+	free(t->v);
+	free(t->slots);
+	memset(t, 0, sizeof *t);
+}
+
+static int aj_prof_cmp_addr(const void *a, const void *b) {
+	uintptr_t x = *(const uintptr_t *)a, y = *(const uintptr_t *)b;
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
+#if defined(AJ_BT_ELF)
+typedef struct aj_prof_fn {
+	uintptr_t lo, hi;
+	const char *name;
+} aj_prof_fn;
+
+static int aj_prof_cmp_fn(const void *a, const void *b) {
+	const aj_prof_fn *x = a, *y = b;
+	return x->lo < y->lo ? -1 : x->lo > y->lo ? 1 : 0;
+}
+
+/* The shared object an address outside the executable belongs to. */
+typedef struct aj_prof_obj {
+	uintptr_t addr;
+	const char *name;
+} aj_prof_obj;
+
+static int aj_prof_find_obj(struct dl_phdr_info *info, size_t size, void *data) {
+	AJ_UNUSED(size);
+	aj_prof_obj *o = data;
+	for (int i = 0; i < info->dlpi_phnum; i++) {
+		const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+		if (ph->p_type != PT_LOAD) continue;
+		uintptr_t lo = (uintptr_t)info->dlpi_addr + ph->p_vaddr;
+		if (o->addr >= lo && o->addr - lo < ph->p_memsz) {
+			o->name = info->dlpi_name;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+#include <dlfcn.h>
+#pragma weak dladdr
+#endif
+
+/* Resolves n sorted, distinct addresses: the function each is in,
+ * demangled to its source form when it is the program's, and its file
+ * and line when the executable has a line table. locs[i] answers
+ * addrs[i]. The markers resolve to their names. */
+static void aj_prof_symbolize(const uintptr_t *addrs, size_t n, aj_prof_loc *locs, aj_prof_strs *strs, bool *has_lines) {
+	char name[512];
+	name[0] = '\0';
+	*has_lines = false;
+	for (size_t i = 0; i < n; i++) {
+		memset(&locs[i], 0, sizeof locs[i]);
+		locs[i].addr = addrs[i];
+	}
+#if defined(AJ_BT_ELF)
+	aj_bt_image im;
+	bool open = aj_bt_open(&im);
+	aj_prof_fn *fns = NULL;
+	size_t nfns = 0;
+	aj_bt_frame *fr = NULL;
+	if (open && im.strsz > 0 && im.str[im.strsz - 1] == '\0') {
+		fns = malloc((im.nsyms + 1) * sizeof *fns);
+		for (size_t i = 0; fns != NULL && i < im.nsyms; i++) {
+			const Elf64_Sym *s = &im.syms[i];
+			if (ELF64_ST_TYPE(s->st_info) != STT_FUNC || s->st_shndx == SHN_UNDEF || s->st_name >= im.strsz) continue;
+			fns[nfns].lo = s->st_value;
+			fns[nfns].hi = s->st_value + (s->st_size ? s->st_size : 1);
+			fns[nfns].name = im.str + s->st_name;
+			nfns++;
+		}
+		if (fns != NULL) qsort(fns, nfns, sizeof *fns, aj_prof_cmp_fn);
+	}
+	if (open && im.line != NULL && n > 0) {
+		fr = calloc(n, sizeof *fr);
+		if (fr != NULL) {
+			/* Subtracting the load address keeps the order. */
+			for (size_t i = 0; i < n; i++) fr[i].addr = addrs[i] >= AJ_SYN_MAX ? addrs[i] - im.base : 0;
+			aj_bt_lines(&im, fr, (int)n, true);
+		}
+	}
+#endif
+	for (size_t i = 0; i < n; i++) {
+		aj_prof_loc *l = &locs[i];
+		const char *sym = NULL;
+		const char *file = "";
+		if (addrs[i] < AJ_SYN_MAX) {
+			sym = aj_syn_names[addrs[i]];
+			snprintf(name, sizeof name, "%s", sym);
+		} else {
+#if defined(AJ_BT_ELF)
+			uintptr_t a = addrs[i] - im.base;
+			size_t lo = 0, hi = nfns;
+			while (lo < hi) {
+				size_t mid = lo + (hi - lo) / 2;
+				if (fns[mid].lo <= a) lo = mid + 1; else hi = mid;
+			}
+			if (lo > 0 && a < fns[lo - 1].hi) sym = fns[lo - 1].name;
+			if (sym == NULL) sym = aj_prof_asm(addrs[i]);
+			if (fr != NULL && fr[i].line > 0) {
+				l->line = fr[i].line;
+				file = fr[i].file;
+				*has_lines = true;
+			}
+			if (sym == NULL) {
+				Dl_info info;
+				aj_prof_obj o = { addrs[i], NULL };
+				if (dladdr != NULL && dladdr((void *)addrs[i], &info) != 0 && info.dli_sname != NULL) {
+					sym = info.dli_sname;
+					if (info.dli_fname != NULL) file = info.dli_fname;
+				} else if (dl_iterate_phdr(aj_prof_find_obj, &o) != 0 && o.name != NULL && o.name[0] != '\0') {
+					const char *base = strrchr(o.name, '/');
+					snprintf(name, sizeof name, "[%s]", base != NULL ? base + 1 : o.name);
+					file = o.name;
+				}
+			}
+#else
+			Dl_info info;
+			if (dladdr((void *)addrs[i], &info) != 0 && info.dli_sname != NULL) sym = info.dli_sname;
+#endif
+			if (sym != NULL) {
+				aj_bt_buf b = { name, 0, sizeof name - 1 };
+				if (aj_bt_demangle(sym, &b)) {
+					l->program = true;
+					name[b.len] = '\0';
+					/* Closures and spawned calls have no name of their own:
+					 * the number the compiler gave them tells them apart. */
+					const char *raw = strncmp(sym, "ll_", 3) == 0 ? sym + 3 : sym;
+					if (strncmp(raw, "ajc_fn", 6) == 0) snprintf(name, sizeof name, "<closure %.20s>", raw + 6);
+					else if (strncmp(raw, "ajc_thunk", 9) == 0) snprintf(name, sizeof name, "<spawn %.20s>", raw + 9);
+				} else if (strncmp(sym, "ajcb_", 5) == 0) {
+					/* What C calls to reach a function of the program. */
+					size_t len = strlen(sym + 5);
+					if (len > 6 && strcmp(sym + 5 + len - 6, "_thunk") == 0) len -= 6;
+					snprintf(name, sizeof name, "<callback %.*s>", (int)(len > 200 ? 200 : len), sym + 5);
+					l->program = true;
+				} else {
+					snprintf(name, sizeof name, "%s", sym);
+				}
+			} else if (name[0] != '[' || file[0] == '\0') {
+				snprintf(name, sizeof name, "[unknown]");
+			}
+		}
+		l->name = aj_prof_str(strs, name);
+		l->sysname = aj_prof_str(strs, sym != NULL ? sym : name);
+		l->file = aj_prof_str(strs, file);
+		name[0] = '\0';
+	}
+#if defined(AJ_BT_ELF)
+	free(fns);
+	free(fr);
+	if (open) aj_bt_close(&im);
+#endif
+}
+
+/* One stack of a profile with its values. */
+typedef struct aj_prof_sample {
+	const uintptr_t *pcs;
+	int n;
+	int64_t v[4];
+} aj_prof_sample;
+
+typedef struct aj_prof_types {
+	int nv;
+	const char *type[4], *unit[4];
+	const char *period_type, *period_unit;
+	int64_t period;
+	const char *default_type;
+	int64_t time_ns, duration_ns;
+} aj_prof_types;
+
+static void aj_pb_value_type(aj_pb *out, int field, aj_prof_strs *strs, const char *type, const char *unit) {
+	aj_pb m = { 0 };
+	aj_pb_int(&m, 1, aj_prof_str(strs, type));
+	aj_pb_int(&m, 2, aj_prof_str(strs, unit));
+	aj_pb_data(out, field, m.p, m.len);
+	out->mem |= m.mem;
+	free(m.p);
+}
+
+/* Writes the samples to fd as a pprof profile: every address a
+ * location, every function it resolved to a function with its name,
+ * and one mapping, the executable, marked as already symbolised.
+ * Returns 0 or an errno. */
+static int aj_prof_write(int fd, const aj_prof_types *ty, const aj_prof_sample *samples, size_t nsamples) {
+	size_t total = 0;
+	for (size_t i = 0; i < nsamples; i++) total += (size_t)samples[i].n;
+	uintptr_t *addrs = malloc((total + 1) * sizeof *addrs);
+	if (addrs == NULL) return ENOMEM;
+	size_t na = 0;
+	for (size_t i = 0; i < nsamples; i++)
+		for (int j = 0; j < samples[i].n; j++) addrs[na++] = samples[i].pcs[j];
+	qsort(addrs, na, sizeof *addrs, aj_prof_cmp_addr);
+	size_t nu = 0;
+	for (size_t i = 0; i < na; i++)
+		if (nu == 0 || addrs[nu - 1] != addrs[i]) addrs[nu++] = addrs[i];
+	aj_prof_loc *locs = calloc(nu + 1, sizeof *locs);
+	aj_prof_strs strs = { 0 };
+	aj_pb out = { 0 }, m = { 0 }, sub = { 0 };
+	uint64_t *func_of = NULL; /* by name's string index: the function id */
+	int err = 0;
+	if (locs == NULL) {
+		err = ENOMEM;
+		goto done;
+	}
+	aj_prof_str(&strs, ""); /* index 0 is the empty string */
+	bool has_lines = false;
+	aj_prof_symbolize(addrs, nu, locs, &strs, &has_lines);
+
+	for (int i = 0; i < ty->nv; i++) aj_pb_value_type(&out, 1, &strs, ty->type[i], ty->unit[i]);
+	for (size_t i = 0; i < nsamples; i++) {
+		m.len = sub.len = 0;
+		for (int j = 0; j < samples[i].n; j++) {
+			const uintptr_t *at = bsearch(&samples[i].pcs[j], addrs, nu, sizeof *addrs, aj_prof_cmp_addr);
+			aj_pb_varint(&sub, (uint64_t)(at - addrs) + 1);
+		}
+		aj_pb_data(&m, 1, sub.p, sub.len);
+		sub.len = 0;
+		for (int j = 0; j < ty->nv; j++) aj_pb_varint(&sub, (uint64_t)samples[i].v[j]);
+		aj_pb_data(&m, 2, sub.p, sub.len);
+		aj_pb_data(&out, 2, m.p, m.len);
+	}
+	/* The mapping: the executable. */
+	char exe[4096] = "";
+#if defined(__linux__)
+	ssize_t en = readlink("/proc/self/exe", exe, sizeof exe - 1);
+	exe[en > 0 ? en : 0] = '\0';
+#endif
+	m.len = 0;
+	aj_pb_int(&m, 1, 1);
+	aj_pb_int(&m, 5, aj_prof_str(&strs, exe));
+	aj_pb_int(&m, 7, 1);
+	aj_pb_int(&m, 8, has_lines);
+	aj_pb_int(&m, 9, has_lines);
+	aj_pb_data(&out, 3, m.p, m.len);
+	/* Functions, one a name, numbered as they are first met. */
+	uint64_t nfunc = 0;
+	func_of = calloc(strs.n + 1, sizeof *func_of);
+	if (func_of == NULL || strs.mem) {
+		err = ENOMEM;
+		goto done;
+	}
+	for (size_t i = 0; i < nu; i++) {
+		if (func_of[locs[i].name] == 0) {
+			func_of[locs[i].name] = ++nfunc;
+			m.len = 0;
+			aj_pb_int(&m, 1, nfunc);
+			aj_pb_int(&m, 2, locs[i].name);
+			aj_pb_int(&m, 3, locs[i].sysname);
+			aj_pb_int(&m, 4, locs[i].file);
+			aj_pb_data(&out, 5, m.p, m.len);
+		}
+		locs[i].func = func_of[locs[i].name];
+		m.len = sub.len = 0;
+		aj_pb_int(&m, 1, i + 1);
+		if (locs[i].addr >= AJ_SYN_MAX) {
+			aj_pb_int(&m, 2, 1);
+			aj_pb_int(&m, 3, locs[i].addr);
+		}
+		aj_pb_int(&sub, 1, locs[i].func);
+		aj_pb_int(&sub, 2, (uint64_t)locs[i].line);
+		aj_pb_data(&m, 4, sub.p, sub.len);
+		aj_pb_data(&out, 4, m.p, m.len);
+	}
+	/* The strings these name must be interned before the table is
+	 * written. */
+	uint64_t pt = aj_prof_str(&strs, ty->period_type), pu = aj_prof_str(&strs, ty->period_unit);
+	uint64_t dt = ty->default_type != NULL ? aj_prof_str(&strs, ty->default_type) : 0;
+	for (size_t i = 0; i < strs.n; i++) aj_pb_data(&out, 6, strs.v[i], strlen(strs.v[i]));
+	aj_pb_int(&out, 9, (uint64_t)ty->time_ns);
+	aj_pb_int(&out, 10, (uint64_t)ty->duration_ns);
+	m.len = 0;
+	aj_pb_int(&m, 1, pt);
+	aj_pb_int(&m, 2, pu);
+	aj_pb_data(&out, 11, m.p, m.len);
+	aj_pb_int(&out, 12, (uint64_t)ty->period);
+	aj_pb_int(&out, 14, dt);
+	if (out.mem || m.mem || sub.mem || strs.mem) {
+		err = ENOMEM;
+		goto done;
+	}
+	if (ftruncate(fd, 0) != 0 || lseek(fd, 0, SEEK_SET) < 0) {
+		err = errno;
+		goto done;
+	}
+	for (size_t off = 0; off < out.len;) {
+		ssize_t w = write(fd, out.p + off, out.len - off);
+		if (w < 0) {
+			if (errno == EINTR) continue;
+			err = errno;
+			break;
+		}
+		off += (size_t)w;
+	}
+done:
+	free(func_of);
+	free(out.p);
+	free(m.p);
+	free(sub.p);
+	aj_prof_strs_free(&strs);
+	free(locs);
+	free(addrs);
+	return err;
+}
+
+static int aj_prof_open(const char *path) {
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	return fd;
+}
+
+static void aj_prof_atexit(void) { aj_prof_flush(); }
+
+static void aj_prof_at_exit(void) {
+	if (aj_cpu.at_exit) return;
+	aj_cpu.at_exit = true;
+	atexit(aj_prof_atexit);
+}
+
+/* Starts sampling into the file at path, which is created now so that
+ * a path that cannot be written is an error before anything is
+ * measured. */
+static int aj_prof_cpu_start_c(const char *path) {
+#if !defined(AJ_UC)
+	AJ_UNUSED(path);
+	return ENOTSUP;
+#else
+	pthread_mutex_lock(&aj_prof_mu);
+	if (atomic_load(&aj_cpu.on)) {
+		pthread_mutex_unlock(&aj_prof_mu);
+		return EBUSY;
+	}
+	if (strlen(path) >= sizeof aj_cpu.path) {
+		pthread_mutex_unlock(&aj_prof_mu);
+		return ENAMETOOLONG;
+	}
+	int fd = aj_prof_open(path);
+	if (fd < 0) {
+		int e = errno;
+		pthread_mutex_unlock(&aj_prof_mu);
+		return e;
+	}
+	for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); pt != NULL; pt = pt->next) {
+		if (aj_prof_thread_reset(pt)) continue;
+		close(fd);
+		pthread_mutex_unlock(&aj_prof_mu);
+		return ENOMEM;
+	}
+	strcpy(aj_cpu.path, path);
+	aj_cpu.fd = fd;
+	aj_cpu.hz = 100;
+	const char *env = getenv("ALJUNA_CPUPROFILE_HZ");
+	if (env != NULL) {
+		int v = atoi(env);
+		if (v >= 1 && v <= 10000) aj_cpu.hz = v;
+	}
+	atomic_store(&aj_cpu.stray, 0);
+	aj_prof_install();
+	aj_prof_at_exit();
+	aj_cpu.started = aj_now_ns();
+	/* ALJUNA_CPUPROFILE_TIMER=process asks for the one process-wide
+	 * timer where per-thread timers exist, to compare the two. */
+	env = getenv("ALJUNA_CPUPROFILE_TIMER");
+	aj_cpu.itimer = env != NULL && strcmp(env, "process") == 0;
+	atomic_store(&aj_cpu.on, 1);
+	for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); !aj_cpu.itimer && pt != NULL; pt = pt->next) {
+		if (aj_prof_timer_arm(pt)) continue;
+		aj_cpu.itimer = true;
+		break;
+	}
+	if (aj_cpu.itimer) {
+		for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); pt != NULL; pt = pt->next) aj_prof_timer_disarm(pt);
+		aj_prof_itimer(aj_cpu.hz);
+	}
+	pthread_mutex_unlock(&aj_prof_mu);
+	return 0;
+#endif
+}
+
+/* Stops sampling and writes the profile. */
+int aj_prof_cpu_stop(void) {
+	pthread_mutex_lock(&aj_prof_mu);
+	if (!atomic_load(&aj_cpu.on)) {
+		pthread_mutex_unlock(&aj_prof_mu);
+		return 0;
+	}
+	atomic_store(&aj_cpu.on, 0);
+	if (aj_cpu.itimer) aj_prof_itimer(0);
+	size_t nsamples = 2;
+	for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); pt != NULL; pt = pt->next) {
+		aj_prof_timer_disarm(pt);
+		/* A handler that began before the flag fell finishes its sample. */
+		for (int i = 0; i < 20000 && atomic_load(&pt->busy); i++) {
+			struct timespec ts = { 0, 100000 };
+			nanosleep(&ts, NULL);
+		}
+		for (size_t at = 0; at < pt->used; at += 3 + pt->arena[at + 2]) nsamples++;
+		nsamples++;
+	}
+	int64_t period = 1000000000LL / aj_cpu.hz;
+	aj_prof_types ty = {
+		.nv = 2,
+		.type = { "samples", "cpu" },
+		.unit = { "count", "nanoseconds" },
+		.period_type = "cpu",
+		.period_unit = "nanoseconds",
+		.period = period,
+		.time_ns = aj_unix_ns() - (aj_now_ns() - aj_cpu.started),
+		.duration_ns = aj_now_ns() - aj_cpu.started,
+	};
+	static const uintptr_t lost_pc[1] = { AJ_SYN_LOST }, other_pc[1] = { AJ_SYN_OTHER };
+	aj_prof_sample *samples = calloc(nsamples, sizeof *samples);
+	int err = ENOMEM;
+	if (samples != NULL) {
+		size_t n = 0;
+		uint64_t lost = 0;
+		for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); pt != NULL; pt = pt->next) {
+			for (size_t at = 0; at < pt->used; at += 3 + pt->arena[at + 2]) {
+				samples[n].pcs = pt->arena + at + 3;
+				samples[n].n = (int)pt->arena[at + 2];
+				samples[n].v[0] = (int64_t)pt->arena[at + 1];
+				samples[n].v[1] = (int64_t)pt->arena[at + 1] * period;
+				n++;
+			}
+			lost += pt->lost;
+		}
+		uint64_t stray = atomic_load(&aj_cpu.stray);
+		if (lost > 0) samples[n++] = (aj_prof_sample){ lost_pc, 1, { (int64_t)lost, (int64_t)lost * period } };
+		if (stray > 0) samples[n++] = (aj_prof_sample){ other_pc, 1, { (int64_t)stray, (int64_t)stray * period } };
+		err = aj_prof_write(aj_cpu.fd, &ty, samples, n);
+		free(samples);
+	}
+	if (close(aj_cpu.fd) != 0 && err == 0) err = errno;
+	aj_cpu.fd = -1;
+	pthread_mutex_unlock(&aj_prof_mu);
+	return err;
+}
+
+int aj_prof_cpu_start(const char *path, size_t len) {
+	char *c = malloc(len + 1);
+	if (c == NULL) return ENOMEM;
+	memcpy(c, path, len);
+	c[len] = '\0';
+	int e = memchr(path, 0, len) != NULL ? EINVAL : aj_prof_cpu_start_c(c);
+	free(c);
+	return e;
+}
+
+/* --- the heap profile --- */
+
+#define AJ_MEM_DEPTH 32
+
+/* An allocation site: a stack, and what was sampled there. */
+typedef struct aj_mem_site {
+	uint64_t hash;
+	int n;
+	uintptr_t pcs[AJ_MEM_DEPTH];
+	int64_t allocs, alloc_bytes, frees, free_bytes;
+} aj_mem_site;
+
+/* A sampled block that has not been released. */
+typedef struct aj_mem_live {
+	void *p;
+	aj_mem_site *site;
+	size_t size;
+} aj_mem_live;
+
+int aj_memprof_on;
+
+static struct {
+	pthread_mutex_t mu;
+	int64_t rate;
+	aj_mem_site **sites;
+	size_t nsites, csites;
+	aj_mem_live *live;
+	size_t nlive, clive;
+	char path[4096];
+} aj_mem = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+/* How many sampled blocks hash to each slot: a release looks here
+ * first, without the lock, and nearly always finds zero. */
+#define AJ_MEM_FILTER ((size_t)1 << 16)
+static _Atomic uint32_t aj_mem_filter[AJ_MEM_FILTER];
+
+static __thread int64_t aj_mem_next;
+static __thread uint64_t aj_mem_rng;
+
+static inline size_t aj_mem_hash(const void *p) {
+	uint64_t h = (uint64_t)(uintptr_t)p * 0x9e3779b97f4a7c15ull;
+	return (size_t)(h >> 20);
+}
+
+/* The natural logarithm of x/2^53 for 1 <= x <= 2^53, and e^-x for
+ * x >= 0, each within 2e-7, far finer than sampling is: written out so
+ * that the runtime asks nothing of libm that a program linked without
+ * it would miss. */
+static double aj_mem_ln53(uint64_t x) {
+	int k = 63 - __builtin_clzll(x);
+	double m = (double)x / (double)((uint64_t)1 << k); /* in [1, 2) */
+	double z = (m - 1) / (m + 1), z2 = z * z;
+	double ln_m = 2 * z * (1 + z2 * (1.0 / 3 + z2 * (1.0 / 5 + z2 * (1.0 / 7 + z2 * (1.0 / 9 + z2 * (1.0 / 11))))));
+	return ln_m + (double)(k - 53) * 0.6931471805599453;
+}
+
+static double aj_mem_exp_neg(double x) {
+	if (x > 40) return 0;
+	double y = x / 1024;
+	double e = 1 - y * (1 - y / 2 * (1 - y / 3 * (1 - y / 4)));
+	for (int i = 0; i < 10; i++) e *= e;
+	return e;
+}
+
+/* The bytes until the next sample: exponentially distributed around the
+ * rate, as Go's are, so that every byte allocated is as likely as any
+ * other to be the sampled one whatever rhythm the program allocates in. */
+static int64_t aj_mem_interval(void) {
+	if (aj_mem.rate <= 1) return 0;
+	uint64_t x = aj_mem_rng;
+	x ^= x << 13;
+	x ^= x >> 7;
+	x ^= x << 17;
+	aj_mem_rng = x;
+	double v = -aj_mem_ln53((x >> 11) | 1) * (double)aj_mem.rate;
+	if (v > (double)aj_mem.rate * 32) v = (double)aj_mem.rate * 32;
+	return (int64_t)v + 1;
+}
+
+static void aj_mem_live_put(aj_mem_live *tab, size_t cap, aj_mem_live e) {
+	size_t i = aj_mem_hash(e.p) & (cap - 1);
+	while (tab[i].p != NULL) i = (i + 1) & (cap - 1);
+	tab[i] = e;
+}
+
+/* With the lock held: forgets a live block and counts its release. */
+static void aj_mem_release_locked(void *p) {
+	if (aj_mem.clive == 0) return;
+	size_t cap = aj_mem.clive, i = aj_mem_hash(p) & (cap - 1);
+	while (aj_mem.live[i].p != NULL && aj_mem.live[i].p != p) i = (i + 1) & (cap - 1);
+	if (aj_mem.live[i].p == NULL) return;
+	aj_mem.live[i].site->frees++;
+	aj_mem.live[i].site->free_bytes += (int64_t)aj_mem.live[i].size;
+	/* Close the gap so that later entries of the run stay findable. */
+	size_t j = i;
+	for (;;) {
+		j = (j + 1) & (cap - 1);
+		if (aj_mem.live[j].p == NULL) break;
+		size_t home = aj_mem_hash(aj_mem.live[j].p) & (cap - 1);
+		if ((j > i && (home <= i || home > j)) || (j < i && home <= i && home > j)) {
+			aj_mem.live[i] = aj_mem.live[j];
+			i = j;
+		}
+	}
+	aj_mem.live[i].p = NULL;
+	aj_mem.nlive--;
+	atomic_fetch_sub(&aj_mem_filter[aj_mem_hash(p) & (AJ_MEM_FILTER - 1)], 1);
+}
+
+/* Called for every allocation while the profile is on: counts its bytes
+ * down, and records the one that crosses the line. */
+__attribute__((noinline)) void aj_memprof_alloc(void *p, size_t n) {
+	if (p == NULL) return;
+	if (aj_mem_rng == 0) {
+		/* This thread's first allocation: its own sequence of intervals. */
+		aj_mem_rng = ((uint64_t)(uintptr_t)&aj_mem_rng * 0x9e3779b97f4a7c15ull) ^ (uint64_t)aj_now_ns() | 1;
+		aj_mem_next = aj_mem_interval();
+	}
+	int64_t left = aj_mem_next - (int64_t)n;
+	if (left >= 0) {
+		aj_mem_next = left;
+		return;
+	}
+	aj_mem_next = aj_mem_interval();
+	/* The stack, without this function and those it calls. */
+	void *raw[AJ_MEM_DEPTH + 2];
+	int nraw = aj_bt_capture(raw, AJ_MEM_DEPTH + 2);
+#if defined(AJ_BT_FP)
+	int skip = 1;
+#else
+	int skip = 2;
+#endif
+	aj_mem_site key;
+	key.n = 0;
+	for (int i = skip; i < nraw && key.n < AJ_MEM_DEPTH; i++) key.pcs[key.n++] = (uintptr_t)raw[i] - 1;
+	if (key.n == 0) key.pcs[key.n++] = AJ_SYN_RUNTIME;
+	key.hash = aj_prof_hash(key.pcs, key.n);
+	pthread_mutex_lock(&aj_mem.mu);
+	if ((aj_mem.nsites + 1) * 2 > aj_mem.csites) {
+		size_t cap = aj_mem.csites ? aj_mem.csites * 2 : 1024;
+		aj_mem_site **sites = calloc(cap, sizeof *sites);
+		if (sites == NULL) goto out;
+		for (size_t i = 0; i < aj_mem.csites; i++) {
+			if (aj_mem.sites[i] == NULL) continue;
+			size_t h = (size_t)(aj_mem.sites[i]->hash >> 20) & (cap - 1);
+			while (sites[h] != NULL) h = (h + 1) & (cap - 1);
+			sites[h] = aj_mem.sites[i];
+		}
+		free(aj_mem.sites);
+		aj_mem.sites = sites;
+		aj_mem.csites = cap;
+	}
+	size_t h = (size_t)(key.hash >> 20) & (aj_mem.csites - 1);
+	aj_mem_site *site = NULL;
+	for (; aj_mem.sites[h] != NULL; h = (h + 1) & (aj_mem.csites - 1)) {
+		aj_mem_site *s = aj_mem.sites[h];
+		if (s->hash == key.hash && s->n == key.n && memcmp(s->pcs, key.pcs, (size_t)key.n * sizeof(uintptr_t)) == 0) {
+			site = s;
+			break;
+		}
+	}
+	if (site == NULL) {
+		site = calloc(1, sizeof *site);
+		if (site == NULL) goto out;
+		site->hash = key.hash;
+		site->n = key.n;
+		memcpy(site->pcs, key.pcs, (size_t)key.n * sizeof(uintptr_t));
+		aj_mem.sites[h] = site;
+		aj_mem.nsites++;
+	}
+	if ((aj_mem.nlive + 1) * 2 > aj_mem.clive) {
+		size_t cap = aj_mem.clive ? aj_mem.clive * 2 : 1024;
+		aj_mem_live *live = calloc(cap, sizeof *live);
+		if (live == NULL) goto out;
+		for (size_t i = 0; i < aj_mem.clive; i++)
+			if (aj_mem.live[i].p != NULL) aj_mem_live_put(live, cap, aj_mem.live[i]);
+		free(aj_mem.live);
+		aj_mem.live = live;
+		aj_mem.clive = cap;
+	}
+	/* The address of a block released behind the profile's back (by C
+	 * code) and handed out again. */
+	aj_mem_release_locked(p);
+	site->allocs++;
+	site->alloc_bytes += (int64_t)n;
+	aj_mem_live_put(aj_mem.live, aj_mem.clive, (aj_mem_live){ p, site, n });
+	aj_mem.nlive++;
+	atomic_fetch_add(&aj_mem_filter[aj_mem_hash(p) & (AJ_MEM_FILTER - 1)], 1);
+out:
+	pthread_mutex_unlock(&aj_mem.mu);
+}
+
+__attribute__((noinline)) void aj_memprof_free(void *p) {
+	if (p == NULL || atomic_load_explicit(&aj_mem_filter[aj_mem_hash(p) & (AJ_MEM_FILTER - 1)], memory_order_relaxed) == 0) return;
+	pthread_mutex_lock(&aj_mem.mu);
+	aj_mem_release_locked(p);
+	pthread_mutex_unlock(&aj_mem.mu);
+}
+
+void *aj_malloc_ext(size_t n) { return aj_malloc(n); }
+void aj_free_ext(void *p) { aj_free(p); }
+
+/* Writes the heap profile: for every site, what was allocated there
+ * since the program began and what of it is still in use, each scaled
+ * from the sampled blocks to an estimate of them all (a block of s bytes
+ * is sampled with probability 1 - exp(-s/rate)). */
+static int aj_prof_heap_write_c(const char *path, bool at_exit) {
+	if (!aj_memprof_on) return ENOTSUP;
+	int fd = aj_prof_open(path);
+	if (fd < 0) return errno;
+	pthread_mutex_lock(&aj_mem.mu);
+	aj_prof_sample *samples = calloc(aj_mem.nsites + 1, sizeof *samples);
+	aj_mem_site *copy = calloc(aj_mem.nsites + 1, sizeof *copy);
+	size_t n = 0;
+	if (samples != NULL && copy != NULL) {
+		for (size_t i = 0; i < aj_mem.csites; i++) {
+			aj_mem_site *s = aj_mem.sites[i];
+			if (s == NULL || s->allocs == 0) continue;
+			copy[n] = *s;
+			double scale = 1;
+			if (aj_mem.rate > 1) {
+				double avg = (double)s->alloc_bytes / (double)s->allocs;
+				scale = 1 / (1 - aj_mem_exp_neg(avg / (double)aj_mem.rate));
+			}
+			samples[n].pcs = copy[n].pcs;
+			samples[n].n = s->n;
+			samples[n].v[0] = (int64_t)((double)s->allocs * scale);
+			samples[n].v[1] = (int64_t)((double)s->alloc_bytes * scale);
+			samples[n].v[2] = (int64_t)((double)(s->allocs - s->frees) * scale);
+			samples[n].v[3] = (int64_t)((double)(s->alloc_bytes - s->free_bytes) * scale);
+			n++;
+		}
+	}
+	pthread_mutex_unlock(&aj_mem.mu);
+	int err = ENOMEM;
+	if (samples != NULL && copy != NULL) {
+		aj_prof_types ty = {
+			.nv = 4,
+			.type = { "alloc_objects", "alloc_space", "inuse_objects", "inuse_space" },
+			.unit = { "count", "bytes", "count", "bytes" },
+			.period_type = "space",
+			.period_unit = "bytes",
+			.period = aj_mem.rate,
+			/* When the program ends it has let go of nearly everything:
+			 * what it allocated is the thing to look at. */
+			.default_type = at_exit ? "alloc_space" : "inuse_space",
+			.time_ns = aj_unix_ns(),
+		};
+		err = aj_prof_write(fd, &ty, samples, n);
+	}
+	free(samples);
+	free(copy);
+	if (close(fd) != 0 && err == 0) err = errno;
+	return err;
+}
+
+int aj_prof_heap_write(const char *path, size_t len) {
+	char *c = malloc(len + 1);
+	if (c == NULL) return ENOMEM;
+	memcpy(c, path, len);
+	c[len] = '\0';
+	int e = memchr(path, 0, len) != NULL ? EINVAL : aj_prof_heap_write_c(c, false);
+	free(c);
+	return e;
+}
+
+/* Writes what is being profiled: at exit, and before a panic aborts. */
+static void aj_prof_flush(void) {
+	static _Atomic int once;
+	if (!atomic_load(&aj_cpu.on) && !aj_memprof_on) return;
+	if (atomic_exchange(&once, 1)) return;
+	if (atomic_load(&aj_cpu.on)) {
+		int e = aj_prof_cpu_stop();
+		if (e != 0) fprintf(stderr, "aljuna: cannot write the CPU profile %s: %s\n", aj_cpu.path, strerror(e));
+	}
+	if (aj_memprof_on && aj_mem.path[0] != '\0') {
+		int e = aj_prof_heap_write_c(aj_mem.path, true);
+		if (e != 0) fprintf(stderr, "aljuna: cannot write the heap profile %s: %s\n", aj_mem.path, strerror(e));
+	}
+	atomic_store(&once, 0);
+}
+
+/* --- the task dump --- */
+
+/* The slabs task stacks are cut from, newest first; added to under
+ * aj_sched.mu, read by the dump without a lock. */
+typedef struct aj_prof_slabs {
+	struct aj_prof_slabs *next;
+	char *base;
+} aj_prof_slabs;
+
+static _Atomic(aj_prof_slabs *) aj_prof_slab_list;
+
+static void aj_prof_slab(char *base) {
+	aj_prof_slabs *s = malloc(sizeof *s);
+	if (s == NULL) return;
+	s->base = base;
+	s->next = atomic_load(&aj_prof_slab_list);
+	atomic_store(&aj_prof_slab_list, s);
+}
+
+#define AJ_DUMP_DEPTH 48
+#define AJ_DUMP_MAX 10000
+
+/* A task as the dump found it, copied while nothing was running. */
+typedef struct aj_dump_task {
+	aj_task *t;
+	void (*fn)(void *);
+	void *wait_on;
+	int state, wait, worker, foreign, n;
+	bool is_main, fresh, scanned;
+	uintptr_t pcs[AJ_DUMP_DEPTH];
+} aj_dump_task;
+
+#if !defined(AJ_BT_FP) && defined(__x86_64__) && defined(__linux__)
+/* Without frame pointers a stack is read for what looks like return
+ * addresses: words that point into the program's code just after a call
+ * instruction. Every live frame's is found; so may be one left behind in
+ * a part of a frame its function has not written yet. */
+extern char __executable_start[] __attribute__((weak));
+extern char etext[] __attribute__((weak));
+#define AJ_DUMP_SCAN 1
+
+static bool aj_dump_after_call(uintptr_t v) {
+	uintptr_t lo = (uintptr_t)__executable_start, hi = (uintptr_t)etext;
+	if (lo == 0 || hi <= lo || v < lo + 8 || v >= hi) return false;
+	const uint8_t *p = (const uint8_t *)v;
+	if (p[-5] == 0xe8) return true;                                  /* call rel32 */
+	if (p[-2] == 0xff && (p[-1] & 0xf8) == 0xd0) return true;         /* call *%reg */
+	if (p[-2] == 0xff && (p[-1] & 0xf8) == 0x10) return true;         /* call *(%reg) */
+	if (p[-3] == 0xff && (p[-2] & 0xf8) == 0x50) return true;         /* call *disp8(%reg) */
+	if (p[-6] == 0xff && ((p[-5] & 0xf8) == 0x90 || p[-5] == 0x15)) return true; /* call *disp32 */
+	return false;
+}
+
+static int aj_dump_scan(uintptr_t sp, uintptr_t hi, uintptr_t *pcs, int n, int max) {
+	sp = (sp + 7) & ~(uintptr_t)7;
+	for (uintptr_t p = sp; p + sizeof(uintptr_t) <= hi && n < max; p += sizeof(uintptr_t)) {
+		uintptr_t v = *(const uintptr_t *)p;
+		if (aj_dump_after_call(v)) pcs[n++] = v - 1;
+	}
+	return n;
+}
+#endif
+
+/* The stack of a task that is not running, from the context it saved
+ * when it parked or yielded. Its stack does not change while the
+ * workers are stopped, and only the stack is read. */
+static void aj_dump_parked(aj_task *t, aj_dump_task *d) {
+	uintptr_t lo = (uintptr_t)t->stack, hi = lo + t->stack_size - sizeof(aj_task *);
+	uintptr_t sp = AJ_CTX_SP(&t->ctx), fp, ret;
+	if (sp < lo || sp > hi - sizeof(uintptr_t)) return;
+#if defined(__aarch64__)
+	ret = (uintptr_t)t->ctx.x30;
+	fp = (uintptr_t)t->ctx.x29;
+#else
+	ret = *(const uintptr_t *)sp;
+	fp = (uintptr_t)t->ctx.rbp;
+	sp += sizeof(uintptr_t);
+#endif
+	if (ret == (uintptr_t)aj_task_entry) {
+		d->fresh = true;
+		return;
+	}
+	if (ret >= 4096) d->pcs[d->n++] = ret - 1;
+#if defined(AJ_BT_FP)
+	d->n = aj_prof_chain(fp, sp, hi, d->pcs, d->n, AJ_DUMP_DEPTH);
+#elif defined(AJ_DUMP_SCAN)
+	AJ_UNUSED(fp);
+	d->n = aj_dump_scan(sp, hi, d->pcs, d->n, AJ_DUMP_DEPTH);
+	d->scanned = true;
+#else
+	AJ_UNUSED(fp);
+#endif
+}
+
+static void aj_dump_one(aj_task *t, aj_dump_task *d, bool walk) {
+	memset(d, 0, offsetof(aj_dump_task, pcs));
+	d->t = t;
+	d->fn = t->fn;
+	d->state = t->state;
+	d->wait = t->wait;
+	d->wait_on = t->wait_on;
+	d->foreign = t->foreign;
+	d->is_main = t->is_main;
+	d->worker = -1;
+	for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); pt != NULL; pt = pt->next) {
+		if (pt->kind != AJ_THR_WORKER || pt->w->current != t) continue;
+		d->worker = pt->w->id;
+		d->state = AJ_RUNNING;
+		if (atomic_load(&pt->dump_ack) != atomic_load(&aj_dump.req)) return; /* not stopped: not looked at */
+		for (int i = 0; i < pt->dump_n && d->n < AJ_DUMP_DEPTH; i++) d->pcs[d->n++] = pt->dump_pcs[i];
+#if defined(AJ_DUMP_SCAN)
+		uintptr_t lo = (uintptr_t)t->stack, hi = lo + t->stack_size - sizeof(aj_task *);
+		if (!t->swapping && pt->dump_sp >= lo && pt->dump_sp < hi) {
+			d->n = aj_dump_scan(pt->dump_sp, hi, d->pcs, d->n > 0 ? 1 : 0, AJ_DUMP_DEPTH);
+			d->scanned = true;
+		}
+#endif
+		return;
+	}
+	if (walk && t->state != AJ_FINISHED) aj_dump_parked(t, d);
+}
+
+static void aj_dump_puts(aj_pb *b, const char *s) { aj_pb_bytes(b, s, strlen(s)); }
+
+/* Takes the dump: stops the workers, copies every task's state and
+ * stack, lets them go, then resolves the addresses and prints. Runs on
+ * the poller thread. While the workers are stopped (each inside its
+ * signal handler, wherever it was) nothing here takes a lock or
+ * allocates from the C library: one of them may be holding either. */
+static void aj_dump_run(void) {
+	pthread_mutex_lock(&aj_prof_mu);
+	aj_prof_install();
+	pthread_mutex_unlock(&aj_prof_mu);
+	int req = atomic_load(&aj_dump.req) + 1;
+	atomic_store(&aj_dump.hold, req);
+	atomic_store(&aj_dump.req, req);
+	int nworkers = 0, stopped = 0;
+	for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); pt != NULL; pt = pt->next) {
+		if (pt->kind != AJ_THR_WORKER) continue;
+		nworkers++;
+		pthread_kill(pt->th, SIGPROF);
+	}
+	for (int spin = 0; spin < 20000; spin++) {
+		stopped = 0;
+		for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); pt != NULL; pt = pt->next)
+			if (pt->kind == AJ_THR_WORKER && atomic_load(&pt->dump_ack) == req) stopped++;
+		if (stopped >= nworkers) break;
+		struct timespec ts = { 0, 100000 };
+		nanosleep(&ts, NULL);
+	}
+	/* A worker that did not answer (C code that blocks the signal) is
+	 * still running tasks, so no stack but those of the stopped workers'
+	 * own tasks can be read. */
+	bool all = stopped >= nworkers;
+	aj_size size = aj_sched.stack_size;
+	size_t count = aj_main_task_ptr != NULL ? 1 : 0;
+	if (all) {
+		for (aj_prof_slabs *s = atomic_load(&aj_prof_slab_list); s != NULL; s = s->next)
+			for (int i = 0; i < AJ_STACK_SLAB; i++)
+				if (*AJ_STACK_OWNER(s->base + (aj_size)i * size, size) != NULL) count++;
+	} else {
+		count += (size_t)nworkers;
+	}
+	size_t kept = count < AJ_DUMP_MAX ? count : AJ_DUMP_MAX, n = 0;
+	aj_dump_task *tasks = aj_prof_map((kept + 1) * sizeof *tasks);
+	if (tasks != NULL) {
+		if (aj_main_task_ptr != NULL && aj_main_task_ptr->state != AJ_FINISHED) aj_dump_one(aj_main_task_ptr, &tasks[n++], all);
+		if (all) {
+			for (aj_prof_slabs *s = atomic_load(&aj_prof_slab_list); s != NULL; s = s->next) {
+				for (int i = 0; i < AJ_STACK_SLAB && n < kept; i++) {
+					aj_task *t = *AJ_STACK_OWNER(s->base + (aj_size)i * size, size);
+					if (t != NULL && t != aj_main_task_ptr) aj_dump_one(t, &tasks[n++], true);
+				}
+			}
+		} else {
+			for (aj_prof_thread *pt = atomic_load(&aj_prof_threads); pt != NULL; pt = pt->next) {
+				if (pt->kind != AJ_THR_WORKER || atomic_load(&pt->dump_ack) != req || n >= kept) continue;
+				aj_task *t = pt->w->current;
+				if (t != NULL && t != aj_main_task_ptr) aj_dump_one(t, &tasks[n++], false);
+			}
+		}
+	}
+	atomic_store(&aj_dump.hold, 0);
+
+	/* The world runs again: resolve and print. */
+	aj_pb out = { 0 };
+	char line[1024];
+	if (tasks == NULL) {
+		aj_dump_puts(&out, "task dump: out of memory\n");
+	} else {
+		size_t total = 0;
+		for (size_t i = 0; i < n; i++) total += (size_t)tasks[i].n;
+		uintptr_t *addrs = malloc((total + 1) * sizeof *addrs);
+		aj_prof_loc *locs = NULL;
+		aj_prof_strs strs = { 0 };
+		size_t nu = 0;
+		if (addrs != NULL) {
+			size_t na = 0;
+			for (size_t i = 0; i < n; i++)
+				for (int j = 0; j < tasks[i].n; j++) addrs[na++] = tasks[i].pcs[j];
+			qsort(addrs, na, sizeof *addrs, aj_prof_cmp_addr);
+			for (size_t i = 0; i < na; i++)
+				if (nu == 0 || addrs[nu - 1] != addrs[i]) addrs[nu++] = addrs[i];
+			locs = calloc(nu + 1, sizeof *locs);
+			bool has_lines;
+			aj_prof_str(&strs, "");
+			if (locs != NULL) aj_prof_symbolize(addrs, nu, locs, &strs, &has_lines);
+		}
+		snprintf(line, sizeof line, "task dump: %zu task%s, %d worker%s%s\n", count, count == 1 ? "" : "s", nworkers, nworkers == 1 ? "" : "s",
+			all ? "" : " (a worker did not stop: only running tasks are shown)");
+		aj_dump_puts(&out, line);
+		bool scanned = false;
+		for (size_t i = 0; i < n; i++) {
+			aj_dump_task *d = &tasks[i];
+			char what[160];
+			unsigned long on = (unsigned long)(uintptr_t)d->wait_on;
+			if (d->state == AJ_RUNNING) {
+				if (d->foreign > 0) snprintf(what, sizeof what, "in a foreign call on worker %d", d->worker);
+				else snprintf(what, sizeof what, "running on worker %d", d->worker);
+			} else if (d->state == AJ_RUNNABLE) {
+				snprintf(what, sizeof what, d->fresh ? "runnable, not started" : "runnable");
+			} else if (d->state == AJ_PARKED) {
+				switch (d->wait) {
+				case AJ_WAIT_CHAN_SEND: snprintf(what, sizeof what, "chan send on %p", d->wait_on); break;
+				case AJ_WAIT_CHAN_RECV: snprintf(what, sizeof what, "chan receive on %p", d->wait_on); break;
+				case AJ_WAIT_SELECT: snprintf(what, sizeof what, "select on %lu channel operation%s", on, on == 1 ? "" : "s"); break;
+				case AJ_WAIT_FOREVER: snprintf(what, sizeof what, "select with no cases"); break;
+				case AJ_WAIT_SLEEP: snprintf(what, sizeof what, "sleep"); break;
+				case AJ_WAIT_FD: snprintf(what, sizeof what, "descriptor %lu, to %s", on >> 2, (on & AJ_WAIT_WRITE) ? "write" : "read"); break;
+				case AJ_WAIT_WG: snprintf(what, sizeof what, "WaitGroup wait on %p", d->wait_on); break;
+				case AJ_WAIT_MUTEX: snprintf(what, sizeof what, "mutex lock on %p", d->wait_on); break;
+				default: snprintf(what, sizeof what, "parked"); break;
+				}
+			} else {
+				snprintf(what, sizeof what, "finished");
+			}
+			snprintf(line, sizeof line, "\ntask %zu%s [%s]:\n", i + 1, d->is_main ? " (main)" : "", what);
+			aj_dump_puts(&out, line);
+			int shown = 0;
+			for (int j = 0; j < d->n && locs != NULL; j++) {
+				const uintptr_t *at = bsearch(&d->pcs[j], addrs, nu, sizeof *addrs, aj_prof_cmp_addr);
+				const aj_prof_loc *l = &locs[at - addrs];
+				if (!l->program) continue;
+				const char *file = strs.v[l->file];
+				size_t flen = strlen(file);
+				if (l->line > 0 && flen > 3 && strcmp(file + flen - 3, ".aj") == 0) snprintf(line, sizeof line, "  at %s (%s:%d)\n", strs.v[l->name], file, l->line);
+				else snprintf(line, sizeof line, "  at %s\n", strs.v[l->name]);
+				aj_dump_puts(&out, line);
+				shown++;
+			}
+			if (shown > 0 && d->scanned) scanned = true;
+			if (shown == 0 && d->fresh) aj_dump_puts(&out, "  (not started)\n");
+		}
+		if (count > n) {
+			snprintf(line, sizeof line, "\n... and %zu more tasks\n", count - n);
+			aj_dump_puts(&out, line);
+		}
+		if (scanned) aj_dump_puts(&out, "\n(built without frame pointers: the frames were found by scanning each stack, and a function that already returned may be among them; build with -profile or -g for exact stacks)\n");
+		aj_prof_strs_free(&strs);
+		free(locs);
+		free(addrs);
+		munmap(tasks, (kept + 1) * sizeof *tasks);
+	}
+	if (out.p != NULL) {
+		pthread_mutex_lock(&aj_print_mu);
+		aj_write_raw(2, (const char *)out.p, out.len);
+		pthread_mutex_unlock(&aj_print_mu);
+	}
+	free(out.p);
+	atomic_store(&aj_dump.done, req);
+}
+
+/* The poller woke for the dump's pipe: p is the mark it was registered
+ * with. */
+static bool aj_prof_poll_event(void *p) {
+	if (p != (void *)&aj_dump) return false;
+	char buf[64];
+	while (read(aj_dump.pipe[0], buf, sizeof buf) > 0) {
+	}
+	aj_dump_run();
+	return true;
+}
+
+static void aj_dump_signal(int signo) {
+	AJ_UNUSED(signo);
+	int saved = errno;
+	if (aj_dump.pipe[1] >= 0 && write(aj_dump.pipe[1], "q", 1) < 0) {
+		/* A full pipe already holds a request. */
+	}
+	errno = saved;
+}
+
+/* runtime.dump_tasks: asks for a dump and waits until it is printed. */
+void aj_dump_tasks(void) {
+	if (aj_dump.pipe[1] < 0) return;
+	int before = atomic_load(&aj_dump.done);
+	if (write(aj_dump.pipe[1], "q", 1) < 0) return;
+	for (int i = 0; i < 100000 && atomic_load(&aj_dump.done) == before; i++) {
+		struct timespec ts = { 0, 200000 };
+		nanosleep(&ts, NULL);
+	}
+}
+
+/* Called once the scheduler exists and before the first task runs:
+ * reads the environment, and makes the dump's signal wake the poller. */
+static void aj_prof_init(void) {
+	const char *env = getenv("ALJUNA_TASKDUMP");
+	int signo = SIGQUIT;
+	if (env != NULL) {
+		if (strcmp(env, "0") == 0 || strcmp(env, "off") == 0 || env[0] == '\0') signo = 0;
+		else if (strcmp(env, "QUIT") == 0) signo = SIGQUIT;
+		else if (strcmp(env, "USR1") == 0) signo = SIGUSR1;
+		else if (strcmp(env, "USR2") == 0) signo = SIGUSR2;
+#if defined(SIGINFO)
+		else if (strcmp(env, "INFO") == 0) signo = SIGINFO;
+#endif
+		else signo = atoi(env);
+		if (signo < 0 || signo == SIGPROF || signo == SIGKILL || signo == SIGSTOP) signo = 0;
+	}
+	if (pipe(aj_dump.pipe) == 0) {
+		aj_set_nonblock(aj_dump.pipe[0]);
+		aj_set_nonblock(aj_dump.pipe[1]);
+		bool armed;
+#if defined(__linux__)
+		struct epoll_event ev;
+		ev.events = EPOLLIN;
+		ev.data.ptr = &aj_dump;
+		armed = epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, aj_dump.pipe[0], &ev) == 0;
+#else
+		struct kevent ev;
+		EV_SET(&ev, (uintptr_t)aj_dump.pipe[0], EVFILT_READ, EV_ADD, 0, 0, &aj_dump);
+		armed = kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) == 0;
+#endif
+		if (!armed) {
+			close(aj_dump.pipe[0]);
+			close(aj_dump.pipe[1]);
+			aj_dump.pipe[0] = aj_dump.pipe[1] = -1;
+		}
+	} else {
+		aj_dump.pipe[0] = aj_dump.pipe[1] = -1;
+	}
+	if (signo != 0 && aj_dump.pipe[1] >= 0) {
+		struct sigaction sa;
+		memset(&sa, 0, sizeof sa);
+		sa.sa_handler = aj_dump_signal;
+		sa.sa_flags = SA_RESTART;
+		sigemptyset(&sa.sa_mask);
+		if (sigaction(signo, &sa, NULL) == 0) aj_dump.signo = signo;
+	}
+	env = getenv("ALJUNA_MEMPROFILE");
+	if (env != NULL && env[0] != '\0' && strlen(env) < sizeof aj_mem.path) {
+		strcpy(aj_mem.path, env);
+		aj_mem.rate = 512 * 1024;
+		const char *rate = getenv("ALJUNA_MEMPROFILE_RATE");
+		if (rate != NULL && atoll(rate) > 0) aj_mem.rate = atoll(rate);
+		aj_prof_at_exit();
+		aj_memprof_on = 1;
+	}
+	env = getenv("ALJUNA_CPUPROFILE");
+	if (env != NULL && env[0] != '\0') {
+		int e = aj_prof_cpu_start_c(env);
+		if (e != 0) fprintf(stderr, "aljuna: cannot take the CPU profile %s: %s\n", env, strerror(e));
+	}
+}

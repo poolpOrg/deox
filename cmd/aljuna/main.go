@@ -6,7 +6,7 @@
 //	aljuna parse FILE    print the syntax tree
 //	aljuna check PATH    type-check the package at PATH (a file or a directory)
 //	aljuna emit PATH     print the generated C
-//	aljuna build PATH    compile the package at PATH to an executable (-o NAME; -g for a debugger)
+//	aljuna build PATH    compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
 //	                     check, emit and build take -target OS/ARCH to work for another platform
 //	aljuna test DIR      build the test binary of the package at DIR and run its @test functions
 //	                     -cover reports the share of the package's statements the tests ran,
@@ -16,6 +16,7 @@
 //	aljuna fmt PATH...   rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead
 //	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock
 //	aljuna doc PATH      print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
+//	aljuna prof FILE     print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
 //	aljuna lsp           serve the Language Server Protocol on standard input and output
 //
 // A directory is a package: every selected .aj file in it. A file is a
@@ -52,6 +53,7 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/lsp"
 	"github.com/poolpOrg/aljunalang/internal/modget"
 	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/aljunalang/internal/prof"
 	"github.com/poolpOrg/aljunalang/internal/target"
 	"github.com/poolpOrg/aljunalang/internal/testrun"
 	"github.com/poolpOrg/aljunalang/internal/token"
@@ -59,7 +61,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-g] [-cover] [-o OUT]|test [-v] [-bench] [-cover]|get) [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] PATH\n       aljuna test [-cover] [-covermode=set|count] [-coverpkg=PATH,...] [-coverprofile=FILE] DIR\n       aljuna cover -func=FILE\n       aljuna cover -html=FILE -o OUT.html\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH..\n       aljuna lsp\n\n-target OS/ARCH makes check, emit and build work for another platform: linux, linux-musl, darwin,\nopenbsd, freebsd or netbsd on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH).\nThe C compiler for another target is $CC, else zig cc when zig is installed, else clang --target=TRIPLE;\n-sysroot DIR (default $ALJUNA_SYSROOT) is passed to it as --sysroot. test runs what it builds, so it\ntakes only this machine as its target.\n\n-cover counts the statements that run, in the package under test or, with -coverpkg, in the packages\nnamed (import paths, PATH/..., ./... for the module, ... for everything). test prints the share and\n-coverprofile=FILE keeps the profile, in the format of Go's, for aljuna cover; a program from build -cover\nwrites one into the directory $ALJUNA_COVERDIR each time it ends. The C backend only.")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-g] [-profile] [-cover] [-o OUT]|test [-v] [-bench] [-cover]|get) [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] PATH\n       aljuna test [-cover] [-covermode=set|count] [-coverpkg=PATH,...] [-coverprofile=FILE] DIR\n       aljuna cover -func=FILE\n       aljuna cover -html=FILE -o OUT.html\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH..\n       aljuna prof [-top N] [-tree] [-collapsed] [-html OUT] [-sample NAME] FILE\n       aljuna lsp\n\n-target OS/ARCH makes check, emit and build work for another platform: linux, linux-musl, darwin,\nopenbsd, freebsd or netbsd on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH).\nThe C compiler for another target is $CC, else zig cc when zig is installed, else clang --target=TRIPLE;\n-sysroot DIR (default $ALJUNA_SYSROOT) is passed to it as --sysroot. test runs what it builds, so it\ntakes only this machine as its target.\n\n-cover counts the statements that run, in the package under test or, with -coverpkg, in the packages\nnamed (import paths, PATH/..., ./... for the module, ... for everything). test prints the share and\n-coverprofile=FILE keeps the profile, in the format of Go's, for aljuna cover; a program from build -cover\nwrites one into the directory $ALJUNA_COVERDIR each time it ends. The C backend only.")
 	os.Exit(2)
 }
 
@@ -114,6 +116,13 @@ var backend = "c"
 // tells the runtime it may.
 var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DAJ_FRAME_POINTERS"}
 
+// profileFlags are what a profile-capable build (-profile) adds to a
+// release build: frame pointers in every function, leaves included, so
+// that a sample or a task dump can walk a stack exactly, and
+// AJ_FRAME_POINTERS to tell the runtime it may. Without them a profile
+// still names the function each sample was in, and nothing above it.
+var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-DAJ_FRAME_POINTERS"}
+
 // fatal reports err and exits.
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, err)
@@ -122,7 +131,7 @@ func fatal(err error) {
 
 // build compiles the generated C with the system compiler. A debug build
 // carries #line directives and debug information (SPEC §10).
-func build(name, out string, src []byte, debug bool, cov *coverFlags) {
+func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	if cov != nil && backend == "llvm" {
 		fmt.Fprintln(os.Stderr, "-cover is not supported by the LLVM backend: only the C backend writes the counters; build with the C backend (drop -backend=llvm) to measure coverage")
 		os.Exit(2)
@@ -163,6 +172,9 @@ func build(name, out string, src []byte, debug bool, cov *coverFlags) {
 		}
 		units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c}}
 		ll = ir
+		if profile {
+			ll = cgen.FramePointers(ll)
+		}
 	} else {
 		var err error
 		units, err = cgen.GeneratePackages(info, false)
@@ -199,6 +211,8 @@ func build(name, out string, src []byte, debug bool, cov *coverFlags) {
 		// The flags are part of every object's cache key below, so a debug
 		// object is never linked into a release build or the reverse.
 		cflags = append([]string{"-std=gnu11"}, append(debugFlags, cflags[2:]...)...)
+	} else if profile {
+		cflags = append(cflags, profileFlags...)
 	}
 	if cov != nil {
 		// Nothing reads the macro: it is in the flags, and so in every
@@ -683,8 +697,11 @@ func main() {
 	if cmd == "doc" {
 		os.Exit(doc.Main(rest, stdRoot, os.Stdout, os.Stderr))
 	}
+	if cmd == "prof" {
+		os.Exit(prof.Main(rest, os.Stdout, os.Stderr))
+	}
 	out := ""
-	debug := false
+	debug, profile := false, false
 	var cov *coverFlags
 	var err error
 	if tgt, err = targetFromEnv(os.Getenv); err != nil {
@@ -711,6 +728,9 @@ func main() {
 			rest = rest[n:]
 		} else if cmd == "build" && rest[0] == "-g" {
 			debug = true
+			rest = rest[1:]
+		} else if cmd == "build" && (rest[0] == "-profile" || rest[0] == "-pg") {
+			profile = true
 			rest = rest[1:]
 		} else if c, n, err := cov.parse(rest); cmd == "build" && (n > 0 || err != nil) {
 			if err != nil {
@@ -887,7 +907,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "-coverprofile is for aljuna test; a program built with -cover writes its profile into the directory $ALJUNA_COVERDIR names when it runs")
 			os.Exit(2)
 		}
-		build(name, out, src, debug, cov)
+		build(name, out, src, debug, profile, cov)
 	default:
 		usage()
 	}

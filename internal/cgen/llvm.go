@@ -24,6 +24,20 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/types"
 )
 
+// FramePointers returns the IR unit with every function it defines made
+// to keep a frame pointer, which is what a profile-capable build
+// (aljuna build -profile) walks stacks by: for IR the choice is an
+// attribute of each function, not a flag of the compiler.
+func FramePointers(ll string) string {
+	lines := strings.Split(ll, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "define ") && strings.HasSuffix(line, ") {") {
+			lines[i] = strings.TrimSuffix(line, " {") + ` "frame-pointer"="all" {`
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // GenerateLLVM returns the C unit and the LLVM IR unit of a program.
 func GenerateLLVM(info *checker.Info) (c string, ll string, err error) {
 	g := newGen(info)

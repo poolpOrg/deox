@@ -65,8 +65,8 @@ func (l *llGen) runCleanup(c llCleanup) {
 		}
 		l.block(done)
 	case c.free != "":
-		l.declare("free", "declare void @free(ptr)")
-		l.emit("call void @free(ptr %s)", c.free)
+		l.declare("aj_free_ext", "declare void @aj_free_ext(ptr)")
+		l.emit("call void @aj_free_ext(ptr %s)", c.free)
 	case c.xl != "":
 		l.releaseXl(c)
 	}
@@ -1074,9 +1074,9 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		// copied as a struct and shared between tasks.
 		env = "null"
 	case ci.Escapes:
-		l.declare("malloc", "declare ptr @malloc(i64)")
+		l.declare("aj_malloc_ext", "declare noalias ptr @aj_malloc_ext(i64)")
 		env = l.tmp()
-		l.emit("%s = call ptr @malloc(i64 %d)", env, lo.size)
+		l.emit("%s = call ptr @aj_malloc_ext(i64 %d)", env, lo.size)
 	default:
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
@@ -1312,7 +1312,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 
 func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 	l.declare("aj_spawn", "declare void @aj_spawn(ptr, ptr)")
-	l.declare("malloc", "declare ptr @malloc(i64)")
+	l.declare("aj_malloc_ext", "declare noalias ptr @aj_malloc_ext(i64)")
 	l.g.thunkN++
 	n := l.g.thunkN
 	envName := fmt.Sprintf("ajc_env%d", n)
@@ -1325,7 +1325,7 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 		caps, typs := l.captures(ci.Captures)
 		lo := l.envLayout(envName, typs)
 		env = l.tmp()
-		l.emit("%s = call ptr @malloc(i64 %d)", env, lo.size)
+		l.emit("%s = call ptr @aj_malloc_ext(i64 %d)", env, lo.size)
 		l.fillEnv(env, lo, caps, true, false)
 		for i, c := range caps {
 			if fn := l.g.shareFn(c.t); fn != "" && !c.v.Borrowed {
@@ -1366,7 +1366,7 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 		}
 		lo := l.envLayout(envName, typs)
 		env = l.tmp()
-		l.emit("%s = call ptr @malloc(i64 %d)", env, lo.size)
+		l.emit("%s = call ptr @aj_malloc_ext(i64 %d)", env, lo.size)
 		for i, e := range exprs {
 			v := l.expr(e, typs[i])
 			l.storeValue(typs[i], l.gep(env, lo.fields[i].off), v, e)

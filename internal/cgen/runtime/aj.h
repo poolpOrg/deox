@@ -61,6 +61,48 @@ typedef struct { char _; } aj_unit;
 
 #define AJ_UNUSED(x) (void)(x)
 
+/* Memory profiling (SPEC §10). Every allocation and release of the
+ * runtime and of generated code goes through these, so a profile sees
+ * them all; with profiling off each costs one predictable branch on
+ * aj_memprof_on. The names malloc and free below this point mean these. */
+extern int aj_memprof_on;
+void aj_memprof_alloc(void *p, size_t n);
+void aj_memprof_free(void *p);
+static inline void *aj_malloc(size_t n) {
+	void *p = malloc(n);
+	if (__builtin_expect(aj_memprof_on, 0)) aj_memprof_alloc(p, n);
+	return p;
+}
+static inline void *aj_calloc(size_t count, size_t n) {
+	void *p = calloc(count, n);
+	if (__builtin_expect(aj_memprof_on, 0)) aj_memprof_alloc(p, count * n);
+	return p;
+}
+static inline void *aj_realloc(void *old, size_t n) {
+	if (__builtin_expect(aj_memprof_on, 0)) aj_memprof_free(old);
+	void *p = realloc(old, n);
+	if (__builtin_expect(aj_memprof_on, 0)) aj_memprof_alloc(p, n);
+	return p;
+}
+static inline void aj_free(void *p) {
+	if (__builtin_expect(aj_memprof_on, 0)) aj_memprof_free(p);
+	free(p);
+}
+#define malloc(n) aj_malloc(n)
+#define calloc(count, n) aj_calloc(count, n)
+#define realloc(p, n) aj_realloc(p, n)
+#define free(p) aj_free(p)
+/* The same for code that is not C: the LLVM backend's IR. */
+void *aj_malloc_ext(size_t n);
+void aj_free_ext(void *p);
+
+/* CPU profile, heap profile and task dump on request (std/runtime).
+ * Each returns 0 or an errno. */
+int aj_prof_cpu_start(const char *path, size_t len);
+int aj_prof_cpu_stop(void);
+int aj_prof_heap_write(const char *path, size_t len);
+void aj_dump_tasks(void);
+
 /* Binds a declaration to a C symbol under another name. */
 #if defined(__APPLE__)
 #define AJ_ASM_NAME(sym) __asm__("_" #sym)

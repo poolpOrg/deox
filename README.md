@@ -48,9 +48,10 @@ cleanup, no tracing garbage collector.
   (structs, an enum, methods, an interface and generic functions).
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
-  `build`, `test`, `get`, `fmt`, `doc`, `lsp`. `-backend=llvm` on `build` and `emit`
+  `build`, `test`, `get`, `fmt`, `doc`, `prof`, `lsp`. `-backend=llvm` on `build` and `emit`
   selects the LLVM backend, which covers the language (SPEC §10);
-  `-g` on `build` makes a debug build with the C backend.
+  `-g` on `build` makes a debug build with the C backend, `-profile` a
+  release build that keeps frame pointers for the profiler.
 - `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser` —
   the front end, in Go.
 - `internal/types`, `internal/checker` — semantic types and the type and
@@ -97,6 +98,9 @@ cleanup, no tracing garbage collector.
   tables of the `unicode` package, from Go's own `unicode` package
   (`go run ./internal/unicodegen`); its test compares what the library
   answers for every code point with Go.
+- `internal/prof` — `aljuna prof`: reads the pprof profiles a program
+  writes (`ALJUNA_CPUPROFILE`, `ALJUNA_MEMPROFILE`) and prints the flat
+  table, the call tree, folded stacks or a static flame graph.
 - `internal/lsp` — `aljuna lsp`: a language server on standard input and
   output, answering from the same parser, checker and formatter, with the
   editor's unsaved buffers laid over the files (see Editors below).
@@ -146,6 +150,8 @@ go build -o aljuna ./cmd/aljuna
 ./aljuna doc -html -o site std                                       # the standard library as a static site
 ./aljuna build -g -o lisp examples/lisp.aj && gdb ./lisp             # a debug build: break lisp.aj:120, next, bt
 ./aljuna build -target linux/arm64 -o sum-arm64 examples/sum.aj      # for another platform (see Cross-compiling)
+./aljuna build -profile -o lisp examples/lisp.aj                     # a release build the profiler can walk
+ALJUNA_CPUPROFILE=cpu.prof ./lisp && ./aljuna prof cpu.prof          # where the time went; -tree, -collapsed, -html OUT
 go test ./...
 ```
 
@@ -157,6 +163,18 @@ owning ones inside the frame struct `f_` (SPEC §10). A panic prints the
 stack of its task after the message, with files and lines in a `-g`
 build and function names alone otherwise; `ALJUNA_BACKTRACE=0` turns
 that off (SPEC §7.6).
+
+Profiling needs no other tool (SPEC §10). `ALJUNA_CPUPROFILE=FILE` makes
+any program write a sampled CPU profile when it ends, and
+`ALJUNA_MEMPROFILE=FILE` a heap profile (what each place allocated and
+what of it is still in use); `aljuna prof FILE` prints either, and `go
+tool pprof FILE` reads them too, since they are pprof's format with the
+names already in them. A build with `-profile` (or `-g`) records whole
+stacks; a plain release build on x86-64 records the function each
+sample was in. `runtime.start_cpu_profile` and `stop_cpu_profile`
+profile a window of a long run. When a program hangs, `kill -QUIT` it:
+it prints every task, what each waits on and its stack, and carries on
+(`ALJUNA_TASKDUMP=0` gives SIGQUIT back its usual meaning).
 
 Cross-compiling: `aljuna build -target OS/ARCH` builds for another
 platform, as Go's `GOOS`/`GOARCH` do, with `ALJUNA_OS` and `ALJUNA_ARCH`

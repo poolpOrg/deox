@@ -328,6 +328,15 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("struct %s_args a = { .f = &p_f };\n\taj_with_stack(p_bytes, %s, &a);\n\treturn a.r;", tramp, tramp)
 	case "runtime..live_boxes":
 		body = "return __atomic_load_n(&aj_live_boxes, __ATOMIC_RELAXED);"
+	case "runtime..start_cpu_profile", "runtime..write_heap_profile":
+		rt := sig.Result.(*types.Named)
+		cfn := map[string]string{"start_cpu_profile": "aj_prof_cpu_start", "write_heap_profile": "aj_prof_heap_write"}[fn.Name()]
+		body = fmt.Sprintf("int e = %s(aj_str_data(p_path), p_path.len);\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", cfn, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "runtime..stop_cpu_profile":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int e = aj_prof_cpu_stop();\n\tif (e != 0) return (%s){ .tag = 1, .u.Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "runtime..dump_tasks":
+		body = "aj_dump_tasks();"
 	case "ffi..as_ptr":
 		body = fmt.Sprintf("return (%s)p_p;", g.cType(sig.Result))
 	case "ffi..as_void":

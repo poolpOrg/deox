@@ -1242,8 +1242,10 @@ deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces),
 `gzip` (compress and decompress, header fields, several members, a
 Reader and a Writer over io's interfaces) and `zlib` (compress and
-decompress); `runtime` (collect_cycles, live_boxes, and with_stack and
-with_stack_get, which run a closure on a larger stack, §6.1); `ffi`;
+decompress); `runtime` (collect_cycles, live_boxes, with_stack and
+with_stack_get, which run a closure on a larger stack, §6.1, and
+start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
+§10); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, a Context made
 from it once, client, server, dial, dial_ctx and listen, and a Conn
 that is an io.Reader and an io.Writer with close, peer_certificate,
@@ -1718,6 +1720,78 @@ signatures and C-layout types at the boundary.
   `ALJUNA_STACK` or `ALJUNA_MAIN_STACK` raised (§6.1). The flags are part of the key every object is
   cached under, so debug and release builds share nothing. `-g` with
   `-backend=llvm` is refused: the IR writer emits no debug metadata.
+- **Profiling.** Any program can be looked at while it runs, with
+  nothing but its own executable and `aljuna`; none of it costs anything
+  until it is asked for.
+  *CPU.* `ALJUNA_CPUPROFILE=FILE` profiles a whole run, and
+  `runtime.start_cpu_profile(path)` and `stop_cpu_profile()` a window of
+  it. The runtime samples: a timer interrupts each of its threads 100
+  times per second of CPU time the thread uses (`ALJUNA_CPUPROFILE_HZ`),
+  and the signal handler records the stack it finds, so a task that
+  waits is never sampled and a profile adds up to the CPU time used. On
+  Linux the timers are one per thread (`timer_create` on the thread's
+  CPU clock, the signal sent to that thread), because the one
+  process-wide `ITIMER_PROF` hands its signal to whichever thread the
+  kernel picks and merges signals still pending, which undercounts a
+  program on many cores; elsewhere, and where a thread timer cannot be
+  made, it is `ITIMER_PROF` (`ALJUNA_CPUPROFILE_TIMER=process` asks for
+  it). A timer that fired more than once before its signal was taken
+  counts for as many samples. The handler takes no lock and allocates
+  nothing; it tells what the thread was doing from the interrupted
+  stack pointer and reads only the current task's stack, between that
+  pointer and its end: a worker with no task, or in the middle of a
+  switch, is `runtime.scheduler`; C code called from a task is the
+  leaf under a `runtime.foreign` frame, itself under the task's frames
+  that made the call (the C frames in between are not walked); the
+  timer and poller threads are `runtime.timer` and `runtime.poller`;
+  what could not be attributed has buckets of its own
+  (`runtime.unwalkable`, `runtime.lost_samples`,
+  `runtime.other_threads`). How much of a stack a sample has depends on
+  the build. With frame pointers (`aljuna build -profile`, which adds
+  them to a release build, leaf functions included; `-g`) it is the
+  whole stack; an arm64 build has them without being asked, except in
+  leaf functions, whose caller a sample may then miss. A plain release
+  build on x86-64 keeps none, and a signal handler cannot use the
+  unwinder the panic trace uses (it may take the loader's lock), so
+  there a sample is the function it was in, exactly, and the function
+  the task was started with: the flat profile is right and the call
+  tree has two levels. `-profile` is about 2 percent more instructions
+  on the benchmarks (bench/RESULTS.md); it is the build to profile, and
+  to run where a profile may be wanted.
+  *Memory.* `ALJUNA_MEMPROFILE=FILE` records allocations: one in about
+  every 512 KiB allocated (`ALJUNA_MEMPROFILE_RATE` bytes, the interval
+  drawn from an exponential distribution as Go's is; 1 records all),
+  with the stack that made it, and its release when that comes. Every
+  allocation of the runtime and of generated code goes through one
+  wrapper, whose cost with the profile off is a load and a branch. The
+  profile is written when the program ends, and by
+  `runtime.write_heap_profile(path)` at any moment before: per site,
+  `alloc_space` and `alloc_objects` since the start and `inuse_space`
+  and `inuse_objects` now, scaled from the sampled blocks to an estimate
+  of all. A task's stack is not counted (it is pooled address space);
+  the task is, as its descriptor.
+  *Output.* Both are pprof's `profile.proto`, uncompressed, with the
+  names already resolved by the panic trace's symboliser (§7.6):
+  `package.function`, a file and line in a `-g` build, `<closure N>`
+  and `<spawn N>` for what has no name, the C name for the runtime's
+  functions, the library for an address outside the program. `aljuna
+  prof FILE` prints the flat table, own and cumulative; `-tree` the call
+  tree; `-collapsed` folded stacks for flamegraph.pl or speedscope;
+  `-html OUT` a flame graph as one static page; `-sample NAME` picks
+  among a heap profile's four values. `go tool pprof` reads the same
+  file.
+  *Tasks.* SIGQUIT makes the program print every task to standard error
+  and carry on: running (on which worker), in a foreign call, runnable,
+  or parked and on what (a channel send or receive with the channel's
+  address, a select, a sleep, a descriptor, a WaitGroup, a mutex), each
+  with its stack. `runtime.dump_tasks()` does the same from inside.
+  `ALJUNA_TASKDUMP` names another signal (`USR1`, `USR2`, a number) or
+  `0` for none; a program that subscribes to the signal itself with
+  `os.notify` takes it over. The workers are stopped for the instant
+  the stacks are copied. Without frame pointers a parked task's stack
+  is read for return addresses instead, which finds every live frame
+  and now and then one that has already returned; the dump says when
+  it did so.
 - **Cross-compilation.** A build has a target, an operating system and
   an architecture written `OS/ARCH` as Go writes them: `aljuna build
   -target linux/arm64`, with `$ALJUNA_OS` and `$ALJUNA_ARCH` as the
