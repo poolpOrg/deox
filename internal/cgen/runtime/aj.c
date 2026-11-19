@@ -3885,6 +3885,23 @@ aj_string aj_rt_random_bytes(aj_size n) {
 	return (aj_string){b, 0, n};
 }
 
+/* Zeros n bytes at p in a way no optimiser may drop, even when nothing
+ * reads them afterwards: what subtle.wipe is. explicit_bzero where the
+ * C library has it; elsewhere memset through a volatile pointer, which
+ * the compiler must load and call because it cannot know its value. */
+#if !((defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 25))) || defined(__OpenBSD__) || defined(__FreeBSD__))
+static void *(*const volatile aj_wipe_memset)(void *, int, size_t) = memset;
+#endif
+
+void aj_rt_wipe(void *p, aj_size n) {
+	if (p == NULL || n == 0) return;
+#if (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 25))) || defined(__OpenBSD__) || defined(__FreeBSD__)
+	explicit_bzero(p, n);
+#else
+	aj_wipe_memset(p, 0, n);
+#endif
+}
+
 /* ------------------------------------------------------------------ */
 /* sync                                                                */
 

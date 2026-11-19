@@ -1,9 +1,11 @@
 // Operations on secrets that take the same time whatever the secrets
-// are: comparison, selection and xor of byte strings.
+// are: comparison, selection and xor of byte strings; and the erasing
+// of a secret from memory.
 //
 //   if subtle.equal(tag, expected) { ... }
 //   let key = subtle.choose(ok, real, dummy) or panic("the same length")
 //   let masked = subtle.xor(block, pad) or panic("the same length")
+//   subtle.wipe(&key)
 //
 // Comparing a MAC, a password hash or a token with `==` stops at the
 // first byte that differs, and how long it took tells an attacker how
@@ -17,11 +19,26 @@
 // What this is not: a promise about the machine. The functions are
 // written without a branch or an index that depends on a secret, and
 // the code the compiler makes of them today has none either, but
-// nothing in the language holds a compiler to that. It is also not a
-// way to erase a secret: a string is immutable and shared, a strbuf
-// has no operation that overwrites what was pushed, and a store to a
-// buffer that is about to go away is one a compiler may drop, so there
-// is no `wipe` here until the runtime offers one that is kept.
+// nothing in the language holds a compiler to that.
+//
+// `wipe` erases a secret a program is done with: it overwrites an
+// array, a struct of numbers, the elements of a List or the bytes of a
+// strbuf with zeros, through the runtime, which makes the store one no
+// compiler may drop even when the buffer is never read again.
+//
+//   var key = [32]u8{}
+//   derive(&key)
+//   use(key)
+//   subtle.wipe(&key)
+//
+// What cannot be wiped is a `string`: it is immutable and may be
+// shared, so the bytes of a password that arrived as a string, or of a
+// key returned as one, stay in memory until the allocator reuses them.
+// Nor does wiping reach the copies the program made along the way: a
+// value passed or returned by value, a register, a strbuf or List
+// that grew and left its smaller buffer behind. It narrows the window
+// in which a memory dump or a later bug shows the secret; it does not
+// close it.
 
 /// Whether a and b are the same bytes, in time that depends on their
 /// length alone, so that a comparison cannot tell where they differ.
@@ -84,3 +101,23 @@ pub fn xor(a: string, b: string) -> Option[string] {
     for i in 0..a.len() { out.push_byte(a[i] ^ b[i]) }
     return Some(out.into_string())
 }
+
+/// Overwrites x with zeros, in a way the compiler may not drop even
+/// when x is never read again: for a key, a hash state or a working
+/// buffer that held a secret. x is any value without a pointer in it,
+/// an array of numbers of any length (`subtle.wipe(&key)`) or a struct
+/// of such, and is left holding zeros. A string cannot be wiped.
+@builtin pub fn wipe[T: trivial](x: inout T)
+
+/// Overwrites every element of xs with zeros, as wipe does; the
+/// length is unchanged. An element that was popped or truncated away
+/// is not reached, nor are the smaller buffers a List left behind as
+/// it grew: wipe before shrinking, and fill a List that will hold a
+/// secret to its full size before the secret goes in.
+@builtin pub fn wipe_list[T: trivial](xs: inout List[T])
+
+/// Overwrites the bytes of buf with zeros, as wipe does; its length is
+/// unchanged. A strbuf that grew has left smaller buffers behind, and
+/// `into_string` copies: wipe before, and nothing of the string that
+/// was taken is erased.
+@builtin pub fn wipe_strbuf(buf: inout strbuf)

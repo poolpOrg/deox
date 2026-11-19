@@ -179,6 +179,15 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return aj_rt_entropy();"
 	case "rand..bytes":
 		body = "return aj_rt_random_bytes(p_n);"
+	case "subtle..wipe":
+		// T is trivial: it holds no pointer, and all zeros is a value.
+		body = "aj_rt_wipe(p_x, sizeof *p_x);"
+	case "subtle..wipe_list":
+		// The elements and not the capacity: touching the unused tail
+		// of a large buffer would make the kernel back it with memory.
+		body = fmt.Sprintf("aj_rt_wipe(p_xs->items, p_xs->len * sizeof(%s));", g.cType(sig.Params[0].Type.(*types.Named).Args[0]))
+	case "subtle..wipe_strbuf":
+		body = "aj_rt_wipe(p_buf->sb.data, p_buf->sb.cap);"
 	case "random..seed":
 		body = fmt.Sprintf("aj_u64 st = p_s; %s r; r.m_s0 = aj_rt_splitmix(&st); r.m_s1 = aj_rt_splitmix(&st); r.m_s2 = aj_rt_splitmix(&st); r.m_s3 = aj_rt_splitmix(&st); return r;", g.cType(sig.Result))
 	case "random.Rng.next":

@@ -107,3 +107,52 @@ fn refused(o: Option[string]) -> bool {
     let b = noise(32, 5)
     for _ in 0..n { discard equal(a, b) }
 }
+
+struct State {
+    words: [4]u64
+    held: size
+    flag: bool
+}
+
+@test fn wipe_zeros_arrays_and_structs() {
+    var key = [32]u8{}
+    for i in 0..key.len() { key[i] = u8.truncate(i + 1) }
+    wipe(&key)
+    for i in 0..key.len() { assert(key[i] == 0, f"byte {i} of a wiped array") }
+    var words: [5]u64 = [1, 2, 3, 4, 0xFFFF_FFFF_FFFF_FFFF]
+    wipe(&words)
+    for w in words { assert(w == 0, "a word of a wiped array") }
+    var st = State{ words: [9, 8, 7, 6], held: 3, flag: true }
+    wipe(&st)
+    assert(st.words[0] == 0 && st.words[3] == 0 && st.held == 0 && !st.flag, "a wiped struct")
+    var one: u64 = 77
+    wipe(&one)
+    assert(one == 0, "a wiped number")
+}
+
+@test fn wipe_list_keeps_the_length() {
+    var xs = List[u64]()
+    for i in 0..size(100) { xs.push(u64(i) + 1) }
+    discard xs.pop()
+    wipe_list(&xs)
+    assert(xs.len() == 99, "the length is unchanged")
+    for x in xs { assert(x == 0, "an element of a wiped list") }
+    xs.push(5)
+    assert(xs.len() == 100 && xs[99] == 5, "a wiped list is still a list")
+    var empty = List[u8]()
+    wipe_list(&empty)
+    assert(empty.len() == 0, "an empty list")
+}
+
+@test fn wipe_strbuf_keeps_the_length() {
+    var sb = strbuf()
+    sb.push("a secret of some length")
+    wipe_strbuf(&sb)
+    assert(sb.len() == 23, "the length is unchanged")
+    for i in 0..sb.len() { assert((sb.get(i) or 1) == 0, "a byte of a wiped strbuf") }
+    sb.push_byte('x')
+    assert(sb.into_string()[23] == 'x', "a wiped strbuf is still a strbuf")
+    var empty = strbuf()
+    wipe_strbuf(&empty)
+    assert(empty.len() == 0, "an empty strbuf")
+}

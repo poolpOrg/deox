@@ -900,6 +900,8 @@ static inline uint64_t aj_hash_finish(aj_hasher *h) {
 	AJ_SIPROUND(h);
 	return h->v0 ^ h->v1 ^ h->v2 ^ h->v3;
 }
+/* Zeros n bytes at p; the store is never optimised away. */
+void aj_rt_wipe(void *p, aj_size n);
 bool aj_rt_parse_int_base(aj_string s, aj_int base, aj_int *out);
 bool aj_rt_parse_float(aj_string s, aj_f64 *out);
 int aj_rt_stat(aj_string path, bool follow, aj_size *size, bool *is_dir, bool *is_file, bool *is_link, aj_int *mtime, aj_int *mode);
