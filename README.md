@@ -43,6 +43,9 @@ cleanup, no tracing garbage collector.
   archiver, an assembler and its virtual machine, an LZ77 and Huffman
   compressor). And `gz.aj` (gzip files through the standard
   library's `gzip`, streamed both ways and readable by gzip(1)).
+  Two short tours with a fixed output: `errors.aj` (an error enum per
+  layer, `?`, `or`, `wrap`, `defer` and `errdefer`) and `shapes.aj`
+  (structs, an enum, methods, an interface and generic functions).
   Known gaps these left open: borrows are per variable, not per field;
   no in-place update of a map's value; no ordinal for an enum; no
   `hashable` bound; an array is not a slice without `[..]`; the main

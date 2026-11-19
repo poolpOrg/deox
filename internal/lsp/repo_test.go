@@ -33,9 +33,6 @@ func TestRepositorySources(t *testing.T) {
 		srv.docs[path] = doc
 		sn := srv.snapshot(srv.viewOf(doc))
 		rel, _ := filepath.Rel(root, path)
-		if rel == filepath.Join("examples", "errors.aj") || rel == filepath.Join("examples", "shapes.aj") {
-			continue // listings from SYNTAX.md: they parse, and are not meant to check
-		}
 		if len(sn.errs) > 0 {
 			if strings.Contains(rel, "_") && !strings.HasSuffix(rel, "_test.aj") && sn.index(path).occs == nil {
 				continue // a file for another platform is not part of the package here

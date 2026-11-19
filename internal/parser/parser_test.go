@@ -10,8 +10,8 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/token"
 )
 
-// TestExamples parses every example program; the examples are the
-// SYNTAX.md listings and must parse cleanly.
+// TestExamples parses every example program: each is a real program
+// and must parse cleanly.
 func TestExamples(t *testing.T) {
 	files, err := filepath.Glob("../../examples/*.aj")
 	if err != nil || len(files) == 0 {

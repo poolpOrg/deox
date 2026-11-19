@@ -230,6 +230,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true false 0\n3 is over 2\n3 0\n26 0\ndog\ncat with 9 lives\ndog\n",
 		},
 		{
+			file:    "errors.aj",
+			dir:     "../../examples",
+			wantOut: "  good: done\ngood: example.org:8080, 5 retries\n  defaults: done\ndefaults: localhost:80, 3 retries\n  bad port: giving up\n  bad port: done\nbad port: error: loading bad port: 80a is not a number\n  big port: giving up\n  big port: done\nbig port: error: loading big port: 99999 is above 65535\n  no port: giving up\n  no port: done\nno port: error: loading no port: port is required\n  typo: giving up\n  typo: done\ntypo: error: loading typo: unknown key prot\n  junk: giving up\n  junk: done\njunk: error: loading junk: line 2: expected key=value\nport= => a number: no digits\nhost=h / port=1 => ok, port 1\n= => unknown key \"\"\nhost => syntax on line 1\nanswer 42\nsum before the bad cell: 10\n  last: done\nlast: ::1:22, 3 retries\n",
+		},
+		{
+			file:    "shapes.aj",
+			dir:     "../../examples",
+			wantOut: "norm 5.0\nscaled norm 10.0\nas a tuple (6.0, 8.0)\nsquares: total 11.25\nlargest: square of area 6.25\ncircle of area 3.14\nrect of area 6.00\nsquare rect of area 4.00\nnothing of area 0.00\nfigures: total 13.14\nthe largest figure is angular\ntriangle of area 6.00\nsquare: 9.00\ncircle: 12.57\ntriangle: 6.00\nall: total 27.57\nof no squares: total 0.00, no largest\n",
+		},
+		{
 			file:    "md.aj",
 			dir:     "../../examples",
 			args:    []string{"selftest"},
@@ -805,6 +815,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/diff.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sum.aj", args: []string{"selftest"}, must: true},
 		{file: "../../examples/md.aj", args: []string{"selftest"}, must: true},
+		{file: "../../examples/errors.aj", must: true},
+		{file: "../../examples/shapes.aj", must: true},
 		{file: "../checker/testdata/ok/rewrap.aj", must: true},
 		{file: "../checker/testdata/ok/fortemp.aj", must: true},
 		{file: "../../examples/maze.aj", args: []string{"selftest"}, must: true},
