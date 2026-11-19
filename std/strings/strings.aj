@@ -15,7 +15,9 @@
 import "unicode"
 
 /// Lazily iterates the whitespace-separated fields of a string. Each field
-/// is a substring sharing the original buffer (SPEC §5.2).
+/// is a substring sharing the original buffer (SPEC §5.2): no field is
+/// allocated or copied, and a field that is kept keeps the whole string
+/// it came from alive.
 @builtin @shareable @copyable
 pub struct Fields { }
 

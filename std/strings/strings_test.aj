@@ -9,6 +9,28 @@
     }
 }
 
+// The third field of a text that only this function holds.
+fn third_field(n: size) -> string {
+    let text = repeat("alpha beta gamma delta\n", n)
+    var it = fields(text)
+    discard it.next()
+    discard it.next()
+    return it.next() or ""
+}
+
+@test fn a_field_outlives_the_string_it_shares() {
+    // A field is a view into the text's buffer, not a copy of its
+    // bytes; it holds the buffer, so it is still good when the text
+    // and the iterator are gone.
+    let f = third_field(50000)
+    assert(f == "gamma" && f.len() == 5 && f[4] == 'a', f)
+    let b = to_bytes(third_field(3))
+    assert(from_bytes(b) == "gamma" && b.len() == 5, "and so is a bytes view of one")
+    var n = 0
+    for _ in fields(repeat("a b ", 1000)) { n += 1 }
+    assert(n == 2000, "discarded fields are still counted")
+}
+
 @test fn split_and_join_round_trip() {
     let parts = split("a,b,,c", ",")
     assert(parts.len() == 4, "four parts including the empty one")

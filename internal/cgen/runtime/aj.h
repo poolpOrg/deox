@@ -276,6 +276,9 @@ static inline aj_string aj_str_lit(aj_strbuf *lit) {
 	return (aj_string){lit, 0, lit->len};
 }
 static inline const char *aj_str_data(aj_string s) { return s.buf->data + s.off; }
+/* A copy of the handle, as s.copy() in the language: the count goes up
+ * and the buffer is shared. No bytes are copied here or in aj_str_slice,
+ * so a field, a piece of a split and a bytes view cost no allocation. */
 static inline aj_string aj_str_copy(aj_string s) { aj_inc(&s.buf->hdr); return s; }
 /* A literal's buffer is static and immortal, so aj_dec never says to
  * free it; gcc cannot see that and warns at every drop of one. */
