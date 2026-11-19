@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"sync"
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/checker"
@@ -21,11 +20,6 @@ import (
 // maxFileSize bounds a source file read from disk on the server's own
 // account, for ranges and hover text.
 const maxFileSize = MaxMessageSize
-
-// checkMu serialises checks: the checker keeps the prelude's methods on
-// basic types in a package-level table, so two checks cannot overlap,
-// in one server or in two.
-var checkMu sync.Mutex
 
 // view is what gets checked for a document: the package in its
 // directory, or the file alone when the directory holds independent
@@ -152,9 +146,7 @@ func (s *Server) check(v view, patch map[string][]byte) *snapshot {
 		sn.overlay[path] = src
 	}
 	cfg := checker.Config{StdRoot: s.stdRootFor(v.dir), Overlay: sn.overlay, Partial: true, Test: v.file == ""}
-	checkMu.Lock()
 	func() {
-		defer checkMu.Unlock()
 		// The checker is asked to go on past syntax errors, over trees
 		// it was not written for; if it gives up, the session goes on.
 		defer func() {

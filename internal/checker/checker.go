@@ -77,6 +77,11 @@ type Checker struct {
 	mapType         *types.Named  // prelude Map
 	errorType       *types.Named  // prelude Error interface
 	formattableType *types.Named  // prelude Formattable interface
+
+	// basicMethods holds the prelude-declared methods on basic types.
+	// It belongs to the check, not the package: the functions are this
+	// check's objects, and two checks may run at once.
+	basicMethods map[types.BasicKind]map[string]*types.Func
 }
 
 // pkg is a package during checking.
@@ -165,7 +170,8 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 }
 
 func newChecker(cfg Config) *Checker {
-	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo()}
+	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo(),
+		basicMethods: map[types.BasicKind]map[string]*types.Func{}}
 	c.universe = types.NewScope(nil)
 	c.declareUniverse()
 	return c
@@ -1079,14 +1085,11 @@ func (c *Checker) resolveBasicMethod(p *pkg, fd *funcDecl, b *types.Basic, tps [
 	sig.Recv = &types.Param{Name: d.Receiver.Name, Mode: d.Receiver.Mode, Type: b}
 	fd.obj.Sig = sig
 	fd.scope = scope
-	if basicMethods[b.Kind] == nil {
-		basicMethods[b.Kind] = map[string]*types.Func{}
+	if c.basicMethods[b.Kind] == nil {
+		c.basicMethods[b.Kind] = map[string]*types.Func{}
 	}
-	basicMethods[b.Kind][d.Name] = fd.obj
+	c.basicMethods[b.Kind][d.Name] = fd.obj
 }
-
-// basicMethods holds prelude-declared methods on basic types.
-var basicMethods = map[types.BasicKind]map[string]*types.Func{}
 
 func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope) {
 	for _, con := range cs {
@@ -1202,7 +1205,7 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 			derefs++
 			continue
 		case *types.Basic:
-			if m := basicMethods[x.Kind]; m != nil {
+			if m := c.basicMethods[x.Kind]; m != nil {
 				if f := m[name]; f != nil {
 					return &methodRef{fn: f, sig: f.Sig, derefs: derefs}
 				}

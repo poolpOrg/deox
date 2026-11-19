@@ -388,6 +388,34 @@ func TestDiagnostics(t *testing.T) {
 	c.finish()
 }
 
+// TestConcurrentSessions runs several servers at once in one process,
+// each checking as its buffer changes: no lock is shared between
+// sessions, so the checker itself must allow it. Run it under -race.
+func TestConcurrentSessions(t *testing.T) {
+	std := stdRoot(t)
+	for i := 0; i < 4; i++ {
+		t.Run(fmt.Sprintf("session%d", i), func(t *testing.T) {
+			t.Parallel()
+			dir := write(t, map[string]string{"main.aj": broken})
+			path := filepath.Join(dir, "main.aj")
+			c := start(t, std)
+			c.initialize()
+			c.open(path, broken)
+			for version := 2; version < 8; version += 2 {
+				if ds := c.diagnostics(path); len(ds) != 1 || ds[0].Message != "undefined: nope" {
+					t.Fatalf("diagnostics %+v, want undefined: nope", ds)
+				}
+				c.change(path, version, fixed)
+				if ds := c.diagnostics(path); len(ds) != 0 {
+					t.Fatalf("diagnostics after the fix %+v, want none", ds)
+				}
+				c.change(path, version+1, broken)
+			}
+			c.finish()
+		})
+	}
+}
+
 // TestPackageDiagnostics checks that a package is checked as a whole
 // from the buffers: an unsaved change to one file is an error in
 // another, which is cleared when the change is undone.
