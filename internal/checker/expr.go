@@ -965,14 +965,18 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		return &operand{mode: value, typ: p.Elem, pos: e.At, place: true, mutable: p.Mut, borrowed: !types.IsTrivial(p.Elem)}
 	}
+	before := c.snapshot()
 	x := c.valueExpr(e.X, want, "operand")
 	if x.mode == invalid {
 		return x
 	}
 	switch e.Op {
 	case token.SUB:
+		if op := c.userOperator(e, e.X, nil, x.typ, "neg", before, want); op != nil {
+			return op
+		}
 		if !types.IsNumeric(x.typ) {
-			c.errorf(e.At, "cannot negate %s", x.typ)
+			c.errorf(e.At, "cannot negate %s%s", x.typ, c.operatorHint(x.typ, "neg", "-"))
 		}
 		if b, ok := x.typ.(*types.Basic); ok && b.IsUnsigned() {
 			c.errorf(e.At, "cannot negate an unsigned %s", x.typ)
@@ -1025,6 +1029,7 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if e.Op.Precedence() >= 7 { // arithmetic
 		opWant = want
 	}
+	before := c.snapshot()
 	c.openXl(XlOp{Expr: e})
 	defer c.closeXl()
 	m0 := c.xlMark()
@@ -1034,6 +1039,13 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	m2 := c.xlMark()
 	if x.mode == invalid || y.mode == invalid {
 		return c.invalidOp(e.At)
+	}
+	if name := OperatorMethod(e.Op); name != "" && !x.isUntyped() && !y.isUntyped() && types.Identical(x.typ, y.typ) {
+		// Arithmetic on a type of the program's own is a call of its
+		// method, and is checked as that call and nothing else.
+		if op := c.userOperator(e, e.X, []ast.Expr{e.Y}, x.typ, name, before, want); op != nil {
+			return op
+		}
 	}
 	c.checkHeldAcross(x, "the left operand", e.Y)
 	// None, Ok(x) or Err(e) beside a value takes its type from it:
@@ -1071,13 +1083,12 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 			break
 		}
 		if !types.IsNumeric(t) {
-			c.errorf(e.At, "cannot add values of type %s", t)
+			c.errorf(e.At, "cannot add values of type %s%s", t, c.operatorHint(t, "add", "+"))
 		}
 	case token.SUB, token.MUL, token.QUO, token.REM:
 		if !types.IsNumeric(t) {
-			c.errorf(e.At, "cannot apply %s to values of type %s", e.Op, t)
-		}
-		if e.Op == token.REM && !types.IsInteger(t) {
+			c.errorf(e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
+		} else if e.Op == token.REM && !types.IsInteger(t) {
 			c.errorf(e.At, "%% needs integers, not %s", t)
 		}
 	case token.AND, token.OR, token.XOR:
@@ -1090,6 +1101,96 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		untyped = true
 	}
 	return &operand{mode: value, typ: t, pos: e.At, untyped: untyped}
+}
+
+// OperatorMethod is the name of the method an arithmetic operator calls
+// on a type that is not a number: + is add, - is sub, * is mul, / is
+// div and % is rem; unary minus is neg. It is "" for any other operator.
+func OperatorMethod(op token.Kind) string {
+	switch op {
+	case token.ADD, token.ADD_ASSIGN:
+		return "add"
+	case token.SUB, token.SUB_ASSIGN:
+		return "sub"
+	case token.MUL, token.MUL_ASSIGN:
+		return "mul"
+	case token.QUO, token.QUO_ASSIGN:
+		return "div"
+	case token.REM, token.REM_ASSIGN:
+		return "rem"
+	}
+	return ""
+}
+
+// operatorMethod finds the method that defines an operator on t, and
+// says whether it has the shape an operator needs: both operands of
+// the type and borrowed, and a new value of the type returned, so that
+// a + b has one type whatever the operands are, as it has on numbers.
+func (c *Checker) operatorMethod(t types.Type, name string, operands int) (fn *types.Func, ok bool) {
+	n, isNamed := t.(*types.Named)
+	if !isNamed || types.IsNumeric(t) {
+		return nil, false
+	}
+	if b, isBasic := types.Underlying(t).(*types.Basic); isBasic && (b.Kind == types.String || b.Kind == types.Bytes) && name == "add" {
+		return nil, false // concatenation
+	}
+	m := c.lookupMethod(n, name)
+	if m == nil || m.fn == nil || m.dynamic || m.sig == nil {
+		return nil, false
+	}
+	sig := m.sig
+	if sig.Recv == nil || sig.Recv.Mode != ast.Borrow || len(sig.TypeParams) != 0 || len(sig.Params) != operands-1 ||
+		sig.Result == nil || sig.ResultBorrow || !types.Identical(sig.Result, t) {
+		return m.fn, false
+	}
+	for _, p := range sig.Params {
+		if p.Mode != ast.Borrow || !types.Identical(p.Type, t) {
+			return m.fn, false
+		}
+	}
+	return m.fn, true
+}
+
+// userOperator checks node, an operator applied to operands of the
+// type t that is no number, as the call of the method that defines it:
+// recv.name(args). The operands were checked once already, to find
+// their type; what that moved is undone (before) and the call is
+// checked in full, so that its borrows, its moves and its run-time
+// counts are those of any call. It returns nil when t has no such
+// method, and the caller reports the operator.
+func (c *Checker) userOperator(node, recv ast.Expr, args []ast.Expr, t types.Type, name string, before moveState, want types.Type) *operand {
+	fn, ok := c.operatorMethod(t, name, len(args)+1)
+	if fn == nil {
+		return nil
+	}
+	if !ok {
+		shape := fmt.Sprintf("fn (a: %s) %s(b: %s) -> %s", t, name, t, t)
+		if len(args) == 0 {
+			shape = fmt.Sprintf("fn (a: %s) %s() -> %s", t, name, t)
+		}
+		c.errorf(node.Pos(), "%s has a method %s, declared at %s, that an operator cannot call: the method behind an operator is %s, its operands borrowed and of the one type, its result a new value; call this one by name", t, name, fn.Pos(), shape)
+		return c.invalidOp(node.Pos())
+	}
+	c.restore(before)
+	call := &ast.CallExpr{At: node.Pos(), Fun: &ast.SelectorExpr{At: node.Pos(), X: recv, Sel: name}, End: node.Pos()}
+	for _, a := range args {
+		call.Args = append(call.Args, &ast.Arg{At: a.Pos(), Value: a})
+	}
+	c.info.OpCalls[node] = call
+	return c.expr(call, want)
+}
+
+// operatorHint says how an operator comes to exist on a type of the
+// program's own, for the error that finds none.
+func (c *Checker) operatorHint(t types.Type, name, op string) string {
+	n, ok := t.(*types.Named)
+	if !ok || name == "" || !c.sameOwner(n) {
+		return ""
+	}
+	if name == "neg" {
+		return fmt.Sprintf("; a method fn (a: %s) neg() -> %s defines %s on it", t, t, op)
+	}
+	return fmt.Sprintf("; a method fn (a: %s) %s(b: %s) -> %s defines %s on it", t, name, t, t, op)
 }
 
 // tagTest reports whether e compares a value with a variant that

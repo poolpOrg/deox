@@ -92,6 +92,13 @@ type Info struct {
 	// with the map's type: it inserts or replaces, where every other
 	// m[k] names the value of a key that is there.
 	MapStores map[*ast.IndexExpr]*types.Named
+	// OpCalls are the operators that a user type defines with a method:
+	// a + b on such a type is the call a.add(b), -a is a.neg(), and the
+	// backends compile the call recorded here. OpAssigns are the
+	// compound assignments on such a type: a += b is the plain
+	// assignment a = a + b recorded here.
+	OpCalls   map[ast.Expr]*ast.CallExpr
+	OpAssigns map[*ast.AssignStmt]*ast.AssignStmt
 }
 
 // XlOp is the value of Info.XlBorrow for a borrow counted while one
@@ -257,6 +264,8 @@ func newInfo() *Info {
 		Patterns:    map[ast.Pattern]*VariantInfo{},
 		PatConsts:   map[*ast.BindPat]*ast.Ident{},
 		TagTests:    map[*ast.BinaryExpr]*TagTest{},
+		OpCalls:     map[ast.Expr]*ast.CallExpr{},
+		OpAssigns:   map[*ast.AssignStmt]*ast.AssignStmt{},
 		Closures:    map[*ast.FuncLit]*ClosureInfo{},
 		Conversions: map[ast.Expr]*ErrConversion{},
 		Iters:       map[*ast.ForStmt]*IterInfo{},

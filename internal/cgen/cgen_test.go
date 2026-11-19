@@ -165,6 +165,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "ok 2\na quarter of 6: 3 is odd\n1 is odd\na quarter of -8: negative\n5\n",
 		},
 		{
+			file:    "operators.aj",
+			wantOut: "2 -1 0 -2 3\n-1 -6 0\n1000 1999 998001 15511210043330985984000000\ndrop balance\ndrop deposit\n123 1.5\n200 255 255\nend\ndrop y\ndrop x\n",
+		},
+		{
+			file:    "opborrows.aj",
+			wantOut: "drop -b\n10 -4 -7 24\ndrop (((a+b)+a)+t)\ndrop t\ndrop ((a+b)+a)\ndrop (a+b)\ndrop -a\ndrop (a+-b)\ndrop (a+b)\ndrop (a+b)\ndrop -b\ndrop (a+-b)\n16 -6\ndrop ht\ndrop (ht+hp)\ndrop (a+b)\ndrop -hp\ndrop ((ht+hp)+(a+b))\n10 (((ht+hp)+(a+b))+-hp)\ndrop zero\ndrop (zero+x0)\ndrop ((zero+x0)+x1)\ndrop (x0+x1)\n22 ((x0+x1)+((zero+x0)+x1))\n28\ndrop (opt+opt)\n21 42 1 3\nend\ndrop opt\ndrop ((x0+x1)+((zero+x0)+x1))\ndrop x0\ndrop x1\ndrop hp\ndrop (((ht+hp)+(a+b))+-hp)\ndrop b\ndrop a\n",
+		},
+		{
 			file:    "tempfield.aj",
 			wantOut: "xxx xxxx ? xxxxxx xxxxxx eeeeeeee ee ee bbbbbbbbb qqqqqqqqq\neee xxx llll generic 42\nxx 3 ee xx tt 200 4 205\ng 1 drop g\n",
 		},
@@ -1200,6 +1208,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/nbody/aljuna/nbody.aj", args: []string{"2000"}, must: true},
 		{file: "../../examples/wordcount.aj", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.aj", must: true},
+		{file: "../checker/testdata/ok/opborrows.aj", must: true},
+		{file: "../checker/testdata/ok/operators.aj", must: true},
 		{file: "../checker/testdata/ok/ownerror.aj", must: true},
 		{file: "../checker/testdata/ok/nonetest.aj", must: true},
 		{file: "../checker/testdata/ok/slicemax.aj", must: true},

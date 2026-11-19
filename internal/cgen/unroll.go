@@ -98,6 +98,14 @@ func (g *Gen) unrollCost(v reflect.Value, depth int) int64 {
 			}
 		case *ast.CallExpr:
 			cost = g.callCost(x, depth)
+		case *ast.BinaryExpr:
+			if call := g.info.OpCalls[x]; call != nil {
+				cost = g.callCost(call, depth) // an operator that is a method
+			}
+		case *ast.UnaryExpr:
+			if call := g.info.OpCalls[x]; call != nil {
+				cost = g.callCost(call, depth)
+			}
 		case *ast.FString:
 			cost = 4 * int64(len(x.Parts))
 		case *ast.FuncLit:

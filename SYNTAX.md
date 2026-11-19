@@ -658,6 +658,24 @@ fallback  or
   is read where it lies may not be followed by one that changes what it
   reads: `xs[0] == take(&xs)` is refused, `take(&xs) == xs[0]` is not
   (SPEC §2.9).
+- On a type of the program's own, `+ - * / %` call its methods `add`,
+  `sub`, `mul`, `div` and `rem`, and unary `-` calls `neg`, as `==` and
+  `<` call `equals` and `compare`. Both operands have the type and are
+  borrowed, and the result is a new value of it:
+
+  ```
+  fn (a: Vec) add(b: Vec) -> Vec { return Vec{ x: a.x + b.x, y: a.y + b.y } }
+  fn (a: Vec) neg() -> Vec { return Vec{ x: -a.x, y: -a.y } }
+
+  let c = a + b - -a          // a.add(b).sub(a.neg())
+  total += c                  // total = total + c
+  ```
+
+  One method per operator and no conversion of an operand: `v * 2.0`
+  is not `v.mul(...)`, and a product by a number is a method with a
+  name, `v.scale(2.0)`. A compound assignment is the assignment written
+  out, so its target is a variable or a field. Nothing traps unless
+  the method does (SPEC §3.1).
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.

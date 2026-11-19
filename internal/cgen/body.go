@@ -694,6 +694,10 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 }
 
 func (g *Gen) genAssign(s *ast.AssignStmt) {
+	if plain := g.info.OpAssigns[s]; plain != nil {
+		g.genAssign(plain) // a += b on a type with its own add(): a = a + b
+		return
+	}
 	if ix, ok := unparen(s.LHS).(*ast.IndexExpr); ok && g.info.MapStores[ix] != nil {
 		g.genMapStore(ix, s.RHS)
 		return
@@ -2585,6 +2589,9 @@ func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
 }
 
 func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
+	if call := g.info.OpCalls[x]; call != nil {
+		return g.genExpr(call, consume) // -a on a type with its own neg()
+	}
 	switch x.Op {
 	case token.AND:
 		if ix, ok := unparen(x.X).(*ast.IndexExpr); ok {
@@ -2711,6 +2718,9 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	switch x.Op {
 	case token.LAND, token.LOR:
 		return g.genLogical(x)
+	}
+	if call := g.info.OpCalls[x]; call != nil {
+		return g.genExpr(call, consume) // a + b on a type with its own add()
 	}
 	if tt := g.info.TagTests[x]; tt != nil {
 		// opt == None on an Option whose payload == cannot compare:

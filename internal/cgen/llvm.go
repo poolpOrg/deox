@@ -1453,6 +1453,10 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 }
 
 func (l *llGen) assign(s *ast.AssignStmt) {
+	if plain := l.g.info.OpAssigns[s]; plain != nil {
+		l.assign(plain) // a += b on a type with its own add(): a = a + b
+		return
+	}
 	target := s.LHS
 	if ix, ok := unparen(target).(*ast.IndexExpr); ok && l.g.info.MapStores[ix] != nil {
 		l.mapStore(ix, s.RHS)
@@ -2685,6 +2689,9 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 // Operators
 
 func (l *llGen) unary(x *ast.UnaryExpr, want types.Type) llVal {
+	if call := l.g.info.OpCalls[x]; call != nil {
+		return l.expr(call, want) // -a on a type with its own neg()
+	}
 	switch x.Op {
 	case token.AND:
 		if pt, ok := l.g.subst(l.g.typeOf(x)).(*types.Ptr); ok {
@@ -2740,6 +2747,9 @@ func (l *llGen) unary(x *ast.UnaryExpr, want types.Type) llVal {
 }
 
 func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
+	if call := l.g.info.OpCalls[x]; call != nil {
+		return l.expr(call, want) // a + b on a type with its own add()
+	}
 	switch x.Op {
 	case token.LAND, token.LOR:
 		a := l.cond(x.X)

@@ -164,6 +164,10 @@ func (g *Gen) leafScan(fn *types.Func) (int, bool) {
 					ok = false // a List or a Map: generic code of its own
 				}
 			}
+		case *ast.UnaryExpr:
+			if g.info.OpCalls[x] != nil {
+				ok = false // -a that is a call of neg()
+			}
 		case *ast.BinaryExpr:
 			if t := g.info.Types[x.X]; t != nil {
 				if b, basic := types.Underlying(t).(*types.Basic); !basic || b.Kind == types.String || b.Kind == types.Bytes {

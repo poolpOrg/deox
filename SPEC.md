@@ -1,7 +1,7 @@
 # aljunalang — design specification
 
 Status: draft. Inner workings here; syntax in SYNTAX.md.
-Author: Gilles Chehade. Last updated: 2026-11-16.
+Author: Gilles Chehade. Last updated: 2026-11-19.
 
 ## 1. Goals
 
@@ -839,6 +839,33 @@ the corresponding method; operators desugar to those methods. Two are
 derived automatically: a struct whose fields are all equatable is equatable,
 one whose fields are all hashable is hashable. Ordering is never derived,
 because field order is rarely the right order. Arithmetic is never derived.
+**Arithmetic on a user type** is the method call it stands for. On a
+type that is not a number, `a + b`, `a - b`, `a * b`, `a / b` and
+`a % b` are `a.add(b)`, `a.sub(b)`, `a.mul(b)`, `a.div(b)` and
+`a.rem(b)`, and `-a` is `a.neg()`, when the type declares the method
+in the one shape an operator has: `fn (a: T) add(b: T) -> T`, the
+receiver and the parameter borrowed, both of the type, and a new value
+of the type returned. The operator is checked and compiled as that
+call, so its operands follow the rules of any call's (§2.9), its result
+is a temporary dropped with the statement, and it traps only where the
+method does: overflow trapping is a property of the built-in numbers.
+`a += b` is the assignment `a = a + b`, right side first, with the
+value `a` held dropped as it is replaced; its target is a variable or a
+path of fields, since an element would be located twice. The operands
+have one type because that is what the built-in operators promise and
+what a reader assumes: `a * b` has the type of `a` and of `b`. The
+language has no overloading, so a type has one `mul`; were it free to
+take an `f64`, `*` would mean a product of two matrices in one library
+and a scaling in the next, and the left operand's type would have to
+be known to read either. A mixed operation is a method with a name of
+its own, `v.scale(k)`. A method named `add` of another shape (a set's
+`add(x)`) is no operator, and using `+` on its type says so. The
+marker `numeric` stays what it was, the built-in numbers: generic code
+bounded by it uses literals and conversions that no method gives. A
+type parameter has no operators of a user type's, as it has no methods
+but those of its bounds. Indexing stays built in (§8.2): `x[i]` on a
+user type would need a method that returns a mutable borrow.
+
 One comparison asks nothing of what a value holds: `x == V` and `x != V`
 with a variant `V` that carries nothing test which variant `x` is, so
 `opt == None` is written for an `Option` of anything, a handle, a

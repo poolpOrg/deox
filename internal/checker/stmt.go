@@ -411,7 +411,44 @@ func (c *Checker) declarePatternInvalid(p ast.Pattern) {
 	}
 }
 
+// opOfAssign is the operator of a compound assignment.
+func opOfAssign(k token.Kind) token.Kind {
+	switch k {
+	case token.ADD_ASSIGN:
+		return token.ADD
+	case token.SUB_ASSIGN:
+		return token.SUB
+	case token.MUL_ASSIGN:
+		return token.MUL
+	case token.QUO_ASSIGN:
+		return token.QUO
+	case token.REM_ASSIGN:
+		return token.REM
+	}
+	return k
+}
+
+// clonePlace copies a target that is a variable or a path of fields
+// under one, and returns nil for anything else: what a compound
+// assignment on a user type reads again as its left operand.
+func clonePlace(e ast.Expr) ast.Expr {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return &ast.Ident{At: x.At, Name: x.Name}
+	case *ast.ParenExpr:
+		if in := clonePlace(x.X); in != nil {
+			return &ast.ParenExpr{At: x.At, X: in}
+		}
+	case *ast.SelectorExpr:
+		if in := clonePlace(x.X); in != nil {
+			return &ast.SelectorExpr{At: x.At, X: in, Sel: x.Sel}
+		}
+	}
+	return nil
+}
+
 func (c *Checker) assignStmt(s *ast.AssignStmt) {
+	before := c.snapshot()
 	// The target: a mutable variable, or a field or element path rooted at
 	// one, or a path through ref mut.
 	var lhs *operand
@@ -498,8 +535,25 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	}
 	c.fixOpen(rhs, lhs.typ)
 	if s.Op != token.ASSIGN {
+		if name := OperatorMethod(s.Op); name != "" {
+			if fn, _ := c.operatorMethod(lhs.typ, name, 2); fn != nil {
+				// a += b on a type with its own +: a = a + b, checked
+				// as that assignment from the start.
+				left := clonePlace(s.LHS)
+				if left == nil {
+					c.errorf(s.At, "%s on a %s is the assignment x = x %s y, which reads its target twice; write it out here, where the target is an element or a call", s.Op, lhs.typ, opOfAssign(s.Op))
+					return
+				}
+				c.restore(before)
+				plain := &ast.AssignStmt{At: s.At, Op: token.ASSIGN, LHS: s.LHS,
+					RHS: &ast.BinaryExpr{At: s.At, Op: opOfAssign(s.Op), X: left, Y: s.RHS}}
+				c.info.OpAssigns[s] = plain
+				c.assignStmt(plain)
+				return
+			}
+		}
 		if !types.IsNumeric(lhs.typ) {
-			c.errorf(s.At, "%s needs a numeric target, not %s", s.Op, lhs.typ)
+			c.errorf(s.At, "%s needs a numeric target, not %s%s", s.Op, lhs.typ, c.operatorHint(lhs.typ, OperatorMethod(s.Op), opOfAssign(s.Op).String()))
 		} else if s.Op >= token.REM_ASSIGN && !types.IsInteger(lhs.typ) {
 			// %=, <<=, >>=, &=, |= and ^= are the integer operators,
 			// as % and the others are in an expression.
