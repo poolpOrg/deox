@@ -1688,11 +1688,20 @@ func (g *Gen) indexValue(e ast.Expr) string {
 }
 
 // throughHandle reports whether e selects a field through a counted
-// handle, possibly under further fields.
+// handle, possibly under further fields and elements: h.a.b,
+// h.list[1].
 func (g *Gen) throughHandle(e ast.Expr) bool {
 	for {
 		switch x := e.(type) {
 		case *ast.ParenExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			if _, ok := x.Index[0].(*ast.RangeExpr); ok {
+				return false
+			}
+			if b, ok := types.Underlying(g.typeOf(x.X)).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+				return false
+			}
 			e = x.X
 		case *ast.SelectorExpr:
 			sel := g.info.Selections[x]

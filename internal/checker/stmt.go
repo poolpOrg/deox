@@ -478,9 +478,12 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			} else {
 				c.errorf(s.At, "cannot assign here: the target is immutable")
 			}
-		} else if lhs.borrowed && !lhs.viaRef && !ownedRoot(lhs.v) {
+		} else if lhs.borrowed && !lhs.viaRef && lhs.v != nil && !ownedRoot(lhs.v) {
 			// A field of an inout parameter is a borrow too, but a mutable
-			// one: assigning to it is what inout is for.
+			// one: assigning to it is what inout is for. A place rooted at
+			// no variable is one inside the object behind a ref mut
+			// handle, however deep: h.a.name, h.list[1]. It is assigned
+			// as it is passed by &, under the same run-time count.
 			c.errorf(s.At, "cannot assign through a shared borrow")
 		}
 		if lhs.v != nil || lhs.srcs != nil {

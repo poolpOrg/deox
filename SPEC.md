@@ -419,7 +419,10 @@ temporary.
 A change made through the same place, `h.name = x`, `h.rename()`,
 `&h.items`, is one level down too and is checked by the same prefix
 rule against the borrows taken there: `let a = h.items.get(0)` refuses
-`h.items.clear()` and leaves `h.hits` alone. It never conflicts with a
+`h.items.clear()` and leaves `h.hits` alone. The place may lie as deep
+in the object as fields and elements reach, `h.a.name = x`,
+`h.items[1] = x`, `h.items[1].name = x`: it is assigned as it is passed
+by `&`, under the same checks. A change never conflicts with a
 borrow of the place the handle itself is stored in, so a binding that
 is a handle may be assigned through, as in `Some(n) => { n.name = x }`.
 A borrow that a call returned through a handle may point anywhere in

@@ -657,6 +657,16 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "exclusivity violation",
 		},
 		{
+			file:    "xlassign.aj",
+			wantOut: "renamed inner 2 first noisy-5 two\ninner set\n",
+		},
+		{
+			file:      "xlbadassign.aj",
+			wantOut:   "assigning\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			file:    "narrow.aj",
 			wantOut: "100 -100 300 300 5 18446744073709551615 -2147483648 255 300 9223372036854775807\n",
 		},
@@ -1014,6 +1024,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/ifletelse.aj", must: true},
 		{file: "../checker/testdata/ok/xlcount.aj", must: true},
 		{file: "../checker/testdata/ok/xlarg.aj", must: true},
+		{file: "../checker/testdata/ok/xlassign.aj", must: true},
 		{file: "../checker/testdata/ok/mixedreach.aj", must: true},
 		{file: "../checker/testdata/ok/evalorder.aj", must: true},
 		{file: "../checker/testdata/ok/sliceview.aj", must: true},
