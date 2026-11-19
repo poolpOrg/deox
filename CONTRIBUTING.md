@@ -26,6 +26,7 @@ always read `std/` from the tree.
 | `internal/types`, `checker` | types, and the type and ownership checker |
 | `internal/cgen` | the C backend (`gen.go`, `body.go`, `builtins.go`), the LLVM backend (`llvm*.go`), and the C runtime under `runtime/` |
 | `internal/format`, `doc`, `lsp`, `testrun`, `cover`, `prof`, `modget` | `aljuna fmt`, `doc`, `lsp`, `test`, `cover`, `prof`, `get` |
+| `internal/debugger` | the gdb and lldb scripts for `-g` builds, in Python; `aljuna gdb-script`, `lldb-script` |
 | `std/` | the standard library, in aljunalang; each package's `_test.aj` files are its tests |
 | `examples/` | programs that are also test inputs: each has an expected output in `internal/cgen/cgen_test.go` |
 | `docs/` | the tutorial and the pages for readers of other languages, checked by `internal/tutorial` |
