@@ -4088,7 +4088,7 @@ int aj_rt_list_dir(aj_string path, aj_list_raw *out) {
 		items[len++] = aj_str_from(e->d_name, strlen(e->d_name));
 	}
 	closedir(d);
-	qsort(items, len, sizeof(aj_string), aj_name_cmp);
+	if (len > 1) qsort(items, len, sizeof(aj_string), aj_name_cmp);
 	out->items = items;
 	out->len = len;
 	out->cap = cap;
@@ -4528,7 +4528,7 @@ int aj_rt_read_dir(aj_string path, aj_list_raw *names, aj_list_raw *kinds) {
 		*kinds = (aj_list_raw){NULL, 0, 0};
 		return 0;
 	}
-	qsort(items, len, sizeof(aj_dirent), aj_dirent_cmp);
+	if (len > 1) qsort(items, len, sizeof(aj_dirent), aj_dirent_cmp);
 	aj_string *ns = malloc(len * sizeof(aj_string));
 	uint8_t *ks = malloc(len);
 	if (ns == NULL || ks == NULL) aj_panic_cstr("out of memory");
