@@ -1805,6 +1805,51 @@ func (c *Checker) fixOpen(op *operand, want types.Type) {
 	}
 }
 
+// isOpen reports whether op is a variant constructor that left a type
+// parameter of its enum open: None, or Ok(x) whose error type nothing
+// has said yet.
+func isOpen(op *operand) bool {
+	if op == nil || op.mode != value || op.variant == nil {
+		return false
+	}
+	n, ok := op.typ.(*types.Named)
+	if !ok || len(n.Args) == 0 || len(n.Origin().TypeParams) != len(n.Args) {
+		return false
+	}
+	for i, a := range n.Args {
+		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
+			return true
+		}
+	}
+	return false
+}
+
+// unifyOpen unifies a parameter type with an open variant during
+// inference: the arguments the payload fixed are unified, and the open
+// ones are left for the other arguments to decide, so that f(None, 1)
+// binds T from the 1 and not to the T of Option's own declaration.
+func unifyOpen(pt types.Type, op *operand, binds map[*types.TypeParam]types.Type) bool {
+	n := op.typ.(*types.Named)
+	wn, ok := pt.(*types.Named)
+	if !ok {
+		// A bare type parameter: this argument says nothing about it.
+		_, isParam := pt.(*types.TypeParam)
+		return isParam
+	}
+	if wn.Origin() != n.Origin() || len(wn.Args) != len(n.Args) {
+		return false
+	}
+	for i, a := range n.Args {
+		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
+			continue
+		}
+		if !types.Unify(wn.Args[i], a, binds) {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 	if len(e.Args) != 0 {
 		c.errorf(e.At, "%s() takes no arguments", callee.builtin)
@@ -1942,7 +1987,13 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				continue
 			}
 			if generic {
-				if !c.unifyArg(p, pt, ops[i].typ, binds) {
+				ok := false
+				if isOpen(ops[i]) {
+					ok = unifyOpen(pt, ops[i], binds)
+				} else {
+					ok = c.unifyArg(p, pt, ops[i].typ, binds)
+				}
+				if !ok {
 					c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
 				}
 			}
@@ -2362,6 +2413,12 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 			}
 		}
 	}
+	type pendingField struct {
+		op   *operand
+		f    *types.Field
+		name string
+	}
+	var pending []pendingField
 	seen := map[string]bool{}
 	for _, fi := range e.Fields {
 		var f *types.Field
@@ -2396,7 +2453,14 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		if op.mode == invalid {
 			continue
 		}
-		if open {
+		if open && isOpen(op) {
+			// None for a field of a struct still being inferred: the
+			// other fields decide what it holds.
+			if !unifyOpen(ft, op, binds) {
+				c.errorf(op.pos, "cannot use %s as %s for field %s", c.describe(op), ft, fi.Name)
+			}
+			pending = append(pending, pendingField{op, f, fi.Name})
+		} else if open {
 			if !types.Unify(ft, op.typ, binds) {
 				c.errorf(op.pos, "cannot use %s as %s for field %s", c.describe(op), ft, fi.Name)
 			}
@@ -2423,6 +2487,11 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 			args[i] = b
 		}
 		t = n.Instantiate(args)
+		for _, pf := range pending {
+			ft := types.Subst(pf.f.Type, binds)
+			c.fixOpen(pf.op, ft)
+			c.assignTo(pf.op, ft, "field "+pf.name, pf.op.pos)
+		}
 	}
 	c.info.StructLits[e] = t.(*types.Named)
 	return &operand{mode: value, typ: t, pos: e.At}
@@ -2449,6 +2518,11 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 			ew = wt.Elems[i]
 		}
 		op := c.valueExpr(el, ew, "tuple element")
+		c.fixOpen(op, ew)
+		if ew == nil && isOpen(op) {
+			c.errorf(op.pos, "this %s does not say what it holds, and nothing here does; give the tuple a type, as in let t: (int, Option[int]) = ...", op.variant.Name)
+			op = c.invalidOp(op.pos)
+		}
 		t := c.assignTo(op, ew, "tuple element", el.Pos())
 		ops = append(ops, op)
 		tt.Elems = append(tt.Elems, t)
@@ -2567,12 +2641,29 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	if length >= 0 && len(e.Elems) == 0 && elem != nil && !c.hasDefault(elem) {
 		c.errorf(e.At, "[%d]%s{} needs every element; %s has no default value", length, elem, elem)
 	}
+	// With nothing wanted the first element that has a type decides it.
+	// A None before that one waits for it.
+	var waiting []*operand
 	for _, el := range e.Elems {
 		op := c.valueExpr(el, elem, "array element")
+		if elem == nil && isOpen(op) {
+			waiting = append(waiting, op)
+			continue
+		}
+		c.fixOpen(op, elem)
 		t := c.assignTo(op, elem, "array element", el.Pos())
 		if elem == nil {
 			elem = t
 		}
+		c.consume(op, "build an array")
+	}
+	for _, op := range waiting {
+		if elem == nil {
+			c.errorf(op.pos, "this %s does not say what it holds, and no other element does; give the array a type, as in let xs: [2]Option[int] = ...", op.variant.Name)
+			return c.invalidOp(e.At)
+		}
+		c.fixOpen(op, elem)
+		c.assignTo(op, elem, "array element", op.pos)
 		c.consume(op, "build an array")
 	}
 	if elem == nil {

@@ -495,6 +495,17 @@ shareable across tasks are nameable as bounds. A channel of `T` requires `T`
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
 
+**A variant takes what it leaves unsaid from what is wanted.** `None`
+says nothing of what it holds, and `Ok(x)` nothing of its error type.
+The type wanted of the value decides: a declared type, a parameter, a
+result, the other branch of an `if` or a `match`, the left of an `or`.
+The wanted type reaches inside a literal, so `[Some(1), None]`,
+`(None, Ok(3))` and a struct literal's fields are typed element by
+element; in an array with no wanted type the first element that has a
+type decides for the others, `[None, Some(2)]`. In a call of a generic
+function the other arguments decide, as in `pick(None, 7)`. Where
+nothing says, it is an error that asks for a type.
+
 **A key is hashable and equatable.** `hashable` is a marker like the
 others, inferred for a concrete type and written as a bound for a type
 parameter. `Map[K, V]` and `Set[T]` ask it of their key, with
