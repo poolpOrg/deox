@@ -2355,6 +2355,11 @@ func (l *llGen) unary(x *ast.UnaryExpr, want types.Type) llVal {
 			l.emit("%s = fneg %s %s", r, l.scalar(t), v.v)
 			return llVal{t: t, v: r}
 		}
+		if lit, ok := unparen(x.X).(*ast.BasicLit); ok && lit.Kind == token.INT && v.v != "0" {
+			// A negative constant is spelled as one: the smallest
+			// value of a type has no positive literal to negate.
+			return llVal{t: t, v: "-" + v.v}
+		}
 		return l.binary(token.SUB, llVal{t: t, v: "0"}, v, t, x.At)
 	case token.TILDE:
 		v := l.expr(x.X, want)

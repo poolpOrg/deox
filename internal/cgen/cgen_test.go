@@ -214,6 +214,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lower space lower space zero other backslash \n2 120 120 true true true 66 1\ntrue false 233 97 122\n",
 		},
 		{
+			file:      "minlit.aj",
+			wantOut:   "-2147483648 -128 -2147483648\n-9223372036854775808 -9223372036854775808 -32768 -5\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow in -",
+		},
+		{
 			file:      "panicflags.aj",
 			wantOut:   "65280\n",
 			wantExit:  -1,
@@ -585,6 +591,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/maze.aj", args: []string{"selftest"}, must: true},
 		{file: "../checker/testdata/ok/bytelit.aj", must: true},
 		{file: "../checker/testdata/ok/panicflags.aj", must: true},
+		{file: "../checker/testdata/ok/minlit.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -462,8 +463,65 @@ func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
 // untyped constant took its type from context.
 func (c *Checker) recordType(op *operand, t types.Type) {
 	if op.expr != nil && t != nil {
+		if op.isUntyped() {
+			c.checkLiteralFits(op.expr, t)
+		}
 		c.info.Types[op.expr] = t
 		op.typ = t
+	}
+}
+
+// checkLiteralFits reports an integer literal, negated or not, that the
+// integer type it lands in cannot hold (SPEC §4.2).
+func (c *Checker) checkLiteralFits(e ast.Expr, t types.Type) {
+	b, ok := types.Underlying(t).(*types.Basic)
+	if !ok || !b.IsInteger() || b.IsUntyped() {
+		return
+	}
+	neg := false
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.UnaryExpr:
+			if x.Op == token.SUB {
+				neg = !neg
+				e = x.X
+				continue
+			}
+		}
+		break
+	}
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT {
+		return
+	}
+	n := new(big.Int)
+	if _, ok := n.SetString(strings.ReplaceAll(lit.Lit, "_", ""), 0); !ok {
+		return
+	}
+	if neg {
+		n.Neg(n)
+	}
+	bits := uint(64)
+	switch b.Kind {
+	case types.I8, types.U8:
+		bits = 8
+	case types.I16, types.U16:
+		bits = 16
+	case types.I32, types.U32:
+		bits = 32
+	case types.I128, types.U128:
+		bits = 128
+	}
+	lo, hi := new(big.Int), new(big.Int).Lsh(big.NewInt(1), bits)
+	if !b.IsUnsigned() {
+		hi.Rsh(hi, 1)
+		lo.Neg(hi)
+	}
+	if n.Cmp(lo) < 0 || n.Cmp(hi) >= 0 {
+		c.errorf(lit.At, "the constant %s does not fit in %s, which holds %s to %s", n, t, lo, hi.Sub(hi, big.NewInt(1)))
 	}
 }
 

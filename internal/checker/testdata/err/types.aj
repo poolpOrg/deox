@@ -27,7 +27,7 @@ fn arith() {
     let k = undefined_name                          // ERROR "undefined: undefined_name"
     let l = io.Error.Other(code: "x")               // ERROR "cannot use a value of type string as int"
     if 1 { }                                        // ERROR "if condition must be bool"
-    let m: u8 = 300
+    let m: u8 = 300                                 // ERROR "does not fit in u8"
     let n = -1 + b
 }
 

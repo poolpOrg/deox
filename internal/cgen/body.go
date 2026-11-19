@@ -1906,8 +1906,25 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 	v := g.genExprHint(x.X, t, false)
 	switch x.Op {
 	case token.SUB:
-		if b, ok := t.(*types.Basic); ok && b.Kind == types.Int {
+		b, _ := types.Underlying(t).(*types.Basic)
+		if lit, ok := unparen(x.X).(*ast.BasicLit); ok && lit.Kind == token.INT && b != nil && b.IsInteger() {
+			// A negative constant is spelled as one: the smallest
+			// value of a type has no positive literal to negate.
+			n := new(big.Int)
+			if _, ok := n.SetString(strings.ReplaceAll(lit.Lit, "_", ""), 0); ok && n.Neg(n).IsInt64() {
+				if n.Int64() == math.MinInt64 {
+					return fmt.Sprintf("((%s)(-9223372036854775807LL - 1))", g.cType(t))
+				}
+				return fmt.Sprintf("((%s)%dLL)", g.cType(t), n.Int64())
+			}
+		}
+		if b != nil && b.Kind == types.Int {
 			return fmt.Sprintf("aj_neg_int(%s)", v)
+		}
+		if b != nil && b.IsInteger() && b.Kind != types.I128 && b.Kind != types.U128 {
+			// Negation overflows on the smallest value, as any
+			// subtraction from zero does.
+			return g.arith(token.SUB, t, fmt.Sprintf("((%s)0)", g.cType(t)), v)
 		}
 		return fmt.Sprintf("(-(%s))", v)
 	case token.NOT:
