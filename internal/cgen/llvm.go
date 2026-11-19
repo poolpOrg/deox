@@ -2548,13 +2548,7 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		}
 		if fn := l.g.cmpFn(opT); fn != "" && isComparison(x.Op) {
 			// Ordering is the sign of the type's compare().
-			name := "ajb_cmp_" + fn
-			if _, ok := l.bridges["cmp:"+fn]; !ok {
-				l.bridges["cmp:"+fn] = name
-				ct := l.g.cType(opT)
-				fmt.Fprintf(&l.g.funcs, "int64_t %s(%s const *a, %s const *b) { return %s(a, b); }\n", name, ct, ct, fn)
-				l.declare(name, fmt.Sprintf("declare i64 @%s(ptr, ptr)", name))
-			}
+			name := l.cmpBridge(opT)
 			r := l.tmp()
 			l.emit("%s = call i64 @%s(ptr %s, ptr %s)", r, name, a.v, b.v)
 			c := l.tmp()
@@ -2567,7 +2561,43 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 	}
 	a := l.coerce(l.expr(x.X, opT), opT)
 	b := l.coerce(l.expr(x.Y, opT), opT)
+	if isComparison(x.Op) && userCompares(opT, x.Op) {
+		// A named number with its own equals() or compare(): the method
+		// decides, as in the C backend. The helpers take their operands
+		// by address.
+		pa, pb := l.allocaFor(opT, "ua"), l.allocaFor(opT, "ub")
+		l.store(opT, pa, a.v)
+		l.store(opT, pb, b.v)
+		r, c := l.tmp(), l.tmp()
+		if x.Op == token.EQL || x.Op == token.NEQ {
+			l.emit("%s = call i64 @%s(ptr %s, ptr %s)", r, l.eqBridge(opT), pa, pb)
+			op := "ne"
+			if x.Op == token.NEQ {
+				op = "eq"
+			}
+			l.emit("%s = icmp %s i64 %s, 0", c, op, r)
+			return llVal{t: types.Typ[types.Bool], v: c}
+		}
+		l.emit("%s = call i64 @%s(ptr %s, ptr %s)", r, l.cmpBridge(opT), pa, pb)
+		cmp := map[token.Kind]string{token.LSS: "slt", token.LEQ: "sle", token.GTR: "sgt", token.GEQ: "sge"}[x.Op]
+		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
+		return llVal{t: types.Typ[types.Bool], v: c}
+	}
 	return l.binary(x.Op, a, b, opT, x.At)
+}
+
+// cmpBridge returns the IR-callable form of the compare() helper of t,
+// which has one (cmpFn).
+func (l *llGen) cmpBridge(t types.Type) string {
+	fn := l.g.cmpFn(t)
+	name := "ajb_cmp_" + fn
+	if _, ok := l.bridges["cmp:"+fn]; !ok {
+		l.bridges["cmp:"+fn] = name
+		ct := l.g.cType(t)
+		fmt.Fprintf(&l.g.funcs, "int64_t %s(%s const *a, %s const *b) { return %s(a, b); }\n", name, ct, ct, fn)
+		l.declare(name, fmt.Sprintf("declare i64 @%s(ptr, ptr)", name))
+	}
+	return name
 }
 
 func isComparison(k token.Kind) bool {

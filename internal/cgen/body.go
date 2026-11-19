@@ -2134,14 +2134,16 @@ func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
 }
 
 // userCompares reports whether a comparison of two values of t goes
-// through a method of its own: t is a named string with equals(), for
-// == and !=, or with compare(), for the ordering operators.
+// through a method of its own: t is a named string or number with
+// equals(), for == and !=, or with compare(), for the ordering
+// operators. Without the method the operator compares what the type is
+// declared over.
 func userCompares(t types.Type, op token.Kind) bool {
 	n, ok := t.(*types.Named)
 	if !ok {
 		return false
 	}
-	if b, ok := types.Underlying(t).(*types.Basic); !ok || (b.Kind != types.String && b.Kind != types.Bytes) {
+	if _, ok := types.Underlying(t).(*types.Basic); !ok {
 		return false
 	}
 	if op == token.EQL || op == token.NEQ {
@@ -2164,6 +2166,7 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	}
 	switch x.Op {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+		// A named string or number with its own equals() or compare().
 		namedStr := userCompares(ot, x.Op)
 		if bt, ok := types.Underlying(ot).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) && !namedStr {
 			if x.Op == token.EQL {

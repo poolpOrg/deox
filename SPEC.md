@@ -635,8 +635,8 @@ of `U`.
 
 Implementation status: in. Both backends give a named type the layout
 of what it is declared over, so a conversion is a move and nothing else.
-Not done: `==` and `<` on a named *number* with its own `equals()` or
-`compare()` still compare the numbers.
+`==` and `<` on a named number with its own `equals()` or `compare()` go
+through the method, as on a named string, in both backends.
 
 ## 4. Numerics
 
