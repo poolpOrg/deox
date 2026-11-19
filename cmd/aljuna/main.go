@@ -7,6 +7,7 @@
 //	aljuna check PATH    type-check the package at PATH (a file or a directory)
 //	aljuna emit PATH     print the generated C
 //	aljuna build PATH    compile the package at PATH to an executable (-o NAME; -g for a debugger)
+//	                     check, emit and build take -target OS/ARCH to work for another platform
 //	aljuna test DIR      build the test binary of the package at DIR and run its @test functions
 //	aljuna fmt PATH...   rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead
 //	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock
@@ -18,6 +19,14 @@
 // aljuna.mod is found walking up from it (SPEC §8).
 // The standard library is embedded in the binary and unpacked into the
 // cache directory on first use; $ALJUNA_STD overrides it.
+//
+// The target is this machine unless -target OS/ARCH says otherwise
+// ($ALJUNA_OS and $ALJUNA_ARCH set the default): linux, darwin, openbsd,
+// freebsd or netbsd on amd64 or arm64, and linux-musl for Linux with
+// musl. It selects the platform files and @build conditions (SPEC §8.5)
+// and the C toolchain (SPEC §10): for another target, $CC when set, else
+// `zig cc` when zig is installed, else `clang --target=TRIPLE`, with
+// -sysroot DIR or $ALJUNA_SYSROOT passed as --sysroot.
 package main
 
 import (
@@ -25,7 +34,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -39,12 +47,13 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/lsp"
 	"github.com/poolpOrg/aljunalang/internal/modget"
 	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/aljunalang/internal/target"
 	"github.com/poolpOrg/aljunalang/internal/testrun"
 	"github.com/poolpOrg/aljunalang/internal/token"
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-g] [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH..\n       aljuna lsp")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-g] [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] PATH\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH..\n       aljuna lsp\n\n-target OS/ARCH makes check, emit and build work for another platform: linux, linux-musl, darwin,\nopenbsd, freebsd or netbsd on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH).\nThe C compiler for another target is $CC, else zig cc when zig is installed, else clang --target=TRIPLE;\n-sysroot DIR (default $ALJUNA_SYSROOT) is passed to it as --sysroot. test runs what it builds, so it\ntakes only this machine as its target.")
 	os.Exit(2)
 }
 
@@ -53,9 +62,9 @@ func check(name string, src []byte) *checker.Info {
 	var info *checker.Info
 	var errs []*checker.Error
 	if src == nil {
-		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot()}, name)
+		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
 	} else {
-		info, errs = checker.Check(checker.Config{StdRoot: stdRoot()}, name, src)
+		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
 	}
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, e)
@@ -78,6 +87,14 @@ func generate(name string, src []byte) (string, []string) {
 	}
 	return c, cgen.Links(info)
 }
+
+// tgt is the platform to check and build for: the host unless -target,
+// $ALJUNA_OS or $ALJUNA_ARCH says otherwise. sysroot is -sysroot or
+// $ALJUNA_SYSROOT, the root of the target's headers and libraries.
+var (
+	tgt     = target.Host()
+	sysroot string
+)
 
 // backend is the code generator: "c" (one C unit per package) or
 // "llvm" (user functions as LLVM IR over a bridging C unit, SPEC §10).
@@ -147,10 +164,11 @@ func build(name, out string, src []byte, debug bool) {
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".aj")
 	}
-	cc := os.Getenv("CC")
-	if cc == "" {
-		cc = "cc"
+	tc := selectToolchain(tgt, sysroot, hostEnv())
+	if err := tc.preflight(dir); err != nil {
+		fatal(err)
 	}
+	cc := tc.cc[0]
 	cflags := []string{"-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
 	if debug {
 		// The flags are part of every object's cache key below, so a debug
@@ -160,6 +178,9 @@ func build(name, out string, src []byte, debug bool) {
 	if flags := os.Getenv("ALJUNA_CFLAGS"); flags != "" {
 		cflags = append(strings.Fields(flags), cflags...)
 	}
+	// What makes the compiler build for the target leads its arguments;
+	// for this machine there is nothing to add.
+	cflags = append(append([]string{}, tc.cc[1:]...), cflags...)
 	cache := cacheDir()
 	os.MkdirAll(filepath.Join(cache, "obj"), 0o755)
 	if debug {
@@ -176,10 +197,9 @@ func build(name, out string, src []byte, debug bool) {
 	// and cached by the hash of its text, the compiler, the flags and
 	// the runtime header, so a change recompiles only the units it
 	// reached; the rest are linked as they were.
-	objects := []string{runtimeObject(cc, cflags, dir, h, rt)}
+	objects := []string{runtimeObject(tc, cflags, dir, h, rt)}
 	for i, u := range units {
-		sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(cflags, " ") + "\x00" + h + "\x00" + u.C))
-		obj := filepath.Join(cache, "obj", hex.EncodeToString(sum[:16])+".o")
+		obj := filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
 		if _, err := os.Stat(obj); err != nil {
 			src := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
 			if debug {
@@ -191,14 +211,12 @@ func build(name, out string, src []byte, debug bool) {
 				os.Exit(1)
 			}
 			tmp := obj + fmt.Sprintf(".%d", os.Getpid())
-			args := append(append([]string{}, cflags...), "-c", "-I", dir, "-o", tmp, src)
-			cmd := exec.Command(cc, args...)
+			args := append(append([]string{cc}, cflags...), "-c", "-I", dir, "-o", tmp, src)
+			cmdDir := ""
 			if debug {
-				cmd.Dir = dir
+				cmdDir = dir
 			}
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			if err := cmd.Run(); err != nil {
+			if err := tc.run("compile", cmdDir, args); err != nil {
 				keep := filepath.Join(os.TempDir(), "aljuna-last-build.c")
 				os.WriteFile(keep, []byte(u.C), 0o644)
 				fmt.Fprintf(os.Stderr, "C compilation of package %s failed; generated code kept at %s\n", u.Pkg.Path, keep)
@@ -210,12 +228,7 @@ func build(name, out string, src []byte, debug bool) {
 	}
 	if ll != "" {
 		// The IR unit, compiled by clang; cached like the C units.
-		clang := os.Getenv("ALJUNA_CLANG")
-		if clang == "" {
-			clang = "clang"
-		}
-		sum := sha256.Sum256([]byte(clang + "\x00" + ll))
-		obj := filepath.Join(cache, "obj", hex.EncodeToString(sum[:16])+".o")
+		obj := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], tc.ir[1:], "", ll)+".o")
 		if _, err := os.Stat(obj); err != nil {
 			src := filepath.Join(dir, "u.ll")
 			if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
@@ -223,10 +236,8 @@ func build(name, out string, src []byte, debug bool) {
 				os.Exit(1)
 			}
 			tmp := obj + fmt.Sprintf(".%d", os.Getpid())
-			cmd := exec.Command(clang, "-O2", "-c", "-Wno-override-module", "-o", tmp, src)
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			if err := cmd.Run(); err != nil {
+			args := append(append([]string{}, tc.ir...), "-O2", "-c", "-Wno-override-module", "-o", tmp, src)
+			if err := tc.run("compile", "", args); err != nil {
 				keep := filepath.Join(os.TempDir(), "aljuna-last-build.ll")
 				os.WriteFile(keep, []byte(ll), 0o644)
 				fmt.Fprintf(os.Stderr, "compiling the IR failed; generated code kept at %s\n", keep)
@@ -237,13 +248,13 @@ func build(name, out string, src []byte, debug bool) {
 		objects = append(objects, obj)
 	}
 	// The executable itself is cached by its objects and libraries.
-	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(objects, " ") + "\x00" + strings.Join(libs, " ")))
-	cached := filepath.Join(cache, "bin", hex.EncodeToString(sum[:16]))
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(libs, " ")))
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
 		return
 	}
-	args := append(append([]string{}, cflags...), "-o", out)
+	args := append(append([]string{cc}, cflags...), tc.link...)
+	args = append(args, "-o", out)
 	args = append(args, objects...)
 	for _, l := range libs {
 		args = append(args, "-l"+l)
@@ -251,10 +262,7 @@ func build(name, out string, src []byte, debug bool) {
 	// After the objects: a linker that reads its arguments once keeps
 	// from a library only what it has already seen a need for.
 	args = append(args, "-lm")
-	cmd := exec.Command(cc, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := tc.run("link", "", args); err != nil {
 		fmt.Fprintln(os.Stderr, "linking failed")
 		os.Exit(1)
 	}
@@ -264,6 +272,17 @@ func build(name, out string, src []byte, debug bool) {
 			os.Rename(tmp, cached)
 		}
 	}
+}
+
+// objectKey names a cached object: the hash of the target, the
+// compiler, its flags, the runtime header and the text compiled. The
+// target is in it by name, not only through the flags, because a
+// compiler chosen with $CC may carry its target in nothing the driver
+// can see, and an object of one target must never be linked into a
+// program for another.
+func objectKey(t target.Target, cc string, cflags []string, h, text string) string {
+	sum := sha256.Sum256([]byte(t.Resolve().String() + "\x00" + cc + "\x00" + strings.Join(cflags, " ") + "\x00" + h + "\x00" + text))
+	return hex.EncodeToString(sum[:16])
 }
 
 // debugDir writes the sources of a debug build where they stay: the
@@ -311,9 +330,9 @@ func debugDir(cache, h, rt string, units []cgen.Unit) (string, error) {
 // with the same toolchain. The cache dir is $ALJUNA_CACHE, else
 // $XDG_CACHE_HOME/aljuna, else ~/.cache/aljuna; with none writable the
 // runtime is compiled in the build directory.
-func runtimeObject(cc string, cflags []string, dir, h, rt string) string {
-	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(cflags, " ") + "\x00" + h + "\x00" + rt))
-	key := hex.EncodeToString(sum[:16])
+func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) string {
+	cc := tc.cc[0]
+	key := objectKey(tc.target, cc, cflags, h, rt)
 	cache := cacheDir()
 	obj := filepath.Join(dir, "aj.o")
 	cached := ""
@@ -325,11 +344,8 @@ func runtimeObject(cc string, cflags []string, dir, h, rt string) string {
 			}
 		}
 	}
-	args := append(append([]string{}, cflags...), "-c", "-o", obj, filepath.Join(dir, "aj.c"))
-	cmd := exec.Command(cc, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	args := append(append([]string{cc}, cflags...), "-c", "-o", obj, filepath.Join(dir, "aj.c"))
+	if err := tc.run("compile", "", args); err != nil {
 		fmt.Fprintln(os.Stderr, "compiling the runtime failed")
 		os.Exit(1)
 	}
@@ -488,6 +504,18 @@ func serveLSP() int {
 	return 0
 }
 
+// flagValue reads `-name VALUE` or `-name=VALUE` at the head of args and
+// returns the value and how many arguments it took.
+func flagValue(args []string, name string) (string, int, bool) {
+	if v, ok := strings.CutPrefix(args[0], name+"="); ok {
+		return v, 1, true
+	}
+	if args[0] == name && len(args) >= 2 {
+		return args[1], 2, true
+	}
+	return "", 0, false
+}
+
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "lsp" {
 		os.Exit(serveLSP())
@@ -508,11 +536,29 @@ func main() {
 	}
 	out := ""
 	debug := false
-	// -backend anywhere before PATH; -g and -o OUT for build, in any order.
+	var err error
+	if tgt, err = targetFromEnv(os.Getenv); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	sysroot = os.Getenv("ALJUNA_SYSROOT")
+	targetSet := os.Getenv("ALJUNA_OS") != "" || os.Getenv("ALJUNA_ARCH") != ""
+	// -backend, -target and -sysroot anywhere before PATH; -g and -o OUT
+	// for build, in any order.
 	for len(rest) > 0 {
 		if strings.HasPrefix(rest[0], "-backend=") {
 			backend = strings.TrimPrefix(rest[0], "-backend=")
 			rest = rest[1:]
+		} else if v, n, ok := flagValue(rest, "-target"); ok {
+			if tgt, err = target.Parse(v); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			targetSet = true
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-sysroot"); ok {
+			sysroot = v
+			rest = rest[n:]
 		} else if cmd == "build" && rest[0] == "-g" {
 			debug = true
 			rest = rest[1:]
@@ -528,19 +574,47 @@ func main() {
 		os.Exit(2)
 	}
 	verbose, bench := false, false
-	for cmd == "test" && len(rest) >= 2 && (rest[0] == "-v" || rest[0] == "-bench") {
+	for cmd == "test" && len(rest) >= 2 {
 		if rest[0] == "-v" {
 			verbose = true
-		} else {
+			rest = rest[1:]
+		} else if rest[0] == "-bench" {
 			bench = true
+			rest = rest[1:]
+		} else if v, n, ok := flagValue(rest, "-target"); ok {
+			if tgt, err = target.Parse(v); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			targetSet = true
+			rest = rest[n:]
+		} else {
+			break
 		}
-		rest = rest[1:]
+	}
+	if targetSet {
+		switch cmd {
+		case "check", "emit", "build":
+		case "test":
+			// A test is run, not only built, and this machine runs only
+			// its own programs.
+			if !tgt.IsHost() {
+				fmt.Fprintf(os.Stderr, "aljuna test builds the tests and runs them, so its target can only be this machine (%s), not %s; run the tests on the target, or check that they compile with `aljuna check -target %s`\n", target.Host(), tgt, tgt)
+				os.Exit(2)
+			}
+		default:
+			if !tgt.IsHost() {
+				fmt.Fprintf(os.Stderr, "aljuna %s does not take a target; check, emit and build do\n", cmd)
+				os.Exit(2)
+			}
+		}
 	}
 	if len(rest) != 1 {
 		usage()
 	}
 	name := rest[0]
-	st, err := os.Stat(name)
+	var st os.FileInfo
+	st, err = os.Stat(name)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -607,9 +681,9 @@ func main() {
 	case "check":
 		var errs []*checker.Error
 		if src == nil {
-			_, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot()}, name)
+			_, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
 		} else {
-			_, errs = checker.Check(checker.Config{StdRoot: stdRoot()}, name, src)
+			_, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
 		}
 		for _, e := range errs {
 			fmt.Fprintln(os.Stderr, e)

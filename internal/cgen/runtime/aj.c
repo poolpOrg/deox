@@ -11,10 +11,14 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <netdb.h>
+/* The poller below is epoll on Linux and kqueue everywhere else; a
+ * system with neither is told so here, not by a missing header. */
 #if defined(__linux__)
 #include <sys/epoll.h>
-#else
+#elif defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
 #include <sys/event.h>
+#else
+#error "aljunalang runtime: no readiness poller for this system (epoll on Linux, kqueue on macOS and the BSDs)"
 #endif
 
 int aj_argc;

@@ -581,7 +581,7 @@ A file-level attribute is the first non-comment line of the file.
 @test fn parses_empty() { }            // part of the test build
 @bench fn hash_1k(n: int) { }          // runs n iterations under aljuna test -bench
 
-@build(os == "openbsd" || arch == "arm64")   // file-level build condition
+@build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
 
 The set is closed: unknown attributes are errors, and new ones are added

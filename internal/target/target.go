@@ -1,0 +1,182 @@
+// Package target names the platform a program is compiled for: an
+// operating system and an architecture, as Go's GOOS/GOARCH do (SPEC
+// §8.5, §10). The zero Target is the host, so everything that takes one
+// builds for the machine it runs on unless told otherwise.
+package target
+
+import (
+	"fmt"
+	"runtime"
+	"sort"
+	"strings"
+)
+
+// Target is an operating system, an architecture and, on Linux, an
+// optional C library. An empty OS or Arch stands for the host's.
+type Target struct {
+	OS   string // darwin, linux, openbsd, freebsd, netbsd
+	Arch string // amd64, arm64
+	// Libc is "" for the system's usual C library (glibc on Linux) or
+	// "musl". It chooses the C toolchain's triple and separates the
+	// object cache; file selection and @build do not see it, because no
+	// source file differs by C library: the runtime asks the C
+	// preprocessor, which knows.
+	Libc string
+}
+
+var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true}
+var knownArch = map[string]bool{"amd64": true, "arm64": true}
+
+// KnownOS reports whether name is an operating system a file suffix or
+// a build condition may name.
+func KnownOS(name string) bool { return knownOS[name] }
+
+// KnownArch reports whether name is an architecture a file suffix or a
+// build condition may name.
+func KnownArch(name string) bool { return knownArch[name] }
+
+// OSNames returns the known operating systems, sorted.
+func OSNames() []string { return sortedKeys(knownOS) }
+
+// ArchNames returns the known architectures, sorted.
+func ArchNames() []string { return sortedKeys(knownArch) }
+
+func sortedKeys(m map[string]bool) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// All returns every known OS/architecture pair, sorted, without the C
+// library variants.
+func All() []Target {
+	var out []Target
+	for _, o := range OSNames() {
+		for _, a := range ArchNames() {
+			out = append(out, Target{OS: o, Arch: a})
+		}
+	}
+	return out
+}
+
+// Host is the platform this compiler runs on.
+func Host() Target {
+	return Target{OS: runtime.GOOS, Arch: runtime.GOARCH}
+}
+
+// Resolve fills an empty OS or Arch with the host's.
+func (t Target) Resolve() Target {
+	if t.OS == "" {
+		t.OS = runtime.GOOS
+	}
+	if t.Arch == "" {
+		t.Arch = runtime.GOARCH
+	}
+	return t
+}
+
+// IsHost reports whether a program built for t runs on this machine as
+// a plain build's does: same system, same architecture, the system's
+// own C library.
+func (t Target) IsHost() bool {
+	return t.Resolve() == Host()
+}
+
+// String is the form Parse reads: OS/ARCH, or OS-LIBC/ARCH.
+func (t Target) String() string {
+	t = t.Resolve()
+	if t.Libc != "" {
+		return t.OS + "-" + t.Libc + "/" + t.Arch
+	}
+	return t.OS + "/" + t.Arch
+}
+
+// Parse reads OS/ARCH, where OS may carry a C library as in
+// linux-musl. linux-gnu is linux.
+func Parse(s string) (Target, error) {
+	osPart, arch, ok := strings.Cut(s, "/")
+	if !ok || osPart == "" || arch == "" || strings.Contains(arch, "/") {
+		return Target{}, fmt.Errorf("target %q is not OS/ARCH, as in linux/arm64 (known: %s)", s, knownList())
+	}
+	osName, libc, hasLibc := strings.Cut(osPart, "-")
+	if !knownOS[osName] {
+		return Target{}, fmt.Errorf("target %q: unknown operating system %q (known: %s)", s, osName, strings.Join(OSNames(), ", "))
+	}
+	if !knownArch[arch] {
+		return Target{}, fmt.Errorf("target %q: unknown architecture %q (known: %s)", s, arch, strings.Join(ArchNames(), ", "))
+	}
+	switch {
+	case !hasLibc:
+	case osName == "linux" && libc == "gnu":
+		libc = ""
+	case osName == "linux" && libc == "musl":
+	default:
+		return Target{}, fmt.Errorf("target %q: unknown C library %q for %s (only linux has a choice: linux/%s or linux-musl/%s)", s, libc, osName, arch, arch)
+	}
+	return Target{OS: osName, Arch: arch, Libc: libc}, nil
+}
+
+func knownList() string {
+	var names []string
+	for _, t := range All() {
+		names = append(names, t.String())
+	}
+	return strings.Join(names, ", ") + ", and linux-musl/ARCH"
+}
+
+// PointerBits is the width of a pointer and of `size` on the target.
+// Every known architecture is 64-bit and little-endian; the code
+// generators assume it and check it here rather than assume silently.
+func (t Target) PointerBits() int {
+	switch t.Resolve().Arch {
+	case "amd64", "arm64":
+		return 64
+	}
+	return 0
+}
+
+// cArch is the architecture as a C toolchain's triple spells it.
+func (t Target) cArch() string {
+	if t.Arch == "arm64" {
+		return "aarch64"
+	}
+	return "x86_64"
+}
+
+// Triple is the target as clang's --target wants it.
+func (t Target) Triple() string {
+	t = t.Resolve()
+	switch t.OS {
+	case "linux":
+		if t.Libc == "musl" {
+			return t.cArch() + "-linux-musl"
+		}
+		return t.cArch() + "-linux-gnu"
+	case "darwin":
+		// Apple spells the architecture arm64, and clang follows.
+		if t.Arch == "arm64" {
+			return "arm64-apple-macos"
+		}
+		return "x86_64-apple-macos"
+	}
+	return t.cArch() + "-unknown-" + t.OS
+}
+
+// ZigTriple is the target as `zig cc -target` wants it, or "" for a
+// system zig is not relied on to carry a C library for.
+func (t Target) ZigTriple() string {
+	t = t.Resolve()
+	switch t.OS {
+	case "linux":
+		if t.Libc == "musl" {
+			return t.cArch() + "-linux-musl"
+		}
+		return t.cArch() + "-linux-gnu"
+	case "darwin":
+		return t.cArch() + "-macos"
+	}
+	return ""
+}

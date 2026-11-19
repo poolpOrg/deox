@@ -1,0 +1,284 @@
+package checker
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/aljunalang/internal/target"
+)
+
+// TestFileSelectionMatrix selects files by suffix for every known
+// OS/architecture pair: a file suffixed for a system, an architecture or
+// both belongs to exactly the targets its suffix names.
+func TestFileSelectionMatrix(t *testing.T) {
+	all := target.All()
+	if len(all) != len(target.OSNames())*len(target.ArchNames()) || len(all) < 10 {
+		t.Fatalf("the matrix has %d targets", len(all))
+	}
+	for _, tg := range all {
+		for _, name := range []string{"a.aj", "snake_case.aj", "a_plan9.aj", "a_windows_386.aj"} {
+			if !FileSelectedFor(tg, name) {
+				t.Errorf("%s: %s must be selected: it names no known platform", tg, name)
+			}
+		}
+		for _, name := range []string{"a_test.aj", "a_" + tg.OS + "_test.aj"} {
+			if FileSelectedFor(tg, name) {
+				t.Errorf("%s: %s is a test file", tg, name)
+			}
+		}
+		for _, o := range target.OSNames() {
+			if got, want := FileSelectedFor(tg, "a_"+o+".aj"), o == tg.OS; got != want {
+				t.Errorf("%s: a_%s.aj selected=%v, want %v", tg, o, got, want)
+			}
+			for _, a := range target.ArchNames() {
+				name := "a_" + o + "_" + a + ".aj"
+				if got, want := FileSelectedFor(tg, name), o == tg.OS && a == tg.Arch; got != want {
+					t.Errorf("%s: %s selected=%v, want %v", tg, name, got, want)
+				}
+			}
+		}
+		for _, a := range target.ArchNames() {
+			if got, want := FileSelectedFor(tg, "a_"+a+".aj"), a == tg.Arch; got != want {
+				t.Errorf("%s: a_%s.aj selected=%v, want %v", tg, a, got, want)
+			}
+			// An architecture after a word that is no system is the
+			// architecture alone.
+			if got, want := FileSelectedFor(tg, "fast_path_"+a+".aj"), a == tg.Arch; got != want {
+				t.Errorf("%s: fast_path_%s.aj selected=%v, want %v", tg, a, got, want)
+			}
+		}
+		// The C library is not part of file selection.
+		musl := tg
+		musl.Libc = "musl"
+		if !FileSelectedFor(musl, "a_"+tg.OS+"_"+tg.Arch+".aj") {
+			t.Errorf("%s: the C library changed file selection", musl)
+		}
+	}
+	// The zero target is the host.
+	h := target.Host()
+	if !FileSelectedFor(target.Target{}, "a_"+h.OS+"_"+h.Arch+".aj") {
+		t.Errorf("the zero target does not select the host's files")
+	}
+}
+
+// evalBuild parses one @build line and evaluates it.
+func evalBuild(t *testing.T, tg target.Target, cond string) (bool, *Error) {
+	t.Helper()
+	f, err := parser.ParseFile("b.aj", []byte("@build("+cond+")\n\nfn f() {}\n"))
+	if err != nil {
+		t.Fatalf("%s: %v", cond, err)
+	}
+	if len(f.Attrs) != 1 || f.Attrs[0].Name != "build" || len(f.Attrs[0].Args) != 1 {
+		t.Fatalf("%s: not parsed as a file-level @build", cond)
+	}
+	return EvalBuild(tg, f.Attrs[0].Args[0])
+}
+
+// TestBuildConditionMatrix evaluates build conditions for every known
+// OS/architecture pair against the answer computed from the pair.
+func TestBuildConditionMatrix(t *testing.T) {
+	for _, tg := range target.All() {
+		o, a := tg.OS, tg.Arch
+		bsd := o == "openbsd" || o == "freebsd" || o == "netbsd"
+		cases := map[string]bool{
+			`os == "linux"`:                      o == "linux",
+			`"linux" == os`:                      o == "linux",
+			`os != "linux"`:                      o != "linux",
+			`arch == "arm64"`:                    a == "arm64",
+			`arch != "arm64"`:                    a != "arm64",
+			`os == "openbsd" || arch == "arm64"`: o == "openbsd" || a == "arm64",
+			`os == "darwin" && arch == "arm64"`:  o == "darwin" && a == "arm64",
+			`!(os == "darwin")`:                  o != "darwin",
+			`!(os == "linux" || os == "darwin")`: bsd,
+			`os == "openbsd" || os == "freebsd" || os == "netbsd"`:                  bsd,
+			`(os == "linux" || os == "darwin") && arch == "amd64"`:                  (o == "linux" || o == "darwin") && a == "amd64",
+			`os == "linux" && arch == "amd64" || os == "darwin" && arch == "arm64"`: (o == "linux" && a == "amd64") || (o == "darwin" && a == "arm64"),
+			`os == r"netbsd"`: o == "netbsd",
+		}
+		for _, o2 := range target.OSNames() {
+			for _, a2 := range target.ArchNames() {
+				cases[fmt.Sprintf(`os == %q && arch == %q`, o2, a2)] = o == o2 && a == a2
+				cases[fmt.Sprintf(`os != %q || arch != %q`, o2, a2)] = o != o2 || a != a2
+			}
+		}
+		for cond, want := range cases {
+			got, err := evalBuild(t, tg, cond)
+			if err != nil {
+				t.Errorf("%s: @build(%s): %v", tg, cond, err.Msg)
+			} else if got != want {
+				t.Errorf("%s: @build(%s) = %v, want %v", tg, cond, got, want)
+			}
+		}
+	}
+}
+
+// TestBuildConditionErrors: what is not a condition is refused with the
+// reason, for every target alike, so a typo never silently drops a file.
+func TestBuildConditionErrors(t *testing.T) {
+	cases := map[string]string{
+		`os == "linx"`:                   `unknown operating system "linx"`,
+		`arch == "x86_64"`:               `unknown architecture "x86_64"`,
+		`libc == "musl"`:                 "unknown name libc",
+		`os == arch`:                     "not a build condition",
+		`os`:                             "not a build condition",
+		`"linux"`:                        "not a build condition",
+		`os < "linux"`:                   "not a build condition",
+		`true`:                           "not a build condition",
+		`os == "linux" || arch == "arm"`: `unknown architecture "arm"`,
+		`os == "darwin" && os == "beos"`: `unknown operating system "beos"`,
+	}
+	for _, tg := range target.All() {
+		for cond, want := range cases {
+			_, err := evalBuild(t, tg, cond)
+			if err == nil {
+				t.Errorf("%s: @build(%s) was accepted", tg, cond)
+			} else if !strings.Contains(err.Msg, want) {
+				t.Errorf("%s: @build(%s): got %q, want it to mention %q", tg, cond, err.Msg, want)
+			}
+		}
+	}
+}
+
+// writePkg writes a package directory from name to content.
+func writePkg(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// TestTargetSelectsPackageFiles checks a package whose one function is
+// defined once per platform, by suffix for some and by @build for the
+// rest: for every target exactly one definition is seen, and it is the
+// right one.
+func TestTargetSelectsPackageFiles(t *testing.T) {
+	dir := writePkg(t, map[string]string{
+		"main.aj":        "fn main() {\n\tprint(platform())\n\tprint(word())\n}\n",
+		"plat_linux.aj":  "fn platform() -> string { return \"linux\" }\n",
+		"plat_darwin.aj": "fn platform() -> string { return \"darwin\" }\n",
+		"plat_bsd.aj":    "@build(os == \"openbsd\" || os == \"freebsd\" || os == \"netbsd\")\n\nfn platform() -> string { return \"bsd\" }\n",
+		"word_arm64.aj":  "fn word() -> string { return \"arm64\" }\n",
+		"word_other.aj":  "@build(arch != \"arm64\")\n\nfn word() -> string { return \"other\" }\n",
+		// A suffix and a condition must both hold.
+		"extra_linux.aj": "@build(arch == \"arm64\")\n\nfn only_linux_arm64() {}\n",
+	})
+	for _, tg := range target.All() {
+		info, errs := CheckDir(Config{StdRoot: stdRoot, Target: tg}, dir)
+		for _, e := range errs {
+			t.Errorf("%s: %v", tg, e)
+		}
+		if len(errs) > 0 {
+			continue
+		}
+		if info.Target != tg {
+			t.Errorf("Info.Target = %s, want %s", info.Target, tg)
+		}
+		var files []string
+		main := info.Packages[len(info.Packages)-1]
+		seen := map[string]bool{}
+		for _, d := range info.Decls[main] {
+			if d.Func != nil && d.Func.Decl != nil {
+				seen[d.Func.Name()] = true
+			}
+		}
+		for name := range seen {
+			files = append(files, name)
+		}
+		sort.Strings(files)
+		want := "main platform word"
+		if tg.OS == "linux" && tg.Arch == "arm64" {
+			want = "main only_linux_arm64 platform word"
+		}
+		if got := strings.Join(files, " "); got != want {
+			t.Errorf("%s: functions %q, want %q", tg, got, want)
+		}
+	}
+}
+
+// TestTargetModule checks the module testdata, whose platform files
+// exist for three systems, for each of them from this one.
+func TestTargetModule(t *testing.T) {
+	for _, o := range []string{"linux", "darwin", "openbsd"} {
+		for _, a := range target.ArchNames() {
+			tg := target.Target{OS: o, Arch: a}
+			_, errs := CheckDir(Config{StdRoot: stdRoot, Target: tg}, "testdata/modules/app/cmd/app")
+			for _, e := range errs {
+				t.Errorf("%s: %v", tg, e)
+			}
+		}
+	}
+	// No file defines platform() for FreeBSD: the build must say so, not
+	// borrow the host's.
+	_, errs := CheckDir(Config{StdRoot: stdRoot, Target: target.Target{OS: "freebsd", Arch: "amd64"}}, "testdata/modules/app/cmd/app")
+	if len(errs) == 0 {
+		t.Errorf("freebsd/amd64: the host's platform file was used")
+	}
+}
+
+// TestBuildConditionInPackage: a bad condition is one error at the
+// attribute, and a one-file package excluded by its own condition says
+// so.
+func TestBuildConditionInPackage(t *testing.T) {
+	dir := writePkg(t, map[string]string{
+		"main.aj": "fn main() {\n\thelper()\n}\n",
+		"h.aj":    "@build(os == \"linx\")\n\nfn helper() {}\n",
+	})
+	_, errs := CheckDir(Config{StdRoot: stdRoot}, dir)
+	if len(errs) != 1 || !strings.Contains(errs[0].Msg, `unknown operating system "linx"`) || errs[0].Pos.Line != 1 || !strings.HasSuffix(errs[0].File, "h.aj") {
+		t.Errorf("got %v, want one error about the condition at h.aj:1", errs)
+	}
+
+	other := "openbsd"
+	if target.Host().OS == other {
+		other = "linux"
+	}
+	src := []byte("@build(os == \"" + other + "\")\n\nfn main() {}\n")
+	_, errs = Check(Config{StdRoot: stdRoot}, "one.aj", src)
+	if len(errs) != 1 || !strings.Contains(errs[0].Msg, "excludes it from a build for "+target.Host().String()) {
+		t.Errorf("got %v, want one error saying the file is excluded", errs)
+	}
+	if _, errs = Check(Config{StdRoot: stdRoot, Target: target.Target{OS: other, Arch: "amd64"}}, "one.aj", src); len(errs) != 0 {
+		t.Errorf("for %s: %v", other, errs)
+	}
+
+	// Below a declaration it would be read as that declaration's
+	// attribute and never asked: an error instead.
+	_, errs = Check(Config{StdRoot: stdRoot}, "late.aj", []byte("fn main() {}\n\n@build(os == \"linux\")\nfn f() {}\n"))
+	if len(errs) != 1 || !strings.Contains(errs[0].Msg, "@build is a file-level condition") || errs[0].Pos.Line != 3 {
+		t.Errorf("got %v, want one error about the place of @build at line 3", errs)
+	}
+
+	// A test file's condition is evaluated in the test build too.
+	dir = writePkg(t, map[string]string{
+		"p.aj":      "pub fn one() -> int { return 1 }\n",
+		"p_test.aj": "@build(os == \"" + other + "\")\n\n@test fn t_one() {\n\tassert(missing() == 1, \"one\")\n}\n",
+	})
+	if _, errs = CheckDir(Config{StdRoot: stdRoot, Test: true}, dir); len(errs) != 0 {
+		t.Errorf("an excluded test file was checked: %v", errs)
+	}
+	if _, errs = CheckDir(Config{StdRoot: stdRoot, Test: true, Target: target.Target{OS: other, Arch: "amd64"}}, dir); len(errs) == 0 {
+		t.Errorf("an included test file was not checked")
+	}
+}
+
+// TestStdChecksForEveryTarget checks a program that reaches the
+// platform-specific corners of the standard library (std/ffi's C types)
+// for every target that has them.
+func TestStdChecksForEveryTarget(t *testing.T) {
+	src := []byte("import \"ffi\"\n\nfn main() {\n\tlet x: ffi.c_suseconds_t = 0\n\tprint(f\"{x}\")\n}\n")
+	for _, tg := range target.All() {
+		_, errs := Check(Config{StdRoot: stdRoot, Target: tg}, "m.aj", src)
+		for _, e := range errs {
+			t.Errorf("%s: %v", tg, e)
+		}
+	}
+}

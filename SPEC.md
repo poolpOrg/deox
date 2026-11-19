@@ -1305,6 +1305,24 @@ the architecture, or both. A file ending in `_openbsd` builds only there,
 condition handles combinations the suffix cannot express. A file with a
 `_test` suffix belongs to the package's test build and nothing else.
 
+The systems are `darwin`, `linux`, `openbsd`, `freebsd` and `netbsd`, the
+architectures `amd64` and `arm64`; any other word after an underscore is
+part of the file's name. The platform is the **target** of the build, not
+the machine the compiler runs on: the two differ under `-target` (§10),
+and every tool that reads a package for a target selects its files the
+same way.
+
+The build condition is `@build(...)` at the top of the file, above the
+first declaration: comparisons of `os` and `arch` with a string by `==`
+and `!=`, joined by `&&`, `||` and `!`, with parentheses, as in
+`@build(os == "openbsd" || arch == "arm64")`. A file is in the build
+when its suffix and its condition both hold. A string that is not a
+known system or architecture, any other name, and `@build` below a
+declaration are errors rather than false: a misspelt condition would
+otherwise drop its file from every build without a word. The C library
+is not something a suffix or a condition can ask about; what differs by
+C library is the runtime's business, in C, where the preprocessor knows.
+
 A test is a `@test` function with no parameters that returns nothing or
 `Result[(), Error]`; it fails by panicking or by returning an error.
 `aljuna test DIR` builds the test binary of the package in DIR and runs
@@ -1514,6 +1532,56 @@ signatures and C-layout types at the boundary.
   `ALJUNA_STACK` or `ALJUNA_MAIN_STACK` raised (§6.1). The flags are part of the key every object is
   cached under, so debug and release builds share nothing. `-g` with
   `-backend=llvm` is refused: the IR writer emits no debug metadata.
+- **Cross-compilation.** A build has a target, an operating system and
+  an architecture written `OS/ARCH` as Go writes them: `aljuna build
+  -target linux/arm64`, with `$ALJUNA_OS` and `$ALJUNA_ARCH` as the
+  defaults and this machine as theirs. `check` and `emit` take the same
+  flag; `test` runs what it builds and so refuses any target but this
+  machine. The target selects the platform files and decides the build
+  conditions (§8.5), which is all the compiler proper needs of it: the
+  generated C and IR are the same for every target apart from what those
+  files say, since `size` and pointers are 64 bits on all of them, which
+  the code generator checks of the target and the runtime header asserts
+  of the C compiler. The rest is the C toolchain. For this machine it is
+  `$CC`, else `cc`, and naming this machine as the target changes
+  nothing: the executable is the same bytes. For another target it is
+  `$CC` when set (given `--target=TRIPLE` when its name contains
+  `clang`, run as it is otherwise, as a cross gcc wants), else `zig cc
+  -target TRIPLE` when zig is installed, because zig carries the C
+  library of its targets, else `clang --target=TRIPLE`, which needs the
+  target's headers and libraries from the system's cross packages or
+  from `-sysroot DIR` (`$ALJUNA_SYSROOT`), passed as `--sysroot`, and
+  links with lld when lld is installed and the target's own `ld` is not.
+  The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
+  `arm64-apple-macos`, `x86_64-apple-macos` and
+  `ARCH-unknown-openbsd|freebsd|netbsd`. Linux has a second C library:
+  `linux-musl/amd64` and `linux-musl/arm64` are targets of their own
+  (`x86_64-linux-musl`, `aarch64-linux-musl`). The C library is in the
+  target's name because it is in the triple, the sysroot and the
+  objects: a musl object and a glibc object of the same unit must not
+  meet in one link, so they must not share a cache key, and a spelling
+  such as a separate flag would let them. It is not in file selection,
+  where nothing depends on it. Before compiling for another target the
+  driver compiles a three-line probe that includes the headers the
+  runtime needs and checks that they are the target's own (a clang with
+  no sysroot reads this machine's `/usr/include` for any target, which
+  fails by luck for some and would silently link glibc for musl), and a
+  failure there or at the link says what is missing (the compiler, the
+  headers, the linker, the startup files and libraries) and how to
+  provide it, before the compiler's own words. Every cached object is
+  keyed by the target's name as well as the compiler and its flags, so
+  one cache serves every target and none borrows another's objects.
+  What the runtime needs of a target is listed in its `#if`s: an
+  x86-64 or arm64 context switch, epoll or kqueue, and for panic
+  traces either an ELF executable on Linux or `dladdr` elsewhere.
+  Status: from Linux amd64, `linux/arm64` is built with clang, lld and
+  the distribution's cross C library and every example's selftest runs
+  the same under qemu's user-mode emulation as natively, under both
+  backends; `linux-musl/amd64` is built against musl's headers and
+  static libraries and runs. The macOS and BSD targets are checked,
+  their file selection is tested, and nothing more: no SDK or sysroot
+  for them has been tried, and the zig path is tested only as the
+  command line it produces.
 - **Runtime** is small: task scheduler, stack allocator, channel
   implementation, cycle collector, panic/unwind support, and the allocator.
   No tracing collector, no write barriers, no safepoints.

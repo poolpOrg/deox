@@ -15,6 +15,7 @@ import (
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/aljunalang/internal/target"
 	"github.com/poolpOrg/aljunalang/internal/token"
 	"github.com/poolpOrg/aljunalang/internal/types"
 )
@@ -44,6 +45,10 @@ type Config struct {
 	// errors, as CheckDir does for the files of a package, so a tool can
 	// ask about the rest of a file that is being edited.
 	Partial bool
+	// Target is the platform the program is checked for: it selects the
+	// platform-suffixed files and decides the @build conditions (SPEC
+	// §8.5). The zero value is the host.
+	Target target.Target
 }
 
 // Checker holds the state of one check run.
@@ -148,6 +153,12 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 			return c.info, c.sortedErrors()
 		}
 	}
+	if f != nil && !c.buildSelected(f) {
+		// A one-file package whose file is not for this target is no
+		// package at all; say so rather than report a missing main.
+		c.errors = append(c.errors, &Error{File: name, Pos: f.Attrs[0].At, Msg: fmt.Sprintf("this file's @build condition excludes it from a build for %s", cfg.Target)})
+		return c.info, c.sortedErrors()
+	}
 	c.checkEntry(dir, []*ast.File{f})
 	return c.info, c.sortedErrors()
 }
@@ -180,8 +191,10 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 }
 
 func newChecker(cfg Config) *Checker {
+	cfg.Target = cfg.Target.Resolve()
 	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo(),
 		basicMethods: map[types.BasicKind]map[string]*types.Func{}}
+	c.info.Target = cfg.Target
 	c.universe = types.NewScope(nil)
 	c.declareUniverse()
 	return c
@@ -400,7 +413,7 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 	sort.Strings(names)
 	var files []*ast.File
 	for _, name := range names {
-		if !strings.HasSuffix(name, ".aj") || !fileSelected(name) {
+		if !strings.HasSuffix(name, ".aj") || !c.fileSelected(name) {
 			if !(c.testBuild && strings.HasSuffix(name, "_test.aj")) {
 				continue
 			}
@@ -419,12 +432,12 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 				c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg})
 			}
 		}
-		if f != nil {
+		if f != nil && c.buildSelected(f) {
 			files = append(files, f)
 		}
 	}
 	if len(files) == 0 {
-		return nil, fmt.Errorf("no .aj files in %s", dir)
+		return nil, fmt.Errorf("no .aj files in %s for %s", dir, c.cfg.Target)
 	}
 	return files, nil
 }

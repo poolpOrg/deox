@@ -233,6 +233,22 @@ func (p *Parser) parseFile() *ast.File {
 				p.skipNewlines()
 				return
 			}
+			// @build belongs to the file wherever it stands above the
+			// first declaration: on the line above a function it would
+			// otherwise read as that function's attribute and the
+			// condition would never be asked (SPEC §8.5).
+			rest := attrs[:0:0]
+			for _, a := range attrs {
+				switch {
+				case a.Name != "build":
+					rest = append(rest, a)
+				case len(f.Decls) == 0:
+					f.Attrs = append(f.Attrs, a)
+				default:
+					p.errorf(a.At, "@build is a file-level condition: put it at the top of the file, above the first declaration")
+				}
+			}
+			attrs = rest
 			d := p.parseDecl(attrs)
 			if d != nil {
 				f.Decls = append(f.Decls, d)

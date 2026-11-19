@@ -55,6 +55,8 @@ cleanup, no tracing garbage collector.
   the front end, in Go.
 - `internal/types`, `internal/checker` — semantic types and the type and
   ownership checker.
+- `internal/target` — the platform a build is for: an OS/ARCH pair, its
+  C toolchain triple, and the host as the default.
 - `internal/cgen` — the C backend, the LLVM backend over it (`llvm.go`,
   `llvm2.go`, `llvm3.go`) and the C runtime (`runtime/aj.h`,
   `runtime/aj.c`).
@@ -128,6 +130,7 @@ go build -o aljuna ./cmd/aljuna
 ./aljuna doc strings.split                                           # a declaration's documentation; doc strings for the package
 ./aljuna doc -html -o site std                                       # the standard library as a static site
 ./aljuna build -g -o lisp examples/lisp.aj && gdb ./lisp             # a debug build: break lisp.aj:120, next, bt
+./aljuna build -target linux/arm64 -o sum-arm64 examples/sum.aj      # for another platform (see Cross-compiling)
 go test ./...
 ```
 
@@ -139,6 +142,29 @@ owning ones inside the frame struct `f_` (SPEC §10). A panic prints the
 stack of its task after the message, with files and lines in a `-g`
 build and function names alone otherwise; `ALJUNA_BACKTRACE=0` turns
 that off (SPEC §7.6).
+
+Cross-compiling: `aljuna build -target OS/ARCH` builds for another
+platform, as Go's `GOOS`/`GOARCH` do, with `ALJUNA_OS` and `ALJUNA_ARCH`
+as the defaults; `check` and `emit` take the flag too, and `test` does
+not, since it runs what it builds. The targets are `linux`, `darwin`,
+`openbsd`, `freebsd` and `netbsd` on `amd64` and `arm64`, and
+`linux-musl` for Linux with musl. The target picks the platform files
+(`_linux.aj`, `_arm64.aj`, `@build(os == "openbsd")`, SPEC §8.5); the
+rest is a C compiler that can build for it: `$CC` if set, else `zig cc`
+if zig is installed, else `clang --target=TRIPLE`, with `-sysroot DIR`
+(or `ALJUNA_SYSROOT`) handed on as `--sysroot`. What is known to work,
+from Linux amd64: on Ubuntu, `apt install clang lld libc6-dev-arm64-cross
+libgcc-13-dev-arm64-cross` and then `aljuna build -target linux/arm64 -o
+sum examples/sum.aj`, which runs under `qemu-aarch64-static -L
+/usr/aarch64-linux-gnu ./sum selftest` (package `qemu-user-static`), as
+every example's selftest does under both backends; and, with
+`musl-tools` installed, `CC=musl-gcc aljuna build -target
+linux-musl/amd64`, whose programs run where they are built. The macOS and BSD
+targets need a macOS SDK or an unpacked BSD base system as the sysroot,
+or zig for macOS, and have not been built this way yet; `aljuna check
+-target` works for all of them. When the compiler cannot build for the
+target, the error says what is missing (compiler, headers, linker,
+libraries) and how to provide it. Cached objects are kept per target.
 
 ## Editors
 

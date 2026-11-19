@@ -2,6 +2,7 @@ package checker
 
 import (
 	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/target"
 	"github.com/poolpOrg/aljunalang/internal/types"
 )
 
@@ -9,6 +10,9 @@ import (
 // still mention the type parameters of the enclosing generic declaration;
 // code generation substitutes them per instance.
 type Info struct {
+	// Target is the platform the program was checked for, with the
+	// host's names filled in; code generation builds for it.
+	Target target.Target
 	// Types gives the type of every value expression.
 	Types map[ast.Expr]types.Type
 	// Uses resolves identifiers to the object they name.

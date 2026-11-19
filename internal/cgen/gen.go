@@ -266,6 +266,13 @@ func newGen(info *checker.Info) *Gen {
 			}
 		}
 	}
+	// `size`, pointers and every layout the LLVM backend computes are
+	// 64-bit; a target where they are not must be refused here, not
+	// compiled into something that reads the wrong half of a word. The
+	// runtime header asserts the same of the C compiler actually used.
+	if bits := info.Target.PointerBits(); bits != 64 {
+		g.errs = append(g.errs, fmt.Sprintf("cannot generate code for %s: the code generators assume 64-bit pointers and size, and this target has %d", info.Target, bits))
+	}
 	return g
 }
 

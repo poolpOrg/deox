@@ -30,6 +30,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* The compiler and this runtime assume a 64-bit little-endian target:
+ * size is 64 bits, a pointer fits a uint64, and integers are stored and
+ * read (hashing, the byte-order builtins, the ELF reader) low byte
+ * first. A C compiler for anything else stops here. */
+_Static_assert(sizeof(void *) == 8 && sizeof(size_t) == 8, "aljunalang needs a 64-bit target");
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "aljunalang needs a little-endian target");
+#endif
+
 typedef int64_t aj_int;
 typedef uint64_t aj_uint;
 typedef size_t aj_size;

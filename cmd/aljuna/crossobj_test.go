@@ -1,0 +1,99 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/cgen"
+	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/target"
+)
+
+// TestCrossObjects compiles, for each target clang has C library headers
+// for on this machine, the runtime and every unit generated for a
+// program that uses tasks, channels, the poller, files and processes, to
+// object files with `clang --target=TRIPLE -c`: no linker and no
+// emulator, so it shows only that the code is accepted for the target
+// and that the objects are the target's. A target with no headers here
+// is skipped with the compiler's reason.
+func TestCrossObjects(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang")
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sysroot := os.Getenv("ALJUNA_SYSROOT")
+	targets := target.All()
+	for _, a := range target.ArchNames() {
+		targets = append(targets, target.Target{OS: "linux", Arch: a, Libc: "musl"})
+	}
+	compiled := 0
+	for _, tg := range targets {
+		if tg.IsHost() {
+			continue
+		}
+		t.Run(strings.ReplaceAll(tg.String(), "/", "_"), func(t *testing.T) {
+			tc := selectToolchain(tg, sysroot, fakeEnv(nil))
+			dir := t.TempDir()
+			if err := tc.preflight(dir); err != nil {
+				t.Skipf("clang has no usable C library headers for %s here:\n%s", tg, firstLines(err.Error(), 1))
+			}
+			h, rt := cgen.Runtime()
+			for name, content := range map[string]string{"aj.h": h, "aj.c": rt} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sources := []string{"aj.c"}
+			for _, prog := range []string{"../../examples/sum.aj", "../../examples/pipe.aj", "../../examples/http.aj", "../../examples/mk.aj"} {
+				src, err := os.ReadFile(prog)
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, errs := checker.Check(checker.Config{StdRoot: std, Target: tg}, prog, src)
+				if len(errs) > 0 {
+					t.Fatalf("%s for %s: %v", prog, tg, errs[0])
+				}
+				units, err := cgen.GeneratePackages(info, false)
+				if err != nil {
+					t.Fatalf("%s for %s: %v", prog, tg, err)
+				}
+				for i, u := range units {
+					name := fmt.Sprintf("%s_u%d.c", strings.TrimSuffix(filepath.Base(prog), ".aj"), i)
+					if err := os.WriteFile(filepath.Join(dir, name), []byte(u.C), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					sources = append(sources, name)
+				}
+			}
+			want := map[string]string{"amd64": "x86-64", "arm64": "aarch64"}[tg.Arch]
+			for _, src := range sources {
+				obj := strings.TrimSuffix(src, ".c") + ".o"
+				args := append(append([]string{}, tc.cc[1:]...), "-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-c", "-I", ".", "-o", obj, src)
+				cmd := exec.Command(tc.cc[0], args...)
+				cmd.Dir = dir
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Errorf("%s for %s: %v\n%s", src, tg, err, firstLines(string(out), 20))
+					continue
+				}
+				if out, err := exec.Command("file", "-b", filepath.Join(dir, obj)).Output(); err == nil {
+					desc := strings.ToLower(string(out))
+					if !strings.Contains(desc, want) && !(want == "aarch64" && strings.Contains(desc, "arm64")) {
+						t.Errorf("%s for %s is: %s", obj, tg, out)
+					}
+				}
+			}
+			t.Logf("%s: %d units compiled to objects", tg, len(sources))
+			compiled++
+		})
+	}
+	if compiled == 0 {
+		t.Log("no foreign target has C library headers on this machine; nothing was compiled")
+	}
+}

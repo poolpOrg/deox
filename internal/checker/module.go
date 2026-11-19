@@ -8,9 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/aljunalang/internal/token"
 )
 
 // Module is a directory tree with a manifest (SPEC §8.1). The manifest,
@@ -527,14 +530,11 @@ func allowedInternal(path, importer string) bool {
 	return importer == root || strings.HasPrefix(importer, root+"/")
 }
 
-var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true}
-var knownArch = map[string]bool{"amd64": true, "arm64": true}
-
-// fileSelected applies the file-name suffix rules of SPEC §8.5: _test
-// files belong to the test build; _<os>, _<arch>, and _<os>_<arch>
-// suffixes select the platform.
-func fileSelected(name string) bool {
-	return FileSelected(name)
+// fileSelected applies the file-name suffix rules of SPEC §8.5 for the
+// target of this check: _test files belong to the test build; _<os>,
+// _<arch>, and _<os>_<arch> suffixes select the platform.
+func (c *Checker) fileSelected(name string) bool {
+	return FileSelectedFor(c.cfg.Target, name)
 }
 
 // FileSelected reports whether the file named name belongs to a build of
@@ -542,6 +542,12 @@ func fileSelected(name string) bool {
 // suffixed for another system. Tools that read a package without checking
 // it, such as the documentation generator, select files with it.
 func FileSelected(name string) bool {
+	return FileSelectedFor(target.Host(), name)
+}
+
+// FileSelectedFor is FileSelected for a build for t.
+func FileSelectedFor(t target.Target, name string) bool {
+	t = t.Resolve()
 	base := strings.TrimSuffix(name, ".aj")
 	parts := strings.Split(base, "_")
 	if len(parts) == 1 {
@@ -551,17 +557,120 @@ func FileSelected(name string) bool {
 	if last == "test" {
 		return false
 	}
-	if knownArch[last] {
-		if last != runtime.GOARCH {
+	if target.KnownArch(last) {
+		if last != t.Arch {
 			return false
 		}
-		if len(parts) >= 3 && knownOS[parts[len(parts)-2]] {
-			return parts[len(parts)-2] == runtime.GOOS
+		if len(parts) >= 3 && target.KnownOS(parts[len(parts)-2]) {
+			return parts[len(parts)-2] == t.OS
 		}
 		return true
 	}
-	if knownOS[last] {
-		return last == runtime.GOOS
+	if target.KnownOS(last) {
+		return last == t.OS
 	}
 	return true
+}
+
+// buildSelected evaluates the file-level @build conditions of f (SPEC
+// §8.5) for the target of this check. A file with several must satisfy
+// them all. A condition that is not one is an error, and the file is
+// then kept, so the mistake is reported once and not again as every
+// name the file declares going missing.
+func (c *Checker) buildSelected(f *ast.File) bool {
+	t := c.cfg.Target.Resolve()
+	keep := true
+	for _, a := range f.Attrs {
+		if a.Name != "build" {
+			continue
+		}
+		if len(a.Args) != 1 {
+			c.errors = append(c.errors, &Error{File: f.Name, Pos: a.At, Msg: `@build takes one condition, as in @build(os == "linux" || arch == "arm64")`})
+			return true
+		}
+		ok, err := EvalBuild(t, a.Args[0])
+		if err != nil {
+			c.errors = append(c.errors, &Error{File: f.Name, Pos: err.Pos, Msg: err.Msg})
+			return true
+		}
+		keep = keep && ok
+	}
+	return keep
+}
+
+// EvalBuild evaluates a build condition for t: comparisons of `os` and
+// `arch` with string literals by == and !=, joined by &&, || and !, with
+// parentheses. A name that is not a known system or architecture is an
+// error, not false: a misspelt condition would otherwise drop its file
+// from every build without a word.
+func EvalBuild(t target.Target, e ast.Expr) (bool, *Error) {
+	t = t.Resolve()
+	switch e := e.(type) {
+	case *ast.ParenExpr:
+		return EvalBuild(t, e.X)
+	case *ast.UnaryExpr:
+		if e.Op == token.NOT {
+			v, err := EvalBuild(t, e.X)
+			return !v, err
+		}
+	case *ast.BinaryExpr:
+		switch e.Op {
+		case token.LAND, token.LOR:
+			// Both sides are evaluated: an error on the right must not
+			// depend on the target the left was true for.
+			x, err := EvalBuild(t, e.X)
+			if err != nil {
+				return false, err
+			}
+			y, err := EvalBuild(t, e.Y)
+			if err != nil {
+				return false, err
+			}
+			if e.Op == token.LAND {
+				return x && y, nil
+			}
+			return x || y, nil
+		case token.EQL, token.NEQ:
+			id, lit := buildOperands(e.X, e.Y)
+			if id == nil {
+				id, lit = buildOperands(e.Y, e.X)
+			}
+			if id == nil {
+				break
+			}
+			// The literal's text without its quotes; no known name
+			// needs an escape.
+			val := lit.Lit
+			var have string
+			switch id.Name {
+			case "os":
+				if !target.KnownOS(val) {
+					return false, &Error{Pos: lit.At, Msg: fmt.Sprintf("@build: unknown operating system %q; the known ones are %s", val, strings.Join(target.OSNames(), ", "))}
+				}
+				have = t.OS
+			case "arch":
+				if !target.KnownArch(val) {
+					return false, &Error{Pos: lit.At, Msg: fmt.Sprintf("@build: unknown architecture %q; the known ones are %s", val, strings.Join(target.ArchNames(), ", "))}
+				}
+				have = t.Arch
+			default:
+				return false, &Error{Pos: id.At, Msg: fmt.Sprintf("@build: unknown name %s; a build condition compares os or arch with a string", id.Name)}
+			}
+			return (have == val) == (e.Op == token.EQL), nil
+		}
+	}
+	return false, &Error{Pos: e.Pos(), Msg: `@build: not a build condition; write comparisons of os and arch with strings, joined by &&, || and !, as in @build(os == "linux" && arch != "amd64")`}
+}
+
+// buildOperands returns a and b when they are a name and a string.
+func buildOperands(a, b ast.Expr) (*ast.Ident, *ast.BasicLit) {
+	id, ok := a.(*ast.Ident)
+	if !ok {
+		return nil, nil
+	}
+	lit, ok := b.(*ast.BasicLit)
+	if !ok || (lit.Kind != token.STRING && lit.Kind != token.RAWSTRING) {
+		return nil, nil
+	}
+	return id, lit
 }

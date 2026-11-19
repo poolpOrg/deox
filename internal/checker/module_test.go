@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // TestModuleResolution checks a two-module layout: an app importing its
@@ -99,14 +101,14 @@ func TestFileSelection(t *testing.T) {
 		"a_" + runtime.GOARCH + ".aj": true, "a_" + runtime.GOOS + "_" + runtime.GOARCH + ".aj": true,
 		"a_plan9.aj": true, "snake_case.aj": true,
 	}
-	for os_ := range knownOS {
+	for _, os_ := range target.OSNames() {
 		if os_ != runtime.GOOS {
 			cases["a_"+os_+".aj"] = false
 			cases["a_"+os_+"_"+runtime.GOARCH+".aj"] = false
 		}
 	}
 	for name, want := range cases {
-		if got := fileSelected(name); got != want {
+		if got := FileSelected(name); got != want {
 			t.Errorf("%s: selected=%v want %v", name, got, want)
 		}
 	}
