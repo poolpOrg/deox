@@ -20,12 +20,15 @@
 // package, or one built on it, links libcrypto; one that does not,
 // does not.
 //
-// Written against OpenSSL 3.x through the EVP layer, with only calls
-// that OpenSSL 1.1.1 and LibreSSL also have: where 3.0 renamed a
-// function (EVP_PKEY_id, EVP_PKEY_bits, EVP_PKEY_size) or turned a
-// macro into one (EVP_PKEY_CTX_set_rsa_padding and its kin), the
-// package goes around it, by EVP_PKEY_CTX_ctrl and by reading the
-// SubjectPublicKeyInfo the library writes. The few lines of DER that
+// Written against OpenSSL 3.x through the EVP layer, with calls that
+// OpenSSL 1.1.1 and LibreSSL also have wherever there is a choice:
+// where 3.0 renamed a function (EVP_PKEY_id, EVP_PKEY_bits,
+// EVP_PKEY_size) or turned a macro into one
+// (EVP_PKEY_CTX_set_rsa_padding and its kin), the package goes around
+// it, by EVP_PKEY_CTX_ctrl and by reading the SubjectPublicKeyInfo the
+// library writes. The two places with no way around are marked where
+// the C functions are declared: the label of OAEP and the expansion of
+// a compressed point. The few lines of DER that
 // takes are read here, in the language; they are the library's own
 // output, never bytes from outside.
 //
@@ -63,6 +66,11 @@ extern "c" fn EVP_PKEY_CTX_free(ctx: *mut EVP_PKEY_CTX)
 // _set_ec_paramgen_curve_nid and the like are macros over in 1.1.1 and
 // LibreSSL, and functions beside in 3.x.
 extern "c" fn EVP_PKEY_CTX_ctrl(ctx: *mut EVP_PKEY_CTX, keytype: ffi.c_int, optype: ffi.c_int, cmd: ffi.c_int, p1: ffi.c_int, p2: *ffi.c_void) -> ffi.c_int
+// A macro over EVP_PKEY_CTX_ctrl before 3.0 and in LibreSSL, where the
+// context keeps the label and frees it; the control itself, in 3.x,
+// copies the label and frees nothing, so only this function hands the
+// label over the same way everywhere it exists.
+extern "c" fn EVP_PKEY_CTX_set0_rsa_oaep_label(ctx: *mut EVP_PKEY_CTX, label: *ffi.c_void, len: ffi.c_int) -> ffi.c_int
 extern "c" fn EVP_PKEY_keygen_init(ctx: *mut EVP_PKEY_CTX) -> ffi.c_int
 extern "c" fn EVP_PKEY_keygen(ctx: *mut EVP_PKEY_CTX, out: *mut *mut EVP_PKEY) -> ffi.c_int
 extern "c" fn EVP_PKEY_encrypt_init(ctx: *mut EVP_PKEY_CTX) -> ffi.c_int
@@ -114,7 +122,6 @@ let ctrl_rsa_pss_saltlen = 0x1002
 let ctrl_rsa_keygen_bits = 0x1003
 let ctrl_rsa_mgf1_md = 0x1005
 let ctrl_rsa_oaep_md = 0x1009
-let ctrl_rsa_oaep_label = 0x100A
 let ctrl_ec_paramgen_curve_nid = 0x1001
 let rsa_pkcs1_oaep_padding = 4
 let rsa_pkcs1_pss_padding = 6
@@ -739,7 +746,9 @@ fn oaep(k: Key, hash: string, mgf1_hash: string, label: string, encrypt: bool) -
             let copy = CRYPTO_malloc(ffi.c_size_t(label.len()), ffi.to_cstring("pkey").ptr(), ffi.c_int(0))
             if copy == nil { return Err(library("out of memory")) }
             discard memcpy(copy, ffi.string_data(label), label.len())
-            if EVP_PKEY_CTX_ctrl(ctx.raw, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_oaep_label), ffi.c_int(label.len()), copy) <= ffi.c_int(0) {
+            if EVP_PKEY_CTX_set0_rsa_oaep_label(ctx.raw, copy, ffi.c_int(label.len())) <= ffi.c_int(0) {
+                // Refused, so still ours.
+                CRYPTO_free(copy, ffi.to_cstring("pkey").ptr(), ffi.c_int(0))
                 return Err(library("setting the OAEP label"))
             }
         }
