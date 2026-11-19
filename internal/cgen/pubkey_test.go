@@ -119,6 +119,12 @@ func wyCases(raw []byte) (cases []wyCase, skip string, err error) {
 	}
 	for _, g := range w.TestGroups {
 		kind := str(g, "type")
+		switch kind {
+		case "EddsaToXdh":
+			return nil, "the library does not convert an Ed25519 key to an X25519 one", nil
+		case "RsassaPkcs1Generate":
+			return nil, "these give a private key and the signature it must make; the driver verifies signatures, and signing is compared with the references in TestPublicKeyInterop", nil
+		}
 		var tests []map[string]json.RawMessage
 		if err := json.Unmarshal(g["tests"], &tests); err != nil {
 			return nil, "", err
