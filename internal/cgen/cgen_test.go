@@ -124,6 +124,7 @@ func TestPrograms(t *testing.T) {
 		stdin     string // fed to the program
 		wantErr   string // exact stderr, when set
 		args      []string
+		libcrypto bool // the program links libcrypto, and is skipped without it
 	}{
 		{
 			file:    "contextual.aj",
@@ -229,6 +230,21 @@ func TestPrograms(t *testing.T) {
 			// not what this library printed.
 			file:    "ciphers.aj",
 			wantOut: "10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4ed2826446079faa0914c2d705d98b02a2b5129cd1de164eb9cbd083e8a2503c4e\n8ad5a08b905f81cc815040274ab29471a833b637e3fd0da508dbb8e2fdd1a646\n5c6db1aaab065ff91a8bd9bda0411b50\na ChaCha20 nonce is 12 bytes, or 24 for XChaCha20, not 5\nd31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd0600691\nLadies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.\nanother header: the message is not authentic\na short key: the key is 5 bytes, which is not a key length of this cipher\nhalf a tag: 8 bytes is shorter than an authentication tag\nxchacha20: bd6d179d3e83d43b9576579493c0e939572a85ae5133fb9f0d3e608ea09f91b6c3ea\n8ea2b7ca516745bfeafc49904b496089\nde61a9e446e5a0aa340dc613255c1778af321e2ed14552e11acf3001291be7fdea4c4e3d343fcca1\nb0d0fa793e8db27dc089cdc994a3ac943d6c1e6b08bc5b8951bcea93d337aeee32150a660bbff9e38e7f6169e181672f\nLadies and Gentlemen of the class of '99\nthe padding of the decrypted data is wrong\naes-128-gcm: 2d2482c3e8a1012032a37adef10ddead8235b9ed8e88ee5da85927fcbbedbfe07db6\naes-192-gcm: 54878f531b051c88fe0b0e98063211901fb60347997738de461b5a7c8926e01a9503\naes-256-gcm: dd3e55c0a30059a659d3eebcebb29f5afcd1f40ffff61e463c42fc2b091448267c88\na flipped bit: the message is not authentic\nChaCha20-Poly1305: key 32, nonce 12, +16: f9752621d42c4cb1a0660c46af03ed21f35354ecc5 hello\nXChaCha20-Poly1305: key 32, nonce 24, +16: 713fc4cf54b437e24669007cb90b4cb95da7c49efc hello\nAES-256-GCM: key 32, nonce 12, +16: a6c6b8af1960746a18818e94907ec3c2dccb1e8543 hello\nAES-128-GCM: key 16, nonce 12, +16: 26c8e7dc8156b4a822ac83babab3d033f6494c4a4b hello\n",
+		},
+		{
+			// What Python's cryptography module (OpenSSL) computes for
+			// the same keys and messages, and RFC 8032's definitions
+			// for the two variants it lacks: scripts/pubkeygen/want_curves.py.
+			file:    "curves.aj",
+			wantOut: "8f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f\na9aa635c38da1a3235a542c7d1056ff5e926adf97241bdfac62124258c18cd47\n718ecd8a13e586c2920093fc02d78f8d077dd37abddcf4d5aecb93d6965e0e56\nyes\nx25519: the peer's public key is a point of low order\nx25519: a key is 32 bytes, not 4\n-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VuAyEAj0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8=\n-----END PUBLIC KEY-----\n\n29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7\n060f32ac0e8703a1ad23e54a83d5d9f6dfb347d1def7f9923256c9e367104c2612c41342b9cdab4a2134bee7353b8a457e7d6078b47c8a45d0717fdd19e48b0a\nyes\nyes\nno\nno\nno\n0351c073555469596be3801a566392d99ea11ea111f62d33ee06417cfcd7b9f1a1cc8759c901732535cef29078b9ec89350f701703a2f28f8e96b68407265d09\ned25519: the public half of the private key is not the public key of its seed\n2aa12e743d954268f13595bcac8dbcc42975098b1158fcd150bd7ee5d56a96dd0d5ea02c2af15f35c080358ac7f6d3ad435a5ef957027a1d0812c23256d0090d\nyes\nno\n3bc159b6e02643e17a551f5d90f4e66ed60534a0562c3e9abcd16bdc294bc05e7a860722f56b8d1259de92931e09f8ecd9641523fb8b43daf60ef1e50975d80d\n-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEICAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/\n-----END PRIVATE KEY-----\n\nyes\nPUBLIC KEY: 302a300506032b657003210029acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7\n",
+		},
+		{
+			// What Python's cryptography module computes for the same
+			// keys, the two certificates included, which it builds to
+			// the same bytes: scripts/pubkeygen/want_pubkeys.py.
+			file:      "pubkeys.aj",
+			libcrypto: true,
+			wantOut:   "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\n03e266ddfdc12668db30d4ca3e8f7749432c416044f2d2b8c10bf3d4012aeffa8a\n90223373f75e989ab8965d8cc88f01ceb4c622875861771da7bf1a0faccae374\nyes\n905b8f97a03235c5cb1752a7984727c2e978287ee1afbaafa89e5ca1d4c601702c1c5f5ed8f12ec243da8281f12932a8\nnot a point of P-256\n3059301306072a8648ce3d020106082a8648ce3d0301070342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\nyes yes 64\nno no\n3026020101022100ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\nno\n2048 bits, e = 010001\n516eb86335443fcbc3975f1dcc1206eac8718d8023e61d8526f234d132be50739fa62ea0e61dc09a80f785e37be8c8874282ae925a28feca637949b699e0ee3fe336463189c1636c95b334fd5dcc590c84bd59a38cbe03037cf13b972ca21a6d7f3cd1e71f73999954b0c36fae34e8602336e8263b5336575ff5c4c509dad63f557b2115d0d1c6f9c1566a5690700b71a7941f5d417830960d9b9e5cd63c286cbf601b83f9db37e73b8fd5ac38c9cdb8aba200f3a09b876d4e87c6e65ddeffb03719fc29ecf4626822b33224c312eeaff30ce74657e262c28535f877198a5f731633e54c0b25be1df47540fe464312be040034df7a7095eac970677f5d57a4f0\nyes yes no\na session key\ndecryption failed\nrsa keys below 2048 bits are refused; 1024 asked\nno hash named sha257 in the system's libcrypto\nthe key is an elliptic-curve key, not an RSA key\ncb529122d68e843bf548740a110b86cfeded24d2fb7d378c0adebf5824b3957b\n2d76dd4e2d8f3206bc714e2debb0c67ddb571fcdbbee8e6e51b871686e351d7d\n02 CN=www.example.test <- CN=Example Root, 2026-01-01T00:00:00Z to 2027-01-01T00:00:00Z, ED25519\nverified\nx509: name mismatch: hostname mismatch\nx509: expired: certificate has expired\nx509: not yet valid: certificate is not yet valid\nx509: unknown issuer: unable to get local issuer certificate\n",
 		},
 		{
 			file:    "exits.aj",
@@ -725,6 +741,9 @@ func TestPrograms(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
+			if tc.libcrypto && !haveLibcrypto(t) {
+				t.Skip("the program binds libcrypto and this machine has none to link")
+			}
 			srcDir := tc.dir
 			if srcDir == "" {
 				srcDir = "../checker/testdata/ok"
@@ -939,6 +958,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/hashes.aj", must: true},
 		{file: "../checker/testdata/ok/blake3.aj", must: true},
 		{file: "../checker/testdata/ok/ciphers.aj", must: true},
+		{file: "../checker/testdata/ok/curves.aj", must: true},
 		{file: "../checker/testdata/ok/digests.aj", must: true},
 		{file: "../checker/testdata/ok/handles.aj", must: true},
 		{file: "../checker/testdata/ok/fnvalues.aj", must: true},
