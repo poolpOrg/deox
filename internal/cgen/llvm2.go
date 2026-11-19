@@ -2149,9 +2149,10 @@ func (l *llGen) sliceExpr(x *ast.IndexExpr, r *ast.RangeExpr) llVal {
 	if r.Hi != nil {
 		hi = l.coerce(l.expr(r.Hi, sizeT), sizeT).v
 		if r.Inclusive {
-			h := l.tmp()
-			l.emit("%s = add i64 %s, 1", h, hi)
-			hi = h
+			// xs[a..=b] ends after b: the addition traps where there is
+			// no size after b, as the C backend's does, and never wraps
+			// to an empty slice.
+			hi = l.binary(token.ADD, llVal{t: sizeT, v: hi}, llVal{t: sizeT, v: "1"}, sizeT, r.At).v
 		}
 	}
 	bad1 := l.tmp()
