@@ -947,6 +947,7 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if x.mode == invalid || y.mode == invalid {
 		return c.invalidOp(e.At)
 	}
+	c.checkHeldAcross(x, "the left operand", e.Y)
 	t, ok := c.sameType(x, y, e)
 	if !ok {
 		return c.invalidOp(e.At)
@@ -1388,6 +1389,7 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	if ix.mode == invalid {
 		return ix
 	}
+	c.checkHeldAcross(x, "the collection being indexed", e.Index[0])
 	var elem types.Type
 	switch u := types.Underlying(x.typ).(type) {
 	case *types.Array:
@@ -1462,6 +1464,7 @@ func (c *Checker) mapIndex(e *ast.IndexExpr, x *operand) *operand {
 	}
 	c.fixOpen(k, kt)
 	c.assignTo(k, kt, "key", k.pos)
+	c.checkHeldAcross(x, "the map being indexed", e.Index[0])
 	if store {
 		c.consume(k, "store the key of this assignment")
 		c.info.MapStores[e] = mt
@@ -2752,6 +2755,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 			roots := make([][]borrowPlace, len(ops))
 			for i, op := range ops {
 				roots[i] = c.placesOf(op)
+				c.checkHeldAcross(op, "an earlier element of the tuple", e.Elems[i+1:]...)
 			}
 			return &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
 		}

@@ -842,19 +842,21 @@ func (l *llGen) dynDirect(ci *checker.CallInfo, iface *types.Named, method strin
 	l.emit("%s = load ptr, ptr %s", vt, l.gep(base, 8))
 	fnp := l.tmp()
 	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, int64(8*(slot+1))))
-	args := []string{"ptr " + box}
-	for i, p := range sig.Params {
+	args := make([]string, 1+len(sig.Params))
+	args[0] = "ptr " + box
+	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		p := sig.Params[i]
 		pt := l.g.subst(p.Type)
 		e := ci.Args[i]
 		if p.Mode == ast.Inout {
-			args = append(args, "ptr "+l.place(stripAnd(e)))
+			args[1+i] = "ptr " + l.place(stripAnd(e))
 			continue
 		}
 		v := l.coerce(l.expr(e, pt), pt)
 		if p.Mode == ast.Own && !isTrivial(pt) {
 			v = l.consume(v, e)
 		}
-		args = append(args, l.scalar(pt)+" "+v.v)
+		args[1+i] = l.scalar(pt) + " " + v.v
 	}
 	rt := sig.Result
 	if rt == nil || isUnit(rt) || isNeverT(rt) {

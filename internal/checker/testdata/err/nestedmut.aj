@@ -37,7 +37,7 @@ fn main() {
     xs.push(List[int]())
     xs[0].push(grow(&xs))  // ERROR "xs is changed here while another operand of the same call borrows from it"
     print(f"{total(xs[0], grow(&xs))}")  // ERROR "xs is changed here while another operand of the same call borrows from it"
-    xs[size(grow(&xs))].push(1)  // ERROR "xs is changed here while another operand of the same call borrows from it"
+    xs[size(grow(&xs))].push(1)  // ERROR "xs is changed here while the collection being indexed, evaluated before it, still reads from it"
 
     // The arguments of a call on a plain variable are evaluated before
     // the call: this is fine.

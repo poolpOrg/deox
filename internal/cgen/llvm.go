@@ -3117,9 +3117,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	} else if sig.Recv != nil && xlField == nil {
 		args = append(args, arg(sig.Recv, ci.Recv))
 	}
-	for i, p := range sig.Params {
-		args = append(args, arg(p, ci.Args[i]))
+	vals := make([]string, len(sig.Params))
+	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		vals[i] = arg(sig.Params[i], ci.Args[i])
 	}
+	args = append(args, vals...)
 	if xlField != nil {
 		// The arguments are evaluated; now the receiver is located and
 		// the object held until the call returns.

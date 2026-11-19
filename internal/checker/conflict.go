@@ -115,7 +115,23 @@ func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borro
 				check(ci.Recv, x.At, ci.Derefs > 0)
 			}
 			for i, a := range ci.Args {
-				if a == nil || i >= len(ci.Sig.Params) || ci.Sig.Params[i].Mode != ast.Own {
+				if a == nil || i >= len(ci.Sig.Params) {
+					continue
+				}
+				if isMutHandle(ci.Sig.Params[i].Type) && ci.Sig.Params[i].Mode != ast.Inout {
+					// A ref mut handle given to the callee: it may
+					// change the object behind it, and so whatever
+					// was read through that handle.
+					if q, _, _, ok := c.pathPlace(a); ok && !found {
+						for _, p := range places {
+							if (p.depth > q.depth || p.deep) && p.conflicts(q) {
+								at, what, found = a.Pos(), p, true
+								break
+							}
+						}
+					}
+				}
+				if ci.Sig.Params[i].Mode != ast.Own {
 					continue
 				}
 				if types.IsTrivial(ci.Sig.Params[i].Type) {
@@ -188,12 +204,9 @@ func (c *Checker) checkNestedConflicts(uses []callUse) bool {
 		changed := func(pos token.Pos, q borrowPlace) {
 			c.errorf(pos, "%s is changed here while another operand of the same call borrows from it; evaluate this into a variable first", q.root.Name())
 		}
-		for _, ix := range indices {
-			if pos, q, ok := c.mutationOf(ix, places); ok {
-				changed(pos, q)
-				return true
-			}
-		}
+		// An index that changes what it indexes is refused where the
+		// index expression is checked (checkHeldAcross).
+		_ = indices
 		for j, b := range uses {
 			if i == j {
 				continue
@@ -216,6 +229,37 @@ func (c *Checker) checkNestedConflicts(uses []callUse) bool {
 		}
 	}
 	return false
+}
+
+// checkHeldAcross refuses an expression in which an operand that is
+// read where it lies (a borrow, a slice, or a variable that the
+// operation only looks at) is followed by an operand that changes or
+// moves a place the first one reads from: xs[0] == take_all(&xs).
+// Operands are evaluated left to right (SPEC §2.9), so the first is
+// still needed, by the comparison or the concatenation, after the
+// second has run. An operand that changes a place before a later one
+// reads it is in order and is not refused. what names the operand that
+// is held: "the left operand", "the collection being indexed".
+func (c *Checker) checkHeldAcross(first *operand, what string, later ...ast.Expr) {
+	if first == nil || first.mode != value || first.typ == nil {
+		return
+	}
+	if types.IsTrivial(first.typ) && !isView(first.typ) {
+		return // copied where it was evaluated
+	}
+	places := c.placesOf(first)
+	if len(places) == 0 {
+		return
+	}
+	for _, e := range later {
+		if e == nil {
+			continue
+		}
+		if pos, q, ok := c.mutationOf(e, places); ok {
+			c.errorf(pos, "%s is changed here while %s, evaluated before it, still reads from it; evaluate one of the two into a variable first, or call .copy() on what is read", q.root.Name(), what)
+			return
+		}
+	}
 }
 
 // closureUse finds a closure inside e that captures v, and returns

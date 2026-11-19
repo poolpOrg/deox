@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -940,7 +941,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		r := s.Iter.(*ast.RangeExpr)
 		lo, hi := "0", ""
 		if r.Lo != nil {
-			lo = g.genExpr(r.Lo, false)
+			lo = g.pin(g.genExpr(r.Lo, false), r.Lo, r.Hi)
 		}
 		if r.Hi != nil {
 			hi = g.genExpr(r.Hi, false)
@@ -1511,7 +1512,7 @@ func (g *Gen) genPlace(e ast.Expr) string {
 				base = b
 			}
 		}
-		idx := g.genExpr(x.Index[0], false)
+		idx := g.indexValue(x.Index[0])
 		return g.elementAt(g.typeOf(x.X), base, idx)
 	case *ast.UnaryExpr:
 		if x.Op == token.MUL {
@@ -1520,6 +1521,17 @@ func (g *Gen) genPlace(e ast.Expr) string {
 	}
 	g.unsupported("this assignment target")
 	return "0"
+}
+
+// indexValue generates an index. One that runs code is computed where
+// it is written, so that the indices of xs[f()][g()] run in that order
+// and before anything written after them.
+func (g *Gen) indexValue(e ast.Expr) string {
+	v := g.genExpr(e, false)
+	if simpleExpr(e) {
+		return v
+	}
+	return g.pinNow(v, e)
 }
 
 // elementAt returns an lvalue for element idx of a collection with a
@@ -1548,6 +1560,121 @@ func (g *Gen) elementAt(t types.Type, base, idx string) string {
 
 // genExpr emits the statements an expression needs and returns a C
 // expression for its value. consume says the caller takes ownership.
+// ---------------------------------------------------------------------------
+// Evaluation order
+//
+// Operands are evaluated left to right, as written (SPEC §2.9). C leaves
+// the order of an operator's operands and of a call's arguments open,
+// and what genExpr returns for an operand is often a C expression that
+// is only computed where it ends up, after the statements that later
+// operands emit. So an operand followed by one that may run code or
+// trap is computed into a temporary first.
+
+// simpleExpr reports whether evaluating e runs no code and cannot trap:
+// a literal, a variable, or a field path under one.
+func simpleExpr(e ast.Expr) bool {
+	switch x := e.(type) {
+	case nil:
+		return true
+	case *ast.ParenExpr:
+		return simpleExpr(x.X)
+	case *ast.BasicLit, *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return simpleExpr(x.X)
+	case *ast.UnaryExpr:
+		return x.Op == token.AND && simpleExpr(x.X)
+	}
+	return false
+}
+
+// constExpr reports whether e is a literal, whose value is the same
+// whenever it is computed.
+func constExpr(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return constExpr(x.X)
+	case *ast.BasicLit:
+		return true
+	}
+	return false
+}
+
+// pin computes the operand e, whose C expression is v, into a
+// temporary now, when the order between it and an operand evaluated
+// after it can be told: one of the two runs code or may trap, and the
+// later one is not a constant. A value is pinned by its bits: a borrow
+// stays a borrow and an owned value keeps its one owner.
+func (g *Gen) pin(v string, e ast.Expr, after ...ast.Expr) string {
+	for _, a := range after {
+		if a != nil && !constExpr(a) && (!simpleExpr(e) || !simpleExpr(a)) {
+			return g.pinNow(v, e)
+		}
+	}
+	return v
+}
+
+// pinNow computes the operand e into a temporary unless it is a
+// constant, a function, or has no value.
+func (g *Gen) pinNow(v string, e ast.Expr) string {
+	if v == "" || e == nil || constExpr(e) || g.info.FuncRefs[e] != nil {
+		return v
+	}
+	if _, isLit := e.(*ast.FuncLit); isLit {
+		return v
+	}
+	if g.info.Types[e] == nil {
+		return v
+	}
+	t := g.typeOf(e)
+	if t == nil || isUnit(t) || isNever(t) {
+		return v
+	}
+	if _, isSig := t.(*types.Signature); isSig {
+		return v
+	}
+	name := g.tmp("o")
+	g.w("__auto_type %s = %s;", name, v)
+	return name
+}
+
+// writtenOrder returns the indices of exprs in the order the
+// expressions are written in the source: the arguments of a call are
+// stored by parameter, and named ones may be written in another order.
+func writtenOrder(exprs []ast.Expr) []int {
+	order := make([]int, 0, len(exprs))
+	for i, e := range exprs {
+		if e != nil {
+			order = append(order, i)
+		}
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		pa, pb := exprs[order[a]].Pos(), exprs[order[b]].Pos()
+		if pa.Line != pb.Line {
+			return pa.Line < pb.Line
+		}
+		return pa.Col < pb.Col
+	})
+	return order
+}
+
+// inOrder generates the operands exprs in the order they are written,
+// whatever order they are stored in, and pins each one whose order with
+// a later operand can be told. gen(i) generates operand i; a nil
+// expression is skipped.
+func (g *Gen) inOrder(exprs []ast.Expr, gen func(i int) string) []string {
+	order := writtenOrder(exprs)
+	vals := make([]string, len(exprs))
+	for k, i := range order {
+		var after []ast.Expr
+		for _, j := range order[k+1:] {
+			after = append(after, exprs[j])
+		}
+		vals[i] = g.pin(gen(i), exprs[i], after...)
+	}
+	return vals
+}
+
 func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 	g.coverExpr(e)
 	switch x := e.(type) {
@@ -2214,7 +2341,7 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	case token.LAND, token.LOR:
 		return g.genLogical(x)
 	}
-	a := g.genExprHint(x.X, t, false)
+	a := g.pin(g.genExprHint(x.X, t, false), x.X, x.Y)
 	b := g.genExprHint(x.Y, t, false)
 	ot := g.typeOf(x.X)
 	if ob, ok := ot.(*types.Basic); ok && ob.IsUntyped() {
@@ -2366,7 +2493,7 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 	if r, ok := x.Index[0].(*ast.RangeExpr); ok {
 		lo, hi := "0", ""
 		if r.Lo != nil {
-			lo = g.genExpr(r.Lo, false)
+			lo = g.pin(g.genExpr(r.Lo, false), r.Lo, r.Hi)
 		}
 		if r.Hi != nil {
 			hi = g.genExpr(r.Hi, false)
@@ -2397,7 +2524,7 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		g.unsupported("slicing " + xt.String())
 		return "0"
 	}
-	idx := g.genExpr(x.Index[0], false)
+	idx := g.indexValue(x.Index[0])
 	if b, ok := types.Underlying(xt).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
 		return fmt.Sprintf("aj_str_at(%s, %s)", bt, idx)
 	}
@@ -2407,11 +2534,20 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 	n := g.subst(g.info.StructLits[x]).(*types.Named)
 	st := n.Underlying().(*types.Struct)
+	// The fields are evaluated in the order they are written.
+	exprs := make([]ast.Expr, len(x.Fields))
+	for i, fi := range x.Fields {
+		exprs[i] = fi.Value
+	}
+	vals := g.inOrder(exprs, func(i int) string {
+		ft := g.structFieldType(n, x.Fields[i].Name)
+		return g.coerce(g.genExpr(x.Fields[i].Value, true), g.typeOf(x.Fields[i].Value), ft)
+	})
 	var parts []string
 	for _, f := range st.Fields {
-		for _, fi := range x.Fields {
+		for i, fi := range x.Fields {
 			if fi.Name == f.Name {
-				parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), g.coerce(g.genExpr(fi.Value, true), g.typeOf(fi.Value), f.Type)))
+				parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), vals[i]))
 			}
 		}
 	}
@@ -2431,13 +2567,13 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 	if g.info.Borrowed[x] {
 		// A match subject made of borrows: the bits of each element,
 		// which stays where it is and is dropped by its owner.
-		for i, el := range x.Elems {
-			parts = append(parts, fmt.Sprintf("._%d = %s", i, g.genExpr(el, false)))
+		for i, v := range g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], false) }) {
+			parts = append(parts, fmt.Sprintf("._%d = %s", i, v))
 		}
 		return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
 	}
-	for i, el := range x.Elems {
-		parts = append(parts, fmt.Sprintf("._%d = %s", i, g.genExpr(el, true)))
+	for i, v := range g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], true) }) {
+		parts = append(parts, fmt.Sprintf("._%d = %s", i, v))
 	}
 	return g.ownedTemp(t, fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", ")), consume)
 }
@@ -2451,10 +2587,7 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 		}
 		return g.ownedTemp(t, fmt.Sprintf("(%s){ 0 }", g.cType(t)), consume)
 	}
-	var parts []string
-	for _, el := range x.Elems {
-		parts = append(parts, g.genExpr(el, true))
-	}
+	parts := g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], true) })
 	return g.ownedTemp(t, fmt.Sprintf("(%s){ .a = { %s } }", g.cType(t), strings.Join(parts, ", ")), consume)
 }
 
@@ -2525,10 +2658,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	case checker.CallVariant:
 		en := g.subst(ci.Variant.Enum).(*types.Named)
 		fields := en.Underlying().(*types.Enum).Variants[ci.Variant.Variant.Index].Fields
-		var args []string
-		for i, a := range ci.Args {
-			args = append(args, g.coerce(g.genExpr(a, true), g.typeOf(a), fields[i].Type))
-		}
+		args := g.inOrder(ci.Args, func(i int) string {
+			return g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), fields[i].Type)
+		})
 		return g.variantValue(ci.Variant, args, consume)
 	case checker.CallBuiltin:
 		return g.genBuiltinCall(x, ci, consume)
@@ -2571,13 +2703,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		t := g.subst(ci.ConvType)
 		return g.ownedTemp(t, g.zeroValue(t), consume)
 	case checker.CallValue:
-		fv := g.genExpr(x.Fun, false)
+		fv := g.pin(g.genExpr(x.Fun, false), x.Fun, ci.Args...)
 		sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
 		if sig.Extern != "" {
-			cargs := []string{fv}
-			for i, p := range sig.Params {
-				cargs = append(cargs, g.genExpr(ci.Args[i], p.Mode == ast.Own))
-			}
+			cargs := append([]string{fv}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
+				return g.genExpr(ci.Args[i], sig.Params[i].Mode == ast.Own)
+			})...)
 			call := fmt.Sprintf("%s_call(%s)", g.ensureType(sig), strings.Join(cargs, ", "))
 			if sig.Variadic {
 				call = g.genVariadicCall(sig, cargs, ci.Extra)
@@ -2588,10 +2719,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 			return call
 		}
-		args := []string{fv + ".env"}
-		for i, p := range sig.Params {
-			args = append(args, g.coerce(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type))
-		}
+		args := append([]string{fv + ".env"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
+			p := sig.Params[i]
+			return g.coerce(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type)
+		})...)
 		call := fmt.Sprintf("%s.fn(%s)", fv, strings.Join(args, ", "))
 		if sig.Result == nil || isNever(sig.Result) {
 			g.w("%s;", call)
@@ -2666,9 +2797,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 				recv = "&" + g.genPlace(ci.Recv)
 			}
 		case recvParam.Mode == ast.Own:
-			recv = g.genExpr(ci.Recv, true)
+			recv = g.pin(g.genExpr(ci.Recv, true), ci.Recv, ci.Args...)
 		default:
-			recv = g.genExpr(ci.Recv, false)
+			recv = g.pin(g.genExpr(ci.Recv, false), ci.Recv, ci.Args...)
 			if ci.Derefs > 0 {
 				recv += "->val"
 			}
@@ -2677,7 +2808,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	} else {
 		inst = g.instance(ci.Fn, ci.Binds)
 	}
-	for i, p := range inst.sig.Params {
+	args = append(args, g.inOrder(ci.Args[:len(inst.sig.Params)], func(i int) string {
+		p := inst.sig.Params[i]
 		var a, ct string
 		switch p.Mode {
 		case ast.Inout:
@@ -2694,8 +2826,8 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			g.w("%s %s = %s;", ct, t, a)
 			a = t
 		}
-		args = append(args, a)
-	}
+		return a
+	})...)
 	if xlField != nil {
 		xlHandle = g.tmp("hx")
 		rp := g.tmp("rp")
@@ -2742,11 +2874,15 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {
 	sel := x.Fun.(*ast.SelectorExpr)
 	recv := g.genExpr(ci.Recv, false)
-	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
-	args := []string{recv + ".box"}
-	for i, p := range sig.Params {
-		args = append(args, g.genExpr(ci.Args[i], p.Mode == ast.Own))
+	if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {
+		// The receiver is used twice below, and comes before the
+		// arguments.
+		recv = g.pinNow(recv, ci.Recv)
 	}
+	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
+	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
+		return g.genExpr(ci.Args[i], sig.Params[i].Mode == ast.Own)
+	})...)
 	call := fmt.Sprintf("%s.vt->%s(%s)", recv, fieldC(sel.Sel), strings.Join(args, ", "))
 	if sig.Result == nil {
 		g.w("%s;", call)

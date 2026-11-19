@@ -876,9 +876,11 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		args = append(args, "ptr "+out)
 	}
 	args = append(args, "ptr "+l.exprBase(ci.Recv))
-	for i, p := range sig.Params {
-		args = append(args, l.bridgeArg(p, ci.Args[i]))
+	vals := make([]string, len(sig.Params))
+	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
 	}
+	args = append(args, vals...)
 	switch {
 	case hasAgg:
 		l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
@@ -1482,9 +1484,11 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		args = append(args, "ptr "+out)
 	}
 	args = append(args, "ptr "+fv.v)
-	for i, p := range sig.Params {
-		args = append(args, l.bridgeArg(p, ci.Args[i]))
+	vals := make([]string, len(sig.Params))
+	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
 	}
+	args = append(args, vals...)
 	switch {
 	case hasAgg:
 		l.emit("call void @%s(%s)", name, strings.Join(args, ", "))

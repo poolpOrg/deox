@@ -74,8 +74,9 @@ func TestStaticData(t *testing.T) {
 		at += i
 	}
 	// One aggregate temporary per element is what made gcc slow: the
-	// only ones left belong to the values that are computed.
-	if n := strings.Count(body, "\n"); n > 20 {
+	// only ones left belong to the values that are computed, and to
+	// their operands where the order of evaluation has to be pinned.
+	if n := strings.Count(body, "\n"); n > 24 {
 		t.Errorf("the initialiser has %d lines:\n%s", n, body)
 	}
 

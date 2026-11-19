@@ -235,7 +235,10 @@ overlaps `x`, and the
 rule reaches into the operands: a closure passed to a call that holds
 `x` by inout may not use `x`, and an operand that changes `x` may not
 sit beside one that borrows from inside it, as in
-`xs[0].push(grow(&xs))`. An assignment evaluates its right side before
+`xs[0].push(grow(&xs))`. Operands are evaluated left to right in both
+backends, and outside a call an operand that is read where it lies may
+not be followed by one that changes what it reads, as in
+`xs[0] == take_all(&xs)`. An assignment evaluates its right side before
 it locates its target, so `xs[i] = f(&xs)` is defined. The
 dynamic exclusivity flag is in: a sixteen-bit field of the box header
 counts the borrows live through `ref mut` handles (a `let` of a field, a
@@ -460,6 +463,43 @@ holds by inout or takes by own, it may not change one that another
 operand borrows, and its body may not mutate a variable while a borrow
 of it lives outside the closure. A slice argument is a use of what it
 views, written `xs[a..b]` or made from a list or an array.
+
+**Evaluation order.** Operands are evaluated left to right, as written:
+the operands of an operator; the receiver of a call and then its
+arguments, named ones in the order they are written and not in the order
+of the parameters; the elements of a tuple or an array literal and the
+fields of a struct literal, in the order written; the parts of an
+interpolated string, each formatted before the next is evaluated; the
+collection of an index before the index, and the lower bound of a range
+or a slice before the upper. `&&`, `||` and `or` evaluate their right
+side only when the left does not settle the result. The one exception is
+assignment: `target = value` and `target += value` evaluate `value`
+first and then locate `target`, so `xs[i] = f(&xs)` stores into the list
+as `f` left it. Both backends implement this order; the C backend
+computes an operand into a temporary wherever C would leave the order
+open.
+
+An operand that is copied where it is evaluated, a number or any other
+trivially copyable value, is finished there: `n + bump(&n)` reads `n`
+and then calls. An operand that is read where it lies is still needed
+after the operands that follow it: the left side of `==`, `<` or `+` on
+strings and other values that are not copied, the collection of an
+index, an element of a tuple of borrows written as a match subject. Such
+an operand may not be followed, in the same expression, by one that
+changes or moves a place it reads from, or that hands a callee the
+`ref mut` handle it was read through:
+
+```
+xs[0] == take_all(&xs)       // refused: == reads xs[0] after take_all has run
+xs[grow(&xs)]                // refused: the list is located, then changed
+take_all(&xs) == xs[0]       // allowed: the change comes first
+f"{xs[0]} {take_all(&xs)}"   // allowed: xs[0] is formatted before the call
+xs[0].len() == grow(&xs)     // allowed: a length is a copy
+```
+
+The message says what to do: evaluate one of the two into a variable
+first, or copy what is read. The operands of one call follow the
+stricter rule above, whatever their order.
 
 Moves stay per variable: a field cannot be moved out of its struct, and
 a moved variable is gone whole. The value of an `if`, of a `match` arm or
