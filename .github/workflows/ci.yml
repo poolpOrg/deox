@@ -275,6 +275,14 @@ jobs:
           go version
           brew --prefix openssl@3
           ls "$(brew --prefix openssl@3)/lib"
+          # The tests start `openssl s_server` and hold it to closing a
+          # connection as TLS says. macOS has LibreSSL under that name,
+          # which need not; they are run against the OpenSSL the programs
+          # are linked with, whichever came first on the PATH before.
+          command -v openssl
+          openssl version
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          "$(brew --prefix openssl@3)/bin/openssl" version
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
           cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -L"$(brew --prefix openssl@3)/lib" -lssl -lcrypto
       - name: Build the driver
@@ -341,6 +349,9 @@ jobs:
             # What links a C library needs a Windows build of it, which
             # this machine has none of.
             if grep -Eq '^link "' "$src"; then echo "skipping $name: it links a C library"; continue; fi
+            # mk runs its recipes with sh, and what runs these has only
+            # Windows' own directories on its PATH.
+            if [ "$name" = mk ]; then echo "skipping mk: its recipes need sh"; continue; fi
             ./aljuna build -target windows/amd64 -o "cross/$name.exe" "$src" || { echo "building $name for windows/amd64 failed"; status=1; }
           done
           file cross/*.exe

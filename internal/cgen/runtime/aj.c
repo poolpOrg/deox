@@ -4713,14 +4713,8 @@ int aj_rt_pty_spawn(aj_string slave, aj_string cmd, aj_list_raw *args, aj_string
 	(void)slave; (void)cmd; (void)args; (void)dir; (void)env; (void)rows; (void)cols; (void)pid;
 	return ENOSYS;
 }
-int aj_rt_term_get_size(int fd, int *rows, int *cols) { (void)fd; (void)rows; (void)cols; return ENOSYS; }
-int aj_rt_term_set_size(int fd, int rows, int cols) { (void)fd; (void)rows; (void)cols; return ENOSYS; }
-int aj_rt_term_isatty(int fd) { (void)fd; return 0; }
-int aj_rt_term_get(int fd, aj_string *saved) { (void)fd; (void)saved; return ENOSYS; }
-int aj_rt_term_set(int fd, aj_string saved) { (void)fd; (void)saved; return ENOSYS; }
-int aj_rt_term_raw(int fd) { (void)fd; return ENOSYS; }
-int aj_rt_term_echo(int fd, int on) { (void)fd; (void)on; return ENOSYS; }
-int aj_rt_term_winch(void) { return 0; }
+/* The aj_rt_term_ functions are the console's, with the rest of the
+ * Windows half (aj_os_windows.c). */
 
 #else
 
@@ -4740,6 +4734,14 @@ int aj_rt_pty_open(int *master_fd) {
 	}
 	aj_cloexec(fd);
 	aj_set_nonblock(fd);
+#if defined(__APPLE__)
+	/* On macOS the terminal behind a master is made when its slave is
+	 * first opened: until then the master is asked for a size, or told
+	 * one, in vain (ENOTTY). It is opened once here and let go. */
+	const char *slave = ptsname(fd);
+	int s = slave == NULL ? -1 : open(slave, O_RDWR | O_NOCTTY | O_CLOEXEC);
+	if (s >= 0) close(s);
+#endif
 	*master_fd = fd;
 	return 0;
 }

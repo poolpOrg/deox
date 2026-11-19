@@ -3,6 +3,8 @@
 // that reads a password and one that panics in raw mode run from
 // internal/cgen, each on a terminal of its own.
 
+@build(os != "windows")
+
 import "io"
 import "os"
 import "process"
@@ -37,6 +39,17 @@ import "time"
     return Ok(())
 }
 
+// Where two readings of a terminal's settings differ, for the message
+// of a test that fails on a system this was not written on.
+fn differ(a: string, b: string) -> string {
+    if a.len() != b.len() { return f"{a.len()} bytes and {b.len()}" }
+    var out = strbuf()
+    for i in 0..a.len() {
+        if a[i] != b[i] { out.push(f" byte {i}: {a[i]:02x} became {b[i]:02x};") }
+    }
+    return out.into_string()
+}
+
 @test fn raw_mode_is_given_back() -> Result[(), io.Error] {
     let m = pty.open()?
     let name = m.slave_name()
@@ -47,7 +60,8 @@ import "time"
         assert(rt_get_attrs(fd(tty))? != before, "raw mode changes the settings")
         assert(raw.active, "while the guard lives")
     }
-    assert(rt_get_attrs(fd(tty))? == before, "the end of the scope restores them")
+    let restored = rt_get_attrs(fd(tty))?
+    assert(restored == before, f"the end of the scope restores them: {differ(before, restored)}")
     let again = make_raw(os.open(name)?)?
     again.restore()?
     assert(rt_get_attrs(fd(tty))? == before, "and so does restore")

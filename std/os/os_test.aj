@@ -196,7 +196,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
     let f = open_with(path, o)?
     f.write("hello world")?
     assert(f.seek(0, io.Whence.Start)? == 0 && f.read(5)? == "hello", "read and write through one File")
-    assert(stat(path)?.mode & 0o137 == 0, "the mode asked for, less the umask")
+    assert(stat(path)?.mode & (0o777 ^ mode_kept(0o640, false)) == 0, "the mode asked for, less the umask")
     f.close()
     // create_new must make the file: one that is there is an error.
     var n = open_options()
@@ -314,7 +314,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
     let (g, other) = create_temp(root, "up-*.part")?
     assert(path != other && strings.starts_with(path, root + "/up-") && strings.ends_with(path, ".part") && path.len() == root.len() + 4 + 16 + 5, path)
     f.write("data")?
-    assert(f.read_at(4, 0)? == "data" && stat(path)?.mode == 0o600, "open for both, and private")
+    assert(f.read_at(4, 0)? == "data" && stat(path)?.mode == mode_kept(0o600, false), "open for both, and private")
     f.close()
     g.close()
     let (h, plain) = create_temp(root, "plain")?
@@ -322,7 +322,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
     assert(strings.starts_with(plain, root + "/plain") && plain.len() == root.len() + 6 + 16, "no star: the digits go at the end")
     let d = mkdir_temp(root, "work-*")?
     let e = mkdir_temp(root, "work-*")?
-    assert(d != e && is_dir(d) && stat(d)?.mode == 0o700 && strings.starts_with(d, root + "/work-"), "a directory of one's own")
+    assert(d != e && is_dir(d) && stat(d)?.mode == mode_kept(0o700, true) && strings.starts_with(d, root + "/work-"), "a directory of one's own")
     assert(code_of(create_temp(root + "/missing", "x")) == -2 && code_of(mkdir_temp(root + "/missing", "x")) == -2, "a parent that is not there")
     let (t, in_tmp) = create_temp("", "aljuna-*")?
     t.close()
@@ -351,9 +351,9 @@ fn whole(s: string) -> bool {
     chmod(path, 0o600)?
     write_file_atomic(path, "second")?
     let replaced = stat(path)?
-    assert(read_file(path)? == "second" && replaced.mode == 0o600 && replaced.inode != made.inode, "replaced by a new file with the old mode")
+    assert(read_file(path)? == "second" && replaced.mode == mode_kept(0o600, false) && replaced.inode != made.inode, "replaced by a new file with the old mode")
     write_file_atomic_mode(path, "third", 0o640)?
-    assert(read_file(path)? == "third" && stat(path)?.mode == 0o640, "a mode that is given")
+    assert(read_file(path)? == "third" && stat(path)?.mode == mode_kept(0o640, false), "a mode that is given")
     write_file_atomic(path, "")?
     assert(read_file(path)? == "" && list_dir(root)?.len() == 1, "an empty file is a whole file")
     // A reader that had the old file open keeps the old file.

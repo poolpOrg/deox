@@ -26,3 +26,15 @@ fn last_separator(path: string) -> Option[size] {
     }
     return None
 }
+
+/// The permission bits the system keeps of a mode, and stat reports
+/// back, for a file or a directory. Windows keeps one thing, whether a
+/// file may be written: a file reads as 0o666, or 0o444 when the mode
+/// had no write bit for its owner, and a directory always as 0o777.
+/// What restores or compares modes across systems asks this instead of
+/// assuming.
+pub fn mode_kept(mode: int, is_dir: bool) -> int {
+    if is_dir { return 0o777 }
+    if mode & 0o200 == 0 { return 0o444 }
+    return 0o666
+}

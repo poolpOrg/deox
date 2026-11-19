@@ -2,6 +2,8 @@
 // what comes back, the end of the output when they exit, a resize they
 // are told of, and that nothing is left open behind them.
 
+@build(os != "windows")
+
 import "io"
 import "os"
 import "process"

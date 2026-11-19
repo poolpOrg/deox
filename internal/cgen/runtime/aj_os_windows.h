@@ -124,7 +124,7 @@ static int aj_w_dladdr(const void *addr, aj_w_dl_info *info);
 #define UTIME_OMIT ((1L << 30) - 2L)
 
 /* What Windows has of a file's record. There are no owners: the ids
- * are 0. The inode is the file's index on its volume and the device
+ * are -1, which is no id, and not 0, which is root's. The inode is the file's index on its volume and the device
  * the volume's serial number, which together name a file as the two
  * do on POSIX; both are 0 for a file described by its directory entry
  * alone. st_ctim is when the file was created, which is what Windows
@@ -132,7 +132,8 @@ static int aj_w_dladdr(const void *addr, aj_w_dl_info *info);
 typedef struct aj_w_stat {
 	int64_t st_size;
 	unsigned st_mode;
-	unsigned st_nlink, st_uid, st_gid;
+	unsigned st_nlink;
+	int st_uid, st_gid;
 	uint64_t st_ino, st_dev;
 	int64_t st_blocks;
 	int st_blksize;

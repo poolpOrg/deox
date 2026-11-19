@@ -328,8 +328,8 @@ pub fn is_link(path: string) -> bool {
 /// Gives a path to a user and a group, by id; -1 leaves one as it is.
 /// A symbolic link is followed. Only a privileged process may give a
 /// file away: anyone else gets Permission, as a value. Windows has no
-/// numeric owners: there chown and lchown fail, "not supported", and
-/// the uid and gid of a FileInfo are 0.
+/// numeric owners: the uid and gid of a FileInfo are -1 there, leaving
+/// a file as it is (-1) succeeds, and any id is Permission.
 @builtin pub fn chown(path: string, uid: int, gid: int) -> Result[(), io.Error]
 /// chown of the path itself: a symbolic link is changed and not
 /// followed.

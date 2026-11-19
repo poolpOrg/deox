@@ -72,12 +72,26 @@ separators, follows Go's `path/filepath`, and works on any system.
 `os.temp_dir()` is `%TEMP%`.
 
 **Files.** Files are opened so that another handle may rename or
-delete them meanwhile, as on POSIX. Nothing translates line ends:
-bytes are bytes. `os.chmod` sets or clears the one permission
-Windows keeps per file, read-only (the owner's write bit), and
-ignores the rest of the mode and directories; `os.stat` reports
-0666 or 0444 for files and 0777 for directories. `os.remove`
-deletes a read-only file.
+delete them meanwhile, as on POSIX, and `os.rename` replaces a file
+that is open elsewhere (Windows 10 1607 and later). Nothing translates
+line ends: bytes are bytes; a source file with CRLF line ends compiles,
+and `aljuna fmt` writes LF. `os.remove` deletes a read-only file.
+
+**Modes and owners.** Windows keeps one permission per file, whether
+it may be written. `os.chmod` sets or clears it (the owner's write
+bit) and ignores the rest of the mode, and directories; `os.stat`
+reports 0666 or 0444 for files and 0777 for directories, whatever
+mode they were made with. `os.mode_kept(mode, is_dir)` says what the
+system will report for a mode, on every system: compare with that.
+Files have no numeric owners: `uid` and `gid` read as -1, `os.chown`
+with -1 (leave as it is) succeeds, and with any id it is refused as
+it is to an ordinary user elsewhere. `os.mkfifo` is not supported.
+The inode is the file's index on its volume and the device the
+volume's serial number.
+
+**Locks.** `File.lock` and its kin are whole-file locks, as flock's
+are, but not advice: while one is held exclusively no other handle
+reads or writes the file.
 
 **Symbolic links.** Making one needs the right to: an administrator,
 or Developer Mode (Settings, System, For developers). Without it
@@ -102,11 +116,23 @@ run `cmd.exe` with `/c` to say that is what is meant.
 **Signals.** Windows has none. `os.notify(Interrupt)` receives
 Ctrl-C and Ctrl-Break; `Terminate` receives the console being closed,
 a log-off and a shutdown, after which Windows ends the process within
-seconds. `Hangup`, `User1` and `User2` never arrive. `os.kill` ends
-the process, whatever the signal: its exit status is 128 plus the
-signal's number.
+seconds. `Hangup`, `User1` and `User2` never arrive. `os.kill` of
+another process ends it, whatever the signal: its exit status is 128
+plus the signal's number. `os.kill(os.pid(), sig)` hands the signal
+to the program's own `os.notify` channels, and ends the program when
+it has none for it.
 
-**Sockets.** A listener does not set `SO_REUSEADDR`, which on Windows
+**Terminals.** A terminal is a console. `term.is_terminal`, `size`,
+`make_raw`, `read_password` and the colours work on one; consoles
+obey escape sequences (the runtime turns that on). There is no
+signal for a window that changed size, `term.set_size` is not
+supported, and `pty` is not either: opening a pseudo-terminal fails.
+
+**Sockets.** A write is handed to Windows 64 KiB at a time, so that
+a peer that reads nothing makes the writer wait, as it does elsewhere,
+instead of the kernel taking everything. A connection the peer reset
+reads as reset whether Windows calls it reset or aborted. A listener
+does not set `SO_REUSEADDR`, which on Windows
 would let another program bind the same port; an address just closed
 can be bound again there without it. A listener on `[::]` takes IPv6
 connections only, Windows' default.

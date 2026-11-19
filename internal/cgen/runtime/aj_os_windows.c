@@ -221,6 +221,15 @@ static const char *aj_w_strerror(int code) {
 
 const char *aj_rt_strerror(int code) { return aj_w_strerror(code); }
 
+/* The errno of a failed read or write on a connection. Windows says
+ * "connection aborted" where the connection was reset and this side's
+ * own stack was the one to notice (data was still unsent, or unread,
+ * when the peer went away); POSIX keeps that word for accept and
+ * calls this a reset, and so do the programs that tell the two apart. */
+static int aj_w_stream_err(int e) {
+	return e == WSAECONNABORTED ? ECONNRESET : aj_w_sockerr(e);
+}
+
 /* ------------------------------------------------------------------ */
 /* Text and paths                                                      */
 
@@ -308,6 +317,7 @@ typedef struct aj_w_fd {
 	HANDLE h; /* a file, a pipe or a console */
 	SOCKET s;
 	bool nonblock;
+	int lock; /* the flock this descriptor holds: 0, LOCK_SH or LOCK_EX */
 	/* A console is written whole characters: the bytes of one that a
 	 * write ended in the middle of wait here for the rest. */
 	unsigned char tail[4];
@@ -481,7 +491,7 @@ static ssize_t aj_w_read(int fd, void *p, size_t n) {
 	if (e.kind == AJ_W_SOCKET) {
 		int r = recv(e.s, p, (int)n, 0);
 		if (r == SOCKET_ERROR) {
-			errno = aj_w_sockerr(WSAGetLastError());
+			errno = aj_w_stream_err(WSAGetLastError());
 			return -1;
 		}
 		return r;
@@ -560,9 +570,16 @@ static ssize_t aj_w_write(int fd, const void *p, size_t n) {
 	if (!aj_w_fd_get(fd, &e)) return -1;
 	if (n > 0x40000000) n = 0x40000000;
 	if (e.kind == AJ_W_SOCKET) {
+		/* Winsock takes a send of any size whole while its buffer is not
+		 * yet full, however small the buffer: one call could put all of
+		 * a program's memory in the kernel, and a peer that reads
+		 * nothing would never make the writer wait. Offered a buffer's
+		 * worth at a time, the socket says it would block once that
+		 * much is waiting, as a POSIX socket does. */
+		if (n > 65536) n = 65536;
 		int r = send(e.s, p, (int)n, 0);
 		if (r == SOCKET_ERROR) {
-			errno = aj_w_sockerr(WSAGetLastError());
+			errno = aj_w_stream_err(WSAGetLastError());
 			return -1;
 		}
 		return r;
@@ -750,25 +767,43 @@ static int aj_w_fsync(int fd) {
 /* A lock on the whole file. Unlike flock's it is not advice: while it
  * is held exclusively no other handle can read or write the file at
  * all. Without LOCK_NB the call waits on its thread. */
+static BOOL aj_w_lock_range(HANDLE h, int kind, bool wait) {
+	OVERLAPPED ov;
+	memset(&ov, 0, sizeof ov);
+	if (kind == 0) return UnlockFileEx(h, 0, MAXDWORD, MAXDWORD, &ov) || GetLastError() == ERROR_NOT_LOCKED;
+	DWORD flags = (kind == LOCK_EX ? LOCKFILE_EXCLUSIVE_LOCK : 0) | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
+	return LockFileEx(h, flags, 0, MAXDWORD, MAXDWORD, &ov);
+}
+
+/* A descriptor holds one lock, and asking for the other kind trades
+ * it, as flock does: the lock held is let go and the new one taken,
+ * which is not one step there either. When the new one cannot be had
+ * the old one is asked for again. Windows itself would count a second
+ * lock on top of the first and refuse an exclusive one over a
+ * descriptor's own shared one. */
 static int aj_w_flock(int fd, int op) {
 	HANDLE h = aj_w_disk(fd);
 	if (h == NULL) return -1;
-	OVERLAPPED ov;
-	memset(&ov, 0, sizeof ov);
-	BOOL ok;
-	if (op & LOCK_UN) {
-		ok = UnlockFileEx(h, 0, MAXDWORD, MAXDWORD, &ov);
-		/* Not locked: flock says nothing of it either. */
-		if (!ok && GetLastError() == ERROR_NOT_LOCKED) ok = TRUE;
-	} else if (op & (LOCK_SH | LOCK_EX)) {
-		DWORD flags = ((op & LOCK_EX) ? LOCKFILE_EXCLUSIVE_LOCK : 0) | ((op & LOCK_NB) ? LOCKFILE_FAIL_IMMEDIATELY : 0);
-		ok = LockFileEx(h, flags, 0, MAXDWORD, MAXDWORD, &ov);
-	} else {
+	int want = (op & LOCK_UN) ? 0 : (op & LOCK_EX) ? LOCK_EX : (op & LOCK_SH) ? LOCK_SH : -1;
+	if (want < 0) {
 		errno = EINVAL;
 		return -1;
 	}
-	if (!ok) {
-		DWORD err = GetLastError();
+	pthread_mutex_lock(&aj_w_fds.mu);
+	int held = fd < aj_w_fds.n ? aj_w_fds.v[fd].lock : 0;
+	pthread_mutex_unlock(&aj_w_fds.mu);
+	if (want == held) return 0;
+	if (held != 0) aj_w_lock_range(h, 0, false);
+	int now = want;
+	DWORD err = 0;
+	if (want != 0 && !aj_w_lock_range(h, want, (op & LOCK_NB) == 0)) {
+		err = GetLastError();
+		now = held != 0 && aj_w_lock_range(h, held, false) ? held : 0;
+	}
+	pthread_mutex_lock(&aj_w_fds.mu);
+	if (fd < aj_w_fds.n && aj_w_fds.v[fd].kind == AJ_W_FILE) aj_w_fds.v[fd].lock = now;
+	pthread_mutex_unlock(&aj_w_fds.mu);
+	if (now != want) {
 		errno = err == ERROR_LOCK_VIOLATION || err == ERROR_IO_PENDING ? EWOULDBLOCK : aj_w_errno(err);
 		return -1;
 	}
@@ -823,20 +858,29 @@ static int aj_w_mkstemp(char *name) {
 	return -1;
 }
 
+/* Every file reads as owned by user -1 and group -1, there being no
+ * numeric owners, and -1 is also how chown is told to leave an id as
+ * it is: restoring a file to the owner it reads as having changes
+ * nothing and succeeds. Giving it to anybody is what nobody may do
+ * here: EPERM, as for a user who is not root on POSIX. */
 static int aj_w_chown(const char *path, unsigned uid, unsigned gid) {
-	AJ_UNUSED(path);
-	AJ_UNUSED(uid);
-	AJ_UNUSED(gid);
-	errno = ENOSYS;
-	return -1;
+	aj_w_stat_t st;
+	if (aj_w_lstat(path, &st) != 0) return -1;
+	if (uid != (unsigned)-1 || gid != (unsigned)-1) {
+		errno = EPERM;
+		return -1;
+	}
+	return 0;
 }
 
 static int aj_w_fchown(int fd, unsigned uid, unsigned gid) {
-	AJ_UNUSED(fd);
-	AJ_UNUSED(uid);
-	AJ_UNUSED(gid);
-	errno = ENOSYS;
-	return -1;
+	aj_w_fd e;
+	if (!aj_w_fd_get(fd, &e)) return -1;
+	if (uid != (unsigned)-1 || gid != (unsigned)-1) {
+		errno = EPERM;
+		return -1;
+	}
+	return 0;
 }
 
 static int aj_w_mkfifo(const char *path, int mode) {
@@ -857,6 +901,7 @@ static struct timespec aj_w_filetime_ts(FILETIME ft) {
 static void aj_w_stat_fill(aj_w_stat_t *st, DWORD attrs, DWORD tag, uint64_t size, FILETIME mtime, FILETIME atime, FILETIME ctime) {
 	memset(st, 0, sizeof *st);
 	st->st_nlink = 1;
+	st->st_uid = st->st_gid = -1;
 	st->st_blksize = 4096;
 	bool ro = (attrs & FILE_ATTRIBUTE_READONLY) != 0;
 	if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) && (tag == AJ_W_TAG_SYMLINK || tag == AJ_W_TAG_MOUNT_POINT)) {
@@ -931,6 +976,8 @@ static int aj_w_fstat(int fd, aj_w_stat_t *st) {
 	aj_w_fd e;
 	if (!aj_w_fd_get(fd, &e)) return -1;
 	memset(st, 0, sizeof *st);
+	st->st_uid = st->st_gid = -1;
+	st->st_nlink = 1;
 	switch (e.kind) {
 	case AJ_W_SOCKET: st->st_mode = S_IFSOCK | 0666; return 0;
 	case AJ_W_PIPE: st->st_mode = S_IFIFO | 0666; return 0;
@@ -1125,6 +1172,43 @@ static int aj_w_unlink(const char *path) {
 	return 0;
 }
 
+/* A rename as POSIX does it: the new name is taken over even while
+ * another handle holds the file that had it open, which goes on
+ * reading what it opened. Windows 10 (1607) and later do this when
+ * asked through the file's handle; MoveFileExW, which is what there is
+ * elsewhere and on file systems that will not, refuses to replace an
+ * open file. False when it could not be done this way. */
+static BOOL aj_w_rename_posix(const wchar_t *from, const wchar_t *to) {
+	/* FILE_RENAME_INFO as FileRenameInfoEx (22) reads it: flags where
+	 * the older form has a boolean. */
+	typedef struct {
+		DWORD flags;
+		HANDLE root;
+		DWORD name_bytes;
+		WCHAR name[1];
+	} rename_info;
+	DWORD need = GetFullPathNameW(to, 0, NULL, NULL);
+	if (need == 0 || need > 32767) return FALSE;
+	size_t size = sizeof(rename_info) + (size_t)need * sizeof(WCHAR);
+	rename_info *info = calloc(1, size);
+	if (info == NULL) return FALSE;
+	DWORD got = GetFullPathNameW(to, need, info->name, NULL);
+	BOOL ok = got > 0 && got < need;
+	if (ok) {
+		HANDLE h = CreateFileW(from, DELETE | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+			FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+		ok = h != INVALID_HANDLE_VALUE;
+		if (ok) {
+			info->flags = 0x1 | 0x2; /* FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS */
+			info->name_bytes = got * sizeof(WCHAR);
+			ok = SetFileInformationByHandle(h, (FILE_INFO_BY_HANDLE_CLASS)22, info, (DWORD)size);
+			CloseHandle(h);
+		}
+	}
+	free(info);
+	return ok;
+}
+
 static int aj_w_rename(const char *from, const char *to) {
 	wchar_t *a = aj_w_path(from);
 	if (a == NULL) return -1;
@@ -1133,7 +1217,7 @@ static int aj_w_rename(const char *from, const char *to) {
 		free(a);
 		return -1;
 	}
-	BOOL ok = MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING);
+	BOOL ok = aj_w_rename_posix(a, b) || MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING);
 	DWORD err = GetLastError();
 	free(a);
 	free(b);
@@ -1348,6 +1432,114 @@ static char *aj_w_getenv(const char *name) {
 	last = out;
 	return out;
 }
+
+/* ------------------------------------------------------------------ */
+/* The console as a terminal (std/term)                                */
+
+/* A console has two handles where a terminal has one descriptor: its
+ * input, which has the modes of a keyboard (lines, echo), and its
+ * screen, which has a size and decides whether escape sequences are
+ * obeyed. Each call works on what the descriptor it is given is, and
+ * finds the screen for itself where a size is asked of the input.
+ * There are no pseudo-terminals here (the pty functions of aj.c answer
+ * ENOSYS) and no signal for a window that changed size. */
+static bool aj_w_console(int fd, HANDLE *h, DWORD *mode) {
+	aj_w_fd e;
+	if (!aj_w_fd_get(fd, &e)) return false;
+	if (e.kind != AJ_W_CONSOLE || !GetConsoleMode(e.h, mode)) {
+		errno = ENOTTY;
+		return false;
+	}
+	*h = e.h;
+	return true;
+}
+
+int aj_rt_term_isatty(int fd) {
+	HANDLE h;
+	DWORD mode;
+	return aj_w_console(fd, &h, &mode) ? 1 : 0;
+}
+
+int aj_rt_term_get_size(int fd, int *rows, int *cols) {
+	HANDLE h;
+	DWORD mode;
+	if (!aj_w_console(fd, &h, &mode)) return errno;
+	CONSOLE_SCREEN_BUFFER_INFO info;
+	BOOL ok = GetConsoleScreenBufferInfo(h, &info);
+	if (!ok) {
+		/* The input side: the screen is asked by its own name. */
+		HANDLE out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+		if (out == INVALID_HANDLE_VALUE) return aj_w_errno(GetLastError());
+		ok = GetConsoleScreenBufferInfo(out, &info);
+		DWORD err = GetLastError();
+		CloseHandle(out);
+		if (!ok) return aj_w_errno(err);
+	}
+	/* The window, which is what is seen; the buffer behind it scrolls. */
+	*rows = info.srWindow.Bottom - info.srWindow.Top + 1;
+	*cols = info.srWindow.Right - info.srWindow.Left + 1;
+	return 0;
+}
+
+/* The size of a console window is its user's to set. */
+int aj_rt_term_set_size(int fd, int rows, int cols) {
+	AJ_UNUSED(rows);
+	AJ_UNUSED(cols);
+	HANDLE h;
+	DWORD mode;
+	if (!aj_w_console(fd, &h, &mode)) return errno;
+	return ENOSYS;
+}
+
+/* What is saved of a console is the mode word of the handle. */
+int aj_rt_term_get(int fd, aj_string *saved) {
+	HANDLE h;
+	DWORD mode;
+	if (!aj_w_console(fd, &h, &mode)) return errno;
+	*saved = aj_str_from((const char *)&mode, sizeof mode);
+	return 0;
+}
+
+int aj_rt_term_set(int fd, aj_string saved) {
+	HANDLE h;
+	DWORD mode;
+	if (!aj_w_console(fd, &h, &mode)) return errno;
+	if (saved.len != sizeof mode) return EINVAL;
+	memcpy(&mode, aj_str_data(saved), sizeof mode);
+	return SetConsoleMode(h, mode) ? 0 : aj_w_errno(GetLastError());
+}
+
+/* Raw: keys as they are typed, no line editing, no echo, Ctrl-C a
+ * byte like any other, and the keys that are not characters (arrows,
+ * function keys) as the escape sequences a terminal sends. On the
+ * screen's handle it is the other half: sequences written are obeyed
+ * and a line feed is only that. */
+int aj_rt_term_raw(int fd) {
+	HANDLE h;
+	DWORD mode;
+	if (!aj_w_console(fd, &h, &mode)) return errno;
+	CONSOLE_SCREEN_BUFFER_INFO info;
+	if (GetConsoleScreenBufferInfo(h, &info)) {
+		mode |= ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN;
+	} else {
+		mode &= ~(DWORD)(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT);
+		mode |= ENABLE_VIRTUAL_TERMINAL_INPUT;
+	}
+	return SetConsoleMode(h, mode) ? 0 : aj_w_errno(GetLastError());
+}
+
+int aj_rt_term_echo(int fd, int on) {
+	HANDLE h;
+	DWORD mode;
+	if (!aj_w_console(fd, &h, &mode)) return errno;
+	/* Echo is the line editor's: Windows refuses it without lines. */
+	if (on) mode |= ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT;
+	else mode &= ~(DWORD)ENABLE_ECHO_INPUT;
+	return SetConsoleMode(h, mode) ? 0 : aj_w_errno(GetLastError());
+}
+
+/* The signal a changed window sends, or 0 for none: none. */
+int aj_rt_term_winch(void) { return 0; }
 
 /* ------------------------------------------------------------------ */
 /* Time                                                                */
@@ -1828,6 +2020,10 @@ static void aj_os_init(void) {
 	static const DWORD std[3] = { STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE };
 	for (int i = 0; i < 3; i++) {
 		HANDLE h = GetStdHandle(std[i]);
+		/* A console obeys the escape sequences every other terminal
+		 * does (colours, the cursor) once it is told to. */
+		DWORD mode;
+		if (i > 0 && h != NULL && h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode)) SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 		if (aj_w_fd_handle(h, aj_w_handle_kind(h)) != i) aj_panic_cstr("cannot set up the standard streams");
 	}
 	aj_w_args();
@@ -2578,12 +2774,31 @@ int aj_rt_wait(int pid, aj_int *status) {
 	return 0;
 }
 
-/* Windows has no signals to send. Every Signal ends the process, which
- * is what a program that handles none does with them on POSIX, and its
- * exit status is 128 plus the signal's number, the status aj_rt_wait
- * gives a child a signal ended. Signal 0 only asks whether the process
- * is there. */
+/* Windows has no signals to send. Sent to another process, every
+ * Signal ends it, which is what a program that handles none does with
+ * them on POSIX, and its exit status is 128 plus the signal's number,
+ * the status aj_rt_wait gives a child a signal ended. Signal 0 only
+ * asks whether the process is there. */
+static bool aj_w_signal_deliver(int signo);
+
+static pthread_mutex_t aj_sig_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { int signo; aj_chan *c; uint32_t tag; } aj_sig_subs[64];
+static int aj_sig_n;
+static bool aj_sig_installed;
+
 int aj_rt_kill(int pid, int signo) {
+	if ((DWORD)pid == GetCurrentProcessId()) {
+		/* To itself a program sends what os.notify would hand it: the
+		 * channels subscribed get it, and with none the process ends
+		 * as a signal nobody handles ends one. Nothing is asked of the
+		 * console, whose events go to every process attached to it. */
+		if (signo == 0 || aj_w_signal_deliver(signo)) return 0;
+		fflush(stdout);
+		fflush(stderr);
+		aj_w_console_restore();
+		TerminateProcess(GetCurrentProcess(), (UINT)(128 + signo));
+		return 0;
+	}
 	HANDLE h = aj_w_kid(pid, false);
 	bool opened = false;
 	if (h == NULL) {
@@ -2608,13 +2823,10 @@ int aj_rt_kill(int pid, int signo) {
  * Terminate, after which Windows ends the process within seconds
  * whatever it does. Hangup, User1 and User2 never arrive. Windows runs
  * the handler on a thread it makes for the purpose. */
-static pthread_mutex_t aj_sig_mu = PTHREAD_MUTEX_INITIALIZER;
-static struct { int signo; aj_chan *c; uint32_t tag; } aj_sig_subs[64];
-static int aj_sig_n;
-static bool aj_sig_installed;
 
-static BOOL WINAPI aj_w_ctrl_handler(DWORD event) {
-	int signo = event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT ? SIGINT : SIGTERM;
+/* Offers the signal to every channel subscribed to it; false when
+ * there is none. */
+static bool aj_w_signal_deliver(int signo) {
 	bool taken = false;
 	pthread_mutex_lock(&aj_sig_mu);
 	for (int j = 0; j < aj_sig_n; j++) {
@@ -2624,8 +2836,13 @@ static BOOL WINAPI aj_w_ctrl_handler(DWORD event) {
 		taken = true;
 	}
 	pthread_mutex_unlock(&aj_sig_mu);
+	return taken;
+}
+
+static BOOL WINAPI aj_w_ctrl_handler(DWORD event) {
+	int signo = event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT ? SIGINT : SIGTERM;
 	/* Not subscribed to: the default, which ends the process. */
-	return taken ? TRUE : FALSE;
+	return aj_w_signal_deliver(signo) ? TRUE : FALSE;
 }
 
 void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag) {
