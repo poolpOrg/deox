@@ -13,6 +13,110 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-19, what a call costs: leaves, large borrows, helpers
+
+Four changes to generated code, measured together against the commit
+before them (`bd7a940`): a leaf function goes without a stack check; a
+borrowed parameter of more than 32 bytes is passed by address; an index
+the source proves in range is not checked; and a function that is one
+expression weighs nothing of its own when a loop is considered for
+unrolling. `@inline` and `@cold` now reach the C compiler as well.
+
+Same 4-core x86-64 Linux VM as below, gcc 13 and clang 18, `-O2`.
+Instructions are counted under `valgrind --tool=cachegrind` with one
+worker, per operation as the difference between two run lengths, which
+cancels the setup. Time is the best of fourteen such differences and is
+there to show direction only: other work was running on the machine,
+and a benchmark whose instruction count did not move by one in a
+thousand still read 10 to 15% either way between runs (SHA-256 in the
+C backend read 290 to 302 µs before and 278 to 285 µs after in three
+alternating rounds, against the 236 and 261 of the table). A count for
+`json`, `Map` and `hashmap` moves by a few percent from run to run on
+its own, since the tables are keyed per process.
+
+| operation | C backend, instructions | | LLVM backend, instructions | | C backend, µs | LLVM backend, µs |
+|---|---:|---:|---:|---:|---:|---:|
+| SHA-256, 64 KiB | 3,901,582 → 3,927,168 | +1% | 3,719,712 → 3,817,447 | +3% | 235.6 → 261.1 | 222.1 → 254.8 |
+| SHA-512, 64 KiB | 2,770,655 → 2,786,162 | +1% | 2,500,283 → 2,587,378 | +3% | 176.1 → 177.9 | 158.6 → 137.2 |
+| SHA3-256, 64 KiB | 3,844,808 → 3,844,308 | -0% | 3,439,453 → 3,347,310 | -3% | 239.2 → 253.8 | 206.9 → 207.7 |
+| BLAKE3, 64 KiB | 1,995,580 → 1,892,366 | -5% | 2,829,298 → 2,710,793 | -4% | 310.1 → 147.6 | 171.1 → 150.0 |
+| BLAKE2b, 64 KiB | 1,300,363 → 1,374,036 | +6% | 985,883 → 1,053,590 | +7% | 144.6 → 106.8 | 88.0 → 77.8 |
+| MD5, 64 KiB | 1,064,689 → 1,060,554 | -0% | 852,008 → 852,080 | +0% | 145.9 → 128.6 | 140.9 → 126.9 |
+| ChaCha20-Poly1305 seal, 64 KiB | 4,555,048 → 4,278,376 | -6% | 5,040,212 → 4,889,295 | -3% | 474.6 → 540.3 | 411.7 → 436.9 |
+| AES-256-GCM seal, 64 KiB | 18,609,537 → 13,535,862 | -27% | 15,284,762 → 13,249,226 | -13% | 1508.8 → 711.3 | 990.4 → 1113.0 |
+| AES-256-CTR, 64 KiB | 13,025,676 → 9,672,881 | -26% | 11,037,690 → 9,653,960 | -13% | 973.1 → 624.8 | 745.1 → 536.7 |
+| X25519 shared secret | 1,045,061 → 594,718 | -43% | 832,825 → 627,539 | -25% | 83.3 → 49.6 | 80.4 → 49.8 |
+| Ed25519 sign | 420,169 → 278,087 | -34% | 411,921 → 351,186 | -15% | 32.5 → 22.4 | 34.7 → 26.1 |
+| Ed25519 verify | 1,423,324 → 856,256 | -40% | 1,170,886 → 937,846 | -20% | 112.6 → 77.7 | 82.0 → 66.0 |
+| Argon2id, 1 MiB, 3 passes | 37,436,401 → 37,392,935 | -0% | 35,930,246 → 36,758,722 | +2% | 2275.2 → 2225.9 | 2187.8 → 2396.0 |
+| json parse, 1 KiB | 432,815 → 408,438 | -6% | 440,017 → 423,474 | -4% | 65.0 → 63.4 | 57.9 → 58.9 |
+| Map insert and get, 1000 keys | 601,936 → 576,024 | -4% | 650,604 → 652,954 | +0% | 96.8 → 93.2 | 144.1 → 138.7 |
+| List sort, 1000 | 181,831 → 181,831 | +0% | 322,605 → 322,605 | +0% | 13.0 → 14.9 | 38.8 → 37.5 |
+| regex find_all, 1 KiB | 3,232,783 → 3,148,009 | -3% | 3,612,265 → 3,612,305 | +0% | 267.8 → 266.4 | 574.5 → 520.5 |
+| hex encode, 1 KiB | 37,047 → 37,042 | -0% | 58,543 → 54,452 | -7% |  |  |
+
+The public-key code gained most, 25 to 43%: field arithmetic is made
+of small functions on five-word values, each of which paid a compare
+and a branch on entry and was copied in and out. AES gained from the
+key schedule, 968 bytes, no longer being copied at each block. BLAKE3
+at `-O2` with gcc was 1.9 times slower than at `-O1` (334 µs against
+201 on the generated C of the commit before); taking the stack check
+out of its six leaf functions alone, by hand in that C, gave 135 µs at
+`-O2` and 149 at `-O1`. Inlined into the rounds, each copy of `mix`
+carried its own check, whose cold path is a call written in assembly,
+and gcc kept the sixteen state words in memory around it. With clang
+as the C compiler BLAKE3 is still at 336 µs, which was not looked
+into. BLAKE2b executes 6% more instructions in less time: the array of
+sixteen message words built for each call was placed straight in the
+outgoing arguments and is now built once and pointed at.
+
+| program | C backend, instructions | | LLVM backend, instructions | |
+|---|---:|---:|---:|---:|
+| `binarytrees` 13 | 422,927,826 → 422,927,854 | +0% | 420,283,249 → 420,284,506 | +0% |
+| `nbody` 200000 | 90,843,290 → 90,842,809 | -0% | 102,205,770 → 102,204,217 | -0% |
+| `mandelbrot` 300 | 39,485,724 → 39,485,073 | -0% | 36,162,151 → 36,162,193 | +0% |
+| `sieve` 3000000 | 101,640,800 → 101,642,085 | +0% | 121,076,113 → 121,076,150 | +0% |
+| `hashmap` 200000 | 100,476,962 → 100,748,331 | +0% | 115,008,767 → 115,024,500 | +0% |
+| `strings` 200000 | 755,887,349 → 755,575,399 | -0% | 840,980,107 → 840,980,145 | +0% |
+| `dispatch` 100000 | 98,457,473 → 85,792,458 | -13% | 136,929,012 → 129,928,637 | -5% |
+| `lisp` | 387,649,794 → 389,262,401 | +0% | 392,737,860 → 392,618,410 | -0% |
+| `lru` | 415,239 → 413,630 | -0% | 418,044 → 416,405 | -0% |
+
+
+The programs do not move, but for `dispatch`, whose methods are
+leaves. Bounds checks: the C of the micro benchmark program held 1371
+and holds 354. gcc had removed every one of those already at `-O2`,
+so the count of instructions in the C backend did not change with
+that; in the LLVM backend it moved by -4% to +7% as the loop passes
+chose differently.
+
+Whether the plain form now costs what the hand-tuned one does was
+measured on the SHA-256 that `std/sha256` was before its rounds were
+written out (`c290dbb^`), with its `add` and `rotr` helpers, against
+the same file with every call of them expanded by hand, 64 KiB per
+operation:
+
+| | with helpers | written out | ratio |
+|---|---:|---:|---:|
+| C backend, before | 20,541,205 instr., 1495 µs | 4,717,255 instr., 308 µs | 4.35 |
+| C backend, after | 4,473,299 instr., 285 µs | 4,479,448 instr., 288 µs | 1.00 |
+| LLVM backend, before | 8,449,590 instr., 500 µs | 5,159,211 instr., 354 µs | 1.64 |
+| LLVM backend, after | 5,060,942 instr., 367 µs | 5,061,227 instr., 381 µs | 1.00 |
+
+Leaf checks alone brought the C backend to 1.41: the helpers were
+inlined, but the loop of 64 rounds was no longer unrolled, each call
+of a one-line function having counted as three statements against the
+unrolling budget. With that weighed as the expression it is, the two
+forms compile to the same code.
+
+Cold builds, a fresh cache each time, best of three, and the size of the
+binary: `examples/lisp.aj` 3.84 s before and 3.92 s after in the C
+backend (238 and 234 KiB), 2.81 and 2.74 s in the LLVM backend;
+`examples/kv.aj` 6.53 and 6.33 s (354 and 342 KiB); the micro benchmark
+program, most of the library, 21.6 and 20.1 s (1105 and 1017 KiB).
+`go test ./internal/testrun`, every package's tests, 85.7 s before and
+88.7 s after, with two packages' worth of tests added.
+
 ## 2026-11-19, a keyed hash for Map and Set
 
 The tables hashed with FNV-1a and no key, byte by byte, integers

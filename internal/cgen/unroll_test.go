@@ -75,3 +75,33 @@ func TestUnrollBudget(t *testing.T) {
 		t.Errorf("grid: loops marked %v make %d copies of the call; want at most 20", got, copies)
 	}
 }
+
+// TestUnrollHelpers checks that a loop of rounds written with
+// one-expression helpers is weighed as the same loop with the helpers
+// written out: its 64 rounds are unrolled, and the helpers, which are
+// leaves, carry no stack check for the C compiler to copy into each
+// round.
+func TestUnrollHelpers(t *testing.T) {
+	const file = "../checker/testdata/ok/roundhelpers.aj"
+	src, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, file, src)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loopMarks(t, c, "aje_main_f_rounds"); len(got) != 1 || !got[0] {
+		t.Errorf("rounds: loops marked %v; want the loop of 64 rounds unrolled", got)
+	}
+	for _, helper := range []string{"aje_main_f_add", "aje_main_f_rotr", "aje_main_f_ch", "aje_main_f_maj"} {
+		def := regexp.MustCompile(`(?m)^[^\n;]*\b` + helper + `\([^\n;]*\) \{\n[^\n]*`).FindString(c)
+		if def == "" || strings.Contains(def, "AJ_STACK_CHECK") {
+			t.Errorf("%s: want a definition without a stack check, got %q", helper, def)
+		}
+	}
+}

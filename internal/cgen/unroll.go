@@ -158,9 +158,30 @@ func (g *Gen) callCost(x *ast.CallExpr, depth int) int64 {
 	}
 	g.unrollCalls[fn] = unrollCallCap // a function that calls itself
 	c := 1 + g.unrollCost(reflect.ValueOf(fn.Decl.Body), depth+1)
+	if ret, ok := soleReturn(fn.Decl.Body); ok {
+		// A function that is one expression, add(a, b) or rotr(x, n),
+		// weighs what the expression would written in place: nothing
+		// of its own, only the calls inside it. A loop of rounds
+		// written with such helpers is then unrolled like the same
+		// loop with the helpers written out by hand.
+		c = g.unrollCost(reflect.ValueOf(ret), depth+1)
+	}
 	if c > unrollCallCap {
 		c = unrollCallCap
 	}
 	g.unrollCalls[fn] = c
 	return c
+}
+
+// soleReturn returns the value of a body that is a single return
+// statement.
+func soleReturn(b *ast.Block) (ast.Expr, bool) {
+	if b == nil || len(b.Stmts) != 1 {
+		return nil, false
+	}
+	r, ok := b.Stmts[0].(*ast.ReturnStmt)
+	if !ok || r.Value == nil {
+		return nil, false
+	}
+	return r.Value, true
 }

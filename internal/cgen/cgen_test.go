@@ -195,6 +195,10 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "index out of range",
 		},
 		{
+			file:    "roundhelpers.aj",
+			wantOut: "c05a447f c4103dd4 bb56dfbf\n",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1142,6 +1146,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
+		{file: "../checker/testdata/ok/roundhelpers.aj", must: true},
 		{file: "../checker/testdata/ok/boundsproof.aj", must: true},
 		{file: "../checker/testdata/ok/byaddress.aj", must: true},
 		{file: "../checker/testdata/ok/leafstack.aj", must: true},
