@@ -1352,6 +1352,10 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 
 func (l *llGen) assign(s *ast.AssignStmt) {
 	target := s.LHS
+	if ix, ok := unparen(target).(*ast.IndexExpr); ok && l.g.info.MapStores[ix] != nil {
+		l.mapStore(ix, s.RHS)
+		return
+	}
 	t := l.typeOf(target)
 	// The right side is evaluated before the target is located: what
 	// it does to the collection the target lives in cannot leave the
@@ -1394,6 +1398,36 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 	op := compoundOp(s.Op)
 	res := l.binary(op, cur, l.coerce(rhs, t), t, s.At)
 	l.store(t, ptr, res.v)
+}
+
+// mapStore emits m[k] = v on a Map: the value, then the key, then
+// insert, which replaces and drops the value of a key already there.
+func (l *llGen) mapStore(ix *ast.IndexExpr, rhs ast.Expr) {
+	mapT, ok := l.typeOf(ix.X).(*types.Named)
+	if !ok || len(mapT.Args) != 2 {
+		l.errorf("%s: the llvm backend cannot assign through this expression yet", ix.At)
+		return
+	}
+	kt, vt := l.g.subst(mapT.Args[0]), l.g.subst(mapT.Args[1])
+	inst := l.g.methodInstance(mapT, "insert", nil, nil)
+	val := l.consume(l.coerceTo(l.expr(rhs, vt), vt, rhs), rhs)
+	key := l.consume(l.coerceTo(l.expr(ix.Index[0], kt), kt, ix.Index[0]), ix.Index[0])
+	base := l.place(ix.X)
+	l.callWithVals(inst.fn, inst, []llVal{{t: mapT, v: base, place: true}, key, val}, nil)
+}
+
+// mapAtBridge returns the bridge to the helper behind m[k]: the
+// address of the value of a key, which must be there.
+func (l *llGen) mapAtBridge(mapT *types.Named) string {
+	fn := l.g.mapAtFn(mapT)
+	name := "ajb_" + fn
+	if _, ok := l.bridges["mapat:"+fn]; ok {
+		return name
+	}
+	l.bridges["mapat:"+fn] = name
+	fmt.Fprintf(&l.g.funcs, "void *%s(%s *m, %s const *k) { return %s(m, k); }\n", name, l.g.cType(mapT), l.g.cType(mapT.Args[0]), fn)
+	l.declare(name, fmt.Sprintf("declare ptr @%s(ptr, ptr)", name))
+	return name
 }
 
 func compoundOp(k token.Kind) token.Kind {
@@ -2028,6 +2062,19 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	}
 	xt := l.typeOf(x.X)
 	base := l.exprBase(x.X)
+	if n, ok := xt.(*types.Named); ok && isMapType(xt) {
+		// One probe in the C helper; the key goes by address.
+		kt := l.g.subst(n.Args[0])
+		k := l.coerceTo(l.expr(x.Index[0], kt), kt, x.Index[0])
+		kp := k.v
+		if l.isScalar(kt) {
+			kp = l.allocaFor(kt, "key")
+			l.store(kt, kp, l.coerce(k, kt).v)
+		}
+		p := l.tmp()
+		l.emit("%s = call ptr @%s(ptr %s, ptr %s)", p, l.mapAtBridge(n), base, kp)
+		return p
+	}
 	sizeT := types.Typ[types.Size]
 	i := l.coerce(l.expr(x.Index[0], sizeT), sizeT).v
 	var items, lenV string

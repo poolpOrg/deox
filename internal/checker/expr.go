@@ -1264,6 +1264,9 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		c.errorf(e.At, "indexing takes one index")
 		return c.invalidOp(e.At)
 	}
+	if c.isMap(x.typ) {
+		return c.mapIndex(e, x)
+	}
 	ix := c.valueExpr(e.Index[0], nil, "index")
 	if ix.mode == invalid {
 		return ix
@@ -1283,6 +1286,10 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		elem = x.typ.(*types.Named).Args[0]
 	}
 	if elem == nil {
+		if n, ok := x.typ.(*types.Named); ok && n.Method("update") != nil {
+			c.errorf(e.At, "cannot index %s; read with get(k), and change a value in place with update(k, fn(v) { ... })", x.typ)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "cannot index %s; use its get() method if it has one", x.typ)
 		return c.invalidOp(e.At)
 	}
@@ -1299,6 +1306,39 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 	c.assignTo(ix, types.Typ[types.Size], "index", ix.pos)
 	return &operand{mode: value, typ: elem, pos: e.At, place: true, mutable: x.mutable,
 		borrowed: !types.IsTrivial(elem), v: x.v, field: true, tempRef: x.v == nil && !types.IsTrivial(elem)}
+}
+
+// isMap reports whether t is an instance of the prelude Map.
+func (c *Checker) isMap(t types.Type) bool {
+	n, ok := t.(*types.Named)
+	return ok && c.mapType != nil && n.Origin() == c.mapType && len(n.Args) == 2
+}
+
+// mapIndex checks m[k]. Where it reads, or names a place to change, the
+// key is borrowed for the lookup and the result is the stored value
+// under the rules of a list element; a key that is absent traps when
+// the program runs. As the whole target of a plain assignment it is
+// m.insert(k, v) instead: the key moves in.
+func (c *Checker) mapIndex(e *ast.IndexExpr, x *operand) *operand {
+	mt := x.typ.(*types.Named)
+	kt, vt := mt.Args[0], mt.Args[1]
+	store := c.storeIndex == e
+	if _, ok := e.Index[0].(*ast.RangeExpr); ok {
+		c.errorf(e.At, "a map has no ranges; index it with one key")
+		return c.invalidOp(e.At)
+	}
+	k := c.valueExpr(e.Index[0], kt, "key")
+	if k.mode == invalid {
+		return k
+	}
+	c.fixOpen(k, kt)
+	c.assignTo(k, kt, "key", k.pos)
+	if store {
+		c.consume(k, "store the key of this assignment")
+		c.info.MapStores[e] = mt
+	}
+	return &operand{mode: value, typ: vt, pos: e.At, place: true, mutable: x.mutable,
+		borrowed: !types.IsTrivial(vt), v: x.v, field: true, tempRef: x.v == nil && !types.IsTrivial(vt)}
 }
 
 // isList reports whether t is an instance of the prelude List.
@@ -1985,6 +2025,21 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 		if !types.IsTrivial(op.typ) {
 			c.errorf(op.pos, "cannot pass a value of type %s in the variadic part of %s: C takes only values with C's representation", op.typ, name)
+		}
+	}
+	if callee.fn != nil && callee.fn.Builtin && callee.recv != nil && name == "values" {
+		// The one builtin that copies what the map's own bounds do not
+		// promise can be copied.
+		rt := callee.recv.typ
+		for {
+			r, ok := rt.(*types.Ref)
+			if !ok {
+				break
+			}
+			rt = r.Elem
+		}
+		if c.isMap(rt) && !types.IsCopyable(rt.(*types.Named).Args[1]) {
+			c.errorf(e.At, "values() copies the values, and %s cannot be copied; walk the map with for (k, v) in m", rt.(*types.Named).Args[1])
 		}
 	}
 	c.checkCallConflicts(callee, sig, ops, bound)

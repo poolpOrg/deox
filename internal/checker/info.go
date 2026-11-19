@@ -54,6 +54,10 @@ type Info struct {
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
 	MatchDeref map[ast.Expr]bool
+	// MapStores marks the target m[k] of a plain assignment to a Map,
+	// with the map's type: it inserts or replaces, where every other
+	// m[k] names the value of a key that is there.
+	MapStores map[*ast.IndexExpr]*types.Named
 }
 
 // DeclInfo is one top-level declaration with its file.
@@ -201,5 +205,6 @@ func newInfo() *Info {
 		FuncRefs:    map[ast.Expr]*types.Func{},
 		Borrowed:    map[ast.Expr]bool{},
 		MatchDeref:  map[ast.Expr]bool{},
+		MapStores:   map[*ast.IndexExpr]*types.Named{},
 	}
 }

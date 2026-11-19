@@ -192,6 +192,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "grown 1001\n6 1001\n0 10 7 0 2\n",
 		},
 		{
+			file:    "mapindex.aj",
+			wantOut: "2 2 7 2\nbob 2\n30 1 1 1 3\n105 7 2\n42 1\n2 yan\n2 via handle\ndrop first\nrenamed\ndrop third\ndrop fourth\ndrop unused\nfifth! sixth? 2\ndrop fifth!\ndrop sixth?\ncleared 0\nend of drops\ndrop last\nfalse\ntrue 2 1 1\n1000 3000 3\n0 false 0\n1\nfalse\ntrue 20\n10 1 151 202\nnone none\na e 2 99\nedcbaxy\n3 c\n0\n",
+		},
+		{
+			file:      "mapmissing.aj",
+			wantOut:   "31 -1\n",
+			wantExit:  -1,
+			wantPanic: "key not found",
+		},
+		{
 			file:    "orderedmap.aj",
 			wantOut: "10 thirty none true v10 v80\n10 20 25 30 35 50 60 65 70 80 \n25:v25 30:thirty 35:v35 50:v50 60:v60 \nv50 v10 none 8\n20 25 30 35 60 65 70 80 \ntrue true true true\n",
 		},
@@ -874,6 +884,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/armassign.aj", must: true},
 		{file: "../checker/testdata/ok/assignorder.aj", must: true},
 		{file: "../checker/testdata/ok/xlfield.aj", must: true},
+		{file: "../checker/testdata/ok/mapindex.aj", must: true},
+		{file: "../checker/testdata/ok/mapmissing.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

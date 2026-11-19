@@ -158,6 +158,7 @@ language forbids is exactly what the representation uses; every other
 In safe code, always, in every build mode:
 
 - Array and slice indexing is bounds-checked and traps on violation.
+  Indexing a map by a key it does not hold traps the same way.
 - Integer arithmetic traps on overflow. Wrapping and saturating arithmetic
   exist as explicit operations.
 - Forced unwrap of an empty `Option` traps.
@@ -1010,9 +1011,11 @@ manifest.
 Implementation status: the library is small and written in aljunalang
 where it can be, with `@builtin` bodies in the C runtime where it must
 be. What is in: `prelude` (Option, Result, Error, List with
-binary_search, insert_sorted and dedup, Map, Set, Deque, Heap,
+binary_search, insert_sorted and dedup, first, last, index_of, reverse,
+extend and truncate, Map with keys, values, clear, and update and
+upsert, which change a stored value in place, Set, Deque, Heap,
 OrderedMap (an AVL tree over index-linked nodes: insert, get, remove,
-first, last, each and each_range in key order), strbuf,
+update, upsert, first, last, each and each_range in key order), strbuf,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's
@@ -1078,7 +1081,32 @@ Huffman code per block; an Inflater and a Deflater fed in pieces),
 Reader and a Writer over io's interfaces) and `zlib` (compress and
 decompress); `runtime`; `ffi`.
 Each package's `_test.aj` files are its tests. Not in: TLS, which is
-meant to be a package, as Rust does it. Zones
+meant to be a package, as Rust does it.
+
+A value stored in a `Map` is changed where it is. `m[k]` is a place
+under the rules of a list element (§2.9): `m[k] += 1`,
+`m[k].count += 1` and `m[k].items.push(x)` find the entry once and
+change it there, `let v = m[k]` borrows from `m`, and a key that is
+absent is a panic, `key not found`, as an index out of range is;
+`get` stays the lookup that answers `None`. The key of a lookup is
+borrowed. `m[k] = v` as a whole assignment is `m.insert(k, v)`: it
+inserts or replaces, drops the value it replaces, and moves `k` in.
+`m.update(k, f)` runs `f: fn(inout V)` on the stored value and says
+whether the key was there; `m.upsert(k, init, f)` inserts `init`
+first when it was not. The closure gets the value and nothing else:
+the call holds the map by inout, so a closure that uses the map is
+refused, which is why the table cannot grow under the value. A
+counter is `if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }`,
+which copies the key only the first time. There is no `add(k, delta)`:
+a method cannot bound its receiver's `V` by `numeric`. Indexing is
+built in for arrays, slices, lists, strings and `Map`; a type written
+in the language, `OrderedMap` among them, cannot offer it, because a
+method cannot return a mutable borrow, so `OrderedMap` has `update`
+and `upsert` only. Through a `ref mut` handle, `h.m[k]` reads, and
+changes a number in place; anything else there goes through the
+methods, which take the exclusivity flag. `values()` asks for values
+that can be copied; `OrderedMap` has no `keys()`, since its `K` is
+only `ordered`. Zones
 live in `time` and not in a package of their own because a zone and a
 Date are defined in terms of each other; the database itself is the
 system's, searched for in `$ZONEINFO` and the usual directories, and
@@ -1482,7 +1510,8 @@ patterns, to take an owned struct apart; equality of lists; a format
 spec on a Formattable; `math.fmod`, `os.chmod`, `strbuf.get`, the
 system's text for an error code, and no delay on TCP sockets. Left as
 they are and listed in the README: borrows are per variable and not
-per field, and a map's value cannot be updated in place. What
+per field. A map's value could not be updated in place; it can now
+(§8.2). What
 remains is flagged for revisiting once there is code to judge against:
 methods on foreign types (§3.1), one module version per build (§8.3),
 and the 256 KiB stack default on OpenBSD (§6.1).

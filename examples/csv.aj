@@ -187,8 +187,10 @@ fn count_by(t: Table, name: string) -> Result[Table, CsvError] {
     var order = List[string]()
     for row in t.rows {
         let key = cell(row, col)
-        if !counts.contains(key) { order.push(key.copy()) }
-        counts.insert(key.copy(), (counts.get(key) or 0) + 1)
+        if !counts.update(key, fn(n) { n += 1 }) {
+            order.push(key.copy())
+            counts[key.copy()] = 1
+        }
     }
     var rows = List[List[string]]()
     for key in order {

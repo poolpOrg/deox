@@ -84,14 +84,9 @@ fn store(cmds: own chan Cmd) {
                 }
             }
             Expire(key, ms, reply) => {
-                let r = match data.get(key) {
-                    Some(e) => Some(Entry{ val: e.val.copy(), expires: time.unix_nanos() + ms * 1000000 })
-                    None    => None
-                }
-                match own r {
-                    Some(e) => { data.insert(key, e); reply <- Reply.Int(1) }
-                    None    => { reply <- Reply.Int(0) }
-                }
+                let at = time.unix_nanos() + ms * 1000000
+                let known = data.update(key, fn(e) { e.expires = at })
+                reply <- Reply.Int(if known { 1 } else { 0 })
             }
             Stats(reply)           => { reply <- Reply.Str(f"keys={data.len()} ops={ops}") }
             Sweep                  => {

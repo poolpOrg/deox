@@ -157,11 +157,10 @@ fn (s: inout Shop) arrive(c: own Customer) {
         s.log(f"customer {c.id} arrives, waits at till {till + 1} behind {s.tills[till].line.len()}")
         s.tills[till].line.push_back(c)
         let waiting = s.tills[till].line.len()
-        var st = s.stats.get(till + 1) or panic("sim: no such till")
-        if waiting > st.longest {
-            st.longest = waiting
-            s.stats.insert(till + 1, st)
-        }
+        let known = s.stats.update(till + 1, fn(st) {
+            if waiting > st.longest { st.longest = waiting }
+        })
+        if !known { panic("sim: no such till") }
     }
     s.next_arrival()
 }
@@ -169,11 +168,12 @@ fn (s: inout Shop) arrive(c: own Customer) {
 fn (s: inout Shop) finish(till: size, c: own Customer, took: time.Duration) {
     var paid = 0
     for price in c.basket { paid += price }
-    var st = s.stats.get(till + 1) or panic("sim: no such till")
-    st.served += 1
-    st.busy += took
-    st.takings += paid
-    s.stats.insert(till + 1, st)
+    let known = s.stats.update(till + 1, fn(st) {
+        st.served += 1
+        st.busy += took
+        st.takings += paid
+    })
+    if !known { panic("sim: no such till") }
     s.log(f"customer {c.id} pays {money(paid)} at till {till + 1} and leaves")
     match s.tills[till].line.pop_front() {
         Some(next) => s.serve(till, next)

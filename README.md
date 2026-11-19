@@ -47,8 +47,7 @@ cleanup, no tracing garbage collector.
   layer, `?`, `or`, `wrap`, `defer` and `errdefer`) and `shapes.aj`
   (structs, an enum, methods, an interface and generic functions).
   Known gaps these left open: borrows are per variable, not per field;
-  no in-place update of a map's value; the main
-  task has the same 256 KiB stack as any other.
+  the main task has the same 256 KiB stack as any other.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`, `doc`, `lsp`. `-backend=llvm` on `build` and `emit`

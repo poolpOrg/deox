@@ -75,6 +75,9 @@ type Checker struct {
 	// spawning marks the expression under a spawn, which adds the
 	// shareability requirement on captures and moved arguments.
 	spawning bool
+	// storeIndex is the index expression that is the whole target of
+	// the plain assignment being checked: on a Map it inserts.
+	storeIndex *ast.IndexExpr
 
 	resultType      *types.Named  // prelude Result
 	optionType      *types.Named  // prelude Option

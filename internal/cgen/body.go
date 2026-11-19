@@ -546,6 +546,10 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 }
 
 func (g *Gen) genAssign(s *ast.AssignStmt) {
+	if ix, ok := unparen(s.LHS).(*ast.IndexExpr); ok && g.info.MapStores[ix] != nil {
+		g.genMapStore(ix, s.RHS)
+		return
+	}
 	if id, ok := s.LHS.(*ast.Ident); ok {
 		v, _ := g.info.Uses[id].(*types.Var)
 		cv := g.fn.vars[v]
@@ -599,6 +603,21 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		g.w("%s", d)
 	}
 	g.w("*%s = %s;", p, r)
+}
+
+// genMapStore emits m[k] = v on a Map: the value, then the key, then
+// insert, which replaces and drops the value of a key already there.
+func (g *Gen) genMapStore(ix *ast.IndexExpr, rhs ast.Expr) {
+	mapT, ok := g.typeOf(ix.X).(*types.Named)
+	if !ok || len(mapT.Args) != 2 {
+		g.unsupported("this map assignment")
+		return
+	}
+	inst := g.methodInstance(mapT, "insert", nil, nil)
+	v, k := g.tmp("r"), g.tmp("k")
+	g.w("%s %s = %s;", g.cType(mapT.Args[1]), v, g.coerce(g.genExpr(rhs, true), g.typeOf(rhs), mapT.Args[1]))
+	g.w("%s %s = %s;", g.cType(mapT.Args[0]), k, g.genExpr(ix.Index[0], true))
+	g.w("%s(&%s, %s, %s);", inst.name, g.genPlace(ix.X), k, v)
 }
 
 func opOf(k token.Kind) token.Kind {
@@ -1424,6 +1443,13 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			base = g.genPlace(x.X)
 		} else {
 			base = g.genExpr(x.X, false)
+			if xt := g.typeOf(x.X); isMapType(xt) {
+				// The lookup takes the map's address; a copy of the
+				// header reaches the same entries.
+				b := g.tmp("b")
+				g.w("%s %s = %s;", g.cType(xt), b, base)
+				base = b
+			}
 		}
 		idx := g.genExpr(x.Index[0], false)
 		return g.elementAt(g.typeOf(x.X), base, idx)
@@ -1447,6 +1473,10 @@ func (g *Gen) elementAt(t types.Type, base, idx string) string {
 	case *types.Opaque:
 		if u.Name == "List" {
 			return fmt.Sprintf("(*({ aj_size i_ = %s; aj_bounds(i_, %s.len); &%s.items[i_]; }))", idx, base, base)
+		}
+		if n, ok := t.(*types.Named); ok && isMapType(t) {
+			// base is addressable: a place, or a temporary of the caller's.
+			return fmt.Sprintf("(*({ %s k_ = %s; %s(&%s, &k_); }))", g.cType(n.Args[0]), idx, g.mapAtFn(n), base)
 		}
 	}
 	g.unsupported("indexing " + t.String())

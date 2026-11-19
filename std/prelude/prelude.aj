@@ -83,6 +83,36 @@ pub struct List[T] { }
 /// Whether some element equals x by `==`, searching from the front: a
 /// linear scan.
 @builtin pub fn (l: List[T]) contains(x: T) -> bool
+/// The index of the first element equal to x.
+@builtin pub fn (l: List[T]) index_of(x: T) -> Option[size]
+/// Moves the elements of other onto the end, in order.
+@builtin pub fn (l: inout List[T]) extend(other: own List[T])
+
+/// The first element.
+pub fn (l: List[T]) first() -> borrow Option[T] {
+    return l.get(0)
+}
+
+/// The last element.
+pub fn (l: List[T]) last() -> borrow Option[T] {
+    if l.len() == 0 { return None }
+    return l.get(l.len() - 1)
+}
+
+/// Reverses the order of the elements, in place.
+pub fn (l: inout List[T]) reverse() {
+    let n = l.len()
+    var i: size = 0
+    while i + 1 < n - i {
+        l.swap(i, n - 1 - i)
+        i += 1
+    }
+}
+
+/// Drops the elements from index n on; a list of n or fewer is left alone.
+pub fn (l: inout List[T]) truncate(n: size) {
+    while l.len() > n { discard l.pop() }
+}
 
 /// Inserts x at i, shifting the rest up; i may be len().
 pub fn (l: inout List[T]) insert(i: size, x: own T) {
@@ -138,12 +168,7 @@ pub fn (l: inout List[T]) dedup(eq: fn(T, T) -> bool) {
 /// Consumes the list into an iterator over its elements, in order.
 pub fn (l: own List[T]) into_iter() -> ListIter[T] {
     var items = l
-    let n = items.len()
-    var i: size = 0
-    while i + 1 < n - i {
-        items.swap(i, n - 1 - i)
-        i += 1
-    }
+    items.reverse()
     return ListIter[T]{ items: items }
 }
 
@@ -266,7 +291,7 @@ pub fn (e: inout Enumerated[I]) next() -> Option[(size, I.Item)] {
             e.i += 1
             Some((e.i - 1, x))
         }
-        None => None
+        None    => None
     }
 }
 
@@ -334,7 +359,10 @@ pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
 }
 
 /// A hash map. A key is hashed and then compared, so its type is
-/// hashable and equatable.
+/// hashable and equatable. m[k] is the value of a key that is there, to
+/// read or to change in place, and panics on a key that is not;
+/// m[k] = v inserts or replaces; get() is the lookup that may find
+/// nothing.
 @builtin @shareable @copyable
 pub struct Map[K: hashable + equatable, V] { }
 
@@ -351,6 +379,17 @@ pub struct Map[K: hashable + equatable, V] { }
 @builtin pub fn (m: inout Map[K, V]) remove(k: K) -> Option[V]
 /// Copies of the keys, in no particular order.
 @builtin pub fn (m: Map[K, V]) keys() -> List[K]
+/// Copies of the values, in no particular order.
+@builtin pub fn (m: Map[K, V]) values() -> List[V]
+/// Removes every pair.
+@builtin pub fn (m: inout Map[K, V]) clear()
+/// Runs f on the value of k, in place; false when k is absent. f
+/// cannot reach the map: the call holds it.
+@builtin pub fn (m: inout Map[K, V]) update(k: K, f: fn(inout V)) -> bool
+/// Inserts init under k when k is absent, then runs f on the value of
+/// k, in place. A key that is there keeps its value, and k and init
+/// are dropped.
+@builtin pub fn (m: inout Map[K, V]) upsert(k: own K, init: own V, f: fn(inout V))
 
 /// A growable string builder (SPEC §5.1).
 @builtin @shareable @copyable
@@ -583,6 +622,28 @@ pub fn (m: OrderedMap[K, V]) get(k: K) -> borrow Option[V] {
 /// Whether k is a key.
 pub fn (m: OrderedMap[K, V]) contains(k: K) -> bool {
     return m.find(k) != tree_nil
+}
+
+/// Runs f on the value of k, in place; false when k is absent.
+pub fn (m: inout OrderedMap[K, V]) update(k: K, f: fn(inout V)) -> bool {
+    let n = m.find(k)
+    if n == tree_nil { return false }
+    f(&m.nodes[n].vals[0])
+    return true
+}
+
+/// Inserts init under k when k is absent, then runs f on the value of
+/// k, in place. A key that is there keeps its value, and k and init
+/// are dropped.
+pub fn (m: inout OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(inout V)) {
+    var n = m.find(k)
+    if n == tree_nil {
+        // A new node is always the last of the list, wherever the
+        // rotations link it.
+        m.insert(k, init)
+        n = m.nodes.len() - 1
+    }
+    f(&m.nodes[n].vals[0])
 }
 
 fn (m: OrderedMap[K, V]) height_of(n: size) -> int {

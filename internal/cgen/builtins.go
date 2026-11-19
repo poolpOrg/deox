@@ -55,6 +55,31 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.List.contains":
 		et := sig.Recv.Type.(*types.Named).Args[0]
 		body = fmt.Sprintf("for (aj_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return true;\n\treturn false;", g.eqFn(et))
+	case "prelude.List.index_of":
+		et := sig.Recv.Type.(*types.Named).Args[0]
+		body = fmt.Sprintf("for (aj_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return %s;\n\treturn %s;", g.eqFn(et), g.optSome(sig.Result, "i"), g.optNone(sig.Result))
+	case "prelude.List.extend":
+		// The elements move; only the other list's buffer is freed.
+		et := g.cType(sig.Recv.Type.(*types.Named).Args[0])
+		body = fmt.Sprintf("for (aj_size i = 0; i < p_other.len; i++) {\n\t\tif (self->len == self->cap) aj_list_grow((aj_list_raw *)self, sizeof(%s));\n\t\tself->items[self->len++] = p_other.items[i];\n\t}\n\tfree(p_other.items);", et)
+	case "prelude.Map.values":
+		mapT := sig.Recv.Type.(*types.Named)
+		rt := g.cType(sig.Result)
+		vt := g.cType(mapT.Args[1])
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (aj_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) aj_list_grow((aj_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].val);\n\t}\n\treturn out;", rt, vt, g.copyFn(mapT.Args[1]))
+	case "prelude.Map.clear":
+		// The table keeps its capacity.
+		mapT := sig.Recv.Type.(*types.Named)
+		body = fmt.Sprintf("for (aj_size i = 0; i < self->cap; i++) {\n\t\tif (!self->used[i]) continue;\n\t\t%s %s\n\t\tself->used[i] = 0;\n\t}\n\tself->len = 0;", g.dropStmt(mapT.Args[0], "self->ents[i].key"), g.dropStmt(mapT.Args[1], "self->ents[i].val"))
+	case "prelude.Map.update":
+		// One probe; f gets the address of the stored value.
+		mapT := sig.Recv.Type.(*types.Named)
+		body = fmt.Sprintf("if (self->cap == 0) return false;\n\t%s\n\tif (!self->used[i_]) return false;\n\tp_f.fn(p_f.env, &self->ents[i_].val);\n\treturn true;", g.mapProbe(mapT, "(*self)", "p_k"))
+	case "prelude.Map.upsert":
+		mapT := sig.Recv.Type.(*types.Named)
+		kt, vt := mapT.Args[0], mapT.Args[1]
+		body = fmt.Sprintf("%s\t%s\n\tif (self->used[i_]) { %s %s }\n\telse { self->used[i_] = 1; self->ents[i_].key = p_k; self->ents[i_].val = p_init; self->len++; }\n\tp_f.fn(p_f.env, &self->ents[i_].val);",
+			g.mapGrow(mapT), g.mapProbe(mapT, "(*self)", "p_k"), g.dropStmt(kt, "p_k"), g.dropStmt(vt, "p_init"))
 	case "prelude.Map.contains":
 		mapT := sig.Recv.Type.(*types.Named)
 		body = fmt.Sprintf("if (self.cap == 0) return false;\n\t%s\n\treturn self.used[i_];", g.mapProbe(mapT, "self", "p_k"))
@@ -436,14 +461,48 @@ func (g *Gen) mapProbe(mapT *types.Named, self, key string) string {
 		g.hashFn(kt), key, self, self, g.eqFn(kt), self, key, self)
 }
 
+// isMapType reports whether t is an instance of the prelude Map.
+func isMapType(t types.Type) bool {
+	n, ok := t.(*types.Named)
+	if !ok || len(n.Args) != 2 {
+		return false
+	}
+	o, ok := n.Underlying().(*types.Opaque)
+	return ok && o.Name == "Map"
+}
+
+// mapAtFn returns the name of the helper behind m[k]: the address of
+// the value stored under a key, found with one probe; a key that is
+// absent is a panic, as an index out of range is.
+func (g *Gen) mapAtFn(mapT *types.Named) string {
+	key := "mapat:" + g.typeKey(mapT)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("ajh_mapat_" + g.mangle(mapT))
+	g.helpers[key] = name
+	mt, kt, vt := g.cType(mapT), g.cType(mapT.Args[0]), g.cType(mapT.Args[1])
+	fmt.Fprintf(&g.protos, "static %s *%s(%s *self, %s const *k);\n", vt, name, mt, kt)
+	probe := strings.Replace(g.mapProbe(mapT, "(*self)", "(*k)"), "\n\t", "\n\t\t", -1)
+	fmt.Fprintf(&g.funcs, "static %s *%s(%s *self, %s const *k) {\n\tif (self->cap != 0) {\n\t\t%s\n\t\tif (self->used[i_]) return &self->ents[i_].val;\n\t}\n\taj_panic_cstr(\"key not found\");\n}\n\n", vt, name, mt, kt, probe)
+	return name
+}
+
+// mapGrow returns C code making room for one more entry in *self: the
+// table doubles at three quarters full, rehashing by moving entries.
+func (g *Gen) mapGrow(mapT *types.Named) string {
+	ent := g.cType(mapT) + "_ent"
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\taj_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; aj_size ocap = self->cap;\n\t\tself->ents = malloc(ncap * sizeof(%s)); self->used = calloc(ncap, 1); self->cap = ncap;\n", ent, ent)
+	fmt.Fprintf(&sb, "\t\tfor (aj_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; aj_size i_ = (aj_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\tfree(old); free(oused);\n\t}\n", g.hashFn(mapT.Args[0]))
+	return sb.String()
+}
+
 func (g *Gen) mapInsertBody(inst *fnInst) string {
 	mapT := inst.sig.Recv.Type.(*types.Named)
 	kt, vt := mapT.Args[0], mapT.Args[1]
-	ent := g.cType(mapT) + "_ent"
 	var sb strings.Builder
-	// Grow at three quarters full, rehashing by moving entries.
-	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\taj_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; aj_size ocap = self->cap;\n\t\tself->ents = malloc(ncap * sizeof(%s)); self->used = calloc(ncap, 1); self->cap = ncap;\n", ent, ent)
-	fmt.Fprintf(&sb, "\t\tfor (aj_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; aj_size i_ = (aj_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\tfree(old); free(oused);\n\t}\n", g.hashFn(kt))
+	sb.WriteString(g.mapGrow(mapT))
 	sb.WriteString("\t" + g.mapProbe(mapT, "(*self)", "p_k") + "\n")
 	fmt.Fprintf(&sb, "\tif (self->used[i_]) { %s %s self->ents[i_].val = p_v; return; }\n", g.dropStmt(vt, "self->ents[i_].val"), g.dropStmt(kt, "p_k"))
 	sb.WriteString("\tself->used[i_] = 1; self->ents[i_].key = p_k; self->ents[i_].val = p_v; self->len++;")

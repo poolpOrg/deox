@@ -180,3 +180,99 @@ struct Keyed {
     fold(range(0, 4), 0, fn(acc, x) => { m += x; acc })
     assert(m == 6, "a passed closure writes the variable")
 }
+
+struct Tally {
+    hits: int
+    who: List[string]
+}
+
+@test fn map_values_in_place() {
+    var m = Map[string, Tally]()
+    m["a"] = Tally{ hits: 0, who: List[string]() }
+    m["a"].hits += 2
+    m["a"].who.push("x")
+    m["a"].who.push("y")
+    assert(m["a"].hits == 2 && m["a"].who.len() == 2, "a field and a list changed where they are")
+    m["a"] = Tally{ hits: 9, who: List[string]() }
+    assert(m["a"].hits == 9 && m["a"].who.len() == 0 && m.len() == 1, "a store replaces")
+    var counts = Map[int, int]()
+    for i in 0..5000 {
+        let k = i % 700
+        if counts.contains(k) { counts[k] += 1 } else { counts[k] = 1 }
+    }
+    assert(counts.len() == 700 && counts[0] == 8 && counts[699] == 7, "counters across growth")
+    var words = Map[string, size]()
+    for w in ["to", "be", "or", "not", "to", "be"] {
+        if !words.update(w, fn(n) { n += 1 }) { words[w.copy()] = 1 }
+    }
+    assert(words["to"] == 2 && words["or"] == 1 && words.len() == 4, "update, then insert when absent")
+}
+
+@test fn map_update_and_upsert() {
+    var m = Map[int, Tally]()
+    assert(!m.update(1, fn(t) { t.hits += 1 }) && m.len() == 0, "update of an absent key does nothing")
+    m.upsert(1, Tally{ hits: 10, who: List[string]() }, fn(t) { t.hits += 1 })
+    m.upsert(1, Tally{ hits: 50, who: List[string]() }, fn(t) { t.who.push("again") })
+    assert(m[1].hits == 11 && m[1].who.len() == 1 && m.len() == 1, "upsert keeps the value that is there")
+    assert(m.update(1, fn(t) { t = Tally{ hits: 0, who: List[string]() } }) && m[1].hits == 0, "update may replace")
+    for i in 0..2000 { m.upsert(i % 300, Tally{ hits: 0, who: List[string]() }, fn(t) { t.hits += 1 }) }
+    var total = 0
+    for t in m.values() { total += t.hits }
+    assert(m.len() == 300 && total == 2000, "upsert across growth")
+}
+
+@test fn map_values_and_clear() {
+    var m = Map[string, string]()
+    for i in 0..50 { m[f"k{i}"] = f"v{i}" }
+    var vs = m.values()
+    vs.sort(fn(a, b) => a < b)
+    assert(vs.len() == 50 && (vs.first() or "") == "v0" && (vs.last() or "") == "v9", "values are copies of all of them")
+    m.clear()
+    assert(m.len() == 0 && !m.contains("k1") && m.values().len() == 0 && m.keys().len() == 0, "clear")
+    m["again"] = "yes"
+    assert(m["again"] == "yes" && m.len() == 1, "usable after clear")
+}
+
+@test fn ordered_map_update_and_upsert() {
+    var m = ordered_map[string, Tally]()
+    assert(!m.update("a", fn(t) { t.hits += 1 }), "update of an absent key")
+    for w in ["pear", "apple", "fig", "apple", "kiwi", "apple"] {
+        m.upsert(w.copy(), Tally{ hits: 0, who: List[string]() }, fn(t) {
+            t.hits += 1
+            t.who.push("seen")
+        })
+    }
+    for i in 0..300 { m.upsert(f"n{i}", Tally{ hits: i, who: List[string]() }, fn(t) { t.hits += 1 }) }
+    {
+        let apple = m.get("apple") or panic("apple is gone")
+        assert(apple.hits == 3 && apple.who.len() == 3 && m.len() == 304, "upsert in place, rotations or not")
+    }
+    assert(m.update("fig", fn(t) { t.hits = 40 }) && (m.get("fig") or panic("fig")).hits == 40, "update")
+    assert((m.get("n299") or panic("n299")).hits == 300, "the last one inserted")
+    var order = ""
+    m.each_range("a", "l", fn(k, v) { order = order + k + " " })
+    assert(order == "apple fig kiwi ", "still in key order")
+}
+
+@test fn list_ends_and_order() {
+    var xs = List[string]()
+    assert((xs.first() or "none") == "none" && (xs.last() or "none") == "none", "ends of an empty list")
+    for w in ["a", "b", "c", "b"] { xs.push(w.copy()) }
+    assert((xs.first() or "") == "a" && (xs.last() or "") == "b", "first and last")
+    assert((xs.index_of("b") or 99) == 1 && (xs.index_of("z") or 99) == 99, "index_of finds the first")
+    xs.reverse()
+    assert((xs.first() or "") == "b" && (xs.get(1) or "") == "c" && (xs.last() or "") == "a", "reverse")
+    var more = List[string]()
+    for i in 0..100 { more.push(f"m{i}") }
+    xs.extend(more)
+    xs.extend(List[string]())
+    assert(xs.len() == 104 && (xs.get(4) or "") == "m0" && (xs.last() or "") == "m99", "extend moves them on, in order")
+    xs.truncate(200)
+    assert(xs.len() == 104, "truncate past the end")
+    xs.truncate(2)
+    assert(xs.len() == 2 && (xs.last() or "") == "c", "truncate")
+    var one = List[int]()
+    one.push(7)
+    one.reverse()
+    assert((one.first() or 0) == 7, "reverse of one")
+}

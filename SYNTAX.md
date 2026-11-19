@@ -513,6 +513,11 @@ fallback  or
 
 - `!` is logical not, `~` is bitwise not, `^` is binary xor. There is no
   `&^`.
+- `x[i]` indexes an array, a slice, a list and a string by position,
+  and a `Map` by key: `m[k]` is the value of a key that is there, to
+  read or to change in place (`m[k] += 1`, `m[k].items.push(x)`), and a
+  panic on a key that is not; `m[k] = v` inserts or replaces
+  (SPEC §8.2).
 - No `++` or `--`. Assignment and compound assignment (`+= -= *= /= %=
   <<= >>= &= |= ^=`) are statements, not expressions. A match arm may be
   one (§8); nothing else that takes an expression does.
