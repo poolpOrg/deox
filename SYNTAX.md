@@ -890,6 +890,32 @@ match op {
 }
 ```
 
+`match inout x` changes `x` where it lies. Each binding is another
+name for the part of `x` it matched, used as an `inout` parameter is:
+assigned, changed with a compound assignment, passed with `&`, the
+receiver of an `inout` method. `x` is a place the function may change,
+a `var`, an `inout` parameter, a field or an element of one, and it
+stays what it is: nothing is moved out of it or copied.
+
+```
+match inout shape {
+    Circle(r)  => r *= 2.0                // the radius of shape itself
+    Rect(w, h) => { w += 1.0; h += 1.0 }
+    Empty      => shape = Shape.Circle(r: 1.0)   // no binding: shape may be replaced
+}
+
+if let Some(buf) = inout conn.pending {   // also after the = of if let and while let
+    buf.push(line)
+}
+```
+
+While a binding lives, the part it names is reached through it alone:
+the subject is not assigned, moved or passed along whole, and two
+bindings of one arm name two parts, changed independently. The subject
+is held by a variable: one reached through a `ref mut` handle is
+changed by assignment through the handle (§10b), since another handle
+could reach it while the arm runs.
+
 `if let` and `while let` take the same `own`, after the `=`. The subject
 is consumed whether or not the pattern matches: when it does not, it is
 dropped before the else branch runs, and it is gone after the `if`

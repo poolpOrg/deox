@@ -323,7 +323,7 @@ func (c *Checker) recordBorrow(holder *types.Var, op *operand, pos token.Pos) {
 // root is the variable a returned borrow is traced through; when it is
 // nil the borrow has one only if every place leads to the same variable.
 func (c *Checker) recordBorrowOf(holder, root *types.Var, places []borrowPlace, pos token.Pos) {
-	if holder == nil || !holder.Borrowed || len(places) == 0 {
+	if holder == nil || !(holder.Borrowed || holder.InoutBind) || len(places) == 0 {
 		return
 	}
 	if root == nil {

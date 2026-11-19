@@ -62,6 +62,9 @@ type Info struct {
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
 	MatchDeref map[ast.Expr]bool
+	// MatchInout marks a match, if-let or while-let subject written
+	// after inout: the bindings name its payloads where they lie.
+	MatchInout map[ast.Expr]bool
 	// XlBorrow marks a field selection or a method call made through a
 	// ref mut handle whose result is kept as a borrow: the box behind
 	// the handle counts one more borrow from there until the scope of
@@ -275,6 +278,7 @@ func newInfo() *Info {
 		FuncRefs:    map[ast.Expr]*types.Func{},
 		Borrowed:    map[ast.Expr]bool{},
 		MatchDeref:  map[ast.Expr]bool{},
+		MatchInout:  map[ast.Expr]bool{},
 		XlBorrow:    map[ast.Expr]any{},
 		XlTemps:     map[ast.Expr]bool{},
 		XlExcl:      map[ast.Expr]bool{},

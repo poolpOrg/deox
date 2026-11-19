@@ -712,6 +712,8 @@ func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	}
 	code := "let " + v.Name() + ": " + typ
 	switch {
+	case v.InoutBind:
+		code = v.Name() + ": inout " + typ + " // names a part of the subject of match inout"
 	case v.IsParam && v.Mode != ast.Borrow:
 		code = v.Name() + ": " + v.Mode.String() + " " + typ + " // parameter"
 	case v.IsParam:

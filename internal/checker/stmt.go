@@ -732,7 +732,10 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 			borrow = false
 		}
 		held := len(c.fn.borrows)
-		if inner, ok := c.enumBehindHandle(st); ok {
+		inout := s.Inout && c.inoutSubject(s.Cond, subj, st, "if let ... = inout")
+		if inout {
+			borrow = false
+		} else if inner, ok := c.enumBehindHandle(st); ok {
 			c.holdSubject(s.Cond, subj, isMutHandle(st), "this if let")
 			st, borrow = inner, true
 			subj = c.behindHandle(subj)
@@ -746,7 +749,9 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 			// ends with the scope ifStmt and ifExpr open around this.
 			c.fn.borrowMarks[n-1] = len(c.fn.borrows)
 		}
+		c.patInout = inout
 		c.subjectPattern(s.Let, st, borrow, subj)
+		c.patInout = false
 		if c.irrefutable(s.Let, st) {
 			c.errorf(s.Let.Pos(), "this pattern always matches; use let instead of if let")
 		}
@@ -950,7 +955,10 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 					consumed = subj.v
 				}
 			}
-			if inner, ok := c.enumBehindHandle(st); ok {
+			inout := s.Inout && c.inoutSubject(s.Cond, subj, st, "while let ... = inout")
+			if inout {
+				borrow = false
+			} else if inner, ok := c.enumBehindHandle(st); ok {
 				c.holdSubject(s.Cond, subj, isMutHandle(st), "this while let")
 				st, borrow = inner, true
 				subj = c.behindHandle(subj)
@@ -958,7 +966,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 			} else if borrow && !types.IsTrivial(st) {
 				c.holdSubject(s.Cond, subj, false, "this while let")
 			}
+			c.patInout = inout
 			c.subjectPattern(s.Let, st, borrow, subj)
+			c.patInout = false
 			if c.irrefutable(s.Let, st) {
 				c.errorf(s.Let.Pos(), "this pattern always matches; the loop would never end")
 			}

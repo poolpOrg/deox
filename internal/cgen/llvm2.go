@@ -272,6 +272,9 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 		lv := &llVar{t: t}
 		switch {
+		case v.InoutBind:
+			// A binding of match inout is the place it matched.
+			lv.ptr = ptr
 		case l.isScalar(t):
 			lv.ptr = l.allocaVar(t, v, sanitize(v.Name()))
 			lv.ownsSlot = true
@@ -352,6 +355,10 @@ func (l *llGen) dropUnbound(t types.Type, ptr string, owned bool) {
 func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.Type) {
 	l.xlBinding(e)
 	t = l.typeOf(e)
+	if l.g.info.MatchInout[e] {
+		// The subject where it lies: the bindings are addresses in it.
+		return l.place(e), false, t
+	}
 	if l.g.info.MatchDeref[e] {
 		ptr, st := l.handleSubject(e)
 		return ptr, false, st

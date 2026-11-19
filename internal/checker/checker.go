@@ -107,6 +107,7 @@ type Checker struct {
 	optionType      *types.Named  // prelude Option
 	subjectTuple    *ast.TupleLit // the tuple being checked as the subject of a match
 	refutable       bool          // checking a pattern that may fail to match
+	patInout        bool          // checking the pattern of a match inout: bindings name parts of the subject
 	listType        *types.Named  // prelude List
 	mapType         *types.Named  // prelude Map
 	errorType       *types.Named  // prelude Error interface

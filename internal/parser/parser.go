@@ -914,6 +914,7 @@ func (p *Parser) parseIf() *ast.IfStmt {
 		s.Let = p.parsePattern()
 		p.expect(token.ASSIGN)
 		s.Own = p.got(token.OWN)
+		s.Inout = !s.Own && p.got(token.INOUT)
 	}
 	s.Cond = p.parseHeaderExpr()
 	s.Then = p.parseBlock()
@@ -948,6 +949,7 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 			s.Let = p.parsePattern()
 			p.expect(token.ASSIGN)
 			s.Own = p.got(token.OWN)
+			s.Inout = !s.Own && p.got(token.INOUT)
 		}
 		s.Cond = p.parseHeaderExpr()
 		s.Body = p.parseBlock()
@@ -1524,6 +1526,7 @@ func (p *Parser) parseFuncLit() ast.Expr {
 func (p *Parser) parseMatch() ast.Expr {
 	m := &ast.MatchExpr{At: p.expect(token.MATCH)}
 	m.Own = p.got(token.OWN)
+	m.Inout = !m.Own && p.got(token.INOUT)
 	m.Subject = p.parseHeaderExpr()
 	p.expect(token.LBRACE)
 	p.skipNewlines()

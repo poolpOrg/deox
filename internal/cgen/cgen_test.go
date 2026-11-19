@@ -166,6 +166,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop m!\nerr label-0-with-a-long-tail-so-it-allocates\ndrop i!\nerr label-0-with-a-long-tail-so-it-allocates\nok 120\ndrop m!\nerr 1 is odd, and this message allocates\ndrop i!\nerr 1 is odd, and this message allocates\nerr 1 is odd, and this message allocateslabel-9-with-a-long-tail-so-it-allocates\ndrop m!\nok 44\ndrop i!\nok 43\nok 120\ndrop m!\nok 45\ndrop i!\nerr 3 is odd, and this message allocates\nerr 3 is odd, and this message allocateslabel-9-with-a-long-tail-so-it-allocates\ndrop o!\nok 45\ndrop o!\nerr label-20-with-a-long-tail-so-it-allocates\ndrop l!\ndrop l!\ndrop l!\ndrop l!\ndrop l!\n133\n",
 		},
 		{
+			file:    "matchinout.aj",
+			wantOut: "1 2 one first:2\ndrop first with 2\n107 pair second:1 x106\ndrop second with 1\n4 5 text hey!!\n0 empty\none m++:2 2 4 r1234\ndrop m++ with 2\npair p:2 x4 8\nopt has 2\n0 after 3\ntext aa one in-list:1\none replaced:0\ntext stt\ndrop replaced with 0\ndrop in-list with 1\ndrop opt with 2\ndrop p with 2\n",
+		},
+		{
 			file:    "noinline.aj",
 			wantOut: "111 112 b 1\n",
 		},
@@ -1254,6 +1258,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.aj", must: true},
 		{file: "../checker/testdata/ok/noinline.aj", must: true},
 		{file: "../checker/testdata/ok/guards.aj", must: true},
+		{file: "../checker/testdata/ok/matchinout.aj", must: true},
 		{file: "../checker/testdata/ok/exittemps.aj", must: true},
 		{file: "../checker/testdata/ok/zeroarr.aj", must: true},
 		{file: "../checker/testdata/ok/neverend.aj", must: true},

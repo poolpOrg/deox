@@ -313,6 +313,10 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
 		return
 	}
+	if v.InoutBind {
+		c.errorf(pos, "%s names a part of the subject of a match inout and cannot be moved out of it; assign it a new value, exchange it with replace(&%s, ...), or match own to take the parts", v.Name(), v.Name())
+		return
+	}
 	if v.Mode == ast.Inout && v.IsParam {
 		c.errorf(pos, "%s is an inout parameter and cannot be moved out of; assign a new value to it instead", v.Name())
 		return
@@ -3310,6 +3314,41 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 	return op
 }
 
+// inoutSubject checks the subject of a match inout, an if let or a
+// while let written with inout: a place the function may change, as &
+// asks of an argument, and one that lies in a variable, not behind a
+// handle. It marks the subject for the backends and reports whether
+// the bindings name its parts. They do when the subject is refused as
+// well, so that it is one error; not when it is a handle to an enum,
+// which is then matched as any handle is.
+func (c *Checker) inoutSubject(e ast.Expr, subj *operand, st types.Type, form string) bool {
+	pos := e.Pos()
+	if _, ok := c.enumBehindHandle(st); ok {
+		c.errorf(pos, "%s cannot reach through a handle: the subject is a %s; match it without inout and change the object through the handle", form, st)
+		return false
+	}
+	switch {
+	case subj.viaRef || subj.xlNode != nil:
+		c.errorf(pos, "%s cannot reach through a handle: the object may be reached by another handle while the arm runs; change its fields by assignment (h.field = value), or move the value out with replace(&h.field, ...), match it, and put it back", form)
+		return true
+	case subj.place && subj.v != nil && subj.borrowed && !ownedRoot(subj.v):
+		c.errorf(pos, "%s cannot change %s through a shared borrow; take it as an inout parameter", form, subj.v.Name())
+		return true
+	case !subj.place || !subj.mutable:
+		if subj.v != nil && subj.place && !subj.mutable {
+			c.errorf(pos, "%s changes %s in place, and %s is immutable; declare it with var, or take it as an inout parameter", form, subj.v.Name(), subj.v.Name())
+		} else {
+			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without inout and own what it binds", form)
+		}
+		return true
+	}
+	if !c.checkMutableOp(subj, "change", pos) {
+		return true
+	}
+	c.info.MatchInout[e] = true
+	return true
+}
+
 // subjectPattern checks a pattern against a subject. The bindings of a
 // tuple of borrows borrow from the variable of their own element.
 func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, subj *operand) {
@@ -3844,9 +3883,12 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.consume(subj, "match own")
 		bindBorrow = false
 	}
+	inout := e.Inout && c.inoutSubject(e.Subject, subj, st, "match inout")
 	c.enterBorrowScope()
 	defer c.leaveBorrowScope()
-	if inner, ok := c.enumBehindHandle(st); ok {
+	if inout {
+		bindBorrow = false
+	} else if inner, ok := c.enumBehindHandle(st); ok {
 		// Matching through a handle: the object is shared, so its
 		// payloads are never moved out, only borrowed.
 		c.holdSubject(e.Subject, subj, isMutHandle(st), "this match")
@@ -3869,7 +3911,9 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.pushScope()
 		pats = append(pats, arm.Pattern)
 		c.patDerefs = heldBoxes
+		c.patInout = inout
 		c.subjectPattern(arm.Pattern, st, bindBorrow, subj)
+		c.patInout = false
 		if arm.Guard != nil {
 			c.armGuard(arm)
 		}
@@ -4220,7 +4264,9 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		whole := c.bindWhole(p.Bind, t, borrowed, from)
 		inner := c.pattern(p.Pat, t, borrowed, from)
-		if inner > 0 && !whole.Borrowed && !types.IsTrivial(t) {
+		if inner > 0 && c.patInout {
+			c.errorf(p.Pat.Pos(), "%s names the whole value to change, so the pattern after @ cannot name a part of it as well: the two would change the same place; bind %s alone, or the parts alone", p.Bind.Name, p.Bind.Name)
+		} else if inner > 0 && !whole.Borrowed && !types.IsTrivial(t) {
 			c.errorf(p.Pat.Pos(), "%s takes the whole value, so the pattern after @ cannot take a part of it as well; bind %s alone and read the part from it, or match by borrow", p.Bind.Name, p.Bind.Name)
 		}
 		return inner + 1
@@ -4252,7 +4298,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		n := 0
 		for i, el := range p.Elems {
-			n += c.pattern(el, tt.Elems[i], borrowed, endPlaces(from))
+			n += c.pattern(el, tt.Elems[i], borrowed, c.partPlaces(from, strconv.Itoa(i)))
 		}
 		return n
 	case *ast.StructPat:
@@ -4304,7 +4350,11 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		n := 0
 		for i, a := range p.Args {
-			n += c.pattern(a, fields[i].Type, borrowed, endPlaces(from))
+			part := fields[i].Name
+			if part == "" {
+				part = strconv.Itoa(i)
+			}
+			n += c.pattern(a, fields[i].Type, borrowed, c.partPlaces(from, v.Name+"."+part))
 		}
 		return n
 	case *ast.OrPat:
@@ -4324,10 +4374,29 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 	return 0
 }
 
+// partPlaces is the place of one part of a matched value: a payload of
+// a variant, an element of a tuple. A borrow holds the value as a
+// whole, the path ended. The bindings of a match inout each change
+// their own part, so each part is a place of its own under the value:
+// two of them do not conflict, and both conflict with the value.
+func (c *Checker) partPlaces(from []borrowPlace, part string) []borrowPlace {
+	if c.patInout {
+		return fieldPlaces(from, part)
+	}
+	return endPlaces(from)
+}
+
 // bindWhole declares the variable a pattern binds to a value of type t.
 func (c *Checker) bindWhole(p *ast.BindPat, t types.Type, borrowed bool, from []borrowPlace) *types.Var {
 	v := types.NewVar(p.Name, p.At, t)
 	v.Borrowed = (borrowed && !types.IsTrivial(t)) || isView(t)
+	if c.patInout {
+		// Another name for the part of the subject it matched: used
+		// like an inout parameter, and recorded as holding that part,
+		// so that the subject cannot be replaced under it.
+		v.Borrowed = false
+		v.InoutBind, v.IsParam, v.Mode = true, true, ast.Inout
+	}
 	v.Depth = c.fn.depth
 	c.declare(c.fn.scope, p.Name, v, p.At)
 	c.fn.varLoop[v] = c.fn.loopDepth

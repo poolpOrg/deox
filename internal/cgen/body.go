@@ -656,6 +656,21 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		if v == nil {
 			return
 		}
+		if v.InoutBind {
+			// A binding of match inout is the address of what it
+			// matched, as an inout parameter is.
+			g.fn.varN++
+			cv := &cvar{v: v, name: fmt.Sprintf("%s_%d", localC(v.Name()), g.fn.varN), typ: t, ptr: true}
+			if g.fn.frameVars[v] {
+				cv.inFrame = true
+				cv.name = g.frameSlot(g.cType(t)+" *", cv.name)
+				g.w("%s = &%s;", cv.name, path)
+			} else {
+				g.w("%s *%s = &%s;", g.cType(t), cv.name, path)
+			}
+			g.fn.vars[v] = cv
+			return
+		}
 		cv := g.newLocal(v, t)
 		g.declLocal(cv, path)
 		if cv.owned && owned {
@@ -3668,6 +3683,13 @@ func (g *Gen) matchSubject(e ast.Expr) (string, bool) {
 func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 	g.xlBinding(e)
 	t := g.typeOf(e)
+	if g.info.MatchInout[e] {
+		// The subject where it lies: the patterns test it there and the
+		// bindings are pointers into it (bindPattern).
+		tmp := g.tmp("m")
+		g.w("%s *%s = &%s;", g.cType(t), tmp, g.genPlace(e))
+		return "(*" + tmp + ")", false
+	}
 	if own && !g.info.MatchDeref[e] && !isTrivial(t) {
 		tmp := g.tmp("m")
 		g.w("%s %s = %s;", g.cType(t), tmp, g.genExpr(e, true))

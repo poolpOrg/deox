@@ -1364,9 +1364,14 @@ type Var struct {
 	IsParam  bool
 	Borrowed bool // holds a borrow
 	Root     *Var // the variable a borrow local derives from, if known
-	Pub      bool
-	Pkg      *Package
-	Depth    int // function nesting depth, for closure capture
+	// InoutBind marks a binding of `match inout x`: another name for a
+	// part of x, which is changed through it. It behaves as an inout
+	// parameter does (IsParam and Mode say so) and is recorded as
+	// borrowing the place it names.
+	InoutBind bool
+	Pub       bool
+	Pkg       *Package
+	Depth     int // function nesting depth, for closure capture
 }
 
 // NewVar creates a variable object.

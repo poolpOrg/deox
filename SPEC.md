@@ -712,6 +712,26 @@ asked for with `own` before the subject, in `match`, `if let` and
 `while let` (SYNTAX.md §20): the variable is consumed whether or not
 the pattern matches, and what no binding takes is dropped there.
 
+Changing a payload where it lies is asked for with `inout` in the same
+place: `match inout x`, `if let P = inout x`, `while let P = inout x`.
+The subject is then a place the function may change, as `&x` asks of
+an argument, and each binding is that part of the subject itself, with
+the standing of an `inout` parameter: it is assigned, passed by `&`
+and is the receiver of `inout` methods, and it cannot be moved out of.
+It is the third of the three words a parameter has, and it means the
+same thing: a borrow by default, `own` to take, `inout` to change. A
+binding holds the part it names for as long as it is in scope, as a
+mutable borrow at a call does for the call: the subject cannot be
+assigned, moved or dropped under it, a call cannot be handed the
+binding by `&` and the subject besides, and the bindings of one arm
+hold separate parts (`x.Rect.w` and `x.Rect.h`), so one does not lock
+out the other. An arm that binds nothing may replace the subject,
+which is how a state machine steps: `Idle => state = State.Running(0)`.
+The subject is not reached through a `ref mut` handle, where
+exclusivity is a run-time count that an arm of any length would hold
+(§2.9): there a field is assigned through the handle, or exchanged
+with `replace`. A guard reads the bindings, as it does in any match.
+
 A match arm may have a **guard**, `pattern if cond => body`. The guard
 is evaluated after the pattern has matched and before the arm is
 chosen; when it is false the next arm is tried, against a subject that
