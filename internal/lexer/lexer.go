@@ -179,6 +179,14 @@ func (l *Lexer) Next() token.Token {
 
 		switch {
 		case isLetter(c):
+			// A byte above ASCII starts a name only when its character
+			// is a letter: scanIdent would read nothing of any other,
+			// and the same empty name would be returned forever.
+			if c >= utf8.RuneSelf {
+				if r, _ := utf8.DecodeRune(l.src[l.off:]); !unicode.IsLetter(r) {
+					return l.scanOperator(pos)
+				}
+			}
 			return l.scanIdent(pos)
 		case isDigit(c):
 			return l.scanNumber(pos)

@@ -3,6 +3,7 @@ package lexer
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/poolpOrg/aljunalang/internal/token"
 )
@@ -115,5 +116,38 @@ func TestErrors(t *testing.T) {
 	_, errs = All([]byte("a $ b"))
 	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "unexpected character") {
 		t.Errorf("expected unexpected character error, got %v", errs)
+	}
+}
+
+// TestNonLetterAboveASCII checks that a character above ASCII that is
+// not a letter is an error the lexer moves past: it once read it as a
+// name of no characters, again and again, and never ended.
+func TestNonLetterAboveASCII(t *testing.T) {
+	for _, src := range []string{"let x = 𝄞", "𝄞", "a → b", "x\u00a0y", "é𝄞 + 1", "\xff\xfe"} {
+		type result struct {
+			toks []token.Token
+			errs []*Error
+		}
+		done := make(chan result, 1)
+		go func() {
+			toks, errs := All([]byte(src))
+			done <- result{toks, errs}
+		}()
+		select {
+		case r := <-done:
+			if r.toks[len(r.toks)-1].Kind != token.EOF {
+				t.Errorf("%q: the last token is %v, want EOF", src, r.toks[len(r.toks)-1])
+			}
+			if len(r.errs) == 0 || !strings.Contains(r.errs[0].Msg, "unexpected character") {
+				t.Errorf("%q: errors %v, want an unexpected character", src, r.errs)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%q: the lexer did not end", src)
+		}
+	}
+	// A letter above ASCII still starts a name.
+	toks, errs := All([]byte("été = 1"))
+	if len(errs) != 0 || toks[0].Kind != token.IDENT || toks[0].Lit != "été" {
+		t.Errorf("été: %v %v", toks, errs)
 	}
 }
