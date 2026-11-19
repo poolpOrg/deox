@@ -195,9 +195,10 @@ jobs:
         # virtual environment whose python3 comes first on the PATH.
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
+          sudo apt-get install -y -qq gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv \
+            zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet cryptography cryptography-vectors pynacl blake3 argon2-cffi bcrypt passlib
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet cryptography cryptography-vectors pynacl blake3 argon2-cffi bcrypt passlib websockets h2 hpack httpx
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           export PATH="$RUNNER_TEMP/venv/bin:$PATH"
           for tool in cc gcc clang openssl gzip b3sum python3; do
