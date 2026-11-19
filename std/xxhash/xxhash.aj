@@ -13,6 +13,8 @@
 // than one stripe of input, 32 bytes for the 64-bit sum and 16 for
 // the 32-bit one, whatever is fed to it.
 
+import "binary"
+
 let p64_1: u64 = 0x9E3779B185EBCA87
 let p64_2: u64 = 0xC2B2AE3D27D4EB4F
 let p64_3: u64 = 0x165667B19E3779F9
@@ -24,14 +26,6 @@ let p32_2: u32 = 0x85EBCA77
 let p32_3: u32 = 0xC2B2AE3D
 let p32_4: u32 = 0x27D4EB2F
 let p32_5: u32 = 0x165667B1
-
-fn le64(s: string, i: size) -> u64 {
-    return u64(s[i]) | u64(s[i + 1]) << 8 | u64(s[i + 2]) << 16 | u64(s[i + 3]) << 24 | u64(s[i + 4]) << 32 | u64(s[i + 5]) << 40 | u64(s[i + 6]) << 48 | u64(s[i + 7]) << 56
-}
-
-fn le32(s: string, i: size) -> u32 {
-    return u32(s[i]) | u32(s[i + 1]) << 8 | u32(s[i + 2]) << 16 | u32(s[i + 3]) << 24
-}
 
 fn rotl64(x: u64, r: u64) -> u64 {
     return x << r | x >> (64 - r)
@@ -85,23 +79,19 @@ pub fn (h: inout Hasher64) update(data: string) {
     if h.held.len() > 0 {
         at = 32 - h.held.len()
         let first = h.held + data[..at]
-        v1 = round64(v1, le64(first, 0))
-        v2 = round64(v2, le64(first, 8))
-        v3 = round64(v3, le64(first, 16))
-        v4 = round64(v4, le64(first, 24))
+        v1 = round64(v1, binary.u64_le(first, 0))
+        v2 = round64(v2, binary.u64_le(first, 8))
+        v3 = round64(v3, binary.u64_le(first, 16))
+        v4 = round64(v4, binary.u64_le(first, 24))
     }
     let n = data.len()
-    // The primes as locals: a package-level value is read from memory
-    // at each use.
-    let k1: u64 = 0x9E3779B185EBCA87
-    let k2: u64 = 0xC2B2AE3D27D4EB4F
     while at + 32 <= n {
-        // One slice, so the eight loads below check their bounds once.
+        // One slice, so the four loads below check their bounds once.
         let s = data[at..at + 32]
-        v1 = u64.wrapping_mul(rotl64(u64.wrapping_add(v1, u64.wrapping_mul((u64(s[0]) | u64(s[1]) << 8 | u64(s[2]) << 16 | u64(s[3]) << 24 | u64(s[4]) << 32 | u64(s[5]) << 40 | u64(s[6]) << 48 | u64(s[7]) << 56), k2)), 31), k1)
-        v2 = u64.wrapping_mul(rotl64(u64.wrapping_add(v2, u64.wrapping_mul((u64(s[8]) | u64(s[9]) << 8 | u64(s[10]) << 16 | u64(s[11]) << 24 | u64(s[12]) << 32 | u64(s[13]) << 40 | u64(s[14]) << 48 | u64(s[15]) << 56), k2)), 31), k1)
-        v3 = u64.wrapping_mul(rotl64(u64.wrapping_add(v3, u64.wrapping_mul((u64(s[16]) | u64(s[17]) << 8 | u64(s[18]) << 16 | u64(s[19]) << 24 | u64(s[20]) << 32 | u64(s[21]) << 40 | u64(s[22]) << 48 | u64(s[23]) << 56), k2)), 31), k1)
-        v4 = u64.wrapping_mul(rotl64(u64.wrapping_add(v4, u64.wrapping_mul((u64(s[24]) | u64(s[25]) << 8 | u64(s[26]) << 16 | u64(s[27]) << 24 | u64(s[28]) << 32 | u64(s[29]) << 40 | u64(s[30]) << 48 | u64(s[31]) << 56), k2)), 31), k1)
+        v1 = round64(v1, binary.u64_le(s, 0))
+        v2 = round64(v2, binary.u64_le(s, 8))
+        v3 = round64(v3, binary.u64_le(s, 16))
+        v4 = round64(v4, binary.u64_le(s, 24))
         at += 32
     }
     h.v1 = v1
@@ -128,11 +118,11 @@ pub fn (h: Hasher64) sum() -> u64 {
     let s = h.held
     var at: size = 0
     while at + 8 <= s.len() {
-        acc = u64.wrapping_add(u64.wrapping_mul(rotl64(acc ^ round64(0, le64(s, at)), 27), p64_1), p64_4)
+        acc = u64.wrapping_add(u64.wrapping_mul(rotl64(acc ^ round64(0, binary.u64_le(s, at)), 27), p64_1), p64_4)
         at += 8
     }
     if at + 4 <= s.len() {
-        acc = u64.wrapping_add(u64.wrapping_mul(rotl64(acc ^ u64.wrapping_mul(u64(le32(s, at)), p64_1), 23), p64_2), p64_3)
+        acc = u64.wrapping_add(u64.wrapping_mul(rotl64(acc ^ u64.wrapping_mul(u64(binary.u32_le(s, at)), p64_1), 23), p64_2), p64_3)
         at += 4
     }
     while at < s.len() {
@@ -186,20 +176,18 @@ pub fn (h: inout Hasher32) update(data: string) {
     if h.held.len() > 0 {
         at = 16 - h.held.len()
         let first = h.held + data[..at]
-        v1 = round32(v1, le32(first, 0))
-        v2 = round32(v2, le32(first, 4))
-        v3 = round32(v3, le32(first, 8))
-        v4 = round32(v4, le32(first, 12))
+        v1 = round32(v1, binary.u32_le(first, 0))
+        v2 = round32(v2, binary.u32_le(first, 4))
+        v3 = round32(v3, binary.u32_le(first, 8))
+        v4 = round32(v4, binary.u32_le(first, 12))
     }
     let n = data.len()
-    let k1: u32 = 0x9E3779B1
-    let k2: u32 = 0x85EBCA77
     while at + 16 <= n {
         let s = data[at..at + 16]
-        v1 = u32.wrapping_mul(rotl32(u32.wrapping_add(v1, u32.wrapping_mul(u32(s[0]) | u32(s[1]) << 8 | u32(s[2]) << 16 | u32(s[3]) << 24, k2)), 13), k1)
-        v2 = u32.wrapping_mul(rotl32(u32.wrapping_add(v2, u32.wrapping_mul(u32(s[4]) | u32(s[5]) << 8 | u32(s[6]) << 16 | u32(s[7]) << 24, k2)), 13), k1)
-        v3 = u32.wrapping_mul(rotl32(u32.wrapping_add(v3, u32.wrapping_mul(u32(s[8]) | u32(s[9]) << 8 | u32(s[10]) << 16 | u32(s[11]) << 24, k2)), 13), k1)
-        v4 = u32.wrapping_mul(rotl32(u32.wrapping_add(v4, u32.wrapping_mul(u32(s[12]) | u32(s[13]) << 8 | u32(s[14]) << 16 | u32(s[15]) << 24, k2)), 13), k1)
+        v1 = round32(v1, binary.u32_le(s, 0))
+        v2 = round32(v2, binary.u32_le(s, 4))
+        v3 = round32(v3, binary.u32_le(s, 8))
+        v4 = round32(v4, binary.u32_le(s, 12))
         at += 16
     }
     h.v1 = v1
@@ -222,7 +210,7 @@ pub fn (h: Hasher32) sum() -> u32 {
     let s = h.held
     var at: size = 0
     while at + 4 <= s.len() {
-        acc = u32.wrapping_mul(rotl32(u32.wrapping_add(acc, u32.wrapping_mul(le32(s, at), p32_3)), 17), p32_4)
+        acc = u32.wrapping_mul(rotl32(u32.wrapping_add(acc, u32.wrapping_mul(binary.u32_le(s, at), p32_3)), 17), p32_4)
         at += 4
     }
     while at < s.len() {

@@ -522,13 +522,16 @@ static inline void aj_sb_push_byte(aj_sb *sb, char c) {
 	if (__builtin_expect(sb->len == sb->cap, 0)) aj_sb_reserve(sb, 1);
 	sb->data[sb->len++] = c;
 }
-/* A short string is copied as sixteen bytes whatever its length, when
- * there is room for them and the string's own buffer holds that many
- * from where it starts: the load stays inside the buffer the string
- * shares, the store inside the builder's capacity. */
+/* A short string is copied as thirty-two bytes whatever its length,
+ * when there is room for them and the string's own buffer holds that
+ * many from where it starts: the loads stay inside the buffer the
+ * string shares, the stores inside the builder's capacity. */
 static inline void aj_sb_push_str(aj_sb *sb, aj_string s) {
-	if (s.len <= 16 && sb->cap - sb->len >= 16 && s.buf->len >= s.off && s.buf->len - s.off >= 16) {
-		memcpy(sb->data + sb->len, s.buf->data + s.off, 16);
+	if (s.len <= 32 && sb->cap - sb->len >= 32 && s.buf->len >= s.off && s.buf->len - s.off >= 32) {
+		const char *p = s.buf->data + s.off;
+		char *d = sb->data + sb->len;
+		memcpy(d, p, 16);
+		memcpy(d + 16, p + 16, 16);
 		sb->len += s.len;
 		return;
 	}
@@ -642,18 +645,23 @@ AJ_SB_WORD(u64_be, uint64_t)
 /* Appends n bytes starting at offset `from` of the builder itself, as
  * if one byte at a time: when from + n passes the end, the bytes just
  * written are read again, which repeats the last len - from bytes (an
- * LZ77 match). The common case, a short match at a distance of sixteen
- * or more with room to spare, is two fixed copies of sixteen bytes:
- * the second may read what the first wrote, never anything unwritten,
- * and both stay inside the capacity. Everything else is the slow path. */
+ * LZ77 match). The common cases are done here, in steps of sixteen
+ * bytes when the source is that far behind and of eight when it is
+ * eight behind: a step reads only bytes that were there or that an
+ * earlier step wrote, and the last may write up to fifteen bytes past
+ * the n asked for, inside the capacity, which is why sixteen bytes of
+ * room beyond n are wanted. Everything else is the slow path. */
 void aj_sb_copy_within_slow(aj_sb *sb, aj_size from, aj_size n);
 static inline void aj_sb_copy_within(aj_sb *sb, aj_size from, aj_size n) {
-	aj_size len = sb->len;
-	if (__builtin_expect(from < len && len - from >= 16 && n <= 32 && sb->cap - len >= 32, 1)) {
-		char *d = sb->data + len;
+	aj_size len = sb->len, room = sb->cap - len;
+	if (__builtin_expect(from < len && len - from >= 8 && room >= 16 && room - 16 >= n, 1)) {
+		char *d = sb->data + len, *e = d + n;
 		const char *s = sb->data + from;
-		memcpy(d, s, 16);
-		memcpy(d + 16, s + 16, 16);
+		if (len - from >= 16) {
+			do { memcpy(d, s, 16); d += 16; s += 16; } while (d < e);
+		} else {
+			do { memcpy(d, s, 8); d += 8; s += 8; } while (d < e);
+		}
 		sb->len = len + n;
 		return;
 	}

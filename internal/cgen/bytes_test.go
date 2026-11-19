@@ -66,3 +66,39 @@ func TestBytePrimitives(t *testing.T) {
 	}
 	run("LLVM", compileLLVM(t, bc, ll))
 }
+
+// TestLZDecoders: std/lz4 and std/zstd decode onto one buffer with
+// copy_within, push and word loads. Data with literals, runs and
+// matches near and far goes through each, in one call and through a
+// Reader fed a few bytes at a time, under both backends: the first
+// number counts the results that differ from the input.
+func TestLZDecoders(t *testing.T) {
+	needCC(t)
+	const want = "0 58a99f8c1a8733c3\n"
+	src, err := os.ReadFile("testdata/lzround.aj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lzround.aj", src)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if out, err := exec.Command(compileC(t, c)).CombinedOutput(); err != nil || string(out) != want {
+		t.Errorf("C backend: got %q, %v, want %q", out, err, want)
+	}
+	if _, err := exec.LookPath(clangPath()); err != nil {
+		t.Log("no clang: the LLVM backend is not run")
+		return
+	}
+	bc, ll, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatalf("the LLVM backend: %v", err)
+	}
+	if out, err := exec.Command(compileLLVM(t, bc, ll)).CombinedOutput(); err != nil || string(out) != want {
+		t.Errorf("LLVM backend: got %q, %v, want %q", out, err, want)
+	}
+}

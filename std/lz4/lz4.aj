@@ -22,10 +22,12 @@
 // decoder produce more than the frame's block size allows, 4 MiB at
 // most (8 MiB in a legacy frame), and decompress stops at
 // default_max_output, 1 GiB, or at the cap it is given. decompress
-// holds its output, twice while it joins the pieces at the end. A
-// Reader holds one block of input, one block of output and the 64 KiB
-// that matches may reach back into: about 9 MiB at the largest block
-// size, and about 200 KiB at the smallest.
+// decodes into the string it returns and holds nothing else of that
+// size. A Reader holds one block of input, the block it decoded and
+// a window of the output that matches may reach back into, 64 KiB
+// and what was decoded since it was last cut down: about 13 MiB at
+// the largest block size, and about 600 KiB at the smallest.
+import "binary"
 import "io"
 import "strings"
 import "xxhash"
@@ -64,30 +66,6 @@ fn corrupt[T](at: size, why: string) -> Result[T, Error] {
     return Err(Error.Corrupt(at: at, why: why.copy()))
 }
 
-// Decoded bytes are kept in pieces of 16 KiB: the ones that are full,
-// as strings, and the one being filled, as a strbuf. A match that
-// reaches into a full piece is copied from it in one move; only one
-// that reaches into the piece being filled, which may overlap what it
-// writes, goes byte by byte. `dropped` is how many full pieces have
-// been let go: the byte at position p is in piece (p >> 14) - dropped.
-//
-// emit appends data to the pieces.
-fn emit(cur0: own strbuf, chunks: inout List[string], data: string) -> strbuf {
-    var cur = cur0
-    var at: size = 0
-    while at < data.len() {
-        var n = data.len() - at
-        if n > 16384 - cur.len() { n = 16384 - cur.len() }
-        cur.push(data[at..at + n])
-        at += n
-        if cur.len() == 16384 {
-            chunks.push(cur.into_string())
-            cur = strbuf()
-        }
-    }
-    return cur
-}
-
 // What run reports instead of an error value.
 let run_ok: int = 0
 let run_short: int = 1
@@ -106,107 +84,58 @@ fn run_message(code: int) -> string {
     }
 }
 
-// run decodes the block blk onto the pieces: at most `most` bytes, with
-// matches reaching back to position floor at the oldest. It returns
-// the piece being filled and one of the codes above.
-fn run(cur0: own strbuf, chunks: inout List[string], dropped: size, floor: size, blk: string, most: size) -> (strbuf, int) {
-    var cur = cur0
-    var cbase = (dropped + chunks.len()) << 14
+// run decodes the block blk onto out: at most `most` bytes, with
+// matches reaching back to offset floor of out at the oldest. It
+// returns one of the codes above.
+fn run(out: inout strbuf, floor: size, blk: string, most: size) -> int {
     let n = blk.len()
     var p: size = 0
     var made: size = 0
     loop {
-        if p >= n { return (cur, run_end) }
+        if p >= n { return run_end }
         let token = size(blk[p])
         p += 1
         var llen = token >> 4
         if llen == 15 {
             loop {
-                if p >= n { return (cur, run_short) }
+                if p >= n { return run_short }
                 let b = size(blk[p])
                 p += 1
                 llen += b
                 if b != 255 { break }
-                if llen > most { return (cur, run_large) }
+                if llen > most { return run_large }
             }
         }
-        if llen > n - p { return (cur, run_short) }
+        if llen > n - p { return run_short }
         made += llen
-        if made > most { return (cur, run_large) }
+        if made > most { return run_large }
         if llen > 0 {
-            if cur.len() + llen < 16384 {
-                cur.push(blk[p..p + llen])
-                p += llen
-            } else {
-                while llen > 0 {
-                    var k = 16384 - cur.len()
-                    if k > llen { k = llen }
-                    cur.push(blk[p..p + k])
-                    p += k
-                    llen -= k
-                    if cur.len() == 16384 {
-                        chunks.push(cur.into_string())
-                        cur = strbuf()
-                        cbase += 16384
-                    }
-                }
-            }
+            out.push(blk[p..p + llen])
+            p += llen
         }
         // The last sequence is literals alone.
-        if p == n { return (cur, run_ok) }
-        if n - p < 2 { return (cur, run_short) }
-        let offset = size(blk[p]) | size(blk[p + 1]) << 8
+        if p == n { return run_ok }
+        if n - p < 2 { return run_short }
+        let offset = size(binary.u16_le(blk, p))
         p += 2
-        if offset == 0 { return (cur, run_zero) }
+        if offset == 0 { return run_zero }
         var mlen = (token & 15) + 4
         if mlen == 19 {
             loop {
-                if p >= n { return (cur, run_short) }
+                if p >= n { return run_short }
                 let b = size(blk[p])
                 p += 1
                 mlen += b
                 if b != 255 { break }
-                if mlen > most { return (cur, run_large) }
+                if mlen > most { return run_large }
             }
         }
         made += mlen
-        if made > most { return (cur, run_large) }
-        let fill = cur.len()
-        if offset > cbase + fill - floor { return (cur, run_reach) }
-        if offset <= fill && fill + mlen < 16384 {
-            // The whole match lies in the piece being filled.
-            var from = fill - offset
-            for _ in 0..mlen {
-                cur.push_byte(cur.get(from) or 0)
-                from += 1
-            }
-            continue
-        }
-        var src = cbase + fill - offset
-        var rest = mlen
-        if src < dropped << 14 { return (cur, run_reach) }
-        while rest > 0 {
-            var k = 16384 - cur.len()
-            if k > rest { k = rest }
-            if src >= cbase {
-                var from = src - cbase
-                for _ in 0..k {
-                    cur.push_byte(cur.get(from) or 0)
-                    from += 1
-                }
-            } else {
-                let o = src & 16383
-                if k > 16384 - o { k = 16384 - o }
-                cur.push(chunks[(src >> 14) - dropped][o..o + k])
-            }
-            src += k
-            rest -= k
-            if cur.len() == 16384 {
-                chunks.push(cur.into_string())
-                cur = strbuf()
-                cbase += 16384
-            }
-        }
+        if made > most { return run_large }
+        let fill = out.len()
+        if offset > fill - floor { return run_reach }
+        // A match that reaches into what it writes repeats it.
+        out.copy_within(fill - offset, mlen)
     }
 }
 
@@ -214,13 +143,11 @@ fn run(cur0: own strbuf, chunks: inout List[string], dropped: size, floor: size,
 /// at most max bytes. A block does not say how long its content is:
 /// the caller knows, or sets a cap.
 pub fn decompress_block(data: string, max: size) -> Result[string, Error] {
-    var chunks = List[string]()
-    let (cur, code) = run(strbuf(), &chunks, 0, 0, data, max)
+    var out = strbuf()
+    let code = run(&out, 0, data, max)
     if code == run_large { return Err(Error.TooLarge(limit: max)) }
     if code != run_ok { return corrupt(0, run_message(code)) }
-    chunks.push(cur.into_string())
-    if chunks.len() == 1 { return Ok(chunks.pop() or "") }
-    return Ok(strings.join(chunks, ""))
+    return Ok(out.into_string())
 }
 
 // A hash table of positions for the matcher, and the data behind the
@@ -532,22 +459,28 @@ pub fn decompress(data: string) -> Result[string, Error] {
     return decompress_max(data, default_max_output)
 }
 
-/// decompress with a limit of max bytes of output in all. While the
-/// pieces of the output are joined at the end, the output is held
-/// twice.
+/// decompress with a limit of max bytes of output in all. The frames
+/// are decoded into one buffer, which becomes the string returned.
 pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
     var r = reader(Whole{ data: data.copy(), pos: 0 })
-    var parts = List[string]()
-    var total: size = 0
-    loop {
-        let piece = r.read_some(1 << 30)?
-        if piece.len() == 0 { break }
-        if piece.len() > max - total { return Err(Error.TooLarge(limit: max)) }
-        total += piece.len()
-        parts.push(piece)
+    r.whole = true
+    while r.state != at_end {
+        r.step()?
+        if r.win.len() > max { return Err(Error.TooLarge(limit: max)) }
     }
-    if parts.len() == 1 { return Ok(parts.pop() or "") }
-    return Ok(strings.join(parts, ""))
+    let out = replace(&r.win, strbuf()).into_string()
+    for f in r.sums {
+        if xxhash.sum32(out[f.from..f.to], 0) != f.sum { return Err(Error.Checksum(of: "content")) }
+    }
+    return Ok(out)
+}
+
+// The content of one frame within the output of decompress_max, and
+// the checksum the frame announced for it.
+struct Span {
+    from: size
+    to: size
+    sum: u32
 }
 
 // Whole is a string as an io.Reader, handing out what is asked for.
@@ -584,12 +517,15 @@ pub struct Reader[R: io.Reader] {
     skip: size
     state: int
     frame: Frame
-    /// The decoded bytes matches may still reach: full pieces, of
-    /// which `dropped` have been let go, and the piece being filled,
-    /// held in a list so that it can be taken out and put back.
-    chunks: List[string]
-    dropped: size
-    cur: List[strbuf]
+    /// The decoded bytes matches may still reach, and `base`, how
+    /// many bytes of output came before them and have been let go.
+    win: strbuf
+    base: size
+    /// Set by decompress: the window is the whole output, kept and
+    /// never copied to ready, and `sums` the content checksums still
+    /// to verify over it.
+    whole: bool
+    sums: List[Span]
     /// The position of the first byte a match may reach, and of the
     /// first byte not yet moved to ready.
     floor: size
@@ -605,9 +541,7 @@ pub struct Reader[R: io.Reader] {
 
 /// Reads LZ4 frames from r.
 pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    var cur = List[strbuf]()
-    cur.push(strbuf())
-    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: legacy_frame(), chunks: List[string](), dropped: 0, cur: cur, floor: 0, given: 0, produced: 0, sum: xxhash.new32(0), ready: List[string](), ready_at: 0, frames: 0, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: legacy_frame(), win: strbuf(), base: 0, whole: false, sums: List[Span](), floor: 0, given: 0, produced: 0, sum: xxhash.new32(0), ready: List[string](), ready_at: 0, frames: 0, why: "" }
 }
 
 // more reads from the source behind what is unread, `want` bytes when
@@ -627,38 +561,34 @@ fn (r: inout Reader[R]) more(want: size) -> Result[bool, Error] {
 
 // total is the position after the last decoded byte.
 fn (r: Reader[R]) total() -> size {
-    return ((r.dropped + r.chunks.len()) << 14) + r.cur[0].len()
+    return r.base + r.win.len()
 }
 
-// collect moves decoded bytes to ready: the full pieces, and with
-// `all` what the piece being filled holds too. Pieces further back
-// than the 64 KiB a match can reach are let go.
-fn (r: inout Reader[R]) collect(all: bool) {
-    let cbase = (r.dropped + r.chunks.len()) << 14
-    while r.given < cbase {
-        let piece = r.chunks[(r.given >> 14) - r.dropped][r.given & 16383..].copy()
-        r.given += piece.len()
+// The window is cut back to the 64 KiB a match can reach once it
+// holds this much more: moving 64 KiB down for every 256 KiB decoded
+// costs little, and for every 64 KiB would double the copying.
+let win_slack: size = 262144
+
+// collect moves the decoded bytes not yet handed out to ready, and
+// lets go of the window further back than a match can reach.
+fn (r: inout Reader[R]) collect() {
+    let total = r.total()
+    if r.given < total {
+        if r.whole {
+            // The window is the output, and its checksums are taken
+            // once it is a string (decompress_max).
+            r.given = total
+            return
+        }
+        let piece = r.win.substring(r.given - r.base, r.win.len())
+        r.given = total
         if r.frame.content_checksum { r.sum.update(piece) }
         r.ready.push(piece)
     }
-    if all {
-        var cur = r.cur.pop() or strbuf()
-        if r.given < cbase + cur.len() {
-            // The piece goes on being filled: what it holds is copied
-            // back, 16 KiB at most.
-            let s = cur.into_string()
-            let piece = s[r.given - cbase..].copy()
-            r.given = cbase + s.len()
-            if r.frame.content_checksum { r.sum.update(piece) }
-            r.ready.push(piece)
-            cur = strbuf()
-            cur.push(s)
-        }
-        r.cur.push(cur)
-    }
-    while r.chunks.len() > 0 && ((r.dropped + 1) << 14) + 65536 <= r.given {
-        discard r.chunks.remove(0)
-        r.dropped += 1
+    if !r.whole && r.win.len() > 65536 + win_slack {
+        let cut = r.win.len() - 65536
+        r.win.remove_front(cut)
+        r.base += cut
     }
 }
 
@@ -717,7 +647,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         // A legacy frame ends where the input does, or where another
         // frame starts.
         if r.frame.legacy && ((have == 0 && r.src_ended) || (have >= 4 && (is_frame(r.buf, r.pos) || is_legacy(r.buf, r.pos) || is_skippable(r.buf, r.pos)))) {
-            r.collect(true)
+            r.collect()
             r.frames += 1
             r.state = at_frame
             return Ok(())
@@ -729,7 +659,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             if len == 0 && !r.frame.legacy {
                 r.pos += 4
                 if r.frame.has_size && r.produced != r.frame.content { return corrupt(here, f"the frame holds {r.produced} bytes and announces {r.frame.content}") }
-                r.collect(true)
+                r.collect()
                 if r.frame.content_checksum {
                     r.state = at_sum
                 } else {
@@ -748,31 +678,33 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 let data = r.buf[r.pos + 4..r.pos + 4 + len].copy()
                 if r.frame.block_checksum && xxhash.sum32(data, 0) != u32_at(r.buf, r.pos + 4 + len) { return Err(Error.Checksum(of: "block")) }
                 let before = r.total()
-                var cur = r.cur.pop() or strbuf()
                 if raw {
-                    cur = emit(cur, &r.chunks, data)
+                    r.win.push(data)
                 } else {
                     // A block that stands alone reaches no further back
                     // than its own first byte; no block reaches beyond
-                    // the pieces still held.
-                    var floor = if r.frame.independent { before } else { r.floor }
-                    if floor < r.dropped << 14 { floor = r.dropped << 14 }
-                    let (left, code) = run(cur, &r.chunks, r.dropped, floor, data, r.frame.block_max)
-                    cur = left
-                    if code != run_ok {
-                        r.cur.push(cur)
-                        return corrupt(here, run_message(code))
-                    }
+                    // the window still held.
+                    let floor = if r.frame.independent { before } else { r.floor }
+                    // Room for what the block can decode to, which is
+                    // no more than 255 times its length, so that the
+                    // copies below find it there.
+                    r.win.reserve((if len < r.frame.block_max / 255 { len * 255 } else { r.frame.block_max }) + 64)
+                    let code = run(&r.win, if floor > r.base { floor - r.base } else { 0 }, data, r.frame.block_max)
+                    if code != run_ok { return corrupt(here, run_message(code)) }
                 }
-                r.cur.push(cur)
                 r.produced += r.total() - before
                 r.pos += 4 + len + tail
-                r.collect(false)
+                r.collect()
                 return Ok(())
             }
         }
     } else if have >= 4 {
-        if r.sum.sum() != u32_at(r.buf, r.pos) { return Err(Error.Checksum(of: "content")) }
+        let want_sum = u32_at(r.buf, r.pos)
+        if r.whole {
+            r.sums.push(Span{ from: r.floor, to: r.total(), sum: want_sum })
+        } else if r.sum.sum() != want_sum {
+            return Err(Error.Checksum(of: "content"))
+        }
         r.pos += 4
         r.frames += 1
         r.state = at_frame
@@ -781,7 +713,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
     // More input is needed. What is already decoded goes out first:
     // the source may not have more for a long time.
     if r.given < r.total() {
-        r.collect(true)
+        r.collect()
         return Ok(())
     }
     if !r.more(want)? && !(r.state == at_frame && r.buf.len() - r.pos == 0) && !(r.state == at_block && r.frame.legacy && r.buf.len() - r.pos == 0) { return Err(Error.Truncated) }
