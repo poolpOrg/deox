@@ -53,6 +53,9 @@ type fnState struct {
 	varN   int
 	// keepTemps is set while emitting an early exit inside an expression.
 	keepTemps bool
+	// mutSlice is set while a slice is taken to be written through,
+	// &xs[a..b]: what it views is located as a place.
+	mutSlice int
 
 	// The frame: owned locals, drop flags, defer flags, and any local a
 	// deferred statement mentions live in a struct whose address the
@@ -1088,7 +1091,17 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 	case checker.IterSlice, checker.IterArray, checker.IterList:
 		coll := g.genExpr(s.Iter, false)
 		ct := g.tmp("c")
-		g.w("%s %s = %s;", g.cType(g.typeOf(s.Iter)), ct, coll)
+		if ii.Kind == checker.IterArray && (g.isPlace(s.Iter) || g.throughHandle(s.Iter)) && !strings.Contains(coll, "({") {
+			// An array that has a place is walked where it lies: each
+			// round reads its element as it is then, so a body that
+			// changes the array (which the checker allows, an array's
+			// storage never moves) sees what the LLVM backend sees,
+			// and the array is not copied to be read.
+			g.w("%s *%s = &%s;", g.cType(g.typeOf(s.Iter)), ct, coll)
+			ct = "(*" + ct + ")"
+		} else {
+			g.w("%s %s = %s;", g.cType(g.typeOf(s.Iter)), ct, coll)
+		}
 		idx := g.tmp("i")
 		var length, at string
 		switch ii.Kind {
@@ -2491,6 +2504,19 @@ func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
 func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 	switch x.Op {
 	case token.AND:
+		if ix, ok := unparen(x.X).(*ast.IndexExpr); ok {
+			if _, ok := ix.Index[0].(*ast.RangeExpr); ok {
+				// &xs[a..b] for an inout slice parameter: a view of
+				// the caller's own storage, held in a temporary that
+				// the callee may write through and may narrow.
+				g.fn.mutSlice++
+				v := g.genIndex(ix, false)
+				g.fn.mutSlice--
+				name := g.tmp("v")
+				g.w("%s %s = %s;", g.cType(g.typeOf(ix)), name, v)
+				return "&" + name
+			}
+		}
 		return "&" + g.genPlace(x.X)
 	case token.LARROW:
 		ch := g.genExpr(x.X, false)
@@ -2773,7 +2799,15 @@ func (g *Gen) fieldOfTemp(x *ast.SelectorExpr, sel *checker.Selection) string {
 func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 	xt := g.typeOf(x.X)
 	var bt string
-	if g.isPlace(x.X) {
+	if g.fn.mutSlice > 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) {
+		// A view to write through: the storage is located as a place
+		// is, with the checks a change through a handle makes.
+		g.fn.mutSlice--
+		bt = g.tmp("b")
+		g.w("%s *%s = &%s;", g.cType(xt), bt, g.genPlace(x.X))
+		bt = "(*" + bt + ")"
+		g.fn.mutSlice++
+	} else if g.isPlace(x.X) {
 		// Index the storage itself: no copy of the aggregate, and an
 		// element written through the result is the original.
 		bt = g.readPlace(x.X)

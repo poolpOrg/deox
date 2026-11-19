@@ -155,6 +155,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1101 302\n5301 5003\n401103 1101 1101\n401501 501601 1007\n601 701 103 5 203\n1402 701 701001 701002 701\n201 101 101 201\n",
 		},
 		{
+			file:    "inoutslice.aj",
+			wantOut: "0 7 7 0\n30\n23 6\n9 7\n10\n",
+		},
+		{
+			file:    "arrayloop.aj",
+			wantOut: "1\n2\n23\n9\n1\n2\n3\n9\n1\n7\n7\n7\n",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1089,6 +1097,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
+		{file: "../checker/testdata/ok/inoutslice.aj", must: true},
+		{file: "../checker/testdata/ok/arrayloop.aj", must: true},
 		{file: "../checker/testdata/ok/trivarg.aj", must: true},
 		{file: "../checker/testdata/ok/deferborrow.aj", must: true},
 		{file: "../checker/testdata/ok/closuremut.aj", must: true},

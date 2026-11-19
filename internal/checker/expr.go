@@ -2335,7 +2335,13 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			if !op.mutRef {
 				c.errorf(op.pos, "parameter %s of %s is inout; pass it as &%s", p.Name, name, exprString(bound[i]))
 			} else if !types.Identical(op.typ, p.Type) {
-				c.errorf(op.pos, "cannot pass &%s of type %s as inout %s", exprString(bound[i]), op.typ, p.Type)
+				hint := ""
+				if isView(p.Type) && !isView(op.typ) {
+					// An array or a List is not a view of itself where
+					// the callee may narrow what it is given.
+					hint = fmt.Sprintf("; pass a view of it, &%s[..]", exprString(bound[i]))
+				}
+				c.errorf(op.pos, "cannot pass &%s of type %s as inout %s%s", exprString(bound[i]), op.typ, p.Type, hint)
 			}
 		case ast.Borrow, ast.Own:
 			if pt, isPtr := p.Type.(*types.Ptr); isPtr && op.rawPtr {

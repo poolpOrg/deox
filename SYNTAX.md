@@ -172,6 +172,7 @@ fn push(buf: inout strbuf, s: string)     // mutable borrow, exclusive
 fn consume(conn: own Connection)          // move: caller loses it
 
 push(&buf, "hello")                       // & marks the mutable borrow
+zero(&block[16..32])                      // a view to write through, for an inout []u8
 consume(conn)                             // move is implicit
 let again = conn                          // error: conn was moved
 ```

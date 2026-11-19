@@ -2181,9 +2181,14 @@ func (l *llGen) place(e ast.Expr) string {
 
 // indexPtr returns the address of x[i] with its bounds checked.
 func (l *llGen) indexPtr(x *ast.IndexExpr) string {
-	if _, ok := x.Index[0].(*ast.RangeExpr); ok {
-		l.errorf("%s: the llvm backend does not support slicing yet", x.At)
-		return "undef"
+	if r, ok := x.Index[0].(*ast.RangeExpr); ok {
+		// &xs[a..b] for an inout slice parameter: a view of the
+		// caller's own storage, located as a place is, in memory the
+		// callee may write through and narrow.
+		l.fn.placing++
+		v := l.sliceExpr(x, r)
+		l.fn.placing--
+		return v.v
 	}
 	xt := l.typeOf(x.X)
 	base := l.exprBase(x.X)

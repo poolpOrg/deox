@@ -116,6 +116,12 @@ pub fn xor(a: string, b: string) -> Option[string] {
 /// secret to its full size before the secret goes in.
 @builtin pub fn wipe_list[T: trivial](xs: inout List[T])
 
+/// Overwrites the bytes buf views with zeros, as wipe does: part of an
+/// array or of a List of bytes that the caller may change, passed as
+/// `subtle.wipe_bytes(&key[..])` or `subtle.wipe_bytes(&block[16..32])`.
+/// What lies outside the view is untouched.
+@builtin pub fn wipe_bytes(buf: inout []u8)
+
 /// Overwrites the bytes of buf with zeros, as wipe does; its length is
 /// unchanged. A strbuf that grew has left smaller buffers behind, and
 /// `into_string` copies: wipe before, and nothing of the string that

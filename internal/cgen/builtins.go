@@ -205,6 +205,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The elements and not the capacity: touching the unused tail
 		// of a large buffer would make the kernel back it with memory.
 		body = fmt.Sprintf("aj_rt_wipe(p_xs->items, p_xs->len * sizeof(%s));", g.cType(sig.Params[0].Type.(*types.Named).Args[0]))
+	case "subtle..wipe_bytes":
+		// What the view covers, in the caller's storage.
+		body = "aj_rt_wipe(p_buf->ptr, p_buf->len);"
 	case "subtle..wipe_strbuf":
 		body = "aj_rt_wipe(p_buf->sb.data, p_buf->sb.cap);"
 	case "random..seed":

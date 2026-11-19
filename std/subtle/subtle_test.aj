@@ -156,3 +156,18 @@ struct State {
     wipe_strbuf(&empty)
     assert(empty.len() == 0, "an empty strbuf")
 }
+
+@test fn wipe_bytes_zeros_the_view_and_no_more() {
+    var key = [8]u8{ 1, 2, 3, 4, 5, 6, 7, 8 }
+    wipe_bytes(&key[2..6])
+    assert(key[0] == 1 && key[1] == 2 && key[6] == 7 && key[7] == 8, "bytes outside the view are kept")
+    for i in 2..size(6) { assert(key[i] == 0, f"byte {i} of a wiped view") }
+    wipe_bytes(&key[..])
+    for b in key { assert(b == 0, "a byte of a wiped array") }
+    var buf = List[u8]()
+    for i in 0..10 { buf.push(u8(i + 1)) }
+    wipe_bytes(&buf[5..])
+    assert(buf.len() == 10 && buf[4] == 5 && buf[5] == 0 && buf[9] == 0, "the tail of a list")
+    wipe_bytes(&buf[0..0])
+    assert(buf[0] == 1, "an empty view wipes nothing")
+}

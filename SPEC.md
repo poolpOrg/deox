@@ -348,7 +348,10 @@ is rejected by exclusivity, whatever the loop binds: a loop over a list, a
 map, a set or a slice holds the collection even when its elements are
 numbers or the pattern is `_`, because the loop itself reads storage that a
 push or an insert may move. A loop that must change what it walks walks an
-index instead.
+index instead. A fixed array is walked where it lies and its storage
+never moves: while its elements are numbers, which the loop copies, the
+body may change the array, and each round reads its element as it is
+when the round begins.
 
 #### Exclusivity and the one runtime cost
 
@@ -447,7 +450,12 @@ new must outlive the variable, and cannot be taken up inside a loop or a
 closure that the variable was declared outside of, where code already
 checked would run again with the new view in place. An `inout` slice
 parameter may only be narrowed: the caller goes on tracking its variable
-as a view of what it passed. A function returns a slice only as a borrow
+as a view of what it passed. Its argument is a slice variable, `&s`, or
+a view made for the call, `&xs[a..b]` or `&xs[..]`, of an array, a List
+or another slice that the caller may change: a mutable borrow of `xs`
+for the call, under the rules of any `&` argument, through which the
+callee writes the caller's elements (`fn zero(buf: inout []u8)`). An
+array or a List is not passed whole, `&xs`: write `&xs[..]`. A function returns a slice only as a borrow
 derived from a borrowed parameter, which may itself be a slice. Writing
 through a slice variable, `s[0] = x`, changes what it views: it is in
 the way of every other borrow of that storage, and not of its own.
@@ -1727,7 +1735,8 @@ scalar code, with no assembly and no SIMD; none branches or indexes
 memory on the bytes it is given. The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. `subtle.wipe` overwrites an array, a
-struct of numbers, a List's elements or a strbuf with zeros through a
+struct of numbers, a List's elements, a strbuf or, with `wipe_bytes`,
+the bytes a view covers (`&key[..]`, `&block[16..32]`) with zeros through a
 runtime builtin (explicit_bzero, or memset through a volatile pointer)
 that no compiler may drop; the password hashes wipe their memory and
 working blocks with it, `hmac` and `pbkdf2` the padded key and their
