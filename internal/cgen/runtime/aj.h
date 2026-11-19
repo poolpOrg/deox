@@ -268,9 +268,18 @@ static inline aj_string aj_str_lit(aj_strbuf *lit) {
 }
 static inline const char *aj_str_data(aj_string s) { return s.buf->data + s.off; }
 static inline aj_string aj_str_copy(aj_string s) { aj_inc(&s.buf->hdr); return s; }
+/* A literal's buffer is static and immortal, so aj_dec never says to
+ * free it; gcc cannot see that and warns at every drop of one. */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wfree-nonheap-object"
+#endif
 static inline void aj_str_drop(aj_string s) {
 	if (aj_dec(&s.buf->hdr)) free(s.buf);
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 static inline void aj_str_share(aj_string s) { aj_share(&s.buf->hdr); }
 static inline aj_string aj_str_slice(aj_string s, aj_size lo, aj_size hi) {
 	aj_slice_bounds(lo, hi, s.len);

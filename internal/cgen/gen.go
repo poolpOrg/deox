@@ -1143,9 +1143,9 @@ func (g *Gen) copyFn(t types.Type) string {
 	name := g.uniqueName("ajh_copy_" + g.mangle(t))
 	g.helpers[key] = name
 	ct := g.cType(t)
-	fmt.Fprintf(&g.protos, "static %s %s(const %s *v);\n", ct, name, ct)
+	fmt.Fprintf(&g.protos, "static %s %s(%s const *v);\n", ct, name, ct)
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "static %s %s(const %s *v) {\n", ct, name, ct)
+	fmt.Fprintf(&sb, "static %s %s(%s const *v) {\n", ct, name, ct)
 	if isTrivial(t) {
 		sb.WriteString("\treturn *v;\n}\n\n")
 		g.funcs.WriteString(sb.String())
@@ -1605,9 +1605,9 @@ func (g *Gen) eqFn(t types.Type) string {
 	name := g.uniqueName("ajh_eq_" + g.mangle(t))
 	g.helpers[key] = name
 	ct := g.cType(t)
-	fmt.Fprintf(&g.protos, "static bool %s(const %s *a, const %s *b);\n", name, ct, ct)
+	fmt.Fprintf(&g.protos, "static bool %s(%s const *a, %s const *b);\n", name, ct, ct)
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "static bool %s(const %s *a, const %s *b) {\n", name, ct, ct)
+	fmt.Fprintf(&sb, "static bool %s(%s const *a, %s const *b) {\n", name, ct, ct)
 	sb.WriteString("\treturn " + g.eqExpr(t, "(*a)", "(*b)") + ";\n}\n\n")
 	g.funcs.WriteString(sb.String())
 	return name
@@ -1685,9 +1685,9 @@ func (g *Gen) hashFn(t types.Type) string {
 	name := g.uniqueName("ajh_hash_" + g.mangle(t))
 	g.helpers[key] = name
 	ct := g.cType(t)
-	fmt.Fprintf(&g.protos, "static uint64_t %s(const %s *v);\n", name, ct)
+	fmt.Fprintf(&g.protos, "static uint64_t %s(%s const *v);\n", name, ct)
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "static uint64_t %s(const %s *v) {\n\tuint64_t h = 1469598103934665603ULL;\n", name, ct)
+	fmt.Fprintf(&sb, "static uint64_t %s(%s const *v) {\n\tuint64_t h = 1469598103934665603ULL;\n", name, ct)
 	g.hashBody(&sb, t, "(*v)")
 	sb.WriteString("\treturn h;\n}\n\n")
 	g.funcs.WriteString(sb.String())

@@ -2031,7 +2031,7 @@ func (l *llGen) pushFormatted(sb string, v llVal) bool {
 			l.bridgeN++
 			name = fmt.Sprintf("ajb_msg%d", l.bridgeN)
 			l.bridges[key] = name
-			fmt.Fprintf(&l.g.funcs, "void %s(aj_string *out, const %s *v) { *out = v->vt->%s(v->box); }\n", name, l.g.cType(n), m)
+			fmt.Fprintf(&l.g.funcs, "void %s(aj_string *out, %s const *v) { *out = v->vt->%s(v->box); }\n", name, l.g.cType(n), m)
 			l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 		}
 		out := l.allocaFor(st, "msg")
@@ -2113,7 +2113,7 @@ func (l *llGen) eqBridge(t types.Type) string {
 	}
 	l.bridges["eq:"+fn] = name
 	ct := l.g.cType(t)
-	fmt.Fprintf(&l.g.funcs, "int64_t %s(const %s *a, const %s *b) { return %s(a, b); }\n", name, ct, ct, fn)
+	fmt.Fprintf(&l.g.funcs, "int64_t %s(%s const *a, %s const *b) { return %s(a, b); }\n", name, ct, ct, fn)
 	l.declare(name, fmt.Sprintf("declare i64 @%s(ptr, ptr)", name))
 	return name
 }

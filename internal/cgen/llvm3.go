@@ -100,7 +100,7 @@ func (l *llGen) boxNewBridge(elem types.Type) string {
 	if types.CanCycle(elem) {
 		desc = fmt.Sprintf(" b->desc = &%s;", l.g.boxDesc(elem))
 	}
-	fmt.Fprintf(&l.g.funcs, "void *%s(const %s *v) { %s *b = malloc(sizeof *b); if (b == NULL) aj_panic_cstr(\"out of memory\"); aj_hdr_init(&b->hdr); aj_box_alloc_note();%s b->val = *v; return b; }\n",
+	fmt.Fprintf(&l.g.funcs, "void *%s(%s const *v) { %s *b = malloc(sizeof *b); if (b == NULL) aj_panic_cstr(\"out of memory\"); aj_hdr_init(&b->hdr); aj_box_alloc_note();%s b->val = *v; return b; }\n",
 		name, l.g.cType(elem), box, desc)
 	l.declare(name, fmt.Sprintf("declare ptr @%s(ptr)", name))
 	return name
