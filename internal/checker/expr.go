@@ -585,7 +585,7 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 	case *ast.SelectorExpr:
 		return c.selector(e)
 	case *ast.IndexExpr:
-		return c.index(e)
+		return c.index(e, want)
 	case *ast.CallExpr:
 		return c.call(e, want)
 	case *ast.StructLit:
@@ -1188,8 +1188,50 @@ func (c *Checker) builtinMethod(t types.Type, name string) string {
 // ---------------------------------------------------------------------------
 // Index
 
-func (c *Checker) index(e *ast.IndexExpr) *operand {
-	x := c.expr(e.X, nil)
+// indexedLiteralWant is the type to expect of an array literal that is
+// indexed or sliced where it is written, given the type wanted of the
+// result: `[[1, 2], [3, 4]][..]` wanted as a [][2]u32 is a literal of
+// [2]u32, and its numbers are typed by that rather than defaulting to
+// int. It is nil when e is not such a literal or want says nothing.
+func indexedLiteralWant(e *ast.IndexExpr, want types.Type) types.Type {
+	if want == nil || len(e.Index) != 1 {
+		return nil
+	}
+	x := e.X
+	for {
+		p, ok := x.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		x = p.X
+	}
+	lit, ok := x.(*ast.ArrayLit)
+	if !ok || lit.Type != nil {
+		return nil
+	}
+	n := int64(len(lit.Elems))
+	if _, ok := e.Index[0].(*ast.RangeExpr); ok {
+		if s, ok := types.Underlying(want).(*types.Slice); ok {
+			return &types.Array{Len: n, Elem: s.Elem}
+		}
+		return nil
+	}
+	// Only where the element must have exactly the wanted type: nothing
+	// converts into a number, an array or a tuple.
+	switch u := types.Underlying(want).(type) {
+	case *types.Basic:
+		if u.Kind == types.Invalid || u.IsUntyped() {
+			return nil
+		}
+		return &types.Array{Len: n, Elem: want}
+	case *types.Array, *types.Tuple:
+		return &types.Array{Len: n, Elem: want}
+	}
+	return nil
+}
+
+func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
+	x := c.expr(e.X, indexedLiteralWant(e, want))
 	switch x.mode {
 	case invalid:
 		return x
