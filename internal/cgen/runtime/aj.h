@@ -258,42 +258,67 @@ static inline void aj_slice_bounds(aj_size lo, aj_size hi, aj_size len) {
 		if (__builtin_expect(BUILTIN(a, b, &r), 0)) aj_panic_cstr("integer overflow in " #OP); \
 		return r;                                                                   \
 	}
-#define AJ_INT_OPS(T, S)                                            \
+/* U is the unsigned type of T's width: a left shift is done there, so
+ * that no bit shifted out of a signed value is undefined. */
+#define AJ_INT_OPS(T, S, U)                                         \
 	AJ_ARITH(T, aj_add_##S, +, __builtin_add_overflow)              \
 	AJ_ARITH(T, aj_sub_##S, -, __builtin_sub_overflow)              \
-	AJ_ARITH(T, aj_mul_##S, *, __builtin_mul_overflow)              \
 	static inline T aj_div_##S(T a, T b) {                          \
 		if (__builtin_expect(b == 0, 0)) aj_panic_cstr("division by zero"); \
-		if ((T)-1 < (T)0 && a == (T)((T)1 << (sizeof(T) * 8 - 1)) && b == (T)-1) \
+		if ((T)-1 < (T)0 && a == (T)((U)1 << (sizeof(T) * 8 - 1)) && b == (T)-1) \
 			aj_panic_cstr("integer overflow in /");                 \
 		return a / b;                                               \
 	}                                                               \
 	static inline T aj_rem_##S(T a, T b) {                          \
 		if (__builtin_expect(b == 0, 0)) aj_panic_cstr("division by zero"); \
-		if ((T)-1 < (T)0 && a == (T)((T)1 << (sizeof(T) * 8 - 1)) && b == (T)-1) return 0; \
+		if ((T)-1 < (T)0 && a == (T)((U)1 << (sizeof(T) * 8 - 1)) && b == (T)-1) return 0; \
 		return a % b;                                               \
 	}                                                               \
 	static inline T aj_shl_##S(T a, aj_uint n) {                    \
 		if (__builtin_expect(n >= sizeof(T) * 8, 0)) aj_panic_cstr("shift count out of range"); \
-		return (T)((aj_u64)a << n);                                 \
+		return (T)((U)a << n);                                      \
 	}                                                               \
 	static inline T aj_shr_##S(T a, aj_uint n) {                    \
 		if (__builtin_expect(n >= sizeof(T) * 8, 0)) aj_panic_cstr("shift count out of range"); \
 		return a >> n;                                              \
 	}
 
-AJ_INT_OPS(aj_int, int)
-AJ_INT_OPS(aj_uint, uint)
-AJ_INT_OPS(aj_size, size)
-AJ_INT_OPS(aj_offset, offset)
-AJ_INT_OPS(aj_i8, i8)
-AJ_INT_OPS(aj_i16, i16)
-AJ_INT_OPS(aj_i32, i32)
-AJ_INT_OPS(aj_i64, i64)
-AJ_INT_OPS(aj_u8, u8)
-AJ_INT_OPS(aj_u16, u16)
-AJ_INT_OPS(aj_u32, u32)
-AJ_INT_OPS(aj_u64, u64)
+#define AJ_INT_MUL(T, S) AJ_ARITH(T, aj_mul_##S, *, __builtin_mul_overflow)
+#define AJ_INT(T, S, U) AJ_INT_OPS(T, S, U) AJ_INT_MUL(T, S)
+
+AJ_INT(aj_int, int, aj_u64)
+AJ_INT(aj_uint, uint, aj_u64)
+AJ_INT(aj_size, size, aj_u64)
+AJ_INT(aj_offset, offset, aj_u64)
+AJ_INT(aj_i8, i8, aj_u8)
+AJ_INT(aj_i16, i16, aj_u16)
+AJ_INT(aj_i32, i32, aj_u32)
+AJ_INT(aj_i64, i64, aj_u64)
+AJ_INT(aj_u8, u8, aj_u8)
+AJ_INT(aj_u16, u16, aj_u16)
+AJ_INT(aj_u32, u32, aj_u32)
+AJ_INT(aj_u64, u64, aj_u64)
+AJ_INT(aj_u128, u128, aj_u128)
+AJ_INT_OPS(aj_i128, i128, aj_u128)
+
+/* The product of two i128 and whether it left the type's range. Not
+ * __builtin_mul_overflow: for a signed 128-bit multiply clang calls
+ * __muloti4 on arm64, which libgcc does not have. The magnitudes are
+ * multiplied unsigned, which every compiler does in line, and the
+ * product compared with the bound its sign allows. */
+static inline bool aj_mul_overflow_i128(aj_i128 a, aj_i128 b, aj_i128 *r) {
+	aj_u128 ua = a < 0 ? (aj_u128)0 - (aj_u128)a : (aj_u128)a;
+	aj_u128 ub = b < 0 ? (aj_u128)0 - (aj_u128)b : (aj_u128)b;
+	aj_u128 p;
+	bool over = __builtin_mul_overflow(ua, ub, &p);
+	*r = (aj_i128)((aj_u128)a * (aj_u128)b);
+	return over || p > ((aj_u128)1 << 127) - ((a < 0) == (b < 0));
+}
+static inline aj_i128 aj_mul_i128(aj_i128 a, aj_i128 b) {
+	aj_i128 r;
+	if (__builtin_expect(aj_mul_overflow_i128(a, b, &r), 0)) aj_panic_cstr("integer overflow in *");
+	return r;
+}
 
 static inline aj_int aj_neg_int(aj_int a) {
 	if (__builtin_expect(a == INT64_MIN, 0)) aj_panic_cstr("integer overflow in negation");

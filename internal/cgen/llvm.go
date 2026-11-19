@@ -2748,13 +2748,8 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 		if signed {
 			pre = "s"
 		}
-		intr := fmt.Sprintf("llvm.%s%s.with.overflow.%s", pre, name, ty)
-		l.declare(intr, fmt.Sprintf("declare { %s, i1 } @%s(%s, %s)", ty, intr, ty, ty))
-		pair := l.tmp()
-		l.emit("%s = call { %s, i1 } @%s(%s %s, %s %s)", pair, ty, intr, ty, a.v, ty, b.v)
-		l.emit("%s = extractvalue { %s, i1 } %s, 0", r, ty, pair)
-		ov := l.tmp()
-		l.emit("%s = extractvalue { %s, i1 } %s, 1", ov, ty, pair)
+		var ov string
+		r, ov = l.overflowOp(pre, name, ty, a.v, b.v)
 		l.check(ov, "integer overflow in "+sym)
 	case token.QUO, token.REM:
 		zero := l.tmp()
@@ -2823,6 +2818,51 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 	return llVal{t: t, v: r}
 }
 
+// overflowOp adds, subtracts or multiplies a and b of the integer type
+// ty and returns the wrapped result with whether it overflowed. pre is
+// "s" for a signed type, "u" for an unsigned one.
+func (l *llGen) overflowOp(pre, op, ty, a, b string) (r, ov string) {
+	if ty == "i128" && pre == "s" && op == "mul" {
+		return l.smulo128(a, b)
+	}
+	intr := fmt.Sprintf("llvm.%s%s.with.overflow.%s", pre, op, ty)
+	l.declare(intr, fmt.Sprintf("declare { %s, i1 } @%s(%s, %s)", ty, intr, ty, ty))
+	pair := l.tmp()
+	r, ov = l.tmp(), l.tmp()
+	l.emit("%s = call { %s, i1 } @%s(%s %s, %s %s)", pair, ty, intr, ty, a, ty, b)
+	l.emit("%s = extractvalue { %s, i1 } %s, 0", r, ty, pair)
+	l.emit("%s = extractvalue { %s, i1 } %s, 1", ov, ty, pair)
+	return r, ov
+}
+
+// smulo128 multiplies two i128. llvm.smul.with.overflow.i128 becomes a
+// call to __muloti4 on arm64, which libgcc does not have, so the
+// magnitudes are multiplied unsigned, which is expanded in line
+// everywhere, and the product compared with the bound its sign allows.
+func (l *llGen) smulo128(a, b string) (r, ov string) {
+	intr := "llvm.umul.with.overflow.i128"
+	l.declare(intr, fmt.Sprintf("declare { i128, i1 } @%s(i128, i128)", intr))
+	na, nb, ma, mb, ua, ub := l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp()
+	l.emit("%s = icmp slt i128 %s, 0", na, a)
+	l.emit("%s = icmp slt i128 %s, 0", nb, b)
+	l.emit("%s = sub i128 0, %s", ma, a)
+	l.emit("%s = sub i128 0, %s", mb, b)
+	l.emit("%s = select i1 %s, i128 %s, i128 %s", ua, na, ma, a)
+	l.emit("%s = select i1 %s, i128 %s, i128 %s", ub, nb, mb, b)
+	pair, p, o1, neg, limit, o2 := l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp(), l.tmp()
+	l.emit("%s = call { i128, i1 } @%s(i128 %s, i128 %s)", pair, intr, ua, ub)
+	l.emit("%s = extractvalue { i128, i1 } %s, 0", p, pair)
+	l.emit("%s = extractvalue { i128, i1 } %s, 1", o1, pair)
+	l.emit("%s = xor i1 %s, %s", neg, na, nb)
+	// 2^127 for a negative product, 2^127 - 1 for the others.
+	l.emit("%s = select i1 %s, i128 -170141183460469231731687303715884105728, i128 170141183460469231731687303715884105727", limit, neg)
+	l.emit("%s = icmp ugt i128 %s, %s", o2, p, limit)
+	r, ov = l.tmp(), l.tmp()
+	l.emit("%s = or i1 %s, %s", ov, o1, o2)
+	l.emit("%s = mul i128 %s, %s", r, a, b)
+	return r, ov
+}
+
 // intOp is the arithmetic that does not trap: wrapping, saturating
 // and checked addition, subtraction and multiplication.
 func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
@@ -2842,12 +2882,7 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	if signed {
 		pre = "s"
 	}
-	intr := fmt.Sprintf("llvm.%s%s.with.overflow.%s", pre, op, ty)
-	l.declare(intr, fmt.Sprintf("declare { %s, i1 } @%s(%s, %s)", ty, intr, ty, ty))
-	pair, r, ov := l.tmp(), l.tmp(), l.tmp()
-	l.emit("%s = call { %s, i1 } @%s(%s %s, %s %s)", pair, ty, intr, ty, a.v, ty, b.v)
-	l.emit("%s = extractvalue { %s, i1 } %s, 0", r, ty, pair)
-	l.emit("%s = extractvalue { %s, i1 } %s, 1", ov, ty, pair)
+	r, ov := l.overflowOp(pre, op, ty, a.v, b.v)
 	if mode == "checked" {
 		optT := l.g.subst(l.g.typeOf(x))
 		lo := l.layoutOf(optT)

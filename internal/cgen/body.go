@@ -2492,12 +2492,19 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 					return fmt.Sprintf("((%s)(-9223372036854775807LL - 1))", g.cType(t))
 				}
 				return fmt.Sprintf("((%s)%dLL)", g.cType(t), n.Int64())
+			} else if ok {
+				// Wider than C's literals: the two halves of its two's
+				// complement, so that -2^127 is not a negation either.
+				n.And(n, new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 128), big.NewInt(1)))
+				lo := new(big.Int).And(n, new(big.Int).SetUint64(^uint64(0)))
+				hi := new(big.Int).Rsh(n, 64)
+				return fmt.Sprintf("((%s)(((unsigned __int128)%sULL << 64) | %sULL))", g.cType(t), hi.String(), lo.String())
 			}
 		}
 		if b != nil && b.Kind == types.Int {
 			return fmt.Sprintf("aj_neg_int(%s)", v)
 		}
-		if b != nil && b.IsInteger() && b.Kind != types.I128 && b.Kind != types.U128 {
+		if b != nil && b.IsInteger() {
 			// Negation overflows on the smallest value, as any
 			// subtraction from zero does.
 			return g.arith(token.SUB, t, fmt.Sprintf("((%s)0)", g.cType(t)), v)
@@ -2514,7 +2521,7 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 // arith returns the C expression for an arithmetic operation with the
 // overflow checks of SPEC §4.3.
 func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
-	if bt, ok := types.Underlying(t).(*types.Basic); ok && bt.IsInteger() && bt.Kind != types.I128 && bt.Kind != types.U128 {
+	if bt, ok := types.Underlying(t).(*types.Basic); ok && bt.IsInteger() {
 		kind := bt.Name
 		switch op {
 		case token.ADD:
@@ -4030,6 +4037,10 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 	}
 	va, vb, vr := g.tmp("a"), g.tmp("b"), g.tmp("r")
 	over := fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, va, vb, vr)
+	if bits == 128 && signed && op == "mul" {
+		// The builtin would call a function some C libraries lack.
+		over = fmt.Sprintf("aj_mul_overflow_i128(%s, %s, &%s)", va, vb, vr)
+	}
 	head := fmt.Sprintf("({ %s %s = %s; %s %s = %s; %s %s; ", ct, va, a, ct, vb, b, ct, vr)
 	if mode == "checked" {
 		ot := g.typeOf(x)
@@ -4142,6 +4153,9 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 		} else {
 			conds = append(conds, fmt.Sprintf("(unsigned __int128)v_ > (((unsigned __int128)1 << %d) - 1)", tbits))
 		}
+	} else if tsigned && !fsigned {
+		// u128 to i128: the top bit is the one value too many.
+		conds = append(conds, "(__int128)v_ < 0")
 	}
 	return fmt.Sprintf("({ %s v_ = (%s); if (%s) aj_panic(%s); (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), msg, ct)
 }

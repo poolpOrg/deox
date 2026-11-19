@@ -852,8 +852,8 @@ not.
 ### 4.1 Types
 
 - Fixed-width integers: `i8 i16 i32 i64 i128` and `u8 u16 u32 u64 u128`.
-  The 128-bit types are cheap through the C backend and useful for hashes
-  and timestamps.
+  The 128-bit types are cheap in both backends and useful for hashes,
+  timestamps and the double-width products of 64-bit limbs.
 - Floats: `f32` and `f64`, IEEE 754. No `f16` for now.
 - **`int`** and **`uint`**: the default arithmetic integers, always 64 bits.
   All supported targets are 64-bit, so there is no platform-sized ambiguity
@@ -924,6 +924,13 @@ language pleasant to write.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
 - Floats never trap: NaN propagates, division by zero yields infinity.
+
+Implementation status: in, for every integer type, the 128-bit ones
+included, in both backends. The wrapping forms are straight-line code
+with no trap in them, which is what arithmetic on secrets is written in
+(`std/poly1305`); the operators trap, and a trap is a branch on the
+operands. A signed 128-bit multiply is checked on the magnitudes of its
+operands, so that no build asks its C library for a helper.
 
 ### 4.4 Conversions
 
