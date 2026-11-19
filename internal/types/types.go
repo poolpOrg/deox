@@ -854,10 +854,16 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 			return false
 		}
 		if p.LenParam != nil {
+			if a.LenParam != nil {
+				// The length is itself a constant parameter, of the
+				// generic function the call is written in: passed on.
+				binds[p.LenParam] = a.LenParam
+				return true
+			}
 			binds[p.LenParam] = &ConstValue{Val: a.Len}
 			return true
 		}
-		return p.Len == a.Len
+		return p.Len == a.Len && a.LenParam == nil
 	case *Slice:
 		a, ok := actual.(*Slice)
 		return ok && Unify(p.Elem, a.Elem, binds)

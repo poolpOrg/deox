@@ -2170,6 +2170,12 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.variantValue(vi, nil, consume)
 		}
+	case *types.TypeName:
+		// A constant parameter used as a value: the constant this
+		// instance was made for.
+		if n, t, ok := constParam(o, g.currentBinds()); ok {
+			return fmt.Sprintf("((%s)%dLL)", g.cType(t), n)
+		}
 	}
 	g.unsupported("identifier " + x.Name)
 	return x.Name
@@ -2210,6 +2216,20 @@ func (g *Gen) genExprHint(e ast.Expr, hint types.Type, consume bool) string {
 		}
 	}
 	return g.genExpr(e, consume)
+}
+
+// constParam returns the value and the type of the constant parameter
+// that o names, in the instance being generated.
+func constParam(o *types.TypeName, binds map[*types.TypeParam]types.Type) (int64, types.Type, bool) {
+	tp, ok := o.Type.(*types.TypeParam)
+	if !ok || !tp.IsConst() {
+		return 0, nil, false
+	}
+	cv, ok := binds[tp].(*types.ConstValue)
+	if !ok {
+		return 0, nil, false
+	}
+	return cv.Val, tp.Bounds[0], true
 }
 
 // genLitTyped renders a literal; hint supplies the type when the literal

@@ -743,6 +743,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 0 1 0 1 1 1\nffffffffffffffff 0 7 9\n3 1 true 1\ntrue false\n",
 		},
 		{
+			file:    "constparam.aj",
+			wantOut: "0 4 5\n3 1 false 9 3 2 9\n6 3 true 18 6 5 216\n",
+		},
+		{
 			file:    "narrow.aj",
 			wantOut: "100 -100 300 300 5 18446744073709551615 -2147483648 255 300 9223372036854775807\n",
 		},
@@ -1136,6 +1140,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/panicflags.aj", must: true},
 		{file: "../checker/testdata/ok/tuplematch.aj", must: true},
 		{file: "../checker/testdata/ok/intops.aj", must: true},
+		{file: "../checker/testdata/ok/constparam.aj", must: true},
 		{file: "../checker/testdata/ok/boolint.aj", must: true},
 		{file: "../checker/testdata/ok/typename.aj", must: true},
 		{file: "../checker/testdata/ok/wide128.aj", must: true},

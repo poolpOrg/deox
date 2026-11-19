@@ -755,6 +755,13 @@ as a parameter or arrays are second-class in generic code, so type
 parameters may also be integer constants. Nothing beyond integers, and no
 computation on them beyond a constant expression. Enough for arrays, fixed
 buffers, and small-vector types; well short of type-level programming.
+Inside the function the parameter is a value too: where an expression
+is wanted, `N` is the constant it stands for, of the type it was
+declared with, so `for i in 0..N`, `N / 2` and `f(N)` are written as
+with any `size`. It is passed on like any parameter, by name in
+`zeroed[N]()` or by an array of that length. It is no place, and an
+array length is still a literal or a parameter, not an expression:
+`[N]u8`, not `[N + 1]u8`.
 
 **Inference.** Type arguments are inferred from the value arguments and from
 the expected type when there is one, so a constructor assigned to an

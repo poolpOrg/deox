@@ -750,6 +750,12 @@ func (c *Checker) ident(e *ast.Ident) *operand {
 	case *types.Func:
 		return &operand{mode: funcref, fn: o, sig: o.Sig, typ: o.Sig, pos: e.At}
 	case *types.TypeName:
+		if tp, ok := o.Type.(*types.TypeParam); ok && tp.IsConst() {
+			// A constant parameter is a number as well as a length: where
+			// a value is wanted, N is the constant it stands for, of the
+			// type it was declared with (SPEC §3.1).
+			return &operand{mode: value, typ: tp.Bounds[0], pos: e.At}
+		}
 		return &operand{mode: typexpr, typ: o.Type, pos: e.At}
 	case *types.PkgName:
 		return &operand{mode: pkgname, pkg: c.pkgs[o.Pkg.Path], pos: e.At}
@@ -1569,9 +1575,15 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 	if id, ok := ix.(*ast.Ident); ok {
 		// A type argument is a place where only a type can stand: a
 		// function or a variable of the same name does not hide it.
-		if obj, _ := typeNamed(c.fn.scope, id.Name); obj != nil && c.fn.scope.Lookup(id.Name) != obj {
-			c.info.Uses[id] = obj
-			return obj.(*types.TypeName).Type
+		// So does a constant parameter passed on, zeroed[N](), which is
+		// a value anywhere else.
+		if obj, _ := typeNamed(c.fn.scope, id.Name); obj != nil {
+			tn := obj.(*types.TypeName)
+			tp, _ := tn.Type.(*types.TypeParam)
+			if c.fn.scope.Lookup(id.Name) != obj || (tp != nil && tp.IsConst()) {
+				c.info.Uses[id] = obj
+				return tn.Type
+			}
 		}
 	}
 	op := c.expr(ix, nil)

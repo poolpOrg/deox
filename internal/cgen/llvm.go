@@ -2045,6 +2045,12 @@ func (l *llGen) ident(x *ast.Ident) llVal {
 			return llVal{t: t, v: l.load(t, "@"+cv.symbol()), place: true}
 		}
 		l.errorf("%s: the llvm backend cannot reach %s yet", x.At, x.Name)
+	case *types.TypeName:
+		// A constant parameter used as a value.
+		if n, t, ok := constParam(o, l.fn.inst.binds); ok {
+			return llVal{t: t, v: strconv.FormatInt(n, 10)}
+		}
+		l.errorf("%s: the llvm backend does not support %s here yet", x.At, x.Name)
 	default:
 		l.errorf("%s: the llvm backend does not support %s here yet", x.At, x.Name)
 	}
