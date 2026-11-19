@@ -92,6 +92,10 @@ type scope struct {
 	// tempDepth is len(fn.outer) when a loop scope was pushed: the
 	// entries above it belong to statements inside the loop.
 	tempDepth int
+	// header is set while a for loop's iterable is generated. It is
+	// evaluated once, before the loop, so a break or a continue in it
+	// (`for x in (m.get(k) or continue)`) is the enclosing loop's.
+	header bool
 }
 
 type cleanup struct {
@@ -675,6 +679,12 @@ func (g *Gen) genReturn(e ast.Expr) {
 		g.ret("")
 		return
 	}
+	if isNever(g.typeOf(e)) {
+		// `return fail(...)`: the call does not come back, so there is
+		// no value to return and nothing after it runs.
+		g.genExprStmt(e)
+		return
+	}
 	val := g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
 	tmp := g.tmp("r")
 	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
@@ -734,7 +744,7 @@ func (g *Gen) errExitKind(e ast.Expr) int {
 func (g *Gen) loopScope(label string) (int, *scope) {
 	for i := len(g.fn.scopes) - 1; i >= 0; i-- {
 		s := g.fn.scopes[i]
-		if s.isLoop && (label == "" || s.label == label) {
+		if s.isLoop && !s.header && (label == "" || s.label == label) {
 			return i, s
 		}
 	}
@@ -924,6 +934,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 	}
 	elem := g.subst(ii.Elem)
 	sc := g.pushScope(true, s.Label)
+	sc.header = true
 	switch ii.Kind {
 	case checker.IterRange:
 		r := s.Iter.(*ast.RangeExpr)
@@ -944,6 +955,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		if n, ok := g.smallLiteral(r.Hi); ok && n <= 64 {
 			g.w("AJ_UNROLL_FULL")
 		}
+		sc.header = false
 		g.w("for (%s %s = %s; %s %s %s; %s++) {", g.cType(elem), idx, lo, idx, op, hiT, idx)
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -967,6 +979,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		if arr, ok := types.Underlying(g.typeOf(s.Iter)).(*types.Array); ok && ii.Kind == checker.IterArray && arr.Len <= 64 {
 			g.w("AJ_UNROLL_FULL")
 		}
+		sc.header = false
 		g.w("for (aj_size %s = 0; %s < %s; %s++) {", idx, idx, length, idx)
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -983,6 +996,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 			m = ct + ".m"
 		}
 		idx := g.tmp("i")
+		sc.header = false
 		g.w("for (aj_size %s = 0; %s < %s.cap; %s++) {", idx, idx, m, idx)
 		g.fn.indent++
 		g.w("if (!%s.used[%s]) continue;", m, idx)
@@ -998,6 +1012,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.popScope()
 	case checker.IterChan:
 		ch := g.genExpr(s.Iter, false)
+		sc.header = false
 		g.w("for (;;) {")
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -1023,6 +1038,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		}
 		nextInst := g.methodInstance(itT, "next", ii.NextFn, nil)
 		optT := g.subst(ii.NextSig.Result)
+		sc.header = false
 		g.w("for (;;) {")
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -3143,12 +3159,15 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 		g.branchType(res, rt)
 		flag = g.borrowedResult(x, res, rt)
 	}
+	open := false
 	for i, arm := range x.Arms {
 		kw := "if"
 		if i > 0 {
 			kw = "else if"
 		}
-		g.w("%s (%s) {", kw, g.patternCond(arm.Pattern, st, subj))
+		cond := g.patternCond(arm.Pattern, st, subj)
+		open = cond != "1"
+		g.w("%s (%s) {", kw, cond)
 		g.fn.indent++
 		g.pushScope(false, "")
 		g.bindPattern(arm.Pattern, st, subj, owned)
@@ -3170,6 +3189,13 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 		g.popScope()
 		g.fn.indent--
 		g.w("}")
+	}
+	if open {
+		// The arms cover every value (the checker requires it), which
+		// the C compiler cannot know: without this it sees a path on
+		// which the result is never set and no arm's return is taken.
+		// A value no arm matches is a corrupt one; stop there.
+		g.w("else { __builtin_trap(); }")
 	}
 	if res == "" {
 		return ""
@@ -3354,9 +3380,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.at(lit.Body.End)
 			g.popScope()
 			g.w("@POP@")
-			if sig.Result != nil && isUnit(sig.Result) {
-				g.w("return (aj_unit_){ 0 };")
-			}
+			g.endOfValueFn(sig)
 		}
 	}
 	g.fn = outer

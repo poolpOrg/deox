@@ -50,6 +50,7 @@ type Gen struct {
 	main        *types.Package
 
 	pre      strings.Builder // forward declarations
+	vars     strings.Builder // package-level variables, after the types are complete
 	typeDefs strings.Builder // struct definitions, dependency order
 	lits     strings.Builder // string literals
 	data     strings.Builder // package-level values that are static data (static.go)
@@ -351,6 +352,7 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString("\n")
 	out.WriteString(g.typeDefs.String())
 	out.WriteString("\n")
+	out.WriteString(g.vars.String())
 	out.WriteString(g.lits.String())
 	if g.data.Len() > 0 {
 		out.WriteString("\n")
@@ -1656,6 +1658,11 @@ func Links(info *checker.Info) []string {
 func (g *Gen) signatureC(inst *fnInst) string {
 	sig := inst.sig
 	var sb strings.Builder
+	if isNever(sig.Result) {
+		// So that what follows a call is not compiled, nor warned
+		// about, as if the call came back.
+		sb.WriteString("__attribute__((noreturn)) ")
+	}
 	if !inst.external {
 		sb.WriteString("static ")
 	}
@@ -1726,9 +1733,28 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.at(d.Body.End)
 		g.popScope()
 		g.w("@POP@")
+		g.endOfValueFn(sig)
 	}
 	g.fn = nil
 	g.funcs.WriteString(g.assemble(g.signatureC(inst), fs, inst.name))
+}
+
+// endOfValueFn closes the body of a function that has a result and
+// does not end in a return statement. The checker has shown that every
+// path returns or never comes back (a match or a loop the control never
+// leaves, a call that does not return), which the C
+// compiler cannot see: it would warn of a missing return and compile
+// the fall-through as if it could happen. A trap says it cannot, and
+// stops the program if the checker was wrong.
+func (g *Gen) endOfValueFn(sig *types.Signature) {
+	if sig.Result != nil && isUnit(sig.Result) {
+		// The one result a body may fall off its end with.
+		g.w("return (aj_unit_){ 0 };")
+		return
+	}
+	if g.resultCType(sig) != "void" || isNever(sig.Result) {
+		g.w("__builtin_trap();")
+	}
 }
 
 func endsWithReturn(b *ast.Block) bool {
@@ -2111,7 +2137,10 @@ func (g *Gen) emitGlobals() {
 			fmt.Fprintf(&g.data, "%s%s%s %s = %s;\n", linkage, qual, ct, name, g.constInit(c))
 			continue
 		}
-		fmt.Fprintf(&g.pre, "%s%s %s;\n", linkage, g.cType(v.Type), name)
+		// Not among the forward declarations: a variable of a struct
+		// type that is not complete yet is an error in ISO C when its
+		// linkage is internal, and clang says so.
+		fmt.Fprintf(&g.vars, "%s%s %s;\n", linkage, g.cType(v.Type), name)
 		if vd.Value == nil {
 			continue
 		}

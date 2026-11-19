@@ -170,6 +170,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "4 1 8 empty 1 1 0\n",
 		},
 		{
+			file:    "loopheader.aj",
+			wantOut: "5 1 2 0 3 0\n3\n4\n",
+		},
+		{
+			file:    "noreturn.aj",
+			wantOut: "0 4 10\n9 -1 7\n1 2\ndot line square box\n",
+		},
+		{
 			file:    "armvalue.aj",
 			wantOut: "n2 small none\n12 4 3 0 -1\n12 0 -1\na!! b! -\n1 2\n",
 		},
@@ -956,6 +964,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/xlfield.aj", must: true},
 		{file: "../checker/testdata/ok/mapindex.aj", must: true},
 		{file: "../checker/testdata/ok/mapmissing.aj", must: true},
+		{file: "../checker/testdata/ok/loopheader.aj", must: true},
+		{file: "../checker/testdata/ok/noreturn.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

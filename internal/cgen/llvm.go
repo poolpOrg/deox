@@ -1480,6 +1480,12 @@ func compoundOp(k token.Kind) token.Kind {
 }
 
 func (l *llGen) returnStmt(s *ast.ReturnStmt) {
+	if s.Value != nil && isNeverT(l.g.typeOf(s.Value)) {
+		// `return fail(...)`: the call does not come back, so there is
+		// no value to return.
+		l.stmt0(&ast.ExprStmt{X: s.Value})
+		return
+	}
 	if s.Value != nil && l.fn.retT != nil && !isUnit(l.fn.retT) {
 		val := l.expr(s.Value, l.fn.retT)
 		if l.isScalar(l.fn.retT) {
