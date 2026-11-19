@@ -1,0 +1,76 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build the archives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No cache: a release is built from nothing but the tag.
+          cache: false
+      - name: Build
+        # The driver is pure Go, so one runner cross-compiles all four
+        # targets. It has no version command yet, so the version is in
+        # the archive's name and in its VERSION file, not in the binary.
+        env:
+          TAG: ${{ github.ref_name }}
+        run: scripts/release.sh "$TAG" dist
+      - name: Try the archive for this runner
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          ALJUNA_RELEASE_BASE="file://$PWD/dist" sh install.sh --version "$TAG" --prefix "$RUNNER_TEMP/prefix"
+          "$RUNNER_TEMP/prefix/bin/aljuna" build -o "$RUNNER_TEMP/hello" examples/hello/hello.aj
+          test "$("$RUNNER_TEMP/hello")" = "hello, world"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish the release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only this job may write: the release itself, and the attestation
+    # that says which workflow run built each archive.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" dist/*.tar.gz dist/SHA256SUMS
