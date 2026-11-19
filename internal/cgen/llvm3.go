@@ -73,12 +73,14 @@ func isMutRef(t types.Type) bool {
 }
 
 // handleField returns the address and type of the field x selects
-// through a handle or raw pointer. A write through a ref mut checks
-// that no borrow is live.
+// through a handle or raw pointer. On the way to a place that is
+// changed, a ref mut checks its borrows; a read checks nothing.
 func (l *llGen) handleField(x *ast.SelectorExpr, sel *checker.Selection, write bool) (string, types.Type) {
 	hv := l.expr(x.X, nil)
-	if write && isMutRef(hv.t) {
-		l.emit("call void @%s(ptr %s)", l.xlBridge("check"), hv.v)
+	l.xlHold(x, hv.v)
+	if (write || l.fn.placing > 0) && l.fn.reading == 0 && isMutRef(hv.t) {
+		// The box may hold the borrows the checker counted, no other.
+		l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("check"), hv.v, l.g.info.XlHeld[x])
 	}
 	base, elem := l.derefPtr(hv.v, hv.t)
 	p, ft := l.fieldPtr(elem, base, selFieldC(x, sel.Field))
@@ -168,15 +170,41 @@ func (l *llGen) xlBridge(op string) string {
 	return l.rtBridge(name, fmt.Sprintf("void %s(void *h) { aj_xl_%s(h); }", name, op), fmt.Sprintf("declare void @%s(ptr)", name))
 }
 
-// xlBorrow counts a borrow through the ref mut handle h for the rest
-// of the current scope; the release is a cleanup.
-func (l *llGen) xlBorrow(h string) {
+// xlBridgeN is the bridge to begin, end or check with the number of
+// borrows the box may hold.
+func (l *llGen) xlBridgeN(op string) string {
+	name := "ajb_rt_xl_" + op + "_n"
+	return l.rtBridge(name, fmt.Sprintf("void %s(void *h, unsigned n) { aj_xl_%s_n(h, n); }", name, op), fmt.Sprintf("declare void @%s(ptr, i32)", name))
+}
+
+// xlHold counts a borrow in the box behind the handle h when the
+// checker found that the read at node is kept as a borrow
+// (Info.XlBorrow), until the scope of the binding that keeps it ends;
+// the release is a cleanup of that scope.
+func (l *llGen) xlHold(node ast.Expr, h string) {
+	b := l.g.info.XlBorrow[node]
+	if b == nil {
+		return
+	}
+	sc := l.fn.xlScope[b]
+	if sc == nil {
+		sc = l.fn.scopes[len(l.fn.scopes)-1]
+	}
 	slot := l.alloca("ptr", 8, "xl")
 	l.emit("store ptr %s, ptr %s", h, slot)
 	live := l.alloca("i8", 1, "xl.live")
 	l.emit("call void @%s(ptr %s)", l.xlBridge("borrow"), h)
 	l.emit("store i8 1, ptr %s", live)
-	l.addCleanup(l.fn.scopes[len(l.fn.scopes)-1], llCleanup{xl: slot, xlLive: live})
+	l.addCleanup(sc, llCleanup{xl: slot, xlLive: live})
+}
+
+// xlBinding notes the scope in which the binding b, a let, a for or
+// the subject of a match, keeps its borrows.
+func (l *llGen) xlBinding(b any) {
+	if l.fn.xlScope == nil {
+		l.fn.xlScope = map[any]*llScope{}
+	}
+	l.fn.xlScope[b] = l.fn.scopes[len(l.fn.scopes)-1]
 }
 
 // releaseXl runs the cleanup of a counted borrow.
@@ -196,46 +224,34 @@ func (l *llGen) releaseXl(c llCleanup) {
 	l.block(done)
 }
 
-// letBorrow counts the borrow a let takes through a ref mut handle,
-// when its value reads a field through one.
-func (l *llGen) letBorrow(v *types.Var, value ast.Expr) {
-	if v == nil || !v.Borrowed {
-		return
-	}
-	if h, ok := l.g.mutHandleOf(value); ok {
-		hv := l.expr(h, nil)
-		l.xlBorrow(hv.v)
-	}
-}
-
 // handleSubject evaluates a match subject that is a handle to an enum:
 // the patterns apply to the object behind it, which a ref mut keeps
 // borrowed for the scope of the match.
 func (l *llGen) handleSubject(e ast.Expr) (ptr string, t types.Type) {
 	hv := l.expr(e, nil)
-	if isMutRef(hv.t) {
-		l.xlBorrow(hv.v)
-	}
+	l.xlHold(e, hv.v)
 	return l.derefPtr(hv.v, hv.t)
 }
 
 // handleRecv evaluates the receiver of a method called through a
 // handle: the argument the method takes, and the ref mut handle held
 // exclusively for the call when the receiver is inout.
-func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, pos string) (arg, xl string) {
+func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, call *ast.CallExpr) (arg, xl string) {
 	hv := l.expr(e, nil)
 	base, elem := l.derefPtr(hv.v, hv.t)
 	switch recv.Mode {
 	case ast.Inout:
 		if isMutRef(hv.t) {
-			l.emit("call void @%s(ptr %s)", l.xlBridge("begin"), hv.v)
+			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), hv.v, l.g.info.XlHeld[call])
 			xl = hv.v
 		}
 		return "ptr " + base, xl
 	case ast.Own:
-		l.errorf("%s: the llvm backend cannot move a value out of a handle", pos)
+		l.errorf("%s: the llvm backend cannot move a value out of a handle", call.At)
 		return "ptr " + base, ""
 	}
+	// A result that borrows from the object may be kept.
+	l.xlHold(call, hv.v)
 	if l.isScalar(elem) {
 		return l.scalar(elem) + " " + l.load(elem, base), ""
 	}

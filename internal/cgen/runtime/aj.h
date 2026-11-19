@@ -150,6 +150,18 @@ static inline void aj_xl_begin(aj_hdr *h) {
 	h->xl = AJ_XL_EXCL;
 }
 static inline void aj_xl_end(aj_hdr *h) { h->xl = 0; }
+/* A change made through a handle may find n borrows in its box: those
+ * the compiler has proven disjoint from it, taken through the same
+ * handle place (SPEC 2.9). Any other count is a borrow through another
+ * handle, or an exclusive hold. */
+static inline void aj_xl_check_n(aj_hdr *h, unsigned n) {
+	if (__builtin_expect(h->xl != n, 0)) aj_xl_panic();
+}
+static inline void aj_xl_begin_n(aj_hdr *h, unsigned n) {
+	if (__builtin_expect(h->xl != n, 0)) aj_xl_panic();
+	h->xl = AJ_XL_EXCL;
+}
+static inline void aj_xl_end_n(aj_hdr *h, unsigned n) { h->xl = n; }
 static inline void aj_xl_check(aj_hdr *h) {
 	if (__builtin_expect(h->xl != 0, 0)) aj_xl_panic();
 }

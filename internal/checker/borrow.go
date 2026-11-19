@@ -205,6 +205,7 @@ func (op *operand) selectField(x *operand, name string) {
 		op.path = borrowPlace{path: x.path}.field(name).path
 	}
 	op.srcs = fieldPlaces(x.srcs, name)
+	op.derefs, op.xlNode, op.xlKey = x.derefs, x.xlNode, x.xlKey
 }
 
 // endPath gives op the place of x with its static path ended: op is an
@@ -215,6 +216,7 @@ func (op *operand) endPath(x *operand) {
 	op.path = x.path
 	op.closed = true
 	op.srcs = endPlaces(x.srcs)
+	op.derefs, op.xlNode, op.xlKey = x.derefs, x.xlNode, x.xlKey
 }
 
 // behindHandle is the subject of a match made through a handle to an
@@ -233,11 +235,19 @@ type activeBorrow struct {
 	places []borrowPlace
 	holder *types.Var
 	pos    token.Pos
+	// xlKeys are the handle places whose boxes count a run-time borrow
+	// for as long as this one lives (xl.go); label names a borrower
+	// that is no variable.
+	xlKeys []string
+	label  string
 }
 
 // who names the borrower in an error.
 func (b *activeBorrow) who() string {
 	if b.holder == nil {
+		if b.label != "" {
+			return b.label
+		}
 		return "the for loop"
 	}
 	return b.holder.Name()

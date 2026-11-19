@@ -596,6 +596,22 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			file:    "xlcount.aj",
+			wantOut: "noisy-1 item-1-a 1\nitem-1-a 2\nitem-1-b 3\nnoisy-1\nrestarted 13\nrenamed 14 2\nx\ny\nrestarted renamed 15\nindex asked 1\nnoisy-2\nnoisy-4 1\nnoisy-5\n",
+		},
+		{
+			file:      "xlbadcall.aj",
+			wantOut:   "kept\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			file:      "xlbadmatch.aj",
+			wantOut:   "running\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			file:      "xlbad.aj",
 			wantOut:   "hits\n",
 			wantExit:  -1,
@@ -952,6 +968,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/itertemp.aj", must: true},
 		{file: "../checker/testdata/ok/iflettemp.aj", must: true},
 		{file: "../checker/testdata/ok/ifletelse.aj", must: true},
+		{file: "../checker/testdata/ok/xlcount.aj", must: true},
 		{file: "../checker/testdata/ok/mixedreach.aj", must: true},
 		{file: "../checker/testdata/ok/evalorder.aj", must: true},
 		{file: "../checker/testdata/ok/sliceview.aj", must: true},

@@ -245,12 +245,15 @@ not be followed by one that changes what it reads, as in
 `xs[0] == take_all(&xs)`. An assignment evaluates its right side before
 it locates its target, so `xs[i] = f(&xs)` is defined. The
 dynamic exclusivity flag is in: a sixteen-bit field of the box header
-counts the borrows live through `ref mut` handles (a `let` of a field, a
-`match`, `if let` or `while let` through the handle), an assignment
-through a handle requires it to be zero, and an inout method call
-through a handle, on the object or on one of its fields, holds it
-exclusively for the call, so a borrow or a change made through
-another handle meanwhile traps with a message naming the rule. Nothing is atomic: what a `ref mut` can reach never crosses a
+counts the borrows kept through `ref mut` handles, every form of them
+(a `let`, the bindings of a `match`, an `if let` or a `while let`, a
+`for` loop) and in every box on the way; a change through a handle
+requires the count to be what the checker has accounted for through
+that same handle place, and an inout method call through a handle, on
+the object or on one of its fields, holds it exclusively for the call,
+so a borrow or a change made through another handle meanwhile traps
+with a message naming the rule (the exact rule is under Exclusivity
+below). Nothing is atomic: what a `ref mut` can reach never crosses a
 task. A borrow through a handle also holds, statically, the place the
 handle is stored in, so the object outlives the borrow (below, under
 Exclusivity).
@@ -534,6 +537,47 @@ there is no borrow checker here. Two layers close the hole:
   handle is unique or that no conflicting borrow can be live. This is
   Swift's runtime exclusivity enforcement, restricted to objects that opted
   into mutation.
+
+**What takes the count, and what checks it.** A borrow that is kept
+counts itself in every `ref mut` box it was read through, from where it
+is read to the end of the scope that keeps it: a `let`; the bindings of
+a `match` or an `if let`, for the whole match or if, the arms that bind
+nothing and the else branch included; those of a `while let`, for one
+round; a `for` loop. What the borrow is made of does not matter: a
+field, an element, a slice, the result of a call that returns a borrow,
+the value of a branch or a block, in which case it is held where the
+value lands. The handle is evaluated once, where the borrow is read. A
+borrow made for one expression, an argument or an operand, takes no
+count: the static rules above cover it against the handle it was read
+through, and nothing covers it against a second handle that the same
+call is not given.
+
+A change through a handle, an assignment, a `&` argument, an inout
+method on the object or on one of its fields, checks the count of its
+box. It may find exactly the borrows the checker has accounted for:
+those live in the same function that were read through the same handle
+place, which the place rule has already found disjoint from the change.
+Any other count is a borrow through another handle, and the change
+traps.
+
+```
+let a = h.name
+h.hits += 1          // goes ahead: a sibling of h.name, through h
+k.hits += 1          // traps: k is another handle, and the object is borrowed
+match h.state {
+    Running(job) => print(job)
+    Idle         => { h.state = State.Running(job: "next") }   // goes ahead
+}
+```
+
+The checker accounts for a borrow only where it can name the handle's
+place, a variable and the fields under it. A handle reached through an
+index or a call (`hs[0].name`), a borrow joined from two branches, and
+a handle captured by a closure are counted and not accounted for: a
+change through that same handle traps while such a borrow lives, sibling
+field or not. The way out is the usual one: copy what is needed before
+the change, end the borrow's scope first, or bind the handle to a
+variable (`let h = hs[0].copy()`) and work through that.
 
 That flag is the tax that replaces lifetimes. It is paid only by mutable
 shared objects, only on borrows the compiler cannot prove safe, and it costs

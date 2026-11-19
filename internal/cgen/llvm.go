@@ -672,6 +672,9 @@ type llFn struct {
 	blockN      int
 	vars        map[*types.Var]*llVar
 	scopes      []*llScope
+	xlScope     map[any]*llScope // where each binding keeps its run-time borrows (xlHold)
+	placing     int              // inside place(): the address of something that may be changed
+	reading     int              // inside exprBase() on its own: the address of something only read
 	loops       []llLoop
 	term        bool
 	retT        types.Type
@@ -1282,6 +1285,7 @@ func (l *llGen) stmt0(s ast.Stmt) {
 }
 
 func (l *llGen) letStmt(s *ast.LetStmt) {
+	l.xlBinding(s)
 	var v *types.Var
 	switch p := s.Pattern.(type) {
 	case *ast.BindPat:
@@ -1319,7 +1323,6 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 		return
 	}
 	l.bindLet(v, want, val, s.Value)
-	l.letBorrow(v, s.Value)
 }
 
 // declareVar declares a variable without a value: it holds nothing
@@ -1805,6 +1808,12 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 }
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
+	if l.fn.placing > 0 || l.fn.reading > 0 {
+		// An operand inside a place is its own expression.
+		p, r := l.fn.placing, l.fn.reading
+		l.fn.placing, l.fn.reading = 0, 0
+		defer func() { l.fn.placing, l.fn.reading = p, r }()
+	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
 		return l.expr(x.X, want)
@@ -2028,6 +2037,8 @@ func (l *llGen) ident(x *ast.Ident) llVal {
 
 // place returns the address of an assignable expression.
 func (l *llGen) place(e ast.Expr) string {
+	l.fn.placing++
+	defer func() { l.fn.placing-- }()
 	switch x := unparen(e).(type) {
 	case *ast.UnaryExpr:
 		if x.Op == token.MUL {
@@ -2157,6 +2168,12 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 // exprBase returns a pointer to the storage of an aggregate expression:
 // its place when it has one, its temporary otherwise.
 func (l *llGen) exprBase(e ast.Expr) string {
+	if l.fn.placing == 0 {
+		// Not on the way to a place that is changed: a read, which
+		// checks nothing behind a handle (handleField).
+		l.fn.reading++
+		defer func() { l.fn.reading-- }()
+	}
 	switch x := unparen(e).(type) {
 	case *ast.Ident:
 		return l.place(x)
@@ -3084,11 +3101,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	// box; a ref mut is held exclusively for an inout call.
 	recvArg, xlEnd := "", ""
 	if ci.Recv != nil && ci.Derefs > 0 && sig.Recv != nil {
-		recvArg, xlEnd = l.handleRecv(sig.Recv, ci.Recv, x.At.String())
+		recvArg, xlEnd = l.handleRecv(sig.Recv, ci.Recv, x)
 	}
 	defer func() {
 		if xlEnd != "" && !l.fn.term {
-			l.emit("call void @%s(ptr %s)", l.xlBridge("end"), xlEnd)
+			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("end"), xlEnd, l.g.info.XlHeld[x])
 		}
 	}()
 	// Arguments: pointers for inout and aggregates, registers for scalars.
@@ -3127,7 +3144,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		// the object held until the call returns.
 		recv := "ptr " + l.place(ci.Recv)
 		hv := l.expr(xlField, nil)
-		l.emit("call void @%s(ptr %s)", l.xlBridge("begin"), hv.v)
+		l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), hv.v, l.g.info.XlHeld[x])
 		xlEnd = hv.v
 		args = append([]string{recv}, args...)
 	}

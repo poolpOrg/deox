@@ -135,6 +135,10 @@ func (c *Checker) reassignView(v *types.Var, rhs *operand, pos token.Pos) {
 	if len(fresh) == 0 {
 		return
 	}
+	if len(rhs.derefs) > 0 {
+		c.errorf(pos, "cannot make %s view %s here: it is read through a ref mut handle, and the object counts a borrow only where a variable is declared. Declare a new variable for this view", v.Name(), fresh[0])
+		return
+	}
 	if v.IsParam {
 		c.errorf(pos, "cannot make the inout parameter %s view %s: the caller's variable would go on viewing it after the call, untracked. Narrow %s itself (%s = %s[a..b]), or return the bounds", v.Name(), fresh[0], v.Name(), v.Name(), v.Name())
 		return

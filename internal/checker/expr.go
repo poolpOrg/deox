@@ -44,8 +44,11 @@ type funcState struct {
 	borrowMarks []int
 	// sources are the places each borrow local of this function holds
 	// (borrow.go); mutated are the outer variables a closure mutates.
-	sources map[*types.Var][]borrowPlace
-	mutated map[*types.Var]bool
+	// varDerefs are the ref mut boxes each borrow local was read
+	// through (xl.go).
+	sources   map[*types.Var][]borrowPlace
+	varDerefs map[*types.Var][]xlDeref
+	mutated   map[*types.Var]bool
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -117,6 +120,9 @@ type operand struct {
 	path   []string        // the fields selected under v, while every step was a field
 	closed bool            // the static path ended: an index, a call or a payload was reached
 	srcs   []borrowPlace   // a borrow joined from several branches: every place it may borrow
+	derefs []xlDeref       // the ref mut boxes the value was read through (xl.go)
+	xlNode ast.Expr        // for a place: the selection through the innermost ref mut handle
+	xlKey  string          // and that handle's place
 	roots  [][]borrowPlace // for a tuple of borrows: the places each element borrows from
 }
 
@@ -739,7 +745,8 @@ func (c *Checker) ident(e *ast.Ident) *operand {
 		}
 		return &operand{mode: value, typ: o.Type, pos: e.At, v: o, place: true,
 			mutable:  o.Mutable || (o.IsParam && o.Mode == ast.Inout),
-			borrowed: o.Borrowed || (o.IsParam && o.Mode != ast.Own && !types.IsTrivial(o.Type))}
+			borrowed: o.Borrowed || (o.IsParam && o.Mode != ast.Own && !types.IsTrivial(o.Type)),
+			derefs:   c.fn.varDerefs[o]}
 	case *types.Func:
 		return &operand{mode: funcref, fn: o, sig: o.Sig, typ: o.Sig, pos: e.At}
 	case *types.TypeName:
@@ -849,6 +856,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if x.v != nil || x.srcs != nil {
 			c.checkMutableOp(x, "borrow mutably", e.At)
 		}
+		c.changeThrough(x)
 		x.mutRef = true
 		x.pos = e.At
 		if c.fn.unsafe > 0 {
@@ -1220,6 +1228,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				// and may be assigned through whatever the variable is.
 				op.srcs = fieldPlaces(c.throughOf(x), f.Name)
 				op.tempRef = x.tempRef || x.mixed || (op.borrowed && op.srcs == nil && !x.borrowed)
+				op.derefs = x.derefs
+				if isMutHandle(x.typ) {
+					c.throughMut(op, x, e)
+				}
 			} else {
 				op.selectField(x, e.Sel)
 				op.borrowed = x.borrowed && !types.IsTrivial(f.Type)
@@ -2007,6 +2019,14 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	// Receiver.
 	if callee.recv != nil && sig.Recv != nil {
 		c.checkReceiver(callee, sig.Recv)
+		if x := callee.recv; sig.Recv.Mode == ast.Inout && x.mode == value {
+			if callee.method != nil && callee.method.derefs > 0 && isMutHandle(x.typ) {
+				c.info.XlHeld[e] = c.xlHeld(c.handleKey(x))
+			} else if x.xlNode != nil {
+				c.changeThrough(x)
+				c.info.XlHeld[e] = c.info.XlHeld[x.xlNode]
+			}
+		}
 	}
 	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
 		c.errorf(e.At, "calling the C function %s needs an unsafe block (SPEC §9)", name)
@@ -2243,7 +2263,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				// A method called through a handle: the result points
 				// into the object behind it.
 				res.srcs = endPlaces(c.throughOf(src))
+				if isMutHandle(src.typ) && !callee.method.dynamic {
+					c.throughMut(res, src, e)
+				}
 			}
+			res.xlNode, res.xlKey = nil, ""
 			if holdsHandle(src.typ, map[*types.Named]bool{}) {
 				// The callee may have followed a handle of its own.
 				if res.srcs == nil {
@@ -2757,7 +2781,13 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 				roots[i] = c.placesOf(op)
 				c.checkHeldAcross(op, "an earlier element of the tuple", e.Elems[i+1:]...)
 			}
-			return &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
+			view := &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
+			for _, op := range ops {
+				// Every element is read: what binds the tuple holds
+				// the boxes each was read through.
+				view.derefs = append(view.derefs, op.derefs...)
+			}
+			return view
 		}
 	}
 	for _, op := range ops {
@@ -2796,6 +2826,7 @@ func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, sub
 	// package-level constant compared rather than bound.
 	c.refutable = true
 	defer func() { c.refutable = false }()
+	defer func() { c.patDerefs = nil }()
 	if subj.roots == nil {
 		c.pattern(p, t, borrowed, c.placesOf(subj))
 		return
@@ -3062,6 +3093,8 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 	if s.Else == nil {
 		c.errorf(s.At, "an if used as a value needs an else branch")
 	}
+	c.enterBorrowScope()
+	defer c.leaveBorrowScope()
 	c.ifHeader(s)
 	saved := c.snapshot()
 	thenOp := c.blockValue(s.Then, want)
@@ -3136,6 +3169,7 @@ func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *ope
 		for _, op := range []*operand{a, b} {
 			if op.borrowed {
 				r.srcs = append(r.srcs, c.placesOf(op)...)
+				r.derefs = append(r.derefs, conditional(op.derefs)...)
 			}
 		}
 	}
@@ -3230,7 +3264,9 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
+	c.openXl(e.Subject)
 	subj := c.subjectExpr(e.Subject, e.Own, "match subject")
+	c.closeXl()
 	if subj.mode == invalid {
 		for _, arm := range e.Arms {
 			c.expr(arm.Body, nil)
@@ -3249,13 +3285,20 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.consume(subj, "match own")
 		bindBorrow = false
 	}
+	c.enterBorrowScope()
+	defer c.leaveBorrowScope()
 	if inner, ok := c.enumBehindHandle(st); ok {
 		// Matching through a handle: the object is shared, so its
 		// payloads are never moved out, only borrowed.
+		c.holdSubject(e.Subject, subj, isMutHandle(st), "this match")
 		st, bindBorrow = inner, true
 		subj = c.behindHandle(subj)
 		c.info.MatchDeref[e.Subject] = true
+	} else if bindBorrow && !types.IsTrivial(st) {
+		c.holdSubject(e.Subject, subj, false, "this match")
 	}
+	heldBoxes := c.patDerefs
+	c.patDerefs = nil
 	var result *operand
 	saved := c.snapshot()
 	var branchMoves []map[*types.Var]token.Pos
@@ -3266,6 +3309,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.restore(saved)
 		c.pushScope()
 		pats = append(pats, arm.Pattern)
+		c.patDerefs = heldBoxes
 		c.subjectPattern(arm.Pattern, st, bindBorrow, subj)
 		var op *operand
 		if be, ok := arm.Body.(*ast.BlockExpr); ok {
@@ -3538,6 +3582,12 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[p] = v
 		c.recordBorrowOf(v, nil, from, p.At)
+		if v.Borrowed && len(c.patDerefs) > 0 {
+			if c.fn.varDerefs == nil {
+				c.fn.varDerefs = map[*types.Var][]xlDeref{}
+			}
+			c.fn.varDerefs[v] = c.patDerefs
+		}
 		return 1
 	case *ast.LitPat:
 		lit := c.basicLit(p.Lit)

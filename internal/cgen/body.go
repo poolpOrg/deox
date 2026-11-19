@@ -27,14 +27,19 @@ type fnState struct {
 	// value may be a borrow to the flag a branch sets when what it
 	// yields is owned instead.
 	branchOwned map[string]string
-	inst        *fnInst
-	decls       strings.Builder // hoisted declarations
-	body        strings.Builder
-	indent      int
-	scopes      []*scope
-	vars        map[*types.Var]*cvar
-	retType     types.Type
-	temps       []*cvar // owned temporaries of the current statement
+	// xlScope is the scope in which each binding keeps the run-time
+	// borrows of the ref mut boxes it reads through (xlHold); reading
+	// is set while a place is generated to be read, not changed.
+	xlScope map[any]*scope
+	reading int
+	inst    *fnInst
+	decls   strings.Builder // hoisted declarations
+	body    strings.Builder
+	indent  int
+	scopes  []*scope
+	vars    map[*types.Var]*cvar
+	retType types.Type
+	temps   []*cvar // owned temporaries of the current statement
 	// outer holds the pending temporaries of the enclosing statements,
 	// innermost last, so an exit from a nested block drops them too.
 	outer  [][]*cvar
@@ -217,17 +222,39 @@ func purePath(e ast.Expr) bool {
 	}
 }
 
-// xlBorrow takes an exclusivity borrow on the object behind handle for
-// the rest of the current scope (SPEC §2.9); the release is a cleanup,
-// so it also runs on early exits.
-func (g *Gen) xlBorrow(handle ast.Expr) {
-	t := g.typeOf(handle)
+// xlHold counts a borrow in the box behind the handle value h, of
+// type ht, when the checker found that the read at node is kept as a
+// borrow (Info.XlBorrow): from here until the scope of the binding
+// that keeps it ends, a change to the object through another handle
+// traps (SPEC §2.9). The handle is evaluated once, into a slot of the
+// frame, which is what the caller reads through; the release is a
+// cleanup of the binding's scope, so it also runs on early exits.
+func (g *Gen) xlHold(node ast.Expr, ht types.Type, h string) string {
+	b := g.info.XlBorrow[node]
+	if b == nil {
+		return h
+	}
 	g.fn.varN++
-	hx := g.frameSlot(g.cType(t), fmt.Sprintf("hx_%d", g.fn.varN))
+	hx := g.frameSlot(g.cType(ht), fmt.Sprintf("hx_%d", g.fn.varN))
 	live := g.frameSlot("bool", fmt.Sprintf("hx_%d_live", g.fn.varN))
-	g.w("%s = %s;", hx, g.genExpr(handle, false))
-	g.w("aj_xl_borrow(&%s->hdr); %s = 1;", hx, live)
-	g.addCleanup(cleanup{xl: hx, xlLive: live})
+	g.w("%s = %s; aj_xl_borrow(&%s->hdr); %s = 1;", hx, h, hx, live)
+	sc := g.fn.xlScope[b]
+	if sc == nil {
+		sc = g.fn.scopes[len(g.fn.scopes)-1]
+	}
+	c := cleanup{xl: hx, xlLive: live}
+	sc.cleanups = append(sc.cleanups, c)
+	g.fn.all = append(g.fn.all, c)
+	return hx
+}
+
+// xlBinding notes the scope in which the binding b, a let, a for or
+// the subject of a match, keeps its borrows.
+func (g *Gen) xlBinding(b any) {
+	if g.fn.xlScope == nil {
+		g.fn.xlScope = map[any]*scope{}
+	}
+	g.fn.xlScope[b] = g.fn.scopes[len(g.fn.scopes)-1]
 }
 
 // frameSlot declares a field in the frame and returns its C path.
@@ -450,6 +477,7 @@ func (g *Gen) genExprStmt(e ast.Expr) {
 }
 
 func (g *Gen) genLet(s *ast.LetStmt) {
+	g.xlBinding(s)
 	switch p := s.Pattern.(type) {
 	case *ast.BindPat:
 		v := g.info.Defs[p]
@@ -464,10 +492,6 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
-		} else if v.Borrowed {
-			if h, ok := g.mutHandleOf(s.Value); ok {
-				g.xlBorrow(h)
-			}
 		}
 	case *ast.TuplePat, *ast.StructPat:
 		t := g.typeOf(s.Value)
@@ -936,6 +960,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 	elem := g.subst(ii.Elem)
 	sc := g.pushScope(true, s.Label)
 	sc.header = true
+	g.xlBinding(s)
 	switch ii.Kind {
 	case checker.IterRange:
 		r := s.Iter.(*ast.RangeExpr)
@@ -1102,7 +1127,15 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 			// Nothing binds the subject that ends the loop.
 			unmatched = g.dropStmt(g.typeOf(s.Cond), subj)
 		}
-		g.w("if (!(%s)) { %s goto %s; }", g.patternCond(s.Let, st, subj), unmatched, sc.brk)
+		g.w("if (!(%s)) {", g.patternCond(s.Let, st, subj))
+		g.fn.indent++
+		if unmatched != "" {
+			g.w("%s", unmatched)
+		}
+		g.emitScopeCleanups(g.fn.scopes[len(g.fn.scopes)-1])
+		g.w("goto %s;", sc.brk)
+		g.fn.indent--
+		g.w("}")
 		g.bindPattern(s.Let, st, subj, owned)
 	} else {
 		cond := g.genExpr(s.Cond, false)
@@ -1486,13 +1519,17 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		}
 		if sel.Derefs > 0 {
 			ht := g.typeOf(x.X)
-			if r, ok := ht.(*types.Ref); ok && r.Mut {
-				return fmt.Sprintf("(*({ %s h_ = %s; aj_xl_check(&h_->hdr); &h_->val.%s; }))", g.cType(ht), g.genExpr(x.X, false), selFieldC(x, sel.Field))
+			reading := g.fn.reading > 0
+			h := g.xlHold(x, ht, g.genExpr(x.X, false))
+			if r, ok := ht.(*types.Ref); ok && r.Mut && !reading {
+				// A place to change: the box may hold the borrows the
+				// checker counted, and no other.
+				return fmt.Sprintf("(*({ %s h_ = %s; aj_xl_check_n(&h_->hdr, %d); &h_->val.%s; }))", g.cType(ht), h, g.info.XlHeld[x], selFieldC(x, sel.Field))
 			}
-			return fmt.Sprintf("%s->val.%s", g.genExpr(x.X, false), selFieldC(x, sel.Field))
+			return fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field))
 		}
 		var base string
-		if g.isPlace(x.X) {
+		if g.isPlace(x.X) || g.throughHandle(x.X) {
 			base = g.genPlace(x.X)
 		} else {
 			base = g.genExpr(x.X, false)
@@ -1500,7 +1537,9 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 	case *ast.IndexExpr:
 		var base string
-		if g.isPlace(x.X) {
+		if g.isPlace(x.X) || g.throughHandle(x.X) {
+			// A collection behind a handle is a place too: an element
+			// changed there checks the borrows of the object.
 			base = g.genPlace(x.X)
 		} else {
 			base = g.genExpr(x.X, false)
@@ -1532,6 +1571,37 @@ func (g *Gen) indexValue(e ast.Expr) string {
 		return v
 	}
 	return g.pinNow(v, e)
+}
+
+// throughHandle reports whether e selects a field through a counted
+// handle, possibly under further fields.
+func (g *Gen) throughHandle(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[x]
+			if sel == nil || sel.Kind != checker.SelField || sel.Raw {
+				return false
+			}
+			if sel.Derefs > 0 {
+				return true
+			}
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+// readPlace is genPlace for a place that is only read: reached through
+// a ref mut handle, it checks nothing, as any other read.
+func (g *Gen) readPlace(e ast.Expr) string {
+	g.fn.reading++
+	p := g.genPlace(e)
+	g.fn.reading--
+	return p
 }
 
 // elementAt returns an lvalue for element idx of a collection with a
@@ -1676,6 +1746,13 @@ func (g *Gen) inOrder(exprs []ast.Expr, gen func(i int) string) []string {
 }
 
 func (g *Gen) genExpr(e ast.Expr, consume bool) string {
+	if g.fn.reading > 0 {
+		// An operand inside a place that is read is its own
+		// expression: what it changes is checked.
+		saved := g.fn.reading
+		g.fn.reading = 0
+		defer func() { g.fn.reading = saved }()
+	}
 	g.coverExpr(e)
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -2447,7 +2524,7 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 			return fmt.Sprintf("%s->%s", base, selFieldC(x, sel.Field))
 		}
 		if sel.Derefs > 0 {
-			return fmt.Sprintf("%s->val.%s", base, selFieldC(x, sel.Field))
+			return fmt.Sprintf("%s->val.%s", g.xlHold(x, g.typeOf(x.X), base), selFieldC(x, sel.Field))
 		}
 		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
 	case checker.SelVariant:
@@ -2484,7 +2561,7 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 	if g.isPlace(x.X) {
 		// Index the storage itself: no copy of the aggregate, and an
 		// element written through the result is the original.
-		bt = g.genPlace(x.X)
+		bt = g.readPlace(x.X)
 	} else {
 		base := g.genExpr(x.X, false)
 		bt = g.tmp("b")
@@ -2783,7 +2860,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 				if r, ok := recvT.(*types.Ref); ok && r.Mut {
 					xlHandle = g.tmp("hx")
 					g.w("%s %s = %s;", g.cType(recvT), xlHandle, g.genExpr(ci.Recv, false))
-					g.w("aj_xl_begin(&%s->hdr);", xlHandle)
+					g.w("aj_xl_begin_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
 					recv = "&" + xlHandle + "->val"
 				} else {
 					recv = "&" + g.genExpr(ci.Recv, false) + "->val"
@@ -2801,7 +2878,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		default:
 			recv = g.pin(g.genExpr(ci.Recv, false), ci.Recv, ci.Args...)
 			if ci.Derefs > 0 {
-				recv += "->val"
+				recv = g.xlHold(x, recvT, recv) + "->val"
 			}
 		}
 		args = append(args, recv)
@@ -2833,7 +2910,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		rp := g.tmp("rp")
 		g.w("%s %s = %s;", g.cType(g.typeOf(xlField)), xlHandle, g.genExpr(xlField, false))
 		g.w("%s *%s = &%s;", g.cType(inst.sig.Recv.Type), rp, g.genPlace(ci.Recv))
-		g.w("aj_xl_begin(&%s->hdr);", xlHandle)
+		g.w("aj_xl_begin_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
 		args[0] = rp
 	}
 	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
@@ -2841,10 +2918,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		// The exclusive access ends with the call; its result survives it.
 		if inst.sig.Result == nil || isNever(inst.sig.Result) {
 			g.w("%s;", call)
-			g.w("aj_xl_end(&%s->hdr);", xlHandle)
+			g.w("aj_xl_end_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
 			return ""
 		}
-		call = fmt.Sprintf("({ %s r_ = %s; aj_xl_end(&%s->hdr); r_; })", g.cType(inst.sig.Result), call, xlHandle)
+		call = fmt.Sprintf("({ %s r_ = %s; aj_xl_end_n(&%s->hdr, %d); r_; })", g.cType(inst.sig.Result), call, xlHandle, g.info.XlHeld[x])
 	}
 	if inst.fn.Extern != "" {
 		// On the system stack, through the wrapper of the C pointer type
@@ -3168,6 +3245,7 @@ func (g *Gen) matchSubject(e ast.Expr) (string, bool) {
 // matchSubjectOwn is matchSubject with the subject consumed when own is
 // set (`match own x`): the payloads then move into the bindings.
 func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
+	g.xlBinding(e)
 	t := g.typeOf(e)
 	if own && !g.info.MatchDeref[e] && !isTrivial(t) {
 		tmp := g.tmp("m")
@@ -3179,21 +3257,16 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		// dropped with the statement) and the patterns read through it.
 		var h string
 		if g.isPlace(e) {
-			h = g.genPlace(e)
+			h = g.readPlace(e)
 		} else {
 			h = g.ownedTemp(t, g.genExpr(e, true), false)
 		}
 		tmp := g.tmp("m")
 		g.w("%s %s = %s;", g.cType(t), tmp, h)
-		if t.(*types.Ref).Mut {
-			// The bindings borrow through the handle for the match, which
-			// runs inside a scope of its own (genMatch, genIf, genWhile).
-			g.fn.varN++
-			hx := g.frameSlot(g.cType(t), fmt.Sprintf("hx_%d", g.fn.varN))
-			live := g.frameSlot("bool", fmt.Sprintf("hx_%d_live", g.fn.varN))
-			g.w("%s = %s; aj_xl_borrow(&%s->hdr); %s = 1;", hx, tmp, hx, live)
-			g.addCleanup(cleanup{xl: hx, xlLive: live})
-		}
+		// The bindings borrow through the handle for as long as the
+		// checker says: the match, which runs inside a scope of its
+		// own (genMatch, genIf, genWhile), or a binding around it.
+		tmp = g.xlHold(e, t, tmp)
 		return tmp + "->val", false
 	}
 	owned := false

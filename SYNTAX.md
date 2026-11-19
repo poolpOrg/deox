@@ -353,7 +353,13 @@ with db = pool.acquire()?, tx = db.begin()? {   // released in reverse order
 
 `ref x` moves `x` into a new counted box and yields a `ref T`; `ref mut x`
 yields a `ref mut T`. Fields and methods are reached through the handle
-directly; a `ref mut` may be assigned through. `weak h` makes a non-owning
+directly; a `ref mut` may be assigned through. A borrow kept through a
+`ref mut` handle (`let a = h.name`, the bindings of a `match h.state`,
+a `for x in h.items`) is counted in the object until its scope ends:
+meanwhile `h` cannot be replaced, a change to another field through
+`h` goes ahead, and a change through any other handle to the object
+panics. Copy first (`h.name.copy()`), or let the borrow's scope end
+(SPEC §2.9). `weak h` makes a non-owning
 handle from a `ref`; `w.upgrade()` returns `Option[ref T]`, `None` once the
 object is gone.
 

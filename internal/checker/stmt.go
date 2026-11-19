@@ -320,7 +320,9 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		return
 	}
 	c.escaping = true
+	c.openXl(s)
 	op := c.valueExpr(s.Value, want, "let")
+	c.closeXl()
 	if op.mode == value && op.borrowed && op.mixed {
 		c.errorf(op.pos, "one branch yields a borrow and another a new value, which would not outlive this statement; call .copy() on the borrowed branch so every branch owns what it yields")
 	}
@@ -363,6 +365,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 			c.fn.varLoop[v] = c.fn.loopDepth
 			c.info.Defs[bp] = v
 			c.declareView(v, op, bp.At)
+			c.keepXl(s, v, op)
 			return
 		}
 		if v.Borrowed && s.Mutable {
@@ -372,6 +375,9 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
 		c.recordBorrow(v, op, bp.At)
+		if v.Borrowed {
+			c.keepXl(s, v, op)
+		}
 		return
 	}
 	if !c.irrefutable(s.Pattern, t) {
@@ -380,7 +386,12 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if !op.borrowed {
 		c.consume(op, "destructure")
 	}
+	if op.borrowed && !types.IsTrivial(t) {
+		c.holdXl(s, op, "", s.At)
+		c.patDerefs = op.derefs
+	}
 	c.pattern(s.Pattern, t, op.borrowed, c.placesOf(op))
+	c.patDerefs = nil
 	if s.Mutable {
 		c.errorf(s.At, "var cannot destructure; use let, or declare each name with var")
 	}
@@ -475,6 +486,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		if lhs.v != nil || lhs.srcs != nil {
 			c.checkMutableOp(lhs, "assign through", s.At)
 		}
+		c.changeThrough(lhs)
 	}
 	rhs := c.valueExpr(s.RHS, lhs.typ, "assignment")
 	if rhs.mode == invalid {
@@ -640,7 +652,9 @@ func (c *Checker) checkLoopControl(kind token.Kind, label string, pos token.Pos)
 func (c *Checker) ifHeader(s *ast.IfStmt) {
 	c.pushScope()
 	if s.Let != nil {
+		c.openXl(s.Cond)
 		subj := c.subjectExpr(s.Cond, s.Own, "if let")
+		c.closeXl()
 		if subj.mode == invalid {
 			c.declarePatternInvalid(s.Let)
 			return
@@ -654,10 +668,20 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 			c.consume(subj, "use if let own")
 			borrow = false
 		}
+		held := len(c.fn.borrows)
 		if inner, ok := c.enumBehindHandle(st); ok {
+			c.holdSubject(s.Cond, subj, isMutHandle(st), "this if let")
 			st, borrow = inner, true
 			subj = c.behindHandle(subj)
 			c.info.MatchDeref[s.Cond] = true
+		} else if borrow && !types.IsTrivial(st) {
+			c.holdSubject(s.Cond, subj, false, "this if let")
+		}
+		if n := len(c.fn.borrowMarks); len(c.fn.borrows) > held && n > 0 && c.fn.borrowMarks[n-1] == held {
+			// The subject is held to the end of the if, else branch
+			// included: it outlives the scope of the bindings, and
+			// ends with the scope ifStmt and ifExpr open around this.
+			c.fn.borrowMarks[n-1] = len(c.fn.borrows)
 		}
 		c.subjectPattern(s.Let, st, borrow, subj)
 		if c.irrefutable(s.Let, st) {
@@ -674,6 +698,8 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 func (c *Checker) ifStmt(s *ast.IfStmt) {
 	// The header runs on both paths, so what it moves is moved in the
 	// else branch too.
+	c.enterBorrowScope()
+	defer c.leaveBorrowScope()
 	c.ifHeader(s)
 	saved := c.snapshot()
 	c.block(s.Then, c.fn.scope)
@@ -756,7 +782,9 @@ func (c *Checker) exitLoop(f *loopFrame, mayskip bool) {
 }
 
 func (c *Checker) forStmt(s *ast.ForStmt) {
+	c.openXl(s)
 	iter := c.valueExpr(s.Iter, nil, "for")
+	c.closeXl()
 	loop := c.enterLoop(s.Label)
 	c.pushScope()
 	if iter.mode != invalid {
@@ -772,6 +800,12 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 				// Each round calls next on the iterator, by inout.
 				c.checkMutableOp(iter, "iterate", s.Iter.Pos())
 			}
+			if ii.Kind == IterNext {
+				c.changeThrough(iter)
+			} else if borrowed {
+				c.holdXl(s, iter, "", s.Iter.Pos())
+				c.patDerefs = iter.derefs
+			}
 			if borrowed && len(from) > 0 && ii.Kind != IterNext && ii.Kind != IterArray {
 				// The loop reads the collection's storage on every
 				// round, whether or not it binds an element that
@@ -781,6 +815,7 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 				c.fn.borrows = append(c.fn.borrows, activeBorrow{places: from, pos: s.Iter.Pos()})
 			}
 			c.pattern(s.Pattern, elem, borrowed, from)
+			c.patDerefs = nil
 		} else {
 			c.declarePatternInvalid(s.Pattern)
 		}
@@ -839,7 +874,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	c.pushScope()
 	var consumed *types.Var
 	if s.Let != nil {
+		c.openXl(s.Cond)
 		subj := c.subjectExpr(s.Cond, s.Own, "while let")
+		c.closeXl()
 		if subj.mode != invalid {
 			st := subj.typ
 			borrow := subj.borrowed || subj.v != nil
@@ -851,9 +888,12 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 				}
 			}
 			if inner, ok := c.enumBehindHandle(st); ok {
+				c.holdSubject(s.Cond, subj, isMutHandle(st), "this while let")
 				st, borrow = inner, true
 				subj = c.behindHandle(subj)
 				c.info.MatchDeref[s.Cond] = true
+			} else if borrow && !types.IsTrivial(st) {
+				c.holdSubject(s.Cond, subj, false, "this while let")
 			}
 			c.subjectPattern(s.Let, st, borrow, subj)
 			if c.irrefutable(s.Let, st) {

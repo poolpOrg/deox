@@ -342,6 +342,7 @@ func (l *llGen) dropUnbound(t types.Type, ptr string, owned bool) {
 // subject evaluates a match subject into memory: its place when it has
 // one, else a temporary; owned says the bindings take the payloads.
 func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.Type) {
+	l.xlBinding(e)
 	t = l.typeOf(e)
 	if l.g.info.MatchDeref[e] {
 		ptr, st := l.handleSubject(e)
@@ -617,7 +618,12 @@ func (l *llGen) whileLet(s *ast.WhileStmt) {
 		l.dropUnbound(st, subj, owned)
 		l.emit("br label %%%s", done)
 	default:
-		l.emit("br i1 %s, label %%%s, label %%%s", c, body, done)
+		// The subject that ends the loop lets go of what it holds.
+		not := l.label("wlnot")
+		l.emit("br i1 %s, label %%%s, label %%%s", c, body, not)
+		l.block(not)
+		l.dropScope(l.fn.scopes[len(l.fn.scopes)-1])
+		l.emit("br label %%%s", done)
 	}
 	l.block(body)
 	l.pushScope()
@@ -1825,7 +1831,21 @@ func (l *llGen) adoptTemps() {
 	}
 }
 
+// forIter iterates a collection. What the loop borrows through a ref
+// mut handle is held in a scope around it, from where the collection
+// is located to where the loop ends, whichever way it ends.
 func (l *llGen) forIter(s *ast.ForStmt, ii *checker.IterInfo) {
+	l.pushScope()
+	l.xlBinding(s)
+	l.forIter0(s, ii)
+	if l.fn.term {
+		l.fn.scopes = l.fn.scopes[:len(l.fn.scopes)-1]
+		return
+	}
+	l.popScope()
+}
+
+func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 	elem := l.g.subst(ii.Elem)
 	switch ii.Kind {
 	case checker.IterSlice, checker.IterArray, checker.IterList:

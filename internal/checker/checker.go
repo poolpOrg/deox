@@ -83,6 +83,13 @@ type Checker struct {
 	// storeIndex is the index expression that is the whole target of
 	// the plain assignment being checked: on a Map it inserts.
 	storeIndex *ast.IndexExpr
+	// xlOpen are the bindings whose value is being checked, innermost
+	// last: a read through a ref mut handle made meanwhile may be one
+	// they keep (xl.go).
+	xlOpen []any
+	// patDerefs are the boxes the subject being matched was read
+	// through, for the bindings of its pattern to remember.
+	patDerefs []xlDeref
 
 	resultType      *types.Named  // prelude Result
 	optionType      *types.Named  // prelude Option
