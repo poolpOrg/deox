@@ -22,7 +22,7 @@ pub struct Hasher {
 
 /// A fresh hasher.
 pub fn new() -> Hasher {
-    return Hasher{ h: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], pending: "", total: 0 }
+    return Hasher{ h: initial, pending: "", total: 0 }
 }
 
 /// The digest of s, as 32 raw bytes.
@@ -40,18 +40,25 @@ pub fn hex_sum(s: string) -> string {
 fn add(a: u32, b: u32) -> u32 { return u32.wrapping_add(a, b) }
 fn rotr(x: u32, n: u32) -> u32 { return (x >> n) | (x << (32 - n)) }
 
-fn k(i: size) -> u32 {
-    return match i {
-        0 => 0x428a2f98,  1 => 0x71374491,  2 => 0xb5c0fbcf,  3 => 0xe9b5dba5,  4 => 0x3956c25b,  5 => 0x59f111f1,  6 => 0x923f82a4,  7 => 0xab1c5ed5,
-        8 => 0xd807aa98,  9 => 0x12835b01, 10 => 0x243185be, 11 => 0x550c7dc3, 12 => 0x72be5d74, 13 => 0x80deb1fe, 14 => 0x9bdc06a7, 15 => 0xc19bf174,
-        16 => 0xe49b69c1, 17 => 0xefbe4786, 18 => 0x0fc19dc6, 19 => 0x240ca1cc, 20 => 0x2de92c6f, 21 => 0x4a7484aa, 22 => 0x5cb0a9dc, 23 => 0x76f988da,
-        24 => 0x983e5152, 25 => 0xa831c66d, 26 => 0xb00327c8, 27 => 0xbf597fc7, 28 => 0xc6e00bf3, 29 => 0xd5a79147, 30 => 0x06ca6351, 31 => 0x14292967,
-        32 => 0x27b70a85, 33 => 0x2e1b2138, 34 => 0x4d2c6dfc, 35 => 0x53380d13, 36 => 0x650a7354, 37 => 0x766a0abb, 38 => 0x81c2c92e, 39 => 0x92722c85,
-        40 => 0xa2bfe8a1, 41 => 0xa81a664b, 42 => 0xc24b8b70, 43 => 0xc76c51a3, 44 => 0xd192e819, 45 => 0xd6990624, 46 => 0xf40e3585, 47 => 0x106aa070,
-        48 => 0x19a4c116, 49 => 0x1e376c08, 50 => 0x2748774c, 51 => 0x34b0bcb5, 52 => 0x391c0cb3, 53 => 0x4ed8aa4a, 54 => 0x5b9cca4f, 55 => 0x682e6ff3,
-        56 => 0x748f82ee, 57 => 0x78a5636f, 58 => 0x84c87814, 59 => 0x8cc70208, 60 => 0x90befffa, 61 => 0xa4506ceb, 62 => 0xbef9a3f7, _  => 0xc67178f2
-    }
-}
+// The initial state: the first 32 bits of the fractional parts of the
+// square roots of the first 8 primes.
+let initial: [8]u32 = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+]
+
+// The round constants: the first 32 bits of the fractional parts of the
+// cube roots of the first 64 primes.
+let k: [64]u32 = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
 
 fn word(s: string, at: size) -> u32 {
     return (u32(s[at]) << 24) | (u32(s[at + 1]) << 16) | (u32(s[at + 2]) << 8) | u32(s[at + 3])
@@ -59,7 +66,7 @@ fn word(s: string, at: size) -> u32 {
 
 // block folds the 64 bytes at s[at..] into the state.
 fn (h: inout Hasher) block(s: string, at: size) {
-    var w: [64]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    var w = [64]u32{}
     for i in 0..size(16) { w[i] = word(s, at + 4 * i) }
     for i in size(16)..size(64) {
         let s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3)
@@ -77,7 +84,7 @@ fn (h: inout Hasher) block(s: string, at: size) {
     for i in 0..size(64) {
         let s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
         let ch = (e & f) ^ ((~e) & g)
-        let t1 = add(add(add(hh, s1), add(ch, k(i))), w[i])
+        let t1 = add(add(add(hh, s1), add(ch, k[i])), w[i])
         let s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)
         let maj = (a & b) ^ (a & c) ^ (b & c)
         let t2 = add(s0, maj)
