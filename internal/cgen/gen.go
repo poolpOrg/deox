@@ -463,6 +463,10 @@ var cKeywords = map[string]bool{
 	"signed": true, "sizeof": true, "static": true, "struct": true, "switch": true,
 	"typedef": true, "union": true, "unsigned": true, "void": true, "volatile": true,
 	"while": true, "bool": true, "true": true, "false": true, "errno": true, "NULL": true,
+	// The standard streams are macros on musl, macOS and the BSDs and
+	// plain names on glibc, so a field called stdout (std/process has
+	// one) compiled on glibc and nowhere else.
+	"stdin": true, "stdout": true, "stderr": true,
 }
 
 func (g *Gen) pkgPrefix(p *types.Package) string {
