@@ -17,12 +17,9 @@ is kept in the repository.
 cd editors/vscode
 npm install
 npm run compile
-npx vsce package --skip-license
+npx vsce package
 code --install-extension aljunalang-0.1.0.vsix
 ```
-
-`--skip-license` is there because the repository has no LICENSE file
-yet; drop it once there is one, copied or linked into this directory.
 
 `aljuna` must be on the `PATH` that VS Code sees, or set `aljuna.path`
 to its full path in the settings. The command "aljunalang: Restart the

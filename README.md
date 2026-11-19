@@ -273,3 +273,9 @@ larger stack where a deep recursion needs one (SPEC §6.1). A Map and a
 Set hash under a key that is new in every process, so the order they
 are walked in changes from run to run; `ALJUNA_HASH_SEED` fixes the
 key when a run has to be repeated exactly (SPEC §8.2).
+
+## Licence
+
+ISC; see [LICENSE](LICENSE). `std/aes` and `std/aesgcm` follow BearSSL's
+constant-time code and carry its MIT notice; the runtime holds an
+excerpt of Valgrind's client-request header under its BSD-style notice.
