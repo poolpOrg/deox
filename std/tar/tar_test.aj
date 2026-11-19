@@ -813,7 +813,25 @@ fn owned_archive(uid: int, gid: int) -> Result[string, Error] {
     let in_place = extract(&r4, base + "/a", options())?
     let swapped = extract(&r5, base + "/b", o)?
     assert(in_place.entries == swapped.entries && in_place.bytes == swapped.bytes && failures(in_place) == failures(swapped), failures(swapped))
-    assert(tree(base + "/a")? == tree(base + "/b")?, tree(base + "/b")?)
+    assert(untimed(tree(base + "/a")?) == untimed(tree(base + "/b")?), tree(base + "/b")?)
     os.remove_all(base)?
     return Ok(())
+}
+
+// A tree's listing without the times of its directories: one the
+// archive has no member for is made now, and two extractions may fall
+// on either side of a second.
+fn untimed(listing: string) -> string {
+    var out = strbuf()
+    for line in strings.split(listing, "\n") {
+        let parts = strings.split(line, " ")
+        if line.len() > 0 && line[0] == 'd' && parts.len() >= 3 {
+            out.push(parts[0])
+            for i in 2..parts.len() { out.push(" " + parts[i]) }
+        } else {
+            out.push(line)
+        }
+        out.push("\n")
+    }
+    return out.into_string()
 }
