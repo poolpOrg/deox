@@ -1,0 +1,10 @@
+# Text is checked out with LF line ends on every system: the tests
+# compare sources and their fixtures byte for byte, and Git for Windows
+# would otherwise hand them over with CRLF.
+* text=auto eol=lf
+
+# Archives and compiled files are bytes, whatever they look like.
+*.tar binary
+*.zip binary
+*.gz binary
+*.pyc binary

@@ -188,6 +188,9 @@ func TestBenchOptLevel(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
+	if target.Host().OS == "windows" {
+		t.Skip("the compiler is wrapped in a shell script, which Windows does not run as a program")
+	}
 	dir := t.TempDir()
 	log := filepath.Join(dir, "cc.log")
 	wrapper := filepath.Join(dir, "cc.sh")

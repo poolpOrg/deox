@@ -4,10 +4,14 @@ name: platforms
 # repository pays for a macOS minute as for ten of Linux's. The driver's
 # and the backends' tests on macOS, and FreeBSD in a virtual machine,
 # run once a week and whenever somebody asks (Actions, "platforms", Run
-# workflow). What runs on every push is in ci.yml: the macOS job
+# workflow, or a push to the branch `platforms`). What runs on every push is in ci.yml: the macOS job
 # (build, check, the library's tests, the selftests) and Windows.
 on:
   workflow_dispatch:
+  # A push to the branch named platforms asks for a run, for whoever
+  # cannot press the button: `git push origin main:platforms`.
+  push:
+    branches: [platforms]
   schedule:
     # Mondays, 03:17 UTC.
     - cron: '17 3 * * 1'

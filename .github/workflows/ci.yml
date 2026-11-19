@@ -445,9 +445,13 @@ jobs:
         run: |
           printf 'fn boom(n: int) -> int {\n    if n == 0 { panic("boom") }\n    return boom(n - 1) + 1\n}\n\nfn main() {\n    print(f"{boom(3)}")\n}\n' > boom.aj
           ./aljuna.exe build -o boom.exe boom.aj
-          ./boom.exe; echo "exit status $?"
+          status=0; ./boom.exe || status=$?
+          echo "exit status $status"
           ./aljuna.exe build -g -o boomg.exe boom.aj
-          ./boomg.exe; echo "exit status $? (built with -g)"
+          gstatus=0; ./boomg.exe || gstatus=$?
+          echo "exit status $gstatus (built with -g)"
+          # A panic ends the process as abort does on Windows: status 3.
+          test "$status" -eq 3 && test "$gstatus" -eq 3
       - name: Check the standard library and the examples
         if: ${{ !cancelled() }}
         run: |
