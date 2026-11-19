@@ -2,13 +2,12 @@
 // and writing and runs the machine of conn.aj, and starts a task per
 // request for the handler.
 //
-// The connection's task cannot wait for the peer and for its handlers
-// at once: a read that waits is ended only by its stop channel, which
-// is kept for the rare end, a deadline or the server's stop. So while
-// handlers run it waits for them, and looks at the socket in between
-// with a read that does not wait (http.look_again says how often);
-// when none runs, nothing can happen until the peer sends, and it
-// waits in a read under the deadline of whatever is due next.
+// The connection's task waits in one place, a read of the stream,
+// for the peer and for its handlers at once: the read watches the
+// Watch's reading() channel, which a handler nudges when its response
+// is ready and which the end of the Watch, a deadline or the server's
+// stop, nudges too. A write watches stop() alone, so nothing but the
+// end cuts one short.
 
 import "context"
 import "http"
@@ -17,29 +16,22 @@ import "log"
 import "net"
 import "time"
 
-// A channel that is closed: a read with it as its stop channel does
-// not wait.
-fn closed_channel() -> chan () {
-    let c = chan ()(1)
-    close(c)
-    return c
-}
-
 // One request in a task of its own. gone closes when the connection
-// is, and nobody waits for the response any more.
-fn run_handler[H: http.Handler](h: own H, id: u32, req: own http.Request, results: own chan (u32, http.Response), gone: own chan ()) {
+// is, and nobody waits for the response any more. The connection's
+// task is in a read: the nudge ends it.
+fn run_handler[H: http.Handler](h: own H, id: u32, req: own http.Request, results: own chan (u32, http.Response), gone: own chan (), w: own http.Watch) {
     let resp = h.handle(req)
     select {
-        case results <- (id, resp): { }
+        case results <- (id, resp): w.nudge()
         case <-gone:                { }
     }
 }
 
-// Reads what the peer has sent, without waiting: 1 when there was
-// something, 0 when there was nothing, -1 when the connection is of
-// no more use.
-fn look[S: http.Stream](s: inout S, c: inout Core, at_once: chan ()) -> int {
-    s.set_stop(at_once)
+// Reads what the peer sends, waiting for it until wake receives: 1
+// when there was something, 0 when the wait was ended, -1 when the
+// connection is of no more use.
+fn look[S: http.Stream](s: inout S, c: inout Core, wake: chan ()) -> int {
+    s.set_stop(wake)
     return match s.read(65536) {
         Ok(chunk) => {
             if chunk.len() == 0 { return -1 }
@@ -50,6 +42,23 @@ fn look[S: http.Stream](s: inout S, c: inout Core, at_once: chan ()) -> int {
         Err(e)    => match e {
             Cancelled => 0
             _         => -1
+        }
+    }
+}
+
+// How often a connection that is winding down looks at its clocks.
+let wind_down_tick: time.Duration = 50 * time.millisecond
+
+// The clock of a connection that is winding down: its Watch is over
+// and keeps no deadline any more, and what is still due, the end of
+// the patience for its last requests, is looked at on each nudge.
+fn wind_down(w: own http.Watch, gone: own chan ()) {
+    loop {
+        select {
+            case <-gone:
+                return
+            case <-time.after(wind_down_tick):
+                w.nudge()
         }
     }
 }
@@ -71,17 +80,16 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
     var c = new_core(true, cfg)
     let results = chan (u32, http.Response)(16)
     let gone = chan ()(1)
-    let at_once = closed_channel()
+    let wake = w.reading()
     let patience = if cfg.http.write_timeout > time.Duration(0) { cfg.http.write_timeout } else { 30 * time.second }
     c.start()
     if first.len() > 0 { c.feed(first) }
     // How many handlers run; whether the Watch is over, by a deadline
-    // or the server's stop, after which nothing waits on it; and when
-    // something last came or went.
+    // or the server's stop, after which it keeps no deadline; and
+    // whether the task that keeps time from then on has been started.
     var running: size = 0
     var winding_down = false
-    var active = time.now()
-    let stop = w.stop()
+    var ticking = false
     loop {
         c.now = time.now()
         // Whether the Watch is over is a look, not a wait.
@@ -98,7 +106,7 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
         }
         while let Some((id, req)) = c.ready.pop_front() {
             running += 1
-            spawn run_handler(h.copy(), id, req, results.copy(), gone.copy())
+            spawn run_handler(h.copy(), id, req, results.copy(), gone.copy(), w.copy())
         }
         if c.has_output() {
             let data = c.take_output()
@@ -111,48 +119,25 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
                 Err(_) => break
             }
             c.pump()
-            active = time.now()
         }
         if c.finished() && !c.has_output() { break }
-        let seen = look(&s, &c, at_once)
-        if seen < 0 { break }
-        if seen > 0 { active = time.now() }
-        if seen > 0 || c.has_output() || c.ready.len() > 0 { continue }
+        if c.has_output() || c.ready.len() > 0 { continue }
         if winding_down {
             c.now = time.now()
             c.tick()
             c.shutdown(c.now + patience.nanos())
-        }
-        if winding_down {
-            // A handler's response, or the next look at the socket.
-            select {
-                case r := <-results:
-                    if let Some((id, resp)) = r {
-                        running -= 1
-                        c.now = time.now()
-                        c.respond(id, resp)
-                        active = c.now
-                    }
-                case <-time.after(http.look_again(time.since(active))):
-                    { }
+            if c.finished() || c.has_output() { continue }
+            if !ticking {
+                ticking = true
+                spawn wind_down(w.copy(), gone.copy())
             }
+            // The peer, a handler's response, or the next tick.
+            if look(&s, &c, wake) < 0 { break }
             continue
         }
         if running > 0 {
-            // The same, or the server's stop.
-            select {
-                case r := <-results:
-                    if let Some((id, resp)) = r {
-                        running -= 1
-                        c.now = time.now()
-                        c.respond(id, resp)
-                        active = c.now
-                    }
-                case <-stop:
-                    winding_down = true
-                case <-time.after(http.look_again(time.since(active))):
-                    { }
-            }
+            // The peer, a handler's response, or the server's stop.
+            if look(&s, &c, wake) < 0 { break }
             continue
         }
         // Nothing runs and nothing waits to be written: the next thing
@@ -161,21 +146,9 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
             winding_down = true
             continue
         }
-        s.set_stop(w.stop())
-        let got = s.read(65536)
+        let seen = look(&s, &c, wake)
         if !w.disarm() { winding_down = true }
-        match got {
-            Ok(chunk) => {
-                if chunk.len() == 0 { break }
-                c.now = time.now()
-                c.feed(chunk)
-                active = c.now
-            }
-            Err(e)    => match e {
-                Cancelled => { }
-                _         => break
-            }
-        }
+        if seen < 0 { break }
     }
     close(gone)
     w.finish()
@@ -183,26 +156,18 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
 }
 
 // Closes a stream this side has said its last word on. What the peer
-// sent and nobody read is taken off the socket first, for a moment:
-// the system answers a close over unread bytes with a reset, and a
-// reset can overtake the GOAWAY that says why.
+// sent and nobody read is taken off the socket first, until the peer
+// closes or for half a second: the system answers a close over unread
+// bytes with a reset, and a reset can overtake the GOAWAY that says
+// why.
 fn hang_up[S: http.Stream](stream: own S) {
     var s = stream
-    let at_once = closed_channel()
+    s.set_stop(time.after(500 * time.millisecond))
     var taken: size = 0
-    for _ in 0..50 {
-        s.set_stop(at_once)
-        match s.read(65536) {
-            Ok(piece) => {
-                if piece.len() == 0 { break }
-                taken += piece.len()
-                if taken > 1048576 { break }
-            }
-            Err(e)    => match e {
-                Cancelled => time.sleep(10 * time.millisecond)
-                _         => break
-            }
-        }
+    while taken <= 1048576 {
+        let piece = s.read(65536) or break
+        if piece.len() == 0 { break }
+        taken += piece.len()
     }
     s.close()
 }

@@ -22,14 +22,12 @@ struct Call {
 /// the server allows and the rest in turn. One task, started by
 /// connect, owns the stream.
 ///
-/// That task waits for requests, and looks at the stream for what the
-/// server sent in between, less and less often while nothing happens
-/// (http.look_again): a response is noticed within an eighth of the
-/// time the server took for it, a quarter of a second at most.
+/// That task waits in a read of the stream, which a request to send
+/// ends: a response is passed on as it arrives.
 pub struct ClientConn {
     calls: chan Call
-    // Wakes the task for what is not a call: a caller that gave up, a
-    // close.
+    // Ends the task's read of the stream: a call, a caller that gave
+    // up, a close, the clock.
     nudge: chan ()
     // Closed when a write has waited too long: the write's stop.
     abort: chan ()
@@ -60,24 +58,30 @@ pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -> Client
         closing: sync.atomic(0),
         writing: sync.atomic(0),
     }
-    if cfg.write_timeout > time.Duration(0) { spawn stall_guard(cc.copy(), cfg.write_timeout) }
+    if cfg.write_timeout > time.Duration(0) || cfg.idle_timeout > time.Duration(0) { spawn guard(cc.copy(), cfg.write_timeout, cfg.idle_timeout) }
     spawn client_task(stream, cc.copy(), cfg.copy())
     return cc
 }
 
-// Ends a write that the server has not taken for limit.
-fn stall_guard(cc: own ClientConn, limit: time.Duration) {
-    var tick = time.nanoseconds(limit.nanos() / 4)
+// The connection's clock: ends a write that the server has not taken
+// for limit, and has the task look at how long it has been idle, which
+// it cannot from inside a read. Either may be zero, for no limit.
+fn guard(cc: own ClientConn, limit: time.Duration, idle: time.Duration) {
+    var least = limit
+    if idle > time.Duration(0) && (least <= time.Duration(0) || idle < least) { least = idle }
+    var tick = time.nanoseconds(least.nanos() / 4)
     if tick < 5 * time.millisecond { tick = 5 * time.millisecond }
     if tick > 2 * time.second { tick = 2 * time.second }
+    var aborted = false
     loop {
         time.sleep(tick)
         if cc.spent.load() == 2 { return }
         let since = cc.writing.load()
-        if since != 0 && time.now() - since > limit.nanos() {
+        if !aborted && limit > time.Duration(0) && since != 0 && time.now() - since > limit.nanos() {
             close(cc.abort)
-            return
+            aborted = true
         }
+        if idle > time.Duration(0) { cc.wake() }
     }
 }
 
@@ -126,7 +130,7 @@ pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Re
     let gone = call.gone.copy()
     select {
         case cc.calls <- call:
-            { }
+            cc.wake()
         case <-cc.gone:
             return Err(Error.Unprocessed)
         case <-stop:
@@ -157,14 +161,12 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
     var s = stream
     let settings = Server{ http: http.Server{ limits: cfg.limits.copy(), header_timeout: time.Duration(0), body_timeout: time.Duration(0), write_timeout: cfg.write_timeout }, limits: cfg.h2.copy() }
     var c = new_core(false, settings)
-    let at_once = closed_channel()
     // The calls that have a stream, by its number, and those that wait
     // for one.
     var active = Map[u32, Call]()
     var queued = Deque[Call]()
     var seen_cancels = 0
     var busy_at = time.now()
-    var stirred = time.now()
     c.start()
     loop {
         c.now = time.now()
@@ -233,32 +235,15 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
                 Err(_) => break
             }
             c.pump()
-            stirred = time.now()
         }
         if c.dead || (c.finished() && !busy) || (c.goaway_recv && active.len() == 0) {
             if !c.has_output() { break }
             continue
         }
-        let seen = look(&s, &c, at_once)
-        if seen < 0 { break }
-        if seen > 0 {
-            stirred = time.now()
-            continue
-        }
         if c.has_output() || c.done.len() > 0 { continue }
-        // A request, a caller that gave up, or the next look at the
-        // stream.
-        select {
-            case call := <-cc.calls:
-                if let Some(taken) = own call {
-                    queued.push_back(taken)
-                    stirred = time.now()
-                }
-            case <-cc.nudge:
-                { }
-            case <-time.after(http.look_again(time.since(stirred))):
-                { }
-        }
+        // What the server sends, or a nudge: a request, a caller that
+        // gave up, a close, the clock.
+        if look(&s, &c, cc.nudge) < 0 { break }
     }
     // Nothing more will be answered: every caller is told. A request
     // that never got a stream was not sent; one that did may have been

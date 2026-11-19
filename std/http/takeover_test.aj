@@ -3,6 +3,7 @@ import "io"
 import "net"
 import "strings"
 import "sync"
+import "time"
 
 // A handler that takes the connection over on /take and answers in
 // capitals from then on; "bye" ends it from this side.
@@ -181,5 +182,38 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
         Ok(_)  => panic("sent on a closed connection")
         Err(e) => assert(e.message() == io.describe(32), e.message())
     }
+    return Ok(())
+}
+
+// What the peer sends after a silence is passed on as it arrives: the
+// task behind a Raw waits in a read, where it once looked at the
+// stream now and then, less often the longer nothing had happened,
+// and answered up to an eighth of the silence late.
+@test fn what_comes_after_a_silence_is_read_at_once() -> Result[(), Error] {
+    let ctx = context.with_cancel(context.background())
+    let l = net.listen("127.0.0.1:0")?
+    let addr = l.addr()
+    let over = chan ()(1)
+    spawn serve_then_tell(l, ctx.copy(), over.copy())
+    let c = net.dial(addr)?
+    c.write("GET /take HTTP/1.1\r\nHost: h\r\n\r\nx")?
+    let switched = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: shout\r\nConnection: Upgrade\r\n\r\n"
+    assert(read_n(c, switched.len() + 1) == switched + "X", "the takeover")
+    var prompt = 0
+    var slowest = time.Duration(0)
+    for _ in 0..5 {
+        time.sleep(400 * time.millisecond)
+        let before = time.now()
+        c.write("ping")?
+        assert(read_n(c, 4) == "PING", "the answer")
+        let took = time.since(before)
+        if took < 5 * time.millisecond { prompt += 1 }
+        if took > slowest { slowest = took }
+    }
+    // A machine that is busy may be late once or twice; a task that
+    // looks every 50 ms is late nine times in ten.
+    assert(prompt >= 3, f"{5 - prompt} of 5 answers after 400 ms of silence took 5 ms or more, the slowest {slowest.format()}")
+    ctx.cancel()
+    discard <-over
     return Ok(())
 }

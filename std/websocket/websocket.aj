@@ -22,10 +22,8 @@
 // messages, ping and start the close through it while the owner
 // reads, and each message goes out whole. Pings are answered and
 // close frames are taken care of inside read, so a connection must be
-// read for either to happen. A write goes out at once; what the peer
-// sends is looked for between writes (http.Raw), so a message that
-// arrives after a silence is read within an eighth of the silence, a
-// quarter of a second at most.
+// read for either to happen. A write goes out at once, and what the
+// peer sends is read as it arrives (http.Raw).
 //
 // Both ends are written for a peer that means harm. A message longer
 // than Options.max_message, 1 MiB unless set otherwise, or a frame
