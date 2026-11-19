@@ -13,9 +13,15 @@
 // check of the document's package made for the current state of the
 // buffers; a check takes milliseconds, so nothing is kept between
 // edits.
+//
+// Messages are read ahead of the handler, so that a $/cancelRequest is
+// seen while the request it names still waits its turn: that request is
+// then answered as cancelled without being run. A request already
+// running is not interrupted; none runs for long.
 package lsp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +34,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	platform "github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // Options configures a Server.
@@ -40,6 +48,11 @@ type Options struct {
 	// Log receives what the server has to say outside the protocol;
 	// nil means os.Stderr.
 	Log io.Writer
+	// Target is the platform packages are checked for until the client
+	// names another in its settings: it selects the platform-suffixed
+	// files and decides the @build conditions. The zero value is the
+	// host.
+	Target platform.Target
 }
 
 // ErrNoShutdown is returned by Run when the client leaves without a
@@ -76,7 +89,15 @@ type Server struct {
 	published   map[string][]Diagnostic // what the client currently shows, by path
 	shelves     map[string]bool         // directories of one-file programs, likewise
 
+	target platform.Target // what packages are checked for
+	roots  []string        // the workspace folders, as directories
+
 	kick chan struct{} // asks the diagnostics task for a run
+
+	// cancelMu guards cancelled, which the reader fills ahead of the
+	// handler: the ids of requests the client no longer wants.
+	cancelMu  sync.Mutex
+	cancelled map[string]bool
 
 	hook func(*request) // called before a message is handled; tests make it panic
 }
@@ -97,6 +118,8 @@ func New(opts Options) *Server {
 		published: map[string][]Diagnostic{},
 		shelves:   map[string]bool{},
 		kick:      make(chan struct{}, 1),
+		target:    opts.Target,
+		cancelled: map[string]bool{},
 	}
 }
 
@@ -118,9 +141,35 @@ func (s *Server) Run(in io.Reader, out io.Writer) error {
 		close(done)
 		wg.Wait()
 	}()
+	// The reader belongs to this call too. It stops at the end of the
+	// input, at a frame it cannot read, or when Run has returned and it
+	// has a message nobody will take; a read already waiting on the
+	// input when Run returns ends with the input.
+	msgs := make(chan inbound, 16)
+	go func() {
+		defer close(msgs)
+		for {
+			body, err := s.conn.read()
+			if err == nil {
+				s.noteCancel(body)
+			}
+			select {
+			case msgs <- inbound{body: body, err: err}:
+			case <-done:
+				return
+			}
+			if err != nil && !errors.Is(err, errOversized) {
+				return
+			}
+		}
+	}()
 	null := json.RawMessage("null")
 	for {
-		body, err := s.conn.read()
+		m, open := <-msgs
+		if !open {
+			return io.ErrUnexpectedEOF
+		}
+		body, err := m.body, m.err
 		var fe *frameError
 		switch {
 		case err == io.EOF:
@@ -159,6 +208,44 @@ func (s *Server) Run(in io.Reader, out io.Writer) error {
 	}
 }
 
+// inbound is one frame read from the client, or why none could be.
+type inbound struct {
+	body []byte
+	err  error
+}
+
+// noteCancel records the id a $/cancelRequest names, as soon as the
+// message is read.
+func (s *Server) noteCancel(body []byte) {
+	if !bytes.Contains(body, []byte("$/cancelRequest")) {
+		return
+	}
+	var req struct {
+		Method string `json:"method"`
+		Params struct {
+			ID json.RawMessage `json:"id"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(body, &req) != nil || req.Method != "$/cancelRequest" || len(req.Params.ID) == 0 {
+		return
+	}
+	s.cancelMu.Lock()
+	defer s.cancelMu.Unlock()
+	s.cancelled[string(req.Params.ID)] = true
+}
+
+// takeCancelled reports whether the request was cancelled, and forgets
+// that it was.
+func (s *Server) takeCancelled(id json.RawMessage) bool {
+	s.cancelMu.Lock()
+	defer s.cancelMu.Unlock()
+	if !s.cancelled[string(id)] {
+		return false
+	}
+	delete(s.cancelled, string(id))
+	return true
+}
+
 func (s *Server) isShutdown() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,6 +280,10 @@ func (s *Server) dispatch(req *request) {
 	defer s.mu.Unlock()
 	if s.hook != nil {
 		s.hook(req)
+	}
+	if isRequest && s.takeCancelled(req.ID) {
+		s.replyError(req.ID, codeRequestCancelled, req.Method+" was cancelled")
+		return
 	}
 	result, err := s.handle(req, isRequest)
 	if errors.Is(err, errNotSource) {
@@ -232,6 +323,7 @@ func (s *Server) handle(req *request, isRequest bool) (any, error) {
 			return nil, &rpcError{Code: codeInvalidRequest, Message: "initialize was already sent"}
 		}
 		s.initialized = true
+		s.initialize(req)
 		return s.capabilities(), nil
 	}
 	if !s.initialized {
@@ -320,7 +412,9 @@ func (s *Server) handle(req *request, isRequest bool) (any, error) {
 			return nil, err
 		}
 		return documentSymbols(doc), nil
-	case "textDocument/hover", "textDocument/definition", "textDocument/completion":
+	case "textDocument/hover", "textDocument/definition", "textDocument/completion",
+		"textDocument/typeDefinition", "textDocument/documentHighlight", "textDocument/signatureHelp",
+		"textDocument/prepareRename":
 		var p positionParams
 		if err := decode(req, &p); err != nil {
 			return nil, err
@@ -334,6 +428,14 @@ func (s *Server) handle(req *request, isRequest bool) (any, error) {
 			return s.hover(doc, p.Position), nil
 		case "textDocument/definition":
 			return s.definition(doc, p.Position), nil
+		case "textDocument/typeDefinition":
+			return s.typeDefinition(doc, p.Position), nil
+		case "textDocument/documentHighlight":
+			return s.documentHighlights(doc, p.Position), nil
+		case "textDocument/signatureHelp":
+			return s.signatureHelp(doc, p.Position), nil
+		case "textDocument/prepareRename":
+			return s.prepareRename(doc, p.Position)
 		}
 		return s.completion(doc, p.Position), nil
 	case "textDocument/references":
@@ -346,6 +448,41 @@ func (s *Server) handle(req *request, isRequest bool) (any, error) {
 			return nil, err
 		}
 		return s.references(doc, p.Position, p.Context.IncludeDeclaration), nil
+	case "$/cancelRequest":
+		// The reader has seen it already. If the id is still marked,
+		// its request was answered before the mark: forget it.
+		var p struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := decode(req, &p); err == nil {
+			s.takeCancelled(p.ID)
+		}
+		return nil, nil
+	case "workspace/didChangeConfiguration":
+		var p struct {
+			Settings json.RawMessage `json:"settings"`
+		}
+		if err := decode(req, &p); err != nil {
+			return nil, err
+		}
+		s.configure(p.Settings)
+		s.changed()
+		return nil, nil
+	case "workspace/didChangeWorkspaceFolders":
+		var p struct {
+			Event struct {
+				Added   []workspaceFolder `json:"added"`
+				Removed []workspaceFolder `json:"removed"`
+			} `json:"event"`
+		}
+		if err := decode(req, &p); err != nil {
+			return nil, err
+		}
+		s.changeRoots(p.Event.Added, p.Event.Removed)
+		return nil, nil
+	}
+	if result, err, ok := s.handleMore(req); ok {
+		return result, err
 	}
 	if isRequest {
 		return nil, &rpcError{Code: codeMethodNotFound, Message: fmt.Sprintf("%s is not implemented by aljuna lsp", req.Method)}
@@ -363,12 +500,29 @@ func (s *Server) capabilities() any {
 				"change":    1, // full documents
 				"save":      map[string]any{"includeText": false},
 			},
-			"hoverProvider":              true,
-			"definitionProvider":         true,
-			"referencesProvider":         true,
-			"documentSymbolProvider":     true,
-			"documentFormattingProvider": true,
-			"completionProvider":         map[string]any{"triggerCharacters": []string{"."}},
+			"hoverProvider":                   true,
+			"definitionProvider":              true,
+			"typeDefinitionProvider":          true,
+			"referencesProvider":              true,
+			"documentHighlightProvider":       true,
+			"documentSymbolProvider":          true,
+			"workspaceSymbolProvider":         true,
+			"documentFormattingProvider":      true,
+			"documentRangeFormattingProvider": true,
+			"renameProvider":                  map[string]any{"prepareProvider": true},
+			"foldingRangeProvider":            true,
+			"inlayHintProvider":               true,
+			"codeActionProvider":              map[string]any{"codeActionKinds": []string{"quickfix", "source.organizeImports"}},
+			"signatureHelpProvider":           map[string]any{"triggerCharacters": []string{"(", ","}},
+			"completionProvider":              map[string]any{"triggerCharacters": []string{".", "@", "\"", "/"}},
+			"semanticTokensProvider": map[string]any{
+				"legend": map[string]any{"tokenTypes": semanticTypes, "tokenModifiers": semanticModifiers},
+				"full":   true,
+				"range":  true,
+			},
+			"workspace": map[string]any{
+				"workspaceFolders": map[string]any{"supported": true, "changeNotifications": true},
+			},
 		},
 		"serverInfo": map[string]any{"name": "aljuna"},
 	}

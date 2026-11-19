@@ -38,7 +38,7 @@ func (s *Server) hover(doc *document, pos Position) any {
 	}
 	value := "```aljuna\n" + tg.code + "\n```"
 	if tg.doc != "" {
-		value += "\n\n" + tg.doc
+		value += "\n\n" + renderDoc(tg.doc)
 	}
 	r := sn.index(doc.path).text.span(occ.lo, occ.hi)
 	return &Hover{Contents: MarkupContent{Kind: "markdown", Value: value}, Range: &r}
@@ -68,38 +68,6 @@ func (s *Server) definition(doc *document, pos Position) any {
 		return loc
 	}
 	return nil
-}
-
-// references answers textDocument/references with the uses of the name
-// under the cursor in the files of its package.
-func (s *Server) references(doc *document, pos Position, withDecl bool) any {
-	out := []Location{}
-	sn, _, want := s.lookup(doc, pos)
-	if want == nil || want.file == "" || !want.pos.IsValid() {
-		return out
-	}
-	for _, path := range sn.packageFiles() {
-		fi := sn.index(path)
-		if fi.text == nil {
-			continue
-		}
-		uri := uriOf(path)
-		if d := s.docs[path]; d != nil {
-			uri = d.uri
-		}
-		for i := range fi.occs {
-			occ := &fi.occs[i]
-			tg := occ.resolve()
-			if tg == nil || tg.file != want.file || tg.pos.Line != want.pos.Line || tg.pos.Col != want.pos.Col {
-				continue
-			}
-			if !withDecl && path == want.file && occ.lo == fi.text.offsetOf(want.pos) {
-				continue
-			}
-			out = append(out, Location{URI: uri, Range: fi.text.span(occ.lo, occ.hi)})
-		}
-	}
-	return out
 }
 
 // formatting answers textDocument/formatting with one edit over the
@@ -251,6 +219,9 @@ func (s *Server) completion(doc *document, pos Position) any {
 	for start > 0 && isIdentByte(t.src[start-1]) {
 		start--
 	}
+	if special, ok := s.specialCompletion(doc, t, off, start); ok {
+		return special
+	}
 	v := s.viewOf(doc)
 	items := map[string]CompletionItem{}
 	if start > 0 && t.src[start-1] == '.' && !(start > 1 && t.src[start-2] == '.') {
@@ -271,6 +242,7 @@ func (s *Server) completion(doc *document, pos Position) any {
 		}
 	} else {
 		s.snapshot(v).inScope(doc.path, start, items)
+		keywordItems(items)
 	}
 	delete(items, "_")
 	delete(items, completionPlaceholder)

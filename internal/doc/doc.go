@@ -22,6 +22,7 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/checker"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
 	"github.com/poolpOrg/aljunalang/internal/parser"
+	platform "github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // maxSource bounds one source file: far above any real one, and enough
@@ -35,6 +36,10 @@ type Options struct {
 	// ImportPath names the package; empty derives it from the module
 	// manifest above the directory, else from the directory's name.
 	ImportPath string
+	// Target is the platform whose files are documented (SPEC §8.5):
+	// the files its name suffixes select, less those a @build
+	// condition leaves out. The zero value is the host.
+	Target platform.Target
 }
 
 // Package is the documented API of one package.
@@ -133,7 +138,7 @@ func Build(path string, opts Options) (*Package, error) {
 			base = filepath.Base(abs)
 		}
 		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".aj") && checker.FileSelected(e.Name()) {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".aj") && checker.FileSelectedFor(opts.Target, e.Name()) {
 				names = append(names, e.Name())
 			}
 		}
@@ -166,7 +171,13 @@ func Build(path string, opts Options) (*Package, error) {
 		if err != nil {
 			return nil, err
 		}
+		if st.IsDir() && !buildSelected(opts.Target, src.file) {
+			continue
+		}
 		files = append(files, src)
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("doc: no package at %s for %s: a @build condition leaves every file out", path, opts.Target.Resolve())
 	}
 	b := &builder{pkg: pkg, opts: opts, types: map[string]*Type{}, declared: map[string]bool{}}
 	for _, src := range files {
@@ -193,6 +204,21 @@ func Build(path string, opts Options) (*Package, error) {
 	pkg.Doc = strings.Join(overview, "\n\n")
 	b.attachMethods()
 	return pkg, nil
+}
+
+// buildSelected reports whether a file's @build conditions hold for t.
+// A condition that does not evaluate keeps its file, as in a build,
+// where it is an error said once.
+func buildSelected(t platform.Target, f *ast.File) bool {
+	for _, a := range f.Attrs {
+		if a.Name != "build" || len(a.Args) != 1 {
+			continue
+		}
+		if ok, err := checker.EvalBuild(t, a.Args[0]); err == nil && !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // importPath names the package in dir: the module prefix and the path

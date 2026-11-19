@@ -38,7 +38,35 @@ vim.api.nvim_create_autocmd('FileType', {
 `vim.fs.root` needs Neovim 0.10 or later. Diagnostics, hover (`K`), go
 to definition (`gd` with the usual mapping to
 `vim.lsp.buf.definition`), references, completion through `omnifunc`
-and formatting all come from the server.
+and formatting all come from the server. So do the rest, each through
+Neovim's own function:
+
+| Feature | In Neovim |
+| --- | --- |
+| rename | `vim.lsp.buf.rename()` (`grn` from 0.11) |
+| code actions | `vim.lsp.buf.code_action()` (`gra`) |
+| references, type definition | `vim.lsp.buf.references()` (`grr`), `vim.lsp.buf.type_definition()` |
+| signature help | `vim.lsp.buf.signature_help()` (`<C-s>` in insert mode) |
+| workspace symbols | `vim.lsp.buf.workspace_symbol()` |
+| inlay hints | `vim.lsp.inlay_hint.enable(true)` |
+| semantic tokens | on by default: the `@lsp.type.*` highlight groups |
+| folding | `vim.o.foldmethod = 'expr'`, `vim.o.foldexpr = 'v:lua.vim.lsp.foldexpr()'` (0.11) |
+| range formatting | `gq` over a selection, with `formatexpr` set to `v:lua.vim.lsp.formatexpr()` |
+
+To check for another platform, so that `name_windows.aj` or a file
+under `@build(os == "windows")` has diagnostics while edited here, give
+the server its one setting:
+
+```lua
+vim.lsp.start({
+  name = 'aljuna',
+  cmd = { 'aljuna', 'lsp' },
+  root_dir = vim.fs.root(args.buf, { 'aljuna.mod', '.git' }),
+  init_options = { target = 'windows/amd64' },
+})
+```
+
+or start Neovim with `ALJUNA_OS=windows` in its environment.
 
 Vim itself has no client; a plugin such as vim-lsp or ALE can be told
 to run `aljuna lsp` for the `aljuna` filetype.

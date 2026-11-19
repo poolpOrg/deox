@@ -106,6 +106,7 @@ type snapshot struct {
 	errs    []*checker.Error
 	main    *types.Package // the entry package; nil when the check stopped early
 	overlay map[string][]byte
+	stdRoot string // the standard library it was checked against
 
 	texts map[string]*text
 	toks  map[string][]token.Token
@@ -145,7 +146,8 @@ func (s *Server) check(v view, patch map[string][]byte) *snapshot {
 	for path, src := range patch {
 		sn.overlay[path] = src
 	}
-	cfg := checker.Config{StdRoot: s.stdRootFor(v.dir), Overlay: sn.overlay, Partial: true, Test: v.file == ""}
+	sn.stdRoot = s.stdRootFor(v.dir)
+	cfg := checker.Config{StdRoot: sn.stdRoot, Overlay: sn.overlay, Partial: true, Test: v.file == "", Target: s.target}
 	func() {
 		// The checker is asked to go on past syntax errors, over trees
 		// it was not written for; if it gives up, the session goes on.

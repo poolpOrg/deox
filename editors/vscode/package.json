@@ -43,7 +43,8 @@
       "[aljuna]": {
         "editor.formatOnSave": true,
         "editor.insertSpaces": true,
-        "editor.tabSize": 4
+        "editor.tabSize": 4,
+        "editor.semanticHighlighting.enabled": true
       }
     },
     "configuration": {
@@ -53,6 +54,17 @@
           "type": "string",
           "default": "aljuna",
           "description": "The aljuna compiler: a name found on the PATH, or a full path."
+        },
+        "aljuna.target": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The platform packages are checked for, as `OS/ARCH`: `windows/amd64`, `darwin/arm64`, `linux-musl/amd64`. It selects the platform-suffixed files (`name_windows.aj`) and decides the `@build` conditions, so the files another system builds can be edited with diagnostics. Empty is this machine, or what `ALJUNA_OS` and `ALJUNA_ARCH` name in the server's environment.",
+          "pattern": "^$|^[a-z0-9-]+/[a-z0-9]+$"
+        },
+        "aljuna.inlayHints": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the inferred type of a `let` and the parameter names of a call's arguments. This sets `editor.inlayHints.enabled` for `.aj` files; the editor's own setting wins when it is set for the language."
         }
       }
     },
@@ -60,6 +72,58 @@
       {
         "command": "aljuna.restartServer",
         "title": "aljunalang: Restart the language server"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "aljuna",
+        "scopes": {
+          "namespace": [
+            "entity.name.namespace.aljuna"
+          ],
+          "type": [
+            "entity.name.type.aljuna"
+          ],
+          "type.defaultLibrary": [
+            "support.type.aljuna"
+          ],
+          "struct": [
+            "entity.name.type.struct.aljuna"
+          ],
+          "enum": [
+            "entity.name.type.enum.aljuna"
+          ],
+          "interface": [
+            "entity.name.type.interface.aljuna"
+          ],
+          "typeParameter": [
+            "entity.name.type.parameter.aljuna"
+          ],
+          "parameter": [
+            "variable.parameter.aljuna"
+          ],
+          "variable": [
+            "variable.other.aljuna"
+          ],
+          "variable.readonly": [
+            "variable.other.constant.aljuna"
+          ],
+          "property": [
+            "variable.other.property.aljuna"
+          ],
+          "enumMember": [
+            "variable.other.enummember.aljuna"
+          ],
+          "function": [
+            "entity.name.function.aljuna"
+          ],
+          "function.defaultLibrary": [
+            "support.function.aljuna"
+          ],
+          "method": [
+            "entity.name.function.member.aljuna"
+          ]
+        }
       }
     ]
   },

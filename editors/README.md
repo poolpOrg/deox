@@ -5,15 +5,42 @@ Two things make an editor useful for aljunalang, and they are separate.
 **The language server.** `aljuna lsp` speaks the Language Server
 Protocol on standard input and output. It is the compiler's own parser,
 checker and formatter, so what it says is what `aljuna check` and
-`aljuna fmt` say. It provides diagnostics as you type (for the whole
-package, from unsaved buffers), hover with types and `///` comments, go
-to definition (into the standard library too), references within the
-package, the document outline, completion (after `pkg.`, after a
-value's dot, and of names in scope) and formatting. It does not provide
-rename, code actions, signature help, semantic tokens or workspace
-symbols. It needs no configuration: a directory is a package, and
-`aljuna.mod` is found by walking up. `aljuna` must be on the `PATH`, or
-the editor given its full path.
+`aljuna fmt` say. It needs no configuration: a directory is a package,
+and `aljuna.mod` is found by walking up. `aljuna` must be on the
+`PATH`, or the editor given its full path. What it provides:
+
+| Feature | What it does |
+| --- | --- |
+| Diagnostics | the compiler's errors for the whole package, from unsaved buffers, a moment after each edit and on save |
+| Hover | the declaration or the type, and the `///` comment as Markdown |
+| Go to definition, type definition | across packages, modules and into the standard library; the type of the value under the cursor |
+| References, highlights | every use in the workspace or the module, the declaration included; the uses in the file |
+| Rename | across the workspace, checked before it is offered: it is refused when the name is declared outside the workspace (the standard library, another module), when the new name is not a name, and when the package would no longer check |
+| Symbols | the outline of a file; the declarations of the workspace by name |
+| Completion | after `pkg.`, after a value's dot (fields, methods), after `Type.` (variants, functions on the type), names in scope and keywords, attributes after `@`, import paths inside `import "` |
+| Signature help | the parameters of the call being typed, the current one marked, named arguments followed |
+| Code actions | the edits the compiler's messages spell out: add `.copy()`, add `&` on an argument to an `inout` parameter, add the arms a `match` lacks, import a standard package that is used, remove an unused import; "organize imports" removes them all |
+| Inlay hints | the inferred type of a `let`, the parameter names of a call's arguments |
+| Semantic tokens | what each name is: parameter, variable, property, variant, function, method, type, namespace; with `declaration`, `readonly`, `defaultLibrary` |
+| Folding | brackets, comment blocks, the imports; from the tokens, so a broken file folds |
+| Formatting | the file, or the lines of a selection: what `aljuna fmt` writes |
+
+**Settings.** One: `target`, as `OS/ARCH` (`windows/amd64`). The server
+checks packages for that platform, so a file only another system builds
+(`name_windows.aj`, or `@build(os == "windows")`) has diagnostics,
+hover and the rest while it is edited here. It is read from
+`initializationOptions` and from `workspace/didChangeConfiguration`, as
+`{"target": "windows/amd64"}` or under an `aljuna` key; empty is the
+default again. The default is this machine, or what `ALJUNA_OS` and
+`ALJUNA_ARCH` name in the server's environment, as for `aljuna build`.
+`aljuna doc -target OS/ARCH` documents a package for another platform
+the same way.
+
+**Robustness.** A request the client cancels (`$/cancelRequest`) before
+the server reaches it is answered as cancelled and not run. A handler
+that fails is that request's error, logged to standard error, and the
+session goes on; `go test ./internal/lsp` types random edits into
+standard library files and asks every request after each.
 
 **Syntax highlighting and indentation.** These are per editor, and what
 is here is listed below. [`tree-sitter-aljuna/`](tree-sitter-aljuna/) is
@@ -93,6 +120,7 @@ In `~/.config/helix/languages.toml`:
 [language-server.aljuna]
 command = "aljuna"
 args = ["lsp"]
+# config = { target = "windows/amd64" }   # check for another platform
 
 [[language]]
 name = "aljuna"
@@ -126,7 +154,12 @@ cp helix/indents.scm ~/.config/helix/runtime/queries/aljuna/indents.scm
 
 `auto-format = true` formats through the language server on `:write`.
 `hx --health aljuna` shows whether Helix found the server, the grammar
-and each query. This follows Helix's documented configuration and has
+and each query. Rename is `space r`, code actions `space a`, signature
+help appears while a call is typed, workspace symbols are `space S`,
+and inlay hints show with `lsp.display-inlay-hints = true` under
+`[editor]` in `config.toml`. The `config` table of the language server
+is sent to it as its settings: uncomment the line above to edit the
+files of another platform. This follows Helix's documented configuration and has
 not been run in Helix by the authors of this page; the query files are
 compiled against the grammar by `go test ./editors`.
 

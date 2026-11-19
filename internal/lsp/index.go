@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -22,6 +23,12 @@ type target struct {
 	pos  token.Pos // of the name in its declaration
 	code string    // the declaration or the type, as source
 	doc  string    // its /// comment
+
+	kind string      // what kind of thing it is, in the protocol's token types; "" when unknown
+	typ  types.Type  // the type of a value, or the type a type name stands for
+	fn   *types.Func // the function, for a call's signature
+	std  bool        // declared by the language or its library
+	mut  bool        // a variable that may be assigned
 }
 
 // occurrence is a name in a file, with the bytes it covers.
@@ -47,6 +54,16 @@ type fileIndex struct {
 	text     *text
 	occs     []occurrence
 	bindings []binding
+	// shorthands are the fields of struct patterns written alone,
+	// `Name{ field }`: one name that is the field and the local it binds.
+	shorthands []shorthand
+}
+
+// shorthand is a field named alone in a struct pattern. The occurrence
+// at lo is the local; field resolves the field of the same name.
+type shorthand struct {
+	lo, hi int
+	field  func() *target
 }
 
 // at returns the name under a byte offset; the end of a name counts, so
@@ -290,10 +307,18 @@ func (b *indexer) visit(n any, parents []any) {
 	case *ast.StructPat:
 		b.typePath(n.At, n.Path)
 		for _, f := range n.Fields {
-			if bp, ok := f.Pat.(*ast.BindPat); ok && bp.At == f.At {
-				continue // `Name{ field }`: the field's name is the binding
-			}
 			name := f.Name
+			if bp, ok := f.Pat.(*ast.BindPat); ok && bp.At == f.At {
+				// `Name{ field }`: the field's name is the binding.
+				lo := b.t.offsetOf(f.At)
+				b.fi.shorthands = append(b.fi.shorthands, shorthand{lo: lo, hi: lo + len(name), field: func() *target {
+					if tn, ok := b.lookupPath(n.Path).(*types.TypeName); ok {
+						return sn.fieldTarget(tn.Type, name)
+					}
+					return nil
+				}})
+				continue
+			}
 			b.add(b.t.offsetOf(f.At), name, func() *target {
 				if tn, ok := b.lookupPath(n.Path).(*types.TypeName); ok {
 					return sn.fieldTarget(tn.Type, name)
@@ -313,6 +338,32 @@ func (b *indexer) visit(n any, parents []any) {
 				return nil
 			})
 		}
+	case *ast.CallExpr:
+		// f(name: value): the name is the parameter's, in f's declaration.
+		for _, a := range n.Args {
+			if a.Name == "" {
+				continue
+			}
+			name := a.Name
+			b.add(b.t.offsetOf(a.At), name, func() *target {
+				ci := info.Calls[n]
+				if ci == nil || ci.Fn == nil || ci.Fn.Decl == nil {
+					return nil
+				}
+				di := sn.funcDecl[ci.Fn]
+				if di == nil {
+					return nil
+				}
+				for _, prm := range ci.Fn.Decl.Params {
+					if prm.Name == name {
+						tg := &target{name: name, file: di.File, pos: prm.At, code: name + " // parameter of " + ci.Fn.Name(), kind: "parameter"}
+						tg.std = sn.inStd(di.File)
+						return tg
+					}
+				}
+				return nil
+			})
+		}
 	case *ast.TypeParam:
 		b.add(b.t.offsetOf(n.At), n.Name, func() *target { return b.typeParamTarget(n.Name, n.At) })
 	case *ast.FuncDecl:
@@ -326,7 +377,7 @@ func (b *indexer) visit(n any, parents []any) {
 			}
 			// A method of an interface: the declaration is the thing.
 			code, doc := sn.declCode(path, n)
-			return &target{name: n.Name, file: path, pos: pos, code: code, doc: doc}
+			return &target{name: n.Name, file: path, pos: pos, code: code, doc: doc, kind: "method"}
 		})
 	case *ast.ValueDecl:
 		b.declName(n, n.Name)
@@ -490,7 +541,7 @@ func (b *indexer) scopeTarget(name string) *target {
 }
 
 func (b *indexer) typeParamTarget(name string, at token.Pos) *target {
-	return &target{name: name, file: b.fi.path, pos: at, code: "type parameter " + name}
+	return &target{name: name, file: b.fi.path, pos: at, code: "type parameter " + name, kind: "typeParameter"}
 }
 
 // identTarget resolves a name used as an expression.
@@ -529,7 +580,7 @@ func (b *indexer) selectorTarget(n *ast.SelectorExpr) *target {
 			// u8.truncate, u32.wrapping_add: the operations every
 			// integer type has (SPEC §4.3, §4.4).
 			if tn, ok := info.Uses[te].(*types.TypeName); ok && types.IsInteger(tn.Type) {
-				return &target{name: n.Sel, code: fmt.Sprintf("%s.%s // builtin operation of %s", te.Name, n.Sel, te.Name)}
+				return &target{name: n.Sel, code: fmt.Sprintf("%s.%s // builtin operation of %s", te.Name, n.Sel, te.Name), kind: "function", std: true}
 			}
 		}
 		return nil
@@ -543,7 +594,7 @@ func (b *indexer) selectorTarget(n *ast.SelectorExpr) *target {
 			if r, ok := recv.(*types.Ref); ok {
 				recv = r.Elem
 			}
-			return &target{name: n.Sel, code: fmt.Sprintf("%s.%s: %s", recv, n.Sel, sel.Field.Type)}
+			return &target{name: n.Sel, code: fmt.Sprintf("%s.%s: %s", recv, n.Sel, sel.Field.Type), typ: sel.Field.Type}
 		}
 		return sn.fieldTarget(sel.Recv, n.Sel)
 	case checker.SelMethod:
@@ -554,10 +605,10 @@ func (b *indexer) selectorTarget(n *ast.SelectorExpr) *target {
 			return tg
 		}
 		if sel.Sig != nil {
-			return &target{name: n.Sel, code: n.Sel + ": " + sel.Sig.String()}
+			return &target{name: n.Sel, code: n.Sel + ": " + sel.Sig.String(), kind: "method"}
 		}
 	case checker.SelBuiltin:
-		return &target{name: n.Sel, code: fmt.Sprintf("%s // builtin method of %s", sel.Builtin, sel.Recv)}
+		return &target{name: n.Sel, code: fmt.Sprintf("%s // builtin method of %s", sel.Builtin, sel.Recv), kind: "method", std: true}
 	case checker.SelVariant:
 		if sel.Variant != nil {
 			return sn.variantTarget(sel.Variant.Enum, sel.Variant.Variant.Name)
@@ -565,7 +616,7 @@ func (b *indexer) selectorTarget(n *ast.SelectorExpr) *target {
 	case checker.SelPkgMember, checker.SelType:
 		return sn.objTarget(sel.Obj, n.Sel, b.fi.path)
 	case checker.SelConst:
-		return &target{name: n.Sel, code: fmt.Sprintf("%s.%s: %s // a constant of the type", sel.Recv, n.Sel, sel.Recv)}
+		return &target{name: n.Sel, code: fmt.Sprintf("%s.%s: %s // a constant of the type", sel.Recv, n.Sel, sel.Recv), kind: "property", typ: sel.Recv, std: true}
 	}
 	return nil
 }
@@ -576,6 +627,50 @@ func (b *indexer) selectorTarget(n *ast.SelectorExpr) *target {
 // objTarget describes an object the checker resolved a name to. cur is
 // the file the name is in, where a local can only have been declared.
 func (sn *snapshot) objTarget(obj types.Object, name, cur string) *target {
+	tg := sn.objTargetPlain(obj, name, cur)
+	if tg == nil {
+		return nil
+	}
+	tg.std = tg.file == "" || sn.inStd(tg.file)
+	switch o := obj.(type) {
+	case *types.Var:
+		tg.kind, tg.typ, tg.mut = "variable", o.Type, o.Mutable
+		if o.IsParam {
+			tg.kind = "parameter"
+		}
+	case *types.Func:
+		tg.kind, tg.fn = "function", o
+		if o.Recv != nil || (o.Decl != nil && o.Decl.Receiver != nil) {
+			tg.kind = "method"
+		}
+	case *types.TypeName:
+		tg.kind, tg.typ = "type", o.Type
+		switch u := o.Type.(type) {
+		case *types.TypeParam:
+			tg.kind = "typeParameter"
+		case *types.Named:
+			switch u.Underlying().(type) {
+			case *types.Struct:
+				tg.kind = "struct"
+			case *types.Enum:
+				tg.kind = "enum"
+			case *types.Interface:
+				tg.kind = "interface"
+			}
+		}
+	case *types.PkgName:
+		tg.kind = "namespace"
+	}
+	return tg
+}
+
+// inStd reports whether a file belongs to the standard library the
+// snapshot was checked against.
+func (sn *snapshot) inStd(file string) bool {
+	return sn.stdRoot != "" && strings.HasPrefix(file, sn.stdRoot+string(filepath.Separator))
+}
+
+func (sn *snapshot) objTargetPlain(obj types.Object, name, cur string) *target {
 	switch o := obj.(type) {
 	case *types.Var:
 		if di := sn.varDecl[o]; di != nil {
@@ -624,7 +719,11 @@ func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	case v.Mutable:
 		code = "var " + v.Name() + ": " + typ
 	}
-	return &target{name: v.Name(), file: cur, pos: v.Pos(), code: code}
+	tg := &target{name: v.Name(), file: cur, pos: v.Pos(), code: code, kind: "variable", typ: v.Type, mut: v.Mutable}
+	if v.IsParam {
+		tg.kind = "parameter"
+	}
+	return tg
 }
 
 // declTarget describes a package-level declaration, in any package.
@@ -642,7 +741,7 @@ func (sn *snapshot) declTarget(di *checker.DeclInfo, name string) *target {
 
 // variantTarget describes a variant of an enum.
 func (sn *snapshot) variantTarget(enum *types.Named, name string) *target {
-	tg := &target{name: name, code: enum.Obj.Name() + "." + name}
+	tg := &target{name: name, code: enum.Obj.Name() + "." + name, kind: "enumMember", typ: enum, std: true}
 	di := sn.typeDecl[enum.Origin()]
 	if di == nil {
 		return tg
@@ -657,6 +756,7 @@ func (sn *snapshot) variantTarget(enum *types.Named, name string) *target {
 			continue
 		}
 		tg.file, tg.pos = di.File, v.At
+		tg.std = sn.inStd(di.File)
 		lo := t.offsetOf(v.At)
 		tg.code = enum.Obj.Name() + "." + strings.TrimSpace(string(t.src[lo:t.lineEnd(v.At.Line-1)]))
 		tg.doc = docAbove(t, v.At.Line)
@@ -677,11 +777,12 @@ func (sn *snapshot) fieldTarget(recv types.Type, name string) *target {
 	if !ok {
 		return nil
 	}
-	tg := &target{name: name, code: named.String() + "." + name}
+	tg := &target{name: name, code: named.String() + "." + name, kind: "property", mut: true}
 	if st, ok := named.Underlying().(*types.Struct); ok {
 		for _, f := range st.Fields {
 			if f.Name == name && f.Type != nil {
 				tg.code += ": " + f.Type.String()
+				tg.typ = f.Type
 			}
 		}
 	}
@@ -699,6 +800,7 @@ func (sn *snapshot) fieldTarget(recv types.Type, name string) *target {
 		}
 		if pos, ok := fieldNamePos(sn.tokens(di.File), f); ok {
 			tg.file, tg.pos = di.File, pos
+			tg.std = sn.inStd(di.File)
 			if t := sn.text(di.File); t != nil {
 				tg.doc = docAbove(t, pos.Line)
 			}
@@ -733,11 +835,12 @@ func (sn *snapshot) interfaceMethodTarget(recv types.Type, name string) *target 
 			if m.Name != name {
 				continue
 			}
-			tg := &target{name: name}
+			tg := &target{name: name, kind: "method"}
 			tg.code, tg.doc = sn.declCode(di.File, m)
 			if pos, ok := funcNamePos(sn.tokens(di.File), m); ok {
 				tg.file, tg.pos = di.File, pos
 			}
+			tg.std = sn.inStd(di.File)
 			return tg
 		}
 	}

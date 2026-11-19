@@ -1,0 +1,819 @@
+package lsp
+
+import (
+	"bytes"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/lexer"
+	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/aljunalang/internal/types"
+)
+
+// handleMore answers the requests that take parameters of their own
+// shape; ok is false for a method that is not one of them.
+func (s *Server) handleMore(req *request) (result any, err error, ok bool) {
+	type rangeParams struct {
+		TextDocument textDocumentIdentifier `json:"textDocument"`
+		Range        Range                  `json:"range"`
+	}
+	withDoc := func(uri string, f func(*document) (any, error)) (any, error, bool) {
+		doc, err := s.doc(uri)
+		if err != nil {
+			return nil, err, true
+		}
+		res, err := f(doc)
+		return res, err, true
+	}
+	switch req.Method {
+	case "textDocument/rename":
+		var p struct {
+			positionParams
+			NewName string `json:"newName"`
+		}
+		if err := decode(req, &p); err != nil {
+			return nil, err, true
+		}
+		return withDoc(p.TextDocument.URI, func(doc *document) (any, error) { return s.rename(doc, p.Position, p.NewName) })
+	case "workspace/symbol":
+		var p struct {
+			Query string `json:"query"`
+		}
+		if err := decode(req, &p); err != nil {
+			return nil, err, true
+		}
+		return s.workspaceSymbols(p.Query), nil, true
+	case "textDocument/foldingRange":
+		var p docParams
+		if err := decode(req, &p); err != nil {
+			return nil, err, true
+		}
+		return withDoc(p.TextDocument.URI, func(doc *document) (any, error) { return foldingRanges(doc), nil })
+	case "textDocument/semanticTokens/full":
+		var p docParams
+		if err := decode(req, &p); err != nil {
+			return nil, err, true
+		}
+		return withDoc(p.TextDocument.URI, func(doc *document) (any, error) { return s.semanticTokens(doc, nil), nil })
+	case "textDocument/semanticTokens/range":
+		var p rangeParams
+		if err := decode(req, &p); err != nil {
+			return nil, err, true
+		}
+		return withDoc(p.TextDocument.URI, func(doc *document) (any, error) { return s.semanticTokens(doc, &p.Range), nil })
+	case "textDocument/inlayHint":
+		var p rangeParams
+		if err := decode(req, &p); err != nil {
+			return nil, err, true
+		}
+		return withDoc(p.TextDocument.URI, func(doc *document) (any, error) { return s.inlayHints(doc, p.Range), nil })
+	case "textDocument/rangeFormatting":
+		var p rangeParams
+		if err := decode(req, &p); err != nil {
+			return nil, err, true
+		}
+		return withDoc(p.TextDocument.URI, func(doc *document) (any, error) { return rangeFormatting(doc, p.Range), nil })
+	case "textDocument/codeAction":
+		var p struct {
+			rangeParams
+			Context struct {
+				Only []string `json:"only"`
+			} `json:"context"`
+		}
+		if err := decode(req, &p); err != nil {
+			return nil, err, true
+		}
+		return withDoc(p.TextDocument.URI, func(doc *document) (any, error) { return s.codeActions(doc, p.Range, p.Context.Only), nil })
+	}
+	return nil, nil, false
+}
+
+// ---------------------------------------------------------------------------
+// Hover text
+
+// renderDoc turns a doc comment into the Markdown an editor shows. Doc
+// text is a small subset of Markdown already (SYNTAX §2); the one form
+// an editor would read differently is a block indented by two spaces,
+// which is code and becomes a fenced block.
+func renderDoc(doc string) string {
+	var out []string
+	lines := strings.Split(doc, "\n")
+	inFence := false
+	for i := 0; i < len(lines); {
+		line := lines[i]
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+			out = append(out, line)
+			i++
+			continue
+		}
+		startsBlock := i == 0 || strings.TrimSpace(lines[i-1]) == ""
+		if !inFence && startsBlock && strings.HasPrefix(line, "  ") && strings.TrimSpace(line) != "" {
+			out = append(out, "```aljuna")
+			for i < len(lines) && (strings.HasPrefix(lines[i], "  ") || strings.TrimSpace(lines[i]) == "") {
+				// A blank line ends the block unless more of it follows.
+				if strings.TrimSpace(lines[i]) == "" && (i+1 >= len(lines) || !strings.HasPrefix(lines[i+1], "  ")) {
+					break
+				}
+				out = append(out, strings.TrimPrefix(lines[i], "  "))
+				i++
+			}
+			out = append(out, "```")
+			continue
+		}
+		out = append(out, line)
+		i++
+	}
+	return strings.Join(out, "\n")
+}
+
+// ---------------------------------------------------------------------------
+// Type definition
+
+// typeDefinition answers textDocument/typeDefinition: where the type of
+// the value under the cursor is declared, through handles and pointers.
+func (s *Server) typeDefinition(doc *document, pos Position) any {
+	sn, _, tg := s.lookup(doc, pos)
+	if tg == nil || tg.typ == nil {
+		return nil
+	}
+	t := tg.typ
+	for {
+		switch x := t.(type) {
+		case *types.Ref:
+			t = x.Elem
+			continue
+		case *types.Weak:
+			t = x.Elem
+			continue
+		case *types.Ptr:
+			t = x.Elem
+			continue
+		case *types.Slice:
+			t = x.Elem
+			continue
+		case *types.Array:
+			t = x.Elem
+			continue
+		}
+		break
+	}
+	named, ok := t.(*types.Named)
+	if !ok {
+		return nil
+	}
+	di := sn.typeDecl[named.Origin()]
+	if di == nil {
+		return nil
+	}
+	if loc, ok := s.location(sn, sn.declTarget(di, named.Obj.Name())); ok {
+		return loc
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// Signature help
+
+// SignatureHelp is the answer to textDocument/signatureHelp.
+type SignatureHelp struct {
+	Signatures      []SignatureInformation `json:"signatures"`
+	ActiveSignature int                    `json:"activeSignature"`
+	ActiveParameter int                    `json:"activeParameter"`
+}
+
+// SignatureInformation is one callable and its parameters, each given
+// as the [start, end) of its text in Label, in UTF-16 units.
+type SignatureInformation struct {
+	Label         string                 `json:"label"`
+	Documentation *MarkupContent         `json:"documentation,omitempty"`
+	Parameters    []ParameterInformation `json:"parameters"`
+}
+
+// ParameterInformation is one parameter of a signature.
+type ParameterInformation struct {
+	Label [2]int `json:"label"`
+}
+
+// enclosingCall finds the call the offset is in the arguments of: the
+// offset of its opening parenthesis, the index of the argument the
+// cursor is in, and the name written before a colon in it, if any.
+func enclosingCall(toks []token.Token, off int) (paren, arg int, name string, ok bool) {
+	type open struct {
+		kind  token.Kind
+		off   int
+		arg   int
+		first int // index of the first token of the current argument
+	}
+	var stack []open
+	for i, tk := range toks {
+		if tk.Pos.Offset >= off {
+			break
+		}
+		switch tk.Kind {
+		case token.LPAREN, token.LBRACK, token.LBRACE:
+			stack = append(stack, open{kind: tk.Kind, off: tk.Pos.Offset, first: i + 1})
+		case token.RPAREN, token.RBRACK, token.RBRACE:
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		case token.COMMA:
+			if len(stack) > 0 {
+				stack[len(stack)-1].arg++
+				stack[len(stack)-1].first = i + 1
+			}
+		}
+	}
+	for i := len(stack) - 1; i >= 0; i-- {
+		o := stack[i]
+		if o.kind != token.LPAREN {
+			continue
+		}
+		if o.first+1 < len(toks) && toks[o.first].Kind == token.IDENT && toks[o.first+1].Kind == token.COLON && toks[o.first].Pos.Offset < off {
+			name = toks[o.first].Lit
+		}
+		return o.off, o.arg, name, true
+	}
+	return 0, 0, "", false
+}
+
+// signatureHelp answers textDocument/signatureHelp for the call whose
+// arguments the cursor is in.
+func (s *Server) signatureHelp(doc *document, pos Position) any {
+	t := newText(doc.text)
+	off := t.offset(pos)
+	toks, _ := lexer.All(doc.text)
+	paren, arg, argName, ok := enclosingCall(toks, off)
+	if !ok {
+		return nil
+	}
+	// The callee's name ends just before the parenthesis, or before
+	// the generic arguments in front of it.
+	nameEnd := paren
+	for nameEnd > 0 && (t.src[nameEnd-1] == ' ' || t.src[nameEnd-1] == '\t') {
+		nameEnd--
+	}
+	if nameEnd > 0 && t.src[nameEnd-1] == ']' {
+		depth := 0
+		for i := nameEnd - 1; i >= 0; i-- {
+			if t.src[i] == ']' {
+				depth++
+			} else if t.src[i] == '[' {
+				depth--
+				if depth == 0 {
+					nameEnd = i
+					break
+				}
+			}
+		}
+	}
+	if nameEnd == 0 || !isIdentByte(t.src[nameEnd-1]) {
+		return nil
+	}
+	v := s.viewOf(doc)
+	resolve := func(sn *snapshot) *target {
+		fi := sn.index(doc.path)
+		if fi.text == nil {
+			return nil
+		}
+		if occ := fi.at(nameEnd - 1); occ != nil {
+			return occ.resolve()
+		}
+		return nil
+	}
+	tg := resolve(s.snapshot(v))
+	if tg == nil {
+		// A call being typed has no closing parenthesis yet, and the
+		// parser drops its statement: close it for this one check.
+		patched := append(append(append([]byte{}, t.src[:off]...), ')'), t.src[off:]...)
+		tg = resolve(s.check(v, map[string][]byte{doc.path: patched}))
+	}
+	if tg == nil || tg.fn == nil || tg.fn.Sig == nil {
+		return nil
+	}
+	sig := tg.fn.Sig
+	var label strings.Builder
+	label.WriteString("fn " + tg.name + "(")
+	info := SignatureInformation{Parameters: []ParameterInformation{}}
+	active := arg
+	for i, p := range sig.Params {
+		if i > 0 {
+			label.WriteString(", ")
+		}
+		start := utf16Len([]byte(label.String()))
+		label.WriteString(p.Name + ": ")
+		if p.Mode != ast.Borrow {
+			label.WriteString(p.Mode.String() + " ")
+		}
+		if p.Type != nil {
+			label.WriteString(p.Type.String())
+		}
+		info.Parameters = append(info.Parameters, ParameterInformation{Label: [2]int{start, utf16Len([]byte(label.String()))}})
+		if argName != "" && p.Name == argName {
+			active = i
+		}
+	}
+	if sig.Variadic {
+		if len(sig.Params) > 0 {
+			label.WriteString(", ")
+		}
+		label.WriteString("...")
+	}
+	label.WriteString(")")
+	if sig.Result != nil {
+		label.WriteString(" -> ")
+		if sig.ResultBorrow {
+			label.WriteString("borrow ")
+		}
+		label.WriteString(sig.Result.String())
+	}
+	info.Label = label.String()
+	if tg.doc != "" {
+		info.Documentation = &MarkupContent{Kind: "markdown", Value: renderDoc(tg.doc)}
+	}
+	if active >= len(sig.Params) && len(sig.Params) > 0 && !sig.Variadic {
+		active = len(sig.Params) - 1
+	}
+	return &SignatureHelp{Signatures: []SignatureInformation{info}, ActiveParameter: active}
+}
+
+// ---------------------------------------------------------------------------
+// Inlay hints
+
+// InlayHint is a label the editor shows inside the text.
+type InlayHint struct {
+	Position     Position `json:"position"`
+	Label        string   `json:"label"`
+	Kind         int      `json:"kind"` // 1 a type, 2 a parameter
+	PaddingLeft  bool     `json:"paddingLeft,omitempty"`
+	PaddingRight bool     `json:"paddingRight,omitempty"`
+}
+
+// inlayHints answers textDocument/inlayHint: the type of a let or var
+// that names none, and the names of the parameters a call's arguments
+// go to. A hint that would repeat what the line says is left out: an
+// argument that is the parameter's own name, the one argument of a
+// call, a binding whose value spells its type.
+func (s *Server) inlayHints(doc *document, r Range) any {
+	out := []InlayHint{}
+	sn := s.snapshot(s.viewOf(doc))
+	t := sn.text(doc.path)
+	if t == nil || sn.info == nil {
+		return out
+	}
+	lo, hi := t.offset(r.Start), t.offset(r.End)
+	within := func(p token.Pos) bool {
+		off := t.offsetOf(p)
+		return p.IsValid() && off >= lo && off <= hi
+	}
+	for _, d := range sn.decls(doc.path) {
+		walk(d, func(n any, _ []any) {
+			switch n := n.(type) {
+			case *ast.LetStmt:
+				bp, ok := n.Pattern.(*ast.BindPat)
+				if !ok || n.Type != nil || bp.Name == "_" || !within(bp.At) || spellsType(n.Value) {
+					return
+				}
+				if v := sn.info.Defs[bp]; v != nil && v.Type != nil {
+					out = append(out, InlayHint{Position: t.position(t.offsetOf(bp.At) + len(bp.Name)), Label: ": " + v.Type.String(), Kind: 1})
+				}
+			case *ast.CallExpr:
+				ci := sn.info.Calls[n]
+				if ci == nil || ci.Fn == nil || ci.Sig == nil || len(ci.Sig.Params) < 2 {
+					return
+				}
+				for i, a := range n.Args {
+					if a.Name != "" || i >= len(ci.Sig.Params) {
+						break // named from here on: the names are written
+					}
+					name := ci.Sig.Params[i].Name
+					if name == "" || name == "_" || !within(a.At) {
+						continue
+					}
+					if id, ok := a.Value.(*ast.Ident); ok && id.Name == name {
+						continue
+					}
+					out = append(out, InlayHint{Position: t.position(t.offsetOf(a.At)), Label: name + ":", Kind: 2, PaddingRight: true})
+				}
+			}
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i].Position, out[j].Position
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Character < b.Character
+	})
+	return out
+}
+
+// spellsType reports whether a value says its own type where it
+// stands: a literal, a struct literal, a conversion.
+func spellsType(x ast.Expr) bool {
+	switch x := x.(type) {
+	case *ast.BasicLit, *ast.FString, *ast.StructLit:
+		return true
+	case *ast.ArrayLit:
+		return x.Type != nil
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// Code actions
+
+// CodeAction is one fix the editor may offer.
+type CodeAction struct {
+	Title       string        `json:"title"`
+	Kind        string        `json:"kind"`
+	IsPreferred bool          `json:"isPreferred,omitempty"`
+	Edit        WorkspaceEdit `json:"edit"`
+}
+
+var (
+	copyNamed    = regexp.MustCompile(`(?:call|return|on the other use|of) ([\pL_][\pL\pN_]*)\.copy\(\)`)
+	copyUnnamed  = regexp.MustCompile(`\.copy\(\)`)
+	passInout    = regexp.MustCompile(`is inout; pass it as &`)
+	notCovered   = regexp.MustCompile(`^match is not exhaustive: (.*?)( and others)? not covered`)
+	undefinedPkg = regexp.MustCompile(`^undefined: ([\pL_][\pL\pN_]*)$`)
+)
+
+// codeActions answers textDocument/codeAction with the edits the
+// compiler's messages spell out, for the errors on the lines asked
+// about: `.copy()` on a borrow that must be owned, `&` on an argument
+// to an inout parameter, the arms a match lacks, the import of a
+// standard package named but not imported; and the removal of imports
+// nothing uses.
+func (s *Server) codeActions(doc *document, r Range, only []string) any {
+	out := []CodeAction{}
+	wants := func(kind string) bool {
+		if len(only) == 0 {
+			return true
+		}
+		for _, o := range only {
+			if kind == o || strings.HasPrefix(kind, o+".") {
+				return true
+			}
+		}
+		return false
+	}
+	sn := s.snapshot(s.viewOf(doc))
+	t := newText(doc.text)
+	toks, _ := lexer.All(doc.text)
+	file, _ := parser.ParseFile(doc.path, doc.text)
+	uri := doc.uri
+	action := func(title, kind string, edits ...edit) {
+		var tes []TextEdit
+		for _, e := range edits {
+			tes = append(tes, TextEdit{Range: t.span(e.lo, e.hi), NewText: e.text})
+		}
+		out = append(out, CodeAction{Title: title, Kind: kind, IsPreferred: kind == "quickfix",
+			Edit: WorkspaceEdit{Changes: map[string][]TextEdit{uri: tes}}})
+	}
+	if wants("quickfix") {
+		for _, e := range sn.errs {
+			if e.File != doc.path || !e.Pos.IsValid() || e.Pos.Line-1 < r.Start.Line || e.Pos.Line-1 > r.End.Line {
+				continue
+			}
+			at := t.offsetOf(e.Pos)
+			switch {
+			case passInout.MatchString(e.Msg):
+				action("Pass it as a mutable borrow: add &", "quickfix", edit{lo: at, hi: at, text: "&"})
+			case notCovered.MatchString(e.Msg):
+				if ed, n, ok := missingArms(t, file, e.Pos, notCovered.FindStringSubmatch(e.Msg)[1]); ok {
+					title := "Add the missing arm"
+					if n > 1 {
+						title = fmt.Sprintf("Add the %d missing arms", n)
+					}
+					action(title, "quickfix", ed)
+				}
+			case undefinedPkg.MatchString(e.Msg):
+				name := undefinedPkg.FindStringSubmatch(e.Msg)[1]
+				if end := at + len(name); end < len(t.src) && t.src[end] == '.' {
+					for _, path := range s.importCandidates(doc, name) {
+						action(fmt.Sprintf("Import %q", path), "quickfix", importEdit(t, file, path))
+					}
+				}
+			case copyUnnamed.MatchString(e.Msg):
+				name := ""
+				if m := copyNamed.FindStringSubmatch(e.Msg); m != nil {
+					name = m[1]
+				}
+				if end, ok := copyEnd(t, toks, at, name); ok {
+					action("Copy it: add .copy()", "quickfix", edit{lo: end, hi: end, text: ".copy()"})
+				}
+			}
+		}
+	}
+	unused := unusedImports(t, toks, file)
+	if wants("quickfix") {
+		for _, u := range unused {
+			line := t.position(u.lo).Line
+			if line >= r.Start.Line && line <= r.End.Line {
+				action(fmt.Sprintf("Remove the unused import %q", u.path), "quickfix", edit{lo: u.lo, hi: u.hi})
+			}
+		}
+	}
+	if wants("source.organizeImports") && len(unused) > 0 {
+		var edits []edit
+		for _, u := range unused {
+			edits = append(edits, edit{lo: u.lo, hi: u.hi})
+		}
+		action("Remove the unused imports", "source.organizeImports", edits...)
+	}
+	return out
+}
+
+// copyEnd is where `.copy()` goes for the operand at an offset: after
+// the name the message gives when the operand is that name, else after
+// a path of names, `a.b.c`. Anything else is not a mechanical edit.
+func copyEnd(t *text, toks []token.Token, at int, name string) (int, bool) {
+	i := sort.Search(len(toks), func(i int) bool { return toks[i].Pos.Offset >= at })
+	if i < len(toks) && toks[i].Pos.Offset == at && toks[i].Kind == token.RETURN {
+		i++ // the message is about what is returned
+	}
+	if i >= len(toks) || toks[i].Kind != token.IDENT {
+		return 0, false
+	}
+	at = toks[i].Pos.Offset
+	end := at + len(toks[i].Lit)
+	if name != "" && toks[i].Lit == name && !(i+1 < len(toks) && toks[i+1].Kind == token.PERIOD) {
+		return end, true
+	}
+	for i+2 < len(toks) && toks[i+1].Kind == token.PERIOD && toks[i+2].Kind == token.IDENT {
+		i += 2
+		end = toks[i].Pos.Offset + len(toks[i].Lit)
+	}
+	if i+1 < len(toks) && (toks[i+1].Kind == token.LPAREN || toks[i+1].Kind == token.LBRACK || toks[i+1].Kind == token.PERIOD) && toks[i+1].Pos.Offset == end {
+		return 0, false
+	}
+	return end, true
+}
+
+// missingArms writes an arm for each case a match does not cover,
+// before its closing brace. The body is a panic, which has every type:
+// the edit checks wherever the match stands, and says what is left to
+// write.
+func missingArms(t *text, file *ast.File, pos token.Pos, list string) (edit, int, bool) {
+	if file == nil {
+		return edit{}, 0, false
+	}
+	var m *ast.MatchExpr
+	walk(file, func(n any, _ []any) {
+		if me, ok := n.(*ast.MatchExpr); ok && me.At == pos {
+			m = me
+		}
+	})
+	if m == nil || !m.End.IsValid() {
+		return edit{}, 0, false
+	}
+	cases := splitTop(list)
+	if len(cases) == 0 {
+		return edit{}, 0, false
+	}
+	closing := t.offsetOf(m.End)
+	lineStart := t.starts[m.End.Line-1]
+	indent := string(t.src[lineStart:closing])
+	if strings.TrimSpace(indent) != "" {
+		return edit{}, 0, false // a match on one line: left to its author
+	}
+	var b strings.Builder
+	for _, c := range cases {
+		fmt.Fprintf(&b, "%s    %s => panic(\"TODO: %s\")\n", indent, c, strings.ReplaceAll(c, `"`, `'`))
+	}
+	return edit{lo: lineStart, hi: lineStart, text: b.String()}, len(cases), true
+}
+
+// splitTop splits a list of patterns at the commas outside brackets.
+func splitTop(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	if last := strings.TrimSpace(s[start:]); last != "" {
+		out = append(out, last)
+	}
+	return out
+}
+
+type unusedImport struct {
+	path   string
+	lo, hi int // the whole line
+}
+
+// unusedImports lists the imports whose name is followed by a dot
+// nowhere in the file: a package is only ever used as `name.member`.
+func unusedImports(t *text, toks []token.Token, file *ast.File) []unusedImport {
+	if file == nil {
+		return nil
+	}
+	used := map[string]bool{}
+	for i := 0; i+1 < len(toks); i++ {
+		if toks[i].Kind == token.IDENT && toks[i+1].Kind == token.PERIOD && !(i > 0 && toks[i-1].Kind == token.PERIOD) {
+			used[toks[i].Lit] = true
+		}
+	}
+	var out []unusedImport
+	for _, d := range file.Decls {
+		id, ok := d.(*ast.ImportDecl)
+		if !ok {
+			continue
+		}
+		name := id.Alias
+		if name == "" {
+			name = id.Path[strings.LastIndexByte(id.Path, '/')+1:]
+		}
+		if used[name] || name == "_" {
+			continue
+		}
+		line := id.At.Line - 1
+		lo, hi := t.starts[line], len(t.src)
+		if line+1 < len(t.starts) {
+			hi = t.starts[line+1]
+		}
+		// Only a line that holds the import and nothing else is removed.
+		if strings.TrimSpace(string(t.src[lo:t.offsetOf(id.At)])) != "" {
+			continue
+		}
+		out = append(out, unusedImport{path: id.Path, lo: lo, hi: hi})
+	}
+	return out
+}
+
+// importEdit adds an import: after the last one, or above the first
+// declaration.
+func importEdit(t *text, file *ast.File, path string) edit {
+	line := fmt.Sprintf("import %q\n", path)
+	last := -1
+	first := token.Pos{}
+	if file != nil {
+		for _, d := range file.Decls {
+			if id, ok := d.(*ast.ImportDecl); ok {
+				last = id.At.Line - 1
+			} else if !first.IsValid() {
+				first = d.Pos()
+			}
+		}
+	}
+	switch {
+	case last >= 0 && last+1 < len(t.starts):
+		return edit{lo: t.starts[last+1], hi: t.starts[last+1], text: line}
+	case last >= 0:
+		return edit{lo: len(t.src), hi: len(t.src), text: "\n" + line}
+	case first.IsValid():
+		// Above the first declaration's doc comment and attributes.
+		at := first.Line - 1
+		for at > 0 {
+			prev := strings.TrimSpace(string(t.src[t.starts[at-1]:t.lineEnd(at-1)]))
+			if !strings.HasPrefix(prev, "///") && !strings.HasPrefix(prev, "@") {
+				break
+			}
+			at--
+		}
+		return edit{lo: t.starts[at], hi: t.starts[at], text: line + "\n"}
+	}
+	return edit{lo: 0, hi: 0, text: line}
+}
+
+// importCandidates lists the import paths whose last element is name:
+// the standard packages, then the packages of the document's module.
+func (s *Server) importCandidates(doc *document, name string) []string {
+	var out []string
+	for _, p := range s.importPaths(doc) {
+		if p == name || strings.HasSuffix(p, "/"+name) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// importPaths lists what a document may import: every package of the
+// standard library, and every package of its own module.
+func (s *Server) importPaths(doc *document) []string {
+	dir := filepath.Dir(doc.path)
+	var out []string
+	std := s.stdRootFor(dir)
+	for _, d := range packageDirs([]string{std}) {
+		rel, err := filepath.Rel(std, d)
+		if err != nil || rel == "." || rel == "prelude" || strings.Contains(filepath.ToSlash(rel), "internal") || hasTestdata(rel) {
+			continue
+		}
+		out = append(out, filepath.ToSlash(rel))
+	}
+	if m, err := checker.FindModule(dir); err == nil && m != nil && m.Prefix != "" && !under(dir, std) {
+		for _, d := range packageDirs([]string{m.Root}) {
+			rel, err := filepath.Rel(m.Root, d)
+			if err != nil || rel == "." || d == dir || hasTestdata(rel) {
+				continue
+			}
+			out = append(out, m.Prefix+"/"+filepath.ToSlash(rel))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func hasTestdata(rel string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part == "testdata" {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// Completion beyond names
+
+// attributes is the closed set of SYNTAX §16, with what each is for.
+var attributes = [][2]string{
+	{"bench", "a benchmark, run by aljuna test -bench"},
+	{"build", "a file-level build condition: @build(os == \"linux\")"},
+	{"builtin", "implemented by the runtime"},
+	{"c", "a struct with C's layout"},
+	{"cold", "rarely called: kept out of line"},
+	{"copyable", "a marker the type claims"},
+	{"deprecated", "@deprecated(\"use other\")"},
+	{"inline", "inline every call"},
+	{"noinline", "never inline"},
+	{"nonexhaustive", "an enum that may gain variants: callers need a wildcard arm"},
+	{"shareable", "a marker the type claims"},
+	{"test", "a test, run by aljuna test"},
+}
+
+// contextual are the words that are keywords only in place.
+var contextual = []string{"with", "from", "in", "link", "borrow", "default", "where", "type", "struct", "enum", "interface", "import"}
+
+// keywordItems proposes the language's words.
+func keywordItems(items map[string]CompletionItem) {
+	add := func(w string) {
+		if _, taken := items[w]; !taken {
+			items[w] = CompletionItem{Label: w, Kind: itemKeyword}
+		}
+	}
+	for k := token.Kind(0); k < 256; k++ {
+		if k.IsKeyword() {
+			add(k.String())
+		}
+	}
+	for _, w := range contextual {
+		add(w)
+	}
+}
+
+// specialCompletion answers the two places where what is completed is
+// not a name in scope: after `@`, an attribute; inside the string of an
+// import, a package path.
+func (s *Server) specialCompletion(doc *document, t *text, off, start int) (*CompletionList, bool) {
+	list := &CompletionList{Items: []CompletionItem{}}
+	if start > 0 && t.src[start-1] == '@' {
+		// `name @ pattern` has a space before the sign; an attribute
+		// starts its line or follows another.
+		before := strings.TrimSpace(string(t.src[t.starts[t.position(start).Line] : start-1]))
+		if before == "" || strings.HasPrefix(before, "@") {
+			for _, a := range attributes {
+				list.Items = append(list.Items, CompletionItem{Label: a[0], Kind: itemKeyword, Detail: a[1]})
+			}
+			return list, true
+		}
+		return nil, false
+	}
+	line := t.position(off).Line
+	ls := t.starts[line]
+	head := t.src[ls:off]
+	trimmed := bytes.TrimLeft(head, " \t")
+	if !bytes.HasPrefix(trimmed, []byte("import")) {
+		return nil, false
+	}
+	q := bytes.IndexByte(head, '"')
+	if q < 0 || bytes.IndexByte(head[q+1:], '"') >= 0 {
+		return nil, false
+	}
+	end := off
+	for end < len(t.src) && t.src[end] != '"' && t.src[end] != '\n' {
+		end++
+	}
+	r := t.span(ls+q+1, end)
+	for _, p := range s.importPaths(doc) {
+		list.Items = append(list.Items, CompletionItem{Label: p, Kind: itemModule, TextEdit: &TextEdit{Range: r, NewText: p}})
+	}
+	return list, true
+}

@@ -31,6 +31,10 @@ const (
 	codeInvalidParams  = -32602
 	codeInternalError  = -32603
 	codeNotInitialized = -32002
+	// The protocol's own: a request the client cancelled, and one the
+	// server will not carry out as asked.
+	codeRequestCancelled = -32800
+	codeRequestFailed    = -32803
 )
 
 // errOversized reports a frame larger than MaxMessageSize; its body has

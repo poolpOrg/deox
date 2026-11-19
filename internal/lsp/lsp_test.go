@@ -41,6 +41,7 @@ type client struct {
 	log    *bytes.Buffer
 	nextID int
 	held   []reply // notifications read while waiting for something else
+	srv    *Server
 }
 
 func stdRoot(t *testing.T) string {
@@ -60,6 +61,7 @@ func start(t *testing.T, std string) *client {
 	outR, outW := io.Pipe()
 	c := &client{t: t, in: inW, msgs: make(chan reply, 64), done: make(chan error, 1), log: &bytes.Buffer{}}
 	srv := New(Options{StdRoot: std, Debounce: 5 * time.Millisecond, Log: c.log})
+	c.srv = srv
 	go func() {
 		err := srv.Run(inR, outW)
 		outW.Close()
@@ -299,7 +301,7 @@ func TestLifecycle(t *testing.T) {
 		got = append(got, k)
 	}
 	sort.Strings(got)
-	want := "completionProvider definitionProvider documentFormattingProvider documentSymbolProvider hoverProvider positionEncoding referencesProvider textDocumentSync"
+	want := "codeActionProvider completionProvider definitionProvider documentFormattingProvider documentHighlightProvider documentRangeFormattingProvider documentSymbolProvider foldingRangeProvider hoverProvider inlayHintProvider positionEncoding referencesProvider renameProvider semanticTokensProvider signatureHelpProvider textDocumentSync typeDefinitionProvider workspace workspaceSymbolProvider"
 	if strings.Join(got, " ") != want {
 		t.Errorf("capabilities %v, want %s", got, want)
 	}
@@ -310,7 +312,7 @@ func TestLifecycle(t *testing.T) {
 	if err := c.call("initialize", map[string]any{}, nil); err == nil || err.Code != codeInvalidRequest {
 		t.Errorf("a second initialize: got %v, want code %d", err, codeInvalidRequest)
 	}
-	if err := c.call("textDocument/rename", map[string]any{}, nil); err == nil || err.Code != codeMethodNotFound {
+	if err := c.call("textDocument/prepareCallHierarchy", map[string]any{}, nil); err == nil || err.Code != codeMethodNotFound {
 		t.Errorf("an unimplemented method: got %v, want code %d", err, codeMethodNotFound)
 	}
 	c.notify("$/setTrace", map[string]any{"value": "off"}) // ignored, not answered

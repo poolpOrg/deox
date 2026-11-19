@@ -25,9 +25,25 @@ line:
 ```
 
 or `M-x eglot` in a buffer. Diagnostics come through Flymake, hover
-through ElDoc, `M-.` goes to a definition, `M-?` finds references, and
-completion works through `completion-at-point`. Set `aljuna-command`
-before the mode is loaded if `aljuna` is not on `exec-path`.
+and signatures through ElDoc, `M-.` goes to a definition, `M-?` finds
+references across the workspace, and completion works through
+`completion-at-point`. `M-x eglot-rename` renames, `M-x
+eglot-code-actions` offers the compiler's fixes (`eglot-code-action-organize-imports`
+removes unused imports), `M-x eglot-find-typeDefinition` goes to a
+value's type, `M-x eglot-inlay-hints-mode` shows inferred types and
+parameter names, and `eglot-format` formats the region when one is
+active. Set `aljuna-command` before the mode is loaded if `aljuna` is
+not on `exec-path`.
+
+To check for another platform, so that `name_windows.aj` or a file
+under `@build(os == "windows")` has diagnostics while edited here:
+
+```elisp
+(setq-default eglot-workspace-configuration
+              '(:aljuna (:target "windows/amd64")))
+```
+
+or, for one project, the same in its `.dir-locals.el`.
 
 ## Format on save
 

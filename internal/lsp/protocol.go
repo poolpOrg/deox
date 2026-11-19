@@ -71,6 +71,9 @@ type CompletionItem struct {
 	Label  string `json:"label"`
 	Kind   int    `json:"kind,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// TextEdit replaces what was typed where the label is not a word,
+	// as an import path is not.
+	TextEdit *TextEdit `json:"textEdit,omitempty"`
 }
 
 // CompletionList is the answer to textDocument/completion.
@@ -100,6 +103,7 @@ const (
 	itemClass      = 7
 	itemInterface  = 8
 	itemModule     = 9
+	itemKeyword    = 14
 	itemEnum       = 13
 	itemEnumMember = 20
 	itemConstant   = 21

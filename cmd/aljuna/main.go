@@ -665,7 +665,15 @@ func modCommand(args []string) int {
 // the client says exit. Standard output carries protocol frames and
 // nothing else; everything the server has to say goes to standard error.
 func serveLSP() int {
-	err := lsp.New(lsp.Options{StdRoot: stdRoot(), Log: os.Stderr}).Run(os.Stdin, os.Stdout)
+	// $ALJUNA_OS and $ALJUNA_ARCH choose the platform packages are
+	// checked for, as they do for a build; the editor's target setting
+	// replaces it.
+	t, err := targetFromEnv(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "aljuna lsp:", err)
+		return 2
+	}
+	err = lsp.New(lsp.Options{StdRoot: stdRoot(), Log: os.Stderr, Target: t}).Run(os.Stdin, os.Stdout)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "aljuna lsp:", err)
 		return 1

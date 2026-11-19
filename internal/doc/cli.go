@@ -11,15 +11,17 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	platform "github.com/poolpOrg/aljunalang/internal/target"
 )
 
-const usageText = `usage: aljuna doc [-all] PATH [NAME]
-       aljuna doc [-all] -html -o DIR PATH...
+const usageText = `usage: aljuna doc [-all] [-target OS/ARCH] PATH [NAME]
+       aljuna doc [-all] [-target OS/ARCH] -html -o DIR PATH...
 
 PATH is a package directory, a .aj file, or a standard library package
 by its import path (strings, net); std is the whole standard library.
 NAME is a declaration, or Type.method; PATH.NAME is the same in one word.
--all includes what is not exported.
+-all includes what is not exported. -target documents the files another
+platform builds (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH).
 `
 
 // Main runs `aljuna doc` with the arguments after the subcommand and
@@ -32,12 +34,17 @@ func Main(args []string, stdRoot func() string, stdout, stderr io.Writer) int {
 	all := fl.Bool("all", false, "")
 	asHTML := fl.Bool("html", false, "")
 	out := fl.String("o", "", "")
+	targetName := fl.String("target", "", "")
 	if err := fl.Parse(args); err != nil {
 		return 2
 	}
 	rest := fl.Args()
-	c := &cli{opts: Options{All: *all}, stdRoot: stdRoot, stderr: stderr}
-	var err error
+	tg, err := targetFor(*targetName, os.Getenv)
+	if err != nil {
+		fmt.Fprintln(stderr, "doc:", err)
+		return 2
+	}
+	c := &cli{opts: Options{All: *all, Target: tg}, stdRoot: stdRoot, stderr: stderr}
 	switch {
 	case *asHTML:
 		if *out == "" || len(rest) == 0 {
@@ -59,6 +66,35 @@ func Main(args []string, stdRoot func() string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// targetFor is the platform to document: the one named, else the one
+// $ALJUNA_OS and $ALJUNA_ARCH name, each standing for the host's when
+// unset, else the host.
+func targetFor(name string, getenv func(string) string) (platform.Target, error) {
+	if name != "" {
+		t, err := platform.Parse(name)
+		if err != nil {
+			return platform.Target{}, fmt.Errorf("-target: %w", err)
+		}
+		return t, nil
+	}
+	o, a := getenv("ALJUNA_OS"), getenv("ALJUNA_ARCH")
+	if o == "" && a == "" {
+		return platform.Host(), nil
+	}
+	h := platform.Host()
+	if o == "" {
+		o = h.OS
+	}
+	if a == "" {
+		a = h.Arch
+	}
+	t, err := platform.Parse(o + "/" + a)
+	if err != nil {
+		return platform.Target{}, fmt.Errorf("$ALJUNA_OS/$ALJUNA_ARCH: %w", err)
+	}
+	return t, nil
 }
 
 type cli struct {
@@ -113,7 +149,7 @@ func (c *cli) stdPackages() ([]target, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".aj") || !checker.FileSelected(d.Name()) {
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".aj") || !checker.FileSelectedFor(c.opts.Target, d.Name()) {
 			return nil
 		}
 		dir := filepath.Dir(path)

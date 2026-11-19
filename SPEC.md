@@ -2529,7 +2529,9 @@ signatures and C-layout types at the boundary.
   package with links between the types they name; `std` as a path is
   the whole standard library, and a standard package is named by its
   import path alone. It reads the parser's tree and checks nothing, so
-  it documents the files the platform selects (§8.5), without the tests.
+  it documents the files the platform selects (§8.5), by name and by
+  `@build`, without the tests; `-target OS/ARCH` documents another
+  platform's.
   The standard library is documented throughout, and its tests keep it
   so: a package without an overview, or an exported name without its
   comment, fails `go test ./internal/doc`.
@@ -2603,11 +2605,22 @@ signatures and C-layout types at the boundary.
   parser, checker and formatter behind another door: open buffers are
   laid over the files the checker reads, a document's package is
   checked from them a moment after each edit, and diagnostics, hover,
-  definitions, references and completion are read off what the checker
-  recorded. A directory is checked as a package with its test files,
-  or file by file when two of its files declare `main`. Positions are
-  converted between the compiler's byte columns and the protocol's
-  UTF-16 code units, and a message is read only up to 16 MiB.
+  definitions, references, completion, signatures, inlay hints and
+  semantic tokens are read off what the checker recorded. A directory
+  is checked as a package with its test files, or file by file when two
+  of its files declare `main`. References and rename look through every
+  package under the workspace folders and the document's module whose
+  source mentions the name. A rename is checked before it is answered
+  and refused, with the reason, when the name is declared outside the
+  workspace, when a use of it is, or when the document's package would
+  no longer check as it did. Code actions are the edits the compiler's
+  messages spell out, and no others. The setting `target` (`OS/ARCH`,
+  default `$ALJUNA_OS/$ALJUNA_ARCH`, else the host) is the platform
+  packages are checked for (§8.5), as `-target` is for a build and for
+  `aljuna doc`. Messages are read ahead of the handler, so a request
+  cancelled before its turn is not run. Positions are converted between
+  the compiler's byte columns and the protocol's UTF-16 code units, and
+  a message is read only up to 16 MiB.
 - **Debugging** (`aljuna build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.aj` source: `break
   main.aj:12` stops there, `next` and `step` move by source statement,

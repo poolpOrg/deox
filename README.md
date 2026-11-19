@@ -321,11 +321,17 @@ and how it is verified.
 
 `aljuna lsp` speaks the Language Server Protocol on standard input and
 output: diagnostics as you type, for the whole package and from unsaved
-buffers; formatting (what `aljuna fmt` would write); hover with types,
-signatures and `///` comments; go to definition, into the standard
-library too; references within the package; the outline; completion
-after `pkg.`, after a value's dot, and of the names in scope. It needs
-no configuration and no project file: a directory is a package, and
+buffers; formatting of a file or a selection (what `aljuna fmt` would
+write); hover with types, signatures and `///` comments; go to
+definition, into the standard library too, and to a value's type;
+references and rename across the workspace, a rename being refused when
+it would reach outside it; the outline and workspace symbols;
+completion after `pkg.`, after a value's dot, of the names in scope, of
+attributes and of import paths; signature help; quick fixes for the
+errors whose message is an edit; inlay hints; semantic tokens; folding.
+Its one setting, `target`, checks for another platform, so the files
+only Windows builds can be edited on Linux. It needs no configuration
+and no project file: a directory is a package, and
 `aljuna.mod` is found by walking up (SPEC §8). Any editor with an LSP
 client can start it. [`editors/`](editors/README.md) has a VS Code
 extension with a grammar and a client, Vim files with the Neovim client
