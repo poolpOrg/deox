@@ -477,3 +477,28 @@ func TestUnusedTablesAreDropped(t *testing.T) {
 		t.Errorf("a -g build has no .aljuna_debug section")
 	}
 }
+
+// TestTestHonoursCFlags checks that aljuna test compiles with
+// $ALJUNA_CFLAGS as aljuna build does, so that the tests of a package
+// run under a sanitizer without a wrapper around the compiler: a flag
+// that cannot work fails the build with the compiler's words, and one
+// that defines a macro changes nothing.
+func TestTestHonoursCFlags(t *testing.T) {
+	dir, cache := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(dir, "p.aj"), []byte("pub fn one() -> int { return 1 }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "p_test.aj"), []byte("@test fn is_one() {\n    assert(one() == 1, \"one\")\n}\n"), 0o644)
+	run := func(flags string) (string, error) {
+		cmd := exec.Command(driver(t), "test", dir)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+cache, "ALJUNA_CFLAGS="+flags)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("-DALJUNA_TEST_MARKER=1"); err != nil || !strings.Contains(out, "1 passed") {
+		t.Errorf("with a harmless flag: %v\n%s", err, out)
+	}
+	out, err := run("-include /no/such/aljuna-marker.h")
+	if err == nil || !strings.Contains(out, "aljuna-marker.h") {
+		t.Errorf("a flag that must fail the compilation did not reach the compiler: %v\n%s", err, out)
+	}
+}

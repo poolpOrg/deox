@@ -913,7 +913,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "test takes a package directory")
 			os.Exit(2)
 		}
-		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), Verbose: verbose, Bench: bench,
+		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("ALJUNA_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("ALJUNA_CLANG")}
 		if cov != nil {
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile

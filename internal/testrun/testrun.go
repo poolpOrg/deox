@@ -25,6 +25,7 @@ import (
 type Options struct {
 	StdRoot string
 	CC      string        // the C compiler; the system's (target.HostCC) when empty
+	CFlags  []string      // more flags for the C compiler, first in its line ($ALJUNA_CFLAGS, as build)
 	Timeout time.Duration // per test; 60s when zero
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
@@ -113,7 +114,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	// The libraries come after the sources: GNU ld resolves a library
 	// only for the objects named before it.
-	args := append([]string{"-std=gnu11", optLevel(opts)}, host.ThreadFlags()...)
+	args := append(append([]string{}, opts.CFlags...), "-std=gnu11", optLevel(opts))
+	args = append(args, host.ThreadFlags()...)
 	args = append(args, host.CFlags()...)
 	args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
 	// The runtime, compiled once for every package that is tested

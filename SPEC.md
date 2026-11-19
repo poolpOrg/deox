@@ -2554,7 +2554,10 @@ signatures and C-layout types at the boundary.
   tag, linked in by `scripts/release.sh`, and any other build what the
   Go toolchain stamped it with. `aljuna env` prints what the driver
   resolved from the environment as `NAME=value` lines, and `aljuna env
-  NAME` one value. `aljuna run PATH ARGS` builds for this machine into
+  NAME` one value. `$ALJUNA_CFLAGS` holds more flags for the C compiler,
+  put first in every compile and link of `build`, `run` and `test`
+  alike: `ALJUNA_CFLAGS="-fsanitize=address,undefined" aljuna test DIR`
+  runs a package's tests under the sanitizers. `aljuna run PATH ARGS` builds for this machine into
   the cache and runs the program, whose exit status is its own.
   `aljuna clean` removes the cached objects, executables, debug sources
   and unpacked standard library, and with `-modcache` the fetched
