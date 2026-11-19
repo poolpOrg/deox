@@ -326,8 +326,10 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
 /// Up to max decompressed bytes, and an empty string at the end of
 /// the file, with the reason when the file is bad. The last bytes of
 /// a member are returned before its checksum has been read, so a file
-/// is known to be good only once the end has been reached.
+/// is known to be good only once the end has been reached. A max of 0
+/// reads nothing and returns "" at once (io.Reader).
 pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
+    if max == 0 { return Ok("") }
     r.step()?
     let n = if max < r.ready.len() { max } else { r.ready.len() }
     let out = r.ready[..n].copy()

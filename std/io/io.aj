@@ -39,9 +39,15 @@ pub fn (e: Error) message() -> string {
 
 /// A source of bytes. read returns up to max bytes, and an empty
 /// string at the end.
+///
+/// A max of 0 asks for nothing: read returns "" at once, without
+/// waiting and without touching the source, whether or not the input
+/// has ended. So an empty result means the end only when max was not
+/// 0, and a loop that reads until "" must never ask for 0 bytes. Every
+/// Reader in the standard library keeps to this.
 pub interface Reader {
     /// Up to max bytes, waiting until at least one is there; an empty
-    /// string only at the end of the input.
+    /// string only at the end of the input, or when max is 0.
     fn read(inout, max: size) -> Result[string, Error]
 }
 
@@ -137,8 +143,11 @@ pub fn (b: BufReader[R]) source() -> borrow R {
     return b.src
 }
 
-/// Reads up to max bytes, from the buffer first.
+/// Reads up to max bytes, from the buffer first, and from the source
+/// only when the buffer is empty; "" at the end, and at once for a max
+/// of 0.
 pub fn (b: inout BufReader[R]) read(max: size) -> Result[string, Error] {
+    if max == 0 { return Ok("") }
     if b.pos >= b.buf.len() {
         if !b.fill()? { return Ok("") }
     }

@@ -88,3 +88,38 @@ fn (p: inout Pieces) read(max: size) -> Result[string, Error] {
     os.remove(path)?
     return Ok(())
 }
+
+// A Reader that counts how often it is asked.
+struct Counted {
+    data: string
+    pos: size
+    calls: int
+}
+
+fn (c: inout Counted) read(max: size) -> Result[string, Error] {
+    c.calls += 1
+    if max == 0 { return Ok("") }
+    let n = if max < c.data.len() - c.pos { max } else { c.data.len() - c.pos }
+    let out = c.data[c.pos..c.pos + n].copy()
+    c.pos += n
+    return Ok(out)
+}
+
+@test fn a_read_of_nothing_is_empty_and_is_not_the_end() -> Result[(), Error] {
+    let path = (os.env("TMPDIR") or "/tmp") + f"/aljuna_io_zero_{os.pid()}.txt"
+    os.write_file(path, "data")?
+    var f = os.open(path)?
+    assert(f.read(0)? == "", "a file gives nothing for a max of 0")
+    assert(f.read(0)? == "" && f.read(3)? == "dat", "and has not moved")
+    assert(f.read(0)? == "" && f.read(3)? == "a" && f.read(3)? == "" && f.read(0)? == "", "up to the end and after it")
+    os.remove(path)?
+
+    // A buffered reader answers without asking its source.
+    var r = buffered(Counted{ data: "abcdef", pos: 0, calls: 0 })
+    assert(r.read(0)? == "" && r.source().calls == 0, "nothing read from the source")
+    assert(r.read(2)? == "ab" && r.read(0)? == "" && r.read(9)? == "cdef", "the buffer is intact")
+    let asked = r.source().calls
+    assert(r.read(0)? == "" && r.source().calls == asked, "nor at the end of the buffer")
+    assert(r.read(1)? == "" && r.read(0)? == "", "the end, and nothing after it")
+    return Ok(())
+}

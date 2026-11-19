@@ -40,7 +40,9 @@ pub fn dial_ctx(addr: string, ctx: context.Context) -> Result[Conn, io.Error] {
     return dial_until(addr, ctx.done())
 }
 
-/// Reads up to max bytes; an empty string means the peer closed.
+/// Reads up to max bytes, parking the task until some arrive; an
+/// empty string means the peer closed. A max of 0 reads nothing and
+/// returns "" at once, closed or not (io.Reader).
 @builtin pub fn (c: Conn) read(max: size) -> Result[string, io.Error]
 /// Sends all of data, parking the task while the peer is slow to take
 /// it. An error leaves an unknown part of data sent.
@@ -63,7 +65,8 @@ pub struct Udp { }
 /// Sends one datagram to "host:port".
 @builtin pub fn (u: Udp) send_to(data: string, addr: string) -> Result[(), io.Error]
 /// Receives one datagram of up to max bytes, with the sender's
-/// "host:port"; a longer datagram is cut.
+/// "host:port"; a longer datagram is cut. A max of 0 is taken as 1: a
+/// datagram is always received.
 @builtin pub fn (u: Udp) recv_from(max: size) -> Result[(string, string), io.Error]
 /// Closes the socket now instead of when it is dropped.
 @builtin pub fn (u: own Udp) close()

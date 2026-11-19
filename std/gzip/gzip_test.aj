@@ -198,6 +198,9 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     assert(through_reader(file, 4096, 7)? == text[..text.len()], "seven bytes asked at a time")
     assert(through_reader(file, 1000000, 1000000)? == text, "all at once")
     assert(through_reader(compress("", 6), 3, 10)? == "", "an empty file")
+    var z = reader(Trickle{ data: file.copy(), pos: 0, step: 4096 })
+    assert(z.read_some(0)? == "" && z.src.pos == 0, "a read of nothing does not touch the source")
+    assert(z.read_some(5)? == text[..5] && z.read_some(0)? == "" && z.read_some(5)? == text[5..10], "nor lose a byte")
     let stored = compress(noise(8, 200000), 0)
     assert(through_reader(stored, 999, 5000)? == noise(8, 200000), "stored blocks")
     // Several members, and the header of each as it is reached.

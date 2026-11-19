@@ -124,3 +124,17 @@ fn read_slowly(c: own Conn, out: own chan size) {
     peer.close()
     return Ok(())
 }
+
+@test fn a_read_of_nothing_does_not_wait() -> Result[(), Error] {
+    let l = listen("127.0.0.1:0")?
+    let c = dial(l.addr())?
+    let srv = l.accept()?
+    // Nothing has been sent: a read of one byte would park for ever.
+    assert(srv.read(0)? == "", "empty at once on a silent connection")
+    c.write("wxyz")?
+    time.sleep(10 * time.millisecond)
+    assert(srv.read(0)? == "" && srv.read(16)? == "wxyz", "and no byte is taken")
+    c.close()
+    assert(srv.read(16)? == "" && srv.read(0)? == "", "the peer closed")
+    return Ok(())
+}

@@ -22,7 +22,8 @@ pub struct File { }
 /// On a pipe or a socket the task parks until the other side closes.
 @builtin pub fn (f: File) read_all() -> Result[string, io.Error]
 /// Up to max bytes from the file's position; an empty string means end
-/// of file. A max of 0 is taken as 1.
+/// of file. A max of 0 reads nothing and returns "" at once, at the
+/// end or not (io.Reader).
 @builtin pub fn (f: File) read(max: size) -> Result[string, io.Error]
 /// Closes the file now instead of when it is dropped.
 @builtin pub fn (f: own File) close()

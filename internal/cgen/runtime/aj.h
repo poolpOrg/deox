@@ -743,7 +743,7 @@ int aj_rt_listen(aj_string addr, int *fd_out);
  * ECANCELED. */
 int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop);
 int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop);
-int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop); /* empty string at end of stream */
+int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop); /* empty at end of stream, or for max 0 */
 int aj_rt_write(int fd, aj_string data, aj_chan *stop);
 aj_string aj_rt_local_addr(int fd);
 

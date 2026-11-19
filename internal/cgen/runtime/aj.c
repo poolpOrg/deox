@@ -2486,7 +2486,12 @@ int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop) {
 }
 
 int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop) {
-	if (max == 0) max = 1;
+	/* Nothing asked, nothing read: the descriptor is not touched, so
+	 * this empty string is not the one that means end of input. */
+	if (max == 0) {
+		*out = aj_str_from("", 0);
+		return 0;
+	}
 	aj_strbuf *b = malloc(sizeof(aj_strbuf) + max + 1);
 	if (b == NULL) aj_panic_cstr("out of memory");
 	for (;;) {
