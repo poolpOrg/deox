@@ -1231,7 +1231,10 @@ is an io.Writer, hex digests); `hmac` (over both, with a comparison in
 constant time); `blake3` (the same shape as `sha256`, with a keyed mode
 that is a MAC, key derivation from a context and key material, and an
 output of any length read as a stream; the portable scalar algorithm
-in aljunalang, one thread and no SIMD); `log` (levels, a prefix, a time stamp, to stderr or a
+in aljunalang, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
+(authenticated encryption, `seal` and `open` with the errors and the
+run-time choice of `aead`; in aljunalang and in constant time, over
+`chacha20`, `poly1305` and a bitsliced `aes` that also has CTR and CBC); `log` (levels, a prefix, a time stamp, to stderr or a
 Logger over any Writer); `hex`, `base64`, `binary`;
 `json` (a Value tree, an encoder, and a parser for untrusted text: it
 does not recurse, refuses nesting past max_depth, numbers no f64

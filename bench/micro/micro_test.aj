@@ -1,7 +1,10 @@
 // Micro-benchmarks of the library's hot paths, run with
 // `aljuna test -bench bench/micro` or `python3 bench/suite.py --only micro`.
 // Each @bench function runs its body n times; the runner reports ns/op.
+import "aes"
+import "aesgcm"
 import "blake3"
+import "chacha20poly1305"
 import "hex"
 import "json"
 import "regex"
@@ -83,4 +86,24 @@ fn words(n: int) -> List[string] {
     sb.push("]")
     let text = sb.into_string()
     for _ in 0..n { discard json.parse(text) or panic("json") }
+}
+
+// The ciphers over 64 KiB under kept keys: MiB/s is 62.5e6 / (ns/op).
+let cipher_key = "0123456789abcdef0123456789abcdef"
+
+@bench fn chacha20poly1305_seal_64k(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard chacha20poly1305.seal(cipher_key, "0123456789ab", data, "") }
+}
+
+@bench fn aes256gcm_seal_64k(n: int) {
+    let c = aesgcm.new(cipher_key) or panic("aesgcm")
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard c.seal("0123456789ab", data, "") }
+}
+
+@bench fn aes256_ctr_64k(n: int) {
+    let c = aes.new(cipher_key) or panic("aes")
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard c.ctr("0123456789abcdef", data) }
 }
