@@ -22,6 +22,11 @@ fn words(n: int) -> List[string] {
     for _ in 0..n { discard sha256.sum(data) }
 }
 
+@bench fn sha256_64k(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard sha256.sum(data) }
+}
+
 @bench fn blake3_1k(n: int) {
     let data = strings.repeat("x", 1024)
     for _ in 0..n { discard blake3.sum(data) }
