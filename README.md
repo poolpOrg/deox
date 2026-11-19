@@ -49,8 +49,8 @@ on, and clang 15 or later for `-backend=llvm`.
   `fetch.aj` (tasks and sockets: a chat broker, a cancellable pipeline,
   an HTTP checker with retries), `lru.aj`, `sim.aj`, `big.aj` (generic
   containers on counted handles, a discrete-event simulation, big
-  integers), and `tar.aj`, `asm.aj`, `pack.aj` (binary data: a ustar
-  archiver that keeps times and symbolic links, an assembler and its virtual machine, an LZ77 and Huffman
+  integers), and `tar.aj`, `asm.aj`, `pack.aj` (binary data: an
+  archiver over the standard library's `tar` that reads and writes compressed archives and refuses the ones that try to write outside their directory, an assembler and its virtual machine, an LZ77 and Huffman
   compressor). And `gz.aj` (gzip files through the standard
   library's `gzip`, streamed both ways and readable by gzip(1)).
   Two short tours with a fixed output: `errors.aj` (an error enum per
@@ -82,7 +82,11 @@ on, and clang 15 or later for `-backend=llvm`.
   language with no C and in constant time, `rand`, the operating
   system's random bytes, `pem`, and `rsa`, `ecdsa`, `ecdh` and `x509`
   over `pkey`, a binding to the system's libcrypto), `hex`, `base64`,
-  `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
+  `binary`, `json`, `flate`, `gzip`, `zlib`,
+  the other compression formats (`zstd` and `lz4` both ways, `xz` and
+  `bzip2` to decompress, `xxhash` for their checksums), the archives
+  (`tar`, `zip`, and `archive`, which tells formats apart and holds the
+  rules of safe extraction), `runtime`,
   `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
