@@ -793,7 +793,7 @@ fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
     write_response(&sink, response(204, ""), false)?
     assert(sink.text == "HTTP/1.1 204 No Content\r\n\r\n", sink.text)
     for (status, why) in [(99, "OK"), (1000, "OK"), (200, "OK\r\nX: y")] {
-        match check_response(Response{ status: status, reason: why.copy(), headers: headers(), body: "" }) {
+        match check_response(Response{ status: status, reason: why.copy(), headers: headers(), body: "", taker: None }) {
             Ok(_)  => panic(f"passed status {status} {why}")
             Err(_) => { }
         }

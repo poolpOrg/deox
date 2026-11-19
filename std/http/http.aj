@@ -39,6 +39,12 @@
 // and from a handler's response alike, and a redirect to another
 // origin does not carry Authorization, Cookie or Proxy-Authorization
 // along.
+//
+// A handler that wants the connection for another protocol, as an
+// upgrade to WebSocket does, calls take_over() on its response: once
+// the response is written the connection is a Raw, bytes in both
+// directions, that one task may read while others write. take makes
+// the same of a connection a client dialed.
 import "context"
 import "io"
 import "log"
@@ -337,11 +343,14 @@ pub struct Response {
     pub headers: Headers
     /// The body, whole and decoded from chunks; "" for none.
     pub body: string
+    // Who waits for the connection once this response is written:
+    // take_over sets it.
+    taker: Option[chan Raw]
 }
 
 /// A response with the standard reason phrase for the status.
 pub fn response(status: int, body: string) -> Response {
-    return Response{ status: status, reason: reason(status), headers: headers(), body: body.copy() }
+    return Response{ status: status, reason: reason(status), headers: headers(), body: body.copy(), taker: None }
 }
 
 /// A response carrying a Content-Type.
@@ -636,7 +645,7 @@ pub fn read_response_with[R: io.Reader](r: inout io.BufReader[R], head: bool, li
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
         body = read_framed(&r, framing(h, lim, true)?, lim)?
     }
-    return Ok(Response{ status: status, reason: phrase, headers: h, body: body })
+    return Ok(Response{ status: status, reason: phrase, headers: h, body: body, taker: None })
 }
 
 // ---------------------------------------------------------------------------
@@ -706,20 +715,23 @@ pub fn write_request[W: io.Writer](w: inout W, req: Request) -> Result[(), Error
 
 /// The response on the wire, with Content-Length always and a
 /// text/plain Content-Type when there is a body and no type; head
-/// leaves the body out, as a HEAD request wants. It writes what it is
-/// given: check_response says whether that is fit to send.
+/// leaves the body out, as a HEAD request wants. A status that has no
+/// body, 204, 304 or one below 200, goes without a length and without
+/// the body. It writes what it is given: check_response says whether
+/// that is fit to send.
 pub fn format_response(resp: Response, head: bool) -> string {
     var sb = strbuf()
     sb.push(f"HTTP/1.1 {resp.status} {resp.reason}\r\n")
     resp.headers.write_to(&sb)
-    if !resp.headers.contains("Content-Length") && resp.status != 204 && resp.status != 304 {
+    let bodiless = resp.status == 204 || resp.status == 304 || resp.status < 200
+    if !resp.headers.contains("Content-Length") && !bodiless {
         sb.push(f"Content-Length: {resp.body.len()}\r\n")
     }
     if resp.body.len() > 0 && !resp.headers.contains("Content-Type") {
         sb.push("Content-Type: text/plain; charset=utf-8\r\n")
     }
     sb.push("\r\n")
-    if !head && resp.status != 204 && resp.status != 304 { sb.push(resp.body) }
+    if !head && !bodiless { sb.push(resp.body) }
     return sb.into_string()
 }
 
@@ -1192,27 +1204,38 @@ fn refuse[S: io.Reader + io.Writer](r: inout io.BufReader[S], status: int) {
     discard io.write_source(&r, format_response(bad, false))
 }
 
-// One request and its response; false when the connection is to be
-// closed afterwards.
-fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: H, cfg: Server, w: Watch) -> bool {
+// What follows a request that was served.
+enum Next {
+    // Another request may come on the connection.
+    Again
+    // The connection is to be closed.
+    Done
+    // The response handed the connection to whoever waits on to.
+    Taken(to: chan Raw)
+}
+
+// One request and its response, and what follows. can_take says
+// whether the caller is able to hand the connection over: where it is
+// not, a response that asks for it is answered with 500 instead.
+fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: H, cfg: Server, w: Watch, can_take: bool) -> Next {
     // The head, within its time: this is also how long an idle
     // connection is kept.
-    if !w.arm(cfg.header_timeout) { return false }
+    if !w.arm(cfg.header_timeout) { return Next.Done }
     let head = read_request_head(&r, cfg.limits)
     let in_time = w.disarm()
     let (first, f) = match own head {
-        Ok(got) => got or return false
+        Ok(got) => got or return Next.Done
         Err(e)  => {
             refuse(&r, refusal(e, w))
-            return false
+            return Next.Done
         }
     }
     if !in_time {
         refuse(&r, if w.state.load() == -2 { 408 } else { 0 })
-        return false
+        return Next.Done
     }
     // The body, within its own.
-    if !w.arm(cfg.body_timeout) { return false }
+    if !w.arm(cfg.body_timeout) { return Next.Done }
     let body = read_framed(&r, f, cfg.limits)
     let body_in_time = w.disarm()
     var req = first
@@ -1220,46 +1243,99 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: 
         Ok(text) => req.body = text
         Err(e)   => {
             refuse(&r, refusal(e, w))
-            return false
+            return Next.Done
         }
     }
     if !body_in_time {
         refuse(&r, if w.state.load() == -2 { 408 } else { 0 })
-        return false
+        return Next.Done
     }
     var close = wants_close(req)
     let head_only = req.method == "HEAD"
     var resp = h.handle(req)
     // A handler that put a line break in a header, perhaps from the
-    // request, does not get to write two responses.
-    match check_response(resp) {
-        Ok(_)  => { }
-        Err(_) => {
-            resp = response(500, "internal server error\n")
-            close = true
-        }
-    }
-    if close { resp.headers.set("Connection", "close") }
-    if !w.arm(cfg.write_timeout) { return false }
-    let sent = io.write_source(&r, format_response(resp, head_only))
-    if !w.disarm() { return false }
-    return match sent {
-        Ok(_)  => !close
+    // request, does not get to write two responses; and one that asks
+    // for a connection that cannot be given does not get half of what
+    // it asked for.
+    var sound = match check_response(resp) {
+        Ok(_)  => true
         Err(_) => false
     }
+    if !can_take && resp.wants_take_over() { sound = false }
+    if !sound {
+        discard resp.refuse_take_over()
+        resp = response(500, "internal server error\n")
+        close = true
+    }
+    let taken = resp.wants_take_over()
+    if close && !taken { resp.headers.set("Connection", "close") }
+    if !w.arm(cfg.write_timeout) {
+        discard resp.refuse_take_over()
+        return Next.Done
+    }
+    let sent = io.write_source(&r, format_response(resp, head_only))
+    let written = w.disarm() && match sent {
+        Ok(_)  => true
+        Err(_) => false
+    }
+    if taken {
+        if !written {
+            discard resp.refuse_take_over()
+            return Next.Done
+        }
+        if let Some(to) = resp.taker { return Next.Taken(to: to.copy()) }
+    }
+    return if written && !close { Next.Again } else { Next.Done }
 }
 
 /// Serves the requests of one connection with h, under the server's
 /// limits and timeouts, until the peer is done, asks for the connection
 /// to be closed, sends what cannot be served, or runs out of time. The
 /// stream must already watch w.stop(); it comes back for its owner to
-/// close. serve does this with every connection it accepts; a server
-/// over another transport calls it itself.
+/// close. A server over a transport of its own calls this; it cannot
+/// hand the stream to a handler, so a response that asks for it
+/// (take_over) is answered with 500. serve_conn is the one that can.
 pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: own S, h: H, w: own Watch) -> S {
     var r = io.buffered(stream)
-    while serve_one(&r, h, s, w) { }
+    loop {
+        match serve_one(&r, h, s, w, false) {
+            Again => continue
+            _     => break
+        }
+    }
     w.end(-1)
     return r.into_source()
+}
+
+/// serve_stream for a connection that a handler may take over, which
+/// is what serve does with every connection it accepts: the requests
+/// are served as serve_stream serves them, and the stream is closed
+/// when they are over. When a response asks for the connection
+/// (take_over), it is written, the server's timeouts end there, and
+/// the bytes of the stream move through the Raw that the handler's
+/// side waits for until that side closes it, the peer goes away or the
+/// server stops. The stream must already watch w.stop().
+pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own Watch) {
+    var r = io.buffered(stream)
+    loop {
+        match serve_one(&r, h, s, w, true) {
+            Again     => continue
+            Done      => break
+            Taken(to) => {
+                let first = r.buffered()
+                let raw = new_raw()
+                // The server's stop ends this connection as it ends the
+                // others; nothing else of the server's reaches it now.
+                spawn relay_stop(w.stop(), raw.copy())
+                to <- raw.copy()
+                pump(r.into_source(), first, raw)
+                w.end(-1)
+                return
+            }
+        }
+    }
+    w.end(-1)
+    r.into_source().close()
 }
 
 fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H, cfg: own Server, w: own Watch) {
@@ -1267,7 +1343,313 @@ fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H, c
     // The connection waits on its own channel: the server's keeper of
     // deadlines closes it when a deadline passes or the server stops.
     c.set_stop(w.stop())
-    discard cfg.serve_stream(c, h, w)
+    cfg.serve_conn(c, h, w)
+}
+
+// ---------------------------------------------------------------------------
+// Connections taken over
+
+/// What a connection must be for a handler to take it over, or for one
+/// task to read it while others write: a net.Conn is one, and so is a
+/// tls.Conn.
+pub interface Stream {
+    /// Up to max bytes, waiting for at least one; "" at the end. A read
+    /// that the stop channel ends fails with Cancelled and takes
+    /// nothing, so that it can be made again.
+    fn read(inout, max: size) -> Result[string, io.Error]
+    /// Writes all of data, or fails.
+    fn write(inout, data: string) -> Result[(), io.Error]
+    /// The channel that ends a read or a write that would wait.
+    fn set_stop(inout, stop: chan ())
+    /// Says goodbye, if the transport has a goodbye, and closes.
+    fn close(own)
+}
+
+// A piece to write and where to say how it went.
+struct Outgoing {
+    data: string
+    done: chan Result[(), io.Error]
+}
+
+/// A connection as bytes in both directions, for a protocol other than
+/// HTTP: what a handler gets when it takes a connection over, and what
+/// take makes of a connection a client dialed. One task owns the stream
+/// and does all of its reading and writing, so that one task may recv
+/// while any number send, which a stream by itself does not allow. A
+/// Raw copies and crosses tasks; every copy is the same connection.
+///
+/// While a piece is being written to a peer that is slow to take it,
+/// nothing is read: what the peer sends meanwhile waits in the
+/// system's buffers. A send therefore takes a stop channel, and the
+/// caller a timeout.
+pub struct Raw {
+    incoming: chan Result[string, io.Error]
+    outgoing: chan Outgoing
+    // Ends the stream's read when there is something to write.
+    kick: chan ()
+    // Closed when the connection is over, by whoever ended it first.
+    quit: chan ()
+    over: sync.AtomicInt
+    // When the write in progress began, by time.now(); 0 for none.
+    writing: sync.AtomicInt
+}
+
+fn new_raw() -> Raw {
+    return Raw{ incoming: chan Result[string, io.Error](4), outgoing: chan Outgoing(16), kick: chan ()(1), quit: chan ()(1), over: sync.atomic(0), writing: sync.atomic(0) }
+}
+
+// What a send on a connection that is over fails with: the system's
+// "broken pipe", which has this number wherever the runtime runs.
+fn gone() -> io.Error {
+    return io.Error.Other(code: 32)
+}
+
+/// The next bytes the peer sent, as many as arrived together, 65536 at
+/// most; "" once the peer has closed its side or the connection is
+/// over. Fails with Cancelled when stop receives or closes first, and
+/// nothing is lost: the next recv returns what this one would have.
+/// One task receives at a time.
+pub fn (r: Raw) recv(stop: chan ()) -> Result[string, io.Error] {
+    select {
+        case got := <-r.incoming:
+            return match own got {
+                Some(piece) => piece
+                None        => Ok("")
+            }
+        case <-stop:
+            return Err(io.Error.Cancelled)
+    }
+}
+
+/// Writes all of data, as one piece that no other send cuts into, and
+/// returns once the stream has taken it. Any number of tasks may send.
+/// When stop receives or closes before the piece is on its way, the
+/// send fails with Cancelled and nothing was written; when it does
+/// while the piece is half written, the connection is closed, since
+/// what follows half a piece cannot be read.
+pub fn (r: Raw) send(data: string, stop: chan ()) -> Result[(), io.Error] {
+    if r.over.load() != 0 { return Err(gone()) }
+    let done = chan Result[(), io.Error](1)
+    select {
+        case r.outgoing <- Outgoing{ data: data.copy(), done: done.copy() }:
+            { }
+        case <-r.quit:
+            return Err(gone())
+        case <-stop:
+            return Err(io.Error.Cancelled)
+    }
+    select {
+        case r.kick <- (): { }
+        default:           { }
+    }
+    select {
+        case outcome := <-done:
+            return outcome or Err(gone())
+        case <-r.quit:
+            return Err(gone())
+        case <-stop:
+            r.close()
+            return Err(io.Error.Cancelled)
+    }
+}
+
+/// Ends the connection: the stream says its goodbye and closes, a
+/// send in progress fails, and recv returns "". Later calls do
+/// nothing.
+pub fn (r: Raw) close() {
+    if !r.over.compare_swap(0, 1) { return }
+    close(r.quit)
+    select {
+        case r.kick <- (): { }
+        default:           { }
+    }
+}
+
+/// The channel that closes when the connection is over, whoever ended
+/// it: a select arm.
+pub fn (r: Raw) done() -> chan () {
+    return r.quit.copy()
+}
+
+/// Whether the connection is over.
+pub fn (r: Raw) is_done() -> bool {
+    return r.over.load() != 0
+}
+
+/// How long the piece being written has been waiting for the peer to
+/// take it; zero when nothing is being written. What a task that
+/// keeps a write timeout for the connection looks at, to close it.
+pub fn (r: Raw) stalled() -> time.Duration {
+    let since = r.writing.load()
+    if since == 0 { return time.Duration(0) }
+    return time.since(since)
+}
+
+// Writes one piece and tells its sender how it went; false when the
+// stream is of no more use.
+fn (r: Raw) put[S: Stream](s: inout S, o: own Outgoing) -> bool {
+    s.set_stop(r.quit)
+    r.writing.store(time.now())
+    let outcome = s.write(o.data)
+    r.writing.store(0)
+    let ok = match outcome {
+        Ok(_)  => true
+        Err(_) => false
+    }
+    o.done <- outcome
+    return ok
+}
+
+// The task that owns the stream of a Raw. It writes what is queued,
+// then reads, and a send kicks it out of a read that waits: the
+// stream's stop channel is the kick while it reads and the end of the
+// connection while it writes, so a kick never cuts a write short.
+// first is what was read from the stream before the Raw was made.
+fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
+    var s = stream
+    var held = first
+    var open = true
+    loop {
+        if r.over.load() != 0 { break }
+        if held.len() > 0 {
+            // The reader may be slow; the writers are served meanwhile.
+            select {
+                case r.incoming <- Ok(held.copy()):
+                    held = ""
+                case o := <-r.outgoing:
+                    if !r.put(&s, o or break) { break }
+                case <-r.quit:
+                    break
+            }
+            continue
+        }
+        if !open {
+            // The peer is done sending and may still be listening.
+            select {
+                case o := <-r.outgoing:
+                    if !r.put(&s, o or break) { break }
+                case <-r.quit:
+                    break
+            }
+            continue
+        }
+        var sound = true
+        loop {
+            select {
+                case o := <-r.outgoing:
+                    sound = r.put(&s, o or break)
+                    if !sound { break }
+                default:
+                    break
+            }
+        }
+        if !sound { break }
+        s.set_stop(r.kick)
+        match s.read(65536) {
+            Ok(chunk) => {
+                if chunk.len() == 0 {
+                    open = false
+                    close(r.incoming)
+                } else {
+                    held = chunk
+                }
+            }
+            Err(e)    => match e {
+                Cancelled => { }
+                _         => {
+                    select {
+                        case r.incoming <- Err(e): { }
+                        case <-r.quit:             { }
+                    }
+                    break
+                }
+            }
+        }
+    }
+    if r.over.compare_swap(0, 1) { close(r.quit) }
+    if open { close(r.incoming) }
+    s.close()
+}
+
+// Ends a connection that was taken over when the server stops.
+fn relay_stop(stop: own chan (), r: own Raw) {
+    select {
+        case <-stop:   r.close()
+        case <-r.quit: { }
+    }
+}
+
+/// A Raw over a stream the caller connected, with a task of its own
+/// that owns the stream from now on and closes it when the Raw is
+/// closed or the peer is gone. first is what was already read from the
+/// stream and not used, the buffered() of an io.BufReader for one; it
+/// is what the first recv returns.
+pub fn take[S: Stream + shareable](stream: own S, first: string) -> Raw {
+    let r = new_raw()
+    spawn pump(stream, first.copy(), r.copy())
+    return r
+}
+
+/// The connection a response asked for, on its way: see take_over.
+pub struct Taking {
+    ch: chan Raw
+}
+
+/// Asks the server for the connection itself, once this response has
+/// been written: the way into a protocol that starts as an HTTP
+/// request, as WebSocket does with a 101. The handler returns the
+/// response as usual and gives the Taking to the task that will speak
+/// the other protocol, whose wait() returns the connection. The server
+/// serves no further request on it and applies no timeout to it; a
+/// "Connection: close" is not added to the response.
+///
+/// Only a connection of HTTP/1.1 that serve accepted can be taken
+/// over. Elsewhere the response is replaced by a 500 and wait()
+/// returns None.
+pub fn (r: inout Response) take_over() -> Taking {
+    if let Some(ch) = r.taker { return Taking{ ch: ch.copy() } }
+    let ch = chan Raw(1)
+    r.taker = Some(ch.copy())
+    return Taking{ ch: ch }
+}
+
+/// Whether the response asks for the connection (take_over).
+pub fn (r: Response) wants_take_over() -> bool {
+    return match r.taker {
+        Some(_) => true
+        None    => false
+    }
+}
+
+/// Tells whoever waits for the connection of this response that there
+/// will be none, wait() returning None, and whether anybody did. For
+/// a server that cannot hand its connection over, which then answers
+/// with something else.
+pub fn (r: inout Response) refuse_take_over() -> bool {
+    let ch = (r.taker or return false).copy()
+    r.taker = None
+    close(ch)
+    return true
+}
+
+/// The connection, once the server has written the response; None
+/// when it could not be handed over: the response could not be
+/// written, or the server is not one that hands connections over. It
+/// waits for as long as the response is on its way, so a response
+/// that is never returned to a server is waited for without end:
+/// wait_until bounds that.
+pub fn (t: Taking) wait() -> Option[Raw] {
+    return <-t.ch
+}
+
+/// wait, given up with None once stop receives or closes.
+pub fn (t: Taking) wait_until(stop: chan ()) -> Option[Raw] {
+    select {
+        case got := <-t.ch:
+            return got
+        case <-stop:
+            return None
+    }
 }
 
 /// The one task that keeps the deadlines of a server's connections,

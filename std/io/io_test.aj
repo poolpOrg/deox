@@ -179,6 +179,16 @@ fn (l: inout Loop) write(data: string) -> Result[(), Error] {
     return Ok(())
 }
 
+@test fn buffer_says_what_it_holds_unread() -> Result[(), Error] {
+    var r = buffered(Loop{ data: "head\nrest of it" })
+    assert(r.buffered() == "", "nothing before the first read")
+    assert((r.read_line()? or "?") == "head", "a line")
+    assert(r.buffered() == "rest of it", f"what was read past the line: {r.buffered()}")
+    assert(r.read(4)? == "rest" && r.buffered() == " of it", "less once some is handed out")
+    assert(r.read(100)? == " of it" && r.buffered() == "", "nothing once all is")
+    return Ok(())
+}
+
 @test fn a_shortage_is_temporary_and_nothing_else_is() {
     // EMFILE, ENFILE, ENOMEM and EINTR have these numbers on every
     // system the runtime knows.

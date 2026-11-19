@@ -234,8 +234,7 @@ pub fn server() -> Server {
 fn connection[H: http.Handler + shareable + copyable](conn: own tls.Conn, h: own H, cfg: own http.Server, w: own http.Watch) {
     var c = conn
     c.set_stop(w.stop())
-    let served = cfg.serve_stream(c, h, w)
-    served.close()
+    cfg.serve_conn(c, h, w)
 }
 
 /// Listens on "host:port" for HTTPS: tls.listen, with "http/1.1" as

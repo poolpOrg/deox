@@ -194,6 +194,14 @@ pub fn write_source[R: Reader + Writer](b: inout BufReader[R], data: string) -> 
     return b.src.write(data)
 }
 
+/// What the buffer holds unread: bytes that were read from the source
+/// with what was asked for and not handed out yet. into_source loses
+/// them, so a caller that goes on with the source takes them first.
+pub fn (b: BufReader[R]) buffered() -> string {
+    if b.pos >= b.buf.len() { return "" }
+    return b.buf[b.pos..].copy()
+}
+
 /// Gives the reader behind the buffer back. What the buffer holds
 /// unread is lost.
 pub fn (b: own BufReader[R]) into_source() -> R {
