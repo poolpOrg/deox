@@ -19,12 +19,10 @@ import (
 //	module example.com/app
 //	require example.com/lib ../lib
 //	require example.com/net https://host/net.git v1.2.0
-//	require github.com/user/text @v0.3.1
 //
 // A require names a dependency's import prefix and its location: a
 // directory relative to the manifest, or a git URL and a version (a tag,
-// a branch, or a commit). `@VERSION` alone takes the URL from the
-// prefix: https:// in front of it. Git dependencies are fetched by `aljuna get`
+// a branch, or a commit). Git dependencies are fetched by `aljuna get`
 // into the module cache and pinned by the lockfile (SPEC §8.3); the
 // compiler only reads the lockfile.
 type Module struct {
@@ -244,24 +242,9 @@ func ParseManifest(path string) (*Module, error) {
 			m.Prefix = fields[1]
 		case "require":
 			if len(fields) < 3 || len(fields) > 4 {
-				return nil, fmt.Errorf("%s:%d: require takes an import prefix and a directory, an import prefix and @VERSION, or an import prefix, a git URL and a version", path, line)
+				return nil, fmt.Errorf("%s:%d: require takes an import prefix and a directory, or an import prefix, a git URL and a version", path, line)
 			}
 			prefix := fields[1]
-			if len(fields) == 3 && strings.HasPrefix(fields[2], "@") {
-				// The prefix names the repository: no URL to repeat.
-				version := fields[2][1:]
-				if isStdPath(prefix) || version == "" {
-					return nil, fmt.Errorf("%s:%d: require %s %s: the short form needs a prefix that starts with a host, such as github.com/user/name, and a version after the @", path, line, prefix, fields[2])
-				}
-				if _, ok := m.Local[prefix]; ok {
-					return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, prefix)
-				}
-				if _, ok := m.Git[prefix]; ok {
-					return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, prefix)
-				}
-				m.Git[prefix] = &GitRequire{URL: "https://" + prefix, Version: version}
-				continue
-			}
 			if _, ok := m.Local[prefix]; ok {
 				return nil, fmt.Errorf("%s:%d: %s is required twice", path, line, prefix)
 			}

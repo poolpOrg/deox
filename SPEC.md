@@ -817,15 +817,12 @@ The manifest is `aljuna.mod` at the module root, line based:
 module example.com/app
 require example.com/lib ../lib
 require example.com/net https://host/net.git v1.2.0
-require github.com/user/text @v0.3.1
 ```
 
 `module` states the import prefix; each `require` names a dependency's
 prefix and its location: a directory relative to the manifest, or a git
 URL (anything with a scheme, a `git@` host, or a `.git` suffix) followed
-by a version, which is a tag, a branch, or a commit hash. `@VERSION`
-alone is the short form for the common case where the prefix names the
-repository: the URL is `https://` in front of the prefix. The compiler
+by a version, which is a tag, a branch, or a commit hash. The compiler
 finds the manifest by walking up from the package being built; a
 package with none above it is a lone package that can import only the
 standard library.
@@ -941,7 +938,8 @@ saying to run `aljuna get` when the lockfile is missing, has no hash,
 pins a different version than the manifest asks for, or names a commit
 the cache does not hold; it does not hash the cache itself on every
 build. A module's local requires are followed the same way without the
-lockfile. There is no registry: a module's name is where it lives.
+lockfile. There is no registry and no short form: a dependency is
+always written with the URL it is fetched from.
 
 **One version of a module per build.** If two dependencies want different
 versions of a third, that is an error the root manifest resolves by

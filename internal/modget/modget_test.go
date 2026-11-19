@@ -227,34 +227,3 @@ func TestLockHash(t *testing.T) {
 		t.Errorf("the compiler accepted a lockfile without hashes: %v", errs)
 	}
 }
-
-// `require PREFIX @VERSION` takes the repository from the prefix.
-func TestShortRequire(t *testing.T) {
-	pkg, _, libCommit, _, _ := setup(t)
-	root := filepath.Dir(filepath.Dir(pkg))
-	// Stand in for the host: https://example.com/ is the test's directory.
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+filepath.Dir(root)+"/.insteadOf")
-	t.Setenv("GIT_CONFIG_VALUE_0", "https://example.com/")
-	write(t, filepath.Join(root, "aljuna.mod"), "module example.com/app\nrequire example.com/lib @v1.0.0\n")
-	var out strings.Builder
-	if err := Get(pkg, &out); err != nil {
-		t.Fatalf("get: %v\n%s", err, out.String())
-	}
-	lock, err := checker.ReadLock(filepath.Join(root, checker.LockName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e := lock["example.com/lib"]; e == nil || e.URL != "https://example.com/lib" || e.Commit != libCommit {
-		t.Errorf("lock entry: %+v, want https://example.com/lib at %s", e, libCommit)
-	}
-	if _, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg); len(errs) > 0 {
-		t.Errorf("check: %v", errs[0])
-	}
-	for _, bad := range []string{"require lib @v1.0.0", "require example.com/lib @"} {
-		write(t, filepath.Join(root, "aljuna.mod"), "module example.com/app\n"+bad+"\n")
-		if _, err := checker.ParseManifest(filepath.Join(root, "aljuna.mod")); err == nil || !strings.Contains(err.Error(), "short form") {
-			t.Errorf("%q: got %v, want a short-form error", bad, err)
-		}
-	}
-}
