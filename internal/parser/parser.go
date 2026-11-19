@@ -1223,6 +1223,10 @@ func (p *Parser) parsePrimary() ast.Expr {
 			// It was `[N]T{...}` after all.
 			a.Type = &ast.ArrayType{At: pos, Len: a.Elems[0], Elem: p.parseType()}
 			a.Elems = nil
+			if p.is(token.LPAREN) {
+				// `[N]T(x)`: the array type as a conversion.
+				return &ast.TypeExpr{T: a.Type}
+			}
 			p.parseArrayElems(a)
 		}
 		return a

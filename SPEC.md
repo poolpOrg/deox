@@ -484,6 +484,40 @@ Implementation status: in. An enum's tag is its variant's index in both
 backends, so the conversion reads it and `from_ordinal` writes it after
 one unsigned comparison.
 
+### 3.3 Named types
+
+`type T = U` declares a distinct type with the representation of `U`: a
+number, a string, a tuple, an array, a function type, another named
+type. It has the operations of its representation (arithmetic, indexing
+and slicing, iteration, destructuring and patterns, calling, `==` and
+hashing where `U` has them) and its own methods, and none of the methods
+of `U`.
+
+- **Conversion is `T(x)`, both ways.** `T(x)` takes a value of the type
+  `T` is declared over, and `U(t)` goes back, the type written as it is
+  in a declaration: `string(t)`, `[4]u8(q)`, `(int, string)(p)`,
+  `List[string](names)`. Two named types declared over the same type
+  convert to each other. Nothing is copied: the conversion moves its
+  argument, as a `let` would, so a borrow is converted with `.copy()`.
+  For numbers it is the conversion of §4.4.
+- **A literal adapts; a value does not.** A numeric literal has no type
+  until context gives it one (§4.2), which is why `let p: Port = 8080`
+  needs no conversion. The same holds for every literal written where a
+  named type is wanted: a tuple literal, an array literal, a string, a
+  bool, a closure. `let p: Pair = (1, "one")` is a `Pair`; a variable of
+  type `(int, string)` is not, and is converted. The line is the same
+  one as for numbers: what is written in place takes the type wanted of
+  it, what already has a type keeps it.
+- **Equality and hashing follow the methods.** A named type with its own
+  `equals()` or `compare()` is compared through it, and is a map key
+  under the pairing rule of §3.1; without them it compares and hashes as
+  `U` does.
+
+Implementation status: in. Both backends give a named type the layout
+of what it is declared over, so a conversion is a move and nothing else.
+Not done: `==` and `<` on a named *number* with its own `equals()` or
+`compare()` still compare the numbers.
+
 ## 4. Numerics
 
 Type names below are placeholders; syntax is still open. The semantics are

@@ -299,6 +299,9 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		}
 		return want
 	}
+	if literalAdapts(op, want) {
+		return want
+	}
 	c.errorf(pos, "cannot use %s as %s in %s", c.describe(op), want, what)
 	return want
 }
@@ -953,6 +956,13 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		return x.typ, true
 	}
 	if !types.Identical(x.typ, y.typ) {
+		// A literal on one side takes the other side's type (SPEC §4.2).
+		if c.literalTakes(y, x.typ) {
+			return x.typ, true
+		}
+		if c.literalTakes(x, y.typ) {
+			return y.typ, true
+		}
 		c.errorf(e.At, "mismatched types %s and %s; there are no implicit conversions, convert one side explicitly", x.typ, y.typ)
 		return nil, false
 	}
@@ -1379,6 +1389,10 @@ func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
 // Calls
 
 func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
+	if t := c.tupleType(e.Fun); t != nil {
+		// (int, string)(p): a tuple type written as a conversion.
+		return c.conversion(&operand{mode: typexpr, typ: t, pos: e.Fun.Pos()}, e, want)
+	}
 	callee := c.expr(e.Fun, nil)
 	switch callee.mode {
 	case invalid:
@@ -1494,15 +1508,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return c.invalidOp(e.At)
 	}
 	if !types.IsNumeric(t) && !isRuneType(t) {
-		if isEnumType(t) {
-			c.errorf(e.At, "cannot convert to %s; write %s.from_ordinal(n), which is None when n is not a variant's ordinal, or name the variant", t, t)
-		} else {
-			c.errorf(e.At, "cannot convert to %s; only numeric conversions are written as %s(x)", t, t)
-		}
-		for _, a := range e.Args {
-			c.expr(a.Value, nil)
-		}
-		return c.invalidOp(e.At)
+		// Not a number: a named type and what it is declared over.
+		return c.namedConversion(callee, e)
 	}
 	x := c.valueExpr(e.Args[0].Value, nil, "conversion")
 	if x.mode == invalid {
@@ -1627,7 +1634,12 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 		if a.Name != "" && a.Name != f.Name {
 			c.errorf(a.At, "%s.%s has no field %s", en, v.Name, a.Name)
 		}
-		ops[i] = c.valueExpr(a.Value, nil, "variant field")
+		var fw types.Type
+		if len(en.TypeParams) == 0 {
+			// Nothing to infer: a literal payload is typed by its field.
+			fw = f.Type
+		}
+		ops[i] = c.valueExpr(a.Value, fw, "variant field")
 		if ops[i].mode == invalid {
 			continue
 		}
@@ -2287,7 +2299,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 	for _, op := range ops {
 		c.consume(op, "build a tuple")
 	}
-	return &operand{mode: value, typ: tt, pos: e.At}
+	return &operand{mode: value, typ: literalType(want, tt), pos: e.At}
 }
 
 // subjectExpr checks the subject of a match, an if let or a while let.
@@ -2381,6 +2393,9 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	}
 	if length < 0 {
 		length = int64(len(e.Elems))
+	}
+	if e.Type == nil {
+		return &operand{mode: value, typ: literalType(want, &types.Array{Len: length, Elem: elem}), pos: e.At}
 	}
 	return &operand{mode: value, typ: &types.Array{Len: length, Elem: elem}, pos: e.At}
 }

@@ -96,6 +96,22 @@ pub type Port = u16               // distinct named type, not an alias
 Package-level `let` and `var` are allowed and initialised in import order
 (SPEC §8).
 
+A named type is declared over any type, and `T(x)` converts to it and
+back (SPEC §3.3). The conversion moves its argument. A literal written
+where the named type is wanted needs no conversion, as `8080` needs none
+to be a `Port`:
+
+```
+type Pair = (int, string)
+type Quad = [4]u8
+
+let a: Pair = (1, "one")              // a literal adapts
+let b = Pair(make_tuple())            // a value is converted
+let (n, s) = b                        // and taken apart as a tuple
+let t = (int, string)(a)              // or converted back
+let q = [4]u8(Quad([1, 2, 3, 4]))
+```
+
 ## 4. Types
 
 ```

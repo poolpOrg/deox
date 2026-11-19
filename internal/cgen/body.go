@@ -2072,6 +2072,23 @@ func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
 	return fmt.Sprintf("(%s %s %s)", a, op, b)
 }
 
+// userCompares reports whether a comparison of two values of t goes
+// through a method of its own: t is a named string with equals(), for
+// == and !=, or with compare(), for the ordering operators.
+func userCompares(t types.Type, op token.Kind) bool {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return false
+	}
+	if b, ok := types.Underlying(t).(*types.Basic); !ok || (b.Kind != types.String && b.Kind != types.Bytes) {
+		return false
+	}
+	if op == token.EQL || op == token.NEQ {
+		return n.Method("equals") != nil
+	}
+	return n.Method("compare") != nil
+}
+
 func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	t := g.typeOf(x)
 	switch x.Op {
@@ -2086,7 +2103,8 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	}
 	switch x.Op {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
-		if bt, ok := types.Underlying(ot).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) {
+		namedStr := userCompares(ot, x.Op)
+		if bt, ok := types.Underlying(ot).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) && !namedStr {
 			if x.Op == token.EQL {
 				return fmt.Sprintf("aj_str_eq(%s, %s)", a, b)
 			}
@@ -2095,7 +2113,7 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 			}
 			return fmt.Sprintf("(aj_str_cmp(%s, %s) %s 0)", a, b, x.Op)
 		}
-		if _, ok := types.Underlying(ot).(*types.Basic); !ok {
+		if _, ok := types.Underlying(ot).(*types.Basic); !ok || namedStr {
 			la, lb := g.tmp("ea"), g.tmp("eb")
 			g.w("%s %s = %s; %s %s = %s;", g.cType(ot), la, a, g.cType(ot), lb, b)
 			if x.Op != token.EQL && x.Op != token.NEQ {
@@ -2392,6 +2410,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genBuiltinCall(x, ci, consume)
 	case checker.CallConversion:
 		t := g.subst(ci.ConvType)
+		if ci.Conv == "rename" {
+			// Between a named type and what it is declared over: the
+			// same C type, and the value moves.
+			return g.ownedTemp(t, g.genExpr(ci.Args[0], true), consume)
+		}
 		if bt, ok := g.info.Types[ci.Args[0]].(*types.Basic); ok && bt.IsUntyped() {
 			// A constant the checker found representable: spelled in
 			// the target type directly, so no default type intervenes.

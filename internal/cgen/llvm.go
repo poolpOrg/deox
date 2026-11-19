@@ -425,6 +425,9 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 				l.errorf("the llvm backend does not lay out %s yet", t)
 				assert = false
 			}
+		case *types.Basic, *types.Tuple, *types.Array, *types.Signature, *types.Named:
+			// A named type over another has that type's layout.
+			*lo = *l.layoutOf(u)
 		default:
 			l.errorf("internal: no layout for %s", t)
 			assert = false
@@ -2444,7 +2447,7 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 	if !l.isScalar(opT) {
 		a := l.expr(x.X, nil)
 		b := l.expr(x.Y, nil)
-		if bt := basicOf(opT); bt != nil && (bt.Kind == types.String || bt.Kind == types.Bytes) && (x.Op == token.EQL || x.Op == token.NEQ) {
+		if bt := basicOf(opT); bt != nil && (bt.Kind == types.String || bt.Kind == types.Bytes) && (x.Op == token.EQL || x.Op == token.NEQ) && !userCompares(opT, x.Op) {
 			l.rtBridge("ajb_rt_str_eq", "int64_t ajb_rt_str_eq(const aj_string *a, const aj_string *b) { return aj_str_eq(*a, *b); }", "declare i64 @ajb_rt_str_eq(ptr, ptr)")
 			r := l.tmp()
 			l.emit("%s = call i64 @ajb_rt_str_eq(ptr %s, ptr %s)", r, a.v, b.v)
@@ -2467,7 +2470,7 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 			l.emit("%s = icmp %s i64 %s, 0", c, op, r)
 			return llVal{t: types.Typ[types.Bool], v: c}
 		}
-		if bt := basicOf(opT); bt != nil && (bt.Kind == types.String || bt.Kind == types.Bytes) && isComparison(x.Op) {
+		if bt := basicOf(opT); bt != nil && (bt.Kind == types.String || bt.Kind == types.Bytes) && isComparison(x.Op) && !userCompares(opT, x.Op) {
 			l.rtBridge("ajb_rt_str_cmp", "int64_t ajb_rt_str_cmp(const aj_string *a, const aj_string *b) { aj_size n = a->len < b->len ? a->len : b->len; int r = memcmp(aj_str_data(*a), aj_str_data(*b), n); if (r != 0) return r; return (a->len > b->len) - (a->len < b->len); }", "declare i64 @ajb_rt_str_cmp(ptr, ptr)")
 			r := l.tmp()
 			l.emit("%s = call i64 @ajb_rt_str_cmp(ptr %s, ptr %s)", r, a.v, b.v)
@@ -2775,6 +2778,29 @@ func (l *llGen) enumOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 }
 
+// rename converts between a named type and what it is declared over
+// (SPEC §3.3): the layouts are one, so the value moves into a
+// temporary of the other type.
+func (l *llGen) rename(arg ast.Expr, t types.Type) llVal {
+	from := l.typeOf(arg)
+	v := l.expr(arg, from)
+	if isTrivial(t) {
+		if l.isScalar(t) {
+			return llVal{t: t, v: l.coerce(v, from).v}
+		}
+		v.t = t
+		return v
+	}
+	v = l.consume(v, arg)
+	p := l.allocaFor(t, "renamed")
+	if l.isScalar(t) {
+		l.store(t, p, l.coerce(v, from).v)
+		return llVal{t: t, v: l.load(t, p), tmp: l.newTemp(t, p)}
+	}
+	l.memcpy(p, v.v, t)
+	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
+}
+
 func minLit(bits int) string {
 	switch bits {
 	case 8:
@@ -2801,6 +2827,9 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 	switch ci.Kind {
 	case checker.CallConversion:
 		t := l.g.subst(ci.ConvType)
+		if ci.Conv == "rename" {
+			return l.rename(ci.Args[0], t)
+		}
 		raw := l.rawType(ci.Args[0])
 		if isUntypedT(raw) {
 			if ci.Conv != "" {

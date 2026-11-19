@@ -602,6 +602,20 @@ func (g *Gen) cType(t types.Type) string {
 	return g.ensureType(t)
 }
 
+// renamed returns what a named type declared with `type T = U` is
+// declared over when U is not a basic type: a tuple, an array, a
+// function type or another named type. It is nil for a struct, an
+// enum, an interface, a builtin type and a named basic type, which
+// have layouts of their own.
+func renamed(n *types.Named) types.Type {
+	switch u := n.Underlying().(type) {
+	case nil, *types.Struct, *types.Enum, *types.Interface, *types.Opaque, *types.Basic:
+		return nil
+	default:
+		return u
+	}
+}
+
 func (g *Gen) typeKey(t types.Type) string { return types.KeyString(t) }
 
 // ensureType emits a definition for a composite type and returns its name.
@@ -629,6 +643,14 @@ func (g *Gen) ensureType(t types.Type) string {
 			fmt.Fprintf(&g.pre, "typedef %s %s;\n", g.cType(b), name)
 			return name
 		}
+		if u := renamed(n); u != nil {
+			// A named type over a tuple, an array or another type has
+			// that type's layout, so converting between them is free.
+			g.typeDone[key] = true
+			under := g.cType(u)
+			fmt.Fprintf(&g.pre, "typedef %s %s;\n", under, name)
+			return name
+		}
 	}
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
 	g.defineType(t, key, name)
@@ -653,6 +675,9 @@ func (g *Gen) cTypeRef(t types.Type) string {
 	}
 	if _, isBasic := n.Underlying().(*types.Basic); isBasic {
 		return g.cType(t)
+	}
+	if u := renamed(n); u != nil {
+		return g.cTypeRef(u)
 	}
 	if _, ok := g.optNiche(t); ok {
 		return g.cType(t)
@@ -945,6 +970,10 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 			return
 		}
 		switch u := x.Underlying().(type) {
+		default:
+			// A named type over a tuple, an array or another type is
+			// that type under another name.
+			g.traceBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
 				g.traceBody(sb, f.Type, path+"."+sanitize(f.Name))
@@ -1087,6 +1116,10 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			return
 		}
 		switch u := x.Underlying().(type) {
+		default:
+			// A named type over a tuple, an array or another type is
+			// that type under another name.
+			g.dropBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
 				g.dropBody(sb, f.Type, path+"."+sanitize(f.Name))
@@ -1231,6 +1264,10 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 			return
 		}
 		switch u := x.Underlying().(type) {
+		default:
+			// A named type over a tuple, an array or another type is
+			// that type under another name.
+			g.copyBody(sb, u, src, dst)
 		case *types.Struct:
 			for _, f := range u.Fields {
 				g.copyBody(sb, f.Type, src+"."+sanitize(f.Name), dst+"."+sanitize(f.Name))
@@ -1327,6 +1364,10 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			return
 		}
 		switch u := x.Underlying().(type) {
+		default:
+			// A named type over a tuple, an array or another type is
+			// that type under another name.
+			g.shareBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
 				g.shareBody(sb, f.Type, path+"."+sanitize(f.Name))
@@ -1743,7 +1784,9 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 			}
 			sb.WriteString(" default: break; } r_; })")
 			return sb.String()
-		case *types.Basic:
+		case *types.Tuple, *types.Array, *types.Named, *types.Basic:
+			// A named type without equals() compares as what it is
+			// declared over.
 			return g.eqExpr(u, a, b)
 		}
 	}
@@ -1827,7 +1870,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 				sb.WriteString("\t\tbreak;\n")
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
-		case *types.Basic:
+		case *types.Basic, *types.Tuple, *types.Array, *types.Named:
 			g.hashBody(sb, u, path)
 		default:
 			g.unsupported("hashing values of type " + t.String())

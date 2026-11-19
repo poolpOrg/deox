@@ -1226,6 +1226,9 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		switch u := x.Underlying().(type) {
 		case *Basic:
 			return true
+		case *Tuple, *Array, *Named:
+			// A named type hashes as what it is declared over.
+			return isHashable(u, seen)
 		case *Struct:
 			for _, f := range u.Fields {
 				if !isHashable(f.Type, seen) {

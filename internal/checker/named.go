@@ -1,0 +1,169 @@
+package checker
+
+import (
+	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/types"
+)
+
+// Named types over something other than a number (SPEC §3.3): T(x)
+// converts between a named type and the type it is declared over, in
+// both directions, and a tuple or array literal takes a named type
+// wanted of it the way a numeric literal takes a named number.
+
+// literalType is the type of a tuple or array literal of type got where
+// want is wanted: want itself when it is a named type over got. Only a
+// literal adapts; a value that already has the unnamed type is
+// converted explicitly.
+func literalType(want, got types.Type) types.Type {
+	if n, ok := want.(*types.Named); ok && types.Identical(types.Underlying(n), got) {
+		return want
+	}
+	return got
+}
+
+// literalAdapts reports whether op is a string, bool or function literal that
+// may stand where the named type want is wanted, as a numeric literal
+// may: want is declared over the literal's type.
+func literalAdapts(op *operand, want types.Type) bool {
+	e := op.expr
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	switch e.(type) {
+	case *ast.BasicLit, *ast.FString, *ast.FuncLit:
+	default:
+		return false
+	}
+	_, named := want.(*types.Named)
+	return named && op.typ != nil && types.Identical(types.Underlying(want), op.typ)
+}
+
+// declaredOver is the type a `type T = U` declaration names: U, or nil
+// for a struct, an enum, an interface or anything that is not such a
+// named type.
+func declaredOver(t types.Type) types.Type {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return nil
+	}
+	u := n.Underlying()
+	switch u.(type) {
+	case nil, *types.Struct, *types.Enum, *types.Interface, *types.Opaque:
+		return nil
+	}
+	return u
+}
+
+// convertible reports whether T(x) is a conversion between a named
+// type and the type it is declared over, or between two named types
+// declared over the same one: nothing changes but the name.
+func convertible(to, from types.Type) bool {
+	dt, df := declaredOver(to), declaredOver(from)
+	switch {
+	case dt != nil && (types.Identical(dt, from) || types.Identical(to, from)):
+		return true
+	case dt != nil && df != nil && types.Identical(dt, df):
+		return true
+	case df != nil && types.Identical(df, to):
+		return true
+	}
+	return false
+}
+
+// namedConversion handles T(x) for a T that is not a number: the value
+// keeps its representation and takes the other name. It moves x.
+func (c *Checker) namedConversion(callee *operand, e *ast.CallExpr) *operand {
+	t := callee.typ
+	// A literal argument is typed as what T is declared over.
+	hint := declaredOver(t)
+	x := c.valueExpr(e.Args[0].Value, hint, "conversion")
+	if x.mode == invalid {
+		return x
+	}
+	if x.isUntyped() {
+		x.typ = c.assignTo(x, hint, "conversion", x.pos)
+	}
+	if !convertible(t, x.typ) {
+		switch {
+		case isEnumType(t) && types.IsInteger(x.typ):
+			c.errorf(e.At, "cannot convert to %s; write %s.from_ordinal(n), which is None when n is not a variant's ordinal, or name the variant", t, t)
+		case hint != nil:
+			c.errorf(e.At, "cannot convert %s to %s: %s(x) takes a value of the type %s is declared over, %s", x.typ, t, t, t, hint)
+		default:
+			c.errorf(e.At, "cannot convert %s to %s; %s(x) converts a number, or a named type declared over %s", x.typ, t, t, t)
+		}
+		return c.invalidOp(e.At)
+	}
+	c.consume(x, "convert")
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: "rename"}
+	return &operand{mode: value, typ: t, pos: e.At}
+}
+
+// tupleType reads a parenthesised list of types written where an
+// expression is parsed, as in (int, string)(p); nil when an element is
+// not a type.
+func (c *Checker) tupleType(e ast.Expr) types.Type {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	tl, ok := e.(*ast.TupleLit)
+	if !ok || len(tl.Elems) < 2 {
+		return nil
+	}
+	for _, el := range tl.Elems {
+		if !c.namesType(el) {
+			return nil
+		}
+	}
+	return c.typeArg(tl)
+}
+
+// namesType reports whether an expression is a type, without checking
+// it: a type's name, a generic type with its arguments, or a tuple of
+// such.
+func (c *Checker) namesType(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.TypeExpr:
+		return true
+	case *ast.ParenExpr:
+		return c.namesType(x.X)
+	case *ast.TupleLit:
+		for _, el := range x.Elems {
+			if !c.namesType(el) {
+				return false
+			}
+		}
+		return len(x.Elems) > 0
+	case *ast.Ident:
+		_, ok := c.fn.scope.Lookup(x.Name).(*types.TypeName)
+		return ok
+	case *ast.IndexExpr:
+		return c.namesType(x.X)
+	case *ast.SelectorExpr:
+		id, ok := x.X.(*ast.Ident)
+		if !ok {
+			return false
+		}
+		pn, ok := c.fn.scope.Lookup(id.Name).(*types.PkgName)
+		if !ok || pn.Pkg == nil || pn.Pkg.Scope == nil {
+			return false
+		}
+		_, ok = pn.Pkg.Scope.LookupLocal(x.Sel).(*types.TypeName)
+		return ok
+	}
+	return false
+}
+
+// literalTakes reports whether op, one operand of a binary expression,
+// is a literal that takes the other operand's type t.
+func (c *Checker) literalTakes(op *operand, t types.Type) bool {
+	return literalAdapts(op, t)
+}
