@@ -48,6 +48,9 @@ are spelled. Last updated: 2026-11-19.
   field or a parameter may be called `link` or `default`. The reserved
   ones stay reserved because they open an expression, a type or a
   statement, where a name can stand too: `own x`, `ref mut T`, `case`.
+  `select` is one of them: it opens a statement where a call
+  `select(...)` could stand, so a function is not named `select`
+  (`subtle` has `choose`).
   `close`, `print`, `panic` and the like are ordinary functions, not
   keywords.
 
@@ -226,6 +229,10 @@ fn (s: Shape) area() -> f64 {
 let p = Point{ x: 1.0, y: 2.0 }
 let c = Shape.Circle(r: 2.0)
 ```
+
+A field and a method may share a name: `p.x` reads the field and
+`p.x()` calls the method. A call looks for the method first, then for a
+field that holds a function.
 
 A destructor is a method with a reserved name:
 
@@ -681,7 +688,10 @@ let label = match s {
 ## 19. Interpolation
 
 `f"..."` strings interpolate `{expr}` with any expression. `{{` and `}}`
-are literal braces. A format spec follows a colon: `[0|-][width][.prec]
+are literal braces. A string or a rune inside the braces is written as
+anywhere else, with plain quotes and its own escapes, and what it holds
+is text: `f"{quote("a\"b")} {count(s, '}')} {tag("k:v")}"`. The quotes
+are not escaped: `{f(\"a\")}` is an error that says so. A format spec follows a colon: `[0|-][width][.prec]
 [type]`, where `0` pads numbers with zeros after the sign, `-` aligns
 left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
 `f`, `e`, or `g` for floats; `.prec` is digits for floats and a maximum

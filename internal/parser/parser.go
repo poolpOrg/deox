@@ -1551,11 +1551,8 @@ func (p *Parser) parseFString(pos token.Pos, body string) ast.Expr {
 					depth++
 				case '}':
 					depth--
-				case '"':
-					j++
-					for j < len(body) && body[j] != '"' {
-						j++
-					}
+				case '"', '\'':
+					j = skipQuoted(body, j)
 				}
 				j++
 			}
@@ -1601,6 +1598,24 @@ func (p *Parser) parseFString(pos token.Pos, body string) ast.Expr {
 	return fs
 }
 
+// skipQuoted returns the index of the quote that closes the string or
+// rune literal opening at s[i], or len(s) when none does. A backslash
+// escapes what follows it, except in a raw string.
+func skipQuoted(s string, i int) int {
+	q := s[i]
+	raw := q == '"' && i > 0 && s[i-1] == 'r' && (i == 1 || !identByte(s[i-2]))
+	for i++; i < len(s) && s[i] != q; i++ {
+		if s[i] == '\\' && !raw {
+			i++
+		}
+	}
+	return i
+}
+
+func identByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+}
+
 func topLevelColon(s string) int {
 	depth := 0
 	for i := 0; i < len(s); i++ {
@@ -1609,11 +1624,8 @@ func topLevelColon(s string) int {
 			depth++
 		case ')', ']', '}':
 			depth--
-		case '"':
-			i++
-			for i < len(s) && s[i] != '"' {
-				i++
-			}
+		case '"', '\'':
+			i = skipQuoted(s, i)
 		case ':':
 			if depth == 0 {
 				return i

@@ -1172,6 +1172,10 @@ func (c *Checker) rangeExpr(e *ast.RangeExpr) *operand {
 // Selectors
 
 func (c *Checker) selector(e *ast.SelectorExpr) *operand {
+	// x.name(...) asks for a method first: a field and a method may
+	// share a name, and the call means the method (SPEC §3).
+	called := c.calleeSel == e
+	c.calleeSel = nil
 	x := c.expr(e.X, nil)
 	switch x.mode {
 	case invalid:
@@ -1276,6 +1280,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		}
 		fields = make([]*types.Field, fi+1)
 		fields[fi] = f
+	}
+	if called && !isTuplePos(e.Sel) && (c.lookupMethod(x.typ, e.Sel) != nil || c.builtinMethod(x.typ, e.Sel) != "") {
+		fields = nil
 	}
 	{
 		for fi, f := range fields {
@@ -1714,7 +1721,11 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 		// (int, string)(p): a tuple type written as a conversion.
 		return c.conversion(&operand{mode: typexpr, typ: t, pos: e.Fun.Pos()}, e, want)
 	}
+	if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
+		c.calleeSel = sel
+	}
 	callee := c.expr(e.Fun, nil)
+	c.calleeSel = nil
 	switch callee.mode {
 	case invalid:
 		for _, a := range e.Args {

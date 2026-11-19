@@ -115,3 +115,30 @@ func TestFileSelection(t *testing.T) {
 	_ = os.PathSeparator
 	_ = filepath.Base
 }
+
+// TestStdInternal checks that a package under the standard library's
+// internal directory is imported by the library's own packages and by
+// nothing else: a program, or a module's package, is refused.
+func TestStdInternal(t *testing.T) {
+	std, err := filepath.Abs(stdRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := filepath.Join(std, "internal", "probe", "probe.aj")
+	user := filepath.Join(std, "hex", "zz_uses_internal.aj")
+	overlay := map[string][]byte{
+		probe: []byte("pub fn one() -> int {\n    return 1\n}\n"),
+		user:  []byte("import \"internal/probe\"\n\npub fn probed() -> int {\n    return probe.one()\n}\n"),
+	}
+	root := t.TempDir()
+	main := filepath.Join(root, "main.aj")
+	overlay[main] = []byte("import \"hex\"\n\nfn main() {\n    print(f\"{hex.probed()}\")\n}\n")
+	if _, errs := CheckDir(Config{StdRoot: std, Overlay: overlay}, root); len(errs) != 0 {
+		t.Fatalf("a std package importing internal/probe: %v, want no errors", errs)
+	}
+	overlay[main] = []byte("import \"internal/probe\"\n\nfn main() {\n    print(f\"{probe.one()}\")\n}\n")
+	_, errs := CheckDir(Config{StdRoot: std, Overlay: overlay}, root)
+	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "packages under internal are importable only from the standard library's own packages") {
+		t.Fatalf("a program importing internal/probe: %v, want the internal rule", errs)
+	}
+}

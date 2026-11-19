@@ -402,12 +402,31 @@ func (l *Lexer) scanFString(pos token.Pos) token.Token {
 			}
 			depth--
 			l.advance(1)
-		case depth > 0 && c == '"':
-			// A nested string literal inside an interpolation.
+		case depth > 0 && (c == '"' || c == '\''):
+			// A string or a rune literal inside an interpolation, with
+			// its own escapes: a quote, a brace or a colon in it is
+			// text. A raw string has no escapes.
+			raw := c == '"' && l.off > start && l.src[l.off-1] == 'r' && (l.off-1 == start || !isIdentByte(l.src[l.off-2]))
 			l.advance(1)
-			for l.off < len(l.src) && l.src[l.off] != '"' && l.src[l.off] != '\n' {
-				if l.src[l.off] == '\\' {
+			for l.off < len(l.src) && l.src[l.off] != c && l.src[l.off] != '\n' {
+				if l.src[l.off] == '\\' && !raw {
 					l.advance(1)
+				}
+				l.advance(1)
+			}
+			l.advance(1)
+		case depth > 0 && c == '\\' && l.peekByte(1) == '"':
+			// f"{f(\"a\")}": the quotes of a string inside the braces
+			// are not escaped. Said once, and read as the quote so
+			// that the rest of the line is not an error too.
+			l.errorf(l.pos(), "inside the braces of an f-string a string is written with plain quotes, without backslashes: write {f(\"a\")}, not {f(\\\"a\\\")}")
+			l.src = append(l.src[:l.off:l.off], l.src[l.off+1:]...)
+			l.advance(1) // the opening quote
+			for l.off < len(l.src) && l.src[l.off] != '\n' && l.src[l.off] != '"' {
+				if l.src[l.off] == '\\' && l.peekByte(1) == '"' {
+					// The closing quote, escaped like the opening one.
+					l.src = append(l.src[:l.off:l.off], l.src[l.off+1:]...)
+					break
 				}
 				l.advance(1)
 			}
@@ -587,4 +606,9 @@ func All(src []byte) ([]token.Token, []*Error) {
 			return toks, l.errors
 		}
 	}
+}
+
+// isIdentByte reports whether c may be part of an identifier.
+func isIdentByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }

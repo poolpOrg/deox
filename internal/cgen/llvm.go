@@ -2068,7 +2068,8 @@ func (l *llGen) lit(x *ast.BasicLit, want types.Type) llVal {
 	case token.STRING, token.RAWSTRING:
 		s := unescape(x.Lit)
 		if x.Kind == token.RAWSTRING {
-			s = x.Lit[2 : len(x.Lit)-1]
+			// The lexer keeps what lies between the quotes, as it is.
+			s = x.Lit
 		}
 		return l.stringValue(s)
 	}

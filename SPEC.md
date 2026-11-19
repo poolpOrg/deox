@@ -1397,6 +1397,12 @@ visibility, and import.
   that comes of a hidden name says so, with both declarations: a local
   `at` called where the function `at` was meant, a function called
   where a conversion was.
+- **A field and a method may share a name.** The fields of a type and
+  its methods are two sets of names: `x.key` is the field and `x.key()`
+  the method, so an accessor can be named after what it reads, and a
+  field that another package cannot see does not hide a public method.
+  A call looks for a method first and then for a field that holds a
+  function; `(x.run)(a)` calls such a field when a method has its name.
 - **No cyclic imports.** The package graph is a DAG, which makes separate
   compilation and incremental builds straightforward.
 - **Initialisation order** follows the import graph: a package's
@@ -1952,6 +1958,9 @@ identifier or collides with another import.
 A package under a directory named **`internal`** can be imported only from
 packages rooted at that directory's parent. One path check at import
 resolution, and it is the whole answer to package-private-but-shared.
+The standard library has one too: `import "internal/x"` names
+`std/internal/x`, and only a package of the standard library may write
+it. A program's package is refused, whatever its own path looks like.
 
 ### 8.5 Platform and test files
 

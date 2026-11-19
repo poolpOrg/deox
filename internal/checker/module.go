@@ -509,25 +509,45 @@ func (c *Checker) resolveImport(path string) (dir string, reason string) {
 }
 
 // internalRoot returns the path prefix a package under an internal
-// directory may be imported from, or "" when the path has no internal
-// element (SPEC §8.4).
-func internalRoot(path string) string {
+// directory may be imported from, and whether the path has an internal
+// element at all (SPEC §8.4). The prefix is "" for a path that starts
+// with it, as the standard library's own internal/... does.
+func internalRoot(path string) (string, bool) {
 	parts := strings.Split(path, "/")
 	for i, p := range parts {
 		if p == "internal" {
-			return strings.Join(parts[:i], "/")
+			return strings.Join(parts[:i], "/"), true
 		}
 	}
-	return ""
+	return "", false
 }
 
-// allowedInternal reports whether importer may import an internal path.
-func allowedInternal(path, importer string) bool {
-	root := internalRoot(path)
-	if root == "" {
+// allowedInternal reports whether the package importer may import an
+// internal path. A path of the standard library, internal/x or
+// crypto/internal/x, is for the standard library's packages alone:
+// the importer must be one of them, and rooted at the parent of the
+// internal directory like any other importer.
+func (c *Checker) allowedInternal(path, importer string) bool {
+	root, internal := internalRoot(path)
+	if !internal {
 		return true
 	}
-	return importer == root || strings.HasPrefix(importer, root+"/")
+	if isStdPath(path) && !c.inStd(importer) {
+		return false
+	}
+	return root == "" || importer == root || strings.HasPrefix(importer, root+"/")
+}
+
+// inStd reports whether the package with the given path is one of the
+// standard library's: its directory lies under the library's root. A
+// program's own package may have a path that looks like one.
+func (c *Checker) inStd(path string) bool {
+	p := c.pkgs[path]
+	if p == nil || c.cfg.StdRoot == "" {
+		return false
+	}
+	rel, err := filepath.Rel(c.cfg.StdRoot, p.Dir)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // fileSelected applies the file-name suffix rules of SPEC §8.5 for the

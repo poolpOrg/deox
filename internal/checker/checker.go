@@ -80,6 +80,9 @@ type Checker struct {
 	// spawning marks the expression under a spawn, which adds the
 	// shareability requirement on captures and moved arguments.
 	spawning bool
+	// calleeSel is the selector being checked as the callee of a call:
+	// there a method is looked for before a field of the same name.
+	calleeSel *ast.SelectorExpr
 	// storeIndex is the index expression that is the whole target of
 	// the plain assignment being checked: on a Map it inserts.
 	storeIndex *ast.IndexExpr
@@ -378,8 +381,16 @@ func (c *Checker) loadPackage(path string, pos token.Pos, importer string) (*pkg
 		}
 		return p, nil
 	}
-	if !allowedInternal(path, importer) {
-		c.errorf(pos, "cannot import %q from %q: packages under internal are importable only from %q and below (SPEC §8.4)", path, importer, internalRoot(path))
+	if !c.allowedInternal(path, importer) {
+		root, _ := internalRoot(path)
+		from := fmt.Sprintf("%q and below", root)
+		if isStdPath(path) {
+			from = "the standard library's own packages"
+			if root != "" {
+				from = fmt.Sprintf("the standard library's %q and below", root)
+			}
+		}
+		c.errorf(pos, "cannot import %q from %q: packages under internal are importable only from %s (SPEC §8.4)", path, importer, from)
 		return nil, fmt.Errorf("internal")
 	}
 	dir, reason := c.resolveImport(path)
