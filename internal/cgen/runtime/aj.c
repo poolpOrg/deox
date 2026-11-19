@@ -4,22 +4,7 @@
 #include <stdatomic.h>
 #include <math.h>
 #include <time.h>
-#include <sys/mman.h>
-#include <sys/time.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <arpa/inet.h>
-#include <netdb.h>
-/* The poller below is epoll on Linux and kqueue everywhere else; a
- * system with neither is told so here, not by a missing header. */
-#if defined(__linux__)
-#include <sys/epoll.h>
-#elif defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
-#include <sys/event.h>
-#else
-#error "aljunalang runtime: no readiness poller for this system (epoll on Linux, kqueue on macOS and the BSDs)"
-#endif
+#include "aj_os.h"
 
 /* ------------------------------------------------------------------ */
 /* Valgrind                                                            */
@@ -228,9 +213,7 @@ void aj_init(int argc, char **argv) {
 	aj_argc = argc;
 	aj_argv = argv;
 	aj_hash_seed();
-	/* A write to a closed pipe or socket reports EPIPE instead of
-	 * ending the process. */
-	signal(SIGPIPE, SIG_IGN);
+	aj_os_init();
 	const char *seed = getenv("ALJUNA_SEED");
 	if (seed != NULL) {
 		uint32_t v = (uint32_t)strtoul(seed, NULL, 10);
@@ -593,120 +576,18 @@ void aj_sort(void *items, aj_size n, aj_size elem_size,
 /* ------------------------------------------------------------------ */
 /* Context switching                                                   */
 
-#if defined(__APPLE__)
-#define AJ_SYM(x) "_" #x
-#else
-#define AJ_SYM(x) #x
-#endif
-
-typedef struct aj_ctx {
-#if defined(__aarch64__)
-	uint64_t x19_x28[10]; /* 0   */
-	uint64_t x29;         /* 80  */
-	uint64_t x30;         /* 88  */
-	uint64_t sp;          /* 96  */
-	uint64_t d8_d15[8];   /* 104 */
-#elif defined(__x86_64__)
-	uint64_t rbx, rbp, r12, r13, r14, r15; /* 0..40 */
-	uint64_t rsp;                          /* 48    */
-#else
-#error "aljunalang runtime: unsupported architecture"
-#endif
-} aj_ctx;
+/* The saved registers, aj_ctx, and the three routines below are the
+ * system's and the processor's (aj_os.h). */
 
 /* void aj_ctx_switch(aj_ctx *from, aj_ctx *to): saves the callee-saved
  * state into from, restores to, and continues there. */
 void aj_ctx_switch(aj_ctx *from, aj_ctx *to);
-
-#if defined(__aarch64__)
-__asm__(
-	".text\n"
-	".globl " AJ_SYM(aj_ctx_switch) "\n"
-	".p2align 2\n"
-	AJ_SYM(aj_ctx_switch) ":\n"
-	"	stp x19, x20, [x0, #0]\n"
-	"	stp x21, x22, [x0, #16]\n"
-	"	stp x23, x24, [x0, #32]\n"
-	"	stp x25, x26, [x0, #48]\n"
-	"	stp x27, x28, [x0, #64]\n"
-	"	stp x29, x30, [x0, #80]\n"
-	"	mov x9, sp\n"
-	"	str x9, [x0, #96]\n"
-	"	stp d8, d9, [x0, #104]\n"
-	"	stp d10, d11, [x0, #120]\n"
-	"	stp d12, d13, [x0, #136]\n"
-	"	stp d14, d15, [x0, #152]\n"
-	"	ldp x19, x20, [x1, #0]\n"
-	"	ldp x21, x22, [x1, #16]\n"
-	"	ldp x23, x24, [x1, #32]\n"
-	"	ldp x25, x26, [x1, #48]\n"
-	"	ldp x27, x28, [x1, #64]\n"
-	"	ldp x29, x30, [x1, #80]\n"
-	"	ldr x9, [x1, #96]\n"
-	"	mov sp, x9\n"
-	"	ldp d8, d9, [x1, #104]\n"
-	"	ldp d10, d11, [x1, #120]\n"
-	"	ldp d12, d13, [x1, #136]\n"
-	"	ldp d14, d15, [x1, #152]\n"
-	"	ret\n");
-#elif defined(__x86_64__)
-__asm__(
-	".text\n"
-	".globl " AJ_SYM(aj_ctx_switch) "\n"
-	".p2align 4\n"
-	AJ_SYM(aj_ctx_switch) ":\n"
-	"	movq %rbx, 0(%rdi)\n"
-	"	movq %rbp, 8(%rdi)\n"
-	"	movq %r12, 16(%rdi)\n"
-	"	movq %r13, 24(%rdi)\n"
-	"	movq %r14, 32(%rdi)\n"
-	"	movq %r15, 40(%rdi)\n"
-	"	movq %rsp, 48(%rdi)\n"
-	"	movq 0(%rsi), %rbx\n"
-	"	movq 8(%rsi), %rbp\n"
-	"	movq 16(%rsi), %r12\n"
-	"	movq 24(%rsi), %r13\n"
-	"	movq 32(%rsi), %r14\n"
-	"	movq 40(%rsi), %r15\n"
-	"	movq 48(%rsi), %rsp\n"
-	"	ret\n");
-#endif
 
 /* void aj_call_on_stack(void *sp, void (*fn)(void *), void *arg): calls
  * fn(arg) with the stack pointer at sp (16-byte aligned) and returns on
  * the original stack. The frame pointer, callee-saved, carries the
  * original stack pointer across the call. */
 void aj_call_on_stack(void *sp, void (*fn)(void *), void *arg);
-
-#if defined(__aarch64__)
-__asm__(
-	".text\n"
-	".globl " AJ_SYM(aj_call_on_stack) "\n"
-	".p2align 2\n"
-	AJ_SYM(aj_call_on_stack) ":\n"
-	"	stp x29, x30, [sp, #-16]!\n"
-	"	mov x29, sp\n"
-	"	mov sp, x0\n"
-	"	mov x0, x2\n"
-	"	blr x1\n"
-	"	mov sp, x29\n"
-	"	ldp x29, x30, [sp], #16\n"
-	"	ret\n");
-#elif defined(__x86_64__)
-__asm__(
-	".text\n"
-	".globl " AJ_SYM(aj_call_on_stack) "\n"
-	".p2align 4\n"
-	AJ_SYM(aj_call_on_stack) ":\n"
-	"	pushq %rbp\n"
-	"	movq %rsp, %rbp\n"
-	"	movq %rdi, %rsp\n"
-	"	movq %rdx, %rdi\n"
-	"	callq *%rsi\n"
-	"	movq %rbp, %rsp\n"
-	"	popq %rbp\n"
-	"	ret\n");
-#endif
 
 /* int aj_stack_strip(void): what a prologue check calls when the stack
  * pointer is in the lowest AJ_STACK_MARGIN bytes of a default-sized
@@ -718,58 +599,6 @@ __asm__(
  * top of what the C convention keeps. The x86-64 version may be entered
  * with the stack pointer at any alignment, so it aligns it itself. */
 int aj_stack_strip_c(uintptr_t sp);
-
-#if defined(__aarch64__)
-__asm__(
-	".text\n"
-	".globl " AJ_SYM(aj_stack_strip) "\n"
-	".p2align 2\n"
-	AJ_SYM(aj_stack_strip) ":\n"
-	"	stp x29, x30, [sp, #-80]!\n"
-	"	mov x29, sp\n"
-	"	stp x9, x10, [sp, #16]\n"
-	"	stp x11, x12, [sp, #32]\n"
-	"	stp x13, x14, [sp, #48]\n"
-	"	str x15, [sp, #64]\n"
-	"	add x0, sp, #80\n"
-	"	bl " AJ_SYM(aj_stack_strip_c) "\n"
-	"	ldp x9, x10, [sp, #16]\n"
-	"	ldp x11, x12, [sp, #32]\n"
-	"	ldp x13, x14, [sp, #48]\n"
-	"	ldr x15, [sp, #64]\n"
-	"	ldp x29, x30, [sp], #80\n"
-	"	ret\n");
-#elif defined(__x86_64__)
-__asm__(
-	".text\n"
-	".globl " AJ_SYM(aj_stack_strip) "\n"
-	".p2align 4\n"
-	AJ_SYM(aj_stack_strip) ":\n"
-	"	pushq %rbp\n"
-	"	movq %rsp, %rbp\n"
-	"	pushq %rcx\n"
-	"	pushq %rdx\n"
-	"	pushq %rsi\n"
-	"	pushq %rdi\n"
-	"	pushq %r8\n"
-	"	pushq %r9\n"
-	"	pushq %r10\n"
-	"	pushq %r11\n"
-	"	andq $-16, %rsp\n"
-	"	leaq 16(%rbp), %rdi\n"
-	"	callq " AJ_SYM(aj_stack_strip_c) "\n"
-	"	leaq -64(%rbp), %rsp\n"
-	"	popq %r11\n"
-	"	popq %r10\n"
-	"	popq %r9\n"
-	"	popq %r8\n"
-	"	popq %rdi\n"
-	"	popq %rsi\n"
-	"	popq %rdx\n"
-	"	popq %rcx\n"
-	"	popq %rbp\n"
-	"	ret\n");
-#endif
 
 /* ------------------------------------------------------------------ */
 /* Tasks                                                               */
@@ -1136,23 +965,6 @@ static aj_task *aj_next_task(aj_worker *w) {
 /* Free stacks kept warm (pages resident) before the rest are returned. */
 #define AJ_STACK_POOL_KEEP 256
 
-static void aj_stack_release(void *stack, aj_size size) {
-#if defined(MADV_FREE)
-	madvise(stack, size, MADV_FREE);
-#elif defined(MADV_DONTNEED)
-	madvise(stack, size, MADV_DONTNEED);
-#endif
-}
-
-static int aj_stack_flags(void) {
-	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#ifdef MAP_STACK
-	/* OpenBSD refuses a stack pointer outside a MAP_STACK mapping. */
-	flags |= MAP_STACK;
-#endif
-	return flags;
-}
-
 /* A stack size as the allocator hands them out: a power of two, never
  * less than floor. */
 static aj_size aj_stack_round(aj_size bytes, aj_size floor) {
@@ -1179,19 +991,15 @@ static void *aj_big_stack_alloc(aj_size size) {
 	pthread_mutex_unlock(&aj_sched.mu);
 	aj_size align = aj_sched.stack_size;
 	if (size > SIZE_MAX - align) aj_panic_cstr("cannot allocate a task stack");
-	char *m = mmap(NULL, size + align, PROT_READ | PROT_WRITE, aj_stack_flags(), -1, 0);
-	if (m == MAP_FAILED) aj_panic_cstr("cannot allocate a task stack");
-	char *s = (char *)(((uintptr_t)m + align - 1) & ~(uintptr_t)(align - 1));
-	/* Keep exactly the stack, so that unmapping it later is exact too. */
-	if (s > m) munmap(m, (aj_size)(s - m));
-	if (s + size < m + size + align) munmap(s + size, (aj_size)((m + size + align) - (s + size)));
+	char *s = aj_os_stack_map(size, align);
+	if (s == NULL) aj_panic_cstr("cannot allocate a task stack");
 	aj_vg_big_register(s, size);
 	return s;
 }
 
 static void aj_big_stack_free(void *stack, aj_size size) {
 	/* Released before it is listed: once listed it may be taken. */
-	aj_stack_release(stack, size);
+	aj_os_stack_release(stack, size);
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.nbig < AJ_BIG_POOL) {
 		aj_sched.big[aj_sched.nbig].stack = stack;
@@ -1202,7 +1010,7 @@ static void aj_big_stack_free(void *stack, aj_size size) {
 	}
 	pthread_mutex_unlock(&aj_sched.mu);
 	aj_vg_big_deregister(stack);
-	munmap(stack, size);
+	aj_os_stack_unmap(stack, size);
 }
 
 static void *aj_stack_alloc(aj_size size) {
@@ -1211,13 +1019,12 @@ static void *aj_stack_alloc(aj_size size) {
 	if (w != NULL && w->nstacks > 0) return w->stacks[--w->nstacks];
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.nfree == 0) {
-		/* One stack of slack so the first can be aligned to the size. */
-		char *m = mmap(NULL, size * (AJ_STACK_SLAB + 1), PROT_READ | PROT_WRITE, aj_stack_flags(), -1, 0);
-		if (m == MAP_FAILED) {
+		/* A slab is aligned to the stack size, so every stack in it is. */
+		char *m = size > SIZE_MAX / (AJ_STACK_SLAB + 1) ? NULL : aj_os_stack_map(size * AJ_STACK_SLAB, size);
+		if (m == NULL) {
 			pthread_mutex_unlock(&aj_sched.mu);
 			aj_panic_cstr("cannot allocate a task stack");
 		}
-		m = (char *)(((uintptr_t)m + size - 1) & ~(uintptr_t)(size - 1));
 		aj_prof_slab(m);
 		if (aj_sched.cfree < AJ_STACK_SLAB) {
 			aj_sched.cfree = AJ_STACK_SLAB;
@@ -1256,7 +1063,7 @@ static void aj_stack_free(void *stack, aj_size size) {
 	/* The pool holds more than a burst of tasks will need again: give
 	 * this stack's pages back to the OS while keeping the mapping, so
 	 * the peak of a spawn storm does not stay resident. */
-	if (crowded) aj_stack_release(stack, size);
+	if (crowded) aj_os_stack_release(stack, size);
 }
 
 /* The first thing a new task runs. The worker it is on may change every
@@ -1307,15 +1114,7 @@ static aj_task *aj_task_new(void (*fn)(void *), void *arg, aj_size stack_size) {
 	t->stack = aj_stack_alloc(t->stack_size);
 	/* Below the owner word (AJ_STACK_OWNER). */
 	uintptr_t top = ((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15;
-#if defined(__aarch64__)
-	t->ctx.sp = top;
-	t->ctx.x30 = (uint64_t)(uintptr_t)aj_task_entry;
-#elif defined(__x86_64__)
-	uint64_t *sp = (uint64_t *)(top - 16);
-	sp[0] = (uint64_t)(uintptr_t)aj_task_entry; /* popped by ret */
-	sp[1] = 0;                                   /* fake return address */
-	t->ctx.rsp = (uint64_t)(uintptr_t)sp;
-#endif
+	aj_ctx_init(&t->ctx, t->stack, t->stack_size, top, aj_task_entry);
 	*AJ_STACK_OWNER(t->stack, t->stack_size) = t;
 	return t;
 }
@@ -1359,12 +1158,6 @@ void aj_with_stack(aj_size bytes, void (*fn)(void *), void *arg) {
 	t->swapping = false;
 	aj_stack_free(stack, size);
 }
-
-#if defined(__aarch64__)
-#define AJ_CTX_SP(c) ((uintptr_t)(c)->sp)
-#else
-#define AJ_CTX_SP(c) ((uintptr_t)(c)->rsp)
-#endif
 
 /* Room left below a stack pointer before switching: the frames of the
  * switching functions themselves plus the ABI's red zone. */
@@ -1637,7 +1430,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 		long long v = atoll(env);
 		if (v > 0) main_stack = aj_stack_round((aj_size)v, aj_sched.stack_size);
 	}
-	int n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+	int n = aj_os_ncpu();
 	env = getenv("ALJUNA_WORKERS");
 	if (env != NULL) {
 		int v = atoi(env);
@@ -1680,7 +1473,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 	/* The end of the process was begun elsewhere and its beginner will
 	 * call exit; this thread has nothing left to do, and returning to
 	 * main would be a second exit. */
-	for (;;) pause();
+	for (;;) aj_os_pause();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1706,7 +1499,9 @@ void aj_run(void (*fn)(void *), void *arg) {
  * own in the C++ runtime. So for every other x86-64 target the driver
  * builds release code with frame pointers too and says so with
  * AJ_FRAME_POINTERS (needsFramePointers in cmd/aljuna). */
-#if defined(AJ_FRAME_POINTERS) || defined(__aarch64__) || defined(__APPLE__)
+#if defined(AJ_OS_BACKTRACE)
+/* The system has a walker of its own (aj_os.h). */
+#elif defined(AJ_FRAME_POINTERS) || defined(__aarch64__) || defined(__APPLE__)
 #define AJ_BT_FP 1
 #elif defined(__linux__) && defined(__GLIBC__)
 #include <unwind.h>
@@ -1741,7 +1536,9 @@ static _Unwind_Reason_Code aj_bt_step(struct _Unwind_Context *ctx, void *arg) {
  * the runtime before the first task) there is no trace. */
 static __attribute__((noinline)) int aj_bt_capture(void **pcs, int max) {
 	int n = 0;
-#if defined(AJ_BT_FP)
+#if defined(AJ_OS_BACKTRACE)
+	n = aj_os_backtrace(pcs, max);
+#elif defined(AJ_BT_FP)
 	aj_worker *w = aj_worker_now();
 	aj_task *t = w == NULL ? NULL : w->current;
 	if (t == NULL) return 0;
@@ -2274,7 +2071,7 @@ static void aj_bt_lines(const aj_bt_image *im, aj_bt_frame *fr, int n, bool sort
 		}
 	}
 }
-#else
+#elif !defined(AJ_OS_DLADDR)
 #include <dlfcn.h>
 #endif
 
@@ -2768,7 +2565,6 @@ typedef struct aj_fdrec {
 	uint32_t gen;
 } aj_fdrec;
 
-static int aj_poll_fd = -1;
 static pthread_mutex_t aj_poll_mu = PTHREAD_MUTEX_INITIALIZER;
 static aj_fdrec *aj_fds;
 static int aj_nfds;
@@ -2835,20 +2631,8 @@ static void aj_poll_wake(aj_fdrec *r, int dirs, int err) {
  * alone where each direction has a registration of its own. Under
  * aj_poll_mu; 0 or errno. */
 static int aj_poll_arm(int fd, aj_fdrec *r, int dir) {
-#if defined(__linux__)
-	AJ_UNUSED(dir);
-	struct epoll_event ev;
-	ev.events = EPOLLONESHOT | (r->q[0] != NULL ? EPOLLIN : 0) | (r->q[1] != NULL ? EPOLLOUT : 0);
-	ev.data.u64 = AJ_POLL_MARK(fd, r);
-	if (epoll_ctl(aj_poll_fd, EPOLL_CTL_MOD, fd, &ev) != 0) {
-		if (errno != ENOENT || epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) != 0) return errno;
-	}
-#else
-	struct kevent ev;
-	EV_SET(&ev, (uintptr_t)fd, dir == 1 ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, (void *)(uintptr_t)AJ_POLL_MARK(fd, r));
-	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) return errno;
-#endif
-	return 0;
+	int want = (r->q[0] != NULL ? AJ_WAIT_READ : 0) | (r->q[1] != NULL ? AJ_WAIT_WRITE : 0);
+	return aj_os_poll_arm(fd, want, dir, AJ_POLL_MARK(fd, r));
 }
 
 /* An event carrying mark, for the directions dirs: the waits of its
@@ -2863,14 +2647,13 @@ static void aj_poll_event(uint64_t mark, int dirs, int err) {
 	aj_fdrec *r = aj_fd_rec(fd, false);
 	if (r == NULL || r->gen != (uint32_t)(mark >> 32)) return;
 	aj_poll_wake(r, dirs, err);
-#if defined(__linux__)
-	/* The event disarmed the registration: the other direction's tasks
-	 * still wait. If the kernel will not have it they are told so. */
-	if (r->q[0] != NULL || r->q[1] != NULL) {
+	/* Where an event disarms the whole registration, the other
+	 * direction's tasks still wait. If the kernel will not have it they
+	 * are told so. */
+	if (AJ_OS_POLL_REARM && (r->q[0] != NULL || r->q[1] != NULL)) {
 		int e = aj_poll_arm(fd, r, 0);
 		if (e != 0) aj_poll_wake(r, AJ_WAIT_READ | AJ_WAIT_WRITE, e);
 	}
-#endif
 }
 
 /* The poller thread: blocks for events and readies the waiting tasks. A
@@ -2881,80 +2664,29 @@ static void *aj_poller_main(void *p) {
 	aj_prof_thread_start(AJ_THR_POLLER, NULL);
 	for (;;) {
 		if (aj_stopping()) break;
-#if defined(__linux__)
-		struct epoll_event evs[64];
-		int n = epoll_wait(aj_poll_fd, evs, 64, -1);
-		if (n < 0) {
-			if (errno == EINTR) continue;
-			aj_panic_cstr("epoll_wait failed");
-		}
+		aj_os_pollev evs[64];
+		int n = aj_os_poll_wait(evs, 64);
+		if (n < 0) continue; /* interrupted */
 		pthread_mutex_lock(&aj_poll_mu);
-		for (int i = 0; i < n; i++) {
-			uint32_t e = evs[i].events;
-			/* An error or a hang-up ends both directions: neither will
-			 * ever see its own event, and the system call each task
-			 * tries next says what happened. */
-			int dirs = ((e & (EPOLLIN | EPOLLERR | EPOLLHUP)) ? AJ_WAIT_READ : 0) | ((e & (EPOLLOUT | EPOLLERR | EPOLLHUP)) ? AJ_WAIT_WRITE : 0);
-			aj_poll_event(evs[i].data.u64, dirs, (e & EPOLLERR) ? EIO : 0);
-		}
+		for (int i = 0; i < n; i++) aj_poll_event(evs[i].mark, evs[i].dirs, evs[i].err);
 		pthread_mutex_unlock(&aj_poll_mu);
-#else
-		struct kevent evs[64];
-		int n = kevent(aj_poll_fd, NULL, 0, evs, 64, NULL);
-		if (n < 0) {
-			if (errno == EINTR) continue;
-			aj_panic_cstr("kevent failed");
-		}
-		pthread_mutex_lock(&aj_poll_mu);
-		for (int i = 0; i < n; i++) {
-			int dirs = evs[i].filter == EVFILT_WRITE ? AJ_WAIT_WRITE : AJ_WAIT_READ;
-			aj_poll_event((uint64_t)(uintptr_t)evs[i].udata, dirs, (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0);
-		}
-		pthread_mutex_unlock(&aj_poll_mu);
-#endif
 	}
 	aj_thread_done(aj_sched.nworkers);
 	return NULL;
 }
 
 static void aj_poll_init(void) {
-#if defined(__linux__)
-	aj_poll_fd = epoll_create1(EPOLL_CLOEXEC);
-#else
-	aj_poll_fd = kqueue();
-#endif
-	if (aj_poll_fd < 0) aj_panic_cstr("cannot create the poller");
+	if (!aj_os_poll_open()) aj_panic_cstr("cannot create the poller");
 	aj_rt_thread *t = &aj_stop.threads[aj_sched.nworkers];
 	if (pthread_create(&t->th, NULL, aj_poller_main, NULL) != 0) aj_panic_cstr("cannot start the poller");
 	t->started = true;
 }
 
-/* Has the poller wake, for good, whenever fd can be read: fd is one of
- * the runtime's own pipes and mark what its events carry. */
-static bool aj_poll_watch(int fd, uint64_t mark) {
-#if defined(__linux__)
-	struct epoll_event ev;
-	ev.events = EPOLLIN;
-	ev.data.u64 = mark;
-	return epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) == 0;
-#else
-	struct kevent ev;
-	EV_SET(&ev, (uintptr_t)fd, EVFILT_READ, EV_ADD, 0, 0, (void *)(uintptr_t)mark);
-	return kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) == 0;
-#endif
-}
-
-/* Wakes the poller for the end of the process: a pipe with a byte in
- * it, made now so that a running program holds no descriptors for
- * this, and registered with a mark the poller passes over. If there is
- * no descriptor to be had the poller stays where it is and is not
- * waited for. */
+/* Wakes the poller for the end of the process, with a mark it passes
+ * over. If the system has nothing to wake it with the poller stays
+ * where it is and is not waited for. */
 static void aj_poll_stop(void) {
-	int p[2];
-	if (pipe(p) != 0) return;
-	if (!aj_poll_watch(p[0], AJ_POLL_STOP)) return;
-	ssize_t r = write(p[1], "", 1);
-	(void)r;
+	aj_os_poll_stop(AJ_POLL_STOP);
 }
 
 /* aj_poll_register puts w among the waits of fd and arms the kernel
@@ -2988,19 +2720,9 @@ static void aj_poll_unregister(int fd, int events, aj_pollwait *w) {
 		break;
 	}
 	w->queued = false;
-#if defined(__linux__)
-	/* What is left is for the tasks that still wait; an event for a
-	 * direction nobody waits in any more would only be dropped, so the
-	 * kernel is told only when nobody is left at all. */
-	if (r->q[0] == NULL && r->q[1] == NULL) epoll_ctl(aj_poll_fd, EPOLL_CTL_DEL, fd, NULL);
-	else if (r->q[d] == NULL) aj_poll_arm(fd, r, 0);
-#else
-	if (r->q[d] == NULL) {
-		struct kevent ev;
-		EV_SET(&ev, (uintptr_t)fd, d == 1 ? EVFILT_WRITE : EVFILT_READ, EV_DELETE, 0, 0, NULL);
-		kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL);
-	}
-#endif
+	if (r->q[d] != NULL) return;
+	int want = (r->q[0] != NULL ? AJ_WAIT_READ : 0) | (r->q[1] != NULL ? AJ_WAIT_WRITE : 0);
+	aj_os_poll_disarm(fd, want, d, AJ_POLL_MARK(fd, r));
 }
 
 /* Closes fd. The tasks waiting on it are woken first, with EBADF: the
@@ -4645,6 +4367,8 @@ static void aj_random_fill(unsigned char *buf, size_t n) {
 #elif defined(__APPLE__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
 	/* Cannot fail, and is seeded from the kernel on every one of them. */
 	arc4random_buf(buf, n);
+#elif defined(AJ_OS_RANDOM)
+	aj_os_random(buf, n);
 #else
 #error "aljunalang runtime: no cryptographic random source for this system (getrandom on Linux, arc4random_buf on macOS and the BSDs)"
 #endif
@@ -4962,109 +4686,8 @@ void aj_wg_free(aj_wg *w) {
 /* ------------------------------------------------------------------ */
 /* Processes and signals                                               */
 
-extern char **environ;
-
-/* Starts cmd, found on PATH, with pipes on its three standard streams;
- * the parent's ends are non-blocking so reads and writes park. */
-/* The child's environment: the given KEY=VALUE entries, then the
- * parent's entries whose keys they do not override. */
-static char **aj_child_env(aj_list_raw *env) {
-	aj_string *items = env->items;
-	aj_size n = 0;
-	while (environ[n] != NULL) n++;
-	char **out = calloc(env->len + n + 1, sizeof(char *));
-	aj_size k = 0;
-	for (aj_size i = 0; i < env->len; i++) out[k++] = aj_cstr(items[i]);
-	for (aj_size j = 0; j < n; j++) {
-		const char *eq = strchr(environ[j], '=');
-		aj_size klen = eq ? (aj_size)(eq - environ[j]) : strlen(environ[j]);
-		bool overridden = false;
-		for (aj_size i = 0; i < env->len && !overridden; i++)
-			overridden = items[i].len > klen && aj_str_data(items[i])[klen] == '=' && memcmp(aj_str_data(items[i]), environ[j], klen) == 0;
-		if (!overridden) out[k++] = strdup(environ[j]);
-	}
-	return out;
-}
-
-int aj_rt_spawn(aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *env, int *pid, int *in_fd, int *out_fd, int *err_fd) {
-	aj_string *items = args->items;
-	char **argv = calloc(args->len + 2, sizeof(char *));
-	argv[0] = aj_cstr(cmd);
-	for (aj_size i = 0; i < args->len; i++) argv[i + 1] = aj_cstr(items[i]);
-	char **envp = env->len > 0 ? aj_child_env(env) : environ;
-	char *cdir = dir.len > 0 ? aj_cstr(dir) : NULL;
-	int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
-	int e = 0;
-	if (pipe(in) != 0 || pipe(out) != 0 || pipe(err) != 0) e = errno;
-	if (e == 0) {
-		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
-		for (int i = 0; i < 6; i++) aj_cloexec(fds[i]);
-	}
-	posix_spawn_file_actions_t fa;
-	posix_spawn_file_actions_init(&fa);
-	if (e == 0) {
-		posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-		posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-		posix_spawn_file_actions_adddup2(&fa, err[1], 2);
-		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
-		for (int i = 0; i < 6; i++) posix_spawn_file_actions_addclose(&fa, fds[i]);
-		if (cdir != NULL) posix_spawn_file_actions_addchdir_np(&fa, cdir);
-		pid_t p;
-		e = posix_spawnp(&p, argv[0], &fa, NULL, argv, envp);
-		if (e == 0) *pid = (int)p;
-	}
-	posix_spawn_file_actions_destroy(&fa);
-	for (aj_size i = 0; i < args->len + 1; i++) free(argv[i]);
-	free(argv);
-	free(cdir);
-	if (envp != environ) {
-		for (char **q = envp; *q != NULL; q++) free(*q);
-		free(envp);
-	}
-	if (in[0] >= 0) close(in[0]);
-	if (out[1] >= 0) close(out[1]);
-	if (err[1] >= 0) close(err[1]);
-	if (e != 0) {
-		if (in[1] >= 0) close(in[1]);
-		if (out[0] >= 0) close(out[0]);
-		if (err[0] >= 0) close(err[0]);
-		return e;
-	}
-	aj_set_nonblock(in[1]);
-	aj_set_nonblock(out[0]);
-	aj_set_nonblock(err[0]);
-	*in_fd = in[1];
-	*out_fd = out[0];
-	*err_fd = err[0];
-	return 0;
-}
-
-/* Reaps the child: its exit status, or 128 plus the signal that ended
- * it. The wait polls with a backoff that tops out at ten milliseconds,
- * so it never holds a worker thread. */
-int aj_rt_wait(int pid, aj_int *status) {
-	int64_t backoff = 100000;
-	for (;;) {
-		int st;
-		pid_t r = waitpid((pid_t)pid, &st, WNOHANG);
-		if (r == (pid_t)pid) {
-			if (WIFEXITED(st)) *status = WEXITSTATUS(st);
-			else if (WIFSIGNALED(st)) *status = 128 + WTERMSIG(st);
-			else *status = -1;
-			return 0;
-		}
-		if (r < 0) {
-			if (errno == EINTR) continue;
-			return errno;
-		}
-		aj_sleep_ns(backoff);
-		if (backoff < 10000000) backoff *= 2;
-	}
-}
-
-int aj_rt_kill(int pid, int signo) {
-	return kill((pid_t)pid, signo) == 0 ? 0 : errno;
-}
+/* aj_rt_spawn, aj_rt_wait, aj_rt_kill and aj_rt_signal_notify are the
+ * system's (aj_os.h). */
 
 /* ================================================================== */
 /* BEGIN pty and terminal (std/pty, std/term)                          */
@@ -5299,70 +4922,6 @@ int aj_rt_term_winch(void) {
 /* END pty and terminal                                                */
 /* ================================================================== */
 
-/* Signals: the handler writes the number to a pipe; a task of the
- * runtime reads it and offers the signal to every channel subscribed
- * to it, dropping it when the channel is full. */
-static int aj_sig_pipe[2] = {-1, -1};
-static pthread_mutex_t aj_sig_mu = PTHREAD_MUTEX_INITIALIZER;
-static struct { int signo; aj_chan *c; uint32_t tag; } aj_sig_subs[64];
-static int aj_sig_n;
-
-static void aj_sig_handler(int signo) {
-	unsigned char b = (unsigned char)signo;
-	int saved = errno;
-	ssize_t r = write(aj_sig_pipe[1], &b, 1);
-	(void)r;
-	errno = saved;
-}
-
-static void aj_sig_pump(void *ctx) {
-	(void)ctx;
-	for (;;) {
-		unsigned char buf[64];
-		ssize_t n = read(aj_sig_pipe[0], buf, sizeof buf);
-		if (n < 0) {
-			if (errno == EINTR) continue;
-			if (errno == EAGAIN || errno == EWOULDBLOCK) {
-				if (aj_wait_fd(aj_sig_pipe[0], AJ_WAIT_READ) != 0) return;
-				continue;
-			}
-			return;
-		}
-		for (ssize_t i = 0; i < n; i++) {
-			pthread_mutex_lock(&aj_sig_mu);
-			for (int j = 0; j < aj_sig_n; j++) {
-				if (aj_sig_subs[j].signo != buf[i]) continue;
-				uint32_t tag = aj_sig_subs[j].tag;
-				aj_chan_try_send(aj_sig_subs[j].c, &tag);
-			}
-			pthread_mutex_unlock(&aj_sig_mu);
-		}
-	}
-}
-
-void aj_rt_signal_notify(int signo, aj_chan *c, uint32_t tag) {
-	pthread_mutex_lock(&aj_sig_mu);
-	if (aj_sig_pipe[0] < 0) {
-		if (pipe(aj_sig_pipe) != 0) aj_panic_cstr("cannot create the signal pipe");
-		aj_set_nonblock(aj_sig_pipe[0]);
-		aj_set_nonblock(aj_sig_pipe[1]);
-		aj_spawn(aj_sig_pump, NULL);
-	}
-	if (aj_sig_n < 64) {
-		aj_sig_subs[aj_sig_n].signo = signo;
-		aj_sig_subs[aj_sig_n].c = aj_chan_copy(c);
-		aj_sig_subs[aj_sig_n].tag = tag;
-		aj_sig_n++;
-	}
-	struct sigaction sa;
-	memset(&sa, 0, sizeof sa);
-	sa.sa_handler = aj_sig_handler;
-	sa.sa_flags = SA_RESTART;
-	sigemptyset(&sa.sa_mask);
-	sigaction(signo, &sa, NULL);
-	pthread_mutex_unlock(&aj_sig_mu);
-}
-
 int aj_rt_create(aj_string path, int *fd_out) {
 	char *c = aj_cstr(path);
 	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
@@ -5496,6 +5055,9 @@ bool aj_rt_parse_int(aj_string s, aj_int *out) {
 	return true;
 }
 
+/* The system's half of the runtime: what aj_os.h declares. */
+#include "aj_os_posix.c"
+
 /* ------------------------------------------------------------------ */
 /* Coverage (SPEC §10): begin                                          */
 /*                                                                     */
@@ -5590,6 +5152,7 @@ void aj_cov_flush(void) {
 #undef realloc
 #undef free
 
+#if !defined(AJ_OS_NO_PROFILER)
 #if !defined(AJ_BT_ELF)
 #include <dlfcn.h>
 #endif
@@ -7222,7 +6785,7 @@ static void aj_prof_init(void) {
 	if (pipe(aj_dump.pipe) == 0) {
 		aj_set_nonblock(aj_dump.pipe[0]);
 		aj_set_nonblock(aj_dump.pipe[1]);
-		bool armed = aj_poll_watch(aj_dump.pipe[0], AJ_POLL_DUMP);
+		bool armed = aj_os_poll_watch(aj_dump.pipe[0], AJ_POLL_DUMP);
 		if (!armed) {
 			close(aj_dump.pipe[0]);
 			close(aj_dump.pipe[1]);
@@ -7254,6 +6817,7 @@ static void aj_prof_init(void) {
 		if (e != 0) fprintf(stderr, "aljuna: cannot take the CPU profile %s: %s\n", env, strerror(e));
 	}
 }
+#endif /* AJ_OS_NO_PROFILER */
 
 /* ---- debugger support (internal/debugger) -------------------------------
  * What the gdb and lldb scripts cannot read from debug information,

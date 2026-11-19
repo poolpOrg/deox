@@ -8,7 +8,6 @@
 package cgen
 
 import (
-	"embed"
 	"fmt"
 	"sort"
 	"strings"
@@ -18,16 +17,6 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/token"
 	"github.com/poolpOrg/aljunalang/internal/types"
 )
-
-//go:embed runtime/aj.h runtime/aj.c
-var runtimeFS embed.FS
-
-// Runtime returns the C runtime sources.
-func Runtime() (header, source string) {
-	h, _ := runtimeFS.ReadFile("runtime/aj.h")
-	c, _ := runtimeFS.ReadFile("runtime/aj.c")
-	return string(h), string(c)
-}
 
 // Error is a code generation failure: a construct the backend does not
 // handle yet.
