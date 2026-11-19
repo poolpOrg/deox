@@ -2442,7 +2442,10 @@ func (g *Gen) litObject(s string) int {
 		for i := 0; i < len(s); i++ {
 			c := s[i]
 			switch {
-			case c == '"' || c == '\\':
+			case c == '"' || c == '\\' || (c == '?' && i > 0 && s[i-1] == '?'):
+				// A second ? is escaped: "??/" would be a trigraph to
+				// a compiler that reads them, a warning to one that
+				// does not.
 				esc.WriteByte('\\')
 				esc.WriteByte(c)
 			case c >= 32 && c < 127:
@@ -4146,7 +4149,7 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 		fmt.Fprintf(&g.typeDefs, "struct %s {\n%s};\n", frameT, fs.frame.String())
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", unwind)
 		fmt.Fprintf(&g.funcs, "static void %s(void *p) {\n\tstruct %s *f = p;\n\t(void)f;\n%s}\n\n", unwind, frameT, handler)
-		fmt.Fprintf(&sb, "\tstruct %s f_ = {0};\n\taj_pad pad_ = { %s, &f_, NULL };\n\taj_pad_push(&pad_);\n", frameT, unwind)
+		fmt.Fprintf(&sb, "\tstruct %s f_ = {};\n\taj_pad pad_ = { %s, &f_, NULL };\n\taj_pad_push(&pad_);\n", frameT, unwind)
 		body = strings.ReplaceAll(body, "@POP@", "aj_pad_pop();")
 	} else {
 		body = dropPops(body)

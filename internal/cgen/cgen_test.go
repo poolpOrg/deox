@@ -158,6 +158,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "8592\n",
 		},
 		{
+			file:    "zeroarr.aj",
+			wantOut: "0 0 0 3 0\n/a/../??/a ??= ??( ??) ??< ??> ??! ??' ??- ???\nwhat??/ 7\n",
+		},
+		{
 			file:    "noinline.aj",
 			wantOut: "111 112 b 1\n",
 		},
@@ -1246,6 +1250,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.aj", must: true},
 		{file: "../checker/testdata/ok/noinline.aj", must: true},
 		{file: "../checker/testdata/ok/guards.aj", must: true},
+		{file: "../checker/testdata/ok/zeroarr.aj", must: true},
 		{file: "../checker/testdata/ok/neverend.aj", must: true},
 		{file: "../checker/testdata/ok/closinfer.aj", must: true},
 		{file: "../checker/testdata/ok/inouttemp.aj", must: true},

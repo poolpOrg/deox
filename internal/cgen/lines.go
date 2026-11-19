@@ -53,7 +53,8 @@ func cString(s string) string {
 	sb.WriteByte('"')
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
-		case c == '"' || c == '\\':
+		case c == '"' || c == '\\' || (c == '?' && i > 0 && s[i-1] == '?'):
+			// A second ? too, so that no trigraph is spelled.
 			sb.WriteByte('\\')
 			sb.WriteByte(c)
 		case c < 0x20 || c == 0x7f:
