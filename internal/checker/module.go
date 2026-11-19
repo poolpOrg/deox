@@ -33,6 +33,8 @@ type Module struct {
 	Git     map[string]*GitRequire // git requires of this manifest
 	Lock    map[string]*LockEntry  // the root's lockfile, by prefix
 	LockErr error                  // why the lockfile could not be read
+	Sig     Sig                    // the root's aljuna.sig
+	SigErr  error                  // why it could not be read
 	// Requesters records, per prefix, which module required it; for
 	// conflict messages.
 	Requesters map[string]string
@@ -45,14 +47,25 @@ type GitRequire struct {
 }
 
 // LockEntry is one line of aljuna.lock: a git require resolved to a
-// commit, and the hash of the tree that commit was fetched as.
+// commit.
 type LockEntry struct {
 	Prefix  string
 	URL     string
 	Version string
 	Commit  string
-	Hash    string // "h1:" and the hex SHA-256 of the tree, see TreeHash
 }
+
+// SigName is the file of hashes next to the manifest, as go.sum is
+// next to go.mod: for each git dependency at its pinned commit, the
+// hash of its tree and the hash of its manifest.
+const SigName = "aljuna.sig"
+
+// Sig maps "PREFIX COMMIT" and "PREFIX COMMIT/aljuna.mod" to an h1 hash.
+type Sig map[string]string
+
+// SigKey is the key of a module's tree hash in a Sig; the manifest's is
+// the same with "/aljuna.mod" appended.
+func SigKey(prefix, commit string) string { return prefix + " " + commit }
 
 // ManifestName is the file that marks a module root.
 const ManifestName = "aljuna.mod"
@@ -92,6 +105,7 @@ func LoadModule(dir string) (*Module, error) {
 		return m, err
 	}
 	m.Lock, m.LockErr = ReadLock(filepath.Join(m.Root, LockName))
+	m.Sig, m.SigErr = ReadSig(filepath.Join(m.Root, SigName))
 	err = m.Expand(func(prefix string, r *GitRequire, requester string) (string, error) {
 		return m.cachedDir(prefix, r, requester)
 	})
@@ -109,6 +123,12 @@ func (m *Module) cachedDir(prefix string, r *GitRequire, requester string) (stri
 	}
 	if e.URL != r.URL || e.Version != r.Version {
 		return "", fmt.Errorf("%s requires %s at %s %s, but %s pins %s %s: run aljuna get", requester, prefix, r.URL, r.Version, LockName, e.URL, e.Version)
+	}
+	if m.SigErr != nil {
+		return "", fmt.Errorf("%s requires %s from git, but %s: run aljuna get", requester, prefix, m.SigErr)
+	}
+	if m.Sig[SigKey(prefix, e.Commit)] == "" {
+		return "", fmt.Errorf("%s has no hash for %s at commit %s: run aljuna get", SigName, prefix, e.Commit)
 	}
 	dir := CacheDir(prefix, e.Commit)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
@@ -280,7 +300,7 @@ func ParseManifest(path string) (*Module, error) {
 	return m, nil
 }
 
-// TreeHash is the content hash recorded in the lockfile for a fetched
+// TreeHash is the content hash recorded in aljuna.sig for a fetched
 // module: SHA-256 over every file under dir in path order, each as its
 // slash-separated path, a NUL, its size in decimal, a NUL and its
 // bytes. A symbolic link is hashed as its target's text, not followed,
@@ -335,7 +355,70 @@ func TreeHash(dir string) (string, error) {
 	return "h1:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ReadLock reads a lockfile: one `PREFIX URL VERSION COMMIT HASH` per line.
+// FileHash is the h1 hash of one file's bytes, for a manifest's line in
+// aljuna.sig.
+func FileHash(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("hash %s: %w", path, err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(f, 1<<20)); err != nil {
+		return "", fmt.Errorf("hash %s: %w", path, err)
+	}
+	return "h1:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// ReadSig reads aljuna.sig: `PREFIX COMMIT h1:HASH` for a module's
+// tree and `PREFIX COMMIT/aljuna.mod h1:HASH` for its manifest. A
+// missing file is an empty Sig with the error kept for messages.
+func ReadSig(path string) (Sig, error) {
+	sig := Sig{}
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return sig, fmt.Errorf("there is no %s", SigName)
+		}
+		return sig, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	line := 0
+	for sc.Scan() {
+		line++
+		text := strings.TrimSpace(sc.Text())
+		if text == "" || strings.HasPrefix(text, "//") {
+			continue
+		}
+		fields := strings.Fields(text)
+		if len(fields) != 3 || !strings.HasPrefix(fields[2], "h1:") {
+			return sig, fmt.Errorf("%s:%d: a line is PREFIX COMMIT h1:HASH or PREFIX COMMIT/%s h1:HASH", path, line, ManifestName)
+		}
+		key := fields[0] + " " + fields[1]
+		if old, ok := sig[key]; ok && old != fields[2] {
+			return sig, fmt.Errorf("%s:%d: %s is given two different hashes", path, line, key)
+		}
+		sig[key] = fields[2]
+	}
+	return sig, sc.Err()
+}
+
+// WriteSig writes aljuna.sig, sorted.
+func WriteSig(path string, sig Sig) error {
+	keys := make([]string, 0, len(sig))
+	for k := range sig {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var sb strings.Builder
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "%s %s\n", k, sig[k])
+	}
+	return os.WriteFile(path, []byte(sb.String()), 0o644)
+}
+
+// ReadLock reads a lockfile: one `PREFIX URL VERSION COMMIT` per line.
 // A missing file is an empty lock with the error kept for messages.
 func ReadLock(path string) (map[string]*LockEntry, error) {
 	lock := map[string]*LockEntry{}
@@ -356,13 +439,10 @@ func ReadLock(path string) (map[string]*LockEntry, error) {
 			continue
 		}
 		fields := strings.Fields(text)
-		if len(fields) == 4 {
-			return lock, fmt.Errorf("%s:%d: this lock line has no content hash; it was written by an older aljuna get", path, line)
+		if len(fields) != 4 {
+			return lock, fmt.Errorf("%s:%d: a lock line is PREFIX URL VERSION COMMIT", path, line)
 		}
-		if len(fields) != 5 || !strings.HasPrefix(fields[4], "h1:") {
-			return lock, fmt.Errorf("%s:%d: a lock line is PREFIX URL VERSION COMMIT h1:HASH", path, line)
-		}
-		lock[fields[0]] = &LockEntry{Prefix: fields[0], URL: fields[1], Version: fields[2], Commit: fields[3], Hash: fields[4]}
+		lock[fields[0]] = &LockEntry{Prefix: fields[0], URL: fields[1], Version: fields[2], Commit: fields[3]}
 	}
 	return lock, nil
 }
@@ -371,9 +451,9 @@ func ReadLock(path string) (map[string]*LockEntry, error) {
 func WriteLock(path string, entries []*LockEntry) error {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Prefix < entries[j].Prefix })
 	var sb strings.Builder
-	sb.WriteString("// Written by aljuna get: every git dependency of the build, direct or not, pinned to a commit and to the hash of its tree.\n")
+	sb.WriteString("// Written by aljuna get: every git dependency of the build, direct or not, pinned to a commit.\n")
 	for _, e := range entries {
-		fmt.Fprintf(&sb, "%s %s %s %s %s\n", e.Prefix, e.URL, e.Version, e.Commit, e.Hash)
+		fmt.Fprintf(&sb, "%s %s %s %s\n", e.Prefix, e.URL, e.Version, e.Commit)
 	}
 	return os.WriteFile(path, []byte(sb.String()), 0o644)
 }

@@ -97,7 +97,7 @@ func TestGetAndBuild(t *testing.T) {
 		"example.com/lib " + libURL + " v1.0.0 " + libCommit,
 		"example.com/util " + utilURL + " v0.1.0 " + utilCommit,
 	} {
-		if !strings.Contains(string(lock), want+" h1:") {
+		if !strings.Contains(string(lock), want+"\n") {
 			t.Errorf("lockfile lacks %q:\n%s", want, lock)
 		}
 	}
@@ -143,7 +143,7 @@ func TestMissingLock(t *testing.T) {
 	}
 	// A lock that pins a different version than the manifest asks for.
 	root := filepath.Dir(filepath.Dir(pkg))
-	write(t, filepath.Join(root, checker.LockName), "example.com/lib file:///nowhere/lib.git v0.9.0 0123456789abcdef0123456789abcdef01234567 h1:0000000000000000000000000000000000000000000000000000000000000000\n")
+	write(t, filepath.Join(root, checker.LockName), "example.com/lib file:///nowhere/lib.git v0.9.0 0123456789abcdef0123456789abcdef01234567\n")
 	_, errs = checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg)
 	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "pins") {
 		t.Errorf("a stale lock was accepted: %v", errs)
@@ -179,51 +179,93 @@ func TestUnknownVersion(t *testing.T) {
 	}
 }
 
-// The lockfile pins the tree as well as the commit: a cache that no
-// longer holds what was fetched is refused, and so is a lockfile from
-// before there was a hash.
-func TestLockHash(t *testing.T) {
-	pkg, _, libCommit, _, _ := setup(t)
+// aljuna.sig records the hash of each fetched tree and of its
+// manifest: a cache that no longer holds what was fetched is refused by
+// get and reported by verify, and the compiler wants the file.
+func TestSig(t *testing.T) {
+	pkg, _, libCommit, _, utilCommit := setup(t)
 	root := filepath.Dir(filepath.Dir(pkg))
 	var out strings.Builder
 	if err := Get(pkg, &out); err != nil {
 		t.Fatalf("get: %v\n%s", err, out.String())
 	}
-	lockPath := filepath.Join(root, checker.LockName)
-	lock, err := checker.ReadLock(lockPath)
+	sigPath := filepath.Join(root, checker.SigName)
+	sig, err := checker.ReadSig(sigPath)
 	if err != nil {
 		t.Fatal(err)
-	}
-	e := lock["example.com/lib"]
-	if e == nil || len(e.Hash) != len("h1:")+64 {
-		t.Fatalf("no tree hash for example.com/lib: %+v", e)
 	}
 	dir := checker.CacheDir("example.com/lib", libCommit)
-	again, err := checker.TreeHash(dir)
-	if err != nil || again != e.Hash {
-		t.Fatalf("the cached tree hashes to %s (%v), the lock says %s", again, err, e.Hash)
+	for _, key := range []string{
+		checker.SigKey("example.com/lib", libCommit),
+		checker.SigKey("example.com/lib", libCommit) + "/aljuna.mod",
+		checker.SigKey("example.com/util", utilCommit),
+		checker.SigKey("example.com/util", utilCommit) + "/aljuna.mod",
+	} {
+		if len(sig[key]) != len("h1:")+64 {
+			t.Errorf("no hash for %q in %s: %v", key, checker.SigName, sig)
+		}
 	}
-	// One byte changes in the cache.
+	if again, err := checker.TreeHash(dir); err != nil || again != sig[checker.SigKey("example.com/lib", libCommit)] {
+		t.Fatalf("the cached tree hashes to %s (%v), not what was recorded", again, err)
+	}
+	out.Reset()
+	if err := Verify(pkg, &out); err != nil {
+		t.Errorf("verify of an untouched cache: %v\n%s", err, out.String())
+	}
+	// One file changes in the cache.
 	write(t, filepath.Join(dir, "greet", "greet.aj"), "pub fn hello(n: int) -> string { return \"tampered\" }\n")
-	err = Get(pkg, &out)
-	if err == nil || !strings.Contains(err.Error(), "hashes to") {
+	out.Reset()
+	if err := Verify(pkg, &out); err == nil || !strings.Contains(out.String(), "example.com/lib") {
+		t.Errorf("verify accepted a changed tree: %v\n%s", err, out.String())
+	}
+	if err := Get(pkg, &out); err == nil || !strings.Contains(err.Error(), "hashes to") {
 		t.Errorf("get accepted a changed tree: %v", err)
 	}
-	// A lockfile without hashes is from an older get.
-	data, err := os.ReadFile(lockPath)
+	// Without the file the compiler does not build.
+	if err := os.Remove(sigPath); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg)
+	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "there is no "+checker.SigName) {
+		t.Errorf("the compiler built without %s: %v", checker.SigName, errs)
+	}
+}
+
+// tidy removes a require nothing imports, refuses an import nothing
+// provides, and leaves the lockfile and the hashes matching.
+func TestTidy(t *testing.T) {
+	pkg, libURL, _, utilURL, _ := setup(t)
+	root := filepath.Dir(filepath.Dir(pkg))
+	manifest := filepath.Join(root, checker.ManifestName)
+	// util is required by the root as well, but only lib is imported.
+	write(t, manifest, "// the app\nmodule example.com/app\nrequire example.com/lib "+libURL+" v1.0.0\nrequire example.com/util "+utilURL+" v0.1.0\n")
+	var out strings.Builder
+	if err := Tidy(pkg, &out); err != nil {
+		t.Fatalf("tidy: %v\n%s", err, out.String())
+	}
+	data, err := os.ReadFile(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var old []string
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if f := strings.Fields(line); len(f) == 5 && !strings.HasPrefix(line, "//") {
-			line = strings.Join(f[:4], " ")
-		}
-		old = append(old, line)
+	want := "// the app\nmodule example.com/app\nrequire example.com/lib " + libURL + " v1.0.0\n"
+	if string(data) != want {
+		t.Errorf("manifest after tidy:\n%s\nwant:\n%s", data, want)
 	}
-	write(t, lockPath, strings.Join(old, "\n")+"\n")
-	_, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg)
-	if len(errs) == 0 || !strings.Contains(errs[0].Error(), "no content hash") {
-		t.Errorf("the compiler accepted a lockfile without hashes: %v", errs)
+	// lib still brings util in: the lock and the hashes keep it.
+	lock, err := checker.ReadLock(filepath.Join(root, checker.LockName))
+	if err != nil || lock["example.com/util"] == nil || lock["example.com/lib"] == nil {
+		t.Errorf("lock after tidy: %v %v", lock, err)
+	}
+	if _, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, pkg); len(errs) > 0 {
+		t.Errorf("check after tidy: %v", errs[0])
+	}
+	// A test file's import counts, and one nothing provides is an error.
+	write(t, filepath.Join(root, "cmd", "app", "main_test.aj"), "import \"example.com/other/thing\"\n@test fn nothing() { }\n")
+	err = Tidy(pkg, &out)
+	if err == nil || !strings.Contains(err.Error(), "example.com/other/thing") || !strings.Contains(err.Error(), "cmd/app/main_test.aj") {
+		t.Errorf("tidy with an unprovided import: %v", err)
+	}
+	if data2, _ := os.ReadFile(manifest); string(data2) != want {
+		t.Errorf("a failed tidy changed the manifest:\n%s", data2)
 	}
 }

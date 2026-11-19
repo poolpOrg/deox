@@ -13,7 +13,10 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/parser"
+	"sort"
 )
 
 var hexRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
@@ -30,9 +33,11 @@ func Get(dir string, out io.Writer) error {
 	if m == nil {
 		return fmt.Errorf("no module manifest (%s) above %s", checker.ManifestName, dir)
 	}
-	// What the lockfile pinned before, if anything: a commit that was
-	// fetched once must hash the same when it is fetched again.
+	// What was pinned and hashed before, if anything: a commit that
+	// was fetched once must hash the same when it is fetched again.
 	before, _ := checker.ReadLock(filepath.Join(m.Root, checker.LockName))
+	known, _ := checker.ReadSig(filepath.Join(m.Root, checker.SigName))
+	sig := checker.Sig{}
 	var entries []*checker.LockEntry
 	err = m.Expand(func(prefix string, r *checker.GitRequire, requester string) (string, error) {
 		commit, err := resolveVersion(r.URL, r.Version)
@@ -52,25 +57,36 @@ func Get(dir string, out io.Writer) error {
 		if err != nil {
 			return "", fmt.Errorf("%s requires %s at %s %s: %w", requester, prefix, r.URL, r.Version, err)
 		}
-		if old := before[prefix]; old != nil && old.Hash != "" {
-			switch {
-			case old.Commit == commit && old.Hash != hash:
-				return "", fmt.Errorf("%s at commit %s hashes to %s, but %s recorded %s: the module cache (%s) or the repository does not hold what was fetched before; remove that directory and run aljuna get again, and do not build until the two agree", prefix, commit[:12], hash, checker.LockName, old.Hash, cache)
-			case old.Commit != commit && old.URL == r.URL && old.Version == r.Version:
-				fmt.Fprintf(out, "moved %s %s: %s was pinned, the remote now has %s\n", prefix, r.Version, old.Commit[:12], commit[:12])
-			}
+		key := checker.SigKey(prefix, commit)
+		if old := known[key]; old != "" && old != hash {
+			return "", fmt.Errorf("%s at commit %s hashes to %s, but %s recorded %s: the module cache (%s) or the repository does not hold what was fetched before; remove that directory and run aljuna get again, and do not build until the two agree", prefix, commit[:12], hash, checker.SigName, old, cache)
 		}
-		entries = append(entries, &checker.LockEntry{Prefix: prefix, URL: r.URL, Version: r.Version, Commit: commit, Hash: hash})
+		if old := before[prefix]; old != nil && old.Commit != commit && old.URL == r.URL && old.Version == r.Version {
+			fmt.Fprintf(out, "moved %s %s: %s was pinned, the remote now has %s\n", prefix, r.Version, old.Commit[:12], commit[:12])
+		}
+		sig[key] = hash
+		manifest := filepath.Join(cache, checker.ManifestName)
+		if st, err := os.Stat(manifest); err == nil && !st.IsDir() {
+			mh, err := checker.FileHash(manifest)
+			if err != nil {
+				return "", err
+			}
+			sig[key+"/"+checker.ManifestName] = mh
+		}
+		entries = append(entries, &checker.LockEntry{Prefix: prefix, URL: r.URL, Version: r.Version, Commit: commit})
 		return cache, nil
 	})
 	if err != nil {
 		return err
 	}
 	path := filepath.Join(m.Root, checker.LockName)
+	sigPath := filepath.Join(m.Root, checker.SigName)
 	if len(entries) == 0 {
-		// Nothing from git: no lockfile, and a stale one goes.
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return err
+		// Nothing from git: no lockfile and no hashes, and stale ones go.
+		for _, p := range []string{path, sigPath} {
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 		fmt.Fprintf(out, "no git dependencies\n")
 		return nil
@@ -78,8 +94,174 @@ func Get(dir string, out io.Writer) error {
 	if err := checker.WriteLock(path, entries); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "wrote %s with %d module(s)\n", checker.LockName, len(entries))
+	if err := checker.WriteSig(sigPath, sig); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "wrote %s and %s with %d module(s)\n", checker.LockName, checker.SigName, len(entries))
 	return nil
+}
+
+// Verify hashes every git dependency in the module cache again and
+// compares it with aljuna.sig: the check the compiler does not make on
+// each build. It reports every module that differs and fails if any did.
+func Verify(dir string, out io.Writer) error {
+	m, err := checker.LoadModule(dir)
+	if err != nil {
+		return err
+	}
+	if m == nil {
+		return fmt.Errorf("no module manifest (%s) above %s", checker.ManifestName, dir)
+	}
+	var prefixes []string
+	for p := range m.Lock {
+		prefixes = append(prefixes, p)
+	}
+	sort.Strings(prefixes)
+	bad := 0
+	for _, prefix := range prefixes {
+		e := m.Lock[prefix]
+		cache := checker.CacheDir(prefix, e.Commit)
+		hash, err := checker.TreeHash(cache)
+		if err != nil {
+			return err
+		}
+		if want := m.Sig[checker.SigKey(prefix, e.Commit)]; want != hash {
+			fmt.Fprintf(out, "%s at %s: the cache hashes to %s, %s says %s\n", prefix, e.Commit[:12], hash, checker.SigName, want)
+			bad++
+			continue
+		}
+		fmt.Fprintf(out, "%s at %s: ok\n", prefix, e.Commit[:12])
+	}
+	if bad > 0 {
+		return fmt.Errorf("%d module(s) in the cache are not what %s records", bad, checker.SigName)
+	}
+	return nil
+}
+
+// Tidy makes the manifest say what the module's sources import, then
+// runs Get. A require no source file imports is removed; an import that
+// no require provides is an error naming the line to add, since a
+// dependency is always written with the URL it comes from and that
+// cannot be guessed. Every `.aj` file under the module root counts,
+// test files and files for other platforms included; a directory with
+// its own manifest is another module and is not read, nor is one whose
+// name starts with a dot or an underscore, nor testdata.
+func Tidy(dir string, out io.Writer) error {
+	m, err := checker.FindModule(dir)
+	if err != nil {
+		return err
+	}
+	if m == nil {
+		return fmt.Errorf("no module manifest (%s) above %s", checker.ManifestName, dir)
+	}
+	imports, err := moduleImports(m.Root)
+	if err != nil {
+		return err
+	}
+	var required []string
+	for p := range m.Local {
+		required = append(required, p)
+	}
+	for p := range m.Git {
+		required = append(required, p)
+	}
+	used := map[string]bool{}
+	var missing []string
+	for _, imp := range imports {
+		if imp.path == m.Prefix || strings.HasPrefix(imp.path, m.Prefix+"/") {
+			continue
+		}
+		// The longest required prefix provides the import.
+		best := ""
+		for _, p := range required {
+			if (imp.path == p || strings.HasPrefix(imp.path, p+"/")) && len(p) > len(best) {
+				best = p
+			}
+		}
+		if best == "" {
+			missing = append(missing, fmt.Sprintf("%s imports %q", imp.file, imp.path))
+			continue
+		}
+		used[best] = true
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("no require provides these imports; add `require PREFIX URL VERSION` (or a directory) to %s for each:\n  %s", checker.ManifestName, strings.Join(missing, "\n  "))
+	}
+	manifest := filepath.Join(m.Root, checker.ManifestName)
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		return err
+	}
+	var kept []string
+	removed := 0
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[0] == "require" && !used[f[1]] {
+			fmt.Fprintf(out, "removed require %s: nothing imports it\n", f[1])
+			removed++
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if removed > 0 {
+		if err := os.WriteFile(manifest, []byte(strings.Join(kept, "\n")+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return Get(m.Root, out)
+}
+
+type sourceImport struct{ file, path string }
+
+// moduleImports lists the imports of every source file of the module
+// at root that are not of the standard library.
+func moduleImports(root string) ([]sourceImport, error) {
+	var out []sourceImport
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if p == root {
+				return nil
+			}
+			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" {
+				return filepath.SkipDir
+			}
+			if st, err := os.Stat(filepath.Join(p, checker.ManifestName)); err == nil && !st.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".aj") {
+			return nil
+		}
+		st, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if st.Size() > 16<<20 {
+			return fmt.Errorf("%s is too large to be a source file", p)
+		}
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		f, err := parser.ParseFile(p, src)
+		if f == nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		// A file with a syntax error still says what it imports.
+		for _, decl := range f.Decls {
+			if imp, ok := decl.(*ast.ImportDecl); ok && strings.Contains(strings.SplitN(imp.Path, "/", 2)[0], ".") {
+				out = append(out, sourceImport{file: filepath.ToSlash(rel), path: imp.Path})
+			}
+		}
+		return nil
+	})
+	return out, err
 }
 
 // resolveVersion turns a tag, branch, or commit into a full commit hash

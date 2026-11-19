@@ -116,8 +116,11 @@ go test ./...
 A module is a directory tree with an `aljuna.mod` naming its import
 prefix and its dependencies, each a local directory or a git URL at a
 version (SPEC §8). `aljuna get DIR` fetches the git ones into the module
-cache and writes `aljuna.lock`; the compiler builds from the lockfile and
-never fetches. `internal/checker/testdata/modules` holds a two-module
+cache and writes `aljuna.lock`, which pins each to a commit, and
+`aljuna.sig`, which records the hash of each fetched tree as `go.sum`
+does; the compiler builds from the two and never fetches. `aljuna mod
+tidy` drops the requires nothing imports and brings both files up to
+date; `aljuna mod verify` hashes the cache again. `internal/checker/testdata/modules` holds a two-module
 example.
 
 The `aljuna` binary is self-contained: the standard library is embedded

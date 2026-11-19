@@ -40,7 +40,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] PATH\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]")
 	os.Exit(2)
 }
 
@@ -356,6 +356,31 @@ func cacheDir() string {
 	return filepath.Join(os.TempDir(), "aljuna-cache")
 }
 
+// modCommand is `aljuna mod tidy [DIR]` and `aljuna mod verify [DIR]`.
+func modCommand(args []string) int {
+	dir := "."
+	if len(args) == 2 {
+		dir = args[1]
+	}
+	if len(args) < 1 || len(args) > 2 {
+		usage()
+	}
+	var err error
+	switch args[0] {
+	case "tidy":
+		err = modget.Tidy(dir, os.Stdout)
+	case "verify":
+		err = modget.Verify(dir, os.Stdout)
+	default:
+		usage()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	if len(os.Args) < 3 {
 		usage()
@@ -364,6 +389,9 @@ func main() {
 	rest := os.Args[2:]
 	if cmd == "fmt" {
 		os.Exit(formatPaths(rest))
+	}
+	if cmd == "mod" {
+		os.Exit(modCommand(rest))
 	}
 	out := ""
 	for len(rest) > 0 && strings.HasPrefix(rest[0], "-backend=") {

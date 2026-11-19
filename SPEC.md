@@ -926,20 +926,33 @@ each module once at its commit into the **module cache** (`$ALJUNA_CACHE`,
 else `$XDG_CACHE_HOME/aljuna`, else `~/.cache/aljuna`, under
 `mod/<prefix>@<commit>`, without its `.git`), and writes `aljuna.lock`
 next to the manifest: one line per git module in the whole build, direct
-or not, `PREFIX URL VERSION COMMIT h1:HASH`. The hash is SHA-256 over
-the fetched tree, every file by path, size and bytes: `aljuna get`
-checks it each time it runs, fetched or cached, and stops when a commit
-it pinned before no longer hashes the same, so a cache that was edited
-or a repository that serves something else for the same commit is
-caught before the build. It also says when a tag or a branch has moved
-to another commit since it was pinned. The compiler maps a git require
-to the cache directory its lock line names, and stops with a message
-saying to run `aljuna get` when the lockfile is missing, has no hash,
-pins a different version than the manifest asks for, or names a commit
-the cache does not hold; it does not hash the cache itself on every
-build. A module's local requires are followed the same way without the
-lockfile. There is no registry and no short form: a dependency is
-always written with the URL it is fetched from.
+or not, `PREFIX URL VERSION COMMIT`. Beside it goes `aljuna.sig`, which
+is to the manifest what `go.sum` is to `go.mod`: for each of those
+modules at its commit, `PREFIX COMMIT h1:HASH` with the SHA-256 of the
+fetched tree (every file by path, size and bytes) and
+`PREFIX COMMIT/aljuna.mod h1:HASH` with that of its manifest. Both files
+are meant to be committed. `aljuna get` checks the hashes each time it
+runs, fetched or cached, and stops when a commit no longer hashes as
+recorded, so an edited cache or a repository that serves something else
+for the same commit is caught before the build; it also says when a tag
+or a branch has moved since it was pinned. The compiler maps a git
+require to the cache directory its lock line names, and stops with a
+message saying to run `aljuna get` when the lockfile or the hash file is
+missing, has no entry for the module, pins a different version than the
+manifest asks for, or names a commit the cache does not hold. It does
+not hash the cache on every build: `aljuna mod verify` does that on
+demand. A module's local requires are followed the same way without
+either file.
+
+`aljuna mod tidy` makes the manifest say what the sources import. It
+reads every `.aj` file under the module root, test files and files for
+other platforms included (not a nested module, a directory whose name
+starts with a dot or an underscore, or `testdata`), removes each require
+that no import uses, and then runs `aljuna get`, which rewrites the
+lockfile and the hashes to match. An import that no require provides is
+an error naming the file: there is no registry and no short form, a
+dependency is always written with the URL it is fetched from, so the
+tool cannot add it.
 
 **One version of a module per build.** If two dependencies want different
 versions of a third, that is an error the root manifest resolves by
