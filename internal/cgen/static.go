@@ -73,6 +73,27 @@ func (g *Gen) staticGlobal(v *types.Var) *constVal {
 	return g.constGlobal(v)
 }
 
+// scalarConst returns the value of a package-level `let` of a number, a
+// bool or a rune whose initialiser is a constant, nil for anything
+// else. Such a value is a constant of the program and not a variable
+// read from memory: it is defined const with its value in every C unit
+// that names it, where the C compiler folds each use, and is an
+// immediate in the IR.
+func (g *Gen) scalarConst(v *types.Var) *constVal {
+	if _, ok := v.Type.(*types.Basic); !ok || v.Mutable {
+		return nil
+	}
+	vd := g.valueDecl(v)
+	if vd == nil || vd.Mutable {
+		return nil
+	}
+	c := g.constGlobal(v)
+	if c == nil || (c.kind != constInt && c.kind != constFloat && c.kind != constBool) {
+		return nil
+	}
+	return c
+}
+
 // valueDecl returns the declaration of a package-level value.
 func (g *Gen) valueDecl(v *types.Var) *ast.ValueDecl {
 	if g.valueDecls == nil {
@@ -326,6 +347,13 @@ func (g *Gen) constUnary(x *ast.UnaryExpr, want types.Type) *constVal {
 	b, ok := want.(*types.Basic)
 	if !ok {
 		return nil
+	}
+	if x.Op == token.NOT && b.Kind == types.Bool {
+		v := g.constExpr(x.X, want)
+		if v == nil || v.kind != constBool {
+			return nil
+		}
+		return &constVal{kind: constBool, b: !v.b}
 	}
 	if x.Op != token.SUB && x.Op != token.TILDE {
 		return nil

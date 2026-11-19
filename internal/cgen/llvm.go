@@ -2084,6 +2084,44 @@ func (l *llGen) lit(x *ast.BasicLit, want types.Type) llVal {
 	return llVal{t: t, v: "undef"}
 }
 
+// scalarConst spells a package-level constant of a number, a bool or a
+// rune as an immediate, so that a use of it is the value and not a
+// load of the global the C unit defines. A float is one only when its
+// C spelling is a plain literal.
+func (l *llGen) scalarConst(v *types.Var) (string, bool) {
+	if l.fn != nil && l.fn.placing > 0 {
+		return "", false
+	}
+	c := l.g.scalarConst(v)
+	if c == nil {
+		return "", false
+	}
+	switch c.kind {
+	case constInt:
+		return c.i.String(), true
+	case constBool:
+		return strconv.FormatBool(c.b), true
+	case constFloat:
+		// A negated constant is spelled -(x), any number of times.
+		text, neg := c.f, false
+		for strings.HasPrefix(text, "-(") && strings.HasSuffix(text, ")") {
+			text, neg = text[2:len(text)-1], !neg
+		}
+		f, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return "", false
+		}
+		if neg {
+			f = -f
+		}
+		if b, ok := v.Type.(*types.Basic); ok && b.Kind == types.F32 {
+			f = float64(float32(f))
+		}
+		return floatLit(f), true
+	}
+	return "", false
+}
+
 // floatLit spells a double as LLVM wants it: an exact hex pattern.
 func floatLit(f float64) string {
 	return fmt.Sprintf("0x%016X", math.Float64bits(f))
@@ -2115,6 +2153,9 @@ func (l *llGen) ident(x *ast.Ident) llVal {
 		}
 		if cv := l.g.globals[o]; cv != nil {
 			t := cv.typ
+			if lit, ok := l.scalarConst(o); ok {
+				return llVal{t: t, v: lit}
+			}
 			if l.isScalar(t) {
 				l.declare(cv.symbol(), fmt.Sprintf("@%s = external global %s", cv.symbol(), l.mem(t)))
 			} else {
@@ -2374,6 +2415,9 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 		if v, ok := sel.Obj.(*types.Var); ok {
 			if cv := l.g.globalVar(v); cv != nil {
 				t := cv.typ
+				if lit, ok := l.scalarConst(v); ok {
+					return llVal{t: t, v: lit}
+				}
 				if l.isScalar(t) {
 					l.declare(cv.symbol(), fmt.Sprintf("@%s = external global %s", cv.symbol(), l.mem(t)))
 				} else {

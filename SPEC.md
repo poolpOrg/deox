@@ -1459,6 +1459,10 @@ visibility, and import.
   values of them, and constants declared before it) is not initialised at
   all: it is static data in the executable, read-only for a `let`, so a
   table costs nothing at start-up and exists before any initialiser runs.
+  A `let` of a number, a bool or a rune with such an initialiser is a
+  constant of the program: every use of it, in its package or another,
+  compiles to the value itself, never to a read of memory, so a named
+  constant costs what the literal would.
   A `var` is laid out this way only while no initialiser of its package
   has run, so a store made by one is never kept past the variable's own.
 - **Package-level values** own their data and cannot be moved; copy them.

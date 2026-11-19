@@ -2248,6 +2248,13 @@ func (g *Gen) globalVar(v *types.Var) *cvar {
 		cv.readOnly(ct)
 		return cv
 	}
+	if c := g.scalarConst(v); c != nil {
+		// A copy of the constant in this unit, which the C compiler
+		// folds where the extern declaration made it load.
+		fmt.Fprintf(&g.pre, "static const %s %s = %s;\n", ct, cv.name, g.constInit(c))
+		cv.readOnly(ct)
+		return cv
+	}
 	fmt.Fprintf(&g.pre, "extern %s %s;\n", ct, cv.name)
 	return cv
 }
@@ -2323,6 +2330,9 @@ func (g *Gen) emitGlobals() {
 		g.globals[v] = cv
 		vd := d.Decl.(*ast.ValueDecl)
 		c := g.staticGlobal(v)
+		if c == nil {
+			c = g.scalarConst(v)
+		}
 		if vd.Mutable && ran {
 			// An earlier initialiser may have stored into this variable,
 			// and its own, running now, overwrites that as it always did.
