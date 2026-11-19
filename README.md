@@ -49,8 +49,7 @@ cleanup, no tracing garbage collector.
   Known gaps these left open: borrows are per variable, not per field;
   no in-place update of a map's value; no ordinal for an enum; no
   `hashable` bound; an array is not a slice without `[..]`; the main
-  task has the same 256 KiB stack as any other; `aljuna fmt` cannot
-  keep a table in rows or a comment inside a list literal.
+  task has the same 256 KiB stack as any other.
   They are test inputs and run in the suite.
 - `cmd/aljuna` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
   `build`, `test`, `get`, `fmt`, `doc`, `lsp`. `-backend=llvm` on `build` and `emit`
@@ -76,8 +75,9 @@ cleanup, no tracing garbage collector.
   binary and runs each `@test` function in a process of its own; with
   `-bench`, each `@bench` function after them, reporting ns/op.
 - `internal/format` — `aljuna fmt`: prints a parsed file back in the
-  canonical style with its comments, checked by a round trip over every
-  source file in the repository.
+  canonical style of SYNTAX.md §20b with its comments, checked by a
+  golden pair for each rule and a round trip over every source file in
+  the repository.
 - `internal/doc` — `aljuna doc`: the exported API of a package from
   its source and its `///` comments, as text in the terminal or as a
   static HTML site, checked against every package of the standard

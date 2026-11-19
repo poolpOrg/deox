@@ -357,7 +357,7 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		p.got(token.COMMA)
 	}
 	d.Params, d.Variadic = p.parseParams(token.RPAREN)
-	p.expect(token.RPAREN)
+	d.ParamsEnd = p.expect(token.RPAREN)
 	if p.got(token.ARROW) {
 		d.ResultBorrow = p.got(token.BORROW)
 		d.Result = p.parseType()
@@ -772,7 +772,7 @@ func (p *Parser) parseStmt() ast.Stmt {
 	case token.IF:
 		return p.parseIf()
 	case token.FOR, token.WHILE, token.LOOP:
-		return p.parseLoop("")
+		return p.parseLoop("", token.Pos{})
 	case token.DEFER, token.ERRDEFER:
 		onErr := p.is(token.ERRDEFER)
 		p.next()
@@ -793,7 +793,7 @@ func (p *Parser) parseStmt() ast.Stmt {
 	case token.IDENT:
 		// A label: `name:` followed by a newline and a loop.
 		if p.peek(1).Kind == token.COLON {
-			label := p.tok.Lit
+			label, labelAt := p.tok.Lit, p.tok.Pos
 			p.next()
 			p.next()
 			p.skipNewlines()
@@ -801,7 +801,7 @@ func (p *Parser) parseStmt() ast.Stmt {
 				p.errorExpected("loop after label")
 				panic(bailout{})
 			}
-			return p.parseLoop(label)
+			return p.parseLoop(label, labelAt)
 		}
 	}
 	// Expression, assignment, or send.
@@ -841,19 +841,19 @@ func (p *Parser) parseIf() *ast.IfStmt {
 	return s
 }
 
-func (p *Parser) parseLoop(label string) ast.Stmt {
+func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 	pos := p.tok.Pos
 	switch p.tok.Kind {
 	case token.FOR:
 		p.next()
-		s := &ast.ForStmt{At: pos, Label: label, Pattern: p.parsePattern()}
+		s := &ast.ForStmt{At: pos, Label: label, LabelAt: labelAt, Pattern: p.parsePattern()}
 		p.expectWord("in")
 		s.Iter = p.parseHeaderExpr()
 		s.Body = p.parseBlock()
 		return s
 	case token.WHILE:
 		p.next()
-		s := &ast.WhileStmt{At: pos, Label: label}
+		s := &ast.WhileStmt{At: pos, Label: label, LabelAt: labelAt}
 		if p.got(token.LET) {
 			s.Let = p.parsePattern()
 			p.expect(token.ASSIGN)
@@ -864,7 +864,7 @@ func (p *Parser) parseLoop(label string) ast.Stmt {
 		return s
 	default:
 		p.expect(token.LOOP)
-		return &ast.LoopStmt{At: pos, Label: label, Body: p.parseBlock()}
+		return &ast.LoopStmt{At: pos, Label: label, LabelAt: labelAt, Body: p.parseBlock()}
 	}
 }
 

@@ -1,8 +1,10 @@
 package format
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -10,17 +12,79 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/parser"
 )
 
+var update = flag.Bool("update", false, "rewrite the golden files from what the formatter prints")
+
+// sources lists the .aj files under root, in a stable order.
+func sources(t *testing.T, root string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() && strings.HasSuffix(path, ".aj") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(files)
+	return files
+}
+
+// roundTrip checks what must hold of any file that parses: the output
+// parses to the same tree, keeps every comment, and formats to itself.
+// It returns the output, or nil when src does not parse.
+func roundTrip(t *testing.T, path string, src []byte) []byte {
+	t.Helper()
+	before, comments, err := parser.ParseFileComments(path, src)
+	if err != nil {
+		return nil // an error test, left alone
+	}
+	out, err := Source(path, src)
+	if err != nil {
+		t.Errorf("%s: %v", path, err)
+		return nil
+	}
+	after, comments2, err := parser.ParseFileComments(path, out)
+	if err != nil {
+		t.Errorf("%s: formatted output does not parse: %v\n%s", path, err, out)
+		return nil
+	}
+	if a, b := ast.Sprint(before), ast.Sprint(after); a != b {
+		t.Errorf("%s: formatting changed the tree\n--- before\n%s\n--- after\n%s\n--- output\n%s", path, a, b, out)
+		return nil
+	}
+	if len(comments) != len(comments2) {
+		t.Errorf("%s: %d comments before, %d after\n%s", path, len(comments), len(comments2), out)
+		return nil
+	}
+	for i := range comments {
+		if comments[i].Text != comments2[i].Text {
+			t.Errorf("%s: comment %d was %q and is now %q", path, i, comments[i].Text, comments2[i].Text)
+			return nil
+		}
+	}
+	again, err := Source(path, out)
+	if err != nil {
+		t.Errorf("%s: second pass: %v", path, err)
+		return nil
+	}
+	if string(again) != string(out) {
+		t.Errorf("%s: not idempotent\n--- first\n%s\n--- second\n%s", path, out, again)
+		return nil
+	}
+	return out
+}
+
 // Every source file in the repository formats to something that parses
 // to the same tree, keeps every comment, and formats to itself.
 func TestRoundTrip(t *testing.T) {
 	var files []string
-	for _, root := range []string{"../../std", "../../examples", "../../bench", "../checker/testdata"} {
-		filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-			if err == nil && !info.IsDir() && strings.HasSuffix(path, ".aj") {
-				files = append(files, path)
-			}
-			return nil
-		})
+	for _, root := range treeRoots(t) {
+		files = append(files, sources(t, root)...)
 	}
 	if len(files) < 20 {
 		t.Fatalf("found only %d files", len(files))
@@ -30,35 +94,111 @@ func TestRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		before, comments, err := parser.ParseFileComments(path, src)
-		if err != nil {
-			continue // an error test, left alone
+		roundTrip(t, path, src)
+	}
+}
+
+// Each rule of SYNTAX.md §20b has a pair under testdata/golden: NAME.input
+// is formatted and compared with NAME.aj, which must also format to
+// itself. Run with -update to rewrite the .aj files, and read the diff.
+func TestGolden(t *testing.T) {
+	inputs, err := filepath.Glob("testdata/golden/*.input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inputs) == 0 {
+		t.Fatal("no golden inputs")
+	}
+	for _, in := range inputs {
+		golden := strings.TrimSuffix(in, ".input") + ".aj"
+		t.Run(filepath.Base(golden), func(t *testing.T) {
+			src, err := os.ReadFile(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := parser.ParseFileComments(in, src); err != nil {
+				t.Fatalf("the input does not parse: %v", err)
+			}
+			out := roundTrip(t, in, src)
+			if out == nil {
+				return
+			}
+			if *update {
+				if err := os.WriteFile(golden, out, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(out) != string(want) {
+				t.Errorf("%s formats to\n%s\n--- want\n%s", in, out, want)
+			}
+			if again := roundTrip(t, golden, want); again != nil && string(again) != string(want) {
+				t.Errorf("%s is not in canonical form: it formats to\n%s", golden, again)
+			}
+		})
+	}
+}
+
+// A source that already holds the bytes the printer would mark its
+// columns with is formatted with others.
+func TestMarksAvoidSource(t *testing.T) {
+	src := "fn f() {\n    a()     // one \x01\n    bb() // two \x02\n}\n"
+	want := "fn f() {\n    a()   // one \x01\n    bb()  // two \x02\n}\n"
+	out, err := Source("marks.aj", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
+// treeRoots are the directories whose .aj files are expected to be in
+// canonical form: the library, the examples, the benchmarks, and the
+// test data of every package.
+func treeRoots(t *testing.T) []string {
+	t.Helper()
+	roots := []string{"../../std", "../../examples", "../../bench"}
+	data, err := filepath.Glob("../*/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(roots, data...)
+}
+
+// The tree is in canonical form: `aljuna fmt` would change no file.
+// Skipped unless ALJUNA_FMT_TREE=1, until the tree has been reformatted
+// in one commit of its own; it then guards against drift. Files under a
+// testdata/err directory are deliberately odd and exempt, as is any file
+// that does not parse.
+func TestTreeIsFormatted(t *testing.T) {
+	if os.Getenv("ALJUNA_FMT_TREE") != "1" {
+		t.Skip("set ALJUNA_FMT_TREE=1 to check that every .aj file in the tree is formatted")
+	}
+	var stale []string
+	for _, root := range treeRoots(t) {
+		for _, path := range sources(t, root) {
+			if strings.Contains(filepath.ToSlash(path), "/testdata/err/") {
+				continue
+			}
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := Source(path, src)
+			if err != nil {
+				continue
+			}
+			if string(out) != string(src) {
+				stale = append(stale, path)
+			}
 		}
-		out, err := Source(path, src)
-		if err != nil {
-			t.Errorf("%s: %v", path, err)
-			continue
-		}
-		after, comments2, err := parser.ParseFileComments(path, out)
-		if err != nil {
-			t.Errorf("%s: formatted output does not parse: %v\n%s", path, err, out)
-			continue
-		}
-		if a, b := ast.Sprint(before), ast.Sprint(after); a != b {
-			t.Errorf("%s: formatting changed the tree\n--- before\n%s\n--- after\n%s\n--- output\n%s", path, a, b, out)
-			continue
-		}
-		if len(comments) != len(comments2) {
-			t.Errorf("%s: %d comments before, %d after\n%s", path, len(comments), len(comments2), out)
-			continue
-		}
-		again, err := Source(path, out)
-		if err != nil {
-			t.Errorf("%s: second pass: %v", path, err)
-			continue
-		}
-		if string(again) != string(out) {
-			t.Errorf("%s: not idempotent\n--- first\n%s\n--- second\n%s", path, out, again)
-		}
+	}
+	if len(stale) > 0 {
+		t.Errorf("%d files are not formatted; run `aljuna fmt` on:\n%s", len(stale), strings.Join(stale, "\n"))
 	}
 }

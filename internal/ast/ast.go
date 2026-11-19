@@ -117,10 +117,11 @@ type FuncDecl struct {
 	Name         string
 	TypeParams   []*TypeParam
 	Params       []*Param
-	Variadic     bool   // extern only: a trailing `...`, C's variadic part
-	Result       Type   // nil: returns nothing, cannot fail
-	ResultBorrow bool   // `-> borrow T`: the result is a borrow (SPEC §2.9)
-	From         string // parameter the returned borrow derives from
+	Variadic     bool      // extern only: a trailing `...`, C's variadic part
+	ParamsEnd    token.Pos // the parenthesis that closes the parameters
+	Result       Type      // nil: returns nothing, cannot fail
+	ResultBorrow bool      // `-> borrow T`: the result is a borrow (SPEC §2.9)
+	From         string    // parameter the returned borrow derives from
 	Where        []*Constraint
 	Body         *Block
 }
@@ -372,6 +373,7 @@ type IfStmt struct {
 type ForStmt struct {
 	At      token.Pos
 	Label   string
+	LabelAt token.Pos // the label, when there is one
 	Pattern Pattern
 	Iter    Expr
 	Body    *Block
@@ -379,19 +381,21 @@ type ForStmt struct {
 
 // WhileStmt is `while cond { }` or `while let pat = cond { }`.
 type WhileStmt struct {
-	At    token.Pos
-	Label string
-	Let   Pattern
-	Own   bool // `while let pat = own x`: x is consumed each time round
-	Cond  Expr
-	Body  *Block
+	At      token.Pos
+	Label   string
+	LabelAt token.Pos // the label, when there is one
+	Let     Pattern
+	Own     bool // `while let pat = own x`: x is consumed each time round
+	Cond    Expr
+	Body    *Block
 }
 
 // LoopStmt is `loop { }`.
 type LoopStmt struct {
-	At    token.Pos
-	Label string
-	Body  *Block
+	At      token.Pos
+	Label   string
+	LabelAt token.Pos // the label, when there is one
+	Body    *Block
 }
 
 // DeferStmt is `defer stmt` or `errdefer stmt`.

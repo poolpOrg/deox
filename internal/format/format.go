@@ -1,22 +1,34 @@
-// Package format prints a parsed file back in the canonical style: four
-// spaces of indentation, one space around binary operators, aligned
-// match arrows, comments kept where they were, and blank lines between
-// items kept (collapsed to one). A block that fitted on one line in the
-// source and holds at most one statement stays on one line; a call or
-// literal whose arguments started a new line keeps one per line.
+// Package format prints a parsed file back in the canonical style, which
+// SYNTAX.md §20b states rule by rule: four spaces of indentation, one
+// space around binary operators, comments kept where they were, blank
+// lines between items kept (collapsed to one), the author's line breaks
+// kept inside lists, and arrows, case bodies and trailing comments
+// aligned within a run of adjacent lines.
 package format
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
 	"github.com/poolpOrg/aljunalang/internal/parser"
 	"github.com/poolpOrg/aljunalang/internal/token"
 )
+
+// maxWidth is the line width past which a list literal written on one
+// line is wrapped and a select case body moves below its case.
+const maxWidth = 100
+
+// alignSpan bounds how far alignment pads a match arrow or a select case
+// body: patterns more than alignSpan columns longer than the shortest
+// are set apart and align among themselves.
+const alignSpan = 24
 
 // Source formats the file src, named name in messages. A file that does
 // not parse is returned unchanged with the parse error.
@@ -25,17 +37,43 @@ func Source(name string, src []byte) ([]byte, error) {
 	if err != nil {
 		return src, err
 	}
-	p := &printer{comments: comments}
+	mk, err := pickMarks(src)
+	if err != nil {
+		return src, fmt.Errorf("%s: %w", name, err)
+	}
+	p := &printer{comments: comments, mk: mk, forced: map[ast.Node]bool{}}
 	p.file(f)
 	for p.ci < len(p.comments) {
 		p.flushCommentsBefore(1 << 30)
 	}
-	out := p.buf.Bytes()
+	out := []byte(alignColumns(p.buf.String(), mk))
 	out = bytes.TrimRight(out, "\n")
 	if len(out) > 0 {
 		out = append(out, '\n')
 	}
 	return out, nil
+}
+
+// marks are the bytes the printer leaves in its output where a column is
+// to be aligned once every line is known: before a trailing comment
+// and before a select case body. They are bytes
+// the source does not contain, so that no text is mistaken for one.
+type marks struct {
+	comment, body string
+}
+
+func pickMarks(src []byte) (marks, error) {
+	var free []string
+	for b := byte(1); b < 0x20 && len(free) < 2; b++ {
+		if b == '\t' || b == '\n' || b == '\r' || bytes.IndexByte(src, b) >= 0 {
+			continue
+		}
+		free = append(free, string(rune(b)))
+	}
+	if len(free) < 2 {
+		return marks{}, errors.New("cannot format a file that uses nearly every control character")
+	}
+	return marks{comment: free[0], body: free[1]}, nil
 }
 
 type printer struct {
@@ -44,6 +82,18 @@ type printer struct {
 	comments []lexer.Comment
 	ci       int
 	lastLine int // the source line of the last item printed
+	mk       marks
+
+	// A list literal written on one line is a candidate for wrapping
+	// while the statement that holds it is rendered; forced holds the
+	// ones a too-long line has condemned to one element per line.
+	cands  []cand
+	forced map[ast.Node]bool
+}
+
+type cand struct {
+	node ast.Node
+	text string
 }
 
 const indentUnit = "    "
@@ -55,15 +105,109 @@ func (p *printer) pad() string { return strings.Repeat(indentUnit, p.indent) }
 func (p *printer) line(text string, end int) {
 	p.buf.WriteString(p.pad())
 	p.buf.WriteString(text)
-	if p.ci < len(p.comments) && p.comments[p.ci].Pos.Line == end {
-		p.buf.WriteString("  ")
-		p.buf.WriteString(p.comments[p.ci].Text)
-		p.ci++
-	}
+	p.buf.WriteString(p.trailing(end))
 	p.buf.WriteByte('\n')
 	if end > p.lastLine {
 		p.lastLine = end
 	}
+}
+
+// trailing takes the next comment when it sits on source line n and
+// returns it as the end of an output line, marked for alignment.
+func (p *printer) trailing(n int) string {
+	if p.ci < len(p.comments) && p.comments[p.ci].Pos.Line == n {
+		c := p.comments[p.ci]
+		p.ci++
+		return p.mk.comment + c.Text
+	}
+	return ""
+}
+
+// openTrail is the comment that follows an opening brace or bracket on
+// source line n. When the first member (on line first) shares that line
+// the comment is the member's, not the brace's.
+func (p *printer) openTrail(n, first int) string {
+	if first == n {
+		return ""
+	}
+	return p.trailing(n)
+}
+
+func before(a, b token.Pos) bool {
+	return a.Line < b.Line || a.Line == b.Line && a.Col < b.Col
+}
+
+// commentWithin reports whether a comment not yet printed sits between
+// the positions from and to.
+func (p *printer) commentWithin(from, to token.Pos) bool {
+	for i := p.ci; i < len(p.comments) && before(p.comments[i].Pos, to); i++ {
+		if !before(p.comments[i].Pos, from) {
+			return true
+		}
+	}
+	return false
+}
+
+// width is the number of columns text takes: the text up to a trailing
+// comment, alignment marks not counted.
+func (p *printer) width(text string) int {
+	if i := strings.Index(text, p.mk.comment); i >= 0 {
+		text = text[:i]
+	}
+	return utf8.RuneCountInString(text) - strings.Count(text, p.mk.body)
+}
+
+// fit renders one statement or declaration, and renders it again with a
+// list literal wrapped, one element per line, for as long as a literal
+// written on one line runs past maxWidth. render must write nothing
+// itself.
+func (p *printer) fit(render func() string) string {
+	outer := p.cands
+	defer func() { p.cands = outer }()
+	for {
+		ci, last := p.ci, p.lastLine
+		p.cands = nil
+		text := render()
+		wide := p.widest(text)
+		if wide == nil {
+			return text
+		}
+		p.forced[wide] = true
+		p.ci, p.lastLine = ci, last
+	}
+}
+
+// widest picks the longest one-line literal that runs past maxWidth on a
+// line of text, or nil when none does. A literal that closes before the
+// margin on a line something else made too long is left alone.
+func (p *printer) widest(text string) ast.Node {
+	if len(p.cands) == 0 {
+		return nil
+	}
+	var pick *cand
+	for i, l := range strings.Split(text, "\n") {
+		w := p.width(l)
+		if i == 0 {
+			w += len(p.pad())
+		}
+		if w <= maxWidth {
+			continue
+		}
+		for k := range p.cands {
+			c := &p.cands[k]
+			at := strings.LastIndex(l, c.text)
+			if at < 0 || w-p.width(l[at+len(c.text):]) <= maxWidth {
+				continue // not on this line, or closed before the margin
+			}
+			if pick == nil || len(c.text) > len(pick.text) {
+				pick = c
+			}
+		}
+	}
+	if pick == nil {
+		return nil
+	}
+	return pick.node
 }
 
 // flushCommentsBefore writes the comments that precede source line n,
@@ -116,10 +260,10 @@ func (p *printer) capture(f func()) string {
 	return out
 }
 
-// endLine is the last source line a node spans: the greatest position
-// in its subtree, found by reflection so that no node kind is missed.
-func endLine(n any) int {
-	max := 0
+// lines is the first and last source line a node spans: the least and
+// greatest positions in its subtree, found by reflection so that no node
+// kind is missed.
+func lines(n any) (first, last int) {
 	var walk func(v reflect.Value)
 	walk = func(v reflect.Value) {
 		switch v.Kind() {
@@ -129,8 +273,12 @@ func endLine(n any) int {
 			}
 		case reflect.Struct:
 			if v.Type() == reflect.TypeOf(token.Pos{}) {
-				if l := int(v.FieldByName("Line").Int()); l > max {
-					max = l
+				l := int(v.FieldByName("Line").Int())
+				if l > last {
+					last = l
+				}
+				if l > 0 && (first == 0 || l < first) {
+					first = l
 				}
 				return
 			}
@@ -144,7 +292,17 @@ func endLine(n any) int {
 		}
 	}
 	walk(reflect.ValueOf(n))
-	return max
+	return first, last
+}
+
+func startLine(n any) int {
+	first, _ := lines(n)
+	return first
+}
+
+func endLine(n any) int {
+	_, last := lines(n)
+	return last
 }
 
 // ---------------------------------------------------------------------------
@@ -196,8 +354,8 @@ func (p *printer) attrs(attrs []*ast.Attr, declLine int) string {
 
 // empty reports whether a body with no members and no comment inside
 // can print as `{ }`.
-func (p *printer) empty(members int, start, end int) bool {
-	return members == 0 && !(p.ci < len(p.comments) && p.comments[p.ci].Pos.Line >= start && p.comments[p.ci].Pos.Line <= end)
+func (p *printer) empty(members int, start, end token.Pos) bool {
+	return members == 0 && !p.commentWithin(start, end)
 }
 
 func pub(b bool) string {
@@ -223,14 +381,20 @@ func (p *printer) decl(d ast.Decl) {
 		if d.Mutable {
 			kw = "var"
 		}
-		s := pre + pub(d.Pub) + kw + " " + d.Name
-		if d.Type != nil {
-			s += ": " + p.typ(d.Type)
-		}
-		if d.Value != nil {
-			s += " = " + p.expr(d.Value)
-		}
-		p.item(d.At.Line, endLine(d), s)
+		// The comments above the declaration go out before its value is
+		// rendered: a list in the value takes the comments it finds.
+		p.begin(d.At.Line)
+		s := p.fit(func() string {
+			s := pre + pub(d.Pub) + kw + " " + d.Name
+			if d.Type != nil {
+				s += ": " + p.typ(d.Type)
+			}
+			if d.Value != nil {
+				s += " = " + p.expr(d.Value)
+			}
+			return s
+		})
+		p.line(s, endLine(d))
 	case *ast.FuncDecl:
 		pre := p.attrs(d.Attrs, d.At.Line)
 		p.begin(d.At.Line)
@@ -242,58 +406,89 @@ func (p *printer) decl(d ast.Decl) {
 		if len(d.Implements) > 0 {
 			s += " : " + p.typeList(d.Implements)
 		}
-		if p.empty(len(d.Fields), d.At.Line, endLine(d)) {
+		if p.empty(len(d.Fields), d.At, d.End) {
 			p.line(s+" { }", endLine(d))
 			return
 		}
+		field := func(f *ast.Field) string { return pub(f.Pub) + f.Name + ": " + p.typ(f.Type) }
+		if p.oneLine(d.At, d.End) {
+			var parts []string
+			for _, f := range d.Fields {
+				parts = append(parts, field(f))
+			}
+			p.line(s+" { "+strings.Join(parts, ", ")+" }", endLine(d))
+			return
+		}
+		s += " {" + p.openTrail(d.At.Line, d.Fields[0].At.Line)
 		body := p.capture(func() {
 			p.indent++
 			p.lastLine = d.At.Line
 			for _, f := range d.Fields {
-				p.item(f.At.Line, endLine(f), pub(f.Pub)+f.Name+": "+p.typ(f.Type))
+				p.item(f.At.Line, endLine(f), field(f))
 			}
 			p.flushCommentsBefore(endLine(d))
 			p.indent--
 		})
-		p.line(s+" {\n"+body+p.pad()+"}", endLine(d))
+		p.line(s+"\n"+body+p.pad()+"}", endLine(d))
 	case *ast.EnumDecl:
 		pre := p.attrs(d.Attrs, d.At.Line)
 		p.begin(d.At.Line)
 		s := pre + pub(d.Pub) + "enum " + d.Name + p.typeParams(d.TypeParams)
-		if p.empty(len(d.Variants), d.At.Line, endLine(d)) {
+		if p.empty(len(d.Variants), d.At, d.End) {
 			p.line(s+" { }", endLine(d))
 			return
 		}
+		variant := func(v *ast.Variant) string {
+			t := v.Name
+			if len(v.Fields) > 0 {
+				var fs []string
+				for _, f := range v.Fields {
+					if f.Name != "" {
+						fs = append(fs, f.Name+": "+p.typ(f.Type))
+					} else {
+						fs = append(fs, p.typ(f.Type))
+					}
+				}
+				t += "(" + strings.Join(fs, ", ") + ")"
+			}
+			return t
+		}
+		if p.oneLine(d.At, d.End) {
+			var parts []string
+			for _, v := range d.Variants {
+				parts = append(parts, variant(v))
+			}
+			p.line(s+" { "+strings.Join(parts, ", ")+" }", endLine(d))
+			return
+		}
+		s += " {" + p.openTrail(d.At.Line, d.Variants[0].At.Line)
 		body := p.capture(func() {
 			p.indent++
 			p.lastLine = d.At.Line
 			for _, v := range d.Variants {
-				t := v.Name
-				if len(v.Fields) > 0 {
-					var fs []string
-					for _, f := range v.Fields {
-						if f.Name != "" {
-							fs = append(fs, f.Name+": "+p.typ(f.Type))
-						} else {
-							fs = append(fs, p.typ(f.Type))
-						}
-					}
-					t += "(" + strings.Join(fs, ", ") + ")"
-				}
-				p.item(v.At.Line, endLine(v), t)
+				p.item(v.At.Line, endLine(v), variant(v))
 			}
 			p.flushCommentsBefore(endLine(d))
 			p.indent--
 		})
-		p.line(s+" {\n"+body+p.pad()+"}", endLine(d))
+		p.line(s+"\n"+body+p.pad()+"}", endLine(d))
 	case *ast.InterfaceDecl:
 		pre := p.attrs(d.Attrs, d.At.Line)
 		p.begin(d.At.Line)
 		s := pre + pub(d.Pub) + "interface " + d.Name + p.typeParams(d.TypeParams)
-		if p.empty(len(d.AssocTypes)+len(d.Methods), d.At.Line, endLine(d)) {
+		if p.empty(len(d.AssocTypes)+len(d.Methods), d.At, d.End) {
 			p.line(s+" { }", endLine(d))
 			return
 		}
+		if len(d.AssocTypes) == 0 && len(d.Methods) == 1 && p.oneLine(d.At, d.End) {
+			p.line(s+" { "+p.funcDecl(d.Methods[0], true)+" }", endLine(d))
+			return
+		}
+		first := d.At.Line + 1
+		if len(d.AssocTypes) == 0 {
+			first = d.Methods[0].At.Line
+		}
+		s += " {" + p.openTrail(d.At.Line, first)
 		body := p.capture(func() {
 			p.indent++
 			p.lastLine = d.At.Line
@@ -301,16 +496,23 @@ func (p *printer) decl(d ast.Decl) {
 				p.item(d.At.Line+1, d.At.Line+1, "type "+a)
 			}
 			for _, m := range d.Methods {
-				p.item(m.At.Line, endLine(m), p.funcDecl(m, true))
+				p.begin(m.At.Line)
+				p.line(p.funcDecl(m, true), endLine(m))
 			}
 			p.flushCommentsBefore(endLine(d))
 			p.indent--
 		})
-		p.line(s+" {\n"+body+p.pad()+"}", endLine(d))
+		p.line(s+"\n"+body+p.pad()+"}", endLine(d))
 	case *ast.TypeDecl:
 		pre := p.attrs(d.Attrs, d.At.Line)
 		p.item(d.At.Line, endLine(d), pre+pub(d.Pub)+"type "+d.Name+p.typeParams(d.TypeParams)+" = "+p.typ(d.Type))
 	}
+}
+
+// oneLine reports whether a body between the positions from and to was
+// written on one line with no comment inside, and so stays on one.
+func (p *printer) oneLine(from, to token.Pos) bool {
+	return from.Line == to.Line && !p.commentWithin(from, to)
 }
 
 func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
@@ -322,10 +524,12 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 		fmt.Fprintf(&sb, "extern %q ", d.Extern)
 	}
 	sb.WriteString("fn ")
-	var params []string
+	var params []elem
+	last := d.At.Line
 	if d.Receiver != nil {
 		if inInterface || d.Receiver.Type == nil {
-			params = append(params, d.Receiver.Mode.String())
+			last = d.Receiver.At.Line
+			params = append(params, elem{last, last, func() string { return d.Receiver.Mode.String() }})
 		} else {
 			fmt.Fprintf(&sb, "(%s) ", p.param(d.Receiver))
 		}
@@ -333,12 +537,14 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 	sb.WriteString(d.Name)
 	sb.WriteString(p.typeParams(d.TypeParams))
 	for _, prm := range d.Params {
-		params = append(params, p.param(prm))
+		first := prm.At.Line
+		last = endLine(prm)
+		params = append(params, elem{first, last, func() string { return p.param(prm) }})
 	}
 	if d.Variadic {
-		params = append(params, "...")
+		params = append(params, elem{last, last, func() string { return "..." }})
 	}
-	sb.WriteString("(" + strings.Join(params, ", ") + ")")
+	sb.WriteString(p.list("(", ")", false, d.At.Line, d.ParamsEnd, nil, params))
 	if d.Result != nil {
 		sb.WriteString(" -> ")
 		if d.ResultBorrow {
@@ -534,7 +740,7 @@ func (p *printer) litPat(l *ast.LitPat) string {
 // was on one line in the source and holds at most one statement, else
 // one statement per line.
 func (p *printer) block(b *ast.Block) string {
-	if b.End.Line == b.At.Line && !p.commentInside(b) {
+	if p.oneLine(b.At, b.End) {
 		if len(b.Stmts) == 0 {
 			return "{ }"
 		}
@@ -544,6 +750,11 @@ func (p *printer) block(b *ast.Block) string {
 		}
 		return "{ " + strings.Join(parts, "; ") + " }"
 	}
+	first := 0
+	if len(b.Stmts) > 0 {
+		first = startLine(b.Stmts[0])
+	}
+	open := "{" + p.openTrail(b.At.Line, first)
 	body := p.capture(func() {
 		p.indent++
 		p.lastLine = b.At.Line // the first statement follows the brace
@@ -553,32 +764,22 @@ func (p *printer) block(b *ast.Block) string {
 		p.flushCommentsBefore(b.End.Line)
 		p.indent--
 	})
-	return "{\n" + body + p.pad() + "}"
+	return open + "\n" + body + p.pad() + "}"
 }
 
-// commentInside reports whether a comment sits within the block's lines.
-func (p *printer) commentInside(b *ast.Block) bool {
-	return p.ci < len(p.comments) && p.comments[p.ci].Pos.Line >= b.At.Line && p.comments[p.ci].Pos.Line <= b.End.Line
-}
-
+// stmtItem prints a statement as an item. A labelled loop starts at its
+// label, so no blank line comes between what precedes it and the label.
 func (p *printer) stmtItem(s ast.Stmt) {
-	start := s.Pos().Line
-	switch l := s.(type) {
-	case *ast.ForStmt:
-		if l.Label != "" {
-			p.item(start, start, l.Label+":")
-		}
-	case *ast.WhileStmt:
-		if l.Label != "" {
-			p.item(start, start, l.Label+":")
-		}
-	case *ast.LoopStmt:
-		if l.Label != "" {
-			p.item(start, start, l.Label+":")
-		}
+	p.begin(startLine(s))
+	p.line(p.fit(func() string { return p.stmt(s) }), endLine(s))
+}
+
+// label is the line a loop's label takes above it.
+func (p *printer) label(name string) string {
+	if name == "" {
+		return ""
 	}
-	p.begin(start)
-	p.line(p.stmt(s), endLine(s))
+	return name + ":\n" + p.pad()
 }
 
 func (p *printer) stmt(s ast.Stmt) string {
@@ -620,9 +821,9 @@ func (p *printer) stmt(s ast.Stmt) string {
 	case *ast.IfStmt:
 		return p.ifStmt(s)
 	case *ast.ForStmt:
-		return "for " + p.pattern(s.Pattern) + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
+		return p.label(s.Label) + "for " + p.pattern(s.Pattern) + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
 	case *ast.WhileStmt:
-		out := "while "
+		out := p.label(s.Label) + "while "
 		if s.Let != nil {
 			out += "let " + p.pattern(s.Let) + " = "
 			if s.Own {
@@ -631,7 +832,7 @@ func (p *printer) stmt(s ast.Stmt) string {
 		}
 		return out + p.expr(s.Cond) + " " + p.block(s.Body)
 	case *ast.LoopStmt:
-		return "loop " + p.block(s.Body)
+		return p.label(s.Label) + "loop " + p.block(s.Body)
 	case *ast.DeferStmt:
 		kw := "defer "
 		if s.OnErr {
@@ -681,7 +882,15 @@ func (p *printer) ifStmt(s *ast.IfStmt) string {
 	return out
 }
 
+// selectStmt prints a select. A case whose body is one statement that
+// began on the case's line keeps it there, unless that makes the line
+// too wide; any other body is indented below the case.
 func (p *printer) selectStmt(s *ast.SelectStmt) string {
+	first := 0
+	if len(s.Cases) > 0 {
+		first = s.Cases[0].At.Line
+	}
+	open := "select {" + p.openTrail(s.At.Line, first)
 	body := p.capture(func() {
 		p.indent++
 		p.lastLine = s.At.Line
@@ -697,7 +906,22 @@ func (p *printer) selectStmt(s *ast.SelectStmt) string {
 			default:
 				head = "case <-" + p.expr(c.Recv) + ":"
 			}
-			p.item(c.At.Line, c.At.Line, head)
+			p.begin(c.At.Line)
+			if len(c.Body) == 1 && startLine(c.Body[0]) == c.At.Line {
+				st := c.Body[0]
+				ci, last := p.ci, p.lastLine
+				text := p.fit(func() string { return p.stmt(st) })
+				if strings.Contains(text, "\n") {
+					p.line(head+" "+text, endLine(st))
+					continue
+				}
+				if len(p.pad())+p.width(head+" "+text) <= maxWidth {
+					p.line(head+p.mk.body+" "+text, endLine(st))
+					continue
+				}
+				p.ci, p.lastLine = ci, last
+			}
+			p.line(head, c.At.Line)
 			p.indent++
 			for _, st := range c.Body {
 				p.stmtItem(st)
@@ -707,7 +931,7 @@ func (p *printer) selectStmt(s *ast.SelectStmt) string {
 		p.flushCommentsBefore(endLine(s))
 		p.indent--
 	})
-	return "select {\n" + body + p.pad() + "}"
+	return open + "\n" + body + p.pad() + "}"
 }
 
 // ---------------------------------------------------------------------------
@@ -758,7 +982,15 @@ func (p *printer) expr(e ast.Expr) string {
 	case *ast.UnaryExpr:
 		return e.Op.String() + p.expr(e.X)
 	case *ast.BinaryExpr:
-		return p.expr(e.X) + " " + e.Op.String() + " " + p.expr(e.Y)
+		// A break after the operator is kept, the rest indented once.
+		x := p.expr(e.X)
+		if startLine(e.Y) > endLine(e.X) {
+			p.indent++
+			y := p.pad() + p.expr(e.Y)
+			p.indent--
+			return x + " " + e.Op.String() + "\n" + y
+		}
+		return x + " " + e.Op.String() + " " + p.expr(e.Y)
 	case *ast.RangeExpr:
 		op := ".."
 		if e.Inclusive {
@@ -787,21 +1019,18 @@ func (p *printer) expr(e ast.Expr) string {
 		}
 		return "(" + p.exprList(e.Elems) + ")"
 	case *ast.ArrayLit:
+		var elems []elem
+		for _, x := range e.Elems {
+			first, last := lines(x)
+			elems = append(elems, elem{first, last, func() string { return p.expr(x) }})
+		}
 		if e.Type != nil {
-			return p.typ(e.Type) + p.braced(e.At.Line, e.Elems, func(x ast.Expr) string { return p.expr(x) })
-		}
-		if len(e.Elems) > 0 && e.Elems[0].Pos().Line > e.At.Line {
-			var sb strings.Builder
-			sb.WriteString("[\n")
-			p.indent++
-			for _, x := range e.Elems {
-				sb.WriteString(p.pad() + p.expr(x) + ",\n")
+			if len(elems) == 0 {
+				return p.typ(e.Type) + "{}"
 			}
-			p.indent--
-			sb.WriteString(p.pad() + "]")
-			return sb.String()
+			return p.typ(e.Type) + p.list("{", "}", true, endLine(e.Type), e.End, e, elems)
 		}
-		return "[" + p.exprList(e.Elems) + "]"
+		return p.list("[", "]", false, e.At.Line, e.End, e, elems)
 	case *ast.ParenExpr:
 		return "(" + p.expr(e.X) + ")"
 	case *ast.FuncLit:
@@ -855,80 +1084,167 @@ func (p *printer) expr(e ast.Expr) string {
 	return fmt.Sprintf("/* unknown expression %T */", e)
 }
 
-// args renders a call's arguments: on one line, or one per line when the
-// first argument started a new line in the source.
+// args renders a call's arguments.
 func (p *printer) args(c *ast.CallExpr) string {
-	if len(c.Args) == 0 {
-		return "()"
-	}
-	one := func(a *ast.Arg) string {
-		if a.Name != "" {
-			return a.Name + ": " + p.expr(a.Value)
-		}
-		return p.expr(a.Value)
-	}
-	if c.Args[0].At.Line == c.At.Line {
-		var parts []string
-		for _, a := range c.Args {
-			parts = append(parts, one(a))
-		}
-		return "(" + strings.Join(parts, ", ") + ")"
-	}
-	var sb strings.Builder
-	sb.WriteString("(\n")
-	p.indent++
+	var elems []elem
 	for _, a := range c.Args {
-		sb.WriteString(p.pad() + one(a) + ",\n")
+		first, last := lines(a)
+		elems = append(elems, elem{first, last, func() string {
+			if a.Name != "" {
+				return a.Name + ": " + p.expr(a.Value)
+			}
+			return p.expr(a.Value)
+		}})
 	}
-	p.indent--
-	sb.WriteString(p.pad() + ")")
-	return sb.String()
+	return p.list("(", ")", false, endLine(c.Fun), c.End, nil, elems)
 }
 
 func (p *printer) structFields(e *ast.StructLit) string {
 	if len(e.Fields) == 0 {
 		return "{}"
 	}
-	one := func(f *ast.FieldInit) string { return f.Name + ": " + p.expr(f.Value) }
-	if e.Fields[0].At.Line == e.At.Line {
-		var parts []string
-		for _, f := range e.Fields {
-			parts = append(parts, one(f))
-		}
-		return "{ " + strings.Join(parts, ", ") + " }"
-	}
-	var sb strings.Builder
-	sb.WriteString("{\n")
-	p.indent++
+	var elems []elem
 	for _, f := range e.Fields {
-		sb.WriteString(p.pad() + one(f) + ",\n")
+		first, last := lines(f)
+		elems = append(elems, elem{first, last, func() string { return f.Name + ": " + p.expr(f.Value) }})
 	}
-	p.indent--
-	sb.WriteString(p.pad() + "}")
-	return sb.String()
+	return p.list("{", "}", true, endLine(e.Type), e.End, nil, elems)
 }
 
-// braced renders `{ a, b }` or, when the elements started a new line,
-// one per line.
-func (p *printer) braced(line int, xs []ast.Expr, one func(ast.Expr) string) string {
-	if len(xs) == 0 {
-		return "{}"
+// elem is one element of a list: the source lines it spans and how to
+// render it. Rendering is deferred so that the comments before an
+// element are printed before the element takes the ones inside it.
+type elem struct {
+	first, last int
+	text        func() string
+}
+
+// list renders a delimited list: a literal's elements, a call's
+// arguments, a struct literal's fields, a function's parameters. The
+// opening delimiter is on source line openLine and the closing one at
+// closeAt.
+//
+// A list the source kept on the lines of its neighbours stays that way.
+// One the author broke, by starting an element on a new line, is printed
+// in rows: the opening delimiter ends its line, each source line of
+// elements is a row, indented and ending in a comma, and the closing
+// delimiter takes its own line. When every row holds the same number of
+// elements their columns are aligned. A comment above a row or at its
+// end stays with the row.
+//
+// node, when not nil, makes the list a candidate for wrapping (see fit).
+func (p *printer) list(open, close string, spaced bool, openLine int, closeAt token.Pos, node ast.Node, elems []elem) string {
+	if len(elems) == 0 {
+		return open + close
 	}
-	if xs[0].Pos().Line == line {
+	forced := node != nil && p.forced[node]
+	broken := elems[0].first > openLine
+	for i := 1; i < len(elems) && !broken; i++ {
+		broken = elems[i].first > elems[i-1].last
+	}
+	if !broken && !forced {
 		var parts []string
-		for _, x := range xs {
-			parts = append(parts, one(x))
+		for _, e := range elems {
+			parts = append(parts, e.text())
 		}
-		return "{ " + strings.Join(parts, ", ") + " }"
+		text := open + strings.Join(parts, ", ") + close
+		if spaced {
+			text = open + " " + strings.Join(parts, ", ") + " " + close
+		}
+		if node != nil && !strings.Contains(text, "\n") {
+			p.cands = append(p.cands, cand{node, text})
+		}
+		return text
 	}
+
+	type row struct {
+		lead  string // the comments above, and a blank line if there was one
+		cells []string
+		trail string
+	}
+	var rows []row
 	var sb strings.Builder
-	sb.WriteString("{\n")
-	p.indent++
-	for _, x := range xs {
-		sb.WriteString(p.pad() + one(x) + ",\n")
+	sb.WriteString(open)
+	if !forced {
+		sb.WriteString(p.openTrail(openLine, elems[0].first))
 	}
+	sb.WriteString("\n")
+	p.indent++
+	if !forced {
+		p.lastLine = openLine
+	}
+	for i := 0; i < len(elems); {
+		j := i + 1
+		for !forced && j < len(elems) && elems[j].first <= elems[j-1].last {
+			j++
+		}
+		var r row
+		if !forced {
+			r.lead = p.capture(func() { p.begin(elems[i].first) })
+		}
+		for _, e := range elems[i:j] {
+			r.cells = append(r.cells, e.text())
+		}
+		// A comment after the closing delimiter is not the row's.
+		if end := elems[j-1].last; !forced && p.commentWithin(token.Pos{Line: end}, closeAt) {
+			r.trail = p.trailing(end)
+			p.lastLine = end
+		} else if !forced && end > p.lastLine {
+			p.lastLine = end
+		}
+		rows = append(rows, r)
+		i = j
+	}
+	tail := ""
+	if !forced {
+		tail = p.capture(func() { p.flushCommentsBefore(closeAt.Line) })
+	}
+
+	// Columns align when the rows form a table of one-line cells: the
+	// same number in every row, but for a last row that may run short
+	// once two full ones have set the columns.
+	cols := len(rows[0].cells)
+	table := len(rows) > 1 && cols > 1
+	for i, r := range rows {
+		short := i == len(rows)-1 && i >= 2 && len(r.cells) < cols
+		if len(r.cells) != cols && !short {
+			table = false
+		}
+		for _, c := range r.cells {
+			if strings.Contains(c, "\n") {
+				table = false
+			}
+		}
+	}
+	widths := make([]int, cols)
+	if table {
+		for _, r := range rows {
+			for k, c := range r.cells {
+				if w := p.width(c); w > widths[k] {
+					widths[k] = w
+				}
+			}
+		}
+	}
+	for _, r := range rows {
+		sb.WriteString(r.lead)
+		sb.WriteString(p.pad())
+		for k, c := range r.cells {
+			sb.WriteString(c)
+			sb.WriteString(",")
+			if k < len(r.cells)-1 {
+				sb.WriteString(" ")
+				if table {
+					sb.WriteString(strings.Repeat(" ", widths[k]-p.width(c)))
+				}
+			}
+		}
+		sb.WriteString(r.trail)
+		sb.WriteString("\n")
+	}
+	sb.WriteString(tail)
 	p.indent--
-	sb.WriteString(p.pad() + "}")
+	sb.WriteString(p.pad() + close)
 	return sb.String()
 }
 
@@ -938,38 +1254,120 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 		head += "own "
 	}
 	head += p.expr(e.Subject) + " {"
-	// Arrows align on the longest pattern of ordinary length; a very
-	// long pattern (an or-pattern, say) gets a single space and does not
-	// push the others out.
-	width := 0
+	armBody := func(arm *ast.MatchArm) string {
+		if be, ok := arm.Body.(*ast.BlockExpr); ok && be.Bare && len(be.Block.Stmts) == 1 {
+			return p.stmt(be.Block.Stmts[0])
+		} else if ok {
+			return p.block(be.Block)
+		}
+		return p.expr(arm.Body)
+	}
+	// Like a block, a match written on one line stays on one.
+	if len(e.Arms) > 0 && p.oneLine(e.At, e.End) {
+		var arms []string
+		for _, arm := range e.Arms {
+			arms = append(arms, p.pattern(arm.Pattern)+" => "+armBody(arm))
+		}
+		return head + " " + strings.Join(arms, ", ") + " }"
+	}
+	open := e.At.Line
+	if l := endLine(e.Subject); l > open {
+		open = l
+	}
+	first := 0
+	if len(e.Arms) > 0 {
+		first = e.Arms[0].At.Line
+	}
+	head += p.openTrail(open, first)
+	// One arm to a line, the arrows aligned. A pattern much longer than
+	// the shortest does not push the others out: see columns.
 	pats := make([]string, len(e.Arms))
+	widths := make([]int, len(e.Arms))
 	for i, arm := range e.Arms {
 		pats[i] = p.pattern(arm.Pattern)
-		if n := len(pats[i]); n > width && n <= 24 {
-			width = n
-		}
+		widths[i] = utf8.RuneCountInString(pats[i])
 	}
+	cols := columns(widths, alignSpan)
 	body := p.capture(func() {
 		p.indent++
-		p.lastLine = e.At.Line
+		p.lastLine = open
 		for i, arm := range e.Arms {
 			p.begin(arm.At.Line)
-			var b string
-			if be, ok := arm.Body.(*ast.BlockExpr); ok && be.Bare && len(be.Block.Stmts) == 1 {
-				b = p.stmt(be.Block.Stmts[0])
-			} else if ok {
-				b = p.block(be.Block)
-			} else {
-				b = p.expr(arm.Body)
-			}
-			gap := ""
-			if len(pats[i]) < width {
-				gap = strings.Repeat(" ", width-len(pats[i]))
-			}
-			p.line(pats[i]+gap+" => "+b, endLine(arm))
+			pat := pats[i] + strings.Repeat(" ", cols[i]-widths[i])
+			p.line(pat+" => "+armBody(arm), endLine(arm))
 		}
 		p.flushCommentsBefore(endLine(e))
 		p.indent--
 	})
 	return head + "\n" + body + p.pad() + "}"
+}
+
+// ---------------------------------------------------------------------------
+// Alignment
+
+// alignColumns replaces the marks in the printed text with the spaces
+// that align each column within a run: adjacent lines at the same
+// indentation that carry the same mark.
+func alignColumns(text string, mk marks) string {
+	ls := strings.Split(text, "\n")
+	alignRuns(ls, mk.body, "", true)
+	alignRuns(ls, mk.comment, "  ", false)
+	return strings.Join(ls, "\n")
+}
+
+// alignRuns aligns one mark. A tiered column is one that a long outlier
+// must not drag (see columns). An untiered one, a trailing comment,
+// aligns on the longest line of the run.
+func alignRuns(ls []string, mark, sep string, tiered bool) {
+	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " ")) }
+	for i := 0; i < len(ls); {
+		if !strings.Contains(ls[i], mark) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(ls) && strings.Contains(ls[j], mark) && indent(ls[j]) == indent(ls[i]) {
+			j++
+		}
+		widths := make([]int, j-i)
+		for k := range widths {
+			widths[k] = utf8.RuneCountInString(ls[i+k][:strings.Index(ls[i+k], mark)])
+		}
+		span := 1 << 30
+		if tiered {
+			span = alignSpan
+		}
+		for k, to := range columns(widths, span) {
+			l := ls[i+k]
+			at := strings.Index(l, mark)
+			ls[i+k] = l[:at] + strings.Repeat(" ", to-widths[k]) + sep + l[at+len(mark):]
+		}
+		i = j
+	}
+}
+
+// columns gives each width the column it is padded to: the widest of
+// its tier. The first tier is the widths within span of the narrowest;
+// those beyond it form tiers among themselves by the same rule, so that
+// one long pattern neither drags the short ones out nor, when there are
+// several, leaves them ragged.
+func columns(widths []int, span int) []int {
+	order := make([]int, len(widths))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return widths[order[a]] < widths[order[b]] })
+	out := make([]int, len(widths))
+	for i := 0; i < len(order); {
+		base := widths[order[i]]
+		j := i
+		for j < len(order) && widths[order[j]]-base <= span {
+			j++
+		}
+		for _, k := range order[i:j] {
+			out[k] = widths[order[j-1]]
+		}
+		i = j
+	}
+	return out
 }

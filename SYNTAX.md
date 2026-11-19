@@ -681,6 +681,74 @@ while let Some(job) = own next {
 }
 ```
 
+## 20b. Formatting
+
+`aljuna fmt` prints one style and takes no options, and what it prints
+formats to itself. Where the rules below leave a choice, the choice is
+the author's and it is kept.
+
+Indentation is four spaces. Binary operators and `=>` take a space on
+each side; a comma takes one after. Blank lines are kept, several
+collapsing to one, and none is added.
+
+A body written on one line stays on one line: a block, a `struct`, an
+`enum`, a one-method `interface`, a `match` (its arms joined by commas).
+Written across lines, it takes one member to a line.
+
+A list is a literal's elements, a call's arguments, a struct literal's
+fields, or a function's parameters. Written on one line it stays on one.
+When an element starts a line of its own the list is printed in rows:
+the opening delimiter ends its line, each source line of elements makes
+one row, indented, every row ends in a comma, and the closing delimiter
+takes a line. When every row holds the same number of elements their
+columns are aligned; a last row may run short once two full ones have
+set the columns. An array or list literal written on one line that would
+run past column 100 is wrapped, one element to a line; nothing else is
+wrapped for width.
+
+```
+let font: [10]u8 = [
+    0xF0, 0x90, 0x90, 0x90, 0xF0,
+    0x20, 0x60, 0x20, 0x20, 0x70,
+]
+```
+
+A line break after a binary operator is kept, and what follows is
+indented once.
+
+The arrows of a `match` align on the longest pattern. A pattern more
+than 24 columns longer than the shortest is set apart, so that it does
+not push the others out; the patterns set apart align among themselves
+by the same rule.
+
+```
+match e {
+    Key(k) => name(k)
+    Click(Left, x, y) | Click(Middle, x, y) | Click(Right, x, y) => at(x, y)
+    Quit   => "quit"
+}
+```
+
+A `select` case whose body is a single statement that began on the
+case's line keeps it there, unless the line would pass column 100; any
+other body is indented below the case. The bodies kept on adjacent case
+lines align, under the rule for arrows. A loop label is printed directly
+above its loop.
+
+A comment stays with what it was written beside. One on a line of its
+own stays above the declaration, statement, field, variant, arm, case or
+row that follows it. One that ends a line stays at the end of that line,
+two spaces after the code, including after an opening brace and after a
+block written on one line. Trailing comments on adjacent lines at the
+same indentation align on the longest of those lines.
+
+```
+struct Machine {
+    mem: [4096]u8        // the program starts at 0x200
+    display: [2048]bool  // 64 x 32, row-major
+}
+```
+
 ## 21. Open syntax questions
 
 None open. Everything here has survived a parser, a type checker, a
