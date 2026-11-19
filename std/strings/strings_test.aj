@@ -65,8 +65,8 @@ fn at(s: string, sub: string) -> int {
     assert(at(s, s) == 0, "the whole string")
     assert(contains(s, "6789abcdefghijklmnopqrstuvwxyz"), "tail match")
     assert(at("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "aab") == 32, "repeated first byte")
-    assert(to_upper("hello, w\u{f6}rld! abcdefghijklmnopqrstuvwxyz{") == "HELLO, W\u{f6}RLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ{", "upper leaves non-ascii alone")
-    assert(to_lower("HELLO, W\u{d6}RLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ@[") == "hello, w\u{d6}rld! abcdefghijklmnopqrstuvwxyz@[", "lower leaves non-ascii alone")
+    assert(to_upper("hello, world! abcdefghijklmnopqrstuvwxyz{`") == "HELLO, WORLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ{`", "upper across a block")
+    assert(to_lower("HELLO, WORLD! ABCDEFGHIJKLMNOPQRSTUVWXYZ@[") == "hello, world! abcdefghijklmnopqrstuvwxyz@[", "lower across a block")
 }
 
 @test fn last_index_finds_the_final_match() {
@@ -107,6 +107,30 @@ fn at(s: string, sub: string) -> int {
     assert(is_lower('q') && is_lower('é') && !is_lower('Q'), "lower")
     assert(is_alpha('é') && is_alnum('9') && !is_alnum('-') && is_punct('-'), "alpha, alnum, punct")
     assert(rune_upper('é') == 'É' && rune_lower('É') == 'é' && rune_upper('1') == '1', "case maps")
+}
+
+@test fn rune_classes_beyond_latin_1() {
+    assert(is_space(rune(0x3000)) && is_space(rune(0xA0)) && !is_space(rune(0x200B)), "space")
+    assert(is_digit(rune(0x663)) && !is_digit('½'), "digit")
+    assert(is_upper('Я') && is_lower('я') && is_upper('Σ') && !is_upper('σ') && !is_lower('中'), "upper and lower")
+    assert(is_alpha('中') && is_alpha('λ') && is_alpha(rune(0x10428)) && !is_alpha('×') && is_alnum(rune(0x663)), "alpha and alnum")
+    assert(is_punct('+') && is_punct('!') && is_punct('¿') && is_punct('€') && is_punct(rune(0x3002)) && !is_punct('é') && !is_punct(' '), "punctuation and symbols")
+    assert(rune_upper('я') == 'Я' && rune_lower('Σ') == 'σ' && u32(rune_upper('ÿ')) == 0x178 && rune_upper('ß') == 'ß', "case maps")
+    assert(u32(rune_lower(rune(0x10400))) == 0x10428 && u32(rune_upper(rune(0xAB70))) == 0x13A0, "outside the BMP and Cherokee")
+}
+
+@test fn case_of_strings_beyond_ascii() {
+    assert(to_upper("hello, wörld") == "HELLO, WÖRLD" && to_lower("HELLO, WÖRLD") == "hello, wörld", "Latin-1")
+    assert(to_upper("привет, мир") == "ПРИВЕТ, МИР" && to_lower("ΚΑΛΗΜΈΡΑ") == "καλημέρα", "Cyrillic and Greek")
+    assert(to_upper("straße") == "STRASSE" && to_lower("İ") == "i" && to_upper("ı") == "I", "sharp s and the Turkish letters")
+    // A non-ASCII byte in the sixteen-byte blocks, in the tail after
+    // them, and nowhere.
+    assert(to_upper("abcdefghijklmnopqrstuvwxyzé0123456789abcdef") == "ABCDEFGHIJKLMNOPQRSTUVWXYZÉ0123456789ABCDEF", "in a later block")
+    assert(to_upper("abcdefghijklmnopqrsé") == "ABCDEFGHIJKLMNOPQRSÉ" && to_lower("É") == "é", "in the tail")
+    assert(to_upper("abcdefghijklmnopqrs") == "ABCDEFGHIJKLMNOPQRS" && to_upper("") == "" && to_lower("") == "", "all ASCII")
+    assert(to_upper("a\xffb") == "A\xffB" && to_lower("A\xc3") == "a\xc3", "bytes that are not UTF-8 pass through")
+    let up = to_upper
+    assert(up("é") == "É", "as a function value")
 }
 
 @test fn trims_lines_counts_pads() {

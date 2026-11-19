@@ -441,8 +441,9 @@ void aj_sb_push_fmt_uint(aj_sb *sb, aj_uint v, const char *spec, aj_size speclen
 void aj_sb_push_fmt_f64(aj_sb *sb, aj_f64 v, const char *spec, aj_size speclen);
 void aj_sb_push_fmt_str(aj_sb *sb, aj_string v, const char *spec, aj_size speclen);
 aj_string aj_sb_into_string(aj_sb *sb);
-/* ASCII case mapping of s into a new string, sixteen bytes at a time. */
-aj_string aj_str_case(aj_string s, bool upper);
+/* ASCII case mapping of s into a new string, sixteen bytes at a time;
+ * false when s is not all ASCII. */
+bool aj_str_case_ascii(aj_string s, bool upper, aj_string *out);
 static inline void aj_sb_drop(aj_sb *sb) { free(sb->data); }
 aj_sb aj_sb_copy(const aj_sb *sb);
 

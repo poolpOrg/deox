@@ -566,6 +566,16 @@ detail the type does not expose.
   `strbuf`.
 - **Comparison and hashing are bytewise.** Locale-aware collation is a
   library.
+- **Case is Unicode's, without locale or context.** The rune mappings
+  are the simple one-to-one ones. The string mappings add the common
+  full ones that change length: a sharp s is `SS` in upper case, and
+  the Latin ligatures are spelled out. A capital I with a dot lowers
+  to a plain `i` and a dotless i raises to a plain `I`, as in Go; a
+  final sigma is not given its final form; the Greek letters with an
+  iota subscript and the other rare full mappings keep their simple
+  form. A byte that is not UTF-8 passes through a case change as it
+  is. Comparison without case (`unicode.equal_fold`) is simple
+  folding, so a sharp s does not equal `ss`.
 
 ## 6. Concurrency
 
@@ -872,8 +882,16 @@ bool, int, float, string and duration flags, long and short names,
 `--name=value`, `--` and the positional rest, parse_or_exit and a
 usage text); `strings` (search,
 split, join, trim, case, parse_int in any base, parse_float, runes:
-decoding, counting, classes and case maps for ASCII and Latin-1, lines,
-count, split_n, padding, reverse, and bytes to and from strings);
+decoding, counting, classes and case maps, lines, count, split_n,
+padding, reverse, and bytes to and from strings; case and classes
+answer for ASCII on the spot, sixteen bytes at a time for a string,
+and ask `unicode` about the rest); `unicode` (for every code point:
+upper, lower, title and simple_fold of a rune, the classes is_letter,
+is_upper, is_lower, is_digit, is_number, is_space, is_punct,
+is_symbol and is_control, to_upper, to_lower and to_title of a
+string, and equal_fold; its range tables are generated from Go's
+`unicode` package by `internal/unicodegen` and state their Unicode
+version);
 `math` (libm, nan and inf tests, integer min, max, abs, clamp, gcd,
 lcm and ipow, popcount and the zero counts); `time` (Duration with
 constructors, parse_duration and a readable format, sleep, since,

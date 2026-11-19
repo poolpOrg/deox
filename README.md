@@ -59,7 +59,7 @@ cleanup, no tracing garbage collector.
   `llvm2.go`, `llvm3.go`) and the C runtime (`runtime/aj.h`,
   `runtime/aj.c`).
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
-  `strings`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
+  `strings`, `unicode`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
   `context`, `sync`, `random`, `log`, `hash`, `sha256`, `sha1`, `hmac`,
   `hex`, `base64`, `binary`, `json`, `runtime`, `ffi`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
@@ -76,6 +76,10 @@ cleanup, no tracing garbage collector.
   its source and its `///` comments, as text in the terminal or as a
   static HTML site, checked against every package of the standard
   library.
+- `internal/unicodegen` — writes `std/unicode/tables.aj`, the range
+  tables of the `unicode` package, from Go's own `unicode` package
+  (`go run ./internal/unicodegen`); its test compares what the library
+  answers for every code point with Go.
 - `bench/` — nine benchmarks against C, Rust, and Go (`python3 bench/suite.py`),
   with results and the weak points they found in `bench/RESULTS.md`.
 - `scripts/linux-test.sh` — the suite and every test program on Linux

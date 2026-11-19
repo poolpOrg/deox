@@ -144,22 +144,38 @@ void aj_sb_reserve(aj_sb *sb, aj_size extra) {
 	sb->cap = cap;
 }
 
-aj_string aj_str_case(aj_string s, bool upper) {
-	aj_sb sb = aj_sb_new();
-	aj_sb_reserve(&sb, s.len);
+/* ASCII case mapping of a string that is all ASCII; false, and nothing
+ * left allocated, when a byte above 127 is in it: those are for
+ * std/unicode. The bytes are ORed together as they are mapped, so the
+ * test costs no second pass, and they are mapped straight into the new
+ * string's buffer. */
+bool aj_str_case_ascii(aj_string s, bool upper, aj_string *out) {
+	aj_strbuf *r = aj_strbuf_alloc(s.len);
 	const unsigned char *d = (const unsigned char *)aj_str_data(s);
-	unsigned char *o = (unsigned char *)sb.data;
+	unsigned char *o = (unsigned char *)r->data;
 	unsigned char lo = upper ? 'a' : 'A', hi = upper ? 'z' : 'Z';
+	uint64_t seen = 0;
 	aj_size i = 0;
 #if AJ_VEC
-	for (; i + 16 <= s.len; i += 16) aj_vec_case(d + i, o + i, lo, hi);
+	for (; i + 16 <= s.len; i += 16) {
+		uint64_t a, b;
+		memcpy(&a, d + i, 8);
+		memcpy(&b, d + i + 8, 8);
+		seen |= a | b;
+		aj_vec_case(d + i, o + i, lo, hi);
+	}
 #endif
 	for (; i < s.len; i++) {
 		unsigned char c = d[i];
+		seen |= c;
 		o[i] = (c >= lo && c <= hi) ? (unsigned char)(c ^ 0x20) : c;
 	}
-	sb.len = s.len;
-	return aj_sb_into_string(&sb);
+	if (seen & 0x8080808080808080ull) {
+		aj_str_drop((aj_string){r, 0, s.len});
+		return false;
+	}
+	*out = (aj_string){r, 0, s.len};
+	return true;
 }
 
 void aj_sb_push_bytes(aj_sb *sb, const char *data, aj_size len) {

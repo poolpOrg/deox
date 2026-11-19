@@ -1,3 +1,5 @@
+import "unicode"
+
 /// Lazily iterates the whitespace-separated fields of a string. Each field
 /// is a substring sharing the original buffer (SPEC §5.2).
 @builtin @shareable @copyable
@@ -22,9 +24,10 @@ pub struct Fields { }
 @builtin pub fn trim_space(s: string) -> string
 /// s with every occurrence of old replaced by new.
 @builtin pub fn replace(s: string, old: string, new: string) -> string
-/// ASCII case changes; other bytes pass through.
-@builtin pub fn to_upper(s: string) -> string
-@builtin pub fn to_lower(s: string) -> string
+// The case of an all-ASCII string changed sixteen bytes at a time, or
+// None when a byte of s is not ASCII.
+@builtin fn ascii_upper(s: string) -> Option[string]
+@builtin fn ascii_lower(s: string) -> Option[string]
 /// s repeated n times.
 @builtin pub fn repeat(s: string, n: size) -> string
 /// A decimal integer with an optional sign, or None.
@@ -48,23 +51,7 @@ pub struct Fields { }
 /// The rune at byte offset i of s and its length in bytes; an invalid
 /// or truncated sequence is U+FFFD taking one byte (SPEC §5.2).
 pub fn decode_rune(s: string, i: size) -> (rune, size) {
-    let b0 = u32(s[i])
-    if b0 < 0x80 { return (rune(b0), 1) }
-    var need: size = 0
-    var cp: u32 = 0
-    var min: u32 = 0
-    if b0 >= 0xC2 && b0 <= 0xDF { need = 1; cp = b0 & 0x1F; min = 0x80 }
-    else if b0 >= 0xE0 && b0 <= 0xEF { need = 2; cp = b0 & 0x0F; min = 0x800 }
-    else if b0 >= 0xF0 && b0 <= 0xF4 { need = 3; cp = b0 & 0x07; min = 0x10000 }
-    else { return (rune(0xFFFD), 1) }
-    if i + need >= s.len() { return (rune(0xFFFD), 1) }
-    for k in 1..=need {
-        let b = u32(s[i + k])
-        if b < 0x80 || b > 0xBF { return (rune(0xFFFD), 1) }
-        cp = (cp << 6) | (b & 0x3F)
-    }
-    if cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) { return (rune(0xFFFD), 1) }
-    return (rune(cp), need + 1)
+    return unicode.decode_rune(s, i)
 }
 
 /// The runes of a string in order, decoded from UTF-8.
@@ -112,53 +99,87 @@ pub fn from_runes(rs: List[rune]) -> string {
     return sb.into_string()
 }
 
-/// ASCII and Latin-1 classes; anything beyond is neither.
+/// s in upper case. ASCII text takes a fast path; anything else goes
+/// through unicode.to_upper, which maps every script and writes a
+/// sharp s as "SS".
+pub fn to_upper(s: string) -> string {
+    return ascii_upper(s) or unicode.to_upper(s)
+}
+
+/// s in lower case, by unicode.to_lower when it is not all ASCII.
+pub fn to_lower(s: string) -> string {
+    return ascii_lower(s) or unicode.to_lower(s)
+}
+
+// The classes and case maps answer for ASCII here and ask the unicode
+// package about everything else.
+
+/// Whether r is white space (Unicode White_Space).
 pub fn is_space(r: rune) -> bool {
     let c = u32(r)
-    return c == 32 || (c >= 9 && c <= 13) || c == 0x85 || c == 0xA0
+    if c < 0x80 { return c == 32 || (c >= 9 && c <= 13) }
+    return unicode.is_space(r)
 }
 
+/// Whether r is a decimal digit, in any script.
 pub fn is_digit(r: rune) -> bool {
     let c = u32(r)
-    return c >= 48 && c <= 57
+    if c < 0x80 { return c >= 48 && c <= 57 }
+    return unicode.is_digit(r)
 }
 
+/// Whether r is an upper-case letter.
 pub fn is_upper(r: rune) -> bool {
     let c = u32(r)
-    return (c >= 65 && c <= 90) || (c >= 0xC0 && c <= 0xDE && c != 0xD7)
+    if c < 0x80 { return c >= 65 && c <= 90 }
+    return unicode.is_upper(r)
 }
 
+/// Whether r is a lower-case letter.
 pub fn is_lower(r: rune) -> bool {
     let c = u32(r)
-    return (c >= 97 && c <= 122) || (c >= 0xDF && c <= 0xFF && c != 0xF7)
+    if c < 0x80 { return c >= 97 && c <= 122 }
+    return unicode.is_lower(r)
 }
 
+/// Whether r is a letter, with or without case.
 pub fn is_alpha(r: rune) -> bool {
-    return is_upper(r) || is_lower(r)
+    let c = u32(r)
+    if c < 0x80 { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+    return unicode.is_letter(r)
 }
 
+/// Whether r is a letter or a decimal digit.
 pub fn is_alnum(r: rune) -> bool {
     return is_alpha(r) || is_digit(r)
 }
 
-/// ASCII punctuation.
+/// Whether r is punctuation or a symbol: in ASCII, every printing
+/// character that is not a letter, a digit or the space.
 pub fn is_punct(r: rune) -> bool {
     let c = u32(r)
-    return (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126)
+    if c < 0x80 { return (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126) }
+    return unicode.is_punct(r) || unicode.is_symbol(r)
 }
 
-/// The upper-case form of an ASCII or Latin-1 letter; others pass.
+/// The upper-case form of r, or r when it has none.
 pub fn rune_upper(r: rune) -> rune {
     let c = u32(r)
-    if (c >= 97 && c <= 122) || (c >= 0xE0 && c <= 0xFE && c != 0xF7) { return rune(c - 32) }
-    return r
+    if c < 0x80 {
+        if c >= 97 && c <= 122 { return rune(c - 32) }
+        return r
+    }
+    return unicode.upper(r)
 }
 
-/// The lower-case form of an ASCII or Latin-1 letter; others pass.
+/// The lower-case form of r, or r when it has none.
 pub fn rune_lower(r: rune) -> rune {
     let c = u32(r)
-    if (c >= 65 && c <= 90) || (c >= 0xC0 && c <= 0xDE && c != 0xD7) { return rune(c + 32) }
-    return r
+    if c < 0x80 {
+        if c >= 65 && c <= 90 { return rune(c + 32) }
+        return r
+    }
+    return unicode.lower(r)
 }
 
 // ---------------------------------------------------------------------

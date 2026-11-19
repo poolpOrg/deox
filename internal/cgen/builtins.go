@@ -332,8 +332,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return aj_str_copy(p_s);"
 	case "strings..from_bytes":
 		body = "return aj_str_copy(p_b);"
-	case "strings..to_upper", "strings..to_lower":
-		body = fmt.Sprintf("return aj_str_case(p_s, %v);", fn.Name() == "to_upper")
+	case "strings..ascii_upper", "strings..ascii_lower":
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("%s r;\n\tr.tag = !aj_str_case_ascii(p_s, %v, &r.u.Some._0);\n\treturn r;", rt, fn.Name() == "ascii_upper")
 	case "strings..repeat":
 		body = `aj_sb sb = aj_sb_new();
 	for (aj_size i = 0; i < p_n; i++) aj_sb_push_str(&sb, p_s);
