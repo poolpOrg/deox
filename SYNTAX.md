@@ -128,7 +128,10 @@ bool  rune  string  bytes  strbuf
 
 [4]u8            // fixed array, length is part of the type
 []u8             // slice: a borrow of contiguous elements; a[..] borrows all of a,
-                 // and an array or a List passed to a []T parameter is borrowed so
+                 // and an array or a List passed to a []T parameter is borrowed so.
+                 // A parameter, a local or a `-> borrow []T` result may be a slice;
+                 // nothing else may hold one, and a local borrows what it views
+                 // until its scope ends (SPEC §2.2).
                  // literals: [1, 2, 3] infers, from what is wanted, another
                  // branch or the other side of ==; [4]u8{} is zeroed; [4]u8{1, 2} fills
                  // [] is the empty array where a [0]T or a []T parameter wants one
@@ -541,6 +544,13 @@ fallback  or
   so `0..n+1` is `0..(n+1)`.
 - `or` is lowest and right-associative, so `a or b or c` tries each in
   turn.
+- Operands are evaluated left to right, as written: an operator's
+  operands, a receiver and then its arguments (named ones in the order
+  written), a literal's elements and fields, a collection before its
+  index. An assignment evaluates its right side first. An operand that
+  is read where it lies may not be followed by one that changes what it
+  reads: `xs[0] == take(&xs)` is refused, `take(&xs) == xs[0]` is not
+  (SPEC §2.9).
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.
