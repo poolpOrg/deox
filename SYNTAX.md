@@ -180,6 +180,15 @@ consume(conn)                             // move is implicit
 let again = conn                          // error: conn was moved
 ```
 
+A field cannot be moved out of its struct, and is exchanged instead:
+
+```
+let old = replace(&conn.buf, strbuf())    // what was there, now owned
+swap(&p.left, &p.right)                   // two places change values
+let job = worker.current.take()           // an Option field: its value, None left behind
+let prev = worker.current.replace(next)   // Some(next) put there, the old Option returned
+```
+
 Explicit copy is a method call, because it is the only place a count moves:
 
 ```

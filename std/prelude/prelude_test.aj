@@ -310,3 +310,40 @@ struct Tally {
     let pairs = list_filled(3, (0, false))
     assert(pairs.len() == 3 && pairs[2].0 == 0 && !pairs[2].1, "three tuples of zeros")
 }
+
+struct Slot {
+    held: Option[string]
+    name: string
+    other: string
+}
+
+@test fn swap_and_replace_move_between_places() {
+    var a = "a".copy()
+    var b = "b".copy()
+    swap(&a, &b)
+    assert(a == "b" && b == "a", "swap exchanges two variables")
+    var s = Slot{ held: Some("x".copy()), name: "n".copy(), other: "o".copy() }
+    swap(&s.name, &s.other)
+    assert(s.name == "o" && s.other == "n", "swap exchanges two fields")
+    let old = replace(&s.name, "new".copy())
+    assert(old == "o" && s.name == "new", "replace returns what the place held")
+    var xs = List[string]()
+    xs.push("first".copy())
+    let was = replace(&xs[0], "second".copy())
+    assert(was == "first" && xs[0] == "second", "replace on an element")
+}
+
+@test fn option_take_and_replace() {
+    var s = Slot{ held: Some("x".copy()), name: "n".copy(), other: "o".copy() }
+    let got = s.held.take() or "none"
+    assert(got == "x", "take returns the payload")
+    assert(s.held == None, "take leaves None")
+    assert(s.held.take() == None, "take of None is None")
+    assert(s.held.replace("y".copy()) == None, "replace of None returns None")
+    let prev = s.held.replace("z".copy()) or "none"
+    assert(prev == "y", "replace returns the old payload")
+    assert((s.held.take() or "none") == "z", "and leaves the new one")
+    let h = ref mut Slot{ held: Some("h".copy()), name: "n".copy(), other: "o".copy() }
+    let through = h.held.take() or "none"
+    assert(through == "h" && h.held == None, "take through a ref mut handle")
+}

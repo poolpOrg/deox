@@ -175,6 +175,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 2 box <box> 3 42 8\n5 6 <ref>\n[a\"b] [{x}] [a:b] [}] [\\d+\\.\\d]\n2 1 1 1\n   [pad]|  a:b|  1|\n",
 		},
 		{
+			file:    "swapreplace.aj",
+			wantOut: "2 1 right left\nright new 2 9\nnoisy-12 noisy-11 buffer-10 0\ntook noisy-10\ndrop noisy-10\ntrue\ntrue\nreplaced noisy-20\nnoisy-32 noisy-30 gone 30 0\nnext was 40\nnoisy-50 noisy-12 noisy-52\ntrue true x true\nend\ndrop noisy-50\ndrop noisy-12\ndrop noisy-51\ndrop noisy-40\ndrop noisy-41\ndrop noisy-42\ndrop noisy-30\ndrop noisy-32\ndrop noisy-31\ndrop noisy-20\ndrop noisy-21\ndrop noisy-52\ndrop noisy-11\n",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1109,6 +1113,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.aj", must: true},
 		{file: "../checker/testdata/ok/tempfield.aj", must: true},
 		{file: "../checker/testdata/ok/lettemps.aj", must: true},
+		{file: "../checker/testdata/ok/swapreplace.aj", must: true},
 		{file: "../checker/testdata/ok/names.aj", must: true},
 		{file: "../checker/testdata/ok/backendsagree.aj", must: true},
 		{file: "../checker/testdata/ok/spawnvalue.aj", must: true},

@@ -172,6 +172,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			signo = "((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]"
 		}
 		body = fmt.Sprintf("int e = aj_rt_kill(self.pid, %s);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", signo, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "prelude..swap":
+		// Bits change places: nothing is copied, nothing is dropped.
+		body = fmt.Sprintf("%s t = *p_a; *p_a = *p_b; *p_b = t;", g.cType(sig.Params[0].Type))
+	case "prelude..replace":
+		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
 		et := g.cType(sig.Recv.Type.(*types.Named).Args[0])
 		body = fmt.Sprintf("aj_bounds(p_i, self->len); aj_bounds(p_j, self->len);\n\t%s t = self->items[p_i]; self->items[p_i] = self->items[p_j]; self->items[p_j] = t;", et)

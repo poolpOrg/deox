@@ -1030,6 +1030,10 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		return c.invalidOp(e.At)
 	}
 	c.checkHeldAcross(x, "the left operand", e.Y)
+	// None, Ok(x) or Err(e) beside a value takes its type from it:
+	// opt == None compares two Option[T] of the left side's T.
+	c.fixOpen(y, x.typ)
+	c.fixOpen(x, y.typ)
 	t, ok := c.sameType(x, y, e)
 	if !ok {
 		return c.invalidOp(e.At)

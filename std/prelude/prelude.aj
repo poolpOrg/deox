@@ -55,6 +55,31 @@ pub interface Formattable {
 /// For bugs; a failure a caller could handle is a Result.
 @builtin pub fn panic(msg: string) -> never
 
+/// Exchanges the values of two places: `swap(&a, &b)`, two fields,
+/// `swap(&p.left, &p.right)`, or two fields of the object behind a
+/// `ref mut` handle. Nothing is copied or dropped.
+@builtin pub fn swap[T](a: inout T, b: inout T)
+
+/// Puts v in a place and returns what was there, which the caller now
+/// owns: the way to move a value out of a field, or of the object
+/// behind a `ref mut` handle, where a plain move would leave nothing.
+///
+///   let old = replace(&conn.buffer, strbuf())
+@builtin pub fn replace[T](place: inout T, v: own T) -> T
+
+/// Leaves None in the option and returns what it held: the payload
+/// moves out of a field without a flag or a copy.
+///
+///   if let Some(job) = own worker.current.take() { job.run() }
+pub fn (o: inout Option[T]) take() -> Option[T] {
+    return replace(&o, None)
+}
+
+/// Puts Some(v) in the option and returns what it held.
+pub fn (o: inout Option[T]) replace(v: own T) -> Option[T] {
+    return replace(&o, Some(v))
+}
+
 /// A growable, uniquely owned sequence.
 @builtin @shareable @copyable
 pub struct List[T] { }

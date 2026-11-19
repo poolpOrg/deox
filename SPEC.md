@@ -544,7 +544,13 @@ first, or copy what is read. The operands of one call follow the
 stricter rule above, whatever their order.
 
 Moves stay per variable: a field cannot be moved out of its struct, and
-a moved variable is gone whole. The value of an `if`, of a `match` arm or
+a moved variable is gone whole. What takes a value out of a place that
+stays is an exchange: `replace(&x.field, v)` puts `v` there and returns
+what the field held, `swap(&a, &b)` exchanges two places, and an
+`Option` field gives up its payload with `x.opt.take()`, which leaves
+`None`, or `x.opt.replace(v)`. They are prelude functions under the
+rules of any `&` argument, so they work on a field, an element, and
+through a `ref mut` handle: `let job = h.current.take()`. The value of an `if`, of a `match` arm or
 of a block is no exception: it owns what it holds unless it is a borrow,
 so a variable written there is moved on that path, as in
 `if c { a } else { b }`, and a field of an owned variable is refused
