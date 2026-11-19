@@ -174,6 +174,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 1 2 0 3 0\n3\n4\n",
 		},
 		{
+			file:    "onceloop.aj",
+			wantOut: "21 7 0 -1\n",
+		},
+		{
 			file:    "selectsend.aj",
 			wantOut: "sent true, dropped 0\nsent false, dropped 1\nsent false, dropped 2\nreceived 1, dropped 2\nin the end 3\n",
 		},
@@ -971,6 +975,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/loopheader.aj", must: true},
 		{file: "../checker/testdata/ok/noreturn.aj", must: true},
 		{file: "../checker/testdata/ok/selectsend.aj", must: true},
+		{file: "../checker/testdata/ok/onceloop.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

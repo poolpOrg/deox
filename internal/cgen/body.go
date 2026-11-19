@@ -952,7 +952,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		if r.Inclusive {
 			op = "<="
 		}
-		if n, ok := g.smallLiteral(r.Hi); ok && n <= 64 {
+		if n, ok := g.smallLiteral(r.Hi); ok && n <= 64 && !g.neverTurns(s.Body.Stmts, s.Label) {
 			g.w("AJ_UNROLL_FULL")
 		}
 		sc.header = false
@@ -976,7 +976,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		case checker.IterList:
 			length, at = ct+".len", ct+".items["+idx+"]"
 		}
-		if arr, ok := types.Underlying(g.typeOf(s.Iter)).(*types.Array); ok && ii.Kind == checker.IterArray && arr.Len <= 64 {
+		if arr, ok := types.Underlying(g.typeOf(s.Iter)).(*types.Array); ok && ii.Kind == checker.IterArray && arr.Len <= 64 && !g.neverTurns(s.Body.Stmts, s.Label) {
 			g.w("AJ_UNROLL_FULL")
 		}
 		sc.header = false
@@ -1060,6 +1060,32 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 	g.w("}")
 	g.w("%s:;", sc.brk)
 	g.popScope()
+}
+
+// neverTurns reports whether a loop body always leaves the loop at its
+// end: by a break, a return, a continue of an enclosing loop, or a call
+// that does not come back. Such a loop runs its body once at most, and
+// gcc warns ("ignoring loop annotation") when asked to unroll it.
+func (g *Gen) neverTurns(body []ast.Stmt, label string) bool {
+	if len(body) == 0 {
+		return false
+	}
+	switch s := body[len(body)-1].(type) {
+	case *ast.ReturnStmt, *ast.BreakStmt:
+		return true
+	case *ast.ContinueStmt:
+		return s.Label != "" && s.Label != label
+	case *ast.ExprStmt:
+		return isNever(g.typeOf(s.X))
+	case *ast.Block:
+		return g.neverTurns(s.Stmts, label)
+	case *ast.IfStmt:
+		if s.Else == nil || !g.neverTurns(s.Then.Stmts, label) {
+			return false
+		}
+		return g.neverTurns([]ast.Stmt{s.Else}, label)
+	}
+	return false
 }
 
 func (g *Gen) genWhile(s *ast.WhileStmt) {

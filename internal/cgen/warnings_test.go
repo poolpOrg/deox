@@ -40,6 +40,7 @@ func TestGeneratedCWarnings(t *testing.T) {
 		"../../examples/calc.aj", "../../examples/tpl.aj", "../../examples/errors.aj",
 		"../../examples/chat.aj", "../../examples/gz.aj",
 		"../checker/testdata/ok/noreturn.aj", "../checker/testdata/ok/loopheader.aj",
+		"../checker/testdata/ok/onceloop.aj",
 	}
 	var compilers []string
 	for _, cc := range []string{"gcc", "clang"} {
