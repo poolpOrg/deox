@@ -108,6 +108,24 @@ fn class_escape(c: u8) -> Option[Node] {
     return None
 }
 
+// Every byte outside rs, as ranges: what \D, \W or \S adds to a class.
+fn push_complement(ranges: inout List[(u8, u8)], rs: List[(u8, u8)]) {
+    var start = -1
+    for b in 0..256 {
+        var inside = false
+        for r in rs {
+            if b >= int(r.0) && b <= int(r.1) { inside = true }
+        }
+        if inside {
+            if start >= 0 { ranges.push((u8.truncate(start), u8.truncate(b - 1))) }
+            start = -1
+        } else if start < 0 {
+            start = b
+        }
+    }
+    if start >= 0 { ranges.push((u8.truncate(start), 255)) }
+}
+
 fn (p: inout Parser) parse_class() -> Result[Node, Error] {
     let open = p.pos
     p.pos += 1
@@ -136,7 +154,9 @@ fn (p: inout Parser) parse_class() -> Result[Node, Error] {
             match class_escape(e) {
                 Some(n) => {
                     match n {
-                        Class(rs, _) => { for r in rs { ranges.push(r) } }
+                        Class(rs, neg) => {
+                            if neg { push_complement(&ranges, rs) } else { for r in rs { ranges.push(r) } }
+                        }
                         _            => { }
                     }
                     continue

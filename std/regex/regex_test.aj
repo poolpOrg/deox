@@ -113,3 +113,20 @@ fn on_a_task(pat: string, text: string) -> string {
         None    => { }
     }
 }
+
+fn hit(pat: string, s: string) -> bool {
+    let re = compile(pat) or panic(f"compile {pat}")
+    return re.is_match(s)
+}
+
+@test fn bracket_classes() {
+    assert(hit("^[a-c]+$", "abcab") && !hit("^[a-c]+$", "abd"), "a range")
+    assert(hit("^[^a-c]$", "d") && !hit("^[^a-c]$", "b"), "a negated class")
+    assert(hit("^[]x]+$", "]x]") && hit("^[a-]+$", "a-a"), "] first and - last are themselves")
+    assert(hit("^[\\d.]+$", "3.14") && !hit("^[\\d.]+$", "3,14"), "an escape beside a literal")
+    assert(hit("^[\\D]$", "a") && !hit("^[\\D]$", "5"), "a negated escape is negated inside a class")
+    assert(hit("^[\\W\\d]+$", "1 2-3") && !hit("^[\\W\\d]+$", "a"), "not a word byte, or a digit")
+    assert(hit("^[\\S]+$", "ab") && !hit("^[\\S]+$", "a b"), "not a space")
+    assert(hit("^[^\\D]+$", "42") && !hit("^[^\\D]+$", "4x"), "negated twice is the class itself")
+    assert(hit("^[\\S]$", "\xff") && hit("^[\\D]$", "\x00"), "the complement reaches both ends of the byte range")
+}
