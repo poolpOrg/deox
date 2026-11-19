@@ -2867,7 +2867,7 @@ static void aj_nodelay(int fd) {
  * so is a bracketed host that is not an IPv6 address. An empty host is
  * every IPv4 interface. The port is decimal, 0 to 65535, or empty for
  * 0: the resolver would take 65616 and bind 80. */
-static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *len) {
+static int aj_resolve_all(aj_string addr, struct addrinfo **out) {
 	if (memchr(aj_str_data(addr), 0, addr.len) != NULL) return EINVAL;
 	char *s = malloc(addr.len + 1);
 	if (s == NULL) aj_panic_cstr("out of memory");
@@ -2884,6 +2884,11 @@ static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *le
 		*end = 0;
 		host = s + 1;
 		port = end + 2;
+		/* Some resolvers take an empty numeric host for the loopback. */
+		if (host[0] == 0) {
+			free(s);
+			return EINVAL;
+		}
 	} else {
 		char *colon = strrchr(s, ':');
 		if (colon == NULL || strchr(s, ':') != colon) {
@@ -2910,6 +2915,15 @@ static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *le
 	 * address, is a malformed address. */
 	if (!v6 && (rc == EAI_NONAME || rc == EAI_AGAIN || rc == EAI_FAIL)) return ENOENT;
 	if (rc != 0) return EINVAL;
+	*out = res;
+	return 0;
+}
+
+/* The first address of aj_resolve_all: what a listener binds. */
+static int aj_resolve(aj_string addr, struct sockaddr_storage *ss, socklen_t *len) {
+	struct addrinfo *res;
+	int e = aj_resolve_all(addr, &res);
+	if (e) return e;
 	memcpy(ss, res->ai_addr, res->ai_addrlen);
 	*len = res->ai_addrlen;
 	freeaddrinfo(res);
@@ -3001,18 +3015,16 @@ int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop) {
 	}
 }
 
-int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop) {
-	struct sockaddr_storage ss;
-	socklen_t len;
-	int e = aj_resolve(addr, &ss, &len);
-	if (e) return e;
-	int fd = socket(ss.ss_family, SOCK_STREAM, 0);
+/* One attempt at one address. */
+static int aj_dial_one(const struct sockaddr *sa, socklen_t len, int *fd_out, aj_chan *stop) {
+	int e;
+	int fd = socket(sa->sa_family, SOCK_STREAM, 0);
 	if (fd < 0) return errno;
 	if ((e = aj_set_nonblock(fd)) != 0) {
 		close(fd);
 		return e;
 	}
-	if (connect(fd, (struct sockaddr *)&ss, len) != 0) {
+	if (connect(fd, sa, len) != 0) {
 		if (errno != EINPROGRESS) {
 			e = errno;
 			close(fd);
@@ -3032,6 +3044,24 @@ int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop) {
 	aj_nodelay(fd);
 	*fd_out = fd;
 	return 0;
+}
+
+/* A name may have several addresses, and the first need not be the one
+ * the server listens on: "localhost" is ::1 before 127.0.0.1 on many
+ * machines. Each is tried in the resolver's order; the error of the
+ * first is the one reported when none answers. */
+int aj_rt_dial(aj_string addr, int *fd_out, aj_chan *stop) {
+	struct addrinfo *res;
+	int e = aj_resolve_all(addr, &res);
+	if (e) return e;
+	int first = 0;
+	for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+		e = aj_dial_one(ai->ai_addr, ai->ai_addrlen, fd_out, stop);
+		if (e == 0 || e == ECANCELED) break;
+		if (first == 0) first = e;
+	}
+	freeaddrinfo(res);
+	return e == 0 || e == ECANCELED ? e : first;
 }
 
 int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop) {

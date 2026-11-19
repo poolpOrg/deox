@@ -171,12 +171,29 @@ fn refusal(addr: string) -> string {
 
 @test fn malformed_addresses_are_refused_before_any_lookup() {
     // Invalid, not NotFound: these never reach the resolver.
-    for addr in ["::1", "::1:0", "[::1]", "[::1", "[::1]:0:0", "[127.0.0.1]:0", "[localhost]:0", "[]:0", "nocolon", ""] {
+    for addr in [
+        "::1",
+        "::1:0",
+        "[::1]",
+        "[::1",
+        "[::1]:0:0",
+        "[127.0.0.1]:0",
+        "[localhost]:0",
+        "[]:0",
+        "nocolon",
+        "",
+    ] {
         assert(refusal(addr) == "Invalid argument", f"{addr}: {refusal(addr)}")
         assert(split(addr) == "refused", f"split_host_port takes {addr}")
     }
     // The resolver would wrap 65616 around to port 80.
-    for addr in ["127.0.0.1:65616", "127.0.0.1:+0", "127.0.0.1: 0", "127.0.0.1:http", "127.0.0.1:0x50"] {
+    for addr in [
+        "127.0.0.1:65616",
+        "127.0.0.1:+0",
+        "127.0.0.1: 0",
+        "127.0.0.1:http",
+        "127.0.0.1:0x50",
+    ] {
         assert(refusal(addr) == "Invalid argument", f"{addr}: {refusal(addr)}")
         assert(split(addr) == "refused", f"split_host_port takes {addr}")
     }
@@ -259,4 +276,31 @@ fn has_ipv6() -> bool {
         Err(e) => assert(e.message() == "cancelled", "a fired stop channel ends accept_retry")
     }
     return Ok(())
+}
+
+// The port of a listener's address.
+fn port_of(l: Listener) -> string {
+    let a = l.addr()
+    var i = a.len()
+    while i > 0 && a[i - 1] != ':' { i -= 1 }
+    return a[i..].copy()
+}
+
+@test fn a_name_is_dialed_at_each_of_its_addresses() {
+    // localhost is ::1 and 127.0.0.1, in an order that differs between
+    // machines; a listener on one of them is reached whichever is first.
+    let four = listen("127.0.0.1:0") or panic("listen")
+    match dial("localhost:" + port_of(four)) {
+        Ok(_)  => { }
+        Err(e) => panic("localhost did not reach 127.0.0.1: " + e.message())
+    }
+    if !has_ipv6() { return }
+    let six = listen("[::1]:0") or panic("listen on ::1")
+    match dial("localhost:" + port_of(six)) {
+        Ok(_)  => { }
+        Err(e) => {
+            // A machine whose localhost has no ::1 entry cannot reach it by name.
+            assert(e.message() == "Connection refused", e.message())
+        }
+    }
 }
