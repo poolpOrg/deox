@@ -1,0 +1,269 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch or pull request makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The suite compares the library against these tools and skips, saying
+  # why, where one is missing. Here every job installs what its tests
+  # use and runs them through scripts/ci-test.sh, which fails the job on
+  # a skip that ALLOW_SKIPS does not name.
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  lint:
+    name: gofmt, vet, shellcheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # There is no go.sum to key setup-go's own cache on: the module has no dependencies.
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ runner.arch }}-lint-${{ hashFiles('go.mod', '**/*.go') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-lint-
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt -w these files:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: shellcheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck install.sh scripts/*.sh
+
+  fast:
+    name: test (all but the driver and the backends)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ runner.arch }}-fast-${{ hashFiles('go.mod', '**/*.go') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-fast-
+      - name: Install what the tests use
+        # A C compiler for everything; git for the module fetcher's tests
+        # and the tutorial's; OpenSSL's headers so that std/tls and
+        # std/https are tested and not skipped.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc git libssl-dev
+          cc --version
+          git --version
+          printf 'int main(void) { return 0; }\n' > /tmp/probe.c
+          cc -o /tmp/probe /tmp/probe.c -lssl -lcrypto
+      - name: go test
+        env:
+          CI_TEST_LOG: test-fast.log
+          # TestTreeIsFormatted waits for the one-commit reformat of the
+          # tree: drop it from here, and set ALJUNA_FMT_TREE=1, once that
+          # has landed. The unicode tables are checked against Go's own
+          # only when both are the same Unicode version.
+          ALLOW_SKIPS: '^TestTreeIsFormatted: |: the tables are Unicode '
+        run: go list ./... | grep -v -e '/cmd/aljuna$' -e '/internal/cgen$' | xargs scripts/ci-test.sh
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-fast-log
+          path: test-fast.log
+          retention-days: 7
+
+  driver:
+    name: test ./cmd/aljuna
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ runner.arch }}-driver-${{ hashFiles('go.mod', '**/*.go') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-driver-
+      - name: Install what the tests use
+        # gcc and clang (both backends, the warning-free check, cross
+        # objects); gdb for the debug-build test; valgrind; musl-tools for
+        # the linux-musl target; the arm64 cross C library, lld and
+        # qemu-user-static to build for linux/arm64 and run it; file(1)
+        # to look at what was built.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc clang lld gdb valgrind musl-tools \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross \
+            qemu-user-static file libssl-dev
+          for tool in cc gcc clang gdb valgrind musl-gcc qemu-aarch64-static aarch64-linux-gnu-gcc file; do
+            command -v "$tool"
+          done
+          clang --version
+      - name: go test ./cmd/aljuna
+        env:
+          CI_TEST_LOG: test-driver.log
+          # lldb is not installed: gdb covers the debug build on Linux.
+          # TestCrossObjects compiles with a bare `clang --target=TRIPLE`,
+          # which finds a target's C library headers only for glibc on
+          # arm64 here (libc6-dev-arm64-cross): macOS and the BSDs have
+          # none, and musl's are found by musl-gcc, not by clang. The
+          # linux/arm64 subtest must run. This list was worked out from
+          # the tests' conditions, not from a run: correct it from the
+          # first run's "skipped tests" summary.
+          ALLOW_SKIPS: '^TestLLDB: no lldb|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers'
+        run: scripts/ci-test.sh ./cmd/aljuna -timeout 40m
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-driver-log
+          path: test-driver.log
+          retention-days: 7
+
+  backends:
+    name: test ./internal/cgen (${{ matrix.half }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The suite builds and runs every example under both backends;
+          # in two jobs each half fits a runner comfortably.
+          - half: c
+            args: -skip TestLLVMBackend
+          - half: llvm
+            args: -run TestLLVMBackend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ runner.arch }}-backends-${{ hashFiles('go.mod', '**/*.go') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-backends-
+      - name: Install what the tests use
+        # gcc and clang (the LLVM backend needs clang 15 or later;
+        # ubuntu-24.04 has 18); OpenSSL's headers and its command, gzip,
+        # b3sum and the zone database as references; python3 with the
+        # modules the interop tests import. The tests run `python3 -I`,
+        # which ignores user site-packages, so the modules go into a
+        # virtual environment whose python3 comes first on the PATH.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet cryptography cryptography-vectors pynacl blake3
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
+          for tool in cc gcc clang openssl gzip b3sum python3; do
+            command -v "$tool"
+          done
+          python3 -I -c 'import cryptography, cryptography_vectors, nacl, blake3, zlib'
+          test -d /usr/share/zoneinfo
+          clang --version
+      - name: Fetch the Wycheproof vectors
+        # Pinned to a commit: the vectors are data this job trusts.
+        run: |
+          git init -q "$RUNNER_TEMP/wycheproof"
+          git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof 65ca494727a52944c204441c860b039e6786b99b
+          git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
+          test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
+          echo "ALJUNA_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
+      - name: go test ./internal/cgen
+        env:
+          CI_TEST_LOG: test-backends-${{ matrix.half }}.log
+        run: scripts/ci-test.sh ./internal/cgen -timeout 70m ${{ matrix.args }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-backends-${{ matrix.half }}-log
+          path: test-backends-${{ matrix.half }}.log
+          retention-days: 7
+
+  macos:
+    name: macOS (build, check, std tests)
+    runs-on: macos-15
+    timeout-minutes: 45
+    # This job has never run: the suite was developed on macOS arm64 by
+    # hand and on Linux in Docker, and nothing here has been tried on a
+    # GitHub macOS runner. It reports without failing the workflow. When
+    # it has been green for a while, delete this line, and consider
+    # adding ./cmd/aljuna and ./internal/cgen as on Linux.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Caches/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('go.mod', '**/*.go') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-macos-
+      - name: Build the driver
+        run: go build -o aljuna ./cmd/aljuna
+      - name: Check the standard library and the examples
+        run: |
+          status=0
+          for unit in std/*/ examples/*.aj examples/hello; do
+            ./aljuna check "$unit" > /dev/null || { echo "aljuna check $unit failed"; status=1; }
+          done
+          exit $status
+      - name: Build and run hello
+        run: |
+          ./aljuna build -o hello examples/hello/hello.aj
+          test "$(./hello)" = "hello, world"
+      - name: go test ./internal/testrun
+        # No ALLOW_SKIPS wrapper here: std/tls and std/https skip unless
+        # the linker finds OpenSSL, which Homebrew keeps off the default path.
+        run: go test ./internal/testrun

@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Run `go test -v` with the arguments given and fail when a test was
+# skipped that should have run.
+#
+# The suite skips, saying why, where a tool it compares against is
+# missing: no clang, no valgrind, no python3 with the cryptography
+# module. That is right on a contributor's machine and wrong in CI,
+# where a job that installs the tools must not go green because one of
+# them failed to install. This wrapper reads the verbose output, lists
+# every skip with its reason, and exits non-zero unless each is allowed.
+#
+#   ALLOW_SKIPS='regex'   an extended regular expression; a skip whose
+#                         "TestName: reason" line matches it is expected
+#   CI_TEST_LOG=FILE      keep the full output there (CI uploads it
+#                         when the job fails)
+#   scripts/ci-test.sh ./internal/cgen -run TestLLVMBackend
+#
+# The full output goes to standard output as the tests run, so the CI
+# log is the usual one.
+set -euo pipefail
+
+if [ "$#" -eq 0 ]; then
+	echo "usage: [ALLOW_SKIPS=regex] scripts/ci-test.sh PACKAGES [go test flags]" >&2
+	exit 2
+fi
+
+if [ -n "${CI_TEST_LOG:-}" ]; then
+	log=$CI_TEST_LOG
+else
+	log=$(mktemp)
+	trap 'rm -f "$log"' EXIT
+fi
+
+status=0
+go test -v "$@" 2>&1 | tee "$log" || status=$?
+
+# With -v a test's log lines are printed as they are written, under the
+# "=== RUN", "=== NAME" or "=== CONT" line that names the test, and its
+# "--- SKIP: Name (0.00s)" line comes when it ends. The reason is the
+# last line the test logged: "    file_test.go:12: reason".
+skips=$(awk '
+	/^=== (RUN|NAME|CONT) / { cur = $3; next }
+	/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
+	/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
+' "$log")
+
+unexpected=$skips
+if [ -n "${ALLOW_SKIPS:-}" ] && [ -n "$skips" ]; then
+	unexpected=$(printf '%s\n' "$skips" | grep -Ev -- "$ALLOW_SKIPS" || true)
+fi
+
+if [ -n "$skips" ]; then
+	echo
+	echo "skipped tests:"
+	printf '%s\n' "$skips" | sed 's/^/  /'
+fi
+if [ -n "$unexpected" ]; then
+	echo
+	echo "these skips are not allowed here (a tool the job installs is missing, or ALLOW_SKIPS needs the reason):" >&2
+	printf '%s\n' "$unexpected" | sed 's/^/  /' >&2
+	exit 1
+fi
+exit "$status"
