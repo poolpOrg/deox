@@ -464,6 +464,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
 		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2":
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())
+	case "io..temporary":
+		body = "return aj_rt_errno_temporary((int)p_code);"
 	case "io..describe":
 		body = "const char *m = strerror((int)p_code);\n\treturn aj_str_from(m, strlen(m));"
 	case "math..hypot":

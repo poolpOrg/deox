@@ -37,6 +37,24 @@ pub fn (e: Error) message() -> string {
 /// The system's text for an error code, such as "Connection refused".
 @builtin pub fn describe(code: int) -> string
 
+/// Whether the failure is one of resources that may be back in a
+/// moment, so that the same call can succeed if it is made again after
+/// a pause: the process or the system is out of file descriptors, of
+/// buffers or of memory, or the call was interrupted. A loop that
+/// accepts connections pauses and goes on when this is true, and ends
+/// when it is not. The codes differ between systems, which is why the
+/// question is asked here and not answered by comparing code.
+pub fn (e: Error) is_temporary() -> bool {
+    return match e {
+        Other(code) => temporary(code)
+        _           => false
+    }
+}
+
+// Whether an errno value of this system is EMFILE, ENFILE, ENOBUFS,
+// ENOMEM, EAGAIN or EINTR.
+@builtin fn temporary(code: int) -> bool
+
 /// A source of bytes. read returns up to max bytes, and an empty
 /// string at the end.
 ///

@@ -1306,7 +1306,17 @@ channel at once, as a select does, and the call fails with
 `io.Error.Cancelled` when the channel receives or closes first. An
 accepted connection inherits its listener's channel, so `http.serve_ctx`
 and the client's `get_ctx`, `post_ctx` and `send_ctx` end with a
-context.
+context. An accept that fails for want of a file descriptor or of
+memory says nothing against the listener. `io.Error` keeps its four
+variants, since every exhaustive match on it would break with a fifth,
+and the raw code under `Other` differs between systems: the method
+`is_temporary()` asks the runtime, which knows this system's numbers.
+`accept` passes over a connection its peer gave up before it was
+accepted; `net.Listener.accept_retry` waits a temporary failure out,
+pausing 5 ms and then twice as long each time up to a second
+(`net.retry_pause`), and `http.Server.serve` and `https`'s do the same
+and report each on stderr. All three still end at once on any other
+error, and within a pause of a stop channel that fires.
 
 Cryptography. The policy is that what is small, fixed and checkable
 against published answers is written in the language, and what is

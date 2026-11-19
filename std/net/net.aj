@@ -20,6 +20,7 @@
 import "context"
 import "io"
 import "strings"
+import "time"
 
 /// The host and the port of "host:port", as text, the host without the
 /// brackets of an IPv6 address. None for what listen and dial refuse:
@@ -71,8 +72,40 @@ pub struct Conn { }
 /// addr() tells which.
 @builtin pub fn listen(addr: string) -> Result[Listener, io.Error]
 /// Waits for a connection; one accepted watches the listener's stop
-/// channel too.
+/// channel too. A connection that its peer gave up before it was
+/// accepted is passed over, not reported. An error that is_temporary()
+/// (the process is out of file descriptors, say) leaves the listener
+/// as good as it was: accept_retry is the accept of a loop that should
+/// outlive it.
 @builtin pub fn (l: Listener) accept() -> Result[Conn, io.Error]
+
+/// The pause before trying again after a temporary failure, given the
+/// last one: 5 ms after none, then twice as long each time, a second
+/// at most.
+pub fn retry_pause(last: time.Duration) -> time.Duration {
+    if last <= time.Duration(0) { return 5 * time.millisecond }
+    if last >= time.second / 2 { return time.second }
+    return last * 2
+}
+
+/// accept for a loop that serves until it is stopped: a temporary
+/// failure (io.Error.is_temporary) is waited out, with the pauses of
+/// retry_pause, and what is returned is a connection or the error that
+/// ends the loop: Cancelled once the stop channel has fired, which is
+/// noticed between two tries, or whatever says the listener is broken.
+pub fn (l: Listener) accept_retry() -> Result[Conn, io.Error] {
+    var pause = time.Duration(0)
+    loop {
+        match l.accept() {
+            Ok(c)  => return Ok(c)
+            Err(e) => {
+                if !e.is_temporary() { return Err(e) }
+                pause = retry_pause(pause)
+                time.sleep(pause)
+            }
+        }
+    }
+}
 /// The address the listener is bound to, as "ip:port" with the real
 /// port when 0 was asked for and an IPv6 address in brackets, so it
 /// can be dialed as it is; "" if the system cannot tell.

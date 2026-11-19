@@ -270,7 +270,7 @@ fn writer(conn: own ref net.Conn, out: own chan string, ctx: own context.Context
 fn accept_loop(l: own net.Listener, cmds: own chan Cmd, ctx: own context.Context, wg: own sync.WaitGroup) {
     var id = 0
     loop {
-        var conn = l.accept() or break
+        var conn = l.accept_retry() or break
         id += 1
         let mine = context.with_cancel(ctx)
         conn.set_stop(mine.done())

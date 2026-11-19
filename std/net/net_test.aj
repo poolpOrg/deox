@@ -233,3 +233,30 @@ fn has_ipv6() -> bool {
     assert(reply == "pong", "the sender's address can be answered")
     return Ok(())
 }
+
+@test fn pauses_double_from_5_ms_to_a_second() {
+    var p = time.Duration(0)
+    var got = List[int]()
+    for _ in 0..10 {
+        p = retry_pause(p)
+        got.push(p.millis())
+    }
+    let want = [5, 10, 20, 40, 80, 160, 320, 640, 1000, 1000]
+    for i in 0..got.len() { assert(got[i] == want[i], f"pause {i} is {got[i]} ms") }
+}
+
+@test fn accept_retry_accepts_and_stops() -> Result[(), Error] {
+    var l = listen("127.0.0.1:0")?
+    let stop = chan ()()
+    l.set_stop(stop.copy())
+    let c = dial(l.addr())?
+    let srv = l.accept_retry()?
+    c.write("hi")?
+    assert(srv.read(2)? == "hi", "the accepted connection is the dialed one")
+    close(stop)
+    match l.accept_retry() {
+        Ok(_)  => panic("accepted without a peer")
+        Err(e) => assert(e.message() == "cancelled", "a fired stop channel ends accept_retry")
+    }
+    return Ok(())
+}

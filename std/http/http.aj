@@ -1311,20 +1311,34 @@ fn (s: Server) tick() -> time.Duration {
     return t
 }
 
-/// Accepts connections until accept fails; each one is a task that
-/// serves requests with a copy of the handler, under these limits and
-/// timeouts. When accept fails, as it does once the listener's stop
-/// channel fires, every connection's next wait ends too.
+/// Accepts connections until accept fails for good; each one is a task
+/// that serves requests with a copy of the handler, under these limits
+/// and timeouts. A temporary failure (io.Error.is_temporary: no file
+/// descriptor left, no memory) does not end the server: it is reported
+/// on stderr, and accept is tried again after 5 ms, then twice as
+/// long each time up to a second, until a connection is accepted. When
+/// accept fails otherwise, as it does once the listener's stop channel
+/// fires, every connection's next wait ends too.
 pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.keeper()
+    var pause = time.Duration(0)
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
             Err(e) => {
+                if e.is_temporary() {
+                    pause = net.retry_pause(pause)
+                    // Not through log: its stderr is a new descriptor each
+                    // time, and there may be none to be had.
+                    eprint(f"http: accept: {e.message()}; trying again in {pause.format()}")
+                    time.sleep(pause)
+                    continue
+                }
                 keeper.stop()
                 return Err(Error.Io(err: e))
             }
         }
+        pause = time.Duration(0)
         spawn connection(conn, h.copy(), s.copy(), keeper.watch())
     }
 }

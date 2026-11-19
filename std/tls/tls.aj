@@ -222,6 +222,15 @@ pub fn (e: Error) is_cancelled() -> bool {
     }
 }
 
+/// Whether the error is the socket's and temporary, as
+/// io.Error.is_temporary says: a loop that accepts pauses and goes on.
+pub fn (e: Error) is_temporary() -> bool {
+    return match e {
+        Io(err) => err.is_temporary()
+        _       => false
+    }
+}
+
 // The error as io's interfaces can carry it; last_error() keeps the
 // rest.
 fn (e: Error) as_io() -> io.Error {

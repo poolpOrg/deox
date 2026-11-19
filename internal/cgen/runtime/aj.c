@@ -2561,6 +2561,47 @@ int aj_rt_listen(aj_string addr, int *fd_out) {
 	return 0;
 }
 
+/* io.Error.is_temporary: the errors of a shortage that may pass. */
+bool aj_rt_errno_temporary(int e) {
+	return e == EMFILE || e == ENFILE || e == ENOBUFS || e == ENOMEM || e == EAGAIN || e == EWOULDBLOCK || e == EINTR;
+}
+
+/* An error of accept(2) that is about the connection that was waiting,
+ * not about the listener: the peer gave up before it was accepted, or,
+ * on Linux, an error was already pending on the new socket. The next
+ * connection is as good as ever. */
+static bool aj_accept_lost(int e) {
+	switch (e) {
+	case ECONNABORTED:
+	case ECONNRESET:
+	case EPROTO:
+#if defined(__linux__)
+	case ENETDOWN:
+	case ENOPROTOOPT:
+	case EHOSTDOWN:
+	case ENONET:
+	case EHOSTUNREACH:
+	case EOPNOTSUPP:
+	case ENETUNREACH:
+#endif
+		return true;
+	}
+	return false;
+}
+
+/* Whether a stop channel has fired: something was sent or it is closed. */
+static bool aj_stop_fired(aj_chan *stop) {
+	if (stop == NULL) return false;
+	char tmp[64];
+	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	pthread_mutex_lock(&stop->mu);
+	int r = aj_recv_now(stop, buf);
+	pthread_mutex_unlock(&stop->mu);
+	if (r > 0 && stop->drop_elem) stop->drop_elem(buf);
+	if (buf != tmp) free(buf);
+	return r != 0;
+}
+
 int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop) {
 	for (;;) {
 		int fd = accept(lfd, NULL, NULL);
@@ -2574,8 +2615,14 @@ int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop) {
 			*fd_out = fd;
 			return 0;
 		}
-		if (errno == EINTR) continue;
-		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
+		int err = errno;
+		if (err == EINTR || aj_accept_lost(err)) continue;
+		if (err != EAGAIN && err != EWOULDBLOCK) {
+			/* A caller that tries again after a shortage never reaches
+			 * the wait below, where the stop channel is watched. */
+			if (aj_rt_errno_temporary(err) && aj_stop_fired(stop)) return ECANCELED;
+			return err;
+		}
 		int e = aj_wait_fd_or(lfd, AJ_WAIT_READ, stop);
 		if (e) return e;
 	}

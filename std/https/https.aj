@@ -26,6 +26,7 @@
 import "context"
 import "http"
 import "net"
+import "time"
 import "tls"
 
 /// Why an exchange failed: http's reasons, and TLS's own.
@@ -242,21 +243,30 @@ pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
     return Ok(tls.listen(addr, with_alpn(config))?)
 }
 
-/// Accepts connections until accept fails; each one is a task that
-/// does the handshake and serves requests with a copy of the handler,
-/// under these limits and timeouts. When accept fails, as it does once
-/// the listener's stop channel fires, every connection's next wait
-/// ends too.
+/// Accepts connections until accept fails for good; each one is a task
+/// that does the handshake and serves requests with a copy of the
+/// handler, under these limits and timeouts. A temporary failure is
+/// reported on stderr and waited out, as http's serve does. When
+/// accept fails otherwise, as it does once the listener's stop channel
+/// fires, every connection's next wait ends too.
 pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.http.keeper()
+    var pause = time.Duration(0)
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
             Err(e) => {
+                if e.is_temporary() {
+                    pause = net.retry_pause(pause)
+                    eprint(f"https: accept: {e.message()}; trying again in {pause.format()}")
+                    time.sleep(pause)
+                    continue
+                }
                 keeper.stop()
                 return Err(Error.Tls(err: e))
             }
         }
+        pause = time.Duration(0)
         spawn connection(conn, h.copy(), s.http.copy(), keeper.watch())
     }
 }

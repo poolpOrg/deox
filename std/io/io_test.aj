@@ -178,3 +178,18 @@ fn (l: inout Loop) write(data: string) -> Result[(), Error] {
     assert(src.read(10)? == "left", "the source comes back with what the buffer never read")
     return Ok(())
 }
+
+@test fn a_shortage_is_temporary_and_nothing_else_is() {
+    // EMFILE, ENFILE, ENOMEM and EINTR have these numbers on every
+    // system the runtime knows.
+    for code in [24, 23, 12, 4] {
+        assert(Error.Other(code: code).is_temporary(), f"errno {code} passes")
+    }
+    // EINVAL, EBADF, EPIPE: trying again changes nothing.
+    for code in [22, 9, 32] {
+        assert(!Error.Other(code: code).is_temporary(), f"errno {code} does not pass")
+    }
+    assert(!Error.NotFound.is_temporary(), "not found")
+    assert(!Error.Permission.is_temporary(), "permission")
+    assert(!Error.Cancelled.is_temporary(), "cancelled")
+}

@@ -165,7 +165,7 @@ fn handle(conn: own net.Conn, cmds: own chan Cmd) {
 
 fn serve(l: own net.Listener, cmds: own chan Cmd) {
     loop {
-        let conn = l.accept() or break
+        let conn = l.accept_retry() or break
         let c = cmds.copy()
         spawn handle(conn, c)
     }
