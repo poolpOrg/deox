@@ -2300,8 +2300,15 @@ signatures and C-layout types at the boundary.
   page of the sources with what ran and what did not marked; FILE may
   be a directory of profiles. Without `-cover` the generated C is byte
   for byte what it was, and the objects of a coverage build have cache
-  keys of their own. `-cover` composes with `-g`; the LLVM backend
-  writes no counters, and `-cover` with `-backend=llvm` is refused.
+  keys of their own. `-cover` composes with `-g`. The LLVM backend
+  counts the same blocks: they are found from the syntax tree, the
+  counters and the block table stay in the bridging C unit, where the
+  generic instances already count, and the IR writes the same slots, a
+  store in set mode and an atomic add in count mode. `aljuna build
+  -cover -backend=llvm` and `aljuna test -cover -backend=llvm` (which
+  builds the tests themselves as IR) give the profile the C backend
+  gives for the same run, and a test holds the two to each other on a
+  fixture.
 - **Language server** (`internal/lsp`, `aljuna lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain

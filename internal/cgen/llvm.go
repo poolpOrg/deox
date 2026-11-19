@@ -40,43 +40,7 @@ func FramePointers(ll string) string {
 
 // GenerateLLVM returns the C unit and the LLVM IR unit of a program.
 func GenerateLLVM(info *checker.Info) (c string, ll string, err error) {
-	g := newGen(info)
-	if g.main == nil {
-		return "", "", &Error{"no main package"}
-	}
-	g.bridge = true
-	g.ll = newLLGen(g)
-	g.pre.WriteString("typedef struct aj_unit_ { char _; } aj_unit_;\n")
-	var mainFn *types.Func
-	for _, d := range info.Decls[g.main] {
-		if d.Func == nil || d.Func.Sig == nil {
-			continue
-		}
-		if len(d.Func.Sig.TypeParams) > 0 || (d.Func.Recv != nil && len(d.Func.Recv.TypeParams) > 0) {
-			continue
-		}
-		g.instance(d.Func, nil)
-		if d.Func.Name() == "main" && d.Func.Recv == nil {
-			mainFn = d.Func
-		}
-	}
-	if mainFn == nil {
-		return "", "", &Error{"no main function"}
-	}
-	g.seeded = true
-	g.emitGlobals()
-	g.drain()
-	if len(g.errs) > 0 {
-		return "", "", &Error{strings.Join(g.errs, "\n")}
-	}
-	if len(g.ll.errs) > 0 {
-		return "", "", &Error{strings.Join(g.ll.errs, "\n")}
-	}
-	// The entry point calls main through its C thunk, as any C code does.
-	var out strings.Builder
-	g.writeUnit(&out)
-	g.emitMain(&out, mainFn)
-	return out.String(), g.ll.unit(), nil
+	return generateLLVM(info, false, nil)
 }
 
 // llEligible reports whether an instance is emitted as IR: a function
@@ -1333,6 +1297,7 @@ func (l *llGen) blockStmt(b *ast.Block) {
 }
 
 func (l *llGen) stmt(s ast.Stmt) {
+	l.coverStmt(s)
 	saved := l.fn.temps
 	l.fn.temps = nil
 	l.stmt0(s)
@@ -1930,6 +1895,7 @@ func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
 }
 
 func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
+	l.coverExpr(e)
 	if l.fn.placing > 0 || l.fn.reading > 0 {
 		// An operand inside a place is its own expression.
 		p, r := l.fn.placing, l.fn.reading

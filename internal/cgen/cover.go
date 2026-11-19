@@ -178,11 +178,17 @@ func (g *Gen) coverData() string {
 	var sb strings.Builder
 	n := len(u.blocks)
 	sb.WriteString("\n/* coverage: one counter per basic block */\n")
+	// Under the LLVM backend the IR counts in the same array
+	// (llvmcover.go), so it is not this unit's alone.
+	static := "static "
+	if g.bridge {
+		static = ""
+	}
 	if u.plan.count {
-		fmt.Fprintf(&sb, "static uint64_t aj_cov_[%d];\n#define AJ_COV(i) ((void)__atomic_fetch_add(&aj_cov_[i], 1, __ATOMIC_RELAXED))\n", n)
+		fmt.Fprintf(&sb, static+"uint64_t aj_cov_[%d];\n#define AJ_COV(i) ((void)__atomic_fetch_add(&aj_cov_[i], 1, __ATOMIC_RELAXED))\n", n)
 	} else {
 		// A store of 1 from several threads at once is still a 1.
-		fmt.Fprintf(&sb, "static unsigned char aj_cov_[%d];\n#define AJ_COV(i) (aj_cov_[i] = 1)\n", n)
+		fmt.Fprintf(&sb, static+"unsigned char aj_cov_[%d];\n#define AJ_COV(i) (aj_cov_[i] = 1)\n", n)
 	}
 	sb.WriteString("static const char *const aj_cov_files_[] = {")
 	for _, f := range u.plan.files {

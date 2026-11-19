@@ -387,3 +387,41 @@ func TestCoverNoStatements(t *testing.T) {
 		t.Errorf("a package of tests alone has something counted:\n%s", out.String())
 	}
 }
+
+// TestCoverLLVM checks that the LLVM backend counts the blocks the C
+// backend counts: the fixture's profile is the same file from either,
+// whether a block ran and how many times, for the package alone and for
+// every package of the module with the generic function of another.
+func TestCoverLLVM(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang")
+	}
+	for _, c := range []struct {
+		name string
+		opts Options
+	}{
+		{"set", Options{}},
+		{"count", Options{CoverCount: true}},
+		{"coverpkg", Options{CoverCount: true, CoverPkg: "./..."}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, cProfile := runFixture(t, c.opts)
+			c.opts.Backend = "llvm"
+			out, res, llProfile := runFixture(t, c.opts)
+			want, err := os.ReadFile(cProfile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(llProfile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != string(want) {
+				t.Errorf("the profile of the LLVM backend differs from the C backend's.\n--- llvm ---\n%s--- c ---\n%s", got, want)
+			}
+			if covered, total := res.Coverage.Statements(); covered == 0 || covered == total {
+				t.Errorf("the LLVM run covered %d of %d statements:\n%s", covered, total, out)
+			}
+		})
+	}
+}

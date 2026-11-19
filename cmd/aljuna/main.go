@@ -139,10 +139,6 @@ func fatal(err error) {
 // build compiles the generated C with the system compiler. A debug build
 // carries #line directives and debug information (SPEC §10).
 func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
-	if cov != nil && backend == "llvm" {
-		fmt.Fprintln(os.Stderr, "-cover is not supported by the LLVM backend: only the C backend writes the counters; build with the C backend (drop -backend=llvm) to measure coverage")
-		os.Exit(2)
-	}
 	if debug && backend == "llvm" {
 		fmt.Fprintln(os.Stderr, "-g is not supported by the LLVM backend: its IR carries no debug metadata; build with the C backend (drop -backend=llvm) to debug")
 		os.Exit(2)
@@ -156,9 +152,19 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 		if err != nil {
 			fatal(err)
 		}
-		units, err = cgen.GeneratePackagesCover(info, opts, debug)
+		if backend == "llvm" {
+			var c string
+			if c, ll, err = cgen.GenerateLLVMCover(info, opts); err == nil {
+				units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c}}
+			}
+		} else {
+			units, err = cgen.GeneratePackagesCover(info, opts, debug)
+		}
 		if err != nil {
 			fatal(err)
+		}
+		if profile {
+			ll = cgen.FramePointers(ll)
 		}
 		if m != nil {
 			for _, p := range m.Unmatched() {
@@ -782,12 +788,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, "test takes a package directory")
 			os.Exit(2)
 		}
-		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), Verbose: verbose, Bench: bench}
+		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), Verbose: verbose, Bench: bench,
+			Backend: backend, Clang: os.Getenv("ALJUNA_CLANG")}
 		if cov != nil {
-			if backend == "llvm" {
-				fmt.Fprintln(os.Stderr, "-cover is not supported by the LLVM backend: only the C backend writes the counters; drop -backend=llvm")
-				os.Exit(2)
-			}
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile
 		}
 		res, err := testrun.Run(opts, name, os.Stdout)

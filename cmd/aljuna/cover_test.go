@@ -193,6 +193,48 @@ func TestBuildCover(t *testing.T) {
 	}
 }
 
+// TestCoverLLVMBuild checks that a program built with -cover under the
+// LLVM backend writes the profile the C backend's build writes, however
+// it ends, and that `aljuna test -cover -backend=llvm` prints the figure.
+func TestCoverLLVMBuild(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang")
+	}
+	cache, work := t.TempDir(), t.TempDir()
+	src := filepath.Join(work, "prog.aj")
+	if err := os.WriteFile(src, []byte(coverProgram), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"set", "count"} {
+		var bins []string
+		for _, backend := range []string{"c", "llvm"} {
+			bin := filepath.Join(work, backend+"-"+mode)
+			if out, code := coverRun(t, cache, work, "build", "-backend="+backend, "-cover", "-covermode="+mode, "-o", bin, src); code != 0 {
+				t.Fatalf("aljuna build -backend=%s -cover -covermode=%s: exit %d\n%s", backend, mode, code, out)
+			}
+			bins = append(bins, bin)
+		}
+		for _, arg := range []string{"", "exit", "panic"} {
+			var args []string
+			if arg != "" {
+				args = append(args, arg)
+			}
+			want, got := profileText(t, bins[0], args...), profileText(t, bins[1], args...)
+			if want == "" || got != want {
+				t.Errorf("mode %s, ending by %q: the LLVM build's profile differs.\n--- llvm ---\n%s--- c ---\n%s", mode, arg, got, want)
+			}
+		}
+	}
+	module, err := filepath.Abs("../../internal/testrun/testdata/cover")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, code := coverRun(t, cache, module, "test", "-backend=llvm", "-cover", "fix")
+	if code != 1 || !strings.Contains(out, "FAIL: 5 passed, 1 failed, coverage: ") {
+		t.Errorf("aljuna test -backend=llvm -cover fix: exit %d\n%s", code, out)
+	}
+}
+
 // profileText runs a coverage binary and returns its profile's text.
 func profileText(t *testing.T, bin string, args ...string) string {
 	t.Helper()
@@ -226,8 +268,6 @@ func TestCoverRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"build", "-backend=llvm", "-cover", "-o", filepath.Join(work, "x"), src}, "-cover is not supported by the LLVM backend"},
-		{[]string{"test", "-backend=llvm", "-cover", fixture}, "-cover is not supported by the LLVM backend"},
 		{[]string{"build", "-covermode=fast", "-o", filepath.Join(work, "x"), src}, "unknown -covermode"},
 		{[]string{"build", "-coverprofile=p.out", "-o", filepath.Join(work, "x"), src}, "-coverprofile is for aljuna test"},
 		{[]string{"test", "-coverpkg=a,,b", fixture}, "an empty package pattern"},

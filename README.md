@@ -110,7 +110,7 @@ on, and clang 15 or later for `-backend=llvm`.
   `-bench`, each `@bench` function after them, reporting ns/op; with
   `-cover`, the share of the package's statements the tests ran.
 - `internal/cover` — coverage profiles (Go's text format), written by
-  programs the C backend built with `-cover` (`internal/cgen/cover.go`
+  programs built with `-cover` under either backend (`internal/cgen/cover.go`
   places a counter per basic block): merging them, `aljuna cover
   -func` for a figure per function and `aljuna cover -html` for a page
   of the sources with what ran and what did not.

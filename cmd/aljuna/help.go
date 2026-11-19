@@ -25,7 +25,7 @@ type command struct {
 
 const (
 	targetHelp = "-target OS/ARCH works for another platform: linux, linux-musl, darwin, openbsd, freebsd or\nnetbsd on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH). The C compiler for\nanother target is $CC, else zig cc when zig is installed, else clang --target=TRIPLE; -sysroot DIR\n(default $ALJUNA_SYSROOT) is passed to it as --sysroot. -backend=llvm emits the user's functions\nas LLVM IR, compiled by clang."
-	coverHelp  = "-cover counts the statements that run, in the package under test or, with -coverpkg, in the\npackages named (import paths, PATH/..., ./... for the module, ... for everything); -covermode=set\n(the default) records whether a block ran, count how many times."
+	coverHelp  = "-cover counts the statements that run, in the package under test or, with -coverpkg, in the\npackages named (import paths, PATH/..., ./... for the module, ... for everything); -covermode=set\n(the default) records whether a block ran, count how many times. Either backend counts."
 )
 
 var commands = []command{
@@ -48,7 +48,7 @@ var commands = []command{
 		"-cover reports the share of the package's statements the tests ran,",
 		"-coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages"},
 		flags: []string{"-v", "-bench", "-cover", "-covermode=set", "-covermode=count", "-coverpkg=", "-coverprofile=", "-backend=c", "-backend=llvm"},
-		long:  "usage: aljuna test [-v] [-bench] [-cover] [-covermode=set|count] [-coverpkg=PATH,...] [-coverprofile=FILE] DIR\n\n-v prints each test as it runs; -bench runs the @bench functions after the tests.\n\n" + coverHelp + "\n-coverprofile=FILE keeps the profile, in the format of Go's, for aljuna cover. test runs what it\nbuilds, so it takes only this machine as its target."},
+		long:  "usage: aljuna test [-v] [-bench] [-cover] [-covermode=set|count] [-coverpkg=PATH,...] [-coverprofile=FILE] [-backend=c|llvm] DIR\n\n-v prints each test as it runs; -bench runs the @bench functions after the tests; -backend=llvm\nbuilds the tests with the LLVM backend.\n\n" + coverHelp + "\n-coverprofile=FILE keeps the profile, in the format of Go's, for aljuna cover. test runs what it\nbuilds, so it takes only this machine as its target."},
 	{name: "cover", args: "-func=FILE", lines: []string{"print the coverage of each function in a profile, and the total"},
 		flags: []string{"-func=", "-html=", "-o"},
 		long:  "usage: aljuna cover -func=FILE\n       aljuna cover -html=FILE -o OUT.html\n\nFILE is a profile written by `aljuna test -coverprofile=FILE`, or a directory of the profiles\na program built with `aljuna build -cover` wrote into $ALJUNA_COVERDIR."},

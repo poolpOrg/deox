@@ -28,6 +28,12 @@ type Options struct {
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
 
+	// Backend is the code generator: "c" (or empty) or "llvm", which
+	// emits the package's functions as LLVM IR over a bridging C unit
+	// (SPEC §10). Clang compiles the IR; "clang" when empty.
+	Backend string
+	Clang   string
+
 	// Cover instruments the package under test and reports the share of
 	// its statements the tests ran (SPEC §10). CoverCount counts how often
 	// each block ran instead of whether it did. CoverPkg, when not empty,
@@ -71,11 +77,17 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
-	var c string
+	if opts.Backend != "" && opts.Backend != "c" && opts.Backend != "llvm" {
+		return nil, fmt.Errorf("unknown backend %q; use c or llvm", opts.Backend)
+	}
+	var c, ll string
 	var err error
-	if opts.Cover {
-		c, err = generateCover(opts, dir, info, out)
-	} else {
+	switch {
+	case opts.Cover:
+		c, ll, err = generateCover(opts, dir, info, out)
+	case opts.Backend == "llvm":
+		c, ll, err = cgen.GenerateLLVMTests(info)
+	default:
 		c, err = cgen.GenerateTests(info)
 	}
 	if err != nil {
@@ -100,7 +112,24 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	// The libraries come after the sources: GNU ld resolves a library
 	// only for the objects named before it.
 	args := []string{"-std=gnu11", optLevel(opts), "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "aj.c"), "-I", tmp, "-lm"}
+		filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "aj.c")}
+	if ll != "" {
+		// The IR unit, compiled by clang into an object the C compiler
+		// links with the rest.
+		clang := opts.Clang
+		if clang == "" {
+			clang = "clang"
+		}
+		src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog.o")
+		if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
+			return nil, err
+		}
+		if irOut, err := exec.Command(clang, optLevel(opts), "-c", "-Wno-override-module", "-o", obj, src).CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("compiling the IR failed:\n%s", irOut)
+		}
+		args = append(args, obj)
+	}
+	args = append(args, "-I", tmp, "-lm")
 	for _, l := range cgen.Links(info) {
 		args = append(args, "-l"+l)
 	}
@@ -250,29 +279,36 @@ func runBenches(bin, dir string, env []string, res *Result, out io.Writer) error
 	return nil
 }
 
-// generateCover generates the test binary's C with the counters of a
-// coverage build: of the package under test, or of the packages
-// Options.CoverPkg names.
-func generateCover(opts Options, dir string, info *checker.Info, out io.Writer) (string, error) {
+// generateCover generates the test binary's C, and its IR under the LLVM
+// backend, with the counters of a coverage build: of the package under
+// test, or of the packages Options.CoverPkg names.
+func generateCover(opts Options, dir string, info *checker.Info, out io.Writer) (string, string, error) {
 	instrument := func(p *types.Package) bool { return p.IsMain }
 	var m *cover.Matcher
 	if opts.CoverPkg != "" {
 		var err error
 		if m, err = cover.NewMatcher(opts.CoverPkg, dir, opts.StdRoot); err != nil {
-			return "", err
+			return "", "", err
 		}
 		instrument = func(p *types.Package) bool { return m.Match(p.Path, p.Dir) }
 	}
-	c, err := cgen.GenerateTestsCover(info, cgen.CoverOptions{Count: opts.CoverCount, Package: instrument, FileName: cover.FileNamer(opts.StdRoot)})
+	copts := cgen.CoverOptions{Count: opts.CoverCount, Package: instrument, FileName: cover.FileNamer(opts.StdRoot)}
+	var c, ll string
+	var err error
+	if opts.Backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVMTestsCover(info, copts)
+	} else {
+		c, err = cgen.GenerateTestsCover(info, copts)
+	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if m != nil {
 		for _, p := range m.Unmatched() {
 			fmt.Fprintf(out, "warning: -coverpkg: no package of this test matches %s\n", p)
 		}
 	}
-	return c, nil
+	return c, ll, nil
 }
 
 func writeProfile(path string, p *cover.Profile) error {
