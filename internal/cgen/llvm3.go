@@ -553,9 +553,15 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 
 func (l *llGen) ifLetValue(s *ast.IfStmt, rt types.Type, res string) {
 	l.pushScope()
+	// The subject's temporaries live as long as the bindings may borrow
+	// from them, the whole if; those of the expression around it are
+	// not this if's to drop (SPEC §2.9).
+	saved := l.fn.temps
+	l.fn.temps = nil
 	subj, owned, st := l.subject(s.Cond, s.Own)
 	c := l.patternCond(s.Let, st, subj)
-	l.flushTemps()
+	l.keepTemps()
+	l.fn.temps = saved
 	then, els, done := l.label("viflet"), l.label("vifnot"), l.label("vendiflet")
 	if c == "" {
 		l.emit("br label %%%s", then)

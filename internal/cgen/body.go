@@ -947,7 +947,18 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 			g.w("}")
 		}()
 	} else {
+		// A condition's temporaries end with the condition, before
+		// either branch runs, as a while's do each time round: nothing
+		// borrows from them once the bool is known (SPEC §2.9).
+		g.pushTemps()
 		cond := g.genExpr(s.Cond, false)
+		if len(g.fn.temps) > 0 {
+			cv := g.tmp("c")
+			g.w("bool %s = %s;", cv, cond)
+			cond = cv
+			g.flushTemps()
+		}
+		g.popTemps()
 		g.w("if (%s) {", cond)
 		g.fn.indent++
 		g.pushScope(false, "")

@@ -147,6 +147,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 255 -128 127\n65535 -32768 4294967295 -2147483648 2147483647\n18446744073709551615 -9223372036854775808 9223372036854775807\n-9223372036854775808 9223372036854775807 18446744073709551615 18446744073709551615 -9223372036854775808\n340282366920938463463374607431768211455 -170141183460469231731687303715884105728 170141183460469231731687303715884105727\n65535 0 4294967295 -32768 32767\n255 3\n1.79769e+308 -1.79769e+308 2.22045e-16\ntrue true true\ntrue false true\ntrue true\n-3 0 true\n",
 		},
 		{
+			file:    "temporder.aj",
+			wantOut: "drop fresh-noisy-value-30\ndrop fresh-noisy-value-31\ndrop fresh-noisy-value-50\ndrop fresh-noisy-value-51\ndrop fresh-noisy-value-10\ndrop fresh-noisy-value-11\n6\nboth fresh-noisy-value-1 fresh-noisy-value-2\ndrop fresh-noisy-value-2\ndrop fresh-noisy-value-1\nboth fresh-noisy-value-1 fresh-noisy-value-3\ndrop fresh-noisy-value-3\ndrop fresh-noisy-value-1\n38 38\nboth fresh-noisy-value-4 fresh-noisy-value-5\ndrop fresh-noisy-value-5\ndrop fresh-noisy-value-4\nboth fresh-noisy-value-4 fresh-noisy-value-6\ndrop fresh-noisy-value-6\ndrop fresh-noisy-value-4\n38 38\nboth fresh-noisy-value-7 fresh-noisy-value-8\ndrop fresh-noisy-value-8\ndrop fresh-noisy-value-7\nboth fresh-noisy-value-7 fresh-noisy-value-9\ndrop fresh-noisy-value-9\ndrop fresh-noisy-value-7\n38 38\ndrop fresh-noisy-value-14\nboth fresh-noisy-value-11 fresh-noisy-value-12\ndrop fresh-noisy-value-12\ndrop fresh-noisy-value-11\n40\ndrop fresh-noisy-value-15\nthen\ndrop fresh-noisy-value-17\nround\ndrop fresh-noisy-value-17\nend\n",
+		},
+		{
 			file:    "tempfield.aj",
 			wantOut: "xxx xxxx ? xxxxxx xxxxxx eeeeeeee ee ee bbbbbbbbb qqqqqqqqq\neee xxx llll generic 42\nxx 3 ee xx tt 200 4 205\ng 1 drop g\n",
 		},
@@ -1182,6 +1186,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/nbody/aljuna/nbody.aj", args: []string{"2000"}, must: true},
 		{file: "../../examples/wordcount.aj", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.aj", must: true},
+		{file: "../checker/testdata/ok/temporder.aj", must: true},
 		{file: "../checker/testdata/ok/limits.aj", must: true},
 		{file: "../checker/testdata/ok/assocfn.aj", must: true},
 		{file: "../checker/testdata/ok/declwords.aj", must: true},

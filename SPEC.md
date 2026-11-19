@@ -590,6 +590,19 @@ The temporaries made for the subject of an `if let` or a `while let`
 live as long as the bindings may borrow from them: the whole `if`, its
 `else` included, and one round of the loop.
 
+**Temporaries are dropped in the reverse of the order they were made**,
+at the end of their statement, whatever made them: a call, a literal,
+or an `if`, a `match` or a block used as a value. In `f(make(1), if c {
+make(2) } else { make(3) })` the second argument is dropped and then the
+first, after `f` has returned, and a temporary made for an earlier
+operand is there for as long as a later one is being evaluated. The
+temporaries of a condition are the one early case: what is made to
+evaluate the condition of an `if` or of a `while`, or a guard, is
+dropped as soon as the bool is known, before either branch runs, since
+nothing can borrow from it any more; an `if` in the middle of an
+expression drops its condition's temporaries there and no others. Both
+backends follow this order, and `temporder.aj` holds them to it.
+
 That check cannot be static across two counted handles to the same object:
 if one handle borrows a field and another replaces that field, the borrow
 dangles. This is precisely what Rust's borrow checker exists to prevent, and

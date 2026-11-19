@@ -2264,8 +2264,14 @@ func (l *llGen) ifValue(s *ast.IfStmt, rt types.Type, res string) {
 		l.ifLetValue(s, rt, res)
 		return
 	}
+	// The condition's temporaries end with the condition. Those of the
+	// expression this if is an operand of, an argument evaluated before
+	// it, live to the end of their statement (SPEC §2.9).
+	saved := l.fn.temps
+	l.fn.temps = nil
 	c := l.cond(s.Cond)
 	l.flushTemps()
+	l.fn.temps = saved
 	then, els, done := l.label("vthen"), l.label("velse"), l.label("vendif")
 	l.emit("br i1 %s, label %%%s, label %%%s", c, then, els)
 	l.block(then)
