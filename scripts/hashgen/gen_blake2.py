@@ -145,8 +145,8 @@ def argon2_p(names):
 
 
 def argon2_block():
-    """The body of the block function: R = X xor Y is in the locals
-    r0..r127 on entry; P runs over the eight rows, then the eight
+    """The permutation of the block function over the locals r0..r127:
+    P runs over the eight rows of sixteen words, then over the eight
     columns."""
     out = []
     for row in range(8):
@@ -168,11 +168,9 @@ PARTS = {
     "the starting state of BLAKE2s": lambda: iv_rows(32),
     "sixteen words of BLAKE2b": lambda: le_words(64, 16),
     "sixteen words of BLAKE2s": lambda: le_words(32, 16),
-    "load the block": lambda: [f"var r{i} = m[prev + {i}] ^ m[ref + {i}]" for i in range(128)],
-    "load the block with": lambda: [f"var r{i} = m[prev + {i}] ^ with[{i}]" for i in range(128)],
+    "load the words": lambda: [f"var r{i} = b[{i}]" for i in range(128)],
     "the permutation of Argon2": argon2_block,
-    "store the block": lambda: [f"m[cur + {i}] = r{i} ^ m[prev + {i}] ^ m[ref + {i}]" for i in range(128)],
-    "store the block over": lambda: [f"m[cur + {i}] = m[cur + {i}] ^ r{i} ^ m[prev + {i}] ^ m[ref + {i}]" for i in range(128)],
+    "store the words": lambda: [f"b[{i}] = r{i}" for i in range(128)],
 }
 
 BEGIN = re.compile(r"^(\s*)// generated: (.+) \(scripts/hashgen/gen_blake2\.py\)$")
