@@ -298,6 +298,11 @@ func (cf *coverFile) walkNode(n any) bool {
 	case *ast.MatchExpr:
 		cf.walk(reflect.ValueOf(x.Subject))
 		for _, arm := range x.Arms {
+			if arm.Guard != nil {
+				// A guard is an expression of the arm's head: what it
+				// holds, a closure say, has blocks of its own.
+				cf.walk(reflect.ValueOf(arm.Guard))
+			}
 			cf.region(arm.Body)
 		}
 	case *ast.FuncLit:
