@@ -6,17 +6,16 @@
 //   let out = v.encode()
 //
 // The parser is meant for text from anywhere. Whatever the input, it
-// returns a Value or an Error and never panics; it keeps no more than
-// a small multiple of the text's length, and takes time linear in it,
-// short of an object whose keys were chosen to collide in a Map. It
-// does not recurse: nesting costs heap, not stack, and is refused past
-// a limit, max_depth unless parse_depth is given another, because a
-// Value is dropped, copied and encoded by recursion and so must stay
-// shallow enough for a task's stack. What it accepts is the
-// grammar of RFC 8259 and nothing more: one value, with nothing after
-// it but white space; no comments, trailing commas, single quotes,
-// leading zeros, NaN or Infinity, and no byte order mark. Where the
-// RFC leaves a choice:
+// returns a Value or an Error and never panics, and it keeps no more
+// than a small multiple of the text's length. It does not recurse:
+// nesting costs heap, not stack, and is refused past a limit,
+// max_depth unless parse_depth is given another, because a Value is
+// dropped, copied and encoded by recursion and so must stay shallow
+// enough for a task's stack. What it accepts is the grammar of RFC
+// 8259 and nothing more: one value, with nothing after it but white
+// space; no comments, trailing commas, single quotes, leading zeros,
+// NaN or Infinity, and no byte order mark. Where the RFC leaves a
+// choice:
 //
 // - A number is an f64. One too large for an f64, such as 1e400, is
 //   an error and not an infinity; one too small is 0; an integer
@@ -26,7 +25,14 @@
 //   parsed String is therefore always valid UTF-8; it may hold U+0000.
 // - Of a key that an object repeats, the last value stands.
 //
-// The size of the text is the caller's to bound before parsing.
+// Time is linear in the text, with one exception that is not the
+// parser's to fix: the members of an object go into a Map, which
+// hashes a string the same way in every program, so keys chosen to
+// collide make an object of n members cost n*n steps; 20 000 such
+// keys, 300 KB of text, take seconds. The size of the text is the
+// caller's to bound before parsing, and for text from a stranger that
+// bound is what keeps this in hand.
+//
 // encode writes valid JSON for any Value: NaN and the infinities
 // become null, and bytes of a String that are not UTF-8 become U+FFFD.
 import "strings"
