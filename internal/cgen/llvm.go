@@ -904,6 +904,7 @@ func (l *llGen) emitFunc(inst *fnInst) {
 			}
 		}
 		fn.vars[v] = lv
+		l.dbgVar(v, lv, true)
 		l.scopeAdd(lv)
 	}
 	if sig.Recv != nil {
@@ -1412,6 +1413,7 @@ func (l *llGen) declareVar(v *types.Var) {
 		l.emit("store i8 0, ptr %s", lv.live)
 	}
 	l.fn.vars[v] = lv
+	l.dbgVar(v, lv, false)
 	l.scopeAdd(lv)
 }
 
@@ -1449,6 +1451,7 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 		l.emit("store i8 1, ptr %s", lv.live)
 	}
 	l.fn.vars[v] = lv
+	l.dbgVar(v, lv, false)
 	l.scopeAdd(lv)
 }
 
@@ -1772,6 +1775,7 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 		lv := &llVar{t: et, ptr: l.allocaFor(et, sanitize(v.Name()))}
 		l.emit("store %s %s, ptr %s", ty, cur, lv.ptr)
 		l.fn.vars[v] = lv
+		l.dbgVar(v, lv, false)
 	}
 	// A jump leaves the body scope and the loop variable with it.
 	l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label})

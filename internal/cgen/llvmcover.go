@@ -105,6 +105,7 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 	// C code does.
 	var out strings.Builder
 	g.writeUnit(&out)
+	out.WriteString(g.ll.dbgKeepTypes())
 	if tests {
 		g.emitTestMain(&out, info.Tests)
 	} else {

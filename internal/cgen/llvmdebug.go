@@ -17,15 +17,16 @@ import (
 // symbol for a linkage name, and a location on every instruction, the
 // line of the statement it was emitted for. That is the first stage,
 // lines: a debugger stops by file and line or by source name, steps by
-// statement and shows source names and lines in backtraces. Locals and
-// types are not described yet; the C the IR bridges to (generic
-// instances, thunks, the runtime) is compiled with the C backend's
-// debug information as in any debug build.
+// statement and shows source names and lines in backtraces. Variables
+// and types are the next two, in llvmdebug2.go. The C the IR bridges to
+// (generic instances, thunks, the runtime) is compiled with the C
+// backend's debug information as in any debug build.
 //
 // The hooks in the rest of the backend are few: emit appends the
 // location (dbgSuffix), stmt sets it (dbgAt), assemble closes a
-// function's subprogram (dbgDefine) and unit appends the nodes
-// (dbgMetadata).
+// function's subprogram (dbgDefine), unit appends the nodes
+// (dbgMetadata), and each place that gives a variable its memory says
+// so (dbgVar).
 
 // llDebug is the debug metadata of one IR unit.
 type llDebug struct {
@@ -42,6 +43,11 @@ type llDebug struct {
 	// assembled: a closure or a spawned call written in it is emitted
 	// meanwhile, for the same instance.
 	open map[*fnInst]*llDebugFn
+	// types are the type descriptions made so far, by C type name;
+	// kept the structs the C unit must describe (llvmdebug2.go).
+	types    map[string]int
+	kept     map[string]bool
+	declares bool // llvm.dbg.declare is called
 }
 
 // llDebugFn is the debug state of a function being emitted.
@@ -50,6 +56,13 @@ type llDebugFn struct {
 	pos  token.Pos // the statement being emitted
 	line int       // where the subprogram starts
 	file string
+	vars llDebugVars
+	// prologue is set from the function's first instruction to its
+	// first statement: the stack check and the parameters taking their
+	// places. Those instructions are on line 0, which is no line, so
+	// that the first line a debugger finds after the function's entry
+	// is past them (dbgEndPrologue) and not in the stack check.
+	prologue bool
 }
 
 // GenerateLLVMDebug is GenerateLLVM for a debug build: the C unit with
@@ -78,7 +91,8 @@ func generateLLVMDebug(info *checker.Info, cov *coverPlan) (c, ll, file string, 
 }
 
 func newLLDebug() *llDebug {
-	d := &llDebug{files: map[string]int{}, fns: map[*llFn]*llDebugFn{}, locs: map[[2]int]int{}, open: map[*fnInst]*llDebugFn{}}
+	d := &llDebug{files: map[string]int{}, fns: map[*llFn]*llDebugFn{}, locs: map[[2]int]int{}, open: map[*fnInst]*llDebugFn{},
+		types: map[string]int{}, kept: map[string]bool{}}
 	d.cu = d.reserve()
 	d.subTy = d.node("!DISubroutineType(types: !{null})")
 	return d
@@ -142,6 +156,7 @@ func (l *llGen) dbgState() *llDebugFn {
 				st.pos = outer.pos
 			} else {
 				l.dbg.open[inst] = st
+				st.prologue = true
 			}
 			st.line = st.pos.Line
 		}
@@ -156,6 +171,9 @@ func (l *llGen) dbgAt(pos token.Pos) func() {
 	st := l.dbgState()
 	if st == nil || !pos.IsValid() {
 		return func() {}
+	}
+	if st.prologue {
+		l.dbgEndPrologue(st)
 	}
 	saved := st.pos
 	st.pos = pos
@@ -191,10 +209,16 @@ func (l *llGen) dbgSuffix(format string) string {
 	if line <= 0 {
 		line = st.line
 	}
-	key := [2]int{st.sp, line}
+	if st.prologue {
+		line = 0
+	}
+	// The scope is the innermost lexical block a variable was declared
+	// in, so that a debugger finds the variables of where it stands.
+	scope := l.dbgScope(st)
+	key := [2]int{scope, line}
 	id, ok := l.dbg.locs[key]
 	if !ok {
-		id = l.dbg.node(fmt.Sprintf("!DILocation(line: %d, scope: !%d)", line, st.sp))
+		id = l.dbg.node(fmt.Sprintf("!DILocation(line: %d, scope: !%d)", line, scope))
 		l.dbg.locs[key] = id
 	}
 	return fmt.Sprintf(", !dbg !%d", id)
@@ -256,6 +280,9 @@ func (l *llGen) dbgMetadata() string {
 	d.nodes[d.cu] = fmt.Sprintf("distinct !DICompileUnit(language: DW_LANG_C11, file: !%d, producer: \"aljuna\", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)", d.file(main))
 	var sb strings.Builder
 	sb.WriteString("\n")
+	if d.declares {
+		sb.WriteString("declare void @llvm.dbg.declare(metadata, metadata, metadata)\n")
+	}
 	if os := l.g.info.Target.Resolve().OS; os != "darwin" && os != "windows" {
 		// As in the C backend's debug builds (debugData): on ELF, a
 		// weak symbol without a type that is the function's source

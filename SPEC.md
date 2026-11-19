@@ -2656,9 +2656,9 @@ signatures and C-layout types at the boundary.
   length; `print *s.buf.data@s.len` shows the text. A debug build's
   frames are larger, so a program that recurses deeply may need
   `ALJUNA_STACK` or `ALJUNA_MAIN_STACK` raised (§6.1). The flags are part of the key every object is
-  cached under, so debug and release builds share nothing. `-g` with
-  `-backend=llvm` is in its first stage, lines
-  (`internal/cgen/llvmdebug.go`): the IR carries a compile unit, a
+  cached under, so debug and release builds share nothing. With
+  `-backend=llvm` the IR carries its own debug information
+  (`internal/cgen/llvmdebug.go`, `llvmdebug2.go`): a compile unit, a
   file per source file, a subprogram per function whose name is the
   source name (`main.parse`, `<closure 3>`, `<spawn 2>`) and whose
   linkage name is the IR symbol, and on every instruction the line of
@@ -2666,9 +2666,21 @@ signatures and C-layout types at the boundary.
   the statement spans several. It is compiled at `-O0` with frame
   pointers. So a debugger stops by file and line and by source name,
   steps by statement, and shows source names and lines in backtraces,
-  for tasks too; locals and their types are not described yet, and
-  `info locals` in an IR frame is empty. The C the IR bridges to, the
-  generic instances and the runtime, is debugged as in the C backend.
+  for tasks too. Every parameter and local is described where it is
+  kept, in a lexical block for the scope that declares it, under the
+  C backend's name for it (`p_text`, `total_2`). A type is described
+  by name: a typedef of the name the C unit gives it over a struct
+  that is only declared, which the debugger completes from the C
+  unit's description of the same struct; the C unit of a debug build
+  mentions each such type in a function nothing calls so that it is
+  described. The layouts are the same by construction (the unit's
+  `_Static_assert`s), so values, arguments and locals show exactly as
+  in the C backend, through the same scripts. A function's stack check
+  and the settling of its parameters are on no line, and its prologue
+  ends at one store on the line of its `fn`: a breakpoint on the
+  function lands there, the arguments in place. The C the IR bridges
+  to, the generic instances and the runtime, is debugged as in the C
+  backend.
   The C names above are what the debugger's own commands take. So that
   a program can be read as its source, a debug build also says what the
   C compiler's debug information cannot (`internal/cgen/debuginfo.go`):

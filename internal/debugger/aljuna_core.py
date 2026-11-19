@@ -93,7 +93,9 @@ def aljuna_read_elf_section(path, name=ALJUNA_DEBUG_SECTION):
 # ---------------------------------------------------------------------------
 # Names
 
-_ALJUNA_CLOSURE = re.compile(r"^(?:ll_)?ajc_fn(?:ll)?(\d+)$")
+# ajc_fnN in C, ajc_fnllN in IR, and ajc_cN, the C function a closure
+# value of an LLVM build points at, which calls ajc_fnllN.
+_ALJUNA_CLOSURE = re.compile(r"^(?:ll_)?ajc_(?:fn(?:ll)?|c)(\d+)$")
 _ALJUNA_SPAWN = re.compile(r"^(?:ll_)?ajc_thunk(?:ll)?(\d+)$")
 _ALJUNA_LOCAL = re.compile(r"^(?:l_)?(.+)_(\d+)$")
 

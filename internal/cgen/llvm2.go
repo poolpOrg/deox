@@ -292,6 +292,7 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 			l.emit("store i8 1, ptr %s", lv.live)
 		}
 		l.fn.vars[v] = lv
+		l.dbgVar(v, lv, false)
 		l.scopeAdd(lv)
 	case *ast.AtPat:
 		// The name takes the whole value; what the pattern beside it
@@ -1284,6 +1285,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 			l.emit("store i8 1, ptr %s", lv.live)
 		}
 		fn.vars[cp.v] = lv
+		l.dbgVar(cp.v, lv, false)
 		l.scopeAdd(lv)
 	}
 	// Parameters, in the bridge convention.
@@ -1317,6 +1319,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 				l.store(lv.t, lv.ptr, l.narrow("%"+pn, irT, lv.t).v)
 			}
 			fn.vars[v] = lv
+			l.dbgVar(v, lv, true)
 			l.scopeAdd(lv)
 		}
 	}

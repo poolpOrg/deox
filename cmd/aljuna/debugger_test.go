@@ -391,12 +391,10 @@ func TestGDBCore(t *testing.T) {
 	)
 }
 
-// TestGDBLLVM checks a debug build of the LLVM backend, whose IR carries
-// its own debug information, lines for now: breakpoints by source name
-// and by line, stepping by statement, backtraces in source names and
-// lines without the C that leads into the IR, the tasks and the stack
-// of a parked one, and a panic trace with files and lines.
-func TestGDBLLVM(t *testing.T) {
+// typesProgramLLVM builds testdata/dbgtypes.aj with -g under the LLVM
+// backend and returns the program and the absolute path of its source.
+func typesProgramLLVM(t *testing.T) (bin, src string) {
+	t.Helper()
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("no clang")
 	}
@@ -409,12 +407,118 @@ func TestGDBLLVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "prog")
+	bin = filepath.Join(dir, "prog")
 	build := exec.Command(driver(t), "build", "-g", "-backend=llvm", "-o", bin, src)
 	build.Env = append(os.Environ(), "ALJUNA_CACHE="+filepath.Join(dir, "cache"), "ALJUNA_STD="+std)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("aljuna build -g -backend=llvm: %v\n%s", err, out)
 	}
+	return bin, src
+}
+
+// TestGDBLLVMValues checks what a debug build of the LLVM backend says
+// of the program's values, which is what the C backend's says: the IR
+// names each variable as the C backend does and each type by the name
+// the C unit defines it under, so the same scripts, unchanged, show
+// every kind of value as the source writes it, the arguments on the
+// line of a stop, the innermost of two locals with one name, the
+// receiver under its own name, and gdb's own print on the C names.
+func TestGDBLLVMValues(t *testing.T) {
+	bin, src := typesProgramLLVM(t)
+	out := gdbBatch(t, bin, nil,
+		"break dbgtypes.aj:"+stopLine(t, "values"),
+		"break dbgtypes.aj:"+stopLine(t, "shadow"),
+		"break dbgtypes.aj:"+stopLine(t, "iface"),
+		"break main.Dog.name",
+		"run", "aljuna-locals", "print xs_4", "print arr_6", "print/r p_20", "ptype p_20", "info locals",
+		"continue", "bt", "aljuna-locals", "up", "aljuna-locals",
+		"continue", "bt 1", "aljuna-locals",
+		"continue", "bt 1")
+	wantLines(t, out, valuesWant...)
+	wantLines(t, out,
+		`xs = List[int] (len 3, cap 8) = {10, 20, 30}`,
+		`names = List[string] (len 2, cap 8) = {"ann", "bob"}`,
+		`arr = [4]int = {1, 2, 3, 4}`,
+		`sl = []int (len 2) = {2, 3}`,
+		`seen = Set[int] (len 1) = {7}`,
+		`$1 = List[int] (len 3, cap 8) = {10, 20, 30}`,
+		`$2 = [4]int = {1, 2, 3, 4}`,
+		`$3 = {m_x = 3, m_y = 4}`, // print/r: the C value, as it lies
+		`type = struct ajt_Point {`,
+		`    aj_int m_x;`,
+		`p_20 = Point{x: 3, y: 4}`, // info locals: C names, printed values
+		`color_19 = Green`,
+		// At shadow, in parse: the arguments on the line of the stop
+		// and in the backtrace, and the inner total, a string.
+		`#0  main.parse (text="abc", limit=200) at `+src+":"+stopLine(t, "shadow"),
+		`text = "abc"`,
+		`limit = 200`,
+		`total = "shadow"`,
+		`n = 52`, // in main, one frame up
+		// A breakpoint on a method by its source name stops with the
+		// receiver in place, under its own name.
+		`#0  main.Dog.name (d=Dog{age: 3}) at `+src+":37",
+		`d = Dog{age: 3}`,
+		`#0  main.describe (n=Named(Dog{age: 3})) at `+src+":"+stopLine(t, "iface"),
+	)
+	if !strings.Contains(out, "hit Breakpoint 2, ll_aje_main_f_parse (p_text=\"abc\", p_limit=200) at ") {
+		t.Errorf("the line of the stop in parse does not show its arguments")
+	}
+	if !strings.Contains(out, `m = Map[string, int] (len 2) = {["one"] = 1, ["two"] = 2}`) &&
+		!strings.Contains(out, `m = Map[string, int] (len 2) = {["two"] = 2, ["one"] = 1}`) {
+		t.Errorf("the Map is not printed with its pairs")
+	}
+	// The outer total is hidden by the inner one, not listed beside it.
+	if at := strings.Index(out, "\ntotal = \"shadow\""); at >= 0 {
+		if rest := out[at+1:]; strings.Contains(rest[:strings.Index(rest, "\n#1")+1], "total = 203") {
+			t.Errorf("aljuna-locals lists the outer total beside the inner one")
+		}
+	}
+	if t.Failed() {
+		t.Logf("gdb output:\n%s", out)
+	}
+}
+
+// TestLLDBLLVM checks the same build in lldb: a breakpoint by source
+// name lands after the stack check with the arguments in place, and
+// the formatters and aljuna-locals show the values.
+func TestLLDBLLVM(t *testing.T) {
+	bin, _ := typesProgramLLVM(t)
+	out := lldbBatch(t, bin,
+		"breakpoint set -n main.parse",
+		"breakpoint set -f dbgtypes.aj -l "+stopLine(t, "values"),
+		"breakpoint set -f dbgtypes.aj -l "+stopLine(t, "shadow"),
+		"run", "aljuna-locals", "frame variable p_20 color_19 circle_15",
+		"continue", "bt 1", "frame variable p_text p_limit",
+		"continue", "aljuna-locals")
+	want := append([]string{}, valuesWant...)
+	want[0] = `s = "héllo\n\"q\""`
+	wantLines(t, out, want...)
+	wantLines(t, out,
+		`xs = [10, 20, 30]`,
+		`(ajt_Point) p_20 = Point{x: 3, y: 4}`,
+		`(ajt_Color) color_19 = Green`,
+		`(ajt_Shape) circle_15 = Circle{r: 1.5}`,
+		`(aj_string) p_text = "abc"`,
+		`(aj_int) p_limit = 200`,
+		`total = "shadow"`,
+	)
+	// The breakpoint by name: on the line of the fn, in parse itself.
+	if !regexp.MustCompile(`frame #0: 0x[0-9a-f]+ prog.ll_aje_main_f_parse\(p_text="abc", p_limit=200\) at dbgtypes\.aj:50`).MatchString(out) {
+		t.Errorf("breakpoint set -n main.parse did not stop in parse on line 50 with its arguments")
+	}
+	if t.Failed() {
+		t.Logf("lldb output:\n%s", out)
+	}
+}
+
+// TestGDBLLVM checks where a debug build of the LLVM backend is, by its
+// IR's own debug information: breakpoints by source name and by line,
+// stepping by statement, backtraces in source names and lines without
+// the C that leads into the IR, the tasks and the stack of a parked
+// one, and a panic trace with files and lines.
+func TestGDBLLVM(t *testing.T) {
+	bin, src := typesProgramLLVM(t)
 	if trace := runPanic(t, bin, nil); !strings.Contains(trace, "panic: shadow\n  at main.main ("+src+":158)\n") {
 		t.Errorf("the panic trace of the debug build does not name the line of the panic:\n%s", trace)
 	}
@@ -423,8 +527,8 @@ func TestGDBLLVM(t *testing.T) {
 		"run", "bt", "next", "next", "next",
 		"continue", "bt", "info tasks", "task 5", "bt")
 	for _, want := range []string{
-		"Breakpoint 1, ll_aje_main_f_parse () at " + src + ":50",
-		"#0  main.parse () at " + src + ":50",
+		"Breakpoint 1, ll_aje_main_f_parse (p_text=\"abc\", p_limit=200) at " + src + ":50",
+		"#0  main.parse (text=\"abc\", limit=200) at " + src + ":50",
 		"\n51\t    let total = limit + int(text.len())\n",
 		"\n52\t    if total > 100 {\n",
 		"\n53\t        let total = \"shadow\"\n",
@@ -438,7 +542,8 @@ func TestGDBLLVM(t *testing.T) {
 		`^#1 +0x[0-9a-f]+ in main\.main \(\) at .*dbgtypes\.aj:152$`,
 		`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.tasks at dbgtypes\.aj:[0-9]+$`,
 		`^  5 +parked: select on 2 channel operations +main\.chooser at dbgtypes\.aj:[0-9]+$`,
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(\) at .*dbgtypes\.aj:126$`,
+		// A parked task's frames have their arguments too.
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(.*\)\) at .*dbgtypes\.aj:126$`,
 		`^#[0-9]+ +0x[0-9a-f]+ in <spawn [0-9]+> \(\) at .*dbgtypes\.aj:140$`,
 	)
 	// The C functions that lead into the IR are on the generated file's

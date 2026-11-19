@@ -268,13 +268,46 @@ scripts.
 
 ## The LLVM backend
 
-`aljuna build -g -backend=llvm` is in its first stage: lines. The IR
-carries its own debug information, with the source names as the names
-of the functions, so everything about where the program is works as
-above, `break main.parse`, `break FILE.aj:LINE`, `next`, `step`,
-backtraces, `info tasks`, `task N`, and the panic trace has files and
-lines. What the program holds does not yet: the IR describes neither
-locals nor types, so `info locals` and `aljuna-locals` are empty in a
-function compiled to IR, and the line gdb prints at a stop has no
-arguments. Generic instances and the runtime stay C and are debugged
-as C. Build with the C backend to look at values.
+`aljuna build -g -backend=llvm` is debugged the same way, with the
+same scripts. The IR carries its own debug information: the source
+names as the names of the functions, a line on every instruction, and
+every parameter and local, named as the C backend names them
+(`p_text`, `total_2`) and typed by the names of the C unit's types. So
+everything above holds: `break main.parse`, `break FILE.aj:LINE`,
+`next`, `step`, backtraces with arguments, `aljuna-locals`, `print
+p_20` and `print/r p_20`, `info tasks`, `task N`, and the panic trace
+with files and lines.
+
+```
+(gdb) break main.parse
+(gdb) run
+Breakpoint 1, ll_aje_main_f_parse (p_text="abc", p_limit=200) at dbgtypes.aj:50
+(gdb) bt 1
+#0  main.parse (text="abc", limit=200) at dbgtypes.aj:50
+(gdb) aljuna-locals
+text = "abc"
+limit = 200
+```
+
+A function goes by its IR symbol where gdb names it itself:
+`ll_aje_main_f_parse` for the C backend's `aje_main_f_parse`. In lldb,
+`breakpoint set -n main.parse` works as it is: the breakpoint lands
+after the stack check, on the line of the `fn`, with the arguments in
+place.
+
+What differs from the C backend:
+
+- A local that was moved out of, or not yet set, shows what its memory
+  holds: there is no `<moved>`. The C backend reads that from its frame
+  struct, which the IR does not have.
+- A local is in its own alloca or in the function's frame, so there is
+  no `f_.xs_4`: it is `xs_4`.
+- The frame of a stack overflow is named without its line: the stack
+  check is on no line, so that a breakpoint on the function is not put
+  in it.
+- A closure written as one expression, `fn(x) => x * 2`, and a spawned
+  call have no prologue to skip: a breakpoint by line inside them is as
+  anywhere, one on their first instruction is before their parameters
+  are in place.
+
+Generic instances and the runtime stay C and are debugged as C.

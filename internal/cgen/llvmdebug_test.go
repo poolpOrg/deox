@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,9 +11,9 @@ import (
 )
 
 // TestLLVMDebugMetadata checks the debug information of the LLVM
-// backend's first stage: without -g the IR has none and is what it was;
-// with it every function of the program has a subprogram under its
-// source name, keeps its frame pointer, every location names a
+// backend: without -g the IR has none and is what it was; with it every
+// function of the program has a subprogram under its source name,
+// keeps its frame pointer, every location names a scope of a
 // subprogram that exists, and the lines are the statements'.
 func TestLLVMDebugMetadata(t *testing.T) {
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "/src/prog.aj", []byte(debugProgram))
@@ -23,7 +24,7 @@ func TestLLVMDebugMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, trace := range []string{"!dbg", "DISubprogram", "llvm.dbg.cu", "module asm"} {
+	for _, trace := range []string{"!dbg", "DISubprogram", "llvm.dbg.cu", "module asm", "llvm.dbg.declare", "%dbg."} {
 		if strings.Contains(plain, trace) {
 			t.Errorf("the IR of a build without -g holds %q", trace)
 		}
@@ -35,8 +36,11 @@ func TestLLVMDebugMetadata(t *testing.T) {
 	if file != "main.aj.c" || !strings.Contains(c, "#line ") || strings.Contains(c, "@GENERATED@") || !strings.Contains(c, debugBegin) {
 		t.Errorf("the C unit of the debug build is not a debug unit named main.aj.c (named %q)", file)
 	}
-	// Taking the debug information out leaves the plain IR.
-	stripped := regexp.MustCompile(`(?m), !dbg ![0-9]+$`).ReplaceAllString(ll, "")
+	// Taking the debug information out leaves the plain IR: the
+	// locations, the declarations of the variables, and the memory a
+	// debug build adds for them (%dbg.N, %dbg.at).
+	stripped := regexp.MustCompile(`(?m)^(\tcall void @llvm\.dbg\.declare\(.*|.*%dbg\.[0-9a-z]+\b.*|declare void @llvm\.dbg\.declare\(.*)\n`).ReplaceAllString(ll, "")
+	stripped = regexp.MustCompile(`(?m), !dbg ![0-9]+$`).ReplaceAllString(stripped, "")
 	stripped = regexp.MustCompile(`(?m) "frame-pointer"="all"( !dbg ![0-9]+)? \{$`).ReplaceAllString(stripped, " {")
 	stripped = regexp.MustCompile(`(?m)^(module asm .*|![0-9a-z.]+ = .*)\n`).ReplaceAllString(stripped, "")
 	if strings.TrimRight(stripped, "\n") != strings.TrimRight(plain, "\n") {
@@ -80,10 +84,18 @@ func TestLLVMDebugMetadata(t *testing.T) {
 		if loc == nil {
 			t.Fatalf("%s, the location of an instruction, is %q", m[1], nodes[m[1]])
 		}
-		if !strings.HasPrefix(nodes[loc[2]], "distinct !DISubprogram(") {
-			t.Errorf("the scope of location %s is not a subprogram: %s", m[1], nodes[loc[2]])
+		// A scope is a subprogram, or a lexical block inside one.
+		scope := loc[2]
+		for depth := 0; strings.HasPrefix(nodes[scope], "distinct !DILexicalBlock(") && depth < 64; depth++ {
+			scope = regexp.MustCompile(`scope: (![0-9]+)`).FindStringSubmatch(nodes[scope])[1]
 		}
-		lines[loc[1]] = true
+		if !strings.HasPrefix(nodes[scope], "distinct !DISubprogram(") {
+			t.Errorf("the scope of location %s does not lead to a subprogram: %s", m[1], nodes[loc[2]])
+		}
+		// Line 0 is the prologue: the stack check and the parameters.
+		if loc[1] != "0" {
+			lines[loc[1]] = true
+		}
 	}
 	// Statements of show and of main, each on its own line.
 	for _, stmt := range []string{"let text = n.name()", "return text", "xs.push(1)", "print(show(Point{ x: 1, y: 2 }))", "fn show(n: Named) -> string {"} {
@@ -102,4 +114,124 @@ func TestLLVMDebugMetadata(t *testing.T) {
 			t.Errorf("an instruction is on line %s, where no function is", line)
 		}
 	}
+}
+
+// TestLLVMDebugVariables checks the second and third stages: every
+// parameter and local of the program is described, under the C
+// backend's name for it, in the scope it was declared in, with a
+// declaration of where it is kept; a type is a typedef of the C unit's
+// name for it over a struct the C unit defines; and the C unit keeps
+// those structs in its own debug information.
+func TestLLVMDebugVariables(t *testing.T) {
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "/src/prog.aj", []byte(debugProgram))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, ll, _, err := GenerateLLVMDebug(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^(![0-9]+) = (.*)$`).FindAllStringSubmatch(ll, -1) {
+		nodes[m[1]] = m[2]
+	}
+	vars := map[string]string{} // name -> node text
+	for _, text := range nodes {
+		if m := regexp.MustCompile(`^!DILocalVariable\(name: "([^"]+)"`).FindStringSubmatch(text); m != nil {
+			vars[m[1]] = text
+		}
+	}
+	// show(n: Named) has the parameter n and the local text; the
+	// receiver of Point.name is a parameter like any other.
+	for _, want := range []string{"p_n", "text_1", "p_p", "xs_1"} {
+		if _, ok := vars[want]; !ok {
+			t.Errorf("no variable named %s is described; there are %v", want, keys(vars))
+		}
+	}
+	if v := vars["p_n"]; !strings.Contains(v, "arg: 1, ") {
+		t.Errorf("the parameter n is not described as the first argument: %s", v)
+	}
+	if v := vars["text_1"]; strings.Contains(v, "arg: ") {
+		t.Errorf("the local text is described as an argument: %s", v)
+	}
+	// Every variable is declared once, at a place: an alloca, the
+	// frame and an offset, or a spilled pointer read through.
+	declared := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^\tcall void @llvm\.dbg\.declare\(metadata ptr (%[A-Za-z0-9_.]+), metadata (![0-9]+), metadata !DIExpression\(([A-Za-z_0-9, ]*)\)\), !dbg ![0-9]+$`).FindAllStringSubmatch(ll, -1) {
+		if !strings.HasPrefix(nodes[m[2]], "!DILocalVariable(") {
+			t.Errorf("a declare names %s, which is %s", m[2], nodes[m[2]])
+		}
+		if declared[m[2]] {
+			t.Errorf("%s is declared twice", nodes[m[2]])
+		}
+		declared[m[2]] = true
+		switch {
+		case m[1] == "%frame":
+			if !regexp.MustCompile(`^DW_OP_plus_uconst, [0-9]+$`).MatchString(m[3]) {
+				t.Errorf("a variable in the frame has the expression %q", m[3])
+			}
+		case strings.HasPrefix(m[1], "%dbg."):
+			if m[3] != "DW_OP_deref" {
+				t.Errorf("a variable behind a spilled pointer has the expression %q", m[3])
+			}
+		default:
+			if m[3] != "" {
+				t.Errorf("a variable in its own alloca has the expression %q", m[3])
+			}
+			if !regexp.MustCompile(`(?m)^\t` + regexp.QuoteMeta(m[1]) + ` = alloca `).MatchString(ll) {
+				t.Errorf("%s is declared at %s, which is no alloca", nodes[m[2]], m[1])
+			}
+		}
+	}
+	if len(declared) != len(vars) || len(vars) < 4 {
+		t.Errorf("%d variables are described and %d declared", len(vars), len(declared))
+	}
+	if !strings.Contains(ll, "declare void @llvm.dbg.declare(metadata, metadata, metadata)") {
+		t.Errorf("llvm.dbg.declare is called and not declared")
+	}
+	// The type of a variable: a typedef named as C names the type, over
+	// a declaration of the struct, or over a basic type.
+	typeOf := func(name string) string {
+		m := regexp.MustCompile(`type: (![0-9]+)\)`).FindStringSubmatch(vars[name])
+		if m == nil {
+			t.Fatalf("%s has no type: %s", name, vars[name])
+		}
+		return nodes[m[1]]
+	}
+	if ty := typeOf("text_1"); !strings.HasPrefix(ty, `!DIDerivedType(tag: DW_TAG_typedef, name: "aj_string", baseType: `) {
+		t.Errorf("the type of text is %s", ty)
+	}
+	if !strings.Contains(ll, `!DICompositeType(tag: DW_TAG_structure_type, name: "aj_string", flags: DIFlagFwdDecl)`) {
+		t.Errorf("aj_string is not a declaration of the runtime's struct")
+	}
+	point := regexp.MustCompile(`!DICompositeType\(tag: DW_TAG_structure_type, name: "(ajt_[A-Za-z0-9_]*Point)", flags: DIFlagFwdDecl\)`).FindStringSubmatch(ll)
+	if point == nil {
+		t.Fatalf("no declaration of the struct Point in the IR")
+	}
+	// What the IR declares, the C unit defines and keeps described.
+	keep := regexp.MustCompile(`(?s)static void aj_debug_types_\(void\) \{(.*?)\n\}`).FindStringSubmatch(c)
+	if keep == nil {
+		t.Fatalf("the C unit has no aj_debug_types_")
+	}
+	for _, m := range regexp.MustCompile(`!DICompositeType\(tag: DW_TAG_structure_type, name: "(ajt_[A-Za-z0-9_]+)", flags: DIFlagFwdDecl\)`).FindAllStringSubmatch(ll, -1) {
+		if !strings.Contains(keep[1], "\t"+m[1]+" t") {
+			t.Errorf("the IR declares %s and the C unit does not keep it", m[1])
+		}
+		if !strings.Contains(c, "struct "+m[1]+" {") {
+			t.Errorf("the IR declares %s and the C unit does not define it", m[1])
+		}
+	}
+	// A function's prologue ends at one store on the line of its fn.
+	if n := strings.Count(ll, "\tstore volatile i8 0, ptr %dbg.at, !dbg "); n < 3 {
+		t.Errorf("%d functions end their prologue with the store a debugger stops at", n)
+	}
+}
+
+func keys(m map[string]string) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
