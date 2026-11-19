@@ -764,7 +764,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			}
 			seen[f.Name] = true
 			ft := c.typeOf(f.Type, scope)
-			if _, ok := ft.(*types.Slice); ok {
+			if isView(ft) {
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
 			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub})
@@ -782,7 +782,11 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			seen[v.Name] = true
 			tv := &types.Variant{Name: v.Name, Index: i}
 			for _, f := range v.Fields {
-				tv.Fields = append(tv.Fields, &types.Field{Name: f.Name, Type: c.typeOf(f.Type, scope), Pub: true})
+				ft := c.typeOf(f.Type, scope)
+				if isView(ft) {
+					c.errorf(f.Type.Pos(), "%s of variant %s is a slice, which is a borrow; an enum cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name, v.Name)
+				}
+				tv.Fields = append(tv.Fields, &types.Field{Name: f.Name, Type: ft, Pub: true})
 			}
 			en.Variants = append(en.Variants, tv)
 		}
@@ -864,6 +868,7 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 				// A length is a size; recorded for tools, as for any
 				// other literal.
 				c.info.Types[n] = types.Typ[types.Size]
+				c.noViewIn(elem, "an array", t.Elem.Pos())
 				return &types.Array{Len: v, Elem: elem}
 			}
 		case *ast.Ident:
@@ -876,22 +881,30 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		c.errorf(t.Len.Pos(), "array length must be an integer literal or a constant parameter")
 		return &types.Array{Len: 0, Elem: elem}
 	case *ast.SliceType:
-		return &types.Slice{Elem: c.typeOf(t.Elem, scope)}
+		elem := c.typeOf(t.Elem, scope)
+		c.noViewIn(elem, "another slice", t.Elem.Pos())
+		return &types.Slice{Elem: elem}
 	case *ast.TupleType:
 		if len(t.Elems) == 0 {
 			return types.Unit
 		}
 		tt := &types.Tuple{}
 		for _, e := range t.Elems {
-			tt.Elems = append(tt.Elems, c.typeOf(e, scope))
+			et := c.typeOf(e, scope)
+			c.noViewIn(et, "a tuple", e.Pos())
+			tt.Elems = append(tt.Elems, et)
 		}
 		return tt
 	case *ast.RefType:
-		return &types.Ref{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
+		elem := c.typeOf(t.Elem, scope)
+		c.noViewIn(elem, "a counted object", t.Elem.Pos())
+		return &types.Ref{Mut: t.Mut, Elem: elem}
 	case *ast.WeakType:
 		return &types.Weak{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.ChanType:
-		return &types.Chan{Elem: c.typeOf(t.Elem, scope)}
+		elem := c.typeOf(t.Elem, scope)
+		c.noViewIn(elem, "a channel", t.Elem.Pos())
+		return &types.Chan{Elem: elem}
 	case *ast.PtrType:
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.FuncType:
@@ -994,6 +1007,9 @@ func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
 
 // checkTypeArg verifies that arg satisfies every bound of tp.
 func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Pos) {
+	if !c.noViewIn(arg, "a generic type or passed as the type argument "+tp.Name, pos) {
+		return
+	}
 	if tp.IsConst() {
 		if _, ok := arg.(*types.ConstValue); !ok {
 			if _, ok := arg.(*types.TypeParam); !ok {
@@ -1115,13 +1131,13 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 	for _, prm := range d.Params {
 		pt := c.typeOf(prm.Type, scope)
 		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt})
-		if _, ok := pt.(*types.Slice); ok && prm.Mode == ast.Own {
+		if isView(pt) && prm.Mode == ast.Own {
 			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
 		}
 	}
 	if d.Result != nil {
 		sig.Result = c.typeOf(d.Result, scope)
-		if _, ok := sig.Result.(*types.Slice); ok && !sig.ResultBorrow {
+		if isView(sig.Result) && !sig.ResultBorrow {
 			c.errorf(d.Result.Pos(), "result is a slice, which is a borrow; declare it '-> borrow %s'", sig.Result)
 		}
 	}
@@ -1505,6 +1521,7 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 			c.errorf(d.At, "%s needs a type or an initial value", d.Name)
 			want = types.Typ[types.Invalid]
 		}
+		c.noViewIn(want, "a package-level value", d.At)
 		vd.obj.Type = want
 		return
 	}
@@ -1518,6 +1535,7 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 		c.errorf(d.At, "%s would hold a borrow at package level; package-level values must own their data", d.Name)
 	}
 	vd.obj.Type = t
+	c.noViewIn(t, "a package-level value", d.At)
 	if d.Mutable && !types.IsTrivial(t) {
 		c.errorf(d.At, "package-level var %s has type %s, which is not trivially copyable; a package-level var is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)
 	}

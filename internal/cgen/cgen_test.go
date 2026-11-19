@@ -449,6 +449,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "in scope: noisy-1 item-1 0\nlabel: noisy-1\ndrop noisy-1\ndrop noisy-2\nnoisy-2 1 noisy-3\ndrop noisy-5\nnoisy-4 noisy-6 7 7\nnode-3\nsecond\nnoisy-8 1\nnoisy-9 1\n2\ndrop noisy-8\ndrop noisy-9\nend\ndrop noisy-4\ndrop noisy-6\ndrop noisy-3\n",
 		},
 		{
+			file:    "sliceview.aj",
+			wantOut: "42 35 2 5\n3 405\n2 99 99\n21 n21 3\n120\n2 4\nhello replaced\n",
+		},
+		{
 			file:    "ifletelse.aj",
 			wantOut: "made-3\nouter\nfirst made-1 outer-q-2\nsecond outer-p-0 made-2\nneither outer-p-0 outer-q-0\n4 108\nstatement-1\n",
 		},
@@ -940,6 +944,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/itertemp.aj", must: true},
 		{file: "../checker/testdata/ok/iflettemp.aj", must: true},
 		{file: "../checker/testdata/ok/ifletelse.aj", must: true},
+		{file: "../checker/testdata/ok/sliceview.aj", must: true},
 		{file: "../checker/testdata/ok/handleborrow.aj", must: true},
 		{file: "../checker/testdata/ok/yieldowned.aj", must: true},
 		{file: "../checker/testdata/ok/patconst.aj", must: true},

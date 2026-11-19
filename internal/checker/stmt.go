@@ -43,6 +43,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		v.IsParam = true
 		v.Mode = prm.Mode
 		v.Depth = 1
+		v.Borrowed = isView(prm.Type)
 		c.declare(scope, prm.Name, v, d.Params[i].At)
 		c.info.Defs[d.Params[i]] = v
 	}
@@ -311,6 +312,9 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
+		if isView(want) {
+			c.declareView(v, nil, bp.At)
+		}
 		// Declared but unassigned: reading it is a use of nothing.
 		c.fn.moved[v] = bp.At
 		return
@@ -351,6 +355,16 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		v.Mutable = s.Mutable
 		v.Borrowed = op.borrowed && !types.IsTrivial(t)
 		v.Depth = c.fn.depth
+		if isView(t) {
+			// A slice variable is a borrow that may be pointed
+			// elsewhere: var is allowed, and it borrows from its
+			// declaration on (view.go).
+			c.declare(c.fn.scope, bp.Name, v, bp.At)
+			c.fn.varLoop[v] = c.fn.loopDepth
+			c.info.Defs[bp] = v
+			c.declareView(v, op, bp.At)
+			return
+		}
 		if v.Borrowed && s.Mutable {
 			c.errorf(s.At, "%s holds a borrow and cannot be var; a borrow is read-only", bp.Name)
 		}
@@ -420,6 +434,9 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			}
 			c.consume(rhs, "assign to "+id.Name)
 			delete(c.fn.moved, v)
+			if isView(v.Type) {
+				c.reassignView(v, rhs, id.At)
+			}
 			return
 		}
 		c.checkNotMoved(v, id.At)
@@ -543,21 +560,10 @@ func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
 // source parameter.
 func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 	sig := c.fn.sig
-	// A slice is trivial to copy and a borrow all the same: returned as
-	// one, it must derive from the source like any other borrow.
-	_, isSlice := types.Underlying(op.typ).(*types.Slice)
-	if op.mode != value || (types.IsTrivial(op.typ) && !(isSlice && sig.ResultBorrow)) {
-		return
-	}
-	if isSlice && op.v != nil && !op.borrowed && sig.From != "" {
-		// A slice held in a variable: a parameter is the source or it is
-		// not; a local's own source is not tracked.
-		switch {
-		case !op.v.IsParam:
-			c.errorf(pos, "cannot return the slice %s as a borrow: what a slice held in a local borrows from is not tracked; return the slicing expression itself, as in return %s[a..b]", op.v.Name(), sig.From)
-		case op.v.Name() != sig.From:
-			c.errorf(pos, "a borrowed result must derive from parameter %s, and this is parameter %s", sig.From, op.v.Name())
-		}
+	// A slice is trivial to copy and a borrow all the same: it must
+	// derive from the source like any other borrow, and a variable that
+	// holds one is a borrow local whose source is tracked (view.go).
+	if op.mode != value || (types.IsTrivial(op.typ) && !isView(op.typ)) {
 		return
 	}
 	if !sig.ResultBorrow {
@@ -589,6 +595,11 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		from := "a value made here"
 		if root != nil {
 			from = root.Name()
+			if root.Borrowed && !root.IsParam {
+				// A borrow local with no single source: joined, read
+				// through a handle, or a slice variable given several.
+				from = "what " + root.Name() + " borrows, which is not that parameter alone"
+			}
 		}
 		c.errorf(pos, "a borrowed result must derive from parameter %s, and this derives from %s", sig.From, from)
 	}

@@ -24,16 +24,24 @@ fn other(a: []string, b: []string) -> borrow string from b {
 }
 
 fn other_slice(a: []string, b: []string) -> borrow []string from b {
-    return a  // ERROR "a borrowed result must derive from parameter b, and this is parameter a"
+    return a  // ERROR "a borrowed result must derive from parameter b, and this derives from a"
 }
 
 fn which(a: []string, b: []string) -> borrow string {  // ERROR "which returns a borrow and has several borrowed parameters; say which with 'from a' or 'from b'"
     return a[0]
 }
 
+// A slice held in a local borrows what it was given: returned, it
+// derives from that, the parameter or something else.
 fn held(xs: []string) -> borrow []string {
     let rest = xs[1..]
-    return rest  // ERROR "cannot return the slice rest as a borrow: what a slice held in a local borrows from is not tracked; return the slicing expression itself"
+    return rest
+}
+
+fn held_other(xs: []string, ys: List[string]) -> borrow []string from xs {
+    var rest = xs[1..]
+    rest = ys[..]
+    return rest  // ERROR "a borrowed result must derive from parameter xs, and this derives from what rest borrows, which is not that parameter alone"
 }
 
 fn fresh() -> List[string] {

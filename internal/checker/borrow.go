@@ -23,8 +23,9 @@ import (
 // above it, and that object lives while the handle stays there. deep
 // says the place may be deeper than depth tells, as the result of a
 // call that could follow handles of its own. via are the borrow locals
-// the place was reached through a handle held by: a change made there
-// is made behind what they point at.
+// the place was reached through: a change made there is made through
+// them, a slice variable written through or a binding that is a handle,
+// and their own borrow is not in its way.
 type borrowPlace struct {
 	root   *types.Var
 	path   []string
@@ -273,14 +274,10 @@ func (c *Checker) resolve(p borrowPlace) []borrowPlace {
 		}
 		s.depth += p.depth
 		s.deep = s.deep || p.deep
-		if len(p.via) > 0 || p.depth > 0 {
-			via := make([]*types.Var, 0, len(s.via)+len(p.via)+1)
-			via = append(append(via, s.via...), p.via...)
-			if p.depth > 0 {
-				via = append(via, p.root)
-			}
-			s.via = via
-		}
+		// Reached through the borrow local itself: a change made
+		// there is made through it, not behind its back.
+		via := make([]*types.Var, 0, len(s.via)+len(p.via)+1)
+		s.via = append(append(append(via, s.via...), p.via...), p.root)
 		out = append(out, s)
 	}
 	return out
@@ -320,20 +317,7 @@ func (c *Checker) recordBorrowOf(holder, root *types.Var, places []borrowPlace, 
 		return
 	}
 	if root == nil {
-		root = places[0].root
-		for _, p := range places[1:] {
-			if borrowRoot(p.root) != borrowRoot(root) {
-				root = nil
-				break
-			}
-		}
-		for _, p := range places {
-			if p.depth > 0 || p.deep {
-				// Read through a handle: not a borrow of the variable
-				// itself, and so not one a function may return.
-				root = nil
-			}
-		}
+		root = placesRoot(places)
 	}
 	holder.Root = root
 	if c.fn.sources == nil {
@@ -362,8 +346,8 @@ func (c *Checker) borrowedBy(p borrowPlace) (*activeBorrow, borrowPlace) {
 	return nil, borrowPlace{}
 }
 
-// viaHolder reports whether the place p was reached through a handle
-// that the borrow local h holds.
+// viaHolder reports whether the place p was reached through the borrow
+// local h.
 func viaHolder(p borrowPlace, h *types.Var) bool {
 	for _, v := range p.via {
 		if v == h {
@@ -421,7 +405,7 @@ func (c *Checker) noteMutated(v *types.Var) {
 // or a match arm while it borrows from a variable declared in that
 // scope, which is destroyed there.
 func (c *Checker) checkEscape(op *operand, scope *types.Scope) {
-	if op == nil || op.mode != value || !op.borrowed || op.typ == nil || types.IsTrivial(op.typ) {
+	if op == nil || op.mode != value || !op.borrowed || op.typ == nil || (types.IsTrivial(op.typ) && !isView(op.typ)) {
 		return
 	}
 	for _, p := range c.placesOf(op) {

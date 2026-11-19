@@ -228,7 +228,9 @@ func ownedRoot(v *types.Var) bool {
 	if v.IsParam {
 		return v.Mode == ast.Inout || v.Mode == ast.Own
 	}
-	return !v.Borrowed
+	// A slice variable holds a borrow and is still a variable of its
+	// own: it may be passed by & and written through.
+	return !v.Borrowed || isView(v.Type)
 }
 
 // capture records that the current closure uses an outer variable.
@@ -687,6 +689,9 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 			return x
 		}
 		t := c.assignTo(x, nil, "ref", x.pos)
+		if !c.noViewIn(t, "a counted object", x.pos) {
+			return c.invalidOp(e.At)
+		}
 		c.consume(x, "box with ref")
 		if x.borrowed && !types.IsTrivial(t) {
 			return c.invalidOp(e.At)
@@ -1817,6 +1822,7 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 			c.errorf(ops[i].pos, "cannot use %s as %s for %s.%s", c.describe(ops[i]), f.Type, en, v.Name)
 		}
 		c.consume(ops[i], "construct "+v.Name)
+		c.noViewIn(ops[i].typ, "an enum value", ops[i].pos)
 	}
 	var t types.Type = en
 	if len(en.TypeParams) > 0 {
@@ -2665,6 +2671,9 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 			c.assignTo(op, ft, "field "+fi.Name, op.pos)
 		}
 		c.consume(op, "initialize field "+fi.Name)
+		if op.mode == value {
+			c.noViewIn(op.typ, "a struct", op.pos)
+		}
 	}
 	for _, sf := range st.Fields {
 		if !seen[sf.Name] {
@@ -2729,7 +2738,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 		// each from the variable its element came from.
 		anyBorrow, anyTemp := false, false
 		for _, op := range ops {
-			if op.mode != value || types.IsTrivial(op.typ) {
+			if op.mode != value || (types.IsTrivial(op.typ) && !isView(op.typ)) {
 				continue
 			}
 			if op.borrowed || (op.v != nil && op.field) {
@@ -2749,6 +2758,9 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 	}
 	for _, op := range ops {
 		c.consume(op, "build a tuple")
+		if op.mode == value {
+			c.noViewIn(op.typ, "a tuple", op.pos)
+		}
 	}
 	return &operand{mode: value, typ: literalType(want, tt), pos: e.At}
 }
@@ -2858,6 +2870,9 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			elem = t
 		}
 		c.consume(op, "build an array")
+		if op.mode == value {
+			c.noViewIn(op.typ, "an array", op.pos)
+		}
 	}
 	if elem == nil && len(numbers) > 0 {
 		elem = types.Typ[types.Int]
@@ -2909,6 +2924,9 @@ func untypedNumber(op *operand) types.BasicKind {
 
 func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 	elem := c.typeOf(e.Elem, c.fn.scope)
+	if !c.noViewIn(elem, "a channel", e.Elem.Pos()) {
+		return c.invalidOp(e.At)
+	}
 	if !types.IsShareable(elem) {
 		c.errorf(e.Elem.Pos(), "chan %s: values of type %s are not shareable and cannot be sent between tasks (SPEC §6.3)", elem, elem)
 	}
@@ -2959,6 +2977,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		v.IsParam = true
 		v.Mode = mode
 		v.Depth = fs.depth
+		v.Borrowed = isView(pt)
 		c.declare(scope, prm.Name, v, prm.At)
 		c.info.Defs[prm] = v
 	}
@@ -3506,7 +3525,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 			return 0
 		}
 		v := types.NewVar(p.Name, p.At, t)
-		v.Borrowed = borrowed && !types.IsTrivial(t)
+		v.Borrowed = (borrowed && !types.IsTrivial(t)) || isView(t)
 		v.Depth = c.fn.depth
 		c.declare(c.fn.scope, p.Name, v, p.At)
 		c.fn.varLoop[v] = c.fn.loopDepth

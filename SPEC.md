@@ -80,6 +80,17 @@ values and do not conflict; §2.9 gives the exact rule.
 
 A borrow of a temporary lives until the end of the enclosing statement.
 
+A **slice** `[]T` is a borrow that has a type: a pointer and a length
+into storage that a list, an array or another slice owns. It copies
+freely and is a borrow all the same. It may be a parameter, a local
+variable, or a result declared `-> borrow []T`. It may not be a field, a
+variant's payload, an element of a tuple or of an array, a type argument
+(`Option[[]T]`, `List[[]T]`), what a channel or a counted object holds,
+or a package-level value: each of those would carry the view out of the
+scope that made it. A substring `text[a..b]` is a borrow of `text` in the
+same way: it shares the buffer without touching its count (§5.2), and
+`.copy()` makes it an owner.
+
 ### 2.3 Reference counting for everything that outlives a scope
 
 When a value needs more than one owner or needs to outlive the scope that
@@ -406,6 +417,25 @@ behind it, `f(h.name, h)`: the callee could change the object under
 the borrow, and no run-time check covers a borrow made for one call.
 What a second handle to the same object does elsewhere cannot be seen
 statically and is covered by the two layers below.
+
+A variable that holds a slice borrows what the slice views from its
+declaration to the end of its scope, like any borrow local:
+`let s = xs[0..2]` makes `xs` read-only while `s` lives, and so does a
+slice of a field (`b.items[..]` holds `b.items`), of another slice, of a
+borrowed result, or one joined from two branches. Unlike other borrow
+locals it may be declared with `var` and assigned again, and then it
+holds **everything it was ever assigned**: after `s = ys[..]` both `xs`
+and `ys` are read-only until `s` goes out of scope, because which
+assignment ran last is not known where `s` is used next. Narrowing,
+`s = s[1..]`, adds nothing and is allowed anywhere. A view of something
+new must outlive the variable, and cannot be taken up inside a loop or a
+closure that the variable was declared outside of, where code already
+checked would run again with the new view in place. An `inout` slice
+parameter may only be narrowed: the caller goes on tracking its variable
+as a view of what it passed. A function returns a slice only as a borrow
+derived from a borrowed parameter, which may itself be a slice. Writing
+through a slice variable, `s[0] = x`, changes what it views: it is in
+the way of every other borrow of that storage, and not of its own.
 
 A struct pattern does extend the path: over a place, the bindings of
 `Name{ a, b }` borrow `x.a` and `x.b`. A borrow taken from a borrow

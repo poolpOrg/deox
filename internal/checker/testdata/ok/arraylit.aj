@@ -13,7 +13,7 @@ fn main() {
     let e = [[1, 2], [3, 4]][1][0]
     let f = [[5, 6]][0][1]
     let g = [2][2]int{ [1, 2], [3, 4] }
-    let h = [1][]int{ g[1][..] }
+    let h = [1][2]int{ g[1] }
     let i = [3]u8{ 1, 2 }
     let j = [9][0] * 2
     let k = [1][2](int, bool){ [(1, true), (2, false)] }
