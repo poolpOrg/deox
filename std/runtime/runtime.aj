@@ -22,5 +22,7 @@
 /// the same panic as running out of any other.
 @builtin pub fn with_stack(bytes: size, f: fn())
 
-/// Like with_stack, returning what f returns.
+/// Like with_stack, returning what f returns. A closure that returns
+/// nothing is accepted here too, as a `fn() -> ()`; with_stack stays
+/// for a named function of type `fn()`.
 @builtin pub fn with_stack_get[T](bytes: size, f: fn() -> T) -> T

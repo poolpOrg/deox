@@ -560,7 +560,12 @@ spawn fn() { worker(jobs) }
 ```
 
 Parameter types are inferred from the parameter the closure is passed to
-and may be written when they cannot be. Capture mode follows the callee's
+and may be written when they cannot be. The result is inferred from the
+body: where a generic function takes a `fn() -> T`, a block that
+returns a value binds `T` to its type, and a block that returns none
+binds `T` to `()`, so `timed("load", fn() { load(&db) })` needs no
+second function for the case without a result. Only a closure literal
+does this: a named `fn work()` is a `fn()`, not a `fn() -> ()`. Capture mode follows the callee's
 parameter mode (SPEC §2.9): a closure passed by borrow captures by borrow; a
 closure passed by `own`, stored, or spawned captures by move.
 

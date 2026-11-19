@@ -18,7 +18,8 @@ pub struct Mutex[T] { }
 /// Runs f with exclusive access to the value, waiting for the lock.
 @builtin pub fn (m: Mutex[T]) lock(f: fn(inout T))
 
-/// Like lock, returning what f returns.
+/// Like lock, returning what f returns. A closure that returns nothing
+/// is accepted here too; lock stays for a named function.
 @builtin pub fn (m: Mutex[T]) get[U](f: fn(inout T) -> U) -> U
 
 /// Replaces the value, returning the old one.

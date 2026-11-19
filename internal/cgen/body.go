@@ -251,6 +251,11 @@ func (g *Gen) declLocal(cv *cvar, init string) {
 // ret emits a return, unregistering the frame's handler first.
 func (g *Gen) ret(expr string) {
 	g.w("@POP@")
+	if expr == "" && g.fn.retType != nil && isUnit(g.fn.retType) {
+		// A closure whose result was inferred as unit returns nothing
+		// in its source.
+		expr = "(aj_unit_){ 0 }"
+	}
 	if expr == "" {
 		g.w("return;")
 	} else {
@@ -3343,6 +3348,9 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.at(lit.Body.End)
 			g.popScope()
 			g.w("@POP@")
+			if sig.Result != nil && isUnit(sig.Result) {
+				g.w("return (aj_unit_){ 0 };")
+			}
 		}
 	}
 	g.fn = outer

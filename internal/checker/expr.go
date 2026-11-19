@@ -2841,6 +2841,13 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		if sig.Result != nil && !c.terminates(e.Body) {
 			c.errorf(e.Body.End, "closure must return a %s on every path; add a return", sig.Result)
 		}
+		if sig.Result == nil && wsig != nil && wsig.Result != nil && containsParam(wsig.Result) {
+			// The call is inferring the result and the body returned no
+			// value: the closure returns unit, which binds T = () in a
+			// parameter of type fn() -> T. Its returns carry nothing and
+			// the backends supply the unit.
+			sig.Result = types.Unit
+		}
 	}
 	c.fn = outer
 	ci := &ClosureInfo{Sig: sig, Escapes: escaping, mutated: fs.mutated}
