@@ -479,6 +479,12 @@ typedef struct aj_sb {
 static inline aj_sb aj_sb_new(void) { return (aj_sb){NULL, 0, 0}; }
 void aj_sb_reserve(aj_sb *sb, aj_size extra);
 void aj_sb_push_bytes(aj_sb *sb, const char *data, aj_size len);
+/* One byte, inline: code that builds its output a byte at a time (the
+ * ciphers, the hashes' digests) otherwise pays a call and a memcpy each. */
+static inline void aj_sb_push_byte(aj_sb *sb, char c) {
+	if (__builtin_expect(sb->len == sb->cap, 0)) aj_sb_reserve(sb, 1);
+	sb->data[sb->len++] = c;
+}
 static inline void aj_sb_push_str(aj_sb *sb, aj_string s) { aj_sb_push_bytes(sb, aj_str_data(s), s.len); }
 static inline void aj_sb_push_cstr(aj_sb *sb, const char *s) { aj_sb_push_bytes(sb, s, strlen(s)); }
 void aj_sb_push_int(aj_sb *sb, aj_int v);

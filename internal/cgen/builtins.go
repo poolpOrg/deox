@@ -112,7 +112,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.strbuf.push":
 		body = "aj_sb_push_str(&self->sb, p_s);"
 	case "prelude.strbuf.push_byte":
-		body = "char c = (char)p_x; aj_sb_push_bytes(&self->sb, &c, 1);"
+		body = "aj_sb_push_byte(&self->sb, (char)p_x);"
 	case "prelude.strbuf.push_rune":
 		body = "aj_sb_push_rune(&self->sb, p_r);"
 	case "prelude.strbuf.len":
