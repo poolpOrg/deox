@@ -580,7 +580,8 @@ fallback  or
 - Numeric conversions are calls: `i32(x)` widens or traps on narrowing
   (SPEC §4.4); `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
   and takes a float too; `f64(x)` and `int(x)` cross between integers
-  and floats under the rules of §4.4.
+  and floats under the rules of §4.4. `u64(b)` of a `bool` is 0 or 1;
+  the way back is `x != 0`.
 
 ## 15. Closures
 

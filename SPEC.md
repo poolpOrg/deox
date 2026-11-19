@@ -864,8 +864,8 @@ not.
 - **`offset`**: signed 64-bit, distinct. File offsets, seek positions,
   pointer differences, anything relative that may be negative. Equivalent of
   `off_t` and `ptrdiff_t`, both 64-bit on all targets.
-- **`bool`** is not an integer: no arithmetic, no conversion without an
-  explicit call.
+- **`bool`** is not an integer: no arithmetic, and no conversion but the
+  explicit one to an integer type (§4.4).
 - C's own integer types (`c_int`, `c_long`, `c_char`, `c_ssize_t`, ...) exist
   only under C names in the FFI package, so a foreign signature reads like
   its header. There is no signed-size type in safe code: a call that returns
@@ -943,6 +943,13 @@ operands, so that no build asks its C library for a helper.
   wanted at that point.
 - Float to integer traps on NaN or out of range; a saturating variant
   exists.
+- A `bool` converts to any integer type: `T(b)` is 0 for `false` and 1
+  for `true`. It is a widening of one bit, with no branch in it, so a
+  comparison becomes a number and from there a mask:
+  `u64.wrapping_sub(0, u64(a < b))` is all ones or zero. Nothing
+  converts to a `bool`; the way back is the comparison, `x != 0`. A
+  `bool` has no `truncate` or `saturate` and no conversion to a float
+  or a `rune`.
 
 Implementation status: in. `T(x)` is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
@@ -952,7 +959,8 @@ representable. `T.truncate(x)` keeps the low bits of an integer
 source; it refuses a float, which has no bits to keep. `T.saturate(x)`
 clamps a number to `T`'s range; for a float source NaN becomes zero and
 the infinities the bounds. Both exist for every integer `T` and nothing
-else, and both are plain C once the checker has sized them.
+else, and both are plain C once the checker has sized them. `T(b)` of
+a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
 
 ### 4.5 Byte order
 

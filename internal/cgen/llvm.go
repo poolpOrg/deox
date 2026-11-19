@@ -3379,6 +3379,13 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 		return llVal{t: to, v: "undef"}
 	}
 	fty, tty := l.scalar(from), l.scalar(to)
+	if fty == "i1" && tty != "i1" && !isFloatKind(tb) {
+		// A bool to an integer (SPEC §4.4): false is 0 and true is 1,
+		// a widening of the one bit and nothing else.
+		r := l.tmp()
+		l.emit("%s = zext i1 %s to %s", r, v.v, tty)
+		return llVal{t: to, v: r}
+	}
 	if fty == "i1" || tty == "i1" {
 		l.errorf("%s: the llvm backend cannot convert bools", pos)
 		return llVal{t: to, v: "undef"}

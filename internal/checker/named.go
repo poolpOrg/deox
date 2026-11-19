@@ -91,6 +91,8 @@ func (c *Checker) namedConversion(callee *operand, e *ast.CallExpr) *operand {
 		switch {
 		case isEnumType(t) && types.IsInteger(x.typ):
 			c.errorf(e.At, "cannot convert to %s; write %s.from_ordinal(n), which is None when n is not a variant's ordinal, or name the variant", t, t)
+		case isBool(t) && hint == nil && (types.IsNumeric(x.typ) || isRuneType(x.typ)):
+			c.errorf(e.At, "cannot convert %s to bool: a number is not a truth value; write the comparison, x != 0", x.typ)
 		case hint != nil:
 			c.errorf(e.At, "cannot convert %s to %s: %s(x) takes a value of the type %s is declared over, %s", x.typ, t, t, t, hint)
 		case isStructType(t):

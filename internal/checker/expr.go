@@ -1763,6 +1763,8 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		return x
 	}
 	switch {
+	case isBool(x.typ) && callee.conv != "":
+		c.errorf(x.pos, "%s.%s takes a number, not a bool; a bool is converted with %s(b), 0 for false and 1 for true", t, callee.conv, t)
 	case callee.conv == "truncate":
 		// Chops bits: an integer source only; a float has no bits to keep.
 		if !types.IsInteger(x.typ) && !(x.isUntyped() && x.typ.(*types.Basic).Kind == types.UntypedInt) {
@@ -1782,6 +1784,11 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			return c.invalidOp(e.At)
 		}
 		return &operand{mode: value, typ: t, pos: e.At}
+	case isBool(x.typ) && types.IsInteger(t) && callee.conv == "":
+		// false is 0 and true is 1 (SPEC §4.4): a comparison becomes a
+		// number, and from there a mask, without a branch.
+	case isBool(x.typ):
+		c.errorf(x.pos, "cannot convert bool to %s; a bool converts to an integer type only, 0 for false and 1 for true: %s(b)", t, intOf(t))
 	case !types.IsNumeric(x.typ) && !isRuneType(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s", x.typ, t)
 	case isRuneType(x.typ) && !types.IsInteger(t) && !isRuneType(t), isRuneType(t) && !types.IsInteger(x.typ) && !isRuneType(x.typ):
@@ -1789,6 +1796,15 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	}
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
 	return &operand{mode: value, typ: t, pos: e.At}
+}
+
+// intOf names an integer type to convert a bool to, in an error about
+// a conversion that is not one: t itself when it is an integer.
+func intOf(t types.Type) string {
+	if types.IsInteger(t) {
+		return t.String()
+	}
+	return "u8"
 }
 
 // isRuneType reports whether t is rune: a 32-bit code point that
