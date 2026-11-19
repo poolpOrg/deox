@@ -974,6 +974,16 @@ pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
     return Ok(())
 }
 
+/// Ends the archive, as close does, and gives back what it was written
+/// to: a compressor in front of a file, which the caller then closes
+/// itself and so learns whether its last bytes were written.
+pub fn (w: own Writer[W]) into_inner() -> Result[W, Error] {
+    var last = w
+    last.close()?
+    let Writer{ dst, left: _, pad: _, closed: _, why: _, linked: _ } = last
+    return Ok(dst)
+}
+
 /// Runs when a Writer goes out of scope: closes it if close() was not
 /// called, discarding any error.
 pub fn (w: own Writer[W]) drop() {

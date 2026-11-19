@@ -262,7 +262,7 @@ func takeApart(v *types.Var) string {
 		name := "Name"
 		if n, ok := v.Type.(*types.Named); ok && n.Obj != nil {
 			if n.Method("drop") != nil {
-				return "" // a type with a destructor is not taken apart
+				return "" // a type with a destructor is taken apart only by its package
 			}
 			name = n.Obj.Name()
 		}
@@ -4434,8 +4434,12 @@ func (c *Checker) structOfPattern(p *ast.StructPat, t types.Type) (*types.Named,
 		c.errorf(p.At, "pattern %s{...} does not match a value of type %s", strings.Join(p.Path, "."), t)
 		return nil, nil
 	}
-	if n.Method("drop") != nil {
-		c.errorf(p.At, "%s has a destructor and cannot be taken apart; its drop() is the only way it ends", n)
+	if n.Method("drop") != nil && n.Obj.Pkg != c.currentPkg() {
+		// The package that declares the type decides how a value of it
+		// ends: there a pattern takes the fields and the destructor
+		// does not run (SPEC §2.8). Anywhere else it would be a way
+		// around the destructor.
+		c.errorf(p.At, "%s has a destructor and is taken apart only in package %s, which declares it; call the method it offers for this (an into_inner or a close), or let it drop", n, n.Obj.Pkg.Name)
 		return nil, nil
 	}
 	return n, st

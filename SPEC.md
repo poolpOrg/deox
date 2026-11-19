@@ -233,6 +233,20 @@ destructor does the failure action, and the success action is an explicit
 call that consumes the value so the destructor never runs. There is no hook
 that can see or swallow an error on the way out.
 
+That consuming call is written with a pattern. Taking a struct apart,
+`let Writer{ sink, buf: _ } = w`, moves its fields into the bindings,
+drops the fields no binding takes, and ends the value without its
+destructor: there is nothing left for it to run on. For a type that
+has a destructor only the package that declares it may write this, as
+only that package may read the type's private fields, so a caller
+cannot skip a destructor: it can only call what the package offers,
+such as an `into_inner()` that flushes and hands back what the value
+wrapped. A `forget(x)` that any package could call on any value was
+the alternative and was not taken: it leaks whatever the fields own
+unless each is dealt with by hand, and it makes "the destructor runs
+exactly once" a convention where the pattern keeps it a rule with one
+exception, visible in the type's own file.
+
 ### 2.9 Borrow elision: when counts move
 
 Implementation status: the checker in `internal/checker` enforces all of

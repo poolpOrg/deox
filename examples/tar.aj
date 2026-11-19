@@ -78,20 +78,11 @@ fn open_archive(name: string) -> Result[tar.Reader[io.Reader], TarError] {
     return Ok(tar.reader(src))
 }
 
-// Sink lets the archive writer and this program share the output, so
-// that a compressor in front of the file can be closed, and its last
-// bytes seen to be written, once the archive is complete.
-struct Sink[W: io.Writer] {
-    out: ref mut W
-}
-
-fn (s: inout Sink[W]) write(data: string) -> Result[(), io.Error] {
-    return s.out.write(data)
-}
-
-// pack writes the archive of paths to out and ends it.
-fn pack[W: io.Writer](out: own ref mut W, paths: List[string]) -> Result[(), TarError] {
-    var w = tar.writer(Sink[W]{ out: out })
+// pack writes the archive of paths to out, ends it, and gives out
+// back: a compressor in front of the file is then closed by the
+// caller, who sees whether its last bytes were written.
+fn pack[W: io.Writer](out: own W, paths: List[string]) -> Result[W, TarError] {
+    var w = tar.writer(out)
     // Each file's own time; the owner is whoever extracts.
     var o = tar.create_options()
     o.mtime = None
@@ -99,22 +90,19 @@ fn pack[W: io.Writer](out: own ref mut W, paths: List[string]) -> Result[(), Tar
         let member = strings.trim_left(path.clean(p), "/")
         discard w.add_tree(p, member, o)?
     }
-    w.close()?
-    return Ok(())
+    return Ok(w.into_inner()?)
 }
 
 fn create(name: string, paths: List[string]) -> Result[(), TarError] {
     let f = os.create(name)?
     if strings.ends_with(name, ".gz") || strings.ends_with(name, ".tgz") {
-        let gz = ref mut gzip.writer(f, 6)
-        pack(gz.copy(), paths)?
+        var gz = pack(gzip.writer(f, 6), paths)?
         gz.close()?
     } else if strings.ends_with(name, ".zst") {
-        let zst = ref mut zstd.writer(f, 3)
-        pack(zst.copy(), paths)?
+        var zst = pack(zstd.writer(f, 3), paths)?
         zst.close()?
     } else {
-        pack(ref mut f, paths)?
+        discard pack(f, paths)?
     }
     return Ok(())
 }

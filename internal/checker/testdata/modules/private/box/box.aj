@@ -17,3 +17,17 @@ fn (b: inout Box) bump() { b.n += 1 }
 pub enum Kind { A, B }
 
 fn (k: Kind) code() -> int { return 3 }
+
+/// A type with a destructor, which its own package may take apart.
+pub struct Guard {
+    pub n: int
+}
+
+fn (g: own Guard) drop() { }
+
+pub fn guard() -> Guard { return Guard{ n: 1 } }
+
+pub fn (g: own Guard) into_n() -> int {
+    let Guard{ n } = g
+    return n
+}

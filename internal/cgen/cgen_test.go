@@ -170,6 +170,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 2 one first:2\ndrop first with 2\n107 pair second:1 x106\ndrop second with 1\n4 5 text hey!!\n0 empty\none m++:2 2 4 r1234\ndrop m++ with 2\npair p:2 x4 8\nopt has 2\n0 after 3\ntext aa one in-list:1\none replaced:0\ntext stt\ndrop replaced with 0\ndrop in-list with 1\ndrop opt with 2\ndrop p with 2\n",
 		},
 		{
+			file:    "intoinner.aj",
+			wantOut: "3\ngot a with 1\ndrop writer third\ndrop sink b with 1\ndrop sink c with 0\nfourth 5\nend\ndrop writer second\ndrop sink a with 2\n",
+		},
+		{
 			file:    "noinline.aj",
 			wantOut: "111 112 b 1\n",
 		},
@@ -1258,6 +1262,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.aj", must: true},
 		{file: "../checker/testdata/ok/noinline.aj", must: true},
 		{file: "../checker/testdata/ok/guards.aj", must: true},
+		{file: "../checker/testdata/ok/intoinner.aj", must: true},
 		{file: "../checker/testdata/ok/matchinout.aj", must: true},
 		{file: "../checker/testdata/ok/exittemps.aj", must: true},
 		{file: "../checker/testdata/ok/zeroarr.aj", must: true},

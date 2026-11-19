@@ -26,7 +26,7 @@ fn bare_comparison[T](a: T, b: T) -> bool {
 }
 
 fn struct_patterns() {
-    let Res{ name } = Res{ name: "r" }              // ERROR "has a destructor and cannot be taken apart"
+    let Res{ name } = Res{ name: "r" }              // its own package may: the destructor does not run
     let Pair{ a } = Pair{ a: 1, b: "x" }            // ERROR "leaves out field b"
     let Pair{ a: x, b, c } = Pair{ a: 1, b: "x" }   // ERROR "has no field c"
 }

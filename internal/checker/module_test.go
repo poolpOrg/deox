@@ -145,7 +145,8 @@ func TestStdInternal(t *testing.T) {
 
 // TestPrivateMethods checks that a method without pub is called only in
 // the package that declares it, like a function and a field: on a
-// struct, through &, and on an enum.
+// struct, through &, and on an enum; and that a type with a destructor
+// is taken apart by a pattern in its own package alone.
 func TestPrivateMethods(t *testing.T) {
 	_, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/private")
 	want := []string{
@@ -153,6 +154,7 @@ func TestPrivateMethods(t *testing.T) {
 		"7:6: method bump of box.Box is not exported by package box",
 		"8:24: method code of box.Kind is not exported by package box",
 		"9:20: Box.inner is not exported by package box",
+		"10:9: box.Guard has a destructor and is taken apart only in package box, which declares it",
 	}
 	if len(errs) != len(want) {
 		t.Errorf("got %d errors, want %d", len(errs), len(want))

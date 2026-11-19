@@ -867,8 +867,20 @@ match (a.outcome, b.outcome) {
 
 A struct is taken apart by naming its fields; each binds under its own
 name, or is matched against a pattern after a colon, and `field: _`
-drops one. Every field is named. A type with a destructor cannot be
-taken apart.
+drops one. Every field is named. A type with a destructor is taken
+apart only in the package that declares it, and its destructor then
+does not run: that is how a method gives back what the value wrapped
+(SPEC §2.8).
+
+```
+pub fn (w: own Writer) into_inner() -> File {
+    var last = w
+    last.flush()
+    let Writer{ file, buf: _ } = last     // file moves out; drop() does not run
+    return file
+}
+```
+
 
 ```
 let Timed{ at, seq: _, event } = t        // t is gone; at and event are owned

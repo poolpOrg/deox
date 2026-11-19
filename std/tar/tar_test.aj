@@ -249,6 +249,24 @@ fn refusal(r: Result[(), Error]) -> string {
     }
 }
 
+@test fn into_inner_ends_the_archive_and_gives_the_output_back() -> Result[(), Error] {
+    var w = writer(Mem{ sb: strbuf() })
+    w.write_header(file("f", 3))?
+    w.write_some("abc")?
+    let mem = w.into_inner()?
+    // One header block, one block of content, and the two blocks of
+    // zeros that end an archive: closed once, by into_inner.
+    assert(mem.sb.len() == 4 * 512, "the archive is whole, and ended once")
+    var short = writer(Mem{ sb: strbuf() })
+    short.write_header(file("g", 10))?
+    let why = match short.into_inner() {
+        Ok(_)  => "accepted"
+        Err(e) => e.message()
+    }
+    assert(why == "tar: the last member is 10 bytes short", "a short member fails it")
+    return Ok(())
+}
+
 @test fn a_writer_refuses_misuse() -> Result[(), Error] {
     var w = writer(Mem{ sb: strbuf() })
     assert(refusal(w.write_header(file("", 0))) == "tar: a member without a name", "no name")
