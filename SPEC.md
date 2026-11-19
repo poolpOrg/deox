@@ -1225,10 +1225,14 @@ for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup);
 `random` (a seeded generator and entropy: integers, floats, gaussian,
-bytes, uuid, shuffle and pick); `hash` (FNV-1a, the hash of any Map
-key, CRC-32 and Adler-32); `sha256` and `sha1` (a one-shot sum, a streaming Hasher that
-is an io.Writer, hex digests); `hmac` (over both, with a comparison in
-constant time); `blake3` (the same shape as `sha256`, with a keyed mode
+bytes, uuid, shuffle and pick; not for secrets); `rand` (bytes and
+unbiased numbers from the operating system's generator, for secrets);
+`hash` (FNV-1a, the hash of any Map key, CRC-32 and Adler-32, and the
+`Hash` interface of the cryptographic ones); `sha256`, `sha512`,
+`sha3`, `sha1` and `md5` (a one-shot sum, a streaming Hasher that is
+an io.Writer, hex digests); `hmac` (over any of them, with a streaming
+Mac and a comparison in constant time); `hkdf` and `pbkdf2`; `subtle`;
+`blake3` (the same shape as `sha256`, with a keyed mode
 that is a MAC, key derivation from a context and key material, and an
 output of any length read as a stream; the portable scalar algorithm
 in aljunalang, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
@@ -1300,6 +1304,35 @@ channel at once, as a select does, and the call fails with
 accepted connection inherits its listener's channel, so `http.serve_ctx`
 and the client's `get_ctx`, `post_ctx` and `send_ctx` end with a
 context.
+
+Cryptography. The policy is that what is small, fixed and checkable
+against published answers is written in the language, and what is
+large and attacked through its edge cases is the system's: hashes,
+MACs, key derivation, AEADs and curve25519 are aljunalang; RSA, the
+NIST curves and X.509 go through the system's libcrypto, alongside
+`tls`. What exists: `sha256` (with SHA-224), `sha512` (with SHA-384,
+SHA-512/256 and SHA-512/224), `sha3` (SHA3-224 to 512, SHAKE128 and
+SHAKE256 with an output read as a stream, cSHAKE and KMAC), `blake3`,
+and `sha1` and `md5`, which are broken for collision resistance and
+kept for the protocols that name them; `hmac` (RFC 2104), `hkdf`
+(RFC 5869) and `pbkdf2` (RFC 8018); `subtle` (comparison, selection
+and xor in constant time); `rand`. A hash package exports a one-shot
+`sum` and `hex_sum`, a Hasher with `update`, `write` and a `sum` that
+does not end it, `digest_size` and `block_size`, and a fresh Hasher
+under the name `hash` that stands for the function: the code that
+works over any hash is generic in `H: hash.Hash + copyable` and takes
+that value, as in `hmac.sum(sha256.hash, key, msg)`,
+`hkdf.derive(sha512.hash384, ikm, salt, info, 32)` and
+`pbkdf2.derive(sha256.hash, password, salt, 600000, 32)`, so the
+choice of hash costs no allocation and no indirect call. A length or
+a count out of range is an error value. The hashes are portable
+scalar code, with no assembly and no SIMD; none branches or indexes
+memory on the bytes it is given, and nothing wipes a key from memory,
+which the language cannot yet express. `rand` is the one piece with a
+builtin: getrandom(2) on Linux, with /dev/urandom for a kernel
+without it, and arc4random_buf on macOS and the BSDs; when the system
+gives no random bytes the program ends, and nothing weaker is ever
+substituted.
 
 TLS is a package, as Rust has it, and the protocol is not written
 here: `tls` binds the system's OpenSSL through the FFI of §9. It lives

@@ -198,6 +198,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\na9993e364706816aba3e25717850c26c9cd0d89d\ntrue 32\n5bdcc146bf60754e true false\nWARN job: careful\nERROR job: failed after 3 tries\n1000 true\n",
 		},
 		{
+			// The output is Python's hashlib, hmac and cryptography
+			// package and openssl's, not this library's.
+			file:    "digests.aj",
+			wantOut: "md5 9e107d9d372bb6826bd81d3542a419d6\nsha1 2fd4e1c67a2d28fced849ee1bb76e7391b93eb12\nsha224 730e109bd7a8a32b1cb9d9a09aa2325d2430587ddbc0c38bad911525\nsha256 d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592\nsha384 ca737f1014a48f4c0b6dd43cb177b0afd9e5169367544c494011e3317dbf9a509cb1e5dc1e85a941bbee3d7f2afbc9b1\nsha512 07e547d9586f6a73f73fbac0435ed76951218fb7d0c8d788a309d785436bbb642e93a252a954f23912547d1e8a3b5ed6e1bfd7097821233fa0538f3db854fee6\nsha512/256 dd9d67b371519c339ed8dbd25af90e976a1eeefd4ad3d889005e532fc5bef04d\nsha3-256 69070dda01975c8c120c3aada1b282394e7f032fa9cf32f4cb2259a0897dfc04\nsha3-512 01dedd5de4ef14642445ba5f5b97c15e47b9ad931326e4b0727cd94cefc44fff23f07bf543139939b49128caf436dc1bdee54fcb24023a08d9403f9b4bf0d450\nblake3 2f1514181aadccd913abd94cfa592701a5686ab23f8df1dff1b74710febc6d4a\nshake128 f4202e3c5852f9182a0430fd8144f0a74b95e741 true\nshake256 2f671343d9b2e1604dc9dcf0753e5fe15c7c64a0\nkmac256 40d0639d441cd8a5dd1b312bb508ed16\nhmac-sha256 f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8\nhmac-sha512 b42af09057bac1e2d41708e48a902e09b5ff7f12ab428a4fe86653c73dd248fb82f948a549f7b791a5b41915ee4d1ec3935357e4e2317250d0372afa2ebeeb3a\nhmac-sha3-256 8c6e0683409427f8931711b10ca92a506eb1fafa48fadd66d76126f47ac2c333\nhmac-sha1 de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9 true false true\nhkdf-sha256 55e906cde65145a29218620e9e34b7fcdae07a38258f17cc9f16cbe6b2ed5ba635504a5eea960c70c480\nhkdf-sha384 69d339da7f2b3e88515b4cfe3cbed012f0484031eeba210b15dc01682447f327dff295f8a554cc5d287c62ec387ef5554469\nhkdf: 8161 bytes of output asked for, and the hash allows 8160\npbkdf2-sha256 c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134af7ad98c1b458ce3f\npbkdf2-sha512 fef7276b107040a0a713bcbec9fd3e191cc61532\npbkdf2: the iteration count is zero\ntrue false false\nf00f55 yes\n32 16 0 true true 16\n",
+		},
+		{
 			// The digests are the Rust library's, not this one's.
 			file:    "blake3.aj",
 			wantOut: "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\n6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85\n157f8b4b104070014ab0b3b7aff364f794e010e92b1c976318e892f380b53406\na BLAKE3 key is 32 bytes, not 9\n4c5ac7cc954534135f1b9de80e710ef9d25ab2419d2a4d058166ea6c889d99ca\n5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b687952256303096de31d71d741034\nbc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085 true\ntrue 1099511627776 b451bdc051242a4feea131458ace7c872b50d63cbd1058143a536562615ac9defa0248f365106e94\n",
@@ -877,6 +883,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/hashes.aj", must: true},
 		{file: "../checker/testdata/ok/blake3.aj", must: true},
 		{file: "../checker/testdata/ok/ciphers.aj", must: true},
+		{file: "../checker/testdata/ok/digests.aj", must: true},
 		{file: "../checker/testdata/ok/handles.aj", must: true},
 		{file: "../checker/testdata/ok/fnvalues.aj", must: true},
 		{file: "../checker/testdata/ok/contexts.aj", must: true},

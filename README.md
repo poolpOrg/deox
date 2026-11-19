@@ -63,9 +63,12 @@ cleanup, no tracing garbage collector.
   `runtime/aj.c`).
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
   `strings`, `unicode`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
-  `context`, `sync`, `random`, `log`, `hash`, `sha256`, `sha1`, `hmac`,
-  `blake3` (written in the language, no C), `chacha20`, `poly1305`, `chacha20poly1305`,
-  `aes`, `aesgcm`, `aead` (the ciphers, in the language and in constant time), `hex`, `base64`, `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
+  `context`, `sync`, `random`, `log`, `hash`, the cryptography
+  (`sha256`, `sha512`, `sha3`, `blake3`, `sha1`, `md5`, `hmac`, `hkdf`,
+  `pbkdf2`, `subtle`, and the ciphers `chacha20`, `poly1305`,
+  `chacha20poly1305`, `aes`, `aesgcm`, `aead`, written in the language
+  with no C and in constant time, and `rand`, the operating system's
+  random bytes), `hex`, `base64`, `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
   `ffi`, `tls`, `https`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
