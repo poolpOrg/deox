@@ -104,8 +104,8 @@ func (p *Parser) got(k token.Kind) bool {
 }
 
 // isWord reports whether the token is the identifier w: the contextual
-// keywords with, from and in are identifiers the grammar recognises
-// in place.
+// keywords (with, from, in, link, borrow, default, where) are
+// identifiers the grammar recognises in place.
 func (p *Parser) isWord(w string) bool {
 	return p.tok.Kind == token.IDENT && p.tok.Lit == w
 }
@@ -300,6 +300,12 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 
 func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 	pos := p.tok.Pos
+	if p.isWord("link") && p.peek(1).Kind == token.STRING {
+		// No declaration starts with a name, so `link "lib"` is the
+		// only thing these two tokens can be here.
+		p.next()
+		return &ast.LinkDecl{At: pos, Lib: p.expectString()}
+	}
 	pub := p.got(token.PUB)
 	switch p.tok.Kind {
 	case token.IMPORT:
@@ -314,9 +320,6 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 		}
 		d.Path = p.expectString()
 		return d
-	case token.LINK:
-		p.next()
-		return &ast.LinkDecl{At: pos, Lib: p.expectString()}
 	case token.LET, token.VAR:
 		mutable := p.is(token.VAR)
 		p.next()
@@ -385,7 +388,11 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	d.Params, d.Variadic = p.parseParams(token.RPAREN)
 	d.ParamsEnd = p.expect(token.RPAREN)
 	if p.got(token.ARROW) {
-		d.ResultBorrow = p.got(token.BORROW)
+		// `borrow` before a type is the keyword; alone it is a type's name.
+		if p.isWord("borrow") && startsType(p.peek(1).Kind) {
+			p.next()
+			d.ResultBorrow = true
+		}
 		d.Result = p.parseType()
 	}
 	if p.gotWord("from") {
@@ -394,7 +401,7 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		}
 		d.From = p.expectIdent()
 	}
-	if p.got(token.WHERE) {
+	if p.gotWord("where") {
 		d.Where = p.parseWhere()
 	}
 	if p.is(token.LBRACE) {
@@ -696,7 +703,16 @@ func (p *Parser) parseType() ast.Type {
 	panic(bailout{})
 }
 
-// startsType reports whether the current token can only begin a type, not
+// startsType reports whether a token of kind k can begin a type.
+func startsType(k token.Kind) bool {
+	switch k {
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.FN, token.EXTERN:
+		return true
+	}
+	return false
+}
+
+// startsTypeOnly reports whether the current token can only begin a type, not
 // an expression. Used where either may appear (generic arguments).
 func (p *Parser) startsTypeOnly() bool {
 	switch p.tok.Kind {
@@ -911,13 +927,21 @@ func (p *Parser) parseWith() *ast.WithStmt {
 	return s
 }
 
+// atDefault reports whether the parser is at the `default:` of a select.
+// Where a case may start, the word followed by a colon is that and not
+// a loop label.
+func (p *Parser) atDefault() bool {
+	return p.isWord("default") && p.peek(1).Kind == token.COLON
+}
+
 func (p *Parser) parseSelect() *ast.SelectStmt {
 	s := &ast.SelectStmt{At: p.expect(token.SELECT)}
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
 		c := &ast.SelectCase{At: p.tok.Pos}
-		if p.got(token.DEFAULT) {
+		if p.atDefault() {
+			p.next()
 			c.Default = true
 		} else {
 			p.expect(token.CASE)
@@ -944,7 +968,7 @@ func (p *Parser) parseSelect() *ast.SelectStmt {
 		}
 		p.expect(token.COLON)
 		p.skipNewlines()
-		for !p.is(token.CASE) && !p.is(token.DEFAULT) && !p.is(token.RBRACE) && !p.is(token.EOF) {
+		for !p.is(token.CASE) && !p.atDefault() && !p.is(token.RBRACE) && !p.is(token.EOF) {
 			c.Body = append(c.Body, p.parseStmt())
 			p.endStmt()
 			p.skipNewlines()

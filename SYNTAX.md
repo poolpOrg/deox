@@ -37,10 +37,17 @@ are spelled. Last updated: 2026-11-19.
   `{expr}` interpolation.
 - Keywords (reserved): `fn let var pub struct enum interface type import
   if else for while loop match return break continue spawn select case
-  default chan defer errdefer unsafe extern link own inout borrow ref
-  mut weak discard or where true false nil`. `with`, `from` and `in` are
-  contextual: keywords where the grammar expects them (`with x = ...`,
-  `-> borrow T from p`, `for x in xs`) and ordinary names elsewhere.
+  chan defer errdefer unsafe extern own inout ref mut weak discard or
+  true false nil`. Using one as a name is an error that says so.
+- Contextual keywords: `with from in link borrow default where`. Each is
+  a keyword in the one place the grammar expects it, where no name can
+  stand, and an ordinary name everywhere else: `with x = ...` opening a
+  statement, `from p` and `where T: ...` after a result type, `for x in
+  xs`, `link "lib"` opening a declaration, `borrow` between `->` and a
+  type, `default:` where a `select` case may start. So a function, a
+  field or a parameter may be called `link` or `default`. The reserved
+  ones stay reserved because they open an expression, a type or a
+  statement, where a name can stand too: `own x`, `ref mut T`, `case`.
   `close`, `print`, `panic` and the like are ordinary functions, not
   keywords.
 

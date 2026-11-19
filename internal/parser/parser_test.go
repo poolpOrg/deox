@@ -164,7 +164,8 @@ func TestMessages(t *testing.T) {
 	}{
 		{"fn main() {\n    print(f\"{1 +}\")\n}", "t.aj:2:17: in f-string: expected expression"},
 		{"fn main() {\n    let t = (1, 2)\n    print(f\"{t.1}\")\n}", "in f-string: expected identifier"},
-		{"fn main() {\n    var borrow = 1\n}", "borrow is a keyword and cannot be used as a name"},
+		{"fn main() {\n    var own = 1\n}", "own is a keyword and cannot be used as a name"},
+		{"struct S {\n    case: int\n}", "case is a keyword and cannot be used as a name"},
 	}
 	for _, tc := range cases {
 		_, err := ParseFile("t.aj", []byte(tc.src))
@@ -261,5 +262,29 @@ func TestNewlineBeforeCloser(t *testing.T) {
 	// The list still needs its commas.
 	if _, err := ParseFile("test.aj", []byte("let xs = [\n    1\n    2\n]")); err == nil {
 		t.Error("elements on two lines without a comma parsed")
+	}
+}
+
+// link, borrow, default and where are keywords only where the grammar
+// wants them, and names anywhere else.
+func TestContextualKeywords(t *testing.T) {
+	f := parseOK(t, "link \"m\"\nfn link(borrow: int, default: int, where: int) -> borrow int from borrow where T: X { return link }")
+	if _, ok := f.Decls[0].(*ast.LinkDecl); !ok {
+		t.Fatalf("link \"m\" is not a link declaration: %s", ast.Sprint(f.Decls[0]))
+	}
+	d := f.Decls[1].(*ast.FuncDecl)
+	if d.Name != "link" || len(d.Params) != 3 || !d.ResultBorrow || d.From != "borrow" || len(d.Where) != 1 {
+		t.Fatalf("fn link: %s", ast.Sprint(d))
+	}
+	// Alone after the arrow, borrow is a type's name.
+	d = parseOK(t, "fn f() -> borrow { }").Decls[0].(*ast.FuncDecl)
+	if d.ResultBorrow || d.Result == nil {
+		t.Fatalf("-> borrow: %s", ast.Sprint(d))
+	}
+	// In a select, `default:` is the default case; elsewhere default is a name.
+	d = parseOK(t, "fn f() {\n    let default = 1\n    select {\n        case <-c: default\n        default: g(default)\n    }\n}").Decls[0].(*ast.FuncDecl)
+	sel := d.Body.Stmts[1].(*ast.SelectStmt)
+	if len(sel.Cases) != 2 || !sel.Cases[1].Default || len(sel.Cases[0].Body) != 1 {
+		t.Fatalf("select: %s", ast.Sprint(sel))
 	}
 }
