@@ -554,6 +554,12 @@ typedef struct aj_list_raw {
 } aj_list_raw;
 
 void aj_list_grow(aj_list_raw *l, aj_size elem_size);
+/* Whether the n bytes at p are all zero (list_filled). */
+static inline bool aj_all_zero(const void *p, aj_size n) {
+	const unsigned char *b = p;
+	for (aj_size i = 0; i < n; i++) if (b[i] != 0) return false;
+	return true;
+}
 
 /* Stable merge sort over fixed-size elements; less decides the order. */
 /* A stable bottom-up merge sort over elements of type T, defined per

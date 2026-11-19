@@ -276,3 +276,37 @@ struct Tally {
     one.reverse()
     assert((one.first() or 0) == 7, "reverse of one")
 }
+
+@test fn lists_made_to_size() {
+    // Room for n: empty, and a list like any other from then on.
+    var xs = list_with_capacity[int](100)
+    assert(xs.len() == 0 && (xs.pop() or -1) == -1, "a list with room is empty")
+    for i in 0..250 { xs.push(i) }
+    assert(xs.len() == 250 && xs[0] == 0 && xs[99] == 99 && xs[100] == 100 && xs[249] == 249, "pushes within the room and past it")
+    var none = list_with_capacity[string](0)
+    assert(none.len() == 0, "room for none")
+    none.push("a")
+    assert(none.len() == 1 && none[0] == "a", "and it grows")
+
+    // n copies: of zero, of another number, of a value that owns
+    // memory, each copy its own.
+    var zeros = list_filled(1000, u64(0))
+    assert(zeros.len() == 1000 && zeros[0] == 0 && zeros[999] == 0, "a thousand zeros")
+    zeros[500] = 7
+    zeros.push(9)
+    assert(zeros[500] == 7 && zeros[499] == 0 && zeros[1000] == 9 && zeros.len() == 1001, "writable, and it grows")
+    let sevens = list_filled(5, 7)
+    assert(sevens.len() == 5 && sevens[0] == 7 && sevens[4] == 7, "five sevens")
+    let halves = list_filled(3, 0.5)
+    assert(halves.len() == 3 && halves[2] == 0.5, "three halves")
+    var words = list_filled(3, "word " + f"{1 + 1}")
+    words[1] = "other"
+    assert(words.len() == 3 && words[0] == "word 2" && words[1] == "other" && words[2] == "word 2", "three strings")
+    var rows = list_filled(4, list_filled(2, 1))
+    rows[0][1] = 5
+    assert(rows[0][1] == 5 && rows[1][1] == 1 && rows[3][0] == 1 && rows.len() == 4, "each row is its own list")
+    let empty = list_filled(0, "x")
+    assert(empty.len() == 0, "no copies")
+    let pairs = list_filled(3, (0, false))
+    assert(pairs.len() == 3 && pairs[2].0 == 0 && !pairs[2].1, "three tuples of zeros")
+}

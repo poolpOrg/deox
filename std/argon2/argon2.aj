@@ -2240,9 +2240,10 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
     done.done()
 }
 
-// The first block or the second of a lane, as 128 words appended to
-// words: H' of the first hash, the number of the block and the lane.
-fn first_block(h0: inout [72]u8, which: size, lane: size, words: inout List[u64]) {
+// The first block or the second of a lane, as the 128 words of words
+// from at on: H' of the first hash, the number of the block and the
+// lane.
+fn first_block(h0: inout [72]u8, which: size, lane: size, words: inout List[u64], at: size) {
     let a = le32(which)
     let b = le32(lane)
     for k in 0..size(4) {
@@ -2254,7 +2255,7 @@ fn first_block(h0: inout [72]u8, which: size, lane: size, words: inout List[u64]
     for w in 0..size(128) {
         var x: u64 = 0
         for k in 0..size(8) { x = x | (u64(bytes[8 * w + k]) << u64(8 * k)) }
-        words.push(x)
+        words[at + w] = x
     }
     subtle.wipe_list(&bytes)
 }
@@ -2277,11 +2278,12 @@ fn finish(last: inout [128]u64, n: size) -> string {
 
 // The lanes in turn, in one buffer.
 fn run_flat(s: Shape, h0: inout [72]u8, n: size) -> string {
-    var m = List[u64]()
+    // All of it at once, as zeros the system has not written yet: a
+    // list that grows to this size holds twice as much on the way.
+    var m = list_filled(128 * s.q * s.lanes, u64(0))
     for lane in 0..s.lanes {
-        first_block(&h0, 0, lane, &m)
-        first_block(&h0, 1, lane, &m)
-        for _ in 0..128 * (s.q - 2) { m.push(0) }
+        first_block(&h0, 0, lane, &m, 128 * s.q * lane)
+        first_block(&h0, 1, lane, &m, 128 * s.q * lane + 128)
     }
     for pass in 0..s.passes {
         for slice in 0..size(4) {
@@ -2303,12 +2305,11 @@ fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
     var m = Shared{ pieces: List() }
     for lane in 0..s.lanes {
         for slice in 0..size(4) {
-            var words = List[u64]()
+            var words = list_filled(128 * s.seg, u64(0))
             if slice == 0 {
-                first_block(&h0, 0, lane, &words)
-                first_block(&h0, 1, lane, &words)
+                first_block(&h0, 0, lane, &words, 0)
+                first_block(&h0, 1, lane, &words, 128)
             }
-            while words.len() < 128 * s.seg { words.push(0) }
             m.pieces.push(sync.mutex(words))
         }
     }

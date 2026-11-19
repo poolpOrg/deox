@@ -175,6 +175,25 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.List.swap":
 		et := g.cType(sig.Recv.Type.(*types.Named).Args[0])
 		body = fmt.Sprintf("aj_bounds(p_i, self->len); aj_bounds(p_j, self->len);\n\t%s t = self->items[p_i]; self->items[p_i] = self->items[p_j]; self->items[p_j] = t;", et)
+	case "prelude..list_with_capacity", "prelude..list_filled":
+		// One allocation of exactly n elements. A fill with a value
+		// that is all zero bytes asks for zeroed memory instead of
+		// writing it, which the system gives without touching a page
+		// until the program does.
+		lt := sig.Result.(*types.Named)
+		et := g.cType(lt.Args[0])
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif (p_n > SIZE_MAX / sizeof(%s)) aj_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
+		if fn.Name() == "list_with_capacity" {
+			fmt.Fprintf(&sb, "\tl.items = malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) aj_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\treturn l;", et)
+		} else {
+			zero := "false"
+			if isTrivial(lt.Args[0]) {
+				zero = "aj_all_zero(&p_value, sizeof p_value)"
+			}
+			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = zero ? calloc(p_n, sizeof(%s)) : malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) aj_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\tif (!zero) for (aj_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, et, g.copyFn(lt.Args[0]))
+		}
+		body = sb.String()
 	case "random..entropy":
 		body = "return aj_rt_entropy();"
 	case "rand..bytes":

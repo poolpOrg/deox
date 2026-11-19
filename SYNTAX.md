@@ -251,6 +251,8 @@ fn zeroed[N: size]() -> [N]u8            // N is also a size in the body: for i 
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type
+let zs = list_filled(64, 0)            // 64 zeros, allocated once
+let ws = list_with_capacity[int](64)   // empty, with room for 64 pushes
 ```
 
 Marker bounds use the inferred property names: `T: copyable`,
