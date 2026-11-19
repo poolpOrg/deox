@@ -399,7 +399,9 @@ fn hostile(members: [](Kind, string, string)) -> Result[string, Error] {
         var h = file(name, 0)
         h.kind = kind
         h.link = link.copy()
-        if kind == Kind.Dir { h.mode = 0 }
+        // Not what mkdir gives, so a test can see the header's mode
+        // land; and one its owner can still remove the tree under.
+        if kind == Kind.Dir { h.mode = 0o700 }
         w.add(h, if kind == Kind.File { "gotcha\n" } else { "" })?
     }
     w.close()?
@@ -467,8 +469,7 @@ fn attempt(base: string, members: [](Kind, string, string)) -> Result[string, Er
         (F, "d", ""),
         (D, "twice", ""),
     ])?, "4 written; d: a directory is in its place\ntwice/: a file is in the place of the directory\nbeside: beside jail")
-    assert(os.stat(base + "/jail/d")?.mode & 0o777 == 0, "the directory's mode came last")
-    os.chmod(base + "/jail/d", 0o755)?
+    assert(os.stat(base + "/jail/d")?.mode & 0o777 == 0o700, "the directory's mode came last")
     // Devices and pipes are reported, not made.
     same(attempt(base, [
         (Kind.Char, "null", ""),
