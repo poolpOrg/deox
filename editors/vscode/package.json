@@ -1,0 +1,80 @@
+{
+  "name": "aljunalang",
+  "displayName": "aljunalang",
+  "description": "Syntax highlighting and language server client for aljunalang (.aj)",
+  "version": "0.1.0",
+  "publisher": "poolporg",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/poolpOrg/aljunalang",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "aljuna",
+        "aliases": [
+          "aljunalang",
+          "aljuna"
+        ],
+        "extensions": [
+          ".aj"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "aljuna",
+        "scopeName": "source.aljuna",
+        "path": "./syntaxes/aljuna.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[aljuna]": {
+        "editor.formatOnSave": true,
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4
+      }
+    },
+    "configuration": {
+      "title": "aljunalang",
+      "properties": {
+        "aljuna.path": {
+          "type": "string",
+          "default": "aljuna",
+          "description": "The aljuna compiler: a name found on the PATH, or a full path."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "aljuna.restartServer",
+        "title": "aljunalang: Restart the language server"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.82.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.4.0"
+  }
+}
