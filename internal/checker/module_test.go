@@ -142,3 +142,25 @@ func TestStdInternal(t *testing.T) {
 		t.Fatalf("a program importing internal/probe: %v, want the internal rule", errs)
 	}
 }
+
+// TestPrivateMethods checks that a method without pub is called only in
+// the package that declares it, like a function and a field: on a
+// struct, through &, and on an enum.
+func TestPrivateMethods(t *testing.T) {
+	_, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/private")
+	want := []string{
+		"6:15: method hidden of box.Box is not exported by package box",
+		"7:6: method bump of box.Box is not exported by package box",
+		"8:24: method code of box.Kind is not exported by package box",
+		"9:20: Box.inner is not exported by package box",
+	}
+	if len(errs) != len(want) {
+		t.Errorf("got %d errors, want %d", len(errs), len(want))
+	}
+	for i, e := range errs {
+		got := e.Error()
+		if i >= len(want) || !strings.Contains(got, want[i]) {
+			t.Errorf("unexpected error: %s", got)
+		}
+	}
+}

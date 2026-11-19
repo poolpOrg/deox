@@ -1507,6 +1507,11 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	}
 	// Methods: declared, builtin, or through an interface.
 	if m := c.lookupMethod(x.typ, e.Sel); m != nil {
+		if m.fn != nil && !m.fn.Pub && m.fn.Pkg != nil && m.fn.Pkg != c.currentPkg() {
+			// The selection goes on as if it were allowed, so that one
+			// error is reported and not those that would follow it.
+			c.errorf(e.At, "method %s of %s is not exported by package %s; it can be called only there. Declare it pub fn, or call an exported method that does this", e.Sel, t, m.fn.Pkg.Name)
+		}
 		c.info.Selections[e] = &Selection{Kind: SelMethod, Recv: x.typ, Method: m.fn, Sig: m.sig, Dynamic: m.dynamic, Derefs: m.derefs}
 		return &operand{mode: funcref, fn: m.fn, sig: m.sig, typ: m.sig, recv: x, method: m, pos: e.At}
 	}
