@@ -224,7 +224,7 @@ type Method struct {
 
 // Interface is the underlying type of an interface declaration. Marker
 // names the built-in marker interfaces (copyable, shareable, trivial,
-// equatable, ordered, numeric) that have no methods.
+// equatable, hashable, ordered, numeric) that have no methods.
 type Interface struct {
 	Methods []*Method
 	// AssocParams are the interface's associated types, each a type
@@ -1190,15 +1190,19 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 
 // IsHashable reports whether a value of type t can be a map key: a
 // scalar, a string, or a tuple, array, struct or enum of such, or a type
-// with a hash() method. A type parameter is taken on trust.
+// with a hash() method. A type with an equals() method and no hash() is
+// not: the hash derived from its fields need not agree with its
+// equality. A type parameter is hashable when its bound says so.
 func IsHashable(t Type) bool { return isHashable(t, map[*Named]bool{}) }
 
 func isHashable(t Type, seen map[*Named]bool) bool {
 	switch x := t.(type) {
 	case *Basic:
 		return x.Kind != Never
-	case *Ptr, *TypeParam:
+	case *Ptr:
 		return true
+	case *TypeParam:
+		return hasMarker(x, "hashable")
 	case *Array:
 		return isHashable(x.Elem, seen)
 	case *Tuple:
@@ -1215,6 +1219,9 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		seen[x] = true
 		if x.Method("hash") != nil {
 			return true
+		}
+		if x.Method("equals") != nil {
+			return false
 		}
 		switch u := x.Underlying().(type) {
 		case *Basic:

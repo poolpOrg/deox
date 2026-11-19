@@ -18,7 +18,7 @@ fn fresh_or_borrowed(s: string, c: bool) -> size {
 }
 
 fn unhashable_key() {
-    var m = Map[Step, int]()                        // ERROR "cannot be a key of Map"
+    var m = Map[Step, int]()                        // ERROR "Step cannot be hashed, so it cannot be a key of a Map"
 }
 
 fn bare_comparison[T](a: T, b: T) -> bool {

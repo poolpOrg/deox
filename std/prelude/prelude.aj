@@ -333,9 +333,10 @@ pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
     return true
 }
 
-/// A hash map.
+/// A hash map. A key is hashed and then compared, so its type is
+/// hashable and equatable.
 @builtin @shareable @copyable
-pub struct Map[K, V] { }
+pub struct Map[K: hashable + equatable, V] { }
 
 /// Sets the value of k to v, replacing the value of a key already
 /// present.
@@ -370,7 +371,7 @@ pub struct strbuf { }
 @builtin pub fn (b: own strbuf) into_string() -> string
 
 /// A set of values, kept in a Map with unit values.
-pub struct Set[T] {
+pub struct Set[T: hashable + equatable] {
     m: Map[T, ()]
 }
 

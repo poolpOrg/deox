@@ -36,7 +36,7 @@ struct Node[K, V] {
     prev: Option[weak mut Node[K, V]]  // the next newer one
 }
 
-struct Lru[K: equatable + copyable, V: copyable] : Cache {
+struct Lru[K: hashable + equatable + copyable, V: copyable] : Cache {
     cap: size
     index: Map[K, ref mut Node[K, V]]
     newest: Option[ref mut Node[K, V]]
@@ -44,7 +44,7 @@ struct Lru[K: equatable + copyable, V: copyable] : Cache {
     evicted: size
 }
 
-fn lru[K: equatable + copyable, V: copyable](cap: size) -> Lru[K, V] {
+fn lru[K: hashable + equatable + copyable, V: copyable](cap: size) -> Lru[K, V] {
     return Lru[K, V]{ cap: cap, index: Map[K, ref mut Node[K, V]](), newest: None, oldest: None, evicted: 0 }
 }
 
@@ -141,7 +141,7 @@ fn (l: Lru[K, V]) keys() -> List[K] {
 }
 
 // Unbounded is a cache that never forgets.
-struct Unbounded[K: equatable + copyable, V: copyable] : Cache {
+struct Unbounded[K: hashable + equatable + copyable, V: copyable] : Cache {
     entries: Map[K, V]
 }
 

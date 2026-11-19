@@ -11,7 +11,7 @@
 
 /// The hash a Map would use for x. Equal values hash equally; the
 /// value is stable within one build, not across builds.
-@builtin pub fn of[T](x: T) -> u64
+@builtin pub fn of[T: hashable](x: T) -> u64
 
 // The CRC-32 table for the reflected polynomial 0xEDB88320: entry n is
 // the CRC of the single byte n.

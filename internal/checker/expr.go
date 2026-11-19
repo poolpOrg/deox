@@ -1351,9 +1351,7 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 	for i, a := range args {
 		c.checkTypeArg(n.TypeParams[i], a, e.Index[i].Pos())
 	}
-	inst := n.Instantiate(args)
-	c.checkMapKey(inst, e.At)
-	return &operand{mode: typexpr, typ: inst, pos: e.At}
+	return &operand{mode: typexpr, typ: n.Instantiate(args), pos: e.At}
 }
 
 func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {

@@ -394,6 +394,19 @@ shareable across tasks are nameable as bounds. A channel of `T` requires `T`
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
 
+**A key is hashable and equatable.** `hashable` is a marker like the
+others, inferred for a concrete type and written as a bound for a type
+parameter. `Map[K, V]` and `Set[T]` ask it of their key, with
+`equatable`, since a key is hashed and then compared; `hash.of` asks it
+alone. So a generic declaration that puts its own parameter in a key
+position repeats the bound, `struct Cache[K: hashable + equatable, V]`,
+and the error for a bare one says so. No other marker implies it. A
+type opts in with a `hash() -> u64` method, and the pairing with
+equality is checked where the type is declared: a type with `hash()`
+must be comparable, and a type with its own `equals()` and no `hash()`
+is not hashable, because the hash derived from its fields need not
+agree with its equality.
+
 **Operators go through well-known interfaces.** Structural interfaces are
 about methods, and `==` on an integer is not one. A small fixed set of
 built-in interfaces (equality, ordering, hashing, the arithmetic operators)
@@ -1399,7 +1412,7 @@ patterns, to take an owned struct apart; equality of lists; a format
 spec on a Formattable; `math.fmod`, `os.chmod`, `strbuf.get`, the
 system's text for an error code, and no delay on TCP sockets. Left as
 they are and listed in the README: borrows are per variable and not
-per field, a map's value cannot be updated in place, a bare type parameter may still be hashed, an array is not
+per field, a map's value cannot be updated in place, an array is not
 accepted where a slice is wanted, and the formatter cannot keep a
 table in rows or a comment inside a list. What
 remains is flagged for revisiting once there is code to judge against:

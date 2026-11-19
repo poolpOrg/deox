@@ -264,6 +264,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 3 2 1 2\ncount 4 2\n0 halt 0\n1 add 1\n2 sub 2\n3 jump 3\n7\nnone\nnone\nnone\njump\nnone\nhalt\nadd\nnone\nround trip jump\n",
 		},
 		{
+			file:    "hashbound.aj",
+			wantOut: "seven 1 2 1\n3 1 0\n2 0\n3 true false true\n",
+		},
+		{
 			file:      "minlit.aj",
 			wantOut:   "-2147483648 -128 -2147483648\n-9223372036854775808 -9223372036854775808 -32768 -5\n",
 			wantExit:  -1,
@@ -836,6 +840,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/tuplematch.aj", must: true},
 		{file: "../checker/testdata/ok/intops.aj", must: true},
 		{file: "../checker/testdata/ok/ordinals.aj", must: true},
+		{file: "../checker/testdata/ok/hashbound.aj", must: true},
 		{file: "../checker/testdata/ok/minlit.aj", must: true},
 		{file: "../checker/testdata/ok/exhaustive.aj", must: true},
 		{file: "../checker/testdata/ok/armvalue.aj", must: true},

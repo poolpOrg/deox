@@ -54,6 +54,10 @@ type Checker struct {
 	prelude  *pkg
 	errors   []*Error
 	file     string // current file, for errors
+	// deferBounds is set while a package's declarations are resolved;
+	// pendingBounds are the bound checks put off until they all are.
+	deferBounds   bool
+	pendingBounds []func()
 
 	fn *funcState // current function, nil at package level
 
@@ -287,7 +291,7 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "ordered", "numeric"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -436,6 +440,11 @@ func (c *Checker) checkPackage(p *pkg) {
 		c.file = f.Name
 		c.collectFile(p, f)
 	}
+	// Bounds on type arguments written in declarations wait until every
+	// type has its fields and its methods (checkTypeArg).
+	savedDefer, savedPending := c.deferBounds, c.pendingBounds
+	c.deferBounds, c.pendingBounds = true, nil
+	defer func() { c.deferBounds, c.pendingBounds = savedDefer, savedPending }()
 	// Pass 2: resolve type declarations.
 	for _, f := range p.files {
 		c.file = f.Name
@@ -447,6 +456,17 @@ func (c *Checker) checkPackage(p *pkg) {
 	for _, fd := range p.funcs {
 		c.file = fd.file
 		c.resolveSignature(p, fd)
+	}
+	c.deferBounds = false
+	for _, check := range c.pendingBounds {
+		check()
+	}
+	c.pendingBounds = nil
+	for _, fd := range p.funcs {
+		if fd.decl.Receiver != nil && fd.decl.Name == "hash" {
+			c.file = fd.file
+			c.checkHashMethod(fd)
+		}
 	}
 	// Pass 3b: interface claims on structs, now that methods exist.
 	for _, f := range p.files {
@@ -905,9 +925,7 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 			args[i] = c.typeOf(a, scope)
 			c.checkTypeArg(typ.TypeParams[i], args[i], a.Pos())
 		}
-		inst := typ.Instantiate(args)
-		c.checkMapKey(inst, t.Pos())
-		return inst
+		return typ.Instantiate(args)
 	default:
 		if len(t.Args) > 0 {
 			c.errorf(t.At, "%s is not generic", tn.Name())
@@ -926,21 +944,6 @@ func (c *Checker) boundHasAssoc(tp *types.TypeParam, name string) bool {
 }
 
 // checkTypeArg verifies that arg satisfies every bound of tp.
-// checkMapKey reports a Map or a Set whose key cannot be hashed, where
-// the type is written rather than in the backend.
-func (c *Checker) checkMapKey(t types.Type, pos token.Pos) {
-	n, ok := t.(*types.Named)
-	if !ok || n.Obj == nil || len(n.Args) == 0 || c.prelude == nil || n.Obj.Pkg != c.prelude.Package {
-		return
-	}
-	if name := n.Obj.Name(); name != "Map" && name != "Set" {
-		return
-	}
-	if !types.IsHashable(n.Args[0]) {
-		c.errorf(pos, "%s cannot be a key of %s: it holds something that cannot be hashed (a function, a list, a channel or a handle); give it a hash() -> u64 method, or key by something else", n.Args[0], n.Obj.Name())
-	}
-}
-
 func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Pos) {
 	if tp.IsConst() {
 		if _, ok := arg.(*types.ConstValue); !ok {
@@ -950,10 +953,49 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		}
 		return
 	}
+	if c.deferBounds {
+		// Declarations are still being resolved: whether arg is hashable
+		// or ordered depends on fields and methods not all seen yet.
+		file := c.file
+		c.pendingBounds = append(c.pendingBounds, func() {
+			saved := c.file
+			c.file = file
+			c.checkTypeArg(tp, arg, pos)
+			c.file = saved
+		})
+		return
+	}
+	var markers []string
+	_, bare := arg.(*types.TypeParam)
+	unhashable := false
 	for _, iface := range tp.InterfaceBounds() {
-		if missing, ok := c.implements(arg, iface); !ok {
+		missing, ok := c.implements(arg, iface)
+		if ok {
+			continue
+		}
+		marker := iface.Underlying().(*types.Interface).Marker
+		switch {
+		case bare && marker != "":
+			markers = append(markers, marker)
+		case marker == "hashable":
+			c.errorf(pos, "%s", c.whyNotHashable(arg))
+			unhashable = true
+		case marker == "equatable" && (unhashable || !types.IsHashable(arg)) && hasMarkerBound(tp, "hashable"):
+			// One cause, one error: what cannot be hashed is reported
+			// as that, and the message asks for equals() as well.
+		default:
 			c.errorf(pos, "%s does not satisfy %s: %s", arg, iface, missing)
 		}
+	}
+	if atp, ok := arg.(*types.TypeParam); ok && len(markers) > 0 {
+		// A type parameter passed on to a declaration that asks more of
+		// it than its own bound gives.
+		var bounds []string
+		for _, b := range atp.Bounds {
+			bounds = append(bounds, b.String())
+		}
+		bounds = append(bounds, markers...)
+		c.errorf(pos, "%s may be any type here, and this needs it to be %s; bound it: [%s: %s]", atp.Name, strings.Join(markers, " and "), atp.Name, strings.Join(bounds, " + "))
 	}
 	if sb := tp.SignatureBound(); sb != nil {
 		ok := types.Identical(arg, sb)
@@ -964,6 +1006,50 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		if !ok {
 			c.errorf(pos, "%s does not satisfy the bound %s", arg, sb)
 		}
+	}
+}
+
+// hasMarkerBound reports whether tp is bounded by the named marker.
+func hasMarkerBound(tp *types.TypeParam, marker string) bool {
+	for _, b := range tp.InterfaceBounds() {
+		if it, ok := b.Underlying().(*types.Interface); ok && it.Marker == marker {
+			return true
+		}
+	}
+	return false
+}
+
+// whyNotHashable says what keeps a concrete type from being a map key
+// and what to do about it.
+func (c *Checker) whyNotHashable(t types.Type) string {
+	if n, ok := t.(*types.Named); ok && n.Method("equals") != nil && n.Method("hash") == nil {
+		return fmt.Sprintf("%s cannot be hashed: it has an equals() method and no hash(), and values that are equal must hash alike; give it a hash() -> u64 method that agrees with equals", t)
+	}
+	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel or a handle); give it a hash() -> u64 method and an equals(), or key by something else", t)
+}
+
+// checkHashMethod checks a hash() method where it is declared: it has
+// the shape the Map calls, and its type can be compared, since a key
+// that hashes is also tested for equality.
+func (c *Checker) checkHashMethod(fd *funcDecl) {
+	d, sig, n := fd.decl, fd.obj.Sig, fd.obj.Recv
+	if sig == nil || n == nil {
+		return
+	}
+	if d.Receiver.Mode != ast.Borrow || len(sig.Params) != 0 || sig.Result == nil || !types.Identical(sig.Result, types.Typ[types.U64]) || len(d.TypeParams) > 0 {
+		c.errorf(d.At, "hash is what makes %s a map key: declare it as fn (x: %s) hash() -> u64, with no parameters", n.Obj.Name(), n.Obj.Name())
+		return
+	}
+	self := types.Type(n)
+	if len(n.TypeParams) > 0 {
+		args := make([]types.Type, len(n.TypeParams))
+		for i, tp := range n.TypeParams {
+			args[i] = tp
+		}
+		self = n.Instantiate(args)
+	}
+	if !types.IsEquatable(self) && len(n.TypeParams) == 0 {
+		c.errorf(d.At, "%s has a hash() method but cannot be compared with ==: a map key is hashed and then compared, so give %s an equals(other: %s) -> bool method that agrees with hash", n.Obj.Name(), n.Obj.Name(), n.Obj.Name())
 	}
 }
 
@@ -1266,6 +1352,8 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = types.IsTrivial(t)
 		case "equatable":
 			sat = types.IsEquatable(t)
+		case "hashable":
+			sat = types.IsHashable(t)
 		case "ordered":
 			sat = types.IsOrdered(t)
 		case "numeric":
