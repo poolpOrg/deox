@@ -2615,7 +2615,9 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 	case token.NOT:
 		return fmt.Sprintf("(!(%s))", v)
 	case token.TILDE:
-		return fmt.Sprintf("(~(%s))", v)
+		// C promotes a narrow operand to int before ~: the cast brings
+		// the result back to the operand's width.
+		return fmt.Sprintf("((%s)~(%s))", g.cType(t), v)
 	}
 	return v
 }
@@ -2869,6 +2871,10 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		}
 		if r.Hi != nil {
 			hi = g.genExpr(r.Hi, false)
+			if r.Inclusive {
+				// xs[a..=b] ends after b.
+				hi = g.arith(token.ADD, types.Typ[types.Size], "(aj_size)("+hi+")", "((aj_size)1)")
+			}
 		}
 		rt := g.typeOf(x)
 		switch u := types.Underlying(xt).(type) {

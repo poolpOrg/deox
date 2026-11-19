@@ -872,6 +872,10 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		}
 		if !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
+		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
+			// The runtime formats 64 bits under a spec: a wider value
+			// would lose its top half without a word.
+			c.errorf(part.X.Pos(), "a format spec is not applied to a 128-bit integer; write it without one, f\"{x}\", or convert the part to format with u64(x)")
 		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}

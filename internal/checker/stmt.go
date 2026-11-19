@@ -499,6 +499,10 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	if s.Op != token.ASSIGN {
 		if !types.IsNumeric(lhs.typ) {
 			c.errorf(s.At, "%s needs a numeric target, not %s", s.Op, lhs.typ)
+		} else if s.Op >= token.REM_ASSIGN && !types.IsInteger(lhs.typ) {
+			// %=, <<=, >>=, &=, |= and ^= are the integer operators,
+			// as % and the others are in an expression.
+			c.errorf(s.At, "%s needs an integer target, not %s", s.Op, lhs.typ)
 		}
 		if !c.assignable(rhs, lhs.typ) {
 			c.errorf(rhs.pos, "cannot use %s with %s of type %s", c.describe(rhs), s.Op, lhs.typ)

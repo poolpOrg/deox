@@ -501,6 +501,13 @@ func (l *llGen) bridgeScalar(t types.Type) (cT, irT string) {
 		return "double", "double"
 	case "ptr":
 		return "void *", "ptr"
+	case "i128":
+		// Too wide for the 64-bit register the other integers ride in:
+		// C's __int128 and the IR's i128 are passed alike.
+		if b := basicOf(t); b != nil && isSignedKind(b) {
+			return "__int128", "i128"
+		}
+		return "unsigned __int128", "i128"
 	}
 	if b := basicOf(t); b != nil && !isSignedKind(b) && b.Kind != types.Bool {
 		return "uint64_t", "i64"
@@ -2455,6 +2462,22 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 			}
 			b := basicOf(t)
 			spec := part.Spec
+			if b != nil && spec != "" && (b.Kind == types.Bool || b.Kind == types.Rune) {
+				// A width or an alignment applies to the text a bool or
+				// a rune formats to, as it does in the C backend.
+				tmp := l.allocaFor(sbT, "sbpad")
+				l.memzero(tmp, sbT)
+				if b.Kind == types.Bool {
+					l.declare("aj_sb_push_bool", "declare void @aj_sb_push_bool(ptr, i1 zeroext)")
+					l.emit("call void @aj_sb_push_bool(ptr %s, i1 zeroext %s)", tmp, v.v)
+				} else {
+					l.declare("aj_sb_push_rune", "declare void @aj_sb_push_rune(ptr, i32)")
+					l.emit("call void @aj_sb_push_rune(ptr %s, i32 %s)", tmp, v.v)
+				}
+				l.rtBridge("ajb_rt_push_fmt_sb", "void ajb_rt_push_fmt_sb(aj_sb *sb, aj_sb *tmp, const char *spec, int64_t n) { aj_string s = aj_sb_into_string(tmp); aj_sb_push_fmt_str(sb, s, spec, (aj_size)n); aj_str_drop(s); }", "declare void @ajb_rt_push_fmt_sb(ptr, ptr, ptr, i64)")
+				l.emit("call void @ajb_rt_push_fmt_sb(ptr %s, ptr %s, ptr %s, i64 %d)", sb, tmp, l.cstr(spec), len(spec))
+				return
+			}
 			switch {
 			case b != nil && (b.Kind == types.String || b.Kind == types.Bytes):
 				if spec != "" {
