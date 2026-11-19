@@ -655,6 +655,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 		case *ast.LinkDecl:
 			// Linking is a backend concern.
 		case *ast.ValueDecl:
+			c.checkAttrs(d.Attrs, "a package-level value")
 			v := types.NewVar(d.Name, d.At, nil)
 			v.Mutable = d.Mutable
 			v.Pub = d.Pub
@@ -662,6 +663,7 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			c.declare(p.Scope, d.Name, v, d.At)
 			p.values = append(p.values, &valueDecl{obj: v, decl: d, file: f.Name})
 		case *ast.FuncDecl:
+			c.checkAttrs(d.Attrs, "a function")
 			fo := types.NewFunc(d.Name, d.At, nil)
 			fo.Decl = d
 			fo.Pkg = p.Package
@@ -674,14 +676,59 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			c.info.Funcs[d] = fo
 			p.funcs = append(p.funcs, &funcDecl{obj: fo, decl: d, file: f.Name})
 		case *ast.StructDecl:
+			c.checkAttrs(d.Attrs, "a struct")
 			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
 		case *ast.EnumDecl:
+			c.checkAttrs(d.Attrs, "an enum")
 			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
 		case *ast.InterfaceDecl:
+			c.checkAttrs(d.Attrs, "an interface")
 			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
 		case *ast.TypeDecl:
+			c.checkAttrs(d.Attrs, "a type")
 			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
 		}
+	}
+}
+
+// attrKinds says what each attribute may stand before (SYNTAX §16).
+// The set is closed: a name that is not here is an error.
+var attrKinds = map[string]string{
+	"inline":        "a function",
+	"noinline":      "a function",
+	"cold":          "a function",
+	"test":          "a function",
+	"bench":         "a function",
+	"c":             "a struct",
+	"nonexhaustive": "an enum",
+	"deprecated":    "",
+	"builtin":       "",
+	"shareable":     "",
+	"copyable":      "",
+}
+
+// checkAttrs refuses an attribute that does not exist, one written
+// before a declaration it says nothing about, and two that ask for
+// opposite things.
+func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
+	seen := map[string]bool{}
+	for _, a := range attrs {
+		kind, ok := attrKinds[a.Name]
+		switch {
+		case !ok:
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @c, @nonexhaustive and @build", a.Name)
+		case kind != "" && kind != what:
+			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
+		case seen[a.Name]:
+			c.errorf(a.At, "@%s is written twice; remove one", a.Name)
+		}
+		seen[a.Name] = true
+	}
+	if seen["inline"] && seen["noinline"] {
+		c.errorf(attrs[0].At, "@inline and @noinline ask for opposite things; keep one")
+	}
+	if seen["inline"] && seen["cold"] {
+		c.errorf(attrs[0].At, "@inline and @cold ask for opposite things: a cold function is kept out of line; keep one")
 	}
 }
 

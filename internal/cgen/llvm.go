@@ -934,6 +934,8 @@ func (l *llGen) emitFunc(inst *fnInst) {
 		l.fn.attrs = " inlinehint"
 	case fnAttr(inst.fn, "cold"):
 		l.fn.attrs = " cold noinline"
+	case fnAttr(inst.fn, "noinline"):
+		l.fn.attrs = " noinline"
 	}
 	l.assemble(ret, "ll_"+inst.name, params, "")
 	l.fn = nil

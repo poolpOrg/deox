@@ -45,7 +45,7 @@ func (p *printer) docLines(doc string) {
 
 // hiddenAttrs say how a declaration is implemented or built, not how it
 // is used.
-var hiddenAttrs = map[string]bool{"builtin": true, "inline": true, "cold": true, "test": true, "bench": true}
+var hiddenAttrs = map[string]bool{"builtin": true, "inline": true, "noinline": true, "cold": true, "test": true, "bench": true}
 
 // attrs writes the attributes a caller cares about on a line of their
 // own above the declaration.

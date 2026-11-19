@@ -663,6 +663,7 @@ A file-level attribute is the first non-comment line of the file.
 ```
 @c struct timeval { ... }              // C layout
 @inline fn hot() { }
+@noinline fn kept_apart() { }
 @cold fn unlikely() { }
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
@@ -674,12 +675,17 @@ A file-level attribute is the first non-comment line of the file.
 `@inline` asks that the function's body replace each call of it: both
 backends inline it whatever the optimisation level, and across packages
 (each unit that calls it holds the body). A function that reaches
-itself is inlined where the compiler finds it worth it. `@cold` says
-the function is rarely called: it is kept out of line and its callers
-are laid out for the path that does not call it.
+itself is inlined where the compiler finds it worth it. `@noinline`
+asks the opposite, in both backends as well: the function stays a
+function, every call of it is a call, and so it has a frame of its own
+in a profile and a panic trace, and a benchmark measures the call it
+is about. `@cold` says the function is rarely called: it is kept out
+of line and its callers are laid out for the path that does not call
+it. `@inline` beside `@noinline` or `@cold` is an error.
 
 The set is closed: unknown attributes are errors, and new ones are added
-to this document, not invented in code.
+to this document, not invented in code. An attribute before a
+declaration it says nothing about, `@noinline struct`, is an error too.
 
 ## 17. Labels
 

@@ -1784,7 +1784,8 @@ var leafSink func(name string, need int)
 // @inline is always_inline, which also holds without optimisation; a
 // function that reaches itself cannot be inlined into itself, and
 // there the attribute is the hint `inline` only. @cold keeps the
-// function out of line and out of the way of the hot code.
+// function out of line and out of the way of the hot code; @noinline
+// only keeps it out of line.
 func (g *Gen) inlineAttrC(inst *fnInst) string {
 	switch {
 	case inst.external || inst.fn == nil:
@@ -1795,6 +1796,8 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		return "inline __attribute__((always_inline)) "
 	case fnAttr(inst.fn, "cold"):
 		return "__attribute__((cold, noinline)) "
+	case fnAttr(inst.fn, "noinline"):
+		return "__attribute__((noinline)) "
 	}
 	return ""
 }
