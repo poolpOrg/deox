@@ -621,8 +621,10 @@ for row in rows {
 
 `if` and `match` are expressions when used in value position. A block in
 value position yields its final expression. `if` used as a value must have
-an `else`. A function body is not a value position: `return` stays
-explicit.
+an `else`. Used as a value, every arm or branch must yield one; the
+error is at the one that does not and says what it is, an assignment
+or an empty block. A function body is not a value position: `return`
+stays explicit.
 
 ```
 let sign = if x < 0 { -1 } else { 1 }

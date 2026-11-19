@@ -110,11 +110,58 @@ type operand struct {
 	isUnit   bool
 	nilConst bool
 
+	// For a match or an if that yields nothing: the arm that is why.
+	noval *noValue
+
 	// The place under v, for borrow tracking (borrow.go).
 	path   []string        // the fields selected under v, while every step was a field
 	closed bool            // the static path ended: an index, a call or a payload was reached
 	srcs   []borrowPlace   // a borrow joined from several branches: every place it may borrow
 	roots  [][]borrowPlace // for a tuple of borrows: the places each element borrows from
+}
+
+// noValue says why a match or an if has no value: the first arm or
+// branch that yields none, what it is, and what the others yield.
+type noValue struct {
+	pos    token.Pos
+	branch string     // "arm" or "branch"
+	what   string     // "an assignment", "an empty block", ...
+	others types.Type // what an arm with a value yields; nil when none does
+}
+
+// noValueOf describes the body of an arm or a branch that yields nothing.
+func noValueOf(pos token.Pos, branch string, body ast.Expr) *noValue {
+	nv := &noValue{pos: pos, branch: branch, what: "an expression without a value"}
+	switch b := body.(type) {
+	case *ast.CallExpr:
+		nv.what = "a call that returns nothing"
+	case *ast.MatchExpr:
+		nv.what = "a match that yields no value"
+	case *ast.IfExpr:
+		nv.what = "an if that yields no value"
+	case *ast.BlockExpr:
+		n := len(b.Block.Stmts)
+		if n == 0 {
+			nv.what = "an empty block"
+			break
+		}
+		ends := "a block that ends in "
+		if b.Bare {
+			ends = ""
+		}
+		switch last := b.Block.Stmts[n-1].(type) {
+		case *ast.AssignStmt:
+			nv.what = ends + "an assignment"
+		case *ast.SendStmt:
+			nv.what = ends + "a send"
+		case *ast.ExprStmt:
+			inner := noValueOf(pos, branch, last.X)
+			nv.what = ends + inner.what
+		default:
+			nv.what = "a block that ends in a statement, not in a value"
+		}
+	}
+	return nv
 }
 
 func (c *Checker) invalidOp(pos token.Pos) *operand {
@@ -335,6 +382,14 @@ func (c *Checker) describe(op *operand) string {
 func (c *Checker) describeNonValue(op *operand, what string) {
 	switch op.mode {
 	case novalue:
+		if nv := op.noval; nv != nil {
+			rest := "no " + nv.branch + " yields one"
+			if nv.others != nil {
+				rest = fmt.Sprintf("the others yield %s", nv.others)
+			}
+			c.errorf(nv.pos, "this %s yields no value: it is %s, and %s; used as a value in %s, every %s must yield one", nv.branch, nv.what, rest, what, nv.branch)
+			return
+		}
 		c.errorf(op.pos, "this call returns nothing and cannot be used as a value in %s", what)
 	case typexpr:
 		c.errorf(op.pos, "%s is a type, not a value", op.typ)
@@ -2839,6 +2894,9 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 	c.ifHeader(s)
 	saved := c.snapshot()
 	thenOp := c.blockValue(s.Then, want)
+	if thenOp.mode == novalue && thenOp.noval == nil {
+		thenOp.noval = noValueOf(s.Then.At, "branch", &ast.BlockExpr{Block: s.Then})
+	}
 	m1 := c.fn.moved
 	t1 := c.fn.terminated
 	c.restore(saved)
@@ -2847,6 +2905,9 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 		switch el := s.Else.(type) {
 		case *ast.Block:
 			elseOp = c.blockValue(el, want)
+			if elseOp.mode == novalue && elseOp.noval == nil {
+				elseOp.noval = noValueOf(el.At, "branch", &ast.BlockExpr{Block: el})
+			}
 		case *ast.IfStmt:
 			elseOp = c.ifExpr(&ast.IfExpr{If: el}, want)
 		}
@@ -2957,7 +3018,11 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 		c.errorf(pos, "branches have different types %s and %s", a.typ, b.typ)
 		return c.invalidOp(pos)
 	case a.mode == novalue && b.mode == novalue:
-		return &operand{mode: novalue, typ: types.Unit, pos: pos, isUnit: true}
+		nv := a.noval
+		if nv == nil {
+			nv = b.noval
+		}
+		return &operand{mode: novalue, typ: types.Unit, pos: pos, isUnit: true, noval: nv}
 	}
 	// One branch yields a value and the other nothing, so the whole
 	// yields nothing and the value is dropped: a Result may not be.
@@ -2966,7 +3031,24 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 			c.errorf(op.pos, "this Result is unused: the other branches yield nothing; propagate it with ?, match on it, use or, or write discard in front of it")
 		}
 	}
-	return &operand{mode: novalue, typ: types.Unit, pos: pos, isUnit: true}
+	// Should the whole be used as a value, the error is the branch that
+	// yields none, not the join.
+	without, with := a, b
+	if a.mode != novalue {
+		without, with = b, a
+	}
+	var nv *noValue
+	if without.noval != nil {
+		cp := *without.noval
+		nv = &cp
+		if nv.others == nil && with.mode == value && !isNever(with.typ) {
+			nv.others = with.typ
+			if b, ok := with.typ.(*types.Basic); ok && b.IsUntyped() {
+				nv.others = types.Default(b)
+			}
+		}
+	}
+	return &operand{mode: novalue, typ: types.Unit, pos: pos, isUnit: true, noval: nv}
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
@@ -3015,6 +3097,9 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		if op.mode == value && isResultType(op.typ, c.resultType) && want == nil {
 			// A statement-position match that yields a Result silently is
 			// the same mistake as an unused Result.
+		}
+		if op.mode == novalue && op.noval == nil {
+			op.noval = noValueOf(arm.At, "arm", arm.Body)
 		}
 		c.checkEscape(op, c.fn.scope)
 		c.popScope()

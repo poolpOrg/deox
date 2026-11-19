@@ -4,8 +4,8 @@ fn main() {
     var n = 0
     let o: Option[int] = Some(1)
     let v = match o {
-        Some(x) => n += x
-        None    => 2                                // ERROR "returns nothing and cannot be used as a value in let"
+        Some(x) => n += x                           // ERROR "this arm yields no value: it is an assignment"
+        None    => 2
     }
     match o {
         Some(x) => n = "one"                        // ERROR "cannot use a value of type string as int"
