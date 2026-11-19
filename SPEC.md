@@ -1733,6 +1733,28 @@ so: arithmetic on secrets stays with `curve25519` and libcrypto.
 Its tests draw the operands a Python script drew and compare
 checksums of every result (`scripts/bigint_vectors.py`), and a Go
 test asks a running `python3` and `math/big`.
+`decimal` is exact decimal arithmetic for money and measurements: a
+`Decimal` is a coefficient of up to 38 digits in 128 bits, a sign and
+a scale from 0 to 38, the DECIMAL(38, s) of SQL; a plain value that
+copies like an integer and allocates nothing while intermediate
+results fit 128 bits (past that it borrows `bigint`). It has no
+exponent beyond the scale, no infinity and no NaN. Nothing rounds
+unless the program says how: `add`, `sub` and `mul` are exact, at the
+larger scale and at the sum of the scales, and a result that needs
+more than 38 digits is `Error.Overflow`, a value, never a panic and
+never a rounded number; `div`, `mul_round`, `round` and `quantize`
+take the scale and a `Rounding` (HalfEven, HalfUp, Down, Up, Ceiling,
+Floor); `div_rem` is the whole quotient and the rest. `parse` reads
+plain and scientific text exactly and `format` prints plain digits at
+the scale, with a point whatever the locale; `to_scientific`,
+`normalize`, `trunc`, `floor`, `ceil`, conversions to integers that
+fail on a fraction, `to_f64`, and `from_f64`, which takes the
+shortest digits that read back as the float and says that a float is
+a lossy input. 1.50 equals 1.5 and hashes alike, and prints as it was
+written. Its tests compare checksums with Python's `decimal` module
+on operands both sides draw (`scripts/decimal_vectors.py`); a Go test
+asks a running `python3` at random and runs the cases of the General
+Decimal Arithmetic test suite that apply to a fixed scale.
 Each package's `_test.aj` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place

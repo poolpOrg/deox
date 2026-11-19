@@ -502,6 +502,24 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1\n1\n1\n",
 		},
 		{
+			// What Python's integers, decimal module and unicodedata print
+			// for the same computations.
+			file: "bignum.aj",
+			wantOut: "40! = 815915283247897734345611269596115894272000000000\n" +
+				"2^127-1 = 170141183460469231731687303715884105727 prime true bits 127\n" +
+				"3^(40!) mod (10^30+57) = 825719847485020843931675481188\n" +
+				"floor -124999998873437499902 412808652 trunc -124999998873437499901 -574845669 euclid -124999998873437499902 412808652\n" +
+				"gcd 1000 sqrt 903280290523322408635610 hex -18ee90ff6c373e0ee4e3f0ad2 and 62766\n" +
+				"order true true 1\n" +
+				"0.3 59.97 8.57\n" +
+				"2.68 2.67 2.67500 -3 2.675E+0\n" +
+				"decimal: division by zero; decimal: the result needs more than 38 digits; true\n" +
+				"29 28 40 14 17 false\n" +
+				"0041 006D 00E9 006C 0069 0065 0020 1F1EB 1F1F7 0020 D55C AE00 0020 FB01 006E\n" +
+				"0041 006D 0065 0301 006C 0069 0065 0020 1F1EB 1F1F7 0020 1112 1161 11AB 1100 1173 11AF 0020 0066 0069 006E\n" +
+				"strasse σασ true Sc Hangul\n",
+		},
+		{
 			file:    "usercmp.aj",
 			wantOut: "true false true true\n1.0 one\n2.0 two\n3.1\n",
 		},
@@ -1299,6 +1317,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/noreturn.aj", must: true},
 		{file: "../checker/testdata/ok/selectsend.aj", must: true},
 		{file: "../checker/testdata/ok/onceloop.aj", must: true},
+		{file: "../checker/testdata/ok/bignum.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
