@@ -441,6 +441,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "short\nlong\nother\nshort\nnone\n",
 		},
 		{
+			file:    "yieldowned.aj",
+			wantOut: "drop extra-1\ngot body-1\ngot negative -1\ntext-2\nno page\ntitle-3\nuntitled--3\nwhole 4 body-4\nthree-4\n2\nmade block-4\ndrop block-4\ndrop body-4\ndrop extra-4\ndrop negative -1\ndrop body-1\n",
+		},
+		{
 			file:    "ifletelse.aj",
 			wantOut: "made-3\nouter\nfirst made-1 outer-q-2\nsecond outer-p-0 made-2\nneither outer-p-0 outer-q-0\n4 108\nstatement-1\n",
 		},
@@ -932,6 +936,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/itertemp.aj", must: true},
 		{file: "../checker/testdata/ok/iflettemp.aj", must: true},
 		{file: "../checker/testdata/ok/ifletelse.aj", must: true},
+		{file: "../checker/testdata/ok/yieldowned.aj", must: true},
 		{file: "../checker/testdata/ok/patconst.aj", must: true},
 		{file: "../checker/testdata/ok/statics.aj", must: true},
 		{file: "../checker/testdata/ok/shortcircuit.aj", must: true},

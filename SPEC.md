@@ -394,7 +394,15 @@ of it lives outside the closure. A slice argument is a use of what it
 views, written `xs[a..b]` or made from a list or an array.
 
 Moves stay per variable: a field cannot be moved out of its struct, and
-a moved variable is gone whole.
+a moved variable is gone whole. The value of an `if`, of a `match` arm or
+of a block is no exception: it owns what it holds unless it is a borrow,
+so a variable written there is moved on that path, as in
+`if c { a } else { b }`, and a field of an owned variable is refused
+there as anywhere else. `Ok(r) => r.body`, where `r` owns the payload of
+a temporary, would hand out `body` and then drop `r` with `body` in it;
+write `r.body.copy()`, or take the payload apart in the pattern,
+`Ok(Reply{ body, status: _ }) => body`, which drops the fields no binding
+takes.
 
 That check cannot be static across two counted handles to the same object:
 if one handle borrows a field and another replaces that field, the borrow

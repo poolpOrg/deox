@@ -204,6 +204,20 @@ func (c *Checker) consume(op *operand, what string) {
 	}
 }
 
+// yieldOwned moves an owned value out of the branch, the match arm or
+// the block it is the value of. The value of `if c { a } else { b }` owns
+// what it holds, so a variable named there is moved on that path, and a
+// field of one cannot be: the variable is dropped whole when its scope
+// ends, the field with it. What remains is a value with no place.
+func (c *Checker) yieldOwned(op *operand) {
+	if op == nil || op.mode != value || op.borrowed || op.v == nil || op.typ == nil || types.IsTrivial(op.typ) {
+		return
+	}
+	c.consume(op, "be the value of this branch")
+	op.v, op.field, op.place, op.mutable = nil, false, false, false
+	op.path, op.closed, op.srcs = nil, false, nil
+}
+
 // ownedRoot reports whether a place rooted at v may be mutated through:
 // v is an inout parameter, or a variable that owns its value. An element
 // or a field reached from one is a borrow in name only.
@@ -2970,6 +2984,7 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 	if thenOp.mode == novalue && thenOp.noval == nil {
 		thenOp.noval = noValueOf(s.Then.At, "branch", &ast.BlockExpr{Block: s.Then})
 	}
+	c.yieldOwned(thenOp)
 	m1 := c.fn.moved
 	t1 := c.fn.terminated
 	c.restore(saved)
@@ -2988,6 +3003,7 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 		case *ast.IfStmt:
 			elseOp = c.ifExpr(&ast.IfExpr{If: el}, want)
 		}
+		c.yieldOwned(elseOp)
 	}
 	c.mergeMoves(m1, t1)
 	if thenOp.mode == invalid || elseOp == nil || elseOp.mode == invalid {
@@ -3169,6 +3185,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		} else {
 			op = c.expr(arm.Body, want)
 		}
+		c.yieldOwned(op)
 		if op.mode == value && isResultType(op.typ, c.resultType) && want == nil {
 			// A statement-position match that yields a Result silently is
 			// the same mistake as an unused Result.

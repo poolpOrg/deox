@@ -29,7 +29,7 @@ fn main() -> Result[(), Error] {
     team.cancel()
     let first = <-out or "?"
     let second = <-out or "?"
-    print(if first < second { first } else { second })
+    print(if first < second { first.copy() } else { second.copy() })
     print(if first < second { second } else { first })
     let quick = context.with_timeout(root, 10 * time.millisecond)
     spawn worker("c", quick.copy(), out.copy())

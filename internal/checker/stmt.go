@@ -192,6 +192,7 @@ func (c *Checker) blockValue(b *ast.Block, want types.Type) *operand {
 	if es, ok := last.(*ast.ExprStmt); ok {
 		op := c.expr(es.X, want)
 		c.checkEscape(op, c.fn.scope)
+		c.yieldOwned(op)
 		if op.mode == value && !c.valueIsUsedAsStatement(es.X) {
 			return op
 		}
