@@ -1324,8 +1324,10 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		return c.typeOf(a.T, c.fn.scope)
 	case *ast.BasicLit:
 		if a.Kind == token.INT {
-			var v int64
-			fmt.Sscan(strings.ReplaceAll(a.Lit, "_", ""), &v)
+			v, ok := intConst(a.Lit)
+			if !ok {
+				c.errorf(a.Pos(), "the constant %s is not a size", a.Lit)
+			}
 			return &types.ConstValue{Val: v}
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
@@ -2624,11 +2626,20 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 	}
 	switch {
 	case a.mode == value && b.mode == value:
+		// A branch that is an array or tuple literal takes its type
+		// from one that has a type of its own, whichever comes first.
+		if !c.literalTakes(b, a.typ) {
+			c.literalTakes(a, b.typ)
+		}
 		if c.assignable(b, a.typ) && !a.isUntyped() {
-			return &operand{mode: value, typ: a.typ, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
+			r := &operand{mode: value, typ: a.typ, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
+			c.joinedLits(r, a, b)
+			return r
 		}
 		if c.assignable(a, b.typ) {
-			return &operand{mode: value, typ: b.typ, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
+			r := &operand{mode: value, typ: b.typ, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
+			c.joinedLits(r, a, b)
+			return r
 		}
 		c.errorf(pos, "branches have different types %s and %s", a.typ, b.typ)
 		return c.invalidOp(pos)

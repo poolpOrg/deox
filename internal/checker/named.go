@@ -93,6 +93,8 @@ func (c *Checker) namedConversion(callee *operand, e *ast.CallExpr) *operand {
 			c.errorf(e.At, "cannot convert to %s; write %s.from_ordinal(n), which is None when n is not a variant's ordinal, or name the variant", t, t)
 		case hint != nil:
 			c.errorf(e.At, "cannot convert %s to %s: %s(x) takes a value of the type %s is declared over, %s", x.typ, t, t, t, hint)
+		case isStructType(t):
+			c.errorf(e.At, "cannot convert %s to %s; a struct is built from its fields: %s{ ... }", x.typ, t, t)
 		default:
 			c.errorf(e.At, "cannot convert %s to %s; %s(x) converts a number, or a named type declared over %s", x.typ, t, t, t)
 		}
@@ -162,8 +164,8 @@ func (c *Checker) namesType(e ast.Expr) bool {
 	return false
 }
 
-// literalTakes reports whether op, one operand of a binary expression,
-// is a literal that takes the other operand's type t.
-func (c *Checker) literalTakes(op *operand, t types.Type) bool {
-	return literalAdapts(op, t)
+// isStructType reports whether t is a struct.
+func isStructType(t types.Type) bool {
+	_, ok := types.Underlying(t).(*types.Struct)
+	return ok
 }

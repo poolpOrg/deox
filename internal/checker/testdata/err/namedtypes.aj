@@ -39,7 +39,7 @@ fn main() {
     let s = "plain"
     let l = length(s)                               // ERROR "cannot use a value of type string as Text in argument t of length"
     let m = length("literal") + length(Text(s.copy()))
-    let n = Point(two)                              // ERROR "cannot convert (int, int) to Point"
+    let n = Point(two)                              // ERROR "cannot convert (int, int) to Point; a struct is built from its fields: Point{ ... }"
     let o = Names(List[int]())                      // ERROR "cannot convert List[int] to Names: Names(x) takes a value of the type Names is declared over, List[string]"
     let p = (int, string)(arr)                      // ERROR "cannot convert [4]u8 to (int, string)"
     let names = Names(List[string]())

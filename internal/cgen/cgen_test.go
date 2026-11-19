@@ -276,6 +276,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "6 9 4 4 8 5\n6 255 15 made-fresh x1z\n3 2 2 2 609 115\ngrace 1 ada,grace,alan\n15 3\n",
 		},
 		{
+			file:    "litjoin.aj",
+			wantOut: "7 8 3 4 11 0 3 255\n1 2\ntrue false false true true false\ntrue false 7 six long s\n16 4 10\n",
+		},
+		{
 			file:      "minlit.aj",
 			wantOut:   "-2147483648 -128 -2147483648\n-9223372036854775808 -9223372036854775808 -32768 -5\n",
 			wantExit:  -1,
@@ -851,6 +855,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/hashbound.aj", must: true},
 		{file: "../checker/testdata/ok/namedtypes.aj", must: true},
 		{file: "../checker/testdata/ok/slicearg.aj", must: true},
+		{file: "../checker/testdata/ok/litjoin.aj", must: true},
 		{file: "../checker/testdata/ok/minlit.aj", must: true},
 		{file: "../checker/testdata/ok/exhaustive.aj", must: true},
 		{file: "../checker/testdata/ok/armvalue.aj", must: true},

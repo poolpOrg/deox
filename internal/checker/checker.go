@@ -58,6 +58,9 @@ type Checker struct {
 	// pendingBounds are the bound checks put off until they all are.
 	deferBounds   bool
 	pendingBounds []func()
+	// joinLits gives, for the result of joining branches that were all
+	// literals, those literals (literals.go).
+	joinLits map[*operand][]ast.Expr
 
 	fn *funcState // current function, nil at package level
 
@@ -810,8 +813,10 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		switch n := t.Len.(type) {
 		case *ast.BasicLit:
 			if n.Kind == token.INT {
-				var v int64
-				fmt.Sscan(strings.ReplaceAll(n.Lit, "_", ""), &v)
+				v, ok := intConst(n.Lit)
+				if !ok {
+					c.errorf(n.At, "the array length %s is not a size", n.Lit)
+				}
 				// A length is a size; recorded for tools, as for any
 				// other literal.
 				c.info.Types[n] = types.Typ[types.Size]

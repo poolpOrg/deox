@@ -568,6 +568,23 @@ compile error. With no context, an integer literal becomes `int` and a float
 literal `f64`. A loop over a range of a length infers its variable as `size`,
 so indexing rarely needs a conversion.
 
+An array or tuple literal carries the rule to its elements: `[1, 2]` is a
+`[2]u8` where one is wanted and a `[2]int` where nothing is. The context
+may be the other branch of an `if` or a `match`, or the other operand of
+a comparison, and it may come after the literal as well as before it:
+
+```
+let m = match o {                 // o: Option[[2]u8]
+    Some(a) => a
+    None    => [0, 0]             // a [2]u8
+}
+let same = w == [1, 2]            // w: [2]u32
+```
+
+Only a literal adapts, element by element, and each number must fit; an
+array with a variable in it has that variable's type. An array length is
+an integer literal in any base, `[0x10]u8`.
+
 This is the one piece of flexibility that keeps a no-implicit-conversion
 language pleasant to write.
 
