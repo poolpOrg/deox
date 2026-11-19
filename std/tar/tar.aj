@@ -230,7 +230,12 @@ fn number(h: string, at: size, width: size, start: size) -> Result[int, Error] {
 }
 
 // decimal reads an unsigned decimal number of at most 18 digits.
-fn decimal(s: string) -> Option[size] {
+fn decimal(text: string) -> Option[size] {
+    // A sign and zeros in front are what other tools accept too.
+    var from: size = 0
+    if text.len() > 0 && text[0] == '+' { from = 1 }
+    while from + 1 < text.len() && text[from] == '0' { from += 1 }
+    let s = text[from..]
     if s.len() == 0 || s.len() > 18 { return None }
     var v: size = 0
     for i in 0..s.len() {
@@ -280,7 +285,11 @@ fn parse_pax(out: inout List[(string, string)], data: string, start: size) -> Re
         let rec = data[sp + 1..at + len - 1]
         let eq = strings.index(rec, "=") or return Err(Error.Header(at: start, why: "a PAX record without ="))
         if eq == 0 { return Err(Error.Header(at: start, why: "a PAX record without a key")) }
-        out.push((rec[..eq].copy(), rec[eq + 1..].copy()))
+        // A NUL would cut a name short for whoever reads it next.
+        let key = rec[..eq]
+        let names = key == "path" || key == "linkpath" || key == "uname" || key == "gname"
+        if has_nul(if names { rec[eq + 1..] } else { key }) { return Err(Error.Header(at: start, why: "a NUL byte in a PAX record")) }
+        out.push((key.copy(), rec[eq + 1..].copy()))
         at += len
     }
     return Ok(())
@@ -521,6 +530,8 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
                 var ignored = List[(string, string)]()
                 parse_pax(&ignored, data, start)?
             } else {
+                // Only the header nearest the member describes it.
+                pax.clear()
                 parse_pax(&pax, data, start)?
                 pending = true
             }
@@ -561,6 +572,14 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
             // star keeps times in the last 24 bytes of the prefix.
             let prefix = text(b, 345, if b[508..512] == "tar\0" { 131 } else { 155 })
             if prefix.len() > 0 { h.name = prefix + "/" + h.name }
+        } else if gnu && b[345] != 0 {
+            // GNU tar keeps times where ustar keeps the prefix. Some
+            // writers put the GNU magic on a header with a prefix:
+            // what is there and is no number is one.
+            if let Err(_) = number(b, 345, 12, start) {
+                let prefix = text(b, 345, 155)
+                if ascii(prefix) { h.name = prefix + "/" + h.name }
+            }
         }
         if has_name { h.name = long_name.copy() }
         if has_link { h.link = long_link.copy() }
@@ -644,7 +663,7 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
         } else if r.pieces.len() > 0 {
             return Err(Error.Header(at: start, why: "a sparse map without the size of the file"))
         }
-        if h.kind == Kind.File && flag != 'S' && h.name.len() > 0 && strings.ends_with(h.name, "/") && !ustar && !gnu {
+        if flag == 0 && h.name.len() > 0 && strings.ends_with(h.name, "/") {
             // v7 has no directory type: a name with a slash is one.
             h.kind = Kind.Dir
         }

@@ -182,7 +182,13 @@ pub fn read(data: string) -> Result[Archive, Error] {
     var eocd = n - 22
     let lowest = if n > 22 + 65535 { n - 22 - 65535 } else { 0 }
     loop {
-        if data[eocd] == 0x50 && binary.u32_le(data, eocd) == sig_end && size(binary.u16_le(data, eocd + 20)) <= n - eocd - 22 { break }
+        if data[eocd] == 0x50 && binary.u32_le(data, eocd) == sig_end {
+            // The last such record is the one: a comment that runs
+            // past the file is an error, not a reason to look further
+            // back for a record that fits.
+            if size(binary.u16_le(data, eocd + 20)) > n - eocd - 22 { return bad(eocd, "the comment of the archive runs past the file") }
+            break
+        }
         if eocd == lowest { return bad(0, "not a zip file: no end of central directory") }
         eocd -= 1
     }
@@ -206,14 +212,16 @@ pub fn read(data: string) -> Result[Archive, Error] {
     }
     if disks { return Err(Error.Unsupported(name: "", why: "an archive split over several disks")) }
     if cd_size > end || cd_off > end - cd_size { return bad(eocd, "the central directory lies outside the file") }
-    // Each member takes at least 46 bytes of directory.
-    if count > cd_size / 46 { return bad(eocd, f"{count} members announced in a directory of {cd_size} bytes") }
     // Data in front of the archive moves every offset by the same
     // amount, unless a directory really is where the record says.
     var base = end - cd_size - cd_off
     if base > 0 && (count == 0 || binary.u32_le(data, cd_off) == sig_central) { base = 0 }
     let cd_start = base + cd_off
-    let cd_end = cd_start + cd_size
+    // The directory runs to the end record, whatever length the record
+    // gives for it: some writers get that length wrong. Each member
+    // takes at least 46 bytes of it.
+    let cd_end = end
+    if count > (cd_end - cd_start) / 46 { return bad(eocd, f"{count} members announced in a directory of {cd_end - cd_start} bytes") }
     var entries = List[Entry]()
     var spans = List[(size, size)]()
     var p = cd_start
