@@ -997,6 +997,11 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 			return true
 		}
 		seen[x] = true
+		// A destructor makes the value an owner whatever it is made of:
+		// a struct around a C pointer is moved, and dropped once.
+		if x.Method("drop") != nil {
+			return false
+		}
 		return isTrivial(x.Underlying(), seen)
 	case *Struct:
 		for _, f := range x.Fields {
@@ -1112,6 +1117,11 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 			return true
 		}
 		seen[x] = true
+		// A copy made field by field would run the destructor twice over
+		// one resource.
+		if x.Method("drop") != nil {
+			return false
+		}
 		return isCopyable(x.Underlying(), seen)
 	case *Struct:
 		for _, f := range x.Fields {

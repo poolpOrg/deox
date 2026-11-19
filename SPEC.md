@@ -191,6 +191,12 @@ transaction: each closes itself when dropped. Python's context manager is the
 special case where the resource is scoped to a block; here it is the general
 case, and a `with`-style block is sugar for "a scope that owns this value".
 
+A type with a destructor is an owner whatever it is made of. A struct
+around one raw pointer or one descriptor would otherwise be trivially
+copyable, like its field; with a `drop` it moves, it is dropped exactly
+once, and it has no `copy()`, since a copy made field by field would
+release the same resource twice.
+
 Panics unwind the stack and run destructors on the way out, so cleanup is
 reliable even on failure.
 
