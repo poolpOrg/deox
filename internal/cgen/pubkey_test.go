@@ -1,0 +1,322 @@
+package cgen
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// haveLibcrypto reports whether the C compiler can link libcrypto, by
+// linking an empty program against it.
+func haveLibcrypto(t *testing.T) bool {
+	t.Helper()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "probe.c")
+	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return exec.Command("cc", "-o", filepath.Join(dir, "probe"), src, "-lcrypto").Run() == nil
+}
+
+// buildPubkey compiles testdata/pubkey.aj, which links libcrypto.
+func buildPubkey(t *testing.T) string {
+	t.Helper()
+	needCC(t)
+	if !haveLibcrypto(t) {
+		t.Skip("rsa, ecdsa, ecdh and x509 bind libcrypto and this machine has none to link")
+	}
+	src, err := os.ReadFile("testdata/pubkey.aj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return compile(t, "pubkey.aj", src)
+}
+
+// hexField is a field of a pubkey line: hex, or - for nothing.
+func hexField(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// textField is a text as a field of a pubkey line.
+func textField(s string) string {
+	return hexField(hex.EncodeToString([]byte(s)))
+}
+
+// libcryptoHash is the name libcrypto knows a Wycheproof hash by.
+func libcryptoHash(s string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.Replace(s, "SHA-", "sha", 1)), "/", "-")
+}
+
+// wyCurve is the name pubkey takes for a Wycheproof curve.
+func wyCurve(s string) string {
+	switch s {
+	case "secp256r1", "P-256":
+		return "P-256"
+	case "secp384r1", "P-384":
+		return "P-384"
+	case "secp521r1", "P-521":
+		return "P-521"
+	}
+	return s
+}
+
+// wyScalar is a private key as Wycheproof writes one, the contents of
+// an INTEGER in hex, at the width of its curve.
+func wyScalar(s, curve string) string {
+	width := map[string]int{"P-256": 64, "P-384": 96, "P-521": 132}[curve]
+	for len(s) > width && strings.HasPrefix(s, "00") {
+		s = s[2:]
+	}
+	if len(s)%2 == 1 {
+		s = "0" + s
+	}
+	for len(s) < width {
+		s = "00" + s
+	}
+	return s
+}
+
+// wyCase is one case of a Wycheproof file: the line for pubkey and what
+// its answer must be when the case is valid.
+type wyCase struct {
+	id, result, line string
+	flags            []string
+	// want is the answer of a valid case; an invalid one must be
+	// answered `ok false` or `err`.
+	want string
+}
+
+// wyCases reads the cases of a file, or says why the file is not run.
+func wyCases(raw []byte) (cases []wyCase, skip string, err error) {
+	var w struct {
+		NumberOfTests int `json:"numberOfTests"`
+		TestGroups    []map[string]json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return nil, "", err
+	}
+	str := func(m map[string]json.RawMessage, k string) string {
+		var s string
+		if raw, ok := m[k]; ok {
+			if json.Unmarshal(raw, &s) != nil {
+				// A number where a string is usual: sLen, keySize.
+				s = strings.Trim(string(raw), `"`)
+			}
+		}
+		return s
+	}
+	for _, g := range w.TestGroups {
+		kind := str(g, "type")
+		var tests []map[string]json.RawMessage
+		if err := json.Unmarshal(g["tests"], &tests); err != nil {
+			return nil, "", err
+		}
+		hash, mgf := libcryptoHash(str(g, "sha")), libcryptoHash(str(g, "mgfSha"))
+		if strings.HasPrefix(hash, "shake") {
+			return nil, "ECDSA over an extendable-output function is not something libcrypto's EVP layer signs or this library offers", nil
+		}
+		for _, c := range tests {
+			var flags []string
+			json.Unmarshal(c["flags"], &flags)
+			wc := wyCase{id: str(c, "tcId"), result: str(c, "result"), flags: flags}
+			f := func(k string) string { return hexField(str(c, k)) }
+			switch kind {
+			case "EddsaVerify":
+				var pk struct {
+					PK string `json:"pk"`
+				}
+				json.Unmarshal(g["publicKey"], &pk)
+				wc.line, wc.want = fmt.Sprintf("ed25519 verify %s %s %s", pk.PK, f("msg"), f("sig")), "ok true"
+			case "XdhComp":
+				wc.line, wc.want = fmt.Sprintf("x25519 shared %s %s", f("private"), f("public")), "ok "+str(c, "shared")
+			case "XdhAsnComp":
+				// The keys in DER: both must decode, then the same.
+				wc.line = "x25519 shared-der " + f("private") + " " + f("public")
+				wc.want = "ok " + str(c, "shared")
+			case "XdhPemComp":
+				wc.line = "x25519 shared-pem " + textField(str(c, "private")) + " " + textField(str(c, "public"))
+				wc.want = "ok " + str(c, "shared")
+			case "RsassaPkcs1Verify":
+				wc.line, wc.want = fmt.Sprintf("rsa verify-pkcs1 %s %s %s %s", hash, str(g, "publicKeyDer"), f("msg"), f("sig")), "ok true"
+			case "RsassaPssVerify", "RsassaPssWithParametersVerify":
+				wc.line = fmt.Sprintf("rsa verify-pss %s %s %s %s %s %s", hash, mgf, str(g, "sLen"), str(g, "publicKeyDer"), f("msg"), f("sig"))
+				wc.want = "ok true"
+			case "RsaesOaepDecrypt":
+				wc.line = fmt.Sprintf("rsa decrypt-oaep %s %s %s %s %s", hash, mgf, str(g, "privateKeyPkcs8"), f("label"), f("ct"))
+				wc.want = "ok " + hexField(str(c, "msg"))
+			case "RsaesPkcs1Decrypt":
+				return nil, "PKCS #1 v1.5 encryption is left out of std/rsa on purpose", nil
+			case "EcdsaVerify":
+				wc.line, wc.want = fmt.Sprintf("ecdsa verify %s %s %s %s", hash, str(g, "publicKeyDer"), f("msg"), f("sig")), "ok true"
+			case "EcdsaP1363Verify":
+				wc.line, wc.want = fmt.Sprintf("ecdsa verify-raw %s %s %s %s", hash, str(g, "publicKeyDer"), f("msg"), f("sig")), "ok true"
+			case "EcdhTest":
+				curve := wyCurve(str(g, "curve"))
+				wc.line = fmt.Sprintf("ecdh shared-spki %s %s %s", curve, wyScalar(str(c, "private"), curve), f("public"))
+				wc.want = "ok " + str(c, "shared")
+			case "EcdhEcpointTest":
+				curve := wyCurve(str(g, "curve"))
+				wc.line = fmt.Sprintf("ecdh shared %s %s %s", curve, wyScalar(str(c, "private"), curve), f("public"))
+				wc.want = "ok " + str(c, "shared")
+			case "EcdhPemTest":
+				wc.line = "ecdh shared-pem " + textField(str(c, "private")) + " " + textField(str(c, "public"))
+				wc.want = "ok " + str(c, "shared")
+			case "EcdhWebcryptoTest", "XdhJwkComp":
+				return nil, "the keys are JWKs, which the library does not read", nil
+			default:
+				return nil, "", fmt.Errorf("a group of type %q", kind)
+			}
+			cases = append(cases, wc)
+		}
+	}
+	if len(cases) != w.NumberOfTests {
+		return nil, "", fmt.Errorf("%d cases read of %d", len(cases), w.NumberOfTests)
+	}
+	return cases, "", nil
+}
+
+// wyException is a class of cases whose outcome is not the one the file
+// states, and why that is right, or at least known.
+type wyException struct {
+	// file is a prefix of the file's name, flag a flag of the case.
+	file, flag string
+	// accepted is what happens to the cases of the class.
+	accepted bool
+	why      string
+}
+
+// wyExceptions lists every class of Wycheproof cases whose outcome
+// differs from the file's "valid" or "invalid", and every class of
+// "acceptable" ones with the side taken. A case outside these classes
+// that is not as its file says fails the test.
+var wyExceptions = []wyException{
+	{"x25519_", "Twist", true, "RFC 7748 computes with any 32 bytes, and a point on the twist is safe by the design of the curve"},
+	{"x25519_", "NonCanonicalPublic", true, "RFC 7748 §5 takes a u of p or more and reduces it"},
+	{"x25519_", "ZeroSharedSecret", false, "a peer's key of low order gives a secret of zeros, which RFC 7748 §6.1 has a protocol refuse"},
+	{"ed25519_", "MixedOrderPublicKey", true, "the equation without the cofactor holds for these, and the key is not of small order"},
+	{"ed25519_", "SmallOrderPublicKey", false, "a public key of small order is refused: some signature verifies under it for every message"},
+	{"rsa_signature_", "MissingNull", false, "a DigestInfo without the NULL parameters of its hash is not what PKCS #1 writes; libcrypto refuses it"},
+	{"rsa_oaep_misc", "SmallIntegerCiphertext", true, "a ciphertext whose number is small still decrypts: libcrypto takes it at the length of the modulus"},
+	{"ecdh_", "InvalidAsn", false, "a SubjectPublicKeyInfo that is not DER is refused, by the library or by the comparison with its own encoding"},
+	{"ecdh_", "InvalidPem", false, "the same keys in PEM"},
+	{"ecdh_", "UnnamedCurve", false, "a key that spells out its curve's parameters instead of naming the curve is refused"},
+	{"ecdh_", "CompressedPublic", true, "a compressed point is a point: the library expands it"},
+	{"ecdh_", "CompressedPoint", true, "a compressed point is a point: the library expands it"},
+}
+
+// TestWycheproofPublicKey runs Project Wycheproof's files for the
+// public-key packages through testdata/pubkey.aj: x25519 and ed25519,
+// which are written in the language, and RSA signatures (PKCS #1 v1.5
+// and PSS), RSA-OAEP, ECDSA in both signature encodings and ECDH on
+// the three NIST curves, which go through libcrypto and whose cases
+// test the glue: the strictness of the encodings, the parameters
+// handed over, the mapping of failures to values. Every valid case
+// must give the answer of the file and every invalid one be refused;
+// the cases the files call acceptable, and the few classes where the
+// library is known to differ, are listed in wyExceptions with the
+// reason. The files are found as TestWycheproof finds them.
+func TestWycheproofPublicKey(t *testing.T) {
+	t.Parallel()
+	dir := os.Getenv("ALJUNA_WYCHEPROOF")
+	if dir == "" {
+		dir = "testdata/wycheproof"
+	}
+	var files []string
+	for _, pattern := range []string{"x25519_*", "ed25519_*", "rsa_*", "ecdsa_secp256r1_*", "ecdsa_secp384r1_*", "ecdsa_secp521r1_*",
+		"ecdh_secp256r1_*", "ecdh_secp384r1_*", "ecdh_secp521r1_*"} {
+		m, _ := filepath.Glob(filepath.Join(dir, pattern+"test.json"))
+		files = append(files, m...)
+	}
+	if len(files) == 0 {
+		t.Skipf("no Wycheproof test vectors in %s: set ALJUNA_WYCHEPROOF to testvectors_v1 of github.com/C2SP/wycheproof", dir)
+	}
+	bin := buildPubkey(t)
+	sort.Strings(files)
+	total := map[string]int{}
+	classes := map[string]int{}
+	for _, path := range files {
+		name := filepath.Base(path)
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases, skip, err := wyCases(raw)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if skip != "" {
+			t.Logf("%s: not run: %s", name, skip)
+			total["files not run"]++
+			continue
+		}
+		lines := make([]string, len(cases))
+		for i, c := range cases {
+			lines[i] = c.line
+		}
+		got, err := answers(lines, bin)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		total["files"]++
+		counts := map[string]int{}
+		for i, c := range cases {
+			g := strings.TrimSpace(got[i])
+			accepted := g == c.want
+			refused := g == "ok false" || strings.HasPrefix(g, "err ")
+			if !accepted && !refused {
+				t.Errorf("%s case %s (%s): answered %s, which is neither %s nor a refusal", name, c.id, strings.Join(c.flags, ","), brief(g), brief(c.want))
+				continue
+			}
+			counts[c.result]++
+			total[c.result]++
+			if (c.result == "valid" && accepted) || (c.result == "invalid" && refused) {
+				total[c.result+" as the file says"]++
+				continue
+			}
+			// Acceptable, or not as the file says: it must be of a
+			// listed class.
+			known := false
+			for _, e := range wyExceptions {
+				if !strings.HasPrefix(name, e.file) || e.accepted != accepted {
+					continue
+				}
+				for _, flag := range c.flags {
+					if flag == e.flag {
+						known = true
+					}
+				}
+				if known {
+					classes[fmt.Sprintf("%s %s, %s: %s", e.file, e.flag, c.result, map[bool]string{true: "accepted", false: "refused"}[accepted])]++
+					break
+				}
+			}
+			if !known {
+				t.Errorf("%s case %s (%s) is %s and was %s: %s", name, c.id, strings.Join(c.flags, ","), c.result,
+					map[bool]string{true: "accepted", false: "refused"}[accepted], brief(g))
+			}
+		}
+		t.Logf("%s: %d cases: %d valid, %d invalid, %d acceptable", name, len(cases), counts["valid"], counts["invalid"], counts["acceptable"])
+	}
+	t.Logf("%d files run, %d not run; %d cases: %d valid, of which %d accepted; %d invalid, of which %d refused; %d acceptable",
+		total["files"], total["files not run"], total["valid"]+total["invalid"]+total["acceptable"],
+		total["valid"], total["valid as the file says"], total["invalid"], total["invalid as the file says"], total["acceptable"])
+	var names []string
+	for c := range classes {
+		names = append(names, c)
+	}
+	sort.Strings(names)
+	for _, c := range names {
+		t.Logf("%4d  %s", classes[c], c)
+	}
+}

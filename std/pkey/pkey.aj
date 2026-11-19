@@ -473,15 +473,19 @@ pub fn (k: Key) public_key() -> Result[Key, Error] {
 }
 
 /// The public key of a SubjectPublicKeyInfo in DER. The bytes must be
-/// exactly one such structure.
+/// exactly one such structure, and its one encoding: the library reads
+/// some of what DER forbids, a length in a longer form or of
+/// indefinite extent, and a key that does not come back as the bytes
+/// it was read from is refused.
 pub fn public_from_der(der: string) -> Result[Key, Error] {
     if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Error.Encoding(what: "a SubjectPublicKeyInfo", detail: "")) }
     unsafe {
         var p = ffi.string_data(der)
-        let raw = d2i_PUBKEY(nil, &p, ffi.c_long(der.len()))
-        if raw == nil { return Err(encoding("a SubjectPublicKeyInfo")) }
+        let key = Key{ raw: d2i_PUBKEY(nil, &p, ffi.c_long(der.len())), private: false }
+        if key.raw == nil { return Err(encoding("a SubjectPublicKeyInfo")) }
         ERR_clear_error()
-        return Ok(Key{ raw: raw, private: false })
+        if key.public_der()? != der { return Err(Error.Encoding(what: "a SubjectPublicKeyInfo", detail: "it is not in DER")) }
+        return Ok(key)
     }
 }
 
