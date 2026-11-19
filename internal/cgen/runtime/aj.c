@@ -2127,7 +2127,23 @@ int aj_rt_open(aj_string path, int *fd_out) {
 	return 0;
 }
 
-int aj_rt_read_all(int fd, aj_string *out) {
+/* read(2) that parks the task while a non-blocking descriptor has
+ * nothing: the count, or -1 with *err set (ECANCELED when stop fired). */
+static ssize_t aj_read_parked(int fd, char *p, aj_size n, aj_chan *stop, int *err) {
+	for (;;) {
+		ssize_t r = read(fd, p, n);
+		if (r >= 0) return r;
+		if (errno == EINTR) continue;
+		if (errno != EAGAIN && errno != EWOULDBLOCK) {
+			*err = errno;
+			return -1;
+		}
+		if ((*err = aj_wait_fd_or(fd, AJ_WAIT_READ, stop)) != 0) return -1;
+	}
+}
+
+int aj_rt_read_all(int fd, aj_string *out, aj_chan *stop) {
+	int e = 0;
 	struct stat st;
 	aj_size cap = 0;
 	if (fstat(fd, &st) == 0 && st.st_size > 0) cap = (aj_size)st.st_size;
@@ -2140,9 +2156,8 @@ int aj_rt_read_all(int fd, aj_string *out) {
 			/* The buffer is full: probe for end of file before growing, so a
 			 * file read in one go never costs a second buffer. */
 			char probe;
-			ssize_t n = read(fd, &probe, 1);
+			ssize_t n = aj_read_parked(fd, &probe, 1, stop, &e);
 			if (n < 0) {
-				int e = errno;
 				free(b);
 				return e;
 			}
@@ -2152,9 +2167,8 @@ int aj_rt_read_all(int fd, aj_string *out) {
 			if (b == NULL) aj_panic_cstr("out of memory");
 			b->data[len++] = probe;
 		}
-		ssize_t n = read(fd, b->data + len, cap - len);
+		ssize_t n = aj_read_parked(fd, b->data + len, cap - len, stop, &e);
 		if (n < 0) {
-			int e = errno;
 			free(b);
 			return e;
 		}
@@ -2498,20 +2512,30 @@ int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop) {
 	}
 }
 
+/* Writes all of data. A descriptor that would block (a full pipe, a
+ * socket whose peer is slow) parks the task until it can take more or
+ * stop fires; one that never says EAGAIN, a regular file or a blocking
+ * terminal, is simply written. */
 int aj_rt_write(int fd, aj_string data, aj_chan *stop) {
 	const char *p = aj_str_data(data);
 	aj_size left = data.len;
+	bool hung = false;
 	while (left > 0) {
 		ssize_t n = write(fd, p, left);
 		if (n >= 0) {
 			p += n;
 			left -= (aj_size)n;
+			hung = false;
 			continue;
 		}
 		if (errno == EINTR) continue;
 		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
+		if (hung) return EIO;
 		int e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop);
-		if (e) return e;
+		/* The poller only says that the descriptor failed (a pipe whose
+		 * reader left, a reset connection); one more write says how. */
+		if (e == EIO) hung = true;
+		else if (e) return e;
 	}
 	return 0;
 }

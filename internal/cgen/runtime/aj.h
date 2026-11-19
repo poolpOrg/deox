@@ -754,7 +754,7 @@ int aj_rt_write_all(int fd, aj_string data);           /* 0 ok, else errno */
 int aj_rt_remove(aj_string path);                      /* 0 ok, else errno */
 bool aj_rt_getenv(aj_string name, aj_string *out);
 bool aj_rt_parse_int(aj_string s, aj_int *out);
-int aj_rt_read_all(int fd, aj_string *out);            /* 0 ok, else errno */
+int aj_rt_read_all(int fd, aj_string *out, aj_chan *stop); /* 0 ok, else errno */
 void aj_rt_close(int fd);
 
 /* ASCII whitespace, as a table: one load per byte in the field scanner,

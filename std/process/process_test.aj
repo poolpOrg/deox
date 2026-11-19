@@ -111,3 +111,86 @@ fn cancel_soon(ctx: own context.Context) {
     assert(fine.status == 0 && fine.stdout == "hi\n", "a background context never interferes")
     return Ok(())
 }
+
+// Text that does not repeat with the period of a pipe's buffer, so a
+// lost or doubled piece changes it.
+fn pattern(n: size) -> string {
+    var sb = strbuf()
+    var i = 0
+    while sb.len() < n {
+        sb.push(f"line {i} of the pattern\n")
+        i += 1
+    }
+    return sb.into_string()
+}
+
+@test fn a_large_write_waits_for_a_slow_child() -> Result[(), Error] {
+    // Three MiB into a pipe that holds 64 KiB, to a child that starts
+    // reading late: the write parks until the child takes it all.
+    var args = List[string]()
+    args.push("-c")
+    args.push("sleep 0.2; cat")
+    var child = start("sh", args)?
+    let outs = chan string(1)
+    spawn drain(child.stdout(), outs.copy())
+    let data = pattern(3 * 1048576)
+    let input = child.stdin()
+    input.write(data)?
+    input.close()
+    let back = <-outs or ""
+    assert(back.len() == data.len() && back == data, f"the child saw {back.len()} of {data.len()} bytes")
+    assert(child.wait()? == 0, "the child ended cleanly")
+    return Ok(())
+}
+
+fn close_soon(stop: own chan ()) {
+    time.sleep(50 * time.millisecond)
+    close(stop)
+}
+
+@test fn a_blocked_write_is_cancelled_by_its_stop_channel() -> Result[(), Error] {
+    var args = List[string]()
+    args.push("30")
+    var child = start("sleep", args)?
+    var input = child.stdin()
+    let stop = chan ()()
+    input.set_stop(stop.copy())
+    spawn close_soon(stop)
+    let before = time.now()
+    // sleep never reads, so the write stops once the pipe is full.
+    match input.write(pattern(1048576)) {
+        Ok(_)                   => panic("a write nobody read succeeded")
+        Err(io.Error.Cancelled) => { }
+        Err(e)                  => panic(f"the write failed with {e.message()}")
+    }
+    assert(time.since(before) < 5 * time.second, "the stop channel ended the wait")
+    child.kill()?
+    discard child.wait()?
+    return Ok(())
+}
+
+@test fn a_write_to_a_child_that_left_is_a_broken_pipe() -> Result[(), Error] {
+    var args = List[string]()
+    args.push("-c")
+    args.push("exec <&-; sleep 0.1")
+    var child = start("sh", args)?
+    let input = child.stdin()
+    match input.write(pattern(1048576)) {
+        Ok(_)            => panic("a write nobody read succeeded")
+        Err(Other(code)) => assert(io.describe(code) == "Broken pipe", io.describe(code))
+        Err(e)           => panic(f"the write failed with {e.message()}")
+    }
+    discard child.wait()?
+    return Ok(())
+}
+
+@test fn read_all_waits_for_a_slow_child() -> Result[(), Error] {
+    var args = List[string]()
+    args.push("-c")
+    args.push("echo early; sleep 0.2; echo late")
+    var child = start("sh", args)?
+    let out = child.stdout()
+    assert(out.read_all()? == "early\nlate\n", "read_all reads to the end of a pipe")
+    assert(child.wait()? == 0, "the child ended cleanly")
+    return Ok(())
+}

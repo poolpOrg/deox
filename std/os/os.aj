@@ -19,6 +19,7 @@ pub struct File { }
 /// Opens an existing file for reading only; a write to it fails.
 @builtin pub fn open(path: string) -> Result[File, io.Error]
 /// Everything from the file's position to its end, which may be "".
+/// On a pipe or a socket the task parks until the other side closes.
 @builtin pub fn (f: File) read_all() -> Result[string, io.Error]
 /// Up to max bytes from the file's position; an empty string means end
 /// of file. A max of 0 is taken as 1.
@@ -30,10 +31,14 @@ pub struct File { }
 @builtin pub fn create(path: string) -> Result[File, io.Error]
 /// Writes all of data at the file's position, straight to the system:
 /// File keeps no buffer, so many small writes are many system calls
-/// (io.buffered_writer gathers them).
+/// (io.buffered_writer gathers them). When the File is a pipe or a
+/// socket that is full, such as a child's standard input, the task
+/// parks until the reader takes more. An error, Cancelled included,
+/// leaves an unknown part of data written.
 @builtin pub fn (f: File) write(data: string) -> Result[(), io.Error]
-/// From now on a read or write that would wait fails with
-/// io.Error.Cancelled once stop receives or closes.
+/// From now on a read, read_all or write that would wait, as on a
+/// pipe or a socket, fails with io.Error.Cancelled once stop receives
+/// or closes. A regular file never waits.
 @builtin pub fn (f: inout File) set_stop(stop: chan ())
 /// Opens a file for appending, creating it if needed.
 @builtin pub fn append(path: string) -> Result[File, io.Error]

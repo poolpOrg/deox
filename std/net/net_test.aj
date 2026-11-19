@@ -69,3 +69,58 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     assert(c2.read(16)? == "still fine", "a read that need not wait goes through")
     return Ok(())
 }
+
+fn read_slowly(c: own Conn, out: own chan size) {
+    time.sleep(100 * time.millisecond)
+    var src = c
+    var n: size = 0
+    var sum: size = 0
+    loop {
+        let chunk = src.read(65536) or break
+        if chunk.len() == 0 { break }
+        for i in 0..chunk.len() { sum = (sum * 31 + size(chunk[i])) % 1000003 }
+        n += chunk.len()
+    }
+    out <- n
+    out <- sum
+}
+
+@test fn a_large_write_waits_for_a_slow_peer() -> Result[(), Error] {
+    let l = listen("127.0.0.1:0")?
+    let c = dial(l.addr())?
+    let got = chan size(2)
+    spawn read_slowly(l.accept()?, got.copy())
+    // Far more than the socket buffers hold.
+    var sb = strbuf()
+    var i = 0
+    while sb.len() < 4 * 1048576 {
+        sb.push(f"line {i}\n")
+        i += 1
+    }
+    let data = sb.into_string()
+    var sum: size = 0
+    for j in 0..data.len() { sum = (sum * 31 + size(data[j])) % 1000003 }
+    c.write(data)?
+    c.close()
+    assert((<-got or 0) == data.len(), "every byte arrived")
+    assert((<-got or 0) == sum, "and in order")
+    return Ok(())
+}
+
+@test fn a_blocked_write_is_cancelled() -> Result[(), Error] {
+    let l = listen("127.0.0.1:0")?
+    var c = dial(l.addr())?
+    let peer = l.accept()?
+    let stop = chan ()(1)
+    c.set_stop(stop.copy())
+    spawn close_soon(stop.copy())
+    // The peer never reads, so the write stops when the buffers are full.
+    var big = strbuf()
+    while big.len() < 16 * 1048576 { big.push("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") }
+    match c.write(big.into_string()) {
+        Ok(_)  => panic("wrote 16 MiB that nobody read")
+        Err(e) => assert(e.message() == "cancelled", e.message())
+    }
+    peer.close()
+    return Ok(())
+}
