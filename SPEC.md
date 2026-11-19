@@ -1863,8 +1863,6 @@ signatures and C-layout types at the boundary.
 - **First backend: C.** Emitting C gives every platform, a debugger, and a
   readable intermediate on day one. Codegen quality is not a concern while the
   language is still moving.
-- **Later backend:** QBE or LLVM, once the frontend is stable enough that
-  codegen quality is the bottleneck.
 - **LLVM backend status** (`internal/cgen/llvm.go`, `llvm2.go`,
   `llvm3.go`, `aljuna build -backend=llvm`). Stages one to three are
   in: user functions are emitted as LLVM IR and everything else stays

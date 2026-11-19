@@ -14,7 +14,8 @@
 //	aljuna cover -func=FILE          print the coverage of each function in a profile, and the total
 //	aljuna cover -html=FILE -o OUT   write a page of the sources with what ran and what did not
 //	aljuna fmt PATH...   rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead
-//	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock
+//	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock and aljuna.sum
+//	aljuna mod tidy DIR  drop the requirements nothing imports, then fetch; mod verify DIR checks aljuna.sum
 //	aljuna doc PATH      print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	aljuna prof FILE     print a profile the program wrote (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE): -tree, -collapsed, -html OUT
 //	aljuna lsp           serve the Language Server Protocol on standard input and output

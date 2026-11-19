@@ -469,7 +469,7 @@ unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, compare) }
 
 ## 13. A complete program
 
-A concurrent word counter over files.
+A concurrent word counter over files (`examples/wordcount.aj`).
 
 ```
 import "os"
@@ -481,23 +481,34 @@ enum CountError {
     Empty(path: string)
 }
 
+fn (e: CountError) format() -> string {
+    return match e {
+        Io(inner)   => inner.message()
+        Empty(path) => f"{path}: empty"
+    }
+}
+
 fn count_words(path: string) -> Result[size, CountError] {
     let f = os.open(path)?
     defer f.close()
     let text = f.read_all()?
-    if text.len() == 0 { return Err(CountError.Empty(path)) }
+    if text.len() == 0 { return Err(CountError.Empty(path.copy())) }
     var n: size = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
 
 fn main() -> Result[(), Error] {
-    let paths = os.args()[1..]
+    let args = os.args()
+    let paths = args[1..]
     let results = chan (string, Result[size, CountError])(paths.len())
 
     for p in paths {
+        let path = p.copy()
+        let out = results.copy()
         spawn fn() {
-            results <- (p, count_words(p))
+            let n = count_words(path)
+            out <- (path, n)
         }
     }
 
@@ -842,5 +853,5 @@ struct Machine {
 ## 21. Open syntax questions
 
 None open. Everything here has survived a parser, a type checker, a
-backend and twenty-three programs; the next thing one of them disagrees with
+backend and twenty-nine programs; the next thing one of them disagrees with
 gets rewritten.

@@ -129,7 +129,7 @@ on, and clang 15 or later for `-backend=llvm`.
 
 ## Status
 
-The word counter and the three checker test programs (`internal/checker/
+The examples and the checker's test programs (`internal/checker/
 testdata/ok`) compile to native binaries and run; the word counter beats
 Rust on the benchmark (`bench/RESULTS.md`). The backend covers structs,
 enums, generics, interfaces as values, closures as values, channels,

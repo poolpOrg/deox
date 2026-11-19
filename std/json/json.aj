@@ -25,13 +25,10 @@
 //   parsed String is therefore always valid UTF-8; it may hold U+0000.
 // - Of a key that an object repeats, the last value stands.
 //
-// Time is linear in the text, with one exception that is not the
-// parser's to fix: the members of an object go into a Map, which
-// hashes a string the same way in every program, so keys chosen to
-// collide make an object of n members cost n*n steps; 20 000 such
-// keys, 300 KB of text, take seconds. The size of the text is the
-// caller's to bound before parsing, and for text from a stranger that
-// bound is what keeps this in hand.
+// Time is linear in the text. The members of an object go into a Map,
+// whose hash is keyed per run, so keys cannot be chosen beforehand to
+// collide. The size of the text is still the caller's to bound before
+// parsing.
 //
 // encode writes valid JSON for any Value: NaN and the infinities
 // become null, and bytes of a String that are not UTF-8 become U+FFFD.
