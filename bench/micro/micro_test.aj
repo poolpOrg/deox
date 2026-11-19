@@ -1,6 +1,7 @@
 // Micro-benchmarks of the library's hot paths, run with
 // `aljuna test -bench bench/micro` or `python3 bench/suite.py --only micro`.
 // Each @bench function runs its body n times; the runner reports ns/op.
+import "blake3"
 import "hex"
 import "json"
 import "regex"
@@ -16,6 +17,16 @@ fn words(n: int) -> List[string] {
 @bench fn sha256_1k(n: int) {
     let data = strings.repeat("x", 1024)
     for _ in 0..n { discard sha256.sum(data) }
+}
+
+@bench fn blake3_1k(n: int) {
+    let data = strings.repeat("x", 1024)
+    for _ in 0..n { discard blake3.sum(data) }
+}
+
+@bench fn blake3_64k(n: int) {
+    let data = strings.repeat("x", 65536)
+    for _ in 0..n { discard blake3.sum(data) }
 }
 
 @bench fn hex_encode_1k(n: int) {

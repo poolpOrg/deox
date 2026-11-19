@@ -29,8 +29,8 @@ cleanup, no tracing garbage collector.
   truncating conversions; `chip8 selftest` runs a program assembled in
   the source and prints the display and the registers), and `diff.aj`
   (line differences as hunks with context, from a longest-common-
-  subsequence table), `sum.aj` (SHA-256 of a tree of files, hashed by a
-  pool of tasks and checked against a list), `md.aj` (a subset of
+  subsequence table), `sum.aj` (SHA-256, or BLAKE3 with `-a blake3`, of a tree of files,
+  hashed by a pool of tasks and checked against a list), `md.aj` (a subset of
   Markdown to HTML, scanned by byte) and `maze.aj` (a maze carved from a
   seed and solved with A* over a heap, checked by a breadth-first
   search); each has a `selftest`. Twelve more of the same kind:
@@ -63,7 +63,7 @@ cleanup, no tracing garbage collector.
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
   `strings`, `unicode`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
   `context`, `sync`, `random`, `log`, `hash`, `sha256`, `sha1`, `hmac`,
-  `hex`, `base64`, `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
+  `blake3` (written in the language, no C), `hex`, `base64`, `binary`, `json`, `flate`, `gzip`, `zlib`, `runtime`,
   `ffi`, `tls`, `https`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its

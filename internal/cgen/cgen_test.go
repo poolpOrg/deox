@@ -198,6 +198,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\na9993e364706816aba3e25717850c26c9cd0d89d\ntrue 32\n5bdcc146bf60754e true false\nWARN job: careful\nERROR job: failed after 3 tries\n1000 true\n",
 		},
 		{
+			// The digests are the Rust library's, not this one's.
+			file:    "blake3.aj",
+			wantOut: "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\n6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85\n157f8b4b104070014ab0b3b7aff364f794e010e92b1c976318e892f380b53406\na BLAKE3 key is 32 bytes, not 9\n4c5ac7cc954534135f1b9de80e710ef9d25ab2419d2a4d058166ea6c889d99ca\n5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b687952256303096de31d71d741034\nbc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085 true\ntrue 1099511627776 b451bdc051242a4feea131458ace7c872b50d63cbd1058143a536562615ac9defa0248f365106e94\n",
+		},
+		{
 			file:    "exits.aj",
 			wantOut: "none\nlonger\n2 102 99\n42\n-1\n",
 		},
@@ -275,7 +280,7 @@ func TestPrograms(t *testing.T) {
 			file:    "sum.aj",
 			dir:     "../../examples",
 			args:    []string{"selftest"},
-			wantOut: "43 files\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  abc\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty\n2f869ec6ab78d5d9f9d3a9d4a251b98e9f87daebb730d3124691e118ae812a62  sub/big\none worker agrees: true\nclean: true\nsub/deep/f07: DIFFERS\nsub/deep/f31: MISSING\nafter a change and a removal: false\n",
+			wantOut: "43 files\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  abc\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty\n2f869ec6ab78d5d9f9d3a9d4a251b98e9f87daebb730d3124691e118ae812a62  sub/big\none worker agrees: true\nclean: true\nblake3 6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85  abc\nblake3 af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262  empty\nblake3 62e3881f3b93c485f1c7de0e8369c8816e90bdc590619884876555ac00185b37  sub/big\nsub/deep/f07: DIFFERS\nsub/deep/f31: MISSING\nafter a change and a removal: false\n",
 		},
 		{
 			file:    "rewrap.aj",
@@ -864,6 +869,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/tools.aj", must: true},
 		{file: "../checker/testdata/ok/exits.aj", must: true},
 		{file: "../checker/testdata/ok/hashes.aj", must: true},
+		{file: "../checker/testdata/ok/blake3.aj", must: true},
 		{file: "../checker/testdata/ok/handles.aj", must: true},
 		{file: "../checker/testdata/ok/fnvalues.aj", must: true},
 		{file: "../checker/testdata/ok/contexts.aj", must: true},

@@ -1228,7 +1228,10 @@ goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup);
 bytes, uuid, shuffle and pick); `hash` (FNV-1a, the hash of any Map
 key, CRC-32 and Adler-32); `sha256` and `sha1` (a one-shot sum, a streaming Hasher that
 is an io.Writer, hex digests); `hmac` (over both, with a comparison in
-constant time); `log` (levels, a prefix, a time stamp, to stderr or a
+constant time); `blake3` (the same shape as `sha256`, with a keyed mode
+that is a MAC, key derivation from a context and key material, and an
+output of any length read as a stream; the portable scalar algorithm
+in aljunalang, one thread and no SIMD); `log` (levels, a prefix, a time stamp, to stderr or a
 Logger over any Writer); `hex`, `base64`, `binary`;
 `json` (a Value tree, an encoder, and a parser for untrusted text: it
 does not recurse, refuses nesting past max_depth, numbers no f64
