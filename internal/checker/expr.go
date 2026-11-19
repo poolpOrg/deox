@@ -2552,6 +2552,13 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 	case a.mode == novalue && b.mode == novalue:
 		return &operand{mode: novalue, typ: types.Unit, pos: pos, isUnit: true}
 	}
+	// One branch yields a value and the other nothing, so the whole
+	// yields nothing and the value is dropped: a Result may not be.
+	for _, op := range []*operand{a, b} {
+		if op.mode == value && isResultType(op.typ, c.resultType) {
+			c.errorf(op.pos, "this Result is unused: the other branches yield nothing; propagate it with ?, match on it, use or, or write discard in front of it")
+		}
+	}
 	return &operand{mode: novalue, typ: types.Unit, pos: pos, isUnit: true}
 }
 

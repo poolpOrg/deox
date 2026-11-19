@@ -1104,6 +1104,46 @@ func isTypeLike(x ast.Expr) bool {
 	return false
 }
 
+// valueBlock prepares a block in value position, which yields its final
+// expression (SYNTAX §18). An `if` that starts a statement parses as a
+// statement, so one that ends such a block and has an else on every
+// path is turned into the expression it is there, like a final `match`.
+func valueBlock(b *ast.Block) *ast.Block {
+	if n := len(b.Stmts); n > 0 {
+		if s, ok := b.Stmts[n-1].(*ast.IfStmt); ok && endsInElse(s) {
+			b.Stmts[n-1] = &ast.ExprStmt{X: valueIf(s)}
+		}
+	}
+	return b
+}
+
+// valueIf is an if in value position: its branches are value blocks.
+func valueIf(s *ast.IfStmt) *ast.IfExpr {
+	for cur := s; cur != nil; {
+		valueBlock(cur.Then)
+		next, _ := cur.Else.(*ast.IfStmt)
+		if b, ok := cur.Else.(*ast.Block); ok {
+			valueBlock(b)
+		}
+		cur = next
+	}
+	return &ast.IfExpr{If: s}
+}
+
+// endsInElse reports whether an if chain has a final else block.
+func endsInElse(s *ast.IfStmt) bool {
+	for {
+		switch el := s.Else.(type) {
+		case *ast.Block:
+			return true
+		case *ast.IfStmt:
+			s = el
+		default:
+			return false
+		}
+	}
+}
+
 func (p *Parser) parseStructLit(typ ast.Expr) ast.Expr {
 	lit := &ast.StructLit{At: p.expect(token.LBRACE), Type: typ}
 	p.skipNewlines()
@@ -1189,11 +1229,11 @@ func (p *Parser) parsePrimary() ast.Expr {
 	case token.FN:
 		return p.parseFuncLit()
 	case token.IF:
-		return &ast.IfExpr{If: p.parseIf()}
+		return valueIf(p.parseIf())
 	case token.MATCH:
 		return p.parseMatch()
 	case token.LBRACE:
-		return &ast.BlockExpr{Block: p.parseBlock()}
+		return &ast.BlockExpr{Block: valueBlock(p.parseBlock())}
 	case token.RETURN, token.BREAK, token.CONTINUE:
 		// Control flow as an expression of type never, as in a match arm.
 		return p.parseOrFallback()
@@ -1285,7 +1325,7 @@ func (p *Parser) parseMatch() ast.Expr {
 		arm.Pattern = p.parsePattern()
 		p.expect(token.FATARROW)
 		if p.is(token.LBRACE) {
-			arm.Body = &ast.BlockExpr{Block: p.parseBlock()}
+			arm.Body = &ast.BlockExpr{Block: valueBlock(p.parseBlock())}
 		} else {
 			arm.Body = p.parseExprAllowLit()
 		}

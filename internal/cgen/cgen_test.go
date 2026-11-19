@@ -126,6 +126,10 @@ func TestPrograms(t *testing.T) {
 		args      []string
 	}{
 		{
+			file:    "armvalue.aj",
+			wantOut: "n2 small none\n12 4 3 0 -1\n12 0 -1\na!! b! -\n1 2\n",
+		},
+		{
 			file:    "cancels.aj",
 			wantOut: "accept: cancelled true\nread: cancelled\nread: got late\ndone /quick\nslow: http: cancelled true\ndone /again\nserver gone\n",
 		},
@@ -788,6 +792,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/intops.aj", must: true},
 		{file: "../checker/testdata/ok/minlit.aj", must: true},
 		{file: "../checker/testdata/ok/exhaustive.aj", must: true},
+		{file: "../checker/testdata/ok/armvalue.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
