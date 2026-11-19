@@ -1056,7 +1056,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	n := l.g.thunkN
 	envName := fmt.Sprintf("ajc_env%d", n)
 	cThunk := fmt.Sprintf("ajc_c%d", n)
-	irBody := fmt.Sprintf("ajc_ll%d", n)
+	irBody := fmt.Sprintf("ajc_fnll%d", n)
 	l.lastClosureBody = irBody
 	caps, typs := l.captures(ci.Captures)
 	if !ci.Escapes {
@@ -1317,7 +1317,7 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 	n := l.g.thunkN
 	envName := fmt.Sprintf("ajc_env%d", n)
 	cThunk := fmt.Sprintf("ajc_thunk%d", n)
-	irBody := fmt.Sprintf("ajc_ll%d", n)
+	irBody := fmt.Sprintf("ajc_thunkll%d", n)
 	env := ""
 	switch call := s.Call.(type) {
 	case *ast.FuncLit:

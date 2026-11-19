@@ -5051,8 +5051,10 @@ static void aj_prof_symbolize(const uintptr_t *addrs, size_t n, aj_prof_loc *loc
 					/* Closures and spawned calls have no name of their own:
 					 * the number the compiler gave them tells them apart. */
 					const char *raw = strncmp(sym, "ll_", 3) == 0 ? sym + 3 : sym;
-					if (strncmp(raw, "ajc_fn", 6) == 0) snprintf(name, sizeof name, "<closure %.20s>", raw + 6);
-					else if (strncmp(raw, "ajc_thunk", 9) == 0) snprintf(name, sizeof name, "<spawn %.20s>", raw + 9);
+					/* The LLVM backend's bodies are ajc_fnll<n> and
+					 * ajc_thunkll<n>: the same number. */
+					if (strncmp(raw, "ajc_fn", 6) == 0) snprintf(name, sizeof name, "<closure %.20s>", raw + (strncmp(raw + 6, "ll", 2) == 0 ? 8 : 6));
+					else if (strncmp(raw, "ajc_thunk", 9) == 0) snprintf(name, sizeof name, "<spawn %.20s>", raw + (strncmp(raw + 9, "ll", 2) == 0 ? 11 : 9));
 				} else if (strncmp(sym, "ajcb_", 5) == 0) {
 					/* What C calls to reach a function of the program. */
 					size_t len = strlen(sym + 5);

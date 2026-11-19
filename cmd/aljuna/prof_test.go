@@ -25,9 +25,9 @@ type profBuild struct {
 	// whole stack; otherwise only the innermost function and the task's
 	// entry are known.
 	frames bool
-	// llvm says the functions are the LLVM backend's: named without
-	// their package, as the panic trace names them, and inlined into
-	// their callers more often than not.
+	// llvm says the functions are the LLVM backend's: named as the C
+	// backend names them, and inlined into their callers more often
+	// than not.
 	llvm bool
 }
 
@@ -94,11 +94,9 @@ func buildProf(t *testing.T) []profBuild {
 	return profBuilds
 }
 
-// fn is the name a function of prof.aj has in a profile of the build.
+// fn is the name a function of prof.aj has in a profile of the build:
+// the same under both backends.
 func (b profBuild) fn(name string) string {
-	if b.llvm {
-		return name
-	}
 	return "main." + name
 }
 

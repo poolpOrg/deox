@@ -3,6 +3,7 @@ package main
 import (
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -108,6 +109,30 @@ func TestPanicTraceMusl(t *testing.T) {
 					break
 				}
 				at += i
+			}
+		}
+	}
+}
+
+// TestPanicTraceLLVM: a program built by the LLVM backend names its
+// frames as one built by the C backend does, package.function, <spawn>
+// and <closure>, though it is built as one unit whose functions are
+// all static. A profile reads the same names.
+func TestPanicTraceLLVM(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang")
+	}
+	bin, _ := buildProgram(t, t.TempDir(), "-backend=llvm")
+	frame := regexp.MustCompile(`^  at (main\.[A-Za-z_.]+|<spawn>|<closure>)$`)
+	for mode, msg := range map[string]string{"main": "panic: boom n=6\n", "task": "panic: boom n=8\n", "closure": "panic: boom n=10\n", "apply": "panic: boom n=5\n"} {
+		got := runPanic(t, bin, nil, mode)
+		if !strings.HasPrefix(got, msg+"  at main.") {
+			t.Errorf("%s: the trace does not open with the message and a function of the program:\n%s", mode, got)
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(got[len(msg):], "\n"), "\n") {
+			if !frame.MatchString(line) {
+				t.Errorf("%s: not a frame as the C backend names it: %q", mode, line)
 			}
 		}
 	}

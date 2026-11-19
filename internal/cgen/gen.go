@@ -217,7 +217,15 @@ func pkgTag(p *types.Package) string {
 // nothing, so that exactly one unit defines it. Generic functions,
 // builtins and closures are instantiated where they are used.
 func (g *Gen) isExternal(fn *types.Func) bool {
-	if g.pkg == nil || fn.Pkg == nil || fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
+	return g.pkg != nil && plainFunc(fn)
+}
+
+// plainFunc reports whether fn is a function or method written with a
+// body and generic in nothing: the ones that have one definition and a
+// name that says their package (externalName), however the program is
+// cut into units.
+func plainFunc(fn *types.Func) bool {
+	if fn.Pkg == nil || fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		return false
 	}
 	if len(fn.Sig.TypeParams) > 0 || (fn.Recv != nil && len(fn.Recv.TypeParams) > 0) {
@@ -1665,6 +1673,12 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 			g.protos.WriteString(g.signatureC(inst) + ";\n")
 			return inst
 		}
+	} else if g.pkg == nil && plainFunc(fn) {
+		// A program built as one unit, as the LLVM backend builds every
+		// program: the function is static, and still goes by the name
+		// it has under separate compilation, so that a panic trace and
+		// a profile read package.function whichever way it was built.
+		inst.name = externalName(fn)
 	}
 	if fn.Extern != "" {
 		// A C function: declared from its aljunalang signature under a
