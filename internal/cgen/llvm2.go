@@ -348,6 +348,13 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		ptr, st := l.handleSubject(e)
 		return ptr, false, st
 	}
+	if sel, ok := unparen(e).(*ast.SelectorExpr); ok && !isTrivial(t) {
+		// A field of a temporary is a temporary: the bindings own its
+		// payloads, and what is left of it is dropped (takeApart).
+		if s := l.g.info.Selections[sel]; s != nil && s.Kind == checker.SelField && s.FromTemp {
+			own = true
+		}
+	}
 	if l.isScalar(t) {
 		v := l.expr(e, nil)
 		if own {
@@ -553,7 +560,7 @@ func (l *llGen) ifLet(s *ast.IfStmt) {
 	l.pushScope()
 	subj, owned, st := l.subject(s.Cond, s.Own)
 	c := l.patternCond(s.Let, st, subj)
-	l.flushTemps()
+	l.keepTemps()
 	then, els, done := l.label("iflet"), l.label("ifnot"), l.label("endiflet")
 	// An owned subject the pattern did not match is dropped on the
 	// else path, which then exists even without an else.
@@ -606,7 +613,7 @@ func (l *llGen) whileLet(s *ast.WhileStmt) {
 	l.pushScope()
 	subj, owned, st := l.subject(s.Cond, s.Own)
 	c := l.patternCond(s.Let, st, subj)
-	l.flushTemps()
+	l.keepTemps()
 	switch {
 	case c == "":
 		l.emit("br label %%%s", body)

@@ -127,6 +127,20 @@ func TestPrograms(t *testing.T) {
 		libcrypto bool // the program links libcrypto, and is skipped without it
 	}{
 		{
+			file:    "tempfield.aj",
+			wantOut: "xxx xxxx ? xxxxxx xxxxxx eeeeeeee ee ee bbbbbbbbb qqqqqqqqq\neee xxx llll generic 42\nxx 3 ee xx tt 200 4 205\ng 1 drop g\n",
+		},
+		{
+			file: "lettemps.aj",
+			wantOut: "fresh-noisy-value-11\ndrop fresh-noisy-value-11\ndrop fresh-noisy-value-12\nafter if\n" +
+				"fresh-noisy-value-21\ndrop fresh-noisy-value-21\ndrop fresh-noisy-value-22\nafter match\n" +
+				"fresh-noisy-value-31\ndrop fresh-noisy-value-31\ndrop fresh-noisy-value-32\nafter while\n" +
+				"fresh-noisy-value-41\ndrop fresh-noisy-value-41\ndrop fresh-noisy-value-42\n" +
+				"fresh-noisy-value-51\ndrop fresh-noisy-value-51\ndrop fresh-noisy-value-52\n" +
+				"fresh-noisy-value-51\ndrop fresh-noisy-value-51\ndrop fresh-noisy-value-52\n" +
+				"fresh-noisy-value-60\ndrop fresh-noisy-value-60\n",
+		},
+		{
 			file:    "contextual.aj",
 			wantOut: "a -> b 7 254 true 4\nempty\n",
 		},
@@ -1059,6 +1073,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/nbody/aljuna/nbody.aj", args: []string{"2000"}, must: true},
 		{file: "../../examples/wordcount.aj", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.aj", must: true},
+		{file: "../checker/testdata/ok/tempfield.aj", must: true},
+		{file: "../checker/testdata/ok/lettemps.aj", must: true},
 		{file: "../checker/testdata/ok/namednum.aj", must: true},
 		{file: "../checker/testdata/ok/sliceborrow.aj", must: true},
 		{file: "../checker/testdata/ok/unitclosure.aj", must: true},

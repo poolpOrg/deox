@@ -525,6 +525,24 @@ write `r.body.copy()`, or take the payload apart in the pattern,
 `Ok(Reply{ body, status: _ }) => body`, which drops the fields no binding
 takes.
 
+A field of a temporary is the one field that moves. No variable owns
+the result of a call, of a `?`, of an `or`, of a block, an `if` or a
+`match`, or a literal, so `make().body`, `f()?.body` and `tup().1`
+written where a value is kept take the temporary apart: the field
+leaves, and the fields that stay behind are dropped one by one at the
+end of the statement, as the struct pattern above does. The same holds
+down a path, `make().inner.body`, and for the subject of a `match`, an
+`if let` or a `while let`, whose bindings then own the payloads. Read
+and not kept, as in `make().body.len()`, the temporary is dropped
+whole. A type with a destructor is never taken apart: a field of such
+a temporary is a borrow that lasts for the statement, and keeping it
+takes a `.copy()`. An element of a temporary collection, `make()[0]`,
+is a borrow as well.
+
+The temporaries made for the subject of an `if let` or a `while let`
+live as long as the bindings may borrow from them: the whole `if`, its
+`else` included, and one round of the loop.
+
 That check cannot be static across two counted handles to the same object:
 if one handle borrows a field and another replaces that field, the borrow
 dangles. This is precisely what Rust's borrow checker exists to prevent, and

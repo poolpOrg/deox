@@ -636,6 +636,25 @@ type llVal struct {
 	v     string  // the SSA value of a scalar, or the pointer of an aggregate
 	tmp   *llTemp // an owned temporary this statement must drop unless consumed
 	place bool    // v points at storage that outlives the expression
+	part  *llPart // a field read out of an owned temporary
+}
+
+// llPart says that a value is a field inside an owned temporary: the
+// temporary, and each selection made on the way down. Consuming the
+// value takes the temporary apart (consume).
+type llPart struct {
+	tmp   *llTemp
+	off   int64 // where the value lies inside the temporary
+	steps []llStep
+}
+
+// llStep is one selection on the way down: the fields beside the one
+// selected that own something, each with its address. The address is
+// computed in the entry block, from the temporary's own, so that it is
+// at hand wherever the field is dropped: at the end of the statement,
+// in the scope that keeps it (keepTemps), in the panic handler.
+type llStep struct {
+	rest []llTemp
 }
 
 type llTemp struct {
@@ -1056,6 +1075,27 @@ func (l *llGen) flushTemps() {
 	l.fn.temps = nil
 }
 
+// keepTemps hands the statement's owned temporaries to the innermost
+// scope, which drops them when it ends or is left: the temporaries of
+// the subject of an if let or a while let live as long as the bindings
+// may borrow from them, the body and the else included, and a return
+// or a break out of the body drops them like any variable.
+func (l *llGen) keepTemps() {
+	for _, t := range l.fn.temps {
+		if !t.live || l.dropBridge(t.t) == "" {
+			continue
+		}
+		lv := &llVar{t: t.t, ptr: t.ptr, owned: true, live: t.cond, ownsSlot: !t.adopted}
+		if lv.live == "" {
+			lv.live = l.alloca("i8", 1, "kept.live")
+			l.emit("store i8 1, ptr %s", lv.live)
+		}
+		t.live, t.adopted, t.cond = false, true, ""
+		l.scopeAdd(lv)
+	}
+	l.flushTemps()
+}
+
 // dropTemps drops the owned temporaries live so far on a path leaving
 // the statement early (return, ?, break, continue). The list stays: the
 // path that goes on drops them at the end of the statement.
@@ -1098,6 +1138,10 @@ func (l *llGen) consume(v llVal, e ast.Expr) llVal {
 		v.tmp.live = false
 		return v
 	}
+	if v.part != nil {
+		l.takeApart(v.part)
+		return v
+	}
 	if id, ok := unparen(e).(*ast.Ident); ok {
 		if vr, ok := l.g.info.Uses[id].(*types.Var); ok {
 			if lv := l.fn.vars[vr]; lv != nil && lv.owned {
@@ -1110,6 +1154,25 @@ func (l *llGen) consume(v llVal, e ast.Expr) llVal {
 		l.errorf("%s: the llvm backend cannot take ownership of a borrow here yet", e.Pos())
 	}
 	return v
+}
+
+// takeApart moves a field out of an owned temporary, `make().body` or
+// `f()?.body` where the result is kept: the temporary is no longer
+// dropped whole, which would drop the field that left with it, and
+// each field that stays behind becomes a temporary of its own, dropped
+// with the statement. The checker allows this only for a type without
+// a destructor.
+func (l *llGen) takeApart(p *llPart) {
+	if !p.tmp.live {
+		return
+	}
+	p.tmp.live = false
+	for _, st := range p.steps {
+		for _, r := range st.rest {
+			// adopted: the memory is the temporary's, which recycles it.
+			l.fn.temps = append(l.fn.temps, &llTemp{ptr: r.ptr, t: r.t, live: true, cond: p.tmp.cond, adopted: true})
+		}
+	}
 }
 
 func unparen(e ast.Expr) ast.Expr {
@@ -1240,7 +1303,7 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	switch s := s.(type) {
 	case *ast.ExprStmt:
 		v := l.expr(s.X, nil)
-		if v.tmp == nil && !l.isScalar(v.t) && !isTrivial(v.t) && !l.g.info.Borrowed[s.X] && !isUnit(v.t) && !isNeverT(v.t) {
+		if v.tmp == nil && !v.place && !l.isScalar(v.t) && !isTrivial(v.t) && !l.g.info.Borrowed[s.X] && !isUnit(v.t) && !isNeverT(v.t) {
 			// An owned result nobody binds: dropped here.
 			if fn := l.dropBridge(v.t); fn != "" {
 				l.emit("call void @%s(ptr %s)", fn, v.v)
@@ -2227,6 +2290,18 @@ func (l *llGen) exprBase(e ast.Expr) string {
 	return v.v
 }
 
+// partOf is the owned temporary a value is, or lies inside: nil for a
+// value that is neither.
+func (l *llGen) partOf(v llVal) *llPart {
+	if v.part != nil {
+		return v.part
+	}
+	if v.tmp != nil {
+		return &llPart{tmp: v.tmp}
+	}
+	return nil
+}
+
 func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 	if f := l.g.info.FuncRefs[x]; f != nil {
 		return l.funcRefValue(x, f)
@@ -2241,6 +2316,32 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 		if sel.Raw || sel.Derefs > 0 {
 			p, ft := l.handleField(x, sel, false)
 			return llVal{t: ft, v: l.load(ft, p), place: true}
+		}
+		if sel.FromTemp && !isTrivial(l.typeOf(x)) {
+			// A field of a temporary: remember where it came from, so
+			// that consuming it takes the temporary apart.
+			bv := l.expr(x.X, nil)
+			if part := l.partOf(bv); part != nil {
+				name := selFieldC(x, sel.Field)
+				p, ft := l.fieldPtr(bv.t, bv.v, name)
+				ft = l.g.subst(ft)
+				var step llStep
+				off := part.off
+				for _, f := range l.layoutOf(bv.t).fields {
+					if f.name == name {
+						off += f.off
+					} else if rt := l.g.subst(f.typ); !isTrivial(rt) {
+						addr := l.tmp()
+						fmt.Fprintf(&l.fn.entry, "\t%s = getelementptr inbounds i8, ptr %s, i64 %d\n", addr, part.tmp.ptr, part.off+f.off)
+						l.fn.derived = append(l.fn.derived, llDerived{name: addr, base: part.tmp.ptr, off: part.off + f.off})
+						step.rest = append(step.rest, llTemp{ptr: addr, t: rt})
+					}
+				}
+				steps := append(part.steps[:len(part.steps):len(part.steps)], step)
+				return llVal{t: ft, v: l.load(ft, p), place: true, part: &llPart{tmp: part.tmp, off: off, steps: steps}}
+			}
+			l.errorf("%s: internal: the llvm backend has no temporary to take this field from", x.At)
+			return llVal{t: types.Typ[types.Invalid], v: "undef"}
 		}
 		base := l.exprBase(x.X)
 		p, ft := l.fieldPtr(l.typeOf(x.X), base, selFieldC(x, sel.Field))

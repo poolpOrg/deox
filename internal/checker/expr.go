@@ -211,6 +211,12 @@ func (c *Checker) consume(op *operand, what string) {
 	}
 }
 
+// hasDestructor reports whether t is a type that declares a drop method.
+func hasDestructor(t types.Type) bool {
+	n, ok := t.(*types.Named)
+	return ok && n.Method("drop") != nil
+}
+
 // partOf names what is selected inside a value of type t: an element
 // of a tuple or a collection, a field of anything else.
 func partOf(t types.Type) string {
@@ -1308,6 +1314,18 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.borrowed = x.borrowed && !types.IsTrivial(f.Type)
 				op.mutable = x.mutable
 				op.tempRef = x.tempRef || (x.v == nil && !x.borrowed && !types.IsTrivial(f.Type))
+				if x.v == nil && !x.borrowed && x.srcs == nil && !types.IsTrivial(f.Type) {
+					// A field of a temporary. Moving it out takes the
+					// temporary apart: the backends drop the fields that
+					// stay behind one by one. A type with a destructor
+					// is never taken apart, so its field is a borrow of
+					// the temporary and lasts for the statement.
+					if hasDestructor(x.typ) {
+						op.borrowed = true
+					} else {
+						c.info.Selections[e].FromTemp = true
+					}
+				}
 			}
 			return op
 		}

@@ -131,9 +131,14 @@ type Selection struct {
 	Dynamic bool // dispatched through an interface or a type parameter
 	Derefs  int  // ref auto-derefs applied
 	Raw     bool // through a raw pointer rather than a ref
-	Builtin string
-	Obj     types.Object // package member
-	Variant *VariantInfo
+	// FromTemp marks a field read out of a value that no variable owns
+	// and that is no borrow: the result of a call, of a ?, of a block.
+	// Taking the field then takes the temporary apart, and what is left
+	// of it is dropped field by field (SPEC §2.9).
+	FromTemp bool
+	Builtin  string
+	Obj      types.Object // package member
+	Variant  *VariantInfo
 }
 
 // CallKind classifies a call.

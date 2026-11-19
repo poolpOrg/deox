@@ -1217,6 +1217,11 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 	g.fn.indent++
 	g.pushScope(false, "")
 	if s.Let != nil {
+		// The subject's temporaries are made anew each round, in the
+		// round's C scope: each round drops its own, when it ends, when
+		// the pattern fails, and on a break or a continue (dropPending
+		// finds the list below the statements of the body).
+		g.pushTemps()
 		st := g.subjectType(s.Cond)
 		subj, owned := g.matchSubjectOwn(s.Cond, s.Own)
 		unmatched := ""
@@ -1230,6 +1235,7 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 			g.w("%s", unmatched)
 		}
 		g.emitScopeCleanups(g.fn.scopes[len(g.fn.scopes)-1])
+		g.dropTemps(false)
 		g.w("goto %s;", sc.brk)
 		g.fn.indent--
 		g.w("}")
@@ -1241,6 +1247,10 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 	}
 	g.genBlockStmts(s.Body.Stmts)
 	g.popScope()
+	if s.Let != nil {
+		g.flushTemps()
+		g.popTemps()
+	}
 	g.w("%s:;", sc.cont)
 	g.fn.indent--
 	g.w("}")
@@ -2692,6 +2702,9 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 	}
 	switch sel.Kind {
 	case checker.SelField:
+		if consume && sel.FromTemp && !isTrivial(g.typeOf(x)) {
+			return g.fieldOfTemp(x, sel)
+		}
 		base := g.genExpr(x.X, false)
 		if sel.Raw {
 			return fmt.Sprintf("%s->%s", base, selFieldC(x, sel.Field))
@@ -2726,6 +2739,35 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 	}
 	g.unsupported("this selector")
 	return "0"
+}
+
+// fieldOfTemp moves a field out of a temporary that nothing else owns,
+// `make().body` or `f()?.body` where the result is kept. The temporary
+// is taken apart: the field leaves, and the fields that stay behind
+// are dropped one by one at the end of the statement. Dropping the
+// temporary whole would drop the field that left with it. The checker
+// allows this only for a type without a destructor.
+func (g *Gen) fieldOfTemp(x *ast.SelectorExpr, sel *checker.Selection) string {
+	bt := g.subst(g.typeOf(x.X))
+	base := g.tmp("t")
+	g.w("%s %s = %s;", g.cType(bt), base, g.genExpr(x.X, true))
+	taken := selFieldC(x, sel.Field)
+	rest := func(name string, t types.Type) {
+		if t = g.subst(t); name != taken && !isTrivial(t) {
+			g.fn.temps = append(g.fn.temps, &cvar{name: base + "." + name, typ: t, owned: true})
+		}
+	}
+	switch u := types.Underlying(bt).(type) {
+	case *types.Struct:
+		for _, f := range u.Fields {
+			rest(fieldC(f.Name), f.Type)
+		}
+	case *types.Tuple:
+		for i, et := range u.Elems {
+			rest(fmt.Sprintf("_%d", i), et)
+		}
+	}
+	return base + "." + taken
 }
 
 func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
@@ -3446,8 +3488,13 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		return tmp + "->val", false
 	}
 	owned := false
-	switch e.(type) {
-	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.ParenExpr:
+	switch x := unparen(e).(type) {
+	case *ast.Ident, *ast.IndexExpr:
+	case *ast.SelectorExpr:
+		// A field of a temporary is a temporary: the bindings own its
+		// payloads, and what is left of it is dropped (fieldOfTemp).
+		sel := g.info.Selections[x]
+		owned = sel != nil && sel.Kind == checker.SelField && sel.FromTemp && !isTrivial(t)
 	default:
 		owned = !isTrivial(t) && !g.info.Borrowed[e]
 	}
