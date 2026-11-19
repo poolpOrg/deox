@@ -2381,6 +2381,10 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 	t := g.typeOf(x)
 	if len(x.Elems) == 0 {
+		if at, ok := types.Underlying(t).(*types.Array); ok && at.Len == 0 {
+			// Nothing to zero: a 0 would be one element too many.
+			return g.ownedTemp(t, fmt.Sprintf("(%s){ }", g.cType(t)), consume)
+		}
 		return g.ownedTemp(t, fmt.Sprintf("(%s){ 0 }", g.cType(t)), consume)
 	}
 	var parts []string

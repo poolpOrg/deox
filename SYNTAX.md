@@ -131,6 +131,7 @@ bool  rune  string  bytes  strbuf
                  // and an array or a List passed to a []T parameter is borrowed so
                  // literals: [1, 2, 3] infers, from what is wanted, another
                  // branch or the other side of ==; [4]u8{} is zeroed; [4]u8{1, 2} fills
+                 // [] is the empty array where a [0]T or a []T parameter wants one
 List[T]          // generic type arguments in square brackets
 Map[K, V]
 (int, string)    // tuple; t.0 and t.1 are its elements, places like a struct's fields

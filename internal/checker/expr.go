@@ -2547,9 +2547,18 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		switch u := types.Underlying(want).(type) {
 		case *types.Array:
 			elem = u.Elem
+			if len(e.Elems) == 0 && u.Len > 0 {
+				c.errorf(e.At, "[] is the empty array, and a %s is wanted; write %s{} for one with every element zeroed", want, want)
+				return c.invalidOp(e.At)
+			}
 		case *types.Slice:
 			// An array literal where a slice is borrowed (sliceArg).
 			elem = u.Elem
+		}
+		if len(e.Elems) == 0 && c.isList(want) {
+			// No literal becomes a List, so the empty one does not either.
+			c.errorf(e.At, "[] is the empty array, and an array literal does not become a List; write %s() for an empty list", want)
+			return c.invalidOp(e.At)
 		}
 	}
 	if length >= 0 && int64(len(e.Elems)) > length && len(e.Elems) != 0 {
@@ -2567,7 +2576,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		c.consume(op, "build an array")
 	}
 	if elem == nil {
-		c.errorf(e.At, "cannot infer the element type of an empty array literal; write [N]T{}")
+		c.errorf(e.At, "[] has no element type here: nothing says what it holds; write [0]T{}, or use it where an array or a slice of a known type is wanted")
 		return c.invalidOp(e.At)
 	}
 	if lenParam != nil {

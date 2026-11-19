@@ -1291,8 +1291,14 @@ func (p *Parser) parsePrimary() ast.Expr {
 	case token.LBRACK:
 		// `[]T{...}` and `[N]T{...}` are typed array literals: the bracket
 		// is followed by a type, which an untyped literal `[a, b]` never is.
+		// Alone, `[]` is the empty literal: nothing that begins a type can
+		// follow an expression on its line.
 		if p.peek(1).Kind == token.RBRACK {
-			return p.parseTypedArrayLit(pos)
+			if startsType(p.peek(2).Kind) {
+				return p.parseTypedArrayLit(pos)
+			}
+			p.next()
+			return &ast.ArrayLit{At: pos, End: p.expect(token.RBRACK)}
 		}
 		p.next()
 		a := &ast.ArrayLit{At: pos}

@@ -672,6 +672,12 @@ Only a literal adapts, element by element, and each number must fit; an
 array with a variable in it has that variable's type. An array length is
 an integer literal in any base, `[0x10]u8`.
 
+`[]` is the empty array literal. It has no element to take a type from,
+so its type is the one wanted of it: a `[0]T`, or the `[]T` of a
+borrowed parameter, `total([])`. With nothing wanted it is an error.
+No literal becomes a `List`, so the empty list stays `List[T]()`, or
+`List()` where the type is wanted.
+
 This is the one piece of flexibility that keeps a no-implicit-conversion
 language pleasant to write.
 

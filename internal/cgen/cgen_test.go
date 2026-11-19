@@ -134,6 +134,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 two 3.5\n17 b!\n2 3 4 5 1\n7 seven 5\n3 x 1 xz\n5 hi 2 r\n3 two 3:three none\ns 1 5\ntwo\n",
 		},
 		{
+			file:    "emptylit.aj",
+			wantOut: "0 0 0 0 3 0 2\n[] [a, b] 0 0\n0\n",
+		},
+		{
 			file:    "arraylit.aj",
 			wantOut: "2 7 3 6 3 2 2 18 2\n4 3 0 11\n5\none\n2 8 0\n",
 		},
@@ -804,6 +808,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/nbody/aljuna/nbody.aj", args: []string{"2000"}, must: true},
 		{file: "../../examples/wordcount.aj", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.aj", must: true},
+		{file: "../checker/testdata/ok/emptylit.aj", must: true},
 		{file: "../checker/testdata/ok/tuplefield.aj", must: true},
 		{file: "../checker/testdata/ok/contextual.aj", must: true},
 		{file: "../checker/testdata/ok/collections.aj", must: true},
