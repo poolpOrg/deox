@@ -240,7 +240,7 @@ enum {
 };
 static void aj_prof_init(void);
 static void aj_prof_thread_start(int kind, void *worker);
-static bool aj_prof_poll_event(void *p);
+static void aj_prof_poll_event(void);
 static void aj_prof_slab(char *base);
 static void aj_prof_flush(void);
 
@@ -2641,15 +2641,54 @@ void aj_rt_close(int fd) { close(fd); }
 /* ------------------------------------------------------------------ */
 /* Readiness poller                                                    */
 
+/* A wait is a record on the waiting task's stack. Nothing outside the
+ * task may keep a pointer to it past the wait, and the poller takes
+ * events out of the kernel before it takes aj_poll_mu: an event already
+ * taken can be looked at after the wait it was for has ended (its stop
+ * channel fired) and its frame is gone. So the kernel is never given
+ * the record. An event names its descriptor, the poller finds the wait
+ * through aj_fds under aj_poll_mu, and a wait takes itself out of
+ * aj_fds under the same lock before it returns: a record is reachable
+ * exactly while its task cannot return. An event that finds no wait is
+ * dropped; one that finds a later wait on the same descriptor wakes it
+ * early, and every caller tries its system call again. */
 typedef struct aj_pollwait {
 	aj_task *task;
-	int fd;
 	int err;
 	aj_sel *sel; /* shared with a channel waiter in aj_wait_fd_or, else NULL */
 } aj_pollwait;
 
+/* What is known of a descriptor, by its number. Under aj_poll_mu. */
+typedef struct aj_fdrec {
+	aj_pollwait *w; /* the task waiting on it, or NULL */
+} aj_fdrec;
+
 static int aj_poll_fd = -1;
 static pthread_mutex_t aj_poll_mu = PTHREAD_MUTEX_INITIALIZER;
+static aj_fdrec *aj_fds;
+static int aj_nfds;
+
+/* What an event carries instead of a pointer: the descriptor, or one
+ * of two marks no descriptor has. */
+#define AJ_POLL_STOP UINT64_MAX       /* the pipe of aj_poll_stop */
+#define AJ_POLL_DUMP (UINT64_MAX - 1) /* the task dump's pipe */
+
+/* The record of fd, made if need be; NULL for a number that is no
+ * descriptor's. Under aj_poll_mu; good until the lock is released. */
+static aj_fdrec *aj_fd_rec(int fd, bool make) {
+	if (fd < 0) return NULL;
+	if (fd >= aj_nfds) {
+		if (!make) return NULL;
+		int n = aj_nfds ? aj_nfds : 64;
+		while (n <= fd) n *= 2;
+		aj_fdrec *p = realloc(aj_fds, (size_t)n * sizeof *p);
+		if (p == NULL) aj_panic_cstr("out of memory");
+		memset(p + aj_nfds, 0, (size_t)(n - aj_nfds) * sizeof *p);
+		aj_fds = p;
+		aj_nfds = n;
+	}
+	return &aj_fds[fd];
+}
 
 /* aj_pollwait_claim takes the wait's select, if it shares one with a
  * channel waiter (aj_wait_fd_or): false when the channel fired first. */
@@ -2659,6 +2698,24 @@ static bool aj_pollwait_claim(aj_pollwait *w) {
 	if (!__atomic_compare_exchange_n(&w->sel->fired, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return false;
 	w->sel->index = 0;
 	return true;
+}
+
+/* An event for the descriptor named by mark: its wait, if it still has
+ * one, is over, with err. Under aj_poll_mu. */
+static void aj_poll_event(uint64_t mark, int err) {
+	if (mark == AJ_POLL_DUMP) {
+		aj_prof_poll_event();
+		return;
+	}
+	if (mark > 0x7fffffff) return;
+	aj_fdrec *r = aj_fd_rec((int)mark, false);
+	if (r == NULL || r->w == NULL) return;
+	aj_pollwait *w = r->w;
+	r->w = NULL;
+	/* A wait whose channel fired first is left to its task. */
+	if (!aj_pollwait_claim(w)) return;
+	w->err = err;
+	aj_ready(w->task);
 }
 
 /* The poller thread: blocks for events and readies the waiting tasks. A
@@ -2677,13 +2734,7 @@ static void *aj_poller_main(void *p) {
 			aj_panic_cstr("epoll_wait failed");
 		}
 		pthread_mutex_lock(&aj_poll_mu);
-		for (int i = 0; i < n; i++) {
-			aj_pollwait *w = evs[i].data.ptr;
-			if (aj_prof_poll_event(w)) continue; /* a task dump was asked for */
-			if (w == NULL || !aj_pollwait_claim(w)) continue;
-			w->err = (evs[i].events & EPOLLERR) ? EIO : 0;
-			aj_ready(w->task);
-		}
+		for (int i = 0; i < n; i++) aj_poll_event(evs[i].data.u64, (evs[i].events & EPOLLERR) ? EIO : 0);
 		pthread_mutex_unlock(&aj_poll_mu);
 #else
 		struct kevent evs[64];
@@ -2693,13 +2744,7 @@ static void *aj_poller_main(void *p) {
 			aj_panic_cstr("kevent failed");
 		}
 		pthread_mutex_lock(&aj_poll_mu);
-		for (int i = 0; i < n; i++) {
-			aj_pollwait *w = evs[i].udata;
-			if (aj_prof_poll_event(w)) continue; /* a task dump was asked for */
-			if (w == NULL || !aj_pollwait_claim(w)) continue;
-			w->err = (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0;
-			aj_ready(w->task);
-		}
+		for (int i = 0; i < n; i++) aj_poll_event((uint64_t)(uintptr_t)evs[i].udata, (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0);
 		pthread_mutex_unlock(&aj_poll_mu);
 #endif
 	}
@@ -2719,49 +2764,64 @@ static void aj_poll_init(void) {
 	t->started = true;
 }
 
-/* Wakes the poller for the end of the process: a pipe with a byte in
- * it, made now so that a running program holds no descriptors for
- * this, and registered with no waiter, which the poller passes over.
- * If there is no descriptor to be had the poller stays where it is and
- * is not waited for. */
-static void aj_poll_stop(void) {
-	int p[2];
-	if (pipe(p) != 0) return;
+/* Has the poller wake, for good, whenever fd can be read: fd is one of
+ * the runtime's own pipes and mark what its events carry. */
+static bool aj_poll_watch(int fd, uint64_t mark) {
 #if defined(__linux__)
 	struct epoll_event ev;
 	ev.events = EPOLLIN;
-	ev.data.ptr = NULL;
-	if (epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, p[0], &ev) != 0) return;
+	ev.data.u64 = mark;
+	return epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) == 0;
 #else
 	struct kevent ev;
-	EV_SET(&ev, (uintptr_t)p[0], EVFILT_READ, EV_ADD, 0, 0, NULL);
-	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) return;
+	EV_SET(&ev, (uintptr_t)fd, EVFILT_READ, EV_ADD, 0, 0, (void *)(uintptr_t)mark);
+	return kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) == 0;
 #endif
+}
+
+/* Wakes the poller for the end of the process: a pipe with a byte in
+ * it, made now so that a running program holds no descriptors for
+ * this, and registered with a mark the poller passes over. If there is
+ * no descriptor to be had the poller stays where it is and is not
+ * waited for. */
+static void aj_poll_stop(void) {
+	int p[2];
+	if (pipe(p) != 0) return;
+	if (!aj_poll_watch(p[0], AJ_POLL_STOP)) return;
 	ssize_t r = write(p[1], "", 1);
 	(void)r;
 }
 
 /* aj_poll_register arms a one-shot wait for fd under aj_poll_mu. */
 static int aj_poll_register(int fd, int events, aj_pollwait *w) {
+	aj_fdrec *r = aj_fd_rec(fd, true);
+	if (r == NULL) return EBADF;
 #if defined(__linux__)
 	struct epoll_event ev;
 	ev.events = EPOLLONESHOT | ((events & AJ_WAIT_READ) ? EPOLLIN : 0) | ((events & AJ_WAIT_WRITE) ? EPOLLOUT : 0);
-	ev.data.ptr = w;
+	ev.data.u64 = (uint64_t)fd;
 	if (epoll_ctl(aj_poll_fd, EPOLL_CTL_MOD, fd, &ev) != 0) {
 		if (errno != ENOENT || epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, fd, &ev) != 0) return errno;
 	}
 #else
 	struct kevent ev;
-	EV_SET(&ev, (uintptr_t)fd, (events & AJ_WAIT_WRITE) ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, w);
+	EV_SET(&ev, (uintptr_t)fd, (events & AJ_WAIT_WRITE) ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, (void *)(uintptr_t)fd);
 	if (kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) != 0) return errno;
 #endif
+	r->w = w;
 	return 0;
 }
 
-/* aj_poll_unregister disarms a wait that did not fire, under aj_poll_mu,
- * so the poller never sees its stack-held record again. */
-static void aj_poll_unregister(int fd, int events) {
+/* aj_poll_unregister ends a wait that did not fire, under aj_poll_mu:
+ * from here on no event can reach the record w. */
+static void aj_poll_unregister(int fd, int events, aj_pollwait *w) {
+	aj_fdrec *r = aj_fd_rec(fd, false);
+	/* Not this wait's any more when an event that lost the claim took
+	 * it out, or another task's wait took its place. */
+	if (r == NULL || r->w != w) return;
+	r->w = NULL;
 #if defined(__linux__)
+	AJ_UNUSED(events);
 	epoll_ctl(aj_poll_fd, EPOLL_CTL_DEL, fd, NULL);
 #else
 	struct kevent ev;
@@ -2771,7 +2831,7 @@ static void aj_poll_unregister(int fd, int events) {
 }
 
 int aj_wait_fd(int fd, int events) {
-	aj_pollwait w = { aj_current(), fd, 0, NULL };
+	aj_pollwait w = { aj_current(), 0, NULL };
 	pthread_mutex_lock(&aj_poll_mu);
 	int e = aj_poll_register(fd, events, &w);
 	if (e) {
@@ -2800,7 +2860,7 @@ int aj_wait_fd_or(int fd, int events, aj_chan *stop) {
 		return ECANCELED;
 	}
 	aj_sel sel = { 0, -1 };
-	aj_pollwait w = { aj_current(), fd, 0, &sel };
+	aj_pollwait w = { aj_current(), 0, &sel };
 	pthread_mutex_lock(&aj_poll_mu);
 	int e = aj_poll_register(fd, events, &w);
 	if (e) {
@@ -2824,7 +2884,7 @@ int aj_wait_fd_or(int fd, int events, aj_chan *stop) {
 	pthread_mutex_unlock(&stop->mu);
 	if (sel.index == 1) {
 		pthread_mutex_lock(&aj_poll_mu);
-		aj_poll_unregister(fd, events);
+		aj_poll_unregister(fd, events, &w);
 		pthread_mutex_unlock(&aj_poll_mu);
 		if (cw.ok && stop->drop_elem) stop->drop_elem(buf);
 		if (buf != tmp) free(buf);
@@ -5991,15 +6051,12 @@ static void aj_dump_run(void) {
 	atomic_store(&aj_dump.done, req);
 }
 
-/* The poller woke for the dump's pipe: p is the mark it was registered
- * with. */
-static bool aj_prof_poll_event(void *p) {
-	if (p != (void *)&aj_dump) return false;
+/* The poller woke for the dump's pipe. */
+static void aj_prof_poll_event(void) {
 	char buf[64];
 	while (read(aj_dump.pipe[0], buf, sizeof buf) > 0) {
 	}
 	aj_dump_run();
-	return true;
 }
 
 static void aj_dump_signal(int signo) {
@@ -6041,17 +6098,7 @@ static void aj_prof_init(void) {
 	if (pipe(aj_dump.pipe) == 0) {
 		aj_set_nonblock(aj_dump.pipe[0]);
 		aj_set_nonblock(aj_dump.pipe[1]);
-		bool armed;
-#if defined(__linux__)
-		struct epoll_event ev;
-		ev.events = EPOLLIN;
-		ev.data.ptr = &aj_dump;
-		armed = epoll_ctl(aj_poll_fd, EPOLL_CTL_ADD, aj_dump.pipe[0], &ev) == 0;
-#else
-		struct kevent ev;
-		EV_SET(&ev, (uintptr_t)aj_dump.pipe[0], EVFILT_READ, EV_ADD, 0, 0, &aj_dump);
-		armed = kevent(aj_poll_fd, &ev, 1, NULL, 0, NULL) == 0;
-#endif
+		bool armed = aj_poll_watch(aj_dump.pipe[0], AJ_POLL_DUMP);
 		if (!armed) {
 			close(aj_dump.pipe[0]);
 			close(aj_dump.pipe[1]);
