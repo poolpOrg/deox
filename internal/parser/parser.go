@@ -381,7 +381,8 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 }
 
 func (p *Parser) parseParam() *ast.Param {
-	prm := &ast.Param{At: p.tok.Pos, Name: p.expectIdent()}
+	prm := &ast.Param{At: p.tok.Pos}
+	prm.Name = p.expectIdent()
 	p.expect(token.COLON)
 	prm.Mode = p.parseMode()
 	prm.Type = p.parseType()
@@ -428,7 +429,8 @@ func (p *Parser) parseTypeParams() []*ast.TypeParam {
 	p.next()
 	var tps []*ast.TypeParam
 	for !p.is(token.RBRACK) {
-		tp := &ast.TypeParam{At: p.tok.Pos, Name: p.expectIdent()}
+		tp := &ast.TypeParam{At: p.tok.Pos}
+		tp.Name = p.expectIdent()
 		if p.got(token.COLON) {
 			tp.Bounds = p.parseBounds()
 		}
@@ -453,7 +455,8 @@ func (p *Parser) parseBounds() []ast.Type {
 func (p *Parser) parseWhere() []*ast.Constraint {
 	var cs []*ast.Constraint
 	for {
-		c := &ast.Constraint{At: p.tok.Pos, Left: p.parseType()}
+		c := &ast.Constraint{At: p.tok.Pos}
+		c.Left = p.parseType()
 		if p.got(token.COLON) {
 			c.Bounds = p.parseBounds()
 		} else if p.got(token.EQL) {
@@ -507,7 +510,8 @@ func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.Enum
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
-		v := &ast.Variant{At: p.tok.Pos, Name: p.expectIdent()}
+		v := &ast.Variant{At: p.tok.Pos}
+		v.Name = p.expectIdent()
 		if p.got(token.LPAREN) {
 			for !p.is(token.RPAREN) {
 				f := &ast.Field{At: p.tok.Pos}
@@ -868,7 +872,8 @@ func (p *Parser) parseWith() *ast.WithStmt {
 	s := &ast.WithStmt{At: p.tok.Pos}
 	p.expectWord("with")
 	for {
-		b := &ast.WithBinding{At: p.tok.Pos, Name: p.expectIdent()}
+		b := &ast.WithBinding{At: p.tok.Pos}
+		b.Name = p.expectIdent()
 		p.expect(token.ASSIGN)
 		b.Value = p.parseHeaderExpr()
 		s.Bindings = append(s.Bindings, b)
@@ -1103,7 +1108,8 @@ func (p *Parser) parseStructLit(typ ast.Expr) ast.Expr {
 	lit := &ast.StructLit{At: p.expect(token.LBRACE), Type: typ}
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
-		f := &ast.FieldInit{At: p.tok.Pos, Name: p.expectIdent()}
+		f := &ast.FieldInit{At: p.tok.Pos}
+		f.Name = p.expectIdent()
 		p.expect(token.COLON)
 		f.Value = p.parseExprAllowLit()
 		lit.Fields = append(lit.Fields, f)
@@ -1242,7 +1248,8 @@ func (p *Parser) parseFuncLit() ast.Expr {
 	f := &ast.FuncLit{At: p.expect(token.FN)}
 	p.expect(token.LPAREN)
 	for !p.is(token.RPAREN) && !p.is(token.EOF) {
-		prm := &ast.Param{At: p.tok.Pos, Name: p.expectIdent()}
+		prm := &ast.Param{At: p.tok.Pos}
+		prm.Name = p.expectIdent()
 		if p.got(token.COLON) {
 			prm.Mode = p.parseMode()
 			prm.Type = p.parseType()
@@ -1274,7 +1281,8 @@ func (p *Parser) parseMatch() ast.Expr {
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
-		arm := &ast.MatchArm{At: p.tok.Pos, Pattern: p.parsePattern()}
+		arm := &ast.MatchArm{At: p.tok.Pos}
+		arm.Pattern = p.parsePattern()
 		p.expect(token.FATARROW)
 		if p.is(token.LBRACE) {
 			arm.Body = &ast.BlockExpr{Block: p.parseBlock()}
@@ -1440,7 +1448,8 @@ func (p *Parser) parsePatternAlt() ast.Pattern {
 			sp := &ast.StructPat{At: pos, Path: path}
 			p.skipNewlines()
 			for !p.is(token.RBRACE) && !p.is(token.EOF) {
-				f := &ast.FieldPat{At: p.tok.Pos, Name: p.expectIdent()}
+				f := &ast.FieldPat{At: p.tok.Pos}
+				f.Name = p.expectIdent()
 				if p.got(token.COLON) {
 					f.Pat = p.parsePattern()
 				} else {

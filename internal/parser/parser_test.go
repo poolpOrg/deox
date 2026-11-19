@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/token"
 )
 
 // TestExamples parses every example program; the examples are the
@@ -179,4 +180,59 @@ func TestExtern(t *testing.T) {
 	if d.Extern != "c" || d.Body != nil || len(d.Params) != 3 {
 		t.Fatalf("extern: %s", ast.Sprint(d))
 	}
+}
+
+// A node named by its first token starts at that token, not at the one
+// after it: a parameter, a type parameter, a variant, a field of a
+// literal or of a pattern, a with binding, a match arm.
+func TestNamePositions(t *testing.T) {
+	src := `enum E[T] {
+    Some(v: T)
+    None
+}
+
+fn f[U](a: int, b: U) -> int {
+    let p = P{ x: a }
+    with w = open() {
+        let g = fn(q: int) => q
+    }
+    return match p {
+        P{ x: 0 } => 0
+        other => 1
+    }
+}
+`
+	f := parseOK(t, src)
+	col := func(line int, text string) token.Pos {
+		lines := strings.Split(src, "\n")
+		i := strings.Index(lines[line-1], text)
+		if i < 0 {
+			t.Fatalf("line %d has no %q", line, text)
+		}
+		return token.Pos{Line: line, Col: i + 1}
+	}
+	same := func(what string, got, want token.Pos) {
+		t.Helper()
+		if got.Line != want.Line || got.Col != want.Col {
+			t.Errorf("%s is at %s, want %s", what, got, want)
+		}
+	}
+	e := f.Decls[0].(*ast.EnumDecl)
+	same("the type parameter T", e.TypeParams[0].At, col(1, "T"))
+	same("the variant Some", e.Variants[0].At, col(2, "Some"))
+	same("the variant None", e.Variants[1].At, col(3, "None"))
+	fn := f.Decls[1].(*ast.FuncDecl)
+	same("the type parameter U", fn.TypeParams[0].At, col(6, "U"))
+	same("the parameter a", fn.Params[0].At, col(6, "a: int"))
+	same("the parameter b", fn.Params[1].At, col(6, "b: U"))
+	lit := fn.Body.Stmts[0].(*ast.LetStmt).Value.(*ast.StructLit)
+	same("the field x of the literal", lit.Fields[0].At, col(7, "x: a"))
+	with := fn.Body.Stmts[1].(*ast.WithStmt)
+	same("the with binding w", with.Bindings[0].At, col(8, "w ="))
+	closure := with.Body.Stmts[0].(*ast.LetStmt).Value.(*ast.FuncLit)
+	same("the closure parameter q", closure.Params[0].At, col(9, "q: int"))
+	m := fn.Body.Stmts[2].(*ast.ReturnStmt).Value.(*ast.MatchExpr)
+	same("the first arm", m.Arms[0].At, col(12, "P{"))
+	same("the field x of the pattern", m.Arms[0].Pattern.(*ast.StructPat).Fields[0].At, col(12, "x: 0"))
+	same("the second arm", m.Arms[1].At, col(13, "other"))
 }

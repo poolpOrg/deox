@@ -80,6 +80,8 @@ type pkg struct {
 	values  []*valueDecl
 	loading bool
 	checked bool
+	// redeclared marks the type declarations whose name was taken.
+	redeclared map[ast.Decl]bool
 }
 
 type funcDecl struct {
@@ -542,13 +544,13 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			c.info.Funcs[d] = fo
 			p.funcs = append(p.funcs, &funcDecl{obj: fo, decl: d, file: f.Name})
 		case *ast.StructDecl:
-			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)
+			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
 		case *ast.EnumDecl:
-			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)
+			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
 		case *ast.InterfaceDecl:
-			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)
+			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
 		case *ast.TypeDecl:
-			c.declareType(p, d.Name, d.Pub, d.At, d.TypeParams, d.Attrs)
+			c.collectType(p, d, d.Name, d.Pub, d.TypeParams, d.Attrs)
 		}
 	}
 }
@@ -560,6 +562,19 @@ func hasAttr(attrs []*ast.Attr, name string) bool {
 		}
 	}
 	return false
+}
+
+// collectType declares a type. A second declaration of a name is
+// reported and then left alone: the name stays what it first was, and
+// resolving this declaration against that would mix the two.
+func (c *Checker) collectType(p *pkg, d ast.Decl, name string, pub bool, tparams []*ast.TypeParam, attrs []*ast.Attr) {
+	if name != "_" && p.Scope.LookupLocal(name) != nil {
+		if p.redeclared == nil {
+			p.redeclared = map[ast.Decl]bool{}
+		}
+		p.redeclared[d] = true
+	}
+	c.declareType(p, name, pub, d.Pos(), tparams, attrs)
 }
 
 func (c *Checker) declareType(p *pkg, name string, pub bool, pos token.Pos, tparams []*ast.TypeParam, attrs []*ast.Attr) *types.Named {
@@ -621,6 +636,9 @@ func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, pos token.Po
 }
 
 func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
+	if p.redeclared[d] {
+		return
+	}
 	switch d := d.(type) {
 	case *ast.StructDecl:
 		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
