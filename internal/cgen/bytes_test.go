@@ -71,10 +71,15 @@ func TestBytePrimitives(t *testing.T) {
 // copy_within, push and word loads. Data with literals, runs and
 // matches near and far goes through each, in one call and through a
 // Reader fed a few bytes at a time, under both backends: the first
-// number counts the results that differ from the input.
+// number counts the results that differ from the input. The second
+// line is the same for what else moved onto the primitives: DEFLATE
+// with a Deflater reset between streams, a zip archive read from its
+// file, a tar archive with a hard link extracted by rename, and a sum
+// over ChaCha20, AES-CTR, SHAKE256 and BLAKE3 output at lengths on
+// both sides of a block, which is the sum the byte-at-a-time code gave.
 func TestLZDecoders(t *testing.T) {
 	needCC(t)
-	const want = "0 58a99f8c1a8733c3\n"
+	const want = "0 58a99f8c1a8733c3\n0 15dc94d09fa7e7f9\n"
 	src, err := os.ReadFile("testdata/lzround.aj")
 	if err != nil {
 		t.Fatal(err)

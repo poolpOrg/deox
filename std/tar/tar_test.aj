@@ -665,3 +665,155 @@ fn mutate(g: inout Rng, good: string) -> string {
     os.remove_all(base)?
     return Ok(())
 }
+
+@test fn hard_links_and_owners_are_recorded_and_restored() -> Result[(), Error] {
+    let base = scratch("links")?
+    let src = base + "/src"
+    os.mkdir_all(src + "/sub")?
+    os.write_file(src + "/b_first", strings.repeat("same file ", 1000))?
+    os.hard_link(src + "/b_first", src + "/sub/second")?
+    os.hard_link(src + "/b_first", src + "/a_before")?
+    os.write_file(src + "/alone", "one name")?
+    let me = os.stat(src + "/alone")?
+
+    // The first name in archive order holds the content; the others
+    // are links to it and carry none.
+    var w = writer(Mem{ sb: strbuf() })
+    var o = create_options()
+    o.owners = true
+    assert(create(&w, src, o)? == 5, "five members")
+    w.close()?
+    let packed = w.sink().sb.copy().into_string()
+    var seen = strbuf()
+    var r = over(packed)
+    while let Some(h) = r.next()? {
+        seen.push(f"{kind_letter(h.kind)} {h.name} {h.size} [{h.link}] {h.uid == me.uid && h.gid == me.gid}\n")
+    }
+    same(seen.into_string(), "- a_before 10000 [] true\n- alone 8 [] true\nh b_first 0 [a_before] true\nd sub/ 0 [] true\nh sub/second 0 [a_before] true\n")
+    assert(packed.len() < 10000 + 512 * 12, "the content is stored once")
+
+    // Extracted, the three names are one file again.
+    var r2 = over(packed)
+    let rep = extract(&r2, base + "/out", options())?
+    assert(rep.failed.len() == 0 && rep.entries == 5, failures(rep))
+    let a = os.stat(base + "/out/a_before")?
+    assert(a.nlink == 3 && os.stat(base + "/out/b_first")?.inode == a.inode && os.stat(base + "/out/sub/second")?.inode == a.inode, "one file under three names")
+    assert(os.read_file(base + "/out/sub/second")? == strings.repeat("same file ", 1000) && os.stat(base + "/out/alone")?.nlink == 1, "with its content")
+
+    // Without hard_links every name is a member with the content, and
+    // without owners the ids are the ones given.
+    var plain = create_options()
+    plain.hard_links = false
+    plain.uid = 7
+    plain.gid = 8
+    var w2 = writer(Mem{ sb: strbuf() })
+    discard create(&w2, src, plain)?
+    w2.close()?
+    var seen2 = strbuf()
+    var r3 = over(w2.sink().sb.copy().into_string())
+    while let Some(h) = r3.next()? { seen2.push(f"{kind_letter(h.kind)} {h.name} {h.size} {h.uid}:{h.gid}\n") }
+    same(seen2.into_string(), "- a_before 10000 7:8\n- alone 8 7:8\n- b_first 10000 7:8\nd sub/ 0 7:8\n- sub/second 10000 7:8\n")
+
+    // A second tree added to the same archive links to the first.
+    var w3 = writer(Mem{ sb: strbuf() })
+    discard w3.add_tree(src + "/alone", "x/alone", create_options())?
+    discard w3.add_tree(src + "/b_first", "x/one", create_options())?
+    discard w3.add_tree(src + "/sub", "y", create_options())?
+    w3.close()?
+    var seen3 = strbuf()
+    var r4 = over(w3.sink().sb.copy().into_string())
+    while let Some(h) = r4.next()? { seen3.push(f"{kind_letter(h.kind)} {h.name} [{h.link}]\n") }
+    same(seen3.into_string(), "- x/alone []\n- x/one []\nd y/ []\nh y/second [x/one]\n")
+    os.remove_all(base)?
+    return Ok(())
+}
+
+// An archive of one file and one directory owned by uid:gid, and a
+// symbolic link.
+fn owned_archive(uid: int, gid: int) -> Result[string, Error] {
+    var w = writer(Mem{ sb: strbuf() })
+    var d = dir("d/")
+    d.uid = uid
+    d.gid = gid
+    w.write_header(d)?
+    var f = file("d/f", 5)
+    f.uid = uid
+    f.gid = gid
+    f.mode = 0o4755
+    w.add(f, "hello")?
+    var l = symlink("d/l", "f")
+    l.uid = uid
+    l.gid = gid
+    w.write_header(l)?
+    w.close()?
+    return Ok(w.sink().sb.copy().into_string())
+}
+
+@test fn owners_are_restored_when_asked_and_permitted() -> Result[(), Error] {
+    let base = scratch("owner")?
+    let me = os.stat(base)?
+    let packed = owned_archive(4242, 4343)?
+    // Not asked: the files belong to whoever extracts.
+    var r = over(packed)
+    let rep = extract(&r, base + "/plain", options())?
+    assert(rep.failed.len() == 0 && os.stat(base + "/plain/d/f")?.uid == me.uid, failures(rep))
+    // Asked: given away by a privileged process, left alone and not
+    // reported as a failure by any other.
+    var o = options()
+    o.preserve_owner = true
+    o.keep_special = true
+    var r2 = over(packed)
+    let rep2 = extract(&r2, base + "/kept", o)?
+    assert(rep2.failed.len() == 0 && rep2.entries == 3, failures(rep2))
+    let f = os.stat(base + "/kept/d/f")?
+    let d = os.stat(base + "/kept/d")?
+    let l = os.lstat(base + "/kept/d/l")?
+    if me.uid == 0 {
+        assert(f.uid == 4242 && f.gid == 4343 && d.uid == 4242 && d.gid == 4343 && l.uid == 4242 && l.gid == 4343, f"{f.uid}:{f.gid} {d.uid}:{d.gid} {l.uid}:{l.gid}")
+        assert(f.mode == 0o4755, f"the setuid bit survives the change of owner: {f.mode:o}")
+    } else {
+        assert(f.uid == me.uid && d.uid == me.uid && l.uid == me.uid, "an ordinary user keeps the files")
+    }
+    assert(os.read_file(base + "/kept/d/f")? == "hello", "the content")
+    os.remove_all(base)?
+    return Ok(())
+}
+
+@test fn an_atomic_extraction_replaces_files_whole() -> Result[(), Error] {
+    let base = scratch("atomic")?
+    let out = base + "/out"
+    os.mkdir_all(out + "/d")?
+    os.write_file(out + "/d/f", "the old content, which a reader holds open")?
+    os.symlink("f", out + "/d/l")?
+    let before = os.stat(out + "/d/f")?
+    let reader_of_old = os.open(out + "/d/f")?
+    var o = options()
+    o.atomic = true
+    var r = over(owned_archive(0, 0)?)
+    let rep = extract(&r, out, o)?
+    assert(rep.failed.len() == 0 && rep.entries == 3 && rep.bytes == 5, failures(rep))
+    let after = os.stat(out + "/d/f")?
+    assert(os.read_file(out + "/d/f")? == "hello" && after.inode != before.inode && after.mode == 0o755, "a new file took the name")
+    assert(reader_of_old.read_all()? == "the old content, which a reader holds open", "the old file was never written into")
+    for name in os.list_dir(out + "/d")? { assert(name == "f" || name == "l", f"left behind: {name}") }
+    // A member that cannot be finished leaves nothing beside its place:
+    // here a file where a directory already is.
+    os.remove(out + "/d/l")?
+    os.mkdir(out + "/d/l")?
+    var w = writer(Mem{ sb: strbuf() })
+    w.add(file("d/l", 3), "abc")?
+    w.close()?
+    var r3 = over(w.sink().sb.copy().into_string())
+    let rep3 = extract(&r3, out, o)?
+    assert(rep3.failed.len() == 1 && os.is_dir(out + "/d/l"), failures(rep3))
+    for name in os.list_dir(out + "/d")? { assert(name == "f" || name == "l", f"left behind: {name}") }
+    // The same archive, in place and atomically, gives the same tree.
+    var r4 = over(sample()?)
+    var r5 = over(sample()?)
+    let in_place = extract(&r4, base + "/a", options())?
+    let swapped = extract(&r5, base + "/b", o)?
+    assert(in_place.entries == swapped.entries && in_place.bytes == swapped.bytes && failures(in_place) == failures(swapped), failures(swapped))
+    assert(tree(base + "/a")? == tree(base + "/b")?, tree(base + "/b")?)
+    os.remove_all(base)?
+    return Ok(())
+}

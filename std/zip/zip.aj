@@ -1,6 +1,6 @@
-// zip archives: read from a string that holds the whole file, written
-// as a stream through any io.Writer, and extracted under the same
-// rules as tar.
+// zip archives: read from a file or from a string that holds one,
+// written as a stream through any io.Writer, and extracted under the
+// same rules as tar.
 //
 //   let a = zip.open("site.zip")?                    // or zip.read(bytes)
 //   let data = a.read_entry(a.find("index.html") or 0)?
@@ -12,8 +12,10 @@
 //
 // A zip file is read from its end: the central directory there lists
 // every member, and a reader needs random access to follow it. Here
-// that means the whole file in memory as a string, which open reads
-// in; members are decompressed one at a time out of it. Reading
+// that is an io.ReaderAt: open reads the file at path a piece at a
+// time, the directory first and then each member as it is asked for,
+// so an archive is never in memory whole; read does the same over a
+// string, and read_from over any ReaderAt. Reading
 // understands stored and deflated members, ZIP64 sizes and offsets,
 // data descriptors, the UTF-8 flag, DOS and extended (Unix)
 // timestamps, and Unix modes and symbolic links from the external
@@ -32,9 +34,9 @@
 // outside the file or announces more members than its bytes could
 // describe, a member whose local header disagrees on the name or lies
 // outside the file, and members that overlap, which is how a small file
-// claims petabytes. Memory is the file itself, about 150 bytes for each
-// member listed, and one member's content at a time, which the caller
-// caps: read_entry stops at default_max (1 GiB), read_entry_max at the
+// claims petabytes. Memory is the central directory while it is
+// parsed, about 150 bytes for each member listed, and one member's
+// compressed data and content at a time, which the caller caps: read_entry stops at default_max (1 GiB), read_entry_max at the
 // cap given, and a member that inflates to more than its directory
 // entry says is an error at that point. extract adds a cap on the
 // members, on the bytes written in all, and on the ratio of a member's
@@ -124,13 +126,20 @@ pub struct Entry {
     /// Whether the name and comment are flagged as UTF-8; otherwise
     /// they are in whatever code page the writer used.
     pub utf8: bool
+    /// The numeric owner of the member, when the archive records one
+    /// (Info-ZIP's Unix field); -1 when it does not.
+    pub uid: int
+    /// The numeric group, or -1.
+    pub gid: int
     /// Where the compressed data starts in the file.
     data_at: size
 }
 
-/// A zip archive held in memory.
+/// A zip archive: its directory, and the source its members are read
+/// from when they are asked for. An archive opened from a path keeps
+/// the file open until it is dropped.
 pub struct Archive {
-    data: string
+    src: io.ReaderAt
     /// The members in the order of the central directory.
     pub entries: List[Entry]
     /// The archive's comment; empty for none.
@@ -165,49 +174,77 @@ let sig_end64: u32 = 0x06064b50
 let sig_locator: u32 = 0x07064b50
 let sig_descriptor: u32 = 0x08074b50
 
-/// Reads the archive in the file at path, which is read whole into
-/// memory.
+/// Opens the archive in the file at path: reads and checks its
+/// directory, and leaves the members in the file until they are read.
 pub fn open(path: string) -> Result[Archive, Error] {
-    return read(os.read_file(path)?)
+    let f = os.open(path)?
+    let n = f.size()?
+    return read_from(f, n)
 }
 
 /// Reads the archive that data holds: finds and checks the central
 /// directory and every member's local header, and decompresses
 /// nothing yet.
 pub fn read(data: string) -> Result[Archive, Error] {
-    let n = data.len()
+    return read_from(io.string_reader(data), u64(data.len()))
+}
+
+// Exactly n bytes of src at offset `at`; an archive that ends before
+// them is broken there.
+fn bytes_at(src: io.ReaderAt, at: size, n: size) -> Result[string, Error] {
+    let got = src.read_at(n, u64(at))?
+    if got.len() != n { return bad(at, "the file ends inside the archive") }
+    return Ok(got)
+}
+
+/// Reads the archive in the first n bytes of src, which it keeps to
+/// read the members from: a file, a string, a section of either. The
+/// directory is read and checked now, with every member's local
+/// header; nothing is decompressed yet.
+pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -> Result[Archive, Error] {
+    let src: io.ReaderAt = r
+    return parse(src, size(n))
+}
+
+fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
     if n < 22 { return bad(0, "too short to be a zip file") }
     // The end record is the last thing in the file but for a comment
-    // of at most 65535 bytes.
+    // of at most 65535 bytes; the ZIP64 locator, when there is one,
+    // is the 20 bytes before it. `data` is that end of the file, and
+    // `shift` where it starts.
+    let shift = if n > 22 + 65535 + 20 { n - 22 - 65535 - 20 } else { 0 }
+    let data = bytes_at(src, shift, n - shift)?
     var eocd = n - 22
     let lowest = if n > 22 + 65535 { n - 22 - 65535 } else { 0 }
     loop {
-        if data[eocd] == 0x50 && binary.u32_le(data, eocd) == sig_end {
+        if data[eocd - shift] == 0x50 && binary.u32_le(data, eocd - shift) == sig_end {
             // The last such record is the one: a comment that runs
             // past the file is an error, not a reason to look further
             // back for a record that fits.
-            if size(binary.u16_le(data, eocd + 20)) > n - eocd - 22 { return bad(eocd, "the comment of the archive runs past the file") }
+            if size(binary.u16_le(data, eocd - shift + 20)) > n - eocd - 22 { return bad(eocd, "the comment of the archive runs past the file") }
             break
         }
         if eocd == lowest { return bad(0, "not a zip file: no end of central directory") }
         eocd -= 1
     }
-    var count = size(binary.u16_le(data, eocd + 10))
-    var cd_size = size(binary.u32_le(data, eocd + 12))
-    var cd_off = size(binary.u32_le(data, eocd + 16))
-    var disks = binary.u16_le(data, eocd + 4) != 0 || binary.u16_le(data, eocd + 6) != 0 || binary.u16_le(data, eocd + 8) != binary.u16_le(data, eocd + 10)
-    let comment = data[eocd + 22..eocd + 22 + size(binary.u16_le(data, eocd + 20))].copy()
+    let e = eocd - shift
+    var count = size(binary.u16_le(data, e + 10))
+    var cd_size = size(binary.u32_le(data, e + 12))
+    var cd_off = size(binary.u32_le(data, e + 16))
+    var disks = binary.u16_le(data, e + 4) != 0 || binary.u16_le(data, e + 6) != 0 || binary.u16_le(data, e + 8) != binary.u16_le(data, e + 10)
+    let comment = data[e + 22..e + 22 + size(binary.u16_le(data, e + 20))].copy()
     // Where the directory is expected to end.
     var end = eocd
-    if eocd >= 20 && binary.u32_le(data, eocd - 20) == sig_locator {
-        let rec = binary.u64_le(data, eocd - 12)
+    if eocd >= 20 && binary.u32_le(data, e - 20) == sig_locator {
+        let rec = binary.u64_le(data, e - 12)
         if rec > u64(eocd - 20) || u64(eocd - 20) - rec < 56 { return bad(eocd - 20, "the ZIP64 end record lies outside the file") }
         let r = size(rec)
-        if binary.u32_le(data, r) != sig_end64 { return bad(r, "the ZIP64 end record is missing") }
-        disks = binary.u32_le(data, r + 16) != 0 || binary.u32_le(data, r + 20) != 0 || binary.u64_le(data, r + 24) != binary.u64_le(data, r + 32)
-        count = size(binary.u64_le(data, r + 32))
-        cd_size = size(binary.u64_le(data, r + 40))
-        cd_off = size(binary.u64_le(data, r + 48))
+        let big = bytes_at(src, r, 56)?
+        if binary.u32_le(big, 0) != sig_end64 { return bad(r, "the ZIP64 end record is missing") }
+        disks = binary.u32_le(big, 16) != 0 || binary.u32_le(big, 20) != 0 || binary.u64_le(big, 24) != binary.u64_le(big, 32)
+        count = size(binary.u64_le(big, 32))
+        cd_size = size(binary.u64_le(big, 40))
+        cd_off = size(binary.u64_le(big, 48))
         end = r
     }
     if disks { return Err(Error.Unsupported(name: "", why: "an archive split over several disks")) }
@@ -215,32 +252,38 @@ pub fn read(data: string) -> Result[Archive, Error] {
     // Data in front of the archive moves every offset by the same
     // amount, unless a directory really is where the record says.
     var base = end - cd_size - cd_off
-    if base > 0 && (count == 0 || binary.u32_le(data, cd_off) == sig_central) { base = 0 }
+    if base > 0 && (count == 0 || binary.u32_le(bytes_at(src, cd_off, 4)?, 0) == sig_central) { base = 0 }
     let cd_start = base + cd_off
     // The directory runs to the end record, whatever length the record
     // gives for it: some writers get that length wrong. Each member
     // takes at least 46 bytes of it.
     let cd_end = end
     if count > (cd_end - cd_start) / 46 { return bad(eocd, f"{count} members announced in a directory of {cd_end - cd_start} bytes") }
+    // The directory, whole: `cd` holds it and p counts within it, so
+    // the byte at p of cd is the byte at cd_start + p of the file.
+    let cd = bytes_at(src, cd_start, cd_end - cd_start)?
+    let cd_len = cd.len()
     var entries = List[Entry]()
     var spans = List[(size, size)]()
-    var p = cd_start
+    var p: size = 0
     for _ in 0..count {
-        if cd_end - p < 46 || binary.u32_le(data, p) != sig_central { return bad(p, "a directory entry is missing or cut short") }
-        let made_by = binary.u16_le(data, p + 4)
-        let flags = binary.u16_le(data, p + 8)
-        let method = int(binary.u16_le(data, p + 10))
-        var csize = size(binary.u32_le(data, p + 20))
-        var usize = size(binary.u32_le(data, p + 24))
-        let nlen = size(binary.u16_le(data, p + 28))
-        let xlen = size(binary.u16_le(data, p + 30))
-        let clen = size(binary.u16_le(data, p + 32))
-        let ext = binary.u32_le(data, p + 38)
-        var off = size(binary.u32_le(data, p + 42))
-        if cd_end - p - 46 < nlen + xlen + clen { return bad(p, "a directory entry runs past the directory") }
-        let name = data[p + 46..p + 46 + nlen]
-        let extra = data[p + 46 + nlen..p + 46 + nlen + xlen]
-        var modified = dos_to_unix(binary.u16_le(data, p + 14), binary.u16_le(data, p + 12))
+        if cd_len - p < 46 || binary.u32_le(cd, p) != sig_central { return bad(cd_start + p, "a directory entry is missing or cut short") }
+        let made_by = binary.u16_le(cd, p + 4)
+        let flags = binary.u16_le(cd, p + 8)
+        let method = int(binary.u16_le(cd, p + 10))
+        var csize = size(binary.u32_le(cd, p + 20))
+        var usize = size(binary.u32_le(cd, p + 24))
+        let nlen = size(binary.u16_le(cd, p + 28))
+        let xlen = size(binary.u16_le(cd, p + 30))
+        let clen = size(binary.u16_le(cd, p + 32))
+        let ext = binary.u32_le(cd, p + 38)
+        var off = size(binary.u32_le(cd, p + 42))
+        if cd_len - p - 46 < nlen + xlen + clen { return bad(cd_start + p, "a directory entry runs past the directory") }
+        let name = cd[p + 46..p + 46 + nlen]
+        let extra = cd[p + 46 + nlen..p + 46 + nlen + xlen]
+        var modified = dos_to_unix(binary.u16_le(cd, p + 14), binary.u16_le(cd, p + 12))
+        var uid = -1
+        var gid = -1
         var x: size = 0
         while x + 4 <= extra.len() {
             let id = binary.u16_le(extra, x)
@@ -252,35 +295,53 @@ pub fn read(data: string) -> Result[Archive, Error] {
                 var q = x + 4
                 let stop = x + 4 + len
                 if usize == 0xFFFFFFFF {
-                    if stop - q < 8 { return bad(p, "a ZIP64 field is cut short") }
+                    if stop - q < 8 { return bad(cd_start + p, "a ZIP64 field is cut short") }
                     usize = size(binary.u64_le(extra, q))
                     q += 8
                 }
                 if csize == 0xFFFFFFFF {
-                    if stop - q < 8 { return bad(p, "a ZIP64 field is cut short") }
+                    if stop - q < 8 { return bad(cd_start + p, "a ZIP64 field is cut short") }
                     csize = size(binary.u64_le(extra, q))
                     q += 8
                 }
                 if off == 0xFFFFFFFF {
-                    if stop - q < 8 { return bad(p, "a ZIP64 field is cut short") }
+                    if stop - q < 8 { return bad(cd_start + p, "a ZIP64 field is cut short") }
                     off = size(binary.u64_le(extra, q))
                 }
             } else if id == 0x5455 && len >= 5 && extra[x + 4] & 1 != 0 {
                 // A signed 32-bit count of seconds.
                 let t = int(binary.u32_le(extra, x + 5))
                 modified = if t >= 2147483648 { t - 4294967296 } else { t }
+            } else if id == 0x7875 && len >= 3 && extra[x + 4] == 1 {
+                // Version 1: a length and an id, twice, each id of at
+                // most eight bytes, lowest first.
+                let ulen = size(extra[x + 5])
+                if ulen <= 8 && len >= 3 + ulen {
+                    let glen = size(extra[x + 6 + ulen])
+                    if glen <= 8 && len >= 3 + ulen + glen {
+                        var u: u64 = 0
+                        for k in 0..ulen { u |= u64(extra[x + 6 + k]) << (8 * u64(k)) }
+                        var g: u64 = 0
+                        for k in 0..glen { g |= u64(extra[x + 7 + ulen + k]) << (8 * u64(k)) }
+                        if u <= 0xFFFFFFFF && g <= 0xFFFFFFFF {
+                            uid = int(u)
+                            gid = int(g)
+                        }
+                    }
+                }
             }
             x += 4 + len
         }
         // The local header: where the record says, before the
         // directory, and about the same member.
-        if off > cd_start || cd_start - off < base + 30 { return bad(p, f"the member {name} lies outside the file") }
+        if off > cd_start || cd_start - off < base + 30 { return bad(cd_start + p, f"the member {name} lies outside the file") }
         let lh = base + off
-        if binary.u32_le(data, lh) != sig_local { return bad(lh, f"the member {name} has no local header") }
-        let lname = size(binary.u16_le(data, lh + 26))
-        let lextra = size(binary.u16_le(data, lh + 28))
+        let local = bytes_at(src, lh, 30)?
+        if binary.u32_le(local, 0) != sig_local { return bad(lh, f"the member {name} has no local header") }
+        let lname = size(binary.u16_le(local, 26))
+        let lextra = size(binary.u16_le(local, 28))
         if cd_start - lh - 30 < lname + lextra { return bad(lh, f"the local header of {name} runs into the directory") }
-        if data[lh + 30..lh + 30 + lname] != name { return bad(lh, f"the local header of {name} names another member") }
+        if lname != nlen || bytes_at(src, lh + 30, lname)? != name { return bad(lh, f"the local header of {name} names another member") }
         let data_at = lh + 30 + lname + lextra
         if csize > cd_start - data_at { return bad(lh, f"the data of {name} runs into the directory") }
         spans.push((lh, data_at + csize))
@@ -300,9 +361,9 @@ pub fn read(data: string) -> Result[Archive, Error] {
         }
         entries.push(Entry{
             name: name.copy(),
-            comment: data[p + 46 + nlen + xlen..p + 46 + nlen + xlen + clen].copy(),
+            comment: cd[p + 46 + nlen + xlen..p + 46 + nlen + xlen + clen].copy(),
             method: method,
-            crc32: binary.u32_le(data, p + 16),
+            crc32: binary.u32_le(cd, p + 16),
             compressed_size: csize,
             size: usize,
             modified: modified,
@@ -311,6 +372,8 @@ pub fn read(data: string) -> Result[Archive, Error] {
             is_symlink: is_symlink,
             encrypted: flags & 0x41 != 0 || method == 99,
             utf8: flags & 0x800 != 0,
+            uid: uid,
+            gid: gid,
             data_at: data_at,
         })
         p += 46 + nlen + xlen + clen
@@ -323,7 +386,7 @@ pub fn read(data: string) -> Result[Archive, Error] {
         if from < reached { return bad(from, "two members overlap") }
         reached = to
     }
-    return Ok(Archive{ data: data.copy(), entries: entries, comment: comment })
+    return Ok(Archive{ src: src, entries: entries, comment: comment })
 }
 
 /// The index in entries of the member called name: the last one, when
@@ -353,11 +416,12 @@ pub fn (a: Archive) read_entry_max(i: size, max: size) -> Result[string, Error] 
     let e = a.entries[i]
     if e.encrypted { return Err(Error.Unsupported(name: e.name.copy(), why: "the member is encrypted")) }
     if e.size > max { return Err(Error.Limit(why: f"{e.name} is {e.size} bytes, over the limit of {max}")) }
-    let raw = a.data[e.data_at..e.data_at + e.compressed_size]
+    let raw = a.src.read_at(e.compressed_size, u64(e.data_at))?
+    if raw.len() != e.compressed_size { return Err(Error.Corrupt(name: e.name.copy(), why: "the file ends inside the member")) }
     var content = ""
     if e.method == stored {
         if e.compressed_size != e.size { return Err(Error.Corrupt(name: e.name.copy(), why: "a stored member whose two sizes differ")) }
-        content = raw.copy()
+        content = raw
     } else if e.method == deflated {
         var out = strbuf()
         match flate.inflate_into(&out, raw, e.size) {
@@ -510,6 +574,19 @@ fn (w: inout Writer[W]) ready() -> Result[(), Error] {
     return Ok(())
 }
 
+// fresh makes the compressor ready for a new member at a level: the
+// one the Writer has is reset when it is at that level already, which
+// keeps its tables, so a thousand small members cost one allocation
+// of them and not a thousand.
+fn (w: inout Writer[W]) fresh(level: int) {
+    let lv = if level < 0 || level > 9 { flate.default_level } else { level }
+    if w.d.level() == lv {
+        w.d.reset()
+    } else {
+        w.d = flate.deflater(lv)
+    }
+}
+
 /// Writes one member whose content is data.
 pub fn (w: inout Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
     w.ready()?
@@ -520,7 +597,10 @@ pub fn (w: inout Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
     c.usize = data.len()
     var body = data.copy()
     if m.method == deflated && data.len() > 0 {
-        let packed = flate.deflate(data, m.level)
+        w.fresh(m.level)
+        var out = strbuf()
+        w.d.add(&out, data, true)
+        let packed = out.into_string()
         if packed.len() < data.len() { body = packed } else { c.method = u16(stored) }
     } else {
         c.method = u16(stored)
@@ -579,7 +659,7 @@ pub fn (w: inout Writer[W]) begin(m: Member) -> Result[(), Error] {
     c.flags |= 8
     w.put(local_header(c, true))?
     w.cur = c
-    w.d = flate.deflater(m.level)
+    w.fresh(m.level)
     w.open = true
     return Ok(())
 }
@@ -756,13 +836,24 @@ pub struct Options {
     pub keep_special: bool
     /// Whether modification times are restored.
     pub set_times: bool
+    /// Whether a member is given to the numeric owner and group the
+    /// archive records for it, when it records them (Entry.uid). Only
+    /// a privileged process may give files away: for any other the
+    /// owner stays the one who extracts, and that is not a failure.
+    pub preserve_owner: bool
+    /// Whether each file is written beside its place, synced and
+    /// renamed into it, so that a file being replaced is at every
+    /// moment the old one or the new one whole (os.write_file_atomic),
+    /// and the directories written to are synced at the end. It costs
+    /// a sync for every file. Otherwise a file is written in place.
+    pub atomic: bool
 }
 
 /// The defaults: at most 1 GiB and 1000000 members, no cap on the
 /// ratio, a umask of 022, no setuid, setgid or sticky bits, times
-/// restored.
+/// restored, owners left alone, files written in place.
 pub fn options() -> Options {
-    return Options{ max_bytes: 1073741824, max_entries: 1000000, max_ratio: 0, umask: 0o022, keep_special: false, set_times: true }
+    return Options{ max_bytes: 1073741824, max_entries: 1000000, max_ratio: 0, umask: 0o022, keep_special: false, set_times: true, preserve_owner: false, atomic: false }
 }
 
 /// A member extract did not write, and why.
@@ -789,7 +880,7 @@ fn perm(mode: int, o: Options) -> int {
 
 // place writes one member; the string is why it was not written, or
 // empty.
-fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs: inout List[(string, int, int)]) -> string {
+fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs: inout List[(string, int, int)], touched: inout Set[string]) -> string {
     let e = a.entries[i]
     let rel = match archive.check_name(e.name) {
         Ok(p)    => p
@@ -812,11 +903,18 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs:
         Ok(p)    => p
         Err(why) => return why
     }
-    if let Err(why) = archive.settle(target, e.is_dir) { return why }
+    // A file written atomically replaces what is there by its rename;
+    // anything else has its place cleared first.
+    let swap = o.atomic && !e.is_dir && !e.is_symlink
+    if let Err(why) = (if swap { archive.settle_replace(target) } else { archive.settle(target, e.is_dir) }) { return why }
+    let owned = o.preserve_owner && e.uid >= 0 && e.gid >= 0
     let when = if e.modified > 9000000000 || e.modified < -9000000000 { 0 } else { e.modified * 1000000000 }
     if e.is_dir {
         if !os.exists(target) {
             if let Err(err) = os.mkdir(target) { return f"cannot make the directory: {err.message()}" }
+        }
+        if owned {
+            if let Err(why) = archive.give(target, e.uid, e.gid) { return why }
         }
         dirs.push((target, perm(e.mode, o), when))
         return ""
@@ -827,14 +925,42 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs:
             if content[k] == 0 { return "a NUL byte in the target of the link" }
         }
         if let Err(err) = os.symlink(content, target) { return f"cannot make the link: {err.message()}" }
+        if owned {
+            if let Err(why) = archive.give(target, e.uid, e.gid) { return why }
+        }
         if o.set_times { discard os.set_modified(target, when) }
         return ""
     }
-    if let Err(err) = os.write_file(target, content) { return f"cannot write the file: {err.message()}" }
+    let (f, at) = match archive.begin_file(target, o.atomic) {
+        Ok(pair) => pair
+        Err(err) => return f"cannot write the file: {err.message()}"
+    }
+    // Content, owner, mode and time on the file as written, then the
+    // rename when there is one. The owner before the mode: giving a
+    // file away clears its setuid bits.
+    var why = ""
+    if let Err(err) = f.write(content) { why = f"cannot write the file: {err.message()}" }
+    if why.len() == 0 && owned {
+        if let Err(w) = archive.give(at, e.uid, e.gid) { why = w }
+    }
+    if why.len() == 0 {
+        if let Err(err) = os.chmod(at, perm(e.mode, o)) { why = f"cannot set the mode: {err.message()}" }
+    }
+    if why.len() == 0 && o.set_times {
+        if let Err(err) = os.set_modified(at, when) { why = f"cannot set the time: {err.message()}" }
+    }
+    if why.len() > 0 {
+        f.close()
+        if o.atomic { discard os.remove(at) }
+        return why
+    }
+    if let Err(err) = archive.finish_file(f, at, target, o.atomic) { return f"cannot put the file in place: {err.message()}" }
     rep.bytes += content.len()
-    if let Err(err) = os.chmod(target, perm(e.mode, o)) { return f"cannot set the mode: {err.message()}" }
-    if o.set_times {
-        if let Err(err) = os.set_modified(target, when) { return f"cannot set the time: {err.message()}" }
+    if o.atomic {
+        discard touched.insert(match strings.last_index(target, "/") {
+            Some(k) => if k == 0 { "/" } else { target[..k].copy() }
+            None    => "."
+        })
     }
     return ""
 }
@@ -844,7 +970,9 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs:
 /// stored as written and never followed. A later member replaces an
 /// earlier one of the same name, except that a file does not replace
 /// a directory nor a directory a file. Modes are applied less
-/// o.umask, directories' modes and times last.
+/// o.umask, directories' modes and times last. Owners are restored
+/// and files are replaced atomically only when the options ask
+/// (preserve_owner, atomic).
 ///
 /// Before anything is written the sizes the directory announces are
 /// added up: an archive of more than o.max_entries members or
@@ -862,8 +990,9 @@ pub fn extract(a: Archive, dest: string, o: Options) -> Result[Report, Error] {
     os.mkdir_all(dest)?
     var rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
     var dirs = List[(string, int, int)]()
+    var touched = Set[string]()
     for i in 0..a.entries.len() {
-        let why = place(a, i, dest, o, &rep, &dirs)
+        let why = place(a, i, dest, o, &rep, &dirs, &touched)
         if why.len() == 0 {
             rep.entries += 1
         } else {
@@ -877,5 +1006,8 @@ pub fn extract(a: Archive, dest: string, o: Options) -> Result[Report, Error] {
         }
         if o.set_times { discard os.set_modified(d, when) }
     }
+    // The renames of an atomic extraction are durable once their
+    // directories are.
+    for d in touched.items() { discard os.sync_dir(d) }
     return Ok(rep)
 }

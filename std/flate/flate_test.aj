@@ -363,3 +363,84 @@ fn round_trip(name: string, data: string) -> size {
     let packed = deflate(prose(1, 65536), 6)
     for _ in 0..n { discard inflate(packed) }
 }
+
+fn mixed(seed: u64, len: size) -> string {
+    var sb = strbuf()
+    var x = seed
+    while sb.len() < len {
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+        if x % 3 == 0 || sb.len() < 8 {
+            sb.push_byte(u8.truncate(x >> 24))
+        } else {
+            sb.copy_within(size((x >> 16) % u64(sb.len())), 3 + size((x >> 40) % 60))
+        }
+    }
+    sb.truncate(len)
+    return sb.into_string()
+}
+
+@test fn a_deflater_is_reset_between_streams() {
+    // One Deflater, reset, gives for each input the bytes a new one
+    // gives: nothing of an earlier stream is matched against, though
+    // the tables that held it were never cleared.
+    for level in [1, 4, 6, 9] {
+        var d = deflater(level)
+        assert(d.level() == level, "the level it was made at")
+        for round in 0..size(12) {
+            let data = mixed(u64(round) * 31 + u64(level), (round * 7919) % 70000)
+            d.reset()
+            var out = strbuf()
+            d.add(&out, data, true)
+            let packed = out.into_string()
+            assert(packed == deflate(data, level), f"level {level}, round {round}: a reset Deflater writes other bytes than a new one")
+            assert((inflate(packed) or "") == data, f"level {level}, round {round}: round trip")
+        }
+        // Reset in the middle of a stream: what was added is forgotten.
+        d.reset()
+        var junk = strbuf()
+        d.add(&junk, mixed(5, 40000), false)
+        d.reset()
+        var out = strbuf()
+        d.add(&out, "after a reset", true)
+        assert(out.into_string() == deflate("after a reset", level), "a reset in the middle of a stream")
+    }
+    assert(deflater(77).level() == default_level && deflater(0).level() == 0, "levels outside 0..9 are the default")
+    // In pieces, across the history a piece leaves: the same as before
+    // the tables stopped being cleared, which the round trip shows.
+    var d = deflater(6)
+    for round in 0..size(3) {
+        let data = mixed(u64(round) + 400, 150000)
+        d.reset()
+        var out = strbuf()
+        var at: size = 0
+        while at < data.len() {
+            let n = if data.len() - at > 9973 { 9973 } else { data.len() - at }
+            d.add(&out, data[at..at + n], at + n == data.len())
+            at += n
+        }
+        assert((inflate(out.into_string()) or "") == data, f"round {round}: pieces through a reset Deflater")
+    }
+}
+
+@test fn matches_at_every_distance_and_length_inflate() {
+    // What inflate does with a match is a copy within its output: one
+    // that overlaps what it writes repeats it. Inputs made of such
+    // copies, at distances from one up and lengths to the longest,
+    // come back as they were, in one call and in pieces.
+    for dist in [1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 255, 258, 259, 1000, 32768] {
+        var sb = strbuf()
+        for i in 0..size(dist) { sb.push_byte(u8.truncate(i * 131 + size(dist))) }
+        for len in [3, 4, 8, 15, 16, 17, 32, 33, 100, 257, 258, 259, 1000] {
+            sb.copy_within(sb.len() - size(dist), size(len))
+            sb.push_byte(u8.truncate(len))
+        }
+        let data = sb.into_string()
+        for level in [1, 6] {
+            let packed = deflate(data, level)
+            assert((inflate(packed) or "") == data, f"distance {dist}, level {level}")
+            assert((in_pieces(packed, 7, 300) or "") == data, f"distance {dist}, level {level}, in pieces")
+        }
+    }
+}

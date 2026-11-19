@@ -64,18 +64,18 @@ fn must_panic(which: string) {
     var block: [8]u8 = [8]u8{}
     let s = "abcdefgh"
     match which {
-        "1" => sb.copy_within(8, 1)
-        "2" => sb.copy_within(9, 0)
-        "3" => sb.remove_front(9)
-        "4" => { discard sb.substring(4, 9) }
-        "5" => { discard binary.u32_le(s, 5) }
-        "6" => { discard binary.u64_be(s, 1) }
-        "7" => { discard binary.get_u16_le(block, 7) }
-        "8" => binary.put_u32_le(&block[..], 5, 1)
-        "9" => bytes.from_string(&block[1..], s)
+        "1"  => sb.copy_within(8, 1)
+        "2"  => sb.copy_within(9, 0)
+        "3"  => sb.remove_front(9)
+        "4"  => { discard sb.substring(4, 9) }
+        "5"  => { discard binary.u32_le(s, 5) }
+        "6"  => { discard binary.u64_be(s, 1) }
+        "7"  => { discard binary.get_u16_le(block, 7) }
+        "8"  => binary.put_u32_le(&block[..], 5, 1)
+        "9"  => bytes.from_string(&block[1..], s)
         "10" => slices.copy(&block[0..3], block2())
         "11" => { discard binary.u16_le(s, 0xFFFF_FFFF_FFFF_FFFF) }
-        _ => { }
+        _    => { }
     }
     print("no panic")
 }

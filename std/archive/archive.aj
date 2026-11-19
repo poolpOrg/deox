@@ -24,6 +24,7 @@
 //
 // Nothing here allocates more than a few times the length of the name
 // it is given.
+import "io"
 import "os"
 import "strings"
 
@@ -207,5 +208,69 @@ pub fn settle(target: string, want_dir: bool) -> Result[(), string] {
     return match os.remove(target) {
         Ok(_)  => Ok(())
         Err(e) => Err(f"cannot replace what is there: {e.message()}")
+    }
+}
+
+/// settle for a file that will be renamed into place (begin_file with
+/// atomic set): nothing is removed, since the rename replaces a file
+/// or a symbolic link there in one step; a directory there is an
+/// error.
+pub fn settle_replace(target: string) -> Result[(), string] {
+    return match os.lstat(target) {
+        Ok(info) => if info.is_dir { Err("a directory is in its place") } else { Ok(()) }
+        Err(_)   => Ok(())
+    }
+}
+
+/// Starts a member's file and returns it with the path it is being
+/// written at: target itself, created or truncated, or, when atomic
+/// is set, a new temporary file beside target that finish_file renames
+/// over it. Mode, owner and time are set on the path returned, before
+/// finish_file.
+pub fn begin_file(target: string, atomic: bool) -> Result[(os.File, string), io.Error] {
+    if !atomic { return Ok((os.create(target)?, target.copy())) }
+    var dir = "."
+    var base = target.copy()
+    match strings.last_index(target, "/") {
+        Some(i) => {
+            dir = if i == 0 { "/" } else { target[..i].copy() }
+            base = target[i + 1..].copy()
+        }
+        None    => { }
+    }
+    return os.create_temp(dir, "." + base + ".*.tmp")
+}
+
+/// Ends a member's file. Written in place, it is closed. Written
+/// beside its target (atomic), it is synced, closed and renamed over
+/// the target, which until then is what it was and from then on is
+/// the whole member; when that fails the temporary file is removed.
+/// The directory is not synced here: sync_dir it once the extraction
+/// is done.
+pub fn finish_file(f: own os.File, written: string, target: string, atomic: bool) -> Result[(), io.Error] {
+    if !atomic {
+        f.close()
+        return Ok(())
+    }
+    let synced = f.sync()
+    f.close()
+    let done = match synced {
+        Ok(_)  => os.rename(written, target)
+        Err(e) => Err(e)
+    }
+    if let Err(_) = done { discard os.remove(written) }
+    return done
+}
+
+/// Gives what is at path to a user and a group, as an archive records
+/// them, without following a symbolic link. A process that is not
+/// allowed to give files away leaves the owner as it is and that is
+/// not an error: the answer of every archiver run by an ordinary
+/// user. Any other failure is returned as text.
+pub fn give(path: string, uid: int, gid: int) -> Result[(), string] {
+    return match os.lchown(path, uid, gid) {
+        Ok(_)           => Ok(())
+        Err(Permission) => Ok(())
+        Err(e)          => Err(f"cannot set the owner: {e.message()}")
     }
 }

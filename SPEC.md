@@ -1699,7 +1699,8 @@ holds, invalid UTF-8 and lone surrogates, and returns an error for
 anything that is not RFC 8259); `flate` (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
-Huffman code per block; an Inflater and a Deflater fed in pieces),
+Huffman code per block; an Inflater and a Deflater fed in pieces, the
+Deflater reset between streams so that its tables are made once),
 `gzip` (compress and decompress, header fields, several members, a
 Reader and a Writer over io's interfaces) and `zlib` (compress and
 decompress); the other formats, written in the language as well and
@@ -1717,10 +1718,14 @@ in `hash`); the archives: `tar` (a Reader and a Writer over io's
 interfaces for v7, ustar, PAX and the GNU extensions, sparse members
 read as their content; `extract`, which writes below a directory and
 nowhere else, with caps on members and bytes and a report of what it
-refused; `create`, which archives a tree in name order with fixed times
-and owners), `zip` (read from a string that holds the file, with ZIP64,
-data descriptors and Unix modes, overlapping members refused; written
-as a stream; the same `extract`) and `archive` (which format a file is,
+refused, and which restores owners and replaces files by rename only
+when asked; `create`, which archives a tree in name order with fixed
+times and owners, or each file's own, and a file that has several
+names once with hard links for the rest), `zip` (read through an
+io.ReaderAt, a file opened by path or a string, so that an archive is
+never in memory whole, with ZIP64, data descriptors, Unix modes and
+owners, overlapping members refused; written as a stream; the same
+`extract`) and `archive` (which format a file is,
 from its first bytes, and the rules `extract` applies to a member's
 name); `runtime` (collect_cycles, live_boxes, with_stack and
 with_stack_get, which run a closure on a larger stack, §6.1, and

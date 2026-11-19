@@ -755,14 +755,8 @@ fn (c: inout Comp) note(q: inout Seqs, buf: string, anchor: size, at: size, len:
 // run_length is how many bytes at a and at b are the same, b before
 // to; a is before b.
 fn run_length(buf: string, a: size, b: size, to: size) -> size {
-    // No sum here can wrap: both indexes stay below the length of buf.
-    var x = a
-    var y = b
-    while y < to && buf[x] == buf[y] {
-        x = size.wrapping_add(x, 1)
-        y = size.wrapping_add(y, 1)
-    }
-    return y - b
+    if b >= to { return 0 }
+    return strings.common_prefix(buf[a..], buf[b..to])
 }
 
 // scan finds the sequences of buf[from..to), one block, with matches

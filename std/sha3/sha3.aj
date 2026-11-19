@@ -42,6 +42,7 @@
 // rotations and bitwise logic, with no table indexed by data and no
 // branch on data. The state, which holds the key of a KMAC, is not
 // wiped from memory.
+import "binary"
 import "hex"
 import "io"
 
@@ -604,6 +605,7 @@ pub struct Output {
 /// The next n bytes of the output.
 pub fn (o: inout Output) take(n: size) -> string {
     var out = strbuf()
+    out.reserve(n)
     var left = n
     while left > 0 {
         if o.at == o.rate {
@@ -613,15 +615,7 @@ pub fn (o: inout Output) take(n: size) -> string {
         // The rate is a whole number of lanes, so a lane that starts
         // here is in this block.
         if o.at % 8 == 0 && left >= 8 {
-            let w = o.a[o.at / 8]
-            out.push_byte(u8.truncate(w))
-            out.push_byte(u8.truncate(w >> 8))
-            out.push_byte(u8.truncate(w >> 16))
-            out.push_byte(u8.truncate(w >> 24))
-            out.push_byte(u8.truncate(w >> 32))
-            out.push_byte(u8.truncate(w >> 40))
-            out.push_byte(u8.truncate(w >> 48))
-            out.push_byte(u8.truncate(w >> 56))
+            binary.push_u64_le(&out, o.a[o.at / 8])
             o.at += 8
             left -= 8
         } else {

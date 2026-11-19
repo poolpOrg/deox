@@ -35,6 +35,7 @@
 // its control flow and memory access depend on the lengths of its
 // inputs and never on the key or the data. The key and the keystream
 // are not wiped from memory afterwards.
+import "binary"
 import "strings"
 
 /// The size of a key in bytes.
@@ -73,7 +74,7 @@ let blocks: u64 = 1 << 32
 
 // The four bytes of s at `at` as a little-endian word.
 fn word(s: string, at: size) -> u32 {
-    return u32(s[at]) | (u32(s[at + 1]) << 8) | (u32(s[at + 2]) << 16) | (u32(s[at + 3]) << 24)
+    return binary.u32_le(s, at)
 }
 
 // rounds runs the twenty rounds over a state in place: ten times the
@@ -236,10 +237,7 @@ fn state(key: string, counter: u32, nonce: string, at: size) -> [16]u32 {
 }
 
 fn push_word(out: inout strbuf, w: u32) {
-    out.push_byte(u8.truncate(w))
-    out.push_byte(u8.truncate(w >> 8))
-    out.push_byte(u8.truncate(w >> 16))
-    out.push_byte(u8.truncate(w >> 24))
+    binary.push_u32_le(&out, w)
 }
 
 /// A keystream in progress: what `new` returns, to encrypt or decrypt
@@ -351,12 +349,17 @@ pub fn (c: inout Cipher) xor(data: string) -> Result[string, Error] {
     // Whole blocks, straight from data.
     var s = c.st
     var ks = [16]u32{}
+    // A block of output is put together as sixteen word stores and
+    // appended in one piece.
+    var blk = [64]u8{}
+    out.reserve(n - at)
     while n - at >= block_size {
         s[12] = u32.truncate(c.next)
         block_words(s, &ks)
         c.next += 1
         let b = data[at..at + block_size]
-        for i in 0..size(16) { push_word(&out, ks[i] ^ word(b, 4 * i)) }
+        for i in 0..size(16) { binary.put_u32_le(&blk[..], 4 * i, ks[i] ^ binary.u32_le(b, 4 * i)) }
+        out.push_bytes(blk)
         at += block_size
     }
     if at < n {

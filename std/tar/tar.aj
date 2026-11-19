@@ -736,11 +736,14 @@ pub struct Writer[W: io.Writer] {
     pad: size
     closed: bool
     why: string
+    /// For each file with several names that add_tree has written,
+    /// by device and inode, the member name it was written under.
+    linked: Map[string, string]
 }
 
 /// Writes a tar archive to w.
 pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
-    return Writer[W]{ dst: w, left: 0, pad: 0, closed: false, why: "" }
+    return Writer[W]{ dst: w, left: 0, pad: 0, closed: false, why: "", linked: Map[string, string]() }
 }
 
 fn put_str(b: inout [512]u8, at: size, s: string, width: size) {
@@ -984,30 +987,39 @@ pub struct CreateOptions {
     /// When set, every member's modification time, in Unix seconds;
     /// otherwise each file's own, to the nanosecond.
     pub mtime: Option[int]
-    /// The owner's id of every member. A program cannot ask the system
-    /// for a file's, so it is the same for all.
+    /// The owner's id of every member, unless owners is set.
     pub uid: int
-    /// The group's id of every member.
+    /// The group's id of every member, unless owners is set.
     pub gid: int
     /// The owner's name of every member; empty for none.
     pub uname: string
     /// The group's name of every member; empty for none.
     pub gname: string
+    /// When set, each member records the numeric owner and group of
+    /// its file, as stat reports them, instead of uid and gid.
+    pub owners: bool
+    /// When set, a file that has several names in the tree is written
+    /// once, under the first of them, and each other name is a hard
+    /// link member that refers to it, as tar does: extracting gives
+    /// one file with those names again. Otherwise each name is a
+    /// member with a copy of the content.
+    pub hard_links: bool
 }
 
 /// Options that make the same tree give the same archive, byte for
-/// byte: a time of 0, ids of 0 and no names. Members are always
-/// written in the order of their names.
+/// byte, on any machine and for any user: a time of 0, ids of 0, no
+/// names, and hard links recorded. Members are always written in the
+/// order of their names.
 pub fn create_options() -> CreateOptions {
-    return CreateOptions{ mtime: Some(0), uid: 0, gid: 0, uname: "", gname: "" }
+    return CreateOptions{ mtime: Some(0), uid: 0, gid: 0, uname: "", gname: "", owners: false, hard_links: true }
 }
 
 fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Result[size, Error] {
     let info = os.lstat(p)?
     var h = file(name, 0)
     h.mode = info.mode & 0o7777
-    h.uid = o.uid
-    h.gid = o.gid
+    h.uid = if o.owners { info.uid } else { o.uid }
+    h.gid = if o.owners { info.gid } else { o.gid }
     h.uname = o.uname.copy()
     h.gname = o.gname.copy()
     match o.mtime {
@@ -1041,6 +1053,19 @@ fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> R
         return Ok(count)
     }
     if !info.is_file { return Err(Error.Entry(why: f"{p} is not a file, a directory or a symbolic link")) }
+    if o.hard_links && info.nlink > 1 {
+        // Another name of a file already in the archive is a link to
+        // the member that holds it.
+        let key = f"{info.device}:{info.inode}"
+        let first = (w.linked.get(key) or "").copy()
+        if first.len() > 0 {
+            h.kind = Kind.Hardlink
+            h.link = first
+            w.write_header(h)?
+            return Ok(1)
+        }
+        w.linked.insert(key, name.copy())
+    }
     h.size = info.size
     w.write_header(h)?
     var f = os.open(p)?
@@ -1057,7 +1082,9 @@ fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> R
 
 /// Adds what is at path under the member name `name`: a file, a
 /// symbolic link (stored as a link, never followed), or a directory
-/// with everything below it, each directory's names in byte order.
+/// with everything below it, each directory's names in byte order. A
+/// file that an earlier add_tree or create of this Writer wrote under
+/// another name is a hard link to that member (CreateOptions).
 /// Returns how many members were written. Anything else, a device or
 /// a socket, is an error. A file that shrinks while it is read is an
 /// error too, and leaves the archive unfinished.
@@ -1091,12 +1118,24 @@ pub struct Options {
     pub keep_special: bool
     /// Whether modification times are restored.
     pub set_times: bool
+    /// Whether each member is given to the numeric owner and group
+    /// its header records. Only a privileged process may give files
+    /// away: for any other the owner stays the one who extracts, and
+    /// that is not a failure.
+    pub preserve_owner: bool
+    /// Whether each file is written beside its place, synced and
+    /// renamed into it, so that a file being replaced is at every
+    /// moment the old one or the new one whole (os.write_file_atomic),
+    /// and the directories written to are synced at the end. It costs
+    /// a sync for every file. Otherwise a file is written in place.
+    pub atomic: bool
 }
 
 /// The defaults: at most 1 GiB and 1000000 members, a umask of 022,
-/// no setuid, setgid or sticky bits, times restored.
+/// no setuid, setgid or sticky bits, times restored, owners left
+/// alone, files written in place.
 pub fn options() -> Options {
-    return Options{ max_bytes: 1073741824, max_entries: 1000000, umask: 0o022, keep_special: false, set_times: true }
+    return Options{ max_bytes: 1073741824, max_entries: 1000000, umask: 0o022, keep_special: false, set_times: true, preserve_owner: false, atomic: false }
 }
 
 /// A member extract did not write, and why.
@@ -1129,7 +1168,7 @@ fn nanos_of(h: Header) -> int {
 
 // place writes one member; the string is why it was not written, or
 // empty.
-fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, rep: inout Report, dirs: inout List[(string, int, int)]) -> Result[string, Error] {
+fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, rep: inout Report, dirs: inout List[(string, int, int)], touched: inout Set[string]) -> Result[string, Error] {
     let rel = match archive.check_name(h.name) {
         Ok(p)    => p
         Err(why) => return Ok(why)
@@ -1143,18 +1182,27 @@ fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, 
         Ok(p)    => p
         Err(why) => return Ok(why)
     }
-    if let Err(why) = archive.settle(target, h.kind == Kind.Dir) { return Ok(why) }
+    // A file written atomically replaces what is there by its rename;
+    // anything else has its place cleared first.
+    let swap = o.atomic && (h.kind == Kind.File || h.kind == Kind.Other)
+    if let Err(why) = (if swap { archive.settle_replace(target) } else { archive.settle(target, h.kind == Kind.Dir) }) { return Ok(why) }
     let when = nanos_of(h)
     match h.kind {
         Dir      => {
             if !os.exists(target) {
                 if let Err(e) = os.mkdir(target) { return Ok(f"cannot make the directory: {e.message()}") }
             }
+            if o.preserve_owner {
+                if let Err(why) = archive.give(target, h.uid, h.gid) { return Ok(why) }
+            }
             dirs.push((target, perm(h.mode, o), when))
         }
         Symlink  => {
             if h.link.len() == 0 { return Ok("a symbolic link to nothing") }
             if let Err(e) = os.symlink(h.link, target) { return Ok(f"cannot make the link: {e.message()}") }
+            if o.preserve_owner {
+                if let Err(why) = archive.give(target, h.uid, h.gid) { return Ok(why) }
+            }
             // Not every system can set the time of a link itself.
             if o.set_times { discard os.set_modified(target, when) }
         }
@@ -1177,15 +1225,16 @@ fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, 
         }
         _        => {
             if h.size > o.max_bytes - rep.bytes { return Err(Error.Limit(why: f"{h.name} would take the extraction past {o.max_bytes} bytes")) }
-            var f = match os.create(target) {
-                Ok(f)  => f
-                Err(e) => return Ok(f"cannot create the file: {e.message()}")
+            let (f, at) = match archive.begin_file(target, o.atomic) {
+                Ok(pair) => pair
+                Err(e)   => return Ok(f"cannot create the file: {e.message()}")
             }
             loop {
                 let chunk = match r.read_some(piece) {
                     Ok(c)  => c
                     Err(e) => {
                         f.close()
+                        if o.atomic { discard os.remove(at) }
                         return Err(e)
                     }
                 }
@@ -1193,17 +1242,42 @@ fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, 
                 rep.bytes += chunk.len()
                 if let Err(e) = f.write(chunk) {
                     f.close()
+                    if o.atomic { discard os.remove(at) }
                     return Ok(f"cannot write the file: {e.message()}")
                 }
             }
-            f.close()
-            if let Err(e) = os.chmod(target, perm(h.mode, o)) { return Ok(f"cannot set the mode: {e.message()}") }
-            if o.set_times {
-                if let Err(e) = os.set_modified(target, when) { return Ok(f"cannot set the time: {e.message()}") }
+            // Owner, mode and time on the file as written, then the
+            // rename when there is one: the member never appears
+            // under its name half described. The owner first, since
+            // giving a file away clears its setuid bits.
+            var why = ""
+            if o.preserve_owner {
+                if let Err(w) = archive.give(at, h.uid, h.gid) { why = w }
             }
+            if why.len() == 0 {
+                if let Err(e) = os.chmod(at, perm(h.mode, o)) { why = f"cannot set the mode: {e.message()}" }
+            }
+            if why.len() == 0 && o.set_times {
+                if let Err(e) = os.set_modified(at, when) { why = f"cannot set the time: {e.message()}" }
+            }
+            if why.len() > 0 {
+                f.close()
+                if o.atomic { discard os.remove(at) }
+                return Ok(why)
+            }
+            if let Err(e) = archive.finish_file(f, at, target, o.atomic) { return Ok(f"cannot put the file in place: {e.message()}") }
+            if o.atomic { discard touched.insert(parent_of(target)) }
         }
     }
     return Ok("")
+}
+
+// The directory part of a path.
+fn parent_of(path: string) -> string {
+    return match strings.last_index(path, "/") {
+        Some(i) => if i == 0 { "/" } else { path[..i].copy() }
+        None    => "."
+    }
 }
 
 /// Extracts the rest of the archive below dest, which is made if it
@@ -1212,7 +1286,9 @@ fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, 
 /// followed. A later member replaces an earlier one of the same name,
 /// except that a file does not replace a directory nor a directory a
 /// file. Modes are applied less o.umask, directories' modes and times
-/// last so that a read-only directory can be filled.
+/// last so that a read-only directory can be filled. Owners are
+/// restored and files are replaced atomically only when the options
+/// ask (preserve_owner, atomic).
 ///
 /// A member that is refused (the rules are the archive package's), is
 /// of a kind that is not created (devices, pipes), or fails in the
@@ -1225,11 +1301,12 @@ pub fn extract[R: io.Reader](r: inout Reader[R], dest: string, o: Options) -> Re
     os.mkdir_all(dest)?
     var rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
     var dirs = List[(string, int, int)]()
+    var touched = Set[string]()
     var seen: size = 0
     while let Some(h) = r.next()? {
         seen += 1
         if seen > o.max_entries { return Err(Error.Limit(why: f"the archive has more than {o.max_entries} members")) }
-        let why = place(&r, dest, h, o, &rep, &dirs)?
+        let why = place(&r, dest, h, o, &rep, &dirs, &touched)?
         if why.len() == 0 {
             rep.entries += 1
         } else {
@@ -1243,5 +1320,8 @@ pub fn extract[R: io.Reader](r: inout Reader[R], dest: string, o: Options) -> Re
         }
         if o.set_times { discard os.set_modified(d, when) }
     }
+    // The renames of an atomic extraction are durable once their
+    // directories are.
+    for d in touched.items() { discard os.sync_dir(d) }
     return Ok(rep)
 }

@@ -480,3 +480,101 @@ fn mutate(g: inout Rng, good: string) -> string {
     os.remove_all(base)?
     return Ok(())
 }
+
+// What an archive lists and holds, as one string.
+fn summary(a: Archive) -> string {
+    var sb = strbuf()
+    sb.push(f"[{a.comment}]")
+    for i in 0..a.entries.len() {
+        let e = a.entries[i]
+        sb.push(f" {e.name}:{e.size}:{e.method}:{e.mode:o}")
+        match a.read_entry(i) {
+            Ok(data) => sb.push(f"={hex.encode(data[..if data.len() < 6 { data.len() } else { 6 }])}")
+            Err(e)   => sb.push(f"!{e.message()}")
+        }
+    }
+    return sb.into_string()
+}
+
+@test fn a_file_is_read_where_it_lies() -> Result[(), Error] {
+    // Every archive of the tests above, from a file through open and
+    // from memory through read: the same members with the same bytes.
+    let dir = os.mkdir_temp("", "aljuna-zip-*")?
+    let all = [by_zip.copy(), by_zip_stored.copy(), by_zip_zip64.copy(), by_zip_streamed.copy(), by_zip_encrypted.copy(), by_python.copy(), with_prefix.copy()]
+    for i in 0..all.len() {
+        let data = unhex(all[i])
+        let path = dir + f"/{i}.zip"
+        os.write_file(path, data)?
+        let from_file = open(path)?
+        let from_memory = read(data)?
+        assert(summary(from_file) == summary(from_memory), f"archive {i}: {summary(from_file)} and {summary(from_memory)}")
+        assert(from_file.entries.len() > 0, "members listed")
+    }
+    // An archive inside a larger file, through a window on it.
+    let inner = unhex(by_zip)
+    os.write_file(dir + "/wrapped", "front matter" + inner + "and what follows")?
+    let whole = os.open(dir + "/wrapped")?
+    let a = read_from(io.section(whole, 12, u64(inner.len())), u64(inner.len()))?
+    assert(summary(a) == summary(read(inner)?), "a section of a file")
+    // The file is cut short after it was opened: reading a member is
+    // an error, as is opening what is left.
+    let path = dir + "/cut.zip"
+    os.write_file(path, unhex(by_zip_stored))?
+    let cut = open(path)?
+    os.truncate(path, 60)?
+    match cut.read_entry(0) {
+        Ok(_)  => panic("read a member from a file that lost it")
+        Err(e) => assert(strings.contains(e.message(), "ends inside"), e.message())
+    }
+    match open(path) {
+        Ok(_)  => panic("opened a file cut to 60 bytes")
+        Err(_) => { }
+    }
+    match open(dir + "/missing.zip") {
+        Ok(_)  => panic("opened a file that is not there")
+        Err(e) => assert(e.message().len() > 0, "an error with a message")
+    }
+    os.remove_all(dir)?
+    return Ok(())
+}
+
+@test fn owners_and_atomic_writes_when_asked() -> Result[(), Error] {
+    // Info-ZIP records the owner (0:0 for these, made by root);
+    // Python's zipfile records none.
+    let a = read(unhex(by_zip))?
+    for e in a.entries { assert(e.uid == 0 && e.gid == 0, f"{e.name}: {e.uid}:{e.gid}") }
+    for e in read(unhex(by_python))?.entries { assert(e.uid == -1 && e.gid == -1, f"{e.name}: {e.uid}:{e.gid}") }
+
+    let dir = os.mkdir_temp("", "aljuna-zip-own-*")?
+    let me = os.stat(dir)?
+    var o = options()
+    o.preserve_owner = true
+    let rep = extract(a, dir + "/kept", o)?
+    assert(rep.failed.len() == 0 && rep.entries == 5, f"{rep.failed.len()} failed")
+    let f = os.stat(dir + "/kept/t/hello.txt")?
+    // Given to the recorded owner by root; left to an ordinary user,
+    // without a failure.
+    assert(f.uid == (if me.uid == 0 { 0 } else { me.uid }), f"owner {f.uid}")
+    // An archive without owners extracts the same either way.
+    let rep2 = extract(read(unhex(by_python))?, dir + "/py", o)?
+    assert(rep2.failed.len() == 0 && os.stat(dir + "/py/big")?.uid == me.uid, "no owner recorded, none set")
+
+    // Atomic: a file that is there is replaced by a new one, whole,
+    // and nothing is left beside it.
+    let before = os.stat(dir + "/kept/t/hello.txt")?
+    let old = os.open(dir + "/kept/t/hello.txt")?
+    var swap = options()
+    swap.atomic = true
+    let rep3 = extract(a, dir + "/kept", swap)?
+    assert(rep3.failed.len() == 0 && rep3.entries == 5 && rep3.bytes == rep.bytes, f"{rep3.failed.len()} failed")
+    let after = os.stat(dir + "/kept/t/hello.txt")?
+    assert(after.inode != before.inode && after.size == 220 && old.read_all()?.len() == 220, "a new file under the old name")
+    let names = os.list_dir(dir + "/kept/t")?
+    assert(names.len() == 3 && names[0] == "hello.txt" && names[1] == "link" && names[2] == "sub", f"{names.len()} names")
+    // In place and atomically: the same tree.
+    let plain = extract(a, dir + "/plain", options())?
+    assert(plain.entries == rep3.entries && os.read_file(dir + "/plain/t/hello.txt")? == os.read_file(dir + "/kept/t/hello.txt")?, "the same content")
+    assert(os.stat(dir + "/plain/t/hello.txt")?.mode == after.mode && os.stat(dir + "/plain/t/hello.txt")?.modified == after.modified, "the same mode and time")
+    os.remove_all(dir)?
+    return Ok(())
+}

@@ -30,6 +30,7 @@
 // time, which the common 64-bit ones do. Tags are compared by `verify`
 // in time that does not depend on where they differ. The key and the
 // state are not wiped from memory.
+import "binary"
 import "hmac"
 import "io"
 
@@ -59,8 +60,7 @@ let high_bit: u64 = 1 << 40
 
 // The eight bytes of s at `at` as a little-endian word.
 fn word(s: string, at: size) -> u64 {
-    return u64(s[at]) | (u64(s[at + 1]) << 8) | (u64(s[at + 2]) << 16) | (u64(s[at + 3]) << 24) |
-        (u64(s[at + 4]) << 32) | (u64(s[at + 5]) << 40) | (u64(s[at + 6]) << 48) | (u64(s[at + 7]) << 56)
+    return binary.u64_le(s, at)
 }
 
 /// A tag in progress, for a message that arrives in pieces. It is also
@@ -255,8 +255,8 @@ pub fn (m: Mac) sum() -> string {
     let lo = h0 | (h1 << 44)
     let hi = (h1 >> 20) | (h2 << 24)
     var out = strbuf()
-    for i in 0..u64(8) { out.push_byte(u8.truncate(lo >> (8 * i))) }
-    for i in 0..u64(8) { out.push_byte(u8.truncate(hi >> (8 * i))) }
+    binary.push_u64_le(&out, lo)
+    binary.push_u64_le(&out, hi)
     return out.into_string()
 }
 

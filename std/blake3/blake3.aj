@@ -32,6 +32,7 @@
 // rotations and xors of 32-bit words; nothing further has been done to
 // make it constant-time, and the key and the state are not wiped from
 // memory.
+import "binary"
 import "hex"
 import "io"
 
@@ -88,7 +89,7 @@ let schedule: [112]u8 = [
 
 // The four bytes of s at `at` as a little-endian word.
 fn word(s: string, at: size) -> u32 {
-    return u32(s[at]) | (u32(s[at + 1]) << 8) | (u32(s[at + 2]) << 16) | (u32(s[at + 3]) << 24)
+    return binary.u32_le(s, at)
 }
 
 // mix runs the seven rounds over a state. A round is eight applications
@@ -592,10 +593,7 @@ pub fn (o: inout Output) take(n: size) -> string {
         while i < 64 && took < left {
             let w = o.cached[i / 4]
             if i % 4 == 0 && left - took >= 4 {
-                out.push_byte(u8.truncate(w))
-                out.push_byte(u8.truncate(w >> 8))
-                out.push_byte(u8.truncate(w >> 16))
-                out.push_byte(u8.truncate(w >> 24))
+                binary.push_u32_le(&out, w)
                 i += 4
                 took += 4
             } else {

@@ -57,6 +57,8 @@
 // The design is that of BearSSL's aes_ct64 by Thomas Pornin, and the
 // S-box circuit is Boyar and Peralta's.
 
+import "binary"
+
 /// The size of a block in bytes, which is also the size of an IV.
 pub let block_size: size = 16
 
@@ -432,14 +434,11 @@ fn inv_mix_columns(q: inout [8]u64) {
 
 // The four bytes of s at `at` as a little-endian word.
 fn word(s: string, at: size) -> u32 {
-    return u32(s[at]) | (u32(s[at + 1]) << 8) | (u32(s[at + 2]) << 16) | (u32(s[at + 3]) << 24)
+    return binary.u32_le(s, at)
 }
 
 fn push_word(out: inout strbuf, w: u32) {
-    out.push_byte(u8.truncate(w))
-    out.push_byte(u8.truncate(w >> 8))
-    out.push_byte(u8.truncate(w >> 16))
-    out.push_byte(u8.truncate(w >> 24))
+    binary.push_u32_le(&out, w)
 }
 
 // A word with its four bytes in the opposite order.
@@ -599,6 +598,10 @@ pub fn (c: Cipher) ctr(iv: string, data: string) -> Result[string, Error] {
     var out = strbuf()
     var at: size = 0
     var w = [16]u32{}
+    // Four blocks of output are put together as sixteen word stores
+    // and appended in one piece.
+    var blk = [64]u8{}
+    out.reserve(n)
     while at < n {
         // The next four counter blocks. The counter is public, so
         // carrying with a comparison is fine.
@@ -613,7 +616,8 @@ pub fn (c: Cipher) ctr(iv: string, data: string) -> Result[string, Error] {
         c.encrypt_words(&w)
         if n - at >= 64 {
             let b = data[at..at + 64]
-            for i in 0..size(16) { push_word(&out, w[i] ^ word(b, 4 * i)) }
+            for i in 0..size(16) { binary.put_u32_le(&blk[..], 4 * i, w[i] ^ binary.u32_le(b, 4 * i)) }
+            out.push_bytes(blk)
             at += 64
         } else {
             var i: size = 0

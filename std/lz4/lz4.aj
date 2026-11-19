@@ -189,8 +189,7 @@ fn (m: inout Matcher) pack(out: inout strbuf, buf: string, low: size, from: size
         let limit = to - 5
         var i = from
         while i < stop {
-            let here = buf[i..i + 4]
-            let v = u32(here[0]) | u32(here[1]) << 8 | u32(here[2]) << 16 | u32(here[3]) << 24
+            let v = binary.u32_le(buf, i)
             let h = size(u32.wrapping_mul(v, 2654435761) >> 16)
             let e = size(m.head[h])
             m.head[h] = u32.truncate(org + i + 1)
@@ -198,8 +197,7 @@ fn (m: inout Matcher) pack(out: inout strbuf, buf: string, low: size, from: size
             var cand: size = 0
             if e > org && e - 1 - org < i && i - (e - 1 - org) <= 65535 && e - 1 - org >= low {
                 cand = e - 1 - org
-                let there = buf[cand..cand + 4]
-                found = there[0] == here[0] && there[1] == here[1] && there[2] == here[2] && there[3] == here[3]
+                found = binary.u32_le(buf, cand) == v
             }
             if !found {
                 // The longer nothing matches, the faster the steps.
@@ -211,13 +209,9 @@ fn (m: inout Matcher) pack(out: inout strbuf, buf: string, low: size, from: size
                 at -= 1
                 cand -= 1
             }
-            var x = cand + 4
-            var y = at + 4
-            while y < limit && buf[x] == buf[y] {
-                x = size.wrapping_add(x, 1)
-                y = size.wrapping_add(y, 1)
-            }
-            let len = y - at
+            // The match goes on for as long as the bytes agree, short
+            // of the last five.
+            let len = 4 + strings.common_prefix(buf[cand + 4..], buf[at + 4..limit])
             let ll = at - anchor
             out.push_byte(u8((if ll < 15 { ll } else { 15 }) << 4 | (if len - 4 < 15 { len - 4 } else { 15 })))
             if ll >= 15 { push_length(&out, ll - 15) }
@@ -229,8 +223,7 @@ fn (m: inout Matcher) pack(out: inout strbuf, buf: string, low: size, from: size
             anchor = i
             if i < stop {
                 let k = i - 2
-                let w = buf[k..k + 4]
-                let kv = u32(w[0]) | u32(w[1]) << 8 | u32(w[2]) << 16 | u32(w[3]) << 24
+                let kv = binary.u32_le(buf, k)
                 m.head[size(u32.wrapping_mul(kv, 2654435761) >> 16)] = u32.truncate(org + k + 1)
             }
         }

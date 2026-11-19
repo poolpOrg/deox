@@ -12,6 +12,10 @@
 //   let packed = flate.deflate(data, 6)
 //   let data = flate.inflate(packed)?
 
+import "binary"
+import "slices"
+import "strings"
+
 /// The most output inflate, gzip.decompress and zlib.decompress
 /// produce before giving up with TooLarge: 1 GiB. The _max forms take
 /// another limit.
@@ -415,10 +419,22 @@ fn (z: inout Inflater) codes(out: inout strbuf, limit: size) -> Result[bool, Err
     var why = ""
     loop {
         if out.len() >= limit { break }
-        while nbits <= 56 && pos < n {
-            bits |= u64(inp[pos]) << nbits
-            pos += 1
-            nbits += 8
+        if nbits <= 56 {
+            if n - pos >= 8 {
+                // Eight bytes in one load, of which as many whole
+                // ones as fit are counted: the rest lie above nbits
+                // and are loaded again, to the same places, next time.
+                bits |= binary.u64_le(inp, pos) << nbits
+                let k = (63 - nbits) >> 3
+                pos += size(k)
+                nbits += k << 3
+            } else {
+                while nbits <= 56 && pos < n {
+                    bits |= u64(inp[pos]) << nbits
+                    pos += 1
+                    nbits += 8
+                }
+            }
         }
         var b = bits
         var nb = nbits
@@ -507,16 +523,14 @@ fn (z: inout Inflater) codes(out: inout strbuf, limit: size) -> Result[bool, Err
             why = "a match reaches before the start of the data"
             break
         }
-        var at = out.len() - distance
-        for _ in 0..length {
-            out.push_byte(out.get(at) or 0)
-            at += 1
-        }
+        // A match that reaches into what it writes repeats it.
+        out.copy_within(out.len() - distance, length)
         bits = b
         nbits = nb
     }
     z.pos = pos
-    z.bits = bits
+    // Without what was loaded ahead of the bits counted.
+    z.bits = if nbits < 64 { low(bits, nbits) } else { bits }
     z.nbits = nbits
     z.produced += out.len() - start
     if why.len() > 0 { return corrupt(why) }
@@ -758,21 +772,27 @@ pub struct Deflater {
     /// The last 32 KiB of what came before, for matches to reach.
     hist: string
     /// head: per hash of three bytes, the last position with it plus
-    /// one; prev: per position in the window, the one before it with
-    /// the same hash.
+    /// one plus base; prev: per position in the window, the one
+    /// before it with the same hash, stored the same way. An entry
+    /// that is not above base is empty.
     head: List[u32]
     prev: List[u32]
     /// The open block: a literal is its byte, a match its length
     /// above bit 16 and its distance below.
     tokens: List[u32]
     done: bool
+    /// What is added to a position before it is stored in head and
+    /// prev: more than every position of the pieces compressed
+    /// before, so that their entries read as empty and the tables
+    /// need no clearing between pieces or between streams.
+    base: u32
 }
 
 /// A compressor at the start of a stream. Level 0 stores, 1 is the
 /// fastest, 9 the smallest; any other level is default_level.
 pub fn deflater(level: int) -> Deflater {
     let lv = if level < 0 || level > 9 { default_level } else { level }
-    var d = Deflater{ level: lv, good: 8, lazy: 16, nice: 128, chain: 128, acc: 0, nacc: 0, hist: "", head: List[u32](), prev: List[u32](), tokens: List[u32](), done: false }
+    var d = Deflater{ level: lv, good: 8, lazy: 16, nice: 128, chain: 128, acc: 0, nacc: 0, hist: "", head: List[u32](), prev: List[u32](), tokens: List[u32](), done: false, base: 0 }
     // zlib's table, so a level means what it means to gzip.
     match lv {
         1 => d.tune(4, 0, 8, 4)
@@ -786,6 +806,24 @@ pub fn deflater(level: int) -> Deflater {
         _ => { }
     }
     return d
+}
+
+/// Starts a new stream at the same level: what was added before is
+/// forgotten, and the tables the compressor has built are kept, so
+/// that compressing many small inputs with one Deflater costs no
+/// allocation for each. The Deflater may be reset at any point,
+/// finished or not.
+pub fn (d: inout Deflater) reset() {
+    d.acc = 0
+    d.nacc = 0
+    d.hist = ""
+    d.tokens.clear()
+    d.done = false
+}
+
+/// The level the Deflater compresses at, 0 to 9.
+pub fn (d: Deflater) level() -> int {
+    return d.level
 }
 
 fn (d: inout Deflater) tune(good: size, lazy: size, nice: size, chain: size) {
@@ -896,11 +934,11 @@ fn hash3(buf: string, i: size) -> size {
 fn (d: inout Deflater) insert(buf: string, i: size) {
     let h = hash3(buf, i)
     d.prev[i & (window - 1)] = d.head[h]
-    d.head[h] = u32(i + 1)
+    d.head[h] = u32(i + 1) + d.base
 }
 
 // longest walks the chain of earlier positions with the hash of
-// buf[i..], starting at cand (a position plus one), for a match longer
+// buf[i..], starting at cand (an entry of head), for a match longer
 // than `beat`. It returns the length and the distance, or a length of
 // zero.
 fn (d: Deflater) longest(buf: string, i: size, cand: u32, beat: size, tries: size) -> (size, size) {
@@ -913,13 +951,13 @@ fn (d: Deflater) longest(buf: string, i: size, cand: u32, beat: size, tries: siz
     var distance: size = 0
     var c = cand
     var left = tries
-    while c != 0 && left > 0 {
-        let p = size(c) - 1
+    let base = d.base
+    while c > base && left > 0 {
+        let p = size(c - base) - 1
         if p < floor { break }
         // A longer match has to agree where the best one ended.
         if buf[p + best] == buf[i + best] {
-            var l: size = 0
-            while l < max && buf[p + l] == buf[i + l] { l += 1 }
+            let l = strings.common_prefix(buf[p..p + max], buf[i..i + max])
             if l > best {
                 best = l
                 distance = i - p
@@ -940,11 +978,17 @@ fn (d: Deflater) longest(buf: string, i: size, cand: u32, beat: size, tries: siz
 fn (d: inout Deflater) compress(out: inout strbuf, buf: string, start: size, fin: bool) {
     let n = buf.len()
     if d.head.len() == 0 {
-        for _ in 0..window { d.head.push(0) }
-        for _ in 0..window { d.prev.push(0) }
-    } else {
-        for i in 0..window { d.head[i] = 0 }
+        // Zeroed memory from the system, which costs nothing for the
+        // pages a short input never touches.
+        d.head = list_filled(window, u32(0))
+        d.prev = list_filled(window, u32(0))
+        d.base = 0
+    } else if d.base > 0x80000000 {
+        // Positions are about to pass what 32 bits hold: start over.
+        slices.fill(&d.head[..], 0)
+        d.base = 0
     }
+    let base = d.base
     for i in 0..start {
         if i + 3 <= n { d.insert(buf, i) }
     }
@@ -971,7 +1015,7 @@ fn (d: inout Deflater) compress(out: inout strbuf, buf: string, start: size, fin
                 }
             }
             d.prev[i & (window - 1)] = cand
-            d.head[h] = u32(i + 1)
+            d.head[h] = u32(i + 1) + base
         }
         if held {
             if len > held_len {
@@ -1018,6 +1062,8 @@ fn (d: inout Deflater) compress(out: inout strbuf, buf: string, start: size, fin
     }
     if held { d.tokens.push(u32(held_len) << 16 | u32(held_dist)) }
     if fin || d.tokens.len() > 0 { d.block(&out, buf, block, n, fin) }
+    // Every position of this piece is now below the base of the next.
+    d.base += u32(n) + 1
 }
 
 // block writes the open block, which covers buf[from..to], in the
