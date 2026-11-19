@@ -266,6 +266,18 @@ of it is in a release build, and nothing reads it at run time.
 `internal/cgen/debuginfo.go` writes it and `internal/debugger` holds the
 scripts.
 
+## A debug build that is the same everywhere
+
+A `-g` build names its sources by their full paths, which is what lets
+a breakpoint and a panic trace find them from any directory, and what
+makes the build differ from one checkout to the next. `aljuna build -g
+-trimpath` names them relative to the module's root instead (or to the
+directory of a lone file), and the standard library's under
+`aljuna/std`: the executable is then the same bytes wherever it is
+built. Start the debugger at the module's root, where the relative
+names lead; a panic trace reads `at main.parse (./cmd/app/main.aj:12)`.
+A release build needs none of this: it holds no path at all.
+
 ## The LLVM backend
 
 `aljuna build -g -backend=llvm` is debugged the same way, with the

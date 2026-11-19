@@ -2627,6 +2627,22 @@ signatures and C-layout types at the boundary.
   builds the tests themselves as IR) give the profile the C backend
   gives for the same run, and a test holds the two to each other on a
   fixture.
+- **Reproducible builds.** `aljuna build` writes the same executable,
+  byte for byte, from the same sources with the same compiler and
+  flags: in whatever directory, at whatever time, and whether the
+  cache was cold or warm. A release build holds no path and no date:
+  the generated C has no line directives, the runtime uses neither
+  `__FILE__` nor `__DATE__`, and its panic trace names functions and
+  no files. A debug build (`-g`) is for a debugger on the machine that
+  built it and names its sources where they are, so it is the same
+  only when built in the same place; `-g -trimpath` gives that up for
+  a debug build that is the same everywhere: sources are named
+  relative to the module's root, or to the directory of a lone file,
+  the standard library's under `aljuna/std`, and the directory the
+  generated C is compiled in is `.`. A debugger started at the
+  module's root finds the sources, and a panic trace names them from
+  there (`./main.aj:12`). The driver's tests build one program in two
+  directories with two caches for each backend and compare.
 - **Language server** (`internal/lsp`, `aljuna lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain

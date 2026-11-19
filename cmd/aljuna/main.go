@@ -121,6 +121,10 @@ var (
 // "llvm" (user functions as LLVM IR over a bridging C unit, SPEC §10).
 var backend = "c"
 
+// trimPath is -trimpath: a debug build names its sources without the
+// directories that differ from one machine to the next (trimpath.go).
+var trimPath bool
+
 // debugFlags are what a debug build (-g) compiles with. -O0 rather than
 // -Og: at -Og the compiler still keeps locals in registers it reuses and
 // merges statements, so a debugger answers "optimized out" and skips
@@ -215,6 +219,13 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 			os.Exit(1)
 		}
 	}
+	if debug && trimPath {
+		maps := trimMaps(name)
+		for i := range units {
+			units[i].C = trimPaths(units[i].C, maps)
+		}
+		ll = trimPaths(ll, maps)
+	}
 	libs := cgen.Links(info)
 	dir, err := os.MkdirTemp("", "aljuna-build-")
 	if err != nil {
@@ -280,6 +291,17 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 			fatal(err)
 		}
 		dir = d
+		if trimPath {
+			// The generated C and the runtime are compiled in that
+			// directory, which the cache's place decides: the debug
+			// information calls it by one name everywhere.
+			cflags = append(cflags, "-fdebug-prefix-map="+dir+"="+trimmedDebugDir)
+			// And what is compiled from elsewhere records the directory
+			// the compiler ran in, which is wherever the user stood.
+			if wd, err := os.Getwd(); err == nil {
+				cflags = append(cflags, "-fdebug-prefix-map="+wd+"=.")
+			}
+		}
 	}
 	// Separate compilation: each package's unit is compiled on its own
 	// and cached by the hash of its text, the compiler, the flags and
@@ -767,6 +789,9 @@ func main() {
 			rest = rest[n:]
 		} else if cmd == "build" && rest[0] == "-g" {
 			debug = true
+			rest = rest[1:]
+		} else if cmd == "build" && rest[0] == "-trimpath" {
+			trimPath = true
 			rest = rest[1:]
 		} else if cmd == "build" && (rest[0] == "-profile" || rest[0] == "-pg") {
 			profile = true
