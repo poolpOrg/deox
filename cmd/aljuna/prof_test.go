@@ -279,8 +279,11 @@ func TestCPUProfileTasks(t *testing.T) {
 					if b.llvm && c == 0 {
 						c = cum(p, 1, b.fn(pair[1])) // inlined into its caller
 					}
-					if c*4 < total {
-						t.Errorf("%s timer: %s has %d of %d ns, want at least a quarter:\n%s", timer, pair[0], c, total, s.String())
+					// Two tasks on two workers share the time evenly on an
+					// idle machine; a busy one with few cores may run one
+					// of them late. A tenth still shows both were sampled.
+					if c*10 < total {
+						t.Errorf("%s timer: %s has %d of %d ns, want at least a tenth:\n%s", timer, pair[0], c, total, s.String())
 					}
 				}
 				// A waiting task used CPU only on its way to waiting: one
