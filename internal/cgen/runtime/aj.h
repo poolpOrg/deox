@@ -525,18 +525,30 @@ static inline void aj_sb_push_byte(aj_sb *sb, char c) {
 /* A short string is copied as thirty-two bytes whatever its length,
  * when there is room for them and the string's own buffer holds that
  * many from where it starts: the loads stay inside the buffer the
- * string shares, the stores inside the builder's capacity. */
+ * string shares, the stores inside the builder's capacity. A literal
+ * is an object whose size the C compiler knows: one too small for
+ * the wide load is ruled out when the program is compiled
+ * (__builtin_object_size), so that the load is not even generated
+ * for it; gcc warns about that load before it drops it. */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+#pragma GCC diagnostic ignored "-Wstringop-overread"
+#endif
 static inline void aj_sb_push_str(aj_sb *sb, aj_string s) {
-	if (s.len <= 32 && sb->cap - sb->len >= 32 && s.buf->len >= s.off && s.buf->len - s.off >= 32) {
-		const char *p = s.buf->data + s.off;
+	const char *p = s.buf->data + s.off;
+	if (__builtin_object_size(p, 0) >= 32 && s.len <= 32 && sb->cap - sb->len >= 32 && s.buf->len >= s.off && s.buf->len - s.off >= 32) {
 		char *d = sb->data + sb->len;
 		memcpy(d, p, 16);
 		memcpy(d + 16, p + 16, 16);
 		sb->len += s.len;
 		return;
 	}
-	aj_sb_push_bytes(sb, aj_str_data(s), s.len);
+	aj_sb_push_bytes(sb, p, s.len);
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 static inline void aj_sb_push_cstr(aj_sb *sb, const char *s) { aj_sb_push_bytes(sb, s, strlen(s)); }
 void aj_sb_push_int(aj_sb *sb, aj_int v);
 void aj_sb_push_u128(aj_sb *sb, aj_u128 v);
