@@ -1772,6 +1772,21 @@ a panic, rolls back in its destructor; `nested` does the same with a
 savepoint. A Conn keeps the statements it has prepared, by their
 text. A driver is a package that implements the `DriverConn` and
 `DriverStmt` interfaces and returns `sql.connect` of the first.
+`sqlite` is the driver for SQLite: a binding to the system's
+libsqlite3 through the FFI, linked only into programs that import it.
+`open`, `open_memory` and `open_with` an `Options` (read-only, create,
+URI, in memory, busy timeout, foreign keys) return a `sql.Conn`;
+`enable_wal` and `version`. Every `sqlite3` and `sqlite3_stmt` is held
+by a struct whose destructor frees it, and a statement holds a counted
+handle on its database, so the database is closed after its last
+statement is finalized and a Rows or a Stmt that outlives its Conn
+reads on rather than touch freed memory. A text of more than one
+statement is refused whole. A Decimal is stored as its exact text and
+a Time as RFC 3339. A call into SQLite holds its runtime worker until
+it returns; a `_ctx` call is stopped by the library's progress
+handler, which asks the context as the statement runs, so that it
+needs no other task to run. Not in: user-defined functions, the
+backup API, a pool.
 Each package's `_test.aj` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place

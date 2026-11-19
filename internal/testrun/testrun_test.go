@@ -10,28 +10,50 @@ import (
 	"time"
 )
 
-// linksOpenSSL names the packages whose test binaries link libssl or
-// libcrypto: tls says `link "ssl"`, and https and wss import it; pkey says
-// `link "crypto"`, and rsa, ecdsa, ecdh and x509 are written over it.
-var linksOpenSSL = map[string]bool{
-	"tls": true, "https": true, "wss": true,
-	"pkey": true, "rsa": true, "ecdsa": true, "ecdh": true, "x509": true,
+// needsLibrary names the packages whose test binaries link a library of
+// the system, with the libraries to probe for: tls says `link "ssl"`,
+// and https and wss import it; pkey says `link "crypto"`, and rsa,
+// ecdsa, ecdh and x509 are written over it; sqlite says
+// `link "sqlite3"`. A package that is not here needs nothing but libc.
+var needsLibrary = map[string][]string{
+	"tls": {"ssl", "crypto"}, "https": {"ssl", "crypto"}, "wss": {"ssl", "crypto"},
+	"pkey": {"ssl", "crypto"}, "rsa": {"ssl", "crypto"}, "ecdsa": {"ssl", "crypto"}, "ecdh": {"ssl", "crypto"}, "x509": {"ssl", "crypto"},
+	"sqlite": {"sqlite3"},
 }
 
-// haveOpenSSL reports whether the C compiler can link libssl and
-// libcrypto, by linking an empty program against them once.
-var haveOpenSSL = sync.OnceValue(func() bool {
-	dir, err := os.MkdirTemp("", "aljuna-probe-")
-	if err != nil {
-		return false
+var (
+	libraryMu    sync.Mutex
+	libraryFound = map[string]bool{}
+)
+
+// haveLibraries reports whether the C compiler can link the libraries,
+// by linking an empty program against them, once for each set.
+func haveLibraries(libs []string) bool {
+	key := strings.Join(libs, " ")
+	libraryMu.Lock()
+	defer libraryMu.Unlock()
+	if found, ok := libraryFound[key]; ok {
+		return found
 	}
-	defer os.RemoveAll(dir)
-	src := filepath.Join(dir, "probe.c")
-	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
-		return false
-	}
-	return exec.Command("cc", "-o", filepath.Join(dir, "probe"), src, "-lssl", "-lcrypto").Run() == nil
-})
+	found := func() bool {
+		dir, err := os.MkdirTemp("", "aljuna-probe-")
+		if err != nil {
+			return false
+		}
+		defer os.RemoveAll(dir)
+		src := filepath.Join(dir, "probe.c")
+		if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+			return false
+		}
+		args := []string{"-o", filepath.Join(dir, "probe"), src}
+		for _, l := range libs {
+			args = append(args, "-l"+l)
+		}
+		return exec.Command("cc", args...).Run() == nil
+	}()
+	libraryFound[key] = found
+	return found
+}
 
 // stdPackages lists the packages under root, split into those with at
 // least one _test.aj file and those with none.
@@ -80,8 +102,8 @@ func TestStdPackages(t *testing.T) {
 	}
 	for _, pkg := range tested {
 		t.Run(pkg, func(t *testing.T) {
-			if linksOpenSSL[pkg] && !haveOpenSSL() {
-				t.Skipf("std/%s binds OpenSSL and this machine has no libssl and libcrypto to link; nothing else in the library needs them", pkg)
+			if libs := needsLibrary[pkg]; len(libs) > 0 && !haveLibraries(libs) {
+				t.Skipf("std/%s binds a library of the system and this machine has no lib%s to link; nothing else in the standard library needs it", pkg, strings.Join(libs, " and lib"))
 			}
 			t.Parallel()
 			var out strings.Builder
