@@ -4041,7 +4041,9 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 		return x
 	}
 	n, ok := x.typ.(*types.Named)
-	if !ok || (n.Origin() != c.resultType && n.Origin() != c.optionType) {
+	// An Option written without its argument is an error said where
+	// it is written; here it has no payload to fall back for.
+	if !ok || (n.Origin() != c.resultType && n.Origin() != c.optionType) || len(n.Args) == 0 {
 		c.errorf(e.At, "or needs a Result or an Option on its left, not %s", x.typ)
 		c.expr(e.Fallback, nil)
 		return c.invalidOp(e.At)
