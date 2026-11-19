@@ -4,6 +4,31 @@
 //   let v = json.parse(text)?
 //   if let Some(name) = v.get("name") { print(name.as_string() or "") }
 //   let out = v.encode()
+//
+// The parser is meant for text from anywhere. Whatever the input, it
+// returns a Value or an Error and never panics; it keeps no more than
+// a small multiple of the text's length, and takes time linear in it,
+// short of an object whose keys were chosen to collide in a Map. It
+// does not recurse: nesting costs heap, not stack, and is refused past
+// a limit, max_depth unless parse_depth is given another, because a
+// Value is dropped, copied and encoded by recursion and so must stay
+// shallow enough for a task's stack. What it accepts is the
+// grammar of RFC 8259 and nothing more: one value, with nothing after
+// it but white space; no comments, trailing commas, single quotes,
+// leading zeros, NaN or Infinity, and no byte order mark. Where the
+// RFC leaves a choice:
+//
+// - A number is an f64. One too large for an f64, such as 1e400, is
+//   an error and not an infinity; one too small is 0; an integer
+//   beyond 2^53 is rounded to the nearest f64.
+// - A string must be UTF-8: a byte sequence that is not, in the text,
+//   is an error, and so is a `\u` escape for half a surrogate pair. A
+//   parsed String is therefore always valid UTF-8; it may hold U+0000.
+// - Of a key that an object repeats, the last value stands.
+//
+// The size of the text is the caller's to bound before parsing.
+// encode writes valid JSON for any Value: NaN and the infinities
+// become null, and bytes of a String that are not UTF-8 become U+FFFD.
 import "strings"
 
 /// One JSON value. Build one from its variants; read one by matching,
@@ -14,9 +39,10 @@ pub enum Value {
     /// `true` or `false`.
     Bool(bool)
     /// Every number is an f64, so an integer beyond 2^53 loses its low
-    /// digits.
+    /// digits. Parsed, it is finite.
     Number(f64)
-    /// A string, unescaped: the text itself, not its JSON spelling.
+    /// A string, unescaped: the text itself, not its JSON spelling. Parsed,
+    /// it is valid UTF-8.
     String(string)
     /// The elements in order.
     Array(List[Value])
@@ -25,16 +51,20 @@ pub enum Value {
     Object(Map[string, Value])
 }
 
-/// Why a text is not JSON.
+/// Why a text is not JSON, or not JSON this parser will take.
 pub enum Error {
     /// What was wrong and the byte offset in the text where it was noticed.
     Syntax(at: size, msg: string)
+    /// The array or object opening at byte at would be nested deeper than
+    /// limit, counting the outermost as 1.
+    TooDeep(at: size, limit: size)
 }
 
 /// The error as one line: "json: MSG at byte AT".
 pub fn (e: Error) message() -> string {
     return match e {
-        Syntax(at, msg) => f"json: {msg} at byte {at}"
+        Syntax(at, msg)    => f"json: {msg} at byte {at}"
+        TooDeep(at, limit) => f"json: nested deeper than {limit} at byte {at}"
     }
 }
 
@@ -57,9 +87,9 @@ pub fn (v: Value) at(i: size) -> borrow Option[Value] {
 /// The number of elements or members; 0 for anything else.
 pub fn (v: Value) len() -> size {
     return match v {
-        Array(xs)  => xs.len()
-        Object(m)  => m.len()
-        _          => 0
+        Array(xs) => xs.len()
+        Object(m) => m.len()
+        _         => 0
     }
 }
 
@@ -169,6 +199,15 @@ fn parse_string(s: string, pos: inout size) -> Result[string, Error] {
             return Ok(sb.into_string())
         }
         if c < 32 { return fail(pos, "control character in string") }
+        if c >= 0x80 {
+            // Only whole UTF-8 sequences: no stray or overlong bytes, no
+            // surrogates, nothing past U+10FFFF.
+            let (_, n) = strings.decode_rune(s, pos)
+            if n == 1 { return fail(pos, "invalid UTF-8 in string") }
+            sb.push(s[pos..pos + n])
+            pos += n
+            continue
+        }
         if c != '\\' {
             sb.push_byte(c)
             pos += 1
@@ -232,60 +271,38 @@ fn parse_number(s: string, pos: inout size) -> Result[Value, Error] {
         while pos < s.len() && is_digit(s[pos]) { pos += 1 }
     }
     let n = strings.parse_float(s[start..pos]) or return fail(start, "bad number")
+    // The digits spell a number no f64 holds: an infinity is not JSON,
+    // and would be written back as null.
+    if n > 1.7976931348623157e308 || n < -1.7976931348623157e308 { return fail(start, "number out of range") }
     return Ok(Value.Number(n))
 }
 
-fn parse_array(s: string, pos: inout size) -> Result[Value, Error] {
-    pos += 1
-    var items = List[Value]()
-    skip_space(s, &pos)
-    if pos < s.len() && s[pos] == ']' {
-        pos += 1
-        return Ok(Value.Array(items))
-    }
-    loop {
-        let v = parse_value(s, &pos)?
-        items.push(v)
-        skip_space(s, &pos)
-        if pos >= s.len() { return fail(pos, "unterminated array") }
-        let c = s[pos]
-        pos += 1
-        if c == ']' { return Ok(Value.Array(items)) }
-        if c != ',' { return fail(pos - 1, "expected , or ] in array") }
-    }
+// The arrays and objects that have been opened and not yet closed,
+// innermost last, with what each holds so far; for an object, also the
+// key whose value is being read. The parser keeps them here instead of
+// recursing, so the nesting of the text is never the depth of its own
+// stack.
+struct Open {
+    // One entry per open container, true for an object.
+    objects: List[bool]
+    items: List[List[Value]]
+    members: List[Map[string, Value]]
+    keys: List[string]
 }
 
-fn parse_object(s: string, pos: inout size) -> Result[Value, Error] {
-    pos += 1
-    var members = Map[string, Value]()
+// The key of an object's member and the colon after it.
+fn parse_key(s: string, pos: inout size) -> Result[string, Error] {
     skip_space(s, &pos)
-    if pos < s.len() && s[pos] == '}' {
-        pos += 1
-        return Ok(Value.Object(members))
-    }
-    loop {
-        skip_space(s, &pos)
-        if pos >= s.len() || s[pos] != '"' { return fail(pos, "expected a string key") }
-        let key = parse_string(s, &pos)?
-        skip_space(s, &pos)
-        expect(s, &pos, ":")?
-        let v = parse_value(s, &pos)?
-        members.insert(key, v)
-        skip_space(s, &pos)
-        if pos >= s.len() { return fail(pos, "unterminated object") }
-        let c = s[pos]
-        pos += 1
-        if c == '}' { return Ok(Value.Object(members)) }
-        if c != ',' { return fail(pos - 1, "expected , or } in object") }
-    }
+    if pos >= s.len() || s[pos] != '"' { return fail(pos, "expected a string key") }
+    let key = parse_string(s, &pos)?
+    skip_space(s, &pos)
+    expect(s, &pos, ":")?
+    return Ok(key)
 }
 
-fn parse_value(s: string, pos: inout size) -> Result[Value, Error] {
-    skip_space(s, &pos)
-    if pos >= s.len() { return fail(pos, "unexpected end") }
+// A value that is not an array or an object, starting at pos.
+fn parse_scalar(s: string, pos: inout size) -> Result[Value, Error] {
     let c = s[pos]
-    if c == '{' { return parse_object(s, &pos) }
-    if c == '[' { return parse_array(s, &pos) }
     if c == '"' {
         let str = parse_string(s, &pos)?
         return Ok(Value.String(str))
@@ -306,13 +323,102 @@ fn parse_value(s: string, pos: inout size) -> Result[Value, Error] {
     return fail(pos, "unexpected character")
 }
 
-/// Parses a whole JSON text.
+/// The deepest nesting of arrays and objects that parse accepts, the
+/// outermost counting as 1. Far more than data has, and shallow enough
+/// that a parsed Value can be dropped, copied and encoded, which all
+/// recurse, in well under half of a task's stack.
+pub let max_depth: size = 128
+
+/// Parses a whole JSON text: one value, with only white space around
+/// it. Never panics, whatever the text; nesting deeper than max_depth
+/// is the error TooDeep.
 pub fn parse(s: string) -> Result[Value, Error] {
+    return parse_depth(s, max_depth)
+}
+
+/// parse with a nesting limit of the caller's choosing: 1 allows an
+/// array of scalars, 0 scalars only. The parser itself has no need of
+/// a limit, but the Value has: every level is a frame on the stack of
+/// whoever drops, copies or encodes it, and a task's stack holds a few
+/// hundred of encode's, so raise the limit only for a Value handled on
+/// a stack known to be large enough.
+pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
     var pos: size = 0
-    let v = parse_value(s, &pos)?
-    skip_space(s, &pos)
-    if pos != s.len() { return fail(pos, "trailing characters") }
-    return Ok(v)
+    var open = Open{ objects: List[bool](), items: List[List[Value]](), members: List[Map[string, Value]](), keys: List[string]() }
+    loop {
+        // A value starts here: the whole text's, an element's or a
+        // member's.
+        skip_space(s, &pos)
+        if pos >= s.len() { return fail(pos, "unexpected end") }
+        let c = s[pos]
+        var done = Value.Null
+        if c == '[' || c == '{' {
+            if open.objects.len() >= limit { return Err(Error.TooDeep(at: pos, limit: limit)) }
+            pos += 1
+            skip_space(s, &pos)
+            if c == '[' {
+                if !(pos < s.len() && s[pos] == ']') {
+                    open.objects.push(false)
+                    open.items.push(List[Value]())
+                    continue
+                }
+                pos += 1
+                done = Value.Array(List[Value]())
+            } else {
+                if !(pos < s.len() && s[pos] == '}') {
+                    open.keys.push(parse_key(s, &pos)?)
+                    open.objects.push(true)
+                    open.members.push(Map[string, Value]())
+                    continue
+                }
+                pos += 1
+                done = Value.Object(Map[string, Value]())
+            }
+        } else {
+            done = parse_scalar(s, &pos)?
+        }
+        // A finished value goes into the innermost open container, and
+        // what follows it there is read: a comma, and another value is
+        // due; or the end of the container, which is then the next
+        // finished value, and may close the one around it in turn.
+        var finished = Some(done)
+        while let Some(v) = own finished {
+            if open.objects.len() == 0 {
+                skip_space(s, &pos)
+                if pos != s.len() { return fail(pos, "trailing characters") }
+                return Ok(v)
+            }
+            skip_space(s, &pos)
+            if open.objects.get(open.objects.len() - 1) or false {
+                open.members[open.members.len() - 1].insert(open.keys.pop() or "", v)
+                if pos >= s.len() { return fail(pos, "unterminated object") }
+                let d = s[pos]
+                pos += 1
+                if d == ',' {
+                    open.keys.push(parse_key(s, &pos)?)
+                    finished = None
+                } else if d == '}' {
+                    discard open.objects.pop()
+                    finished = Some(Value.Object(open.members.pop() or Map[string, Value]()))
+                } else {
+                    return fail(pos - 1, "expected , or } in object")
+                }
+            } else {
+                open.items[open.items.len() - 1].push(v)
+                if pos >= s.len() { return fail(pos, "unterminated array") }
+                let d = s[pos]
+                pos += 1
+                if d == ',' {
+                    finished = None
+                } else if d == ']' {
+                    discard open.objects.pop()
+                    finished = Some(Value.Array(open.items.pop() or List[Value]()))
+                } else {
+                    return fail(pos - 1, "expected , or ] in array")
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -320,10 +426,20 @@ pub fn parse(s: string) -> Result[Value, Error] {
 
 let hex_digits = "0123456789abcdef"
 
+// A string in its JSON spelling. Whole UTF-8 sequences go out as they
+// are, and a byte that is part of none as U+FFFD, so the output is
+// JSON whatever the string held.
 fn write_string(s: string, sb: inout strbuf) {
     sb.push_byte('"')
-    for i in 0..s.len() {
+    var i: size = 0
+    while i < s.len() {
         let b = s[i]
+        if b >= 0x80 {
+            let (_, n) = strings.decode_rune(s, i)
+            if n == 1 { sb.push("\u{FFFD}") } else { sb.push(s[i..i + n]) }
+            i += n
+            continue
+        }
         if b == '"' { sb.push("\\\"") }
         else if b == '\\' { sb.push("\\\\") }
         else if b == '\n' { sb.push("\\n") }
@@ -335,12 +451,13 @@ fn write_string(s: string, sb: inout strbuf) {
             sb.push_byte(hex_digits[size(b & 15)])
         }
         else { sb.push_byte(b) }
+        i += 1
     }
     sb.push_byte('"')
 }
 
 fn write_number(n: f64, sb: inout strbuf) {
-    if n != n || n > 1.0e308 || n < -1.0e308 {
+    if n != n || n > 1.7976931348623157e308 || n < -1.7976931348623157e308 {
         sb.push("null")
         return
     }
@@ -351,43 +468,60 @@ fn write_number(n: f64, sb: inout strbuf) {
     sb.push(f"{n:.17g}")
 }
 
+// The encoder recurses once per level of nesting, through write and
+// one of write_items and write_members, so everything else a level
+// needs (the sorted keys, the text of a number) is kept out of those
+// three frames: they are what bounds the depth a stack can encode.
+
+fn sorted_keys(m: Map[string, Value]) -> List[string] {
+    var keys = m.keys()
+    keys.sort(fn(a, b) => a < b)
+    return keys
+}
+
+fn write_items(items: List[Value], sb: inout strbuf) {
+    sb.push("[")
+    for i in 0..items.len() {
+        if i > 0 { sb.push(",") }
+        match items.get(i) {
+            Some(x) => write(x, &sb)
+            None    => { }
+        }
+    }
+    sb.push("]")
+}
+
+fn write_members(m: Map[string, Value], sb: inout strbuf) {
+    sb.push("{")
+    let keys = sorted_keys(m)
+    for i in 0..keys.len() {
+        if i > 0 { sb.push(",") }
+        let k = keys.get(i) or ""
+        write_string(k, &sb)
+        sb.push(":")
+        match m.get(k) {
+            Some(x) => write(x, &sb)
+            None    => sb.push("null")
+        }
+    }
+    sb.push("}")
+}
+
 fn write(v: Value, sb: inout strbuf) {
     match v {
-        Null      => sb.push("null")
-        Bool(b)   => sb.push(if b { "true" } else { "false" })
-        Number(n) => write_number(n, &sb)
-        String(s) => write_string(s, &sb)
-        Array(items) => {
-            sb.push("[")
-            var first = true
-            for x in items {
-                if !first { sb.push(",") }
-                first = false
-                write(x, &sb)
-            }
-            sb.push("]")
-        }
-        Object(m) => {
-            sb.push("{")
-            var keys = m.keys()
-            keys.sort(fn(a, b) => a < b)
-            var first = true
-            for k in keys {
-                if !first { sb.push(",") }
-                first = false
-                write_string(k, &sb)
-                sb.push(":")
-                match m.get(k) {
-                    Some(x) => write(x, &sb)
-                    None    => sb.push("null")
-                }
-            }
-            sb.push("}")
-        }
+        Null         => sb.push("null")
+        Bool(b)      => sb.push(if b { "true" } else { "false" })
+        Number(n)    => write_number(n, &sb)
+        String(s)    => write_string(s, &sb)
+        Array(items) => write_items(items, &sb)
+        Object(m)    => write_members(m, &sb)
     }
 }
 
-/// The JSON text for v, compact, with object keys sorted.
+/// The JSON text for v, compact, with object keys sorted. Always JSON:
+/// a NaN or an infinity is written as null, and bytes of a string that
+/// are not UTF-8 as U+FFFD. It recurses once per level of nesting,
+/// which a Value from parse keeps within max_depth.
 pub fn (v: Value) encode() -> string {
     var sb = strbuf()
     write(v, &sb)

@@ -1,3 +1,5 @@
+import "strings"
+
 @test fn matches_and_finds() {
     let re = compile("(\\d+)-(\\d+)") or panic("compile")
     assert(re.is_match("tel 123-4567 ok") && !re.is_match("none"), "is_match")
@@ -37,5 +39,77 @@
     match compile("(ab") {
         Ok(_)  => panic("accepted")
         Err(e) => assert(e.message() == "regex: expected ) at offset 3", f"message: {e.message()}")
+    }
+}
+
+fn compiles(pat: string) -> string {
+    return match compile(pat) {
+        Ok(_)  => "ok"
+        Err(e) => e.message()
+    }
+}
+
+// Compiles and matches on a task of its own, where the stack is the
+// smallest there is.
+fn match_on_a_task(pat: own string, text: own string, out: own chan string) {
+    match compile(pat) {
+        Ok(re) => match re.find(text) {
+            Some(m) => out <- f"{re.is_match(text)} {m.text(text)}"
+            None    => out <- f"{re.is_match(text)} -"
+        }
+        Err(e) => out <- e.message()
+    }
+}
+
+fn on_a_task(pat: string, text: string) -> string {
+    let out = chan string(1)
+    spawn match_on_a_task(pat.copy(), text.copy(), out.copy())
+    return <-out or "the task died"
+}
+
+@test fn nesting_is_limited_and_never_overflows_the_stack() {
+    // Groups a hundred thousand deep were a stack overflow in the parser.
+    assert(compiles(strings.repeat("(", 100000)) == "regex: nested deeper than 32 at offset 32", compiles(strings.repeat("(", 100000)))
+    assert(compiles(strings.repeat("(", 100000) + "a" + strings.repeat(")", 100000)) == "regex: nested deeper than 32 at offset 32", "closed groups too")
+    assert(compiles(strings.repeat("(a|", 5000) + "b" + strings.repeat(")", 5000)) == "regex: nested deeper than 32 at offset 96", "alternations in groups")
+    // Repeats of repeats were one in the compiler.
+    assert(compiles("a" + strings.repeat("*", 100000)) == "regex: nested deeper than 32 at offset 34", compiles("a" + strings.repeat("*", 100000)))
+    assert(compiles(strings.repeat("(", 20) + "a" + strings.repeat("?", 14) + strings.repeat(")", 20)) == "regex: nested deeper than 32 at offset 34", "groups and repeats share the limit")
+    match compile(strings.repeat("(", 33)) {
+        Err(TooDeep(at, limit)) => assert(at == 32 && limit == max_nesting, "the error says where and what the limit is")
+        _                       => panic("33 groups did not fail with TooDeep")
+    }
+    // At the limit, in the shape that costs the compiler most, on a
+    // small stack: an alternation in a repeated group at every level.
+    let deepest = strings.repeat("(c|d", max_nesting) + "a" + strings.repeat(")*e", max_nesting)
+    let fits = strings.repeat("d", max_nesting) + "a" + strings.repeat("e", max_nesting)
+    assert(on_a_task(deepest, "xx" + fits + "!") == "true " + fits, on_a_task(deepest, "xx" + fits + "!"))
+    assert(on_a_task(strings.repeat("(", 32) + "ab" + strings.repeat(")", 32), "xaby") == "true ab", "32 groups")
+    assert(on_a_task("a" + strings.repeat("?", 33) + "b", "ab") == "true ab", "33 stacked repeats are 32 deep")
+    // The limit is on nesting, not on length.
+    assert(on_a_task(strings.repeat("(a)?(b)*", 2000) + "c", "abc") == "true abc", "four thousand groups side by side")
+    assert(compiles("(((a)))((b)(c(d)))") == "ok" && compiles("((a)") == "regex: expected ) at offset 4", "ordinary patterns are untouched")
+}
+
+@test fn long_patterns_match_without_recursion() {
+    // Every alternative, optional piece and group is an instruction that
+    // consumes nothing: a chain of them was once a chain of frames.
+    assert(on_a_task(strings.repeat("a|", 50000) + "b", "xxb") == "true b", "fifty thousand alternatives")
+    assert(on_a_task(strings.repeat("a?", 50000) + "b", "xxab") == "true ab", "fifty thousand optional bytes")
+    assert(on_a_task(strings.repeat("()", 2000) + "b", "xxb") == "true b", "two thousand empty groups")
+    assert(on_a_task("(x*)*y", "xxxy") == "true xxxy" && on_a_task("(a|b)*c", "abbac!") == "true abbac", "loops over loops")
+    // Leftmost-first priority and the captures survive the change.
+    let re = compile("(a|ab)(c|bcd)(d*)") or panic("compile")
+    let m = re.find("abcd") or panic("find")
+    assert(m.text("abcd") == "abcd" && (m.group_text("abcd", 1) or "") == "a" && (m.group_text("abcd", 2) or "") == "bcd" && (m.group_text("abcd", 3) or "?") == "", "the first alternative that leads to a match wins")
+    let opt = compile("(a?)(a?)(a*)") or panic("compile")
+    let m2 = opt.find("aaa") or panic("find")
+    assert((m2.group_text("aaa", 1) or "") == "a" && (m2.group_text("aaa", 2) or "") == "a" && (m2.group_text("aaa", 3) or "") == "a", "greedy, group by group")
+    let lazy = compile("(x|y)*(z)?") or panic("compile")
+    let m3 = lazy.find("xyxw") or panic("find")
+    assert(m3.text("xyxw") == "xyx" && (m3.group_text("xyxw", 1) or "") == "x", "a repeated group keeps its last round")
+    match m3.group(2) {
+        Some(_) => panic("a group that took no part has offsets")
+        None    => { }
     }
 }

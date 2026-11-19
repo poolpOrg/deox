@@ -1127,7 +1127,9 @@ the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's
 members); `regex` (compile, is_match, find, find_from, find_all,
-replace, replace_with and split over a Pike VM with capture groups);
+replace, replace_with and split over a Pike VM with capture groups;
+nesting is limited to max_nesting and matching does not recurse, so
+no pattern overflows the stack);
 `io` (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_all, BufWriter
 that flushes when dropped, copy); `os`
@@ -1184,8 +1186,11 @@ bytes, uuid, shuffle and pick); `hash` (FNV-1a, the hash of any Map
 key, CRC-32 and Adler-32); `sha256` and `sha1` (a one-shot sum, a streaming Hasher that
 is an io.Writer, hex digests); `hmac` (over both, with a comparison in
 constant time); `log` (levels, a prefix, a time stamp, to stderr or a
-Logger over any Writer); `hex`, `base64`, `binary`,
-`json`; `flate` (DEFLATE in the language itself: inflate with an output
+Logger over any Writer); `hex`, `base64`, `binary`;
+`json` (a Value tree, an encoder, and a parser for untrusted text: it
+does not recurse, refuses nesting past max_depth, numbers no f64
+holds, invalid UTF-8 and lone surrogates, and returns an error for
+anything that is not RFC 8259); `flate` (DEFLATE in the language itself: inflate with an output
 limit, 1 GiB by default, and every malformed stream an error value;
 deflate at levels 0 to 9 with hash chains over a 32 KiB window and a
 Huffman code per block; an Inflater and a Deflater fed in pieces),

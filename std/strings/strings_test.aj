@@ -83,6 +83,9 @@ fn at(s: string, sub: string) -> int {
     assert((parse_int_base("12", 1) or -1) == -1 && (parse_int_base("", 10) or -1) == -1 && (parse_int_base("1a", 10) or -1) == -1, "refusals")
     assert((parse_float("2.5") or 0.0) == 2.5 && (parse_float("-1e3") or 0.0) == -1000.0 && (parse_float("7") or 0.0) == 7.0, "floats")
     assert((parse_float("x") or -1.0) == -1.0 && (parse_float("1.5 ") or -1.0) == -1.0 && (parse_float("") or -1.0) == -1.0, "float refusals")
+    // No limit on the spelling: six hundred digits are still a number.
+    assert((parse_float("1" + repeat("0", 600) + "e-600") or 0.0) == 1.0 && (parse_float("0." + repeat("0", 600) + "1e601") or 0.0) == 1.0, "long floats")
+    assert((parse_float(repeat("1", 600) + "x") or -1.0) == -1.0, "a long refusal")
     let big = f"{3.14159:.2f} {255:x} {7:04} {1.5e10:e}"
     assert(big == "3.14 ff 0007 1.500000e+10", f"formatted {big}")
 }

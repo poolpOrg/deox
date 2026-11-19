@@ -3625,17 +3625,24 @@ bool aj_rt_parse_int_base(aj_string s, aj_int base, aj_int *out) {
 /* A float in C's syntax, the whole string; "inf", "nan" and hex floats
  * are accepted as strtod does, surrounding space is not. */
 bool aj_rt_parse_float(aj_string s, aj_f64 *out) {
-	if (s.len == 0 || s.len > 512) return false;
-	char buf[513];
+	if (s.len == 0) return false;
+	/* strtod wants a terminator; a number with more digits than fit
+	 * here is still a number. */
+	char small[513];
+	char *buf = s.len < sizeof small ? small : malloc(s.len + 1);
+	if (buf == NULL) aj_panic_cstr("out of memory");
 	memcpy(buf, aj_str_data(s), s.len);
 	buf[s.len] = 0;
-	if (buf[0] == ' ' || buf[0] == '\t' || buf[0] == '\n') return false;
-	char *end;
-	errno = 0;
-	double v = strtod(buf, &end);
-	if (end != buf + s.len) return false;
-	*out = v;
-	return true;
+	bool ok = false;
+	if (buf[0] != ' ' && buf[0] != '\t' && buf[0] != '\n') {
+		char *end;
+		errno = 0;
+		double v = strtod(buf, &end);
+		ok = end == buf + s.len;
+		if (ok) *out = v;
+	}
+	if (buf != small) free(buf);
+	return ok;
 }
 
 bool aj_rt_parse_int(aj_string s, aj_int *out) {
