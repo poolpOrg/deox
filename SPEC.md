@@ -680,7 +680,11 @@ let same = w == [1, 2]            // w: [2]u32
 ```
 
 Only a literal adapts, element by element, and each number must fit; an
-array with a variable in it has that variable's type. An array length is
+array with a variable in it has that variable's type, wherever the
+variable stands: `[1, x]` is an array of what `x` is. The numbers of an
+array literal that nothing else types take one type together, as the two
+sides of an operator do: `[1, 2.5]` is a `[2]f64`. A tuple's elements
+are typed one by one, so `(1, 2.5)` stays an `(int, f64)`. An array length is
 an integer literal in any base, `[0x10]u8`.
 
 `[]` is the empty array literal. It has no element to take a type from,

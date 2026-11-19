@@ -2642,12 +2642,18 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		c.errorf(e.At, "[%d]%s{} needs every element; %s has no default value", length, elem, elem)
 	}
 	// With nothing wanted the first element that has a type decides it.
-	// A None before that one waits for it.
-	var waiting []*operand
+	// A None before that one waits for it, and so does an untyped
+	// number: numbers alone unify as the two sides of an operator do, to
+	// a float when one of them is (SPEC §4.2).
+	var waiting, numbers []*operand
 	for _, el := range e.Elems {
 		op := c.valueExpr(el, elem, "array element")
 		if elem == nil && isOpen(op) {
 			waiting = append(waiting, op)
+			continue
+		}
+		if elem == nil && untypedNumber(op) != types.Invalid {
+			numbers = append(numbers, op)
 			continue
 		}
 		c.fixOpen(op, elem)
@@ -2656,6 +2662,17 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			elem = t
 		}
 		c.consume(op, "build an array")
+	}
+	if elem == nil && len(numbers) > 0 {
+		elem = types.Typ[types.Int]
+		for _, op := range numbers {
+			if untypedNumber(op) == types.UntypedFloat {
+				elem = types.Typ[types.F64]
+			}
+		}
+	}
+	for _, op := range numbers {
+		c.assignTo(op, elem, "array element", op.pos)
 	}
 	for _, op := range waiting {
 		if elem == nil {
@@ -2683,6 +2700,15 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		return &operand{mode: value, typ: literalType(want, &types.Array{Len: length, Elem: elem}), pos: e.At}
 	}
 	return &operand{mode: value, typ: &types.Array{Len: length, Elem: elem}, pos: e.At}
+}
+
+// untypedNumber is the kind of op when it is an untyped integer or
+// float constant, and Invalid otherwise.
+func untypedNumber(op *operand) types.BasicKind {
+	if b, ok := op.typ.(*types.Basic); ok && op.mode == value && (b.Kind == types.UntypedInt || b.Kind == types.UntypedFloat) {
+		return b.Kind
+	}
+	return types.Invalid
 }
 
 func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
