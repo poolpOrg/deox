@@ -64,7 +64,7 @@ func (c *Checker) checkMain(d *ast.FuncDecl, sig *types.Signature) {
 	if sig.Result != nil {
 		rn, ok := sig.Result.(*types.Named)
 		if !ok || rn.Origin() != c.resultType || !types.Identical(rn.Args[0], types.Unit) {
-			c.errorf(d.At, "main returns nothing or Result[(), Error], not %s", sig.Result)
+			c.errorf(d.At, "main returns nothing or Result[(), %s], not %s", c.boxedErrorName(), sig.Result)
 		}
 	}
 }

@@ -353,6 +353,10 @@ func (c *Checker) loadPrelude() error {
 			c.universe.Insert(name, obj)
 		}
 	}
+	// And under its own name, for the package that declares a name the
+	// prelude has: prelude.Error is the boxed interface where Error is
+	// the package's own type. Any declaration named prelude hides it.
+	c.universe.Insert("prelude", &types.PkgName{Pkg: p.Package})
 	return nil
 }
 

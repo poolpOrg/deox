@@ -3799,6 +3799,47 @@ func isResultType(t types.Type, result *types.Named) bool {
 	return ok && result != nil && n.Origin() == result
 }
 
+// boxedErrorName is how the prelude's Error interface is written where
+// the current function stands: Error, or prelude.Error in a package
+// that declares an Error of its own.
+func (c *Checker) boxedErrorName() string {
+	if tn, ok := c.fn.scope.Lookup("Error").(*types.TypeName); ok && c.errorType != nil && tn.Type != types.Type(c.errorType) {
+		return "prelude.Error"
+	}
+	return "Error"
+}
+
+// ownError names t as package.Error when t is a type called Error that
+// is not the prelude's, and returns "" otherwise.
+func (c *Checker) ownError(t types.Type) string {
+	n, ok := t.(*types.Named)
+	if !ok || n.Obj == nil || n.Obj.Name() != "Error" || n.Origin() == c.errorType {
+		return ""
+	}
+	if n.Obj.Pkg != nil && n.Obj.Pkg != c.currentPkg() {
+		return n.Obj.Pkg.Name + ".Error"
+	}
+	return "this package's Error"
+}
+
+func isNamedOrigin(t types.Type, origin *types.Named) bool {
+	n, ok := t.(*types.Named)
+	return ok && origin != nil && n.Origin() == origin
+}
+
+// qualifyAgainst prints t, with its package when other would print the
+// same: two types of one name are told apart in a message.
+func (c *Checker) qualifyAgainst(t, other types.Type) string {
+	s := t.String()
+	if s != other.String() {
+		return s
+	}
+	if n, ok := t.(*types.Named); ok && n.Obj != nil && n.Obj.Pkg != nil {
+		return n.Obj.Pkg.Name + "." + s
+	}
+	return s
+}
+
 // guardExit refuses a way out of the function or the loop written in a
 // guard: a guard answers yes or no, and the subject it was asked about
 // is still to be matched by the arms below.
@@ -3830,7 +3871,15 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 		if fr == nil || fr.Origin() != c.resultType {
 			c.errorf(e.At, "? on a Result needs the enclosing function to return a Result; it returns %s", resultString(fnRes))
 		} else if conv := c.errorConversion(n.Args[1], fr.Args[1]); conv == nil {
-			c.errorf(e.At, "? cannot convert the error type %s into %s; add a variant %s(%s) to %s, or return Result[T, Error] to box it", n.Args[1], fr.Args[1], shortName(n.Args[1]), n.Args[1], fr.Args[1])
+			from, to := n.Args[1], fr.Args[1]
+			if own := c.ownError(to); own != "" && isNamedOrigin(from, c.errorType) {
+				// The usual case behind "Error into Error": a boxed
+				// error, from .wrap() say, in a function whose
+				// Result[T, Error] names the package's own type.
+				c.errorf(e.At, "? cannot convert the prelude's boxed Error into %s: a package that declares its own Error means that type by the name, so that is what this function returns; write prelude.Error for the boxed interface, -> Result[T, prelude.Error]", own)
+			} else {
+				c.errorf(e.At, "? cannot convert the error type %s into %s; add a variant %s(%s) to %s, or return Result[T, %s] to box it", c.qualifyAgainst(from, to), c.qualifyAgainst(to, from), shortName(from), from, to, c.boxedErrorName())
+			}
 		} else {
 			c.info.Conversions[e] = conv
 		}

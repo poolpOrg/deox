@@ -1499,6 +1499,14 @@ visibility, and import.
 - **Imports** name a package by path. An import brings the package name into
   scope; its exported members are reached through that name. No wildcard
   imports, so every identifier in a file is traceable to a declaration.
+  The prelude is the one package whose exports are in scope unqualified,
+  and it has a name as well: `prelude.Error`, `prelude.Option`,
+  `prelude.print`. The name is for the package that declares one of the
+  prelude's names itself, most often an `Error` enum: its own
+  declaration hides the prelude's, as an inner declaration hides an
+  outer one, and `Result[T, prelude.Error]` still says the boxed
+  interface. A declaration or an import named `prelude` hides the name
+  in turn.
 - **Visibility** is per declaration: a declaration is either exported from
   its package or private to it. The only finer grain is the `internal`
   directory rule in §8.4.

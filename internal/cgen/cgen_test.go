@@ -161,6 +161,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2 false true true\nfalse true true true false true\nfalse\ndrop made-1\ntrue true\ndrop made-2\ntrue false\nfalse true true\nfalse true\nend\ndrop shared\ndrop made-3\n",
 		},
 		{
+			file:    "ownerror.aj",
+			wantOut: "ok 2\na quarter of 6: 3 is odd\n1 is odd\na quarter of -8: negative\n5\n",
+		},
+		{
 			file:    "tempfield.aj",
 			wantOut: "xxx xxxx ? xxxxxx xxxxxx eeeeeeee ee ee bbbbbbbbb qqqqqqqqq\neee xxx llll generic 42\nxx 3 ee xx tt 200 4 205\ng 1 drop g\n",
 		},
@@ -1196,6 +1200,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/nbody/aljuna/nbody.aj", args: []string{"2000"}, must: true},
 		{file: "../../examples/wordcount.aj", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.aj", must: true},
+		{file: "../checker/testdata/ok/ownerror.aj", must: true},
 		{file: "../checker/testdata/ok/nonetest.aj", must: true},
 		{file: "../checker/testdata/ok/slicemax.aj", must: true},
 		{file: "../checker/testdata/ok/temporder.aj", must: true},

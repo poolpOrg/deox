@@ -403,6 +403,12 @@ fn main() -> Result[(), Error] {
 
 `or` accepts a value, `return ...`, `break`, `continue`, or `panic(...)`.
 
+A package may declare a type named `Error` of its own, and many do:
+there `Error` is that type, and the boxed interface is written
+`prelude.Error`, as in `fn main() -> Result[(), prelude.Error]`. The
+name `prelude` reaches whatever the prelude exports, for the package
+that declares one of its names.
+
 Scope exit:
 
 ```
