@@ -676,6 +676,15 @@ func FileSelectedFor(t target.Target, name string) bool {
 // them all. A condition that is not one is an error, and the file is
 // then kept, so the mistake is reported once and not again as every
 // name the file declares going missing.
+// TestFileSelectedFor reports whether name is a test file of a test
+// build for t: it ends in _test.aj, and what stands before _test
+// selects it as it would any other file, so x_windows_test.aj is a
+// test for Windows alone.
+func TestFileSelectedFor(t target.Target, name string) bool {
+	base, ok := strings.CutSuffix(name, "_test.aj")
+	return ok && FileSelectedFor(t, base+".aj")
+}
+
 func (c *Checker) buildSelected(f *ast.File) bool {
 	t := c.cfg.Target.Resolve()
 	keep := true

@@ -445,7 +445,7 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 	var files []*ast.File
 	for _, name := range names {
 		if !strings.HasSuffix(name, ".aj") || !c.fileSelected(name) {
-			if !(c.testBuild && strings.HasSuffix(name, "_test.aj")) {
+			if !(c.testBuild && TestFileSelectedFor(c.cfg.Target, name)) {
 				continue
 			}
 		}

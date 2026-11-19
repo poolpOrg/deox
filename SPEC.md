@@ -2313,7 +2313,9 @@ cheap and greppable: a **file-name suffix** selects the operating system,
 the architecture, or both. A file ending in `_openbsd` builds only there,
 `_arm64` only there, `_linux_amd64` only on that pair. A file-level build
 condition handles combinations the suffix cannot express. A file with a
-`_test` suffix belongs to the package's test build and nothing else.
+`_test` suffix belongs to the package's test build and nothing else,
+and what stands before `_test` selects it like any other file:
+`pipe_windows_test.aj` holds tests for Windows alone.
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd` and
 `windows`, the architectures `amd64` and `arm64`; any other word after an underscore is

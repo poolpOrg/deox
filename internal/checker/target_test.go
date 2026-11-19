@@ -269,6 +269,30 @@ func TestBuildConditionInPackage(t *testing.T) {
 	if _, errs = CheckDir(Config{StdRoot: stdRoot, Test: true, Target: target.Target{OS: other, Arch: "amd64"}}, dir); len(errs) == 0 {
 		t.Errorf("an included test file was not checked")
 	}
+
+	// And so is its name: a test file with a system before _test is a
+	// test for that system alone.
+	dir = writePkg(t, map[string]string{
+		"p.aj":                     "pub fn one() -> int { return 1 }\n",
+		"p_test.aj":                "@test fn t_one() {\n\tassert(one() == 1, \"one\")\n}\n",
+		"p_" + other + "_test.aj":  "@test fn t_other() {\n\tassert(missing() == 1, \"one\")\n}\n",
+		"p_" + other + "_arm64.aj": "pub fn one() -> int { return 2 }\n",
+	})
+	if _, errs = CheckDir(Config{StdRoot: stdRoot, Test: true}, dir); len(errs) != 0 {
+		t.Errorf("a test file named for %s was checked here: %v", other, errs)
+	}
+	if _, errs = CheckDir(Config{StdRoot: stdRoot, Test: true, Target: target.Target{OS: other, Arch: "amd64"}}, dir); len(errs) == 0 {
+		t.Errorf("a test file named for %s was not checked for it", other)
+	}
+	for name, want := range map[string]bool{
+		"a_test.aj": true, "a.aj": false, "a_" + other + "_test.aj": false,
+		"a_" + target.Host().OS + "_test.aj": true, "a_" + target.Host().OS + "_" + target.Host().Arch + "_test.aj": true,
+		"a_test_" + other + ".aj": false, "snake_case_test.aj": true,
+	} {
+		if got := TestFileSelectedFor(target.Host(), name); got != want {
+			t.Errorf("%s: a test file here: %v, want %v", name, got, want)
+		}
+	}
 }
 
 // TestStdChecksForEveryTarget checks a program that reaches the
