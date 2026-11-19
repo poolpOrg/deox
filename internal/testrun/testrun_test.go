@@ -10,9 +10,13 @@ import (
 	"time"
 )
 
-// linksOpenSSL names the packages whose test binaries link libssl and
-// libcrypto: tls says `link "ssl"`, and https imports it.
-var linksOpenSSL = map[string]bool{"tls": true, "https": true}
+// linksOpenSSL names the packages whose test binaries link libssl or
+// libcrypto: tls says `link "ssl"`, and https imports it; pkey says
+// `link "crypto"`, and rsa, ecdsa, ecdh and x509 are written over it.
+var linksOpenSSL = map[string]bool{
+	"tls": true, "https": true,
+	"pkey": true, "rsa": true, "ecdsa": true, "ecdh": true, "x509": true,
+}
 
 // haveOpenSSL reports whether the C compiler can link libssl and
 // libcrypto, by linking an empty program against them once.

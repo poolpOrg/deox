@@ -1,10 +1,15 @@
 """The public-key half of scripts/crypto_vectors.py: the known-answer
-tables of std/{curve25519,x25519,ed25519}/vectors_test.aj.
+tables of std/{curve25519,x25519,ed25519,rsa,ecdsa,ecdh}/vectors_test.aj.
 
     python3 -I scripts/crypto_vectors.py pubkey WYCHEPROOF COMMIT MISC
 
     WYCHEPROOF  testvectors_v1/ of github.com/C2SP/wycheproof
-                (x25519_test.json, ed25519_test.json)
+                (x25519_test.json, ed25519_test.json, and for the packages over
+                libcrypto rsa_signature_2048_sha256_test.json,
+                rsa_pss_2048_sha256_mgf1_32_test.json,
+                rsa_oaep_2048_sha256_mgf1sha256_test.json,
+                ecdsa_secp256r1_sha256_test.json and its _p1363 twin, and
+                ecdh_secp256r1_ecpoint_test.json)
     COMMIT      the commit of Wycheproof they are from, which the tables name
     MISC        a directory holding, from github.com/openssl/openssl,
                 test/recipes/30-test_evp_data/evppkey_ecx.txt as
@@ -174,6 +179,7 @@ def main(args, lib):
     h = lib.h
     cv = load_curve()
     curve_tables(cv, lib)
+    libcrypto_tables(wy, at_commit, lib)
 
     # --- x25519 -------------------------------------------------------
     rfc = []
@@ -268,4 +274,83 @@ def main(args, lib):
             "github.com/novifinancial/ed25519-speccheck (Chalkias, Garillot and",
             "Nikolaenko, \"Taming the many EdDSAs\"), on which verifiers disagree.",
         ], spec),
+    ])
+
+
+def grouped(path, key_of, fields):
+    """The cases of a Wycheproof file whose groups each carry a key:
+    the keys, in order, and one line per case that names its key by
+    index."""
+    j = json.load(open(path, encoding="utf-8"))
+    keys, lines, counts = [], [], {}
+    for group in j["testGroups"]:
+        key = key_of(group)
+        if key not in keys:
+            keys.append(key)
+        for t in group["tests"]:
+            counts[t["result"]] = counts.get(t["result"], 0) + 1
+            flags = ",".join(t["flags"]) or "-"
+            lines.append(" ".join([str(t["tcId"]), t["result"], flags, str(keys.index(key))] + [fields(t, f) for f in fields.names]))
+    assert len(lines) == j["numberOfTests"]
+    summary = ", ".join(f"{n} {r}" for r, n in sorted(counts.items(), reverse=True))
+    return keys, lines, f"{len(lines)} cases: {summary}"
+
+
+def libcrypto_tables(wy, at_commit, lib):
+    """The tables of std/{rsa,ecdsa,ecdh}/vectors_test.aj: one file of
+    Wycheproof per operation, for the commonest parameters. The
+    compiler's tests run every file."""
+    h = lib.h
+
+    def fields(*names):
+        def get(t, name):
+            return h(t[name])
+        get.names = names
+        return get
+
+    def wy_table(name, file, what, keys_doc, key_of, names):
+        keys, lines, summary = grouped(os.path.join(wy, file), key_of, fields(*names))
+        return [
+            lib.table(name + "_keys", keys_doc, [h(k) for k in keys]),
+            lib.table(name, [
+                f"Case, result, flags, the index of the key, {what}: the whole of",
+                f"{file} of Project Wycheproof, {summary}",
+                at_commit,
+            ], lines),
+        ]
+
+    spki_doc = ["The public keys of the table below, as SubjectPublicKeyInfo."]
+    lib.write("rsa", lib.GENERATED, [
+        *wy_table("pkcs1", "rsa_signature_2048_sha256_test.json", "message, signature", spki_doc,
+                  lambda g: g["publicKeyDer"], ["msg", "sig"]),
+        *wy_table("pss", "rsa_pss_2048_sha256_mgf1_32_test.json", "message, signature", spki_doc,
+                  lambda g: g["publicKeyDer"], ["msg", "sig"]),
+        *wy_table("oaep", "rsa_oaep_2048_sha256_mgf1sha256_test.json", "message, ciphertext, label",
+                  ["The private key of the table below, as PKCS #8."],
+                  lambda g: g["privateKeyPkcs8"], ["msg", "ct", "label"]),
+    ])
+    lib.write("ecdsa", lib.GENERATED, [
+        *wy_table("der", "ecdsa_secp256r1_sha256_test.json", "message, signature in DER", spki_doc,
+                  lambda g: g["publicKeyDer"], ["msg", "sig"]),
+        *wy_table("p1363", "ecdsa_secp256r1_sha256_p1363_test.json", "message, signature at fixed width", spki_doc,
+                  lambda g: g["publicKeyDer"], ["msg", "sig"]),
+    ])
+    j = json.load(open(os.path.join(wy, "ecdh_secp256r1_ecpoint_test.json"), encoding="utf-8"))
+    lines, counts = [], {}
+    for group in j["testGroups"]:
+        assert group["curve"] == "secp256r1" and group["encoding"] == "ecpoint"
+        for t in group["tests"]:
+            counts[t["result"]] = counts.get(t["result"], 0) + 1
+            lines.append(" ".join([str(t["tcId"]), t["result"], ",".join(t["flags"]) or "-", h(t["private"]),
+                                   h(t["public"]), h(t["shared"])]))
+    assert len(lines) == j["numberOfTests"]
+    summary = ", ".join(f"{n} {r}" for r, n in sorted(counts.items(), reverse=True))
+    lib.write("ecdh", lib.GENERATED, [
+        lib.table("ecpoint", [
+            "Case, result, flags, the private scalar (as an INTEGER's contents: it may",
+            "be short or carry a leading zero), the peer's point, the shared secret:",
+            f"the whole of ecdh_secp256r1_ecpoint_test.json of Project Wycheproof, {len(lines)}",
+            f"cases: {summary}",
+            at_commit,
+        ], lines),
     ])
