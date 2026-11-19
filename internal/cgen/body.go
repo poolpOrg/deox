@@ -368,6 +368,7 @@ func (g *Gen) genBlockStmts(stmts []ast.Stmt) {
 
 func (g *Gen) genStmt(s ast.Stmt) {
 	saved := g.at(s.Pos())
+	g.coverStmt(s)
 	g.pushTemps()
 	g.genStmt0(s)
 	g.flushTemps()
@@ -861,6 +862,7 @@ func (g *Gen) genBranch(b *ast.Block, result string) {
 	last := b.Stmts[len(b.Stmts)-1]
 	if es, ok := last.(*ast.ExprStmt); ok {
 		saved := g.at(es.Pos())
+		g.coverStmt(es)
 		g.pushTemps()
 		g.assignBranch(result, es.X)
 		g.flushTemps()
@@ -1494,6 +1496,7 @@ func (g *Gen) elementAt(t types.Type, base, idx string) string {
 // genExpr emits the statements an expression needs and returns a C
 // expression for its value. consume says the caller takes ownership.
 func (g *Gen) genExpr(e ast.Expr, consume bool) string {
+	g.coverExpr(e)
 	switch x := e.(type) {
 	case *ast.ParenExpr:
 		return g.genExpr(x.X, consume)

@@ -16,6 +16,8 @@ import (
 
 	"github.com/poolpOrg/aljunalang/internal/cgen"
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/cover"
+	"github.com/poolpOrg/aljunalang/internal/types"
 )
 
 // Options configures a run.
@@ -25,6 +27,17 @@ type Options struct {
 	Timeout time.Duration // per test; 60s when zero
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
+
+	// Cover instruments the package under test and reports the share of
+	// its statements the tests ran (SPEC §10). CoverCount counts how often
+	// each block ran instead of whether it did. CoverPkg, when not empty,
+	// is the comma-separated list of package patterns to instrument
+	// instead (cover.Matcher). CoverProfile, when not empty, is the file
+	// the merged profile of the run is written to.
+	Cover        bool
+	CoverCount   bool
+	CoverPkg     string
+	CoverProfile string
 }
 
 // Result summarises a run.
@@ -32,6 +45,9 @@ type Result struct {
 	Passed, Failed int
 	Names          []string
 	Benches        []BenchResult
+	// Coverage is the profile of a run with Options.Cover, merged over
+	// the tests; nil otherwise.
+	Coverage *cover.Profile
 }
 
 // BenchResult is one @bench function's measurement.
@@ -55,7 +71,13 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
-	c, err := cgen.GenerateTests(info)
+	var c string
+	var err error
+	if opts.Cover {
+		c, err = generateCover(opts, dir, info, out)
+	} else {
+		c, err = cgen.GenerateTests(info)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -94,12 +116,22 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		timeout = 60 * time.Second
 	}
 	res := &Result{}
+	// Each test is a process and writes a profile of its own name here.
+	coverDir := filepath.Join(tmp, "cover")
+	if opts.Cover {
+		if err := os.Mkdir(coverDir, 0o755); err != nil {
+			return nil, fmt.Errorf("coverage: %w", err)
+		}
+	}
 	for _, name := range strings.Fields(string(list)) {
 		res.Names = append(res.Names, name)
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		cmd := exec.CommandContext(ctx, bin, "--run", name)
 		cmd.Dir = dir
+		if opts.Cover {
+			cmd.Env = append(os.Environ(), "ALJUNA_COVERDIR="+coverDir)
+		}
 		var output bytes.Buffer
 		cmd.Stdout = &output
 		cmd.Stderr = &output
@@ -125,14 +157,49 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			}
 		}
 	}
+	// The figure goes on the summary line, as Go puts it on a package's.
+	figure := ""
+	if opts.Cover && len(res.Names) > 0 {
+		// No profile at all when every test was killed at its timeout.
+		res.Coverage = &cover.Profile{Mode: "set"}
+		if written, _ := os.ReadDir(coverDir); len(written) > 0 {
+			if res.Coverage, err = cover.ReadPath(coverDir); err != nil {
+				return res, err
+			}
+		}
+		covered, total := res.Coverage.Statements()
+		figure = fmt.Sprintf(", coverage: %.1f%% of statements", cover.Percent(covered, total))
+		if total == 0 {
+			// A package of builtins and declarations.
+			figure = ", coverage: [no statements]"
+		}
+		if opts.CoverPkg != "" {
+			figure += " in " + opts.CoverPkg
+		}
+		if opts.CoverProfile != "" {
+			if err := writeProfile(opts.CoverProfile, res.Coverage); err != nil {
+				return res, err
+			}
+		}
+	}
 	switch {
 	case res.Failed > 0:
-		fmt.Fprintf(out, "FAIL: %d passed, %d failed\n", res.Passed, res.Failed)
+		fmt.Fprintf(out, "FAIL: %d passed, %d failed%s\n", res.Passed, res.Failed, figure)
 	case res.Passed > 0 || !opts.Bench:
-		fmt.Fprintf(out, "ok: %d passed\n", res.Passed)
+		fmt.Fprintf(out, "ok: %d passed%s\n", res.Passed, figure)
 	}
 	if opts.Bench {
-		if err := runBenches(bin, dir, res, out); err != nil {
+		var env []string
+		if opts.Cover {
+			// The figure is of the tests; what the benches run is written
+			// apart and left behind.
+			benchDir := filepath.Join(tmp, "cover-bench")
+			if err := os.Mkdir(benchDir, 0o755); err != nil {
+				return res, fmt.Errorf("coverage: %w", err)
+			}
+			env = append(os.Environ(), "ALJUNA_COVERDIR="+benchDir)
+		}
+		if err := runBenches(bin, dir, env, res, out); err != nil {
 			return res, err
 		}
 	}
@@ -140,8 +207,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 }
 
 // runBenches runs each @bench function in a process of its own and
-// prints its nanoseconds per iteration.
-func runBenches(bin, dir string, res *Result, out io.Writer) error {
+// prints its nanoseconds per iteration. env is the environment of each,
+// nil for this process's.
+func runBenches(bin, dir string, env []string, res *Result, out io.Writer) error {
 	list, err := exec.Command(bin, "--list-benches").Output()
 	if err != nil {
 		return fmt.Errorf("listing benches: %v", err)
@@ -149,6 +217,7 @@ func runBenches(bin, dir string, res *Result, out io.Writer) error {
 	for _, name := range strings.Fields(string(list)) {
 		cmd := exec.Command(bin, "--bench", name)
 		cmd.Dir = dir
+		cmd.Env = env
 		var output bytes.Buffer
 		cmd.Stdout = &output
 		cmd.Stderr = os.Stderr
@@ -166,6 +235,46 @@ func runBenches(bin, dir string, res *Result, out io.Writer) error {
 		}
 		res.Benches = append(res.Benches, BenchResult{Name: name, Iters: iters, NsPerOp: ns})
 		fmt.Fprintf(out, "bench %-30s %12d ns/op  (%d iterations)\n", name, ns, iters)
+	}
+	return nil
+}
+
+// generateCover generates the test binary's C with the counters of a
+// coverage build: of the package under test, or of the packages
+// Options.CoverPkg names.
+func generateCover(opts Options, dir string, info *checker.Info, out io.Writer) (string, error) {
+	instrument := func(p *types.Package) bool { return p.IsMain }
+	var m *cover.Matcher
+	if opts.CoverPkg != "" {
+		var err error
+		if m, err = cover.NewMatcher(opts.CoverPkg, dir, opts.StdRoot); err != nil {
+			return "", err
+		}
+		instrument = func(p *types.Package) bool { return m.Match(p.Path, p.Dir) }
+	}
+	c, err := cgen.GenerateTestsCover(info, cgen.CoverOptions{Count: opts.CoverCount, Package: instrument, FileName: cover.FileNamer(opts.StdRoot)})
+	if err != nil {
+		return "", err
+	}
+	if m != nil {
+		for _, p := range m.Unmatched() {
+			fmt.Fprintf(out, "warning: -coverpkg: no package of this test matches %s\n", p)
+		}
+	}
+	return c, nil
+}
+
+func writeProfile(path string, p *cover.Profile) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return fmt.Errorf("coverage profile: %w", err)
+	}
+	if err := p.Write(f); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("coverage profile: %w", err)
 	}
 	return nil
 }

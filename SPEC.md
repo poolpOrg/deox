@@ -1471,7 +1471,9 @@ A benchmark is a `@bench` function with one `int` parameter, the
 iteration count, that runs its body that many times. `aljuna test
 -bench DIR` runs the tests and then each benchmark in a process of its
 own, doubling the count until a run takes half a second, and reports
-the nanoseconds per iteration of that run.
+the nanoseconds per iteration of that run. `aljuna test -cover DIR`
+also reports the share of the package's statements the tests ran
+(§10).
 
 ### 8.6 Linking
 
@@ -1633,6 +1635,47 @@ signatures and C-layout types at the boundary.
   The standard library is documented throughout, and its tests keep it
   so: a package without an overview, or an exported name without its
   comment, fails `go test ./internal/doc`.
+- **Coverage** (`internal/cgen/cover.go`, `internal/cover`).
+  `aljuna test -cover DIR` counts the statements of the package under
+  test that its tests run and adds the share to the summary line:
+  `ok: 9 passed, coverage: 96.5% of statements`. The model is Go's. The
+  C backend gives every basic block a counter: a block is a run of
+  statements entered only at its top, so a statement that may leave or
+  that holds code of its own ends its block (an `if`, a loop, a
+  `match`, a `select`, a closure, a `defer`, a `?`, an `or return`),
+  what follows it starts another, and what it holds are blocks
+  themselves: a branch, a loop body, a match arm, a select case, a
+  closure body, a deferred statement, the block or the jump of an `or`.
+  A counter belongs to a place in the source, so the instances of a
+  generic function share one set, and a generic function nothing
+  instantiates is listed as not run. Code in `_test.aj` files is not
+  counted. `-covermode=set`, the default, stores a 1, which is right
+  from any number of threads; `-covermode=count` counts with atomic
+  adds and costs several times more. `-coverpkg=PATH,...` instruments
+  other packages instead, standard ones included: an import path,
+  `PATH/...` for what is under it, `.` for the package under test,
+  `./...` for its module, `...` for the whole program.
+
+  The counters and a table of where each block is are static data of
+  the unit, and the runtime writes them out when the process ends: at
+  the end of `main`, at `os.exit`, and at a panic, since a run that
+  panics is one whose coverage is wanted; a process killed by a signal
+  or at a test's timeout writes nothing. The profile is the text
+  format of Go's, a `mode:` line then
+  `file:line.col,line.col statements count` per block, so tools that
+  read Go's read it. A file is named by its path from the root of its
+  module, or by its absolute path when it is of the standard library
+  or of no module. Each process writes a file of its own into the
+  directory `$ALJUNA_COVERDIR`; `aljuna test` gives each test one and
+  merges them, and `-coverprofile=FILE` keeps the result. `aljuna
+  build -cover` makes any program write one the same way.
+  `aljuna cover -func=FILE` prints the share of each function and the
+  total, and `aljuna cover -html=FILE -o OUT.html` writes one static
+  page of the sources with what ran and what did not marked; FILE may
+  be a directory of profiles. Without `-cover` the generated C is byte
+  for byte what it was, and the objects of a coverage build have cache
+  keys of their own. `-cover` composes with `-g`; the LLVM backend
+  writes no counters, and `-cover` with `-backend=llvm` is refused.
 - **Language server** (`internal/lsp`, `aljuna lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain

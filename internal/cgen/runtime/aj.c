@@ -59,6 +59,7 @@ __attribute__((noreturn)) void aj_panic_cstr(const char *msg) {
 	aj_backtrace();
 	aj_unwind();
 	fflush(stdout);
+	aj_cov_flush();
 	abort();
 }
 
@@ -69,6 +70,7 @@ __attribute__((noreturn)) void aj_panic(aj_string msg) {
 	aj_backtrace();
 	aj_unwind();
 	fflush(stdout);
+	aj_cov_flush();
 	abort();
 }
 
@@ -3667,3 +3669,68 @@ bool aj_rt_parse_int(aj_string s, aj_int *out) {
 	}
 	return true;
 }
+
+/* ------------------------------------------------------------------ */
+/* Coverage (SPEC §10): begin                                          */
+/*                                                                     */
+/* Units register from constructors, so before aj_init. The profile is */
+/* Go's text format, one line per block:                               */
+/*   file:line.col,line.col statements count                           */
+/* It is written by exit (the end of main and os.exit both get there)  */
+/* and by a panic, which aborts without running exit's handlers. Each  */
+/* process writes a file of its own name, so a program that starts     */
+/* copies of itself loses nothing.                                     */
+
+static aj_cov_unit *aj_cov_units;
+static pthread_mutex_t aj_cov_mu = PTHREAD_MUTEX_INITIALIZER;
+static bool aj_cov_done;
+
+void aj_cov_register(aj_cov_unit *u) {
+	if (aj_cov_units == NULL) atexit(aj_cov_flush);
+	u->next = aj_cov_units;
+	aj_cov_units = u;
+}
+
+void aj_cov_flush(void) {
+	if (aj_cov_units == NULL) return;
+	/* A second panic, or a panic during exit, waits for the first writer
+	 * instead of aborting under it. */
+	pthread_mutex_lock(&aj_cov_mu);
+	if (aj_cov_done) {
+		pthread_mutex_unlock(&aj_cov_mu);
+		return;
+	}
+	aj_cov_done = true;
+	const char *dir = getenv("ALJUNA_COVERDIR");
+	if (dir == NULL || dir[0] == '\0') {
+		fprintf(stderr, "warning: ALJUNA_COVERDIR is not set, so no coverage profile is written\n");
+		pthread_mutex_unlock(&aj_cov_mu);
+		return;
+	}
+	static char path[4096];
+	int len = snprintf(path, sizeof path, "%s/cov.%ld.%lld.txt", dir, (long)getpid(), (long long)aj_unix_ns());
+	FILE *f = len > 0 && (size_t)len < sizeof path ? fopen(path, "w") : NULL;
+	if (f == NULL) {
+		fprintf(stderr, "warning: cannot write the coverage profile in %s: %s\n", dir, strerror(errno));
+		pthread_mutex_unlock(&aj_cov_mu);
+		return;
+	}
+	bool count = false;
+	for (aj_cov_unit *u = aj_cov_units; u != NULL; u = u->next) count = count || u->count;
+	fprintf(f, "mode: %s\n", count ? "count" : "set");
+	for (aj_cov_unit *u = aj_cov_units; u != NULL; u = u->next) {
+		for (uint32_t i = 0; i < u->n; i++) {
+			const aj_cov_block *b = &u->blocks[i];
+			unsigned long long c = u->count
+				? (unsigned long long)__atomic_load_n(&((const uint64_t *)u->counters)[i], __ATOMIC_RELAXED)
+				: (unsigned long long)((const unsigned char *)u->counters)[i];
+			fprintf(f, "%s:%u.%u,%u.%u %u %llu\n", u->files[b->file],
+				(unsigned)b->line0, (unsigned)b->col0, (unsigned)b->line1, (unsigned)b->col1, (unsigned)b->stmts, c);
+		}
+	}
+	if (fclose(f) != 0) fprintf(stderr, "warning: writing the coverage profile %s: %s\n", path, strerror(errno));
+	pthread_mutex_unlock(&aj_cov_mu);
+}
+
+/* Coverage: end                                                       */
+/* ------------------------------------------------------------------ */

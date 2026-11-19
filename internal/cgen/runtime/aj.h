@@ -812,4 +812,31 @@ done:
 	return true;
 }
 
+/* ------------------------------------------------------------------ */
+/* Coverage (SPEC §10, aljuna test -cover)                             */
+/*                                                                     */
+/* A unit built for coverage holds one counter per basic block and a   */
+/* table saying where each block is; it registers both before main.    */
+/* The profile is written when the process ends.                       */
+
+typedef struct aj_cov_block {
+	uint32_t file;        /* index into the unit's files */
+	uint32_t line0, col0; /* the block starts here */
+	uint32_t line1, col1; /* and ends before here */
+	uint32_t stmts;       /* statements in the block */
+} aj_cov_block;
+
+typedef struct aj_cov_unit {
+	struct aj_cov_unit *next;
+	const void *counters; /* unsigned char[n] (set) or uint64_t[n] (count) */
+	const aj_cov_block *blocks;
+	const char *const *files;
+	uint32_t n;
+	int count; /* the counters count; otherwise they are flags */
+} aj_cov_unit;
+
+void aj_cov_register(aj_cov_unit *u);
+/* Writes the profile once, to a new file in $ALJUNA_COVERDIR. */
+void aj_cov_flush(void);
+
 #endif

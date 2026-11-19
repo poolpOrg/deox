@@ -78,7 +78,13 @@ cleanup, no tracing garbage collector.
   missing.
 - `internal/testrun` — `aljuna test DIR`: builds the package's test
   binary and runs each `@test` function in a process of its own; with
-  `-bench`, each `@bench` function after them, reporting ns/op.
+  `-bench`, each `@bench` function after them, reporting ns/op; with
+  `-cover`, the share of the package's statements the tests ran.
+- `internal/cover` — coverage profiles (Go's text format), written by
+  programs the C backend built with `-cover` (`internal/cgen/cover.go`
+  places a counter per basic block): merging them, `aljuna cover
+  -func` for a figure per function and `aljuna cover -html` for a page
+  of the sources with what ran and what did not.
 - `internal/format` — `aljuna fmt`: prints a parsed file back in the
   canonical style of SYNTAX.md §20b with its comments, checked by a
   golden pair for each rule and a round trip over every source file in
@@ -133,6 +139,8 @@ go build -o aljuna ./cmd/aljuna
 ./aljuna build -o app internal/checker/testdata/modules/app/cmd/app   # a package in a module
 ./aljuna test std/strings                                            # a package's @test functions
 ./aljuna test -bench std/sha256                                      # its tests, then its @bench functions
+./aljuna test -cover -coverprofile=cover.out std/json                # and the share of its statements they ran
+./aljuna cover -func=cover.out                                       # per function; -html=cover.out -o cover.html for a page
 ./aljuna fmt std examples                                            # rewrite in the canonical style; -l lists
 ./aljuna doc strings.split                                           # a declaration's documentation; doc strings for the package
 ./aljuna doc -html -o site std                                       # the standard library as a static site

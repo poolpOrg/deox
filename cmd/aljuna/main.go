@@ -9,6 +9,10 @@
 //	aljuna build PATH    compile the package at PATH to an executable (-o NAME; -g for a debugger)
 //	                     check, emit and build take -target OS/ARCH to work for another platform
 //	aljuna test DIR      build the test binary of the package at DIR and run its @test functions
+//	                     -cover reports the share of the package's statements the tests ran,
+//	                     -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
+//	aljuna cover -func=FILE          print the coverage of each function in a profile, and the total
+//	aljuna cover -html=FILE -o OUT   write a page of the sources with what ran and what did not
 //	aljuna fmt PATH...   rewrite the .aj files at PATH (files or directories) in the canonical style; -l lists instead
 //	aljuna get DIR       fetch the git dependencies of the module above DIR and write aljuna.lock
 //	aljuna doc PATH      print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
@@ -41,6 +45,7 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/cgen"
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/cover"
 	"github.com/poolpOrg/aljunalang/internal/doc"
 	"github.com/poolpOrg/aljunalang/internal/format"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
@@ -50,10 +55,11 @@ import (
 	"github.com/poolpOrg/aljunalang/internal/target"
 	"github.com/poolpOrg/aljunalang/internal/testrun"
 	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/aljunalang/internal/types"
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-g] [-o OUT]|test [-v] [-bench]|get) [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] PATH\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH..\n       aljuna lsp\n\n-target OS/ARCH makes check, emit and build work for another platform: linux, linux-musl, darwin,\nopenbsd, freebsd or netbsd on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH).\nThe C compiler for another target is $CC, else zig cc when zig is installed, else clang --target=TRIPLE;\n-sysroot DIR (default $ALJUNA_SYSROOT) is passed to it as --sysroot. test runs what it builds, so it\ntakes only this machine as its target.")
+	fmt.Fprintln(os.Stderr, "usage: aljuna (tokens|parse|check|emit|build [-g] [-cover] [-o OUT]|test [-v] [-bench] [-cover]|get) [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] PATH\n       aljuna test [-cover] [-covermode=set|count] [-coverpkg=PATH,...] [-coverprofile=FILE] DIR\n       aljuna cover -func=FILE\n       aljuna cover -html=FILE -o OUT.html\n       aljuna fmt [-l] PATH...\n       aljuna mod (tidy|verify) [DIR]\n       aljuna doc [-all] PATH [NAME]\n       aljuna doc [-all] -html -o DIR PATH..\n       aljuna lsp\n\n-target OS/ARCH makes check, emit and build work for another platform: linux, linux-musl, darwin,\nopenbsd, freebsd or netbsd on amd64 or arm64 (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH).\nThe C compiler for another target is $CC, else zig cc when zig is installed, else clang --target=TRIPLE;\n-sysroot DIR (default $ALJUNA_SYSROOT) is passed to it as --sysroot. test runs what it builds, so it\ntakes only this machine as its target.\n\n-cover counts the statements that run, in the package under test or, with -coverpkg, in the packages\nnamed (import paths, PATH/..., ./... for the module, ... for everything). test prints the share and\n-coverprofile=FILE keeps the profile, in the format of Go's, for aljuna cover; a program from build -cover\nwrites one into the directory $ALJUNA_COVERDIR each time it ends. The C backend only.")
 	os.Exit(2)
 }
 
@@ -116,7 +122,11 @@ func fatal(err error) {
 
 // build compiles the generated C with the system compiler. A debug build
 // carries #line directives and debug information (SPEC §10).
-func build(name, out string, src []byte, debug bool) {
+func build(name, out string, src []byte, debug bool, cov *coverFlags) {
+	if cov != nil && backend == "llvm" {
+		fmt.Fprintln(os.Stderr, "-cover is not supported by the LLVM backend: only the C backend writes the counters; build with the C backend (drop -backend=llvm) to measure coverage")
+		os.Exit(2)
+	}
 	if debug && backend == "llvm" {
 		fmt.Fprintln(os.Stderr, "-g is not supported by the LLVM backend: its IR carries no debug metadata; build with the C backend (drop -backend=llvm) to debug")
 		os.Exit(2)
@@ -124,7 +134,22 @@ func build(name, out string, src []byte, debug bool) {
 	info := check(name, src)
 	var units []cgen.Unit
 	ll := ""
-	if debug {
+	if cov != nil {
+		var err error
+		opts, m, err := cov.options(name)
+		if err != nil {
+			fatal(err)
+		}
+		units, err = cgen.GeneratePackagesCover(info, opts, debug)
+		if err != nil {
+			fatal(err)
+		}
+		if m != nil {
+			for _, p := range m.Unmatched() {
+				fmt.Fprintf(os.Stderr, "warning: -coverpkg: no package of this program matches %s\n", p)
+			}
+		}
+	} else if debug {
 		var err error
 		units, err = cgen.GenerateDebug(info)
 		if err != nil {
@@ -174,6 +199,13 @@ func build(name, out string, src []byte, debug bool) {
 		// The flags are part of every object's cache key below, so a debug
 		// object is never linked into a release build or the reverse.
 		cflags = append([]string{"-std=gnu11"}, append(debugFlags, cflags[2:]...)...)
+	}
+	if cov != nil {
+		// Nothing reads the macro: it is in the flags, and so in every
+		// cache key below, to keep the objects and the executable of a
+		// coverage build apart from those of any other, including a unit
+		// that holds no counter and has the same text either way.
+		cflags = append(cflags, "-DAJ_COVER="+cov.mode)
 	}
 	if flags := os.Getenv("ALJUNA_CFLAGS"); flags != "" {
 		cflags = append(strings.Fields(flags), cflags...)
@@ -272,6 +304,120 @@ func build(name, out string, src []byte, debug bool) {
 			os.Rename(tmp, cached)
 		}
 	}
+}
+
+// coverFlags are the coverage flags of build and test: -cover,
+// -covermode, -coverpkg and -coverprofile.
+type coverFlags struct {
+	mode    string // "set" or "count"
+	pkgs    string // -coverpkg, "" for the entry package alone
+	profile string // -coverprofile, test only
+}
+
+// parse reads a coverage flag at the head of args into *c, allocating
+// it, and reports how many arguments it took: none when the head is not
+// one. Any of the flags asks for coverage, as in Go.
+func (c *coverFlags) parse(args []string) (*coverFlags, int, error) {
+	if c == nil {
+		c = &coverFlags{mode: "set"}
+	}
+	switch {
+	case args[0] == "-cover":
+		return c, 1, nil
+	case strings.HasPrefix(args[0], "-covermode="):
+		switch m := strings.TrimPrefix(args[0], "-covermode="); m {
+		case "set":
+			c.mode = "set"
+		case "count", "atomic":
+			// The tasks of a program run on several threads, so a count
+			// is always an atomic one.
+			c.mode = "count"
+		default:
+			return nil, 0, fmt.Errorf("unknown -covermode %q; use set (whether a block ran) or count (how many times)", m)
+		}
+		return c, 1, nil
+	case strings.HasPrefix(args[0], "-coverpkg="):
+		c.pkgs = strings.TrimPrefix(args[0], "-coverpkg=")
+		return c, 1, nil
+	case strings.HasPrefix(args[0], "-coverprofile="):
+		c.profile = strings.TrimPrefix(args[0], "-coverprofile=")
+		if c.profile == "" {
+			return nil, 0, fmt.Errorf("-coverprofile= needs a file name")
+		}
+		return c, 1, nil
+	}
+	return nil, 0, nil
+}
+
+// options turns the flags into what the generator needs for the program
+// at name, and the matcher of -coverpkg when there is one.
+func (c *coverFlags) options(name string) (cgen.CoverOptions, *cover.Matcher, error) {
+	std := stdRoot()
+	opts := cgen.CoverOptions{Count: c.mode == "count", FileName: cover.FileNamer(std),
+		Package: func(p *types.Package) bool { return p.IsMain }}
+	if c.pkgs == "" {
+		return opts, nil, nil
+	}
+	dir := name
+	if st, err := os.Stat(name); err == nil && !st.IsDir() {
+		dir = filepath.Dir(name)
+	}
+	m, err := cover.NewMatcher(c.pkgs, dir, std)
+	if err != nil {
+		return opts, nil, err
+	}
+	opts.Package = func(p *types.Package) bool { return m.Match(p.Path, p.Dir) }
+	return opts, m, nil
+}
+
+// coverCommand is `aljuna cover -func=FILE` and `aljuna cover -html=FILE
+// -o OUT`. FILE is a profile, or a directory of them to merge. The
+// sources a profile names by a relative path are looked for in the
+// module of the current directory.
+func coverCommand(args []string) int {
+	var funcOf, htmlOf, out string
+	for len(args) > 0 {
+		if v, n, ok := flagValue(args, "-func"); ok {
+			funcOf, args = v, args[n:]
+		} else if v, n, ok := flagValue(args, "-html"); ok {
+			htmlOf, args = v, args[n:]
+		} else if v, n, ok := flagValue(args, "-o"); ok {
+			out, args = v, args[n:]
+		} else {
+			usage()
+		}
+	}
+	if (funcOf == "") == (htmlOf == "") || (htmlOf != "" && out == "") || (funcOf != "" && out != "") {
+		fmt.Fprintln(os.Stderr, "usage: aljuna cover -func=FILE\n       aljuna cover -html=FILE -o OUT.html\n\nFILE is a profile written by `aljuna test -coverprofile=FILE`, or a directory of the profiles\na program built with `aljuna build -cover` wrote into $ALJUNA_COVERDIR.")
+		return 2
+	}
+	root := "."
+	if m, err := checker.FindModule("."); err == nil && m != nil {
+		root = m.Root
+	}
+	src := cover.DirSource(root)
+	p, err := cover.ReadPath(funcOf + htmlOf)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if funcOf != "" {
+		if err := cover.WriteFuncs(os.Stdout, p, src); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
+	var page strings.Builder
+	if err := cover.WriteHTML(&page, p, src); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := os.WriteFile(out, []byte(page.String()), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
 }
 
 // objectKey names a cached object: the hash of the target, the
@@ -531,11 +677,15 @@ func main() {
 	if cmd == "mod" {
 		os.Exit(modCommand(rest))
 	}
+	if cmd == "cover" {
+		os.Exit(coverCommand(rest))
+	}
 	if cmd == "doc" {
 		os.Exit(doc.Main(rest, stdRoot, os.Stdout, os.Stderr))
 	}
 	out := ""
 	debug := false
+	var cov *coverFlags
 	var err error
 	if tgt, err = targetFromEnv(os.Getenv); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -562,6 +712,13 @@ func main() {
 		} else if cmd == "build" && rest[0] == "-g" {
 			debug = true
 			rest = rest[1:]
+		} else if c, n, err := cov.parse(rest); cmd == "build" && (n > 0 || err != nil) {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			cov = c
+			rest = rest[n:]
 		} else if cmd == "build" && len(rest) >= 3 && rest[0] == "-o" && out == "" {
 			out = rest[1]
 			rest = rest[2:]
@@ -581,6 +738,13 @@ func main() {
 		} else if rest[0] == "-bench" {
 			bench = true
 			rest = rest[1:]
+		} else if c, n, err := cov.parse(rest); n > 0 || err != nil {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			cov = c
+			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-target"); ok {
 			if tgt, err = target.Parse(v); err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -642,7 +806,15 @@ func main() {
 			fmt.Fprintln(os.Stderr, "test takes a package directory")
 			os.Exit(2)
 		}
-		res, err := testrun.Run(testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), Verbose: verbose, Bench: bench}, name, os.Stdout)
+		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), Verbose: verbose, Bench: bench}
+		if cov != nil {
+			if backend == "llvm" {
+				fmt.Fprintln(os.Stderr, "-cover is not supported by the LLVM backend: only the C backend writes the counters; drop -backend=llvm")
+				os.Exit(2)
+			}
+			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile
+		}
+		res, err := testrun.Run(opts, name, os.Stdout)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -711,7 +883,11 @@ func main() {
 		c, _ := generate(name, src)
 		fmt.Print(c)
 	case "build":
-		build(name, out, src, debug)
+		if cov != nil && cov.profile != "" {
+			fmt.Fprintln(os.Stderr, "-coverprofile is for aljuna test; a program built with -cover writes its profile into the directory $ALJUNA_COVERDIR names when it runs")
+			os.Exit(2)
+		}
+		build(name, out, src, debug, cov)
 	default:
 		usage()
 	}

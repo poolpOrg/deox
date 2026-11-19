@@ -96,6 +96,9 @@ type Gen struct {
 	declFiles map[*ast.FuncDecl]string
 	absFiles  map[string]string
 
+	// A coverage build (cover.go): the counters of this unit.
+	cov *coverUnit
+
 	optionType *types.Named
 	resultType *types.Named
 	errorType  *types.Named
@@ -115,7 +118,7 @@ type fnInst struct {
 }
 
 // Generate returns one C translation unit for the whole checked program.
-func Generate(info *checker.Info) (string, error) { return generate(info, false) }
+func Generate(info *checker.Info) (string, error) { return generate(info, false, nil) }
 
 // Unit is the C translation unit of one package under separate
 // compilation: its plain functions and globals with external linkage,
@@ -135,7 +138,7 @@ type Unit struct {
 // package recompiles its unit and the units whose generated text that
 // change reached, and the rest are linked as they were.
 func GeneratePackages(info *checker.Info, tests bool) ([]Unit, error) {
-	return generatePackages(info, tests, false)
+	return generatePackages(info, tests, false, nil)
 }
 
 // GenerateDebug is GeneratePackages for a debug build (SPEC §10): every
@@ -143,14 +146,15 @@ func GeneratePackages(info *checker.Info, tests bool) ([]Unit, error) {
 // line, and what has no source line (helpers, thunks, cleanup handlers)
 // is put back on the lines of the generated file, which is Unit.File.
 func GenerateDebug(info *checker.Info) ([]Unit, error) {
-	return generatePackages(info, false, true)
+	return generatePackages(info, false, true, nil)
 }
 
-func generatePackages(info *checker.Info, tests, debug bool) ([]Unit, error) {
+func generatePackages(info *checker.Info, tests, debug bool, cov *coverPlan) ([]Unit, error) {
 	var units []Unit
 	for _, p := range info.Packages {
 		g := newGen(info)
 		g.pkg = p
+		g.cov = cov.unit(p)
 		if debug {
 			g.debug = true
 			g.genFile = pkgTag(p) + ".aj.c"
@@ -236,7 +240,7 @@ func externalName(fn *types.Func) string {
 // GenerateTests returns a translation unit whose entry point lists the
 // package's tests with --list and runs one with --run NAME, exiting 0 on
 // success and 1 when the test returns an error. A panic aborts.
-func GenerateTests(info *checker.Info) (string, error) { return generate(info, true) }
+func GenerateTests(info *checker.Info) (string, error) { return generate(info, true, nil) }
 
 // newGen prepares a generator over a checked program, finding the main
 // package and the prelude's types.
@@ -277,8 +281,9 @@ func newGen(info *checker.Info) *Gen {
 	return g
 }
 
-func generate(info *checker.Info, tests bool) (string, error) {
+func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 	g := newGen(info)
+	g.cov = cov.unit(nil)
 	if g.main == nil {
 		return "", &Error{"no main package"}
 	}
@@ -351,6 +356,7 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 		out.WriteString("\n")
 		out.WriteString(g.data.String())
 	}
+	out.WriteString(g.coverData())
 	out.WriteString("\n")
 	out.WriteString(g.protos.String())
 	out.WriteString("\n")
