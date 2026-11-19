@@ -1806,6 +1806,22 @@ empty read, on Linux too, where the system reports it as an error.
 Both sit on one marked block of the runtime (`posix_openpt`, `fork`
 and `setsid` for the child, `ioctl` for sizes, termios); a system
 without POSIX terminals gets the calls with ENOSYS behind them.
+`postgres` is the driver for PostgreSQL: the wire protocol, version
+3, written in the language over `net` and `tls`, with no client
+library. `open` takes a URL and `open_with` an `Options`; the password
+is proved by SCRAM-SHA-256 (`hmac`, `sha256`, `pbkdf2`, `rand`), with
+the server's own proof checked, and the MD5 and cleartext methods are
+refused unless the Options allow them; `sslmode` is `disable`,
+`require` or `verify-full`. Statements go by the extended query
+protocol, their parameters beside the text, and results come back by
+column type: bool, the integers, the floats, numeric as `decimal`,
+bytea, date and timestamps as `time`, and uuid, json and the rest as
+text. A server's error carries its SQLSTATE; a `_ctx` call is stopped
+by a cancel request on a connection of its own. What the server sends
+is read as hostile: lengths are bounded and checked against what
+arrived. A statement's rows are read whole before the first is
+returned. Not in: LISTEN and NOTIFY, COPY, binary formats, arrays as
+lists, a pool, channel binding, SASLprep for passwords outside ASCII.
 Each package's `_test.aj` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place

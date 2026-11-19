@@ -87,7 +87,7 @@ on, and clang 15 or later for `-backend=llvm`.
   `bzip2` to decompress, `xxhash` for their checksums), the archives
   (`tar`, `zip`, and `archive`, which tells formats apart and holds the
   rules of safe extraction), `runtime`,
-  `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`, `sql`, `sqlite`, `term`, `pty`. Written in
+  `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`, `sql`, `sqlite`, `term`, `pty`, `postgres`. Written in
   aljunalang where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.aj` files are its
   tests. `time` has named time zones, read from the system's IANA
@@ -113,6 +113,9 @@ on, and clang 15 or later for `-backend=llvm`.
   restores it, a password without echo, colours that respect
   NO_COLOR), and `pty` runs a child on a pseudo-terminal
   (`pty.start(process.command("sh", args), term.Size{ rows: 24, cols: 80 })?`).
+  `postgres` is its driver for PostgreSQL, the wire protocol written
+  in the language, with SCRAM-SHA-256 and TLS
+  (`postgres.open("postgres://app:secret@host/db?sslmode=verify-full")?`).
   `websocket` is RFC 6455 with permessage-deflate, a server inside an
   `http` handler (`websocket.upgrade(req, opts, f)`) and a client
   (`websocket.dial("ws://...")`); `wss` dials it over `tls`.

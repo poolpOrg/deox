@@ -14,11 +14,12 @@ import (
 // the system, with the libraries to probe for: tls says `link "ssl"`,
 // and https and wss import it; pkey says `link "crypto"`, and rsa,
 // ecdsa, ecdh and x509 are written over it; sqlite says
-// `link "sqlite3"`. A package that is not here needs nothing but libc.
+// `link "sqlite3"`; postgres imports tls. A package that is not here
+// needs nothing but libc.
 var needsLibrary = map[string][]string{
 	"tls": {"ssl", "crypto"}, "https": {"ssl", "crypto"}, "wss": {"ssl", "crypto"},
 	"pkey": {"ssl", "crypto"}, "rsa": {"ssl", "crypto"}, "ecdsa": {"ssl", "crypto"}, "ecdh": {"ssl", "crypto"}, "x509": {"ssl", "crypto"},
-	"sqlite": {"sqlite3"},
+	"sqlite": {"sqlite3"}, "postgres": {"ssl", "crypto"},
 }
 
 var (
