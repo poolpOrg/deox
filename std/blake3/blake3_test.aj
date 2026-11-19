@@ -326,6 +326,39 @@ fn pull[R: io.Reader](r: inout R, n: size) -> Result[string, io.Error] {
     return Ok(())
 }
 
+@test fn arrays_in_and_out_and_the_descriptor() {
+    let data = input(2 * chunk_size + 70)
+    var raw = List[u8]()
+    for i in 0..data.len() { raw.push(data[i]) }
+    var n: size = 0
+    while n <= data.len() {
+        let whole = sum(data[..n])
+        // The same bytes from a slice, alone and after a string.
+        var h = new()
+        h.update_bytes(raw[..n])
+        assert(h.sum() == whole, f"{n} bytes from a slice")
+        let cut = n * 5 / 7
+        var mixed = new()
+        mixed.update(data[..cut])
+        mixed.update_bytes(raw[cut..n])
+        mixed.update_bytes(raw[n..n])
+        assert(mixed.sum() == whole, f"{n} bytes, a slice from {cut}")
+        // sum_into writes the 32 bytes and nothing after them.
+        var out = [64]u8{}
+        for i in 0..size(64) { out[i] = 0xA5 }
+        h.sum_into(&out)
+        for i in 0..size(64) {
+            let want: u8 = if i < 32 { whole[i] } else { 0xA5 }
+            assert(out[i] == want, f"byte {i} of sum_into after {n} bytes")
+        }
+        n += if n < 200 { 1 } else { 61 }
+    }
+    assert(hash.block_size() == block_size && hash.digest_size() == digest_size, "the descriptor's sizes")
+    var h = hash.copy()
+    h.update("abc")
+    assert(h.sum() == sum("abc") && hash.sum() == sum(""), "a descriptor is a fresh hasher")
+}
+
 @bench fn hash_1k(n: int) {
     let data = strings.repeat("x", 1024)
     for _ in 0..n { discard sum(data) }

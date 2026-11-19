@@ -346,6 +346,12 @@ pub fn new_derive_key(context: string) -> Hasher {
     return start(key_words(h.sum()), derive_key_material)
 }
 
+/// The plain hash as a value, for the functions that take any hash:
+/// `hmac.sum(blake3.hash, key, msg)`. It is a fresh hasher, which they
+/// copy and never change. Where the choice is free, the keyed mode is
+/// the better MAC and derive_key the better key derivation.
+pub let hash: Hasher = new()
+
 /// The digest of data, as 32 raw bytes.
 pub fn sum(data: string) -> string {
     var h = new()
@@ -457,6 +463,25 @@ pub fn (h: inout Hasher) update(data: string) {
     }
 }
 
+/// Feeds the bytes of an array or of a slice to the hash, as update
+/// feeds those of a string: for a digest or a key held in an array.
+pub fn (h: inout Hasher) update_bytes(data: []u8) {
+    for i in 0..data.len() {
+        if h.held == 64 {
+            // The buffer is full and more follows it.
+            var m = [16]u32{}
+            for k in 0..size(16) {
+                let j = 4 * k
+                m[k] = u32(h.buf[j]) | (u32(h.buf[j + 1]) << 8) | (u32(h.buf[j + 2]) << 16) | (u32(h.buf[j + 3]) << 24)
+            }
+            h.block(m)
+            h.held = 0
+        }
+        h.buf[h.held] = data[i]
+        h.held += 1
+    }
+}
+
 /// update, as the io.Writer interface spells it.
 pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
     h.update(data)
@@ -491,9 +516,29 @@ pub fn (h: Hasher) sum() -> string {
     return h.sum_len(digest_size)
 }
 
+/// Writes the 32-byte digest of everything fed so far to the front
+/// of out and leaves the rest of out as it was, allocating nothing.
+/// The hasher is unchanged.
+pub fn (h: Hasher) sum_into(out: inout [64]u8) {
+    let node = h.root_node()
+    let w = compress_wide(node.cv, node.m, 0, node.len, node.flags | root)
+    for i in 0..digest_size { out[i] = u8.truncate(w[i / 4] >> u32(8 * (i % 4))) }
+}
+
 /// sum in lowercase hex.
 pub fn (h: Hasher) hex_sum() -> string {
     return hex.encode(h.sum())
+}
+
+/// The size in bytes of the blocks the compression function works on:
+/// 64. It is what HMAC pads its key to.
+pub fn (h: Hasher) block_size() -> size {
+    return block_size
+}
+
+/// The size in bytes of the digest `sum` returns: 32.
+pub fn (h: Hasher) digest_size() -> size {
+    return digest_size
 }
 
 /// The first n bytes of the output for everything fed so far, for any

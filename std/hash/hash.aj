@@ -5,6 +5,18 @@
 //   hash.crc32("hello")
 //   hash.crc32_update(hash.crc32("hel"), "lo")     // the same value
 //   hash.fnv64(key)
+//
+// The cryptographic hashes are packages of their own: sha256, sha512,
+// sha3, blake3, and sha1 and md5 for old protocols. What this package
+// holds for them is Hash, the interface their hashers share, which is
+// how hmac, hkdf and pbkdf2 take any of them:
+//
+//   fn fingerprint[H: hash.Hash + copyable](h: H, parts: List[string]) -> string {
+//       var state = h.copy()
+//       for p in parts { state.update(p) }
+//       return state.sum()
+//   }
+//   fingerprint(sha256.hash, parts)
 
 /// FNV-1a, 64 bits, over the bytes of s.
 @builtin pub fn fnv64(s: string) -> u64
@@ -65,4 +77,41 @@ pub fn adler32_update(adler: u32, s: string) -> u32 {
         at = end
     }
     return b << 16 | a
+}
+
+/// The longest digest a Hash may have, in bytes: what `sum_into`
+/// writes into.
+pub let max_digest_size: size = 64
+
+/// The largest block a Hash may work on, in bytes.
+pub let max_block_size: size = 256
+
+/// A cryptographic hash in progress, as the code that works over any
+/// hash sees it: HMAC, HKDF, PBKDF2, signatures. The Hasher of each
+/// hash package is one, and each package exports a fresh one under
+/// the name `hash` (`sha256.hash`, `sha512.hash384`, `sha3.hash512`)
+/// to stand for the function itself: a generic function takes it as
+/// `h: H` with `H: hash.Hash + copyable`, copies it for every hash it
+/// computes and never changes it. Nothing is allocated for the choice
+/// of hash, and the code is compiled for each hash it is used with.
+///
+/// A value passed this way must be fresh, with nothing fed to it;
+/// one that has been fed is that prefix hashed before everything
+/// else.
+pub interface Hash {
+    /// Feeds data to the hash.
+    fn update(inout, data: string)
+    /// Feeds the bytes of an array or of a slice to the hash.
+    fn update_bytes(inout, data: []u8)
+    /// The digest of everything fed so far, as raw bytes. The hash is
+    /// unchanged and can take more.
+    fn sum() -> string
+    /// Writes that digest to the front of out, allocating nothing,
+    /// and leaves the rest of out as it was.
+    fn sum_into(out: inout [64]u8)
+    /// The size in bytes of the blocks the hash works on, at most
+    /// max_block_size. HMAC pads its key to it.
+    fn block_size() -> size
+    /// The size of the digest in bytes, at most max_digest_size.
+    fn digest_size() -> size
 }
