@@ -933,6 +933,9 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	}
 	// @inline and @cold, as the C backend spells them (inlineAttrC).
 	switch {
+	case fnAttr(inst.fn, "inline") && l.g.debug:
+		// A debug build inlines nothing, so that every function of the
+		// source has its frame in a trace and under a debugger.
 	case fnAttr(inst.fn, "inline") && !l.g.recursive(inst.fn):
 		l.fn.attrs = " alwaysinline"
 	case fnAttr(inst.fn, "inline"):

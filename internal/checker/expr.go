@@ -1107,6 +1107,12 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	// opt == None compares two Option[T] of the left side's T.
 	c.fixOpen(y, x.typ)
 	c.fixOpen(x, y.typ)
+	if e.Op == token.EQL || e.Op == token.NEQ {
+		// Some(65) beside an Option[u8]: the literal inside is as untyped
+		// as one written bare, and takes its type from the other side.
+		c.fixLiteralPayload(y, x.typ)
+		c.fixLiteralPayload(x, y.typ)
+	}
 	t, ok := c.sameType(x, y, e)
 	if !ok {
 		return c.invalidOp(e.At)
@@ -2460,6 +2466,133 @@ func (c *Checker) fixOpen(op *operand, want types.Type) {
 			vi.Enum = inst
 		}
 	}
+}
+
+// fixLiteralPayload retypes a variant constructor whose type arguments
+// were inferred from literals, Some(65) as Option[int], to want, the
+// type of the other operand of == or !=, when each literal that decided
+// an argument can be of the type want has there. It changes nothing
+// unless the whole value then has the type want.
+func (c *Checker) fixLiteralPayload(op *operand, want types.Type) {
+	if op.mode != value || op.variant == nil || want == nil || op.expr == nil {
+		return
+	}
+	if !c.literalPayload(op.expr, want, false) {
+		return
+	}
+	c.literalPayload(op.expr, want, true)
+	op.typ = want
+}
+
+// literalPayload reports whether the expression e, a literal or a
+// variant constructor over such, can be retyped to want, and does so
+// when apply is set.
+func (c *Checker) literalPayload(e ast.Expr, want types.Type, apply bool) bool {
+	have := c.info.Types[e]
+	if have == nil {
+		return false
+	}
+	if types.Identical(have, want) {
+		return true
+	}
+	inner := e
+	for {
+		switch x := inner.(type) {
+		case *ast.ParenExpr:
+			inner = x.X
+			continue
+		case *ast.UnaryExpr:
+			if x.Op == token.SUB {
+				inner = x.X
+				continue
+			}
+		}
+		break
+	}
+	if lit, ok := inner.(*ast.BasicLit); ok {
+		var kind types.BasicKind
+		switch lit.Kind {
+		case token.INT:
+			kind = types.UntypedInt
+		case token.FLOAT:
+			kind = types.UntypedFloat
+		case token.RUNE:
+			kind = types.UntypedRune
+		default:
+			return false
+		}
+		if _, basic := want.(*types.Basic); !basic || !types.Representable(types.Typ[kind], want) {
+			return false
+		}
+		if apply {
+			c.checkLiteralFits(e, want)
+			for x := e; ; {
+				c.info.Types[x] = want
+				switch y := x.(type) {
+				case *ast.ParenExpr:
+					x = y.X
+					continue
+				case *ast.UnaryExpr:
+					x = y.X
+					continue
+				}
+				break
+			}
+		}
+		return true
+	}
+	// A variant: Some(65), or a bare None inside one.
+	var args []*ast.Arg
+	if call, ok := e.(*ast.CallExpr); ok {
+		args = call.Args
+	}
+	vi := c.info.Variants[e]
+	n, isNamed := have.(*types.Named)
+	wn, wantNamed := want.(*types.Named)
+	if vi == nil || !isNamed || !wantNamed || wn.Origin() != n.Origin() || len(wn.Args) != len(n.Args) {
+		return false
+	}
+	en, ok := n.Origin().Underlying().(*types.Enum)
+	if !ok || vi.Variant.Index >= len(en.Variants) {
+		return false
+	}
+	fields := en.Variants[vi.Variant.Index].Fields
+	if len(args) != len(fields) {
+		return false
+	}
+	// Every argument that differs must be one the constructor left open
+	// or one decided by a payload that can change with it.
+	decided := make([]bool, len(n.Args))
+	for i := range n.Args {
+		decided[i] = types.Identical(n.Args[i], wn.Args[i]) || n.Args[i] == types.Type(n.Origin().TypeParams[i])
+	}
+	binds := map[*types.TypeParam]types.Type{}
+	for i, tp := range n.Origin().TypeParams {
+		binds[tp] = wn.Args[i]
+	}
+	for i, f := range fields {
+		ft := types.Subst(f.Type, binds)
+		if !c.literalPayload(args[i].Value, ft, apply) {
+			return false
+		}
+		if tp, ok := f.Type.(*types.TypeParam); ok {
+			for k, p := range n.Origin().TypeParams {
+				if p == tp {
+					decided[k] = true
+				}
+			}
+		}
+	}
+	for _, d := range decided {
+		if !d {
+			return false
+		}
+	}
+	if apply {
+		c.info.Types[e] = want
+		vi.Enum = wn
+	}
+	return true
 }
 
 // fixOpenFrom settles the arguments a variant constructor left open

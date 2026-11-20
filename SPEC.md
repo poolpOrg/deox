@@ -1213,6 +1213,12 @@ compile error. With no context, an integer literal becomes `int` and a float
 literal `f64`. A loop over a range of a length infers its variable as `size`,
 so indexing rarely needs a conversion.
 
+A literal inside a variant is as untyped beside `==` or `!=` as one
+written bare: `bytes.get(0) == Some(65)` compares two `Option[u8]`,
+whichever side the variant is on and however deep the literal lies
+(`Some(Some(1))`, `Ok(4)`), and `Some(300)` there is the same error as
+`b == 300`.
+
 An array or tuple literal carries the rule to its elements: `[1, 2]` is a
 `[2]u8` where one is wanted and a `[2]int` where nothing is. The context
 may be the other branch of an `if` or a `match`, or the other operand of
@@ -2634,7 +2640,8 @@ Callbacks are in: a top-level function with C's representation
 throughout converts to an `extern "c" fn` pointer to a trampoline that
 moves back onto the task's stack and runs the generated function there,
 in the task's context, so a panic inside a callback unwinds the frames
-above it and aborts as usual; a callback cannot park (§6.1). Foreign
+above it and aborts as usual; a callback cannot park (§6.1), and a
+yield inside one, `time.sleep` of nothing, returns at once. Foreign
 calls run on the thread's system stack as §6.1 asks, through a wrapper
 per C pointer type that carries the arguments across the switch.
 Variadic C functions are in: a trailing `...` in an `extern "c"`

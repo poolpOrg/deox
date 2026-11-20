@@ -483,8 +483,8 @@ int aj_rt_wait(int pid, aj_int *status) {
 			return 0;
 		}
 		if (r < 0) {
-			if (errno == EINTR) continue;
-			return errno;
+			if (aj_errno() == EINTR) continue;
+			return aj_errno();
 		}
 		aj_sleep_ns(backoff);
 		if (backoff < 10000000) backoff *= 2;
@@ -518,8 +518,8 @@ static void aj_sig_pump(void *ctx) {
 		unsigned char buf[64];
 		ssize_t n = read(aj_sig_pipe[0], buf, sizeof buf);
 		if (n < 0) {
-			if (errno == EINTR) continue;
-			if (errno == EAGAIN || errno == EWOULDBLOCK) {
+			if (aj_errno() == EINTR) continue;
+			if (aj_errno() == EAGAIN || aj_errno() == EWOULDBLOCK) {
 				if (aj_wait_fd(aj_sig_pipe[0], AJ_WAIT_READ) != 0) return;
 				continue;
 			}

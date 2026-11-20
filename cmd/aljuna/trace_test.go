@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -134,6 +135,46 @@ func TestPanicTraceLLVM(t *testing.T) {
 			if !frame.MatchString(line) {
 				t.Errorf("%s: not a frame as the C backend names it: %q", mode, line)
 			}
+		}
+	}
+}
+
+// TestPanicTraceInline: in a debug build a panic under an @inline
+// function names every function of the source once, with its line,
+// under both backends. The LLVM backend used to lose the frame whose
+// source-name alias came first in the symbol table, and to print the C
+// entry of main as a frame of its own with no line.
+func TestPanicTraceInline(t *testing.T) {
+	src, err := filepath.Abs("testdata/inlinetrace.aj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backends := []string{"c"}
+	if _, err := llvmClang(); err == nil {
+		backends = append(backends, "llvm")
+	}
+	for _, backend := range backends {
+		bin := filepath.Join(t.TempDir(), "prog")
+		cmd := exec.Command(driver(t), "build", "-g", "-backend="+backend, "-o", bin, src)
+		cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+sharedCache(t), "ALJUNA_STD="+std)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: build -g: %v\n%s", backend, err, out)
+		}
+		got := runPanic(t, bin, nil)
+		// An @inline function is an instance of its unit under the C
+		// backend, named without its package as a generic one is.
+		got = strings.Replace(got, "  at mid (", "  at main.mid (", 1)
+		want := "panic: too many\n" +
+			"  at main.limit (" + src + ":4)\n" +
+			"  at main.mid (" + src + ":9)\n" +
+			"  at main.outer (" + src + ":13)\n" +
+			"  at main.main (" + src + ":18)\n"
+		if got != want {
+			t.Errorf("%s: trace:\n%s\nwant:\n%s", backend, got, want)
 		}
 	}
 }

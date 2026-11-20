@@ -6,6 +6,14 @@
 #include <time.h>
 #include "aj_os.h"
 
+/* errno of the thread this task is on now. The C library declares the
+ * function behind errno const, so a compiler may ask for the address
+ * once in a function and keep it; a function that parks and wakes on
+ * another worker would then read the errno of the thread it left. Every
+ * function here that can park reads errno through this instead, which
+ * is not inlined and so asks again each time. */
+__attribute__((noinline)) static int aj_errno(void) { return errno; }
+
 /* ------------------------------------------------------------------ */
 /* Valgrind                                                            */
 
@@ -1242,6 +1250,11 @@ static void aj_park(int why, void *on, pthread_mutex_t **unlock, int n) {
 
 void aj_yield(void) {
 	aj_task *t = aj_current();
+	/* Inside a callback from C the frames of C lie on this task's stack
+	 * between the callback and the code that called out: there is no
+	 * switching away over them (aj_park panics for the same reason). A
+	 * yield only offers the processor, so here it offers nothing. */
+	if (t->callback > 0) return;
 	t->state = AJ_RUNNABLE;
 	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
 }
@@ -1782,14 +1795,19 @@ static void aj_bt_close(aj_bt_image *im) {
 static const char *aj_bt_symbol(const aj_bt_image *im, uintptr_t addr) {
 	/* The string table must end with a NUL for its names to. */
 	if (im->strsz == 0 || im->str[im->strsz - 1] != '\0') return NULL;
+	/* A debug build gives each function a weak alias that is its name
+	 * in the source, for the debugger; the name to demangle is the
+	 * function's own, wherever the alias sits in the table. */
+	const char *weak = NULL;
 	for (size_t i = 0; i < im->nsyms; i++) {
 		const Elf64_Sym *s = &im->syms[i];
 		if (ELF64_ST_TYPE(s->st_info) != STT_FUNC || s->st_shndx == SHN_UNDEF) continue;
 		if (addr < s->st_value || addr - s->st_value >= s->st_size) continue;
 		if (s->st_name >= im->strsz) return NULL;
-		return im->str + s->st_name;
+		if (ELF64_ST_BIND(s->st_info) != STB_WEAK) return im->str + s->st_name;
+		if (weak == NULL) weak = im->str + s->st_name;
 	}
-	return NULL;
+	return weak;
 }
 #endif
 
@@ -2119,8 +2137,16 @@ static void aj_backtrace(void) {
 			fr[i].file[0] = '\0';
 		}
 		if (im.line != NULL) aj_bt_lines(&im, fr, n, false);
+		const char *prev = NULL;
 		for (int i = 0; i < n; i++) {
 			const char *sym = aj_bt_symbol(&im, fr[i].addr);
+			/* Under the LLVM backend a function called from C (main, the
+			 * entry of a task, a closure) has a C entry that only calls
+			 * the definition, ll_ and the same name: one function to the
+			 * reader, so one frame. */
+			bool entry = sym != NULL && prev != NULL && strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0;
+			prev = sym;
+			if (entry) continue;
 			size_t mark = b.len;
 			aj_bt_puts(&b, "  at ");
 			if (sym == NULL || !aj_bt_demangle(sym, &b)) {
@@ -2504,9 +2530,9 @@ static ssize_t aj_read_parked(int fd, char *p, aj_size n, aj_chan *stop, int *er
 	for (;;) {
 		ssize_t r = read(fd, p, n);
 		if (r >= 0) return r;
-		if (errno == EINTR) continue;
-		if (errno != EAGAIN && errno != EWOULDBLOCK) {
-			*err = errno;
+		if (aj_errno() == EINTR) continue;
+		if (aj_errno() != EAGAIN && aj_errno() != EWOULDBLOCK) {
+			*err = aj_errno();
 			return -1;
 		}
 		if ((*err = aj_wait_fd_or(fd, AJ_WAIT_READ, stop)) != 0) return -1;
@@ -3119,11 +3145,11 @@ int aj_rt_listen(aj_string addr, int *fd_out) {
 	int e = aj_resolve(addr, &ss, &len);
 	if (e) return e;
 	int fd = socket(ss.ss_family, SOCK_STREAM, 0);
-	if (fd < 0) return errno;
+	if (fd < 0) return aj_errno();
 	int one = 1;
 	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
 	if (bind(fd, (struct sockaddr *)&ss, len) != 0 || listen(fd, 128) != 0 || (e = aj_set_nonblock(fd)) != 0) {
-		int err = e ? e : errno;
+		int err = e ? e : aj_errno();
 		close(fd);
 		return err;
 	}
@@ -3185,7 +3211,7 @@ int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop) {
 			*fd_out = fd;
 			return 0;
 		}
-		int err = errno;
+		int err = aj_errno();
 		if (err == EINTR || aj_accept_lost(err)) continue;
 		if (err != EAGAIN && err != EWOULDBLOCK) {
 			/* A caller that tries again after a shortage never reaches
@@ -3202,14 +3228,14 @@ int aj_rt_accept(int lfd, int *fd_out, aj_chan *stop) {
 static int aj_dial_one(const struct sockaddr *sa, socklen_t len, int *fd_out, aj_chan *stop) {
 	int e;
 	int fd = socket(sa->sa_family, SOCK_STREAM, 0);
-	if (fd < 0) return errno;
+	if (fd < 0) return aj_errno();
 	if ((e = aj_set_nonblock(fd)) != 0) {
 		close(fd);
 		return e;
 	}
 	if (connect(fd, sa, len) != 0) {
-		if (errno != EINPROGRESS) {
-			e = errno;
+		if (aj_errno() != EINPROGRESS) {
+			e = aj_errno();
 			close(fd);
 			return e;
 		}
@@ -3229,7 +3255,7 @@ static int aj_dial_one(const struct sockaddr *sa, socklen_t len, int *fd_out, aj
 			 * error and no peer is still connecting. */
 			struct sockaddr_storage peer;
 			socklen_t plen = sizeof peer;
-			if (getpeername(fd, (struct sockaddr *)&peer, &plen) == 0 || errno != ENOTCONN) break;
+			if (getpeername(fd, (struct sockaddr *)&peer, &plen) == 0 || aj_errno() != ENOTCONN) break;
 		}
 	}
 	aj_nodelay(fd);
@@ -3273,9 +3299,9 @@ int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop) {
 			*out = (aj_string){b, 0, (aj_size)n};
 			return 0;
 		}
-		if (errno == EINTR) continue;
-		if (errno != EAGAIN && errno != EWOULDBLOCK) {
-			int e = errno;
+		if (aj_errno() == EINTR) continue;
+		if (aj_errno() != EAGAIN && aj_errno() != EWOULDBLOCK) {
+			int e = aj_errno();
 			free(b);
 			return e;
 		}
@@ -3303,8 +3329,8 @@ int aj_rt_write(int fd, aj_string data, aj_chan *stop) {
 			hung = false;
 			continue;
 		}
-		if (errno == EINTR) continue;
-		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
+		if (aj_errno() == EINTR) continue;
+		if (aj_errno() != EAGAIN && aj_errno() != EWOULDBLOCK) return aj_errno();
 		if (hung) return EIO;
 		int e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop);
 		/* The poller only says that the descriptor failed (a pipe whose
@@ -3346,9 +3372,9 @@ int aj_rt_bind_udp(aj_string addr, int *fd_out) {
 	int e = aj_resolve(addr, &ss, &len);
 	if (e) return e;
 	int fd = socket(ss.ss_family, SOCK_DGRAM, 0);
-	if (fd < 0) return errno;
+	if (fd < 0) return aj_errno();
 	if (bind(fd, (struct sockaddr *)&ss, len) != 0 || (e = aj_set_nonblock(fd)) != 0) {
-		int err = e ? e : errno;
+		int err = e ? e : aj_errno();
 		close(fd);
 		return err;
 	}
@@ -3364,8 +3390,8 @@ int aj_rt_send_to(int fd, aj_string data, aj_string addr) {
 	for (;;) {
 		ssize_t n = sendto(fd, aj_str_data(data), data.len, 0, (struct sockaddr *)&ss, len);
 		if (n >= 0) return 0;
-		if (errno == EINTR) continue;
-		if (errno != EAGAIN && errno != EWOULDBLOCK) return errno;
+		if (aj_errno() == EINTR) continue;
+		if (aj_errno() != EAGAIN && aj_errno() != EWOULDBLOCK) return aj_errno();
 		if ((e = aj_wait_fd(fd, AJ_WAIT_WRITE)) != 0) return e;
 	}
 }
@@ -3386,9 +3412,9 @@ int aj_rt_recv_from(int fd, aj_size max, aj_string *out, aj_string *from) {
 			*from = aj_format_addr(&ss);
 			return 0;
 		}
-		if (errno == EINTR) continue;
-		if (errno != EAGAIN && errno != EWOULDBLOCK) {
-			int e = errno;
+		if (aj_errno() == EINTR) continue;
+		if (aj_errno() != EAGAIN && aj_errno() != EWOULDBLOCK) {
+			int e = aj_errno();
 			free(b);
 			return e;
 		}

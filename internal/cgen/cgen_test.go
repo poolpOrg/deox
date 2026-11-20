@@ -1103,6 +1103,15 @@ func TestPrograms(t *testing.T) {
 			wantOut: "3 m 500 m 40 m 6 m\n40 m\n3 m\nloud lou1\n3 m\n500 m loud lou1 6 m\n500 m\n6 m\n3 m 7\n5\nmade3 made4!\nself1 loud self2\nend\ndrop self2\ndrop lou1\n",
 		},
 		{
+			file:    "variantlit.aj",
+			wantOut: "true false false\ntrue true\ntrue false\nfalse true\ntrue false false\ntrue true false\ntrue false true false\ntrue false false\ntrue false\n",
+		},
+		{
+			file:    "cbyield.aj",
+			wantOut: "inside the callbacks: 0\nafter the wait: 1\n1 2 7 8\n",
+			workers: 1,
+		},
+		{
 			file:     "ownership.aj",
 			files:    map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"},
 			wantOut:  "5 5 5 5 x x\nline one\n\n",
@@ -1494,6 +1503,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/selectsend.aj", must: true},
 		{file: "../checker/testdata/ok/onceloop.aj", must: true},
 		{file: "../checker/testdata/ok/bignum.aj", must: true},
+		{file: "../checker/testdata/ok/variantlit.aj", must: true},
 		{file: "../checker/testdata/ok/ifacescalar.aj", must: true},
 		{file: "../checker/testdata/ok/ifacecopy.aj", must: true},
 		{file: "../checker/testdata/ok/ifaceborrow.aj", must: true},
