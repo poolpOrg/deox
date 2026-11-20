@@ -559,6 +559,9 @@ func (l *llGen) resultTemp(rt types.Type, res string) *llTemp {
 // markBorrowRes records that the result slot res receives a borrow.
 func (l *llGen) markBorrowRes(res string, borrowed bool) {
 	if !borrowed || res == "" {
+		// The slot may be one an earlier statement gave back, whose
+		// result was a borrow: this one is not.
+		delete(l.fn.borrowRes, res)
 		return
 	}
 	if l.fn.borrowRes == nil {
@@ -573,7 +576,9 @@ func (l *llGen) markBorrowRes(res string, borrowed bool) {
 // only when the result is a borrow, ownership otherwise.
 func (l *llGen) storeResult(rt types.Type, res string, v llVal, e ast.Expr) {
 	if flag := l.fn.borrowRes[res]; flag != "" {
-		if !l.g.info.Borrowed[e] && !isTrivial(rt) {
+		// A value boxed into an interface value on the way is owned by
+		// the result like one the branch made.
+		if (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt)) && !isTrivial(rt) {
 			// This branch made the value: the result owns it.
 			l.storeValue(rt, res, v, e)
 			l.emit("store i8 1, ptr %s", flag)
@@ -825,6 +830,57 @@ func (l *llGen) coerceTo(v llVal, want types.Type, e ast.Expr) llVal {
 	return llVal{t: tn, v: out, tmp: l.newTemp(tn, out)}
 }
 
+// lendTo is coerceTo where the value is borrowed: the interface value
+// borrows it too, through a box in this function's frame that nothing
+// counts or drops (SPEC §3.1), and the value stays its owner's.
+func (l *llGen) lendTo(v llVal, want types.Type) llVal {
+	tn, ok := want.(*types.Named)
+	if !ok {
+		return v
+	}
+	if _, isIface := tn.Underlying().(*types.Interface); !isIface {
+		return v
+	}
+	if fn, ok := v.t.(*types.Named); ok && fn.Origin() == tn.Origin() {
+		return v
+	}
+	if isNeverT(v.t) || v.t == nil {
+		return v
+	}
+	// The box as C lays it out: the header, the descriptor of a cycle
+	// candidate, the value. The bridge asserts the size.
+	lo := l.layoutOf(v.t)
+	off := int64(16)
+	if types.CanCycle(v.t) {
+		off += 8
+	}
+	align := max(lo.align, 8)
+	size := roundUp(roundUp(off, align)+lo.size, align)
+	box := l.allocaPlain(fmt.Sprintf("[%d x i8]", size), align, "lent")
+	out := l.allocaPlain(fmt.Sprintf("[%d x i8]", l.layoutOf(tn).size), l.layoutOf(tn).align, "lentv")
+	var in string
+	if l.isScalar(v.t) {
+		in = l.allocaFor(v.t, "boxin")
+		l.store(v.t, in, l.coerce(v, v.t).v)
+	} else {
+		in = v.v
+	}
+	key := "lend:" + l.g.typeKey(tn) + ":" + l.g.typeKey(v.t)
+	name, ok := l.bridges[key]
+	if !ok {
+		l.bridgeN++
+		name = fmt.Sprintf("ajb_lend%d", l.bridgeN)
+		l.bridges[key] = name
+		bx := l.g.boxName(v.t)
+		vt := l.g.vtable(tn, v.t)
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); aj_hdr_init(&b->hdr); b->hdr.flags = AJ_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+			name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.cType(tn), vt)
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr, ptr)", name))
+	}
+	l.emit("call void @%s(ptr %s, ptr %s, ptr %s)", name, out, box, in)
+	return llVal{t: tn, v: out}
+}
+
 // boxBridge wraps boxInto: out gets the interface value over a copy of
 // the concrete value at in, which the box now owns.
 func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
@@ -949,9 +1005,11 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	case p.Mode == ast.Inout:
 		return "ptr " + l.place(stripAnd(e))
 	case !l.isScalar(pt):
-		v := l.coerceTo(l.expr(e, pt), pt, e)
+		v := l.expr(e, pt)
 		if p.Mode == ast.Own {
-			v = l.consume(v, e)
+			v = l.consume(l.coerceTo(v, pt, e), e)
+		} else {
+			v = l.lendTo(v, pt)
 		}
 		return "ptr " + v.v
 	}

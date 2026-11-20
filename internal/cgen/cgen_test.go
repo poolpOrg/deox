@@ -1077,6 +1077,32 @@ func TestPrograms(t *testing.T) {
 			workers: 1,
 		},
 		{
+			file:    "ifacelend.aj",
+			wantOut: "cat tim1\ncat tim1\nloud lou1\ncat tmp1\nloud tmp2\ndrop tmp2\ncat tim1+cat tim1\ncat tim1+loud lou1\nloud lou1+loud tmp3\ndrop tmp3\ncat tim1\nloud lou1\ncat tim1\ntim1\nlou1\nv,cat tim1,loud lou1,cat tmp4,loud tmp5\ndrop tmp5\nnone\ncat default\nloud lou1\ncat own1\ndrop own2\nloud own2\ncat let1\ncat let1\nloud var1\ndrop var1\ncat var2\nloud var3\nloud given1\nloud given2\ndrop given2\ncat picked1\nloud picked2\ndrop picked2\ncat pa1+loud pb1\nloud tup1\ncat arr0\nloud arr1\nloud slot1\nloud some1\ncat opt4\ntrue\ncat list0\nloud list1\nloud list2\nend\ndrop list1\ndrop list2\ndrop some1\ndrop slot1\ndrop arr1\ndrop tup1\ndrop pb1\ndrop given1\ndrop var3\ndrop lou1\n",
+		},
+		{
+			file:    "ifacesites.aj",
+			wantOut: "fan1 rates cat tim1\nfan1 rates loud lou1\nfan1 takes cat taken1\ndrop met1\nfan1 meets cat tim1 and loud met1\njudge1 rates cat tim1\njudge1 rates loud lou1\njudge1 rates loud tmp1\ndrop tmp1\njudge1 takes cat taken2\ndrop taken3\njudge1 takes loud taken3\ncat tim1\nclosure sees loud lou1\ncat tim1\nloud lou1\nloud tmp2\ndrop tmp2\ncat closure7\ncat stored1\ncat stored1\nloud id1\ncat tim1\nloud id1\ncat tim1\ncat tmp3\ncat tim1\ncat home1\nloud home2\ncat pet1\nloud pet2\ndrop pet2\ncat e1\ncat e0\ncat e1\ncat handle1\ncat handle2\nloud l1\nloud m1\ncat if1\nloud match2\ntim1\nlou1\nend\ndrop match2\ndrop m1\ndrop l1\ndrop home2\ndrop id1\ndrop lou1\n",
+		},
+		{
+			file:    "ifacekinds.aj",
+			wantOut: "12 m\n12 m\nnothing\nnothing\ndot\nline 3 l1\nline 3 l1\nwrap w1\nwrap w1\nlink head1\nlink head1\nlink boxed1\nshared s1 1\nshared s1 2\nshared s1 2\n7 7\n1 1\nbad input: empty0\nouter: bad input: inner0\nok 4\nbad input: lent1\nlent1\nend\n",
+		},
+		{
+			file:    "ifaceborrow.aj",
+			wantOut: "cat tim1\ncat tim1\nloud lou1\ncat tim1\n0 loud lou1 cat tim1\n1 loud lou1 cat tim1\n2 loud lou1 cat tim1\ncat tim1\nloud lou1\ncat tim1\ncat tim1\nend\ndrop lou1\n",
+		},
+		{
+			file:      "ifacecopy.aj",
+			wantOut:   "loud owned1\ndrop lou1\ndrop owned1\n",
+			wantExit:  -1,
+			wantPanic: "copy of an interface value that borrows a value whose type cannot be copied",
+		},
+		{
+			file:    "ifacescalar.aj",
+			wantOut: "3 m 500 m 40 m 6 m\n40 m\n3 m\nloud lou1\n3 m\n500 m loud lou1 6 m\n500 m\n6 m\n3 m 7\n5\nmade3 made4!\nself1 loud self2\nend\ndrop self2\ndrop lou1\n",
+		},
+		{
 			file:     "ownership.aj",
 			files:    map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"},
 			wantOut:  "5 5 5 5 x x\nline one\n\n",
@@ -1468,6 +1494,12 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/selectsend.aj", must: true},
 		{file: "../checker/testdata/ok/onceloop.aj", must: true},
 		{file: "../checker/testdata/ok/bignum.aj", must: true},
+		{file: "../checker/testdata/ok/ifacescalar.aj", must: true},
+		{file: "../checker/testdata/ok/ifacecopy.aj", must: true},
+		{file: "../checker/testdata/ok/ifaceborrow.aj", must: true},
+		{file: "../checker/testdata/ok/ifacekinds.aj", must: true},
+		{file: "../checker/testdata/ok/ifacesites.aj", must: true},
+		{file: "../checker/testdata/ok/ifacelend.aj", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

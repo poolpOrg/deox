@@ -789,7 +789,7 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
 		return
 	}
-	rhs := g.genExpr(s.RHS, true)
+	rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), t)
 	g.w("%s %s = %s;", g.cType(t), r, rhs)
 	g.w("%s *%s = &%s;", g.cType(t), p, g.genPlace(s.LHS))
 	if d := g.dropStmt(t, "(*"+p+")"); d != "" {
@@ -1100,6 +1100,11 @@ func (g *Gen) borrowedResult(x ast.Expr, res string, t types.Type) string {
 func (g *Gen) assignBranch(result string, e ast.Expr) {
 	flag := g.fn.branchOwned[result]
 	own := flag == "" || (!g.info.Borrowed[e] && !isTrivial(g.typeOf(e)) && !isNever(g.typeOf(e)))
+	if flag != "" && !own && g.boxes(g.typeOf(e), g.fn.branchTypes[result]) {
+		// A scalar boxed into an interface value: the box is the
+		// result's to drop, whatever the scalar was read from.
+		own = true
+	}
 	val := g.genExpr(e, own)
 	if val == "" {
 		return
@@ -3079,7 +3084,18 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 		}
 		return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
 	}
-	for i, v := range g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], true) }) {
+	var elemT []types.Type
+	if tt, ok := types.Underlying(g.subst(t)).(*types.Tuple); ok {
+		elemT = tt.Elems
+	}
+	for i, v := range g.inOrder(x.Elems, func(i int) string {
+		v := g.genExpr(x.Elems[i], true)
+		if i < len(elemT) {
+			// An element may be boxed into the interface its place wants.
+			v = g.coerce(v, g.typeOf(x.Elems[i]), elemT[i])
+		}
+		return v
+	}) {
 		parts = append(parts, fmt.Sprintf("._%d = %s", i, v))
 	}
 	return g.ownedTemp(t, fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", ")), consume)
@@ -3100,13 +3116,19 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 		// a name, so that it lasts as long as the block the call is in.
 		et := types.Underlying(g.subst(t)).(*types.Array).Elem
 		parts := g.inOrder(x.Elems, func(i int) string {
-			return g.coerce(g.genExpr(x.Elems[i], false), g.typeOf(x.Elems[i]), et)
+			return g.lend(g.genExpr(x.Elems[i], false), g.typeOf(x.Elems[i]), et)
 		})
 		name := g.tmp("t")
 		g.w("%s %s = (%s){ .a = { %s } };", g.cType(t), name, g.cType(t), strings.Join(parts, ", "))
 		return name
 	}
-	parts := g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], true) })
+	var elemT types.Type
+	if at, ok := types.Underlying(g.subst(t)).(*types.Array); ok {
+		elemT = at.Elem
+	}
+	parts := g.inOrder(x.Elems, func(i int) string {
+		return g.coerce(g.genExpr(x.Elems[i], true), g.typeOf(x.Elems[i]), elemT)
+	})
 	return g.ownedTemp(t, fmt.Sprintf("(%s){ .a = { %s } }", g.cType(t), strings.Join(parts, ", ")), consume)
 }
 
@@ -3240,7 +3262,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		args := append([]string{fv + ".env"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
 			p := sig.Params[i]
-			return g.coerce(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type)
+			return g.coerceAs(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type, p.Mode == ast.Own)
 		})...)
 		g.xlExclBegin(x, args)
 		call := fmt.Sprintf("%s.fn(%s)", fv, strings.Join(args, ", "))
@@ -3350,7 +3372,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 				a, ct = g.addrArg(ci.Args[i], p.Type, coerced), g.cType(p.Type)+" *"
 				break
 			}
-			a, ct = g.coerce(g.genExpr(ci.Args[i], false), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
+			a, ct = g.lend(g.genExpr(ci.Args[i], false), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
 		}
 		if xlField != nil {
 			// Evaluated to the end before the object is held, so an
@@ -3415,7 +3437,11 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 	}
 	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
 	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
-		return g.genExpr(ci.Args[i], sig.Params[i].Mode == ast.Own)
+		p := sig.Params[i]
+		if p.Mode == ast.Inout {
+			return g.genExpr(ci.Args[i], false)
+		}
+		return g.coerceAs(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type, p.Mode == ast.Own)
 	})...)
 	g.xlExclBegin(x, args)
 	call := fmt.Sprintf("%s.vt->%s(%s)", recv, fieldC(sel.Sel), strings.Join(args, ", "))
@@ -3551,7 +3577,23 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	return g.resultTemp(payload, inner, consume)
 }
 
-// boxInto builds an interface value from a concrete value.
+// lendInto builds an interface value that borrows a concrete value: the
+// box is a local of the calling function holding the value's bits, marked
+// so that nothing counts or drops it, and the value stays its owner's
+// (SPEC §3.1). The local is the function's, not the block's: a result
+// that borrows from the argument, `let r = if a { first(x) } else { .. }`,
+// is read after the block the call was in.
+func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) string {
+	box := g.boxName(concrete)
+	vt := g.vtable(iface, concrete)
+	b := g.tmp("bx")
+	fmt.Fprintf(&g.fn.decls, "\t%s %s;\n", box, b)
+	g.w("aj_hdr_init(&%s.hdr); %s.hdr.flags = AJ_LENT; %s.val = %s;", b, b, b, val)
+	return fmt.Sprintf("(%s){ &%s.hdr, &%s }", g.cType(iface), b, vt)
+}
+
+// boxInto builds an interface value from a concrete value, which the box
+// now owns.
 func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) string {
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
@@ -3599,6 +3641,19 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			fmt.Fprintf(&sb, "%s(%s); }\n", g.entryV(inst), strings.Join(args, ", "))
 		}
 		entries = append(entries, wrapper)
+	}
+	if types.IsCopyable(concrete) {
+		// clone: a box of its own over a copy of the value, for the copy
+		// of an interface value that only borrows one.
+		cloneName := name + "_clone"
+		init := "b->val"
+		if !isTrivial(concrete) {
+			init = fmt.Sprintf("%s(&b->val)", g.copyFn(concrete))
+		}
+		fmt.Fprintf(&sb, "static aj_hdr *%s(aj_hdr *h) { %s *b = (%s *)h; %s *n = malloc(sizeof *n); aj_hdr_init(&n->hdr); n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, init)
+		entries = append(entries, cloneName)
+	} else {
+		entries = append(entries, "NULL")
 	}
 	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n\n", ifaceC, name, strings.Join(entries, ", "))
 	g.funcs.WriteString(sb.String())
@@ -3976,21 +4031,44 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 // coerce converts an owned value of type from to type to where the checker
 // allowed an implicit conversion: boxing into an interface.
 func (g *Gen) coerce(val string, from, to types.Type) string {
-	if val == "" || from == nil || to == nil {
-		return val
+	return g.coerceAs(val, from, to, true)
+}
+
+// lend converts a borrowed value of type from to type to: an interface
+// value made of a borrow takes nothing from its owner.
+func (g *Gen) lend(val string, from, to types.Type) string {
+	return g.coerceAs(val, from, to, false)
+}
+
+// boxes reports whether a value of type from used as to is boxed into an
+// interface value.
+func (g *Gen) boxes(from, to types.Type) bool {
+	if from == nil || to == nil {
+		return false
 	}
 	tn, ok := to.(*types.Named)
 	if !ok {
-		return val
+		return false
 	}
 	if _, isIface := tn.Underlying().(*types.Interface); !isIface {
-		return val
+		return false
 	}
 	if fn, ok := from.(*types.Named); ok && fn.Origin() == tn.Origin() {
-		return val
+		return false
 	}
 	if b, ok := from.(*types.Basic); ok && b.Kind == types.Never {
+		return false
+	}
+	return true
+}
+
+func (g *Gen) coerceAs(val string, from, to types.Type, owned bool) string {
+	if val == "" || !g.boxes(from, to) {
 		return val
+	}
+	tn := to.(*types.Named)
+	if !owned {
+		return g.lendInto(tn, from, val)
 	}
 	return g.boxInto(tn, from, val)
 }

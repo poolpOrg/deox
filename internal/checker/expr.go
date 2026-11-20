@@ -108,6 +108,7 @@ type operand struct {
 
 	// Non-value operands.
 	mixed    bool   // a borrow from an if or match that also yields a value of its own
+	boxed    bool   // a plain value boxed into an interface value that is kept: a value of its own
 	conv     string // for convfn: "truncate" or "saturate"
 	pkg      *pkg
 	enum     *types.Named
@@ -558,6 +559,51 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 	}
 	op.mode = invalid
 	return true
+}
+
+// boxes reports whether a value of type from used as want is boxed into
+// an interface value.
+func boxes(from, want types.Type) bool {
+	wn, ok := want.(*types.Named)
+	if !ok || from == nil {
+		return false
+	}
+	if _, isIface := wn.Underlying().(*types.Interface); !isIface {
+		return false
+	}
+	if fn, ok := from.(*types.Named); ok && fn.Origin() == wn.Origin() {
+		return false
+	}
+	if b, ok := from.(*types.Basic); ok && (b.Kind == types.Never || b.Kind == types.Invalid) {
+		return false
+	}
+	return true
+}
+
+// keepBoxed checks a plain value that becomes an interface value where
+// the interface value is kept, a let, the value of a branch, a result:
+// the box owns the value (SPEC §3.1), so a borrowed one cannot go in,
+// and what comes out is owned whatever the value was read from. Only an
+// argument of a borrowed parameter lends instead, for the call. It
+// reports whether there was an error.
+func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
+	if op.mode != value || !boxes(op.typ, want) {
+		return false
+	}
+	if !op.borrowed {
+		op.boxed = true
+		return false
+	}
+	if !types.IsTrivial(op.typ) {
+		c.errorf(op.pos, "cannot use a borrowed %s as %s: a %s kept there owns its value, and this one is only borrowed; call .copy() on it, or pass it where a function borrows a %s, which lends it for the call", op.typ, what, want, want)
+		return true
+	}
+	// A copy of a scalar, owned like any other.
+	op.boxed = true
+	op.borrowed = false
+	op.v, op.field, op.place, op.mutable = nil, false, false, false
+	op.path, op.closed, op.srcs = nil, false, nil
+	return false
 }
 
 // assignable reports whether op may be used as type want, converting
@@ -2311,7 +2357,9 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 		if ops[i].mode == invalid {
 			continue
 		}
-		if !types.Unify(f.Type, ops[i].typ, binds) {
+		// A payload of an interface type takes a value that implements it,
+		// boxed as anywhere a value is kept; a generic enum infers instead.
+		if !types.Unify(f.Type, ops[i].typ, binds) && !(len(en.TypeParams) == 0 && c.assignable(ops[i], f.Type)) {
 			c.errorf(ops[i].pos, "cannot use %s as %s for %s.%s", c.describe(ops[i]), f.Type, en, v.Name)
 		}
 		c.consume(ops[i], "construct "+v.Name)
@@ -2811,6 +2859,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 					// An array or a List is not a view of itself where
 					// the callee may narrow what it is given.
 					hint = fmt.Sprintf("; pass a view of it, &%s[..]", exprString(bound[i]))
+				}
+				if pn, ok := p.Type.(*types.Named); ok {
+					if _, isIface := pn.Underlying().(*types.Interface); isIface {
+						if _, ok := c.implements(op.typ, pn); ok {
+							// An inout interface parameter changes an interface
+							// value where it lies; a plain value is not one
+							// (SPEC §3.1).
+							hint = fmt.Sprintf("; an inout %s is an interface value changed in place, and %s is a plain %s: declare it var %s: %s, or give the function a type parameter, [T: %s](%s: inout T)", pn, exprString(bound[i]), op.typ, exprString(bound[i]), pn, pn, p.Name)
+						}
+					}
 				}
 				c.errorf(op.pos, "cannot pass &%s of type %s as inout %s%s", exprString(bound[i]), op.typ, p.Type, hint)
 			}
@@ -3719,6 +3777,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			sig.Result = c.assignTo(op, nil, "closure body", op.pos)
 		} else if sig.Result != nil {
 			c.assignTo(op, sig.Result, "closure result", op.pos)
+			c.keepBoxed(op, sig.Result, "the result of the closure")
 		}
 		c.checkReturnOwnership(op, e.Expr.Pos())
 	} else {
@@ -3869,6 +3928,10 @@ func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *ope
 // ownsNew reports whether a branch yields a value it owns, other than a
 // string literal, which is never freed.
 func ownsNew(op *operand) bool {
+	if op.mode == value && op.boxed {
+		// Even a scalar: the box is new.
+		return true
+	}
 	if op.mode != value || op.borrowed || op.typ == nil || types.IsTrivial(op.typ) || isNever(op.typ) {
 		return false
 	}
@@ -3892,6 +3955,8 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 		c.fixOpen(b, want)
 		ta := c.assignTo(a, want, "branch", a.pos)
 		c.assignTo(b, want, "branch", b.pos)
+		c.keepBoxed(a, want, "the value of this branch")
+		c.keepBoxed(b, want, "the value of this branch")
 		return &operand{mode: value, typ: ta, pos: pos, borrowed: a.borrowed || b.borrowed, v: joinedVar(a, b)}
 	}
 	if a.mode == value && b.mode == value {
@@ -4319,6 +4384,7 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 		c.fixOpen(fb, inner)
 		if !isNever(fb.typ) {
 			c.assignTo(fb, inner, "or fallback", fb.pos)
+			c.keepBoxed(fb, inner, "the fallback of or")
 			c.consume(fb, "use as a fallback")
 		} else {
 			c.restore(saved)

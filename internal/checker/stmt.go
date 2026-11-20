@@ -344,6 +344,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.recordType(op, op.typ)
 	}
 	t := c.assignTo(op, want, "let", op.pos)
+	c.keepBoxed(op, want, "the value of this let")
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}
@@ -627,6 +628,15 @@ func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
 	}
 	c.fixOpen(op, sig.Result)
 	c.assignTo(op, sig.Result, "return", op.pos)
+	if sig.ResultBorrow && op.mode == value && boxes(op.typ, sig.Result) {
+		// The interface value would borrow a box in this function's
+		// frame, which is gone when the caller reads it.
+		c.errorf(op.pos, "cannot return a %s as a borrowed %s: an interface value made here of a plain value does not outlive the call; declare the result -> borrow %s and let the caller pass it where a %s is borrowed, or return an owned %s of a .copy()", op.typ, sig.Result, op.typ, sig.Result, sig.Result)
+		return
+	}
+	if c.keepBoxed(op, sig.Result, "the result") {
+		return
+	}
 	c.checkReturnOwnership(op, pos)
 }
 

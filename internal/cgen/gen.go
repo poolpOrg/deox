@@ -1010,6 +1010,9 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				}
 				sb.WriteString(");\n")
 			}
+			// Last, so that a table written by hand with the methods
+			// alone has none: the box of a copy of a lent value.
+			sb.WriteString("\taj_hdr *(*clone)(aj_hdr *);\n")
 			sb.WriteString("};\n")
 			fmt.Fprintf(&sb, "struct %s { aj_hdr *box; const struct %s_vt *vt; };\n", name, name)
 		case *types.Opaque:
@@ -1478,7 +1481,9 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
 		case *types.Interface:
-			fmt.Fprintf(sb, "\taj_inc(%s.box);\n", src)
+			// A value that owns its box shares it; one lent from a plain
+			// value gets a box of its own (aj.h, aj_iface_copy).
+			fmt.Fprintf(sb, "\t%s.box = aj_iface_copy(%s.box, %s.vt->clone);\n", dst, src, src)
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":

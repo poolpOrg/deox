@@ -928,6 +928,37 @@ counted handle to an interface reuses the handle and allocates nothing;
 converting a plain value boxes it once. A borrowed interface value is a
 borrow plus a table and follows every rule of §2.9.
 
+A plain value becomes an interface value wherever one is wanted and its
+type has the methods, and the place that wants it decides what happens
+to the value, as for any value. Where the interface value is kept, the
+value moves into a box that is dropped once, with the interface value:
+an `own` parameter, a `let` or `var` of the interface type and an
+assignment to one, a field, an element of a tuple, an array, a `List`
+or a `Map`, the payload of a variant (`Some(c)` for an
+`Option[Named]`), a `return`, the value of an `if` or a `match` whose
+type is the interface, the error of a `?`. The name it had is moved
+from. Where the interface value is borrowed, the value is lent: a
+borrowed parameter, each argument of a variadic part, the default of a
+borrowed parameter. `show(c)` with `fn show(x: Named)` allocates
+nothing and takes nothing; `c` is used again after the call, and a
+temporary lent this way lives to the end of its statement like any
+other. The callee cannot tell the two apart and needs not: it may not
+move a borrow in either case. Only an argument lends. A value that is
+itself only borrowed, an element of a list, a field reached through a
+parameter, cannot be kept as an interface value, as it cannot be moved
+anywhere else: `let n: Named = cats[0]` is refused and `cats[0].copy()`
+is what to write (a scalar is copied without being asked). Nor can a
+function that returns `-> borrow Named` return a plain value: the
+interface value would borrow a frame that is gone. `x.copy()` of an interface value that
+owns its box is another handle to the same box; of one that is lent a
+plain value it is a box of its own over a copy of the value, since the
+value stays its lender's, and it panics if the value's type cannot be
+copied (it has a `drop` or holds something that cannot be): a function
+that keeps what it is given says `own`. An `inout` parameter of an
+interface type takes an interface value to change in place, not a
+plain one: that is what a type parameter is for, `fn fill[W:
+Writer](w: inout W)`.
+
 **Constant parameters, integers only.** A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type
 parameters may also be integer constants. Nothing beyond integers, and no

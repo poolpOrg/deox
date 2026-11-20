@@ -364,6 +364,19 @@ let ms = Map[string, int].with_capacity(1000)
 let sb = strbuf.with_capacity(4096)    // an empty builder: 4096 bytes pushed without allocating
 ```
 
+An interface is also a type (SPEC §3.1): a value whose type has the
+methods is used where the interface is wanted. Kept, it moves; borrowed,
+it is lent:
+
+```
+fn show(x: Named) -> string            // borrows an interface value
+fn adopt(x: own Named)                 // keeps one
+
+show(cat)                              // cat is lent for the call: nothing is allocated, cat is still yours
+adopt(cat)                             // cat moves into the interface value
+let n: Named = Cat{ name: "tom" }      // so does a value stored as one: a let, a field, an element, Some(c), a return
+```
+
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
 `T: numeric`. Several bounds join with `+`: `[T: HasArea + copyable]`. A

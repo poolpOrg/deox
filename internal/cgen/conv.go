@@ -131,7 +131,7 @@ func (g *Gen) addrArg(e ast.Expr, t types.Type, coerced bool) string {
 	if !coerced && g.stablePlace(e) {
 		return "&" + g.readPlace(e)
 	}
-	v := g.coerce(g.genExpr(e, false), g.typeOf(e), t)
+	v := g.lend(g.genExpr(e, false), g.typeOf(e), t)
 	if !coerced && cName(v) && !g.rootedAtGlobalVar(e) {
 		// Already in a C local of this function, a temporary the
 		// expression was computed into: its address will do, and a

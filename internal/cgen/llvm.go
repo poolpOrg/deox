@@ -1513,12 +1513,14 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 			}
 		}
 		if !isTrivial(t) {
+			// The value is taken before the target is dropped: in x = x
+			// they are one variable, which then has nothing to drop.
+			val = l.consume(val, s.RHS)
 			if owner != nil {
 				l.dropVar(owner)
 			} else if fn := l.dropBridge(t); fn != "" {
 				l.emit("call void @%s(ptr %s)", fn, ptr)
 			}
-			val = l.consume(val, s.RHS)
 		}
 		if l.isScalar(t) {
 			l.store(t, ptr, l.coerce(val, t).v)
@@ -2321,7 +2323,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	if n, ok := xt.(*types.Named); ok && isMapType(xt) {
 		// One probe in the C helper; the key goes by address.
 		kt := l.g.subst(n.Args[0])
-		k := l.coerceTo(l.expr(x.Index[0], kt), kt, x.Index[0])
+		k := l.lendTo(l.expr(x.Index[0], kt), kt)
 		kp := k.v
 		if l.isScalar(kt) {
 			kp = l.allocaFor(kt, "key")
@@ -2540,7 +2542,7 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 		// The variadic part of a call: the bits of each argument, which
 		// stays where it is and is dropped by its owner.
 		for i, e := range x.Elems {
-			v := l.coerceTo(l.expr(e, arr.Elem), arr.Elem, e)
+			v := l.lendTo(l.expr(e, arr.Elem), arr.Elem)
 			if l.isScalar(arr.Elem) {
 				l.store(arr.Elem, l.gep(p, int64(i)*el.size), l.coerce(v, arr.Elem).v)
 			} else {
@@ -3493,9 +3495,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		case p.Mode == ast.Inout:
 			return "ptr " + l.place(stripAnd(e))
 		case !l.isScalar(pt):
-			v := l.coerceTo(l.expr(e, pt), pt, e)
+			v := l.expr(e, pt)
 			if p.Mode == ast.Own {
-				v = l.consume(v, e)
+				v = l.consume(l.coerceTo(v, pt, e), e)
+			} else {
+				v = l.lendTo(v, pt)
 			}
 			if l.g.rootedAtGlobalVar(e) {
 				// A package-level var is not the caller's to lend: the

@@ -143,7 +143,9 @@ enum {
 	AJ_BUFFERED = 4u, /* in a task's cycle-root buffer */
 	AJ_DEAD = 8u,     /* strong count hit zero; memory kept for weak handles */
 	AJ_GRAY = 16u,    /* trial deletion colours */
-	AJ_WHITE = 32u
+	AJ_WHITE = 32u,
+	AJ_LENT = 64u     /* the box of an interface value that borrows a plain value: in
+	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
 };
 
 typedef struct aj_hdr {
@@ -204,6 +206,26 @@ static inline bool aj_dec(aj_hdr *h) {
 	if (__builtin_expect(h->flags & AJ_SHARED, 0))
 		return __atomic_fetch_sub(&h->count, 1, __ATOMIC_ACQ_REL) == 1;
 	return --h->count == 0;
+}
+
+/* aj_iface_copy is the box of a copy of an interface value. One that owns
+ * its box shares it; one that borrows a plain value has nothing to share,
+ * since the value is its lender's, so the copy gets a box of its own over
+ * a copy of the value. clone is the method table's, NULL for a type that
+ * cannot be copied. */
+__attribute__((noreturn)) void aj_panic_cstr(const char *msg);
+static inline aj_hdr *aj_iface_copy(aj_hdr *h, aj_hdr *(*clone)(aj_hdr *)) {
+	if (__builtin_expect(h->flags & AJ_LENT, 0)) {
+		if (clone == NULL)
+			aj_panic_cstr("copy of an interface value that borrows a value whose type cannot be copied: a function that keeps the value takes it by own");
+		return clone(h);
+	}
+	if (h->flags & AJ_IMMORTAL) return h;
+	if (__builtin_expect(h->flags & AJ_SHARED, 0))
+		__atomic_fetch_add(&h->count, 1, __ATOMIC_RELAXED);
+	else
+		h->count++;
+	return h;
 }
 
 static inline void aj_share(aj_hdr *h) {
