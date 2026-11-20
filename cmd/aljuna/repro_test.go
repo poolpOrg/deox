@@ -78,6 +78,10 @@ func TestReproducibleBuilds(t *testing.T) {
 					cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+cache, "ALJUNA_STD="+std)
 					if msg, err := cmd.CombinedOutput(); err != nil {
 						t.Fatalf("aljuna %s: %v\n%s", strings.Join(args, " "), err, msg)
+					} else if len(msg) > 0 {
+						// A warning (of dsymutil's, say) explains a trace
+						// without lines further down.
+						t.Logf("aljuna %s said:\n%s", strings.Join(args, " "), msg)
 					}
 					bin, err := os.ReadFile(out)
 					if err != nil {
@@ -107,7 +111,7 @@ func TestReproducibleBuilds(t *testing.T) {
 				holdsPath := bytes.Contains(a, []byte(root))
 				if mode.same {
 					if !bytes.Equal(a, b) {
-						t.Errorf("builds in two directories, with two caches, differ (%d and %d bytes)", len(a), len(b))
+						t.Errorf("builds in two directories, with two caches, differ (%d and %d bytes)\n%s", len(a), len(b), describeDiff(a, b))
 					}
 					if holdsPath {
 						t.Errorf("the executable holds the directory it was built in")
@@ -137,7 +141,13 @@ func TestReproducibleBuilds(t *testing.T) {
 						t.Errorf("the trace of a -trimpath build does not name prog.aj:6 by its trimmed name:\n%s", trace)
 					}
 				case "debug":
-					if !strings.Contains(trace, "at main.shout ("+filepath.Join(one, "prog.aj")+":6)") {
+					// The directory as the system names it: macOS keeps
+					// its temporary files behind a symbolic link.
+					real := one
+					if r, err := filepath.EvalSymlinks(one); err == nil {
+						real = r
+					}
+					if !strings.Contains(trace, "at main.shout ("+filepath.Join(one, "prog.aj")+":6)") && !strings.Contains(trace, "at main.shout ("+filepath.Join(real, "prog.aj")+":6)") {
 						t.Errorf("the trace of a debug build does not name the file where it is:\n%s", trace)
 					}
 				}
