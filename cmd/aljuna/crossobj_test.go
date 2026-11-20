@@ -106,8 +106,9 @@ func TestCrossObjects(t *testing.T) {
 				}
 				if out, err := exec.Command("file", "-b", filepath.Join(dir, obj)).Output(); err == nil {
 					desc := strings.ToLower(string(out))
-					// file(1) names the machine of a COFF object its own way.
-					if !strings.Contains(desc, want) && !(want == "aarch64" && strings.Contains(desc, "arm64")) && !(want == "x86-64" && strings.Contains(desc, "amd64")) {
+					// file(1) names the machine of a COFF object its own
+					// way, and macOS's file names x86-64 with an underscore.
+					if !strings.Contains(desc, want) && !(want == "aarch64" && strings.Contains(desc, "arm64")) && !(want == "x86-64" && (strings.Contains(desc, "amd64") || strings.Contains(desc, "x86_64"))) {
 						t.Errorf("%s for %s is: %s", obj, tg, out)
 					}
 				}
