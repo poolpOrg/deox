@@ -21,10 +21,19 @@ fn yes(b: bool) -> string {
     return if b { "yes" } else { "no" }
 }
 
+// What a verification came to: the kind of failure, without the
+// reason, which is the library's own sentence and changes with its
+// version.
 fn verdict(r: Result[(), x509.Error]) -> string {
     return match r {
         Ok(_)  => "verified"
-        Err(e) => e.message()
+        Err(e) => match e {
+            Expired(_)       => "x509: expired"
+            NotYetValid(_)   => "x509: not yet valid"
+            UnknownIssuer(_) => "x509: unknown issuer"
+            NameMismatch(_)  => "x509: name mismatch"
+            _                => e.message()
+        }
     }
 }
 

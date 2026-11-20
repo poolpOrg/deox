@@ -12,7 +12,10 @@ fn main() {
     os.write_file(p, "x") or panic("write")
     os.chmod(p, 0o600) or panic("chmod")
     let info = os.stat(p) or panic("stat")
-    print(f"{info.mode & 0o777:o}")
+    // 600 where the system keeps what it was given, as far as it keeps
+    // modes at all (Windows knows only whether a file may be written).
+    let kept = info.mode & 0o777 == os.mode_kept(0o600, false)
+    print(if kept { "600" } else { f"{info.mode & 0o777:o}" })
     os.remove(p) or panic("remove")
     var f = flag.set("demo", "about")
     f.bool("desc", "d", "largest first")
