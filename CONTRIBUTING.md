@@ -244,8 +244,12 @@ docs/windows.md describes what users see.
 
 ## Continuous integration and releases
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull
-request. A job installs what its tests use and runs
+GitHub Actions does not run on a push to `main` for now (its minutes
+are billed and the repository is private): `scripts/test.sh full` on
+your own machine is the check before a push. `.github/workflows/ci.yml`
+runs its Linux jobs for a push to the branch `ci` (`git push origin
+main:ci`), and its macOS and Windows jobs, with `platforms.yml`, for a
+push to the branch `platforms`. A job installs what its tests use and runs
 `scripts/test.sh ci-job NAME`; which packages and tests that is, with
 which timeout and which skips allowed, is written in `scripts/test.sh`
 and nowhere else.

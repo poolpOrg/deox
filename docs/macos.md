@@ -83,7 +83,8 @@ moves out of the function (`f.cold.1`); a trace names the function.
 
 ## What is tested
 
-On every push a macOS machine (Apple silicon) builds the driver,
+When `main` is pushed to the branch `platforms` (not on every push:
+runner minutes are billed), a macOS machine (Apple silicon) builds the driver,
 builds and runs hello, type-checks the library and the examples, runs
 the tests of every standard package and the selftest of every
 example; the job fails the workflow when it fails. Weekly, and on

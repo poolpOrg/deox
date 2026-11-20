@@ -8,7 +8,7 @@ name: prose
 # then stops at its first step, a few seconds in.
 on:
   push:
-    branches: [main]
+    branches: [ci]
     # The list ci.yml ignores, kept in scripts/ci-changes.sh.
     paths:
       - 'docs/**/*.md'

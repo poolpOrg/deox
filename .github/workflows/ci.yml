@@ -7,9 +7,11 @@ name: ci
 # job rounded up, so a job that can share a runner with another does.
 on:
   push:
-    # main, and the branch that is pushed to on purpose to run the jobs
-    # on macOS and Windows runners, which are billed at a multiple.
-    branches: [main, platforms]
+    # Actions is not run on every push for now: the Linux jobs run for a
+    # push to the branch `ci`, the macOS and Windows jobs for a push to
+    # `platforms`. Both are pushed to on purpose (git push origin main:ci).
+    # scripts/test.sh runs the same jobs on a developer's machine.
+    branches: [ci, platforms]
     # A push that changes nothing a test of these jobs reads runs
     # prose.yml instead: the same list, kept in scripts/ci-changes.sh
     # (`scripts/test.sh ci-job lint` holds the three to one another).
@@ -65,7 +67,7 @@ jobs:
 
   fast:
     name: test (all but the driver and the backends)
-    if: ${{ github.ref_name == 'main' }}
+    if: ${{ github.ref_name == 'ci' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -102,7 +104,7 @@ jobs:
 
   driver:
     name: test ./cmd/aljuna
-    if: ${{ github.ref_name == 'main' }}
+    if: ${{ github.ref_name == 'ci' }}
     runs-on: ubuntu-24.04
     # The tests take five minutes here. The job once took 38: not the
     # tests but `apt-get`, silent on a stalled mirror for half an hour,
@@ -143,7 +145,7 @@ jobs:
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
-    if: ${{ github.ref_name == 'main' }}
+    if: ${{ github.ref_name == 'ci' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:

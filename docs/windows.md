@@ -184,7 +184,8 @@ from the program itself, as on Linux, when the program is under its
 
 ## What is tested
 
-On every push a Windows machine builds the driver with mingw-w64 gcc,
+When `main` is pushed to the branch `platforms` (not on every push:
+runner minutes are billed), a Windows machine builds the driver with mingw-w64 gcc,
 builds and runs hello with gcc and with clang, checks a panic's trace
 with and without `-g`, type-checks the library and the examples, runs
 the tests of every standard package (`go test ./internal/testrun`)
