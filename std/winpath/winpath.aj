@@ -220,19 +220,10 @@ fn add_elem(b: inout strbuf, last: inout u8, e: string) {
     }
 }
 
-/// Joins two elements with a backslash and cleans the result; an empty
-/// element is ignored, and "" is returned when both are.
-pub fn join(a: string, b: string) -> string {
-    var sb = strbuf()
-    var last: u8 = 0
-    add_elem(&sb, &last, a)
-    add_elem(&sb, &last, b)
-    if sb.len() == 0 { return "" }
-    return clean(sb.into_string())
-}
-
-/// Joins any number of elements, as join does two.
-pub fn join_all(elems: []string) -> string {
+/// Joins any number of elements with backslashes and cleans the
+/// result; an empty element is ignored, and "" is returned when all
+/// are. A list is spread: join(..parts).
+pub fn join(elems: ..string) -> string {
     var sb = strbuf()
     var last: u8 = 0
     for e in elems { add_elem(&sb, &last, e) }

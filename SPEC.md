@@ -1039,6 +1039,92 @@ of what it is declared over, so a conversion is a move and nothing else.
 `==` and `<` on a named number with its own `equals()` or `compare()` go
 through the method, as on a named string, in both backends.
 
+### 3.4 Default arguments and variadic parameters
+
+Two conveniences at the call, both resolved by the compiler from the
+declaration and neither part of a function's type.
+
+**A default is an expression evaluated for each call that leaves the
+argument out**, `fn connect(addr: string, timeout: Duration = 30 *
+time.second)`. It is not restricted to constants, and it is not
+evaluated once. A constant-only rule would refuse `time.second * 30`
+in a package that computes its durations, an empty `List[T]()`, a
+`strbuf()` or a configuration read from the environment, and would
+need a definition of "constant" that the language otherwise does
+without; a value computed once and shared by every call is Python's
+mutable-default trap, and would make every default a package-level
+value that must be shareable. Evaluated per call, a default is just an
+argument the caller did not have to type: an owned temporary of the
+call's statement, borrowed by the parameter and dropped with the
+statement, in the same order as if it had been written last. A default
+that is a literal or constant arithmetic costs what the literal costs.
+
+The expression is checked once, where it is declared, in the scope of
+the function's package: it reads package-level names and calls
+functions, of that package and of those it imports, whatever the
+caller imports. It sees no parameter and no receiver: the arguments
+are evaluated left to right and the defaults after them, in parameter
+order, and a default that read an argument would make that order part
+of every signature. A value that depends on another argument is an
+`Option` decided in the body, or a second function. The compiler
+declares one function per default, of no parameters, beside its owner,
+and a call that leaves the argument out calls it; it is inlined, it is
+a block of its own to coverage, and a panic in it is traced at the
+default's line.
+
+A parameter with a default is a borrow: an `inout` argument is a place
+of the caller's and an `own` argument a value the caller gives up, and
+a call names both. Its type is written out and does not depend on a
+type parameter, since the default is one expression of one type; a
+slice has no default, there being nothing for it to borrow from. After
+the first default every parameter has one, so a call leaves arguments
+out from the end, or names the ones it passes after a gap.
+
+**A variadic part is the last parameter, `xs: ..T`.** The callee is
+given a `[]T` and treats it as any slice parameter (§2.2): a borrow of
+what the caller passed, which it reads, iterates and passes on, and
+from which a `-> borrow T` result may derive. The caller writes the
+elements one by one, `f(a, b, c)`, none included, or spreads one
+array, list or slice, `f(..xs)`, which is the array-to-slice rule of
+§3 with the dots saying what is meant; the two forms do not mix in one
+call, since that would copy the list.
+
+Written one by one, each element is an argument of a borrowed
+parameter of type `T`, under every rule of §2.9: it is borrowed where
+it lies, it is not moved, a number is copied where it is evaluated,
+`f(a, change(&a))` is refused as it is for two ordinary parameters,
+and an element read through a `ref mut` handle is counted for the call
+when the callee could reach another handle. The elements are then
+packed: an array of their bits in the caller's frame, which the slice
+views and which is not dropped, each element being still owned by
+whatever owned it, a variable or a temporary of the statement. A
+result that borrows from the variadic part may point into that array,
+so it lasts for the statement, like a borrow of a temporary; spread
+from a list, it borrows the list. `own ..T`, which would move the
+arguments into a list the callee keeps, is not offered: that is a
+`List[T]` parameter, and the caller builds the list.
+
+A function with a default before a variadic part is refused: `log("x")`
+could not say which of the two its argument is for.
+
+**Neither is in the type.** `fn(string, Duration) -> Conn` is the type
+of `connect`, and `fn(string, []string) -> string` of a `join(first:
+string, rest: ..string)`: a function value, a closure and an interface
+method are called with every argument, the variadic part as a slice,
+and they declare neither form. A table of function values or an
+interface would otherwise need the default of each implementation at
+a call that does not know which one it reaches. `extern "c"` functions
+take no default and have C's variadic part (§9), whose arguments are
+values with C's representation, not a slice.
+
+Implementation status: in, in both backends, which see only ordinary
+functions, calls and one array of borrows; `params.aj` holds the
+order of evaluation and of drops. The library uses them where a pair
+of functions differed by one trailing option: `assert(cond)` has a
+default message, `gzip.decompress` and `zlib.decompress` a default
+output limit, and `path.join` and `winpath.join` take any number of
+elements.
+
 ## 4. Numerics
 
 Type names below are placeholders; syntax is still open. The semantics are
@@ -1748,7 +1834,7 @@ directory, so that the file is at every moment and after a crash
 either what it was or all of the new data;
 args, env, exit, pid, and signals through notify); `path`
 (join, base, dir, ext, clean, split, rel, of slash-separated paths on
-every system); `winpath` (the same and volume, is_abs, join_all,
+every system); `winpath` (the same and volume, is_abs, a join of any number of elements,
 to_slash and from_slash for Windows paths, with drives, `\\host\share`
 and both separators, by the rules of Go's path/filepath, on any
 system); `flag` (a flag set with

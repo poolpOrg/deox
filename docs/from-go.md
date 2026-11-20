@@ -21,6 +21,8 @@ suite compiles.
 | `type Named interface { Name() string }` | `interface Named {` with `fn name() -> string` inside |
 | an interface and a type switch, for a closed set | `enum Shape {` and `match s {` |
 | `func First[T any](xs []T)` | `fn first[T: copyable](xs: []T) -> Option[T]` |
+| `func Join(parts ...string) string`, `Join(xs...)` | `fn join(parts: ..string) -> string`, `join(..xs)` |
+| a second function or an options struct for one option | `fn dial(addr: string, timeout: int = 30)` |
 | `xs := []int{}` | `var xs = List[int]()` |
 | `xs = append(xs, 4)` | `xs.push(4)` |
 | `m := map[string]int{}` | `var m = Map[string, int]()` |

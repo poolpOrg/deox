@@ -97,7 +97,7 @@ fn fuzz(seed: u64, count: size, file: string) -> Result[(), Error] {
             _ => { }
         }
         let damaged = sb.into_string()
-        match gzip.decompress_max(damaged, original.len() * 4 + 1000) {
+        match gzip.decompress(damaged, original.len() * 4 + 1000) {
             Ok(data) => {
                 if data != original { return Err(Problem{ why: f"damage at byte {at} was accepted as other data" }) }
                 unchanged += 1
@@ -113,7 +113,7 @@ fn fuzz(seed: u64, count: size, file: string) -> Result[(), Error] {
         if damaged.len() > 18 {
             let body = damaged[10..damaged.len() - 8]
             if let Err(_) = flate.inflate_max(body, original.len() * 4 + 1000) { raw_rejected += 1 }
-            discard zlib.decompress_max("\x78\x9c" + body + damaged[damaged.len() - 4..], original.len() * 4 + 1000)
+            discard zlib.decompress("\x78\x9c" + body + damaged[damaged.len() - 4..], original.len() * 4 + 1000)
         }
     }
     print(f"{count} damaged files: {rejected} rejected, {unchanged} accepted with the data intact; raw inflate rejected {raw_rejected}")

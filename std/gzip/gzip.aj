@@ -179,13 +179,8 @@ pub fn compress_with(data: string, level: int, h: Header) -> Result[string, Erro
 
 /// Decompresses a gzip file, every member of it, checking each
 /// member's CRC-32 and length. Anything after the last member is an
-/// error. The output is limited to flate.default_max_output bytes.
-pub fn decompress(data: string) -> Result[string, Error] {
-    return decompress_max(data, flate.default_max_output)
-}
-
-/// decompress with a limit of max bytes of output in all.
-pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
+/// error. The output is limited to max bytes in all.
+pub fn decompress(data: string, max: size = flate.default_max_output) -> Result[string, Error] {
     var parts = List[string]()
     var total: size = 0
     var at: size = 0

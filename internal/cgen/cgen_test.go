@@ -176,6 +176,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1 2 one first:2\ndrop first with 2\n107 pair second:1 x106\ndrop second with 1\n4 5 text hey!!\n0 empty\none m++:2 2 4 r1234\ndrop m++ with 2\npair p:2 x4 8\nopt has 2\n0 after 3\ntext aa one in-list:1\none replaced:0\ntext stt\ndrop replaced with 0\ndrop in-list with 1\ndrop opt with 2\ndrop p with 2\n",
 		},
 		{
+			file:    "params.aj",
+			wantOut: "limit #1\na 30 3\nb 5 3\nlimit #2\nc 30 1\nd 8 9\nevaluated 2\ntag nobody\nhello world from nobody\ndrop nobody\ntag nobody\nhello you from nobody\ndrop nobody\ntag me\nhello world from me\ndrop me\nafter greet\n14 3\n8 4.5 10\n3 5\nexample:80\nexample:8080\nex/ x1\nex/x x1\nex/ x4\ne 1 2\n9\n6 1 4\na1 bb2\n0 1 6 6\n9 6 15 5 0\n9 2.5 c\ntag tmp\ntag other\none tmp one other \ndrop other\ndrop tmp\nafter names\n\ncat tom;dog 3;cat tom;\n2 0\n1 22\n3 bb2\n12\n6 3\n8\n5\n7\nend\ndrop one\n",
+		},
+		{
 			file:    "intoinner.aj",
 			wantOut: "3\ngot a with 1\ndrop writer third\ndrop sink b with 1\ndrop sink c with 0\nfourth 5\nend\ndrop writer second\ndrop sink a with 2\n",
 		},
@@ -1286,6 +1290,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/tartrunc.aj", must: true},
 		{file: "../checker/testdata/ok/intoinner.aj", must: true},
 		{file: "../checker/testdata/ok/matchinout.aj", must: true},
+		{file: "../checker/testdata/ok/params.aj", must: true},
 		{file: "../checker/testdata/ok/exittemps.aj", must: true},
 		{file: "../checker/testdata/ok/zeroarr.aj", must: true},
 		{file: "../checker/testdata/ok/neverend.aj", must: true},

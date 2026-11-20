@@ -661,8 +661,9 @@ module.exports = grammar({
       field('arguments', $.arguments),
     )),
 
-    // A spread argument, f(..list), reads as a range without a lower
-    // bound, which is what the parser sees too.
+    // A spread argument, f(..list) or f(xs: ..list), reads as a range
+    // without a lower bound: the same tokens, and the compiler's parser
+    // tells them apart by where they stand.
     arguments: $ => seq('(', commaSep(choice($._expression, $.named_argument)), ')'),
 
     named_argument: $ => seq(field('name', $.identifier), ':', field('value', $._expression)),

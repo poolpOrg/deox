@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/aljunalang/internal/format"
 	"github.com/poolpOrg/aljunalang/internal/token"
 )
 
@@ -178,7 +179,22 @@ func (p *printer) param(prm *ast.Param) {
 	if prm.Mode != ast.Borrow {
 		p.text(prm.Mode.String() + " ")
 	}
+	if prm.Variadic {
+		p.text("..")
+	}
 	p.typ(prm.Type)
+	if prm.Default != nil {
+		// What a call that leaves the argument out passes: part of the
+		// signature, unless it is long enough to be implementation.
+		text, ok := exprText(prm.Default)
+		if !ok {
+			text = format.Expr(prm.Default)
+		}
+		if len(text) > 60 {
+			text = "..."
+		}
+		p.text(" = " + text)
+	}
 }
 
 func (p *printer) typeParams(tps []*ast.TypeParam) {

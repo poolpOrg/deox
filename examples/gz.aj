@@ -145,7 +145,7 @@ fn selftest() -> Result[(), Error] {
     print(f"junk after the end: {verdict(small + "junk")}")
     print(f"nothing: {verdict("")}")
     let bomb = gzip.compress(strings.repeat("\0", 5000000), 9)
-    match gzip.decompress_max(bomb, 1000000) {
+    match gzip.decompress(bomb, 1000000) {
         Ok(data) => print(f"a bomb of {bomb.len()} bytes: accepted, {data.len()} bytes")
         Err(e)   => print(f"a bomb of {bomb.len()} bytes: rejected: {e.message()}")
     }

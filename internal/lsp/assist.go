@@ -10,6 +10,7 @@ import (
 
 	"github.com/poolpOrg/aljunalang/internal/ast"
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/format"
 	"github.com/poolpOrg/aljunalang/internal/lexer"
 	"github.com/poolpOrg/aljunalang/internal/parser"
 	"github.com/poolpOrg/aljunalang/internal/token"
@@ -311,8 +312,16 @@ func (s *Server) signatureHelp(doc *document, pos Position) any {
 		if p.Mode != ast.Borrow {
 			label.WriteString(p.Mode.String() + " ")
 		}
-		if p.Type != nil {
+		if st, ok := p.Type.(*types.Slice); ok && p.Variadic {
+			// As it is declared: xs: ..T.
+			label.WriteString(".." + st.Elem.String())
+		} else if p.Type != nil {
 			label.WriteString(p.Type.String())
+		}
+		if p.Default != nil && p.Default.Decl != nil && p.Default.Decl.Body != nil && len(p.Default.Decl.Body.Stmts) == 1 {
+			if r, ok := p.Default.Decl.Body.Stmts[0].(*ast.ReturnStmt); ok && r.Value != nil {
+				label.WriteString(" = " + format.Expr(r.Value))
+			}
 		}
 		info.Parameters = append(info.Parameters, ParameterInformation{Label: [2]int{start, utf16Len([]byte(label.String()))}})
 		if argName != "" && p.Name == argName {
@@ -338,6 +347,8 @@ func (s *Server) signatureHelp(doc *document, pos Position) any {
 		info.Documentation = &MarkupContent{Kind: "markdown", Value: renderDoc(tg.doc)}
 	}
 	if active >= len(sig.Params) && len(sig.Params) > 0 && !sig.Variadic {
+		// Past the last parameter: the variadic part goes on, and
+		// anything else is one argument too many.
 		active = len(sig.Params) - 1
 	}
 	return &SignatureHelp{Signatures: []SignatureInformation{info}, ActiveParameter: active}
@@ -385,14 +396,20 @@ func (s *Server) inlayHints(doc *document, r Range) any {
 				}
 			case *ast.CallExpr:
 				ci := sn.info.Calls[n]
-				if ci == nil || ci.Fn == nil || ci.Sig == nil || len(ci.Sig.Params) < 2 {
+				if ci == nil || ci.Fn == nil || ci.Sig == nil || len(ci.Sig.Params) < 2 || checker.IsDefaultFunc(ci.Fn) {
 					return
 				}
 				for i, a := range n.Args {
 					if a.Name != "" || i >= len(ci.Sig.Params) {
-						break // named from here on: the names are written
+						// Named from here on: the names are written. Past
+						// the last parameter: the variadic part, named at
+						// its first element.
+						break
 					}
 					name := ci.Sig.Params[i].Name
+					if a.Spread {
+						break // ..xs says where it goes
+					}
 					if name == "" || name == "_" || !within(a.At) {
 						continue
 					}

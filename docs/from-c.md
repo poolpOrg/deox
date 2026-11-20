@@ -22,6 +22,7 @@ suite compiles.
 | `typedef uint16_t port_t;` (an alias) | `type Port = u16` (a distinct type) |
 | `long add(long a, long b)` | `fn add(a: int, b: int) -> int` |
 | `void swap(long *a, long *b)` | `fn swap(a: inout int, b: inout int)` |
+| `long sum(int n, ...)` with `va_arg` | `fn sum_all(xs: ..int) -> int`: a checked slice, `xs.len()` elements |
 | `swap(&grid[0], &y);` | `swap(&grid[0], &y)` |
 | `long sum(const long *xs, size_t n)` | `fn sum(xs: []int) -> int` |
 | `long grid[4] = {0};` | `var grid: [4]int = [4]int{}` |

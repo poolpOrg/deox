@@ -54,6 +54,13 @@ func Source(name string, src []byte) ([]byte, error) {
 	return out, nil
 }
 
+// Expr prints one expression as the formatter would on one line: the
+// default of a parameter, for a signature shown outside its file.
+func Expr(e ast.Expr) string {
+	p := &printer{forced: map[ast.Node]bool{}}
+	return strings.Join(strings.Fields(p.expr(e)), " ")
+}
+
 // marks are the bytes the printer leaves in its output where a column is
 // to be aligned once every line is known: before a trailing comment
 // and before a select case body. They are bytes
@@ -586,7 +593,14 @@ func (p *printer) param(prm *ast.Param) string {
 	if prm.Name == "" {
 		return mode + p.typ(prm.Type)
 	}
-	return prm.Name + ": " + mode + p.typ(prm.Type)
+	if prm.Variadic {
+		mode += ".."
+	}
+	s := prm.Name + ": " + mode + p.typ(prm.Type)
+	if prm.Default != nil {
+		s += " = " + p.expr(prm.Default)
+	}
+	return s
 }
 
 func (p *printer) typeParams(tps []*ast.TypeParam) string {
@@ -1106,10 +1120,14 @@ func (p *printer) args(c *ast.CallExpr) string {
 	for _, a := range c.Args {
 		first, last := lines(a)
 		elems = append(elems, elem{first, last, func() string {
-			if a.Name != "" {
-				return a.Name + ": " + p.expr(a.Value)
+			spread := ""
+			if a.Spread {
+				spread = ".."
 			}
-			return p.expr(a.Value)
+			if a.Name != "" {
+				return a.Name + ": " + spread + p.expr(a.Value)
+			}
+			return spread + p.expr(a.Value)
 		}})
 	}
 	return p.list("(", ")", false, endLine(c.Fun), c.End, nil, elems)

@@ -118,7 +118,7 @@ fn refused(data: string) -> string {
     let b = prose(4, 70000)
     let file = compress(a, 6) + compress("", 9) + compress(b, 1) + unhex(every_field)
     assert(decompress(file)? == a + b + "hello, world\n", "four members, one of them empty")
-    match decompress_max(file, a.len() + 100) {
+    match decompress(file, a.len() + 100) {
         Err(Flate(TooLarge(_))) => { }
         _                       => assert(false, "the limit counts every member")
     }

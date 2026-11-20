@@ -228,7 +228,9 @@ func (sn *snapshot) decls(path string) []ast.Decl {
 	}
 	var out []ast.Decl
 	for _, di := range sn.info.Decls[sn.main] {
-		if di.File == path {
+		// The function behind a default is in no file: its expression
+		// is reached through the parameter that has it.
+		if di.File == path && !checker.IsDefaultFunc(di.Func) {
 			out = append(out, di.Decl)
 		}
 	}

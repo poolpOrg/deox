@@ -87,6 +87,13 @@ type Param struct {
 	Name string
 	Mode Mode
 	Type Type // nil for a bare receiver mode in an interface
+	// Variadic marks `xs: ..T`, the last parameter of a function: Type
+	// is T as written, the callee sees a []T, and a call packs what it
+	// passes there.
+	Variadic bool
+	// Default is the expression of `p: T = expr`, evaluated for each
+	// call that leaves the argument out.
+	Default Expr
 }
 
 func (p *Param) Pos() token.Pos { return p.At }
@@ -571,6 +578,8 @@ type Arg struct {
 	At    token.Pos
 	Name  string
 	Value Expr
+	// Spread marks `..xs`: the elements of xs are the variadic part.
+	Spread bool
 }
 
 // CallExpr is `f(args)`.
@@ -579,6 +588,10 @@ type CallExpr struct {
 	Fun  Expr
 	Args []*Arg
 	End  token.Pos // the closing parenthesis
+	// Defaults is filled in by the checker: one call per parameter the
+	// call leaves to its default, in parameter order, so that whatever
+	// walks the tree sees the code the call runs.
+	Defaults []Expr
 }
 
 // IndexExpr is `x[i]` or a generic instantiation `x[T, U]`; the parser

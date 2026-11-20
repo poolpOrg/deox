@@ -599,9 +599,12 @@ fn parse(type: Kind, import: string, from: int, where: int) {
 default arguments, variadic parameters, spread, mutable match
 ====================
 
-fn open(path: string, mode: int = 0o644, flags: ..Flag) -> File
+fn open(path: string, mode: int = 0o644, wait: Duration = 30 * time.second) -> File
+fn log(level: Level, parts: ..string)
 fn f() {
     g(..list)
+    log(level, ..rest[1..])
+    log(parts: ..list)
     match inout slot {
         Some(x) => x += 1
         None    => { }
@@ -623,9 +626,23 @@ fn f() {
         (integer_literal))
       (parameter
         (identifier)
-        (variadic_modifier)
-        (type_identifier)))
+        (type_identifier)
+        (binary_expression
+          (integer_literal)
+          (selector_expression
+            (identifier)
+            (field_identifier)))))
     (type_identifier))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (variadic_modifier)
+        (type_identifier))))
   (function_declaration
     (identifier)
     (parameters)
@@ -636,6 +653,24 @@ fn f() {
           (arguments
             (range_expression
               (identifier)))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)
+            (range_expression
+              (index_expression
+                (identifier)
+                (range_expression
+                  (integer_literal)))))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (named_argument
+              (identifier)
+              (range_expression
+                (identifier))))))
       (expression_statement
         (match_expression
           (subject_mode)

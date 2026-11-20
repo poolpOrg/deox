@@ -3083,6 +3083,18 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 		}
 		return g.ownedTemp(t, fmt.Sprintf("(%s){ 0 }", g.cType(t)), consume)
 	}
+	if g.info.Borrowed[x] {
+		// The variadic part of a call: the bits of each argument, which
+		// stays where it is and is dropped by its owner. The array has
+		// a name, so that it lasts as long as the block the call is in.
+		et := types.Underlying(g.subst(t)).(*types.Array).Elem
+		parts := g.inOrder(x.Elems, func(i int) string {
+			return g.coerce(g.genExpr(x.Elems[i], false), g.typeOf(x.Elems[i]), et)
+		})
+		name := g.tmp("t")
+		g.w("%s %s = (%s){ .a = { %s } };", g.cType(t), name, g.cType(t), strings.Join(parts, ", "))
+		return name
+	}
 	parts := g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], true) })
 	return g.ownedTemp(t, fmt.Sprintf("(%s){ .a = { %s } }", g.cType(t), strings.Join(parts, ", ")), consume)
 }

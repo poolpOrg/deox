@@ -11,12 +11,21 @@ pub fn is_abs(p: string) -> bool {
     return strings.starts_with(p, "/")
 }
 
-/// Joins two elements with a slash; an absolute b stands alone.
-pub fn join(a: string, b: string) -> string {
-    if a.len() == 0 { return b.copy() }
-    if is_abs(b) { return b.copy() }
-    if strings.ends_with(a, "/") { return a + b }
-    return a + "/" + b
+/// Joins elements with slashes, left to right: an empty one adds
+/// nothing, and an absolute one stands alone, what came before it
+/// dropped. A list is spread: join(root, ..parts).
+pub fn join(first: string, rest: ..string) -> string {
+    var out = first.copy()
+    for b in rest {
+        if out.len() == 0 || is_abs(b) {
+            out = b.copy()
+        } else if strings.ends_with(out, "/") {
+            out = out + b
+        } else {
+            out = out + "/" + b
+        }
+    }
+    return out
 }
 
 // trimmed_end is the length of p without its trailing slashes, keeping

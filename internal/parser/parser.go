@@ -460,8 +460,36 @@ func (p *Parser) parseParam() *ast.Param {
 	prm.Name = p.expectIdent()
 	p.expect(token.COLON)
 	prm.Mode = p.parseMode()
+	if p.is(token.DOTDOT) {
+		// xs: ..T, the variadic part of a function of this language.
+		p.next()
+		prm.Variadic = true
+	}
 	prm.Type = p.parseType()
+	if p.is(token.ASSIGN) {
+		p.next()
+		prm.Default = p.parseExpr()
+	}
 	return prm
+}
+
+// noVariadicHere refuses `..T` where only a declared function may have
+// a variadic part, and reads on as if the slice had been written.
+func (p *Parser) noVariadicHere(what, instead string) {
+	if p.is(token.DOTDOT) {
+		p.errorf(p.tok.Pos, "%s has no variadic part: only a declared function takes 'xs: ..T'; write the slice, %s", what, instead)
+		p.next()
+	}
+}
+
+// noDefaultHere refuses `= expr` after a parameter that cannot have a
+// default, and skips the expression.
+func (p *Parser) noDefaultHere(msg string) {
+	if p.is(token.ASSIGN) {
+		p.errorf(p.tok.Pos, "%s", msg)
+		p.next()
+		p.parseExpr()
+	}
 }
 
 func (p *Parser) parseMode() ast.Mode {
@@ -729,7 +757,9 @@ func (p *Parser) parseType() ast.Type {
 				p.next()
 			}
 			prm.Mode = p.parseMode()
+			p.noVariadicHere("a function type", "[]T")
 			prm.Type = p.parseType()
+			p.noDefaultHere("a function type does not carry defaults: a call through a function value passes every argument")
 			t.Params = append(t.Params, prm)
 			if !p.more() {
 				break
@@ -1145,7 +1175,14 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 					p.next()
 					p.next()
 				}
-				a.Value = p.parseExprAllowLit()
+				if p.is(token.DOTDOT) {
+					// ..xs: the elements of xs as the variadic part.
+					p.next()
+					a.Spread = true
+					a.Value = p.parseBinary(token.DOTDOT.Precedence() + 1)
+				} else {
+					a.Value = p.parseExprAllowLit()
+				}
 				c.Args = append(c.Args, a)
 				if !p.got(token.COMMA) {
 					break
@@ -1501,8 +1538,10 @@ func (p *Parser) parseFuncLit() ast.Expr {
 		prm.Name = p.expectIdent()
 		if p.got(token.COLON) {
 			prm.Mode = p.parseMode()
+			p.noVariadicHere("a closure", "[]T")
 			prm.Type = p.parseType()
 		}
+		p.noDefaultHere("a closure's parameter takes no default: it is called through its fn type, which passes every argument")
 		f.Params = append(f.Params, prm)
 		if !p.more() {
 			break

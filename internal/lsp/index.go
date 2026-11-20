@@ -103,7 +103,9 @@ func (sn *snapshot) index(path string) *fileIndex {
 
 // walk visits every node under n, parents first, with the chain of
 // nodes above it. It goes by reflection over the tree's structs, so it
-// knows every node the parser can produce.
+// knows every node the parser can produce. What the checker added to
+// the tree is written nowhere and is left out: the calls that evaluate
+// the defaults a call leaves to its function.
 func walk(n any, visit func(n any, parents []any)) {
 	walkValue(reflect.ValueOf(n), nil, visit)
 }
@@ -126,7 +128,11 @@ func walkValue(v reflect.Value, parents []any, visit func(n any, parents []any))
 		visit(n, parents)
 		parents = append(parents[:len(parents):len(parents)], n)
 		e := v.Elem()
+		_, call := n.(*ast.CallExpr)
 		for i := 0; i < e.NumField(); i++ {
+			if call && e.Type().Field(i).Name == "Defaults" {
+				continue
+			}
 			walkValue(e.Field(i), parents, visit)
 		}
 	}

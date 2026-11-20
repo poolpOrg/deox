@@ -19,6 +19,8 @@ which the test suite compiles.
 | `append(&mut buf, &s)` | `append(&buf, s)` |
 | `fn consume(s: String) -> usize` | `fn consume(s: own string) -> size` |
 | `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> borrow string` |
+| a builder or `Option<Duration>` for an argument most callers leave out | `fn dial(addr: string, timeout: int = 30)` |
+| a macro, or `&[&str]`, for any number of arguments | `fn join(parts: ..string) -> string`, `join(a, b)`, `join(..list)` |
 | `let t = s.clone();` | `let t = s.copy()` |
 | `impl Point { fn norm2(&self) -> f64 }` | `fn (p: Point) norm2() -> f64` |
 | `fn scale(&mut self, k: f64)` | `fn (p: inout Point) scale(k: f64)` |

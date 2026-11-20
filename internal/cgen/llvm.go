@@ -2536,6 +2536,19 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 		l.memzero(p, t)
 	}
 	el := l.layoutOf(arr.Elem)
+	if l.g.info.Borrowed[x] {
+		// The variadic part of a call: the bits of each argument, which
+		// stays where it is and is dropped by its owner.
+		for i, e := range x.Elems {
+			v := l.coerceTo(l.expr(e, arr.Elem), arr.Elem, e)
+			if l.isScalar(arr.Elem) {
+				l.store(arr.Elem, l.gep(p, int64(i)*el.size), l.coerce(v, arr.Elem).v)
+			} else {
+				l.memcpy(l.gep(p, int64(i)*el.size), v.v, arr.Elem)
+			}
+		}
+		return llVal{t: t, v: p}
+	}
 	for i, e := range x.Elems {
 		l.storeValue(arr.Elem, l.gep(p, int64(i)*el.size), l.expr(e, arr.Elem), e)
 	}

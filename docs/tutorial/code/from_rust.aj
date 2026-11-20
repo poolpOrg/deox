@@ -139,3 +139,17 @@ fn main() {
     let ch = chan string(1)
     spawn fn() { ch <- "from a task" }
 }
+
+fn dial(addr: string, timeout: int = 30) -> int {
+    return int(addr.len()) + timeout
+}
+
+fn join(parts: ..string) -> string {
+    var sb = strbuf()
+    for p in parts { sb.push(p) }
+    return sb.into_string()
+}
+
+fn arguments(a: string, b: string, list: List[string]) -> string {
+    return f"{join(a, b)} {join(..list)} {dial(a)}"
+}

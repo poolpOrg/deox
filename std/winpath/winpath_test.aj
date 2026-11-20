@@ -206,7 +206,7 @@ fn join_is(a: string, b: string, expected: string) {
 }
 
 fn join_all_is(elems: []string, expected: string) {
-    want(join_all(elems), expected, f"join_all of {elems.len()} ending in {expected}")
+    want(join(..elems), expected, f"join_all of {elems.len()} ending in {expected}")
 }
 
 @test fn joins_many() {

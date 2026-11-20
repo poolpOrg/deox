@@ -3,6 +3,12 @@
     assert(join("a/", "b") == "a/b", "trailing slash")
     assert(join("", "b") == "b", "empty left")
     assert(join("a", "/b") == "/b", "absolute right")
+    assert(join("a") == "a", "one element")
+    assert(join("a", "b", "c/", "d") == "a/b/c/d", "several")
+    assert(join("a", "", "b") == "a/b", "an empty element adds nothing")
+    assert(join("a", "/b", "c") == "/b/c", "an absolute element starts over")
+    let parts = ["x", "y"]
+    assert(join("root", ..parts) == "root/x/y", "a list spread")
 }
 
 @test fn elements() {

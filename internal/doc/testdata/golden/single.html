@@ -38,6 +38,8 @@ td { padding: 0.15rem 1rem 0.15rem 0; vertical-align: top; }
 <li><a href="#marked"><code>pub fn marked()</code></a></li>
 <li><a href="#plain"><code>pub fn plain()</code></a></li>
 <li><a href="#detached"><code>pub fn detached()</code></a></li>
+<li><a href="#dial"><code>pub fn dial(addr: string, timeout: int = 30 * 1000, retries: int = marked_count()) -&gt; int</code></a></li>
+<li><a href="#join"><code>pub fn join(first: string, rest: ..string) -&gt; string</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="twice"><a href="#twice">fn twice</a></h3>
@@ -55,6 +57,12 @@ td { padding: 0.15rem 1rem 0.15rem 0; vertical-align: top; }
 <pre>pub fn plain()</pre>
 <h3 id="detached"><a href="#detached">fn detached</a></h3>
 <pre>pub fn detached()</pre>
+<h3 id="dial"><a href="#dial">fn dial</a></h3>
+<pre>pub fn dial(addr: string, timeout: int = 30 * 1000, retries: int = marked_count()) -&gt; int</pre>
+<p>A default is part of the signature, and so is a variadic part.</p>
+<h3 id="join"><a href="#join">fn join</a></h3>
+<pre>pub fn join(first: string, rest: ..string) -&gt; string</pre>
+<p>Any number of parts.</p>
 </main>
 </body>
 </html>

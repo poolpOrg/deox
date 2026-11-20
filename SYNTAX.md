@@ -214,6 +214,50 @@ fn pick(a: Table, b: Table, k: Key) -> borrow Row from a   // from a
 fn (s: Shape) area() -> f64                                // owned result
 ```
 
+## 5b. Arguments by name, defaults, and a variadic part
+
+An argument may be passed by name, in any order, after the ones passed
+by position: `connect(addr, retries: 5)`.
+
+A parameter may have a default, `name: Type = expr`. A call that leaves
+the argument out gets the value of the expression, evaluated for that
+call, after the arguments it does write. The expression is written in
+the scope of the function's package: it reads package-level names and
+calls functions, and sees neither the other parameters nor anything of
+the caller's. Once a parameter has a default, those after it have one
+too, so arguments are left out from the end, or skipped by naming the
+ones that follow.
+
+```
+fn connect(addr: string, timeout: Duration = 30 * time.second, retries: int = 3) -> Result[Conn, Error]
+
+connect("db:5432")                        // 30 s, 3 tries
+connect("db:5432", 5 * time.second)       // 3 tries
+connect("db:5432", retries: 1)            // 30 s
+```
+
+The last parameter may be variadic, `name: ..Type`. The function sees
+a slice, `[]Type`; a call passes any number of arguments there, none
+included, or one list, array or slice spread with `..`:
+
+```
+fn join(first: string, rest: ..string) -> string { for part in rest { ... } }
+
+join("usr")                               // rest is empty
+join("usr", "local", "bin")               // rest views the two arguments
+join(root, ..parts)                       // rest views parts; not both forms in one call
+```
+
+Each argument of the variadic part is borrowed for the call, as any
+argument of a borrowed parameter is: `join(a, b)` moves neither, and a
+temporary among them lives to the end of the statement (SPEC §3.4).
+
+Both belong to the declaration of a function, a method or a function
+on a type. A function type carries neither, so a call through a
+function value or an interface passes every argument, the variadic
+part as a slice; an `inout` or `own` parameter takes no default and is
+not variadic; `extern "c"` functions have C's own `...` (§12).
+
 ## 6. Structs, enums, methods
 
 Go's receiver syntax, because it reuses parameter modes without inventing

@@ -148,6 +148,14 @@ type Param struct {
 	Name string
 	Mode ast.Mode
 	Type Type
+	// Variadic marks the last parameter of a function declared with
+	// `xs: ..T`: Type is the slice []T the callee sees, and a call packs
+	// its trailing arguments there. Default is the hidden function that
+	// evaluates the parameter's default for a call that leaves the
+	// argument out. Neither is part of the function's type: a function
+	// value is called with every argument, the variadic part as a slice.
+	Variadic bool
+	Default  *Func
 }
 
 // Signature is a function type. It is also the type of function values;
@@ -753,7 +761,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 			s.Recv = &Param{Name: x.Recv.Name, Mode: x.Recv.Mode, Type: Subst(x.Recv.Type, m)}
 		}
 		for _, p := range x.Params {
-			s.Params = append(s.Params, &Param{Name: p.Name, Mode: p.Mode, Type: Subst(p.Type, m)})
+			s.Params = append(s.Params, &Param{Name: p.Name, Mode: p.Mode, Type: Subst(p.Type, m), Variadic: p.Variadic, Default: p.Default})
 		}
 		if x.Result != nil {
 			s.Result = Subst(x.Result, m)
@@ -1393,6 +1401,9 @@ type Func struct {
 	Extern  string
 	Recv    *Named // the type this is a method on, nil for a function
 	Pub     bool
+	// DefaultOf is set on the function the checker declares to evaluate
+	// a parameter's default: "connect(timeout)", what a trace calls it.
+	DefaultOf string
 }
 
 func (f *Func) Pos() token.Pos { return f.pos }

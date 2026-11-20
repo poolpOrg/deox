@@ -51,14 +51,8 @@ pub fn compress(data: string, level: int) -> string {
 }
 
 /// Decompresses a zlib stream, which must be all of data, and checks
-/// its Adler-32. The output is limited to flate.default_max_output
-/// bytes.
-pub fn decompress(data: string) -> Result[string, Error] {
-    return decompress_max(data, flate.default_max_output)
-}
-
-/// decompress with a limit of max bytes of output.
-pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
+/// its Adler-32. The output is limited to max bytes.
+pub fn decompress(data: string, max: size = flate.default_max_output) -> Result[string, Error] {
     if data.len() < 2 { return Err(Error.Truncated) }
     if data[0] & 0x0F != 8 { return Err(Error.Header(why: "an unknown compression method")) }
     if data[0] >> 4 > 7 { return Err(Error.Header(why: "a window larger than 32 KiB")) }

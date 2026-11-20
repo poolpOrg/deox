@@ -45,7 +45,7 @@ pub interface Formattable {
 /// Prints a line to standard error.
 @builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.
-@builtin pub fn assert(cond: bool, msg: string)
+@builtin pub fn assert(cond: bool, msg: string = "assertion failed")
 /// Closes a channel. Values already sent can still be received; after
 /// them a receive gives None at once and a `for` over the channel
 /// ends, while a send panics. Closing twice is harmless.

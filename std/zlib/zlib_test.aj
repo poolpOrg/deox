@@ -79,7 +79,7 @@ fn refused(data: string) -> string {
         if let Ok(_) = decompress(sb.into_string()) { assert(false, f"a flipped bit in byte {at} went unnoticed") }
         at += 1
     }
-    match decompress_max(compress(strings.repeat("\0", 1000000), 9), 1000) {
+    match decompress(compress(strings.repeat("\0", 1000000), 9), 1000) {
         Err(Flate(TooLarge(limit))) => assert(limit == 1000, "the limit")
         _ => assert(false, "a megabyte passed a limit of a thousand bytes")
     }

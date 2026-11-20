@@ -2514,8 +2514,39 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	bound := make([]ast.Expr, len(params))
 	argPos := make([]token.Pos, len(params))
 	var extra []ast.Expr // the variadic part, after every parameter
+	// A variadic part of this language's (params.go): the trailing
+	// arguments are packed, or one ..xs is spread there.
+	// Both belong to the declaration, not to the function's type: a
+	// call through a function value passes every argument, the
+	// variadic part as a slice.
+	direct := callee.fn != nil
+	var vp *types.Param
+	nfixed := len(params)
+	if n := len(params); direct && n > 0 && params[n-1].Variadic {
+		vp, nfixed = params[n-1], n-1
+	}
+	var pack []ast.Expr
+	spread := false
 	next := 0
 	for _, a := range e.Args {
+		if a.Spread {
+			switch {
+			case vp == nil:
+				c.errorf(a.At, "%s has no variadic parameter to spread ..%s into; pass the slice itself", name, exprString(a.Value))
+				c.expr(a.Value, nil)
+			case a.Name != "" && a.Name != vp.Name:
+				c.errorf(a.At, "..%s spreads into the variadic parameter %s, not into %s", exprString(a.Value), vp.Name, a.Name)
+				c.expr(a.Value, nil)
+			case spread || len(pack) > 0:
+				c.errorf(a.At, "the variadic part of %s is the arguments written one by one or one ..%s, not both: build one list and spread it", name, exprString(a.Value))
+				c.expr(a.Value, nil)
+			default:
+				spread = true
+				bound[nfixed] = a.Value
+				argPos[nfixed] = a.At
+			}
+			continue
+		}
 		if a.Name != "" {
 			idx := -1
 			for i, p := range params {
@@ -2528,6 +2559,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.expr(a.Value, nil)
 				continue
 			}
+			if vp != nil && idx == nfixed {
+				c.errorf(a.At, "the variadic parameter %s takes its arguments by position, after the others, %s(..., a, b), or one list spread there, %s(..., ..list)", a.Name, name, name)
+				c.expr(a.Value, nil)
+				continue
+			}
 			if bound[idx] != nil {
 				c.errorf(a.At, "parameter %s is given twice", a.Name)
 				continue
@@ -2536,12 +2572,21 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			argPos[idx] = a.At
 			continue
 		}
-		for next < len(params) && bound[next] != nil {
+		for next < nfixed && bound[next] != nil {
 			next++
 		}
-		if next >= len(params) {
+		if next >= nfixed {
 			if sig.Variadic {
 				extra = append(extra, a.Value)
+				continue
+			}
+			if vp != nil {
+				if spread {
+					c.errorf(a.At, "the variadic part of %s is the arguments written one by one or one ..xs, not both: build one list and spread it", name)
+					c.expr(a.Value, nil)
+					continue
+				}
+				pack = append(pack, a.Value)
 				continue
 			}
 			c.errorf(a.At, "too many arguments to %s: it takes %d%s", name, len(params), c.hidesType(e.Fun))
@@ -2552,10 +2597,35 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		argPos[next] = a.At
 		next++
 	}
-	for i, p := range params {
-		if bound[i] == nil {
-			c.errorf(e.At, "missing argument %s in call to %s", p.Name, name)
+	// What the call leaves out: a parameter's default, evaluated after
+	// the arguments that are written, or an error.
+	defaulted := map[int]*operand{}
+	for i, p := range params[:nfixed] {
+		if bound[i] != nil {
+			continue
+		}
+		if p.Default == nil || !direct {
+			hint := ""
+			if p.Default != nil {
+				hint = ": a default belongs to the function's declaration, and a call through a function value passes every argument"
+			}
+			c.errorf(e.At, "missing argument %s in call to %s%s", p.Name, name, hint)
 			return c.invalidOp(e.At)
+		}
+		bound[i], defaulted[i] = c.defaultArg(e, p.Default)
+		argPos[i] = e.End
+	}
+	packed := vp != nil && !spread
+	if packed {
+		// Checked as one borrowed parameter for each element.
+		elem := vp.Type.(*types.Slice).Elem
+		params = append([]*types.Param(nil), params[:nfixed]...)
+		bound = bound[:nfixed:nfixed]
+		argPos = argPos[:nfixed:nfixed]
+		for _, x := range pack {
+			params = append(params, &types.Param{Name: vp.Name, Mode: ast.Borrow, Type: elem})
+			bound = append(bound, x)
+			argPos = append(argPos, x.Pos())
 		}
 	}
 
@@ -2576,6 +2646,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		for i, p := range params {
 			_, isClosure := bound[i].(*ast.FuncLit)
 			if isClosure != closures || ops[i] != nil {
+				continue
+			}
+			if op := defaulted[i]; op != nil {
+				ops[i] = op
+				opChg[i] = [2]int{c.xlMark(), c.xlMark()}
 				continue
 			}
 			pt := p.Type
@@ -2653,12 +2728,37 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.checkTypeArg(tp, binds[tp], e.At)
 		}
 		sig = types.Subst(sig, binds).(*types.Signature)
+		if packed {
+			for i := nfixed; i < len(params); i++ {
+				params[i] = &types.Param{Name: vp.Name, Mode: ast.Borrow, Type: types.Subst(params[i].Type, binds)}
+			}
+		}
+	}
+	// The signature the arguments are checked against: sig itself, or
+	// sig with its variadic part written out, a parameter for each
+	// element.
+	asig := sig
+	if packed {
+		cp := *sig
+		cp.Params = append(append([]*types.Param(nil), sig.Params[:nfixed]...), params[nfixed:]...)
+		asig = &cp
 	}
 	// Check each argument against its (now concrete) parameter.
-	for i, p := range sig.Params {
+	for i, p := range asig.Params {
 		op := ops[i]
 		if op == nil || op.mode == invalid {
 			continue
+		}
+		if packed && i >= nfixed && op.mode == value && op.typ != nil && !op.mutRef {
+			// A list where its elements are wanted.
+			el := c.sliceElem(op.typ)
+			if st, ok := op.typ.(*types.Slice); ok {
+				el = st.Elem
+			}
+			if el != nil && types.Identical(el, p.Type) {
+				c.errorf(op.pos, "%s takes the elements of its variadic part %s one by one; spread the list there: ..%s", name, p.Name, exprString(bound[i]))
+				continue
+			}
 		}
 		c.fixOpen(op, p.Type)
 		switch p.Mode {
@@ -2726,8 +2826,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
 		c.checkBuiltinNeeds(callee.recv.typ, name, e.At)
 	}
-	c.checkCallConflicts(callee, sig, ops, bound)
-	c.holdCall(e, callee, sig, ops, bound, recvChg, opChg)
+	c.checkCallConflicts(callee, asig, ops, bound)
+	c.holdCall(e, callee, asig, ops, bound, recvChg, opChg)
+	if packed {
+		// One argument again: the elements as an array of borrows.
+		st := sig.Params[nfixed].Type.(*types.Slice)
+		pop := c.packOperand(ops[nfixed:], st, e.End)
+		if len(pack) > 0 {
+			pop.pos = pack[0].Pos()
+		}
+		ops = append(ops[:nfixed:nfixed], pop)
+		bound = append(bound[:nfixed:nfixed], c.packArg(e, pack, st.Elem))
+	}
 	ci := &CallInfo{Kind: CallFunc, Fn: callee.fn, Sig: sig, Binds: binds, Args: bound, Extra: extra}
 	if callee.recv != nil && callee.method != nil {
 		ci.Kind = CallMethod
@@ -2765,6 +2875,10 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				res.srcs = deepPlaces(res.srcs)
 			}
 			res.tempRef = src.tempRef || src.mixed || (src.v == nil && src.srcs == nil && !src.borrowed)
+			if packed && len(ops) > nfixed && src == ops[nfixed] {
+				// It points into the array made for the call.
+				res.tempRef = true
+			}
 			res.place = src.place
 			res.mutable = src.mutable
 		}

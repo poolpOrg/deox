@@ -123,11 +123,14 @@ type Checker struct {
 type pkg struct {
 	deferredImports []deferredImport // a test build's test-file imports, loaded after pass 3
 	*types.Package
-	files   []*ast.File
-	funcs   []*funcDecl
-	values  []*valueDecl
-	loading bool
-	checked bool
+	files  []*ast.File
+	funcs  []*funcDecl
+	values []*valueDecl
+	// defaults are the functions declared for the defaults of
+	// parameters (params.go): in funcs, and in no file's declarations.
+	defaults []*funcDecl
+	loading  bool
+	checked  bool
 	// redeclared marks the type declarations whose name was taken.
 	redeclared map[ast.Decl]bool
 }
@@ -539,6 +542,9 @@ func (c *Checker) checkPackage(p *pkg) {
 			c.info.Decls[p.Package] = append(c.info.Decls[p.Package], di)
 		}
 	}
+	for _, fd := range p.defaults {
+		c.info.Decls[p.Package] = append(c.info.Decls[p.Package], &DeclInfo{File: fd.file, Decl: fd.decl, Func: fd.obj})
+	}
 }
 
 // deferredFile reports whether a file's imports are loaded late: a test
@@ -905,6 +911,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 				continue
 			}
 			sig := c.signatureOf(m, scope, nil)
+			c.paramForms(nil, nil, m, sig, "an interface method")
 			if m.Receiver != nil {
 				sig.Recv = &types.Param{Mode: m.Receiver.Mode}
 			} else {
@@ -1216,8 +1223,14 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 	}
 	for _, prm := range d.Params {
 		pt := c.typeOf(prm.Type, scope)
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt})
-		if isView(pt) && prm.Mode == ast.Own {
+		if prm.Variadic {
+			if isView(pt) {
+				c.errorf(prm.At, "the variadic parameter %s cannot hold slices: a slice is a borrow and is no element of another (SPEC §2.2)", prm.Name)
+			}
+			pt = &types.Slice{Elem: pt}
+		}
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic})
+		if isView(pt) && prm.Mode == ast.Own && !prm.Variadic {
 			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
 		}
 	}
@@ -1288,6 +1301,7 @@ func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
 	}
 	scope = c.typeParamScope(scope, d.TypeParams, tps)
 	sig := c.signatureOf(d, scope, tps)
+	c.paramForms(p, fd, d, sig, "")
 	if d.Where != nil {
 		c.resolveWhere(d.Where, scope)
 	}
@@ -1375,6 +1389,7 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 	}
 	scope := c.typeParamScope(p.Scope, decls, tps)
 	sig := c.signatureOf(d, scope, tps)
+	c.paramForms(p, fd, d, sig, "")
 	if d.Where != nil {
 		c.resolveWhere(d.Where, scope)
 	}
@@ -1437,6 +1452,7 @@ func (c *Checker) resolveBasicMethod(p *pkg, fd *funcDecl, b *types.Basic, tps [
 	d := fd.decl
 	scope := c.typeParamScope(p.Scope, d.TypeParams, tps)
 	sig := c.signatureOf(d, scope, tps)
+	c.paramForms(p, fd, d, sig, "")
 	sig.Recv = &types.Param{Name: d.Receiver.Name, Mode: d.Receiver.Mode, Type: b}
 	fd.obj.Sig = sig
 	fd.scope = scope

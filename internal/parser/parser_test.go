@@ -170,11 +170,49 @@ func TestMessages(t *testing.T) {
 		{"fn main() {\n    struct P { x: int }\n}", "t.aj:2:5: struct opens a declaration, and declarations stand at package level; move this one out of the function"},
 		{"fn main() {\n    type Id = int\n}", "t.aj:2:5: type opens a declaration, and declarations stand at package level"},
 		{"fn main() {\n    import \"os\"\n}", "t.aj:2:5: import opens a declaration, and declarations stand at package level"},
+		{"fn run(f: fn(n: int = 3) -> int) { }", "t.aj:1:21: a function type does not carry defaults: a call through a function value passes every argument"},
+		{"fn run(f: fn(xs: ..int) -> int) { }", "t.aj:1:18: a function type has no variadic part: only a declared function takes 'xs: ..T'; write the slice, []T"},
+		{"fn main() {\n    let f = fn(n: int = 3) => n\n}", "t.aj:2:23: a closure's parameter takes no default"},
+		{"fn main() {\n    let f = fn(xs: ..int) => 1\n}", "t.aj:2:20: a closure has no variadic part"},
 	}
 	for _, tc := range cases {
 		_, err := ParseFile("t.aj", []byte(tc.src))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%q: got %v, want an error containing %q", tc.src, err, tc.want)
+		}
+	}
+}
+
+// A default, a variadic part and a spread argument (SYNTAX §5b).
+func TestDefaultsAndVariadics(t *testing.T) {
+	f := parseOK(t, "fn connect(addr: string, timeout: int = 30 * second, parts: ..string) { }\nfn main() {\n    connect(a, ..xs)\n    connect(a, parts: ..xs[1..])\n    connect(a, 1, b, c)\n}")
+	d := f.Decls[0].(*ast.FuncDecl)
+	if len(d.Params) != 3 || d.Params[0].Default != nil || d.Params[0].Variadic {
+		t.Fatalf("parameters: %s", ast.Sprint(d))
+	}
+	if _, ok := d.Params[1].Default.(*ast.BinaryExpr); !ok || d.Params[1].Variadic {
+		t.Errorf("timeout: want a default that is the product, got %s", ast.Sprint(d.Params[1]))
+	}
+	if p := d.Params[2]; !p.Variadic || p.Default != nil || p.Mode != ast.Borrow {
+		t.Errorf("parts: want a variadic borrow, got %s", ast.Sprint(p))
+	} else if nt, ok := p.Type.(*ast.NamedType); !ok || nt.Path[0] != "string" {
+		t.Errorf("parts: the type written is the element's, got %s", ast.Sprint(p.Type))
+	}
+	body := f.Decls[1].(*ast.FuncDecl).Body.Stmts
+	args := func(i int) []*ast.Arg { return body[i].(*ast.ExprStmt).X.(*ast.CallExpr).Args }
+	if a := args(0); len(a) != 2 || a[0].Spread || !a[1].Spread || a[1].Name != "" {
+		t.Errorf("connect(a, ..xs): %s", ast.Sprint(body[0]))
+	} else if _, ok := a[1].Value.(*ast.Ident); !ok {
+		t.Errorf("the spread value is xs, got %s", ast.Sprint(a[1].Value))
+	}
+	if a := args(1); len(a) != 2 || !a[1].Spread || a[1].Name != "parts" {
+		t.Errorf("connect(a, parts: ..xs[1..]): %s", ast.Sprint(body[1]))
+	} else if _, ok := a[1].Value.(*ast.IndexExpr); !ok {
+		t.Errorf("the spread value is xs[1..], got %s", ast.Sprint(a[1].Value))
+	}
+	for _, a := range args(2) {
+		if a.Spread {
+			t.Errorf("connect(a, 1, b, c) spreads nothing: %s", ast.Sprint(body[2]))
 		}
 	}
 }

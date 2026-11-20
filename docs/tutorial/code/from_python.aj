@@ -107,3 +107,17 @@ fn main() -> Result[(), Error] {
     print(f"{x} {ok} {last} {maybe} {squares.len()} {evens.len()} {age} {seen.len()} {num} {word} {label} {size_word} {value} {os.args().len()}")
     return Ok(())
 }
+
+fn dial(addr: string, timeout: int = 30) -> int {
+    return int(addr.len()) + timeout
+}
+
+fn total(xs: ..int) -> int {
+    var sum = 0
+    for x in xs { sum += x }
+    return sum
+}
+
+fn arguments(a: string, numbers: List[int]) -> int {
+    return dial(a, timeout: 5) + total(..numbers) + total(1, 2)
+}

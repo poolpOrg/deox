@@ -105,3 +105,18 @@ fn main() -> Result[(), Error] {
     }
     return Ok(())
 }
+
+fn dial(addr: string, timeout: int = 30) -> int {
+    return int(addr.len()) + timeout
+}
+
+fn join(parts: ..string) -> string {
+    var sb = strbuf()
+    for p in parts { sb.push(p) }
+    return sb.into_string()
+}
+
+fn arguments() -> string {
+    let xs = ["a", "b"]
+    return f"{join(..xs)} {dial("host")}"
+}

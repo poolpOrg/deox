@@ -66,6 +66,71 @@ code/04_inout.aj:7:16: parameter buf of add_header is inout; pass it as &buf
 1 error(s)
 ```
 
+## Arguments left out, and any number of them
+
+A parameter may have a default, and the last one may take any number
+of arguments.
+
+```aj file=code/04_defaults.aj
+import "path"
+
+fn banner(text: string, width: size = 20, fill: string = "-") -> string {
+    var sb = strbuf()
+    sb.push(text)
+    sb.push(" ")
+    while sb.len() < width { sb.push(fill) }
+    return sb.into_string()
+}
+
+fn longest(first: string, rest: ..string) -> size {
+    var best = first.len()
+    for s in rest {
+        if s.len() > best { best = s.len() }
+    }
+    return best
+}
+
+fn main() {
+    print(banner("defaults"))
+    print(banner("narrow", 10))
+    print(banner("named", fill: "="))
+
+    let home = "/home/ada"
+    let project = "notes"
+    print(path.join(home, project, "todo.txt"))
+    print(f"{home} and {project} are still here")
+
+    let words = ["a", "list", "spread"]
+    print(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
+}
+```
+
+```text output=code/04_defaults.aj
+defaults -----------
+narrow ---
+named ==============
+/home/ada/notes/todo.txt
+/home/ada and notes are still here
+3 5 6
+```
+
+`width: size = 20` gives the parameter a default: a call that leaves
+the argument out gets it, and `fill: "="` passes a later one by name
+without writing the ones before. The default is an expression, run
+for each call that needs it; it can call a function, and it sees the
+package's names, not the other parameters.
+
+`rest: ..string` is a variadic parameter. Inside, `rest` is a slice,
+`[]string`. A call passes its elements one after the other, or none,
+or spreads a list with `..words`. The elements are borrowed like any
+other argument: `path.join(home, project, "todo.txt")` leaves `home`
+and `project` with their owner, which is why the next line can still
+print them.
+
+Both are for borrowed parameters. An `inout` or `own` argument is
+always written: the call is where a reader sees what may change and
+what is given away.
+
 ## let is not var
 
 ```aj fails=code/04_assign.aj

@@ -16,6 +16,8 @@ the test suite compiles.
 | `total = 0` (reassigned later) | `var total = 0` |
 | `ok = True and not False` | `let ok = true && !false` |
 | `def square(x: int) -> int:` | `fn square(x: int) -> int { return x * x }` |
+| `def dial(addr, timeout=30):`, `dial(a, timeout=5)` | `fn dial(addr: string, timeout: int = 30)`, `dial(a, timeout: 5)` |
+| `def total(*xs):`, `total(*numbers)` | `fn total(xs: ..int) -> int`, `total(..numbers)` |
 | `xs = []` | `var xs = List[int]()` |
 | `xs.append(3)` | `xs.push(3)` |
 | `n = len(xs)` | `let n = xs.len()` |
@@ -87,7 +89,9 @@ convert, and `/` on two integers is an integer. A `string` is UTF-8
 bytes: `s.len()` counts bytes and `s[0]` is a byte, so `"é".len()` is 2.
 `strings.runes(s)` walks the characters when that is what you want.
 
-Smaller differences: there are no default or keyword-only arguments and
-no `*args`; there is no inheritance, an `interface` and an `enum` cover
+Smaller differences: a default is evaluated at each call that needs it,
+not once when the function is defined, so `items: List[int] = List()`
+is a new list every time; there are no keyword-only arguments and no
+`**kwargs`; there is no inheritance, an `interface` and an `enum` cover
 its uses; a `Map` is walked in no fixed order; and a test is a function
 marked `@test` in a `_test.aj` file, run by `aljuna test DIR`.

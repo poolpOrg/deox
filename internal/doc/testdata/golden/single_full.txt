@@ -6,6 +6,8 @@ pub fn twice(x: int) -> int
 pub fn marked()
 pub fn plain()
 pub fn detached()
+pub fn dial(addr: string, timeout: int = 30 * 1000, retries: int = marked_count()) -> int
+pub fn join(first: string, rest: ..string) -> string
 
 package single
 
@@ -23,3 +25,9 @@ pub fn marked()
 pub fn plain()
 
 pub fn detached()
+
+pub fn dial(addr: string, timeout: int = 30 * 1000, retries: int = marked_count()) -> int
+    A default is part of the signature, and so is a variadic part.
+
+pub fn join(first: string, rest: ..string) -> string
+    Any number of parts.

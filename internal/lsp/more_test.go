@@ -277,6 +277,20 @@ func TestSignatureHelp(t *testing.T) {
 	if sh := ask(typing, at(t, typing, "return a", 0, 0)); sh != nil {
 		t.Errorf("outside a call: %+v, want null", sh)
 	}
+	// A default and a variadic part are shown as they are declared, and
+	// every element of the variadic part is its parameter's.
+	opts := "fn dial(addr: string, timeout: int = 30 * 1000, retries: int = limit()) -> int {\n    return timeout\n}\n\nfn limit() -> int {\n    return 3\n}\n\nfn join(sep: string, parts: ..string) -> size {\n    return parts.len()\n}\n\nfn main() {\n    let a = dial(\"h\", 5)\n    let b = join(\", \", \"x\", \"y\", \"z\")\n}\n"
+	c.change(path, 3, opts)
+	if sh := ask(opts, at(t, opts, "\"h\", 5", 0, 5)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn dial(addr: string, timeout: int = 30 * 1000, retries: int = limit()) -> int" || sh.ActiveParameter != 1 {
+		t.Errorf("a signature with defaults: %+v", sh)
+	} else if p := sh.Signatures[0].Parameters[1].Label; sh.Signatures[0].Label[p[0]:p[1]] != "timeout: int = 30 * 1000" {
+		t.Errorf("the parameter with a default covers %q", sh.Signatures[0].Label[p[0]:p[1]])
+	}
+	if sh := ask(opts, at(t, opts, "\"z\"", 0, 1)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn join(sep: string, parts: ..string) -> size" || sh.ActiveParameter != 1 {
+		t.Errorf("a signature with a variadic part: %+v", sh)
+	}
 	c.finish()
 }
 
@@ -455,6 +469,30 @@ func TestInlayHints(t *testing.T) {
 		"range": Range{Start: Position{Line: line}, End: Position{Line: line + 1}}}, &hints)
 	if len(hints) != 2 {
 		t.Errorf("hints for one line: %+v, want two", hints)
+	}
+	// A parameter left to its default has no hint, the variadic part is
+	// named at its first element, and a spread says where it goes.
+	opts := "fn dial(addr: string, timeout: int = 30, retries: int = 3) -> int {\n    return timeout\n}\n\nfn join(sep: string, parts: ..string) -> size {\n    return parts.len()\n}\n\nfn main() {\n    let a: int = dial(\"h\", 5)\n    let b: size = join(\", \", \"x\", \"y\")\n    let c: size = join(\"-\", ..[\"p\", \"q\"])\n    let d: int = dial(\"k\")\n}\n"
+	c.change(path, 2, opts)
+	c.must("textDocument/inlayHint", map[string]any{"textDocument": map[string]any{"uri": uriOf(path)}, "range": Range{End: Position{Line: strings.Count(opts, "\n")}}}, &hints)
+	got = nil
+	for _, h := range hints {
+		got = append(got, fmt.Sprintf("%d:%d %s", h.Position.Line, h.Position.Character, h.Label))
+	}
+	q := func(marker string, delta int) string {
+		pos := at(t, opts, marker, 0, delta)
+		return fmt.Sprintf("%d:%d", pos.Line, pos.Character)
+	}
+	want = []string{
+		q("\"h\", 5", 0) + " addr:",
+		q("\"h\", 5", 5) + " timeout:",
+		q("\", \", \"x\"", 0) + " sep:",
+		q("\"x\"", 0) + " parts:",
+		q("\"-\", ..", 0) + " sep:",
+		q("\"k\"", 0) + " addr:",
+	}
+	if strings.Join(got, " | ") != strings.Join(want, " | ") {
+		t.Errorf("inlay hints with defaults and a variadic part:\n got %v\nwant %v", got, want)
 	}
 	c.finish()
 }
