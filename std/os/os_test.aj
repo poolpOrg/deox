@@ -378,14 +378,26 @@ fn whole(s: string) -> bool {
     let b = strings.repeat("b", 700001)
     write_file_atomic(path, a)?
     let seen = chan int(1)
+    let rewritten = chan ()()
     let watched = path.copy()
     let report = seen.copy()
+    let enough = rewritten.copy()
     spawn fn() {
+        // 200 times at least, and until the file has been replaced a
+        // few times under it: with one worker the reader may get all
+        // its turns while the first write waits for the disk.
         var bad = 0
-        for _ in 0..200 {
+        var reads = 0
+        var raced = false
+        while reads < 200 || !raced {
             match read_file(watched) {
                 Ok(s)  => { if !whole(s) { bad += 1 } }
                 Err(_) => bad += 1
+            }
+            reads += 1
+            select {
+                case <-enough: raced = true
+                default:       { }
             }
         }
         report <- bad
@@ -396,6 +408,7 @@ fn whole(s: string) -> bool {
     while bad < 0 {
         if writes % 2 == 0 { write_file_atomic(path, b)? } else { write_file_atomic(path, a)? }
         writes += 1
+        if writes == 4 { close(rewritten) }
         select {
             case v := <-seen: bad = v or 200
             default:          pause_ns(200000)
