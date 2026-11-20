@@ -660,9 +660,14 @@ typedef struct aj_worker {
 	aj_task *current;
 	int id;
 	/* The task readied last by the running task: run next, on this very
-	 * thread, so a hand-off between two tasks never leaves the core. Owner
-	 * only. */
-	aj_task *runnext;
+	 * thread, so a hand-off between two tasks never leaves the core. Only
+	 * the owner fills it; a worker with nothing to do takes from it what
+	 * has waited AJ_NEXT_GRACE_NS (aj_steal_next), which next_seq, counting
+	 * the fills, lets it tell. */
+	_Atomic(aj_task *) runnext;
+	_Atomic uint32_t next_seq;
+	uint32_t *seen;   /* aj_steal_next's: the other workers' next_seq */
+	int64_t noted_at; /* and when they were noted, or 0 */
 	uint32_t tick;        /* scheduling turns, for the fairness checks */
 	/* A ring of runnable tasks; stealers take from it under mu. */
 	pthread_mutex_t mu;
@@ -697,7 +702,7 @@ static struct {
 	aj_task *head, *tail; /* the global queue */
 	_Atomic int idle;     /* workers parked on cv */
 	_Atomic int spinning; /* workers looking for work after a wake-up */
-	int wakes;            /* wake-ups signalled but not yet taken by a woken worker */
+	int wakes;            /* wake-ups sent and not yet taken: never more than idle */
 	int nworkers;
 	aj_worker **workers;
 	aj_size stack_size; /* the default, a power of two */
@@ -759,6 +764,14 @@ __attribute__((noinline, used)) int aj_stack_strip_c(uintptr_t sp) {
 	return sp - (uintptr_t)t->stack < AJ_STACK_MARGIN || sp - (uintptr_t)t->stack >= t->stack_size;
 }
 
+static inline void aj_cpu_relax(void) {
+#if defined(__x86_64__)
+	__asm__ volatile("pause");
+#elif defined(__aarch64__)
+	__asm__ volatile("yield");
+#endif
+}
+
 /* The global queue, under aj_sched.mu. */
 static void aj_global_push_locked(aj_task *t) {
 	t->next = NULL;
@@ -774,14 +787,17 @@ static aj_task *aj_global_pop_locked(void) {
 	return t;
 }
 
-/* Wakes one parked worker when nobody is already looking for work. */
+/* Wakes one parked worker when nobody is already looking for work.
+ * Called after the work is where a worker can find it. No wake-up is
+ * lost to the unlocked reads: a worker counts itself idle before its
+ * last look at every queue (aj_next_task), and one that stops spinning
+ * with work in hand wakes the next (aj_stop_spinning), so either this
+ * reads the count that worker left or that worker sees this work. */
 static void aj_wake_one(void) {
-	/* Unlocked hints: a stale read only delays a wake-up, and a worker
-	 * about to park re-checks the global queue under the lock. */
-	if (atomic_load_explicit(&aj_sched.idle, memory_order_acquire) == 0) return;
-	if (atomic_load_explicit(&aj_sched.spinning, memory_order_acquire) > 0) return;
+	if (atomic_load(&aj_sched.idle) == 0) return;
+	if (atomic_load(&aj_sched.spinning) > 0) return;
 	pthread_mutex_lock(&aj_sched.mu);
-	if (aj_sched.idle > 0 && aj_sched.spinning == 0) {
+	if (aj_sched.idle > aj_sched.wakes && aj_sched.spinning == 0) {
 		aj_sched.spinning++;
 		aj_sched.wakes++;
 		pthread_cond_signal(&aj_sched.cv);
@@ -789,13 +805,14 @@ static void aj_wake_one(void) {
 	pthread_mutex_unlock(&aj_sched.mu);
 }
 
-/* A woken worker that found work stops spinning, and hands the baton on
- * when there may be more. */
-static void aj_stop_spinning(aj_worker *w, bool more) {
+/* A woken worker that found work stops spinning, and hands the baton
+ * on: while it was counted, pushes woke nobody, and what they pushed may
+ * be more than the one task it found. */
+static void aj_stop_spinning(aj_worker *w) {
 	if (!w->spinning) return;
 	w->spinning = false;
-	atomic_fetch_sub_explicit(&aj_sched.spinning, 1, memory_order_acq_rel);
-	if (more) aj_wake_one();
+	atomic_fetch_sub(&aj_sched.spinning, 1);
+	aj_wake_one();
 }
 
 static void aj_global_push(aj_task *t) {
@@ -855,15 +872,97 @@ static void aj_ready(aj_task *t) {
 		aj_global_push(t);
 		return;
 	}
-	aj_task *old = w->runnext;
-	w->runnext = t;
+	aj_task *old;
+	if (aj_sched.nworkers == 1) {
+		/* Nobody to take from the slot: no need to lock the bus. */
+		old = atomic_load_explicit(&w->runnext, memory_order_relaxed);
+		atomic_store_explicit(&w->runnext, t, memory_order_relaxed);
+	} else {
+		/* Another worker may be taking what is there; and the wake-up
+		 * below must read the idle count after this store is seen. */
+		old = atomic_exchange(&w->runnext, t);
+		atomic_store_explicit(&w->next_seq, atomic_load_explicit(&w->next_seq, memory_order_relaxed) + 1, memory_order_release);
+	}
 	if (old != NULL) aj_local_push(w, old);
-	/* Someone else can take the displaced task, or steal later. */
+	/* Someone else can take the displaced task, or t itself if this
+	 * task runs on for long. */
 	aj_wake_one();
 }
 
+/* How long a task waits in a next slot before a worker with nothing to
+ * do takes it. The slot is for the task that readies another and parks,
+ * which takes some hundred nanoseconds: within the grace the two stay
+ * on one core, and past it the readying task is computing and the other
+ * would wait for as long as it does. */
+#define AJ_NEXT_GRACE_NS 10000
+
+/* Takes a task that has sat in another worker's next slot for the grace
+ * period. The first call notes every filled slot; a later one, once the
+ * grace is over, takes from a slot that was not refilled meanwhile, and
+ * notes again. */
+static aj_task *aj_steal_next(aj_worker *w) {
+	int n = aj_sched.nworkers;
+	if (n == 1) return NULL;
+	for (int round = 0; round < 2; round++) {
+		if (w->noted_at != 0) {
+			if (aj_now_ns() - w->noted_at < AJ_NEXT_GRACE_NS) return NULL;
+			w->noted_at = 0;
+			for (int i = 0; i < n; i++) {
+				if (w->seen[i] == 0) continue;
+				aj_worker *v = aj_sched.workers[i];
+				if (((atomic_load_explicit(&v->next_seq, memory_order_acquire) << 1) | 1) != w->seen[i]) continue;
+				aj_task *t = atomic_load_explicit(&v->runnext, memory_order_acquire);
+				if (t != NULL && atomic_compare_exchange_strong(&v->runnext, &t, NULL)) return t;
+			}
+		}
+		if (round == 1) break;
+		bool any = false;
+		for (int i = 0; i < n; i++) {
+			aj_worker *v = aj_sched.workers[i];
+			/* An odd mark is a slot seen filled. */
+			w->seen[i] = 0;
+			if (v == w || atomic_load(&v->runnext) == NULL) continue;
+			w->seen[i] = (atomic_load_explicit(&v->next_seq, memory_order_acquire) << 1) | 1;
+			any = true;
+		}
+		if (!any) return NULL;
+		w->noted_at = aj_now_ns();
+		return NULL;
+	}
+	return NULL;
+}
+
+/* Takes one task, and a batch for w's ring, from the global queue. */
+static aj_task *aj_global_take(aj_worker *w) {
+	pthread_mutex_lock(&aj_sched.mu);
+	aj_task *t = aj_global_pop_locked();
+	if (t != NULL) {
+		/* Bring a batch along so the next few are local. */
+		pthread_mutex_lock(&w->mu);
+		for (int i = 0; i < 32 && aj_sched.head != NULL && w->tail - w->head < AJ_LOCAL_CAP; i++)
+			w->local[(w->tail++) % AJ_LOCAL_CAP] = aj_global_pop_locked();
+		pthread_mutex_unlock(&w->mu);
+	}
+	pthread_mutex_unlock(&aj_sched.mu);
+	return t;
+}
+
+/* One task from another worker's ring, with half of what else is there. */
+static aj_task *aj_steal_any(aj_worker *w) {
+	for (int i = 0; i < aj_sched.nworkers; i++) {
+		w->rng = w->rng * 1664525u + 1013904223u;
+		aj_worker *v = aj_sched.workers[(w->rng >> 16) % (uint32_t)aj_sched.nworkers];
+		if (v == w || v->tail == v->head) continue;
+		aj_task *t = aj_steal(w, v);
+		if (t != NULL) return t;
+	}
+	return NULL;
+}
+
+#define AJ_SPINS 50
+
 /* Finds the next task for w: its next slot, its ring, the global queue,
- * then other workers' rings; spins briefly, then parks. */
+ * then other workers' rings and next slots; spins briefly, then parks. */
 static aj_task *aj_next_task(aj_worker *w) {
 	int spins = 0;
 	/* Fairness, as Go keeps it: tasks that hand work to each other
@@ -877,83 +976,87 @@ static aj_task *aj_next_task(aj_worker *w) {
 		pthread_mutex_unlock(&aj_sched.mu);
 		if (g != NULL) return g;
 	}
-	if (w->tick % 31 == 0 && w->runnext != NULL && w->tail != w->head) {
-		aj_task *displaced = w->runnext;
-		w->runnext = NULL;
-		aj_local_push(w, displaced);
+	if (w->tick % 31 == 0 && w->tail != w->head) {
+		aj_task *displaced = atomic_exchange(&w->runnext, NULL);
+		if (displaced != NULL) aj_local_push(w, displaced);
 	}
 	for (;;) {
-		aj_task *t = w->runnext;
+		aj_task *t = atomic_load_explicit(&w->runnext, memory_order_relaxed);
+		/* Only this worker fills the slot: one that is gone was taken. */
 		if (t != NULL) {
-			w->runnext = NULL;
-			aj_stop_spinning(w, w->tail != w->head);
+			if (aj_sched.nworkers == 1) atomic_store_explicit(&w->runnext, NULL, memory_order_relaxed);
+			else if (!atomic_compare_exchange_strong(&w->runnext, &t, NULL)) t = NULL;
+		}
+		if (t == NULL) t = aj_local_pop(w);
+		if (t == NULL && aj_sched.head != NULL) t = aj_global_take(w); /* unlocked hint; the pop re-checks */
+		if (t == NULL) t = aj_steal_any(w);
+		if (t == NULL) t = aj_steal_next(w);
+		if (t != NULL) {
+			aj_stop_spinning(w);
 			return t;
-		}
-		if ((t = aj_local_pop(w)) != NULL) {
-			aj_stop_spinning(w, w->tail != w->head);
-			return t;
-		}
-		if (aj_sched.head != NULL) { /* unlocked hint; the pop re-checks */
-			pthread_mutex_lock(&aj_sched.mu);
-			t = aj_global_pop_locked();
-			if (t != NULL) {
-				/* Bring a batch along so the next few are local. */
-				pthread_mutex_lock(&w->mu);
-				for (int i = 0; i < 32 && aj_sched.head != NULL && w->tail - w->head < AJ_LOCAL_CAP; i++)
-					w->local[(w->tail++) % AJ_LOCAL_CAP] = aj_global_pop_locked();
-				pthread_mutex_unlock(&w->mu);
-				bool more = aj_sched.head != NULL;
-				pthread_mutex_unlock(&aj_sched.mu);
-				aj_stop_spinning(w, true);
-				if (more) aj_wake_one();
-				return t;
-			}
-			pthread_mutex_unlock(&aj_sched.mu);
-		}
-		for (int i = 0; i < aj_sched.nworkers; i++) {
-			w->rng = w->rng * 1664525u + 1013904223u;
-			aj_worker *v = aj_sched.workers[(w->rng >> 16) % (uint32_t)aj_sched.nworkers];
-			if (v == w || v->tail == v->head) continue;
-			if ((t = aj_steal(w, v)) != NULL) {
-				aj_stop_spinning(w, w->tail != w->head);
-				return t;
-			}
 		}
 		if (aj_stopping()) return NULL;
-		if (spins < 50) {
+		if (spins < AJ_SPINS) {
 			spins++;
 			sched_yield();
 			continue;
 		}
-		/* Nothing anywhere: park until a push wakes a worker. */
+		/* Nothing anywhere. The worker counts itself idle, so that a
+		 * push from here on sends a wake-up, and looks once more for
+		 * what was pushed before and woke nobody. */
 		pthread_mutex_lock(&aj_sched.mu);
-		if (aj_stopping()) {
-			/* Set before the broadcast that is sent under this lock. */
-			pthread_mutex_unlock(&aj_sched.mu);
-			return NULL;
-		}
-		if (aj_sched.head != NULL) {
-			pthread_mutex_unlock(&aj_sched.mu);
-			continue;
-		}
 		if (w->spinning) {
 			w->spinning = false;
 			aj_sched.spinning--;
 		}
 		aj_sched.idle++;
-		pthread_cond_wait(&aj_sched.cv, &aj_sched.mu);
+		pthread_mutex_unlock(&aj_sched.mu);
+		if (!aj_stopping()) {
+			if (aj_sched.head != NULL) t = aj_global_take(w);
+			if (t == NULL) t = aj_steal_any(w);
+			if (t == NULL) {
+				w->noted_at = 0;
+				t = aj_steal_next(w);
+			}
+		}
+		pthread_mutex_lock(&aj_sched.mu);
+		if (t == NULL && w->noted_at != 0) {
+			/* A next slot was filled: the worker sleeps through the grace
+			 * where a wake-up still reaches it, then looks again. */
+			struct timespec until;
+			clock_gettime(CLOCK_REALTIME, &until);
+			until.tv_nsec += AJ_NEXT_GRACE_NS;
+			if (until.tv_nsec >= 1000000000L) {
+				until.tv_sec++;
+				until.tv_nsec -= 1000000000L;
+			}
+			while (aj_sched.wakes == 0 && !aj_stopping()) {
+				if (pthread_cond_timedwait(&aj_sched.cv, &aj_sched.mu, &until) != 0) break;
+			}
+			if (aj_sched.wakes == 0 && !aj_stopping()) {
+				pthread_mutex_unlock(&aj_sched.mu);
+				while (w->noted_at != 0 && aj_now_ns() - w->noted_at < AJ_NEXT_GRACE_NS) aj_cpu_relax();
+				if (w->noted_at != 0) t = aj_steal_next(w);
+				w->noted_at = 0;
+				pthread_mutex_lock(&aj_sched.mu);
+			}
+		}
+		/* Set before the broadcast that is sent under this lock. */
+		while (t == NULL && aj_sched.wakes == 0 && !aj_stopping()) pthread_cond_wait(&aj_sched.cv, &aj_sched.mu);
 		aj_sched.idle--;
-		/* The waker counted one spinning worker per signal; a worker
-		 * woken without one (a spurious wake-up, as after a signal
-		 * handler ran on this thread) looks around without being
-		 * counted, or the count would drift and wake-ups be lost. */
-		if (aj_sched.wakes > 0) {
+		/* A wake-up counted one spinning worker. This one takes it when
+		 * it was woken, and when it leaves with work and no idle worker
+		 * would be left for it. */
+		if (aj_sched.wakes > 0 && (t == NULL || aj_sched.wakes > aj_sched.idle)) {
 			aj_sched.wakes--;
 			w->spinning = true;
-		} else {
-			w->spinning = false;
 		}
 		pthread_mutex_unlock(&aj_sched.mu);
+		if (t != NULL) {
+			aj_stop_spinning(w);
+			return t;
+		}
+		if (aj_stopping()) return NULL;
 		spins = 0;
 	}
 }
@@ -1446,6 +1549,8 @@ void aj_run(void (*fn)(void *), void *arg) {
 		aj_worker *w = calloc(1, sizeof *w);
 		w->id = i;
 		w->rng = (uint32_t)(i + 1) * 2654435761u;
+		w->seen = calloc((aj_size)n, sizeof *w->seen);
+		if (w->seen == NULL) aj_panic_cstr("out of memory");
 		pthread_mutex_init(&w->mu, NULL);
 		aj_sched.workers[i] = w;
 	}
@@ -4548,14 +4653,6 @@ static inline bool aj_mu_cas(aj_mutex *m, int32_t *old, int32_t new) {
 	return __atomic_compare_exchange_n(&m->state, old, new, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
 }
 
-static inline void aj_cpu_relax(void) {
-#if defined(__x86_64__)
-	__asm__ volatile("pause");
-#elif defined(__aarch64__)
-	__asm__ volatile("yield");
-#endif
-}
-
 /* Parks until an unlock sends a wake-up, or takes one sent already. A
  * waiter that waited before goes to the front. */
 static void aj_mutex_sleep(aj_mutex *m, bool first) {
@@ -4577,9 +4674,9 @@ static void aj_mutex_sleep(aj_mutex *m, bool first) {
 	aj_park(AJ_WAIT_MUTEX, m, &mu, 1);
 }
 
-/* Sends one wake-up. A woken task goes where any worker can take it:
- * the unlocking task runs on, so its worker's next slot would keep the
- * waiter until that task parks. With handoff the lock is the waiter's
+/* Sends one wake-up. The woken task is readied like any other: it runs
+ * when the unlocking task parks, or on a worker with nothing to do if
+ * that takes long (aj_steal_next). With handoff the lock is the waiter's
  * already (starving), and the unlocking task steps aside for it. */
 static void aj_mutex_wake(aj_mutex *m, bool handoff) {
 	pthread_mutex_lock(&m->mu);
@@ -4596,18 +4693,8 @@ static void aj_mutex_wake(aj_mutex *m, bool handoff) {
 	if (t == NULL) return;
 	aj_worker *w = aj_cur_worker;
 	aj_task *self = w == NULL ? NULL : w->current;
-	if (handoff && self != NULL && self->callback == 0 && self->foreign == 0) {
-		aj_ready(t);
-		aj_yield();
-		return;
-	}
-	t->state = AJ_RUNNABLE;
-	if (w == NULL) {
-		aj_global_push(t);
-		return;
-	}
-	aj_local_push(w, t);
-	aj_wake_one();
+	aj_ready(t);
+	if (handoff && self != NULL && self->callback == 0 && self->foreign == 0) aj_yield();
 }
 
 static void aj_mutex_lock_slow(aj_mutex *m) {
