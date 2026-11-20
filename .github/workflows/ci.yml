@@ -247,11 +247,6 @@ jobs:
     name: macOS (build, check, std tests, selftests)
     runs-on: macos-15
     timeout-minutes: 60
-    # This job reports without failing the workflow until it has been
-    # seen green: in its last run everything passed but two tests of
-    # terminals (std/term, std/pty), whose fixes have not run here yet.
-    # Delete this line when they have.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
