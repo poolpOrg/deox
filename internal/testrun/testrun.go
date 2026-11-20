@@ -26,7 +26,7 @@ type Options struct {
 	StdRoot string
 	CC      string        // the C compiler; the system's (target.HostCC) when empty
 	CFlags  []string      // more flags for the C compiler, first in its line ($ALJUNA_CFLAGS, as build)
-	Timeout time.Duration // per test; 60s when zero
+	Timeout time.Duration // per test; 60s when zero, ten times that for an instrumented build
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
 
@@ -160,7 +160,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {
-		timeout = 60 * time.Second
+		timeout = defaultTimeout(opts.CFlags)
 	}
 	res := &Result{}
 	// Each test is a process and writes a profile of its own name here.
@@ -342,4 +342,18 @@ func writeProfile(path string, p *cover.Profile) error {
 		return fmt.Errorf("coverage profile: %w", err)
 	}
 	return nil
+}
+
+// defaultTimeout is how long one test may run when the caller names no
+// limit: a minute, and ten for a build the C flags instrument or leave
+// unoptimised, where the same test takes several times as long. The
+// limit is there to stop a test that hangs, not to time one.
+func defaultTimeout(cflags []string) time.Duration {
+	timeout := 60 * time.Second
+	for _, f := range cflags {
+		if strings.HasPrefix(f, "-fsanitize") || f == "-O0" || strings.HasPrefix(f, "--coverage") || strings.HasPrefix(f, "-fprofile") {
+			return 10 * timeout
+		}
+	}
+	return timeout
 }
