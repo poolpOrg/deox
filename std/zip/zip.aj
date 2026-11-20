@@ -427,7 +427,7 @@ pub fn (a: Archive) read_entry_max(i: size, max: size) -> Result[string, Error] 
         match flate.inflate_into(&out, raw, e.size) {
             Ok(_)             => { }
             Err(TooLarge(_))  => return Err(Error.Corrupt(name: e.name.copy(), why: f"more data than the {e.size} bytes the directory announces"))
-            Err(Truncated)    => return Err(Error.Corrupt(name: e.name.copy(), why: "the compressed data ends early"))
+            Err(Truncated(_)) => return Err(Error.Corrupt(name: e.name.copy(), why: "the compressed data ends early"))
             Err(Corrupt(why)) => return Err(Error.Corrupt(name: e.name.copy(), why: why.copy()))
         }
         content = out.into_string()

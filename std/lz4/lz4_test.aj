@@ -247,10 +247,17 @@ fn patched(data: string, at: size, flip: u8) -> string {
 
 @test fn bad_frames_are_errors() -> Result[(), Error] {
     let good = unhex(by_lz4_9)
-    same(outcome(decompress("")), "lz4: the data ends early")
+    same(outcome(decompress("")), "lz4: the data ends early, at byte 0, inside frame 1")
     same(outcome(decompress("this is not a frame")), "lz4: not an lz4 frame (at byte 0)")
-    same(outcome(decompress(good[..good.len() - 1])), "lz4: the data ends early")
-    same(outcome(decompress(good[..200])), "lz4: the data ends early")
+    same(outcome(decompress(good[..good.len() - 1])), f"lz4: the data ends early, at byte {good.len() - 1}, inside frame 1")
+    same(outcome(decompress(good[..200])), "lz4: the data ends early, at byte 200, inside frame 1")
+    same(outcome(decompress(good + good[..200])), f"lz4: the data ends early, at byte {good.len() + 200}, inside frame 2")
+    for cut in [size(1), 3, 5, 9, 40, 199] {
+        match decompress(good[..cut]) {
+            Err(Truncated(at, frame)) => assert(at == cut && frame == 1, f"cut at {cut}: byte {at} of frame {frame}")
+            _                         => assert(false, f"a prefix of {cut} bytes is not cut short")
+        }
+    }
     same(outcome(decompress(good + "trailing garbage")), f"lz4: not an lz4 frame (at byte {good.len()})")
     same(outcome(decompress(patched(good, good.len() - 1, 1))), "lz4: the checksum of the content does not match")
     same(outcome(decompress(patched(good, 100, 1))), "lz4: the checksum of the block does not match")

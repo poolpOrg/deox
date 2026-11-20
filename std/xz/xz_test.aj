@@ -89,7 +89,7 @@ fn same(got: string, want: string) {
     sized.push(file[13..])
     assert(decompress_lzma(sized.into_string())? == text, "with the size known")
     same(outcome(decompress_lzma(file + "x")), f"xz: bytes after the end of the data (at byte {file.len()})")
-    same(outcome(decompress_lzma(file[..file.len() - 3])), "xz: the file ends early")
+    same(outcome(decompress_lzma(file[..file.len() - 3])), f"xz: the file ends early, at byte {file.len() - 3}, in stream 1 after 0 whole block(s)")
     same(outcome(decompress_lzma("\xe1" + file[1..])), "xz: not an lzma file (at byte 0)")
     same(outcome(decompress_lzma_with(file, 1 << 20, 1 << 20)), "xz: the file needs a dictionary of 8388608 bytes, over the limit of 1048576")
     same(outcome(decompress_lzma_with(file, 1499, default_dict_max)), "xz: the output passes the limit of 1499 bytes")
@@ -169,10 +169,14 @@ fn patched(data: string, at: size, flip: u8) -> string {
 @test fn bad_files_are_errors() -> Result[(), Error] {
     let good = unhex(by_xz_6)
     let n = good.len()
-    same(outcome(decompress("")), "xz: the file ends early")
+    same(outcome(decompress("")), "xz: the file ends early, at byte 0, in stream 1 after 0 whole block(s)")
     same(outcome(decompress("this is not an xz file")), "xz: not an xz file (at byte 0)")
-    same(outcome(decompress(good[..n - 1])), "xz: the file ends early")
-    same(outcome(decompress(good[..200])), "xz: the file ends early")
+    same(outcome(decompress(good[..n - 1])), f"xz: the file ends early, at byte {n - 1}, in stream 1 after 1 whole block(s)")
+    same(outcome(decompress(good[..200])), "xz: the file ends early, at byte 200, in stream 1 after 0 whole block(s)")
+    match decompress(good + good[..200]) {
+        Err(Truncated(at, stream, blocks)) => assert(at == n + 200 && stream == 2 && blocks == 0, f"a second stream cut short: byte {at}, stream {stream}, {blocks} blocks")
+        _                                  => assert(false, "a second stream cut short")
+    }
     same(outcome(decompress(good + "trailing garbage!")), f"xz: not an xz file (at byte {n})")
     same(outcome(decompress(good + "\0\0")), f"xz: bytes after the last stream (at byte {n})")
     // One changed byte in each part of the file.

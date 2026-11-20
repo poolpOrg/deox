@@ -40,8 +40,9 @@ pub let default_max_output: size = 1073741824
 pub enum Error {
     /// The data breaks the format at about byte `at` of the input.
     Corrupt(at: size, why: string)
-    /// The input ends inside a frame or a block.
-    Truncated
+    /// The input ends inside a frame or a block: at is how many bytes
+    /// of it there were, frame the frame it ends in, from 1.
+    Truncated(at: size, frame: size)
     /// The output would pass the limit.
     TooLarge(limit: size)
     /// A checksum does not match: of the "header", of a "block" or of
@@ -55,7 +56,7 @@ pub enum Error {
 pub fn (e: Error) message() -> string {
     return match e {
         Corrupt(at, why) => f"lz4: {why} (at byte {at})"
-        Truncated        => "lz4: the data ends early"
+        Truncated(at, frame) => f"lz4: the data ends early, at byte {at}, inside frame {frame}"
         TooLarge(limit)  => f"lz4: the output passes the limit of {limit} bytes"
         Checksum(of)     => f"lz4: the checksum of the {of} does not match"
         Io(inner)        => f"lz4: {inner.message()}"
@@ -585,6 +586,12 @@ fn (r: inout Reader[R]) collect() {
     }
 }
 
+// truncated is the error of an input that ends where it is: every byte
+// the source gave has been read into buf by then.
+fn (r: Reader[R]) truncated() -> Error {
+    return Error.Truncated(at: r.taken + r.buf.len(), frame: r.frames + 1)
+}
+
 // step decodes the next thing in the input: a frame header, a block,
 // a checksum; or, when the input read so far does not hold it whole,
 // hands out what is decoded and then reads more.
@@ -596,12 +603,12 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         let n = if have < r.skip { have } else { r.skip }
         r.pos += n
         r.skip -= n
-        if r.skip > 0 && !r.more(0)? { return Err(Error.Truncated) }
+        if r.skip > 0 && !r.more(0)? { return Err(r.truncated()) }
         return Ok(())
     }
     if r.state == at_frame {
         if have == 0 && r.src_ended {
-            if r.frames == 0 { return Err(Error.Truncated) }
+            if r.frames == 0 { return Err(r.truncated()) }
             r.state = at_end
             return Ok(())
         }
@@ -709,7 +716,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         r.collect()
         return Ok(())
     }
-    if !r.more(want)? && !(r.state == at_frame && r.buf.len() - r.pos == 0) && !(r.state == at_block && r.frame.legacy && r.buf.len() - r.pos == 0) { return Err(Error.Truncated) }
+    if !r.more(want)? && !(r.state == at_frame && r.buf.len() - r.pos == 0) && !(r.state == at_block && r.frame.legacy && r.buf.len() - r.pos == 0) { return Err(r.truncated()) }
     return Ok(())
 }
 

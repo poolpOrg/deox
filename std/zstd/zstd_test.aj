@@ -202,7 +202,9 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
                 if piece.len() == 0 { break }
                 got += piece.len()
             }
-            Err(_)    => {
+            Err(e)    => {
+                // The reader says where its input ended, as decompress does.
+                same(e.message(), f"zstd: the data ends early, at byte {two.len() - 20}, inside frame 1")
                 failed = true
                 break
             }
@@ -254,11 +256,12 @@ fn patched(data: string, at: size, flip: u8) -> string {
 
 @test fn bad_frames_are_errors() -> Result[(), Error] {
     let good = unhex(by_zstd_19)
-    same(outcome(decompress("")), "zstd: the frame ends early")
+    same(outcome(decompress("")), "zstd: the data ends early, at byte 0, inside frame 1")
     same(outcome(decompress("this is not a frame")), "zstd: not a zstd frame (at byte 0)")
-    same(outcome(decompress(good[..good.len() - 1])), "zstd: the frame ends early")
-    same(outcome(decompress(good[..200])), "zstd: the frame ends early")
-    same(outcome(decompress(good + "x")), "zstd: the frame ends early")
+    same(outcome(decompress(good[..good.len() - 1])), f"zstd: the data ends early, at byte {good.len() - 1}, inside frame 1")
+    same(outcome(decompress(good[..200])), "zstd: the data ends early, at byte 200, inside frame 1")
+    same(outcome(decompress(good + "x")), f"zstd: the data ends early, at byte {good.len() + 1}, inside frame 2")
+    same(outcome(decompress(good + good[..200])), f"zstd: the data ends early, at byte {good.len() + 200}, inside frame 2")
     same(outcome(decompress(good + "trailing garbage")), f"zstd: not a zstd frame (at byte {good.len()})")
     same(outcome(decompress(patched(good, good.len() - 1, 1))), "zstd: the checksum does not match")
     same(outcome(decompress(patched(good, 4, 8))), "zstd: a reserved bit in the frame header (at byte 4)")

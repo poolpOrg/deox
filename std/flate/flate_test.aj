@@ -343,9 +343,9 @@ fn round_trip(name: string, data: string) -> size {
         // Every prefix is cut short.
         for cut in 0..stream.len() {
             match inflate(stream[..cut]) {
-                Err(Truncated) => { }
-                Err(e)         => assert(false, f"a prefix of {cut} bytes: {e.message()}")
-                Ok(_)          => assert(false, f"a prefix of {cut} bytes was accepted")
+                Err(Truncated(at)) => assert(at == cut, f"a prefix of {cut} bytes ends at byte {at}")
+                Err(e)             => assert(false, f"a prefix of {cut} bytes: {e.message()}")
+                Ok(_)              => assert(false, f"a prefix of {cut} bytes was accepted")
             }
         }
     }

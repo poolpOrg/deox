@@ -25,8 +25,9 @@ pub enum Error {
     Checksum
     /// The data does not have the length the file records.
     Length
-    /// The file ends inside a header or before its trailer.
-    Truncated
+    /// The file ends inside a member, the one numbered member from
+    /// 1: at is how many bytes of the file there were.
+    Truncated(at: size, member: size)
     /// The source or the sink failed.
     Io(io.Error)
 }
@@ -38,7 +39,7 @@ pub fn (e: Error) message() -> string {
         Flate(inner) => f"gzip: {inner.message()}"
         Checksum     => "gzip: the checksum does not match"
         Length       => "gzip: the length does not match"
-        Truncated    => "gzip: the file ends early"
+        Truncated(at, member) => f"gzip: the file ends early, at byte {at}, inside member {member}"
         Io(inner)    => f"gzip: {inner.message()}"
     }
 }
@@ -154,7 +155,7 @@ fn parse_header(data: string) -> Result[Option[(Header, size)], Error] {
 
 /// The header of the first member of a gzip file.
 pub fn read_header(data: string) -> Result[Header, Error] {
-    let (h, _) = parse_header(data)? or return Err(Error.Truncated)
+    let (h, _) = parse_header(data)? or return Err(Error.Truncated(at: data.len(), member: 1))
     return Ok(h)
 }
 
@@ -185,12 +186,17 @@ pub fn decompress(data: string, max: size = flate.default_max_output) -> Result[
     var total: size = 0
     var at: size = 0
     loop {
-        let (_, hlen) = parse_header(data[at..])? or return Err(Error.Truncated)
+        let member = parts.len() + 1
+        let (_, hlen) = parse_header(data[at..])? or return Err(Error.Truncated(at: data.len(), member: member))
         var out = strbuf()
-        let used = flate.inflate_into(&out, data[at + hlen..], max - total)?
+        let used = match flate.inflate_into(&out, data[at + hlen..], max - total) {
+            Ok(n)             => n
+            Err(Truncated(_)) => return Err(Error.Truncated(at: data.len(), member: member))
+            Err(e)            => return Err(Error.Flate(e.copy()))
+        }
         let body = out.into_string()
         at += hlen + used
-        if at + 8 > data.len() { return Err(Error.Truncated) }
+        if at + 8 > data.len() { return Err(Error.Truncated(at: data.len(), member: member)) }
         if hash.crc32(body) != binary.u32_le(data, at) { return Err(Error.Checksum) }
         if u32.truncate(body.len()) != binary.u32_le(data, at + 4) { return Err(Error.Length) }
         at += 8
@@ -217,6 +223,8 @@ let at_end: int = 3
 pub struct Reader[R: io.Reader] {
     src: R
     src_ended: bool
+    /// How many bytes the source has given.
+    fed: size
     z: flate.Inflater
     /// Input read past what the decoder wanted: a header in pieces,
     /// the trailer, the next member.
@@ -235,7 +243,7 @@ pub struct Reader[R: io.Reader] {
 
 /// Reads a gzip file from r.
 pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return Reader[R]{ src: r, src_ended: false, z: flate.inflater(), buf: "", hist: "", ready: "", state: at_header, crc: 0, count: 0, members: 0, head: header(), why: "" }
+    return Reader[R]{ src: r, src_ended: false, fed: 0, z: flate.inflater(), buf: "", hist: "", ready: "", state: at_header, crc: 0, count: 0, members: 0, head: header(), why: "" }
 }
 
 // more reads from the source onto buf; false at its end.
@@ -246,6 +254,7 @@ fn (r: inout Reader[R]) more() -> Result[bool, Error] {
         r.src_ended = true
         return Ok(false)
     }
+    r.fed += piece.len()
     r.buf = if r.buf.len() == 0 { piece } else { r.buf + piece }
     return Ok(true)
 }
@@ -257,7 +266,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         if r.state == at_header {
             if r.buf.len() == 0 && !r.more()? {
                 // The end of the file between members is its end.
-                if r.members == 0 { return Err(Error.Truncated) }
+                if r.members == 0 { return Err(Error.Truncated(at: 0, member: 1)) }
                 r.state = at_end
                 break
             }
@@ -274,14 +283,21 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     r.state = at_body
                 }
                 None         => {
-                    if !r.more()? { return Err(Error.Truncated) }
+                    if !r.more()? { return Err(Error.Truncated(at: r.fed, member: r.members + 1)) }
                 }
             }
         } else if r.state == at_body {
             var out = strbuf()
             out.push(r.hist)
             let base = r.hist.len()
-            match r.z.run(&out, base + chunk)? {
+            // A stream cut short is the file cut short: where, and in
+            // which member, is the file's to say.
+            let progress = match r.z.run(&out, base + chunk) {
+                Ok(p)             => p
+                Err(Truncated(_)) => return Err(Error.Truncated(at: r.fed, member: r.members + 1))
+                Err(e)            => return Err(Error.Flate(e.copy()))
+            }
+            match progress {
                 Done      => {
                     r.buf = r.z.unread()
                     r.state = at_trailer
@@ -306,7 +322,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             }
         } else {
             while r.buf.len() < 8 {
-                if !r.more()? { return Err(Error.Truncated) }
+                if !r.more()? { return Err(Error.Truncated(at: r.fed, member: r.members + 1)) }
             }
             if r.crc != binary.u32_le(r.buf, 0) { return Err(Error.Checksum) }
             if u32.truncate(r.count) != binary.u32_le(r.buf, 4) { return Err(Error.Length) }

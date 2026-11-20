@@ -28,8 +28,9 @@ pub let default_level: int = 6
 pub enum Error {
     /// The stream breaks the format.
     Corrupt(why: string)
-    /// The input ends before the stream does.
-    Truncated
+    /// The input ends before the stream does: at is how many bytes of
+    /// it there were.
+    Truncated(at: size)
     /// The output would pass the limit.
     TooLarge(limit: size)
 }
@@ -39,7 +40,7 @@ pub enum Error {
 pub fn (e: Error) message() -> string {
     return match e {
         Corrupt(why)    => f"corrupt deflate stream: {why}"
-        Truncated       => "the deflate stream ends early"
+        Truncated(at)   => f"the deflate stream ends early, at byte {at}"
         TooLarge(limit) => f"the output passes the limit of {limit} bytes"
     }
 }
@@ -247,7 +248,7 @@ pub fn (z: inout Inflater) run(out: inout strbuf, limit: size) -> Result[Progres
             more = z.codes(&out, limit)?
         }
         if !more {
-            if z.ended { return Err(Error.Truncated) }
+            if z.ended { return Err(Error.Truncated(at: z.fed)) }
             return Ok(Progress.NeedInput)
         }
     }

@@ -44,8 +44,10 @@ pub let default_dict_max: size = 134217728
 pub enum Error {
     /// The file breaks the format at about byte `at` of the input.
     Corrupt(at: size, why: string)
-    /// The input ends inside the file.
-    Truncated
+    /// The input ends inside the file: at is how many bytes of it there
+    /// were, stream the stream it ends in, from 1, and blocks how many
+    /// blocks of that stream were whole.
+    Truncated(at: size, stream: size, blocks: size)
     /// The output would pass the limit.
     TooLarge(limit: size)
     /// The file needs a dictionary of `need` bytes, over the limit.
@@ -64,7 +66,7 @@ pub enum Error {
 pub fn (e: Error) message() -> string {
     return match e {
         Corrupt(at, why)        => f"xz: {why} (at byte {at})"
-        Truncated               => "xz: the file ends early"
+        Truncated(at, stream, blocks) => f"xz: the file ends early, at byte {at}, in stream {stream} after {blocks} whole block(s)"
         TooLarge(limit)         => f"xz: the output passes the limit of {limit} bytes"
         Dictionary(need, limit) => f"xz: the file needs a dictionary of {need} bytes, over the limit of {limit}"
         Checksum(of)            => f"xz: the {of} does not match"
@@ -438,6 +440,12 @@ pub fn lzma_reader_with[R: io.Reader](r: own R, dict_max: size) -> Reader[R] {
     out.alone = true
     out.state = s_alone
     return out
+}
+
+// truncated is the error of an input that ends where it is: every byte
+// the source gave has been read into buf by then.
+fn (r: Reader[R]) truncated() -> Error {
+    return Error.Truncated(at: r.taken + r.buf.len(), stream: r.streams + 1, blocks: r.blocks.len())
 }
 
 // more reads from the source behind what is unread; false at its end.
@@ -855,7 +863,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     r.pos += 1
                     return Ok(())
                 }
-                if r.src_ended { return Err(Error.Truncated) }
+                if r.src_ended { return Err(r.truncated()) }
             } else {
                 if r.z.c.code != 0 { return corrupt(here, "the range coder does not end at zero") }
                 if have > 0 || !r.at_source_end()? { return corrupt(r.taken + r.pos, "bytes after the end of the data") }
@@ -876,7 +884,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                         r.pos += 1
                         return Ok(())
                     }
-                    return Err(Error.Truncated)
+                    return Err(r.truncated())
                 }
                 if r.z.c.code == 0 {
                     r.tail = true
@@ -885,7 +893,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 let cur = r.cur.pop() or strbuf()
                 let (left, code, ip, _) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, r.buf, r.pos, r.src_ended, 1, 1)
                 r.cur.push(left)
-                if code == lz_short { return Err(Error.Truncated) }
+                if code == lz_short { return Err(r.truncated()) }
                 if code != lz_end { return corrupt(here, "bytes after the end of the data") }
                 r.pos = ip
                 r.tail = true
@@ -896,7 +904,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             let cur = r.cur.pop() or strbuf()
             let (left, code, ip, made) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, r.buf, r.pos, r.src_ended, 65536, hard)
             r.cur.push(left)
-            if code == lz_short { return Err(Error.Truncated) }
+            if code == lz_short { return Err(r.truncated()) }
             if code != lz_more && code != lz_end { return corrupt(here, lz_message(code)) }
             if known { r.left -= u64(made) }
             r.pos = ip
@@ -918,7 +926,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
     if !r.more()? {
         if r.state == s_padding { return Ok(()) }
         if r.state == s_alone_body && !r.first { return Ok(()) }
-        return Err(Error.Truncated)
+        return Err(r.truncated())
     }
     return Ok(())
 }
@@ -952,7 +960,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
             return Ok(piece[..max].copy())
         }
         if r.state == s_end {
-            if r.streams == 0 { return Err(Error.Truncated) }
+            if r.streams == 0 { return Err(r.truncated()) }
             return Ok("")
         }
         r.step()?

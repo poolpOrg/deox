@@ -135,12 +135,16 @@ fn patched(data: string, at: size, flip: u8) -> string {
 @test fn bad_files_are_errors() -> Result[(), Error] {
     let good = unhex(by_bzip2_9)
     let n = good.len()
-    same(outcome(decompress("")), "bzip2: the file ends early")
+    same(outcome(decompress("")), "bzip2: the file ends early, at byte 0, in stream 1 after 0 whole block(s)")
     same(outcome(decompress("this is not a bzip2 file")), "bzip2: not a bzip2 file (at byte 0)")
     same(outcome(decompress("BZh0")), "bzip2: not a bzip2 file (at byte 0)")
-    same(outcome(decompress(good[..n - 1])), "bzip2: the file ends early")
-    same(outcome(decompress(good[..200])), "bzip2: the file ends early")
-    same(outcome(decompress(good[..3])), "bzip2: the file ends early")
+    same(outcome(decompress(good[..n - 1])), f"bzip2: the file ends early, at byte {n - 1}, in stream 1 after 1 whole block(s)")
+    same(outcome(decompress(good[..200])), "bzip2: the file ends early, at byte 200, in stream 1 after 0 whole block(s)")
+    same(outcome(decompress(good[..3])), "bzip2: the file ends early, at byte 3, in stream 1 after 0 whole block(s)")
+    match decompress(good + good[..200]) {
+        Err(Truncated(at, stream, blocks)) => assert(at == n + 200 && stream == 2 && blocks == 0, f"a second stream cut short: byte {at}, stream {stream}, {blocks} blocks")
+        _                                  => assert(false, "a second stream cut short")
+    }
     same(outcome(decompress(patched(good, 5, 1))), "bzip2: neither a block nor the end of the stream (at byte 4)")
     // The block's CRC, then the stream's.
     same(outcome(decompress(patched(good, 10, 1))), "bzip2: the CRC of the block does not match")
@@ -152,7 +156,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     // What follows a stream must be a stream, unless the caller says
     // otherwise.
     same(outcome(decompress(good + "trailing garbage")), f"bzip2: not a bzip2 file (at byte {n})")
-    same(outcome(decompress(good + "BZ")), "bzip2: the file ends early")
+    same(outcome(decompress(good + "BZ")), f"bzip2: the file ends early, at byte {n + 2}, in stream 2 after 0 whole block(s)")
     var lenient = reader(Src{ data: good + "trailing garbage", pos: 0, step: 1 << 30 })
     lenient.ignore_trailing()
     assert(read_all(&lenient, 1 << 20)? == prose(1, 1500), "trailing bytes ignored on request")

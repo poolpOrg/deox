@@ -129,7 +129,7 @@ fn refused(data: string) -> string {
     let text = prose(5, 20000)
     let good = compress(text, 6)
     let n = good.len()
-    assert(refused("") == "gzip: the file ends early", refused(""))
+    assert(refused("") == "gzip: the file ends early, at byte 0, inside member 1", refused(""))
     assert(refused("PK" + good[2..]) == "gzip: not a gzip file", "wrong magic")
     assert(refused("\x1f" + "\x8c" + good[2..]) == "gzip: not a gzip file", "wrong second byte")
     assert(refused(good[..2] + "\x07" + good[3..]) == "gzip: an unknown compression method", "method 7")
@@ -153,13 +153,25 @@ fn refused(data: string) -> string {
     }
     // Every prefix is cut short.
     for cut in 0..n {
-        if let Ok(_) = decompress(good[..cut]) { assert(false, f"a prefix of {cut} bytes was accepted") }
+        match decompress(good[..cut]) {
+            Err(Truncated(at, member)) => assert(at == cut && member == 1, f"a prefix of {cut} bytes ends at byte {at} of member {member}")
+            Err(e)                     => assert(false, f"a prefix of {cut} bytes: {e.message()}")
+            Ok(_)                      => assert(false, f"a prefix of {cut} bytes was accepted")
+        }
+    }
+    // The second member cut short says so, with the byte of the whole file.
+    let two = good + good
+    for cut in [n + 1, n + 12, 2 * n - 1] {
+        match decompress(two[..cut]) {
+            Err(Truncated(at, member)) => assert(at == cut && member == 2, f"two members cut at {cut}: byte {at} of member {member}")
+            _                          => assert(false, f"two members cut at {cut}")
+        }
     }
     // The header's own checksum, and a header cut inside each field.
     let fields = unhex(every_field)
     assert(refused(fields[..38] + "\0\0" + fields[40..]) == "gzip: the header's checksum does not match", "a wrong header CRC")
     for cut in 0..40 {
-        assert(refused(fields[..cut]) == "gzip: the file ends early", f"a header of {cut} bytes: {refused(fields[..cut])}")
+        assert(refused(fields[..cut]) == f"gzip: the file ends early, at byte {cut}, inside member 1", f"a header of {cut} bytes: {refused(fields[..cut])}")
     }
 }
 
@@ -229,20 +241,24 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
         _           => assert(false, "a wrong length")
     }
     match through_reader(file[..n / 2], 1000, 1000) {
-        Err(Flate(Truncated)) => { }
-        _                     => assert(false, "a file cut in the middle")
+        Err(Truncated(at, member)) => assert(at == n / 2 && member == 1, f"a file cut in the middle, at {at} in member {member}")
+        _                          => assert(false, "a file cut in the middle")
+    }
+    match through_reader((file + file)[..n + n / 2], 1000, 1000) {
+        Err(Truncated(at, member)) => assert(at == n + n / 2 && member == 2, f"a second member cut in the middle, at {at} in member {member}")
+        _                          => assert(false, "a second member cut in the middle")
     }
     match through_reader(file[..n - 3], 1000, 1000) {
-        Err(Truncated) => { }
-        _              => assert(false, "a file cut in its trailer")
+        Err(Truncated(at, member)) => assert(at == n - 3 && member == 1, f"a file cut in its trailer, at {at} in member {member}")
+        _                          => assert(false, "a file cut in its trailer")
     }
     match through_reader(file + "junk", 1000, 1000) {
         Err(Header(_)) => { }
         _              => assert(false, "junk after the file")
     }
     match through_reader("", 1000, 1000) {
-        Err(Truncated) => { }
-        _              => assert(false, "an empty source")
+        Err(Truncated(at, member)) => assert(at == 0 && member == 1, "an empty source")
+        _                          => assert(false, "an empty source")
     }
     // Through the io.Reader interface the error carries the reason.
     var r = reader(Trickle{ data: file[..n - 8] + "\0\0\0\0" + file[n - 4..], pos: 0, step: 5000 })

@@ -51,8 +51,9 @@ let block_max: size = 131072
 pub enum Error {
     /// The frame breaks the format at about byte `at` of the input.
     Corrupt(at: size, why: string)
-    /// The input ends inside a frame.
-    Truncated
+    /// The input ends inside a frame: at is how many bytes of it there
+    /// were, frame the frame it ends in, from 1, skippable ones counted.
+    Truncated(at: size, frame: size)
     /// The output would pass the limit.
     TooLarge(limit: size)
     /// The frame declares a window of `need` bytes, over the limit.
@@ -70,7 +71,7 @@ pub enum Error {
 pub fn (e: Error) message() -> string {
     return match e {
         Corrupt(at, why)    => f"zstd: {why} (at byte {at})"
-        Truncated           => "zstd: the frame ends early"
+        Truncated(at, frame) => f"zstd: the data ends early, at byte {at}, inside frame {frame}"
         TooLarge(limit)     => f"zstd: the output passes the limit of {limit} bytes"
         Window(need, limit) => f"zstd: the frame needs a window of {need} bytes, over the limit of {limit}"
         Checksum            => "zstd: the checksum does not match"
@@ -965,21 +966,23 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
     var sums = List[Span]()
     var at: size = 0
     let n = data.len()
-    if n == 0 { return Err(Error.Truncated) }
+    if n == 0 { return Err(Error.Truncated(at: 0, frame: 1)) }
     let prefix = d.content.len()
+    var frame: size = 0
     while at < n {
-        if n - at < 4 { return Err(Error.Truncated) }
+        frame += 1
+        if n - at < 4 { return Err(Error.Truncated(at: n, frame: frame)) }
         if !is_frame(data, at) {
             if n - at < 8 {
-                if data[at] & 0xF0 == 0x50 { return Err(Error.Truncated) }
+                if data[at] & 0xF0 == 0x50 { return Err(Error.Truncated(at: n, frame: frame)) }
                 return corrupt(at, "not a zstd frame")
             }
             let len = skippable(data, at) or return corrupt(at, "not a zstd frame")
-            if len > n - at - 8 { return Err(Error.Truncated) }
+            if len > n - at - 8 { return Err(Error.Truncated(at: n, frame: frame)) }
             at += 8 + len
             continue
         }
-        let f = frame_header(data, at)? or return Err(Error.Truncated)
+        let f = frame_header(data, at)? or return Err(Error.Truncated(at: n, frame: frame))
         if f.window > window_max { return Err(Error.Window(need: f.window, limit: window_max)) }
         if f.dict_id != 0 && f.dict_id != d.id { return Err(Error.Dictionary(id: f.dict_id)) }
         let total = out.len()
@@ -996,7 +999,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
         let biggest = if f.window < block_max { f.window } else { block_max }
         var so_far: size = 0
         loop {
-            if n - at < 3 { return Err(Error.Truncated) }
+            if n - at < 3 { return Err(Error.Truncated(at: n, frame: frame)) }
             let head = size(data[at]) | size(data[at + 1]) << 8 | size(data[at + 2]) << 16
             let len = head >> 3
             let kind = (head >> 1) & 3
@@ -1005,12 +1008,12 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
             if kind == 3 { return corrupt(here, "a reserved block type") }
             if len > biggest { return corrupt(here, "a block larger than the frame allows") }
             if kind == 1 {
-                if n - at < 1 { return Err(Error.Truncated) }
+                if n - at < 1 { return Err(Error.Truncated(at: n, frame: frame)) }
                 if len > max - total || so_far > max - total - len { return Err(Error.TooLarge(limit: max)) }
                 if prefix > 0 { apart.push_repeat(data[at], len) } else { out.push_repeat(data[at], len) }
                 at += 1
             } else {
-                if n - at < len { return Err(Error.Truncated) }
+                if n - at < len { return Err(Error.Truncated(at: n, frame: frame)) }
                 if kind == 0 {
                     if prefix > 0 { apart.push(data[at..at + len]) } else { out.push(data[at..at + len]) }
                 } else if prefix > 0 {
@@ -1030,7 +1033,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
             out.push(all[prefix..])
         }
         if f.checksum {
-            if n - at < 4 { return Err(Error.Truncated) }
+            if n - at < 4 { return Err(Error.Truncated(at: n, frame: frame)) }
             sums.push(Span{ from: total, to: total + so_far, sum: binary.u32_le(data, at) })
             at += 4
         }
@@ -1149,6 +1152,13 @@ fn (r: inout Reader[R]) collect() {
     }
 }
 
+// truncated is the error of an input that ends where it is: every byte
+// the source gave has been read into buf by then. A skippable frame is
+// counted when its header is read, any other when it ends.
+fn (r: Reader[R]) truncated() -> Error {
+    return Error.Truncated(at: r.taken + r.buf.len(), frame: if r.skip > 0 { r.frames } else { r.frames + 1 })
+}
+
 // step decodes the next thing in the input: a frame header, a block,
 // a checksum; or, when the input read so far does not hold it whole,
 // hands out what is decoded and then reads more.
@@ -1159,12 +1169,12 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         let n = if have < r.skip { have } else { r.skip }
         r.pos += n
         r.skip -= n
-        if r.skip > 0 && !r.more()? { return Err(Error.Truncated) }
+        if r.skip > 0 && !r.more()? { return Err(r.truncated()) }
         return Ok(())
     }
     if r.state == at_frame {
         if have == 0 && r.src_ended {
-            if r.frames == 0 { return Err(Error.Truncated) }
+            if r.frames == 0 { return Err(r.truncated()) }
             r.state = at_end
             return Ok(())
         }
@@ -1247,7 +1257,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         r.collect()
         return Ok(())
     }
-    if !r.more()? && !(r.state == at_frame && r.buf.len() - r.pos == 0) { return Err(Error.Truncated) }
+    if !r.more()? && !(r.state == at_frame && r.buf.len() - r.pos == 0) { return Err(r.truncated()) }
     return Ok(())
 }
 

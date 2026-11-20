@@ -35,8 +35,10 @@ pub let default_max_output: size = 1073741824
 pub enum Error {
     /// The file breaks the format at about byte `at` of the input.
     Corrupt(at: size, why: string)
-    /// The input ends inside a stream.
-    Truncated
+    /// The input ends inside a stream: at is how many bytes of it there
+    /// were, stream the stream it ends in, from 1, and blocks how many
+    /// blocks of that stream were whole.
+    Truncated(at: size, stream: size, blocks: size)
     /// The output would pass the limit.
     TooLarge(limit: size)
     /// A CRC does not match: of a "block" or of the "stream".
@@ -52,7 +54,7 @@ pub enum Error {
 pub fn (e: Error) message() -> string {
     return match e {
         Corrupt(at, why) => f"bzip2: {why} (at byte {at})"
-        Truncated        => "bzip2: the file ends early"
+        Truncated(at, stream, blocks) => f"bzip2: the file ends early, at byte {at}, in stream {stream} after {blocks} whole block(s)"
         TooLarge(limit)  => f"bzip2: the output passes the limit of {limit} bytes"
         Checksum(of)     => f"bzip2: the CRC of the {of} does not match"
         Unsupported(why) => f"bzip2: {why}"
@@ -431,13 +433,15 @@ pub struct Reader[R: io.Reader] {
     /// bytes a read asked for.
     ready: string
     streams: size
+    /// The blocks decoded of the stream being read.
+    blocks: size
     lenient: bool
     why: string
 }
 
 /// Reads a bzip2 file from r.
 pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return Reader[R]{ src: r, src_ended: false, buf: "", bit: 0, taken: 0, want: 65536, state: at_stream, most: 0, tt: List[u32](), pos: 0, left: 0, last: 256, same: 0, crc: 0, block_crc: 0, stream_crc: 0, ready: "", streams: 0, lenient: false, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", bit: 0, taken: 0, want: 65536, state: at_stream, most: 0, tt: List[u32](), pos: 0, left: 0, last: 256, same: 0, crc: 0, block_crc: 0, stream_crc: 0, ready: "", streams: 0, blocks: 0, lenient: false, why: "" }
 }
 
 /// Makes the Reader end quietly at bytes after a stream that do not
@@ -461,6 +465,12 @@ fn (r: inout Reader[R]) more() -> Result[bool, Error] {
     r.buf = if used >= r.buf.len() { piece } else { r.buf[used..] + piece }
     r.bit -= used * 8
     return Ok(true)
+}
+
+// truncated is the error of an input that ends where it is: every byte
+// the source gave has been read into buf by then.
+fn (r: Reader[R]) truncated() -> Error {
+    return Error.Truncated(at: r.taken + r.buf.len(), stream: r.streams + 1, blocks: if r.state == at_stream { 0 } else { r.blocks })
 }
 
 /// Up to max decompressed bytes, and an empty string at the end of
@@ -498,7 +508,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
         if r.state == at_end { return Ok("") }
         if r.state == at_stream {
             if have == 0 && r.src_ended {
-                if r.streams == 0 { return Err(Error.Truncated) }
+                if r.streams == 0 { return Err(r.truncated()) }
                 r.state = at_end
                 continue
             }
@@ -513,6 +523,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
                 }
                 r.most = size(r.buf[at + 3] - '0') * 100000
                 r.bit += 32
+                r.blocks = 0
                 r.stream_crc = 0
                 r.state = at_block
                 continue
@@ -528,6 +539,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
                 r.same = 0
                 r.crc = 0xFFFFFFFF
                 r.block_crc = crc
+                r.blocks += 1
                 r.state = at_bytes
                 continue
             }
@@ -542,7 +554,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
             }
             if code == p_random { return Err(Error.Unsupported(why: "a randomised block, which bzip2 has not written since 0.9.5")) }
             if code != p_more { return corrupt(here, parse_message(code)) }
-            if r.src_ended { return Err(Error.Truncated) }
+            if r.src_ended { return Err(r.truncated()) }
             // The block is longer than what has been read. No block
             // takes four megabytes, so the doubling ends.
             r.want = r.want * 2
@@ -552,7 +564,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
                 r.state = at_end
                 continue
             }
-            return Err(Error.Truncated)
+            return Err(r.truncated())
         }
     }
 }

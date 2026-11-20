@@ -2223,8 +2223,12 @@ string), for bytes that are not what was expected of them, and is
 a match: outside `io` a match on it ends in a wildcard. The `Reader`s
 of `zstd`, `xz`, `bzip2`, `lz4`, `gzip`, `tar` and `zip` return their
 own error's words that way, so a `.tar.zst` cut short fails with
-"tar: zstd: the frame ends early" where it failed with "Input/output
-error". With a string in it an `io.Error` is no longer trivially
+"tar: zstd: the data ends early, at byte 472, inside frame 1" where
+it failed with "Input/output error". Each of them says where the input
+ended when it ends early, `Truncated(at: ...)`: the byte of the input,
+and the frame (`zstd`, `lz4`), the member (`gzip`) or the stream and
+its whole blocks (`xz`, `bzip2`) it ended in; `flate` gives the byte
+of the deflate stream. With a string in it an `io.Error` is no longer trivially
 copyable: one that is kept while it is also returned is copied,
 `e.copy()`.
 `accept` passes over a connection its peer gave up before it was
