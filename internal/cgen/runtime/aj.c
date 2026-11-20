@@ -4300,6 +4300,7 @@ static void *aj_timer_main(void *p) {
 	aj_on_timer_thread = true;
 	aj_prof_thread_start(AJ_THR_TIMER, NULL);
 	int64_t scan_at = 0; /* when the monitor looks next, or 0 */
+	bool lull = false;   /* the last look found nothing to watch */
 	pthread_mutex_lock(&aj_timer_mu);
 	for (;;) {
 		if (aj_stopping()) break;
@@ -4316,9 +4317,19 @@ static void *aj_timer_main(void *p) {
 			/* The scan takes other locks and may start a thread. */
 			pthread_mutex_unlock(&aj_timer_mu);
 			int64_t again = aj_mon_scan();
-			if (again == 0) {
+			if (again != 0) {
+				lull = false;
+			} else if (!lull) {
+				/* Nothing to watch. It stays armed for one more look a
+				 * millisecond on, or a program that keeps all its
+				 * workers busy would pay a kick, a system call, for
+				 * every look that ends like this one. */
+				lull = true;
+				again = AJ_MON_SLOW_NS;
+			} else {
 				/* A kick is ignored while armed is set: look once more
 				 * after clearing it, for what was queued meanwhile. */
+				lull = false;
 				atomic_store(&aj_mon.armed, 0);
 				again = aj_mon_scan();
 				if (again != 0) atomic_store(&aj_mon.armed, 1);
