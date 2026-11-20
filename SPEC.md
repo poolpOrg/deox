@@ -2895,8 +2895,8 @@ signatures and C-layout types at the boundary.
   there (`./main.aj:12`). The driver's tests build one program in two
   directories with two caches for each backend and compare. On macOS
   the linker signs a program under the name of the file it writes, so
-  the driver has it write `a.out` and moves the file into place; the
-  comparison has not yet been seen to hold there (docs/macos.md).
+  the driver has it write `a.out` and moves the file into place, and
+  the comparison holds there too (docs/macos.md).
 - **Language server** (`internal/lsp`, `aljuna lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain

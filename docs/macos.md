@@ -38,10 +38,10 @@ is signed, by the linker, and the signature holds the name of the file
 the linker wrote. The driver therefore links every program as `a.out`
 in a directory of its own beside the output, and moves it into place,
 so that the same sources give the same bytes under any name and in
-any directory, as on the other systems (SPEC §10). The weekly tests
-compare two such builds; they have not passed there yet, and say
-where the files differ when they do not. `codesign -dv` shows the
-identifier `a.out`; sign the program again to give it yours.
+any directory, as on the other systems (SPEC §10); the driver's tests
+compare two such builds, release and `-g -trimpath`, under both
+backends. `codesign -dv` shows the identifier `a.out`; sign the program
+again to give it yours.
 
 **Debug information.** The linker leaves a `-g` build's debug
 information in the object files, in the cache, and writes into the
@@ -94,3 +94,9 @@ pushes to the `platforms` branch, the driver's Go tests and the
 backends' program suite under both backends run there too, reporting
 without failing anything until they have been green; each job prints
 what failed and uploads its log.
+
+Actions is billed for this repository and starts no job at the moment,
+so `scripts/test.sh full` on a Mac is the check: on 2026-11-20 every
+job of it passed on macOS 27.2 (Apple silicon, Apple clang 21,
+Homebrew's OpenSSL 3 and 4), the Windows builds skipped for want of a
+C compiler for Windows.
