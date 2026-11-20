@@ -53,3 +53,33 @@ fn bump(a: own AtomicInt, w: own WaitGroup) {
     w.done()
     w.wait()
 }
+
+fn set_up(o: own Once, runs: own AtomicInt, seen: own AtomicInt, w: own WaitGroup) {
+    for _ in 0..100 {
+        o.run(fn() {
+            // Long enough for the other tasks to arrive while it runs.
+            for _ in 0..1000 { discard runs.load() }
+            discard runs.add(1)
+        })
+        // Whoever returns from run finds the work done.
+        if runs.load() == 1 { discard seen.add(1) }
+    }
+    w.done()
+}
+
+@test fn once_runs_once() {
+    let o = once()
+    let runs = atomic(0)
+    let seen = atomic(0)
+    let w = wait_group()
+    w.add(16)
+    for _ in 0..16 { spawn set_up(o.copy(), runs.copy(), seen.copy(), w.copy()) }
+    w.wait()
+    assert(runs.load() == 1, f"ran {runs.load()} times")
+    assert(seen.load() == 1600, f"{seen.load()} of 1600 calls returned after it had run")
+    o.run(fn() { discard runs.add(1) })
+    assert(runs.load() == 1, "and never again")
+    let fresh = once()
+    fresh.run(fn() { discard runs.add(10) })
+    assert(runs.load() == 11, "another Once is another")
+}

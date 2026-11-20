@@ -1,5 +1,5 @@
 // Shared state between tasks: a lock around a value, an atomic
-// integer, and a wait group. Each is a handle to a counted cell:
+// integer, a wait group, and a Once. Each is a handle to a counted cell:
 // copy() hands another task the same cell, and waiting parks the task,
 // never its worker thread. Channels remain the first choice (SPEC §6);
 // these are for the counters and caches where a channel is too much.
@@ -7,6 +7,16 @@
 //   let hits = sync.mutex(0)
 //   hits.lock(fn(n) { n += 1 })
 //   let wg = sync.wait_group()
+//   let ready = sync.once()
+//   ready.run(fn() { load_tables() })
+//
+// There is no condition variable and no readers-writer lock. A task
+// that waits for a condition waits on a channel, which a close
+// broadcasts to every waiter and a select combines with a timeout. A
+// value read by many and written by few is a Mutex until its lock is
+// the measured cost; what a readers-writer lock would add is a builtin
+// of the compiler's, as Mutex is, since it lends one value to several
+// tasks at once.
 
 /// A value behind a lock.
 @builtin @shareable @copyable
@@ -59,3 +69,30 @@ pub struct WaitGroup { }
 /// Parks the task until the count is zero; returns at once when it
 /// already is. Any number of tasks may wait.
 @builtin pub fn (w: WaitGroup) wait()
+
+/// Something done once, however many tasks ask for it: the setting up
+/// of a table, the opening of a connection every task then shares.
+pub struct Once {
+    done: AtomicInt
+    running: Mutex[bool]
+}
+
+/// A Once that has not run yet. copy() hands other tasks the same one.
+pub fn once() -> Once {
+    return Once{ done: atomic(0), running: mutex(false) }
+}
+
+/// Runs f if no call of run on this Once has run its function yet, and
+/// returns when that function has returned: the first caller runs it,
+/// the callers that arrive meanwhile park until it is done, and later
+/// ones pay one atomic load. f must not call run on the same Once.
+pub fn (o: Once) run(f: fn()) {
+    if o.done.load() != 0 { return }
+    o.running.lock(fn(ran) {
+        if !ran {
+            f()
+            ran = true
+            o.done.store(1)
+        }
+    })
+}
