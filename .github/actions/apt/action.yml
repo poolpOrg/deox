@@ -1,0 +1,37 @@
+name: Debian packages, kept between runs
+description: >-
+  Installs packages with scripts/ci-apt.sh, from .deb files kept in a
+  cache of the job: a run that has them fetches nothing, and a mirror
+  that stalls cannot take the job to its timeout.
+
+inputs:
+  name:
+    description: The job's name in the cache key; each job keeps the packages it installs.
+    required: true
+  packages:
+    description: The packages, separated by spaces.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-archives
+        # Never the key of a saved cache: the newest one of the job is
+        # restored by its prefix, and its own key is compared below.
+        key: apt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-
+        restore-keys: apt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-
+    - id: install
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # shellcheck disable=SC2086 # one word per package
+        APT_ARCHIVES="$HOME/apt-archives" scripts/ci-apt.sh $PACKAGES
+    - if: ${{ steps.install.outputs.debs != '' && steps.restore.outputs.cache-matched-key != format('apt-{0}-{1}-{2}-{3}', runner.os, runner.arch, inputs.name, steps.install.outputs.debs) }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-archives
+        key: apt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-${{ steps.install.outputs.debs }}

@@ -1,9 +1,35 @@
 name: ci
 
+# What each job runs is in scripts/test.sh (`scripts/test.sh ci-job
+# NAME`, on a runner and on a desk alike); a job here installs what its
+# tests use and calls it. The repository is private: a Linux minute is
+# billed as one, a Windows minute as two and a macOS minute as ten, each
+# job rounded up, so a job that can share a runner with another does.
 on:
   push:
     branches: [main]
+    # A push that changes nothing a test of these jobs reads runs
+    # prose.yml instead: the same list, kept in scripts/ci-changes.sh
+    # (`scripts/test.sh ci-job lint` holds the three to one another).
+    paths-ignore:
+      - 'docs/**/*.md'
+      - 'editors/**'
+      - 'CONTRIBUTING.md'
+      - 'SYNTAX.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.github/workflows/platforms.yml'
+      - '.github/workflows/release.yml'
   pull_request:
+    paths-ignore:
+      - 'docs/**/*.md'
+      - 'editors/**'
+      - 'CONTRIBUTING.md'
+      - 'SYNTAX.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.github/workflows/platforms.yml'
+      - '.github/workflows/release.yml'
 
 # A newer push to the same branch or pull request makes the older run pointless.
 concurrency:
@@ -14,217 +40,167 @@ permissions:
   contents: read
 
 env:
-  # The suite compares the library against these tools and skips, saying
-  # why, where one is missing. Here every job installs what its tests
-  # use and runs them through scripts/ci-test.sh, which fails the job on
-  # a skip that ALLOW_SKIPS does not name.
+  # The suite compares the library against tools and skips, saying why,
+  # where one is missing. Here every job installs what its tests use,
+  # and scripts/test.sh fails the job on a skip it does not allow.
   GOFLAGS: -buildvcs=false
 
 jobs:
   lint:
     name: gofmt, vet, shellcheck
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          # There is no go.sum to key setup-go's own cache on: the module has no dependencies.
-          cache: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ runner.arch }}-lint-${{ hashFiles('go.mod', '**/*.go') }}
-          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-lint-
-      - name: gofmt
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "gofmt -w these files:"
-            echo "$unformatted"
-            exit 1
-          fi
-      - name: go vet
-        run: go vet ./...
-      - name: shellcheck
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq shellcheck
-          shellcheck install.sh scripts/*.sh
+          name: lint
+      - name: shellcheck, if the runner has none
+        run: command -v shellcheck || scripts/ci-apt.sh shellcheck
+      - run: scripts/test.sh ci-job lint
 
   fast:
     name: test (all but the driver and the backends)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          name: fast
+      # A C compiler for everything; git for the module fetcher's tests
+      # and the tutorial's; OpenSSL's and SQLite's headers so that the
+      # packages that bind them are tested and not skipped.
+      - uses: ./.github/actions/apt
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ runner.arch }}-fast-${{ hashFiles('go.mod', '**/*.go') }}
-          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-fast-
-      - name: Install what the tests use
-        # A C compiler for everything; git for the module fetcher's tests
-        # and the tutorial's; OpenSSL's headers so that std/tls and
-        # std/https are tested and not skipped.
+          name: fast
+          packages: gcc git libssl-dev libsqlite3-dev python3
+      - name: Install tree-sitter, and look at what is there
+        # The grammar under editors/ is generated and parsed over every
+        # .aj file in the tree by go test ./editors.
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc git libssl-dev libsqlite3-dev python3
-          # The grammar under editors/ is generated and parsed over every
-          # .aj file in the tree by go test ./editors.
           sudo npm install -g --silent tree-sitter-cli@0.27.2
           tree-sitter --version
           cc --version
           git --version
-          printf 'int main(void) { return 0; }\n' > /tmp/probe.c
-          cc -o /tmp/probe /tmp/probe.c -lssl -lcrypto
-      - name: go test
-        env:
-          CI_TEST_LOG: test-fast.log
-          # TestTreeIsFormatted waits for the one-commit reformat of the
-          # tree: drop it from here, and set ALJUNA_FMT_TREE=1, once that
-          # has landed. The unicode tables are checked against Go's own
-          # only when both are the same Unicode version.
-          ALLOW_SKIPS: '^TestTreeIsFormatted: |: the tables are Unicode '
-        run: go list ./... | grep -v -e '/cmd/aljuna$' -e '/internal/cgen$' | xargs scripts/ci-test.sh
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
+          cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -lssl -lcrypto -lsqlite3
+      - run: scripts/test.sh ci-job fast
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-fast-log
-          path: test-fast.log
+          path: test-*.log
           retention-days: 7
 
   driver:
     name: test ./cmd/aljuna
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # The tests take five minutes here. The job once took 38: not the
+    # tests but `apt-get`, silent on a stalled mirror for half an hour,
+    # which is why the packages are kept (.github/actions/apt).
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          name: driver
+      # gcc and clang (both backends, cross objects); gdb and lldb for
+      # the debugger tests; valgrind; musl-tools for the linux-musl
+      # target; the arm64 cross C library, lld and qemu-user-static to
+      # build for linux/arm64 and run it; file(1) to look at what was
+      # built. What is built for Windows is the windows-cross job's.
+      - uses: ./.github/actions/apt
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ runner.arch }}-driver-${{ hashFiles('go.mod', '**/*.go') }}
-          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-driver-
-      - name: Install what the tests use
-        # gcc and clang (both backends, the warning-free check, cross
-        # objects); gdb and lldb for the debugger tests; valgrind; musl-tools for
-        # the linux-musl target; the arm64 cross C library, lld and
-        # qemu-user-static to build for linux/arm64 and run it; the
-        # mingw-w64 cross compiler to build and link every example and
-        # every std package's tests for windows/amd64; file(1) to look at
-        # what was built.
+          name: driver
+          packages: >-
+            gcc clang lld gdb lldb valgrind musl-tools
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
+            qemu-user-static file libssl-dev
+      - name: What is installed
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc clang lld gdb lldb valgrind musl-tools \
-            gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross \
-            gcc-mingw-w64-x86-64 qemu-user-static file libssl-dev
-          for tool in cc gcc clang gdb lldb valgrind musl-gcc qemu-aarch64-static aarch64-linux-gnu-gcc x86_64-w64-mingw32-gcc file; do
+          for tool in cc gcc clang gdb lldb valgrind musl-gcc qemu-aarch64-static aarch64-linux-gnu-gcc file; do
             command -v "$tool"
           done
           clang --version
-          x86_64-w64-mingw32-gcc --version
-      - name: go test ./cmd/aljuna
-        env:
-          CI_TEST_LOG: test-driver.log
-          # gdb and lldb are installed and their tests must run.
-          # TestGDBCore needs the kernel to write a core file into the
-          # working directory, which a runner whose core_pattern pipes
-          # to a collector does not.
-          # TestCrossObjects compiles with a bare `clang --target=TRIPLE`,
-          # which finds a target's C library headers only for glibc on
-          # arm64 here (libc6-dev-arm64-cross): macOS and the BSDs have
-          # none, and musl's are found by musl-gcc, not by clang. The
-          # linux/arm64 and windows/amd64 subtests must run; windows/arm64
-          # is refused by the driver, which has no context switch for it.
-          # There is no Windows build of OpenSSL or SQLite here, so the
-          # examples and the std packages that bind them are compiled for
-          # Windows and not linked. This list was worked out from the
-          # tests' conditions, not from a run: correct it from the first
-          # run's "skipped tests" summary.
-          ALLOW_SKIPS: '^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers|^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_]+: compiled; not linked: '
-        run: scripts/ci-test.sh ./cmd/aljuna -timeout 40m
+      - run: scripts/test.sh ci-job driver
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-driver-log
-          path: test-driver.log
+          path: test-*.log
           retention-days: 7
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          # The suite builds and runs every example under both backends;
-          # in two jobs each half fits a runner comfortably.
+          # The C half is the programs of the suite and the interop
+          # tests. gcc and clang; OpenSSL's headers and its command,
+          # gzip, b3sum and the zone database as references; the other
+          # compressors, curl, nghttp2, SQLite and PostgreSQL for the
+          # interop tests; valgrind; python3.
           - half: c
-            args: -skip TestLLVMBackend
+            packages: >-
+              gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
+              zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
+              libsqlite3-dev postgresql valgrind
+          # The LLVM half is the same programs under the LLVM backend,
+          # compared with the C backend's, then the standard library's
+          # tests and every example and tutorial program built by it.
+          # It needs clang 15 or later (ubuntu-24.04 has 18) and the
+          # libraries the programs link, and none of the tools.
           - half: llvm
-            args: -run TestLLVMBackend
+            packages: gcc clang git libssl-dev libsqlite3-dev python3 tzdata
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          name: backends
+      - uses: ./.github/actions/apt
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ runner.arch }}-backends-${{ hashFiles('go.mod', '**/*.go') }}
-          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-backends-
-      - name: Install what the tests use
-        # gcc and clang (the LLVM backend needs clang 15 or later;
-        # ubuntu-24.04 has 18); OpenSSL's headers and its command, gzip,
-        # b3sum and the zone database as references; python3 with the
-        # modules the interop tests import. The tests run `python3 -I`,
-        # which ignores user site-packages, so the modules go into a
-        # virtual environment whose python3 comes first on the PATH. The
-        # mingw-w64 cross compiler reads the runtime's Windows half, which
-        # must compile without a warning.
+          name: backends-${{ matrix.half }}
+          packages: ${{ matrix.packages }}
+      - name: Restore the Python modules
+        if: matrix.half == 'c'
+        id: venv
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/venv
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
+      - name: The Python modules the interop tests import
+        if: matrix.half == 'c'
+        # The tests run `python3 -I`, which ignores user site-packages,
+        # so the modules go into a virtual environment whose python3
+        # comes first on the PATH. A restored one that no longer works
+        # (the runner's python changed under it) is made again.
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv \
-            zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server \
-            libsqlite3-dev postgresql valgrind gcc-mingw-w64-x86-64
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet cryptography cryptography-vectors pynacl blake3 argon2-cffi bcrypt passlib websockets h2 hpack httpx
-          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
-          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
-          for tool in cc gcc clang openssl gzip b3sum python3; do
+          for tool in openssl gzip b3sum zstd curl nghttp valgrind; do
             command -v "$tool"
           done
-          python3 -I -c 'import cryptography, cryptography_vectors, nacl, blake3, zlib'
-          test -d /usr/share/zoneinfo
-          clang --version
+          venv="$RUNNER_TEMP/venv"
+          modules='import cryptography, cryptography_vectors, nacl, blake3, argon2, bcrypt, passlib, websockets, h2, hpack, httpx, zlib'
+          if ! "$venv/bin/python3" -I -c "$modules" 2> /dev/null; then
+            rm -rf "$venv"
+            python3 -m venv "$venv"
+            "$venv/bin/pip" install --quiet -r scripts/ci-requirements.txt
+          fi
+          echo "$venv/bin" >> "$GITHUB_PATH"
+          "$venv/bin/python3" -I -c "$modules"
       - name: Fetch the Wycheproof vectors
+        if: matrix.half == 'c'
         # Pinned to a commit: the vectors are data this job trusts.
         run: |
           git init -q "$RUNNER_TEMP/wycheproof"
@@ -232,36 +208,32 @@ jobs:
           git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
           test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
           echo "ALJUNA_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
-      - name: go test ./internal/cgen
-        env:
-          CI_TEST_LOG: test-backends-${{ matrix.half }}.log
-        run: scripts/ci-test.sh ./internal/cgen -timeout 70m ${{ matrix.args }}
+      - name: What is installed
+        run: |
+          for tool in cc gcc clang python3; do
+            command -v "$tool"
+          done
+          test -d /usr/share/zoneinfo
+          clang --version
+      - run: scripts/test.sh ci-job cgen-${{ matrix.half }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-backends-${{ matrix.half }}-log
-          path: test-backends-${{ matrix.half }}.log
+          path: test-*.log
           retention-days: 7
 
   macos:
     name: macOS (build, check, std tests, selftests)
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/Library/Caches/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('go.mod', '**/*.go') }}
-          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-macos-
+          name: macos
       - name: What is installed
         # OpenSSL is Homebrew's, which keeps it off the default path; the
         # driver and the test runner ask `brew --prefix openssl@3` for it
@@ -302,7 +274,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           CI_TEST_LOG: test-macos.log
-        run: scripts/ci-test.sh ./internal/testrun -timeout 40m
+        run: scripts/ci-test.sh ./internal/testrun -timeout 20m
       - name: The examples' selftests
         if: ${{ !cancelled() }}
         run: scripts/selftests.sh ./aljuna 2>&1 | tee selftests-macos.log
@@ -318,55 +290,50 @@ jobs:
   windows-cross:
     name: Windows, cross-built on Linux
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     # How a program is shipped to Windows from Linux: `aljuna build
     # -target windows/amd64` with the mingw-w64 cross compiler. The
-    # executables are handed to the Windows job, which runs them.
+    # driver's tests that build for Windows run here (every example and
+    # every std package's tests, compiled and linked), and the runtime's
+    # Windows half is held free of warnings; then the examples are built
+    # once more, in the cache the tests left warm, and handed to the
+    # Windows job, which runs them.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          cache: false
-      - name: Install the cross compiler
+          name: windows-cross
+      - uses: ./.github/actions/apt
+        with:
+          name: windows-cross
+          packages: gcc clang gcc-mingw-w64-x86-64 file
+      - name: What is installed
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc gcc-mingw-w64-x86-64 file
           x86_64-w64-mingw32-gcc --version
-      - name: Build the examples for windows/amd64
-        run: |
-          go build -o aljuna ./cmd/aljuna
-          mkdir cross
-          ./aljuna build -target windows/amd64 -o cross/hello.exe examples/hello/hello.aj
-          status=0
-          for src in examples/*.aj; do
-            name=$(basename "$src" .aj)
-            grep -q '"selftest"' "$src" || continue
-            # What links a C library needs a Windows build of it, which
-            # this machine has none of.
-            if grep -Eq '^link "' "$src"; then echo "skipping $name: it links a C library"; continue; fi
-            # mk runs its recipes with sh, and what runs these has only
-            # Windows' own directories on its PATH.
-            if [ "$name" = mk ]; then echo "skipping mk: its recipes need sh"; continue; fi
-            ./aljuna build -target windows/amd64 -o "cross/$name.exe" "$src" || { echo "building $name for windows/amd64 failed"; status=1; }
-          done
-          file cross/*.exe
-          exit $status
+          clang --version
+          echo "ALJUNA_CACHE=$RUNNER_TEMP/aljuna-cache" >> "$GITHUB_ENV"
+      - run: scripts/test.sh ci-job windows-cross
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-cross-examples
           path: cross/*.exe
           retention-days: 3
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-windows-cross-log
+          path: test-*.log
+          retention-days: 7
 
   windows:
     name: Windows (build, check, std tests, selftests)
     runs-on: windows-latest
     needs: windows-cross
     if: ${{ !cancelled() }}
-    timeout-minutes: 90
+    timeout-minutes: 45
     # The Windows port was written on Linux, where its programs compile
     # and link and cannot be run; this job is where they run. Every step
     # runs whatever the one before it did, so that one run shows
@@ -378,20 +345,26 @@ jobs:
       # Everything a failing test knows is wanted in the log.
       ALJUNA_BACKTRACE: '1'
     steps:
+      - name: Keep the virus scanner off what is built
+        # Every test of the library is a new executable, started once:
+        # with each one scanned as it starts, the library's tests took
+        # three minutes here against forty-three seconds on macOS. This
+        # is not what the job is about: it reports and carries on.
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AntivirusEnabled, IsTamperProtected
+          $dirs = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:LOCALAPPDATA\go-build", "$env:LOCALAPPDATA\aljuna", 'C:\msys64', 'D:\a')
+          Add-MpPreference -ExclusionPath $dirs
+          Add-MpPreference -ExclusionProcess 'go.exe', 'gcc.exe', 'cc1.exe', 'as.exe', 'ld.exe', 'collect2.exe', 'clang.exe', 'aljuna.exe', 'testrun.test.exe'
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          Get-MpPreference | Format-List ExclusionPath, ExclusionProcess, DisableRealtimeMonitoring
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~\AppData\Local\go-build
-            ~\go\pkg\mod
-          key: go-${{ runner.os }}-${{ runner.arch }}-windows-${{ hashFiles('go.mod', '**/*.go') }}
-          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-windows-
+          name: windows
       - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
         with:
           # mingw-w64 with the Universal C runtime, the usual choice;
@@ -476,7 +449,7 @@ jobs:
         run: |
           set -o pipefail
           echo "TMPDIR=$TMPDIR ALJUNA_ZONEINFO=${ALJUNA_ZONEINFO:-}"
-          go test -v ./internal/testrun -timeout 60m 2>&1 | tee test-windows.log
+          go test -v ./internal/testrun -timeout 30m 2>&1 | tee test-windows.log
       - name: The examples' selftests
         if: ${{ !cancelled() }}
         run: |
@@ -544,30 +517,26 @@ jobs:
     # result under qemu.
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 30
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/go
         with:
-          go-version-file: go.mod
-          cache: false
-      - name: Install what the tests use
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc git libssl-dev
-          uname -m
-          cc --version
+          name: fast
+      - uses: ./.github/actions/apt
+        with:
+          name: fast
+          packages: gcc git libssl-dev libsqlite3-dev
       - name: go test
         env:
-          CI_TEST_LOG: test-linux-arm64.log
-          ALLOW_SKIPS: '^TestTreeIsFormatted: |: the tables are Unicode |^TestTreeSitter[A-Za-z]+: tree-sitter is not installed'
-        run: go list ./... | grep -v -e '/cmd/aljuna$' -e '/internal/cgen$' | xargs scripts/ci-test.sh
+          ALLOW_SKIPS_EXTRA: '^TestTreeSitter[A-Za-z]+: tree-sitter is not installed'
+        run: scripts/test.sh ci-job fast
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-linux-arm64-log
-          path: test-linux-arm64.log
+          path: test-*.log
           retention-days: 7

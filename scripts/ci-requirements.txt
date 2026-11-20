@@ -1,0 +1,14 @@
+# The Python modules the interop tests of internal/cgen compare the
+# library with. CI installs them into a virtual environment that it
+# keeps until this file changes.
+cryptography
+cryptography-vectors
+pynacl
+blake3
+argon2-cffi
+bcrypt
+passlib
+websockets
+h2
+hpack
+httpx

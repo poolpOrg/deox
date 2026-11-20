@@ -1,0 +1,309 @@
+#!/usr/bin/env bash
+# One way into the tests: what to run while working, and what CI runs.
+#
+#   scripts/test.sh quick           gofmt, vet and `go test -short ./...`:
+#                                   every package, the quick part of each
+#   scripts/test.sh full            every Linux job of CI, one after another
+#   scripts/test.sh ci-job NAME     one job, as .github/workflows/ci.yml runs it
+#   scripts/test.sh list            the jobs
+#
+# A CI job is a few steps of the workflow that install tools, and then
+# `scripts/test.sh ci-job NAME`: which packages, which tests, which
+# timeout and which skips are allowed are written here and nowhere
+# else, so that what runs on a runner is what this runs on a desk.
+#
+# Skips. The suite skips, saying why, where a tool is missing. In CI
+# ($CI is set) a job fails on a skip it does not list below, so that a
+# tool that failed to install cannot turn a job green. On a desk every
+# skip is listed and allowed; TEST_STRICT=1 holds a desk to CI's list.
+#
+#   TEST_STRICT=0|1       fail on skips the job does not allow (default:
+#                         1 in CI, 0 elsewhere)
+#   ALLOW_SKIPS_EXTRA=RE  more skips to allow, for a runner that lacks a
+#                         tool by design
+#   ALJUNA_CACHE=DIR      the driver's cache; the tests build in it when
+#                         it is set, so a second run starts warm
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+export GOFLAGS="${GOFLAGS:--buildvcs=false}"
+
+strict=${TEST_STRICT:-}
+if [ -z "$strict" ]; then
+	if [ -n "${CI:-}" ]; then strict=1; else strict=0; fi
+fi
+
+jobs="lint fast driver windows-cross cgen-c cgen-llvm"
+other_jobs="prose native sanitizer"
+
+# The tests that need the mingw-w64 cross compiler run in the
+# windows-cross job and nowhere else: one pattern, given to -run there
+# and to -skip in the job the package belongs to, so that every test
+# runs in exactly one of the two.
+driver_cross='^TestWindows|^TestCrossObjects$/^windows_'
+cgen_cross='^TestWindowsRuntimeWarnings$'
+
+# The tree-wide format check waits for the one-commit reformat of the
+# tree: drop it from here, and set ALJUNA_FMT_TREE=1, once that has
+# landed. The unicode tables are checked against Go's own only when
+# both are the same Unicode version.
+skips_fast='^TestTreeIsFormatted: |: the tables are Unicode '
+# gdb and lldb are installed and their tests must run. TestGDBCore
+# needs the kernel to write a core file into the working directory,
+# which a runner whose core_pattern pipes to a collector does not.
+# TestCrossObjects compiles with a bare `clang --target=TRIPLE`, which
+# finds a target's C library headers only for glibc on arm64 there
+# (libc6-dev-arm64-cross): macOS and the BSDs have none, and musl's are
+# found by musl-gcc, not by clang.
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers'
+# windows/arm64 is refused by the driver, which has no context switch
+# for it. There is no Windows build of OpenSSL or SQLite on the runner,
+# so the examples and the std packages that bind them are compiled for
+# Windows and not linked.
+skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library headers|^TestWindowsExamples/[A-Za-z0-9_]+: links .* no Windows build of|^TestWindowsStdTests/[A-Za-z0-9_]+: compiled; not linked: '
+skips_cgen=''
+
+usage() {
+	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+	exit 2
+}
+
+# run_tests NAME ALLOWED PACKAGES-AND-FLAGS...: go test through
+# ci-test.sh, with the log kept under the job's name in CI.
+run_tests() {
+	local name=$1 allowed=$2
+	shift 2
+	if [ "$strict" -eq 0 ]; then
+		allowed='.'
+	elif [ -n "${ALLOW_SKIPS_EXTRA:-}" ]; then
+		allowed="${allowed:+$allowed|}$ALLOW_SKIPS_EXTRA"
+	fi
+	local log=
+	if [ -n "${CI:-}" ]; then
+		log="test-$name.log"
+	fi
+	echo "+ go test -v $*" >&2
+	ALLOW_SKIPS=$allowed CI_TEST_LOG=$log scripts/ci-test.sh "$@"
+}
+
+build_driver() {
+	local exe=aljuna
+	case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=aljuna.exe ;; esac
+	go build -o "$exe" ./cmd/aljuna
+	echo "./$exe"
+}
+
+job_lint() {
+	local unformatted
+	unformatted=$(gofmt -l .)
+	if [ -n "$unformatted" ]; then
+		echo "gofmt -w these files:"
+		echo "$unformatted"
+		return 1
+	fi
+	go vet ./...
+	if command -v shellcheck > /dev/null 2>&1; then
+		shellcheck install.sh scripts/*.sh
+	elif [ "$strict" -eq 1 ]; then
+		echo "shellcheck is not installed" >&2
+		return 1
+	else
+		echo "shellcheck is not installed: the scripts are not checked" >&2
+	fi
+	if command -v actionlint > /dev/null 2>&1; then
+		actionlint
+	fi
+	check_paths
+}
+
+# The pushes ci.yml ignores are the pushes prose.yml runs for, and the
+# list is the one scripts/ci-changes.sh decides by: a path in one and
+# not in another is a push that nothing tests.
+check_paths() {
+	local want got f
+	want=$(scripts/ci-changes.sh --paths | LC_ALL=C sort)
+	for f in .github/workflows/ci.yml .github/workflows/prose.yml; do
+		# The items of every `paths:` and `paths-ignore:` list of the
+		# file: on push and on pull_request, so each twice.
+		got=$(awk -v quote="'" '
+			/^    paths(-ignore)?:/ { inlist = 1; next }
+			inlist && /^      - / { line = $0; sub(/^      - /, "", line); gsub(quote, "", line); print line; next }
+			inlist && !/^ *#/ { inlist = 0 }
+		' "$f" | LC_ALL=C sort)
+		if [ "$got" != "$(printf '%s\n%s\n' "$want" "$want" | LC_ALL=C sort)" ]; then
+			echo "$f: its paths are not, on push and on pull_request, those of scripts/ci-changes.sh --paths:" >&2
+			diff <(printf '%s\n' "$want") <(printf '%s\n' "$got" | uniq) >&2 || true
+			return 1
+		fi
+	done
+}
+
+# What a push of prose or editor support alone is checked by
+# (prose.yml): the guards over the tree, the pages of docs/ against the
+# programs they show, the grammar, the formatter over every file.
+job_prose() {
+	job_lint
+	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format
+}
+
+# Everything but the driver and the backends.
+job_fast() {
+	local pkgs
+	pkgs=$(go list ./... | grep -v -e '/cmd/aljuna$' -e '/internal/cgen$')
+	# shellcheck disable=SC2086 # one word per package
+	run_tests fast "$skips_fast" $pkgs
+}
+
+job_driver() {
+	run_tests driver "$skips_driver" ./cmd/aljuna -timeout 20m -skip "$driver_cross"
+}
+
+# What is built for Windows on Linux: the tests that cross-compile and
+# link every example and every std package's tests, and then the
+# examples themselves, into cross/, for the Windows job to run.
+job_windows_cross() {
+	run_tests windows-cross "$skips_cross" ./cmd/aljuna -timeout 20m -run "$driver_cross"
+	run_tests windows-cross-cgen '' ./internal/cgen -timeout 10m -run "$cgen_cross"
+	local driver status=0 name
+	driver=$(build_driver)
+	rm -rf cross
+	mkdir cross
+	"$driver" build -target windows/amd64 -o cross/hello.exe examples/hello/hello.aj
+	for src in examples/*.aj; do
+		name=$(basename "$src" .aj)
+		grep -q '"selftest"' "$src" || continue
+		# What links a C library needs a Windows build of it, which
+		# the runner has none of.
+		if grep -Eq '^link "' "$src"; then
+			echo "skipping $name: it links a C library"
+			continue
+		fi
+		# mk runs its recipes with sh, and what runs these has only
+		# Windows' own directories on its PATH.
+		if [ "$name" = mk ]; then
+			echo "skipping mk: its recipes need sh"
+			continue
+		fi
+		"$driver" build -target windows/amd64 -o "cross/$name.exe" "$src" || {
+			echo "building $name for windows/amd64 failed"
+			status=1
+		}
+	done
+	if command -v file > /dev/null 2>&1; then
+		file cross/*.exe
+	fi
+	return $status
+}
+
+job_cgen_c() {
+	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
+}
+
+# The LLVM backend: the programs of the suite against the C backend's
+# builds of them, then the standard library's own tests built by it.
+job_cgen_llvm() {
+	run_tests cgen-llvm "$skips_cgen" ./internal/cgen -timeout 30m -run TestLLVMBackend
+	local driver
+	driver=$(build_driver)
+	# -backend before -p: the flags of `aljuna test` are read in order
+	# and -backend after -p is not seen (to be fixed in the driver).
+	echo "+ $driver test -backend=llvm -p 2 std/..." >&2
+	"$driver" test -backend=llvm -p 2 std/...
+}
+
+# The standard library's tests under the address and undefined
+# behaviour sanitizers.
+job_sanitizer() {
+	local driver
+	driver=$(build_driver)
+	echo "+ ALJUNA_CFLAGS='-fsanitize=address,undefined' $driver test -p 2 std/..." >&2
+	ALJUNA_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+		ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1}" \
+		UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1}" \
+		"$driver" test -p 2 std/...
+}
+
+# What a system the suite is not run on in full is shown to do (macOS
+# and Windows in CI): the driver builds, checks the library and the
+# examples, builds and runs hello, runs the library's tests and the
+# examples' selftests. Every step runs whatever the one before did.
+job_native() {
+	local driver status=0 unit
+	driver=$(build_driver)
+	for unit in std/*/ examples/*.aj examples/hello; do
+		"$driver" check "$unit" > /dev/null || {
+			echo "aljuna check $unit failed"
+			"$driver" check "$unit" 2>&1 | head -5
+			status=1
+		}
+	done
+	if ! "$driver" build -o hello-native examples/hello/hello.aj || [ "$(./hello-native)" != "hello, world" ]; then
+		echo "hello does not build, or does not say hello"
+		status=1
+	fi
+	run_tests native "${NATIVE_SKIPS:-}" ./internal/testrun -timeout 30m || status=1
+	scripts/selftests.sh "$driver" 2>&1 | tee selftests.log || status=1
+	return $status
+}
+
+run_job() {
+	case "$1" in
+	lint) job_lint ;;
+	prose) job_prose ;;
+	fast) job_fast ;;
+	driver) job_driver ;;
+	windows-cross) job_windows_cross ;;
+	cgen-c) job_cgen_c ;;
+	cgen-llvm) job_cgen_llvm ;;
+	sanitizer) job_sanitizer ;;
+	native) job_native ;;
+	*)
+		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
+		exit 2
+		;;
+	esac
+}
+
+case "${1:-}" in
+quick)
+	job_lint
+	echo "+ go test -short ./..." >&2
+	go test -short ./...
+	;;
+full)
+	failed=
+	for j in $jobs; do
+		echo "=== $j" >&2
+		start=$(date +%s)
+		# In a subshell of its own, and not as a condition: a job
+		# stops at its first failing step only where `set -e` is in
+		# force, which it is not inside an if or beside a ||.
+		set +e
+		(
+			set -e
+			run_job "$j"
+		)
+		status=$?
+		set -e
+		if [ "$status" -eq 0 ]; then
+			echo "--- ok: $j ($(($(date +%s) - start)) s)" >&2
+		else
+			echo "--- FAIL: $j ($(($(date +%s) - start)) s)" >&2
+			failed="$failed $j"
+		fi
+	done
+	if [ -n "$failed" ]; then
+		echo "failed:$failed" >&2
+		exit 1
+	fi
+	;;
+ci-job)
+	[ "$#" -eq 2 ] || usage
+	run_job "$2"
+	;;
+list)
+	for j in $jobs $other_jobs; do echo "$j"; done
+	;;
+*) usage ;;
+esac

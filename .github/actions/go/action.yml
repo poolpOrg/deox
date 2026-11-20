@@ -1,0 +1,26 @@
+name: Go, with its build cache
+description: >-
+  Installs the Go that go.mod names and restores the build cache of the
+  job, which is saved again when a Go file changed.
+
+inputs:
+  name:
+    description: The job's name in the cache key; each job keeps the objects of the packages it builds and tests.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        # There is no go.sum to key setup-go's own cache on: the module has no dependencies.
+        cache: false
+    - id: where
+      shell: bash
+      run: echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.where.outputs.gocache }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-${{ hashFiles('go.mod', '**/*.go') }}
+        restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-

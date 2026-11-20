@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Install Debian packages on a CI runner without waiting on a mirror.
+#
+# `apt-get update && apt-get install` usually takes forty seconds on a
+# GitHub runner and has taken eleven and thirty-two minutes, silent,
+# when a mirror stalled: that, and not the tests, is what took the
+# driver job to its timeout. So:
+#
+#   - the .deb files are kept in $APT_ARCHIVES, which the job caches.
+#     With them there, and with the package lists the runner's image
+#     came with, nothing is fetched at all;
+#   - failing that, the packages the image's lists name are downloaded,
+#     without fetching new lists;
+#   - failing that (a package was superseded and is gone from the
+#     mirror), the lists are fetched and the packages installed as
+#     before. This is remembered for the image, in $APT_ARCHIVES, so
+#     the next run does not try the first two again;
+#   - every fetch has a timeout and a few retries, `apt-get update` a
+#     limit after which it is tried again, and nothing is quiet: when
+#     it is slow the log says on what.
+#
+#   scripts/ci-apt.sh PACKAGE...
+#   APT_ARCHIVES=DIR   where the .deb files are kept (default: apt's own
+#                      directory, which no job caches)
+#
+# With $GITHUB_OUTPUT set it writes `debs=HASH` there, a hash of the
+# names of the files kept: the job saves its cache under a key made of
+# it, so a new cache is stored only when a package changed.
+set -euo pipefail
+
+if [ "$#" -eq 0 ]; then
+	echo "usage: [APT_ARCHIVES=DIR] scripts/ci-apt.sh PACKAGE..." >&2
+	exit 2
+fi
+
+sudo=
+if [ "$(id -u)" -ne 0 ]; then
+	sudo=sudo
+fi
+
+opts=(
+	-o Acquire::Retries=4
+	-o Acquire::http::Timeout=20
+	-o Acquire::https::Timeout=20
+	-o DPkg::Lock::Timeout=120
+	-o Dpkg::Use-Pty=0
+)
+archives=${APT_ARCHIVES:-}
+marker=
+if [ -n "$archives" ]; then
+	mkdir -p "$archives/partial"
+	opts+=(-o "Dir::Cache::Archives=$archives")
+	# $ImageVersion is the runner image's; the lists are as old as it.
+	marker="$archives/lists-fetched-for-image-${ImageVersion:-unknown}"
+fi
+export DEBIAN_FRONTEND=noninteractive
+
+install() {
+	$sudo apt-get "${opts[@]}" install -y -q "$@"
+}
+
+have_debs() {
+	[ -n "$archives" ] && ls "$archives"/*.deb > /dev/null 2>&1
+}
+
+start=$(date +%s)
+how=
+if [ -z "$marker" ] || [ ! -e "$marker" ]; then
+	# Each of these fails having installed nothing: apt has every
+	# package in hand before it unpacks the first.
+	if have_debs && install --no-download "$@"; then
+		how="from the packages kept, fetching nothing"
+	elif [ -n "$archives" ] && install "$@"; then
+		how="downloading what the image's lists name"
+	fi
+fi
+if [ -z "$how" ]; then
+	how="after apt-get update"
+	updated=0
+	for attempt in 1 2 3; do
+		if $sudo timeout 240 apt-get "${opts[@]}" update -q; then
+			updated=1
+			break
+		fi
+		echo "apt-get update: attempt $attempt failed or took over four minutes" >&2
+	done
+	if [ "$updated" -eq 0 ]; then
+		echo "apt-get update failed three times; installing with the lists there are" >&2
+	fi
+	install "$@" || {
+		echo "apt-get install failed; once more" >&2
+		install "$@"
+	}
+	if [ -n "$marker" ]; then
+		$sudo touch "$marker"
+	fi
+fi
+echo "installed $how in $(($(date +%s) - start)) s: $*"
+
+if [ -n "$archives" ]; then
+	# Give the files back to whoever runs the job, for the cache step to
+	# read them, and keep one version of each package and one marker.
+	$sudo chown -R "$(id -u):$(id -g)" "$archives"
+	rm -rf "$archives/partial" "$archives/lock"
+	(
+		cd "$archives"
+		# NAME_VERSION_ARCH.deb, newest last for each name.
+		find . -maxdepth 1 -name '*.deb' -printf '%f\n' | LC_ALL=C sort -V | awk -F_ '
+			{ if (last[$1] != "") print last[$1]; last[$1] = $0 }' | xargs -r rm -f
+		find . -maxdepth 1 -name 'lists-fetched-for-image-*' ! -name "$(basename "$marker")" -delete
+	)
+	if [ -n "${GITHUB_OUTPUT:-}" ]; then
+		hash=$(find "$archives" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | sha256sum | cut -c1-16)
+		echo "debs=$hash" >> "$GITHUB_OUTPUT"
+	fi
+	echo "$(find "$archives" -maxdepth 1 -name '*.deb' | wc -l) packages kept in $archives ($(du -sh "$archives" | cut -f1))"
+fi
