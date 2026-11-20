@@ -99,10 +99,10 @@ fn propagate(parent: own Context, child: own Context) {
 // expire finishes child as DeadlineExceeded when the deadline passes,
 // unless child is done first.
 fn expire(child: own Context, d: time.Duration) {
-    select {
-        case <-time.after(d): child.finish(2)
-        case <-child.done(): { }
-    }
+    // Nothing is left asleep until the deadline when the child is done
+    // before it: a request that ends in a millisecond does not hold a
+    // task for its thirty-second timeout.
+    if time.sleep_or(d, child.done_ch) { child.finish(2) }
 }
 
 /// A child that is done when parent is, or when cancel() is called on

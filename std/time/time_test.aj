@@ -118,3 +118,66 @@
     assert((1500 * millisecond).format() == "1.5s" && (20 * millisecond).format() == "20ms" && (7 * nanosecond).format() == "7ns", "short durations")
     assert((hours(25) + 30 * second).format() == "25h30s" && (0 - minute).format() == "-1m", "mixed and negative")
 }
+
+fn stop_after(d: Duration, stop: own chan ()) {
+    sleep(d)
+    close(stop)
+}
+
+@test fn a_sleep_ends_at_its_time_or_when_told() {
+    let never = chan ()()
+    let from = now()
+    assert(sleep_or(milliseconds(20), never), "the time passed")
+    assert(since(from).millis() >= 20, "and not before")
+    let stop = chan ()()
+    spawn stop_after(milliseconds(20), stop.copy())
+    let again = now()
+    assert(!sleep_or(seconds(30), stop), "the channel ended it")
+    let took = since(again).millis()
+    assert(took >= 20 && took < 5000, f"when it closed, not at the time ({took} ms)")
+    assert(!sleep_or(seconds(30), stop), "a channel already closed ends it at once")
+    let full = chan ()(1)
+    full <- ()
+    assert(!sleep_or(seconds(30), full), "so does a value, which is taken")
+    assert(sleep_or(milliseconds(1), full), "and is not there the next time")
+    assert(sleep_or(seconds(0), never), "no time at all has passed already")
+}
+
+fn sleeper(d: Duration, done: own chan int) {
+    let from = now()
+    sleep(d)
+    done <- since(from).millis()
+}
+
+@test fn many_sleepers_wake_in_order() {
+    // The timers are a heap: each of these wakes at its own time,
+    // whatever order they went to sleep in.
+    let done = chan int(64)
+    for i in 0..64 { spawn sleeper(milliseconds((i * 37) % 64 + 1), done.copy()) }
+    var last = 0
+    for _ in 0..64 {
+        let took = <-done or -1
+        assert(took >= last - 30, f"woke after {took} ms, later than one that slept {last} ms")
+        if took > last { last = took }
+    }
+    assert(last >= 64, f"the longest slept its time ({last} ms)")
+}
+
+@test fn a_timer_fires_unless_stopped() {
+    let t = timer(milliseconds(10))
+    let from = now()
+    discard <-t.c
+    assert(since(from).millis() >= 10, "after its time")
+    t.stop()
+    let called_off = timer(milliseconds(30))
+    called_off.stop()
+    sleep(milliseconds(60))
+    select {
+        case <-called_off.c: panic("a stopped timer fired")
+        default:             { }
+    }
+    // A ticker's task ends when it is stopped, not at its next tick:
+    // an hour-long one stopped here leaves nothing asleep for an hour.
+    let slow = tick(hours(1))
+    slow.stop()
+}

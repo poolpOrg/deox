@@ -677,6 +677,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return aj_unix_ns();"
 	case "time..sleep_ns":
 		body = "aj_sleep_ns(p_ns);"
+	case "time..sleep_or_ns":
+		body = "return aj_sleep_or(p_ns, p_stop);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ aj_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.next":
