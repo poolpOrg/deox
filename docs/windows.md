@@ -35,7 +35,9 @@ aljuna build examples\hello\hello.aj
 hello.exe
 ```
 
-An executable is named with `.exe` when `-o` does not name it. It
+An executable is named with `.exe` when `-o` does not name it, and
+when `-o` names it without an extension: `-o prog` writes `prog.exe`,
+which is what the linker would call it anyway. It
 needs no DLL but the system's: the threads library (winpthreads) and
 the compiler's support library are linked in. A program that uses
 `tls`, `https`, `wss`, `pkey`, `rsa`, `ecdsa`, `ecdh` or `x509` links
@@ -158,7 +160,10 @@ are `i32` and `u32` there, and 64 bits elsewhere.
 and clang leave in the executable, and in a `-g` build gives the
 file and line of each, from the DWARF line table the build put
 there; a stripped program's trace is empty. The process ends with
-exit status 3. gdb reads the debug information of a `-g` build.
+exit status 3. gdb reads the debug information of a `-g` build, and
+loads the script that shows values and frames as the source reads
+from the program itself, as on Linux, when the program is under its
+`auto-load safe-path` (docs/debugging.md).
 
 ## Not there yet
 
@@ -166,7 +171,8 @@ exit status 3. gdb reads the debug information of a `-g` build.
   `runtime.start_cpu_profile`) and the task dump: there is no
   `SIGPROF` to sample with. They answer "not supported" and the
   program carries on.
-- The LLVM backend (`-backend=llvm`).
+- The LLVM backend (`-backend=llvm`): its IR passes aggregates as
+  the System V convention does. The driver refuses with that reason.
 - `windows/arm64`: the context switch is written for x86-64 only, and
   there is no machine to run one on (the hosted arm64 Windows
   runners are for public repositories). `aljuna check -target
@@ -186,9 +192,14 @@ and the selftest of every example, and runs the examples a Linux
 machine cross-built. Tests of what Windows does not have
 (pseudo-terminals, the profiler, POSIX owners and modes, `sh`) are
 built for the other systems only, and a `windows_test.aj` beside
-them asserts what Windows does instead. The driver's own Go tests and
-the backends' program suite run on Windows weekly, without failing
-anything yet.
+them asserts what Windows does instead. That job fails the workflow
+when it fails. The driver's own Go tests and the programs of the
+backends' suite run on Windows weekly and on pushes to the `platforms`
+branch, without failing anything yet: of the programs, all but three
+passed when last run, and those three printed what Windows keeps of a
+file's mode, or a sentence of OpenSSL's that its newer version words
+differently; the halves of the driver's tests that build with the
+LLVM backend are skipped there.
 
 ## Working on the port
 
