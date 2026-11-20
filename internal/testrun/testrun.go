@@ -115,8 +115,14 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	// only for the objects named before it.
 	args := append([]string{"-std=gnu11", optLevel(opts)}, host.ThreadFlags()...)
 	args = append(args, host.CFlags()...)
-	args = append(args, "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "aj.c"))
+	args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
+	// The runtime, compiled once for every package that is tested
+	// with these flags (rtcache.go); its source when that cannot be.
+	runtime := runtimeObject(cc, args, tmp, h, rt)
+	if runtime == "" {
+		runtime = filepath.Join(tmp, "aj.c")
+	}
+	args = append(args, "-o", bin, filepath.Join(tmp, "prog.c"), runtime)
 	if ll != "" {
 		// The IR unit, compiled by clang into an object the C compiler
 		// links with the rest.
@@ -137,7 +143,10 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	libs := cgen.Links(info)
 	args = append(args, target.HostLibraryFlags(libs)...)
 	for _, l := range libs {
-		args = append(args, "-l"+l)
+		// Named already, for the runtime.
+		if l != "m" {
+			args = append(args, "-l"+l)
+		}
 	}
 	args = append(args, host.LDFlags()...)
 	if ccOut, err := exec.Command(cc, args...).CombinedOutput(); err != nil {

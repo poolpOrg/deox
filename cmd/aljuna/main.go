@@ -387,7 +387,11 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	args = append(args, objects...)
 	args = append(args, libFlags...)
 	for _, l := range libs {
-		args = append(args, "-l"+l)
+		// The runtime's own, below: macOS's linker warns of a library
+		// named twice.
+		if l != "m" {
+			args = append(args, "-l"+l)
+		}
 	}
 	// After the objects: a linker that reads its arguments once keeps
 	// from a library only what it has already seen a need for.

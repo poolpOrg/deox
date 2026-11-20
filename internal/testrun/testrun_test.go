@@ -180,6 +180,33 @@ func TestBench(t *testing.T) {
 	}
 }
 
+// ccWrapper is a C compiler that appends its arguments, on one line, to
+// the file $ALJUNA_TEST_CC_LOG names and then runs $ALJUNA_TEST_CC with
+// them.
+const ccWrapper = `package main
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+)
+
+func main() {
+	f, err := os.OpenFile(os.Getenv("ALJUNA_TEST_CC_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		os.Exit(3)
+	}
+	f.WriteString(strings.Join(os.Args[1:], " ") + "\n")
+	f.Close()
+	cmd := exec.Command(os.Getenv("ALJUNA_TEST_CC"), os.Args[1:]...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		os.Exit(1)
+	}
+}
+`
+
 // TestBenchOptLevel checks that the binary whose benchmarks are timed
 // is compiled as a release build is, and the binary of a plain test run
 // at the level that compiles fastest: a figure from -bench is that of
@@ -188,16 +215,22 @@ func TestBenchOptLevel(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
-	if target.Host().OS == "windows" {
-		t.Skip("the compiler is wrapped in a shell script, which Windows does not run as a program")
-	}
 	dir := t.TempDir()
 	log := filepath.Join(dir, "cc.log")
-	wrapper := filepath.Join(dir, "cc.sh")
-	script := "#!/bin/sh\necho \"$@\" >> " + log + "\nexec cc \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+	// The compiler is wrapped in a program that notes its arguments: a
+	// program and not a shell script, which Windows would not run.
+	src := filepath.Join(dir, "wrapper.go")
+	if err := os.WriteFile(src, []byte(ccWrapper), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	wrapper := filepath.Join(dir, "ccwrap"+target.Host().ExeSuffix())
+	build := exec.Command("go", "build", "-o", wrapper, src)
+	build.Env = append(os.Environ(), "GO111MODULE=off", "GOFLAGS=")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building the compiler's wrapper: %v\n%s", err, out)
+	}
+	t.Setenv("ALJUNA_TEST_CC", hostCC())
+	t.Setenv("ALJUNA_TEST_CC_LOG", log)
 	for _, tc := range []struct {
 		bench     bool
 		want, not string
