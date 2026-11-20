@@ -99,7 +99,8 @@ func TestSelectToolchain(t *testing.T) {
 		link    string
 	}
 	cases := []tc{
-		{name: "host", target: h.String(), kind: "native", cc: "cc", ir: "clang"},
+		// cc, or on Windows, which has none, gcc.
+		{name: "host", target: h.String(), kind: "native", cc: target.HostCC(func(string) bool { return false }), ir: "clang"},
 		{name: "host with CC", target: h.String(), env: map[string]string{"CC": "gcc-13", "ALJUNA_CLANG": "clang-18"}, path: []string{"zig"}, kind: "native", cc: "gcc-13", ir: "clang-18"},
 		{name: "clang, nothing else", target: "darwin/arm64", kind: "clang", cc: "clang --target=arm64-apple-macos", ir: "clang --target=arm64-apple-macos"},
 		{name: "clang with lld", target: "darwin/arm64", path: []string{"ld.lld", "ld64.lld"}, kind: "clang", cc: "clang --target=arm64-apple-macos", ir: "clang --target=arm64-apple-macos", link: "-fuse-ld=lld"},

@@ -97,7 +97,10 @@ reads or writes the file.
 or Developer Mode (Settings, System, For developers). Without it
 `os.symlink` fails with a permission error. A link remembers whether
 it names a directory, decided when it is made from what is at the
-target then. Junctions are read as links. The module fetcher refuses
+target then. A relative target is kept with backslashes, the only
+separator a link may hold, and `os.read_link` gives it back with
+slashes, as it was written; an absolute one comes back as the
+Windows path it is. Junctions are read as links. The module fetcher refuses
 a repository whose links git could only write as files, because the
 tree would hash differently than everywhere else (`aljuna.sum`).
 

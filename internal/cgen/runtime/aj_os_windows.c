@@ -1390,6 +1390,16 @@ static ssize_t aj_w_readlink(const char *path, char *buf, size_t cap) {
 	char *s = aj_w_utf8(name, n, &len);
 	free(r);
 	if (s == NULL) return -1;
+	/* A relative target comes back with slashes, which is how the
+	 * program wrote it and how an archive made here is read anywhere:
+	 * the backslashes are Windows' own spelling, put there when the
+	 * link was made (aj_w_symlink). An absolute one, with its drive or
+	 * its share, is a Windows path and is left as one. */
+	if (len > 0 && s[0] != '\\' && !(len > 1 && s[1] == ':')) {
+		for (size_t i = 0; i < len; i++) {
+			if (s[i] == '\\') s[i] = '/';
+		}
+	}
 	if (len > cap) len = cap;
 	memcpy(buf, s, len);
 	free(s);

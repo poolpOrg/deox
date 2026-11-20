@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // The lines of testdata/debug.aj the tests name.
@@ -50,7 +52,8 @@ func driver(t *testing.T) string {
 		if driverErr != nil {
 			return
 		}
-		driverPath = filepath.Join(driverDir, "aljuna")
+		// Windows runs a program only under a name that says it is one.
+		driverPath = filepath.Join(driverDir, "aljuna"+target.Host().ExeSuffix())
 		out, err := exec.Command("go", "build", "-o", driverPath, ".").CombinedOutput()
 		if err != nil {
 			driverErr = &buildError{string(out), err}
