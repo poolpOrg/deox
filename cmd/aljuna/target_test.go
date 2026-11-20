@@ -449,11 +449,18 @@ func TestCrossBuildSaysWhatIsMissing(t *testing.T) {
 
 	// A clang with no sysroot, as clang reports it.
 	noHeaders := "In file included from probe.c:1:\n/usr/include/stdio.h:28:10: fatal error: 'bits/libc-header-start.h' file not found\n1 error generated."
-	out, err := aljuna(t, cache, []string{"CC=" + failingCC(t, "fake-clang", noHeaders)}, "build", "-target", "darwin/arm64", "-o", bin, "testdata/debug.aj")
+	// For a Mac that is not this machine: on Apple silicon the target
+	// named is the Intel one, or the build would be a plain build, which
+	// asks the compiler nothing beforehand.
+	mac := target.Target{OS: "darwin", Arch: "arm64"}
+	if mac.IsHost() {
+		mac.Arch = "amd64"
+	}
+	out, err := aljuna(t, cache, []string{"CC=" + failingCC(t, "fake-clang", noHeaders)}, "build", "-target", mac.String(), "-o", bin, "testdata/debug.aj")
 	if err == nil {
 		t.Fatalf("the build succeeded:\n%s", out)
 	}
-	for _, w := range []string{"cannot build for darwin/arm64", "--target=arm64-apple-macos", "does not find the C library headers of the target", "-sysroot DIR", "$ALJUNA_SYSROOT", "macOS SDK", "install zig", "zig cc -target aarch64-macos", "The compiler said:", "bits/libc-header-start.h"} {
+	for _, w := range []string{"cannot build for " + mac.String(), "--target=" + mac.Triple(), "does not find the C library headers of the target", "-sysroot DIR", "$ALJUNA_SYSROOT", "macOS SDK", "install zig", "zig cc -target " + mac.ZigTriple(), "The compiler said:", "bits/libc-header-start.h"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("no headers: the message does not mention %q:\n%s", w, out)
 		}

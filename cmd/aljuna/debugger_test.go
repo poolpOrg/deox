@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -484,8 +485,16 @@ func TestGDBLLVMValues(t *testing.T) {
 // the formatters and aljuna-locals show the values.
 func TestLLDBLLVM(t *testing.T) {
 	bin, _ := typesProgramLLVM(t)
+	// The source name is a symbol of its own in an ELF file only, and
+	// lldb matches a full name against the linkage name when the debug
+	// information has one: on macOS the native breakpoint goes by that
+	// name, and aljuna-break by the source's (TestLLDBTasks).
+	byName := "breakpoint set -n main.parse"
+	if runtime.GOOS == "darwin" {
+		byName = "breakpoint set -n ll_aje_main_f_parse"
+	}
 	out := lldbBatch(t, bin,
-		"breakpoint set -n main.parse",
+		byName,
 		"breakpoint set -f dbgtypes.aj -l "+stopLine(t, "values"),
 		"breakpoint set -f dbgtypes.aj -l "+stopLine(t, "shadow"),
 		"run", "aljuna-locals", "frame variable p_20 color_19 circle_15",
@@ -505,7 +514,7 @@ func TestLLDBLLVM(t *testing.T) {
 	)
 	// The breakpoint by name: on the line of the fn, in parse itself.
 	if !regexp.MustCompile(`frame #0: 0x[0-9a-f]+ prog.ll_aje_main_f_parse\(p_text="abc", p_limit=200\) at dbgtypes\.aj:50`).MatchString(out) {
-		t.Errorf("breakpoint set -n main.parse did not stop in parse on line 50 with its arguments")
+		t.Errorf("%s did not stop in parse on line 50 with its arguments", byName)
 	}
 	if t.Failed() {
 		t.Logf("lldb output:\n%s", out)
