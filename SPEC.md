@@ -1514,6 +1514,17 @@ wakes them with the system's "Bad file descriptor"; only foreign code
 can do that, since a `Conn` or a `File` stays open while anything holds
 it.
 
+A task that readies another (a channel operation, a spawn, a lock
+released) leaves it in its worker's next slot, to run on that very
+thread when the readying task parks: a hand-off between two tasks stays
+on one core. The slot is not a place to wait. A worker with nothing to
+do takes a task that has sat in another's slot for ten microseconds, a
+hundred times what a hand-off takes, so a task that wakes another and
+then computes for a second keeps nobody waiting while a worker is free.
+A worker counts itself idle before its last look at every queue, and a
+worker that stops looking because it found work wakes the next, so a
+task made runnable is found by an idle worker however the two race.
+
 A foreign call that blocks takes its OS thread with it. The scheduler detects
 this and starts another thread so remaining tasks keep running, as Go does.
 
@@ -3251,8 +3262,10 @@ signatures and C-layout types at the boundary.
   more than a burst needs the pages of further ones are given back to
   the OS with madvise, so a storm's peak does not stay resident. The
   run queue is as designed too: a next-slot and a ring per worker, a global queue, and
-  stealing between workers, so a hand-off between two tasks stays on one
-  thread and a spawn storm spreads. Timers are in: `time.sleep` parks the task on a timer thread's
+  stealing between workers, from the ring at once and from the next
+  slot after a grace (§6.2), so a hand-off between two tasks stays on
+  one thread, a spawn storm spreads, and a task readied by one that
+  computes on is run elsewhere. Timers are in: `time.sleep` parks the task on a timer thread's
   queue and the task is readied when its deadline passes.
 - **Platforms exercised**: macOS arm64 natively; Linux arm64 and Linux
   amd64 in Docker (`scripts/linux-test.sh`), which covers the epoll poller
