@@ -1,0 +1,95 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/poolpOrg/aljunalang/internal/target"
+)
+
+// buildFlags are the flags of the commands that read a package: check,
+// emit, build and test. Each command takes the ones the command table
+// lists for it (help.go), in any order, before its PATH.
+type buildFlags struct {
+	backend   string
+	target    target.Target
+	targetSet bool // -target was given, or the environment names one
+	sysroot   string
+
+	out      string // build -o
+	debug    bool   // build -g
+	trimPath bool   // build -trimpath
+	profile  bool   // build -profile
+
+	cov *coverFlags // build and test
+
+	verbose bool // test -v
+	bench   bool // test -bench
+	jobs    int  // test -p; 0 is the default
+}
+
+// parseBuildFlags reads the flags at the head of rest into f and
+// returns what follows them, the PATH. A flag is recognised wherever it
+// stands among the others: the order they are written in changes
+// nothing. One that is not the command's ends the flags, and the caller
+// then finds it where a PATH was wanted.
+func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error) {
+	build, test := cmd == "build", cmd == "test"
+	for len(rest) > 0 {
+		if v, n, ok := flagValue(rest, "-backend"); ok {
+			f.backend = v
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-target"); ok {
+			t, err := target.Parse(v)
+			if err != nil {
+				return rest, err
+			}
+			f.target, f.targetSet = t, true
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-sysroot"); ok {
+			f.sysroot = v
+			rest = rest[n:]
+		} else if build && rest[0] == "-g" {
+			f.debug = true
+			rest = rest[1:]
+		} else if build && rest[0] == "-trimpath" {
+			f.trimPath = true
+			rest = rest[1:]
+		} else if build && (rest[0] == "-profile" || rest[0] == "-pg") {
+			f.profile = true
+			rest = rest[1:]
+		} else if v, n, ok := flagValue(rest, "-o"); build && ok {
+			if f.out != "" {
+				return rest, fmt.Errorf("-o is given twice: %s and %s", f.out, v)
+			}
+			f.out = v
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-p"); test && ok {
+			// How many packages of a tree are tested at once.
+			jobs, err := strconv.Atoi(v)
+			if err != nil || jobs < 1 {
+				return rest, fmt.Errorf("-p takes the number of packages to test at once, 1 or more; got %q", v)
+			}
+			f.jobs = jobs
+			rest = rest[n:]
+		} else if test && rest[0] == "-v" {
+			f.verbose = true
+			rest = rest[1:]
+		} else if test && rest[0] == "-bench" {
+			f.bench = true
+			rest = rest[1:]
+		} else if c, n, err := f.cov.parse(rest); (build || test) && (n > 0 || err != nil) {
+			if err != nil {
+				return rest, err
+			}
+			f.cov = c
+			rest = rest[n:]
+		} else {
+			break
+		}
+	}
+	if f.backend != "c" && f.backend != "llvm" {
+		return rest, fmt.Errorf("unknown backend %q; use c or llvm", f.backend)
+	}
+	return rest, nil
+}

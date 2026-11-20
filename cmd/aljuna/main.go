@@ -54,7 +54,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 
 	aljunalang "github.com/poolpOrg/aljunalang"
@@ -802,92 +801,25 @@ func main() {
 	if cmd == "prof" {
 		os.Exit(prof.Main(rest, os.Stdout, os.Stderr))
 	}
-	out := ""
-	debug, profile := false, false
-	var cov *coverFlags
 	var err error
 	if tgt, err = targetFromEnv(os.Getenv); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	sysroot = os.Getenv("ALJUNA_SYSROOT")
-	targetSet := os.Getenv("ALJUNA_OS") != "" || os.Getenv("ALJUNA_ARCH") != ""
-	// -backend, -target and -sysroot anywhere before PATH; -g and -o OUT
-	// for build, in any order.
-	for len(rest) > 0 {
-		if strings.HasPrefix(rest[0], "-backend=") {
-			backend = strings.TrimPrefix(rest[0], "-backend=")
-			rest = rest[1:]
-		} else if v, n, ok := flagValue(rest, "-target"); ok {
-			if tgt, err = target.Parse(v); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
-			}
-			targetSet = true
-			rest = rest[n:]
-		} else if v, n, ok := flagValue(rest, "-sysroot"); ok {
-			sysroot = v
-			rest = rest[n:]
-		} else if cmd == "build" && rest[0] == "-g" {
-			debug = true
-			rest = rest[1:]
-		} else if cmd == "build" && rest[0] == "-trimpath" {
-			trimPath = true
-			rest = rest[1:]
-		} else if cmd == "build" && (rest[0] == "-profile" || rest[0] == "-pg") {
-			profile = true
-			rest = rest[1:]
-		} else if c, n, err := cov.parse(rest); cmd == "build" && (n > 0 || err != nil) {
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
-			}
-			cov = c
-			rest = rest[n:]
-		} else if cmd == "build" && len(rest) >= 3 && rest[0] == "-o" && out == "" {
-			out = rest[1]
-			rest = rest[2:]
-		} else {
-			break
-		}
+	// The command's flags, in any order, before PATH (flags.go).
+	flags := buildFlags{
+		backend:   backend,
+		target:    tgt,
+		targetSet: os.Getenv("ALJUNA_OS") != "" || os.Getenv("ALJUNA_ARCH") != "",
+		sysroot:   os.Getenv("ALJUNA_SYSROOT"),
 	}
-	if backend != "c" && backend != "llvm" {
-		fmt.Fprintf(os.Stderr, "unknown backend %q; use c or llvm\n", backend)
+	if rest, err = parseBuildFlags(cmd, rest, &flags); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	verbose, bench, jobs := false, false, 0
-	for cmd == "test" && len(rest) >= 2 {
-		if v, n, ok := flagValue(rest, "-p"); ok {
-			// How many packages of a tree are tested at once.
-			if jobs, err = strconv.Atoi(v); err != nil || jobs < 1 {
-				fmt.Fprintf(os.Stderr, "-p takes the number of packages to test at once, 1 or more; got %q\n", v)
-				os.Exit(2)
-			}
-			rest = rest[n:]
-		} else if rest[0] == "-v" {
-			verbose = true
-			rest = rest[1:]
-		} else if rest[0] == "-bench" {
-			bench = true
-			rest = rest[1:]
-		} else if c, n, err := cov.parse(rest); n > 0 || err != nil {
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
-			}
-			cov = c
-			rest = rest[n:]
-		} else if v, n, ok := flagValue(rest, "-target"); ok {
-			if tgt, err = target.Parse(v); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
-			}
-			targetSet = true
-			rest = rest[n:]
-		} else {
-			break
-		}
-	}
+	backend, tgt, sysroot, trimPath = flags.backend, flags.target, flags.sysroot, flags.trimPath
+	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
+	verbose, bench, jobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
 	if targetSet {
 		switch cmd {
 		case "check", "emit", "build":
@@ -904,6 +836,11 @@ func main() {
 				os.Exit(2)
 			}
 		}
+	}
+	if len(rest) > 0 && len(rest[0]) > 1 && strings.HasPrefix(rest[0], "-") {
+		// Not one of the command's flags: say which, before the list.
+		fmt.Fprintf(os.Stderr, "aljuna %s: unknown flag %s; `aljuna help %s` lists its flags\n", cmd, rest[0], cmd)
+		os.Exit(2)
 	}
 	if len(rest) != 1 {
 		usage()
