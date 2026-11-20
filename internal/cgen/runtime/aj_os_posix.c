@@ -108,8 +108,16 @@ static void aj_os_stack_release(void *stack, size_t size) {
 
 static int aj_stack_flags(void) {
 	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#ifdef MAP_STACK
-	/* OpenBSD refuses a stack pointer outside a MAP_STACK mapping. */
+#if defined(MAP_STACK) && !defined(__FreeBSD__) && !defined(__DragonFly__)
+	/* OpenBSD refuses a stack pointer outside a MAP_STACK mapping. On
+	 * FreeBSD and DragonFly the flag means something else, and must
+	 * not be given: a region of which only the top 128 KiB exist, the
+	 * rest appearing as the stack above grows into it. A slab of task
+	 * stacks is not one stack, and aj_os_stack_map cuts the mapping
+	 * back at both ends: when the cut at the top takes those 128 KiB
+	 * (half the time, with a random address and stacks of 256 KiB),
+	 * nothing is left to grow, and the first task to touch its stack
+	 * dies of a segmentation fault. */
 	flags |= MAP_STACK;
 #endif
 	return flags;
