@@ -152,7 +152,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
                 value = Some(name[eq + 1..].copy())
                 name = name[..eq].copy()
             }
-            None => { }
+            None     => { }
         }
         let idx = f.find(name) or return Err(Error.Unknown(name: arg.copy()))
         let (full, is_bool) = {
@@ -166,7 +166,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
         var v = ""
         match value {
             Some(given) => { v = given.copy() }
-            None => {
+            None        => {
                 if is_bool {
                     v = "true"
                 } else {
@@ -190,13 +190,13 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
 /// after an error.
 pub fn (f: inout Flags) parse_or_exit(args: List[string]) {
     match f.parse(args) {
-        Ok(_) => { }
+        Ok(_)  => { }
         Err(e) => match e {
             Help => {
                 print(f.usage())
                 os.exit(0)
             }
-            _ => {
+            _    => {
                 eprint(f"{f.program}: {e.message()}")
                 eprint(f.usage())
                 os.exit(2)
@@ -204,7 +204,6 @@ pub fn (f: inout Flags) parse_or_exit(args: List[string]) {
         }
     }
 }
-
 
 fn (f: Flags) raw(name: string) -> string {
     return (f.values.get(name) or panic(f"flag {name} was not declared")).copy()

@@ -22,21 +22,21 @@ struct Chip8 {
     sp: size
     delay: u8
     sound: u8
-    display: [2048]bool    // 64 x 32, row-major
+    display: [2048]bool  // 64 x 32, row-major
     keys: [16]bool
     rng: random.Rng
     halted: bool
 }
 
 let font: [80]u8 = [80]u8{
-    0xF0, 0x90, 0x90, 0x90, 0xF0,  0x20, 0x60, 0x20, 0x20, 0x70,
-    0xF0, 0x10, 0xF0, 0x80, 0xF0,  0xF0, 0x10, 0xF0, 0x10, 0xF0,
-    0x90, 0x90, 0xF0, 0x10, 0x10,  0xF0, 0x80, 0xF0, 0x10, 0xF0,
-    0xF0, 0x80, 0xF0, 0x90, 0xF0,  0xF0, 0x10, 0x20, 0x40, 0x40,
-    0xF0, 0x90, 0xF0, 0x90, 0xF0,  0xF0, 0x90, 0xF0, 0x10, 0xF0,
-    0xF0, 0x90, 0xF0, 0x90, 0x90,  0xE0, 0x90, 0xE0, 0x90, 0xE0,
-    0xF0, 0x80, 0x80, 0x80, 0xF0,  0xE0, 0x90, 0x90, 0x90, 0xE0,
-    0xF0, 0x80, 0xF0, 0x80, 0xF0,  0xF0, 0x80, 0xF0, 0x80, 0x80
+    0xF0, 0x90, 0x90, 0x90, 0xF0, 0x20, 0x60, 0x20, 0x20, 0x70,
+    0xF0, 0x10, 0xF0, 0x80, 0xF0, 0xF0, 0x10, 0xF0, 0x10, 0xF0,
+    0x90, 0x90, 0xF0, 0x10, 0x10, 0xF0, 0x80, 0xF0, 0x10, 0xF0,
+    0xF0, 0x80, 0xF0, 0x90, 0xF0, 0xF0, 0x10, 0x20, 0x40, 0x40,
+    0xF0, 0x90, 0xF0, 0x90, 0xF0, 0xF0, 0x90, 0xF0, 0x10, 0xF0,
+    0xF0, 0x90, 0xF0, 0x90, 0x90, 0xE0, 0x90, 0xE0, 0x90, 0xE0,
+    0xF0, 0x80, 0x80, 0x80, 0xF0, 0xE0, 0x90, 0x90, 0x90, 0xE0,
+    0xF0, 0x80, 0xF0, 0x80, 0xF0, 0xF0, 0x80, 0xF0, 0x80, 0x80,
 }
 
 fn new_machine(seed: u64) -> Chip8 {
@@ -97,7 +97,7 @@ fn (m: inout Chip8) step() {
             }
         }
         0x1 => {
-            if nnn == u16.truncate(int(m.pc) - 2) { m.halted = true }   // a jump to itself: the program is done
+            if nnn == u16.truncate(int(m.pc) - 2) { m.halted = true }  // a jump to itself: the program is done
             m.pc = nnn
         }
         0x2 => {
@@ -138,7 +138,7 @@ fn (m: inout Chip8) step() {
                     m.v[x] = wrap8(int(vx) << 1)
                     m.v[15] = vx >> 7
                 }
-                _ => { m.halted = true }
+                _   => { m.halted = true }
             }
         }
         0x9 => { if vx != vy { m.pc += 2 } }
@@ -153,7 +153,7 @@ fn (m: inout Chip8) step() {
         0xF => {
             match nn {
                 0x07 => { m.v[x] = m.delay }
-                0x0A => { m.pc -= 2 }      // wait for a key: none ever comes headless
+                0x0A => { m.pc -= 2 }  // wait for a key: none ever comes headless
                 0x15 => { m.delay = vx }
                 0x18 => { m.sound = vx }
                 0x1E => { m.i = u16.truncate(int(m.i) + int(vx)) }
@@ -168,7 +168,7 @@ fn (m: inout Chip8) step() {
                 _    => { m.halted = true }
             }
         }
-        _ => { m.halted = true }
+        _   => { m.halted = true }
     }
 }
 
@@ -218,32 +218,32 @@ fn selftest() {
     // Draws the ten digits along a row, then tests BCD, loads, a
     // subroutine, a carry, a borrow, a shift and a random byte.
     var ops = List[u16]()
-    ops.push(0x00E0)   // 200 CLS
-    ops.push(0x6000)   // 202 V0 = 0, the x position
-    ops.push(0x6100)   // 204 V1 = 0, the digit
-    ops.push(0x6205)   // 206 V2 = 5, the y position
-    ops.push(0xF129)   // 208 I = sprite of V1          <- loop
-    ops.push(0xD025)   // 20A draw 5 rows at (V0, V2)
-    ops.push(0x7006)   // 20C V0 += 6
-    ops.push(0x7101)   // 20E V1 += 1
-    ops.push(0x310A)   // 210 skip if V1 == 10
-    ops.push(0x1208)   // 212 jump loop
-    ops.push(0x63EA)   // 214 V3 = 234
-    ops.push(0xA300)   // 216 I = 0x300
-    ops.push(0xF333)   // 218 BCD of V3 at I
-    ops.push(0xF265)   // 21A V0..V2 = mem[I..]  -> 2 3 4
-    ops.push(0x2230)   // 21C call 0x230
-    ops.push(0x7401)   // 21E V4 += 1 (after the return)
-    ops.push(0x6AFF)   // 220 VA = 255
-    ops.push(0x6B02)   // 222 VB = 2
-    ops.push(0x8AB4)   // 224 VA += VB -> 01, VF = 1
-    ops.push(0x8AB5)   // 226 VA -= VB -> FF, VF = 0 (borrow)
-    ops.push(0x8B0E)   // 228 VB <<= 1 -> 04, VF = 0
-    ops.push(0xCC0F)   // 22A VC = random & 0F
-    ops.push(0xF515)   // 22C delay timer = V5 (0)
-    ops.push(0x122E)   // 22E jump to self: done
-    ops.push(0x7401)   // 230 V4 += 1 (the subroutine)
-    ops.push(0x00EE)   // 232 return
+    ops.push(0x00E0)  // 200 CLS
+    ops.push(0x6000)  // 202 V0 = 0, the x position
+    ops.push(0x6100)  // 204 V1 = 0, the digit
+    ops.push(0x6205)  // 206 V2 = 5, the y position
+    ops.push(0xF129)  // 208 I = sprite of V1          <- loop
+    ops.push(0xD025)  // 20A draw 5 rows at (V0, V2)
+    ops.push(0x7006)  // 20C V0 += 6
+    ops.push(0x7101)  // 20E V1 += 1
+    ops.push(0x310A)  // 210 skip if V1 == 10
+    ops.push(0x1208)  // 212 jump loop
+    ops.push(0x63EA)  // 214 V3 = 234
+    ops.push(0xA300)  // 216 I = 0x300
+    ops.push(0xF333)  // 218 BCD of V3 at I
+    ops.push(0xF265)  // 21A V0..V2 = mem[I..]  -> 2 3 4
+    ops.push(0x2230)  // 21C call 0x230
+    ops.push(0x7401)  // 21E V4 += 1 (after the return)
+    ops.push(0x6AFF)  // 220 VA = 255
+    ops.push(0x6B02)  // 222 VB = 2
+    ops.push(0x8AB4)  // 224 VA += VB -> 01, VF = 1
+    ops.push(0x8AB5)  // 226 VA -= VB -> FF, VF = 0 (borrow)
+    ops.push(0x8B0E)  // 228 VB <<= 1 -> 04, VF = 0
+    ops.push(0xCC0F)  // 22A VC = random & 0F
+    ops.push(0xF515)  // 22C delay timer = V5 (0)
+    ops.push(0x122E)  // 22E jump to self: done
+    ops.push(0x7401)  // 230 V4 += 1 (the subroutine)
+    ops.push(0x00EE)  // 232 return
     var m = new_machine(7)
     m.load(assemble(ops))
     let ran = m.run(10000)

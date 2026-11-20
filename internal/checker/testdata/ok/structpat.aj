@@ -37,9 +37,9 @@ fn describe(t: own Timed) -> string {
 
 fn kind(t: Timed) -> string {
     return match t {
-        Timed{ at: 0, seq: _, event: _ } => "at the start"
+        Timed{ at: 0, seq: _, event: _ }     => "at the start"
         Timed{ at, seq: _, event: Leave(_) } => f"a departure at {at}"
-        Timed{ at: _, seq, event: _ } => f"number {seq}"
+        Timed{ at: _, seq, event: _ }        => f"number {seq}"
     }
 }
 

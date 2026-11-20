@@ -157,7 +157,7 @@ fn (p: inout Parser) parse_class() -> Result[Node, Error] {
                         Class(rs, neg) => {
                             if neg { push_complement(&ranges, rs) } else { for r in rs { ranges.push(r) } }
                         }
-                        _            => { }
+                        _              => { }
                     }
                     continue
                 }

@@ -164,7 +164,7 @@ fn refused(data: string) -> string {
     for cut in [n + 1, n + 12, 2 * n - 1] {
         match decompress(two[..cut]) {
             Err(Truncated(at, member)) => assert(at == cut && member == 2, f"two members cut at {cut}: byte {at} of member {member}")
-            _                          => assert(false, f"two members cut at {cut}")
+            _ => assert(false, f"two members cut at {cut}")
         }
     }
     // The header's own checksum, and a header cut inside each field.
@@ -242,15 +242,15 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     }
     match through_reader(file[..n / 2], 1000, 1000) {
         Err(Truncated(at, member)) => assert(at == n / 2 && member == 1, f"a file cut in the middle, at {at} in member {member}")
-        _                          => assert(false, "a file cut in the middle")
+        _ => assert(false, "a file cut in the middle")
     }
     match through_reader((file + file)[..n + n / 2], 1000, 1000) {
         Err(Truncated(at, member)) => assert(at == n + n / 2 && member == 2, f"a second member cut in the middle, at {at} in member {member}")
-        _                          => assert(false, "a second member cut in the middle")
+        _ => assert(false, "a second member cut in the middle")
     }
     match through_reader(file[..n - 3], 1000, 1000) {
         Err(Truncated(at, member)) => assert(at == n - 3 && member == 1, f"a file cut in its trailer, at {at} in member {member}")
-        _                          => assert(false, "a file cut in its trailer")
+        _ => assert(false, "a file cut in its trailer")
     }
     match through_reader(file + "junk", 1000, 1000) {
         Err(Header(_)) => { }
@@ -258,7 +258,7 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     }
     match through_reader("", 1000, 1000) {
         Err(Truncated(at, member)) => assert(at == 0 && member == 1, "an empty source")
-        _                          => assert(false, "an empty source")
+        _ => assert(false, "an empty source")
     }
     // Through the io.Reader interface the error carries the reason.
     var r = reader(Trickle{ data: file[..n - 8] + "\0\0\0\0" + file[n - 4..], pos: 0, step: 5000 })

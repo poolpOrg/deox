@@ -30,12 +30,12 @@ fn show(re: regex.Regex, text: string) -> string {
                         let (gs, ge) = span
                         sb.push(f" {g}=\"{text[gs..ge]}\"")
                     }
-                    None => sb.push(f" {g}=-")
+                    None       => sb.push(f" {g}=-")
                 }
             }
             sb.into_string()
         }
-        None => "no match"
+        None    => "no match"
     }
 }
 
@@ -64,8 +64,8 @@ fn selftest() -> Result[(), Error] {
     for c in cases {
         let (pat, text) = c
         match regex.compile(pat) {
-            Ok(re)  => print(f"{pat} ~ {text}: {show(re, text)}")
-            Err(e)  => print(f"{pat} ~ {text}: {e.message()}")
+            Ok(re) => print(f"{pat} ~ {text}: {show(re, text)}")
+            Err(e) => print(f"{pat} ~ {text}: {e.message()}")
         }
     }
     var bad = List[string]()

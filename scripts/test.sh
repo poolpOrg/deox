@@ -44,11 +44,9 @@ other_jobs="prose native sanitizer"
 driver_cross='^TestWindows|^TestCrossObjects$/^windows_'
 cgen_cross='^TestWindowsRuntimeWarnings$'
 
-# The tree-wide format check waits for the one-commit reformat of the
-# tree: drop it from here, and set ALJUNA_FMT_TREE=1, once that has
-# landed. The unicode tables are checked against Go's own only when
-# both are the same Unicode version.
-skips_fast='^TestTreeIsFormatted: |: the tables are Unicode '
+# The unicode tables are checked against Go's own only when both are
+# the same Unicode version.
+skips_fast=': the tables are Unicode '
 # gdb and lldb are installed and their tests must run. TestGDBCore
 # needs the kernel to write a core file into the working directory,
 # which a runner whose core_pattern pipes to a collector does not.

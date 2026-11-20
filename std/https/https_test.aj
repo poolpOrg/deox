@@ -218,11 +218,11 @@ fn serve_door(l: own net.Listener, door: own Door) {
     match get(f"https://localhost:{port}/") {
         Ok(resp) => panic(f"fetched from an unknown authority: {resp.status}")
         Err(e)   => match e {
-            Tls(err)  => match err {
+            Tls(err) => match err {
                 Certificate(reason) => assert(reason.len() > 0, "a reason")
                 _                   => panic(err.message())
             }
-            _         => panic(e.message())
+            _        => panic(e.message())
         }
     }
     // The right authority, the wrong name: a server whose certificate

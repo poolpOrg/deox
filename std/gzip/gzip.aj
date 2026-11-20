@@ -35,12 +35,12 @@ pub enum Error {
 /// The error as one line starting with "gzip: ".
 pub fn (e: Error) message() -> string {
     return match e {
-        Header(why)  => f"gzip: {why}"
-        Flate(inner) => f"gzip: {inner.message()}"
-        Checksum     => "gzip: the checksum does not match"
-        Length       => "gzip: the length does not match"
+        Header(why)           => f"gzip: {why}"
+        Flate(inner)          => f"gzip: {inner.message()}"
+        Checksum              => "gzip: the checksum does not match"
+        Length                => "gzip: the length does not match"
         Truncated(at, member) => f"gzip: the file ends early, at byte {at}, inside member {member}"
-        Io(inner)    => f"gzip: {inner.message()}"
+        Io(inner)             => f"gzip: {inner.message()}"
     }
 }
 

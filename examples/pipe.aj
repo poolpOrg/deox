@@ -69,7 +69,7 @@ struct Outcome {
 
 struct Options {
     workers: int
-    stop_after: int  // cancel once this many are counted; 0 for never
+    stop_after: int       // cancel once this many are counted; 0 for never
     grace: time.Duration  // how long the stages get to stop
 }
 

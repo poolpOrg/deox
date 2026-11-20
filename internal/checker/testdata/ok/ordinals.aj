@@ -42,7 +42,16 @@ fn main() {
     let big: u64 = 0xFFFF_FFFF_0000_0001
     let w: i128 = 3
     let small: i8 = -128
-    let hits = [Op.from_ordinal(neg), Op.from_ordinal(4), Op.from_ordinal(big), Op.from_ordinal(w), Op.from_ordinal(small), Op.from_ordinal(0), decode(1), decode(200)]
+    let hits = [
+        Op.from_ordinal(neg),
+        Op.from_ordinal(4),
+        Op.from_ordinal(big),
+        Op.from_ordinal(w),
+        Op.from_ordinal(small),
+        Op.from_ordinal(0),
+        decode(1),
+        decode(200),
+    ]
     for h in hits {
         match h {
             Some(o) => print(name(o))

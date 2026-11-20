@@ -70,13 +70,13 @@ pub enum Error {
 /// The error as one line starting with "zstd: ".
 pub fn (e: Error) message() -> string {
     return match e {
-        Corrupt(at, why)    => f"zstd: {why} (at byte {at})"
+        Corrupt(at, why)     => f"zstd: {why} (at byte {at})"
         Truncated(at, frame) => f"zstd: the data ends early, at byte {at}, inside frame {frame}"
-        TooLarge(limit)     => f"zstd: the output passes the limit of {limit} bytes"
-        Window(need, limit) => f"zstd: the frame needs a window of {need} bytes, over the limit of {limit}"
-        Checksum            => "zstd: the checksum does not match"
-        Dictionary(id)      => f"zstd: the frame needs the dictionary {id}"
-        Io(inner)           => f"zstd: {inner.message()}"
+        TooLarge(limit)      => f"zstd: the output passes the limit of {limit} bytes"
+        Window(need, limit)  => f"zstd: the frame needs a window of {need} bytes, over the limit of {limit}"
+        Checksum             => "zstd: the checksum does not match"
+        Dictionary(id)       => f"zstd: the frame needs the dictionary {id}"
+        Io(inner)            => f"zstd: {inner.message()}"
     }
 }
 

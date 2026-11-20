@@ -24,7 +24,11 @@ let limit: u32 = 0xFFFF_FFFF
 
 let primes: [6]int = [2, 3, 5, 7, 11, 13]
 let ranges: [4](u32, u32, i32) = [(0, 9, -1), (10, 19, 2), (0x20, 0x7E, -32), (limit, limit, 0)]
-let points: [3]Point = [Point{ x: 1, y: 2 }, Point{ x: -3, y: 4 }, Point{ x: base + 2, y: base * 2 }]
+let points: [3]Point = [
+    Point{ x: 1, y: 2 },
+    Point{ x: -3, y: 4 },
+    Point{ x: base + 2, y: base * 2 },
+]
 let grid: [2][3]u8 = [[1, 2, 3], ['a', 'b', 255]]
 let words: [4]string = ["alpha", "", "tab\there", r"raw\n"]
 let named: Named = Named{ name: "origin", at: Point{ x: 0, y: 0 }, weights: [0.5, -2] }

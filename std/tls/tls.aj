@@ -815,7 +815,7 @@ fn (c: inout Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
             Err(e)    => match e {
                 // Nothing was taken from the stream: the session is
                 // whole and the call may be made again.
-                Cancelled => return Err(Error.Io(err: e))
+                Cancelled   => return Err(Error.Io(err: e))
                 // A reset is the stream cut short under another
                 // name: the peer went away without a close_notify
                 // and its system said so with a reset instead of an
@@ -825,7 +825,7 @@ fn (c: inout Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
                     if code == econnreset { return Err(c.fail(Error.Truncated)) }
                     return Err(c.fail(Error.Io(err: e)))
                 }
-                _ => return Err(c.fail(Error.Io(err: e)))
+                _           => return Err(c.fail(Error.Io(err: e)))
             }
         }
         if chunk.len() == 0 { return Err(c.fail(Error.Truncated)) }

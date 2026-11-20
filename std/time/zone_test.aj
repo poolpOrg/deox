@@ -254,7 +254,14 @@ fn system_zone(name: string) -> Option[Zone] {
             match parse_tzif("smashed", patched(two, at, u8(b))) {
                 Ok(z)  => {
                     accepted += 1
-                    for t in [-9000000000, sample_start, spring_1996, autumn_1996 + 1, july_2100, 9000000000] {
+                    for t in [
+                        -9000000000,
+                        sample_start,
+                        spring_1996,
+                        autumn_1996 + 1,
+                        july_2100,
+                        9000000000,
+                    ] {
                         let d = in_zone(t, z)
                         assert(d.unix() == t, "the same instant")
                         discard z.abbrev_at(t)
@@ -353,7 +360,14 @@ fn system_zone(name: string) -> Option[Zone] {
     // Daylight saving all year, as version 3 spells it: from the first
     // instant of the year to the same instant of the next.
     let always = posix("XXX-3YYY,0/0,J365/25")
-    for t in [date(2023, 1, 1).unix() - 10800, date(2023, 6, 1).unix(), date(2023, 12, 31).unix() + 75599, date(2023, 12, 31).unix() + 75600, date(2024, 12, 31).unix() + 75600, july_2100] {
+    for t in [
+        date(2023, 1, 1).unix() - 10800,
+        date(2023, 6, 1).unix(),
+        date(2023, 12, 31).unix() + 75599,
+        date(2023, 12, 31).unix() + 75600,
+        date(2024, 12, 31).unix() + 75600,
+        july_2100,
+    ] {
         expect(always, t, 14400, "YYY", true)
     }
     // The last week of a month that has five of the weekday, and of
@@ -366,7 +380,33 @@ fn system_zone(name: string) -> Option[Zone] {
 }
 
 @test fn posix_refusals() {
-    for tz in ["", "AB5", "EST", "5", "EST5EDT,M3.2.0", "EST5EDT,M3.2.0,M11.1.0x", "EST5EDT,M3.2.0,M11.1.0,", "EST25", "EST5:60", "EST5EDT,J0,J1", "EST5EDT,J366,J1", "EST5EDT,366,1", "EST5EDT,M13.1.0,M11.1.0", "EST5EDT,M0.1.0,M11.1.0", "EST5EDT,M3.6.0,M11.1.0", "EST5EDT,M3.0.0,M11.1.0", "EST5EDT,M3.2.7,M11.1.0", "EST5EDT,M3.2,M11.1.0", "EST5EDT,M3.2.0/168,M11.1.0", "EST5EDT,M3.2.0/,M11.1.0", "<ab>5", "<abc5", "EST5ED", "EST5EDT M3.2.0,M11.1.0", "Europe/Paris"] {
+    for tz in [
+        "",
+        "AB5",
+        "EST",
+        "5",
+        "EST5EDT,M3.2.0",
+        "EST5EDT,M3.2.0,M11.1.0x",
+        "EST5EDT,M3.2.0,M11.1.0,",
+        "EST25",
+        "EST5:60",
+        "EST5EDT,J0,J1",
+        "EST5EDT,J366,J1",
+        "EST5EDT,366,1",
+        "EST5EDT,M13.1.0,M11.1.0",
+        "EST5EDT,M0.1.0,M11.1.0",
+        "EST5EDT,M3.6.0,M11.1.0",
+        "EST5EDT,M3.0.0,M11.1.0",
+        "EST5EDT,M3.2.7,M11.1.0",
+        "EST5EDT,M3.2,M11.1.0",
+        "EST5EDT,M3.2.0/168,M11.1.0",
+        "EST5EDT,M3.2.0/,M11.1.0",
+        "<ab>5",
+        "<abc5",
+        "EST5ED",
+        "EST5EDT M3.2.0,M11.1.0",
+        "Europe/Paris",
+    ] {
         assert(is_malformed(posix_zone(tz)), f"\"{tz}\" was accepted")
     }
     match posix_zone("EST5ED") {
@@ -503,7 +543,14 @@ fn system_zone(name: string) -> Option[Zone] {
 @test fn every_hour_comes_back() {
     // Every instant, shown on the wall and read back, is itself or one
     // of the two of an overlap; a year and more, by steps of 29 min.
-    for tz in ["CET-1CEST,M3.5.0,M10.5.0/3", "AEST-10AEDT,M10.1.0,M4.1.0/3", "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0", "<-02>2<-01>,M3.5.0/-1,M10.5.0/0", "<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45", "XXX-3YYY,0/0,J365/25"] {
+    for tz in [
+        "CET-1CEST,M3.5.0,M10.5.0/3",
+        "AEST-10AEDT,M10.1.0,M4.1.0/3",
+        "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0",
+        "<-02>2<-01>,M3.5.0/-1,M10.5.0/0",
+        "<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45",
+        "XXX-3YYY,0/0,J365/25",
+    ] {
         let z = posix(tz)
         var t = date(2099, 12, 1).unix()
         let end = date(2101, 2, 1).unix()
@@ -530,7 +577,22 @@ fn system_zone(name: string) -> Option[Zone] {
     nul.push("Europe/Paris")
     nul.push_byte(0)
     nul.push("x")
-    for name in ["", "/etc/passwd", "/usr/share/zoneinfo/Europe/Paris", "..", "../etc/passwd", "Europe/../../etc/passwd", "Europe/..", "a..b", "Europe\\Paris", "Europe/Paris\n", "Europe Paris", "~/zone", long.into_string(), nul.into_string()] {
+    for name in [
+        "",
+        "/etc/passwd",
+        "/usr/share/zoneinfo/Europe/Paris",
+        "..",
+        "../etc/passwd",
+        "Europe/../../etc/passwd",
+        "Europe/..",
+        "a..b",
+        "Europe\\Paris",
+        "Europe/Paris\n",
+        "Europe Paris",
+        "~/zone",
+        long.into_string(),
+        nul.into_string(),
+    ] {
         match load_zone(name) {
             Err(BadName(n)) => assert(n == name, "the name is reported")
             Err(e)          => panic(f"\"{name}\": {e.message()}")

@@ -351,12 +351,29 @@ fn selftest() -> Result[(), Error] {
     let mute = chan string(4)
     cmds <- Cmd.Attach(id: 99, out: mute.copy(), ctx: mute_ctx.copy())
     cmds <- Cmd.Line(id: 99, text: "JOIN lobby")
-    play(&clients, [(1, "JOIN lobby"), (0, "JOIN lobby"), (1, "SAY lobby hello bob"), (0, "SAY lobby hi alice, how are you?")])?
+    play(&clients, [
+        (1, "JOIN lobby"),
+        (0, "JOIN lobby"),
+        (1, "SAY lobby hello bob"),
+        (0, "SAY lobby hi alice, how are you?"),
+    ])?
     // Carol is not in the lobby yet; then she is, and in a room of her own.
-    play(&clients, [(2, "SAY lobby can anyone hear me"), (2, "JOIN lobby"), (2, "JOIN dev"), (1, "JOIN dev"), (1, "SAY dev only carol sees this")])?
+    play(&clients, [
+        (2, "SAY lobby can anyone hear me"),
+        (2, "JOIN lobby"),
+        (2, "JOIN dev"),
+        (1, "JOIN dev"),
+        (1, "SAY dev only carol sees this"),
+    ])?
     // Nicks: one that is taken, two that are not, one that is no nick.
     play(&clients, [(0, "NICK alice"), (0, "NICK robert"), (2, "NICK caz"), (2, "NICK not/a/nick")])?
-    play(&clients, [(0, "LEAVE lobby"), (0, "LEAVE lobby"), (2, "FROB lobby"), (2, "SAY lobby"), (2, "SAY lobby bob left")])?
+    play(&clients, [
+        (0, "LEAVE lobby"),
+        (0, "LEAVE lobby"),
+        (2, "FROB lobby"),
+        (2, "SAY lobby"),
+        (2, "SAY lobby bob left"),
+    ])?
     // Bob and alice quit; carol stays, so shutting down must close her
     // connection and stop every task.
     play(&clients, [(1, "QUIT"), (2, "LEAVE dev"), (0, "QUIT")])?

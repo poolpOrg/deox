@@ -254,13 +254,13 @@ fn apply(name: string, v: own json.Value, line: size) -> Result[json.Value, TplE
 fn render(nodes: List[Node], s: inout Scope, out: inout strbuf) -> Result[(), TplError] {
     for node in nodes {
         match node {
-            Text(t) => out.push(t)
-            Print(path, filters, line) => {
+            Text(t)                     => out.push(t)
+            Print(path, filters, line)  => {
                 var v = s.lookup(path) or return Err(TplError.Missing(line: line, path: strings.join(path, ".")))
                 for f in filters { v = apply(f, v, line)? }
                 out.push(text_of(v))
             }
-            If(cond, then, otherwise) => {
+            If(cond, then, otherwise)   => {
                 let yes = match s.lookup(cond) {
                     Some(v) => truthy(v)
                     None    => false

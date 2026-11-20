@@ -55,11 +55,11 @@ pub enum Error {
 /// The error as one line starting with "lz4: ".
 pub fn (e: Error) message() -> string {
     return match e {
-        Corrupt(at, why) => f"lz4: {why} (at byte {at})"
+        Corrupt(at, why)     => f"lz4: {why} (at byte {at})"
         Truncated(at, frame) => f"lz4: the data ends early, at byte {at}, inside frame {frame}"
-        TooLarge(limit)  => f"lz4: the output passes the limit of {limit} bytes"
-        Checksum(of)     => f"lz4: the checksum of the {of} does not match"
-        Io(inner)        => f"lz4: {inner.message()}"
+        TooLarge(limit)      => f"lz4: the output passes the limit of {limit} bytes"
+        Checksum(of)         => f"lz4: the checksum of the {of} does not match"
+        Io(inner)            => f"lz4: {inner.message()}"
     }
 }
 

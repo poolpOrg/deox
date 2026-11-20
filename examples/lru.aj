@@ -32,7 +32,7 @@ interface Cache {
 struct Node[K, V] {
     key: K
     value: V
-    next: Option[ref mut Node[K, V]]  // the next older entry
+    next: Option[ref mut Node[K, V]]   // the next older entry
     prev: Option[weak mut Node[K, V]]  // the next newer one
 }
 

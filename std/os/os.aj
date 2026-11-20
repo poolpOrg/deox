@@ -686,7 +686,7 @@ pub fn glob(pattern: string) -> Result[List[string], io.Error] {
             dir = if i == 0 { "/" } else { pattern[..i].copy() }
             name = pattern[i + 1..].copy()
         }
-        None => { }
+        None    => { }
     }
     var out = List[string]()
     for entry in list_dir(dir)? {

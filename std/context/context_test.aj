@@ -4,7 +4,7 @@ fn worker(ctx: own Context, ticks: own chan int) {
     var n = 0
     loop {
         select {
-            case <-ctx.done(): { ticks <- n; return }
+            case <-ctx.done():                   { ticks <- n; return }
             case <-time.after(time.millisecond): n += 1
         }
     }

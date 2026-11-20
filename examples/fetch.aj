@@ -25,7 +25,7 @@ import "time"
 enum Verdict {
     Status(code: int)
     TimedOut
-    Failed(why: string)  // worth another try
+    Failed(why: string)   // worth another try
     Invalid(why: string)  // not worth one
 }
 

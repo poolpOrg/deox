@@ -70,7 +70,11 @@ fn main() {
     print(f"{total(a)} {total(l)} {total(s.samples)} {s.sum()} {total(q)} {total(a[1..])}")
 
     // Temporaries live for the call: a literal, a call's result.
-    print(f"{total([1, 2, 3])} {bytes([250, 5])} {total(make())} {join(words(), "-")} {join(["x", f"{a[0]}", "z"], "")}")
+    print(f"{total([1, 2, 3])} {bytes([250, 5])} {total(make())} {join(words(), "-")} {join([
+        "x",
+        f"{a[0]}",
+        "z",
+    ], "")}")
 
     // Inference sees through the conversion, and two may be made at once.
     print(f"{count(a)} {count(l)} {count(["p", "q"])} {count(s.names)} {pair(a, l)} {pair([1], make())}")

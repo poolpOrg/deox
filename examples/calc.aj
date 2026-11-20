@@ -69,14 +69,14 @@ enum CalcError {
 // describe returns where the mistake is and what to say about it.
 fn (e: CalcError) describe() -> (size, string) {
     return match e {
-        BadChar(pos, c)       => (pos, f"unexpected character 0x{c:02x}")
+        BadChar(pos, c)                => (pos, f"unexpected character 0x{c:02x}")
         Unexpected(pos, found, wanted) => (pos, f"found {found} where {wanted} was expected")
-        Unbound(pos, name)    => (pos, f"{name} has no value")
-        NoFunction(pos, name) => (pos, f"there is no function {name}")
-        Arity(pos, name, want, got) => (pos, f"{name} takes {want} argument{if want == 1 { "" } else { "s" }}, not {got}")
-        DivideByZero(pos)     => (pos, "division by zero")
-        TooDeep(pos, name)    => (pos, f"{name} calls itself without end")
-        BadTarget(pos)        => (pos, "only a name or a function of names can stand before =")
+        Unbound(pos, name)             => (pos, f"{name} has no value")
+        NoFunction(pos, name)          => (pos, f"there is no function {name}")
+        Arity(pos, name, want, got)    => (pos, f"{name} takes {want} argument{if want == 1 { "" } else { "s" }}, not {got}")
+        DivideByZero(pos)              => (pos, "division by zero")
+        TooDeep(pos, name)             => (pos, f"{name} calls itself without end")
+        BadTarget(pos)                 => (pos, "only a name or a function of names can stand before =")
     }
 }
 

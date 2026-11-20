@@ -171,14 +171,9 @@ func treeRoots(t *testing.T) []string {
 }
 
 // The tree is in canonical form: `aljuna fmt` would change no file.
-// Skipped unless ALJUNA_FMT_TREE=1, until the tree has been reformatted
-// in one commit of its own; it then guards against drift. Files under a
-// testdata/err directory are deliberately odd and exempt, as is any file
-// that does not parse.
+// Files under a testdata/err directory are deliberately odd and exempt,
+// as is any file that does not parse.
 func TestTreeIsFormatted(t *testing.T) {
-	if os.Getenv("ALJUNA_FMT_TREE") != "1" {
-		t.Skip("set ALJUNA_FMT_TREE=1 to check that every .aj file in the tree is formatted")
-	}
 	var stale []string
 	for _, root := range treeRoots(t) {
 		for _, path := range sources(t, root) {

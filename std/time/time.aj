@@ -169,11 +169,11 @@ fn run_ticker(d: Duration, out: own chan (), stop_ch: own chan ()) {
         sleep(d)
         select {
             case <-stop_ch: return
-            default: { }
+            default:        { }
         }
         select {
             case out <- (): { }
-            default: { }
+            default:        { }
         }
     }
 }

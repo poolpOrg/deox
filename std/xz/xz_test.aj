@@ -175,7 +175,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     same(outcome(decompress(good[..200])), "xz: the file ends early, at byte 200, in stream 1 after 0 whole block(s)")
     match decompress(good + good[..200]) {
         Err(Truncated(at, stream, blocks)) => assert(at == n + 200 && stream == 2 && blocks == 0, f"a second stream cut short: byte {at}, stream {stream}, {blocks} blocks")
-        _                                  => assert(false, "a second stream cut short")
+        _ => assert(false, "a second stream cut short")
     }
     same(outcome(decompress(good + "trailing garbage!")), f"xz: not an xz file (at byte {n})")
     same(outcome(decompress(good + "\0\0")), f"xz: bytes after the last stream (at byte {n})")

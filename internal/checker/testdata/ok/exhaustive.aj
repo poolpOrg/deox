@@ -43,18 +43,18 @@ fn pair(a: Side, b: Mark) -> string {
 
 fn cell(c: Cell) -> string {
     return match c {
-        Cell{ on: true, side: A } => "on a"
-        Cell{ on: true, side: B } => "on b"
+        Cell{ on: true, side: A }  => "on a"
+        Cell{ on: true, side: B }  => "on b"
         Cell{ on: false, side: _ } => "off"
     }
 }
 
 fn both(a: bool, b: Option[bool]) -> int {
     return match (a, b) {
-        (true, Some(true))  => 1
-        (true, Some(false)) => 2
+        (true, Some(true))              => 1
+        (true, Some(false))             => 2
         (false, Some(_)) | (true, None) => 3
-        (false, None)       => 4
+        (false, None)                   => 4
     }
 }
 

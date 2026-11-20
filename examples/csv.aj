@@ -30,15 +30,15 @@ enum CsvError {
 
 fn (e: CsvError) message() -> string {
     return match e {
-        Io(err)          => f"cannot read the file: {err.message()}"
-        Usage(err)       => err.message()
-        OpenQuote(line)  => f"line {line}: a quoted field is never closed"
-        StrayQuote(line) => f"line {line}: a quote inside a field that is not quoted"
-        AfterQuote(line) => f"line {line}: text after a closing quote"
+        Io(err)                   => f"cannot read the file: {err.message()}"
+        Usage(err)                => err.message()
+        OpenQuote(line)           => f"line {line}: a quoted field is never closed"
+        StrayQuote(line)          => f"line {line}: a quote inside a field that is not quoted"
+        AfterQuote(line)          => f"line {line}: text after a closing quote"
         Ragged(record, want, got) => f"record {record}: the field count is {got}, the header's is {want}"
-        Empty            => "no header line"
-        NoColumn(name)   => f"there is no column {name}"
-        BadFilter(text)  => f"--where wants col=value, not {text}"
+        Empty                     => "no header line"
+        NoColumn(name)            => f"there is no column {name}"
+        BadFilter(text)           => f"--where wants col=value, not {text}"
     }
 }
 
@@ -334,7 +334,14 @@ fn selftest() {
             Err(e)   => print(f"csv: {e.message()}")
         }
     }
-    let broken = ["a,b\n1,\"open\n2,3\n", "a,b\n1,x\"y\n", "a,b\n\"x\"y,2\n", "a,b\n1,2\n3\n4,5\n", "", "a,b\r\n\"1\"\"\",\"\"\"2\"\r\n"]
+    let broken = [
+        "a,b\n1,\"open\n2,3\n",
+        "a,b\n1,x\"y\n",
+        "a,b\n\"x\"y,2\n",
+        "a,b\n1,2\n3\n4,5\n",
+        "",
+        "a,b\r\n\"1\"\"\",\"\"\"2\"\r\n",
+    ]
     for text in broken {
         print(f"$ csv < [{shown(strings.replace(text, "\r", "\\r"))}]")
         match try_line("csv", text) {

@@ -143,7 +143,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     same(outcome(decompress(good[..3])), "bzip2: the file ends early, at byte 3, in stream 1 after 0 whole block(s)")
     match decompress(good + good[..200]) {
         Err(Truncated(at, stream, blocks)) => assert(at == n + 200 && stream == 2 && blocks == 0, f"a second stream cut short: byte {at}, stream {stream}, {blocks} blocks")
-        _                                  => assert(false, "a second stream cut short")
+        _ => assert(false, "a second stream cut short")
     }
     same(outcome(decompress(patched(good, 5, 1))), "bzip2: neither a block nor the end of the stream (at byte 4)")
     // The block's CRC, then the stream's.

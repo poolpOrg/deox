@@ -53,12 +53,12 @@ pub enum Error {
 /// The error as one line starting with "bzip2: ".
 pub fn (e: Error) message() -> string {
     return match e {
-        Corrupt(at, why) => f"bzip2: {why} (at byte {at})"
+        Corrupt(at, why)              => f"bzip2: {why} (at byte {at})"
         Truncated(at, stream, blocks) => f"bzip2: the file ends early, at byte {at}, in stream {stream} after {blocks} whole block(s)"
-        TooLarge(limit)  => f"bzip2: the output passes the limit of {limit} bytes"
-        Checksum(of)     => f"bzip2: the CRC of the {of} does not match"
-        Unsupported(why) => f"bzip2: {why}"
-        Io(inner)        => f"bzip2: {inner.message()}"
+        TooLarge(limit)               => f"bzip2: the output passes the limit of {limit} bytes"
+        Checksum(of)                  => f"bzip2: the CRC of the {of} does not match"
+        Unsupported(why)              => f"bzip2: {why}"
+        Io(inner)                     => f"bzip2: {inner.message()}"
     }
 }
 

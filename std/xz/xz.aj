@@ -65,13 +65,13 @@ pub enum Error {
 /// The error as one line starting with "xz: ".
 pub fn (e: Error) message() -> string {
     return match e {
-        Corrupt(at, why)        => f"xz: {why} (at byte {at})"
+        Corrupt(at, why)              => f"xz: {why} (at byte {at})"
         Truncated(at, stream, blocks) => f"xz: the file ends early, at byte {at}, in stream {stream} after {blocks} whole block(s)"
-        TooLarge(limit)         => f"xz: the output passes the limit of {limit} bytes"
-        Dictionary(need, limit) => f"xz: the file needs a dictionary of {need} bytes, over the limit of {limit}"
-        Checksum(of)            => f"xz: the {of} does not match"
-        Unsupported(why)        => f"xz: {why}"
-        Io(inner)               => f"xz: {inner.message()}"
+        TooLarge(limit)               => f"xz: the output passes the limit of {limit} bytes"
+        Dictionary(need, limit)       => f"xz: the file needs a dictionary of {need} bytes, over the limit of {limit}"
+        Checksum(of)                  => f"xz: the {of} does not match"
+        Unsupported(why)              => f"xz: {why}"
+        Io(inner)                     => f"xz: {inner.message()}"
     }
 }
 

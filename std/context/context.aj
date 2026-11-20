@@ -92,7 +92,7 @@ pub fn (c: Context) cancel() {
 fn propagate(parent: own Context, child: own Context) {
     select {
         case <-parent.done(): child.finish(parent.state.load())
-        case <-child.done(): { }
+        case <-child.done():  { }
     }
 }
 
@@ -101,7 +101,7 @@ fn propagate(parent: own Context, child: own Context) {
 fn expire(child: own Context, d: time.Duration) {
     select {
         case <-time.after(d): child.finish(2)
-        case <-child.done(): { }
+        case <-child.done():  { }
     }
 }
 

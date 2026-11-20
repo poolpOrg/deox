@@ -107,7 +107,12 @@ fn main() {
         None    => print("largest: none")
     }
 
-    let figures = [Figure.Circle(r: 1.0), Figure.Rect(w: 2.0, h: 3.0), Figure.Rect(w: 2.0, h: 2.0), Figure.Empty]
+    let figures = [
+        Figure.Circle(r: 1.0),
+        Figure.Rect(w: 2.0, h: 3.0),
+        Figure.Rect(w: 2.0, h: 2.0),
+        Figure.Empty,
+    ]
     for f in figures { print(describe(f)) }
     print(f"figures: total {total(figures[..]):.2f}")
     let label = match largest(figures[..]) or Figure.Empty {
