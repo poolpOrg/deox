@@ -38,8 +38,18 @@ static void aj_macho_section(const uint8_t *map, size_t size, const struct secti
  * and kept. The bias is how far the system slid the program from the
  * addresses it was linked at, which are the table's. False when there
  * is no bundle (a release build, or one moved without it): the trace
- * then has names and no lines. Called under the trace's lock. */
+ * then has names and no lines. A panic's trace, a profile and a task
+ * dump all ask, from whatever thread they are written on. */
+static bool aj_os_bt_image_once(aj_bt_image *im, uintptr_t *bias);
 static bool aj_os_bt_image(aj_bt_image *im, uintptr_t *bias) {
+	static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&mu);
+	bool ok = aj_os_bt_image_once(im, bias);
+	pthread_mutex_unlock(&mu);
+	return ok;
+}
+
+static bool aj_os_bt_image_once(aj_bt_image *im, uintptr_t *bias) {
 	static bool tried, found;
 	static aj_bt_image saved;
 	if (!tried) {

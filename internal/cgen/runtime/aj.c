@@ -5650,6 +5650,10 @@ static void aj_prof_thread_start(int kind, void *worker) {
 	pt->w = worker;
 #if defined(__linux__)
 	pt->tid = (long)syscall(SYS_gettid);
+#elif defined(__APPLE__)
+	/* The number a debugger knows the thread by (aljuna-tasks). */
+	uint64_t id = 0;
+	if (pthread_threadid_np(NULL, &id) == 0) pt->tid = (long)id;
 #endif
 	pthread_mutex_lock(&aj_prof_mu);
 	pt->next = atomic_load(&aj_prof_threads);
@@ -5722,7 +5726,18 @@ typedef struct aj_prof_loc {
 	int line;
 	uint64_t func; /* function id, 1-based */
 	bool program;  /* a function of the program, not the runtime's or C's */
+	bool glue;     /* what stands between a task's entry and the program */
 } aj_prof_loc;
+
+/* The generated function that calls main.main is nothing a profile's
+ * reader wrote or can change. Where the compiler makes its call a jump
+ * (gcc on Linux does) it leaves no frame; where it does not (clang on
+ * macOS) a stack would read aj_task_entry;aj_main_task;main.main. The
+ * frame is left out of every stack, so that a profile reads the same
+ * on every system. */
+static bool aj_prof_glue(const char *sym) {
+	return sym != NULL && strcmp(sym, "aj_main_task") == 0;
+}
 
 /* Interned strings: the profile's string table. */
 typedef struct aj_prof_strs {
@@ -5866,6 +5881,20 @@ static void aj_prof_symbolize(const uintptr_t *addrs, size_t n, aj_prof_loc *loc
 			aj_bt_lines(&im, fr, (int)n, true);
 		}
 	}
+#elif defined(AJ_OS_BT_LINES)
+	/* The system's half hands over the line table (a .dSYM's on macOS),
+	 * and the dynamic linker names the functions, as in a panic's
+	 * trace. */
+	aj_bt_image im;
+	uintptr_t bias = 0;
+	aj_bt_frame *fr = NULL;
+	if (n > 0 && aj_os_bt_image(&im, &bias) && im.line != NULL) {
+		fr = calloc(n, sizeof *fr);
+		if (fr != NULL) {
+			for (size_t i = 0; i < n; i++) fr[i].addr = addrs[i] >= AJ_SYN_MAX ? addrs[i] - bias : 0;
+			aj_bt_lines(&im, fr, (int)n, true);
+		}
+	}
 #endif
 	for (size_t i = 0; i < n; i++) {
 		aj_prof_loc *l = &locs[i];
@@ -5904,6 +5933,13 @@ static void aj_prof_symbolize(const uintptr_t *addrs, size_t n, aj_prof_loc *loc
 #else
 			Dl_info info;
 			if (dladdr((void *)addrs[i], &info) != 0 && info.dli_sname != NULL) sym = info.dli_sname;
+#if defined(AJ_OS_BT_LINES)
+			if (fr != NULL && fr[i].line > 0) {
+				l->line = fr[i].line;
+				file = fr[i].file;
+				*has_lines = true;
+			}
+#endif
 #endif
 			if (sym != NULL) {
 				aj_bt_buf b = { name, 0, sizeof name - 1 };
@@ -5930,6 +5966,7 @@ static void aj_prof_symbolize(const uintptr_t *addrs, size_t n, aj_prof_loc *loc
 				snprintf(name, sizeof name, "[unknown]");
 			}
 		}
+		l->glue = aj_prof_glue(sym);
 		l->name = aj_prof_str(strs, name);
 		l->sysname = aj_prof_str(strs, sym != NULL ? sym : name);
 		l->file = aj_prof_str(strs, file);
@@ -5939,6 +5976,8 @@ static void aj_prof_symbolize(const uintptr_t *addrs, size_t n, aj_prof_loc *loc
 	free(fns);
 	free(fr);
 	if (open) aj_bt_close(&im);
+#elif defined(AJ_OS_BT_LINES)
+	free(fr);
 #endif
 }
 
@@ -6001,6 +6040,7 @@ static int aj_prof_write(int fd, const aj_prof_types *ty, const aj_prof_sample *
 		m.len = sub.len = 0;
 		for (int j = 0; j < samples[i].n; j++) {
 			const uintptr_t *at = bsearch(&samples[i].pcs[j], addrs, nu, sizeof *addrs, aj_prof_cmp_addr);
+			if (locs[at - addrs].glue) continue;
 			aj_pb_varint(&sub, (uint64_t)(at - addrs) + 1);
 		}
 		aj_pb_data(&m, 1, sub.p, sub.len);
