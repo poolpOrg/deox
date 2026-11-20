@@ -67,8 +67,8 @@ ran in parallel, for what a regression would look like:
 | `go test ./internal/cgen -run 'TestPrograms$'` | 35 s | 5.6 min | the C backend's table |
 | `go test ./internal/cgen -run TestLLVMBackend` | 45 s after TestPrograms, which builds the C side of nearly every program; 1.5 min alone | 10.7 min | the LLVM backend's, each program against the C backend's build |
 | `go test ./cmd/aljuna` | 5 to 7 min | 9.6 min | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
-| `go test -short ./...` | 5 min | | |
-| `scripts/test.sh full` | about 20 min | | |
+| `go test -short ./...` | 5 min; 7 min with `-p 1 -parallel 2` on two processors | | |
+| `scripts/test.sh full` | 17 min on two processors of an idle machine: driver 3.6, windows-cross 3.1, cgen-c 3.2, cgen-llvm 3.8, fast 3.2 | | |
 
 Where the time goes inside the two long packages is the C compiler:
 a unit of a program at `-O1` is a third of a second, the runtime a

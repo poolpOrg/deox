@@ -240,11 +240,23 @@ jobs:
     # Every package of the standard library, its tests built with
     # -fsanitize=address,undefined (`scripts/test.sh ci-job sanitizer`).
     # Weekly, and not on every push: it is the library's tests a second
-    # time, several times slower. It reports without failing the
-    # workflow while the tests named below fail under the sanitizers
-    # for reasons that are the tests' own (SANITIZER-TESTS); they are
-    # being made robust, and this job is to be made blocking, by
-    # deleting the next line, once they are.
+    # time, at three times the cost. It reports without failing the
+    # workflow while tests fail under the sanitizers for reasons that
+    # are being looked at as the tests' and the sanitizers' own (larger
+    # frames, the runtime's own stacks, a time-out). When this job was
+    # written, on Linux with gcc 13, twelve did, in eight packages:
+    #   https    http2_is_spoken_when_both_ends_can, client_and_server_talk,
+    #            certificates_are_verified_by_default,
+    #            the_servers_limits_and_timeouts_hold_over_tls
+    #   tls      bad_configurations_are_refused
+    #   wss      wss_is_websocket_over_tls
+    #   net      a_reader_and_a_writer_wait_on_one_connection
+    #   runtime  with_stack_makes_room, with_stack_nests_and_parks
+    #   json     nesting_is_limited_and_never_overflows_the_stack
+    #   regex    nesting_is_limited_and_never_overflows_the_stack
+    #   sqlite   a_context_stops_a_long_statement
+    # Delete the next line, to make the job fail the workflow, once the
+    # list is empty.
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

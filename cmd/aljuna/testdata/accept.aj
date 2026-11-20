@@ -56,8 +56,11 @@ fn main() -> Result[(), Error] {
         if held.len() > 10000 { panic("the descriptor limit was not lowered") }
     }
     print(f"exhausted: {held.len() > 4} {refused}")
-    // Long enough for accept to fail and for a first pause to pass.
-    time.sleep(100 * time.millisecond)
+    // Long enough for accept to fail and for a first pause to pass, on
+    // a machine that is busy too: at 100 ms the server's task had once
+    // not run before the descriptors were given back, and no accept
+    // failed.
+    time.sleep(500 * time.millisecond)
     if mode == "stop" {
         ctx.cancel()
         let before = time.now()
