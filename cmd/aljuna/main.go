@@ -394,12 +394,14 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " ")))
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
-		debugBundle(tc, out, debug)
+		debugBundle(tc, out, cache, debug)
 		return
 	}
+	// On macOS the link has a place and a form of its own (machlink.go).
+	lk := newMachLink(tc, out, cache, debug && trimPath)
 	args := append(append([]string{cc}, cflags...), tc.link...)
-	args = append(args, "-o", out)
-	args = append(args, objects...)
+	args = append(args, "-o", lk.out)
+	args = append(args, lk.objects(objects)...)
 	args = append(args, libFlags...)
 	for _, l := range libs {
 		// The runtime's own, below: macOS's linker warns of a library
@@ -413,11 +415,16 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	args = append(args, "-lm")
 	args = append(args, tc.target.LDFlags()...)
 	args = append(args, gcFlags...)
-	if err := tc.run("link", "", args); err != nil {
+	args = append(args, lk.flags...)
+	linkErr := tc.run("link", lk.dir, args)
+	if err := lk.finish(linkErr == nil); err != nil {
+		fatal(err)
+	}
+	if linkErr != nil {
 		fmt.Fprintln(os.Stderr, "linking failed")
 		os.Exit(1)
 	}
-	debugBundle(tc, out, debug)
+	debugBundle(tc, out, cache, debug)
 	if data, err := os.ReadFile(out); err == nil {
 		tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
 		if os.WriteFile(tmp, data, 0o755) == nil {
@@ -432,15 +439,23 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 // OUT.dSYM, beside the executable, which is where lldb looks first and
 // where a panic's trace reads files and lines from. Without dsymutil
 // the program is as good as it was: lldb reads the objects in the
-// cache, and the trace has names without lines.
-func debugBundle(tc toolchain, out string, debug bool) {
+// cache, and the trace has names without lines. A -trimpath build's
+// map names the objects from the cache's directory (machlink.go), so
+// dsymutil is told where that is.
+func debugBundle(tc toolchain, out, cache string, debug bool) {
 	if !debug || tc.cross || tc.target.OS != "darwin" {
 		return
 	}
 	if _, err := exec.LookPath("dsymutil"); err != nil {
 		return
 	}
-	if msg, err := exec.Command("dsymutil", out).CombinedOutput(); err != nil {
+	args := []string{out}
+	if trimPath {
+		if dir, err := filepath.Abs(cache); err == nil {
+			args = []string{"--oso-prepend-path", dir, out}
+		}
+	}
+	if msg, err := exec.Command("dsymutil", args...).CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: dsymutil %s: %v: a panic will name its frames without file and line\n%s", out, err, msg)
 	}
 }

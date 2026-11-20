@@ -243,7 +243,7 @@ func TestHostTargetIsIdentical(t *testing.T) {
 		}
 		for i := 1; i < len(bins); i++ {
 			if !bytes.Equal(bins[0], bins[i]) {
-				t.Errorf("backend %s: the build with the host as its target differs from the plain build (%d and %d bytes)", backend, len(bins[i]), len(bins[0]))
+				t.Errorf("backend %s: the build with the host as its target differs from the plain build (%d and %d bytes)\n%s", backend, len(bins[i]), len(bins[0]), describeDiff(bins[0], bins[i]))
 			}
 		}
 		// And through the environment.
