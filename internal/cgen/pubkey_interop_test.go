@@ -823,8 +823,10 @@ func TestPublicKeyOpenSSL(t *testing.T) {
 			if _, err := openssl(nil, "verify", "-CAfile", "root.pem", "leaf.pem"); err == nil {
 				t.Errorf("%s: openssl verifies our certificate without its intermediate", ca.kind)
 			}
-			text := string(must(nil, "x509", "-in", "leaf.pem", "-noout", "-text"))
-			for _, want := range []string{"Subject: CN = leaf.example.test", "DNS:leaf.example.test", "CA:FALSE", "TLS Web Server Authentication", "Digital Signature, Key Encipherment", "Version: 3 (0x2)"} {
+			// OpenSSL 4 writes a name as CN=x where 3 wrote CN = x: the
+			// spaces are taken out before looking.
+			text := strings.ReplaceAll(string(must(nil, "x509", "-in", "leaf.pem", "-noout", "-text")), " = ", "=")
+			for _, want := range []string{"Subject: CN=leaf.example.test", "DNS:leaf.example.test", "CA:FALSE", "TLS Web Server Authentication", "Digital Signature, Key Encipherment", "Version: 3 (0x2)"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("%s: openssl x509 -text of our certificate lacks %q", ca.kind, want)
 				}
@@ -833,7 +835,7 @@ func TestPublicKeyOpenSSL(t *testing.T) {
 				t.Errorf("%s: openssl does not see an authority in our intermediate", ca.kind)
 			}
 			write("req.pem", pemOf("CERTIFICATE REQUEST", unhex(io.ours("x509 request %s %s", name("req.example.test"), ca.key))))
-			if text := string(must(nil, "req", "-in", "req.pem", "-noout", "-verify", "-text")); !strings.Contains(text, "DNS:req.example.test") || !strings.Contains(text, "CN = req.example.test") {
+			if text := strings.ReplaceAll(string(must(nil, "req", "-in", "req.pem", "-noout", "-verify", "-text")), " = ", "="); !strings.Contains(text, "DNS:req.example.test") || !strings.Contains(text, "CN=req.example.test") {
 				t.Errorf("%s: openssl req reads our request as %s", ca.kind, brief(text))
 			}
 			// openssl's, through ours: a self-signed root, a request

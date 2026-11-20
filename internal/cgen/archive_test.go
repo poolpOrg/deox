@@ -623,8 +623,11 @@ func TestArchiveTar(t *testing.T) {
 	mk := func(name string, extras int, tool string, before, after []string) {
 		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".tar")
 		cmd := exec.Command(tool, append(append(append([]string{}, before...), path), after...)...)
-		// Names in UTF-8 need a locale that has them, for bsdtar.
-		cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8")
+		// Names in UTF-8 need a locale that has them, for bsdtar. And
+		// macOS's bsdtar writes a file's extended attributes (the
+		// system adds some to every file it sees made) as a ._ file of
+		// its own beside it unless told not to.
+		cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8", "COPYFILE_DISABLE=1")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", name, err, out)
 			return

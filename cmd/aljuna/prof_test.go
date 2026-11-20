@@ -342,7 +342,7 @@ func TestCPUProfileForeign(t *testing.T) {
 	slow(t, "samples a sort in libc under every build")
 	for _, b := range buildProf(t) {
 		t.Run(b.name, func(t *testing.T) {
-			p, _ := cpuProfile(t, b, nil, "foreign", "150")
+			p, _ := cpuProfile(t, b, nil, "foreign", "1500")
 			skipUnsampled(t, p)
 			total := p.Total(1)
 			var s strings.Builder

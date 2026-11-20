@@ -1290,6 +1290,9 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 			return fmt.Sprintf("clang: %v\n%s\n--- generated IR ---\n%s", err, out, ll)
 		}
 		args := append(append([]string{}, flags...), "-o", bin, filepath.Join(dir, "prog.c"), rtObj, obj, "-I", include, "-lm")
+		// Where OpenSSL is when the system keeps none (macOS), as
+		// compileC and the driver look for it.
+		args = append(args, target.HostLibraryFlags(libs)...)
 		for _, l := range libs {
 			args = append(args, "-l"+l)
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/poolpOrg/aljunalang/internal/checker"
@@ -79,5 +80,14 @@ func trimPaths(text string, maps [][2]string) string {
 			text = strings.ReplaceAll(text, strings.ReplaceAll(m[0], `\`, `\\`)+`\\`, to)
 		}
 	}
-	return text
+	// A file of the IR's debug information whose name is now relative
+	// is in ".", as the C compiler writes it for a unit with a relative
+	// name: Apple's linker leaves out of a program's debug map a unit
+	// it cannot place, and lldb, dsymutil and a panic's trace then have
+	// no lines for the IR.
+	return relativeDIFile.ReplaceAllString(text, `!DIFile(filename: "$1", directory: ".")`)
 }
+
+// relativeDIFile matches an IR file with a relative name and no
+// directory.
+var relativeDIFile = regexp.MustCompile(`!DIFile\(filename: "([^"/][^"]*)", directory: ""\)`)

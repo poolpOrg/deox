@@ -43,6 +43,10 @@ func TestLLVMDebugMetadata(t *testing.T) {
 	stripped = regexp.MustCompile(`(?m), !dbg ![0-9]+$`).ReplaceAllString(stripped, "")
 	stripped = regexp.MustCompile(`(?m) "frame-pointer"="all"( !dbg ![0-9]+)? \{$`).ReplaceAllString(stripped, " {")
 	stripped = regexp.MustCompile(`(?m)^(module asm .*|![0-9a-z.]+ = .*)\n`).ReplaceAllString(stripped, "")
+	// Less one thing a debug build moves: its stack check comes after
+	// the end of the prologue (dbgPrologueInEntry), so both are
+	// compared without it and with the block it began joined back.
+	stripped, plain = withoutStackCheck(stripped), withoutStackCheck(plain)
 	if strings.TrimRight(stripped, "\n") != strings.TrimRight(plain, "\n") {
 		t.Errorf("the debug IR without its debug information is not the plain IR%s", firstDifference(stripped, plain))
 	}
@@ -249,4 +253,19 @@ func keys(m map[string]string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// withoutStackCheck takes the prologue's stack check out of the IR of
+// every function, checked or a leaf's, and joins the block that
+// followed it to the one before.
+func withoutStackCheck(ir string) string {
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?s)\t%[a-z0-9.]+ = ptrtoint ptr %probe\.[0-9]+ to i64\n.*?stack\.over:\n\tcall void @aj_stack_overflow\(\)\n\tunreachable\n`),
+		regexp.MustCompile(`(?s)\t%leaf\.p = ptrtoint ptr %leaf\.probe to i64\n.*?leaf\.over:\n\tcall void @aj_stack_overflow\(\)\n\tunreachable\n`),
+		regexp.MustCompile(`(?m)^\tbr label %start(\.after)?\n(start(\.after)?:\n)`),
+		regexp.MustCompile(`(?m)^start(\.after)?:\n`),
+	} {
+		ir = re.ReplaceAllString(ir, "")
+	}
+	return strings.ReplaceAll(ir, "%start.after", "%start")
 }

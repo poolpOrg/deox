@@ -2324,11 +2324,17 @@ static void aj_backtrace(void) {
 	}
 	if (lines) aj_bt_lines(&im, fr, n, false);
 #endif
+	const char *prev = NULL;
 	for (int i = 0; i < n; i++) {
 		Dl_info info;
 		size_t mark = b.len;
+		const char *sym = dladdr((char *)pcs[i] - 1, &info) != 0 ? info.dli_sname : NULL;
+		/* An IR function's C entry, as in the ELF loop above: one frame. */
+		bool entry = sym != NULL && prev != NULL && strncmp(prev, "ll_", 3) == 0 && strcmp(prev + 3, sym) == 0;
+		prev = sym;
+		if (entry) continue;
 		aj_bt_puts(&b, "  at ");
-		if (dladdr((char *)pcs[i] - 1, &info) == 0 || info.dli_sname == NULL || !aj_bt_demangle(info.dli_sname, &b)) {
+		if (sym == NULL || !aj_bt_demangle(sym, &b)) {
 			b.len = mark;
 			continue;
 		}

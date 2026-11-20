@@ -93,10 +93,14 @@ build_driver() {
 }
 
 job_lint() {
-	local unformatted
-	unformatted=$(gofmt -l .)
+	local unformatted gofmt
+	# The gofmt of the toolchain go.mod pins, which go switches to: a
+	# gofmt on the PATH from another release aligns some tables
+	# differently (1.27's does) and would ask for changes 1.26's undoes.
+	gofmt="$(go env GOROOT)/bin/gofmt"
+	unformatted=$("$gofmt" -l .)
 	if [ -n "$unformatted" ]; then
-		echo "gofmt -w these files:"
+		echo "$gofmt -w these files:"
 		echo "$unformatted"
 		return 1
 	fi
@@ -167,7 +171,17 @@ job_windows_cross() {
 	driver=$(build_driver)
 	rm -rf cross
 	mkdir cross
-	"$driver" build -target windows/amd64 -o cross/hello.exe examples/hello/hello.aj
+	local probe
+	if ! probe=$("$driver" build -target windows/amd64 -o cross/hello.exe examples/hello/hello.aj 2>&1); then
+		echo "$probe"
+		# A desk without a C compiler for Windows skips the builds, as
+		# the tests above skip; CI installs one and fails without it.
+		if [ "$strict" -eq 0 ] && printf '%s\n' "$probe" | grep -q 'cannot build for windows/amd64'; then
+			echo "skipping the builds for windows/amd64: no C compiler for it here"
+			return 0
+		fi
+		return 1
+	fi
 	for src in examples/*.aj; do
 		name=$(basename "$src" .aj)
 		grep -q '"selftest"' "$src" || continue

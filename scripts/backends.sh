@@ -24,9 +24,10 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
 # What differs from run to run in a correct program: addresses, and how
-# long something took.
+# long something took. The end of a unit is spelled out, not \b, which
+# BSD sed (macOS's) does not read as a word boundary.
 normal() {
-	sed -E 's/0x[0-9a-f]+/0x/g; s/[0-9]+(\.[0-9]+)? ?(ns|µs|us|ms|s)\b/T/g' | head -200
+	sed -E 's/0x[0-9a-f]+/0x/g; s/[0-9]+(\.[0-9]+)? ?(ns|µs|us|ms|s)([^[:alnum:]_]|$)/T\3/g' | head -200
 }
 
 # run BIN: the first lines of what it prints, and how it ended.

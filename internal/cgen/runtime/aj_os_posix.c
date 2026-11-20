@@ -425,6 +425,17 @@ static char **aj_child_env(aj_list_raw *env) {
 	return out;
 }
 
+/* The chdir action of posix_spawn: POSIX 2024 named it without the _np,
+ * and macOS 26 deprecated the old name for the new one, which earlier
+ * releases lack; a build for one of those keeps the old. */
+static int aj_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
+#if defined(__APPLE__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000
+	return posix_spawn_file_actions_addchdir(fa, dir);
+#else
+	return posix_spawn_file_actions_addchdir_np(fa, dir);
+#endif
+}
+
 int aj_rt_spawn(aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *env, int *pid, int *in_fd, int *out_fd, int *err_fd) {
 	aj_string *items = args->items;
 	char **argv = calloc(args->len + 2, sizeof(char *));
@@ -447,7 +458,7 @@ int aj_rt_spawn(aj_string cmd, aj_list_raw *args, aj_string dir, aj_list_raw *en
 		posix_spawn_file_actions_adddup2(&fa, err[1], 2);
 		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
 		for (int i = 0; i < 6; i++) posix_spawn_file_actions_addclose(&fa, fds[i]);
-		if (cdir != NULL) posix_spawn_file_actions_addchdir_np(&fa, cdir);
+		if (cdir != NULL) aj_spawn_addchdir(&fa, cdir);
 		pid_t p;
 		e = posix_spawnp(&p, argv[0], &fa, NULL, argv, envp);
 		if (e == 0) *pid = (int)p;

@@ -13,6 +13,7 @@ package cgen
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -876,10 +877,63 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		}
 		body = strings.Replace(body, "\t@LEAF@\n", check, 1)
 	}
+	if l.g.debug {
+		body = dbgPrologueInEntry(body)
+	}
 	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s)%s {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), fn.attrs+l.dbgDefine(name), size, fn.entry.String(), body)
 	if hasPad {
 		l.emitHandler(fn, name)
 	}
+}
+
+// startRef is a branch's or a phi's reference to the block start.
+var startRef = regexp.MustCompile(`%start(\s|,|\]|$)`)
+
+// dbgPrologueInEntry moves, in a debug build, the stack check after the
+// end of the prologue (dbgEndPrologue), so that the end is in the
+// entry block. LLVM puts the prologue_end mark that lldb stops at on
+// the first instruction of the entry block with a line, and else right
+// after the frame is set up, before the parameters are where their
+// descriptions say (clang 21; gdb and older clangs looked further).
+// The check still runs before the first statement; the parameters'
+// stores before it fall inside its margin, as the spills LLVM makes at
+// -O0 already do. The body is left as it is when the end is not in the
+// block start, or the check's allocas would leave the entry block.
+func dbgPrologueInEntry(body string) string {
+	lines := strings.Split(body, "\n")
+	start, mark := -1, -1
+	for i, ln := range lines {
+		if start < 0 && ln == "start:" {
+			start = i
+			continue
+		}
+		if start >= 0 && strings.HasPrefix(ln, "\tstore volatile i8 0, ptr %dbg.at") {
+			mark = i
+			break
+		}
+		if start >= 0 && ln != "" && !strings.HasPrefix(ln, "\t") {
+			return body // another block begins before the end
+		}
+	}
+	if start < 0 || mark < 0 {
+		return body
+	}
+	var allocas, check []string
+	for _, ln := range lines[:start] {
+		if strings.Contains(ln, " = alloca ") {
+			allocas = append(allocas, ln)
+			continue
+		}
+		check = append(check, startRef.ReplaceAllString(ln, "%start.after$1"))
+	}
+	out := append([]string{}, allocas...)
+	out = append(out, lines[start+1:mark+1]...)
+	out = append(out, check...)
+	out = append(out, "start.after:")
+	for _, ln := range lines[mark+1:] {
+		out = append(out, startRef.ReplaceAllString(ln, "%start.after$1"))
+	}
+	return strings.Join(out, "\n")
 }
 
 // emitHandler writes the panic handler of a function: the slots of its
