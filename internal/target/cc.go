@@ -37,10 +37,18 @@ func (t Target) ThreadFlags() []string {
 // no DLL but the system's; Winsock and the system's random generator;
 // and a main thread stack of 8 MiB, which is what the other systems
 // give and foreign code is promised (SPEC §6.1), where Windows gives
-// 1 MiB.
+// 1 MiB. On macOS: no folding of functions whose code is the same,
+// which the linker there does to an optimised program. A folded
+// function keeps one of its names, and a panic's trace, a profile and
+// a task dump name functions by address: the pieces the compiler moves
+// out of line for a stack overflow are all alike, so every overflow
+// was reported in whichever function came first.
 func (t Target) LDFlags() []string {
-	if t.Resolve().OS == "windows" {
+	switch t.Resolve().OS {
+	case "windows":
 		return []string{"-Wl,-Bstatic", "-lwinpthread", "-Wl,-Bdynamic", "-lws2_32", "-lbcrypt", "-static-libgcc", "-Wl,--stack,8388608"}
+	case "darwin":
+		return []string{"-Wl,-no_deduplicate"}
 	}
 	return nil
 }

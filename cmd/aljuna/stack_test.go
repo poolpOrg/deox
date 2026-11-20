@@ -141,7 +141,7 @@ func TestStackOverflow(t *testing.T) {
 					t.Errorf("a trace of %d lines is not bounded", len(lines))
 				}
 				if !strings.Contains(lines[1], "down") {
-					t.Errorf("the innermost frame is not the recursing function: %q", lines[1])
+					t.Errorf("the innermost frame is not the recursing function: %q\n%s", lines[1], strings.Join(lines[:min(len(lines), 6)], "\n"))
 				}
 			})
 		}
