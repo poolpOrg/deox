@@ -541,26 +541,24 @@ def _aj_tasks():
             if owner != 0 and owner != int(main):
                 tasks.append(_AjTask(2 + si * layout.slab + i, gdb.Value(owner).cast(task_type)))
     tasks = [t for t in tasks if int(t.ptr["state"]) != layout.finished]
-    # Which worker runs which task, and on which thread.
-    lwp = {}
-    pt = _aj_eval("(aj_prof_thread *)aj_prof_threads")
-    while int(pt) != 0 and len(lwp) < 100000:
-        rec = pt.dereference()
-        if int(rec["kind"]) == layout.worker_kind and int(rec["w"]) != 0:
-            lwp[int(rec["w"])] = int(rec["tid"])
-        pt = rec["next"]
+    # Which worker thread runs which task. A thread is a worker's for as
+    # long as it runs tasks; one whose task stays in a foreign call may
+    # have given its queues to another thread, and is listed all the same.
     threads = {}
     for th in gdb.selected_inferior().threads():
         threads[th.ptid[1]] = th
-    sched = _aj_eval("aj_sched")
     running = {}
-    for i in range(int(sched["nworkers"])):
-        w = sched["workers"][i]
-        if int(w) == 0:
-            continue
-        cur = int(w.dereference()["current"])
-        if cur:
-            running[cur] = (int(w.dereference()["id"]), threads.get(lwp.get(int(w))))
+    seen = 0
+    pt = _aj_eval("(aj_prof_thread *)aj_prof_threads")
+    while int(pt) != 0 and seen < 100000:
+        seen += 1
+        rec = pt.dereference()
+        if int(rec["kind"]) == layout.worker_kind and int(rec["w"]) != 0:
+            w = rec["w"].dereference()
+            cur = int(w["current"])
+            if cur:
+                running[cur] = (int(w["id"]), threads.get(int(rec["tid"])))
+        pt = rec["next"]
     for t in tasks:
         if int(t.ptr) in running:
             t.worker, t.thread = running[int(t.ptr)]

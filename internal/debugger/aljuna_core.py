@@ -544,7 +544,7 @@ class AljunaLayout(object):
     """The numbers of the runtime a debugger cannot read from debug
     information, from the table aj_debug_layout of runtime/aj.c."""
 
-    VERSION = 1
+    VERSION = 2
     WAITS = ("", "chan send", "chan receive", "select", "select with no cases", "sleep", "descriptor", "WaitGroup wait", "mutex lock")
 
     def __init__(self, table):

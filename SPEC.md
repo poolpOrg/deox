@@ -1525,8 +1525,58 @@ A worker counts itself idle before its last look at every queue, and a
 worker that stops looking because it found work wakes the next, so a
 task made runnable is found by an idle worker however the two race.
 
-A foreign call that blocks takes its OS thread with it. The scheduler detects
-this and starts another thread so remaining tasks keep running, as Go does.
+A foreign call that blocks takes its OS thread with it and not its
+worker. A worker is two things, as in Go: the queues its tasks are
+scheduled with, of which there are `ALJUNA_WORKERS` (the number of
+processors by default), and the thread that holds them and runs the
+tasks. A thread that enters foreign code leaves its queues where a
+monitor can take them, and takes them back when the call returns: one
+compare-and-swap, about five nanoseconds a call. The monitor is the
+timer's thread. It looks when work is queued and no worker is idle, and
+not otherwise, so a program whose calls into C are short, or that has a
+worker to spare, never wakes it. A worker whose thread it finds in the
+same foreign call twice, a hundred microseconds apart, has its queues
+given to another thread, which runs what is queued there and whatever
+becomes runnable: a timer, a socket, a task another one wakes. The
+returning call finds its queues gone, puts its task on the global queue
+to be run by a thread that has some, and its thread waits to be given
+queues in its turn. A hundred microseconds is ten times what the
+exchange costs (waking a thread, requeueing a task), so a call that
+long loses a tenth at most and the calls that make up ordinary traffic
+with C never pay; a task waits that long for a worker held by C, or a
+millisecond more when the monitor was not yet looking.
+
+What counts as foreign code for this: every call of an `extern "c"`
+function, and so everything the library does through one (SQLite,
+OpenSSL, zlib), for as long as it lasts and whatever it does, block or
+compute; and the system calls of the runtime's own that may block:
+reading and writing a file, a pipe or a terminal (`print` included),
+`sync` and `datasync`. Opening, listing and renaming files still hold
+their worker, as do the calls that never wait (`try_lock`). A worker
+found in foreign code four looks in a row, in whatever calls, is taken
+from as well: a task that makes one short call after another without
+parking, a loop of writes, gives way there to what waits, since
+nothing else interrupts a task that does not park.
+
+Threads are made as they are needed and kept: there are never more
+than the workers plus the calls that were taken from at one time, and
+never more than `ALJUNA_MAX_THREADS` (256) besides the poller's and the
+timer's. At the limit a call keeps its worker, as every call did before
+this existed, until a thread is free. A call that computes in C for a
+long time is given up like one that sleeps, so a program can run more
+threads than it has workers for a while; the limit is what bounds it.
+
+What a task may assume about threads: nothing between two foreign
+calls, and one thread for the length of a call. A task runs on
+whichever thread took it from a queue, and may be on another after any
+operation that parks or after any foreign call that lasted, so state C
+keeps per thread (`errno`, a library's last error, a locale, a GPU
+context) is the task's only inside one call; `errno` is read by the
+call's own wrapper for that reason. A callback from C runs on the
+thread C called it on, under C's frames. It runs without a worker's
+queues, since those may have been given away while C ran: a task it
+spawns or wakes goes to the global queue, and it cannot park, as before
+(§6.1).
 
 ### 6.3 Sharing across tasks
 
@@ -3109,7 +3159,9 @@ signatures and C-layout types at the boundary.
   threads still at work and no thread is reported lost. A worker stops
   between two tasks; one that has not after a tenth of a second (a
   task inside a C call that blocks, a task that never parks) is left
-  running and the process exits as before. `valgrind
+  running and the process exits as before. The threads made for
+  workers that foreign calls held (§6.2) are stopped and joined the
+  same way. `valgrind
   --error-exitcode=1 --leak-check=full` on the examples and on the
   standard library's tests reports no error and nothing definitely
   lost. A panic aborts at once, with its threads as they are, so its
@@ -3217,14 +3269,16 @@ signatures and C-layout types at the boundary.
   stack (8 MiB), and a callback from C into generated code moves back
   onto the task's stack for its duration, nesting either way; a callback
   cannot park, so a channel, timer or socket operation inside one is a
-  panic. Not yet as designed: no thread is started in the place of a
-  worker that a foreign call holds (§6.2), so a call that blocks keeps
-  the tasks queued on its worker waiting until another worker is free
-  to steal them, and with one worker keeps the program. The runtime's
-  own blocking call is off the workers: a host name is looked up by
+  panic. A worker that a foreign call holds is given another thread
+  (§6.2): its queues are an object of their own (`aj_proc`), its
+  thread another (`aj_worker`), and the monitor that moves the first
+  between threads runs on the timer's thread, woken by a push that
+  finds no worker idle. One blocking call is kept off the workers
+  another way: a host name is looked up by
   the system's resolver on a helper thread (eight at most, each gone
-  when no lookup is left) while the task parks, and a stop channel ends
-  the wait and lets the late answer be dropped. Stacks are as designed: slabs without guard pages, overflow caught
+  when no lookup is left) while the task parks, because a stop channel
+  ends that wait and lets the late answer be dropped, which a call
+  made on the task's own thread could not offer. Stacks are as designed: slabs without guard pages, overflow caught
   by the prologue check every generated function starts with, 64 KiB
   below the limit kept for the runtime's own frames. The check reads no
   thread-local: stacks are a power of two in size and aligned to the

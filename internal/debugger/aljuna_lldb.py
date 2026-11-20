@@ -297,20 +297,22 @@ def _aj_tasks(target, process):
             if owner and owner != main_addr:
                 tasks.append((2 + si * layout.slab + i, target.CreateValueFromAddress("task", lldb.SBAddress(base + (i + 1) * size - 8, target), task_type)))
     tasks = [(tid, t) for tid, t in tasks if _aj_member(t, "state").GetValueAsSigned(0) != layout.finished]
-    tids = {}
-    pt = _aj_word(process, _aj_global(target, "aj_prof_threads").GetLoadAddress())
-    while pt != 0 and len(tids) < 100000:
-        rec = _aj_at(target, pt, "aj_prof_thread")
-        if _aj_member(rec, "kind").GetValueAsSigned(0) == layout.worker_kind:
-            tids[_aj_member(rec, "w").GetValueAsUnsigned(0)] = _aj_member(rec, "tid").GetValueAsSigned(0)
-        pt = _aj_member(rec, "next").GetValueAsUnsigned(0)
+    # Which worker thread runs which task. A thread is a worker's for as
+    # long as it runs tasks; one whose task stays in a foreign call may
+    # have given its queues to another thread, and is listed all the same.
     running = {}
-    workers = _aj_member(sched, "workers")
-    for i in range(_aj_member(sched, "nworkers").GetValueAsSigned(0)):
-        w = workers.GetChildAtIndex(i, lldb.eNoDynamicValues, True)
-        cur = _aj_member(w, "current").GetValueAsUnsigned(0)
-        if cur:
-            running[cur] = (_aj_member(w, "id").GetValueAsSigned(0), process.GetThreadByID(tids.get(w.GetValueAsUnsigned(0), 0)))
+    seen = 0
+    pt = _aj_word(process, _aj_global(target, "aj_prof_threads").GetLoadAddress())
+    while pt != 0 and seen < 100000:
+        seen += 1
+        rec = _aj_at(target, pt, "aj_prof_thread")
+        waddr = _aj_member(rec, "w").GetValueAsUnsigned(0)
+        if _aj_member(rec, "kind").GetValueAsSigned(0) == layout.worker_kind and waddr != 0:
+            w = _aj_at(target, waddr, "aj_worker")
+            cur = _aj_member(w, "current").GetValueAsUnsigned(0)
+            if cur:
+                running[cur] = (_aj_member(w, "id").GetValueAsSigned(0), process.GetThreadByID(_aj_member(rec, "tid").GetValueAsSigned(0)))
+        pt = _aj_member(rec, "next").GetValueAsUnsigned(0)
     return layout, tasks, running
 
 

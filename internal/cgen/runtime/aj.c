@@ -297,8 +297,14 @@ static void aj_write_raw(int fd, const char *p, aj_size left) {
 	}
 }
 
+static inline uint32_t aj_block_begin(void);
+static void aj_block_end(uint32_t call);
+
+/* A write to a terminal, a pipe or a file may block (aj_block_begin):
+ * the lock is taken and released in between, on one thread. */
 static void aj_print_fd(int fd, aj_string s) {
 	char buf[4096];
+	uint32_t call = aj_block_begin();
 	pthread_mutex_lock(&aj_print_mu);
 	if (s.len < sizeof buf) {
 		memcpy(buf, aj_str_data(s), s.len);
@@ -309,6 +315,7 @@ static void aj_print_fd(int fd, aj_string s) {
 		aj_write_raw(fd, "\n", 1);
 	}
 	pthread_mutex_unlock(&aj_print_mu);
+	aj_block_end(call);
 }
 
 void aj_print(aj_string s) { aj_print_fd(1, s); }
@@ -666,30 +673,61 @@ static aj_task *aj_main_task_ptr;
 
 #define AJ_LOCAL_CAP 256
 
-typedef struct aj_worker {
-	aj_ctx ctx;
-	aj_task *current;
+/* A worker is two things, as in Go: the state tasks are scheduled
+ * with (aj_proc: the next slot, the ring, what a thread caches while it
+ * runs tasks), of which there are ALJUNA_WORKERS, and the OS thread that
+ * holds one and runs its tasks (aj_worker). They part when a task stays
+ * in foreign code: the thread is C's for as long as the call lasts, and
+ * the monitor gives the state to another thread (aj_mon_scan) so that
+ * what is queued there, and what becomes runnable meanwhile, runs.
+ *
+ * status says who may use a proc. Zero: the thread that holds it. A
+ * thread that enters foreign code leaves there the number of the call,
+ * which is odd and the proc's own count (fcall), and whoever moves that
+ * back to zero with a compare-and-swap holds the proc from then on: the
+ * same thread when its call returns, which is all a short call costs,
+ * or the monitor on behalf of another thread. The number lets the
+ * monitor tell one long call from many short ones, and a thread that
+ * comes back late from another thread's call. */
+typedef struct aj_proc {
 	int id;
+	_Atomic uint32_t status;
+	uint32_t fcall; /* the holder's */
 	/* The task readied last by the running task: run next, on this very
 	 * thread, so a hand-off between two tasks never leaves the core. Only
-	 * the owner fills it; a worker with nothing to do takes from it what
+	 * the holder fills it; a worker with nothing to do takes from it what
 	 * has waited AJ_NEXT_GRACE_NS (aj_steal_next), which next_seq, counting
 	 * the fills, lets it tell. */
 	_Atomic(aj_task *) runnext;
 	_Atomic uint32_t next_seq;
-	uint32_t *seen;   /* aj_steal_next's: the other workers' next_seq */
+	uint32_t *seen;   /* aj_steal_next's: the other procs' next_seq */
 	int64_t noted_at; /* and when they were noted, or 0 */
-	uint32_t tick;        /* scheduling turns, for the fairness checks */
+	uint32_t tick;    /* scheduling turns, for the fairness checks */
 	/* A ring of runnable tasks; stealers take from it under mu. */
 	pthread_mutex_t mu;
 	aj_task *local[AJ_LOCAL_CAP];
 	uint32_t head, tail;
 	uint32_t rng;
 	bool spinning; /* counted in aj_sched.spinning */
-	bool ending;   /* this worker began the end of the process (aj_stop) */
 	/* A few stacks of finished tasks, reused without the global lock. */
 	void *stacks[16];
 	int nstacks;
+	struct aj_proc *pending; /* aj_mon.pending's link */
+} aj_proc;
+
+typedef struct aj_worker {
+	aj_ctx ctx; /* the thread's scheduler loop, while a task runs */
+	aj_task *current;
+	int id; /* the thread's number: its place in aj_stop.threads */
+	/* The proc this thread holds, or left when it entered foreign code;
+	 * NULL once it found that one taken (aj_proc_lost), until it is
+	 * given another. Only the thread itself reads it, and writes it but
+	 * for the monitor's gift to a spare. */
+	aj_proc *p;
+	bool ending; /* this thread began the end of the process (aj_stop) */
+	/* A thread without a proc waits here for one (aj_spare_wait). */
+	struct aj_worker *spare_next;
+	pthread_cond_t cv;
 #ifdef AJ_ASAN
 	/* The thread's own stack, as the sanitizer reported it when the
 	 * first task left it, and its fake frames while a task runs. */
@@ -815,8 +853,8 @@ static struct {
 	_Atomic int idle;     /* workers parked on cv */
 	_Atomic int spinning; /* workers looking for work after a wake-up */
 	int wakes;            /* wake-ups sent and not yet taken: never more than idle */
-	int nworkers;
-	aj_worker **workers;
+	int nworkers; /* the number of procs */
+	aj_proc **procs;
 	aj_size stack_size; /* the default, a power of two */
 	/* Stacks of finished tasks, reused: those of the default size, and
 	 * a few larger ones. */
@@ -899,6 +937,8 @@ static aj_task *aj_global_pop_locked(void) {
 	return t;
 }
 
+static void aj_mon_kick(void);
+
 /* Wakes one parked worker when nobody is already looking for work.
  * Called after the work is where a worker can find it. No wake-up is
  * lost to the unlocked reads: a worker counts itself idle before its
@@ -906,7 +946,12 @@ static aj_task *aj_global_pop_locked(void) {
  * with work in hand wakes the next (aj_stop_spinning), so either this
  * reads the count that worker left or that worker sees this work. */
 static void aj_wake_one(void) {
-	if (atomic_load(&aj_sched.idle) == 0) return;
+	if (atomic_load(&aj_sched.idle) == 0) {
+		/* Work and nobody free to take it: if a worker is held by a
+		 * foreign call, the monitor finds it another thread. */
+		aj_mon_kick();
+		return;
+	}
 	if (atomic_load(&aj_sched.spinning) > 0) return;
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.idle > aj_sched.wakes && aj_sched.spinning == 0) {
@@ -920,9 +965,9 @@ static void aj_wake_one(void) {
 /* A woken worker that found work stops spinning, and hands the baton
  * on: while it was counted, pushes woke nobody, and what they pushed may
  * be more than the one task it found. */
-static void aj_stop_spinning(aj_worker *w) {
-	if (!w->spinning) return;
-	w->spinning = false;
+static void aj_stop_spinning(aj_proc *p) {
+	if (!p->spinning) return;
+	p->spinning = false;
 	atomic_fetch_sub(&aj_sched.spinning, 1);
 	aj_wake_one();
 }
@@ -936,31 +981,31 @@ static void aj_global_push(aj_task *t) {
 
 /* Pushes onto the worker's ring; when it is full, half moves to the
  * global queue so stealers and idle workers can find it. */
-static void aj_local_push(aj_worker *w, aj_task *t) {
-	pthread_mutex_lock(&w->mu);
-	if (w->tail - w->head == AJ_LOCAL_CAP) {
+static void aj_local_push(aj_proc *p, aj_task *t) {
+	pthread_mutex_lock(&p->mu);
+	if (p->tail - p->head == AJ_LOCAL_CAP) {
 		uint32_t n = AJ_LOCAL_CAP / 2;
 		pthread_mutex_lock(&aj_sched.mu);
-		for (uint32_t i = 0; i < n; i++) aj_global_push_locked(w->local[(w->head++) % AJ_LOCAL_CAP]);
+		for (uint32_t i = 0; i < n; i++) aj_global_push_locked(p->local[(p->head++) % AJ_LOCAL_CAP]);
 		pthread_mutex_unlock(&aj_sched.mu);
-		pthread_mutex_unlock(&w->mu);
+		pthread_mutex_unlock(&p->mu);
 		aj_wake_one();
-		pthread_mutex_lock(&w->mu);
+		pthread_mutex_lock(&p->mu);
 	}
-	w->local[(w->tail++) % AJ_LOCAL_CAP] = t;
-	pthread_mutex_unlock(&w->mu);
+	p->local[(p->tail++) % AJ_LOCAL_CAP] = t;
+	pthread_mutex_unlock(&p->mu);
 }
 
-static aj_task *aj_local_pop(aj_worker *w) {
-	pthread_mutex_lock(&w->mu);
+static aj_task *aj_local_pop(aj_proc *p) {
+	pthread_mutex_lock(&p->mu);
 	aj_task *t = NULL;
-	if (w->tail != w->head) t = w->local[(w->head++) % AJ_LOCAL_CAP];
-	pthread_mutex_unlock(&w->mu);
+	if (p->tail != p->head) t = p->local[(p->head++) % AJ_LOCAL_CAP];
+	pthread_mutex_unlock(&p->mu);
 	return t;
 }
 
 /* Takes half of a victim's ring into w's; returns one to run. */
-static aj_task *aj_steal(aj_worker *w, aj_worker *victim) {
+static aj_task *aj_steal(aj_proc *p, aj_proc *victim) {
 	pthread_mutex_lock(&victim->mu);
 	uint32_t n = (victim->tail - victim->head + 1) / 2;
 	if (n == 0) {
@@ -968,10 +1013,10 @@ static aj_task *aj_steal(aj_worker *w, aj_worker *victim) {
 		return NULL;
 	}
 	aj_task *first = victim->local[(victim->head++) % AJ_LOCAL_CAP];
-	pthread_mutex_lock(&w->mu);
-	for (uint32_t i = 1; i < n && w->tail - w->head < AJ_LOCAL_CAP; i++)
-		w->local[(w->tail++) % AJ_LOCAL_CAP] = victim->local[(victim->head++) % AJ_LOCAL_CAP];
-	pthread_mutex_unlock(&w->mu);
+	pthread_mutex_lock(&p->mu);
+	for (uint32_t i = 1; i < n && p->tail - p->head < AJ_LOCAL_CAP; i++)
+		p->local[(p->tail++) % AJ_LOCAL_CAP] = victim->local[(victim->head++) % AJ_LOCAL_CAP];
+	pthread_mutex_unlock(&p->mu);
 	pthread_mutex_unlock(&victim->mu);
 	return first;
 }
@@ -979,23 +1024,25 @@ static aj_task *aj_steal(aj_worker *w, aj_worker *victim) {
 static void aj_ready(aj_task *t) {
 	t->state = AJ_RUNNABLE;
 	aj_worker *w = aj_cur_worker;
-	if (w == NULL) {
-		/* From the poller or timer thread. */
+	aj_proc *p = w == NULL ? NULL : w->p;
+	if (p == NULL) {
+		/* From the poller or timer thread, or in a callback from C on
+		 * a thread whose proc was taken meanwhile. */
 		aj_global_push(t);
 		return;
 	}
 	aj_task *old;
 	if (aj_sched.nworkers == 1) {
 		/* Nobody to take from the slot: no need to lock the bus. */
-		old = atomic_load_explicit(&w->runnext, memory_order_relaxed);
-		atomic_store_explicit(&w->runnext, t, memory_order_relaxed);
+		old = atomic_load_explicit(&p->runnext, memory_order_relaxed);
+		atomic_store_explicit(&p->runnext, t, memory_order_relaxed);
 	} else {
 		/* Another worker may be taking what is there; and the wake-up
 		 * below must read the idle count after this store is seen. */
-		old = atomic_exchange(&w->runnext, t);
-		atomic_store_explicit(&w->next_seq, atomic_load_explicit(&w->next_seq, memory_order_relaxed) + 1, memory_order_release);
+		old = atomic_exchange(&p->runnext, t);
+		atomic_store_explicit(&p->next_seq, atomic_load_explicit(&p->next_seq, memory_order_relaxed) + 1, memory_order_release);
 	}
-	if (old != NULL) aj_local_push(w, old);
+	if (old != NULL) aj_local_push(p, old);
 	/* Someone else can take the displaced task, or t itself if this
 	 * task runs on for long. */
 	aj_wake_one();
@@ -1012,17 +1059,17 @@ static void aj_ready(aj_task *t) {
  * period. The first call notes every filled slot; a later one, once the
  * grace is over, takes from a slot that was not refilled meanwhile, and
  * notes again. */
-static aj_task *aj_steal_next(aj_worker *w) {
+static aj_task *aj_steal_next(aj_proc *p) {
 	int n = aj_sched.nworkers;
 	if (n == 1) return NULL;
 	for (int round = 0; round < 2; round++) {
-		if (w->noted_at != 0) {
-			if (aj_now_ns() - w->noted_at < AJ_NEXT_GRACE_NS) return NULL;
-			w->noted_at = 0;
+		if (p->noted_at != 0) {
+			if (aj_now_ns() - p->noted_at < AJ_NEXT_GRACE_NS) return NULL;
+			p->noted_at = 0;
 			for (int i = 0; i < n; i++) {
-				if (w->seen[i] == 0) continue;
-				aj_worker *v = aj_sched.workers[i];
-				if (((atomic_load_explicit(&v->next_seq, memory_order_acquire) << 1) | 1) != w->seen[i]) continue;
+				if (p->seen[i] == 0) continue;
+				aj_proc *v = aj_sched.procs[i];
+				if (((atomic_load_explicit(&v->next_seq, memory_order_acquire) << 1) | 1) != p->seen[i]) continue;
 				aj_task *t = atomic_load_explicit(&v->runnext, memory_order_acquire);
 				if (t != NULL && atomic_compare_exchange_strong(&v->runnext, &t, NULL)) return t;
 			}
@@ -1030,42 +1077,42 @@ static aj_task *aj_steal_next(aj_worker *w) {
 		if (round == 1) break;
 		bool any = false;
 		for (int i = 0; i < n; i++) {
-			aj_worker *v = aj_sched.workers[i];
+			aj_proc *v = aj_sched.procs[i];
 			/* An odd mark is a slot seen filled. */
-			w->seen[i] = 0;
-			if (v == w || atomic_load(&v->runnext) == NULL) continue;
-			w->seen[i] = (atomic_load_explicit(&v->next_seq, memory_order_acquire) << 1) | 1;
+			p->seen[i] = 0;
+			if (v == p || atomic_load(&v->runnext) == NULL) continue;
+			p->seen[i] = (atomic_load_explicit(&v->next_seq, memory_order_acquire) << 1) | 1;
 			any = true;
 		}
 		if (!any) return NULL;
-		w->noted_at = aj_now_ns();
+		p->noted_at = aj_now_ns();
 		return NULL;
 	}
 	return NULL;
 }
 
 /* Takes one task, and a batch for w's ring, from the global queue. */
-static aj_task *aj_global_take(aj_worker *w) {
+static aj_task *aj_global_take(aj_proc *p) {
 	pthread_mutex_lock(&aj_sched.mu);
 	aj_task *t = aj_global_pop_locked();
 	if (t != NULL) {
 		/* Bring a batch along so the next few are local. */
-		pthread_mutex_lock(&w->mu);
-		for (int i = 0; i < 32 && aj_sched.head != NULL && w->tail - w->head < AJ_LOCAL_CAP; i++)
-			w->local[(w->tail++) % AJ_LOCAL_CAP] = aj_global_pop_locked();
-		pthread_mutex_unlock(&w->mu);
+		pthread_mutex_lock(&p->mu);
+		for (int i = 0; i < 32 && aj_sched.head != NULL && p->tail - p->head < AJ_LOCAL_CAP; i++)
+			p->local[(p->tail++) % AJ_LOCAL_CAP] = aj_global_pop_locked();
+		pthread_mutex_unlock(&p->mu);
 	}
 	pthread_mutex_unlock(&aj_sched.mu);
 	return t;
 }
 
 /* One task from another worker's ring, with half of what else is there. */
-static aj_task *aj_steal_any(aj_worker *w) {
+static aj_task *aj_steal_any(aj_proc *p) {
 	for (int i = 0; i < aj_sched.nworkers; i++) {
-		w->rng = w->rng * 1664525u + 1013904223u;
-		aj_worker *v = aj_sched.workers[(w->rng >> 16) % (uint32_t)aj_sched.nworkers];
-		if (v == w || v->tail == v->head) continue;
-		aj_task *t = aj_steal(w, v);
+		p->rng = p->rng * 1664525u + 1013904223u;
+		aj_proc *v = aj_sched.procs[(p->rng >> 16) % (uint32_t)aj_sched.nworkers];
+		if (v == p || v->tail == v->head) continue;
+		aj_task *t = aj_steal(p, v);
 		if (t != NULL) return t;
 	}
 	return NULL;
@@ -1075,36 +1122,36 @@ static aj_task *aj_steal_any(aj_worker *w) {
 
 /* Finds the next task for w: its next slot, its ring, the global queue,
  * then other workers' rings and next slots; spins briefly, then parks. */
-static aj_task *aj_next_task(aj_worker *w) {
+static aj_task *aj_next_task(aj_proc *p) {
 	int spins = 0;
 	/* Fairness, as Go keeps it: tasks that hand work to each other
 	 * through channels refill the next slot for ever, so now and then
 	 * the global queue, where the timer and the poller put what they
 	 * wake, and the ring are served first. */
-	w->tick++;
-	if (w->tick % 61 == 0 && aj_sched.head != NULL) {
+	p->tick++;
+	if (p->tick % 61 == 0 && aj_sched.head != NULL) {
 		pthread_mutex_lock(&aj_sched.mu);
 		aj_task *g = aj_global_pop_locked();
 		pthread_mutex_unlock(&aj_sched.mu);
 		if (g != NULL) return g;
 	}
-	if (w->tick % 31 == 0 && w->tail != w->head) {
-		aj_task *displaced = atomic_exchange(&w->runnext, NULL);
-		if (displaced != NULL) aj_local_push(w, displaced);
+	if (p->tick % 31 == 0 && p->tail != p->head) {
+		aj_task *displaced = atomic_exchange(&p->runnext, NULL);
+		if (displaced != NULL) aj_local_push(p, displaced);
 	}
 	for (;;) {
-		aj_task *t = atomic_load_explicit(&w->runnext, memory_order_relaxed);
+		aj_task *t = atomic_load_explicit(&p->runnext, memory_order_relaxed);
 		/* Only this worker fills the slot: one that is gone was taken. */
 		if (t != NULL) {
-			if (aj_sched.nworkers == 1) atomic_store_explicit(&w->runnext, NULL, memory_order_relaxed);
-			else if (!atomic_compare_exchange_strong(&w->runnext, &t, NULL)) t = NULL;
+			if (aj_sched.nworkers == 1) atomic_store_explicit(&p->runnext, NULL, memory_order_relaxed);
+			else if (!atomic_compare_exchange_strong(&p->runnext, &t, NULL)) t = NULL;
 		}
-		if (t == NULL) t = aj_local_pop(w);
-		if (t == NULL && aj_sched.head != NULL) t = aj_global_take(w); /* unlocked hint; the pop re-checks */
-		if (t == NULL) t = aj_steal_any(w);
-		if (t == NULL) t = aj_steal_next(w);
+		if (t == NULL) t = aj_local_pop(p);
+		if (t == NULL && aj_sched.head != NULL) t = aj_global_take(p); /* unlocked hint; the pop re-checks */
+		if (t == NULL) t = aj_steal_any(p);
+		if (t == NULL) t = aj_steal_next(p);
 		if (t != NULL) {
-			aj_stop_spinning(w);
+			aj_stop_spinning(p);
 			return t;
 		}
 		if (aj_stopping()) return NULL;
@@ -1117,22 +1164,22 @@ static aj_task *aj_next_task(aj_worker *w) {
 		 * push from here on sends a wake-up, and looks once more for
 		 * what was pushed before and woke nobody. */
 		pthread_mutex_lock(&aj_sched.mu);
-		if (w->spinning) {
-			w->spinning = false;
+		if (p->spinning) {
+			p->spinning = false;
 			aj_sched.spinning--;
 		}
 		aj_sched.idle++;
 		pthread_mutex_unlock(&aj_sched.mu);
 		if (!aj_stopping()) {
-			if (aj_sched.head != NULL) t = aj_global_take(w);
-			if (t == NULL) t = aj_steal_any(w);
+			if (aj_sched.head != NULL) t = aj_global_take(p);
+			if (t == NULL) t = aj_steal_any(p);
 			if (t == NULL) {
-				w->noted_at = 0;
-				t = aj_steal_next(w);
+				p->noted_at = 0;
+				t = aj_steal_next(p);
 			}
 		}
 		pthread_mutex_lock(&aj_sched.mu);
-		if (t == NULL && w->noted_at != 0) {
+		if (t == NULL && p->noted_at != 0) {
 			/* A next slot was filled: the worker sleeps through the grace
 			 * where a wake-up still reaches it, then looks again. */
 			struct timespec until;
@@ -1147,9 +1194,9 @@ static aj_task *aj_next_task(aj_worker *w) {
 			}
 			if (aj_sched.wakes == 0 && !aj_stopping()) {
 				pthread_mutex_unlock(&aj_sched.mu);
-				while (w->noted_at != 0 && aj_now_ns() - w->noted_at < AJ_NEXT_GRACE_NS) aj_cpu_relax();
-				if (w->noted_at != 0) t = aj_steal_next(w);
-				w->noted_at = 0;
+				while (p->noted_at != 0 && aj_now_ns() - p->noted_at < AJ_NEXT_GRACE_NS) aj_cpu_relax();
+				if (p->noted_at != 0) t = aj_steal_next(p);
+				p->noted_at = 0;
 				pthread_mutex_lock(&aj_sched.mu);
 			}
 		}
@@ -1161,11 +1208,11 @@ static aj_task *aj_next_task(aj_worker *w) {
 		 * would be left for it. */
 		if (aj_sched.wakes > 0 && (t == NULL || aj_sched.wakes > aj_sched.idle)) {
 			aj_sched.wakes--;
-			w->spinning = true;
+			p->spinning = true;
 		}
 		pthread_mutex_unlock(&aj_sched.mu);
 		if (t != NULL) {
-			aj_stop_spinning(w);
+			aj_stop_spinning(p);
 			return t;
 		}
 		if (aj_stopping()) return NULL;
@@ -1236,7 +1283,8 @@ static void aj_big_stack_free(void *stack, aj_size size) {
 static void *aj_stack_alloc(aj_size size) {
 	if (size != aj_sched.stack_size) return aj_big_stack_alloc(size);
 	aj_worker *w = aj_cur_worker;
-	if (w != NULL && w->nstacks > 0) return w->stacks[--w->nstacks];
+	aj_proc *p = w == NULL ? NULL : w->p;
+	if (p != NULL && p->nstacks > 0) return p->stacks[--p->nstacks];
 	pthread_mutex_lock(&aj_sched.mu);
 	if (aj_sched.nfree == 0) {
 		/* A slab is aligned to the stack size, so every stack in it is. */
@@ -1269,8 +1317,9 @@ static void aj_stack_free(void *stack, aj_size size) {
 		return;
 	}
 	aj_worker *w = aj_cur_worker;
-	if (w != NULL && w->nstacks < 16) {
-		w->stacks[w->nstacks++] = stack;
+	aj_proc *p = w == NULL ? NULL : w->p;
+	if (p != NULL && p->nstacks < 16) {
+		p->stacks[p->nstacks++] = stack;
 		return;
 	}
 	pthread_mutex_lock(&aj_sched.mu);
@@ -1407,9 +1456,85 @@ __attribute__((noinline)) aj_size aj_stack_remaining(void) {
 #define AJ_SP_HERE() ({ char here_; (uintptr_t)&here_; })
 #endif
 
+/* A thread about to run code that is not the scheduler's to interrupt
+ * (a foreign call, a system call that may block) leaves its proc where
+ * the monitor can take it. */
+static inline uint32_t aj_proc_release(aj_worker *w) {
+	aj_proc *p = w->p;
+	if (p == NULL) return 0;
+	p->fcall += 2;
+	atomic_store_explicit(&p->status, p->fcall, memory_order_release);
+	return p->fcall;
+}
+
+/* And takes it back, by the number it left: true when the proc is the
+ * thread's again, false when the monitor gave it away (or the thread
+ * had none). The thread then has no
+ * proc, w->p is NULL, and what it runs until it gets one works without:
+ * tasks it readies go to the global queue and stacks come from the
+ * shared pool, as they do on the poller's thread or on one of C's. */
+static inline bool aj_proc_retake(aj_worker *w, uint32_t call) {
+	aj_proc *p = w->p;
+	if (p == NULL) return false;
+	uint32_t was = call;
+	if (__builtin_expect(atomic_compare_exchange_strong(&p->status, &was, 0), 1)) return true;
+	w->p = NULL;
+	return false;
+}
+
+/* The task's thread lost its proc while the task was in foreign code,
+ * and the task is back on its own stack: it goes to the global queue,
+ * for a thread that has a proc, and this thread waits for one
+ * (aj_schedule). Returns when the task runs again, on whatever thread. */
+static __attribute__((noinline)) void aj_proc_lost(aj_worker *w, aj_task *t) {
+	t->state = AJ_RUNNABLE;
+	aj_ctx_switch(&t->ctx, &w->ctx);
+}
+
+/* Around a system call of the runtime's own that may block (a read or
+ * write of a file, fsync, a write to a terminal or a pipe that is
+ * full): to the monitor the same as a foreign call, without the change
+ * of stack. Between the two the thread makes the call and reads errno,
+ * nothing else; after aj_block_end the task may be on another thread,
+ * so errno is read before it. Off a task, and under frames of C (a
+ * callback), nothing moves. */
+static inline uint32_t aj_block_begin(void) {
+	aj_worker *w = aj_cur_worker;
+	return w != NULL && w->current != NULL ? aj_proc_release(w) : 0;
+}
+
+static __attribute__((noinline)) void aj_block_end(uint32_t call) {
+	if (call == 0) return;
+	aj_worker *w = aj_worker_now();
+	if (aj_proc_retake(w, call)) return;
+	aj_task *t = w->current;
+	if (t->callback > 0) return;
+	aj_proc_lost(w, t);
+}
+
+/* The system calls made that way. Each returns what the call returned
+ * and leaves its errno in *err. */
+static __attribute__((noinline)) ssize_t aj_block_read(int fd, void *p, size_t n, int *err) {
+	uint32_t call = aj_block_begin();
+	ssize_t r = read(fd, p, n);
+	*err = r < 0 ? errno : 0;
+	aj_block_end(call);
+	return r;
+}
+
+static __attribute__((noinline)) ssize_t aj_block_write(int fd, const void *p, size_t n, int *err) {
+	uint32_t call = aj_block_begin();
+	ssize_t r = write(fd, p, n);
+	*err = r < 0 ? errno : 0;
+	aj_block_end(call);
+	return r;
+}
+
 /* The system stack is the worker thread's own: below the scheduler loop
  * suspended in aj_ctx_switch, or below the innermost callback when one is
- * in progress. */
+ * in progress. The thread's proc is left for the monitor to take if the
+ * call lasts; a call that returns to find it taken continues on another
+ * thread. A call made from a callback has no proc to leave. */
 void aj_foreign_call(void (*fn)(void *), void *arg) {
 	aj_worker *w = aj_worker_now();
 	aj_task *t = w == NULL ? NULL : w->current;
@@ -1422,11 +1547,14 @@ void aj_foreign_call(void (*fn)(void *), void *arg) {
 	t->task_sp = AJ_SP_HERE();
 	t->task_fp = (uintptr_t)__builtin_frame_address(0);
 	t->foreign++;
+	uint32_t call = aj_proc_release(w);
 	aj_vg_enter_stack((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15));
 	AJ_CALL_ON_STACK((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg, w->asan_bottom, w->asan_size);
+	/* C returns on the thread it was called on: w is still this one. */
 	t->foreign--;
 	t->task_sp = saved_sp;
 	t->task_fp = saved_fp;
+	if (!aj_proc_retake(w, call) && t->callback == 0) aj_proc_lost(w, t);
 }
 
 void aj_callback_call(void (*fn)(void *), void *arg) {
@@ -1457,10 +1585,17 @@ void aj_callback_call(void (*fn)(void *), void *arg) {
 	uintptr_t saved_sp = t->sys_sp;
 	t->sys_sp = AJ_SP_HERE();
 	t->callback++;
+	/* The proc was left when the foreign call began and is not taken
+	 * back for the callback, which costs nothing that way and leaves
+	 * the monitor one long call to see, however often it calls back.
+	 * Generated code runs without a proc meanwhile (aj_proc_retake). */
+	aj_proc *left = w->p;
+	w->p = NULL;
 	aj_vg_enter_stack((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15));
 	AJ_CALL_ON_STACK((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg, t->stack, t->stack_size);
 	t->callback--;
 	t->sys_sp = saved_sp;
+	w->p = left;
 }
 
 /* aj_park switches to the worker; the worker releases the given mutexes
@@ -1494,6 +1629,32 @@ void aj_yield(void) {
 	aj_asan_in_task(t);
 }
 
+/* The monitor (aj_mon_scan, on the timer's thread) and the threads it
+ * keeps for procs it takes from foreign calls.
+ *
+ * spares are threads without a proc, each waiting on its own condition
+ * variable: a thread whose proc was taken ends up here once its call
+ * has returned and its task is requeued, so there are never more
+ * threads than the workers plus the foreign calls that were taken from
+ * at one time, and never more than max_threads. At that limit a proc
+ * stays with its call, which then holds a worker as every such call did
+ * before. pending holds a proc that was taken and found no thread (one
+ * could not be created): the next spare takes it. All under mu. */
+static struct {
+	pthread_mutex_t mu;
+	aj_worker *spares;
+	aj_proc *pending;
+	int nthreads, max_threads;
+	_Atomic int armed;  /* the monitor is scanning, or will: no kick needed */
+	_Atomic int kicked; /* a kick it has not seen yet */
+	/* The monitor's own: the call each proc was in at the last scan,
+	 * and at how many scans in a row it was in one. */
+	uint32_t *seen;
+	uint8_t *streak;
+} aj_mon = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+#define AJ_MAX_THREADS 256
+
 static void aj_poll_init(void);
 static void aj_timer_init(void);
 static void aj_poll_stop(void);
@@ -1509,6 +1670,9 @@ static bool aj_stop_begin(int code) {
 	pthread_mutex_lock(&aj_sched.mu);
 	pthread_cond_broadcast(&aj_sched.cv);
 	pthread_mutex_unlock(&aj_sched.mu);
+	pthread_mutex_lock(&aj_mon.mu);
+	for (aj_worker *w = aj_mon.spares; w != NULL; w = w->spare_next) pthread_cond_signal(&w->cv);
+	pthread_mutex_unlock(&aj_mon.mu);
 	aj_timer_stop();
 	aj_poll_stop();
 	return true;
@@ -1609,11 +1773,156 @@ __attribute__((noreturn)) void aj_exit(int code) {
 	abort();
 }
 
+/* A thread without a proc waits to be given one. False at the end of
+ * the process. */
+static bool aj_spare_wait(aj_worker *w) {
+	pthread_mutex_lock(&aj_mon.mu);
+	if (aj_mon.pending != NULL) {
+		w->p = aj_mon.pending;
+		aj_mon.pending = w->p->pending;
+	} else {
+		w->spare_next = aj_mon.spares;
+		aj_mon.spares = w;
+		/* The end is announced under this lock (aj_stop_begin). */
+		while (w->p == NULL && !aj_stopping()) pthread_cond_wait(&w->cv, &aj_mon.mu);
+		if (w->p == NULL) {
+			aj_worker **at = &aj_mon.spares;
+			while (*at != NULL && *at != w) at = &(*at)->spare_next;
+			if (*at == w) *at = w->spare_next;
+		}
+	}
+	pthread_mutex_unlock(&aj_mon.mu);
+	return w->p != NULL;
+}
+
+static void *aj_worker_main(void *p);
+
+/* Gives a proc the monitor took to a thread: a spare, or a new one.
+ * False when there is neither, and the proc is left pending. */
+static bool aj_mon_hand(aj_proc *p) {
+	pthread_mutex_lock(&aj_mon.mu);
+	aj_worker *w = aj_mon.spares;
+	if (w != NULL) {
+		aj_mon.spares = w->spare_next;
+		w->p = p;
+		pthread_cond_signal(&w->cv);
+		pthread_mutex_unlock(&aj_mon.mu);
+		return true;
+	}
+	bool made = false;
+	w = calloc(1, sizeof *w);
+	if (w != NULL) {
+		pthread_cond_init(&w->cv, NULL);
+		w->p = p;
+		pthread_attr_t attr;
+		pthread_attr_init(&attr);
+		pthread_attr_setstacksize(&attr, 8 << 20);
+		/* A thread the end of the process is to join is not started
+		 * once the end has begun. */
+		pthread_mutex_lock(&aj_stop.mu);
+		if (!aj_stopping() && aj_mon.nthreads < aj_mon.max_threads) {
+			w->id = aj_stop.n;
+			if (pthread_create(&aj_stop.threads[w->id].th, &attr, aj_worker_main, w) == 0) {
+				aj_stop.threads[w->id].started = true;
+				aj_stop.n++;
+				aj_mon.nthreads++;
+				made = true;
+			}
+		}
+		pthread_mutex_unlock(&aj_stop.mu);
+		pthread_attr_destroy(&attr);
+		if (!made) {
+			pthread_cond_destroy(&w->cv);
+			free(w);
+		}
+	}
+	if (!made) {
+		p->pending = aj_mon.pending;
+		aj_mon.pending = p;
+		/* No more threads to be had: as at the limit. */
+		aj_mon.max_threads = aj_mon.nthreads;
+	}
+	pthread_mutex_unlock(&aj_mon.mu);
+	return made;
+}
+
+/* How long a foreign call lasts before its proc is taken, when there is
+ * work for it: the time between two scans that find the proc in the
+ * same call. Taking costs the wake-up of another thread now and the
+ * requeueing of the task when its call returns, some ten microseconds
+ * together, so a call ten times that long is worth it and loses a
+ * tenth at most; the calls that make up a program's ordinary traffic
+ * with C (a hash, a compression step, a query answered from memory)
+ * are over long before and pay one compare-and-swap. What waits for
+ * the proc waits this long at most once the monitor is watching, and
+ * AJ_MON_SLOW_NS more when it was not. */
+#define AJ_MON_FAST_NS 100000
+#define AJ_MON_SLOW_NS 1000000
+/* A proc is also taken when this many scans in a row found it in
+ * foreign code, whatever the call: a task that makes one short call
+ * after another (a loop of writes) never parks either, and this is
+ * where it gives way to what waits. It then pays the requeueing once in
+ * that many scans, and only while something waits. */
+#define AJ_MON_STREAK 4
+
+static bool aj_dump_active(void);
+
+/* One look at every proc. Returns when to look again: 0 for not until
+ * something asks (aj_mon_kick), which is the answer whenever a worker
+ * is idle or nothing is queued: an idle worker takes what there is
+ * (rings, next slots, the global queue), and with nothing queued a proc
+ * in foreign code is not missed. Otherwise a proc found in the same
+ * foreign call as at the last scan, or in foreign code AJ_MON_STREAK
+ * scans in a row, is taken and given to another thread, one a scan, so
+ * that threads are made as the work asks and no faster. */
+static int64_t aj_mon_scan(void) {
+	if (aj_stopping() || aj_dump_active()) return AJ_MON_SLOW_NS;
+	int n = aj_sched.nworkers, nforeign = 0;
+	bool demand = aj_sched.head != NULL;
+	aj_proc *take = NULL;
+	for (int i = 0; i < n; i++) {
+		aj_proc *p = aj_sched.procs[i];
+		if (p->tail != p->head || atomic_load_explicit(&p->runnext, memory_order_relaxed) != NULL) demand = true;
+		uint32_t f = atomic_load_explicit(&p->status, memory_order_acquire);
+		if (f == 0) {
+			aj_mon.seen[i] = 0;
+			aj_mon.streak[i] = 0;
+			continue;
+		}
+		nforeign++;
+		if (aj_mon.streak[i] < AJ_MON_STREAK) aj_mon.streak[i]++;
+		if ((aj_mon.seen[i] == f || aj_mon.streak[i] == AJ_MON_STREAK) && take == NULL) take = p;
+		aj_mon.seen[i] = f;
+	}
+	/* Scans that found calls and none that lasted: short ones, which
+	 * are not worth a look every hundred microseconds. */
+	static int quiet;
+	if (!demand || atomic_load(&aj_sched.idle) > 0) {
+		quiet = 0;
+		return 0;
+	}
+	quiet++;
+	if (take != NULL) {
+		pthread_mutex_lock(&aj_mon.mu);
+		bool can = aj_mon.spares != NULL || aj_mon.nthreads < aj_mon.max_threads;
+		pthread_mutex_unlock(&aj_mon.mu);
+		uint32_t was = aj_mon.seen[take->id]; /* this scan's reading */
+		if (can && atomic_compare_exchange_strong(&take->status, &was, 0)) {
+			aj_mon.seen[take->id] = 0;
+			aj_mon.streak[take->id] = 0;
+			aj_mon_hand(take);
+			quiet = 0;
+		}
+	}
+	return nforeign > 0 && quiet < 8 ? AJ_MON_FAST_NS : AJ_MON_SLOW_NS;
+}
+
 static void aj_schedule(void) {
 	aj_worker *w = aj_cur_worker;
 	for (;;) {
 		if (aj_stopping()) break;
-		aj_task *t = aj_next_task(w);
+		if (w->p == NULL && !aj_spare_wait(w)) break;
+		aj_task *t = aj_next_task(w->p);
 		if (t == NULL) break;
 		w->current = t;
 		t->state = AJ_RUNNING;
@@ -1647,7 +1956,12 @@ static void aj_schedule(void) {
 			/* It yielded: behind what this worker has to run, where
 			 * another worker can take it. The next slot would run it
 			 * again at once. */
-			aj_local_push(w, t);
+			if (w->p == NULL) {
+				/* Back from foreign code to a proc that was taken. */
+				aj_global_push(t);
+				break;
+			}
+			aj_local_push(w->p, t);
 			aj_wake_one();
 			break;
 		default: /* parked: the waker requeues it */
@@ -1697,19 +2011,38 @@ void aj_run(void (*fn)(void *), void *arg) {
 	}
 	if (n < 1) n = 1;
 	aj_sched.nworkers = n;
-	aj_sched.workers = calloc((aj_size)n, sizeof(aj_worker *));
+	aj_sched.procs = calloc((aj_size)n, sizeof(aj_proc *));
+	aj_worker **workers = calloc((aj_size)n, sizeof(aj_worker *));
+	if (aj_sched.procs == NULL || workers == NULL) aj_panic_cstr("out of memory");
 	for (int i = 0; i < n; i++) {
+		aj_proc *p = calloc(1, sizeof *p);
 		aj_worker *w = calloc(1, sizeof *w);
+		if (p == NULL || w == NULL) aj_panic_cstr("out of memory");
+		p->id = i;
+		p->fcall = 1;
+		p->rng = (uint32_t)(i + 1) * 2654435761u;
+		p->seen = calloc((aj_size)n, sizeof *p->seen);
+		if (p->seen == NULL) aj_panic_cstr("out of memory");
+		pthread_mutex_init(&p->mu, NULL);
+		aj_sched.procs[i] = p;
 		w->id = i;
-		w->rng = (uint32_t)(i + 1) * 2654435761u;
-		w->seen = calloc((aj_size)n, sizeof *w->seen);
-		if (w->seen == NULL) aj_panic_cstr("out of memory");
-		pthread_mutex_init(&w->mu, NULL);
-		aj_sched.workers[i] = w;
+		w->p = p;
+		pthread_cond_init(&w->cv, NULL);
+		workers[i] = w;
 	}
+	/* The workers' threads, the poller, the timer, and the threads the
+	 * monitor may add: ALJUNA_MAX_THREADS bounds the workers' and those
+	 * together. */
+	aj_mon.nthreads = n;
+	aj_mon.max_threads = AJ_MAX_THREADS;
+	env = getenv("ALJUNA_MAX_THREADS");
+	if (env != NULL && atoi(env) > 0) aj_mon.max_threads = atoi(env);
+	if (aj_mon.max_threads < n) aj_mon.max_threads = n;
+	aj_mon.seen = calloc((aj_size)n, sizeof *aj_mon.seen);
+	aj_mon.streak = calloc((aj_size)n, sizeof *aj_mon.streak);
 	aj_stop.n = n + 2;
-	aj_stop.threads = calloc((aj_size)aj_stop.n, sizeof(aj_rt_thread));
-	if (aj_sched.workers == NULL || aj_stop.threads == NULL) aj_panic_cstr("out of memory");
+	aj_stop.threads = calloc((aj_size)aj_mon.max_threads + 2, sizeof(aj_rt_thread));
+	if (aj_mon.seen == NULL || aj_mon.streak == NULL || aj_stop.threads == NULL) aj_panic_cstr("out of memory");
 	aj_poll_init();
 	aj_timer_init();
 	aj_task *main_task = aj_task_new(fn, arg, main_stack);
@@ -1718,7 +2051,7 @@ void aj_run(void (*fn)(void *), void *arg) {
 	aj_prof_init();
 	aj_global_push(main_task);
 	for (int i = 1; i < n; i++) {
-		aj_worker *w = aj_sched.workers[i];
+		aj_worker *w = workers[i];
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
 		/* Foreign code runs on this stack: give it what a C program's main
@@ -1728,7 +2061,8 @@ void aj_run(void (*fn)(void *), void *arg) {
 		aj_stop.threads[i].started = true;
 		pthread_attr_destroy(&attr);
 	}
-	aj_cur_worker = aj_sched.workers[0];
+	aj_cur_worker = workers[0];
+	free(workers);
 	aj_prof_thread_start(AJ_THR_WORKER, aj_cur_worker);
 	aj_schedule();
 	/* The end of the process was begun elsewhere and its beginner will
@@ -2779,11 +3113,12 @@ int aj_rt_open(aj_string path, int *fd_out) {
  * nothing: the count, or -1 with *err set (ECANCELED when stop fired). */
 static ssize_t aj_read_parked(int fd, char *p, aj_size n, aj_chan *stop, int *err) {
 	for (;;) {
-		ssize_t r = read(fd, p, n);
+		int e;
+		ssize_t r = aj_block_read(fd, p, n, &e);
 		if (r >= 0) return r;
-		if (aj_errno() == EINTR) continue;
-		if (aj_errno() != EAGAIN && aj_errno() != EWOULDBLOCK) {
-			*err = aj_errno();
+		if (e == EINTR) continue;
+		if (e != EAGAIN && e != EWOULDBLOCK) {
+			*err = e;
 			return -1;
 		}
 		if ((*err = aj_wait_fd_or(fd, AJ_WAIT_READ, stop)) != 0) return -1;
@@ -3542,7 +3877,8 @@ int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop) {
 	aj_strbuf *b = malloc(sizeof(aj_strbuf) + max + 1);
 	if (b == NULL) aj_panic_cstr("out of memory");
 	for (;;) {
-		ssize_t n = read(fd, b->data, max);
+		int err;
+		ssize_t n = aj_block_read(fd, b->data, max, &err);
 		if (n >= 0) {
 			aj_hdr_init(&b->hdr);
 			b->len = (aj_size)n;
@@ -3550,11 +3886,10 @@ int aj_rt_read(int fd, aj_size max, aj_string *out, aj_chan *stop) {
 			*out = (aj_string){b, 0, (aj_size)n};
 			return 0;
 		}
-		if (aj_errno() == EINTR) continue;
-		if (aj_errno() != EAGAIN && aj_errno() != EWOULDBLOCK) {
-			int e = aj_errno();
+		if (err == EINTR) continue;
+		if (err != EAGAIN && err != EWOULDBLOCK) {
 			free(b);
-			return e;
+			return err;
 		}
 		int e = aj_wait_fd_or(fd, AJ_WAIT_READ, stop);
 		if (e) {
@@ -3573,15 +3908,16 @@ int aj_rt_write(int fd, aj_string data, aj_chan *stop) {
 	aj_size left = data.len;
 	bool hung = false;
 	while (left > 0) {
-		ssize_t n = write(fd, p, left);
+		int err;
+		ssize_t n = aj_block_write(fd, p, left, &err);
 		if (n >= 0) {
 			p += n;
 			left -= (aj_size)n;
 			hung = false;
 			continue;
 		}
-		if (aj_errno() == EINTR) continue;
-		if (aj_errno() != EAGAIN && aj_errno() != EWOULDBLOCK) return aj_errno();
+		if (err == EINTR) continue;
+		if (err != EAGAIN && err != EWOULDBLOCK) return err;
 		if (hung) return EIO;
 		int e = aj_wait_fd_or(fd, AJ_WAIT_WRITE, stop);
 		/* The poller only says that the descriptor failed (a pipe whose
@@ -3871,24 +4207,60 @@ int64_t aj_unix_ns(void) {
 /* The timer thread readies tasks whose deadline has passed. A sleeping
  * task registers and parks under aj_timer_mu, released once it is off
  * its stack, the same discipline as channels and the poller. */
+static __thread bool aj_on_timer_thread;
+
+/* Asks the monitor to look: work was queued and no worker is idle. Once
+ * it is looking it keeps on for as long as that is so, and this is a
+ * load. */
+static void aj_mon_kick(void) {
+	if (atomic_load(&aj_mon.armed)) return;
+	if (atomic_exchange(&aj_mon.armed, 1)) return;
+	atomic_store(&aj_mon.kicked, 1);
+	/* The timer thread readies under aj_timer_mu, and sees the kick
+	 * before it waits again. */
+	if (aj_on_timer_thread) return;
+	pthread_mutex_lock(&aj_timer_mu);
+	pthread_cond_signal(&aj_timer_cv);
+	pthread_mutex_unlock(&aj_timer_mu);
+}
+
 static void *aj_timer_main(void *p) {
 	AJ_UNUSED(p);
+	aj_on_timer_thread = true;
 	aj_prof_thread_start(AJ_THR_TIMER, NULL);
+	int64_t scan_at = 0; /* when the monitor looks next, or 0 */
 	pthread_mutex_lock(&aj_timer_mu);
 	for (;;) {
 		if (aj_stopping()) break;
-		if (aj_timers == NULL) {
-			pthread_cond_wait(&aj_timer_cv, &aj_timer_mu);
-			continue;
-		}
 		int64_t now = aj_now_ns();
-		if (aj_timers->deadline <= now) {
+		if (aj_timers != NULL && aj_timers->deadline <= now) {
 			aj_timer *t = aj_timers;
 			aj_timers = t->next;
 			aj_ready(t->task);
 			continue;
 		}
-		int64_t wait = aj_timers->deadline - now;
+		if (atomic_exchange(&aj_mon.kicked, 0)) scan_at = now;
+		if (scan_at != 0 && scan_at <= now) {
+			/* The scan takes other locks and may start a thread. */
+			pthread_mutex_unlock(&aj_timer_mu);
+			int64_t again = aj_mon_scan();
+			if (again == 0) {
+				/* A kick is ignored while armed is set: look once more
+				 * after clearing it, for what was queued meanwhile. */
+				atomic_store(&aj_mon.armed, 0);
+				again = aj_mon_scan();
+				if (again != 0) atomic_store(&aj_mon.armed, 1);
+			}
+			pthread_mutex_lock(&aj_timer_mu);
+			scan_at = again == 0 ? 0 : aj_now_ns() + again;
+			continue;
+		}
+		if (aj_timers == NULL && scan_at == 0) {
+			pthread_cond_wait(&aj_timer_cv, &aj_timer_mu);
+			continue;
+		}
+		int64_t wait = scan_at != 0 ? scan_at - now : aj_timers->deadline - now;
+		if (aj_timers != NULL && aj_timers->deadline - now < wait) wait = aj_timers->deadline - now;
 		struct timespec until;
 		clock_gettime(CLOCK_REALTIME, &until);
 		until.tv_sec += wait / 1000000000LL;
@@ -4398,10 +4770,12 @@ int aj_rt_pread(int fd, aj_size max, aj_u64 offset, aj_string *out) {
 	if (b == NULL) aj_panic_cstr("out of memory");
 	aj_size len = 0;
 	while (len < max) {
+		uint32_t call = aj_block_begin();
 		ssize_t n = pread(fd, b->data + len, max - len, (off_t)(offset + len));
+		int e = n < 0 ? errno : 0;
+		aj_block_end(call);
 		if (n < 0) {
-			if (errno == EINTR) continue;
-			int e = errno;
+			if (e == EINTR) continue;
 			free(b);
 			return e;
 		}
@@ -4424,10 +4798,13 @@ int aj_rt_pwrite(int fd, aj_string data, aj_u64 offset) {
 	const char *p = aj_str_data(data);
 	aj_size done = 0;
 	while (done < data.len) {
+		uint32_t call = aj_block_begin();
 		ssize_t n = pwrite(fd, p + done, data.len - done, (off_t)(offset + done));
+		int e = n < 0 ? errno : 0;
+		aj_block_end(call);
 		if (n < 0) {
-			if (errno == EINTR) continue;
-			return errno;
+			if (e == EINTR) continue;
+			return e;
 		}
 		done += (aj_size)n;
 	}
@@ -4444,13 +4821,16 @@ int aj_rt_ftruncate(int fd, aj_u64 len) {
 
 int aj_rt_fsync(int fd, bool data_only) {
 	for (;;) {
+		uint32_t call = aj_block_begin();
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
 		int r = data_only ? fdatasync(fd) : fsync(fd);
 #else
 		int r = fsync(fd);
 #endif
+		int e = r == 0 ? 0 : errno;
+		aj_block_end(call);
 		if (r == 0) return 0;
-		if (errno != EINTR) return errno;
+		if (e != EINTR) return e;
 	}
 }
 
@@ -5256,10 +5636,11 @@ int aj_rt_write_all(int fd, aj_string data) {
 	const char *p = aj_str_data(data);
 	aj_size left = data.len;
 	while (left > 0) {
-		ssize_t n = write(fd, p, left);
+		int err;
+		ssize_t n = aj_block_write(fd, p, left, &err);
 		if (n < 0) {
-			if (errno == EINTR) continue;
-			return errno;
+			if (err == EINTR) continue;
+			return err;
 		}
 		p += n;
 		left -= (aj_size)n;
@@ -6949,6 +7330,8 @@ static void aj_dump_one(aj_task *t, aj_dump_task *d, bool walk) {
 	if (walk && t->state != AJ_FINISHED) aj_dump_parked(t, d);
 }
 
+static bool aj_dump_active(void) { return atomic_load(&aj_dump.hold) != 0; }
+
 static void aj_dump_puts(aj_pb *b, const char *s) { aj_pb_bytes(b, s, strlen(s)); }
 
 /* Takes the dump: stops the workers, copies every task's state and
@@ -7038,6 +7421,7 @@ static void aj_dump_run(void) {
 			aj_prof_str(&strs, "");
 			if (locs != NULL) aj_prof_symbolize(addrs, nu, locs, &strs, &has_lines);
 		}
+		nworkers = aj_sched.nworkers;
 		snprintf(line, sizeof line, "task dump: %zu task%s, %d worker%s%s\n", count, count == 1 ? "" : "s", nworkers, nworkers == 1 ? "" : "s",
 			all ? "" : " (a worker did not stop: only running tasks are shown)");
 		aj_dump_puts(&out, line);
@@ -7191,9 +7575,11 @@ static void aj_prof_init(void) {
  * them, and the kind of a worker thread. Nothing in the runtime reads it.
  * A change to the structures the scripts walk (aj_task, aj_worker,
  * aj_ctx, the stack slabs and their owner word, aj_prof_thread) or to
- * this table bumps the version here and in aljuna_core.py. */
+ * this table bumps the version here and in aljuna_core.py. Version 2:
+ * a worker's queues are an aj_proc, an aj_worker is a thread, and the
+ * threads are found through aj_prof_threads alone. */
 __attribute__((used)) const int aj_debug_layout[16] = {
-	1,
+	2,
 	AJ_STACK_SLAB,
 	AJ_RUNNABLE, AJ_RUNNING, AJ_PARKED, AJ_FINISHED,
 	AJ_WAIT_NONE, AJ_WAIT_CHAN_SEND, AJ_WAIT_CHAN_RECV, AJ_WAIT_SELECT, AJ_WAIT_FOREVER,
