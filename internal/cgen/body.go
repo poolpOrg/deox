@@ -662,9 +662,13 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 			g.fn.varN++
 			cv := &cvar{v: v, name: fmt.Sprintf("%s_%d", localC(v.Name()), g.fn.varN), typ: t, ptr: true}
 			if g.fn.frameVars[v] {
+				base := cv.name
 				cv.inFrame = true
 				cv.name = g.frameSlot(g.cType(t)+" *", cv.name)
 				g.w("%s = &%s;", cv.name, path)
+				// In the frame, like any local kept there: the debugger
+				// is told where the binding is in scope.
+				g.debugScope(base)
 			} else {
 				g.w("%s *%s = &%s;", g.cType(t), cv.name, path)
 			}
