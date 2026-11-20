@@ -57,13 +57,13 @@ check(aljuna_is_runtime_function("aj_park", "/x/aj.c"), True)
 check(aljuna_is_runtime_function("ajv_Named_Dog_name", "/x/main.aj.c"), True)
 check(aljuna_is_runtime_function("epoll_wait", "../sysdeps/epoll_wait.c"), False)
 
-layout = AljunaLayout([1, 32, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0])
+layout = AljunaLayout([2, 32, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0])
 assert layout.ok
 check(layout.waiting(1, 0x10), "chan send on 0x10")
 check(layout.waiting(3, 2), "select on 2 channel operations")
 check(layout.waiting(6, 5 << 2 | 2), "descriptor 5, to write")
 check(layout.waiting(5, 0), "sleep")
-assert not AljunaLayout([2] + [0] * 15).ok
+assert not AljunaLayout([3] + [0] * 15).ok
 
 import sys
 if len(sys.argv) > 1:
