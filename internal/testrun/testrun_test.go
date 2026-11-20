@@ -114,7 +114,11 @@ func TestStdPackages(t *testing.T) {
 			}
 			t.Parallel()
 			var out strings.Builder
-			res, err := Run(Options{StdRoot: root, Timeout: 30 * time.Second}, filepath.Join(root, pkg), &out)
+			// The time a test may take is there to end one that hangs.
+			// It was thirty seconds, which the slowest test of the
+			// library (bigint against python, eight seconds alone)
+			// went over on four cores busy with the rest of the suite.
+			res, err := Run(Options{StdRoot: root, Timeout: 3 * time.Minute}, filepath.Join(root, pkg), &out)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
 			}

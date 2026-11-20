@@ -32,33 +32,62 @@ always read `std/` from the tree.
 | `docs/` | the tutorial and the pages for readers of other languages, checked by `internal/tutorial` |
 | `editors/` | editor support; `tree-sitter-aljuna/` is the tree-sitter grammar, which `go test ./editors` checks against the tree when `tree-sitter` is installed |
 | `SPEC.md`, `SYNTAX.md` | the language: semantics, and how they are spelled |
-| `scripts/` | `ci-test.sh` (the suite, failing on unexpected skips), `release.sh`, `linux-test.sh` (the suite in Docker) |
+| `scripts/` | `test.sh` (one way into the tests, on a desk and in CI), `ci-test.sh` (`go test -v`, failing on unexpected skips), `selftests.sh` (the examples' own), `backends.sh` (every example under both backends), `ci-apt.sh` and `ci-changes.sh` (CI's), `release.sh`, `linux-test.sh` (the suite in Docker) |
 
 ## Tests
 
 ```
-go vet ./...
-gofmt -l .                  # must print nothing; a test at the root enforces it
-go test ./...               # everything
+scripts/test.sh quick           # gofmt, vet, go test -short ./...
+scripts/test.sh full            # every Linux job of CI, one after another
+scripts/test.sh ci-job driver   # one job, as CI runs it; `scripts/test.sh list` names them
+go test ./...                   # everything, package beside package
 ```
 
-`go test ./...` takes a while, almost all of it in two packages. What
-each costs, measured on a four-core machine that was busy with other
-work at the time (an idle one is faster):
+`quick` is what to run while working: every package, and in each the
+quick part. `-short` leaves out, saying so in each skip, the groups
+that are slow and seldom the ones a change breaks: what is built and
+linked for other targets, valgrind, qemu, the tests that compare the
+library with OpenSSL, python and the system's archivers, the
+profiler's sampling, and fourteen slow programs of the backends'
+tables. CI never passes `-short`.
 
-| Command | Time | What it runs |
-| --- | --- | --- |
-| `go test . ./internal/doc ./internal/format` | 4 s | gofmt over the tree; the doc guards over `std/`; the formatter's round trip over every `.aj` file |
-| `go test ./internal/checker` | 40 s | the checker's accept and reject cases |
-| `go test ./internal/lsp` | 25 s | the language server over the repository |
-| `go test ./internal/testrun` | 10 s idle, over 2 min loaded | every std package's `@test` functions |
-| `go test ./internal/tutorial` | 7 s, 30 s with a cold cache | every block of `docs/` |
-| `go test ./internal/cgen` | about 7 min | every example and test program under both backends, and the interop tests |
-| `go test ./cmd/aljuna` | several minutes | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
+What each costs, on a four-core machine that was busy with other work
+(load average 3 to 12) while it was measured; an idle one is faster.
+"Before" is before the runtime was compiled once a run and the tables
+ran in parallel, for what a regression would look like:
 
-Run the two long ones once, at the end, and not at the same time: each
-starts many C compilers, and several heavy runs at once have run a
-machine out of memory. While working, run one subtest:
+| Command | Time | Before | What it runs |
+| --- | --- | --- | --- |
+| `go test . ./internal/doc ./internal/format` | 4 s | | gofmt over the tree; the doc guards over `std/`; the formatter's round trip over every `.aj` file |
+| `go test ./internal/checker` | 40 s | | the checker's accept and reject cases |
+| `go test ./internal/lsp` | 25 s | | the language server over the repository |
+| `go test ./internal/tutorial` | 7 s, 30 s with a cold cache | | every block of `docs/` |
+| `go test ./internal/testrun` | 1.5 to 2 min | | every std package's `@test` functions |
+| `go test ./internal/cgen` | 3.5 to 4.5 min | 21 min | every example and test program under both backends, and the interop tests |
+| `go test ./internal/cgen -run 'TestPrograms$'` | 35 s | 5.6 min | the C backend's table |
+| `go test ./internal/cgen -run TestLLVMBackend` | 45 s after TestPrograms, which builds the C side of nearly every program; 1.5 min alone | 10.7 min | the LLVM backend's, each program against the C backend's build |
+| `go test ./cmd/aljuna` | 5 to 7 min | 9.6 min | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
+| `go test -short ./...` | 5 min | | |
+| `scripts/test.sh full` | about 20 min | | |
+
+Where the time goes inside the two long packages is the C compiler:
+a unit of a program at `-O1` is a third of a second, the runtime a
+second and a half. So the runtime is compiled once per compiler and
+flags for a run, and a program is built once however many tests run
+it. To see it again, put a `cc` that logs its runs first on the PATH.
+
+`go test ./...` runs four packages at a time, and each of the long ones
+four tests at a time, each a C compiler. That is some nineteen minutes
+of processor time in all, seven of them `cmd/aljuna`'s, which shares
+the machine with the others for most of its run: on four cores with
+nothing else to do every package ends well inside Go's ten minutes a
+package, and on a machine that is busy `cmd/aljuna` has passed them
+(the tests that build for Windows alone are three minutes of mingw-w64).
+`scripts/test.sh full` runs one package after another with the
+timeouts CI gives them, and is what to run on a busy machine or one
+short of memory; so is `go test -timeout 30m ./...`.
+
+While working, run one subtest:
 
 ```
 go test ./internal/cgen -run 'TestPrograms/lisp|TestLLVMBackend/lisp'
@@ -66,15 +95,39 @@ go test ./internal/testrun -run 'TestStdPackages/json$'
 ./aljuna test std/json                     # the same tests, through the driver
 ./aljuna test -bench std/sha256            # and its benchmarks
 go test ./internal/checker -run TestErrors
+go test ./cmd/aljuna -run 'TestPanicTrace/debug'
 ```
 
 Many tests compare the library with a reference tool and skip, saying
 why, when the tool is missing: clang, gdb, valgrind, qemu, musl-gcc,
-OpenSSL, python3 with `cryptography`, `pynacl` and `blake3`, `b3sum`.
-`go test -v` shows the skips. CI installs the tools and runs the suite
-through `scripts/ci-test.sh`, which fails on a skip the job does not
-list, so that a missing tool cannot hide a test; see
-`.github/workflows/ci.yml` for what each job installs.
+the mingw-w64 cross compiler, OpenSSL, python3 with `cryptography`,
+`pynacl` and `blake3`, `b3sum`. `go test -v` shows the skips. In CI a
+job installs the tools and fails on a skip that `scripts/test.sh` does
+not allow it, so that a missing tool cannot hide a test. On a desk
+`scripts/test.sh ci-job NAME` lists the skips and allows them;
+`TEST_STRICT=1` holds it to CI's list.
+
+### Writing a test that stays fast, and does not flake
+
+- In `internal/cgen`, build through `compile`, `compileC` or
+  `compileLLVM`: they link the runtime of the run and build a text
+  once. In `cmd/aljuna`, pass `sharedCache(t)` as the driver's cache
+  unless the test looks at the cache itself.
+- A new entry of `TestPrograms` or `TestLLVMBackend` runs beside the
+  others, in a directory of its own: it must not listen on a port it
+  chose, write outside its directory, or depend on the time.
+- A test that only builds and compares calls `t.Parallel()`. A test
+  that measures time or processor shares, sends signals, starts a
+  server on a port found a moment earlier, or runs under valgrind, gdb
+  or qemu does not: go test runs those first, one at a time.
+- A bound on time is a statement about the machine as much as about
+  the code. Prefer the processor time of the child
+  (`cmd.ProcessState.UserTime()`) to the clock, a ratio to a duration,
+  and a margin of ten times to a margin of two; where only the clock
+  will do, say in the comment what the regression costs, so the next
+  reader can tell a slow runner from a real failure.
+- Something slow that a quick run can do without calls
+  `slow(t, "what it does")`, which skips it under `-short`.
 
 ## The documentation is tested
 
@@ -192,13 +245,44 @@ docs/windows.md describes what users see.
 ## Continuous integration and releases
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull
-request: gofmt, vet and shellcheck; the fast packages; `./cmd/aljuna`;
-`./internal/cgen` in two halves; and jobs for macOS and Windows (native,
-and cross-built on Linux) that do not yet fail the workflow.
+request. A job installs what its tests use and runs
+`scripts/test.sh ci-job NAME`; which packages and tests that is, with
+which timeout and which skips allowed, is written in `scripts/test.sh`
+and nowhere else.
+
+| Job | `ci-job` | What |
+| --- | --- | --- |
+| gofmt, vet, shellcheck | `lint` | and that the workflows' path lists agree with `scripts/ci-changes.sh` |
+| test (all but the driver and the backends) | `fast` | every package but `cmd/aljuna` and `internal/cgen` |
+| test ./cmd/aljuna | `driver` | the driver's tests, less those that build for Windows |
+| test ./internal/cgen (c), (llvm) | `cgen-c`, `cgen-llvm` | the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and `scripts/backends.sh` |
+| Windows, cross-built on Linux | `windows-cross` | the tests that build for Windows with mingw-w64 (`TestWindows*`, of both packages), then the examples, built for the Windows job to run |
+| Windows, macOS | | native: build, check, hello, `go test ./internal/testrun`, `scripts/selftests.sh` |
+
+The repository is private, so minutes are billed: a Linux minute as
+one, a Windows minute as two, a macOS minute as ten, each job rounded
+up. That is why the macOS job is short and the long suites on macOS
+are weekly, and why two jobs are not split into four.
+
+A push that changes only prose or editor support (`docs/**/*.md`,
+`editors/`, `SYNTAX.md`, this file; the list is in
+`scripts/ci-changes.sh`) does not start `ci.yml`; `prose.yml` runs for
+it instead: lint, and the packages that check the pages, the grammar
+and the tree (`scripts/test.sh ci-job prose`). `README.md`, `SPEC.md`
+and the programs under `docs/` are read by the long suites and are not
+on that list.
+
+Packages are installed by `scripts/ci-apt.sh`, from `.deb` files a job
+keeps in its cache: a job's time was once thirty minutes of `apt-get`
+waiting on a mirror and five of tests.
+
 `.github/workflows/platforms.yml` runs once a week and on request
-(Actions, "platforms", Run workflow): the driver's and the backends'
-suites on macOS, and FreeBSD in a virtual machine, which cost too many
-runner-minutes for every push. `.github/workflows/release.yml` runs on a tag `v*`:
+(Actions, "platforms", Run workflow, or `git push origin
+main:platforms`): the driver's and the backends' suites on macOS and on
+Windows, FreeBSD in a virtual machine, and the library's tests under
+the address and undefined-behaviour sanitizers
+(`scripts/test.sh ci-job sanitizer`).
+`.github/workflows/release.yml` runs on a tag `v*`:
 `scripts/release.sh` builds the driver for linux and darwin on amd64
 and arm64, and the archives and their `SHA256SUMS` are attested and
 published. `install.sh` at the root installs from a release.
