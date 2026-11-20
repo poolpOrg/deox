@@ -51,6 +51,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -388,6 +389,7 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " ")))
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
+		debugBundle(tc, out, debug)
 		return
 	}
 	args := append(append([]string{cc}, cflags...), tc.link...)
@@ -410,11 +412,31 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 		fmt.Fprintln(os.Stderr, "linking failed")
 		os.Exit(1)
 	}
+	debugBundle(tc, out, debug)
 	if data, err := os.ReadFile(out); err == nil {
 		tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
 		if os.WriteFile(tmp, data, 0o755) == nil {
 			os.Rename(tmp, cached)
 		}
+	}
+}
+
+// debugBundle gives a debug build on macOS its .dSYM bundle. The linker
+// there leaves the debug information in the object files and only
+// notes in the executable where they are; dsymutil gathers it into
+// OUT.dSYM, beside the executable, which is where lldb looks first and
+// where a panic's trace reads files and lines from. Without dsymutil
+// the program is as good as it was: lldb reads the objects in the
+// cache, and the trace has names without lines.
+func debugBundle(tc toolchain, out string, debug bool) {
+	if !debug || tc.cross || tc.target.OS != "darwin" {
+		return
+	}
+	if _, err := exec.LookPath("dsymutil"); err != nil {
+		return
+	}
+	if msg, err := exec.Command("dsymutil", out).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: dsymutil %s: %v: a panic will name its frames without file and line\n%s", out, err, msg)
 	}
 }
 

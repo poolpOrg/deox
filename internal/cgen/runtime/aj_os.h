@@ -83,6 +83,18 @@ static inline void aj_ctx_init(aj_ctx *c, void *stack, size_t size, uintptr_t to
  * system's half. */
 extern char **environ;
 static char **aj_child_env(aj_list_raw *env);
+
+#if defined(__APPLE__)
+/* macOS keeps a program's DWARF out of the executable: in the object
+ * files, or, after dsymutil, in a .dSYM bundle beside it, which is
+ * where a -g build's line table is read from (AJ_OS_BT_LINES, below). */
+#define AJ_OS_BT_LINES 1
+typedef struct aj_bt_image {
+	const uint8_t *line, *line_str, *debug_str;
+	size_t linesz, line_strsz, debug_strsz;
+} aj_bt_image;
+static bool aj_os_bt_image(aj_bt_image *im, uintptr_t *bias);
+#endif
 #endif /* !_WIN32 */
 
 /* ------------------------------------------------------------------ */

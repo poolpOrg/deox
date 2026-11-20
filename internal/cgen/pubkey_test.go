@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/aljunalang/internal/checker"
+
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // haveLibcrypto reports whether the C compiler can link libcrypto, by
@@ -24,7 +26,10 @@ func haveLibcrypto(t *testing.T) bool {
 	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return exec.Command("cc", "-o", filepath.Join(dir, "probe"), src, "-lcrypto").Run() == nil
+	// Where this machine keeps OpenSSL, as the driver finds it
+	// (Homebrew's is off the default path on macOS).
+	args := append([]string{"-o", filepath.Join(dir, "probe"+target.Host().ExeSuffix()), src}, target.HostLibraryFlags([]string{"crypto"})...)
+	return exec.Command(target.HostCC(target.OnPath), append(args, "-lcrypto")...).Run() == nil
 }
 
 // buildPubkey compiles testdata/pubkey.aj, which links libcrypto.

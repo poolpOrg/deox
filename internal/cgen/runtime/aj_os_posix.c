@@ -15,6 +15,86 @@ static void aj_os_pause(void) {
 	pause();
 }
 
+#if defined(__APPLE__)
+/* ------------------------------------------------------------------ */
+/* The line table of a -g build on macOS                               */
+
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#include <limits.h>
+
+/* A section of the __DWARF segment by name, bounded by the file. The
+ * name field is 16 bytes and has no terminator when the name fills it,
+ * as __debug_line_str does. */
+static void aj_macho_section(const uint8_t *map, size_t size, const struct section_64 *sec, const char *name, const uint8_t **p, size_t *n) {
+	if (strncmp(sec->sectname, name, 16) != 0) return;
+	if (sec->offset > size || sec->size > size - sec->offset) return;
+	*p = map + sec->offset;
+	*n = (size_t)sec->size;
+}
+
+/* The line table of this program: from PROGRAM.dSYM beside the
+ * executable, which `aljuna build -g` has dsymutil make, mapped once
+ * and kept. The bias is how far the system slid the program from the
+ * addresses it was linked at, which are the table's. False when there
+ * is no bundle (a release build, or one moved without it): the trace
+ * then has names and no lines. Called under the trace's lock. */
+static bool aj_os_bt_image(aj_bt_image *im, uintptr_t *bias) {
+	static bool tried, found;
+	static aj_bt_image saved;
+	if (!tried) {
+		tried = true;
+		char exe[PATH_MAX], real[PATH_MAX], path[PATH_MAX + 64];
+		uint32_t esize = sizeof exe;
+		if (_NSGetExecutablePath(exe, &esize) != 0 || realpath(exe, real) == NULL) return false;
+		const char *base = strrchr(real, '/');
+		base = base == NULL ? real : base + 1;
+		if (snprintf(path, sizeof path, "%s.dSYM/Contents/Resources/DWARF/%s", real, base) >= (int)sizeof path) return false;
+		int fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return false;
+		struct stat st;
+		if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(struct mach_header_64)) {
+			close(fd);
+			return false;
+		}
+		size_t size = (size_t)st.st_size;
+		const uint8_t *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+		close(fd);
+		if (map == MAP_FAILED) return false;
+		const struct mach_header_64 *mh = (const struct mach_header_64 *)map;
+		/* One architecture, this one's byte order: what dsymutil writes
+		 * for a program built for one. */
+		if (mh->magic != MH_MAGIC_64 || mh->sizeofcmds > size - sizeof *mh) {
+			munmap((void *)map, size);
+			return false;
+		}
+		const uint8_t *p = map + sizeof *mh, *end = p + mh->sizeofcmds;
+		for (uint32_t i = 0; i < mh->ncmds && (size_t)(end - p) >= sizeof(struct load_command); i++) {
+			const struct load_command *lc = (const struct load_command *)p;
+			if (lc->cmdsize < sizeof *lc || lc->cmdsize > (size_t)(end - p)) break;
+			if (lc->cmd == LC_SEGMENT_64 && lc->cmdsize >= sizeof(struct segment_command_64)) {
+				const struct segment_command_64 *seg = (const struct segment_command_64 *)p;
+				const struct section_64 *sec = (const struct section_64 *)(seg + 1);
+				uint64_t room = (lc->cmdsize - sizeof *seg) / sizeof *sec;
+				for (uint32_t k = 0; k < seg->nsects && k < room; k++) {
+					aj_macho_section(map, size, &sec[k], "__debug_line", &saved.line, &saved.linesz);
+					aj_macho_section(map, size, &sec[k], "__debug_line_str", &saved.line_str, &saved.line_strsz);
+					aj_macho_section(map, size, &sec[k], "__debug_str", &saved.debug_str, &saved.debug_strsz);
+				}
+			}
+			p += lc->cmdsize;
+		}
+		found = saved.line != NULL;
+		if (!found) munmap((void *)map, size);
+	}
+	if (!found) return false;
+	*im = saved;
+	/* Image 0 is the program itself. */
+	*bias = (uintptr_t)_dyld_get_image_vmaddr_slide(0);
+	return true;
+}
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Task stacks                                                         */
 

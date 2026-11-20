@@ -1605,6 +1605,16 @@ static bool aj_bt_upper(char c) { return c >= 'A' && c <= 'Z'; }
  * two ways is given the likelier. Returns false for what is not a
  * function of the program: the runtime, the helpers, the handlers. */
 static bool aj_bt_demangle(const char *sym, aj_bt_buf *b) {
+	/* A compiler that moves the unlikely part of a function out of
+	 * line names the piece after it, f.cold or f.cold.1 (clang on
+	 * macOS does for the path that panics): it is still f. */
+	char whole[512];
+	const char *cold = strstr(sym, ".cold");
+	if (cold != NULL && (size_t)(cold - sym) < sizeof whole) {
+		memcpy(whole, sym, (size_t)(cold - sym));
+		whole[cold - sym] = '\0';
+		sym = whole;
+	}
 	aj_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
 	if (strcmp(sym, "ajf_panic") == 0) return false; /* says nothing the message has not */
 	if (aj_bt_prefix(&sym, "ajc_fn")) {
