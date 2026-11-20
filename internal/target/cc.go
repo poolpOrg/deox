@@ -10,15 +10,51 @@ import (
 // flags. The driver and the test runner both compile the runtime, and
 // both ask here.
 
-// CFlags are the compiler flags the target needs. On Windows: mingw's
-// own printf and scanf, which know %lld and %zu whatever C runtime the
-// program is linked with, and the Windows 10 API
-// (GetSystemTimePreciseAsFileTime, the flags of CreateSymbolicLinkW).
+// CFlags are the compiler flags the target needs. On every target,
+// MathFlags. On Windows: mingw's own printf and scanf, which know %lld
+// and %zu whatever C runtime the program is linked with, and the
+// Windows 10 API (GetSystemTimePreciseAsFileTime, the flags of
+// CreateSymbolicLinkW).
 func (t Target) CFlags() []string {
+	flags := MathFlags()
 	if t.Resolve().OS == "windows" {
-		return []string{"-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00"}
+		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")
 	}
-	return nil
+	return flags
+}
+
+// libmCalls are the functions of the C library that std/math calls and
+// that IEEE 754 does not require to be correctly rounded: the target's
+// library is within a unit in the last place of the true result, and
+// the C compiler, when it evaluates a call on constants itself, rounds
+// correctly. Left alone the two disagree in the last bit, cbrt(27.0)
+// being 3 folded and 3.0000000000000004 computed on glibc, and a
+// program's result would depend on whether an argument is a constant,
+// on the optimisation level and on the backend. sqrt, the rounding
+// functions, fabs, fmin, fmax and fmod are exact or correctly rounded
+// either way and stay the compiler's to fold.
+var libmCalls = []string{
+	"sin", "cos", "tan", "asin", "acos", "atan", "atan2",
+	"sinh", "cosh", "tanh",
+	"exp", "exp2", "log", "log2", "log10",
+	"pow", "cbrt", "hypot",
+}
+
+// MathFlags make every call of those functions a call of the target's
+// library at run time (SPEC §4.3): the compiler is told that it knows
+// nothing of them, so it neither evaluates one on constants nor
+// rewrites one into another (pow(x, 0.5) into sqrt(x)). gcc and clang
+// take the same flag, for C and, in clang, for the IR unit as well.
+func MathFlags() []string {
+	// And a*b + c is two operations, each rounded: no fused
+	// multiply-add where the target has one, which gcc would otherwise
+	// form in the C units and nothing forms in the IR unit.
+	flags := make([]string, 0, len(libmCalls)+1)
+	flags = append(flags, "-ffp-contract=off")
+	for _, name := range libmCalls {
+		flags = append(flags, "-fno-builtin-"+name)
+	}
+	return flags
 }
 
 // ThreadFlags is what makes the compiler build for threads: -pthread,

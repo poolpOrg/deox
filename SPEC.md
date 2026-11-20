@@ -1216,12 +1216,36 @@ language pleasant to write.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
 - Floats never trap: NaN propagates, division by zero yields infinity.
+- **Which float results are exact.** `+ - * /` on floats, the
+  conversions, and `math.sqrt` are correctly rounded, as IEEE 754
+  requires; `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax` and
+  `fmod` are exact. Nothing is contracted into a fused multiply-add
+  behind the program's back. The other functions of `math` (`sin`,
+  `cos`, `tan`, their inverses and hyperbolic forms, `exp`, `exp2`,
+  `log`, `log2`, `log10`, `pow`, `cbrt`, `hypot`) are **not** required
+  to be correctly rounded, which IEEE 754 does not ask and no C library
+  delivers at an acceptable cost: each is the function of the target's
+  C library, within a unit in the last place of the true result, so
+  `cbrt(27.0) == 3.0` may be false and such a result is compared with a
+  tolerance. What is required is that **one call has one result on a
+  target**: the same argument gives the same bits whether it is a
+  constant or was read from a file, at any optimisation level, with
+  `-g` or without, and under either backend. The compiler therefore
+  never evaluates one of these calls itself; every one is a call of the
+  library at run time. Different targets may differ in the last bit,
+  as their libraries do.
 
 Implementation status: in, for every integer type, the 128-bit ones
 included, in both backends. The wrapping forms are straight-line code
 with no trap in them, which is what arithmetic on secrets is written in
 (`std/poly1305`); the operators trap, and a trap is a branch on the
-operands. A signed 128-bit multiply is checked on the magnitudes of its
+operands. The C compiler is told that it knows nothing of the library's
+inexact functions (`-fno-builtin-cbrt` and its kin, `target.MathFlags`),
+since it would otherwise fold a call on constants with correct rounding
+where the library, at run time, is a bit off: `cbrt(27.0)` was 3 in a
+release build of the C backend and 3.0000000000000004 under `-g`, under
+the LLVM backend, and for an argument that was not a constant.
+`mathsame.aj` holds both backends to it. A signed 128-bit multiply is checked on the magnitudes of its
 operands, so that no build asks its C library for a helper.
 
 ### 4.4 Conversions
