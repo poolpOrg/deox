@@ -414,7 +414,7 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	// After the objects: a linker that reads its arguments once keeps
 	// from a library only what it has already seen a need for.
 	args = append(args, "-lm")
-	args = append(args, tc.target.LDFlags()...)
+	args = append(args, linkerFlags(tc, tc.target.LDFlags())...)
 	args = append(args, gcFlags...)
 	args = append(args, lk.flags...)
 	linkErr := tc.run("link", lk.dir, args)
