@@ -103,6 +103,62 @@ The loop `for n in [...] { names.push(n.copy()) }` copies each string
 because `push` takes its argument by `own` and `n` is a borrow. The
 compiler says so if you forget.
 
+## Taking out and putting back
+
+```aj file=code/05_places.aj
+struct Worker {
+    name: string
+    job: Option[string]
+    log: List[string]
+}
+
+fn zero(part: inout []int) {
+    for i in 0..part.len() { part[i] = 0 }
+}
+
+fn main() {
+    var w = Worker{ name: "ada", job: Some("compile"), log: List[string].with_capacity(8) }
+
+    // A field cannot be moved out of its struct; it is exchanged.
+    let old = replace(&w.name, "grace")
+    let job = w.job.take()
+    w.log.push(f"{old} left {job or "nothing"} to {w.name}")
+    print(f"{w.log[0]}; job is none: {w.job == None}")
+
+    var a = "left"
+    var b = "right"
+    swap(&a, &b)
+    print(f"{a} {b}")
+
+    // A view to write through: part of a list, passed with &.
+    var xs = List.filled(6, 7)
+    zero(&xs[1..4])
+    var text = strbuf.with_capacity(16)
+    for x in xs { text.push(f"{x}") }
+    print(text.into_string())
+}
+```
+
+```text output=code/05_places.aj
+ada left compile to grace; job is none: true
+right left
+700077
+```
+
+A struct owns its fields, and a field cannot be moved out and leave a
+hole. It is exchanged: `replace(&w.name, "grace")` puts a new value in
+and hands back the old one, `swap(&a, &b)` exchanges two places, and an
+`Option` field gives up what it holds with `take()`, which leaves
+`None` behind. `w.job == None` asks only which variant it is, whatever
+the `Option` holds.
+
+`&xs[1..4]` is a view of three elements that the callee may write
+through: `zero` takes an `inout []int` and never sees the list.
+
+`List[string].with_capacity(8)` is an empty list with room for eight
+pushes, and `strbuf.with_capacity(16)` a builder with room for sixteen
+bytes: nothing is allocated again until they are used up.
+
 ## Strings are bytes
 
 A `string` is immutable UTF-8 text, and its length and indices count

@@ -331,9 +331,23 @@ frames carry files and lines.
 
 ## The rest of the driver
 
+`aljuna run PATH ARG...` builds a program into the cache and runs it
+with the arguments, which is the quick way to try a file. `aljuna
+version` says which compiler this is and which C compiler it will use.
+`aljuna fmt -` formats standard input to standard output, for an editor
+that formats a buffer.
+
+`aljuna test DIR/...` tests every package below `DIR`, a line each, and
+with `-cover` reports the coverage of them all. A command's flags come
+before its path, in any order: `aljuna test -p 2 -cover -backend=llvm
+std/...`.
+
 `aljuna build -target linux/arm64` cross-compiles when a C compiler for
 the target is installed. `aljuna build -backend=llvm` emits LLVM IR for
-your functions and needs clang 15 or later. `aljuna lsp` is the language
+your functions and needs clang 15 or later; tests and coverage work
+under either backend, and the two give the same profile. `aljuna mod
+vendor` copies a module's dependencies under `vendor/`, from which it
+is then built without the network. `aljuna lsp` is the language
 server your editor talks to.
 
 Next: [calling C](10-calling-c.md).

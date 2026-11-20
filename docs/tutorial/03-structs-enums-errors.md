@@ -143,6 +143,89 @@ Leave a variant out and the program does not compile; the error names
 the missing case. Add a variant later and the compiler points at every
 `match` that must learn about it.
 
+## More of match, and operators of your own
+
+```aj file=code/03_patterns.aj
+struct Money {
+    cents: i64
+}
+
+fn (a: Money) add(b: Money) -> Money { return Money{ cents: a.cents + b.cents } }
+
+fn (a: Money) neg() -> Money { return Money{ cents: -a.cents } }
+
+fn (m: Money) format() -> string { return f"{m.cents / 100}.{m.cents % 100:02}" }
+
+enum Order {
+    Open(items: int, total: Money)
+    Paid(total: Money)
+    Cancelled
+}
+
+fn describe(code: int) -> string {
+    return match code {
+        200               => "ok"
+        n @ 300..=399     => f"redirect {n}"
+        n if n % 100 == 0 => f"round {n}"
+        _                 => "other"
+    }
+}
+
+fn add_item(o: inout Order, price: Money) {
+    match inout o {
+        Open(items, total) => {
+            items += 1
+            total += price
+        }
+        Paid(_)            => { }
+        Cancelled          => o = Order.Open(items: 1, total: price.copy())
+    }
+}
+
+fn main() {
+    print(f"{describe(200)}, {describe(302)}, {describe(500)}, {describe(418)}")
+
+    let coffee = Money{ cents: 350 }
+    let tip = Money{ cents: 50 }
+    print(f"{coffee + tip} and back: {coffee + tip + -tip}")
+
+    var order = Order.Cancelled
+    add_item(&order, coffee)
+    add_item(&order, tip)
+    if let Open(items, total) = order {
+        print(f"{items} items, {total}")
+    }
+    print(f"an i8 holds {i8.min} to {i8.max}")
+}
+```
+
+```text output=code/03_patterns.aj
+ok, redirect 302, round 500, other
+4.00 and back: 3.50
+2 items, 4.00
+an i8 holds -128 to 127
+```
+
+An arm may carry a guard, `n if n % 100 == 0`: it is taken when the
+pattern matches and the condition holds, and the arms below are tried
+when it does not. An arm with a guard covers nothing as far as the
+compiler is concerned, so the match still ends in a `_`. `n @ 300..=399`
+gives a name to what a pattern matched.
+
+`match order` only reads. `match inout o` changes the value where it
+lies: `items` and `total` are the fields of `o` itself, so `items += 1`
+is all it takes, and the arm that binds nothing may replace `o` whole.
+`if let Open(items, total) = inout order` does the same for one case.
+
+`coffee + tip` is `coffee.add(tip)`. A type has an operator when it has
+the method of that name in the one shape the operator needs: both sides
+of the type, borrowed, and a new value of it returned. `-tip` is
+`neg`, and `total += price` is `total = total + price`. Arithmetic
+that can fail, a method that returns a `Result`, stays a method call.
+
+Every numeric type has its limits as constants: `i8.min`, `u32.max`,
+`f64.epsilon`.
+
 ## There is no null
 
 A value that may be absent is an `Option[T]`: `Some(value)` or `None`.
