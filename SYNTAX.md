@@ -361,6 +361,7 @@ let ys: List[int] = List()             // inferred from expected type
 let zs = List.filled(64, 0)            // 64 zeros, allocated once
 let ws = List[int].with_capacity(64)   // empty, with room for 64 pushes
 let ms = Map[string, int].with_capacity(1000)
+let sb = strbuf.with_capacity(4096)    // an empty builder: 4096 bytes pushed without allocating
 ```
 
 Marker bounds use the inferred property names: `T: copyable`,

@@ -427,6 +427,18 @@ fn pattern(len: size, salt: u64) -> string {
     assert(e.len() == 0, "nothing from an empty builder")
 }
 
+@test fn strbuf_with_capacity_is_empty_and_grows() {
+    var b = strbuf.with_capacity(16)
+    assert(b.len() == 0, "empty")
+    for i in 0..40 { b.push_byte(u8(65 + i % 26)) }
+    assert(b.len() == 40 && (b.get(0) or 0) == 65 && (b.get(39) or 0) == 78, "grows past its capacity")
+    let none = strbuf.with_capacity(0)
+    assert(none.into_string() == "", "of nothing")
+    var wide = strbuf.with_capacity(1 << 16)
+    wide.push("x")
+    assert(wide.into_string() == "x", "room is not content")
+}
+
 @test fn strbuf_bulk_bytes() {
     var sb = strbuf()
     let block: [5]u8 = [104, 101, 108, 108, 111]

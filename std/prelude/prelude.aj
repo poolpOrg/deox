@@ -478,6 +478,15 @@ pub struct strbuf { }
 /// Makes room for `extra` more bytes now, so that pushing them does
 /// not allocate.
 @builtin pub fn (b: inout strbuf) reserve(extra: size)
+/// An empty buffer with room for n bytes: the pushes that fit in them
+/// allocate nothing, and the buffer grows as any other past them.
+///
+///   var out = strbuf.with_capacity(input.len())
+pub fn strbuf.with_capacity(n: size) -> strbuf {
+    var b = strbuf()
+    b.reserve(n)
+    return b
+}
 /// Removes the first n bytes and moves the rest down; n above len()
 /// panics.
 @builtin pub fn (b: inout strbuf) remove_front(n: size)

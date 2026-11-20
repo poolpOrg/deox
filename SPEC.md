@@ -1197,7 +1197,8 @@ No literal becomes a `List`, so the empty list stays `List[T]()`, or
 at that size: `List.filled(n, x)` is n copies of x in one allocation,
 and `List[T].with_capacity(n)` an empty list whose first n pushes
 allocate nothing; `Map[K, V].with_capacity(n)` is a table that n
-inserts do not rehash.
+inserts do not rehash, and `strbuf.with_capacity(n)` a builder that n
+bytes do not grow.
 
 This is the one piece of flexibility that keeps a no-implicit-conversion
 language pleasant to write.
