@@ -125,6 +125,56 @@ jobs:
             ./aljuna build -o hello examples/hello/hello.aj
             test "$(./hello)" = "hello, world"
             status=0
+            # What a crash would depend on: the address space is laid
+            # out anew for every process, and a task's stack is a
+            # mapping of the runtime's own.
+            sysctl hw.ncpu kern.elf64.aslr security.bsd.stack_guard_page vm.overcommit || true
+            ulimit -a || true
+            # A program is run twenty times in each setting, since a
+            # fault that follows the layout comes and goes: hello, which
+            # has one task, and a hundred tasks that each send a number.
+            cat > tasks.aj <<'EOF'
+            fn work(n: int, out: own chan int) {
+                out <- n
+            }
+
+            fn main() {
+                let out = chan int(100)
+                for i in 0..100 { spawn work(i, out.copy()) }
+                var sum = 0
+                for _ in 0..100 { sum += (<-out) or 0 }
+                print(f"tasks: {sum}")
+            }
+            EOF
+            ./aljuna build -g -o tasks tasks.aj || { echo "tasks.aj does not build"; status=1; cp hello tasks; }
+            for prog in hello tasks; do
+              for workers in 1 2 8 default; do
+                bad=0
+                for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+                  if [ "$workers" = default ]; then
+                    "./$prog" > /dev/null 2>&1 || bad=$((bad + 1))
+                  else
+                    ALJUNA_WORKERS="$workers" "./$prog" > /dev/null 2>&1 || bad=$((bad + 1))
+                  fi
+                done
+                echo "$prog, workers $workers: $bad of 20 runs failed"
+                test "$bad" = 0 || status=1
+              done
+            done
+            # Where it dies, if it does: every thread's stack, the
+            # registers and the mappings around them. The debugger is
+            # part of the base system.
+            if command -v lldb > /dev/null; then
+              for i in 1 2 3 4 5 6 7 8 9 10; do
+                lldb -b -o run -k 'bt all' -k 'register read' -k 'image list' -k 'memory region $sp' -k quit ./tasks > lldb.out 2>&1 || true
+                if grep -q 'stop reason' lldb.out; then
+                  echo "=== run $i under lldb stopped:"
+                  head -150 lldb.out
+                  break
+                fi
+              done
+              grep -q 'stop reason' lldb.out || echo "ten runs of tasks under lldb: none stopped"
+            fi
             for unit in std/*/ examples/*.aj examples/hello; do
               ./aljuna check "$unit" > /dev/null || { echo "aljuna check $unit failed"; status=1; }
             done
@@ -134,6 +184,8 @@ jobs:
               echo "=== aljuna test std/$pkg"
               ./aljuna test "std/$pkg" 2>&1 | head -60 || true
             done
+            echo "=== aljuna test std/os, one worker"
+            ALJUNA_WORKERS=1 ./aljuna test std/os 2>&1 | head -60 || true
             go test -v ./internal/testrun -timeout 40m > test-freebsd.log 2>&1 || status=1
             # The step ends well whatever the tests did: the machine
             # hands its files back only then, and the log is one of
