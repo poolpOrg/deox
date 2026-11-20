@@ -1840,8 +1840,9 @@ same version, and state that version; the official conformance
 files run against them);
 `math` (libm, nan and inf tests, integer min, max, abs, clamp, gcd,
 lcm and ipow, popcount and the zero counts); `time` (Duration with
-constructors, parse_duration and a readable format, sleep, since,
-after, tick, and Date: Unix time to and from a calendar date in UTC or
+constructors, parse_duration and a readable format, sleep, sleep_or
+(a sleep a channel can end), since, after, timer (an after that can be
+stopped), tick, and Date: Unix time to and from a calendar date in UTC or
 the local zone, weekday, yearday, arithmetic, RFC 3339 formatting and
 parsing; and Zone, a named zone of the IANA database read from the
 system's TZif files by load_zone, or made by posix_zone, fixed_zone
@@ -1869,7 +1870,8 @@ and body size, the client gives up after its timeout and the server
 after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
-goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup);
+goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
+however many tasks ask);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
