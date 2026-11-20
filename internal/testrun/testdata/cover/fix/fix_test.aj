@@ -8,6 +8,9 @@
     assert(tally([Op.Add, Op.Add]) == 2, "tally")
     assert(drain(0) == 0, "drain")
     assert(clamp(500) == 100, "clamp")
+    assert(size_of(0) == "none" && size_of(5) == "few", "size_of")
+    assert(padded("ab", fill: "--") == 8, "padded")
+    assert(count_of() == 0 && count_of("a", "b") == 2, "count_of")
     if clamp(101) != 100 {
         print("not counted")
     }

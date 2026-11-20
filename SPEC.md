@@ -2765,7 +2765,12 @@ signatures and C-layout types at the boundary.
   closure body, a deferred statement, the block or the jump of an `or`.
   The condition of an `else if` is a block of one statement, from its
   `if` to its body, as Go counts it: its count is how often the
-  condition before it was false.
+  condition before it was false. The guard of a match arm is a block of
+  one statement too, from its first token to the arrow: its count is
+  how often its pattern matched, and its arm's how often it then held,
+  so a guard that never held shows as an arm that never ran beside a
+  guard that did. The default of a parameter is a block: it runs for
+  the calls that leave the argument out (§3.4).
   A counter belongs to a place in the source, so the instances of a
   generic function share one set, and a generic function nothing
   instantiates is listed as not run. Code in `_test.aj` files is not

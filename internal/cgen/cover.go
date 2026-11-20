@@ -299,9 +299,13 @@ func (cf *coverFile) walkNode(n any) bool {
 		cf.walk(reflect.ValueOf(x.Subject))
 		for _, arm := range x.Arms {
 			if arm.Guard != nil {
-				// A guard is an expression of the arm's head: what it
-				// holds, a closure say, has blocks of its own.
-				cf.walk(reflect.ValueOf(arm.Guard))
+				// A guard is code of its own: it runs when its pattern
+				// matched, and its arm's body only when it then held.
+				// Its counter says the first and the body's the second,
+				// so a guard that was never reached, or never held,
+				// shows. What it holds, a closure say, has blocks of
+				// its own.
+				cf.guard(arm.Guard, arm.Body)
 			}
 			cf.region(arm.Body)
 		}
@@ -386,6 +390,22 @@ func (cf *coverFile) region(e ast.Expr) {
 	}
 	start := cf.start(e)
 	if b := cf.add(start, cf.endBefore(start, cf.inner(e)), 1); b != nil {
+		cf.plan.exprs[e] = b
+	}
+	cf.walk(reflect.ValueOf(e))
+}
+
+// guard makes the guard e of a match arm a block: from its first token
+// to the last one before the arrow, or before the code it holds.
+func (cf *coverFile) guard(e, body ast.Expr) {
+	start := cf.start(e)
+	bound := cf.inner(e)
+	if i := cf.tokenAt(cf.start(body).Offset) - 1; i >= 0 && cf.toks[i].Kind == token.FATARROW {
+		if p := cf.toks[i].Pos; !bound.IsValid() || p.Offset < bound.Offset {
+			bound = p
+		}
+	}
+	if b := cf.add(start, cf.endBefore(start, bound), 1); b != nil {
 		cf.plan.exprs[e] = b
 	}
 	cf.walk(reflect.ValueOf(e))

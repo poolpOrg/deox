@@ -175,3 +175,30 @@ pub fn largest_of_each() -> (int, string) {
 pub fn unused(x: int) -> int {
     return x + 1  // cov: -1
 }
+
+/// A guard is a block of its own: reached when its pattern matched,
+/// and its arm's body ran only when it then held.
+pub fn size_of(n: int) -> string {
+    return match n {  // cov: +1
+        0                    => "none"   // cov: +1
+        x if x < 0           => "debt"   // cov: +1 -1
+        x if x < 10          => "few"    // cov: +1 +1
+        x if x > 99 && x < 0 => "never"  // cov: -1 -1
+        _                    => "many"   // cov: -1
+    }
+}
+
+/// A default is evaluated by the calls that leave the argument out:
+/// the first ran, the second was always passed.
+pub fn padded(text: string, width: size = 4, fill: string = unused_fill()) -> size {  // cov: +1 -1
+    return text.len() + width + fill.len()  // cov: +1
+}
+
+fn unused_fill() -> string {
+    return "."  // cov: -1
+}
+
+/// The elements of a variadic part are arguments like any others.
+pub fn count_of(parts: ..string) -> size {
+    return parts.len()  // cov: +1
+}
