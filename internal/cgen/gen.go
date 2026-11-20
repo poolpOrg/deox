@@ -1795,10 +1795,6 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 	switch {
 	case inst.external || inst.fn == nil:
 		return ""
-	case fnAttr(inst.fn, "inline") && g.debug:
-		// A debug build inlines nothing, so that every function of the
-		// source has its frame in a trace and under a debugger.
-		return ""
 	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
 		return "inline "
 	case fnAttr(inst.fn, "inline"):

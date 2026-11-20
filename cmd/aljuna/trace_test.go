@@ -140,8 +140,7 @@ func TestPanicTraceLLVM(t *testing.T) {
 }
 
 // TestPanicTraceInline: in a debug build a panic under an @inline
-// function names every function of the source once, with its line,
-// under both backends. The LLVM backend used to lose the frame whose
+// function names every function that has a frame once, with its line. The LLVM backend used to lose the frame whose
 // source-name alias came first in the symbol table, and to print the C
 // entry of main as a frame of its own with no line.
 func TestPanicTraceInline(t *testing.T) {
@@ -165,14 +164,19 @@ func TestPanicTraceInline(t *testing.T) {
 			t.Fatalf("%s: build -g: %v\n%s", backend, err, out)
 		}
 		got := runPanic(t, bin, nil)
-		// An @inline function is an instance of its unit under the C
-		// backend, named without its package as a generic one is.
-		got = strings.Replace(got, "  at mid (", "  at main.mid (", 1)
 		want := "panic: too many\n" +
 			"  at main.limit (" + src + ":4)\n" +
 			"  at main.mid (" + src + ":9)\n" +
 			"  at main.outer (" + src + ":13)\n" +
 			"  at main.main (" + src + ":18)\n"
+		if backend == "c" {
+			// There @inline is always_inline, without optimisation
+			// too: mid has no frame, and its line is outer's.
+			want = "panic: too many\n" +
+				"  at main.limit (" + src + ":4)\n" +
+				"  at main.outer (" + src + ":9)\n" +
+				"  at main.main (" + src + ":18)\n"
+		}
 		if got != want {
 			t.Errorf("%s: trace:\n%s\nwant:\n%s", backend, got, want)
 		}
