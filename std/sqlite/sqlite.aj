@@ -21,17 +21,21 @@
 // first, so nothing can use a handle the library has freed. A text of
 // more than one statement is refused rather than run in part.
 //
-// SQLite does its work inside the call. While a statement runs it
-// holds the runtime worker it runs on, as any blocking foreign call
-// does, and tasks that are waiting for a timer or for the network may
-// wait until it returns: a program that must stay responsive keeps
-// its statements short, or bounds them with a _ctx call. A _ctx call
-// does not depend on another task to be stopped: the library itself
-// asks the context every few hundred steps of the statement
-// (sqlite3_progress_handler) and stops with an error of kind
-// Cancelled once it is cancelled or past its deadline. A database
-// locked by another connection is waited for up to the busy timeout
-// and is then an error of kind Busy.
+// SQLite does its work inside the call. A statement that runs for
+// long keeps its thread and not its worker: the runtime gives the
+// worker's queues to another thread after a hundred microseconds when
+// tasks are waiting (SPEC §6.2), so timers, sockets and other tasks go
+// on beside it, on one worker as on many. What a long statement still
+// holds is its connection: a second task that wants the database opens
+// its own. A _ctx call bounds a statement, and does not depend on
+// another task to do it: the library itself asks the context every few
+// hundred steps of the statement (sqlite3_progress_handler) and stops
+// with an error of kind Cancelled once it is cancelled or past its
+// deadline, within a millisecond or so. A watcher task calling
+// sqlite3_interrupt would add a task and a channel to every call and
+// could stop the statement after the one it watched, so there is none.
+// A database locked by another connection is waited for up to the busy
+// timeout and is then an error of kind Busy.
 
 import "context"
 import "ffi"
