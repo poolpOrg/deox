@@ -4065,7 +4065,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.pushScope()
 		pats = append(pats, arm.Pattern)
 		c.patDerefs = heldBoxes
-		c.patInout = inout
+		c.patInout, c.patPart = inout, c.partID(e.Subject)
 		c.subjectPattern(arm.Pattern, st, bindBorrow, subj)
 		c.patInout = false
 		if arm.Guard != nil {
@@ -4535,9 +4535,32 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 // two of them do not conflict, and both conflict with the value.
 func (c *Checker) partPlaces(from []borrowPlace, part string) []borrowPlace {
 	if c.patInout {
-		return fieldPlaces(from, part)
+		if from == nil {
+			return nil
+		}
+		// Under an element, which has no path of its own, the parts
+		// are those of the element this match located (borrow.go).
+		out := make([]borrowPlace, len(from))
+		for i, p := range from {
+			out[i] = p.partOf(c.patPart, part)
+		}
+		return out
 	}
 	return endPlaces(from)
+}
+
+// partID numbers the match inout, if let or while let whose subject is
+// e, for the parts its pattern names.
+func (c *Checker) partID(e ast.Expr) int {
+	if c.partIDs == nil {
+		c.partIDs = map[ast.Expr]int{}
+	}
+	if id, ok := c.partIDs[e]; ok {
+		return id
+	}
+	id := len(c.partIDs) + 1
+	c.partIDs[e] = id
+	return id
 }
 
 // bindWhole declares the variable a pattern binds to a value of type t.

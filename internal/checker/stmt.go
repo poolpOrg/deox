@@ -749,7 +749,7 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 			// ends with the scope ifStmt and ifExpr open around this.
 			c.fn.borrowMarks[n-1] = len(c.fn.borrows)
 		}
-		c.patInout = inout
+		c.patInout, c.patPart = inout, c.partID(s.Cond)
 		c.subjectPattern(s.Let, st, borrow, subj)
 		c.patInout = false
 		if c.irrefutable(s.Let, st) {
@@ -966,7 +966,7 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 			} else if borrow && !types.IsTrivial(st) {
 				c.holdSubject(s.Cond, subj, false, "this while let")
 			}
-			c.patInout = inout
+			c.patInout, c.patPart = inout, c.partID(s.Cond)
 			c.subjectPattern(s.Let, st, borrow, subj)
 			c.patInout = false
 			if c.irrefutable(s.Let, st) {

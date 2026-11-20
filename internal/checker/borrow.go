@@ -26,6 +26,15 @@ import (
 // the place was reached through: a change made there is made through
 // them, a slice variable written through or a binding that is a handle,
 // and their own borrow is not in its way.
+//
+// A match inout names parts of its subject, and its subject may be an
+// element, where the static path has ended: `match inout xs[0]`. The
+// element is located once for the match, so the parts its pattern
+// names are as apart as the fields of a variable are. part is the
+// match that located the element (0 for none) and sub the parts
+// selected under it: two places of one part conflict only when one sub
+// is a prefix of the other, and a place of no part, or of another
+// match, is the whole of what the path reaches, as before.
 type borrowPlace struct {
 	root   *types.Var
 	path   []string
@@ -33,6 +42,23 @@ type borrowPlace struct {
 	depth  int
 	deep   bool
 	via    []*types.Var
+	part   int
+	sub    []string
+}
+
+// partOf is the place of the part name of p that the pattern of the
+// match inout id names: a field of a place whose path is still open,
+// a part of the element that match located otherwise.
+func (p borrowPlace) partOf(id int, name string) borrowPlace {
+	if !p.closed {
+		return p.field(name)
+	}
+	if p.part == 0 {
+		p.part = id
+	}
+	sub := make([]string, 0, len(p.sub)+1)
+	p.sub = append(append(sub, p.sub...), name)
+	return p
 }
 
 // field is the place of field name under p.
@@ -68,6 +94,18 @@ func (p borrowPlace) conflicts(q borrowPlace) bool {
 			return false
 		}
 	}
+	if p.part != 0 && p.part == q.part && len(p.path) == len(q.path) {
+		// Two parts of the element one match inout located.
+		m := len(p.sub)
+		if len(q.sub) < m {
+			m = len(q.sub)
+		}
+		for i := 0; i < m; i++ {
+			if p.sub[i] != q.sub[i] {
+				return false
+			}
+		}
+	}
 	return true
 }
 
@@ -84,10 +122,15 @@ func (p borrowPlace) disturbs(q borrowPlace) bool {
 }
 
 func (p borrowPlace) String() string {
-	if len(p.path) == 0 {
-		return p.root.Name()
+	s := p.root.Name()
+	if len(p.path) > 0 {
+		s += "." + strings.Join(p.path, ".")
 	}
-	return p.root.Name() + "." + strings.Join(p.path, ".")
+	if p.part != 0 && len(p.sub) > 0 {
+		// A part of an element: xs[_].Pair.a.
+		s += "[_]." + strings.Join(p.sub, ".")
+	}
+	return s
 }
 
 // fieldPlaces is ps with field name selected under each.
@@ -370,6 +413,12 @@ func viaHolder(p borrowPlace, h *types.Var) bool {
 // checkMutable reports a mutation or move of the whole of v while a
 // borrow of it, or of anything under it, lives.
 func (c *Checker) checkMutable(v *types.Var, what string, pos token.Pos) bool {
+	if v.InoutBind {
+		// A binding of a match inout is the part of the subject it
+		// names: changing it changes that part, under whatever a
+		// match inout of the binding itself has bound inside it.
+		return c.checkMutablePlaces(c.resolve(borrowPlace{root: v}), what, pos)
+	}
 	return c.checkMutablePlaces([]borrowPlace{{root: v}}, what, pos)
 }
 

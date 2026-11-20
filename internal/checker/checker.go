@@ -108,10 +108,12 @@ type Checker struct {
 	subjectTuple    *ast.TupleLit // the tuple being checked as the subject of a match
 	refutable       bool          // checking a pattern that may fail to match
 	patInout        bool          // checking the pattern of a match inout: bindings name parts of the subject
-	listType        *types.Named  // prelude List
-	mapType         *types.Named  // prelude Map
-	errorType       *types.Named  // prelude Error interface
-	formattableType *types.Named  // prelude Formattable interface
+	patPart         int           // and the number of that match, for the parts of an element (borrow.go)
+	partIDs         map[ast.Expr]int
+	listType        *types.Named // prelude List
+	mapType         *types.Named // prelude Map
+	errorType       *types.Named // prelude Error interface
+	formattableType *types.Named // prelude Formattable interface
 
 	// basicMethods holds the prelude-declared methods on basic types.
 	// It belongs to the check, not the package: the functions are this

@@ -184,6 +184,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 differ\n",
 		},
 		{
+			file:    "matchinoutelem.aj",
+			wantOut: "drop two\npair a1x!b2a1x? b2a1x?\nnest y2? x1! t3x1!\nnest new2 y bare\nkept fresh3 one\nnum 42\nround 0\ndrop one\npair a1x!b2a1x?x!b2a1x?a1x!b2a1x?x? b2a1x?a1x!b2a1x?x?\nnest x1!? y2?! t3x1!y2?!\nnest y? new2! barenew2!\nkept fresh3 fresh3\nnum 43\nround 1\npair d2? c1!d2?\nnum 46\nend\ndrop fresh3\ndrop fresh3\n",
+		},
+		{
 			file:    "intoinner.aj",
 			wantOut: "3\ngot a with 1\ndrop writer third\ndrop sink b with 1\ndrop sink c with 0\nfourth 5\nend\ndrop writer second\ndrop sink a with 2\n",
 		},
@@ -1294,6 +1298,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/tartrunc.aj", must: true},
 		{file: "../checker/testdata/ok/intoinner.aj", must: true},
 		{file: "../checker/testdata/ok/matchinout.aj", must: true},
+		{file: "../checker/testdata/ok/matchinoutelem.aj", must: true},
 		{file: "../checker/testdata/ok/params.aj", must: true},
 		{file: "../checker/testdata/ok/mathsame.aj", must: true},
 		{file: "../checker/testdata/ok/exittemps.aj", must: true},

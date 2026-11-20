@@ -739,7 +739,14 @@ mutable borrow at a call does for the call: the subject cannot be
 assigned, moved or dropped under it, a call cannot be handed the
 binding by `&` and the subject besides, and the bindings of one arm
 hold separate parts (`x.Rect.w` and `x.Rect.h`), so one does not lock
-out the other. An arm that binds nothing may replace the subject,
+out the other. That holds for a subject that is an element or a map
+entry too, `match inout xs[i]`, though an index ends the static path
+(§2.9): the element is located once, for the match, so the parts its
+pattern names are as apart as the fields of a variable, while the
+collection itself is held whole, against a push, another index or a
+second match of it, for as long as a binding lives. A binding that is
+itself matched with `inout` holds what that match binds inside it:
+assigning it under them is refused. An arm that binds nothing may replace the subject,
 which is how a state machine steps: `Idle => state = State.Running(0)`.
 The subject is not reached through a `ref mut` handle, where
 exclusivity is a run-time count that an arm of any length would hold

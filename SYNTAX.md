@@ -968,7 +968,8 @@ if let Some(buf) = inout conn.pending {   // also after the = of if let and whil
 
 While a binding lives, the part it names is reached through it alone:
 the subject is not assigned, moved or passed along whole, and two
-bindings of one arm name two parts, changed independently. The subject
+bindings of one arm name two parts, changed independently, of a
+variable, a field, an element `xs[i]` or a map entry `m[k]`. The subject
 is held by a variable: one reached through a `ref mut` handle is
 changed by assignment through the handle (§10b), since another handle
 could reach it while the arm runs.
