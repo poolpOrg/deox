@@ -77,7 +77,19 @@ jobs:
           CI_TEST_LOG: test-macos-${{ matrix.log }}.log
           ALLOW_SKIPS: '.'
         run: scripts/ci-test.sh ${{ matrix.args }}
-      - if: failure()
+      - name: What failed
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### macOS, ${{ matrix.name }}"
+            echo '```'
+            grep -cE '^\s*--- PASS' test-macos-${{ matrix.log }}.log | sed 's/^/passed: /' || true
+            grep -cE '^\s*--- FAIL' test-macos-${{ matrix.log }}.log | sed 's/^/failed: /' || true
+            grep -cE '^\s*--- SKIP' test-macos-${{ matrix.log }}.log | sed 's/^/skipped: /' || true
+            grep -E '^--- FAIL' test-macos-${{ matrix.log }}.log | head -60 || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-macos-${{ matrix.log }}-log
@@ -116,10 +128,34 @@ jobs:
             for unit in std/*/ examples/*.aj examples/hello; do
               ./aljuna check "$unit" > /dev/null || { echo "aljuna check $unit failed"; status=1; }
             done
+            # Three packages by the driver itself, with everything they
+            # say: what a failure of the whole run looks like up close.
+            for pkg in hex os net; do
+              echo "=== aljuna test std/$pkg"
+              ./aljuna test "std/$pkg" 2>&1 | head -60 || true
+            done
             go test -v ./internal/testrun -timeout 40m > test-freebsd.log 2>&1 || status=1
-            grep -E '^(---|===|ok|FAIL|panic)|^\s+--- (FAIL|SKIP)' test-freebsd.log | grep -v '^=== ' | tail -200
-            exit $status
-      - if: failure()
+            # The step ends well whatever the tests did: the machine
+            # hands its files back only then, and the log is one of
+            # them. The next step fails the job by what is written here.
+            echo "$status" > test-freebsd.status
+            exit 0
+      - name: What failed
+        if: ${{ !cancelled() }}
+        run: |
+          test -f test-freebsd.log || { echo "the virtual machine handed back no log"; exit 1; }
+          {
+            echo "### FreeBSD"
+            echo '```'
+            grep -cE '^\s*--- PASS' test-freebsd.log | sed 's/^/passed: /' || true
+            grep -cE '^\s*--- FAIL' test-freebsd.log | sed 's/^/failed: /' || true
+            grep -E '^\s*--- (FAIL|SKIP)' test-freebsd.log | head -60 || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          # The first failing output in full, where the reason is.
+          grep -n -m3 -B2 -A40 -E 'C compilation failed|FAIL: [0-9]+ passed|^\s+FAIL ' test-freebsd.log | cut -c1-300 | head -200 || true
+          test "$(cat test-freebsd.status 2>/dev/null)" = 0
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-freebsd-log
@@ -181,8 +217,15 @@ jobs:
       - name: What failed and what was skipped
         if: ${{ !cancelled() }}
         run: |
-          grep -E '^\s*--- (FAIL|SKIP)' test-windows-${{ matrix.log }}.log | sort | uniq -c | sort -rn | head -200 || true
-          grep -cE '^\s*--- PASS' test-windows-${{ matrix.log }}.log || true
+          {
+            echo "### Windows, ${{ matrix.name }}"
+            echo '```'
+            grep -cE '^\s*--- PASS' test-windows-${{ matrix.log }}.log | sed 's/^/passed: /' || true
+            grep -cE '^\s*--- FAIL' test-windows-${{ matrix.log }}.log | sed 's/^/failed: /' || true
+            grep -cE '^\s*--- SKIP' test-windows-${{ matrix.log }}.log | sed 's/^/skipped: /' || true
+            grep -E '^--- FAIL' test-windows-${{ matrix.log }}.log | head -60 || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
