@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -471,6 +472,16 @@ func TestArchiveSuite(t *testing.T) {
 // and where each symbolic link points. Directory times are left out:
 // extracting into a directory moves them on some systems before they
 // are restored, and the tools differ on whether they restore them.
+// composed is a file name with each letter and the combining accent
+// after it written as the one character the pair stands for. macOS's
+// tools extract a name decomposed (e and a combining acute for é), and
+// the tree archived was written composed: the two are one name, and
+// are compared as one. Only the accents sourceTree uses are known.
+var composed = strings.NewReplacer(
+	"a\u0301", "á", "e\u0301", "é", "i\u0301", "í", "o\u0301", "ó", "u\u0301", "ú",
+	"a\u0308", "ä", "e\u0308", "ë", "i\u0308", "ï", "o\u0308", "ö", "u\u0308", "ü",
+)
+
 func tree(t *testing.T, root string, times bool) string {
 	t.Helper()
 	var lines []string
@@ -482,6 +493,7 @@ func tree(t *testing.T, root string, times bool) string {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
+		rel = composed.Replace(rel)
 		info, err := os.Lstat(p)
 		if err != nil {
 			return err
@@ -489,7 +501,7 @@ func tree(t *testing.T, root string, times bool) string {
 		switch {
 		case info.Mode()&os.ModeSymlink != 0:
 			target, _ := os.Readlink(p)
-			lines = append(lines, fmt.Sprintf("l %s -> %s", rel, target))
+			lines = append(lines, fmt.Sprintf("l %s -> %s", rel, composed.Replace(target)))
 		case info.IsDir():
 			lines = append(lines, fmt.Sprintf("d %o %s", info.Mode().Perm(), rel))
 		default:
@@ -1018,6 +1030,36 @@ func rawTar(members [][3]string) []byte {
 	var out bytes.Buffer
 	for _, m := range members {
 		kind, name, link := m[0], m[1], m[2]
+		// A name or a link over the 100 bytes a header has for it goes
+		// in a pax record before the member, whole: a temporary
+		// directory's path alone is that long on macOS, and a name cut
+		// short would be another name.
+		if records := paxRecord("path", name) + paxRecord("linkpath", link); records != "" {
+			block := make([]byte, 512)
+			copy(block, "PaxHeaders/member")
+			copy(block[100:], "0000644\x00")
+			copy(block[108:], "0000000\x00")
+			copy(block[116:], "0000000\x00")
+			copy(block[124:], fmt.Sprintf("%011o\x00", len(records)))
+			copy(block[136:], "00000000000\x00")
+			copy(block[148:], "        ")
+			block[156] = 'x'
+			copy(block[257:], "ustar\x0000")
+			sum := 0
+			for _, b := range block {
+				sum += int(b)
+			}
+			copy(block[148:], fmt.Sprintf("%06o\x00 ", sum))
+			out.Write(block)
+			out.WriteString(records)
+			out.Write(make([]byte, (512-len(records)%512)%512))
+		}
+		if len(name) > 100 {
+			name = name[:100]
+		}
+		if len(link) > 100 {
+			link = link[:100]
+		}
 		body := ""
 		block := make([]byte, 512)
 		copy(block, name)
@@ -1053,6 +1095,22 @@ func rawTar(members [][3]string) []byte {
 	}
 	out.Write(make([]byte, 1024))
 	return out.Bytes()
+}
+
+// paxRecord is the pax extended header record that gives a member its
+// path or its link's, "" for a value the header itself has room for.
+// A record is its own length in decimal, a space, key=value and a
+// newline.
+func paxRecord(key, value string) string {
+	if len(value) <= 100 {
+		return ""
+	}
+	rest := " " + key + "=" + value + "\n"
+	n := len(rest) + 1
+	for len(strconv.Itoa(n))+len(rest) != n {
+		n = len(strconv.Itoa(n)) + len(rest)
+	}
+	return strconv.Itoa(n) + rest
 }
 
 // TestArchiveTraversal extracts archives built to write outside the

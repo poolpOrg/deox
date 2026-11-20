@@ -10,10 +10,12 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // haveLibrary reports whether the C compiler can link the library, by
-// linking an empty program against it.
+// linking an empty program against it, looking where the driver looks
+// (Homebrew's OpenSSL is off the default path on macOS).
 func haveLibrary(t *testing.T, lib string) bool {
 	t.Helper()
 	dir := t.TempDir()
@@ -21,7 +23,8 @@ func haveLibrary(t *testing.T, lib string) bool {
 	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return exec.Command("cc", "-o", filepath.Join(dir, "probe"), src, "-l"+lib).Run() == nil
+	args := append([]string{"-o", filepath.Join(dir, "probe"+target.Host().ExeSuffix()), src}, target.HostLibraryFlags([]string{lib})...)
+	return exec.Command(target.HostCC(target.OnPath), append(args, "-l"+lib)...).Run() == nil
 }
 
 const sqliteDemoWant = `inserted 1 and 2, 1 row each
