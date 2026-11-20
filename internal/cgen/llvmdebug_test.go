@@ -56,11 +56,26 @@ func TestLLVMDebugMetadata(t *testing.T) {
 		`distinct !DISubprogram(name: "main.main", linkageName: "ll_aje_main_f_main", `,
 		`!DIFile(filename: "/src/prog.aj", directory: "")`,
 		`distinct !DICompileUnit(language: DW_LANG_C11, `,
-		`module asm ".weak \22main.show\22"`,
-		`module asm ".set \22main.show\22, ll_aje_main_f_show"`,
 	} {
 		if !strings.Contains(ll, want) {
 			t.Errorf("the debug IR lacks %s", want)
+		}
+	}
+	// The symbol that is a function's source name is an ELF one: the
+	// directives that make it are not written for Mach-O or COFF.
+	aliases := []string{
+		`module asm ".weak \22main.show\22"`,
+		`module asm ".set \22main.show\22, ll_aje_main_f_show"`,
+	}
+	if os := info.Target.Resolve().OS; os == "darwin" || os == "windows" {
+		if strings.Contains(ll, "module asm") {
+			t.Errorf("the debug IR for %s holds assembler directives, which are ELF's", os)
+		}
+	} else {
+		for _, want := range aliases {
+			if !strings.Contains(ll, want) {
+				t.Errorf("the debug IR lacks %s", want)
+			}
 		}
 	}
 	defines := 0

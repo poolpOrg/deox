@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // pyPubkey answers lines of its own, one each, with Python's
@@ -549,6 +551,28 @@ func TestPublicKeyInterop(t *testing.T) {
 	})
 }
 
+// opensslCommand is the openssl command the tests compare with, or a
+// skip when there is none: the one that belongs to the library the
+// programs are linked with when the driver looks for that off the
+// default path (Homebrew's on macOS, where the openssl on PATH may be
+// LibreSSL), the one on PATH otherwise.
+func opensslCommand(t *testing.T) string {
+	t.Helper()
+	for _, flag := range target.HostLibraryFlags([]string{"crypto"}) {
+		if dir, ok := strings.CutPrefix(flag, "-L"); ok {
+			tool := filepath.Join(filepath.Dir(dir), "bin", "openssl"+target.Host().ExeSuffix())
+			if st, err := os.Stat(tool); err == nil && !st.IsDir() {
+				return tool
+			}
+		}
+	}
+	path, err := exec.LookPath("openssl")
+	if err != nil {
+		t.Skip("no openssl command")
+	}
+	return path
+}
+
 // TestPublicKeyOpenSSL checks the public-key packages against the
 // openssl command, in both directions: keys in PEM made by one side
 // and read by the other, signatures and ciphertexts and shared secrets
@@ -557,10 +581,7 @@ func TestPublicKeyInterop(t *testing.T) {
 func TestPublicKeyOpenSSL(t *testing.T) {
 	slow(t, "compares public-key operations with OpenSSL")
 	t.Parallel()
-	opensslPath, err := exec.LookPath("openssl")
-	if err != nil {
-		t.Skip("no openssl command")
-	}
+	opensslPath := opensslCommand(t)
 	io := newInterop(t)
 	dir := t.TempDir()
 	openssl := func(stdin []byte, args ...string) ([]byte, error) {
@@ -696,6 +717,11 @@ func TestPublicKeyOpenSSL(t *testing.T) {
 
 	t.Run("ed25519", func(t *testing.T) {
 		io.t = t
+		// Signing a message as it is, not a digest of it, is OpenSSL 3's
+		// -rawin; LibreSSL and OpenSSL 1.1.1 cannot be asked.
+		if help, _ := exec.Command(opensslPath, "pkeyutl", "-help").CombinedOutput(); !strings.Contains(string(help), "-rawin") {
+			t.Skipf("%s has no pkeyutl -rawin, which signing with Ed25519 needs", opensslPath)
+		}
 		// Deterministic: the same signature from both.
 		sig := must(nil, "pkeyutl", "-sign", "-inkey", "ed25519.pem", "-rawin", "-in", "msg")
 		if got := io.ours("ed25519 sign %s %s", keys["ed25519"], hx(msg)); got != hx(sig) {
@@ -856,10 +882,7 @@ func TestPublicKeyOpenSSL(t *testing.T) {
 func TestSystemRootsParse(t *testing.T) {
 	slow(t, "parses every root certificate of the system")
 	t.Parallel()
-	opensslPath, err := exec.LookPath("openssl")
-	if err != nil {
-		t.Skip("no openssl command")
-	}
+	opensslPath := opensslCommand(t)
 	entries, err := os.ReadDir("/etc/ssl/certs")
 	if err != nil {
 		t.Skipf("no system trust store: %v", err)
