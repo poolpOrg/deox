@@ -358,6 +358,46 @@ fn small() -> Server {
     return Ok(())
 }
 
+// Sends a request whose header line never ends, a megabyte of it in
+// pieces, to a server that refuses it on the first few bytes, and says
+// what came of it: every piece must be taken, the refusal must arrive,
+// and then the end, not a reset.
+fn keeps_talking(addr: string) -> string {
+    var c = net.dial(addr) or return "dial failed"
+    c.set_stop(time.after(10 * time.second))
+    c.write("GET / HTTP/1.1\r\nHost: h\r\nX: ") or return "the head was not taken"
+    let piece = strings.repeat("a", 16384)
+    for i in 0..64 {
+        match c.write(piece) {
+            Ok(_)  => { }
+            Err(e) => return f"piece {i}: {e.message()}"
+        }
+    }
+    var r = io.buffered(c)
+    let resp = match read_response(&r, false) {
+        Ok(resp) => resp
+        Err(e)   => return e.message()
+    }
+    return match r.read(16) {
+        Ok(rest) => if rest == "" { f"{resp.status}" } else { f"{resp.status}, then more" }
+        Err(e)   => f"{resp.status}, then {e.message()}"
+    }
+}
+
+// A server that closed right after its refusal would leave bytes
+// unread, and the system would reset the connection: the client's next
+// write would fail, and where a reset empties what has arrived, the
+// refusal would be lost. The race is short, so it is run many times.
+@test fn a_refusal_reaches_a_client_that_is_still_sending() -> Result[(), Error] {
+    let (addr, hits) = probe_server(small())?
+    for round in 0..200 {
+        let got = keeps_talking(addr)
+        assert(got == "431", f"round {round}: {got}")
+    }
+    assert(drain(hits) == 0, "the handler saw none of them")
+    return Ok(())
+}
+
 @test fn a_request_that_reads_two_ways_is_refused() -> Result[(), Error] {
     let (addr, hits) = probe_server(server())?
     let post = "POST /p HTTP/1.1\r\nHost: h\r\n"

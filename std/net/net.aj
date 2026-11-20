@@ -136,6 +136,13 @@ pub fn dial_ctx(addr: string, ctx: context.Context) -> Result[Conn, io.Error] {
 /// From now on a read or write that would wait fails with
 /// io.Error.Cancelled once stop receives or closes.
 @builtin pub fn (c: inout Conn) set_stop(stop: chan ())
+/// Ends this side's sending and keeps the connection: the peer reads
+/// what was written and then the end, and what it still sends can be
+/// read. A side that has said its last word while the peer is still
+/// talking does this, reads until the peer is done, and closes: a
+/// close over bytes nobody read makes the system reset the connection,
+/// and a reset can destroy the last word on its way.
+@builtin pub fn (c: Conn) close_write()
 /// Closes the connection now instead of when it is dropped.
 @builtin pub fn (c: own Conn) close()
 

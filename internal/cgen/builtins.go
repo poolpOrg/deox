@@ -493,6 +493,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Conn.close":
 		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+	case "net.Conn.close_write":
+		body = "aj_rt_close_write(self.fd);"
 	case "runtime..collect_cycles":
 		body = "aj_collect_cycles();"
 	case "runtime..with_stack":

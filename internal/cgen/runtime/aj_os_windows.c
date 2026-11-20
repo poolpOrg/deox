@@ -72,6 +72,7 @@
 #undef getsockopt
 #undef setsockopt
 #undef getsockname
+#undef shutdown
 #undef getpeername
 #undef sendto
 #undef recvfrom
@@ -1686,6 +1687,11 @@ static int aj_w_setsockopt(int fd, int level, int name, const void *val, socklen
 static int aj_w_getsockname(int fd, struct sockaddr *sa, socklen_t *len) {
 	AJ_W_SOCK(fd, s);
 	return getsockname(s, sa, len) == 0 ? 0 : aj_w_sock_fail();
+}
+
+static int aj_w_shutdown(int fd, int how) {
+	AJ_W_SOCK(fd, s);
+	return shutdown(s, how) == 0 ? 0 : aj_w_sock_fail();
 }
 
 static int aj_w_getpeername(int fd, struct sockaddr *sa, socklen_t *len) {

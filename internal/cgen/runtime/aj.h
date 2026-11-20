@@ -1216,6 +1216,7 @@ bool aj_rt_getenv(aj_string name, aj_string *out);
 bool aj_rt_parse_int(aj_string s, aj_int *out);
 int aj_rt_read_all(int fd, aj_string *out, aj_chan *stop); /* 0 ok, else errno */
 void aj_rt_close(int fd);
+void aj_rt_close_write(int fd);
 
 /* ASCII whitespace, as a table: one load per byte in the field scanner,
  * which runs over every byte of every file a word counter reads. */
