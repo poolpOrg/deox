@@ -7,7 +7,9 @@ name: ci
 # job rounded up, so a job that can share a runner with another does.
 on:
   push:
-    branches: [main]
+    # main, and the branch that is pushed to on purpose to run the jobs
+    # on macOS and Windows runners, which are billed at a multiple.
+    branches: [main, platforms]
     # A push that changes nothing a test of these jobs reads runs
     # prose.yml instead: the same list, kept in scripts/ci-changes.sh
     # (`scripts/test.sh ci-job lint` holds the three to one another).
@@ -63,6 +65,7 @@ jobs:
 
   fast:
     name: test (all but the driver and the backends)
+    if: ${{ github.ref_name == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -99,6 +102,7 @@ jobs:
 
   driver:
     name: test ./cmd/aljuna
+    if: ${{ github.ref_name == 'main' }}
     runs-on: ubuntu-24.04
     # The tests take five minutes here. The job once took 38: not the
     # tests but `apt-get`, silent on a stalled mirror for half an hour,
@@ -139,6 +143,7 @@ jobs:
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
+    if: ${{ github.ref_name == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -225,6 +230,10 @@ jobs:
 
   macos:
     name: macOS (build, check, std tests, selftests)
+    # Billed at a multiple of a Linux minute: runs for a push to the
+    # `platforms` branch, or on every push once the repository variable
+    # CI_PLATFORMS is set to `on`.
+    if: ${{ github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on' }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -332,7 +341,10 @@ jobs:
     name: Windows (build, check, std tests, selftests)
     runs-on: windows-latest
     needs: windows-cross
-    if: ${{ !cancelled() }}
+    # Billed at a multiple of a Linux minute: runs for a push to the
+    # `platforms` branch, or on every push once the repository variable
+    # CI_PLATFORMS is set to `on`.
+    if: ${{ !cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on') }}
     timeout-minutes: 45
     # The Windows port was written on Linux, where its programs compile
     # and link and cannot be run; this job is where they run. Every step
