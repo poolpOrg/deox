@@ -201,7 +201,8 @@ job_cgen_c() {
 }
 
 # The LLVM backend: the programs of the suite against the C backend's
-# builds of them, then the standard library's own tests built by it.
+# builds of them, then the standard library's own tests built by it,
+# then every example and tutorial program under both backends.
 job_cgen_llvm() {
 	run_tests cgen-llvm "$skips_cgen" ./internal/cgen -timeout 30m -run TestLLVMBackend
 	local driver
@@ -210,6 +211,8 @@ job_cgen_llvm() {
 	# and -backend after -p is not seen (to be fixed in the driver).
 	echo "+ $driver test -backend=llvm -p 2 std/..." >&2
 	"$driver" test -backend=llvm -p 2 std/...
+	echo "+ scripts/backends.sh $driver" >&2
+	scripts/backends.sh "$driver"
 }
 
 # The standard library's tests under the address and undefined
@@ -218,10 +221,7 @@ job_sanitizer() {
 	local driver
 	driver=$(build_driver)
 	echo "+ ALJUNA_CFLAGS='-fsanitize=address,undefined' $driver test -p 2 std/..." >&2
-	ALJUNA_CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
-		ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1}" \
-		UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1}" \
-		"$driver" test -p 2 std/...
+	ALJUNA_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
 }
 
 # What a system the suite is not run on in full is shown to do (macOS

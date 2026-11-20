@@ -32,7 +32,7 @@ normal() {
 # run BIN: the first lines of what it prints, and how it ended.
 run() {
 	local status
-	(cd "$out" && timeout "$limit" "$1" < /dev/null 2>&1) | normal
+	(cd "$out" && exec timeout "$limit" "$1" < /dev/null 2>&1) | normal
 	status=${PIPESTATUS[0]}
 	echo "exit status $status"
 }
