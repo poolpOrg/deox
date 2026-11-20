@@ -747,8 +747,15 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			target = "(*" + cv.name + ")"
 		}
 		if s.Op != token.ASSIGN {
-			rhs := g.genExpr(s.RHS, false)
-			g.w("%s = %s;", target, g.arith(opOf(s.Op), cv.typ, target, rhs))
+			// The value first, to the end, and then the target as the
+			// value left it: n += bump(&n) adds to the n that bump
+			// changed. Written as one C expression, target op value,
+			// the read of the target and the call are unsequenced:
+			// gcc happened to call first and clang on arm64 to read
+			// first.
+			r := g.tmp("r")
+			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
+			g.w("%s = %s;", target, g.arith(opOf(s.Op), cv.typ, target, r))
 			return
 		}
 		rhs := g.coerce(g.genExpr(s.RHS, true), g.typeOf(s.RHS), cv.typ)

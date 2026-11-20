@@ -188,6 +188,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop two\npair a1x!b2a1x? b2a1x?\nnest y2? x1! t3x1!\nnest new2 y bare\nkept fresh3 one\nnum 42\nround 0\ndrop one\npair a1x!b2a1x?x!b2a1x?a1x!b2a1x?x? b2a1x?a1x!b2a1x?x?\nnest x1!? y2?! t3x1!y2?!\nnest y? new2! barenew2!\nkept fresh3 fresh3\nnum 43\nround 1\npair d2? c1!d2?\nnum 46\nend\ndrop fresh3\ndrop fresh3\n",
 		},
 		{
+			file:    "evalorder2.aj",
+			wantOut: "compound assignment: the value, then the target as the value left it\n22\n0\n169\n91648\n91658\n32 34\n94 -60\n32 64\n33615755716\n22\n64\n22\n  value\n  index\n32 6 -31\n  av\n  ai\n22 2 12\n  stored\n  key\n  added\n  key\n7\ntrue\na callee that is computed, a receiver that is made\n  pick double\n  arg\n42\n  pick negate\n  pick double\n  inner\n-8\n  box recv\n  plus\n3\n  box a\n  box b\n  box c\n14\na place passed by & and what stands beside it\n  slot\n  amount\n  add_to 9\n  aslot\n  aamount\n  add_to 2\n  left\n  right\n  hslot\n  hamount\n  add_to 6\n34 15 24 7\nstrings and literals\n  a\n  b\n  c\n<a><b><c>\n  x\n  y\n  z\n  w\nfalse\n  p\n  q\n  r\n  st\ntrue 7\n  field b\n  field a\n  first\n  e0\n  e1\n  third\n1 2 1 3 <third>\n20 50 840\n  l\n  r\n  m\n  d\n  neg\n  pos\n8 3 1\n  c1\ntrue 45\na variadic part and defaults\n  v1\n  v2\n  v3\n123\n4490\n  a\n  default b\n  default c\n  named c\n  named a\n  default b\n178 273\n65 64 32\n",
+		},
+		{
 			file:    "intoinner.aj",
 			wantOut: "3\ngot a with 1\ndrop writer third\ndrop sink b with 1\ndrop sink c with 0\nfourth 5\nend\ndrop writer second\ndrop sink a with 2\n",
 		},
@@ -1300,6 +1304,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/matchinout.aj", must: true},
 		{file: "../checker/testdata/ok/matchinoutelem.aj", must: true},
 		{file: "../checker/testdata/ok/params.aj", must: true},
+		{file: "../checker/testdata/ok/evalorder2.aj", must: true},
 		{file: "../checker/testdata/ok/mathsame.aj", must: true},
 		{file: "../checker/testdata/ok/exittemps.aj", must: true},
 		{file: "../checker/testdata/ok/zeroarr.aj", must: true},
