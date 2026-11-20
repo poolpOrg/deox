@@ -176,7 +176,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("aj_string s; int e = aj_rt_read_all(self.fd, &s, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os.File.close":
-		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+		// close takes the value, so nothing drops it afterwards: the
+		// stop channel it watched is let go here, as a drop would.
+		body = "if (self.fd >= 0) aj_rt_close(self.fd);\n\tif (self.stop) aj_chan_drop(self.stop);"
 	case "os..stdin", "os..stdout", "os..stderr":
 		which := map[string]int{"stdin": 0, "stdout": 1, "stderr": 2}[fn.Name()]
 		body = fmt.Sprintf("return (%s){ aj_rt_std_fd(%d) };", g.cType(sig.Result), which)
@@ -451,7 +453,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("aj_string s, from; int e = aj_rt_recv_from(self.fd, p_max, &s, &from);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.close":
-		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+		body = "if (self.fd >= 0) aj_rt_close(self.fd);\n\tif (self.stop) aj_chan_drop(self.stop);"
 	case "sync..mutex":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); aj_hdr_init(&c->hdr); aj_mutex_init(&c->mu); c->val = p_v; return (%s){ c };", rt, rt)
@@ -492,11 +494,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = aj_rt_write(self.fd, p_data, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Conn.close":
-		body = "if (self.fd >= 0) aj_rt_close(self.fd);"
+		body = "if (self.fd >= 0) aj_rt_close(self.fd);\n\tif (self.stop) aj_chan_drop(self.stop);"
 	case "net.Conn.close_write":
 		body = "aj_rt_close_write(self.fd);"
 	case "runtime..collect_cycles":
 		body = "aj_collect_cycles();"
+	case "runtime..stack_remaining":
+		body = "return aj_stack_remaining();"
 	case "runtime..with_stack":
 		// The closure crosses the stack switch by address; the trampoline
 		// is what runs on the new stack.

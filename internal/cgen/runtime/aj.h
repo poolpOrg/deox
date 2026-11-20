@@ -887,7 +887,24 @@ void aj_with_stack(aj_size bytes, void (*fn)(void *), void *arg);
  * to the task's stack for the duration; a callback cannot park. */
 void aj_foreign_call(void (*fn)(void *), void *arg);
 void aj_callback_call(void (*fn)(void *), void *arg);
+/* Under AddressSanitizer a local whose address is taken may live in a
+ * fake frame on the heap (its use-after-return check), so the address of
+ * one says nothing of the stack: the frame's own address does. */
+#if defined(__SANITIZE_ADDRESS__)
+#define AJ_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define AJ_ASAN 1
+#endif
+#endif
+#ifdef AJ_ASAN
+#define AJ_STACK_CHECK() do { if (__builtin_expect(((uintptr_t)__builtin_frame_address(0) & aj_stack_mask) < AJ_STACK_MARGIN, 0) && AJ_STACK_STRIP()) aj_stack_overflow(); } while (0)
+#else
 #define AJ_STACK_CHECK() do { char probe_; if (__builtin_expect(((uintptr_t)&probe_ & aj_stack_mask) < AJ_STACK_MARGIN, 0) && AJ_STACK_STRIP()) aj_stack_overflow(); } while (0)
+#endif
+/* The bytes left on the stack the caller runs on before the prologue
+ * check would stop it (runtime.stack_remaining). */
+aj_size aj_stack_remaining(void);
 /* Parks the task until ns nanoseconds have passed. */
 void aj_sleep_ns(int64_t ns);
 int64_t aj_now_ns(void);  /* monotonic */

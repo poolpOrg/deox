@@ -27,23 +27,64 @@ struct Node {
     assert(live_boxes() == before, f"{live_boxes()} boxes after the collection, {before} before the rings")
 }
 
-fn depth(n: int) -> int {
-    if n == 0 { return 0 }
-    return 1 + depth(n - 1)
+// A recursion that uses its stack: every level calls the next, comes
+// back and adds one. At the bottom it notes how much stack is left.
+fn sound(n: int, low: inout size, marks: inout List[int]) -> int {
+    if n == 0 {
+        low = stack_remaining()
+        return 0
+    }
+    let below = sound(n - 1, &low, &marks)
+    if n % 100000 == 0 { marks.push(n) }
+    return below + 1
 }
 
-fn sum_to(n: int, acc: inout List[int]) {
-    if n == 0 { return }
-    sum_to(n - 1, &acc)
-    if n % 100000 == 0 { acc.push(n) }
+fn depth(n: int) -> int {
+    var low: size = 0
+    var marks = List[int]()
+    return sound(n, &low, &marks)
+}
+
+// What one level of sound costs in bytes of stack, in this build: an
+// instrumented or unoptimised one spends several times what a release
+// build does, so the tests below ask instead of assuming.
+fn level_cost() -> size {
+    var low: size = 0
+    var marks = List[int]()
+    let before = stack_remaining()
+    sound(64, &low, &marks)
+    return (before - low) / 64 + 1
+}
+
+// The levels of sound that fit in three quarters of the stack this is
+// called on.
+fn levels_that_fit(cost: size) -> int {
+    return int(stack_remaining() / 4 * 3 / cost)
+}
+
+@test fn stack_remaining_follows_the_stack() {
+    let here = stack_remaining()
+    assert(here > 65536, f"a test starts with room: {here}")
+    var low: size = 0
+    var marks = List[int]()
+    sound(64, &low, &marks)
+    assert(low < here && here - low < 65536, f"sixty-four levels down there is less, by what they cost: {here} then {low}")
+    assert(stack_remaining() == here, "and the same again once they have returned")
+    let big = with_stack_get(32 << 20, fn() => stack_remaining())
+    assert(big > 31 << 20 && big <= 32 << 20, f"a stack of 32 MiB has nearly that left: {big}")
 }
 
 @test fn with_stack_makes_room() {
-    // Far deeper than a test's own stack holds.
-    assert(with_stack_get(64 << 20, fn() => depth(500000)) == 500000, "half a million frames on 64 MiB")
+    // Far deeper than a test's own stack holds: as deep as 64 MiB allow.
+    let cost = level_cost()
+    let mine = levels_that_fit(cost)
+    let deep = with_stack_get(64 << 20, fn() => levels_that_fit(cost))
+    assert(deep > 4 * mine && deep > 100000, f"64 MiB hold {deep} levels of {cost} bytes, the test's own stack {mine}")
+    assert(with_stack_get(64 << 20, fn() => depth(deep)) == deep, f"{deep} levels on 64 MiB")
     var marks = List[int]()
-    with_stack(64 << 20, fn() { sum_to(300000, &marks) })
-    assert(marks.len() == 3 && (marks.get(2) or 0) == 300000, "the closure wrote to a borrowed local")
+    var low: size = 0
+    with_stack(64 << 20, fn() { sound(deep, &low, &marks) })
+    assert(marks.len() == size(deep / 100000) && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
     assert(depth(100) == 100, "and the task is back on its own stack")
 }
 
@@ -64,21 +105,24 @@ fn sum_to(n: int, acc: inout List[int]) {
 }
 
 @test fn with_stack_nests_and_parks() {
-    let inner = with_stack_get(1 << 20, fn() => depth(2000) + with_stack_get(8 << 20, fn() => depth(100000)))
-    assert(inner == 102000, "a larger stack inside a smaller one")
+    // unit levels fit on 1 MiB, in this build.
+    let cost = level_cost()
+    let unit = with_stack_get(1 << 20, fn() => levels_that_fit(cost))
+    let inner = with_stack_get(1 << 20, fn() => depth(unit / 2) + with_stack_get(8 << 20, fn() => depth(4 * unit)))
+    assert(inner == unit / 2 + 4 * unit, "a larger stack inside a smaller one")
     // The task waits for another while it is on the larger stack.
     let ch = chan int()
     let tx = ch.copy()
     spawn fn() {
-        for i in 0..50 { tx <- with_stack_get(4 << 20, fn() => depth(30000 + i)) }
+        for i in 0..50 { tx <- with_stack_get(4 << 20, fn() => depth(2 * unit + i)) }
         close(tx)
     }
     let total = with_stack_get(4 << 20, fn() {
         var sum = 0
-        for v in ch { sum += v + depth(30000) - 30000 }
+        for v in ch { sum += v + depth(2 * unit) - 2 * unit }
         return sum
     })
-    assert(total == 50 * 30000 + 1225, f"fifty hand-offs, each side on a stack of its own: {total}")
+    assert(total == 50 * 2 * unit + 1225, f"fifty hand-offs, each side on a stack of its own: {total}")
 }
 
 @test fn cycles_and_counts() {

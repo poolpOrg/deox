@@ -25,6 +25,15 @@ import "io"
 /// The number of ref boxes currently alive in the program. For tests.
 @builtin pub fn live_boxes() -> size
 
+/// The bytes left on the stack this task is running on before a call
+/// would be refused as a stack overflow: what a recursion may still
+/// use, less a little for the frames between here and its deepest
+/// call. It is the answer for this build: one with a sanitizer or
+/// without optimisation spends more stack on each call, so a depth
+/// that is safe is the room divided by what one level is seen to cost,
+/// not a number that held elsewhere.
+@builtin pub fn stack_remaining() -> size
+
 /// Runs f on a fresh stack of at least bytes. A task's stack has a
 /// fixed size (256 KiB by default, 8 MiB for the main task; SPEC §6.1),
 /// so a deep recursion asks for its room here:

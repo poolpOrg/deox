@@ -653,6 +653,9 @@ struct aj_task {
 	void *wait_on;
 	uintptr_t task_fp;
 	volatile bool swapping;
+#ifdef AJ_ASAN
+	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
+#endif
 };
 
 /* The last word of a task's stack names the task while it lives: the
@@ -682,6 +685,13 @@ typedef struct aj_worker {
 	/* A few stacks of finished tasks, reused without the global lock. */
 	void *stacks[16];
 	int nstacks;
+#ifdef AJ_ASAN
+	/* The thread's own stack, as the sanitizer reported it when the
+	 * first task left it, and its fake frames while a task runs. */
+	const void *asan_bottom;
+	size_t asan_size;
+	void *asan_fake;
+#endif
 } aj_worker;
 
 static __thread aj_worker *aj_cur_worker;
@@ -695,6 +705,100 @@ static __attribute__((noinline)) aj_worker *aj_worker_now(void) {
 }
 
 uintptr_t aj_stack_mask;
+
+/* AddressSanitizer keeps the bounds of the stack each thread is on: it
+ * unpoisons that stack at a call that does not return and keeps its
+ * fake frames by it. The runtime moves between stacks of its own, which
+ * the sanitizer has to be told at every move or it reports the frames
+ * of one stack as wild writes into another: the fiber interface of
+ * <sanitizer/common_interface_defs.h>, a start before each switch and a
+ * finish after it. Each of the four functions goes next to an
+ * aj_ctx_switch and is nothing in an uninstrumented build; a call on
+ * another stack (aj_call_on_stack) goes through AJ_CALL_ON_STACK. */
+#ifdef AJ_ASAN
+void __sanitizer_start_switch_fiber(void **fake_stack_save, const void *bottom, size_t size);
+void __sanitizer_finish_switch_fiber(void *fake_stack_save, const void **bottom_old, size_t *size_old);
+
+/* The worker is about to run t. */
+static void aj_asan_to_task(aj_worker *w, aj_task *t) {
+	__sanitizer_start_switch_fiber(&w->asan_fake, t->stack, t->stack_size);
+}
+/* The worker is back on its thread's stack. */
+static void aj_asan_in_worker(aj_worker *w) {
+	__sanitizer_finish_switch_fiber(w->asan_fake, NULL, NULL);
+}
+/* t is about to leave its stack for the worker's, for good when it has
+ * ended: its fake frames are then freed, not kept. */
+static void aj_asan_to_worker(aj_task *t, bool ended) {
+	aj_worker *w = aj_worker_now();
+	__sanitizer_start_switch_fiber(ended ? NULL : &t->asan_fake, w->asan_bottom, w->asan_size);
+}
+/* t runs, for the first time or again, perhaps on another thread: the
+ * stack it came from is that thread's. */
+static void aj_asan_in_task(aj_task *t) {
+	const void *bottom;
+	size_t size;
+	__sanitizer_finish_switch_fiber(t->asan_fake, &bottom, &size);
+	t->asan_fake = NULL;
+	aj_worker *w = aj_worker_now();
+	w->asan_bottom = bottom;
+	w->asan_size = size;
+}
+
+/* What the sanitizer does unless ASAN_OPTIONS says otherwise. Its check
+ * for a use after return moves the locals of a function into fake
+ * frames off the stack, which it keeps per thread: those of a task that
+ * is parked when the process ends are out of the leak check's sight,
+ * and what only they point to is reported as leaked. The stacks
+ * themselves it can be shown (aj_lsan_stacks), so the locals stay there. */
+__attribute__((used, visibility("default"), no_sanitize("address"))) const char *__asan_default_options(void) {
+	return "detect_stack_use_after_return=0";
+}
+
+typedef struct aj_asan_call {
+	void (*fn)(void *);
+	void *arg;
+} aj_asan_call;
+
+static void aj_asan_called(void *p) {
+	aj_asan_call *c = p;
+	const void *bottom;
+	size_t size;
+	__sanitizer_finish_switch_fiber(NULL, &bottom, &size);
+	c->fn(c->arg);
+	__sanitizer_start_switch_fiber(NULL, bottom, size);
+}
+
+void aj_call_on_stack(void *sp, void (*fn)(void *), void *arg);
+/* fn(arg) on the stack [bottom, bottom + size), entered at sp. */
+static void aj_asan_call_on_stack(void *sp, void (*fn)(void *), void *arg, const void *bottom, size_t size) {
+	aj_asan_call c = { fn, arg };
+	void *fake = NULL;
+	__sanitizer_start_switch_fiber(&fake, bottom, size);
+	aj_call_on_stack(sp, aj_asan_called, &c);
+	__sanitizer_finish_switch_fiber(fake, NULL, NULL);
+}
+#define AJ_CALL_ON_STACK(sp, fn, arg, bottom, size) aj_asan_call_on_stack(sp, fn, arg, bottom, size)
+/* The leak check at the end of the process looks for what nothing
+ * points to, starting from the threads' stacks and the globals. A task
+ * parked then, a timer not yet due, a reader nobody closed, holds what
+ * it owns on a stack the checker does not know: the stacks are named
+ * as places to start from. */
+void __lsan_register_root_region(const void *p, size_t size);
+void __lsan_unregister_root_region(const void *p, size_t size);
+#define aj_lsan_stacks(p, size) __lsan_register_root_region(p, size)
+#define aj_lsan_stacks_gone(p, size) __lsan_unregister_root_region(p, size)
+/* Where the stack pointer is, about: see AJ_STACK_CHECK. */
+#define AJ_SP_HERE() ((uintptr_t)__builtin_frame_address(0))
+#else
+#define aj_asan_to_task(w, t) ((void)0)
+#define aj_asan_in_worker(w) ((void)0)
+#define aj_asan_to_worker(t, ended) ((void)0)
+#define aj_asan_in_task(t) ((void)0)
+#define AJ_CALL_ON_STACK(sp, fn, arg, bottom, size) aj_call_on_stack(sp, fn, arg)
+#define aj_lsan_stacks(p, size) ((void)0)
+#define aj_lsan_stacks_gone(p, size) ((void)0)
+#endif
 
 /* Larger stacks kept mapped for the next task that asks for one. */
 #define AJ_BIG_POOL 16
@@ -1005,6 +1109,7 @@ static void *aj_big_stack_alloc(aj_size size) {
 	char *s = aj_os_stack_map(size, align);
 	if (s == NULL) aj_panic_cstr("cannot allocate a task stack");
 	aj_vg_big_register(s, size);
+	aj_lsan_stacks(s, size);
 	return s;
 }
 
@@ -1021,6 +1126,7 @@ static void aj_big_stack_free(void *stack, aj_size size) {
 	}
 	pthread_mutex_unlock(&aj_sched.mu);
 	aj_vg_big_deregister(stack);
+	aj_lsan_stacks_gone(stack, size);
 	aj_os_stack_unmap(stack, size);
 }
 
@@ -1037,6 +1143,7 @@ static void *aj_stack_alloc(aj_size size) {
 			aj_panic_cstr("cannot allocate a task stack");
 		}
 		aj_prof_slab(m);
+		aj_lsan_stacks(m, size * AJ_STACK_SLAB);
 		if (aj_sched.cfree < AJ_STACK_SLAB) {
 			aj_sched.cfree = AJ_STACK_SLAB;
 			aj_sched.free_stacks = realloc(aj_sched.free_stacks, sizeof(void *) * (aj_size)aj_sched.cfree);
@@ -1107,10 +1214,12 @@ static void aj_unwind(void) {
 
 static void aj_task_entry(void) {
 	aj_task *t = aj_current();
+	aj_asan_in_task(t);
 	t->fn(t->arg);
 	/* Whatever cycles the task left behind are its own to collect. */
 	if (t->nroots > 0) aj_collect_cycles();
 	t->state = AJ_FINISHED;
+	aj_asan_to_worker(t, true);
 	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
 	abort();
 }
@@ -1160,7 +1269,7 @@ void aj_with_stack(aj_size bytes, void (*fn)(void *), void *arg) {
 	__asm__ volatile("" ::: "memory");
 	t->swapping = false;
 	aj_vg_enter_stack((char *)stack + size - 16);
-	aj_call_on_stack((char *)stack + size - 16, fn, arg);
+	AJ_CALL_ON_STACK((char *)stack + size - 16, fn, arg, stack, size);
 	t->swapping = true;
 	__asm__ volatile("" ::: "memory");
 	t->stack = saved;
@@ -1170,9 +1279,30 @@ void aj_with_stack(aj_size bytes, void (*fn)(void *), void *arg) {
 	aj_stack_free(stack, size);
 }
 
+/* The stack the caller is on is the task's, as large as aj_with_stack
+ * made it; off any task (a callback on a thread of C's own) it is a
+ * borrowed one of the default size. The check stops a function that
+ * starts in the lowest AJ_STACK_MARGIN bytes. */
+__attribute__((noinline)) aj_size aj_stack_remaining(void) {
+	uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+	aj_worker *w = aj_worker_now();
+	aj_task *t = w == NULL ? NULL : w->current;
+	uintptr_t low = sp & ~aj_stack_mask;
+	if (t != NULL && sp - (uintptr_t)t->stack < t->stack_size) low = (uintptr_t)t->stack;
+	low += AJ_STACK_MARGIN;
+	return sp > low ? sp - low : 0;
+}
+
 /* Room left below a stack pointer before switching: the frames of the
  * switching functions themselves plus the ABI's red zone. */
+#ifdef AJ_ASAN
+/* The instrumented frames are larger, and the frame's address stands in
+ * for the stack pointer, which lies below it by the frame's locals. */
+#define AJ_SWITCH_GAP 8192
+#else
 #define AJ_SWITCH_GAP 1024
+#define AJ_SP_HERE() ({ char here_; (uintptr_t)&here_; })
+#endif
 
 /* The system stack is the worker thread's own: below the scheduler loop
  * suspended in aj_ctx_switch, or below the innermost callback when one is
@@ -1184,14 +1314,13 @@ void aj_foreign_call(void (*fn)(void *), void *arg) {
 		fn(arg);
 		return;
 	}
-	char here;
 	uintptr_t base = t->callback > 0 ? t->sys_sp : AJ_CTX_SP(&w->ctx);
 	uintptr_t saved_sp = t->task_sp, saved_fp = t->task_fp;
-	t->task_sp = (uintptr_t)&here;
+	t->task_sp = AJ_SP_HERE();
 	t->task_fp = (uintptr_t)__builtin_frame_address(0);
 	t->foreign++;
 	aj_vg_enter_stack((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15));
-	aj_call_on_stack((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
+	AJ_CALL_ON_STACK((void *)((base - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg, w->asan_bottom, w->asan_size);
 	t->foreign--;
 	t->task_sp = saved_sp;
 	t->task_fp = saved_fp;
@@ -1213,7 +1342,7 @@ void aj_callback_call(void (*fn)(void *), void *arg) {
 		if (stack == NULL) stack = aj_stack_alloc(aj_sched.stack_size);
 		depth++;
 		aj_vg_enter_stack((char *)stack + aj_sched.stack_size - 16);
-		aj_call_on_stack((char *)stack + aj_sched.stack_size - 16, fn, arg);
+		AJ_CALL_ON_STACK((char *)stack + aj_sched.stack_size - 16, fn, arg, stack, aj_sched.stack_size);
 		depth--;
 		return;
 	}
@@ -1222,12 +1351,11 @@ void aj_callback_call(void (*fn)(void *), void *arg) {
 		fn(arg);
 		return;
 	}
-	char here;
 	uintptr_t saved_sp = t->sys_sp;
-	t->sys_sp = (uintptr_t)&here;
+	t->sys_sp = AJ_SP_HERE();
 	t->callback++;
 	aj_vg_enter_stack((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15));
-	aj_call_on_stack((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg);
+	AJ_CALL_ON_STACK((void *)((t->task_sp - AJ_SWITCH_GAP) & ~(uintptr_t)15), fn, arg, t->stack, t->stack_size);
 	t->callback--;
 	t->sys_sp = saved_sp;
 }
@@ -1245,7 +1373,9 @@ static void aj_park(int why, void *on, pthread_mutex_t **unlock, int n) {
 	t->state = AJ_PARKED;
 	t->unlock_after = unlock;
 	t->unlock_count = n;
+	aj_asan_to_worker(t, false);
 	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
+	aj_asan_in_task(t);
 }
 
 void aj_yield(void) {
@@ -1256,7 +1386,9 @@ void aj_yield(void) {
 	 * yield only offers the processor, so here it offers nothing. */
 	if (t->callback > 0) return;
 	t->state = AJ_RUNNABLE;
+	aj_asan_to_worker(t, false);
 	aj_ctx_switch(&t->ctx, &aj_worker_now()->ctx);
+	aj_asan_in_task(t);
 }
 
 static void aj_poll_init(void);
@@ -1369,6 +1501,7 @@ __attribute__((noreturn)) void aj_exit(int code) {
 	if (t == NULL || t->callback > 0 || t->foreign > 0) exit(code);
 	if (aj_stop_begin(code)) w->ending = true;
 	t->state = AJ_PARKED;
+	aj_asan_to_worker(t, false);
 	aj_ctx_switch(&t->ctx, &w->ctx);
 	abort();
 }
@@ -1381,7 +1514,9 @@ static void aj_schedule(void) {
 		if (t == NULL) break;
 		w->current = t;
 		t->state = AJ_RUNNING;
+		aj_asan_to_task(w, t);
 		aj_ctx_switch(&w->ctx, &t->ctx);
+		aj_asan_in_worker(w);
 		w->current = NULL;
 		int state = t->state;
 		if (t->unlock_after) {
@@ -1431,6 +1566,11 @@ void aj_run(void (*fn)(void *), void *arg) {
 	/* A power of two, at least twice the check margin: ALJUNA_STACK
 	 * rounds up. */
 	aj_sched.stack_size = 256 * 1024;
+#ifdef AJ_ASAN
+	/* Every frame carries the sanitizer's red zones: the same program
+	 * needs about four times the stack. */
+	aj_sched.stack_size *= 4;
+#endif
 	const char *env = getenv("ALJUNA_STACK");
 	if (env != NULL) {
 		long long v = atoll(env);

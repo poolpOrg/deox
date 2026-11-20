@@ -2033,7 +2033,8 @@ owners, overlapping members refused; written as a stream; the same
 `extract`) and `archive` (which format a file is,
 from its first bytes, and the rules `extract` applies to a member's
 name); `runtime` (collect_cycles, live_boxes, with_stack and
-with_stack_get, which run a closure on a larger stack, §6.1, and
+with_stack_get, which run a closure on a larger stack, §6.1,
+stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
 §10); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, a Context made
@@ -2778,7 +2779,15 @@ signatures and C-layout types at the boundary.
   NAME` one value. `$ALJUNA_CFLAGS` holds more flags for the C compiler,
   put first in every compile and link of `build`, `run` and `test`
   alike: `ALJUNA_CFLAGS="-fsanitize=address,undefined" aljuna test DIR`
-  runs a package's tests under the sanitizers. `aljuna run PATH ARGS` builds for this machine into
+  runs a package's tests under the sanitizers. The runtime knows when
+  it is built that way: it tells AddressSanitizer of every move from
+  one task's stack to another, names the stacks to its leak check so
+  that what a task parked at the end still holds is not a leak, gives
+  tasks four times the stack, since every frame carries red zones, and
+  turns the check for a use after return off, whose fake frames the
+  leak check cannot follow from a parked task (`ASAN_OPTIONS` turns it
+  back on). `runtime.stack_remaining()` is the room a recursion has in
+  the build it runs in. `aljuna run PATH ARGS` builds for this machine into
   the cache and runs the program, whose exit status is its own.
   `aljuna clean` removes the cached objects, executables, debug sources
   and unpacked standard library, and with `-modcache` the fetched

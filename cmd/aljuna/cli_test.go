@@ -511,3 +511,149 @@ func TestTestHonoursCFlags(t *testing.T) {
 		t.Errorf("a flag that must fail the compilation did not reach the compiler: %v\n%s", err, out)
 	}
 }
+
+// TestSanitizerKnowsTheTaskStacks runs a package's tests under
+// AddressSanitizer: tasks that park and resume on other threads, a
+// callback from C, a call on a larger stack, a recursion sized by
+// runtime.stack_remaining, and a task that is still parked, holding
+// memory, when the process ends. Before the runtime told the sanitizer
+// of its stacks these were reports of wild writes, stack overflows the
+// prologue check had not seen, and leaks.
+func TestSanitizerKnowsTheTaskStacks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	dir, cache := t.TempDir(), t.TempDir()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "p.aj"), []byte("pub fn one() -> int { return 1 }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "p_test.aj"), []byte(sanitizerTests), 0o644)
+	cmd := exec.Command(driver(t), "test", dir)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+cache, "ALJUNA_STD="+std, "ALJUNA_CFLAGS=-fsanitize=address,undefined")
+	out, err := cmd.CombinedOutput()
+	if err != nil && !strings.Contains(string(out), "passed") && (strings.Contains(string(out), "asan") || strings.Contains(string(out), "sanitize")) && !strings.Contains(string(out), "ERROR: ") {
+		t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", out)
+	}
+	if err != nil || !strings.Contains(string(out), "ok: 6 passed") {
+		t.Errorf("under AddressSanitizer: %v\n%s", err, out)
+	}
+}
+
+const sanitizerTests = `import "ffi"
+import "net"
+import "runtime"
+import "sync"
+import "time"
+
+fn relay(from: own chan int, to: own chan int) {
+    for v in from { to <- v + 1 }
+    close(to)
+}
+
+@test fn tasks_hand_values_on() {
+    let first = chan int()
+    var last = first.copy()
+    for _ in 0..20 {
+        let next = chan int()
+        spawn relay(last, next.copy())
+        last = next
+    }
+    spawn fn() {
+        for i in 0..200 {
+            first <- i
+            if i % 50 == 0 { time.sleep(time.millisecond) }
+        }
+        close(first)
+    }
+    var sum = 0
+    for v in last { sum += v }
+    assert(sum == 199 * 200 / 2 + 200 * 20, f"the sum through twenty tasks: {sum}")
+}
+
+fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
+    var x: ffi.c_int = 0
+    var y: ffi.c_int = 0
+    unsafe {
+        x = *ffi.as_ptr[ffi.c_int](a)
+        y = *ffi.as_ptr[ffi.c_int](b)
+    }
+    let label = f"{int(x)} against {int(y)}"
+    if label.len() == 0 { return ffi.c_int(0) }
+    if x < y { return ffi.c_int(-1) }
+    if x > y { return ffi.c_int(1) }
+    return ffi.c_int(0)
+}
+
+extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+
+@test fn c_calls_back() {
+    var xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
+    unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
+    assert(int(xs[0]) == 1 && int(xs[7]) == 8, "sorted through a callback")
+}
+
+fn down(n: int, low: inout size) -> int {
+    if n == 0 {
+        low = runtime.stack_remaining()
+        return 0
+    }
+    return down(n - 1, &low) + 1
+}
+
+@test fn a_recursion_is_sized_by_the_room_there_is() {
+    var low: size = 0
+    let before = runtime.stack_remaining()
+    down(64, &low)
+    let cost = (before - low) / 64 + 1
+    let deep = runtime.with_stack_get(16 << 20, fn() => int(runtime.stack_remaining() / 4 * 3 / cost))
+    assert(deep > 10000, f"16 MiB hold {deep} levels of {cost} bytes")
+    var at_bottom: size = 0
+    assert(runtime.with_stack_get(16 << 20, fn() => down(deep, &at_bottom)) == deep, "as deep as that")
+    assert(at_bottom > 0, "with room to spare")
+}
+
+fn wait_long(names: own List[string], done: own sync.WaitGroup) {
+    done.done()
+    time.sleep(time.hour)
+    print(names.get(0) or "")
+}
+
+@test fn a_task_parked_at_the_end_leaks_nothing() {
+    var names = List[string]()
+    for i in 0..100 { names.push(f"a name that is on the heap {i}") }
+    let done = sync.wait_group()
+    done.add(1)
+    spawn wait_long(names, done.copy())
+    done.wait()
+}
+
+fn answer(l: own net.Listener) {
+    loop {
+        var conn = l.accept() or return
+        conn.set_stop(time.after(time.second))
+        let asked = conn.read(100) or ""
+        conn.write(asked) or return
+        conn.close()
+    }
+}
+
+@test fn a_closed_connection_lets_go_of_its_stop_channel() {
+    let l = net.listen("127.0.0.1:0") or panic("a listener")
+    let addr = l.addr()
+    spawn answer(l)
+    for i in 0..20 {
+        var conn = net.dial(addr) or panic("a connection")
+        conn.set_stop(time.after(time.second))
+        conn.write(f"ping {i}") or panic("a write")
+        assert((conn.read(100) or "") == f"ping {i}", "the echo")
+        conn.close()
+    }
+}
+
+@test fn the_package_under_test_is_there() {
+    assert(one() == 1, "one")
+}
+`
