@@ -1242,12 +1242,15 @@ fn refusal(e: Error, w: Watch) -> int {
     }
 }
 
-// Answers with a bare status and asks for the close that follows.
-fn refuse[S: io.Reader + io.Writer](r: inout io.BufReader[S], status: int) {
-    if status == 0 { return }
+// Answers with a bare status and asks for the close that follows:
+// Last when something was said, Done when there was nobody to say it
+// to.
+fn refuse[S: io.Reader + io.Writer](r: inout io.BufReader[S], status: int) -> Next {
+    if status == 0 { return Next.Done }
     var bad = response(status, strings.to_lower(reason(status)) + "\n")
     bad.headers.set("Connection", "close")
-    discard io.write_source(&r, format_response(bad, false))
+    io.write_source(&r, format_response(bad, false)) or return Next.Done
+    return Next.Last
 }
 
 // What follows a request that was served.
@@ -1256,6 +1259,10 @@ enum Next {
     Again
     // The connection is to be closed.
     Done
+    // The response that was written is the last one, and the peer may
+    // not have finished talking: the connection is closed as hang_up
+    // closes one.
+    Last
     // The response handed the connection to whoever waits on to.
     Taken(to: chan Raw)
 }
@@ -1271,15 +1278,9 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: 
     let in_time = w.disarm()
     let (first, f) = match own head {
         Ok(got) => got or return Next.Done
-        Err(e)  => {
-            refuse(&r, refusal(e, w))
-            return Next.Done
-        }
+        Err(e)  => return refuse(&r, refusal(e, w))
     }
-    if !in_time {
-        refuse(&r, if w.state.load() == -2 { 408 } else { 0 })
-        return Next.Done
-    }
+    if !in_time { return refuse(&r, if w.state.load() == -2 { 408 } else { 0 }) }
     // The body, within its own.
     if !w.arm(cfg.body_timeout) { return Next.Done }
     let body = read_framed(&r, f, cfg.limits)
@@ -1287,15 +1288,9 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: 
     var req = first
     match own body {
         Ok(text) => req.body = text
-        Err(e)   => {
-            refuse(&r, refusal(e, w))
-            return Next.Done
-        }
+        Err(e)   => return refuse(&r, refusal(e, w))
     }
-    if !body_in_time {
-        refuse(&r, if w.state.load() == -2 { 408 } else { 0 })
-        return Next.Done
-    }
+    if !body_in_time { return refuse(&r, if w.state.load() == -2 { 408 } else { 0 }) }
     var close = wants_close(req)
     let head_only = req.method == "HEAD"
     var resp = h.handle(req)
@@ -1331,16 +1326,18 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: 
         }
         if let Some(to) = resp.taker { return Next.Taken(to: to.copy()) }
     }
-    return if written && !close { Next.Again } else { Next.Done }
+    if !written { return Next.Done }
+    return if close { Next.Last } else { Next.Again }
 }
 
 /// Serves the requests of one connection with h, under the server's
 /// limits and timeouts, until the peer is done, asks for the connection
 /// to be closed, sends what cannot be served, or runs out of time. The
 /// stream must already watch w.stop(); it comes back for its owner to
-/// close. A server over a transport of its own calls this; it cannot
-/// hand the stream to a handler, so a response that asks for it
-/// (take_over) is answered with 500. serve_conn is the one that can.
+/// close, which hang_up does without losing the last response. A
+/// server over a transport of its own calls this; it cannot hand the
+/// stream to a handler, so a response that asks for it (take_over) is
+/// answered with 500. serve_conn is the one that can.
 pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: own S, h: H, w: own Watch) -> S {
     var r = io.buffered(stream)
     loop {
@@ -1356,7 +1353,8 @@ pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: ow
 /// serve_stream for a connection that a handler may take over, which
 /// is what serve does with every connection it accepts: the requests
 /// are served as serve_stream serves them, and the stream is closed
-/// when they are over. When a response asks for the connection
+/// when they are over, as hang_up closes one after a response that is
+/// the last. When a response asks for the connection
 /// (take_over), it is written, the server's timeouts end there, and
 /// the bytes of the stream move through the Raw that the handler's
 /// side waits for until that side closes it, the peer goes away or the
@@ -1367,6 +1365,11 @@ pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own
         match serve_one(&r, h, s, w, true) {
             Again     => continue
             Done      => break
+            Last      => {
+                w.end(-1)
+                hang_up(r.into_source())
+                return
+            }
             Taken(to) => {
                 let first = r.buffered()
                 let raw = new_raw()
@@ -1407,8 +1410,33 @@ pub interface Stream {
     fn write(inout, data: string) -> Result[(), io.Error]
     /// The channel that ends a read or a write that would wait.
     fn set_stop(inout, stop: chan ())
+    /// Says that this side has no more to send, as far as the transport
+    /// can say it, and goes on reading: net.Conn's close_write.
+    fn close_write(inout)
     /// Says goodbye, if the transport has a goodbye, and closes.
     fn close(own)
+}
+
+/// Closes a stream this side has said its last word on while the peer
+/// may still be talking: a request refused on its first line, with
+/// megabytes of it on their way. The sending half is closed first, so
+/// the peer reads the answer and then the end; what the peer sent and
+/// nobody read is taken off the stream until the peer closes, for
+/// half a second or a megabyte at most; then the stream is closed. A
+/// plain close over unread bytes makes the system reset the
+/// connection, and a reset can destroy the answer before the peer has
+/// read it.
+pub fn hang_up[S: Stream](stream: own S) {
+    var s = stream
+    s.set_stop(time.after(500 * time.millisecond))
+    s.close_write()
+    var taken: size = 0
+    while taken <= 1048576 {
+        let piece = s.read(65536) or break
+        if piece.len() == 0 { break }
+        taken += piece.len()
+    }
+    s.close()
 }
 
 // A piece to write and where to say how it went.

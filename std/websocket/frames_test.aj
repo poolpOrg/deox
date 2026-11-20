@@ -33,6 +33,8 @@ fn (w: inout Wire) write(data: string) -> Result[(), io.Error] {
 
 fn (w: inout Wire) set_stop(stop: chan ()) { }
 
+fn (w: inout Wire) close_write() { }
+
 fn (w: own Wire) close() {
     close(w.out)
 }

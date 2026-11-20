@@ -304,3 +304,41 @@ fn port_of(l: Listener) -> string {
         }
     }
 }
+
+// Reads to the end of what the peer sends, then answers with how much
+// that was.
+fn count_and_answer(l: own Listener, done: own chan ()) {
+    if let Ok(c) = l.accept() {
+        var total: size = 0
+        loop {
+            let piece = c.read(4096) or break
+            if piece.len() == 0 { break }
+            total += piece.len()
+        }
+        discard c.write(f"{total} bytes")
+    }
+    close(done)
+}
+
+@test fn close_write_ends_one_direction_only() -> Result[(), io.Error] {
+    let l = listen("127.0.0.1:0")?
+    let addr = l.addr()
+    let done = chan ()(1)
+    spawn count_and_answer(l, done.copy())
+    var c = dial(addr)?
+    c.set_stop(time.after(5 * time.second))
+    c.write("ping")?
+    c.write("pong")?
+    // The peer reads the end, and what it says afterwards still arrives.
+    c.close_write()
+    assert(c.read(64)? == "8 bytes", "the answer to what was sent before the half close")
+    assert(c.read(64)? == "", "then the peer's own end")
+    // A second half close is harmless, and a write after one fails.
+    c.close_write()
+    match c.write("more") {
+        Ok(_)  => panic("a write after close_write was taken")
+        Err(_) => { }
+    }
+    discard <-done
+    return Ok(())
+}

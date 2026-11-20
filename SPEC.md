@@ -2212,6 +2212,12 @@ connections, and `serve_stream`, the server's loop over one
 connection, with `serve_conn` for one that a handler may take over
 (`Response.take_over`, which is how `websocket` gets its connection:
 as a `Raw`, bytes both ways through one task that owns the stream).
+A server that has said its last word on a connection, a request
+refused on its first line say, does not close at once: `hang_up` ends
+its sending half (`net.Conn.close_write`, which a `Stream` has too),
+reads what the peer is still sending for half a second or a megabyte at
+most, and closes then. A close over bytes nobody read makes the system
+reset the connection, and a reset can destroy the answer on its way.
 `https` is those over a `tls.Conn`, with a redirect loop
 that picks the transport by scheme, so it has http's limits, timeouts
 and refusals and none of its own, and the price of HTTPS is one

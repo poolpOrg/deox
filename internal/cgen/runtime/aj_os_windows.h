@@ -229,6 +229,7 @@ static int aj_w_connect(int fd, const struct sockaddr *sa, socklen_t len);
 static int aj_w_getsockopt(int fd, int level, int name, void *val, socklen_t *len);
 static int aj_w_setsockopt(int fd, int level, int name, const void *val, socklen_t len);
 static int aj_w_getsockname(int fd, struct sockaddr *sa, socklen_t *len);
+static int aj_w_shutdown(int fd, int how);
 static int aj_w_getpeername(int fd, struct sockaddr *sa, socklen_t *len);
 static ssize_t aj_w_sendto(int fd, const void *p, size_t n, int flags, const struct sockaddr *sa, socklen_t len);
 static ssize_t aj_w_recvfrom(int fd, void *p, size_t n, int flags, struct sockaddr *sa, socklen_t *len);
@@ -315,6 +316,10 @@ static inline int aj_w_sigmask(int how, const aj_w_sigset_t *set, aj_w_sigset_t 
 #define getsockopt aj_w_getsockopt
 #define setsockopt aj_w_setsockopt
 #define getsockname aj_w_getsockname
+#define shutdown aj_w_shutdown
+#ifndef SHUT_WR
+#define SHUT_WR 1 /* SD_SEND */
+#endif
 #define getpeername aj_w_getpeername
 #define sendto aj_w_sendto
 #define recvfrom aj_w_recvfrom

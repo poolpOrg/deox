@@ -2782,6 +2782,14 @@ void aj_rt_close(int fd) {
 	close(fd);
 }
 
+/* Ends the sending half of a connection: the peer reads what was sent
+ * and then the end, and what it still sends can be read. Nobody waits
+ * on a descriptor for this, and a failure (the peer is gone already)
+ * changes nothing for the caller, who closes next. */
+void aj_rt_close_write(int fd) {
+	if (fd >= 0) (void)shutdown(fd, SHUT_WR);
+}
+
 int aj_wait_fd(int fd, int events) {
 	aj_pollwait w = { aj_current(), 0, false, NULL, NULL };
 	pthread_mutex_lock(&aj_poll_mu);

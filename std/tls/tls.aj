@@ -1016,6 +1016,27 @@ pub fn (c: inout Conn) key_update() -> Result[(), Error] {
     return c.flush()
 }
 
+/// Ends this side's sending: close_notify goes out, so the peer reads
+/// a clean end, and the connection's sending half is closed
+/// (net.Conn's close_write). What the peer still sends arrives; TLS
+/// 1.3 lets it be read, an older version does not, and either way
+/// close() takes it off the socket.
+pub fn (c: inout Conn) close_write() {
+    let sound = match (c.err, c.werr) {
+        (None, None) => true
+        _            => false
+    }
+    if c.shaken && sound {
+        unsafe {
+            ERR_clear_error()
+            discard SSL_shutdown(c.ssl.raw)
+            ERR_clear_error()
+        }
+        discard c.flush()
+    }
+    c.conn.close_write()
+}
+
 /// Ends the session: sends close_notify, so the peer reads a clean
 /// end, and closes the connection. It does not wait for the peer's
 /// answer, nor for a peer that has stopped reading. Like any TCP

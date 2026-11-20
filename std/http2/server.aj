@@ -161,15 +161,7 @@ pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + co
 // bytes with a reset, and a reset can overtake the GOAWAY that says
 // why.
 fn hang_up[S: http.Stream](stream: own S) {
-    var s = stream
-    s.set_stop(time.after(500 * time.millisecond))
-    var taken: size = 0
-    while taken <= 1048576 {
-        let piece = s.read(65536) or break
-        if piece.len() == 0 { break }
-        taken += piece.len()
-    }
-    s.close()
+    http.hang_up(stream)
 }
 
 // ---------------------------------------------------------------------------
@@ -199,6 +191,10 @@ fn (r: inout Replay[S]) write(data: string) -> Result[(), io.Error] {
 
 fn (r: inout Replay[S]) set_stop(stop: chan ()) {
     r.inner.set_stop(stop)
+}
+
+fn (r: inout Replay[S]) close_write() {
+    r.inner.close_write()
 }
 
 fn (r: own Replay[S]) close() {
