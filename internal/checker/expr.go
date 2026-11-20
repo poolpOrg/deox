@@ -1177,6 +1177,13 @@ func (c *Checker) userOperator(node, recv ast.Expr, args []ast.Expr, t types.Typ
 		if len(args) == 0 {
 			shape = fmt.Sprintf("fn (a: %s) %s() -> %s", t, name, t)
 		}
+		if res := c.fallibleOperator(fn, t, len(args)); res != nil {
+			// The one difference is that the method can fail: say so,
+			// and say what is written instead.
+			call := fmt.Sprintf("%s.%s(%s)", exprString(recv), name, strings.Join(exprStrings(args), ", "))
+			c.errorf(node.Pos(), "%s.%s returns %s, and the method behind an operator returns the type itself, -> %s: an operator has nowhere to put a failure. The method stays available; call it and handle the result: %s?, or %s or ...", t, name, res, t, call, call)
+			return c.invalidOp(node.Pos())
+		}
 		c.errorf(node.Pos(), "%s has a method %s, declared at %s, that an operator cannot call: the method behind an operator is %s, its operands borrowed and of the one type, its result a new value; call this one by name", t, name, fn.Pos(), shape)
 		return c.invalidOp(node.Pos())
 	}
@@ -1187,6 +1194,39 @@ func (c *Checker) userOperator(node, recv ast.Expr, args []ast.Expr, t types.Typ
 	}
 	c.info.OpCalls[node] = call
 	return c.expr(call, want)
+}
+
+// fallibleOperator reports the result type of fn when fn has the shape
+// of the method behind an operator on t in everything but its result,
+// which is a Result or an Option of t: arithmetic that can fail, as on
+// a decimal of bounded precision. It is nil for any other shape.
+func (c *Checker) fallibleOperator(fn *types.Func, t types.Type, nargs int) types.Type {
+	sig := fn.Sig
+	if sig == nil || sig.Recv == nil || sig.Recv.Mode != ast.Borrow || len(sig.TypeParams) != 0 || len(sig.Params) != nargs || sig.ResultBorrow {
+		return nil
+	}
+	for _, p := range sig.Params {
+		if p.Mode != ast.Borrow || !types.Identical(p.Type, t) {
+			return nil
+		}
+	}
+	rn, ok := sig.Result.(*types.Named)
+	if !ok || len(rn.Args) == 0 || !types.Identical(rn.Args[0], t) {
+		return nil
+	}
+	if o := rn.Origin(); o != c.optionType && o != c.resultType {
+		return nil
+	}
+	return rn
+}
+
+// exprStrings is exprString of each.
+func exprStrings(xs []ast.Expr) []string {
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i] = exprString(x)
+	}
+	return out
 }
 
 // operatorHint says how an operator comes to exist on a type of the

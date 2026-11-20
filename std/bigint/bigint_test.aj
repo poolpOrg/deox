@@ -104,6 +104,28 @@ fn fails(s: string, base: int) -> bool {
     assert(f"[{a}]" == "[-123456789012345678901234567890]", "an f-string")
 }
 
+// The operators are the methods: each side of every assertion is the
+// same call, written both ways.
+@test fn operators_are_the_methods() {
+    let a = parse("123456789012345678901234567890") or zero()
+    let b = from_int(-987654321)
+    let c = from_int(42).pow(30)
+    assert(a + b == a.add(b) && a - b == a.sub(b) && a * b == a.mul(b), "+ - *")
+    assert(a / b == a.div(b) && a % b == a.rem(b) && -a == a.neg(), "/ % and unary -")
+    assert(a * b + c == a.mul(b).add(c) && a + b * c == a.add(b.mul(c)), "precedence is that of the built-in integers")
+    assert((a + b) * c == a.add(b).mul(c) && a - b - c == a.sub(b).sub(c), "parentheses, and - associates left")
+    assert((a / b) * b + a % b == a, "q*b + r is a")
+    assert(-(-a) == a && a - a == zero() && a + -a == zero(), "negation")
+    var total = zero()
+    for i in 1..=20 { total += from_int(i) * from_int(i) }
+    assert(total == from_int(2870), "+= adds up the squares")
+    var p = one()
+    for i in 1..=25 { p *= from_int(i) }
+    assert(f"{p}" == "15511210043330985984000000", "*= gives 25!")
+    p -= p
+    assert(p == zero(), "-=")
+}
+
 @test fn the_four_divisions() {
     // The table of every sign: trunc, floor, Euclid, ceiling.
     let cases: [4](int, int) = [(7, 2), (-7, 2), (7, -2), (-7, -2)]
@@ -361,6 +383,7 @@ fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
     let (g, s, t) = a.ext_gcd(b)
     assert(g == a.gcd(b) && s.mul(a).add(t.mul(b)) == g, "Bezout")
     assert(a.add(b).sub(b) == a && a.add(b).hash() == b.add(a).hash(), "a + b - b is a")
+    assert(a + b - b == a && s * a + t * b == g, "and with operators")
     assert(a.shl(k).shr(k) == a && a.bit_xor(b).bit_xor(b) == a && a.bit_and(b).bit_or(a.bit_xor(b)) == a.bit_or(b), "bit identities")
     return sb.into_string()
 }

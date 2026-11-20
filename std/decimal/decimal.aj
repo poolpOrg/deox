@@ -6,6 +6,10 @@
 //   let each = total.div(decimal.from_int(7), 2, decimal.Rounding.HalfEven)?   // 8.57
 //   print(f"{total.quantize(4, decimal.Rounding.HalfUp)?}")  // 59.9700
 //
+// Arithmetic is by method, not by operator: a result that does not
+// fit in 38 digits is an error, so add, sub and mul return a Result,
+// and `a + b` is refused with a message that says so.
+//
 // A Decimal is a coefficient of up to 38 decimal digits, held in 128
 // bits, with a sign and a scale from 0 to 38: the number of digits
 // after the point. Its value is the coefficient divided by 10^scale.

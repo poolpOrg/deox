@@ -893,7 +893,14 @@ take an `f64`, `*` would mean a product of two matrices in one library
 and a scaling in the next, and the left operand's type would have to
 be known to read either. A mixed operation is a method with a name of
 its own, `v.scale(k)`. A method named `add` of another shape (a set's
-`add(x)`) is no operator, and using `+` on its type says so. The
+`add(x)`) is no operator, and using `+` on its type says so.
+Arithmetic that can fail is the case that matters: `decimal.Decimal`
+has a fixed precision, its `add` returns a `Result[Decimal, Error]`,
+and `a + b` on it is refused with a message that names that result,
+says that the method behind an operator returns the type itself,
+`-> Decimal`, and that the method stays available, `a.add(b)?`. An
+operator that could fail would need somewhere to put the failure, and
+a `?` after every `+` is the method call with less to read it by. The
 marker `numeric` stays what it was, the built-in numbers: generic code
 bounded by it uses literals and conversions that no method gives. A
 type parameter has no operators of a user type's, as it has no methods

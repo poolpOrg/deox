@@ -58,3 +58,28 @@ fn main() {
     let s = "x"
     discard s - s                                   // ERROR "cannot apply - to values of type string"
 }
+
+// Arithmetic that can fail is no operator: the refusal says what the
+// operator's method returns and that the method is still there.
+struct Money {
+    cents: i64
+}
+
+fn (a: Money) add(b: Money) -> Result[Money, string] {
+    return Ok(Money{ cents: a.cents + b.cents })
+}
+
+fn (a: Money) sub(b: Money) -> Option[Money] {
+    return Some(Money{ cents: a.cents - b.cents })
+}
+
+fn (a: Money) neg() -> Result[Money, string] {
+    return Ok(Money{ cents: -a.cents })
+}
+
+fn fallible(a: Money, b: Money) {
+    discard a + b                                   // ERROR "Money.add returns Result[Money, string], and the method behind an operator returns the type itself, -> Money: an operator has nowhere to put a failure. The method stays available; call it and handle the result: a.add(b)?, or a.add(b) or ..."
+    discard a - b                                   // ERROR "Money.sub returns Option[Money], and the method behind an operator returns the type itself, -> Money"
+    discard -a                                      // ERROR "Money.neg returns Result[Money, string]"
+    discard a.add(b) or a.copy()
+}

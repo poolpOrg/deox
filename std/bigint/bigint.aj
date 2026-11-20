@@ -3,14 +3,16 @@
 //
 //   let a = bigint.parse("123456789012345678901234567890")?
 //   let b = bigint.from_int(42).pow(100)
-//   print(f"{a.mul(b).add(bigint.one())}")
+//   print(f"{a * b + bigint.one()}")
 //   a.mod_pow(e, m)                      // a^e mod m
 //   a.is_prime()
 //
 // An Int is a value: every operation returns a new one and none
 // changes its operands. It compares with `==` and `<`, is a Map key,
 // and prints in decimal inside an f-string. The arithmetic methods are
-// named add, sub, mul, div, rem and neg. Division comes in the four
+// named add, sub, mul, div, rem and neg, and the operators call them:
+// `a + b`, `a - b`, `a * b`, `a / b`, `a % b` and `-a` are written as
+// on the built-in integers, and `total += x` too. Division comes in the four
 // conventions, each spelled out: div and rem truncate towards zero, as
 // `/` and `%` do on the built-in integers; div_floor and mod_floor
 // round down, so the remainder has the divisor's sign; div_euclid and
