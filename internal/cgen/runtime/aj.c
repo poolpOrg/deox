@@ -1493,7 +1493,11 @@ static inline bool aj_proc_retake(aj_worker *w, uint32_t call) {
  * (aj_schedule). Returns when the task runs again, on whatever thread. */
 static __attribute__((noinline)) void aj_proc_lost(aj_worker *w, aj_task *t) {
 	t->state = AJ_RUNNABLE;
+	/* Told to the sanitizer as every switch is: without it, the thread's
+	 * loop finished a switch it had not been told had started. */
+	aj_asan_to_worker(t, false);
 	aj_ctx_switch(&t->ctx, &w->ctx);
+	aj_asan_in_task(t);
 }
 
 /* Around a system call of the runtime's own that may block (a read or
