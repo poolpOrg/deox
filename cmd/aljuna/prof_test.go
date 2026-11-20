@@ -1,3 +1,9 @@
+// The profiler and the task dump are driven by signals (SIGPROF,
+// SIGQUIT, SIGUSR1), which Windows has not: these tests are for the
+// systems that have them.
+
+//go:build unix
+
 package main
 
 import (

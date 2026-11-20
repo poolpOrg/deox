@@ -152,10 +152,10 @@ there; it fetches most on first use by any program.
 are `i32` and `u32` there, and 64 bits elsewhere.
 
 **Panics.** A trace names the functions, from the symbol table gcc
-and clang leave in the executable; it has no file names and line
-numbers yet, and a stripped program's trace is empty. The process
-ends with exit status 3. gdb reads the debug information of a `-g`
-build.
+and clang leave in the executable, and in a `-g` build gives the
+file and line of each, from the DWARF line table the build put
+there; a stripped program's trace is empty. The process ends with
+exit status 3. gdb reads the debug information of a `-g` build.
 
 ## Not there yet
 
@@ -164,12 +164,28 @@ build.
   `SIGPROF` to sample with. They answer "not supported" and the
   program carries on.
 - The LLVM backend (`-backend=llvm`).
-- `windows/arm64`: the context switch is written for x86-64 only.
-  `aljuna check -target windows/arm64` works.
+- `windows/arm64`: the context switch is written for x86-64 only, and
+  there is no machine to run one on (the hosted arm64 Windows
+  runners are for public repositories). `aljuna check -target
+  windows/arm64` works.
 - The poller asks `select` about every socket a task waits on, and
   looks at pipes every millisecond or so: correct, and slower than
   it will be with many connections.
 - An embedded zone database, and the names Windows gives its zones.
+
+## What is tested
+
+On every push a Windows machine builds the driver with mingw-w64 gcc,
+builds and runs hello with gcc and with clang, checks a panic's trace
+with and without `-g`, type-checks the library and the examples, runs
+the tests of every standard package (`go test ./internal/testrun`)
+and the selftest of every example, and runs the examples a Linux
+machine cross-built. Tests of what Windows does not have
+(pseudo-terminals, the profiler, POSIX owners and modes, `sh`) are
+built for the other systems only, and a `windows_test.aj` beside
+them asserts what Windows does instead. The driver's own Go tests and
+the backends' program suite run on Windows weekly, without failing
+anything yet.
 
 ## Working on the port
 

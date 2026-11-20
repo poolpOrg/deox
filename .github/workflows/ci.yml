@@ -247,10 +247,10 @@ jobs:
     name: macOS (build, check, std tests, selftests)
     runs-on: macos-15
     timeout-minutes: 60
-    # This job reports without failing the workflow: the suite was
-    # developed on macOS arm64 by hand and on Linux in Docker, and what
-    # runs here is corrected from each run's log. When it has been green
-    # for a while, delete this line.
+    # This job reports without failing the workflow until it has been
+    # seen green: in its last run everything passed but two tests of
+    # terminals (std/term, std/pty), whose fixes have not run here yet.
+    # Delete this line when they have.
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -327,7 +327,6 @@ jobs:
     # How a program is shipped to Windows from Linux: `aljuna build
     # -target windows/amd64` with the mingw-w64 cross compiler. The
     # executables are handed to the Windows job, which runs them.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -374,11 +373,9 @@ jobs:
     if: ${{ !cancelled() }}
     timeout-minutes: 90
     # The Windows port was written on Linux, where its programs compile
-    # and link and cannot be run. This job is where they run: it reports
-    # without failing the workflow until it is green, and every step
+    # and link and cannot be run; this job is where they run. Every step
     # runs whatever the one before it did, so that one run shows
-    # everything that is wrong. Delete continue-on-error when it passes.
-    continue-on-error: true
+    # everything that is wrong.
     defaults:
       run:
         shell: msys2 {0}
@@ -463,10 +460,14 @@ jobs:
           status=0; ./boom.exe || status=$?
           echo "exit status $status"
           ./aljuna.exe build -g -o boomg.exe boom.aj
-          gstatus=0; ./boomg.exe || gstatus=$?
+          gstatus=0; ./boomg.exe 2> boomg.txt || gstatus=$?
+          cat boomg.txt
           echo "exit status $gstatus (built with -g)"
           # A panic ends the process as abort does on Windows: status 3.
           test "$status" -eq 3 && test "$gstatus" -eq 3
+          # A -g build's trace has the file and the line of each frame,
+          # read from the executable's DWARF line table.
+          grep -q 'at main.boom (.*boom.aj:2)' boomg.txt
       - name: Check the standard library and the examples
         if: ${{ !cancelled() }}
         run: |

@@ -2924,9 +2924,9 @@ signatures and C-layout types at the boundary.
   | `linux/amd64` | natively | run in CI: the whole suite |
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
-  | `darwin/arm64` | natively | run in CI: build, check, the standard library's tests, the examples' selftests; the driver's and the backends' suites weekly, reporting without failing the workflow |
+  | `darwin/arm64` | natively | run in CI on every push: build, check, the tests of every standard package, the examples' selftests (reporting without failing the workflow until two terminal tests pass there); the driver's and the backends' suites weekly |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, the standard library's tests; reports without failing the workflow |
-  | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | built and run in CI, natively and cross-built on Linux then run on Windows: build, check, the standard library's tests, the examples' selftests; reports without failing the workflow until it is green |
+  | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI on every push, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow |
   | `darwin/amd64`, `linux-musl/arm64`, `freebsd/arm64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`aljuna check -target`) |
 
   A job that reports without failing the workflow has not yet been

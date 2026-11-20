@@ -157,6 +157,13 @@ static int aj_os_poll_wait(aj_os_pollev *evs, int max);
  *                      innermost first, and returns how many;
  *   AJ_OS_DLADDR       it declares dladdr and Dl_info itself, there
  *                      being no <dlfcn.h>;
+ *   AJ_OS_BT_LINES     it can hand over the program's DWARF line
+ *                      table: it defines aj_bt_image with the fields
+ *                      line, line_str and debug_str and their sizes,
+ *                      and aj_os_bt_image(im, bias), which fills one
+ *                      and says what to subtract from a running
+ *                      address to have the table's; a trace then has
+ *                      files and lines as on Linux;
  *   AJ_OS_NO_VALGRIND  Valgrind does not run there: the requests that
  *                      tell it of the task stacks are compiled out;
  *   AJ_OS_NO_PROFILER  it has no signals to sample with: the profiler

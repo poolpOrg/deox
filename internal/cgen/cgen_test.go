@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // compile checks and generates src, compiles it with the system C
@@ -62,13 +63,22 @@ func compileC(t *testing.T, c string, libs ...string) string {
 			t.Fatal(err)
 		}
 	}
-	bin := filepath.Join(dir, "prog")
-	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir, "-lm"}
+	// What this machine's system asks of a build, as the driver passes
+	// it (internal/target): nothing on most, a few flags on Windows.
+	host := target.Host()
+	bin := filepath.Join(dir, "prog"+host.ExeSuffix())
+	args := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
+	args = append(args, host.CFlags()...)
+	args = append(args, "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
+		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir, "-lm")
+	args = append(args, target.HostLibraryFlags(libs)...)
 	for _, l := range libs {
-		args = append(args, "-l"+l)
+		if l != "m" {
+			args = append(args, "-l"+l)
+		}
 	}
-	cmd := exec.Command("cc", args...)
+	args = append(args, host.LDFlags()...)
+	cmd := exec.Command(target.HostCC(target.OnPath), args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
 	}
@@ -76,7 +86,7 @@ func compileC(t *testing.T, c string, libs ...string) string {
 }
 
 func needCC(t *testing.T) {
-	if _, err := exec.LookPath("cc"); err != nil {
+	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
 		t.Skip("no C compiler")
 	}
 }

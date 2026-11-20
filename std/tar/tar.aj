@@ -1018,8 +1018,10 @@ fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> R
     let info = os.lstat(p)?
     var h = file(name, 0)
     h.mode = info.mode & 0o7777
-    h.uid = if o.owners { info.uid } else { o.uid }
-    h.gid = if o.owners { info.gid } else { o.gid }
+    // A system without numeric owners (Windows) reports -1, which no
+    // header can hold: the ids given stand in.
+    h.uid = if o.owners && info.uid >= 0 { info.uid } else { o.uid }
+    h.gid = if o.owners && info.gid >= 0 { info.gid } else { o.gid }
     h.uname = o.uname.copy()
     h.gname = o.gname.copy()
     match o.mtime {

@@ -125,3 +125,67 @@ jobs:
           name: test-freebsd-log
           path: test-freebsd.log
           retention-days: 7
+
+  windows-suite:
+    name: Windows (${{ matrix.name }})
+    runs-on: windows-latest
+    timeout-minutes: 90
+    # The driver's tests and the programs of the backends' suite, which
+    # ci.yml does not run on Windows. They have never run there: this
+    # reports without failing the workflow, and what it shows decides
+    # which of them join the job that runs on every push.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: test ./cmd/aljuna
+            log: driver
+            args: ./cmd/aljuna -timeout 80m -short
+          - name: test ./internal/cgen TestPrograms
+            log: programs
+            args: ./internal/cgen -timeout 80m -run 'TestPrograms$'
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        with:
+          msystem: UCRT64
+          update: false
+          cache: true
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-sqlite3
+            mingw-w64-ucrt-x86_64-gdb
+            git
+      - name: go test
+        run: |
+          set -o pipefail
+          echo "TMPDIR=$(cygpath -m "$RUNNER_TEMP")"
+          TMPDIR="$(cygpath -m "$RUNNER_TEMP")"
+          export TMPDIR
+          go version
+          gcc --version
+          go test -v ${{ matrix.args }} 2>&1 | tee test-windows-${{ matrix.log }}.log
+      - name: What failed and what was skipped
+        if: ${{ !cancelled() }}
+        run: |
+          grep -E '^\s*--- (FAIL|SKIP)' test-windows-${{ matrix.log }}.log | sort | uniq -c | sort -rn | head -200 || true
+          grep -cE '^\s*--- PASS' test-windows-${{ matrix.log }}.log || true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-windows-${{ matrix.log }}-log
+          path: test-windows-${{ matrix.log }}.log
+          retention-days: 7

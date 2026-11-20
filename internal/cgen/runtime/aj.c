@@ -1781,7 +1781,12 @@ static const char *aj_bt_symbol(const aj_bt_image *im, uintptr_t addr) {
 	}
 	return NULL;
 }
+#endif
 
+/* The reader of the DWARF line table: over the image above on Linux,
+ * and over the one the system's half hands over where it says it can
+ * (AJ_OS_BT_LINES, aj_os.h). */
+#if defined(AJ_BT_ELF) || defined(AJ_OS_BT_LINES)
 /* A cursor over DWARF data. A read past the end sets bad and returns
  * zero; every loop over the data stops on bad. */
 typedef struct aj_dw {
@@ -2074,7 +2079,8 @@ static void aj_bt_lines(const aj_bt_image *im, aj_bt_frame *fr, int n, bool sort
 		}
 	}
 }
-#elif !defined(AJ_OS_DLADDR)
+#endif
+#if !defined(AJ_BT_ELF) && !defined(AJ_OS_DLADDR)
 #include <dlfcn.h>
 #endif
 
@@ -2128,6 +2134,20 @@ static void aj_backtrace(void) {
 #else
 	/* Elsewhere the dynamic linker names what it can: exported functions,
 	 * and on macOS the static ones of an unstripped executable. */
+#if defined(AJ_OS_BT_LINES)
+	/* And the line table gives files and lines where the system's half
+	 * can read it. */
+	static aj_bt_frame fr[AJ_BT_MAX];
+	aj_bt_image im;
+	uintptr_t bias = 0;
+	bool lines = aj_os_bt_image(&im, &bias) && im.line != NULL;
+	for (int i = 0; i < n; i++) {
+		fr[i].addr = (uintptr_t)pcs[i] - bias - 1;
+		fr[i].line = 0;
+		fr[i].file[0] = '\0';
+	}
+	if (lines) aj_bt_lines(&im, fr, n, false);
+#endif
 	for (int i = 0; i < n; i++) {
 		Dl_info info;
 		size_t mark = b.len;
@@ -2136,6 +2156,16 @@ static void aj_backtrace(void) {
 			b.len = mark;
 			continue;
 		}
+#if defined(AJ_OS_BT_LINES)
+		size_t flen = strlen(fr[i].file);
+		if (fr[i].line > 0 && flen > 3 && strcmp(fr[i].file + flen - 3, ".aj") == 0) {
+			char num[24];
+			snprintf(num, sizeof num, ":%d)", fr[i].line);
+			aj_bt_puts(&b, " (");
+			aj_bt_puts(&b, fr[i].file);
+			aj_bt_puts(&b, num);
+		}
+#endif
 		aj_bt_puts(&b, "\n");
 	}
 #endif
@@ -4879,6 +4909,14 @@ int aj_rt_term_get(int fd, aj_string *saved) {
 	 * bytes. */
 	memset(&t, 0, sizeof t);
 	if (tcgetattr(fd, &t) != 0) return errno;
+#if defined(PENDIN) && !defined(__linux__)
+	/* Not a setting: the BSD terminal driver raises it by itself when
+	 * the modes change with input waiting, to say that the input is to
+	 * be looked at again, and clears it when it has. Saved, it would
+	 * make two readings of the same settings differ, and restored, ask
+	 * for a retyping nobody wanted. */
+	t.c_lflag &= ~(tcflag_t)PENDIN;
+#endif
 	*saved = aj_str_from((const char *)&t, sizeof t);
 	return 0;
 }

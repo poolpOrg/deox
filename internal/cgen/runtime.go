@@ -50,3 +50,11 @@ func runtimeFile(name string, depth int) string {
 	}
 	return b.String()
 }
+
+// WindowsTextHeader returns the part of the Windows half of the runtime
+// that is text and file formats and nothing of Windows
+// (runtime/aj_os_wintext.h): tests build it on this machine.
+func WindowsTextHeader() string {
+	data, _ := runtimeFS.ReadFile("runtime/aj_os_wintext.h")
+	return string(data)
+}

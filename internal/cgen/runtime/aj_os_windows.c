@@ -635,6 +635,10 @@ static int aj_w_open(const char *path, int flags, ...) {
 	else if (flags & O_TRUNC) how = TRUNCATE_EXISTING;
 	DWORD attrs = FILE_FLAG_BACKUP_SEMANTICS | ((flags & O_CREAT) && !(mode & 0200) ? FILE_ATTRIBUTE_READONLY : FILE_ATTRIBUTE_NORMAL);
 	if (flags & O_SYNC) attrs |= FILE_FLAG_WRITE_THROUGH;
+	/* O_EXCL makes the file or fails, and a link at the name is
+	 * something there, whether or not it leads anywhere: Windows would
+	 * follow it and make the file it names. */
+	if (how == CREATE_NEW) attrs |= FILE_FLAG_OPEN_REPARSE_POINT;
 	/* The link itself is opened, to be looked at and refused below. */
 	if (flags & O_NOFOLLOW) attrs |= FILE_FLAG_OPEN_REPARSE_POINT;
 	DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
@@ -2281,138 +2285,85 @@ static int aj_os_backtrace(void **pcs, int max) {
 }
 
 /* The names come from the symbol table gcc and clang leave in the
- * executable (the COFF one; a stripped program has none and its trace
- * names nothing). It is read once, when the first trace is printed,
- * and no more of the file than the table and its strings. */
-typedef struct aj_w_sym {
-	uint64_t addr; /* in the running image */
-	uint32_t name; /* offset in strs */
-} aj_w_sym;
-
+ * executable (a stripped program has none and its trace names
+ * nothing), and for a program built with -g the files and lines from
+ * its DWARF line table. Windows loads neither: they are read from the
+ * file, once, when the first trace is printed, and no more of it than
+ * those tables (aj_os_wintext.h). */
 static struct {
-	bool tried;
-	aj_w_sym *v;
-	size_t n;
-	char *strs;
-	size_t nstrs;
-	uint64_t image, image_end; /* where the program itself is loaded */
-} aj_w_syms;
+	bool tried, loaded;
+	aj_wt_pe pe;
+	uint64_t base; /* where the program is loaded */
+	aj_bt_image lines;
+} aj_w_exe;
 
-static bool aj_w_read_at(HANDLE h, uint64_t off, void *buf, size_t n) {
+static bool aj_w_read_at(void *ctx, uint64_t off, void *buf, size_t n) {
+	HANDLE h = ctx;
 	LARGE_INTEGER pos;
 	pos.QuadPart = (LONGLONG)off;
 	DWORD got = 0;
 	return n <= 0x7fffffff && SetFilePointerEx(h, pos, NULL, FILE_BEGIN) && ReadFile(h, buf, (DWORD)n, &got, NULL) && got == n;
 }
 
-static uint32_t aj_w_le32(const unsigned char *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static uint32_t aj_w_le16(const unsigned char *p) { return p[0] | (uint32_t)p[1] << 8; }
-
-static int aj_w_sym_cmp(const void *a, const void *b) {
-	uint64_t x = ((const aj_w_sym *)a)->addr, y = ((const aj_w_sym *)b)->addr;
-	return x < y ? -1 : x > y;
+/* A debug section, read whole; NULL when it is absent, or larger than
+ * a line table has any business being. */
+static const uint8_t *aj_w_section(HANDLE h, aj_wt_pe_section sec) {
+	if (sec.size == 0 || sec.size > (256u << 20)) return NULL;
+	uint8_t *p = malloc(sec.size);
+	if (p != NULL && !aj_w_read_at(h, sec.off, p, sec.size)) {
+		free(p);
+		p = NULL;
+	}
+	return p;
 }
 
-static void aj_w_syms_load(void) {
-	enum { MAX_SYMS = 4 << 20, MAX_STRS = 256 << 20, MAX_SECTIONS = 4096 };
+static void aj_w_exe_load(void) {
+	if (aj_w_exe.tried) return;
+	aj_w_exe.tried = true;
 	wchar_t path[32768];
 	DWORD plen = GetModuleFileNameW(NULL, path, 32768);
 	if (plen == 0 || plen >= 32768) return;
 	HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (h == INVALID_HANDLE_VALUE) return;
-	unsigned char dos[64], pe[24], *secs = NULL, *raw = NULL;
-	uint32_t *rvas = NULL;
-	if (!aj_w_read_at(h, 0, dos, sizeof dos) || dos[0] != 'M' || dos[1] != 'Z') goto out;
-	uint32_t peoff = aj_w_le32(dos + 0x3c);
-	if (!aj_w_read_at(h, peoff, pe, sizeof pe) || memcmp(pe, "PE\0\0", 4) != 0) goto out;
-	uint32_t nsec = aj_w_le16(pe + 6), symoff = aj_w_le32(pe + 12), nsym = aj_w_le32(pe + 16), optsz = aj_w_le16(pe + 20);
-	if (symoff == 0 || nsym == 0 || nsym > MAX_SYMS || nsec == 0 || nsec > MAX_SECTIONS) goto out;
-	secs = malloc((size_t)nsec * 40);
-	rvas = malloc((size_t)nsec * sizeof *rvas);
-	raw = malloc((size_t)nsym * 18);
-	if (secs == NULL || rvas == NULL || raw == NULL) goto out;
-	if (!aj_w_read_at(h, (uint64_t)peoff + 24 + optsz, secs, (size_t)nsec * 40)) goto out;
-	for (uint32_t i = 0; i < nsec; i++) rvas[i] = aj_w_le32(secs + (size_t)i * 40 + 12);
-	if (!aj_w_read_at(h, symoff, raw, (size_t)nsym * 18)) goto out;
-	unsigned char szb[4];
-	uint64_t stroff = (uint64_t)symoff + (uint64_t)nsym * 18;
-	if (!aj_w_read_at(h, stroff, szb, 4)) goto out;
-	uint32_t strsz = aj_w_le32(szb);
-	if (strsz < 4 || strsz > MAX_STRS) goto out;
-	/* Short names, eight bytes in the record, are copied after the table. */
-	char *strs = malloc((size_t)strsz + (size_t)nsym * 9 + 1);
-	aj_w_sym *v = malloc((size_t)nsym * sizeof *v);
-	if (strs == NULL || v == NULL || !aj_w_read_at(h, stroff, strs, strsz)) {
-		free(strs);
-		free(v);
-		goto out;
+	if (aj_wt_pe_load(aj_w_read_at, h, &aj_w_exe.pe)) {
+		aj_w_exe.loaded = true;
+		aj_w_exe.base = (uint64_t)(uintptr_t)GetModuleHandleW(NULL);
+		aj_w_exe.lines.line = aj_w_section(h, aj_w_exe.pe.line);
+		aj_w_exe.lines.linesz = aj_w_exe.lines.line ? aj_w_exe.pe.line.size : 0;
+		aj_w_exe.lines.line_str = aj_w_section(h, aj_w_exe.pe.line_str);
+		aj_w_exe.lines.line_strsz = aj_w_exe.lines.line_str ? aj_w_exe.pe.line_str.size : 0;
+		aj_w_exe.lines.debug_str = aj_w_section(h, aj_w_exe.pe.debug_str);
+		aj_w_exe.lines.debug_strsz = aj_w_exe.lines.debug_str ? aj_w_exe.pe.debug_str.size : 0;
 	}
-	strs[strsz - 1] = 0;
-	size_t nstrs = strsz, n = 0;
-	uint64_t image = (uint64_t)(uintptr_t)GetModuleHandleW(NULL);
-	/* SizeOfImage, at the same place in both forms of the header. */
-	unsigned char imgsz[4];
-	if (optsz < 60 || !aj_w_read_at(h, (uint64_t)peoff + 24 + 56, imgsz, 4)) {
-		free(strs);
-		free(v);
-		goto out;
-	}
-	aj_w_syms.image = image;
-	aj_w_syms.image_end = image + aj_w_le32(imgsz);
-	for (uint32_t i = 0; i < nsym; i++) {
-		const unsigned char *s = raw + (size_t)i * 18;
-		uint32_t value = aj_w_le32(s + 8), type = aj_w_le16(s + 14), aux = s[17];
-		int sec = (int16_t)aj_w_le16(s + 12);
-		/* A function defined in a section of this image. */
-		if (type == 0x20 && sec >= 1 && (uint32_t)sec <= nsec) {
-			uint32_t name;
-			if (aj_w_le32(s) == 0) {
-				name = aj_w_le32(s + 4);
-				if (name >= strsz) name = strsz - 1;
-			} else {
-				name = (uint32_t)nstrs;
-				memcpy(strs + nstrs, s, 8);
-				strs[nstrs + 8] = 0;
-				nstrs += 9;
-			}
-			v[n].addr = image + rvas[sec - 1] + value;
-			v[n].name = name;
-			n++;
-		}
-		i += aux;
-	}
-	qsort(v, n, sizeof *v, aj_w_sym_cmp);
-	aj_w_syms.v = v;
-	aj_w_syms.n = n;
-	aj_w_syms.strs = strs;
-	aj_w_syms.nstrs = nstrs;
-out:
-	free(secs);
-	free(rvas);
-	free(raw);
 	CloseHandle(h);
 }
 
-/* The function whose code holds addr: the last one that starts at or
- * before it. Called under the lock of the trace being printed. */
+/* The line table of the program, and what to take from an address in
+ * the running program to have the address the table speaks of: the
+ * table was written for the base the program was linked for, and
+ * Windows loads it where it likes. Called under the lock of the trace
+ * being printed. */
+static bool aj_os_bt_image(aj_bt_image *im, uintptr_t *bias) {
+	aj_w_exe_load();
+	if (!aj_w_exe.loaded) return false;
+	*im = aj_w_exe.lines;
+	*bias = (uintptr_t)(aj_w_exe.base - aj_w_exe.pe.image_base);
+	return true;
+}
+
+/* The function whose code holds addr. An address in a system library
+ * has no name here. Called under the lock of the trace being printed. */
 static int aj_w_dladdr(const void *addr, aj_w_dl_info *info) {
 	info->dli_sname = NULL;
-	if (!aj_w_syms.tried) {
-		aj_w_syms.tried = true;
-		aj_w_syms_load();
-	}
+	info->dli_saddr = NULL;
+	aj_w_exe_load();
 	uint64_t a = (uint64_t)(uintptr_t)addr;
-	/* An address in a system library has no name here, and must not
-	 * be given that of the program's last function. */
-	if (a < aj_w_syms.image || a >= aj_w_syms.image_end) return 0;
-	size_t lo = 0, hi = aj_w_syms.n;
-	while (lo < hi) {
-		size_t mid = lo + (hi - lo) / 2;
-		if (aj_w_syms.v[mid].addr <= a) lo = mid + 1; else hi = mid;
-	}
-	if (lo == 0) return 0;
-	info->dli_sname = aj_w_syms.strs + aj_w_syms.v[lo - 1].name;
-	info->dli_saddr = (void *)(uintptr_t)aj_w_syms.v[lo - 1].addr;
+	if (!aj_w_exe.loaded || a < aj_w_exe.base) return 0;
+	uint32_t start = 0;
+	const char *name = aj_wt_pe_symbol(&aj_w_exe.pe, a - aj_w_exe.base, &start);
+	if (name == NULL) return 0;
+	info->dli_sname = name;
+	info->dli_saddr = (void *)(uintptr_t)(aj_w_exe.base + start);
 	return 1;
 }
 

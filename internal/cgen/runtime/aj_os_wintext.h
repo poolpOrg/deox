@@ -277,4 +277,173 @@ static int aj_wt_split_cmdline(const char *s, size_t n, aj_wt_buf *out) {
 	return argc;
 }
 
+/* ------------------------------------------------------------------ */
+/* The executable, as far as a panic's trace reads it                  */
+
+/* A Windows executable (PE) built by gcc or clang keeps a symbol table
+ * (COFF's) and, built with -g, DWARF debug sections, neither of which
+ * Windows loads: they are read from the file. What is wanted of it is
+ * here, found through a function that reads the file at an offset, so
+ * that it can be tried on any system against an executable built for
+ * Windows. Sizes come from the file and are bounded before anything
+ * is allocated by them. */
+typedef bool (*aj_wt_read_fn)(void *ctx, uint64_t off, void *buf, size_t n);
+
+typedef struct aj_wt_pe_sym {
+	uint32_t rva;  /* where the function starts, from the image's base */
+	uint32_t name; /* offset in strs */
+} aj_wt_pe_sym;
+
+typedef struct aj_wt_pe_section {
+	uint64_t off; /* in the file */
+	uint32_t size;
+} aj_wt_pe_section;
+
+typedef struct aj_wt_pe {
+	uint64_t image_base; /* the address the program was linked to load at */
+	uint32_t image_size;
+	aj_wt_pe_sym *syms; /* the functions, sorted by rva */
+	size_t nsyms;
+	char *strs;
+	size_t nstrs;
+	/* .debug_line, .debug_line_str and .debug_str; size 0 when absent. */
+	aj_wt_pe_section line, line_str, debug_str;
+} aj_wt_pe;
+
+static uint32_t aj_wt_le32(const unsigned char *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t aj_wt_le16(const unsigned char *p) { return p[0] | (uint32_t)p[1] << 8; }
+
+static void aj_wt_pe_sort(aj_wt_pe_sym *v, size_t n) {
+	/* Shell sort: no callback, no recursion, and symbol tables come
+	 * nearly sorted. */
+	for (size_t gap = n / 2; gap > 0; gap /= 2) {
+		for (size_t i = gap; i < n; i++) {
+			aj_wt_pe_sym x = v[i];
+			size_t j = i;
+			for (; j >= gap && v[j - gap].rva > x.rva; j -= gap) v[j] = v[j - gap];
+			v[j] = x;
+		}
+	}
+}
+
+/* Reads the headers, the function symbols and where the debug sections
+ * are. False for a file that is not a 64-bit PE; a file without a
+ * symbol table (stripped) loads with no symbols. */
+static bool aj_wt_pe_load(aj_wt_read_fn read, void *ctx, aj_wt_pe *pe) {
+	enum { MAX_SYMS = 4 << 20, MAX_STRS = 256 << 20, MAX_SECTIONS = 4096 };
+	memset(pe, 0, sizeof *pe);
+	unsigned char dos[64], hdr[24], opt[60], *secs = NULL, *raw = NULL;
+	char *strs = NULL;
+	aj_wt_pe_sym *v = NULL;
+	bool ok = false;
+	if (!read(ctx, 0, dos, sizeof dos) || dos[0] != 'M' || dos[1] != 'Z') return false;
+	uint32_t peoff = aj_wt_le32(dos + 0x3c);
+	if (!read(ctx, peoff, hdr, sizeof hdr) || memcmp(hdr, "PE\0\0", 4) != 0) return false;
+	uint32_t nsec = aj_wt_le16(hdr + 6), symoff = aj_wt_le32(hdr + 12), nsym = aj_wt_le32(hdr + 16), optsz = aj_wt_le16(hdr + 20);
+	/* PE32+: the 64-bit form of the optional header. */
+	if (optsz < sizeof opt || !read(ctx, (uint64_t)peoff + 24, opt, sizeof opt) || aj_wt_le16(opt) != 0x20b) return false;
+	pe->image_base = (uint64_t)aj_wt_le32(opt + 24) | (uint64_t)aj_wt_le32(opt + 28) << 32;
+	pe->image_size = aj_wt_le32(opt + 56);
+	if (nsec == 0 || nsec > MAX_SECTIONS) return false;
+	secs = AJ_WT_ALLOC((size_t)nsec * 40);
+	if (secs == NULL || !read(ctx, (uint64_t)peoff + 24 + optsz, secs, (size_t)nsec * 40)) goto out;
+	/* The strings: names of symbols, and of sections whose names are
+	 * longer than the eight bytes a header has for one. */
+	uint64_t stroff = (uint64_t)symoff + (uint64_t)nsym * 18;
+	uint32_t strsz = 0;
+	if (symoff != 0 && nsym <= MAX_SYMS) {
+		unsigned char szb[4];
+		if (read(ctx, stroff, szb, 4)) strsz = aj_wt_le32(szb);
+		if (strsz < 4 || strsz > MAX_STRS) strsz = 0;
+	} else {
+		nsym = 0;
+	}
+	/* Short symbol names, eight bytes in the record, go after the table. */
+	strs = AJ_WT_ALLOC((size_t)strsz + (size_t)nsym * 9 + 1);
+	if (strs == NULL) goto out;
+	if (strsz > 0 && !read(ctx, stroff, strs, strsz)) strsz = 0, nsym = 0;
+	if (strsz > 0) strs[strsz - 1] = 0;
+	size_t nstrs = strsz;
+	for (uint32_t i = 0; i < nsec; i++) {
+		const unsigned char *s = secs + (size_t)i * 40;
+		char name[32];
+		memcpy(name, s, 8);
+		name[8] = 0;
+		if (name[0] == '/') {
+			/* "/123": the name is at that offset in the strings. */
+			uint32_t at = 0;
+			for (int k = 1; k < 8 && name[k] >= '0' && name[k] <= '9'; k++) at = at * 10 + (uint32_t)(name[k] - '0');
+			name[0] = 0;
+			if (at >= 4 && at < strsz) {
+				size_t k = 0;
+				while (k < sizeof name - 1 && strs[at + k] != 0) name[k] = strs[at + k], k++;
+				name[k] = 0;
+			}
+		}
+		aj_wt_pe_section *into = strcmp(name, ".debug_line") == 0 ? &pe->line : strcmp(name, ".debug_line_str") == 0 ? &pe->line_str : strcmp(name, ".debug_str") == 0 ? &pe->debug_str : NULL;
+		if (into == NULL) continue;
+		uint32_t vsize = aj_wt_le32(s + 8), rsize = aj_wt_le32(s + 16);
+		into->off = aj_wt_le32(s + 20);
+		/* The file holds the section padded; its own size is the other. */
+		into->size = vsize != 0 && vsize < rsize ? vsize : rsize;
+	}
+	if (nsym > 0) {
+		raw = AJ_WT_ALLOC((size_t)nsym * 18);
+		v = AJ_WT_ALLOC((size_t)nsym * sizeof *v);
+		if (raw == NULL || v == NULL || !read(ctx, symoff, raw, (size_t)nsym * 18)) goto out;
+		size_t n = 0;
+		for (uint32_t i = 0; i < nsym; i++) {
+			const unsigned char *s = raw + (size_t)i * 18;
+			uint32_t value = aj_wt_le32(s + 8), type = aj_wt_le16(s + 14), aux = s[17];
+			int sec = (int16_t)aj_wt_le16(s + 12);
+			/* A function defined in a section of this image. */
+			if (type == 0x20 && sec >= 1 && (uint32_t)sec <= nsec) {
+				uint32_t name;
+				if (aj_wt_le32(s) == 0) {
+					name = aj_wt_le32(s + 4);
+					if (name >= strsz) name = strsz - 1;
+				} else {
+					name = (uint32_t)nstrs;
+					memcpy(strs + nstrs, s, 8);
+					strs[nstrs + 8] = 0;
+					nstrs += 9;
+				}
+				v[n].rva = aj_wt_le32(secs + (size_t)(sec - 1) * 40 + 12) + value;
+				v[n].name = name;
+				n++;
+			}
+			i += aux;
+		}
+		aj_wt_pe_sort(v, n);
+		pe->syms = v;
+		pe->nsyms = n;
+		v = NULL;
+	}
+	pe->strs = strs;
+	pe->nstrs = nstrs;
+	strs = NULL;
+	ok = true;
+out:
+	if (secs != NULL) AJ_WT_FREE(secs);
+	if (raw != NULL) AJ_WT_FREE(raw);
+	if (strs != NULL) AJ_WT_FREE(strs);
+	if (v != NULL) AJ_WT_FREE(v);
+	return ok;
+}
+
+/* The function whose code holds the address rva: the last one that
+ * starts at or before it, and where it starts. NULL outside the image
+ * or before the first function. */
+static const char *aj_wt_pe_symbol(const aj_wt_pe *pe, uint64_t rva, uint32_t *start) {
+	if (rva >= pe->image_size) return NULL;
+	size_t lo = 0, hi = pe->nsyms;
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2;
+		if (pe->syms[mid].rva <= rva) lo = mid + 1; else hi = mid;
+	}
+	if (lo == 0) return NULL;
+	if (start != NULL) *start = pe->syms[lo - 1].rva;
+	return pe->strs + pe->syms[lo - 1].name;
+}
+
 #endif

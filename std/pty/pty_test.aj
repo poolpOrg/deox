@@ -110,8 +110,12 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
     m.resize(term.Size{ rows: 10, cols: 20 })?
     let s = m.size()?
     assert(s.rows == 10 && s.cols == 20, "a size set is the size read")
-    // The slave opened by path is a terminal of that size.
+    // The slave opened by path is a terminal, and of the size the
+    // master gives it while it is open: macOS forgets the size of a
+    // terminal nobody has open, so the size is set again with the
+    // slave there (a child's is set as it starts).
     let tty = os.open(m.slave_name())?
+    m.resize(term.Size{ rows: 10, cols: 20 })?
     assert(term.is_terminal(tty) && (term.size(tty)?).cols == 20, "the slave end")
     return Ok(())
 }

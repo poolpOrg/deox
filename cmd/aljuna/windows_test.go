@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -326,4 +327,135 @@ func TestWindowsStdTests(t *testing.T) {
 	if linked < 40 {
 		t.Errorf("only %d packages' tests were linked for %s", linked, windows)
 	}
+}
+
+// peHarness reads a Windows executable with the runtime's own reader
+// (aj_os_wintext.h) and prints what it found: the base, the three debug
+// sections, the head of the line table, and every function with its
+// address.
+const peHarness = `
+#include <stdio.h>
+#include <stdlib.h>
+#include "aj_os_wintext.h"
+
+static bool read_at(void *ctx, uint64_t off, void *buf, size_t n) {
+	FILE *f = ctx;
+	return fseek(f, (long)off, SEEK_SET) == 0 && fread(buf, 1, n, f) == n;
+}
+
+int main(int argc, char **argv) {
+	FILE *f = argc > 1 ? fopen(argv[1], "rb") : NULL;
+	aj_wt_pe pe;
+	if (f == NULL || !aj_wt_pe_load(read_at, f, &pe)) return 1;
+	printf("base %llx size %u\n", (unsigned long long)pe.image_base, pe.image_size);
+	printf("line %u line_str %u debug_str %u\n", pe.line.size, pe.line_str.size, pe.debug_str.size);
+	unsigned char head[6] = {0};
+	if (pe.line.size >= 6 && read_at(f, pe.line.off, head, 6)) printf("unit %u version %u\n", aj_wt_le32(head), aj_wt_le16(head + 4));
+	for (size_t i = 0; i < pe.nsyms; i++) {
+		uint32_t start = 0;
+		const char *name = aj_wt_pe_symbol(&pe, (uint64_t)pe.syms[i].rva + 1, &start);
+		printf("sym %llx %s\n", (unsigned long long)(pe.image_base + start), name ? name : "?");
+	}
+	printf("outside %d\n", aj_wt_pe_symbol(&pe, (uint64_t)pe.image_size + 16, NULL) == NULL);
+	return 0;
+}
+`
+
+// TestWindowsExecutableIsRead: a panic on Windows names its frames from
+// the executable's own symbol table and, in a -g build, gives files and
+// lines from its DWARF line table, both read from the file by the
+// runtime. The reader is built here and pointed at a program built for
+// Windows with -g: it must find every function nm finds, at nm's
+// address, and a line table that is one.
+func TestWindowsExecutableIsRead(t *testing.T) {
+	if target.Host().OS == "windows" {
+		t.Skip("the reader is tried from another system; on Windows a panic's trace tries it")
+	}
+	mingwGCC(t)
+	nm := windows.Triple() + "-nm"
+	if _, err := exec.LookPath(nm); err != nil {
+		t.Skipf("no %s to compare with", nm)
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := filepath.Abs("../../examples/sum.aj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "sum.exe")
+	cmd := exec.Command(driver(t), "build", "-g", "-target", "windows/amd64", "-o", exe, src)
+	cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+filepath.Join(dir, "cache"), "ALJUNA_STD="+std, "CC=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("aljuna build -g -target windows/amd64: %v\n%s", err, firstLines(string(out), 30))
+	}
+	for name, content := range map[string]string{"aj_os_wintext.h": cgen.WindowsTextHeader(), "harness.c": peHarness} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	harness := filepath.Join(dir, "harness")
+	if out, err := exec.Command("cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function", "-Werror", "-o", harness, filepath.Join(dir, "harness.c")).CombinedOutput(); err != nil {
+		t.Fatalf("the reader does not compile here: %v\n%s", err, out)
+	}
+	out, err := exec.Command(harness, exe).Output()
+	if err != nil {
+		t.Fatalf("the reader refuses %s: %v", exe, err)
+	}
+	got := map[string]string{} // address -> name
+	var unit, version, lineSize, lineStr uint64
+	outside := false
+	for _, l := range strings.Split(string(out), "\n") {
+		f := strings.Fields(l)
+		switch {
+		case len(f) == 3 && f[0] == "sym":
+			got[f[1]] = f[2]
+		case len(f) == 4 && f[0] == "unit":
+			fmt.Sscan(f[1], &unit)
+			fmt.Sscan(f[3], &version)
+		case len(f) == 6 && f[0] == "line":
+			fmt.Sscan(f[1], &lineSize)
+			fmt.Sscan(f[3], &lineStr)
+		case l == "outside 1":
+			outside = true
+		}
+	}
+	if !outside {
+		t.Error("an address past the image was given a name")
+	}
+	// A line table: a unit that fits its section, of a DWARF version
+	// the runtime reads, and (from version 5) the strings beside it.
+	if lineSize == 0 || unit == 0 || unit > lineSize || version < 2 || version > 5 {
+		t.Errorf(".debug_line: %d bytes, first unit %d bytes, version %d", lineSize, unit, version)
+	}
+	if version == 5 && lineStr == 0 {
+		t.Error("a version 5 line table and no .debug_line_str")
+	}
+	// Every function nm lists in the text section is found at the same
+	// address under the same name.
+	nmOut, err := exec.Command(nm, exe).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, l := range strings.Split(string(nmOut), "\n") {
+		f := strings.Fields(l)
+		if len(f) != 3 || (f[1] != "T" && f[1] != "t") || !strings.HasPrefix(f[2], "ajf_") {
+			continue
+		}
+		addr := strings.TrimLeft(f[0], "0")
+		if got[addr] == "" {
+			t.Errorf("nm has %s at %s; the reader has nothing there", f[2], addr)
+		} else if got[addr] != f[2] {
+			// Two names at one address are one function folded.
+			continue
+		}
+		checked++
+	}
+	if checked < 20 {
+		t.Errorf("only %d functions compared with nm", checked)
+	}
+	t.Logf("%d functions at nm's addresses; line table of %d bytes, DWARF %d", checked, lineSize, version)
 }

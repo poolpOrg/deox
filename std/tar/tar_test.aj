@@ -606,6 +606,10 @@ fn mutate(g: inout Rng, good: string) -> string {
     os.hard_link(src + "/b_first", src + "/a_before")?
     os.write_file(src + "/alone", "one name")?
     let me = os.stat(src + "/alone")?
+    // Where files have no owners (Windows says -1) the ids of the
+    // options, 0, are what is recorded.
+    let my_uid = if me.uid < 0 { 0 } else { me.uid }
+    let my_gid = if me.gid < 0 { 0 } else { me.gid }
 
     // The first name in archive order holds the content; the others
     // are links to it and carry none.
@@ -618,7 +622,7 @@ fn mutate(g: inout Rng, good: string) -> string {
     var seen = strbuf()
     var r = over(packed)
     while let Some(h) = r.next()? {
-        seen.push(f"{kind_letter(h.kind)} {h.name} {h.size} [{h.link}] {h.uid == me.uid && h.gid == me.gid}\n")
+        seen.push(f"{kind_letter(h.kind)} {h.name} {h.size} [{h.link}] {h.uid == my_uid && h.gid == my_gid}\n")
     }
     same(seen.into_string(), "- a_before 10000 [] true\n- alone 8 [] true\nh b_first 0 [a_before] true\nd sub/ 0 [] true\nh sub/second 0 [a_before] true\n")
     assert(packed.len() < 10000 + 512 * 12, "the content is stored once")

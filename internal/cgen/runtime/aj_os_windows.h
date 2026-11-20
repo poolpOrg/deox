@@ -71,6 +71,14 @@ static inline void aj_ctx_init(aj_ctx *c, void *stack, size_t size, uintptr_t to
 static void aj_os_random(unsigned char *buf, size_t n);
 static int aj_os_backtrace(void **pcs, int max);
 
+/* The DWARF line table of the program, for aj.c's reader of it. */
+#define AJ_OS_BT_LINES 1
+typedef struct aj_bt_image {
+	const uint8_t *line, *line_str, *debug_str;
+	size_t linesz, line_strsz, debug_strsz;
+} aj_bt_image;
+static bool aj_os_bt_image(aj_bt_image *im, uintptr_t *bias);
+
 typedef struct aj_w_dl_info {
 	const char *dli_sname;
 	void *dli_saddr;
