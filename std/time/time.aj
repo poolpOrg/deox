@@ -28,6 +28,7 @@ pub let hour: Duration = Duration(3600000000000)
 /// Nanoseconds since the Unix epoch, from the wall clock.
 @builtin pub fn unix_nanos() -> int
 @builtin fn sleep_ns(ns: int)
+@builtin fn sleep_or_ns(ns: int, stop: chan ()) -> bool
 
 /// The time since a reading of now().
 pub fn since(start: int) -> Duration {
@@ -42,6 +43,15 @@ pub fn unix() -> int {
 /// Parks the task for d; other tasks keep running.
 pub fn sleep(d: Duration) {
     sleep_ns(int(d))
+}
+
+/// Parks the task for d, or until stop is closed or has a value, which
+/// is taken: true when d passed, false when stop ended the sleep. A
+/// sleep that is cut short leaves nothing behind, so this is how a task
+/// waits for a deadline that may be called off: the done channel of a
+/// context, the stop channel of a server.
+pub fn sleep_or(d: Duration, stop: chan ()) -> bool {
+    return sleep_or_ns(int(d), stop)
 }
 
 /// A count of nanoseconds as whole milliseconds, rounded toward zero:
@@ -150,10 +160,39 @@ fn fire(d: Duration, out: own chan ()) {
 }
 
 /// A channel that receives once, after d: a timeout arm for select.
+/// The task behind it sleeps for all of d whether or not anyone still
+/// listens; a timeout that is usually not reached is better a Timer,
+/// stopped when it is no longer wanted.
 pub fn after(d: Duration) -> chan () {
     let ch = chan ()(1)
     spawn fire(d, ch.copy())
     return ch
+}
+
+/// A channel that receives once, after d, unless stop() is called
+/// first.
+pub struct Timer {
+    /// Receives a unit when the time has passed.
+    pub c: chan ()
+    stop_ch: chan ()
+}
+
+fn fire_unless(d: Duration, out: own chan (), stop_ch: own chan ()) {
+    if sleep_or(d, stop_ch) { out <- () }
+}
+
+/// A Timer whose channel receives after d.
+pub fn timer(d: Duration) -> Timer {
+    let c = chan ()(1)
+    let stop_ch = chan ()(1)
+    spawn fire_unless(d, c.copy(), stop_ch.copy())
+    return Timer{ c: c, stop_ch: stop_ch }
+}
+
+/// Calls the timer off: the task behind it ends at once and what it
+/// held is freed, and nothing is sent if nothing was yet. Once only.
+pub fn (t: Timer) stop() {
+    close(t.stop_ch)
 }
 
 /// A channel that receives every d until stop() is called. A tick the
@@ -166,11 +205,7 @@ pub struct Ticker {
 
 fn run_ticker(d: Duration, out: own chan (), stop_ch: own chan ()) {
     loop {
-        sleep(d)
-        select {
-            case <-stop_ch: return
-            default:        { }
-        }
+        if !sleep_or(d, stop_ch) { return }
         select {
             case out <- (): { }
             default:        { }
@@ -188,7 +223,7 @@ pub fn tick(d: Duration) -> Ticker {
     return Ticker{ c: c, stop_ch: stop_ch }
 }
 
-/// Ends the ticks; the task behind them exits at its next tick.
+/// Ends the ticks; the task behind them exits at once.
 pub fn (t: Ticker) stop() {
     close(t.stop_ch)
 }

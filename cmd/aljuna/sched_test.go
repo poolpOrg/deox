@@ -147,3 +147,27 @@ func TestHandoffStress(t *testing.T) {
 		}
 	}
 }
+
+// TestTimeoutsLeaveNothing: a timeout that is called off frees what it
+// held at once. A context with a deadline had a task asleep behind it
+// until the deadline whatever became of the context, on a list of
+// timers that was searched from its head: twenty thousand requests
+// with a timeout of an hour took 24 s and left 89 MB of parked tasks.
+// The sleep now ends when the context is done (time.sleep_or), and the
+// timers are a heap.
+func TestTimeoutsLeaveNothing(t *testing.T) {
+	bin := buildFile(t, t.TempDir(), "timeouts.aj", nil)
+	for _, mode := range [][]string{{"20000"}, {"20000", "timer"}} {
+		out := runBlocking(t, bin, nil, mode...)
+		var n, took, resident int
+		if _, err := fmt.Sscanf(out, "%d timeouts in %d ms, %d MB resident", &n, &took, &resident); err != nil {
+			t.Fatalf("%v: output %q: %v", mode, out, err)
+		}
+		if took > 10000 {
+			t.Errorf("%v: %d timeouts took %d ms", mode, n, took)
+		}
+		if runtime.GOOS == "linux" && resident > 40 {
+			t.Errorf("%v: %d MB resident after %d timeouts that were called off", mode, resident, n)
+		}
+	}
+}

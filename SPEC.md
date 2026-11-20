@@ -2017,7 +2017,8 @@ way, and split_host_port and join_host_port for its parts);
 `process` (run, start, Child, run_timeout, run_ctx, run_until);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
-remaining; a context copies and crosses tasks); `url` (parse into scheme,
+remaining; a context copies and crosses tasks; one with a deadline that
+is done before it holds nothing until it); `url` (parse into scheme,
 user, host, port, path, query and fragment, to_string, host_port,
 request_uri, query pairs, relative resolution, percent and query
 escaping); `http` (HTTP/1.1 over net with string bodies: Headers,
@@ -3319,8 +3320,14 @@ signatures and C-layout types at the boundary.
   stealing between workers, from the ring at once and from the next
   slot after a grace (§6.2), so a hand-off between two tasks stays on
   one thread, a spawn storm spreads, and a task readied by one that
-  computes on is run elsewhere. Timers are in: `time.sleep` parks the task on a timer thread's
-  queue and the task is readied when its deadline passes.
+  computes on is run elsewhere. Timers are in: `time.sleep` parks the task on the timer thread's
+  heap and the task is readied when its deadline passes;
+  `time.sleep_or(d, stop)` waits on the timer and on a channel at once
+  and takes itself off the heap when the channel ends the sleep, which
+  is what `time.timer(d)` with its `stop()`, a Ticker's `stop()` and a
+  context's deadline are made of, so a timeout that is called off holds
+  nothing until its time. `time.after(d)` has no handle to stop it by
+  and sleeps all of d.
 - **Platforms exercised**: macOS arm64 natively; Linux arm64 and Linux
   amd64 in Docker (`scripts/linux-test.sh`), which covers the epoll poller
   and both context switches. OpenBSD is a target that has not been

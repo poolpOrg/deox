@@ -623,10 +623,15 @@ int aj_stack_strip_c(uintptr_t sp);
 
 enum { AJ_RUNNABLE, AJ_RUNNING, AJ_PARKED, AJ_FINISHED };
 
+struct aj_sel;
+
+/* A sleeping task's place among the timers: in the sleeper's frame, and
+ * in the heap from the push to the moment it fires or is taken out. */
 typedef struct aj_timer {
 	int64_t deadline;
 	aj_task *task;
-	struct aj_timer *next;
+	int at;             /* its index in the heap, -1 when not in it */
+	struct aj_sel *sel; /* shared with a channel waiter in aj_sleep_or, else NULL */
 } aj_timer;
 
 struct aj_task {
@@ -4190,7 +4195,65 @@ void aj_collect_cycles(void) {
 
 static pthread_mutex_t aj_timer_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t aj_timer_cv = PTHREAD_COND_INITIALIZER;
-static aj_timer *aj_timers; /* sorted by deadline */
+/* The timers, a binary heap by deadline under aj_timer_mu: a hundred
+ * thousand tasks asleep cost a push seventeen steps, and one that is
+ * woken early (aj_sleep_or) is taken out from where it is. */
+static aj_timer **aj_timers;
+static int aj_ntimers, aj_ctimers;
+
+static void aj_timer_place(aj_timer *t, int i) {
+	aj_timers[i] = t;
+	t->at = i;
+}
+
+static void aj_timer_up(int i) {
+	aj_timer *t = aj_timers[i];
+	while (i > 0 && aj_timers[(i - 1) / 2]->deadline > t->deadline) {
+		aj_timer_place(aj_timers[(i - 1) / 2], i);
+		i = (i - 1) / 2;
+	}
+	aj_timer_place(t, i);
+}
+
+static void aj_timer_down(int i) {
+	aj_timer *t = aj_timers[i];
+	for (;;) {
+		int c = 2 * i + 1;
+		if (c >= aj_ntimers) break;
+		if (c + 1 < aj_ntimers && aj_timers[c + 1]->deadline < aj_timers[c]->deadline) c++;
+		if (aj_timers[c]->deadline >= t->deadline) break;
+		aj_timer_place(aj_timers[c], i);
+		i = c;
+	}
+	aj_timer_place(t, i);
+}
+
+/* Adds t; true when it is now the first to fire. */
+static bool aj_timer_push(aj_timer *t) {
+	if (aj_ntimers == aj_ctimers) {
+		int cap = aj_ctimers ? aj_ctimers * 2 : 64;
+		aj_timer **grown = realloc(aj_timers, sizeof(aj_timer *) * (aj_size)cap);
+		if (grown == NULL) aj_panic_cstr("out of memory");
+		aj_timers = grown;
+		aj_ctimers = cap;
+	}
+	aj_timers[aj_ntimers] = t;
+	t->at = aj_ntimers++;
+	aj_timer_up(t->at);
+	return t->at == 0;
+}
+
+/* Takes t out, wherever it is. */
+static void aj_timer_remove(aj_timer *t) {
+	int i = t->at;
+	if (i < 0) return;
+	t->at = -1;
+	aj_timer *last = aj_timers[--aj_ntimers];
+	if (last == t) return;
+	aj_timer_place(last, i);
+	aj_timer_up(i);
+	aj_timer_down(last->at);
+}
 
 int64_t aj_now_ns(void) {
 	struct timespec ts;
@@ -4207,6 +4270,14 @@ int64_t aj_unix_ns(void) {
 /* The timer thread readies tasks whose deadline has passed. A sleeping
  * task registers and parks under aj_timer_mu, released once it is off
  * its stack, the same discipline as channels and the poller. */
+static bool aj_timer_claim(aj_timer *t) {
+	if (t->sel == NULL) return true;
+	int expected = 0;
+	if (!__atomic_compare_exchange_n(&t->sel->fired, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return false;
+	t->sel->index = 0;
+	return true;
+}
+
 static __thread bool aj_on_timer_thread;
 
 /* Asks the monitor to look: work was queued and no worker is idle. Once
@@ -4233,10 +4304,11 @@ static void *aj_timer_main(void *p) {
 	for (;;) {
 		if (aj_stopping()) break;
 		int64_t now = aj_now_ns();
-		if (aj_timers != NULL && aj_timers->deadline <= now) {
-			aj_timer *t = aj_timers;
-			aj_timers = t->next;
-			aj_ready(t->task);
+		if (aj_ntimers > 0 && aj_timers[0]->deadline <= now) {
+			aj_timer *t = aj_timers[0];
+			aj_timer_remove(t);
+			/* A sleep that a channel ended first is left to its task. */
+			if (aj_timer_claim(t)) aj_ready(t->task);
 			continue;
 		}
 		if (atomic_exchange(&aj_mon.kicked, 0)) scan_at = now;
@@ -4255,12 +4327,12 @@ static void *aj_timer_main(void *p) {
 			scan_at = again == 0 ? 0 : aj_now_ns() + again;
 			continue;
 		}
-		if (aj_timers == NULL && scan_at == 0) {
+		if (aj_ntimers == 0 && scan_at == 0) {
 			pthread_cond_wait(&aj_timer_cv, &aj_timer_mu);
 			continue;
 		}
-		int64_t wait = scan_at != 0 ? scan_at - now : aj_timers->deadline - now;
-		if (aj_timers != NULL && aj_timers->deadline - now < wait) wait = aj_timers->deadline - now;
+		int64_t wait = scan_at != 0 ? scan_at - now : aj_timers[0]->deadline - now;
+		if (aj_ntimers > 0 && aj_timers[0]->deadline - now < wait) wait = aj_timers[0]->deadline - now;
 		struct timespec until;
 		clock_gettime(CLOCK_REALTIME, &until);
 		until.tv_sec += wait / 1000000000LL;
@@ -4294,15 +4366,58 @@ void aj_sleep_ns(int64_t ns) {
 		aj_yield();
 		return;
 	}
-	aj_timer t = { aj_now_ns() + ns, aj_current(), NULL };
+	aj_timer t = { aj_now_ns() + ns, aj_current(), -1, NULL };
 	pthread_mutex_lock(&aj_timer_mu);
-	aj_timer **pp = &aj_timers;
-	while (*pp != NULL && (*pp)->deadline <= t.deadline) pp = &(*pp)->next;
-	t.next = *pp;
-	*pp = &t;
-	pthread_cond_signal(&aj_timer_cv);
+	/* The timer thread sleeps until the first deadline: only a new
+	 * first one is news to it. */
+	if (aj_timer_push(&t)) pthread_cond_signal(&aj_timer_cv);
 	pthread_mutex_t *mu = &aj_timer_mu;
 	aj_park(AJ_WAIT_SLEEP, NULL, &mu, 1);
+}
+
+/* time.sleep_or: sleeps ns, or until stop is closed or has a value,
+ * which is taken. True when the time passed. The task waits on the
+ * timer and on the channel at once, as aj_wait_fd_or does on a
+ * descriptor and a channel: whichever claims sel first wakes it, and it
+ * takes the other down before it returns, so a sleep that is cut short
+ * leaves nothing behind. */
+bool aj_sleep_or(int64_t ns, aj_chan *stop) {
+	char tmp[64];
+	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	pthread_mutex_lock(&stop->mu);
+	int r = aj_recv_now(stop, buf);
+	if (r != 0 || ns <= 0) {
+		pthread_mutex_unlock(&stop->mu);
+		if (r > 0 && stop->drop_elem) stop->drop_elem(buf);
+		if (buf != tmp) free(buf);
+		return r == 0;
+	}
+	aj_sel sel = { 0, -1 };
+	aj_timer t = { aj_now_ns() + ns, aj_current(), -1, &sel };
+	aj_waiter cw;
+	memset(&cw, 0, sizeof cw);
+	cw.task = t.task;
+	cw.elem = buf;
+	cw.sel = &sel;
+	cw.index = 1;
+	aj_wq_push(&stop->recvq, &stop->recvq_tail, &cw);
+	pthread_mutex_lock(&aj_timer_mu);
+	if (aj_timer_push(&t)) pthread_cond_signal(&aj_timer_cv);
+	pthread_mutex_t *mus[2] = { &aj_timer_mu, &stop->mu };
+	aj_park(AJ_WAIT_SLEEP, NULL, mus, 2);
+	/* Woken by one side; take the other down. */
+	pthread_mutex_lock(&stop->mu);
+	if (sel.index != 1) aj_wq_remove(&stop->recvq, &stop->recvq_tail, &cw);
+	pthread_mutex_unlock(&stop->mu);
+	bool passed = sel.index != 1;
+	if (!passed) {
+		pthread_mutex_lock(&aj_timer_mu);
+		aj_timer_remove(&t);
+		pthread_mutex_unlock(&aj_timer_mu);
+		if (cw.ok && stop->drop_elem) stop->drop_elem(buf);
+	}
+	if (buf != tmp) free(buf);
+	return passed;
 }
 
 /* ------------------------------------------------------------------ */
