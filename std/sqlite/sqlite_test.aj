@@ -7,6 +7,7 @@ import "decimal"
 import "os"
 import "sql"
 import "strings"
+import "sync"
 import "time"
 
 fn outcome[T](r: Result[T, sql.Error]) -> string {
@@ -281,5 +282,35 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     }
     assert(total == 148800, "a prepared statement run a hundred times")
     assert((db.query_row("select sum(v), count(*) from k", [])?).int(0)? == 499500, "all of it stored")
+    return Ok(())
+}
+
+fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
+    var n = 0
+    while stop.load() == 0 {
+        time.sleep(time.milliseconds(2))
+        n += 1
+    }
+    ticks <- n
+}
+
+@test fn other_tasks_run_beside_a_long_statement() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    // Counts for 300 ms and is then stopped; a task that sleeps 2 ms at
+    // a time ticks all the while, with one worker too (SPEC §6.2).
+    let slow = "with recursive c(x) as (select 1 union all select x + 1 from c where x < 2000000000) select count(*) from c"
+    let stop = sync.atomic(0)
+    let ticks = chan int(1)
+    spawn tick_until(stop.copy(), ticks.copy())
+    let ctx = context.with_timeout(context.background(), time.milliseconds(300))
+    let started = time.now()
+    var rows = db.query_ctx(ctx, slow, [])?
+    let r = rows.next()
+    let took = time.since(started).millis()
+    stop.store(1)
+    let n = <-ticks or 0
+    assert(outcome(r) == "cancelled", f"stopped by its deadline ({outcome(r)})")
+    assert(took >= 290 && took < 2000, f"at the deadline, not long after ({took} ms)")
+    assert(n >= 20, f"the ticker ran beside the statement ({n} ticks in {took} ms)")
     return Ok(())
 }
