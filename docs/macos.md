@@ -36,10 +36,12 @@ name functions by address.
 **Signatures and reproducible builds.** Every program on Apple silicon
 is signed, by the linker, and the signature holds the name of the file
 the linker wrote. The driver therefore links every program as `a.out`
-in a directory of its own beside the output, and moves it into place:
-the same sources give the same bytes under any name and in any
-directory, as on the other systems (SPEC §10). `codesign -dv` shows
-the identifier `a.out`; sign the program again to give it yours.
+in a directory of its own beside the output, and moves it into place,
+so that the same sources give the same bytes under any name and in
+any directory, as on the other systems (SPEC §10). The weekly tests
+compare two such builds; they have not passed there yet, and say
+where the files differ when they do not. `codesign -dv` shows the
+identifier `a.out`; sign the program again to give it yours.
 
 **Debug information.** The linker leaves a `-g` build's debug
 information in the object files, in the cache, and writes into the

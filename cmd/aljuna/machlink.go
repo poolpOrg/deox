@@ -66,7 +66,7 @@ func newMachLink(tc toolchain, out, cache string, trimmed bool) machLink {
 		l.out = filepath.Join(tmp, "a.out")
 		l.dest = abs
 	}
-	if trimmed {
+	if trimmed && tc.kind != "zig" {
 		if dir, err := filepath.Abs(cache); err == nil {
 			l.dir = dir
 			if l.tmp == "" {
@@ -79,6 +79,24 @@ func newMachLink(tc toolchain, out, cache string, trimmed bool) machLink {
 		}
 	}
 	return l
+}
+
+// linkerFlags is flags without what only Apple's linker and lld take,
+// when the link is zig's: its own linker for Mach-O folds nothing, and
+// refuses an option it does not know. (-oso_prefix is left out above
+// for the same reason: a -trimpath debug build made with zig names its
+// objects where they are.)
+func linkerFlags(tc toolchain, flags []string) []string {
+	if tc.kind != "zig" {
+		return flags
+	}
+	var out []string
+	for _, f := range flags {
+		if f != "-Wl,-no_deduplicate" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // objects returns the objects as the link names them: relative to the
