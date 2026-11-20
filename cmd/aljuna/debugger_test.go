@@ -53,7 +53,9 @@ func typesProgram(t *testing.T) (bin, src string) {
 	if typesErr != nil {
 		t.Fatal(typesErr)
 	}
-	return typesBin, src
+	// As the debug information names it and a debugger prints it: with
+	// slashes, on Windows too.
+	return typesBin, filepath.ToSlash(src)
 }
 
 // stopLine is the line of testdata/dbgtypes.aj marked "stop: name".
@@ -82,7 +84,8 @@ func gdbBatch(t *testing.T, bin string, extra []string, commands ...string) stri
 	if err != nil {
 		t.Skip("no gdb")
 	}
-	args := []string{"-batch", "-nx", "-iex", "add-auto-load-safe-path " + filepath.Dir(bin)}
+	// With slashes: gdb reads a backslash in a command as an escape.
+	args := []string{"-batch", "-nx", "-iex", "add-auto-load-safe-path " + filepath.ToSlash(filepath.Dir(bin))}
 	for _, c := range commands {
 		args = append(args, "-ex", c)
 	}
@@ -216,8 +219,16 @@ func TestGDBFrames(t *testing.T) {
 	}
 	// The backtrace alone: gdb's own line for a frame it selects (up)
 	// is not a filter's to write.
-	filtered = filtered[strings.Index(filtered, "#0  main.parse"):]
-	filtered = filtered[:strings.Index(filtered, "\ntext = ")]
+	from := strings.Index(filtered, "#0  main.parse")
+	if from < 0 {
+		t.Fatalf("the filtered backtrace has no frame of main.parse:\n%s", out)
+	}
+	filtered = filtered[from:]
+	to := strings.Index(filtered, "\ntext = ")
+	if to < 0 {
+		t.Fatalf("no locals follow the filtered backtrace:\n%s", out)
+	}
+	filtered = filtered[:to]
 	for _, runtime := range []string{"aj_main_task", "aj_task_entry", "aje_main_f_"} {
 		if strings.Contains(filtered, runtime) {
 			t.Errorf("the filtered backtrace shows %s", runtime)
@@ -396,7 +407,7 @@ func TestGDBCore(t *testing.T) {
 // backend and returns the program and the absolute path of its source.
 func typesProgramLLVM(t *testing.T) (bin, src string) {
 	t.Helper()
-	if _, err := exec.LookPath("clang"); err != nil {
+	if _, err := llvmClang(); err != nil {
 		t.Skip("no clang")
 	}
 	src, err := filepath.Abs("testdata/dbgtypes.aj")

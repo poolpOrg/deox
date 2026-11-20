@@ -203,7 +203,7 @@ func TestCWords(t *testing.T) {
 			t.Log("musl-gcc is not installed: the musl build is not tested")
 		}
 	}
-	_, clangErr := exec.LookPath("clang")
+	_, clangErr := llvmClang()
 	cache := sharedCache(t)
 	for _, bd := range builds {
 		for _, backend := range []string{"c", "llvm"} {

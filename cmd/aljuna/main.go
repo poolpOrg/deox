@@ -244,6 +244,12 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	if out == "" {
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".aj") + tgt.ExeSuffix()
+	} else if tgt.ExeSuffix() != "" && filepath.Ext(out) == "" {
+		// The linker for Windows gives a name without an extension
+		// one: the file is called here what it will be called, so
+		// that what is cached, and what a cached copy is written to,
+		// is the file the linker writes.
+		out += tgt.ExeSuffix()
 	}
 	tc := selectToolchain(tgt, sysroot, hostEnv())
 	if err := tc.preflight(dir); err != nil {

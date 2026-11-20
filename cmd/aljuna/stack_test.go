@@ -46,7 +46,7 @@ func stackBuilds(t *testing.T) map[string]string {
 		"release": buildStack(t, cache),
 		"debug":   buildStack(t, cache, "-g"),
 	}
-	if _, err := exec.LookPath("clang"); err == nil || os.Getenv("ALJUNA_CLANG") != "" {
+	if _, err := llvmClang(); err == nil || os.Getenv("ALJUNA_CLANG") != "" {
 		bins["llvm"] = buildStack(t, cache, "-backend=llvm")
 	}
 	return bins

@@ -11,6 +11,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // cli runs the driver with a cache of its own and returns its standard
@@ -123,7 +125,7 @@ func TestVersion(t *testing.T) {
 	}
 
 	// A release: what scripts/release.sh links in.
-	rel := filepath.Join(t.TempDir(), "aljuna")
+	rel := filepath.Join(t.TempDir(), "aljuna"+target.Host().ExeSuffix())
 	build := exec.Command("go", "build", "-trimpath", "-buildvcs=false",
 		"-ldflags=-X main.version=v9.8.7 -X main.commit=0123abc -X main.date=2026-01-02T03:04:05Z", "-o", rel, ".")
 	if out, err := build.CombinedOutput(); err != nil {
@@ -220,7 +222,9 @@ func TestFmtCheckAndDiff(t *testing.T) {
 		if err := os.WriteFile(patched, []byte(long.String()), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command("patch", "-s", patched)
+		// --binary: a patch built for Windows otherwise writes the
+		// file with the line ends of Windows, which fmt never does.
+		cmd := exec.Command("patch", "--binary", "-s", patched)
 		cmd.Stdin = strings.NewReader(diff)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("patch does not take the diff: %v\n%s\n%s", err, out, diff)
@@ -231,7 +235,7 @@ func TestFmtCheckAndDiff(t *testing.T) {
 		a, _ := os.ReadFile(patched)
 		b, _ := os.ReadFile(bad)
 		if string(a) != string(b) {
-			t.Errorf("the patched file is not what aljuna fmt writes:\n%s\n---\n%s", a, b)
+			t.Errorf("the patched file is not what aljuna fmt writes:\n%q\n---\n%q", a, b)
 		}
 	}
 	if _, errs, code := cli(t, cache, dir, "", "fmt", "-x", "good.aj"); code != 2 || !strings.Contains(errs, "unknown flag -x") {
@@ -260,7 +264,9 @@ func TestEnvAndClean(t *testing.T) {
 	t.Parallel()
 	cache, dir := t.TempDir(), t.TempDir()
 	out, _, code := cli(t, cache, dir, "", "env")
-	if code != 0 || !strings.Contains(out, "ALJUNA_CACHE="+cache+"\n") || !strings.Contains(out, "\nCC=") || !strings.Contains(out, "\nTARGET=") {
+	// A value a shell would not read as it stands is quoted for it: a
+	// path of Windows, with its backslashes.
+	if code != 0 || !(strings.Contains(out, "ALJUNA_CACHE="+cache+"\n") || strings.Contains(out, "ALJUNA_CACHE='"+cache+"'\n")) || !strings.Contains(out, "\nCC=") || !strings.Contains(out, "\nTARGET=") {
 		t.Fatalf("aljuna env: exit %d\n%s", code, out)
 	}
 	if out, _, code := cli(t, cache, dir, "", "env", "ALJUNA_CACHE", "BACKEND"); code != 0 || out != cache+"\nc\n" {
@@ -459,7 +465,7 @@ func TestUnusedTablesAreDropped(t *testing.T) {
 		return st.Size()
 	}
 	backends := []string{"-backend=c"}
-	if _, err := exec.LookPath("clang"); err == nil {
+	if _, err := llvmClang(); err == nil {
 		backends = append(backends, "-backend=llvm")
 	}
 	for _, b := range backends {
