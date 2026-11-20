@@ -188,7 +188,8 @@ socket holds no thread. Foreign calls run on the thread's own stack and
 callbacks from C come back onto the task's. The cycle collector of SPEC §2.4 reclaims `ref mut` cycles per task, and
 a panic runs destructors and defers from the innermost frame outward
 before aborting. Tested on macOS arm64, Linux arm64, and Linux amd64; Windows on
-x86-64 is a new port (docs/windows.md); OpenBSD is a
+x86-64 is a new port (docs/windows.md), macOS has a page of its own
+(docs/macos.md), FreeBSD is newer still (docs/freebsd.md); OpenBSD is a
 target not yet built. The checker enforces every rule of SPEC §2.9,
 exclusivity included.
 

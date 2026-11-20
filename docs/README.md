@@ -23,6 +23,9 @@ Reference:
 
 Tools and project:
 
+- Systems: [macOS](macos.md), [Windows](windows.md),
+  [FreeBSD](freebsd.md): what to install, what differs, what is
+  tested where.
 - [Debugging](debugging.md): gdb and lldb on a `-g` build, values and
   tasks as the source reads, core files after a panic.
 - [Editor support](../editors/README.md): VS Code, Vim and Neovim,
