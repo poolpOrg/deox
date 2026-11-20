@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"debug/elf"
 	"go/parser"
 	"go/token"
 	"os"
@@ -437,6 +438,27 @@ func TestCompletion(t *testing.T) {
 // under both backends; and that the builds whose data nothing in the
 // program refers to still hold it: the debug description of a -g
 // build, the counters of a -cover build.
+// loadedSize is what an ELF program's sections hold in memory, its
+// code, constants and data, without what is only zeroed (.bss) and
+// without the padding between segments: on arm64 GNU ld starts the
+// data a 64 KiB page further into the file once the code passes a
+// page, and the file then grows by that much for a few bytes of code.
+func loadedSize(t *testing.T, bin string) int64 {
+	t.Helper()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var n int64
+	for _, s := range f.Sections {
+		if s.Flags&elf.SHF_ALLOC != 0 && s.Type != elf.SHT_NOBITS {
+			n += int64(s.Size)
+		}
+	}
+	return n
+}
+
 func TestUnusedTablesAreDropped(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
@@ -458,11 +480,7 @@ func TestUnusedTablesAreDropped(t *testing.T) {
 		if err != nil || !strings.HasPrefix(string(out), "hello") {
 			t.Fatalf("build %v: the program printed %q, %v", flags, out, err)
 		}
-		st, err := os.Stat(bin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return st.Size()
+		return loadedSize(t, bin)
 	}
 	backends := []string{"-backend=c"}
 	if _, err := llvmClang(); err == nil {
