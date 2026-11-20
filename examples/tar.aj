@@ -108,13 +108,28 @@ fn create(name: string, paths: List[string]) -> Result[(), TarError] {
 }
 
 fn list(name: string) -> Result[List[string], TarError] {
+    return list_with(name, false)
+}
+
+// The listing; with pinned set, of the selftest's own tree, a mode is
+// shown as the selftest set it when the archive has what the system
+// keeps of that (os.mode_kept: all of it on Unix, on Windows only
+// whether a file may be written), so the listing reads the same on
+// every system.
+fn list_with(name: string, pinned: bool) -> Result[List[string], TarError] {
     var r = open_archive(name)?
     var lines = List[string]()
     while let Some(h) = r.next()? {
+        var mode = h.mode
+        if pinned && h.kind != tar.Kind.Symlink {
+            let dir = h.kind == tar.Kind.Dir
+            let set = if dir { 0o755 } else if h.name == "src/sub/run.sh" { 0o750 } else if h.name == "src/empty" { 0o600 } else { 0o644 }
+            if mode == os.mode_kept(set, dir) { mode = set }
+        }
         if h.kind == tar.Kind.Symlink {
-            lines.push(f"{h.mode:04o} {h.size:8} {h.name} -> {h.link}")
+            lines.push(f"{mode:04o} {h.size:8} {h.name} -> {h.link}")
         } else {
-            lines.push(f"{h.mode:04o} {h.size:8} {h.name}")
+            lines.push(f"{mode:04o} {h.size:8} {h.name}")
         }
     }
     return Ok(lines)
@@ -226,7 +241,7 @@ fn selftest() -> Result[(), TarError] {
     create("a.tar", roots)?
     let plain = os.read_file("a.tar")?
     print(f"archive: {plain.len()} bytes, {plain.len() / 512} blocks")
-    for line in list("a.tar")? { print(line) }
+    for line in list_with("a.tar", true)? { print(line) }
     print(verdict(extract("a.tar", "out")))
     print(f"extracted tree matches: {same_tree("src", "out/src")?}")
     print(f"a time restored: {os.stat("out/src/hello.txt")?.modified == os.stat("src/hello.txt")?.modified}, to 2023: {os.stat("out/src/sub")?.modified / 1_000_000_000 / 86400 == 19676}")
