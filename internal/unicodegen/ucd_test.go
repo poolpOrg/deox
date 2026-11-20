@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -251,14 +252,23 @@ func TestUCDConformance(t *testing.T) {
 			t.Fatalf("python3: %v", err)
 		}
 		names := []string{"NFC", "NFD", "NFKC", "NFKD", "full case folding", "width"}
-		lines, version := 0, ""
+		lines, version, compare := 0, "", len(names)
 		sc := bufio.NewScanner(strings.NewReader(string(raw)))
 		for sc.Scan() {
 			f := strings.Fields(sc.Text())
 			if len(f) == 2 && f[0] == "python" {
 				version = f[1]
-				if version < unicode.Version {
+				if older(version, unicode.Version) {
 					t.Skipf("python3 has Unicode %s, older than the tables' %s", version, unicode.Version)
+				}
+				if version != unicode.Version {
+					// Normalisation and case folding of an assigned code
+					// point never change (Unicode's stability policy), but
+					// widths and categories do: 16.0 made the Yijing,
+					// trigram and Tai Xuan Jing symbols wide. A newer
+					// Python is compared on what is stable.
+					compare = 5
+					t.Logf("python3 has Unicode %s, the tables %s: widths are not compared", version, unicode.Version)
 				}
 				continue
 			}
@@ -270,6 +280,9 @@ func TestUCDConformance(t *testing.T) {
 				t.Fatalf("%s %s: the program printed %v", f[0], f[1], mine)
 			}
 			for i, want := range f[2:] {
+				if i >= compare {
+					break
+				}
 				if mine[i] != want {
 					t.Errorf("%s %s: %s disagrees with Python's unicodedata %s", f[0], f[1], names[i], version)
 				}
@@ -280,4 +293,18 @@ func TestUCDConformance(t *testing.T) {
 			t.Errorf("compared %d lines with Python, want %d", lines, want)
 		}
 	})
+}
+
+// older reports whether Unicode version a precedes b, numerically: as
+// strings "9.0.0" would sort after "15.0.0".
+func older(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x < y
+		}
+	}
+	return len(pa) < len(pb)
 }

@@ -19,7 +19,6 @@ import (
 func TestTreeHashIsTheSameEverywhere(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"A/x":       "capital\n",
 		"a-b/x":     "dash\n",
 		"a/x":       "slash\n",
 		"a0":        "digit\n",
@@ -27,6 +26,10 @@ func TestTreeHashIsTheSameEverywhere(t *testing.T) {
 		"z.aj":      "fn main() { }\n",
 		"a/b0":      "sibling of a directory\n",
 		"a/b-1/y.z": "before the directory\n",
+		// A capital that sorts after a slash and before a backslash;
+		// not A/x beside a/x, which are one file on a disk that folds
+		// case, as macOS's and Windows's do by default.
+		"aZ": "capital\n",
 	}
 	for rel, text := range files {
 		full := filepath.Join(dir, filepath.FromSlash(rel))
@@ -37,7 +40,7 @@ func TestTreeHashIsTheSameEverywhere(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	order := []string{"A/x", "a-b/x", "a/b-1/y.z", "a/b/deep", "a/b0", "a/x", "a0"}
+	order := []string{"a-b/x", "a/b-1/y.z", "a/b/deep", "a/b0", "a/x", "a0", "aZ"}
 	links := true
 	// The target is written as the system writes paths, and hashed
 	// with slashes.

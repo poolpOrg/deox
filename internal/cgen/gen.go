@@ -1793,6 +1793,15 @@ var leafSink func(name string, need int)
 // only keeps it out of line.
 func (g *Gen) inlineAttrC(inst *fnInst) string {
 	switch {
+	case g.ll == nil && g.isProgramMain(inst.fn):
+		// Called once, from the runtime's static task entry in the
+		// same unit, so a C compiler folds it in there (clang does at
+		// -O2, exported or not, and the linker then strips the unused
+		// copy): a release panic's trace would have no frame of the
+		// program to name. Out of line it costs one call. Under the
+		// LLVM backend this is the C entry of the IR definition, which
+		// keeps its own frame: the entry is better folded away.
+		return "__attribute__((noinline)) "
 	case inst.external || inst.fn == nil:
 		return ""
 	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
@@ -1805,6 +1814,12 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		return "__attribute__((noinline)) "
 	}
 	return ""
+}
+
+// isProgramMain reports whether f is the main function of the main
+// package.
+func (g *Gen) isProgramMain(f *types.Func) bool {
+	return f != nil && f.Recv == nil && f.Name() == "main" && g.main != nil && f.Pkg == g.main
 }
 
 // emitFunc generates the body of an instance.
