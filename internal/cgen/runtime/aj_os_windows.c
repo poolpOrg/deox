@@ -2854,6 +2854,7 @@ static void aj_prof_thread_start(int kind, void *worker) {
 }
 
 static void aj_prof_poll_event(void) {}
+static bool aj_dump_active(void) { return false; }
 static void aj_prof_slab(char *base) { AJ_UNUSED(base); }
 static void aj_prof_flush(void) {}
 

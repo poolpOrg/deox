@@ -368,7 +368,9 @@ as well, keyed by their inputs. Packages are compiled separately: a
 change to one package recompiles that package and relinks, the standard
 library's objects are shared by every program, and a rebuild with
 nothing changed is a copy. `ALJUNA_STD` points the compiler at a source
-tree instead, for work on the library. At run time `ALJUNA_WORKERS` sets the worker thread count and
+tree instead, for work on the library. At run time `ALJUNA_WORKERS` sets the worker thread count
+(`ALJUNA_MAX_THREADS`, 256, bounds the threads added for workers that
+calls into C hold, SPEC §6.2) and
 `ALJUNA_STACK` the stack size of a spawned task in bytes, rounded up to a
 power of two (256 KiB by default), and `ALJUNA_MAIN_STACK` that of the
 main task (8 MiB by default); `runtime.with_stack` runs a closure on a
