@@ -31,6 +31,8 @@ print(h.hexdigest(n))
 // files of the sizes where the tree changes shape and a few megabytes of
 // noise, in the three modes, with the default output and a long one.
 func TestBlake3Interop(t *testing.T) {
+	slow(t, "compares BLAKE3 with b3sum and python")
+	t.Parallel()
 	needCC(t)
 	b3sumPath, _ := exec.LookPath("b3sum")
 	pythonPath, _ := exec.LookPath("python3")

@@ -41,7 +41,7 @@ func buildStack(t *testing.T, cache string, flags ...string) string {
 // The LLVM backend has no debug build.
 func stackBuilds(t *testing.T) map[string]string {
 	t.Helper()
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	bins := map[string]string{
 		"release": buildStack(t, cache),
 		"debug":   buildStack(t, cache, "-g"),

@@ -15,7 +15,7 @@ import (
 // asleep in C for a minute, or one that never parks, must not hold the
 // exit, and os.exit from any task ends the process with its code.
 func TestExitWithBusyTasks(t *testing.T) {
-	bin := buildFile(t, t.TempDir(), "exits.aj", nil)
+	bin := buildFile(t, sharedCache(t), "exits.aj", nil)
 	cases := []struct {
 		mode, workers string
 		wantOut       string
@@ -78,7 +78,7 @@ func TestExitWithBusyTasks(t *testing.T) {
 // profile are written, each once and whole: aljuna prof and aljuna
 // cover read them.
 func TestExitWritesProfiles(t *testing.T) {
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	plain := buildFile(t, cache, "exits.aj", nil)
 	cover := buildFile(t, cache, "exits.aj", nil, "-cover")
 	for _, tc := range []struct {

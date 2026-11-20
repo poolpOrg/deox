@@ -143,6 +143,8 @@ func buildCrypt(t *testing.T) string {
 // either side sealed, tampered with or not, must open the same way on
 // the other.
 func TestCryptoInterop(t *testing.T) {
+	slow(t, "compares the ciphers with OpenSSL and python")
+	t.Parallel()
 	needCC(t)
 	pythonPath, _ := exec.LookPath("python3")
 	if pythonPath != "" {
@@ -401,6 +403,8 @@ type wycheproofFile struct {
 // $ALJUNA_WYCHEPROOF, or testdata/wycheproof, which is testvectors_v1
 // of github.com/C2SP/wycheproof, and is skipped without them.
 func TestWycheproof(t *testing.T) {
+	slow(t, "runs the Wycheproof vectors")
+	t.Parallel()
 	needCC(t)
 	dir := os.Getenv("ALJUNA_WYCHEPROOF")
 	if dir == "" {

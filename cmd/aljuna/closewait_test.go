@@ -14,7 +14,7 @@ import (
 // the next descriptor to get the number is waited on for its own
 // events only.
 func TestCloseWakesWaiter(t *testing.T) {
-	bin := buildFile(t, t.TempDir(), "closewait.aj", nil)
+	bin := buildFile(t, sharedCache(t), "closewait.aj", nil)
 	const want = "first: error: Bad file descriptor\nsecond: waits\nsecond: read \"y\"\n"
 	for _, workers := range []string{"1", "4"} {
 		t.Run(workers, func(t *testing.T) {

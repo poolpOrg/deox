@@ -141,25 +141,5 @@ func TestSqliteProgram(t *testing.T) {
 // compileLLVMWith is compileLLVM for a program that links libraries.
 func compileLLVMWith(t *testing.T, c, ll string, libs ...string) string {
 	t.Helper()
-	dir := t.TempDir()
-	h, rt := Runtime()
-	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c, "prog.ll": ll} {
-		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	obj := filepath.Join(dir, "prog.ll.o")
-	if out, err := exec.Command(clangPath(), "-O2", "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
-		t.Fatalf("clang: %v\n%s", err, out)
-	}
-	bin := filepath.Join(dir, "prog")
-	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), obj, "-I", dir, "-lm"}
-	for _, l := range libs {
-		args = append(args, "-l"+l)
-	}
-	if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
-		t.Fatalf("cc: %v\n%s", err, out)
-	}
-	return bin
+	return compileLLVM(t, c, ll, libs...)
 }

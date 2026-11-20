@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/poolpOrg/aljunalang/internal/cgen"
@@ -172,6 +173,8 @@ func mingwLinks(t *testing.T, cc string, libs []string) bool {
 // to Windows from Linux does: each must compile and link into a Windows
 // executable. Nothing is run; a Windows machine does that (the CI job).
 func TestWindowsExamples(t *testing.T) {
+	slow(t, "builds every example for Windows")
+	t.Parallel()
 	if target.Host().OS == "windows" {
 		t.Skip("on Windows the examples are built and run natively")
 	}
@@ -185,14 +188,22 @@ func TestWindowsExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := t.TempDir()
-	built := 0
+	cache := sharedCache(t)
+	// The examples are built side by side; the count is looked at when
+	// the last of them is done.
+	var built atomic.Int32
+	t.Cleanup(func() {
+		if built.Load() == 0 && !t.Failed() {
+			t.Error("no example was built")
+		}
+	})
 	for _, e := range entries {
 		name := e.Name()
 		if !e.IsDir() && !strings.HasSuffix(name, ".aj") {
 			continue
 		}
 		t.Run(strings.TrimSuffix(name, ".aj"), func(t *testing.T) {
+			t.Parallel()
 			src, err := filepath.Abs(filepath.Join("../../examples", name))
 			if err != nil {
 				t.Fatal(err)
@@ -210,11 +221,8 @@ func TestWindowsExamples(t *testing.T) {
 			if !isPE(t, out) {
 				t.Errorf("%s is not a Windows x86-64 executable", out)
 			}
-			built++
+			built.Add(1)
 		})
-	}
-	if built == 0 {
-		t.Error("no example was built")
 	}
 }
 
@@ -246,11 +254,10 @@ func exampleLibs(t *testing.T, std, path string) []string {
 // linker. A package that binds a C library (OpenSSL) is skipped where
 // there is no Windows build of the library to link.
 func TestWindowsStdTests(t *testing.T) {
+	slow(t, "compiles and links every std package's tests for Windows")
+	t.Parallel()
 	if target.Host().OS == "windows" {
 		t.Skip("on Windows the tests are built and run natively")
-	}
-	if testing.Short() {
-		t.Skip("compiles every package of the library")
 	}
 	cc := mingwGCC(t)
 	std, err := filepath.Abs("../../std")
@@ -274,13 +281,19 @@ func TestWindowsStdTests(t *testing.T) {
 	if out, err := exec.Command(cc, append(append([]string{}, flags...), "-c", "-o", rtObj, filepath.Join(rtDir, "aj.c"))...).CombinedOutput(); err != nil {
 		t.Fatalf("the runtime does not compile for %s: %v\n%s", windows, err, firstLines(string(out), 40))
 	}
-	linked := 0
+	var linked atomic.Int32
+	t.Cleanup(func() {
+		if n := linked.Load(); n < 40 && !t.Failed() {
+			t.Errorf("only %d packages' tests were linked for %s", n, windows)
+		}
+	})
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
 		pkg := e.Name()
 		t.Run(pkg, func(t *testing.T) {
+			t.Parallel()
 			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Test: true, Target: windows}, filepath.Join(std, pkg))
 			if len(errs) > 0 {
 				t.Fatalf("std/%s does not check for %s: %v", pkg, windows, errs[0])
@@ -321,11 +334,8 @@ func TestWindowsStdTests(t *testing.T) {
 			if !isPE(t, exe) {
 				t.Errorf("%s is not a Windows x86-64 executable", exe)
 			}
-			linked++
+			linked.Add(1)
 		})
-	}
-	if linked < 40 {
-		t.Errorf("only %d packages' tests were linked for %s", linked, windows)
 	}
 }
 
@@ -368,6 +378,7 @@ int main(int argc, char **argv) {
 // Windows with -g: it must find every function nm finds, at nm's
 // address, and a line table that is one.
 func TestWindowsExecutableIsRead(t *testing.T) {
+	t.Parallel()
 	if target.Host().OS == "windows" {
 		t.Skip("the reader is tried from another system; on Windows a panic's trace tries it")
 	}
@@ -387,7 +398,7 @@ func TestWindowsExecutableIsRead(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "sum.exe")
 	cmd := exec.Command(driver(t), "build", "-g", "-target", "windows/amd64", "-o", exe, src)
-	cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+filepath.Join(dir, "cache"), "ALJUNA_STD="+std, "CC=")
+	cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+sharedCache(t), "ALJUNA_STD="+std, "CC=")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("aljuna build -g -target windows/amd64: %v\n%s", err, firstLines(string(out), 30))
 	}

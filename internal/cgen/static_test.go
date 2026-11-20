@@ -117,6 +117,12 @@ func TestStaticTableCompiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
+	// Checking and generating take a fifth of a second: five by the
+	// clock is a machine twenty-five times slower, or a generator gone
+	// quadratic.
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("checking and generating the table took %v", d)
+	}
 	dir := t.TempDir()
 	h, _ := Runtime()
 	for fname, content := range map[string]string{"aj.h": h, "prog.c": c} {
@@ -129,8 +135,13 @@ func TestStaticTableCompiles(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("generating and compiling the table took %v", d)
+	// The compiler is held to the processor time it used, not to the
+	// clock: the twelve seconds were its own work, and on a machine
+	// that is busy the clock says more about the neighbours.
+	if d := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime(); d > 5*time.Second {
+		t.Errorf("the C compiler took %v of processor time on the table", d)
+	} else {
+		t.Logf("the C compiler took %v of processor time on the table", d)
 	}
 	out, err := exec.Command(compileC(t, c)).Output()
 	if err != nil {

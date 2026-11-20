@@ -217,6 +217,8 @@ func aljuna(t *testing.T, cache string, env []string, args ...string) (string, e
 // the very bytes a plain build does, under both backends, each build in
 // a cache of its own so that neither is the other's cached copy.
 func TestHostTargetIsIdentical(t *testing.T) {
+	slow(t, "eight builds, each in a cold cache")
+	t.Parallel()
 	h := target.Host().String()
 	for _, backend := range []string{"c", "llvm"} {
 		if backend == "llvm" {
@@ -292,6 +294,7 @@ func countCompiles(t *testing.T, log string) int {
 // build compiles every unit again and neither build disturbs the other's
 // objects.
 func TestCacheIsPerTarget(t *testing.T) {
+	t.Parallel()
 	h := target.Host()
 	if h.OS != "linux" {
 		t.Skip("the stand-in cross compiler is the system compiler, whose headers pass for linux only")
@@ -348,8 +351,9 @@ func TestCacheIsPerTarget(t *testing.T) {
 // TestTargetFlagSelectsFiles runs check and emit for other targets on
 // the module testdata, whose platform() is defined in a file per system.
 func TestTargetFlagSelectsFiles(t *testing.T) {
+	t.Parallel()
 	app := "../../internal/checker/testdata/modules/app/cmd/app"
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	for _, o := range []string{"linux", "darwin", "openbsd"} {
 		for _, a := range []string{"amd64", "arm64"} {
 			tg := o + "/" + a
@@ -561,11 +565,12 @@ func crossRunner(tg target.Target) string {
 // emulator is missing; nothing else here runs the other architecture's
 // context switch.
 func TestCrossBuildRuns(t *testing.T) {
+	slow(t, "cross-builds for the other architecture and runs the result under qemu")
 	if target.Host().OS != "linux" {
 		t.Skip("cross-running is tested from Linux")
 	}
 	tg := foreign()
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	dir := t.TempDir()
 	hello := filepath.Join(dir, "sum")
 	out, err := aljuna(t, cache, nil, "build", "-target", tg.String(), "-o", hello, "../../examples/sum.aj")

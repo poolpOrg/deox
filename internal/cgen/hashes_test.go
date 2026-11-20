@@ -114,6 +114,8 @@ func opensslHex(out string) string {
 // and against openssl(1), whichever is installed, on files of the sizes
 // where a block fills or the padding spills, and a few megabytes.
 func TestHashesInterop(t *testing.T) {
+	slow(t, "compares the hashes with OpenSSL and python")
+	t.Parallel()
 	needCC(t)
 	pythonPath, _ := exec.LookPath("python3")
 	opensslPath, _ := exec.LookPath("openssl")

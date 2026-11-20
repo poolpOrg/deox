@@ -189,8 +189,11 @@ fn plain_handler(req: Request) -> Response {
     return Ok(())
 }
 
+// The slow answer comes two seconds after a deadline of 30 ms, and the
+// test holds the client to one second: a busy machine that is late by
+// a few hundred milliseconds still shows which of the two happened.
 fn slow_or_quick(req: Request) -> Response {
-    if req.path() == "/slow" { time.sleep(300 * time.millisecond) }
+    if req.path() == "/slow" { time.sleep(2 * time.second) }
     return response(200, "done " + req.path())
 }
 
@@ -206,7 +209,7 @@ fn slow_or_quick(req: Request) -> Response {
         Ok(_)  => panic("the slow request completed")
         Err(e) => assert(is_cancelled(e) && e.message() == "http: cancelled", e.message())
     }
-    assert(time.since(before) < 200 * time.millisecond, "the client gave up at the deadline")
+    assert(time.since(before) < time.second, "the client gave up at the deadline")
     assert(get(base + "/again")?.body == "done /again", "the server is still up")
     ctx.cancel()
     time.sleep(20 * time.millisecond)

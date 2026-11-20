@@ -269,6 +269,7 @@ func newInterop(t *testing.T) *interop {
 // other derived, and loads the keys, certificates and requests the
 // other wrote.
 func TestPublicKeyInterop(t *testing.T) {
+	slow(t, "compares public-key operations with OpenSSL and python")
 	t.Parallel()
 	io := newInterop(t)
 	if io.python == "" {
@@ -554,6 +555,7 @@ func TestPublicKeyInterop(t *testing.T) {
 // across, our certificates and requests through `openssl verify`,
 // `openssl x509` and `openssl req`, and openssl's through ours.
 func TestPublicKeyOpenSSL(t *testing.T) {
+	slow(t, "compares public-key operations with OpenSSL")
 	t.Parallel()
 	opensslPath, err := exec.LookPath("openssl")
 	if err != nil {
@@ -852,6 +854,7 @@ func TestPublicKeyOpenSSL(t *testing.T) {
 // and compares what the two say of each: subject, issuer, serial
 // number, validity and SHA-256 fingerprint.
 func TestSystemRootsParse(t *testing.T) {
+	slow(t, "parses every root certificate of the system")
 	t.Parallel()
 	opensslPath, err := exec.LookPath("openssl")
 	if err != nil {

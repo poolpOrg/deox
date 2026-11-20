@@ -192,6 +192,7 @@ func startPostgres(t *testing.T) (port int, rootCert string) {
 // savepoint rolled back, twenty thousand rows, and a statement
 // cancelled at its deadline.
 func TestPostgresProgram(t *testing.T) {
+	slow(t, "starts a PostgreSQL server")
 	needCC(t)
 	if !haveLibrary(t, "ssl") || !haveLibrary(t, "crypto") {
 		t.Skip("std/postgres imports std/tls, which binds OpenSSL, and this machine has none to link")

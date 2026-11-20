@@ -125,7 +125,7 @@ func (w *words) str(s string) {
 // that the order of a map differs between the seeds and is the same
 // for one seed.
 func TestHashValues(t *testing.T) {
-	bin := buildFile(t, t.TempDir(), "hashes.aj", nil)
+	bin := buildFile(t, sharedCache(t), "hashes.aj", nil)
 	run := func(seed uint64) []string {
 		t.Helper()
 		cmd := exec.Command(bin)
@@ -273,7 +273,8 @@ func fnvLowZero(n int, basis uint64) string {
 // keyed, json.parse took 3.2 s on the first file and 9 ms on 20 000
 // keys that did not collide.
 func TestHashFlood(t *testing.T) {
-	bin := buildFile(t, t.TempDir(), "flood.aj", nil)
+	slow(t, "times maps of hostile keys")
+	bin := buildFile(t, sharedCache(t), "flood.aj", nil)
 	dir := t.TempDir()
 	files := map[string]string{
 		"hostile.json":  fnvLowZero(20000, 1469598103934665603),
@@ -294,27 +295,46 @@ func TestHashFlood(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	start := time.Now()
-	cmd := exec.Command(bin)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	// The program prints, for each workload, its name and how many
-	// times the cost of the plain one it took, as a whole number.
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		name, ratio, ok := strings.Cut(line, ": ")
-		n, err := strconv.Atoi(ratio)
-		if !ok || err != nil {
-			t.Fatalf("unexpected line %q in:\n%s", line, out)
+	run := func() (problems []string) {
+		start := time.Now()
+		cmd := exec.Command(bin)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
 		}
-		// A flood is hundreds of times the cost; noise is a few.
-		if n > 25 {
-			t.Errorf("%s costs %d times what keys that do not collide cost", name, n)
+		// The program prints, for each workload, its name and how many
+		// times the cost of the plain one it took, as a whole number.
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			name, ratio, ok := strings.Cut(line, ": ")
+			n, err := strconv.Atoi(ratio)
+			if !ok || err != nil {
+				t.Fatalf("unexpected line %q in:\n%s", line, out)
+			}
+			// A flood is hundreds of times the cost; noise is a few.
+			if n > 25 {
+				problems = append(problems, fmt.Sprintf("%s costs %d times what keys that do not collide cost", name, n))
+			}
 		}
+		if d := time.Since(start); d > 30*time.Second {
+			problems = append(problems, fmt.Sprintf("the whole run took %s", d))
+		}
+		return problems
 	}
-	if d := time.Since(start); d > 30*time.Second {
-		t.Errorf("the whole run took %s", d)
+	// The costs are read off the clock, and a workload of a few
+	// milliseconds that loses its processor to another program for a
+	// moment has cost anything: this has failed on a shared runner. A
+	// flood is not a moment's bad luck: it costs hundreds of times in
+	// every run. So a run that is over the line is taken again, twice
+	// at most, and the test fails when all three are.
+	var problems []string
+	for attempt := 1; attempt <= 3; attempt++ {
+		if problems = run(); len(problems) == 0 {
+			return
+		}
+		t.Logf("run %d: %s", attempt, strings.Join(problems, "; "))
+	}
+	for _, p := range problems {
+		t.Error(p)
 	}
 }

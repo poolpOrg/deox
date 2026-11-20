@@ -30,15 +30,72 @@ var (
 	driverPath string
 	driverErr  error
 	driverDir  string
+
+	cacheOnce  sync.Once
+	cachePath  string
+	cacheOwned bool
+	cacheErr   error
 )
 
-// TestMain removes the directory the driver was built into.
+// TestMain removes the directory the driver was built into and the
+// cache the tests shared.
 func TestMain(m *testing.M) {
 	code := m.Run()
 	if driverDir != "" {
 		os.RemoveAll(driverDir)
 	}
+	if cacheOwned {
+		os.RemoveAll(cachePath)
+	}
 	os.Exit(code)
+}
+
+// sharedCache is the driver's cache directory for every test that only
+// wants a program built. With a cache per test the runtime was compiled
+// 74 times in a run of this package, a quarter of its time, and a
+// program three tests build was compiled three times; in one cache it
+// is once per compiler and flags. The cache is addressed by content and
+// its files are renamed into place, so tests may build in it at the
+// same time. It is $ALJUNA_CACHE when that is set, which is how a run
+// starts warm, else a directory of this run, removed when it ends.
+//
+// A test that looks at the cache itself (what a build leaves there,
+// what `aljuna clean` removes, whether two builds share an object, how
+// many units a second build compiles) keeps a t.TempDir() of its own.
+func sharedCache(t testing.TB) string {
+	t.Helper()
+	cacheOnce.Do(func() {
+		if dir := os.Getenv("ALJUNA_CACHE"); dir != "" {
+			if cachePath, cacheErr = filepath.Abs(dir); cacheErr == nil {
+				cacheErr = os.MkdirAll(cachePath, 0o755)
+			}
+			return
+		}
+		cachePath, cacheErr = os.MkdirTemp("", "aljuna-test-cache-")
+		cacheOwned = cacheErr == nil
+	})
+	if cacheErr != nil {
+		t.Fatalf("the cache the tests share: %v", cacheErr)
+	}
+	return cachePath
+}
+
+// Which tests run side by side. A test that only builds and compares
+// (the cross objects, what is linked for Windows, reproducible builds)
+// calls t.Parallel(): go test holds those back until every test that
+// does not call it has run, then runs them together. So a test that
+// measures time or shares of the processor, sends signals, or runs
+// under valgrind, gdb or qemu has the machine to itself, as far as this
+// package can give it: do not make such a test parallel.
+
+// slow skips a test under `go test -short`, saying what it is: the
+// groups that a quick run on a desk leaves to the full run. CI never
+// passes -short.
+func slow(t *testing.T, what string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skipf("skipped with -short: %s", what)
+	}
 }
 
 // driver builds the aljuna command once for the tests of this package.
@@ -115,7 +172,7 @@ func runPanic(t *testing.T, bin string, env []string, args ...string) string {
 // debug build and names alone in a release build, in the main task, in a
 // spawned function and in a spawned closure.
 func TestPanicTrace(t *testing.T) {
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	debug, src := buildProgram(t, cache, "-g")
 	release, _ := buildProgram(t, cache)
 	at := func(name, line string) string { return "  at " + name + " (" + src + ":" + line + ")\n" }
@@ -173,6 +230,7 @@ func TestPanicTrace(t *testing.T) {
 // imports io back, and against the embedded copy that is a second io
 // whose types are not the tested package's.
 func TestStdPackageInPlace(t *testing.T) {
+	t.Parallel()
 	bin := driver(t)
 	std, err := filepath.Abs("../../std")
 	if err != nil {
@@ -202,6 +260,7 @@ func TestStdPackageInPlace(t *testing.T) {
 // TestDebugCache checks that a debug build and a release build of the
 // same program share no object: neither the units nor the runtime.
 func TestDebugCache(t *testing.T) {
+	t.Parallel()
 	cache := t.TempDir()
 	count := func() int {
 		n := 0
@@ -237,7 +296,7 @@ func TestGDB(t *testing.T) {
 	if err != nil {
 		t.Skip("no gdb")
 	}
-	bin, src := buildProgram(t, t.TempDir(), "-g")
+	bin, src := buildProgram(t, sharedCache(t), "-g")
 	cmd := exec.Command(gdb, "-batch", "-nx",
 		"-ex", "break "+src+":"+linePanic,
 		"-ex", "run task",
@@ -290,7 +349,7 @@ func TestLLDB(t *testing.T) {
 	if err != nil {
 		t.Skip("no lldb")
 	}
-	bin, src := buildProgram(t, t.TempDir(), "-g")
+	bin, src := buildProgram(t, sharedCache(t), "-g")
 	cmd := exec.Command(lldb, "-b", "-x",
 		"-o", "breakpoint set -f "+src+" -l "+linePanic,
 		"-o", "run task",

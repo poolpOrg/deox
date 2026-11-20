@@ -166,6 +166,7 @@ func startLine(t *testing.T, cmd *exec.Cmd, prefix string) string {
 // port of testdata/web.aj serves HTTP/1.1, WebSocket and HTTP/2; each
 // tool's half is skipped when the tool is absent.
 func TestWebInterop(t *testing.T) {
+	slow(t, "talks HTTP with curl, nghttp2 and python")
 	needCC(t)
 	src, err := os.ReadFile("testdata/web.aj")
 	if err != nil {

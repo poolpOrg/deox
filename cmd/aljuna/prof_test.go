@@ -47,7 +47,7 @@ var (
 // profile-capable and debug, once for all the tests.
 func buildProf(t *testing.T) []profBuild {
 	t.Helper()
-	drv := driver(t)
+	drv, cache := driver(t), sharedCache(t)
 	profOnce.Do(func() {
 		src, err := filepath.Abs("testdata/prof.aj")
 		if err != nil {
@@ -86,7 +86,7 @@ func buildProf(t *testing.T) []profBuild {
 			args := append([]string{"build"}, b.flags...)
 			args = append(args, "-o", b.bin, src)
 			cmd := exec.Command(drv, args...)
-			cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+filepath.Join(dir, "cache"), "ALJUNA_STD="+std)
+			cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+cache, "ALJUNA_STD="+std)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				profErr = fmt.Sprintf("aljuna %s: %v\n%s", strings.Join(args, " "), err, out)
 				return
@@ -194,6 +194,7 @@ func goPprof(t *testing.T, args ...string) (string, bool) {
 // pointers the callers are there too; and `go tool pprof` reads the
 // file and finds the same name.
 func TestCPUProfileHotFunction(t *testing.T) {
+	slow(t, "samples a busy program under every build")
 	for _, b := range buildProf(t) {
 		t.Run(b.name, func(t *testing.T) {
 			p, path := cpuProfile(t, b, nil, "hot", "40")
@@ -246,6 +247,7 @@ func TestCPUProfileHotFunction(t *testing.T) {
 // TestCPUProfileDebugLines checks that a profile of a debug build
 // carries files and lines: the hot function's frames are in prof.aj.
 func TestCPUProfileDebugLines(t *testing.T) {
+	slow(t, "samples a busy program")
 	for _, b := range buildProf(t) {
 		if b.name != "debug" {
 			continue
@@ -270,6 +272,7 @@ func TestCPUProfileDebugLines(t *testing.T) {
 // beside four tasks waiting on a channel and one asleep: each burner
 // has a fair share, and the waiting ones none to speak of.
 func TestCPUProfileTasks(t *testing.T) {
+	slow(t, "samples busy tasks under every build")
 	for _, b := range buildProf(t) {
 		t.Run(b.name, func(t *testing.T) {
 			n := "40000000"
@@ -336,6 +339,7 @@ func TestCPUProfileBlocked(t *testing.T) {
 // program: the time is under the function that called qsort, in a
 // frame that says it was foreign code, with the callback in it.
 func TestCPUProfileForeign(t *testing.T) {
+	slow(t, "samples a sort in libc under every build")
 	for _, b := range buildProf(t) {
 		t.Run(b.name, func(t *testing.T) {
 			p, _ := cpuProfile(t, b, nil, "foreign", "150")
@@ -363,6 +367,7 @@ func TestCPUProfileForeign(t *testing.T) {
 // stop_cpu_profile: the profile covers what ran between them and not
 // what ran after, and a second start while one runs is an error.
 func TestCPUProfileWindow(t *testing.T) {
+	slow(t, "samples a busy program")
 	for _, b := range buildProf(t) {
 		if b.name != "release" && b.name != "llvm-profile" {
 			continue
@@ -403,7 +408,15 @@ func TestHeapProfile(t *testing.T) {
 		t.Run(b.name, func(t *testing.T) {
 			dir := t.TempDir()
 			snap, exit := filepath.Join(dir, "snap.prof"), filepath.Join(dir, "exit.prof")
-			out := runProf(t, b, []string{"ALJUNA_MEMPROFILE=" + exit, "ALJUNA_MEMPROFILE_RATE=8192"}, "heap", snap)
+			// One allocation in every 512 bytes is sampled, at random.
+			// At one in 8192 the 4000 boxes of forty bytes were counted
+			// from some twenty samples, and the count of objects in
+			// use, about 8000, came out anywhere from 6000 to 10500
+			// (300 runs: standard deviation 850), below the 6000 this
+			// test allows once in a hundred runs of a build. At one in
+			// 512 it is 7300 to 8650 (deviation 200): the same bounds,
+			// nine deviations away instead of two.
+			out := runProf(t, b, []string{"ALJUNA_MEMPROFILE=" + exit, "ALJUNA_MEMPROFILE_RATE=512"}, "heap", snap)
 			if out != "written 4000 8000000\n" {
 				t.Fatalf("printed %q", out)
 			}

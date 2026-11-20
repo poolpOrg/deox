@@ -124,6 +124,8 @@ func packers() []packer {
 // write, in one call and through the Writer, is read by the tool. Each
 // tool's half is skipped when the tool is absent.
 func TestArchiveCompression(t *testing.T) {
+	slow(t, "compares the compressors with the system's tools")
+	t.Parallel()
 	bin := archiveTool(t)
 	dir := t.TempDir()
 	all := packers()
@@ -202,6 +204,8 @@ func TestArchiveCompression(t *testing.T) {
 // of raw content, and one trained by zstd when it can train on the
 // samples.
 func TestArchiveDictionary(t *testing.T) {
+	slow(t, "compares dictionaries with zstd")
+	t.Parallel()
 	zstd := have("zstd")
 	if zstd == "" {
 		t.Skip("zstd is not installed")
@@ -266,6 +270,7 @@ func TestArchiveDictionary(t *testing.T) {
 // through the Reader, and with a cap of a megabyte it stops with an
 // error that says so.
 func TestArchiveBombs(t *testing.T) {
+	slow(t, "unpacks archives of a hundred mebibytes")
 	bin := archiveTool(t)
 	dir := t.TempDir()
 	const n = 100 << 20
@@ -427,6 +432,8 @@ func zipListing(path string) string {
 // be the one Go's packages give: every member, its fields and the CRC-32
 // of its content, or an error at the same place.
 func TestArchiveSuite(t *testing.T) {
+	slow(t, "compares the archivers with the system's tools")
+	t.Parallel()
 	bin := archiveTool(t)
 	names, err := filepath.Glob("testdata/archives/*")
 	if err != nil {
@@ -575,6 +582,8 @@ with tarfile.open(sys.argv[1]) as t:
 // read back by each of them. Sparse members, hard links, devices and
 // pipes come from the tools that can write them.
 func TestArchiveTar(t *testing.T) {
+	slow(t, "compares tar with the system's")
+	t.Parallel()
 	bin := archiveTool(t)
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -781,6 +790,8 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 // them and extracted to the same tree; and what zip.Writer writes, whole
 // members and streamed ones, is read back by each of them.
 func TestArchiveZip(t *testing.T) {
+	slow(t, "compares zip with the system's")
+	t.Parallel()
 	bin := archiveTool(t)
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src")
@@ -1053,6 +1064,8 @@ func rawTar(members [][3]string) []byte {
 // must be reported, the others extracted, and nothing may exist
 // afterwards beside the destination but what was there before.
 func TestArchiveTraversal(t *testing.T) {
+	slow(t, "unpacks hostile archives with the system's tools beside")
+	t.Parallel()
 	bin := archiveTool(t)
 	type member = [3]string
 	cases := []struct {

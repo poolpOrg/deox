@@ -86,6 +86,8 @@ func randomDecimal(rng *rand.Rand) string {
 // rounding mode and scale, operands of up to 38 digits written plainly
 // and with exponents, text that is not a number, and floats both ways.
 func TestDecimalInterop(t *testing.T) {
+	slow(t, "compares decimals with python")
+	t.Parallel()
 	needCC(t)
 	py, err := exec.LookPath("python3")
 	if err != nil {
@@ -288,6 +290,8 @@ func decTestFields(line string) []string {
 // precision is asked at the scale of the expected result, which is the
 // same rounding.
 func TestDecimalDecTest(t *testing.T) {
+	slow(t, "runs the decimal test vectors")
+	t.Parallel()
 	needCC(t)
 	run := runNumbers(t)
 	files := []string{"add", "subtract", "multiply", "divide", "divideint", "remainder", "compare",

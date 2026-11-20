@@ -176,6 +176,7 @@ func cWordsProgram() (src, want string) {
 // was written is a C error on one of them. Every build must also be
 // free of warnings.
 func TestCWords(t *testing.T) {
+	t.Parallel()
 	src, want := cWordsProgram()
 	file := filepath.Join(t.TempDir(), "cwords.aj")
 	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
@@ -203,7 +204,7 @@ func TestCWords(t *testing.T) {
 		}
 	}
 	_, clangErr := exec.LookPath("clang")
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	for _, bd := range builds {
 		for _, backend := range []string{"c", "llvm"} {
 			if backend == "llvm" && clangErr != nil {

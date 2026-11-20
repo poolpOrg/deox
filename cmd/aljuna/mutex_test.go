@@ -14,7 +14,7 @@ import (
 // lock that is handed over it would park behind that waiter, and with
 // it everyone else who wants the lock (SPEC §6.3).
 func TestMutexBarges(t *testing.T) {
-	bin := buildFile(t, t.TempDir(), "barge.aj", nil)
+	bin := buildFile(t, sharedCache(t), "barge.aj", nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin)

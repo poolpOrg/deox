@@ -54,35 +54,41 @@ func TestModuleProgram(t *testing.T) {
 
 // compileC builds a generated translation unit with the system C
 // compiler, linking the given libraries, and returns the executable.
+// The runtime is linked from the one compiled for the run, and a unit
+// already built in this run (by another test, or under another name)
+// is not built again: see main_test.go.
 func compileC(t *testing.T, c string, libs ...string) string {
 	t.Helper()
-	dir := t.TempDir()
-	h, rt := Runtime()
-	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c} {
-		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	// What this machine's system asks of a build, as the driver passes
 	// it (internal/target): nothing on most, a few flags on Windows.
 	host := target.Host()
-	bin := filepath.Join(dir, "prog"+host.ExeSuffix())
-	args := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
-	args = append(args, host.CFlags()...)
-	args = append(args, "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), "-I", dir, "-lm")
-	args = append(args, target.HostLibraryFlags(libs)...)
-	for _, l := range libs {
-		if l != "m" {
-			args = append(args, "-l"+l)
+	cc := target.HostCC(target.OnPath)
+	flags := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
+	flags = append(flags, host.CFlags()...)
+	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
+	key := sharedKey("c", cc, strings.Join(flags, " "), strings.Join(libs, " "), c)
+	return sharedBuild(t, key, func(dir, bin string) string {
+		rtObj, include, fail := sharedRuntimeObject(cc, flags)
+		if fail != "" {
+			return fail
 		}
-	}
-	args = append(args, host.LDFlags()...)
-	cmd := exec.Command(target.HostCC(target.OnPath), args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
-	}
-	return bin
+		src := filepath.Join(dir, "prog.c")
+		if err := os.WriteFile(src, []byte(c), 0o644); err != nil {
+			return err.Error()
+		}
+		args := append(append([]string{}, flags...), "-o", bin, src, rtObj, "-I", include, "-lm")
+		args = append(args, target.HostLibraryFlags(libs)...)
+		for _, l := range libs {
+			if l != "m" {
+				args = append(args, "-l"+l)
+			}
+		}
+		args = append(args, host.LDFlags()...)
+		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+			return fmt.Sprintf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
+		}
+		return ""
+	})
 }
 
 func needCC(t *testing.T) {
@@ -1063,6 +1069,10 @@ func TestPrograms(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
+			slowProgram(t, tc.file)
+			// Each program is checked, built and run on its own, in a
+			// directory of its own: they run side by side.
+			t.Parallel()
 			if tc.libcrypto && !haveLibcrypto(t) {
 				t.Skip("the program binds libcrypto and this machine has none to link")
 			}
@@ -1128,6 +1138,7 @@ func TestPrograms(t *testing.T) {
 // package and links them, checking that external names, globals and
 // initialisers agree across units.
 func TestSeparateCompilation(t *testing.T) {
+	t.Parallel()
 	needCC(t)
 	cases := []struct {
 		name, path, want string
@@ -1171,13 +1182,9 @@ func TestSeparateCompilation(t *testing.T) {
 				}
 			}
 			dir := t.TempDir()
-			h, rt := Runtime()
-			for fname, content := range map[string]string{"aj.h": h, "aj.c": rt} {
-				if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", filepath.Join(dir, "prog"), "-I", dir, filepath.Join(dir, "aj.c")}
+			flags := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
+			rtObj, include := sharedRuntime(t, "cc", flags)
+			args := append(append([]string{}, flags...), "-o", filepath.Join(dir, "prog"), "-I", include, rtObj)
 			for i, u := range units {
 				f := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
 				if err := os.WriteFile(f, []byte(u.C), 0o644); err != nil {
@@ -1210,27 +1217,36 @@ func clangPath() string {
 	return "clang"
 }
 
-// compileLLVM builds a program from its bridging C unit and its IR unit.
-func compileLLVM(t *testing.T, c, ll string) string {
+// compileLLVM builds a program from its bridging C unit and its IR
+// unit, linking the given libraries. As with compileC, the runtime is
+// the one compiled for the run and the same texts are built once.
+func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 	t.Helper()
-	dir := t.TempDir()
-	h, rt := Runtime()
-	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c, "prog.ll": ll} {
-		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
+	flags := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
+	key := sharedKey("llvm", clangPath(), strings.Join(flags, " "), strings.Join(libs, " "), c, ll)
+	return sharedBuild(t, key, func(dir, bin string) string {
+		rtObj, include, fail := sharedRuntimeObject("cc", flags)
+		if fail != "" {
+			return fail
 		}
-	}
-	obj := filepath.Join(dir, "prog.ll.o")
-	if out, err := exec.Command(clangPath(), "-O2", "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
-		t.Fatalf("clang: %v\n%s\n--- generated IR ---\n%s", err, out, ll)
-	}
-	bin := filepath.Join(dir, "prog")
-	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin,
-		filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), obj, "-I", dir, "-lm"}
-	if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
-		t.Fatalf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
-	}
-	return bin
+		for fname, content := range map[string]string{"prog.c": c, "prog.ll": ll} {
+			if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
+				return err.Error()
+			}
+		}
+		obj := filepath.Join(dir, "prog.ll.o")
+		if out, err := exec.Command(clangPath(), "-O2", "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
+			return fmt.Sprintf("clang: %v\n%s\n--- generated IR ---\n%s", err, out, ll)
+		}
+		args := append(append([]string{}, flags...), "-o", bin, filepath.Join(dir, "prog.c"), rtObj, obj, "-I", include, "-lm")
+		for _, l := range libs {
+			args = append(args, "-l"+l)
+		}
+		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+			return fmt.Sprintf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
+		}
+		return ""
+	})
 }
 
 // TestLLVMBackend builds programs with both backends and checks they
@@ -1435,6 +1451,8 @@ func TestLLVMBackend(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
+			slowProgram(t, tc.file)
+			t.Parallel()
 			src, err := os.ReadFile(tc.file)
 			if err != nil {
 				t.Fatal(err)

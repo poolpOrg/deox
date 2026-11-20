@@ -1,11 +1,13 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/poolpOrg/aljunalang/internal/cgen"
@@ -21,6 +23,8 @@ import (
 // and that the objects are the target's. A target with no headers here
 // is skipped with the compiler's reason.
 func TestCrossObjects(t *testing.T) {
+	slow(t, "compiles the runtime and four programs for every target clang has headers for")
+	t.Parallel()
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("no clang")
 	}
@@ -33,12 +37,18 @@ func TestCrossObjects(t *testing.T) {
 	for _, a := range target.ArchNames() {
 		targets = append(targets, target.Target{OS: "linux", Arch: a, Libc: "musl"})
 	}
-	compiled := 0
+	var compiled atomic.Int32
+	t.Cleanup(func() {
+		if compiled.Load() == 0 {
+			t.Log("no foreign target has C library headers on this machine; nothing was compiled")
+		}
+	})
 	for _, tg := range targets {
 		if tg.IsHost() {
 			continue
 		}
 		t.Run(strings.ReplaceAll(tg.String(), "/", "_"), func(t *testing.T) {
+			t.Parallel()
 			tc := selectToolchain(tg, sysroot, fakeEnv(nil))
 			dir := t.TempDir()
 			if err := tc.preflight(dir); err != nil {
@@ -51,6 +61,10 @@ func TestCrossObjects(t *testing.T) {
 				}
 			}
 			sources := []string{"aj.c"}
+			// The four programs share most of the library, and a
+			// package's unit is often the same text in each: one text
+			// is compiled once.
+			seen, same := map[[sha256.Size]byte]bool{}, 0
 			for _, prog := range []string{"../../examples/sum.aj", "../../examples/pipe.aj", "../../examples/http.aj", "../../examples/mk.aj"} {
 				src, err := os.ReadFile(prog)
 				if err != nil {
@@ -65,6 +79,12 @@ func TestCrossObjects(t *testing.T) {
 					t.Fatalf("%s for %s: %v", prog, tg, err)
 				}
 				for i, u := range units {
+					sum := sha256.Sum256([]byte(u.C))
+					if seen[sum] {
+						same++
+						continue
+					}
+					seen[sum] = true
 					name := fmt.Sprintf("%s_u%d.c", strings.TrimSuffix(filepath.Base(prog), ".aj"), i)
 					if err := os.WriteFile(filepath.Join(dir, name), []byte(u.C), 0o644); err != nil {
 						t.Fatal(err)
@@ -92,11 +112,8 @@ func TestCrossObjects(t *testing.T) {
 					}
 				}
 			}
-			t.Logf("%s: %d units compiled to objects", tg, len(sources))
-			compiled++
+			t.Logf("%s: %d units compiled to objects (and %d more that were the text of one of those)", tg, len(sources), same)
+			compiled.Add(1)
 		})
-	}
-	if compiled == 0 {
-		t.Log("no foreign target has C library headers on this machine; nothing was compiled")
 	}
 }

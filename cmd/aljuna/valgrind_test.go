@@ -22,10 +22,11 @@ var (
 // runtime's threads being joined at exit, each thread is reported lost.
 // What is left to find is then the program's own.
 func TestValgrindClean(t *testing.T) {
+	slow(t, "runs seven programs under valgrind")
 	if _, err := exec.LookPath("valgrind"); err != nil {
 		t.Skip("no valgrind")
 	}
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	build := func(src string) string {
 		t.Helper()
 		bin := filepath.Join(t.TempDir(), "prog")

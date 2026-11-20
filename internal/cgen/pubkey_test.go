@@ -239,6 +239,7 @@ var wyExceptions = []wyException{
 // library is known to differ, are listed in wyExceptions with the
 // reason. The files are found as TestWycheproof finds them.
 func TestWycheproofPublicKey(t *testing.T) {
+	slow(t, "runs the Wycheproof vectors")
 	t.Parallel()
 	dir := os.Getenv("ALJUNA_WYCHEPROOF")
 	if dir == "" {

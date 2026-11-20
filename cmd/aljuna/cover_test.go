@@ -120,6 +120,7 @@ func ranLines(t *testing.T, bin, src string, args ...string) map[int]bool {
 // same cache; the program writes a profile however it ends; and -cover
 // composes with -g.
 func TestBuildCover(t *testing.T) {
+	t.Parallel()
 	cache, work := t.TempDir(), t.TempDir()
 	src := filepath.Join(work, "prog.aj")
 	if err := os.WriteFile(src, []byte(coverProgram), 0o644); err != nil {
@@ -197,10 +198,11 @@ func TestBuildCover(t *testing.T) {
 // LLVM backend writes the profile the C backend's build writes, however
 // it ends, and that `aljuna test -cover -backend=llvm` prints the figure.
 func TestCoverLLVMBuild(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("no clang")
 	}
-	cache, work := t.TempDir(), t.TempDir()
+	cache, work := sharedCache(t), t.TempDir()
 	src := filepath.Join(work, "prog.aj")
 	if err := os.WriteFile(src, []byte(coverProgram), 0o644); err != nil {
 		t.Fatal(err)

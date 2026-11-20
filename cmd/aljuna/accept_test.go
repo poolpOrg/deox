@@ -16,7 +16,7 @@ func TestServerSurvivesDescriptorExhaustion(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh to lower the descriptor limit with")
 	}
-	bin := buildFile(t, t.TempDir(), "accept.aj", nil)
+	bin := buildFile(t, sharedCache(t), "accept.aj", nil)
 	run := func(mode string) (stdout, stderr string) {
 		t.Helper()
 		// exec, so that the limit is the program's and nothing else's.

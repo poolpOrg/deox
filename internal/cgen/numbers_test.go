@@ -140,6 +140,8 @@ func randomBig(rng *rand.Rand, maxLimbs int) *big.Int {
 // operations drawn at random, operands up to 5000 bits with the shapes
 // that carry, and its primality test with Go's math/big.
 func TestBigintInterop(t *testing.T) {
+	slow(t, "compares big integers with python")
+	t.Parallel()
 	needCC(t)
 	src, err := os.ReadFile("testdata/numbers.aj")
 	if err != nil {

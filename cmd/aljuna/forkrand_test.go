@@ -16,7 +16,7 @@ func TestRandAcrossFork(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the page is Linux's; elsewhere arc4random_buf keeps its own")
 	}
-	bin := buildFile(t, t.TempDir(), "forkrand.aj", nil)
+	bin := buildFile(t, sharedCache(t), "forkrand.aj", nil)
 	for i := 0; i < 5; i++ {
 		cmd := exec.Command(bin)
 		cmd.Env = append(os.Environ(), "ALJUNA_WORKERS=1")

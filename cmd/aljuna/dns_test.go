@@ -37,7 +37,7 @@ func TestLookupOffTheWorker(t *testing.T) {
 	if runtime.GOOS != "linux" || isMusl(t) {
 		t.Skip("the preloaded resolver is written against glibc")
 	}
-	bin := buildFile(t, t.TempDir(), "dns.aj", nil)
+	bin := buildFile(t, sharedCache(t), "dns.aj", nil)
 	dir := t.TempDir()
 	shim := filepath.Join(dir, "slow.c")
 	if err := os.WriteFile(shim, []byte(slowResolver), 0o644); err != nil {

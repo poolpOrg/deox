@@ -64,6 +64,8 @@ func compressInputs(t *testing.T) map[string][]byte {
 // write must be read here, and what is written here must be read by
 // them. Each tool's half is skipped when the tool is absent.
 func TestCompressionInterop(t *testing.T) {
+	slow(t, "compares the compressors with the system's tools")
+	t.Parallel()
 	needCC(t)
 	src, err := os.ReadFile("testdata/interop.aj")
 	if err != nil {
@@ -173,6 +175,7 @@ func TestCompressionInterop(t *testing.T) {
 // and not a wrong answer, and a few thousand random mutations must do
 // the same.
 func TestCompressionRejects(t *testing.T) {
+	t.Parallel()
 	needCC(t)
 	src, err := os.ReadFile("testdata/interop.aj")
 	if err != nil {

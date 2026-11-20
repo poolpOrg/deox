@@ -72,6 +72,7 @@ func TestTreePattern(t *testing.T) {
 // the whole tree, which `aljuna cover` then reads from a directory
 // inside the module.
 func TestTestTree(t *testing.T) {
+	t.Parallel()
 	cache, root := t.TempDir(), treeModule(t)
 	out, errs, code := cli(t, cache, root, "", "test", "./...")
 	if code != 1 || errs != "" {

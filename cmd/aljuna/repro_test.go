@@ -36,6 +36,7 @@ fn main() {
 // build in it, and for a debug build with -trimpath; a debug build
 // without it names its sources where they are, which is its purpose.
 func TestReproducibleBuilds(t *testing.T) {
+	t.Parallel()
 	std, err := filepath.Abs("../../std")
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +56,7 @@ func TestReproducibleBuilds(t *testing.T) {
 			{"debug", []string{"-g"}, false},
 		} {
 			t.Run(backend+"/"+mode.name, func(t *testing.T) {
+				t.Parallel()
 				if testing.Short() && mode.name != "release" {
 					t.Skip("a debug build of each backend, twice: skipped with -short")
 				}

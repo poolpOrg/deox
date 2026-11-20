@@ -257,6 +257,7 @@ func TestUnifiedDiff(t *testing.T) {
 // names, that clean removes what a build left there and nothing else,
 // and that the dependencies stay unless -modcache asks.
 func TestEnvAndClean(t *testing.T) {
+	t.Parallel()
 	cache, dir := t.TempDir(), t.TempDir()
 	out, _, code := cli(t, cache, dir, "", "env")
 	if code != 0 || !strings.Contains(out, "ALJUNA_CACHE="+cache+"\n") || !strings.Contains(out, "\nCC=") || !strings.Contains(out, "\nTARGET=") {
@@ -319,6 +320,7 @@ func TestEnvAndClean(t *testing.T) {
 // the standard input and the exit status, and leaves nothing in the
 // directory of the source.
 func TestRun(t *testing.T) {
+	t.Parallel()
 	cache, dir := t.TempDir(), t.TempDir()
 	src := filepath.Join(dir, "echo.aj")
 	prog := `import "io"
@@ -430,6 +432,7 @@ func TestCompletion(t *testing.T) {
 // program refers to still hold it: the debug description of a -g
 // build, the counters of a -cover build.
 func TestUnusedTablesAreDropped(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("measured where the linker is GNU ld or lld for ELF")
 	}

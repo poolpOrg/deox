@@ -14,8 +14,9 @@ import (
 // against musl as well where musl-gcc is installed, which also makes it
 // the test of a cross build through $CC that is run.
 func TestStreamNamedFields(t *testing.T) {
+	t.Parallel()
 	const want = "in out err\n6 0\n"
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	type build struct {
 		name  string
 		env   []string

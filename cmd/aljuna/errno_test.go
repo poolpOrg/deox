@@ -40,7 +40,7 @@ func TestErrnoSurvivesFree(t *testing.T) {
 	if runtime.GOOS != "linux" || isMusl(t) {
 		t.Skip("the preloaded free is written against glibc")
 	}
-	bin := buildFile(t, t.TempDir(), "errno.aj", nil)
+	bin := buildFile(t, sharedCache(t), "errno.aj", nil)
 	dir := t.TempDir()
 	shim := filepath.Join(dir, "clobber.c")
 	// ENOSPC is what no call below can fail with.

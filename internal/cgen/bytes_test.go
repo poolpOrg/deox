@@ -22,6 +22,7 @@ const bytesWant = "bcdefghfghfghfghabc..xyzABABCD0123456 defg 37\n" +
 // line counts the differences), and each operation given a range that
 // does not fit must panic rather than touch memory.
 func TestBytePrimitives(t *testing.T) {
+	t.Parallel()
 	needCC(t)
 	src, err := os.ReadFile("testdata/bytes.aj")
 	if err != nil {
@@ -78,6 +79,8 @@ func TestBytePrimitives(t *testing.T) {
 // over ChaCha20, AES-CTR, SHAKE256 and BLAKE3 output at lengths on
 // both sides of a block, which is the sum the byte-at-a-time code gave.
 func TestLZDecoders(t *testing.T) {
+	slow(t, "decodes large inputs")
+	t.Parallel()
 	needCC(t)
 	const want = "0 58a99f8c1a8733c3\n0 15dc94d09fa7e7f9\n"
 	src, err := os.ReadFile("testdata/lzround.aj")

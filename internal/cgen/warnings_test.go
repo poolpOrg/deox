@@ -36,6 +36,8 @@ var quietWarnings = []string{
 // `or panic` (-Wsometimes-uninitialized), a package-level variable of a
 // struct type (-Wtentative-definition-incomplete-type).
 func TestGeneratedCWarnings(t *testing.T) {
+	slow(t, "compiles the programs again with every warning on")
+	t.Parallel()
 	files := []string{
 		"../../examples/calc.aj", "../../examples/tpl.aj", "../../examples/errors.aj",
 		"../../examples/chat.aj", "../../examples/gz.aj",

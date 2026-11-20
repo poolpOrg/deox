@@ -87,7 +87,7 @@ func TestPanicTraceMusl(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err == nil {
 		backends = append(backends, "llvm")
 	}
-	cache := t.TempDir()
+	cache := sharedCache(t)
 	for _, backend := range backends {
 		bin := filepath.Join(t.TempDir(), "prog")
 		if out, err := aljuna(t, cache, []string{"CC=musl-gcc"}, "build", "-backend="+backend, "-target", "linux-musl/amd64", "-o", bin, "testdata/debug.aj"); err != nil {
@@ -122,7 +122,7 @@ func TestPanicTraceLLVM(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("no clang")
 	}
-	bin, _ := buildProgram(t, t.TempDir(), "-backend=llvm")
+	bin, _ := buildProgram(t, sharedCache(t), "-backend=llvm")
 	frame := regexp.MustCompile(`^  at (main\.[A-Za-z_.]+|<spawn>|<closure>)$`)
 	for mode, msg := range map[string]string{"main": "panic: boom n=6\n", "task": "panic: boom n=8\n", "closure": "panic: boom n=10\n", "apply": "panic: boom n=5\n"} {
 		got := runPanic(t, bin, nil, mode)

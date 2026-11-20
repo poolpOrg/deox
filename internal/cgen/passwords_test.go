@@ -269,6 +269,8 @@ func passwordRequests(rng *rand.Rand) []string {
 // the stored strings of those libraries through password.verify, and
 // the strings of password.hash_with through theirs.
 func TestPasswordsInterop(t *testing.T) {
+	slow(t, "compares the password hashes with python")
+	t.Parallel()
 	needCC(t)
 	pythonPath, err := exec.LookPath("python3")
 	if err != nil {
