@@ -72,7 +72,7 @@ func buildProf(t *testing.T) []profBuild {
 			{profBuild{name: "profile", frames: true}, []string{"-profile"}},
 			{profBuild{name: "debug", frames: true}, []string{"-g"}},
 		}
-		if _, err := exec.LookPath("clang"); err == nil || os.Getenv("ALJUNA_CLANG") != "" {
+		if _, err := llvmClang(); err == nil || os.Getenv("ALJUNA_CLANG") != "" {
 			builds = append(builds, struct {
 				profBuild
 				flags []string

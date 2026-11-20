@@ -2,6 +2,7 @@ package main
 
 import (
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,11 @@ import (
 func TestServerSurvivesDescriptorExhaustion(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh to lower the descriptor limit with")
+	}
+	if runtime.GOOS == "windows" {
+		// A shell there has ulimit and it limits nothing: sockets are
+		// handles of the system's, not descriptors of the C library.
+		t.Skip("Windows has no limit on descriptors that a shell can lower")
 	}
 	bin := buildFile(t, sharedCache(t), "accept.aj", nil)
 	run := func(mode string) (stdout, stderr string) {

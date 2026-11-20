@@ -42,7 +42,7 @@ func TestReproducibleBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	backends := []string{"c"}
-	if _, err := exec.LookPath("clang"); err == nil {
+	if _, err := llvmClang(); err == nil {
 		backends = append(backends, "llvm")
 	}
 	for _, backend := range backends {

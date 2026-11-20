@@ -33,7 +33,7 @@ func TestStreamNamedFields(t *testing.T) {
 	for _, b := range builds {
 		for _, backend := range []string{"c", "llvm"} {
 			if backend == "llvm" {
-				if _, err := exec.LookPath("clang"); err != nil {
+				if _, err := llvmClang(); err != nil {
 					continue
 				}
 			}

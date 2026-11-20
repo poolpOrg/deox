@@ -62,7 +62,8 @@ func runCommand(args []string) int {
 		fmt.Fprintf(os.Stderr, "aljuna run: %v\n", err)
 		return 1
 	}
-	bin := filepath.Join(dir, fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	// Under the name the system runs a program by: .exe on Windows.
+	bin := filepath.Join(dir, fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())+t.ExeSuffix())
 	defer os.Remove(bin)
 	build(name, bin, src, false, false, nil)
 	// An executable copied out of the cache keeps the mode the

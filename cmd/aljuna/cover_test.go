@@ -199,7 +199,7 @@ func TestBuildCover(t *testing.T) {
 // it ends, and that `aljuna test -cover -backend=llvm` prints the figure.
 func TestCoverLLVMBuild(t *testing.T) {
 	t.Parallel()
-	if _, err := exec.LookPath("clang"); err != nil {
+	if _, err := llvmClang(); err != nil {
 		t.Skip("no clang")
 	}
 	cache, work := sharedCache(t), t.TempDir()

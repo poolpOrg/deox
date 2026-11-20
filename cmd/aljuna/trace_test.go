@@ -84,7 +84,7 @@ func TestPanicTraceMusl(t *testing.T) {
 		t.Skip("no musl-gcc")
 	}
 	backends := []string{"c"}
-	if _, err := exec.LookPath("clang"); err == nil {
+	if _, err := llvmClang(); err == nil {
 		backends = append(backends, "llvm")
 	}
 	cache := sharedCache(t)
@@ -119,7 +119,7 @@ func TestPanicTraceMusl(t *testing.T) {
 // and <closure>, though it is built as one unit whose functions are
 // all static. A profile reads the same names.
 func TestPanicTraceLLVM(t *testing.T) {
-	if _, err := exec.LookPath("clang"); err != nil {
+	if _, err := llvmClang(); err != nil {
 		t.Skip("no clang")
 	}
 	bin, _ := buildProgram(t, sharedCache(t), "-backend=llvm")
