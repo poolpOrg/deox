@@ -1124,6 +1124,24 @@ static inline void aj_hash_word(aj_hasher *h, uint64_t m) {
 	h->words++;
 }
 
+/* The last n bytes of a message, n < 8, as the low bytes of a word. A
+ * memcpy of a length known only at run time is a call into libc, and
+ * the call alone cost a short key's hash more than its rounds did. */
+static inline uint64_t aj_hash_tail(const char *p, aj_size n) {
+	uint64_t b = 0;
+	switch (n) {
+	case 7: b |= (uint64_t)(unsigned char)p[6] << 48; /* fallthrough */
+	case 6: b |= (uint64_t)(unsigned char)p[5] << 40; /* fallthrough */
+	case 5: b |= (uint64_t)(unsigned char)p[4] << 32; /* fallthrough */
+	case 4: b |= (uint64_t)(unsigned char)p[3] << 24; /* fallthrough */
+	case 3: b |= (uint64_t)(unsigned char)p[2] << 16; /* fallthrough */
+	case 2: b |= (uint64_t)(unsigned char)p[1] << 8; /* fallthrough */
+	case 1: b |= (uint64_t)(unsigned char)p[0]; /* fallthrough */
+	default: break;
+	}
+	return b;
+}
+
 static inline void aj_hash_bytes(aj_hasher *h, const char *p, aj_size len) {
 	aj_hash_word(h, (uint64_t)len);
 	aj_size i = 0;
@@ -1132,11 +1150,7 @@ static inline void aj_hash_bytes(aj_hasher *h, const char *p, aj_size len) {
 		memcpy(&m, p + i, 8);
 		aj_hash_word(h, m);
 	}
-	if (i < len) {
-		uint64_t m = 0;
-		memcpy(&m, p + i, len - i);
-		aj_hash_word(h, m);
-	}
+	if (i < len) aj_hash_word(h, aj_hash_tail(p + i, len - i));
 }
 
 static inline uint64_t aj_hash_finish(aj_hasher *h);
@@ -1152,9 +1166,7 @@ static inline uint64_t aj_hash_str(const char *p, aj_size len) {
 		memcpy(&m, p + i, 8);
 		aj_hash_word(&h, m);
 	}
-	uint64_t b = 0;
-	memcpy(&b, p + i, len - i);
-	b |= (uint64_t)len << 56;
+	uint64_t b = aj_hash_tail(p + i, len - i) | (uint64_t)len << 56;
 	h.v3 ^= b;
 	AJ_SIPROUND(&h);
 	h.v0 ^= b;
