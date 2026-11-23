@@ -346,10 +346,6 @@ aj_string aj_str_concat(aj_string a, aj_string b) {
 	return (aj_string){r, 0, a.len + b.len};
 }
 
-bool aj_str_eq(aj_string a, aj_string b) {
-	return a.len == b.len && memcmp(aj_str_data(a), aj_str_data(b), a.len) == 0;
-}
-
 int aj_str_cmp(aj_string a, aj_string b) {
 	aj_size n = a.len < b.len ? a.len : b.len;
 	int c = memcmp(aj_str_data(a), aj_str_data(b), n);

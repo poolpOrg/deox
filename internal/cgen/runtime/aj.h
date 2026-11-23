@@ -547,7 +547,25 @@ static inline aj_offset aj_str_index(aj_string s, aj_string sub) {
 	return -1;
 }
 
-bool aj_str_eq(aj_string a, aj_string b);
+/* The keys of a table are mostly short, and a call to memcmp costs a
+ * compare of five bytes more than the compare does: up to 16 bytes are
+ * compared in place, a word at a time. */
+static inline bool aj_str_eq(aj_string a, aj_string b) {
+	if (a.len != b.len) return false;
+	const char *p = aj_str_data(a), *q = aj_str_data(b);
+	if (a.len > 16) return memcmp(p, q, a.len) == 0;
+	aj_size i = 0;
+	for (; i + 8 <= a.len; i += 8) {
+		uint64_t x, y;
+		memcpy(&x, p + i, 8);
+		memcpy(&y, q + i, 8);
+		if (x != y) return false;
+	}
+	for (; i < a.len; i++) {
+		if (p[i] != q[i]) return false;
+	}
+	return true;
+}
 int aj_str_cmp(aj_string a, aj_string b);
 
 /* ------------------------------------------------------------------ */

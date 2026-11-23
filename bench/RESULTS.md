@@ -200,6 +200,36 @@ program, most of the library, 21.6 and 20.1 s (1105 and 1017 KiB).
 `go test ./internal/testrun`, every package's tests, 85.7 s before and
 88.7 s after, with two packages' worth of tests added.
 
+## 2026-11-23, short keys
+
+The keyed hash (next section) cost `bench/micro`'s `map_insert_get_1k`
+more than the rounds account for: 16.2 µs on 2026-11-18, 31.3 µs on
+2026-11-20, for 1 000 inserts and 1 000 lookups of keys five and six
+bytes long. A profile put 26% of the time in the string hash and 18%
+in memmove. The last block of a SipHash message is under eight bytes,
+and a memcpy of a length known only at run time is a call into libc
+(`___memcpy_chk` on macOS), one per key hashed, which also had the hash
+save five registers around it. The tail is now read by a switch over
+its bytes, and the hash is a leaf. Then `aj_str_eq`, which the probe
+calls on each candidate: a memcmp call per compare, 34% of what was
+left. Up to 16 bytes are now compared in place, a word at a time.
+
+On this Mac (M4 Pro), a standalone copy of the benchmark, same
+program, three runs each:
+
+| | ns/op |
+|---|---:|
+| as of 60e40a0 | 27 500 |
+| tail read without memcpy | 21 100 |
+| and strings compared in place | 19 700 |
+
+`bench/micro` itself: `map_insert_get_1k` 31.3 µs to 19.6 µs,
+`json_parse_1k` 26.2 µs to 24.1 µs. What remains over 2026-11-18 is
+the rounds of SipHash-1-3, a third of the profile, which short keys
+pay for the key. The 500 000 `key-N` loop below, formatting its keys
+each time, goes from 475 to 460 ms. TestHashFlood passes as before:
+the message hashed is the same, read differently.
+
 ## 2026-11-19, a keyed hash for Map and Set
 
 The tables hashed with FNV-1a and no key, byte by byte, integers
