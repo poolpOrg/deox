@@ -1891,7 +1891,14 @@ objects are shared by every program that imports them. Plain functions
 and globals have external linkage under names mangled from their
 package path; generic instantiations, interface tables and runtime
 helpers are emitted as statics in every unit that uses them, since
-they are instantiated on demand rather than per package.
+they are instantiated on demand rather than per package. The main
+package is imported by nothing, so its leaves, the plain functions
+that call nothing with a body of its own and touch no channel, are
+static under those same names, which lets the C compiler inline one
+into its only caller as it would in a program built as one unit; the
+rest of its functions, and every function of a `-profile` build, keep
+external linkage and so a frame of their own in a trace, a task dump
+or a profile.
 
 ### 8.2 Standard library
 

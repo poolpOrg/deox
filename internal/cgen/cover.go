@@ -57,7 +57,9 @@ func GeneratePackagesCover(info *checker.Info, opts CoverOptions, debug bool) ([
 	if err != nil {
 		return nil, err
 	}
-	return generatePackages(info, false, debug, plan)
+	// Not exact under -g: the debug unit is the coverage unit with
+	// #line directives added, and nothing is inlined at -O0 anyway.
+	return generatePackages(info, false, debug, false, plan)
 }
 
 // coverBlock is one basic block: where it is and how many statements

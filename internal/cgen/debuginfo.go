@@ -236,7 +236,10 @@ func (g *Gen) debugData() string {
 		if thunk, ok := g.plainThunks[inst]; ok {
 			u.Funcs[thunk] = df
 		}
-		if inst.external && inst.fn.Pkg == g.pkg && inst.fn.Decl != nil && inst.fn.Decl.Body != nil {
+		// A plain function of this unit, external or, in the main
+		// package, static under its external name (staticFuncs).
+		named := inst.external || g.statics[inst.fn]
+		if named && inst.fn.Pkg == g.pkg && inst.fn.Decl != nil && inst.fn.Decl.Body != nil {
 			if q := `\"` + df.Name + `\"`; asmName(df.Name) {
 				aliases = append(aliases, fmt.Sprintf("__asm__(\".weak %s\\n.set %s, %s\\n.type %s, %%notype\\n\");\n", q, q, inst.name, q))
 			}

@@ -242,3 +242,79 @@ fn main() {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }
+
+// TestMainPackageIsStatic: under separate compilation the leaves of
+// the main package, which call nothing with a body of its own, are
+// static, nothing else being able to name them, so the C compiler
+// inlines one called from one place; a function that calls others,
+// and the entry, keep external linkage, so that a release build's
+// dumps and profiles name them. The statics keep the external names,
+// which a panic trace reads.
+func TestMainPackageIsStatic(t *testing.T) {
+	needCC(t)
+	dir := t.TempDir()
+	files := map[string]string{
+		"aljuna.mod": "module example.com/prog\n",
+		"cmd/prog/main.aj": `fn helper(x: int) -> int { return x + 1 }
+@inline fn twice(x: int) -> int { return 2 * x }
+fn caller(x: int) -> int { return helper(x) + 1 }
+
+fn main() {
+    print(f"{helper(twice(20))} {caller(0)}")
+}
+`,
+	}
+	for name, content := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std"}, filepath.Join(dir, "cmd", "prog"))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	units, err := GeneratePackages(info, false)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	h, rt := Runtime()
+	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt} {
+		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", filepath.Join(dir, "prog"), "-I", dir, filepath.Join(dir, "aj.c")}
+	for i, u := range units {
+		f := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
+		if err := os.WriteFile(f, []byte(u.C), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, f)
+		if !u.Pkg.IsMain {
+			continue
+		}
+		if !regexp.MustCompile(`(?m)^static aj_int aje_main_f_helper\(aj_int p_x\);`).MatchString(u.C) {
+			t.Errorf("helper is not a static function under its external name in the main unit")
+		}
+		if regexp.MustCompile(`(?m)^static .*aje_main_f_main\(void\)`).MatchString(u.C) {
+			t.Errorf("the entry is static")
+		}
+		if !regexp.MustCompile(`(?m)^aj_int aje_main_f_caller\(aj_int p_x\);`).MatchString(u.C) {
+			t.Errorf("caller, which calls helper, is not an external function")
+		}
+	}
+	if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		t.Fatalf("cc: %v\n%s", err, out)
+	}
+	out, err := exec.Command(filepath.Join(dir, "prog")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("prog: %v\n%s", err, out)
+	}
+	if strings.TrimSpace(string(out)) != "41 2" {
+		t.Errorf("prog printed %q, want 41 2", out)
+	}
+}

@@ -29,8 +29,10 @@ type Gen struct {
 	// unrollCalls is what a call to each function costs an unrolled
 	// loop (unroll.go).
 	unrollCalls map[*types.Func]int64
-	pkg         *types.Package // the unit's package under separate compilation; nil for one unit
-	bridge      bool           // the LLVM backend: user functions are IR, this unit bridges to them
+	pkg         *types.Package       // the unit's package under separate compilation; nil for one unit
+	exact       bool                 // a -profile build: every function of the program keeps a frame of its own
+	statics     map[*types.Func]bool // the main package's functions that are static (staticFuncs)
+	bridge      bool                 // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
 	callbacks   map[*fnInst]string     // C-callable trampolines by target
 	plainThunks map[*fnInst]string     // closure code of named functions used as values
@@ -139,7 +141,15 @@ type Unit struct {
 // package recompiles its unit and the units whose generated text that
 // change reached, and the rest are linked as they were.
 func GeneratePackages(info *checker.Info, tests bool) ([]Unit, error) {
-	return generatePackages(info, tests, false, nil)
+	return generatePackages(info, tests, false, false, nil)
+}
+
+// GenerateProfile is GeneratePackages for a -profile build: the
+// functions of the main package keep external linkage, so that the C
+// compiler leaves each a frame a profile or a task dump names, where a
+// release build lets it inline one called from one place.
+func GenerateProfile(info *checker.Info) ([]Unit, error) {
+	return generatePackages(info, false, false, true, nil)
 }
 
 // GenerateDebug is GeneratePackages for a debug build (SPEC §10): every
@@ -147,14 +157,20 @@ func GeneratePackages(info *checker.Info, tests bool) ([]Unit, error) {
 // line, and what has no source line (helpers, thunks, cleanup handlers)
 // is put back on the lines of the generated file, which is Unit.File.
 func GenerateDebug(info *checker.Info) ([]Unit, error) {
-	return generatePackages(info, false, true, nil)
+	// The debug unit is the release unit with directives added, which
+	// TestDebugLines holds it to; at -O0 nothing is inlined anyway.
+	return generatePackages(info, false, true, false, nil)
 }
 
-func generatePackages(info *checker.Info, tests, debug bool, cov *coverPlan) ([]Unit, error) {
+func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPlan) ([]Unit, error) {
 	var units []Unit
 	for _, p := range info.Packages {
 		g := newGen(info)
 		g.pkg = p
+		g.exact = exact
+		if p.IsMain {
+			g.statics = g.staticFuncs(p)
+		}
 		g.cov = cov.unit(p)
 		if debug {
 			g.debug = true
@@ -220,7 +236,16 @@ func (g *Gen) isExternal(fn *types.Func) bool {
 	// An @inline function has no unit of its own: each unit that
 	// calls it holds a copy of its body, which is what lets the C
 	// compiler inline it there.
-	return g.pkg != nil && plainFunc(fn) && !fnAttr(fn, "inline")
+	if g.pkg == nil || !plainFunc(fn) || fnAttr(fn, "inline") {
+		return false
+	}
+	// Nothing imports the main package, so no other unit can name its
+	// functions, and its leaves (staticFuncs) are static: inlined where
+	// they are called once, as in a program built as one unit. n-body's
+	// advance, kept out of line by its linkage alone, ran 1.5 times
+	// slower. Not in a -profile build, whose profiles name every
+	// function.
+	return !fn.Pkg.IsMain || g.exact || !g.statics[fn]
 }
 
 // plainFunc reports whether fn is a function or method written with a
@@ -1684,11 +1709,12 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 			g.protos.WriteString(g.signatureC(inst) + ";\n")
 			return inst
 		}
-	} else if g.pkg == nil && plainFunc(fn) {
+	} else if plainFunc(fn) && (g.pkg == nil || fn.Pkg.IsMain && !fnAttr(fn, "inline")) {
 		// A program built as one unit, as the LLVM backend builds every
-		// program: the function is static, and still goes by the name
-		// it has under separate compilation, so that a panic trace and
-		// a profile read package.function whichever way it was built.
+		// program, or a function of the main package: the function is
+		// static, and still goes by the name it has under separate
+		// compilation, so that a panic trace and a profile read
+		// package.function whichever way it was built.
 		inst.name = externalName(fn)
 	}
 	if fn.Extern != "" {

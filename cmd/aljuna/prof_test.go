@@ -35,6 +35,11 @@ type profBuild struct {
 	// backend names them, and inlined into their callers more often
 	// than not.
 	llvm bool
+	// inlined says a function of the main package called from one
+	// place may have been inlined there, and its time or its bytes
+	// are under its caller: a release build of either backend. A
+	// -profile or -g build keeps every function a frame of its own.
+	inlined bool
 }
 
 var (
@@ -68,7 +73,7 @@ func buildProf(t *testing.T) []profBuild {
 			profBuild
 			flags []string
 		}{
-			{profBuild{name: "release"}, nil},
+			{profBuild{name: "release", inlined: true}, nil},
 			{profBuild{name: "profile", frames: true}, []string{"-profile"}},
 			{profBuild{name: "debug", frames: true}, []string{"-g"}},
 		}
@@ -76,10 +81,10 @@ func buildProf(t *testing.T) []profBuild {
 			builds = append(builds, struct {
 				profBuild
 				flags []string
-			}{profBuild{name: "llvm", llvm: true}, []string{"-backend=llvm"}}, struct {
+			}{profBuild{name: "llvm", llvm: true, inlined: true}, []string{"-backend=llvm"}}, struct {
 				profBuild
 				flags []string
-			}{profBuild{name: "llvm-profile", llvm: true, frames: true}, []string{"-backend=llvm", "-profile"}})
+			}{profBuild{name: "llvm-profile", llvm: true, inlined: true, frames: true}, []string{"-backend=llvm", "-profile"}})
 		}
 		for _, b := range builds {
 			b.bin = filepath.Join(dir, b.name)
@@ -206,6 +211,10 @@ func TestCPUProfileHotFunction(t *testing.T) {
 				// spin is a leaf without a stack check, and either C
 				// compiler inlines it into its only caller.
 				hot = b.fn("work")
+			}
+			if b.inlined && top[0].Func == b.fn("main") {
+				// And work into main, its only caller, in a release build.
+				hot = b.fn("main")
 			}
 			if b.name == "debug" {
 				// Unoptimised, the arithmetic of spin is calls to the
@@ -385,7 +394,7 @@ func TestCPUProfileWindow(t *testing.T) {
 			skipUnsampled(t, p)
 			total := p.Total(1)
 			inside := cum(p, 1, b.fn("spin")) + cum(p, 1, b.fn("work"))
-			if b.llvm && inside == 0 {
+			if b.inlined && inside == 0 {
 				inside = cum(p, 1, b.fn("window")) // all of it inlined
 			}
 			if inside*10 < total*8 {
@@ -432,7 +441,7 @@ func TestHeapProfile(t *testing.T) {
 				t.Fatal(err)
 			}
 			keep, churn := b.fn("keep"), b.fn("churn")
-			if b.llvm && cum(p, inuse, keep) == 0 {
+			if b.inlined && cum(p, inuse, keep) == 0 {
 				keep, churn = b.fn("heap"), b.fn("heap") // both inlined into heap
 			}
 			total := p.Total(inuse)

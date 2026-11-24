@@ -213,7 +213,11 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 		}
 	} else {
 		var err error
-		units, err = cgen.GeneratePackages(info, false)
+		if profile {
+			units, err = cgen.GenerateProfile(info)
+		} else {
+			units, err = cgen.GeneratePackages(info, false)
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

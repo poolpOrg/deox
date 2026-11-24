@@ -122,7 +122,7 @@ func TestCoverOwnership(t *testing.T) {
 	if perPkg["example.com/cover/dep"] != 5 || perPkg["example.com/cover/fix"] < 50 {
 		t.Fatalf("blocks per package: %v", perPkg)
 	}
-	units, err := generatePackages(info, true, false, plan)
+	units, err := generatePackages(info, true, false, false, plan)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -200,6 +200,42 @@ program, most of the library, 21.6 and 20.1 s (1105 and 1017 KiB).
 `go test ./internal/testrun`, every package's tests, 85.7 s before and
 88.7 s after, with two packages' worth of tests added.
 
+## 2026-11-24, nbody and mandelbrot: linkage and fused multiply-add
+
+The two slowdowns of the table below, bisected to 0623581 and d0418ee,
+were neither of them the operand temporaries those commits emit. The
+generated C of nbody as of 3cc8d75, compiled by hand as one unit, runs
+in 150 ms; the driver's build of the same C in 230. Separate
+compilation (4a5655b) gives every plain function external linkage, and
+clang inlines a function the size of `advance` into its one caller
+only when it is static: inlined into main's loop, the five bodies stay
+in registers between steps. 0623581 merely tipped the inline cost over
+the edge. The main package is imported by nothing, so its leaves, the
+plain functions that call nothing with a body of its own and touch no
+channel, are static now, under the same names (SPEC §8.1): a leaf can
+never be the frame a task is parked in, and is where inlining pays.
+Every other function, and every function of a `-profile` build, keeps
+external linkage, so that a release trace, a task dump and an exact
+profile name them; static for all of them, gcc folded whole programs
+into main. A release build's CPU or heap profile puts an inlined
+leaf's time under its caller, as the LLVM backend's always has.
+
+| | ms, best of 3 |
+|---|---:|
+| nbody, C backend, 3cc8d75 | 237.0 |
+| nbody, C backend, now | 158.9 |
+| C | 163.4 |
+
+mandelbrot stays at 136 ms against C's 112, by design: since b93afcd
+every build passes `-ffp-contract=off`, so `a*b + c` is two roundings
+on every target and in both backends (SPEC §4.3), where the C program
+fuses them. Under that flag the temporaries d0418ee emits cost nothing
+(0.53 s against 0.54 at 4000); they cost 20% only while contraction
+was allowed, since clang fuses within one statement and the split
+spread the product and the sum over two. The other rows of the suite
+are unchanged by the linkage: no other program has a hot function of
+its own called from one place.
+
 ## 2026-11-24, the suite against the other languages, and regex
 
 `python3 bench/suite.py --runs 3` on this Mac (M4 Pro, Apple clang 21,
