@@ -130,3 +130,32 @@ fn hit(pat: string, s: string) -> bool {
     assert(hit("^[^\\D]+$", "42") && !hit("^[^\\D]+$", "4x"), "negated twice is the class itself")
     assert(hit("^[\\S]$", "\xff") && hit("^[\\D]$", "\x00"), "the complement reaches both ends of the byte range")
 }
+
+// find_all searches with one pair of thread lists and one step count
+// for all its matches: each must be what a fresh search from the end
+// of the one before finds, groups included, where matches are empty
+// and where a search ends with threads still waiting.
+fn same_one_by_one(pat: string, text: string) {
+    let re = compile(pat) or panic("compile")
+    let all = re.find_all(text)
+    var pos: size = 0
+    var n: size = 0
+    while pos <= text.len() {
+        let m = re.find_from(text, pos) or break
+        let a = all.get(n) or panic("find_all stopped early")
+        let (s, e) = a.span()
+        assert(s == m.start && e == m.end, f"{pat}: span of match {n}")
+        for g in 1..=re.group_count() {
+            assert((a.group_text(text, g) or "-") == (m.group_text(text, g) or "-"), f"{pat}: group {g} of match {n}")
+        }
+        n += 1
+        pos = if m.end > m.start { m.end } else { m.end + 1 }
+    }
+    assert(n == all.len(), f"{pat}: {all.len()} matches, {n} one by one")
+}
+
+@test fn find_all_is_find_from_repeated() {
+    same_one_by_one("(a+)(b|c)?", "aab ac aaa a bca aabbc")
+    same_one_by_one("(a*)(b|c)?", "aab ac aaa a bca aabbc")
+    same_one_by_one("([a-z]+)([0-9]+)|_", "word1 word22_ _x3 9 end7")
+}

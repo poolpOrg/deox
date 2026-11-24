@@ -200,6 +200,32 @@ program, most of the library, 21.6 and 20.1 s (1105 and 1017 KiB).
 `go test ./internal/testrun`, every package's tests, 85.7 s before and
 88.7 s after, with two packages' worth of tests added.
 
+## 2026-11-24, the regex machine allocates nothing per step
+
+`bench/micro`'s `regex_find_all_1k`, 200 matches of `[a-z]+[0-9]+` in
+1.4 KB, took 190 µs since it was written. The Pike VM gave every
+thread a capture list of its own, copied when the thread was made:
+three threads a byte, so three allocations and three frees a byte,
+57% of the profile in malloc and free. The captures of the threads of
+a step now lie end to end in one list the thread names its place in,
+and the sets a Save makes on the way in another; both are cleared and
+refilled in the storage they have. Then `find_all`, which built the
+two thread lists anew for each of its 200 searches, keeps one pair
+over all of them, with the step count going on so that `seen` is never
+reset. On this Mac (M4 Pro), the benchmark's own loop standalone:
+
+| | ns/op |
+|---|---:|
+| as of 6598f1d | 187 000 |
+| one list of captures | 90 000 |
+| and the thread lists kept over find_all | 57 000 |
+
+`bench/micro` itself: `regex_find_all_1k` 196 µs to 53 µs. What
+remains is the machine: `add` following the empty transitions and the
+threads waiting on each byte, a quarter each. The behaviour is the
+same, and a new test checks that `find_all` finds what repeated
+`find_from` finds, groups and empty matches included.
+
 ## 2026-11-23, short keys
 
 The keyed hash (next section) cost `bench/micro`'s `map_insert_get_1k`

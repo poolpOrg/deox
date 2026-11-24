@@ -386,31 +386,41 @@ pub fn compile(pat: string) -> Result[Regex, Error] {
 
 struct Thread {
     pc: int
-    caps: List[int]
+    caps: size  // where its captures start in Threads.caps
 }
 
+// The captures of the threads lie end to end in caps, slots ints each,
+// and a thread names where its own start: a step allocates nothing,
+// the lists being cleared and refilled in the storage they have.
 struct Threads {
     list: List[Thread]
+    caps: List[int]
     seen: List[int]  // per instruction: the step that last added it
-    // add's own: the branches still to follow, each with the capture set
-    // it was reached under, and those sets. Both are empty between calls.
+    // add's own: the branches still to follow, each with where the set
+    // it was reached under starts in sets, or -1 for the caller's; and
+    // those sets, end to end. Both are empty between calls.
     work: List[(int, int)]
-    sets: List[List[int]]
+    sets: List[int]
 }
 
 fn threads(n: size) -> Threads {
-    var ts = Threads{ list: List[Thread](), seen: List[int](), work: List[(int, int)](), sets: List[List[int]]() }
-    for _ in 0..n { ts.seen.push(-1) }
-    return ts
+    return Threads{ list: List[Thread](), caps: List[int](), seen: List.filled(n, -1), work: List[(int, int)](), sets: List[int]() }
 }
 
-// The captures a branch of add runs under: the caller's, or a set made
-// by a Save on the way.
-fn (ts: Threads) captures(set: int, caps: List[int]) -> List[int] {
-    if set < 0 { return caps.copy() }
-    return match ts.sets.get(size(set)) {
-        Some(c) => c.copy()
-        None    => caps.copy()
+// The set a branch of add runs under: the caller's, at `at` in src, or
+// one a Save made on the way, at `set` in ts.sets. keep appends a copy
+// to ts.caps, for a thread; fork to ts.sets, for a Save to write into.
+fn (ts: inout Threads) keep(set: int, src: List[int], at: size, slots: size) {
+    for i in 0..slots {
+        let v = if set < 0 { src.get(at + i) or -1 } else { ts.sets.get(size(set) + i) or -1 }
+        ts.caps.push(v)
+    }
+}
+
+fn (ts: inout Threads) fork(set: int, src: List[int], at: size, slots: size) {
+    for i in 0..slots {
+        let v = if set < 0 { src.get(at + i) or -1 } else { ts.sets.get(size(set) + i) or -1 }
+        ts.sets.push(v)
     }
 }
 
@@ -427,8 +437,10 @@ fn in_class(ranges: List[(u8, u8)], negate: bool, b: u8) -> bool {
 // and queues the threads that wait on a byte. It walks with a list of
 // the branches not yet taken instead of recursing: a pattern of ten
 // thousand alternatives is a chain of ten thousand such instructions,
-// and must not be ten thousand frames.
-fn add(prog: Program, ts: inout Threads, step: int, start: int, caps: List[int], text: string, pos: size) {
+// and must not be ten thousand frames. The captures it starts under are
+// the slots ints at `at` in src.
+fn add(prog: Program, ts: inout Threads, step: int, start: int, src: List[int], at: size, text: string, pos: size) {
+    let slots = size(prog.slots)
     var pc = start
     var set = -1
     // Whether a waiting branch may also run under the current set: if
@@ -449,16 +461,21 @@ fn add(prog: Program, ts: inout Threads, step: int, start: int, caps: List[int],
                 }
                 Save(slot)  => {
                     if shared {
-                        ts.sets.push(ts.captures(set, caps))
-                        set = int(ts.sets.len()) - 1
+                        let n = ts.sets.len()
+                        ts.fork(set, src, at, slots)
+                        set = int(n)
                         shared = false
                     }
-                    ts.sets[size(set)][size(slot)] = int(pos)
+                    ts.sets[size(set) + size(slot)] = int(pos)
                     next = pc + 1
                 }
                 Start       => { if pos == 0 { next = pc + 1 } }
                 End         => { if pos == text.len() { next = pc + 1 } }
-                _           => ts.list.push(Thread{ pc: pc, caps: ts.captures(set, caps) })
+                _           => {
+                    let c = ts.caps.len()
+                    ts.keep(set, src, at, slots)
+                    ts.list.push(Thread{ pc: pc, caps: c })
+                }
             }
         }
         if next < 0 {
@@ -472,50 +489,72 @@ fn add(prog: Program, ts: inout Threads, step: int, start: int, caps: List[int],
     ts.sets.clear()
 }
 
+// One step of the machine: every thread of cur waits on the byte at
+// pos, and those it is go on into nxt at pos + 1. The captures of the
+// first thread to match, if one does; the threads after it are dropped,
+// having lower priority.
+fn (re: Regex) step(cur: Threads, nxt: inout Threads, step: int, text: string, pos: size) -> Option[List[int]] {
+    for t in cur.list {
+        match re.prog.insts.get(size(t.pc)) or Inst.Match {
+            Byte(b)        => { if pos < text.len() && text[pos] == b { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
+            Any            => { if pos < text.len() { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
+            Class(rs, neg) => { if pos < text.len() && in_class(rs, neg, text[pos]) { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
+            Match          => {
+                var caps = List[int]()
+                for i in 0..size(re.prog.slots) { caps.push(cur.caps.get(t.caps + i) or -1) }
+                return Some(caps)
+            }
+            _              => { }
+        }
+    }
+    return None
+}
+
+// The leftmost match from `from` on, run in the lists a and b, which
+// are empty before and after, with step counting on from the last
+// search so that seen never needs resetting: find_all keeps one pair
+// over all its matches. empty is a set of slots -1s.
+fn (re: Regex) run_in(a: inout Threads, b: inout Threads, step: inout int, empty: List[int], text: string, from: size) -> Option[List[int]] {
+    var best: Option[List[int]] = None
+    var pos = from
+    var flip = false  // whether b holds the current threads and a the next
+    loop {
+        // A fresh thread at this position has the lowest priority, and
+        // only while nothing has matched yet.
+        step += 1
+        match best {
+            Some(_) => { }
+            None    => {
+                if flip { add(re.prog, &b, step, 0, empty, 0, text, pos) } else { add(re.prog, &a, step, 0, empty, 0, text, pos) }
+            }
+        }
+        let live = if flip { b.list.len() } else { a.list.len() }
+        if live == 0 { break }
+        step += 1
+        let found = if flip { re.step(b, &a, step, text, pos) } else { re.step(a, &b, step, text, pos) }
+        if found.is_some() { best = found }
+        if flip { b.list.clear(); b.caps.clear() } else { a.list.clear(); a.caps.clear() }
+        flip = !flip
+        if pos >= text.len() { break }
+        pos += 1
+    }
+    a.list.clear()
+    a.caps.clear()
+    b.list.clear()
+    b.caps.clear()
+    return best
+}
+
 /// The leftmost match in text from `from` on, as capture offsets: slot
 /// 2i and 2i+1 bound group i, group 0 being the whole match; -1 for a
 /// group that did not take part.
 fn (re: Regex) run_from(text: string, from: size) -> Option[List[int]] {
     let n = re.prog.insts.len()
-    var clist = threads(n)
-    var nlist = threads(n)
-    var empty = List[int]()
-    for _ in 0..re.prog.slots { empty.push(-1) }
-    var best: Option[List[int]] = None
+    var a = threads(n)
+    var b = threads(n)
     var step = 0
-    var pos = from
-    loop {
-        // A fresh thread at this position has the lowest priority, and
-        // only while nothing has matched yet.
-        step += 1
-        var matched = false
-        match best {
-            Some(_) => { }
-            None    => add(re.prog, &clist, step, 0, empty, text, pos)
-        }
-        if clist.list.len() == 0 { break }
-        step += 1
-        for t in clist.list {
-            match re.prog.insts.get(size(t.pc)) or Inst.Match {
-                Byte(b)        => { if pos < text.len() && text[pos] == b { add(re.prog, &nlist, step, t.pc + 1, t.caps, text, pos + 1) } }
-                Any            => { if pos < text.len() { add(re.prog, &nlist, step, t.pc + 1, t.caps, text, pos + 1) } }
-                Class(rs, neg) => { if pos < text.len() && in_class(rs, neg, text[pos]) { add(re.prog, &nlist, step, t.pc + 1, t.caps, text, pos + 1) } }
-                Match          => {
-                    best = Some(t.caps.copy())
-                    matched = true
-                }
-                _              => { }
-            }
-            if matched { break }
-        }
-        clist.list.clear()
-        let tmp = clist
-        clist = nlist
-        nlist = tmp
-        if pos >= text.len() { break }
-        pos += 1
-    }
-    return best
+    let empty = List.filled(size(re.prog.slots), -1)
+    return re.run_in(&a, &b, &step, empty, text, from)
 }
 
 fn (re: Regex) run(text: string) -> Option[List[int]] {
@@ -672,9 +711,15 @@ pub fn (re: Regex) find_from(text: string, from: size) -> Option[Match] {
 /// by one byte.
 pub fn (re: Regex) find_all(text: string) -> List[Match] {
     var out = List[Match]()
+    let n = re.prog.insts.len()
+    var a = threads(n)
+    var b = threads(n)
+    var step = 0
+    let empty = List.filled(size(re.prog.slots), -1)
     var pos: size = 0
     while pos <= text.len() {
-        let m = re.find_from(text, pos) or break
+        let caps = re.run_in(&a, &b, &step, empty, text, pos) or break
+        let m = re.to_match(caps)
         let next = if m.end > m.start { m.end } else { m.end + 1 }
         out.push(m)
         pos = next
