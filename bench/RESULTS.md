@@ -200,6 +200,63 @@ program, most of the library, 21.6 and 20.1 s (1105 and 1017 KiB).
 `go test ./internal/testrun`, every package's tests, 85.7 s before and
 88.7 s after, with two packages' worth of tests added.
 
+## 2026-11-24, the suite against the other languages, and regex
+
+`python3 bench/suite.py --runs 3` on this Mac (M4 Pro, Apple clang 21,
+rustc 1.92, go 1.26.10), at dd33846. Run time in ms, best of 3; the
+2026-11-18 column is that day's table, best of 5 on the same machine.
+
+| benchmark | C | Rust | Go | C backend, 11-18 | C backend | LLVM backend | C backend / C |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| wordcount | 33.2 | 63.1 | 104.1 | 47.3 | 44.5 | 54.5 | 1.34× |
+| binarytrees | 965.3 | 1114.5 | 803.5 | 1116.1 | 1114.3 | 1166.1 | 1.15× |
+| nbody | 163.2 | 116.5 | 168.5 | 124.8 | 237.0 | 162.7 | 1.45× |
+| mandelbrot | 110.6 | 175.3 | 127.9 | 114.1 | 135.7 | 129.1 | 1.23× |
+| sieve | 157.6 | 170.9 | 165.1 | 181.4 | 163.7 | 189.5 | 1.04× |
+| hashmap | 184.5 | 218.7 | 252.5 | 147.2 | 160.4 | 173.3 | 0.87× |
+| strings | 797.9 | 232.0 | 452.1 | 272.5 | 276.8 | 374.5 | 0.35× |
+| dispatch | 98.5 | 46.8 | 164.0 | 86.8 | 74.9 | 94.2 | 0.76× |
+
+tasks: 19 ms of ping-pong (Go 32, Rust 777, C 992) and 344 ms of storm
+(Go 68, Rust 650, C 28 100), as before within the storm's noise.
+hashmap pays the keyed hash its 9%, as measured on 2026-11-19.
+
+Two programs are slower than on 2026-11-18, both from the C backend
+and neither from this week's work: nbody 125 to 237 ms, 1.9 times, and
+mandelbrot 114 to 136. Bisected with the driver built at each commit
+and the program timed, nbody turns at 0623581 (a change beside a
+borrow: `x[i] op= r` is now a pointer temporary written through, where
+it was the place itself) and mandelbrot at d0418ee (left-to-right
+evaluation: an operand is computed into an `__auto_type` temporary
+when a later operand could change what it reads, and `a && b` becomes
+a flag set in two statements). Both are correctness fixes; what they
+cost is the C compiler's view of a loop of pure arithmetic, which the
+LLVM backend, unaffected, now runs faster on both. The temporaries
+are not needed where no later operand changes anything, which is the
+whole of both inner loops; that is the next piece of work.
+
+The regex micro-benchmark against other engines, same workload (200
+matches of `[a-z]+[0-9]+` in 1.4 KB, `find_all`), ns per pass, best
+of 3, sources in the session's scratch and not kept:
+
+| engine | ns/op |
+|---|---:|
+| Rust `regex` 1 | 1 900 |
+| C, PCRE2 10 (no JIT) | 5 900 |
+| Go `regexp` | 19 000 |
+| aljunalang `regex`, C backend | 56 000 |
+| C, libc POSIX `regexec` | 85 000 |
+| aljunalang `regex`, LLVM backend | 108 000 |
+| aljunalang `regex` before today | 187 000 |
+
+Rust and PCRE2 find the literal class with vector instructions and
+run a DFA or a backtracker on the rest; Go runs a one-pass NFA. Ours
+is a Pike VM in the language itself, interpreting one instruction per
+thread per byte, 3 times Go. The LLVM backend takes twice the C
+backend's time on it: `List.get` and `push` are reached through the C
+bridges, a call each where the C backend inlines them, 28% of its
+profile.
+
 ## 2026-11-24, the regex machine allocates nothing per step
 
 `bench/micro`'s `regex_find_all_1k`, 200 matches of `[a-z]+[0-9]+` in
