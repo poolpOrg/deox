@@ -46,9 +46,9 @@ LABEL = {"c": "C (clang -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)",
 SRC_LANG = {"llvm": "aljuna"}
 
 
-def wall(cmd, env=None):
+def wall(cmd, env=None, cwd=None):
     t0 = time.perf_counter()
-    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=cwd)
     t = time.perf_counter() - t0
     if r.returncode != 0:
         sys.exit(f"{' '.join(cmd)}\n{r.stdout}{r.stderr}")
@@ -66,7 +66,9 @@ def build(name, lang, gocache):
         t = wall(["rustc", "-O", "-o", binary, *src])
     elif lang == "go":
         env = dict(os.environ, GOCACHE=gocache, GOFLAGS="-buildvcs=false")
-        t = wall(["go", "build", "-o", binary, "./" + os.path.relpath(src_dir, ROOT) + "/"], env=env)
+        # The package path is relative to bench/, whatever directory
+        # the suite is run from.
+        t = wall(["go", "build", "-o", binary, "./" + os.path.relpath(src_dir, ROOT) + "/"], env=env, cwd=ROOT)
     elif lang == "llvm":
         src = glob.glob(os.path.join(src_dir, "*.aj"))
         t = wall([os.path.join(OUT, "aljuna"), "build", "-backend=llvm", "-o", binary, *src])
