@@ -13,6 +13,37 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-27, the regex machine skips to where a match can start
+
+The Pike VM began a thread at every position of the text, matches or
+none: 33 ns a byte to find nothing. A Regex now knows at compile time
+where a match can start, the bytes every match begins with (`error: `
+in `error: \d+`, found with `strings.index`, whose first-byte search
+is `memchr`) or failing that which bytes one can begin with (a table
+of 256), and while no thread is in flight both `find_all` and
+`is_match` skip to the next such place. A pattern that can match the
+empty string, or reaches `^`, `$` or `.` before its first byte, tries
+every position as before. A test runs eighteen patterns on fourteen
+texts from every offset with the filter and without, and finds the
+same matches and groups.
+
+64 KiB of prose with a match every 8 KiB, 32-core x86-64 Linux, gcc
+16 and clang 22, ns per search, best of 5:
+
+| | backend | find_all before | after | is_match before | after |
+|---|---|---:|---:|---:|---:|
+| `error: \d+`, a prefix | C | 2 198 017 | 7 857 | 158 663 | 758 |
+| | LLVM | 2 058 807 | 7 249 | 117 928 | 679 |
+| `\d+-\d+`, a first byte | C | 2 453 366 | 19 149 | 195 182 | 2 075 |
+| | LLVM | 1 997 416 | 18 151 | 109 513 | 1 968 |
+| `[a-z]+[0-9]+` on `bench/micro`'s words, dense | C | 113 041 | 106 979 | | |
+| | LLVM | 89 606 | 85 262 | | |
+
+The dense row is where every word starts a match and only the spaces
+are skipped; what it costs is the machine, `add` and `step`, which
+the filter does not touch. `bench/micro` has the sparse case as
+`regex_find_all_sparse_64k`.
+
 ## 2026-11-26, the LLVM backend open-codes List.get and List.pop
 
 The LLVM backend reached `List.get` and `List.pop` through their C

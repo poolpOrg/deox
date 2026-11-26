@@ -20,6 +20,13 @@
 //   let re = regex.compile(r"(\w+)@(\w+)\.com")?
 //   re.is_match(line)
 //   if let Some(m) = re.find(line) { print(m.text(line)) }
+//
+// Where no thread is in flight, the machine skips to where a match can
+// start: the next occurrence of the bytes every match begins with, or
+// the next byte one can begin with. A pattern that can match the empty
+// string, or begins with an anchor or ., tries every position.
+
+import "strings"
 
 /// A pattern that did not parse.
 pub enum Error {
@@ -365,6 +372,13 @@ fn (prog: inout Program) compile_repeat(inner: ref Node, min: int, max: int) {
 pub struct Regex {
     prog: Program
     groups: int
+    // Where a match can start, for skipping the text where none can:
+    // the bytes every match begins with, or failing that, which bytes
+    // a match can begin with. filter is false when a match can start
+    // anywhere: an empty match, an anchor or . before the first byte.
+    filter: bool
+    prefix: string
+    first: List[bool]
 }
 
 /// Compiles a pattern, or says where it is malformed. Compile once and
@@ -378,7 +392,80 @@ pub fn compile(pat: string) -> Result[Regex, Error] {
     prog.compile(node)
     discard prog.emit(Inst.Save(slot: 1))
     discard prog.emit(Inst.Match)
-    return Ok(Regex{ prog: prog, groups: groups })
+    let prefix = literal_prefix(prog)
+    var first = List.filled(256, false)
+    let filter = first_bytes(prog, &first)
+    return Ok(Regex{ prog: prog, groups: groups, filter: filter, prefix: prefix, first: first })
+}
+
+// The bytes every match begins with: the Byte instructions the program
+// runs from its start before anything that branches, waits on a class
+// or asserts, Saves passed over. Empty when the first thing a match
+// does is not one fixed byte.
+fn literal_prefix(prog: Program) -> string {
+    var sb = strbuf()
+    var pc: size = 0
+    while pc < prog.insts.len() {
+        match prog.insts[pc] {
+            Byte(b) => sb.push_byte(b)
+            Save(_) => { }
+            _       => break
+        }
+        pc += 1
+    }
+    return sb.into_string()
+}
+
+// first_bytes marks in first every byte a match can begin with,
+// following from the start what consumes nothing, as add does. It
+// returns false, and the marks mean nothing, when a match can start
+// at any position: the program reaches Match, an anchor or Any before
+// consuming a byte, or a class that takes every byte.
+fn first_bytes(prog: Program, first: inout List[bool]) -> bool {
+    var seen = List.filled(prog.insts.len(), false)
+    var work = List[int]()
+    work.push(0)
+    while let Some(pc) = work.pop() {
+        if seen[size(pc)] { continue }
+        seen[size(pc)] = true
+        match prog.insts[size(pc)] {
+            Byte(b)        => first[size(b)] = true
+            Class(rs, neg) => {
+                for c in 0..256 {
+                    if in_class(rs, neg, u8(c)) { first[size(c)] = true }
+                }
+            }
+            Split(x, y)    => {
+                work.push(y)
+                work.push(x)
+            }
+            Jmp(to)        => work.push(to)
+            Save(_)        => work.push(pc + 1)
+            _              => return false
+        }
+    }
+    for c in 0..256 {
+        if !first[size(c)] { return true }
+    }
+    return false
+}
+
+// skip is where a match can next start, at pos or after it, or None
+// when none can: the next occurrence of the prefix, or the next byte
+// a match can begin with. Only for a Regex whose filter is on.
+fn (re: Regex) skip(text: string, pos: size) -> Option[size] {
+    if re.prefix.len() > 0 {
+        return match strings.index(text[pos..], re.prefix) {
+            Some(i) => Some(pos + i)
+            None    => None
+        }
+    }
+    var p = pos
+    while p < text.len() {
+        if re.first[size(text[p])] { return Some(p) }
+        p += 1
+    }
+    return None
 }
 
 // ---------------------------------------------------------------------
@@ -525,6 +612,12 @@ fn (re: Regex) run_in(a: inout Threads, b: inout Threads, step: inout int, empty
         match best {
             Some(_) => { }
             None    => {
+                // No thread in flight: a match can only start here, so
+                // go on to where one can, or stop if none can.
+                let idle = if flip { b.list.len() == 0 } else { a.list.len() == 0 }
+                if idle && re.filter {
+                    pos = re.skip(text, pos) or break
+                }
                 if flip { add(re.prog, &b, step, 0, empty, 0, text, pos) } else { add(re.prog, &a, step, 0, empty, 0, text, pos) }
             }
         }
@@ -601,6 +694,9 @@ pub fn (re: Regex) is_match(text: string) -> bool {
     var pos: size = 0
     loop {
         step += 1
+        if clist.len() == 0 && re.filter {
+            pos = re.skip(text, pos) or break
+        }
         add_pc(re.prog, &clist, &cseen, &work, step, 0, text, pos)
         if clist.len() == 0 { break }
         step += 1

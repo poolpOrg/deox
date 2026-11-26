@@ -163,6 +163,14 @@ fn words(n: int) -> List[string] {
     for _ in 0..n { if re.find_all(text).len() != 200 { panic("regex") } }
 }
 
+// Where matches are few: 64 KiB of prose and one match at its end,
+// so the time is in getting to where a match can start.
+@bench fn regex_find_all_sparse_64k(n: int) {
+    let re = regex.compile("\\d+-\\d+") or panic("regex")
+    let text = f"{bench_text(1 << 16)} tel 555-0199"
+    for _ in 0..n { if re.find_all(text).len() != 1 { panic("regex") } }
+}
+
 @bench fn json_parse_1k(n: int) {
     var sb = strbuf()
     sb.push("[")

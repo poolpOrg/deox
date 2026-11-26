@@ -159,3 +159,61 @@ fn same_one_by_one(pat: string, text: string) {
     same_one_by_one("(a*)(b|c)?", "aab ac aaa a bca aabbc")
     same_one_by_one("([a-z]+)([0-9]+)|_", "word1 word22_ _x3 9 end7")
 }
+
+// The skip to where a match can start must change nothing a search
+// finds: every pattern here, run on every text, finds with the filter
+// what it finds trying every position, spans and groups, from every
+// offset, and is_match agrees.
+fn same_unfiltered(pat: string, text: string) {
+    let re = compile(pat) or panic("compile")
+    var plain = compile(pat) or panic("compile")
+    plain.filter = false
+    assert(re.is_match(text) == plain.is_match(text), f"{pat} on {text}: is_match")
+    let a = re.find_all(text)
+    let b = plain.find_all(text)
+    assert(a.len() == b.len(), f"{pat} on {text}: {a.len()} matches, {b.len()} unfiltered")
+    for i in 0..a.len() {
+        let x = a.get(i) or panic("a")
+        let y = b.get(i) or panic("b")
+        assert(x.span() == y.span(), f"{pat} on {text}: span of match {i}")
+        for g in 1..=re.group_count() {
+            assert((x.group_text(text, g) or "-") == (y.group_text(text, g) or "-"), f"{pat} on {text}: group {g} of match {i}")
+        }
+    }
+    for from in 0..=text.len() {
+        let x = re.find_from(text, from)
+        let y = plain.find_from(text, from)
+        match x {
+            Some(m) => {
+                let n = y or panic(f"{pat} on {text}: from {from}, only the filter finds")
+                assert(m.span() == n.span(), f"{pat} on {text}: from {from}")
+            }
+            None    => assert(y.is_none(), f"{pat} on {text}: from {from}, only unfiltered finds")
+        }
+    }
+}
+
+@test fn the_filter_finds_what_every_position_finds() {
+    let pats = [
+        "error: \\d+", "(ab)c", "a|ab", "ab*c", "aa+b", "[^x]y",        "\\d+-\\d+",         "(x|y)z", "(\\w+)@(\\w+)\\.com",
+        "^ab",         "ab$",   "a*",   ".b",   "x?y",  "[a-c]+[0-9]+", "\xc3\xa9t\xc3\xa9", "abab",   "b(a)?c",
+    ]
+    let texts = [
+        "",                      "ab",          "aab abc aaab", "error: 404 and error: x error: 7", "xy zy -y",                     "tel 555-0199 1-", "xz yz zz",
+        "me@host.com you@x.com", "abab ababab", "aabaab",       "word1 word22 x",                   "\xc3\xa9t\xc3\xa9 et\xc3\xa9", "bc bac bxc",      "y",
+    ]
+    for p in pats {
+        for t in texts { same_unfiltered(p, t) }
+    }
+}
+
+@test fn the_filter_is_off_where_a_match_can_start_anywhere() {
+    for p in ["a*", "^a", "$|b", ".x", "(a|)", "x?", "[\\s\\S]y"] {
+        let re = compile(p) or panic("compile")
+        assert(!re.filter, f"{p}: filtered")
+    }
+    let lit = compile("(err)or: \\d") or panic("compile")
+    assert(lit.filter && lit.prefix == "error: ", "a prefix runs through a group")
+    let alt = compile("ab|cd") or panic("compile")
+    assert(alt.filter && alt.prefix == "" && alt.first[size(u8('a'))] && alt.first[size(u8('c'))] && !alt.first[size(u8('b'))], "the first bytes of an alternation")
+}
