@@ -1963,16 +1963,161 @@ func constExpr(e ast.Expr) bool {
 	return false
 }
 
+// codeFree reports whether evaluating e runs no code: no call, nothing
+// changed, nothing allocated, so that its value is the same wherever
+// between the operands around it it is computed. traps is whether it
+// may still panic, on an index out of range or integer arithmetic that
+// overflows, divides by zero or shifts too far (SPEC §4.3). Operators
+// count only on the built-in numbers, bools and runes, and a comparison
+// on those and strings: a user type's operator or compare() is a call.
+func (g *Gen) codeFree(e ast.Expr) (ok, traps bool) {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return g.codeFree(x.X)
+	case *ast.BasicLit, *ast.Ident:
+		return true, false
+	case *ast.SelectorExpr:
+		if simpleExpr(x) {
+			return true, false
+		}
+		return false, false
+	case *ast.UnaryExpr:
+		if g.info.OpCalls[x] != nil {
+			return false, false
+		}
+		ok, traps := g.codeFree(x.X)
+		if !ok {
+			return false, false
+		}
+		switch x.Op {
+		case token.AND:
+			return simpleExpr(x.X), false
+		case token.NOT, token.TILDE:
+			return builtinOperand(g.typeOf(x.X)), traps
+		case token.SUB:
+			b := builtinNumber(g.typeOf(x.X))
+			if b == nil {
+				return false, false
+			}
+			// Negating the smallest signed value overflows.
+			return true, traps || !isFloatKind(b)
+		}
+		return false, false
+	case *ast.BinaryExpr:
+		if g.info.OpCalls[x] != nil {
+			return false, false
+		}
+		lok, ltraps := g.codeFree(x.X)
+		rok, rtraps := g.codeFree(x.Y)
+		if !lok || !rok {
+			return false, false
+		}
+		traps := ltraps || rtraps
+		ot := g.typeOf(x.X)
+		switch x.Op {
+		case token.LAND, token.LOR:
+			return true, traps
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			if b, isBasic := ot.(*types.Basic); isBasic && (builtinOperand(b) || b.Kind == types.String) {
+				return true, traps
+			}
+			return false, false
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM:
+			b := builtinNumber(ot)
+			if b == nil {
+				return false, false
+			}
+			return true, traps || !isFloatKind(b)
+		case token.AND, token.OR, token.XOR:
+			if builtinNumber(ot) == nil || isFloatKind(basicOf(ot)) {
+				return false, false
+			}
+			return true, traps
+		case token.SHL, token.SHR:
+			if builtinNumber(ot) == nil {
+				return false, false
+			}
+			return true, true
+		}
+		return false, false
+	case *ast.IndexExpr:
+		// An element of an array, a slice or a string, read where it
+		// lies: a bounds check and a load. A list's or a map's index is
+		// a call.
+		switch t := g.typeOf(x.X).(type) {
+		case *types.Array, *types.Slice:
+		case *types.Basic:
+			if t.Kind != types.String {
+				return false, false
+			}
+		default:
+			return false, false
+		}
+		if len(x.Index) != 1 {
+			return false, false
+		}
+		cok, _ := g.codeFree(x.X)
+		iok, _ := g.codeFree(x.Index[0])
+		if !cok || !iok || builtinNumber(g.typeOf(x.Index[0])) == nil {
+			return false, false
+		}
+		return true, true
+	}
+	return false, false
+}
+
+// builtinNumber returns t as a built-in integer or float type, not a
+// type of the program's own, or nil.
+func builtinNumber(t types.Type) *types.Basic {
+	b, ok := t.(*types.Basic)
+	if !ok {
+		return nil
+	}
+	if isFloatKind(b) || b.Kind == types.Rune || intBitsKnown(b) {
+		return b
+	}
+	return nil
+}
+
+// builtinOperand is builtinNumber or bool.
+func builtinOperand(t types.Type) bool {
+	if b, ok := t.(*types.Basic); ok && b.Kind == types.Bool {
+		return true
+	}
+	return builtinNumber(t) != nil
+}
+
+// intBitsKnown reports whether b is one of the built-in integers.
+func intBitsKnown(b *types.Basic) bool {
+	switch b.Kind {
+	case types.Int, types.Offset, types.Size, types.I8, types.I16, types.I32, types.I64, types.I128,
+		types.U8, types.U16, types.U32, types.U64, types.U128, types.UntypedInt:
+		return true
+	}
+	return false
+}
+
 // pin computes the operand e, whose C expression is v, into a
 // temporary now, when the order between it and an operand evaluated
-// after it can be told: one of the two runs code or may trap, and the
-// later one is not a constant. A value is pinned by its bits: a borrow
-// stays a borrow and an owned value keeps its one owner.
+// after it can be told and the later one is not a constant. It can be
+// told when one of the two runs code, which may change what the other
+// reads or do what the other's panic would keep from being done, or
+// when both may trap, as which panic comes first tells it. Two operands
+// that run no code, of which one at most may trap, are left where they
+// are: x*x + y*y on floats is computed as it is written in C. A value
+// is pinned by its bits: a borrow stays a borrow and an owned value
+// keeps its one owner.
 func (g *Gen) pin(v string, e ast.Expr, after ...ast.Expr) string {
 	for _, a := range after {
-		if a != nil && !constExpr(a) && (!simpleExpr(e) || !simpleExpr(a)) {
-			return g.pinNow(v, e)
+		if a == nil || constExpr(a) || (simpleExpr(e) && simpleExpr(a)) {
+			continue
 		}
+		eok, etraps := g.codeFree(e)
+		aok, atraps := g.codeFree(a)
+		if eok && aok && !(etraps && atraps) {
+			continue
+		}
+		return g.pinNow(v, e)
 	}
 	return v
 }

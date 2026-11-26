@@ -703,6 +703,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "42 35 2 5\n3 405\n2 99 99\n21 n21 3\n120\n2 4\nhello replaced\n",
 		},
 		{
+			file:      "ordertraps.aj",
+			wantOut:   "14\ncall\n31\nfirst\n62\n-5\ntrue\nboth trap\n",
+			wantExit:  -1,
+			wantPanic: "index out of range",
+		},
+		{
 			file:    "evalorder.aj",
 			wantOut: "binary\n  l\n  r\n3\n  a\n  b\n  c\n-1\n  l\n  r\ntrue\n  l\n  m\n  r\n<l><m><r>\n  l\n  r\nfalse\n12\n42\n166\nfalse\ntrue\n127\ncall arguments\n  a\n  b\n  c\n123\n6881\n  c\n  a\n  b\n123\n  recv\n  arg\n10\nliterals\n  a\n  b\n  c\n123\n71 81 81\n  a\n  b\n  c\n123\n81 91 91\n  c\n  a\n  b\n123\n91 101 101\n101 111\ninterpolation\n  a\n  b\n  c\n1 2 3\n111 121 121\nindex\n  i\n  j\n15\n4\n7\n11\n  row\n  col\n3\nconditions\nthen\n  a\n  b\neq\n  else\n2\n  c1\n151 161\n  a\n  b\n12\nranges and slices\n  lo\n  hi\n0\n1\n  from\n  to\n2\nassignment\n  value\n  target\n5\n2 6\n332\n20\n684\n  cv\n  ct\n7\nor and short circuit\n  a\n  c\nfalse true\n  k\n  fallback\n-1\na change before a read, and reads that are copies\ntrue\nrefilled-2 refilled-1 1\ntrue\ntrue\nfalse\nnested\n  a\n  b\n  c\n  d\n  e\n  f\n3760\n",
 		},

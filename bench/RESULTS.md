@@ -13,6 +13,39 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-27, operands that run no code are not pinned
+
+Since d0418ee the C backend computed an operand into a temporary
+whenever the operand after it was anything but a variable or a field,
+so `zr * zr - zi * zi + cr` was three statements. The order of two
+operands can be told only when one of them runs code, which may
+change what the other reads or happen before the other's panic, or
+when both may trap, as the first panic is the one reported. Two that
+run no code (built-in arithmetic, comparisons, an element of an
+array, a slice or a string) of which one at most may trap are now
+left as C computes them. A new program, `ordertraps.aj`, ends in
+`xs[j] + 10 / zero` and is held by the order test to one panic under
+gcc and clang at -O0 and -O2; with the trap half of the rule taken
+out they report two.
+
+What it changes is the C, not the time, as the 2026-11-24 entry
+foresaw: mandelbrot's inner loop is the two lines it is in the
+source, its temporaries 2 where they were 7, nbody's 24 where they
+were 57. C backend, best of five, alternated, ms:
+
+| | before | after |
+|---|---:|---:|
+| binarytrees | 2320.6 | 2323.8 |
+| nbody | 197.1 | 197.1 |
+| mandelbrot | 166.4 | 164.1 |
+| sieve | 130.1 | 130.9 |
+| hashmap | 225.8 | 220.4 |
+| strings | 245.0 | 240.9 |
+| dispatch | 128.9 | 127.3 |
+
+hashmap is from a second pass of nine; the first had it 2.7% the
+other way, and its own baseline moved by a tenth between the two.
+
 ## 2026-11-27, zstd decodes the four Huffman streams together
 
 A literals section of four streams was decoded one stream after the

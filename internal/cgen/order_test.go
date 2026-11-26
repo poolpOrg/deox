@@ -20,6 +20,7 @@ var orderPrograms = []string{
 	"opborrows.aj",
 	"exittemps.aj",
 	"params.aj",
+	"ordertraps.aj",
 }
 
 // orderCompilers are the C compilers the order is checked under:
