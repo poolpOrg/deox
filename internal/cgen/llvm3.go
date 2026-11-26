@@ -733,7 +733,11 @@ func (l *llGen) scalarResult(rt types.Type, v string, borrowed bool) llVal {
 	if isTrivial(rt) {
 		return llVal{t: rt, v: v}
 	}
-	slot := l.allocaFor(rt, "res")
+	// An owned handle, or an Option of one: a slot of the frame, which
+	// the panic handler drops it from when the statement or the scope
+	// that keeps it is left by a panic. A plain alloca is not there.
+	_, a := l.scalarLayout(rt)
+	slot := l.alloca(l.mem(rt), a, "res")
 	l.store(rt, slot, v)
 	return llVal{t: rt, v: v, tmp: l.newTemp(rt, slot)}
 }

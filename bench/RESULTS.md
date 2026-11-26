@@ -13,6 +13,43 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-26, the LLVM backend open-codes List.get and List.pop
+
+The LLVM backend reached `List.get` and `List.pop` through their C
+bridges: a call, and the whole `Option` copied out through a pointer,
+for every element a loop reads. A profile of the regex workload under
+it had 53% in the bridge of `List[Inst].get` and 6% in that of `pop`.
+Both are open-coded now, as `push` and `len` were: a bounds check or
+a test for empty, the element copied into the `Some` (a borrow for
+`get`, moved out for `pop`), and the `Option` in a slot the optimiser
+takes apart. Measured against 0440380 on a 32-core x86-64 Linux
+machine, near idle, AMD's clang 22 for the IR and gcc 16 for the C,
+`aljuna test -bench -backend=llvm bench/micro`, ns/op, best of two
+runs of the whole set:
+
+| | before | after | |
+|---|---:|---:|---:|
+| `regex_find_all_1k` | 219 569 | 87 730 | 0.40x |
+| `map_insert_get_1k` | 45 397 | 29 478 | 0.65x |
+| `bcrypt_cost_8` | 13 425 236 | 9 932 091 | 0.74x |
+| `json_parse_1k` | 33 284 | 31 160 | 0.94x |
+
+The other 36 are within 1% either way, but for argon2id with four
+lanes, whose own runs before the change spread from 580 to 813 µs,
+and the decompressors, which read 2 to 4% slower in one run of the
+set and level with the old build when the two are alternated, best
+of four. Seven programs of the suite, all but wordcount and tasks,
+are unchanged under the LLVM backend, best of three, alternated
+where a first pass differed. On the regex workload the LLVM backend now runs in 88 µs
+where the C backend, under gcc, takes 113: it was twice that.
+
+Writing a test for the two found that an owned `Option[ref T]` result
+of a call, the shape `pop` of a list of handles returns, failed to
+compile under the LLVM backend: the slot it was kept in for its drop
+was a plain alloca, which the panic handler, a function of its own
+over the frame, cannot name. It is a slot of the frame now, as an
+owned handle in a variable is.
+
 ## 2026-11-19, bulk bytes: one buffer, word loads, positioned reads
 
 The decoders, ciphers and archives were written against a library that

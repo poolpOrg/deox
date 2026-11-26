@@ -226,6 +226,10 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "integer overflow in +",
 		},
 		{
+			file:    "listgetpop.aj",
+			wantOut: "get 0 a\nget 1 b\nget 2 none\ntrue true 2\nref r1\nref past true\nbool true false true\ndot\nline 3 true\nno shape\npopped b\ndrop b\nleft 1\nloop a\ndrop a\npop empty true\nref popped r1\ndrop r1\nref popped r0\ndrop r0\nrefs empty true\nsum 60 0\nend\n",
+		},
+		{
 			file:    "nonetest.aj",
 			wantOut: "2 false true true\nfalse true true true false true\nfalse\ndrop made-1\ntrue true\ndrop made-2\ntrue false\nfalse true true\nfalse true\nend\ndrop shared\ndrop made-3\n",
 		},
@@ -1347,6 +1351,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/exittemps.aj", must: true},
 		{file: "../checker/testdata/ok/zeroarr.aj", must: true},
 		{file: "../checker/testdata/ok/neverend.aj", must: true},
+		{file: "../checker/testdata/ok/listgetpop.aj", must: true},
 		{file: "../checker/testdata/ok/closinfer.aj", must: true},
 		{file: "../checker/testdata/ok/inouttemp.aj", must: true},
 		{file: "../checker/testdata/ok/labelnames.aj", must: true},

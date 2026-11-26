@@ -3436,7 +3436,7 @@ func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 }
 
 // funcCall calls a user function in IR, or a C instance through its
-// bridge. List.push and List.len are open-coded.
+// bridge. List.push, get, pop and len are open-coded.
 func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	fn := ci.Fn
 	if fn == nil {
@@ -3460,6 +3460,10 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			}
 		case "push":
 			return l.listPush(x, ci)
+		case "get":
+			return l.listGet(x, ci)
+		case "pop":
+			return l.listPop(x, ci)
 		case "len":
 			base := l.exprBase(ci.Recv)
 			n := l.tmp()
@@ -3691,6 +3695,82 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	l.emit("%s = add i64 %s, 1", n3, n2)
 	l.emit("store i64 %s, ptr %s", n3, lenP)
 	return llVal{t: types.Unit, v: "undef"}
+}
+
+// listGet open-codes List.get: the bounds check, and the element
+// borrowed into a Some, as the C backend's body does. Through its
+// bridge it was a call and a copy of the whole Option out of it, on
+// every element a loop reads.
+func (l *llGen) listGet(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	n, _ := l.typeOf(ci.Recv).(*types.Named)
+	et := l.g.subst(n.Args[0])
+	rt := l.g.subst(l.typeOf(x))
+	self := l.exprBase(ci.Recv)
+	sizeT := types.Typ[types.Size]
+	i := l.coerce(l.expr(ci.Args[0], sizeT), sizeT)
+	n1 := l.tmp()
+	l.emit("%s = load i64, ptr %s", n1, l.gep(self, 8))
+	in := l.tmp()
+	l.emit("%s = icmp ult i64 %s, %s", in, i.v, n1)
+	return l.listOption(self, in, et, rt, true, func() string { return i.v })
+}
+
+// listPop open-codes List.pop: the last element moved out into a Some,
+// and the count one less; None from an empty list.
+func (l *llGen) listPop(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	n, _ := l.typeOf(ci.Recv).(*types.Named)
+	et := l.g.subst(n.Args[0])
+	rt := l.g.subst(l.typeOf(x))
+	self := l.place(stripAnd(ci.Recv))
+	lenP := l.gep(self, 8)
+	n1 := l.tmp()
+	l.emit("%s = load i64, ptr %s", n1, lenP)
+	any := l.tmp()
+	l.emit("%s = icmp ne i64 %s, 0", any, n1)
+	return l.listOption(self, any, et, rt, false, func() string {
+		n2 := l.tmp()
+		l.emit("%s = sub i64 %s, 1", n2, n1)
+		l.emit("store i64 %s, ptr %s", n2, lenP)
+		return n2
+	})
+}
+
+// listOption builds the Option rt that List.get and List.pop return:
+// when cond holds, Some of the element at the index at() computes on
+// that path, else None. A borrowed result is the list's element itself,
+// not dropped by the caller; an owned one was moved out of the list.
+func (l *llGen) listOption(self, cond string, et, rt types.Type, borrowed bool, at func() string) llVal {
+	el := l.layoutOf(et)
+	out := l.allocaFor(rt, "listopt")
+	_, niche := l.g.optNiche(rt)
+	some, none, done := l.label("lsome"), l.label("lnone"), l.label("lopt")
+	l.emit("br i1 %s, label %%%s, label %%%s", cond, some, none)
+	l.block(some)
+	idx := at()
+	items := l.tmp()
+	l.emit("%s = load ptr, ptr %s", items, self)
+	slot := l.tmp()
+	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", slot, el.size, items, idx)
+	if niche {
+		l.store(et, out, l.load(et, slot))
+	} else {
+		lo := l.layoutOf(rt)
+		l.emit("store i32 0, ptr %s", out)
+		l.store(et, l.gep(out, lo.unionOff+lo.variants["Some"][0].off), l.load(et, slot))
+	}
+	l.emit("br label %%%s", done)
+	l.block(none)
+	if niche {
+		l.emit("store ptr null, ptr %s", out)
+	} else {
+		l.emit("store i32 1, ptr %s", out)
+	}
+	l.emit("br label %%%s", done)
+	l.block(done)
+	if niche {
+		return l.scalarResult(rt, l.load(rt, out), borrowed)
+	}
+	return l.resultVal(rt, out, borrowed)
 }
 
 // convert is the numeric conversion T(x), T.truncate(x), T.saturate(x).
