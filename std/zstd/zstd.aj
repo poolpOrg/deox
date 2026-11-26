@@ -412,11 +412,20 @@ fn read_huf(t: inout Tables, data: string, at: size, end: size) -> Option[size] 
 // stream does not hold exactly that.
 fn huf_stream(out: inout strbuf, tab: List[u16], mb: u64, s: string, lo: size, hi: size, count: size) -> bool {
     if hi <= lo || s[hi - 1] == 0 { return false }
-    var p = hi - 1
-    var acc = u64(s[p])
-    var have = highbit(acc)
+    let p = hi - 1
+    let acc = u64(s[p])
+    return huf_rest(&out, tab, mb, s, lo, p, acc, highbit(acc), count)
+}
+
+// huf_rest goes on with a stream of huf_stream from where it is: p the
+// lowest byte loaded, acc and have its bit buffer, left the symbols to
+// go. Four streams decoded together hand each its end through this.
+fn huf_rest(out: inout strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0: size, acc0: u64, have0: u64, left0: size) -> bool {
+    var p = p0
+    var acc = acc0
+    var have = have0
     let mask = (u64(1) << mb) - 1
-    var left = count
+    var left = left0
     // Two symbols for each four bytes loaded: at most 22 bits of 32.
     // They are gathered in a block and appended together, and the
     // arithmetic on the bit buffer wraps: `have` is at least 32 after
@@ -457,6 +466,111 @@ fn huf_stream(out: inout strbuf, tab: List[u16], mb: u64, s: string, lo: size, h
         left -= 1
     }
     return have == 0 && p == lo
+}
+
+// huf4 decodes the four streams of a literals section, s[b0..b1),
+// s[b1..b2), s[b2..b3) and s[b3..b4), of each, each, each and last
+// symbols, onto out in that order. They are decoded together, two
+// symbols of each in turn, while all four have the bytes and symbols
+// for it: the four chains of a load and a shift do not wait on each
+// other, so the processor runs them side by side where one stream at a
+// time waits on every load. The second to fourth are gathered beside
+// out and appended after the first; huf_rest takes each to its end.
+fn huf4(out: inout strbuf, tab: List[u16], mb: u64, s: string, b0: size, b1: size, b2: size, b3: size, b4: size, each: size, last: size) -> bool {
+    if b1 <= b0 || s[b1 - 1] == 0 || b2 <= b1 || s[b2 - 1] == 0 || b3 <= b2 || s[b3 - 1] == 0 || b4 <= b3 || s[b4 - 1] == 0 { return false }
+    let mask = (u64(1) << mb) - 1
+    var p1 = b1 - 1
+    var p2 = b2 - 1
+    var p3 = b3 - 1
+    var p4 = b4 - 1
+    var a1 = u64(s[p1])
+    var a2 = u64(s[p2])
+    var a3 = u64(s[p3])
+    var a4 = u64(s[p4])
+    var h1 = highbit(a1)
+    var h2 = highbit(a2)
+    var h3 = highbit(a3)
+    var h4 = highbit(a4)
+    var left = each
+    var left4 = last
+    var o2 = strbuf.with_capacity(each)
+    var o3 = strbuf.with_capacity(each)
+    var o4 = strbuf.with_capacity(last)
+    var c1: [256]u8 = [256]u8{}
+    var c2: [256]u8 = [256]u8{}
+    var c3: [256]u8 = [256]u8{}
+    var c4: [256]u8 = [256]u8{}
+    var k: size = 0
+    // The bit buffers as in huf_rest: at least 32 bits after a load,
+    // two symbols of at most 11 each taken from them.
+    while left4 >= 2 && p1 >= b0 + 4 && p2 >= b1 + 4 && p3 >= b2 + 4 && p4 >= b3 + 4 {
+        if h1 <= 31 {
+            a1 = a1 << 32 | u64(binary.u32_le(s, size.wrapping_sub(p1, 4)))
+            p1 = size.wrapping_sub(p1, 4)
+            h1 = u64.wrapping_add(h1, 32)
+        }
+        if h2 <= 31 {
+            a2 = a2 << 32 | u64(binary.u32_le(s, size.wrapping_sub(p2, 4)))
+            p2 = size.wrapping_sub(p2, 4)
+            h2 = u64.wrapping_add(h2, 32)
+        }
+        if h3 <= 31 {
+            a3 = a3 << 32 | u64(binary.u32_le(s, size.wrapping_sub(p3, 4)))
+            p3 = size.wrapping_sub(p3, 4)
+            h3 = u64.wrapping_add(h3, 32)
+        }
+        if h4 <= 31 {
+            a4 = a4 << 32 | u64(binary.u32_le(s, size.wrapping_sub(p4, 4)))
+            p4 = size.wrapping_sub(p4, 4)
+            h4 = u64.wrapping_add(h4, 32)
+        }
+        let x1 = tab[size((a1 >> (u64.wrapping_sub(h1, mb) & 63)) & mask)]
+        h1 = u64.wrapping_sub(h1, u64(x1 & 0xFF))
+        let x2 = tab[size((a2 >> (u64.wrapping_sub(h2, mb) & 63)) & mask)]
+        h2 = u64.wrapping_sub(h2, u64(x2 & 0xFF))
+        let x3 = tab[size((a3 >> (u64.wrapping_sub(h3, mb) & 63)) & mask)]
+        h3 = u64.wrapping_sub(h3, u64(x3 & 0xFF))
+        let x4 = tab[size((a4 >> (u64.wrapping_sub(h4, mb) & 63)) & mask)]
+        h4 = u64.wrapping_sub(h4, u64(x4 & 0xFF))
+        let y1 = tab[size((a1 >> (u64.wrapping_sub(h1, mb) & 63)) & mask)]
+        h1 = u64.wrapping_sub(h1, u64(y1 & 0xFF))
+        let y2 = tab[size((a2 >> (u64.wrapping_sub(h2, mb) & 63)) & mask)]
+        h2 = u64.wrapping_sub(h2, u64(y2 & 0xFF))
+        let y3 = tab[size((a3 >> (u64.wrapping_sub(h3, mb) & 63)) & mask)]
+        h3 = u64.wrapping_sub(h3, u64(y3 & 0xFF))
+        let y4 = tab[size((a4 >> (u64.wrapping_sub(h4, mb) & 63)) & mask)]
+        h4 = u64.wrapping_sub(h4, u64(y4 & 0xFF))
+        c1[k & 255] = u8.truncate(x1 >> 8)
+        c1[(k + 1) & 255] = u8.truncate(y1 >> 8)
+        c2[k & 255] = u8.truncate(x2 >> 8)
+        c2[(k + 1) & 255] = u8.truncate(y2 >> 8)
+        c3[k & 255] = u8.truncate(x3 >> 8)
+        c3[(k + 1) & 255] = u8.truncate(y3 >> 8)
+        c4[k & 255] = u8.truncate(x4 >> 8)
+        c4[(k + 1) & 255] = u8.truncate(y4 >> 8)
+        k = size.wrapping_add(k, 2)
+        left = size.wrapping_sub(left, 2)
+        left4 = size.wrapping_sub(left4, 2)
+        if k == 256 {
+            out.push_bytes(c1)
+            o2.push_bytes(c2)
+            o3.push_bytes(c3)
+            o4.push_bytes(c4)
+            k = 0
+        }
+    }
+    out.push_bytes(c1[0..k])
+    o2.push_bytes(c2[0..k])
+    o3.push_bytes(c3[0..k])
+    o4.push_bytes(c4[0..k])
+    if !huf_rest(&out, tab, mb, s, b0, p1, a1, h1, left) { return false }
+    if !huf_rest(&o2, tab, mb, s, b1, p2, a2, h2, left) { return false }
+    if !huf_rest(&o3, tab, mb, s, b2, p3, a3, h3, left) { return false }
+    if !huf_rest(&o4, tab, mb, s, b3, p4, a4, h4, left4) { return false }
+    out.push_bytes(o2.as_bytes())
+    out.push_bytes(o3.as_bytes())
+    out.push_bytes(o4.as_bytes())
+    return true
 }
 
 // literals decodes the literals section at the start of blk[..end]
@@ -531,11 +645,10 @@ fn literals(t: inout Tables, blk: string, end: size, at: size) -> Result[(string
     if n1 + n2 + n3 >= stop - from { return corrupt(at, "Huffman streams run past the literals") }
     let each = (regen + 3) / 4
     if 3 * each > regen { return corrupt(at, "too few literals for four streams") }
-    let ok = huf_stream(&out, t.huf, t.huf_bits, blk, from, from + n1, each) &&
-        huf_stream(&out, t.huf, t.huf_bits, blk, from + n1, from + n1 + n2, each) &&
-        huf_stream(&out, t.huf, t.huf_bits, blk, from + n1 + n2, from + n1 + n2 + n3, each) &&
-        huf_stream(&out, t.huf, t.huf_bits, blk, from + n1 + n2 + n3, stop, regen - 3 * each)
-    if !ok { return corrupt(at, "a bad Huffman stream") }
+    out.reserve(regen)
+    if !huf4(&out, t.huf, t.huf_bits, blk, from, from + n1, from + n1 + n2, from + n1 + n2 + n3, stop, each, regen - 3 * each) {
+        return corrupt(at, "a bad Huffman stream")
+    }
     return Ok((out.into_string(), stop))
 }
 

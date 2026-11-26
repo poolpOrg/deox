@@ -13,6 +13,36 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-27, zstd decodes the four Huffman streams together
+
+A literals section of four streams was decoded one stream after the
+other, each a chain of a table load, a shift and the next load that
+waits on it. The four are now decoded together, two symbols of each
+in turn while all have the bytes for it, so that the four chains
+overlap; streams two to four are gathered beside the output and
+appended, and each stream's end goes through the one-stream code as
+before. 64 MiB, compressed by `zstd` 1.5.7 with `--check`, decoded in
+memory, the checksum verified; MB/s, best of 5, on the 32-core x86-64
+Linux machine of the entries above, against `zstd -b` there:
+
+| | C backend before | after | LLVM backend before | after | `zstd -b` |
+|---|---:|---:|---:|---:|---:|
+| Go's source, level 1 | 900 | 1012 | 679 | 759 | |
+| Go's source, level 3 | 994 | 1036 | 731 | 760 | 2533 |
+| `/usr/bin`'s executables, level 1 | 514 | 663 | 430 | 564 | |
+| `/usr/bin`'s executables, level 3 | 552 | 650 | 449 | 532 | 1606 |
+
+On executables the Huffman decoder went from 37% of the time to 27%.
+What is left is the sequence decoder, `run`: 55% on executables and
+75% on text, of which the largest single part is the 16-byte copy of
+a match, reading back what was written, and the rest the loop's own
+state, more than the registers hold. Decoding the sequences of a
+block ahead of executing them, as the reference's long-offset decoder
+does, would let the copies' loads be issued early; that is a larger
+change than this one. `List.filled` in place of the pushes that build
+an FSE table was tried and is slower, 628 MB/s on executables against
+653.
+
 ## 2026-11-27, the regex machine skips to where a match can start
 
 The Pike VM began a thread at every position of the text, matches or
