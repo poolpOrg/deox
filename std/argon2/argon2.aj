@@ -146,19 +146,19 @@ pub fn params(kind: Kind, time: size, memory_kib: size, parallelism: size) -> Pa
 /// `memory_kib` KiB in `parallelism` lanes: `argon2.id(password, salt,
 /// 3, 65536, 4, 32)`. A parameter out of range is an error.
 pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> Result[string, Error] {
-    return derive(params(Kind.Id, time, memory_kib, parallelism), password, salt, n)
+    return derive(params(Id, time, memory_kib, parallelism), password, salt, n)
 }
 
 /// n bytes of Argon2i, whose memory accesses never depend on the
 /// password. Use `id` unless something names this one.
 pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> Result[string, Error] {
-    return derive(params(Kind.I, time, memory_kib, parallelism), password, salt, n)
+    return derive(params(I, time, memory_kib, parallelism), password, salt, n)
 }
 
 /// n bytes of Argon2d, whose memory accesses depend on the password
 /// throughout. Use `id` unless something names this one.
 pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> Result[string, Error] {
-    return derive(params(Kind.D, time, memory_kib, parallelism), password, salt, n)
+    return derive(params(D, time, memory_kib, parallelism), password, salt, n)
 }
 
 // The largest value of the 32-bit fields of the RFC.
@@ -167,14 +167,14 @@ let max32: size = 0xFFFF_FFFF
 /// Whether p and a tag of n bytes are within the ranges of the RFC,
 /// without computing anything: what `derive` checks first.
 pub fn check(p: Params, n: size) -> Result[(), Error] {
-    if p.time < 1 || p.time > max32 { return Err(Error.Time(got: p.time)) }
-    if p.parallelism < 1 || p.parallelism > 0xFF_FFFF { return Err(Error.Parallelism(got: p.parallelism)) }
+    if p.time < 1 || p.time > max32 { return Err(Time(got: p.time)) }
+    if p.parallelism < 1 || p.parallelism > 0xFF_FFFF { return Err(Parallelism(got: p.parallelism)) }
     if p.memory_kib < 8 * p.parallelism || p.memory_kib > max32 {
-        return Err(Error.Memory(got: p.memory_kib, lanes: p.parallelism))
+        return Err(Memory(got: p.memory_kib, lanes: p.parallelism))
     }
-    if n < 4 || n > max32 { return Err(Error.TagLength(got: n)) }
-    if p.secret.len() > max32 { return Err(Error.InputTooLong(what: "secret", got: p.secret.len())) }
-    if p.data.len() > max32 { return Err(Error.InputTooLong(what: "associated data", got: p.data.len())) }
+    if n < 4 || n > max32 { return Err(TagLength(got: n)) }
+    if p.secret.len() > max32 { return Err(InputTooLong(what: "secret", got: p.secret.len())) }
+    if p.data.len() > max32 { return Err(InputTooLong(what: "associated data", got: p.data.len())) }
     return Ok(())
 }
 
@@ -2338,8 +2338,8 @@ fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
 /// KiB of memory and wipes it before it returns.
 pub fn derive(p: Params, password: string, salt: string, n: size) -> Result[string, Error] {
     check(p, n)?
-    if password.len() > max32 { return Err(Error.InputTooLong(what: "password", got: password.len())) }
-    if salt.len() > max32 { return Err(Error.InputTooLong(what: "salt", got: salt.len())) }
+    if password.len() > max32 { return Err(InputTooLong(what: "password", got: password.len())) }
+    if salt.len() > max32 { return Err(InputTooLong(what: "salt", got: salt.len())) }
     let lanes = p.parallelism
     let seg = p.memory_kib / (4 * lanes)
     let s = Shape{ kind: size(p.kind), passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }

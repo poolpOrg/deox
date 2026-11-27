@@ -59,8 +59,8 @@ import "os"
     assert(os.stat(base + "/jail/d")?.mode & 0o777 == 0o700, "the directory's mode came last")
     // Devices and pipes are reported, not made.
     same(attempt(base, [
-        (Kind.Char, "null", ""),
-        (Kind.Fifo, "pipe", ""),
+        (Char, "null", ""),
+        (Fifo, "pipe", ""),
         (D, "./", ""),
         (L, "empty", ""),
     ])?, "1 written; null: a device is not created\npipe: a named pipe is not created\nempty: a symbolic link to nothing\nbeside: beside jail")

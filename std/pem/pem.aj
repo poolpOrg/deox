@@ -100,7 +100,7 @@ fn valid_label(label: string) -> bool {
 /// The PEM text of data under a label: the two boundary lines around
 /// base64 in lines of 64 characters, every line ended by a line feed.
 pub fn encode(label: string, data: string) -> Result[string, Error] {
-    if !valid_label(label) { return Err(Error.Label(label: label.copy())) }
+    if !valid_label(label) { return Err(Label(label: label.copy())) }
     let b64 = base64.encode(data)
     var sb = strbuf()
     sb.push(f"-----BEGIN {label}-----\n")
@@ -147,7 +147,7 @@ pub fn decode_all(text: string) -> Result[List[Block], Error] {
         i += 1
         if !strings.starts_with(first, "-----BEGIN ") { continue }
         let begin = i
-        let label = boundary(first, "-----BEGIN ") or return Err(Error.Boundary(line: begin))
+        let label = boundary(first, "-----BEGIN ") or return Err(Boundary(line: begin))
         var body = strbuf()
         var short = false
         var closed = false
@@ -155,27 +155,27 @@ pub fn decode_all(text: string) -> Result[List[Block], Error] {
             let line = strings.trim_suffix(lines[i], "\r")
             i += 1
             if strings.starts_with(line, "-----END ") {
-                let end = boundary(line, "-----END ") or return Err(Error.Boundary(line: i))
-                if end != label { return Err(Error.Mismatch(line: i, label: label)) }
+                let end = boundary(line, "-----END ") or return Err(Boundary(line: i))
+                if end != label { return Err(Mismatch(line: i, label: label)) }
                 closed = true
                 break
             }
             // What follows the last line feed of the text is not a line.
             if line.len() == 0 && i == lines.len() { break }
-            if strings.contains(line, ":") && body.len() == 0 { return Err(Error.LegacyEncryption(line: begin)) }
-            if line.len() == 0 || line.len() > 64 || short || !is_base64(line) { return Err(Error.Line(line: i)) }
+            if strings.contains(line, ":") && body.len() == 0 { return Err(LegacyEncryption(line: begin)) }
+            if line.len() == 0 || line.len() > 64 || short || !is_base64(line) { return Err(Line(line: i)) }
             short = line.len() < 64
             body.push(line)
         }
-        if !closed { return Err(Error.Unterminated(line: begin)) }
+        if !closed { return Err(Unterminated(line: begin)) }
         let b64 = body.into_string()
-        let data = base64.decode(b64) or return Err(Error.Base64(line: i - 1))
+        let data = base64.decode(b64) or return Err(Base64(line: i - 1))
         // One text per block: stray bits under the padding would give
         // two texts the same bytes.
-        if base64.encode(data) != b64 { return Err(Error.Base64(line: i - 1)) }
+        if base64.encode(data) != b64 { return Err(Base64(line: i - 1)) }
         out.push(Block{ label: label, data: data })
     }
-    if out.len() == 0 { return Err(Error.NoBlock) }
+    if out.len() == 0 { return Err(NoBlock) }
     return Ok(out)
 }
 

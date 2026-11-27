@@ -35,7 +35,7 @@ fn (s: own FakeStmt) drop() {
 }
 
 fn (c: inout FakeConn) prepare(query: string) -> Result[DriverStmt, Error] {
-    if strings.starts_with(query, "syntax") { return Err(Error{ kind: Kind.Database, code: 1, state: "42601", text: "syntax error" }) }
+    if strings.starts_with(query, "syntax") { return Err(Error{ kind: Database, code: 1, state: "42601", text: "syntax error" }) }
     c.log.prepared += 1
     var names = List[string]()
     var i: size = 0
@@ -53,7 +53,7 @@ fn (c: inout FakeConn) prepare(query: string) -> Result[DriverStmt, Error] {
     if strings.starts_with(query, "echo") { total = 1 }
     if strings.starts_with(query, "count ") { total = strings.parse_int(query[6..]) or 0 }
     var bound = List[Value]()
-    for _ in 0..names.len() { bound.push(Value.Null) }
+    for _ in 0..names.len() { bound.push(Null) }
     return Ok(FakeStmt{ log: c.log.copy(), query: query.copy(), names: names, bound: bound, at: 0, total: total, started: false })
 }
 
@@ -86,7 +86,7 @@ fn shown(v: Value) -> string {
 
 fn (s: inout FakeStmt) step(ctx: Option[context.Context]) -> Result[bool, Error] {
     if let Some(c) = ctx {
-        if c.is_done() { return Err(error(Kind.Cancelled, "cancelled")) }
+        if c.is_done() { return Err(error(Cancelled, "cancelled")) }
     }
     if !s.started {
         s.started = true
@@ -94,7 +94,7 @@ fn (s: inout FakeStmt) step(ctx: Option[context.Context]) -> Result[bool, Error]
         line.push(s.query)
         for i in 0..s.bound.len() { line.push(f" {shown(s.bound[i])}") }
         s.log.lines.push(line.into_string())
-        if strings.starts_with(s.query, "fail") { return Err(Error{ kind: Kind.Constraint, code: 19, state: "23505", text: "duplicate key" }) }
+        if strings.starts_with(s.query, "fail") { return Err(Error{ kind: Constraint, code: 19, state: "23505", text: "duplicate key" }) }
     }
     if s.at < s.total {
         s.at += 1
@@ -116,13 +116,13 @@ fn (s: FakeStmt) column_name(i: size) -> string {
 
 fn (s: FakeStmt) column(i: size) -> Value {
     if strings.starts_with(s.query, "echo") { return s.bound[i].copy() }
-    return Value.Int(i64(s.at))
+    return Int(i64(s.at))
 }
 
 fn (s: inout FakeStmt) reset() {
     s.at = 0
     s.started = false
-    for i in 0..s.bound.len() { s.bound[i] = Value.Null }
+    for i in 0..s.bound.len() { s.bound[i] = Null }
 }
 
 fn (s: FakeStmt) result() -> ExecResult {

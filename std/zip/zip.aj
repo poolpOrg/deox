@@ -147,7 +147,7 @@ pub struct Archive {
 }
 
 fn bad[T](at: size, why: string) -> Result[T, Error] {
-    return Err(Error.Format(at: at, why: why.copy()))
+    return Err(Format(at: at, why: why.copy()))
 }
 
 // dos_to_unix reads a DOS date and time as UTC. Fields out of range
@@ -247,7 +247,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
         cd_off = size(binary.u64_le(big, 48))
         end = r
     }
-    if disks { return Err(Error.Unsupported(name: "", why: "an archive split over several disks")) }
+    if disks { return Err(Unsupported(name: "", why: "an archive split over several disks")) }
     if cd_size > end || cd_off > end - cd_size { return bad(eocd, "the central directory lies outside the file") }
     // Data in front of the archive moves every offset by the same
     // amount, unless a directory really is where the record says.
@@ -412,30 +412,30 @@ pub fn (a: Archive) read_entry(i: size) -> Result[string, Error] {
 /// announces more, and a member that inflates past what its entry
 /// announces is Corrupt.
 pub fn (a: Archive) read_entry_max(i: size, max: size) -> Result[string, Error] {
-    if i >= a.entries.len() { return Err(Error.Entry(why: f"no member at index {i}")) }
+    if i >= a.entries.len() { return Err(Entry(why: f"no member at index {i}")) }
     let e = a.entries[i]
-    if e.encrypted { return Err(Error.Unsupported(name: e.name.copy(), why: "the member is encrypted")) }
-    if e.size > max { return Err(Error.Limit(why: f"{e.name} is {e.size} bytes, over the limit of {max}")) }
+    if e.encrypted { return Err(Unsupported(name: e.name.copy(), why: "the member is encrypted")) }
+    if e.size > max { return Err(Limit(why: f"{e.name} is {e.size} bytes, over the limit of {max}")) }
     let raw = a.src.read_at(e.compressed_size, u64(e.data_at))?
-    if raw.len() != e.compressed_size { return Err(Error.Corrupt(name: e.name.copy(), why: "the file ends inside the member")) }
+    if raw.len() != e.compressed_size { return Err(Corrupt(name: e.name.copy(), why: "the file ends inside the member")) }
     var content = ""
     if e.method == stored {
-        if e.compressed_size != e.size { return Err(Error.Corrupt(name: e.name.copy(), why: "a stored member whose two sizes differ")) }
+        if e.compressed_size != e.size { return Err(Corrupt(name: e.name.copy(), why: "a stored member whose two sizes differ")) }
         content = raw
     } else if e.method == deflated {
         var out = strbuf()
         match flate.inflate_into(&out, raw, e.size) {
             Ok(_)             => { }
-            Err(TooLarge(_))  => return Err(Error.Corrupt(name: e.name.copy(), why: f"more data than the {e.size} bytes the directory announces"))
-            Err(Truncated(_)) => return Err(Error.Corrupt(name: e.name.copy(), why: "the compressed data ends early"))
-            Err(Corrupt(why)) => return Err(Error.Corrupt(name: e.name.copy(), why: why.copy()))
+            Err(TooLarge(_))  => return Err(Corrupt(name: e.name.copy(), why: f"more data than the {e.size} bytes the directory announces"))
+            Err(Truncated(_)) => return Err(Corrupt(name: e.name.copy(), why: "the compressed data ends early"))
+            Err(Corrupt(why)) => return Err(Corrupt(name: e.name.copy(), why: why.copy()))
         }
         content = out.into_string()
     } else {
-        return Err(Error.Unsupported(name: e.name.copy(), why: f"compression method {e.method}"))
+        return Err(Unsupported(name: e.name.copy(), why: f"compression method {e.method}"))
     }
-    if content.len() != e.size { return Err(Error.Corrupt(name: e.name.copy(), why: f"{content.len()} bytes where the directory announces {e.size}")) }
-    if hash.crc32(content) != e.crc32 { return Err(Error.Checksum(name: e.name.copy())) }
+    if content.len() != e.size { return Err(Corrupt(name: e.name.copy(), why: f"{content.len()} bytes where the directory announces {e.size}")) }
+    if hash.crc32(content) != e.crc32 { return Err(Checksum(name: e.name.copy())) }
     return Ok(content)
 }
 
@@ -515,10 +515,10 @@ pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
 }
 
 fn check(m: Member) -> Result[(), Error] {
-    if m.name.len() == 0 { return Err(Error.Entry(why: "a member without a name")) }
-    if m.name.len() > 65535 || m.comment.len() > 65535 { return Err(Error.Entry(why: f"a name or comment over 65535 bytes")) }
-    if m.method != stored && m.method != deflated { return Err(Error.Entry(why: f"{m.name}: compression method {m.method} is not written")) }
-    if m.mode < 0 { return Err(Error.Entry(why: f"{m.name}: a negative mode")) }
+    if m.name.len() == 0 { return Err(Entry(why: "a member without a name")) }
+    if m.name.len() > 65535 || m.comment.len() > 65535 { return Err(Entry(why: f"a name or comment over 65535 bytes")) }
+    if m.method != stored && m.method != deflated { return Err(Entry(why: f"{m.name}: compression method {m.method} is not written")) }
+    if m.mode < 0 { return Err(Entry(why: f"{m.name}: a negative mode")) }
     return Ok(())
 }
 
@@ -569,8 +569,8 @@ fn (w: inout Writer[W]) put(data: string) -> Result[(), Error] {
 }
 
 fn (w: inout Writer[W]) ready() -> Result[(), Error] {
-    if w.closed { return Err(Error.Entry(why: "the archive is closed")) }
-    if w.open { return Err(Error.Entry(why: f"the member {w.cur.name} has not been ended")) }
+    if w.closed { return Err(Entry(why: "the archive is closed")) }
+    if w.open { return Err(Entry(why: f"the member {w.cur.name} has not been ended")) }
     return Ok(())
 }
 
@@ -683,7 +683,7 @@ fn (w: inout Writer[W]) emit(last: bool) -> Result[(), Error] {
 
 /// Adds data to the member begin started.
 pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
-    if !w.open { return Err(Error.Entry(why: "no member has been begun")) }
+    if !w.open { return Err(Entry(why: "no member has been begun")) }
     if data.len() == 0 { return Ok(()) }
     w.cur.crc = hash.crc32_update(w.cur.crc, data)
     w.cur.usize += data.len()
@@ -716,7 +716,7 @@ pub fn (w: Writer[W]) failure() -> string {
 /// Ends the member begin started: the rest of its data, then the data
 /// descriptor.
 pub fn (w: inout Writer[W]) end() -> Result[(), Error] {
-    if !w.open { return Err(Error.Entry(why: "no member has been begun")) }
+    if !w.open { return Err(Entry(why: "no member has been begun")) }
     w.emit(true)?
     var sb = strbuf()
     binary.push_u32_le(&sb, sig_descriptor)
@@ -742,7 +742,7 @@ pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
     if w.closed { return Ok(()) }
     if w.open { w.end()? }
     w.closed = true
-    if w.comment.len() > 65535 { return Err(Error.Entry(why: "an archive comment over 65535 bytes")) }
+    if w.comment.len() > 65535 { return Err(Entry(why: "an archive comment over 65535 bytes")) }
     let start = w.at
     var sb = strbuf()
     for c in w.done {
@@ -981,11 +981,11 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs:
 /// checksum, is encrypted, or fails in the file system is listed in
 /// the Report with the reason, and the extraction goes on.
 pub fn extract(a: Archive, dest: string, o: Options) -> Result[Report, Error] {
-    if a.entries.len() > o.max_entries { return Err(Error.Limit(why: f"the archive has {a.entries.len()} members, over the limit of {o.max_entries}")) }
+    if a.entries.len() > o.max_entries { return Err(Limit(why: f"the archive has {a.entries.len()} members, over the limit of {o.max_entries}")) }
     var total: size = 0
     for e in a.entries {
-        total = size.checked_add(total, e.size) or return Err(Error.Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
-        if total > o.max_bytes { return Err(Error.Limit(why: f"the archive announces more than {o.max_bytes} bytes")) }
+        total = size.checked_add(total, e.size) or return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
+        if total > o.max_bytes { return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes")) }
     }
     os.mkdir_all(dest)?
     var rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }

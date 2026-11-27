@@ -466,8 +466,8 @@ fn system_zone(name: string) -> Option[Zone] {
     }
     let wall = datetime(2026, 3, 29, 2, 30, 0)
     assert(zoned(wall, paris).format_zone(paris) == "2026-03-29T03:30:00+02:00 CEST", "moved forward by the hour that is missing")
-    assert(zoned_pick(wall, paris, Pick.Later).format() == "2026-03-29T03:30:00+02:00", "later")
-    assert(zoned_pick(wall, paris, Pick.Earlier).format() == "2026-03-29T01:30:00+01:00", "earlier")
+    assert(zoned_pick(wall, paris, Later).format() == "2026-03-29T03:30:00+02:00", "later")
+    assert(zoned_pick(wall, paris, Earlier).format() == "2026-03-29T01:30:00+01:00", "earlier")
     // The edges: 01:59:59 and 03:00:00 exist, 02:00:00 and 02:59:59
     // do not.
     match paris.resolve(datetime(2026, 3, 29, 1, 59, 59)) {
@@ -513,8 +513,8 @@ fn system_zone(name: string) -> Option[Zone] {
         _                       => panic("02:30 did not happen twice")
     }
     assert(zoned(wall, paris).format_zone(paris) == "2026-10-25T02:30:00+02:00 CEST", "the first time")
-    assert(zoned_pick(wall, paris, Pick.Earlier).format_zone(paris) == "2026-10-25T02:30:00+02:00 CEST", "earlier")
-    assert(zoned_pick(wall, paris, Pick.Later).format_zone(paris) == "2026-10-25T02:30:00+01:00 CET", "later")
+    assert(zoned_pick(wall, paris, Earlier).format_zone(paris) == "2026-10-25T02:30:00+02:00 CEST", "earlier")
+    assert(zoned_pick(wall, paris, Later).format_zone(paris) == "2026-10-25T02:30:00+01:00 CET", "later")
     match paris.resolve(datetime(2026, 10, 25, 1, 59, 59)) {
         One(t) => assert(t == 1792886399, f"{t}")
         _      => panic("01:59:59 happens once")
@@ -534,10 +534,10 @@ fn system_zone(name: string) -> Option[Zone] {
     // In the south, and west of UTC: New York, 1 November 2026.
     let new_york = posix("EST5EDT,M3.2.0,M11.1.0")
     assert(zoned(datetime(2026, 11, 1, 1, 30, 0), new_york).format_zone(new_york) == "2026-11-01T01:30:00-04:00 EDT", "first")
-    assert(zoned_pick(datetime(2026, 11, 1, 1, 30, 0), new_york, Pick.Later).format_zone(new_york) == "2026-11-01T01:30:00-05:00 EST", "second")
+    assert(zoned_pick(datetime(2026, 11, 1, 1, 30, 0), new_york, Later).format_zone(new_york) == "2026-11-01T01:30:00-05:00 EST", "second")
     let sydney = posix("AEST-10AEDT,M10.1.0,M4.1.0/3")
     assert(zoned(datetime(2026, 4, 5, 2, 30, 0), sydney).unix() == 1775316600, "Sydney, first")
-    assert(zoned_pick(datetime(2026, 4, 5, 2, 30, 0), sydney, Pick.Later).unix() == 1775320200, "Sydney, second")
+    assert(zoned_pick(datetime(2026, 4, 5, 2, 30, 0), sydney, Later).unix() == 1775320200, "Sydney, second")
 }
 
 @test fn every_hour_comes_back() {
@@ -649,7 +649,7 @@ fn system_zone(name: string) -> Option[Zone] {
     // The gap and the overlap, from the file's own table.
     assert(zoned(datetime(2026, 3, 29, 2, 30, 0), paris).format_zone(paris) == "2026-03-29T03:30:00+02:00 CEST", "gap")
     assert(zoned(datetime(2026, 10, 25, 2, 30, 0), paris).format_zone(paris) == "2026-10-25T02:30:00+02:00 CEST", "overlap, first")
-    assert(zoned_pick(datetime(2026, 10, 25, 2, 30, 0), paris, Pick.Later).format_zone(paris) == "2026-10-25T02:30:00+01:00 CET", "overlap, second")
+    assert(zoned_pick(datetime(2026, 10, 25, 2, 30, 0), paris, Later).format_zone(paris) == "2026-10-25T02:30:00+01:00 CET", "overlap, second")
     assert(zoned(datetime(2026, 11, 1, 1, 30, 0), st_johns).format() == "2026-11-01T01:30:00-02:30", "St John's, first")
     // A directory of the database is not a zone.
     match load_zone("Europe") {

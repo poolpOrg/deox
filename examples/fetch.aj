@@ -90,10 +90,10 @@ fn attempt(url: string, timeout: time.Duration) -> Verdict {
     let ctx = context.with_timeout(context.background(), timeout)
     defer ctx.cancel()
     return match http.get_ctx(ctx, url) {
-        Ok(resp) => Verdict.Status(code: resp.status)
+        Ok(resp) => Status(code: resp.status)
         Err(e)   => match e {
-            Io(err) => if http.is_cancelled(e) { Verdict.TimedOut } else { Verdict.Failed(why: err.message()) }
-            _       => Verdict.Invalid(why: e.message())
+            Io(err) => if http.is_cancelled(e) { TimedOut } else { Failed(why: err.message()) }
+            _       => Invalid(why: e.message())
         }
     }
 }

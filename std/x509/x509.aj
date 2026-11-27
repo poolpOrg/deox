@@ -299,7 +299,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn library(what: string) -> Error {
-    return Error.Library(what: what.copy(), detail: pkey.drain_errors())
+    return Library(what: what.copy(), detail: pkey.drain_errors())
 }
 
 // ---------------------------------------------------------------------------
@@ -462,11 +462,11 @@ fn one_sequence(der: string) -> bool {
 }
 
 fn load(der: string) -> Result[Cert, Error] {
-    if !one_sequence(der) { return Err(Error.Encoding(what: "a certificate", detail: "")) }
+    if !one_sequence(der) { return Err(Encoding(what: "a certificate", detail: "")) }
     unsafe {
         var p = ffi.string_data(der)
         let raw = d2i_X509(nil, &p, ffi.c_long(der.len()))
-        if raw == nil { return Err(Error.Encoding(what: "a certificate", detail: pkey.drain_errors())) }
+        if raw == nil { return Err(Encoding(what: "a certificate", detail: pkey.drain_errors())) }
         ERR_clear_error()
         return Ok(Cert{ raw: raw })
     }
@@ -555,11 +555,11 @@ fn build_name(attributes: List[Attribute]) -> Result[NameHandle, Error] {
         if name.raw == nil { return Err(library("out of memory")) }
         for a in attributes {
             if a.kind.len() == 0 || has_zero(a.kind) || a.value.len() == 0 || a.value.len() > 0x7FFF {
-                return Err(Error.Input(what: f"the attribute {a.kind} of a name is empty or too long"))
+                return Err(Input(what: f"the attribute {a.kind} of a name is empty or too long"))
             }
             let field = ffi.to_cstring(a.kind)
             if X509_NAME_add_entry_by_txt(name.raw, field.ptr(), ffi.c_int(mbstring_utf8), ffi.string_data(a.value), ffi.c_int(a.value.len()), ffi.c_int(-1), ffi.c_int(0)) != ffi.c_int(1) {
-                return Err(Error.Input(what: f"the attribute {a.kind} cannot go into a name: {pkey.drain_errors()}"))
+                return Err(Input(what: f"the attribute {a.kind} cannot go into a name: {pkey.drain_errors()}"))
             }
         }
         return Ok(name)
@@ -854,13 +854,13 @@ pub fn parse_pem_all(text: string) -> Result[List[Certificate], Error] {
     for b in pem.decode_all(text)? {
         if b.label == "CERTIFICATE" { out.push(parse(b.data)?) }
     }
-    if out.len() == 0 { return Err(Error.Encoding(what: "a PEM certificate", detail: "no CERTIFICATE block")) }
+    if out.len() == 0 { return Err(Encoding(what: "a PEM certificate", detail: "no CERTIFICATE block")) }
     return Ok(out)
 }
 
 /// The first certificate of a PEM text.
 pub fn parse_pem(text: string) -> Result[Certificate, Error] {
-    let der = pem.find(text, "CERTIFICATE")? or return Err(Error.Encoding(what: "a PEM certificate", detail: "no CERTIFICATE block"))
+    let der = pem.find(text, "CERTIFICATE")? or return Err(Encoding(what: "a PEM certificate", detail: "no CERTIFICATE block"))
     return parse(der)
 }
 
@@ -891,15 +891,15 @@ pub fn (c: Certificate) public_key_der() -> string {
 }
 
 fn typed_key(spki: string) -> Result[PublicKey, Error] {
-    let parts = pkey.spki(spki) or return Err(Error.Encoding(what: "a SubjectPublicKeyInfo", detail: ""))
+    let parts = pkey.spki(spki) or return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: ""))
     match parts.kind() {
         Ed25519      => {
-            if parts.key.len() != 32 { return Err(Error.Encoding(what: "an Ed25519 key", detail: "")) }
-            return Ok(PublicKey.Ed25519(key: parts.key.copy()))
+            if parts.key.len() != 32 { return Err(Encoding(what: "an Ed25519 key", detail: "")) }
+            return Ok(Ed25519(key: parts.key.copy()))
         }
-        Rsa | RsaPss => return Ok(PublicKey.Rsa(key: rsa.public_from_der(spki)?))
-        Ec           => return Ok(PublicKey.Ecdsa(key: ecdsa.public_from_der(spki)?))
-        other        => return Err(Error.Key(err: pkey.Error.WrongKey(want: "an RSA, EC or Ed25519 key", got: other.name())))
+        Rsa | RsaPss => return Ok(Rsa(key: rsa.public_from_der(spki)?))
+        Ec           => return Ok(Ecdsa(key: ecdsa.public_from_der(spki)?))
+        other        => return Err(Key(err: pkey.Error.WrongKey(want: "an RSA, EC or Ed25519 key", got: other.name())))
     }
 }
 
@@ -994,7 +994,7 @@ pub struct VerifyOptions {
 /// Options that verify a server's certificate for a name, now, against
 /// the roots. The fields may be changed afterwards.
 pub fn verify_options(roots: own Pool, name: string) -> VerifyOptions {
-    return VerifyOptions{ roots: roots, intermediates: List[Certificate](), name: name.copy(), at: 0, usage: Usage.ServerAuth }
+    return VerifyOptions{ roots: roots, intermediates: List[Certificate](), name: name.copy(), at: 0, usage: ServerAuth }
 }
 
 fn verdict(code: int) -> Error {
@@ -1004,13 +1004,13 @@ fn verdict(code: int) -> Error {
         if text != nil { reason = ffi.from_cstring(text) }
     }
     return match code {
-        10                     => Error.Expired(reason: reason)
-        9                      => Error.NotYetValid(reason: reason)
-        2 | 18 | 19 | 20 | 21  => Error.UnknownIssuer(reason: reason)
-        62 | 63 | 64           => Error.NameMismatch(reason: reason)
-        7                      => Error.BadSignature(reason: reason)
-        24 | 25 | 26 | 32 | 79 => Error.WrongUsage(reason: reason)
-        _                      => Error.Verification(code: code, reason: reason)
+        10                     => Expired(reason: reason)
+        9                      => NotYetValid(reason: reason)
+        2 | 18 | 19 | 20 | 21  => UnknownIssuer(reason: reason)
+        62 | 63 | 64           => NameMismatch(reason: reason)
+        7                      => BadSignature(reason: reason)
+        24 | 25 | 26 | 32 | 79 => WrongUsage(reason: reason)
+        _                      => Verification(code: code, reason: reason)
     }
 }
 
@@ -1021,7 +1021,7 @@ fn verdict(code: int) -> Error {
 /// all of it holds; otherwise the error says which part did not.
 /// Revocation is not checked.
 pub fn (c: Certificate) verify(options: VerifyOptions) -> Result[(), Error] {
-    if has_zero(options.name) { return Err(Error.Input(what: "a name with a zero byte")) }
+    if has_zero(options.name) { return Err(Input(what: "a name with a zero byte")) }
     let leaf = load(c.raw)?
     unsafe {
         let store = Store{ raw: X509_STORE_new() }
@@ -1172,7 +1172,7 @@ pub fn ca_template(common_name: string, days: int) -> Template {
 pub fn ed25519_key(seed: string) -> Result[pkey.Key, Error] {
     let der = match ed25519.private_der(seed) {
         Ok(d)  => d
-        Err(e) => return Err(Error.Input(what: e.message()))
+        Err(e) => return Err(Input(what: e.message()))
     }
     return Ok(pkey.private_from_der(der)?)
 }
@@ -1197,19 +1197,19 @@ fn ia5(s: string) -> bool {
 fn alt_names_extension(t: Template) -> Result[Option[Extension], Error] {
     var body = strbuf()
     for e in t.email_addresses {
-        if !ia5(e) { return Err(Error.Input(what: f"{e} cannot be an e-mail address in a certificate")) }
+        if !ia5(e) { return Err(Input(what: f"{e} cannot be an e-mail address in a certificate")) }
         body.push(pkey.der(0x81, e))
     }
     for d in t.dns_names {
-        if !ia5(d) { return Err(Error.Input(what: f"{d} cannot be a DNS name in a certificate")) }
+        if !ia5(d) { return Err(Input(what: f"{d} cannot be a DNS name in a certificate")) }
         body.push(pkey.der(0x82, d))
     }
     for u in t.uris {
-        if !ia5(u) { return Err(Error.Input(what: f"{u} cannot be a URI in a certificate")) }
+        if !ia5(u) { return Err(Input(what: f"{u} cannot be a URI in a certificate")) }
         body.push(pkey.der(0x86, u))
     }
     for ip in t.ip_addresses {
-        let raw = ip_bytes(ip) or return Err(Error.Input(what: f"{ip} is not an IP address"))
+        let raw = ip_bytes(ip) or return Err(Input(what: f"{ip} is not an IP address"))
         body.push(pkey.der(0x87, raw))
     }
     if body.len() == 0 { return Ok(None) }
@@ -1224,7 +1224,7 @@ fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
     if t.is_ca {
         constraints = "\x01\x01\xff"
         if t.path_length >= 0 {
-            if t.path_length > 127 { return Err(Error.Input(what: "a path length above 127")) }
+            if t.path_length > 127 { return Err(Input(what: "a path length above 127")) }
             var n = strbuf()
             n.push_byte(u8.truncate(t.path_length))
             constraints = constraints + pkey.der(0x02, n.into_string())
@@ -1241,7 +1241,7 @@ fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
                     known = true
                 }
             }
-            if !known { return Err(Error.Input(what: f"{name} is not a key usage")) }
+            if !known { return Err(Input(what: f"{name} is not a key usage")) }
         }
         let first = u8.truncate(bits)
         var value = strbuf()
@@ -1268,7 +1268,7 @@ fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
                 "emailProtection" => "\x04"
                 "timeStamping"    => "\x08"
                 "OCSPSigning"     => "\x09"
-                _                 => return Err(Error.Input(what: f"{name} is not an extended key usage"))
+                _                 => return Err(Input(what: f"{name} is not an extended key usage"))
             }
             body.push(pkey.der(0x06, "\x2b\x06\x01\x05\x05\x07\x03" + last))
         }
@@ -1293,7 +1293,7 @@ fn make_extension(e: Extension) -> Result[Ext, Error] {
 // The hash a key signs certificates with, or "" for a key that brings
 // its own.
 fn signing_hash(key: pkey.Key) -> Result[string, Error] {
-    if !key.is_private() { return Err(Error.Input(what: "signing takes a private key")) }
+    if !key.is_private() { return Err(Input(what: "signing takes a private key")) }
     match key.kind()? {
         Rsa     => return Ok("sha256")
         Ed25519 => return Ok("")
@@ -1304,7 +1304,7 @@ fn signing_hash(key: pkey.Key) -> Result[string, Error] {
                 P521 => "sha512"
             })
         }
-        other   => return Err(Error.Key(err: pkey.Error.WrongKey(want: "an RSA, EC or Ed25519 key", got: other.name())))
+        other   => return Err(Key(err: pkey.Error.WrongKey(want: "an RSA, EC or Ed25519 key", got: other.name())))
     }
 }
 
@@ -1320,7 +1320,7 @@ fn digest_of(name: string) -> Result[*EVP_MD, Error] {
 // The key identifier RFC 5280 §4.2.1.2 suggests: the SHA-1 of the
 // subjectPublicKey.
 fn key_id(spki: string) -> Result[string, Error] {
-    let parts = pkey.spki(spki) or return Err(Error.Encoding(what: "a SubjectPublicKeyInfo", detail: ""))
+    let parts = pkey.spki(spki) or return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: ""))
     return Ok(sha1.sum(parts.key))
 }
 
@@ -1343,7 +1343,7 @@ fn issue(t: Template, subject: List[Attribute], alt: Option[Extension], public: 
     let md = digest_of(hash)?
     let spki = public.public_der()?
     let name = build_name(subject)?
-    if t.serial.len() > 20 { return Err(Error.Input(what: "a serial number of more than 20 bytes")) }
+    if t.serial.len() > 20 { return Err(Input(what: "a serial number of more than 20 bytes")) }
     var serial = t.serial.copy()
     if serial.len() == 0 {
         // Positive and of full length: the top bit clear, the next set.
@@ -1356,15 +1356,15 @@ fn issue(t: Template, subject: List[Attribute], alt: Option[Extension], public: 
     var from: size = 0
     while from + 1 < serial.len() && serial[from] == 0 { from += 1 }
     serial = serial[from..].copy()
-    if t.not_after.unix() < t.not_before.unix() { return Err(Error.Input(what: "a validity that ends before it starts")) }
+    if t.not_after.unix() < t.not_before.unix() { return Err(Input(what: "a validity that ends before it starts")) }
     var extensions = usage_extensions(t)?
     if let Some(e) = alt { extensions.push(Extension{ nid: e.nid, critical: e.critical, value: e.value.copy() }) }
     let own_id = key_id(spki)?
     extensions.push(Extension{ nid: nid_subject_key_identifier, critical: false, value: pkey.der(0x04, own_id) })
     var authority_id = own_id.copy()
     if let Some(ca) = issuer {
-        if issuer_key.public_der()? != ca.spki { return Err(Error.Input(what: "the key is not the key of the issuer's certificate")) }
-        if !ca.is_ca { return Err(Error.Input(what: "the issuer's certificate is not a certificate authority")) }
+        if issuer_key.public_der()? != ca.spki { return Err(Input(what: "the key is not the key of the issuer's certificate")) }
+        if !ca.is_ca { return Err(Input(what: "the issuer's certificate is not a certificate authority")) }
         authority_id = if ca.subject_key_id.len() > 0 { hex.decode(ca.subject_key_id) or "" } else { key_id(ca.spki)? }
     }
     extensions.push(Extension{ nid: nid_authority_key_identifier, critical: false, value: pkey.der(0x30, pkey.der(0x80, authority_id)) })
@@ -1455,16 +1455,16 @@ fn request_der(req: *mut X509_REQ) -> Result[string, Error] {
 /// The request of DER. Its signature is checked against the key it
 /// carries; a request that fails is `BadSignature`.
 pub fn parse_request(der: string) -> Result[Request, Error] {
-    if !one_sequence(der) { return Err(Error.Encoding(what: "a certificate request", detail: "")) }
+    if !one_sequence(der) { return Err(Encoding(what: "a certificate request", detail: "")) }
     unsafe {
         var p = ffi.string_data(der)
         let req = Req{ raw: d2i_X509_REQ(nil, &p, ffi.c_long(der.len())) }
-        if req.raw == nil { return Err(Error.Encoding(what: "a certificate request", detail: pkey.drain_errors())) }
+        if req.raw == nil { return Err(Encoding(what: "a certificate request", detail: pkey.drain_errors())) }
         let handle = PublicHandle{ raw: X509_REQ_get_pubkey(req.raw) }
-        if handle.raw == nil { return Err(Error.Encoding(what: "a certificate request", detail: pkey.drain_errors())) }
+        if handle.raw == nil { return Err(Encoding(what: "a certificate request", detail: pkey.drain_errors())) }
         if X509_REQ_verify(req.raw, handle.raw) != ffi.c_int(1) {
             ERR_clear_error()
-            return Err(Error.BadSignature(reason: "the request is not signed by its own key"))
+            return Err(BadSignature(reason: "the request is not signed by its own key"))
         }
         // The Key takes the reference over.
         let raw_key = handle.raw
@@ -1497,7 +1497,7 @@ pub fn parse_request(der: string) -> Result[Request, Error] {
 
 /// The request of a PEM text: its first "CERTIFICATE REQUEST" block.
 pub fn parse_request_pem(text: string) -> Result[Request, Error] {
-    let der = pem.find(text, "CERTIFICATE REQUEST")? or return Err(Error.Encoding(what: "a PEM certificate request", detail: "no CERTIFICATE REQUEST block"))
+    let der = pem.find(text, "CERTIFICATE REQUEST")? or return Err(Encoding(what: "a PEM certificate request", detail: "no CERTIFICATE REQUEST block"))
     return parse_request(der)
 }
 

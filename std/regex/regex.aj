@@ -77,13 +77,13 @@ struct Parser {
 
 // One level deeper, for the group or the repeat at byte at.
 fn (p: inout Parser) enter(at: size) -> Result[(), Error] {
-    if p.depth >= max_nesting { return Err(Error.TooDeep(at: at, limit: max_nesting)) }
+    if p.depth >= max_nesting { return Err(TooDeep(at: at, limit: max_nesting)) }
     p.depth += 1
     return Ok(())
 }
 
 fn fail[T](at: size, msg: string) -> Result[T, Error] {
-    return Err(Error.Syntax(at: at, msg: msg.copy()))
+    return Err(Syntax(at: at, msg: msg.copy()))
 }
 
 fn (p: Parser) peek() -> Option[u8] {
@@ -96,7 +96,7 @@ fn class_escape(c: u8) -> Option[Node] {
     if c == 100 || c == 68 {
         // d D
         ranges.push((48, 57))
-        return Some(Node.Class(ranges: ranges, negate: c == 68))
+        return Some(Class(ranges: ranges, negate: c == 68))
     }
     if c == 119 || c == 87 {
         // w W
@@ -104,13 +104,13 @@ fn class_escape(c: u8) -> Option[Node] {
         ranges.push((65, 90))
         ranges.push((97, 122))
         ranges.push((95, 95))
-        return Some(Node.Class(ranges: ranges, negate: c == 87))
+        return Some(Class(ranges: ranges, negate: c == 87))
     }
     if c == 115 || c == 83 {
         // s S
         ranges.push((32, 32))
         ranges.push((9, 13))
-        return Some(Node.Class(ranges: ranges, negate: c == 83))
+        return Some(Class(ranges: ranges, negate: c == 83))
     }
     return None
 }
@@ -180,7 +180,7 @@ fn (p: inout Parser) parse_class() -> Result[Node, Error] {
         }
         ranges.push((lo, hi))
     }
-    return Ok(Node.Class(ranges: ranges, negate: negate))
+    return Ok(Class(ranges: ranges, negate: negate))
 }
 
 fn (p: inout Parser) parse_atom() -> Result[Node, Error] {
@@ -195,7 +195,7 @@ fn (p: inout Parser) parse_atom() -> Result[Node, Error] {
         if (p.peek() or 0) != 41 { return fail(p.pos, "expected )") }
         p.pos += 1
         p.depth -= 1
-        return Ok(Node.Group(inner: ref inner, index: index))
+        return Ok(Group(inner: ref inner, index: index))
     }
     return p.parse_leaf(c)
 }
@@ -205,19 +205,19 @@ fn (p: inout Parser) parse_atom() -> Result[Node, Error] {
 fn (p: inout Parser) parse_leaf(c: u8) -> Result[Node, Error] {
     if c == 91 { return p.parse_class() }
     p.pos += 1
-    if c == 46 { return Ok(Node.Any) }
-    if c == 94 { return Ok(Node.Start) }
-    if c == 36 { return Ok(Node.End) }
+    if c == 46 { return Ok(Any) }
+    if c == 94 { return Ok(Start) }
+    if c == 36 { return Ok(End) }
     if c == 92 {
         let e = p.peek() or return fail(p.pos, "dangling backslash")
         p.pos += 1
         if let Some(n) = class_escape(e) { return Ok(n) }
-        return Ok(Node.Lit(byte: e))
+        return Ok(Lit(byte: e))
     }
     if c == 41 || c == 124 || c == 42 || c == 43 || c == 63 {
         return fail(p.pos - 1, "unexpected operator")
     }
-    return Ok(Node.Lit(byte: c))
+    return Ok(Lit(byte: c))
 }
 
 fn (p: inout Parser) parse_repeat() -> Result[Node, Error] {
@@ -230,9 +230,9 @@ fn (p: inout Parser) parse_repeat() -> Result[Node, Error] {
         if c != 42 && c != 43 && c != 63 { break }
         if stacked > 0 { p.enter(p.pos)? }
         stacked += 1
-        if c == 42 { node = Node.Repeat(inner: ref node, min: 0, max: -1) }
-        else if c == 43 { node = Node.Repeat(inner: ref node, min: 1, max: -1) }
-        else { node = Node.Repeat(inner: ref node, min: 0, max: 1) }
+        if c == 42 { node = Repeat(inner: ref node, min: 0, max: -1) }
+        else if c == 43 { node = Repeat(inner: ref node, min: 1, max: -1) }
+        else { node = Repeat(inner: ref node, min: 0, max: 1) }
         p.pos += 1
     }
     if stacked > 1 { p.depth -= stacked - 1 }
@@ -246,8 +246,8 @@ fn (p: inout Parser) parse_concat() -> Result[Node, Error] {
         if c == 0 || c == 41 || c == 124 { break }
         parts.push(p.parse_repeat()?)
     }
-    if parts.len() == 1 { return Ok(parts.pop() or Node.Any) }
-    return Ok(Node.Concat(parts: parts))
+    if parts.len() == 1 { return Ok(parts.pop() or Any) }
+    return Ok(Concat(parts: parts))
 }
 
 fn (p: inout Parser) parse_alt() -> Result[Node, Error] {
@@ -258,8 +258,8 @@ fn (p: inout Parser) parse_alt() -> Result[Node, Error] {
         p.pos += 1
         parts.push(p.parse_concat()?)
     }
-    if parts.len() == 1 { return Ok(parts.pop() or Node.Any) }
-    return Ok(Node.Alt(parts: parts))
+    if parts.len() == 1 { return Ok(parts.pop() or Any) }
+    return Ok(Alt(parts: parts))
 }
 
 fn parse(pat: string) -> Result[(Node, int), Error] {
@@ -300,11 +300,11 @@ fn (prog: inout Program) emit(i: own Inst) -> int {
 
 fn (prog: inout Program) compile(n: Node) {
     match n {
-        Lit(b)                  => { discard prog.emit(Inst.Byte(b: b)) }
-        Any                     => { discard prog.emit(Inst.Any) }
-        Class(rs, neg)          => { discard prog.emit(Inst.Class(ranges: rs.copy(), negate: neg)) }
-        Start                   => { discard prog.emit(Inst.Start) }
-        End                     => { discard prog.emit(Inst.End) }
+        Lit(b)                  => { discard prog.emit(Byte(b: b)) }
+        Any                     => { discard prog.emit(Any) }
+        Class(rs, neg)          => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
+        Start                   => { discard prog.emit(Start) }
+        End                     => { discard prog.emit(End) }
         Group(inner, index)     => prog.compile_group(inner, index)
         Concat(parts)           => { for part in parts { prog.compile(part) } }
         Alt(parts)              => prog.compile_alt(parts)
@@ -314,11 +314,11 @@ fn (prog: inout Program) compile(n: Node) {
 
 fn (prog: inout Program) compile_ref(n: ref Node) {
     match n {
-        Lit(b)                  => { discard prog.emit(Inst.Byte(b: b)) }
-        Any                     => { discard prog.emit(Inst.Any) }
-        Class(rs, neg)          => { discard prog.emit(Inst.Class(ranges: rs.copy(), negate: neg)) }
-        Start                   => { discard prog.emit(Inst.Start) }
-        End                     => { discard prog.emit(Inst.End) }
+        Lit(b)                  => { discard prog.emit(Byte(b: b)) }
+        Any                     => { discard prog.emit(Any) }
+        Class(rs, neg)          => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
+        Start                   => { discard prog.emit(Start) }
+        End                     => { discard prog.emit(End) }
         Group(inner, index)     => prog.compile_group(inner, index)
         Concat(parts)           => { for part in parts { prog.compile(part) } }
         Alt(parts)              => prog.compile_alt(parts)
@@ -327,9 +327,9 @@ fn (prog: inout Program) compile_ref(n: ref Node) {
 }
 
 fn (prog: inout Program) compile_group(inner: ref Node, index: int) {
-    discard prog.emit(Inst.Save(slot: 2 * index))
+    discard prog.emit(Save(slot: 2 * index))
     prog.compile_ref(inner)
-    discard prog.emit(Inst.Save(slot: 2 * index + 1))
+    discard prog.emit(Save(slot: 2 * index + 1))
 }
 
 fn (prog: inout Program) compile_alt(parts: List[Node]) {
@@ -337,32 +337,32 @@ fn (prog: inout Program) compile_alt(parts: List[Node]) {
     var jumps = List[int]()
     for i in 0..parts.len() {
         if i + 1 < parts.len() {
-            let split = prog.emit(Inst.Split(x: 0, y: 0))
-            prog.compile(parts.get(i) or Node.Any)
-            jumps.push(prog.emit(Inst.Jmp(to: 0)))
+            let split = prog.emit(Split(x: 0, y: 0))
+            prog.compile(parts.get(i) or Any)
+            jumps.push(prog.emit(Jmp(to: 0)))
             let next = int(prog.insts.len())
-            prog.insts[size(split)] = Inst.Split(x: split + 1, y: next)
+            prog.insts[size(split)] = Split(x: split + 1, y: next)
         } else {
-            prog.compile(parts.get(i) or Node.Any)
+            prog.compile(parts.get(i) or Any)
         }
     }
     let end = int(prog.insts.len())
-    for j in jumps { prog.insts[size(j)] = Inst.Jmp(to: end) }
+    for j in jumps { prog.insts[size(j)] = Jmp(to: end) }
 }
 
 fn (prog: inout Program) compile_repeat(inner: ref Node, min: int, max: int) {
     for _ in 0..min { prog.compile_ref(inner) }
     if max < 0 {
         // L1: split L2, L3; L2: inner; jmp L1; L3:
-        let split = prog.emit(Inst.Split(x: 0, y: 0))
+        let split = prog.emit(Split(x: 0, y: 0))
         prog.compile_ref(inner)
-        discard prog.emit(Inst.Jmp(to: split))
-        prog.insts[size(split)] = Inst.Split(x: split + 1, y: int(prog.insts.len()))
+        discard prog.emit(Jmp(to: split))
+        prog.insts[size(split)] = Split(x: split + 1, y: int(prog.insts.len()))
     } else {
         for _ in min..max {
-            let split = prog.emit(Inst.Split(x: 0, y: 0))
+            let split = prog.emit(Split(x: 0, y: 0))
             prog.compile_ref(inner)
-            prog.insts[size(split)] = Inst.Split(x: split + 1, y: int(prog.insts.len()))
+            prog.insts[size(split)] = Split(x: split + 1, y: int(prog.insts.len()))
         }
     }
 }
@@ -388,10 +388,10 @@ pub struct Regex {
 pub fn compile(pat: string) -> Result[Regex, Error] {
     let (node, groups) = parse(pat)?
     var prog = Program{ insts: List[Inst](), slots: 2 * (groups + 1) }
-    discard prog.emit(Inst.Save(slot: 0))
+    discard prog.emit(Save(slot: 0))
     prog.compile(node)
-    discard prog.emit(Inst.Save(slot: 1))
-    discard prog.emit(Inst.Match)
+    discard prog.emit(Save(slot: 1))
+    discard prog.emit(Match)
     let prefix = literal_prefix(prog)
     var first = List.filled(256, false)
     let filter = first_bytes(prog, &first)
@@ -538,7 +538,7 @@ fn add(prog: Program, ts: inout Threads, step: int, start: int, src: List[int], 
         var next = -1
         if (ts.seen.get(size(pc)) or 0) != step {
             ts.seen[size(pc)] = step
-            match prog.insts.get(size(pc)) or Inst.Match {
+            match prog.insts.get(size(pc)) or Match {
                 Jmp(to)     => next = to
                 Split(x, y) => {
                     // x first; y waits, under the captures of this moment.
@@ -582,7 +582,7 @@ fn add(prog: Program, ts: inout Threads, step: int, start: int, src: List[int], 
 // having lower priority.
 fn (re: Regex) step(cur: Threads, nxt: inout Threads, step: int, text: string, pos: size) -> Option[List[int]] {
     for t in cur.list {
-        match re.prog.insts.get(size(t.pc)) or Inst.Match {
+        match re.prog.insts.get(size(t.pc)) or Match {
             Byte(b)        => { if pos < text.len() && text[pos] == b { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
             Any            => { if pos < text.len() { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
             Class(rs, neg) => { if pos < text.len() && in_class(rs, neg, text[pos]) { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
@@ -662,7 +662,7 @@ fn add_pc(prog: Program, pcs: inout List[int], seen: inout List[int], work: inou
         var next = -1
         if (seen.get(size(pc)) or 0) != step {
             seen[size(pc)] = step
-            match prog.insts.get(size(pc)) or Inst.Match {
+            match prog.insts.get(size(pc)) or Match {
                 Jmp(to)     => next = to
                 Split(x, y) => {
                     work.push(y)
@@ -701,7 +701,7 @@ pub fn (re: Regex) is_match(text: string) -> bool {
         if clist.len() == 0 { break }
         step += 1
         for pc in clist {
-            match re.prog.insts.get(size(pc)) or Inst.Match {
+            match re.prog.insts.get(size(pc)) or Match {
                 Byte(b)        => { if pos < text.len() && text[pos] == b { add_pc(re.prog, &nlist, &nseen, &work, step, pc + 1, text, pos + 1) } }
                 Any            => { if pos < text.len() { add_pc(re.prog, &nlist, &nseen, &work, step, pc + 1, text, pos + 1) } }
                 Class(rs, neg) => { if pos < text.len() && in_class(rs, neg, text[pos]) { add_pc(re.prog, &nlist, &nseen, &work, step, pc + 1, text, pos + 1) } }

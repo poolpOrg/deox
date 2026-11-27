@@ -193,7 +193,7 @@ fn run(src: own Source, opts: Options, parent: context.Context) -> Outcome {
     }
     spawn close_after(forwarders, merged.copy(), wg.copy())
 
-    var out = Outcome{ ended: Ended.Complete, counted: 0, primes: 0, by_digit: [10]int{}, generated: 0, tested: 0, merged: 0, drained: false }
+    var out = Outcome{ ended: Complete, counted: 0, primes: 0, by_digit: [10]int{}, generated: 0, tested: 0, merged: 0, drained: false }
     loop {
         select {
             case t := <-merged:
@@ -213,15 +213,15 @@ fn run(src: own Source, opts: Options, parent: context.Context) -> Outcome {
     // A worker reports before it cancels, so its message is here by now.
     select {
         case why := <-errs:
-            out.ended = Ended.Failed(why: why or "unknown")
+            out.ended = Failed(why: why or "unknown")
         default:
             {
                 out.ended = match ctx.err() {
                     Some(e) => match e {
-                        Cancelled        => Ended.Cancelled
-                        DeadlineExceeded => Ended.Deadline
+                        Cancelled        => Cancelled
+                        DeadlineExceeded => Deadline
                     }
-                    None    => Ended.Complete
+                    None    => Complete
                 }
             }
     }
@@ -250,26 +250,26 @@ fn selftest() {
     let root = context.background()
     let grace = time.seconds(2)
 
-    let full = run(Source.Count(limit: 20000), Options{ workers: 4, stop_after: 0, grace: grace }, root)
+    let full = run(Count(limit: 20000), Options{ workers: 4, stop_after: 0, grace: grace }, root)
     print(f"full run: {full.ended.message()}, {full.primes} primes in {full.counted}")
     print_buckets(full)
     print(f"  stages: generated {full.generated}, tested {full.tested}, merged {full.merged}, counted {full.counted}; drained: {full.drained}")
-    let single = run(Source.Count(limit: 20000), Options{ workers: 1, stop_after: 0, grace: grace }, root)
+    let single = run(Count(limit: 20000), Options{ workers: 1, stop_after: 0, grace: grace }, root)
     print(f"  one worker agrees: {single.primes == full.primes && single.by_digit == full.by_digit}")
 
-    let cut = run(Source.Count(limit: 50000000), Options{ workers: 4, stop_after: 500, grace: grace }, root)
+    let cut = run(Count(limit: 50000000), Options{ workers: 4, stop_after: 500, grace: grace }, root)
     print(f"cancelled run: {cut.ended.message()}")
     print(f"  stopped early: {cut.counted >= 500 && cut.generated < 50000000}; drained: {cut.drained}")
     print(f"  no stage ran ahead of the one before it: {cut.counted <= cut.merged && cut.merged <= cut.tested && cut.tested <= cut.generated}")
 
     let timed = context.with_timeout(root, 40 * time.millisecond)
-    let late = run(Source.Count(limit: 2000000000), Options{ workers: 4, stop_after: 0, grace: grace }, timed)
+    let late = run(Count(limit: 2000000000), Options{ workers: 4, stop_after: 0, grace: grace }, timed)
     print(f"run past its deadline: {late.ended.message()}")
     print(f"  stopped early: {late.counted < 2000000000}; drained: {late.drained}")
 
     var lines = List[string]()
     for n in 1..=4000 { lines.push(if n == 2500 { "25oo" } else { f" {n} " }) }
-    let bad = run(Source.Lines(lines: lines), Options{ workers: 4, stop_after: 0, grace: grace }, root)
+    let bad = run(Lines(lines: lines), Options{ workers: 4, stop_after: 0, grace: grace }, root)
     print(f"run with a bad line: {bad.ended.message()}")
     print(f"  stopped early: {bad.counted < 4000}; drained: {bad.drained}")
     print(f"  the caller's context is untouched: {!root.is_done()}")

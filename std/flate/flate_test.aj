@@ -47,7 +47,7 @@ fn in_pieces(data: string, step: size, room: size) -> Result[string, Error] {
             }
         }
     }
-    if z.consumed() != data.len() { return Err(Error.Corrupt(why: "data follows the end of the stream")) }
+    if z.consumed() != data.len() { return Err(Corrupt(why: "data follows the end of the stream")) }
     return Ok(out.into_string())
 }
 

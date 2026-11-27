@@ -448,7 +448,7 @@ struct Parsed {
 }
 
 fn malformed[T](why: string) -> Result[T, Error] {
-    return Err(Error.Malformed(why: why.copy()))
+    return Err(Malformed(why: why.copy()))
 }
 
 fn parse(encoded: string) -> Result[Parsed, Error] {
@@ -458,13 +458,13 @@ fn parse(encoded: string) -> Result[Parsed, Error] {
     while close < encoded.len() && close < 8 && encoded[close] != '$' { close += 1 }
     if close >= encoded.len() || encoded[close] != '$' { return malformed("it does not begin with $2b$") }
     let scheme = encoded[1..close]
-    if scheme != "2a" && scheme != "2b" && scheme != "2y" { return Err(Error.Scheme(got: scheme.copy())) }
+    if scheme != "2a" && scheme != "2b" && scheme != "2y" { return Err(Scheme(got: scheme.copy())) }
     if encoded.len() != 60 { return malformed(f"it is {encoded.len()} characters long, not 60") }
     let c0 = encoded[4]
     let c1 = encoded[5]
     if c0 < '0' || c0 > '9' || c1 < '0' || c1 > '9' || encoded[6] != '$' { return malformed("the cost is not two digits and a $") }
     let cost = size(c0 - '0') * 10 + size(c1 - '0')
-    if cost < min_cost || cost > max_cost { return Err(Error.Cost(got: cost)) }
+    if cost < min_cost || cost > max_cost { return Err(Cost(got: cost)) }
     var buf = [23]u8{}
     // The last character of a salt carries four bits that are not
     // salt. Hashes whose bits there are not zero exist, from libraries
@@ -496,7 +496,7 @@ pub fn hash(password: string, cost: size) -> Result[string, Error] {
 /// reproducing a stored hash. A salt must never serve twice
 /// otherwise.
 pub fn hash_with_salt(password: string, cost: size, salt: string) -> Result[string, Error] {
-    if password.len() > max_password { return Err(Error.PasswordTooLong(got: password.len())) }
+    if password.len() > max_password { return Err(PasswordTooLong(got: password.len())) }
     return hash_cut(password, cost, salt)
 }
 
@@ -509,8 +509,8 @@ pub fn hash_truncated(password: string, cost: size) -> Result[string, Error] {
 }
 
 fn hash_cut(password: string, cost: size, salt: string) -> Result[string, Error] {
-    if cost < min_cost || cost > max_cost { return Err(Error.Cost(got: cost)) }
-    if salt.len() != salt_size { return Err(Error.SaltLength(got: salt.len())) }
+    if cost < min_cost || cost > max_cost { return Err(Cost(got: cost)) }
+    if salt.len() != salt_size { return Err(SaltLength(got: salt.len())) }
     var s = [16]u8{}
     for i in 0..size(16) { s[i] = salt[i] }
     var digest = raw(password, s, cost)
@@ -526,7 +526,7 @@ fn hash_cut(password: string, cost: size, salt: string) -> Result[string, Error]
 /// done is the cost the string names, up to 2^31 key setups, so check
 /// `cost_of` first when the string is not the application's own.
 pub fn verify(password: string, encoded: string) -> Result[bool, Error] {
-    if password.len() > max_password { return Err(Error.PasswordTooLong(got: password.len())) }
+    if password.len() > max_password { return Err(PasswordTooLong(got: password.len())) }
     return verify_truncated(password, encoded)
 }
 

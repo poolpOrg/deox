@@ -40,7 +40,7 @@ fn scalar(h: string, n: size) -> string {
     for line in ecpoint {
         let f = strings.split(line, " ")
         let what = f"case {f[0]} ({f[2]})"
-        let key = private_from_scalar(Curve.P256, scalar(f[3], 32))?
+        let key = private_from_scalar(P256, scalar(f[3], 32))?
         let r = key.shared(raw(f[4]))
         if f[1] == "invalid" {
             match r {
@@ -66,7 +66,7 @@ fn scalar(h: string, n: size) -> string {
 }
 
 @test fn both_sides_agree_on_every_curve() -> Result[(), pkey.Error] {
-    for c in [Curve.P256, Curve.P384, Curve.P521] {
+    for c in [Curve.P256, P384, P521] {
         let a = generate(c)?
         let b = generate(c)?
         let n = c.size()
@@ -91,9 +91,9 @@ fn scalar(h: string, n: size) -> string {
 }
 
 @test fn bad_peers_are_errors() -> Result[(), pkey.Error] {
-    let key = generate(Curve.P256)?
-    let other = generate(Curve.P384)?
-    let point = generate(Curve.P256)?.public_key()?
+    let key = generate(P256)?
+    let other = generate(P384)?
+    let point = generate(P256)?.public_key()?
     var off = strbuf()
     off.push(point[0..64])
     off.push_byte(point[64] ^ 1)
@@ -120,8 +120,8 @@ fn scalar(h: string, n: size) -> string {
 }
 
 @bench fn shared_p256(n: int) {
-    let a = generate(Curve.P256) or panic("a key")
-    let b = generate(Curve.P256) or panic("a key")
+    let a = generate(P256) or panic("a key")
+    let b = generate(P256) or panic("a key")
     let pb = b.public_key() or panic("a point")
     for _ in 0..n { discard a.shared(pb) }
 }

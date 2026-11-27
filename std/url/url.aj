@@ -69,7 +69,7 @@ fn is_scheme_rune(r: rune, first: bool) -> bool {
 /// Parses an absolute URL or a relative reference: a scheme is
 /// optional, so are the authority and every part after it.
 pub fn parse(s: string) -> Result[Url, Error] {
-    if s.len() == 0 { return Err(Error.Empty) }
+    if s.len() == 0 { return Err(Empty) }
     var rest = s.copy()
     var fragment = ""
     match strings.index(rest, "#") {
@@ -87,7 +87,7 @@ pub fn parse(s: string) -> Result[Url, Error] {
         while i < rest.len() {
             let r = rune(rest[i])
             if r == ':' {
-                if i == 0 { return Err(Error.BadScheme("")) }
+                if i == 0 { return Err(BadScheme("")) }
                 scheme = strings.to_lower(rest[..i])
                 rest = rest[i + 1..].copy()
                 break
@@ -95,7 +95,7 @@ pub fn parse(s: string) -> Result[Url, Error] {
             if r == '/' { break }
             if !is_scheme_rune(r, i == 0) {
                 if i == 0 { break }
-                return Err(Error.BadScheme(rest[..i + 1].copy()))
+                return Err(BadScheme(rest[..i + 1].copy()))
             }
             i += 1
         }
@@ -115,12 +115,12 @@ pub fn parse(s: string) -> Result[Url, Error] {
             None    => { }
         }
         if strings.starts_with(authority, "[") {
-            let close = strings.index(authority, "]") or return Err(Error.BadPort(authority))
+            let close = strings.index(authority, "]") or return Err(BadPort(authority))
             host = authority[..close + 1].copy()
-            if !is_ipv6_literal(authority[1..close]) { return Err(Error.BadHost(host)) }
+            if !is_ipv6_literal(authority[1..close]) { return Err(BadHost(host)) }
             let tail = authority[close + 1..]
             if tail.len() > 0 {
-                if !strings.starts_with(tail, ":") { return Err(Error.BadPort(tail.copy())) }
+                if !strings.starts_with(tail, ":") { return Err(BadPort(tail.copy())) }
                 port = parse_port(tail[1..])?
             }
         } else {
@@ -130,11 +130,11 @@ pub fn parse(s: string) -> Result[Url, Error] {
             }
             // An IPv6 address without brackets: no telling its port from
             // its last group.
-            if strings.contains(host, ":") || strings.contains(host, "]") { return Err(Error.BadHost(host)) }
+            if strings.contains(host, ":") || strings.contains(host, "]") { return Err(BadHost(host)) }
             // A host is what a client connects to and names in a header:
             // nothing in it may end a line or a word there.
             for i in 0..host.len() {
-                if host[i] <= 0x20 || host[i] == 0x7f { return Err(Error.BadHost(host)) }
+                if host[i] <= 0x20 || host[i] == 0x7f { return Err(BadHost(host)) }
             }
         }
     }
@@ -163,10 +163,10 @@ fn is_ipv6_literal(s: string) -> bool {
 fn parse_port(s: string) -> Result[int, Error] {
     if s.len() == 0 { return Ok(0) }
     for i in 0..s.len() {
-        if !strings.is_digit(rune(s[i])) { return Err(Error.BadPort(s.copy())) }
+        if !strings.is_digit(rune(s[i])) { return Err(BadPort(s.copy())) }
     }
-    let n = strings.parse_int(s) or return Err(Error.BadPort(s.copy()))
-    if n > 65535 { return Err(Error.BadPort(s.copy())) }
+    let n = strings.parse_int(s) or return Err(BadPort(s.copy()))
+    if n > 65535 { return Err(BadPort(s.copy())) }
     return Ok(n)
 }
 
@@ -401,9 +401,9 @@ fn unescape_with(s: string, plus: bool) -> Result[string, Error] {
     while i < s.len() {
         let b = s[i]
         if b == 37 {
-            if i + 2 >= s.len() { return Err(Error.BadEscape(i)) }
-            let hi = hexval(rune(s[i + 1])) or return Err(Error.BadEscape(i))
-            let lo = hexval(rune(s[i + 2])) or return Err(Error.BadEscape(i))
+            if i + 2 >= s.len() { return Err(BadEscape(i)) }
+            let hi = hexval(rune(s[i + 1])) or return Err(BadEscape(i))
+            let lo = hexval(rune(s[i + 2])) or return Err(BadEscape(i))
             sb.push_byte(u8(hi * 16 + lo))
             i += 3
             continue

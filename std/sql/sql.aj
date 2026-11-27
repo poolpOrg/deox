@@ -62,45 +62,45 @@ pub enum Value {
 }
 
 /// The value NULL.
-pub fn null() -> Value { return Value.Null }
+pub fn null() -> Value { return Null }
 
 /// An integer value.
-pub fn int(v: int) -> Value { return Value.Int(i64(v)) }
+pub fn int(v: int) -> Value { return Int(i64(v)) }
 
 /// An integer value from an i64.
-pub fn int64(v: i64) -> Value { return Value.Int(v) }
+pub fn int64(v: i64) -> Value { return Int(v) }
 
 /// A float value.
-pub fn float(v: f64) -> Value { return Value.Float(v) }
+pub fn float(v: f64) -> Value { return Float(v) }
 
 /// A boolean value.
-pub fn bool(v: bool) -> Value { return Value.Bool(v) }
+pub fn bool(v: bool) -> Value { return Bool(v) }
 
 /// A text value.
-pub fn text(v: string) -> Value { return Value.Text(v.copy()) }
+pub fn text(v: string) -> Value { return Text(v.copy()) }
 
 /// A value of bytes.
-pub fn blob(v: string) -> Value { return Value.Blob(v.copy()) }
+pub fn blob(v: string) -> Value { return Blob(v.copy()) }
 
 /// A decimal value.
-pub fn decimal(v: dec.Decimal) -> Value { return Value.Decimal(v) }
+pub fn decimal(v: dec.Decimal) -> Value { return Decimal(v) }
 
 /// A value that is an instant.
-pub fn time(v: clock.Date) -> Value { return Value.Time(v.copy()) }
+pub fn time(v: clock.Date) -> Value { return Time(v.copy()) }
 
 /// A text value, or NULL for None.
 pub fn opt_text(v: Option[string]) -> Value {
     return match v {
-        Some(s) => Value.Text(s.copy())
-        None    => Value.Null
+        Some(s) => Text(s.copy())
+        None    => Null
     }
 }
 
 /// An integer value, or NULL for None.
 pub fn opt_int(v: Option[int]) -> Value {
     return match v {
-        Some(n) => Value.Int(i64(n))
-        None    => Value.Null
+        Some(n) => Int(i64(n))
+        None    => Null
     }
 }
 
@@ -254,7 +254,7 @@ pub fn connect(driver: own DriverConn) -> Conn {
 }
 
 fn closed_error() -> Error {
-    return error(Kind.Connection, "the connection is closed")
+    return error(Connection, "the connection is closed")
 }
 
 // The statement for a query: the cached one when it is free, else a
@@ -279,7 +279,7 @@ fn (s: inout State) statement(query: string) -> Result[ref mut Cached, Error] {
 fn bind_all(c: ref mut Cached, args: []Value) -> Result[(), Error] {
     c.stmt.reset()
     let want = c.stmt.param_count()
-    if args.len() != want { return Err(error(Kind.Arguments, f"the statement takes {want} parameters and {args.len()} were given")) }
+    if args.len() != want { return Err(error(Arguments, f"the statement takes {want} parameters and {args.len()} were given")) }
     for i in 0..args.len() { c.stmt.bind(i, args[i])? }
     return Ok(())
 }
@@ -289,13 +289,13 @@ fn bind_named(c: ref mut Cached, args: []Named) -> Result[(), Error] {
     let want = c.stmt.param_count()
     var bound = List[bool].filled(want, false)
     for i in 0..args.len() {
-        let at = c.stmt.param_index(args[i].name) or return Err(error(Kind.Arguments, f"the statement has no parameter named {args[i].name}"))
-        if at >= want || bound[at] { return Err(error(Kind.Arguments, f"the parameter {args[i].name} is given twice")) }
+        let at = c.stmt.param_index(args[i].name) or return Err(error(Arguments, f"the statement has no parameter named {args[i].name}"))
+        if at >= want || bound[at] { return Err(error(Arguments, f"the parameter {args[i].name} is given twice")) }
         bound[at] = true
         c.stmt.bind(at, args[i].value)?
     }
     for i in 0..want {
-        if !bound[i] { return Err(error(Kind.Arguments, f"parameter {i + 1} of the statement is not given")) }
+        if !bound[i] { return Err(error(Arguments, f"parameter {i + 1} of the statement is not given")) }
     }
     return Ok(())
 }
@@ -378,7 +378,7 @@ pub fn (c: Conn) query_named(query: string, args: []Named) -> Result[Rows, Error
 /// none.
 pub fn (c: Conn) query_row(query: string, args: []Value) -> Result[Row, Error] {
     var rows = c.query(query, args)?
-    let row = rows.next()? or return Err(error(Kind.NoRows, "the query returned no row"))
+    let row = rows.next()? or return Err(error(NoRows, "the query returned no row"))
     return Ok(row)
 }
 
@@ -420,14 +420,14 @@ pub struct Stmt {
 
 /// Runs the statement for its effect.
 pub fn (s: Stmt) exec(args: []Value) -> Result[ExecResult, Error] {
-    if s.cached.busy { return Err(error(Kind.Arguments, "the statement is still being read through a Rows")) }
+    if s.cached.busy { return Err(error(Arguments, "the statement is still being read through a Rows")) }
     bind_all(s.cached, args)?
     return run(s.cached, None)
 }
 
 /// Runs the statement with parameters given by name.
 pub fn (s: Stmt) exec_named(args: []Named) -> Result[ExecResult, Error] {
-    if s.cached.busy { return Err(error(Kind.Arguments, "the statement is still being read through a Rows")) }
+    if s.cached.busy { return Err(error(Arguments, "the statement is still being read through a Rows")) }
     bind_named(s.cached, args)?
     return run(s.cached, None)
 }
@@ -435,7 +435,7 @@ pub fn (s: Stmt) exec_named(args: []Named) -> Result[ExecResult, Error] {
 /// Runs the statement and returns its rows. One Rows at a time: the
 /// statement is busy until it is read to the end or dropped.
 pub fn (s: Stmt) query(args: []Value) -> Result[Rows, Error] {
-    if s.cached.busy { return Err(error(Kind.Arguments, "the statement is still being read through a Rows")) }
+    if s.cached.busy { return Err(error(Arguments, "the statement is still being read through a Rows")) }
     bind_all(s.cached, args)?
     return Ok(rows_of(s.cached.copy(), None))
 }
@@ -515,8 +515,8 @@ fn kind_name(v: Value) -> string {
 }
 
 fn (r: Row) wrong(i: size, want: string) -> Error {
-    if i >= r.values.len() { return error(Kind.Column, f"the row has {r.values.len()} columns and column {i} was asked for") }
-    return error(Kind.Column, f"column {i} ({r.names.list[i]}) is {kind_name(r.values[i])}, not {want}")
+    if i >= r.values.len() { return error(Column, f"the row has {r.values.len()} columns and column {i} was asked for") }
+    return error(Column, f"column {i} ({r.names.list[i]}) is {kind_name(r.values[i])}, not {want}")
 }
 
 /// How many columns the row has.
@@ -534,7 +534,7 @@ pub fn (r: Row) index(name: string) -> Option[size] {
 }
 
 fn (r: Row) named(name: string) -> Result[size, Error] {
-    let i = r.index(name) or return Err(error(Kind.Column, f"the row has no column named {name}"))
+    let i = r.index(name) or return Err(error(Column, f"the row has no column named {name}"))
     return Ok(i)
 }
 
@@ -727,7 +727,7 @@ fn (t: own Tx) drop() {
 /// Begins a transaction. Prefer `transaction`, which ends it for you.
 /// One at a time on a connection: inside one, use the Tx's `nested`.
 pub fn (c: Conn) begin() -> Result[Tx, Error] {
-    if c.state.depth != 0 { return Err(error(Kind.Arguments, "a transaction is already open on this connection: nest with tx.nested")) }
+    if c.state.depth != 0 { return Err(error(Arguments, "a transaction is already open on this connection: nest with tx.nested")) }
     c.state.command("BEGIN")?
     c.state.depth = 1
     return Ok(Tx{ state: c.state.copy(), level: 0, finished: false })
@@ -780,7 +780,7 @@ pub fn (c: Conn) transaction[T](f: fn(Tx) -> Result[T, Error]) -> Result[T, Erro
 /// around it goes on either way. What f works out is the result.
 pub fn (t: Tx) nested[T](f: fn(Tx) -> Result[T, Error]) -> Result[T, Error] {
     let level = t.state.depth
-    if level != t.level + 1 { return Err(error(Kind.Arguments, "a savepoint inside this one is still open")) }
+    if level != t.level + 1 { return Err(error(Arguments, "a savepoint inside this one is still open")) }
     t.state.command(f"SAVEPOINT aj_sp_{level}")?
     t.state.depth = level + 1
     let inner = Tx{ state: t.state.copy(), level: level, finished: false }
@@ -820,6 +820,6 @@ pub fn (t: Tx) query_named(query: string, args: []Named) -> Result[Rows, Error] 
 /// query_row, inside the transaction.
 pub fn (t: Tx) query_row(query: string, args: []Value) -> Result[Row, Error] {
     var rows = t.query(query, args)?
-    let row = rows.next()? or return Err(error(Kind.NoRows, "the query returned no row"))
+    let row = rows.next()? or return Err(error(NoRows, "the query returned no row"))
     return Ok(row)
 }

@@ -77,8 +77,8 @@ fn records(text: string) -> Result[List[List[string]], CsvError] {
         }
         match c {
             '"'  => {
-                if closed { return Err(CsvError.AfterQuote(line)) }
-                if field.len() > 0 { return Err(CsvError.StrayQuote(line)) }
+                if closed { return Err(AfterQuote(line)) }
+                if field.len() > 0 { return Err(StrayQuote(line)) }
                 quoted = true
                 opened = line
             }
@@ -99,12 +99,12 @@ fn records(text: string) -> Result[List[List[string]], CsvError] {
                 if i >= text.len() || text[i] != '\n' { field.push_byte(c) }
             }
             _    => {
-                if closed { return Err(CsvError.AfterQuote(line)) }
+                if closed { return Err(AfterQuote(line)) }
                 field.push_byte(c)
             }
         }
     }
-    if quoted { return Err(CsvError.OpenQuote(opened)) }
+    if quoted { return Err(OpenQuote(opened)) }
     if closed || field.len() > 0 || row.len() > 0 {
         row.push(field.into_string())
         out.push(row)
@@ -114,12 +114,12 @@ fn records(text: string) -> Result[List[List[string]], CsvError] {
 
 fn parse(text: string) -> Result[Table, CsvError] {
     var all = records(text)?
-    if all.len() == 0 { return Err(CsvError.Empty) }
+    if all.len() == 0 { return Err(Empty) }
     let header = all.remove(0)
     for i in 0..all.len() {
         let got = (all.get(i) or break).len()
         if got != header.len() {
-            return Err(CsvError.Ragged(record: i + 2, want: header.len(), got: got))
+            return Err(Ragged(record: i + 2, want: header.len(), got: got))
         }
     }
     return Ok(Table{ header: header, rows: all })
@@ -131,7 +131,7 @@ fn (t: Table) column(name: string) -> Result[size, CsvError] {
     for i in 0..t.header.len() {
         if (t.header.get(i) or "") == name { return Ok(i) }
     }
-    return Err(CsvError.NoColumn(name.copy()))
+    return Err(NoColumn(name.copy()))
 }
 
 fn cell(row: List[string], col: size) -> borrow string {
@@ -167,7 +167,7 @@ fn same(a: string, b: string, numeric: bool) -> bool {
 
 fn filter(t: inout Table, cond: string) -> Result[(), CsvError] {
     let parts = strings.split_n(cond, "=", 2)
-    if parts.len() != 2 || (parts.get(0) or "").len() == 0 { return Err(CsvError.BadFilter(cond.copy())) }
+    if parts.len() != 2 || (parts.get(0) or "").len() == 0 { return Err(BadFilter(cond.copy())) }
     let col = t.column(parts.get(0) or "")?
     let want = parts.get(1) or ""
     let numeric = t.numeric(col)
@@ -354,7 +354,7 @@ fn selftest() {
 fn run(args: List[string]) -> Result[string, CsvError] {
     var f = declare()
     f.parse(args)?
-    if f.rest().len() != 1 { return Err(CsvError.Usage(flag.Error.Help)) }
+    if f.rest().len() != 1 { return Err(Usage(flag.Error.Help)) }
     return query(f, os.read_file(f.rest().get(0) or "")?)
 }
 

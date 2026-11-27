@@ -82,7 +82,7 @@ fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Chec
     }
     var checks = List[Check]()
     for i in 0..urls.len() {
-        checks.push(Check{ url: urls[i].copy(), outcome: Outcome.TimedOut, millis: 0 })
+        checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })
     }
     for _ in 0..urls.len() {
         let (i, c) = <-results or break

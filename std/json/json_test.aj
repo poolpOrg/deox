@@ -92,9 +92,9 @@ fn num_at(v: Value, key: string) -> f64 {
     let big = Value.Number(1.0e300).encode()
     assert(big == "1.0000000000000001e+300" || big == "1e+300", big)
     var items = List[Value]()
-    items.push(Value.Number(1.0))
-    items.push(Value.Array(List[Value]()))
-    items.push(Value.Object(Map[string, Value]()))
+    items.push(Number(1.0))
+    items.push(Array(List[Value]()))
+    items.push(Object(Map[string, Value]()))
     assert(Value.Array(items).encode() == "[1,[],{}]", "empty containers")
 }
 
@@ -377,8 +377,8 @@ fn handle_on_a_task(text: own string, out: own chan string) {
     assert(odd.encode() == "\"ok \u{FFFD}\u{FFFD} é \u{FFFD}\u{FFFD}\u{FFFD} end\"", odd.encode())
     assert(parse(odd.encode())?.encode() == odd.encode(), "and round trips from there")
     var m = Map[string, Value]()
-    m.insert("k\xfe", Value.Number(1.0e308 * 10.0))
-    m.insert("nan", Value.Number(0.0 / 0.0))
+    m.insert("k\xfe", Number(1.0e308 * 10.0))
+    m.insert("nan", Number(0.0 / 0.0))
     let text = Value.Object(m).encode()
     assert(text == "{\"k\u{FFFD}\":null,\"nan\":null}", text)
     assert(accepted(text), "the output is JSON")

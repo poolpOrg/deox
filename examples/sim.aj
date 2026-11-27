@@ -121,7 +121,7 @@ fn (s: inout Shop) next_arrival() {
     var basket = List[int]()
     for _ in 0..s.rng.between(1, 30) { basket.push(s.rng.between(20, 1500)) }
     let c = Customer{ id: s.made, arrived: s.now + gap, basket: basket }
-    s.schedule(gap, Event.Arrive(c))
+    s.schedule(gap, Arrive(c))
 }
 
 // shortest is the till a customer joins: an idle one if there is one,
@@ -145,7 +145,7 @@ fn (s: inout Shop) serve(till: size, c: own Customer) {
     let took = time.seconds(20 + 4 * int(c.basket.len()) + s.rng.between(0, 20))
     s.tills[till].busy = true
     s.log(f"till {till + 1} starts on customer {c.id}: {c.basket.len()} items, {took}")
-    s.schedule(took, Event.Finish(till: till, customer: c, took: took))
+    s.schedule(took, Finish(till: till, customer: c, took: took))
 }
 
 fn (s: inout Shop) arrive(c: own Customer) {

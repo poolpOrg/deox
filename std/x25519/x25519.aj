@@ -74,7 +74,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn array(s: string) -> Result[[32]u8, Error] {
-    if s.len() != key_size { return Err(Error.KeyLength(got: s.len())) }
+    if s.len() != key_size { return Err(KeyLength(got: s.len())) }
     var out = [32]u8{}
     for i in 0..size(32) { out[i] = s[i] }
     return Ok(out)
@@ -108,7 +108,7 @@ pub fn shared(secret: string, peer_public: string) -> Result[string, Error] {
     let u = array(peer_public)?
     let out = curve25519.x25519(k, u)
     let zeros = [32]u8{}
-    if subtle.equal_bytes(out, zeros) { return Err(Error.LowOrder) }
+    if subtle.equal_bytes(out, zeros) { return Err(LowOrder) }
     return Ok(text(out))
 }
 
@@ -120,13 +120,13 @@ let spki_prefix = "\x30\x2a\x30\x05\x06\x03\x2b\x65\x6e\x03\x21\x00"
 
 /// The secret as DER: PKCS #8, as RFC 8410 writes an X25519 key.
 pub fn private_der(secret: string) -> Result[string, Error] {
-    if secret.len() != key_size { return Err(Error.KeyLength(got: secret.len())) }
+    if secret.len() != key_size { return Err(KeyLength(got: secret.len())) }
     return Ok(pkcs8_prefix + secret)
 }
 
 /// The public key as DER: SubjectPublicKeyInfo.
 pub fn public_der(public: string) -> Result[string, Error] {
-    if public.len() != key_size { return Err(Error.KeyLength(got: public.len())) }
+    if public.len() != key_size { return Err(KeyLength(got: public.len())) }
     return Ok(spki_prefix + public)
 }
 
@@ -134,7 +134,7 @@ pub fn public_der(public: string) -> Result[string, Error] {
 /// bytes, version 0, no attributes and no public key attached.
 pub fn private_from_der(der: string) -> Result[string, Error] {
     if der.len() != pkcs8_prefix.len() + key_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
-        return Err(Error.Encoding)
+        return Err(Encoding)
     }
     return Ok(der[pkcs8_prefix.len()..].copy())
 }
@@ -142,7 +142,7 @@ pub fn private_from_der(der: string) -> Result[string, Error] {
 /// The public key of a SubjectPublicKeyInfo encoding.
 pub fn public_from_der(der: string) -> Result[string, Error] {
     if der.len() != spki_prefix.len() + key_size || der[0..spki_prefix.len()] != spki_prefix {
-        return Err(Error.Encoding)
+        return Err(Encoding)
     }
     return Ok(der[spki_prefix.len()..].copy())
 }
@@ -159,12 +159,12 @@ pub fn public_pem(public: string) -> Result[string, Error] {
 
 /// The secret of the first "PRIVATE KEY" block of a PEM text.
 pub fn private_from_pem(text: string) -> Result[string, Error] {
-    let der = pem.find(text, "PRIVATE KEY")? or return Err(Error.Encoding)
+    let der = pem.find(text, "PRIVATE KEY")? or return Err(Encoding)
     return private_from_der(der)
 }
 
 /// The public key of the first "PUBLIC KEY" block of a PEM text.
 pub fn public_from_pem(text: string) -> Result[string, Error] {
-    let der = pem.find(text, "PUBLIC KEY")? or return Err(Error.Encoding)
+    let der = pem.find(text, "PUBLIC KEY")? or return Err(Encoding)
     return public_from_der(der)
 }

@@ -272,7 +272,7 @@ fn (c: inout Core) fail(code: int, why: string) {
     c.dead_why = why.copy()
     if !c.server {
         for id in c.streams.keys() {
-            c.done.push_back((id, Err(Error.Closed(code: code, what: why.copy()))))
+            c.done.push_back((id, Err(Closed(code: code, what: why.copy()))))
         }
     }
     c.streams.clear()
@@ -340,7 +340,7 @@ fn (c: inout Core) remember(id: u32, by_us: bool) {
 fn (c: inout Core) stream_error(id: u32, code: int) {
     c.rst(id, code)
     if let Some(st) = c.streams.remove(id) {
-        if !c.server { c.done.push_back((id, Err(Error.Reset(code: code)))) }
+        if !c.server { c.done.push_back((id, Err(Reset(code: code)))) }
         c.retire(st, true)
     } else {
         c.remember(id, true)
@@ -612,7 +612,7 @@ fn (c: inout Core) on_data(flags: u8, id: u32, payload: string) {
                 c.answer(st, http.response(413, "payload too large\n"))
             } else {
                 c.rst(id, cancel)
-                c.done.push_back((id, Err(Error.Http(err: http.Error.BodyTooLarge(limit: c.http.max_body)))))
+                c.done.push_back((id, Err(Http(err: http.Error.BodyTooLarge(limit: c.http.max_body)))))
                 c.retire(st, true)
             }
             c.refill()
@@ -878,7 +878,7 @@ fn (c: inout Core) on_goaway(id: u32, payload: string) {
     for sid in c.streams.keys() {
         if sid > last {
             let st = c.streams.remove(sid) or continue
-            c.done.push_back((sid, Err(Error.Unprocessed)))
+            c.done.push_back((sid, Err(Unprocessed)))
             c.retire(st, false)
         }
     }
@@ -1172,7 +1172,7 @@ fn (c: inout Core) response_head(id: u32, fields: List[Field], end: bool, overfl
     }
     if overflow {
         c.rst(id, cancel)
-        c.done.push_back((id, Err(Error.Http(err: http.Error.HeadersTooLarge(what: f"a header list of more than {c.lim.max_header_list} bytes")))))
+        c.done.push_back((id, Err(Http(err: http.Error.HeadersTooLarge(what: f"a header list of more than {c.lim.max_header_list} bytes")))))
         c.retire(st, true)
         return
     }
@@ -1180,7 +1180,7 @@ fn (c: inout Core) response_head(id: u32, fields: List[Field], end: bool, overfl
         Ok(head)  => head
         Err(what) => {
             c.rst(id, protocol_error)
-            c.done.push_back((id, Err(Error.Http(err: http.Error.Malformed(what: "response: " + what)))))
+            c.done.push_back((id, Err(Http(err: http.Error.Malformed(what: "response: " + what)))))
             c.retire(st, true)
             return
         }
@@ -1189,7 +1189,7 @@ fn (c: inout Core) response_head(id: u32, fields: List[Field], end: bool, overfl
     let status = if code.len() == 3 { parse_length(code) or 0 } else { 0 }
     if status < 100 || status == 101 || (status < 200 && end) {
         c.rst(id, protocol_error)
-        c.done.push_back((id, Err(Error.Http(err: http.Error.Malformed(what: f"response status {code}")))))
+        c.done.push_back((id, Err(Http(err: http.Error.Malformed(what: f"response status {code}")))))
         c.retire(st, true)
         return
     }
@@ -1204,7 +1204,7 @@ fn (c: inout Core) response_head(id: u32, fields: List[Field], end: bool, overfl
     st.declared = head.declared
     if st.declared > 0 && size(st.declared) > c.http.max_body && !st.head_only {
         c.rst(id, cancel)
-        c.done.push_back((id, Err(Error.Http(err: http.Error.BodyTooLarge(limit: c.http.max_body)))))
+        c.done.push_back((id, Err(Http(err: http.Error.BodyTooLarge(limit: c.http.max_body)))))
         c.retire(st, true)
         return
     }
@@ -1264,7 +1264,7 @@ fn (c: inout Core) respond(id: u32, resp: http.Response) {
 // A client's: opens a stream for a request and returns its number.
 // The request is one http checked (Client.outgoing).
 fn (c: inout Core) request(req: http.Request) -> Result[u32, Error] {
-    if c.dead || c.goaway_recv || c.goaway_sent || c.next_id > 0x7fffffff { return Err(Error.Unprocessed) }
+    if c.dead || c.goaway_recv || c.goaway_sent || c.next_id > 0x7fffffff { return Err(Unprocessed) }
     let id = c.next_id
     c.next_id += 2
     var authority = (req.headers.get("Host") or "").copy()

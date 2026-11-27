@@ -4,10 +4,10 @@
 // and GraphemeBreakTest.txt) and the comparison of every code point
 // with Python's unicodedata run from Go, internal/unicodegen.
 
-fn nfc(s: string) -> string { return normalize(s, Form.Nfc) }
-fn nfd(s: string) -> string { return normalize(s, Form.Nfd) }
-fn nfkc(s: string) -> string { return normalize(s, Form.Nfkc) }
-fn nfkd(s: string) -> string { return normalize(s, Form.Nfkd) }
+fn nfc(s: string) -> string { return normalize(s, Nfc) }
+fn nfd(s: string) -> string { return normalize(s, Nfd) }
+fn nfkc(s: string) -> string { return normalize(s, Nfkc) }
+fn nfkd(s: string) -> string { return normalize(s, Nfkd) }
 
 @test fn normal_forms() {
     assert(nfc("e\u{301}") == "\u{E9}" && nfd("\u{E9}") == "e\u{301}", "e with acute composes and decomposes")
@@ -30,19 +30,19 @@ fn nfkd(s: string) -> string { return normalize(s, Form.Nfkd) }
 }
 
 @test fn quick_check() {
-    assert(is_normalized("plain", Form.Nfkd) && is_normalized("\u{E9}", Form.Nfc) && !is_normalized("\u{E9}", Form.Nfd), "composed text")
-    assert(!is_normalized("e\u{301}", Form.Nfc) && is_normalized("e\u{301}", Form.Nfd), "decomposed text")
-    assert(is_normalized("q\u{301}", Form.Nfc), "a mark that may compose and does not")
-    assert(!is_normalized("s\u{307}\u{323}", Form.Nfd), "marks out of order")
-    assert(!is_normalized("\u{D55C}", Form.Nfd) && is_normalized("\u{D55C}", Form.Nfc), "Hangul")
-    assert(is_normalized("\u{FB01}", Form.Nfc) && !is_normalized("\u{FB01}", Form.Nfkc), "a ligature")
+    assert(is_normalized("plain", Nfkd) && is_normalized("\u{E9}", Nfc) && !is_normalized("\u{E9}", Nfd), "composed text")
+    assert(!is_normalized("e\u{301}", Nfc) && is_normalized("e\u{301}", Nfd), "decomposed text")
+    assert(is_normalized("q\u{301}", Nfc), "a mark that may compose and does not")
+    assert(!is_normalized("s\u{307}\u{323}", Nfd), "marks out of order")
+    assert(!is_normalized("\u{D55C}", Nfd) && is_normalized("\u{D55C}", Nfc), "Hangul")
+    assert(is_normalized("\u{FB01}", Nfc) && !is_normalized("\u{FB01}", Nfkc), "a ligature")
     assert(equivalent("\u{C5}", "A\u{30A}") && equivalent("\u{212B}", "\u{C5}") && !equivalent("\u{FB01}", "fi"), "canonical equivalence")
 }
 
 @test fn bytes_that_are_not_text() {
     assert(nfc("e\u{301}\xFFe\u{301}") == "\u{E9}\xFF\u{E9}", "an invalid byte passes through and ends the run")
     assert(nfd("\xC3") == "\xC3" && nfc("a\xE2\x82") == "a\xE2\x82", "a truncated sequence passes through")
-    assert(is_normalized("\xFF\xFE", Form.Nfc), "and is normal, there being nothing to change")
+    assert(is_normalized("\xFF\xFE", Nfc), "and is normal, there being nothing to change")
 }
 
 // A small generator, so the test depends on nothing.

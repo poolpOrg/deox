@@ -105,8 +105,8 @@ fn leaves_early(tty: own os.File) -> bool {
 }
 
 @test fn escape_sequences() {
-    assert(fg(Color.Red) == "\x1b[31m" && fg(Color.BrightWhite) == "\x1b[97m" && bg(Color.Blue) == "\x1b[44m" && bg(Color.BrightBlack) == "\x1b[100m", "colours")
-    assert(paint("x", Color.Green, true) == "\x1b[32mx\x1b[0m" && paint("x", Color.Green, false) == "x", "painted only when asked")
+    assert(fg(Red) == "\x1b[31m" && fg(BrightWhite) == "\x1b[97m" && bg(Blue) == "\x1b[44m" && bg(BrightBlack) == "\x1b[100m", "colours")
+    assert(paint("x", Green, true) == "\x1b[32mx\x1b[0m" && paint("x", Green, false) == "x", "painted only when asked")
     assert(bold() == "\x1b[1m" && underline() == "\x1b[4m" && reset() == "\x1b[0m", "styles")
     assert(move_to(3, 7) == "\x1b[3;7H" && up(2) == "\x1b[2A" && down(1) == "\x1b[1B" && right(5) == "\x1b[5C" && left(9) == "\x1b[9D", "the cursor")
     assert(clear_screen() == "\x1b[2J\x1b[H" && clear_line() == "\x1b[2K\r" && hide_cursor() == "\x1b[?25l" && show_cursor() == "\x1b[?25h", "clearing")

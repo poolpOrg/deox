@@ -76,28 +76,28 @@ fn (f: inout Flags) declare(name: string, short: string, kind: Kind, default_: s
 
 /// A flag that is false unless given; short may be "".
 pub fn (f: inout Flags) bool(name: string, short: string, help: string) {
-    f.declare(name, short, Kind.Bool, "false", help)
+    f.declare(name, short, Bool, "false", help)
 }
 
 /// A flag holding a decimal integer; short may be "".
 pub fn (f: inout Flags) int(name: string, short: string, default_: int, help: string) {
-    f.declare(name, short, Kind.Int, f"{default_}", help)
+    f.declare(name, short, Int, f"{default_}", help)
 }
 
 /// A flag holding a number as strings.parse_float reads it; short may
 /// be "".
 pub fn (f: inout Flags) float(name: string, short: string, default_: f64, help: string) {
-    f.declare(name, short, Kind.Float, f"{default_}", help)
+    f.declare(name, short, Float, f"{default_}", help)
 }
 
 /// A flag holding any text; short may be "".
 pub fn (f: inout Flags) string(name: string, short: string, default_: string, help: string) {
-    f.declare(name, short, Kind.Str, default_, help)
+    f.declare(name, short, Str, default_, help)
 }
 
 /// A flag holding a duration written as 1h30m, 250ms or 1.5s.
 pub fn (f: inout Flags) duration(name: string, short: string, default_: time.Duration, help: string) {
-    f.declare(name, short, Kind.Span, default_.format(), help)
+    f.declare(name, short, Span, default_.format(), help)
 }
 
 fn (f: Flags) find(name: string) -> Option[size] {
@@ -144,7 +144,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
             only_positional = true
             continue
         }
-        if arg == "--help" || arg == "-h" { return Err(Error.Help) }
+        if arg == "--help" || arg == "-h" { return Err(Help) }
         var name = if strings.starts_with(arg, "--") { arg[2..].copy() } else { arg[1..].copy() }
         var value: Option[string] = None
         match strings.index(name, "=") {
@@ -154,7 +154,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
             }
             None     => { }
         }
-        let idx = f.find(name) or return Err(Error.Unknown(name: arg.copy()))
+        let idx = f.find(name) or return Err(Unknown(name: arg.copy()))
         let (full, is_bool) = {
             let spec = f.specs.get(idx) or panic("flag: index")
             let b = match spec.kind {
@@ -170,7 +170,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
                 if is_bool {
                     v = "true"
                 } else {
-                    if i >= args.len() { return Err(Error.Missing(name: arg.copy())) }
+                    if i >= args.len() { return Err(Missing(name: arg.copy())) }
                     v = (args.get(i) or "").copy()
                     i += 1
                 }
@@ -180,7 +180,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
             let spec = f.specs.get(idx) or panic("flag: index")
             f.check(spec, v)
         }
-        if !good { return Err(Error.Bad(name: arg.copy(), value: v.copy())) }
+        if !good { return Err(Bad(name: arg.copy(), value: v.copy())) }
         f.values.insert(full, v)
     }
     return Ok(())

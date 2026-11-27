@@ -33,7 +33,7 @@ fn serve_echo(opts: Options) -> Result[(string, context.Context), Error] {
     let ctx = context.with_cancel(context.background())
     let l = match net.listen("127.0.0.1:0") {
         Ok(l)  => l
-        Err(e) => return Err(Error.Io(err: e))
+        Err(e) => return Err(Io(err: e))
     }
     let addr = l.addr()
     spawn serve_until(l, Echo{ opts: opts.copy() }, ctx.copy())
@@ -73,7 +73,7 @@ fn kind(e: Error) -> string {
     // Sizes around the three forms of a length.
     for n in [125, 126, 127, 65535, 65536, 300000] {
         let data = strings.repeat("a", size(n))
-        c.write(Message.Binary(data: data.copy()))?
+        c.write(Binary(data: data.copy()))?
         match c.read()? {
             Binary(b) => assert(b == data, f"{n} bytes came back as {b.len()}")
             Text(_)   => panic("binary came back as text")

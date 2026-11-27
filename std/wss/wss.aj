@@ -55,10 +55,10 @@ pub fn dial_with(target: string, opts: websocket.Options, config: tls.Config) ->
 pub fn dial_ctx(ctx: context.Context, target: string, opts: websocket.Options, config: tls.Config) -> Result[websocket.Conn, Error] {
     let u = match url.parse(target) {
         Ok(u)  => u
-        Err(e) => return Err(Error.WebSocket(err: websocket.Error.Url(what: e.message())))
+        Err(e) => return Err(WebSocket(err: websocket.Error.Url(what: e.message())))
     }
     if u.scheme != "wss" { return Ok(websocket.dial_ctx(ctx, target, opts)?) }
-    if u.host.len() == 0 { return Err(Error.WebSocket(err: websocket.Error.Url(what: "a WebSocket URL without a host"))) }
+    if u.host.len() == 0 { return Err(WebSocket(err: websocket.Error.Url(what: "a WebSocket URL without a host"))) }
     // Whose deadline comes first: the handshake's own is reported as
     // Timeout, the context's as the context's doing.
     let at = time.unix_nanos() + opts.handshake_timeout.nanos()
@@ -78,7 +78,7 @@ pub fn dial_ctx(ctx: context.Context, target: string, opts: websocket.Options, c
     limit.cancel()
     return match own outcome {
         Ok(conn) => Ok(conn)
-        Err(e)   => if late && cancelled(e) { Err(Error.WebSocket(err: websocket.Error.Timeout)) } else { Err(e) }
+        Err(e)   => if late && cancelled(e) { Err(WebSocket(err: websocket.Error.Timeout)) } else { Err(e) }
     }
 }
 
@@ -99,7 +99,7 @@ fn dial_within(limit: context.Context, u: url.Url, target: string, opts: websock
     // handshakes; the WebSocket connection replaces it afterwards.
     let tcp = match net.dial_until(addr, limit.done()) {
         Ok(tcp) => tcp
-        Err(e)  => return Err(Error.WebSocket(err: match e {
+        Err(e)  => return Err(WebSocket(err: match e {
             Cancelled => websocket.Error.Cancelled
             _         => websocket.Error.Io(err: e)
         }))
@@ -109,7 +109,7 @@ fn dial_within(limit: context.Context, u: url.Url, target: string, opts: websock
     let name = if cfg.server_name.len() > 0 { cfg.server_name.copy() } else { u.host.copy() }
     let secure = match tls.client(tcp, cfg, name) {
         Ok(c)  => c
-        Err(e) => return Err(if e.is_cancelled() { Error.WebSocket(err: websocket.Error.Cancelled) } else { Error.Tls(err: e) })
+        Err(e) => return Err(if e.is_cancelled() { WebSocket(err: websocket.Error.Cancelled) } else { Tls(err: e) })
     }
     return Ok(websocket.client(secure, target, opts)?)
 }

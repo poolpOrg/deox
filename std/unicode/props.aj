@@ -96,8 +96,8 @@ pub fn caseless_equal(a: string, b: string) -> bool {
 /// NFD(fold(NFD(a))) == NFD(fold(NFD(b))).
 pub fn canonical_caseless_equal(a: string, b: string) -> bool {
     if a == b { return true }
-    let x = normalize(fold_string(normalize(a, Form.Nfd)), Form.Nfd)
-    let y = normalize(fold_string(normalize(b, Form.Nfd)), Form.Nfd)
+    let x = normalize(fold_string(normalize(a, Nfd)), Nfd)
+    let y = normalize(fold_string(normalize(b, Nfd)), Nfd)
     return x == y
 }
 
@@ -175,7 +175,7 @@ pub fn (c: Category) name() -> string {
 
 /// The general category of r.
 pub fn category(r: rune) -> Category {
-    return Category.from_ordinal(start_of(category_starts[..], u32(r))) or Category.Cn
+    return Category.from_ordinal(start_of(category_starts[..], u32(r))) or Cn
 }
 
 /// Whether r is a combining mark (categories Mn, Mc and Me).

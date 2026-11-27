@@ -21,7 +21,7 @@ fn kind(e: pkey.Error) -> string {
     }
 }
 
-let curves: [3]Curve = [Curve.P256, Curve.P384, Curve.P521]
+let curves: [3]Curve = [P256, P384, P521]
 
 fn hash_for(c: Curve) -> string {
     return match c {
@@ -44,7 +44,7 @@ fn hash_for(c: Curve) -> string {
         if f[1] == "valid" {
             assert(got, f"case {f[0]} ({f[2]}) does not verify")
             // The same signature at fixed width.
-            let fixed = signature_to_raw(Curve.P256, raw(f[5])) or panic(f"case {f[0]}: no fixed-width form")
+            let fixed = signature_to_raw(P256, raw(f[5])) or panic(f"case {f[0]}: no fixed-width form")
             assert(key.verify_raw("sha256", raw(f[4]), fixed)?, f"case {f[0]} does not verify at fixed width")
             valid += 1
         } else {
@@ -65,9 +65,9 @@ fn hash_for(c: Curve) -> string {
         let got = key.verify_raw("sha256", raw(f[4]), raw(f[5]))?
         if f[1] == "valid" {
             assert(got, f"case {f[0]} ({f[2]}) does not verify")
-            let der = signature_to_der(Curve.P256, raw(f[5])) or panic(f"case {f[0]}: no DER form")
+            let der = signature_to_der(P256, raw(f[5])) or panic(f"case {f[0]}: no DER form")
             assert(key.verify("sha256", raw(f[4]), der)?, f"case {f[0]} does not verify in DER")
-            assert(signature_to_raw(Curve.P256, der) == Some(raw(f[5])), f"case {f[0]} does not convert back")
+            assert(signature_to_raw(P256, der) == Some(raw(f[5])), f"case {f[0]} does not convert back")
             valid += 1
         } else {
             assert(f[1] == "invalid" && !got, f"case {f[0]} ({f[2]}) verifies")
@@ -121,8 +121,8 @@ fn hash_for(c: Curve) -> string {
     // r = 1, s = 2 on P-256, and the ways not to write it.
     let good = raw("3006020101020102")
     let one_two = strings.repeat("\x00", 31) + "\x01" + strings.repeat("\x00", 31) + "\x02"
-    assert(signature_to_raw(Curve.P256, good) == Some(one_two.copy()), "r = 1, s = 2")
-    assert(signature_to_der(Curve.P256, one_two) == Some(good.copy()), "and back")
+    assert(signature_to_raw(P256, good) == Some(one_two.copy()), "r = 1, s = 2")
+    assert(signature_to_der(P256, one_two) == Some(good.copy()), "and back")
     let bad = [
         "308106020101020102",      // the length in the long form
         "30060201010201020000",    // bytes after
@@ -137,22 +137,22 @@ fn hash_for(c: Curve) -> string {
         "",
     ]
     for b in bad {
-        match signature_to_raw(Curve.P256, raw(b)) {
+        match signature_to_raw(P256, raw(b)) {
             Some(_) => panic(f"{b} read as a signature")
             None    => { }
         }
     }
     // A high bit takes a zero in front, and only then.
     let high = strings.repeat("\xff", 32) + strings.repeat("\x00", 31) + "\x80"
-    let der = signature_to_der(Curve.P256, high) or panic("a fixed-width signature")
+    let der = signature_to_der(P256, high) or panic("a fixed-width signature")
     assert(hex.encode(der) == "3027022100" + strings.repeat("ff", 32) + "02020080", hex.encode(der))
-    assert(signature_to_raw(Curve.P256, der) == Some(high.copy()), "and back")
+    assert(signature_to_raw(P256, der) == Some(high.copy()), "and back")
     // A number too large for the curve, and the wrong width.
-    match signature_to_raw(Curve.P256, signature_to_der(Curve.P384, strings.repeat("\x01", 96)) or panic("P-384")) {
+    match signature_to_raw(P256, signature_to_der(P384, strings.repeat("\x01", 96)) or panic("P-384")) {
         Some(_) => panic("48 bytes in a P-256 signature")
         None    => { }
     }
-    match signature_to_der(Curve.P256, strings.repeat("\x01", 63)) {
+    match signature_to_der(P256, strings.repeat("\x01", 63)) {
         Some(_) => panic("63 bytes")
         None    => { }
     }
@@ -199,7 +199,7 @@ fn hash_for(c: Curve) -> string {
 }
 
 @test fn refusals() -> Result[(), pkey.Error] {
-    let key = generate(Curve.P256)?
+    let key = generate(P256)?
     let public = key.public_key()?
     let point = public.point()?
     // Not on the curve: y plus one.
@@ -214,28 +214,28 @@ fn hash_for(c: Curve) -> string {
         strings.repeat("\x00", 65),
         "\x00",
     ] {
-        match public_from_point(Curve.P256, bad) {
+        match public_from_point(P256, bad) {
             Ok(_)  => panic(f"{hex.encode(bad)} is not a point")
             Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))
         }
     }
     // A point of P-256 is not one of P-384.
-    match public_from_point(Curve.P384, point) {
+    match public_from_point(P384, point) {
         Ok(_)  => panic("a P-256 point on P-384")
         Err(e) => assert(kind(e) == "encoding: a point of P-384", kind(e))
     }
     // Scalars out of range: zero, the order and all ones.
     let order = raw("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
     for bad in [strings.repeat("\x00", 32), order, strings.repeat("\xff", 32), "\x01"] {
-        match private_from_scalar(Curve.P256, bad) {
+        match private_from_scalar(P256, bad) {
             Ok(_)  => panic(f"{hex.encode(bad)} is not a scalar")
             Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))
         }
     }
     // The order less one is the last scalar.
     let last = raw("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632550")
-    assert(private_from_scalar(Curve.P256, last)?.scalar()? == last, "n - 1")
-    assert(private_from_scalar(Curve.P256, strings.repeat("\x00", 31) + "\x01")?.scalar()?.len() == 32, "one, at full width")
+    assert(private_from_scalar(P256, last)?.scalar()? == last, "n - 1")
+    assert(private_from_scalar(P256, strings.repeat("\x00", 31) + "\x01")?.scalar()?.len() == 32, "one, at full width")
     match key.sign("whirlpool-9", "m") {
         Ok(_)  => panic("an unknown hash")
         Err(e) => assert(kind(e) == "hash: whirlpool-9", kind(e))
@@ -255,12 +255,12 @@ fn hash_for(c: Curve) -> string {
 }
 
 @bench fn sign_p256(n: int) {
-    let key = generate(Curve.P256) or panic("a key")
+    let key = generate(P256) or panic("a key")
     for _ in 0..n { discard key.sign("sha256", "message") }
 }
 
 @bench fn verify_p256(n: int) {
-    let key = generate(Curve.P256) or panic("a key")
+    let key = generate(P256) or panic("a key")
     let public = key.public_key() or panic("the public key")
     let sig = key.sign("sha256", "message") or panic("signing")
     for _ in 0..n { discard public.verify("sha256", "message", sig) }

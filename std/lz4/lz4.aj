@@ -64,7 +64,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn corrupt[T](at: size, why: string) -> Result[T, Error] {
-    return Err(Error.Corrupt(at: at, why: why.copy()))
+    return Err(Corrupt(at: at, why: why.copy()))
 }
 
 // What run reports instead of an error value.
@@ -146,7 +146,7 @@ fn run(out: inout strbuf, floor: size, blk: string, most: size) -> int {
 pub fn decompress_block(data: string, max: size) -> Result[string, Error] {
     var out = strbuf()
     let code = run(&out, 0, data, max)
-    if code == run_large { return Err(Error.TooLarge(limit: max)) }
+    if code == run_large { return Err(TooLarge(limit: max)) }
     if code != run_ok { return corrupt(0, run_message(code)) }
     return Ok(out.into_string())
 }
@@ -425,7 +425,7 @@ fn frame_header(data: string, at: size) -> Result[Option[Frame], Error] {
     if bd >> 4 < 4 { return corrupt(at + 5, "an unknown block size") }
     let len: size = 7 + (if flags & 8 != 0 { 8 } else { 0 }) + (if flags & 1 != 0 { 4 } else { 0 })
     if n < len { return Ok(None) }
-    if u8.truncate(xxhash.sum32(data[at + 4..at + len - 1], 0) >> 8) != data[at + len - 1] { return Err(Error.Checksum(of: "header")) }
+    if u8.truncate(xxhash.sum32(data[at + 4..at + len - 1], 0) >> 8) != data[at + len - 1] { return Err(Checksum(of: "header")) }
     var content: u64 = 0
     if flags & 8 != 0 {
         for k in 0..size(8) { content |= u64(data[at + 6 + k]) << (8 * u64(k)) }
@@ -460,11 +460,11 @@ pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
     r.whole = true
     while r.state != at_end {
         r.step()?
-        if r.win.len() > max { return Err(Error.TooLarge(limit: max)) }
+        if r.win.len() > max { return Err(TooLarge(limit: max)) }
     }
     let out = replace(&r.win, strbuf()).into_string()
     for f in r.sums {
-        if xxhash.sum32(out[f.from..f.to], 0) != f.sum { return Err(Error.Checksum(of: "content")) }
+        if xxhash.sum32(out[f.from..f.to], 0) != f.sum { return Err(Checksum(of: "content")) }
     }
     return Ok(out)
 }
@@ -589,7 +589,7 @@ fn (r: inout Reader[R]) collect() {
 // truncated is the error of an input that ends where it is: every byte
 // the source gave has been read into buf by then.
 fn (r: Reader[R]) truncated() -> Error {
-    return Error.Truncated(at: r.taken + r.buf.len(), frame: r.frames + 1)
+    return Truncated(at: r.taken + r.buf.len(), frame: r.frames + 1)
 }
 
 // step decodes the next thing in the input: a frame header, a block,
@@ -676,7 +676,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             want = if have >= 4 + len + tail { 0 } else { 4 + len + tail - have }
             if have >= 4 + len + tail {
                 let data = r.buf[r.pos + 4..r.pos + 4 + len].copy()
-                if r.frame.block_checksum && xxhash.sum32(data, 0) != u32_at(r.buf, r.pos + 4 + len) { return Err(Error.Checksum(of: "block")) }
+                if r.frame.block_checksum && xxhash.sum32(data, 0) != u32_at(r.buf, r.pos + 4 + len) { return Err(Checksum(of: "block")) }
                 let before = r.total()
                 if raw {
                     r.win.push(data)
@@ -703,7 +703,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         if r.whole {
             r.sums.push(Span{ from: r.floor, to: r.total(), sum: want_sum })
         } else if r.sum.sum() != want_sum {
-            return Err(Error.Checksum(of: "content"))
+            return Err(Checksum(of: "content"))
         }
         r.pos += 4
         r.frames += 1

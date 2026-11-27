@@ -45,12 +45,12 @@ struct Config {
 }
 
 fn number(s: string) -> Result[int, NumError] {
-    if s.len() == 0 { return Err(NumError.Empty) }
+    if s.len() == 0 { return Err(Empty) }
     var n = 0
     for i in 0..s.len() {
-        if s[i] < '0' || s[i] > '9' { return Err(NumError.BadDigit(text: s.copy())) }
+        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s.copy())) }
         n = n * 10 + int(s[i] - '0')
-        if n > 65535 { return Err(NumError.TooLarge(text: s.copy())) }
+        if n > 65535 { return Err(TooLarge(text: s.copy())) }
     }
     return Ok(n)
 }
@@ -64,7 +64,7 @@ fn load(text: string) -> Result[Config, LoadError] {
         n += 1
         if line.len() == 0 { continue }
         // or with a return: an absence becomes this layer's error.
-        let eq = strings.index(line, "=") or return Err(LoadError.Syntax(line: n))
+        let eq = strings.index(line, "=") or return Err(Syntax(line: n))
         let value = line[eq + 1..]
         match line[..eq] {
             "host"    => { host = Some(value.copy()) }
@@ -72,12 +72,12 @@ fn load(text: string) -> Result[Config, LoadError] {
             // whose payload is that type.
             "port"    => { port = Some(number(value)?) }
             "retries" => { retries = Some(number(value)?) }
-            other     => return Err(LoadError.Unknown(key: other.copy()))
+            other     => return Err(Unknown(key: other.copy()))
         }
     }
     return Ok(Config{
-        host: host or return Err(LoadError.Missing(key: "host")),
-        port: port or return Err(LoadError.Missing(key: "port")),
+        host: host or return Err(Missing(key: "host")),
+        port: port or return Err(Missing(key: "port")),
         retries: retries,
     })
 }

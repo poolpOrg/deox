@@ -41,19 +41,19 @@ fn (a: inout Account) apply(c: Command) -> Result[(), BankError] {
         Deposit(amount)  => a.balance += amount
         Withdraw(amount) => {
             if amount > a.balance {
-                return Err(BankError.Insufficient(needed: amount, available: a.balance))
+                return Err(Insufficient(needed: amount, available: a.balance))
             }
             a.balance -= amount
         }
         Rename(to)       => a.owner = to.copy()
-        Close            => return Err(BankError.Closed)
+        Close            => return Err(Closed)
     }
     return Ok(())
 }
 
 fn amount(text: string) -> Result[int, BankError] {
-    let n = strings.parse_int(text) or return Err(BankError.BadAmount(text: text.copy()))
-    if n <= 0 { return Err(BankError.BadAmount(text: text.copy())) }
+    let n = strings.parse_int(text) or return Err(BadAmount(text: text.copy()))
+    if n <= 0 { return Err(BadAmount(text: text.copy())) }
     return Ok(n)
 }
 
@@ -62,11 +62,11 @@ fn Command.parse(line: string) -> Result[Command, BankError] {
     let verb = words.get(0) or ""
     let arg = words.get(1) or ""
     return match verb {
-        "deposit"  => Ok(Command.Deposit(amount: amount(arg)?))
-        "withdraw" => Ok(Command.Withdraw(amount: amount(arg)?))
-        "rename"   => Ok(Command.Rename(to: arg.copy()))
-        "close"    => Ok(Command.Close)
-        other      => Err(BankError.UnknownCommand(word: other.copy()))
+        "deposit"  => Ok(Deposit(amount: amount(arg)?))
+        "withdraw" => Ok(Withdraw(amount: amount(arg)?))
+        "rename"   => Ok(Rename(to: arg.copy()))
+        "close"    => Ok(Close)
+        other      => Err(UnknownCommand(word: other.copy()))
     }
 }
 
@@ -122,8 +122,14 @@ them too: `List[int].with_capacity(64)` is an empty list with room for
 ## Enums carry data
 
 An `enum` is one of several variants, and a variant may carry fields.
-`Command.Deposit(amount: 50)` builds one. This is Rust's `enum` and
-what Python spells with a union of dataclasses; Go has nothing like it.
+`Command.Deposit(amount: 50)` builds one. This is a C tagged union
+whose tag the compiler keeps for you, Rust's `enum`, and what Python
+spells with a union of dataclasses; Go has nothing like it.
+
+Where the type wanted is already the enum, the variant is written
+alone: a function that returns `Result[Command, BankError]` writes
+`Ok(Deposit(amount: n))` and `Err(Closed)`. Where nothing says which
+enum, as in `let c = Command.Close`, name it.
 
 `match` takes an enum apart. The patterns name the variants and bind
 their fields:
@@ -178,7 +184,7 @@ fn add_item(o: inout Order, price: Money) {
             total += price
         }
         Paid(_)            => { }
-        Cancelled          => o = Order.Open(items: 1, total: price.copy())
+        Cancelled          => o = Open(items: 1, total: price.copy())
     }
 }
 

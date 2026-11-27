@@ -56,8 +56,8 @@ pub fn (c: Context) is_done() -> bool {
 /// Why the context is done, or None while it is not.
 pub fn (c: Context) err() -> Option[Error] {
     return match c.state.load() {
-        1 => Some(Error.Cancelled)
-        2 => Some(Error.DeadlineExceeded)
+        1 => Some(Cancelled)
+        2 => Some(DeadlineExceeded)
         _ => None
     }
 }

@@ -164,10 +164,10 @@ fn expand(seed: string) -> Signer {
 /// seed and its public key, which are checked against each other.
 pub fn signer(private: string) -> Result[Signer, Error] {
     if private.len() != seed_size && private.len() != private_key_size {
-        return Err(Error.KeyLength(got: private.len()))
+        return Err(KeyLength(got: private.len()))
     }
     let s = expand(private[0..seed_size])
-    if private.len() == private_key_size && private[seed_size..] != text32(s.public) { return Err(Error.Mismatch) }
+    if private.len() == private_key_size && private[seed_size..] != text32(s.public) { return Err(Mismatch) }
     return Ok(s)
 }
 
@@ -191,7 +191,7 @@ pub fn public_key(private: string) -> Result[string, Error] {
 /// The long form of a private key: the seed followed by its public
 /// key, 64 bytes, as libsodium, Go and NaCl hold one.
 pub fn private_key(seed: string) -> Result[string, Error] {
-    if seed.len() != seed_size { return Err(Error.KeyLength(got: seed.len())) }
+    if seed.len() != seed_size { return Err(KeyLength(got: seed.len())) }
     return Ok(seed + text32(expand(seed).public))
 }
 
@@ -280,7 +280,7 @@ pub fn verify(public: string, msg: string, sig: string) -> bool {
 /// bytes, which names the protocol or the purpose. Only `verify_ctx`
 /// with the same context accepts it.
 pub fn sign_ctx(private: string, msg: string, context: string) -> Result[string, Error] {
-    if context.len() == 0 || context.len() > 255 { return Err(Error.ContextLength(got: context.len())) }
+    if context.len() == 0 || context.len() > 255 { return Err(ContextLength(got: context.len())) }
     return Ok(signer(private)?.sign_variant(0, context, msg))
 }
 
@@ -294,7 +294,7 @@ pub fn verify_ctx(public: string, msg: string, sig: string, context: string) -> 
 /// Ed25519ph: the signature of the SHA-512 of msg, with a context of
 /// 0 to 255 bytes. Only `verify_ph` with the same context accepts it.
 pub fn sign_ph(private: string, msg: string, context: string) -> Result[string, Error] {
-    if context.len() > 255 { return Err(Error.ContextLength(got: context.len())) }
+    if context.len() > 255 { return Err(ContextLength(got: context.len())) }
     return Ok(signer(private)?.sign_variant(1, context, sha512.sum(msg)))
 }
 
@@ -319,7 +319,7 @@ pub fn private_der(private: string) -> Result[string, Error] {
 
 /// The public key as DER: SubjectPublicKeyInfo.
 pub fn public_der(public: string) -> Result[string, Error] {
-    if public.len() != public_key_size { return Err(Error.KeyLength(got: public.len())) }
+    if public.len() != public_key_size { return Err(KeyLength(got: public.len())) }
     return Ok(spki_prefix + public)
 }
 
@@ -327,7 +327,7 @@ pub fn public_der(public: string) -> Result[string, Error] {
 /// bytes, version 0, no attributes and no public key attached.
 pub fn private_from_der(der: string) -> Result[string, Error] {
     if der.len() != pkcs8_prefix.len() + seed_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
-        return Err(Error.Encoding)
+        return Err(Encoding)
     }
     return Ok(der[pkcs8_prefix.len()..].copy())
 }
@@ -336,7 +336,7 @@ pub fn private_from_der(der: string) -> Result[string, Error] {
 /// checked to be a point: `verify` does that.
 pub fn public_from_der(der: string) -> Result[string, Error] {
     if der.len() != spki_prefix.len() + public_key_size || der[0..spki_prefix.len()] != spki_prefix {
-        return Err(Error.Encoding)
+        return Err(Encoding)
     }
     return Ok(der[spki_prefix.len()..].copy())
 }
@@ -353,12 +353,12 @@ pub fn public_pem(public: string) -> Result[string, Error] {
 
 /// The seed of the first "PRIVATE KEY" block of a PEM text.
 pub fn private_from_pem(text: string) -> Result[string, Error] {
-    let der = pem.find(text, "PRIVATE KEY")? or return Err(Error.Encoding)
+    let der = pem.find(text, "PRIVATE KEY")? or return Err(Encoding)
     return private_from_der(der)
 }
 
 /// The public key of the first "PUBLIC KEY" block of a PEM text.
 pub fn public_from_pem(text: string) -> Result[string, Error] {
-    let der = pem.find(text, "PUBLIC KEY")? or return Err(Error.Encoding)
+    let der = pem.find(text, "PUBLIC KEY")? or return Err(Encoding)
     return public_from_der(der)
 }

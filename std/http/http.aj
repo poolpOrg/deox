@@ -288,8 +288,8 @@ fn parse_chunk_size(s: string) -> Option[size] {
 fn check_headers(h: Headers) -> Result[(), Error] {
     for i in 0..h.names.len() {
         let name = h.names.get(i) or ""
-        if !is_token(name) { return Err(Error.Malformed(what: f"header name {shown(name)}")) }
-        if !is_text(h.values.get(i) or "") { return Err(Error.Malformed(what: f"value of header {name}: control character")) }
+        if !is_token(name) { return Err(Malformed(what: f"header name {shown(name)}")) }
+        if !is_text(h.values.get(i) or "") { return Err(Malformed(what: f"value of header {name}: control character")) }
     }
     return Ok(())
 }
@@ -423,14 +423,14 @@ fn read_line[R: io.Reader](r: inout io.BufReader[R], max: size, what: string) ->
     let (text, found) = r.read_until('\n', max + 2)?
     if !found {
         if text.len() == 0 { return Ok(None) }
-        if text.len() >= max + 2 { return Err(Error.HeadersTooLarge(what: f"{what} longer than {max} bytes")) }
-        return Err(Error.Malformed(what: f"{what}: unexpected end"))
+        if text.len() >= max + 2 { return Err(HeadersTooLarge(what: f"{what} longer than {max} bytes")) }
+        return Err(Malformed(what: f"{what}: unexpected end"))
     }
     if text.len() == 0 || text[text.len() - 1] != '\r' {
-        return Err(Error.Malformed(what: f"{what}: line ending without a carriage return"))
+        return Err(Malformed(what: f"{what}: line ending without a carriage return"))
     }
     let line = text[..text.len() - 1].copy()
-    if !is_text(line) { return Err(Error.Malformed(what: f"{what}: control character")) }
+    if !is_text(line) { return Err(Malformed(what: f"{what}: control character")) }
     return Ok(Some(line))
 }
 
@@ -444,15 +444,15 @@ fn trim_ows(s: string) -> string {
 fn read_headers[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Headers, Error] {
     var h = headers()
     loop {
-        let line = read_line(&r, lim.max_line, "header line")? or return Err(Error.Malformed(what: "headers: unexpected end"))
+        let line = read_line(&r, lim.max_line, "header line")? or return Err(Malformed(what: "headers: unexpected end"))
         if line.len() == 0 { break }
-        if h.len() >= lim.max_headers { return Err(Error.HeadersTooLarge(what: f"more than {lim.max_headers} header fields")) }
+        if h.len() >= lim.max_headers { return Err(HeadersTooLarge(what: f"more than {lim.max_headers} header fields")) }
         // A line that starts with white space continues the one before
         // it for some readers and not for others.
-        if line[0] == ' ' || line[0] == '\t' { return Err(Error.Malformed(what: f"header line {shown(line)}: folded")) }
-        let colon = strings.index(line, ":") or return Err(Error.Malformed(what: f"header line {shown(line)}"))
+        if line[0] == ' ' || line[0] == '\t' { return Err(Malformed(what: f"header line {shown(line)}: folded")) }
+        let colon = strings.index(line, ":") or return Err(Malformed(what: f"header line {shown(line)}"))
         // No space before the colon either: is_token has none.
-        if !is_token(line[..colon]) { return Err(Error.Malformed(what: f"header line {shown(line)}")) }
+        if !is_token(line[..colon]) { return Err(Malformed(what: f"header line {shown(line)}")) }
         h.add(line[..colon], trim_ows(line[colon + 1..]))
     }
     return Ok(h)
@@ -463,7 +463,7 @@ fn read_exact[R: io.Reader](r: inout io.BufReader[R], n: size) -> Result[string,
     var got: size = 0
     while got < n {
         let chunk = r.read(n - got)?
-        if chunk.len() == 0 { return Err(Error.Malformed(what: "body ended early")) }
+        if chunk.len() == 0 { return Err(Malformed(what: "body ended early")) }
         got += chunk.len()
         sb.push(chunk)
     }
@@ -473,33 +473,33 @@ fn read_exact[R: io.Reader](r: inout io.BufReader[R], n: size) -> Result[string,
 fn read_chunked[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[string, Error] {
     var sb = strbuf()
     loop {
-        let line = read_line(&r, lim.max_line, "chunk size")? or return Err(Error.Malformed(what: "chunked body ended early"))
+        let line = read_line(&r, lim.max_line, "chunk size")? or return Err(Malformed(what: "chunked body ended early"))
         // An extension after a semicolon is read and ignored; white
         // space may stand before the semicolon and nowhere else.
         let size_text = match strings.index(line, ";") {
             Some(i) => strings.trim_right(line[..i], " \t")
             None    => line.copy()
         }
-        let n = parse_chunk_size(size_text) or return Err(Error.Malformed(what: f"chunk size {shown(line)}"))
+        let n = parse_chunk_size(size_text) or return Err(Malformed(what: f"chunk size {shown(line)}"))
         if n == 0 { break }
-        if n > lim.max_body || sb.len() + n > lim.max_body { return Err(Error.BodyTooLarge(limit: lim.max_body)) }
+        if n > lim.max_body || sb.len() + n > lim.max_body { return Err(BodyTooLarge(limit: lim.max_body)) }
         sb.push(read_exact(&r, n)?)
         // Exactly the two bytes that end a chunk: one more byte of
         // data than the size said is not looked for further on.
         var end = ""
         while end.len() < 2 {
             let piece = r.read(2 - end.len())?
-            if piece.len() == 0 { return Err(Error.Malformed(what: "chunked body ended early")) }
+            if piece.len() == 0 { return Err(Malformed(what: "chunked body ended early")) }
             end = end + piece
         }
-        if end != "\r\n" { return Err(Error.Malformed(what: "chunk without its CRLF")) }
+        if end != "\r\n" { return Err(Malformed(what: "chunk without its CRLF")) }
     }
     // Trailers, up to the empty line that ends the message: read under
     // the limits of headers, checked as headers are, and dropped.
     discard match read_headers(&r, lim) {
         Ok(trailers) => trailers
         Err(e)       => return Err(match e {
-            Malformed(what) => if what == "headers: unexpected end" { Error.Malformed(what: "chunked body ended early") } else { Error.Malformed(what: what.copy()) }
+            Malformed(what) => if what == "headers: unexpected end" { Malformed(what: "chunked body ended early") } else { Malformed(what: what.copy()) }
             _               => e
         })
     }
@@ -512,7 +512,7 @@ fn read_to_close[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[
     loop {
         let chunk = r.read(65536)?
         if chunk.len() == 0 { break }
-        if sb.len() + chunk.len() > lim.max_body { return Err(Error.BodyTooLarge(limit: lim.max_body)) }
+        if sb.len() + chunk.len() > lim.max_body { return Err(BodyTooLarge(limit: lim.max_body)) }
         sb.push(chunk)
     }
     return Ok(sb.into_string())
@@ -533,19 +533,19 @@ fn framing(h: Headers, lim: Limits, to_close: bool) -> Result[Framing, Error] {
     let encodings = h.get_all("Transfer-Encoding")
     let lengths = h.get_all("Content-Length")
     if encodings.len() > 0 {
-        if lengths.len() > 0 { return Err(Error.Malformed(what: "message with both Content-Length and Transfer-Encoding")) }
+        if lengths.len() > 0 { return Err(Malformed(what: "message with both Content-Length and Transfer-Encoding")) }
         let te = encodings.get(0) or ""
-        if encodings.len() != 1 || !same(te, "chunked") { return Err(Error.Unsupported(what: f"transfer encoding {shown(te)}")) }
-        return Ok(Framing.Chunked)
+        if encodings.len() != 1 || !same(te, "chunked") { return Err(Unsupported(what: f"transfer encoding {shown(te)}")) }
+        return Ok(Chunked)
     }
-    if lengths.len() > 1 { return Err(Error.Malformed(what: "message with more than one Content-Length")) }
+    if lengths.len() > 1 { return Err(Malformed(what: "message with more than one Content-Length")) }
     if lengths.len() == 1 {
         let cl = lengths.get(0) or ""
-        let n = parse_length(cl) or return Err(Error.Malformed(what: f"content length {shown(cl)}"))
-        if n > lim.max_body { return Err(Error.BodyTooLarge(limit: lim.max_body)) }
-        return Ok(Framing.Length(n: n))
+        let n = parse_length(cl) or return Err(Malformed(what: f"content length {shown(cl)}"))
+        if n > lim.max_body { return Err(BodyTooLarge(limit: lim.max_body)) }
+        return Ok(Length(n: n))
     }
-    return Ok(if to_close { Framing.ToClose } else { Framing.Empty })
+    return Ok(if to_close { ToClose } else { Empty })
 }
 
 fn read_framed[R: io.Reader](r: inout io.BufReader[R], f: Framing, lim: Limits) -> Result[string, Error] {
@@ -568,12 +568,12 @@ fn read_request_line[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Res
                 if text.len() > 0 { return Ok(Some(text)) }
             }
             Err(e)   => return Err(match e {
-                HeadersTooLarge(_) => Error.UriTooLong(limit: lim.max_line)
+                HeadersTooLarge(_) => UriTooLong(limit: lim.max_line)
                 _                  => e
             })
         }
     }
-    return Err(Error.Malformed(what: "request line: empty lines only"))
+    return Err(Malformed(what: "request line: empty lines only"))
 }
 
 // A request up to the end of its headers, its body still unread, and
@@ -583,26 +583,26 @@ fn read_request_head[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Res
     // Three words with one space between: a tab is not a space, and a
     // second space is a fourth word.
     let words = strings.split(first, " ")
-    if words.len() != 3 || strings.contains(first, "\t") { return Err(Error.Malformed(what: f"request line {shown(first)}")) }
+    if words.len() != 3 || strings.contains(first, "\t") { return Err(Malformed(what: f"request line {shown(first)}")) }
     let method = (words.get(0) or "").copy()
     let target = words.get(1) or ""
     let proto = (words.get(2) or "").copy()
-    if !is_token(method) { return Err(Error.Malformed(what: f"request line {shown(first)}")) }
-    if proto != "HTTP/1.1" && proto != "HTTP/1.0" { return Err(Error.Malformed(what: f"protocol {shown(proto)}")) }
+    if !is_token(method) { return Err(Malformed(what: f"request line {shown(first)}")) }
+    if proto != "HTTP/1.1" && proto != "HTTP/1.0" { return Err(Malformed(what: f"protocol {shown(proto)}")) }
     let u = url.parse(target)?
     // A path, an absolute http URL, or the asterisk of OPTIONS.
     if !strings.starts_with(target, "/") && target != "*" {
-        if (u.scheme != "http" && u.scheme != "https") || u.host.len() == 0 { return Err(Error.Malformed(what: f"request target {shown(target)}")) }
+        if (u.scheme != "http" && u.scheme != "https") || u.host.len() == 0 { return Err(Malformed(what: f"request target {shown(target)}")) }
     }
     let h = read_headers(&r, lim)?
     // Which host is asked for must not depend on which Host is read.
     let hosts = h.get_all("Host")
-    if hosts.len() > 1 { return Err(Error.Malformed(what: "request with more than one Host")) }
-    if proto == "HTTP/1.1" && hosts.len() == 0 { return Err(Error.Malformed(what: "request without a Host")) }
+    if hosts.len() > 1 { return Err(Malformed(what: "request with more than one Host")) }
+    if proto == "HTTP/1.1" && hosts.len() == 0 { return Err(Malformed(what: "request without a Host")) }
     let host = hosts.get(0) or ""
-    if host.len() > 0 && !is_host(host) { return Err(Error.Malformed(what: f"Host {shown(host)}")) }
+    if host.len() > 0 && !is_host(host) { return Err(Malformed(what: f"Host {shown(host)}")) }
     // Chunks came with 1.1: a 1.0 peer that names them is not one.
-    if proto == "HTTP/1.0" && h.contains("Transfer-Encoding") { return Err(Error.Malformed(what: "Transfer-Encoding in an HTTP/1.0 request")) }
+    if proto == "HTTP/1.0" && h.contains("Transfer-Encoding") { return Err(Malformed(what: "Transfer-Encoding in an HTTP/1.0 request")) }
     let f = framing(h, lim, false)?
     return Ok(Some((Request{ method: method, url: u, proto: proto, headers: h, body: "" }, f)))
 }
@@ -631,14 +631,14 @@ pub fn read_response[R: io.Reader](r: inout io.BufReader[R], head: bool) -> Resu
 
 /// read_response under limits of the caller's.
 pub fn read_response_with[R: io.Reader](r: inout io.BufReader[R], head: bool, lim: Limits) -> Result[Response, Error] {
-    let first = read_line(&r, lim.max_line, "status line")? or return Err(Error.Malformed(what: "response: no status line"))
+    let first = read_line(&r, lim.max_line, "status line")? or return Err(Malformed(what: "response: no status line"))
     let words = strings.split_n(first, " ", 3)
     let proto = words.get(0) or ""
     let code = words.get(1) or ""
     if words.len() < 2 || (proto != "HTTP/1.1" && proto != "HTTP/1.0") || code.len() != 3 {
-        return Err(Error.Malformed(what: f"status line {shown(first)}"))
+        return Err(Malformed(what: f"status line {shown(first)}"))
     }
-    let status = int(parse_length(code) or return Err(Error.Malformed(what: f"status line {shown(first)}")))
+    let status = int(parse_length(code) or return Err(Malformed(what: f"status line {shown(first)}")))
     let phrase = (words.get(2) or "").copy()
     let h = read_headers(&r, lim)?
     var body = ""
@@ -689,19 +689,19 @@ pub fn format_request(req: Request) -> string {
 /// Transfer-Encoding (a body goes out with its length), and no
 /// Content-Length other than the length of the body.
 pub fn check_request(req: Request) -> Result[(), Error] {
-    if !is_token(req.method) { return Err(Error.Malformed(what: f"method {shown(req.method)}")) }
+    if !is_token(req.method) { return Err(Malformed(what: f"method {shown(req.method)}")) }
     check_headers(req.headers)?
-    if req.headers.contains("Transfer-Encoding") { return Err(Error.Unsupported(what: "Transfer-Encoding on a request to send")) }
+    if req.headers.contains("Transfer-Encoding") { return Err(Unsupported(what: "Transfer-Encoding on a request to send")) }
     let lengths = req.headers.get_all("Content-Length")
     if lengths.len() > 1 || (lengths.len() == 1 && (parse_length(lengths.get(0) or "") or req.body.len() + 1) != req.body.len()) {
-        return Err(Error.Malformed(what: "Content-Length that is not the length of the body"))
+        return Err(Malformed(what: "Content-Length that is not the length of the body"))
     }
     let hosts = req.headers.get_all("Host")
-    if hosts.len() > 1 || (hosts.len() == 1 && !is_host(hosts.get(0) or "")) { return Err(Error.Malformed(what: "Host header")) }
-    if hosts.len() == 0 && !is_host(req.url.host) { return Err(Error.Malformed(what: "request without a host")) }
+    if hosts.len() > 1 || (hosts.len() == 1 && !is_host(hosts.get(0) or "")) { return Err(Malformed(what: "Host header")) }
+    if hosts.len() == 0 && !is_host(req.url.host) { return Err(Malformed(what: "request without a host")) }
     let target = req.url.request_uri()
     for i in 0..target.len() {
-        if target[i] <= 0x20 || target[i] == 0x7f { return Err(Error.Malformed(what: "request target: space or control character")) }
+        if target[i] <= 0x20 || target[i] == 0x7f { return Err(Malformed(what: "request target: space or control character")) }
     }
     return Ok(())
 }
@@ -740,14 +740,14 @@ pub fn format_response(resp: Response, head: bool) -> string {
 /// header, names that are tokens, no Transfer-Encoding, and a
 /// Content-Length, if the handler set one, that is a number.
 pub fn check_response(resp: Response) -> Result[(), Error] {
-    if resp.status < 100 || resp.status > 999 { return Err(Error.Malformed(what: f"status {resp.status}")) }
-    if !is_text(resp.reason) { return Err(Error.Malformed(what: "reason phrase: control character")) }
+    if resp.status < 100 || resp.status > 999 { return Err(Malformed(what: f"status {resp.status}")) }
+    if !is_text(resp.reason) { return Err(Malformed(what: "reason phrase: control character")) }
     check_headers(resp.headers)?
-    if resp.headers.contains("Transfer-Encoding") { return Err(Error.Unsupported(what: "Transfer-Encoding on a response to send")) }
+    if resp.headers.contains("Transfer-Encoding") { return Err(Unsupported(what: "Transfer-Encoding on a response to send")) }
     let lengths = resp.headers.get_all("Content-Length")
-    if lengths.len() > 1 { return Err(Error.Malformed(what: "more than one Content-Length")) }
+    if lengths.len() > 1 { return Err(Malformed(what: "more than one Content-Length")) }
     if lengths.len() == 1 {
-        discard parse_length(lengths.get(0) or "") or return Err(Error.Malformed(what: "Content-Length that is not a number"))
+        discard parse_length(lengths.get(0) or "") or return Err(Malformed(what: "Content-Length that is not a number"))
     }
     return Ok(())
 }
@@ -841,10 +841,10 @@ pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: own S, out: Req
 /// with Cancelled.
 pub fn (c: Client) exchange(req: Request, stop: chan ()) -> Result[Response, Error] {
     if req.url.scheme != "http" {
-        if req.url.scheme == "https" { return Err(Error.Unsupported(what: "scheme https: the https package fetches it")) }
-        return Err(Error.Unsupported(what: f"scheme {req.url.scheme}"))
+        if req.url.scheme == "https" { return Err(Unsupported(what: "scheme https: the https package fetches it")) }
+        return Err(Unsupported(what: f"scheme {req.url.scheme}"))
     }
-    if req.url.host.len() == 0 { return Err(Error.Malformed(what: "request without a host")) }
+    if req.url.host.len() == 0 { return Err(Malformed(what: "request without a host")) }
     // Before the connection: a request that cannot be sent reaches nobody.
     let out = c.outgoing(req)?
     let conn = net.dial_until(req.url.host_port(), stop)?
@@ -891,7 +891,7 @@ fn (c: Client) follow(req: own Request, stop: chan ()) -> Result[Response, Error
     loop {
         let resp = c.exchange(current, stop)?
         let next = redirected(current, resp)? or return Ok(resp)
-        if hops >= c.max_redirects { return Err(Error.TooManyRedirects) }
+        if hops >= c.max_redirects { return Err(TooManyRedirects) }
         hops += 1
         current = next
     }
@@ -983,7 +983,7 @@ pub fn (c: Client) send_until(req: own Request, stop: own chan ()) -> Result[Res
     let late = limit.finish()
     return match own out {
         Ok(resp) => Ok(resp)
-        Err(e)   => if late && is_cancelled(e) { Err(Error.Timeout) } else { Err(e) }
+        Err(e)   => if late && is_cancelled(e) { Err(Timeout) } else { Err(e) }
     }
 }
 
@@ -1246,11 +1246,11 @@ fn refusal(e: Error, w: Watch) -> int {
 // Last when something was said, Done when there was nobody to say it
 // to.
 fn refuse[S: io.Reader + io.Writer](r: inout io.BufReader[S], status: int) -> Next {
-    if status == 0 { return Next.Done }
+    if status == 0 { return Done }
     var bad = response(status, strings.to_lower(reason(status)) + "\n")
     bad.headers.set("Connection", "close")
-    io.write_source(&r, format_response(bad, false)) or return Next.Done
-    return Next.Last
+    io.write_source(&r, format_response(bad, false)) or return Done
+    return Last
 }
 
 // What follows a request that was served.
@@ -1273,16 +1273,16 @@ enum Next {
 fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: H, cfg: Server, w: Watch, can_take: bool) -> Next {
     // The head, within its time: this is also how long an idle
     // connection is kept.
-    if !w.arm(cfg.header_timeout) { return Next.Done }
+    if !w.arm(cfg.header_timeout) { return Done }
     let head = read_request_head(&r, cfg.limits)
     let in_time = w.disarm()
     let (first, f) = match own head {
-        Ok(got) => got or return Next.Done
+        Ok(got) => got or return Done
         Err(e)  => return refuse(&r, refusal(e, w))
     }
     if !in_time { return refuse(&r, if w.state.load() == -2 { 408 } else { 0 }) }
     // The body, within its own.
-    if !w.arm(cfg.body_timeout) { return Next.Done }
+    if !w.arm(cfg.body_timeout) { return Done }
     let body = read_framed(&r, f, cfg.limits)
     let body_in_time = w.disarm()
     var req = first
@@ -1312,7 +1312,7 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: 
     if close && !taken { resp.headers.set("Connection", "close") }
     if !w.arm(cfg.write_timeout) {
         discard resp.refuse_take_over()
-        return Next.Done
+        return Done
     }
     let sent = io.write_source(&r, format_response(resp, head_only))
     let written = w.disarm() && match sent {
@@ -1322,12 +1322,12 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: 
     if taken {
         if !written {
             discard resp.refuse_take_over()
-            return Next.Done
+            return Done
         }
-        if let Some(to) = resp.taker { return Next.Taken(to: to.copy()) }
+        if let Some(to) = resp.taker { return Taken(to: to.copy()) }
     }
-    if !written { return Next.Done }
-    return if close { Next.Last } else { Next.Again }
+    if !written { return Done }
+    return if close { Last } else { Again }
 }
 
 /// Serves the requests of one connection with h, under the server's
@@ -1794,7 +1794,7 @@ pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener,
                     continue
                 }
                 keeper.stop()
-                return Err(Error.Io(err: e))
+                return Err(Io(err: e))
             }
         }
         pause = time.Duration(0)

@@ -80,7 +80,7 @@ pub struct Mac {
 /// A fresh authenticator under a 32-byte key. The key must be used for
 /// one message only.
 pub fn new(key: string) -> Result[Mac, Error] {
-    if key.len() != key_size { return Err(Error.KeyLength(got: key.len())) }
+    if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     let t0 = word(key, 0)
     let t1 = word(key, 8)
     // The clamp of RFC 8439 §2.5.1, spread over the limbs.

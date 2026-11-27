@@ -27,7 +27,7 @@ struct Site : http.Handler {
 }
 
 fn (s: Site) handle(req: http.Request) -> http.Response {
-    s.inbox <- Msg.Hit
+    s.inbox <- Hit
     let p = req.path()
     if req.method == "POST" {
         return http.response(200, strings.to_upper(req.body))
@@ -40,7 +40,7 @@ fn (s: Site) handle(req: http.Request) -> http.Response {
     }
     if p == "/stats" {
         let reply = chan int(1)
-        s.inbox <- Msg.Get(reply.copy())
+        s.inbox <- Get(reply.copy())
         return http.response(200, f"{<-reply or 0}")
     }
     return http.response(404, "not found")

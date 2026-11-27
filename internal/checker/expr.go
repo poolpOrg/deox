@@ -759,7 +759,7 @@ func (c *Checker) valueExpr(e ast.Expr, want types.Type, what string) *operand {
 func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 	switch e := e.(type) {
 	case *ast.Ident:
-		return c.ident(e)
+		return c.ident(e, want)
 	case *ast.BasicLit:
 		return c.basicLit(e)
 	case *ast.FString:
@@ -801,9 +801,16 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 	case *ast.ChanExpr:
 		return c.chanExpr(e)
 	case *ast.RefExpr:
-		x := c.valueExpr(e.X, nil, "ref")
+		var elem types.Type
+		if r, ok := want.(*types.Ref); ok {
+			elem = r.Elem
+		}
+		x := c.valueExpr(e.X, elem, "ref")
 		if x.mode == invalid {
 			return x
+		}
+		if elem != nil {
+			c.fixOpen(x, elem)
 		}
 		t := c.assignTo(x, nil, "ref", x.pos)
 		if !c.noViewIn(t, "a counted object", x.pos) {
@@ -832,12 +839,17 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 	return c.invalidOp(e.Pos())
 }
 
-func (c *Checker) ident(e *ast.Ident) *operand {
+func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	if e.Name == "_" {
 		c.errorf(e.At, "_ is not a value; it only discards in patterns")
 		return c.invalidOp(e.At)
 	}
-	obj := c.fn.scope.Lookup(e.Name)
+	var obj types.Object
+	if vn := wantedVariant(e.Name, want); vn != nil {
+		obj = vn
+	} else {
+		obj = c.fn.scope.Lookup(e.Name)
+	}
 	if obj == nil {
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
@@ -2089,6 +2101,13 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 		// (int, string)(p): a tuple type written as a conversion.
 		return c.conversion(&operand{mode: typexpr, typ: t, pos: e.Fun.Pos()}, e, want)
 	}
+	if id, ok := e.Fun.(*ast.Ident); ok {
+		if vn := wantedVariant(id.Name, want); vn != nil {
+			// Str(s) where a Reply is wanted: Reply.Str(s).
+			c.info.Uses[id] = vn
+			return c.variantValue(&operand{mode: variant, enum: vn.Enum, variant: vn.Variant, pos: id.At}, e, want)
+		}
+	}
 	if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
 		c.calleeSel = sel
 	}
@@ -2319,6 +2338,28 @@ func (c *Checker) hasDefault(t types.Type) bool {
 		}
 	}
 	return false
+}
+
+// wantedVariant is the variant a bare name stands for where a value of
+// an enum is wanted: Str is Reply.Str where a Reply is wanted, as it is
+// in a pattern matched against one (SYNTAX §20). The variant is found
+// before any other name, also as a pattern's is, and nil when want is
+// not an enum or has no variant of that name.
+func wantedVariant(name string, want types.Type) *types.VariantName {
+	n, ok := want.(*types.Named)
+	if !ok {
+		return nil
+	}
+	o := n.Origin()
+	en, ok := o.Underlying().(*types.Enum)
+	if !ok {
+		return nil
+	}
+	v := en.Lookup(name)
+	if v == nil {
+		return nil
+	}
+	return types.NewVariantName(o, v)
 }
 
 // variantValue constructs an enum value from a variant and a call (nil for

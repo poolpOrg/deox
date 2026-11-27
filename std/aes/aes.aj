@@ -478,7 +478,7 @@ pub fn new(key: string) -> Result[Cipher, Error] {
         16 => 10
         24 => 12
         32 => 14
-        _  => return Err(Error.KeyLength(got: key.len()))
+        _  => return Err(KeyLength(got: key.len()))
     }
     // The key expansion of FIPS 197 §5.2 over little-endian words.
     var w = [60]u32{}
@@ -562,7 +562,7 @@ fn (c: Cipher) decrypt_words(w: inout [16]u32) {
 /// constructions built from it; it is not a way to encrypt data, for
 /// which see the overview.
 pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
-    if block.len() != block_size { return Err(Error.BlockLength(got: block.len())) }
+    if block.len() != block_size { return Err(BlockLength(got: block.len())) }
     var w = [16]u32{}
     for i in 0..size(4) { w[i] = word(block, 4 * i) }
     c.encrypt_words(&w)
@@ -573,7 +573,7 @@ pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
 
 /// One block of 16 bytes, decrypted: the inverse of `encrypt_block`.
 pub fn (c: Cipher) decrypt_block(block: string) -> Result[string, Error] {
-    if block.len() != block_size { return Err(Error.BlockLength(got: block.len())) }
+    if block.len() != block_size { return Err(BlockLength(got: block.len())) }
     var w = [16]u32{}
     for i in 0..size(4) { w[i] = word(block, 4 * i) }
     c.decrypt_words(&w)
@@ -591,7 +591,7 @@ pub fn (c: Cipher) decrypt_block(block: string) -> Result[string, Error] {
 /// counter block may be used twice under one key, so a message of n
 /// blocks uses up the n values from `iv` on.
 pub fn (c: Cipher) ctr(iv: string, data: string) -> Result[string, Error] {
-    if iv.len() != block_size { return Err(Error.IvLength(got: iv.len())) }
+    if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     var hi = (u64(swap32(word(iv, 0))) << 32) | u64(swap32(word(iv, 4)))
     var lo = (u64(swap32(word(iv, 8))) << 32) | u64(swap32(word(iv, 12)))
     let n = data.len()
@@ -646,7 +646,7 @@ pub fn ctr(key: string, iv: string, data: string) -> Result[string, Error] {
 /// padding oracle that the overview describes. The IV must be
 /// unpredictable and used once.
 pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, Error] {
-    if iv.len() != block_size { return Err(Error.IvLength(got: iv.len())) }
+    if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     let n = plaintext.len()
     let pad = block_size - n % block_size
     var padded = strbuf()
@@ -682,9 +682,9 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, 
 /// Do not let whoever supplied the ciphertext learn whether the result
 /// was `Padding`: see the overview.
 pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -> Result[string, Error] {
-    if iv.len() != block_size { return Err(Error.IvLength(got: iv.len())) }
+    if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     let n = ciphertext.len()
-    if n == 0 || n % block_size != 0 { return Err(Error.BlockLength(got: n)) }
+    if n == 0 || n % block_size != 0 { return Err(BlockLength(got: n)) }
     var prev: [4]u32 = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
     var out = strbuf()
     var at: size = 0
@@ -720,7 +720,7 @@ pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -> Result[string,
         let inside = u32.wrapping_sub(0, u32.wrapping_sub(i, p) >> 31)
         bad = bad | (inside & (u32(padded[n - 1 - size(i)]) ^ p))
     }
-    if bad != 0 { return Err(Error.Padding) }
+    if bad != 0 { return Err(Padding) }
     return Ok(padded[..n - size(p)].copy())
 }
 

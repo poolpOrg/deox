@@ -61,14 +61,14 @@ fn store(cmds: own chan Cmd) {
             }
             Set(key, val, reply)   => {
                 data.insert(key, Entry{ val: val, expires: 0 })
-                reply <- Reply.Ok
+                reply <- Ok
             }
             Del(key, reply)        => {
                 let n = match data.remove(key) {
                     Some(_) => 1
                     None    => 0
                 }
-                reply <- Reply.Int(n)
+                reply <- Int(n)
             }
             Incr(key, reply)       => {
                 let current = match data.get(key) {
@@ -78,17 +78,17 @@ fn store(cmds: own chan Cmd) {
                 match current {
                     Some(n) => {
                         data.insert(key, Entry{ val: f"{n + 1}", expires: 0 })
-                        reply <- Reply.Int(n + 1)
+                        reply <- Int(n + 1)
                     }
-                    None    => { reply <- Reply.Err("value is not an integer") }
+                    None    => { reply <- Err("value is not an integer") }
                 }
             }
             Expire(key, ms, reply) => {
                 let at = time.unix_nanos() + ms * 1000000
                 let known = data.update(key, fn(e) { e.expires = at })
-                reply <- Reply.Int(if known { 1 } else { 0 })
+                reply <- Int(if known { 1 } else { 0 })
             }
-            Stats(reply)           => { reply <- Reply.Str(f"keys={data.len()} ops={ops}") }
+            Stats(reply)           => { reply <- Str(f"keys={data.len()} ops={ops}") }
             Sweep                  => {
                 ops -= 1
                 for k in data.keys() {
@@ -106,7 +106,7 @@ fn store(cmds: own chan Cmd) {
 fn sweeper(cmds: own chan Cmd) {
     loop {
         time.sleep(20 * time.millisecond)
-        cmds <- Cmd.Sweep
+        cmds <- Sweep
     }
 }
 

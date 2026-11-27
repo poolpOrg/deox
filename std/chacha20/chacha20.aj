@@ -260,8 +260,8 @@ pub struct Cipher {
 /// the authenticator's key; a format that has only ChaCha20 usually
 /// starts at 0.
 pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
-    if key.len() != key_size { return Err(Error.KeyLength(got: key.len())) }
-    if nonce.len() != nonce_size { return Err(Error.NonceLength(got: nonce.len())) }
+    if key.len() != key_size { return Err(KeyLength(got: key.len())) }
+    if nonce.len() != nonce_size { return Err(NonceLength(got: nonce.len())) }
     return Ok(Cipher{ st: state(key, 0, nonce, 0), next: u64(counter), ks: [16]u32{}, used: block_size })
 }
 
@@ -270,8 +270,8 @@ pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
 /// bytes of the nonce and the key give a subkey through HChaCha20, and
 /// the rest is ChaCha20 under that subkey.
 pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
-    if key.len() != key_size { return Err(Error.KeyLength(got: key.len())) }
-    if nonce.len() != nonce_size_x { return Err(Error.NonceLength(got: nonce.len())) }
+    if key.len() != key_size { return Err(KeyLength(got: key.len())) }
+    if nonce.len() != nonce_size_x { return Err(NonceLength(got: nonce.len())) }
     let subkey = hchacha20(key, nonce[..16])?
     // The nonce of the inner cipher is four zero bytes and the last
     // eight bytes of the long one.
@@ -305,8 +305,8 @@ pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] 
 /// It is the step that turns the 24-byte nonce of XChaCha20 into a key
 /// and a 12-byte nonce; `new_x` applies it.
 pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
-    if key.len() != key_size { return Err(Error.KeyLength(got: key.len())) }
-    if nonce.len() != 16 { return Err(Error.NonceLength(got: nonce.len())) }
+    if key.len() != key_size { return Err(KeyLength(got: key.len())) }
+    if nonce.len() != 16 { return Err(NonceLength(got: nonce.len())) }
     var s = state(key, word(nonce, 0), nonce, 4)
     rounds(&s)
     // The first and the last row, without the addition of the state.
@@ -337,7 +337,7 @@ fn (c: inout Cipher) refill() {
 /// `CounterOverflow` and the cipher is unchanged.
 pub fn (c: inout Cipher) xor(data: string) -> Result[string, Error] {
     let n = data.len()
-    if u64(n) > c.left() { return Err(Error.CounterOverflow) }
+    if u64(n) > c.left() { return Err(CounterOverflow) }
     var out = strbuf()
     var at: size = 0
     // What is left of the block in hand.

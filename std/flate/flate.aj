@@ -46,7 +46,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn corrupt[T](why: own string) -> Result[T, Error] {
-    return Err(Error.Corrupt(why: why))
+    return Err(Corrupt(why: why))
 }
 
 // The length and distance codes: each stands for a base value plus
@@ -237,8 +237,8 @@ pub fn (z: Inflater) unread() -> string {
 /// anything, or dropped between calls.
 pub fn (z: inout Inflater) run(out: inout strbuf, limit: size) -> Result[Progress, Error] {
     loop {
-        if z.state == st_done { return Ok(Progress.Done) }
-        if out.len() >= limit { return Ok(Progress.Full) }
+        if z.state == st_done { return Ok(Done) }
+        if out.len() >= limit { return Ok(Full) }
         var more = false
         if z.state == st_header {
             more = z.header()?
@@ -248,8 +248,8 @@ pub fn (z: inout Inflater) run(out: inout strbuf, limit: size) -> Result[Progres
             more = z.codes(&out, limit)?
         }
         if !more {
-            if z.ended { return Err(Error.Truncated(at: z.fed)) }
-            return Ok(Progress.NeedInput)
+            if z.ended { return Err(Truncated(at: z.fed)) }
+            return Ok(NeedInput)
         }
     }
 }
@@ -566,7 +566,7 @@ pub fn inflate_into(out: inout strbuf, data: string, max: size) -> Result[size, 
     let limit = size.saturating_add(size.saturating_add(out.len(), max), 1)
     return match z.run(&out, limit)? {
         Done => Ok(z.consumed())
-        _    => Err(Error.TooLarge(limit: max))
+        _    => Err(TooLarge(limit: max))
     }
 }
 

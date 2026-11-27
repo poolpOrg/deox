@@ -285,7 +285,7 @@ fn (s: Sender) key() -> Option[[4]u8] {
 fn (s: Sender) frame(opcode: u8, fin: bool, rsv1: bool, payload: string) -> Result[(), Error] {
     return match s.raw.send(encode(opcode, fin, rsv1, payload, s.key()), s.never) {
         Ok(_)  => Ok(())
-        Err(e) => Err(Error.Io(err: e))
+        Err(e) => Err(Io(err: e))
     }
 }
 
@@ -303,9 +303,9 @@ fn (s: Sender) frames(opcode: u8, rsv1: bool, payload: string) -> Result[(), Err
 }
 
 fn (s: Sender) message(opcode: u8, data: string) -> Result[(), Error] {
-    if s.closing.load() != 0 { return Err(Error.Closing) }
+    if s.closing.load() != 0 { return Err(Closing) }
     return s.box.get(fn(b) {
-        if b.streaming { return Err(Error.Invalid(what: "a message is being written in parts")) }
+        if b.streaming { return Err(Invalid(what: "a message is being written in parts")) }
         if b.packing && data.len() >= s.compress_min {
             let packed = b.packer.message(data)
             return s.frames(opcode, true, packed)
@@ -317,7 +317,7 @@ fn (s: Sender) message(opcode: u8, data: string) -> Result[(), Error] {
 /// Writes a text message; InvalidUtf8, and nothing written, when data
 /// is not UTF-8.
 pub fn (s: Sender) write_text(data: string) -> Result[(), Error] {
-    if !valid_utf8(data) { return Err(Error.InvalidUtf8) }
+    if !valid_utf8(data) { return Err(InvalidUtf8) }
     return s.message(op_text, data)
 }
 
@@ -335,7 +335,7 @@ pub fn (s: Sender) write(m: Message) -> Result[(), Error] {
 }
 
 fn (s: Sender) control(opcode: u8, data: string) -> Result[(), Error] {
-    if data.len() > control_max { return Err(Error.Invalid(what: "control frame longer than 125 bytes")) }
+    if data.len() > control_max { return Err(Invalid(what: "control frame longer than 125 bytes")) }
     return s.frame(opcode, true, false, data)
 }
 
@@ -358,10 +358,10 @@ fn sendable(code: int) -> bool {
 }
 
 fn check_close(code: int, reason: string) -> Result[(), Error] {
-    if !sendable(code) { return Err(Error.Invalid(what: f"close code {code}")) }
-    if reason.len() > control_max - 2 { return Err(Error.Invalid(what: "close reason longer than 123 bytes")) }
-    if code == no_status && reason.len() > 0 { return Err(Error.Invalid(what: "a close reason without a code")) }
-    if !valid_utf8(reason) { return Err(Error.InvalidUtf8) }
+    if !sendable(code) { return Err(Invalid(what: f"close code {code}")) }
+    if reason.len() > control_max - 2 { return Err(Invalid(what: "close reason longer than 123 bytes")) }
+    if code == no_status && reason.len() > 0 { return Err(Invalid(what: "a close reason without a code")) }
+    if !valid_utf8(reason) { return Err(InvalidUtf8) }
     return Ok(())
 }
 
@@ -395,9 +395,9 @@ pub struct MessageWriter {
 }
 
 fn (s: Sender) writer(opcode: u8) -> Result[MessageWriter, Error] {
-    if s.closing.load() != 0 { return Err(Error.Closing) }
+    if s.closing.load() != 0 { return Err(Closing) }
     let packed = s.box.get(fn(b) -> Result[bool, Error] {
-        if b.streaming { return Err(Error.Invalid(what: "a message is being written in parts")) }
+        if b.streaming { return Err(Invalid(what: "a message is being written in parts")) }
         b.streaming = true
         return Ok(b.packing)
     })?
@@ -416,7 +416,7 @@ pub fn (s: Sender) binary_writer() -> Result[MessageWriter, Error] {
 
 // Sends one frame of the message; last ends it.
 fn (w: inout MessageWriter) part(data: string, last: bool) -> Result[(), Error] {
-    if w.opcode == op_text && (!w.text.feed(data) || (last && !w.text.complete())) { return Err(Error.InvalidUtf8) }
+    if w.opcode == op_text && (!w.text.feed(data) || (last && !w.text.complete())) { return Err(InvalidUtf8) }
     let opcode = if w.started { op_continuation } else { w.opcode }
     let rsv1 = w.packed && !w.started
     let packed = w.packed
@@ -611,11 +611,11 @@ fn (c: inout Conn) fill(stop: chan ()) -> Result[(), Error] {
     let chunk = match c.raw.recv(stop) {
         Ok(chunk) => chunk
         Err(e)    => return Err(match e {
-            Cancelled => Error.Cancelled
-            _         => Error.Io(err: e)
+            Cancelled => Cancelled
+            _         => Io(err: e)
         })
     }
-    if chunk.len() == 0 { return Err(Error.Closed(code: abnormal, reason: "")) }
+    if chunk.len() == 0 { return Err(Closed(code: abnormal, reason: "")) }
     if c.pos >= c.buf.len() {
         c.buf = chunk
     } else {
@@ -638,15 +638,15 @@ fn (c: inout Conn) next_frame(stop: chan ()) -> Result[(Header, string), Error] 
                         break
                     }
                 }
-                Err(what) => return Err(Error.Protocol(what: what.copy()))
+                Err(what) => return Err(Protocol(what: what.copy()))
             }
             c.fill(stop)?
         }
         if c.head.masked != c.server {
-            return Err(Error.Protocol(what: if c.server { "a frame from a client without a mask" } else { "a masked frame from a server" }))
+            return Err(Protocol(what: if c.server { "a frame from a client without a mask" } else { "a masked frame from a server" }))
         }
-        if c.head.len > c.max_frame { return Err(Error.TooLarge(limit: c.max_frame)) }
-        if !c.head.is_control() && c.held + c.head.len > c.max_message { return Err(Error.TooLarge(limit: c.max_message)) }
+        if c.head.len > c.max_frame { return Err(TooLarge(limit: c.max_frame)) }
+        if !c.head.is_control() && c.held + c.head.len > c.max_message { return Err(TooLarge(limit: c.max_message)) }
         c.pos += c.head.size
         c.reading = true
         c.got = 0
@@ -739,18 +739,18 @@ fn (c: inout Conn) take(h: Header, payload: string) -> Result[Option[Message], E
         return Ok(None)
     }
     if h.opcode == op_continuation {
-        if c.kind == 0 { return Err(Error.Protocol(what: "a continuation frame without a message to continue")) }
-        if h.rsv1 { return Err(Error.Protocol(what: "a reserved bit is set on a continuation frame")) }
+        if c.kind == 0 { return Err(Protocol(what: "a continuation frame without a message to continue")) }
+        if h.rsv1 { return Err(Protocol(what: "a reserved bit is set on a continuation frame")) }
     } else {
-        if c.kind != 0 { return Err(Error.Protocol(what: "a new message inside a fragmented one")) }
-        if h.rsv1 && !c.compressed { return Err(Error.Protocol(what: "a reserved bit is set")) }
+        if c.kind != 0 { return Err(Protocol(what: "a new message inside a fragmented one")) }
+        if h.rsv1 && !c.compressed { return Err(Protocol(what: "a reserved bit is set")) }
         c.kind = h.opcode
         c.packed = h.rsv1
         c.text = utf8()
     }
     // A text message is checked as its frames come, so that one that
     // goes wrong ends there and not megabytes later.
-    if c.kind == op_text && !c.packed && !c.text.feed(payload) { return Err(Error.InvalidUtf8) }
+    if c.kind == op_text && !c.packed && !c.text.feed(payload) { return Err(InvalidUtf8) }
     c.held += payload.len()
     c.frags.push(payload.copy())
     if !h.fin { return Ok(None) }
@@ -761,12 +761,12 @@ fn (c: inout Conn) take(h: Header, payload: string) -> Result[Option[Message], E
     c.kind = 0
     if c.packed {
         data = c.unpacker.message(data, c.max_message)?
-        if kind == op_text && !valid_utf8(data) { return Err(Error.InvalidUtf8) }
+        if kind == op_text && !valid_utf8(data) { return Err(InvalidUtf8) }
     } else if kind == op_text && !c.text.complete() {
-        return Err(Error.InvalidUtf8)
+        return Err(InvalidUtf8)
     }
-    if kind == op_text { return Ok(Some(Message.Text(data: data))) }
-    return Ok(Some(Message.Binary(data: data)))
+    if kind == op_text { return Ok(Some(Text(data: data))) }
+    return Ok(Some(Binary(data: data)))
 }
 
 /// The next message, waiting for it. Pings met on the way are
@@ -826,7 +826,7 @@ pub fn (c: own Conn) close(code: int, reason: string) -> Result[(), Error] {
                 if h.opcode == op_close { break }
             }
             Err(e)     => return Err(match e {
-                Cancelled => Error.Timeout
+                Cancelled => Timeout
                 _         => e
             })
         }
@@ -859,7 +859,7 @@ fn list_of(h: http.Headers, name: string) -> List[string] {
 }
 
 fn refused(status: int, what: string) -> Error {
-    return Error.Handshake(status: status, what: what.copy())
+    return Handshake(status: status, what: what.copy())
 }
 
 // Whether an Origin may open a connection: the request's own host
@@ -929,7 +929,7 @@ pub fn accept(req: http.Request, opts: Options) -> Result[(http.Response, Pendin
     let origins = req.headers.get_all("Origin")
     if origins.len() > 1 { return Err(refused(400, "more than one Origin")) }
     if let Some(origin) = origins.get(0) {
-        if !origin_allowed(origin, req.headers.get("Host") or "", opts) { return Err(Error.Origin(origin: origin.copy())) }
+        if !origin_allowed(origin, req.headers.get("Host") or "", opts) { return Err(Origin(origin: origin.copy())) }
     }
     var resp = http.response(101, "")
     resp.headers.set("Upgrade", "websocket")
@@ -1015,11 +1015,11 @@ pub fn client[S: http.Stream + shareable](stream: own S, target: string, opts: O
 fn parse_target(target: string) -> Result[url.Url, Error] {
     let u = match url.parse(target) {
         Ok(u)  => u
-        Err(e) => return Err(Error.Url(what: e.message()))
+        Err(e) => return Err(Url(what: e.message()))
     }
-    if u.scheme != "ws" && u.scheme != "wss" { return Err(Error.Url(what: f"scheme {u.scheme}: a WebSocket URL starts with ws:// or wss://")) }
-    if u.host.len() == 0 { return Err(Error.Url(what: "a WebSocket URL without a host")) }
-    if u.fragment.len() > 0 { return Err(Error.Url(what: "a WebSocket URL has no fragment")) }
+    if u.scheme != "ws" && u.scheme != "wss" { return Err(Url(what: f"scheme {u.scheme}: a WebSocket URL starts with ws:// or wss://")) }
+    if u.host.len() == 0 { return Err(Url(what: "a WebSocket URL without a host")) }
+    if u.fragment.len() > 0 { return Err(Url(what: "a WebSocket URL has no fragment")) }
     return Ok(u)
 }
 
@@ -1031,10 +1031,10 @@ fn port_of(u: url.Url) -> int {
 fn handshake_failed(e: http.Error) -> Error {
     return match e {
         Io(err) => match err {
-            Cancelled => Error.Cancelled
-            _         => Error.Io(err: err.copy())
+            Cancelled => Cancelled
+            _         => Io(err: err.copy())
         }
-        _       => Error.Handshake(status: 0, what: e.message())
+        _       => Handshake(status: 0, what: e.message())
     }
 }
 
@@ -1052,7 +1052,7 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
     headers.add("Sec-WebSocket-Key", key)
     headers.add("Sec-WebSocket-Version", "13")
     for p in opts.subprotocols {
-        if !is_token(p) { return Err(Error.Invalid(what: f"subprotocol {p}")) }
+        if !is_token(p) { return Err(Invalid(what: f"subprotocol {p}")) }
     }
     if opts.subprotocols.len() > 0 { headers.add("Sec-WebSocket-Protocol", strings.join(opts.subprotocols, ", ")) }
     if opts.compression { headers.add("Sec-WebSocket-Extensions", offer_header(opts.no_context_takeover)) }
@@ -1061,7 +1061,7 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
     extra.each(fn(name, value) {
         if reserved(name) { bad = name.copy() }
     })
-    if bad.len() > 0 { return Err(Error.Invalid(what: f"header {bad} belongs to the handshake")) }
+    if bad.len() > 0 { return Err(Invalid(what: f"header {bad} belongs to the handshake")) }
     for name in header_names(extra) {
         for value in extra.get_all(name) { headers.add(name, value) }
     }
@@ -1076,7 +1076,7 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
         Ok(resp) => resp
         Err(e)   => return Err(handshake_failed(e))
     }
-    if resp.status != 101 { return Err(Error.Handshake(status: resp.status, what: f"the server answered {resp.status} {resp.reason}")) }
+    if resp.status != 101 { return Err(Handshake(status: resp.status, what: f"the server answered {resp.status} {resp.reason}")) }
     if !list_of(resp.headers, "Upgrade").contains("websocket") || !list_of(resp.headers, "Connection").contains("upgrade") {
         return Err(refused(0, "a 101 that does not switch to websocket"))
     }
@@ -1131,7 +1131,7 @@ pub fn dial(target: string, opts: Options) -> Result[Conn, Error] {
 /// dial, given up with Cancelled once ctx is done.
 pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Result[Conn, Error] {
     let u = parse_target(target)?
-    if u.scheme == "wss" { return Err(Error.Url(what: "scheme wss: the wss package dials it")) }
+    if u.scheme == "wss" { return Err(Url(what: "scheme wss: the wss package dials it")) }
     // Whose deadline comes first: the handshake's own is reported as
     // Timeout, the context's as the context's doing.
     let at = time.unix_nanos() + opts.handshake_timeout.nanos()
@@ -1152,7 +1152,7 @@ pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Result[C
     return match own outcome {
         Ok(conn) => Ok(conn)
         Err(e)   => match e {
-            Cancelled => if late { Err(Error.Timeout) } else { Err(e) }
+            Cancelled => if late { Err(Timeout) } else { Err(e) }
             _         => Err(e)
         }
     }
@@ -1163,8 +1163,8 @@ fn dial_within(limit: context.Context, u: url.Url, opts: Options) -> Result[Conn
     let tcp = match net.dial_until(addr, limit.done()) {
         Ok(tcp) => tcp
         Err(e)  => return Err(match e {
-            Cancelled => Error.Cancelled
-            _         => Error.Io(err: e)
+            Cancelled => Cancelled
+            _         => Io(err: e)
         })
     }
     return shake(tcp, u, opts)

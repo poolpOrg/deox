@@ -76,7 +76,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn corrupt[T](at: size, why: string) -> Result[T, Error] {
-    return Err(Error.Corrupt(at: at, why: why.copy()))
+    return Err(Corrupt(at: at, why: why.copy()))
 }
 
 // Decoded bytes are kept in pieces of 16 KiB: the ones that are full,
@@ -445,7 +445,7 @@ pub fn lzma_reader_with[R: io.Reader](r: own R, dict_max: size) -> Reader[R] {
 // truncated is the error of an input that ends where it is: every byte
 // the source gave has been read into buf by then.
 fn (r: Reader[R]) truncated() -> Error {
-    return Error.Truncated(at: r.taken + r.buf.len(), stream: r.streams + 1, blocks: r.blocks.len())
+    return Truncated(at: r.taken + r.buf.len(), stream: r.streams + 1, blocks: r.blocks.len())
 }
 
 // more reads from the source behind what is unread; false at its end.
@@ -537,7 +537,7 @@ fn (r: Reader[R]) oldest() -> size {
 // there, and sets the block up.
 fn (r: inout Reader[R]) block_header(len: size, here: size) -> Result[(), Error] {
     let h = r.buf[r.pos..r.pos + len]
-    if hash.crc32(h[..len - 4]) != u32_at(h, len - 4) { return Err(Error.Checksum(of: "CRC32 of a block header")) }
+    if hash.crc32(h[..len - 4]) != u32_at(h, len - 4) { return Err(Checksum(of: "CRC32 of a block header")) }
     let flags = h[1]
     if flags & 0x3C != 0 { return corrupt(here, "reserved bits in a block header") }
     let end = len - 4
@@ -572,7 +572,7 @@ fn (r: inout Reader[R]) block_header(len: size, here: size) -> Result[(), Error]
             if i + 1 != count || props.len() != 1 || props[0] > 40 { return corrupt(here, "a bad LZMA2 filter in a block header") }
             let b = u64(props[0])
             let need: u64 = if b == 40 { 0xFFFFFFFF } else { (2 | (b & 1)) << (b / 2 + 11) }
-            if need > u64(r.dict_max) { return Err(Error.Dictionary(need: size(need), limit: r.dict_max)) }
+            if need > u64(r.dict_max) { return Err(Dictionary(need: size(need), limit: r.dict_max)) }
             r.dict = size(need)
             has_lzma2 = true
             continue
@@ -590,9 +590,9 @@ fn (r: inout Reader[R]) block_header(len: size, here: size) -> Result[(), Error]
                 return corrupt(here, "a bad filter in a block header")
             }
         } else if id == 6 || id == 11 {
-            return Err(Error.Unsupported(why: if id == 6 { "the IA-64 filter is not supported" } else { "the RISC-V filter is not supported" }))
+            return Err(Unsupported(why: if id == 6 { "the IA-64 filter is not supported" } else { "the RISC-V filter is not supported" }))
         } else {
-            return Err(Error.Unsupported(why: f"the filter {id} is not known"))
+            return Err(Unsupported(why: f"the filter {id} is not known"))
         }
         r.filters.push(f)
     }
@@ -712,10 +712,10 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
     if r.state == s_header {
         if have >= 12 {
             if r.buf[r.pos..r.pos + 6] != "\xfd7zXZ\x00" { return corrupt(here, "not an xz file") }
-            if hash.crc32(r.buf[r.pos + 6..r.pos + 8]) != u32_at(r.buf, r.pos + 8) { return Err(Error.Checksum(of: "CRC32 of the header")) }
+            if hash.crc32(r.buf[r.pos + 6..r.pos + 8]) != u32_at(r.buf, r.pos + 8) { return Err(Checksum(of: "CRC32 of the header")) }
             if r.buf[r.pos + 6] != 0 || r.buf[r.pos + 7] & 0xF0 != 0 { return corrupt(here, "reserved bits in the stream flags") }
             let check = int(r.buf[r.pos + 7])
-            if check != 0 && check != 1 && check != 4 && check != 10 { return Err(Error.Unsupported(why: f"the check type {check} is not supported")) }
+            if check != 0 && check != 1 && check != 4 && check != 10 { return Err(Unsupported(why: f"the check type {check} is not supported")) }
             r.check = check
             r.flags = r.buf[r.pos + 6..r.pos + 8].copy()
             r.blocks.clear()
@@ -755,11 +755,11 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             if r.want_size != 0xFFFFFFFFFFFFFFFF && r.want_size != u64(r.block_size) { return corrupt(here, "a block whose size is not what its header says") }
             let c = r.pos + pad
             if r.check == 1 {
-                if r.crc32 != u32_at(r.buf, c) { return Err(Error.Checksum(of: "CRC32 of a block")) }
+                if r.crc32 != u32_at(r.buf, c) { return Err(Checksum(of: "CRC32 of a block")) }
             } else if r.check == 4 {
-                if r.crc64 != u64(u32_at(r.buf, c)) | u64(u32_at(r.buf, c + 4)) << 32 { return Err(Error.Checksum(of: "CRC64 of a block")) }
+                if r.crc64 != u64(u32_at(r.buf, c)) | u64(u32_at(r.buf, c + 4)) << 32 { return Err(Checksum(of: "CRC64 of a block")) }
             } else if r.check == 10 {
-                if r.sha.sum() != r.buf[c..c + 32] { return Err(Error.Checksum(of: "SHA-256 of a block")) }
+                if r.sha.sum() != r.buf[c..c + 32] { return Err(Checksum(of: "SHA-256 of a block")) }
             }
             r.blocks.push((u64(r.head_len + packed + clen), u64(r.block_size)))
             r.pos += pad + clen
@@ -797,7 +797,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     if r.buf[r.pos + i] != 0 { return corrupt(here, "padding that is not zero in the index") }
                 }
                 r.index_crc = hash.crc32_update(r.index_crc, r.buf[r.pos..r.pos + pad])
-                if r.index_crc != u32_at(r.buf, r.pos + pad) { return Err(Error.Checksum(of: "CRC32 of the index")) }
+                if r.index_crc != u32_at(r.buf, r.pos + pad) { return Err(Checksum(of: "CRC32 of the index")) }
                 r.index_size += pad + 4
                 r.pos += pad + 4
                 r.state = s_footer
@@ -808,7 +808,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         if have >= 12 {
             let f = r.buf[r.pos..r.pos + 12]
             if f[10] != 'Y' || f[11] != 'Z' { return corrupt(here, "a stream without its footer") }
-            if hash.crc32(f[4..10]) != u32_at(f, 0) { return Err(Error.Checksum(of: "CRC32 of the footer")) }
+            if hash.crc32(f[4..10]) != u32_at(f, 0) { return Err(Checksum(of: "CRC32 of the footer")) }
             if f[8..10] != r.flags { return corrupt(here, "a footer whose flags are not the header's") }
             if (size(u32_at(f, 4)) + 1) * 4 != r.index_size { return corrupt(here, "a footer that does not point at the index") }
             r.pos += 12
@@ -835,7 +835,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         if have >= 13 {
             if !r.z.set_props(r.buf[r.pos], false) { return corrupt(here, "not an lzma file") }
             let need = size(u32_at(r.buf, r.pos + 1))
-            if need > r.dict_max { return Err(Error.Dictionary(need: need, limit: r.dict_max)) }
+            if need > r.dict_max { return Err(Dictionary(need: need, limit: r.dict_max)) }
             r.dict = if need < 4096 { 4096 } else { need }
             r.left = u64(u32_at(r.buf, r.pos + 5)) | u64(u32_at(r.buf, r.pos + 9)) << 32
             r.z.reset()
@@ -1008,7 +1008,7 @@ fn drain(r: inout Reader[Whole], max: size) -> Result[string, Error] {
     loop {
         let piece = r.read_some(1 << 30)?
         if piece.len() == 0 { break }
-        if piece.len() > max - total { return Err(Error.TooLarge(limit: max)) }
+        if piece.len() > max - total { return Err(TooLarge(limit: max)) }
         total += piece.len()
         parts.push(piece)
     }

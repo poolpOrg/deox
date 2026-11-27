@@ -196,11 +196,11 @@ pub fn drain_errors() -> string {
 }
 
 fn library(what: string) -> Error {
-    return Error.Library(what: what.copy(), detail: drain_errors())
+    return Library(what: what.copy(), detail: drain_errors())
 }
 
 fn encoding(what: string) -> Error {
-    return Error.Encoding(what: what.copy(), detail: drain_errors())
+    return Encoding(what: what.copy(), detail: drain_errors())
 }
 
 // ---------------------------------------------------------------------------
@@ -274,7 +274,7 @@ struct Buf {
 fn buf(n: size) -> Result[Buf, Error] {
     unsafe {
         let p = malloc(if n == 0 { 1 } else { n })
-        if p == nil { return Err(Error.Library(what: "out of memory", detail: "")) }
+        if p == nil { return Err(Library(what: "out of memory", detail: "")) }
         return Ok(Buf{ p: p })
     }
 }
@@ -412,12 +412,12 @@ pub fn (k: Kind) name() -> string {
 
 /// The kind of key a SubjectPublicKeyInfo holds.
 pub fn (s: Spki) kind() -> Kind {
-    if s.algorithm == "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" { return Kind.Rsa }
-    if s.algorithm == "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" { return Kind.RsaPss }
-    if s.algorithm == "\x2a\x86\x48\xce\x3d\x02\x01" { return Kind.Ec }
-    if s.algorithm == "\x2b\x65\x70" { return Kind.Ed25519 }
-    if s.algorithm == "\x2b\x65\x6e" { return Kind.X25519 }
-    return Kind.Other
+    if s.algorithm == "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" { return Rsa }
+    if s.algorithm == "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" { return RsaPss }
+    if s.algorithm == "\x2a\x86\x48\xce\x3d\x02\x01" { return Ec }
+    if s.algorithm == "\x2b\x65\x70" { return Ed25519 }
+    if s.algorithm == "\x2b\x65\x6e" { return X25519 }
+    return Other
 }
 
 // ---------------------------------------------------------------------------
@@ -466,7 +466,7 @@ pub fn (k: Key) public_der() -> Result[string, Error] {
 /// What the key's SubjectPublicKeyInfo says.
 pub fn (k: Key) spki() -> Result[Spki, Error] {
     let der = k.public_der()?
-    return Ok(spki(der) or return Err(Error.Encoding(what: "a SubjectPublicKeyInfo", detail: "")))
+    return Ok(spki(der) or return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: "")))
 }
 
 /// The kind of key.
@@ -485,13 +485,13 @@ pub fn (k: Key) public_key() -> Result[Key, Error] {
 /// indefinite extent, and a key that does not come back as the bytes
 /// it was read from is refused.
 pub fn public_from_der(der: string) -> Result[Key, Error] {
-    if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Error.Encoding(what: "a SubjectPublicKeyInfo", detail: "")) }
+    if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: "")) }
     unsafe {
         var p = ffi.string_data(der)
         let key = Key{ raw: d2i_PUBKEY(nil, &p, ffi.c_long(der.len())), private: false }
         if key.raw == nil { return Err(encoding("a SubjectPublicKeyInfo")) }
         ERR_clear_error()
-        if key.public_der()? != der { return Err(Error.Encoding(what: "a SubjectPublicKeyInfo", detail: "it is not in DER")) }
+        if key.public_der()? != der { return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: "it is not in DER")) }
         return Ok(key)
     }
 }
@@ -501,7 +501,7 @@ pub fn public_from_der(der: string) -> Result[Key, Error] {
 /// SEC 1 for an EC key ("EC PRIVATE KEY"). The bytes must be exactly
 /// one such structure.
 pub fn private_from_der(der: string) -> Result[Key, Error] {
-    if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Error.Encoding(what: "a private key", detail: "")) }
+    if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Encoding(what: "a private key", detail: "")) }
     unsafe {
         var p = ffi.string_data(der)
         let raw = d2i_AutoPrivateKey(nil, &p, ffi.c_long(der.len()))
@@ -521,8 +521,8 @@ fn has_zero(s: string) -> bool {
 /// The private key of an encrypted PKCS #8 structure in DER
 /// (EncryptedPrivateKeyInfo), opened with the passphrase.
 pub fn private_from_encrypted_der(der: string, passphrase: string) -> Result[Key, Error] {
-    if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Error.Encoding(what: "an encrypted private key", detail: "")) }
-    if has_zero(passphrase) || passphrase.len() == 0 { return Err(Error.Passphrase) }
+    if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Encoding(what: "an encrypted private key", detail: "")) }
+    if has_zero(passphrase) || passphrase.len() == 0 { return Err(Passphrase) }
     let pass = ffi.to_cstring(passphrase)
     unsafe {
         let bio = MemBio{ raw: BIO_new_mem_buf(ffi.string_data(der), ffi.c_int(der.len())) }
@@ -530,7 +530,7 @@ pub fn private_from_encrypted_der(der: string, passphrase: string) -> Result[Key
         let raw = d2i_PKCS8PrivateKey_bio(bio.raw, nil, nil, pass.ptr())
         if raw == nil {
             ERR_clear_error()
-            return Err(Error.Passphrase)
+            return Err(Passphrase)
         }
         ERR_clear_error()
         return Ok(Key{ raw: raw, private: true })
@@ -539,7 +539,7 @@ pub fn private_from_encrypted_der(der: string, passphrase: string) -> Result[Key
 
 /// The private key as DER: PKCS #8, not encrypted.
 pub fn (k: Key) private_der() -> Result[string, Error] {
-    if !k.private { return Err(Error.Input(what: "a public key has no private encoding")) }
+    if !k.private { return Err(Input(what: "a public key has no private encoding")) }
     unsafe {
         let bio = MemBio{ raw: BIO_new(BIO_s_mem()) }
         if bio.raw == nil { return Err(library("out of memory")) }
@@ -555,8 +555,8 @@ pub fn (k: Key) private_der() -> Result[string, Error] {
 /// library's defaults for `openssl pkcs8 -topk8`. The passphrase is at
 /// least one byte and holds no zero byte.
 pub fn (k: Key) private_encrypted_der(passphrase: string) -> Result[string, Error] {
-    if !k.private { return Err(Error.Input(what: "a public key has no private encoding")) }
-    if has_zero(passphrase) || passphrase.len() == 0 || passphrase.len() > 1024 { return Err(Error.Passphrase) }
+    if !k.private { return Err(Input(what: "a public key has no private encoding")) }
+    if has_zero(passphrase) || passphrase.len() == 0 || passphrase.len() > 1024 { return Err(Passphrase) }
     let pass = ffi.to_cstring(passphrase)
     unsafe {
         let bio = MemBio{ raw: BIO_new(BIO_s_mem()) }
@@ -580,12 +580,12 @@ pub fn private_from_pem(text: string, passphrase: string) -> Result[Key, Error] 
             return private_from_der(b.data)
         }
     }
-    return Err(Error.Encoding(what: "a PEM private key", detail: "no PRIVATE KEY block"))
+    return Err(Encoding(what: "a PEM private key", detail: "no PRIVATE KEY block"))
 }
 
 /// The public key of a PEM text: its first "PUBLIC KEY" block.
 pub fn public_from_pem(text: string) -> Result[Key, Error] {
-    let der = pem.find(text, "PUBLIC KEY")? or return Err(Error.Encoding(what: "a PEM public key", detail: "no PUBLIC KEY block"))
+    let der = pem.find(text, "PUBLIC KEY")? or return Err(Encoding(what: "a PEM public key", detail: "no PUBLIC KEY block"))
     return public_from_der(der)
 }
 
@@ -621,7 +621,7 @@ fn keygen(id: int, cmd: int, arg: int, what: string) -> Result[Key, Error] {
 /// A fresh RSA key of the given size, with the public exponent 65537.
 /// `KeySize` below 2048 bits and above 16384.
 pub fn generate_rsa(bits: int) -> Result[Key, Error] {
-    if bits < 2048 || bits > 16384 { return Err(Error.KeySize(bits: bits)) }
+    if bits < 2048 || bits > 16384 { return Err(KeySize(bits: bits)) }
     return keygen(evp_pkey_rsa, ctrl_rsa_keygen_bits, bits, "generating an RSA key")
 }
 
@@ -645,13 +645,13 @@ pub struct Pss {
 }
 
 fn digest(name: string) -> Result[*EVP_MD, Error] {
-    if has_zero(name) || name.len() == 0 { return Err(Error.Hash(name: name.copy())) }
+    if has_zero(name) || name.len() == 0 { return Err(Hash(name: name.copy())) }
     let c = ffi.to_cstring(name)
     unsafe {
         let md = EVP_get_digestbyname(c.ptr())
         if md == nil {
             ERR_clear_error()
-            return Err(Error.Hash(name: name.copy()))
+            return Err(Hash(name: name.copy()))
         }
         return Ok(md)
     }
@@ -662,7 +662,7 @@ fn set_pss(pctx: *mut EVP_PKEY_CTX, pss: Pss) -> Result[(), Error] {
         if EVP_PKEY_CTX_ctrl(pctx, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_padding), ffi.c_int(rsa_pkcs1_pss_padding), nil) <= ffi.c_int(0) {
             return Err(library("choosing PSS"))
         }
-        if pss.salt_length < -1 { return Err(Error.Input(what: "a salt length below zero")) }
+        if pss.salt_length < -1 { return Err(Input(what: "a salt length below zero")) }
         if EVP_PKEY_CTX_ctrl(pctx, ffi.c_int(-1), ffi.c_int(-1), ffi.c_int(ctrl_rsa_pss_saltlen), ffi.c_int(pss.salt_length), nil) <= ffi.c_int(0) {
             return Err(library("setting the salt length"))
         }
@@ -681,7 +681,7 @@ fn set_pss(pctx: *mut EVP_PKEY_CTX, pss: Pss) -> Result[(), Error] {
 /// for an RSA key PKCS #1 v1.5, or PSS when `pss` is given; for an EC
 /// key ECDSA, as the DER of its two numbers.
 pub fn (k: Key) sign(hash: string, msg: string, pss: Option[Pss]) -> Result[string, Error] {
-    if !k.private { return Err(Error.Input(what: "signing takes a private key")) }
+    if !k.private { return Err(Input(what: "signing takes a private key")) }
     let md = digest(hash)?
     unsafe {
         let ctx = MdCtx{ raw: EVP_MD_CTX_new() }
@@ -741,7 +741,7 @@ fn oaep(k: Key, hash: string, mgf1_hash: string, label: string, encrypt: bool) -
             return Err(library("setting the MGF1 hash"))
         }
         if label.len() > 0 {
-            if label.len() > 0x7FFFFFFF { return Err(Error.Input(what: "an OAEP label too long")) }
+            if label.len() > 0x7FFFFFFF { return Err(Input(what: "an OAEP label too long")) }
             // The library takes the copy and frees it.
             let copy = CRYPTO_malloc(ffi.c_size_t(label.len()), ffi.to_cstring("pkey").ptr(), ffi.c_int(0))
             if copy == nil { return Err(library("out of memory")) }
@@ -779,18 +779,18 @@ pub fn (k: Key) oaep_encrypt(hash: string, mgf1_hash: string, label: string, msg
 /// label it was encrypted under. `Decryption`, and nothing more, when
 /// it does not decrypt.
 pub fn (k: Key) oaep_decrypt(hash: string, mgf1_hash: string, label: string, ciphertext: string) -> Result[string, Error] {
-    if !k.private { return Err(Error.Input(what: "decrypting takes a private key")) }
+    if !k.private { return Err(Input(what: "decrypting takes a private key")) }
     let ctx = oaep(k, hash, mgf1_hash, label, false)?
     unsafe {
         var n = ffi.c_size_t(0)
         if EVP_PKEY_decrypt(ctx.raw, nil, &n, ffi.string_data(ciphertext), ffi.c_size_t(ciphertext.len())) != ffi.c_int(1) {
             ERR_clear_error()
-            return Err(Error.Decryption)
+            return Err(Decryption)
         }
         let b = buf(size(n))?
         if EVP_PKEY_decrypt(ctx.raw, b.p, &n, ffi.string_data(ciphertext), ffi.c_size_t(ciphertext.len())) != ffi.c_int(1) {
             ERR_clear_error()
-            return Err(Error.Decryption)
+            return Err(Decryption)
         }
         return Ok(ffi.string_from(b.p, size(n)))
     }
@@ -803,7 +803,7 @@ pub fn (k: Key) oaep_decrypt(hash: string, mgf1_hash: string, label: string, cip
 /// curve share: for EC keys, the x coordinate of the shared point. The
 /// library checks that the peer's key is a point of the curve.
 pub fn (k: Key) derive(peer: Key) -> Result[string, Error] {
-    if !k.private { return Err(Error.Input(what: "key agreement takes a private key")) }
+    if !k.private { return Err(Input(what: "key agreement takes a private key")) }
     unsafe {
         let ctx = PkeyCtx{ raw: EVP_PKEY_CTX_new(k.raw, nil) }
         if ctx.raw == nil { return Err(library("out of memory")) }
@@ -880,12 +880,12 @@ pub fn (k: Key) curve() -> Result[Curve, Error] {
     let s = k.spki()?
     match s.kind() {
         Ec => { }
-        _  => return Err(Error.WrongKey(want: "an elliptic-curve key", got: s.kind().name()))
+        _  => return Err(WrongKey(want: "an elliptic-curve key", got: s.kind().name()))
     }
-    for c in [Curve.P256, Curve.P384, Curve.P521] {
+    for c in [Curve.P256, P384, P521] {
         if s.parameters == c.oid() { return Ok(c) }
     }
-    return Err(Error.WrongKey(want: "a key on P-256, P-384 or P-521", got: "an elliptic-curve key on another curve"))
+    return Err(WrongKey(want: "a key on P-256, P-384 or P-521", got: "an elliptic-curve key on another curve"))
 }
 
 // EVP_PKEY_get1_tls_encodedpoint before 3.0; LibreSSL has neither, and
@@ -908,7 +908,7 @@ pub fn (k: Key) point() -> Result[string, Error] {
         if p == nil || n == 0 { return Err(library("expanding a compressed point")) }
         let out = ffi.string_from(p, n)
         CRYPTO_free(p, ffi.to_cstring("pkey").ptr(), ffi.c_int(0))
-        if out.len() != want || out[0] != 4 { return Err(Error.Encoding(what: "an uncompressed point", detail: "")) }
+        if out.len() != want || out[0] != 4 { return Err(Encoding(what: "an uncompressed point", detail: "")) }
         return Ok(out)
     }
 }
@@ -920,7 +920,7 @@ pub fn public_from_point(curve: Curve, point: string) -> Result[Key, Error] {
     let n = curve.size()
     let uncompressed = point.len() == 2 * n + 1 && point[0] == 4
     let compressed = point.len() == n + 1 && (point[0] == 2 || point[0] == 3)
-    if !uncompressed && !compressed { return Err(Error.Encoding(what: f"a point of {curve.name()}", detail: "")) }
+    if !uncompressed && !compressed { return Err(Encoding(what: f"a point of {curve.name()}", detail: "")) }
     let alg = der(0x30, "\x06\x07\x2a\x86\x48\xce\x3d\x02\x01" + curve.oid())
     return public_from_der(der(0x30, alg + der(0x03, "\x00" + point)))
 }
@@ -954,15 +954,15 @@ pub fn (k: Key) check() -> bool {
 /// A scalar that is zero or not below the order of the curve is
 /// refused.
 pub fn private_from_scalar(curve: Curve, scalar: string) -> Result[Key, Error] {
-    if scalar.len() != curve.size() { return Err(Error.Encoding(what: f"a scalar of {curve.name()}", detail: "")) }
+    if scalar.len() != curve.size() { return Err(Encoding(what: f"a scalar of {curve.name()}", detail: "")) }
     // ECPrivateKey of RFC 5915, without the optional public key.
     let key = private_from_der(der(0x30, "\x02\x01\x01" + der(0x04, scalar) + der(0xA0, curve.oid())))?
-    if !key.check() { return Err(Error.Encoding(what: f"a scalar of {curve.name()}", detail: "out of range")) }
+    if !key.check() { return Err(Encoding(what: f"a scalar of {curve.name()}", detail: "out of range")) }
     return Ok(key)
 }
 
 fn bad_pkcs8() -> Error {
-    return Error.Encoding(what: "a PKCS #8 EC key", detail: "")
+    return Encoding(what: "a PKCS #8 EC key", detail: "")
 }
 
 /// The scalar of a private EC key, as big-endian bytes of the curve's

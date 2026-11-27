@@ -67,7 +67,7 @@ pub fn extract[H: hash.Hash + copyable](h: H, salt: string, ikm: string) -> stri
 /// error.
 pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: size) -> Result[string, Error] {
     let hlen = h.digest_size()
-    if n > 255 * hlen { return Err(Error.OutputTooLong(asked: n, max: 255 * hlen)) }
+    if n > 255 * hlen { return Err(OutputTooLong(asked: n, max: 255 * hlen)) }
     let keyed = hmac.new(h, prk)
     var out = strbuf()
     // T(i) = HMAC(prk, T(i - 1) | info | i), with T(0) empty.
@@ -93,6 +93,6 @@ pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: size)
 /// high in entropy; this is not a password hash. More than 255
 /// digests of output is an error.
 pub fn derive[H: hash.Hash + copyable](h: H, ikm: string, salt: string, info: string, n: size) -> Result[string, Error] {
-    if n > 255 * h.digest_size() { return Err(Error.OutputTooLong(asked: n, max: 255 * h.digest_size())) }
+    if n > 255 * h.digest_size() { return Err(OutputTooLong(asked: n, max: 255 * h.digest_size())) }
     return expand(h, extract(h, salt, ikm), info, n)
 }

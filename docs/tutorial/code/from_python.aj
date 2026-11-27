@@ -34,7 +34,7 @@ fn lookup(users: List[User], name: string) -> Result[User, LookupError] {
     for u in users {
         if u.name == name { return Ok(u.copy()) }
     }
-    return Err(LookupError.NoSuchUser(name: name.copy()))
+    return Err(NoSuchUser(name: name.copy()))
 }
 
 fn main() -> Result[(), Error] {

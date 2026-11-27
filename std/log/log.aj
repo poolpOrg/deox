@@ -75,7 +75,7 @@ pub struct Logger[W: io.Writer] {
 
 /// A logger writing to w at Info and above, stamped.
 pub fn new[W: io.Writer](w: own W, prefix: string) -> Logger[W] {
-    return Logger[W]{ dst: w, prefix: prefix.copy(), level: Level.Info, stamped: true }
+    return Logger[W]{ dst: w, prefix: prefix.copy(), level: Info, stamped: true }
 }
 
 /// Writes the line when level is at or above the logger's. A failed
@@ -86,13 +86,13 @@ pub fn (l: inout Logger[W]) log(level: Level, msg: string) {
 }
 
 /// Logs msg at Debug.
-pub fn (l: inout Logger[W]) debug(msg: string) { l.log(Level.Debug, msg) }
+pub fn (l: inout Logger[W]) debug(msg: string) { l.log(Debug, msg) }
 /// Logs msg at Info.
-pub fn (l: inout Logger[W]) info(msg: string) { l.log(Level.Info, msg) }
+pub fn (l: inout Logger[W]) info(msg: string) { l.log(Info, msg) }
 /// Logs msg at Warn.
-pub fn (l: inout Logger[W]) warn(msg: string) { l.log(Level.Warn, msg) }
+pub fn (l: inout Logger[W]) warn(msg: string) { l.log(Warn, msg) }
 /// Logs msg at Error.
-pub fn (l: inout Logger[W]) error(msg: string) { l.log(Level.Error, msg) }
+pub fn (l: inout Logger[W]) error(msg: string) { l.log(Error, msg) }
 
 // The default logger: stderr, Info and above, stamped, no prefix.
 var threshold = 1
@@ -121,10 +121,10 @@ pub fn log(level: Level, msg: string) {
 
 /// Logs msg to stderr at Debug, which the package drops until
 /// set_level(Level.Debug).
-pub fn debug(msg: string) { log(Level.Debug, msg) }
+pub fn debug(msg: string) { log(Debug, msg) }
 /// Logs msg to stderr at Info.
-pub fn info(msg: string) { log(Level.Info, msg) }
+pub fn info(msg: string) { log(Info, msg) }
 /// Logs msg to stderr at Warn.
-pub fn warn(msg: string) { log(Level.Warn, msg) }
+pub fn warn(msg: string) { log(Warn, msg) }
 /// Logs msg to stderr at Error. It does not exit or panic.
-pub fn error(msg: string) { log(Level.Error, msg) }
+pub fn error(msg: string) { log(Error, msg) }

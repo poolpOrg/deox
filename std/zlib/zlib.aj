@@ -53,17 +53,17 @@ pub fn compress(data: string, level: int) -> string {
 /// Decompresses a zlib stream, which must be all of data, and checks
 /// its Adler-32. The output is limited to max bytes.
 pub fn decompress(data: string, max: size = flate.default_max_output) -> Result[string, Error] {
-    if data.len() < 2 { return Err(Error.Truncated) }
-    if data[0] & 0x0F != 8 { return Err(Error.Header(why: "an unknown compression method")) }
-    if data[0] >> 4 > 7 { return Err(Error.Header(why: "a window larger than 32 KiB")) }
-    if binary.u16_be(data, 0) % 31 != 0 { return Err(Error.Header(why: "the header's check bits do not match")) }
-    if data[1] & 0x20 != 0 { return Err(Error.Header(why: "a preset dictionary is needed")) }
+    if data.len() < 2 { return Err(Truncated) }
+    if data[0] & 0x0F != 8 { return Err(Header(why: "an unknown compression method")) }
+    if data[0] >> 4 > 7 { return Err(Header(why: "a window larger than 32 KiB")) }
+    if binary.u16_be(data, 0) % 31 != 0 { return Err(Header(why: "the header's check bits do not match")) }
+    if data[1] & 0x20 != 0 { return Err(Header(why: "a preset dictionary is needed")) }
     var out = strbuf()
     let used = flate.inflate_into(&out, data[2..], max)?
     let body = out.into_string()
     let at = 2 + used
-    if at + 4 > data.len() { return Err(Error.Truncated) }
-    if hash.adler32(body) != binary.u32_be(data, at) { return Err(Error.Checksum) }
-    if at + 4 != data.len() { return Err(Error.Trailing) }
+    if at + 4 > data.len() { return Err(Truncated) }
+    if hash.adler32(body) != binary.u32_be(data, at) { return Err(Checksum) }
+    if at + 4 != data.len() { return Err(Trailing) }
     return Ok(body)
 }

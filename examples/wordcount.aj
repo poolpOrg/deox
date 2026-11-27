@@ -19,7 +19,7 @@ fn count_words(path: string) -> Result[size, CountError] {
     let f = os.open(path)?
     defer f.close()
     let text = f.read_all()?
-    if text.len() == 0 { return Err(CountError.Empty(path.copy())) }
+    if text.len() == 0 { return Err(Empty(path.copy())) }
     var n: size = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)

@@ -80,8 +80,8 @@ fn has_nul(s: string) -> bool {
 
 // push_header writes a member header, or says why it cannot.
 fn push_header(sb: inout strbuf, h: Header, level: int) -> Result[(), Error] {
-    if has_nul(h.name) || has_nul(h.comment) { return Err(Error.Header(why: "a name or comment holds a NUL byte")) }
-    if h.extra.len() > 65535 { return Err(Error.Header(why: "the extra field is longer than 65535 bytes")) }
+    if has_nul(h.name) || has_nul(h.comment) { return Err(Header(why: "a name or comment holds a NUL byte")) }
+    if h.extra.len() > 65535 { return Err(Header(why: "the extra field is longer than 65535 bytes")) }
     var flags: u8 = 0
     if h.extra.len() > 0 { flags |= flag_extra }
     if h.name.len() > 0 { flags |= flag_name }
@@ -119,11 +119,11 @@ fn zero_at(data: string, at: size) -> Option[size] {
 // returns it with its length, or None when data ends inside it.
 fn parse_header(data: string) -> Result[Option[(Header, size)], Error] {
     let n = data.len()
-    if n >= 1 && data[0] != 0x1f || n >= 2 && data[1] != 0x8b { return Err(Error.Header(why: "not a gzip file")) }
-    if n >= 3 && data[2] != 8 { return Err(Error.Header(why: "an unknown compression method")) }
+    if n >= 1 && data[0] != 0x1f || n >= 2 && data[1] != 0x8b { return Err(Header(why: "not a gzip file")) }
+    if n >= 3 && data[2] != 8 { return Err(Header(why: "an unknown compression method")) }
     if n < 10 { return Ok(None) }
     let flags = data[3]
-    if flags & 0xE0 != 0 { return Err(Error.Header(why: "reserved flags are set")) }
+    if flags & 0xE0 != 0 { return Err(Header(why: "reserved flags are set")) }
     var h = header()
     h.mtime = binary.u32_le(data, 4)
     h.os = data[9]
@@ -147,7 +147,7 @@ fn parse_header(data: string) -> Result[Option[(Header, size)], Error] {
     }
     if flags & flag_hcrc != 0 {
         if at + 2 > n { return Ok(None) }
-        if u16.truncate(hash.crc32(data[..at])) != binary.u16_le(data, at) { return Err(Error.Header(why: "the header's checksum does not match")) }
+        if u16.truncate(hash.crc32(data[..at])) != binary.u16_le(data, at) { return Err(Header(why: "the header's checksum does not match")) }
         at += 2
     }
     return Ok(Some((h, at)))
@@ -155,7 +155,7 @@ fn parse_header(data: string) -> Result[Option[(Header, size)], Error] {
 
 /// The header of the first member of a gzip file.
 pub fn read_header(data: string) -> Result[Header, Error] {
-    let (h, _) = parse_header(data)? or return Err(Error.Truncated(at: data.len(), member: 1))
+    let (h, _) = parse_header(data)? or return Err(Truncated(at: data.len(), member: 1))
     return Ok(h)
 }
 
@@ -187,18 +187,18 @@ pub fn decompress(data: string, max: size = flate.default_max_output) -> Result[
     var at: size = 0
     loop {
         let member = parts.len() + 1
-        let (_, hlen) = parse_header(data[at..])? or return Err(Error.Truncated(at: data.len(), member: member))
+        let (_, hlen) = parse_header(data[at..])? or return Err(Truncated(at: data.len(), member: member))
         var out = strbuf()
         let used = match flate.inflate_into(&out, data[at + hlen..], max - total) {
             Ok(n)             => n
-            Err(Truncated(_)) => return Err(Error.Truncated(at: data.len(), member: member))
-            Err(e)            => return Err(Error.Flate(e.copy()))
+            Err(Truncated(_)) => return Err(Truncated(at: data.len(), member: member))
+            Err(e)            => return Err(Flate(e.copy()))
         }
         let body = out.into_string()
         at += hlen + used
-        if at + 8 > data.len() { return Err(Error.Truncated(at: data.len(), member: member)) }
-        if hash.crc32(body) != binary.u32_le(data, at) { return Err(Error.Checksum) }
-        if u32.truncate(body.len()) != binary.u32_le(data, at + 4) { return Err(Error.Length) }
+        if at + 8 > data.len() { return Err(Truncated(at: data.len(), member: member)) }
+        if hash.crc32(body) != binary.u32_le(data, at) { return Err(Checksum) }
+        if u32.truncate(body.len()) != binary.u32_le(data, at + 4) { return Err(Length) }
         at += 8
         total += body.len()
         parts.push(body)
@@ -266,7 +266,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         if r.state == at_header {
             if r.buf.len() == 0 && !r.more()? {
                 // The end of the file between members is its end.
-                if r.members == 0 { return Err(Error.Truncated(at: 0, member: 1)) }
+                if r.members == 0 { return Err(Truncated(at: 0, member: 1)) }
                 r.state = at_end
                 break
             }
@@ -283,7 +283,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     r.state = at_body
                 }
                 None         => {
-                    if !r.more()? { return Err(Error.Truncated(at: r.fed, member: r.members + 1)) }
+                    if !r.more()? { return Err(Truncated(at: r.fed, member: r.members + 1)) }
                 }
             }
         } else if r.state == at_body {
@@ -294,8 +294,8 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             // which member, is the file's to say.
             let progress = match r.z.run(&out, base + chunk) {
                 Ok(p)             => p
-                Err(Truncated(_)) => return Err(Error.Truncated(at: r.fed, member: r.members + 1))
-                Err(e)            => return Err(Error.Flate(e.copy()))
+                Err(Truncated(_)) => return Err(Truncated(at: r.fed, member: r.members + 1))
+                Err(e)            => return Err(Flate(e.copy()))
             }
             match progress {
                 Done      => {
@@ -322,10 +322,10 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             }
         } else {
             while r.buf.len() < 8 {
-                if !r.more()? { return Err(Error.Truncated(at: r.fed, member: r.members + 1)) }
+                if !r.more()? { return Err(Truncated(at: r.fed, member: r.members + 1)) }
             }
-            if r.crc != binary.u32_le(r.buf, 0) { return Err(Error.Checksum) }
-            if u32.truncate(r.count) != binary.u32_le(r.buf, 4) { return Err(Error.Length) }
+            if r.crc != binary.u32_le(r.buf, 0) { return Err(Checksum) }
+            if u32.truncate(r.count) != binary.u32_le(r.buf, 4) { return Err(Length) }
             r.buf = r.buf[8..].copy()
             r.members += 1
             r.state = at_header

@@ -118,7 +118,7 @@ pub fn utc_zone() -> Zone {
 /// from midnight. A dst with no rule changes as tzcode has it:
 /// `M3.2.0,M11.1.0`.
 pub fn posix_zone(tz: string) -> Result[Zone, ZoneError] {
-    let rule = parse_rule(tz, true) or return Err(ZoneError.Malformed(f"bad TZ string \"{tz}\""))
+    let rule = parse_rule(tz, true) or return Err(Malformed(f"bad TZ string \"{tz}\""))
     var types = List[ZoneType]()
     types.push(rule.std.copy())
     return Ok(Zone{ id: tz.copy(), trans: List[int](), idx: List[size](), types: types, rule: Some(rule) })
@@ -142,18 +142,18 @@ fn zone_name_ok(name: string) -> bool {
 fn read_bounded(path: string) -> Result[string, ZoneError] {
     let f = match os.open(path) {
         Ok(f)  => f
-        Err(e) => return Err(ZoneError.Io(path.copy(), e))
+        Err(e) => return Err(Io(path.copy(), e))
     }
     defer f.close()
     var sb = strbuf()
     loop {
         let chunk = match f.read(65536) {
             Ok(c)  => c
-            Err(e) => return Err(ZoneError.Io(path.copy(), e))
+            Err(e) => return Err(Io(path.copy(), e))
         }
         if chunk.len() == 0 { break }
         sb.push(chunk)
-        if sb.len() > max_tzif { return Err(ZoneError.Malformed(f"{path} is larger than {max_tzif} bytes")) }
+        if sb.len() > max_tzif { return Err(Malformed(f"{path} is larger than {max_tzif} bytes")) }
     }
     return Ok(sb.into_string())
 }
@@ -169,7 +169,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
 /// is looked for, and a file that is found and is not a valid TZif
 /// file is an error, not a reason to look further.
 pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
-    if !zone_name_ok(name) { return Err(ZoneError.BadName(name.copy())) }
+    if !zone_name_ok(name) { return Err(BadName(name.copy())) }
     if name == "UTC" { return Ok(utc_zone()) }
     var dirs = List[string]()
     if let Some(dir) = os.env("ALJUNA_ZONEINFO") {
@@ -188,14 +188,14 @@ pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
         let data = read_bounded(path)?
         return parse_tzif(name, data)
     }
-    return Err(ZoneError.NotFound(name.copy()))
+    return Err(NotFound(name.copy()))
 }
 
 // ---------------------------------------------------------------------
 // TZif
 
 fn malformed[T](why: string) -> Result[T, ZoneError] {
-    return Err(ZoneError.Malformed(why.copy()))
+    return Err(Malformed(why.copy()))
 }
 
 /// The four bytes at `at`, big-endian, unsigned and signed.
@@ -391,7 +391,7 @@ fn tz_change(s: string, pos: inout size, ext: bool) -> Option[Change] {
         pos += 1
         let n = tz_number(s, &pos, 3, 365) or return None
         if n < 1 { return None }
-        on = RuleDay.Julian(n: n)
+        on = Julian(n: n)
     } else if s[pos] == 'M' {
         pos += 1
         let m = tz_number(s, &pos, 2, 12) or return None
@@ -401,9 +401,9 @@ fn tz_change(s: string, pos: inout size, ext: bool) -> Option[Change] {
         if w < 1 || pos >= s.len() || s[pos] != '.' { return None }
         pos += 1
         let d = tz_number(s, &pos, 1, 6) or return None
-        on = RuleDay.Weekday(m: m, w: w, d: d)
+        on = Weekday(m: m, w: w, d: d)
     } else {
-        on = RuleDay.Counted(n: tz_number(s, &pos, 3, 365) or return None)
+        on = Counted(n: tz_number(s, &pos, 3, 365) or return None)
     }
     var secs = 7200
     if pos < s.len() && s[pos] == '/' {
@@ -419,7 +419,7 @@ fn parse_rule(s: string, ext: bool) -> Option[Rule] {
     var pos: size = 0
     let std_name = tz_name(s, &pos) or return None
     let std_off = 0 - (tz_time(s, &pos, true, 24) or return None)
-    let unused = Change{ on: RuleDay.Counted(n: 0), secs: 0 }
+    let unused = Change{ on: Counted(n: 0), secs: 0 }
     if pos == s.len() {
         return Some(Rule{ std: ZoneType{ offset: std_off, dst: false, abbrev: std_name.copy() }, dst: ZoneType{ offset: std_off, dst: false, abbrev: std_name }, has_dst: false, start: unused, end: unused })
     }
@@ -428,8 +428,8 @@ fn parse_rule(s: string, ext: bool) -> Option[Rule] {
     if pos < s.len() && s[pos] != ',' {
         dst_off = 0 - (tz_time(s, &pos, true, 24) or return None)
     }
-    var start = Change{ on: RuleDay.Weekday(m: 3, w: 2, d: 0), secs: 7200 }
-    var end = Change{ on: RuleDay.Weekday(m: 11, w: 1, d: 0), secs: 7200 }
+    var start = Change{ on: Weekday(m: 3, w: 2, d: 0), secs: 7200 }
+    var end = Change{ on: Weekday(m: 11, w: 1, d: 0), secs: 7200 }
     if pos < s.len() {
         if s[pos] != ',' { return None }
         pos += 1
@@ -510,10 +510,10 @@ fn (z: Zone) served(secs: int) -> Served {
     let n = z.passed(secs)
     if n == z.trans.len() {
         if let Some(rule) = z.rule {
-            return if rule.dst_at(secs) { Served.RuleDst } else { Served.RuleStd }
+            return if rule.dst_at(secs) { RuleDst } else { RuleStd }
         }
     }
-    return Served.Type(i: if n == 0 { 0 } else { z.idx[n - 1] })
+    return Type(i: if n == 0 { 0 } else { z.idx[n - 1] })
 }
 
 /// The name the zone was loaded or made under.
@@ -662,14 +662,14 @@ pub fn (z: Zone) resolve(wall: Date) -> Resolved {
         found = true
     }
     if found {
-        return if first == last { Resolved.One(secs: first) } else { Resolved.Overlap(earlier: first, later: last) }
+        return if first == last { One(secs: first) } else { Overlap(earlier: first, later: last) }
     }
     for s in shifts {
         if s.when + s.before <= local && local < s.when + s.after {
-            return Resolved.Gap(earlier: local - s.after, later: local - s.before)
+            return Gap(earlier: local - s.after, later: local - s.before)
         }
     }
-    return Resolved.One(secs: local - z.offset_at(lo))
+    return One(secs: local - z.offset_at(lo))
 }
 
 /// The date whose calendar fields are those of wall on the clocks of
@@ -677,7 +677,7 @@ pub fn (z: Zone) resolve(wall: Date) -> Resolved {
 /// twice is the first of the two, and a time they jumped over is moved
 /// forward by the length of the jump: Pick.Compatible.
 pub fn zoned(wall: Date, zone: Zone) -> Date {
-    return zoned_pick(wall, zone, Pick.Compatible)
+    return zoned_pick(wall, zone, Compatible)
 }
 
 /// As zoned, choosing between the two instants of an overlap or a gap.

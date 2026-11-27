@@ -35,19 +35,19 @@ fn (a: inout Account) apply(c: Command) -> Result[(), BankError] {
         Deposit(amount)  => a.balance += amount
         Withdraw(amount) => {
             if amount > a.balance {
-                return Err(BankError.Insufficient(needed: amount, available: a.balance))
+                return Err(Insufficient(needed: amount, available: a.balance))
             }
             a.balance -= amount
         }
         Rename(to)       => a.owner = to.copy()
-        Close            => return Err(BankError.Closed)
+        Close            => return Err(Closed)
     }
     return Ok(())
 }
 
 fn amount(text: string) -> Result[int, BankError] {
-    let n = strings.parse_int(text) or return Err(BankError.BadAmount(text: text.copy()))
-    if n <= 0 { return Err(BankError.BadAmount(text: text.copy())) }
+    let n = strings.parse_int(text) or return Err(BadAmount(text: text.copy()))
+    if n <= 0 { return Err(BadAmount(text: text.copy())) }
     return Ok(n)
 }
 
@@ -56,11 +56,11 @@ fn Command.parse(line: string) -> Result[Command, BankError] {
     let verb = words.get(0) or ""
     let arg = words.get(1) or ""
     return match verb {
-        "deposit"  => Ok(Command.Deposit(amount: amount(arg)?))
-        "withdraw" => Ok(Command.Withdraw(amount: amount(arg)?))
-        "rename"   => Ok(Command.Rename(to: arg.copy()))
-        "close"    => Ok(Command.Close)
-        other      => Err(BankError.UnknownCommand(word: other.copy()))
+        "deposit"  => Ok(Deposit(amount: amount(arg)?))
+        "withdraw" => Ok(Withdraw(amount: amount(arg)?))
+        "rename"   => Ok(Rename(to: arg.copy()))
+        "close"    => Ok(Close)
+        other      => Err(UnknownCommand(word: other.copy()))
     }
 }
 

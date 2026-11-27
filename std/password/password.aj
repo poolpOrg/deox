@@ -190,7 +190,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn malformed[T](why: string) -> Result[T, Error] {
-    return Err(Error.Malformed(why: why.copy()))
+    return Err(Malformed(why: why.copy()))
 }
 
 // ---------------------------------------------------------------- text
@@ -298,13 +298,13 @@ pub fn hash(pw: string) -> Result[string, Error] {
 /// `defaults()` with more memory. Parameters Argon2 does not take, a
 /// salt under 8 bytes or a hash under 16 are an error.
 pub fn hash_with(pw: string, p: Params) -> Result[string, Error] {
-    if p.salt_size < 8 || p.salt_size > 64 { return Err(Error.Parameter(why: f"a salt of {p.salt_size} bytes, where 8 to 64 can be asked for")) }
-    if p.hash_size < 16 || p.hash_size > 64 { return Err(Error.Parameter(why: f"a hash of {p.hash_size} bytes, where 16 to 64 can be asked for")) }
+    if p.salt_size < 8 || p.salt_size > 64 { return Err(Parameter(why: f"a salt of {p.salt_size} bytes, where 8 to 64 can be asked for")) }
+    if p.hash_size < 16 || p.hash_size > 64 { return Err(Parameter(why: f"a hash of {p.hash_size} bytes, where 16 to 64 can be asked for")) }
     let salt = rand.bytes(p.salt_size)
     let a = argon2.params(argon2.Kind.Id, p.time, p.memory_kib, p.parallelism)
     let tag = match argon2.derive(a, pw, salt, p.hash_size) {
         Ok(tag) => tag
-        Err(e)  => return Err(Error.Parameter(why: e.message()))
+        Err(e)  => return Err(Parameter(why: e.message()))
     }
     return Ok(f"$argon2id$v=19$m={p.memory_kib},t={p.time},p={p.parallelism}${encode64(salt)}${encode64(tag)}")
 }
@@ -324,7 +324,7 @@ struct Argon {
 fn parse_argon(kind: argon2.Kind, f: List[string]) -> Result[Argon, Error] {
     if f.len() != 6 { return malformed(f"an Argon2 string has five fields after the first $, not {f.len() - 1}") }
     if f[2] != "v=19" {
-        if strings.starts_with(f[2], "v=") { return Err(Error.Version(got: f[2].copy())) }
+        if strings.starts_with(f[2], "v=") { return Err(Version(got: f[2].copy())) }
         return malformed("the field after the name is not v=19")
     }
     let (m, t, p) = triple(f[3], "m", "t", "p") or return malformed("the parameters are not m=N,t=N,p=N in decimal")
@@ -336,13 +336,13 @@ fn parse_argon(kind: argon2.Kind, f: List[string]) -> Result[Argon, Error] {
 }
 
 fn verify_argon(pw: string, a: Argon, l: Limits) -> Result[bool, Error] {
-    if a.memory_kib > l.memory_kib { return Err(Error.TooCostly(what: "KiB of memory", got: a.memory_kib, max: l.memory_kib)) }
-    if a.time > l.time { return Err(Error.TooCostly(what: "passes", got: a.time, max: l.time)) }
-    if a.parallelism > l.parallelism { return Err(Error.TooCostly(what: "lanes", got: a.parallelism, max: l.parallelism)) }
+    if a.memory_kib > l.memory_kib { return Err(TooCostly(what: "KiB of memory", got: a.memory_kib, max: l.memory_kib)) }
+    if a.time > l.time { return Err(TooCostly(what: "passes", got: a.time, max: l.time)) }
+    if a.parallelism > l.parallelism { return Err(TooCostly(what: "lanes", got: a.parallelism, max: l.parallelism)) }
     let p = argon2.params(a.kind, a.time, a.memory_kib, a.parallelism)
     let tag = match argon2.derive(p, pw, a.salt, a.tag.len()) {
         Ok(tag) => tag
-        Err(e)  => return Err(Error.Parameter(why: e.message()))
+        Err(e)  => return Err(Parameter(why: e.message()))
     }
     return Ok(subtle.equal(tag, a.tag))
 }
@@ -356,8 +356,8 @@ fn verify_scrypt(pw: string, f: List[string], l: Limits) -> Result[bool, Error] 
     // a hash that storage cut short would go on verifying: below 16
     // bytes it is refused.
     if key.len() < 16 { return malformed(f"a hash of {key.len()} bytes, where at least 16 are needed") }
-    if ln < 1 || ln > 63 { return Err(Error.Parameter(why: f"scrypt: ln = {ln}, where 1 to 63 can be asked for")) }
-    if p > l.parallelism { return Err(Error.TooCostly(what: "runs of scrypt", got: p, max: l.parallelism)) }
+    if ln < 1 || ln > 63 { return Err(Parameter(why: f"scrypt: ln = {ln}, where 1 to 63 can be asked for")) }
+    if p > l.parallelism { return Err(TooCostly(what: "runs of scrypt", got: p, max: l.parallelism)) }
     let n = size(1) << ln
     // The table of scrypt within the limit, and a megabyte for the
     // blocks beside it.
@@ -365,8 +365,8 @@ fn verify_scrypt(pw: string, f: List[string], l: Limits) -> Result[bool, Error] 
     let got = match scrypt.derive_within(pw, salt, n, r, p, key.len(), cap) {
         Ok(got) => got
         Err(e)  => match e {
-            Memory(needed, _) => return Err(Error.TooCostly(what: "KiB of memory", got: needed / 1024, max: l.memory_kib))
-            _                 => return Err(Error.Parameter(why: e.message()))
+            Memory(needed, _) => return Err(TooCostly(what: "KiB of memory", got: needed / 1024, max: l.memory_kib))
+            _                 => return Err(Parameter(why: e.message()))
         }
     }
     return Ok(subtle.equal(got, key))
@@ -377,8 +377,8 @@ fn verify_bcrypt(pw: string, encoded: string, l: Limits) -> Result[bool, Error] 
         Ok(cost) => cost
         Err(e)   => return malformed(e.message())
     }
-    if cost > l.bcrypt_cost { return Err(Error.TooCostly(what: "as a bcrypt cost", got: cost, max: l.bcrypt_cost)) }
-    if pw.len() > bcrypt.max_password && !l.bcrypt_truncate { return Err(Error.PasswordTooLong(got: pw.len())) }
+    if cost > l.bcrypt_cost { return Err(TooCostly(what: "as a bcrypt cost", got: cost, max: l.bcrypt_cost)) }
+    if pw.len() > bcrypt.max_password && !l.bcrypt_truncate { return Err(PasswordTooLong(got: pw.len())) }
     return match bcrypt.verify_truncated(pw, encoded) {
         Ok(same) => Ok(same)
         Err(e)   => malformed(e.message())
@@ -393,12 +393,12 @@ fn verify_pbkdf2(pw: string, f: List[string], wide: bool, l: Limits) -> Result[b
     let key = decode64(f[4], false, true) or return malformed("the hash is not passlib's base 64")
     let want: size = if wide { 64 } else { 32 }
     if key.len() != want { return malformed(f"a hash of {key.len()} bytes, where this PBKDF2 has {want}") }
-    if rounds < 1 { return Err(Error.Parameter(why: "pbkdf2: the iteration count is zero")) }
-    if rounds > l.pbkdf2_rounds { return Err(Error.TooCostly(what: "rounds of PBKDF2", got: rounds, max: l.pbkdf2_rounds)) }
+    if rounds < 1 { return Err(Parameter(why: "pbkdf2: the iteration count is zero")) }
+    if rounds > l.pbkdf2_rounds { return Err(TooCostly(what: "rounds of PBKDF2", got: rounds, max: l.pbkdf2_rounds)) }
     let got = if wide { pbkdf2.derive(sha512.hash, pw, salt, rounds, want) } else { pbkdf2.derive(sha256.hash, pw, salt, rounds, want) }
     return match got {
         Ok(k)  => Ok(subtle.equal(k, key))
-        Err(e) => Err(Error.Parameter(why: e.message()))
+        Err(e) => Err(Parameter(why: e.message()))
     }
 }
 
@@ -444,7 +444,7 @@ pub fn verify_within(pw: string, encoded: string, l: Limits) -> Result[bool, Err
         "2a" | "2b" | "2y" => verify_bcrypt(pw, encoded, l)
         "pbkdf2-sha256"    => verify_pbkdf2(pw, f, false, l)
         "pbkdf2-sha512"    => verify_pbkdf2(pw, f, true, l)
-        _                  => Err(Error.UnknownScheme(scheme: scheme[..if scheme.len() < 32 { scheme.len() } else { 32 }].copy()))
+        _                  => Err(UnknownScheme(scheme: scheme[..if scheme.len() < 32 { scheme.len() } else { 32 }].copy()))
     }
 }
 

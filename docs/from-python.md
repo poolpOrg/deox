@@ -44,7 +44,7 @@ the test suite compiles.
 | a method that changes `self` | `fn (u: inout User) birthday()` |
 | `u = User(name="ada", age=36)` | `var u = User{ name: "ada", age: 36 }` |
 | `class Colour(Enum):` | `enum Colour {` |
-| `raise LookupError(name)` | `return Err(LookupError.NoSuchUser(name: name.copy()))` |
+| `raise LookupError(name)` | `return Err(NoSuchUser(name: name.copy()))` |
 | `found = lookup(users, "ada")` (may raise) | `let found = lookup(users, "ada")?` |
 | `try: ... except LookupError as e:` | `match lookup(users, "bob") {` with `Err(e)    => print(e.message())` |
 | `f"{name} is {age}, pi is {pi:.2f}"` | `f"{name} is {found.age}, pi is {pi:.2f}"` |

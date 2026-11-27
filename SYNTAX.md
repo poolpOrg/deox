@@ -1,7 +1,7 @@
 # aljunalang — syntax
 
 Status: draft. Semantics are in SPEC.md; this document only decides how they
-are spelled. Last updated: 2026-11-19.
+are spelled. Last updated: 2026-11-27.
 
 ## 1. Principles
 
@@ -289,7 +289,15 @@ fn (s: Shape) area() -> f64 {
 
 let p = Point{ x: 1.0, y: 2.0 }
 let c = Shape.Circle(r: 2.0)
+let d: Shape = Circle(r: 2.0)           // the wanted type names the enum
 ```
+
+A variant is written bare wherever the type wanted is its enum, as it
+is in a pattern: in an annotated `let`, an assignment, an argument, a
+field, a payload, a send, a `return` and an `or` fallback, and through
+`Some`, `Ok`, `Err` and `ref`. There the variant comes before any other
+name, so `Ok` is `Reply.Ok` where a `Reply` is wanted. Where nothing is
+wanted, as in `let c = ...`, the enum is named.
 
 A field and a method may share a name: `p.x` reads the field and
 `p.x()` calls the method. A call looks for the method first, then for a
@@ -446,7 +454,7 @@ enum LoadError {
 fn load(path: string) -> Result[Config, LoadError] {
     let f = File.open(path)?                        // io.Error lifts into Io
     let text = f.read_all()?
-    let cfg = parse(text) or return Err(LoadError.Empty)
+    let cfg = parse(text) or return Err(Empty)
     return Ok(cfg)
 }
 
@@ -640,7 +648,7 @@ fn count_words(path: string) -> Result[size, CountError] {
     let f = os.open(path)?
     defer f.close()
     let text = f.read_all()?
-    if text.len() == 0 { return Err(CountError.Empty(path.copy())) }
+    if text.len() == 0 { return Err(Empty(path.copy())) }
     var n: size = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
@@ -971,7 +979,7 @@ stays what it is: nothing is moved out of it or copied.
 match inout shape {
     Circle(r)  => r *= 2.0                // the radius of shape itself
     Rect(w, h) => { w += 1.0; h += 1.0 }
-    Empty      => shape = Shape.Circle(r: 1.0)   // no binding: shape may be replaced
+    Empty      => shape = Circle(r: 1.0)         // no binding: shape may be replaced
 }
 
 if let Some(buf) = inout conn.pending {   // also after the = of if let and while let

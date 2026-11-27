@@ -30,7 +30,7 @@ fn add_item(o: inout Order, price: Money) {
             total += price
         }
         Paid(_)            => { }
-        Cancelled          => o = Order.Open(items: 1, total: price.copy())
+        Cancelled          => o = Open(items: 1, total: price.copy())
     }
 }
 

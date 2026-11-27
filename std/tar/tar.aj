@@ -134,13 +134,13 @@ pub struct Header {
 /// A header for a regular file of the given size, mode 0644, owned by
 /// 0:0 and last modified at the epoch.
 pub fn file(name: string, size: size) -> Header {
-    return Header{ name: name.copy(), link: "", kind: Kind.File, typeflag: '0', mode: 0o644, uid: 0, gid: 0, uname: "", gname: "", size: size, mtime: 0, mtime_nanos: 0, dev_major: 0, dev_minor: 0, pax: List[(string, string)]() }
+    return Header{ name: name.copy(), link: "", kind: File, typeflag: '0', mode: 0o644, uid: 0, gid: 0, uname: "", gname: "", size: size, mtime: 0, mtime_nanos: 0, dev_major: 0, dev_minor: 0, pax: List[(string, string)]() }
 }
 
 /// A header for a directory, mode 0755.
 pub fn dir(name: string) -> Header {
     var h = file(name, 0)
-    h.kind = Kind.Dir
+    h.kind = Dir
     h.typeflag = '5'
     h.mode = 0o755
     return h
@@ -149,7 +149,7 @@ pub fn dir(name: string) -> Header {
 /// A header for a symbolic link holding target, mode 0777.
 pub fn symlink(name: string, target: string) -> Header {
     var h = file(name, 0)
-    h.kind = Kind.Symlink
+    h.kind = Symlink
     h.typeflag = '2'
     h.mode = 0o777
     h.link = target.copy()
@@ -159,7 +159,7 @@ pub fn symlink(name: string, target: string) -> Header {
 /// A header for a hard link to the member called target.
 pub fn hardlink(name: string, target: string) -> Header {
     var h = file(name, 0)
-    h.kind = Kind.Hardlink
+    h.kind = Hardlink
     h.typeflag = '1'
     h.link = target.copy()
     return h
@@ -167,14 +167,14 @@ pub fn hardlink(name: string, target: string) -> Header {
 
 fn kind_of(flag: u8) -> Kind {
     return match flag {
-        0 | '0' | '7' | 'S' => Kind.File
-        '1'                 => Kind.Hardlink
-        '2'                 => Kind.Symlink
-        '3'                 => Kind.Char
-        '4'                 => Kind.Block
-        '5'                 => Kind.Dir
-        '6'                 => Kind.Fifo
-        _                   => Kind.Other
+        0 | '0' | '7' | 'S' => File
+        '1'                 => Hardlink
+        '2'                 => Symlink
+        '3'                 => Char
+        '4'                 => Block
+        '5'                 => Dir
+        '6'                 => Fifo
+        _                   => Other
     }
 }
 
@@ -209,7 +209,7 @@ fn number(h: string, at: size, width: size, start: size) -> Result[int, Error] {
             var b = h[at + i]
             if negative { b = ~b }
             if i == 0 { b &= 0x7F }
-            if acc >> 55 != 0 { return Err(Error.Header(at: start, why: f"the number at offset {at} does not fit in 64 bits")) }
+            if acc >> 55 != 0 { return Err(Header(at: start, why: f"the number at offset {at} does not fit in 64 bits")) }
             acc = acc << 8 | u64(b)
         }
         if negative { return Ok(-int(acc) - 1) }
@@ -222,7 +222,7 @@ fn number(h: string, at: size, width: size, start: size) -> Result[int, Error] {
     var v = 0
     for i in from..to {
         let c = h[i]
-        if c < '0' || c > '7' { return Err(Error.Header(at: start, why: f"the field at offset {at} is not an octal number")) }
+        if c < '0' || c > '7' { return Err(Header(at: start, why: f"the field at offset {at} is not an octal number")) }
         // Twelve digits at most: 36 bits.
         v = v * 8 + int(c - '0')
     }
@@ -280,15 +280,15 @@ fn parse_pax(out: inout List[(string, string)], data: string, start: size) -> Re
     while at < data.len() {
         var sp = at
         while sp < data.len() && data[sp] != ' ' { sp += 1 }
-        let len = decimal(data[at..sp]) or return Err(Error.Header(at: start, why: "a PAX record without a length"))
-        if len < sp - at + 3 || len > data.len() - at || data[at + len - 1] != '\n' { return Err(Error.Header(at: start, why: "a PAX record with a wrong length")) }
+        let len = decimal(data[at..sp]) or return Err(Header(at: start, why: "a PAX record without a length"))
+        if len < sp - at + 3 || len > data.len() - at || data[at + len - 1] != '\n' { return Err(Header(at: start, why: "a PAX record with a wrong length")) }
         let rec = data[sp + 1..at + len - 1]
-        let eq = strings.index(rec, "=") or return Err(Error.Header(at: start, why: "a PAX record without ="))
-        if eq == 0 { return Err(Error.Header(at: start, why: "a PAX record without a key")) }
+        let eq = strings.index(rec, "=") or return Err(Header(at: start, why: "a PAX record without ="))
+        if eq == 0 { return Err(Header(at: start, why: "a PAX record without a key")) }
         // A NUL would cut a name short for whoever reads it next.
         let key = rec[..eq]
         let names = key == "path" || key == "linkpath" || key == "uname" || key == "gname"
-        if has_nul(if names { rec[eq + 1..] } else { key }) { return Err(Error.Header(at: start, why: "a NUL byte in a PAX record")) }
+        if has_nul(if names { rec[eq + 1..] } else { key }) { return Err(Header(at: start, why: "a NUL byte in a PAX record")) }
         out.push((key.copy(), rec[eq + 1..].copy()))
         at += len
     }
@@ -358,7 +358,7 @@ fn (r: inout Reader[R]) skip(n: size) -> Result[(), Error] {
     var rest = n
     while rest > 0 {
         let got = r.take(if rest < piece { rest } else { piece })?
-        if got.len() == 0 { return Err(Error.Truncated(at: r.at)) }
+        if got.len() == 0 { return Err(Truncated(at: r.at)) }
         rest -= got.len()
     }
     return Ok(())
@@ -367,10 +367,10 @@ fn (r: inout Reader[R]) skip(n: size) -> Result[(), Error] {
 // meta reads the body of a member that describes the next one, and
 // its padding.
 fn (r: inout Reader[R]) meta(n: size, start: size) -> Result[string, Error] {
-    if n > meta_max { return Err(Error.Limit(why: f"the extended header at byte {start} is {n} bytes, over the limit of {meta_max}")) }
+    if n > meta_max { return Err(Limit(why: f"the extended header at byte {start} is {n} bytes, over the limit of {meta_max}")) }
     let padded = (n + block - 1) / block * block
     let data = r.take(padded)?
-    if data.len() < padded { return Err(Error.Truncated(at: r.at)) }
+    if data.len() < padded { return Err(Truncated(at: r.at)) }
     return Ok(data[..n].copy())
 }
 
@@ -384,21 +384,21 @@ fn check_sum(b: string, start: size) -> Result[(), Error] {
         unsigned += int(c)
         signed += if c >= 128 { int(c) - 256 } else { int(c) }
     }
-    if b[148] & 0x80 != 0 { return Err(Error.Header(at: start, why: "the checksum is not an octal number")) }
+    if b[148] & 0x80 != 0 { return Err(Header(at: start, why: "the checksum is not an octal number")) }
     let want = match number(b, 148, 8, start) {
         Ok(v)  => v
-        Err(_) => return Err(Error.Header(at: start, why: "the checksum is not an octal number"))
+        Err(_) => return Err(Header(at: start, why: "the checksum is not an octal number"))
     }
-    if want != unsigned && want != signed { return Err(Error.Header(at: start, why: "the checksum does not match")) }
+    if want != unsigned && want != signed { return Err(Header(at: start, why: "the checksum does not match")) }
     return Ok(())
 }
 
 // add_piece appends one piece of a sparse map after checking it lies
 // behind the last one.
 fn add_piece(pieces: inout List[(size, size)], off: size, len: size, start: size) -> Result[(), Error] {
-    let end = size.checked_add(off, len) or return Err(Error.Header(at: start, why: "a sparse piece past the end of all files"))
+    let end = size.checked_add(off, len) or return Err(Header(at: start, why: "a sparse piece past the end of all files"))
     if let Some(last) = pieces.last() {
-        if last.0 + last.1 > off { return Err(Error.Header(at: start, why: "sparse pieces out of order")) }
+        if last.0 + last.1 > off { return Err(Header(at: start, why: "sparse pieces out of order")) }
     }
     discard end
     pieces.push((off, len))
@@ -418,12 +418,12 @@ fn (r: inout Reader[R]) old_sparse(b: string, start: size) -> Result[(), Error] 
             if blk[p] == 0 { break }
             let off = number(blk, p, 12, start)?
             let len = number(blk, p + 12, 12, start)?
-            if off < 0 || len < 0 { return Err(Error.Header(at: start, why: "a negative number in the sparse map")) }
+            if off < 0 || len < 0 { return Err(Header(at: start, why: "a negative number in the sparse map")) }
             add_piece(&r.pieces, size(off), size(len), start)?
         }
         if blk[more_at] == 0 { break }
         blk = r.take(block)?
-        if blk.len() < block { return Err(Error.Truncated(at: r.at)) }
+        if blk.len() < block { return Err(Truncated(at: r.at)) }
         at = 0
         count = 21
         more_at = 504
@@ -441,25 +441,25 @@ fn (r: inout Reader[R]) map_1_0(start: size) -> Result[(), Error] {
     var off: size = 0
     var used: size = 0
     while have < want {
-        if r.left < block { return Err(Error.Header(at: start, why: "the sparse map runs past the member")) }
-        if used >= meta_max { return Err(Error.Limit(why: f"the sparse map at byte {start} passes the limit of {meta_max} bytes")) }
+        if r.left < block { return Err(Header(at: start, why: "the sparse map runs past the member")) }
+        if used >= meta_max { return Err(Limit(why: f"the sparse map at byte {start} passes the limit of {meta_max} bytes")) }
         let blk = r.take(block)?
-        if blk.len() < block { return Err(Error.Truncated(at: r.at)) }
+        if blk.len() < block { return Err(Truncated(at: r.at)) }
         r.left -= block
         used += block
         for i in 0..block {
             if have >= want { break }
             if blk[i] != '\n' {
-                if num.len() > 18 { return Err(Error.Header(at: start, why: "a number in the sparse map is too long")) }
+                if num.len() > 18 { return Err(Header(at: start, why: "a number in the sparse map is too long")) }
                 num.push_byte(blk[i])
                 continue
             }
-            let v = decimal(num.into_string()) or return Err(Error.Header(at: start, why: "the sparse map is not decimal numbers"))
+            let v = decimal(num.into_string()) or return Err(Header(at: start, why: "the sparse map is not decimal numbers"))
             num = strbuf()
             if !counted {
                 counted = true
                 // Each piece takes at least four bytes of the map.
-                if v > meta_max / 4 { return Err(Error.Limit(why: f"the sparse map at byte {start} has {v} pieces")) }
+                if v > meta_max / 4 { return Err(Limit(why: f"the sparse map at byte {start} has {v} pieces")) }
                 want = 2 * v
                 continue
             }
@@ -475,10 +475,10 @@ fn (r: inout Reader[R]) map_1_0(start: size) -> Result[(), Error] {
 fn (r: inout Reader[R]) finish_sparse(real: size, start: size) -> Result[(), Error] {
     var total: size = 0
     for p in r.pieces {
-        if p.0 + p.1 > real { return Err(Error.Header(at: start, why: "a sparse piece past the end of the file")) }
+        if p.0 + p.1 > real { return Err(Header(at: start, why: "a sparse piece past the end of the file")) }
         total += p.1
     }
-    if total != r.left { return Err(Error.Header(at: start, why: "the sparse map does not add up to the stored size")) }
+    if total != r.left { return Err(Header(at: start, why: "the sparse map does not add up to the stored size")) }
     r.sparse = true
     r.real = real
     r.logical = 0
@@ -507,21 +507,21 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
         let b = r.take(block)?
         if b.len() == 0 {
             // Old archives end without the two blocks of zeros.
-            if pending { return Err(Error.Truncated(at: r.at)) }
+            if pending { return Err(Truncated(at: r.at)) }
             r.done = true
             return Ok(None)
         }
-        if b.len() < block { return Err(Error.Truncated(at: r.at)) }
+        if b.len() < block { return Err(Truncated(at: r.at)) }
         if all_zero(b) {
             let second = r.take(block)?
-            if second.len() != 0 && !(second.len() == block && all_zero(second)) { return Err(Error.Header(at: start, why: "a block of zeros in the middle of the archive")) }
+            if second.len() != 0 && !(second.len() == block && all_zero(second)) { return Err(Header(at: start, why: "a block of zeros in the middle of the archive")) }
             r.done = true
             return Ok(None)
         }
         check_sum(b, start)?
         let flag = b[156]
         let stored = number(b, 124, 12, start)?
-        if stored < 0 { return Err(Error.Header(at: start, why: "a negative size")) }
+        if stored < 0 { return Err(Header(at: start, why: "a negative size")) }
         if flag == 'x' || flag == 'g' {
             let data = r.meta(size(stored), start)?
             // A global header describes every member after it; its
@@ -591,9 +591,9 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
         var minor = ""
         var off: size = 0
         if flag == 'S' {
-            if !gnu { return Err(Error.Header(at: start, why: "a sparse member outside a GNU archive")) }
+            if !gnu { return Err(Header(at: start, why: "a sparse member outside a GNU archive")) }
             let v = number(b, 483, 12, start)?
-            if v < 0 { return Err(Error.Header(at: start, why: "a negative size")) }
+            if v < 0 { return Err(Header(at: start, why: "a negative size")) }
             real = Some(size(v))
             r.old_sparse(b, start)?
         }
@@ -603,18 +603,18 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
             } else if k == "linkpath" {
                 h.link = v.copy()
             } else if k == "size" {
-                r.left = decimal(v) or return Err(Error.Header(at: start, why: "the PAX size is not a number"))
+                r.left = decimal(v) or return Err(Header(at: start, why: "the PAX size is not a number"))
                 h.size = r.left
             } else if k == "uid" {
-                h.uid = int(decimal(v) or return Err(Error.Header(at: start, why: "the PAX uid is not a number")))
+                h.uid = int(decimal(v) or return Err(Header(at: start, why: "the PAX uid is not a number")))
             } else if k == "gid" {
-                h.gid = int(decimal(v) or return Err(Error.Header(at: start, why: "the PAX gid is not a number")))
+                h.gid = int(decimal(v) or return Err(Header(at: start, why: "the PAX gid is not a number")))
             } else if k == "uname" {
                 h.uname = v.copy()
             } else if k == "gname" {
                 h.gname = v.copy()
             } else if k == "mtime" {
-                let (secs, nanos) = pax_time(v) or return Err(Error.Header(at: start, why: "the PAX mtime is not a time"))
+                let (secs, nanos) = pax_time(v) or return Err(Header(at: start, why: "the PAX mtime is not a time"))
                 h.mtime = secs
                 h.mtime_nanos = nanos
             } else if k == "GNU.sparse.name" {
@@ -625,19 +625,19 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
             } else if k == "GNU.sparse.minor" {
                 minor = v.copy()
             } else if k == "GNU.sparse.size" || k == "GNU.sparse.realsize" {
-                real = Some(decimal(v) or return Err(Error.Header(at: start, why: "the sparse size is not a number")))
+                real = Some(decimal(v) or return Err(Header(at: start, why: "the sparse size is not a number")))
             } else if k == "GNU.sparse.offset" {
-                off = decimal(v) or return Err(Error.Header(at: start, why: "a sparse offset is not a number"))
+                off = decimal(v) or return Err(Header(at: start, why: "a sparse offset is not a number"))
             } else if k == "GNU.sparse.numbytes" {
-                let len = decimal(v) or return Err(Error.Header(at: start, why: "a sparse length is not a number"))
+                let len = decimal(v) or return Err(Header(at: start, why: "a sparse length is not a number"))
                 add_piece(&r.pieces, off, len, start)?
             } else if k == "GNU.sparse.map" {
                 let nums = strings.split(v, ",")
-                if nums.len() % 2 != 0 { return Err(Error.Header(at: start, why: "a sparse map with an odd count")) }
+                if nums.len() % 2 != 0 { return Err(Header(at: start, why: "a sparse map with an odd count")) }
                 var i: size = 0
                 while i + 1 < nums.len() {
-                    let o = decimal(nums[i]) or return Err(Error.Header(at: start, why: "the sparse map is not decimal numbers"))
-                    let l = decimal(nums[i + 1]) or return Err(Error.Header(at: start, why: "the sparse map is not decimal numbers"))
+                    let o = decimal(nums[i]) or return Err(Header(at: start, why: "the sparse map is not decimal numbers"))
+                    let l = decimal(nums[i + 1]) or return Err(Header(at: start, why: "the sparse map is not decimal numbers"))
                     add_piece(&r.pieces, o, l, start)?
                     i += 2
                 }
@@ -657,15 +657,15 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
         r.pad = (block - r.left % block) % block
         if map_1_0 { r.map_1_0(start)? }
         if let Some(n) = real {
-            if h.kind != Kind.File { return Err(Error.Header(at: start, why: "a sparse member that is not a file")) }
+            if h.kind != Kind.File { return Err(Header(at: start, why: "a sparse member that is not a file")) }
             r.finish_sparse(n, start)?
             h.size = n
         } else if r.pieces.len() > 0 {
-            return Err(Error.Header(at: start, why: "a sparse map without the size of the file"))
+            return Err(Header(at: start, why: "a sparse map without the size of the file"))
         }
         if flag == 0 && h.name.len() > 0 && strings.ends_with(h.name, "/") {
             // v7 has no directory type: a name with a slash is one.
-            h.kind = Kind.Dir
+            h.kind = Dir
         }
         return Ok(Some(h))
     }
@@ -678,7 +678,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
     if !r.sparse {
         if r.left == 0 { return Ok("") }
         let got = r.take(if max < r.left { max } else { r.left })?
-        if got.len() == 0 { return Err(Error.Truncated(at: r.at)) }
+        if got.len() == 0 { return Err(Truncated(at: r.at)) }
         r.left -= got.len()
         return Ok(got)
     }
@@ -690,7 +690,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
         if r.logical >= off {
             let rest = off + len - r.logical
             let got = r.take(if max < rest { max } else { rest })?
-            if got.len() == 0 { return Err(Error.Truncated(at: r.at)) }
+            if got.len() == 0 { return Err(Truncated(at: r.at)) }
             r.left -= got.len()
             r.logical += got.len()
             return Ok(got)
@@ -838,19 +838,19 @@ fn pad_to_block(n: size) -> size {
 /// previous member is still short of its bytes, when a name is empty
 /// or holds a NUL, or a number is negative.
 pub fn (w: inout Writer[W]) write_header(h: Header) -> Result[(), Error] {
-    if w.closed { return Err(Error.Entry(why: "the archive is closed")) }
-    if w.left > 0 { return Err(Error.Entry(why: f"the previous member is {w.left} bytes short")) }
-    if h.name.len() == 0 { return Err(Error.Entry(why: "a member without a name")) }
-    if has_nul(h.name) || has_nul(h.link) || has_nul(h.uname) || has_nul(h.gname) { return Err(Error.Entry(why: f"a NUL byte in a name of {h.name}")) }
-    if h.uid < 0 || h.gid < 0 || h.mode < 0 || h.mtime_nanos < 0 || h.mtime_nanos > 999999999 || h.dev_major < 0 || h.dev_minor < 0 { return Err(Error.Entry(why: f"a number out of range in the header of {h.name}")) }
+    if w.closed { return Err(Entry(why: "the archive is closed")) }
+    if w.left > 0 { return Err(Entry(why: f"the previous member is {w.left} bytes short")) }
+    if h.name.len() == 0 { return Err(Entry(why: "a member without a name")) }
+    if has_nul(h.name) || has_nul(h.link) || has_nul(h.uname) || has_nul(h.gname) { return Err(Entry(why: f"a NUL byte in a name of {h.name}")) }
+    if h.uid < 0 || h.gid < 0 || h.mode < 0 || h.mtime_nanos < 0 || h.mtime_nanos > 999999999 || h.dev_major < 0 || h.dev_minor < 0 { return Err(Entry(why: f"a number out of range in the header of {h.name}")) }
     let flag = flag_of(h)
-    if flag == 'x' || flag == 'g' || flag == 'L' || flag == 'K' || flag == 'S' || flag == 0 { return Err(Error.Entry(why: f"{h.name}: a member type a Writer does not write")) }
+    if flag == 'x' || flag == 'g' || flag == 'L' || flag == 'K' || flag == 'S' || flag == 0 { return Err(Entry(why: f"{h.name}: a member type a Writer does not write")) }
     var name = h.name.copy()
     if h.kind == Kind.Dir && !strings.ends_with(name, "/") { name = name + "/" }
     let stored = if h.kind == Kind.File || h.kind == Kind.Other { h.size } else { 0 }
     var records = List[(string, string)]()
     for (k, v) in h.pax {
-        if k.len() == 0 || has_nul(k) || strings.contains(k, "=") { return Err(Error.Entry(why: f"{h.name}: a PAX key that cannot be written")) }
+        if k.len() == 0 || has_nul(k) || strings.contains(k, "=") { return Err(Entry(why: f"{h.name}: a PAX key that cannot be written")) }
         if k == "path" || k == "linkpath" || k == "size" || k == "uid" || k == "gid" || k == "uname" || k == "gname" || k == "mtime" || strings.starts_with(k, "GNU.sparse.") { continue }
         records.push((k.copy(), v.copy()))
     }
@@ -894,12 +894,12 @@ pub fn (w: inout Writer[W]) write_header(h: Header) -> Result[(), Error] {
         records.sort(fn(a, b) { return a.0 < b.0 })
         var body = strbuf()
         for (k, v) in records { body.push(pax_record(k, v)) }
-        if body.len() > meta_max { return Err(Error.Entry(why: f"{h.name}: the PAX header passes {meta_max} bytes")) }
+        if body.len() > meta_max { return Err(Entry(why: f"{h.name}: the PAX header passes {meta_max} bytes")) }
         var base = strings.trim_right(name, "/")
         if let Some(i) = strings.last_index(base, "/") { base = base[i + 1..].copy() }
         if base.len() > 80 { base = base[..80].copy() }
         var x = file("PaxHeaders.0/" + (if ascii(base) { base } else { "member" }), body.len())
-        x.kind = Kind.Other
+        x.kind = Other
         x.typeflag = 'x'
         out.push(raw_block(x, 'x', "", x.name, "", body.len(), 0))
         let n = body.len()
@@ -918,8 +918,8 @@ pub fn (w: inout Writer[W]) write_header(h: Header) -> Result[(), Error] {
 /// byte. More than the header announced is an error.
 pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
     if data.len() == 0 { return Ok(()) }
-    if w.closed { return Err(Error.Entry(why: "the archive is closed")) }
-    if data.len() > w.left { return Err(Error.Entry(why: f"{data.len() - w.left} bytes more than the header announced")) }
+    if w.closed { return Err(Entry(why: "the archive is closed")) }
+    if data.len() > w.left { return Err(Entry(why: f"{data.len() - w.left} bytes more than the header announced")) }
     w.dst.write(data)?
     w.left -= data.len()
     if w.left == 0 && w.pad > 0 {
@@ -969,7 +969,7 @@ pub fn (w: inout Writer[W]) add(h: Header, data: string) -> Result[(), Error] {
 pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
     if w.closed { return Ok(()) }
     w.closed = true
-    if w.left > 0 { return Err(Error.Entry(why: f"the last member is {w.left} bytes short")) }
+    if w.left > 0 { return Err(Entry(why: f"the last member is {w.left} bytes short")) }
     w.dst.write(strings.repeat("\0", 2 * block))?
     return Ok(())
 }
@@ -1046,7 +1046,7 @@ fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> R
         }
     }
     if info.is_link {
-        h.kind = Kind.Symlink
+        h.kind = Symlink
         h.link = os.read_link(p)?
         // The mode of a link means nothing and differs between systems.
         h.mode = 0o777
@@ -1054,7 +1054,7 @@ fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> R
         return Ok(1)
     }
     if info.is_dir {
-        h.kind = Kind.Dir
+        h.kind = Dir
         w.write_header(h)?
         var names = os.list_dir(p)?
         names.sort(fn(a, b) { return a < b })
@@ -1064,14 +1064,14 @@ fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> R
         }
         return Ok(count)
     }
-    if !info.is_file { return Err(Error.Entry(why: f"{p} is not a file, a directory or a symbolic link")) }
+    if !info.is_file { return Err(Entry(why: f"{p} is not a file, a directory or a symbolic link")) }
     if o.hard_links && info.nlink > 1 {
         // Another name of a file already in the archive is a link to
         // the member that holds it.
         let key = f"{info.device}:{info.inode}"
         let first = (w.linked.get(key) or "").copy()
         if first.len() > 0 {
-            h.kind = Kind.Hardlink
+            h.kind = Hardlink
             h.link = first
             w.write_header(h)?
             return Ok(1)
@@ -1085,7 +1085,7 @@ fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> R
     var rest = info.size
     while rest > 0 {
         let chunk = f.read(if rest < piece { rest } else { piece })?
-        if chunk.len() == 0 { return Err(Error.Entry(why: f"{p} shrank while it was read")) }
+        if chunk.len() == 0 { return Err(Entry(why: f"{p} shrank while it was read")) }
         w.write_some(chunk)?
         rest -= chunk.len()
     }
@@ -1236,7 +1236,7 @@ fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, 
             if let Err(e) = os.hard_link(from, target) { return Ok(f"cannot make the link: {e.message()}") }
         }
         _        => {
-            if h.size > o.max_bytes - rep.bytes { return Err(Error.Limit(why: f"{h.name} would take the extraction past {o.max_bytes} bytes")) }
+            if h.size > o.max_bytes - rep.bytes { return Err(Limit(why: f"{h.name} would take the extraction past {o.max_bytes} bytes")) }
             let (f, at) = match archive.begin_file(target, o.atomic) {
                 Ok(pair) => pair
                 Err(e)   => return Ok(f"cannot create the file: {e.message()}")
@@ -1317,7 +1317,7 @@ pub fn extract[R: io.Reader](r: inout Reader[R], dest: string, o: Options) -> Re
     var seen: size = 0
     while let Some(h) = r.next()? {
         seen += 1
-        if seen > o.max_entries { return Err(Error.Limit(why: f"the archive has more than {o.max_entries} members")) }
+        if seen > o.max_entries { return Err(Limit(why: f"the archive has more than {o.max_entries} members")) }
         let why = place(&r, dest, h, o, &rep, &dirs, &touched)?
         if why.len() == 0 {
             rep.entries += 1

@@ -87,7 +87,7 @@ fn pieces(src: string) -> Result[List[Piece], TplError] {
         }
         let tag = src[i + 1] == '%'
         let close = if tag { "%}" } else { "}}" }
-        let end = i + 2 + (strings.index(src[i + 2..], close) or return Err(TplError.Unclosed(line: line, open: src[i..i + 2].copy())))
+        let end = i + 2 + (strings.index(src[i + 2..], close) or return Err(Unclosed(line: line, open: src[i..i + 2].copy())))
         let inner = strings.trim_space(src[i + 2..end])
         var before = i
         var after = end + 2
@@ -97,13 +97,13 @@ fn pieces(src: string) -> Result[List[Piece], TplError] {
                 after = b
             }
         }
-        if before > from { out.push(Piece.Text(src[from..before].copy())) }
-        out.push(if tag { Piece.Tag(src: inner, line: line) } else { Piece.Expr(src: inner, line: line) })
+        if before > from { out.push(Text(src[from..before].copy())) }
+        out.push(if tag { Tag(src: inner, line: line) } else { Expr(src: inner, line: line) })
         line += strings.count(src[i..after], "\n")
         i = after
         from = after
     }
-    if from < src.len() { out.push(Piece.Text(src[from..].copy())) }
+    if from < src.len() { out.push(Text(src[from..].copy())) }
     return Ok(out)
 }
 
@@ -128,37 +128,37 @@ fn path_of(s: string) -> List[string] {
 fn (p: inout Parser) nodes() -> Result[(List[Node], Stop), TplError] {
     var out = List[Node]()
     loop {
-        let piece = (p.pieces.get(p.at) or return Ok((out, Stop.Eof))).copy()
+        let piece = (p.pieces.get(p.at) or return Ok((out, Eof))).copy()
         p.at += 1
         match own piece {
-            Text(s)         => out.push(Node.Text(s))
+            Text(s)         => out.push(Text(s))
             Expr(src, line) => {
                 var parts = strings.split(src, "|")
                 let path = path_of(parts.remove(0))
                 var filters = List[string]()
                 for f in parts { filters.push(strings.trim_space(f)) }
-                out.push(Node.Print(path: path, filters: filters, line: line))
+                out.push(Print(path: path, filters: filters, line: line))
             }
             Tag(src, line)  => {
                 var words = List[string]()
                 var it = strings.fields(src)
                 while let Some(w) = it.next() { words.push(w) }
                 let word = (words.get(0) or "").copy()
-                if word == "else" && words.len() == 1 { return Ok((out, Stop.Else(line))) }
-                if word == "end" && words.len() == 1 { return Ok((out, Stop.End(line))) }
+                if word == "else" && words.len() == 1 { return Ok((out, Else(line))) }
+                if word == "end" && words.len() == 1 { return Ok((out, End(line))) }
                 if word == "if" && words.len() == 2 {
                     let (then, stop) = p.nodes()?
                     let otherwise = match stop {
                         Else(_) => p.rest(line, "if")?
                         End(_)  => List[Node]()
-                        Eof     => return Err(TplError.NoEnd(line: line, tag: "if"))
+                        Eof     => return Err(NoEnd(line: line, tag: "if"))
                     }
-                    out.push(Node.If(cond: path_of(words.get(1) or ""), then: then, otherwise: otherwise))
+                    out.push(If(cond: path_of(words.get(1) or ""), then: then, otherwise: otherwise))
                 } else if word == "for" && words.len() == 4 && (words.get(2) or "") == "in" {
                     let body = p.rest(line, "for")?
-                    out.push(Node.For(item: (words.get(1) or "").copy(), list: path_of(words.get(3) or ""), body: body, line: line))
+                    out.push(For(item: (words.get(1) or "").copy(), list: path_of(words.get(3) or ""), body: body, line: line))
                 } else {
-                    return Err(TplError.BadTag(line: line, tag: src))
+                    return Err(BadTag(line: line, tag: src))
                 }
             }
         }
@@ -170,8 +170,8 @@ fn (p: inout Parser) rest(line: size, tag: string) -> Result[List[Node], TplErro
     let (body, stop) = p.nodes()?
     match stop {
         End(_)   => return Ok(body)
-        Else(at) => return Err(TplError.Stray(line: at, tag: "else"))
-        Eof      => return Err(TplError.NoEnd(line: line, tag: tag.copy()))
+        Else(at) => return Err(Stray(line: at, tag: "else"))
+        Eof      => return Err(NoEnd(line: line, tag: tag.copy()))
     }
 }
 
@@ -180,8 +180,8 @@ fn parse(src: string) -> Result[List[Node], TplError] {
     let (tree, stop) = p.nodes()?
     match stop {
         Eof      => return Ok(tree)
-        Else(at) => return Err(TplError.Stray(line: at, tag: "else"))
-        End(at)  => return Err(TplError.Stray(line: at, tag: "end"))
+        Else(at) => return Err(Stray(line: at, tag: "else"))
+        End(at)  => return Err(Stray(line: at, tag: "end"))
     }
 }
 
@@ -247,7 +247,7 @@ fn apply(name: string, v: own json.Value, line: size) -> Result[json.Value, TplE
             String(s) => strings.rune_count(s)
             _         => v.len()
         })))
-        _        => Err(TplError.NoFilter(line: line, name: name.copy()))
+        _        => Err(NoFilter(line: line, name: name.copy()))
     }
 }
 
@@ -256,7 +256,7 @@ fn render(nodes: List[Node], s: inout Scope, out: inout strbuf) -> Result[(), Tp
         match node {
             Text(t)                     => out.push(t)
             Print(path, filters, line)  => {
-                var v = s.lookup(path) or return Err(TplError.Missing(line: line, path: strings.join(path, ".")))
+                var v = s.lookup(path) or return Err(Missing(line: line, path: strings.join(path, ".")))
                 for f in filters { v = apply(f, v, line)? }
                 out.push(text_of(v))
             }
@@ -269,9 +269,9 @@ fn render(nodes: List[Node], s: inout Scope, out: inout strbuf) -> Result[(), Tp
             }
             For(item, list, body, line) => {
                 let name = strings.join(list, ".")
-                let items = match s.lookup(list) or return Err(TplError.Missing(line: line, path: name)) {
+                let items = match s.lookup(list) or return Err(Missing(line: line, path: name)) {
                     Array(xs) => xs
-                    _         => return Err(TplError.NotAList(line: line, path: name))
+                    _         => return Err(NotAList(line: line, path: name))
                 }
                 for x in items {
                     s.names.push(item.copy())

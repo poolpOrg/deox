@@ -151,7 +151,7 @@ fn selftest() -> Result[(), io.Error] {
     roots.push("abc")
     roots.push("empty")
     roots.push("sub")
-    let done = hash_all(expand(roots)?, 8, Algo.Sha256)
+    let done = hash_all(expand(roots)?, 8, Sha256)
     print(f"{done.len()} files")
     var lines = List[string]()
     for d in done {
@@ -164,7 +164,7 @@ fn selftest() -> Result[(), io.Error] {
         }
     }
     // One worker must find what eight did.
-    let again = hash_all(expand(roots)?, 1, Algo.Sha256)
+    let again = hash_all(expand(roots)?, 1, Sha256)
     var same = again.len() == done.len()
     for i in 0..again.len() {
         let a = again.get(i) or break
@@ -176,9 +176,9 @@ fn selftest() -> Result[(), io.Error] {
     }
     print(f"one worker agrees: {same}")
     os.write_lines("list", lines)?
-    print(f"clean: {check("list", 4, true, Algo.Sha256)?}")
+    print(f"clean: {check("list", 4, true, Sha256)?}")
     // The same tree under BLAKE3.
-    for d in hash_all(expand(roots)?, 8, Algo.Blake3) {
+    for d in hash_all(expand(roots)?, 8, Blake3) {
         match d.outcome {
             Digest(hex) => { if !strings.starts_with(d.name, "sub/deep/") { print(f"blake3 {hex}  {d.name}") } }
             Failed(why) => print(f"{d.name}: {why}")
@@ -186,7 +186,7 @@ fn selftest() -> Result[(), io.Error] {
     }
     os.write_file("sub/deep/f07", "changed")?
     os.remove("sub/deep/f31")?
-    print(f"after a change and a removal: {check("list", 4, true, Algo.Sha256)?}")
+    print(f"after a change and a removal: {check("list", 4, true, Sha256)?}")
     os.chdir("/")?
     os.remove_all(dir)?
     return Ok(())
@@ -211,7 +211,7 @@ fn main() -> Result[(), Error] {
     let name = flags.get_string("algorithm")
     var algo = Algo.Sha256
     if name == "blake3" {
-        algo = Algo.Blake3
+        algo = Blake3
     } else if name != "sha256" {
         eprint(f"sum: -a takes sha256 or blake3, not {name}")
         os.exit(2)

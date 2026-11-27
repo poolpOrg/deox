@@ -210,10 +210,10 @@ fn close_payload(code: int, reason: string) -> string {
 // not UTF-8.
 fn parse_close(payload: string) -> Result[(int, string), Error] {
     if payload.len() == 0 { return Ok((no_status, "")) }
-    if payload.len() == 1 { return Err(Error.Protocol(what: "close frame of one byte")) }
+    if payload.len() == 1 { return Err(Protocol(what: "close frame of one byte")) }
     let code = int(binary.u16_be(payload, 0))
-    if !receivable(code) { return Err(Error.Protocol(what: f"close code {code}")) }
+    if !receivable(code) { return Err(Protocol(what: f"close code {code}")) }
     let reason = payload[2..].copy()
-    if !valid_utf8(reason) { return Err(Error.InvalidUtf8) }
+    if !valid_utf8(reason) { return Err(InvalidUtf8) }
     return Ok((code, reason))
 }

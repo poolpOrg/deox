@@ -89,7 +89,7 @@ fn main() -> Result[(), Error] {
     p.x += 1
     let q = p.copy()
     let code = u8(Op.Jump)
-    let op = Op.from_ordinal(code) or Op.Halt
+    let op = Op.from_ordinal(code) or Halt
 
     var names = List[string]()
     names.push("ada")
@@ -108,7 +108,7 @@ fn main() -> Result[(), Error] {
     let twice = apply(fn(v) => v * 2, x)
     let mask = (x & 0x0f) | (1 << 4) ^ ~0
     print(f"{add(x, y)} {low} {c} {port} {total} {where_} {q.x} {int(op)} {names.len()} {shout} {twice} {mask} {checksum(line)} {max_users}")
-    print(describe(Token.Word(text: "hi")))
+    print(describe(Word(text: "hi")))
 
     unsafe {
         let msg = ffi.to_cstring("from C's puts")

@@ -176,7 +176,7 @@ pub fn from_i128(x: i128) -> Result[Decimal, Error] {
 /// The Decimal of a u128, with scale 0; Overflow when it has more
 /// than 38 digits.
 pub fn from_u128(x: u128) -> Result[Decimal, Error] {
-    if x >= limit { return Err(Error.Overflow) }
+    if x >= limit { return Err(Overflow) }
     return Ok(make(false, x, 0))
 }
 
@@ -186,7 +186,7 @@ pub fn from_u128(x: u128) -> Result[Decimal, Error] {
 pub fn from_parts(coeff: i128, scale: u32) -> Result[Decimal, Error] {
     var m = u128.truncate(coeff)
     if coeff < 0 { m = u128.wrapping_sub(0, m) }
-    if m >= limit || scale > 38 { return Err(Error.Overflow) }
+    if m >= limit || scale > 38 { return Err(Overflow) }
     return Ok(make(coeff < 0, m, scale))
 }
 
@@ -256,9 +256,9 @@ fn fit(neg: bool, m: bigint.Int, scale: u64) -> Result[Decimal, Error] {
         v = q
         s -= 1
     }
-    if s > 38 { return Err(Error.Overflow) }
-    let c = v.to_u128() or return Err(Error.Overflow)
-    if c >= limit { return Err(Error.Overflow) }
+    if s > 38 { return Err(Overflow) }
+    let c = v.to_u128() or return Err(Overflow)
+    if c >= limit { return Err(Overflow) }
     return Ok(make(neg, c, u32(s)))
 }
 
@@ -425,7 +425,7 @@ pub fn (a: Decimal) mul(b: Decimal) -> Result[Decimal, Error] {
 /// however long, and rounded once. Overflow when the result needs
 /// more than 38 digits or the scale is above 38.
 pub fn (a: Decimal) mul_round(b: Decimal, scale: u32, mode: Rounding) -> Result[Decimal, Error] {
-    if scale > 38 { return Err(Error.Overflow) }
+    if scale > 38 { return Err(Overflow) }
     let neg = a.neg != b.neg
     let have = a.scale + b.scale
     let product = big(a.coeff).mul(big(b.coeff))
@@ -435,8 +435,8 @@ pub fn (a: Decimal) mul_round(b: Decimal, scale: u32, mode: Rounding) -> Result[
 
 // A Decimal from a magnitude at exactly this scale.
 fn fit_exact(neg: bool, m: bigint.Int, scale: u32) -> Result[Decimal, Error] {
-    let c = m.to_u128() or return Err(Error.Overflow)
-    if c >= limit { return Err(Error.Overflow) }
+    let c = m.to_u128() or return Err(Overflow)
+    if c >= limit { return Err(Overflow) }
     return Ok(make(neg, c, scale))
 }
 
@@ -445,8 +445,8 @@ fn fit_exact(neg: bool, m: bigint.Int, scale: u32) -> Result[Decimal, Error] {
 /// Overflow when the quotient needs more than 38 digits or the scale
 /// is above 38.
 pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -> Result[Decimal, Error] {
-    if b.coeff == 0 { return Err(Error.DivisionByZero) }
-    if scale > 38 { return Err(Error.Overflow) }
+    if b.coeff == 0 { return Err(DivisionByZero) }
+    if scale > 38 { return Err(Overflow) }
     let neg = a.neg != b.neg
     // The quotient's coefficient is a.coeff * 10^(scale + b.scale -
     // a.scale) / b.coeff.
@@ -455,7 +455,7 @@ pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -> Result[Decima
         if up - a.scale <= 38 {
             if let Some(num) = u128.checked_mul(a.coeff, pow10[size(up - a.scale)]) {
                 let q = round_div(num, b.coeff, neg, mode)
-                if q >= limit { return Err(Error.Overflow) }
+                if q >= limit { return Err(Overflow) }
                 return Ok(make(neg, q, scale))
             }
         }
@@ -470,9 +470,9 @@ pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -> Result[Decima
 /// the remainder the larger of the two scales. DivisionByZero when b
 /// is zero; Overflow when the quotient has more than 38 digits.
 pub fn (a: Decimal) div_rem(b: Decimal) -> Result[(Decimal, Decimal), Error] {
-    if b.coeff == 0 { return Err(Error.DivisionByZero) }
+    if b.coeff == 0 { return Err(DivisionByZero) }
     if let Some((x, y, s)) = aligned(a, b) {
-        if x / y >= limit { return Err(Error.Overflow) }
+        if x / y >= limit { return Err(Overflow) }
         if x % y < limit { return Ok((make(a.neg != b.neg, x / y, 0), make(a.neg, x % y, s))) }
     }
     let (x, y, s) = aligned_big(a, b)
@@ -502,26 +502,26 @@ pub fn (d: Decimal) round(scale: u32, mode: Rounding) -> Decimal {
 /// amounts print alike. Overflow when the zeros do not fit 38 digits
 /// or the scale is above 38.
 pub fn (d: Decimal) quantize(scale: u32, mode: Rounding) -> Result[Decimal, Error] {
-    if scale > 38 { return Err(Error.Overflow) }
+    if scale > 38 { return Err(Overflow) }
     if scale <= d.scale { return Ok(d.round(scale, mode)) }
-    let c = u128.checked_mul(d.coeff, pow10[size(scale - d.scale)]) or return Err(Error.Overflow)
-    if c >= limit { return Err(Error.Overflow) }
+    let c = u128.checked_mul(d.coeff, pow10[size(scale - d.scale)]) or return Err(Overflow)
+    if c >= limit { return Err(Overflow) }
     return Ok(make(d.neg, c, scale))
 }
 
 /// d without its fraction, cut towards zero, with scale 0.
 pub fn (d: Decimal) trunc() -> Decimal {
-    return d.round(0, Rounding.Down)
+    return d.round(0, Down)
 }
 
 /// The largest whole number not above d, with scale 0.
 pub fn (d: Decimal) floor() -> Decimal {
-    return d.round(0, Rounding.Floor)
+    return d.round(0, Floor)
 }
 
 /// The smallest whole number not below d, with scale 0.
 pub fn (d: Decimal) ceil() -> Decimal {
-    return d.round(0, Rounding.Ceiling)
+    return d.round(0, Ceiling)
 }
 
 // ---------------------------------------------------------------------
@@ -529,7 +529,7 @@ pub fn (d: Decimal) ceil() -> Decimal {
 
 /// d as an i128. Inexact when d has a fraction: round or trunc first.
 pub fn (d: Decimal) to_i128() -> Result[i128, Error] {
-    if !d.is_integer() { return Err(Error.Inexact) }
+    if !d.is_integer() { return Err(Inexact) }
     let m = d.coeff / pow10[size(d.scale)]
     if d.neg { return Ok(i128.truncate(u128.wrapping_sub(0, m))) }
     return Ok(i128(m))
@@ -539,7 +539,7 @@ pub fn (d: Decimal) to_i128() -> Result[i128, Error] {
 /// not fit.
 pub fn (d: Decimal) to_i64() -> Result[i64, Error] {
     let v = d.to_i128()?
-    if v < -9223372036854775808 || v > 9223372036854775807 { return Err(Error.Overflow) }
+    if v < -9223372036854775808 || v > 9223372036854775807 { return Err(Overflow) }
     return Ok(i64(v))
 }
 
@@ -585,7 +585,7 @@ fn float_digits(x: f64, p: int) -> string {
 /// digits beyond the 38th place after the point is rounded there, to
 /// even. NotFinite for a NaN or an infinity; Overflow from 10^38 up.
 pub fn from_f64(x: f64) -> Result[Decimal, Error] {
-    if math.is_nan(x) || math.is_inf(x) { return Err(Error.NotFinite) }
+    if math.is_nan(x) || math.is_inf(x) { return Err(NotFinite) }
     var text = float_digits(x, 16)
     for p in 0..16 {
         let t = float_digits(x, p)
@@ -638,7 +638,7 @@ fn parse_rounding(s: string, round: bool) -> Result[Decimal, Error] {
     while i < n {
         let b = s[i]
         if b == '.' {
-            if seen_point { return Err(Error.Syntax(i)) }
+            if seen_point { return Err(Syntax(i)) }
             seen_point = true
             i += 1
             continue
@@ -659,7 +659,7 @@ fn parse_rounding(s: string, round: bool) -> Result[Decimal, Error] {
         }
         i += 1
     }
-    if digits == 0 { return Err(Error.Syntax(i)) }
+    if digits == 0 { return Err(Syntax(i)) }
     var exp: int = 0
     if i < n && (s[i] == 'e' || s[i] == 'E') {
         i += 1
@@ -675,23 +675,23 @@ fn parse_rounding(s: string, round: bool) -> Result[Decimal, Error] {
             if exp < exponent_cap { exp = exp * 10 + int(s[i] - '0') }
             i += 1
         }
-        if i == start { return Err(Error.Syntax(i)) }
+        if i == start { return Err(Syntax(i)) }
         if exp_neg { exp = -exp }
     }
-    if i != n { return Err(Error.Syntax(i)) }
+    if i != n { return Err(Syntax(i)) }
     if coeff == 0 { return Ok(zero_at(frac - exp)) }
     if frac >= exponent_cap || dropped >= exponent_cap || exp >= exponent_cap || exp <= -exponent_cap {
         // Absurdly long or far: a tiny float rounds to zero, anything
         // else has no exact Decimal.
         if round && exp < 0 { return Ok(zero_at(38)) }
-        return Err(Error.Overflow)
+        return Err(Overflow)
     }
     // The value is coeff * 10^(dropped - frac + exp).
     var scale = frac - exp - dropped
     if dropped > 0 {
         // More than 38 digits: only zeros may go, unless rounding.
-        if !round && (first_dropped != 0 || dropped_nonzero) { return Err(Error.Overflow) }
-        if scale < 0 || scale > 38 { return Err(Error.Overflow) }
+        if !round && (first_dropped != 0 || dropped_nonzero) { return Err(Overflow) }
+        if scale < 0 || scale > 38 { return Err(Overflow) }
         if round {
             var half = -1
             if first_dropped > 5 || (first_dropped == 5 && dropped_nonzero) {
@@ -700,24 +700,24 @@ fn parse_rounding(s: string, round: bool) -> Result[Decimal, Error] {
                 half = 0
             }
             let exact = first_dropped == 0 && !dropped_nonzero
-            if rounds_away(Rounding.HalfEven, coeff & 1 == 1, half, exact, neg) { coeff += 1 }
-            if coeff >= limit { return Err(Error.Overflow) }
+            if rounds_away(HalfEven, coeff & 1 == 1, half, exact, neg) { coeff += 1 }
+            if coeff >= limit { return Err(Overflow) }
         }
         return Ok(make(neg, coeff, u32(scale)))
     }
     if scale < 0 {
         // Zeros to add: 1.5e3.
-        if scale < -38 { return Err(Error.Overflow) }
-        let c = u128.checked_mul(coeff, pow10[size(-scale)]) or return Err(Error.Overflow)
-        if c >= limit { return Err(Error.Overflow) }
+        if scale < -38 { return Err(Overflow) }
+        let c = u128.checked_mul(coeff, pow10[size(-scale)]) or return Err(Overflow)
+        if c >= limit { return Err(Overflow) }
         return Ok(make(neg, c, 0))
     }
     // Digits past the 38th place: zeros go, the rest is too fine.
     while scale > 38 {
         if coeff % 10 != 0 {
-            if !round { return Err(Error.Overflow) }
+            if !round { return Err(Overflow) }
             if scale - 38 > 38 { return Ok(zero_at(38)) }
-            return Ok(make(neg, round_div(coeff, pow10[size(scale - 38)], neg, Rounding.HalfEven), 38))
+            return Ok(make(neg, round_div(coeff, pow10[size(scale - 38)], neg, HalfEven), 38))
         }
         coeff = coeff / 10
         scale -= 1

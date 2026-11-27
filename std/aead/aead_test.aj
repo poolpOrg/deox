@@ -3,13 +3,13 @@ import "strings"
 // A stand-in for a cipher, enough to see what the value passes on: it
 // "seals" by writing its four arguments down.
 fn fake_seal(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, Error] {
-    if key.len() != 4 { return Err(Error.KeyLength(got: key.len())) }
+    if key.len() != 4 { return Err(KeyLength(got: key.len())) }
     return Ok(f"seal|{key}|{nonce}|{plaintext}|{aad}")
 }
 
 fn fake_open(key: string, nonce: string, sealed: string, aad: string) -> Result[string, Error] {
-    if sealed.len() < 2 { return Err(Error.TooShort(got: sealed.len())) }
-    if sealed != "ok" { return Err(Error.Authentication) }
+    if sealed.len() < 2 { return Err(TooShort(got: sealed.len())) }
+    if sealed != "ok" { return Err(Authentication) }
     return Ok(f"open|{key}|{nonce}|{sealed}|{aad}")
 }
 

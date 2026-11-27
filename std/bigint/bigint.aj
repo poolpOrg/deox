@@ -186,7 +186,7 @@ fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: siz
             var scale: u64 = 1
             for i in at..at + take {
                 let d = digit_value(s[i])
-                if d >= base { return Err(Error.Syntax(i)) }
+                if d >= base { return Err(Syntax(i)) }
                 v = v * base + d
                 scale = u64.wrapping_mul(scale, base)
             }
@@ -210,14 +210,14 @@ fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: siz
 /// `-`, then digits, the letters in either case standing for 10 and
 /// up. Nothing else is taken: no spaces, no `0x`, no `_`.
 pub fn parse_base(s: string, base: int) -> Result[Int, Error] {
-    if base < 2 || base > 36 { return Err(Error.Base(base)) }
+    if base < 2 || base > 36 { return Err(Base(base)) }
     var from: size = 0
     var neg = false
     if s.len() > 0 && (s[0] == '-' || s[0] == '+') {
         neg = s[0] == '-'
         from = 1
     }
-    if from == s.len() { return Err(Error.Syntax(from)) }
+    if from == s.len() { return Err(Syntax(from)) }
     let (chunk, per) = chunk_of(u64(base))
     let m = parse_digits(s, from, s.len(), u64(base), chunk, per)?
     return Ok(make(neg, m))
@@ -322,7 +322,7 @@ pub fn (x: Int) to_bytes_le() -> string {
 /// an error when it needs more.
 pub fn (x: Int) to_bytes_be_padded(n: size) -> Result[string, Error] {
     let raw = x.to_bytes_be()
-    if raw.len() > n { return Err(Error.Range) }
+    if raw.len() > n { return Err(Range) }
     var sb = strbuf()
     for _ in raw.len()..n { sb.push_byte(0) }
     sb.push(raw)
@@ -334,7 +334,7 @@ pub fn (x: Int) to_bytes_be_padded(n: size) -> Result[string, Error] {
 
 /// x as a u128, or an error when it is negative or too large.
 pub fn (x: Int) to_u128() -> Result[u128, Error] {
-    if x.neg || x.mag.len() > 2 { return Err(Error.Range) }
+    if x.neg || x.mag.len() > 2 { return Err(Range) }
     var v: u128 = 0
     if x.mag.len() > 0 { v = u128(x.mag[0]) }
     if x.mag.len() > 1 { v = v | (u128(x.mag[1]) << 64) }
@@ -343,22 +343,22 @@ pub fn (x: Int) to_u128() -> Result[u128, Error] {
 
 /// x as an i128, or an error when it does not fit.
 pub fn (x: Int) to_i128() -> Result[i128, Error] {
-    if x.mag.len() > 2 { return Err(Error.Range) }
+    if x.mag.len() > 2 { return Err(Range) }
     var v: u128 = 0
     if x.mag.len() > 0 { v = u128(x.mag[0]) }
     if x.mag.len() > 1 { v = v | (u128(x.mag[1]) << 64) }
     let top: u128 = 1 << 127
     if x.neg {
-        if v > top { return Err(Error.Range) }
+        if v > top { return Err(Range) }
         return Ok(i128.truncate(u128.wrapping_sub(0, v)))
     }
-    if v >= top { return Err(Error.Range) }
+    if v >= top { return Err(Range) }
     return Ok(i128(v))
 }
 
 fn (x: Int) signed_within(lo: i128, hi: i128) -> Result[i128, Error] {
     let v = x.to_i128()?
-    if v < lo || v > hi { return Err(Error.Range) }
+    if v < lo || v > hi { return Err(Range) }
     return Ok(v)
 }
 
@@ -389,7 +389,7 @@ pub fn (x: Int) to_i8() -> Result[i8, Error] {
 
 /// x as a u64, or an error when it is negative or too large.
 pub fn (x: Int) to_u64() -> Result[u64, Error] {
-    if x.neg || x.mag.len() > 1 { return Err(Error.Range) }
+    if x.neg || x.mag.len() > 1 { return Err(Range) }
     if x.mag.len() == 0 { return Ok(0) }
     return Ok(x.mag[0])
 }
@@ -407,21 +407,21 @@ pub fn (x: Int) to_size() -> Result[size, Error] {
 /// x as a u32, or an error when it is negative or too large.
 pub fn (x: Int) to_u32() -> Result[u32, Error] {
     let v = x.to_u64()?
-    if v > 0xFFFFFFFF { return Err(Error.Range) }
+    if v > 0xFFFFFFFF { return Err(Range) }
     return Ok(u32(v))
 }
 
 /// x as a u16, or an error when it is negative or too large.
 pub fn (x: Int) to_u16() -> Result[u16, Error] {
     let v = x.to_u64()?
-    if v > 0xFFFF { return Err(Error.Range) }
+    if v > 0xFFFF { return Err(Range) }
     return Ok(u16(v))
 }
 
 /// x as a u8, or an error when it is negative or too large.
 pub fn (x: Int) to_u8() -> Result[u8, Error] {
     let v = x.to_u64()?
-    if v > 0xFF { return Err(Error.Range) }
+    if v > 0xFF { return Err(Range) }
     return Ok(u8(v))
 }
 

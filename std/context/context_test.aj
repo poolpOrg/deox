@@ -18,9 +18,9 @@ fn worker(ctx: own Context, ticks: own chan int) {
     let grandchild = with_cancel(child)
     let sibling = with_cancel(root)
     child.cancel()
-    assert(child.is_done() && (child.err() or Error.DeadlineExceeded) == Error.Cancelled, "the child is cancelled")
+    assert(child.is_done() && (child.err() or DeadlineExceeded) == Error.Cancelled, "the child is cancelled")
     discard <-grandchild.done()
-    assert(grandchild.is_done() && (grandchild.err() or Error.DeadlineExceeded) == Error.Cancelled, "the grandchild follows")
+    assert(grandchild.is_done() && (grandchild.err() or DeadlineExceeded) == Error.Cancelled, "the grandchild follows")
     assert(!root.is_done() && !sibling.is_done(), "the parent and a sibling do not")
     child.cancel()
     assert(child.is_done(), "cancelling twice is harmless")
@@ -40,7 +40,7 @@ fn worker(ctx: own Context, ticks: own chan int) {
     let ticks = chan int(1)
     spawn worker(ctx.copy(), ticks.copy())
     let n = <-ticks or -1
-    assert(ctx.is_done() && (ctx.err() or Error.Cancelled) == Error.DeadlineExceeded, "the deadline passed")
+    assert(ctx.is_done() && (ctx.err() or Cancelled) == Error.DeadlineExceeded, "the deadline passed")
     assert(n >= 0, f"the worker ran {n} ticks and stopped")
     assert((ctx.remaining() or time.seconds(1)) == time.seconds(0), "nothing remains")
     let inner = with_timeout(ctx, time.hours(1))
@@ -51,5 +51,5 @@ fn worker(ctx: own Context, ticks: own chan int) {
     let longer = with_timeout(shortest, time.hours(2))
     assert(longer.deadline() == shortest.deadline(), "a parent's earlier deadline wins")
     let past = with_deadline(root, time.unix_nanos() - 1)
-    assert(past.is_done() && (past.err() or Error.Cancelled) == Error.DeadlineExceeded, "a deadline already passed")
+    assert(past.is_done() && (past.err() or Cancelled) == Error.DeadlineExceeded, "a deadline already passed")
 }

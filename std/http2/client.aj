@@ -109,7 +109,7 @@ pub fn (cc: ClientConn) close() {
 }
 
 fn cancelled() -> Error {
-    return Error.Http(err: http.Error.Io(err: io.Error.Cancelled))
+    return Http(err: http.Error.Io(err: io.Error.Cancelled))
 }
 
 /// Sends a request and waits for its response, whole: its status,
@@ -124,7 +124,7 @@ fn cancelled() -> Error {
 /// which may then be sent again on another connection: the
 /// connection was going away, or ended before the request was on it.
 pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Response, Error] {
-    if cc.spent.load() != 0 { return Err(Error.Unprocessed) }
+    if cc.spent.load() != 0 { return Err(Unprocessed) }
     let call = Call{ req: req.copy(), reply: chan Result[http.Response, Error](1), gone: sync.atomic(0), refused: 0 }
     let reply = call.reply.copy()
     let gone = call.gone.copy()
@@ -132,13 +132,13 @@ pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Re
         case cc.calls <- call:
             cc.wake()
         case <-cc.gone:
-            return Err(Error.Unprocessed)
+            return Err(Unprocessed)
         case <-stop:
             return Err(cancelled())
     }
     select {
         case outcome := <-reply:
-            return outcome or Err(Error.Unprocessed)
+            return outcome or Err(Unprocessed)
         case <-stop:
             gone.store(1)
             discard cc.cancels.add(1)
@@ -149,9 +149,9 @@ pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Re
             // it never took was not sent.
             select {
                 case outcome := <-reply:
-                    return outcome or Err(Error.Unprocessed)
+                    return outcome or Err(Unprocessed)
                 default:
-                    return Err(Error.Unprocessed)
+                    return Err(Unprocessed)
             }
     }
 }
@@ -254,9 +254,9 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
         if let Some(call) = active.remove(id) { call.reply <- outcome }
     }
     for id in active.keys() {
-        if let Some(call) = active.remove(id) { call.reply <- Err(Error.Closed(code: c.dead_code, what: c.dead_why.copy())) }
+        if let Some(call) = active.remove(id) { call.reply <- Err(Closed(code: c.dead_code, what: c.dead_why.copy())) }
     }
-    while let Some(call) = queued.pop_front() { call.reply <- Err(Error.Unprocessed) }
+    while let Some(call) = queued.pop_front() { call.reply <- Err(Unprocessed) }
     close(cc.gone)
     hang_up(s)
 }

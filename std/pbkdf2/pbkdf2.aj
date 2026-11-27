@@ -74,11 +74,11 @@ pub fn (e: Error) message() -> string {
 /// zero bytes, or more than 2^32 - 1 digests of output is an error.
 pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, iterations: size, n: size) -> Result[string, Error] {
     let hlen = h.digest_size()
-    if iterations == 0 { return Err(Error.NoIterations) }
-    if n == 0 { return Err(Error.NoOutput) }
+    if iterations == 0 { return Err(NoIterations) }
+    if n == 0 { return Err(NoOutput) }
     // The blocks of output are numbered by a 32-bit counter from 1.
     let blocks = (n - 1) / hlen + 1
-    if blocks > 0xFFFF_FFFF { return Err(Error.OutputTooLong(asked: n, max: 0xFFFF_FFFF * hlen)) }
+    if blocks > 0xFFFF_FFFF { return Err(OutputTooLong(asked: n, max: 0xFFFF_FFFF * hlen)) }
     // The password keys the HMAC once; every round starts from a copy
     // of the keyed state and allocates nothing.
     let keyed = hmac.new(h, password)

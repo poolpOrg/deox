@@ -59,7 +59,7 @@ fn path(f: ref mut Folder) -> string {
 
 fn main() {
     let two = ref Expr.Num(value: 2)
-    let sum = ref Expr.Add(left: two.copy(), right: ref Expr.Num(value: 3))
+    let sum = ref Expr.Add(left: two.copy(), right: ref Num(value: 3))
     let product = ref Expr.Mul(left: sum, right: two)  // two is shared by both nodes
     print(f"(2 + 3) * 2 = {eval(product)}")
 

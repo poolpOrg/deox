@@ -64,14 +64,14 @@ fn parse(tokens: List[string], pos: inout size) -> Result[Value, string] {
             }
             items.push(parse(tokens, &pos)?)
         }
-        return Ok(Value.List(items))
+        return Ok(List(items))
     }
     if tok == ")" { return Err("unexpected )") }
-    if tok == "#t" { return Ok(Value.Bool(true)) }
-    if tok == "#f" { return Ok(Value.Bool(false)) }
+    if tok == "#t" { return Ok(Bool(true)) }
+    if tok == "#f" { return Ok(Bool(false)) }
     match strings.parse_int(tok) {
-        Some(n) => return Ok(Value.Num(n))
-        None    => return Ok(Value.Sym(tok))
+        Some(n) => return Ok(Num(n))
+        None    => return Ok(Sym(tok))
     }
 }
 
@@ -119,36 +119,36 @@ fn apply_builtin(name: string, args: own List[Value]) -> Result[Value, string] {
             else { acc -= n }
             first = false
         }
-        return Ok(Value.Num(acc))
+        return Ok(Num(acc))
     }
     if name == "<" || name == "=" {
-        let a = num(args.get(0) or Value.Num(0))?
-        let b = num(args.get(1) or Value.Num(0))?
-        return Ok(Value.Bool(if name == "<" { a < b } else { a == b }))
+        let a = num(args.get(0) or Num(0))?
+        let b = num(args.get(1) or Num(0))?
+        return Ok(Bool(if name == "<" { a < b } else { a == b }))
     }
     if name == "car" || name == "cdr" || name == "null?" {
         let xs = match args.get(0) {
             Some(List(xs)) => xs.copy()
             _              => return Err(f"{name} needs a list")
         }
-        if name == "null?" { return Ok(Value.Bool(xs.len() == 0)) }
+        if name == "null?" { return Ok(Bool(xs.len() == 0)) }
         if xs.len() == 0 { return Err(f"{name} of an empty list") }
-        if name == "car" { return Ok((xs.get(0) or Value.Num(0)).copy()) }
+        if name == "car" { return Ok((xs.get(0) or Num(0)).copy()) }
         var rest = List[Value]()
-        for i in 1..xs.len() { rest.push((xs.get(i) or Value.Num(0)).copy()) }
-        return Ok(Value.List(rest))
+        for i in 1..xs.len() { rest.push((xs.get(i) or Num(0)).copy()) }
+        return Ok(List(rest))
     }
     if name == "cons" {
-        let head = (args.get(0) or Value.Num(0)).copy()
+        let head = (args.get(0) or Num(0)).copy()
         var out = List[Value]()
         out.push(head)
         match args.get(1) {
             Some(List(xs)) => { for x in xs { out.push(x.copy()) } }
             _              => return Err("cons needs a list")
         }
-        return Ok(Value.List(out))
+        return Ok(List(out))
     }
-    if name == "list" { return Ok(Value.List(args)) }
+    if name == "list" { return Ok(List(args)) }
     return Err(f"unknown builtin {name}")
 }
 
@@ -157,25 +157,25 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
         Num(_) | Bool(_) | Lambda(_) | Builtin(_) => return Ok(expr)
         Sym(name)   => return Ok(lookup(env, name) or return Err(f"unbound symbol {name}"))
         List(items) => {
-            if items.len() == 0 { return Ok(Value.List(List[Value]())) }
-            let head = (items.get(0) or Value.Num(0)).copy()
+            if items.len() == 0 { return Ok(List(List[Value]())) }
+            let head = (items.get(0) or Num(0)).copy()
             match head {
                 Sym(form) => {
-                    if form == "quote" { return Ok((items.get(1) or Value.Num(0)).copy()) }
+                    if form == "quote" { return Ok((items.get(1) or Num(0)).copy()) }
                     if form == "if" {
-                        let test = eval((items.get(1) or Value.Num(0)).copy(), env.copy())?
+                        let test = eval((items.get(1) or Num(0)).copy(), env.copy())?
                         let branch: size = match test {
                             Bool(false) => 3
                             _           => 2
                         }
-                        return eval((items.get(branch) or Value.Num(0)).copy(), env)
+                        return eval((items.get(branch) or Num(0)).copy(), env)
                     }
                     if form == "define" {
                         match items.get(1) {
                             Some(Sym(name)) => {
-                                let v = eval((items.get(2) or Value.Num(0)).copy(), env.copy())?
+                                let v = eval((items.get(2) or Num(0)).copy(), env.copy())?
                                 env.vars.insert(name.copy(), v)
-                                return Ok(Value.Sym(name.copy()))
+                                return Ok(Sym(name.copy()))
                             }
                             Some(List(sig)) => {
                                 // (define (name params...) body)
@@ -190,10 +190,10 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                                         _            => return Err("parameters must be symbols")
                                     }
                                 }
-                                let body = (items.get(2) or Value.Num(0)).copy()
+                                let body = (items.get(2) or Num(0)).copy()
                                 let f = Value.Lambda(ref Closure{ params: params, body: body, env: env.copy() })
                                 env.vars.insert(name.copy(), f)
-                                return Ok(Value.Sym(name))
+                                return Ok(Sym(name))
                             }
                             _               => return Err("bad define")
                         }
@@ -211,13 +211,13 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                             }
                             _              => return Err("lambda needs a parameter list")
                         }
-                        let body = (items.get(2) or Value.Num(0)).copy()
-                        return Ok(Value.Lambda(ref Closure{ params: params, body: body, env: env.copy() }))
+                        let body = (items.get(2) or Num(0)).copy()
+                        return Ok(Lambda(ref Closure{ params: params, body: body, env: env.copy() }))
                     }
                     if form == "begin" {
                         var last = Value.List(List[Value]())
                         for i in 1..items.len() {
-                            last = eval((items.get(i) or Value.Num(0)).copy(), env.copy())?
+                            last = eval((items.get(i) or Num(0)).copy(), env.copy())?
                         }
                         return Ok(last)
                     }
@@ -228,7 +228,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
             let op = eval(head, env.copy())?
             var args = List[Value]()
             for i in 1..items.len() {
-                args.push(eval((items.get(i) or Value.Num(0)).copy(), env.copy())?)
+                args.push(eval((items.get(i) or Num(0)).copy(), env.copy())?)
             }
             match op {
                 Builtin(name) => return apply_builtin(name.copy(), args)
@@ -238,7 +238,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                     }
                     let frame = child_env(c.env.copy())
                     for i in 0..args.len() {
-                        frame.vars.insert((c.params.get(i) or "?").copy(), (args.get(i) or Value.Num(0)).copy())
+                        frame.vars.insert((c.params.get(i) or "?").copy(), (args.get(i) or Num(0)).copy())
                     }
                     return eval(c.body.copy(), frame)
                 }
@@ -251,7 +251,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
 fn global_env() -> ref mut Env {
     let env = ref mut Env{ vars: Map[string, Value](), parent: None }
     for name in ["+", "-", "*", "<", "=", "car", "cdr", "cons", "list", "null?"] {
-        env.vars.insert(name.copy(), Value.Builtin(name.copy()))
+        env.vars.insert(name.copy(), Builtin(name.copy()))
     }
     return env
 }

@@ -116,10 +116,10 @@ pub fn params(n: size) -> Params {
 }
 
 fn check(p: Params, digest: size, key: size, salt: size) -> Result[(), Error] {
-    if p.size == 0 || p.size > digest { return Err(Error.DigestSize(got: p.size, max: digest)) }
-    if p.key.len() > key { return Err(Error.KeyLength(got: p.key.len(), max: key)) }
-    if p.salt.len() > salt { return Err(Error.SaltLength(got: p.salt.len(), max: salt)) }
-    if p.person.len() > salt { return Err(Error.PersonLength(got: p.person.len(), max: salt)) }
+    if p.size == 0 || p.size > digest { return Err(DigestSize(got: p.size, max: digest)) }
+    if p.key.len() > key { return Err(KeyLength(got: p.key.len(), max: key)) }
+    if p.salt.len() > salt { return Err(SaltLength(got: p.salt.len(), max: salt)) }
+    if p.person.len() > salt { return Err(PersonLength(got: p.person.len(), max: salt)) }
     return Ok(())
 }
 

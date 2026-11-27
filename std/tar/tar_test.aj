@@ -198,12 +198,12 @@ fn sample() -> Result[string, Error] {
     w.write_header(symlink("top/far", strings.repeat("../", 40) + "x"))?
     w.write_header(hardlink("top/hard", "top/hello.txt"))?
     var c = file("top/null", 0)
-    c.kind = Kind.Char
+    c.kind = Char
     c.dev_major = 1
     c.dev_minor = 3
     w.write_header(c)?
     var p = file("top/pipe", 0)
-    p.kind = Kind.Fifo
+    p.kind = Fifo
     w.write_header(p)?
     var big = file("top/ids", 0)
     big.uid = 3000000000
@@ -275,7 +275,7 @@ fn refusal(r: Result[(), Error]) -> string {
     neg.uid = -1
     assert(refusal(w.write_header(neg)) == "tar: a number out of range in the header of n", "a negative id")
     var odd = file("o", 0)
-    odd.kind = Kind.Other
+    odd.kind = Other
     odd.typeflag = 'x'
     assert(refusal(w.write_header(odd)) == "tar: o: a member type a Writer does not write", "a PAX header by hand")
     w.write_header(file("f", 10))?
@@ -307,7 +307,7 @@ fn refusal(r: Result[(), Error]) -> string {
     // it is read.
     var w = writer(Mem{ sb: strbuf() })
     var x = file("PaxHeaders/x", 2 << 20)
-    x.kind = Kind.Other
+    x.kind = Other
     x.typeflag = 'V'
     w.write_header(x)?
     let raw = w.sink().sb.copy().into_string()

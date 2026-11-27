@@ -157,7 +157,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(!a.leaf.matches("example.test") && !a.leaf.matches("a.b.wild.example.test") && !a.leaf.matches("wild.example.test"), "a wildcard is one label")
     // The authorities verify too, as what they are.
     var o = options(a, "")
-    o.usage = Usage.Any
+    o.usage = Any
     assert(outcome(a.mid.verify(o)) == "ok" && outcome(a.root.verify(o)) == "ok", "the authorities")
     // A certificate of the pool ends the chain, root or not.
     var pinned = pool()
@@ -201,7 +201,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     // The usage: a server's certificate is not a client's, and the
     // intermediate may not have an authority below it.
     var client = options(a, "")
-    client.usage = Usage.ClientAuth
+    client.usage = ClientAuth
     assert(outcome(a.leaf.verify(client)) == "wrong usage", outcome(a.leaf.verify(client)))
     let sub_key = ecdsa.generate(ecdsa.Curve.P256)?.pkey()
     let sub = sign(ca_template("Too Deep", 30), sub_key.public_key()?, a.mid, a.mid_key)?
@@ -248,7 +248,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(cert.subject == req.subject && join(cert.dns_names) == "csr.example.test" && join(cert.uris) == "https://example.test/id", cert.subject)
     assert(cert.serial == "010203" && join(cert.ext_key_usage) == "clientAuth" && cert.public_key_der() == req.public_key_der(), cert.serial)
     var o = options(a, "")
-    o.usage = Usage.ClientAuth
+    o.usage = ClientAuth
     assert(outcome(cert.verify(o)) == "ok", outcome(cert.verify(o)))
     // A request whose signature does not hold is refused when read.
     let der = req.der()
@@ -387,7 +387,7 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
         assert(r.fingerprint().len() == 32 && r.public_key_der().len() > 32, r.subject)
         if r.subject == r.issuer && r.is_ca && checked < 5 {
             var o = verify_options(system_roots(), "")
-            o.usage = Usage.Any
+            o.usage = Any
             // Roots that have expired stay in bundles for a while.
             let got = outcome(r.verify(o))
             assert(got == "ok" || got == "expired", f"{r.subject}: {got}")

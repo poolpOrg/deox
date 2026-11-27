@@ -426,7 +426,7 @@ pub fn open_with(o: Options) -> Result[sql.Conn, sql.Error] {
     }
     var transport = Transport.Gone
     if o.sslmode == "disable" {
-        transport = Transport.Plain(conn)
+        transport = Plain(conn)
     } else {
         // SSLRequest: the server answers one byte, S or N, in clear.
         var req = strbuf()
@@ -445,7 +445,7 @@ pub fn open_with(o: Options) -> Result[sql.Conn, sql.Error] {
         if o.sslmode == "require" { cfg.insecure_skip_verify = true }
         if o.sslrootcert.len() > 0 { cfg.roots_file = o.sslrootcert.copy() }
         transport = match tls.client(conn, cfg, o.host) {
-            Ok(c)  => Transport.Secure(ref mut c)
+            Ok(c)  => Secure(ref mut c)
             Err(e) => return Err(io_failed("the TLS handshake", e.message()))
         }
     }

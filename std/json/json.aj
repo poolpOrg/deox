@@ -143,7 +143,7 @@ fn skip_space(s: string, pos: inout size) {
 }
 
 fn fail[T](at: size, msg: string) -> Result[T, Error] {
-    return Err(Error.Syntax(at: at, msg: msg.copy()))
+    return Err(Syntax(at: at, msg: msg.copy()))
 }
 
 fn expect(s: string, pos: inout size, word: string) -> Result[(), Error] {
@@ -277,7 +277,7 @@ fn parse_number(s: string, pos: inout size) -> Result[Value, Error] {
     // The digits spell a number no f64 holds: an infinity is not JSON,
     // and would be written back as null.
     if n > 1.7976931348623157e308 || n < -1.7976931348623157e308 { return fail(start, "number out of range") }
-    return Ok(Value.Number(n))
+    return Ok(Number(n))
 }
 
 // The arrays and objects that have been opened and not yet closed,
@@ -308,19 +308,19 @@ fn parse_scalar(s: string, pos: inout size) -> Result[Value, Error] {
     let c = s[pos]
     if c == '"' {
         let str = parse_string(s, &pos)?
-        return Ok(Value.String(str))
+        return Ok(String(str))
     }
     if c == 't' {
         expect(s, &pos, "true")?
-        return Ok(Value.Bool(true))
+        return Ok(Bool(true))
     }
     if c == 'f' {
         expect(s, &pos, "false")?
-        return Ok(Value.Bool(false))
+        return Ok(Bool(false))
     }
     if c == 'n' {
         expect(s, &pos, "null")?
-        return Ok(Value.Null)
+        return Ok(Null)
     }
     if c == '-' || is_digit(c) { return parse_number(s, &pos) }
     return fail(pos, "unexpected character")
@@ -356,7 +356,7 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
         let c = s[pos]
         var done = Value.Null
         if c == '[' || c == '{' {
-            if open.objects.len() >= limit { return Err(Error.TooDeep(at: pos, limit: limit)) }
+            if open.objects.len() >= limit { return Err(TooDeep(at: pos, limit: limit)) }
             pos += 1
             skip_space(s, &pos)
             if c == '[' {
@@ -366,7 +366,7 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
                     continue
                 }
                 pos += 1
-                done = Value.Array(List[Value]())
+                done = Array(List[Value]())
             } else {
                 if !(pos < s.len() && s[pos] == '}') {
                     open.keys.push(parse_key(s, &pos)?)
@@ -375,7 +375,7 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
                     continue
                 }
                 pos += 1
-                done = Value.Object(Map[string, Value]())
+                done = Object(Map[string, Value]())
             }
         } else {
             done = parse_scalar(s, &pos)?
@@ -402,7 +402,7 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
                     finished = None
                 } else if d == '}' {
                     discard open.objects.pop()
-                    finished = Some(Value.Object(open.members.pop() or Map[string, Value]()))
+                    finished = Some(Object(open.members.pop() or Map[string, Value]()))
                 } else {
                     return fail(pos - 1, "expected , or } in object")
                 }
@@ -415,7 +415,7 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
                     finished = None
                 } else if d == ']' {
                     discard open.objects.pop()
-                    finished = Some(Value.Array(open.items.pop() or List[Value]()))
+                    finished = Some(Array(open.items.pop() or List[Value]()))
                 } else {
                     return fail(pos - 1, "expected , or ] in array")
                 }

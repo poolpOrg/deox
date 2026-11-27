@@ -81,7 +81,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn corrupt[T](at: size, why: string) -> Result[T, Error] {
-    return Err(Error.Corrupt(at: at, why: why.copy()))
+    return Err(Corrupt(at: at, why: why.copy()))
 }
 
 // The codes of literal lengths and match lengths: each stands for a
@@ -1079,27 +1079,27 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
     var sums = List[Span]()
     var at: size = 0
     let n = data.len()
-    if n == 0 { return Err(Error.Truncated(at: 0, frame: 1)) }
+    if n == 0 { return Err(Truncated(at: 0, frame: 1)) }
     let prefix = d.content.len()
     var frame: size = 0
     while at < n {
         frame += 1
-        if n - at < 4 { return Err(Error.Truncated(at: n, frame: frame)) }
+        if n - at < 4 { return Err(Truncated(at: n, frame: frame)) }
         if !is_frame(data, at) {
             if n - at < 8 {
-                if data[at] & 0xF0 == 0x50 { return Err(Error.Truncated(at: n, frame: frame)) }
+                if data[at] & 0xF0 == 0x50 { return Err(Truncated(at: n, frame: frame)) }
                 return corrupt(at, "not a zstd frame")
             }
             let len = skippable(data, at) or return corrupt(at, "not a zstd frame")
-            if len > n - at - 8 { return Err(Error.Truncated(at: n, frame: frame)) }
+            if len > n - at - 8 { return Err(Truncated(at: n, frame: frame)) }
             at += 8 + len
             continue
         }
-        let f = frame_header(data, at)? or return Err(Error.Truncated(at: n, frame: frame))
-        if f.window > window_max { return Err(Error.Window(need: f.window, limit: window_max)) }
-        if f.dict_id != 0 && f.dict_id != d.id { return Err(Error.Dictionary(id: f.dict_id)) }
+        let f = frame_header(data, at)? or return Err(Truncated(at: n, frame: frame))
+        if f.window > window_max { return Err(Window(need: f.window, limit: window_max)) }
+        if f.dict_id != 0 && f.dict_id != d.id { return Err(Dictionary(id: f.dict_id)) }
         let total = out.len()
-        if f.has_size && f.content > max - total { return Err(Error.TooLarge(limit: max)) }
+        if f.has_size && f.content > max - total { return Err(TooLarge(limit: max)) }
         at += f.len
         var t = if d.formatted { d.start.copy() } else { tables() }
         // Without a dictionary the frame is decoded where its content
@@ -1112,7 +1112,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
         let biggest = if f.window < block_max { f.window } else { block_max }
         var so_far: size = 0
         loop {
-            if n - at < 3 { return Err(Error.Truncated(at: n, frame: frame)) }
+            if n - at < 3 { return Err(Truncated(at: n, frame: frame)) }
             let head = size(data[at]) | size(data[at + 1]) << 8 | size(data[at + 2]) << 16
             let len = head >> 3
             let kind = (head >> 1) & 3
@@ -1121,12 +1121,12 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
             if kind == 3 { return corrupt(here, "a reserved block type") }
             if len > biggest { return corrupt(here, "a block larger than the frame allows") }
             if kind == 1 {
-                if n - at < 1 { return Err(Error.Truncated(at: n, frame: frame)) }
-                if len > max - total || so_far > max - total - len { return Err(Error.TooLarge(limit: max)) }
+                if n - at < 1 { return Err(Truncated(at: n, frame: frame)) }
+                if len > max - total || so_far > max - total - len { return Err(TooLarge(limit: max)) }
                 if prefix > 0 { apart.push_repeat(data[at], len) } else { out.push_repeat(data[at], len) }
                 at += 1
             } else {
-                if n - at < len { return Err(Error.Truncated(at: n, frame: frame)) }
+                if n - at < len { return Err(Truncated(at: n, frame: frame)) }
                 if kind == 0 {
                     if prefix > 0 { apart.push(data[at..at + len]) } else { out.push(data[at..at + len]) }
                 } else if prefix > 0 {
@@ -1137,7 +1137,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
                 at += len
             }
             so_far = if prefix > 0 { apart.len() - prefix } else { out.len() - total }
-            if so_far > max - total { return Err(Error.TooLarge(limit: max)) }
+            if so_far > max - total { return Err(TooLarge(limit: max)) }
             if head & 1 != 0 { break }
         }
         if f.has_size && so_far != f.content { return corrupt(at, f"the frame holds {so_far} bytes and announces {f.content}") }
@@ -1146,7 +1146,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
             out.push(all[prefix..])
         }
         if f.checksum {
-            if n - at < 4 { return Err(Error.Truncated(at: n, frame: frame)) }
+            if n - at < 4 { return Err(Truncated(at: n, frame: frame)) }
             sums.push(Span{ from: total, to: total + so_far, sum: binary.u32_le(data, at) })
             at += 4
         }
@@ -1154,7 +1154,7 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
     // The checksums are taken over the string, which costs no copy.
     let all = out.into_string()
     for f in sums {
-        if u32.truncate(xxhash.sum64(all[f.from..f.to], 0)) != f.sum { return Err(Error.Checksum) }
+        if u32.truncate(xxhash.sum64(all[f.from..f.to], 0)) != f.sum { return Err(Checksum) }
     }
     return Ok(all)
 }
@@ -1269,7 +1269,7 @@ fn (r: inout Reader[R]) collect() {
 // the source gave has been read into buf by then. A skippable frame is
 // counted when its header is read, any other when it ends.
 fn (r: Reader[R]) truncated() -> Error {
-    return Error.Truncated(at: r.taken + r.buf.len(), frame: if r.skip > 0 { r.frames } else { r.frames + 1 })
+    return Truncated(at: r.taken + r.buf.len(), frame: if r.skip > 0 { r.frames } else { r.frames + 1 })
 }
 
 // step decodes the next thing in the input: a frame header, a block,
@@ -1300,8 +1300,8 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         if have >= 5 && !is_frame(r.buf, r.pos) && r.buf[r.pos] & 0xF0 != 0x50 { return corrupt(here, "not a zstd frame") }
         if have >= 5 {
             if let Some(f) = frame_header(r.buf, r.pos)? {
-                if f.window > r.window_max { return Err(Error.Window(need: f.window, limit: r.window_max)) }
-                if f.dict_id != 0 && f.dict_id != r.d.id { return Err(Error.Dictionary(id: f.dict_id)) }
+                if f.window > r.window_max { return Err(Window(need: f.window, limit: r.window_max)) }
+                if f.dict_id != 0 && f.dict_id != r.d.id { return Err(Dictionary(id: f.dict_id)) }
                 r.pos += f.len
                 r.frame = f
                 r.t = if r.d.formatted { r.d.start.copy() } else { tables() }
@@ -1358,7 +1358,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         }
     } else if have >= 4 {
         let want = u32(r.buf[r.pos]) | u32(r.buf[r.pos + 1]) << 8 | u32(r.buf[r.pos + 2]) << 16 | u32(r.buf[r.pos + 3]) << 24
-        if u32.truncate(r.sum.sum()) != want { return Err(Error.Checksum) }
+        if u32.truncate(r.sum.sum()) != want { return Err(Checksum) }
         r.pos += 4
         r.frames += 1
         r.state = at_frame

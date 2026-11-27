@@ -16,9 +16,9 @@ fn input(n: size) -> string {
 
 fn kind_of(name: string) -> Kind {
     return match name {
-        "d" => Kind.D
-        "i" => Kind.I
-        _   => Kind.Id
+        "d" => D
+        "i" => I
+        _   => Id
     }
 }
 
@@ -135,7 +135,7 @@ fn grid(kind: Kind, tasks: bool, data: string) -> string {
     let lanes = list([2, 3, 4, 8])
     let rounds = list([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
     for l in lanes {
-        var p = params(Kind.Id, 2, 256, l)
+        var p = params(Id, 2, 256, l)
         p.tasks = false
         let want = tag_of(p, data[..20], data[100..116], 32)
         p.tasks = true
@@ -166,7 +166,7 @@ fn refused(r: Result[string, Error], want: string) -> bool {
     assert(refused(id("pw", salt, 1, 64, 1, 0x1_0000_0000), "tag of 4294967296"), "a tag too long")
     assert(!refused(id("", "", 1, 8, 1, 4), ""), "the smallest request is in range")
     assert(!refused(id("pw", salt, 1, 16, 2, 4), ""), "8 KiB per lane is in range")
-    var p = params(Kind.Id, 1, 64, 1)
+    var p = params(Id, 1, 64, 1)
     assert(match check(p, 32) { Ok(_) => true, Err(_) => false }, "check accepts what derive would")
     p.time = 0
     assert(match check(p, 32) { Ok(_) => false, Err(_) => true }, "check refuses what derive would")
@@ -174,7 +174,7 @@ fn refused(r: Result[string, Error], want: string) -> bool {
 
 @test fn every_input_counts() {
     let salt = "0123456789abcdef"
-    var p = params(Kind.Id, 1, 64, 2)
+    var p = params(Id, 1, 64, 2)
     let base = tag_of(p, "password", salt, 32)
     assert(tag_of(p, "password", salt, 32) == base, "the same inputs give the same tag")
     assert(tag_of(p, "passwore", salt, 32) != base, "the password")
@@ -195,7 +195,7 @@ fn refused(r: Result[string, Error], want: string) -> bool {
     p.parallelism = 1
     assert(tag_of(p, "password", salt, 32) != base, "the lanes")
     p.parallelism = 2
-    p.kind = Kind.I
+    p.kind = I
     assert(tag_of(p, "password", salt, 32) != base, "the kind")
 }
 

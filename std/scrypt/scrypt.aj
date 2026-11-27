@@ -86,14 +86,14 @@ pub fn memory(n: size, r: size, p: size) -> size {
 /// and need no more than max_memory bytes, without computing anything:
 /// what `derive_within` checks first.
 pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -> Result[(), Error] {
-    if r == 0 { return Err(Error.BlockSize) }
-    if p == 0 || r > 0x3FFF_FFFF || p > 0x3FFF_FFFF || r * p >= 0x4000_0000 { return Err(Error.Parallelism(r: r, p: p)) }
-    if n < 2 || n & (n - 1) != 0 { return Err(Error.Cost(n: n, r: r)) }
+    if r == 0 { return Err(BlockSize) }
+    if p == 0 || r > 0x3FFF_FFFF || p > 0x3FFF_FFFF || r * p >= 0x4000_0000 { return Err(Parallelism(r: r, p: p)) }
+    if n < 2 || n & (n - 1) != 0 { return Err(Cost(n: n, r: r)) }
     // N must fit the 16 r bytes the index is read from.
-    if r < 4 && n >= size(1) << (16 * r) { return Err(Error.Cost(n: n, r: r)) }
-    if len == 0 || len > 32 * 0xFFFF_FFFF { return Err(Error.OutputLength(got: len)) }
+    if r < 4 && n >= size(1) << (16 * r) { return Err(Cost(n: n, r: r)) }
+    if len == 0 || len > 32 * 0xFFFF_FFFF { return Err(OutputLength(got: len)) }
     let needed = memory(n, r, p)
-    if needed > max_memory { return Err(Error.Memory(needed: needed, max: max_memory)) }
+    if needed > max_memory { return Err(Memory(needed: needed, max: max_memory)) }
     return Ok(())
 }
 

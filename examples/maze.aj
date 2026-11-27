@@ -39,15 +39,15 @@ fn (d: Dir) bit() -> u8 {
 
 fn (d: Dir) back() -> Dir {
     return match d {
-        North => Dir.South
-        East  => Dir.West
-        South => Dir.North
-        West  => Dir.East
+        North => South
+        East  => West
+        South => North
+        West  => East
     }
 }
 
 fn dirs() -> [4]Dir {
-    return [Dir.North, Dir.East, Dir.South, Dir.West]
+    return [North, East, South, West]
 }
 
 // A Maze holds, per cell, the directions that are open.
@@ -215,8 +215,8 @@ fn draw(m: Maze, path: List[size]) -> string {
         for x in 0..m.w {
             let cell = y * m.w + x
             row.push(if on[cell] { "()" } else { "  " })
-            row.push(if m.is_open(cell, Dir.East) { " " } else { "|" })
-            floor.push(if m.is_open(cell, Dir.South) { "  +" } else { "--+" })
+            row.push(if m.is_open(cell, East) { " " } else { "|" })
+            floor.push(if m.is_open(cell, South) { "  +" } else { "--+" })
         }
         out.push(row.into_string())
         out.push("\n")

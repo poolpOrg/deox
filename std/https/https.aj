@@ -85,8 +85,8 @@ pub fn (e: Error) is_timeout() -> bool {
 // stays http's.
 fn from_h2(e: own http2.Error) -> Error {
     return match own e {
-        Http(err) => Error.Http(err: err)
-        other     => Error.Http2(err: other)
+        Http(err) => Http(err: err)
+        other     => Http2(err: other)
     }
 }
 
@@ -161,7 +161,7 @@ fn (c: Client) pooled(origin: string) -> Option[http2.ClientConn] {
 // becomes the origin's when the server takes "h2".
 fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Response, Error] {
     if req.url.scheme != "https" { return Ok(c.http.exchange(req, stop)?) }
-    if req.url.host.len() == 0 { return Err(Error.Http(err: http.Error.Malformed(what: "request without a host"))) }
+    if req.url.host.len() == 0 { return Err(Http(err: http.Error.Malformed(what: "request without a host"))) }
     // Before the connection: a request that cannot be sent reaches nobody.
     let out = c.http.outgoing(req)?
     let origin = req.url.host_port()
@@ -178,7 +178,7 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Respons
     }
     let tcp = match net.dial_until(origin, stop.copy()) {
         Ok(tcp) => tcp
-        Err(e)  => return Err(Error.Http(err: http.Error.Io(err: e)))
+        Err(e)  => return Err(Http(err: http.Error.Io(err: e)))
     }
     let conn = c.ctx.client(tcp, req.url.host)?
     if (conn.alpn() or "") == "h2" {
@@ -197,7 +197,7 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Respons
     }
     if !c.http1 {
         conn.close()
-        return Err(Error.Http(err: http.Error.Unsupported(what: "HTTP/1.1, which is all the server speaks: the client's Config names h2 alone")))
+        return Err(Http(err: http.Error.Unsupported(what: "HTTP/1.1, which is all the server speaks: the client's Config names h2 alone")))
     }
     let (outcome, used) = c.http.exchange_on(conn, out)
     match own outcome {
@@ -208,8 +208,8 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Respons
         Err(e)   => {
             // What http saw as a failed read may be TLS's to explain.
             return match used.last_error() {
-                Some(cause) => Err(Error.Tls(err: cause))
-                None        => Err(Error.Http(err: e))
+                Some(cause) => Err(Tls(err: cause))
+                None        => Err(Http(err: e))
             }
         }
     }
@@ -223,7 +223,7 @@ fn (c: Client) follow(req: own http.Request, stop: chan ()) -> Result[http.Respo
     loop {
         let resp = c.exchange(current, stop)?
         let next = http.redirected(current, resp)? or return Ok(resp)
-        if hops >= c.http.max_redirects { return Err(Error.Http(err: http.Error.TooManyRedirects)) }
+        if hops >= c.http.max_redirects { return Err(Http(err: http.Error.TooManyRedirects)) }
         hops += 1
         current = next
     }
@@ -250,7 +250,7 @@ pub fn (c: Client) send_until(req: own http.Request, stop: own chan ()) -> Resul
     let late = limit.finish()
     return match own out {
         Ok(resp) => Ok(resp)
-        Err(e)   => if late && e.is_cancelled() { Err(Error.Http(err: http.Error.Timeout)) } else { Err(e) }
+        Err(e)   => if late && e.is_cancelled() { Err(Http(err: http.Error.Timeout)) } else { Err(e) }
     }
 }
 
@@ -388,7 +388,7 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
                     continue
                 }
                 keeper.stop()
-                return Err(Error.Tls(err: e))
+                return Err(Tls(err: e))
             }
         }
         pause = time.Duration(0)

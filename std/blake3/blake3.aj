@@ -333,7 +333,7 @@ pub fn new() -> Hasher {
 /// A fresh hasher for the keyed hash, a MAC under key, which must be
 /// exactly 32 bytes: any other length is an error.
 pub fn new_keyed(key: string) -> Result[Hasher, Error] {
-    if key.len() != key_size { return Err(Error.KeyLength(got: key.len())) }
+    if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     return Ok(start(key_words(key), keyed_hash))
 }
 

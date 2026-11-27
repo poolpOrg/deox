@@ -840,7 +840,7 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
 
     // A server that wants TLS 1.3, and a TLS 1.2 client.
     var strict = server_cfg(dir, "server")
-    strict.min_version = Version.Tls13
+    strict.min_version = Tls13
     let l13 = listen("127.0.0.1:0", strict)?
     let addr13 = l13.addr()
     let seen13 = chan string(1)
@@ -861,7 +861,7 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
     if old_server.len() == 0 { print("note: this openssl cannot serve TLS 1.1; the client side of the refusal was not tested") }
     // And one that wants 1.3 against a 1.2 server.
     var modern = client_cfg(dir)
-    modern.min_version = Version.Tls13
+    modern.min_version = Tls13
     let started = with_s_server(dir, "-rev -tls1_2", fn(addr12) {
         match client(net.dial(addr12)?, modern, "localhost") {
             Ok(c)  => panic("spoke " + c.version())

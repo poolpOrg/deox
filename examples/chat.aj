@@ -233,11 +233,11 @@ fn reader(id: int, conn: own ref net.Conn, cmds: own chan Cmd, ctx: own context.
             let nl = strings.index(pending, "\n") or break
             let line = pending[..nl].copy()
             pending = pending[nl + 1..].copy()
-            if !post(cmds, Cmd.Line(id: id, text: line), ctx) { break more }
+            if !post(cmds, Line(id: id, text: line), ctx) { break more }
         }
         if pending.len() > max_line { break }
     }
-    discard post(cmds, Cmd.Gone(id: id), ctx)
+    discard post(cmds, Gone(id: id), ctx)
     wg.done()
 }
 
@@ -275,7 +275,7 @@ fn accept_loop(l: own net.Listener, cmds: own chan Cmd, ctx: own context.Context
         let mine = context.with_cancel(ctx)
         conn.set_stop(mine.done())
         let out = chan string(queue_len)
-        if !post(cmds, Cmd.Attach(id: id, out: out.copy(), ctx: mine.copy()), ctx) { break }
+        if !post(cmds, Attach(id: id, out: out.copy(), ctx: mine.copy()), ctx) { break }
         wg.add(2)
         let shared = ref conn
         spawn reader(id, shared.copy(), cmds.copy(), mine.copy(), wg.copy())
@@ -349,8 +349,8 @@ fn selftest() -> Result[(), Error] {
     // Nobody reads for this member: the fifth line due overflows its queue.
     let mute_ctx = context.with_cancel(ctx)
     let mute = chan string(4)
-    cmds <- Cmd.Attach(id: 99, out: mute.copy(), ctx: mute_ctx.copy())
-    cmds <- Cmd.Line(id: 99, text: "JOIN lobby")
+    cmds <- Attach(id: 99, out: mute.copy(), ctx: mute_ctx.copy())
+    cmds <- Line(id: 99, text: "JOIN lobby")
     play(&clients, [
         (1, "JOIN lobby"),
         (0, "JOIN lobby"),

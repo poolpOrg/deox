@@ -69,9 +69,9 @@ fn (c: Curve) of() -> pkey.Curve {
 
 fn curve_of(c: pkey.Curve) -> Curve {
     return match c {
-        P256 => Curve.P256
-        P384 => Curve.P384
-        P521 => Curve.P521
+        P256 => P256
+        P384 => P384
+        P521 => P521
     }
 }
 

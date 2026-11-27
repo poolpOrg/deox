@@ -110,7 +110,7 @@ fn heading(line: string) -> Option[Block] {
     var level: size = 0
     while level < line.len() && line[level] == '#' { level += 1 }
     if level == 0 || level > 6 || level >= line.len() || line[level] != ' ' { return None }
-    return Some(Block.Heading(level: level, text: strings.trim_space(line[level..])))
+    return Some(Heading(level: level, text: strings.trim_space(line[level..])))
 }
 
 // starts_block says a line cannot continue a paragraph.
@@ -144,11 +144,11 @@ fn parse(text: string) -> List[Block] {
                 body.push(l)
                 body.push("\n")
             }
-            out.push(Block.Code(lang: strings.trim_space(line[3..]), body: body.into_string()))
+            out.push(Code(lang: strings.trim_space(line[3..]), body: body.into_string()))
             continue
         }
         if line == "---" {
-            out.push(Block.Rule)
+            out.push(Rule)
             i += 1
             continue
         }
@@ -167,7 +167,7 @@ fn parse(text: string) -> List[Block] {
                 items.push(next)
                 i += 1
             }
-            out.push(Block.Items(ordered: ordered, items: items))
+            out.push(Items(ordered: ordered, items: items))
             continue
         }
         // A quote or a paragraph runs until a line that starts
@@ -186,7 +186,7 @@ fn parse(text: string) -> List[Block] {
             i += 1
         }
         let joined = strings.join(parts, " ")
-        out.push(if quoted { Block.Quote(joined) } else { Block.Para(joined) })
+        out.push(if quoted { Quote(joined) } else { Para(joined) })
     }
     return out
 }

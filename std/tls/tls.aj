@@ -262,8 +262,8 @@ fn drain_errors() -> string {
 
 fn config_error(what: string) -> Error {
     let detail = drain_errors()
-    if detail.len() == 0 { return Error.Config(detail: what.copy()) }
-    return Error.Config(detail: f"{what}: {detail}")
+    if detail.len() == 0 { return Config(detail: what.copy()) }
+    return Config(detail: f"{what}: {detail}")
 }
 
 // ---------------------------------------------------------------------------
@@ -453,7 +453,7 @@ pub fn config() -> Config {
         roots_dir: "",
         cert_file: "",
         key_file: "",
-        min_version: Version.Tls12,
+        min_version: Tls12,
         alpn: List[string](),
         server_name: "",
         require_client_cert: false,
@@ -475,9 +475,9 @@ pub fn server_config(cert_file: string, key_file: string) -> Config {
 fn alpn_wire(names: List[string]) -> Result[string, Error] {
     var sb = strbuf()
     for name in names {
-        if name.len() == 0 || name.len() > 255 { return Err(Error.Config(detail: f"ALPN protocol of {name.len()} bytes")) }
+        if name.len() == 0 || name.len() > 255 { return Err(Config(detail: f"ALPN protocol of {name.len()} bytes")) }
         for i in 0..name.len() {
-            if name[i] == 0 { return Err(Error.Config(detail: "ALPN protocol with a NUL in it")) }
+            if name[i] == 0 { return Err(Config(detail: "ALPN protocol with a NUL in it")) }
         }
         sb.push_byte(u8(name.len()))
         sb.push(name)
@@ -520,9 +520,9 @@ fn build(config: Config, server: bool) -> Result[Context, Error] {
     let alpn = ffi.to_cstring(wire)
     var verify = !config.insecure_skip_verify
     if server { verify = config.require_client_cert }
-    if server && config.cert_file.len() == 0 { return Err(Error.Config(detail: "a server needs a certificate")) }
+    if server && config.cert_file.len() == 0 { return Err(Config(detail: "a server needs a certificate")) }
     if (config.cert_file.len() == 0) != (config.key_file.len() == 0) {
-        return Err(Error.Config(detail: "a certificate and its key go together"))
+        return Err(Config(detail: "a certificate and its key go together"))
     }
     let roots_file = ffi.to_cstring(config.roots_file)
     let roots_dir = ffi.to_cstring(config.roots_dir)
@@ -640,15 +640,15 @@ fn bare_name(name: string) -> string {
 fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Result[Conn, Error] {
     let server_name = bare_name(given_name)
     let ssl = new_ssl(ctx.inner.ctx)?
-    let buf = scratch() or return Err(Error.Config(detail: "out of memory"))
+    let buf = scratch() or return Err(Config(detail: "out of memory"))
     if ctx.inner.server {
         unsafe { SSL_set_accept_state(ssl.raw) }
     } else {
         if ctx.inner.verify && server_name.len() == 0 {
-            return Err(Error.Config(detail: "no server name to verify the certificate against"))
+            return Err(Config(detail: "no server name to verify the certificate against"))
         }
         for i in 0..server_name.len() {
-            if server_name[i] == 0 { return Err(Error.Config(detail: "server name with a NUL in it")) }
+            if server_name[i] == 0 { return Err(Config(detail: "server name with a NUL in it")) }
         }
         let name = ffi.to_cstring(server_name)
         unsafe {
@@ -684,7 +684,7 @@ fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Result[Conn, 
 /// be in brackets, "[::1]", or not). conn's stop
 /// channel, if it has one, ends the handshake.
 pub fn (ctx: Context) client(conn: own net.Conn, server_name: string) -> Result[Conn, Error] {
-    if ctx.inner.server { return Err(Error.Config(detail: "a server's context cannot make a client")) }
+    if ctx.inner.server { return Err(Config(detail: "a server's context cannot make a client")) }
     var c = attach(ctx, conn, server_name)?
     c.handshake()?
     return Ok(c)
@@ -702,7 +702,7 @@ pub fn (ctx: Context) server(conn: own net.Conn) -> Result[Conn, Error] {
 /// hands the connection to a task, which a slow client must not hold
 /// up.
 pub fn (ctx: Context) accepted(conn: own net.Conn) -> Result[Conn, Error] {
-    if !ctx.inner.server { return Err(Error.Config(detail: "a client's context cannot make a server")) }
+    if !ctx.inner.server { return Err(Config(detail: "a client's context cannot make a server")) }
     return attach(ctx, conn, "")
 }
 
@@ -778,8 +778,8 @@ fn (c: inout Conn) flush() -> Result[(), Error] {
         match c.conn.write(data) {
             Ok(_)  => { }
             Err(e) => {
-                c.werr = Some(Error.Io(err: e.copy()))
-                return Err(Error.Io(err: e))
+                c.werr = Some(Io(err: e.copy()))
+                return Err(Io(err: e))
             }
         }
     }
@@ -815,23 +815,23 @@ fn (c: inout Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
             Err(e)    => match e {
                 // Nothing was taken from the stream: the session is
                 // whole and the call may be made again.
-                Cancelled   => return Err(Error.Io(err: e))
+                Cancelled   => return Err(Io(err: e))
                 // A reset is the stream cut short under another
                 // name: the peer went away without a close_notify
                 // and its system said so with a reset instead of an
                 // end, as it does when the peer left something
                 // unread (Windows and macOS more readily than Linux).
                 Other(code) => {
-                    if code == econnreset { return Err(c.fail(Error.Truncated)) }
-                    return Err(c.fail(Error.Io(err: e)))
+                    if code == econnreset { return Err(c.fail(Truncated)) }
+                    return Err(c.fail(Io(err: e)))
                 }
-                _           => return Err(c.fail(Error.Io(err: e)))
+                _           => return Err(c.fail(Io(err: e)))
             }
         }
-        if chunk.len() == 0 { return Err(c.fail(Error.Truncated)) }
+        if chunk.len() == 0 { return Err(c.fail(Truncated)) }
         unsafe {
             if BIO_write(c.ssl.rbio, ffi.string_data(chunk), ffi.c_int(chunk.len())) != ffi.c_int(chunk.len()) {
-                return Err(c.fail(Error.Protocol(detail: "out of memory")))
+                return Err(c.fail(Protocol(detail: "out of memory")))
             }
         }
         return Ok(true)
@@ -843,7 +843,7 @@ fn (c: inout Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
     if code == ssl_error_zero_return { return Ok(false) }
     var e = Error.Protocol(detail: if detail.len() > 0 { detail } else { f"the library failed with code {code}" })
     if !c.shaken && c.ctx.inner.verify && verdict != 0 {
-        unsafe { e = Error.Certificate(reason: ffi.from_cstring(X509_verify_cert_error_string(ffi.c_long(verdict)))) }
+        unsafe { e = Certificate(reason: ffi.from_cstring(X509_verify_cert_error_string(ffi.c_long(verdict)))) }
     }
     let dead = c.fail(e)
     // The library has queued an alert that tells the peer why.
@@ -864,7 +864,7 @@ pub fn (c: inout Conn) handshake() -> Result[(), Error] {
             rc = SSL_do_handshake(c.ssl.raw)
         }
         if rc == ffi.c_int(1) { break }
-        if !c.after(rc)? { return Err(c.fail(Error.Closed)) }
+        if !c.after(rc)? { return Err(c.fail(Closed)) }
     }
     c.flush()?
     if c.ctx.inner.verify {
@@ -881,9 +881,9 @@ pub fn (c: inout Conn) handshake() -> Result[(), Error] {
         if verdict != 0 {
             var reason = ""
             unsafe { reason = ffi.from_cstring(X509_verify_cert_error_string(ffi.c_long(verdict))) }
-            return Err(c.fail(Error.Certificate(reason: reason)))
+            return Err(c.fail(Certificate(reason: reason)))
         }
-        if !present { return Err(c.fail(Error.Certificate(reason: "the peer sent no certificate"))) }
+        if !present { return Err(c.fail(Certificate(reason: "the peer sent no certificate"))) }
     }
     c.shaken = true
     return Ok(())
@@ -948,7 +948,7 @@ pub fn (c: inout Conn) send(data: string) -> Result[(), Error] {
                 if pending >= 4 * record_max { c.flush()? }
                 break
             }
-            if !c.after(rc)? { return Err(c.fail(Error.Closed)) }
+            if !c.after(rc)? { return Err(c.fail(Closed)) }
         }
         off += n
     }
@@ -1001,7 +1001,7 @@ pub fn (c: inout Conn) key_update() -> Result[(), Error] {
         ok = SSL_key_update(c.ssl.raw, ffi.c_int(ssl_key_update_requested)) == ffi.c_int(1)
         if !ok { detail = drain_errors() }
     }
-    if !ok { return Err(Error.Protocol(detail: detail)) }
+    if !ok { return Err(Protocol(detail: detail)) }
     // The library sends the message with its next record, or now if
     // asked to go on with its handshake.
     loop {
@@ -1011,7 +1011,7 @@ pub fn (c: inout Conn) key_update() -> Result[(), Error] {
             rc = SSL_do_handshake(c.ssl.raw)
         }
         if rc == ffi.c_int(1) { break }
-        if !c.after(rc)? { return Err(c.fail(Error.Closed)) }
+        if !c.after(rc)? { return Err(c.fail(Closed)) }
     }
     return c.flush()
 }

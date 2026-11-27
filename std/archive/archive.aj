@@ -103,15 +103,15 @@ fn tar_block(head: string) -> bool {
 /// is tried last.
 pub fn detect(head: string) -> Format {
     let n = head.len()
-    if starts(head, "\x1f\x8b") { return Format.Gzip }
-    if starts(head, "\x28\xb5\x2f\xfd") { return Format.Zstd }
-    if n >= 4 && head[0] & 0xF0 == 0x50 && head[1] == 0x2a && head[2] == 0x4d && head[3] == 0x18 { return Format.Zstd }
-    if starts(head, "\x04\x22\x4d\x18") || starts(head, "\x02\x21\x4c\x18") { return Format.Lz4 }
-    if starts(head, "\xfd7zXZ\x00") { return Format.Xz }
-    if n >= 4 && starts(head, "BZh") && head[3] >= '1' && head[3] <= '9' { return Format.Bzip2 }
-    if starts(head, "PK\x03\x04") || starts(head, "PK\x05\x06") || starts(head, "PK\x07\x08") { return Format.Zip }
-    if tar_block(head) { return Format.Tar }
-    if n >= 2 && head[0] & 0x0F == 8 && head[0] >> 4 <= 7 && (size(head[0]) * 256 + size(head[1])) % 31 == 0 { return Format.Zlib }
+    if starts(head, "\x1f\x8b") { return Gzip }
+    if starts(head, "\x28\xb5\x2f\xfd") { return Zstd }
+    if n >= 4 && head[0] & 0xF0 == 0x50 && head[1] == 0x2a && head[2] == 0x4d && head[3] == 0x18 { return Zstd }
+    if starts(head, "\x04\x22\x4d\x18") || starts(head, "\x02\x21\x4c\x18") { return Lz4 }
+    if starts(head, "\xfd7zXZ\x00") { return Xz }
+    if n >= 4 && starts(head, "BZh") && head[3] >= '1' && head[3] <= '9' { return Bzip2 }
+    if starts(head, "PK\x03\x04") || starts(head, "PK\x05\x06") || starts(head, "PK\x07\x08") { return Zip }
+    if tar_block(head) { return Tar }
+    if n >= 2 && head[0] & 0x0F == 8 && head[0] >> 4 <= 7 && (size(head[0]) * 256 + size(head[1])) % 31 == 0 { return Zlib }
     if n >= 13 && head[0] < 225 && head[4] <= 0x40 {
         // The size is unknown (all ones) or below 256 GiB, and the
         // dictionary is not absurd: what xz itself accepts as .lzma.
@@ -119,9 +119,9 @@ pub fn detect(head: string) -> Format {
         for i in 5..size(13) {
             if head[i] != 0xFF { unknown = false }
         }
-        if unknown || (head[11] == 0 && head[12] == 0 && head[10] < 0x40) { return Format.Lzma }
+        if unknown || (head[11] == 0 && head[12] == 0 && head[10] < 0x40) { return Lzma }
     }
-    return Format.Unknown
+    return Unknown
 }
 
 fn drive_letter(name: string) -> bool {

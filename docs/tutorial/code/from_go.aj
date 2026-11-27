@@ -39,7 +39,7 @@ pub fn area(s: Shape) -> int {
 }
 
 fn divide(a: int, b: int) -> Result[int, MathError] {
-    if b == 0 { return Err(MathError.DivideByZero) }
+    if b == 0 { return Err(DivideByZero) }
     return Ok(a / b)
 }
 
@@ -92,7 +92,7 @@ fn main() -> Result[(), Error] {
     let wide = int(b) + add(q, r)
     let doubled = xs.map(fn(x) => x * 2)
     let s = f"{name} has {count}"
-    print(f"{s} {v} {wide} {doubled.len()} {first(xs) or 0} {area(Shape.Rect(w: 2, h: 3))}")
+    print(f"{s} {v} {wide} {doubled.len()} {first(xs) or 0} {area(Rect(w: 2, h: 3))}")
     print(f"{strings.trim_space(text).len() > 0}")
 
     let ch = chan int(1)

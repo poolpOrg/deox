@@ -44,7 +44,7 @@ fn raw(h: string) -> string {
 
 @test fn kinds_of_keys() -> Result[(), Error] {
     let rsa = generate_rsa(2048)?
-    let ec = generate_on(Curve.P384)?
+    let ec = generate_on(P384)?
     // An Ed25519 and an X25519 public key, as RFC 8410 writes them.
     let ed = public_from_der(raw("302a300506032b65700321007d4d0e7f6153a69b6242b522abbee685fda4420f8834b108c3bdae369ef549fa"))?
     let x = public_from_der(raw("302a300506032b656e0321008520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"))?

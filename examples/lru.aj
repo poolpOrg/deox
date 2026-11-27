@@ -191,9 +191,9 @@ fn parse_trace(text: string) -> Result[List[Op], string] {
         if words.len() == 0 { continue }
         let verb = words.get(0) or ""
         if verb == "get" && words.len() == 2 {
-            ops.push(Op.Get(key: (words.get(1) or "").copy()))
+            ops.push(Get(key: (words.get(1) or "").copy()))
         } else if verb == "put" && words.len() == 3 {
-            ops.push(Op.Put(key: (words.get(1) or "").copy(), value: (words.get(2) or "").copy()))
+            ops.push(Put(key: (words.get(1) or "").copy(), value: (words.get(2) or "").copy()))
         } else {
             return Err(f"line {i + 1}: want `get KEY` or `put KEY VALUE`, found `{line}`")
         }

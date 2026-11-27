@@ -63,7 +63,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn corrupt[T](at: size, why: string) -> Result[T, Error] {
-    return Err(Error.Corrupt(at: at, why: why.copy()))
+    return Err(Corrupt(at: at, why: why.copy()))
 }
 
 // The CRC of bzip2: the polynomial of CRC-32 taken from the top bit
@@ -470,7 +470,7 @@ fn (r: inout Reader[R]) more() -> Result[bool, Error] {
 // truncated is the error of an input that ends where it is: every byte
 // the source gave has been read into buf by then.
 fn (r: Reader[R]) truncated() -> Error {
-    return Error.Truncated(at: r.taken + r.buf.len(), stream: r.streams + 1, blocks: if r.state == at_stream { 0 } else { r.blocks })
+    return Truncated(at: r.taken + r.buf.len(), stream: r.streams + 1, blocks: if r.state == at_stream { 0 } else { r.blocks })
 }
 
 /// Up to max decompressed bytes, and an empty string at the end of
@@ -498,7 +498,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
             r.same = same
             r.crc = crc
             if left == 0 {
-                if ~crc != r.block_crc { return Err(Error.Checksum(of: "block")) }
+                if ~crc != r.block_crc { return Err(Checksum(of: "block")) }
                 r.stream_crc = (r.stream_crc << 1 | r.stream_crc >> 31) ^ r.block_crc
                 r.state = at_block
             }
@@ -544,7 +544,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
                 continue
             }
             if code == p_end {
-                if crc != r.stream_crc { return Err(Error.Checksum(of: "stream")) }
+                if crc != r.stream_crc { return Err(Checksum(of: "stream")) }
                 // A stream ends on a whole byte.
                 r.bit = (end + 7) / 8 * 8
                 r.want = 65536
@@ -552,7 +552,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
                 r.state = at_stream
                 continue
             }
-            if code == p_random { return Err(Error.Unsupported(why: "a randomised block, which bzip2 has not written since 0.9.5")) }
+            if code == p_random { return Err(Unsupported(why: "a randomised block, which bzip2 has not written since 0.9.5")) }
             if code != p_more { return corrupt(here, parse_message(code)) }
             if r.src_ended { return Err(r.truncated()) }
             // The block is longer than what has been read. No block
@@ -620,7 +620,7 @@ pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
     loop {
         let piece = r.read_some(1 << 30)?
         if piece.len() == 0 { break }
-        if piece.len() > max - total { return Err(Error.TooLarge(limit: max)) }
+        if piece.len() > max - total { return Err(TooLarge(limit: max)) }
         total += piece.len()
         parts.push(piece)
     }

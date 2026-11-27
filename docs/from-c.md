@@ -34,7 +34,7 @@ suite compiles.
 | `struct point q = p;` | `let q = p.copy()` |
 | `enum op { HALT, ADD, JUMP };` | `enum Op {` |
 | `(uint8_t)JUMP` | `u8(Op.Jump)` |
-| `(enum op)code`, unchecked | `Op.from_ordinal(code) or Op.Halt` |
+| `(enum op)code`, unchecked | `Op.from_ordinal(code) or Halt` |
 | a tagged union and a `switch` on the tag | `enum Token {` and `match t {` |
 | `long (*f)(long)` | `f: fn(int) -> int` |
 | `char *` you must `free` | `string`, and `strbuf` to build one: `buf.push(name)` |

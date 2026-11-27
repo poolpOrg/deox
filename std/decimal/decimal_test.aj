@@ -85,15 +85,15 @@ fn word(e: Error) -> string {
 }
 
 @test fn division() {
-    let third = one().div(from_int(3), 4, Rounding.HalfEven)
-    assert(show(third) == "0.3333" && show(from_int(2).div(from_int(3), 4, Rounding.HalfEven)) == "0.6667", "to a scale")
-    assert(show(from_int(1).div(from_int(8), 2, Rounding.HalfEven)) == "0.12" && show(from_int(3).div(from_int(8), 2, Rounding.HalfEven)) == "0.38", "ties to even")
-    assert(show(from_int(1).div(from_int(8), 2, Rounding.HalfUp)) == "0.13" && show(from_int(-1).div(from_int(8), 2, Rounding.HalfUp)) == "-0.13", "ties away from zero")
-    assert(show(d("59.97").div(from_int(7), 2, Rounding.HalfEven)) == "8.57", "money by a count")
-    assert(show(one().div(zero(), 2, Rounding.Down)) == "error: div0" && show(zero().div(zero(), 2, Rounding.Down)) == "error: div0", "by zero")
-    assert(show(one().div(from_int(3), 39, Rounding.Down)) == "error: overflow", "a scale above 38")
-    assert(show(one().div(from_int(3), 38, Rounding.Down)) == "0.33333333333333333333333333333333333333", "38 threes")
-    assert(show(d("1e37").div(d("0.01"), 0, Rounding.Down)) == "error: overflow", "a quotient too large")
+    let third = one().div(from_int(3), 4, HalfEven)
+    assert(show(third) == "0.3333" && show(from_int(2).div(from_int(3), 4, HalfEven)) == "0.6667", "to a scale")
+    assert(show(from_int(1).div(from_int(8), 2, HalfEven)) == "0.12" && show(from_int(3).div(from_int(8), 2, HalfEven)) == "0.38", "ties to even")
+    assert(show(from_int(1).div(from_int(8), 2, HalfUp)) == "0.13" && show(from_int(-1).div(from_int(8), 2, HalfUp)) == "-0.13", "ties away from zero")
+    assert(show(d("59.97").div(from_int(7), 2, HalfEven)) == "8.57", "money by a count")
+    assert(show(one().div(zero(), 2, Down)) == "error: div0" && show(zero().div(zero(), 2, Down)) == "error: div0", "by zero")
+    assert(show(one().div(from_int(3), 39, Down)) == "error: overflow", "a scale above 38")
+    assert(show(one().div(from_int(3), 38, Down)) == "0.33333333333333333333333333333333333333", "38 threes")
+    assert(show(d("1e37").div(d("0.01"), 0, Down)) == "error: overflow", "a quotient too large")
     let (q, r) = d("7.5").div_rem(from_int(2)) or panic("div_rem")
     assert(f"{q} {r}" == "3 1.5", "the whole quotient and the rest")
     let (q2, r2) = d("-7.5").div_rem(from_int(2)) or panic("div_rem")
@@ -121,15 +121,15 @@ fn word(e: Error) -> string {
         }
         assert(sb.into_string() == want[size(m)], f"mode {m}")
     }
-    assert(f"{d("2.675").round(2, Rounding.HalfEven)}" == "2.68" && f"{d("2.665").round(2, Rounding.HalfEven)}" == "2.66", "the tie a float cannot hold")
-    assert(f"{d("9.995").round(2, Rounding.HalfUp)}" == "10.00" && f"{d("1.5").round(5, Rounding.Up)}" == "1.5", "a carry; and nothing to round")
-    assert(show(d("1.5").quantize(4, Rounding.Down)) == "1.5000" && show(d("1.23456").quantize(2, Rounding.Down)) == "1.23", "quantize sets the scale")
-    assert(show(d("1e30").quantize(10, Rounding.Down)) == "error: overflow" && show(one().quantize(39, Rounding.Down)) == "error: overflow", "when it fits")
+    assert(f"{d("2.675").round(2, HalfEven)}" == "2.68" && f"{d("2.665").round(2, HalfEven)}" == "2.66", "the tie a float cannot hold")
+    assert(f"{d("9.995").round(2, HalfUp)}" == "10.00" && f"{d("1.5").round(5, Up)}" == "1.5", "a carry; and nothing to round")
+    assert(show(d("1.5").quantize(4, Down)) == "1.5000" && show(d("1.23456").quantize(2, Down)) == "1.23", "quantize sets the scale")
+    assert(show(d("1e30").quantize(10, Down)) == "error: overflow" && show(one().quantize(39, Down)) == "error: overflow", "when it fits")
     assert(f"{d("1.500").normalize()}" == "1.5" && f"{d("200").normalize()}" == "200" && f"{d("0.000").normalize()}" == "0", "normalize")
     assert(f"{d("-1.5").trunc()} {d("-1.5").floor()} {d("-1.5").ceil()} {d("1.5").floor()} {d("1.5").ceil()}" == "-1 -2 -1 1 2", "to whole numbers")
-    assert(show(d("1.005").mul_round(d("1.005"), 4, Rounding.HalfEven)) == "1.0100" && show(d("1.5").mul_round(d("1.5"), 1, Rounding.HalfEven)) == "2.2", "mul_round")
-    assert(show(d("1e19").mul_round(d("1e19"), 0, Rounding.Down)) == "error: overflow", "and its overflow")
-    assert(show(d("0.00000000000000000001").mul_round(d("0.0000000000000000000000001"), 38, Rounding.Up)) == "0.00000000000000000000000000000000000001", "a product far below the scale, rounded up")
+    assert(show(d("1.005").mul_round(d("1.005"), 4, HalfEven)) == "1.0100" && show(d("1.5").mul_round(d("1.5"), 1, HalfEven)) == "2.2", "mul_round")
+    assert(show(d("1e19").mul_round(d("1e19"), 0, Down)) == "error: overflow", "and its overflow")
+    assert(show(d("0.00000000000000000001").mul_round(d("0.0000000000000000000000001"), 38, Up)) == "0.00000000000000000000000000000000000001", "a product far below the scale, rounded up")
 }
 
 @test fn comparison_hash_and_format() {
@@ -319,11 +319,11 @@ fn mix(x: u64, s: string) -> u64 {
 @bench fn div_money(n: int) {
     let a = d("59.97")
     let b = d("7")
-    for _ in 0..n { discard a.div(b, 2, Rounding.HalfEven) }
+    for _ in 0..n { discard a.div(b, 2, HalfEven) }
 }
 
 @bench fn mul_round_wide(n: int) {
     let a = d("12345678901234567890.123456789")
     let b = d("98765432109876543210.987654321")
-    for _ in 0..n { discard a.mul_round(b, 6, Rounding.HalfEven) }
+    for _ in 0..n { discard a.mul_round(b, 6, HalfEven) }
 }

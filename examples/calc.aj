@@ -108,7 +108,7 @@ fn lex(src: string) -> Result[List[Token], CalcError] {
                 while i < src.len() && is_digit(src[i]) { i += 1 }
             }
             let text = src[start..i]
-            Tok.Num(strings.parse_float(text) or return Err(CalcError.Unexpected(pos: start, found: text.copy(), wanted: "a number")))
+            Tok.Num(strings.parse_float(text) or return Err(Unexpected(pos: start, found: text.copy(), wanted: "a number")))
         } else if is_letter(c) {
             while i < src.len() && (is_letter(src[i]) || is_digit(src[i])) { i += 1 }
             Tok.Name(src[start..i].copy())
@@ -116,24 +116,24 @@ fn lex(src: string) -> Result[List[Token], CalcError] {
             let wide = (c == '<' || c == '>' || c == '=') && i + 1 < src.len() && src[i + 1] == '='
             i += if wide { 2 } else { 1 }
             match c {
-                '+' => Tok.Oper(Op.Add)
-                '-' => Tok.Oper(Op.Sub)
-                '*' => Tok.Oper(Op.Mul)
-                '/' => Tok.Oper(Op.Div)
-                '%' => Tok.Oper(Op.Mod)
-                '^' => Tok.Oper(Op.Pow)
+                '+' => Tok.Oper(Add)
+                '-' => Tok.Oper(Sub)
+                '*' => Tok.Oper(Mul)
+                '/' => Tok.Oper(Div)
+                '%' => Tok.Oper(Mod)
+                '^' => Tok.Oper(Pow)
                 '(' => Tok.Open
                 ')' => Tok.Close
                 ',' => Tok.Comma
-                '<' => Tok.Oper(if wide { Op.Le } else { Op.Lt })
-                '>' => Tok.Oper(if wide { Op.Ge } else { Op.Gt })
-                '=' => if wide { Tok.Oper(Op.Eq) } else { Tok.Assign }
-                _   => return Err(CalcError.BadChar(pos: start, c: c))
+                '<' => Tok.Oper(if wide { Le } else { Lt })
+                '>' => Tok.Oper(if wide { Ge } else { Gt })
+                '=' => if wide { Tok.Oper(Eq) } else { Tok.Assign }
+                _   => return Err(BadChar(pos: start, c: c))
             }
         }
         out.push(Token{ tok: tok, pos: start, text: src[start..i].copy() })
     }
-    out.push(Token{ tok: Tok.End, pos: src.len(), text: "the end of the line" })
+    out.push(Token{ tok: End, pos: src.len(), text: "the end of the line" })
     return Ok(out)
 }
 
@@ -155,7 +155,7 @@ fn (p: Parser) tok() -> borrow Tok {
 
 fn (p: Parser) unexpected(wanted: string) -> CalcError {
     let t = p.peek()
-    return CalcError.Unexpected(pos: t.pos, found: t.text.copy(), wanted: wanted.copy())
+    return Unexpected(pos: t.pos, found: t.text.copy(), wanted: wanted.copy())
 }
 
 // finish checks that the whole line was used.
@@ -179,9 +179,9 @@ fn (p: inout Parser) primary() -> Result[ref Expr, CalcError] {
     let pos = p.peek().pos
     let tok = p.tok().copy()
     match own tok {
-        Num(v)     => { p.at += 1; return Ok(ref Expr.Num(v)) }
+        Num(v)     => { p.at += 1; return Ok(ref Num(v)) }
         // Unary minus binds tighter than * and looser than ^: -2^2 is -4.
-        Oper(Sub)  => { p.at += 1; return Ok(ref Expr.Neg(p.expr(7)?)) }
+        Oper(Sub)  => { p.at += 1; return Ok(ref Neg(p.expr(7)?)) }
         Open       => {
             p.at += 1
             let inner = p.expr(0)?
@@ -195,7 +195,7 @@ fn (p: inout Parser) primary() -> Result[ref Expr, CalcError] {
             p.at += 1
             match p.tok() {
                 Open => { }
-                _    => return Ok(ref Expr.Var(name: name, pos: pos))
+                _    => return Ok(ref Var(name: name, pos: pos))
             }
             p.at += 1
             var args = List[ref Expr]()
@@ -208,7 +208,7 @@ fn (p: inout Parser) primary() -> Result[ref Expr, CalcError] {
                 args.push(p.expr(0)?)
             }
             p.at += 1
-            return Ok(ref Expr.Call(name: name, args: args, pos: pos))
+            return Ok(ref Call(name: name, args: args, pos: pos))
         }
         _          => return Err(p.unexpected("a value"))
     }
@@ -226,7 +226,7 @@ fn (p: inout Parser) expr(min: int) -> Result[ref Expr, CalcError] {
         if left < min { break }
         p.at += 1
         let rhs = p.expr(right)?
-        lhs = ref Expr.Bin(op: op, lhs: lhs, rhs: rhs, pos: pos)
+        lhs = ref Bin(op: op, lhs: lhs, rhs: rhs, pos: pos)
     }
     return Ok(lhs)
 }
@@ -252,8 +252,8 @@ fn apply(op: Op, a: f64, b: f64, pos: size) -> Result[f64, CalcError] {
         Add => Ok(a + b)
         Sub => Ok(a - b)
         Mul => Ok(a * b)
-        Div => if b == 0.0 { Err(CalcError.DivideByZero(pos)) } else { Ok(a / b) }
-        Mod => if b == 0.0 { Err(CalcError.DivideByZero(pos)) } else { Ok(a - b * math.floor(a / b)) }
+        Div => if b == 0.0 { Err(DivideByZero(pos)) } else { Ok(a / b) }
+        Mod => if b == 0.0 { Err(DivideByZero(pos)) } else { Ok(a - b * math.floor(a / b)) }
         Pow => Ok(math.pow(a, b))
         Lt  => Ok(truth(a < b))
         Le  => Ok(truth(a <= b))
@@ -270,7 +270,7 @@ fn builtin(name: string, args: List[f64], pos: size) -> Option[Result[f64, CalcE
         _              => return None
     }
     if args.len() != want {
-        return Some(Err(CalcError.Arity(pos: pos, name: name.copy(), want: want, got: args.len())))
+        return Some(Err(Arity(pos: pos, name: name.copy(), want: want, got: args.len())))
     }
     let a = args.get(0) or 0.0
     let b = args.get(1) or 0.0
@@ -294,18 +294,18 @@ fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -> Result
         Neg(x)                 => return Ok(-eval(x, s, locals, depth)?)
         Var(name, pos)         => {
             if let Some(v) = locals.get(name) { return Ok(v) }
-            return Ok(s.vars.get(name) or return Err(CalcError.Unbound(pos: pos, name: name.copy())))
+            return Ok(s.vars.get(name) or return Err(Unbound(pos: pos, name: name.copy())))
         }
         Bin(op, lhs, rhs, pos) => return apply(op, eval(lhs, s, locals, depth)?, eval(rhs, s, locals, depth)?, pos)
         Call(name, args, pos)  => {
             var values = List[f64]()
             for a in args { values.push(eval(a, s, locals, depth)?) }
             if let Some(r) = builtin(name, values, pos) { return r }
-            let f = s.funcs.get(name) or return Err(CalcError.NoFunction(pos: pos, name: name.copy()))
+            let f = s.funcs.get(name) or return Err(NoFunction(pos: pos, name: name.copy()))
             if f.params.len() != values.len() {
-                return Err(CalcError.Arity(pos: pos, name: name.copy(), want: f.params.len(), got: values.len()))
+                return Err(Arity(pos: pos, name: name.copy(), want: f.params.len(), got: values.len()))
             }
-            if depth >= max_depth { return Err(CalcError.TooDeep(pos: pos, name: name.copy())) }
+            if depth >= max_depth { return Err(TooDeep(pos: pos, name: name.copy())) }
             var frame = Map[string, f64]()
             for i in 0..values.len() {
                 frame.insert((f.params.get(i) or "").copy(), values.get(i) or 0.0)
@@ -346,14 +346,14 @@ fn run_line(s: inout Session, line: string) -> Result[string, CalcError] {
             for a in args {
                 match a {
                     Var(param, _) => params.push(param.copy())
-                    _             => return Err(CalcError.BadTarget(at))
+                    _             => return Err(BadTarget(at))
                 }
             }
             let shown = f"{name}({strings.join(params, ", ")}) defined"
             s.funcs.insert(name.copy(), Func{ params: params, body: body })
             return Ok(shown)
         }
-        _                   => return Err(CalcError.BadTarget(at))
+        _                   => return Err(BadTarget(at))
     }
 }
 

@@ -205,12 +205,12 @@ fn (u: inout Unpacker) message(data: string, max: size) -> Result[string, Error]
     u.z.feed(flush_tail)
     let progress = match u.z.run(&out, base + max + 1) {
         Ok(p)  => p
-        Err(e) => return Err(Error.Protocol(what: f"compressed message: {e.message()}"))
+        Err(e) => return Err(Protocol(what: f"compressed message: {e.message()}"))
     }
-    if out.len() - base > max { return Err(Error.TooLarge(limit: max)) }
+    if out.len() - base > max { return Err(TooLarge(limit: max)) }
     var ended = false
     match progress {
-        Full      => return Err(Error.TooLarge(limit: max))
+        Full      => return Err(TooLarge(limit: max))
         NeedInput => { }
         // A block marked as the last: the stream starts over.
         Done      => ended = true

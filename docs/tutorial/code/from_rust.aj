@@ -69,10 +69,10 @@ fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
 }
 
 fn digits(s: string) -> Result[int, ParseError] {
-    if s.len() == 0 { return Err(ParseError.Empty) }
+    if s.len() == 0 { return Err(Empty) }
     var n = 0
     for i in 0..s.len() {
-        if s[i] < '0' || s[i] > '9' { return Err(ParseError.BadDigit(at: i)) }
+        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(at: i)) }
         n = n * 10 + int(s[i] - '0')
     }
     return Ok(n)
@@ -104,7 +104,7 @@ fn main() {
     p.scale(ratio)
     let (px, py) = p.into_tuple()
 
-    let shapes = [Shape.Circle(r: 1.0), Shape.Rect(w: 2.0, h: 3.0), Shape.Empty]
+    let shapes = [Shape.Circle(r: 1.0), Rect(w: 2.0, h: 3.0), Empty]
     print(f"{total(shapes):.2f} {px + py} {largest([x, 9, 4]) or 0}")
 
     let n = digits("42") or 0

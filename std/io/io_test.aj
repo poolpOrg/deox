@@ -211,7 +211,7 @@ fn probe[R: ReaderAt](r: R) -> Result[string, Error] {
 
 // Any Seeker that is a Reader: the last n bytes.
 fn tail[R: Reader + Seeker](r: inout R, n: int) -> Result[string, Error] {
-    discard r.seek(-n, Whence.End)?
+    discard r.seek(-n, End)?
     return r.read(100)
 }
 
@@ -224,9 +224,9 @@ fn tail[R: Reader + Seeker](r: inout R, n: int) -> Result[string, Error] {
     assert(tail(&f, 4)? == "6789", "a file seeks")
     var s = string_reader("0123456789")
     assert(tail(&s, 4)? == "6789" && s.read(1)? == "" && s.size() == 10, "a string seeks")
-    assert(s.seek(2, Whence.Start)? == 2 && s.read(3)? == "234" && s.seek(1, Whence.Current)? == 6 && s.read(2)? == "67", "from the start and from here")
-    assert(s.seek(50, Whence.Start)? == 50 && s.read(1)? == "", "past the end reads as the end")
-    match s.seek(-1, Whence.Start) {
+    assert(s.seek(2, Start)? == 2 && s.read(3)? == "234" && s.seek(1, Current)? == 6 && s.read(2)? == "67", "from the start and from here")
+    assert(s.seek(50, Start)? == 50 && s.read(1)? == "", "past the end reads as the end")
+    match s.seek(-1, Start) {
         Ok(_)  => panic("a position before the start")
         Err(e) => assert(e.message().len() > 0, "an error with a message")
     }
@@ -238,8 +238,8 @@ fn tail[R: Reader + Seeker](r: inout R, n: int) -> Result[string, Error] {
     var sec = section(string_reader("0123456789abcdef"), 4, 6)
     assert(sec.size() == 6 && sec.read(4)? == "4567" && sec.read(4)? == "89" && sec.read(4)? == "", "read stops at the end of the window")
     assert(sec.read_at(10, 0)? == "456789" && sec.read_at(2, 5)? == "9" && sec.read_at(2, 6)? == "" && sec.read_at(2, 600)? == "", "read_at stays inside the window")
-    assert(sec.seek(-2, Whence.End)? == 4 && sec.read(10)? == "89", "seek counts within the window")
-    assert(sec.seek(1, Whence.Start)? == 1 && sec.seek(1, Whence.Current)? == 2 && sec.read(1)? == "6", "from the start and from here")
+    assert(sec.seek(-2, End)? == 4 && sec.read(10)? == "89", "seek counts within the window")
+    assert(sec.seek(1, Start)? == 1 && sec.seek(1, Current)? == 2 && sec.read(1)? == "6", "from the start and from here")
     assert(probe(section(string_reader("xx0123456789yy"), 2, 10))? == "234|89||", "a section is a ReaderAt")
     // A window that reaches past the source ends where the source does.
     var long = section(string_reader("abc"), 1, 100)

@@ -55,7 +55,7 @@ fn strings_of(v: json.Value, key: string) -> Result[List[string], MkError] {
             for i in 0..arr.len() {
                 match arr.at(i) {
                     Some(x) => {
-                        let s = x.as_string() or return Err(MkError.Config(msg: f"{key} must hold strings"))
+                        let s = x.as_string() or return Err(Config(msg: f"{key} must hold strings"))
                         out.push(s)
                     }
                     None    => { }
@@ -81,8 +81,8 @@ fn load(dir: string) -> Result[List[Task], MkError] {
                         match m.get(name) {
                             Some(spec) => {
                                 let cmd = match spec.get("cmd") {
-                                    Some(c) => c.as_string() or return Err(MkError.Config(msg: f"task {name}: cmd must be a string"))
-                                    None    => return Err(MkError.Config(msg: f"task {name} has no cmd"))
+                                    Some(c) => c.as_string() or return Err(Config(msg: f"task {name}: cmd must be a string"))
+                                    None    => return Err(Config(msg: f"task {name} has no cmd"))
                                 }
                                 tasks.push(Task{ name: name.copy(), cmd: cmd, deps: strings_of(spec, "deps")?, inputs: strings_of(spec, "inputs")? })
                             }
@@ -90,16 +90,16 @@ fn load(dir: string) -> Result[List[Task], MkError] {
                         }
                     }
                 }
-                _         => return Err(MkError.Config(msg: "tasks must be an object"))
+                _         => return Err(Config(msg: "tasks must be an object"))
             }
         }
-        None    => return Err(MkError.Config(msg: "no tasks"))
+        None    => return Err(Config(msg: "no tasks"))
     }
     for t in tasks {
         for d in t.deps {
             var found = false
             for u in tasks { if u.name == d { found = true } }
-            if !found { return Err(MkError.Config(msg: f"task {t.name} depends on {d}, which is not defined")) }
+            if !found { return Err(Config(msg: f"task {t.name} depends on {d}, which is not defined")) }
         }
     }
     return Ok(tasks)
@@ -174,7 +174,7 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
     if let Some(h) = fresh {
         let same = shared.get(fn(s) => (s.cache.get(t.name) or "") == h)
         if same {
-            done <- Report{ name: t.name.copy(), outcome: Outcome.UpToDate }
+            done <- Report{ name: t.name.copy(), outcome: UpToDate }
             return
         }
     }
@@ -187,7 +187,7 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
     var child = match command.start() {
         Ok(c)  => c
         Err(e) => {
-            done <- Report{ name: t.name.copy(), outcome: Outcome.Failed(status: -1, stderr: e.message()) }
+            done <- Report{ name: t.name.copy(), outcome: Failed(status: -1, stderr: e.message()) }
             return
         }
     }
@@ -212,11 +212,11 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
     let took = time.since(start)
     if status == 0 {
         if let Some(h) = fresh { shared.lock(fn(s) { s.cache.insert(t.name.copy(), h.copy()) }) }
-        done <- Report{ name: t.name.copy(), outcome: Outcome.Ran(took: took) }
+        done <- Report{ name: t.name.copy(), outcome: Ran(took: took) }
     } else if shared.get(fn(s) => s.cancelled) {
-        done <- Report{ name: t.name.copy(), outcome: Outcome.Killed }
+        done <- Report{ name: t.name.copy(), outcome: Killed }
     } else {
-        done <- Report{ name: t.name.copy(), outcome: Outcome.Failed(status: status, stderr: strings.trim_space(stderr)) }
+        done <- Report{ name: t.name.copy(), outcome: Failed(status: status, stderr: strings.trim_space(stderr)) }
     }
 }
 
@@ -249,7 +249,7 @@ fn wanted(tasks: List[Task], names: List[string]) -> Result[Set[string], MkError
                 for d in t.deps { queue.push_back(d.copy()) }
             }
         }
-        if !found { return Err(MkError.Config(msg: f"no task named {n}")) }
+        if !found { return Err(Config(msg: f"no task named {n}")) }
         want.insert(n)
     }
     return Ok(want)
@@ -277,14 +277,14 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
             }
             if blocker.len() > 0 {
                 finished.insert(t.name.copy(), false)
-                reports.push(Report{ name: t.name.copy(), outcome: Outcome.Blocked(by: blocker) })
+                reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: blocker) })
                 left -= 1
                 continue
             }
             if !ready { continue }
             if shared.get(fn(s) => s.cancelled) {
                 finished.insert(t.name.copy(), false)
-                reports.push(Report{ name: t.name.copy(), outcome: Outcome.Killed })
+                reports.push(Report{ name: t.name.copy(), outcome: Killed })
                 left -= 1
                 continue
             }
@@ -296,7 +296,7 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
             for t in tasks {
                 if want.contains(t.name) && !finished.contains(t.name) {
                     finished.insert(t.name.copy(), false)
-                    reports.push(Report{ name: t.name.copy(), outcome: Outcome.Blocked(by: "a cycle") })
+                    reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: "a cycle") })
                     left -= 1
                 }
             }

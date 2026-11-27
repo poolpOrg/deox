@@ -377,7 +377,7 @@ pub fn is_normalized(s: string, form: Form) -> bool {
 /// reader, whatever mix of composed and decomposed forms each uses.
 pub fn equivalent(a: string, b: string) -> bool {
     if a == b { return true }
-    return normalize(a, Form.Nfd) == normalize(b, Form.Nfd)
+    return normalize(a, Nfd) == normalize(b, Nfd)
 }
 
 /// Normalises text that arrives in pieces, so that a stream need not

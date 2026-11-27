@@ -48,7 +48,7 @@ pub fn (e: Error) message() -> string {
 
 /// An error that carries its reason: Error.Data with a copy of why.
 pub fn Error.data(why: string) -> Error {
-    return Error.Data(why: why.copy())
+    return Data(why: why.copy())
 }
 
 /// The system's text for an error code, such as "Connection refused".
@@ -182,8 +182,8 @@ pub fn (r: inout StringReader) seek(offset: int, whence: Whence) -> Result[u64, 
         Current => int(r.pos)
         End     => int(r.data.len())
     }
-    let to = int.checked_add(from, offset) or return Err(Error.Other(code: 22))
-    if to < 0 { return Err(Error.Other(code: 22)) }
+    let to = int.checked_add(from, offset) or return Err(Other(code: 22))
+    if to < 0 { return Err(Other(code: 22)) }
     r.pos = if size(to) > r.data.len() { r.data.len() } else { size(to) }
     return Ok(u64(to))
 }
@@ -233,8 +233,8 @@ pub fn (s: inout SectionReader[R]) seek(offset: int, whence: Whence) -> Result[u
         Current => int(s.pos)
         End     => int(s.len)
     }
-    let to = int.checked_add(from, offset) or return Err(Error.Other(code: 22))
-    if to < 0 { return Err(Error.Other(code: 22)) }
+    let to = int.checked_add(from, offset) or return Err(Other(code: 22))
+    if to < 0 { return Err(Other(code: 22)) }
     s.pos = u64(to)
     return Ok(s.pos)
 }
