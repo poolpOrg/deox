@@ -267,22 +267,22 @@ In order, each step shipping on its own:
    block carries its size, for the host's free), the cycle collector on
    one buffer of roots, `print`, weak `memcpy` and the rest, the exact
    half of `math` (sqrt, the roundings, fabs, fmin, fmax, fmod), and
-   floats read exactly within Clinger's fast path.
+   floats to text and back (`deox_float.c`) as glibc's printf and
+   strtod do them: the exact decimal expansion of a double, rounded half
+   to even for `%e`, `%f` and `%g`, and decimal or hexadecimal text read
+   to the nearest double, on big numbers rather than by any shortcut.
    `TestFreestanding` links the object with a host that has no C
    library either (`cmd/deox/testdata/freestanding/host.c`: system
    calls by hand and a bump allocator) into a static executable and
    runs it, natively and for arm64 under qemu: strings, a map, a list,
    JSON read and written, the destructor a panic runs, and the
    overflow's message at the host. `TestFreestandingMath` compares the
-   runtime's own math and float reader with the C library's, bit for
-   bit.
+   runtime's own math, and its floats written and read, with the C
+   library's, character for character and bit for bit, over random
+   doubles of every kind at every precision and random text of every
+   length.
 
-   Not yet: formatting a float, which a hosted build does with
-   `printf`'s `%g` and the shortest form, and a freestanding one would
-   need its own correctly rounded conversion for; until then it panics
-   saying so, and `json.encode` of a number with it. A float with more
-   digits or a larger exponent than the fast path reads exactly panics
-   as well, rather than be read differently. `math`'s other functions,
+   `math`'s other functions,
    sin, exp, log, pow and the rest, are the host's: the object leaves
    them undefined, for a C math library or the host's own. Vector
    registers are used for floats as the ABI says; a kernel that does

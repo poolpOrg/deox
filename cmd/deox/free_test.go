@@ -16,6 +16,8 @@ const freeWant = `a=3 b=2 n=3
 len=10 last=81
 name=deox tags=2 n_is_42_5=true
 ["a","b"]
+{"n":42.5,"name":"deox","tags":["a","b"]}
+42.5 14.1667 1e-07 6.022141e+23 1.4142135623730951
 true true true
 cleanup: the guard
 host: panic: integer overflow in +

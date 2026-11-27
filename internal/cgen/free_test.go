@@ -28,10 +28,42 @@ const freeMathCheck = `#include <math.h>
 DECL1(sqrt) DECL1(floor) DECL1(ceil) DECL1(trunc) DECL1(round) DECL1(fabs)
 DECL2(fmin) DECL2(fmax) DECL2(fmod)
 
-/* The runtime's float reader, over its own string type. */
+/* The runtime's float reader and writer, over its own types. */
 typedef struct { void *buf; size_t off, len; } dxt_string;
 dxt_string dx_str_from(const char *data, size_t len);
 _Bool dx_rt_parse_float(dxt_string s, double *out);
+typedef struct { char *data; size_t len, cap; } dxt_sb;
+void dx_sb_push_fmt_f64(dxt_sb *sb, double v, const char *spec, size_t speclen);
+void dx_sb_push_f64(dxt_sb *sb, double v);
+
+static uint64_t rng = 88172645463325252ull;
+static uint64_t next(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return rng; }
+static double any_double(void) {
+	uint64_t u = next();
+	switch (u % 5) {
+	case 0: break;                                                          /* any bits */
+	case 1: u = (u & 0x800fffffffffffffull) | ((uint64_t)(1023 + (int)(next() % 80) - 40) << 52); break;
+	case 2: u = (u & 0x800fffffffffffffull) | ((uint64_t)(next() % 3) << 52); break; /* subnormal or near */
+	case 3: { double d = (double)(int64_t)(next() % 2000001) - 1000000.0; d /= (double)(1 + next() % 1000); memcpy(&u, &d, 8); break; }
+	case 4: { double d = (double)(next() % 100000) / 8.0; memcpy(&u, &d, 8); break; } /* exact halves and eighths */
+	}
+	double d;
+	memcpy(&d, &u, 8);
+	return d;
+}
+
+/* The runtime's text for spec, against snprintf's for its format. */
+static int bad;
+static void fmt_one(double v, const char *spec, const char *cfmt) {
+	char want[1600];
+	snprintf(want, sizeof want, cfmt, v);
+	dxt_sb sb = { 0, 0, 0 };
+	if (spec == NULL) dx_sb_push_f64(&sb, v);
+	else dx_sb_push_fmt_f64(&sb, v, spec, strlen(spec));
+	if (sb.len != strlen(want) || memcmp(sb.data, want, sb.len) != 0) {
+		if (bad++ < 20) printf("%s of %a: %.*s, want %s\n", cfmt, v, (int)sb.len, sb.data, want);
+	}
+}
 
 /* The hooks the runtime needs to link; nothing here calls them. */
 void *dx_host_alloc(size_t n, size_t a) { (void)a; return malloc(n); }
@@ -45,7 +77,6 @@ static uint64_t bits(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
 /* Two results agree when their bits do, or when both are NaNs. */
 static int same(double a, double b) { return (a != a && b != b) || bits(a) == bits(b); }
 
-static int bad;
 static void one(const char *name, double got, double want, double x, double y) {
 	if (!same(got, want)) {
 		if (bad++ < 20) printf("%s(%a, %a): %a, want %a\n", name, x, y, got, want);
@@ -60,15 +91,8 @@ int main(void) {
 		-4503599627370495.5, 5e-324, -5e-324, 2.2250738585072014e-308, 1e-310, INFINITY, -INFINITY, NAN,
 		0.1, 0.7, 123456.789, -98765.4321, 6.0, 7.0, 1e22, 1e-22, 3.141592653589793 };
 	for (unsigned i = 0; i < sizeof special / sizeof *special; i++) v[n++] = special[i];
+	while (n < 4096) v[n++] = any_double();
 	uint64_t s = 88172645463325252ull;
-	while (n < 4096) {
-		s ^= s << 13; s ^= s >> 7; s ^= s << 17;
-		double d;
-		uint64_t u = s;
-		if (n % 3 == 0) u = (u & 0x800fffffffffffffull) | ((uint64_t)(1023 + (int)(s % 60) - 10) << 52);
-		memcpy(&d, &u, 8);
-		v[n++] = d;
-	}
 	for (int i = 0; i < n; i++) {
 		double x = v[i];
 		one("sqrt", dxt_sqrt(x), sqrt(x), x, 0);
@@ -87,7 +111,7 @@ int main(void) {
 	/* Decimals inside the exact range of the reader: up to 15 digits,
 	 * a point anywhere, an exponent that keeps the power exact. */
 	for (int i = 0; i < 20000; i++) {
-		s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+		s = next();
 		char text[64];
 		uint64_t w = s % 1000000000000000ull;
 		int point = (int)((s >> 50) % 16), e = (int)((s >> 40) % 15) - 7;
@@ -107,7 +131,86 @@ int main(void) {
 		}
 		one(text, got, strtod(text, NULL), 0, 0);
 	}
-	const char *nots[] = { "", " 1", "1 ", "abc", "1.5x", "e5", "1e", "--1", ".", "+" };
+	/* Formatting: every special value and a run of others, in each
+	 * form at each precision, and print's own %g. */
+	for (int i = 0; i < 6000; i++) {
+		double x = i < (int)(sizeof special / sizeof *special) ? special[i] : any_double();
+		if (i % 7 == 0) x = -x;
+		fmt_one(x, NULL, "%g");
+		int p = (int)(next() % 21);
+		char spec[16], cfmt[16];
+		const char *types = "efg";
+		char t = types[next() % 3];
+		snprintf(spec, sizeof spec, ".%d%c", p, t);
+		snprintf(cfmt, sizeof cfmt, "%%.%d%c", p, t);
+		fmt_one(x, spec, cfmt);
+		snprintf(spec, sizeof spec, "%c", t);
+		snprintf(cfmt, sizeof cfmt, "%%%c", t);
+		fmt_one(x, spec, cfmt);
+	}
+	fmt_one(-NAN, NULL, "%g");
+	fmt_one(0.5, ".0f", "%.0f");
+	fmt_one(1.5, ".0f", "%.0f");
+	fmt_one(2.5, ".0f", "%.0f");
+	fmt_one(0.125, ".2f", "%.2f");
+	fmt_one(9.9999999, ".3g", "%.3g");
+	fmt_one(999999.5, "g", "%g");
+	fmt_one(1e-5, "g", "%g");
+	fmt_one(123456789.0, ".17g", "%.17g");
+	fmt_one(5e-324, ".17g", "%.17g");
+	fmt_one(1.7976931348623157e308, "f", "%f");
+
+	/* Reading: what strtod reads of the text of random doubles at
+	 * random precisions (near the halfway points when the precision
+	 * is about 17), of long and extreme decimals, of hex floats and of
+	 * the words, and that every one of those is accepted or refused as
+	 * the hosted reader does. */
+	for (int i = 0; i < 30000; i++) {
+		char text[1200];
+		double x = any_double();
+		switch (i % 6) {
+		case 0: snprintf(text, sizeof text, "%.*e", (int)(next() % 25), x); break;
+		case 1: snprintf(text, sizeof text, "%.*g", 15 + (int)(next() % 5), x); break;
+		case 2: snprintf(text, sizeof text, "%a", x); break;
+		case 3: { /* a long run of digits */
+			int k = 0, len = 20 + (int)(next() % 900);
+			if (next() & 1) text[k++] = '-';
+			for (int j = 0; j < len; j++) {
+				if (j == (int)(next() % 40)) text[k++] = '.';
+				text[k++] = (char)('0' + next() % 10);
+			}
+			snprintf(text + k, sizeof text - k, "e%d", (int)(next() % 700) - 350);
+			break;
+		}
+		case 4: snprintf(text, sizeof text, "%.40e", x); break; /* past the halfway digit */
+		case 5: snprintf(text, sizeof text, "%de%d", (int)(next() % 100000), (int)(next() % 660) - 330); break;
+		}
+		if (text[0] == ' ') continue;
+		char *end;
+		double want = strtod(text, &end);
+		double got = 0;
+		_Bool ok = dx_rt_parse_float(dx_str_from(text, strlen(text)), &got);
+		if (!ok || *end != 0) {
+			if ((ok != (*end == 0)) && bad++ < 20) printf("parse_float(%s): accepted %d, strtod %d\n", text, ok, *end == 0);
+			continue;
+		}
+		one(text, got, want, 0, 0);
+	}
+	const char *words[] = { "inf", "-inf", "Infinity", "-INFINITY", "nan", "-nan", "NaN(123abc)", "0x1p-1074", "0x1.fffffffffffffp1023",
+		"0x1.fffffffffffff8p1023", "0X.8p1", "1e400", "-1e400", "1e-400", "2.4703282292062328e-324", "2.4703282292062327e-324",
+		"\v1.5", "\r 2", "\f3e2", "1.", ".5", "+.5", "0e0", "-0", "00000000000000000000000.5e1" };
+	for (unsigned i = 0; i < sizeof words / sizeof *words; i++) {
+		char *end;
+		double want = strtod(words[i], &end);
+		double got = 0;
+		_Bool ok = dx_rt_parse_float(dx_str_from(words[i], strlen(words[i])), &got);
+		if (ok != (*end == 0)) {
+			if (bad++ < 20) printf("parse_float(%s): accepted %d, strtod %d\n", words[i], ok, *end == 0);
+		} else if (ok) {
+			one(words[i], got, want, 0, 0);
+		}
+	}
+	const char *nots[] = { "", " 1", "1 ", "abc", "1.5x", "e5", "1e", "--1", ".", "+", "0x", "0xg", "infin", "nan(", "\t1", "\n1", "1e+" };
 	for (unsigned i = 0; i < sizeof nots / sizeof *nots; i++) {
 		double got;
 		if (dx_rt_parse_float(dx_str_from(nots[i], strlen(nots[i])), &got)) {
