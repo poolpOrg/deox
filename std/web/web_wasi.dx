@@ -1,0 +1,5 @@
+@build(os == "wasi")
+
+/// Sends a request with any method: "PUT", "DELETE". A body that is
+/// empty is not sent, but with a method that has one.
+@builtin pub fn request(method: string, url: string, content_type: string, body: string) -> Result[Response, io.Error]

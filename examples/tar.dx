@@ -282,6 +282,8 @@ fn selftest() -> Result[(), TarError] {
     // Archives that plant a link and then write through it: to a
     // directory beside the jail, to an absolute path, and one level down.
     os.mkdir_all("beside")?
+    // Its mode, to see that none lands on it (0 where there are none: WASI).
+    let beside_before = os.stat("beside")?.mode & 0o777
     for target in ["../beside", "/tmp", "../../beside"] {
         let planted = if target == "../../beside" { "ok/door" } else { "door" }
         hostile("evil.tar", [
@@ -302,7 +304,7 @@ fn selftest() -> Result[(), TarError] {
     os.remove_all("jail")?
     print(f"door -> ../beside/victim, then door: {verdict(extract("evil.tar", "jail"))}; door is a file: {os.is_file("jail/door") && !os.is_link("jail/door")}; victim {strings.trim_space(os.read_file("beside/victim")?)}")
     let beside_mode = os.stat("beside")?.mode & 0o777
-    print(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/deox-tar-absolute") || os.exists("beside/deox-tar-through") || os.exists("/tmp/deox-tar-through") || beside_mode == 0}")
+    print(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/deox-tar-absolute") || os.exists("beside/deox-tar-through") || os.exists("/tmp/deox-tar-through") || beside_mode != beside_before}")
     os.chdir("/")?
     os.remove_all(dir)?
     return Ok

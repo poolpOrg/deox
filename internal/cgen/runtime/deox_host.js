@@ -1,0 +1,608 @@
+// The host of a deoxlang WebAssembly program (-target wasi/wasm32) in a
+// web page, or in node: WASI preview 1 over what a page has, and the
+// browser's fetch (std/web). `deox web` writes it beside the module and
+// a page that runs it; anything else may import it:
+//
+//   import { run } from "./deox_host.js";
+//   const code = await run(await (await fetch("app.wasm")).arrayBuffer(), {
+//     args: ["app", "selftest"],
+//     stdout: (text) => out.append(text),
+//     stderr: (text) => err.append(text),
+//     files: { "/data/in.txt": "hello\n" },
+//   });
+//
+// Files live in memory, under the one preopened directory, /, from the
+// files option on; they are gone when the run ends, and `run` returns
+// them with the status, as result.files. Standard input is the stdin
+// option. Sleeping and fetch suspend the module through JavaScript
+// Promise Integration (WebAssembly.Suspending), so the page goes on
+// while a program waits; where JSPI is missing a sleep waits in a loop
+// and fetch is an error. What WASI asks that a page has no notion of is
+// ENOSYS.
+
+const ERR = {
+  SUCCESS: 0, ACCES: 2, BADF: 8, EXIST: 20, INVAL: 28, IO: 29, ISDIR: 31, LOOP: 32,
+  NOENT: 44, NOSYS: 52, NOTDIR: 54, NOTEMPTY: 55, NOTSUP: 58, PERM: 63, NOTCAPABLE: 76,
+};
+const FILETYPE = { UNKNOWN: 0, CHAR: 2, DIR: 3, FILE: 4, LINK: 7 };
+const ALL_RIGHTS = 0xffffffffffffffffn;
+
+class Exit extends Error {
+  constructor(code) {
+    super(`exit ${code}`);
+    this.code = code;
+  }
+}
+
+const now = () => BigInt(Date.now()) * 1000000n;
+const encoder = new TextEncoder();
+
+let inode = 1;
+function dir() { return { type: "dir", entries: new Map(), ino: inode++, mtime: now() }; }
+function file(data) { return { type: "file", data, ino: inode++, mtime: now() }; }
+function link(target) { return { type: "link", target, ino: inode++, mtime: now() }; }
+
+function bytesOf(v) {
+  if (v instanceof Uint8Array) return v;
+  if (typeof v === "string") return encoder.encode(v);
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  throw new TypeError("a file is a string, a Uint8Array or an ArrayBuffer");
+}
+
+export async function run(wasm, opts = {}) {
+  const args = opts.args ?? ["main"];
+  const env = Object.entries(opts.env ?? {}).map(([k, v]) => `${k}=${v}`);
+  const write = { 1: opts.stdout ?? ((t) => console.log(t)), 2: opts.stderr ?? ((t) => console.error(t)) };
+  const decoders = { 1: new TextDecoder(), 2: new TextDecoder() };
+  const stdin = bytesOf(opts.stdin ?? "");
+  let stdinPos = 0;
+  const jspi = typeof WebAssembly.Suspending === "function" && typeof WebAssembly.promising === "function";
+
+  // The file system: a tree under /, preopened as descriptor 3.
+  const root = dir();
+  const put = (path, node) => {
+    const parts = path.split("/").filter((p) => p !== "");
+    let d = root;
+    for (const p of parts.slice(0, -1)) {
+      if (!d.entries.has(p)) d.entries.set(p, dir());
+      d = d.entries.get(p);
+    }
+    d.entries.set(parts[parts.length - 1], node);
+  };
+  for (const [path, content] of Object.entries(opts.files ?? {})) put(path, file(bytesOf(content).slice()));
+
+  const fds = new Map();
+  fds.set(3, { node: root, path: "/", pos: 0n, preopen: "/" });
+  let nextFd = 4;
+
+  let memory;
+  const view = () => new DataView(memory.buffer);
+  const u8 = () => new Uint8Array(memory.buffer);
+  const str = (ptr, len) => new TextDecoder().decode(u8().subarray(ptr, ptr + len));
+
+  // Path lookup from a directory: the node, its parent and its last
+  // name. Symbolic links are followed but for the last element when
+  // follow is false, as WASI's lookupflags say.
+  function lookup(base, path, follow, depth = 0) {
+    if (depth > 32) return { err: ERR.LOOP };
+    let parts = path.split("/").filter((p) => p !== "" && p !== ".");
+    let d = path.startsWith("/") ? root : base;
+    const stack = [];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      const last = i === parts.length - 1;
+      if (d.type !== "dir") return { err: ERR.NOTDIR };
+      if (p === "..") {
+        d = stack.pop() ?? root;
+        if (last) return { node: d, parent: stack[stack.length - 1] ?? root, name: "." };
+        continue;
+      }
+      let n = d.entries.get(p);
+      if (n && n.type === "link" && (!last || follow)) {
+        const rest = parts.slice(i + 1).join("/");
+        const target = n.target.startsWith("/") ? n.target : n.target;
+        const r = lookup(d, target + (rest ? "/" + rest : ""), follow, depth + 1);
+        return r;
+      }
+      if (last) return { node: n, parent: d, name: p };
+      if (!n) return { err: ERR.NOENT };
+      stack.push(d);
+      d = n;
+    }
+    return { node: d, parent: stack[stack.length - 1] ?? root, name: "." };
+  }
+
+  const fdNode = (fd) => fds.get(fd);
+
+  function filestat(ptr, node) {
+    const v = view();
+    for (let i = 0; i < 64; i++) v.setUint8(ptr + i, 0);
+    v.setBigUint64(ptr, 1n, true);
+    v.setBigUint64(ptr + 8, BigInt(node.ino ?? 0), true);
+    const t = node.type === "dir" ? FILETYPE.DIR : node.type === "file" ? FILETYPE.FILE : node.type === "link" ? FILETYPE.LINK : FILETYPE.CHAR;
+    v.setUint8(ptr + 16, t);
+    v.setBigUint64(ptr + 24, 1n, true);
+    const size = node.type === "file" ? node.data.length : node.type === "link" ? encoder.encode(node.target).length : 0;
+    v.setBigUint64(ptr + 32, BigInt(size), true);
+    const m = node.mtime ?? now();
+    v.setBigUint64(ptr + 40, m, true);
+    v.setBigUint64(ptr + 48, m, true);
+    v.setBigUint64(ptr + 56, m, true);
+  }
+
+  function iovecs(ptr, len) {
+    const v = view();
+    const out = [];
+    for (let i = 0; i < len; i++) out.push([v.getUint32(ptr + 8 * i, true), v.getUint32(ptr + 8 * i + 4, true)]);
+    return out;
+  }
+
+  function writeTo(f, iovs, at) {
+    let n = 0;
+    for (const [p, l] of iovs) {
+      const src = u8().subarray(p, p + l);
+      const node = f.node;
+      const end = Number(at) + l;
+      if (end > node.data.length) {
+        const grown = new Uint8Array(end);
+        grown.set(node.data);
+        node.data = grown;
+      }
+      node.data.set(src, Number(at));
+      at += BigInt(l);
+      n += l;
+    }
+    f.node.mtime = now();
+    return n;
+  }
+
+  function readFrom(f, iovs, at) {
+    let n = 0;
+    const data = f.node.data;
+    for (const [p, l] of iovs) {
+      const start = Number(at);
+      const k = Math.max(0, Math.min(l, data.length - start));
+      u8().set(data.subarray(start, start + k), p);
+      at += BigInt(k);
+      n += k;
+      if (k < l) break;
+    }
+    return n;
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function spin(ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { /* no JSPI: nothing else can run */ }
+  }
+
+  async function pollOneoff(inPtr, outPtr, nsubs, neventsPtr) {
+    const v = view();
+    let wait = 0n;
+    for (let i = 0; i < nsubs; i++) {
+      const s = inPtr + 48 * i;
+      if (v.getUint8(s + 8) !== 0) continue; // only clocks: there is no fd readiness here
+      let t = v.getBigUint64(s + 24, true);
+      if (v.getUint16(s + 40, true) & 1) t = t > now() ? t - now() : 0n; // an absolute time
+      if (t > wait) wait = t;
+    }
+    const ms = Number(wait / 1000000n);
+    if (jspi) await sleep(ms);
+    else spin(ms);
+    const w = view();
+    for (let i = 0; i < nsubs; i++) {
+      const s = inPtr + 48 * i, e = outPtr + 32 * i;
+      w.setBigUint64(e, w.getBigUint64(s, true), true);
+      w.setUint16(e + 8, 0, true);
+      w.setUint8(e + 10, w.getUint8(s + 8));
+    }
+    w.setUint32(neventsPtr, nsubs, true);
+    return ERR.SUCCESS;
+  }
+
+  let fetched = new Uint8Array(0);
+  async function webFetch(mPtr, mLen, uPtr, uLen, cPtr, cLen, bPtr, bLen, statusPtr) {
+    if (typeof fetch !== "function") return -ERR.NOTSUP;
+    const method = str(mPtr, mLen) || "GET";
+    const init = { method };
+    if (bLen > 0 || (method !== "GET" && method !== "HEAD")) {
+      init.body = u8().slice(bPtr, bPtr + bLen);
+      const type = str(cPtr, cLen);
+      if (type) init.headers = { "content-type": type };
+    }
+    try {
+      const r = await fetch(str(uPtr, uLen), init);
+      fetched = new Uint8Array(await r.arrayBuffer());
+      view().setInt32(statusPtr, r.status, true);
+      return fetched.length;
+    } catch (e) {
+      // What the page will not say (a refused connection, CORS): an
+      // error with no more than that.
+      return -ERR.IO;
+    }
+  }
+
+  const wasi = {
+    args_sizes_get(argcPtr, sizePtr) {
+      const v = view();
+      v.setUint32(argcPtr, args.length, true);
+      v.setUint32(sizePtr, args.reduce((n, a) => n + encoder.encode(a).length + 1, 0), true);
+      return 0;
+    },
+    args_get(argvPtr, bufPtr) {
+      for (const a of args) {
+        view().setUint32(argvPtr, bufPtr, true);
+        argvPtr += 4;
+        const b = encoder.encode(a);
+        u8().set(b, bufPtr);
+        u8()[bufPtr + b.length] = 0;
+        bufPtr += b.length + 1;
+      }
+      return 0;
+    },
+    environ_sizes_get(countPtr, sizePtr) {
+      const v = view();
+      v.setUint32(countPtr, env.length, true);
+      v.setUint32(sizePtr, env.reduce((n, a) => n + encoder.encode(a).length + 1, 0), true);
+      return 0;
+    },
+    environ_get(envPtr, bufPtr) {
+      for (const a of env) {
+        view().setUint32(envPtr, bufPtr, true);
+        envPtr += 4;
+        const b = encoder.encode(a);
+        u8().set(b, bufPtr);
+        u8()[bufPtr + b.length] = 0;
+        bufPtr += b.length + 1;
+      }
+      return 0;
+    },
+    clock_res_get(id, resPtr) {
+      view().setBigUint64(resPtr, 1000n, true);
+      return 0;
+    },
+    clock_time_get(id, precision, timePtr) {
+      const t = id === 0 ? now() : BigInt(Math.round(performance.now() * 1e6));
+      view().setBigUint64(timePtr, t, true);
+      return 0;
+    },
+    random_get(ptr, len) {
+      const b = u8().subarray(ptr, ptr + len);
+      for (let i = 0; i < len; i += 65536) crypto.getRandomValues(b.subarray(i, Math.min(len, i + 65536)));
+      return 0;
+    },
+    proc_exit(code) { throw new Exit(code); },
+    sched_yield() { return 0; },
+    fd_write(fd, iovs, iovsLen, nwrittenPtr) {
+      const list = iovecs(iovs, iovsLen);
+      if (fd === 1 || fd === 2) {
+        let n = 0;
+        let text = "";
+        for (const [p, l] of list) {
+          text += decoders[fd].decode(u8().subarray(p, p + l), { stream: true });
+          n += l;
+        }
+        if (text) write[fd](text);
+        view().setUint32(nwrittenPtr, n, true);
+        return 0;
+      }
+      const f = fdNode(fd);
+      if (!f || f.node.type !== "file") return f ? ERR.ISDIR : ERR.BADF;
+      if (f.append) f.pos = BigInt(f.node.data.length);
+      const n = writeTo(f, list, f.pos);
+      f.pos += BigInt(n);
+      view().setUint32(nwrittenPtr, n, true);
+      return 0;
+    },
+    fd_pwrite(fd, iovs, iovsLen, offset, nwrittenPtr) {
+      const f = fdNode(fd);
+      if (!f || f.node.type !== "file") return ERR.BADF;
+      view().setUint32(nwrittenPtr, writeTo(f, iovecs(iovs, iovsLen), offset), true);
+      return 0;
+    },
+    fd_read(fd, iovs, iovsLen, nreadPtr) {
+      if (fd === 0) {
+        let n = 0;
+        for (const [p, l] of iovecs(iovs, iovsLen)) {
+          const k = Math.min(l, stdin.length - stdinPos);
+          u8().set(stdin.subarray(stdinPos, stdinPos + k), p);
+          stdinPos += k;
+          n += k;
+        }
+        view().setUint32(nreadPtr, n, true);
+        return 0;
+      }
+      const f = fdNode(fd);
+      if (!f) return ERR.BADF;
+      if (f.node.type !== "file") return ERR.ISDIR;
+      const n = readFrom(f, iovecs(iovs, iovsLen), f.pos);
+      f.pos += BigInt(n);
+      view().setUint32(nreadPtr, n, true);
+      return 0;
+    },
+    fd_pread(fd, iovs, iovsLen, offset, nreadPtr) {
+      const f = fdNode(fd);
+      if (!f || f.node.type !== "file") return ERR.BADF;
+      view().setUint32(nreadPtr, readFrom(f, iovecs(iovs, iovsLen), offset), true);
+      return 0;
+    },
+    fd_seek(fd, offset, whence, newPtr) {
+      const f = fdNode(fd);
+      if (!f) return fd <= 2 ? ERR.NOTSUP : ERR.BADF;
+      if (f.node.type !== "file") return ERR.INVAL;
+      const base = whence === 0 ? 0n : whence === 1 ? f.pos : BigInt(f.node.data.length);
+      const p = base + offset;
+      if (p < 0n) return ERR.INVAL;
+      f.pos = p;
+      view().setBigUint64(newPtr, p, true);
+      return 0;
+    },
+    fd_tell(fd, ptr) {
+      const f = fdNode(fd);
+      if (!f) return ERR.BADF;
+      view().setBigUint64(ptr, f.pos, true);
+      return 0;
+    },
+    fd_close(fd) {
+      if (fd <= 2) return 0;
+      if (!fds.has(fd)) return ERR.BADF;
+      fds.delete(fd);
+      return 0;
+    },
+    fd_sync() { return 0; },
+    fd_datasync() { return 0; },
+    fd_advise() { return 0; },
+    fd_fdstat_set_flags() { return 0; },
+    fd_fdstat_get(fd, ptr) {
+      const v = view();
+      let type;
+      if (fd <= 2) type = FILETYPE.CHAR;
+      else {
+        const f = fdNode(fd);
+        if (!f) return ERR.BADF;
+        type = f.node.type === "dir" ? FILETYPE.DIR : FILETYPE.FILE;
+      }
+      v.setUint8(ptr, type);
+      v.setUint16(ptr + 2, fdNode(fd)?.append ? 1 : 0, true);
+      v.setBigUint64(ptr + 8, ALL_RIGHTS, true);
+      v.setBigUint64(ptr + 16, ALL_RIGHTS, true);
+      return 0;
+    },
+    fd_prestat_get(fd, ptr) {
+      const f = fdNode(fd);
+      if (!f || !f.preopen) return ERR.BADF;
+      view().setUint8(ptr, 0);
+      view().setUint32(ptr + 4, encoder.encode(f.preopen).length, true);
+      return 0;
+    },
+    fd_prestat_dir_name(fd, ptr, len) {
+      const f = fdNode(fd);
+      if (!f || !f.preopen) return ERR.BADF;
+      u8().set(encoder.encode(f.preopen).subarray(0, len), ptr);
+      return 0;
+    },
+    fd_filestat_get(fd, ptr) {
+      if (fd <= 2) {
+        filestat(ptr, { type: "char", ino: fd + 1 });
+        return 0;
+      }
+      const f = fdNode(fd);
+      if (!f) return ERR.BADF;
+      filestat(ptr, f.node);
+      return 0;
+    },
+    fd_filestat_set_size(fd, size) {
+      const f = fdNode(fd);
+      if (!f || f.node.type !== "file") return ERR.BADF;
+      const n = new Uint8Array(Number(size));
+      n.set(f.node.data.subarray(0, Math.min(f.node.data.length, n.length)));
+      f.node.data = n;
+      f.node.mtime = now();
+      return 0;
+    },
+    fd_filestat_set_times() { return 0; },
+    fd_readdir(fd, buf, bufLen, cookie, usedPtr) {
+      const f = fdNode(fd);
+      if (!f || f.node.type !== "dir") return ERR.NOTDIR;
+      const names = [...f.node.entries.keys()].sort();
+      let at = buf;
+      const end = buf + bufLen;
+      for (let i = Number(cookie); i < names.length; i++) {
+        const name = encoder.encode(names[i]);
+        const node = f.node.entries.get(names[i]);
+        const head = new Uint8Array(24);
+        const hv = new DataView(head.buffer);
+        hv.setBigUint64(0, BigInt(i + 1), true);
+        hv.setBigUint64(8, BigInt(node.ino), true);
+        hv.setUint32(16, name.length, true);
+        hv.setUint8(20, node.type === "dir" ? FILETYPE.DIR : node.type === "link" ? FILETYPE.LINK : FILETYPE.FILE);
+        const whole = new Uint8Array(24 + name.length);
+        whole.set(head);
+        whole.set(name, 24);
+        // What does not fit is cut, as WASI says: the caller sees a full
+        // buffer and asks again from the cookie.
+        const room = end - at;
+        u8().set(whole.subarray(0, Math.min(room, whole.length)), at);
+        at += Math.min(room, whole.length);
+        if (at >= end) break;
+      }
+      view().setUint32(usedPtr, at - buf, true);
+      return 0;
+    },
+    path_open(dirfd, lookupflags, pathPtr, pathLen, oflags, rightsBase, rightsInh, fdflags, fdPtr) {
+      const base = fdNode(dirfd);
+      if (!base || base.node.type !== "dir") return ERR.BADF;
+      const path = str(pathPtr, pathLen);
+      const r = lookup(base.node, path, (lookupflags & 1) !== 0);
+      if (r.err) return r.err;
+      let node = r.node;
+      const creat = oflags & 1, directory = oflags & 2, excl = oflags & 4, trunc = oflags & 8;
+      if (node && excl && creat) return ERR.EXIST;
+      if (!node) {
+        if (!creat) return ERR.NOENT;
+        if (!r.parent || r.parent.type !== "dir") return ERR.NOENT;
+        node = file(new Uint8Array(0));
+        r.parent.entries.set(r.name, node);
+        r.parent.mtime = now();
+      }
+      if (node.type === "link") return ERR.LOOP;
+      if (directory && node.type !== "dir") return ERR.NOTDIR;
+      if (trunc && node.type === "file") {
+        node.data = new Uint8Array(0);
+        node.mtime = now();
+      }
+      const fd = nextFd++;
+      fds.set(fd, { node, path, pos: 0n, append: (fdflags & 1) !== 0 });
+      view().setUint32(fdPtr, fd, true);
+      return 0;
+    },
+    path_filestat_get(dirfd, flags, pathPtr, pathLen, ptr) {
+      const base = fdNode(dirfd);
+      if (!base) return ERR.BADF;
+      const r = lookup(base.node, str(pathPtr, pathLen), (flags & 1) !== 0);
+      if (r.err) return r.err;
+      if (!r.node) return ERR.NOENT;
+      filestat(ptr, r.node);
+      return 0;
+    },
+    path_filestat_set_times(dirfd, flags, pathPtr, pathLen, atim, mtim, fst) {
+      const base = fdNode(dirfd);
+      if (!base) return ERR.BADF;
+      const r = lookup(base.node, str(pathPtr, pathLen), (flags & 1) !== 0);
+      if (r.err) return r.err;
+      if (!r.node) return ERR.NOENT;
+      if (fst & 4) r.node.mtime = mtim; // MTIM
+      if (fst & 8) r.node.mtime = now(); // MTIM_NOW
+      return 0;
+    },
+    path_create_directory(dirfd, pathPtr, pathLen) {
+      const base = fdNode(dirfd);
+      if (!base) return ERR.BADF;
+      const r = lookup(base.node, str(pathPtr, pathLen), false);
+      if (r.err) return r.err;
+      if (r.node) return ERR.EXIST;
+      if (!r.parent) return ERR.NOENT;
+      r.parent.entries.set(r.name, dir());
+      return 0;
+    },
+    path_remove_directory(dirfd, pathPtr, pathLen) {
+      const base = fdNode(dirfd);
+      if (!base) return ERR.BADF;
+      const r = lookup(base.node, str(pathPtr, pathLen), false);
+      if (r.err) return r.err;
+      if (!r.node) return ERR.NOENT;
+      if (r.node.type !== "dir") return ERR.NOTDIR;
+      if (r.node.entries.size > 0) return ERR.NOTEMPTY;
+      r.parent.entries.delete(r.name);
+      return 0;
+    },
+    path_unlink_file(dirfd, pathPtr, pathLen) {
+      const base = fdNode(dirfd);
+      if (!base) return ERR.BADF;
+      const r = lookup(base.node, str(pathPtr, pathLen), false);
+      if (r.err) return r.err;
+      if (!r.node) return ERR.NOENT;
+      if (r.node.type === "dir") return ERR.ISDIR;
+      r.parent.entries.delete(r.name);
+      return 0;
+    },
+    path_rename(fd1, p1, l1, fd2, p2, l2) {
+      const a = fdNode(fd1), b = fdNode(fd2);
+      if (!a || !b) return ERR.BADF;
+      const from = lookup(a.node, str(p1, l1), false);
+      if (from.err) return from.err;
+      if (!from.node) return ERR.NOENT;
+      const to = lookup(b.node, str(p2, l2), false);
+      if (to.err) return to.err;
+      if (!to.parent) return ERR.NOENT;
+      if (to.node && to.node.type === "dir" && to.node.entries.size > 0) return ERR.NOTEMPTY;
+      from.parent.entries.delete(from.name);
+      to.parent.entries.set(to.name, from.node);
+      return 0;
+    },
+    path_symlink(oldPtr, oldLen, dirfd, newPtr, newLen) {
+      const base = fdNode(dirfd);
+      if (!base) return ERR.BADF;
+      const r = lookup(base.node, str(newPtr, newLen), false);
+      if (r.err) return r.err;
+      if (r.node) return ERR.EXIST;
+      r.parent.entries.set(r.name, link(str(oldPtr, oldLen)));
+      return 0;
+    },
+    path_readlink(dirfd, pathPtr, pathLen, buf, bufLen, usedPtr) {
+      const base = fdNode(dirfd);
+      if (!base) return ERR.BADF;
+      const r = lookup(base.node, str(pathPtr, pathLen), false);
+      if (r.err) return r.err;
+      if (!r.node) return ERR.NOENT;
+      if (r.node.type !== "link") return ERR.INVAL;
+      const t = encoder.encode(r.node.target);
+      u8().set(t.subarray(0, bufLen), buf);
+      view().setUint32(usedPtr, Math.min(bufLen, t.length), true);
+      return 0;
+    },
+    path_link(fd1, flags, p1, l1, fd2, p2, l2) {
+      const a = fdNode(fd1), b = fdNode(fd2);
+      if (!a || !b) return ERR.BADF;
+      const from = lookup(a.node, str(p1, l1), (flags & 1) !== 0);
+      if (from.err) return from.err;
+      if (!from.node) return ERR.NOENT;
+      const to = lookup(b.node, str(p2, l2), false);
+      if (to.err) return to.err;
+      if (to.node) return ERR.EXIST;
+      to.parent.entries.set(to.name, from.node);
+      return 0;
+    },
+    poll_oneoff: jspi ? new WebAssembly.Suspending(pollOneoff) : (...a) => {
+      // Without JSPI the promise cannot be waited on: pollOneoff spins,
+      // and returns a settled promise whose value is read here.
+      let r;
+      pollOneoff(...a).then((v) => { r = v; });
+      return r ?? ERR.SUCCESS;
+    },
+  };
+
+  const web = {
+    fetch: jspi ? new WebAssembly.Suspending(webFetch) : () => -ERR.NOTSUP,
+    take(dst) {
+      u8().set(fetched, dst);
+      fetched = new Uint8Array(0);
+    },
+  };
+
+  // Every import the module names: WASI's, the browser's, and ENOSYS
+  // for what this host does not have.
+  const module = await WebAssembly.compile(wasm);
+  const imports = { wasi_snapshot_preview1: {}, deox_web: {} };
+  for (const imp of WebAssembly.Module.imports(module)) {
+    if (imp.kind !== "function") continue;
+    const have = imp.module === "wasi_snapshot_preview1" ? wasi[imp.name] : imp.module === "deox_web" ? web[imp.name] : undefined;
+    (imports[imp.module] ??= {})[imp.name] = have ?? (() => ERR.NOSYS);
+  }
+  const instance = await WebAssembly.instantiate(module, imports);
+  memory = instance.exports.memory;
+  const start = jspi ? WebAssembly.promising(instance.exports._start) : instance.exports._start;
+  let code = 0;
+  try {
+    await start();
+  } catch (e) {
+    if (e instanceof Exit) code = e.code;
+    else if (e instanceof WebAssembly.RuntimeError) code = 134; // a panic's abort, as on a system
+    else throw e;
+  }
+  for (const fd of [1, 2]) {
+    const rest = decoders[fd].decode();
+    if (rest) write[fd](rest);
+  }
+  // The files as the program left them, for the page to show.
+  const files = {};
+  const walk = (d, prefix) => {
+    for (const [name, n] of d.entries) {
+      const p = prefix + "/" + name;
+      if (n.type === "dir") walk(n, p);
+      else if (n.type === "file") files[p] = n.data;
+    }
+  };
+  walk(root, "");
+  return { code, files, jspi };
+}

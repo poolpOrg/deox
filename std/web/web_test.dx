@@ -1,0 +1,13 @@
+@build(os != "wasi")
+
+import "strings"
+
+// Under WASI a test would fetch, and wasmtime has no fetch to give: the
+// requests are tested under node by cmd/deox's TestWeb.
+
+@test fn outside_a_page_a_request_is_an_error() {
+    match get("http://127.0.0.1/") {
+        Ok(_)  => assert(false, "a request outside a page")
+        Err(e) => assert(strings.contains(e.message(), "no page to fetch from"), e.message())
+    }
+}

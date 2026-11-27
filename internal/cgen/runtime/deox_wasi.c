@@ -808,6 +808,30 @@ static void dx_wasm_main_task(void *arg) {
 	else dx_start();
 }
 
+/* std/web: the page's fetch, through deox_host.js. The import suspends
+ * the whole module (JavaScript Promise Integration) until the response
+ * is in, its length returned, or a negative errno; the body is then
+ * copied out. A module only imports it when its program fetches. */
+__attribute__((import_module("deox_web"), import_name("fetch")))
+int32_t dx_web_fetch_import(const char *method, int32_t mlen, const char *url, int32_t ulen,
+	const char *ctype, int32_t clen, const char *body, int32_t blen, int32_t *status);
+__attribute__((import_module("deox_web"), import_name("take")))
+void dx_web_take(char *dst);
+
+int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_string body, dx_int *status, dx_string *out) {
+	int32_t st = 0;
+	int32_t n = dx_web_fetch_import(dx_str_data(method), (int32_t)method.len, dx_str_data(url), (int32_t)url.len,
+		dx_str_data(content_type), (int32_t)content_type.len, dx_str_data(body), (int32_t)body.len, &st);
+	if (n < 0) return -n;
+	char *buf = malloc(n > 0 ? (size_t)n : 1);
+	if (buf == NULL) return ENOMEM;
+	dx_web_take(buf);
+	*out = dx_str_from(buf, (dx_size)n);
+	free(buf);
+	*status = st;
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	dx_argc = argc;
 	dx_argv = argv;

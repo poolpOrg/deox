@@ -1,0 +1,31 @@
+// What a WebAssembly program has of the web page that runs it
+// (`deox web`, runtime/deox_host.js): the page's fetch.
+//
+// A request suspends the whole module until the response is in, the
+// page going on meanwhile; the program's other tasks wait with it. The
+// page's rules apply: a request to another origin is answered only as
+// that origin allows (CORS), and what the page is refused is an error
+// that says no more. Under a WASI runtime that is not a page, such as
+// wasmtime, a module that fetches does not start: there is no fetch to
+// import. Built for anything else, a request is an error that says
+// there is no page; std/http and std/https are the clients there.
+
+import "io"
+
+/// A response, read whole.
+pub struct Response {
+    /// The status: 200, 404.
+    pub status: int
+    /// The body, every byte of it.
+    pub body: string
+}
+
+/// Fetches url with GET.
+pub fn get(url: string) -> Result[Response, io.Error] {
+    return request("GET", url, "", "")
+}
+
+/// Sends body to url with POST, as content_type: "application/json".
+pub fn post(url: string, content_type: string, body: string) -> Result[Response, io.Error] {
+    return request("POST", url, content_type, body)
+}

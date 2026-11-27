@@ -11,7 +11,7 @@ import (
 //go:embed runtime/deox.h runtime/deox.c runtime/deox_core.h runtime/deox_core.c runtime/deox_sys.h runtime/deox_os.h runtime/deox_os_posix.c
 //go:embed runtime/deox_os_windows.h runtime/deox_os_windows.c runtime/deox_os_wintext.h
 //go:embed runtime/deox_fuzz.c runtime/deox_free.h runtime/deox_free.c runtime/deox_float.c runtime/deox_wasi.c
-//go:embed runtime/deox_tasks.c runtime/deox_park.wat
+//go:embed runtime/deox_tasks.c runtime/deox_park.wat runtime/deox_host.js
 var runtimeFS embed.FS
 
 var (
@@ -102,6 +102,13 @@ func RuntimeFor(t target.Target) (header, source string) {
 // the freestanding runtime's hooks over wasi-libc, and main. It is
 // compiled against wasi-libc; the program and the runtime are not.
 func WasiHost() string { return runtimeFile("deox_wasi.c", 0) }
+
+// WebHost returns the JavaScript that runs a wasi/wasm32 module in a
+// web page or in node (runtime/deox_host.js): what `deox web` writes.
+func WebHost() string {
+	data, _ := runtimeFS.ReadFile("runtime/deox_host.js")
+	return string(data)
+}
 
 // WasmPark returns the module of a WebAssembly build's park, in the text
 // format (runtime/deox_park.wat): what a build that has tasks merges in

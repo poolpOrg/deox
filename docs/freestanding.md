@@ -449,6 +449,36 @@ The steps, after the first three of the freestanding build:
    runs a program. Stack switching replaces Asyncify wherever it is
    available.
 
+   *Done, but for the last sentence.* `runtime/deox_host.js` is WASI
+   preview 1 in JavaScript, for a page or node: files in a tree in
+   memory under `/`, which the page may fill (`files`) and gets back
+   when the program ends; standard output and error to callbacks,
+   decoded as UTF-8 across writes; the clocks, `crypto` for randomness,
+   arguments and environment from the page; ENOSYS for anything else a
+   module imports. `std/web` (`os == "wasi"`) is the page's fetch:
+   `get`, `post` and `request`, a status and a whole body, an
+   `io.Error` for what the page refuses. A sleep with nothing else to
+   run (`poll_oneoff`) and a fetch suspend the module through
+   JavaScript Promise Integration (`WebAssembly.Suspending`, `_start`
+   wrapped in `WebAssembly.promising`), so the page goes on meanwhile;
+   without JSPI a sleep spins and a fetch fails. A module imports
+   `deox_web` only when its program fetches, so the others still run
+   under wasmtime. `deox web PATH` writes `app.wasm`, the host and an
+   `index.html` that runs the program with `?arg=` for arguments.
+   `TestWeb` runs `diff`'s selftest under node, where it prints what it
+   prints under wasmtime, and a program that sleeps in tasks, reads and
+   writes the page's files and fetches from a server; the same in
+   Chrome, by hand. `pipe`, `md` and `tar` print the same as well, tar
+   but for the size of one compressed archive, which carries the
+   owner's ids.
+
+   Tasks still switch through Asyncify. JSPI can carry them too: a task
+   would be an export wrapped in `promising`, and a park an import that
+   waits on a promise the scheduler resolves, with no instrumentation
+   and no binaryen; but that switches through JavaScript on every park,
+   and only where JSPI is (not wasmtime), so it would be a second
+   scheduler beside the first. Left until one is wanted.
+
 ## Open questions
 
 - Whether a panic in a freestanding build runs destructors, or is a

@@ -206,6 +206,7 @@ go build -o deox ./cmd/deox
 ./deox test -cover std/...                                         # every package below a directory, a line each
 ./deox cover -func=cover.out                                       # per function; -html=cover.out -o cover.html for a page
 ./deox bind -l z -o zlib.dx /usr/include/zlib.h                    # the declarations of a C header, read by clang
+./deox web -o site examples/maze.dx                                 # a WebAssembly build and a page that runs it: serve site/
 ./deox fmt std examples                                            # rewrite in the canonical style; -l lists
 ./deox doc strings.split                                           # a declaration's documentation; doc strings for the package
 ./deox doc -html -o site std                                       # the standard library as a static site
@@ -236,6 +237,7 @@ deox fmt PATH...                 rewrite the .dx files at PATH (files or directo
                                  -d prints what would change as a diff, and - formats standard input to standard output
 deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
 deox bind HEADER                 print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants
+deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
                                  mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it

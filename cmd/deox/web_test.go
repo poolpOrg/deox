@@ -1,0 +1,137 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// nodeRunner is a script that runs a module with deox_host.js under
+// node, as a page would: its output to the process's, its status the
+// process's.
+const nodeRunner = `import { run } from "./deox_host.js";
+import { readFileSync } from "node:fs";
+const [wasm, ...args] = process.argv.slice(2);
+const r = await run(readFileSync(wasm), {
+  args: ["prog", ...args],
+  stdout: (t) => process.stdout.write(t),
+  stderr: (t) => process.stderr.write(t),
+  files: { "/data/in.txt": "from the page\n" },
+});
+if (!r.jspi) throw new Error("no JSPI");
+process.exitCode = r.code;
+`
+
+// TestWeb builds with deox web and runs the module under node with the
+// host it writes: an example's selftest prints what it prints under
+// wasmtime, and a program with tasks sleeps, reads the files the page
+// gave it, writes others, and fetches from a server.
+func TestWeb(t *testing.T) {
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen, for Asyncify")
+	}
+	if exec.Command("node", "-e", `process.exit(typeof WebAssembly.Suspending === "function" ? 0 : 1)`).Run() != nil {
+		t.Skip("no node with JavaScript Promise Integration")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	site := func(t *testing.T, src, name string) string {
+		t.Helper()
+		out := filepath.Join(dir, name)
+		if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+			t.Fatalf("deox web %s: exit %d\n%s%s", name, code, o, errs)
+		}
+		for _, f := range []string{"app.wasm", "deox_host.js", "index.html"} {
+			if _, err := os.Stat(filepath.Join(out, f)); err != nil {
+				t.Fatalf("deox web wrote no %s", f)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(out, "run.mjs"), []byte(nodeRunner), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	node := func(site string, args ...string) (string, error) {
+		cmd := exec.Command("node", append([]string{"run.mjs", "app.wasm"}, args...)...)
+		cmd.Dir = site
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	t.Run("diff", func(t *testing.T) {
+		src, _ := filepath.Abs(filepath.Join("..", "..", "examples", "diff.dx"))
+		s := site(t, src, "diff")
+		want, err := exec.Command("wasmtime", "run", filepath.Join(s, "app.wasm"), "selftest").CombinedOutput()
+		if err != nil {
+			t.Fatalf("under wasmtime: %v\n%s", err, want)
+		}
+		got, err := node(s, "selftest")
+		if err != nil || got != string(want) {
+			t.Errorf("under node: %v\n%s\nwant, as under wasmtime:\n%s", err, got, want)
+		}
+	})
+	t.Run("page", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if r.URL.Path == "/missing" {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprintf(w, "%s %s %s %s", r.Method, r.URL.Path, r.Header.Get("Content-Type"), body)
+		}))
+		defer srv.Close()
+		src := filepath.Join(dir, "page.dx")
+		text := `import "io"
+import "os"
+import "strings"
+import "time"
+import "web"
+
+fn main() -> Result[(), io.Error] {
+    let c = chan int()
+    for i in 0..3 {
+        let tx = c.copy()
+        spawn fn() {
+            time.sleep(time.milliseconds(20 * (3 - i)))
+            tx <- i
+        }
+    }
+    mut order = 0
+    for _ in 0..3 { order = order * 10 + (<-c or 9) }
+    print(f"woke in order {order}")
+    print(f"given: {strings.trim_space(os.read_file("/data/in.txt")?)}")
+    os.write_file("/data/out.txt", "written")?
+    print(f"listed: {os.list_dir("/data")?.len()}")
+    let args = os.args()
+    let base = args.get(1) or ""
+    let got = web.get(base + "/hello")?
+    print(f"get: {got.status} {got.body}")
+    let sent = web.post(base + "/echo", "application/json", "{}")?
+    print(f"post: {sent.status} {sent.body}")
+    print(f"missing: {web.get(base + "/missing")?.status}")
+    match web.get("http://127.0.0.1:1/") {
+        Ok(_)  => print("a closed port answered")
+        Err(e) => print(f"refused: {e}")
+    }
+    return Ok
+}
+`
+		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := site(t, src, "page")
+		got, err := node(s, srv.URL)
+		want := "woke in order 210\ngiven: from the page\nlisted: 2\nget: 200 GET /hello  \npost: 200 POST /echo application/json {}\nmissing: 404\nrefused: I/O error\n"
+		if err != nil || got != want {
+			t.Errorf("under node: %v\n%s\nwant:\n%s", err, got, want)
+		}
+		if strings.Contains(got, "a closed port") {
+			t.Error("a fetch to a closed port succeeded")
+		}
+	})
+}
