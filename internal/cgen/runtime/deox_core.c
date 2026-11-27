@@ -262,3 +262,109 @@ void dx_sort(void *items, dx_size n, dx_size elem_size,
 	}
 	free(tmp);
 }
+
+/* The keys of the tables' hashes (deox_core.h). The host seeds them
+ * before the program runs: from the system's entropy in a hosted build
+ * (dx_hash_seed in deox.c). */
+uint64_t dx_hash_k0, dx_hash_k1;
+uint64_t dx_hash_a0, dx_hash_a1, dx_hash_b0, dx_hash_b1;
+
+/* ------------------------------------------------------------------ */
+/* Format specs                                                        */
+
+dx_spec dx_parse_spec(const char *s, dx_size n) {
+	dx_spec sp = { false, false, -1, -1, 0 };
+	dx_size i = 0;
+	while (i < n && (s[i] == '0' || s[i] == '-')) {
+		if (s[i] == '0') sp.zero = true; else sp.left = true;
+		i++;
+	}
+	if (i < n && s[i] >= '0' && s[i] <= '9') {
+		sp.width = 0;
+		while (i < n && s[i] >= '0' && s[i] <= '9') sp.width = sp.width * 10 + (s[i++] - '0');
+	}
+	if (i < n && s[i] == '.') {
+		i++;
+		sp.prec = 0;
+		while (i < n && s[i] >= '0' && s[i] <= '9') sp.prec = sp.prec * 10 + (s[i++] - '0');
+	}
+	if (i < n) sp.type = s[i];
+	return sp;
+}
+
+void dx_pad_push_text(dx_sb *sb, const char *text, dx_size len, const dx_spec *sp, bool numeric) {
+	dx_size width = sp->width < 0 ? 0 : (dx_size)sp->width;
+	if (len >= width) {
+		dx_sb_push_bytes(sb, text, len);
+		return;
+	}
+	dx_size pad = width - len;
+	if (sp->left) {
+		dx_sb_push_bytes(sb, text, len);
+		for (dx_size i = 0; i < pad; i++) dx_sb_push_bytes(sb, " ", 1);
+		return;
+	}
+	if (sp->zero && numeric) {
+		/* The sign stays in front of the zeros. */
+		dx_size signlen = (len > 0 && (text[0] == '-' || text[0] == '+')) ? 1 : 0;
+		dx_sb_push_bytes(sb, text, signlen);
+		for (dx_size i = 0; i < pad; i++) dx_sb_push_bytes(sb, "0", 1);
+		dx_sb_push_bytes(sb, text + signlen, len - signlen);
+		return;
+	}
+	for (dx_size i = 0; i < pad; i++) dx_sb_push_bytes(sb, " ", 1);
+	dx_sb_push_bytes(sb, text, len);
+}
+
+static dx_size dx_fmt_base(char *out, dx_uint v, unsigned base, bool upper) {
+	char tmp[80];
+	int n = 0;
+	const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+	if (v == 0) tmp[n++] = '0';
+	while (v > 0) {
+		tmp[n++] = digits[v % base];
+		v /= base;
+	}
+	for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+	return (dx_size)n;
+}
+
+void dx_sb_push_fmt_uint(dx_sb *sb, dx_uint v, const char *spec, dx_size speclen) {
+	dx_spec sp = dx_parse_spec(spec, speclen);
+	char buf[96];
+	dx_size n;
+	switch (sp.type) {
+	case 'x': n = dx_fmt_base(buf, v, 16, false); break;
+	case 'X': n = dx_fmt_base(buf, v, 16, true); break;
+	case 'o': n = dx_fmt_base(buf, v, 8, false); break;
+	case 'b': n = dx_fmt_base(buf, v, 2, false); break;
+	default: n = dx_fmt_base(buf, v, 10, false); break;
+	}
+	dx_pad_push_text(sb, buf, n, &sp, true);
+}
+
+void dx_sb_push_fmt_int(dx_sb *sb, dx_int v, const char *spec, dx_size speclen) {
+	dx_spec sp = dx_parse_spec(spec, speclen);
+	char buf[96];
+	dx_size n;
+	if (sp.type == 'x' || sp.type == 'X' || sp.type == 'o' || sp.type == 'b') {
+		/* Two's complement, as C's %x would print the unsigned bits. */
+		dx_sb_push_fmt_uint(sb, (dx_uint)v, spec, speclen);
+		return;
+	}
+	if (v < 0) {
+		/* The magnitude as unsigned, so that the smallest int has one. */
+		buf[0] = '-';
+		n = 1 + dx_fmt_base(buf + 1, (dx_uint)0 - (dx_uint)v, 10, false);
+	} else {
+		n = dx_fmt_base(buf, (dx_uint)v, 10, false);
+	}
+	dx_pad_push_text(sb, buf, n, &sp, true);
+}
+
+void dx_sb_push_fmt_str(dx_sb *sb, dx_string v, const char *spec, dx_size speclen) {
+	dx_spec sp = dx_parse_spec(spec, speclen);
+	dx_size len = v.len;
+	if (sp.prec >= 0 && (dx_size)sp.prec < len) len = (dx_size)sp.prec;
+	dx_pad_push_text(sb, dx_str_data(v), len, &sp, false);
+}

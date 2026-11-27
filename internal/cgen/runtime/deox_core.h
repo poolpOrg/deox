@@ -744,4 +744,168 @@ static void name(T *a, dx_size n, void *ctx) { DX_SORT_BODY(T, LESS) }
 void dx_sort(void *items, dx_size n, dx_size elem_size,
 	bool (*less)(void *ctx, const void *a, const void *b), void *ctx);
 
+/* The hashes of Map and Set keys, and hash.of. All three are keyed, by
+ * words drawn once per process from the system's entropy or derived
+ * from DEOX_HASH_SEED. Whoever chooses the keys of a table (the names
+ * in a JSON object, the headers of a request, the numbers in a file)
+ * cannot aim them at one run of slots without the key: an unkeyed
+ * hash, or a seed XORed into FNV, has collisions that hold for every
+ * seed, and with linear probing they make n inserts cost n squared.
+ *
+ * A key that is one word (an integer, a bool, a rune, a float's bits, a
+ * pointer) is hashed by dx_hash_u64: two rounds of a folded
+ * multiplication by secret words, two multiplications in all where
+ * SipHash is five rounds (the hashmap benchmark is why:
+ * bench/RESULTS.md). It makes no claim a proof stands behind; what is
+ * measured is that sets of integers chosen beforehand, arithmetic
+ * progressions included, cost what random ones cost under every key
+ * tried (TestHashFlood; 600 random keys by hand, where one multiply-add-shift failed for 1 in 100).
+ *
+ * A string is hashed by dx_hash_str: SipHash-1-3 of its bytes
+ * (Aumasson and Bernstein's SipHash with one compression round and
+ * three finalisation rounds, as Rust's and Python's tables use).
+ *
+ * Any other key is hashed as a sequence of 64-bit words that says what
+ * it is without ambiguity: a scalar or a tag is one word, a string is
+ * its length and then its bytes in words, the last padded with zeros.
+ * Two different keys of one type never give the same words, nor one a
+ * prefix of the other's. The words, little-endian, are a message;
+ * dx_hash_finish adds SipHash's own last block, the length of the
+ * message, so the result is SipHash-1-3 of that message. */
+extern uint64_t dx_hash_k0, dx_hash_k1;
+extern uint64_t dx_hash_a0, dx_hash_a1, dx_hash_b0, dx_hash_b1;
+
+static inline uint64_t dx_hash_u64(uint64_t x) {
+	/* Two folded multiplications: each is the full 128-bit product of
+	 * the word, offset by a secret, and an odd secret, its halves XORed
+	 * together. One multiply-add-shift keeps a progression of keys a
+	 * progression of hashes, and for about one key in a hundred its
+	 * step lands the keys in runs of slots: measured, 20 to 70 times
+	 * the cost of an insertion. The fold breaks the line, and the
+	 * second round leaves no word that a single product maps to zero. */
+	unsigned __int128 m = (unsigned __int128)(x ^ dx_hash_b0) * (dx_hash_a0 | 1);
+	uint64_t y = (uint64_t)m ^ (uint64_t)(m >> 64);
+	m = (unsigned __int128)(y ^ dx_hash_b1) * (dx_hash_a1 | 1);
+	return (uint64_t)m ^ (uint64_t)(m >> 64);
+}
+
+/* The bits a float is hashed by. Keys that compare equal must hash
+ * alike, and 0.0 == -0.0 though their bits differ: both zeros hash as
+ * +0.0. A NaN equals nothing, itself included, so no lookup finds one
+ * whatever it hashes to; every NaN hashes as the same one, so that
+ * what a program does with them does not depend on their payloads. */
+static inline uint64_t dx_float_bits(double f) {
+	uint64_t b;
+	if (f == 0.0) f = 0.0;
+	if (f != f) return 0x7ff8000000000000ull;
+	__builtin_memcpy(&b, &f, 8);
+	return b;
+}
+
+typedef struct dx_hasher {
+	uint64_t v0, v1, v2, v3;
+	uint64_t words;
+} dx_hasher;
+
+#define DX_ROTL64(x, b) (((x) << (b)) | ((x) >> (64 - (b))))
+#define DX_SIPROUND(h)                                                         \
+	do {                                                                       \
+		(h)->v0 += (h)->v1; (h)->v1 = DX_ROTL64((h)->v1, 13); (h)->v1 ^= (h)->v0; (h)->v0 = DX_ROTL64((h)->v0, 32); \
+		(h)->v2 += (h)->v3; (h)->v3 = DX_ROTL64((h)->v3, 16); (h)->v3 ^= (h)->v2;                                   \
+		(h)->v0 += (h)->v3; (h)->v3 = DX_ROTL64((h)->v3, 21); (h)->v3 ^= (h)->v0;                                   \
+		(h)->v2 += (h)->v1; (h)->v1 = DX_ROTL64((h)->v1, 17); (h)->v1 ^= (h)->v2; (h)->v2 = DX_ROTL64((h)->v2, 32); \
+	} while (0)
+
+static inline void dx_hash_init(dx_hasher *h) {
+	h->v0 = dx_hash_k0 ^ 0x736f6d6570736575ULL;
+	h->v1 = dx_hash_k1 ^ 0x646f72616e646f6dULL;
+	h->v2 = dx_hash_k0 ^ 0x6c7967656e657261ULL;
+	h->v3 = dx_hash_k1 ^ 0x7465646279746573ULL;
+	h->words = 0;
+}
+
+static inline void dx_hash_word(dx_hasher *h, uint64_t m) {
+	h->v3 ^= m;
+	DX_SIPROUND(h);
+	h->v0 ^= m;
+	h->words++;
+}
+
+/* The last n bytes of a message, n < 8, as the low bytes of a word. A
+ * memcpy of a length known only at run time is a call into libc, and
+ * the call alone cost a short key's hash more than its rounds did. */
+static inline uint64_t dx_hash_tail(const char *p, dx_size n) {
+	uint64_t b = 0;
+	switch (n) {
+	case 7: b |= (uint64_t)(unsigned char)p[6] << 48; /* fallthrough */
+	case 6: b |= (uint64_t)(unsigned char)p[5] << 40; /* fallthrough */
+	case 5: b |= (uint64_t)(unsigned char)p[4] << 32; /* fallthrough */
+	case 4: b |= (uint64_t)(unsigned char)p[3] << 24; /* fallthrough */
+	case 3: b |= (uint64_t)(unsigned char)p[2] << 16; /* fallthrough */
+	case 2: b |= (uint64_t)(unsigned char)p[1] << 8; /* fallthrough */
+	case 1: b |= (uint64_t)(unsigned char)p[0]; /* fallthrough */
+	default: break;
+	}
+	return b;
+}
+
+static inline void dx_hash_bytes(dx_hasher *h, const char *p, dx_size len) {
+	dx_hash_word(h, (uint64_t)len);
+	dx_size i = 0;
+	for (; i + 8 <= len; i += 8) {
+		uint64_t m;
+		__builtin_memcpy(&m, p + i, 8);
+		dx_hash_word(h, m);
+	}
+	if (i < len) dx_hash_word(h, dx_hash_tail(p + i, len - i));
+}
+
+static inline uint64_t dx_hash_finish(dx_hasher *h);
+
+/* SipHash-1-3 of len bytes: the words of the message, then a last word
+ * of what is left with the length in its top byte. */
+static inline uint64_t dx_hash_str(const char *p, dx_size len) {
+	dx_hasher h;
+	dx_hash_init(&h);
+	dx_size i = 0;
+	for (; i + 8 <= len; i += 8) {
+		uint64_t m;
+		__builtin_memcpy(&m, p + i, 8);
+		dx_hash_word(&h, m);
+	}
+	uint64_t b = dx_hash_tail(p + i, len - i) | (uint64_t)len << 56;
+	h.v3 ^= b;
+	DX_SIPROUND(&h);
+	h.v0 ^= b;
+	h.v2 ^= 0xff;
+	DX_SIPROUND(&h);
+	DX_SIPROUND(&h);
+	DX_SIPROUND(&h);
+	return h.v0 ^ h.v1 ^ h.v2 ^ h.v3;
+}
+
+static inline uint64_t dx_hash_finish(dx_hasher *h) {
+	/* The message is words * 8 bytes long, and SipHash ends with its
+	 * length modulo 256 in the top byte of a last word. */
+	uint64_t b = (h->words * 8) << 56;
+	h->v3 ^= b;
+	DX_SIPROUND(h);
+	h->v0 ^= b;
+	h->v2 ^= 0xff;
+	DX_SIPROUND(h);
+	DX_SIPROUND(h);
+	DX_SIPROUND(h);
+	return h->v0 ^ h->v1 ^ h->v2 ^ h->v3;
+}
+/* Format specs, {x:08.3f}: what the f-string writes is parsed into
+ * this, and text is padded to it. The core formats integers and strings
+ * by them; a hosted build formats floats too, with the C library. */
+typedef struct dx_spec {
+	bool zero, left;
+	int width, prec;
+	char type;
+} dx_spec;
+dx_spec dx_parse_spec(const char *s, dx_size n);
+void dx_pad_push_text(dx_sb *sb, const char *text, dx_size len, const dx_spec *sp, bool numeric);
+
 #endif /* DX_CORE_H */

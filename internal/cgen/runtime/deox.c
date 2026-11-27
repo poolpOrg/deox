@@ -188,8 +188,6 @@ char **dx_argv;
 static uint32_t dx_rand_state = 0x9e3779b9u;
 static pthread_mutex_t dx_print_mu = PTHREAD_MUTEX_INITIALIZER;
 
-uint64_t dx_hash_k0, dx_hash_k1;
-uint64_t dx_hash_a0, dx_hash_a1, dx_hash_b0, dx_hash_b1;
 
 dx_u64 dx_rt_entropy(void);
 dx_u64 dx_rt_splitmix(dx_u64 *state);
@@ -4175,97 +4173,8 @@ bool dx_sleep_or(int64_t ns, dx_chan *stop) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Format specs                                                        */
-
-typedef struct dx_spec {
-	bool zero, left;
-	int width, prec;
-	char type;
-} dx_spec;
-
-static dx_spec dx_parse_spec(const char *s, dx_size n) {
-	dx_spec sp = { false, false, -1, -1, 0 };
-	dx_size i = 0;
-	while (i < n && (s[i] == '0' || s[i] == '-')) {
-		if (s[i] == '0') sp.zero = true; else sp.left = true;
-		i++;
-	}
-	if (i < n && s[i] >= '0' && s[i] <= '9') {
-		sp.width = 0;
-		while (i < n && s[i] >= '0' && s[i] <= '9') sp.width = sp.width * 10 + (s[i++] - '0');
-	}
-	if (i < n && s[i] == '.') {
-		i++;
-		sp.prec = 0;
-		while (i < n && s[i] >= '0' && s[i] <= '9') sp.prec = sp.prec * 10 + (s[i++] - '0');
-	}
-	if (i < n) sp.type = s[i];
-	return sp;
-}
-
-static void dx_pad_push_text(dx_sb *sb, const char *text, dx_size len, const dx_spec *sp, bool numeric) {
-	dx_size width = sp->width < 0 ? 0 : (dx_size)sp->width;
-	if (len >= width) {
-		dx_sb_push_bytes(sb, text, len);
-		return;
-	}
-	dx_size pad = width - len;
-	if (sp->left) {
-		dx_sb_push_bytes(sb, text, len);
-		for (dx_size i = 0; i < pad; i++) dx_sb_push_bytes(sb, " ", 1);
-		return;
-	}
-	if (sp->zero && numeric) {
-		/* The sign stays in front of the zeros. */
-		dx_size signlen = (len > 0 && (text[0] == '-' || text[0] == '+')) ? 1 : 0;
-		dx_sb_push_bytes(sb, text, signlen);
-		for (dx_size i = 0; i < pad; i++) dx_sb_push_bytes(sb, "0", 1);
-		dx_sb_push_bytes(sb, text + signlen, len - signlen);
-		return;
-	}
-	for (dx_size i = 0; i < pad; i++) dx_sb_push_bytes(sb, " ", 1);
-	dx_sb_push_bytes(sb, text, len);
-}
-
-static dx_size dx_fmt_base(char *out, dx_uint v, unsigned base, bool upper) {
-	char tmp[80];
-	int n = 0;
-	const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-	if (v == 0) tmp[n++] = '0';
-	while (v > 0) {
-		tmp[n++] = digits[v % base];
-		v /= base;
-	}
-	for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
-	return (dx_size)n;
-}
-
-void dx_sb_push_fmt_uint(dx_sb *sb, dx_uint v, const char *spec, dx_size speclen) {
-	dx_spec sp = dx_parse_spec(spec, speclen);
-	char buf[96];
-	dx_size n;
-	switch (sp.type) {
-	case 'x': n = dx_fmt_base(buf, v, 16, false); break;
-	case 'X': n = dx_fmt_base(buf, v, 16, true); break;
-	case 'o': n = dx_fmt_base(buf, v, 8, false); break;
-	case 'b': n = dx_fmt_base(buf, v, 2, false); break;
-	default: n = (dx_size)snprintf(buf, sizeof buf, "%" PRIu64, v); break;
-	}
-	dx_pad_push_text(sb, buf, n, &sp, true);
-}
-
-void dx_sb_push_fmt_int(dx_sb *sb, dx_int v, const char *spec, dx_size speclen) {
-	dx_spec sp = dx_parse_spec(spec, speclen);
-	char buf[96];
-	dx_size n;
-	if (sp.type == 'x' || sp.type == 'X' || sp.type == 'o' || sp.type == 'b') {
-		/* Two's complement, as C's %x would print the unsigned bits. */
-		dx_sb_push_fmt_uint(sb, (dx_uint)v, spec, speclen);
-		return;
-	}
-	n = (dx_size)snprintf(buf, sizeof buf, "%" PRId64, v);
-	dx_pad_push_text(sb, buf, n, &sp, true);
-}
+/* Format specs: the core has the rest (deox_core.c); floats are the
+ * C library's. */
 
 void dx_sb_push_fmt_f64(dx_sb *sb, dx_f64 v, const char *spec, dx_size speclen) {
 	dx_spec sp = dx_parse_spec(spec, speclen);
@@ -4275,13 +4184,6 @@ void dx_sb_push_fmt_f64(dx_sb *sb, dx_f64 v, const char *spec, dx_size speclen) 
 	else snprintf(fmt, sizeof fmt, "%%%c", type);
 	dx_size n = (dx_size)snprintf(buf, sizeof buf, fmt, v);
 	dx_pad_push_text(sb, buf, n, &sp, true);
-}
-
-void dx_sb_push_fmt_str(dx_sb *sb, dx_string v, const char *spec, dx_size speclen) {
-	dx_spec sp = dx_parse_spec(spec, speclen);
-	dx_size len = v.len;
-	if (sp.prec >= 0 && (dx_size)sp.prec < len) len = (dx_size)sp.prec;
-	dx_pad_push_text(sb, dx_str_data(v), len, &sp, false);
 }
 
 /* ------------------------------------------------------------------ */
