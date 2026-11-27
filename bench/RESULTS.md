@@ -13,6 +13,52 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-27, the LLVM backend's leaves are internal, and its short loops unrolled
+
+The C backend has made the main package's leaves static since
+0440380, so that clang inlines n-body's advance into its one caller;
+the IR kept external linkage for every function, and advance stayed
+out of line there. Every IR function has a C thunk, for the generated
+C that calls it, and the thunk names it. A leaf whose thunk no C calls
+now loses the thunk and is `internal` to the IR unit. On this machine
+(32-core x86-64 Linux, AMD clang 22, gcc 16.2), `perf stat` cycles of
+nbody 5000000:
+
+| | cycles |
+|---|---:|
+| LLVM backend, before | 943 M |
+| LLVM backend, now | 746 M |
+| C backend, clang | 814 M |
+| C backend, gcc | 975 M |
+| C, `gcc -O2` | 991 M |
+
+The loops the C backend marks AJ_UNROLL_FULL now carry
+`llvm.loop.unroll.full` in the IR, up to 16 trips: Keccak's 24 rounds
+unrolled in full were 1.31 times slower than the loop clang unrolls by
+its own measure. Against the same compiler without the metadata, two
+runs of `bench/micro` each: ed25519 sign 0.86, BLAKE3 0.93 to 0.96,
+scrypt 0.94; the rest within the 5% the two baseline runs differ by,
+but for hex_encode_1k at 1.10, which has no such loop.
+
+The 2026-11-24 note that nbody's C backend build ran 1.9 times slower
+since 0623581 no longer holds here: with gcc it is 10% slower than the
+compiler before that commit (975 M against 882 M), and the cause is
+gcc's, not the pointer temporaries the commit writes: inlined into
+main, gcc no longer vectorizes advance, and marked noinline by hand
+the same C runs in 894 M. With clang the build beats the C program.
+
+Two things tried on zstd's sequence executor were measured and left
+out. Decoding eight sequences ahead of executing them, with a prefetch
+of each match's source when it is decoded, was 10% slower on
+executables and 20% on text: L1 misses were the same with and without
+the prefetch, the executor runs at 3.9 instructions a cycle, and what
+it costs is instructions, not loads. Wrapping additions in place of
+the checked ones on the bit fields gained 1%.
+
+BLAKE3 with clang as the C compiler, 336 µs against gcc's 135 in the
+2026-11-19 entry, which was not looked into, is level with gcc here:
+53.9 µs for 64 KiB against 52.2.
+
 ## 2026-11-27, operands that run no code are not pinned
 
 Since d0418ee the C backend computed an operand into a temporary

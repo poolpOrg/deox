@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -27,10 +29,17 @@ import (
 // FramePointers returns the IR unit with every function it defines made
 // to keep a frame pointer, which is what a profile-capable build
 // (aljuna build -profile) walks stacks by: for IR the choice is an
-// attribute of each function, not a flag of the compiler.
+// attribute of each function, not a flag of the compiler. The leaves
+// privatize made internal are external again, as every function of a
+// C backend -profile build is: clang inlines an internal function into
+// its only caller, and the profile would put its time there.
 func FramePointers(ll string) string {
 	lines := strings.Split(ll, "\n")
 	for i, line := range lines {
+		if strings.HasPrefix(line, "define internal ") && strings.Contains(line, " @ll_") {
+			line = "define " + strings.TrimPrefix(line, "define internal ")
+			lines[i] = line
+		}
 		if strings.HasPrefix(line, "define ") && strings.HasSuffix(line, ") {") {
 			lines[i] = strings.TrimSuffix(line, " {") + ` "frame-pointer"="all" {`
 		}
@@ -80,6 +89,14 @@ type llGen struct {
 	lastClosureBody string
 	sortN           int
 	dbg             *llDebug // a debug build's metadata (llvmdebug.go)
+	// meta is the metadata of a build without debug information: the
+	// loop nodes of backEdge, numbered from 0.
+	meta []string
+	// leaves are the main package's leaves (staticFuncs) of a release
+	// build, and thunks the C thunk of each, by C name: privatize makes
+	// one internal to the IR unit when no C calls its thunk.
+	leaves map[*types.Func]bool
+	thunks map[string][2]string
 }
 
 func newLLGen(g *Gen) *llGen {
@@ -102,8 +119,44 @@ func (l *llGen) unit() string {
 	out.WriteString("\n")
 	out.WriteString(l.funcs.String())
 	out.WriteString(l.dbgMetadata())
+	for i, n := range l.meta {
+		fmt.Fprintf(&out, "!%d = %s\n", i, n)
+	}
 	return out.String()
 }
+
+// backEdge closes the loop s by branching to its head. A loop the C
+// backend marks AJ_UNROLL_FULL (unroll.go) carries the same order
+// here, as loop metadata: unrolled in full, a fixed-count loop over
+// a few array elements keeps them in registers and its rounds are
+// scheduled together, where the IR was a loop clang left alone. Not
+// past llUnrollMaxTrips: Keccak's 24 rounds, unrolled in full, were a
+// third slower than the loop clang unrolls by its own measure.
+func (l *llGen) backEdge(s *ast.ForStmt, head string) {
+	if n, _ := l.g.loopTrips(s); n > llUnrollMaxTrips || !l.g.unrolls(s) {
+		l.emit("br label %%%s", head)
+		return
+	}
+	const full = `!{!"llvm.loop.unroll.full"}`
+	var id int
+	if d := l.dbg; d != nil {
+		if d.unrollFull == 0 {
+			d.unrollFull = d.node(full)
+		}
+		id = d.reserve()
+		d.nodes[id] = fmt.Sprintf("distinct !{!%d, !%d}", id, d.unrollFull)
+	} else {
+		if len(l.meta) == 0 {
+			l.meta = append(l.meta, full)
+		}
+		id = len(l.meta)
+		l.meta = append(l.meta, fmt.Sprintf("distinct !{!%d, !0}", id))
+	}
+	l.emit("br label %%%s, !llvm.loop !%d", head, id)
+}
+
+// llUnrollMaxTrips is the longest loop backEdge orders unrolled.
+const llUnrollMaxTrips = 16
 
 // declare records an external declaration once.
 func (l *llGen) declare(name, text string) {
@@ -1002,7 +1055,50 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	default:
 		body = call + ";"
 	}
-	fmt.Fprintf(&l.g.funcs, "%s { %s }\n", l.g.signatureC(inst), body)
+	proto := fmt.Sprintf("%s ll_%s(%s);\n", irRet, inst.name, ps)
+	def := fmt.Sprintf("%s { %s }\n", l.g.signatureC(inst), body)
+	l.g.funcs.WriteString(def)
+	if l.leaves[inst.fn] {
+		if l.thunks == nil {
+			l.thunks = map[string][2]string{}
+		}
+		l.thunks[inst.name] = [2]string{proto, def}
+	}
+}
+
+// privatize gives internal linkage in the IR unit ll to the leaves of
+// the main package that the C unit c does not call, and takes their
+// thunks out of c. The C backend makes the same functions static
+// (linkage.go): with external linkage clang keeps a function out of
+// line that it would inline into its only caller, which is n-body's
+// advance and its five bodies kept in registers across the call.
+// Every IR function has a thunk in C, for the generated C that calls
+// it, and the thunk names it; one that nothing calls goes, and the
+// function with it is private to the IR.
+func (l *llGen) privatize(c, ll string) (string, string) {
+	names := make([]string, 0, len(l.thunks))
+	for name := range l.thunks {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		t := l.thunks[name]
+		ident := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+		if len(ident.FindAllStringIndex(c, -1)) != len(ident.FindAllStringIndex(t[0]+t[1], -1)) {
+			continue // called from C
+		}
+		at := strings.Index(ll, " @ll_"+name+"(")
+		if at < 0 || !strings.Contains(c, t[0]) || !strings.Contains(c, t[1]) {
+			continue
+		}
+		line := strings.LastIndex(ll[:at], "\n") + 1
+		if !strings.HasPrefix(ll[line:], "define ") {
+			continue
+		}
+		c = strings.Replace(strings.Replace(c, t[0], "", 1), t[1], "", 1)
+		ll = ll[:line] + "define internal " + ll[line+len("define "):]
+	}
+	return c, ll
 }
 
 func isNeverT(t types.Type) bool {
@@ -1843,7 +1939,7 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 	inc := l.tmp()
 	l.emit("%s = add %s %s, 1", inc, ty, again)
 	l.emit("store %s %s, ptr %s", ty, inc, iv)
-	l.emit("br label %%%s", head)
+	l.backEdge(s, head)
 	l.block(done)
 }
 

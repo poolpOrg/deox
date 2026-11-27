@@ -48,6 +48,9 @@ type llDebug struct {
 	types    map[string]int
 	kept     map[string]bool
 	declares bool // llvm.dbg.declare is called
+	// unrollFull is the node a loop unrolled in full points to, once
+	// there is one (backEdge); node 0 is the compile unit.
+	unrollFull int
 }
 
 // llDebugFn is the debug state of a function being emitted.

@@ -63,6 +63,8 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 	if debugFile != "" {
 		g.debug, g.genFile = true, debugFile
 		g.ll.dbg = newLLDebug()
+	} else {
+		g.ll.leaves = g.staticFuncs(g.main)
 	}
 	g.pre.WriteString("typedef struct aj_unit_ { char _; } aj_unit_;\n")
 	var mainFn *types.Func
@@ -111,7 +113,8 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 	} else {
 		g.emitMain(&out, mainFn)
 	}
-	return out.String(), g.ll.unit(), nil
+	c, ll = g.ll.privatize(out.String(), g.ll.unit())
+	return c, ll, nil
 }
 
 // coverStmt counts the block that statement s opens, if it opens one.

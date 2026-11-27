@@ -2034,7 +2034,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		inc := l.tmp()
 		l.emit("%s = add i64 %s, 1", inc, again)
 		l.emit("store i64 %s, ptr %s", inc, iv)
-		l.emit("br label %%%s", head)
+		l.backEdge(s, head)
 		l.block(done)
 		l.popScope()
 	case checker.IterMap, checker.IterSet:

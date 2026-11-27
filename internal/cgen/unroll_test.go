@@ -105,3 +105,56 @@ func TestUnrollHelpers(t *testing.T) {
 		}
 	}
 }
+
+// TestLLVMLeavesAndLoops checks the IR's side of the two rules above.
+// The loops the C backend unrolls in full carry the same order as loop
+// metadata, up to llUnrollMaxTrips: advance's three, and not the 64
+// rounds. And the main package's leaves that no C calls are internal
+// to the IR unit, as they are static in C: advance is, main is not.
+func TestLLVMLeavesAndLoops(t *testing.T) {
+	irFunc := func(ll, name string) string {
+		t.Helper()
+		at := regexp.MustCompile(`(?m)^define [^\n]*@ll_` + regexp.QuoteMeta(name) + `\(`).FindStringIndex(ll)
+		if at == nil {
+			t.Fatalf("no function %s in the IR", name)
+		}
+		body := ll[at[0]:]
+		if end := strings.Index(body, "\n}\n"); end >= 0 {
+			body = body[:end]
+		}
+		return body
+	}
+	for _, tc := range []struct {
+		file, fn string
+		loops    int // -1: not counted
+		internal int // 1 or 0, -1: not looked at
+	}{
+		{"../checker/testdata/ok/unrollnest.aj", "aje_main_f_advance", 3, 1},
+		{"../checker/testdata/ok/unrollnest.aj", "aje_main_f_main", -1, 0},
+		{"../checker/testdata/ok/roundhelpers.aj", "aje_main_f_rounds", 0, -1},
+	} {
+		src, err := os.ReadFile(tc.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, tc.file, src)
+		if len(errs) > 0 {
+			t.Fatalf("check: %v", errs[0])
+		}
+		c, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := irFunc(ll, tc.fn)
+		internal := strings.HasPrefix(body, "define internal ")
+		if tc.internal >= 0 && internal != (tc.internal == 1) {
+			t.Errorf("%s: internal %v, want %v: %s", tc.fn, internal, tc.internal == 1, body[:strings.Index(body, "\n")])
+		}
+		if internal && strings.Contains(c, "ll_"+tc.fn+"(") {
+			t.Errorf("%s: internal to the IR, and still named by the C unit", tc.fn)
+		}
+		if got := strings.Count(body, ", !llvm.loop !"); tc.loops >= 0 && got != tc.loops {
+			t.Errorf("%s: %d loops ordered unrolled, want %d", tc.fn, got, tc.loops)
+		}
+	}
+}
