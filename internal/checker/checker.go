@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
 	"github.com/poolpOrg/deoxlang/internal/parser"
 	"github.com/poolpOrg/deoxlang/internal/target"
 	"github.com/poolpOrg/deoxlang/internal/token"
@@ -760,6 +761,7 @@ var attrKinds = map[string]string{
 	"builtin":       "",
 	"shareable":     "",
 	"copyable":      "",
+	"embed":         "a package-level value",
 }
 
 // checkAttrs refuses an attribute that does not exist, one written
@@ -771,7 +773,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @c, @nonexhaustive and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @c, @nonexhaustive, @embed and @build", a.Name)
 		case kind != "" && kind != what:
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name]:
@@ -1780,6 +1782,10 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 	if d.Type != nil {
 		want = c.typeOf(d.Type, p.Scope)
 	}
+	if !c.embed(vd, want) {
+		vd.obj.Type = types.Typ[types.Invalid]
+		return
+	}
 	if d.Value == nil {
 		if want == nil {
 			c.errorf(d.At, "%s needs a type or an initial value", d.Name)
@@ -1826,4 +1832,84 @@ func (c *Checker) checkGlobalType(d *ast.ValueDecl, t types.Type) {
 	if !types.IsTrivial(t) && !types.IsShareable(t) {
 		c.errorf(d.At, "package-level value %s has type %s, which is not shareable: every task can reach a package-level value, and a value of this type belongs to one task (SPEC §6.3). Put it behind a sync.Mutex, or make it a local and pass it to the code that needs it", d.Name, t)
 	}
+}
+
+// maxEmbed bounds the file an @embed names: it becomes a literal in the
+// generated code.
+const maxEmbed = 256 << 20
+
+// embed gives a package-level let marked @embed("PATH") its value: the
+// contents of the file at PATH, relative to the directory of the
+// declaring file and inside it, as a string. It reports false when the
+// declaration is in error.
+func (c *Checker) embed(vd *valueDecl, want types.Type) bool {
+	d := vd.decl
+	var at *ast.Attr
+	for _, a := range d.Attrs {
+		if a.Name == "embed" {
+			at = a
+		}
+	}
+	if at == nil {
+		return true
+	}
+	c.file = vd.file
+	if d.Value != nil && !d.Embedded {
+		c.errorf(d.Value.Pos(), "@embed gives %s its value, the contents of the file; write let %s: string with no = ...", d.Name, d.Name)
+		return false
+	}
+	if d.Mutable {
+		c.fixf(d.Kw, &token.Fix{Title: "Declare " + d.Name + " with let", Edits: []token.Edit{{File: c.file, Off: d.Kw.Offset, End: d.Kw.Offset + len("mut"), New: "let"}}},
+			"an embedded value is a let: the file's contents are fixed when the program is built")
+		return false
+	}
+	if want == nil || !types.Identical(want, types.Typ[types.String]) {
+		c.errorf(d.At, "@embed makes a string: declare it let %s: string", d.Name)
+		return false
+	}
+	var lit *ast.BasicLit
+	if len(at.Args) == 1 {
+		lit, _ = at.Args[0].(*ast.BasicLit)
+	}
+	if lit == nil || lit.Kind != token.STRING && lit.Kind != token.RAWSTRING {
+		c.errorf(at.At, "@embed takes the path of one file, as a string literal: @embed(\"data/words.txt\")")
+		return false
+	}
+	rel := lit.Lit
+	if lit.Kind == token.STRING {
+		rel = lexer.Unescape(rel)
+	}
+	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
+	if rel == "" || strings.HasPrefix(rel, "/") || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" ||
+		clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(rel, "\\") {
+		c.errorf(lit.At, "@embed names a file below the directory of %s, with slashes and no ..: %q is not one", filepath.Base(vd.file), rel)
+		return false
+	}
+	path := filepath.Join(filepath.Dir(vd.file), filepath.FromSlash(clean))
+	st, err := os.Stat(path)
+	switch {
+	case err != nil:
+		c.errorf(lit.At, "@embed: %s does not exist", clean)
+		return false
+	case !st.Mode().IsRegular():
+		c.errorf(lit.At, "@embed: %s is not a regular file", clean)
+		return false
+	case st.Size() > maxEmbed:
+		c.errorf(lit.At, "@embed: %s is %d bytes, more than the %d an embedded file may be", clean, st.Size(), maxEmbed)
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		c.errorf(lit.At, "@embed: %v", err)
+		return false
+	}
+	// A raw literal holds the bytes as they are; the backends write it
+	// out escaped.
+	d.Value = &ast.BasicLit{At: lit.At, Kind: token.RAWSTRING, Lit: string(data)}
+	d.Embedded = true
+	if c.info.Embeds == nil {
+		c.info.Embeds = map[string]bool{}
+	}
+	c.info.Embeds[path] = true
+	return true
 }

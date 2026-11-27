@@ -128,3 +128,36 @@ func TestScript(t *testing.T) {
 		t.Errorf("deox doc: exit %d\n%s", code, out)
 	}
 }
+
+// TestEmbed checks that an @embed value holds the file's bytes as they
+// are, NUL and invalid UTF-8 included, on both backends, and that a
+// change to the file alone changes what the next run prints: the file
+// is part of what the build depends on.
+func TestEmbed(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("data/blob.bin", "\x00\x01\xff\\x41\"{")
+	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    mut sb = strbuf()\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    print(sb.into_string())\n}\n")
+	const want = "0 1 255 92 120 52 49 34 123 \n"
+	backends := []string{"-backend=c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "-backend=llvm")
+	}
+	for _, b := range backends {
+		if out, errs, code := cli(t, cache, dir, "", "run", b, "main.dx"); code != 0 || out != want {
+			t.Errorf("deox run %s: exit %d\n%q\n%s", b, code, out, errs)
+		}
+	}
+	write("data/blob.bin", "A")
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "65 \n" {
+		t.Errorf("after the file changed: exit %d\n%q\n%s", code, out, errs)
+	}
+}

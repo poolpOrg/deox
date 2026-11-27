@@ -8,6 +8,7 @@ package lexer
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -620,4 +621,50 @@ func All(src []byte) ([]token.Token, []*Error) {
 // isIdentByte reports whether c may be part of an identifier.
 func isIdentByte(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+}
+
+// Unescape is the text a string literal's escapes stand for, from the
+// literal as the lexer keeps it, between its quotes.
+func Unescape(s string) string {
+	var sb strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '\\' || i+1 >= len(s) {
+			sb.WriteByte(c)
+			continue
+		}
+		i++
+		switch s[i] {
+		case 'n':
+			sb.WriteByte('\n')
+		case 't':
+			sb.WriteByte('\t')
+		case 'r':
+			sb.WriteByte('\r')
+		case '0':
+			sb.WriteByte(0)
+		case '\\':
+			sb.WriteByte('\\')
+		case '"':
+			sb.WriteByte('"')
+		case '\'':
+			sb.WriteByte('\'')
+		case 'x':
+			if i+2 < len(s) {
+				v, _ := strconv.ParseUint(s[i+1:i+3], 16, 8)
+				sb.WriteByte(byte(v))
+				i += 2
+			}
+		case 'u':
+			end := strings.IndexByte(s[i:], '}')
+			if end > 0 {
+				v, _ := strconv.ParseUint(s[i+2:i+end], 16, 32)
+				sb.WriteRune(rune(v))
+				i += end
+			}
+		default:
+			sb.WriteByte(s[i])
+		}
+	}
+	return sb.String()
 }

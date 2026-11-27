@@ -2656,6 +2656,14 @@ of the code a built program runs. `deox test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
 
+A package may carry data files: `@embed("PATH")` before a package-level
+`let NAME: string` makes the contents of the file at PATH its value
+(SYNTAX §16). PATH is below the directory of the declaring file, so a
+module carries what its packages embed, and `deox get` fetches it with
+the sources: the hash of a module's tree covers every file in it. The
+contents are a literal of the generated code, so the cache keys that
+cover the code cover them too, and a change to the file alone rebuilds.
+
 ### 8.6 Linking
 
 A package that calls C declares what it links against **in source, next to

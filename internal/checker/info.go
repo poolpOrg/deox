@@ -13,6 +13,9 @@ type Info struct {
 	// Target is the platform the program was checked for, with the
 	// host's names filled in; code generation builds for it.
 	Target target.Target
+	// Embeds are the files @embed values were read from, by absolute
+	// path: what a build depends on besides the sources.
+	Embeds map[string]bool
 	// Types gives the type of every value expression.
 	Types map[ast.Expr]types.Type
 	// Uses resolves identifiers to the object they name.

@@ -60,6 +60,9 @@ type ValueDecl struct {
 	Name    string
 	Type    Type // may be nil
 	Value   Expr // may be nil for var
+	// Embedded marks a Value the checker wrote: the contents of the
+	// file an @embed names.
+	Embedded bool
 }
 
 // Mode is a parameter passing mode (SPEC §2.9).

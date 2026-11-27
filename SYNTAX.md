@@ -817,6 +817,7 @@ A file-level attribute is the first non-comment line of the file.
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
+@embed("data/words.txt") let words: string   // the file's contents, read at build time
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -831,6 +832,14 @@ in a profile and a panic trace, and a benchmark measures the call it
 is about. `@cold` says the function is rarely called: it is kept out
 of line and its callers are laid out for the path that does not call
 it. `@inline` beside `@noinline` or `@cold` is an error.
+
+`@embed("PATH")` before a package-level `let NAME: string`, written
+with no value, gives it the contents of the file at PATH when the
+program is built: its bytes as they are, which need not be UTF-8. PATH
+is relative to the directory of the file that declares it, written
+with slashes, and stays below it: no `..`, no absolute path. The file
+is part of what the build depends on, so a change to it alone rebuilds.
+A `mut`, another type, or a value written as well is an error.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

@@ -1,0 +1,35 @@
+// @embed gives a package-level let the contents of a file below the
+// directory of its source, as a string, and nothing else.
+@embed("embed/words.txt")
+let words: string
+
+@embed("embed/words.txt")
+let count: int                                   // ERROR "@embed makes a string: declare it let count: string"
+
+@embed("embed/words.txt")
+let given: string = "x"                          // ERROR "@embed gives given its value, the contents of the file; write let given: string with no = ..."
+
+@embed("embed/words.txt")
+mut changing: string                             // ERROR "an embedded value is a let: the file's contents are fixed when the program is built"
+
+@embed("../embed.dx")                            // ERROR "@embed names a file below the directory of embed.dx, with slashes and no ..: "
+let up: string
+
+@embed("/etc/passwd")                            // ERROR "@embed names a file below the directory of embed.dx, with slashes and no ..: "
+let root: string
+
+@embed("embed/missing.txt")                      // ERROR "@embed: embed/missing.txt does not exist"
+let missing: string
+
+@embed("embed")                                  // ERROR "@embed: embed is not a regular file"
+let dir: string
+
+@embed(words)                                    // ERROR "@embed takes the path of one file, as a string literal: @embed("
+let named: string
+
+@embed("embed/words.txt")                        // ERROR "@embed belongs before a package-level value, not before a function; remove it"
+fn f() {}
+
+fn main() {
+    print(words)
+}
