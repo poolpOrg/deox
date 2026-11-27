@@ -35,5 +35,12 @@ Tools and project:
 - [README.md](../README.md): the layout of the repository and the
   status of the implementation.
 
+Design sketches, for what is not settled:
+
+- [Freestanding and WebAssembly builds](freestanding.md): a kernel's
+  object, a WASI module, and a page that runs one.
+- [Arenas](arenas.md): a region allocator made safe by the borrow
+  rules, and the one struct that may hold a borrow.
+
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.
