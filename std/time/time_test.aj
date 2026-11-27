@@ -143,17 +143,20 @@ fn stop_after(d: Duration, stop: own chan ()) {
     assert(sleep_or(seconds(0), never), "no time at all has passed already")
 }
 
-fn sleeper(d: Duration, done: own chan int) {
-    let from = now()
+fn sleeper(from: int, d: Duration, done: own chan int) {
     sleep(d)
     done <- since(from).millis()
 }
 
 @test fn many_sleepers_wake_in_order() {
     // The timers are a heap: each of these wakes at its own time,
-    // whatever order they went to sleep in.
+    // whatever order they went to sleep in. Each wake is told from the
+    // same start, so the order holds however late a sleeper started:
+    // measured from its own start, one spawned 30 ms after another on
+    // a loaded machine could report less than the one woken before it.
     let done = chan int(64)
-    for i in 0..64 { spawn sleeper(milliseconds((i * 37) % 64 + 1), done.copy()) }
+    let from = now()
+    for i in 0..64 { spawn sleeper(from, milliseconds((i * 37) % 64 + 1), done.copy()) }
     var last = 0
     for _ in 0..64 {
         let took = <-done or -1
