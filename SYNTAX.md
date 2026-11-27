@@ -820,6 +820,7 @@ A file-level attribute is the first non-comment line of the file.
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
+@fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration

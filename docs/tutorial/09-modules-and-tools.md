@@ -238,6 +238,26 @@ total:			(statements)	100.0%
 Run `deox cover` from the module's root: the profile names files by
 their path from there.
 
+## Fuzzing
+
+A `@fuzz` function takes an input and fails by panicking. Put one in a
+test file to say that something must hold for every input, such as a
+parser that never panics:
+
+```dx fragment
+@fuzz fn make_is_bounded(text: string) {
+    assert(make(text).len() <= max_len, "longer than max_len")
+}
+```
+
+`deox test` runs it on the empty input and on each file of
+`testdata/fuzz/make_is_bounded`, its corpus. `deox test
+-fuzz=make_is_bounded -fuzztime=1m slug` makes inputs for a minute,
+guided by which code each one reaches. When one makes the function
+fail, it is written into the corpus and the run stops; from then on
+`deox test` fails on that input until the bug is fixed, so the file
+belongs in the repository.
+
 ## Profiling
 
 Any program writes a CPU profile when `DEOX_CPUPROFILE` names a file,

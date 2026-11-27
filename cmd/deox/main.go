@@ -1099,6 +1099,10 @@ func main() {
 	}
 	name := rest[0]
 	if root, tree := treePattern(name); cmd == "test" && tree {
+		if flags.fuzz != "" {
+			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
+			os.Exit(2)
+		}
 		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
@@ -1131,7 +1135,8 @@ func main() {
 			os.Exit(2)
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
-			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode}
+			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, FuzzCache: filepath.Join(cacheDir(), "fuzz")}
 		if cov != nil {
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile
 		}

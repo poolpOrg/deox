@@ -138,6 +138,10 @@ func (t Target) PointerBits() int {
 	return 0
 }
 
+// CArch is the architecture as a C toolchain's triple spells it, which
+// is also how clang names its runtime libraries.
+func (t Target) CArch() string { return t.cArch() }
+
 // cArch is the architecture as a C toolchain's triple spells it.
 func (t Target) cArch() string {
 	if t.Arch == "arm64" {

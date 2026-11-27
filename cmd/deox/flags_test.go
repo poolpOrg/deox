@@ -28,6 +28,10 @@ func flagSample(t *testing.T, name string) []string {
 		return []string{"-coverpkg=./..."}
 	case "-coverprofile=":
 		return []string{"-coverprofile=c.out"}
+	case "-fuzz=":
+		return []string{"-fuzz=parse_never_panics"}
+	case "-fuzztime=":
+		return []string{"-fuzztime=30s"}
 	}
 	if strings.HasSuffix(name, "=") {
 		t.Fatalf("the command table lists %s, which this test has no value for", name)

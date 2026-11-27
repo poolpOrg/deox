@@ -290,6 +290,22 @@ func (c *Checker) collectTests(p *pkg) {
 			c.info.Benches = append(c.info.Benches, fd.obj)
 			continue
 		}
+		if hasAttr(d.Attrs, "fuzz") {
+			c.file = fd.file
+			sig := fd.obj.Sig
+			ok := d.Receiver == nil && sig != nil && len(sig.Params) == 1 && sig.Result == nil &&
+				sig.Params[0].Mode == ast.Borrow && types.Identical(sig.Params[0].Type, types.Typ[types.String])
+			if !ok {
+				c.errorf(d.At, "a @fuzz function takes one string parameter, the input, and returns nothing: it fails by panicking")
+				continue
+			}
+			if hasAttr(d.Attrs, "test") || hasAttr(d.Attrs, "bench") {
+				c.errorf(d.At, "a @fuzz function is not also a @test or a @bench")
+				continue
+			}
+			c.info.Fuzzes = append(c.info.Fuzzes, fd.obj)
+			continue
+		}
 		if !hasAttr(d.Attrs, "test") {
 			continue
 		}
@@ -768,6 +784,7 @@ var attrKinds = map[string]string{
 	"cold":          "a function",
 	"test":          "a function",
 	"bench":         "a function",
+	"fuzz":          "a function",
 	"c":             "a struct",
 	"nonexhaustive": "an enum",
 	"deprecated":    "",
@@ -786,7 +803,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @c, @nonexhaustive, @embed and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @nonexhaustive, @embed and @build", a.Name)
 		case kind != "" && kind != what:
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name]:

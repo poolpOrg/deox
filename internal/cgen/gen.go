@@ -194,6 +194,9 @@ func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPl
 			for _, t := range info.Tests {
 				g.instance(t, nil)
 			}
+			for _, f := range info.Fuzzes {
+				g.instance(f, nil)
+			}
 		} else if p.IsMain && mainFn == nil {
 			return nil, &Error{"no main function"}
 		}
@@ -354,6 +357,9 @@ func generate(info *checker.Info, tests bool, cov *coverPlan) (string, error) {
 		for _, b := range info.Benches {
 			g.instance(b, nil)
 		}
+		for _, f := range info.Fuzzes {
+			g.instance(f, nil)
+		}
 	} else if mainFn == nil {
 		return "", &Error{"no main function"}
 	}
@@ -466,15 +472,88 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 		fmt.Fprintf(out, "\tif (strcmp(name, \"%s\") == 0) { dx_bench_loop(name, %s); return; }\n", b.Name(), inst.name)
 	}
 	out.WriteString("\tfprintf(stderr, \"no such bench: %s\\n\", name);\n\tdx_exit_code = 2;\n}\n")
+	g.emitFuzz(out)
 	g.emitInits(out)
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
 	g.callInits(out)
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s\\n\", dx_test_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--run\") == 0) {\n\t\tdx_run_test(dx_argv[2]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-fuzz\") == 0) {\n\t\tfor (int i = 0; dx_fuzz_names[i]; i++) printf(\"%s\\n\", dx_fuzz_names[i]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-fuzz\") == 0) {\n\t\tdx_run_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n")
+	out.WriteString("#ifdef DX_FUZZ\n\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--fuzz\") == 0) {\n\t\tdx_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n#endif\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-benches\") == 0) {\n\t\tfor (int i = 0; dx_bench_names[i]; i++) printf(\"%s\\n\", dx_bench_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--bench\") == 0) {\n\t\tdx_run_bench(dx_argv[2]);\n\t\treturn;\n\t}\n")
-	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME | --list-benches | --bench NAME\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
+	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...]\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
 	out.WriteString("\nint main(int argc, char **argv) {\n\tdx_init(argc, argv);\n\tdx_run(dx_main_task, NULL);\n}\n")
+}
+
+// emitFuzz writes what runs the @fuzz functions: dx_run_fuzz calls one
+// on the empty input and then on the contents of each file it is
+// given, its corpus, as a test does; under DX_FUZZ, a build for
+// fuzzing, dx_fuzz hands one to the engine (runtime/deox_fuzz.c),
+// which calls it on the inputs it makes until the time is up or the
+// function fails. A failure is a panic, which aborts, and the engine
+// keeps the input.
+func (g *Gen) emitFuzz(out *strings.Builder) {
+	out.WriteString("\nstatic const char *dx_fuzz_names[] = {")
+	for _, f := range g.info.Fuzzes {
+		fmt.Fprintf(out, " \"%s\",", f.Name())
+	}
+	out.WriteString(" NULL };\n")
+	out.WriteString("static void (*dx_fuzz_fn(const char *name))(dx_string) {\n")
+	for _, f := range g.info.Fuzzes {
+		inst := g.fnInsts[g.instKey(f, nil)]
+		fmt.Fprintf(out, "\tif (strcmp(name, \"%s\") == 0) return %s;\n", f.Name(), inst.name)
+	}
+	out.WriteString("\treturn NULL;\n}\n")
+	out.WriteString(`static void dx_fuzz_input(void (*f)(dx_string), const char *data, size_t n) {
+	dx_string s = dx_str_from(data, (dx_size)n);
+	f(s);
+	dx_str_drop(s);
+}
+static void dx_run_fuzz(const char *name, int n, char **files) {
+	void (*f)(dx_string) = dx_fuzz_fn(name);
+	if (f == NULL) {
+		fprintf(stderr, "no such fuzz function: %s\n", name);
+		dx_exit_code = 2;
+		return;
+	}
+	dx_fuzz_input(f, "", 0);
+	for (int i = 0; i < n; i++) {
+		FILE *in = fopen(files[i], "rb");
+		if (in == NULL) {
+			fprintf(stderr, "cannot read %s\n", files[i]);
+			dx_exit_code = 2;
+			return;
+		}
+		size_t cap = 4096, len = 0;
+		char *buf = malloc(cap);
+		for (;;) {
+			if (len == cap) buf = realloc(buf, cap *= 2);
+			size_t got = fread(buf + len, 1, cap - len, in);
+			if (got == 0) break;
+			len += got;
+		}
+		fclose(in);
+		/* The input that fails is the one the trace is about. */
+		fprintf(stderr, "input %s\n", files[i]);
+		dx_fuzz_input(f, buf, len);
+		free(buf);
+	}
+}
+#ifdef DX_FUZZ
+void dx_fuzz_main(void (*f)(dx_string), const char *work, const char *seeds, const char *artifacts, long seconds, long max_len, uint64_t seed);
+static void dx_fuzz(const char *name, int n, char **args) {
+	void (*f)(dx_string) = dx_fuzz_fn(name);
+	if (f == NULL || n != 6) {
+		fprintf(stderr, f == NULL ? "no such fuzz function: %s\n" : "usage: --fuzz %s WORK SEEDS ARTIFACTS SECONDS MAXLEN SEED\n", name);
+		dx_exit_code = 2;
+		return;
+	}
+	dx_fuzz_main(f, args[0], args[1], args[2], strtol(args[3], NULL, 10), strtol(args[4], NULL, 10), strtoull(args[5], NULL, 10));
+}
+#endif
+`)
 }
 
 // testErrorText returns the C statements that append to the dx_sb named

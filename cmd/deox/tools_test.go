@@ -161,3 +161,62 @@ func TestEmbed(t *testing.T) {
 		t.Errorf("after the file changed: exit %d\n%q\n%s", code, out, errs)
 	}
 }
+
+// TestFuzz checks the round of a @fuzz function: the tests run it on
+// its corpus, the empty input at least; -fuzz finds an input that makes
+// it fail and writes it to testdata/fuzz/NAME; and from then on the
+// tests fail on that input, naming it.
+func TestFuzz(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds for fuzzing and fuzzes")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("no -fuzz on Windows")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	pkg := filepath.Join(dir, "p")
+	if err := os.Mkdir(pkg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "pub fn first(s: string) -> u8 {\n    if s.len() > 0 && s[0] == 'q' { panic(\"q is not handled\") }\n    if s.len() > 0 { return s[0] }\n    return 0\n}\n"
+	test := "@fuzz fn first_never_panics(data: string) {\n    discard first(data)\n}\n"
+	for name, text := range map[string]string{"p.dx": src, "p_test.dx": test} {
+		if err := os.WriteFile(filepath.Join(pkg, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "test", "p"); code != 0 || !strings.Contains(out, "ok   first_never_panics (1 input") {
+		t.Fatalf("deox test before fuzzing: exit %d\n%s%s", code, out, errs)
+	}
+	out, errs, code := cli(t, cache, dir, "", "test", "-fuzz=first_never_panics", "-fuzztime=60s", "p")
+	if code != 1 || !strings.Contains(out, "FAIL first_never_panics: an input makes it fail") {
+		t.Fatalf("deox test -fuzz: exit %d\n%s%s", code, out, errs)
+	}
+	kept := corpusFiles(t, filepath.Join(pkg, "testdata", "fuzz", "first_never_panics"))
+	if len(kept) != 1 {
+		t.Fatalf("kept: %v", kept)
+	}
+	if data, _ := os.ReadFile(kept[0]); len(data) == 0 || data[0] != 'q' {
+		t.Errorf("the input kept is %q", data)
+	}
+	out, errs, code = cli(t, cache, dir, "", "test", "p")
+	if code != 1 || !strings.Contains(out, "FAIL first_never_panics (2 inputs") || !strings.Contains(out, "input testdata/fuzz/first_never_panics/crash-") || !strings.Contains(out, "q is not handled") {
+		t.Errorf("deox test after fuzzing: exit %d\n%s%s", code, out, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "test", "-fuzz=nothing", "p"); code == 0 || !strings.Contains(errs, "has no @fuzz function nothing; it has first_never_panics") {
+		t.Errorf("an unknown name: exit %d\n%s", code, errs)
+	}
+}
+
+func corpusFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, filepath.Join(dir, e.Name()))
+	}
+	return out
+}

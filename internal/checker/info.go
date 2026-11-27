@@ -53,6 +53,9 @@ type Info struct {
 	// StructLits records the instantiated type of each struct literal.
 	StructLits map[*ast.StructLit]*types.Named
 	// Tests are the entry package's @test functions, in a test build;
+	// Fuzzes are its @fuzz functions: each runs as a test over its
+	// corpus, and deox test -fuzz feeds it what libFuzzer makes.
+	Fuzzes []*types.Func
 	// Benches its @bench functions.
 	Tests   []*types.Func
 	Benches []*types.Func

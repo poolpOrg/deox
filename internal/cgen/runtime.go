@@ -8,6 +8,7 @@ import (
 
 //go:embed runtime/deox.h runtime/deox.c runtime/deox_os.h runtime/deox_os_posix.c
 //go:embed runtime/deox_os_windows.h runtime/deox_os_windows.c runtime/deox_os_wintext.h
+//go:embed runtime/deox_fuzz.c
 var runtimeFS embed.FS
 
 var (
@@ -56,5 +57,13 @@ func runtimeFile(name string, depth int) string {
 // (runtime/deox_os_wintext.h): tests build it on this machine.
 func WindowsTextHeader() string {
 	data, _ := runtimeFS.ReadFile("runtime/deox_os_wintext.h")
+	return string(data)
+}
+
+// FuzzEngine returns the fuzzing engine of `deox test -fuzz`, a unit
+// of its own (runtime/deox_fuzz.c): it is compiled without the coverage
+// instrumentation of the program's unit, whose counts it reads.
+func FuzzEngine() string {
+	data, _ := runtimeFS.ReadFile("runtime/deox_fuzz.c")
 	return string(data)
 }

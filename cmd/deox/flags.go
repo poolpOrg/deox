@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/poolpOrg/deoxlang/internal/target"
 )
@@ -30,6 +31,9 @@ type buildFlags struct {
 	verbose bool // test -v
 	bench   bool // test -bench
 	jobs    int  // test -p; 0 is the default
+
+	fuzz     string        // test -fuzz=NAME: the @fuzz function to fuzz
+	fuzzTime time.Duration // test -fuzztime=D; 0 is until it fails or is stopped
 
 	cjobs int // build -j: how many compilers at once; 0 is the default
 }
@@ -98,6 +102,19 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 		} else if test && rest[0] == "-bench" {
 			f.bench = true
 			rest = rest[1:]
+		} else if v, n, ok := flagValue(rest, "-fuzz"); test && ok {
+			if v == "" {
+				return rest, fmt.Errorf("-fuzz takes the name of a @fuzz function: -fuzz=NAME")
+			}
+			f.fuzz = v
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-fuzztime"); test && ok {
+			d, err := time.ParseDuration(v)
+			if err != nil || d <= 0 {
+				return rest, fmt.Errorf("-fuzztime takes a duration, as 30s or 5m; got %q", v)
+			}
+			f.fuzzTime = d
+			rest = rest[n:]
 		} else if (build || test) && rest[0] == "-fast" {
 			if err := setMode("fast", rest[0]); err != nil {
 				return rest, err

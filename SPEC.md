@@ -2667,6 +2667,23 @@ of the code a built program runs. `deox test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
 
+A fuzz function is a `@fuzz` function with one `string` parameter, the
+input, and no result; it fails by panicking. The tests run it on the
+empty input and on each file of its corpus, the package's
+`testdata/fuzz/NAME`, in a process of its own. `deox test -fuzz=NAME
+DIR` fuzzes it instead: the package's unit is compiled with
+`-fsanitize-coverage=trace-pc`, which both gcc and clang have, and with
+AddressSanitizer when the compiler has it, and linked with the engine
+of `runtime/deox_fuzz.c`. The engine counts the edges the function's
+code takes, keeps an input that reaches a count no input reached
+before, and makes the next ones by mutating those it kept, as AFL does.
+The inputs it keeps go to the cache, and the next run starts from
+them. An input that makes the function fail is written to
+`testdata/fuzz/NAME/crash-HASH` by the handler of the abort a panic
+ends in, so the tests run it from then on. `-fuzztime=D` stops after
+D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
+available on Windows, where the corpus still runs with the tests.
+
 A package may carry data files: `@embed("PATH")` before a package-level
 `let NAME: string` makes the contents of the file at PATH its value
 (SYNTAX §16). PATH is below the directory of the declaring file, so a

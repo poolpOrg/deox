@@ -6,6 +6,7 @@ package testrun
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -53,6 +54,20 @@ type Options struct {
 	CoverCount   bool
 	CoverPkg     string
 	CoverProfile string
+
+	// Fuzz names the @fuzz function to fuzz instead of running the
+	// tests: the binary is built with coverage counting and, when the
+	// compiler has it, AddressSanitizer, and the engine of
+	// runtime/deox_fuzz.c calls the function on the inputs it makes,
+	// for FuzzTime (until it fails when zero). What it finds
+	// interesting it keeps under FuzzCache; an input that fails is
+	// written to the package's testdata/fuzz/NAME, the function's
+	// corpus, which every run of the tests then goes through.
+	Fuzz       string
+	FuzzTime   time.Duration
+	FuzzCache  string
+	FuzzMaxLen int    // the longest input made; 4096 when zero
+	FuzzSeed   uint64 // the seed of the mutations; from the clock when zero
 }
 
 // Result summarises a run.
@@ -82,7 +97,10 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
-	if len(info.Tests) == 0 && (!opts.Bench || len(info.Benches) == 0) {
+	if opts.Fuzz != "" {
+		return fuzz(opts, dir, info, out)
+	}
+	if len(info.Tests) == 0 && len(info.Fuzzes) == 0 && (!opts.Bench || len(info.Benches) == 0) {
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
@@ -214,6 +232,57 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 				if line != "" {
 					fmt.Fprintf(out, "     %s\n", line)
 				}
+			}
+		}
+	}
+	// Each @fuzz function goes through its corpus, a process of its own.
+	for _, f := range info.Fuzzes {
+		name := f.Name()
+		files := corpus(dir, name)
+		res.Names = append(res.Names, name)
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		cmd := exec.CommandContext(ctx, bin, append([]string{"--run-fuzz", name}, files...)...)
+		cmd.Dir = dir
+		if opts.Cover {
+			cmd.Env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
+		}
+		var output bytes.Buffer
+		cmd.Stdout = &output
+		cmd.Stderr = &output
+		runErr := cmd.Run()
+		cancel()
+		elapsed := time.Since(start).Round(time.Millisecond)
+		inputs := fmt.Sprintf("%d input", len(files)+1)
+		if len(files) > 0 {
+			inputs += "s"
+		}
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL %s (timed out after %s)\n", name, timeout)
+		case runErr != nil:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL %s (%s, %s)\n", name, inputs, elapsed)
+		default:
+			res.Passed++
+			fmt.Fprintf(out, "ok   %s (%s, %s)\n", name, inputs, elapsed)
+		}
+		if runErr != nil || opts.Verbose {
+			// The line that names the input is kept only for the one
+			// that failed: the last.
+			lines := strings.Split(strings.TrimRight(output.String(), "\n"), "\n")
+			last := -1
+			for i, l := range lines {
+				if strings.HasPrefix(l, "input ") {
+					last = i
+				}
+			}
+			for i, line := range lines {
+				if line == "" || strings.HasPrefix(line, "input ") && (i != last || runErr == nil) {
+					continue
+				}
+				fmt.Fprintf(out, "     %s\n", line)
 			}
 		}
 	}
@@ -425,4 +494,171 @@ func defaultTimeout(cflags []string) time.Duration {
 		}
 	}
 	return timeout
+}
+
+// corpus lists the files of a @fuzz function's corpus, the package's
+// testdata/fuzz/NAME, in name order.
+func corpus(dir, name string) []string {
+	entries, err := os.ReadDir(filepath.Join(dir, "testdata", "fuzz", name))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") {
+			out = append(out, filepath.Join("testdata", "fuzz", name, e.Name()))
+		}
+	}
+	return out
+}
+
+// fuzz builds the package's test binary for fuzzing and runs its
+// @fuzz function opts.Fuzz under the engine (Options.Fuzz).
+func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result, error) {
+	found := false
+	var names []string
+	for _, f := range info.Fuzzes {
+		names = append(names, f.Name())
+		found = found || f.Name() == opts.Fuzz
+	}
+	if !found {
+		if len(names) == 0 {
+			return nil, fmt.Errorf("%s has no @fuzz function", dir)
+		}
+		return nil, fmt.Errorf("%s has no @fuzz function %s; it has %s", dir, opts.Fuzz, strings.Join(names, ", "))
+	}
+	if opts.Backend == "llvm" || opts.Cover {
+		return nil, fmt.Errorf("-fuzz builds with the C backend and without -cover")
+	}
+	if target.Host().OS == "windows" {
+		return nil, fmt.Errorf("-fuzz is not supported on Windows yet; the corpus still runs with the tests")
+	}
+	c, err := cgen.GenerateTests(info)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp("", "deox-fuzz-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	h, rt := cgen.Runtime()
+	for name, content := range map[string]string{"deox.h": h, "deox.c": rt, "prog.c": c, "fuzz.c": cgen.FuzzEngine()} {
+		if err := os.WriteFile(filepath.Join(tmp, name), []byte(content), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	host := target.Host()
+	cc := opts.CC
+	if cc == "" {
+		cc = target.HostCC(target.OnPath)
+	}
+	base := append(append([]string{}, opts.CFlags...), "-std=gnu11", "-O1", "-g", "-DDX_FUZZ", "-fno-omit-frame-pointer", "-I", tmp)
+	base = append(base, host.ThreadFlags()...)
+	base = append(base, host.CFlags()...)
+	base = append(base, "-Wno-unused", "-Wno-parentheses-equality")
+	// AddressSanitizer when the compiler has it: a fault in memory the
+	// runtime or C code touches is then a failure the input is kept for.
+	sanitize := []string{"-fsanitize=address"}
+	probe := exec.Command(cc, append(append([]string{}, sanitize...), "-x", "c", "-o", filepath.Join(tmp, "probe"), "-")...)
+	probe.Stdin = strings.NewReader("int main(void) { return 0; }\n")
+	if probe.Run() != nil {
+		sanitize = nil
+		fmt.Fprintf(out, "fuzzing without AddressSanitizer: %s does not have it\n", cc)
+	}
+	// Only the program's unit counts its edges: the engine and the
+	// runtime are what it measures with, not what it explores.
+	units := []struct {
+		src   string
+		flags []string
+	}{
+		{"prog.c", []string{"-fsanitize-coverage=trace-pc"}},
+		{"deox.c", nil},
+		{"fuzz.c", nil},
+	}
+	var objs []string
+	for _, u := range units {
+		obj := filepath.Join(tmp, strings.TrimSuffix(u.src, ".c")+".o")
+		args := append(append(append(append([]string{}, base...), sanitize...), u.flags...), "-c", "-o", obj, filepath.Join(tmp, u.src))
+		if ccOut, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("compiling %s for fuzzing failed:\n%s", u.src, ccOut)
+		}
+		objs = append(objs, obj)
+	}
+	bin := filepath.Join(tmp, "fuzz"+host.ExeSuffix())
+	args := append(append(append([]string{}, sanitize...), host.ThreadFlags()...), "-o", bin)
+	args = append(append(args, objs...), "-lm")
+	libs := cgen.Links(info)
+	args = append(args, target.HostLibraryFlags(libs)...)
+	for _, l := range libs {
+		if l != "m" {
+			args = append(args, "-l"+l)
+		}
+	}
+	args = append(args, host.LDFlags()...)
+	if ccOut, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("linking for fuzzing failed:\n%s", ccOut)
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	// The binary runs in the package's directory: what it is told is
+	// absolute.
+	seeds := filepath.Join(abs, "testdata", "fuzz", opts.Fuzz)
+	if err := os.MkdirAll(seeds, 0o755); err != nil {
+		return nil, err
+	}
+	work := opts.FuzzCache
+	if work == "" {
+		work = filepath.Join(tmp, "corpus")
+	}
+	if work, err = filepath.Abs(work); err != nil {
+		return nil, err
+	}
+	work = filepath.Join(work, fmt.Sprintf("%x", sha256.Sum256([]byte(abs)))[:16], opts.Fuzz)
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return nil, err
+	}
+	before := map[string]bool{}
+	for _, f := range corpus(dir, opts.Fuzz) {
+		before[filepath.Base(f)] = true
+	}
+	secs := int64(0)
+	if opts.FuzzTime > 0 {
+		secs = int64((opts.FuzzTime + time.Second - 1) / time.Second)
+	}
+	maxLen := opts.FuzzMaxLen
+	if maxLen <= 0 {
+		maxLen = 4096
+	}
+	fmt.Fprintf(out, "fuzzing %s; the inputs it keeps are in %s\n", opts.Fuzz, work)
+	cmd := exec.Command(bin, "--fuzz", opts.Fuzz, work, seeds, seeds, fmt.Sprint(secs), fmt.Sprint(maxLen), fmt.Sprint(opts.FuzzSeed))
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "ASAN_OPTIONS=abort_on_error=1:detect_leaks=0:symbolize=1")
+	cmd.Stdout = out
+	cmd.Stderr = out
+	runErr := cmd.Run()
+	var crashers []string
+	for _, f := range corpus(dir, opts.Fuzz) {
+		if !before[filepath.Base(f)] {
+			crashers = append(crashers, f)
+		}
+	}
+	res := &Result{Names: []string{opts.Fuzz}}
+	switch {
+	case len(crashers) > 0:
+		res.Failed = 1
+		for i, c := range crashers {
+			crashers[i] = filepath.Join(dir, c)
+		}
+		fmt.Fprintf(out, "FAIL %s: an input makes it fail, kept in %s; deox test %s now runs it\n", opts.Fuzz, strings.Join(crashers, ", "), dir)
+	case runErr != nil:
+		res.Failed = 1
+		fmt.Fprintf(out, "FAIL %s: %v\n", opts.Fuzz, runErr)
+	default:
+		res.Passed = 1
+		fmt.Fprintf(out, "ok   %s: no input made it fail\n", opts.Fuzz)
+	}
+	return res, nil
 }

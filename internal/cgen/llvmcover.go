@@ -91,6 +91,9 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 		for _, b := range info.Benches {
 			g.instance(b, nil)
 		}
+		for _, f := range info.Fuzzes {
+			g.instance(f, nil)
+		}
 	} else if mainFn == nil {
 		return "", "", &Error{"no main function"}
 	}

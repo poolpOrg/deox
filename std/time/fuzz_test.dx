@@ -1,0 +1,3 @@
+@fuzz fn parse_duration_never_panics(data: string) {
+    discard parse_duration(data)
+}
