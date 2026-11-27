@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
@@ -311,4 +312,137 @@ fn main() {
 	if !strings.HasPrefix(string(out), want) {
 		t.Errorf("printed:\n%s\nwant it to begin:\n%s", out, want)
 	}
+}
+
+// TestWasmTasks runs programs with tasks under wasmtime: pipe's
+// selftest prints what it prints natively, wordcount counts the same
+// files (in the order its tasks finish), and a program that spawns,
+// sends and receives on buffered and unbuffered channels, selects,
+// sleeps, locks and waits, then panics in a task, does all of it on
+// one thread; a deadlock is said to be one.
+func TestWasmTasks(t *testing.T) {
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen, for Asyncify")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	build := func(src, name string) string {
+		t.Helper()
+		mod := filepath.Join(dir, name+".wasm")
+		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+			t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", name, code, out, errs)
+		}
+		return mod
+	}
+	examples, _ := filepath.Abs(filepath.Join("..", "..", "examples"))
+	t.Run("pipe", func(t *testing.T) {
+		src := filepath.Join(examples, "pipe.dx")
+		want, errs, code := cli(t, cache, dir, "", "run", src, "selftest")
+		if code != 0 {
+			t.Fatalf("deox run pipe selftest: exit %d\n%s", code, errs)
+		}
+		got, err := exec.Command("wasmtime", "run", build(src, "pipe"), "selftest").CombinedOutput()
+		if err != nil || string(got) != want {
+			t.Errorf("pipe selftest under wasmtime: %v\n%s\nwant:\n%s", err, got, want)
+		}
+	})
+	t.Run("wordcount", func(t *testing.T) {
+		src := filepath.Join(examples, "wordcount.dx")
+		files := []string{"diff.dx", "md.dx", "csv.dx", "lisp.dx"}
+		cmd := exec.Command(driver(t), append([]string{"run", src}, files...)...)
+		cmd.Dir = examples
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache)
+		want, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := exec.Command("wasmtime", append([]string{"run", "--dir=" + examples + "::.", build(src, "wordcount")}, files...)...)
+		got, err := w.Output()
+		if err != nil {
+			t.Fatalf("wordcount under wasmtime: %v", err)
+		}
+		sorted := func(b []byte) string {
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			sort.Strings(lines)
+			return strings.Join(lines, "\n")
+		}
+		if sorted(got) != sorted(want) {
+			t.Errorf("wordcount under wasmtime:\n%s\nwant (in any order):\n%s", got, want)
+		}
+	})
+	t.Run("everything", func(t *testing.T) {
+		src := filepath.Join(dir, "tasks.dx")
+		text := `import "sync"
+import "time"
+
+fn main() {
+    // An unbuffered channel: each send waits for its receiver.
+    let c = chan int()
+    let tx = c.copy()
+    spawn fn() {
+        for i in 0..5 { tx <- i * i }
+        close(tx)
+    }
+    mut sum = 0
+    loop {
+        let v = <-c or break
+        sum += v
+    }
+    // Workers through a buffered channel, a wait group and a mutex.
+    let total = sync.mutex(0)
+    let done = sync.wait_group()
+    let jobs = chan int(4)
+    for w in 0..3 {
+        done.add(1)
+        let rx = jobs.copy()
+        let t = total.copy()
+        let d = done.copy()
+        spawn fn() {
+            loop {
+                let j = <-rx or break
+                time.sleep(time.milliseconds(1))
+                t.lock(fn(n) { n += j })
+            }
+            d.done()
+        }
+    }
+    for j in 1..21 { jobs <- j }
+    close(jobs)
+    done.wait()
+    // A select with a timer.
+    let quiet = chan int()
+    let timeout = time.after(time.milliseconds(20))
+    mut timed_out = false
+    select {
+        case v := <-quiet: { discard v }
+        case <-timeout:    timed_out = true
+    }
+    print(f"sum={sum} total={total.get(fn(n) => n)} timed_out={timed_out}")
+    let boom = chan ()()
+    let b = boom.copy()
+    spawn fn() {
+        let xs = [1, 2, 3]
+        let i: size = 7
+        print(f"{xs[i]}")
+        b <- ()
+    }
+    discard <-boom
+}
+`
+		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("wasmtime", "run", build(src, "tasks")).CombinedOutput()
+		if err == nil || !strings.HasPrefix(string(out), "sum=30 total=210 timed_out=true\npanic: index out of range") {
+			t.Errorf("under wasmtime: %v\n%s", err, out)
+		}
+		dead := filepath.Join(dir, "dead.dx")
+		if err := os.WriteFile(dead, []byte("fn main() {\n    let c = chan int()\n    discard <-c\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err = exec.Command("wasmtime", "run", build(dead, "dead")).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "panic: every task is waiting, and nothing can wake one: a deadlock") {
+			t.Errorf("a deadlock under wasmtime: %v\n%s", err, out)
+		}
+	})
 }

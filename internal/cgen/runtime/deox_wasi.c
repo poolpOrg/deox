@@ -84,8 +84,19 @@ static uint64_t dx_wasi_splitmix(uint64_t *state) {
 int dx_argc;
 char **dx_argv;
 
-/* There is no scheduler to tell that a call may block. */
+/* A call that may block lets the other tasks run first, as a hosted
+ * build's hands its processor to them for the call: on one thread that
+ * is the only way a task that loops on reads lets another write. A
+ * program with no tasks has nothing to let run. */
+#if !defined(DX_WASM_NO_TASKS)
+void dx_yield(void);
+static inline uint32_t dx_block_begin(void) {
+	dx_yield();
+	return 0;
+}
+#else
 static inline uint32_t dx_block_begin(void) { return 0; }
+#endif
 static void dx_block_end(uint32_t call) { (void)call; }
 
 static char *dx_cstr(dx_string s) {
@@ -582,6 +593,7 @@ int dx_rt_read_dir(dx_string path, dx_list_raw *names, dx_list_raw *kinds) {
 
 int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 	(void)stop;
+	dx_block_begin();
 	if (max == 0) {
 		*out = dx_str_from("", 0);
 		return 0;
@@ -606,6 +618,7 @@ int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
 
 int dx_rt_read_all(int fd, dx_string *out, dx_chan *stop) {
 	(void)stop;
+	dx_block_begin();
 	struct stat st;
 	dx_size cap = 0;
 	if (fstat(fd, &st) == 0 && st.st_size > 0) cap = (dx_size)st.st_size;
@@ -637,6 +650,7 @@ int dx_rt_read_all(int fd, dx_string *out, dx_chan *stop) {
 }
 
 static int dx_wasi_write_all(int fd, const char *p, dx_size left) {
+	dx_block_begin();
 	while (left > 0) {
 		ssize_t n = write(fd, p, (size_t)left);
 		if (n < 0) {
@@ -731,16 +745,7 @@ int dx_rt_kill(int pid, int signo) {
 	return ENOSYS;
 }
 
-dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *)) {
-	(void)elem_size;
-	(void)cap;
-	(void)drop_elem;
-	dx_panic_cstr("a channel needs tasks, which wasi/wasm32 has none of");
-}
 
-void dx_chan_drop(dx_chan *c) {
-	if (c != NULL) dx_panic_cstr("a channel needs tasks, which wasi/wasm32 has none of");
-}
 
 void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
 	(void)signo;
@@ -751,11 +756,6 @@ void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
 /* The system's text for an error code, and the clock. */
 const char *dx_rt_strerror(int code) { return strerror(code); }
 
-void dx_sleep_ns(int64_t ns) {
-	if (ns <= 0) return;
-	struct timespec ts = { (time_t)(ns / 1000000000), (long)(ns % 1000000000) };
-	while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
-}
 
 /* Randomness: WASI's random_get, through getentropy, 256 bytes a call. */
 static void dx_wasi_random(unsigned char *p, dx_size n) {
@@ -785,6 +785,29 @@ dx_string dx_rt_random_bytes(dx_size n) {
 
 __attribute__((noreturn)) void dx_exit(int code) { exit(code); }
 
+#if !defined(DX_WASM_NO_TASKS)
+/* Tasks, channels and the scheduler. A program that has none is linked
+ * with this file compiled without them (DX_WASM_NO_TASKS), and runs
+ * without Asyncify (internal/wasmbuild). */
+#include "deox_tasks.c"
+#else
+void dx_sleep_ns(int64_t ns) {
+	if (ns <= 0) return;
+	struct timespec ts = { (time_t)(ns / 1000000000), (long)(ns % 1000000000) };
+	while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
+}
+#endif
+
+static int dx_wasm_argc;
+static char **dx_wasm_argv;
+static int dx_wasm_status;
+
+static void dx_wasm_main_task(void *arg) {
+	(void)arg;
+	if (dx_test_main != NULL) dx_wasm_status = dx_test_main(dx_wasm_argc, dx_wasm_argv);
+	else dx_start();
+}
+
 int main(int argc, char **argv) {
 	dx_argc = argc;
 	dx_argv = argv;
@@ -804,7 +827,14 @@ int main(int argc, char **argv) {
 		}
 		for (int i = 0; i < 6; i++) *keys[i] = words[i];
 	}
-	if (dx_test_main != NULL) return dx_test_main(argc, argv);
-	dx_start();
-	return 0;
+	/* The program, or its tests, is the first task: when it ends, the
+	 * program ends, whatever the others are doing, as a hosted one does. */
+	dx_wasm_argc = argc;
+	dx_wasm_argv = argv;
+#if !defined(DX_WASM_NO_TASKS)
+	dx_wasm_run_main(dx_wasm_main_task, NULL);
+#else
+	dx_wasm_main_task(NULL);
+#endif
+	return dx_wasm_status;
 }

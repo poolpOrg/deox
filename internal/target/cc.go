@@ -84,7 +84,7 @@ func MathFlags() []string {
 // except for Windows, where it would link winpthreads as a DLL the
 // program then needs beside it (LDFlags links it in).
 func (t Target) ThreadFlags() []string {
-	if t.Resolve().OS == "windows" || t.NoTasks() {
+	if t.Resolve().OS == "windows" || t.FreeRuntime() {
 		return nil
 	}
 	return []string{"-pthread"}

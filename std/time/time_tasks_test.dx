@@ -1,4 +1,4 @@
-@build(os != "none" && os != "wasi")
+@build(os != "none")
 
 // The tests of time_test.dx that need tasks or channels, which a target with
 // none of them (wasi/wasm32) does not run.

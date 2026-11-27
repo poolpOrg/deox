@@ -408,6 +408,43 @@ The steps, after the first three of the freestanding build:
    queue and parks where the hosted one would, and Asyncify does the
    switch. Test: `wordcount` and `pipe` under wasmtime, and the price in
    code size and time measured against step 1.
+
+   *Done.* `runtime/deox_tasks.c` is a scheduler on one thread: a task
+   is a 256 KiB stack of its own in linear memory, the hosted default,
+   and a 64 KiB buffer for Asyncify, binaryen's pass that lets a
+   function return with its frame saved and be called again to go on.
+   Parking unwinds the task's frames to the scheduler, which Asyncify
+   leaves alone; running it again rewinds them. The park is an import,
+   `dx.park`, that a module of four instructions (`deox_park.wat`)
+   provides once `wasm-merge` has joined it to the program: called, it
+   starts the unwind; called again by the rewind, as Asyncify calls an
+   import that unwound, it stops it. The stack pointer, a global the
+   unwind does not save, the chain of cleanups and the stack's limit
+   are switched with the task. Channels, select and wait groups are the
+   hosted runtime's own code, copied, with locks that are nothing on one
+   thread; the mutex is a queue; a sleeper waits on a deadline list and
+   the scheduler sleeps the thread until the first. A call that would
+   block in a hosted build (opening, reading, writing) lets the other
+   tasks run first, as a hosted one hands its processor on: a task that
+   loops on reads would otherwise starve the one that writes. When every
+   task waits and none sleeps, the program panics with a deadlock where
+   a hosted one would wait for ever: nothing outside can wake one here.
+   The build links a program first without the scheduler; only one that
+   has tasks needs binaryen, and goes through `wasm-opt --asyncify`,
+   `wasm-merge` and `wasm-opt -O2`.
+
+   `pipe`'s selftest prints under wasmtime what it prints natively, and
+   `wordcount` counts the same files, in the order its tasks finish. The
+   price, for `pipe` without the names: 105.6 KB of module without
+   Asyncify, which cannot run, against 157.8 KB with it, half again,
+   since what can reach a park includes every indirect call. In time,
+   `pipe -limit 300000` takes 0.3 s under wasmtime and 1.5 s natively:
+   it is handoffs between stages, which one thread does without waking
+   another, and a program that computes in parallel would go the other
+   way, as WebAssembly here has one thread. Over the standard library,
+   62 packages pass 561 tests under wasmtime, the 19 that are sockets,
+   processes, terminals and OpenSSL have no file there, and ffi, which
+   calls C, is skipped. `TestWasmTasks` holds it.
 4. **A browser host**: imports for output and fetch, and a page that
    runs a program. Stack switching replaces Asyncify wherever it is
    available.

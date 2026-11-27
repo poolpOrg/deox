@@ -75,29 +75,85 @@ func Build(o Options) error {
 	}
 	base = append(base, t.CFlags()...)
 	base = append(base, o.CFlags...)
-	var objs []string
-	for _, unit := range []struct {
-		name string
-		free bool
-	}{{"prog", true}, {"deox_rt", true}, {"host", false}} {
-		obj := filepath.Join(tmp, unit.name+".o")
+	compile := func(src, obj string, free bool, extra ...string) error {
 		args := append([]string{}, base...)
-		if unit.free {
+		if free {
 			// The program and the runtime see no C library, as for none.
 			args = append(args, "-ffreestanding", "-fno-builtin")
 		}
-		args = append(args, "-c", filepath.Join(tmp, unit.name+".c"), "-o", obj)
+		args = append(append(args, extra...), "-c", filepath.Join(tmp, src), "-o", filepath.Join(tmp, obj))
 		if out, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("compiling %s for %s failed:\n%s", unit.name, t, out)
+			return fmt.Errorf("compiling %s for %s failed:\n%s", src, t, out)
 		}
-		objs = append(objs, obj)
+		return nil
+	}
+	for _, u := range [][2]string{{"prog.c", "prog.o"}, {"deox_rt.c", "deox_rt.o"}} {
+		if err := compile(u[0], u[1], true); err != nil {
+			return err
+		}
+	}
+	// The host twice: without tasks, for a program that has none, which
+	// then needs no Asyncify and no binaryen; and with them.
+	if err := compile("host.c", "host_plain.o", false, "-DDX_WASM_NO_TASKS=1"); err != nil {
+		return err
+	}
+	if err := compile("host.c", "host_tasks.o", false); err != nil {
+		return err
 	}
 	// An 8 MiB stack, as the other systems give, at the bottom of
 	// memory, below the data, where the prologue's check guards it.
-	link := append(append([]string{"--target=" + t.Triple(), "--sysroot=" + root, "-o", o.Out}, objs...),
-		"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
-	if out, err := exec.Command(clang, link...).CombinedOutput(); err != nil {
+	// clang would run binaryen's wasm-opt itself when it finds it, which
+	// drops the names Asyncify is told about: it is run here instead.
+	link := func(host, out string) ([]byte, error) {
+		args := []string{"--target=" + t.Triple(), "--sysroot=" + root, "--no-wasm-opt", "-o", out,
+			filepath.Join(tmp, "prog.o"), filepath.Join(tmp, "deox_rt.o"), filepath.Join(tmp, host),
+			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid"}
+		return exec.Command(clang, args...).CombinedOutput()
+	}
+	plain := filepath.Join(tmp, "plain.wasm")
+	if _, err := link("host_plain.o", plain); err == nil {
+		data, err := os.ReadFile(plain)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(o.Out, data, 0o755)
+	}
+	linked := filepath.Join(tmp, "linked.wasm")
+	if out, err := link("host_tasks.o", linked); err != nil {
 		return fmt.Errorf("linking for %s failed:\n%s", t, out)
+	}
+	return asyncify(linked, o.Out, tmp)
+}
+
+// asyncify makes a module whose tasks park (it imports dx.park) one a
+// WASI runtime runs: binaryen's Asyncify instruments what can reach the
+// park, the scheduler excepted, then the park's module is merged in and
+// the whole optimised. The names are kept, for wasmtime's traces.
+func asyncify(in, out, tmp string) error {
+	for _, tool := range []string{"wasm-opt", "wasm-as", "wasm-merge"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			return fmt.Errorf("the program has tasks, which WebAssembly runs through binaryen's Asyncify, and there is no %s (binaryen)", tool)
+		}
+	}
+	async := filepath.Join(tmp, "async.wasm")
+	if o, err := exec.Command("wasm-opt", "-g", "--asyncify", "--pass-arg=asyncify-imports@dx.park",
+		"--pass-arg=asyncify-removelist@dx_wasm_schedule,main,__main_argc_argv,__original_main,_start",
+		in, "-o", async).CombinedOutput(); err != nil {
+		return fmt.Errorf("asyncify failed:\n%s", o)
+	}
+	wat, park := filepath.Join(tmp, "park.wat"), filepath.Join(tmp, "park.wasm")
+	if err := os.WriteFile(wat, []byte(cgen.WasmPark()), 0o644); err != nil {
+		return err
+	}
+	if o, err := exec.Command("wasm-as", wat, "-o", park).CombinedOutput(); err != nil {
+		return fmt.Errorf("assembling the park failed:\n%s", o)
+	}
+	merged := filepath.Join(tmp, "merged.wasm")
+	if o, err := exec.Command("wasm-merge", "-g", async, "prog", park, "dx", "-o", merged).CombinedOutput(); err != nil {
+		return fmt.Errorf("merging the park failed:\n%s", o)
+	}
+	if o, err := exec.Command("wasm-opt", "-g", "-O2", merged, "-o", out).CombinedOutput(); err != nil {
+		return fmt.Errorf("optimising failed:\n%s", o)
 	}
 	return nil
 }

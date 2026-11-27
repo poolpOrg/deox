@@ -1,4 +1,4 @@
-@build(os == "none" || os == "wasi")
+@build(os == "none")
 
 // A target with no tasks (none/ARCH, wasi/wasm32) computes the lanes in turn, as
 // derive does for one lane or when asked to: the tag is the same.

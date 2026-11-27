@@ -1,0 +1,582 @@
+/* Tasks for a WebAssembly build (-target wasi/wasm32), on one thread
+ * (docs/freestanding.md). deox_wasi.c includes this. A task is a
+ * shadow stack of its own in linear memory and a buffer of its own for
+ * Asyncify, binaryen's pass that lets a function return to its caller
+ * with its frame saved and be called again to go on: parking a task
+ * unwinds its frames back to the scheduler (dx_wasm_schedule, which is
+ * not instrumented), and running it again rewinds them. The park is the
+ * import dx.park, a module of four instructions (deox_park.wat) that
+ * the build merges in after Asyncify: called, it starts the unwind;
+ * called again by the rewind, it stops it.
+ *
+ * WebAssembly's stack pointer is the global __stack_pointer, which the
+ * unwind leaves as it was in the task: the scheduler sets it to each
+ * task's own. What else belongs to a task, the chain of cleanups a
+ * panic runs and the stack's limit, is switched with it.
+ *
+ * Channels, select and wait groups are the hosted runtime's own code
+ * (deox.c), copied: a lock is nothing on one thread, and parking and
+ * readying a task are this scheduler's. */
+
+typedef int dx_lock_t;
+
+/* The freestanding runtime's chain of cleanups (deox_free.c), which is
+ * the running task's. */
+extern dx_pad *dx_pads;
+#define dx_lock_nop(m) ((void)(m))
+
+__attribute__((import_module("dx"), import_name("park"))) void dx_wasm_park_import(void *data);
+__attribute__((import_module("asyncify"), import_name("stop_unwind"))) void dx_asyncify_stop_unwind(void);
+__attribute__((import_module("asyncify"), import_name("start_rewind"))) void dx_asyncify_start_rewind(void *data);
+
+__asm__(".globaltype __stack_pointer, i32");
+static inline uintptr_t dx_wasm_get_sp(void) {
+	uintptr_t sp;
+	__asm__ volatile("global.get __stack_pointer\n\tlocal.set %0" : "=r"(sp));
+	return sp;
+}
+static inline void dx_wasm_set_sp(uintptr_t sp) { __asm__ volatile("local.get %0\n\tglobal.set __stack_pointer" ::"r"(sp)); }
+
+#define DX_WASM_STACK (256 * 1024)  /* a task's stack, as the hosted default */
+#define DX_WASM_FRAMES (64 * 1024)  /* what Asyncify saves of a parked task's frames */
+
+enum { DX_WAIT_NONE, DX_WAIT_CHAN_SEND, DX_WAIT_CHAN_RECV, DX_WAIT_SELECT, DX_WAIT_FOREVER, DX_WAIT_SLEEP, DX_WAIT_FD, DX_WAIT_WG, DX_WAIT_MUTEX };
+
+typedef struct { void *start, *end; } dx_wasm_frames;
+
+struct dx_task {
+	void (*fn)(void *);
+	void *arg;
+	char *stack;            /* DX_WASM_STACK bytes */
+	dx_wasm_frames *frames; /* and DX_WASM_FRAMES after it */
+	uintptr_t sp;           /* where its stack pointer was when it parked */
+	dx_pad *pads;           /* its cleanups, while it is not running */
+	bool started, done;
+	int64_t wake;           /* a sleeper's deadline */
+	dx_task *next;          /* in the run queue or among the sleepers */
+};
+
+static dx_task *dx_wasm_cur, *dx_wasm_main;
+static dx_task *dx_wasm_runq, *dx_wasm_runq_tail, *dx_wasm_sleepers;
+static volatile int dx_wasm_unwinding, dx_wasm_rewinding;
+static uint32_t dx_rand_state = 2463534242u;
+
+static uint32_t dx_rand(void) {
+	uint32_t x = dx_rand_state;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	return dx_rand_state = x;
+}
+
+static dx_task *dx_current(void) { return dx_wasm_cur; }
+
+static void dx_ready(dx_task *t) {
+	t->next = NULL;
+	if (dx_wasm_runq_tail) dx_wasm_runq_tail->next = t;
+	else dx_wasm_runq = t;
+	dx_wasm_runq_tail = t;
+}
+
+static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
+	dx_task *t = calloc(1, sizeof *t);
+	char *mem = malloc(DX_WASM_STACK + sizeof(dx_wasm_frames) + DX_WASM_FRAMES);
+	if (t == NULL || mem == NULL) dx_panic_cstr("out of memory");
+	t->fn = fn;
+	t->arg = arg;
+	t->stack = mem;
+	t->frames = (dx_wasm_frames *)(mem + DX_WASM_STACK);
+	t->frames->start = (char *)t->frames + sizeof(dx_wasm_frames);
+	t->frames->end = (char *)t->frames->start + DX_WASM_FRAMES;
+	return t;
+}
+
+/* Gives up the thread until something readies the task: the frames go
+ * into the task's buffer and the scheduler runs another. Under
+ * Asyncify, the code before the import does not run again on the
+ * rewind: what is after it does. */
+static __attribute__((noinline)) void dx_wasm_park(void) {
+	dx_task *t = dx_wasm_cur;
+	t->sp = dx_wasm_get_sp();
+	dx_wasm_unwinding = 1;
+	dx_wasm_park_import(t->frames);
+	dx_wasm_rewinding = 0;
+}
+
+static void dx_park(int why, void *on, dx_lock_t **mus, int n) {
+	(void)why;
+	(void)on;
+	(void)mus;
+	(void)n;
+	dx_wasm_park();
+}
+
+void dx_spawn(void (*fn)(void *), void *ctx) { dx_ready(dx_task_new(fn, ctx)); }
+
+void dx_yield(void) {
+	dx_ready(dx_wasm_cur);
+	dx_wasm_park();
+}
+
+/* A sleeper waits in deadline order; the scheduler wakes it when the
+ * clock has passed its deadline and sleeps the thread when nothing else
+ * can run. */
+void dx_sleep_ns(int64_t ns) {
+	if (ns <= 0) {
+		dx_yield();
+		return;
+	}
+	dx_task *t = dx_wasm_cur;
+	t->wake = dx_now_ns() + ns;
+	dx_task **p = &dx_wasm_sleepers;
+	while (*p && (*p)->wake <= t->wake) p = &(*p)->next;
+	t->next = *p;
+	*p = t;
+	dx_wasm_park();
+}
+
+/* Sleeps for ns or until stop is closed or has a value, which is taken:
+ * true when the time passed. The stop channel is looked at between
+ * sleeps of at most a millisecond, which on one thread costs a wake-up
+ * a millisecond while it waits. */
+bool dx_sleep_or(int64_t ns, dx_chan *stop) {
+	int64_t end = dx_now_ns() + ns;
+	for (;;) {
+		if (stop != NULL) {
+			char tmp[64];
+			void *p = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+			int r = dx_chan_try_recv(stop, p);
+			if (p != (void *)tmp) free(p);
+			if (r != 0) return false;
+		}
+		int64_t left = end - dx_now_ns();
+		if (left <= 0) return true;
+		dx_sleep_ns(left < 1000000 ? left : 1000000);
+	}
+}
+
+
+/* A waiter is a parked task's place in a channel queue. For a select,
+ * several waiters share one dx_sel; the first channel to fire claims it
+ * with a compare-and-swap, and the others find it taken. */
+typedef struct dx_sel {
+	int fired; /* 0 open, 1 claimed */
+	int index;
+} dx_sel;
+
+struct dx_waiter {
+	dx_task *task;
+	void *elem;
+	dx_sel *sel;
+	int index;
+	bool ok; /* set by the waker: a value arrived (false: closed) */
+	dx_waiter *next;
+};
+
+static void dx_wq_push(dx_waiter **head, dx_waiter **tail, dx_waiter *w) {
+	w->next = NULL;
+	if (*tail) (*tail)->next = w; else *head = w;
+	*tail = w;
+}
+
+static void dx_wq_remove(dx_waiter **head, dx_waiter **tail, dx_waiter *w) {
+	dx_waiter *prev = NULL;
+	for (dx_waiter *x = *head; x; prev = x, x = x->next) {
+		if (x != w) continue;
+		if (prev) prev->next = x->next; else *head = x->next;
+		if (*tail == x) *tail = prev;
+		return;
+	}
+}
+
+/* dx_wq_claim pops the first waiter whose select (if any) has not fired. */
+static dx_waiter *dx_wq_claim(dx_waiter **head, dx_waiter **tail) {
+	dx_waiter *prev = NULL;
+	for (dx_waiter *w = *head; w; prev = w, w = w->next) {
+		if (w->sel) {
+			int expected = 0;
+			if (!__atomic_compare_exchange_n(&w->sel->fired, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+				continue;
+			w->sel->index = w->index;
+		}
+		if (prev) prev->next = w->next; else *head = w->next;
+		if (*tail == w) *tail = prev;
+		return w;
+	}
+	return NULL;
+}
+
+dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *)) {
+	dx_chan *c = calloc(1, sizeof *c);
+	if (c == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(&c->hdr);
+	if (cap > 0) {
+		c->buf = malloc(elem_size * cap);
+		if (c->buf == NULL) dx_panic_cstr("out of memory");
+	}
+	c->elem = elem_size;
+	c->cap = cap;
+	c->drop_elem = drop_elem;
+	dx_lock_nop(&c->mu);
+	return c;
+}
+
+static void dx_chan_put(dx_chan *c, const void *elem) {
+	dx_size tail = (c->head + c->len) % c->cap;
+	memcpy(c->buf + tail * c->elem, elem, c->elem);
+	c->len++;
+}
+
+static void dx_chan_take(dx_chan *c, void *out) {
+	memcpy(out, c->buf + c->head * c->elem, c->elem);
+	c->head = (c->head + 1) % c->cap;
+	c->len--;
+}
+
+/* With c locked: try to complete a send without waiting. */
+static bool dx_send_now(dx_chan *c, const void *elem) {
+	if (c->closed) {
+		dx_lock_nop(&c->mu);
+		dx_panic_cstr("send on closed channel");
+	}
+	dx_waiter *r = dx_wq_claim(&c->recvq, &c->recvq_tail);
+	if (r) {
+		memcpy(r->elem, elem, c->elem);
+		r->ok = true;
+		dx_ready(r->task);
+		return true;
+	}
+	if (c->cap > 0 && c->len < c->cap) {
+		dx_chan_put(c, elem);
+		return true;
+	}
+	return false;
+}
+
+/* With c locked: try to complete a receive without waiting. Returns 1
+ * with a value, -1 when closed and drained, 0 when it would wait. */
+static int dx_recv_now(dx_chan *c, void *out) {
+	if (c->len > 0) {
+		dx_chan_take(c, out);
+		/* Make room for a parked sender. */
+		dx_waiter *s = dx_wq_claim(&c->sendq, &c->sendq_tail);
+		if (s) {
+			dx_chan_put(c, s->elem);
+			s->ok = true;
+			dx_ready(s->task);
+		}
+		return 1;
+	}
+	dx_waiter *s = dx_wq_claim(&c->sendq, &c->sendq_tail);
+	if (s) {
+		memcpy(out, s->elem, c->elem);
+		s->ok = true;
+		dx_ready(s->task);
+		return 1;
+	}
+	if (c->closed) return -1;
+	return 0;
+}
+
+void dx_chan_send(dx_chan *c, const void *elem) {
+	dx_lock_nop(&c->mu);
+	if (dx_send_now(c, elem)) {
+		dx_lock_nop(&c->mu);
+		return;
+	}
+	dx_waiter w = { dx_current(), (void *)elem, NULL, 0, false, NULL };
+	dx_wq_push(&c->sendq, &c->sendq_tail, &w);
+	dx_lock_t *mu = &c->mu;
+	dx_park(DX_WAIT_CHAN_SEND, c, &mu, 1);
+	if (!w.ok) dx_panic_cstr("send on closed channel");
+}
+
+bool dx_chan_recv(dx_chan *c, void *out) {
+	dx_lock_nop(&c->mu);
+	int r = dx_recv_now(c, out);
+	if (r != 0) {
+		dx_lock_nop(&c->mu);
+		return r > 0;
+	}
+	dx_waiter w = { dx_current(), out, NULL, 0, false, NULL };
+	dx_wq_push(&c->recvq, &c->recvq_tail, &w);
+	dx_lock_t *mu = &c->mu;
+	dx_park(DX_WAIT_CHAN_RECV, c, &mu, 1);
+	return w.ok;
+}
+
+bool dx_chan_try_send(dx_chan *c, const void *elem) {
+	dx_lock_nop(&c->mu);
+	bool ok = dx_send_now(c, elem);
+	dx_lock_nop(&c->mu);
+	return ok;
+}
+
+int dx_chan_try_recv(dx_chan *c, void *out) {
+	dx_lock_nop(&c->mu);
+	int r = dx_recv_now(c, out);
+	dx_lock_nop(&c->mu);
+	return r;
+}
+
+void dx_chan_close(dx_chan *c) {
+	dx_lock_nop(&c->mu);
+	c->closed = true;
+	dx_waiter *w;
+	while ((w = dx_wq_claim(&c->recvq, &c->recvq_tail)) != NULL) {
+		w->ok = false;
+		dx_ready(w->task);
+	}
+	while ((w = dx_wq_claim(&c->sendq, &c->sendq_tail)) != NULL) {
+		w->ok = false;
+		dx_ready(w->task);
+	}
+	dx_lock_nop(&c->mu);
+}
+
+void dx_chan_drop(dx_chan *c) {
+	if (!dx_dec(&c->hdr)) return;
+	if (c->drop_elem != NULL) {
+		while (c->len > 0) {
+			char tmp[256];
+			void *p = c->elem <= sizeof tmp ? (void *)tmp : malloc(c->elem);
+			dx_chan_take(c, p);
+			c->drop_elem(p);
+			if (p != (void *)tmp) free(p);
+		}
+	}
+	dx_lock_nop(&c->mu);
+	free(c->buf);
+	free(c);
+}
+
+
+static int dx_cmp_chan(const void *a, const void *b) {
+	dx_chan *x = *(dx_chan *const *)a, *y = *(dx_chan *const *)b;
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
+int dx_select(dx_sel_case *cases, int n, bool has_default) {
+	if (n == 0) {
+		if (has_default) return -1;
+		dx_park(DX_WAIT_FOREVER, NULL, NULL, 0); /* blocks forever, as in Go */
+		return -1;
+	}
+	/* Lock every channel once, in address order, so readiness is judged
+	 * atomically and the park cannot miss a wake-up. */
+	dx_chan **locks = malloc(sizeof(dx_chan *) * (dx_size)n);
+	int nl = 0;
+	for (int i = 0; i < n; i++) locks[nl++] = cases[i].c;
+	qsort(locks, (dx_size)nl, sizeof(dx_chan *), dx_cmp_chan);
+	int m = 0;
+	for (int i = 0; i < nl; i++)
+		if (m == 0 || locks[m - 1] != locks[i]) locks[m++] = locks[i];
+	nl = m;
+	for (int i = 0; i < nl; i++) dx_lock_nop(&locks[i]->mu);
+
+	int start = (int)(dx_rand() % (uint32_t)n);
+	for (int k = 0; k < n; k++) {
+		int i = (start + k) % n;
+		dx_sel_case *sc = &cases[i];
+		if (sc->dir == 1) {
+			if (sc->c->closed) {
+				for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
+				free(locks);
+				dx_panic_cstr("send on closed channel");
+			}
+			if (dx_send_now(sc->c, sc->elem)) {
+				for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
+				free(locks);
+				return i;
+			}
+		} else {
+			int r = dx_recv_now(sc->c, sc->elem);
+			if (r != 0) {
+				sc->ok = r > 0;
+				for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
+				free(locks);
+				return i;
+			}
+		}
+	}
+	if (has_default) {
+		for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
+		free(locks);
+		return -1;
+	}
+	/* Nothing ready: wait on all of them. */
+	dx_sel sel = { 0, -1 };
+	dx_waiter *ws = calloc((dx_size)n, sizeof *ws);
+	dx_task *t = dx_current();
+	for (int i = 0; i < n; i++) {
+		ws[i].task = t;
+		ws[i].elem = cases[i].elem;
+		ws[i].sel = &sel;
+		ws[i].index = i;
+		if (cases[i].dir == 1) dx_wq_push(&cases[i].c->sendq, &cases[i].c->sendq_tail, &ws[i]);
+		else dx_wq_push(&cases[i].c->recvq, &cases[i].c->recvq_tail, &ws[i]);
+	}
+	dx_lock_t **mus = malloc(sizeof(dx_lock_t *) * (dx_size)nl);
+	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
+	dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
+	/* Woken: one case fired. Withdraw the other waiters. */
+	for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
+	int chosen = sel.index;
+	for (int i = 0; i < n; i++) {
+		if (i == chosen) continue;
+		if (cases[i].dir == 1) dx_wq_remove(&cases[i].c->sendq, &cases[i].c->sendq_tail, &ws[i]);
+		else dx_wq_remove(&cases[i].c->recvq, &cases[i].c->recvq_tail, &ws[i]);
+	}
+	for (int j = 0; j < nl; j++) dx_lock_nop(&locks[j]->mu);
+	bool ok = ws[chosen].ok;
+	free(mus);
+	free(locks);
+	free(ws);
+	if (cases[chosen].dir == 1) {
+		if (!ok) dx_panic_cstr("send on closed channel");
+	} else {
+		cases[chosen].ok = ok;
+	}
+	return chosen;
+}
+
+dx_wg *dx_wg_new(void) {
+	dx_wg *w = malloc(sizeof *w);
+	dx_hdr_init(&w->hdr);
+	dx_lock_nop(&w->mu);
+	w->count = 0;
+	w->head = w->tail = NULL;
+	return w;
+}
+
+void dx_wg_add(dx_wg *w, dx_int n) {
+	dx_lock_nop(&w->mu);
+	w->count += n;
+	if (w->count < 0) {
+		dx_lock_nop(&w->mu);
+		dx_panic_cstr("wait group count went negative");
+	}
+	if (w->count == 0) {
+		dx_waiter *x;
+		while ((x = dx_wq_claim(&w->head, &w->tail)) != NULL) dx_ready(x->task);
+	}
+	dx_lock_nop(&w->mu);
+}
+
+void dx_wg_wait(dx_wg *w) {
+	dx_lock_nop(&w->mu);
+	if (w->count == 0) {
+		dx_lock_nop(&w->mu);
+		return;
+	}
+	dx_waiter x = { dx_current(), NULL, NULL, 0, false, NULL };
+	dx_wq_push(&w->head, &w->tail, &x);
+	dx_lock_t *mu = &w->mu;
+	dx_park(DX_WAIT_WG, w, &mu, 1);
+}
+
+void dx_wg_free(dx_wg *w) {
+	dx_lock_nop(&w->mu);
+	free(w);
+}
+
+/* A mutex on one thread: taken, or the task waits its turn, in order. */
+void dx_mutex_init(dx_mutex *m) {
+	m->state = 0;
+	m->head = m->tail = NULL;
+}
+
+void dx_mutex_lock(dx_mutex *m) {
+	if (m->state == 0) {
+		m->state = 1;
+		return;
+	}
+	dx_waiter w = { dx_wasm_cur, NULL, NULL, 0, false, NULL };
+	if (m->tail) m->tail->next = &w;
+	else m->head = &w;
+	m->tail = &w;
+	dx_wasm_park();
+	/* Handed over by the unlock: the mutex is this task's. */
+}
+
+void dx_mutex_unlock(dx_mutex *m) {
+	dx_waiter *w = m->head;
+	if (w == NULL) {
+		m->state = 0;
+		return;
+	}
+	m->head = w->next;
+	if (m->tail == w) m->tail = NULL;
+	dx_ready(w->task);
+}
+
+void dx_mutex_destroy(dx_mutex *m) { (void)m; }
+
+static void __attribute__((noinline)) dx_wasm_enter(dx_task *t) {
+	void (*volatile fn)(void *) = t->fn;
+	fn(t->arg);
+}
+
+/* The scheduler: runs the ready tasks in turn until the main task has
+ * ended, waking the sleepers whose time has come, and sleeping the
+ * thread until the first of them when nothing else can run. It is left
+ * out of Asyncify's instrumentation, so that an unwind ends in it. */
+static __attribute__((noinline)) void dx_wasm_schedule(void) {
+	uintptr_t sp = dx_wasm_get_sp();
+	for (;;) {
+		int64_t now = dx_wasm_sleepers ? dx_now_ns() : 0;
+		while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
+			dx_task *s = dx_wasm_sleepers;
+			dx_wasm_sleepers = s->next;
+			dx_ready(s);
+		}
+		dx_task *t = dx_wasm_runq;
+		if (t == NULL) {
+			if (dx_wasm_sleepers == NULL) {
+				/* Every task waits on another, and nothing from outside
+				 * can come: WebAssembly here has no I/O to wait for. */
+				dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
+			}
+			struct timespec ts;
+			int64_t d = dx_wasm_sleepers->wake - now;
+			ts.tv_sec = (time_t)(d / 1000000000);
+			ts.tv_nsec = (long)(d % 1000000000);
+			nanosleep(&ts, NULL);
+			continue;
+		}
+		dx_wasm_runq = t->next;
+		if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
+		dx_wasm_cur = t;
+		dx_pads = t->pads;
+		dx_stack_limit = (uintptr_t)t->stack;
+		if (t->started) {
+			dx_wasm_set_sp(t->sp);
+			dx_wasm_rewinding = 1;
+			dx_asyncify_start_rewind(t->frames);
+		} else {
+			t->started = true;
+			dx_wasm_set_sp(((uintptr_t)t->stack + DX_WASM_STACK) & ~(uintptr_t)15);
+		}
+		dx_wasm_enter(t);
+		dx_wasm_set_sp(sp);
+		if (dx_wasm_unwinding) {
+			dx_asyncify_stop_unwind();
+			dx_wasm_unwinding = 0;
+			t->pads = dx_pads;
+			continue;
+		}
+		/* Ended. The main task's end is the program's. */
+		t->done = true;
+		if (t == dx_wasm_main) return;
+		free(t->stack);
+		free(t);
+	}
+}
+
+/* Runs fn(arg) as the main task, and the others as they come, until it
+ * returns. */
+static void dx_wasm_run_main(void (*fn)(void *), void *arg) {
+	dx_wasm_main = dx_task_new(fn, arg);
+	dx_ready(dx_wasm_main);
+	dx_wasm_schedule();
+}

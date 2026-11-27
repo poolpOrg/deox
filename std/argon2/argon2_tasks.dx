@@ -1,4 +1,4 @@
-@build(os != "none" && os != "wasi")
+@build(os != "none")
 
 // The lanes of Argon2 computed by as many tasks, for a target that has
 // them; argon2_flat.dx computes them in turn where there are none.

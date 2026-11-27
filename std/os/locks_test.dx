@@ -1,0 +1,39 @@
+@build(os != "none" && os != "wasi")
+
+// File locks, which WASI does not have.
+
+import "strings"
+
+@test fn locks_exclude_and_wait() -> Result[(), io.Error] {
+    let root = scratch("lock")?
+    let path = root + "/f"
+    write_file(path, "")?
+    let a = open(path)?
+    let b = open(path)?
+    assert(a.try_lock()?, "the first takes the lock")
+    assert(!b.try_lock()? && !b.try_lock_shared()?, "a second File of the same process is kept out")
+    a.unlock()?
+    a.unlock()?
+    assert(b.try_lock_shared()? && a.try_lock_shared()?, "any number share")
+    assert(!a.try_lock()?, "but none is exclusive while another shares")
+    b.unlock()?
+    assert(a.try_lock()?, "one holder may trade its shared lock for the exclusive one")
+    // lock waits for the holder, which is another task here.
+    let released = chan bool(1)
+    let holder = a
+    let done = released.copy()
+    spawn fn() {
+        pause_ns(30000000)
+        done <- true
+        discard holder.unlock()
+    }
+    b.lock()?
+    assert((<-released) or false, "lock returned only after the holder let go")
+    b.unlock()?
+    b.lock_shared()?
+    b.close()
+    // Closing a File releases what it held.
+    let c = open(path)?
+    assert(c.try_lock()?, "a closed File holds nothing")
+    return remove_all(root)
+}

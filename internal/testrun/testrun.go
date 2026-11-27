@@ -97,7 +97,7 @@ type BenchResult struct {
 // Run builds the test binary for the package at dir and runs its tests,
 // reporting to out. It returns the summary and any build error.
 func Run(opts Options, dir string, out io.Writer) (*Result, error) {
-	if opts.Target.NoTasks() {
+	if opts.Target.FreeRuntime() {
 		// A package of the system's has no file for this target; one
 		// whose tests ask the system for what it does not have (a file,
 		// a task, a random key) is skipped, saying why, rather than
@@ -114,7 +114,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 	}
 	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target}, dir)
-	if len(errs) > 0 && opts.Target.NoTasks() {
+	if len(errs) > 0 && opts.Target.FreeRuntime() {
 		fmt.Fprintf(out, "no tests run for %s in %s: they need what it does not have (%s)\n", opts.Target, dir, errs[0])
 		return &Result{}, nil
 	}

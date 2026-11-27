@@ -1956,10 +1956,7 @@ func (c *Checker) embed(vd *valueDecl, want types.Type) bool {
 // the host's there; it calls into the program from whatever context it
 // runs.
 func (c *Checker) hosted(pos token.Pos, what string) {
-	switch {
-	case c.cfg.Target.IsFreestanding():
+	if c.cfg.Target.NoTasks() {
 		c.errorf(pos, "%s needs tasks, and %s has none: a freestanding program is called by its host, which does its own scheduling", what, c.cfg.Target)
-	case c.cfg.Target.NoTasks():
-		c.errorf(pos, "%s needs tasks, and %s has none yet: a WebAssembly program runs on one thread, with no scheduler under it", what, c.cfg.Target)
 	}
 }

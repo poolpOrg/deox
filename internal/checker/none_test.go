@@ -26,12 +26,12 @@ func TestStdSortsForNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// WASI has files, clocks and randomness, so the system's packages
-	// that need no more than those build there.
+	// WASI has files, clocks, randomness and tasks on one thread, so the
+	// system's packages that need no more than those build there.
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "flag", "log", "os", "rand":
+		case "context", "flag", "log", "os", "rand", "sync":
 		default:
 			wasiStd = append(wasiStd, p)
 		}

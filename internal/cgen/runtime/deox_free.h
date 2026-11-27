@@ -87,12 +87,72 @@ void dx_sleep_ns(int64_t ns);
 #endif
 #endif
 
+#if defined(DX_WASI)
+/* Tasks on one thread (deox_tasks.c): the hosted runtime's types under
+ * its names, with nothing for a lock to hold. */
+typedef struct dx_task dx_task;
+typedef struct dx_waiter dx_waiter;
+typedef struct dx_chan {
+	dx_hdr hdr;
+	int mu;
+	char *buf;
+	dx_size elem;
+	dx_size cap;
+	dx_size head;
+	dx_size len;
+	bool closed;
+	dx_waiter *recvq, *recvq_tail;
+	dx_waiter *sendq, *sendq_tail;
+	void (*drop_elem)(void *);
+} dx_chan;
+dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *));
+void dx_chan_send(dx_chan *c, const void *elem);
+bool dx_chan_recv(dx_chan *c, void *out);
+bool dx_chan_try_send(dx_chan *c, const void *elem);
+int dx_chan_try_recv(dx_chan *c, void *out);
+void dx_chan_close(dx_chan *c);
+static inline dx_chan *dx_chan_copy(dx_chan *c) { dx_inc(&c->hdr); return c; }
+void dx_chan_drop(dx_chan *c);
+static inline void dx_chan_share(dx_chan *c) { dx_share(&c->hdr); }
+typedef struct dx_sel_case {
+	dx_chan *c;
+	int dir; /* 0 receive, 1 send */
+	void *elem;
+	bool ok;
+} dx_sel_case;
+int dx_select(dx_sel_case *cases, int n, bool has_default);
+typedef struct dx_mutex {
+	int32_t state;
+	dx_waiter *head, *tail;
+} dx_mutex;
+void dx_mutex_init(dx_mutex *m);
+void dx_mutex_lock(dx_mutex *m);
+void dx_mutex_unlock(dx_mutex *m);
+void dx_mutex_destroy(dx_mutex *m);
+typedef struct dx_atomic {
+	dx_hdr hdr;
+	dx_int v;
+} dx_atomic;
+typedef struct dx_wg {
+	dx_hdr hdr;
+	int mu;
+	dx_int count;
+	dx_waiter *head, *tail;
+} dx_wg;
+dx_wg *dx_wg_new(void);
+void dx_wg_add(dx_wg *w, dx_int n);
+void dx_wg_wait(dx_wg *w);
+void dx_wg_free(dx_wg *w);
+void dx_spawn(void (*fn)(void *), void *ctx);
+void dx_yield(void);
+#else
 /* A channel, in a signature only: a target with no tasks makes none, so
  * one is never there to copy or drop, and making one panics. */
 typedef struct dx_chan dx_chan;
 void dx_chan_drop(dx_chan *c);
 dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *));
 static inline dx_chan *dx_chan_copy(dx_chan *c) { return c; }
+#endif
 __attribute__((noreturn)) void dx_exit(int code);
 
 /* The constants generated code names, which math.h has in a hosted

@@ -2613,10 +2613,11 @@ The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
 `windows`, `none` and `wasi`, the architectures `amd64`, `arm64` and
 `wasm32`, which pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
-runtime: it has no tasks, as `none` below, and the files, clocks,
-environment and randomness WASI gives, so `os`, `time` and `rand` build
-there; it builds a `.wasm` module whose tests `deox test -target
-wasi/wasm32` runs under wasmtime. `none` is no system at all: a freestanding
+runtime: files, clocks, the environment and randomness as WASI gives
+them, and tasks and channels on one thread, switched by binaryen's
+Asyncify; it builds a `.wasm` module whose tests `deox test -target
+wasi/wasm32` runs under wasmtime. Sockets, processes and terminals are
+not there. `none` is no system at all: a freestanding
 build for a kernel or firmware, which `deox check -target none/amd64`
 checks a program for (docs/freestanding.md). There `spawn`, making a
 channel, sending, receiving and `select` are errors, since the host

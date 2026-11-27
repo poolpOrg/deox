@@ -1,4 +1,4 @@
-@build(os != "none" && os != "wasi")
+@build(os != "none")
 
 // The timers and tickers of time, which deliver on channels from tasks
 // of their own, and sleeping that a channel can cut short: for a

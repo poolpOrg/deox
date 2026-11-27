@@ -105,7 +105,8 @@ __attribute__((weak)) size_t strlen(const char *s) {
  * build (SPEC §2.8); then the host has the message. There is no trace:
  * a host that wants one walks the frame pointers itself. */
 
-static dx_pad *dx_pads;
+/* The innermost frame's cleanup; a task switch saves it (deox_tasks.c). */
+dx_pad *dx_pads;
 static dx_roots dx_roots_of_host = { NULL, 0, 0, 64 };
 
 dx_roots *dx_current_roots(void) { return &dx_roots_of_host; }

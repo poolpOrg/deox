@@ -93,11 +93,15 @@ func (t Target) IsFreestanding() bool { return t.OS == "none" }
 // host, run by wasmtime or another runtime (docs/freestanding.md).
 func (t Target) IsWasm() bool { return t.OS == "wasi" }
 
-// NoTasks reports whether t has neither tasks nor the system's half of
-// the standard library: the freestanding runtime, which none/ARCH and,
-// in this first version, wasi/wasm32 are built on. The checker refuses
-// spawn and channels there, and the system's packages have no file.
-func (t Target) NoTasks() bool { return t.IsFreestanding() || t.IsWasm() }
+// FreeRuntime reports whether t is built on the freestanding runtime
+// (deox_free.h): none/ARCH, and wasi/wasm32, which adds the system WASI
+// gives and tasks on one thread over it. The host calls dx_start; the
+// system's packages a target does not have have no file there.
+func (t Target) FreeRuntime() bool { return t.IsFreestanding() || t.IsWasm() }
+
+// NoTasks reports whether t has no tasks: none/ARCH, where the checker
+// refuses spawn and channels.
+func (t Target) NoTasks() bool { return t.IsFreestanding() }
 
 // IsHost reports whether a program built for t runs on this machine as
 // a plain build's does: same system, same architecture, the system's
