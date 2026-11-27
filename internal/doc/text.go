@@ -8,7 +8,7 @@ import (
 
 const textIndent = "    "
 
-// WriteText prints the package as `aljuna doc PATH` shows it: its name,
+// WriteText prints the package as `deox doc PATH` shows it: its name,
 // its overview, then one line per declaration, methods under their type.
 func WriteText(w io.Writer, p *Package) error {
 	var sb strings.Builder
@@ -49,7 +49,7 @@ func WriteText(w io.Writer, p *Package) error {
 	return err
 }
 
-// WriteItems prints declarations in full, as `aljuna doc PATH NAME`
+// WriteItems prints declarations in full, as `deox doc PATH NAME`
 // shows them: each as source with its doc text below, a type followed
 // by its methods.
 func WriteItems(w io.Writer, p *Package, items []Item) error {

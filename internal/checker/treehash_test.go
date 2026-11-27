@@ -23,7 +23,7 @@ func TestTreeHashIsTheSameEverywhere(t *testing.T) {
 		"a/x":       "slash\n",
 		"a0":        "digit\n",
 		"a/b/deep":  "",
-		"z.aj":      "fn main() { }\n",
+		"z.dx":      "fn main() { }\n",
 		"a/b0":      "sibling of a directory\n",
 		"a/b-1/y.z": "before the directory\n",
 		// A capital that sorts after a slash and before a backslash;
@@ -55,7 +55,7 @@ func TestTreeHashIsTheSameEverywhere(t *testing.T) {
 	if links {
 		fmt.Fprintf(h, "link\x00link\x00a/b/deep\x00")
 	}
-	fmt.Fprintf(h, "z.aj\x00%d\x00%s", len(files["z.aj"]), files["z.aj"])
+	fmt.Fprintf(h, "z.dx\x00%d\x00%s", len(files["z.dx"]), files["z.dx"])
 	want := "h1:" + hex.EncodeToString(h.Sum(nil))
 	got, err := TreeHash(dir)
 	if err != nil {

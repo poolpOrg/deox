@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes ok/wide128.aj, the test of 128-bit integer arithmetic, and
+"""Writes ok/wide128.dx, the test of 128-bit integer arithmetic, and
 prints the output it must produce.
 
 Every operation is run over every pair of edge values and its results
@@ -290,7 +290,7 @@ fn main() {
 def main():
     src = PROGRAM.replace("@NU@", str(len(U_EDGES))).replace("@NI@", str(len(I_EDGES)))
     src = src.replace("@U@", table(U_EDGES)).replace("@I@", table(I_EDGES))
-    with open("ok/wide128.aj", "w") as f:
+    with open("ok/wide128.dx", "w") as f:
         f.write(src)
     for line in digests(U_EDGES, False):
         print("u128 " + line)

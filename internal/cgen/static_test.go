@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // initBody returns the body of the package initialiser of a unit.
@@ -27,12 +27,12 @@ func initBody(t *testing.T, c, name string) string {
 	return body
 }
 
-// TestStaticData checks where the package-level values of statics.aj
+// TestStaticData checks where the package-level values of statics.dx
 // go: a constant aggregate is initialised data, const for a `let`, and
 // the initialiser never mentions it on the left of an assignment; what
 // is computed is still assigned there, in declaration order.
 func TestStaticData(t *testing.T) {
-	path := "../checker/testdata/ok/statics.aj"
+	path := "../checker/testdata/ok/statics.dx"
 	src, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -45,15 +45,15 @@ func TestStaticData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
-	body := initBody(t, c, "ajg_init")
+	body := initBody(t, c, "dxg_init")
 	defined := func(c, linkage, name string) bool {
-		return regexp.MustCompile(`(?m)^` + linkage + `\S+ ajg_` + name + ` = \{`).MatchString(c)
+		return regexp.MustCompile(`(?m)^` + linkage + `\S+ dxg_` + name + ` = \{`).MatchString(c)
 	}
 	for _, name := range []string{"primes", "ranges", "points", "grid", "words", "named", "shapes", "pair", "maybe", "again", "corner", "wide"} {
 		if !defined(c, "static const ", name) {
 			t.Errorf("%s is not read-only static data", name)
 		}
-		if strings.Contains(body, "ajg_"+name+" = ") {
+		if strings.Contains(body, "dxg_"+name+" = ") {
 			t.Errorf("%s is assigned at start-up", name)
 		}
 	}
@@ -61,13 +61,13 @@ func TestStaticData(t *testing.T) {
 		if !defined(c, "static ", name) {
 			t.Errorf("the variable %s is not writable static data", name)
 		}
-		if strings.Contains(body, "ajg_"+name+" = ") {
+		if strings.Contains(body, "dxg_"+name+" = ") {
 			t.Errorf("%s is assigned at start-up", name)
 		}
 	}
 	at := 0
 	for _, name := range []string{"first", "squares", "total", "later", "late"} {
-		i := strings.Index(body[at:], "\tajg_"+name+" = ")
+		i := strings.Index(body[at:], "\tdxg_"+name+" = ")
 		if i < 0 {
 			t.Fatalf("%s is not initialised at start-up, after the values declared before it:\n%s", name, body)
 		}
@@ -88,12 +88,12 @@ func TestStaticData(t *testing.T) {
 	if !defined(c, "const ", "primes") || !defined(c, "", "counts") {
 		t.Errorf("the bridge unit does not define primes and counts as external static data")
 	}
-	if strings.Contains(initBody(t, c, "ajg_init"), "ajg_primes = ") {
+	if strings.Contains(initBody(t, c, "dxg_init"), "dxg_primes = ") {
 		t.Errorf("the bridge unit assigns primes at start-up")
 	}
 	for _, name := range []string{"primes", "counts"} {
-		if !strings.Contains(ll, "@ajg_"+name+" = external global") {
-			t.Errorf("the IR does not declare ajg_%s", name)
+		if !strings.Contains(ll, "@dxg_"+name+" = external global") {
+			t.Errorf("the IR does not declare dxg_%s", name)
 		}
 	}
 }
@@ -109,7 +109,7 @@ func TestStaticTableCompiles(t *testing.T) {
 	}
 	src.WriteString("]\n\nfn main() {\n    mut sum: i64 = 0\n    for row in table[..] {\n        let (lo, hi, kind, delta) = row\n        sum += i64(hi - lo) + i64(kind) + i64(delta)\n    }\n    print(f\"{sum}\")\n}\n")
 	start := time.Now()
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "table.aj", []byte(src.String()))
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "table.dx", []byte(src.String()))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -125,7 +125,7 @@ func TestStaticTableCompiles(t *testing.T) {
 	}
 	dir := t.TempDir()
 	h, _ := Runtime()
-	for fname, content := range map[string]string{"aj.h": h, "prog.c": c} {
+	for fname, content := range map[string]string{"deox.h": h, "prog.c": c} {
 		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -159,8 +159,8 @@ func TestStaticAcrossPackages(t *testing.T) {
 	needCC(t)
 	dir := t.TempDir()
 	files := map[string]string{
-		"aljuna.mod": "module example.com/tables\n",
-		"tab/tab.aj": `pub let scale: int = 3
+		"deox.mod": "module example.com/tables\n",
+		"tab/tab.dx": `pub let scale: int = 3
 pub let rows: [3](u32, i8) = [(1, -1), (2, -2), (u32(scale), -3)]
 pub let names: [3]string = ["one", "two", "three"]
 pub mut hits: [2]int = [0, 0]
@@ -170,7 +170,7 @@ pub fn name(i: size) -> string {
     return names[i].copy()
 }
 `,
-		"cmd/show/main.aj": `import "example.com/tables/tab"
+		"cmd/show/main.dx": `import "example.com/tables/tab"
 
 let both: ([3](u32, i8), int) = (tab.rows, tab.scale * 2)
 let last: string = tab.name(2)
@@ -209,12 +209,12 @@ fn main() {
 		t.Fatalf("generate: %v", err)
 	}
 	h, rt := Runtime()
-	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt} {
+	for fname, content := range map[string]string{"deox.h": h, "deox.c": rt} {
 		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", filepath.Join(dir, "prog"), "-I", dir, filepath.Join(dir, "aj.c")}
+	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", filepath.Join(dir, "prog"), "-I", dir, filepath.Join(dir, "deox.c")}
 	var defined, declared bool
 	for i, u := range units {
 		f := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
@@ -222,8 +222,8 @@ fn main() {
 			t.Fatal(err)
 		}
 		args = append(args, f)
-		defined = defined || regexp.MustCompile(`(?m)^const \S+ aje_g_\w*_rows = \{`).MatchString(u.C)
-		declared = declared || regexp.MustCompile(`(?m)^extern const \S+ aje_g_\w*_rows;`).MatchString(u.C)
+		defined = defined || regexp.MustCompile(`(?m)^const \S+ dxe_g_\w*_rows = \{`).MatchString(u.C)
+		declared = declared || regexp.MustCompile(`(?m)^extern const \S+ dxe_g_\w*_rows;`).MatchString(u.C)
 	}
 	if !defined || !declared {
 		t.Errorf("rows is defined as read-only data: %v; declared so where it is used: %v", defined, declared)
@@ -254,8 +254,8 @@ func TestMainPackageIsStatic(t *testing.T) {
 	needCC(t)
 	dir := t.TempDir()
 	files := map[string]string{
-		"aljuna.mod": "module example.com/prog\n",
-		"cmd/prog/main.aj": `fn helper(x: int) -> int { return x + 1 }
+		"deox.mod": "module example.com/prog\n",
+		"cmd/prog/main.dx": `fn helper(x: int) -> int { return x + 1 }
 @inline fn twice(x: int) -> int { return 2 * x }
 fn caller(x: int) -> int { return helper(x) + 1 }
 
@@ -282,12 +282,12 @@ fn main() {
 		t.Fatalf("generate: %v", err)
 	}
 	h, rt := Runtime()
-	for fname, content := range map[string]string{"aj.h": h, "aj.c": rt} {
+	for fname, content := range map[string]string{"deox.h": h, "deox.c": rt} {
 		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", filepath.Join(dir, "prog"), "-I", dir, filepath.Join(dir, "aj.c")}
+	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", filepath.Join(dir, "prog"), "-I", dir, filepath.Join(dir, "deox.c")}
 	for i, u := range units {
 		f := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
 		if err := os.WriteFile(f, []byte(u.C), 0o644); err != nil {
@@ -297,13 +297,13 @@ fn main() {
 		if !u.Pkg.IsMain {
 			continue
 		}
-		if !regexp.MustCompile(`(?m)^static aj_int aje_main_f_helper\(aj_int p_x\);`).MatchString(u.C) {
+		if !regexp.MustCompile(`(?m)^static dx_int dxe_main_f_helper\(dx_int p_x\);`).MatchString(u.C) {
 			t.Errorf("helper is not a static function under its external name in the main unit")
 		}
-		if regexp.MustCompile(`(?m)^static .*aje_main_f_main\(void\)`).MatchString(u.C) {
+		if regexp.MustCompile(`(?m)^static .*dxe_main_f_main\(void\)`).MatchString(u.C) {
 			t.Errorf("the entry is static")
 		}
-		if !regexp.MustCompile(`(?m)^aj_int aje_main_f_caller\(aj_int p_x\);`).MatchString(u.C) {
+		if !regexp.MustCompile(`(?m)^dx_int dxe_main_f_caller\(dx_int p_x\);`).MatchString(u.C) {
 			t.Errorf("caller, which calls helper, is not an external function")
 		}
 	}

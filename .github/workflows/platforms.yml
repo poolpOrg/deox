@@ -37,9 +37,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: test ./cmd/aljuna
+          - name: test ./cmd/deox
             log: driver
-            args: ./cmd/aljuna -timeout 80m
+            args: ./cmd/deox -timeout 80m
           - name: test ./internal/cgen (c)
             log: backends-c
             args: ./internal/cgen -timeout 80m -skip TestLLVMBackend
@@ -118,8 +118,8 @@ jobs:
             cc --version
             export GOTOOLCHAIN=auto GOFLAGS=-buildvcs=false
             go version
-            go build -o aljuna ./cmd/aljuna
-            ./aljuna build -o hello examples/hello/hello.aj
+            go build -o deox ./cmd/deox
+            ./deox build -o hello examples/hello/hello.dx
             test "$(./hello)" = "hello, world"
             status=0
             # What a crash would depend on: the address space is laid
@@ -130,7 +130,7 @@ jobs:
             # A program is run twenty times in each setting, since a
             # fault that follows the layout comes and goes: hello, which
             # has one task, and a hundred tasks that each send a number.
-            cat > tasks.aj <<'EOF'
+            cat > tasks.dx <<'EOF'
             fn work(n: int, out: own chan int) {
                 out <- n
             }
@@ -143,7 +143,7 @@ jobs:
                 print(f"tasks: {sum}")
             }
             EOF
-            ./aljuna build -g -o tasks tasks.aj || { echo "tasks.aj does not build"; status=1; cp hello tasks; }
+            ./deox build -g -o tasks tasks.dx || { echo "tasks.dx does not build"; status=1; cp hello tasks; }
             for prog in hello tasks; do
               for workers in 1 2 8 default; do
                 bad=0
@@ -151,7 +151,7 @@ jobs:
                   if [ "$workers" = default ]; then
                     "./$prog" > /dev/null 2>&1 || bad=$((bad + 1))
                   else
-                    ALJUNA_WORKERS="$workers" "./$prog" > /dev/null 2>&1 || bad=$((bad + 1))
+                    DEOX_WORKERS="$workers" "./$prog" > /dev/null 2>&1 || bad=$((bad + 1))
                   fi
                 done
                 echo "$prog, workers $workers: $bad of 20 runs failed"
@@ -172,17 +172,17 @@ jobs:
               done
               grep -q 'stop reason' lldb.out || echo "ten runs of tasks under lldb: none stopped"
             fi
-            for unit in std/*/ examples/*.aj examples/hello; do
-              ./aljuna check "$unit" > /dev/null || { echo "aljuna check $unit failed"; status=1; }
+            for unit in std/*/ examples/*.dx examples/hello; do
+              ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
             done
             # Three packages by the driver itself, with everything they
             # say: what a failure of the whole run looks like up close.
             for pkg in hex os net; do
-              echo "=== aljuna test std/$pkg"
-              ./aljuna test "std/$pkg" 2>&1 | head -60 || true
+              echo "=== deox test std/$pkg"
+              ./deox test "std/$pkg" 2>&1 | head -60 || true
             done
-            echo "=== aljuna test std/os, one worker"
-            ALJUNA_WORKERS=1 ./aljuna test std/os 2>&1 | head -60 || true
+            echo "=== deox test std/os, one worker"
+            DEOX_WORKERS=1 ./deox test std/os 2>&1 | head -60 || true
             go test -v ./internal/testrun -timeout 40m > test-freebsd.log 2>&1 || status=1
             # The step ends well whatever the tests did: the machine
             # hands its files back only then, and the log is one of
@@ -224,9 +224,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: test ./cmd/aljuna
+          - name: test ./cmd/deox
             log: driver
-            args: ./cmd/aljuna -timeout 80m -short
+            args: ./cmd/deox -timeout 80m -short
           - name: test ./internal/cgen TestPrograms
             log: programs
             args: ./internal/cgen -timeout 80m -run 'TestPrograms$'

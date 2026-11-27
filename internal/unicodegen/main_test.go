@@ -11,10 +11,10 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/poolpOrg/aljunalang/internal/testrun"
+	"github.com/poolpOrg/deoxlang/internal/testrun"
 )
 
-const tablesPath = "../../std/unicode/tables.aj"
+const tablesPath = "../../std/unicode/tables.dx"
 
 // committedVersion reads the Unicode version out of the committed
 // tables. A Go toolchain with a newer Unicode than the tables were
@@ -42,7 +42,7 @@ func skipOnOtherVersion(t *testing.T) {
 	}
 }
 
-// TestCommittedTablesAreCurrent checks that std/unicode/tables.aj is
+// TestCommittedTablesAreCurrent checks that std/unicode/tables.dx is
 // what the generator writes, so an edit by hand or a change to the
 // generator without a regeneration is caught.
 func TestCommittedTablesAreCurrent(t *testing.T) {
@@ -77,7 +77,7 @@ func classBits(r rune) uint32 {
 	return bits
 }
 
-// TestEveryCodePointAgainstGo runs an aljunalang program over the
+// TestEveryCodePointAgainstGo runs a deoxlang program over the
 // unicode package of the standard library that prints, for each block
 // of 256 code points, checksums of upper, lower, title, simple_fold
 // and the nine classes, and compares them with the same checksums

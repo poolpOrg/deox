@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/parser"
 )
 
 // maxSource bounds a source file read for its imports.
@@ -36,17 +36,17 @@ func root(dir string) (*checker.Module, error) {
 
 // pinned lists the lockfile's entries in order, or says why there is
 // nothing to work from: a module with git requires and no lockfile has
-// not been through aljuna get.
+// not been through deox get.
 func pinned(m *checker.Module) ([]*checker.LockEntry, error) {
 	if m.LockErr != nil {
 		_, err := os.Stat(filepath.Join(m.Root, checker.LockName))
 		if len(m.Git) == 0 && errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("%w: run aljuna get, which resolves the versions and writes it", m.LockErr)
+		return nil, fmt.Errorf("%w: run deox get, which resolves the versions and writes it", m.LockErr)
 	}
 	if m.SumErr != nil && len(m.Lock) > 0 {
-		return nil, fmt.Errorf("%w: run aljuna get, which writes it", m.SumErr)
+		return nil, fmt.Errorf("%w: run deox get, which writes it", m.SumErr)
 	}
 	var out []*checker.LockEntry
 	for _, e := range m.Lock {
@@ -56,9 +56,9 @@ func pinned(m *checker.Module) ([]*checker.LockEntry, error) {
 	return out, nil
 }
 
-// Download fetches into the module cache what aljuna.lock pins and is
-// not there yet, and checks every pinned module against aljuna.sum. It
-// resolves no version and writes neither file: it is `aljuna get` for a
+// Download fetches into the module cache what deox.lock pins and is
+// not there yet, and checks every pinned module against deox.sum. It
+// resolves no version and writes neither file: it is `deox get` for a
 // machine that must build exactly what was committed, a CI runner or
 // one about to go offline. Nothing is built.
 func Download(dir string, out io.Writer) error {
@@ -77,7 +77,7 @@ func Download(dir string, out io.Writer) error {
 	for _, e := range entries {
 		want := m.Sum[checker.SumKey(e.Prefix, e.Commit)]
 		if want == "" {
-			return fmt.Errorf("%s has no hash for %s at commit %s: run aljuna get", checker.SumName, e.Prefix, e.Commit)
+			return fmt.Errorf("%s has no hash for %s at commit %s: run deox get", checker.SumName, e.Prefix, e.Commit)
 		}
 		cache := checker.CacheDir(e.Prefix, e.Commit)
 		state := "cached"
@@ -154,7 +154,7 @@ func Graph(dir string, out io.Writer) error {
 }
 
 // packageImports lists what the package in dir imports. tests says
-// whether its _test.aj files count: they do for the module being
+// whether its _test.dx files count: they do for the module being
 // built, and not for a dependency, whose tests are not.
 func packageImports(dir string, tests bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
@@ -165,7 +165,7 @@ func packageImports(dir string, tests bool) ([]string, error) {
 	var out []string
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".aj") || (!tests && strings.HasSuffix(name, "_test.aj")) {
+		if e.IsDir() || !strings.HasSuffix(name, ".dx") || (!tests && strings.HasSuffix(name, "_test.dx")) {
 			continue
 		}
 		path := filepath.Join(dir, name)
@@ -243,7 +243,7 @@ func Why(dir, pkg string, out io.Writer) error {
 			}
 			return nil
 		}
-		if strings.HasSuffix(name, ".aj") {
+		if strings.HasSuffix(name, ".dx") {
 			rel, err := filepath.Rel(m.Root, filepath.Dir(p))
 			if err != nil {
 				return err
@@ -365,11 +365,11 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// Vendor copies the module's git dependencies, as aljuna.lock pins them
+// Vendor copies the module's git dependencies, as deox.lock pins them
 // and the cache holds them, under vendor/ at the module root, and
-// lists them in vendor/aljuna.vendor. A module with that list builds
+// lists them in vendor/deox.vendor. A module with that list builds
 // from vendor/ and never from the cache, on a machine with neither
-// network nor cache. Each tree is checked against aljuna.sum before it
+// network nor cache. Each tree is checked against deox.sum before it
 // is copied and after: what is vendored is what was fetched. Local
 // requires are directories already and stay where they are.
 func Vendor(dir string, out io.Writer) error {
@@ -386,7 +386,7 @@ func Vendor(dir string, out io.Writer) error {
 	if _, err := os.Lstat(vendor); err == nil {
 		// Never replace a directory this command did not write.
 		if st, err := os.Stat(list); err != nil || st.IsDir() {
-			return fmt.Errorf("%s exists and has no %s: it was not written by aljuna mod vendor, and is left alone; move it away first", vendor, checker.VendorName)
+			return fmt.Errorf("%s exists and has no %s: it was not written by deox mod vendor, and is left alone; move it away first", vendor, checker.VendorName)
 		}
 	}
 	if len(entries) == 0 {
@@ -405,11 +405,11 @@ func Vendor(dir string, out io.Writer) error {
 	for _, e := range entries {
 		want := m.Sum[checker.SumKey(e.Prefix, e.Commit)]
 		if want == "" {
-			return fmt.Errorf("%s has no hash for %s at commit %s: run aljuna get", checker.SumName, e.Prefix, e.Commit)
+			return fmt.Errorf("%s has no hash for %s at commit %s: run deox get", checker.SumName, e.Prefix, e.Commit)
 		}
 		cache := checker.CacheDir(e.Prefix, e.Commit)
 		if st, err := os.Stat(cache); err != nil || !st.IsDir() {
-			return fmt.Errorf("%s at commit %s is not in the module cache (%s): run aljuna mod download", e.Prefix, e.Commit[:12], cache)
+			return fmt.Errorf("%s at commit %s is not in the module cache (%s): run deox mod download", e.Prefix, e.Commit[:12], cache)
 		}
 		if hash, err := checker.TreeHash(cache); err != nil {
 			return err
@@ -432,7 +432,7 @@ func Vendor(dir string, out io.Writer) error {
 		lines = append(lines, e.Prefix+" "+e.Commit)
 		fmt.Fprintf(out, "vendored %s %s (%s)\n", e.Prefix, e.Version, e.Commit[:12])
 	}
-	header := "# written by aljuna mod vendor: the git dependencies of this module, each at the commit\n# aljuna.lock pins, in the directory PREFIX@COMMIT beside this file. Do not edit.\n"
+	header := "# written by deox mod vendor: the git dependencies of this module, each at the commit\n# deox.lock pins, in the directory PREFIX@COMMIT beside this file. Do not edit.\n"
 	if err := os.WriteFile(filepath.Join(tmp, checker.VendorName), []byte(header+strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		return err
 	}
@@ -450,7 +450,7 @@ func Vendor(dir string, out io.Writer) error {
 	return nil
 }
 
-// verifyVendor hashes each vendored tree against aljuna.sum.
+// verifyVendor hashes each vendored tree against deox.sum.
 func verifyVendor(m *checker.Module, out io.Writer) (bad int, err error) {
 	if m.Vendor == nil {
 		return 0, nil

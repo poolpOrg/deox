@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 
-	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // haveLibcrypto reports whether the C compiler can link libcrypto, by
@@ -32,18 +32,18 @@ func haveLibcrypto(t *testing.T) bool {
 	return exec.Command(target.HostCC(target.OnPath), append(args, "-lcrypto")...).Run() == nil
 }
 
-// buildPubkey compiles testdata/pubkey.aj, which links libcrypto.
+// buildPubkey compiles testdata/pubkey.dx, which links libcrypto.
 func buildPubkey(t *testing.T) string {
 	t.Helper()
 	needCC(t)
 	if !haveLibcrypto(t) {
 		t.Skip("rsa, ecdsa, ecdh and x509 bind libcrypto and this machine has none to link")
 	}
-	src, err := os.ReadFile("testdata/pubkey.aj")
+	src, err := os.ReadFile("testdata/pubkey.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return compile(t, "pubkey.aj", src)
+	return compile(t, "pubkey.dx", src)
 }
 
 // hexField is a field of a pubkey line: hex, or - for nothing.
@@ -228,7 +228,7 @@ var wyExceptions = []wyException{
 }
 
 // TestWycheproofPublicKey runs Project Wycheproof's files for the
-// public-key packages through testdata/pubkey.aj: x25519 and ed25519,
+// public-key packages through testdata/pubkey.dx: x25519 and ed25519,
 // which are written in the language, and RSA signatures (PKCS #1 v1.5
 // and PSS), RSA-OAEP, ECDSA in both signature encodings and ECDH on
 // the three NIST curves, which go through libcrypto and whose cases
@@ -241,7 +241,7 @@ var wyExceptions = []wyException{
 func TestWycheproofPublicKey(t *testing.T) {
 	slow(t, "runs the Wycheproof vectors")
 	t.Parallel()
-	dir := os.Getenv("ALJUNA_WYCHEPROOF")
+	dir := os.Getenv("DEOX_WYCHEPROOF")
 	if dir == "" {
 		dir = "testdata/wycheproof"
 	}
@@ -252,7 +252,7 @@ func TestWycheproofPublicKey(t *testing.T) {
 		files = append(files, m...)
 	}
 	if len(files) == 0 {
-		t.Skipf("no Wycheproof test vectors in %s: set ALJUNA_WYCHEPROOF to testvectors_v1 of github.com/C2SP/wycheproof", dir)
+		t.Skipf("no Wycheproof test vectors in %s: set DEOX_WYCHEPROOF to testvectors_v1 of github.com/C2SP/wycheproof", dir)
 	}
 	bin := buildPubkey(t)
 	sort.Strings(files)
@@ -348,7 +348,7 @@ func TestLibcryptoLinkedOnlyWhenImported(t *testing.T) {
 			fmt.Fprintf(&src, "import %q\n", name)
 		}
 		src.WriteString("\nfn main() {\n    print(\"ok\")\n}\n")
-		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "links.aj", []byte(src.String()))
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "links.dx", []byte(src.String()))
 		// An import nothing uses is an error of its own; the links are
 		// known all the same.
 		for _, e := range errs {

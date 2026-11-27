@@ -1,16 +1,16 @@
-//! The Zed extension for aljunalang. All it has to say is how the
-//! language server is started: `aljuna lsp`, with the `aljuna` found on
+//! The Zed extension for deoxlang. All it has to say is how the
+//! language server is started: `deox lsp`, with the `deox` found on
 //! the PATH of the worktree's shell, or the one named in the settings:
 //!
-//!   "lsp": { "aljuna": { "binary": { "path": "/path/to/aljuna" } } }
+//!   "lsp": { "deox": { "binary": { "path": "/path/to/deox" } } }
 
 use zed_extension_api::{self as zed, settings::LspSettings, LanguageServerId, Result};
 
-struct Aljuna;
+struct Deox;
 
-impl zed::Extension for Aljuna {
+impl zed::Extension for Deox {
     fn new() -> Self {
-        Aljuna
+        Deox
     }
 
     fn language_server_command(
@@ -22,11 +22,11 @@ impl zed::Extension for Aljuna {
             .ok()
             .and_then(|s| s.binary)
             .and_then(|b| b.path);
-        let command = match configured.or_else(|| worktree.which("aljuna")) {
+        let command = match configured.or_else(|| worktree.which("deox")) {
             Some(path) => path,
             None => {
                 return Err(
-                    "aljuna is not on the PATH: install it, or set lsp.aljuna.binary.path".into(),
+                    "deox is not on the PATH: install it, or set lsp.deox.binary.path".into(),
                 )
             }
         };
@@ -42,7 +42,7 @@ impl zed::Extension for Aljuna {
         id: &LanguageServerId,
         worktree: &zed::Worktree,
     ) -> Result<Option<zed::serde_json::Value>> {
-        // What the user wrote under lsp.aljuna.settings goes to the
+        // What the user wrote under lsp.deox.settings goes to the
         // server as it is: {"target": "windows/amd64"}, for instance.
         Ok(LspSettings::for_worktree(id.as_ref(), worktree)
             .ok()
@@ -50,4 +50,4 @@ impl zed::Extension for Aljuna {
     }
 }
 
-zed::register_extension!(Aljuna);
+zed::register_extension!(Deox);

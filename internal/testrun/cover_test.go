@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/cover"
+	"github.com/poolpOrg/deoxlang/internal/cover"
 )
 
 // profLine is one block of a profile, as the parser below reads it.
@@ -162,21 +162,21 @@ func TestCoverBlocks(t *testing.T) {
 	if mode != "set" {
 		t.Errorf("mode %q, want set", mode)
 	}
-	want := wantBlocks(t, "testdata/cover/fix/fix.aj")
+	want := wantBlocks(t, "testdata/cover/fix/fix.dx")
 	if len(want) < 40 {
 		t.Fatalf("only %d marked lines in the fixture", len(want))
 	}
 	for _, l := range lines {
 		// Paths are relative to the module root; the test file, the
 		// dependency and the standard library are not counted.
-		if l.file != "fix/fix.aj" {
+		if l.file != "fix/fix.dx" {
 			t.Errorf("a block of %s in the profile of fix alone", l.file)
 		}
 		if l.count > 1 {
-			t.Errorf("fix/fix.aj:%d: count %d in set mode", l.l0, l.count)
+			t.Errorf("fix/fix.dx:%d: count %d in set mode", l.l0, l.count)
 		}
 	}
-	compareBlocks(t, "fix/fix.aj", gotBlocks(lines, "fix/fix.aj"), want)
+	compareBlocks(t, "fix/fix.dx", gotBlocks(lines, "fix/fix.dx"), want)
 
 	// The figure on the summary line is the profile's.
 	covered, total := 0, 0
@@ -202,11 +202,11 @@ func TestCoverBlocks(t *testing.T) {
 func TestCoverPkg(t *testing.T) {
 	out, _, profile := runFixture(t, Options{CoverPkg: "./...,example.com/nowhere"})
 	_, lines := readProfile(t, profile)
-	for _, file := range []string{"fix/fix.aj", "dep/dep.aj"} {
+	for _, file := range []string{"fix/fix.dx", "dep/dep.dx"} {
 		compareBlocks(t, file, gotBlocks(lines, file), wantBlocks(t, "testdata/cover/"+file))
 	}
 	for _, l := range lines {
-		if l.file != "fix/fix.aj" && l.file != "dep/dep.aj" {
+		if l.file != "fix/fix.dx" && l.file != "dep/dep.dx" {
 			t.Errorf("a block of %s under -coverpkg=./...", l.file)
 		}
 	}
@@ -221,7 +221,7 @@ func TestCoverPkg(t *testing.T) {
 	// whose files are named by absolute path.
 	_, _, profile = runFixture(t, Options{CoverPkg: "example.com/cover/dep,prelude"})
 	_, lines = readProfile(t, profile)
-	compareBlocks(t, "dep/dep.aj", gotBlocks(lines, "dep/dep.aj"), wantBlocks(t, "testdata/cover/dep/dep.aj"))
+	compareBlocks(t, "dep/dep.dx", gotBlocks(lines, "dep/dep.dx"), wantBlocks(t, "testdata/cover/dep/dep.dx"))
 	std, err := filepath.Abs("../../std")
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +229,7 @@ func TestCoverPkg(t *testing.T) {
 	prelude := 0
 	for _, l := range lines {
 		switch {
-		case l.file == "dep/dep.aj":
+		case l.file == "dep/dep.dx":
 		case strings.HasPrefix(l.file, filepath.Join(std, "prelude")+string(filepath.Separator)):
 			prelude++
 		default:
@@ -249,11 +249,11 @@ func TestCoverCount(t *testing.T) {
 	if mode != "count" {
 		t.Errorf("mode %q, want count", mode)
 	}
-	compareBlocks(t, "fix/fix.aj", gotBlocks(lines, "fix/fix.aj"), wantBlocks(t, "testdata/cover/fix/fix.aj"))
+	compareBlocks(t, "fix/fix.dx", gotBlocks(lines, "fix/fix.dx"), wantBlocks(t, "testdata/cover/fix/fix.dx"))
 	// tally is called once with two Adds: its loop body ran twice. digit
 	// is called five times over the tests.
 	counts := map[string]int{}
-	src, err := os.ReadFile("testdata/cover/fix/fix.aj")
+	src, err := os.ReadFile("testdata/cover/fix/fix.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestCoverReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := fmt.Sprintf("%.1f%%\n", 100*float64(covered)/float64(total))
-	if !strings.Contains(report.String(), "fix/fix.aj:17:") || !strings.HasSuffix(report.String(), last) || !strings.Contains(report.String(), "total:") {
+	if !strings.Contains(report.String(), "fix/fix.dx:17:") || !strings.HasSuffix(report.String(), last) || !strings.Contains(report.String(), "total:") {
 		t.Errorf("the function report lacks sign's line or a total of %s:\n%s", last, report.String())
 	}
 
@@ -357,7 +357,7 @@ func TestCoverReports(t *testing.T) {
 		}
 	}
 	// Without the line numbers, the text of the page is the source.
-	for i, file := range []string{"dep/dep.aj", "fix/fix.aj"} {
+	for i, file := range []string{"dep/dep.dx", "fix/fix.dx"} {
 		want, err := os.ReadFile(filepath.Join("testdata/cover", file))
 		if err != nil {
 			t.Fatal(err)

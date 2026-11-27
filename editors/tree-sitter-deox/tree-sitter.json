@@ -1,0 +1,24 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "deox",
+      "camelcase": "Deox",
+      "scope": "source.deox",
+      "path": ".",
+      "file-types": ["dx"],
+      "highlights": "queries/highlights.scm",
+      "locals": "queries/locals.scm",
+      "injections": "queries/injections.scm",
+      "injection-regex": "^(deox|dx)$"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "ISC",
+    "description": "deoxlang grammar for tree-sitter",
+    "links": {
+      "repository": "https://github.com/poolpOrg/deoxlang"
+    }
+  }
+}

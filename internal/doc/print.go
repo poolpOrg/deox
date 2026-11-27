@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/format"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/format"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 // printer writes one declaration as source, in the formatter's spelling,

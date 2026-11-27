@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	platform "github.com/poolpOrg/aljunalang/internal/target"
+	platform "github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // initializeAt is initialize with workspace folders and options.
@@ -53,12 +53,12 @@ const (
 func module(t *testing.T) (c *client, dir, mainPath, utilPath, testPath string) {
 	t.Helper()
 	dir = write(t, map[string]string{
-		"aljuna.mod":       "module example.com/app\n",
-		"cmd/main.aj":      modMain,
-		"cmd/main_test.aj": modTest,
-		"util/util.aj":     modUtil,
+		"deox.mod":         "module example.com/app\n",
+		"cmd/main.dx":      modMain,
+		"cmd/main_test.dx": modTest,
+		"util/util.dx":     modUtil,
 	})
-	mainPath, utilPath, testPath = filepath.Join(dir, "cmd", "main.aj"), filepath.Join(dir, "util", "util.aj"), filepath.Join(dir, "cmd", "main_test.aj")
+	mainPath, utilPath, testPath = filepath.Join(dir, "cmd", "main.dx"), filepath.Join(dir, "util", "util.dx"), filepath.Join(dir, "cmd", "main_test.dx")
 	c = start(t, stdRoot(t))
 	c.initializeAt([]string{dir}, nil)
 	c.open(mainPath, modMain)
@@ -84,10 +84,10 @@ func TestReferencesAcrossPackages(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s:%d:%d", filepath.Base(l.URI), l.Range.Start.Line, l.Range.Start.Character))
 	}
 	want := []string{
-		fmt.Sprintf("main.aj:%d:%d", at(t, modMain, "twice", 0, 0).Line, at(t, modMain, "twice", 0, 0).Character),
-		fmt.Sprintf("main.aj:%d:%d", at(t, modMain, "twice", 1, 0).Line, at(t, modMain, "twice", 1, 0).Character),
-		fmt.Sprintf("main_test.aj:%d:%d", at(t, modTest, "twice", 0, 0).Line, at(t, modTest, "twice", 0, 0).Character),
-		fmt.Sprintf("util.aj:%d:%d", at(t, modUtil, "twice(n", 0, 0).Line, at(t, modUtil, "twice(n", 0, 0).Character),
+		fmt.Sprintf("main.dx:%d:%d", at(t, modMain, "twice", 0, 0).Line, at(t, modMain, "twice", 0, 0).Character),
+		fmt.Sprintf("main.dx:%d:%d", at(t, modMain, "twice", 1, 0).Line, at(t, modMain, "twice", 1, 0).Character),
+		fmt.Sprintf("main_test.dx:%d:%d", at(t, modTest, "twice", 0, 0).Line, at(t, modTest, "twice", 0, 0).Character),
+		fmt.Sprintf("util.dx:%d:%d", at(t, modUtil, "twice(n", 0, 0).Line, at(t, modUtil, "twice(n", 0, 0).Character),
 	}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("references to util.twice:\n got %v\nwant %v", got, want)
@@ -120,7 +120,7 @@ func TestRename(t *testing.T) {
 		t.Fatalf("rename: %v", err)
 	}
 	if len(we.Changes[uriOf(mainPath)]) != 2 || len(we.Changes[uriOf(utilPath)]) != 1 || len(we.Changes[uriOf(testPath)]) != 1 {
-		t.Fatalf("rename edits %+v, want 2 in main.aj, 1 in util.aj, 1 in main_test.aj", we.Changes)
+		t.Fatalf("rename edits %+v, want 2 in main.dx, 1 in util.dx, 1 in main_test.dx", we.Changes)
 	}
 	newMain := applyAll(t, modMain, we.Changes[uriOf(mainPath)])
 	newUtil := applyAll(t, modUtil, we.Changes[uriOf(utilPath)])
@@ -128,10 +128,10 @@ func TestRename(t *testing.T) {
 	if !strings.Contains(newUtil, "pub fn double(n: int)") || strings.Contains(newMain+newTest, "util.twice(") {
 		t.Errorf("after the rename:\n%s\n%s\n%s", newUtil, newMain, newTest)
 	}
-	// Half of it applied is an error in main.aj; all of it is none.
+	// Half of it applied is an error in main.dx; all of it is none.
 	c.open(utilPath, newUtil)
 	if ds := c.diagnostics(mainPath); len(ds) == 0 {
-		t.Errorf("with only util.aj renamed, main.aj has no diagnostics")
+		t.Errorf("with only util.dx renamed, main.dx has no diagnostics")
 	}
 	c.open(testPath, newTest)
 	c.change(mainPath, 2, newMain)
@@ -153,11 +153,11 @@ func TestRename(t *testing.T) {
 	}
 	renamedUtil := applyAll(t, newUtil, we.Changes[uriOf(utilPath)])
 	if !strings.Contains(renamedUtil, "let Timed{ when: at, seq: _ } = t") || !strings.Contains(renamedUtil, "pub when: int") {
-		t.Errorf("the field renamed in util.aj:\n%s", renamedUtil)
+		t.Errorf("the field renamed in util.dx:\n%s", renamedUtil)
 	}
 	renamedMain := applyAll(t, newMain, we.Changes[uriOf(mainPath)])
 	if !strings.Contains(renamedMain, "util.Timed{ when: n, seq: 0 }") || !strings.Contains(renamedMain, "{t.when}") {
-		t.Errorf("the field renamed in main.aj:\n%s", renamedMain)
+		t.Errorf("the field renamed in main.dx:\n%s", renamedMain)
 	}
 	// And the local that such a pattern binds: the field stays.
 	we, err = rename(utilPath, newUtil, "at, seq", "moment")
@@ -194,12 +194,12 @@ func TestRenameOutsideWorkspace(t *testing.T) {
 	lib := "pub fn twice(n: int) -> int {\n    return n * 2\n}\n"
 	main := "import \"example.com/lib/util\"\n\nfn main() {\n    print(f\"{util.twice(21)}\")\n}\n"
 	dir := write(t, map[string]string{
-		"app/aljuna.mod":   "module example.com/app\nrequire example.com/lib ../lib\n",
-		"app/cmd/main.aj":  main,
-		"lib/aljuna.mod":   "module example.com/lib\n",
-		"lib/util/util.aj": lib,
+		"app/deox.mod":     "module example.com/app\nrequire example.com/lib ../lib\n",
+		"app/cmd/main.dx":  main,
+		"lib/deox.mod":     "module example.com/lib\n",
+		"lib/util/util.dx": lib,
 	})
-	mainPath := filepath.Join(dir, "app", "cmd", "main.aj")
+	mainPath := filepath.Join(dir, "app", "cmd", "main.dx")
 	c := start(t, stdRoot(t))
 	c.initializeAt([]string{filepath.Join(dir, "app")}, nil)
 	c.open(mainPath, main)
@@ -238,7 +238,7 @@ func TestWorkspaceSymbols(t *testing.T) {
 
 func TestSignatureHelp(t *testing.T) {
 	src := "/// The sum of the three.\nfn add3(a: int, b: own string, c: f64) -> int {\n    return a\n}\n\nfn main() {\n    let x = add3(1, \"two\", 3.0)\n    let y = add3(c: 1.0, a: 2, b: \"s\")\n}\n"
-	path := filepath.Join(write(t, map[string]string{"main.aj": src}), "main.aj")
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, src)
@@ -296,11 +296,11 @@ func TestSignatureHelp(t *testing.T) {
 
 func TestCompletionOfWords(t *testing.T) {
 	dir := write(t, map[string]string{
-		"aljuna.mod":   "module example.com/app\n",
-		"cmd/main.aj":  "",
-		"util/util.aj": "pub fn one() -> int {\n    return 1\n}\n",
+		"deox.mod":     "module example.com/app\n",
+		"cmd/main.dx":  "",
+		"util/util.dx": "pub fn one() -> int {\n    return 1\n}\n",
 	})
-	path := filepath.Join(dir, "cmd", "main.aj")
+	path := filepath.Join(dir, "cmd", "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	complete := func(src, marker string, delta int) map[string]CompletionItem {
@@ -373,7 +373,7 @@ func TestCodeActions(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(write(t, map[string]string{"main.aj": tc.src}), "main.aj")
+			path := filepath.Join(write(t, map[string]string{"main.dx": tc.src}), "main.dx")
 			c := start(t, stdRoot(t))
 			c.initialize()
 			c.open(path, tc.src)
@@ -414,7 +414,7 @@ func TestCodeActions(t *testing.T) {
 // TestOrganizeImports removes every unused import as one source action.
 func TestOrganizeImports(t *testing.T) {
 	src := "import \"strings\"\nimport \"hex\"\nimport \"os\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n"
-	path := filepath.Join(write(t, map[string]string{"main.aj": src}), "main.aj")
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, src)
@@ -435,7 +435,7 @@ func TestOrganizeImports(t *testing.T) {
 
 func TestInlayHints(t *testing.T) {
 	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second.copy()\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
-	path := filepath.Join(write(t, map[string]string{"main.aj": src}), "main.aj")
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, src)
@@ -499,7 +499,7 @@ func TestInlayHints(t *testing.T) {
 
 func TestSemanticTokens(t *testing.T) {
 	src := "import \"strings\"\n\nenum Light {\n    Red\n    Green\n}\n\nstruct Lamp {\n    light: Light\n}\n\nfn (l: Lamp) show(times: int) -> string {\n    mut out = strings.to_upper(\"x\")\n    return match l.light {\n        Red   => out\n        Green => out\n    }\n}\n"
-	path := filepath.Join(write(t, map[string]string{"lamp.aj": src}), "lamp.aj")
+	path := filepath.Join(write(t, map[string]string{"lamp.dx": src}), "lamp.dx")
 	c := start(t, stdRoot(t))
 	caps := c.initialize()
 	legend := caps["semanticTokensProvider"].(map[string]any)["legend"].(map[string]any)
@@ -574,7 +574,7 @@ func TestSemanticTokens(t *testing.T) {
 
 func TestFoldingRanges(t *testing.T) {
 	src := "// An overview\n// of two lines.\n\nimport \"hex\"\nimport \"strings\"\n\nfn main() {\n    let xs = [\n        1,\n        2,\n    ]\n    /* a block\n       comment */\n    if true { print(\"one line\") }\n}\n"
-	path := filepath.Join(write(t, map[string]string{"main.aj": src}), "main.aj")
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, src)
@@ -606,7 +606,7 @@ func TestHighlightsAndTypeDefinition(t *testing.T) {
 	}
 	c.must("textDocument/documentHighlight", where(mainPath, at(t, prog, "double", 0, 0)), &hs)
 	if len(hs) != 1 || hs[0].Range.Start != at(t, prog, "double", 0, 0) || hs[0].Kind != 2 {
-		t.Errorf("highlights of double in main.aj: %+v, want its one use there", hs)
+		t.Errorf("highlights of double in main.dx: %+v, want its one use there", hs)
 	}
 	c.open(shapesPath, shapes)
 	c.must("textDocument/documentHighlight", where(shapesPath, at(t, shapes, "p: Point", 0, 0)), &hs)
@@ -626,7 +626,7 @@ func TestHoverRendersDoc(t *testing.T) {
 	c, _, mainPath, _, _ := module(t)
 	var h *Hover
 	c.must("textDocument/hover", where(mainPath, at(t, modMain, "twice", 0, 0)), &h)
-	if h == nil || !strings.Contains(h.Contents.Value, "Twice n.\n\n```aljuna\nutil.twice(2)   // 4\n```") {
+	if h == nil || !strings.Contains(h.Contents.Value, "Twice n.\n\n```deox\nutil.twice(2)   // 4\n```") {
 		t.Errorf("hover: %+v, want the indented example as a fenced block", h)
 	}
 	c.finish()
@@ -634,7 +634,7 @@ func TestHoverRendersDoc(t *testing.T) {
 
 func TestRangeFormatting(t *testing.T) {
 	messy := "fn first( ) {\nprint( \"a\" )\n}\n\nfn second( ) {\nprint( \"b\" )\n      print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n}\n"
-	path := filepath.Join(write(t, map[string]string{"main.aj": messy}), "main.aj")
+	path := filepath.Join(write(t, map[string]string{"main.dx": messy}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, messy)
@@ -669,9 +669,9 @@ func TestTarget(t *testing.T) {
 	win := "fn sep() -> string {\n    return \"\\\\\"\n}\n"
 	unix := "@build(os != \"windows\")\n\nfn sep() -> string {\n    return \"/\"\n}\n"
 	main := "fn main() {\n    print(sep())\n}\n"
-	dir := write(t, map[string]string{"main.aj": main, "sep_windows.aj": win, "sep_unix.aj": unix})
-	winPath := filepath.Join(dir, "sep_windows.aj")
-	mainPath := filepath.Join(dir, "main.aj")
+	dir := write(t, map[string]string{"main.dx": main, "sep_windows.dx": win, "sep_unix.dx": unix})
+	winPath := filepath.Join(dir, "sep_windows.dx")
+	mainPath := filepath.Join(dir, "main.dx")
 	definitionOfSep := func(c *client) string {
 		t.Helper()
 		var loc *Location
@@ -686,17 +686,17 @@ func TestTarget(t *testing.T) {
 	c.initialize()
 	c.open(mainPath, main)
 	c.open(winPath, win)
-	if got := definitionOfSep(c); got != "sep_unix.aj" {
-		t.Errorf("for linux, sep is declared in %q, want sep_unix.aj", got)
+	if got := definitionOfSep(c); got != "sep_unix.dx" {
+		t.Errorf("for linux, sep is declared in %q, want sep_unix.dx", got)
 	}
 	var h *Hover
 	c.must("textDocument/hover", where(winPath, at(t, win, "sep", 0, 0)), &h)
 	if h != nil {
 		t.Errorf("for linux, hover in the windows file: %+v, want nothing: the file is not built", h)
 	}
-	c.notify("workspace/didChangeConfiguration", map[string]any{"settings": map[string]any{"aljuna": map[string]any{"target": "windows/amd64"}}})
-	if got := definitionOfSep(c); got != "sep_windows.aj" {
-		t.Errorf("for windows, sep is declared in %q, want sep_windows.aj", got)
+	c.notify("workspace/didChangeConfiguration", map[string]any{"settings": map[string]any{"deox": map[string]any{"target": "windows/amd64"}}})
+	if got := definitionOfSep(c); got != "sep_windows.dx" {
+		t.Errorf("for windows, sep is declared in %q, want sep_windows.dx", got)
 	}
 	c.must("textDocument/hover", where(winPath, at(t, win, "sep", 0, 0)), &h)
 	if h == nil || !strings.Contains(h.Contents.Value, "fn sep() -> string") {
@@ -704,8 +704,8 @@ func TestTarget(t *testing.T) {
 	}
 	// A target that is not one is said, and changes nothing.
 	c.notify("workspace/didChangeConfiguration", map[string]any{"settings": map[string]any{"target": "plan9/mips"}})
-	if got := definitionOfSep(c); got != "sep_windows.aj" {
-		t.Errorf("after a bad target, sep is declared in %q, want sep_windows.aj still", got)
+	if got := definitionOfSep(c); got != "sep_windows.dx" {
+		t.Errorf("after a bad target, sep is declared in %q, want sep_windows.dx still", got)
 	}
 	found := false
 	for _, r := range c.held {
@@ -716,8 +716,8 @@ func TestTarget(t *testing.T) {
 	}
 	// An empty setting is the default again.
 	c.notify("workspace/didChangeConfiguration", map[string]any{"settings": map[string]any{"target": ""}})
-	if got := definitionOfSep(c); got != "sep_unix.aj" {
-		t.Errorf("with the setting cleared, sep is declared in %q, want sep_unix.aj", got)
+	if got := definitionOfSep(c); got != "sep_unix.dx" {
+		t.Errorf("with the setting cleared, sep is declared in %q, want sep_unix.dx", got)
 	}
 	c.finish()
 
@@ -725,8 +725,8 @@ func TestTarget(t *testing.T) {
 	c = start(t, stdRoot(t))
 	c.initializeAt(nil, map[string]any{"target": "windows/arm64"})
 	c.open(mainPath, main)
-	if got := definitionOfSep(c); got != "sep_windows.aj" {
-		t.Errorf("with initializationOptions, sep is declared in %q, want sep_windows.aj", got)
+	if got := definitionOfSep(c); got != "sep_windows.dx" {
+		t.Errorf("with initializationOptions, sep is declared in %q, want sep_windows.dx", got)
 	}
 	c.finish()
 }
@@ -736,7 +736,7 @@ func TestTarget(t *testing.T) {
 // is not run.
 func TestCancel(t *testing.T) {
 	src := "fn main() {\n    print(\"hi\")\n}\n"
-	path := filepath.Join(write(t, map[string]string{"main.aj": src}), "main.aj")
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, src)
@@ -852,17 +852,17 @@ func everyRequest(t *testing.T, c *client, path string, pos Position, budget tim
 // bounded time.
 func TestRandomEdits(t *testing.T) {
 	std := stdRoot(t)
-	files := []string{"hex/hex.aj", "strings/strings_test.aj", "json/json.aj", "path/path.aj"}
+	files := []string{"hex/hex.dx", "strings/strings_test.dx", "json/json.dx", "path/path.dx"}
 	rounds, seed := 40, int64(20261119)
 	if testing.Short() {
 		files, rounds = files[:2], 8
 	}
-	// A longer hunt, or another one: ALJUNA_FUZZ_ROUNDS=2000
-	// ALJUNA_FUZZ_SEED=7 go test ./internal/lsp -run TestRandomEdits
-	if n, err := strconv.Atoi(os.Getenv("ALJUNA_FUZZ_ROUNDS")); err == nil && n > 0 {
+	// A longer hunt, or another one: DEOX_FUZZ_ROUNDS=2000
+	// DEOX_FUZZ_SEED=7 go test ./internal/lsp -run TestRandomEdits
+	if n, err := strconv.Atoi(os.Getenv("DEOX_FUZZ_ROUNDS")); err == nil && n > 0 {
 		rounds = n
 	}
-	if n, err := strconv.ParseInt(os.Getenv("ALJUNA_FUZZ_SEED"), 10, 64); err == nil {
+	if n, err := strconv.ParseInt(os.Getenv("DEOX_FUZZ_SEED"), 10, 64); err == nil {
 		seed = n
 	}
 	junk := []string{"(", ")", "{", "}", "[", "]", "\"", "'", "f\"{", "\n", ".", "..", "@", "match ", "fn ", "let ", "=> ", ":", ",", "é", "𝄞", "/*", "//", "\\", " or ", "<-", "if ", "else", "_", "0x", "::"}
@@ -941,7 +941,7 @@ func TestLargeFile(t *testing.T) {
 	}
 	b.WriteString("fn main() {\n    print(f\"{row7999(1).id}\")\n}\n")
 	src := b.String()
-	path := filepath.Join(write(t, map[string]string{"main.aj": src}), "main.aj")
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	began := time.Now()
@@ -987,15 +987,15 @@ func TestLargeFile(t *testing.T) {
 // file written by something else is seen when a document is saved.
 func TestDiagnosticsOnSave(t *testing.T) {
 	main := "fn main() {\n    print(f\"{helper()}\")\n}\n"
-	dir := write(t, map[string]string{"main.aj": main, "util.aj": "fn helper() -> int {\n    return 1\n}\n"})
-	mainPath := filepath.Join(dir, "main.aj")
+	dir := write(t, map[string]string{"main.dx": main, "util.dx": "fn helper() -> int {\n    return 1\n}\n"})
+	mainPath := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(mainPath, main)
 	if ds := c.diagnostics(mainPath); len(ds) != 0 {
 		t.Fatalf("diagnostics %+v, want none", ds)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "util.aj"), []byte("fn other() -> int {\n    return 1\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "util.dx"), []byte("fn other() -> int {\n    return 1\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c.notify("textDocument/didSave", map[string]any{"textDocument": map[string]any{"uri": uriOf(mainPath)}})

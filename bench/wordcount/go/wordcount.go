@@ -1,5 +1,5 @@
 // Concurrent word counter: one goroutine per file, count whitespace-separated
-// fields, print per-file counts and a total. Mirrors examples/wordcount.aj
+// fields, print per-file counts and a total. Mirrors examples/wordcount.dx
 // line for line, including the allocating strings.Fields.
 package main
 

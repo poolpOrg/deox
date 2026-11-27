@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // quietWarnings are the categories of -Wall -Wextra the generated C
@@ -17,7 +17,7 @@ import (
 //   - missing-field-initializers: `{ 0 }` and designated initialisers
 //     that leave the rest zero are how every value is built;
 //   - parentheses-equality: every operand is parenthesised;
-//   - type-limits: aj.h tests the signedness of a macro's type
+//   - type-limits: deox.h tests the signedness of a macro's type
 //     parameter with (T)-1 < (T)0.
 //
 // gcc's -Wmaybe-uninitialized stays on: it is the one that saw a
@@ -39,10 +39,10 @@ func TestGeneratedCWarnings(t *testing.T) {
 	slow(t, "compiles the programs again with every warning on")
 	t.Parallel()
 	files := []string{
-		"../../examples/calc.aj", "../../examples/tpl.aj", "../../examples/errors.aj",
-		"../../examples/chat.aj", "../../examples/gz.aj",
-		"../checker/testdata/ok/noreturn.aj", "../checker/testdata/ok/loopheader.aj",
-		"../checker/testdata/ok/onceloop.aj",
+		"../../examples/calc.dx", "../../examples/tpl.dx", "../../examples/errors.dx",
+		"../../examples/chat.dx", "../../examples/gz.dx",
+		"../checker/testdata/ok/noreturn.dx", "../checker/testdata/ok/loopheader.dx",
+		"../checker/testdata/ok/onceloop.dx",
 	}
 	var compilers []string
 	for _, cc := range []string{"gcc", "clang"} {
@@ -55,7 +55,7 @@ func TestGeneratedCWarnings(t *testing.T) {
 	}
 	dir := t.TempDir()
 	h, _ := Runtime()
-	if err := os.WriteFile(filepath.Join(dir, "aj.h"), []byte(h), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "deox.h"), []byte(h), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, file := range files {

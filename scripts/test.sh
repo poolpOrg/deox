@@ -21,7 +21,7 @@
 #                         1 in CI, 0 elsewhere)
 #   ALLOW_SKIPS_EXTRA=RE  more skips to allow, for a runner that lacks a
 #                         tool by design
-#   ALJUNA_CACHE=DIR      the driver's cache; the tests build in it when
+#   DEOX_CACHE=DIR      the driver's cache; the tests build in it when
 #                         it is set, so a second run starts warm
 set -euo pipefail
 
@@ -86,9 +86,9 @@ run_tests() {
 }
 
 build_driver() {
-	local exe=aljuna
-	case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=aljuna.exe ;; esac
-	go build -o "$exe" ./cmd/aljuna
+	local exe=deox
+	case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=deox.exe ;; esac
+	go build -o "$exe" ./cmd/deox
 	echo "./$exe"
 }
 
@@ -152,27 +152,27 @@ job_prose() {
 # Everything but the driver and the backends.
 job_fast() {
 	local pkgs
-	pkgs=$(go list ./... | grep -v -e '/cmd/aljuna$' -e '/internal/cgen$')
+	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$')
 	# shellcheck disable=SC2086 # one word per package
 	run_tests fast "$skips_fast" $pkgs
 }
 
 job_driver() {
-	run_tests driver "$skips_driver" ./cmd/aljuna -timeout 20m -skip "$driver_cross"
+	run_tests driver "$skips_driver" ./cmd/deox -timeout 20m -skip "$driver_cross"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
 # link every example and every std package's tests, and then the
 # examples themselves, into cross/, for the Windows job to run.
 job_windows_cross() {
-	run_tests windows-cross "$skips_cross" ./cmd/aljuna -timeout 20m -run "$driver_cross"
+	run_tests windows-cross "$skips_cross" ./cmd/deox -timeout 20m -run "$driver_cross"
 	run_tests windows-cross-cgen '' ./internal/cgen -timeout 10m -run "$cgen_cross"
 	local driver status=0 name
 	driver=$(build_driver)
 	rm -rf cross
 	mkdir cross
 	local probe
-	if ! probe=$("$driver" build -target windows/amd64 -o cross/hello.exe examples/hello/hello.aj 2>&1); then
+	if ! probe=$("$driver" build -target windows/amd64 -o cross/hello.exe examples/hello/hello.dx 2>&1); then
 		echo "$probe"
 		# A desk without a C compiler for Windows skips the builds, as
 		# the tests above skip; CI installs one and fails without it.
@@ -182,8 +182,8 @@ job_windows_cross() {
 		fi
 		return 1
 	fi
-	for src in examples/*.aj; do
-		name=$(basename "$src" .aj)
+	for src in examples/*.dx; do
+		name=$(basename "$src" .dx)
 		grep -q '"selftest"' "$src" || continue
 		# What links a C library needs a Windows build of it, which
 		# the runner has none of.
@@ -219,7 +219,7 @@ job_cgen_llvm() {
 	run_tests cgen-llvm "$skips_cgen" ./internal/cgen -timeout 30m -run TestLLVMBackend
 	local driver
 	driver=$(build_driver)
-	# -backend before -p: the flags of `aljuna test` are read in order
+	# -backend before -p: the flags of `deox test` are read in order
 	# and -backend after -p is not seen (to be fixed in the driver).
 	echo "+ $driver test -backend=llvm -p 2 std/..." >&2
 	"$driver" test -backend=llvm -p 2 std/...
@@ -232,8 +232,8 @@ job_cgen_llvm() {
 job_sanitizer() {
 	local driver
 	driver=$(build_driver)
-	echo "+ ALJUNA_CFLAGS='-fsanitize=address,undefined' $driver test -p 2 std/..." >&2
-	ALJUNA_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
+	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -p 2 std/..." >&2
+	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
 }
 
 # What a system the suite is not run on in full is shown to do (macOS
@@ -243,14 +243,14 @@ job_sanitizer() {
 job_native() {
 	local driver status=0 unit
 	driver=$(build_driver)
-	for unit in std/*/ examples/*.aj examples/hello; do
+	for unit in std/*/ examples/*.dx examples/hello; do
 		"$driver" check "$unit" > /dev/null || {
-			echo "aljuna check $unit failed"
+			echo "deox check $unit failed"
 			"$driver" check "$unit" 2>&1 | head -5
 			status=1
 		}
 	done
-	if ! "$driver" build -o hello-native examples/hello/hello.aj || [ "$(./hello-native)" != "hello, world" ]; then
+	if ! "$driver" build -o hello-native examples/hello/hello.dx || [ "$(./hello-native)" != "hello, world" ]; then
 		echo "hello does not build, or does not say hello"
 		status=1
 	fi

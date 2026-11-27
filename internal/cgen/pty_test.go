@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 const ptyWant = `password: Password: \r\ngot s3cret\r\n (status 0)
@@ -15,7 +15,7 @@ the child panicked: true; line mode true
 status 134
 `
 
-// TestPtyProgram builds testdata/pty.aj, which uses std/pty and
+// TestPtyProgram builds testdata/pty.dx, which uses std/pty and
 // std/term, with both backends. The program runs itself on
 // pseudo-terminals: once to read a password, which must not be echoed,
 // and once to enter raw mode and panic, after which the terminal must
@@ -29,11 +29,11 @@ func TestPtyProgram(t *testing.T) {
 	if _, err := exec.LookPath("stty"); err != nil {
 		t.Skip("no stty to read a terminal's settings with")
 	}
-	src, err := os.ReadFile("testdata/pty.aj")
+	src, err := os.ReadFile("testdata/pty.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "pty.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "pty.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}

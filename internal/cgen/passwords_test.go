@@ -12,9 +12,9 @@ import (
 	"testing"
 )
 
-// pyPasswords is the other side of testdata/passwords.aj: MODE FILE.
+// pyPasswords is the other side of testdata/passwords.dx: MODE FILE.
 //
-//	answer  prints what passwords.aj prints for each request of FILE,
+//	answer  prints what passwords.dx prints for each request of FILE,
 //	        from hashlib, argon2-cffi (the reference implementation)
 //	        and the bcrypt package; `error` where the reference refuses
 //	        the request, `skip` where its module is not installed
@@ -143,7 +143,7 @@ else:
 `
 
 // opensslPasswords returns the openssl(1) command that answers one
-// request of testdata/passwords.aj, and whether there is one: scrypt
+// request of testdata/passwords.dx, and whether there is one: scrypt
 // with a password and a salt, and the two BLAKE2 of the full size with
 // no key, salt or personalisation, whose data goes on standard input.
 func opensslPasswords(f []string) (args []string, stdin []byte, ok bool) {
@@ -288,11 +288,11 @@ func TestPasswordsInterop(t *testing.T) {
 				mod, map[string]string{"argon2": "argon2-cffi", "bcrypt": "bcrypt", "passlib": "passlib"}[mod])
 		}
 	}
-	src, err := os.ReadFile("testdata/passwords.aj")
+	src, err := os.ReadFile("testdata/passwords.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := compile(t, "passwords.aj", src)
+	bin := compile(t, "passwords.dx", src)
 	dir := t.TempDir()
 	script := filepath.Join(dir, "passwords.py")
 	if err := os.WriteFile(script, []byte(pyPasswords), 0o644); err != nil {

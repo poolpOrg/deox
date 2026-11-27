@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// pyHashes prints what testdata/hashes.aj prints, from Python's hashlib
+// pyHashes prints what testdata/hashes.dx prints, from Python's hashlib
 // and hmac: FILE KEYHEX. HKDF is RFC 5869 written over hmac. The BLAKE3
 // lines need the blake3 module and are left out without it.
 const pyHashes = `import sys, hashlib, hmac
@@ -65,7 +65,7 @@ print("shake256", hashlib.shake_256(data).hexdigest(100))
 `
 
 // opensslHashes returns the openssl(1) command that computes one line of
-// testdata/hashes.aj over the file, and whether there is one. A digest
+// testdata/hashes.dx over the file, and whether there is one. A digest
 // name is passed as openssl spells it, which is how the lines spell it.
 func opensslHashes(line, file, keyHex, secretHex string) ([]string, bool) {
 	switch {
@@ -128,11 +128,11 @@ func TestHashesInterop(t *testing.T) {
 	if opensslPath == "" {
 		t.Log("openssl is not installed: comparing against Python's hashlib alone")
 	}
-	src, err := os.ReadFile("testdata/hashes.aj")
+	src, err := os.ReadFile("testdata/hashes.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := compile(t, "hashes.aj", src)
+	bin := compile(t, "hashes.dx", src)
 	dir := t.TempDir()
 	rng := rand.New(rand.NewSource(2026))
 

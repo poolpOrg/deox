@@ -1,0 +1,16 @@
+{
+  "name": "tree-sitter-deox",
+  "version": "0.1.0",
+  "description": "deoxlang grammar for tree-sitter",
+  "license": "ISC",
+  "repository": "https://github.com/poolpOrg/deoxlang",
+  "main": "grammar.js",
+  "files": ["grammar.js", "tree-sitter.json", "queries", "src"],
+  "scripts": {
+    "generate": "tree-sitter generate --abi 14",
+    "test": "tree-sitter test"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "^0.27.2"
+  }
+}

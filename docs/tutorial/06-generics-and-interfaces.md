@@ -1,6 +1,6 @@
 # 6. Generics and interfaces
 
-```aj file=code/06_generics.aj
+```dx file=code/06_generics.dx
 interface Scored {
     fn score() -> int
     fn name() -> string
@@ -78,7 +78,7 @@ fn main() {
 }
 ```
 
-```text output=code/06_generics.aj
+```text output=code/06_generics.dx
 best player: grace
 9 pear
 second
@@ -104,7 +104,7 @@ arguments are inferred at the call: `best(players)`.
 
 A bare `T` can only be moved. Anything more is asked for in the bound.
 
-```aj fails=code/06_bound.aj
+```dx fails=code/06_bound.dx
 fn is_sorted[T](xs: []T) -> bool {
     for i in 1..xs.len() {
         if xs[i - 1] > xs[i] { return false }
@@ -118,7 +118,7 @@ fn main() {
 ```
 
 ```text error
-code/06_bound.aj:3:22: cannot order values of type T with >; bound it: [T: ordered]
+code/06_bound.dx:3:22: cannot order values of type T with >; bound it: [T: ordered]
 1 error(s)
 ```
 

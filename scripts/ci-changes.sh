@@ -23,7 +23,7 @@ set -uo pipefail
 # prose.yml's paths, and `scripts/test.sh ci-job lint` fails when the
 # three differ. The pages under docs/ are checked by internal/tutorial
 # and the grammar by ./editors. The programs under docs/
-# (docs/**/code/*.aj) are inputs of the backends' suite and are not
+# (docs/**/code/*.dx) are inputs of the backends' suite and are not
 # here, nor are README.md and SPEC.md, which the driver's and the
 # backends' tests read.
 patterns='docs/**/*.md

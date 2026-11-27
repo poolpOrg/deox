@@ -28,7 +28,7 @@ jobs:
       - name: Build
         # The driver is pure Go, so one runner cross-compiles all four
         # targets. The tag is linked into each binary, which says it to
-        # `aljuna version`; install.sh refuses a binary that says another.
+        # `deox version`; install.sh refuses a binary that says another.
         env:
           TAG: ${{ github.ref_name }}
         run: scripts/release.sh "$TAG" dist
@@ -37,9 +37,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
-          ALJUNA_RELEASE_BASE="file://$PWD/dist" sh install.sh --version "$TAG" --prefix "$RUNNER_TEMP/prefix"
-          test "$("$RUNNER_TEMP/prefix/bin/aljuna" version | sed -n 1p)" = "aljuna $TAG"
-          "$RUNNER_TEMP/prefix/bin/aljuna" build -o "$RUNNER_TEMP/hello" examples/hello/hello.aj
+          DEOX_RELEASE_BASE="file://$PWD/dist" sh install.sh --version "$TAG" --prefix "$RUNNER_TEMP/prefix"
+          test "$("$RUNNER_TEMP/prefix/bin/deox" version | sed -n 1p)" = "deox $TAG"
+          "$RUNNER_TEMP/prefix/bin/deox" build -o "$RUNNER_TEMP/hello" examples/hello/hello.dx
           test "$("$RUNNER_TEMP/hello")" = "hello, world"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

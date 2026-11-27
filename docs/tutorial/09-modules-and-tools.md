@@ -2,13 +2,13 @@
 
 ## Packages
 
-A package is a directory. Every `.aj` file in it belongs to it, and
+A package is a directory. Every `.dx` file in it belongs to it, and
 there is no package line: the package's name is the directory's name.
 `pub` exports a declaration; everything else is private to the package.
 
 Here is a package `slug`, in a directory `textkit/slug`:
 
-```aj file=code/09_modules/textkit/slug/slug.aj
+```dx file=code/09_modules/textkit/slug/slug.dx
 // Slugs: text made safe for a URL path.
 //
 //   slug.make("Hello, World!")   // "hello-world"
@@ -44,21 +44,21 @@ fn is_word(c: u8) -> bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' 
 ```
 
 The `//` comment that opens the file is the package's overview, and a
-`///` comment documents the declaration below it. `aljuna doc` prints
+`///` comment documents the declaration below it. `deox doc` prints
 both:
 
 ```sh
-aljuna doc slug          # in textkit/: the package
-aljuna doc slug make     # one declaration in full
-aljuna doc -html -o site slug
+deox doc slug          # in textkit/: the package
+deox doc slug make     # one declaration in full
+deox doc -html -o site slug
 ```
 
 ## Modules
 
-A module is a directory tree with an `aljuna.mod` at its root. The file
+A module is a directory tree with an `deox.mod` at its root. The file
 gives the module its import prefix:
 
-```text file=code/09_modules/textkit/aljuna.mod
+```text file=code/09_modules/textkit/deox.mod
 module example.com/textkit
 ```
 
@@ -70,12 +70,12 @@ manifest.
 A second module, `app`, uses the first. Its manifest names the
 dependency and where to find it, here a directory next to it:
 
-```text file=code/09_modules/app/aljuna.mod
+```text file=code/09_modules/app/deox.mod
 module example.com/app
 require example.com/textkit ../textkit
 ```
 
-```aj file=code/09_modules/app/cmd/slugify/main.aj
+```dx file=code/09_modules/app/cmd/slugify/main.dx
 import "example.com/textkit/slug"
 import "os"
 
@@ -93,7 +93,7 @@ fn main() {
 
 ```sh
 cd app
-aljuna build -o slugify cmd/slugify
+deox build -o slugify cmd/slugify
 ./slugify "Hello, World!" "Ten Chapters"
 ```
 
@@ -112,7 +112,7 @@ A dependency that lives elsewhere is written with the URL it is fetched
 from, in full, and a version: a tag, a branch or a commit. There is no
 registry and no short form.
 
-```text git=aljuna.mod
+```text git=deox.mod
 module example.com/app
 require example.com/textkit https://git.example.com/textkit.git v0.1.0
 ```
@@ -120,33 +120,33 @@ require example.com/textkit https://git.example.com/textkit.git v0.1.0
 The compiler never touches the network. Building now stops with:
 
 ```text
-cmd/slugify:0:0: example.com/app requires example.com/textkit from git, but there is no aljuna.lock: run aljuna get
+cmd/slugify:0:0: example.com/app requires example.com/textkit from git, but there is no deox.lock: run deox get
 ```
 
-`aljuna get .` fetches each git dependency into the module cache and
-writes two files next to the manifest. `aljuna.lock` pins every module
+`deox get .` fetches each git dependency into the module cache and
+writes two files next to the manifest. `deox.lock` pins every module
 of the build to a commit:
 
-```text git=aljuna.lock
-// Written by aljuna get: every git dependency of the build, direct or not, pinned to a commit.
-example.com/textkit https://git.example.com/textkit.git v0.1.0 39baf0389d7714d4e5f06cd6bd89437248cac1e6
+```text git=deox.lock
+// Written by deox get: every git dependency of the build, direct or not, pinned to a commit.
+example.com/textkit https://git.example.com/textkit.git v0.1.0 f3bc507e96b87255840ace1d573e072c37819ff6
 ```
 
-and `aljuna.sum` records the hash of what was fetched, the tree and its
+and `deox.sum` records the hash of what was fetched, the tree and its
 manifest, as `go.sum` does:
 
-```text git=aljuna.sum
-example.com/textkit 39baf0389d7714d4e5f06cd6bd89437248cac1e6 h1:f0ec0d65c164b5101f6e68c0496596081172d1d4b2a1689bafb8f284212d6978
-example.com/textkit 39baf0389d7714d4e5f06cd6bd89437248cac1e6/aljuna.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
+```text git=deox.sum
+example.com/textkit f3bc507e96b87255840ace1d573e072c37819ff6 h1:4ab68c5c679d8225ab863068ed8aab82df11c5fa5d0cd6d05a224c6f401c39cb
+example.com/textkit f3bc507e96b87255840ace1d573e072c37819ff6/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
 ```
 
 Commit both. From then on the build uses exactly those commits, and
-`aljuna get` stops if a repository serves something else for one of
+`deox get` stops if a repository serves something else for one of
 them.
 
-`aljuna mod tidy` removes the requires that nothing imports and brings
-both files up to date. `aljuna mod verify` hashes the cache again and
-compares it with `aljuna.sum`:
+`deox mod tidy` removes the requires that nothing imports and brings
+both files up to date. `deox mod verify` hashes the cache again and
+compares it with `deox.sum`:
 
 ```text
 example.com/textkit at 90276db58a0a: ok
@@ -155,11 +155,11 @@ example.com/textkit at 90276db58a0a: ok
 ## Tests
 
 A test is a function marked `@test` in a file whose name ends in
-`_test.aj`. It fails by panicking, which is what `assert` does, or by
+`_test.dx`. It fails by panicking, which is what `assert` does, or by
 returning an `Err`. Test files are part of the package, so they see its
 private names.
 
-```aj file=code/09_modules/textkit/slug/slug_test.aj
+```dx file=code/09_modules/textkit/slug/slug_test.dx
 import "strings"
 
 @test fn plain_words() {
@@ -179,7 +179,7 @@ import "strings"
 ```
 
 ```sh
-aljuna test slug
+deox test slug
 ```
 
 ```text test=code/09_modules/textkit/slug
@@ -194,40 +194,40 @@ take the others with it.
 ## Benchmarks and coverage
 
 A `@bench` function takes an iteration count and runs its body that
-many times. `aljuna test -bench slug` runs the tests, then each
+many times. `deox test -bench slug` runs the tests, then each
 benchmark, and reports the time per iteration:
 
 ```text
 bench make_short                              114 ns/op  (6400000 iterations)
 ```
 
-`aljuna test -cover slug` adds the share of the package's statements
+`deox test -cover slug` adds the share of the package's statements
 the tests ran to the last line, `ok: 2 passed, coverage: 100.0% of
 statements`. To see which ones, keep the profile:
 
 ```sh
-aljuna test -cover -coverprofile=cover.out slug
-aljuna cover -func=cover.out
-aljuna cover -html=cover.out -o cover.html
+deox test -cover -coverprofile=cover.out slug
+deox cover -func=cover.out
+deox cover -html=cover.out -o cover.html
 ```
 
 ```text
-slug/slug.aj:10:	make		100.0%
-slug/slug.aj:27:	lower		100.0%
-slug/slug.aj:32:	is_word		100.0%
+slug/slug.dx:10:	make		100.0%
+slug/slug.dx:27:	lower		100.0%
+slug/slug.dx:32:	is_word		100.0%
 total:			(statements)	100.0%
 ```
 
-Run `aljuna cover` from the module's root: the profile names files by
+Run `deox cover` from the module's root: the profile names files by
 their path from there.
 
 ## Profiling
 
-Any program writes a CPU profile when `ALJUNA_CPUPROFILE` names a file,
-and `aljuna prof` reads it. Build with `-profile` to get whole call
+Any program writes a CPU profile when `DEOX_CPUPROFILE` names a file,
+and `deox prof` reads it. Build with `-profile` to get whole call
 stacks. Take a program that is slow on purpose:
 
-```aj file=code/09_profile.aj
+```dx file=code/09_profile.dx
 fn is_prime(n: int) -> bool {
     if n < 2 { return false }
     mut d = 2
@@ -252,9 +252,9 @@ fn main() {
 ```
 
 ```sh
-aljuna build -profile -o primes primes.aj
-ALJUNA_CPUPROFILE=cpu.prof ./primes
-aljuna prof cpu.prof
+deox build -profile -o primes primes.dx
+DEOX_CPUPROFILE=cpu.prof ./primes
+deox prof cpu.prof
 ```
 
 ```text
@@ -264,19 +264,19 @@ Duration: 1.39s, sampled 1.13s (81.37%)
 Total: 1.13s in 6 stacks
       flat    flat%     sum%        cum     cum%  function
      1.13s  100.00%  100.00%      1.13s  100.00%  main.is_prime
-       0ns    0.00%  100.00%      1.13s  100.00%  aj_task_entry
+       0ns    0.00%  100.00%      1.13s  100.00%  dx_task_entry
        0ns    0.00%  100.00%      1.13s  100.00%  main.count_primes
        0ns    0.00%  100.00%      1.13s  100.00%  main.main
 ```
 
 The times are from one run on one machine; yours will differ.
-`aljuna prof -tree` prints the call tree and `-html OUT` writes a flame
-graph. `ALJUNA_MEMPROFILE=FILE` does the same for allocations. The file
+`deox prof -tree` prints the call tree and `-html OUT` writes a flame
+graph. `DEOX_MEMPROFILE=FILE` does the same for allocations. The file
 is in pprof's format, so `go tool pprof` reads it too.
 
 ## Debugging
 
-`aljuna build -g` makes a build that gdb and lldb follow in the `.aj`
+`deox build -g` makes a build that gdb and lldb follow in the `.dx`
 source: breakpoints by file and line or by function, stepping by
 statement, and values, backtraces and tasks shown as the source reads.
 The build carries a script that teaches gdb all of this; gdb loads it
@@ -288,40 +288,40 @@ add-auto-load-safe-path /home/me/src
 ```
 
 ```sh
-aljuna build -g -o primes primes.aj
+deox build -g -o primes primes.dx
 gdb ./primes
 ```
 
 ```
-(gdb) break primes.aj:14
+(gdb) break primes.dx:14
 (gdb) run
-Thread 4 "primes" hit Breakpoint 1, aje_main_f_count_primes (p_limit=3000000) at primes.aj:14
+Thread 4 "primes" hit Breakpoint 1, dxe_main_f_count_primes (p_limit=3000000) at primes.dx:14
 14	        if is_prime(n) { count += 1 }
 (gdb) bt
-#0  main.count_primes (limit=3000000) at primes.aj:14
-#1  0x000055555557041c in main.main () at primes.aj:20
-(gdb) aljuna-locals
+#0  main.count_primes (limit=3000000) at primes.dx:14
+#1  0x000055555557041c in main.main () at primes.dx:20
+(gdb) deox-locals
 limit = 3000000
 count = 0
 n = 0
 (gdb) break main.is_prime
 (gdb) continue
 (gdb) bt
-#0  main.is_prime (n=0) at primes.aj:2
-#1  0x0000555555570330 in main.count_primes (limit=3000000) at primes.aj:14
-#2  0x000055555557041c in main.main () at primes.aj:20
+#0  main.is_prime (n=0) at primes.dx:2
+#1  0x0000555555570330 in main.count_primes (limit=3000000) at primes.dx:14
+#2  0x000055555557041c in main.main () at primes.dx:20
 (gdb) info tasks
   Id   State                          Where
-* 1    running on worker 1 (thread 4) main.is_prime at primes.aj:2
+* 1    running on worker 1 (thread 4) main.is_prime at primes.dx:2
 ```
 
-`aljuna-locals` lists a frame's variables under their own names; a
+`deox-locals` lists a frame's variables under their own names; a
 string, a list, an enum or a struct prints as you would write it.
 `info tasks` lists every task and what it waits on, and `task N` shows
 the stack of one that is parked. Under gdb's own commands, `print` and
 `info locals`, a variable goes by the name of the generated C: a local
 is its name and a number, `count_1`, a parameter `limit` is `p_limit`,
-and the function is `aje_main_f_count_primes`, which is also what gdb
+and the function is `dxe_main_f_count_primes`, which is also what gdb
 calls it on the line it prints when the program stops.
 [Debugging](../debugging.md) has the rest: lldb, core files after a
 panic, and what `step` does.
@@ -331,23 +331,23 @@ frames carry files and lines.
 
 ## The rest of the driver
 
-`aljuna run PATH ARG...` builds a program into the cache and runs it
-with the arguments, which is the quick way to try a file. `aljuna
+`deox run PATH ARG...` builds a program into the cache and runs it
+with the arguments, which is the quick way to try a file. `deox
 version` says which compiler this is and which C compiler it will use.
-`aljuna fmt -` formats standard input to standard output, for an editor
+`deox fmt -` formats standard input to standard output, for an editor
 that formats a buffer.
 
-`aljuna test DIR/...` tests every package below `DIR`, a line each, and
+`deox test DIR/...` tests every package below `DIR`, a line each, and
 with `-cover` reports the coverage of them all. A command's flags come
-before its path, in any order: `aljuna test -p 2 -cover -backend=llvm
+before its path, in any order: `deox test -p 2 -cover -backend=llvm
 std/...`.
 
-`aljuna build -target linux/arm64` cross-compiles when a C compiler for
-the target is installed. `aljuna build -backend=llvm` emits LLVM IR for
+`deox build -target linux/arm64` cross-compiles when a C compiler for
+the target is installed. `deox build -backend=llvm` emits LLVM IR for
 your functions and needs clang 15 or later; tests and coverage work
-under either backend, and the two give the same profile. `aljuna mod
+under either backend, and the two give the same profile. `deox mod
 vendor` copies a module's dependencies under `vendor/`, from which it
-is then built without the network. `aljuna lsp` is the language
+is then built without the network. `deox lsp` is the language
 server your editor talks to.
 
 Next: [calling C](10-calling-c.md).

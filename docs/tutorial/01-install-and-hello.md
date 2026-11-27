@@ -2,10 +2,10 @@
 
 ## What you need
 
-The compiler is one program, `aljuna`. It translates your source to C
+The compiler is one program, `deox`. It translates your source to C
 and calls the system's C compiler, so the machine that builds needs one:
 `cc` on the `PATH`, gcc or clang. Nothing else is required. The standard
-library is inside the `aljuna` binary.
+library is inside the `deox` binary.
 
 Linux on amd64 and arm64 and macOS on arm64 are the platforms the
 project is tested on.
@@ -17,30 +17,30 @@ the time of writing no release has been tagged yet; until one is, build
 from source as shown below.)
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/poolpOrg/aljunalang/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/poolpOrg/deoxlang/main/install.sh
 sh install.sh
 ```
 
 It downloads the archive for your machine, checks its SHA-256 against
-the release's checksum file, and installs `aljuna` into `~/.local/bin`
+the release's checksum file, and installs `deox` into `~/.local/bin`
 (`sh install.sh --prefix /usr/local` for `/usr/local/bin`). It refuses
 to install anything it could not verify.
 
 From source, with Go 1.26 or later:
 
 ```sh
-git clone https://github.com/poolpOrg/aljunalang
-cd aljunalang
-go build -o aljuna ./cmd/aljuna
+git clone https://github.com/poolpOrg/deoxlang
+cd deoxlang
+go build -o deox ./cmd/deox
 ```
 
-Put the resulting `aljuna` somewhere on your `PATH`.
+Put the resulting `deox` somewhere on your `PATH`.
 
 ## Hello
 
-A program is a file with a `main` function. Save this as `hello.aj`:
+A program is a file with a `main` function. Save this as `hello.dx`:
 
-```aj file=code/01_hello.aj
+```dx file=code/01_hello.dx
 fn main() {
     print("hello, world")
 }
@@ -49,25 +49,25 @@ fn main() {
 Build it and run it:
 
 ```sh
-aljuna build -o hello hello.aj
+deox build -o hello hello.dx
 ./hello
 ```
 
-```text output=code/01_hello.aj
+```text output=code/01_hello.dx
 hello, world
 ```
 
-`aljuna build` writes a native executable. The first build takes a few
+`deox build` writes a native executable. The first build takes a few
 seconds, because the runtime and the standard packages you import are
-compiled once and cached under `~/.cache/aljuna`; after that a small
+compiled once and cached under `~/.cache/deox`; after that a small
 program builds in well under a second.
 
-`aljuna check hello.aj` type-checks without building. It is fast, and
+`deox check hello.dx` type-checks without building. It is fast, and
 it is what you will run most. It prints `ok` or the errors.
 
 ## A second program
 
-```aj file=code/01_greet.aj
+```dx file=code/01_greet.dx
 import "os"
 
 fn main() {
@@ -84,16 +84,16 @@ there may be no second argument, and `or` supplies the value to use
 when there is none.
 
 ```sh
-aljuna build -o greet greet.aj
+deox build -o greet greet.dx
 ./greet
 ./greet Ada
 ```
 
-```text output=code/01_greet.aj
+```text output=code/01_greet.dx
 hello, world
 ```
 
-```text output=code/01_greet.aj args=Ada
+```text output=code/01_greet.dx args=Ada
 hello, Ada
 ```
 
@@ -101,11 +101,11 @@ hello, Ada
 
 ## The formatter and the documentation
 
-`aljuna fmt hello.aj` rewrites a file in the one canonical style. There
-are no options. `aljuna fmt -l DIR` lists the files it would change.
+`deox fmt hello.dx` rewrites a file in the one canonical style. There
+are no options. `deox fmt -l DIR` lists the files it would change.
 
-`aljuna doc strings` prints the documentation of the standard `strings`
-package, and `aljuna doc strings.split` that of one function.
+`deox doc strings` prints the documentation of the standard `strings`
+package, and `deox doc strings.split` that of one function.
 
 Your editor can run the compiler as you type: see
 [editors/](../../editors/README.md).

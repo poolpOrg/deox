@@ -25,16 +25,16 @@ var (
 )
 
 // runtimeCacheDir is where compiled runtimes are kept: under
-// $ALJUNA_CACHE when that is set, as the driver's are, else under the
+// $DEOX_CACHE when that is set, as the driver's are, else under the
 // user's cache directory; "" when neither can be had.
 func runtimeCacheDir() string {
-	dir := os.Getenv("ALJUNA_CACHE")
+	dir := os.Getenv("DEOX_CACHE")
 	if dir == "" {
 		base, err := os.UserCacheDir()
 		if err != nil {
 			return ""
 		}
-		dir = filepath.Join(base, "aljuna")
+		dir = filepath.Join(base, "deox")
 	}
 	dir = filepath.Join(dir, "rt-test")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -44,8 +44,8 @@ func runtimeCacheDir() string {
 }
 
 // runtimeObject returns the runtime compiled by cc with flags, from
-// the sources in srcDir (aj.h and aj.c, whose texts are h and rt), or
-// "" when it cannot be cached here: the caller then compiles aj.c with
+// the sources in srcDir (deox.h and deox.c, whose texts are h and rt), or
+// "" when it cannot be cached here: the caller then compiles deox.c with
 // the rest, as it always did. A compiler that fails is not an error
 // here either: compiling the source with the rest shows its words.
 func runtimeObject(cc string, flags []string, srcDir, h, rt string) string {
@@ -80,7 +80,7 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, 
 	// Renamed into place, so that another process never links half of
 	// one.
 	tmp := fmt.Sprintf("%s.%d.o", cached, os.Getpid())
-	args := append(append([]string{}, flags...), "-c", "-I", srcDir, "-o", tmp, filepath.Join(srcDir, "aj.c"))
+	args := append(append([]string{}, flags...), "-c", "-I", srcDir, "-o", tmp, filepath.Join(srcDir, "deox.c"))
 	if msg, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		os.Remove(tmp)
 		r.err = fmt.Errorf("the runtime: %s", firstLine(msg, err))

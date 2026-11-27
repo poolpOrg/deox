@@ -1,4 +1,4 @@
-// Command unicodegen writes std/unicode/tables.aj, the tables behind
+// Command unicodegen writes std/unicode/tables.dx, the tables behind
 // the unicode package of the standard library. The classes and case
 // mappings come from the tables of Go's own unicode package, and the
 // Unicode version is the one of the Go toolchain that runs it; what Go
@@ -7,7 +7,7 @@
 // Database of that same version, pinned in ucd/ (see ucd.go). Nothing
 // is downloaded.
 //
-//	go run ./internal/unicodegen -o std/unicode/tables.aj
+//	go run ./internal/unicodegen -o std/unicode/tables.dx
 package main
 
 import (
@@ -20,7 +20,7 @@ import (
 
 // A class is a set of code points written as one table.
 type class struct {
-	name  string // the table's name in tables.aj
+	name  string // the table's name in tables.dx
 	doc   string
 	table *unicode.RangeTable
 }
@@ -61,7 +61,7 @@ var mappings = []mapping{
 	}},
 }
 
-// The widths of the packed fields; the lookups in unicode.aj use the
+// The widths of the packed fields; the lookups in unicode.dx use the
 // same shifts.
 const (
 	maxStride = 0xFFFF  // class entry: lo:24 hi:24 stride:16
@@ -70,7 +70,7 @@ const (
 )
 
 func main() {
-	out := flag.String("o", "std/unicode/tables.aj", "output file; - for standard output")
+	out := flag.String("o", "std/unicode/tables.dx", "output file; - for standard output")
 	flag.Parse()
 	src, err := generate()
 	if err != nil {
@@ -88,7 +88,7 @@ func main() {
 	}
 }
 
-// generate returns the text of tables.aj for this toolchain's Unicode
+// generate returns the text of tables.dx for this toolchain's Unicode
 // tables, already in the formatter's style.
 func generate() ([]byte, error) {
 	var b bytes.Buffer
@@ -97,7 +97,7 @@ func generate() ([]byte, error) {
 	fmt.Fprintf(&b, "// version: %s. To regenerate, from the\n", unicode.Version)
 	b.WriteString(`// root of the repository:
 //
-//     go run ./internal/unicodegen -o std/unicode/tables.aj
+//     go run ./internal/unicodegen -o std/unicode/tables.dx
 //
 // Every table is sorted and its entries do not overlap, so a lookup is
 // a binary search. An entry is one number, written so its fields can

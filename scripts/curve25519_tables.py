@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/curve25519/tables.aj: the constants of the field and of
+"""Writes std/curve25519/tables.dx: the constants of the field and of
 the group of scalars, and the multiples of the base point that signing
 and verification look up.
 
@@ -120,7 +120,7 @@ def main():
     # The eight points of small order, as their canonical encodings,
     # are not needed: a point is of small order when 8 times it is the
     # identity, which the package computes.
-    path = os.path.join("std", "curve25519", "tables.aj")
+    path = os.path.join("std", "curve25519", "tables.dx")
     text = "\n".join(out)
     open(path, "w", encoding="utf-8").write(text)
     print(f"{path}: {len(text)} bytes")

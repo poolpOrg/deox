@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 const debugProgram = `struct Point {
@@ -64,7 +64,7 @@ fn main() {
 // about its main package, and that unit's C.
 func debugOf(t *testing.T) (debugUnit, string) {
 	t.Helper()
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "prog.aj", []byte(debugProgram))
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "prog.dx", []byte(debugProgram))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -79,7 +79,7 @@ func debugOf(t *testing.T) (debugUnit, string) {
 	}
 	// The JSON is the C string literals between the two lines, joined.
 	var text strings.Builder
-	for _, m := range regexp.MustCompile(`(?m)^(?:static const char aj_debug_info_\[\] = |\t)("(?:[^"\\]|\\.)*")`).FindAllStringSubmatch(c[begin:end], -1) {
+	for _, m := range regexp.MustCompile(`(?m)^(?:static const char dx_debug_info_\[\] = |\t)("(?:[^"\\]|\\.)*")`).FindAllStringSubmatch(c[begin:end], -1) {
 		// A C literal of the generator's is a Go one: \", \\ and octal.
 		s, err := strconv.Unquote(m[1])
 		if err != nil {
@@ -102,13 +102,13 @@ func debugOf(t *testing.T) (debugUnit, string) {
 // linkage, and a scope marker for a local kept in the frame.
 func TestDebugDescription(t *testing.T) {
 	u, c := debugOf(t)
-	point, ok := u.Types["ajt_Point"]
+	point, ok := u.Types["dxt_Point"]
 	if !ok || point.Name != "Point" || point.Kind != "struct" || len(point.Fields) != 2 || point.Fields[0] != [2]string{"m_x", "x"} {
-		t.Errorf("ajt_Point: %+v", point)
+		t.Errorf("dxt_Point: %+v", point)
 	}
-	shape := u.Types["ajt_Shape"]
+	shape := u.Types["dxt_Shape"]
 	if shape.Kind != "enum" || len(shape.Variants) != 4 {
-		t.Fatalf("ajt_Shape: %+v", shape)
+		t.Fatalf("dxt_Shape: %+v", shape)
 	}
 	for i, want := range []string{"Circle", "Rect", "Label", "Empty"} {
 		if shape.Variants[i].Name != want {
@@ -125,10 +125,10 @@ func TestDebugDescription(t *testing.T) {
 		t.Errorf("Empty has fields: %v", shape.Variants[3].Fields)
 	}
 	for name, want := range map[string]debugType{
-		"ajt_List_int":         {Name: "List[int]", Kind: "opaque", Elem: "List"},
-		"ajt_Option_int":       {Name: "Option[int]", Kind: "enum"},
-		"ajt_Option_ref_Point": {Name: "Option[ref Point]", Kind: "niche", Elem: "ref Point"},
-		"ajt_Named":            {Name: "Named", Kind: "iface"},
+		"dxt_List_int":         {Name: "List[int]", Kind: "opaque", Elem: "List"},
+		"dxt_Option_int":       {Name: "Option[int]", Kind: "enum"},
+		"dxt_Option_ref_Point": {Name: "Option[ref Point]", Kind: "niche", Elem: "ref Point"},
+		"dxt_Named":            {Name: "Named", Kind: "iface"},
 	} {
 		got, ok := u.Types[name]
 		if !ok || got.Name != want.Name || got.Kind != want.Kind || got.Elem != want.Elem {
@@ -136,8 +136,8 @@ func TestDebugDescription(t *testing.T) {
 		}
 	}
 	for cname, want := range map[string]debugFunc{
-		"aje_main_f_show":       {Name: "main.show"},
-		"aje_main_Point_m_name": {Name: "main.Point.name", Recv: "p"},
+		"dxe_main_f_show":       {Name: "main.show"},
+		"dxe_main_Point_m_name": {Name: "main.Point.name", Recv: "p"},
 	} {
 		if got := u.Funcs[cname]; got != want {
 			t.Errorf("%s: %+v, want %+v", cname, got, want)
@@ -150,14 +150,14 @@ func TestDebugDescription(t *testing.T) {
 	if !generic {
 		t.Errorf("no instance of the generic function is named main.first[int]: %v", u.Funcs)
 	}
-	if vt, ok := u.Vtables["ajv_Named_Point"]; !ok || vt.Iface != "Named" || vt.Type != "Point" || vt.Box != "ajt_box_Point" {
+	if vt, ok := u.Vtables["dxv_Named_Point"]; !ok || vt.Iface != "Named" || vt.Type != "Point" || vt.Box != "dxt_box_Point" {
 		t.Errorf("the method table of Point for Named: %+v (found %v)", vt, ok)
 	}
 	for _, want := range []string{
-		`__asm__(".weak \"main.show\"\n.set \"main.show\", aje_main_f_show\n.type \"main.show\", %notype\n");`,
-		`__asm__(".weak \"main.Point.name\"\n.set \"main.Point.name\", aje_main_Point_m_name\n`,
+		`__asm__(".weak \"main.show\"\n.set \"main.show\", dxe_main_f_show\n.type \"main.show\", %notype\n");`,
+		`__asm__(".weak \"main.Point.name\"\n.set \"main.Point.name\", dxe_main_Point_m_name\n`,
 		"char xs_1_in_[0];",
-		`__attribute__((section(".aljuna_debug"), used))`,
+		`__attribute__((section(".deox_debug"), used))`,
 	} {
 		if !strings.Contains(c, want) {
 			t.Errorf("the debug unit lacks %s", want)
@@ -173,7 +173,7 @@ func TestDebugDescription(t *testing.T) {
 // TestDebugDescriptionOnlyWithG checks that nothing of it is in a build
 // without -g, under either way of cutting a program into units.
 func TestDebugDescriptionOnlyWithG(t *testing.T) {
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "prog.aj", []byte(debugProgram))
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "prog.dx", []byte(debugProgram))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -190,7 +190,7 @@ func TestDebugDescriptionOnlyWithG(t *testing.T) {
 		texts = append(texts, u.C)
 	}
 	for _, c := range texts {
-		for _, trace := range []string{"aljuna_debug", "aj_debug_info_", "_in_[0]", ".weak"} {
+		for _, trace := range []string{"deox_debug", "dx_debug_info_", "_in_[0]", ".weak"} {
 			if strings.Contains(c, trace) {
 				t.Errorf("a build without -g holds %q", trace)
 			}

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // The second and third stages of the LLVM backend's debug information:
@@ -33,8 +33,8 @@ import (
 // A type is described by name only. The C unit of an LLVM build
 // defines every type the IR lays out, under the same name
 // (_Static_assert holds the two layouts together), and the C compiler
-// describes it in full; the IR says `typedef ajt_Point` of a `struct
-// ajt_Point` that is a declaration, and the debugger completes it from
+// describes it in full; the IR says `typedef dxt_Point` of a `struct
+// dxt_Point` that is a declaration, and the debugger completes it from
 // the C unit's description. So the fields, the variants and the
 // pretty-printers of a type are those of the C backend by
 // construction, not by a second description kept in step. The C unit
@@ -200,7 +200,7 @@ func (d *llDebug) dbgPointer(base int, bits int) int {
 }
 
 // llBasicDebug is how each basic type is encoded: its size in bits and
-// its DWARF encoding, as the C type behind its aj_ name has them.
+// its DWARF encoding, as the C type behind its dx_ name has them.
 var llBasicDebug = map[string][2]string{
 	"int": {"64", "DW_ATE_signed"}, "i64": {"64", "DW_ATE_signed"}, "offset": {"64", "DW_ATE_signed"},
 	"uint": {"64", "DW_ATE_unsigned"}, "u64": {"64", "DW_ATE_unsigned"}, "size": {"64", "DW_ATE_unsigned"},
@@ -223,7 +223,7 @@ func (l *llGen) dbgType(t types.Type) int {
 		if x.IsUntyped() {
 			return l.dbgType(types.Default(x))
 		}
-		if enc, ok := llBasicDebug[x.Name]; ok && c == "aj_"+x.Name {
+		if enc, ok := llBasicDebug[x.Name]; ok && c == "dx_"+x.Name {
 			base := d.node(fmt.Sprintf("!DIBasicType(name: %s, size: %s, encoding: %s)", llString(x.Name), enc[0], enc[1]))
 			return d.dbgNamed(c, base)
 		}
@@ -253,7 +253,7 @@ func (l *llGen) dbgType(t types.Type) int {
 	}
 	if !llCIdent.MatchString(c) {
 		// Nothing with a name to refer to (void): an untyped byte.
-		return d.dbgNamed("aj_u8", d.node(`!DIBasicType(name: "u8", size: 8, encoding: DW_ATE_unsigned_char)`))
+		return d.dbgNamed("dx_u8", d.node(`!DIBasicType(name: "u8", size: 8, encoding: DW_ATE_unsigned_char)`))
 	}
 	// An Option that is the nullable handle is a name for the handle.
 	if pt, ok := l.g.optNiche(t); ok {
@@ -276,7 +276,7 @@ func (l *llGen) dbgKeepTypes() string {
 	var names []string
 	for name := range l.dbg.kept {
 		// The runtime's own types are described by the runtime's unit.
-		if strings.HasPrefix(name, "ajt_") {
+		if strings.HasPrefix(name, "dxt_") {
 			names = append(names, name)
 		}
 	}
@@ -286,7 +286,7 @@ func (l *llGen) dbgKeepTypes() string {
 	sort.Strings(names)
 	var sb strings.Builder
 	sb.WriteString("\n/* the types the IR names in its debug information (llvmdebug2.go) */\n")
-	sb.WriteString("__attribute__((used, cold)) static void aj_debug_types_(void) {\n")
+	sb.WriteString("__attribute__((used, cold)) static void dx_debug_types_(void) {\n")
 	for i, name := range names {
 		fmt.Fprintf(&sb, "\t%s t%d; (void)sizeof t%d;\n", name, i, i)
 	}

@@ -44,18 +44,18 @@ func TestBlake3Interop(t *testing.T) {
 	if b3sumPath == "" && pythonPath == "" {
 		t.Skip("neither b3sum nor python3 with the blake3 module is installed")
 	}
-	src, err := os.ReadFile("testdata/b3.aj")
+	src, err := os.ReadFile("testdata/b3.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := compile(t, "b3.aj", src)
+	bin := compile(t, "b3.dx", src)
 	dir := t.TempDir()
 
 	rng := rand.New(rand.NewSource(2026))
 	key := make([]byte, 32)
 	rng.Read(key)
 	keyHex := hex.EncodeToString(key)
-	const context = "aljunalang 2026-11-19 interop test"
+	const context = "deoxlang 2026-11-19 interop test"
 	modes := []struct {
 		name string
 		arg  string // what b3 and the Python script take after the file

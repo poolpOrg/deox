@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints what internal/checker/testdata/ok/digests.aj must print, from
+"""Prints what internal/checker/testdata/ok/digests.dx must print, from
 hashlib, hmac, the blake3 module, the cryptography package and openssl."""
 import hashlib
 import hmac

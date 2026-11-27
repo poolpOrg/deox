@@ -7,28 +7,28 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // orderPrograms are the programs whose output shows the order their
 // operands were evaluated in.
 var orderPrograms = []string{
-	"evalorder.aj",
-	"evalorder2.aj",
-	"temporder.aj",
-	"opborrows.aj",
-	"exittemps.aj",
-	"params.aj",
-	"ordertraps.aj",
+	"evalorder.dx",
+	"evalorder2.dx",
+	"temporder.dx",
+	"opborrows.dx",
+	"exittemps.dx",
+	"params.dx",
+	"ordertraps.dx",
 }
 
 // orderCompilers are the C compilers the order is checked under:
-// $ALJUNA_TEST_CC, a list separated by spaces, or gcc and clang, those
+// $DEOX_TEST_CC, a list separated by spaces, or gcc and clang, those
 // of the two that are installed.
 func orderCompilers() []string {
 	var out []string
-	names := strings.Fields(os.Getenv("ALJUNA_TEST_CC"))
+	names := strings.Fields(os.Getenv("DEOX_TEST_CC"))
 	if len(names) == 0 {
 		names = []string{"gcc", "clang"}
 	}
@@ -72,7 +72,7 @@ func TestEvalOrderCompilers(t *testing.T) {
 				t.Fatalf("generate: %v", err)
 			}
 			dir := t.TempDir()
-			for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c} {
+			for fname, content := range map[string]string{"deox.h": h, "deox.c": rt, "prog.c": c} {
 				if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 					t.Fatal(err)
 				}
@@ -81,10 +81,10 @@ func TestEvalOrderCompilers(t *testing.T) {
 			// object of it per compiler.
 			first, firstBy := "", ""
 			for _, cc := range compilers {
-				rtObj := filepath.Join(dir, "aj."+cc+".o")
+				rtObj := filepath.Join(dir, "deox."+cc+".o")
 				flags := append(append([]string{"-std=gnu11"}, host.ThreadFlags()...), host.CFlags()...)
 				flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality", "-I", dir)
-				if out, err := exec.Command(cc, append(append([]string{"-O1", "-c", "-o", rtObj}, flags...), filepath.Join(dir, "aj.c"))...).CombinedOutput(); err != nil {
+				if out, err := exec.Command(cc, append(append([]string{"-O1", "-c", "-o", rtObj}, flags...), filepath.Join(dir, "deox.c"))...).CombinedOutput(); err != nil {
 					t.Fatalf("%s: compiling the runtime: %v\n%s", cc, err, out)
 				}
 				for _, level := range []string{"-O0", "-O2"} {

@@ -6,31 +6,31 @@ The compiler is one Go module with no dependencies. Go 1.26 or later
 and a C compiler (`cc`) are all it takes.
 
 ```
-go build -o aljuna ./cmd/aljuna
-./aljuna check examples/hello/hello.aj
-./aljuna build -o hello examples/hello/hello.aj && ./hello
+go build -o deox ./cmd/deox
+./deox check examples/hello/hello.dx
+./deox build -o hello examples/hello/hello.dx && ./hello
 ```
 
 The binary is ignored by git. The standard library is embedded in it at
-build time and unpacked into `~/.cache/aljuna` on first use, so after
+build time and unpacked into `~/.cache/deox` on first use, so after
 editing a file under `std/` either rebuild the driver or point it at
-the tree: `ALJUNA_STD=$PWD/std ./aljuna test std/json`. The Go tests
+the tree: `DEOX_STD=$PWD/std ./deox test std/json`. The Go tests
 always read `std/` from the tree.
 
 ## Where things live
 
 | Path | What |
 | --- | --- |
-| `cmd/aljuna` | the driver: every command, the build cache, cross-compilation |
+| `cmd/deox` | the driver: every command, the build cache, cross-compilation |
 | `internal/token`, `lexer`, `ast`, `parser` | the front end |
 | `internal/types`, `checker` | types, and the type and ownership checker |
 | `internal/cgen` | the C backend (`gen.go`, `body.go`, `builtins.go`), the LLVM backend (`llvm*.go`), and the C runtime under `runtime/` |
-| `internal/format`, `doc`, `lsp`, `testrun`, `cover`, `prof`, `modget` | `aljuna fmt`, `doc`, `lsp`, `test`, `cover`, `prof`, `get` |
-| `internal/debugger` | the gdb and lldb scripts for `-g` builds, in Python; `aljuna gdb-script`, `lldb-script` |
-| `std/` | the standard library, in aljunalang; each package's `_test.aj` files are its tests |
+| `internal/format`, `doc`, `lsp`, `testrun`, `cover`, `prof`, `modget` | `deox fmt`, `doc`, `lsp`, `test`, `cover`, `prof`, `get` |
+| `internal/debugger` | the gdb and lldb scripts for `-g` builds, in Python; `deox gdb-script`, `lldb-script` |
+| `std/` | the standard library, in deoxlang; each package's `_test.dx` files are its tests |
 | `examples/` | programs that are also test inputs: each has an expected output in `internal/cgen/cgen_test.go` |
 | `docs/` | the tutorial and the pages for readers of other languages, checked by `internal/tutorial` |
-| `editors/` | editor support; `tree-sitter-aljuna/` is the tree-sitter grammar, which `go test ./editors` checks against the tree when `tree-sitter` is installed |
+| `editors/` | editor support; `tree-sitter-deox/` is the tree-sitter grammar, which `go test ./editors` checks against the tree when `tree-sitter` is installed |
 | `SPEC.md`, `SYNTAX.md` | the language: semantics, and how they are spelled |
 | `scripts/` | `test.sh` (one way into the tests, on a desk and in CI), `ci-test.sh` (`go test -v`, failing on unexpected skips), `selftests.sh` (the examples' own), `backends.sh` (every example under both backends), `ci-apt.sh` and `ci-changes.sh` (CI's), `release.sh`, `linux-test.sh` (the suite in Docker) |
 
@@ -58,7 +58,7 @@ ran in parallel, for what a regression would look like:
 
 | Command | Time | Before | What it runs |
 | --- | --- | --- | --- |
-| `go test . ./internal/doc ./internal/format` | 4 s | | gofmt over the tree; the doc guards over `std/`; the formatter's round trip over every `.aj` file |
+| `go test . ./internal/doc ./internal/format` | 4 s | | gofmt over the tree; the doc guards over `std/`; the formatter's round trip over every `.dx` file |
 | `go test ./internal/checker` | 40 s | | the checker's accept and reject cases |
 | `go test ./internal/lsp` | 25 s | | the language server over the repository |
 | `go test ./internal/tutorial` | 7 s, 30 s with a cold cache | | every block of `docs/` |
@@ -66,7 +66,7 @@ ran in parallel, for what a regression would look like:
 | `go test ./internal/cgen` | 3.5 to 4.5 min | 21 min | every example and test program under both backends, and the interop tests |
 | `go test ./internal/cgen -run 'TestPrograms$'` | 35 s | 5.6 min | the C backend's table |
 | `go test ./internal/cgen -run TestLLVMBackend` | 45 s after TestPrograms, which builds the C side of nearly every program; 1.5 min alone | 10.7 min | the LLVM backend's, each program against the C backend's build |
-| `go test ./cmd/aljuna` | 5 to 7 min | 9.6 min | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
+| `go test ./cmd/deox` | 5 to 7 min | 9.6 min | the driver end to end: gdb, valgrind, profiles, coverage, cross builds |
 | `go test -short ./...` | 5 min; 7 min with `-p 1 -parallel 2` on two processors | | |
 | `scripts/test.sh full` | 17 min on two processors of an idle machine: driver 3.6, windows-cross 3.1, cgen-c 3.2, cgen-llvm 3.8, fast 3.2 | | |
 
@@ -78,10 +78,10 @@ it. To see it again, put a `cc` that logs its runs first on the PATH.
 
 `go test ./...` runs four packages at a time, and each of the long ones
 four tests at a time, each a C compiler. That is some nineteen minutes
-of processor time in all, seven of them `cmd/aljuna`'s, which shares
+of processor time in all, seven of them `cmd/deox`'s, which shares
 the machine with the others for most of its run: on four cores with
 nothing else to do every package ends well inside Go's ten minutes a
-package, and on a machine that is busy `cmd/aljuna` has passed them
+package, and on a machine that is busy `cmd/deox` has passed them
 (the tests that build for Windows alone are three minutes of mingw-w64).
 `scripts/test.sh full` runs one package after another with the
 timeouts CI gives them, and is what to run on a busy machine or one
@@ -92,10 +92,10 @@ While working, run one subtest:
 ```
 go test ./internal/cgen -run 'TestPrograms/lisp|TestLLVMBackend/lisp'
 go test ./internal/testrun -run 'TestStdPackages/json$'
-./aljuna test std/json                     # the same tests, through the driver
-./aljuna test -bench std/sha256            # and its benchmarks
+./deox test std/json                     # the same tests, through the driver
+./deox test -bench std/sha256            # and its benchmarks
 go test ./internal/checker -run TestErrors
-go test ./cmd/aljuna -run 'TestPanicTrace/debug'
+go test ./cmd/deox -run 'TestPanicTrace/debug'
 ```
 
 Many tests compare the library with a reference tool and skip, saying
@@ -111,7 +111,7 @@ not allow it, so that a missing tool cannot hide a test. On a desk
 
 - In `internal/cgen`, build through `compile`, `compileC` or
   `compileLLVM`: they link the runtime of the run and build a text
-  once. In `cmd/aljuna`, pass `sharedCache(t)` as the driver's cache
+  once. In `cmd/deox`, pass `sharedCache(t)` as the driver's cache
   unless the test looks at the cache itself.
 - A new entry of `TestPrograms` or `TestLLVMBackend` runs beside the
   others, in a directory of its own: it must not listen on a port it
@@ -135,7 +135,7 @@ Every fenced block under `docs/` that shows a program, an error or an
 output is tied to a file under a `code/` directory, and
 `go test ./internal/tutorial` compiles, runs and compares them; its
 package comment (`internal/tutorial/doc.go`) lists the markers. To
-change an example, edit the `.aj` file, run `./aljuna fmt` on it, then
+change an example, edit the `.dx` file, run `./deox fmt` on it, then
 
 ```
 go test ./internal/tutorial -update
@@ -147,14 +147,14 @@ error message is a change to the tutorial's prose as well.
 
 ## Adding a standard package
 
-1. Create `std/NAME/NAME.aj`. Open the file with a `//` comment: that
-   is the package's overview, which `aljuna doc NAME` prints first.
+1. Create `std/NAME/NAME.dx`. Open the file with a `//` comment: that
+   is the package's overview, which `deox doc NAME` prints first.
    Every exported declaration (`pub`) carries a `///` comment directly
    above it.
-2. Create `std/NAME/NAME_test.aj` with `@test fn` functions that test
+2. Create `std/NAME/NAME_test.dx` with `@test fn` functions that test
    behaviour: known answers, round trips, a comparison with a system
    tool.
-3. Run `./aljuna fmt` on the files you added, and only on those.
+3. Run `./deox fmt` on the files you added, and only on those.
 4. `go test ./internal/doc ./internal/testrun ./internal/format`. The
    first fails for a package without an overview or an exported name
    without a comment (`TestStd`); the second for a package without a
@@ -180,10 +180,10 @@ add a `case "PACKAGE.RECEIVER.NAME":` (the receiver is empty for a
 plain function, as in `"strings..index"`) that sets `body` to C. In it
 a parameter `x` is `p_x` and the receiver is `self`. Anything longer
 than a few lines belongs in a function of the runtime,
-`internal/cgen/runtime/aj.c`, declared in `aj.h`, that the body calls.
+`internal/cgen/runtime/deox.c`, declared in `deox.h`, that the body calls.
 The LLVM backend reaches builtins through their C instances, so there
 is usually nothing to add there; `TestLLVMBackend` tells you when there
-is. Then test it from the package's `_test.aj`.
+is. Then test it from the package's `_test.dx`.
 
 A new attribute, keyword or piece of syntax is a change to SYNTAX.md
 first: the set of attributes is closed.
@@ -217,21 +217,21 @@ tone.
 ## Changing the runtime for Windows
 
 The runtime is written against POSIX, and what a system does its own
-way is behind `internal/cgen/runtime/aj_os.h`: `aj_os_posix.c` for
-Linux, macOS and the BSDs, `aj_os_windows.h` and `aj_os_windows.c`
-for Windows. `aj.c` never names a system; a POSIX call it starts
-making needs a counterpart in `aj_os_windows.h` (the list of names
-there, and the same list undone at the top of `aj_os_windows.c`).
+way is behind `internal/cgen/runtime/deox_os.h`: `deox_os_posix.c` for
+Linux, macOS and the BSDs, `deox_os_windows.h` and `deox_os_windows.c`
+for Windows. `deox.c` never names a system; a POSIX call it starts
+making needs a counterpart in `deox_os_windows.h` (the list of names
+there, and the same list undone at the top of `deox_os_windows.c`).
 
 Without a Windows machine a change can be compiled, linked and, where
 it is text, tested:
 
 ```
 sudo apt install gcc-mingw-w64-x86-64
-./aljuna build -target windows/amd64 -o hello.exe examples/hello/hello.aj
-go test ./cmd/aljuna -run 'TestWindows|TestCrossObjects'   # every example and every std package's tests, compiled and linked
+./deox build -target windows/amd64 -o hello.exe examples/hello/hello.dx
+go test ./cmd/deox -run 'TestWindows|TestCrossObjects'   # every example and every std package's tests, compiled and linked
 go test ./internal/cgen -run TestWindows                   # command-line quoting and UTF-16, on this machine
-./aljuna test std/winpath                                  # Windows path rules, on this machine
+./deox test std/winpath                                  # Windows path rules, on this machine
 ```
 
 The runtime's Windows files are kept free of warnings under `-Wall
@@ -257,8 +257,8 @@ and nowhere else.
 | Job | `ci-job` | What |
 | --- | --- | --- |
 | gofmt, vet, shellcheck | `lint` | and that the workflows' path lists agree with `scripts/ci-changes.sh` |
-| test (all but the driver and the backends) | `fast` | every package but `cmd/aljuna` and `internal/cgen` |
-| test ./cmd/aljuna | `driver` | the driver's tests, less those that build for Windows |
+| test (all but the driver and the backends) | `fast` | every package but `cmd/deox` and `internal/cgen` |
+| test ./cmd/deox | `driver` | the driver's tests, less those that build for Windows |
 | test ./internal/cgen (c), (llvm) | `cgen-c`, `cgen-llvm` | the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and `scripts/backends.sh` |
 | Windows, cross-built on Linux | `windows-cross` | the tests that build for Windows with mingw-w64 (`TestWindows*`, of both packages), then the examples, built for the Windows job to run |
 | Windows, macOS | | native: build, check, hello, `go test ./internal/testrun`, `scripts/selftests.sh` |

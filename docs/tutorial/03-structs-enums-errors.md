@@ -3,7 +3,7 @@
 A small bank account, driven by text commands. The whole program first;
 the sections below walk through it.
 
-```aj file=code/03_types.aj
+```dx file=code/03_types.dx
 import "strings"
 
 struct Account {
@@ -93,7 +93,7 @@ fn main() {
 }
 ```
 
-```text output=code/03_types.aj
+```text output=code/03_types.dx
 deposit 50: ok, ada: 150
 withdraw 500: need 500, have 150
 withdraw ten: ten is not an amount
@@ -134,7 +134,7 @@ enum, as in `let c = Command.Close`, name it.
 `match` takes an enum apart. The patterns name the variants and bind
 their fields:
 
-```aj part=code/03_types.aj
+```dx part=code/03_types.dx
 fn (e: BankError) message() -> string {
     return match e {
         Insufficient(needed, available) => f"need {needed}, have {available}"
@@ -151,7 +151,7 @@ the missing case. Add a variant later and the compiler points at every
 
 ## More of match, and operators of your own
 
-```aj file=code/03_patterns.aj
+```dx file=code/03_patterns.dx
 struct Money {
     cents: i64
 }
@@ -205,7 +205,7 @@ fn main() {
 }
 ```
 
-```text output=code/03_patterns.aj
+```text output=code/03_patterns.dx
 ok, redirect 302, round 500, other
 4.00 and back: 3.50
 2 items, 4.00
@@ -253,7 +253,7 @@ per way to fail, and a `message()` method for people.
 `?` after a call propagates: if the result is an `Err`, the function
 returns it at once; otherwise the expression is the value.
 
-```aj part=code/03_types.aj
+```dx part=code/03_types.dx
 fn run(a: inout Account, line: string) -> Result[(), BankError] {
     let c = Command.parse(line)?
     a.apply(c)?
@@ -277,6 +277,6 @@ does not care which error it was, the function returns
 `message()` satisfies, and `.wrap("while loading")` adds context on the
 way out. `fn main() -> Result[(), Error]` prints the error and exits
 with a non-zero status. The last chapter uses all of this;
-[`examples/errors.aj`](../../examples/errors.aj) is a tour of it.
+[`examples/errors.dx`](../../examples/errors.dx) is a tour of it.
 
 Next: [ownership](04-ownership.md).

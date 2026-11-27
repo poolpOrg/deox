@@ -3,9 +3,9 @@ package cgen
 import (
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // Coverage in the LLVM backend (SPEC §10). The blocks are the ones the C
@@ -17,7 +17,7 @@ import (
 // it, so one profile comes out whichever side a block's code is on.
 
 // llCoverCounters is the counter array of the C unit, as the IR names it.
-const llCoverCounters = "aj_cov_"
+const llCoverCounters = "dx_cov_"
 
 // GenerateLLVMCover is GenerateLLVM for a coverage build.
 func GenerateLLVMCover(info *checker.Info, opts CoverOptions) (c string, ll string, err error) {
@@ -66,7 +66,7 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 	} else {
 		g.ll.leaves = g.staticFuncs(g.main)
 	}
-	g.pre.WriteString("typedef struct aj_unit_ { char _; } aj_unit_;\n")
+	g.pre.WriteString("typedef struct dx_unit_ { char _; } dx_unit_;\n")
 	var mainFn *types.Func
 	for _, d := range info.Decls[g.main] {
 		if d.Func == nil || d.Func.Sig == nil {
@@ -137,7 +137,7 @@ func (l *llGen) coverExpr(e ast.Expr) {
 	}
 }
 
-// coverCount writes counter i as AJ_COV does in C: a store of 1, which
+// coverCount writes counter i as DX_COV does in C: a store of 1, which
 // is a 1 from any number of threads, or an atomic add when counting.
 func (l *llGen) coverCount(i int) {
 	if l.fn == nil || l.fn.term {

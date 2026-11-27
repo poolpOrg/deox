@@ -309,10 +309,10 @@ func ReadFile(path string) (*Profile, error) {
 	return p, nil
 }
 
-const usage = `usage: aljuna prof [-top N] [-tree] [-collapsed] [-html OUT] [-sample NAME] FILE
+const usage = `usage: deox prof [-top N] [-tree] [-collapsed] [-html OUT] [-sample NAME] FILE
 
-FILE is a profile written by a program run with ALJUNA_CPUPROFILE=FILE or
-ALJUNA_MEMPROFILE=FILE (or through std/runtime). With no flag the 30 functions
+FILE is a profile written by a program run with DEOX_CPUPROFILE=FILE or
+DEOX_MEMPROFILE=FILE (or through std/runtime). With no flag the 30 functions
 with the largest own value are listed.
   -top N       list N functions (0: all)
   -tree        the call tree, callers above callees
@@ -322,14 +322,14 @@ with the largest own value are listed.
                profile has alloc_objects, alloc_space, inuse_objects, inuse_space
 `
 
-// Main runs `aljuna prof` with its arguments and returns the exit code.
+// Main runs `deox prof` with its arguments and returns the exit code.
 func Main(args []string, stdout, stderr io.Writer) int {
 	top, tree, collapsed := 30, false, false
 	htmlOut, sample := "", ""
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		value := func() (string, bool) {
 			if len(args) < 2 {
-				fmt.Fprintf(stderr, "aljuna prof: %s needs a value\n", args[0])
+				fmt.Fprintf(stderr, "deox prof: %s needs a value\n", args[0])
 				return "", false
 			}
 			v := args[1]
@@ -350,7 +350,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			}
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 0 {
-				fmt.Fprintf(stderr, "aljuna prof: -top takes a count, not %q\n", v)
+				fmt.Fprintf(stderr, "deox prof: -top takes a count, not %q\n", v)
 				return 2
 			}
 			top = n
@@ -377,12 +377,12 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	}
 	p, err := ReadFile(args[0])
 	if err != nil {
-		fmt.Fprintln(stderr, "aljuna prof:", err)
+		fmt.Fprintln(stderr, "deox prof:", err)
 		return 1
 	}
 	index, err := p.SampleIndex(sample)
 	if err != nil {
-		fmt.Fprintln(stderr, "aljuna prof:", err)
+		fmt.Fprintln(stderr, "deox prof:", err)
 		return 1
 	}
 	switch {
@@ -390,7 +390,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		var b strings.Builder
 		p.WriteHTML(&b, index, args[0])
 		if err := os.WriteFile(htmlOut, []byte(b.String()), 0o644); err != nil {
-			fmt.Fprintln(stderr, "aljuna prof:", err)
+			fmt.Fprintln(stderr, "deox prof:", err)
 			return 1
 		}
 	case collapsed:

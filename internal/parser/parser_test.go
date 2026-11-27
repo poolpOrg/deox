@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 // TestExamples parses every example program: each is a real program
 // and must parse cleanly.
 func TestExamples(t *testing.T) {
-	files, err := filepath.Glob("../../examples/*.aj")
+	files, err := filepath.Glob("../../examples/*.dx")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no examples found: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestExamples(t *testing.T) {
 
 func parseOK(t *testing.T, src string) *ast.File {
 	t.Helper()
-	f, err := ParseFile("test.aj", []byte(src))
+	f, err := ParseFile("test.dx", []byte(src))
 	if err != nil {
 		t.Fatalf("parse error: %v\n%s", err, src)
 	}
@@ -139,7 +139,7 @@ func TestInterfaceReceiverMode(t *testing.T) {
 }
 
 func TestErrorsAndRecovery(t *testing.T) {
-	_, err := ParseFile("t.aj", []byte("fn f( {\n}\nfn g() { let }\nfn h() { }"))
+	_, err := ParseFile("t.dx", []byte("fn f( {\n}\nfn g() { let }\nfn h() { }"))
 	if err == nil {
 		t.Fatal("expected errors")
 	}
@@ -148,7 +148,7 @@ func TestErrorsAndRecovery(t *testing.T) {
 		t.Fatalf("expected at least 2 errors, got %v", errs)
 	}
 	for _, e := range errs {
-		if !strings.HasPrefix(e.Error(), "t.aj:") {
+		if !strings.HasPrefix(e.Error(), "t.dx:") {
 			t.Errorf("error without position: %v", e)
 		}
 	}
@@ -162,21 +162,21 @@ func TestMessages(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"fn main() {\n    print(f\"{1 +}\")\n}", "t.aj:2:17: in f-string: expected expression"},
+		{"fn main() {\n    print(f\"{1 +}\")\n}", "t.dx:2:17: in f-string: expected expression"},
 		{"fn main() {\n    let t = (1, 2)\n    print(f\"{t.}\")\n}", "in f-string: expected identifier"},
-		{"fn main() {\n    print(f\"{up(\\\"a\\\")} {1}\")\n}", "t.aj:2:17: inside the braces of an f-string a string is written with plain quotes, without backslashes"},
+		{"fn main() {\n    print(f\"{up(\\\"a\\\")} {1}\")\n}", "t.dx:2:17: inside the braces of an f-string a string is written with plain quotes, without backslashes"},
 		{"fn main() {\n    mut own = 1\n}", "own is a keyword and cannot be used as a name"},
 		{"struct S {\n    case: int\n}", "case is a keyword and cannot be used as a name"},
-		{"fn main() {\n    struct P { x: int }\n}", "t.aj:2:5: struct opens a declaration, and declarations stand at package level; move this one out of the function"},
-		{"fn main() {\n    type Id = int\n}", "t.aj:2:5: type opens a declaration, and declarations stand at package level"},
-		{"fn main() {\n    import \"os\"\n}", "t.aj:2:5: import opens a declaration, and declarations stand at package level"},
-		{"fn run(f: fn(n: int = 3) -> int) { }", "t.aj:1:21: a function type does not carry defaults: a call through a function value passes every argument"},
-		{"fn run(f: fn(xs: ..int) -> int) { }", "t.aj:1:18: a function type has no variadic part: only a declared function takes 'xs: ..T'; write the slice, []T"},
-		{"fn main() {\n    let f = fn(n: int = 3) => n\n}", "t.aj:2:23: a closure's parameter takes no default"},
-		{"fn main() {\n    let f = fn(xs: ..int) => 1\n}", "t.aj:2:20: a closure has no variadic part"},
+		{"fn main() {\n    struct P { x: int }\n}", "t.dx:2:5: struct opens a declaration, and declarations stand at package level; move this one out of the function"},
+		{"fn main() {\n    type Id = int\n}", "t.dx:2:5: type opens a declaration, and declarations stand at package level"},
+		{"fn main() {\n    import \"os\"\n}", "t.dx:2:5: import opens a declaration, and declarations stand at package level"},
+		{"fn run(f: fn(n: int = 3) -> int) { }", "t.dx:1:21: a function type does not carry defaults: a call through a function value passes every argument"},
+		{"fn run(f: fn(xs: ..int) -> int) { }", "t.dx:1:18: a function type has no variadic part: only a declared function takes 'xs: ..T'; write the slice, []T"},
+		{"fn main() {\n    let f = fn(n: int = 3) => n\n}", "t.dx:2:23: a closure's parameter takes no default"},
+		{"fn main() {\n    let f = fn(xs: ..int) => 1\n}", "t.dx:2:20: a closure has no variadic part"},
 	}
 	for _, tc := range cases {
-		_, err := ParseFile("t.aj", []byte(tc.src))
+		_, err := ParseFile("t.dx", []byte(tc.src))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%q: got %v, want an error containing %q", tc.src, err, tc.want)
 		}
@@ -302,7 +302,7 @@ func TestNewlineBeforeCloser(t *testing.T) {
 		parseOK(t, src)
 	}
 	// The list still needs its commas.
-	if _, err := ParseFile("test.aj", []byte("let xs = [\n    1\n    2\n]")); err == nil {
+	if _, err := ParseFile("test.dx", []byte("let xs = [\n    1\n    2\n]")); err == nil {
 		t.Error("elements on two lines without a comma parsed")
 	}
 }
@@ -397,7 +397,7 @@ func TestTupleIndex(t *testing.T) {
 	}
 	parseOK(t, "fn f() {\n    t.0 = 1\n    g(&t.1, t.0.len(), f\"{t.1}\", t.0..3)\n}")
 	for _, src := range []string{"let x = t.01", "let x = t.0x1", "let x = t.1e3", "let x = t.1_0", "let x = t.1.5e3"} {
-		if _, err := ParseFile("t.aj", []byte(src)); err == nil || !strings.Contains(err.Error(), "a tuple's elements are t.0, t.1") {
+		if _, err := ParseFile("t.dx", []byte(src)); err == nil || !strings.Contains(err.Error(), "a tuple's elements are t.0, t.1") {
 			t.Errorf("%s: got %v, want the tuple position error", src, err)
 		}
 	}

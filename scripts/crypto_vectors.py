@@ -2,7 +2,7 @@
 """Writes the known-answer tables of the cipher packages' tests.
 
 The tables are std/{chacha20,poly1305,chacha20poly1305,aes,aesgcm}/
-vectors_test.aj. Nothing in them is typed by hand: every line is
+vectors_test.dx. Nothing in them is typed by hand: every line is
 converted from a published file of test vectors, and the header of each
 table names the file it came from. Run it again to take a newer
 Wycheproof, and from the root of the repository:
@@ -25,7 +25,7 @@ Wycheproof, and from the root of the repository:
                 chacha20/tests/kats.rs as rust_chacha_kats.rs
 
 The tables of the public-key packages, std/{curve25519,x25519,ed25519}/
-vectors_test.aj, are written by the same script under another first
+vectors_test.dx, are written by the same script under another first
 argument; scripts/pubkey_vectors.py holds that half and says what it
 reads:
 
@@ -138,7 +138,7 @@ def table(name, doc, lines):
 
 
 def write(package, header, tables):
-    path = os.path.join("std", package, "vectors_test.aj")
+    path = os.path.join("std", package, "vectors_test.dx")
     text = "\n".join(f"// {line}".rstrip() for line in header) + "\n\n" + "\n".join(tables)
     open(path, "w", encoding="utf-8").write(text)
     print(f"{path}: {len(text)} bytes")

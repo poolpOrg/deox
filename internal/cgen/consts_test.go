@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 const constsWant = "11400714785074694791 3668339987 -9223372036854775808 -7 1048576 2097155\n" +
@@ -21,7 +21,7 @@ func assembly(t *testing.T, c string) string {
 	t.Helper()
 	dir := t.TempDir()
 	h, _ := Runtime()
-	for fname, content := range map[string]string{"aj.h": h, "unit.c": c} {
+	for fname, content := range map[string]string{"deox.h": h, "unit.c": c} {
 		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -46,11 +46,11 @@ func assembly(t *testing.T, c string) string {
 // `mut` and a `let` that is computed stay variables.
 func TestScalarConstants(t *testing.T) {
 	needCC(t)
-	src, err := os.ReadFile("testdata/consts.aj")
+	src, err := os.ReadFile("testdata/consts.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "consts.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "consts.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -63,15 +63,15 @@ func TestScalarConstants(t *testing.T) {
 	}
 	consts := []string{"prime_wide", "prime_narrow", "lowest", "small", "limit", "derived", "on", "off", "letter", "byte_a", "half", "third", "halt"}
 	for _, name := range consts {
-		if !regexp.MustCompile(`static const aj_\w+ ajg_` + name + ` = `).MatchString(c) {
+		if !regexp.MustCompile(`static const dx_\w+ dxg_` + name + ` = `).MatchString(c) {
 			t.Errorf("%s is not defined as a constant in the generated C", name)
 		}
-		if strings.Contains(c, "\tajg_"+name+" = ") {
+		if strings.Contains(c, "\tdxg_"+name+" = ") {
 			t.Errorf("%s is assigned at start-up", name)
 		}
 	}
 	for _, name := range []string{"counter", "computed"} {
-		if !strings.Contains(c, "\tajg_"+name+" = ") {
+		if !strings.Contains(c, "\tdxg_"+name+" = ") {
 			t.Errorf("%s, which is not a constant, is not initialised at start-up", name)
 		}
 	}
@@ -79,11 +79,11 @@ func TestScalarConstants(t *testing.T) {
 	// every use has nothing left to emit for them.
 	asm := assembly(t, c)
 	for _, name := range consts {
-		if strings.Contains(asm, "ajg_"+name) {
+		if strings.Contains(asm, "dxg_"+name) {
 			t.Errorf("the assembly still names the constant %s: a use of it reads memory", name)
 		}
 	}
-	if !strings.Contains(asm, "ajg_counter") {
+	if !strings.Contains(asm, "dxg_counter") {
 		t.Error("the assembly does not name the variable counter: the check above proves nothing")
 	}
 	// One unit per package, as a build makes them: the unit of the
@@ -95,7 +95,7 @@ func TestScalarConstants(t *testing.T) {
 		t.Fatalf("generate packages: %v", err)
 	}
 	def := regexp.MustCompile(`^\s*(\.globl|\.global|\.type|\.size|\.long|\.quad|\.byte|\.value|\.align|\.p2align|\.section|\.data|\.text)\b|^\w+:`)
-	sym := regexp.MustCompile(`\baje_g_(main_(` + strings.Join(consts, "|") + `)|xxhash_p(32|64)_\d)\b`)
+	sym := regexp.MustCompile(`\bdxe_g_(main_(` + strings.Join(consts, "|") + `)|xxhash_p(32|64)_\d)\b`)
 	seen := 0
 	for _, u := range units {
 		for _, line := range strings.Split(assembly(t, u.C), "\n") {
@@ -123,11 +123,11 @@ func TestScalarConstants(t *testing.T) {
 		t.Errorf("LLVM backend: got %q, %v, want %q", out, err, constsWant)
 	}
 	for _, name := range consts {
-		if strings.Contains(ll, "@ajg_"+name) {
+		if strings.Contains(ll, "@dxg_"+name) {
 			t.Errorf("the IR names the constant %s: a use of it is a load", name)
 		}
 	}
-	if !strings.Contains(ll, "@ajg_counter") {
+	if !strings.Contains(ll, "@dxg_counter") {
 		t.Error("the IR does not name the variable counter: the check above proves nothing")
 	}
 }

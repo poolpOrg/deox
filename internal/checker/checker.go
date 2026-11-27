@@ -1,4 +1,4 @@
-// Package checker resolves names and types for aljunalang packages and
+// Package checker resolves names and types for deoxlang packages and
 // enforces the ownership rules of SPEC.md §2: moves, borrows that stay in
 // scope, explicit copies, and what may cross a task boundary.
 //
@@ -13,11 +13,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/parser"
-	"github.com/poolpOrg/aljunalang/internal/target"
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // Error is a semantic error with a position.
@@ -33,7 +33,7 @@ func (e *Error) Error() string { return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, 
 type Config struct {
 	// StdRoot is the directory holding the standard library packages.
 	StdRoot string
-	// Test selects the test build of the entry package: its _test.aj
+	// Test selects the test build of the entry package: its _test.dx
 	// files are included and its @test functions are collected
 	// (SPEC §8.5).
 	Test bool
@@ -189,7 +189,7 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 }
 
 // CheckDir checks the package in dir as the entry package: every selected
-// .aj file in it, resolved within the module that contains it.
+// .dx file in it, resolved within the module that contains it.
 func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 	c := newChecker(cfg)
 	if abs, err := filepath.Abs(dir); err == nil {
@@ -424,7 +424,7 @@ func (c *Checker) loadPackage(path string, pos token.Pos, importer string) (*pkg
 	return p, nil
 }
 
-// readPackageDir parses every selected .aj file in dir, in name order.
+// readPackageDir parses every selected .dx file in dir, in name order.
 // Files in the overlay replace or join the ones on disk.
 func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error) {
 	entries, err := os.ReadDir(dir)
@@ -450,7 +450,7 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 	sort.Strings(names)
 	var files []*ast.File
 	for _, name := range names {
-		if !strings.HasSuffix(name, ".aj") || !c.fileSelected(name) {
+		if !strings.HasSuffix(name, ".dx") || !c.fileSelected(name) {
 			if !(c.testBuild && TestFileSelectedFor(c.cfg.Target, name)) {
 				continue
 			}
@@ -474,7 +474,7 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 		}
 	}
 	if len(files) == 0 {
-		return nil, fmt.Errorf("no .aj files in %s for %s", dir, c.cfg.Target)
+		return nil, fmt.Errorf("no .dx files in %s for %s", dir, c.cfg.Target)
 	}
 	return files, nil
 }
@@ -552,7 +552,7 @@ func (c *Checker) checkPackage(p *pkg) {
 // deferredFile reports whether a file's imports are loaded late: a test
 // file of the package under test (collectFile).
 func (c *Checker) deferredFile(p *pkg, name string) bool {
-	return c.cfg.Test && p.IsMain && strings.HasSuffix(name, "_test.aj")
+	return c.cfg.Test && p.IsMain && strings.HasSuffix(name, "_test.dx")
 }
 
 // resolveDecls runs the passes between names and bodies over one half

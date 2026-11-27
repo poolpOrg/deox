@@ -1,4 +1,4 @@
-// Package lsp is the language server behind `aljuna lsp`: the Language
+// Package lsp is the language server behind `deox lsp`: the Language
 // Server Protocol over a pair of streams, answered from the same parser,
 // checker and formatter the compiler uses.
 //
@@ -35,7 +35,7 @@ import (
 	"sync"
 	"time"
 
-	platform "github.com/poolpOrg/aljunalang/internal/target"
+	platform "github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // Options configures a Server.
@@ -59,11 +59,11 @@ type Options struct {
 // shutdown request first; the protocol makes that exit status 1.
 var ErrNoShutdown = errors.New("the client left without a shutdown request")
 
-// errNotSource marks a message about a document that is not an .aj
+// errNotSource marks a message about a document that is not an .dx
 // file. A client configured by language rather than by file name may
 // send those; they are not tracked, and a request about one is answered
 // with null, which every feature here allows.
-var errNotSource = errors.New("not an .aj file")
+var errNotSource = errors.New("not an .dx file")
 
 // document is an open buffer.
 type document struct {
@@ -112,7 +112,7 @@ func New(opts Options) *Server {
 	}
 	return &Server{
 		opts:      opts,
-		log:       log.New(opts.Log, "aljuna lsp: ", 0),
+		log:       log.New(opts.Log, "deox lsp: ", 0),
 		docs:      map[string]*document{},
 		snaps:     map[view]*snapshot{},
 		published: map[string][]Diagnostic{},
@@ -350,7 +350,7 @@ func (s *Server) handle(req *request, isRequest bool) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !strings.HasSuffix(path, ".aj") {
+		if !strings.HasSuffix(path, ".dx") {
 			return nil, errNotSource
 		}
 		s.docs[path] = &document{uri: p.TextDocument.URI, path: path, text: []byte(p.TextDocument.Text), version: p.TextDocument.Version}
@@ -485,7 +485,7 @@ func (s *Server) handle(req *request, isRequest bool) (any, error) {
 		return result, err
 	}
 	if isRequest {
-		return nil, &rpcError{Code: codeMethodNotFound, Message: fmt.Sprintf("%s is not implemented by aljuna lsp", req.Method)}
+		return nil, &rpcError{Code: codeMethodNotFound, Message: fmt.Sprintf("%s is not implemented by deox lsp", req.Method)}
 	}
 	return nil, nil // a notification the server has no use for
 }
@@ -524,7 +524,7 @@ func (s *Server) capabilities() any {
 				"workspaceFolders": map[string]any{"supported": true, "changeNotifications": true},
 			},
 		},
-		"serverInfo": map[string]any{"name": "aljuna"},
+		"serverInfo": map[string]any{"name": "deox"},
 	}
 }
 
@@ -534,7 +534,7 @@ func (s *Server) doc(uri string) (*document, error) {
 	if err != nil {
 		return nil, &rpcError{Code: codeInvalidParams, Message: err.Error()}
 	}
-	if !strings.HasSuffix(path, ".aj") {
+	if !strings.HasSuffix(path, ".dx") {
 		return nil, errNotSource
 	}
 	d := s.docs[path]
@@ -673,10 +673,10 @@ func sameDiagnostics(a, b []Diagnostic) bool {
 
 // stdRootFor is the standard library a package in dir is checked
 // against: the tree it sits in when it is itself a standard package
-// under development, as `aljuna test` does, else the configured one.
+// under development, as `deox test` does, else the configured one.
 func (s *Server) stdRootFor(dir string) string {
 	parent := filepath.Dir(dir)
-	if _, err := os.Stat(filepath.Join(parent, "prelude", "prelude.aj")); err == nil {
+	if _, err := os.Stat(filepath.Join(parent, "prelude", "prelude.dx")); err == nil {
 		return parent
 	}
 	return s.opts.StdRoot

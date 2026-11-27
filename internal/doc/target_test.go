@@ -15,10 +15,10 @@ func TestCommandTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"sep.aj":         "// Path separators.\n\n/// Everywhere.\npub fn join() -> string\n",
-		"sep_windows.aj": "/// A backslash.\npub fn windows_only() -> string\n",
-		"sep_linux.aj":   "/// A slash.\npub fn linux_only() -> string\n",
-		"bsd.aj":         "@build(os == \"openbsd\" || os == \"freebsd\")\n\n/// Either BSD.\npub fn bsd_only() -> string\n",
+		"sep.dx":         "// Path separators.\n\n/// Everywhere.\npub fn join() -> string\n",
+		"sep_windows.dx": "/// A backslash.\npub fn windows_only() -> string\n",
+		"sep_linux.dx":   "/// A slash.\npub fn linux_only() -> string\n",
+		"bsd.dx":         "@build(os == \"openbsd\" || os == \"freebsd\")\n\n/// Either BSD.\npub fn bsd_only() -> string\n",
 	}
 	for name, text := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -36,7 +36,7 @@ func TestCommandTarget(t *testing.T) {
 	} {
 		out, errs, status := run(t, "-target", tc.target, dir)
 		if status != 0 || errs != "" {
-			t.Fatalf("aljuna doc -target %s: status %d, stderr %q", tc.target, status, errs)
+			t.Fatalf("deox doc -target %s: status %d, stderr %q", tc.target, status, errs)
 		}
 		if !strings.Contains(out, tc.has) || !strings.Contains(out, "join") {
 			t.Errorf("-target %s lacks %s or join:\n%s", tc.target, tc.has, out)
@@ -48,12 +48,12 @@ func TestCommandTarget(t *testing.T) {
 		}
 	}
 	// The environment names the default, and the flag wins over it.
-	t.Setenv("ALJUNA_OS", "windows")
+	t.Setenv("DEOX_OS", "windows")
 	if out, _, status := run(t, dir); status != 0 || !strings.Contains(out, "windows_only") {
-		t.Errorf("with ALJUNA_OS=windows: status %d:\n%s", status, out)
+		t.Errorf("with DEOX_OS=windows: status %d:\n%s", status, out)
 	}
 	if out, _, status := run(t, "-target", "linux/amd64", dir); status != 0 || !strings.Contains(out, "linux_only") {
-		t.Errorf("-target over ALJUNA_OS: status %d:\n%s", status, out)
+		t.Errorf("-target over DEOX_OS: status %d:\n%s", status, out)
 	}
 	// A target that is none is refused, with the ones there are.
 	if _, errs, status := run(t, "-target", "plan9/mips", dir); status != 2 || !strings.Contains(errs, "plan9") {

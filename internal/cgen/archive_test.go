@@ -18,17 +18,17 @@ import (
 	"testing"
 )
 
-// archiveTool compiles testdata/archive.aj, the command the tests below
+// archiveTool compiles testdata/archive.dx, the command the tests below
 // drive: std/tar, std/zip, std/zstd, std/lz4, std/xz and std/bzip2 from
 // the command line.
 func archiveTool(t *testing.T) string {
 	t.Helper()
 	needCC(t)
-	src, err := os.ReadFile("testdata/archive.aj")
+	src, err := os.ReadFile("testdata/archive.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return compile(t, "archive.aj", src)
+	return compile(t, "archive.dx", src)
 }
 
 // have returns the path of a tool, or "" when it is not installed.

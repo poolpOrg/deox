@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // haveLibrary reports whether the C compiler can link the library, by
@@ -43,7 +43,7 @@ after close, a Rows in hand still reads: lamp
 
 var sqliteValgrindSummary = regexp.MustCompile(`ERROR SUMMARY: (\d+) errors`)
 
-// TestSqliteProgram builds testdata/sqlite.aj, which uses std/sql
+// TestSqliteProgram builds testdata/sqlite.dx, which uses std/sql
 // over std/sqlite, with both backends and checks what it prints: the
 // types both ways, the errors with SQLite's codes, transactions and
 // savepoints, a statement stopped at its deadline, a Rows read after
@@ -56,11 +56,11 @@ func TestSqliteProgram(t *testing.T) {
 	if !haveLibrary(t, "sqlite3") {
 		t.Skip("std/sqlite binds SQLite and this machine has no libsqlite3 to link (apt-get install libsqlite3-dev)")
 	}
-	src, err := os.ReadFile("testdata/sqlite.aj")
+	src, err := os.ReadFile("testdata/sqlite.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "sqlite.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "sqlite.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}

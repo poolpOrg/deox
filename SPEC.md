@@ -1,11 +1,11 @@
-# aljunalang — design specification
+# deoxlang — design specification
 
 Status: draft. Inner workings here; syntax in SYNTAX.md.
 Author: Gilles Chehade. Last updated: 2026-11-19.
 
 ## 1. Goals
 
-aljunalang is a compiled, statically typed, general-purpose language meant to
+deoxlang is a compiled, statically typed, general-purpose language meant to
 cover the whole range from low-level system code to high-level programs such
 as network services and APIs.
 
@@ -615,7 +615,7 @@ evaluate the condition of an `if` or of a `while`, or a guard, is
 dropped as soon as the bool is known, before either branch runs, since
 nothing can borrow from it any more; an `if` in the middle of an
 expression drops its condition's temporaries there and no others. Both
-backends follow this order, and `temporder.aj` holds them to it.
+backends follow this order, and `temporder.dx` holds them to it.
 
 That check cannot be static across two counted handles to the same object:
 if one handle borrows a field and another replaces that field, the borrow
@@ -1163,7 +1163,7 @@ take no default and have C's variadic part (§9), whose arguments are
 values with C's representation, not a slice.
 
 Implementation status: in, in both backends, which see only ordinary
-functions, calls and one array of borrows; `params.aj` holds the
+functions, calls and one array of borrows; `params.dx` holds the
 order of evaluation and of drops. The library uses them where a pair
 of functions differed by one trailing option: `assert(cond)` has a
 default message, `gzip.decompress` and `zlib.decompress` a default
@@ -1297,7 +1297,7 @@ since it would otherwise fold a call on constants with correct rounding
 where the library, at run time, is a bit off: `cbrt(27.0)` was 3 in a
 release build of the C backend and 3.0000000000000004 under `-g`, under
 the LLVM backend, and for an argument that was not a constant.
-`mathsame.aj` holds both backends to it. A signed 128-bit multiply is checked on the magnitudes of its
+`mathsame.dx` holds both backends to it. A signed 128-bit multiply is checked on the magnitudes of its
 operands, so that no build asks its C library for a helper.
 
 ### 4.4 Conversions
@@ -1340,7 +1340,7 @@ functions; nothing in the language is endianness-aware.
 The deciding question is whether `string` guarantees valid UTF-8. Rust says
 yes and pays with `OsStr`, `Path`, `CStr`, and the conversions between them,
 because file names and network data are not text. Go says no and treats a
-string as bytes that are usually UTF-8. aljunalang takes Go's side with one
+string as bytes that are usually UTF-8. deoxlang takes Go's side with one
 correction for strong typing.
 
 ### 5.1 Types
@@ -1413,14 +1413,14 @@ and use a few megabytes of real memory. Stacks are never moved or grown by
 copying, which is what a tracing collector would be needed for.
 
 - **Default reservation is 256 KiB per task**, with a program-wide
-  default (`ALJUNA_STACK`, in bytes, rounded up to a power of two and
+  default (`DEOX_STACK`, in bytes, rounded up to a power of two and
   never below 128 KiB). The last 64 KiB are the margin of the check
   below, so a function with trivial frames recurses four to six
   thousand deep in the default, by backend, and three in a debug build.
 - **The main task reserves 8 MiB**, what a C program's main thread
   has, since a program that spawns nothing does all its work there,
-  recursion included. `ALJUNA_MAIN_STACK` (in bytes) sets it, up or down
-  to the default; it is also raised to the default when `ALJUNA_STACK`
+  recursion included. `DEOX_MAIN_STACK` (in bytes) sets it, up or down
+  to the default; it is also raised to the default when `DEOX_STACK`
   is larger. It is address space like any other stack: the pages are
   committed as the recursion reaches them.
 - **A larger stack is asked for where it is needed**, with a library
@@ -1527,7 +1527,7 @@ task made runnable is found by an idle worker however the two race.
 
 A foreign call that blocks takes its OS thread with it and not its
 worker. A worker is two things, as in Go: the queues its tasks are
-scheduled with, of which there are `ALJUNA_WORKERS` (the number of
+scheduled with, of which there are `DEOX_WORKERS` (the number of
 processors by default), and the thread that holds them and runs the
 tasks. A thread that enters foreign code leaves its queues where a
 monitor can take them, and takes them back when the call returns: one
@@ -1560,7 +1560,7 @@ nothing else interrupts a task that does not park.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
-never more than `ALJUNA_MAX_THREADS` (256) besides the poller's and the
+never more than `DEOX_MAX_THREADS` (256) besides the poller's and the
 timer's. At the limit a call keeps its worker, as every call did before
 this existed, until a thread is free. A call that computes in C for a
 long time is given up like one that sleeps, so a program can run more
@@ -1660,7 +1660,7 @@ a single type to name.
 Rust gives every function a precise error type and makes the programmer
 write the conversions between them by hand, which is why `thiserror` and
 `anyhow` exist outside the language. Go makes every error the same interface,
-which composes trivially but tells the caller nothing statically. aljunalang
+which composes trivially but tells the caller nothing statically. deoxlang
 keeps Rust's precision and removes the boilerplate:
 
 - **Automatic lifting into variants.** When the caller's error type is a sum
@@ -1740,8 +1740,8 @@ any destructor runs:
 
 ```
 panic: index out of range
-  at main.Counter.check (/src/app/main.aj:9)
-  at main.main (/src/app/main.aj:35)
+  at main.Counter.check (/src/app/main.dx:9)
+  at main.main (/src/app/main.dx:35)
 ```
 
 A frame is `package.function`, `package.Type.method`, an instance of a
@@ -1752,7 +1752,7 @@ ends. The file and line are there when the program was built with `-g`
 and a function the C compiler inlined has no frame to show. The runtime
 reads the executable's own symbol and line tables for this and runs no
 other program; a stripped executable prints the message alone. Only the
-innermost 64 frames are listed. `ALJUNA_BACKTRACE=0` turns the trace
+innermost 64 frames are listed. `DEOX_BACKTRACE=0` turns the trace
 off. On Linux x86-64 with glibc a release build is walked through its
 unwind tables, by the unwinder of libgcc; every other build is walked
 through the frame pointers, inside the task's stack and never past it:
@@ -1851,7 +1851,7 @@ visibility, and import.
 
 A **module** is the unit of distribution and versioning: a directory tree
 with a manifest file at its root, containing one or more packages. The
-manifest states the module's **import prefix** (`poolp.org/aljuna`, say) and
+manifest states the module's **import prefix** (`poolp.org/deox`, say) and
 lists its dependencies.
 
 An **import path** is a module prefix followed by a directory path within
@@ -1862,7 +1862,7 @@ under that module's root. No search path, no include path, no environment
 variable. Two machines with the same manifest and lockfile resolve
 identically.
 
-The manifest is `aljuna.mod` at the module root, line based:
+The manifest is `deox.mod` at the module root, line based:
 
 ```
 module example.com/app
@@ -1878,11 +1878,11 @@ finds the manifest by walking up from the package being built; a
 package with none above it is a lone package that can import only the
 standard library.
 
-Implementation status: in. `aljuna build DIR` builds the package in a
+Implementation status: in. `deox build DIR` builds the package in a
 directory within its module; the internal rule of §8.4 and the file
 suffixes of §8.5 are enforced; git requires go through the lockfile of
-§8.3; the standard library is embedded in the `aljuna` binary and
-unpacked once per version into the user's cache, with `ALJUNA_STD`
+§8.3; the standard library is embedded in the `deox` binary and
+unpacked once per version into the user's cache, with `DEOX_STD`
 overriding it for work on the library itself. Packages are compiled
 separately: each package is generated as one C translation unit and
 compiled to an object cached by the hash of its own C, so a change to
@@ -1907,7 +1907,7 @@ the standard library, resolved from the toolchain installation. `io`, `net`,
 `os` are standard; anything from a domain is not. It needs no entry in any
 manifest.
 
-Implementation status: the library is small and written in aljunalang
+Implementation status: the library is small and written in deoxlang
 where it can be, with `@builtin` bodies in the C runtime where it must
 be. What is in: `prelude` (Option, Result, Error, List with
 binary_search, insert_sorted and dedup, first, last, index_of, reverse,
@@ -1935,7 +1935,7 @@ them to fall in one run of slots, which with an unkeyed hash made
 20 000 inserts cost 3 seconds where they cost 10 ms. The key comes
 from the source `rand` has, and a process that cannot have it ends
 with the reason, as `rand` does, rather than run on a key that can be
-guessed; `ALJUNA_HASH_SEED`, a number, fixes the key and asks the
+guessed; `DEOX_HASH_SEED`, a number, fixes the key and asks the
 system for nothing. A key of one
 word, an integer, a bool, a rune, is hashed by two folded
 multiplications with secret words; a string by SipHash-1-3; any
@@ -1945,7 +1945,7 @@ canonical form of its bits, since keys that compare equal must hash
 alike: `0.0` and `-0.0` are one key, alone or inside a tuple or a
 struct. A NaN equals nothing, itself included, so a NaN key is never
 found again: `insert` adds an entry each time, `get` and `contains`
-miss, and only a walk of the map reaches it, as in Go. `ALJUNA_HASH_SEED=n`
+miss, and only a walk of the map reaches it, as in Go. `DEOX_HASH_SEED=n`
 fixes the key, for a run that must repeat exactly; a test that passes
 only with it set is wrong. `regex` (compile, is_match, find, find_from, find_all,
 replace, replace_with and split over a Pike VM with capture groups;
@@ -2057,9 +2057,9 @@ Mac and a comparison in constant time); `hkdf` and `pbkdf2`; `subtle`;
 `blake3` (the same shape as `sha256`, with a keyed mode
 that is a MAC, key derivation from a context and key material, and an
 output of any length read as a stream; the portable scalar algorithm
-in aljunalang, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
+in deoxlang, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
 (authenticated encryption, `seal` and `open` with the errors and the
-run-time choice of `aead`; in aljunalang and in constant time, over
+run-time choice of `aead`; in deoxlang and in constant time, over
 `chacha20`, `poly1305` and a bitsliced `aes` that also has CTR and CBC); `log` (levels, a prefix, a time stamp, to stderr or a
 Logger over any Writer); `hex`, `base64`, `binary` (fixed-width
 integers in either byte order, appended to a strbuf, read from a string
@@ -2237,7 +2237,7 @@ is read as hostile: lengths are bounded and checked against what
 arrived. A statement's rows are read whole before the first is
 returned. Not in: LISTEN and NOTIFY, COPY, binary formats, arrays as
 lists, a pool, channel binding, SASLprep for passwords outside ASCII.
-Each package's `_test.aj` files are its tests.
+Each package's `_test.dx` files are its tests.
 
 A value stored in a `Map` is changed where it is. `m[k]` is a place
 under the rules of a list element (§2.9): `m[k] += 1`,
@@ -2313,7 +2313,7 @@ error, and within a pause of a stop channel that fires.
 Cryptography. The policy is that what is small, fixed and checkable
 against published answers is written in the language, and what is
 large and attacked through its edge cases is the system's: hashes,
-MACs, key derivation, AEADs and curve25519 are aljunalang; RSA, the
+MACs, key derivation, AEADs and curve25519 are deoxlang; RSA, the
 NIST curves and X.509 go through the system's libcrypto, alongside
 `tls`. What exists: `sha256` (with SHA-224), `sha512` (with SHA-384,
 SHA-512/256 and SHA-512/224), `sha3` (SHA3-224 to 512, SHAKE128 and
@@ -2495,7 +2495,7 @@ every function used but one, `SSL_get1_peer_certificate`, which is
 `SSL_get_peer_certificate` there; LibreSSL needs that same name, has
 `SSL_CTX_set_options` only as a macro over `SSL_CTX_ctrl`, and may
 lack `OPENSSL_sk_num` and `OPENSSL_sk_value` under those names. Each
-is marked where it is declared in `std/tls/tls.aj`; a platform file
+is marked where it is declared in `std/tls/tls.dx`; a platform file
 with the other spelling is what a port takes. Not in: session
 resumption on the client, choosing a certificate by SNI on the server,
 certificates and keys from memory rather than from PEM files,
@@ -2511,73 +2511,73 @@ location is resolved to a commit and recorded in a **lockfile** so builds
 reproduce. Fetching is a tool, not the compiler: the compiler reads the
 lockfile and refuses to build if something it needs is absent.
 
-`aljuna get DIR` is the tool. It walks the requires of the module above
+`deox get DIR` is the tool. It walks the requires of the module above
 DIR and of every dependency's own manifest, resolves each git version
 with one `ls-remote` (an annotated tag to the commit it names), clones
-each module once at its commit into the **module cache** (`$ALJUNA_CACHE`,
-else `$XDG_CACHE_HOME/aljuna`, else `~/.cache/aljuna`, under
-`mod/<prefix>@<commit>`, without its `.git`), and writes `aljuna.lock`
+each module once at its commit into the **module cache** (`$DEOX_CACHE`,
+else `$XDG_CACHE_HOME/deox`, else `~/.cache/deox`, under
+`mod/<prefix>@<commit>`, without its `.git`), and writes `deox.lock`
 next to the manifest: one line per git module in the whole build, direct
-or not, `PREFIX URL VERSION COMMIT`. Beside it goes `aljuna.sum`, which
+or not, `PREFIX URL VERSION COMMIT`. Beside it goes `deox.sum`, which
 is to the manifest what `go.sum` is to `go.mod`: for each of those
 modules at its commit, `PREFIX COMMIT h1:HASH` with the SHA-256 of the
 fetched tree (every file by path, size and bytes) and
-`PREFIX COMMIT/aljuna.mod h1:HASH` with that of its manifest. Both files
-are meant to be committed. `aljuna get` checks the hashes each time it
+`PREFIX COMMIT/deox.mod h1:HASH` with that of its manifest. Both files
+are meant to be committed. `deox get` checks the hashes each time it
 runs, fetched or cached, and stops when a commit no longer hashes as
 recorded, so an edited cache or a repository that serves something else
 for the same commit is caught before the build; it also says when a tag
 or a branch has moved since it was pinned. The compiler maps a git
 require to the cache directory its lock line names, and stops with a
-message saying to run `aljuna get` when the lockfile or the hash file is
+message saying to run `deox get` when the lockfile or the hash file is
 missing, has no entry for the module, pins a different version than the
 manifest asks for, or names a commit the cache does not hold. It does
-not hash the cache on every build: `aljuna mod verify` does that on
+not hash the cache on every build: `deox mod verify` does that on
 demand. A module's local requires are followed the same way without
 either file.
 
-`aljuna mod tidy` makes the manifest say what the sources import. It
-reads every `.aj` file under the module root, test files and files for
+`deox mod tidy` makes the manifest say what the sources import. It
+reads every `.dx` file under the module root, test files and files for
 other platforms included (not a nested module, a directory whose name
 starts with a dot or an underscore, or `testdata`), removes each require
-that no import uses, and then runs `aljuna get`, which rewrites the
+that no import uses, and then runs `deox get`, which rewrites the
 lockfile and the hashes to match. An import that no require provides is
 an error naming the file: there is no registry and no short form, a
 dependency is always written with the URL it is fetched from, so the
 tool cannot add it.
 
-`aljuna mod download` fetches into the module cache what `aljuna.lock`
+`deox mod download` fetches into the module cache what `deox.lock`
 pins and the cache lacks, and checks every pinned tree against
-`aljuna.sum`. It resolves no version and writes neither file, which is
-what tells it from `aljuna get`: it is for a machine that must build
+`deox.sum`. It resolves no version and writes neither file, which is
+what tells it from `deox get`: it is for a machine that must build
 exactly what was committed, and it builds nothing.
 
-`aljuna mod vendor` copies each git dependency, as the lockfile pins
+`deox mod vendor` copies each git dependency, as the lockfile pins
 it and the cache holds it, to `vendor/PREFIX@COMMIT` at the module
-root, and lists them in `vendor/aljuna.vendor`. A module that has that
+root, and lists them in `vendor/deox.vendor`. A module that has that
 list is built from `vendor/` and never from the cache: there is no
 flag, and no fallback, so the same sources build the same way on every
-machine and with no network. Each tree is hashed against `aljuna.sum`
-before it is copied and after, and `aljuna mod verify` hashes
+machine and with no network. Each tree is hashed against `deox.sum`
+before it is copied and after, and `deox mod verify` hashes
 `vendor/` instead of the cache for such a module. The compiler stops,
-saying to run `aljuna mod vendor`, when the list lacks a module the
+saying to run `deox mod vendor`, when the list lacks a module the
 lockfile pins or holds it at another commit; removing `vendor/` goes
 back to the cache. Local requires are directories already and are not
-copied. `aljuna mod tidy`, `aljuna test DIR/...` and the language
+copied. `deox mod tidy`, `deox test DIR/...` and the language
 server do not read `vendor/` as the module's own sources. The command
 refuses to replace a `vendor` directory it did not write.
 
-`aljuna mod graph` prints the requirement graph, an edge a line: the
+`deox mod graph` prints the requirement graph, an edge a line: the
 module that requires, the one required, and where it comes from (the
 URL, the version asked for and the commit pinned, or a directory).
-`aljuna mod why PKG` prints the shortest chain of imports from a
+`deox mod why PKG` prints the shortest chain of imports from a
 package of the module to the package, or to the first package of the
 module, that PKG names; the module's test files count, a dependency's
 do not.
 
 **One version of a module per build.** If two dependencies want different
 versions of a third, that is an error the root manifest resolves by
-choosing; `aljuna get` and the compiler both report it, naming the two
+choosing; `deox get` and the compiler both report it, naming the two
 requesters and what each asked for. Linking two versions of the same module is useful in a large
 ecosystem and confusing in a small one, and under monomorphisation it also
 duplicates every generic instantiation. The rule most likely to loosen
@@ -2607,7 +2607,7 @@ the architecture, or both. A file ending in `_openbsd` builds only there,
 condition handles combinations the suffix cannot express. A file with a
 `_test` suffix belongs to the package's test build and nothing else,
 and what stands before `_test` selects it like any other file:
-`pipe_windows_test.aj` holds tests for Windows alone.
+`pipe_windows_test.dx` holds tests for Windows alone.
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd` and
 `windows`, the architectures `amd64` and `arm64`; any other word after an underscore is
@@ -2633,7 +2633,7 @@ error is printed whatever `E` is: a boxed `Error` or a type with
 `message()` by its message, one with `format()` by that, and an enum
 without either by its variant and payload, `ParseError.Bad(7, a stray
 comma)`.
-`aljuna test DIR` builds the test binary of the package in DIR and runs
+`deox test DIR` builds the test binary of the package in DIR and runs
 each test in a process of its own, so one test's panic cannot take the
 others down, and reports each with its output when it fails. The
 standard library's packages carry their own tests this way.
@@ -2646,13 +2646,13 @@ once the package's own signatures exist, and the test files' types and
 signatures are resolved after them.
 
 A benchmark is a `@bench` function with one `int` parameter, the
-iteration count, that runs its body that many times. `aljuna test
+iteration count, that runs its body that many times. `deox test
 -bench DIR` runs the tests and then each benchmark in a process of its
 own, doubling the count until a run takes half a second, and reports
 the nanoseconds per iteration of that run. A test binary is compiled at
 the optimisation level that compiles fastest; with `-bench` it is
-compiled as `aljuna build` compiles a program, so that a figure is that
-of the code a built program runs. `aljuna test -cover DIR`
+compiled as `deox build` compiles a program, so that a figure is that
+of the code a built program runs. `deox test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
 
@@ -2692,7 +2692,7 @@ Calling C is a first-class, zero-marshalling operation:
 - A struct marked as C-layout has exactly the layout the platform C ABI gives
   it, so it can be passed to and received from C by pointer or by value.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
-  A callback from C into aljunalang runs on that system stack with a
+  A callback from C into deoxlang runs on that system stack with a
   borrowed task context, as Go does; the mechanics belong to the runtime
   design, not this document.
 - Foreign calls are `unsafe`; the caller is responsible for the contract.
@@ -2703,7 +2703,7 @@ resource in an owned type with a destructor is how it becomes safe to use from
 safe code.
 
 Implementation status: in. A foreign function's prototype is generated
-from its aljunalang signature under a private name bound to the real
+from its deoxlang signature under a private name bound to the real
 symbol with an assembler label, so it can never clash with a header the
 runtime includes; `@c` structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
@@ -2747,7 +2747,7 @@ no Rust generics), and a binding generator in the first version. Bindings are
 written by hand, in unsafe code, and wrapped in a safe package. A generator
 that reads C headers is a later tool, not a language feature.
 
-Going the other way, an aljunalang package can be built as a C-ABI library so
+Going the other way, a deoxlang package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
 signatures and C-layout types at the boundary.
 
@@ -2782,7 +2782,7 @@ signatures and C-layout types at the boundary.
   an f-string. Closures, builtins and C functions take values. The
   rule is written out where it is decided, `internal/cgen/conv.go`.
 - **LLVM backend status** (`internal/cgen/llvm.go`, `llvm2.go`,
-  `llvm3.go`, `aljuna build -backend=llvm`). Stages one to three are
+  `llvm3.go`, `deox build -backend=llvm`). Stages one to three are
   in: user functions are emitted as LLVM IR and everything else stays
   C. The C unit is generated in a bridge mode where literals and
   globals have external linkage and every C function the IR calls is
@@ -2834,22 +2834,22 @@ signatures and C-layout types at the boundary.
   slice indexing, variables declared before their value, 128-bit
   literals, spawning a method call). Anything the backend finds it does
   not cover reports itself as unsupported rather than miscompiling. The IR is compiled by clang
-  (`$ALJUNA_CLANG`, else `clang`), which must speak opaque pointers
+  (`$DEOX_CLANG`, else `clang`), which must speak opaque pointers
   (15 or later).
-- **The driver** (`cmd/aljuna`). `aljuna help` lists the commands and
-  `aljuna help COMMAND`, or `-h` after any command, its flags; the list
-  is one table in `cmd/aljuna/help.go`, which the usage text, the
-  completions (`aljuna completion bash|zsh|fish`), the package comment
-  and the README are generated from or tested against. `aljuna version`
-  (also `-version`, `--version`) prints `aljuna VERSION` and then the
+- **The driver** (`cmd/deox`). `deox help` lists the commands and
+  `deox help COMMAND`, or `-h` after any command, its flags; the list
+  is one table in `cmd/deox/help.go`, which the usage text, the
+  completions (`deox completion bash|zsh|fish`), the package comment
+  and the README are generated from or tested against. `deox version`
+  (also `-version`, `--version`) prints `deox VERSION` and then the
   commit, the date, the Go version, the default backend, the host, the
   target and the C compiler a build would run; a release carries its
   tag, linked in by `scripts/release.sh`, and any other build what the
-  Go toolchain stamped it with. `aljuna env` prints what the driver
-  resolved from the environment as `NAME=value` lines, and `aljuna env
-  NAME` one value. `$ALJUNA_CFLAGS` holds more flags for the C compiler,
+  Go toolchain stamped it with. `deox env` prints what the driver
+  resolved from the environment as `NAME=value` lines, and `deox env
+  NAME` one value. `$DEOX_CFLAGS` holds more flags for the C compiler,
   put first in every compile and link of `build`, `run` and `test`
-  alike: `ALJUNA_CFLAGS="-fsanitize=address,undefined" aljuna test DIR`
+  alike: `DEOX_CFLAGS="-fsanitize=address,undefined" deox test DIR`
   runs a package's tests under the sanitizers. The runtime knows when
   it is built that way: it tells AddressSanitizer of every move from
   one task's stack to another, names the stacks to its leak check so
@@ -2858,41 +2858,41 @@ signatures and C-layout types at the boundary.
   turns the check for a use after return off, whose fake frames the
   leak check cannot follow from a parked task (`ASAN_OPTIONS` turns it
   back on). `runtime.stack_remaining()` is the room a recursion has in
-  the build it runs in. `aljuna run PATH ARGS` builds for this machine into
+  the build it runs in. `deox run PATH ARGS` builds for this machine into
   the cache and runs the program, whose exit status is its own.
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
-  time (bench/RESULTS.md), and with tcc when `$ALJUNA_TCC` names one,
+  time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
   or when tcc is on PATH and `$CC` names no other compiler. Whatever
   tcc cannot compile, cc compiles at `-O0`, and the build says so in a
   line; today that is everything, since the runtime and the generated
   code use `__int128`, which tcc lacks. `build` is a release build,
   `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
-  and `$ALJUNA_MODE` (`fast` or `release`) sets the default of all
+  and `$DEOX_MODE` (`fast` or `release`) sets the default of all
   three. `test -bench` builds for release in either mode, so that the
   figures are those of the program, and the LLVM backend's builds do
   not change with the mode. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
   build, nor the reverse. The units a build compiles, the runtime and
   the LLVM backend's IR unit among them, are compiled side by side, `-j
-  N` at a time (default `$ALJUNA_JOBS`, else the number of processors;
+  N` at a time (default `$DEOX_JOBS`, else the number of processors;
   `build` and `run` take it). What the compilers say is printed in the
   units' order once all are done, and when several units fail, the
   first of them is the one reported, its C kept at
-  `aljuna-last-build.c` in the temporary directory, so that a build
+  `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
-  `aljuna clean` removes the cached objects, executables, debug sources
+  `deox clean` removes the cached objects, executables, debug sources
   and unpacked standard library, and with `-modcache` the fetched
-  dependencies. `aljuna fmt -l` (or `-check`) lists the files that are
+  dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
-  diff, both exiting 1 when there is one; `aljuna fmt -` formats
+  diff, both exiting 1 when there is one; `deox fmt -` formats
   standard input to standard output and, for a file that does not
   parse, writes nothing and exits 1 with the error on standard error.
-- **Documentation** (`internal/doc`, `aljuna doc`) is generated from
+- **Documentation** (`internal/doc`, `deox doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
-  every exported declaration printed as source. `aljuna doc PATH` prints
-  a package as text, `aljuna doc PATH NAME` one declaration in full, and
-  `aljuna doc -html -o DIR PATH...` writes a static site, a page per
+  every exported declaration printed as source. `deox doc PATH` prints
+  a package as text, `deox doc PATH NAME` one declaration in full, and
+  `deox doc -html -o DIR PATH...` writes a static site, a page per
   package with links between the types they name; `std` as a path is
   the whole standard library, and a standard package is named by its
   import path alone. It reads the parser's tree and checks nothing, so
@@ -2903,7 +2903,7 @@ signatures and C-layout types at the boundary.
   so: a package without an overview, or an exported name without its
   comment, fails `go test ./internal/doc`.
 - **Coverage** (`internal/cgen/cover.go`, `internal/cover`).
-  `aljuna test -cover DIR` counts the statements of the package under
+  `deox test -cover DIR` counts the statements of the package under
   test that its tests run and adds the share to the summary line:
   `ok: 9 passed, coverage: 96.5% of statements`. The model is Go's. The
   C backend gives every basic block a counter: a block is a run of
@@ -2923,7 +2923,7 @@ signatures and C-layout types at the boundary.
   the calls that leave the argument out (§3.4).
   A counter belongs to a place in the source, so the instances of a
   generic function share one set, and a generic function nothing
-  instantiates is listed as not run. Code in `_test.aj` files is not
+  instantiates is listed as not run. Code in `_test.dx` files is not
   counted. `-covermode=set`, the default, stores a 1, which is right
   from any number of threads; `-covermode=count` counts with atomic
   adds and costs several times more. `-coverpkg=PATH,...` instruments
@@ -2941,19 +2941,19 @@ signatures and C-layout types at the boundary.
   read Go's read it. A file is named by its path from the root of its
   module, or by its absolute path when it is of the standard library
   or of no module. Each process writes a file of its own into the
-  directory `$ALJUNA_COVERDIR`; `aljuna test` gives each test one and
-  merges them, and `-coverprofile=FILE` keeps the result. `aljuna
+  directory `$DEOX_COVERDIR`; `deox test` gives each test one and
+  merges them, and `-coverprofile=FILE` keeps the result. `deox
   build -cover` makes any program write one the same way.
-  `aljuna cover -func=FILE` prints the share of each function, of each
-  package after its functions, and the total, and `aljuna cover
+  `deox cover -func=FILE` prints the share of each function, of each
+  package after its functions, and the total, and `deox cover
   -html=FILE -o OUT.html` writes one static page of the sources with
   what ran and what did not marked; for a count profile what ran is
   shaded by how often, in ten steps of the logarithm up to the busiest
   block, and says its count when pointed at. FILE may be a directory
   of profiles, and the sources are looked for from the root of the
-  module the command is run in, at any depth. `aljuna test DIR/...`
+  module the command is run in, at any depth. `deox test DIR/...`
   (`...` for the current directory) tests every package below DIR,
-  each directory with a `.aj` file but for `testdata`, `vendor` and
+  each directory with a `.dx` file but for `testdata`, `vendor` and
   names that start with a dot or an underscore: every package is built
   and run by a process of its own, `-p N` at a time (the number of
   processors by default), and reported on one line in the order of the
@@ -2965,12 +2965,12 @@ signatures and C-layout types at the boundary.
   counts the same blocks: they are found from the syntax tree, the
   counters and the block table stay in the bridging C unit, where the
   generic instances already count, and the IR writes the same slots, a
-  store in set mode and an atomic add in count mode. `aljuna build
-  -cover -backend=llvm` and `aljuna test -cover -backend=llvm` (which
+  store in set mode and an atomic add in count mode. `deox build
+  -cover -backend=llvm` and `deox test -cover -backend=llvm` (which
   builds the tests themselves as IR) give the profile the C backend
   gives for the same run, and a test holds the two to each other on a
   fixture.
-- **Reproducible builds.** `aljuna build` writes the same executable,
+- **Reproducible builds.** `deox build` writes the same executable,
   byte for byte, from the same sources with the same compiler and
   flags: in whatever directory, at whatever time, and whether the
   cache was cold or warm. A release build holds no path and no date:
@@ -2981,15 +2981,15 @@ signatures and C-layout types at the boundary.
   only when built in the same place; `-g -trimpath` gives that up for
   a debug build that is the same everywhere: sources are named
   relative to the module's root, or to the directory of a lone file,
-  the standard library's under `aljuna/std`, and the directory the
+  the standard library's under `deox/std`, and the directory the
   generated C is compiled in is `.`. A debugger started at the
   module's root finds the sources, and a panic trace names them from
-  there (`./main.aj:12`). The driver's tests build one program in two
+  there (`./main.dx:12`). The driver's tests build one program in two
   directories with two caches for each backend and compare. On macOS
   the linker signs a program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
-- **Language server** (`internal/lsp`, `aljuna lsp`). The Language
+- **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain
   depends on nothing but Go's standard library. It is the compiler's own
@@ -3006,16 +3006,16 @@ signatures and C-layout types at the boundary.
   workspace, when a use of it is, or when the document's package would
   no longer check as it did. Code actions are the edits the compiler's
   messages spell out, and no others. The setting `target` (`OS/ARCH`,
-  default `$ALJUNA_OS/$ALJUNA_ARCH`, else the host) is the platform
+  default `$DEOX_OS/$DEOX_ARCH`, else the host) is the platform
   packages are checked for (§8.5), as `-target` is for a build and for
-  `aljuna doc`. Messages are read ahead of the handler, so a request
+  `deox doc`. Messages are read ahead of the handler, so a request
   cancelled before its turn is not run. Positions are converted between
   the compiler's byte columns and the protocol's UTF-16 code units, and
   a message is read only up to 16 MiB.
-- **Debugging** (`aljuna build -g`, C backend). The generated C carries
-  `#line` directives, so gdb and lldb see the `.aj` source: `break
-  main.aj:12` stops there, `next` and `step` move by source statement,
-  and a backtrace shows `.aj` files and lines, for a task's stack as for
+- **Debugging** (`deox build -g`, C backend). The generated C carries
+  `#line` directives, so gdb and lldb see the `.dx` source: `break
+  main.dx:12` stops there, `next` and `step` move by source statement,
+  and a backtrace shows `.dx` files and lines, for a task's stack as for
   any other, since a task's frames are ordinary C frames (§6.1). Every
   line of C written for a statement is on that statement's line; a
   function's prologue is on the line of its `fn`, the cleanups it runs
@@ -3026,8 +3026,8 @@ signatures and C-layout types at the boundary.
   so the debugger can show that too. The build is `-g -O0` with frame
   pointers: at `-Og` the C compiler still merges statements and answers
   "optimized out" for locals, and a debug build is for stepping.
-  Functions go by their C names: `aje_<package>_f_<name>`,
-  `aje_<package>_<Type>_m_<name>`, `ajf_...` for a generic instance.
+  Functions go by their C names: `dxe_<package>_f_<name>`,
+  `dxe_<package>_<Type>_m_<name>`, `dxf_...` for a generic instance.
   Locals go by their source name and a number, in order of declaration
   in the function, so `info locals` lists them and `print total_1`
   prints one; a local that owns something (a string, a list, anything
@@ -3046,7 +3046,7 @@ signatures and C-layout types at the boundary.
   same reason. A string prints as its buffer, offset and
   length; `print *s.buf.data@s.len` shows the text. A debug build's
   frames are larger, so a program that recurses deeply may need
-  `ALJUNA_STACK` or `ALJUNA_MAIN_STACK` raised (§6.1). The flags are part of the key every object is
+  `DEOX_STACK` or `DEOX_MAIN_STACK` raised (§6.1). The flags are part of the key every object is
   cached under, so debug and release builds share nothing. With
   `-backend=llvm` the IR carries its own debug information
   (`internal/cgen/llvmdebug.go`, `llvmdebug2.go`): a compile unit, a
@@ -3075,7 +3075,7 @@ signatures and C-layout types at the boundary.
   The C names above are what the debugger's own commands take. So that
   a program can be read as its source, a debug build also says what the
   C compiler's debug information cannot (`internal/cgen/debuginfo.go`):
-  a JSON text per unit in the section `.aljuna_debug` with the source
+  a JSON text per unit in the section `.deox_debug` with the source
   type behind each C type name, a struct's fields, an enum's variants
   in tag order with their payloads, the source name of each function
   and the type behind each interface method table; on ELF a weak,
@@ -3085,17 +3085,17 @@ signatures and C-layout types at the boundary.
   which has no scopes of its own. The scripts of `internal/debugger`
   read these. For gdb the script is in the program itself
   (`.debug_gdb_scripts`), loaded when the program is under gdb's
-  `auto-load safe-path`, and `aljuna gdb-script` writes it to a file to
-  `source`; `aljuna lldb-script` is lldb's, to `command script import`.
+  `auto-load safe-path`, and `deox gdb-script` writes it to a file to
+  `source`; `deox lldb-script` is lldb's, to `command script import`.
   They print every value as the source writes it (strings, lists,
   maps, sets, arrays, slices, enums by variant, structs by field,
   tuples, handles with their counts, channels with their waiters,
   function values, interface values with their dynamic type,
   durations and dates), name frames `package.function` and leave the
   runtime's out, list a frame's locals under their own names with the
-  innermost of two in scope (`aljuna-locals`), set breakpoints by
+  innermost of two in scope (`deox-locals`), set breakpoints by
   source name on every instance of a generic function
-  (`aljuna-break`), and list the tasks (`info tasks`, `aljuna-tasks`):
+  (`deox-break`), and list the tasks (`info tasks`, `deox-tasks`):
   every live task found as the runtime's own dump finds them, by the
   owner word of each stack, with its state and what it waits on. In gdb
   `task N` shows a parked task's stack in place of the selected
@@ -3103,17 +3103,17 @@ signatures and C-layout types at the boundary.
   frame the registers the task was switched out with (x86-64 and
   arm64), so `bt`, `up` and the locals work in it, also on a core file
   left by a panic; lldb prints such a stack by its frame pointers.
-  `runtime/aj.c` ends with the one table the scripts need that debug
-  information does not hold, `aj_debug_layout`: the numbers behind the
+  `runtime/deox.c` ends with the one table the scripts need that debug
+  information does not hold, `dx_debug_layout`: the numbers behind the
   runtime's macros and anonymous enumerators, with a version.
   `docs/debugging.md` is the user's page.
 - **Profiling.** Any program can be looked at while it runs, with
-  nothing but its own executable and `aljuna`; none of it costs anything
+  nothing but its own executable and `deox`; none of it costs anything
   until it is asked for.
-  *CPU.* `ALJUNA_CPUPROFILE=FILE` profiles a whole run, and
+  *CPU.* `DEOX_CPUPROFILE=FILE` profiles a whole run, and
   `runtime.start_cpu_profile(path)` and `stop_cpu_profile()` a window of
   it. The runtime samples: a timer interrupts each of its threads 100
-  times per second of CPU time the thread uses (`ALJUNA_CPUPROFILE_HZ`),
+  times per second of CPU time the thread uses (`DEOX_CPUPROFILE_HZ`),
   and the signal handler records the stack it finds, so a task that
   waits is never sampled and a profile adds up to the CPU time used. On
   Linux the timers are one per thread (`timer_create` on the thread's
@@ -3121,7 +3121,7 @@ signatures and C-layout types at the boundary.
   process-wide `ITIMER_PROF` hands its signal to whichever thread the
   kernel picks and merges signals still pending, which undercounts a
   program on many cores; elsewhere, and where a thread timer cannot be
-  made, it is `ITIMER_PROF` (`ALJUNA_CPUPROFILE_TIMER=process` asks for
+  made, it is `ITIMER_PROF` (`DEOX_CPUPROFILE_TIMER=process` asks for
   it). A timer that fired more than once before its signal was taken
   counts for as many samples. The handler takes no lock and allocates
   nothing; it tells what the thread was doing from the interrupted
@@ -3134,7 +3134,7 @@ signatures and C-layout types at the boundary.
   what could not be attributed has buckets of its own
   (`runtime.unwalkable`, `runtime.lost_samples`,
   `runtime.other_threads`). How much of a stack a sample has depends on
-  the build. With frame pointers (`aljuna build -profile`, which adds
+  the build. With frame pointers (`deox build -profile`, which adds
   them to a release build, leaf functions included; `-g`) it is the
   whole stack; an arm64 build has them without being asked, except in
   leaf functions, whose caller a sample may then miss. A plain release
@@ -3145,8 +3145,8 @@ signatures and C-layout types at the boundary.
   tree has two levels. `-profile` is about 2 percent more instructions
   on the benchmarks (bench/RESULTS.md); it is the build to profile, and
   to run where a profile may be wanted.
-  *Memory.* `ALJUNA_MEMPROFILE=FILE` records allocations: one in about
-  every 512 KiB allocated (`ALJUNA_MEMPROFILE_RATE` bytes, the interval
+  *Memory.* `DEOX_MEMPROFILE=FILE` records allocations: one in about
+  every 512 KiB allocated (`DEOX_MEMPROFILE_RATE` bytes, the interval
   drawn from an exponential distribution as Go's is; 1 records all),
   with the stack that made it, and its release when that comes. Every
   allocation of the runtime and of generated code goes through one
@@ -3161,7 +3161,7 @@ signatures and C-layout types at the boundary.
   names already resolved by the panic trace's symboliser (§7.6):
   `package.function`, a file and line in a `-g` build, `<closure N>`
   and `<spawn N>` for what has no name, the C name for the runtime's
-  functions, the library for an address outside the program. `aljuna
+  functions, the library for an address outside the program. `deox
   prof FILE` prints the flat table, own and cumulative; `-tree` the call
   tree; `-collapsed` folded stacks for flamegraph.pl or speedscope;
   `-html OUT` a flame graph as one static page; `-sample NAME` picks
@@ -3172,7 +3172,7 @@ signatures and C-layout types at the boundary.
   or parked and on what (a channel send or receive with the channel's
   address, a select, a sleep, a descriptor, a WaitGroup, a mutex), each
   with its stack. `runtime.dump_tasks()` does the same from inside.
-  `ALJUNA_TASKDUMP` names another signal (`USR1`, `USR2`, a number) or
+  `DEOX_TASKDUMP` names another signal (`USR1`, `USR2`, a number) or
   `0` for none; a program that subscribes to the signal itself with
   `os.notify` takes it over. The workers are stopped for the instant
   the stacks are copied. Without frame pointers a parked task's stack
@@ -3198,8 +3198,8 @@ signatures and C-layout types at the boundary.
   lost. A panic aborts at once, with its threads as they are, so its
   report lists what the C library keeps for them as possibly lost.
 - **Cross-compilation.** A build has a target, an operating system and
-  an architecture written `OS/ARCH` as Go writes them: `aljuna build
-  -target linux/arm64`, with `$ALJUNA_OS` and `$ALJUNA_ARCH` as the
+  an architecture written `OS/ARCH` as Go writes them: `deox build
+  -target linux/arm64`, with `$DEOX_OS` and `$DEOX_ARCH` as the
   defaults and this machine as theirs. `check` and `emit` take the same
   flag; `test` runs what it builds and so refuses any target but this
   machine. The target selects the platform files and decides the build
@@ -3215,7 +3215,7 @@ signatures and C-layout types at the boundary.
   -target TRIPLE` when zig is installed, because zig carries the C
   library of its targets, else `clang --target=TRIPLE`, which needs the
   target's headers and libraries from the system's cross packages or
-  from `-sysroot DIR` (`$ALJUNA_SYSROOT`), passed as `--sysroot`, and
+  from `-sysroot DIR` (`$DEOX_SYSROOT`), passed as `--sysroot`, and
   links with lld when lld is installed and the target's own `ld` is not.
   The triples are `x86_64-linux-gnu`, `aarch64-linux-gnu`,
   `arm64-apple-macos`, `x86_64-apple-macos`,
@@ -3246,7 +3246,7 @@ signatures and C-layout types at the boundary.
   keyed by the target's name as well as the compiler and its flags, so
   one cache serves every target and none borrows another's objects.
   What the runtime needs of a target is declared in one header,
-  `aj_os.h`: a context switch, memory for task stacks, a readiness
+  `deox_os.h`: a context switch, memory for task stacks, a readiness
   poller, random bytes, process spawning, and the frames and names of
   a panic's trace. One file provides it for Linux, macOS and the BSDs
   (epoll or kqueue, an x86-64 or arm64 switch, an ELF executable or
@@ -3276,7 +3276,7 @@ signatures and C-layout types at the boundary.
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
-  | `linux-musl/arm64`, `freebsd/arm64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`aljuna check -target`) |
+  | `linux-musl/arm64`, `freebsd/arm64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`) |
 
   A job that reports without failing the workflow has not yet been
   seen to pass; its line says what it is meant to show.
@@ -3301,8 +3301,8 @@ signatures and C-layout types at the boundary.
   onto the task's stack for its duration, nesting either way; a callback
   cannot park, so a channel, timer or socket operation inside one is a
   panic. A worker that a foreign call holds is given another thread
-  (§6.2): its queues are an object of their own (`aj_proc`), its
-  thread another (`aj_worker`), and the monitor that moves the first
+  (§6.2): its queues are an object of their own (`dx_proc`), its
+  thread another (`dx_worker`), and the monitor that moves the first
   between threads runs on the timer's thread, woken by a push that
   finds no worker idle. One blocking call is kept off the workers
   another way: a host name is looked up by
@@ -3320,7 +3320,7 @@ signatures and C-layout types at the boundary.
   larger stack does not get a limit of its own in a thread-local or in
   the task: generated code has nowhere safe to read it from. The mask
   stays global, and the stride boundaries it finds inside a larger
-  stack are told from its end by `aj_stack_strip`, a few instructions
+  stack are told from its end by `dx_stack_strip`, a few instructions
   of assembly around a C function that reads the current task afresh.
   It returns with every general register as it found it, and its
   callers are told so (clang's `preserve_most` in C and in the IR; on

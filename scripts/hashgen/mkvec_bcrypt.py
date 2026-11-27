@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/bcrypt/vectors_test.aj: known answers for bcrypt.
+"""Writes std/bcrypt/vectors_test.dx: known answers for bcrypt.
 
 Published hashes are read from two files and nothing is typed here:
 

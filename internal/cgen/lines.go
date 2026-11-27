@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
-// Debug builds (SPEC §10) map the generated C back to .aj source with
+// Debug builds (SPEC §10) map the generated C back to .dx source with
 // #line directives. The position of the statement being emitted is kept
 // in the function state and g.w, the one place statements are written,
 // puts a directive in front of a line whenever the position in effect is

@@ -3,8 +3,8 @@ package checker
 import (
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // TestPlaceConflicts pins the prefix rule of SPEC §2.9: two places

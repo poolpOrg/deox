@@ -1,7 +1,7 @@
 package cgen
 
 // The LLVM backend, stage 3: handles. A ref, ref mut or weak handle is
-// a pointer to a counted box the C unit defines (aj_hdr, the cycle
+// a pointer to a counted box the C unit defines (dx_hdr, the cycle
 // descriptor when the value can take part in a cycle, then the value);
 // the IR reaches the value at an offset the C unit asserts. Reading,
 // matching, calling and assigning through a handle follow the C
@@ -17,9 +17,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // ---------------------------------------------------------------------------
@@ -99,14 +99,14 @@ func (l *llGen) boxNewBridge(elem types.Type) string {
 		return name
 	}
 	l.bridgeN++
-	name := fmt.Sprintf("ajb_boxnew%d", l.bridgeN)
+	name := fmt.Sprintf("dxb_boxnew%d", l.bridgeN)
 	l.bridges[key] = name
 	box := l.g.boxName(elem)
 	desc := ""
 	if types.CanCycle(elem) {
 		desc = fmt.Sprintf(" b->desc = &%s;", l.g.boxDesc(elem))
 	}
-	fmt.Fprintf(&l.g.funcs, "void *%s(%s const *v) { %s *b = malloc(sizeof *b); if (b == NULL) aj_panic_cstr(\"out of memory\"); aj_hdr_init(&b->hdr); aj_box_alloc_note();%s b->val = *v; return b; }\n",
+	fmt.Fprintf(&l.g.funcs, "void *%s(%s const *v) { %s *b = malloc(sizeof *b); if (b == NULL) dx_panic_cstr(\"out of memory\"); dx_hdr_init(&b->hdr); dx_box_alloc_note();%s b->val = *v; return b; }\n",
 		name, l.g.cType(elem), box, desc)
 	l.declare(name, fmt.Sprintf("declare ptr @%s(ptr)", name))
 	return name
@@ -141,8 +141,8 @@ func (l *llGen) refExpr(x *ast.RefExpr) llVal {
 func (l *llGen) weakExpr(x *ast.WeakExpr) llVal {
 	wt := l.g.subst(l.g.typeOf(x))
 	hv := l.expr(x.X, nil)
-	l.declare("aj_weak_inc", "declare void @aj_weak_inc(ptr)")
-	l.emit("call void @aj_weak_inc(ptr %s)", hv.v)
+	l.declare("dx_weak_inc", "declare void @dx_weak_inc(ptr)")
+	l.emit("call void @dx_weak_inc(ptr %s)", hv.v)
 	slot := l.allocaFor(wt, "weak")
 	l.emit("store ptr %s, ptr %s", hv.v, slot)
 	return llVal{t: wt, v: hv.v, tmp: l.newTemp(wt, slot)}
@@ -152,9 +152,9 @@ func (l *llGen) weakExpr(x *ast.WeakExpr) llVal {
 func (l *llGen) upgradeCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	optT := l.g.subst(l.g.typeOf(x))
 	hv := l.expr(ci.Recv, nil)
-	l.rtBridge("ajb_rt_weak_upgrade", "int64_t ajb_rt_weak_upgrade(void *h) { return aj_weak_upgrade(h); }", "declare i64 @ajb_rt_weak_upgrade(ptr)")
+	l.rtBridge("dxb_rt_weak_upgrade", "int64_t dxb_rt_weak_upgrade(void *h) { return dx_weak_upgrade(h); }", "declare i64 @dxb_rt_weak_upgrade(ptr)")
 	ok := l.tmp()
-	l.emit("%s = call i64 @ajb_rt_weak_upgrade(ptr %s)", ok, hv.v)
+	l.emit("%s = call i64 @dxb_rt_weak_upgrade(ptr %s)", ok, hv.v)
 	c := l.tmp()
 	l.emit("%s = icmp ne i64 %s, 0", c, ok)
 	r := l.tmp()
@@ -172,16 +172,16 @@ func (l *llGen) upgradeCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 // xlBridge returns the bridge to one of the inline exclusivity
 // operations: begin, end, borrow, release or check.
 func (l *llGen) xlBridge(op string) string {
-	name := "ajb_rt_xl_" + op
-	return l.rtBridge(name, fmt.Sprintf("void %s(void *h) { aj_xl_%s(h); }", name, op), fmt.Sprintf("declare void @%s(ptr)", name))
+	name := "dxb_rt_xl_" + op
+	return l.rtBridge(name, fmt.Sprintf("void %s(void *h) { dx_xl_%s(h); }", name, op), fmt.Sprintf("declare void @%s(ptr)", name))
 }
 
 // xlCount counts a borrow in the box behind the handle h, or releases
-// one, in line: what aj_xl_borrow and aj_xl_release do, where a call
+// one, in line: what dx_xl_borrow and dx_xl_release do, where a call
 // to a bridge would cost more than the count. A box held exclusively,
 // or one whose count is full, traps.
 func (l *llGen) xlCount(h string, up bool) {
-	l.rtBridge("aj_xl_panic", "_Static_assert(offsetof(aj_hdr, xl) == 10 && sizeof(((aj_hdr *)0)->xl) == 2 && AJ_XL_EXCL == 0x8000u, \"llvm layout: aj_hdr.xl\");", "declare void @aj_xl_panic() noreturn")
+	l.rtBridge("dx_xl_panic", "_Static_assert(offsetof(dx_hdr, xl) == 10 && sizeof(((dx_hdr *)0)->xl) == 2 && DX_XL_EXCL == 0x8000u, \"llvm layout: dx_hdr.xl\");", "declare void @dx_xl_panic() noreturn")
 	p := l.gep(h, 10)
 	x, y := l.tmp(), l.tmp()
 	l.emit("%s = load i16, ptr %s, align 2", x, p)
@@ -195,7 +195,7 @@ func (l *llGen) xlCount(h string, up bool) {
 	trap, ok := l.label("xltrap"), l.label("xlok")
 	l.emit("br i1 %s, label %%%s, label %%%s", bad, trap, ok)
 	l.block(trap)
-	l.emit("call void @aj_xl_panic()")
+	l.emit("call void @dx_xl_panic()")
 	l.emit("unreachable")
 	l.block(ok)
 	l.emit("%s = add i16 %s, 1", y, x)
@@ -205,8 +205,8 @@ func (l *llGen) xlCount(h string, up bool) {
 // xlBridgeN is the bridge to begin, end or check with the number of
 // borrows the box may hold.
 func (l *llGen) xlBridgeN(op string) string {
-	name := "ajb_rt_xl_" + op + "_n"
-	return l.rtBridge(name, fmt.Sprintf("void %s(void *h, unsigned n) { aj_xl_%s_n(h, n); }", name, op), fmt.Sprintf("declare void @%s(ptr, i32)", name))
+	name := "dxb_rt_xl_" + op + "_n"
+	return l.rtBridge(name, fmt.Sprintf("void %s(void *h, unsigned n) { dx_xl_%s_n(h, n); }", name, op), fmt.Sprintf("declare void @%s(ptr, i32)", name))
 }
 
 // xlHold counts a borrow in the box behind the handle h when the
@@ -431,7 +431,7 @@ func (l *llGen) condTemp(t *llTemp, flag string) {
 func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst, fixed []string) llVal {
 	sig := inst.sig
 	l.bridgeN++
-	name := fmt.Sprintf("ajb_var%d", l.bridgeN)
+	name := fmt.Sprintf("dxb_var%d", l.bridgeN)
 	var fields, pass, cParams, irParams, cInits []string
 	for i, p := range sig.Params {
 		ct := l.g.cType(p.Type)
@@ -472,7 +472,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 	}
 	fmt.Fprintf(&l.g.funcs, "struct %s_args {%s };\n", name, strings.Join(fields, ""))
 	fmt.Fprintf(&l.g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, name, assign, inst.name, joinComma(pass))
-	fmt.Fprintf(&l.g.funcs, "%s %s(%s) { struct %s_args a = { %s }; aj_foreign_call(%s_thunk, &a);%s }\n", cRet, name, joinComma(cParams), name, joinComma(cInits), name, result)
+	fmt.Fprintf(&l.g.funcs, "%s %s(%s) { struct %s_args a = { %s }; dx_foreign_call(%s_thunk, &a);%s }\n", cRet, name, joinComma(cParams), name, joinComma(cInits), name, result)
 	l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, joinComma(irParams)))
 	var args []string
 	for i, a := range fixed {
@@ -633,7 +633,7 @@ func (l *llGen) funcRefValue(x ast.Expr, f *types.Func) llVal {
 	name, ok := l.bridges[key]
 	if !ok {
 		l.bridgeN++
-		name = fmt.Sprintf("ajb_fref%d", l.bridgeN)
+		name = fmt.Sprintf("dxb_fref%d", l.bridgeN)
 		l.bridges[key] = name
 		fmt.Fprintf(&l.g.funcs, "void *const %s = (void *)%s;\n", name, l.g.funcRef(x, f))
 		l.declare(name, fmt.Sprintf("@%s = external constant ptr", name))
@@ -655,7 +655,7 @@ func (l *llGen) callExtern(x *ast.CallExpr, ci *checker.CallInfo, fv llVal, sig 
 	}
 	if !ok {
 		l.bridgeN++
-		name = fmt.Sprintf("ajb_callfp%d", l.bridgeN)
+		name = fmt.Sprintf("dxb_callfp%d", l.bridgeN)
 		l.bridges[key] = name
 		st := l.g.ensureType(sig)
 		var cParams, cArgs, irParams []string
@@ -757,7 +757,7 @@ func joinComma(parts []string) string {
 // Cleanup on panic (SPEC §7.6)
 //
 // Every alloca of a function is a slot of one frame, whose first 24
-// bytes are an aj_pad. A function with cleanups registers the pad on
+// bytes are a dx_pad. A function with cleanups registers the pad on
 // entry with a handler of its own, and unregisters it before every
 // return. The handler is an IR function over the frame that runs every
 // cleanup the function ever registered, innermost first, each guarded
@@ -841,9 +841,9 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		}
 	}
 	if hasPad {
-		l.declare("aj_pad_push", "declare void @aj_pad_push(ptr)")
-		l.declare("aj_pad_pop", "declare void @aj_pad_pop()")
-		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 8\n\tstore ptr %%frame, ptr %%pad.frame\n\tcall void @aj_pad_push(ptr %%frame)\n", name)
+		l.declare("dx_pad_push", "declare void @dx_pad_push(ptr)")
+		l.declare("dx_pad_pop", "declare void @dx_pad_pop()")
+		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 8\n\tstore ptr %%frame, ptr %%pad.frame\n\tcall void @dx_pad_push(ptr %%frame)\n", name)
 		// The handler reads every flag of the frame, set or not: a
 		// panic before a local is initialised must find its flag clear.
 		var clear strings.Builder
@@ -854,7 +854,7 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		}
 		push = clear.String() + push
 		body = strings.Replace(body, "\t@PUSH@\n", push, 1)
-		body = strings.ReplaceAll(body, "\t@POP@\n", "\tcall void @aj_pad_pop()\n")
+		body = strings.ReplaceAll(body, "\t@POP@\n", "\tcall void @dx_pad_pop()\n")
 	} else {
 		body = strings.Replace(body, "\t@PUSH@\n", "", 1)
 		body = strings.ReplaceAll(body, "\t@POP@\n", "")
@@ -871,13 +871,13 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		// than the rule asks, never less.
 		check := "\tbr label %start\n"
 		if 2*int(size) > fn.leafNeed || hasPad {
-			l.declare("aj_stack_mask", "@aj_stack_mask = external global i64")
-			l.declare("aj_stack_strip", "declare preserve_mostcc i32 @aj_stack_strip() cold nounwind readonly")
-			l.declare("aj_stack_overflow", "declare void @aj_stack_overflow()")
-			check = "\t%leaf.probe = alloca i8, align 1\n\t%leaf.p = ptrtoint ptr %leaf.probe to i64\n\t%leaf.m = load i64, ptr @aj_stack_mask\n" +
+			l.declare("dx_stack_mask", "@dx_stack_mask = external global i64")
+			l.declare("dx_stack_strip", "declare preserve_mostcc i32 @dx_stack_strip() cold nounwind readonly")
+			l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
+			check = "\t%leaf.probe = alloca i8, align 1\n\t%leaf.p = ptrtoint ptr %leaf.probe to i64\n\t%leaf.m = load i64, ptr @dx_stack_mask\n" +
 				"\t%leaf.a = and i64 %leaf.p, %leaf.m\n\t%leaf.c = icmp ult i64 %leaf.a, 65536\n\tbr i1 %leaf.c, label %leaf.fail, label %start\n" +
-				"leaf.fail:\n\t%leaf.s = call preserve_mostcc i32 @aj_stack_strip()\n\t%leaf.o = icmp ne i32 %leaf.s, 0\n\tbr i1 %leaf.o, label %leaf.over, label %start\n" +
-				"leaf.over:\n\tcall void @aj_stack_overflow()\n\tunreachable\n"
+				"leaf.fail:\n\t%leaf.s = call preserve_mostcc i32 @dx_stack_strip()\n\t%leaf.o = icmp ne i32 %leaf.s, 0\n\tbr i1 %leaf.o, label %leaf.over, label %start\n" +
+				"leaf.over:\n\tcall void @dx_stack_overflow()\n\tunreachable\n"
 		}
 		body = strings.Replace(body, "\t@LEAF@\n", check, 1)
 	}
@@ -1089,7 +1089,7 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 	cv := l.closureValue(lit)
 	body := l.lastClosureBody
 	l.sortN++
-	name := fmt.Sprintf("ajs_ll%d", l.sortN)
+	name := fmt.Sprintf("dxs_ll%d", l.sortN)
 	ct := l.g.cType(elem)
 	var args string
 	if l.isScalar(elem) {
@@ -1099,12 +1099,12 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 		args = fmt.Sprintf("(%s *)a, (%s *)b", ct, ct)
 	}
 	fmt.Fprintf(&l.g.funcs, "static inline bool %s_less(void *ctx, %s const *a, %s const *b) { return (bool)%s(ctx, %s); }\n", name, ct, ct, body, args)
-	fmt.Fprintf(&l.g.funcs, "AJ_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n", name, ct, name)
-	fmt.Fprintf(&l.g.funcs, "void ajb_%s(%s *l, void *env) { %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), name)
-	l.declare("ajb_"+name, fmt.Sprintf("declare void @ajb_%s(ptr, ptr)", name))
+	fmt.Fprintf(&l.g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n", name, ct, name)
+	fmt.Fprintf(&l.g.funcs, "void dxb_%s(%s *l, void *env) { %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), name)
+	l.declare("dxb_"+name, fmt.Sprintf("declare void @dxb_%s(ptr, ptr)", name))
 	env := l.tmp()
 	l.emit("%s = load ptr, ptr %s", env, cv.v)
-	l.emit("call void @ajb_%s(ptr %s, ptr %s)", name, place, env)
+	l.emit("call void @dxb_%s(ptr %s, ptr %s)", name, place, env)
 	return llVal{t: types.Unit, v: "undef"}
 }
 

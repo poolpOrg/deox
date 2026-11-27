@@ -13,12 +13,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/poolpOrg/aljunalang/internal/testrun"
+	"github.com/poolpOrg/deoxlang/internal/testrun"
 )
 
 // pythonSums is the other side of the comparison with Python: for
 // every block of 256 code points and for every line of a file of
-// random strings it prints the checksums the aljunalang program
+// random strings it prints the checksums the deoxlang program
 // prints. Python may know a later Unicode than the tables: the code
 // points the tables do not know are told to it as a list of assigned
 // ranges, and outside them it answers what a library that does not
@@ -177,7 +177,7 @@ func TestUCDConformance(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "random.txt"), []byte(randomStrings(cats)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ALJUNA_UCD_DIR", dir)
+	t.Setenv("DEOX_UCD_DIR", dir)
 
 	var out strings.Builder
 	res, err := testrun.Run(testrun.Options{StdRoot: "../../std", Timeout: 5 * time.Minute, Verbose: true}, "testdata/conformance", &out)

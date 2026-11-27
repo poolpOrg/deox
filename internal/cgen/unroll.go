@@ -3,15 +3,15 @@ package cgen
 import (
 	"reflect"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // Which loops are unrolled in full.
 //
 // A loop over a literal range or a fixed array of a few elements is
-// marked AJ_UNROLL_FULL so that the C compiler keeps what it walks in
+// marked DX_UNROLL_FULL so that the C compiler keeps what it walks in
 // registers and vectorises across rounds (n-body's pair loops, the
 // rounds of a hash). The mark is an order, not a hint: both compilers
 // obey it whatever the body costs, and marks multiply through a nest.

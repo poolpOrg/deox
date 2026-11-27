@@ -86,7 +86,7 @@ jobs:
           packages: gcc git libssl-dev libsqlite3-dev python3
       - name: Install tree-sitter, and look at what is there
         # The grammar under editors/ is generated and parsed over every
-        # .aj file in the tree by go test ./editors.
+        # .dx file in the tree by go test ./editors.
         run: |
           sudo npm install -g --silent tree-sitter-cli@0.27.2
           tree-sitter --version
@@ -103,7 +103,7 @@ jobs:
           retention-days: 7
 
   driver:
-    name: test ./cmd/aljuna
+    name: test ./cmd/deox
     if: ${{ github.ref_name == 'ci' }}
     runs-on: ubuntu-24.04
     # The tests take five minutes here. The job once took 38: not the
@@ -214,7 +214,7 @@ jobs:
           git -C "$RUNNER_TEMP/wycheproof" fetch -q --depth 1 https://github.com/C2SP/wycheproof 65ca494727a52944c204441c860b039e6786b99b
           git -C "$RUNNER_TEMP/wycheproof" checkout -q FETCH_HEAD
           test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
-          echo "ALJUNA_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
+          echo "DEOX_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
       - name: What is installed
         run: |
           for tool in cc gcc clang python3; do
@@ -248,7 +248,7 @@ jobs:
       - name: What is installed
         # OpenSSL is Homebrew's, which keeps it off the default path; the
         # driver and the test runner ask `brew --prefix openssl@3` for it
-        # (or $ALJUNA_OPENSSL_DIR), so std/tls and the packages over it
+        # (or $DEOX_OPENSSL_DIR), so std/tls and the packages over it
         # are built and tested here like the rest.
         run: |
           sw_vers
@@ -268,18 +268,18 @@ jobs:
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
           cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -L"$(brew --prefix openssl@3)/lib" -lssl -lcrypto
       - name: Build the driver
-        run: go build -o aljuna ./cmd/aljuna
+        run: go build -o deox ./cmd/deox
       - name: Check the standard library and the examples
         run: |
           status=0
-          for unit in std/*/ examples/*.aj examples/hello; do
-            ./aljuna check "$unit" > /dev/null || { echo "aljuna check $unit failed"; status=1; }
+          for unit in std/*/ examples/*.dx examples/hello; do
+            ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
           done
           exit $status
       - name: Build and run hello
         if: ${{ !cancelled() }}
         run: |
-          ./aljuna build -o hello examples/hello/hello.aj
+          ./deox build -o hello examples/hello/hello.dx
           test "$(./hello)" = "hello, world"
       - name: go test ./internal/testrun
         if: ${{ !cancelled() }}
@@ -288,7 +288,7 @@ jobs:
         run: scripts/ci-test.sh ./internal/testrun -timeout 20m
       - name: The examples' selftests
         if: ${{ !cancelled() }}
-        run: scripts/selftests.sh ./aljuna 2>&1 | tee selftests-macos.log
+        run: scripts/selftests.sh ./deox 2>&1 | tee selftests-macos.log
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -302,7 +302,7 @@ jobs:
     name: Windows, cross-built on Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    # How a program is shipped to Windows from Linux: `aljuna build
+    # How a program is shipped to Windows from Linux: `deox build
     # -target windows/amd64` with the mingw-w64 cross compiler. The
     # driver's tests that build for Windows run here (every example and
     # every std package's tests, compiled and linked), and the runtime's
@@ -324,7 +324,7 @@ jobs:
         run: |
           x86_64-w64-mingw32-gcc --version
           clang --version
-          echo "ALJUNA_CACHE=$RUNNER_TEMP/aljuna-cache" >> "$GITHUB_ENV"
+          echo "DEOX_CACHE=$RUNNER_TEMP/deox-cache" >> "$GITHUB_ENV"
       - run: scripts/test.sh ci-job windows-cross
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -357,7 +357,7 @@ jobs:
         shell: msys2 {0}
     env:
       # Everything a failing test knows is wanted in the log.
-      ALJUNA_BACKTRACE: '1'
+      DEOX_BACKTRACE: '1'
     steps:
       - name: Keep the virus scanner off what is built
         # Every test of the library is a new executable, started once:
@@ -368,9 +368,9 @@ jobs:
         continue-on-error: true
         run: |
           Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AntivirusEnabled, IsTamperProtected
-          $dirs = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:LOCALAPPDATA\go-build", "$env:LOCALAPPDATA\aljuna", 'C:\msys64', 'D:\a')
+          $dirs = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:LOCALAPPDATA\go-build", "$env:LOCALAPPDATA\deox", 'C:\msys64', 'D:\a')
           Add-MpPreference -ExclusionPath $dirs
-          Add-MpPreference -ExclusionProcess 'go.exe', 'gcc.exe', 'cc1.exe', 'as.exe', 'ld.exe', 'collect2.exe', 'clang.exe', 'aljuna.exe', 'testrun.test.exe'
+          Add-MpPreference -ExclusionProcess 'go.exe', 'gcc.exe', 'cc1.exe', 'as.exe', 'ld.exe', 'collect2.exe', 'clang.exe', 'deox.exe', 'testrun.test.exe'
           Set-MpPreference -DisableRealtimeMonitoring $true
           Get-MpPreference | Format-List ExclusionPath, ExclusionProcess, DisableRealtimeMonitoring
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -416,18 +416,18 @@ jobs:
           # named zones, which Windows itself has none of.
           echo "TMPDIR=$(cygpath -m "$RUNNER_TEMP")" >> "$GITHUB_ENV"
           if [ -d /usr/share/zoneinfo ]; then
-            echo "ALJUNA_ZONEINFO=$(cygpath -m /usr/share/zoneinfo)" >> "$GITHUB_ENV"
+            echo "DEOX_ZONEINFO=$(cygpath -m /usr/share/zoneinfo)" >> "$GITHUB_ENV"
           else
             echo "no /usr/share/zoneinfo: std/time's named zones will not be found"
           fi
       - name: Build the driver
         if: ${{ !cancelled() }}
-        run: go build -v -o aljuna.exe ./cmd/aljuna
+        run: go build -v -o deox.exe ./cmd/deox
       - name: Build and run hello
         if: ${{ !cancelled() }}
         run: |
           set -x
-          ./aljuna.exe build -o hello.exe examples/hello/hello.aj
+          ./deox.exe build -o hello.exe examples/hello/hello.dx
           ls -l hello.exe
           objdump -p hello.exe | grep -i 'DLL Name' || true
           ./hello.exe; echo "exit status $?"
@@ -437,11 +437,11 @@ jobs:
         if: ${{ !cancelled() }}
         # Not a test: what a panic looks like here, for the log.
         run: |
-          printf 'fn boom(n: int) -> int {\n    if n == 0 { panic("boom") }\n    return boom(n - 1) + 1\n}\n\nfn main() {\n    print(f"{boom(3)}")\n}\n' > boom.aj
-          ./aljuna.exe build -o boom.exe boom.aj
+          printf 'fn boom(n: int) -> int {\n    if n == 0 { panic("boom") }\n    return boom(n - 1) + 1\n}\n\nfn main() {\n    print(f"{boom(3)}")\n}\n' > boom.dx
+          ./deox.exe build -o boom.exe boom.dx
           status=0; ./boom.exe || status=$?
           echo "exit status $status"
-          ./aljuna.exe build -g -o boomg.exe boom.aj
+          ./deox.exe build -g -o boomg.exe boom.dx
           gstatus=0; ./boomg.exe 2> boomg.txt || gstatus=$?
           cat boomg.txt
           echo "exit status $gstatus (built with -g)"
@@ -449,34 +449,34 @@ jobs:
           test "$status" -eq 3 && test "$gstatus" -eq 3
           # A -g build's trace has the file and the line of each frame,
           # read from the executable's DWARF line table.
-          grep -q 'at main.boom (.*boom.aj:2)' boomg.txt
+          grep -q 'at main.boom (.*boom.dx:2)' boomg.txt
       - name: Check the standard library and the examples
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for unit in std/*/ examples/*.aj examples/hello; do
-            ./aljuna.exe check "$unit" > /dev/null || { echo "aljuna check $unit failed"; ./aljuna.exe check "$unit" 2>&1 | head -5; status=1; }
+          for unit in std/*/ examples/*.dx examples/hello; do
+            ./deox.exe check "$unit" > /dev/null || { echo "deox check $unit failed"; ./deox.exe check "$unit" 2>&1 | head -5; status=1; }
           done
           exit $status
       - name: go test ./internal/testrun
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          echo "TMPDIR=$TMPDIR ALJUNA_ZONEINFO=${ALJUNA_ZONEINFO:-}"
+          echo "TMPDIR=$TMPDIR DEOX_ZONEINFO=${DEOX_ZONEINFO:-}"
           go test -v ./internal/testrun -timeout 30m 2>&1 | tee test-windows.log
       - name: The examples' selftests
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          scripts/selftests.sh ./aljuna.exe 2>&1 | tee selftests-windows.log
+          scripts/selftests.sh ./deox.exe 2>&1 | tee selftests-windows.log
       - name: The same with clang
         if: ${{ !cancelled() }}
         # mingw-w64's clang, as LLVM-MinGW users have it.
         run: |
           set -x
-          CC=clang ALJUNA_CACHE="$RUNNER_TEMP/cache-clang" ./aljuna.exe build -o hello-clang.exe examples/hello/hello.aj
+          CC=clang DEOX_CACHE="$RUNNER_TEMP/cache-clang" ./deox.exe build -o hello-clang.exe examples/hello/hello.dx
           ./hello-clang.exe; echo "exit status $?"
-          CC=clang ALJUNA_CACHE="$RUNNER_TEMP/cache-clang" ./aljuna.exe build -o sum-clang.exe examples/sum.aj
+          CC=clang DEOX_CACHE="$RUNNER_TEMP/cache-clang" ./deox.exe build -o sum-clang.exe examples/sum.dx
           ./sum-clang.exe selftest; echo "exit status $?"
       - name: Fetch what Linux built
         if: ${{ !cancelled() }}
@@ -510,8 +510,8 @@ jobs:
         run: |
           Get-Command gcc -ErrorAction SilentlyContinue | Format-List Source, Version
           gcc --version
-          $env:ALJUNA_CACHE = "$env:RUNNER_TEMP\cache-native"
-          .\aljuna.exe build -o hello-native.exe examples\hello\hello.aj
+          $env:DEOX_CACHE = "$env:RUNNER_TEMP\cache-native"
+          .\deox.exe build -o hello-native.exe examples\hello\hello.dx
           .\hello-native.exe
           if ((.\hello-native.exe) -ne "hello, world") { exit 1 }
       - if: ${{ failure() }}

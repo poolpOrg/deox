@@ -15,8 +15,8 @@ Reference:
 - [SPEC.md](../SPEC.md): the semantics. Memory model (§2), types (§3),
   numbers (§4), strings (§5), concurrency (§6), errors (§7), packages
   and modules (§8), calling C (§9), the toolchain (§10).
-- The standard library documents itself: `aljuna doc strings`,
-  `aljuna doc strings.split`, or `aljuna doc -html -o site std` for a
+- The standard library documents itself: `deox doc strings`,
+  `deox doc strings.split`, or `deox doc -html -o site std` for a
   static site of all of it.
 - [`examples/`](../examples): about thirty programs, each with a
   self-test, that the test suite builds and runs.

@@ -16,7 +16,7 @@ parent. For those there are counted handles.
 Fields and methods are reached through a handle directly, with no
 dereference to write.
 
-```aj file=code/07_handles.aj
+```dx file=code/07_handles.dx
 // An expression tree: each node is shared, never changed. That is a ref.
 enum Expr {
     Num(value: int)
@@ -75,7 +75,7 @@ fn main() {
 }
 ```
 
-```text output=code/07_handles.aj
+```text output=code/07_handles.dx
 (2 + 3) * 2 = 10
 root/src/lib
 1 child, 1 grandchild

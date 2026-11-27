@@ -1,11 +1,11 @@
 /bench/data/
 /bench/out/
-/aljuna
+/deox
 /hello
 /wordcount
 /app
 /http
-/aljuna.exe
+/deox.exe
 /hello-native
 /hello-native.exe
 /cross/

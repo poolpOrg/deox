@@ -1,8 +1,8 @@
 # Benchmark results
 
 Program: `wordcount`, one task per file, count whitespace-separated fields,
-print per-file counts and a total. The aljunalang source is
-`examples/wordcount.aj`; each other version is its idiomatic transliteration
+print per-file counts and a total. The deoxlang source is
+`examples/wordcount.dx`; each other version is its idiomatic transliteration
 in `bench/wordcount/<lang>/`.
 
 Corpus: 8 files, 256 MiB of pseudo-random words (`bench/gen`, seed 42).
@@ -22,7 +22,7 @@ them, are compiled side by side, `-j` at a time (SPEC §10).
 
 Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
 Linux (kernel 7.2), gcc 16.2.1 as `cc`, load average 1 to 2 from other
-work. `aljuna build` end to end, best of 5, in seconds. Cold is an
+work. `deox build` end to end, best of 5, in seconds. Cold is an
 empty cache, the runtime included; edit is the main package changed
 (one string literal) with everything else cached, the loop of editing
 and running; no-op is the same sources again.
@@ -48,11 +48,11 @@ running units side by side gains nothing there; `-O0` makes it 2 to 4
 times faster than before. `-O0` compiles in half the time `-O1` takes.
 
 tcc was not measured: it could not be installed on this machine, and
-it would not have built anything. `aj.h` and the generated range checks
+it would not have built anything. `deox.h` and the generated range checks
 use `__int128`, which tcc lacks, so a fast build that finds tcc falls
 back to `cc -O0` with a line saying why.
 
-What `-O0` costs is the program's speed, which matters to `aljuna
+What `-O0` costs is the program's speed, which matters to `deox
 test`, which runs what it builds. With each std package's tests built
 and run one package at a time, `-O0` against the `-O1` that test used
 before is faster for 59 of the 82 packages (median 0.71×, http 6.4 s
@@ -73,7 +73,7 @@ Edit builds:
 | fast `-O0`, side by side | 42 of 125 (34%) | 40 of 187 (21%) | 55 of 212 (26%) | 48 of 278 (17%) |
 | no-op, fast | 35 of 41 (85%) | 39 of 44 | 54 of 60 | 50 of 56 (89%) |
 
-`aljuna check` alone is 24 ms of wordcount and 35 of mk, and `aljuna
+`deox check` alone is 24 ms of wordcount and 35 of mk, and `deox
 emit` 31 and 48, so checking is three quarters of the front end and
 generating the rest. A hello world checks in 4 ms, prelude included:
 nearly all the checking is of the imported packages, which are the
@@ -119,7 +119,7 @@ Together they would bring an edit build of mk from 278 ms to about
 for now is right: the edit loop is bound by the one unit cc compiles,
 86 ms for wordcount's main and 200 for mk's. Two cheaper things come
 first. One is remembering the glibc probe per compiler (5 ms of every
-build). The other is a resident checker, which `aljuna lsp` already
+build). The other is a resident checker, which `deox lsp` already
 is, to hand `run` its checked packages without a format on disk.
 
 ## 2026-11-27, the LLVM backend's leaves are internal, and its short loops unrolled
@@ -141,7 +141,7 @@ nbody 5000000:
 | C backend, gcc | 975 M |
 | C, `gcc -O2` | 991 M |
 
-The loops the C backend marks AJ_UNROLL_FULL now carry
+The loops the C backend marks DX_UNROLL_FULL now carry
 `llvm.loop.unroll.full` in the IR, up to 16 trips: Keccak's 24 rounds
 unrolled in full were 1.31 times slower than the loop clang unrolls by
 its own measure. Against the same compiler without the metadata, two
@@ -178,7 +178,7 @@ change what the other reads or happen before the other's panic, or
 when both may trap, as the first panic is the one reported. Two that
 run no code (built-in arithmetic, comparisons, an element of an
 array, a slice or a string) of which one at most may trap are now
-left as C computes them. A new program, `ordertraps.aj`, ends in
+left as C computes them. A new program, `ordertraps.dx`, ends in
 `xs[j] + 10 / zero` and is held by the order test to one panic under
 gcc and clang at -O0 and -O2; with the trap half of the rule taken
 out they report two.
@@ -273,7 +273,7 @@ a test for empty, the element copied into the `Some` (a borrow for
 `get`, moved out for `pop`), and the `Option` in a slot the optimiser
 takes apart. Measured against 0440380 on a 32-core x86-64 Linux
 machine, near idle, AMD's clang 22 for the IR and gcc 16 for the C,
-`aljuna test -bench -backend=llvm bench/micro`, ns/op, best of two
+`deox test -bench -backend=llvm bench/micro`, ns/op, best of two
 runs of the whole set:
 
 | | before | after | |
@@ -479,9 +479,9 @@ unrolling budget. With that weighed as the expression it is, the two
 forms compile to the same code.
 
 Cold builds, a fresh cache each time, best of three, and the size of the
-binary: `examples/lisp.aj` 3.84 s before and 3.92 s after in the C
+binary: `examples/lisp.dx` 3.84 s before and 3.92 s after in the C
 backend (238 and 234 KiB), 2.81 and 2.74 s in the LLVM backend;
-`examples/kv.aj` 6.53 and 6.33 s (354 and 342 KiB); the micro benchmark
+`examples/kv.dx` 6.53 and 6.33 s (354 and 342 KiB); the micro benchmark
 program, most of the library, 21.6 and 20.1 s (1105 and 1017 KiB).
 `go test ./internal/testrun`, every package's tests, 85.7 s before and
 88.7 s after, with two packages' worth of tests added.
@@ -566,10 +566,10 @@ of 3, sources in the session's scratch and not kept:
 | Rust `regex` 1 | 1 900 |
 | C, PCRE2 10 (no JIT) | 5 900 |
 | Go `regexp` | 19 000 |
-| aljunalang `regex`, C backend | 56 000 |
+| deoxlang `regex`, C backend | 56 000 |
 | C, libc POSIX `regexec` | 85 000 |
-| aljunalang `regex`, LLVM backend | 108 000 |
-| aljunalang `regex` before today | 187 000 |
+| deoxlang `regex`, LLVM backend | 108 000 |
+| deoxlang `regex` before today | 187 000 |
 
 Rust and PCRE2 find the literal class with vector instructions and
 run a DFA or a backtracker on the rest; Go runs a one-pass NFA. Ours
@@ -615,7 +615,7 @@ in memmove. The last block of a SipHash message is under eight bytes,
 and a memcpy of a length known only at run time is a call into libc
 (`___memcpy_chk` on macOS), one per key hashed, which also had the hash
 save five registers around it. The tail is now read by a switch over
-its bytes, and the hash is a leaf. Then `aj_str_eq`, which the probe
+its bytes, and the hash is a leaf. Then `dx_str_eq`, which the probe
 calls on each candidate: a memcmp call per compare, 34% of what was
 left. Up to 16 bytes are now compared in place, a word at a time.
 
@@ -713,7 +713,7 @@ which does little but allocate and free, and 0.3 % in strings; neither
 shows in the times. Sampling at 100 Hz is not measurable. The heap
 profile at its default rate costs binarytrees 8 %: every allocation
 counts its bytes down in a call, and every release looks its address up
-in a filter. Frame pointers (`aljuna build -profile`) are 2 % more
+in a filter. Frame pointers (`deox build -profile`) are 2 % more
 instructions on both, and between nothing and 6 % of the time.
 ## 2026-11-19, frame pointers in release builds
 
@@ -812,9 +812,9 @@ a recursion that deep.
 
 ## 2026-11-18, the two backends
 
-`bench/suite.py` now builds every aljunalang program with both
+`bench/suite.py` now builds every deoxlang program with both
 backends. Run time in ms, best of 5, same machine and toolchains; the
-C backend is `aljuna build`, the LLVM backend `aljuna build
+C backend is `deox build`, the LLVM backend `deox build
 -backend=llvm` (clang 21 on the IR).
 
 | benchmark | C | Rust | Go | C backend | LLVM backend, first run | LLVM backend, now | now / C backend |
@@ -858,7 +858,7 @@ ask for yet. Peak memory is the same under both backends.
 The same nine programs, rerun once every weak point but the last had
 been worked on. Run time in ms, best of 5, same machine and toolchains.
 
-| benchmark | C | Rust | Go | aljunalang before | aljunalang now | now / C |
+| benchmark | C | Rust | Go | deoxlang before | deoxlang now | now / C |
 |---|---:|---:|---:|---:|---:|---:|
 | wordcount | 33.4 | 67.9 | 108.1 | 59.6 | 47.3 | 1.42× |
 | binarytrees | 968.4 | 1152.1 | 843.2 | 1186.9 | 1116.1 | 1.15× |
@@ -905,7 +905,7 @@ checksum. Apple M4 Pro, macOS, 14 workers; Apple clang 21, rustc 1.92,
 go 1.26. Compile times are warm except Go's first, which builds the
 standard library.
 
-| benchmark | what it stresses | C | Rust | Go | aljunalang | aljuna / C |
+| benchmark | what it stresses | C | Rust | Go | deoxlang | deox / C |
 |---|---|---:|---:|---:|---:|---:|
 | wordcount | I/O, field scanning, tasks | 32.0 | 64.2 | 100.2 | 59.6 | 1.86× |
 | binarytrees | allocation and release | 971 | 1154 | 824 | 1187 | 1.22× |
@@ -920,13 +920,13 @@ standard library.
 Run time in ms. Peak RSS, where it differs: binarytrees 17 / 18 / 40 /
 98 MiB; hashmap 199 / 144 / 133 / 205; tasks 1565 / 10 / 266 / 1584;
 sieve 49 / 49 / 126 / 51. Stripped binaries: C 32 KiB, Rust 345–397,
-Go 2.3 MiB, aljunalang 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
-0.11–0.33, aljunalang 0.08–0.10.
+Go 2.3 MiB, deoxlang 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
+0.11–0.33, deoxlang 0.08–0.10.
 
 The C rows are what a C programmer gets from the platform: `qsort`,
 `strstr`, a hand-rolled open-addressing map, pthreads with a condition
 variable per hand-off. The tasks row shows a thread per task costing
-30 s in C and 1.5 s in Rust; aljunalang's 257 ms is 14 ms of ping-pong
+30 s in C and 1.5 s in Rust; deoxlang's 257 ms is 14 ms of ping-pong
 and 160 ms of storm, against Go's 35 and 63.
 
 ### What the suite found and what was fixed
@@ -956,7 +956,7 @@ Four costs, each measured before and after:
 |---|---:|---:|---|
 | `List.sort` of 1M ints with a closure | 117 ms | 45 ms | typed merge sort per element type instead of `memcpy` of a runtime size |
 | `strings.contains`, 100 searches in 15 MB | 678 ms | 407 ms | Horspool instead of a byte loop (macOS `memmem` was slower than both, 1131 ms) |
-| every `aljuna build` | 0.23–0.42 s | 0.08–0.10 s | the runtime is compiled once per toolchain into `~/.cache/aljuna` |
+| every `deox build` | 0.23–0.42 s | 0.08–0.10 s | the runtime is compiled once per toolchain into `~/.cache/deox` |
 | freeing an unshared box | 3 atomics | none | the fast path checks the flags and the weak count with plain loads |
 | wordcount (after this report) | 59.6 ms | 44.5 ms | field ends found a word at a time; no copy or drop of a discarded element |
 | 2M `buf.push(f"{i},")` (after this report) | 144 ms | 27 ms | formatted straight into the receiver; decimal conversion by hand |
@@ -1047,7 +1047,7 @@ next-slot and a ring per worker, a global queue, and stealing, with
 unlocked idle and spinning counters so a push rarely touches the global
 lock; and task stacks come from slabs of 32 with no guard pages, overflow
 being caught by a compare in every generated prologue. `bench/tasks/
-pingpong.aj` and its Go transliteration measure a channel ping-pong
+pingpong.dx` and its Go transliteration measure a channel ping-pong
 between two tasks and a storm of a hundred thousand one-shot tasks, all
 workers (14 on this machine), best of 3:
 
@@ -1077,7 +1077,7 @@ about 5 ms on this program; still under Rust's 61.9 ms.
 Same program, with tasks now multiplexed by the runtime's scheduler
 instead of one OS thread each: 54.0 ms, 258 MiB, 51 KiB stripped. The
 switch costs nothing on this program and lets `internal/checker/testdata/
-ok/tasks.aj` chain two thousand tasks through unbuffered channels in
+ok/tasks.dx` chain two thousand tasks through unbuffered channels in
 30 ms.
 
 ## 2026-11-16, first C backend
@@ -1087,9 +1087,9 @@ ok/tasks.aj` chain two thousand tasks through unbuffered channels in
 | C (clang -O2) | 0.08 | 33 | 33 | 32.3 | 257 |
 | Rust (rustc -O) | 0.50 | 484 | 364 | 62.9 | 257 |
 | Go (go build) | 1.60 | 2467 | 2361 | 95.9 | 1002 |
-| aljunalang (aljuna build) | 0.42 | 53 | 51 | 55.5 | 257 |
+| deoxlang (deox build) | 0.42 | 53 | 51 | 55.5 | 257 |
 
-The aljunalang row is `examples/wordcount.aj` compiled by the first C
+The deoxlang row is `examples/wordcount.dx` compiled by the first C
 backend (`internal/cgen`) with the version 0 runtime: reference counting
 with a per-object shared flag, tasks as OS threads, channels as mutex and
 condition variable. Against the targets set in the baseline:
@@ -1110,37 +1110,37 @@ condition variable. Against the targets set in the baseline:
 - **Compile under Rust's: met, at 0.42 s**, of which the Go-written checker
   and generator are about a tenth and clang on the generated C is the rest.
 
-Compile time measures `aljuna build` end to end: check, generate, and
-`cc -O2`. The aljuna binary itself is built beforehand and not timed.
+Compile time measures `deox build` end to end: check, generate, and
+`cc -O2`. The deox binary itself is built beforehand and not timed.
 
-## 2026-11-16, baseline before any aljunalang backend exists
+## 2026-11-16, baseline before any deoxlang backend exists
 
 | language | compile (s) | binary (KiB) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
 |---|---:|---:|---:|---:|---:|
 | C (clang -O2) | 0.10 | 33 | 33 | 35.6 | 257 |
 | Rust (rustc -O) | 0.17 | 484 | 364 | 68.2 | 257 |
 | Go (go build) | 1.65 | 2467 | 2361 | 99.4 | 969 |
-| aljunalang | — | — | — | — | — |
+| deoxlang | — | — | — | — | — |
 
 Reading the baseline:
 
 - **Peak RSS of 257 MiB for C and Rust is the corpus itself**: every file is
   read whole and all eight are in memory at once. That is the floor for this
-  program shape. aljunalang's target is to sit on that floor.
+  program shape. deoxlang's target is to sit on that floor.
 - **Go uses 3.8× that** because the transliteration calls `strings.Fields`,
   which allocates a slice header for every word, and because `string(data)`
-  copies the file. The aljunalang source has the same `strings.fields` call,
+  copies the file. The deoxlang source has the same `strings.fields` call,
   so whether it lands at 257 or 969 MiB depends on whether that function
   returns a lazily iterated view or an allocated list. The spec's borrow
   rules make the lazy form the natural one; this row will tell.
 - **Rust is 2× slower than C** here because `read_to_string` validates
-  UTF-8 over the whole buffer before counting. aljunalang strings are not
+  UTF-8 over the whole buffer before counting. deoxlang strings are not
   validated (SPEC §5.1), so it should not pay this.
 - **Go's compile time** includes building the standard library from a cold
   cache; its warm rebuild of just this file is around a tenth of that. The
-  aljunalang column will report the same cold number for fairness.
+  deoxlang column will report the same cold number for fairness.
 
-Targets for the aljunalang row, in order of importance: RSS at the C floor,
+Targets for the deoxlang row, in order of importance: RSS at the C floor,
 run time within 1.5× of C, binary under 500 KiB stripped, compile time under
 Rust's.
 

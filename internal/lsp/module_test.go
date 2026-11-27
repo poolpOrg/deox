@@ -14,12 +14,12 @@ func TestModule(t *testing.T) {
 	util := "/// Twice n.\npub fn twice(n: int) -> int {\n    return n * 2\n}\n"
 	main := "import \"example.com/lib/util\"\n\nfn main() {\n    print(f\"{util.twice(21)}\")\n}\n"
 	dir := write(t, map[string]string{
-		"app/aljuna.mod":   "module example.com/app\nrequire example.com/lib ../lib\n",
-		"app/cmd/main.aj":  main,
-		"lib/aljuna.mod":   "module example.com/lib\n",
-		"lib/util/util.aj": util,
+		"app/deox.mod":     "module example.com/app\nrequire example.com/lib ../lib\n",
+		"app/cmd/main.dx":  main,
+		"lib/deox.mod":     "module example.com/lib\n",
+		"lib/util/util.dx": util,
 	})
-	mainPath, utilPath := filepath.Join(dir, "app", "cmd", "main.aj"), filepath.Join(dir, "lib", "util", "util.aj")
+	mainPath, utilPath := filepath.Join(dir, "app", "cmd", "main.dx"), filepath.Join(dir, "lib", "util", "util.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(mainPath, main)
@@ -43,11 +43,11 @@ func TestModule(t *testing.T) {
 	c.change(utilPath, 2, strings.Replace(util, "twice", "thrice", 1))
 	ds := c.diagnostics(mainPath)
 	if len(ds) != 1 || ds[0].Message != "package util has no exported twice" {
-		t.Errorf("diagnostics for main.aj %+v, want util to have lost twice", ds)
+		t.Errorf("diagnostics for main.dx %+v, want util to have lost twice", ds)
 	}
 	c.change(utilPath, 3, util)
 	if ds := c.diagnostics(mainPath); len(ds) != 0 {
-		t.Errorf("diagnostics for main.aj %+v after the undo, want none", ds)
+		t.Errorf("diagnostics for main.dx %+v after the undo, want none", ds)
 	}
 
 	// An import no module answers for.
@@ -64,8 +64,8 @@ func TestModule(t *testing.T) {
 // a manifest that does not parse, is shown at the top of the document.
 func TestBrokenManifest(t *testing.T) {
 	src := "fn main() {\n    print(\"hi\")\n}\n"
-	dir := write(t, map[string]string{"aljuna.mod": "modul example.com/app\n", "main.aj": src})
-	path := filepath.Join(dir, "main.aj")
+	dir := write(t, map[string]string{"deox.mod": "modul example.com/app\n", "main.dx": src})
+	path := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, src)
@@ -81,7 +81,7 @@ func TestBrokenManifest(t *testing.T) {
 // within it.
 func TestStdPackage(t *testing.T) {
 	std := stdRoot(t)
-	path := filepath.Join(std, "hex", "hex_test.aj")
+	path := filepath.Join(std, "hex", "hex_test.dx")
 	src, ok := readFile(path)
 	if !ok {
 		t.Fatalf("cannot read %s", path)
@@ -94,7 +94,7 @@ func TestStdPackage(t *testing.T) {
 	}
 	var loc *Location
 	c.must("textDocument/definition", where(path, at(t, string(src), "encode(", 0, 0)), &loc)
-	if loc == nil || loc.URI != uriOf(filepath.Join(std, "hex", "hex.aj")) {
+	if loc == nil || loc.URI != uriOf(filepath.Join(std, "hex", "hex.dx")) {
 		t.Errorf("definition of encode from the package's test file: %+v", loc)
 	}
 	c.finish()

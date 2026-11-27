@@ -1,0 +1,677 @@
+package main
+
+import (
+	"bytes"
+	"debug/elf"
+	"go/parser"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/deoxlang/internal/target"
+)
+
+// cli runs the driver with a cache of its own and returns its standard
+// output, its standard error and its exit status.
+func cli(t *testing.T, cache, dir, stdin string, args ...string) (string, string, int) {
+	t.Helper()
+	cmd := exec.Command(driver(t), args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache)
+	cmd.Stdin = strings.NewReader(stdin)
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	code := 0
+	if err := cmd.Run(); err != nil {
+		ee, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("deox %s: %v", strings.Join(args, " "), err)
+		}
+		code = ee.ExitCode()
+	}
+	return out.String(), errs.String(), code
+}
+
+// TestCommandListInSync holds the two hand-kept copies of the command
+// list, the package comment and the README, to the table they come from.
+func TestCommandListInSync(t *testing.T) {
+	list := commandList()
+	f, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, parser.ParseComments|parser.PackageClauseOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := f.Doc.Text(); !strings.Contains(doc, "\t"+strings.ReplaceAll(strings.TrimSuffix(list, "\n"), "\n", "\n\t")+"\n") {
+		t.Errorf("the package comment of main.go does not hold the command list of help.go; it must contain, each line after `//\\t`:\n%s", list)
+	}
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(readme), "```\n"+list+"```\n") {
+		t.Errorf("README.md does not hold the command list of help.go in a code block; it must contain:\n%s", list)
+	}
+}
+
+// TestHelp checks that every command of the table answers -h and `help`
+// with its own text on standard output, and that an unknown command line
+// gets the list on standard error.
+func TestHelp(t *testing.T) {
+	cache := t.TempDir()
+	out, _, code := cli(t, cache, "", "", "help")
+	if code != 0 || !strings.Contains(out, commandList()) {
+		t.Fatalf("deox help: exit %d\n%s", code, out)
+	}
+	for _, flag := range []string{"-h", "--help"} {
+		if got, _, code := cli(t, cache, "", "", flag); code != 0 || got != out {
+			t.Errorf("deox %s: exit %d, want the text of deox help:\n%s", flag, code, got)
+		}
+	}
+	seen := map[string]bool{}
+	for _, c := range commands {
+		if seen[c.name] {
+			continue
+		}
+		seen[c.name] = true
+		want, _, code := cli(t, cache, "", "", "help", c.name)
+		if code != 0 || !strings.HasPrefix(want, "deox "+c.name) || !strings.Contains(want, c.lines[0]) {
+			t.Errorf("deox help %s: exit %d\n%s", c.name, code, want)
+		}
+		for _, flag := range []string{"-h", "-help", "--help"} {
+			if got, errs, code := cli(t, cache, "", "", c.name, flag); code != 0 || got != want || errs != "" {
+				t.Errorf("deox %s %s: exit %d, want the text of deox help %s:\n%s%s", c.name, flag, code, c.name, got, errs)
+			}
+		}
+	}
+	if _, errs, code := cli(t, cache, "", "", "help", "frobnicate"); code != 2 || !strings.Contains(errs, "no command") {
+		t.Errorf("deox help frobnicate: exit %d: %s", code, errs)
+	}
+	if out, errs, code := cli(t, cache, "", "", "frobnicate", "x"); code != 2 || out != "" || !strings.Contains(errs, commandList()) {
+		t.Errorf("deox frobnicate x: exit %d, want the usage on standard error:\n%s%s", code, out, errs)
+	}
+}
+
+// TestVersion checks the three spellings, the lines a user reads, and
+// that the linker flags of a release win over the toolchain's stamps.
+func TestVersion(t *testing.T) {
+	cache := t.TempDir()
+	out, _, code := cli(t, cache, "", "", "version")
+	if code != 0 {
+		t.Fatalf("deox version: exit %d\n%s", code, out)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if !strings.HasPrefix(lines[0], "deox ") || len(strings.Fields(lines[0])) != 2 {
+		t.Errorf("the first line is %q, want `deox VERSION`", lines[0])
+	}
+	for _, key := range []string{"commit: ", "built: ", "go: go", "backend: c", "host: ", "target: ", "cc: "} {
+		if !strings.Contains(out, "\n"+key) {
+			t.Errorf("deox version has no %q line:\n%s", key, out)
+		}
+	}
+	for _, flag := range []string{"-version", "--version"} {
+		if got, _, code := cli(t, cache, "", "", flag); code != 0 || got != out {
+			t.Errorf("deox %s: exit %d\n%s", flag, code, got)
+		}
+	}
+	// The compiler it will use is the one the environment names.
+	cmd := exec.Command(driver(t), "version")
+	cmd.Env = append(os.Environ(), "CC=some-cc-that-is-not-there", "DEOX_OS=", "DEOX_ARCH=")
+	got, err := cmd.Output()
+	if err != nil || !strings.Contains(string(got), "cc: some-cc-that-is-not-there (not found on PATH)") {
+		t.Errorf("CC=some-cc-that-is-not-there deox version: %v\n%s", err, got)
+	}
+
+	// A release: what scripts/release.sh links in.
+	rel := filepath.Join(t.TempDir(), "deox"+target.Host().ExeSuffix())
+	build := exec.Command("go", "build", "-trimpath", "-buildvcs=false",
+		"-ldflags=-X main.version=v9.8.7 -X main.commit=0123abc -X main.date=2026-01-02T03:04:05Z", "-o", rel, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building a release driver: %v\n%s", err, out)
+	}
+	got, err = exec.Command(rel, "version").Output()
+	if err != nil || !strings.HasPrefix(string(got), "deox v9.8.7\ncommit: 0123abc\nbuilt: 2026-01-02T03:04:05Z\n") {
+		t.Errorf("the release driver says:\n%s(%v)", got, err)
+	}
+}
+
+// TestStamp checks what a build that is not a release reads from the Go
+// toolchain.
+func TestStamp(t *testing.T) {
+	bi := &debug.BuildInfo{Settings: []debug.BuildSetting{
+		{Key: "vcs.revision", Value: "abcdef"}, {Key: "vcs.time", Value: "2026-05-06T00:00:00Z"}, {Key: "vcs.modified", Value: "true"}}}
+	bi.Main.Version = "(devel)"
+	if got, want := stampFrom("", "", "", bi, true), (buildStamp{"devel+dirty", "abcdef", "2026-05-06T00:00:00Z"}); got != want {
+		t.Errorf("from VCS stamps: %+v, want %+v", got, want)
+	}
+	bi.Main.Version = "v1.2.3"
+	if got := stampFrom("", "", "", bi, true); got.version != "v1.2.3" {
+		t.Errorf("from the module version: %+v", got)
+	}
+	if got, want := stampFrom("v2.0.0", "c", "d", bi, true), (buildStamp{"v2.0.0", "c", "d"}); got != want {
+		t.Errorf("linker flags must win: %+v", got)
+	}
+	if got, want := stampFrom("", "", "", nil, false), (buildStamp{"devel", "unknown", "unknown"}); got != want {
+		t.Errorf("with nothing known: %+v", got)
+	}
+}
+
+const unformatted = "fn main() {\nprint(\"hi\")\n        return\n}\n"
+const formatted = "fn main() {\n    print(\"hi\")\n    return\n}\n"
+
+// TestFmtStdin checks `deox fmt -`: the formatted text and nothing
+// else on standard output, and for a file that does not parse the error
+// on standard error, status 1 and no output.
+func TestFmtStdin(t *testing.T) {
+	cache := t.TempDir()
+	out, errs, code := cli(t, cache, "", unformatted, "fmt", "-")
+	if code != 0 || out != formatted || errs != "" {
+		t.Errorf("deox fmt -: exit %d\nstdout:\n%sstderr:\n%s", code, out, errs)
+	}
+	out, errs, code = cli(t, cache, "", "fn main( {\n", "fmt", "-")
+	if code != 1 || out != "" || !strings.Contains(errs, "<stdin>:1:") {
+		t.Errorf("deox fmt - on a syntax error: exit %d\nstdout:\n%sstderr:\n%s", code, out, errs)
+	}
+	if out, _, code := cli(t, cache, "", unformatted, "fmt", "-l", "-"); code != 1 || out != "<stdin>\n" {
+		t.Errorf("deox fmt -l -: exit %d: %s", code, out)
+	}
+	if out, _, code := cli(t, cache, "", formatted, "fmt", "-d", "-"); code != 0 || out != "" {
+		t.Errorf("deox fmt -d - on a formatted file: exit %d: %s", code, out)
+	}
+}
+
+// TestFmtCheckAndDiff checks that -l, -check and -d change nothing, exit
+// 1 exactly when a file would change, and that the diff -d prints is one
+// patch(1) applies to get what `deox fmt` writes.
+func TestFmtCheckAndDiff(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	good, bad := filepath.Join(dir, "good.dx"), filepath.Join(dir, "bad.dx")
+	// Changes far apart, to make more than one hunk.
+	var long strings.Builder
+	long.WriteString("fn main() {\nprint(\"first\")\n")
+	for i := 0; i < 30; i++ {
+		long.WriteString("    print(\"middle\")\n")
+	}
+	long.WriteString("  print(\"last\")\n    return\n}")
+	for path, text := range map[string]string{good: formatted, bad: long.String()} {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, flag := range []string{"-l", "-check"} {
+		out, errs, code := cli(t, cache, dir, "", "fmt", flag, ".")
+		if code != 1 || out != "bad.dx\n" || errs != "" {
+			t.Errorf("deox fmt %s .: exit %d\n%s%s", flag, code, out, errs)
+		}
+		if out, _, code := cli(t, cache, dir, "", "fmt", flag, "good.dx"); code != 0 || out != "" {
+			t.Errorf("deox fmt %s good.dx: exit %d\n%s", flag, code, out)
+		}
+	}
+	diff, _, code := cli(t, cache, dir, "", "fmt", "-d", "bad.dx")
+	if code != 1 || !strings.HasPrefix(diff, "--- bad.dx.orig\n+++ bad.dx\n@@ -1,5 +1,5 @@\n") || strings.Count(diff, "\n@@ ") != 2 ||
+		!strings.Contains(diff, "-print(\"first\")\n+    print(\"first\")\n") || !strings.Contains(diff, "\\ No newline at end of file") {
+		t.Errorf("deox fmt -d bad.dx: exit %d\n%s", code, diff)
+	}
+	if now, _ := os.ReadFile(bad); string(now) != long.String() {
+		t.Fatalf("deox fmt -d rewrote the file")
+	}
+	if _, err := exec.LookPath("patch"); err == nil {
+		patched := filepath.Join(dir, "patched.dx")
+		if err := os.WriteFile(patched, []byte(long.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// --binary: a patch built for Windows otherwise writes the
+		// file with the line ends of Windows, which fmt never does.
+		cmd := exec.Command("patch", "--binary", "-s", patched)
+		cmd.Stdin = strings.NewReader(diff)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("patch does not take the diff: %v\n%s\n%s", err, out, diff)
+		}
+		if _, _, code := cli(t, cache, dir, "", "fmt", "bad.dx"); code != 0 {
+			t.Fatalf("deox fmt bad.dx: exit %d", code)
+		}
+		a, _ := os.ReadFile(patched)
+		b, _ := os.ReadFile(bad)
+		if string(a) != string(b) {
+			t.Errorf("the patched file is not what deox fmt writes:\n%q\n---\n%q", a, b)
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "fmt", "-x", "good.dx"); code != 2 || !strings.Contains(errs, "unknown flag -x") {
+		t.Errorf("deox fmt -x: exit %d: %s", code, errs)
+	}
+}
+
+// TestUnifiedDiff checks the hunk headers at the edges of a file.
+func TestUnifiedDiff(t *testing.T) {
+	for _, c := range []struct{ a, b, want string }{
+		{"a\n", "a\n", ""},
+		{"", "a\n", "--- x\n+++ y\n@@ -0,0 +1,1 @@\n+a\n"},
+		{"a\n", "", "--- x\n+++ y\n@@ -1,1 +0,0 @@\n-a\n"},
+		{"a\nb\nc\n", "a\nB\nc\n", "--- x\n+++ y\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"},
+	} {
+		if got := unifiedDiff("x", "y", c.a, c.b); got != c.want {
+			t.Errorf("unifiedDiff(%q, %q):\n%s\nwant:\n%s", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// TestEnvAndClean checks that env reports the cache the environment
+// names, that clean removes what a build left there and nothing else,
+// and that the dependencies stay unless -modcache asks.
+func TestEnvAndClean(t *testing.T) {
+	t.Parallel()
+	cache, dir := t.TempDir(), t.TempDir()
+	out, _, code := cli(t, cache, dir, "", "env")
+	// A value a shell would not read as it stands is quoted for it: a
+	// path of Windows, with its backslashes.
+	if code != 0 || !(strings.Contains(out, "DEOX_CACHE="+cache+"\n") || strings.Contains(out, "DEOX_CACHE='"+cache+"'\n")) || !strings.Contains(out, "\nCC=") || !strings.Contains(out, "\nTARGET=") {
+		t.Fatalf("deox env: exit %d\n%s", code, out)
+	}
+	if out, _, code := cli(t, cache, dir, "", "env", "DEOX_CACHE", "BACKEND"); code != 0 || out != cache+"\nc\n" {
+		t.Errorf("deox env DEOX_CACHE BACKEND: exit %d\n%s", code, out)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "env", "NOPE"); code != 2 || !strings.Contains(errs, "no setting NOPE") {
+		t.Errorf("deox env NOPE: exit %d: %s", code, errs)
+	}
+	src := filepath.Join(dir, "p.dx")
+	if err := os.WriteFile(src, []byte(formatted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "build", "-o", filepath.Join(dir, "p"), src); code != 0 {
+		t.Fatalf("deox build: exit %d: %s", code, errs)
+	}
+	// Something of the user's in the cache directory, and a fetched module.
+	keep := filepath.Join(cache, "mine.txt")
+	mod := filepath.Join(cache, "mod", "example.org", "m@abc")
+	if err := os.MkdirAll(mod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keep, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listed, _, code := cli(t, cache, dir, "", "clean", "-n")
+	if code != 0 || !strings.Contains(listed, filepath.Join(cache, "obj")+"\n") || strings.Contains(listed, "mod") {
+		t.Errorf("deox clean -n: exit %d\n%s", code, listed)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "obj")); err != nil {
+		t.Fatalf("deox clean -n removed the objects")
+	}
+	if _, errs, code := cli(t, cache, dir, "", "clean"); code != 0 {
+		t.Fatalf("deox clean: exit %d: %s", code, errs)
+	}
+	for _, d := range []string{"obj", "bin", "rt", "std"} {
+		if _, err := os.Stat(filepath.Join(cache, d)); err == nil {
+			t.Errorf("deox clean left %s", d)
+		}
+	}
+	for _, p := range []string{keep, mod} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("deox clean removed %s", p)
+		}
+	}
+	if _, _, code := cli(t, cache, dir, "", "clean", "-modcache"); code != 0 {
+		t.Fatalf("deox clean -modcache: exit %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "mod")); err == nil {
+		t.Errorf("deox clean -modcache left the modules")
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Errorf("deox clean -modcache removed %s", keep)
+	}
+}
+
+// TestRun checks that run builds and runs, hands over the arguments,
+// the standard input and the exit status, and leaves nothing in the
+// directory of the source.
+func TestRun(t *testing.T) {
+	t.Parallel()
+	cache, dir := t.TempDir(), t.TempDir()
+	src := filepath.Join(dir, "echo.dx")
+	prog := `import "io"
+import "os"
+import "strings"
+
+fn main() -> Result[(), io.Error] {
+    let args = os.args()
+    for i in 1..args.len() {
+        print(args[i])
+    }
+    mut in = os.stdin()
+    let text = io.read_all(&in)?
+    if text.len() > 0 {
+        print(strings.trim(text, "\n"))
+    }
+    if args.len() > 1 && args[1] == "fail" {
+        os.exit(7)
+    }
+    return Ok(())
+}
+`
+	if err := os.WriteFile(src, []byte(prog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, errs, code := cli(t, cache, dir, "from stdin\n", "run", "echo.dx", "-h", "two words")
+	if code != 0 || out != "-h\ntwo words\nfrom stdin\n" {
+		t.Fatalf("deox run echo.dx -h 'two words': exit %d\n%s%s", code, out, errs)
+	}
+	if out, _, code := cli(t, cache, dir, "", "run", "echo.dx", "fail"); code != 7 || out != "fail\n" {
+		t.Errorf("deox run echo.dx fail: exit %d, want the program's 7\n%s", code, out)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("deox run left files beside the source: %v %v", entries, err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(cache, "run")); len(left) != 0 {
+		t.Errorf("deox run left %d executables in the cache", len(left))
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "-g", "echo.dx"); code != 2 || !strings.Contains(errs, "unknown flag -g") {
+		t.Errorf("deox run -g: exit %d: %s", code, errs)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "run", "none.dx"); code != 1 || !strings.Contains(errs, "none.dx") {
+		t.Errorf("deox run none.dx: exit %d: %s", code, errs)
+	}
+}
+
+// TestCompletion checks that each script names every command and the
+// flags of one, and that the shells that are installed accept theirs:
+// bash by completing with it, the others by parsing it.
+func TestCompletion(t *testing.T) {
+	cache := t.TempDir()
+	scripts := map[string]string{}
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		out, errs, code := cli(t, cache, "", "", "completion", shell)
+		if code != 0 || errs != "" {
+			t.Fatalf("deox completion %s: exit %d: %s", shell, code, errs)
+		}
+		for _, c := range commands {
+			if !strings.Contains(out, c.name) {
+				t.Errorf("the %s completion does not name %s", shell, c.name)
+			}
+		}
+		if !strings.Contains(out, "coverprofile") {
+			t.Errorf("the %s completion has no flag of test", shell)
+		}
+		scripts[shell] = out
+	}
+	if _, errs, code := cli(t, cache, "", "", "completion", "tcsh"); code != 2 || !strings.Contains(errs, "bash, zsh and fish") {
+		t.Errorf("deox completion tcsh: exit %d: %s", code, errs)
+	}
+	if _, err := exec.LookPath("bash"); err == nil {
+		complete := func(words ...string) string {
+			script := scripts["bash"] + "\nCOMP_WORDS=(" + strings.Join(words, " ") + ")\nCOMP_CWORD=$((${#COMP_WORDS[@]}-1))\n_deox\nprintf '%s\\n' \"${COMPREPLY[@]}\"\n"
+			out, err := exec.Command("bash", "-c", script).CombinedOutput()
+			if err != nil {
+				t.Fatalf("bash does not run the completion: %v\n%s", err, out)
+			}
+			return string(out)
+		}
+		if got := complete("deox", "bu"); got != "build \n" {
+			t.Errorf("bash completes `deox bu` to %q", got)
+		}
+		if got := complete("deox", "test", "-coverpr"); got != "-coverprofile=\n" {
+			t.Errorf("bash completes `deox test -coverpr` to %q", got)
+		}
+		if got := complete("deox", "help", "comp"); !strings.HasPrefix(got, "completion \n") {
+			t.Errorf("bash completes `deox help comp` to %q", got)
+		}
+	}
+	for shell, check := range map[string][]string{"zsh": {"zsh", "-n"}, "fish": {"fish", "--no-execute"}} {
+		if _, err := exec.LookPath(shell); err != nil {
+			continue
+		}
+		path := filepath.Join(t.TempDir(), "completion")
+		if err := os.WriteFile(path, []byte(scripts[shell]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(check[0], append(check[1:], path)...).CombinedOutput(); err != nil {
+			t.Errorf("%s does not parse its completion: %v\n%s", shell, err, out)
+		}
+	}
+}
+
+// TestUnusedTablesAreDropped checks that a release build leaves out the
+// package-level tables the program does not read: importing unicode
+// for one function costs a few kilobytes, not the whole of its tables,
+// under both backends; and that the builds whose data nothing in the
+// program refers to still hold it: the debug description of a -g
+// build, the counters of a -cover build.
+// loadedSize is what an ELF program's sections hold in memory, its
+// code, constants and data, without what is only zeroed (.bss) and
+// without the padding between segments: on arm64 GNU ld starts the
+// data a 64 KiB page further into the file once the code passes a
+// page, and the file then grows by that much for a few bytes of code.
+func loadedSize(t *testing.T, bin string) int64 {
+	t.Helper()
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var n int64
+	for _, s := range f.Sections {
+		if s.Flags&elf.SHF_ALLOC != 0 && s.Type != elf.SHT_NOBITS {
+			n += int64(s.Size)
+		}
+	}
+	return n
+}
+
+func TestUnusedTablesAreDropped(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("measured where the linker is GNU ld or lld for ELF")
+	}
+	dir, cache := t.TempDir(), t.TempDir()
+	plain := filepath.Join(dir, "plain.dx")
+	uni := filepath.Join(dir, "uni.dx")
+	os.WriteFile(plain, []byte("fn main() {\n    print(\"hello\")\n}\n"), 0o644)
+	os.WriteFile(uni, []byte("import \"unicode\"\n\nfn main() {\n    print(f\"hello {unicode.is_letter('a')}\")\n}\n"), 0o644)
+	size := func(src string, flags ...string) int64 {
+		t.Helper()
+		bin := filepath.Join(dir, "bin")
+		args := append(append([]string{"build"}, flags...), "-o", bin, src)
+		if _, errs, code := cli(t, cache, dir, "", args...); code != 0 {
+			t.Fatalf("build %v: %s", flags, errs)
+		}
+		out, err := exec.Command(bin).Output()
+		if err != nil || !strings.HasPrefix(string(out), "hello") {
+			t.Fatalf("build %v: the program printed %q, %v", flags, out, err)
+		}
+		return loadedSize(t, bin)
+	}
+	backends := []string{"-backend=c"}
+	if _, err := llvmClang(); err == nil {
+		backends = append(backends, "-backend=llvm")
+	}
+	for _, b := range backends {
+		base, with := size(plain, b), size(uni, b)
+		if with-base > 40<<10 {
+			t.Errorf("%s: importing unicode for one function adds %d bytes to hello (%d to %d); its unused tables are linked", b, with-base, base, with)
+		}
+		// Built for a debugger, for coverage and for profiles, the
+		// program still runs.
+		size(uni, b, "-g")
+		size(uni, b, "-profile")
+	}
+	bin := filepath.Join(dir, "bin")
+	if _, errs, code := cli(t, cache, dir, "", "build", "-g", "-o", bin, uni); code != 0 {
+		t.Fatalf("build -g: %s", errs)
+	}
+	if out, err := exec.Command("objdump", "-h", bin).Output(); err == nil && !strings.Contains(string(out), ".deox_debug") {
+		t.Errorf("a -g build has no .deox_debug section")
+	}
+}
+
+// TestTestHonoursCFlags checks that deox test compiles with
+// $DEOX_CFLAGS as deox build does, so that the tests of a package
+// run under a sanitizer without a wrapper around the compiler: a flag
+// that cannot work fails the build with the compiler's words, and one
+// that defines a macro changes nothing.
+func TestTestHonoursCFlags(t *testing.T) {
+	dir, cache := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(dir, "p.dx"), []byte("pub fn one() -> int { return 1 }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "p_test.dx"), []byte("@test fn is_one() {\n    assert(one() == 1, \"one\")\n}\n"), 0o644)
+	run := func(flags string) (string, error) {
+		cmd := exec.Command(driver(t), "test", dir)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_CFLAGS="+flags)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("-DDEOX_TEST_MARKER=1"); err != nil || !strings.Contains(out, "1 passed") {
+		t.Errorf("with a harmless flag: %v\n%s", err, out)
+	}
+	out, err := run("-include /no/such/deox-marker.h")
+	if err == nil || !strings.Contains(out, "deox-marker.h") {
+		t.Errorf("a flag that must fail the compilation did not reach the compiler: %v\n%s", err, out)
+	}
+}
+
+// TestSanitizerKnowsTheTaskStacks runs a package's tests under
+// AddressSanitizer: tasks that park and resume on other threads, a
+// callback from C, a call on a larger stack, a recursion sized by
+// runtime.stack_remaining, and a task that is still parked, holding
+// memory, when the process ends. Before the runtime told the sanitizer
+// of its stacks these were reports of wild writes, stack overflows the
+// prologue check had not seen, and leaks.
+func TestSanitizerKnowsTheTaskStacks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	dir, cache := t.TempDir(), t.TempDir()
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "p.dx"), []byte("pub fn one() -> int { return 1 }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "p_test.dx"), []byte(sanitizerTests), 0o644)
+	cmd := exec.Command(driver(t), "test", dir)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address,undefined")
+	out, err := cmd.CombinedOutput()
+	if err != nil && !strings.Contains(string(out), "passed") && (strings.Contains(string(out), "asan") || strings.Contains(string(out), "sanitize")) && !strings.Contains(string(out), "ERROR: ") {
+		t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", out)
+	}
+	if err != nil || !strings.Contains(string(out), "ok: 6 passed") {
+		t.Errorf("under AddressSanitizer: %v\n%s", err, out)
+	}
+}
+
+const sanitizerTests = `import "ffi"
+import "net"
+import "runtime"
+import "sync"
+import "time"
+
+fn relay(from: own chan int, to: own chan int) {
+    for v in from { to <- v + 1 }
+    close(to)
+}
+
+@test fn tasks_hand_values_on() {
+    let first = chan int()
+    mut last = first.copy()
+    for _ in 0..20 {
+        let next = chan int()
+        spawn relay(last, next.copy())
+        last = next
+    }
+    spawn fn() {
+        for i in 0..200 {
+            first <- i
+            if i % 50 == 0 { time.sleep(time.millisecond) }
+        }
+        close(first)
+    }
+    mut sum = 0
+    for v in last { sum += v }
+    assert(sum == 199 * 200 / 2 + 200 * 20, f"the sum through twenty tasks: {sum}")
+}
+
+fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
+    mut x: ffi.c_int = 0
+    mut y: ffi.c_int = 0
+    unsafe {
+        x = *ffi.as_ptr[ffi.c_int](a)
+        y = *ffi.as_ptr[ffi.c_int](b)
+    }
+    let label = f"{int(x)} against {int(y)}"
+    if label.len() == 0 { return ffi.c_int(0) }
+    if x < y { return ffi.c_int(-1) }
+    if x > y { return ffi.c_int(1) }
+    return ffi.c_int(0)
+}
+
+extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+
+@test fn c_calls_back() {
+    mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
+    unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
+    assert(int(xs[0]) == 1 && int(xs[7]) == 8, "sorted through a callback")
+}
+
+fn down(n: int, low: inout size) -> int {
+    if n == 0 {
+        low = runtime.stack_remaining()
+        return 0
+    }
+    return down(n - 1, &low) + 1
+}
+
+@test fn a_recursion_is_sized_by_the_room_there_is() {
+    mut low: size = 0
+    let before = runtime.stack_remaining()
+    down(64, &low)
+    let cost = (before - low) / 64 + 1
+    let deep = runtime.with_stack_get(16 << 20, fn() => int(runtime.stack_remaining() / 4 * 3 / cost))
+    assert(deep > 10000, f"16 MiB hold {deep} levels of {cost} bytes")
+    mut at_bottom: size = 0
+    assert(runtime.with_stack_get(16 << 20, fn() => down(deep, &at_bottom)) == deep, "as deep as that")
+    assert(at_bottom > 0, "with room to spare")
+}
+
+fn wait_long(names: own List[string], done: own sync.WaitGroup) {
+    done.done()
+    time.sleep(time.hour)
+    print(names.get(0) or "")
+}
+
+@test fn a_task_parked_at_the_end_leaks_nothing() {
+    mut names = List[string]()
+    for i in 0..100 { names.push(f"a name that is on the heap {i}") }
+    let done = sync.wait_group()
+    done.add(1)
+    spawn wait_long(names, done.copy())
+    done.wait()
+}
+
+fn answer(l: own net.Listener) {
+    loop {
+        mut conn = l.accept() or return
+        conn.set_stop(time.after(time.second))
+        let asked = conn.read(100) or ""
+        conn.write(asked) or return
+        conn.close()
+    }
+}
+
+@test fn a_closed_connection_lets_go_of_its_stop_channel() {
+    let l = net.listen("127.0.0.1:0") or panic("a listener")
+    let addr = l.addr()
+    spawn answer(l)
+    for i in 0..20 {
+        mut conn = net.dial(addr) or panic("a connection")
+        conn.set_stop(time.after(time.second))
+        conn.write(f"ping {i}") or panic("a write")
+        assert((conn.read(100) or "") == f"ping {i}", "the echo")
+        conn.close()
+    }
+}
+
+@test fn the_package_under_test_is_there() {
+    assert(one() == 1, "one")
+}
+`

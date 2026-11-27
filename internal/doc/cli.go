@@ -10,21 +10,21 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	platform "github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	platform "github.com/poolpOrg/deoxlang/internal/target"
 )
 
-const usageText = `usage: aljuna doc [-all] [-target OS/ARCH] PATH [NAME]
-       aljuna doc [-all] [-target OS/ARCH] -html -o DIR PATH...
+const usageText = `usage: deox doc [-all] [-target OS/ARCH] PATH [NAME]
+       deox doc [-all] [-target OS/ARCH] -html -o DIR PATH...
 
-PATH is a package directory, a .aj file, or a standard library package
+PATH is a package directory, a .dx file, or a standard library package
 by its import path (strings, net); std is the whole standard library.
 NAME is a declaration, or Type.method; PATH.NAME is the same in one word.
 -all includes what is not exported. -target documents the files another
-platform builds (default: this machine, or $ALJUNA_OS/$ALJUNA_ARCH).
+platform builds (default: this machine, or $DEOX_OS/$DEOX_ARCH).
 `
 
-// Main runs `aljuna doc` with the arguments after the subcommand and
+// Main runs `deox doc` with the arguments after the subcommand and
 // returns the exit status. stdRoot locates the standard library; it is
 // only called when an argument names a standard library package.
 func Main(args []string, stdRoot func() string, stdout, stderr io.Writer) int {
@@ -69,7 +69,7 @@ func Main(args []string, stdRoot func() string, stdout, stderr io.Writer) int {
 }
 
 // targetFor is the platform to document: the one named, else the one
-// $ALJUNA_OS and $ALJUNA_ARCH name, each standing for the host's when
+// $DEOX_OS and $DEOX_ARCH name, each standing for the host's when
 // unset, else the host.
 func targetFor(name string, getenv func(string) string) (platform.Target, error) {
 	if name != "" {
@@ -79,7 +79,7 @@ func targetFor(name string, getenv func(string) string) (platform.Target, error)
 		}
 		return t, nil
 	}
-	o, a := getenv("ALJUNA_OS"), getenv("ALJUNA_ARCH")
+	o, a := getenv("DEOX_OS"), getenv("DEOX_ARCH")
 	if o == "" && a == "" {
 		return platform.Host(), nil
 	}
@@ -92,7 +92,7 @@ func targetFor(name string, getenv func(string) string) (platform.Target, error)
 	}
 	t, err := platform.Parse(o + "/" + a)
 	if err != nil {
-		return platform.Target{}, fmt.Errorf("$ALJUNA_OS/$ALJUNA_ARCH: %w", err)
+		return platform.Target{}, fmt.Errorf("$DEOX_OS/$DEOX_ARCH: %w", err)
 	}
 	return t, nil
 }
@@ -123,7 +123,7 @@ func (c *cli) resolve(arg string) ([]target, error) {
 			// A package inside a standard library source tree is named
 			// as the compiler names it there.
 			if abs, err := filepath.Abs(arg); err == nil {
-				if _, err := os.Stat(filepath.Join(filepath.Dir(abs), "prelude", "prelude.aj")); err == nil {
+				if _, err := os.Stat(filepath.Join(filepath.Dir(abs), "prelude", "prelude.dx")); err == nil {
 					t.importPath = filepath.Base(abs)
 				}
 			}
@@ -149,7 +149,7 @@ func (c *cli) stdPackages() ([]target, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".aj") || !checker.FileSelectedFor(c.opts.Target, d.Name()) {
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".dx") || !checker.FileSelectedFor(c.opts.Target, d.Name()) {
 			return nil
 		}
 		dir := filepath.Dir(path)

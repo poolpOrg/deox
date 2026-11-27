@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
-// fetched is setup after `aljuna get`: an application whose lockfile
+// fetched is setup after `deox get`: an application whose lockfile
 // and hashes are written and whose dependencies are in the cache.
 func fetched(t *testing.T) (pkg, root string, libCommit, utilCommit string) {
 	t.Helper()
@@ -55,9 +55,9 @@ func TestGraph(t *testing.T) {
 	}
 	// A local require is an edge to its directory.
 	root := t.TempDir()
-	write(t, filepath.Join(root, "app", "aljuna.mod"), "module example.com/app\nrequire example.com/lib ../lib\n")
-	write(t, filepath.Join(root, "app", "main.aj"), "fn main() {}\n")
-	write(t, filepath.Join(root, "lib", "aljuna.mod"), "module example.com/lib\n")
+	write(t, filepath.Join(root, "app", "deox.mod"), "module example.com/app\nrequire example.com/lib ../lib\n")
+	write(t, filepath.Join(root, "app", "main.dx"), "fn main() {}\n")
+	write(t, filepath.Join(root, "lib", "deox.mod"), "module example.com/lib\n")
 	out.Reset()
 	if err := Graph(filepath.Join(root, "app"), &out); err != nil {
 		t.Fatalf("graph of a local require: %v", err)
@@ -65,10 +65,10 @@ func TestGraph(t *testing.T) {
 	if f := strings.Fields(out.String()); len(f) != 3 || f[0] != "example.com/app" || f[1] != "example.com/lib" || filepath.Base(f[2]) != "lib" {
 		t.Errorf("graph of a local require: %q", out.String())
 	}
-	// Before aljuna get there is nothing to walk, and it says what to run.
+	// Before deox get there is nothing to walk, and it says what to run.
 	pkg2, _, _, _, _ := setup(t)
-	if err := Graph(pkg2, &out); err == nil || !strings.Contains(err.Error(), "run aljuna get") {
-		t.Errorf("graph without a lockfile: %v, want it to say to run aljuna get", err)
+	if err := Graph(pkg2, &out); err == nil || !strings.Contains(err.Error(), "run deox get") {
+		t.Errorf("graph without a lockfile: %v, want it to say to run deox get", err)
 	}
 }
 
@@ -97,7 +97,7 @@ func TestWhy(t *testing.T) {
 		t.Errorf("why of the module's own package: %q", got)
 	}
 	// A test file's import counts for the module being built.
-	write(t, filepath.Join(root, "cmd", "app", "main_test.aj"), "import \"hex\"\n@test fn t() { assert(hex.encode(\"a\") == \"61\", \"hex\") }\n")
+	write(t, filepath.Join(root, "cmd", "app", "main_test.dx"), "import \"hex\"\n@test fn t() { assert(hex.encode(\"a\") == \"61\", \"hex\") }\n")
 	if got, want := why("hex"), "# hex\nexample.com/app/cmd/app\nhex\n"; got != want {
 		t.Errorf("why hex:\n%swant:\n%s", got, want)
 	}
@@ -105,13 +105,13 @@ func TestWhy(t *testing.T) {
 
 // TestDownload fetches on a machine whose cache is empty exactly what
 // the committed lockfile pins, and refuses a repository that no longer
-// holds what aljuna.sum recorded.
+// holds what deox.sum recorded.
 func TestDownload(t *testing.T) {
 	pkg, root, libCommit, utilCommit := fetched(t)
 	lockBefore, _ := os.ReadFile(filepath.Join(root, checker.LockName))
 	// Another machine: the same module, an empty cache.
 	cache := filepath.Join(t.TempDir(), "cache")
-	t.Setenv("ALJUNA_CACHE", cache)
+	t.Setenv("DEOX_CACHE", cache)
 	if err := builds(t, pkg); err == nil {
 		t.Fatal("the module builds with an empty cache")
 	}
@@ -136,14 +136,14 @@ func TestDownload(t *testing.T) {
 		t.Errorf("a second download: %v\n%s", err, out.String())
 	}
 	// A cache that was changed since is not what was recorded.
-	write(t, filepath.Join(checker.CacheDir("example.com/util", utilCommit), "util.aj"), "pub fn twice(n: int) -> int { return n * 3 }\n")
+	write(t, filepath.Join(checker.CacheDir("example.com/util", utilCommit), "util.dx"), "pub fn twice(n: int) -> int { return n * 3 }\n")
 	if err := Download(pkg, &out); err == nil || !strings.Contains(err.Error(), "example.com/util") || !strings.Contains(err.Error(), "do not build") {
 		t.Errorf("download over a changed cache: %v", err)
 	}
 	// Without a lockfile there is nothing pinned to fetch.
 	pkg2, _, _, _, _ := setup(t)
-	if err := Download(pkg2, &out); err == nil || !strings.Contains(err.Error(), "run aljuna get") {
-		t.Errorf("download without a lockfile: %v, want it to say to run aljuna get", err)
+	if err := Download(pkg2, &out); err == nil || !strings.Contains(err.Error(), "run deox get") {
+		t.Errorf("download without a lockfile: %v, want it to say to run deox get", err)
 	}
 }
 
@@ -157,13 +157,13 @@ func TestVendor(t *testing.T) {
 	}
 	libDir := checker.VendoredDir(root, "example.com/lib", libCommit)
 	utilDir := checker.VendoredDir(root, "example.com/util", utilCommit)
-	for _, f := range []string{filepath.Join(libDir, "greet", "greet.aj"), filepath.Join(utilDir, "util.aj"), filepath.Join(root, checker.VendorDir, checker.VendorName)} {
+	for _, f := range []string{filepath.Join(libDir, "greet", "greet.dx"), filepath.Join(utilDir, "util.dx"), filepath.Join(root, checker.VendorDir, checker.VendorName)} {
 		if _, err := os.Stat(f); err != nil {
 			t.Errorf("vendor did not write %s: %v", f, err)
 		}
 	}
 	// The cache goes away: the build reads vendor/.
-	t.Setenv("ALJUNA_CACHE", filepath.Join(t.TempDir(), "empty"))
+	t.Setenv("DEOX_CACHE", filepath.Join(t.TempDir(), "empty"))
 	if err := builds(t, pkg); err != nil {
 		t.Fatalf("the module does not build from vendor/ without a cache: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestVendor(t *testing.T) {
 		}
 	}
 	// A vendored file that was edited is not what was fetched.
-	edited := filepath.Join(utilDir, "util.aj")
+	edited := filepath.Join(utilDir, "util.dx")
 	orig, err := os.ReadFile(edited)
 	if err != nil {
 		t.Fatal(err)
@@ -214,8 +214,8 @@ func TestVendor(t *testing.T) {
 	if err := os.WriteFile(sumPath, []byte(strings.ReplaceAll(string(sum), utilCommit, other)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := builds(t, pkg); err == nil || !strings.Contains(err.Error(), "run aljuna mod vendor") {
-		t.Errorf("a build with vendor/ behind the lockfile: %v, want it to say to run aljuna mod vendor", err)
+	if err := builds(t, pkg); err == nil || !strings.Contains(err.Error(), "run deox mod vendor") {
+		t.Errorf("a build with vendor/ behind the lockfile: %v, want it to say to run deox mod vendor", err)
 	}
 	if err := os.WriteFile(lockPath, lock, 0o644); err != nil {
 		t.Fatal(err)
@@ -224,8 +224,8 @@ func TestVendor(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Vendoring needs the cache: it copies what was fetched and checked.
-	if err := Vendor(pkg, &out); err == nil || !strings.Contains(err.Error(), "run aljuna mod download") {
-		t.Errorf("vendor without a cache: %v, want it to say to run aljuna mod download", err)
+	if err := Vendor(pkg, &out); err == nil || !strings.Contains(err.Error(), "run deox mod download") {
+		t.Errorf("vendor without a cache: %v, want it to say to run deox mod download", err)
 	}
 	if err := builds(t, pkg); err != nil {
 		t.Errorf("a vendor that failed left the module unbuildable: %v", err)
@@ -239,7 +239,7 @@ func TestVendorLeavesOthersAlone(t *testing.T) {
 	mine := filepath.Join(root, checker.VendorDir, "notes.txt")
 	write(t, mine, "not a module\n")
 	var out strings.Builder
-	if err := Vendor(pkg, &out); err == nil || !strings.Contains(err.Error(), "was not written by aljuna mod vendor") {
+	if err := Vendor(pkg, &out); err == nil || !strings.Contains(err.Error(), "was not written by deox mod vendor") {
 		t.Fatalf("vendor over a directory of the user's: %v", err)
 	}
 	if _, err := os.Stat(mine); err != nil {

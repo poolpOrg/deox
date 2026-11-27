@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // zoneDirs are the directories std/time searches after $ZONEINFO.
@@ -34,7 +34,7 @@ var crossZones = []string{
 // the LLVM backend when clang is there.
 func zoneBinaries(t *testing.T) map[string]string {
 	t.Helper()
-	const file = "../checker/testdata/ok/zones.aj"
+	const file = "../checker/testdata/ok/zones.dx"
 	src, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)

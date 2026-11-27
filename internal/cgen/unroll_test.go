@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // loopMarks returns, for each for loop the function fn of the C text
@@ -26,7 +26,7 @@ func loopMarks(t *testing.T, c, fn string) []bool {
 	for _, line := range strings.Split(body, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
-		case line == "AJ_UNROLL_FULL":
+		case line == "DX_UNROLL_FULL":
 			marked = true
 		case strings.HasPrefix(line, "for ("):
 			marks = append(marks, marked)
@@ -42,7 +42,7 @@ func loopMarks(t *testing.T, c, fn string) []bool {
 // stays small. Marked at every level, that nest was 360 copies of the
 // callee and took the C compiler tens of seconds.
 func TestUnrollBudget(t *testing.T) {
-	const file = "../checker/testdata/ok/unrollnest.aj"
+	const file = "../checker/testdata/ok/unrollnest.dx"
 	src, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
@@ -55,10 +55,10 @@ func TestUnrollBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := loopMarks(t, c, "aje_main_f_advance"); len(got) != 3 || !got[0] || !got[1] || !got[2] {
+	if got := loopMarks(t, c, "dxe_main_f_advance"); len(got) != 3 || !got[0] || !got[1] || !got[2] {
 		t.Errorf("advance: loops marked %v; want all three of the arithmetic nest unrolled", got)
 	}
-	got := loopMarks(t, c, "aje_main_f_grid")
+	got := loopMarks(t, c, "dxe_main_f_grid")
 	if len(got) != 4 {
 		t.Fatalf("grid: %d loops in the generated C; want 4", len(got))
 	}
@@ -82,7 +82,7 @@ func TestUnrollBudget(t *testing.T) {
 // leaves, carry no stack check for the C compiler to copy into each
 // round.
 func TestUnrollHelpers(t *testing.T) {
-	const file = "../checker/testdata/ok/roundhelpers.aj"
+	const file = "../checker/testdata/ok/roundhelpers.dx"
 	src, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
@@ -95,12 +95,12 @@ func TestUnrollHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := loopMarks(t, c, "aje_main_f_rounds"); len(got) != 1 || !got[0] {
+	if got := loopMarks(t, c, "dxe_main_f_rounds"); len(got) != 1 || !got[0] {
 		t.Errorf("rounds: loops marked %v; want the loop of 64 rounds unrolled", got)
 	}
-	for _, helper := range []string{"aje_main_f_add", "aje_main_f_rotr", "aje_main_f_ch", "aje_main_f_maj"} {
+	for _, helper := range []string{"dxe_main_f_add", "dxe_main_f_rotr", "dxe_main_f_ch", "dxe_main_f_maj"} {
 		def := regexp.MustCompile(`(?m)^[^\n;]*\b` + helper + `\([^\n;]*\) \{\n[^\n]*`).FindString(c)
-		if def == "" || strings.Contains(def, "AJ_STACK_CHECK") {
+		if def == "" || strings.Contains(def, "DX_STACK_CHECK") {
 			t.Errorf("%s: want a definition without a stack check, got %q", helper, def)
 		}
 	}
@@ -129,9 +129,9 @@ func TestLLVMLeavesAndLoops(t *testing.T) {
 		loops    int // -1: not counted
 		internal int // 1 or 0, -1: not looked at
 	}{
-		{"../checker/testdata/ok/unrollnest.aj", "aje_main_f_advance", 3, 1},
-		{"../checker/testdata/ok/unrollnest.aj", "aje_main_f_main", -1, 0},
-		{"../checker/testdata/ok/roundhelpers.aj", "aje_main_f_rounds", 0, -1},
+		{"../checker/testdata/ok/unrollnest.dx", "dxe_main_f_advance", 3, 1},
+		{"../checker/testdata/ok/unrollnest.dx", "dxe_main_f_main", -1, 0},
+		{"../checker/testdata/ok/roundhelpers.dx", "dxe_main_f_rounds", 0, -1},
 	} {
 		src, err := os.ReadFile(tc.file)
 		if err != nil {

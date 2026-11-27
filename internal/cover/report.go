@@ -12,8 +12,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/parser"
 )
 
 // Source returns the text of a file named in a profile.
@@ -29,7 +29,7 @@ func DirSource(root string) Source {
 		}
 		src, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("the source of %s: %w (run `aljuna cover` in the module the profile was made in)", name, err)
+			return nil, fmt.Errorf("the source of %s: %w (run `deox cover` in the module the profile was made in)", name, err)
 		}
 		return src, nil
 	}

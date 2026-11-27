@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 const postgresSessionWant = `inserted 1 and 1
@@ -67,7 +67,7 @@ func startPostgres(t *testing.T) (port int, rootCert string) {
 	if bin == "" {
 		t.Skip("no PostgreSQL server here (apt-get install postgresql): std/postgres is tested against a real one")
 	}
-	dir, err := os.MkdirTemp("", "aljuna-pg-")
+	dir, err := os.MkdirTemp("", "deox-pg-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func startPostgres(t *testing.T) (port int, rootCert string) {
 }
 
 // TestPostgresProgram starts a PostgreSQL server and runs
-// testdata/postgres.aj against it under both backends: SCRAM-SHA-256
+// testdata/postgres.dx against it under both backends: SCRAM-SHA-256
 // in clear and over TLS, with and without checking the certificate,
 // a wrong password, MD5 refused unless allowed, every common type both
 // ways, a constraint violation with its SQLSTATE, a transaction and a
@@ -198,11 +198,11 @@ func TestPostgresProgram(t *testing.T) {
 		t.Skip("std/postgres imports std/tls, which binds OpenSSL, and this machine has none to link")
 	}
 	port, rootCert := startPostgres(t)
-	src, err := os.ReadFile("testdata/postgres.aj")
+	src, err := os.ReadFile("testdata/postgres.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "postgres.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "postgres.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}

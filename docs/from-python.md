@@ -1,13 +1,13 @@
 # Coming from Python
 
-<!-- snippets: tutorial/code/from_python.aj -->
+<!-- snippets: tutorial/code/from_python.dx -->
 
 The program is compiled before it runs, and every value has a type the
 compiler knows. In exchange you get a native executable, errors found
 before the first run, and tasks that use every core. The syntax is
-braces rather than indentation, and `aljuna fmt` does the layout. Every
+braces rather than indentation, and `deox fmt` does the layout. Every
 snippet in the right-hand column is a line of
-[`tutorial/code/from_python.aj`](tutorial/code/from_python.aj), which
+[`tutorial/code/from_python.dx`](tutorial/code/from_python.dx), which
 the test suite compiles.
 
 | In Python | Here |
@@ -94,4 +94,4 @@ not once when the function is defined, so `items: List[int] = List()`
 is a new list every time; there are no keyword-only arguments and no
 `**kwargs`; there is no inheritance, an `interface` and an `enum` cover
 its uses; a `Map` is walked in no fixed order; and a test is a function
-marked `@test` in a `_test.aj` file, run by `aljuna test DIR`.
+marked `@test` in a `_test.dx` file, run by `deox test DIR`.

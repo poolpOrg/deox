@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // What the tests of this package share.
@@ -27,7 +27,7 @@ import (
 // text, so the same text is the same executable.
 //
 // Everything is kept in a directory of the run, removed when it ends.
-// Compiled runtimes alone go to $ALJUNA_CACHE when that is set, under
+// Compiled runtimes alone go to $DEOX_CACHE when that is set, under
 // the name internal/testrun keeps them by, so a run can start with
 // them.
 //
@@ -88,10 +88,10 @@ func slow(t *testing.T, what string) {
 // out; a program added to a table is in the quick run unless it is
 // named here.
 var slowPrograms = map[string]bool{
-	"archives.aj": true, "cancels.aj": true, "curves.aj": true, "digests.aj": true,
-	"fetch.aj": true, "gz.aj": true, "http.aj": true, "mk.aj": true,
-	"packers.aj": true, "passwords.aj": true, "pubkeys.aj": true, "tar.aj": true,
-	"tartrunc.aj": true, "webstack.aj": true,
+	"archives.dx": true, "cancels.dx": true, "curves.dx": true, "digests.dx": true,
+	"fetch.dx": true, "gz.dx": true, "http.dx": true, "mk.dx": true,
+	"packers.dx": true, "passwords.dx": true, "pubkeys.dx": true, "tar.dx": true,
+	"tartrunc.dx": true, "webstack.dx": true,
 }
 
 // slowProgram skips an entry of a table under -short when its program
@@ -106,12 +106,12 @@ func slowProgram(t *testing.T, file string) {
 // sharedDir is the directory of this run.
 func sharedDir() (string, error) {
 	sharedOnce.Do(func() {
-		sharedPath, sharedErr = os.MkdirTemp("", "aljuna-cgen-test-")
+		sharedPath, sharedErr = os.MkdirTemp("", "deox-cgen-test-")
 		if sharedErr != nil {
 			return
 		}
 		h, rt := Runtime()
-		for name, content := range map[string]string{"aj.h": h, "aj.c": rt} {
+		for name, content := range map[string]string{"deox.h": h, "deox.c": rt} {
 			if sharedErr = os.WriteFile(filepath.Join(sharedPath, name), []byte(content), 0o644); sharedErr != nil {
 				return
 			}
@@ -127,7 +127,7 @@ func sharedKey(parts ...string) string {
 }
 
 // sharedRuntime returns the runtime compiled by cc with flags, and the
-// directory to pass with -I for aj.h. The flags are those of the unit
+// directory to pass with -I for deox.h. The flags are those of the unit
 // it is linked with, less what names files.
 func sharedRuntime(t testing.TB, cc string, flags []string) (obj, include string) {
 	t.Helper()
@@ -155,7 +155,7 @@ func sharedRuntimeObject(cc string, flags []string) (obj, include, fail string) 
 	runtimeMu.Unlock()
 	e.once.Do(func() {
 		objDir := filepath.Join(dir, "rt")
-		if cache := os.Getenv("ALJUNA_CACHE"); cache != "" {
+		if cache := os.Getenv("DEOX_CACHE"); cache != "" {
 			objDir = filepath.Join(cache, "rt-test")
 		}
 		if err := os.MkdirAll(objDir, 0o755); err != nil {
@@ -169,7 +169,7 @@ func sharedRuntimeObject(cc string, flags []string) (obj, include, fail string) 
 		}
 		// Renamed into place: another process may be making the same.
 		tmp := fmt.Sprintf("%s.%d.o", cached, os.Getpid())
-		args := append(append([]string{}, flags...), "-c", "-I", dir, "-o", tmp, filepath.Join(dir, "aj.c"))
+		args := append(append([]string{}, flags...), "-c", "-I", dir, "-o", tmp, filepath.Join(dir, "deox.c"))
 		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 			os.Remove(tmp)
 			e.fail = fmt.Sprintf("%s: compiling the runtime: %v\n%s", cc, err, out)

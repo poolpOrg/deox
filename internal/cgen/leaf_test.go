@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // TestLeafFrames holds the frame bound of every function emitted
@@ -23,7 +23,7 @@ func TestLeafFrames(t *testing.T) {
 	if out, err := exec.Command("cc", "--version").Output(); err != nil || !strings.Contains(string(out), "Free Software Foundation") {
 		t.Skip("-fstack-usage is gcc's")
 	}
-	for _, file := range []string{"../checker/testdata/ok/leafstack.aj", "testdata/hashes.aj", "testdata/pubkey.aj"} {
+	for _, file := range []string{"../checker/testdata/ok/leafstack.dx", "testdata/hashes.dx", "testdata/pubkey.dx"} {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -45,7 +45,7 @@ func TestLeafFrames(t *testing.T) {
 		}
 		dir := t.TempDir()
 		h, _ := Runtime()
-		for fname, content := range map[string]string{"aj.h": h, "prog.c": c} {
+		for fname, content := range map[string]string{"deox.h": h, "prog.c": c} {
 			if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}

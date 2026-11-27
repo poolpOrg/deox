@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// pyCrypt answers the lines testdata/crypt.aj takes, in the same form,
+// pyCrypt answers the lines testdata/crypt.dx takes, in the same form,
 // with OpenSSL through Python's cryptography module and, for
 // XChaCha20-Poly1305, libsodium through PyNaCl. A line it has no
 // library for is answered `skip`.
@@ -125,14 +125,14 @@ func brief(s string) string {
 	return s
 }
 
-// buildCrypt compiles testdata/crypt.aj.
+// buildCrypt compiles testdata/crypt.dx.
 func buildCrypt(t *testing.T) string {
 	t.Helper()
-	src, err := os.ReadFile("testdata/crypt.aj")
+	src, err := os.ReadFile("testdata/crypt.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return compile(t, "crypt.aj", src)
+	return compile(t, "crypt.dx", src)
 }
 
 // TestCryptoInterop checks the ciphers of the standard library against
@@ -395,18 +395,18 @@ type wycheproofFile struct {
 }
 
 // TestWycheproof runs the whole of Project Wycheproof's files for the
-// ciphers of the standard library through testdata/crypt.aj: every
+// ciphers of the standard library through testdata/crypt.dx: every
 // valid case must seal to the ciphertext and tag given and open to the
 // plaintext, and every invalid one must be refused. The files are not
 // in the repository, whose std tests hold the same cases as tables
 // (scripts/crypto_vectors.py); the test reads them from the directory
-// $ALJUNA_WYCHEPROOF, or testdata/wycheproof, which is testvectors_v1
+// $DEOX_WYCHEPROOF, or testdata/wycheproof, which is testvectors_v1
 // of github.com/C2SP/wycheproof, and is skipped without them.
 func TestWycheproof(t *testing.T) {
 	slow(t, "runs the Wycheproof vectors")
 	t.Parallel()
 	needCC(t)
-	dir := os.Getenv("ALJUNA_WYCHEPROOF")
+	dir := os.Getenv("DEOX_WYCHEPROOF")
 	if dir == "" {
 		dir = "testdata/wycheproof"
 	}
@@ -420,7 +420,7 @@ func TestWycheproof(t *testing.T) {
 		{"aes_cbc_pkcs5_test.json", "aescbc", "encrypt", "decrypt"},
 	}
 	if _, err := os.Stat(filepath.Join(dir, files[0].name)); err != nil {
-		t.Skipf("no Wycheproof test vectors in %s: set ALJUNA_WYCHEPROOF to testvectors_v1 of github.com/C2SP/wycheproof", dir)
+		t.Skipf("no Wycheproof test vectors in %s: set DEOX_WYCHEPROOF to testvectors_v1 of github.com/C2SP/wycheproof", dir)
 	}
 	bin := buildCrypt(t)
 	for _, file := range files {

@@ -6,13 +6,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 var (
-	coverStore = regexp.MustCompile(`(?m)^\t*AJ_COV\([0-9]+\);\n`)
-	coverTable = regexp.MustCompile(`(?s)\n/\* coverage: one counter per basic block \*/\n.*?\n__attribute__\(\(constructor\)\) static void aj_cov_init_\(void\) \{[^\n]*\n`)
+	coverStore = regexp.MustCompile(`(?m)^\t*DX_COV\([0-9]+\);\n`)
+	coverTable = regexp.MustCompile(`(?s)\n/\* coverage: one counter per basic block \*/\n.*?\n__attribute__\(\(constructor\)\) static void dx_cov_init_\(void\) \{[^\n]*\n`)
 	lineLine   = regexp.MustCompile(`(?m)^\t*#line [^\n]*\n`)
 )
 
@@ -25,7 +25,7 @@ var (
 // directives removed is the coverage unit.
 func TestCoverAddsOnly(t *testing.T) {
 	everything := func(*types.Package) bool { return true }
-	for _, path := range []string{"../../examples/kv.aj", "../../examples/lisp.aj", "../../examples/md.aj", "../../examples/pipe.aj", "../checker/testdata/ok/panics.aj", "../checker/testdata/ok/statics.aj"} {
+	for _, path := range []string{"../../examples/kv.dx", "../../examples/lisp.dx", "../../examples/md.dx", "../../examples/pipe.dx", "../checker/testdata/ok/panics.dx", "../checker/testdata/ok/statics.dx"} {
 		t.Run(path, func(t *testing.T) {
 			src, err := os.ReadFile(path)
 			if err != nil {
@@ -49,7 +49,7 @@ func TestCoverAddsOnly(t *testing.T) {
 				}
 				stores := 0
 				for i, u := range cov {
-					if strings.Contains(plain[i].C, "aj_cov") || strings.Contains(plain[i].C, "AJ_COV") {
+					if strings.Contains(plain[i].C, "dx_cov") || strings.Contains(plain[i].C, "DX_COV") {
 						t.Errorf("%s: the plain unit mentions coverage", u.Pkg.Path)
 					}
 					stores += len(coverStore.FindAllString(u.C, -1))
@@ -57,7 +57,7 @@ func TestCoverAddsOnly(t *testing.T) {
 					if stripped != plain[i].C {
 						t.Errorf("%s: the coverage unit without its counters is not the plain unit%s", u.Pkg.Path, firstDifference(stripped, plain[i].C))
 					}
-					if strings.Contains(stripped, "AJ_COV") || strings.Contains(stripped, "aj_cov") {
+					if strings.Contains(stripped, "DX_COV") || strings.Contains(stripped, "dx_cov") {
 						t.Errorf("%s: coverage text the test did not expect", u.Pkg.Path)
 					}
 				}
@@ -113,7 +113,7 @@ func TestCoverOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(plan.files) != 2 {
-		t.Fatalf("files %v: want dep.aj and fix.aj, and not the test file", plan.files)
+		t.Fatalf("files %v: want dep.dx and fix.dx, and not the test file", plan.files)
 	}
 	perPkg := map[string]int{}
 	for _, b := range plan.blocks {

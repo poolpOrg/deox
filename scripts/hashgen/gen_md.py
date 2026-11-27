@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/sha1/sha1.aj and std/md5/md5.aj: the rounds are generated.
+"""Writes std/sha1/sha1.dx and std/md5/md5.dx: the rounds are generated.
 
   gen_md.py sha1|md5 OUT
 """

@@ -1,14 +1,14 @@
 {
-  "name": "aljunalang",
-  "displayName": "aljunalang",
-  "description": "Syntax highlighting and language server client for aljunalang (.aj)",
+  "name": "deoxlang",
+  "displayName": "deoxlang",
+  "description": "Syntax highlighting and language server client for deoxlang (.dx)",
   "version": "0.1.0",
   "license": "ISC",
   "publisher": "poolporg",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/poolpOrg/aljunalang",
+    "url": "https://github.com/poolpOrg/deoxlang",
     "directory": "editors/vscode"
   },
   "engines": {
@@ -21,26 +21,26 @@
   "contributes": {
     "languages": [
       {
-        "id": "aljuna",
+        "id": "deox",
         "aliases": [
-          "aljunalang",
-          "aljuna"
+          "deoxlang",
+          "deox"
         ],
         "extensions": [
-          ".aj"
+          ".dx"
         ],
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
       {
-        "language": "aljuna",
-        "scopeName": "source.aljuna",
-        "path": "./syntaxes/aljuna.tmLanguage.json"
+        "language": "deox",
+        "scopeName": "source.deox",
+        "path": "./syntaxes/deox.tmLanguage.json"
       }
     ],
     "configurationDefaults": {
-      "[aljuna]": {
+      "[deox]": {
         "editor.formatOnSave": true,
         "editor.insertSpaces": true,
         "editor.tabSize": 4,
@@ -48,80 +48,80 @@
       }
     },
     "configuration": {
-      "title": "aljunalang",
+      "title": "deoxlang",
       "properties": {
-        "aljuna.path": {
+        "deox.path": {
           "type": "string",
-          "default": "aljuna",
-          "description": "The aljuna compiler: a name found on the PATH, or a full path."
+          "default": "deox",
+          "description": "The deox compiler: a name found on the PATH, or a full path."
         },
-        "aljuna.target": {
+        "deox.target": {
           "type": "string",
           "default": "",
-          "markdownDescription": "The platform packages are checked for, as `OS/ARCH`: `windows/amd64`, `darwin/arm64`, `linux-musl/amd64`. It selects the platform-suffixed files (`name_windows.aj`) and decides the `@build` conditions, so the files another system builds can be edited with diagnostics. Empty is this machine, or what `ALJUNA_OS` and `ALJUNA_ARCH` name in the server's environment.",
+          "markdownDescription": "The platform packages are checked for, as `OS/ARCH`: `windows/amd64`, `darwin/arm64`, `linux-musl/amd64`. It selects the platform-suffixed files (`name_windows.dx`) and decides the `@build` conditions, so the files another system builds can be edited with diagnostics. Empty is this machine, or what `DEOX_OS` and `DEOX_ARCH` name in the server's environment.",
           "pattern": "^$|^[a-z0-9-]+/[a-z0-9]+$"
         },
-        "aljuna.inlayHints": {
+        "deox.inlayHints": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show the inferred type of a `let` and the parameter names of a call's arguments. This sets `editor.inlayHints.enabled` for `.aj` files; the editor's own setting wins when it is set for the language."
+          "markdownDescription": "Show the inferred type of a `let` and the parameter names of a call's arguments. This sets `editor.inlayHints.enabled` for `.dx` files; the editor's own setting wins when it is set for the language."
         }
       }
     },
     "commands": [
       {
-        "command": "aljuna.restartServer",
-        "title": "aljunalang: Restart the language server"
+        "command": "deox.restartServer",
+        "title": "deoxlang: Restart the language server"
       }
     ],
     "semanticTokenScopes": [
       {
-        "language": "aljuna",
+        "language": "deox",
         "scopes": {
           "namespace": [
-            "entity.name.namespace.aljuna"
+            "entity.name.namespace.deox"
           ],
           "type": [
-            "entity.name.type.aljuna"
+            "entity.name.type.deox"
           ],
           "type.defaultLibrary": [
-            "support.type.aljuna"
+            "support.type.deox"
           ],
           "struct": [
-            "entity.name.type.struct.aljuna"
+            "entity.name.type.struct.deox"
           ],
           "enum": [
-            "entity.name.type.enum.aljuna"
+            "entity.name.type.enum.deox"
           ],
           "interface": [
-            "entity.name.type.interface.aljuna"
+            "entity.name.type.interface.deox"
           ],
           "typeParameter": [
-            "entity.name.type.parameter.aljuna"
+            "entity.name.type.parameter.deox"
           ],
           "parameter": [
-            "variable.parameter.aljuna"
+            "variable.parameter.deox"
           ],
           "variable": [
-            "variable.other.aljuna"
+            "variable.other.deox"
           ],
           "variable.readonly": [
-            "variable.other.constant.aljuna"
+            "variable.other.constant.deox"
           ],
           "property": [
-            "variable.other.property.aljuna"
+            "variable.other.property.deox"
           ],
           "enumMember": [
-            "variable.other.enummember.aljuna"
+            "variable.other.enummember.deox"
           ],
           "function": [
-            "entity.name.function.aljuna"
+            "entity.name.function.deox"
           ],
           "function.defaultLibrary": [
-            "support.function.aljuna"
+            "support.function.deox"
           ],
           "method": [
-            "entity.name.function.member.aljuna"
+            "entity.name.function.member.deox"
           ]
         }
       }

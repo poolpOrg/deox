@@ -15,10 +15,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/lexer"
-	"github.com/poolpOrg/aljunalang/internal/parser"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 // maxWidth is the line width past which a list literal written on one

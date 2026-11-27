@@ -1,4 +1,4 @@
-# aljunalang on Windows
+# deoxlang on Windows
 
 Programs build for Windows on x86-64 (`windows/amd64`), on Windows
 itself or from another system. This page says what to install and
@@ -30,8 +30,8 @@ is not a mingw-w64 compiler; it might be made to work with lld and
 its own `__int128` support, and nobody has tried.
 
 ```
-go build -o aljuna.exe ./cmd/aljuna
-aljuna build examples\hello\hello.aj
+go build -o deox.exe ./cmd/deox
+deox build examples\hello\hello.dx
 hello.exe
 ```
 
@@ -44,21 +44,21 @@ the compiler's support library are linked in. A program that uses
 OpenSSL, which MSYS2 has as `mingw-w64-ucrt-x86_64-openssl` and which
 then has to be found at run time (its DLLs on `PATH`, or beside the
 program); `sql` will need `sqlite3` the same way.
-`ALJUNA_OPENSSL_DIR` names an OpenSSL elsewhere (its `lib` is given
+`DEOX_OPENSSL_DIR` names an OpenSSL elsewhere (its `lib` is given
 to the linker).
 
-The cache of compiled objects is `%LocalAppData%\aljuna`, or
-`ALJUNA_CACHE`.
+The cache of compiled objects is `%LocalAppData%\deox`, or
+`DEOX_CACHE`.
 
 ## From Linux or macOS
 
-`aljuna build -target windows/amd64 -o prog.exe prog.aj` uses the
+`deox build -target windows/amd64 -o prog.exe prog.dx` uses the
 mingw-w64 cross compiler when it is installed: `apt install
 gcc-mingw-w64-x86-64` on Debian and Ubuntu, `brew install mingw-w64`
 on macOS. Without it the driver tries `zig cc -target
 x86_64-windows-gnu`, then `clang --target=x86_64-w64-mingw32`. This
 is how the continuous integration builds what its Windows machine
-then runs. `aljuna test` runs what it builds, so it takes only the
+then runs. `deox test` runs what it builds, so it takes only the
 machine it is on.
 
 ## What is different
@@ -77,7 +77,7 @@ separators, follows Go's `path/filepath`, and works on any system.
 delete them meanwhile, as on POSIX, and `os.rename` replaces a file
 that is open elsewhere (Windows 10 1607 and later). Nothing translates
 line ends: bytes are bytes; a source file with CRLF line ends compiles,
-and `aljuna fmt` writes LF. `os.remove` deletes a read-only file.
+and `deox fmt` writes LF. `os.remove` deletes a read-only file.
 
 **Modes and owners.** Windows keeps one permission per file, whether
 it may be written. `os.chmod` sets or clears it (the owner's write
@@ -104,7 +104,7 @@ separator a link may hold, and `os.read_link` gives it back with
 slashes, as it was written; an absolute one comes back as the
 Windows path it is. Junctions are read as links. The module fetcher refuses
 a repository whose links git could only write as files, because the
-tree would hash differently than everywhere else (`aljuna.sum`).
+tree would hash differently than everywhere else (`deox.sum`).
 
 **The console.** `print` writes Unicode to a console whatever its
 code page, and the program's arguments are read from the UTF-16
@@ -145,7 +145,7 @@ connections only, Windows' default.
 **Time zones.** Local time is the zone Windows is set to, with its
 rules for the year asked about. Named zones (`time.load_zone`) are
 read from a directory of TZif files, and Windows has none: set
-`ALJUNA_ZONEINFO` or `ZONEINFO` to one (MSYS2's `/usr/share/zoneinfo`,
+`DEOX_ZONEINFO` or `ZONEINFO` to one (MSYS2's `/usr/share/zoneinfo`,
 or the `zoneinfo` of any tzdata package).
 
 **TLS roots.** OpenSSL does not read the Windows certificate store,
@@ -167,7 +167,7 @@ from the program itself, as on Linux, when the program is under its
 
 ## Not there yet
 
-- Profiling (`ALJUNA_CPUPROFILE`, `ALJUNA_MEMPROFILE`,
+- Profiling (`DEOX_CPUPROFILE`, `DEOX_MEMPROFILE`,
   `runtime.start_cpu_profile`) and the task dump: there is no
   `SIGPROF` to sample with. They answer "not supported" and the
   program carries on.
@@ -175,7 +175,7 @@ from the program itself, as on Linux, when the program is under its
   the System V convention does. The driver refuses with that reason.
 - `windows/arm64`: the context switch is written for x86-64 only, and
   there is no machine to run one on (the hosted arm64 Windows
-  runners are for public repositories). `aljuna check -target
+  runners are for public repositories). `deox check -target
   windows/arm64` works.
 - The poller asks `select` about every socket a task waits on, and
   looks at pipes every millisecond or so: correct, and slower than
@@ -192,7 +192,7 @@ the tests of every standard package (`go test ./internal/testrun`)
 and the selftest of every example, and runs the examples a Linux
 machine cross-built. Tests of what Windows does not have
 (pseudo-terminals, the profiler, POSIX owners and modes, `sh`) are
-built for the other systems only, and a `windows_test.aj` beside
+built for the other systems only, and a `windows_test.dx` beside
 them asserts what Windows does instead. That job fails the workflow
 when it fails. The driver's own Go tests and the programs of the
 backends' suite run on Windows weekly and on pushes to the `platforms`
@@ -204,10 +204,10 @@ LLVM backend are skipped there.
 
 ## Working on the port
 
-The runtime is written against POSIX (`internal/cgen/runtime/aj.c`).
-What Windows needs is in `aj_os_windows.h`, which gives `aj.c` the
-POSIX calls it makes, and `aj_os_windows.c`, which implements them
-and the rest of `aj_os.h`. The parts that are text and nothing else
-(command-line quoting, UTF-16) are in `aj_os_wintext.h` and are
+The runtime is written against POSIX (`internal/cgen/runtime/deox.c`).
+What Windows needs is in `deox_os_windows.h`, which gives `deox.c` the
+POSIX calls it makes, and `deox_os_windows.c`, which implements them
+and the rest of `deox_os.h`. The parts that are text and nothing else
+(command-line quoting, UTF-16) are in `deox_os_wintext.h` and are
 tested on every system. CONTRIBUTING.md says how to test a change
 without a Windows machine.

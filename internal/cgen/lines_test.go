@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // TestDebugLines generates programs with and without line directives
@@ -22,7 +22,7 @@ var scopeMarker = regexp.MustCompile(`^\t*char [A-Za-z0-9_]+_in_\[0\];$`)
 
 func TestDebugLines(t *testing.T) {
 	directive := regexp.MustCompile(`^\t*#line ([0-9]+) "(.*)"$`)
-	for _, path := range []string{"../../examples/kv.aj", "../../examples/lisp.aj", "../../examples/md.aj", "../checker/testdata/ok/panics.aj", "../checker/testdata/ok/statics.aj"} {
+	for _, path := range []string{"../../examples/kv.dx", "../../examples/lisp.dx", "../../examples/md.dx", "../checker/testdata/ok/panics.dx", "../checker/testdata/ok/statics.dx"} {
 		t.Run(path, func(t *testing.T) {
 			src, err := os.ReadFile(path)
 			if err != nil {
@@ -53,7 +53,7 @@ func TestDebugLines(t *testing.T) {
 				}
 				var kept []string
 				lines := strings.Split(u.C, "\n")
-				// Whether the line being read is numbered in a .aj file,
+				// Whether the line being read is numbered in a .dx file,
 				// and whether the directive saying so is right above it.
 				inSource, fresh := false, false
 				described := false
@@ -89,7 +89,7 @@ func TestDebugLines(t *testing.T) {
 							t.Errorf("%s:%d: returns to line %d of the generated file, want %d", u.File, n+1, num, n+2)
 						}
 						inSource = false
-					case strings.HasSuffix(m[2], ".aj"):
+					case strings.HasSuffix(m[2], ".dx"):
 						if !strings.HasPrefix(m[2], "/") {
 							t.Errorf("%s:%d: a relative source path: %s", u.File, n+1, m[2])
 						}
@@ -119,7 +119,7 @@ func TestDebugLineOfStatement(t *testing.T) {
 		"    let s = f\"n={n}\"\n" + // 3: several lines of C
 		"    print(s)\n" + // 4
 		"}\n"
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lines.aj", []byte(src))
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lines.dx", []byte(src))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -131,7 +131,7 @@ func TestDebugLineOfStatement(t *testing.T) {
 	lines := strings.Split(c, "\n")
 	on := map[string][]string{} // source line -> the C lines put on it
 	for i := 0; i+1 < len(lines); i++ {
-		if !strings.HasPrefix(lines[i], "#line ") || !strings.HasSuffix(lines[i], "lines.aj\"") {
+		if !strings.HasPrefix(lines[i], "#line ") || !strings.HasSuffix(lines[i], "lines.dx\"") {
 			continue
 		}
 		num := strings.Fields(lines[i])[1]
@@ -146,13 +146,13 @@ func TestDebugLineOfStatement(t *testing.T) {
 		return false
 	}
 	for _, want := range []struct{ line, text string }{
-		{"1", "aje_main_f_main(void) {"},
-		{"1", "AJ_STACK_CHECK();"},
+		{"1", "dxe_main_f_main(void) {"},
+		{"1", "DX_STACK_CHECK();"},
 		{"2", "n_1 = "},
-		{"3", "aj_sb_new()"},
-		{"3", "aj_sb_push_int("},
-		{"3", "aj_sb_into_string("},
-		{"4", "ajf_print("},
+		{"3", "dx_sb_new()"},
+		{"3", "dx_sb_push_int("},
+		{"3", "dx_sb_into_string("},
+		{"4", "dxf_print("},
 	} {
 		if !has(want.line, want.text) {
 			t.Errorf("line %s lacks %q; it has %q", want.line, want.text, on[want.line])

@@ -1,21 +1,21 @@
-id = "aljuna"
-name = "aljunalang"
+id = "deox"
+name = "deoxlang"
 version = "0.1.0"
 schema_version = 1
-authors = ["The aljunalang authors"]
-description = "aljunalang (.aj): highlighting from the tree-sitter grammar, and the language server"
-repository = "https://github.com/poolpOrg/aljunalang"
+authors = ["The deoxlang authors"]
+description = "deoxlang (.dx): highlighting from the tree-sitter grammar, and the language server"
+repository = "https://github.com/poolpOrg/deoxlang"
 
-# The grammar lives in this repository, under editors/tree-sitter-aljuna.
+# The grammar lives in this repository, under editors/tree-sitter-deox.
 # Zed builds it from its src/ at the commit named here: set rev to the
 # commit you are on (git rev-parse HEAD). For a grammar on disk, while
 # working on it, repository takes a file:// URL of the clone instead.
-[grammars.aljuna]
-repository = "https://github.com/poolpOrg/aljunalang"
+[grammars.deox]
+repository = "https://github.com/poolpOrg/deoxlang"
 rev = "main"
-path = "editors/tree-sitter-aljuna"
+path = "editors/tree-sitter-deox"
 
-# `aljuna lsp`, found on the PATH: see src/lib.rs.
-[language_servers.aljuna]
-name = "aljuna lsp"
-languages = ["aljuna"]
+# `deox lsp`, found on the PATH: see src/lib.rs.
+[language_servers.deox]
+name = "deox lsp"
+languages = ["deox"]

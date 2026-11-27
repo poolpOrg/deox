@@ -56,7 +56,7 @@ func packed(vs ...uint64) []byte {
 // with a count before each value, strings numbered as listed, and the
 // first sample's location ids unpacked, as some writers leave them.
 func sample() []byte {
-	strs := []string{"", "samples", "count", "cpu", "nanoseconds", "main.main", "main.work", "main.spin", "main.cold", "prog.aj"}
+	strs := []string{"", "samples", "count", "cpu", "nanoseconds", "main.main", "main.work", "main.spin", "main.cold", "prog.dx"}
 	return msgOf(func(e *enc) {
 		e.data(1, msgOf(func(e *enc) { e.num(1, 1); e.num(2, 2) }))
 		e.data(1, msgOf(func(e *enc) { e.num(1, 3); e.num(2, 4) }))
@@ -99,7 +99,7 @@ func TestParse(t *testing.T) {
 		t.Errorf("period %d %v, duration %d, time %d", p.Period, p.PeriodType, p.DurationNanos, p.TimeNanos)
 	}
 	want := Sample{
-		Stack:  []Frame{{"main.spin", "prog.aj", 30}, {"main.work", "prog.aj", 20}, {"main.main", "prog.aj", 10}},
+		Stack:  []Frame{{"main.spin", "prog.dx", 30}, {"main.work", "prog.dx", 20}, {"main.main", "prog.dx", 10}},
 		Values: []int64{7, 70},
 	}
 	if len(p.Samples) != 4 || !reflect.DeepEqual(p.Samples[0], want) {

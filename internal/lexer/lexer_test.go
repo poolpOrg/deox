@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 func kinds(t *testing.T, src string) []token.Kind {

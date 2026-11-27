@@ -14,7 +14,7 @@ import (
 )
 
 // The Windows half of the runtime keeps what is only text in a header
-// that compiles anywhere (runtime/aj_os_wintext.h): the quoting of a
+// that compiles anywhere (runtime/deox_os_wintext.h): the quoting of a
 // command line, its reading, and UTF-8 to and from UTF-16. These tests
 // build it with this machine's C compiler and compare it with Go.
 
@@ -24,7 +24,7 @@ import (
 const wintextHarness = `
 #include <stdio.h>
 #include <stdlib.h>
-#include "aj_os_wintext.h"
+#include "deox_os_wintext.h"
 
 static char *slurp(size_t *len) {
 	size_t cap = 1 << 16, n = 0;
@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
 		const char *rec = in + start;
 		size_t n = i - start;
 		start = i + 1;
-		aj_wt_buf out = { NULL, 0, 0, false };
+		dx_wt_buf out = { NULL, 0, 0, false };
 		if (strcmp(mode, "quote") == 0) {
 			/* program, then arguments */
 			size_t a = 0;
@@ -57,34 +57,34 @@ int main(int argc, char **argv) {
 			for (size_t j = 0; j <= n; j++) {
 				if (j < n && rec[j] != 1) continue;
 				if (k == 0) {
-					if (!aj_wt_quote_program(&out, rec + a, j - a)) aj_wt_put(&out, "<refused>", 9);
+					if (!dx_wt_quote_program(&out, rec + a, j - a)) dx_wt_put(&out, "<refused>", 9);
 				} else {
-					aj_wt_putc(&out, ' ');
-					aj_wt_quote_arg(&out, rec + a, j - a);
+					dx_wt_putc(&out, ' ');
+					dx_wt_quote_arg(&out, rec + a, j - a);
 				}
 				k++;
 				a = j + 1;
 			}
 		} else if (strcmp(mode, "split") == 0) {
-			aj_wt_buf args = { NULL, 0, 0, false };
-			int c = aj_wt_split_cmdline(rec, n, &args);
+			dx_wt_buf args = { NULL, 0, 0, false };
+			int c = dx_wt_split_cmdline(rec, n, &args);
 			const char *p = args.p;
 			for (int k = 0; k < c; k++) {
-				if (k > 0) aj_wt_putc(&out, 1);
-				aj_wt_put(&out, p, strlen(p));
+				if (k > 0) dx_wt_putc(&out, 1);
+				dx_wt_put(&out, p, strlen(p));
 				p += strlen(p) + 1;
 			}
 			free(args.p);
 		} else if (strcmp(mode, "utf16") == 0) {
 			size_t wn = 0;
-			uint16_t *w = aj_wt_to_utf16(rec, n, &wn);
+			uint16_t *w = dx_wt_to_utf16(rec, n, &wn);
 			if (w == NULL) return 3;
 			for (size_t k = 0; k < wn; k++) {
 				char hex[8];
 				snprintf(hex, sizeof hex, "%04x", w[k]);
-				aj_wt_put(&out, hex, 4);
+				dx_wt_put(&out, hex, 4);
 			}
-			if (w[wn] != 0) aj_wt_put(&out, "<unterminated>", 14);
+			if (w[wn] != 0) dx_wt_put(&out, "<unterminated>", 14);
 			free(w);
 		} else if (strcmp(mode, "utf8") == 0) {
 			/* hex units in, bytes out */
@@ -95,15 +95,15 @@ int main(int argc, char **argv) {
 				w[k] = (uint16_t)strtoul(hex, NULL, 16);
 			}
 			size_t sn = 0;
-			char *s = aj_wt_to_utf8(w, wn, &sn);
+			char *s = dx_wt_to_utf8(w, wn, &sn);
 			if (s == NULL) return 3;
-			aj_wt_put(&out, s, sn);
-			if (s[sn] != 0) aj_wt_put(&out, "<unterminated>", 14);
+			dx_wt_put(&out, s, sn);
+			if (s[sn] != 0) dx_wt_put(&out, "<unterminated>", 14);
 			free(s);
 			free(w);
 		} else if (strcmp(mode, "tail") == 0) {
-			char d = (char)('0' + aj_wt_utf8_tail(rec, n));
-			aj_wt_putc(&out, d);
+			char d = (char)('0' + dx_wt_utf8_tail(rec, n));
+			dx_wt_putc(&out, d);
 		}
 		fwrite(out.p, 1, out.len, stdout);
 		fputc(2, stdout);
@@ -120,11 +120,11 @@ func buildWintext(t *testing.T) string {
 		t.Skip("no C compiler")
 	}
 	dir := t.TempDir()
-	h, err := runtimeFS.ReadFile("runtime/aj_os_wintext.h")
+	h, err := runtimeFS.ReadFile("runtime/deox_os_wintext.h")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string]string{"aj_os_wintext.h": string(h), "harness.c": wintextHarness} {
+	for name, content := range map[string]string{"deox_os_wintext.h": string(h), "harness.c": wintextHarness} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -515,7 +515,7 @@ func TestWindowsRuntimeWarnings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	flags := []string{"-std=gnu11", "-O2", "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00", "-Wall", "-Wextra", "-fsyntax-only", filepath.Join(dir, "aj.c")}
+	flags := []string{"-std=gnu11", "-O2", "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00", "-Wall", "-Wextra", "-fsyntax-only", filepath.Join(dir, "deox.c")}
 	compilers := [][]string{{"x86_64-w64-mingw32-gcc"}, {"clang", "--target=x86_64-w64-mingw32"}}
 	ran := 0
 	for _, cc := range compilers {
@@ -534,7 +534,7 @@ func TestWindowsRuntimeWarnings(t *testing.T) {
 		out, err := exec.Command(cc[0], append(append([]string{}, cc[1:]...), flags...)...).CombinedOutput()
 		var bad []string
 		for _, line := range strings.Split(string(out), "\n") {
-			if strings.Contains(line, "error:") || (strings.Contains(line, "warning:") && strings.Contains(line, "aj_os_win")) {
+			if strings.Contains(line, "error:") || (strings.Contains(line, "warning:") && strings.Contains(line, "dx_os_win")) {
 				bad = append(bad, line)
 			}
 		}

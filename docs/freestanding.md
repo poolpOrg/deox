@@ -2,7 +2,7 @@
 
 Status: a sketch, not a decision. Nothing here is implemented. It is
 written to find out what a kernel, a boot loader or firmware would need
-from aljunalang, and how much of that is a new build mode rather than
+from deoxlang, and how much of that is a new build mode rather than
 new language.
 
 ## What stands in the way today
@@ -11,16 +11,16 @@ A program is a hosted program. Every build links the runtime in
 `internal/cgen/runtime`, and the runtime is written against an
 operating system:
 
-- `aj.h` includes libc and POSIX (`stdio.h`, `pthread.h`, `spawn.h`,
-  `dirent.h`, `unistd.h`, ...), and generated code includes `aj.h`.
+- `deox.h` includes libc and POSIX (`stdio.h`, `pthread.h`, `spawn.h`,
+  `dirent.h`, `unistd.h`, ...), and generated code includes `deox.h`.
 - Allocation is `malloc`, `calloc`, `realloc` and `free` behind the
-  memory profiler's wrappers (`aj_malloc` and the rest).
+  memory profiler's wrappers (`dx_malloc` and the rest).
 - A panic prints with `fprintf`, walks the stack with the unwinder, runs
-  the destructors on the pad stack (`aj_pad_push`, `aj_unwind`), flushes
+  the destructors on the pad stack (`dx_pad_push`, `dx_unwind`), flushes
   coverage and profiles, and calls `abort`.
 - Tasks are `mmap`'d stacks scheduled over a pool of pthreads, and a
   poller thread runs epoll or kqueue (§6.1, §6.2).
-- The prologue check reads `aj_stack_mask` and assumes a stack aligned
+- The prologue check reads `dx_stack_mask` and assumes a stack aligned
   to its own size (§6.1).
 
 None of this is wrong for a hosted program. A kernel has none of it
@@ -40,21 +40,21 @@ a scheduler.
 4. The hosted build is unchanged, and pays nothing for any of this.
 
 Non-goals, for the first version: tasks and channels in a freestanding
-build, a kernel written entirely in aljunalang (boot code and interrupt
+build, a kernel written entirely in deoxlang (boot code and interrupt
 entry stay in assembly), and any target other than x86-64 and arm64.
 
 ## The target
 
 A freestanding build is a target, as `windows/amd64` is: `-target
 none/amd64` and `-target none/arm64`. `none` joins the systems of §8.5,
-so that a file can be selected by its name (`page_none_amd64.aj`) or by
+so that a file can be selected by its name (`page_none_amd64.dx`) or by
 `@build(os == "none")`, and every tool reads a package the same way for
 it.
 
 The C compiler is given `-ffreestanding -fno-builtin -nostdlib
 -mno-red-zone` (and, on x86-64, `-mgeneral-regs-only` unless the host
 saves vector state), and the result is an object, not an executable:
-`aljuna build -target none/amd64 -o kernel_part.o`. The host links it.
+`deox build -target none/amd64 -o kernel_part.o`. The host links it.
 
 Separate compilation (§8.7) and the LLVM backend need nothing new: the
 IR has no libc in it, and its C unit is generated against the same
@@ -64,13 +64,13 @@ headers as the C backend's.
 
 The runtime becomes a core and a hosted half:
 
-- **core** (`aj_core.h`, `aj_core.c`): strings, string builders, lists,
+- **core** (`dx_core.h`, `dx_core.c`): strings, string builders, lists,
   maps, boxes and their counts, slices, conversions, formatting into a
   builder, the checks' failure paths, the pad stack and destructors on
   unwind. It includes only what a freestanding C compiler provides:
   `stddef.h`, `stdint.h`, `stdbool.h`, `stdarg.h`, `limits.h`, and the
   compiler's own `__builtin_memcpy` and friends.
-- **hosted** (`aj.h`, `aj.c` and the `aj_os_*` files as today): tasks,
+- **hosted** (`deox.h`, `deox.c` and the `deox_os_*` files as today): tasks,
   the scheduler, the poller, files, sockets, processes, signals, time,
   profiles, the unwinder walk for traces, `print`.
 
@@ -79,7 +79,7 @@ only, and generated code that needs the hosted half does not compile,
 because the checker has refused it first (below).
 
 Most of the work is here, and most of it is mechanical: separating what
-`aj.c` mixes today. The rule is that the core may call only the hooks.
+`deox.c` mixes today. The rule is that the core may call only the hooks.
 
 ## The hooks
 
@@ -87,12 +87,12 @@ What a freestanding build asks of its host, as C functions the host
 defines:
 
 ```c
-void *aj_host_alloc(size_t size, size_t align);   /* NULL when out of memory */
-void  aj_host_free(void *p, size_t size);         /* the size it was allocated with */
-void *aj_host_realloc(void *p, size_t old, size_t size, size_t align);
-_Noreturn void aj_host_panic(const char *msg, size_t len);
-void  aj_host_write(const char *p, size_t len);   /* print and eprint; may drop */
-void *aj_host_stack_low(void);                     /* the current stack's limit */
+void *dx_host_alloc(size_t size, size_t align);   /* NULL when out of memory */
+void  dx_host_free(void *p, size_t size);         /* the size it was allocated with */
+void *dx_host_realloc(void *p, size_t old, size_t size, size_t align);
+_Noreturn void dx_host_panic(const char *msg, size_t len);
+void  dx_host_write(const char *p, size_t len);   /* print and eprint; may drop */
+void *dx_host_stack_low(void);                     /* the current stack's limit */
 ```
 
 `free` and `realloc` take the size because a kernel allocator usually
@@ -110,7 +110,7 @@ does. Under `os == "none"` the checker reports, as an error with its
 fix, a use of:
 
 - `spawn`, `chan`, `select`, receive and send. Concurrency is the
-  host's: it runs its own scheduler, and calls into aljunalang code from
+  host's: it runs its own scheduler, and calls into deoxlang code from
   whichever context it likes.
 - Any standard package marked hosted. `os`, `net`, `process`, `time`
   (the clock half), `runtime`'s profiles and task dumps, `sync`'s
@@ -121,13 +121,13 @@ fix, a use of:
   `aes`, ...) build unchanged. That is most of the library.
 - `runtime.with_stack`, which needs the stack allocator.
 
-`print` stays, and writes through `aj_host_write`.
+`print` stays, and writes through `dx_host_write`.
 
 ## Panics
 
 A failed check, an explicit `panic` or out of memory calls the core's
 panic, which runs the destructors on the pad stack, as today, and then
-`aj_host_panic` with the message. No trace: a stack walk needs unwind
+`dx_host_panic` with the message. No trace: a stack walk needs unwind
 tables, and their reader is libgcc's. A host that wants a trace walks
 frame pointers itself; the build passes `-fno-omit-frame-pointer`.
 
@@ -141,8 +141,8 @@ skip them is a later decision.
 
 The prologue check is kept, with its global mask and margin, but its
 bound comes from the host. A freestanding build compiles the check as
-"stack pointer below `aj_stack_limit` plus the margin", where
-`aj_stack_limit` is a per-CPU variable the host sets when it switches
+"stack pointer below `dx_stack_limit` plus the margin", where
+`dx_stack_limit` is a per-CPU variable the host sets when it switches
 stacks. That is one load and one compare, as now. The host decides what
 a stack is; the language decides only that overflow is a panic and not
 a silent write into the next page.
@@ -192,7 +192,7 @@ too (drivers over `/dev/mem`, shared memory, lock-free structures):
   lowering, for a small gain. It stays an open question (§11), not part
   of this.
 - **No interrupt calling convention.** The entry stub is assembly that
-  saves the frame and calls an aljunalang function with C's
+  saves the frame and calls a deoxlang function with C's
   representation (§9's callbacks already require that representation).
 
 ## How it would be built
@@ -205,21 +205,21 @@ In order, each step shipping on its own:
    follows, since the boundary is documented by the include graph.
 2. **The `none` target** in the checker (§8.5's system list, the hosted
    packages' `@build`, the refusals above) and in the driver (flags,
-   object output). Test: `aljuna check -target none/amd64` over the
+   object output). Test: `deox check -target none/amd64` over the
    standard library sorts its packages into the ones that build and the
    ones that are refused, with nothing in between.
 3. **The hooks and panic path.** Test: a C harness under `-ffreestanding
    -nostdlib`, linked statically against a freestanding object, run
    with `qemu-x86_64` user mode or as a static ELF. It exercises
    strings, maps, JSON and a deliberate overflow, and checks the
-   message that reaches `aj_host_panic`.
+   message that reaches `dx_host_panic`.
 4. **Volatile, atomics with orders, `@packed`/`@align`, `@section`,
    `@export`.** Each with a checker test and a backend test that reads
    the generated C or IR.
 5. **A boot test**: a multiboot2 kernel for x86-64 under
    `qemu-system-x86_64` and an arm64 `virt` one, with a few hundred lines
    of assembly and C for entry, a bump allocator, a serial port written
-   through `volatile.write`, and aljunalang code that parses a
+   through `volatile.write`, and deoxlang code that parses a
    compressed initrd with `zstd` and prints its listing. If that boots
    and a panic in it reaches the serial port with its message, the
    design holds.
@@ -264,7 +264,7 @@ turns that into a panic, provided the shadow stack is laid out as the
 check expects, which the runtime controls.
 
 As a target, `wasm32-wasi` is a host of the hooks above: allocation on
-the module's own heap, `aj_host_write` on `fd_write`, `aj_host_panic` on
+the module's own heap, `dx_host_write` on `fd_write`, `dx_host_panic` on
 `proc_exit` after the message. The packages that are only computation
 (`json`, `regex`, `zstd`, the hashes and ciphers) work as soon as the
 core does; `os`'s files and `time` follow WASI; `net`, `process`, `pty`
@@ -294,7 +294,7 @@ The steps, after the first three of the freestanding build:
 - Whether the margin under a checked frame, 64 KiB in a hosted build, is
   the host's to set, and how a leaf's 8 KiB rule scales with it.
 - Whether tasks come back later in a freestanding build, scheduled by
-  the host through hooks (`aj_host_switch`, `aj_host_park`) rather than
+  the host through hooks (`dx_host_switch`, `dx_host_park`) rather than
   pthreads. The runtime's context switch is already its own assembly
   and would carry over.
 - Whether `none` is one target or two: a kernel (`-mno-red-zone`, no

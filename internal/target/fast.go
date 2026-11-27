@@ -17,11 +17,11 @@ import (
 const FastLevel = "-O0"
 
 // TCC returns the Tiny C Compiler a fast build tries first, "" for
-// none: $ALJUNA_TCC when it is set, else tcc when it is on PATH and $CC
+// none: $DEOX_TCC when it is set, else tcc when it is on PATH and $CC
 // does not name another compiler. getenv reads the environment, has
 // reports whether a program is on PATH.
 func TCC(getenv func(string) string, has func(string) bool) string {
-	if t := getenv("ALJUNA_TCC"); t != "" {
+	if t := getenv("DEOX_TCC"); t != "" {
 		return t
 	}
 	if getenv("CC") == "" && has("tcc") {

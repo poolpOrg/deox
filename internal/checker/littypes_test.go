@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/ast"
 )
 
 // TestLiteralTypes checks that every literal of a checked package has a

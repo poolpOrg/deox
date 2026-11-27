@@ -1,4 +1,4 @@
-# aljunalang on macOS
+# deoxlang on macOS
 
 Programs build for macOS on Apple silicon (`darwin/arm64`), on the
 machine itself. This page says what to install and what is different
@@ -10,8 +10,8 @@ The Command Line Tools (`xcode-select --install`) are the C compiler,
 the linker, `dsymutil` and lldb. Go builds the driver:
 
 ```
-go build -o aljuna ./cmd/aljuna
-./aljuna build examples/hello/hello.aj
+go build -o deox ./cmd/deox
+./deox build examples/hello/hello.dx
 ./hello
 ```
 
@@ -20,7 +20,7 @@ A program that uses `tls`, `https`, `wss`, `pkey`, `rsa`, `ecdsa`,
 and Homebrew keeps its own off the default path: `brew install
 openssl@3`, and the driver finds it (`brew --prefix openssl@3`, or
 where Homebrew puts it when `brew` is not on `PATH`).
-`ALJUNA_OPENSSL_DIR` names one elsewhere.
+`DEOX_OPENSSL_DIR` names one elsewhere.
 
 The LLVM backend (`-backend=llvm`) wants a `clang` that reads LLVM IR,
 which Apple's does.
@@ -45,7 +45,7 @@ again to give it yours.
 
 **Debug information.** The linker leaves a `-g` build's debug
 information in the object files, in the cache, and writes into the
-program only where they are. `aljuna build -g` runs `dsymutil`, which
+program only where they are. `deox build -g` runs `dsymutil`, which
 gathers it into `PROGRAM.dSYM` beside the program: lldb reads it from
 there, and so does a panic's trace, a profile and a task dump for
 files and lines. Move the bundle with the program. Without it the
@@ -56,10 +56,10 @@ is made at build time all the same.
 
 **Debuggers.** lldb is the debugger; `docs/debugging.md` says what
 the script adds. A breakpoint by a function's source name is
-`aljuna-break main.parse`: the symbol of that name which lets gdb
+`deox-break main.parse`: the symbol of that name which lets gdb
 take `break main.parse` is an ELF one, and lldb matches a name
 against the C name when the debug information has both (`breakpoint
-set -n aje_main_f_parse` works, as does a file and a line).
+set -n dxe_main_f_parse` works, as does a file and a line).
 
 **File names.** The file system keeps a name as it was written and
 finds it under any composition of its accents; tools differ on which
@@ -77,10 +77,10 @@ moves out of the function (`f.cold.1`); a trace names the function.
 
 ## Not there yet
 
-- `darwin/amd64`: type-checks (`aljuna check -target darwin/amd64`)
+- `darwin/amd64`: type-checks (`deox check -target darwin/amd64`)
   and its units compile to objects; nothing has linked or run one.
 - Building for macOS from another system needs a macOS SDK
-  (`-sysroot`, `$ALJUNA_SYSROOT`) or `zig cc`; the driver says what is
+  (`-sysroot`, `$DEOX_SYSROOT`) or `zig cc`; the driver says what is
   missing.
 
 ## What is tested

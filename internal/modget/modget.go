@@ -13,9 +13,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/parser"
 	"sort"
 )
 
@@ -23,7 +23,7 @@ var hexRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 
 // Get resolves every git require reachable from the module above dir,
 // direct or through a dependency's own manifest, fetches each at its
-// version into the cache, and writes aljuna.lock at the module root.
+// version into the cache, and writes deox.lock at the module root.
 // Progress goes to out.
 func Get(dir string, out io.Writer) error {
 	m, err := checker.FindModule(dir)
@@ -59,7 +59,7 @@ func Get(dir string, out io.Writer) error {
 		}
 		key := checker.SumKey(prefix, commit)
 		if old := known[key]; old != "" && old != hash {
-			return "", fmt.Errorf("%s at commit %s hashes to %s, but %s recorded %s: the module cache (%s) or the repository does not hold what was fetched before; remove that directory and run aljuna get again, and do not build until the two agree", prefix, commit[:12], hash, checker.SumName, old, cache)
+			return "", fmt.Errorf("%s at commit %s hashes to %s, but %s recorded %s: the module cache (%s) or the repository does not hold what was fetched before; remove that directory and run deox get again, and do not build until the two agree", prefix, commit[:12], hash, checker.SumName, old, cache)
 		}
 		if old := before[prefix]; old != nil && old.Commit != commit && old.URL == r.URL && old.Version == r.Version {
 			fmt.Fprintf(out, "moved %s %s: %s was pinned, the remote now has %s\n", prefix, r.Version, old.Commit[:12], commit[:12])
@@ -102,7 +102,7 @@ func Get(dir string, out io.Writer) error {
 }
 
 // Verify hashes every git dependency in the module cache again and
-// compares it with aljuna.sum: the check the compiler does not make on
+// compares it with deox.sum: the check the compiler does not make on
 // each build. It reports every module that differs and fails if any did.
 func Verify(dir string, out io.Writer) error {
 	m, err := checker.LoadModule(dir)
@@ -154,7 +154,7 @@ func Verify(dir string, out io.Writer) error {
 // runs Get. A require no source file imports is removed; an import that
 // no require provides is an error naming the line to add, since a
 // dependency is always written with the URL it comes from and that
-// cannot be guessed. Every `.aj` file under the module root counts,
+// cannot be guessed. Every `.dx` file under the module root counts,
 // test files and files for other platforms included; a directory with
 // its own manifest is another module and is not read, nor is one whose
 // name starts with a dot or an underscore, nor testdata.
@@ -253,7 +253,7 @@ func moduleImports(root string) ([]sourceImport, error) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(name, ".aj") {
+		if !strings.HasSuffix(name, ".dx") {
 			return nil
 		}
 		st, err := d.Info()
@@ -319,7 +319,7 @@ func resolveVersion(url, version string) (string, error) {
 
 // expandHash clones to a temporary directory to resolve a short hash.
 func expandHash(url, short string) (string, error) {
-	tmp, err := os.MkdirTemp("", "aljuna-get-")
+	tmp, err := os.MkdirTemp("", "deox-get-")
 	if err != nil {
 		return "", err
 	}
@@ -364,7 +364,7 @@ func fetch(url, commit, cache string) error {
 // a plain file holding the link's target, which is what it does where
 // it cannot make links (Windows without Developer Mode or an
 // administrator's rights). Such a tree would hash differently from the
-// same commit fetched anywhere else, and aljuna.sum would call it
+// same commit fetched anywhere else, and deox.sum would call it
 // tampered with; and a program reading through the link would read the
 // target's name instead of its contents.
 func checkLinks(dir string) error {
@@ -380,7 +380,7 @@ func checkLinks(dir string) error {
 		}
 		st, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(path)))
 		if err != nil || st.Mode()&os.ModeSymlink == 0 {
-			return fmt.Errorf("the repository holds a symbolic link, %s, and git could not make it here, so the tree would not be the one aljuna.sum records. On Windows, turn on Developer Mode (Settings, System, For developers) or run as an administrator, then fetch again", path)
+			return fmt.Errorf("the repository holds a symbolic link, %s, and git could not make it here, so the tree would not be the one deox.sum records. On Windows, turn on Developer Mode (Settings, System, For developers) or run as an administrator, then fetch again", path)
 		}
 	}
 	return nil

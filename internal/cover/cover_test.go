@@ -19,12 +19,12 @@ func mustParse(t *testing.T, text string) *Profile {
 }
 
 func TestParse(t *testing.T) {
-	p := mustParse(t, "mode: set\nb.aj:3.1,4.2 2 0\na dir/a:b.aj:10.5,10.9 1 1\na dir/a:b.aj:2.5,2.9 1 0\n")
+	p := mustParse(t, "mode: set\nb.dx:3.1,4.2 2 0\na dir/a:b.dx:10.5,10.9 1 1\na dir/a:b.dx:2.5,2.9 1 0\n")
 	if p.Mode != "set" || len(p.Blocks) != 3 {
 		t.Fatalf("got %+v", p)
 	}
 	// Sorted by file, then position; a name may hold spaces and colons.
-	want := Block{File: "a dir/a:b.aj", StartLine: 2, StartCol: 5, EndLine: 2, EndCol: 9, Stmts: 1}
+	want := Block{File: "a dir/a:b.dx", StartLine: 2, StartCol: 5, EndLine: 2, EndCol: 9, Stmts: 1}
 	if p.Blocks[0] != want {
 		t.Errorf("first block %+v, want %+v", p.Blocks[0], want)
 	}
@@ -38,8 +38,8 @@ func TestParse(t *testing.T) {
 	if again := mustParse(t, out.String()); len(again.Blocks) != 3 || again.Blocks[2] != p.Blocks[2] {
 		t.Errorf("a profile does not survive being written and read:\n%s", out.String())
 	}
-	for _, bad := range []string{"", "a.aj:1.1,1.2 1 1\n", "mode: fast\n", "mode: set\na.aj 1 1\n", "mode: set\na.aj:1.1,1.2 x 1\n",
-		"mode: set\na.aj:1,1.2 1 1\n", "mode: set\na.aj:0.1,1.2 1 1\n", "mode: set\na.aj:1.1,1.2 1\n", "mode: set\n" + strings.Repeat("x", maxLine+1) + "\n"} {
+	for _, bad := range []string{"", "a.dx:1.1,1.2 1 1\n", "mode: fast\n", "mode: set\na.dx 1 1\n", "mode: set\na.dx:1.1,1.2 x 1\n",
+		"mode: set\na.dx:1,1.2 1 1\n", "mode: set\na.dx:0.1,1.2 1 1\n", "mode: set\na.dx:1.1,1.2 1\n", "mode: set\n" + strings.Repeat("x", maxLine+1) + "\n"} {
 		if _, err := Parse(strings.NewReader(bad)); err == nil {
 			t.Errorf("no error for %.40q", bad)
 		}
@@ -47,8 +47,8 @@ func TestParse(t *testing.T) {
 }
 
 func TestMerge(t *testing.T) {
-	a := mustParse(t, "mode: set\nf.aj:1.1,1.5 2 0\nf.aj:2.1,2.5 1 1\n")
-	b := mustParse(t, "mode: set\nf.aj:1.1,1.5 2 1\nf.aj:2.1,2.5 1 1\ng.aj:1.1,1.5 3 0\n")
+	a := mustParse(t, "mode: set\nf.dx:1.1,1.5 2 0\nf.dx:2.1,2.5 1 1\n")
+	b := mustParse(t, "mode: set\nf.dx:1.1,1.5 2 1\nf.dx:2.1,2.5 1 1\ng.dx:1.1,1.5 3 0\n")
 	m, err := Merge(a, b)
 	if err != nil {
 		t.Fatal(err)
@@ -56,11 +56,11 @@ func TestMerge(t *testing.T) {
 	// A block that ran anywhere ran, and stays a 1.
 	var got strings.Builder
 	m.Write(&got)
-	if want := "mode: set\nf.aj:1.1,1.5 2 1\nf.aj:2.1,2.5 1 1\ng.aj:1.1,1.5 3 0\n"; got.String() != want {
+	if want := "mode: set\nf.dx:1.1,1.5 2 1\nf.dx:2.1,2.5 1 1\ng.dx:1.1,1.5 3 0\n"; got.String() != want {
 		t.Errorf("merged set profiles:\n%swant\n%s", got.String(), want)
 	}
-	c := mustParse(t, "mode: count\nf.aj:1.1,1.5 2 3\n")
-	d := mustParse(t, "mode: atomic\nf.aj:1.1,1.5 2 4\n")
+	c := mustParse(t, "mode: count\nf.dx:1.1,1.5 2 3\n")
+	d := mustParse(t, "mode: atomic\nf.dx:1.1,1.5 2 4\n")
 	m, err = Merge(c, d)
 	if err != nil || m.Blocks[0].Count != 7 {
 		t.Errorf("merged counts: %+v, %v; want 7", m, err)
@@ -68,7 +68,7 @@ func TestMerge(t *testing.T) {
 	if _, err := Merge(a, c); err == nil {
 		t.Error("a set profile merged with a count profile")
 	}
-	if _, err := Merge(a, mustParse(t, "mode: set\nf.aj:1.1,1.5 9 0\n")); err == nil {
+	if _, err := Merge(a, mustParse(t, "mode: set\nf.dx:1.1,1.5 9 0\n")); err == nil {
 		t.Error("profiles of different sources merged")
 	}
 	if Percent(0, 0) != 0 || Percent(1, 4) != 25 {
@@ -78,8 +78,8 @@ func TestMerge(t *testing.T) {
 
 func TestReadPath(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "cov.1.txt"), []byte("mode: set\nf.aj:1.1,1.5 2 0\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "cov.2.txt"), []byte("mode: set\nf.aj:1.1,1.5 2 1\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "cov.1.txt"), []byte("mode: set\nf.dx:1.1,1.5 2 0\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "cov.2.txt"), []byte("mode: set\nf.dx:1.1,1.5 2 1\n"), 0o644)
 	p, err := ReadPath(dir)
 	if err != nil || len(p.Blocks) != 1 || p.Blocks[0].Count != 1 {
 		t.Errorf("a directory of profiles: %+v, %v", p, err)
@@ -105,13 +105,13 @@ func TestFileNamer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	os.WriteFile(filepath.Join(mod, "aljuna.mod"), []byte("module example.com/m\n"), 0o644)
+	os.WriteFile(filepath.Join(mod, "deox.mod"), []byte("module example.com/m\n"), 0o644)
 	name := FileNamer(std)
 	for path, want := range map[string]string{
-		filepath.Join(mod, "a", "b", "c.aj"): "a/b/c.aj",
-		filepath.Join(mod, "top.aj"):         "top.aj",
-		filepath.Join(std, "hex", "hex.aj"):  filepath.Join(std, "hex", "hex.aj"),
-		filepath.Join(lone, "x.aj"):          filepath.Join(lone, "x.aj"),
+		filepath.Join(mod, "a", "b", "c.dx"): "a/b/c.dx",
+		filepath.Join(mod, "top.dx"):         "top.dx",
+		filepath.Join(std, "hex", "hex.dx"):  filepath.Join(std, "hex", "hex.dx"),
+		filepath.Join(lone, "x.dx"):          filepath.Join(lone, "x.dx"),
 	} {
 		if got := name(path); got != want {
 			t.Errorf("%s is named %s, want %s", path, got, want)
@@ -125,7 +125,7 @@ func TestMatcher(t *testing.T) {
 	std := filepath.Join(root, "std")
 	os.MkdirAll(filepath.Join(mod, "app"), 0o755)
 	os.MkdirAll(filepath.Join(std, "json"), 0o755)
-	os.WriteFile(filepath.Join(mod, "aljuna.mod"), []byte("module example.com/m\n"), 0o644)
+	os.WriteFile(filepath.Join(mod, "deox.mod"), []byte("module example.com/m\n"), 0o644)
 	type pkg struct{ path, dir string }
 	app := pkg{"example.com/m/app", filepath.Join(mod, "app")}
 	lib := pkg{"example.com/m/lib", filepath.Join(mod, "lib")}
@@ -191,17 +191,17 @@ const hostile = "// </pre><script>alert(1)</script> & \"quotes\" \x01\n" +
 
 func TestReports(t *testing.T) {
 	src := func(name string) ([]byte, error) {
-		if name != "h.aj" {
+		if name != "h.dx" {
 			return nil, os.ErrNotExist
 		}
 		return []byte(hostile), nil
 	}
-	p := mustParse(t, "mode: set\nh.aj:3.5,3.33 1 1\nh.aj:3.36,3.48 1 0\nh.aj:4.5,4.20 1 1\nh.aj:7.27,7.32 1 0\n")
+	p := mustParse(t, "mode: set\nh.dx:3.5,3.33 1 1\nh.dx:3.36,3.48 1 0\nh.dx:4.5,4.20 1 1\nh.dx:7.27,7.32 1 0\n")
 	funcs, err := Funcs(p, src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []FuncCoverage{{"h.aj", 2, "tag", 2, 3}, {"h.aj", 7, packageLevel, 0, 1}}
+	want := []FuncCoverage{{"h.dx", 2, "tag", 2, 3}, {"h.dx", 7, packageLevel, 0, 1}}
 	if len(funcs) != len(want) || funcs[0] != want[0] || funcs[1] != want[1] {
 		t.Errorf("functions %+v, want %+v", funcs, want)
 	}
@@ -209,7 +209,7 @@ func TestReports(t *testing.T) {
 	if err := WriteFuncs(&report, p, src); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.Join(strings.Fields(report.String()), " "), "h.aj:2: tag 66.7% h.aj:7: (package level) 0.0% .: (package) 50.0% total: (statements) 50.0%"; got != want {
+	if got, want := strings.Join(strings.Fields(report.String()), " "), "h.dx:2: tag 66.7% h.dx:7: (package level) 0.0% .: (package) 50.0% total: (statements) 50.0%"; got != want {
 		t.Errorf("the function report reads\n%s\nwant\n%s", got, want)
 	}
 
@@ -243,7 +243,7 @@ func TestReports(t *testing.T) {
 	}
 
 	// A profile of other sources is refused, not drawn wrong.
-	for _, stale := range []string{"mode: set\nh.aj:40.1,40.5 1 1\n", "mode: set\nh.aj:4.5,4.900 1 1\n", "mode: set\ngone.aj:1.1,1.5 1 1\n"} {
+	for _, stale := range []string{"mode: set\nh.dx:40.1,40.5 1 1\n", "mode: set\nh.dx:4.5,4.900 1 1\n", "mode: set\ngone.dx:1.1,1.5 1 1\n"} {
 		if err := WriteHTML(io.Discard, mustParse(t, stale), src); err == nil {
 			t.Errorf("no error for the stale profile %q", stale)
 		}
@@ -256,7 +256,7 @@ func TestPackageLines(t *testing.T) {
 	src := func(name string) ([]byte, error) {
 		return []byte("fn one() -> int {\n    return 1\n}\n\nfn two() -> int {\n    return 2\n}\n"), nil
 	}
-	p := mustParse(t, "mode: set\na/x.aj:2.5,2.13 1 1\na/x.aj:6.5,6.13 1 0\na/y.aj:2.5,2.13 1 1\nb/c/z.aj:2.5,2.13 1 0\nb/c/z.aj:6.5,6.13 1 0\n/std/hex/hex.aj:2.5,2.13 3 1\n")
+	p := mustParse(t, "mode: set\na/x.dx:2.5,2.13 1 1\na/x.dx:6.5,6.13 1 0\na/y.dx:2.5,2.13 1 1\nb/c/z.dx:2.5,2.13 1 0\nb/c/z.dx:6.5,6.13 1 0\n/std/hex/hex.dx:2.5,2.13 3 1\n")
 	var report strings.Builder
 	if err := WriteFuncs(&report, p, src); err != nil {
 		t.Fatal(err)
@@ -267,14 +267,14 @@ func TestPackageLines(t *testing.T) {
 	}
 	// A profile is kept in the order of its files' names.
 	want := []string{
-		"/std/hex/hex.aj:1: one 100.0%",
+		"/std/hex/hex.dx:1: one 100.0%",
 		"/std/hex: (package) 100.0%",
-		"a/x.aj:1: one 100.0%",
-		"a/x.aj:5: two 0.0%",
-		"a/y.aj:1: one 100.0%",
+		"a/x.dx:1: one 100.0%",
+		"a/x.dx:5: two 0.0%",
+		"a/y.dx:1: one 100.0%",
 		"a: (package) 66.7%",
-		"b/c/z.aj:1: one 0.0%",
-		"b/c/z.aj:5: two 0.0%",
+		"b/c/z.dx:1: one 0.0%",
+		"b/c/z.dx:5: two 0.0%",
 		"b/c: (package) 0.0%",
 		"total: (statements) 62.5%",
 	}
@@ -303,7 +303,7 @@ func TestCountPage(t *testing.T) {
 		return []byte("fn f() {\n    a()\n    b()\n    c()\n    d()\n}\n"), nil
 	}
 	var page strings.Builder
-	if err := WriteHTML(&page, mustParse(t, "mode: count\nf.aj:2.5,2.8 1 1\nf.aj:3.5,3.8 1 1000\nf.aj:4.5,4.8 1 0\nf.aj:5.5,5.8 1 31\n"), src); err != nil {
+	if err := WriteHTML(&page, mustParse(t, "mode: count\nf.dx:2.5,2.8 1 1\nf.dx:3.5,3.8 1 1000\nf.dx:4.5,4.8 1 0\nf.dx:5.5,5.8 1 31\n"), src); err != nil {
 		t.Fatal(err)
 	}
 	html := page.String()
@@ -328,7 +328,7 @@ func TestCountPage(t *testing.T) {
 		}
 	}
 	page.Reset()
-	if err := WriteHTML(&page, mustParse(t, "mode: set\nf.aj:2.5,2.8 1 1\n"), src); err != nil {
+	if err := WriteHTML(&page, mustParse(t, "mode: set\nf.dx:2.5,2.8 1 1\n"), src); err != nil {
 		t.Fatal(err)
 	}
 	if html := page.String(); !strings.Contains(html, `<span class="hit">a()</span>`) || strings.Contains(html, `class="hit h`) || strings.Contains(html, "title=") {
@@ -339,15 +339,15 @@ func TestCountPage(t *testing.T) {
 func TestDirSource(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "a"), 0o755)
-	os.WriteFile(filepath.Join(root, "a", "x.aj"), []byte("one"), 0o644)
+	os.WriteFile(filepath.Join(root, "a", "x.dx"), []byte("one"), 0o644)
 	src := DirSource(root)
-	if got, err := src("a/x.aj"); err != nil || string(got) != "one" {
+	if got, err := src("a/x.dx"); err != nil || string(got) != "one" {
 		t.Errorf("a relative name: %q, %v", got, err)
 	}
-	if got, err := src(filepath.Join(root, "a", "x.aj")); err != nil || string(got) != "one" {
+	if got, err := src(filepath.Join(root, "a", "x.dx")); err != nil || string(got) != "one" {
 		t.Errorf("an absolute name: %q, %v", got, err)
 	}
-	if _, err := src("a/none.aj"); err == nil {
+	if _, err := src("a/none.dx"); err == nil {
 		t.Error("no error for a missing source")
 	}
 }

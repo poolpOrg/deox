@@ -11,7 +11,7 @@ thing, and writes a Markdown report to bench/out/report.md.
 
 With --micro, or --only micro, the library micro-benchmarks in
 bench/micro (@bench functions, see SPEC §8.5) run through
-`aljuna test -bench` and their ns/op join the report.
+`deox test -bench` and their ns/op join the report.
 """
 import argparse
 import glob
@@ -40,10 +40,10 @@ BENCHES = {
     "dispatch": (["1000000"], True),
     "tasks": ([], False),  # prints its own timings
 }
-LANGS = ["c", "rust", "go", "aljuna", "llvm"]
-LABEL = {"c": "C (clang -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "aljuna": "aljunalang (C backend)", "llvm": "aljunalang (LLVM backend)"}
-# The two aljunalang backends build the same source.
-SRC_LANG = {"llvm": "aljuna"}
+LANGS = ["c", "rust", "go", "deox", "llvm"]
+LABEL = {"c": "C (clang -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "deox": "deoxlang (C backend)", "llvm": "deoxlang (LLVM backend)"}
+# The two deoxlang backends build the same source.
+SRC_LANG = {"llvm": "deox"}
 
 
 def wall(cmd, env=None, cwd=None):
@@ -70,11 +70,11 @@ def build(name, lang, gocache):
         # the suite is run from.
         t = wall(["go", "build", "-o", binary, "./" + os.path.relpath(src_dir, ROOT) + "/"], env=env, cwd=ROOT)
     elif lang == "llvm":
-        src = glob.glob(os.path.join(src_dir, "*.aj"))
-        t = wall([os.path.join(OUT, "aljuna"), "build", "-backend=llvm", "-o", binary, *src])
+        src = glob.glob(os.path.join(src_dir, "*.dx"))
+        t = wall([os.path.join(OUT, "deox"), "build", "-backend=llvm", "-o", binary, *src])
     else:
-        src = glob.glob(os.path.join(src_dir, "*.aj"))
-        t = wall([os.path.join(OUT, "aljuna"), "build", "-o", binary, *src])
+        src = glob.glob(os.path.join(src_dir, "*.dx"))
+        t = wall([os.path.join(OUT, "deox"), "build", "-o", binary, *src])
     stripped = binary + ".stripped"
     shutil.copy(binary, stripped)
     subprocess.run(["strip", stripped], check=True, capture_output=True)
@@ -105,7 +105,7 @@ def measure(binary, args, runs):
 def micro_report():
     """Runs bench/micro through the test runner's bench mode and returns
     its table: one row per @bench function with its ns/op."""
-    r = subprocess.run([os.path.join(OUT, "aljuna"), "test", "-bench", os.path.join(ROOT, "micro")], capture_output=True, text=True)
+    r = subprocess.run([os.path.join(OUT, "deox"), "test", "-bench", os.path.join(ROOT, "micro")], capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"micro benchmarks failed:\n{r.stdout}{r.stderr}")
     rows = ["\n## Library micro-benchmarks (C backend)\n", "| function | ns/op | iterations |", "|---|---:|---:|"]
@@ -131,7 +131,7 @@ def main():
         if not os.path.isdir(DATA):
             subprocess.run(["go", "run", ".", "-dir", DATA, "-n", "8", "-size", str(32 << 20)], cwd=os.path.join(ROOT, "gen"), check=True)
         BENCHES["wordcount"] = (sorted(glob.glob(os.path.join(DATA, "*.txt"))), True)
-    subprocess.run(["go", "build", "-o", os.path.join(OUT, "aljuna"), "./cmd/aljuna"], cwd=os.path.dirname(ROOT), check=True)
+    subprocess.run(["go", "build", "-o", os.path.join(OUT, "deox"), "./cmd/deox"], cwd=os.path.dirname(ROOT), check=True)
     gocache = tempfile.mkdtemp()
     lines = []
     summary = []
@@ -163,12 +163,12 @@ def main():
                 lines.append("```\n" + out.strip() + "\n```")
         summary.append((name, times))
     shutil.rmtree(gocache, ignore_errors=True)
-    head = ["| benchmark | C | Rust | Go | aljunalang C backend | aljunalang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    head = ["| benchmark | C | Rust | Go | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, times in summary:
         row = f"| {name} |"
         for lang in LANGS:
             row += f" {times[lang] * 1000:.1f} |" if lang in times else " — |"
-        for num, den in (("aljuna", "c"), ("llvm", "c"), ("llvm", "aljuna")):
+        for num, den in (("deox", "c"), ("llvm", "c"), ("llvm", "deox")):
             row += f" {times[num] / times[den]:.2f}× |" if num in times and den in times else " — |"
         head.append(row)
     report = "## Summary (run time, ms)\n\n" + "\n".join(head) + "\n\n## Details\n" + "\n".join(lines) + "\n"

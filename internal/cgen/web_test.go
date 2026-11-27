@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // wsClientPy is the Python `websockets` library as a client of the
@@ -163,25 +163,25 @@ func startLine(t *testing.T, cmd *exec.Cmd, prefix string) string {
 // TestWebInterop checks std/websocket and std/http2 against other
 // implementations, in both directions: the Python `websockets` and
 // `h2` libraries, curl, and nghttp2's client and server. One cleartext
-// port of testdata/web.aj serves HTTP/1.1, WebSocket and HTTP/2; each
+// port of testdata/web.dx serves HTTP/1.1, WebSocket and HTTP/2; each
 // tool's half is skipped when the tool is absent.
 func TestWebInterop(t *testing.T) {
 	slow(t, "talks HTTP with curl, nghttp2 and python")
 	needCC(t)
-	src, err := os.ReadFile("testdata/web.aj")
+	src, err := os.ReadFile("testdata/web.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// websocket and http2 are http's kind: a program that speaks them
 	// in cleartext links no TLS library.
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "web.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "web.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
 	if libs := Links(info); slices.Contains(libs, "ssl") || slices.Contains(libs, "crypto") {
 		t.Errorf("a program that imports websocket and http2 links %v", libs)
 	}
-	bin := compile(t, "web.aj", src)
+	bin := compile(t, "web.dx", src)
 	addr := startLine(t, exec.Command(bin, "serve"), "listening ")
 	dir := t.TempDir()
 	rng := rand.New(rand.NewSource(9113))

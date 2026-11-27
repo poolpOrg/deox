@@ -1,4 +1,4 @@
-# aljunalang on FreeBSD
+# deoxlang on FreeBSD
 
 Programs build for FreeBSD on x86-64 (`freebsd/amd64`), on the machine
 itself. The port is the newest and the least proven: this page says
@@ -12,8 +12,8 @@ lldb. Go builds the driver:
 
 ```
 pkg install go git
-go build -o aljuna ./cmd/aljuna
-./aljuna build examples/hello/hello.aj
+go build -o deox ./cmd/deox
+./deox build examples/hello/hello.dx
 ./hello
 ```
 

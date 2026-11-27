@@ -1,9 +1,9 @@
-// Package ast defines the syntax tree of aljunalang as produced by the
+// Package ast defines the syntax tree of deoxlang as produced by the
 // parser. Nothing here is resolved or typed; names are strings and every
 // position refers back to the source.
 package ast
 
-import "github.com/poolpOrg/aljunalang/internal/token"
+import "github.com/poolpOrg/deoxlang/internal/token"
 
 // Node is any syntax tree node.
 type Node interface {

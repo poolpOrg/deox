@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // TestModuleResolution checks a two-module layout: an app importing its
@@ -84,7 +84,7 @@ func TestNonexhaustive(t *testing.T) {
 	}
 	for _, e := range errs {
 		sub, ok := want[e.Pos.Line]
-		if !ok || filepath.Base(e.File) != "main.aj" || !strings.Contains(e.Msg, sub) {
+		if !ok || filepath.Base(e.File) != "main.dx" || !strings.Contains(e.Msg, sub) {
 			t.Errorf("unexpected error: %v", e)
 			continue
 		}
@@ -97,14 +97,14 @@ func TestNonexhaustive(t *testing.T) {
 
 func TestFileSelection(t *testing.T) {
 	cases := map[string]bool{
-		"a.aj": true, "a_test.aj": false, "a_" + runtime.GOOS + ".aj": true,
-		"a_" + runtime.GOARCH + ".aj": true, "a_" + runtime.GOOS + "_" + runtime.GOARCH + ".aj": true,
-		"a_plan9.aj": true, "snake_case.aj": true,
+		"a.dx": true, "a_test.dx": false, "a_" + runtime.GOOS + ".dx": true,
+		"a_" + runtime.GOARCH + ".dx": true, "a_" + runtime.GOOS + "_" + runtime.GOARCH + ".dx": true,
+		"a_plan9.dx": true, "snake_case.dx": true,
 	}
 	for _, os_ := range target.OSNames() {
 		if os_ != runtime.GOOS {
-			cases["a_"+os_+".aj"] = false
-			cases["a_"+os_+"_"+runtime.GOARCH+".aj"] = false
+			cases["a_"+os_+".dx"] = false
+			cases["a_"+os_+"_"+runtime.GOARCH+".dx"] = false
 		}
 	}
 	for name, want := range cases {
@@ -124,14 +124,14 @@ func TestStdInternal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	probe := filepath.Join(std, "internal", "probe", "probe.aj")
-	user := filepath.Join(std, "hex", "zz_uses_internal.aj")
+	probe := filepath.Join(std, "internal", "probe", "probe.dx")
+	user := filepath.Join(std, "hex", "zz_uses_internal.dx")
 	overlay := map[string][]byte{
 		probe: []byte("pub fn one() -> int {\n    return 1\n}\n"),
 		user:  []byte("import \"internal/probe\"\n\npub fn probed() -> int {\n    return probe.one()\n}\n"),
 	}
 	root := t.TempDir()
-	main := filepath.Join(root, "main.aj")
+	main := filepath.Join(root, "main.dx")
 	overlay[main] = []byte("import \"hex\"\n\nfn main() {\n    print(f\"{hex.probed()}\")\n}\n")
 	if _, errs := CheckDir(Config{StdRoot: std, Overlay: overlay}, root); len(errs) != 0 {
 		t.Fatalf("a std package importing internal/probe: %v, want no errors", errs)

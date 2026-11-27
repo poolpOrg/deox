@@ -1,11 +1,11 @@
 #!/bin/sh
-# Install the aljuna compiler from a GitHub release.
+# Install the deox compiler from a GitHub release.
 #
 #   sh install.sh [--version vX.Y.Z] [--prefix DIR]
 #
 # It downloads the archive for this machine (linux or darwin, amd64 or
 # arm64), checks its SHA-256 against the release's SHA256SUMS file, and
-# installs the one binary as DIR/bin/aljuna. DIR is ~/.local by default.
+# installs the one binary as DIR/bin/deox. DIR is ~/.local by default.
 #
 # Nothing is installed unless the checksum was verified: no tool to
 # compute it, no SHA256SUMS, no line for the archive or a different
@@ -13,16 +13,16 @@
 # shell as well, and the whole script is one function called on its
 # last line, so a download cut short runs nothing.
 #
-# aljuna compiles through C: the machine that builds programs needs a C
-# compiler (cc, gcc or clang). `aljuna build -backend=llvm` needs clang
+# deox compiles through C: the machine that builds programs needs a C
+# compiler (cc, gcc or clang). `deox build -backend=llvm` needs clang
 # 15 or later as well.
 #
-# ALJUNA_RELEASE_BASE overrides where releases are fetched from (a
+# DEOX_RELEASE_BASE overrides where releases are fetched from (a
 # mirror, or a directory as a file:// URL); with it, --version is
 # required.
 set -eu
 
-repo="poolpOrg/aljunalang"
+repo="poolpOrg/deoxlang"
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -117,21 +117,21 @@ main() {
 	case "$(uname -s)" in
 	Linux) os=linux ;;
 	Darwin) os=darwin ;;
-	*) die "no release is built for $(uname -s); build from source: go build -o aljuna ./cmd/aljuna" ;;
+	*) die "no release is built for $(uname -s); build from source: go build -o deox ./cmd/deox" ;;
 	esac
 	case "$(uname -m)" in
 	x86_64 | amd64) arch=amd64 ;;
 	aarch64 | arm64) arch=arm64 ;;
-	*) die "no release is built for $(uname -m); build from source: go build -o aljuna ./cmd/aljuna" ;;
+	*) die "no release is built for $(uname -m); build from source: go build -o deox ./cmd/deox" ;;
 	esac
 
 	# Before anything is downloaded: without a way to hash, nothing can be verified.
 	sha256 /dev/null >/dev/null 2>&1 ||
 		die "cannot verify downloads: none of sha256sum, shasum or openssl is installed"
 
-	if [ -n "${ALJUNA_RELEASE_BASE:-}" ]; then
-		[ -n "$version" ] || die "ALJUNA_RELEASE_BASE is set: say which release with --version"
-		base="${ALJUNA_RELEASE_BASE%/}"
+	if [ -n "${DEOX_RELEASE_BASE:-}" ]; then
+		[ -n "$version" ] || die "DEOX_RELEASE_BASE is set: say which release with --version"
+		base="${DEOX_RELEASE_BASE%/}"
 	else
 		if [ -z "$version" ]; then
 			version=$(latest) || die "cannot find the latest release of $repo; name one with --version"
@@ -146,7 +146,7 @@ main() {
 	*[!A-Za-z0-9._-]*) die "a version is a release tag such as v0.1.0; got '$version'" ;;
 	esac
 
-	name="aljuna-$version-$os-$arch"
+	name="deox-$version-$os-$arch"
 	tmp=$(mktemp -d)
 	# shellcheck disable=SC2064 # expand now: tmp is local to this run
 	trap "rm -rf '$tmp'" EXIT
@@ -164,34 +164,34 @@ main() {
 	say "checksum ok ($got)"
 
 	# Only the binary is taken out, by its exact name.
-	tar -xzf "$tmp/$name.tar.gz" -C "$tmp" "$name/aljuna" || die "the archive holds no $name/aljuna"
-	[ -f "$tmp/$name/aljuna" ] || die "the archive holds no $name/aljuna"
+	tar -xzf "$tmp/$name.tar.gz" -C "$tmp" "$name/deox" || die "the archive holds no $name/deox"
+	[ -f "$tmp/$name/deox" ] || die "the archive holds no $name/deox"
 
 	# The binary says which release it is; one that says another is not
 	# what was asked for. A release older than the version command says
 	# nothing and is taken on its checksum alone.
-	chmod 755 "$tmp/$name/aljuna"
-	if said=$("$tmp/$name/aljuna" version 2>/dev/null | sed -n 1p) && [ -n "$said" ]; then
-		if [ "$said" != "aljuna $version" ]; then
-			die "the binary in $name.tar.gz says it is '$said', not 'aljuna $version': nothing was installed"
+	chmod 755 "$tmp/$name/deox"
+	if said=$("$tmp/$name/deox" version 2>/dev/null | sed -n 1p) && [ -n "$said" ]; then
+		if [ "$said" != "deox $version" ]; then
+			die "the binary in $name.tar.gz says it is '$said', not 'deox $version': nothing was installed"
 		fi
 		say "version ok ($said)"
 	fi
 
 	bindir="$prefix/bin"
 	mkdir -p "$bindir" || die "cannot create $bindir"
-	# Written beside the destination and renamed, so that a running aljuna is never half replaced.
-	cp "$tmp/$name/aljuna" "$bindir/.aljuna.new" || die "cannot write to $bindir"
-	chmod 755 "$bindir/.aljuna.new"
-	mv -f "$bindir/.aljuna.new" "$bindir/aljuna"
-	say "installed $bindir/aljuna ($version)"
+	# Written beside the destination and renamed, so that a running deox is never half replaced.
+	cp "$tmp/$name/deox" "$bindir/.deox.new" || die "cannot write to $bindir"
+	chmod 755 "$bindir/.deox.new"
+	mv -f "$bindir/.deox.new" "$bindir/deox"
+	say "installed $bindir/deox ($version)"
 
 	case ":${PATH:-}:" in
 	*":$bindir:"*) ;;
 	*) say "note: $bindir is not on your PATH; add it, for instance: export PATH=\"$bindir:\$PATH\"" ;;
 	esac
 	if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
-		say "note: no C compiler found; aljuna build needs one (cc, gcc or clang)"
+		say "note: no C compiler found; deox build needs one (cc, gcc or clang)"
 	fi
 }
 

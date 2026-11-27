@@ -6,10 +6,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
-// A debug build (aljuna build -g) says, beside the debug information the
+// A debug build (deox build -g) says, beside the debug information the
 // C compiler writes, what that information cannot: which source type a C
 // type is, the variants a tag stands for and the names of their fields,
 // the source name of each function, and the type behind each method
@@ -21,8 +21,8 @@ import (
 // DebugSection is the ELF section the description goes in; DebugSegment
 // is its Mach-O spelling.
 const (
-	DebugSection = ".aljuna_debug"
-	DebugSegment = "__DATA,__aljuna_dbg"
+	DebugSection = ".deox_debug"
+	DebugSegment = "__DATA,__deox_dbg"
 )
 
 // debugBegin and debugEnd are the lines around what debugData writes.
@@ -257,7 +257,7 @@ func (g *Gen) debugData() string {
 	sb.WriteString(debugBegin + "\n")
 	fmt.Fprintf(&sb, "#if defined(__ELF__)\n__attribute__((section(%s), used))\n#elif defined(__APPLE__)\n__attribute__((section(%s), used))\n#endif\n",
 		cString(DebugSection), cString(DebugSegment))
-	fmt.Fprintf(&sb, "static const char aj_debug_info_[] = %s;\n", cChunks(string(text)))
+	fmt.Fprintf(&sb, "static const char dx_debug_info_[] = %s;\n", cChunks(string(text)))
 	if len(aliases) > 0 {
 		sb.WriteString("#if defined(__ELF__)\n")
 		for _, a := range aliases {

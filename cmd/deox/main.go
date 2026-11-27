@@ -1,0 +1,1214 @@
+// Command deox is the deoxlang compiler driver.
+//
+// Usage:
+//
+//	deox tokens FILE                 print the token stream
+//	deox parse FILE                  print the syntax tree
+//	deox check PATH                  type-check the package at PATH (a file or a directory)
+//	deox emit PATH                   print the generated C
+//	deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
+//	                                 check, emit and build take -target OS/ARCH to work for another platform
+//	deox run PATH [ARG...]           build the package at PATH into the cache and run it with the arguments
+//	deox test DIR                    build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR
+//	                                 -cover reports the share of the package's statements the tests ran,
+//	                                 -coverprofile=FILE writes the profile, -coverpkg=PATH,... instruments other packages
+//	deox cover -func=FILE            print the coverage of each function in a profile, and the total
+//	deox cover -html=FILE -o OUT     write a page of the sources with what ran and what did not
+//	deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
+//	                                 -d prints what would change as a diff, and - formats standard input to standard output
+//	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
+//	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
+//	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+//	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
+//	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
+//	deox lsp                         serve the Language Server Protocol on standard input and output
+//	deox gdb-script                  print the path of the script that makes gdb show a program as its source reads; lldb-script for lldb
+//	deox lldb-script                 the same for lldb
+//	deox version                     print the version, the commit and date it was built from, and the toolchain it will use
+//	deox env [NAME]                  print the cache directory, the standard library, the target and the C compiler in use
+//	deox clean                       empty the build cache; -modcache also removes the fetched dependencies
+//	deox completion SHELL            print a completion script for bash, zsh or fish
+//	deox help [COMMAND]              print this list, or the flags of one command
+//
+// A directory is a package: every selected .dx file in it. A file is a
+// one-file package. Either resolves imports through the module whose
+// deox.mod is found walking up from it (SPEC §8).
+// The standard library is embedded in the binary and unpacked into the
+// cache directory on first use; $DEOX_STD overrides it.
+//
+// The target is this machine unless -target OS/ARCH says otherwise
+// ($DEOX_OS and $DEOX_ARCH set the default): linux, darwin, openbsd,
+// freebsd, netbsd or windows on amd64 or arm64, and linux-musl for Linux
+// with musl. It selects the platform files and @build conditions (SPEC
+// §8.5) and the C toolchain (SPEC §10): for another target, $CC when
+// set, else the mingw-w64 gcc for Windows, else `zig cc` when zig is
+// installed, else `clang --target=TRIPLE`, with -sysroot DIR or
+// $DEOX_SYSROOT passed as --sysroot.
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+
+	deoxlang "github.com/poolpOrg/deoxlang"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/cgen"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/cover"
+	"github.com/poolpOrg/deoxlang/internal/doc"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/lsp"
+	"github.com/poolpOrg/deoxlang/internal/modget"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/prof"
+	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/testrun"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
+)
+
+func usage() {
+	fmt.Fprint(os.Stderr, usageText())
+	os.Exit(2)
+}
+
+// check type-checks the package at name and exits on errors.
+func check(name string, src []byte) *checker.Info {
+	var info *checker.Info
+	var errs []*checker.Error
+	if src == nil {
+		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
+	} else {
+		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
+	}
+	for _, e := range errs {
+		fmt.Fprintln(os.Stderr, e)
+	}
+	if len(errs) > 0 {
+		fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
+		os.Exit(1)
+	}
+	return info
+}
+
+// generate checks the package at name and returns the whole program as
+// one C translation unit, for `deox emit`, and the libraries to link.
+func generate(name string, src []byte) (string, []string) {
+	info := check(name, src)
+	c, err := cgen.Generate(info)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	return c, cgen.Links(info)
+}
+
+// tgt is the platform to check and build for: the host unless -target,
+// $DEOX_OS or $DEOX_ARCH says otherwise. sysroot is -sysroot or
+// $DEOX_SYSROOT, the root of the target's headers and libraries.
+var (
+	tgt     = target.Host()
+	sysroot string
+)
+
+// backend is the code generator: "c" (one C unit per package) or
+// "llvm" (user functions as LLVM IR over a bridging C unit, SPEC §10).
+var backend = "c"
+
+// trimPath is -trimpath: a debug build names its sources without the
+// directories that differ from one machine to the next (trimpath.go).
+var trimPath bool
+
+// jobs is -j of build and run, 0 for the default (compileJobs).
+var jobs int
+
+// debugFlags are what a debug build (-g) compiles with. -O0 rather than
+// -Og: at -Og the compiler still keeps locals in registers it reuses and
+// merges statements, so a debugger answers "optimized out" and skips
+// lines; at -O0 every local has a home and every statement its own code.
+// Frame pointers are what the panic trace walks, and DX_FRAME_POINTERS
+// tells the runtime it may.
+var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DDX_FRAME_POINTERS"}
+
+// profileFlags are what a profile-capable build (-profile) adds to a
+// release build: frame pointers in every function, leaves included, so
+// that a sample or a task dump can walk a stack exactly, and
+// DX_FRAME_POINTERS to tell the runtime it may. Without them a profile
+// still names the function each sample was in, and nothing above it.
+var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-DDX_FRAME_POINTERS"}
+
+// fatal reports err and exits.
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
+}
+
+// buildMode is the mode a command builds in, "fast" or "release": what
+// its flags say (flag, "" for nothing), else $DEOX_MODE, else the
+// command's own. run and test build fast, for the loop of editing and
+// trying; build makes the program that is kept, optimised (SPEC §10).
+func buildMode(cmd, flag string) (string, error) {
+	if flag != "" {
+		return flag, nil
+	}
+	switch m := os.Getenv("DEOX_MODE"); m {
+	case "fast", "release":
+		return m, nil
+	case "":
+	default:
+		return "", fmt.Errorf("$DEOX_MODE is %q; it is fast or release", m)
+	}
+	if cmd == "build" {
+		return "release", nil
+	}
+	return "fast", nil
+}
+
+// build compiles the generated C with the system compiler. A debug build
+// carries #line directives and debug information (SPEC §10). A fast
+// build compiles the C units at target.FastLevel, with tcc when there
+// is one that can (fastCompiler); the LLVM backend's are compiled as
+// they always are.
+func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) {
+	if backend == "llvm" && tgt.Resolve().OS == "windows" {
+		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
+		os.Exit(2)
+	}
+	info := check(name, src)
+	var units []cgen.Unit
+	ll := ""
+	if cov != nil {
+		var err error
+		opts, m, err := cov.options(name)
+		if err != nil {
+			fatal(err)
+		}
+		if backend == "llvm" {
+			var c, file string
+			if debug {
+				c, ll, file, err = cgen.GenerateLLVMDebugCover(info, opts)
+			} else {
+				c, ll, err = cgen.GenerateLLVMCover(info, opts)
+			}
+			if err == nil {
+				units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c, File: file}}
+			}
+		} else {
+			units, err = cgen.GeneratePackagesCover(info, opts, debug)
+		}
+		if err != nil {
+			fatal(err)
+		}
+		if profile {
+			ll = cgen.FramePointers(ll)
+		}
+		if m != nil {
+			for _, p := range m.Unmatched() {
+				fmt.Fprintf(os.Stderr, "warning: -coverpkg: no package of this program matches %s\n", p)
+			}
+		}
+	} else if debug && backend == "llvm" {
+		// The IR carries its own debug metadata (llvmdebug.go).
+		c, ir, file, err := cgen.GenerateLLVMDebug(info)
+		if err != nil {
+			fatal(err)
+		}
+		units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c, File: file}}
+		ll = ir
+	} else if debug {
+		var err error
+		units, err = cgen.GenerateDebug(info)
+		if err != nil {
+			fatal(err)
+		}
+	} else if backend == "llvm" {
+		c, ir, err := cgen.GenerateLLVM(info)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c}}
+		ll = ir
+		if profile {
+			ll = cgen.FramePointers(ll)
+		}
+	} else {
+		var err error
+		if profile {
+			units, err = cgen.GenerateProfile(info)
+		} else {
+			units, err = cgen.GeneratePackages(info, false)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	if debug && trimPath {
+		maps := trimMaps(name)
+		for i := range units {
+			units[i].C = trimPaths(units[i].C, maps)
+		}
+		ll = trimPaths(ll, maps)
+	}
+	libs := cgen.Links(info)
+	dir, err := os.MkdirTemp("", "deox-build-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(dir)
+	h, rt := cgen.Runtime()
+	for fname, content := range map[string]string{"deox.h": h, "deox.c": rt} {
+		if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	if out == "" {
+		abs, _ := filepath.Abs(name)
+		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + tgt.ExeSuffix()
+	} else if tgt.ExeSuffix() != "" && filepath.Ext(out) == "" {
+		// The linker for Windows gives a name without an extension
+		// one: the file is called here what it will be called, so
+		// that what is cached, and what a cached copy is written to,
+		// is the file the linker writes.
+		out += tgt.ExeSuffix()
+	}
+	tc := selectToolchain(tgt, sysroot, hostEnv())
+	if err := tc.preflight(dir); err != nil {
+		fatal(err)
+	}
+	cc := tc.cc[0]
+	if !debug && !profile && tc.needsFramePointers() {
+		// Where a panic has nothing but the frame-pointer chain to find
+		// its callers by (target.go), every release build keeps it, as
+		// a -profile build does anywhere.
+		profile = true
+		if ll != "" {
+			ll = cgen.FramePointers(ll)
+		}
+	}
+	fast = fast && !debug && backend == "c"
+	level := "-O2"
+	if fast {
+		// The level is in the flags, and so in every cache key below:
+		// a fast object is never linked into a release build, nor the
+		// reverse.
+		level = target.FastLevel
+	}
+	cflags := append(append([]string{"-std=gnu11", level}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	cflags = append(cflags, tc.target.CFlags()...)
+	if debug {
+		// The flags are part of every object's cache key below, so a debug
+		// object is never linked into a release build or the reverse.
+		cflags = append([]string{"-std=gnu11"}, append(debugFlags, cflags[2:]...)...)
+	} else if profile {
+		cflags = append(cflags, profileFlags...)
+	}
+	// A release build leaves out what the program does not reach: its
+	// objects are cut in sections and the link drops the unused ones.
+	var sectionFlags, gcFlags []string
+	if !debug {
+		sectionFlags, gcFlags = tc.target.SectionFlags(), tc.target.GCFlags()
+		cflags = append(cflags, sectionFlags...)
+	}
+	if cov != nil {
+		// Nothing reads the macro: it is in the flags, and so in every
+		// cache key below, to keep the objects and the executable of a
+		// coverage build apart from those of any other, including a unit
+		// that holds no counter and has the same text either way.
+		cflags = append(cflags, "-DDX_COVER="+cov.mode)
+	}
+	if flags := os.Getenv("DEOX_CFLAGS"); flags != "" {
+		cflags = append(strings.Fields(flags), cflags...)
+	}
+	// What makes the compiler build for the target leads its arguments;
+	// for this machine there is nothing to add.
+	cflags = append(append([]string{}, tc.cc[1:]...), cflags...)
+	cache := cacheDir()
+	os.MkdirAll(filepath.Join(cache, "obj"), 0o755)
+	if debug {
+		// The debug information names the generated C and the runtime
+		// sources by path, so they are kept, in a directory of the cache
+		// named by their content, instead of going with the build.
+		d, err := debugDir(cache, h, rt, units)
+		if err != nil {
+			fatal(err)
+		}
+		dir = d
+		if trimPath {
+			// The generated C and the runtime are compiled in that
+			// directory, which the cache's place decides: the debug
+			// information calls it by one name everywhere.
+			cflags = append(cflags, "-fdebug-prefix-map="+dir+"="+trimmedDebugDir)
+			// And what is compiled from elsewhere records the directory
+			// the compiler ran in, which is wherever the user stood.
+			if wd, err := os.Getwd(); err == nil {
+				cflags = append(cflags, "-fdebug-prefix-map="+wd+"=.")
+			}
+		}
+	}
+	// Separate compilation: each package's unit is compiled on its own
+	// and cached by the hash of its text, the compiler, the flags and
+	// the runtime header, so a change recompiles only the units it
+	// reached; the rest are linked as they were.
+	//
+	// A fast build compiles them with tcc when it can: ucc and uflags
+	// are the units' compiler and flags, tccRT the runtime it compiled.
+	ucc, uflags := cc, cflags
+	var tccLib, tccRT string
+	var tccOnce sync.Once
+	warnTCC := func(err error) { tccOnce.Do(func() { tccWarning(err) }) }
+	// (profile is set by now where the target needs frame pointers.)
+	if fast && !profile && cov == nil && sysroot == "" && !tc.cross && target.TCCTarget(tc.target) {
+		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
+			tflags := target.TCCFlags(cflags)
+			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
+				warnTCC(err)
+			} else {
+				ucc, uflags, tccRT, tccLib = tcc, tflags, obj, target.TCCLibrary(tcc)
+			}
+		}
+	}
+	usedTCC := ucc != cc
+	// The runtime, the units and the IR unit are compiled side by side,
+	// compileJobs at a time: nothing one compile writes is read by
+	// another, and each object is renamed into place once it is whole.
+	// What a compiler says is kept and printed in the units' order
+	// afterwards, and of the units that fail the first is reported, so
+	// that a build says the same whichever finished first.
+	sem := make(chan struct{}, compileJobs())
+	var wg sync.WaitGroup
+	spawn := func(f func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			f()
+		}()
+	}
+	var rtObj, rtOut string
+	var rtErr error
+	if tccRT != "" {
+		rtObj = tccRT
+	} else {
+		spawn(func() { rtObj, rtOut, rtErr = runtimeObject(tc, cflags, dir, h, rt) })
+	}
+	unitObjs := make([]string, len(units))
+	unitOuts := make([]string, len(units))
+	unitErrs := make([]error, len(units))
+	for i, u := range units {
+		spawn(func() {
+			obj := filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
+			if _, err := os.Stat(obj); ucc != cc && err != nil {
+				if err := tccCompile(ucc, uflags, dir, i, u.C, obj); err != nil {
+					// What tcc cannot compile, the system's compiler
+					// does, at the same level: the objects link
+					// together.
+					warnTCC(fmt.Errorf("package %s: %w", u.Pkg.Path, err))
+					obj = filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
+				}
+			}
+			unitObjs[i] = obj
+			if _, err := os.Stat(obj); err == nil {
+				return
+			}
+			src := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
+			if debug {
+				// Written by debugDir, and named as its #line directives
+				// name it, relative to the directory compiled in.
+				src = u.File
+			} else if err := os.WriteFile(src, []byte(u.C), 0o644); err != nil {
+				unitErrs[i] = err
+				unitOuts[i] = err.Error() + "\n"
+				return
+			}
+			tmp := obj + fmt.Sprintf(".%d.%d", os.Getpid(), i)
+			args := append(append([]string{cc}, cflags...), "-c", "-I", dir, "-o", tmp, src)
+			cmdDir := ""
+			if debug {
+				cmdDir = dir
+			}
+			unitOuts[i], unitErrs[i] = tc.runBuffered("compile", cmdDir, args)
+			if unitErrs[i] != nil {
+				os.Remove(tmp)
+				return
+			}
+			os.Rename(tmp, obj)
+		})
+	}
+	var irObj, irOut string
+	var irErr error
+	if ll != "" {
+		// The IR unit, compiled by clang; cached like the C units. A
+		// debug build is not optimised, as its C is not.
+		spawn(func() {
+			irLevel := "-O2"
+			if debug {
+				irLevel = "-O0"
+			}
+			irFlags := append([]string{irLevel}, sectionFlags...)
+			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", ll)+".o")
+			if _, err := os.Stat(irObj); err == nil {
+				return
+			}
+			src := filepath.Join(dir, "u.ll")
+			if irErr = os.WriteFile(src, []byte(ll), 0o644); irErr != nil {
+				irOut = irErr.Error() + "\n"
+				return
+			}
+			tmp := irObj + fmt.Sprintf(".%d", os.Getpid())
+			args := append(append(append([]string{}, tc.ir...), irFlags...), "-c", "-Wno-override-module", "-o", tmp, src)
+			if irOut, irErr = tc.runBuffered("compile", "", args); irErr != nil {
+				os.Remove(tmp)
+				return
+			}
+			os.Rename(tmp, irObj)
+		})
+	}
+	wg.Wait()
+	os.Stderr.WriteString(rtOut)
+	if rtErr != nil {
+		fmt.Fprintln(os.Stderr, "compiling the runtime failed")
+		os.Exit(1)
+	}
+	failed := -1
+	for i := range units {
+		if unitErrs[i] == nil {
+			os.Stderr.WriteString(unitOuts[i])
+		} else if failed < 0 {
+			failed = i
+		}
+	}
+	if failed >= 0 {
+		os.Stderr.WriteString(unitOuts[failed])
+		keep := filepath.Join(os.TempDir(), "deox-last-build.c")
+		os.WriteFile(keep, []byte(units[failed].C), 0o644)
+		fmt.Fprintf(os.Stderr, "C compilation of package %s failed; generated code kept at %s\n", units[failed].Pkg.Path, keep)
+		os.Exit(1)
+	}
+	os.Stderr.WriteString(irOut)
+	if irErr != nil {
+		keep := filepath.Join(os.TempDir(), "deox-last-build.ll")
+		os.WriteFile(keep, []byte(ll), 0o644)
+		fmt.Fprintf(os.Stderr, "compiling the IR failed; generated code kept at %s\n", keep)
+		os.Exit(1)
+	}
+	objects := append([]string{rtObj}, unitObjs...)
+	if debug {
+		// gdb's script goes with the program (dbgcmd.go).
+		obj, err := debuggerObject(tc, cflags, dir, cache)
+		if err != nil {
+			fatal(err)
+		}
+		objects = append(objects, obj)
+	}
+	if irObj != "" {
+		objects = append(objects, irObj)
+	}
+	var libFlags []string
+	if !tc.cross || os.Getenv("DEOX_OPENSSL_DIR") != "" {
+		// Where this machine keeps a library the default path does not
+		// have (OpenSSL on macOS), or where the user says it is.
+		libFlags = target.HostLibraryFlags(libs)
+	}
+	// The executable itself is cached by its objects and libraries.
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " ")))
+	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
+	if data, err := os.ReadFile(cached); err == nil && os.WriteFile(out, data, 0o755) == nil {
+		debugBundle(tc, out, cache, debug)
+		return
+	}
+	// On macOS the link has a place and a form of its own (machlink.go).
+	lk := newMachLink(tc, out, cache, debug && trimPath)
+	args := append(append([]string{cc}, cflags...), tc.link...)
+	args = append(args, "-o", lk.out)
+	args = append(args, lk.objects(objects)...)
+	if usedTCC && tccLib != "" {
+		args = append(args, tccLib)
+	}
+	args = append(args, libFlags...)
+	for _, l := range libs {
+		// The runtime's own, below: macOS's linker warns of a library
+		// named twice.
+		if l != "m" {
+			args = append(args, "-l"+l)
+		}
+	}
+	// After the objects: a linker that reads its arguments once keeps
+	// from a library only what it has already seen a need for.
+	args = append(args, "-lm")
+	args = append(args, linkerFlags(tc, tc.target.LDFlags())...)
+	args = append(args, gcFlags...)
+	args = append(args, lk.flags...)
+	linkErr := tc.run("link", lk.dir, args)
+	if err := lk.finish(linkErr == nil); err != nil {
+		fatal(err)
+	}
+	if linkErr != nil {
+		fmt.Fprintln(os.Stderr, "linking failed")
+		os.Exit(1)
+	}
+	debugBundle(tc, out, cache, debug)
+	if data, err := os.ReadFile(out); err == nil {
+		tmp := fmt.Sprintf("%s.%d", cached, os.Getpid())
+		if os.WriteFile(tmp, data, 0o755) == nil {
+			os.Rename(tmp, cached)
+		}
+	}
+}
+
+// debugBundle gives a debug build on macOS its .dSYM bundle. The linker
+// there leaves the debug information in the object files and only
+// notes in the executable where they are; dsymutil gathers it into
+// OUT.dSYM, beside the executable, which is where lldb looks first and
+// where a panic's trace reads files and lines from. Without dsymutil
+// the program is as good as it was: lldb reads the objects in the
+// cache, and the trace has names without lines. A -trimpath build's
+// map names the objects from the cache's directory (machlink.go), so
+// dsymutil is told where that is.
+func debugBundle(tc toolchain, out, cache string, debug bool) {
+	if !debug || tc.cross || tc.target.OS != "darwin" {
+		return
+	}
+	if _, err := exec.LookPath("dsymutil"); err != nil {
+		return
+	}
+	args := []string{out}
+	if trimPath {
+		if dir, err := filepath.Abs(cache); err == nil {
+			args = []string{"--oso-prepend-path", dir, out}
+		}
+	}
+	if msg, err := exec.Command("dsymutil", args...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: dsymutil %s: %v: a panic will name its frames without file and line\n%s", out, err, msg)
+	}
+}
+
+// coverFlags are the coverage flags of build and test: -cover,
+// -covermode, -coverpkg and -coverprofile.
+type coverFlags struct {
+	mode    string // "set" or "count"
+	pkgs    string // -coverpkg, "" for the entry package alone
+	profile string // -coverprofile, test only
+}
+
+// parse reads a coverage flag at the head of args into *c, allocating
+// it, and reports how many arguments it took: none when the head is not
+// one. Any of the flags asks for coverage, as in Go.
+func (c *coverFlags) parse(args []string) (*coverFlags, int, error) {
+	if c == nil {
+		c = &coverFlags{mode: "set"}
+	}
+	switch {
+	case args[0] == "-cover":
+		return c, 1, nil
+	case strings.HasPrefix(args[0], "-covermode="):
+		switch m := strings.TrimPrefix(args[0], "-covermode="); m {
+		case "set":
+			c.mode = "set"
+		case "count", "atomic":
+			// The tasks of a program run on several threads, so a count
+			// is always an atomic one.
+			c.mode = "count"
+		default:
+			return nil, 0, fmt.Errorf("unknown -covermode %q; use set (whether a block ran) or count (how many times)", m)
+		}
+		return c, 1, nil
+	case strings.HasPrefix(args[0], "-coverpkg="):
+		c.pkgs = strings.TrimPrefix(args[0], "-coverpkg=")
+		return c, 1, nil
+	case strings.HasPrefix(args[0], "-coverprofile="):
+		c.profile = strings.TrimPrefix(args[0], "-coverprofile=")
+		if c.profile == "" {
+			return nil, 0, fmt.Errorf("-coverprofile= needs a file name")
+		}
+		return c, 1, nil
+	}
+	return nil, 0, nil
+}
+
+// options turns the flags into what the generator needs for the program
+// at name, and the matcher of -coverpkg when there is one.
+func (c *coverFlags) options(name string) (cgen.CoverOptions, *cover.Matcher, error) {
+	std := stdRoot()
+	opts := cgen.CoverOptions{Count: c.mode == "count", FileName: cover.FileNamer(std),
+		Package: func(p *types.Package) bool { return p.IsMain }}
+	if c.pkgs == "" {
+		return opts, nil, nil
+	}
+	dir := name
+	if st, err := os.Stat(name); err == nil && !st.IsDir() {
+		dir = filepath.Dir(name)
+	}
+	m, err := cover.NewMatcher(c.pkgs, dir, std)
+	if err != nil {
+		return opts, nil, err
+	}
+	opts.Package = func(p *types.Package) bool { return m.Match(p.Path, p.Dir) }
+	return opts, m, nil
+}
+
+// coverCommand is `deox cover -func=FILE` and `deox cover -html=FILE
+// -o OUT`. FILE is a profile, or a directory of them to merge. The
+// sources a profile names by a relative path are looked for in the
+// module of the current directory.
+func coverCommand(args []string) int {
+	var funcOf, htmlOf, out string
+	for len(args) > 0 {
+		if v, n, ok := flagValue(args, "-func"); ok {
+			funcOf, args = v, args[n:]
+		} else if v, n, ok := flagValue(args, "-html"); ok {
+			htmlOf, args = v, args[n:]
+		} else if v, n, ok := flagValue(args, "-o"); ok {
+			out, args = v, args[n:]
+		} else {
+			usage()
+		}
+	}
+	if (funcOf == "") == (htmlOf == "") || (htmlOf != "" && out == "") || (funcOf != "" && out != "") {
+		fmt.Fprintln(os.Stderr, "usage: deox cover -func=FILE\n       deox cover -html=FILE -o OUT.html\n\nFILE is a profile written by `deox test -coverprofile=FILE`, or a directory of the profiles\na program built with `deox build -cover` wrote into $DEOX_COVERDIR.")
+		return 2
+	}
+	root := "."
+	if m, err := checker.FindModule("."); err == nil && m != nil {
+		root = m.Root
+	}
+	src := cover.DirSource(root)
+	p, err := cover.ReadPath(funcOf + htmlOf)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if funcOf != "" {
+		if err := cover.WriteFuncs(os.Stdout, p, src); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
+	var page strings.Builder
+	if err := cover.WriteHTML(&page, p, src); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := os.WriteFile(out, []byte(page.String()), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// objectKey names a cached object: the hash of the target, the
+// compiler, its flags, the runtime header and the text compiled. The
+// target is in it by name, not only through the flags, because a
+// compiler chosen with $CC may carry its target in nothing the driver
+// can see, and an object of one target must never be linked into a
+// program for another.
+//
+// A path map (-fdebug-prefix-map=FROM=TO, which -trimpath adds) enters
+// as its TO alone: FROM is the cache's place or the directory the
+// build ran in, and the map is there so that the object does not
+// depend on them. Its name must not either, since on macOS a debug
+// program keeps its objects' names (machlink.go).
+func objectKey(t target.Target, cc string, cflags []string, h, text string) string {
+	flags := make([]string, len(cflags))
+	for i, f := range cflags {
+		flags[i] = f
+		if rest, ok := strings.CutPrefix(f, "-fdebug-prefix-map="); ok {
+			if eq := strings.LastIndex(rest, "="); eq >= 0 {
+				flags[i] = "-fdebug-prefix-map=" + rest[eq+1:]
+			}
+		}
+	}
+	sum := sha256.Sum256([]byte(t.Resolve().String() + "\x00" + cc + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + text))
+	return hex.EncodeToString(sum[:16])
+}
+
+// debugDir writes the sources of a debug build where they stay: the
+// runtime and each unit under the name its line directives use, in a
+// directory of the cache named by the hash of them all. Objects cached
+// from an earlier build point into that build's directory, which is
+// still there with the same text.
+func debugDir(cache, h, rt string, units []cgen.Unit) (string, error) {
+	sum := sha256.New()
+	files := map[string]string{"deox.h": h, "deox.c": rt}
+	for _, u := range units {
+		if _, dup := files[u.File]; dup {
+			return "", fmt.Errorf("two packages generate %s; a debug build cannot tell them apart", u.File)
+		}
+		files[u.File] = u.C
+	}
+	for _, name := range []string{"deox.h", "deox.c"} {
+		fmt.Fprintf(sum, "%s\x00%d\x00%s", name, len(files[name]), files[name])
+	}
+	for _, u := range units {
+		fmt.Fprintf(sum, "%s\x00%d\x00%s", u.File, len(u.C), u.C)
+	}
+	dir, err := filepath.Abs(filepath.Join(cache, "debug", hex.EncodeToString(sum.Sum(nil)[:16])))
+	if err != nil {
+		return "", fmt.Errorf("debug sources: %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("debug sources: %w", err)
+	}
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if old, err := os.ReadFile(path); err == nil && string(old) == content {
+			continue
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			return "", fmt.Errorf("debug sources: %w", err)
+		}
+	}
+	return dir, nil
+}
+
+// runtimeObject returns a compiled runtime, deox.o, from the user's cache,
+// compiling it once per runtime text, compiler and flags, and what the
+// compiler said. The runtime is the larger half of every build and
+// never changes between two builds with the same toolchain. The cache
+// dir is $DEOX_CACHE, else $XDG_CACHE_HOME/deox, else
+// ~/.cache/deox; with none writable the runtime is compiled in the
+// build directory.
+func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) (string, string, error) {
+	cc := tc.cc[0]
+	key := objectKey(tc.target, cc, cflags, h, rt)
+	cache := cacheDir()
+	obj := filepath.Join(dir, "deox.o")
+	cached := ""
+	if cache != "" {
+		if err := os.MkdirAll(filepath.Join(cache, "rt"), 0o755); err == nil {
+			cached = filepath.Join(cache, "rt", key+".o")
+			if _, err := os.Stat(cached); err == nil {
+				return cached, "", nil
+			}
+		}
+	}
+	args := append(append([]string{cc}, cflags...), "-c", "-o", obj, filepath.Join(dir, "deox.c"))
+	out, err := tc.runBuffered("compile", "", args)
+	if err != nil {
+		return "", out, err
+	}
+	if cached != "" {
+		// Rename into place so a concurrent build never sees a partial file.
+		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
+		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil && os.Rename(tmp, cached) == nil {
+			return cached, out, nil
+		}
+	}
+	return obj, out, nil
+}
+
+// compileJobs is how many compilers a build runs at once: -j, else
+// $DEOX_JOBS, else the number of processors.
+func compileJobs() int {
+	if jobs > 0 {
+		return jobs
+	}
+	if n, err := strconv.Atoi(os.Getenv("DEOX_JOBS")); err == nil && n > 0 {
+		return n
+	}
+	return runtime.NumCPU()
+}
+
+// tccRuntime returns the runtime compiled by tcc, from the cache as
+// runtimeObject's is, or why tcc cannot compile it. A failure is kept
+// in the cache beside the object it would have been, so that a build
+// that falls back to cc does not first wait for tcc to fail again.
+func tccRuntime(tc toolchain, tcc string, flags []string, dir, h, rt string) (string, error) {
+	key := objectKey(tc.target, tcc, flags, h, rt)
+	rtDir := filepath.Join(cacheDir(), "rt")
+	if err := os.MkdirAll(rtDir, 0o755); err != nil {
+		return "", err
+	}
+	cached := filepath.Join(rtDir, key+".o")
+	if _, err := os.Stat(cached); err == nil {
+		return cached, nil
+	}
+	failed := filepath.Join(rtDir, key+".tcc-failed")
+	if why, err := os.ReadFile(failed); err == nil {
+		return "", fmt.Errorf("the runtime: %s", why)
+	}
+	tmp := cached + fmt.Sprintf(".%d", os.Getpid())
+	args := append(append([]string{tcc}, flags...), "-c", "-I", dir, "-o", tmp, filepath.Join(dir, "deox.c"))
+	if err := runQuiet(args); err != nil {
+		os.Remove(tmp)
+		if _, notRun := err.(*exec.Error); !notRun {
+			os.WriteFile(failed, []byte(err.Error()), 0o644)
+		}
+		return "", fmt.Errorf("the runtime: %w", err)
+	}
+	if err := os.Rename(tmp, cached); err != nil {
+		return "", err
+	}
+	return cached, nil
+}
+
+// tccCompile compiles the C text of unit i with tcc into obj, renamed
+// into place as every object is.
+func tccCompile(tcc string, flags []string, dir string, i int, text, obj string) error {
+	src := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+		return err
+	}
+	tmp := obj + fmt.Sprintf(".%d", os.Getpid())
+	if err := runQuiet(append(append([]string{tcc}, flags...), "-c", "-I", dir, "-o", tmp, src)); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, obj)
+}
+
+// runQuiet runs a compiler and returns its first line of complaint as
+// the error when it fails.
+func runQuiet(argv []string) error {
+	out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n"); line != "" {
+		return errors.New(line)
+	}
+	return err
+}
+
+// tccWarning is the one line a fast build prints when tcc cannot build
+// it and cc does instead.
+func tccWarning(err error) {
+	fmt.Fprintf(os.Stderr, "warning: tcc cannot compile %v; compiling with cc %s instead\n", err, target.FastLevel)
+}
+
+// stdRoot locates the standard library: $DEOX_STD when set, for work
+// on the library itself, else the copy embedded in this binary, unpacked
+// once per version into the cache directory.
+func stdRoot() string {
+	if s := os.Getenv("DEOX_STD"); s != "" {
+		return s
+	}
+	root, err := deoxlang.StdRoot(cacheDir())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "cannot unpack the standard library: %v\n", err)
+		os.Exit(1)
+	}
+	return root
+}
+
+// stdRootFor is stdRoot, except for a package inside a standard library
+// source tree, which tests against that tree: its sibling packages must
+// be the same packages, not the embedded copies.
+func stdRootFor(dir string) string {
+	if os.Getenv("DEOX_STD") == "" {
+		// The parent of the directory itself, however it was named:
+		// "std/io/" and "." have no useful parent as written.
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+		parent := filepath.Dir(dir)
+		if _, err := os.Stat(filepath.Join(parent, "prelude", "prelude.dx")); err == nil {
+			return parent
+		}
+	}
+	return stdRoot()
+}
+
+// cacheDir is $DEOX_CACHE, else $XDG_CACHE_HOME/deox, else
+// ~/.cache/deox, or %LocalAppData%\deox on Windows; a temporary
+// directory when none of those exists.
+func cacheDir() string {
+	if c := os.Getenv("DEOX_CACHE"); c != "" {
+		return c
+	}
+	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
+		return filepath.Join(x, "deox")
+	}
+	if runtime.GOOS == "windows" {
+		// %LocalAppData%, where Windows keeps what can be made again.
+		if dir, err := os.UserCacheDir(); err == nil {
+			return filepath.Join(dir, "deox")
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".cache", "deox")
+	}
+	return filepath.Join(os.TempDir(), "deox-cache")
+}
+
+// modCommand is `deox mod SUBCOMMAND [DIR]`, and `deox mod why PKG
+// [DIR]`.
+func modCommand(args []string) int {
+	dir := "."
+	if len(args) >= 1 && args[0] == "why" {
+		// why PKG [DIR]
+		if len(args) < 2 || len(args) > 3 {
+			usage()
+		}
+		if len(args) == 3 {
+			dir = args[2]
+		}
+		if err := modget.Why(dir, args[1], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 2 {
+		dir = args[1]
+	}
+	if len(args) < 1 || len(args) > 2 {
+		usage()
+	}
+	var err error
+	switch args[0] {
+	case "tidy":
+		err = modget.Tidy(dir, os.Stdout)
+	case "verify":
+		err = modget.Verify(dir, os.Stdout)
+	case "graph":
+		err = modget.Graph(dir, os.Stdout)
+	case "download":
+		err = modget.Download(dir, os.Stdout)
+	case "vendor":
+		err = modget.Vendor(dir, os.Stdout)
+	default:
+		usage()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// serveLSP runs the language server on standard input and output until
+// the client says exit. Standard output carries protocol frames and
+// nothing else; everything the server has to say goes to standard error.
+func serveLSP() int {
+	// $DEOX_OS and $DEOX_ARCH choose the platform packages are
+	// checked for, as they do for a build; the editor's target setting
+	// replaces it.
+	t, err := targetFromEnv(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "deox lsp:", err)
+		return 2
+	}
+	err = lsp.New(lsp.Options{StdRoot: stdRoot(), Log: os.Stderr, Target: t}).Run(os.Stdin, os.Stdout)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "deox lsp:", err)
+		return 1
+	}
+	return 0
+}
+
+// flagValue reads `-name VALUE` or `-name=VALUE` at the head of args and
+// returns the value and how many arguments it took.
+func flagValue(args []string, name string) (string, int, bool) {
+	if v, ok := strings.CutPrefix(args[0], name+"="); ok {
+		return v, 1, true
+	}
+	if args[0] == name && len(args) >= 2 {
+		return args[1], 2, true
+	}
+	return "", 0, false
+}
+
+func main() {
+	if code, ok := dispatch(os.Args[1:]); ok {
+		os.Exit(code)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "lsp" {
+		os.Exit(serveLSP())
+	}
+	if len(os.Args) < 3 {
+		usage()
+	}
+	cmd := os.Args[1]
+	rest := os.Args[2:]
+	if cmd == "mod" {
+		os.Exit(modCommand(rest))
+	}
+	if cmd == "cover" {
+		os.Exit(coverCommand(rest))
+	}
+	if cmd == "doc" {
+		os.Exit(doc.Main(rest, stdRoot, os.Stdout, os.Stderr))
+	}
+	if cmd == "prof" {
+		os.Exit(prof.Main(rest, os.Stdout, os.Stderr))
+	}
+	var err error
+	if tgt, err = targetFromEnv(os.Getenv); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	// The command's flags, in any order, before PATH (flags.go).
+	flags := buildFlags{
+		backend:   backend,
+		target:    tgt,
+		targetSet: os.Getenv("DEOX_OS") != "" || os.Getenv("DEOX_ARCH") != "",
+		sysroot:   os.Getenv("DEOX_SYSROOT"),
+	}
+	if rest, err = parseBuildFlags(cmd, rest, &flags); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
+	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
+	verbose, bench, pkgJobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
+	mode, err := buildMode(cmd, flags.mode)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if targetSet {
+		switch cmd {
+		case "check", "emit", "build":
+		case "test":
+			// A test is run, not only built, and this machine runs only
+			// its own programs.
+			if !tgt.IsHost() {
+				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
+				os.Exit(2)
+			}
+		default:
+			if !tgt.IsHost() {
+				fmt.Fprintf(os.Stderr, "deox %s does not take a target; check, emit and build do\n", cmd)
+				os.Exit(2)
+			}
+		}
+	}
+	if len(rest) > 0 && len(rest[0]) > 1 && strings.HasPrefix(rest[0], "-") {
+		// Not one of the command's flags: say which, before the list.
+		fmt.Fprintf(os.Stderr, "deox %s: unknown flag %s; `deox help %s` lists its flags\n", cmd, rest[0], cmd)
+		os.Exit(2)
+	}
+	if len(rest) != 1 {
+		usage()
+	}
+	name := rest[0]
+	if root, tree := treePattern(name); cmd == "test" && tree {
+		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, cov, os.Stdout, os.Stderr))
+	}
+	var st os.FileInfo
+	st, err = os.Stat(name)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	var src []byte // nil for a directory
+	if !st.IsDir() {
+		src, err = os.ReadFile(name)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	} else if cmd == "tokens" || cmd == "parse" {
+		fmt.Fprintln(os.Stderr, cmd, "takes a file")
+		os.Exit(2)
+	}
+	if cmd == "get" {
+		if err := modget.Get(name, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if cmd == "test" {
+		if !st.IsDir() {
+			fmt.Fprintln(os.Stderr, "test takes a package directory")
+			os.Exit(2)
+		}
+		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
+			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode}
+		if cov != nil {
+			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile
+		}
+		res, err := testrun.Run(opts, name, os.Stdout)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if res.Failed > 0 {
+			os.Exit(1)
+		}
+		return
+	}
+	switch cmd {
+	case "tokens":
+		toks, errs := lexer.All(src)
+		for _, t := range toks {
+			fmt.Printf("%s\t%s\n", t.Pos, t)
+			if t.Kind == token.EOF {
+				break
+			}
+		}
+		for _, e := range errs {
+			fmt.Fprintf(os.Stderr, "%s:%v\n", name, e)
+		}
+		if len(errs) > 0 {
+			os.Exit(1)
+		}
+	case "parse":
+		f, err := parser.ParseFile(name, src)
+		if f != nil {
+			ast.Fprint(os.Stdout, f)
+		}
+		if err != nil {
+			for _, e := range err.(parser.ErrorList) {
+				fmt.Fprintln(os.Stderr, e)
+			}
+			os.Exit(1)
+		}
+	case "check":
+		var errs []*checker.Error
+		if src == nil {
+			_, errs = checker.CheckDir(checker.Config{StdRoot: stdRoot(), Target: tgt}, name)
+		} else {
+			_, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt}, name, src)
+		}
+		for _, e := range errs {
+			fmt.Fprintln(os.Stderr, e)
+		}
+		if len(errs) > 0 {
+			fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
+			os.Exit(1)
+		}
+		fmt.Println("ok")
+	case "emit":
+		if backend == "llvm" {
+			info := check(name, src)
+			c, ir, err := cgen.GenerateLLVM(info)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			fmt.Print(ir)
+			fmt.Print("\n; ---- the bridging C unit ----\n")
+			for _, line := range strings.Split(c, "\n") {
+				fmt.Println("; " + line)
+			}
+			return
+		}
+		c, _ := generate(name, src)
+		fmt.Print(c)
+	case "build":
+		if cov != nil && cov.profile != "" {
+			fmt.Fprintln(os.Stderr, "-coverprofile is for deox test; a program built with -cover writes its profile into the directory $DEOX_COVERDIR names when it runs")
+			os.Exit(2)
+		}
+		build(name, out, src, debug, profile, mode == "fast", cov)
+	default:
+		usage()
+	}
+}

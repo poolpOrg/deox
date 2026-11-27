@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/<pkg>/vectors_test.aj: known answers for a hash package.
+"""Writes std/<pkg>/vectors_test.dx: known answers for a hash package.
 
 Every digest comes from Python's hashlib; each explicit one is also asked
 of `openssl dgst` and the two must agree, or this script fails.
@@ -92,7 +92,7 @@ def openssl_kmac_xof(bits, key, msg, n, custom):
     return r.stdout.decode().strip().lower()
 
 
-def aj_string(b):
+def dx_string(b):
     return '"' + "".join(chr(c) if 32 <= c < 127 and chr(c) not in '"\\{}' else "\\x%02x" % c for c in b) + '"'
 
 
@@ -157,7 +157,7 @@ def xof_vectors(big):
     for bits, n, name, custom, outlen in cases:
         msg = bytes([0, 1, 2, 3]) if n is None else big[:n]
         o = km.cshake(bits, msg, outlen, name, custom).hex()
-        lines.append(f'    Custom{{ bits: {bits}, n: {n or 0}, sample: {"true" if n is None else "false"}, name: {aj_string(name)}, custom: {aj_string(custom)}, out: "{o}" }},')
+        lines.append(f'    Custom{{ bits: {bits}, n: {n or 0}, sample: {"true" if n is None else "false"}, name: {dx_string(name)}, custom: {dx_string(custom)}, out: "{o}" }},')
     lines.append("]")
     lines.append("")
     assert km.cshake(128, bytes([0, 1, 2, 3]), 32, b"", b"Email Signature").hex() == "c1c36925b6409a04f1b504fcbca9d82b4017277cb5ed2b2065fc1d3814d5aaf5"
@@ -195,7 +195,7 @@ def xof_vectors(big):
         assert tag == km.openssl_kmac(bits, key, msg, outlen, custom).hex()
         x = km.kmac(bits, key, msg, outlen, custom, xof=True).hex()
         assert x == openssl_kmac_xof(bits, key, msg, outlen, custom), "kmac xof"
-        lines.append(f'    Tag{{ bits: {bits}, key: {klen}, n: {n}, custom: {aj_string(custom)}, tag: "{tag}", xof: "{x}" }},')
+        lines.append(f'    Tag{{ bits: {bits}, key: {klen}, n: {n}, custom: {dx_string(custom)}, tag: "{tag}", xof: "{x}" }},')
     lines.append("]")
     lines.append("")
     return lines

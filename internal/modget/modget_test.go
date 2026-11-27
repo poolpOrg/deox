@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/cgen"
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/cgen"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // repo makes a bare git repository at root/name.git whose history is the
@@ -67,18 +67,18 @@ func setup(t *testing.T) (app string, libURL, libCommit, utilURL, utilCommit str
 		t.Skip("git is not installed")
 	}
 	root := t.TempDir()
-	t.Setenv("ALJUNA_CACHE", filepath.Join(root, "cache"))
+	t.Setenv("DEOX_CACHE", filepath.Join(root, "cache"))
 	utilURL, utilCommit = repo(t, root, "util", map[string]string{
-		"aljuna.mod": "module example.com/util\n",
-		"util.aj":    "pub fn twice(n: int) -> int { return n * 2 }\n",
+		"deox.mod": "module example.com/util\n",
+		"util.dx":  "pub fn twice(n: int) -> int { return n * 2 }\n",
 	}, "v0.1.0", "v0.2.0")
 	libURL, libCommit = repo(t, root, "lib", map[string]string{
-		"aljuna.mod":     "module example.com/lib\nrequire example.com/util " + utilURL + " v0.1.0\n",
-		"greet/greet.aj": "import \"example.com/util\"\npub fn hello(n: int) -> string { return f\"hello {util.twice(n)}\" }\n",
+		"deox.mod":       "module example.com/lib\nrequire example.com/util " + utilURL + " v0.1.0\n",
+		"greet/greet.dx": "import \"example.com/util\"\npub fn hello(n: int) -> string { return f\"hello {util.twice(n)}\" }\n",
 	}, "v1.0.0")
 	app = filepath.Join(root, "app")
-	write(t, filepath.Join(app, "aljuna.mod"), "module example.com/app\nrequire example.com/lib "+libURL+" v1.0.0\n")
-	write(t, filepath.Join(app, "cmd", "app", "main.aj"), "import \"example.com/lib/greet\"\nfn main() { print(greet.hello(21)) }\n")
+	write(t, filepath.Join(app, "deox.mod"), "module example.com/app\nrequire example.com/lib "+libURL+" v1.0.0\n")
+	write(t, filepath.Join(app, "cmd", "app", "main.dx"), "import \"example.com/lib/greet\"\nfn main() { print(greet.hello(21)) }\n")
 	return filepath.Join(app, "cmd", "app"), libURL, libCommit, utilURL, utilCommit
 }
 
@@ -138,7 +138,7 @@ func TestMissingLock(t *testing.T) {
 		t.Fatal("a build without a lockfile succeeded")
 	}
 	msg := errs[0].Error()
-	if !strings.Contains(msg, "there is no aljuna.lock") || !strings.Contains(msg, "run aljuna get") {
+	if !strings.Contains(msg, "there is no deox.lock") || !strings.Contains(msg, "run deox get") {
 		t.Errorf("unexpected error: %s", msg)
 	}
 	// A lock that pins a different version than the manifest asks for.
@@ -179,7 +179,7 @@ func TestUnknownVersion(t *testing.T) {
 	}
 }
 
-// aljuna.sum records the hash of each fetched tree and of its
+// deox.sum records the hash of each fetched tree and of its
 // manifest: a cache that no longer holds what was fetched is refused by
 // get and reported by verify, and the compiler wants the file.
 func TestSum(t *testing.T) {
@@ -197,9 +197,9 @@ func TestSum(t *testing.T) {
 	dir := checker.CacheDir("example.com/lib", libCommit)
 	for _, key := range []string{
 		checker.SumKey("example.com/lib", libCommit),
-		checker.SumKey("example.com/lib", libCommit) + "/aljuna.mod",
+		checker.SumKey("example.com/lib", libCommit) + "/deox.mod",
 		checker.SumKey("example.com/util", utilCommit),
-		checker.SumKey("example.com/util", utilCommit) + "/aljuna.mod",
+		checker.SumKey("example.com/util", utilCommit) + "/deox.mod",
 	} {
 		if len(sum[key]) != len("h1:")+64 {
 			t.Errorf("no hash for %q in %s: %v", key, checker.SumName, sum)
@@ -213,7 +213,7 @@ func TestSum(t *testing.T) {
 		t.Errorf("verify of an untouched cache: %v\n%s", err, out.String())
 	}
 	// One file changes in the cache.
-	write(t, filepath.Join(dir, "greet", "greet.aj"), "pub fn hello(n: int) -> string { return \"tampered\" }\n")
+	write(t, filepath.Join(dir, "greet", "greet.dx"), "pub fn hello(n: int) -> string { return \"tampered\" }\n")
 	out.Reset()
 	if err := Verify(pkg, &out); err == nil || !strings.Contains(out.String(), "example.com/lib") {
 		t.Errorf("verify accepted a changed tree: %v\n%s", err, out.String())
@@ -260,9 +260,9 @@ func TestTidy(t *testing.T) {
 		t.Errorf("check after tidy: %v", errs[0])
 	}
 	// A test file's import counts, and one nothing provides is an error.
-	write(t, filepath.Join(root, "cmd", "app", "main_test.aj"), "import \"example.com/other/thing\"\n@test fn nothing() { }\n")
+	write(t, filepath.Join(root, "cmd", "app", "main_test.dx"), "import \"example.com/other/thing\"\n@test fn nothing() { }\n")
 	err = Tidy(pkg, &out)
-	if err == nil || !strings.Contains(err.Error(), "example.com/other/thing") || !strings.Contains(err.Error(), "cmd/app/main_test.aj") {
+	if err == nil || !strings.Contains(err.Error(), "example.com/other/thing") || !strings.Contains(err.Error(), "cmd/app/main_test.dx") {
 		t.Errorf("tidy with an unprovided import: %v", err)
 	}
 	if data2, _ := os.ReadFile(manifest); string(data2) != want {

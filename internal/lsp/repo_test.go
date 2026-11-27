@@ -15,7 +15,7 @@ func TestRepositorySources(t *testing.T) {
 	std := stdRoot(t)
 	root := filepath.Dir(std)
 	var paths []string
-	for _, pattern := range []string{"examples/*.aj", "std/*/*.aj", "internal/checker/testdata/ok/*.aj", "internal/checker/testdata/modules/app/greet/*.aj", "internal/checker/testdata/modules/lib/util/*.aj"} {
+	for _, pattern := range []string{"examples/*.dx", "std/*/*.dx", "internal/checker/testdata/ok/*.dx", "internal/checker/testdata/modules/app/greet/*.dx", "internal/checker/testdata/modules/lib/util/*.dx"} {
 		m, err := filepath.Glob(filepath.Join(root, pattern))
 		if err != nil || len(m) == 0 {
 			t.Fatalf("no files match %s", pattern)
@@ -34,7 +34,7 @@ func TestRepositorySources(t *testing.T) {
 		sn := srv.snapshot(srv.viewOf(doc))
 		rel, _ := filepath.Rel(root, path)
 		if len(sn.errs) > 0 {
-			if strings.Contains(rel, "_") && !strings.HasSuffix(rel, "_test.aj") && sn.index(path).occs == nil {
+			if strings.Contains(rel, "_") && !strings.HasSuffix(rel, "_test.dx") && sn.index(path).occs == nil {
 				continue // a file for another platform is not part of the package here
 			}
 			t.Errorf("%s does not check as the server sees it: %v", rel, sn.errs[0])

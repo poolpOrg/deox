@@ -1,5 +1,5 @@
 """The public-key half of scripts/crypto_vectors.py: the known-answer
-tables of std/{curve25519,x25519,ed25519,rsa,ecdsa,ecdh}/vectors_test.aj.
+tables of std/{curve25519,x25519,ed25519,rsa,ecdsa,ecdh}/vectors_test.dx.
 
     python3 -I scripts/crypto_vectors.py pubkey WYCHEPROOF COMMIT MISC
 
@@ -297,7 +297,7 @@ def grouped(path, key_of, fields):
 
 
 def libcrypto_tables(wy, at_commit, lib):
-    """The tables of std/{rsa,ecdsa,ecdh}/vectors_test.aj: one file of
+    """The tables of std/{rsa,ecdsa,ecdh}/vectors_test.dx: one file of
     Wycheproof per operation, for the commonest parameters. The
     compiler's tests run every file."""
     h = lib.h

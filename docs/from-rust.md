@@ -1,12 +1,12 @@
 # Coming from Rust
 
-<!-- snippets: tutorial/code/from_rust.aj -->
+<!-- snippets: tutorial/code/from_rust.dx -->
 
 The model is the one you know: one owner per value, moves, shared and
 exclusive borrows, `Option` and `Result`, enums with payloads, `match`
 that must be exhaustive, monomorphised generics. What differs is how
 much of it you write down. Every snippet in the right-hand column is a
-line of [`tutorial/code/from_rust.aj`](tutorial/code/from_rust.aj),
+line of [`tutorial/code/from_rust.dx`](tutorial/code/from_rust.dx),
 which the test suite compiles.
 
 | In Rust | Here |

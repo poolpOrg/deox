@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints what internal/checker/testdata/ok/passwords.aj must print, from
+"""Prints what internal/checker/testdata/ok/passwords.dx must print, from
 hashlib, argon2-cffi (the reference implementation of Argon2), the bcrypt
 package and passlib; the BLAKE2 digests of the full size must also be
 openssl's, and the scrypt keys `openssl kdf SCRYPT`'s. The stored strings

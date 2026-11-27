@@ -4,9 +4,9 @@ import (
 	"reflect"
 	"sort"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // A borrow made for one operation (SPEC §2.9).

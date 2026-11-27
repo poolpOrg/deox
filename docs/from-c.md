@@ -1,13 +1,13 @@
 # Coming from C
 
-<!-- snippets: tutorial/code/from_c.aj -->
+<!-- snippets: tutorial/code/from_c.dx -->
 
 The program still compiles to native code through your C compiler, a
 struct is still laid out in place, an array still has a fixed size, and
 any C function is one declaration away. What goes is the manual part:
 `malloc` and `free`, pointers in ordinary code, header files, and the
 build system. Every snippet in the right-hand column is a line of
-[`tutorial/code/from_c.aj`](tutorial/code/from_c.aj), which the test
+[`tutorial/code/from_c.dx`](tutorial/code/from_c.dx), which the test
 suite compiles.
 
 | In C | Here |
@@ -39,8 +39,8 @@ suite compiles.
 | `long (*f)(long)` | `f: fn(int) -> int` |
 | `char *` you must `free` | `string`, and `strbuf` to build one: `buf.push(name)` |
 | `snprintf(line, n, "%s: %5ld 0x%lx %.2f", ...)` | `f"{name}: {x:5} 0x{big:x} {ratio:.2f}"` |
-| `FILE *f = fopen(path, "w"); if (!f) return -1;` | `let f = os.create("/tmp/aljuna-from-c.txt")?` |
-| `goto cleanup;` | `defer discard os.remove("/tmp/aljuna-from-c.txt")` |
+| `FILE *f = fopen(path, "w"); if (!f) return -1;` | `let f = os.create("/tmp/deox-from-c.txt")?` |
+| `goto cleanup;` | `defer discard os.remove("/tmp/deox-from-c.txt")` |
 | `c = (uint8_t)(c + data[i]);` | `c = u8.wrapping_add(c, data[i])` |
 | `#include <math.h>` and `-lm` | `link "m"` and `extern "c" fn sqrt(x: f64) -> f64` |
 | `struct timeval` from a header | `@c struct Timeval {` |
@@ -76,6 +76,6 @@ tighter than `==`, so `x & mask == 0` means what you meant.
 
 Smaller differences: `int` is 64 bits; there are no header files (a
 package is a directory, `pub` exports); there is no preprocessor
-(platform files are chosen by a name suffix such as `_linux.aj` or a
+(platform files are chosen by a name suffix such as `_linux.dx` or a
 `@build(...)` line); there are no macros and no varargs except when
 declaring a C function; and tasks and channels are in the language.

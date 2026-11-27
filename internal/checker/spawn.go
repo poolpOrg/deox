@@ -1,8 +1,8 @@
 package checker
 
 import (
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // checkSpawnCall holds `spawn f(args)` to the calls a task can be

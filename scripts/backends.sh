@@ -10,13 +10,13 @@
 # $BACKENDS_TIMEOUT seconds (a server waiting for a connection) is
 # stopped under both.
 #
-#   scripts/backends.sh [./aljuna]
+#   scripts/backends.sh [./deox]
 #   BACKENDS_SKIP='chat|fetch'   programs not to compare, a regular
-#                                expression on the name without .aj
+#                                expression on the name without .dx
 #   BACKENDS_TIMEOUT=10
 set -uo pipefail
 
-driver=${1:-./aljuna}
+driver=${1:-./deox}
 skip=${BACKENDS_SKIP:-}
 limit=${BACKENDS_TIMEOUT:-10}
 
@@ -42,8 +42,8 @@ built_c=0
 built_llvm=0
 same=0
 failed=()
-for src in examples/*.aj examples/*/ docs/tutorial/code/*.aj; do
-	name=$(basename "$src" .aj)
+for src in examples/*.dx examples/*/ docs/tutorial/code/*.dx; do
+	name=$(basename "$src" .dx)
 	if [ -n "$skip" ] && printf '%s\n' "$name" | grep -Eq -- "^($skip)\$"; then
 		echo "skipped: $src"
 		continue

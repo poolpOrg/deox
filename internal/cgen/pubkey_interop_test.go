@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // pyPubkey answers lines of its own, one each, with Python's
@@ -202,7 +202,7 @@ for line in sys.stdin:
 `
 
 // interop holds the two sides of the public-key interop tests: the
-// library, behind testdata/pubkey.aj, and a reference that answers
+// library, behind testdata/pubkey.dx, and a reference that answers
 // lines the same way.
 type interop struct {
 	t      *testing.T
@@ -494,9 +494,9 @@ func TestPublicKeyInterop(t *testing.T) {
 		for _, caKey := range []string{edKey, ecKey, rsaKey} {
 			// Ours, read by the reference: a root, an intermediate, a
 			// request from the other side and its certificate.
-			root := io.ours("x509 self-signed ca %s 365 %s", name("Aljuna Root"), caKey)
+			root := io.ours("x509 self-signed ca %s 365 %s", name("Deox Root"), caKey)
 			midKey := io.ours("ecdsa generate P-256")
-			mid := io.ours("x509 sign ca %s 90 %s %s %s", name("Aljuna Intermediate"), io.ours("ecdsa public %s", midKey), root, caKey)
+			mid := io.ours("x509 sign ca %s 90 %s %s %s", name("Deox Intermediate"), io.ours("ecdsa public %s", midKey), root, caKey)
 			leafKey := io.py("ec-generate P-256")
 			req := io.py("make-request %s %s", leafKey, name("leaf.example.test"))
 			info := strings.Split(io.ours("x509 read-request %s", req), "|")
@@ -810,8 +810,8 @@ func TestPublicKeyOpenSSL(t *testing.T) {
 		edKey := io.ours("ed25519 private-der %s", keys["ed25519"])
 		for _, ca := range []struct{ kind, key string }{{"ed25519", edKey}, {"p384", keys["p384"]}, {"rsa", keys["rsa"]}} {
 			// Ours, through openssl verify, x509 and req.
-			root := io.ours("x509 self-signed ca %s 365 %s", name("Aljuna Root "+ca.kind), ca.key)
-			mid := io.ours("x509 sign ca %s 90 %s %s %s", name("Aljuna Intermediate"), publics["p256"], root, ca.key)
+			root := io.ours("x509 self-signed ca %s 365 %s", name("Deox Root "+ca.kind), ca.key)
+			mid := io.ours("x509 sign ca %s 90 %s %s %s", name("Deox Intermediate"), publics["p256"], root, ca.key)
 			leaf := io.ours("x509 sign server %s 30 %s %s %s", name("leaf.example.test"), publics["rsa"], mid, keys["p256"])
 			write("root.pem", pemOf("CERTIFICATE", unhex(root)))
 			write("mid.pem", pemOf("CERTIFICATE", unhex(mid)))

@@ -67,11 +67,11 @@ func TestCompressionInterop(t *testing.T) {
 	slow(t, "compares the compressors with the system's tools")
 	t.Parallel()
 	needCC(t)
-	src, err := os.ReadFile("testdata/interop.aj")
+	src, err := os.ReadFile("testdata/interop.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := compile(t, "interop.aj", src)
+	bin := compile(t, "interop.dx", src)
 	dir := t.TempDir()
 	gzipPath, _ := exec.LookPath("gzip")
 	pythonPath, _ := exec.LookPath("python3")
@@ -177,11 +177,11 @@ func TestCompressionInterop(t *testing.T) {
 func TestCompressionRejects(t *testing.T) {
 	t.Parallel()
 	needCC(t)
-	src, err := os.ReadFile("testdata/interop.aj")
+	src, err := os.ReadFile("testdata/interop.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := compile(t, "interop.aj", src)
+	bin := compile(t, "interop.dx", src)
 	dir := t.TempDir()
 	spec, err := os.ReadFile("../../SPEC.md")
 	if err != nil {

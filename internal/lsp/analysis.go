@@ -9,12 +9,12 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/lexer"
-	"github.com/poolpOrg/aljunalang/internal/parser"
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // maxFileSize bounds a source file read from disk on the server's own
@@ -32,7 +32,7 @@ type view struct {
 // viewOf decides how a document is checked. A directory is a package
 // (SPEC §8), tests included, unless two of its files declare main: then
 // it is a shelf of one-file programs, such as examples/, and each
-// document is checked alone, as `aljuna check FILE` would.
+// document is checked alone, as `deox check FILE` would.
 func (s *Server) viewOf(d *document) view {
 	dir := filepath.Dir(d.path)
 	shelf, known := s.shelves[dir]
@@ -44,7 +44,7 @@ func (s *Server) viewOf(d *document) view {
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
 			path := filepath.Join(dir, e.Name())
-			if mains > 1 || e.IsDir() || path == d.path || !strings.HasSuffix(path, ".aj") {
+			if mains > 1 || e.IsDir() || path == d.path || !strings.HasSuffix(path, ".dx") {
 				continue
 			}
 			if src, ok := s.read(path); ok && declaresMain(path, src) {
@@ -155,7 +155,7 @@ func (s *Server) check(v view, patch map[string][]byte) *snapshot {
 			if r := recover(); r != nil {
 				s.log.Printf("the checker panicked on %s: %v\n%s", v.dir, r, debug.Stack())
 				sn.info = nil
-				sn.errs = []*checker.Error{{File: v.dir, Msg: fmt.Sprintf("aljuna lsp: the checker failed on this package (%v); diagnostics are incomplete", r)}}
+				sn.errs = []*checker.Error{{File: v.dir, Msg: fmt.Sprintf("deox lsp: the checker failed on this package (%v); diagnostics are incomplete", r)}}
 			}
 		}()
 		if v.file != "" {
@@ -275,7 +275,7 @@ func (sn *snapshot) diagnostics(anchor string) map[string][]Diagnostic {
 			if t = sn.text(anchor); t == nil {
 				continue
 			}
-			out[anchor] = append(out[anchor], Diagnostic{Severity: 1, Source: "aljuna", Message: e.Msg})
+			out[anchor] = append(out[anchor], Diagnostic{Severity: 1, Source: "deox", Message: e.Msg})
 			continue
 		}
 		syn, ok := syntax[path]
@@ -298,7 +298,7 @@ func (sn *snapshot) diagnostics(anchor string) map[string][]Diagnostic {
 			lo := t.offsetOf(pos)
 			r = t.span(lo, t.wordEnd(lo))
 		}
-		out[path] = append(out[path], Diagnostic{Range: r, Severity: 1, Source: "aljuna", Message: e.Msg})
+		out[path] = append(out[path], Diagnostic{Range: r, Severity: 1, Source: "deox", Message: e.Msg})
 	}
 	return out
 }

@@ -7,11 +7,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/lexer"
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // Coverage builds (SPEC §10) count the basic blocks that run. The model
@@ -41,7 +41,7 @@ type CoverOptions struct {
 }
 
 // GenerateTestsCover is GenerateTests for a coverage build. Code in
-// _test.aj files is never counted.
+// _test.dx files is never counted.
 func GenerateTestsCover(info *checker.Info, opts CoverOptions) (string, error) {
 	plan, err := newCoverPlan(info, opts)
 	if err != nil {
@@ -97,7 +97,7 @@ func newCoverPlan(info *checker.Info, opts CoverOptions) (*coverPlan, error) {
 		}
 		byFile := map[string]*coverFile{}
 		for _, d := range info.Decls[p] {
-			if d.File == "" || strings.HasSuffix(d.File, "_test.aj") {
+			if d.File == "" || strings.HasSuffix(d.File, "_test.dx") {
 				continue
 			}
 			cf := byFile[d.File]
@@ -156,7 +156,7 @@ func (g *Gen) coverStmt(s ast.Stmt) {
 		return
 	}
 	if b := g.cov.plan.stmts[s]; b != nil {
-		g.w("AJ_COV(%d);", g.cov.slot(b))
+		g.w("DX_COV(%d);", g.cov.slot(b))
 	}
 }
 
@@ -167,7 +167,7 @@ func (g *Gen) coverExpr(e ast.Expr) {
 		return
 	}
 	if b := g.cov.plan.exprs[e]; b != nil {
-		g.w("AJ_COV(%d);", g.cov.slot(b))
+		g.w("DX_COV(%d);", g.cov.slot(b))
 	}
 }
 
@@ -188,17 +188,17 @@ func (g *Gen) coverData() string {
 		static = ""
 	}
 	if u.plan.count {
-		fmt.Fprintf(&sb, static+"uint64_t aj_cov_[%d];\n#define AJ_COV(i) ((void)__atomic_fetch_add(&aj_cov_[i], 1, __ATOMIC_RELAXED))\n", n)
+		fmt.Fprintf(&sb, static+"uint64_t dx_cov_[%d];\n#define DX_COV(i) ((void)__atomic_fetch_add(&dx_cov_[i], 1, __ATOMIC_RELAXED))\n", n)
 	} else {
 		// A store of 1 from several threads at once is still a 1.
-		fmt.Fprintf(&sb, static+"unsigned char aj_cov_[%d];\n#define AJ_COV(i) (aj_cov_[i] = 1)\n", n)
+		fmt.Fprintf(&sb, static+"unsigned char dx_cov_[%d];\n#define DX_COV(i) (dx_cov_[i] = 1)\n", n)
 	}
-	sb.WriteString("static const char *const aj_cov_files_[] = {")
+	sb.WriteString("static const char *const dx_cov_files_[] = {")
 	for _, f := range u.plan.files {
 		fmt.Fprintf(&sb, "\n\t%s,", cString(f))
 	}
 	sb.WriteString("\n};\n")
-	fmt.Fprintf(&sb, "static const aj_cov_block aj_cov_blocks_[%d] = {\n", n)
+	fmt.Fprintf(&sb, "static const dx_cov_block dx_cov_blocks_[%d] = {\n", n)
 	for _, b := range u.blocks {
 		fmt.Fprintf(&sb, "\t{ %d, %d, %d, %d, %d, %d },\n", b.file, b.l0, b.c0, b.l1, b.c1, b.stmts)
 	}
@@ -207,8 +207,8 @@ func (g *Gen) coverData() string {
 	if u.plan.count {
 		count = 1
 	}
-	fmt.Fprintf(&sb, "static aj_cov_unit aj_cov_unit_ = { NULL, aj_cov_, aj_cov_blocks_, aj_cov_files_, %d, %d };\n", n, count)
-	sb.WriteString("__attribute__((constructor)) static void aj_cov_init_(void) { aj_cov_register(&aj_cov_unit_); }\n")
+	fmt.Fprintf(&sb, "static dx_cov_unit dx_cov_unit_ = { NULL, dx_cov_, dx_cov_blocks_, dx_cov_files_, %d, %d };\n", n, count)
+	sb.WriteString("__attribute__((constructor)) static void dx_cov_init_(void) { dx_cov_register(&dx_cov_unit_); }\n")
 	return sb.String()
 }
 

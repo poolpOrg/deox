@@ -1,15 +1,15 @@
 package cgen
 
 import (
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // Which functions go without a stack check (SPEC §6.1).
 //
 // The invariant. A checked function is entered with at least
-// AJ_STACK_MARGIN bytes of stack below it (64 KiB): its prologue has
+// DX_STACK_MARGIN bytes of stack below it (64 KiB): its prologue has
 // seen so. That margin is what its own frame and the runtime's C
 // functions run in, which were never checked. An unchecked function
 // is one more thing that runs in it, so it is held to a budget: along

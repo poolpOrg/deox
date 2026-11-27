@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 const bytesWant = "bcdefghfghfghfghabc..xyzABABCD0123456 defg 37\n" +
@@ -24,11 +24,11 @@ const bytesWant = "bcdefghfghfghfghabc..xyzABABCD0123456 defg 37\n" +
 func TestBytePrimitives(t *testing.T) {
 	t.Parallel()
 	needCC(t)
-	src, err := os.ReadFile("testdata/bytes.aj")
+	src, err := os.ReadFile("testdata/bytes.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "bytes.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "bytes.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -37,7 +37,7 @@ func TestBytePrimitives(t *testing.T) {
 		t.Fatalf("generate: %v", err)
 	}
 	// A word is read by the runtime's loader, not a byte at a time.
-	for _, want := range []string{"aj_load_u32_le(", "aj_store_u32_be(", "aj_sb_copy_within("} {
+	for _, want := range []string{"dx_load_u32_le(", "dx_store_u32_be(", "dx_sb_copy_within("} {
 		if !strings.Contains(c, want) {
 			t.Errorf("the generated C has no %s", want)
 		}
@@ -83,11 +83,11 @@ func TestLZDecoders(t *testing.T) {
 	t.Parallel()
 	needCC(t)
 	const want = "0 58a99f8c1a8733c3\n0 15dc94d09fa7e7f9\n"
-	src, err := os.ReadFile("testdata/lzround.aj")
+	src, err := os.ReadFile("testdata/lzround.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lzround.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lzround.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the generated parts of std/blake2/blake2.aj and std/argon2/argon2.aj.
+"""Writes the generated parts of std/blake2/blake2.dx and std/argon2/argon2.dx.
 
 The rounds of BLAKE2b and BLAKE2s, with the message schedule resolved
 per round, and the permutation of Argon2's block function are written

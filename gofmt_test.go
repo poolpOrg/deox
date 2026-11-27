@@ -1,4 +1,4 @@
-package aljunalang
+package deoxlang
 
 import (
 	"bytes"

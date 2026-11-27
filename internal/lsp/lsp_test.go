@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	aljunalang "github.com/poolpOrg/aljunalang"
-	"github.com/poolpOrg/aljunalang/internal/format"
+	deoxlang "github.com/poolpOrg/deoxlang"
+	"github.com/poolpOrg/deoxlang/internal/format"
 )
 
 // The tests drive a server in this process through a pair of pipes, as
@@ -240,7 +240,7 @@ func (c *client) finish() {
 
 func (c *client) open(path, text string) {
 	c.t.Helper()
-	c.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uriOf(path), "languageId": "aljuna", "version": 1, "text": text}})
+	c.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": uriOf(path), "languageId": "deox", "version": 1, "text": text}})
 }
 
 func (c *client) change(path string, version int, text string) {
@@ -291,7 +291,7 @@ func write(t *testing.T, files map[string]string) string {
 
 func TestLifecycle(t *testing.T) {
 	c := start(t, stdRoot(t))
-	if err := c.call("textDocument/hover", where("/nowhere.aj", Position{}), nil); err == nil || err.Code != codeNotInitialized {
+	if err := c.call("textDocument/hover", where("/nowhere.dx", Position{}), nil); err == nil || err.Code != codeNotInitialized {
 		t.Fatalf("a request before initialize: got %v, want code %d", err, codeNotInitialized)
 	}
 	caps := c.initialize()
@@ -321,7 +321,7 @@ func TestLifecycle(t *testing.T) {
 	if null != nil {
 		t.Errorf("shutdown result %v, want null", null)
 	}
-	if err := c.call("textDocument/hover", where("/nowhere.aj", Position{}), nil); err == nil || err.Code != codeInvalidRequest {
+	if err := c.call("textDocument/hover", where("/nowhere.dx", Position{}), nil); err == nil || err.Code != codeInvalidRequest {
 		t.Errorf("a request after shutdown: got %v, want code %d", err, codeInvalidRequest)
 	}
 	c.notify("exit", nil)
@@ -351,8 +351,8 @@ const broken = "fn main() {\n    let s = \"é𝄞\"; print(nope)\n    print(s)\n
 const fixed = "fn main() {\n    let s = \"é𝄞\"; print(\"ok\")\n    print(s)\n}\n"
 
 func TestDiagnostics(t *testing.T) {
-	dir := write(t, map[string]string{"main.aj": broken})
-	path := filepath.Join(dir, "main.aj")
+	dir := write(t, map[string]string{"main.dx": broken})
+	path := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 
@@ -398,8 +398,8 @@ func TestConcurrentSessions(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		t.Run(fmt.Sprintf("session%d", i), func(t *testing.T) {
 			t.Parallel()
-			dir := write(t, map[string]string{"main.aj": broken})
-			path := filepath.Join(dir, "main.aj")
+			dir := write(t, map[string]string{"main.dx": broken})
+			path := filepath.Join(dir, "main.dx")
 			c := start(t, std)
 			c.initialize()
 			c.open(path, broken)
@@ -424,8 +424,8 @@ func TestConcurrentSessions(t *testing.T) {
 func TestPackageDiagnostics(t *testing.T) {
 	util := "fn helper() -> int {\n    return 1\n}\n"
 	main := "fn main() {\n    print(f\"{helper()}\")\n}\n"
-	dir := write(t, map[string]string{"main.aj": main, "util.aj": util})
-	mainPath, utilPath := filepath.Join(dir, "main.aj"), filepath.Join(dir, "util.aj")
+	dir := write(t, map[string]string{"main.dx": main, "util.dx": util})
+	mainPath, utilPath := filepath.Join(dir, "main.dx"), filepath.Join(dir, "util.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 
@@ -437,15 +437,15 @@ func TestPackageDiagnostics(t *testing.T) {
 	c.change(utilPath, 2, renamed)
 	ds := c.diagnostics(mainPath) // not open: reported all the same
 	if len(ds) != 1 || ds[0].Message != "undefined: helper" || ds[0].Range.Start != at(t, main, "helper", 0, 0) {
-		t.Fatalf("diagnostics for main.aj %+v, want undefined: helper at its use", ds)
+		t.Fatalf("diagnostics for main.dx %+v, want undefined: helper at its use", ds)
 	}
 	c.change(utilPath, 3, util)
 	if ds := c.diagnostics(mainPath); len(ds) != 0 {
-		t.Errorf("diagnostics for main.aj after the undo %+v, want none", ds)
+		t.Errorf("diagnostics for main.dx after the undo %+v, want none", ds)
 	}
 
 	// A file that exists only in the editor belongs to the package.
-	extra := filepath.Join(dir, "extra.aj")
+	extra := filepath.Join(dir, "extra.dx")
 	c.open(extra, "fn extra() -> int {\n    return helper() + missing\n}\n")
 	ds = c.diagnostics(extra)
 	if len(ds) != 1 || ds[0].Message != "undefined: missing" {
@@ -506,8 +506,8 @@ fn main() {
 // session opens the two-file package the feature tests share.
 func session(t *testing.T, std string) (c *client, mainPath, shapesPath string) {
 	t.Helper()
-	dir := write(t, map[string]string{"main.aj": prog, "shapes.aj": shapes})
-	mainPath, shapesPath = filepath.Join(dir, "main.aj"), filepath.Join(dir, "shapes.aj")
+	dir := write(t, map[string]string{"main.dx": prog, "shapes.dx": shapes})
+	mainPath, shapesPath = filepath.Join(dir, "main.dx"), filepath.Join(dir, "shapes.dx")
 	c = start(t, std)
 	c.initialize()
 	c.open(mainPath, prog)
@@ -577,12 +577,12 @@ func TestHover(t *testing.T) {
 
 func TestDefinition(t *testing.T) {
 	cache := t.TempDir()
-	std, err := aljunalang.StdRoot(cache) // the embedded library, unpacked as the binary does
+	std, err := deoxlang.StdRoot(cache) // the embedded library, unpacked as the binary does
 	if err != nil {
 		t.Fatal(err)
 	}
 	c, mainPath, shapesPath := session(t, std)
-	hexPath := filepath.Join(std, "hex", "hex.aj")
+	hexPath := filepath.Join(std, "hex", "hex.dx")
 	hexSrc, err := os.ReadFile(hexPath)
 	if err != nil {
 		t.Fatalf("the standard library was not unpacked to a real file: %v", err)
@@ -633,7 +633,7 @@ func TestDefinition(t *testing.T) {
 	// A builtin has no place to go to.
 	var loc *Location
 	c.must("textDocument/definition", where(mainPath, at(t, prog, "print", 0, 0)), &loc)
-	if loc == nil || !strings.HasSuffix(loc.URI, "/prelude/prelude.aj") {
+	if loc == nil || !strings.HasSuffix(loc.URI, "/prelude/prelude.dx") {
 		t.Errorf("definition of print %+v, want its declaration in the prelude", loc)
 	}
 	c.must("textDocument/definition", where(mainPath, at(t, prog, "fn main", 0, 0)), &loc)
@@ -860,8 +860,8 @@ func TestFormatting(t *testing.T) {
 	// The second function is the one out of style; the first, with
 	// non-ASCII text, and the last are left alone.
 	messy := "fn first() {\n    print(\"é𝄞\")\n}\n\nfn second( ) {\nprint( \"é𝄞\" )\n      print(\"b\")\n}\n\nfn third() {\n    print(\"c\")\n}\n"
-	dir := write(t, map[string]string{"main.aj": messy})
-	path := filepath.Join(dir, "main.aj")
+	dir := write(t, map[string]string{"main.dx": messy})
+	path := filepath.Join(dir, "main.dx")
 	want, err := format.Source(path, []byte(messy))
 	if err != nil || string(want) == messy {
 		t.Fatalf("the test input is not out of style: %v", err)
@@ -876,7 +876,7 @@ func TestFormatting(t *testing.T) {
 		t.Fatalf("edits %+v, want one", edits)
 	}
 	if got := apply(t, messy, edits[0]); got != string(want) {
-		t.Errorf("the edit gives:\n%s\nwant what aljuna fmt gives:\n%s", got, want)
+		t.Errorf("the edit gives:\n%s\nwant what deox fmt gives:\n%s", got, want)
 	}
 	// The edit is the lines that change, not the document.
 	if r := edits[0].Range; r.Start != (Position{Line: 4, Character: 0}) || r.End != (Position{Line: 7, Character: 0}) {
@@ -898,8 +898,8 @@ func TestFormatting(t *testing.T) {
 }
 
 func TestUnopenedFile(t *testing.T) {
-	dir := write(t, map[string]string{"main.aj": fixed})
-	path := filepath.Join(dir, "main.aj")
+	dir := write(t, map[string]string{"main.dx": fixed})
+	path := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	for _, method := range []string{"textDocument/hover", "textDocument/definition", "textDocument/completion", "textDocument/references", "textDocument/documentSymbol", "textDocument/formatting"} {
@@ -1043,18 +1043,18 @@ func TestPanicRecovery(t *testing.T) {
 func TestOneFilePrograms(t *testing.T) {
 	a := "fn helper() -> int {\n    return 1\n}\n\nfn main() {\n    print(f\"{helper()}\")\n}\n"
 	b := "fn helper() -> string {\n    return \"b\"\n}\n\nfn main() {\n    print(helper())\n}\n"
-	dir := write(t, map[string]string{"a.aj": a, "b.aj": b})
-	path := filepath.Join(dir, "a.aj")
+	dir := write(t, map[string]string{"a.dx": a, "b.dx": b})
+	path := filepath.Join(dir, "a.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, a)
 	if ds := c.diagnostics(path); len(ds) != 0 {
-		t.Errorf("diagnostics %+v: a.aj and b.aj are two programs, not one package declaring main twice", ds)
+		t.Errorf("diagnostics %+v: a.dx and b.dx are two programs, not one package declaring main twice", ds)
 	}
 	var loc *Location
 	c.must("textDocument/definition", where(path, at(t, a, "helper", 1, 0)), &loc)
 	if loc == nil || loc.URI != uriOf(path) || loc.Range.Start != at(t, a, "helper", 0, 0) {
-		t.Errorf("definition of helper %+v, want the one in a.aj", loc)
+		t.Errorf("definition of helper %+v, want the one in a.dx", loc)
 	}
 	c.finish()
 }
@@ -1106,8 +1106,8 @@ func isBoundary(s string, off int) bool {
 // the functions that parse still answer.
 func TestBrokenFile(t *testing.T) {
 	src := "fn half( {\n}\n\nfn double(n: int) -> int {\n    return n * 2\n}\n\nfn main() {\n    let d = double(21)\n    print(f\"{d}\")\n}\n"
-	dir := write(t, map[string]string{"main.aj": src})
-	path := filepath.Join(dir, "main.aj")
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
 	c.open(path, src)

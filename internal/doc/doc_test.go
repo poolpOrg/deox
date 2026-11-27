@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/parser"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files under testdata/golden")
@@ -100,7 +100,7 @@ func TestGoldenText(t *testing.T) {
 	golden(t, "shapes_all_full.txt", items(t, all, everything(all)))
 	use := mustBuild(t, "testdata/use", Options{})
 	golden(t, "use_full.txt", text(t, use)+"\n"+items(t, use, everything(use)))
-	single := mustBuild(t, "testdata/single.aj", Options{})
+	single := mustBuild(t, "testdata/single.dx", Options{})
 	golden(t, "single_full.txt", text(t, single)+"\n"+items(t, single, everything(single)))
 }
 
@@ -109,7 +109,7 @@ func fixtureSite(t *testing.T) map[string]string {
 	files, err := Site([]*Package{
 		mustBuild(t, "testdata/shapes", Options{}),
 		mustBuild(t, "testdata/use", Options{}),
-		mustBuild(t, "testdata/single.aj", Options{}),
+		mustBuild(t, "testdata/single.dx", Options{}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestImportPathAndNames(t *testing.T) {
 	if shapes.ImportPath != "example.com/docs/shapes" || shapes.Name != "shapes" {
 		t.Errorf("import path %q, name %q; want the module prefix and the directory", shapes.ImportPath, shapes.Name)
 	}
-	single := mustBuild(t, "testdata/single.aj", Options{})
+	single := mustBuild(t, "testdata/single.dx", Options{})
 	if single.ImportPath != "single" {
 		t.Errorf("a one-file package is named after its file, got %q", single.ImportPath)
 	}
@@ -199,7 +199,7 @@ func TestFind(t *testing.T) {
 }
 
 func TestDocAttachment(t *testing.T) {
-	p := mustBuild(t, "testdata/single.aj", Options{})
+	p := mustBuild(t, "testdata/single.dx", Options{})
 	docs := map[string]string{}
 	for _, f := range p.Funcs {
 		docs[f.Name] = f.Doc
@@ -244,7 +244,7 @@ func write(t *testing.T, name string, files map[string]string) string {
 // name, members under their type, and nothing that is private or that
 // has its comment.
 func TestMissing(t *testing.T) {
-	dir := write(t, "gaps", map[string]string{"gaps.aj": `// Gaps.
+	dir := write(t, "gaps", map[string]string{"gaps.dx": `// Gaps.
 
 pub let limit = 3
 /// Documented.
@@ -297,10 +297,10 @@ fn local() { }
 
 func TestOverviewRule(t *testing.T) {
 	dir := write(t, "pkg", map[string]string{
-		"a.aj":   "// From a.\npub fn a() { }\n",
-		"pkg.aj": "// The package.\n//\n// Second paragraph.\n\n// Not the overview: below a blank line.\npub fn p() { }\n",
-		"z.aj":   "/// A doc comment opens this file: it belongs to z.\npub fn z() { }\n",
-		"y.aj":   "import \"io\" // not alone on its line\n// nor is this the first line\npub fn y() { }\n",
+		"a.dx":   "// From a.\npub fn a() { }\n",
+		"pkg.dx": "// The package.\n//\n// Second paragraph.\n\n// Not the overview: below a blank line.\npub fn p() { }\n",
+		"z.dx":   "/// A doc comment opens this file: it belongs to z.\npub fn z() { }\n",
+		"y.dx":   "import \"io\" // not alone on its line\n// nor is this the first line\npub fn y() { }\n",
 	})
 	p := mustBuild(t, dir, Options{})
 	want := "The package.\n\nSecond paragraph.\n\nFrom a."
@@ -308,7 +308,7 @@ func TestOverviewRule(t *testing.T) {
 		t.Errorf("overview is %q, want %q", p.Doc, want)
 	}
 	if got := p.Find("z"); len(got) != 1 || got[0].(*Func).Doc != "A doc comment opens this file: it belongs to z." {
-		t.Errorf("the /// comment that opens z.aj did not document z")
+		t.Errorf("the /// comment that opens z.dx did not document z")
 	}
 	if p.Synopsis() != "The package." {
 		t.Errorf("synopsis: %q", p.Synopsis())
@@ -318,7 +318,7 @@ func TestOverviewRule(t *testing.T) {
 func TestMethodsOnForeignType(t *testing.T) {
 	// The checker refuses this outside the declaring package; the
 	// generator reads unchecked source and must still file the method.
-	dir := write(t, "ext", map[string]string{"ext.aj": "/// Louder.\npub fn (s: string) shout() -> string { return s }\npub fn (xs: []int) total() -> int { return 0 }\n"})
+	dir := write(t, "ext", map[string]string{"ext.dx": "/// Louder.\npub fn (s: string) shout() -> string { return s }\npub fn (xs: []int) total() -> int { return 0 }\n"})
 	p := mustBuild(t, dir, Options{})
 	out := text(t, p)
 	for _, want := range []string{"// methods on string\n    pub fn (s: string) shout() -> string\n", "// methods on []int\n"} {
@@ -337,16 +337,16 @@ func TestMethodsOnForeignType(t *testing.T) {
 }
 
 func TestBuildErrors(t *testing.T) {
-	broken := write(t, "broken", map[string]string{"broken.aj": "pub fn (\n"})
+	broken := write(t, "broken", map[string]string{"broken.dx": "pub fn (\n"})
 	if _, err := Build(broken, Options{}); err == nil || !strings.Contains(err.Error(), "does not parse") {
 		t.Errorf("a file that does not parse: %v", err)
 	}
-	empty := write(t, "empty", map[string]string{"notes.txt": "x", "empty_test.aj": "@test fn t() { }\n"})
+	empty := write(t, "empty", map[string]string{"notes.txt": "x", "empty_test.dx": "@test fn t() { }\n"})
 	if _, err := Build(empty, Options{}); err == nil || !strings.Contains(err.Error(), "no package") {
 		t.Errorf("a directory without source: %v", err)
 	}
 	if _, err := Build(filepath.Join(empty, "notes.txt"), Options{}); err == nil {
-		t.Errorf("a file that is not .aj was accepted")
+		t.Errorf("a file that is not .dx was accepted")
 	}
 	if _, err := Build(filepath.Join(empty, "missing"), Options{}); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a missing path: %v", err)
@@ -562,7 +562,7 @@ func exported(t *testing.T, dir string) (names []string, funcs int) {
 	}
 	var decls []ast.Decl
 	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".aj") || !checker.FileSelected(e.Name()) {
+		if !strings.HasSuffix(e.Name(), ".dx") || !checker.FileSelected(e.Name()) {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(dir, e.Name()))
@@ -726,7 +726,7 @@ func TestStd(t *testing.T) {
 		// and a doc comment on every exported name, except the names
 		// stdUndocumented excuses.
 		if p.Doc == "" {
-			t.Errorf("%s: no package overview: open %s/%s.aj with a `//` comment saying what the package is for (SYNTAX.md §2)", name, name, name)
+			t.Errorf("%s: no package overview: open %s/%s.dx with a `//` comment saying what the package is for (SYNTAX.md §2)", name, name, name)
 		}
 		missing := 0
 		for _, m := range p.Missing() {
@@ -789,10 +789,10 @@ func TestCommand(t *testing.T) {
 		t.Helper()
 		out, errs, status := run(t, args...)
 		if status != 0 || errs != "" {
-			t.Fatalf("aljuna doc %v: status %d, stderr %q", args, status, errs)
+			t.Fatalf("deox doc %v: status %d, stderr %q", args, status, errs)
 		}
 		if !strings.Contains(out, want) {
-			t.Errorf("aljuna doc %v lacks %q:\n%s", args, want, out)
+			t.Errorf("deox doc %v lacks %q:\n%s", args, want, out)
 		}
 		return out
 	}
@@ -802,8 +802,8 @@ func TestCommand(t *testing.T) {
 	if b := ok("", "testdata/shapes.Grid.get"); a != b {
 		t.Errorf("PATH NAME and PATH.NAME differ:\n%s\n%s", a, b)
 	}
-	ok("pub fn twice(x: int) -> int\n    Twice x.\n", "testdata/single.aj", "twice")
-	ok("pub fn twice(x: int) -> int\n    Twice x.\n", "testdata/single.aj.twice")
+	ok("pub fn twice(x: int) -> int\n    Twice x.\n", "testdata/single.dx", "twice")
+	ok("pub fn twice(x: int) -> int\n    Twice x.\n", "testdata/single.dx.twice")
 	// The standard library by import path.
 	ok("pub fn split(s: string, sep: string) -> List[string]\n    The pieces of s between occurrences of sep: one more than there are\n    occurrences, so an empty s gives one empty piece. An empty sep splits\n    s into its bytes, one to a piece, and an empty s into no pieces.\n", "strings.split")
 	ok("package strings\n", "strings")
@@ -812,7 +812,7 @@ func TestCommand(t *testing.T) {
 	// The summaries start in one column, past the longest name, so
 	// the gap after a name moves when a package is added.
 	if list := ok("", "std"); !strings.Contains(strings.Join(strings.Fields(list), " "), " hex Hexadecimal text for bytes. ") {
-		t.Errorf("aljuna doc std lacks hex and its summary:\n%s", list)
+		t.Errorf("deox doc std lacks hex and its summary:\n%s", list)
 	}
 	// A package inside a std tree, by path, is named as an import names it.
 	ok("package hex\n", filepath.Join(stdDir, "hex"))
@@ -823,7 +823,7 @@ func TestCommand(t *testing.T) {
 		t.Helper()
 		out, errs, status := run(t, args...)
 		if status != wantStatus || out != "" || !strings.Contains(errs, want) {
-			t.Errorf("aljuna doc %v: status %d, stdout %q, stderr %q; want status %d and %q", args, status, out, errs, wantStatus, want)
+			t.Errorf("deox doc %v: status %d, stdout %q, stderr %q; want status %d and %q", args, status, out, errs, wantStatus, want)
 		}
 	}
 	fail(1, "helper is not exported from package example.com/docs/shapes; -all shows it", "testdata/shapes", "helper")
@@ -832,10 +832,10 @@ func TestCommand(t *testing.T) {
 	fail(1, "is not a file, a directory or a standard library package", "../../std/hex/../../../etc")
 	// A standard library import path does not leave the library.
 	fail(1, "is not a file, a directory or a standard library package", "../internal/doc")
-	fail(2, "usage: aljuna doc", "-html", "testdata/shapes")
-	fail(2, "usage: aljuna doc", "-o", "x", "testdata/shapes")
-	fail(2, "usage: aljuna doc")
-	fail(2, "usage: aljuna doc", "a", "b", "c")
+	fail(2, "usage: deox doc", "-html", "testdata/shapes")
+	fail(2, "usage: deox doc", "-o", "x", "testdata/shapes")
+	fail(2, "usage: deox doc")
+	fail(2, "usage: deox doc", "a", "b", "c")
 }
 
 func TestCommandHTML(t *testing.T) {

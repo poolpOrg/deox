@@ -1,8 +1,8 @@
-// Package aljunalang carries the standard library inside the toolchain:
-// the std tree is embedded in the aljuna binary and unpacked once per
+// Package deoxlang carries the standard library inside the toolchain:
+// the std tree is embedded in the deox binary and unpacked once per
 // version into the user's cache, so a built compiler needs no source
 // tree beside it (SPEC §8.2).
-package aljunalang
+package deoxlang
 
 import (
 	"crypto/sha256"

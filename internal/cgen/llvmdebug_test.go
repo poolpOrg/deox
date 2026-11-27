@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // TestLLVMDebugMetadata checks the debug information of the LLVM
@@ -16,7 +16,7 @@ import (
 // keeps its frame pointer, every location names a scope of a
 // subprogram that exists, and the lines are the statements'.
 func TestLLVMDebugMetadata(t *testing.T) {
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "/src/prog.aj", []byte(debugProgram))
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "/src/prog.dx", []byte(debugProgram))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -33,8 +33,8 @@ func TestLLVMDebugMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if file != "main.aj.c" || !strings.Contains(c, "#line ") || strings.Contains(c, "@GENERATED@") || !strings.Contains(c, debugBegin) {
-		t.Errorf("the C unit of the debug build is not a debug unit named main.aj.c (named %q)", file)
+	if file != "main.dx.c" || !strings.Contains(c, "#line ") || strings.Contains(c, "@GENERATED@") || !strings.Contains(c, debugBegin) {
+		t.Errorf("the C unit of the debug build is not a debug unit named main.dx.c (named %q)", file)
 	}
 	// Taking the debug information out leaves the plain IR: the
 	// locations, the declarations of the variables, and the memory a
@@ -55,10 +55,10 @@ func TestLLVMDebugMetadata(t *testing.T) {
 		nodes[m[1]] = m[2]
 	}
 	for _, want := range []string{
-		`distinct !DISubprogram(name: "main.show", linkageName: "ll_aje_main_f_show", `,
-		`distinct !DISubprogram(name: "main.Point.name", linkageName: "ll_aje_main_Point_m_name", `,
-		`distinct !DISubprogram(name: "main.main", linkageName: "ll_aje_main_f_main", `,
-		`!DIFile(filename: "/src/prog.aj", directory: "")`,
+		`distinct !DISubprogram(name: "main.show", linkageName: "ll_dxe_main_f_show", `,
+		`distinct !DISubprogram(name: "main.Point.name", linkageName: "ll_dxe_main_Point_m_name", `,
+		`distinct !DISubprogram(name: "main.main", linkageName: "ll_dxe_main_f_main", `,
+		`!DIFile(filename: "/src/prog.dx", directory: "")`,
 		`distinct !DICompileUnit(language: DW_LANG_C11, `,
 	} {
 		if !strings.Contains(ll, want) {
@@ -69,7 +69,7 @@ func TestLLVMDebugMetadata(t *testing.T) {
 	// directives that make it are not written for Mach-O or COFF.
 	aliases := []string{
 		`module asm ".weak \22main.show\22"`,
-		`module asm ".set \22main.show\22, ll_aje_main_f_show"`,
+		`module asm ".set \22main.show\22, ll_dxe_main_f_show"`,
 	}
 	if os := info.Target.Resolve().OS; os == "darwin" || os == "windows" {
 		if strings.Contains(ll, "module asm") {
@@ -142,7 +142,7 @@ func TestLLVMDebugMetadata(t *testing.T) {
 // name for it over a struct the C unit defines; and the C unit keeps
 // those structs in its own debug information.
 func TestLLVMDebugVariables(t *testing.T) {
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "/src/prog.aj", []byte(debugProgram))
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "/src/prog.dx", []byte(debugProgram))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -217,22 +217,22 @@ func TestLLVMDebugVariables(t *testing.T) {
 		}
 		return nodes[m[1]]
 	}
-	if ty := typeOf("text_1"); !strings.HasPrefix(ty, `!DIDerivedType(tag: DW_TAG_typedef, name: "aj_string", baseType: `) {
+	if ty := typeOf("text_1"); !strings.HasPrefix(ty, `!DIDerivedType(tag: DW_TAG_typedef, name: "dx_string", baseType: `) {
 		t.Errorf("the type of text is %s", ty)
 	}
-	if !strings.Contains(ll, `!DICompositeType(tag: DW_TAG_structure_type, name: "aj_string", flags: DIFlagFwdDecl)`) {
-		t.Errorf("aj_string is not a declaration of the runtime's struct")
+	if !strings.Contains(ll, `!DICompositeType(tag: DW_TAG_structure_type, name: "dx_string", flags: DIFlagFwdDecl)`) {
+		t.Errorf("dx_string is not a declaration of the runtime's struct")
 	}
-	point := regexp.MustCompile(`!DICompositeType\(tag: DW_TAG_structure_type, name: "(ajt_[A-Za-z0-9_]*Point)", flags: DIFlagFwdDecl\)`).FindStringSubmatch(ll)
+	point := regexp.MustCompile(`!DICompositeType\(tag: DW_TAG_structure_type, name: "(dxt_[A-Za-z0-9_]*Point)", flags: DIFlagFwdDecl\)`).FindStringSubmatch(ll)
 	if point == nil {
 		t.Fatalf("no declaration of the struct Point in the IR")
 	}
 	// What the IR declares, the C unit defines and keeps described.
-	keep := regexp.MustCompile(`(?s)static void aj_debug_types_\(void\) \{(.*?)\n\}`).FindStringSubmatch(c)
+	keep := regexp.MustCompile(`(?s)static void dx_debug_types_\(void\) \{(.*?)\n\}`).FindStringSubmatch(c)
 	if keep == nil {
-		t.Fatalf("the C unit has no aj_debug_types_")
+		t.Fatalf("the C unit has no dx_debug_types_")
 	}
-	for _, m := range regexp.MustCompile(`!DICompositeType\(tag: DW_TAG_structure_type, name: "(ajt_[A-Za-z0-9_]+)", flags: DIFlagFwdDecl\)`).FindAllStringSubmatch(ll, -1) {
+	for _, m := range regexp.MustCompile(`!DICompositeType\(tag: DW_TAG_structure_type, name: "(dxt_[A-Za-z0-9_]+)", flags: DIFlagFwdDecl\)`).FindAllStringSubmatch(ll, -1) {
 		if !strings.Contains(keep[1], "\t"+m[1]+" t") {
 			t.Errorf("the IR declares %s and the C unit does not keep it", m[1])
 		}
@@ -260,8 +260,8 @@ func keys(m map[string]string) []string {
 // followed it to the one before.
 func withoutStackCheck(ir string) string {
 	for _, re := range []*regexp.Regexp{
-		regexp.MustCompile(`(?s)\t%[a-z0-9.]+ = ptrtoint ptr %probe\.[0-9]+ to i64\n.*?stack\.over:\n\tcall void @aj_stack_overflow\(\)\n\tunreachable\n`),
-		regexp.MustCompile(`(?s)\t%leaf\.p = ptrtoint ptr %leaf\.probe to i64\n.*?leaf\.over:\n\tcall void @aj_stack_overflow\(\)\n\tunreachable\n`),
+		regexp.MustCompile(`(?s)\t%[a-z0-9.]+ = ptrtoint ptr %probe\.[0-9]+ to i64\n.*?stack\.over:\n\tcall void @dx_stack_overflow\(\)\n\tunreachable\n`),
+		regexp.MustCompile(`(?s)\t%leaf\.p = ptrtoint ptr %leaf\.probe to i64\n.*?leaf\.over:\n\tcall void @dx_stack_overflow\(\)\n\tunreachable\n`),
 		regexp.MustCompile(`(?m)^\tbr label %start(\.after)?\n(start(\.after)?:\n)`),
 		regexp.MustCompile(`(?m)^start(\.after)?:\n`),
 	} {

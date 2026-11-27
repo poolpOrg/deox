@@ -23,5 +23,5 @@ equivalents for [Go](../from-go.md), [Rust](../from-rust.md),
 [Python](../from-python.md) and [C](../from-c.md).
 
 The reference documents are [SYNTAX.md](../../SYNTAX.md), which is short
-enough to read whole, and [SPEC.md](../../SPEC.md). `aljuna doc PACKAGE`
+enough to read whole, and [SPEC.md](../../SPEC.md). `deox doc PACKAGE`
 prints the documentation of a standard package.

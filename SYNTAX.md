@@ -1,4 +1,4 @@
-# aljunalang — syntax
+# deoxlang — syntax
 
 Status: draft. Semantics are in SPEC.md; this document only decides how they
 are spelled. Last updated: 2026-11-27.
@@ -76,7 +76,7 @@ declaration instead. When several files of a package open with one, the
 file named after the package leads and the others follow in name order,
 a paragraph each.
 
-`aljuna doc` reads doc text as a small subset of Markdown. Blocks are
+`deox doc` reads doc text as a small subset of Markdown. Blocks are
 separated by blank lines. A block whose first line is indented by two
 spaces is code, as are the lines between two ``` fences; a block whose
 first line starts with `- `, `* ` or `1. ` is a list, one item per
@@ -635,7 +635,7 @@ unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, compare) }
 
 ## 13. A complete program
 
-A concurrent word counter over files (`examples/wordcount.aj`).
+A concurrent word counter over files (`examples/wordcount.dx`).
 
 ```
 import "os"
@@ -813,7 +813,7 @@ A file-level attribute is the first non-comment line of the file.
 @cold fn unlikely() { }
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
-@bench fn hash_1k(n: int) { }          // runs n iterations under aljuna test -bench
+@bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -1024,7 +1024,7 @@ while let Some(job) = own next {
 
 ## 20b. Formatting
 
-`aljuna fmt` prints one style and takes no options, and what it prints
+`deox fmt` prints one style and takes no options, and what it prints
 formats to itself. Where the rules below leave a choice, the choice is
 the author's and it is kept.
 

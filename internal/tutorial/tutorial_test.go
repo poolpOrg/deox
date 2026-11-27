@@ -161,18 +161,18 @@ var driver struct {
 	err  error
 }
 
-// aljuna builds the driver once and returns a command that runs it in
+// deox builds the driver once and returns a command that runs it in
 // dir against this tree's standard library.
-func aljuna(t *testing.T, dir string, args ...string) *exec.Cmd {
+func deox(t *testing.T, dir string, args ...string) *exec.Cmd {
 	t.Helper()
 	driver.once.Do(func() {
-		tmp, err := os.MkdirTemp("", "aljuna-tutorial-")
+		tmp, err := os.MkdirTemp("", "deox-tutorial-")
 		if err != nil {
 			driver.err = err
 			return
 		}
-		driver.path = filepath.Join(tmp, "aljuna")
-		out, err := exec.Command("go", "build", "-o", driver.path, "github.com/poolpOrg/aljunalang/cmd/aljuna").CombinedOutput()
+		driver.path = filepath.Join(tmp, "deox")
+		out, err := exec.Command("go", "build", "-o", driver.path, "github.com/poolpOrg/deoxlang/cmd/deox").CombinedOutput()
 		if err != nil {
 			driver.err = fmt.Errorf("building the driver: %w\n%s", err, out)
 		}
@@ -188,7 +188,7 @@ func aljuna(t *testing.T, dir string, args ...string) *exec.Cmd {
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, driver.path, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "ALJUNA_STD="+std)
+	cmd.Env = append(os.Environ(), "DEOX_STD="+std)
 	return cmd
 }
 
@@ -220,7 +220,7 @@ func needCC(t *testing.T) {
 	}
 }
 
-// unit is what `aljuna check` is given for a shown file: the file when
+// unit is what `deox check` is given for a shown file: the file when
 // it sits at the top of a code directory, its package directory otherwise.
 func unit(rel string) string {
 	if filepath.Base(filepath.Dir(rel)) == "code" {
@@ -269,7 +269,7 @@ func TestBlocks(t *testing.T) {
 		for i, b := range bs {
 			note := func(rel string) {
 				shown[filepath.Join(b.dir(), rel)] = true
-				if strings.HasSuffix(rel, ".aj") {
+				if strings.HasSuffix(rel, ".dx") {
 					if _, ok := checks[key{b.dir(), unit(rel)}]; !ok {
 						checks[key{b.dir(), unit(rel)}] = b.where()
 					}
@@ -299,8 +299,8 @@ func TestBlocks(t *testing.T) {
 					continue
 				}
 				failures = append(failures, failure{b, bs[i+1]})
-			case b.lang == "aj" && !b.has("fragment"):
-				t.Errorf("%s: an aj block says which file it is (file=, part=, fails=) or that it is a fragment", b.where())
+			case b.lang == "dx" && !b.has("fragment"):
+				t.Errorf("%s: a dx block says which file it is (file=, part=, fails=) or that it is a fragment", b.where())
 			}
 		}
 	}
@@ -309,9 +309,9 @@ func TestBlocks(t *testing.T) {
 		for k, where := range checks {
 			t.Run(k.unit, func(t *testing.T) {
 				t.Parallel()
-				_, stderr, ok := run(t, aljuna(t, k.dir, "check", k.unit))
+				_, stderr, ok := run(t, deox(t, k.dir, "check", k.unit))
 				if !ok {
-					t.Errorf("%s: aljuna check %s fails:\n%s", where, k.unit, stderr)
+					t.Errorf("%s: deox check %s fails:\n%s", where, k.unit, stderr)
 				}
 			})
 		}
@@ -321,9 +321,9 @@ func TestBlocks(t *testing.T) {
 			rel := f.b.attrs["fails"]
 			t.Run(rel, func(t *testing.T) {
 				t.Parallel()
-				_, stderr, ok := run(t, aljuna(t, f.b.dir(), "check", rel))
+				_, stderr, ok := run(t, deox(t, f.b.dir(), "check", rel))
 				if ok {
-					t.Fatalf("%s: aljuna check %s succeeds, and the page says it fails", f.b.where(), rel)
+					t.Fatalf("%s: deox check %s succeeds, and the page says it fails", f.b.where(), rel)
 				}
 				if *update {
 					ed.set(f.want, stderr)
@@ -345,7 +345,7 @@ func TestBlocks(t *testing.T) {
 		if d.IsDir() && d.Name() == "code" {
 			codeDirs[path] = true
 		}
-		if !d.IsDir() && (strings.HasSuffix(path, ".aj") || d.Name() == "aljuna.mod") && !shown[path] {
+		if !d.IsDir() && (strings.HasSuffix(path, ".dx") || d.Name() == "deox.mod") && !shown[path] {
 			t.Errorf("%s is shown by no page", path)
 		}
 		return nil
@@ -354,9 +354,9 @@ func TestBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for dir := range codeDirs {
-		stdout, stderr, ok := run(t, aljuna(t, dir, "fmt", "-l", "."))
+		stdout, stderr, ok := run(t, deox(t, dir, "fmt", "-l", "."))
 		if !ok || stdout != "" {
-			t.Errorf("aljuna fmt -l %s lists files to reformat (run aljuna fmt on them and copy them into the pages again):\n%s%s", dir, stdout, stderr)
+			t.Errorf("deox fmt -l %s lists files to reformat (run deox fmt on them and copy them into the pages again):\n%s%s", dir, stdout, stderr)
 		}
 	}
 }
@@ -382,8 +382,8 @@ func TestOutputs(t *testing.T) {
 		}
 		mu.Unlock()
 		once.Do(func() {
-			if _, stderr, ok := run(t, aljuna(t, b.dir(), "build", "-o", bin, rel)); !ok {
-				t.Errorf("%s: aljuna build %s:\n%s", b.where(), rel, stderr)
+			if _, stderr, ok := run(t, deox(t, b.dir(), "build", "-o", bin, rel)); !ok {
+				t.Errorf("%s: deox build %s:\n%s", b.where(), rel, stderr)
 			}
 		})
 		return bin
@@ -427,7 +427,7 @@ func outputs(t *testing.T, binary func(*testing.T, block, string) string, n *int
 				*n++
 				t.Run(b.where(), func(t *testing.T) {
 					t.Parallel()
-					stdout, stderr, _ := run(t, aljuna(t, b.dir(), "test", b.attrs["test"]))
+					stdout, stderr, _ := run(t, deox(t, b.dir(), "test", b.attrs["test"]))
 					if *update {
 						ed.set(b, stdout)
 						return
@@ -435,7 +435,7 @@ func outputs(t *testing.T, binary func(*testing.T, block, string) string, n *int
 					got := testTime.ReplaceAllString(stdout, "(Nms)")
 					want := testTime.ReplaceAllString(b.text, "(Nms)")
 					if got != want {
-						t.Errorf("aljuna test %s no longer prints what the page shows\n--- page\n%s--- now\n%s%s", b.attrs["test"], b.text, stdout, stderr)
+						t.Errorf("deox test %s no longer prints what the page shows\n--- page\n%s--- now\n%s%s", b.attrs["test"], b.text, stdout, stderr)
 					}
 				})
 			}
@@ -465,7 +465,7 @@ func companion(t *testing.T, page string) (string, bool) {
 // TestGitRequire replays the git dependency of the modules chapter
 // against a repository made here: the manifest the page shows, with its
 // URL pointed at that repository, is fetched, pinned, built and run,
-// and aljuna.lock and aljuna.sum are the ones the page shows. The
+// and deox.lock and deox.sum are the ones the page shows. The
 // commit is made with a fixed author and date, so its hash is the same
 // everywhere.
 func TestGitRequire(t *testing.T) {
@@ -485,8 +485,8 @@ func TestGitRequire(t *testing.T) {
 	}
 	var ed edits
 	defer ed.apply(t)
-	for _, name := range []string{"aljuna.mod", "aljuna.lock", "aljuna.sum"} {
-		if _, ok := at[name]; !ok || shown["aljuna.mod"] == "" {
+	for _, name := range []string{"deox.mod", "deox.lock", "deox.sum"} {
+		if _, ok := at[name]; !ok || shown["deox.mod"] == "" {
 			t.Fatalf("%s shows no ```text git=%s block", page, name)
 		}
 	}
@@ -522,24 +522,24 @@ func TestGitRequire(t *testing.T) {
 	git("tag", "v0.1.0")
 
 	url := "file://" + repo
-	manifest := strings.ReplaceAll(shown["aljuna.mod"], pageURL, url)
-	if manifest == shown["aljuna.mod"] {
-		t.Fatalf("%s: the git=aljuna.mod block does not require %s", page, pageURL)
+	manifest := strings.ReplaceAll(shown["deox.mod"], pageURL, url)
+	if manifest == shown["deox.mod"] {
+		t.Fatalf("%s: the git=deox.mod block does not require %s", page, pageURL)
 	}
-	if err := os.WriteFile(filepath.Join(app, "aljuna.mod"), []byte(manifest), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(app, "deox.mod"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := func(cmd *exec.Cmd) *exec.Cmd {
-		cmd.Env = append(cmd.Env, "ALJUNA_CACHE="+filepath.Join(tmp, "cache"))
+		cmd.Env = append(cmd.Env, "DEOX_CACHE="+filepath.Join(tmp, "cache"))
 		return cmd
 	}
-	if _, stderr, ok := run(t, env(aljuna(t, app, "build", "-o", filepath.Join(tmp, "slugify"), "cmd/slugify"))); ok || !strings.Contains(stderr, "run aljuna get") {
-		t.Errorf("a build before aljuna get: succeeded %v, said:\n%s", ok, stderr)
+	if _, stderr, ok := run(t, env(deox(t, app, "build", "-o", filepath.Join(tmp, "slugify"), "cmd/slugify"))); ok || !strings.Contains(stderr, "run deox get") {
+		t.Errorf("a build before deox get: succeeded %v, said:\n%s", ok, stderr)
 	}
-	if stdout, stderr, ok := run(t, env(aljuna(t, app, "get", "."))); !ok {
-		t.Fatalf("aljuna get: %s%s", stdout, stderr)
+	if stdout, stderr, ok := run(t, env(deox(t, app, "get", "."))); !ok {
+		t.Fatalf("deox get: %s%s", stdout, stderr)
 	}
-	for _, name := range []string{"aljuna.lock", "aljuna.sum"} {
+	for _, name := range []string{"deox.lock", "deox.sum"} {
 		data, err := os.ReadFile(filepath.Join(app, name))
 		if err != nil {
 			t.Fatal(err)
@@ -551,12 +551,12 @@ func TestGitRequire(t *testing.T) {
 			t.Errorf("%s is not what the page shows\n--- page\n%s--- written\n%s", name, shown[name], got)
 		}
 	}
-	if stdout, stderr, ok := run(t, env(aljuna(t, app, "mod", "verify"))); !ok {
-		t.Errorf("aljuna mod verify: %s%s", stdout, stderr)
+	if stdout, stderr, ok := run(t, env(deox(t, app, "mod", "verify"))); !ok {
+		t.Errorf("deox mod verify: %s%s", stdout, stderr)
 	}
 	bin := filepath.Join(tmp, "slugify")
-	if _, stderr, ok := run(t, env(aljuna(t, app, "build", "-o", bin, "cmd/slugify"))); !ok {
-		t.Fatalf("aljuna build after get:\n%s", stderr)
+	if _, stderr, ok := run(t, env(deox(t, app, "build", "-o", bin, "cmd/slugify"))); !ok {
+		t.Fatalf("deox build after get:\n%s", stderr)
 	}
 	if stdout, _, _ := run(t, exec.Command(bin, "Hello, World!")); stdout != "hello-world\n" {
 		t.Errorf("slugify printed %q", stdout)

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // TestTLSLinkedOnlyWhenImported checks the promise std/tls is in the
@@ -40,7 +40,7 @@ fn main() -> Result[(), http.Error] {
     return Ok(())
 }
 `)
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "plain.aj", plain)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "plain.dx", plain)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -90,7 +90,7 @@ fn main() {
     }
 }
 `)
-	info, errs = checker.Check(checker.Config{StdRoot: "../../std"}, "secure.aj", secure)
+	info, errs = checker.Check(checker.Config{StdRoot: "../../std"}, "secure.dx", secure)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}

@@ -8,13 +8,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/format"
-	"github.com/poolpOrg/aljunalang/internal/lexer"
-	"github.com/poolpOrg/aljunalang/internal/parser"
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/format"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // handleMore answers the requests that take parameters of their own
@@ -116,7 +116,7 @@ func renderDoc(doc string) string {
 		}
 		startsBlock := i == 0 || strings.TrimSpace(lines[i-1]) == ""
 		if !inFence && startsBlock && strings.HasPrefix(line, "  ") && strings.TrimSpace(line) != "" {
-			out = append(out, "```aljuna")
+			out = append(out, "```deox")
 			for i < len(lines) && (strings.HasPrefix(lines[i], "  ") || strings.TrimSpace(lines[i]) == "") {
 				// A blank line ends the block unless more of it follows.
 				if strings.TrimSpace(lines[i]) == "" && (i+1 >= len(lines) || !strings.HasPrefix(lines[i+1], "  ")) {
@@ -762,7 +762,7 @@ func hasTestdata(rel string) bool {
 
 // attributes is the closed set of SYNTAX §16, with what each is for.
 var attributes = [][2]string{
-	{"bench", "a benchmark, run by aljuna test -bench"},
+	{"bench", "a benchmark, run by deox test -bench"},
 	{"build", "a file-level build condition: @build(os == \"linux\")"},
 	{"builtin", "implemented by the runtime"},
 	{"c", "a struct with C's layout"},
@@ -773,7 +773,7 @@ var attributes = [][2]string{
 	{"noinline", "never inline"},
 	{"nonexhaustive", "an enum that may gain variants: callers need a wildcard arm"},
 	{"shareable", "a marker the type claims"},
-	{"test", "a test, run by aljuna test"},
+	{"test", "a test, run by deox test"},
 }
 
 // contextual are the words that are keywords only in place.

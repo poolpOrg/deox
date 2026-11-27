@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/sha256/sha256.aj: the rounds are generated, the rest is a template."""
+"""Writes std/sha256/sha256.dx: the rounds are generated, the rest is a template."""
 import sys
 
 K = [

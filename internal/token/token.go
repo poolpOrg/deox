@@ -1,4 +1,4 @@
-// Package token defines the lexical tokens of aljunalang.
+// Package token defines the lexical tokens of deoxlang.
 package token
 
 import "fmt"

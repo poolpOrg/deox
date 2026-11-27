@@ -1,6 +1,6 @@
 # 5. Collections, strings and slices
 
-```aj file=code/05_collections.aj
+```dx file=code/05_collections.dx
 import "strings"
 
 fn sum(xs: []int) -> int {
@@ -50,7 +50,7 @@ fn main() {
 }
 ```
 
-```text output=code/05_collections.aj
+```text output=code/05_collections.dx
 15 28 5
 ada, edsger, grace
 3 0 true
@@ -92,7 +92,7 @@ is there, `m[k]` is a place like a variable: `count[w] += 1`. Reading a
 key that is absent with `m[k]` panics; `m.get(k)` returns an `Option`.
 A map is walked in no fixed order, which is why the example sorts the
 keys before printing. `OrderedMap`, `Deque` and `Heap` are in the
-prelude too; `aljuna doc prelude` lists them.
+prelude too; `deox doc prelude` lists them.
 
 `sort` takes the comparison as a closure. `fn(a, b) { return a < b }`
 is the long form and `fn(n) => n.len()` the short one, for a body that
@@ -105,7 +105,7 @@ compiler says so if you forget.
 
 ## Taking out and putting back
 
-```aj file=code/05_places.aj
+```dx file=code/05_places.dx
 struct Worker {
     name: string
     job: Option[string]
@@ -139,7 +139,7 @@ fn main() {
 }
 ```
 
-```text output=code/05_places.aj
+```text output=code/05_places.dx
 ada left compile to grace; job is none: true
 right left
 700077

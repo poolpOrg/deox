@@ -329,7 +329,7 @@ func writeRows(b *bytes.Buffer, name, doc, typ string, perRow int, entries []str
 	b.WriteString("]\n")
 }
 
-// The numbers of the grapheme cluster break property; graphemes.aj
+// The numbers of the grapheme cluster break property; graphemes.dx
 // names the same ones. LV and LVT are not in the table: a Hangul
 // syllable is one or the other by arithmetic.
 var graphemeProps = map[string]uint16{
@@ -612,7 +612,7 @@ func writeBreaks(b *bytes.Buffer, u *ucd) error {
 			vals[c] = vals[c]&^(3<<5) | widthZero<<5
 		}
 	}
-	writeRows(b, "break_props", "Segmentation and width: the Grapheme_Cluster_Break value in bits 0\n// to 3 (graphemes.aj names them; LV and LVT are computed), bit 4 for\n// Extended_Pictographic, and the width in a terminal in bits 5 and 6:\n// 1 is no column, 2 is two, and 0, like a code point in no range, one.", "u64", 4, propRanges(vals))
+	writeRows(b, "break_props", "Segmentation and width: the Grapheme_Cluster_Break value in bits 0\n// to 3 (graphemes.dx names them; LV and LVT are computed), bit 4 for\n// Extended_Pictographic, and the width in a terminal in bits 5 and 6:\n// 1 is no column, 2 is two, and 0, like a code point in no range, one.", "u64", 4, propRanges(vals))
 	return nil
 }
 

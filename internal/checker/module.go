@@ -11,13 +11,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/target"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 // Module is a directory tree with a manifest (SPEC §8.1). The manifest,
-// aljuna.mod, is line based:
+// deox.mod, is line based:
 //
 //	module example.com/app
 //	require example.com/lib ../lib
@@ -25,7 +25,7 @@ import (
 //
 // A require names a dependency's import prefix and its location: a
 // directory relative to the manifest, or a git URL and a version (a tag,
-// a branch, or a commit). Git dependencies are fetched by `aljuna get`
+// a branch, or a commit). Git dependencies are fetched by `deox get`
 // into the module cache and pinned by the lockfile (SPEC §8.3); the
 // compiler only reads the lockfile.
 type Module struct {
@@ -36,12 +36,12 @@ type Module struct {
 	Git     map[string]*GitRequire // git requires of this manifest
 	Lock    map[string]*LockEntry  // the root's lockfile, by prefix
 	LockErr error                  // why the lockfile could not be read
-	Sum     Sum                    // the root's aljuna.sum
+	Sum     Sum                    // the root's deox.sum
 	SumErr  error                  // why it could not be read
 	// Requesters records, per prefix, which module required it; for
 	// conflict messages.
 	Requesters map[string]string
-	// Vendor is what vendor/aljuna.vendor lists, prefix to commit; nil
+	// Vendor is what vendor/deox.vendor lists, prefix to commit; nil
 	// when the module vendors nothing.
 	Vendor    map[string]string
 	VendorErr error // why the list could not be read
@@ -53,7 +53,7 @@ type GitRequire struct {
 	Version string
 }
 
-// LockEntry is one line of aljuna.lock: a git require resolved to a
+// LockEntry is one line of deox.lock: a git require resolved to a
 // commit.
 type LockEntry struct {
 	Prefix  string
@@ -65,28 +65,28 @@ type LockEntry struct {
 // SumName is the file of hashes next to the manifest, as go.sum is
 // next to go.mod: for each git dependency at its pinned commit, the
 // hash of its tree and the hash of its manifest.
-const SumName = "aljuna.sum"
+const SumName = "deox.sum"
 
-// Sum maps "PREFIX COMMIT" and "PREFIX COMMIT/aljuna.mod" to an h1 hash.
+// Sum maps "PREFIX COMMIT" and "PREFIX COMMIT/deox.mod" to an h1 hash.
 type Sum map[string]string
 
 // SumKey is the key of a module's tree hash in a Sum; the manifest's is
-// the same with "/aljuna.mod" appended.
+// the same with "/deox.mod" appended.
 func SumKey(prefix, commit string) string { return prefix + " " + commit }
 
 // ManifestName is the file that marks a module root.
-const ManifestName = "aljuna.mod"
+const ManifestName = "deox.mod"
 
 // LockName is the lockfile next to the manifest.
-const LockName = "aljuna.lock"
+const LockName = "deox.lock"
 
-// VendorDir is the directory at a module's root that `aljuna mod
+// VendorDir is the directory at a module's root that `deox mod
 // vendor` copies the git dependencies into, each as PREFIX@COMMIT, and
 // VendorName the list of them there. A module that has the list is
 // built from that directory and not from the module cache.
 const (
 	VendorDir  = "vendor"
-	VendorName = "aljuna.vendor"
+	VendorName = "deox.vendor"
 )
 
 // VendoredDir is where a module's vendor directory keeps a dependency.
@@ -118,7 +118,7 @@ func ReadVendor(root string) (map[string]string, error) {
 		}
 		f := strings.Fields(text)
 		if len(f) != 2 {
-			return nil, fmt.Errorf("%s:%d: expected `PREFIX COMMIT`; run aljuna mod vendor to write it again", path, line)
+			return nil, fmt.Errorf("%s:%d: expected `PREFIX COMMIT`; run deox mod vendor to write it again", path, line)
 		}
 		out[f[0]] = f[1]
 	}
@@ -171,20 +171,20 @@ func LoadModule(dir string) (*Module, error) {
 // cachedDir resolves a git require through the lockfile and the cache.
 func (m *Module) cachedDir(prefix string, r *GitRequire, requester string) (string, error) {
 	if m.LockErr != nil {
-		return "", fmt.Errorf("%s requires %s from git, but %s: run aljuna get", requester, prefix, m.LockErr)
+		return "", fmt.Errorf("%s requires %s from git, but %s: run deox get", requester, prefix, m.LockErr)
 	}
 	e := m.Lock[prefix]
 	if e == nil {
-		return "", fmt.Errorf("%s requires %s from git, but %s has no entry for it: run aljuna get", requester, prefix, LockName)
+		return "", fmt.Errorf("%s requires %s from git, but %s has no entry for it: run deox get", requester, prefix, LockName)
 	}
 	if e.URL != r.URL || e.Version != r.Version {
-		return "", fmt.Errorf("%s requires %s at %s %s, but %s pins %s %s: run aljuna get", requester, prefix, r.URL, r.Version, LockName, e.URL, e.Version)
+		return "", fmt.Errorf("%s requires %s at %s %s, but %s pins %s %s: run deox get", requester, prefix, r.URL, r.Version, LockName, e.URL, e.Version)
 	}
 	if m.SumErr != nil {
-		return "", fmt.Errorf("%s requires %s from git, but %s: run aljuna get", requester, prefix, m.SumErr)
+		return "", fmt.Errorf("%s requires %s from git, but %s: run deox get", requester, prefix, m.SumErr)
 	}
 	if m.Sum[SumKey(prefix, e.Commit)] == "" {
-		return "", fmt.Errorf("%s has no hash for %s at commit %s: run aljuna get", SumName, prefix, e.Commit)
+		return "", fmt.Errorf("%s has no hash for %s at commit %s: run deox get", SumName, prefix, e.Commit)
 	}
 	// A module that vendors its dependencies is built from them alone:
 	// the cache is not a fallback, or a build would depend on which
@@ -196,18 +196,18 @@ func (m *Module) cachedDir(prefix string, r *GitRequire, requester string) (stri
 		dir := VendoredDir(m.Root, prefix, e.Commit)
 		switch commit, ok := m.Vendor[prefix]; {
 		case !ok:
-			return "", fmt.Errorf("%s requires %s from git, and %s/%s does not list it: run aljuna mod vendor, or remove %s to build from the module cache", requester, prefix, VendorDir, VendorName, VendorDir)
+			return "", fmt.Errorf("%s requires %s from git, and %s/%s does not list it: run deox mod vendor, or remove %s to build from the module cache", requester, prefix, VendorDir, VendorName, VendorDir)
 		case commit != e.Commit:
-			return "", fmt.Errorf("%s holds %s at commit %s, but %s pins %s: run aljuna mod vendor", VendorDir, prefix, commit, LockName, e.Commit)
+			return "", fmt.Errorf("%s holds %s at commit %s, but %s pins %s: run deox mod vendor", VendorDir, prefix, commit, LockName, e.Commit)
 		}
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-			return "", fmt.Errorf("%s lists %s at commit %s, but %s is not there: run aljuna mod vendor", VendorName, prefix, e.Commit, dir)
+			return "", fmt.Errorf("%s lists %s at commit %s, but %s is not there: run deox mod vendor", VendorName, prefix, e.Commit, dir)
 		}
 		return dir, nil
 	}
 	dir := CacheDir(prefix, e.Commit)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return "", fmt.Errorf("%s at commit %s is not in the module cache (%s): run aljuna get", prefix, e.Commit, dir)
+		return "", fmt.Errorf("%s at commit %s is not in the module cache (%s): run deox get", prefix, e.Commit, dir)
 	}
 	return dir, nil
 }
@@ -215,7 +215,7 @@ func (m *Module) cachedDir(prefix string, r *GitRequire, requester string) (stri
 // Expand walks the dependency graph from the root manifest: each local
 // require is a directory whose own manifest is followed, each git require
 // is turned into a directory by resolveGit (the lockfile and cache for
-// the compiler, a fetch for aljuna get) and followed likewise. One
+// the compiler, a fetch for deox get) and followed likewise. One
 // location per prefix: a prefix required at two locations is an error
 // naming both requesters (SPEC §8.3).
 func (m *Module) Expand(resolveGit func(prefix string, r *GitRequire, requester string) (string, error)) error {
@@ -283,20 +283,20 @@ func (m *Module) Expand(resolveGit func(prefix string, r *GitRequire, requester 
 	return nil
 }
 
-// CacheRoot is where fetched modules live: $ALJUNA_CACHE, else
-// $XDG_CACHE_HOME/aljuna, else ~/.cache/aljuna.
+// CacheRoot is where fetched modules live: $DEOX_CACHE, else
+// $XDG_CACHE_HOME/deox, else ~/.cache/deox.
 func CacheRoot() string {
-	if v := os.Getenv("ALJUNA_CACHE"); v != "" {
+	if v := os.Getenv("DEOX_CACHE"); v != "" {
 		return v
 	}
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "aljuna")
+		return filepath.Join(v, "deox")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = "."
 	}
-	return filepath.Join(home, ".cache", "aljuna")
+	return filepath.Join(home, ".cache", "deox")
 }
 
 // CacheDir is the checkout of a module at a commit.
@@ -375,7 +375,7 @@ func ParseManifest(path string) (*Module, error) {
 	return m, nil
 }
 
-// TreeHash is the content hash recorded in aljuna.sum for a fetched
+// TreeHash is the content hash recorded in deox.sum for a fetched
 // module: SHA-256 over every file under dir in path order, each as its
 // slash-separated path, a NUL, its size in decimal, a NUL and its
 // bytes. A symbolic link is hashed as its target's text, not followed,
@@ -438,7 +438,7 @@ func TreeHash(dir string) (string, error) {
 }
 
 // FileHash is the h1 hash of one file's bytes, for a manifest's line in
-// aljuna.sum.
+// deox.sum.
 func FileHash(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -452,8 +452,8 @@ func FileHash(path string) (string, error) {
 	return "h1:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ReadSum reads aljuna.sum: `PREFIX COMMIT h1:HASH` for a module's
-// tree and `PREFIX COMMIT/aljuna.mod h1:HASH` for its manifest. A
+// ReadSum reads deox.sum: `PREFIX COMMIT h1:HASH` for a module's
+// tree and `PREFIX COMMIT/deox.mod h1:HASH` for its manifest. A
 // missing file is an empty Sum with the error kept for messages.
 func ReadSum(path string) (Sum, error) {
 	sum := Sum{}
@@ -486,7 +486,7 @@ func ReadSum(path string) (Sum, error) {
 	return sum, sc.Err()
 }
 
-// WriteSum writes aljuna.sum, sorted.
+// WriteSum writes deox.sum, sorted.
 func WriteSum(path string, sum Sum) error {
 	keys := make([]string, 0, len(sum))
 	for k := range sum {
@@ -533,7 +533,7 @@ func ReadLock(path string) (map[string]*LockEntry, error) {
 func WriteLock(path string, entries []*LockEntry) error {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Prefix < entries[j].Prefix })
 	var sb strings.Builder
-	sb.WriteString("// Written by aljuna get: every git dependency of the build, direct or not, pinned to a commit.\n")
+	sb.WriteString("// Written by deox get: every git dependency of the build, direct or not, pinned to a commit.\n")
 	for _, e := range entries {
 		fmt.Fprintf(&sb, "%s %s %s %s\n", e.Prefix, e.URL, e.Version, e.Commit)
 	}
@@ -573,7 +573,7 @@ func (c *Checker) resolveImport(path string) (dir string, reason string) {
 	}
 	if best == "" {
 		if c.module == nil {
-			return "", "no module manifest (aljuna.mod) is in scope to resolve it"
+			return "", "no module manifest (deox.mod) is in scope to resolve it"
 		}
 		var known []string
 		known = append(known, c.module.Prefix)
@@ -647,7 +647,7 @@ func FileSelected(name string) bool {
 // FileSelectedFor is FileSelected for a build for t.
 func FileSelectedFor(t target.Target, name string) bool {
 	t = t.Resolve()
-	base := strings.TrimSuffix(name, ".aj")
+	base := strings.TrimSuffix(name, ".dx")
 	parts := strings.Split(base, "_")
 	if len(parts) == 1 {
 		return true
@@ -677,12 +677,12 @@ func FileSelectedFor(t target.Target, name string) bool {
 // then kept, so the mistake is reported once and not again as every
 // name the file declares going missing.
 // TestFileSelectedFor reports whether name is a test file of a test
-// build for t: it ends in _test.aj, and what stands before _test
-// selects it as it would any other file, so x_windows_test.aj is a
+// build for t: it ends in _test.dx, and what stands before _test
+// selects it as it would any other file, so x_windows_test.dx is a
 // test for Windows alone.
 func TestFileSelectedFor(t target.Target, name string) bool {
-	base, ok := strings.CutSuffix(name, "_test.aj")
-	return ok && FileSelectedFor(t, base+".aj")
+	base, ok := strings.CutSuffix(name, "_test.dx")
+	return ok && FileSelectedFor(t, base+".dx")
 }
 
 func (c *Checker) buildSelected(f *ast.File) bool {

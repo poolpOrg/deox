@@ -9,7 +9,7 @@
 # real programs. Everything an example prints is shown, and a summary
 # at the end names what failed.
 #
-#   scripts/selftests.sh [./aljuna] [build flags...]
+#   scripts/selftests.sh [./deox] [build flags...]
 #   SELFTEST_SKIP='fetch|chat'   examples not to run, a regular expression
 #   SELFTEST_TIMEOUT=120         seconds an example may take
 #
@@ -17,7 +17,7 @@
 # is a failure like any other: skip it by name where that is expected.
 set -uo pipefail
 
-driver=${1:-./aljuna}
+driver=${1:-./deox}
 if [ "$#" -gt 0 ]; then
 	shift
 fi
@@ -44,8 +44,8 @@ run_limited() {
 passed=0
 failed=()
 skipped=()
-for src in examples/*.aj; do
-	name=$(basename "$src" .aj)
+for src in examples/*.dx; do
+	name=$(basename "$src" .dx)
 	if ! grep -q '"selftest"' "$src"; then
 		continue
 	fi

@@ -5,7 +5,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 const listsWant = "10 81 100000 0 3 n10 last 0.25 4 36\n"
@@ -15,11 +15,11 @@ const listsWant = "10 81 100000 0 3 n10 last 0.25 4 36\n"
 // asks the system for zeroed memory) and for ones that own memory.
 func TestListsMadeToSize(t *testing.T) {
 	needCC(t)
-	src, err := os.ReadFile("testdata/lists.aj")
+	src, err := os.ReadFile("testdata/lists.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lists.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lists.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}

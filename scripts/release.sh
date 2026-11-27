@@ -1,13 +1,13 @@
 #!/bin/sh
-# Build the release archives of the aljuna driver.
+# Build the release archives of the deox driver.
 #
 #   scripts/release.sh VERSION OUTDIR
 #
 # For each of linux/amd64, linux/arm64, darwin/amd64 and darwin/arm64 it
-# cross-compiles ./cmd/aljuna (the driver is pure Go, so the Go toolchain
+# cross-compiles ./cmd/deox (the driver is pure Go, so the Go toolchain
 # builds all four from any machine) and writes
-# OUTDIR/aljuna-VERSION-OS-ARCH.tar.gz, holding one directory of the same
-# name with the binary (which answers `aljuna version` with VERSION),
+# OUTDIR/deox-VERSION-OS-ARCH.tar.gz, holding one directory of the same
+# name with the binary (which answers `deox version` with VERSION),
 # README.md, LICENSE and a VERSION file, and then
 # OUTDIR/SHA256SUMS over the archives. The release workflow runs this on
 # a tag; install.sh reads what it writes.
@@ -57,7 +57,7 @@ trap 'rm -rf "$stage"' EXIT
 
 # The commit's date, so that two builds of one tag make the same archive.
 stamp=$(git log -1 --format=%ct 2>/dev/null || echo 0)
-# What `aljuna version` prints: the tag, the commit and the commit's date,
+# What `deox version` prints: the tag, the commit and the commit's date,
 # never the time of the build, which would make two builds differ.
 rev=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 when=$(git log -1 --format=%cI 2>/dev/null || echo unknown)
@@ -65,12 +65,12 @@ when=$(git log -1 --format=%cI 2>/dev/null || echo unknown)
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
 	os=${target%/*}
 	arch=${target#*/}
-	name="aljuna-$version-$os-$arch"
+	name="deox-$version-$os-$arch"
 	mkdir "$stage/$name"
 	echo "building $name"
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
 		-ldflags="-s -w -X main.version=$version -X main.commit=$rev -X main.date=$when" \
-		-o "$stage/$name/aljuna" ./cmd/aljuna
+		-o "$stage/$name/deox" ./cmd/deox
 	cp README.md LICENSE "$stage/$name/"
 	printf '%s\n' "$version" >"$stage/$name/VERSION"
 	# GNU tar sorts and normalises; bsdtar (macOS) has no such flags and
@@ -83,6 +83,6 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
 	fi
 done
 
-(cd "$out" && $sum aljuna-"$version"-*.tar.gz >SHA256SUMS)
+(cd "$out" && $sum deox-"$version"-*.tar.gz >SHA256SUMS)
 echo "wrote:"
 ls -l "$out"

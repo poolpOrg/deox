@@ -1,9 +1,9 @@
 package checker
 
 import (
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/target"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // Info is what the checker records for later phases. Every type in it may

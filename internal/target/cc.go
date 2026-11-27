@@ -149,7 +149,7 @@ func OnPath(name string) bool {
 // any: macOS ships no libssl a program may link, and Homebrew, which
 // most people get one from, keeps its own off the default path because
 // the system has an older library of the same name. So when libs has
-// ssl or crypto: the lib directory of $ALJUNA_OPENSSL_DIR when that is
+// ssl or crypto: the lib directory of $DEOX_OPENSSL_DIR when that is
 // set, on any system; else, on macOS, of `brew --prefix openssl@3`, or
 // of where Homebrew puts it when brew itself is not on PATH.
 //
@@ -165,7 +165,7 @@ func LibraryFlags(libs []string, getenv func(string) string, run func(name strin
 	if !need {
 		return nil
 	}
-	if dir := getenv("ALJUNA_OPENSSL_DIR"); dir != "" {
+	if dir := getenv("DEOX_OPENSSL_DIR"); dir != "" {
 		var out []string
 		for _, sub := range []string{"lib", "lib64"} {
 			if d := dir + "/" + sub; isDir(d) {

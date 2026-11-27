@@ -1,0 +1,582 @@
+/* deoxlang runtime: the system's half for Linux, macOS and the BSDs
+ * (deox_os.h). Included by deox.c; not a unit of its own. */
+
+/* A write to a closed pipe or socket reports EPIPE instead of ending
+ * the process. */
+static void dx_os_init(void) {
+	signal(SIGPIPE, SIG_IGN);
+}
+
+static int dx_os_ncpu(void) {
+	return (int)sysconf(_SC_NPROCESSORS_ONLN);
+}
+
+static void dx_os_pause(void) {
+	pause();
+}
+
+#if defined(__APPLE__)
+/* ------------------------------------------------------------------ */
+/* The line table of a -g build on macOS                               */
+
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#include <limits.h>
+
+/* A section of the __DWARF segment by name, bounded by the file. The
+ * name field is 16 bytes and has no terminator when the name fills it,
+ * as __debug_line_str does. */
+static void dx_macho_section(const uint8_t *map, size_t size, const struct section_64 *sec, const char *name, const uint8_t **p, size_t *n) {
+	if (strncmp(sec->sectname, name, 16) != 0) return;
+	if (sec->offset > size || sec->size > size - sec->offset) return;
+	*p = map + sec->offset;
+	*n = (size_t)sec->size;
+}
+
+/* The line table of this program: from PROGRAM.dSYM beside the
+ * executable, which `deox build -g` has dsymutil make, mapped once
+ * and kept. The bias is how far the system slid the program from the
+ * addresses it was linked at, which are the table's. False when there
+ * is no bundle (a release build, or one moved without it): the trace
+ * then has names and no lines. A panic's trace, a profile and a task
+ * dump all ask, from whatever thread they are written on. */
+static bool dx_os_bt_image_once(dx_bt_image *im, uintptr_t *bias);
+static bool dx_os_bt_image(dx_bt_image *im, uintptr_t *bias) {
+	static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&mu);
+	bool ok = dx_os_bt_image_once(im, bias);
+	pthread_mutex_unlock(&mu);
+	return ok;
+}
+
+static bool dx_os_bt_image_once(dx_bt_image *im, uintptr_t *bias) {
+	static bool tried, found;
+	static dx_bt_image saved;
+	if (!tried) {
+		tried = true;
+		char exe[PATH_MAX], real[PATH_MAX], path[PATH_MAX + 64];
+		uint32_t esize = sizeof exe;
+		if (_NSGetExecutablePath(exe, &esize) != 0 || realpath(exe, real) == NULL) return false;
+		const char *base = strrchr(real, '/');
+		base = base == NULL ? real : base + 1;
+		if (snprintf(path, sizeof path, "%s.dSYM/Contents/Resources/DWARF/%s", real, base) >= (int)sizeof path) return false;
+		int fd = open(path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0) return false;
+		struct stat st;
+		if (fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(struct mach_header_64)) {
+			close(fd);
+			return false;
+		}
+		size_t size = (size_t)st.st_size;
+		const uint8_t *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+		close(fd);
+		if (map == MAP_FAILED) return false;
+		const struct mach_header_64 *mh = (const struct mach_header_64 *)map;
+		/* One architecture, this one's byte order: what dsymutil writes
+		 * for a program built for one. */
+		if (mh->magic != MH_MAGIC_64 || mh->sizeofcmds > size - sizeof *mh) {
+			munmap((void *)map, size);
+			return false;
+		}
+		const uint8_t *p = map + sizeof *mh, *end = p + mh->sizeofcmds;
+		for (uint32_t i = 0; i < mh->ncmds && (size_t)(end - p) >= sizeof(struct load_command); i++) {
+			const struct load_command *lc = (const struct load_command *)p;
+			if (lc->cmdsize < sizeof *lc || lc->cmdsize > (size_t)(end - p)) break;
+			if (lc->cmd == LC_SEGMENT_64 && lc->cmdsize >= sizeof(struct segment_command_64)) {
+				const struct segment_command_64 *seg = (const struct segment_command_64 *)p;
+				const struct section_64 *sec = (const struct section_64 *)(seg + 1);
+				uint64_t room = (lc->cmdsize - sizeof *seg) / sizeof *sec;
+				for (uint32_t k = 0; k < seg->nsects && k < room; k++) {
+					dx_macho_section(map, size, &sec[k], "__debug_line", &saved.line, &saved.linesz);
+					dx_macho_section(map, size, &sec[k], "__debug_line_str", &saved.line_str, &saved.line_strsz);
+					dx_macho_section(map, size, &sec[k], "__debug_str", &saved.debug_str, &saved.debug_strsz);
+				}
+			}
+			p += lc->cmdsize;
+		}
+		found = saved.line != NULL;
+		if (!found) munmap((void *)map, size);
+	}
+	if (!found) return false;
+	*im = saved;
+	/* Image 0 is the program itself. */
+	*bias = (uintptr_t)_dyld_get_image_vmaddr_slide(0);
+	return true;
+}
+#endif
+
+/* ------------------------------------------------------------------ */
+/* Task stacks                                                         */
+
+static void dx_os_stack_release(void *stack, size_t size) {
+#if defined(MADV_FREE)
+	madvise(stack, size, MADV_FREE);
+#elif defined(MADV_DONTNEED)
+	madvise(stack, size, MADV_DONTNEED);
+#endif
+}
+
+static int dx_stack_flags(void) {
+	int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#if defined(MAP_STACK) && !defined(__FreeBSD__) && !defined(__DragonFly__)
+	/* OpenBSD refuses a stack pointer outside a MAP_STACK mapping. On
+	 * FreeBSD and DragonFly the flag means something else, and must
+	 * not be given: a region of which only the top 128 KiB exist, the
+	 * rest appearing as the stack above grows into it. A slab of task
+	 * stacks is not one stack, and dx_os_stack_map cuts the mapping
+	 * back at both ends: when the cut at the top takes those 128 KiB
+	 * (half the time, with a random address and stacks of 256 KiB),
+	 * nothing is left to grow, and the first task to touch its stack
+	 * dies of a segmentation fault. */
+	flags |= MAP_STACK;
+#endif
+	return flags;
+}
+
+/* The mapping is made larger by align and cut back to the aligned
+ * block, so that unmapping the block later is exact too. */
+static void *dx_os_stack_map(size_t size, size_t align) {
+	if (size > SIZE_MAX - align) return NULL;
+	char *m = mmap(NULL, size + align, PROT_READ | PROT_WRITE, dx_stack_flags(), -1, 0);
+	if (m == MAP_FAILED) return NULL;
+	char *s = (char *)(((uintptr_t)m + align - 1) & ~(uintptr_t)(align - 1));
+	if (s > m) munmap(m, (size_t)(s - m));
+	if (s + size < m + size + align) munmap(s + size, (size_t)((m + size + align) - (s + size)));
+	return s;
+}
+
+static void dx_os_stack_unmap(void *stack, size_t size) {
+	munmap(stack, size);
+}
+
+/* ------------------------------------------------------------------ */
+/* Context switching                                                  */
+
+#if defined(__aarch64__)
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_ctx_switch) "\n"
+	".p2align 2\n"
+	DX_SYM(dx_ctx_switch) ":\n"
+	"	stp x19, x20, [x0, #0]\n"
+	"	stp x21, x22, [x0, #16]\n"
+	"	stp x23, x24, [x0, #32]\n"
+	"	stp x25, x26, [x0, #48]\n"
+	"	stp x27, x28, [x0, #64]\n"
+	"	stp x29, x30, [x0, #80]\n"
+	"	mov x9, sp\n"
+	"	str x9, [x0, #96]\n"
+	"	stp d8, d9, [x0, #104]\n"
+	"	stp d10, d11, [x0, #120]\n"
+	"	stp d12, d13, [x0, #136]\n"
+	"	stp d14, d15, [x0, #152]\n"
+	"	ldp x19, x20, [x1, #0]\n"
+	"	ldp x21, x22, [x1, #16]\n"
+	"	ldp x23, x24, [x1, #32]\n"
+	"	ldp x25, x26, [x1, #48]\n"
+	"	ldp x27, x28, [x1, #64]\n"
+	"	ldp x29, x30, [x1, #80]\n"
+	"	ldr x9, [x1, #96]\n"
+	"	mov sp, x9\n"
+	"	ldp d8, d9, [x1, #104]\n"
+	"	ldp d10, d11, [x1, #120]\n"
+	"	ldp d12, d13, [x1, #136]\n"
+	"	ldp d14, d15, [x1, #152]\n"
+	"	ret\n");
+#elif defined(__x86_64__)
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_ctx_switch) "\n"
+	".p2align 4\n"
+	DX_SYM(dx_ctx_switch) ":\n"
+	"	movq %rbx, 0(%rdi)\n"
+	"	movq %rbp, 8(%rdi)\n"
+	"	movq %r12, 16(%rdi)\n"
+	"	movq %r13, 24(%rdi)\n"
+	"	movq %r14, 32(%rdi)\n"
+	"	movq %r15, 40(%rdi)\n"
+	"	movq %rsp, 48(%rdi)\n"
+	"	movq 0(%rsi), %rbx\n"
+	"	movq 8(%rsi), %rbp\n"
+	"	movq 16(%rsi), %r12\n"
+	"	movq 24(%rsi), %r13\n"
+	"	movq 32(%rsi), %r14\n"
+	"	movq 40(%rsi), %r15\n"
+	"	movq 48(%rsi), %rsp\n"
+	"	ret\n");
+#endif
+
+#if defined(__aarch64__)
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_call_on_stack) "\n"
+	".p2align 2\n"
+	DX_SYM(dx_call_on_stack) ":\n"
+	"	stp x29, x30, [sp, #-16]!\n"
+	"	mov x29, sp\n"
+	"	mov sp, x0\n"
+	"	mov x0, x2\n"
+	"	blr x1\n"
+	"	mov sp, x29\n"
+	"	ldp x29, x30, [sp], #16\n"
+	"	ret\n");
+#elif defined(__x86_64__)
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_call_on_stack) "\n"
+	".p2align 4\n"
+	DX_SYM(dx_call_on_stack) ":\n"
+	"	pushq %rbp\n"
+	"	movq %rsp, %rbp\n"
+	"	movq %rdi, %rsp\n"
+	"	movq %rdx, %rdi\n"
+	"	callq *%rsi\n"
+	"	movq %rbp, %rsp\n"
+	"	popq %rbp\n"
+	"	ret\n");
+#endif
+
+#if defined(__aarch64__)
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_stack_strip) "\n"
+	".p2align 2\n"
+	DX_SYM(dx_stack_strip) ":\n"
+	"	stp x29, x30, [sp, #-80]!\n"
+	"	mov x29, sp\n"
+	"	stp x9, x10, [sp, #16]\n"
+	"	stp x11, x12, [sp, #32]\n"
+	"	stp x13, x14, [sp, #48]\n"
+	"	str x15, [sp, #64]\n"
+	"	add x0, sp, #80\n"
+	"	bl " DX_SYM(dx_stack_strip_c) "\n"
+	"	ldp x9, x10, [sp, #16]\n"
+	"	ldp x11, x12, [sp, #32]\n"
+	"	ldp x13, x14, [sp, #48]\n"
+	"	ldr x15, [sp, #64]\n"
+	"	ldp x29, x30, [sp], #80\n"
+	"	ret\n");
+#elif defined(__x86_64__)
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_stack_strip) "\n"
+	".p2align 4\n"
+	DX_SYM(dx_stack_strip) ":\n"
+	"	pushq %rbp\n"
+	"	movq %rsp, %rbp\n"
+	"	pushq %rcx\n"
+	"	pushq %rdx\n"
+	"	pushq %rsi\n"
+	"	pushq %rdi\n"
+	"	pushq %r8\n"
+	"	pushq %r9\n"
+	"	pushq %r10\n"
+	"	pushq %r11\n"
+	"	andq $-16, %rsp\n"
+	"	leaq 16(%rbp), %rdi\n"
+	"	callq " DX_SYM(dx_stack_strip_c) "\n"
+	"	leaq -64(%rbp), %rsp\n"
+	"	popq %r11\n"
+	"	popq %r10\n"
+	"	popq %r9\n"
+	"	popq %r8\n"
+	"	popq %rdi\n"
+	"	popq %rsi\n"
+	"	popq %rdx\n"
+	"	popq %rcx\n"
+	"	popq %rbp\n"
+	"	ret\n");
+#endif
+
+/* ------------------------------------------------------------------ */
+/* Readiness poller                                                    */
+
+/* On Linux the registration of a descriptor is level-triggered and
+ * one-shot (EPOLLONESHOT), re-armed with EPOLL_CTL_MOD whenever the set
+ * of waits grows and after an event that leaves waits behind. kqueue
+ * has a filter per direction, each EV_ONESHOT. The reasons are with
+ * the poller in deox.c. */
+static int dx_poll_fd = -1;
+
+static bool dx_os_poll_open(void) {
+#if defined(__linux__)
+	dx_poll_fd = epoll_create1(EPOLL_CLOEXEC);
+#else
+	dx_poll_fd = kqueue();
+#endif
+	return dx_poll_fd >= 0;
+}
+
+static int dx_os_poll_arm(int fd, int want, int dir, uint64_t mark) {
+#if defined(__linux__)
+	DX_UNUSED(dir);
+	struct epoll_event ev;
+	ev.events = EPOLLONESHOT | ((want & DX_WAIT_READ) ? EPOLLIN : 0) | ((want & DX_WAIT_WRITE) ? EPOLLOUT : 0);
+	ev.data.u64 = mark;
+	if (epoll_ctl(dx_poll_fd, EPOLL_CTL_MOD, fd, &ev) != 0) {
+		if (errno != ENOENT || epoll_ctl(dx_poll_fd, EPOLL_CTL_ADD, fd, &ev) != 0) return errno;
+	}
+#else
+	DX_UNUSED(want);
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)fd, dir == 1 ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, (void *)(uintptr_t)mark);
+	if (kevent(dx_poll_fd, &ev, 1, NULL, 0, NULL) != 0) return errno;
+#endif
+	return 0;
+}
+
+static void dx_os_poll_disarm(int fd, int want, int dir, uint64_t mark) {
+#if defined(__linux__)
+	/* What is left is for the tasks that still wait; an event for a
+	 * direction nobody waits in any more would only be dropped, so the
+	 * kernel is told only when nobody is left at all. */
+	if (want == 0) epoll_ctl(dx_poll_fd, EPOLL_CTL_DEL, fd, NULL);
+	else dx_os_poll_arm(fd, want, dir, mark);
+#else
+	DX_UNUSED(want);
+	DX_UNUSED(mark);
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)fd, dir == 1 ? EVFILT_WRITE : EVFILT_READ, EV_DELETE, 0, 0, NULL);
+	kevent(dx_poll_fd, &ev, 1, NULL, 0, NULL);
+#endif
+}
+
+static bool dx_os_poll_watch(int fd, uint64_t mark) {
+#if defined(__linux__)
+	struct epoll_event ev;
+	ev.events = EPOLLIN;
+	ev.data.u64 = mark;
+	return epoll_ctl(dx_poll_fd, EPOLL_CTL_ADD, fd, &ev) == 0;
+#else
+	struct kevent ev;
+	EV_SET(&ev, (uintptr_t)fd, EVFILT_READ, EV_ADD, 0, 0, (void *)(uintptr_t)mark);
+	return kevent(dx_poll_fd, &ev, 1, NULL, 0, NULL) == 0;
+#endif
+}
+
+/* A pipe with a byte in it, made now so that a running program holds
+ * no descriptors for this. */
+static void dx_os_poll_stop(uint64_t mark) {
+	int p[2];
+	if (pipe(p) != 0) return;
+	if (!dx_os_poll_watch(p[0], mark)) return;
+	ssize_t r = write(p[1], "", 1);
+	(void)r;
+}
+
+static int dx_os_poll_wait(dx_os_pollev *out, int max) {
+	if (max > 64) max = 64;
+#if defined(__linux__)
+	struct epoll_event evs[64];
+	int n = epoll_wait(dx_poll_fd, evs, max, -1);
+	if (n < 0) {
+		if (errno == EINTR) return -1;
+		dx_panic_cstr("epoll_wait failed");
+	}
+	for (int i = 0; i < n; i++) {
+		uint32_t e = evs[i].events;
+		/* An error or a hang-up ends both directions: neither will
+		 * ever see its own event, and the system call each task
+		 * tries next says what happened. */
+		out[i].dirs = ((e & (EPOLLIN | EPOLLERR | EPOLLHUP)) ? DX_WAIT_READ : 0) | ((e & (EPOLLOUT | EPOLLERR | EPOLLHUP)) ? DX_WAIT_WRITE : 0);
+		out[i].mark = evs[i].data.u64;
+		out[i].err = (e & EPOLLERR) ? EIO : 0;
+	}
+#else
+	struct kevent evs[64];
+	int n = kevent(dx_poll_fd, NULL, 0, evs, max, NULL);
+	if (n < 0) {
+		if (errno == EINTR) return -1;
+		dx_panic_cstr("kevent failed");
+	}
+	for (int i = 0; i < n; i++) {
+		out[i].dirs = evs[i].filter == EVFILT_WRITE ? DX_WAIT_WRITE : DX_WAIT_READ;
+		out[i].mark = (uint64_t)(uintptr_t)evs[i].udata;
+		out[i].err = (evs[i].flags & EV_ERROR) ? (int)evs[i].data : 0;
+	}
+#endif
+	return n;
+}
+
+/* ------------------------------------------------------------------ */
+/* Processes and signals                                              */
+
+extern char **environ;
+
+/* Starts cmd, found on PATH, with pipes on its three standard streams;
+ * the parent's ends are non-blocking so reads and writes park. */
+/* The child's environment: the given KEY=VALUE entries, then the
+ * parent's entries whose keys they do not override. */
+static char **dx_child_env(dx_list_raw *env) {
+	dx_string *items = env->items;
+	dx_size n = 0;
+	while (environ[n] != NULL) n++;
+	char **out = calloc(env->len + n + 1, sizeof(char *));
+	dx_size k = 0;
+	for (dx_size i = 0; i < env->len; i++) out[k++] = dx_cstr(items[i]);
+	for (dx_size j = 0; j < n; j++) {
+		const char *eq = strchr(environ[j], '=');
+		dx_size klen = eq ? (dx_size)(eq - environ[j]) : strlen(environ[j]);
+		bool overridden = false;
+		for (dx_size i = 0; i < env->len && !overridden; i++)
+			overridden = items[i].len > klen && dx_str_data(items[i])[klen] == '=' && memcmp(dx_str_data(items[i]), environ[j], klen) == 0;
+		if (!overridden) out[k++] = strdup(environ[j]);
+	}
+	return out;
+}
+
+/* The chdir action of posix_spawn: POSIX 2024 named it without the _np,
+ * and macOS 26 deprecated the old name for the new one, which earlier
+ * releases lack; a build for one of those keeps the old. */
+static int dx_spawn_addchdir(posix_spawn_file_actions_t *fa, const char *dir) {
+#if defined(__APPLE__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 260000
+	return posix_spawn_file_actions_addchdir(fa, dir);
+#else
+	return posix_spawn_file_actions_addchdir_np(fa, dir);
+#endif
+}
+
+int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, int *pid, int *in_fd, int *out_fd, int *err_fd) {
+	dx_string *items = args->items;
+	char **argv = calloc(args->len + 2, sizeof(char *));
+	argv[0] = dx_cstr(cmd);
+	for (dx_size i = 0; i < args->len; i++) argv[i + 1] = dx_cstr(items[i]);
+	char **envp = env->len > 0 ? dx_child_env(env) : environ;
+	char *cdir = dir.len > 0 ? dx_cstr(dir) : NULL;
+	int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
+	int e = 0;
+	if (pipe(in) != 0 || pipe(out) != 0 || pipe(err) != 0) e = errno;
+	if (e == 0) {
+		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
+		for (int i = 0; i < 6; i++) dx_cloexec(fds[i]);
+	}
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	if (e == 0) {
+		posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+		posix_spawn_file_actions_adddup2(&fa, out[1], 1);
+		posix_spawn_file_actions_adddup2(&fa, err[1], 2);
+		int fds[6] = {in[0], in[1], out[0], out[1], err[0], err[1]};
+		for (int i = 0; i < 6; i++) posix_spawn_file_actions_addclose(&fa, fds[i]);
+		if (cdir != NULL) dx_spawn_addchdir(&fa, cdir);
+		pid_t p;
+		e = posix_spawnp(&p, argv[0], &fa, NULL, argv, envp);
+		if (e == 0) *pid = (int)p;
+	}
+	posix_spawn_file_actions_destroy(&fa);
+	for (dx_size i = 0; i < args->len + 1; i++) free(argv[i]);
+	free(argv);
+	free(cdir);
+	if (envp != environ) {
+		for (char **q = envp; *q != NULL; q++) free(*q);
+		free(envp);
+	}
+	if (in[0] >= 0) close(in[0]);
+	if (out[1] >= 0) close(out[1]);
+	if (err[1] >= 0) close(err[1]);
+	if (e != 0) {
+		if (in[1] >= 0) close(in[1]);
+		if (out[0] >= 0) close(out[0]);
+		if (err[0] >= 0) close(err[0]);
+		return e;
+	}
+	dx_set_nonblock(in[1]);
+	dx_set_nonblock(out[0]);
+	dx_set_nonblock(err[0]);
+	*in_fd = in[1];
+	*out_fd = out[0];
+	*err_fd = err[0];
+	return 0;
+}
+
+/* Reaps the child: its exit status, or 128 plus the signal that ended
+ * it. The wait polls with a backoff that tops out at ten milliseconds,
+ * so it never holds a worker thread. */
+int dx_rt_wait(int pid, dx_int *status) {
+	int64_t backoff = 100000;
+	for (;;) {
+		int st;
+		pid_t r = waitpid((pid_t)pid, &st, WNOHANG);
+		if (r == (pid_t)pid) {
+			if (WIFEXITED(st)) *status = WEXITSTATUS(st);
+			else if (WIFSIGNALED(st)) *status = 128 + WTERMSIG(st);
+			else *status = -1;
+			return 0;
+		}
+		if (r < 0) {
+			if (dx_errno() == EINTR) continue;
+			return dx_errno();
+		}
+		dx_sleep_ns(backoff);
+		if (backoff < 10000000) backoff *= 2;
+	}
+}
+
+int dx_rt_kill(int pid, int signo) {
+	return kill((pid_t)pid, signo) == 0 ? 0 : errno;
+}
+
+
+/* Signals: the handler writes the number to a pipe; a task of the
+ * runtime reads it and offers the signal to every channel subscribed
+ * to it, dropping it when the channel is full. */
+static int dx_sig_pipe[2] = {-1, -1};
+static pthread_mutex_t dx_sig_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { int signo; dx_chan *c; uint32_t tag; } dx_sig_subs[64];
+static int dx_sig_n;
+
+static void dx_sig_handler(int signo) {
+	unsigned char b = (unsigned char)signo;
+	int saved = errno;
+	ssize_t r = write(dx_sig_pipe[1], &b, 1);
+	(void)r;
+	errno = saved;
+}
+
+static void dx_sig_pump(void *ctx) {
+	(void)ctx;
+	for (;;) {
+		unsigned char buf[64];
+		ssize_t n = read(dx_sig_pipe[0], buf, sizeof buf);
+		if (n < 0) {
+			if (dx_errno() == EINTR) continue;
+			if (dx_errno() == EAGAIN || dx_errno() == EWOULDBLOCK) {
+				if (dx_wait_fd(dx_sig_pipe[0], DX_WAIT_READ) != 0) return;
+				continue;
+			}
+			return;
+		}
+		for (ssize_t i = 0; i < n; i++) {
+			pthread_mutex_lock(&dx_sig_mu);
+			for (int j = 0; j < dx_sig_n; j++) {
+				if (dx_sig_subs[j].signo != buf[i]) continue;
+				uint32_t tag = dx_sig_subs[j].tag;
+				dx_chan_try_send(dx_sig_subs[j].c, &tag);
+			}
+			pthread_mutex_unlock(&dx_sig_mu);
+		}
+	}
+}
+
+void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
+	pthread_mutex_lock(&dx_sig_mu);
+	if (dx_sig_pipe[0] < 0) {
+		if (pipe(dx_sig_pipe) != 0) dx_panic_cstr("cannot create the signal pipe");
+		dx_set_nonblock(dx_sig_pipe[0]);
+		dx_set_nonblock(dx_sig_pipe[1]);
+		dx_spawn(dx_sig_pump, NULL);
+	}
+	if (dx_sig_n < 64) {
+		dx_sig_subs[dx_sig_n].signo = signo;
+		dx_sig_subs[dx_sig_n].c = dx_chan_copy(c);
+		dx_sig_subs[dx_sig_n].tag = tag;
+		dx_sig_n++;
+	}
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = dx_sig_handler;
+	sa.sa_flags = SA_RESTART;
+	sigemptyset(&sa.sa_mask);
+	sigaction(signo, &sa, NULL);
+	pthread_mutex_unlock(&dx_sig_mu);
+}

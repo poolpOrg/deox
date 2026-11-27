@@ -1,13 +1,13 @@
 # Debugging
 
-`aljuna build -g` makes a program gdb and lldb follow in its `.aj`
+`deox build -g` makes a program gdb and lldb follow in its `.dx`
 source. The build is the C backend's, unoptimised, with frame pointers;
 it also carries what a debugger needs to show the program as its source
 reads, not as the C generated for it, and a script for each debugger
 that uses it. Everything on this page was run with gdb 15 and lldb 18 on
 Linux x86-64; the transcripts are of
-[`cmd/aljuna/testdata/dbgtypes.aj`](../cmd/aljuna/testdata/dbgtypes.aj),
-which the tests of `cmd/aljuna` debug the same way.
+[`cmd/deox/testdata/dbgtypes.dx`](../cmd/deox/testdata/dbgtypes.dx),
+which the tests of `cmd/deox` debug the same way.
 
 ## Setting up
 
@@ -24,25 +24,25 @@ The other way is to load the script for every session, whatever the
 program:
 
 ```sh
-echo "source $(aljuna gdb-script)" >> ~/.gdbinit
+echo "source $(deox gdb-script)" >> ~/.gdbinit
 ```
 
-`aljuna gdb-script` writes the script into the cache and prints its
-path; `aljuna gdb-script -print` prints the script. Loading it twice is
+`deox gdb-script` writes the script into the cache and prints its
+path; `deox gdb-script -print` prints the script. Loading it twice is
 harmless.
 
 **lldb** loads nothing by itself:
 
 ```sh
-echo "command script import $(aljuna lldb-script)" >> ~/.lldbinit
+echo "command script import $(deox lldb-script)" >> ~/.lldbinit
 ```
 
 ## Values
 
 ```
-(gdb) break dbgtypes.aj:107
+(gdb) break dbgtypes.dx:107
 (gdb) run
-(gdb) aljuna-locals
+(gdb) deox-locals
 s = "h\u{E9}llo\n\"q\""
 empty = ""
 sb = strbuf("abc")
@@ -87,7 +87,7 @@ to receive on it. A function value names the function, a closure is
 `Named(Dog{age: 3})`. A `time.Duration` and a `time.Date` are written as
 they print.
 
-`aljuna-locals` lists the arguments and locals of the selected frame
+`deox-locals` lists the arguments and locals of the selected frame
 under their source names, without the compiler's temporaries; of two
 locals with one name it shows the innermost in scope, one that was moved
 out of as `<moved>`, and one declared further down not at all. gdb's own
@@ -113,24 +113,24 @@ value as C has it. SPEC §10 has the whole scheme.
 ```
 (gdb) break main.parse
 (gdb) run
-Thread 4 "prog" hit Breakpoint 1, aje_main_f_parse (p_text="abc", p_limit=200) at dbgtypes.aj:51
+Thread 4 "prog" hit Breakpoint 1, dxe_main_f_parse (p_text="abc", p_limit=200) at dbgtypes.dx:51
 (gdb) bt
-#0  main.parse (text="abc", limit=200) at dbgtypes.aj:51
-#1  0x0000555555599d52 in main.main () at dbgtypes.aj:152
+#0  main.parse (text="abc", limit=200) at dbgtypes.dx:51
+#1  0x0000555555599d52 in main.main () at dbgtypes.dx:152
 ```
 
 A backtrace names functions as the source and a panic trace do,
 `package.function`, `package.Type.method`, `<closure N>`, `<spawn N>`
 for the entry of a spawned task, and leaves out the runtime's frames
 and the glue between two functions; `bt -no-filters` shows everything.
-`bt -full` lists each frame's locals as `aljuna-locals` does. The line
+`bt -full` lists each frame's locals as `deox-locals` does. The line
 gdb prints when the program stops is gdb's own and has the C names.
 
-`break FILE.aj:LINE` works as in any program. `break main.parse` and
+`break FILE.dx:LINE` works as in any program. `break main.parse` and
 `break main.Dog.name` work too: a debug build gives every function a
 second symbol that is its source name. A package below a directory is
 named by its path, which gdb wants quoted (`break 'net/http.get'`), and
-a generic function has one symbol per instance; `aljuna-break NAME`
+a generic function has one symbol per instance; `deox-break NAME`
 takes any of them, sets the breakpoint on every instance, and completes
 names.
 
@@ -143,28 +143,28 @@ task.
 ## Tasks
 
 ```
-(gdb) break dbgtypes.aj:147
+(gdb) break dbgtypes.dx:147
 (gdb) run
 (gdb) info tasks
   Id   State                                  Where
-* 1    running on worker 0 (thread 1)         main.tasks at dbgtypes.aj:147
-  2    parked: chan send on 0x5555555ff2e0    main.sender at dbgtypes.aj:113
-  3    parked: chan receive on 0x5555555ff380 main.receiver at dbgtypes.aj:117
-  4    parked: sleep                          time.sleep at time.aj:44
-  5    parked: select on 2 channel operations main.chooser at dbgtypes.aj:126
-  6    parked: chan receive on 0x5555555ff380 <spawn 6> at dbgtypes.aj:142
+* 1    running on worker 0 (thread 1)         main.tasks at dbgtypes.dx:147
+  2    parked: chan send on 0x5555555ff2e0    main.sender at dbgtypes.dx:113
+  3    parked: chan receive on 0x5555555ff380 main.receiver at dbgtypes.dx:117
+  4    parked: sleep                          time.sleep at time.dx:44
+  5    parked: select on 2 channel operations main.chooser at dbgtypes.dx:126
+  6    parked: chan receive on 0x5555555ff380 <spawn 6> at dbgtypes.dx:142
 (gdb) task 2
-#3  0x0000555555598ac2 in aje_main_f_sender (p_c=chan(len 0, cap 0, 1 task sending)) at dbgtypes.aj:113
+#3  0x0000555555598ac2 in dxe_main_f_sender (p_c=chan(len 0, cap 0, 1 task sending)) at dbgtypes.dx:113
 113	    c <- 2  // blocks: nobody receives the second
 (gdb) bt
-#3  0x0000555555598ac2 in main.sender (c=chan(len 0, cap 0, 1 task sending)) at dbgtypes.aj:113
-#4  0x00005555555992bf in <spawn 2> () at dbgtypes.aj:137
-(gdb) aljuna-locals
+#3  0x0000555555598ac2 in main.sender (c=chan(len 0, cap 0, 1 task sending)) at dbgtypes.dx:113
+#4  0x00005555555992bf in <spawn 2> () at dbgtypes.dx:137
+(gdb) deox-locals
 c = chan(len 0, cap 0, 1 task sending)
 (gdb) task off
 ```
 
-`info tasks` (also `aljuna-tasks`) lists every task: running and on
+`info tasks` (also `deox-tasks`) lists every task: running and on
 which worker and thread, in a foreign call, runnable, or parked and on
 what, a channel to send or receive on, a `select`, a sleep, a descriptor
 to read or write, a `WaitGroup`, a mutex. The numbers are the script's:
@@ -174,7 +174,7 @@ on, so a task keeps its number while it lives.
 A running task is the thread of its worker, and `task N` selects that
 thread. A parked or runnable task has no thread. `task N` then shows its
 stack in place of the selected thread's: `bt`, `frame`, `up`, `down`,
-`aljuna-locals` and `print` work in its frames as in any, read from the
+`deox-locals` and `print` work in its frames as in any, read from the
 registers the task was switched out with. The frame numbers start
 above 0 because frame 0 is still the thread's own, which the backtrace
 leaves out. `task off` goes back to the thread, and so does letting the
@@ -182,8 +182,8 @@ program run. `task` alone says which task is selected. `task apply all
 bt` runs a command for every task, `task apply 2 5 bt` for some.
 
 `info tasks` and `task` are gdb's words for Ada's tasks; they are
-aljuna's once a program built by aljuna is loaded, and `aljuna-tasks`
-and `aljuna-task` always are.
+deox's once a program built by deox is loaded, and `deox-tasks`
+and `deox-task` always are.
 
 This reads the runtime's own structures, so it needs the runtime's
 debug information: a `-g` build. The view is a view: `step`, `next` and
@@ -206,10 +206,10 @@ gdb ./prog core
 
 ```
 (gdb) bt
-#7  0x000056553408c06a in main.main () at dbgtypes.aj:158
+#7  0x000056553408c06a in main.main () at dbgtypes.dx:158
 (gdb) info tasks
 (gdb) task 2
-(gdb) aljuna-locals
+(gdb) deox-locals
 c = chan(len 0, cap 0, 1 task sending)
 ```
 
@@ -223,38 +223,38 @@ The script gives lldb the same values, as summaries, and the elements
 of the collections as children:
 
 ```
-(lldb) breakpoint set -f dbgtypes.aj -l 107
+(lldb) breakpoint set -f dbgtypes.dx -l 107
 (lldb) run
 (lldb) frame variable p_20 f_.circle_15 f_.xs_4
-(ajt_Point) p_20 = Point{x: 3, y: 4}
-(ajt_Shape) f_.circle_15 = Circle{r: 1.5}
-(ajt_List_int) f_.xs_4 = List[int] (len 3, cap 8) {
+(dxt_Point) p_20 = Point{x: 3, y: 4}
+(dxt_Shape) f_.circle_15 = Circle{r: 1.5}
+(dxt_List_int) f_.xs_4 = List[int] (len 3, cap 8) {
   [0] = 10
   [1] = 20
   [2] = 30
 }
-(lldb) aljuna-locals
-(lldb) aljuna-tasks
-(lldb) aljuna-task 4
+(lldb) deox-locals
+(lldb) deox-tasks
+(lldb) deox-task 4
 Task 4 (parked: sleep):
-  #0 time.sleep at time.aj:44
-  #1 main.sleeper at dbgtypes.aj:122
-  #2 <spawn 4> at dbgtypes.aj:139
+  #0 time.sleep at time.dx:44
+  #1 main.sleeper at dbgtypes.dx:122
+  #2 <spawn 4> at dbgtypes.dx:139
 ```
 
-`aljuna-locals`, `aljuna-tasks` and `aljuna-break NAME` are as in gdb.
+`deox-locals`, `deox-tasks` and `deox-break NAME` are as in gdb.
 lldb has no way to show another stack in place of a thread's, so
-`aljuna-task N` (or `all`) prints a task's stack, functions and lines,
+`deox-task N` (or `all`) prints a task's stack, functions and lines,
 walked by its frame pointers, without the locals; a running task is a
 thread, to `thread select`. lldb's backtraces and its `breakpoint set
 -n` use the C names, and `breakpoint set -n` can pick an address in the
 stack check a function opens with, which the function passes without
-stopping: use `aljuna-break`, or a file and a line.
+stopping: use `deox-break`, or a file and a line.
 
 ## What a debug build adds
 
 Besides `#line` directives, a `-g` build writes, per translation unit, a
-JSON text into the section `.aljuna_debug` (`__DATA,__aljuna_dbg` on
+JSON text into the section `.deox_debug` (`__DATA,__deox_dbg` on
 macOS): each C type name with the source type it stands for, a struct's
 fields, an enum's variants in tag order with their payloads' fields, the
 source name of every function, and the type behind every interface
@@ -270,39 +270,39 @@ scripts.
 
 A `-g` build names its sources by their full paths, which is what lets
 a breakpoint and a panic trace find them from any directory, and what
-makes the build differ from one checkout to the next. `aljuna build -g
+makes the build differ from one checkout to the next. `deox build -g
 -trimpath` names them relative to the module's root instead (or to the
 directory of a lone file), and the standard library's under
-`aljuna/std`: the executable is then the same bytes wherever it is
+`deox/std`: the executable is then the same bytes wherever it is
 built. Start the debugger at the module's root, where the relative
-names lead; a panic trace reads `at main.parse (./cmd/app/main.aj:12)`.
+names lead; a panic trace reads `at main.parse (./cmd/app/main.dx:12)`.
 A release build needs none of this: it holds no path at all.
 
 ## The LLVM backend
 
-`aljuna build -g -backend=llvm` is debugged the same way, with the
+`deox build -g -backend=llvm` is debugged the same way, with the
 same scripts. The IR carries its own debug information: the source
 names as the names of the functions, a line on every instruction, and
 every parameter and local, named as the C backend names them
 (`p_text`, `total_2`) and typed by the names of the C unit's types. So
-everything above holds: `break main.parse`, `break FILE.aj:LINE`,
-`next`, `step`, backtraces with arguments, `aljuna-locals`, `print
+everything above holds: `break main.parse`, `break FILE.dx:LINE`,
+`next`, `step`, backtraces with arguments, `deox-locals`, `print
 p_20` and `print/r p_20`, `info tasks`, `task N`, and the panic trace
 with files and lines.
 
 ```
 (gdb) break main.parse
 (gdb) run
-Breakpoint 1, ll_aje_main_f_parse (p_text="abc", p_limit=200) at dbgtypes.aj:50
+Breakpoint 1, ll_dxe_main_f_parse (p_text="abc", p_limit=200) at dbgtypes.dx:50
 (gdb) bt 1
-#0  main.parse (text="abc", limit=200) at dbgtypes.aj:50
-(gdb) aljuna-locals
+#0  main.parse (text="abc", limit=200) at dbgtypes.dx:50
+(gdb) deox-locals
 text = "abc"
 limit = 200
 ```
 
 A function goes by its IR symbol where gdb names it itself:
-`ll_aje_main_f_parse` for the C backend's `aje_main_f_parse`. In lldb,
+`ll_dxe_main_f_parse` for the C backend's `dxe_main_f_parse`. In lldb,
 `breakpoint set -n main.parse` works as it is: the breakpoint lands
 after the stack check, on the line of the `fn`, with the arguments in
 place.

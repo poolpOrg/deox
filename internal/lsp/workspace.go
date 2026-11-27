@@ -9,12 +9,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/lexer"
-	"github.com/poolpOrg/aljunalang/internal/parser"
-	platform "github.com/poolpOrg/aljunalang/internal/target"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	platform "github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 // What a request that looks across the workspace may visit: a session
@@ -101,21 +101,21 @@ func (s *Server) changeRoots(added, removed []workspaceFolder) {
 }
 
 // configure reads the settings the server has: {"target": "OS/ARCH"},
-// alone or under "aljuna", as editors send their sections either way.
+// alone or under "deox", as editors send their sections either way.
 // An empty target is the default again.
 func (s *Server) configure(raw json.RawMessage) {
 	var cfg struct {
 		Target *string `json:"target"`
-		Aljuna *struct {
+		Deox   *struct {
 			Target *string `json:"target"`
-		} `json:"aljuna"`
+		} `json:"deox"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return // not an object: nothing of ours in it
 	}
 	name := cfg.Target
-	if cfg.Aljuna != nil && cfg.Aljuna.Target != nil {
-		name = cfg.Aljuna.Target
+	if cfg.Deox != nil && cfg.Deox.Target != nil {
+		name = cfg.Deox.Target
 	}
 	if name == nil {
 		return
@@ -126,7 +126,7 @@ func (s *Server) configure(raw json.RawMessage) {
 	}
 	t, err := platform.Parse(strings.TrimSpace(*name))
 	if err != nil {
-		msg := fmt.Sprintf("aljuna: the target setting %q is not a platform: %v", *name, err)
+		msg := fmt.Sprintf("deox: the target setting %q is not a platform: %v", *name, err)
 		s.log.Print(msg)
 		s.notify("window/showMessage", map[string]any{"type": 2, "message": msg})
 		return
@@ -177,7 +177,7 @@ func (s *Server) searchRoots(doc *document) []string {
 	return out
 }
 
-// packageDirs lists the directories under the roots that hold .aj
+// packageDirs lists the directories under the roots that hold .dx
 // files, in order, up to maxWorkspaceDirs directories visited. Hidden
 // directories, vendored dependencies and node_modules are not the
 // workspace's own code.
@@ -203,7 +203,7 @@ func packageDirs(roots []string) []string {
 						continue
 					}
 					walk(filepath.Join(dir, name))
-				} else if strings.HasSuffix(name, ".aj") {
+				} else if strings.HasSuffix(name, ".dx") {
 					has = true
 				}
 			}
@@ -217,14 +217,14 @@ func packageDirs(roots []string) []string {
 	return out
 }
 
-// sourceFiles lists the .aj files of a directory, the open buffers
+// sourceFiles lists the .dx files of a directory, the open buffers
 // that have no file yet included.
 func (s *Server) sourceFiles(dir string) []string {
 	seen := map[string]bool{}
 	var out []string
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".aj") {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".dx") {
 			path := filepath.Join(dir, e.Name())
 			seen[path] = true
 			out = append(out, path)

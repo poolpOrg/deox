@@ -1,6 +1,6 @@
 // Package doc builds a model of a package's exported API from its source
-// and renders it as plain text (`aljuna doc PATH`) or as a static HTML
-// site (`aljuna doc -html`). It reads the parser's tree and the comments
+// and renders it as plain text (`deox doc PATH`) or as a static HTML
+// site (`deox doc -html`). It reads the parser's tree and the comments
 // beside it; nothing is type-checked, so a package documents even when
 // its imports are not at hand.
 //
@@ -18,11 +18,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/lexer"
-	"github.com/poolpOrg/aljunalang/internal/parser"
-	platform "github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	platform "github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // maxSource bounds one source file: far above any real one, and enough
@@ -138,25 +138,25 @@ func Build(path string, opts Options) (*Package, error) {
 			base = filepath.Base(abs)
 		}
 		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".aj") && checker.FileSelectedFor(opts.Target, e.Name()) {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".dx") && checker.FileSelectedFor(opts.Target, e.Name()) {
 				names = append(names, e.Name())
 			}
 		}
 		if len(names) == 0 {
-			return nil, fmt.Errorf("doc: no package at %s: no .aj file is selected there", path)
+			return nil, fmt.Errorf("doc: no package at %s: no .dx file is selected there", path)
 		}
 		// The file named after the package leads, so its overview and its
 		// declarations come first; the rest follow in name order.
 		sort.SliceStable(names, func(i, j int) bool {
-			return names[i] == base+".aj" && names[j] != base+".aj"
+			return names[i] == base+".dx" && names[j] != base+".dx"
 		})
 	} else {
-		if !strings.HasSuffix(path, ".aj") {
-			return nil, fmt.Errorf("doc: %s is not a .aj file or a package directory", path)
+		if !strings.HasSuffix(path, ".dx") {
+			return nil, fmt.Errorf("doc: %s is not a .dx file or a package directory", path)
 		}
 		dir = filepath.Dir(path)
 		names = []string{filepath.Base(path)}
-		base = strings.TrimSuffix(base, ".aj")
+		base = strings.TrimSuffix(base, ".dx")
 	}
 
 	pkg := &Package{ImportPath: opts.ImportPath, Dir: path}

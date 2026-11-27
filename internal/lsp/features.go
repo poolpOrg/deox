@@ -5,13 +5,13 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/format"
-	"github.com/poolpOrg/aljunalang/internal/lexer"
-	"github.com/poolpOrg/aljunalang/internal/parser"
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/format"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // lookup finds the name under a position of a document and what it
@@ -36,7 +36,7 @@ func (s *Server) hover(doc *document, pos Position) any {
 	if tg == nil || tg.code == "" {
 		return nil
 	}
-	value := "```aljuna\n" + tg.code + "\n```"
+	value := "```deox\n" + tg.code + "\n```"
 	if tg.doc != "" {
 		value += "\n\n" + renderDoc(tg.doc)
 	}

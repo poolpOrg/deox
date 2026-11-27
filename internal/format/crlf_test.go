@@ -12,11 +12,11 @@ import (
 func TestCRLF(t *testing.T) {
 	lf := "// A program.\n\n/// The entry.\nfn main() {\n    let s = \"a\" // tail\n    /* a block\n       of two lines */\n    print(s)\n}\n"
 	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
-	want, err := Source("x.aj", []byte(lf))
+	want, err := Source("x.dx", []byte(lf))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Source("x.aj", []byte(crlf))
+	got, err := Source("x.dx", []byte(crlf))
 	if err != nil {
 		t.Fatalf("a file with CRLF line ends: %v", err)
 	}

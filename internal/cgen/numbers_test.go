@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// pyNumbers answers the requests of testdata/numbers.aj with Python's
+// pyNumbers answers the requests of testdata/numbers.dx with Python's
 // integers. It does not answer `prime`: Python has no test for that,
 // and Go's math/big does.
 const pyNumbers = `
@@ -143,11 +143,11 @@ func TestBigintInterop(t *testing.T) {
 	slow(t, "compares big integers with python")
 	t.Parallel()
 	needCC(t)
-	src, err := os.ReadFile("testdata/numbers.aj")
+	src, err := os.ReadFile("testdata/numbers.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := compile(t, "numbers.aj", src)
+	bin := compile(t, "numbers.dx", src)
 	dir := t.TempDir()
 	run := func(t *testing.T, reqs []string) []string {
 		t.Helper()

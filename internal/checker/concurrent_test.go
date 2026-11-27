@@ -76,7 +76,7 @@ func TestConcurrent(t *testing.T) {
 	for _, set := range []struct {
 		pattern string
 		every   int
-	}{{"testdata/ok/*.aj", 3}, {"testdata/err/*.aj", 1}, {"../../examples/*.aj", 4}} {
+	}{{"testdata/ok/*.dx", 3}, {"testdata/err/*.dx", 1}, {"../../examples/*.dx", 4}} {
 		files, err := filepath.Glob(set.pattern)
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no files match %s (%v)", set.pattern, err)
@@ -144,7 +144,7 @@ func TestConcurrent(t *testing.T) {
 // declares none, so two preludes are made that each give int a method
 // of the same name and a different result: a check must see its own.
 func TestConcurrentBasicMethods(t *testing.T) {
-	prelude, err := os.ReadFile(filepath.Join(stdRoot, "prelude", "prelude.aj"))
+	prelude, err := os.ReadFile(filepath.Join(stdRoot, "prelude", "prelude.dx"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,13 +163,13 @@ func TestConcurrentBasicMethods(t *testing.T) {
 			t.Fatal(err)
 		}
 		src := append(append([]byte{}, prelude...), "\n"+v.method...)
-		if err := os.WriteFile(filepath.Join(dir, "prelude.aj"), src, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "prelude.dx"), src, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	src := []byte("fn main() {\n    let n = 7\n    let d = n.describe()\n    print(f\"{d}\")\n}\n")
 	describe := func(v variant) (string, error) {
-		info, errs := Check(Config{StdRoot: v.std}, "t.aj", src)
+		info, errs := Check(Config{StdRoot: v.std}, "t.dx", src)
 		if len(errs) > 0 {
 			return "", fmt.Errorf("%v", errs)
 		}

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // needsLibrary names the packages whose test binaries link a library of
@@ -39,7 +39,7 @@ func haveLibraries(libs []string) bool {
 		return found
 	}
 	found := func() bool {
-		dir, err := os.MkdirTemp("", "aljuna-probe-")
+		dir, err := os.MkdirTemp("", "deox-probe-")
 		if err != nil {
 			return false
 		}
@@ -63,7 +63,7 @@ func haveLibraries(libs []string) bool {
 func hostCC() string { return target.HostCC(target.OnPath) }
 
 // stdPackages lists the packages under root, split into those with at
-// least one _test.aj file and those with none.
+// least one _test.dx file and those with none.
 func stdPackages(t *testing.T, root string) (tested, untested []string) {
 	t.Helper()
 	entries, err := os.ReadDir(root)
@@ -74,7 +74,7 @@ func stdPackages(t *testing.T, root string) (tested, untested []string) {
 		if !e.IsDir() {
 			continue
 		}
-		tests, err := filepath.Glob(filepath.Join(root, e.Name(), "*_test.aj"))
+		tests, err := filepath.Glob(filepath.Join(root, e.Name(), "*_test.dx"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,7 +105,7 @@ func TestStdPackages(t *testing.T) {
 		t.Fatalf("only %d packages with tests under %s: %v", len(tested), root, tested)
 	}
 	for _, pkg := range untested {
-		t.Errorf("std/%s has no _test.aj file", pkg)
+		t.Errorf("std/%s has no _test.dx file", pkg)
 	}
 	for _, pkg := range tested {
 		t.Run(pkg, func(t *testing.T) {
@@ -185,7 +185,7 @@ func TestBench(t *testing.T) {
 }
 
 // ccWrapper is a C compiler that appends its arguments, on one line, to
-// the file $ALJUNA_TEST_CC_LOG names and then runs $ALJUNA_TEST_CC with
+// the file $DEOX_TEST_CC_LOG names and then runs $DEOX_TEST_CC with
 // them.
 const ccWrapper = `package main
 
@@ -196,13 +196,13 @@ import (
 )
 
 func main() {
-	f, err := os.OpenFile(os.Getenv("ALJUNA_TEST_CC_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(os.Getenv("DEOX_TEST_CC_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		os.Exit(3)
 	}
 	f.WriteString(strings.Join(os.Args[1:], " ") + "\n")
 	f.Close()
-	cmd := exec.Command(os.Getenv("ALJUNA_TEST_CC"), os.Args[1:]...)
+	cmd := exec.Command(os.Getenv("DEOX_TEST_CC"), os.Args[1:]...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -233,8 +233,8 @@ func TestBenchOptLevel(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building the compiler's wrapper: %v\n%s", err, out)
 	}
-	t.Setenv("ALJUNA_TEST_CC", hostCC())
-	t.Setenv("ALJUNA_TEST_CC_LOG", log)
+	t.Setenv("DEOX_TEST_CC", hostCC())
+	t.Setenv("DEOX_TEST_CC_LOG", log)
 	for _, tc := range []struct {
 		bench     bool
 		mode      string

@@ -11,8 +11,8 @@ import (
 const stdRoot = "../../std"
 
 func TestOK(t *testing.T) {
-	files, _ := filepath.Glob("testdata/ok/*.aj")
-	for _, ex := range []string{"wordcount.aj", "http.aj", "ffi.aj", "callbacks.aj", "lisp.aj", "errors.aj", "shapes.aj", "hello/hello.aj"} {
+	files, _ := filepath.Glob("testdata/ok/*.dx")
+	for _, ex := range []string{"wordcount.dx", "http.dx", "ffi.dx", "callbacks.dx", "lisp.dx", "errors.dx", "shapes.dx", "hello/hello.dx"} {
 		files = append(files, filepath.Join("../../examples", ex))
 	}
 	if len(files) == 0 {
@@ -38,7 +38,7 @@ var errorRe = regexp.MustCompile(`// ERROR "([^"]*)"`)
 // produce an error carries a `// ERROR "substring"` comment; every error
 // must be expected and every expectation must be met.
 func TestErrors(t *testing.T) {
-	files, _ := filepath.Glob("testdata/err/*.aj")
+	files, _ := filepath.Glob("testdata/err/*.dx")
 	if len(files) == 0 {
 		t.Fatal("no error test files")
 	}

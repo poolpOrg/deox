@@ -1,6 +1,6 @@
-// Package prof reads the profiles an aljunalang program writes
-// (ALJUNA_CPUPROFILE, ALJUNA_MEMPROFILE, SPEC §10) and reports on them:
-// it is what `aljuna prof` runs. The files are pprof's profile.proto,
+// Package prof reads the profiles a deoxlang program writes
+// (DEOX_CPUPROFILE, DEOX_MEMPROFILE, SPEC §10) and reports on them:
+// it is what `deox prof` runs. The files are pprof's profile.proto,
 // gzip-compressed or not, so anything else that writes that format can
 // be read as well; only the fields a report needs are decoded.
 package prof

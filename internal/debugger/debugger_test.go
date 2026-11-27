@@ -19,58 +19,58 @@ const coreChecks = `
 def check(got, want):
     assert got == want, "%r, want %r" % (got, want)
 
-check(aljuna_quote(b'h\xc3\xa9llo\n"q"\\\x00\x01'), '"héllo\\n\\"q\\"\\\\\\0\\x01"')
-check(aljuna_quote(b'h\xc3\xa9', None, True), '"h\\u{E9}"')
-check(aljuna_quote(b'\xff\xc3'), '"\\xff\\xc3"')
-check(aljuna_quote(b'abc', 10), '"abc"... (10 bytes)')
-check(aljuna_duration(0), "0s")
-check(aljuna_duration(90500000000), "1m30.5s")
-check(aljuna_duration(3600 * 10**9), "1h0m0s")
-check(aljuna_duration(20000000), "20ms")
-check(aljuna_duration(1500), "1.5us")
-check(aljuna_duration(-7), "-7ns")
-check(aljuna_date(1970, 1, 2, 2, 1, 1, 0, 3600), "1970-01-02T02:01:01+01:00")
-check(aljuna_date(2026, 11, 19, 0, 0, 0, 500000000, 0), "2026-11-19T00:00:00.5Z")
-check(aljuna_date(2026, 1, 1, 0, 0, 0, 0, -19800), "2026-01-01T00:00:00-05:30")
-check(aljuna_source_local("total_1"), "total")
-check(aljuna_source_local("l_Total_12"), "Total")
-check(aljuna_source_local("p_20"), "p")
-check(aljuna_source_local("t12"), None)
-check(aljuna_source_local("pad_"), None)
-check(aljuna_source_local("p_n_1", True), "n_1")
-check(aljuna_source_local("self", True), "self")
+check(deox_quote(b'h\xc3\xa9llo\n"q"\\\x00\x01'), '"héllo\\n\\"q\\"\\\\\\0\\x01"')
+check(deox_quote(b'h\xc3\xa9', None, True), '"h\\u{E9}"')
+check(deox_quote(b'\xff\xc3'), '"\\xff\\xc3"')
+check(deox_quote(b'abc', 10), '"abc"... (10 bytes)')
+check(deox_duration(0), "0s")
+check(deox_duration(90500000000), "1m30.5s")
+check(deox_duration(3600 * 10**9), "1h0m0s")
+check(deox_duration(20000000), "20ms")
+check(deox_duration(1500), "1.5us")
+check(deox_duration(-7), "-7ns")
+check(deox_date(1970, 1, 2, 2, 1, 1, 0, 3600), "1970-01-02T02:01:01+01:00")
+check(deox_date(2026, 11, 19, 0, 0, 0, 500000000, 0), "2026-11-19T00:00:00.5Z")
+check(deox_date(2026, 1, 1, 0, 0, 0, 0, -19800), "2026-01-01T00:00:00-05:30")
+check(deox_source_local("total_1"), "total")
+check(deox_source_local("l_Total_12"), "Total")
+check(deox_source_local("p_20"), "p")
+check(deox_source_local("t12"), None)
+check(deox_source_local("pad_"), None)
+check(deox_source_local("p_n_1", True), "n_1")
+check(deox_source_local("self", True), "self")
 
-info = AljunaInfo()
-info.add(b'{"types":{"ajt_P":{"n":"P","k":"struct","f":[["m_x","x"]]}},"funcs":{"aje_main_f_go":{"n":"main.go"},"ajf_first__int":{"n":"main.first[int]"},"ajf_first__string":{"n":"main.first[string]"},"ajfr_go_":{"n":"main.go"}}}\0\0 not json \0')
-check(sorted(info.types), ["ajt_P"])
-check(aljuna_source_function(info, "aje_main_f_go"), "main.go")
-check(aljuna_source_function(info, "ll_aje_main_f_go"), "main.go")
-check(aljuna_source_function(info, "ajc_fn3"), "<closure 3>")
-check(aljuna_source_function(info, "ajc_fnll3"), "<closure 3>")
-check(aljuna_source_function(info, "ajc_c3"), "<closure 3>")
-check(aljuna_source_function(info, "ajc_thunkll12"), "<spawn 12>")
-check(aljuna_source_function(info, "aj_park"), None)
-check(info.c_names("main.go"), ["aje_main_f_go"])
-check(info.c_names("main.first"), ["ajf_first__int", "ajf_first__string"])
+info = DeoxInfo()
+info.add(b'{"types":{"dxt_P":{"n":"P","k":"struct","f":[["m_x","x"]]}},"funcs":{"dxe_main_f_go":{"n":"main.go"},"dxf_first__int":{"n":"main.first[int]"},"dxf_first__string":{"n":"main.first[string]"},"dxfr_go_":{"n":"main.go"}}}\0\0 not json \0')
+check(sorted(info.types), ["dxt_P"])
+check(deox_source_function(info, "dxe_main_f_go"), "main.go")
+check(deox_source_function(info, "ll_dxe_main_f_go"), "main.go")
+check(deox_source_function(info, "dxc_fn3"), "<closure 3>")
+check(deox_source_function(info, "dxc_fnll3"), "<closure 3>")
+check(deox_source_function(info, "dxc_c3"), "<closure 3>")
+check(deox_source_function(info, "dxc_thunkll12"), "<spawn 12>")
+check(deox_source_function(info, "dx_park"), None)
+check(info.c_names("main.go"), ["dxe_main_f_go"])
+check(info.c_names("main.first"), ["dxf_first__int", "dxf_first__string"])
 check(info.c_names("main.nothing"), [])
-check(aljuna_is_runtime_function("aj_park", "/x/aj.c"), True)
-check(aljuna_is_runtime_function("ajv_Named_Dog_name", "/x/main.aj.c"), True)
-check(aljuna_is_runtime_function("epoll_wait", "../sysdeps/epoll_wait.c"), False)
+check(deox_is_runtime_function("dx_park", "/x/deox.c"), True)
+check(deox_is_runtime_function("dxv_Named_Dog_name", "/x/main.dx.c"), True)
+check(deox_is_runtime_function("epoll_wait", "../sysdeps/epoll_wait.c"), False)
 
-layout = AljunaLayout([2, 32, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0])
+layout = DeoxLayout([2, 32, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0])
 assert layout.ok
 check(layout.waiting(1, 0x10), "chan send on 0x10")
 check(layout.waiting(3, 2), "select on 2 channel operations")
 check(layout.waiting(6, 5 << 2 | 2), "descriptor 5, to write")
 check(layout.waiting(5, 0), "sleep")
-assert not AljunaLayout([3] + [0] * 15).ok
+assert not DeoxLayout([3] + [0] * 15).ok
 
 import sys
 if len(sys.argv) > 1:
-    blob = aljuna_read_elf_section(sys.argv[1], ".debug_gdb_scripts")
-    assert blob[:1] == b"\x04" and b"aljuna_gdb.py\n" in blob[:32] and blob.endswith(b"\0"), blob[:64]
-    check(aljuna_read_elf_section(sys.argv[1], ".no_such_section"), b"")
-check(aljuna_read_elf_section(sys.argv[0]), b"")
+    blob = deox_read_elf_section(sys.argv[1], ".debug_gdb_scripts")
+    assert blob[:1] == b"\x04" and b"deox_gdb.py\n" in blob[:32] and blob.endswith(b"\0"), blob[:64]
+    check(deox_read_elf_section(sys.argv[1], ".no_such_section"), b"")
+check(deox_read_elf_section(sys.argv[0]), b"")
 print("ok")
 `
 
@@ -88,7 +88,7 @@ func TestScripts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := exec.LookPath("cc"); err == nil && runtime.GOOS == "linux" {
-		src, obj := filepath.Join(dir, "ajdbg.c"), filepath.Join(dir, "ajdbg.o")
+		src, obj := filepath.Join(dir, "dxdbg.c"), filepath.Join(dir, "dxdbg.o")
 		if err := os.WriteFile(src, []byte(GDBSectionC()), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestScripts(t *testing.T) {
 // alone when it is there.
 func TestScriptsAreWhole(t *testing.T) {
 	for name, text := range map[string]string{GDBName: GDBScript(), LLDBName: LLDBScript()} {
-		if !strings.Contains(text, "class AljunaFormatter(") || !strings.Contains(text, "aljuna-tasks") {
+		if !strings.Contains(text, "class DeoxFormatter(") || !strings.Contains(text, "deox-tasks") {
 			t.Errorf("%s lacks the shared part or the tasks command", name)
 		}
 		dir := t.TempDir()

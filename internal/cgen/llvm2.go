@@ -12,10 +12,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // ---------------------------------------------------------------------------
@@ -65,8 +65,8 @@ func (l *llGen) runCleanup(c llCleanup) {
 		}
 		l.block(done)
 	case c.free != "":
-		l.declare("aj_free_ext", "declare void @aj_free_ext(ptr)")
-		l.emit("call void @aj_free_ext(ptr %s)", c.free)
+		l.declare("dx_free_ext", "declare void @dx_free_ext(ptr)")
+		l.emit("call void @dx_free_ext(ptr %s)", c.free)
 	case c.xl != "":
 		l.releaseXl(c)
 	}
@@ -100,9 +100,9 @@ func (l *llGen) shortAnd(first string, rest func() string) string {
 // equalsCond compares the value in memory at ptr with lit: an i1.
 func (l *llGen) equalsCond(t types.Type, ptr string, lit llVal, at token.Pos) string {
 	if b := basicOf(t); b != nil && (b.Kind == types.String || b.Kind == types.Bytes) {
-		l.rtBridge("ajb_rt_str_eq", "int64_t ajb_rt_str_eq(const aj_string *a, const aj_string *b) { return aj_str_eq(*a, *b); }", "declare i64 @ajb_rt_str_eq(ptr, ptr)")
+		l.rtBridge("dxb_rt_str_eq", "int64_t dxb_rt_str_eq(const dx_string *a, const dx_string *b) { return dx_str_eq(*a, *b); }", "declare i64 @dxb_rt_str_eq(ptr, ptr)")
 		r := l.tmp()
-		l.emit("%s = call i64 @ajb_rt_str_eq(ptr %s, ptr %s)", r, ptr, lit.v)
+		l.emit("%s = call i64 @dxb_rt_str_eq(ptr %s, ptr %s)", r, ptr, lit.v)
 		c := l.tmp()
 		l.emit("%s = icmp ne i64 %s, 0", c, r)
 		return c
@@ -869,11 +869,11 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 	name, ok := l.bridges[key]
 	if !ok {
 		l.bridgeN++
-		name = fmt.Sprintf("ajb_lend%d", l.bridgeN)
+		name = fmt.Sprintf("dxb_lend%d", l.bridgeN)
 		l.bridges[key] = name
 		bx := l.g.boxName(v.t)
 		vt := l.g.vtable(tn, v.t)
-		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); aj_hdr_init(&b->hdr); b->hdr.flags = AJ_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); dx_hdr_init(&b->hdr); b->hdr.flags = DX_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
 			name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.cType(tn), vt)
 		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr, ptr)", name))
 	}
@@ -889,11 +889,11 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 		return name
 	}
 	l.bridgeN++
-	name := fmt.Sprintf("ajb_box%d", l.bridgeN)
+	name := fmt.Sprintf("dxb_box%d", l.bridgeN)
 	l.bridges[key] = name
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
-	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = malloc(sizeof *b); aj_hdr_init(&b->hdr); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = malloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
 		name, l.g.cType(iface), l.g.cType(concrete), box, l.g.cType(iface), vt)
 	l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 	return name
@@ -945,7 +945,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	if !ok {
 		l.bridgeN++
-		name = fmt.Sprintf("ajb_dyn%d_%s", l.bridgeN, sanitize(sel.Sel))
+		name = fmt.Sprintf("dxb_dyn%d_%s", l.bridgeN, sanitize(sel.Sel))
 		l.bridges[key] = name
 		call := fmt.Sprintf("self->vt->%s(%s)", fieldC(sel.Sel), strings.Join(append([]string{"self->box"}, cArgs...), ", "))
 		var body string
@@ -1168,9 +1168,9 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	sig := types.Subst(ci.Sig, l.g.currentBinds()).(*types.Signature)
 	l.g.thunkN++
 	n := l.g.thunkN
-	envName := fmt.Sprintf("ajc_env%d", n)
-	cThunk := fmt.Sprintf("ajc_c%d", n)
-	irBody := fmt.Sprintf("ajc_fnll%d", n)
+	envName := fmt.Sprintf("dxc_env%d", n)
+	cThunk := fmt.Sprintf("dxc_c%d", n)
+	irBody := fmt.Sprintf("dxc_fnll%d", n)
 	l.lastClosureBody = irBody
 	caps, typs := l.captures(ci.Captures)
 	if !ci.Escapes {
@@ -1188,9 +1188,9 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		// copied as a struct and shared between tasks.
 		env = "null"
 	case ci.Escapes:
-		l.declare("aj_malloc_ext", "declare noalias ptr @aj_malloc_ext(i64)")
+		l.declare("dx_malloc_ext", "declare noalias ptr @dx_malloc_ext(i64)")
 		env = l.tmp()
-		l.emit("%s = call ptr @aj_malloc_ext(i64 %d)", env, lo.size)
+		l.emit("%s = call ptr @dx_malloc_ext(i64 %d)", env, lo.size)
 	default:
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
@@ -1302,7 +1302,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	p := l.tmp()
 	l.emit("%s = ptrtoint ptr %s to i64", p, probe)
 	m := l.tmp()
-	l.emit("%s = load i64, ptr @aj_stack_mask", m)
+	l.emit("%s = load i64, ptr @dx_stack_mask", m)
 	a := l.tmp()
 	l.emit("%s = and i64 %s, %s", a, p, m)
 	c := l.tmp()
@@ -1310,14 +1310,14 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	l.emit("br i1 %s, label %%stack.fail, label %%start", c)
 	l.block("stack.fail")
 	// Zero when the stack pointer is only at a stride boundary of a
-	// larger stack; every general register is kept across it (aj.h).
+	// larger stack; every general register is kept across it (deox.h).
 	strip := l.tmp()
-	l.emit("%s = call preserve_mostcc i32 @aj_stack_strip()", strip)
+	l.emit("%s = call preserve_mostcc i32 @dx_stack_strip()", strip)
 	over := l.tmp()
 	l.emit("%s = icmp ne i32 %s, 0", over, strip)
 	l.emit("br i1 %s, label %%stack.over, label %%start", over)
 	l.block("stack.over")
-	l.emit("call void @aj_stack_overflow()")
+	l.emit("call void @dx_stack_overflow()")
 	l.emit("unreachable")
 	l.block("start")
 	l.emit("@PUSH@")
@@ -1427,13 +1427,13 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 }
 
 func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
-	l.declare("aj_spawn", "declare void @aj_spawn(ptr, ptr)")
-	l.declare("aj_malloc_ext", "declare noalias ptr @aj_malloc_ext(i64)")
+	l.declare("dx_spawn", "declare void @dx_spawn(ptr, ptr)")
+	l.declare("dx_malloc_ext", "declare noalias ptr @dx_malloc_ext(i64)")
 	l.g.thunkN++
 	n := l.g.thunkN
-	envName := fmt.Sprintf("ajc_env%d", n)
-	cThunk := fmt.Sprintf("ajc_thunk%d", n)
-	irBody := fmt.Sprintf("ajc_thunkll%d", n)
+	envName := fmt.Sprintf("dxc_env%d", n)
+	cThunk := fmt.Sprintf("dxc_thunk%d", n)
+	irBody := fmt.Sprintf("dxc_thunkll%d", n)
 	env := ""
 	switch call := s.Call.(type) {
 	case *ast.FuncLit:
@@ -1441,7 +1441,7 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 		caps, typs := l.captures(ci.Captures)
 		lo := l.envLayout(envName, typs)
 		env = l.tmp()
-		l.emit("%s = call ptr @aj_malloc_ext(i64 %d)", env, lo.size)
+		l.emit("%s = call ptr @dx_malloc_ext(i64 %d)", env, lo.size)
 		l.fillEnv(env, lo, caps, true, false)
 		for i, c := range caps {
 			if fn := l.g.shareFn(c.t); fn != "" && !c.v.Borrowed {
@@ -1497,7 +1497,7 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 		}
 		lo := l.envLayout(envName, typs)
 		env = l.tmp()
-		l.emit("%s = call ptr @aj_malloc_ext(i64 %d)", env, lo.size)
+		l.emit("%s = call ptr @dx_malloc_ext(i64 %d)", env, lo.size)
 		for i, e := range exprs {
 			v := l.expr(e, typs[i])
 			l.storeValue(typs[i], l.gep(env, lo.fields[i].off), v, e)
@@ -1527,12 +1527,12 @@ func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
 	fmt.Fprintf(&l.g.protos, "void %s(void *env);\n", irBody)
 	fmt.Fprintf(&l.g.funcs, "void %s(void *p) { %s(p); }\n", cThunk, irBody)
 	l.declare(cThunk, fmt.Sprintf("declare void @%s(ptr)", cThunk))
-	l.emit("call void @aj_spawn(ptr @%s, ptr %s)", cThunk, env)
+	l.emit("call void @dx_spawn(ptr @%s, ptr %s)", cThunk, env)
 }
 
 // shareBridge wraps the share helper of a type sent to another task.
 func (l *llGen) shareBridge(t types.Type, fn string) string {
-	name := "ajb_share_" + fn
+	name := "dxb_share_" + fn
 	if _, ok := l.bridges["share:"+fn]; ok {
 		return name
 	}
@@ -1569,7 +1569,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	if !ok {
 		l.bridgeN++
-		name = fmt.Sprintf("ajb_call%d", l.bridgeN)
+		name = fmt.Sprintf("dxb_call%d", l.bridgeN)
 		l.bridges[key] = name
 		fnT := l.g.cType(sig)
 		var cParams, cArgs, irParams []string
@@ -1725,14 +1725,14 @@ func (l *llGen) chanExpr(x *ast.ChanExpr) llVal {
 	name, ok := l.bridges[key]
 	if !ok {
 		l.bridgeN++
-		name = fmt.Sprintf("ajb_chan_new%d", l.bridgeN)
+		name = fmt.Sprintf("dxb_chan_new%d", l.bridgeN)
 		l.bridges[key] = name
 		drop := l.g.dropFn(et)
 		dropArg := "NULL"
 		if drop != "" {
 			dropArg = "(void (*)(void *))" + drop
 		}
-		fmt.Fprintf(&l.g.funcs, "void *%s(int64_t cap) { return aj_chan_new(sizeof(%s), (aj_size)cap, %s); }\n", name, l.g.cType(et), dropArg)
+		fmt.Fprintf(&l.g.funcs, "void *%s(int64_t cap) { return dx_chan_new(sizeof(%s), (dx_size)cap, %s); }\n", name, l.g.cType(et), dropArg)
 		l.declare(name, fmt.Sprintf("declare ptr @%s(i64)", name))
 	}
 	capV := "0"
@@ -1758,19 +1758,19 @@ func (l *llGen) sendStmt(s *ast.SendStmt) {
 	if fn := l.g.shareFn(et); fn != "" {
 		l.emit("call void @%s(ptr %s)", l.shareBridge(et, fn), slot)
 	}
-	l.declare("aj_chan_send", "declare void @aj_chan_send(ptr, ptr)")
-	l.emit("call void @aj_chan_send(ptr %s, ptr %s)", ch.v, slot)
+	l.declare("dx_chan_send", "declare void @dx_chan_send(ptr, ptr)")
+	l.emit("call void @dx_chan_send(ptr %s, ptr %s)", ch.v, slot)
 }
 
 // recvExpr is <-ch: an Option of the element.
 func (l *llGen) recvExpr(x *ast.UnaryExpr) llVal {
 	ch := l.expr(x.X, nil)
 	optT := l.g.subst(l.g.typeOf(x))
-	l.rtBridge("ajb_rt_chan_recv", "int64_t ajb_rt_chan_recv(void *c, void *out) { return aj_chan_recv(c, out); }", "declare i64 @ajb_rt_chan_recv(ptr, ptr)")
+	l.rtBridge("dxb_rt_chan_recv", "int64_t dxb_rt_chan_recv(void *c, void *out) { return dx_chan_recv(c, out); }", "declare i64 @dxb_rt_chan_recv(ptr, ptr)")
 	if _, niche := l.g.optNiche(optT); niche {
 		slot := l.allocaFor(optT, "recv")
 		ok := l.tmp()
-		l.emit("%s = call i64 @ajb_rt_chan_recv(ptr %s, ptr %s)", ok, ch.v, slot)
+		l.emit("%s = call i64 @dxb_rt_chan_recv(ptr %s, ptr %s)", ok, ch.v, slot)
 		got := l.tmp()
 		l.emit("%s = load ptr, ptr %s", got, slot)
 		isOk := l.tmp()
@@ -1785,7 +1785,7 @@ func (l *llGen) recvExpr(x *ast.UnaryExpr) llVal {
 	p := l.allocaFor(optT, "recv")
 	payload := l.gep(p, lo.unionOff+lo.variants["Some"][0].off)
 	ok := l.tmp()
-	l.emit("%s = call i64 @ajb_rt_chan_recv(ptr %s, ptr %s)", ok, ch.v, payload)
+	l.emit("%s = call i64 @dxb_rt_chan_recv(ptr %s, ptr %s)", ok, ch.v, payload)
 	isOk := l.tmp()
 	l.emit("%s = icmp ne i64 %s, 0", isOk, ok)
 	tag := l.tmp()
@@ -1804,7 +1804,7 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 		}
 		cases = append(cases, cs)
 	}
-	l.rtBridge("ajb_rt_select", "_Static_assert(sizeof(aj_sel_case) == 32 && offsetof(aj_sel_case, dir) == 8 && offsetof(aj_sel_case, elem) == 16 && offsetof(aj_sel_case, ok) == 24, \"llvm layout: aj_sel_case\");\nint64_t ajb_rt_select(void *cases, int64_t n, int64_t has_default) { return aj_select(cases, (int)n, has_default != 0); }", "declare i64 @ajb_rt_select(ptr, i64, i64)")
+	l.rtBridge("dxb_rt_select", "_Static_assert(sizeof(dx_sel_case) == 32 && offsetof(dx_sel_case, dir) == 8 && offsetof(dx_sel_case, elem) == 16 && offsetof(dx_sel_case, ok) == 24, \"llvm layout: dx_sel_case\");\nint64_t dxb_rt_select(void *cases, int64_t n, int64_t has_default) { return dx_select(cases, (int)n, has_default != 0); }", "declare i64 @dxb_rt_select(ptr, i64, i64)")
 	n := len(cases)
 	if n == 0 {
 		n = 1
@@ -1845,7 +1845,7 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 	if hasDefault {
 		hd = "1"
 	}
-	l.emit("%s = call i64 @ajb_rt_select(ptr %s, i64 %d, i64 %s)", chosen, tbl, len(cases), hd)
+	l.emit("%s = call i64 @dxb_rt_select(ptr %s, i64 %d, i64 %s)", chosen, tbl, len(cases), hd)
 	// A value offered by a send case that was not the one taken went
 	// nowhere: it was moved into its slot, so it is dropped from there.
 	for i, cs := range cases {
@@ -2041,13 +2041,13 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		l.forTable(s, ii, elem)
 	case checker.IterChan:
 		ch := l.expr(s.Iter, nil)
-		l.rtBridge("ajb_rt_chan_recv", "int64_t ajb_rt_chan_recv(void *c, void *out) { return aj_chan_recv(c, out); }", "declare i64 @ajb_rt_chan_recv(ptr, ptr)")
+		l.rtBridge("dxb_rt_chan_recv", "int64_t dxb_rt_chan_recv(void *c, void *out) { return dx_chan_recv(c, out); }", "declare i64 @dxb_rt_chan_recv(ptr, ptr)")
 		head, body, done := l.label("forchan"), l.label("chanbody"), l.label("endforchan")
 		l.emit("br label %%%s", head)
 		l.block(head)
 		slot := l.allocaFor(elem, "v")
 		ok := l.tmp()
-		l.emit("%s = call i64 @ajb_rt_chan_recv(ptr %s, ptr %s)", ok, ch.v, slot)
+		l.emit("%s = call i64 @dxb_rt_chan_recv(ptr %s, ptr %s)", ok, ch.v, slot)
 		c := l.tmp()
 		l.emit("%s = icmp ne i64 %s, 0", c, ok)
 		l.emit("br i1 %s, label %%%s, label %%%s", c, body, done)
@@ -2262,8 +2262,8 @@ func (l *llGen) pushFormatted(sb string, v llVal) bool {
 	if !ok {
 		return false
 	}
-	l.rtBridge("ajb_rt_push_str", "void ajb_rt_push_str(aj_sb *sb, const aj_string *s) { aj_sb_push_str(sb, *s); }", "declare void @ajb_rt_push_str(ptr, ptr)")
-	l.rtBridge("ajb_rt_str_drop", "void ajb_rt_str_drop(const aj_string *s) { aj_str_drop(*s); }", "declare void @ajb_rt_str_drop(ptr)")
+	l.rtBridge("dxb_rt_push_str", "void dxb_rt_push_str(dx_sb *sb, const dx_string *s) { dx_sb_push_str(sb, *s); }", "declare void @dxb_rt_push_str(ptr, ptr)")
+	l.rtBridge("dxb_rt_str_drop", "void dxb_rt_str_drop(const dx_string *s) { dx_str_drop(*s); }", "declare void @dxb_rt_str_drop(ptr)")
 	st := types.Typ[types.String]
 	if it, isIface := n.Underlying().(*types.Interface); isIface {
 		if it.Lookup("message") == nil && it.Lookup("format") == nil {
@@ -2277,15 +2277,15 @@ func (l *llGen) pushFormatted(sb string, v llVal) bool {
 		name, ok := l.bridges[key]
 		if !ok {
 			l.bridgeN++
-			name = fmt.Sprintf("ajb_msg%d", l.bridgeN)
+			name = fmt.Sprintf("dxb_msg%d", l.bridgeN)
 			l.bridges[key] = name
-			fmt.Fprintf(&l.g.funcs, "void %s(aj_string *out, %s const *v) { *out = v->vt->%s(v->box); }\n", name, l.g.cType(n), fieldC(m))
+			fmt.Fprintf(&l.g.funcs, "void %s(dx_string *out, %s const *v) { *out = v->vt->%s(v->box); }\n", name, l.g.cType(n), fieldC(m))
 			l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 		}
 		out := l.allocaFor(st, "msg")
 		l.emit("call void @%s(ptr %s, ptr %s)", name, out, v.v)
-		l.emit("call void @ajb_rt_push_str(ptr %s, ptr %s)", sb, out)
-		l.emit("call void @ajb_rt_str_drop(ptr %s)", out)
+		l.emit("call void @dxb_rt_push_str(ptr %s, ptr %s)", sb, out)
+		l.emit("call void @dxb_rt_str_drop(ptr %s)", out)
 		return true
 	}
 	for _, name := range []string{"format", "message"} {
@@ -2293,11 +2293,11 @@ func (l *llGen) pushFormatted(sb string, v llVal) bool {
 			inst := l.g.methodInstance(n, name, f, nil)
 			recv := llVal{t: n, v: v.v, place: true}
 			r := l.callWithVals(f, inst, []llVal{recv}, nil)
-			l.emit("call void @ajb_rt_push_str(ptr %s, ptr %s)", sb, r.v)
+			l.emit("call void @dxb_rt_push_str(ptr %s, ptr %s)", sb, r.v)
 			if r.tmp != nil {
 				r.tmp.live = false
 			}
-			l.emit("call void @ajb_rt_str_drop(ptr %s)", r.v)
+			l.emit("call void @dxb_rt_str_drop(ptr %s)", r.v)
 			return true
 		}
 	}
@@ -2361,7 +2361,7 @@ func (l *llGen) ifValue(s *ast.IfStmt, rt types.Type, res string) {
 // eqBridge wraps the equality helper of a type: 1 when equal.
 func (l *llGen) eqBridge(t types.Type) string {
 	fn := l.g.eqFn(t)
-	name := "ajb_eq_" + fn
+	name := "dxb_eq_" + fn
 	if _, ok := l.bridges["eq:"+fn]; ok {
 		return name
 	}

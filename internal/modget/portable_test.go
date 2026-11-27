@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // TestFetchIgnoresLineEndConversion: Git for Windows converts line ends
@@ -21,7 +21,7 @@ func TestFetchIgnoresLineEndConversion(t *testing.T) {
 		t.Skip("no git")
 	}
 	root := t.TempDir()
-	url, commit := repo(t, root, "lib", map[string]string{"aljuna.mod": "module example.com/lib\n", "lib.aj": "pub fn one() -> int {\n    return 1\n}\n"})
+	url, commit := repo(t, root, "lib", map[string]string{"deox.mod": "module example.com/lib\n", "lib.dx": "pub fn one() -> int {\n    return 1\n}\n"})
 	plain := filepath.Join(root, "plain")
 	if err := fetch(url, commit, plain); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestFetchIgnoresLineEndConversion(t *testing.T) {
 	if err := fetch(url, commit, converted); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(converted, "lib.aj"))
+	data, err := os.ReadFile(filepath.Join(converted, "lib.dx"))
 	if err != nil {
 		t.Fatal(err)
 	}

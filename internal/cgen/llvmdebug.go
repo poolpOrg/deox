@@ -5,12 +5,12 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
-// Debug information from the LLVM backend (aljuna build -g
+// Debug information from the LLVM backend (deox build -g
 // -backend=llvm, SPEC §10). The IR carries DWARF metadata of its own:
 // a compile unit, a file per source file, a subprogram per function
 // with the source name for a name (main.parse, <closure 3>) and the IR
@@ -85,7 +85,7 @@ func GenerateLLVMDebugCover(info *checker.Info, opts CoverOptions) (c, ll, file 
 }
 
 func generateLLVMDebug(info *checker.Info, cov *coverPlan) (c, ll, file string, err error) {
-	file = "main.aj.c"
+	file = "main.dx.c"
 	c, ll, err = generateLLVMWith(info, false, cov, file)
 	if err != nil {
 		return "", "", "", err
@@ -228,8 +228,8 @@ func (l *llGen) dbgSuffix(format string) string {
 }
 
 var (
-	llClosureName = regexp.MustCompile(`^ajc_fnll([0-9]+)$`)
-	llSpawnName   = regexp.MustCompile(`^ajc_thunkll([0-9]+)$`)
+	llClosureName = regexp.MustCompile(`^dxc_fnll([0-9]+)$`)
+	llSpawnName   = regexp.MustCompile(`^dxc_thunkll([0-9]+)$`)
 )
 
 // dbgDefine closes the subprogram of the function being assembled under
@@ -273,14 +273,14 @@ func (l *llGen) dbgMetadata() string {
 	}
 	// The unit is named after the entry package's first file: a compile
 	// unit needs a file, and the subprograms carry their own.
-	main := "main.aj"
+	main := "main.dx"
 	for _, di := range l.g.info.Decls[l.g.main] {
 		if di.File != "" {
 			main = l.g.absFile(di.File)
 			break
 		}
 	}
-	d.nodes[d.cu] = fmt.Sprintf("distinct !DICompileUnit(language: DW_LANG_C11, file: !%d, producer: \"aljuna\", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)", d.file(main))
+	d.nodes[d.cu] = fmt.Sprintf("distinct !DICompileUnit(language: DW_LANG_C11, file: !%d, producer: \"deox\", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)", d.file(main))
 	var sb strings.Builder
 	sb.WriteString("\n")
 	if d.declares {

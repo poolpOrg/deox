@@ -1,4 +1,4 @@
-"""What internal/checker/testdata/ok/pubkeys.aj must print, computed with
+"""What internal/checker/testdata/ok/pubkeys.dx must print, computed with
 Python's cryptography module (OpenSSL) from the keys the program
 holds: run it from the root of the repository. The certificates are
 built here with the same contents, and must come out as the same
@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import hashes, serialization as S
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, utils
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-src = open("internal/checker/testdata/ok/pubkeys.aj", encoding="utf-8").read()
+src = open("internal/checker/testdata/ok/pubkeys.dx", encoding="utf-8").read()
 pem = re.search(r'let rsa_key = "([^"]*)"', src).group(1).replace("\\n", "\n")
 scalars = re.findall(r'private_from_scalar\(\w+\.Curve\.P\d+, raw\("([0-9a-f]+)"\)\)', src)
 A, B, C384 = scalars[0], scalars[1], scalars[2]

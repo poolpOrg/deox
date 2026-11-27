@@ -1,4 +1,4 @@
-// Package parser builds an ast.File from aljunalang source.
+// Package parser builds an ast.File from deoxlang source.
 //
 // It is a hand-written recursive-descent parser with precedence climbing
 // for expressions. It recovers from errors at statement and declaration
@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/lexer"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/lexer"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 // Error is a syntax error with a position.

@@ -2,7 +2,7 @@
 
 One program shows most of it:
 
-```aj file=code/02_values.aj
+```dx file=code/02_values.dx
 fn classify(n: int) -> string {
     if n == 0 {
         return "zero"
@@ -53,7 +53,7 @@ fn main() {
 }
 ```
 
-```text output=code/02_values.aj
+```text output=code/02_values.dx
 sum of squares below 5: 30
 0.667 300 44 11111111 65535
 3 is spelled three
@@ -82,7 +82,7 @@ integers.
 
 Nothing converts by itself. Mixing two integer types is an error:
 
-```aj fails=code/02_convert.aj
+```dx fails=code/02_convert.dx
 fn main() {
     let count: size = 3
     let total: int = 10
@@ -91,7 +91,7 @@ fn main() {
 ```
 
 ```text error
-code/02_convert.aj:4:20: mismatched types int and size; there are no implicit conversions, convert one side explicitly
+code/02_convert.dx:4:20: mismatched types int and size; there are no implicit conversions, convert one side explicitly
 1 error(s)
 ```
 
@@ -101,7 +101,7 @@ the value does not fit. `u8.truncate(x)` keeps the low bits and
 
 Arithmetic that overflows is not silent either. This program compiles:
 
-```aj file=code/02_overflow.aj
+```dx file=code/02_overflow.dx
 fn main() {
     mut x: u8 = 250
     for _ in 0..10 {
@@ -113,7 +113,7 @@ fn main() {
 
 and stops when `x` passes 255:
 
-```text stderr=code/02_overflow.aj
+```text stderr=code/02_overflow.dx
 panic: integer overflow in +
   at main.main
 ```

@@ -1,5 +1,5 @@
 // Concurrent word counter: one thread per file, count whitespace-separated
-// fields, print per-file counts and a total. Mirrors examples/wordcount.aj.
+// fields, print per-file counts and a total. Mirrors examples/wordcount.dx.
 use std::env;
 use std::fmt;
 use std::fs;

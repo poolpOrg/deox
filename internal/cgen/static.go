@@ -6,10 +6,10 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/token"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // Static data. A package-level array, tuple or struct whose initialiser
@@ -531,8 +531,8 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 	case constBool:
 		fmt.Fprint(sb, c.b)
 	case constString:
-		// What aj_str_lit returns, which C cannot call here.
-		fmt.Fprintf(sb, "{ (aj_strbuf *)&ajl_%d, 0, %d }", g.litObject(c.s), len(c.s))
+		// What dx_str_lit returns, which C cannot call here.
+		fmt.Fprintf(sb, "{ (dx_strbuf *)&dxl_%d, 0, %d }", g.litObject(c.s), len(c.s))
 	case constTuple:
 		if len(c.elems) == 0 {
 			sb.WriteString("{ 0 }")

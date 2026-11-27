@@ -10,25 +10,25 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // randShim stands in for getrandom(2) when the runtime is compiled with
-// -Dgetrandom=aj_test_getrandom, one behaviour per AJ_SHIM value.
+// -Dgetrandom=dx_test_getrandom, one behaviour per DX_SHIM value.
 const randShim = `#define _GNU_SOURCE
 #include <errno.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
 
-ssize_t aj_test_getrandom(void *buf, size_t n, unsigned int flags) {
+ssize_t dx_test_getrandom(void *buf, size_t n, unsigned int flags) {
 	static int calls;
 	calls++;
-#if AJ_SHIM == 1
+#if DX_SHIM == 1
 	/* A kernel without the system call. */
 	errno = ENOSYS;
 	return -1;
-#elif AJ_SHIM == 2
+#elif DX_SHIM == 2
 	/* Interrupted five times, then seven bytes at most per call. */
 	if (calls <= 5) { errno = EINTR; return -1; }
 	if (calls % 3 == 0) { errno = EINTR; return -1; }
@@ -49,11 +49,11 @@ ssize_t aj_test_getrandom(void *buf, size_t n, unsigned int flags) {
 // the reason and print nothing made from weaker bytes.
 func TestRandSource(t *testing.T) {
 	needCC(t)
-	src, err := os.ReadFile("testdata/rnd.aj")
+	src, err := os.ReadFile("testdata/rnd.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "rnd.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "rnd.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -84,15 +84,15 @@ func TestRandSource(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		h, rt := Runtime()
-		for fname, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c, "shim.c": randShim} {
+		for fname, content := range map[string]string{"deox.h": h, "deox.c": rt, "prog.c": c, "shim.c": randShim} {
 			if err := os.WriteFile(filepath.Join(dir, fname), []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
 		bin := filepath.Join(dir, "prog")
 		args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality",
-			"-Dgetrandom=aj_test_getrandom", fmt.Sprintf("-DAJ_SHIM=%d", mode), "-o", bin,
-			filepath.Join(dir, "prog.c"), filepath.Join(dir, "aj.c"), filepath.Join(dir, "shim.c"), "-I", dir, "-lm"}
+			"-Dgetrandom=dx_test_getrandom", fmt.Sprintf("-DDX_SHIM=%d", mode), "-o", bin,
+			filepath.Join(dir, "prog.c"), filepath.Join(dir, "deox.c"), filepath.Join(dir, "shim.c"), "-I", dir, "-lm"}
 		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
 			t.Fatalf("cc: %v\n%s", err, out)
 		}

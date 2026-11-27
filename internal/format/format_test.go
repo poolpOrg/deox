@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/parser"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what the formatter prints")
 
-// sources lists the .aj files under root, in a stable order.
+// sources lists the .dx files under root, in a stable order.
 func sources(t *testing.T, root string) []string {
 	t.Helper()
 	var files []string
@@ -22,7 +22,7 @@ func sources(t *testing.T, root string) []string {
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() && strings.HasSuffix(path, ".aj") {
+		if !info.IsDir() && strings.HasSuffix(path, ".dx") {
 			files = append(files, path)
 		}
 		return nil
@@ -99,8 +99,8 @@ func TestRoundTrip(t *testing.T) {
 }
 
 // Each rule of SYNTAX.md §20b has a pair under testdata/golden: NAME.input
-// is formatted and compared with NAME.aj, which must also format to
-// itself. Run with -update to rewrite the .aj files, and read the diff.
+// is formatted and compared with NAME.dx, which must also format to
+// itself. Run with -update to rewrite the .dx files, and read the diff.
 func TestGolden(t *testing.T) {
 	inputs, err := filepath.Glob("testdata/golden/*.input")
 	if err != nil {
@@ -110,7 +110,7 @@ func TestGolden(t *testing.T) {
 		t.Fatal("no golden inputs")
 	}
 	for _, in := range inputs {
-		golden := strings.TrimSuffix(in, ".input") + ".aj"
+		golden := strings.TrimSuffix(in, ".input") + ".dx"
 		t.Run(filepath.Base(golden), func(t *testing.T) {
 			src, err := os.ReadFile(in)
 			if err != nil {
@@ -148,7 +148,7 @@ func TestGolden(t *testing.T) {
 func TestMarksAvoidSource(t *testing.T) {
 	src := "fn f() {\n    a()     // one \x01\n    bb() // two \x02\n}\n"
 	want := "fn f() {\n    a()   // one \x01\n    bb()  // two \x02\n}\n"
-	out, err := Source("marks.aj", []byte(src))
+	out, err := Source("marks.dx", []byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestMarksAvoidSource(t *testing.T) {
 	}
 }
 
-// treeRoots are the directories whose .aj files are expected to be in
+// treeRoots are the directories whose .dx files are expected to be in
 // canonical form: the library, the examples, the benchmarks, and the
 // test data of every package.
 func treeRoots(t *testing.T) []string {
@@ -170,7 +170,7 @@ func treeRoots(t *testing.T) []string {
 	return append(roots, data...)
 }
 
-// The tree is in canonical form: `aljuna fmt` would change no file.
+// The tree is in canonical form: `deox fmt` would change no file.
 // Files under a testdata/err directory are deliberately odd and exempt,
 // as is any file that does not parse.
 func TestTreeIsFormatted(t *testing.T) {
@@ -194,6 +194,6 @@ func TestTreeIsFormatted(t *testing.T) {
 		}
 	}
 	if len(stale) > 0 {
-		t.Errorf("%d files are not formatted; run `aljuna fmt` on:\n%s", len(stale), strings.Join(stale, "\n"))
+		t.Errorf("%d files are not formatted; run `deox fmt` on:\n%s", len(stale), strings.Join(stale, "\n"))
 	}
 }

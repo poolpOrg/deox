@@ -4,7 +4,7 @@ A C function is declared with its signature and called like any other,
 inside an `unsafe` block. There is no binding generator and no build
 script: the declaration is the binding.
 
-```aj file=code/10_ffi.aj
+```dx file=code/10_ffi.dx
 import "ffi"
 link "m"
 
@@ -62,7 +62,7 @@ fn main() {
 }
 ```
 
-```text output=code/10_ffi.aj
+```text output=code/10_ffi.dx
 hypot(3, 4) = 5
 strlen = 5
 toupper('a') = 65
@@ -117,7 +117,7 @@ written `extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int`.
 Calling C is outside what the compiler can check, so it must be marked.
 Without the block:
 
-```aj fails=code/10_unsafe.aj
+```dx fails=code/10_unsafe.dx
 extern "c" fn getpid() -> i32
 
 fn main() {
@@ -126,7 +126,7 @@ fn main() {
 ```
 
 ```text error
-code/10_unsafe.aj:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
+code/10_unsafe.dx:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)
 ```
 

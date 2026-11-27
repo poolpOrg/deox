@@ -1,4 +1,4 @@
-// Package lexer turns aljunalang source into tokens.
+// Package lexer turns deoxlang source into tokens.
 //
 // Newline handling follows Go: a NEWLINE token is emitted at the end of a
 // line when the last token on that line could end a statement (an
@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 // Error is a lexical error with a position.

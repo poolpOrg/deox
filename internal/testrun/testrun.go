@@ -14,26 +14,26 @@ import (
 	"strings"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/cgen"
-	"github.com/poolpOrg/aljunalang/internal/checker"
-	"github.com/poolpOrg/aljunalang/internal/cover"
-	"github.com/poolpOrg/aljunalang/internal/target"
-	"github.com/poolpOrg/aljunalang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/cgen"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/cover"
+	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
 // Options configures a run.
 type Options struct {
 	StdRoot string
 	CC      string        // the C compiler; the system's (target.HostCC) when empty
-	CFlags  []string      // more flags for the C compiler, first in its line ($ALJUNA_CFLAGS, as build)
+	CFlags  []string      // more flags for the C compiler, first in its line ($DEOX_CFLAGS, as build)
 	Timeout time.Duration // per test; 60s when zero, ten times that for an instrumented build
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
 
 	// Mode is "fast", the default, or "release" (SPEC §10): a fast
 	// test binary is compiled at target.FastLevel, with tcc when there is
-	// one that can, a release one at -O2 as aljuna build compiles. Empty
-	// is $ALJUNA_MODE, else fast. -bench always builds for release, so
+	// one that can, a release one at -O2 as deox build compiles. Empty
+	// is $DEOX_MODE, else fast. -bench always builds for release, so
 	// that the figures are those of the code a program would run.
 	Mode string
 
@@ -102,13 +102,13 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "aljuna-test-")
+	tmp, err := os.MkdirTemp("", "deox-test-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
 	h, rt := cgen.Runtime()
-	for name, content := range map[string]string{"aj.h": h, "aj.c": rt, "prog.c": c} {
+	for name, content := range map[string]string{"deox.h": h, "deox.c": rt, "prog.c": c} {
 		if err := os.WriteFile(filepath.Join(tmp, name), []byte(content), 0o644); err != nil {
 			return nil, err
 		}
@@ -133,7 +133,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	if inputs == nil {
 		runtime := runtimeObject(cc, args, tmp, h, rt)
 		if runtime == "" {
-			runtime = filepath.Join(tmp, "aj.c")
+			runtime = filepath.Join(tmp, "deox.c")
 		}
 		inputs = []string{filepath.Join(tmp, "prog.c"), runtime}
 	}
@@ -190,7 +190,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		cmd := exec.CommandContext(ctx, bin, "--run", name)
 		cmd.Dir = dir
 		if opts.Cover {
-			cmd.Env = append(os.Environ(), "ALJUNA_COVERDIR="+coverDir)
+			cmd.Env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
 		}
 		var output bytes.Buffer
 		cmd.Stdout = &output
@@ -257,7 +257,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			if err := os.Mkdir(benchDir, 0o755); err != nil {
 				return res, fmt.Errorf("coverage: %w", err)
 			}
-			env = append(os.Environ(), "ALJUNA_COVERDIR="+benchDir)
+			env = append(os.Environ(), "DEOX_COVERDIR="+benchDir)
 		}
 		if err := runBenches(bin, dir, env, res, out); err != nil {
 			return res, err
@@ -267,7 +267,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 }
 
 // optLevel is the optimisation level of the test binary: that of a
-// fast build, or of a release build (aljuna build) when that is asked
+// fast build, or of a release build (deox build) when that is asked
 // for or benchmarks are timed. The LLVM backend's test binary is built
 // at -O1 in either mode, as it always was.
 func optLevel(opts Options) string {
@@ -282,12 +282,12 @@ func optLevel(opts Options) string {
 	return target.FastLevel
 }
 
-// mode is the mode of the run: opts.Mode, else $ALJUNA_MODE, else fast.
+// mode is the mode of the run: opts.Mode, else $DEOX_MODE, else fast.
 func mode(opts Options) string {
 	if opts.Mode != "" {
 		return opts.Mode
 	}
-	if m := os.Getenv("ALJUNA_MODE"); m == "release" {
+	if m := os.Getenv("DEOX_MODE"); m == "release" {
 		return m
 	}
 	return "fast"

@@ -6,8 +6,8 @@ import (
 	"sync"
 )
 
-//go:embed runtime/aj.h runtime/aj.c runtime/aj_os.h runtime/aj_os_posix.c
-//go:embed runtime/aj_os_windows.h runtime/aj_os_windows.c runtime/aj_os_wintext.h
+//go:embed runtime/deox.h runtime/deox.c runtime/deox_os.h runtime/deox_os_posix.c
+//go:embed runtime/deox_os_windows.h runtime/deox_os_windows.c runtime/deox_os_wintext.h
 var runtimeFS embed.FS
 
 var (
@@ -17,20 +17,20 @@ var (
 
 // Runtime returns the C runtime sources: the header every generated
 // unit includes, and the runtime itself as one file. The runtime is
-// kept in several (aj.c, and the operating system's half in aj_os.h and
-// the aj_os_* files); they are set in here where aj.c includes them, so
+// kept in several (deox.c, and the operating system's half in deox_os.h and
+// the deox_os_* files); they are set in here where deox.c includes them, so
 // that whoever compiles the runtime writes two files and no more, and
 // the text an object is cached by is all of it.
 func Runtime() (header, source string) {
 	runtimeOnce.Do(func() {
-		h, _ := runtimeFS.ReadFile("runtime/aj.h")
+		h, _ := runtimeFS.ReadFile("runtime/deox.h")
 		runtimeH = string(h)
-		runtimeText = runtimeFile("aj.c", 0)
+		runtimeText = runtimeFile("deox.c", 0)
 	})
 	return runtimeH, runtimeText
 }
 
-// runtimeFile returns a runtime source with its includes of the aj_os
+// runtimeFile returns a runtime source with its includes of the deox_os
 // files replaced by their text.
 func runtimeFile(name string, depth int) string {
 	data, err := runtimeFS.ReadFile("runtime/" + name)
@@ -40,9 +40,9 @@ func runtimeFile(name string, depth int) string {
 	}
 	var b strings.Builder
 	for _, line := range strings.SplitAfter(string(data), "\n") {
-		if inc, ok := strings.CutPrefix(line, "#include \"aj_os"); ok {
+		if inc, ok := strings.CutPrefix(line, "#include \"deox_os"); ok {
 			if end := strings.IndexByte(inc, '"'); end >= 0 {
-				b.WriteString(runtimeFile("aj_os"+inc[:end], depth+1))
+				b.WriteString(runtimeFile("deox_os"+inc[:end], depth+1))
 				continue
 			}
 		}
@@ -53,8 +53,8 @@ func runtimeFile(name string, depth int) string {
 
 // WindowsTextHeader returns the part of the Windows half of the runtime
 // that is text and file formats and nothing of Windows
-// (runtime/aj_os_wintext.h): tests build it on this machine.
+// (runtime/deox_os_wintext.h): tests build it on this machine.
 func WindowsTextHeader() string {
-	data, _ := runtimeFS.ReadFile("runtime/aj_os_wintext.h")
+	data, _ := runtimeFS.ReadFile("runtime/deox_os_wintext.h")
 	return string(data)
 }

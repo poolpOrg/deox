@@ -20,7 +20,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 // Block is one basic block of a profile.
@@ -181,7 +181,7 @@ func Merge(profiles ...*Profile) (*Profile, error) {
 }
 
 // ReadPath reads the profile at path, or, when path is a directory, the
-// merge of every profile in it: what $ALJUNA_COVERDIR collects.
+// merge of every profile in it: what $DEOX_COVERDIR collects.
 func ReadPath(path string) (*Profile, error) {
 	st, err := os.Stat(path)
 	if err != nil {

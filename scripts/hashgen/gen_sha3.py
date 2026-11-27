@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes std/sha3/sha3.aj: the permutation is generated, the rest is a template."""
+"""Writes std/sha3/sha3.dx: the permutation is generated, the rest is a template."""
 import os
 import sys
 

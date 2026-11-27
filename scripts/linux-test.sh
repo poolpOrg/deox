@@ -9,28 +9,28 @@ run() {
 	platform=$1
 	echo "== linux/$platform"
 	docker run --rm --platform "linux/$platform" -v "$PWD":/src:ro -w /src \
-		-e ALJUNA_STD=/src/std -e GOCACHE=/tmp/gocache -e GOMODCACHE=/tmp/gomod -e GOFLAGS=-buildvcs=false \
+		-e DEOX_STD=/src/std -e GOCACHE=/tmp/gocache -e GOMODCACHE=/tmp/gomod -e GOFLAGS=-buildvcs=false \
 		"$IMAGE" sh -c '
 			set -e
 			uname -m
 			# The LLVM backend needs a clang that speaks opaque pointers.
-			(apt-get update -qq && apt-get install -y -qq clang-16) > /dev/null 2>&1 && export ALJUNA_CLANG=clang-16 || echo "no clang-16: the LLVM backend test is skipped"
+			(apt-get update -qq && apt-get install -y -qq clang-16) > /dev/null 2>&1 && export DEOX_CLANG=clang-16 || echo "no clang-16: the LLVM backend test is skipped"
 			go vet ./...
 			go test ./... 2>&1 | grep -v "no test files"
-			go build -o /tmp/aljuna ./cmd/aljuna
+			go build -o /tmp/deox ./cmd/deox
 			cd /tmp
 			for p in basics generics tasks collections net; do
-				/tmp/aljuna build -o /tmp/$p /src/internal/checker/testdata/ok/$p.aj >/dev/null 2>&1
-				printf "%s: " $p; ALJUNA_WORKERS=1 ./$p | tr "\n" " "; echo
+				/tmp/deox build -o /tmp/$p /src/internal/checker/testdata/ok/$p.dx >/dev/null 2>&1
+				printf "%s: " $p; DEOX_WORKERS=1 ./$p | tr "\n" " "; echo
 			done
-			/tmp/aljuna build -o /tmp/wc /src/examples/wordcount.aj >/dev/null 2>&1
-			/tmp/wc /src/examples/*.aj | tail -1
-			/tmp/aljuna build -o /tmp/pp /src/bench/tasks/aljuna/pingpong.aj >/dev/null 2>&1
+			/tmp/deox build -o /tmp/wc /src/examples/wordcount.dx >/dev/null 2>&1
+			/tmp/wc /src/examples/*.dx | tail -1
+			/tmp/deox build -o /tmp/pp /src/bench/tasks/deox/pingpong.dx >/dev/null 2>&1
 			/tmp/pp
 			fail=0
 			for p in $(ls /src/std); do
-				[ -n "$(ls /src/std/$p/*_test.aj 2>/dev/null)" ] || continue
-				out=$(/tmp/aljuna test /src/std/$p 2>&1 | tail -1)
+				[ -n "$(ls /src/std/$p/*_test.dx 2>/dev/null)" ] || continue
+				out=$(/tmp/deox test /src/std/$p 2>&1 | tail -1)
 				printf "std/%s: %s\n" $p "$out"
 				case "$out" in ok:*) ;; *) fail=1 ;; esac
 			done

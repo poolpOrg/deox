@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/aljunalang/internal/parser"
-	"github.com/poolpOrg/aljunalang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 // TestFileSelectionMatrix selects files by suffix for every known
@@ -21,47 +21,47 @@ func TestFileSelectionMatrix(t *testing.T) {
 		t.Fatalf("the matrix has %d targets", len(all))
 	}
 	for _, tg := range all {
-		for _, name := range []string{"a.aj", "snake_case.aj", "a_plan9.aj", "a_windows_386.aj"} {
+		for _, name := range []string{"a.dx", "snake_case.dx", "a_plan9.dx", "a_windows_386.dx"} {
 			if !FileSelectedFor(tg, name) {
 				t.Errorf("%s: %s must be selected: it names no known platform", tg, name)
 			}
 		}
-		for _, name := range []string{"a_test.aj", "a_" + tg.OS + "_test.aj"} {
+		for _, name := range []string{"a_test.dx", "a_" + tg.OS + "_test.dx"} {
 			if FileSelectedFor(tg, name) {
 				t.Errorf("%s: %s is a test file", tg, name)
 			}
 		}
 		for _, o := range target.OSNames() {
-			if got, want := FileSelectedFor(tg, "a_"+o+".aj"), o == tg.OS; got != want {
-				t.Errorf("%s: a_%s.aj selected=%v, want %v", tg, o, got, want)
+			if got, want := FileSelectedFor(tg, "a_"+o+".dx"), o == tg.OS; got != want {
+				t.Errorf("%s: a_%s.dx selected=%v, want %v", tg, o, got, want)
 			}
 			for _, a := range target.ArchNames() {
-				name := "a_" + o + "_" + a + ".aj"
+				name := "a_" + o + "_" + a + ".dx"
 				if got, want := FileSelectedFor(tg, name), o == tg.OS && a == tg.Arch; got != want {
 					t.Errorf("%s: %s selected=%v, want %v", tg, name, got, want)
 				}
 			}
 		}
 		for _, a := range target.ArchNames() {
-			if got, want := FileSelectedFor(tg, "a_"+a+".aj"), a == tg.Arch; got != want {
-				t.Errorf("%s: a_%s.aj selected=%v, want %v", tg, a, got, want)
+			if got, want := FileSelectedFor(tg, "a_"+a+".dx"), a == tg.Arch; got != want {
+				t.Errorf("%s: a_%s.dx selected=%v, want %v", tg, a, got, want)
 			}
 			// An architecture after a word that is no system is the
 			// architecture alone.
-			if got, want := FileSelectedFor(tg, "fast_path_"+a+".aj"), a == tg.Arch; got != want {
-				t.Errorf("%s: fast_path_%s.aj selected=%v, want %v", tg, a, got, want)
+			if got, want := FileSelectedFor(tg, "fast_path_"+a+".dx"), a == tg.Arch; got != want {
+				t.Errorf("%s: fast_path_%s.dx selected=%v, want %v", tg, a, got, want)
 			}
 		}
 		// The C library is not part of file selection.
 		musl := tg
 		musl.Libc = "musl"
-		if !FileSelectedFor(musl, "a_"+tg.OS+"_"+tg.Arch+".aj") {
+		if !FileSelectedFor(musl, "a_"+tg.OS+"_"+tg.Arch+".dx") {
 			t.Errorf("%s: the C library changed file selection", musl)
 		}
 	}
 	// The zero target is the host.
 	h := target.Host()
-	if !FileSelectedFor(target.Target{}, "a_"+h.OS+"_"+h.Arch+".aj") {
+	if !FileSelectedFor(target.Target{}, "a_"+h.OS+"_"+h.Arch+".dx") {
 		t.Errorf("the zero target does not select the host's files")
 	}
 }
@@ -69,7 +69,7 @@ func TestFileSelectionMatrix(t *testing.T) {
 // evalBuild parses one @build line and evaluates it.
 func evalBuild(t *testing.T, tg target.Target, cond string) (bool, *Error) {
 	t.Helper()
-	f, err := parser.ParseFile("b.aj", []byte("@build("+cond+")\n\nfn f() {}\n"))
+	f, err := parser.ParseFile("b.dx", []byte("@build("+cond+")\n\nfn f() {}\n"))
 	if err != nil {
 		t.Fatalf("%s: %v", cond, err)
 	}
@@ -165,15 +165,15 @@ func writePkg(t *testing.T, files map[string]string) string {
 // right one.
 func TestTargetSelectsPackageFiles(t *testing.T) {
 	dir := writePkg(t, map[string]string{
-		"main.aj":         "fn main() {\n\tprint(platform())\n\tprint(word())\n}\n",
-		"plat_linux.aj":   "fn platform() -> string { return \"linux\" }\n",
-		"plat_darwin.aj":  "fn platform() -> string { return \"darwin\" }\n",
-		"plat_bsd.aj":     "@build(os == \"openbsd\" || os == \"freebsd\" || os == \"netbsd\")\n\nfn platform() -> string { return \"bsd\" }\n",
-		"plat_windows.aj": "fn platform() -> string { return \"windows\" }\n",
-		"word_arm64.aj":   "fn word() -> string { return \"arm64\" }\n",
-		"word_other.aj":   "@build(arch != \"arm64\")\n\nfn word() -> string { return \"other\" }\n",
+		"main.dx":         "fn main() {\n\tprint(platform())\n\tprint(word())\n}\n",
+		"plat_linux.dx":   "fn platform() -> string { return \"linux\" }\n",
+		"plat_darwin.dx":  "fn platform() -> string { return \"darwin\" }\n",
+		"plat_bsd.dx":     "@build(os == \"openbsd\" || os == \"freebsd\" || os == \"netbsd\")\n\nfn platform() -> string { return \"bsd\" }\n",
+		"plat_windows.dx": "fn platform() -> string { return \"windows\" }\n",
+		"word_arm64.dx":   "fn word() -> string { return \"arm64\" }\n",
+		"word_other.dx":   "@build(arch != \"arm64\")\n\nfn word() -> string { return \"other\" }\n",
 		// A suffix and a condition must both hold.
-		"extra_linux.aj": "@build(arch == \"arm64\")\n\nfn only_linux_arm64() {}\n",
+		"extra_linux.dx": "@build(arch == \"arm64\")\n\nfn only_linux_arm64() {}\n",
 	})
 	for _, tg := range target.All() {
 		info, errs := CheckDir(Config{StdRoot: stdRoot, Target: tg}, dir)
@@ -233,12 +233,12 @@ func TestTargetModule(t *testing.T) {
 // so.
 func TestBuildConditionInPackage(t *testing.T) {
 	dir := writePkg(t, map[string]string{
-		"main.aj": "fn main() {\n\thelper()\n}\n",
-		"h.aj":    "@build(os == \"linx\")\n\nfn helper() {}\n",
+		"main.dx": "fn main() {\n\thelper()\n}\n",
+		"h.dx":    "@build(os == \"linx\")\n\nfn helper() {}\n",
 	})
 	_, errs := CheckDir(Config{StdRoot: stdRoot}, dir)
-	if len(errs) != 1 || !strings.Contains(errs[0].Msg, `unknown operating system "linx"`) || errs[0].Pos.Line != 1 || !strings.HasSuffix(errs[0].File, "h.aj") {
-		t.Errorf("got %v, want one error about the condition at h.aj:1", errs)
+	if len(errs) != 1 || !strings.Contains(errs[0].Msg, `unknown operating system "linx"`) || errs[0].Pos.Line != 1 || !strings.HasSuffix(errs[0].File, "h.dx") {
+		t.Errorf("got %v, want one error about the condition at h.dx:1", errs)
 	}
 
 	other := "openbsd"
@@ -246,25 +246,25 @@ func TestBuildConditionInPackage(t *testing.T) {
 		other = "linux"
 	}
 	src := []byte("@build(os == \"" + other + "\")\n\nfn main() {}\n")
-	_, errs = Check(Config{StdRoot: stdRoot}, "one.aj", src)
+	_, errs = Check(Config{StdRoot: stdRoot}, "one.dx", src)
 	if len(errs) != 1 || !strings.Contains(errs[0].Msg, "excludes it from a build for "+target.Host().String()) {
 		t.Errorf("got %v, want one error saying the file is excluded", errs)
 	}
-	if _, errs = Check(Config{StdRoot: stdRoot, Target: target.Target{OS: other, Arch: "amd64"}}, "one.aj", src); len(errs) != 0 {
+	if _, errs = Check(Config{StdRoot: stdRoot, Target: target.Target{OS: other, Arch: "amd64"}}, "one.dx", src); len(errs) != 0 {
 		t.Errorf("for %s: %v", other, errs)
 	}
 
 	// Below a declaration it would be read as that declaration's
 	// attribute and never asked: an error instead.
-	_, errs = Check(Config{StdRoot: stdRoot}, "late.aj", []byte("fn main() {}\n\n@build(os == \"linux\")\nfn f() {}\n"))
+	_, errs = Check(Config{StdRoot: stdRoot}, "late.dx", []byte("fn main() {}\n\n@build(os == \"linux\")\nfn f() {}\n"))
 	if len(errs) != 1 || !strings.Contains(errs[0].Msg, "@build is a file-level condition") || errs[0].Pos.Line != 3 {
 		t.Errorf("got %v, want one error about the place of @build at line 3", errs)
 	}
 
 	// A test file's condition is evaluated in the test build too.
 	dir = writePkg(t, map[string]string{
-		"p.aj":      "pub fn one() -> int { return 1 }\n",
-		"p_test.aj": "@build(os == \"" + other + "\")\n\n@test fn t_one() {\n\tassert(missing() == 1, \"one\")\n}\n",
+		"p.dx":      "pub fn one() -> int { return 1 }\n",
+		"p_test.dx": "@build(os == \"" + other + "\")\n\n@test fn t_one() {\n\tassert(missing() == 1, \"one\")\n}\n",
 	})
 	if _, errs = CheckDir(Config{StdRoot: stdRoot, Test: true}, dir); len(errs) != 0 {
 		t.Errorf("an excluded test file was checked: %v", errs)
@@ -276,10 +276,10 @@ func TestBuildConditionInPackage(t *testing.T) {
 	// And so is its name: a test file with a system before _test is a
 	// test for that system alone.
 	dir = writePkg(t, map[string]string{
-		"p.aj":                     "pub fn one() -> int { return 1 }\n",
-		"p_test.aj":                "@test fn t_one() {\n\tassert(one() == 1, \"one\")\n}\n",
-		"p_" + other + "_test.aj":  "@test fn t_other() {\n\tassert(missing() == 1, \"one\")\n}\n",
-		"p_" + other + "_arm64.aj": "pub fn one() -> int { return 2 }\n",
+		"p.dx":                     "pub fn one() -> int { return 1 }\n",
+		"p_test.dx":                "@test fn t_one() {\n\tassert(one() == 1, \"one\")\n}\n",
+		"p_" + other + "_test.dx":  "@test fn t_other() {\n\tassert(missing() == 1, \"one\")\n}\n",
+		"p_" + other + "_arm64.dx": "pub fn one() -> int { return 2 }\n",
 	})
 	if _, errs = CheckDir(Config{StdRoot: stdRoot, Test: true}, dir); len(errs) != 0 {
 		t.Errorf("a test file named for %s was checked here: %v", other, errs)
@@ -288,9 +288,9 @@ func TestBuildConditionInPackage(t *testing.T) {
 		t.Errorf("a test file named for %s was not checked for it", other)
 	}
 	for name, want := range map[string]bool{
-		"a_test.aj": true, "a.aj": false, "a_" + other + "_test.aj": false,
-		"a_" + target.Host().OS + "_test.aj": true, "a_" + target.Host().OS + "_" + target.Host().Arch + "_test.aj": true,
-		"a_test_" + other + ".aj": false, "snake_case_test.aj": true,
+		"a_test.dx": true, "a.dx": false, "a_" + other + "_test.dx": false,
+		"a_" + target.Host().OS + "_test.dx": true, "a_" + target.Host().OS + "_" + target.Host().Arch + "_test.dx": true,
+		"a_test_" + other + ".dx": false, "snake_case_test.dx": true,
 	} {
 		if got := TestFileSelectedFor(target.Host(), name); got != want {
 			t.Errorf("%s: a test file here: %v, want %v", name, got, want)
@@ -304,7 +304,7 @@ func TestBuildConditionInPackage(t *testing.T) {
 func TestStdChecksForEveryTarget(t *testing.T) {
 	src := []byte("import \"ffi\"\n\nfn main() {\n\tlet x: ffi.c_suseconds_t = 0\n\tprint(f\"{x}\")\n}\n")
 	for _, tg := range target.All() {
-		_, errs := Check(Config{StdRoot: stdRoot, Target: tg}, "m.aj", src)
+		_, errs := Check(Config{StdRoot: stdRoot, Target: tg}, "m.dx", src)
 		for _, e := range errs {
 			t.Errorf("%s: %v", tg, e)
 		}

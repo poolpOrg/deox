@@ -17,15 +17,15 @@ import (
 	"testing"
 )
 
-// runNumbers compiles testdata/numbers.aj once for a test and returns
+// runNumbers compiles testdata/numbers.dx once for a test and returns
 // a function that runs it over requests and returns its answers.
 func runNumbers(t *testing.T) func(t *testing.T, reqs []string) []string {
 	t.Helper()
-	src, err := os.ReadFile("testdata/numbers.aj")
+	src, err := os.ReadFile("testdata/numbers.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := compile(t, "numbers.aj", src)
+	bin := compile(t, "numbers.dx", src)
 	dir := t.TempDir()
 	return func(t *testing.T, reqs []string) []string {
 		t.Helper()

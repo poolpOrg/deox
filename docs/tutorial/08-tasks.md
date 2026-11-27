@@ -5,7 +5,7 @@ and `select` waits on several at once. A task is cheap (a small stack,
 no thread of its own), and a task that waits on a channel, a timer or
 a socket costs nothing while it waits.
 
-```aj file=code/08_tasks.aj
+```dx file=code/08_tasks.dx
 import "context"
 import "sync"
 import "time"
@@ -78,7 +78,7 @@ fn main() {
 }
 ```
 
-```text output=code/08_tasks.aj
+```text output=code/08_tasks.dx
 fib(20) = 6765
 fib(21) = 10946
 fib(22) = 17711
@@ -106,7 +106,7 @@ channel, and that is how several tasks share one.
 A task may outlive the function that started it, so it cannot borrow
 from that function. The compiler refuses a borrowing parameter:
 
-```aj fails=code/08_borrow.aj
+```dx fails=code/08_borrow.dx
 fn worker(jobs: chan int) {
     for job in jobs {
         print(f"job {job}")
@@ -122,7 +122,7 @@ fn main() {
 ```
 
 ```text error
-code/08_borrow.aj:9:18: spawn passes jobs to worker by borrow, but the task may outlive it; declare the parameter 'own jobs' and pass an owned value
+code/08_borrow.dx:9:18: spawn passes jobs to worker by borrow, but the task may outlive it; declare the parameter 'own jobs' and pass an owned value
 1 error(s)
 ```
 
@@ -133,7 +133,7 @@ A closure that is spawned captures by move for the same reason. Here
 the task takes `log` and `done`, and the function that started it no
 longer has them:
 
-```aj fails=code/08_capture.aj
+```dx fails=code/08_capture.dx
 fn main() {
     mut log = List[string]()
     let done = chan ()()
@@ -147,8 +147,8 @@ fn main() {
 ```
 
 ```text error
-code/08_capture.aj:8:15: done was moved at line 6 and cannot be used again; call done.copy() at line 6 if both uses are needed
-code/08_capture.aj:9:14: log was moved at line 5 and cannot be used again; call log.copy() at line 5 if both uses are needed
+code/08_capture.dx:8:15: done was moved at line 6 and cannot be used again; call done.copy() at line 6 if both uses are needed
+code/08_capture.dx:9:14: log was moved at line 5 and cannot be used again; call log.copy() at line 5 if both uses are needed
 2 error(s)
 ```
 
@@ -178,7 +178,7 @@ one: `http.get_ctx(ctx, url)`, `net.dial_ctx(addr, ctx)`.
 
 `sync.wait_group()` waits for a set of tasks. `sync.mutex(v)` wraps a
 value in a lock: `m.lock(fn(v) { v += 1 })` runs the closure with the
-value. `sync.atomic(0)` is an atomic integer. `aljuna doc sync` has the
+value. `sync.atomic(0)` is an atomic integer. `deox doc sync` has the
 details. Reach for a channel first.
 
 When a program hangs, send it `SIGQUIT` (Ctrl-\\ in a terminal). It

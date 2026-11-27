@@ -1,4 +1,4 @@
-"""What internal/checker/testdata/ok/curves.aj must print, computed with
+"""What internal/checker/testdata/ok/curves.dx must print, computed with
 Python's cryptography module (OpenSSL) and, for Ed25519ctx and
 Ed25519ph, with RFC 8032's definitions over Python's integers."""
 import hashlib

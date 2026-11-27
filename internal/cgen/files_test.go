@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/checker"
 )
 
 const filesWant = "14 4 456 6 120 5 7 true 1 5 true\n" +
@@ -21,15 +21,15 @@ const filesWant = "14 4 456 6 120 5 7 true 1 5 true\n" +
 	"true temp 600 true 700\n" +
 	"two 640 600 7\n"
 
-// filesTools compiles testdata/files.aj under each backend there is.
+// filesTools compiles testdata/files.dx under each backend there is.
 func filesTools(t *testing.T) map[string]string {
 	t.Helper()
 	needCC(t)
-	src, err := os.ReadFile("testdata/files.aj")
+	src, err := os.ReadFile("testdata/files.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "files.aj", src)
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "files.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}

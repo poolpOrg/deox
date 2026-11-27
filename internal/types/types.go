@@ -1,4 +1,4 @@
-// Package types defines the semantic types of aljunalang and the
+// Package types defines the semantic types of deoxlang and the
 // predicates the checker needs over them: identity, assignability,
 // instantiation of generics, unification for inference, and the ownership
 // properties from SPEC.md (trivial, copyable, shareable).
@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/poolpOrg/aljunalang/internal/ast"
-	"github.com/poolpOrg/aljunalang/internal/token"
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/token"
 )
 
 // Type is any semantic type.

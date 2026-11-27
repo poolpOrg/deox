@@ -1,12 +1,12 @@
 # Coming from Go
 
-<!-- snippets: tutorial/code/from_go.aj -->
+<!-- snippets: tutorial/code/from_go.dx -->
 
 Much will feel familiar: packages are directories, methods have
 receivers, interfaces are satisfied by having the methods, tasks and
 channels work as goroutines and channels do, and there is one formatter.
 Every snippet in the right-hand column is a line of
-[`tutorial/code/from_go.aj`](tutorial/code/from_go.aj), which the test
+[`tutorial/code/from_go.dx`](tutorial/code/from_go.dx), which the test
 suite compiles.
 
 | In Go | Here |
@@ -48,8 +48,8 @@ suite compiles.
 | `case n := <-ch:` | `case n := <-ch:` |
 | `defer fmt.Println("done")` | `defer print("done")` |
 
-Tests are `@test fn` functions in `_test.aj` files, run by `aljuna
-test DIR`; `aljuna.mod` and `aljuna.sum` play the parts of `go.mod` and
+Tests are `@test fn` functions in `_test.dx` files, run by `deox
+test DIR`; `deox.mod` and `deox.sum` play the parts of `go.mod` and
 `go.sum`, with the dependency's URL written in full.
 
 ## Three things that will surprise you
