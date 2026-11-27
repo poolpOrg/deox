@@ -27,9 +27,9 @@ fn add_system_roots(store: *mut X509_STORE) -> bool {
         let name = ffi.to_cstring("ROOT")
         let system = CertOpenSystemStoreA(nil, name.ptr())
         if system == nil { return false }
-        var cert = CertEnumCertificatesInStore(system, nil)
+        mut cert = CertEnumCertificatesInStore(system, nil)
         while cert != nil {
-            var p = cert.encoded
+            mut p = cert.encoded
             let root = d2i_X509(nil, &p, ffi.c_long(cert.len))
             if root != nil {
                 // The store counts the certificate; this count is ours.

@@ -4,8 +4,8 @@ import "strings"
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.aj runs.
 fn input(n: size) -> string {
-    var sb = strbuf()
-    var x: u32 = 0x20261119
+    mut sb = strbuf()
+    mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
@@ -32,7 +32,7 @@ fn refuses[T](r: Result[T, Error], want: string) -> bool {
 }
 
 @test fn published_hashes() {
-    var long: size = 0
+    mut long: size = 0
     for v in published {
         let password = unhex(v.password)
         if password.len() > max_password {
@@ -59,7 +59,7 @@ fn refuses[T](r: Result[T, Error], want: string) -> bool {
 
 @test fn costs_and_lengths() {
     let data = input(3000)
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 1000..size(1072) { sb.push_byte(if data[i] == 0 { 0x80 } else { data[i] }) }
     let passwords = sb.into_string()
     for c in grid {
@@ -140,7 +140,7 @@ fn refuses[T](r: Result[T, Error], want: string) -> bool {
     // Padding bits set in the salt are ignored, as everywhere.
     let c = good[28]
     let other: u8 = if c == '.' { '/' } else if c == 'O' { 'P' } else if c == 'e' { 'f' } else { 'v' }
-    var loose = strbuf()
+    mut loose = strbuf()
     loose.push(good[..28])
     loose.push_byte(other)
     loose.push(good[29..])

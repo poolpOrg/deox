@@ -14,7 +14,7 @@ struct Box {
     items: List[int]
 }
 
-var global: int = 1
+mut global: int = 1
 
 fn t(name: string, v: int) -> int {
     print(f"  {name}")
@@ -69,7 +69,7 @@ fn param(n: inout int) {
 }
 
 fn sum(xs: ..int) -> int {
-    var r = 0
+    mut r = 0
     for x in xs { r = r * 10 + x }
     return r
 }
@@ -85,7 +85,7 @@ fn make_box(name: string) -> Box {
 
 fn main() {
     print("compound assignment: the value, then the target as the value left it")
-    var n = 1
+    mut n = 1
     n += bump(&n)
     print(f"{n}")
     n -= bump(&n)
@@ -97,13 +97,13 @@ fn main() {
     print(f"{n}")
     n |= bump(&n)
     print(f"{n}")
-    var p = P{ a: 1, b: 2 }
+    mut p = P{ a: 1, b: 2 }
     p.a += bump(&p.a)
     p.b += bump(&p.a)
     print(f"{p.a} {p.b}")
     through(&p)
     print(f"{p.a} {p.b}")
-    var tup = (1, 2)
+    mut tup = (1, 2)
     tup.0 += bump(&tup.0)
     tup.1 *= bump(&tup.0)
     print(f"{tup.0} {tup.1}")
@@ -116,20 +116,20 @@ fn main() {
     let h = ref mut Box{ n: 1, items: List.filled(3, 1) }
     h.n += bump_box(h.copy())
     print(f"{h.n}")
-    var xs = List.filled(3, 1)
+    mut xs = List.filled(3, 1)
     xs[size(t("index", 1))] += t("value", 5)
     xs[0] += bump(&xs[0])
     xs[2] -= bump(&xs[0])
     print(f"{xs[0]} {xs[1]} {xs[2]}")
-    var arr = [1, 2, 3]
+    mut arr = [1, 2, 3]
     arr[size(t("ai", 2))] *= t("av", 4)
     arr[0] += bump(&arr[0])
     print(f"{arr[0]} {arr[1]} {arr[2]}")
-    var m = Map[string, int]()
+    mut m = Map[string, int]()
     m[s("key")] = t("stored", 3)
     m[s("key")] += t("added", 4)
     print(f"{m["<key>"]}")
-    var f = 1.5
+    mut f = 1.5
     f += f64(bump(&n)) / 1000.0
     print(f"{f > 1.0}")
 

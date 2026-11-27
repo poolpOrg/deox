@@ -59,7 +59,7 @@ fn (x: inout Xor) below(n: u64) -> u64 { return x.next() % n }
 
 // Text that mixes scripts, marks, Hangul, emoji and broken bytes.
 fn random_text(x: inout Xor) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for _ in 0..x.below(24) {
         let kind = x.below(10)
         if kind == 0 {
@@ -89,7 +89,7 @@ fn random_text(x: inout Xor) -> string {
 }
 
 @test fn properties_of_random_text() {
-    var x = Xor{ s: 0x9E3779B97F4A7C15 }
+    mut x = Xor{ s: 0x9E3779B97F4A7C15 }
     for round in 0..20000 {
         let s = random_text(&x)
         for k in 0..4 {
@@ -100,8 +100,8 @@ fn random_text(x: inout Xor) -> string {
             assert(is_normalized(s, f) == (n == s), f"round {round}: is_normalized disagrees with normalize")
             // Cut anywhere, a Normalizer gives the same.
             let cut = size(x.below(u64(s.len()) + 1))
-            var z = normalizer(f)
-            var sb = strbuf()
+            mut z = normalizer(f)
+            mut sb = strbuf()
             sb.push(z.write(s[..cut]))
             sb.push(z.write(s[cut..]))
             sb.push(z.finish())
@@ -109,7 +109,7 @@ fn random_text(x: inout Xor) -> string {
         }
         assert(nfd(nfc(s)) == nfd(s) && nfkd(nfkc(s)) == nfkd(s), f"round {round}: composing loses something")
         let parts = graphemes(s)
-        var joined = strbuf()
+        mut joined = strbuf()
         for p in parts {
             assert(p.len() > 0, f"round {round}: an empty cluster")
             joined.push(p)
@@ -125,7 +125,7 @@ fn random_text(x: inout Xor) -> string {
 @test fn a_long_run_of_marks_is_linear() {
     // 200 000 marks in descending class order would cost 2e10 steps by
     // insertion.
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push("a")
     for i in 0..100000 {
         sb.push_rune(rune(u32(0x301)))
@@ -178,8 +178,8 @@ fn random_text(x: inout Xor) -> string {
         let r = rune(c)
         let f = fold(r)
         assert(fold(f) == f, f"U+{c:04X}: the fold folds again")
-        var o = simple_fold(r)
-        var found = f == r
+        mut o = simple_fold(r)
+        mut found = f == r
         while o != r {
             // U+0130 and U+0131 are in no orbit and have no simple fold.
             assert(fold(o) == f, f"U+{c:04X}: the orbit has two folds")

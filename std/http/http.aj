@@ -158,7 +158,7 @@ pub fn (h: Headers) get(name: string) -> Option[string] {
 
 /// Every value under name, in order.
 pub fn (h: Headers) get_all(name: string) -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     for i in 0..h.names.len() {
         if same(h.names.get(i) or "", name) { out.push((h.values.get(i) or "").copy()) }
     }
@@ -189,7 +189,7 @@ pub fn (h: inout Headers) set(name: string, value: string) {
 
 /// Removes every field under name; nothing happens when there is none.
 pub fn (h: inout Headers) remove(name: string) {
-    var i: size = 0
+    mut i: size = 0
     while i < h.names.len() {
         if same(h.names.get(i) or "", name) {
             discard h.names.remove(i)
@@ -258,7 +258,7 @@ fn is_host(s: string) -> bool {
 // could overflow.
 fn parse_length(s: string) -> Option[size] {
     if s.len() == 0 || s.len() > 18 { return None }
-    var n: size = 0
+    mut n: size = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return None }
         n = n * 10 + size(s[i] - '0')
@@ -270,10 +270,10 @@ fn parse_length(s: string) -> Option[size] {
 // underscore, and not so many that they could overflow.
 fn parse_chunk_size(s: string) -> Option[size] {
     if s.len() == 0 || s.len() > 15 { return None }
-    var n: size = 0
+    mut n: size = 0
     for i in 0..s.len() {
         let b = s[i]
-        var d: size = 0
+        mut d: size = 0
         if b >= '0' && b <= '9' { d = size(b - '0') }
         else if b >= 'a' && b <= 'f' { d = size(b - 'a') + 10 }
         else if b >= 'A' && b <= 'F' { d = size(b - 'A') + 10 }
@@ -355,14 +355,14 @@ pub fn response(status: int, body: string) -> Response {
 
 /// A response carrying a Content-Type.
 pub fn typed(status: int, content_type: string, body: string) -> Response {
-    var r = response(status, body)
+    mut r = response(status, body)
     r.headers.set("Content-Type", content_type)
     return r
 }
 
 /// A redirect to location with the given status (301, 302, 303, 307 or 308).
 pub fn redirect(status: int, location: string) -> Response {
-    var r = response(status, "")
+    mut r = response(status, "")
     r.headers.set("Location", location)
     return r
 }
@@ -442,7 +442,7 @@ fn trim_ows(s: string) -> string {
 
 /// Header lines up to the empty one.
 fn read_headers[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Headers, Error] {
-    var h = headers()
+    mut h = headers()
     loop {
         let line = read_line(&r, lim.max_line, "header line")? or return Err(Malformed(what: "headers: unexpected end"))
         if line.len() == 0 { break }
@@ -459,8 +459,8 @@ fn read_headers[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[H
 }
 
 fn read_exact[R: io.Reader](r: inout io.BufReader[R], n: size) -> Result[string, Error] {
-    var sb = strbuf()
-    var got: size = 0
+    mut sb = strbuf()
+    mut got: size = 0
     while got < n {
         let chunk = r.read(n - got)?
         if chunk.len() == 0 { return Err(Malformed(what: "body ended early")) }
@@ -471,7 +471,7 @@ fn read_exact[R: io.Reader](r: inout io.BufReader[R], n: size) -> Result[string,
 }
 
 fn read_chunked[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[string, Error] {
-    var sb = strbuf()
+    mut sb = strbuf()
     loop {
         let line = read_line(&r, lim.max_line, "chunk size")? or return Err(Malformed(what: "chunked body ended early"))
         // An extension after a semicolon is read and ignored; white
@@ -486,7 +486,7 @@ fn read_chunked[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[s
         sb.push(read_exact(&r, n)?)
         // Exactly the two bytes that end a chunk: one more byte of
         // data than the size said is not looked for further on.
-        var end = ""
+        mut end = ""
         while end.len() < 2 {
             let piece = r.read(2 - end.len())?
             if piece.len() == 0 { return Err(Malformed(what: "chunked body ended early")) }
@@ -508,7 +508,7 @@ fn read_chunked[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[s
 
 // The rest of the stream, as far as the limit allows.
 fn read_to_close[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[string, Error] {
-    var sb = strbuf()
+    mut sb = strbuf()
     loop {
         let chunk = r.read(65536)?
         if chunk.len() == 0 { break }
@@ -617,7 +617,7 @@ pub fn read_request[R: io.Reader](r: inout io.BufReader[R]) -> Result[Option[Req
 /// read_request under limits of the caller's.
 pub fn read_request_with[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Option[Request], Error] {
     let (head, f) = read_request_head(&r, lim)? or return Ok(None)
-    var req = head
+    mut req = head
     req.body = read_framed(&r, f, lim)?
     return Ok(Some(req))
 }
@@ -641,7 +641,7 @@ pub fn read_response_with[R: io.Reader](r: inout io.BufReader[R], head: bool, li
     let status = int(parse_length(code) or return Err(Malformed(what: f"status line {shown(first)}")))
     let phrase = (words.get(2) or "").copy()
     let h = read_headers(&r, lim)?
-    var body = ""
+    mut body = ""
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
         body = read_framed(&r, framing(h, lim, true)?, lim)?
     }
@@ -660,7 +660,7 @@ fn needs_body(method: string) -> bool {
 /// it is given: check_request says whether that is fit to send, and
 /// write_request asks it first.
 pub fn format_request(req: Request) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(req.method)
     sb.push(" ")
     sb.push(req.url.request_uri())
@@ -720,7 +720,7 @@ pub fn write_request[W: io.Writer](w: inout W, req: Request) -> Result[(), Error
 /// the body. It writes what it is given: check_response says whether
 /// that is fit to send.
 pub fn format_response(resp: Response, head: bool) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(f"HTTP/1.1 {resp.status} {resp.reason}\r\n")
     resp.headers.write_to(&sb)
     let bodiless = resp.status == 204 || resp.status == 304 || resp.status < 200
@@ -813,7 +813,7 @@ pub fn is_timeout(e: Error) -> bool {
 /// by check_request, so that a request that cannot be sent is an error
 /// before anybody is connected to.
 pub fn (c: Client) outgoing(req: Request) -> Result[Request, Error] {
-    var out = Request{ method: req.method.copy(), url: req.url.copy(), proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
+    mut out = Request{ method: req.method.copy(), url: req.url.copy(), proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
     if !out.headers.contains("User-Agent") && c.user_agent.len() > 0 { out.headers.add("User-Agent", c.user_agent) }
     if !out.headers.contains("Connection") { out.headers.add("Connection", "close") }
     check_request(out)?
@@ -826,12 +826,12 @@ pub fn (c: Client) outgoing(req: Request) -> Result[Request, Error] {
 /// The stream comes back with the outcome, for its owner to close.
 /// This is what a transport other than TCP builds on.
 pub fn (c: Client) exchange_on[S: io.Reader + io.Writer](stream: own S, out: Request) -> (Result[Response, Error], S) {
-    var conn = stream
+    mut conn = stream
     match write_request(&conn, out) {
         Ok(_)  => { }
         Err(e) => return (Err(e), conn)
     }
-    var r = io.buffered(conn)
+    mut r = io.buffered(conn)
     let resp = read_response_with(&r, out.method == "HEAD", c.limits)
     return (resp, r.into_source())
 }
@@ -868,7 +868,7 @@ pub fn redirected(req: Request, resp: Response) -> Result[Option[Request], Error
     let is_redirect = resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308
     if !is_redirect { return Ok(None) }
     let location = resp.headers.get("Location") or return Ok(None)
-    var next = Request{ method: req.method.copy(), url: req.url.resolve(location)?, proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
+    mut next = Request{ method: req.method.copy(), url: req.url.resolve(location)?, proto: req.proto.copy(), headers: req.headers.copy(), body: req.body.copy() }
     if resp.status == 303 || ((resp.status == 301 || resp.status == 302) && req.method == "POST") {
         next.method = "GET"
         next.body = ""
@@ -886,8 +886,8 @@ pub fn redirected(req: Request, resp: Response) -> Result[Option[Request], Error
 
 // The exchanges of one call: the request, then each redirect.
 fn (c: Client) follow(req: own Request, stop: chan ()) -> Result[Response, Error] {
-    var current = req
-    var hops = 0
+    mut current = req
+    mut hops = 0
     loop {
         let resp = c.exchange(current, stop)?
         let next = redirected(current, resp)? or return Ok(resp)
@@ -1001,7 +1001,7 @@ pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -> Result[Respo
 
 /// POST, given up once ctx is done.
 pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -> Result[Response, Error] {
-    var req = request("POST", target, body)?
+    mut req = request("POST", target, body)?
     req.headers.set("Content-Type", content_type)
     return c.send_ctx(ctx, req)
 }
@@ -1015,7 +1015,7 @@ pub fn (c: Client) head(target: string) -> Result[Response, Error] {
 /// Sends a POST of body under the given Content-Type and follows
 /// redirects; a 301, 302 or 303 turns it into a GET without the body.
 pub fn (c: Client) post(target: string, content_type: string, body: string) -> Result[Response, Error] {
-    var req = request("POST", target, body)?
+    mut req = request("POST", target, body)?
     req.headers.set("Content-Type", content_type)
     return c.send(req)
 }
@@ -1183,7 +1183,7 @@ fn (w: Watch) end(reason: int) {
 // are over, and returns the channel of the next tick.
 fn sweep(watches: inout List[Watch], tick: time.Duration) -> chan () {
     let now = time.now()
-    var live = List[Watch]()
+    mut live = List[Watch]()
     for w in watches {
         let v = w.state.load()
         if v > 0 && v <= now && w.state.compare_swap(v, -2) {
@@ -1200,9 +1200,9 @@ fn sweep(watches: inout List[Watch], tick: time.Duration) -> chan () {
 // learns of each connection from incoming, sweeps them every tick, and
 // ends them all when shutdown closes.
 fn reap(incoming: own chan Watch, shutdown: own chan (), tick: time.Duration) {
-    var watches = List[Watch]()
+    mut watches = List[Watch]()
     // Without a timeout there is nothing to tick for.
-    var timer = if tick > time.Duration(0) { time.after(tick) } else { chan ()() }
+    mut timer = if tick > time.Duration(0) { time.after(tick) } else { chan ()() }
     loop {
         select {
             case w := <-incoming:
@@ -1247,7 +1247,7 @@ fn refusal(e: Error, w: Watch) -> int {
 // to.
 fn refuse[S: io.Reader + io.Writer](r: inout io.BufReader[S], status: int) -> Next {
     if status == 0 { return Done }
-    var bad = response(status, strings.to_lower(reason(status)) + "\n")
+    mut bad = response(status, strings.to_lower(reason(status)) + "\n")
     bad.headers.set("Connection", "close")
     io.write_source(&r, format_response(bad, false)) or return Done
     return Last
@@ -1285,20 +1285,20 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: 
     if !w.arm(cfg.body_timeout) { return Done }
     let body = read_framed(&r, f, cfg.limits)
     let body_in_time = w.disarm()
-    var req = first
+    mut req = first
     match own body {
         Ok(text) => req.body = text
         Err(e)   => return refuse(&r, refusal(e, w))
     }
     if !body_in_time { return refuse(&r, if w.state.load() == -2 { 408 } else { 0 }) }
-    var close = wants_close(req)
+    mut close = wants_close(req)
     let head_only = req.method == "HEAD"
-    var resp = h.handle(req)
+    mut resp = h.handle(req)
     // A handler that put a line break in a header, perhaps from the
     // request, does not get to write two responses; and one that asks
     // for a connection that cannot be given does not get half of what
     // it asked for.
-    var sound = match check_response(resp) {
+    mut sound = match check_response(resp) {
         Ok(_)  => true
         Err(_) => false
     }
@@ -1339,7 +1339,7 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: 
 /// stream to a handler, so a response that asks for it (take_over) is
 /// answered with 500. serve_conn is the one that can.
 pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: own S, h: H, w: own Watch) -> S {
-    var r = io.buffered(stream)
+    mut r = io.buffered(stream)
     loop {
         match serve_one(&r, h, s, w, false) {
             Again => continue
@@ -1360,7 +1360,7 @@ pub fn (s: Server) serve_stream[S: io.Reader + io.Writer, H: Handler](stream: ow
 /// side waits for until that side closes it, the peer goes away or the
 /// server stops. The stream must already watch w.stop().
 pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own Watch) {
-    var r = io.buffered(stream)
+    mut r = io.buffered(stream)
     loop {
         match serve_one(&r, h, s, w, true) {
             Again     => continue
@@ -1388,7 +1388,7 @@ pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own
 }
 
 fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H, cfg: own Server, w: own Watch) {
-    var c = conn
+    mut c = conn
     // The connection waits on its own channel: the server's keeper of
     // deadlines closes it when a deadline passes or the server stops.
     c.set_stop(w.stop())
@@ -1427,10 +1427,10 @@ pub interface Stream {
 /// connection, and a reset can destroy the answer before the peer has
 /// read it.
 pub fn hang_up[S: Stream](stream: own S) {
-    var s = stream
+    mut s = stream
     s.set_stop(time.after(500 * time.millisecond))
     s.close_write()
-    var taken: size = 0
+    mut taken: size = 0
     while taken <= 1048576 {
         let piece = s.read(65536) or break
         if piece.len() == 0 { break }
@@ -1584,9 +1584,9 @@ fn (r: Raw) put[S: Stream](s: inout S, o: own Outgoing) -> bool {
 // connection while it writes, so a kick never cuts a write short.
 // first is what was read from the stream before the Raw was made.
 fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
-    var s = stream
-    var held = first
-    var open = true
+    mut s = stream
+    mut held = first
+    mut open = true
     loop {
         if r.over.load() != 0 { break }
         if held.len() > 0 {
@@ -1611,7 +1611,7 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
             }
             continue
         }
-        var sound = true
+        mut sound = true
         loop {
             select {
                 case o := <-r.outgoing:
@@ -1761,12 +1761,12 @@ pub fn (k: Keeper) stop() {
 // How often deadlines are looked at: an eighth of the shortest
 // timeout, between 5 ms and 250 ms; 0 when there is none to keep.
 fn (s: Server) tick() -> time.Duration {
-    var least = time.Duration(0)
+    mut least = time.Duration(0)
     for d in [s.header_timeout, s.body_timeout, s.write_timeout] {
         if d > time.Duration(0) && (least == time.Duration(0) || d < least) { least = d }
     }
     if least == time.Duration(0) { return least }
-    var t = time.nanoseconds(least.nanos() / 8)
+    mut t = time.nanoseconds(least.nanos() / 8)
     if t < 5 * time.millisecond { t = 5 * time.millisecond }
     if t > 250 * time.millisecond { t = 250 * time.millisecond }
     return t
@@ -1782,7 +1782,7 @@ fn (s: Server) tick() -> time.Duration {
 /// fires, every connection's next wait ends too.
 pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.keeper()
-    var pause = time.Duration(0)
+    mut pause = time.Duration(0)
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
@@ -1805,7 +1805,7 @@ pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener,
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
 pub fn (s: Server) serve_ctx[H: Handler + shareable + copyable](l: own net.Listener, h: own H, ctx: own context.Context) -> Result[(), Error] {
-    var stopping = l
+    mut stopping = l
     stopping.set_stop(ctx.done())
     return match s.serve(stopping, h) {
         Ok(_)  => Ok(())

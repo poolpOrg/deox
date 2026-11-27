@@ -24,7 +24,7 @@
 
 @test fn after_times_out_a_select() {
     let slow = chan int(1)
-    var timed_out = false
+    mut timed_out = false
     select {
         case v := <-slow:               panic(f"nothing was sent, got {v or -1}")
         case <-after(10 * millisecond): timed_out = true
@@ -37,7 +37,7 @@
 
 @test fn tickers_tick_and_stop() {
     let t = tick(2 * millisecond)
-    var n = 0
+    mut n = 0
     while n < 3 {
         let _ = <-t.c or break
         n += 1
@@ -157,7 +157,7 @@ fn sleeper(from: int, d: Duration, done: own chan int) {
     let done = chan int(64)
     let from = now()
     for i in 0..64 { spawn sleeper(from, milliseconds((i * 37) % 64 + 1), done.copy()) }
-    var last = 0
+    mut last = 0
     for _ in 0..64 {
         let took = <-done or -1
         assert(took >= last - 30, f"woke after {took} ms, later than one that slept {last} ms")

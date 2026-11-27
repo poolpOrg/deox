@@ -5,7 +5,7 @@ import "process"
 import "time"
 
 fn worker(name: own string, ctx: own context.Context, out: own chan string) {
-    var ticks = 0
+    mut ticks = 0
     loop {
         select {
             case <-ctx.done(): {
@@ -35,11 +35,11 @@ fn main() -> Result[(), Error] {
     spawn worker("c", quick.copy(), out.copy())
     print(<-out or "?")
     print(f"{root.is_done()} {team.is_done()} {(quick.remaining() or time.seconds(1)) == time.seconds(0)}")
-    var args = List[string]()
+    mut args = List[string]()
     args.push("hi")
     let r = process.command("echo", args).run_ctx(root)?
     print(f"{r.status} {r.stdout}")
-    var sleeper = List[string]()
+    mut sleeper = List[string]()
     sleeper.push("5")
     let cut = process.command("sleep", sleeper).run_ctx(context.with_timeout(root, 20 * time.millisecond))?
     print(f"{cut.status != 0}")

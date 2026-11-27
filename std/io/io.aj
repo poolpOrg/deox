@@ -2,7 +2,7 @@
 // of the operating system's I/O calls, and buffering over either.
 // Files, connections, hashers and compressors implement them.
 //
-//   var r = io.buffered(file)
+//   mut r = io.buffered(file)
 //   while let Some(line) = r.read_line()? { ... }
 //   let n = io.copy(&dst, &src)?
 //
@@ -94,7 +94,7 @@ pub interface Writer {
 
 /// Reads a Reader to its end.
 pub fn read_all[R: Reader](r: inout R) -> Result[string, Error] {
-    var sb = strbuf()
+    mut sb = strbuf()
     loop {
         let chunk = r.read(65536)?
         if chunk.len() == 0 { break }
@@ -105,7 +105,7 @@ pub fn read_all[R: Reader](r: inout R) -> Result[string, Error] {
 
 /// Copies src to dst until src ends; returns the byte count.
 pub fn copy[W: Writer, R: Reader](dst: inout W, src: inout R) -> Result[size, Error] {
-    var n: size = 0
+    mut n: size = 0
     loop {
         let chunk = src.read(65536)?
         if chunk.len() == 0 { break }
@@ -158,7 +158,7 @@ pub fn string_reader(s: string) -> StringReader {
 /// Up to max bytes from the position, which moves past them; "" at
 /// the end.
 pub fn (r: inout StringReader) read(max: size) -> Result[string, Error] {
-    var n = r.data.len() - r.pos
+    mut n = r.data.len() - r.pos
     if n > max { n = max }
     let out = r.data[r.pos..r.pos + n].copy()
     r.pos += n
@@ -169,7 +169,7 @@ pub fn (r: inout StringReader) read(max: size) -> Result[string, Error] {
 pub fn (r: StringReader) read_at(max: size, offset: u64) -> Result[string, Error] {
     if offset >= u64(r.data.len()) { return Ok("") }
     let at = size(offset)
-    var n = r.data.len() - at
+    mut n = r.data.len() - at
     if n > max { n = max }
     return Ok(r.data[at..at + n].copy())
 }
@@ -254,7 +254,7 @@ pub fn (s: own SectionReader[R]) into_source() -> R {
 /// copied: fewer than n only when src ended first. Nothing past the
 /// n bytes is read from src.
 pub fn copy_n[W: Writer, R: Reader](dst: inout W, src: inout R, n: u64) -> Result[u64, Error] {
-    var done: u64 = 0
+    mut done: u64 = 0
     while done < n {
         let want = if n - done > 65536 { 65536 } else { size(n - done) }
         let chunk = src.read(want)?
@@ -408,8 +408,8 @@ fn (b: inout BufReader[R]) fill() -> Result[bool, Error] {
 /// without a newline is returned as it is. A line is read whole
 /// however long it is: read_until bounds it.
 pub fn (b: inout BufReader[R]) read_line() -> Result[Option[string], Error] {
-    var line = strbuf()
-    var any = false
+    mut line = strbuf()
+    mut any = false
     loop {
         if b.pos < b.buf.len() {
             match strings.index(b.buf[b.pos..], "\n") {
@@ -439,15 +439,15 @@ pub fn (b: inout BufReader[R]) read_line() -> Result[Option[string], Error] {
 /// max bytes of a line, so it is the one to use on input that someone
 /// else chose the length of.
 pub fn (b: inout BufReader[R]) read_until(delim: u8, max: size) -> Result[(string, bool), Error] {
-    var out = strbuf()
+    mut out = strbuf()
     loop {
         if out.len() >= max { return Ok((out.into_string(), false)) }
         if b.pos >= b.buf.len() {
             if !b.fill()? { return Ok((out.into_string(), false)) }
         }
-        var end = b.buf.len()
+        mut end = b.buf.len()
         if end - b.pos > max - out.len() { end = b.pos + (max - out.len()) }
-        var i = b.pos
+        mut i = b.pos
         while i < end && b.buf[i] != delim { i += 1 }
         out.push(b.buf[b.pos..i])
         if i < end {
@@ -551,7 +551,7 @@ pub fn (b: own BufWriter[W]) drop() {
     // The receiver moves into a variable that can flush; that variable
     // is dropped in turn, and returns here at once.
     if b.closing { return }
-    var w = b
+    mut w = b
     w.closing = true
     discard w.flush()
 }

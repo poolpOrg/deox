@@ -9,7 +9,7 @@ struct Body {
 }
 
 fn mix[T: copyable](seed: T, rounds: size, f: fn(T, size) -> T) -> T {
-    var acc = seed.copy()
+    mut acc = seed.copy()
     for i in 0..rounds { acc = f(acc, i) }
     return acc
 }
@@ -20,7 +20,7 @@ fn grid() -> u64 {
     let ss: [3]size = [0, 8, 100]
     let cs: [4]size = [1, 2, 3, 10]
     let ns = [1, 31, 32, 33, 69]
-    var total: u64 = 0
+    mut total: u64 = 0
     for p in ps {
         for s in ss {
             for c in cs {
@@ -49,7 +49,7 @@ fn advance(bodies: inout [5]Body, dt: f64) {
 
 fn main() {
     print(f"{grid()}")
-    var bodies: [5]Body = [
+    mut bodies: [5]Body = [
         Body{ x: 0.0, v: 0.0, mass: 10.0 },
         Body{ x: 1.0, v: 0.5, mass: 1.0 },
         Body{ x: 2.5, v: -0.25, mass: 2.0 },
@@ -57,7 +57,7 @@ fn main() {
         Body{ x: 8.0, v: 1.0, mass: 3.0 },
     ]
     for _ in 0..100 { advance(&bodies, 0.01) }
-    var e = 0.0
+    mut e = 0.0
     for b in bodies { e += b.mass * b.v * b.v + b.x }
     print(f"{e:.6f}")
 }

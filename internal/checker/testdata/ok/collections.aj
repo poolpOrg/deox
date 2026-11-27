@@ -5,21 +5,21 @@ struct P {
 }
 
 let limit = 3
-var counter = 0
+mut counter = 0
 let greeting = "hi"
 
 fn main() {
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(3)
     xs.push(1)
     xs.push(2)
     xs.sort(fn(a, b) => a < b)
     let doubled = xs.map(fn(x) => x * 2)
-    var line = strbuf()
+    mut line = strbuf()
     for d in doubled { line.push(f"{d} ") }
     print(line.into_string())
 
-    var m = Map[string, int]()
+    mut m = Map[string, int]()
     m.insert("a", 1)
     m.insert("b", 2)
     m.insert("a", 3)
@@ -27,7 +27,7 @@ fn main() {
     let c = m.get("c") or -1
     print(f"{a} {c} {m.len()}")
 
-    var big = Map[int, string]()
+    mut big = Map[int, string]()
     for i in 0..1000 { big.insert(i, f"v{i}") }
     let hit = big.get(777) or "none"
     print(f"{big.len()} {hit}")
@@ -43,7 +43,7 @@ fn main() {
     counter += 1
     print(f"{counter}")
 
-    var names = List[string]()
+    mut names = List[string]()
     names.push("pear")
     names.push("apple")
     names.push("fig")

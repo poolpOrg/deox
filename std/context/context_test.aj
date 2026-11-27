@@ -1,7 +1,7 @@
 import "time"
 
 fn worker(ctx: own Context, ticks: own chan int) {
-    var n = 0
+    mut n = 0
     loop {
         select {
             case <-ctx.done():                   { ticks <- n; return }

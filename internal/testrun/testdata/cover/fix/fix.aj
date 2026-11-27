@@ -52,7 +52,7 @@ pub fn name(op: Op) -> string {
 
 /// Arms that are an assignment or a jump, in a loop that runs.
 pub fn tally(ops: []Op) -> int {
-    var n = 0  // cov: +2
+    mut n = 0  // cov: +2
     for op in ops {
         match op {  // cov: +1
             Add  => n += 1  // cov: +1
@@ -65,7 +65,7 @@ pub fn tally(ops: []Op) -> int {
 
 /// A loop that runs zero times.
 pub fn drain(n: int) -> int {
-    var left = n  // cov: +2
+    mut left = n  // cov: +2
     while left > 0 {
         left -= 1  // cov: -1
     }
@@ -125,7 +125,7 @@ pub fn digit_or_zero(s: string) -> int {
 
 /// A deferred block.
 pub fn deferred() -> int {
-    var n = 0  // cov: +2
+    mut n = 0  // cov: +2
     defer {
         n += 1  // cov: +1
     }

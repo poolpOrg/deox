@@ -18,7 +18,7 @@ fn finish(c: own Conn) {
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -> borrow string {
-    var best: size = 0
+    mut best: size = 0
     for i in 0..words.len() {
         if words[i].len() > words[best].len() { best = i }
     }
@@ -26,7 +26,7 @@ fn longest(words: List[string]) -> borrow string {
 }
 
 fn main() {
-    var c = Conn{ name: "db", sent: 0 }
+    mut c = Conn{ name: "db", sent: 0 }
     send(&c, "hello")
     print(label(c))
 
@@ -34,7 +34,7 @@ fn main() {
     finish(c)             // c is gone
     print(label(spare))   // spare is not
 
-    var words = List[string]()
+    mut words = List[string]()
     words.push("borrow")
     words.push("own")
     {

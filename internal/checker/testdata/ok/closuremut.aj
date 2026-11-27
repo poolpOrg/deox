@@ -2,7 +2,7 @@
 // must be made to the closure's own variable, the environment, and be
 // there at the next call and when the closure is dropped.
 fn main() {
-    var ms = List[string]()
+    mut ms = List[string]()
     ms.push(f"first-string-long-enough-{1}")
     ms.push(f"second-string-long-enough-{2}")
     let f = fn() -> size {
@@ -12,7 +12,7 @@ fn main() {
     }
     print(f"{f()}")
     print(f"{f()}")
-    var n = 0
+    mut n = 0
     let g = fn() -> int {
         n += 1
         return n

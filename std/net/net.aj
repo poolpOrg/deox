@@ -30,8 +30,8 @@ import "time"
 /// something else, or a port that is not a number up to 65535. The
 /// port may be empty, which listen takes as 0.
 pub fn split_host_port(addr: string) -> Option[(string, string)] {
-    var host = ""
-    var port = ""
+    mut host = ""
+    mut port = ""
     if strings.starts_with(addr, "[") {
         let end = strings.index(addr, "]")?
         host = addr[1..end].copy()
@@ -46,7 +46,7 @@ pub fn split_host_port(addr: string) -> Option[(string, string)] {
     }
     if strings.contains(host, "[") || strings.contains(host, "]") { return None }
     if port.len() > 5 { return None }
-    var n = 0
+    mut n = 0
     for i in 0..port.len() {
         if port[i] < '0' || port[i] > '9' { return None }
         n = n * 10 + int(port[i] - '0')
@@ -96,7 +96,7 @@ pub fn retry_pause(last: time.Duration) -> time.Duration {
 /// ends the loop: Cancelled once the stop channel has fired, which is
 /// noticed between two tries, or whatever says the listener is broken.
 pub fn (l: Listener) accept_retry() -> Result[Conn, io.Error] {
-    var pause = time.Duration(0)
+    mut pause = time.Duration(0)
     loop {
         match l.accept() {
             Ok(c)  => return Ok(c)

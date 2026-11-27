@@ -55,7 +55,7 @@ fn add_header(buf: inout strbuf, key: string, value: string) {
 }
 
 fn main() {
-    var buf = strbuf()
+    mut buf = strbuf()
     add_header(buf, "Host", "example.org")
     print(buf.into_string())
 }
@@ -75,7 +75,7 @@ of arguments.
 import "path"
 
 fn banner(text: string, width: size = 20, fill: string = "-") -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(text)
     sb.push(" ")
     while sb.len() < width { sb.push(fill) }
@@ -83,7 +83,7 @@ fn banner(text: string, width: size = 20, fill: string = "-") -> string {
 }
 
 fn longest(first: string, rest: ..string) -> size {
-    var best = first.len()
+    mut best = first.len()
     for s in rest {
         if s.len() > best { best = s.len() }
     }
@@ -131,7 +131,7 @@ Both are for borrowed parameters. An `inout` or `own` argument is
 always written: the call is where a reader sees what may change and
 what is given away.
 
-## let is not var
+## let is not mut
 
 ```aj fails=code/04_assign.aj
 fn main() {
@@ -144,7 +144,7 @@ fn main() {
 ```
 
 ```text error
-code/04_assign.aj:4:9: cannot assign to total: it was declared with let; declare it with var
+code/04_assign.aj:4:9: cannot assign to total: it was declared with let; declare it with mut
 1 error(s)
 ```
 
@@ -157,7 +157,7 @@ and the value:
 
 ```aj fails=code/04_keep.aj
 fn longest(words: List[string]) -> string {
-    var best = ""
+    mut best = ""
     for w in words {
         if w.len() > best.len() {
             best = w
@@ -167,7 +167,7 @@ fn longest(words: List[string]) -> string {
 }
 
 fn main() {
-    var words = List[string]()
+    mut words = List[string]()
     words.push("borrow")
     words.push("own")
     print(longest(words))
@@ -209,7 +209,7 @@ move its storage and leave `n` pointing nowhere.
 
 ```aj fails=code/04_loop.aj
 fn main() {
-    var names = List[string]()
+    mut names = List[string]()
     names.push("ada")
     names.push("grace")
     for n in names {
@@ -240,7 +240,7 @@ fn append_all(dst: inout List[int], src: List[int]) {
 }
 
 fn main() {
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(1)
     append_all(&xs, xs)
     print(f"{xs.len()}")
@@ -293,7 +293,7 @@ fn finish(c: own Conn) {
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -> borrow string {
-    var best: size = 0
+    mut best: size = 0
     for i in 0..words.len() {
         if words[i].len() > words[best].len() { best = i }
     }
@@ -301,7 +301,7 @@ fn longest(words: List[string]) -> borrow string {
 }
 
 fn main() {
-    var c = Conn{ name: "db", sent: 0 }
+    mut c = Conn{ name: "db", sent: 0 }
     send(&c, "hello")
     print(label(c))
 
@@ -309,7 +309,7 @@ fn main() {
     finish(c)             // c is gone
     print(label(spare))   // spare is not
 
-    var words = List[string]()
+    mut words = List[string]()
     words.push("borrow")
     words.push("own")
     {

@@ -1,8 +1,8 @@
 // noise is n bytes from a linear congruential generator, the input the
 // answers below were computed over.
 fn noise(n: size) -> string {
-    var state: u64 = 2026
-    var sb = strbuf()
+    mut state: u64 = 2026
+    mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -53,9 +53,9 @@ let answers: [20](size, u32, u32, u64, u64) = [
 @test fn pieces_give_the_sum_of_the_whole() {
     let data = noise(5000)
     for step in [1, 3, 15, 16, 17, 31, 32, 33, 100, 4999] {
-        var h64 = new64(7)
-        var h32 = new32(7)
-        var at: size = 0
+        mut h64 = new64(7)
+        mut h32 = new32(7)
+        mut at: size = 0
         while at < data.len() {
             let end = if at + size(step) < data.len() { at + size(step) } else { data.len() }
             h64.update(data[at..end])
@@ -69,7 +69,7 @@ let answers: [20](size, u32, u32, u64, u64) = [
         assert(h64.sum() == sum64(data, 7), f"XXH64 in steps of {step}")
         assert(h32.sum() == sum32(data, 7), f"XXH32 in steps of {step}")
     }
-    var empty = new64(0)
+    mut empty = new64(0)
     empty.update("")
     assert(empty.sum() == 0xef46db3751d8e999, "nothing fed")
 }

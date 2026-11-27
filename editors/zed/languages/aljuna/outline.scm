@@ -34,5 +34,5 @@
 (source_file
   (let_declaration
     (visibility_modifier)? @context
-    ["let" "var"] @context
+    ["let" "mut"] @context
     pattern: (binding_pattern) @name) @item)

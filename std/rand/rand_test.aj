@@ -26,12 +26,12 @@ import "io"
     assert(!(uint64() == a && uint64() == a && uint64() == a), "four equal numbers")
     let b = uint32()
     assert(!(uint32() == b && uint32() == b && uint32() == b && uint32() == b), "five equal 32-bit numbers")
-    var x = [32]u8{}
-    var y = [32]u8{}
+    mut x = [32]u8{}
+    mut y = [32]u8{}
     fill(&x)
     fill(&y)
-    var same = true
-    var zero = true
+    mut same = true
+    mut zero = true
     for i in 0..size(32) {
         if x[i] != y[i] { same = false }
         if x[i] != 0 { zero = false }
@@ -40,20 +40,20 @@ import "io"
 }
 
 @test fn fill_takes_any_length() {
-    var none = [0]u8{}
+    mut none = [0]u8{}
     fill(&none)
-    var one = [1]u8{}
+    mut one = [1]u8{}
     fill(&one)
     // 300 bytes all left at zero: one chance in 256^300.
-    var many = [300]u8{}
+    mut many = [300]u8{}
     fill(&many)
-    var set = 0
+    mut set = 0
     for i in 0..size(300) { if many[i] != 0 { set += 1 } }
     assert(set > 200, f"{set} of 300 bytes are not zero")
 }
 
 @test fn the_reader_never_runs_short() -> Result[(), Error] {
-    var r = reader()
+    mut r = reader()
     let sizes: [5]size = [0, 1, 257, 4096, 100000]
     for n in sizes {
         let got = r.read(n)?
@@ -68,7 +68,7 @@ import "io"
 // Reads n bytes from any Reader in pieces of up to 64, and says how
 // many came.
 fn counted[R: io.Reader](r: inout R, n: size) -> Result[size, io.Error] {
-    var got: size = 0
+    mut got: size = 0
     while got < n {
         let left = n - got
         let piece = r.read(if left < 64 { left } else { 64 })?
@@ -81,7 +81,7 @@ fn counted[R: io.Reader](r: inout R, n: size) -> Result[size, io.Error] {
 // The chi-square statistic of counts against a uniform expectation.
 fn chi_square(counts: List[int], draws: int) -> f64 {
     let expected = f64(draws) / f64(counts.len())
-    var chi = 0.0
+    mut chi = 0.0
     for c in counts {
         let d = f64(c) - expected
         chi += d * d / expected
@@ -100,12 +100,12 @@ fn chi_square(counts: List[int], draws: int) -> f64 {
     for _ in 0..50 { assert(below(1) == 0, "below(1) is 0") }
     // Above 2^32 the high half is used too: 200 draws below 2^32 + 1
     // that all fit in 16 bits would be one chance in 2^3200.
-    var high = false
+    mut high = false
     for _ in 0..200 { if below(0x1_0000_0001) > 0xFFFF { high = true } }
     assert(high, "below(2^32 + 1) reaches past 16 bits")
     // Every value of a small range turns up: missing one of three in
     // 400 draws is one chance in 10^70.
-    var seen = [3]bool{}
+    mut seen = [3]bool{}
     for _ in 0..400 { seen[size(below(3))] = true }
     assert(seen[0] && seen[1] && seen[2], "below(3) gives 0, 1 and 2")
 }
@@ -139,7 +139,7 @@ fn chi_square(counts: List[int], draws: int) -> f64 {
     for i in 0..bounds.len() {
         let n = bounds[i]
         let draws = 40000
-        var counts = List[int]()
+        mut counts = List[int]()
         for _ in 0..n { counts.push(0) }
         for _ in 0..draws {
             let x = size(below(n))
@@ -153,12 +153,12 @@ fn chi_square(counts: List[int], draws: int) -> f64 {
 @test fn bytes_are_uniform_enough() {
     // A megabyte over 256 values: mean 255, deviation 22.6.
     let data = bytes(1 << 20)
-    var counts = List[int]()
+    mut counts = List[int]()
     for _ in 0..256 { counts.push(0) }
-    var ones = 0
+    mut ones = 0
     for i in 0..data.len() {
         counts[size(data[i])] += 1
-        var b = data[i]
+        mut b = data[i]
         while b != 0 {
             ones += int(b & 1)
             b = b >> 1

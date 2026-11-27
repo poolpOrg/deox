@@ -33,7 +33,7 @@ fn main() {
     let t = (1, "two", 3.5)
     print(f"{t.0} {t.1} {t.2}")
 
-    var m = (1, "a")
+    mut m = (1, "a")
     m.0 = 10
     m.1 = "b"
     m.0 += 5
@@ -47,7 +47,7 @@ fn main() {
     let p: Pair = (7, "seven")
     print(f"{p.0} {second(p)} {p.1.len()}")
 
-    var b = Box{ pair: (1, ("x", List[int]())), at: (2, "y") }
+    mut b = Box{ pair: (1, ("x", List[int]())), at: (2, "y") }
     b.pair.1.1.push(3)
     b.pair.0 = b.at.0 + int(b.pair.1.1.len())
     b.at.1 = b.pair.1.0 + "z"
@@ -60,7 +60,7 @@ fn main() {
     print(f"{h.0} {h.1} {r.0} {r.1}")
 
     let xs = [(1, "one"), (2, "two")]
-    var sum = 0
+    mut sum = 0
     for x in xs { sum += x.0 }
     print(f"{sum} {xs[1].1} {describe(Some((3, "three")))} {describe(None)}")
 

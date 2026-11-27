@@ -131,8 +131,8 @@ fn (l: Lru[K, V]) evictions() -> size {
 
 // keys lists the keys, newest first.
 fn (l: Lru[K, V]) keys() -> List[K] {
-    var out = List[K]()
-    var at = l.newest.copy()
+    mut out = List[K]()
+    mut at = l.newest.copy()
     while let Some(node) = own at {
         out.push(node.key.copy())
         at = node.next.copy()
@@ -168,8 +168,8 @@ enum Op {
 
 // replay runs a trace through any cache and says how it went.
 fn replay[C: Cache](cache: inout C, ops: List[Op]) -> string where C.Key == string, C.Value == string {
-    var hits = 0
-    var misses = 0
+    mut hits = 0
+    mut misses = 0
     for op in ops {
         match op {
             Get(key)        => match cache.get(key) {
@@ -183,10 +183,10 @@ fn replay[C: Cache](cache: inout C, ops: List[Op]) -> string where C.Key == stri
 }
 
 fn parse_trace(text: string) -> Result[List[Op], string] {
-    var ops = List[Op]()
+    mut ops = List[Op]()
     for (i, line) in enumerate(strings.lines(text).into_iter()) {
-        var words = List[string]()
-        var it = strings.fields(line)
+        mut words = List[string]()
+        mut it = strings.fields(line)
         while let Some(w) = it.next() { words.push(w) }
         if words.len() == 0 { continue }
         let verb = words.get(0) or ""
@@ -213,14 +213,14 @@ struct TrieNode[V] {
 }
 
 fn trie[V]() -> Trie[V] {
-    var nodes = List[TrieNode[V]]()
+    mut nodes = List[TrieNode[V]]()
     nodes.push(TrieNode[V]{ kids: ordered_map[u8, size](), value: None })
     return Trie[V]{ nodes: nodes }
 }
 
 // walk follows key down from the root as far as it goes.
 fn (t: Trie[V]) walk(key: string) -> Option[size] {
-    var at: size = 0
+    mut at: size = 0
     for i in 0..key.len() {
         at = t.nodes[at].kids.get(key[i]) or return None
     }
@@ -228,7 +228,7 @@ fn (t: Trie[V]) walk(key: string) -> Option[size] {
 }
 
 fn (t: inout Trie[V]) insert(key: string, value: own V) {
-    var at: size = 0
+    mut at: size = 0
     for i in 0..key.len() {
         let next = t.nodes[at].kids.get(key[i]) or t.nodes.len()
         if next == t.nodes.len() {
@@ -248,10 +248,10 @@ fn (t: Trie[V]) get(key: string) -> borrow Option[V] {
 // collect appends every key at or below a node, in order.
 fn (t: Trie[V]) collect(at: size, path: inout strbuf, out: inout List[string]) {
     if let Some(_) = t.nodes[at].value { out.push(path.copy().into_string()) }
-    var kids = List[(u8, size)]()
+    mut kids = List[(u8, size)]()
     t.nodes[at].kids.each(fn(byte, kid) { kids.push((byte, kid)) })
     for (byte, kid) in kids {
-        var longer = path.copy()
+        mut longer = path.copy()
         longer.push_byte(byte)
         t.collect(kid, &longer, &out)
     }
@@ -259,9 +259,9 @@ fn (t: Trie[V]) collect(at: size, path: inout strbuf, out: inout List[string]) {
 
 // with_prefix lists the keys that start with prefix, sorted.
 fn (t: Trie[V]) with_prefix(prefix: string) -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     let at = t.walk(prefix) or return out
-    var path = strbuf()
+    mut path = strbuf()
     path.push(prefix)
     t.collect(at, &path, &out)
     return out
@@ -276,7 +276,7 @@ struct Bloom {
 }
 
 fn bloom(width: size, k: u64) -> Bloom {
-    var bits = List[u64]()
+    mut bits = List[u64]()
     for _ in 0..(width + 63) / 64 { bits.push(0) }
     return Bloom{ bits: bits, width: u64(width), k: k }
 }
@@ -316,8 +316,8 @@ fn collatz[C: Cache](n: int, memo: inout C) -> int where C.Key == int, C.Value =
 
 fn selftest() -> Result[(), string] {
     let ops = parse_trace("put a 1\nput b 2\nput c 3\nget a\nput d 4\nget b\nget c\nput a 10\nget a\nput e 5\nget d\nget e\nget a\n")?
-    var small = lru[string, string](3)
-    var all = Unbounded[string, string]{ entries: Map[string, string]() }
+    mut small = lru[string, string](3)
+    mut all = Unbounded[string, string]{ entries: Map[string, string]() }
     print(f"three entries: {replay(&small, ops)}")
     print(f"no bound:      {replay(&all, ops)}")
     print(f"newest first:  {strings.join(small.keys(), " ")}; a is {small.get("a") or "gone"}, b is {small.get("b") or "gone"}")
@@ -325,15 +325,15 @@ fn selftest() -> Result[(), string] {
     small = lru[string, string](1)
     print(f"boxes alive after the cache is dropped: {runtime.live_boxes()}")
 
-    var memo = lru[int, int](64)
-    var longest = 0
+    mut memo = lru[int, int](64)
+    mut longest = 0
     for n in 1..300 {
         let steps = collatz(n, &memo)
         if steps > longest { longest = steps }
     }
     print(f"collatz below 300: longest {longest} steps, through 27 in {collatz(27, &memo)}; the memo holds {memo.len()} after {memo.evictions()} evictions")
 
-    var words = trie[int]()
+    mut words = trie[int]()
     for (i, w) in enumerate(strings.split("tea ten to inn in tent i team teapot", " ").into_iter()) {
         words.insert(w, int(i))
     }
@@ -342,10 +342,10 @@ fn selftest() -> Result[(), string] {
     print(f"x*:  {words.with_prefix("x").len()} words; all: {words.with_prefix("").len()} words in {words.nodes.len()} nodes")
     print(f"tent is {words.get("tent") or -1}, te is {words.get("te") or -1}, tents is {words.get("tents") or -1}")
 
-    var seen = bloom(2048, 4)
+    mut seen = bloom(2048, 4)
     for i in 0..200 { seen.add(f"key{i}") }
-    var members = 0
-    var strangers = 0
+    mut members = 0
+    mut strangers = 0
     for i in 0..200 {
         if seen.may_contain(f"key{i}") { members += 1 }
     }
@@ -367,7 +367,7 @@ fn main() -> Result[(), Error] {
             }
         }
     }
-    var flags = flag.set("lru", "replay a trace of get and put lines through a cache")
+    mut flags = flag.set("lru", "replay a trace of get and put lines through a cache")
     flags.int("cap", "n", 4, "entries the cache holds")
     flags.parse_or_exit(args)
     let cap = flags.get_int("cap")
@@ -383,8 +383,8 @@ fn main() -> Result[(), Error] {
             os.exit(1)
         }
     }
-    var bounded = lru[string, string](size(cap))
-    var all = Unbounded[string, string]{ entries: Map[string, string]() }
+    mut bounded = lru[string, string](size(cap))
+    mut all = Unbounded[string, string]{ entries: Map[string, string]() }
     print(f"{cap} entries: {replay(&bounded, ops)}")
     print(f"no bound: {replay(&all, ops)}")
     print(f"newest first: {strings.join(bounded.keys(), " ")}")

@@ -69,8 +69,8 @@ fn main() {
     print(f"{chain(Some(6))} {chain(Some(4))} {chain(Some(3))} {chain(Some(1))} {chain(None)}")
     print(f"{through_if_let(Some(6))} {through_if_let(Some(1))} {through_if_let(None)}")
     print(f"{owned(Some("a"), true)} {owned(Some("b"), false)} {owned(None, true)}")
-    var evens = 0
-    var odds = 0
+    mut evens = 0
+    mut odds = 0
     count(Some(2), &evens, &odds)
     count(Some(3), &evens, &odds)
     count(Some(5), &evens, &odds)

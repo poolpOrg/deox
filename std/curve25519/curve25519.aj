@@ -210,7 +210,7 @@ fn fe_sq(f: Fe) -> Fe {
 
 // f squared n times: f^(2^n).
 fn fe_sqn(f: Fe, n: int) -> Fe {
-    var r = fe_sq(f)
+    mut r = fe_sq(f)
     for _ in 1..n { r = fe_sq(r) }
     return r
 }
@@ -278,23 +278,23 @@ fn fe_to_bytes(f: Fe) -> [32]u8 {
     let r = fe_reduce(f.v[0], f.v[1], f.v[2], f.v[3], f.v[4])
     // r is below 2p. q is 1 when it is p or more: adding 19 then
     // carries out of the top.
-    var q = u64.wrapping_add(r.v[0], 19) >> 51
+    mut q = u64.wrapping_add(r.v[0], 19) >> 51
     q = u64.wrapping_add(r.v[1], q) >> 51
     q = u64.wrapping_add(r.v[2], q) >> 51
     q = u64.wrapping_add(r.v[3], q) >> 51
     q = u64.wrapping_add(r.v[4], q) >> 51
     // r - qp = r + 19q - 2^255 q: add 19q and drop the carry out.
-    var l0 = u64.wrapping_add(r.v[0], u64.wrapping_mul(q, 19))
-    var l1 = u64.wrapping_add(r.v[1], l0 >> 51)
+    mut l0 = u64.wrapping_add(r.v[0], u64.wrapping_mul(q, 19))
+    mut l1 = u64.wrapping_add(r.v[1], l0 >> 51)
     l0 = l0 & mask
-    var l2 = u64.wrapping_add(r.v[2], l1 >> 51)
+    mut l2 = u64.wrapping_add(r.v[2], l1 >> 51)
     l1 = l1 & mask
-    var l3 = u64.wrapping_add(r.v[3], l2 >> 51)
+    mut l3 = u64.wrapping_add(r.v[3], l2 >> 51)
     l2 = l2 & mask
-    var l4 = u64.wrapping_add(r.v[4], l3 >> 51)
+    mut l4 = u64.wrapping_add(r.v[4], l3 >> 51)
     l3 = l3 & mask
     l4 = l4 & mask
-    var out = [32]u8{}
+    mut out = [32]u8{}
     store8(&out, 0, l0 | (l1 << 51))
     store8(&out, 8, (l1 >> 13) | (l2 << 38))
     store8(&out, 16, (l2 >> 26) | (l3 << 25))
@@ -310,7 +310,7 @@ fn eq_u64(a: u64, b: u64) -> u64 {
 
 // 1 when the 32 bytes are all zero, without a branch.
 fn zero32(b: [32]u8) -> u64 {
-    var acc: u8 = 0
+    mut acc: u8 = 0
     for i in 0..size(32) { acc = acc | b[i] }
     return eq_u64(u64(acc), 0)
 }
@@ -362,15 +362,15 @@ fn fe_cswap(f: inout Fe, g: inout Fe, swap: u64) {
 /// modulo p. The result is all zeros for a point of low order, which
 /// the caller must refuse. Constant time in both arguments.
 pub fn x25519(scalar: [32]u8, u: [32]u8) -> [32]u8 {
-    var k = scalar
+    mut k = scalar
     k[0] = k[0] & 248
     k[31] = (k[31] & 127) | 64
     let x1 = fe_from_bytes(u)
-    var x2 = fe_one()
-    var z2 = fe_zero()
-    var x3 = x1
-    var z3 = fe_one()
-    var swap: u64 = 0
+    mut x2 = fe_one()
+    mut z2 = fe_zero()
+    mut x3 = x1
+    mut z3 = fe_one()
+    mut swap: u64 = 0
     for i in 0..size(255) {
         let t = 254 - i
         let bit = u64(k[t >> 3] >> u8.truncate(t & 7)) & 1
@@ -401,7 +401,7 @@ pub fn x25519(scalar: [32]u8, u: [32]u8) -> [32]u8 {
 /// same answer as `x25519(scalar, nine)`, about three times faster: it
 /// goes through the table of `base_mul`. Constant time.
 pub fn x25519_base(scalar: [32]u8) -> [32]u8 {
-    var wide = [64]u8{}
+    mut wide = [64]u8{}
     for i in 0..size(32) { wide[i] = scalar[i] }
     wide[0] = wide[0] & 248
     wide[31] = (wide[31] & 127) | 64
@@ -424,14 +424,14 @@ pub struct Scalar {
 // without a branch.
 fn sc_sub(a: [5]u64, b: [5]u64) -> [5]u64 {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
-    var d = [5]u64{}
-    var borrow: u64 = 0
+    mut d = [5]u64{}
+    mut borrow: u64 = 0
     for i in 0..size(5) {
         borrow = u64.wrapping_sub(a[i], u64.wrapping_add(b[i], borrow >> 63))
         d[i] = borrow & mask
     }
     let under = u64.wrapping_sub(0, borrow >> 63)
-    var carry: u64 = 0
+    mut carry: u64 = 0
     for i in 0..size(5) {
         carry = u64.wrapping_add(u64.wrapping_add(carry >> 52, d[i]), const_l[i] & under)
         d[i] = carry & mask
@@ -442,8 +442,8 @@ fn sc_sub(a: [5]u64, b: [5]u64) -> [5]u64 {
 // a + b modulo L, for a and b below L.
 fn sc_add(a: [5]u64, b: [5]u64) -> [5]u64 {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
-    var s = [5]u64{}
-    var carry: u64 = 0
+    mut s = [5]u64{}
+    mut carry: u64 = 0
     for i in 0..size(5) {
         carry = u64.wrapping_add(u64.wrapping_add(a[i], b[i]), carry >> 52)
         s[i] = carry & mask
@@ -456,24 +456,24 @@ fn sc_add(a: [5]u64, b: [5]u64) -> [5]u64 {
 fn sc_montgomery_mul(a: [5]u64, b: [5]u64) -> [5]u64 {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
     // The nine columns of the product, each below 5 * 2^104.
-    var z = [9]u128{}
+    mut z = [9]u128{}
     for i in 0..size(5) {
         for j in 0..size(5) { z[i + j] = u128.wrapping_add(z[i + j], m(a[i], b[j])) }
     }
     // Five multiples of L, chosen limb by limb, clear the low 260 bits;
     // what is left above them is the result, below 2L.
-    var n = [5]u64{}
-    var carry: u128 = 0
+    mut n = [5]u64{}
+    mut carry: u128 = 0
     for i in 0..size(5) {
-        var sum = u128.wrapping_add(carry, z[i])
+        mut sum = u128.wrapping_add(carry, z[i])
         for j in 0..i { sum = u128.wrapping_add(sum, m(n[j], const_l[i - j])) }
         let p = u64.wrapping_mul(u64.truncate(sum), const_lfactor) & mask
         n[i] = p
         carry = u128.wrapping_add(sum, m(p, const_l[0])) >> 52
     }
-    var r = [5]u64{}
+    mut r = [5]u64{}
     for i in size(5)..size(9) {
-        var sum = u128.wrapping_add(carry, z[i])
+        mut sum = u128.wrapping_add(carry, z[i])
         for j in i - 4..size(5) { sum = u128.wrapping_add(sum, m(n[j], const_l[i - j])) }
         r[i - 5] = u64.truncate(sum) & mask
         carry = sum >> 52
@@ -540,7 +540,7 @@ pub fn scalar_canonical(b: [32]u8) -> Option[Scalar] {
         ((w2 >> 28) | (w3 << 36)) & mask,
         w3 >> 16,
     ]
-    var borrow: u64 = 0
+    mut borrow: u64 = 0
     for i in 0..size(5) { borrow = u64.wrapping_sub(v[i], u64.wrapping_add(const_l[i], borrow >> 63)) }
     if borrow >> 63 == 0 { return None }
     return Some(Scalar{ v: v })
@@ -548,7 +548,7 @@ pub fn scalar_canonical(b: [32]u8) -> Option[Scalar] {
 
 /// The scalar as 32 little-endian bytes. Constant time.
 pub fn (s: Scalar) bytes() -> [32]u8 {
-    var out = [32]u8{}
+    mut out = [32]u8{}
     store8(&out, 0, s.v[0] | (s.v[1] << 52))
     store8(&out, 8, (s.v[1] >> 12) | (s.v[2] << 40))
     store8(&out, 16, (s.v[2] >> 24) | (s.v[3] << 28))
@@ -701,7 +701,7 @@ pub fn (p: Point) equal(q: Point) -> bool {
 pub fn (p: Point) encode() -> [32]u8 {
     let zinv = fe_invert(p.z)
     let x = fe_mul(p.x, zinv)
-    var out = fe_to_bytes(fe_mul(p.y, zinv))
+    mut out = fe_to_bytes(fe_mul(p.y, zinv))
     out[31] = out[31] ^ u8.truncate(fe_is_negative(x) << 7)
     return out
 }
@@ -727,7 +727,7 @@ pub fn decode(b: [32]u8) -> Option[Point] {
     let v = fe_add(fe_mul(yy, Fe{ v: const_d }), fe_one())
     let v3 = fe_mul(fe_sq(v), v)
     let v7 = fe_mul(fe_sq(v3), v)
-    var x = fe_mul(fe_mul(u, v3), fe_pow_p58(fe_mul(u, v7)))
+    mut x = fe_mul(fe_mul(u, v3), fe_pow_p58(fe_mul(u, v7)))
     let vxx = fe_mul(v, fe_sq(x))
     if fe_eq(vxx, u) == 0 {
         if fe_eq(vxx, fe_neg(u)) == 0 { return None }
@@ -767,7 +767,7 @@ fn lookup(i: size, digit: u64) -> Affine {
     let neg_mask = u64.wrapping_sub(0, negative)
     let magnitude = u64.wrapping_sub(digit ^ neg_mask, neg_mask)
     // The neutral element, which a digit of zero keeps.
-    var t = [15]u64{}
+    mut t = [15]u64{}
     t[0] = 1
     t[5] = 1
     for j in 0..size(8) {
@@ -794,12 +794,12 @@ fn lookup(i: size, digit: u64) -> Affine {
 pub fn base_mul(s: Scalar) -> Point {
     let b = s.bytes()
     // The digits, as two's complement words.
-    var e = [64]u64{}
+    mut e = [64]u64{}
     for i in 0..size(32) {
         e[2 * i] = u64(b[i] & 15)
         e[2 * i + 1] = u64(b[i] >> 4)
     }
-    var carry: u64 = 0
+    mut carry: u64 = 0
     for i in 0..size(63) {
         let v = u64.wrapping_add(e[i], carry)
         carry = u64.wrapping_add(v, 8) >> 4
@@ -808,7 +808,7 @@ pub fn base_mul(s: Scalar) -> Point {
     e[63] = u64.wrapping_add(e[63], carry)
     // The odd digits, times 16, then the even ones: row i of the table
     // holds the multiples of 256^i * B.
-    var h = identity()
+    mut h = identity()
     for i in 0..size(32) { h = to_point(add_affine(h, lookup(i, e[2 * i + 1]))) }
     h = to_point(double(to_projective(double(to_projective(double(to_projective(double_point(h))))))))
     for i in 0..size(32) { h = to_point(add_affine(h, lookup(i, e[2 * i]))) }
@@ -820,11 +820,11 @@ pub fn base_mul(s: Scalar) -> Point {
 // scalar. Variable time.
 fn slide(s: Scalar) -> [256]int {
     let b = s.bytes()
-    var r = [256]int{}
+    mut r = [256]int{}
     for i in 0..size(256) { r[i] = int((b[i >> 3] >> u8.truncate(i & 7)) & 1) }
     for i in 0..size(256) {
         if r[i] == 0 { continue }
-        var k: size = 1
+        mut k: size = 1
         while k <= 6 && i + k < 256 {
             if r[i + k] != 0 {
                 let shifted = r[i + k] << int(k)
@@ -834,7 +834,7 @@ fn slide(s: Scalar) -> [256]int {
                 } else if r[i] - shifted >= -15 {
                     r[i] -= shifted
                     // Borrowed from above: carry a one up to the next zero.
-                    var j = i + k
+                    mut j = i + k
                     while j < 256 {
                         if r[j] == 0 {
                             r[j] = 1
@@ -860,16 +860,16 @@ pub fn double_base_mul(a: Scalar, p: Point, b: Scalar) -> Point {
     let aslide = slide(a)
     let bslide = slide(b)
     // p, 3p, 5p, ..., 15p.
-    var odd = [8]Cached{}
+    mut odd = [8]Cached{}
     odd[0] = to_cached(p)
     let p2 = to_point(double_point(p))
     for i in 1..size(8) { odd[i] = to_cached(to_point(add(p2, odd[i - 1]))) }
-    var top: int = 255
+    mut top: int = 255
     while top >= 0 && aslide[size(top)] == 0 && bslide[size(top)] == 0 { top -= 1 }
-    var r = identity()
-    var i = top
+    mut r = identity()
+    mut i = top
     while i >= 0 {
-        var t = double_point(r)
+        mut t = double_point(r)
         let da = aslide[size(i)]
         if da > 0 {
             t = add(to_point(t), odd[size(da / 2)])

@@ -30,7 +30,7 @@ fn show(v: Value) -> string {
         Sym(s)     => s.copy()
         Bool(b)    => if b { "#t" } else { "#f" }
         List(xs)   => {
-            var parts = List[string]()
+            mut parts = List[string]()
             for x in xs { parts.push(show(x)) }
             f"({strings.join(parts, " ")})"
         }
@@ -43,8 +43,8 @@ fn show(v: Value) -> string {
 
 fn tokenize(src: string) -> List[string] {
     let spaced = strings.replace(strings.replace(src, "(", " ( "), ")", " ) ")
-    var out = List[string]()
-    var it = strings.fields(spaced)
+    mut out = List[string]()
+    mut it = strings.fields(spaced)
     while let Some(t) = it.next() { out.push(t) }
     return out
 }
@@ -56,7 +56,7 @@ fn parse(tokens: List[string], pos: inout size) -> Result[Value, string] {
     }
     pos += 1
     if tok == "(" {
-        var items = List[Value]()
+        mut items = List[Value]()
         loop {
             match tokens.get(pos) {
                 Some(t) => { if t == ")" { pos += 1; break } }
@@ -95,7 +95,7 @@ fn child_env(parent: own ref mut Env) -> ref mut Env {
 // ---- evaluation
 
 fn eval_list(items: List[Value], env: ref mut Env) -> Result[List[Value], string] {
-    var out = List[Value]()
+    mut out = List[Value]()
     for x in items { out.push(eval(x.copy(), env.copy())?) }
     return Ok(out)
 }
@@ -109,8 +109,8 @@ fn num(v: Value) -> Result[int, string] {
 
 fn apply_builtin(name: string, args: own List[Value]) -> Result[Value, string] {
     if name == "+" || name == "*" || name == "-" {
-        var acc = if name == "*" { 1 } else { 0 }
-        var first = true
+        mut acc = if name == "*" { 1 } else { 0 }
+        mut first = true
         for a in args {
             let n = num(a.copy())?
             if name == "+" { acc += n }
@@ -134,13 +134,13 @@ fn apply_builtin(name: string, args: own List[Value]) -> Result[Value, string] {
         if name == "null?" { return Ok(Bool(xs.len() == 0)) }
         if xs.len() == 0 { return Err(f"{name} of an empty list") }
         if name == "car" { return Ok((xs.get(0) or Num(0)).copy()) }
-        var rest = List[Value]()
+        mut rest = List[Value]()
         for i in 1..xs.len() { rest.push((xs.get(i) or Num(0)).copy()) }
         return Ok(List(rest))
     }
     if name == "cons" {
         let head = (args.get(0) or Num(0)).copy()
-        var out = List[Value]()
+        mut out = List[Value]()
         out.push(head)
         match args.get(1) {
             Some(List(xs)) => { for x in xs { out.push(x.copy()) } }
@@ -183,7 +183,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                                     Some(Sym(n)) => n.copy()
                                     _            => return Err("define needs a name")
                                 }
-                                var params = List[string]()
+                                mut params = List[string]()
                                 for i in 1..sig.len() {
                                     match sig.get(i) {
                                         Some(Sym(p)) => params.push(p.copy())
@@ -199,7 +199,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                         }
                     }
                     if form == "lambda" {
-                        var params = List[string]()
+                        mut params = List[string]()
                         match items.get(1) {
                             Some(List(ps)) => {
                                 for p in ps {
@@ -215,7 +215,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
                         return Ok(Lambda(ref Closure{ params: params, body: body, env: env.copy() }))
                     }
                     if form == "begin" {
-                        var last = Value.List(List[Value]())
+                        mut last = Value.List(List[Value]())
                         for i in 1..items.len() {
                             last = eval((items.get(i) or Num(0)).copy(), env.copy())?
                         }
@@ -226,7 +226,7 @@ fn eval(expr: own Value, env: ref mut Env) -> Result[Value, string] {
             }
             // A call: evaluate the operator and the operands.
             let op = eval(head, env.copy())?
-            var args = List[Value]()
+            mut args = List[Value]()
             for i in 1..items.len() {
                 args.push(eval((items.get(i) or Num(0)).copy(), env.copy())?)
             }
@@ -258,8 +258,8 @@ fn global_env() -> ref mut Env {
 
 fn run(src: string, env: ref mut Env) -> Result[string, string] {
     let tokens = tokenize(src)
-    var pos: size = 0
-    var last = ""
+    mut pos: size = 0
+    mut last = ""
     while pos < tokens.len() {
         let expr = parse(tokens, &pos)?
         let v = eval(expr, env.copy())?

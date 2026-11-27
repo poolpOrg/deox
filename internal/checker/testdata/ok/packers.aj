@@ -30,7 +30,7 @@ struct Src {
 }
 
 fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
-    var n = s.data.len() - s.pos
+    mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > 7 { n = 7 }
     let out = s.data[s.pos..s.pos + n].copy()
@@ -55,24 +55,24 @@ fn report(name: string, whole: string, streamed: string) {
 
 fn main() -> Result[(), Error] {
     let text = zstd.decompress(unhex(by_zstd)).wrap("zstd")?
-    var zr = zstd.reader(Src{ data: unhex(by_zstd), pos: 0 })
+    mut zr = zstd.reader(Src{ data: unhex(by_zstd), pos: 0 })
     report("zstd", text, io.read_all(&zr).wrap("zstd reader")?)
-    var lr = lz4.reader(Src{ data: unhex(by_lz4), pos: 0 })
+    mut lr = lz4.reader(Src{ data: unhex(by_lz4), pos: 0 })
     report("lz4", lz4.decompress(unhex(by_lz4)).wrap("lz4")?, io.read_all(&lr).wrap("lz4 reader")?)
-    var xr = xz.reader(Src{ data: unhex(by_xz), pos: 0 })
+    mut xr = xz.reader(Src{ data: unhex(by_xz), pos: 0 })
     report("xz", xz.decompress(unhex(by_xz)).wrap("xz")?, io.read_all(&xr).wrap("xz reader")?)
-    var ar = xz.lzma_reader(Src{ data: unhex(by_lzma), pos: 0 })
+    mut ar = xz.lzma_reader(Src{ data: unhex(by_lzma), pos: 0 })
     report("lzma", xz.decompress_lzma(unhex(by_lzma)).wrap("lzma")?, io.read_all(&ar).wrap("lzma reader")?)
-    var br = bzip2.reader(Src{ data: unhex(by_bzip2), pos: 0 })
+    mut br = bzip2.reader(Src{ data: unhex(by_bzip2), pos: 0 })
     report("bzip2", bzip2.decompress(unhex(by_bzip2)).wrap("bzip2")?, io.read_all(&br).wrap("bzip2 reader")?)
 
     // Compressed here and read back, at every zstd level and with both
     // kinds of lz4 block.
-    var ok = true
+    mut ok = true
     for level in 1..10 {
         if zstd.decompress(zstd.compress(text, level)).wrap("zstd round trip")? != text { ok = false }
     }
-    var alone = lz4.options()
+    mut alone = lz4.options()
     alone.independent = true
     alone.block_size = 4
     if lz4.decompress(lz4.compress(text)).wrap("lz4 round trip")? != text { ok = false }

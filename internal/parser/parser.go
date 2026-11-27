@@ -132,6 +132,29 @@ func declKind(t token.Token) token.Kind {
 	return t.Kind
 }
 
+// binding reads the word that opens a binding, let or mut, and reports
+// whether the binding is mutable. var and let mut are refused with the
+// spelling that replaces them, and read as mut.
+func (p *Parser) binding() bool {
+	pos := p.tok.Pos
+	switch p.tok.Kind {
+	case token.VAR:
+		p.errorf(pos, "a mutable binding is declared with mut, not var: mut x = ...")
+		p.next()
+		return true
+	case token.MUT:
+		p.next()
+		return true
+	}
+	p.next()
+	if p.is(token.MUT) {
+		p.errorf(pos, "a binding is let or mut, not both: write mut x = ... for one that changes")
+		p.next()
+		return true
+	}
+	return false
+}
+
 func (p *Parser) gotWord(w string) bool {
 	if p.isWord(w) {
 		p.next()
@@ -312,7 +335,7 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 		// An attribute may sit on its own line above the declaration.
 		if p.is(token.NEWLINE) && p.peek(1).Kind != token.EOF && p.peek(1).Kind != token.NEWLINE {
 			switch declKind(p.peek(1)) {
-			case token.FN, token.STRUCT, token.ENUM, token.INTERFACE, token.TYPE, token.PUB, token.LET, token.VAR, token.EXTERN, token.AT:
+			case token.FN, token.STRUCT, token.ENUM, token.INTERFACE, token.TYPE, token.PUB, token.LET, token.MUT, token.VAR, token.EXTERN, token.AT:
 				p.next()
 			}
 		}
@@ -342,9 +365,8 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 		}
 		d.Path = p.expectString()
 		return d
-	case token.LET, token.VAR:
-		mutable := p.is(token.VAR)
-		p.next()
+	case token.LET, token.MUT, token.VAR:
+		mutable := p.binding()
 		d := &ast.ValueDecl{At: pos, Attrs: attrs, Pub: pub, Mutable: mutable, Name: p.expectIdent()}
 		if p.got(token.COLON) {
 			d.Type = p.parseType()
@@ -852,9 +874,8 @@ func (p *Parser) parseStmt() ast.Stmt {
 		panic(bailout{})
 	}
 	switch p.tok.Kind {
-	case token.LET, token.VAR:
-		mutable := p.is(token.VAR)
-		p.next()
+	case token.LET, token.MUT, token.VAR:
+		mutable := p.binding()
 		s := &ast.LetStmt{At: pos, Mutable: mutable, Pattern: p.parsePattern()}
 		if p.got(token.COLON) {
 			s.Type = p.parseType()

@@ -41,7 +41,7 @@ fn main() {
     let tip = Money{ cents: 50 }
     print(f"{coffee + tip} and back: {coffee + tip + -tip}")
 
-    var order = Order.Cancelled
+    mut order = Order.Cancelled
     add_item(&order, coffee)
     add_item(&order, tip)
     if let Open(items, total) = order {

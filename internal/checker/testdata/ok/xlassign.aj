@@ -24,7 +24,7 @@ fn noisy(n: int) -> Noisy { return Noisy{ name: f"noisy-{n}" } }
 fn set(x: inout string) { x = "set" }
 
 fn main() {
-    var list = List[Noisy]()
+    mut list = List[Noisy]()
     list.push(noisy(1))
     list.push(noisy(2))
     let h = ref mut M{ a: noisy(0), inner: Inner{ f: noisy(3), hits: 0 }, list: list, pair: (1, "one") }

@@ -3,7 +3,7 @@
 //
 //   let out = process.run("git", args)?
 //   if out.status != 0 { eprint(out.stderr) }
-//   var child = process.start("cat", List[string]())?
+//   mut child = process.start("cat", List[string]())?
 import "io"
 import "os"
 import "context"
@@ -51,10 +51,10 @@ pub fn command(cmd: string, args: own List[string]) -> Command {
 /// Runs the command to completion, with nothing on its standard
 /// input, and captures both outputs.
 pub fn (c: Command) run() -> Result[Output, io.Error] {
-    var child = c.start()?
+    mut child = c.start()?
     let input = child.stdin()
     input.close()
-    var out = child.stdout()
+    mut out = child.stdout()
     let errs = chan string(1)
     spawn drain(child.stderr(), errs.copy())
     let stdout = io.read_all(&out)?
@@ -91,7 +91,7 @@ pub fn start(cmd: string, args: List[string]) -> Result[Child, io.Error] {
 
 // drain reads a stream to its end and delivers it.
 fn drain(f: own os.File, out: own chan string) {
-    var src = f
+    mut src = f
     out <- (io.read_all(&src) or "")
 }
 
@@ -121,18 +121,18 @@ pub fn (c: Command) run_ctx(ctx: context.Context) -> Result[Output, io.Error] {
 /// Runs the command like run(), but ends it with Terminate once stop
 /// receives or closes.
 pub fn (c: Command) run_until(stop: own chan ()) -> Result[Output, io.Error] {
-    var child = c.start()?
+    mut child = c.start()?
     let pid = child.pid()
     let input = child.stdin()
     input.close()
-    var out = child.stdout()
+    mut out = child.stdout()
     let errs = chan string(1)
     spawn drain(child.stderr(), errs.copy())
     let outs = chan string(1)
     spawn drain(out, outs.copy())
     let done = chan Result[int, io.Error](1)
     spawn await(child, done.copy())
-    var status: Result[int, io.Error] = Ok(0)
+    mut status: Result[int, io.Error] = Ok(0)
     select {
         case r := <-done: status = r or Ok(0)
         case <-stop: {

@@ -67,7 +67,7 @@ fn main() {
     print(f"{t("l", 1) < t("r", 2)}")
     print(s("l") + s("m") + s("r"))
     print(f"{s("l") == s("r")}")
-    var n = 1
+    mut n = 1
     print(f"{n + bump(&n)}")
     print(f"{bump(&n) + n}")
     print(f"{n * 2 + bump(&n) * 3 + n}")
@@ -102,14 +102,14 @@ fn main() {
     print(f"{t("a", 1)} {t("b", 2)} {t("c", 3)}")
     print(f"{n} {bump(&n)} {n}")
     print("index")
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(7)
     xs.push(8)
     print(f"{xs[size(t("i", 0))] + xs[size(t("j", 1))]}")
     print(f"{xs.len() + grow(&xs)}")
     print(f"{grow(&xs) + xs.len()}")
     print(f"{xs[0] + int(grow(&xs))}")
-    var grid = [[1, 2], [3, 4]]
+    mut grid = [[1, 2], [3, 4]]
     print(f"{grid[size(t("row", 1))][size(t("col", 0))]}")
     print("conditions")
     if n < bump(&n) { print("then") } else { print("else") }
@@ -128,7 +128,7 @@ fn main() {
     for i in t("lo", 0)..t("hi", 2) { print(f"{i}") }
     print(f"{xs[size(t("from", 1))..size(t("to", 3))].len()}")
     print("assignment")
-    var ys = List[int]()
+    mut ys = List[int]()
     ys.push(1)
     ys[size(t("target", 0))] = t("value", 5)
     print(f"{ys[0]}")
@@ -136,7 +136,7 @@ fn main() {
     print(f"{ys.len()} {ys[0]}")
     n = n + bump(&n)
     print(f"{n}")
-    var q = P{ a: 0, b: 0, c: 0 }
+    mut q = P{ a: 0, b: 0, c: 0 }
     q.a = bump(&q.a) + q.a
     print(f"{q.a}")
     n += bump(&n)
@@ -147,14 +147,14 @@ fn main() {
     print(f"{t("a", 0) > 0 && t("b", 1) > 0} {t("c", 1) > 0 || t("d", 1) > 0}")
     print(f"{xs.get(size(t("k", 99))) or t("fallback", -1)}")
     print("a change before a read, and reads that are copies")
-    var names = List[string]()
+    mut names = List[string]()
     names.push(f"first-{n}")
     names.push(f"second-{n}")
     print(f"{refill(&names) == names[0]}")
     print(f"{names[0]} {refill(&names)} {names.len()}")
     print(f"{names[0].len() == refill(&names).len()}")
     print(f"{names[0].copy() == refill(&names)}")
-    var pr = Pair{ name: f"pair-{n}", count: 0 }
+    mut pr = Pair{ name: f"pair-{n}", count: 0 }
     print(f"{pr.name == count_up(&pr.count)}")
     print("nested")
     print(f"{three(t("a", 1) + t("b", 2), [t("c", 3), t("d", 4)][size(t("e", 1))], t("f", 5) * n)}")

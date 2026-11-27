@@ -49,10 +49,10 @@ fn (p: P) plus(n: int) -> int { return p.x + n }
 fn (p: P) equals(o: P) -> bool { return p.x == o.x && p.y == o.y }
 
 fn main() {
-    var p = P{ x: 1, y: 2 }
-    var t = (1, 2)
-    var a = [1, 2, 3, 4]
-    var c = Color.Red
+    mut p = P{ x: 1, y: 2 }
+    mut t = (1, 2)
+    mut a = [1, 2, 3, 4]
+    mut c = Color.Red
     print(f"{first(p, bump(&p.x))}")      // ERROR "p is changed here while another operand of the same call borrows from it"
     print(f"{first_own(p, bump(&p.x))}")  // ERROR "p is changed here while another operand of the same call borrows from it"
     print(f"{pair(t, bump(&t.0))}")       // ERROR "t is changed here while another operand of the same call borrows from it"

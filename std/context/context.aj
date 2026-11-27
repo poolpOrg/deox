@@ -120,9 +120,9 @@ pub fn with_cancel(parent: Context) -> Context {
 /// A child that is also done once the Unix time in nanoseconds at_ns
 /// passes; an earlier deadline of the parent's stands.
 pub fn with_deadline(parent: Context, at_ns: int) -> Context {
-    var at = at_ns
+    mut at = at_ns
     if parent.deadline_ns != 0 && parent.deadline_ns < at { at = parent.deadline_ns }
-    var child = with_cancel(parent)
+    mut child = with_cancel(parent)
     child.deadline_ns = at
     if child.is_done() { return child }
     let left = at - time.unix_nanos()

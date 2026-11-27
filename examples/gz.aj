@@ -20,18 +20,18 @@ import "strings"
 import "zlib"
 
 fn pack(src: string, dst: string) -> Result[(), gzip.Error] {
-    var input = os.open(src)?
-    var h = gzip.header()
+    mut input = os.open(src)?
+    mut h = gzip.header()
     h.name = path.base(src)
-    var w = gzip.writer_with(os.create(dst)?, flate.default_level, h)?
+    mut w = gzip.writer_with(os.create(dst)?, flate.default_level, h)?
     discard io.copy(&w, &input)?
     w.close()?
     return Ok(())
 }
 
 fn unpack(src: string, dst: string) -> Result[(), gzip.Error] {
-    var r = gzip.reader(os.open(src)?)
-    var output = os.create(dst)?
+    mut r = gzip.reader(os.open(src)?)
+    mut output = os.create(dst)?
     loop {
         let piece = r.read_some(65536)?
         if piece.len() == 0 { break }
@@ -42,8 +42,8 @@ fn unpack(src: string, dst: string) -> Result[(), gzip.Error] {
 
 // noise is n bytes from a linear congruential generator.
 fn noise(seed: u64, n: size) -> string {
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -54,8 +54,8 @@ fn noise(seed: u64, n: size) -> string {
 // prose is about n bytes of words picked by the same generator.
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("it was the best of times worst age wisdom foolishness epoch belief incredulity season light darkness spring hope winter despair we had everything before us nothing", " ")
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[size(state >> 33) % words.len()])
@@ -66,8 +66,8 @@ fn prose(seed: u64, n: size) -> string {
 
 // row compresses data at four levels and checks that each comes back.
 fn row(name: string, data: string) -> Result[(), Error] {
-    var sizes = strbuf()
-    var exact = true
+    mut sizes = strbuf()
+    mut exact = true
     for level in [0, 1, 6, 9] {
         let packed = flate.deflate(data, level)
         sizes.push(f"{packed.len():8}")
@@ -93,7 +93,7 @@ fn selftest() -> Result[(), Error] {
     print("")
     print("input              bytes  stored level 1 level 6 level 9    gzip  crc-32    exact")
     let text = prose(1, 100000)
-    var every = strbuf()
+    mut every = strbuf()
     for b in 0..256 { every.push_byte(u8(b)) }
     row("empty", "")?
     row("one byte", "A")?

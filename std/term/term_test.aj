@@ -43,7 +43,7 @@ import "time"
 // of a test that fails on a system this was not written on.
 fn differ(a: string, b: string) -> string {
     if a.len() != b.len() { return f"{a.len()} bytes and {b.len()}" }
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..a.len() {
         if a[i] != b[i] { out.push(f" byte {i}: {a[i]:02x} became {b[i]:02x};") }
     }
@@ -91,7 +91,7 @@ fn leaves_early(tty: own os.File) -> bool {
 
 @test fn a_window_change_is_heard() -> Result[(), io.Error] {
     let changes = window_changes()
-    var args = List[string]()
+    mut args = List[string]()
     args.push("-WINCH")
     args.push(f"{os.pid()}")
     discard process.command("kill", args).run()?

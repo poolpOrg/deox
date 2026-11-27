@@ -83,7 +83,7 @@ func (g *Gen) enterRange(s *ast.ForStmt) func() {
 // lenSource returns the variable xs when e is xs.len() and xs cannot be
 // assigned, pushed to or shortened while a loop over 0..xs.len() runs:
 // a borrowed parameter or a `let`, whose value is fixed, or a slice
-// that is not a `var` (a view never changes its own length).
+// that is not a `mut` (a view never changes its own length).
 func (g *Gen) lenSource(e ast.Expr) *types.Var {
 	for {
 		p, ok := e.(*ast.ParenExpr)

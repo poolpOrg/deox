@@ -29,9 +29,9 @@ fn bad(name: string, stream: string) {
 // output about `room` bytes at a time. Data after the stream is an
 // error here as it is for inflate.
 fn in_pieces(data: string, step: size, room: size) -> Result[string, Error] {
-    var z = inflater()
-    var out = strbuf()
-    var at: size = 0
+    mut z = inflater()
+    mut out = strbuf()
+    mut at: size = 0
     loop {
         match z.run(&out, out.len() + room)? {
             Done      => break
@@ -90,8 +90,8 @@ fn in_pieces(data: string, step: size, room: size) -> Result[string, Error] {
 
 // noise is n bytes from a linear congruential generator.
 fn noise(seed: u64, n: size) -> string {
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -103,8 +103,8 @@ fn noise(seed: u64, n: size) -> string {
 // the same generator: text as a compressor sees it.
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them write would like so these her long make thing see him two has look more day could go come did number sound no most people my over know water than call first who may down side been now find", " ")
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         let pick = size(state >> 33) % (words.len() + 8)
@@ -119,7 +119,7 @@ fn prose(seed: u64, n: size) -> string {
 }
 
 fn every_byte() -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for b in 0..256 { sb.push_byte(u8(b)) }
     return sb.into_string()
 }
@@ -128,7 +128,7 @@ fn every_byte() -> string {
 // inflate and from an Inflater fed in pieces. It returns the size at
 // level 6.
 fn round_trip(name: string, data: string) -> size {
-    var at_six: size = 0
+    mut at_six: size = 0
     for level in 0..10 {
         let packed = deflate(data, level)
         if level == 6 { at_six = packed.len() }
@@ -235,14 +235,14 @@ fn round_trip(name: string, data: string) -> size {
 
 @test fn inflate_into_finds_the_end() -> Result[(), Error] {
     let packed = deflate("the stream", 6)
-    var out = strbuf()
+    mut out = strbuf()
     out.push("before: ")
     let used = inflate_into(&out, packed + "trailer", 100)?
     assert(used == packed.len(), f"the stream is {packed.len()} bytes, not {used}")
     assert(out.into_string() == "before: the stream", "the output is appended")
     // Two streams in one buffer do not share a window: the second
     // cannot reach into the first one's output.
-    var both = strbuf()
+    mut both = strbuf()
     discard inflate_into(&both, hex.decode("4b040000") or "", 100)?
     match inflate_into(&both, hex.decode("030200") or "", 100) {
         Err(Corrupt(_)) => { }
@@ -254,7 +254,7 @@ fn round_trip(name: string, data: string) -> size {
 @test fn an_inflater_takes_any_pieces() {
     let text = prose(21, 120000)
     let packed = deflate(text, 6)
-    var step: size = 1
+    mut step: size = 1
     while step < 5000 {
         match in_pieces(packed, step, step * 7 % 1000 + 1) {
             Ok(back) => assert(back == text, f"pieces of {step}: wrong output")
@@ -263,9 +263,9 @@ fn round_trip(name: string, data: string) -> size {
         step = step * 3 + 1
     }
     // What is fed past the end is given back.
-    var z = inflater()
+    mut z = inflater()
     z.feed(packed + "next")
-    var out = strbuf()
+    mut out = strbuf()
     match z.run(&out, 1000000) {
         Ok(Done) => assert(z.done() && z.unread() == "next" && z.consumed() == packed.len(), "the rest is unread")
         _        => assert(false, "the stream did not end")
@@ -275,10 +275,10 @@ fn round_trip(name: string, data: string) -> size {
 @test fn a_deflater_takes_any_pieces() -> Result[(), Error] {
     let text = prose(22, 200000)
     for level in [0, 1, 6] {
-        var d = deflater(level)
-        var out = strbuf()
-        var at: size = 0
-        var step: size = 1
+        mut d = deflater(level)
+        mut out = strbuf()
+        mut at: size = 0
+        mut step: size = 1
         while at < text.len() {
             let end = if at + step > text.len() { text.len() } else { at + step }
             d.add(&out, text[at..end], false)
@@ -287,15 +287,15 @@ fn round_trip(name: string, data: string) -> size {
         }
         // After a sync everything added so far can be decoded.
         d.sync(&out)
-        var z = inflater()
-        var seen = strbuf()
+        mut z = inflater()
+        mut seen = strbuf()
         let so_far = out.into_string()
         z.feed(so_far)
         match z.run(&seen, 10000000)? {
             NeedInput => assert(seen.into_string() == text, f"level {level}: a sync shows everything")
             _         => assert(false, f"level {level}: the stream ended at a sync")
         }
-        var rest = strbuf()
+        mut rest = strbuf()
         d.add(&rest, "", true)
         d.add(&rest, "ignored", true)
         let whole = so_far + rest.into_string()
@@ -310,9 +310,9 @@ fn round_trip(name: string, data: string) -> size {
 @test fn damaged_streams_never_panic() {
     // Every outcome is fine but a panic, which would end this test's
     // process: flip, drop and add bytes all over valid streams.
-    var state: u64 = 99
-    var refused: size = 0
-    var streams = List[string]()
+    mut state: u64 = 99
+    mut refused: size = 0
+    mut streams = List[string]()
     streams.push(deflate(prose(31, 3000), 6))
     streams.push(deflate(prose(32, 3000), 1))
     streams.push(deflate(noise(33, 600) + strings.repeat("ab", 400), 9))
@@ -323,7 +323,7 @@ fn round_trip(name: string, data: string) -> size {
             state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
             let at = size(state >> 33) % stream.len()
             let byte = u8.truncate(state >> 24)
-            var sb = strbuf()
+            mut sb = strbuf()
             sb.push(stream[..at])
             match (state >> 20) % 3 {
                 0 => {
@@ -365,8 +365,8 @@ fn round_trip(name: string, data: string) -> size {
 }
 
 fn mixed(seed: u64, len: size) -> string {
-    var sb = strbuf()
-    var x = seed
+    mut sb = strbuf()
+    mut x = seed
     while sb.len() < len {
         x = x ^ (x << 13)
         x = x ^ (x >> 7)
@@ -386,12 +386,12 @@ fn mixed(seed: u64, len: size) -> string {
     // gives: nothing of an earlier stream is matched against, though
     // the tables that held it were never cleared.
     for level in [1, 4, 6, 9] {
-        var d = deflater(level)
+        mut d = deflater(level)
         assert(d.level() == level, "the level it was made at")
         for round in 0..size(12) {
             let data = mixed(u64(round) * 31 + u64(level), (round * 7919) % 70000)
             d.reset()
-            var out = strbuf()
+            mut out = strbuf()
             d.add(&out, data, true)
             let packed = out.into_string()
             assert(packed == deflate(data, level), f"level {level}, round {round}: a reset Deflater writes other bytes than a new one")
@@ -399,22 +399,22 @@ fn mixed(seed: u64, len: size) -> string {
         }
         // Reset in the middle of a stream: what was added is forgotten.
         d.reset()
-        var junk = strbuf()
+        mut junk = strbuf()
         d.add(&junk, mixed(5, 40000), false)
         d.reset()
-        var out = strbuf()
+        mut out = strbuf()
         d.add(&out, "after a reset", true)
         assert(out.into_string() == deflate("after a reset", level), "a reset in the middle of a stream")
     }
     assert(deflater(77).level() == default_level && deflater(0).level() == 0, "levels outside 0..9 are the default")
     // In pieces, across the history a piece leaves: the same as before
     // the tables stopped being cleared, which the round trip shows.
-    var d = deflater(6)
+    mut d = deflater(6)
     for round in 0..size(3) {
         let data = mixed(u64(round) + 400, 150000)
         d.reset()
-        var out = strbuf()
-        var at: size = 0
+        mut out = strbuf()
+        mut at: size = 0
         while at < data.len() {
             let n = if data.len() - at > 9973 { 9973 } else { data.len() - at }
             d.add(&out, data[at..at + n], at + n == data.len())
@@ -430,7 +430,7 @@ fn mixed(seed: u64, len: size) -> string {
     // copies, at distances from one up and lengths to the longest,
     // come back as they were, in one call and in pieces.
     for dist in [1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 255, 258, 259, 1000, 32768] {
-        var sb = strbuf()
+        mut sb = strbuf()
         for i in 0..size(dist) { sb.push_byte(u8.truncate(i * 131 + size(dist))) }
         for len in [3, 4, 8, 15, 16, 17, 32, 33, 100, 257, 258, 259, 1000] {
             sb.copy_within(sb.len() - size(dist), size(len))

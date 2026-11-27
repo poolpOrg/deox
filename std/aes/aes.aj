@@ -313,7 +313,7 @@ fn ortho(q: inout [8]u64) {
 
 // The 32 bits of a word spread over the even bytes of a 64-bit one.
 fn spread(w: u32) -> u64 {
-    var x = u64(w)
+    mut x = u64(w)
     x = (x | (x << 16)) & 0x0000_FFFF_0000_FFFF
     x = (x | (x << 8)) & 0x00FF_00FF_00FF_00FF
     return x
@@ -321,7 +321,7 @@ fn spread(w: u32) -> u64 {
 
 // The inverse of spread, of the even bytes of x.
 fn gather(x: u64) -> u32 {
-    var y = x & 0x00FF_00FF_00FF_00FF
+    mut y = x & 0x00FF_00FF_00FF_00FF
     y = (y | (y >> 8)) & 0x0000_FFFF_0000_FFFF
     return u32.truncate(y | (y >> 16))
 }
@@ -449,7 +449,7 @@ fn swap32(x: u32) -> u32 {
 // The S-box on the four bytes of a word, for the key schedule, through
 // the same circuit as the cipher.
 fn sub_word(x: u32) -> u32 {
-    var q = [8]u64{}
+    mut q = [8]u64{}
     q[0] = u64(x)
     ortho(&q)
     sbox(&q)
@@ -481,11 +481,11 @@ pub fn new(key: string) -> Result[Cipher, Error] {
         _  => return Err(KeyLength(got: key.len()))
     }
     // The key expansion of FIPS 197 §5.2 over little-endian words.
-    var w = [60]u32{}
+    mut w = [60]u32{}
     for i in 0..nk { w[i] = word(key, 4 * i) }
-    var tmp = w[nk - 1]
-    var j: size = 0
-    var k: size = 0
+    mut tmp = w[nk - 1]
+    mut j: size = 0
+    mut k: size = 0
     for i in nk..4 * (rounds + 1) {
         if j == 0 {
             tmp = (tmp << 24) | (tmp >> 8)
@@ -502,10 +502,10 @@ pub fn new(key: string) -> Result[Cipher, Error] {
         }
     }
     // Each round key, as a state of four equal blocks.
-    var sk = [120]u64{}
+    mut sk = [120]u64{}
     for r in 0..rounds + 1 {
-        var q = [8]u64{}
-        var four = [16]u32{}
+        mut q = [8]u64{}
+        mut four = [16]u32{}
         for i in 0..size(16) { four[i] = w[4 * r + i % 4] }
         load(&q, four)
         for i in 0..size(8) { sk[8 * r + i] = q[i] }
@@ -530,7 +530,7 @@ fn (c: Cipher) encrypt_state(q: inout [8]u64) {
 // Decrypts the four blocks of a bitsliced state.
 fn (c: Cipher) decrypt_state(q: inout [8]u64) {
     for i in 0..size(8) { q[i] = q[i] ^ c.sk[8 * c.rounds + i] }
-    var u = c.rounds - 1
+    mut u = c.rounds - 1
     while u > 0 {
         inv_shift_rows(&q)
         inv_sbox(&q)
@@ -545,14 +545,14 @@ fn (c: Cipher) decrypt_state(q: inout [8]u64) {
 
 // Encrypts four blocks in place, given as little-endian words.
 fn (c: Cipher) encrypt_words(w: inout [16]u32) {
-    var q = [8]u64{}
+    mut q = [8]u64{}
     load(&q, w)
     c.encrypt_state(&q)
     store(&q, &w)
 }
 
 fn (c: Cipher) decrypt_words(w: inout [16]u32) {
-    var q = [8]u64{}
+    mut q = [8]u64{}
     load(&q, w)
     c.decrypt_state(&q)
     store(&q, &w)
@@ -563,10 +563,10 @@ fn (c: Cipher) decrypt_words(w: inout [16]u32) {
 /// which see the overview.
 pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
     if block.len() != block_size { return Err(BlockLength(got: block.len())) }
-    var w = [16]u32{}
+    mut w = [16]u32{}
     for i in 0..size(4) { w[i] = word(block, 4 * i) }
     c.encrypt_words(&w)
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..size(4) { push_word(&out, w[i]) }
     return Ok(out.into_string())
 }
@@ -574,10 +574,10 @@ pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
 /// One block of 16 bytes, decrypted: the inverse of `encrypt_block`.
 pub fn (c: Cipher) decrypt_block(block: string) -> Result[string, Error] {
     if block.len() != block_size { return Err(BlockLength(got: block.len())) }
-    var w = [16]u32{}
+    mut w = [16]u32{}
     for i in 0..size(4) { w[i] = word(block, 4 * i) }
     c.decrypt_words(&w)
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..size(4) { push_word(&out, w[i]) }
     return Ok(out.into_string())
 }
@@ -592,15 +592,15 @@ pub fn (c: Cipher) decrypt_block(block: string) -> Result[string, Error] {
 /// blocks uses up the n values from `iv` on.
 pub fn (c: Cipher) ctr(iv: string, data: string) -> Result[string, Error] {
     if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
-    var hi = (u64(swap32(word(iv, 0))) << 32) | u64(swap32(word(iv, 4)))
-    var lo = (u64(swap32(word(iv, 8))) << 32) | u64(swap32(word(iv, 12)))
+    mut hi = (u64(swap32(word(iv, 0))) << 32) | u64(swap32(word(iv, 4)))
+    mut lo = (u64(swap32(word(iv, 8))) << 32) | u64(swap32(word(iv, 12)))
     let n = data.len()
-    var out = strbuf()
-    var at: size = 0
-    var w = [16]u32{}
+    mut out = strbuf()
+    mut at: size = 0
+    mut w = [16]u32{}
     // Four blocks of output are put together as sixteen word stores
     // and appended in one piece.
-    var blk = [64]u8{}
+    mut blk = [64]u8{}
     out.reserve(n)
     while at < n {
         // The next four counter blocks. The counter is public, so
@@ -620,7 +620,7 @@ pub fn (c: Cipher) ctr(iv: string, data: string) -> Result[string, Error] {
             out.push_bytes(blk)
             at += 64
         } else {
-            var i: size = 0
+            mut i: size = 0
             while at < n {
                 out.push_byte(data[at] ^ u8.truncate(w[i / 4] >> u32(8 * (i % 4))))
                 i += 1
@@ -649,17 +649,17 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, 
     if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     let n = plaintext.len()
     let pad = block_size - n % block_size
-    var padded = strbuf()
+    mut padded = strbuf()
     padded.push(plaintext)
     for _ in 0..pad { padded.push_byte(u8.truncate(pad)) }
     let data = padded.into_string()
-    var prev: [4]u32 = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
-    var out = strbuf()
-    var at: size = 0
+    mut prev: [4]u32 = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
+    mut out = strbuf()
+    mut at: size = 0
     // Each block needs the one before it encrypted, so the four slots
     // of the state go unused: one block at a time.
     while at < data.len() {
-        var w = [16]u32{}
+        mut w = [16]u32{}
         for i in 0..size(4) { w[i] = word(data, at + 4 * i) ^ prev[i] }
         c.encrypt_words(&w)
         for i in 0..size(4) {
@@ -685,14 +685,14 @@ pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -> Result[string,
     if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     let n = ciphertext.len()
     if n == 0 || n % block_size != 0 { return Err(BlockLength(got: n)) }
-    var prev: [4]u32 = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
-    var out = strbuf()
-    var at: size = 0
+    mut prev: [4]u32 = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
+    mut out = strbuf()
+    mut at: size = 0
     while at < n {
         // Up to four blocks at once: decryption does not chain.
         let count = if n - at >= 64 { size(4) } else { (n - at) / block_size }
-        var w = [16]u32{}
-        var ct = [16]u32{}
+        mut w = [16]u32{}
+        mut ct = [16]u32{}
         for i in 0..4 * count {
             ct[i] = word(ciphertext, at + 4 * i)
             w[i] = ct[i]
@@ -713,7 +713,7 @@ pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -> Result[string,
     // wrong. Every quantity here is below 2^8, and a wrapping
     // subtraction that goes negative sets the top bit.
     let p = u32(padded[n - 1])
-    var bad = u32.wrapping_sub(p, 1) >> 31
+    mut bad = u32.wrapping_sub(p, 1) >> 31
     bad = bad | (u32.wrapping_sub(16, p) >> 31)
     for i in 0..u32(16) {
         // All ones when byte i from the end is inside the padding.

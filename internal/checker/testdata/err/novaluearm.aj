@@ -6,7 +6,7 @@ fn log(s: string) {
 }
 
 fn main() {
-    var n = 0
+    mut n = 0
     let o: Option[int] = Some(1)
     let ch = chan int(1)
     let a = match o {

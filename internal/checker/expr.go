@@ -987,7 +987,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
-				c.errorf(e.At, "cannot borrow %s mutably: it is immutable; declare it with var", x.v.Name())
+				c.errorf(e.At, "cannot borrow %s mutably: it is immutable; declare it with mut", x.v.Name())
 			} else {
 				c.errorf(e.At, "& needs a mutable variable, field, or element")
 			}
@@ -3040,7 +3040,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 							// An inout interface parameter changes an interface
 							// value where it lies; a plain value is not one
 							// (SPEC §3.1).
-							hint = fmt.Sprintf("; an inout %s is an interface value changed in place, and %s is a plain %s: declare it var %s: %s, or give the function a type parameter, [T: %s](%s: inout T)", pn, exprString(bound[i]), op.typ, exprString(bound[i]), pn, pn, p.Name)
+							hint = fmt.Sprintf("; an inout %s is an interface value changed in place, and %s is a plain %s: declare it mut %s: %s, or give the function a type parameter, [T: %s](%s: inout T)", pn, exprString(bound[i]), op.typ, exprString(bound[i]), pn, pn, p.Name)
 						}
 					}
 				}
@@ -3465,7 +3465,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			if x.v == nil && !x.borrowed {
 				return // a temporary may be mutated by its own methods
 			}
-			c.errorf(x.pos, "cannot call %s on %s: the method takes its receiver by inout and %s is immutable; declare it with var", mname, name, name)
+			c.errorf(x.pos, "cannot call %s on %s: the method takes its receiver by inout and %s is immutable; declare it with mut", mname, name, name)
 			return
 		}
 		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
@@ -3722,7 +3722,7 @@ func (c *Checker) inoutSubject(e ast.Expr, subj *operand, st types.Type, form st
 		return true
 	case !subj.place || !subj.mutable:
 		if subj.v != nil && subj.place && !subj.mutable {
-			c.errorf(pos, "%s changes %s in place, and %s is immutable; declare it with var, or take it as an inout parameter", form, subj.v.Name(), subj.v.Name())
+			c.errorf(pos, "%s changes %s in place, and %s is immutable; declare it with mut, or take it as an inout parameter", form, subj.v.Name(), subj.v.Name())
 		} else {
 			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without inout and own what it binds", form)
 		}

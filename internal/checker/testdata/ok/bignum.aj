@@ -5,8 +5,8 @@ import "decimal"
 import "unicode"
 
 fn hex_of(s: string) -> string {
-    var sb = strbuf()
-    var i: size = 0
+    mut sb = strbuf()
+    mut i: size = 0
     while i < s.len() {
         let (r, n) = unicode.decode_rune(s, i)
         if i > 0 { sb.push(" ") }
@@ -28,7 +28,7 @@ fn dec(s: string) -> decimal.Decimal {
 }
 
 fn main() {
-    var f = bigint.one()
+    mut f = bigint.one()
     for i in 1..=40 { f = f.mul(bigint.from_int(i)) }
     print(f"40! = {f}")
     let p = bigint.one().shl(127).sub(bigint.one())

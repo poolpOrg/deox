@@ -83,14 +83,14 @@ pub fn one() -> Int {
 
 /// The Int of a u64.
 pub fn from_u64(x: u64) -> Int {
-    var m = List[u64]()
+    mut m = List[u64]()
     if x != 0 { m.push(x) }
     return Int{ neg: false, mag: m }
 }
 
 /// The Int of a u128.
 pub fn from_u128(x: u128) -> Int {
-    var m = List[u64]()
+    mut m = List[u64]()
     m.push(lo(x))
     m.push(hi(x))
     trim(&m)
@@ -101,7 +101,7 @@ pub fn from_u128(x: u128) -> Int {
 pub fn from_i128(x: i128) -> Int {
     if x >= 0 { return from_u128(u128(x)) }
     // The magnitude of the least i128 does not fit an i128.
-    var r = from_u128(u128.wrapping_sub(0, u128.truncate(x)))
+    mut r = from_u128(u128.wrapping_sub(0, u128.truncate(x)))
     r.neg = true
     return r
 }
@@ -139,11 +139,11 @@ pub fn from_u8(x: u8) -> Int { return from_u64(u64(x)) }
 /// The integer part of x, towards zero; None for a NaN or an infinity.
 pub fn from_f64(x: f64) -> Option[Int] {
     if math.is_nan(x) || math.is_inf(x) { return None }
-    var m = x
+    mut m = x
     let neg = m < 0.0
     if neg { m = -m }
     // Halving a float this large is exact.
-    var shift: size = 0
+    mut shift: size = 0
     while m >= 18446744073709551616.0 {
         m = m / 2.0
         shift += 1
@@ -156,8 +156,8 @@ pub fn from_f64(x: f64) -> Option[Int] {
 
 // The largest power of base that fits a limb, and its exponent.
 fn chunk_of(base: u64) -> (u64, size) {
-    var p = base
-    var k: size = 1
+    mut p = base
+    mut k: size = 1
     while p <= max64 / base {
         p = p * base
         k += 1
@@ -176,14 +176,14 @@ fn digit_value(b: u8) -> u64 {
 // long ones by halves, so that the cost is that of multiplying.
 fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: size) -> Result[List[u64], Error] {
     if to - from <= per * 32 {
-        var m = List[u64]()
-        var at = from
+        mut m = List[u64]()
+        mut at = from
         // The first chunk takes what does not fill one.
-        var take = (to - from) % per
+        mut take = (to - from) % per
         if take == 0 { take = per }
         while at < to {
-            var v: u64 = 0
-            var scale: u64 = 1
+            mut v: u64 = 0
+            mut scale: u64 = 1
             for i in at..at + take {
                 let d = digit_value(s[i])
                 if d >= base { return Err(Syntax(i)) }
@@ -201,7 +201,7 @@ fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: siz
     let low = ((to - from) / 2 / per) * per
     let high = parse_digits(s, from, to - low, base, chunk, per)?
     let rest = parse_digits(s, to - low, to, base, chunk, per)?
-    var b = List[u64]()
+    mut b = List[u64]()
     b.push(chunk)
     return Ok(add_mag(mul_mag(high, pow_mag(b, u64(low / per))), rest))
 }
@@ -211,8 +211,8 @@ fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: siz
 /// up. Nothing else is taken: no spaces, no `0x`, no `_`.
 pub fn parse_base(s: string, base: int) -> Result[Int, Error] {
     if base < 2 || base > 36 { return Err(Base(base)) }
-    var from: size = 0
-    var neg = false
+    mut from: size = 0
+    mut neg = false
     if s.len() > 0 && (s[0] == '-' || s[0] == '+') {
         neg = s[0] == '-'
         from = 1
@@ -242,12 +242,12 @@ pub fn (x: Int) to_string_base(base: int) -> string {
     let b = u64(base)
     let (chunk, per) = chunk_of(b)
     // The digits come out last first.
-    var rev = strbuf()
-    var m = x.mag.copy()
+    mut rev = strbuf()
+    mut m = x.mag.copy()
     while m.len() > 0 {
         let (q, r) = divrem_small(m, chunk)
         m = q
-        var v = r
+        mut v = r
         for _ in 0..per {
             if v == 0 && m.len() == 0 { break }
             rev.push_byte(digits[size(v % b)])
@@ -255,8 +255,8 @@ pub fn (x: Int) to_string_base(base: int) -> string {
         }
     }
     if x.neg { rev.push_byte('-') }
-    var out = strbuf()
-    var i = rev.len()
+    mut out = strbuf()
+    mut i = rev.len()
     while i > 0 {
         i -= 1
         out.push_byte(rev.get(i) or 0)
@@ -280,7 +280,7 @@ pub fn (x: Int) to_hex() -> string {
 /// The non-negative Int whose big-endian bytes are b; the empty string
 /// is zero.
 pub fn from_bytes_be(b: string) -> Int {
-    var m = List[u64].filled((b.len() + 7) / 8, 0)
+    mut m = List[u64].filled((b.len() + 7) / 8, 0)
     for i in 0..b.len() {
         let at = b.len() - 1 - i
         m[at / 8] = m[at / 8] | (u64(b[i]) << u64(8 * (at % 8)))
@@ -291,7 +291,7 @@ pub fn from_bytes_be(b: string) -> Int {
 
 /// The non-negative Int whose little-endian bytes are b.
 pub fn from_bytes_le(b: string) -> Int {
-    var m = List[u64].filled((b.len() + 7) / 8, 0)
+    mut m = List[u64].filled((b.len() + 7) / 8, 0)
     for i in 0..b.len() { m[i / 8] = m[i / 8] | (u64(b[i]) << u64(8 * (i % 8))) }
     trim(&m)
     return Int{ neg: false, mag: m }
@@ -301,8 +301,8 @@ pub fn from_bytes_le(b: string) -> Int {
 /// zero. The sign is not written.
 pub fn (x: Int) to_bytes_be() -> string {
     let n = (x.bit_len() + 7) / 8
-    var sb = strbuf()
-    var i = n
+    mut sb = strbuf()
+    mut i = n
     while i > 0 {
         i -= 1
         sb.push_byte(u8.truncate(x.mag[i / 8] >> u64(8 * (i % 8))))
@@ -313,7 +313,7 @@ pub fn (x: Int) to_bytes_be() -> string {
 /// The magnitude of x in little-endian bytes, as few as hold it.
 pub fn (x: Int) to_bytes_le() -> string {
     let n = (x.bit_len() + 7) / 8
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..n { sb.push_byte(u8.truncate(x.mag[i / 8] >> u64(8 * (i % 8)))) }
     return sb.into_string()
 }
@@ -323,7 +323,7 @@ pub fn (x: Int) to_bytes_le() -> string {
 pub fn (x: Int) to_bytes_be_padded(n: size) -> Result[string, Error] {
     let raw = x.to_bytes_be()
     if raw.len() > n { return Err(Range) }
-    var sb = strbuf()
+    mut sb = strbuf()
     for _ in raw.len()..n { sb.push_byte(0) }
     sb.push(raw)
     return Ok(sb.into_string())
@@ -335,7 +335,7 @@ pub fn (x: Int) to_bytes_be_padded(n: size) -> Result[string, Error] {
 /// x as a u128, or an error when it is negative or too large.
 pub fn (x: Int) to_u128() -> Result[u128, Error] {
     if x.neg || x.mag.len() > 2 { return Err(Range) }
-    var v: u128 = 0
+    mut v: u128 = 0
     if x.mag.len() > 0 { v = u128(x.mag[0]) }
     if x.mag.len() > 1 { v = v | (u128(x.mag[1]) << 64) }
     return Ok(v)
@@ -344,7 +344,7 @@ pub fn (x: Int) to_u128() -> Result[u128, Error] {
 /// x as an i128, or an error when it does not fit.
 pub fn (x: Int) to_i128() -> Result[i128, Error] {
     if x.mag.len() > 2 { return Err(Range) }
-    var v: u128 = 0
+    mut v: u128 = 0
     if x.mag.len() > 0 { v = u128(x.mag[0]) }
     if x.mag.len() > 1 { v = v | (u128(x.mag[1]) << 64) }
     let top: u128 = 1 << 127
@@ -429,7 +429,7 @@ pub fn (x: Int) to_u8() -> Result[u8, Error] {
 /// the largest float. Lossy above 2^53.
 pub fn (x: Int) to_f64() -> f64 {
     let bits = x.bit_len()
-    var f: f64 = 0.0
+    mut f: f64 = 0.0
     if bits <= 64 {
         if bits > 0 { f = f64(x.mag[0]) }
     } else {
@@ -437,7 +437,7 @@ pub fn (x: Int) to_f64() -> f64 {
         // was cut: enough for the conversion to round as if it saw all.
         let shift = bits - 64
         let top = shr_mag(x.mag, shift)
-        var t = top[0]
+        mut t = top[0]
         if any_low_bits(x.mag, shift) { t = t | 1 }
         f = f64(t) * math.pow(2.0, f64(shift))
     }
@@ -492,7 +492,7 @@ pub fn (x: Int) equals(y: Int) -> bool {
 
 /// A hash of x, equal for equal numbers: what a Map uses for a key.
 pub fn (x: Int) hash() -> u64 {
-    var h = hash.of(x.neg)
+    mut h = hash.of(x.neg)
     for i in 0..x.mag.len() { h = hash.of((h, x.mag[i])) }
     return h
 }
@@ -636,7 +636,7 @@ pub fn (x: Int) shl(n: size) -> Int {
 pub fn (x: Int) shr(n: size) -> Int {
     let q = shr_mag(x.mag, n)
     if x.neg && any_low_bits(x.mag, n) {
-        var b = List[u64]()
+        mut b = List[u64]()
         b.push(1)
         return make(true, add_mag(q, b))
     }
@@ -648,7 +648,7 @@ pub fn (x: Int) shr(n: size) -> Int {
 
 // Limb i of x in two's complement, given m = |x| - 1 for a negative x.
 fn twos_limb(neg: bool, m: []u64, i: size) -> u64 {
-    var v: u64 = 0
+    mut v: u64 = 0
     if i < m.len() { v = m[i] }
     if neg { return ~v }
     return v
@@ -658,7 +658,7 @@ fn twos_limb(neg: bool, m: []u64, i: size) -> u64 {
 // negative.
 fn (x: Int) twos_base() -> List[u64] {
     if !x.neg { return x.mag.copy() }
-    var b = List[u64]()
+    mut b = List[u64]()
     b.push(1)
     return sub_mag(x.mag, b)
 }
@@ -666,9 +666,9 @@ fn (x: Int) twos_base() -> List[u64] {
 fn bit_op(x: Int, y: Int, op: int) -> Int {
     let a = x.twos_base()
     let b = y.twos_base()
-    var n = a.len()
+    mut n = a.len()
     if b.len() > n { n = b.len() }
-    var r = List[u64].with_capacity(n + 1)
+    mut r = List[u64].with_capacity(n + 1)
     for i in 0..n {
         let p = twos_limb(x.neg, a, i)
         let q = twos_limb(y.neg, b, i)
@@ -680,7 +680,7 @@ fn bit_op(x: Int, y: Int, op: int) -> Int {
             r.push(p ^ q)
         }
     }
-    var neg = x.neg != y.neg
+    mut neg = x.neg != y.neg
     if op == 0 { neg = x.neg && y.neg }
     if op == 1 { neg = x.neg || y.neg }
     if !neg {
@@ -690,7 +690,7 @@ fn bit_op(x: Int, y: Int, op: int) -> Int {
     // Back from two's complement: invert, add one.
     for i in 0..n { r[i] = ~r[i] }
     trim(&r)
-    var unit = List[u64]()
+    mut unit = List[u64]()
     unit.push(1)
     return make(true, add_mag(r, unit))
 }
@@ -738,8 +738,8 @@ pub fn (x: Int) trailing_zeros() -> Option[size] {
 /// The greatest common divisor of x and y, never negative; gcd(0, 0)
 /// is 0.
 pub fn (x: Int) gcd(y: Int) -> Int {
-    var a = x.mag.copy()
-    var b = y.mag.copy()
+    mut a = x.mag.copy()
+    mut b = y.mag.copy()
     while b.len() > 0 {
         let r = rem_mag(a, b)
         a = b
@@ -759,12 +759,12 @@ pub fn (x: Int) lcm(y: Int) -> Int {
 /// (g, s, t) with g the greatest common divisor of x and y, never
 /// negative, and s and t such that `s*x + t*y == g` (Bézout).
 pub fn (x: Int) ext_gcd(y: Int) -> (Int, Int, Int) {
-    var r0 = x.copy()
-    var r1 = y.copy()
-    var s0 = one()
-    var s1 = zero()
-    var t0 = zero()
-    var t1 = one()
+    mut r0 = x.copy()
+    mut r1 = y.copy()
+    mut s0 = one()
+    mut s1 = zero()
+    mut t0 = zero()
+    mut t1 = one()
     while !r1.is_zero() {
         let (q, r2) = r0.div_rem(r1)
         let s2 = s0.sub(q.mul(s1))
@@ -800,7 +800,7 @@ pub fn (x: Int) mod_inv(m: Int) -> Option[Int] {
 pub fn (x: Int) mod_pow(e: Int, m: Int) -> Option[Int] {
     if m.sign() <= 0 { return None }
     if m.mag.len() == 1 && m.mag[0] == 1 { return Some(zero()) }
-    var base = x.rem_euclid(m)
+    mut base = x.rem_euclid(m)
     if e.neg { base = base.mod_inv(m)? }
     if e.mag.len() == 0 { return Some(one()) }
     if m.mag[0] & 1 == 1 {
@@ -808,8 +808,8 @@ pub fn (x: Int) mod_pow(e: Int, m: Int) -> Option[Int] {
         return Some(make(false, mont.pow(base.mag, e.mag)))
     }
     // An even modulus: square and multiply, reducing by division.
-    var acc = one().mag
-    var i = bit_len_mag(e.mag)
+    mut acc = one().mag
+    mut i = bit_len_mag(e.mag)
     while i > 0 {
         i -= 1
         acc = rem_mag(mul_mag(acc, acc), m.mag)
@@ -839,7 +839,7 @@ pub fn (x: Int) nth_root(n: u64) -> Option[Int] {
     let bits = x.bit_len()
     if u64(bits) <= n { return Some(one()) }
     // Start above the root and come down: 2^ceil(bits/n).
-    var r = one().shl(size((u64(bits) + n - 1) / n))
+    mut r = one().shl(size((u64(bits) + n - 1) / n))
     let k = from_u64(n)
     let k1 = from_u64(n - 1)
     loop {
@@ -865,7 +865,7 @@ pub fn (x: Int) is_square() -> bool {
 pub fn random_bits(bits: size) -> Int {
     let n = (bits + 7) / 8
     let raw = rand.bytes(n)
-    var m = List[u64].filled((n + 7) / 8, 0)
+    mut m = List[u64].filled((n + 7) / 8, 0)
     for i in 0..n { m[i / 8] = m[i / 8] | (u64(raw[i]) << u64(8 * (i % 8))) }
     if bits % 64 != 0 && m.len() > 0 {
         let top = m.len() - 1
@@ -927,9 +927,9 @@ fn mul_mod64(a: u64, b: u64, m: u64) -> u64 {
 }
 
 fn pow_mod64(base: u64, e: u64, m: u64) -> u64 {
-    var result: u64 = 1
-    var b = base % m
-    var k = e
+    mut result: u64 = 1
+    mut b = base % m
+    mut k = e
     while k > 0 {
         if k & 1 == 1 { result = mul_mod64(result, b, m) }
         b = mul_mod64(b, b, m)
@@ -940,7 +940,7 @@ fn pow_mod64(base: u64, e: u64, m: u64) -> u64 {
 
 // Miller-Rabin for one base on a number of 64 bits: n - 1 = d * 2^s.
 fn strong_probable_prime64(n: u64, a: u64, d: u64, s: int) -> bool {
-    var x = pow_mod64(a, d, n)
+    mut x = pow_mod64(a, d, n)
     if x == 1 || x == n - 1 { return true }
     for _ in 1..s {
         x = mul_mod64(x, x, n)
@@ -969,7 +969,7 @@ fn is_prime64(n: u64) -> bool {
 
 // Miller-Rabin for one base a, 1 < a < n - 1, in Montgomery form.
 fn (m: Mont) strong_probable_prime(a: []u64, d: []u64, s: size, n_minus_1: []u64) -> bool {
-    var x = m.pow(a, d)
+    mut x = m.pow(a, d)
     if (x.len() == 1 && x[0] == 1) || cmp_mag(x, n_minus_1) == 0 { return true }
     for _ in 1..s {
         x = rem_mag(mul_mag(x, x), m.n)
@@ -997,7 +997,7 @@ pub fn (x: Int) is_probable_prime(rounds: int) -> bool {
     let s = n1.trailing_zeros() or 0
     let d = n1.shr(s)
     let mont = new_mont(x.mag)
-    var two = List[u64]()
+    mut two = List[u64]()
     two.push(2)
     if !mont.strong_probable_prime(two, d.mag, s, n1.mag) { return false }
     let three = from_u64(3)

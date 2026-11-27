@@ -36,7 +36,7 @@ fn fail(msg: string) -> never {
 }
 
 fn lz4_options(level: int) -> lz4.Options {
-    var o = lz4.options()
+    mut o = lz4.options()
     o.block_size = level % 10
     o.independent = (level / 10) % 10 == 1
     o.block_checksum = level / 100 == 1
@@ -58,8 +58,8 @@ fn drain[R: io.Reader](r: inout R, out: os.File) -> bool {
 
 // feed writes data in pieces of uneven length.
 fn feed[W: io.Writer](w: inout W, data: string) {
-    var at: size = 0
-    var step: size = 1
+    mut at: size = 0
+    mut step: size = 1
     while at < data.len() {
         let end = if at + step < data.len() { at + step } else { data.len() }
         w.write(data[at..end]) or fail("cannot write")
@@ -105,19 +105,19 @@ fn unpack(format: string, data: string, cap: size, d: zstd.Dict) -> string {
 
 fn stream(format: string, src: own os.File, out: os.File) {
     if format == "zstd" {
-        var r = zstd.reader_with(src, 1 << 31, zstd.no_dict())
+        mut r = zstd.reader_with(src, 1 << 31, zstd.no_dict())
         if !drain(&r, out) { fail(r.failure()) }
     } else if format == "lz4" {
-        var r = lz4.reader(src)
+        mut r = lz4.reader(src)
         if !drain(&r, out) { fail(r.failure()) }
     } else if format == "xz" {
-        var r = xz.reader_with(src, 1 << 31)
+        mut r = xz.reader_with(src, 1 << 31)
         if !drain(&r, out) { fail(r.failure()) }
     } else if format == "lzma" {
-        var r = xz.lzma_reader_with(src, 1 << 31)
+        mut r = xz.lzma_reader_with(src, 1 << 31)
         if !drain(&r, out) { fail(r.failure()) }
     } else if format == "bzip2" {
-        var r = bzip2.reader(src)
+        mut r = bzip2.reader(src)
         if !drain(&r, out) { fail(r.failure()) }
     } else {
         fail(f"unknown format {format}")
@@ -141,7 +141,7 @@ fn kind_letter(k: tar.Kind) -> string {
 // link target, and the bytes read with their CRC-32. A member that
 // claims terabytes of zeros is read for 64 MiB.
 fn tar_list(name: string) {
-    var r = tar.reader(os.open(name) or fail("cannot open"))
+    mut r = tar.reader(os.open(name) or fail("cannot open"))
     loop {
         let h = match r.next() {
             Ok(Some(h)) => h
@@ -151,9 +151,9 @@ fn tar_list(name: string) {
                 return
             }
         }
-        var crc: u32 = 0
-        var n: size = 0
-        var bad = false
+        mut crc: u32 = 0
+        mut n: size = 0
+        mut bad = false
         while n < 64 << 20 {
             match r.read_some(if (64 << 20) - n < 65536 { (64 << 20) - n } else { 65536 }) {
                 Ok(chunk) => {
@@ -197,12 +197,12 @@ fn zip_list(name: string) {
 // zip_tree adds what is under dir to w, named below prefix: files,
 // directories and links, each directory's names in order.
 fn zip_tree[W: io.Writer](w: inout zip.Writer[W], dir: string, prefix: string, streamed: bool) {
-    var names = os.list_dir(dir) or fail("cannot list")
+    mut names = os.list_dir(dir) or fail("cannot list")
     names.sort(fn(a, b) { return a < b })
     for n in names {
         let p = dir + "/" + n
         let info = os.lstat(p) or fail("cannot stat")
-        var m = zip.member(prefix + n)
+        mut m = zip.member(prefix + n)
         m.mode = info.mode & 0o7777
         m.modified = info.modified / 1000000000
         if info.is_link {
@@ -226,7 +226,7 @@ fn main() {
     let mode = args[1].copy()
     if mode == "unpack" && args.len() >= 5 {
         let cap: size = if args.len() > 5 { size(strings.parse_int(args[5]) or 0) } else { 8 << 30 }
-        var d = zstd.no_dict()
+        mut d = zstd.no_dict()
         if args.len() > 6 {
             d = match zstd.dict(os.read_file(args[6]) or fail("cannot read the dictionary")) {
                 Ok(d)  => d
@@ -246,19 +246,19 @@ fn main() {
             let packed = if format == "zstd" { zstd.compress(data, level) } else if format == "lz4" { lz4.compress_with(data, lz4_options(level)) } else { fail(f"unknown format {format}") }
             out.write(packed) or fail("cannot write")
         } else if format == "zstd" {
-            var w = zstd.writer(out, level)
+            mut w = zstd.writer(out, level)
             feed(&w, data)
             w.close() or fail("cannot write")
         } else if format == "lz4" {
-            var w = lz4.writer_with(out, lz4_options(level))
+            mut w = lz4.writer_with(out, lz4_options(level))
             feed(&w, data)
             w.close() or fail("cannot write")
         } else {
             fail(f"unknown format {format}")
         }
     } else if mode == "detect" {
-        var f = os.open(args[2]) or fail("cannot open")
-        var head = strbuf()
+        mut f = os.open(args[2]) or fail("cannot open")
+        mut head = strbuf()
         while head.len() < 512 {
             let piece = f.read(512 - head.len()) or fail("cannot read")
             if piece.len() == 0 { break }
@@ -268,8 +268,8 @@ fn main() {
     } else if mode == "tar-list" {
         tar_list(args[2])
     } else if mode == "tar-create" && args.len() == 4 {
-        var w = tar.writer(os.create(args[2]) or fail("cannot create"))
-        var o = tar.create_options()
+        mut w = tar.writer(os.create(args[2]) or fail("cannot create"))
+        mut o = tar.create_options()
         o.mtime = None
         match tar.create(&w, args[3], o) {
             Ok(n)  => print(f"{n} members")
@@ -277,8 +277,8 @@ fn main() {
         }
         if let Err(e) = w.close() { fail(e.message()) }
     } else if mode == "tar-extract" && args.len() >= 4 {
-        var r = tar.reader(os.open(args[2]) or fail("cannot open"))
-        var o = tar.options()
+        mut r = tar.reader(os.open(args[2]) or fail("cannot open"))
+        mut o = tar.options()
         o.umask = 0
         if args.len() > 4 { o.max_bytes = size(strings.parse_int(args[4]) or 0) }
         match tar.extract(&r, args[3], o) {
@@ -291,7 +291,7 @@ fn main() {
     } else if mode == "zip-list" {
         zip_list(args[2])
     } else if mode == "zip-create" && args.len() >= 4 {
-        var w = zip.writer(os.create(args[2]) or fail("cannot create"))
+        mut w = zip.writer(os.create(args[2]) or fail("cannot create"))
         zip_tree(&w, args[3], "", args.len() > 4)
         if let Err(e) = w.close() { fail(e.message()) }
     } else if mode == "zip-extract" && args.len() >= 4 {
@@ -299,7 +299,7 @@ fn main() {
             Ok(a)  => a
             Err(e) => fail(e.message())
         }
-        var o = zip.options()
+        mut o = zip.options()
         o.umask = 0
         if args.len() > 4 { o.max_bytes = size(strings.parse_int(args[4]) or 0) }
         match zip.extract(a, args[3], o) {

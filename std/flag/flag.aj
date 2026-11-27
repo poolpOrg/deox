@@ -1,7 +1,7 @@
 // Command-line flags: declare them with a default and a help line,
 // parse the arguments, read them by type, and print a usage text.
 //
-//   var f = flag.set("tool", "does a thing")
+//   mut f = flag.set("tool", "does a thing")
 //   f.bool("verbose", "v", "say more")
 //   f.int("jobs", "j", 4, "parallel jobs")
 //   f.parse_or_exit(os.args())
@@ -131,8 +131,8 @@ fn (f: Flags) check(spec: Spec, value: string) -> bool {
 /// them. Flags may come in any order among the positional arguments.
 pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
     f.positional.clear()
-    var i: size = 1
-    var only_positional = false
+    mut i: size = 1
+    mut only_positional = false
     while i < args.len() {
         let arg = (args.get(i) or "").copy()
         i += 1
@@ -145,8 +145,8 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
             continue
         }
         if arg == "--help" || arg == "-h" { return Err(Help) }
-        var name = if strings.starts_with(arg, "--") { arg[2..].copy() } else { arg[1..].copy() }
-        var value: Option[string] = None
+        mut name = if strings.starts_with(arg, "--") { arg[2..].copy() } else { arg[1..].copy() }
+        mut value: Option[string] = None
         match strings.index(name, "=") {
             Some(eq) => {
                 value = Some(name[eq + 1..].copy())
@@ -163,7 +163,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
             }
             (spec.name.copy(), b)
         }
-        var v = ""
+        mut v = ""
         match value {
             Some(given) => { v = given.copy() }
             None        => {
@@ -250,12 +250,12 @@ pub fn (f: Flags) rest() -> List[string] {
 /// The usage text: the program, its line, and every flag with its
 /// default.
 pub fn (f: Flags) usage() -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(f"usage: {f.program} [flags] [arguments]\n")
     if f.about.len() > 0 { sb.push(f"{f.about}\n") }
     if f.specs.len() > 0 { sb.push("flags:\n") }
     for s in f.specs {
-        var head = f"  --{s.name}"
+        mut head = f"  --{s.name}"
         if s.short.len() > 0 { head = head + f", -{s.short}" }
         let kind = match s.kind {
             Bool  => ""

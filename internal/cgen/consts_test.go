@@ -43,7 +43,7 @@ func assembly(t *testing.T, c string) string {
 // both backends. The generated code holds its value where it is used
 // and never loads it: in the assembly of each unit the constant's
 // symbol is at most defined, and the IR does not name it at all. A
-// `var` and a `let` that is computed stay variables.
+// `mut` and a `let` that is computed stay variables.
 func TestScalarConstants(t *testing.T) {
 	needCC(t)
 	src, err := os.ReadFile("testdata/consts.aj")

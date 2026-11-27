@@ -78,7 +78,7 @@ func (p *printer) attrs(attrs []*ast.Attr) {
 func (p *printer) value(d *ast.ValueDecl) {
 	kw := "let "
 	if d.Mutable {
-		kw = "var "
+		kw = "mut "
 	}
 	p.text(pub(d.Pub) + kw + d.Name)
 	if d.Type != nil {

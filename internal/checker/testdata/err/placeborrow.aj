@@ -76,7 +76,7 @@ fn whole(m: inout Machine, y: own Machine) {
 }
 
 fn moved() {
-    var m = Machine{ state: State.Idle, other: Noisy{ name: "o" }, inner: Inner{ field: Noisy{ name: "f" }, hits: 0 }, list: List[Noisy](), nums: List[int](), other_nums: List[int](), count: 0 }
+    mut m = Machine{ state: State.Idle, other: Noisy{ name: "o" }, inner: Inner{ field: Noisy{ name: "f" }, hits: 0 }, list: List[Noisy](), nums: List[int](), other_nums: List[int](), count: 0 }
     let n = m.list.get(0) or return
     m.count += 1
     eat(m)  // ERROR "cannot move m while n borrows m.list"
@@ -155,7 +155,7 @@ fn leaves(m: inout Machine) {
 
 fn local() {
     let r = {
-        var t = List[string]()
+        mut t = List[string]()
         t.push("a")
         t.get(0) or return  // ERROR "this value borrows from t, which is destroyed at the end of this block"
     }
@@ -235,7 +235,7 @@ fn maps(t: inout Table) {
 
 // A closure handed to a call uses what it captures.
 fn closures() {
-    var xs = List[Noisy]()
+    mut xs = List[Noisy]()
     xs.push(Noisy{ name: "a" })
     run(&xs, fn() => wipe(&xs))          // ERROR "this closure uses xs, which the call holds by inout"
     run(&xs, fn() => xs.len())           // ERROR "this closure uses xs, which the call holds by inout"

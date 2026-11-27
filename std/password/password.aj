@@ -200,9 +200,9 @@ let b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 // Base 64 without padding, as the PHC string format writes salts and
 // hashes.
 fn encode64(data: string) -> string {
-    var out = strbuf()
-    var bits: u32 = 0
-    var held: u32 = 0
+    mut out = strbuf()
+    mut bits: u32 = 0
+    mut held: u32 = 0
     for i in 0..data.len() {
         bits = ((bits << 8) | u32(data[i])) & 0xFFFF
         held += 8
@@ -222,12 +222,12 @@ fn encode64(data: string) -> string {
 // where it is allowed.
 fn decode64(text: string, plus: bool, dot: bool) -> Option[string] {
     if text.len() % 4 == 1 { return None }
-    var out = strbuf()
-    var bits: u32 = 0
-    var held: u32 = 0
+    mut out = strbuf()
+    mut bits: u32 = 0
+    mut held: u32 = 0
     for i in 0..text.len() {
         let c = text[i]
-        var v: u32 = 0
+        mut v: u32 = 0
         match c {
             'A'..='Z' => v = u32(c - 'A')
             'a'..='z' => v = u32(c - 'a') + 26
@@ -261,7 +261,7 @@ fn decode64(text: string, plus: bool, dot: bool) -> Option[string] {
 fn number(text: string) -> Option[size] {
     if text.len() == 0 || text.len() > 10 { return None }
     if text[0] == '0' && text.len() > 1 { return None }
-    var n: size = 0
+    mut n: size = 0
     for i in 0..text.len() {
         let c = text[i]
         if c < '0' || c > '9' { return None }

@@ -111,7 +111,7 @@ pub struct Client {
 // The protocols this package speaks, most wanted first, for a Config
 // that names none.
 fn with_alpn(config: tls.Config) -> tls.Config {
-    var c = config.copy()
+    mut c = config.copy()
     if c.alpn.len() == 0 {
         c.alpn.push("h2")
         c.alpn.push("http/1.1")
@@ -182,7 +182,7 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Respons
     }
     let conn = c.ctx.client(tcp, req.url.host)?
     if (conn.alpn() or "") == "h2" {
-        var settings = http2.client()
+        mut settings = http2.client()
         settings.limits = c.http.limits.copy()
         let cc = http2.connect(conn, settings)
         let fresh = cc.copy()
@@ -218,8 +218,8 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Respons
 // The exchanges of one call: the request, then each redirect, by
 // http's rules.
 fn (c: Client) follow(req: own http.Request, stop: chan ()) -> Result[http.Response, Error] {
-    var current = req
-    var hops = 0
+    mut current = req
+    mut hops = 0
     loop {
         let resp = c.exchange(current, stop)?
         let next = http.redirected(current, resp)? or return Ok(resp)
@@ -273,14 +273,14 @@ pub fn (c: Client) head(target: string) -> Result[http.Response, Error] {
 /// Sends a POST of body under the given Content-Type and follows
 /// redirects.
 pub fn (c: Client) post(target: string, content_type: string, body: string) -> Result[http.Response, Error] {
-    var req = http.request("POST", target, body)?
+    mut req = http.request("POST", target, body)?
     req.headers.set("Content-Type", content_type)
     return c.send(req)
 }
 
 /// POST, given up once ctx is done.
 pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -> Result[http.Response, Error] {
-    var req = http.request("POST", target, body)?
+    mut req = http.request("POST", target, body)?
     req.headers.set("Content-Type", content_type)
     return c.send_ctx(ctx, req)
 }
@@ -339,7 +339,7 @@ pub fn server() -> Server {
 // of its Watch, which is the channel of the connection under it: a
 // deadline that passes ends the handshake or the request in progress.
 fn connection[H: http.Handler + shareable + copyable](conn: own tls.Conn, h: own H, cfg: own Server, w: own http.Watch) {
-    var c = conn
+    mut c = conn
     c.set_stop(w.stop())
     // The handshake first, within the time a request's head has: what
     // it agreed on says who serves the connection.
@@ -376,7 +376,7 @@ pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
 /// fires, every connection's next wait ends too.
 pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.http.keeper()
-    var pause = time.Duration(0)
+    mut pause = time.Duration(0)
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
@@ -399,7 +399,7 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
 pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -> Result[(), Error] {
-    var stopping = l
+    mut stopping = l
     stopping.set_stop(ctx.done())
     return match s.serve(stopping, h) {
         Ok(_)  => Ok(())

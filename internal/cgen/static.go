@@ -230,7 +230,7 @@ func (c *constVal) add(el *constVal) bool {
 	return true
 }
 
-// constRef is the value of another package-level constant. A `var` is
+// constRef is the value of another package-level constant. A `mut` is
 // not one: its value is whatever the program last stored in it. The
 // checker refuses a use before the declaration is complete, so the
 // constant named was initialised before this one in either scheme.

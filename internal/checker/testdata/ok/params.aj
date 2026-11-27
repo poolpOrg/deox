@@ -26,7 +26,7 @@ struct Counter {
     name: string
 }
 
-var evaluated: int = 0
+mut evaluated: int = 0
 
 fn limit() -> int {
     evaluated += 1
@@ -50,13 +50,13 @@ fn greet(who: string = "world", from: Noisy = tag("nobody")) -> string {
 }
 
 fn seeded(xs: List[int] = List.filled(2, 7)) -> int {
-    var s = 0
+    mut s = 0
     for x in xs { s += x }
     return s
 }
 
 fn scaled[T: numeric + trivial](x: T, times: int = 2) -> T {
-    var r = x
+    mut r = x
     for _ in 1..times { r += x }
     return r
 }
@@ -76,19 +76,19 @@ fn (c: Conn) get(path: string = "/", tries: int = 1) -> string { return f"{c.hos
 
 // The callee sees a slice; each argument is borrowed for the call.
 fn total(label: string, xs: ..string) -> size {
-    var n: size = label.len()
+    mut n: size = label.len()
     for x in xs { n += x.len() }
     return n
 }
 
 fn sum(xs: ..int) -> int {
-    var s = 0
+    mut s = 0
     for x in xs { s += x }
     return s
 }
 
 fn largest[T: ordered + copyable](first: T, rest: ..T) -> T {
-    var best = first.copy()
+    mut best = first.copy()
     for x in rest {
         if x > best { best = x.copy() }
     }
@@ -96,7 +96,7 @@ fn largest[T: ordered + copyable](first: T, rest: ..T) -> T {
 }
 
 fn names(ns: ..Noisy) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for n in ns {
         sb.push(n.name)
         sb.push(" ")
@@ -105,7 +105,7 @@ fn names(ns: ..Noisy) -> string {
 }
 
 fn titles(xs: ..Named) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for x in xs {
         sb.push(x.title())
         sb.push(";")
@@ -114,7 +114,7 @@ fn titles(xs: ..Named) -> string {
 }
 
 fn present(xs: ..Option[int]) -> int {
-    var n = 0
+    mut n = 0
     for x in xs {
         if x != None { n += 1 }
     }
@@ -122,13 +122,13 @@ fn present(xs: ..Option[int]) -> int {
 }
 
 fn apply(x: int, fs: ..fn(int) -> int) -> int {
-    var r = x
+    mut r = x
     for f in fs { r = f(r) }
     return r
 }
 
 fn longest(xs: ..string) -> borrow string {
-    var best: size = 0
+    mut best: size = 0
     for i in 0..xs.len() {
         if xs[i].len() > xs[best].len() { best = i }
     }
@@ -140,7 +140,7 @@ fn (c: inout Counter) add(amounts: ..int) {
 }
 
 fn count_all(lists: ..List[int]) -> size {
-    var n: size = 0
+    mut n: size = 0
     for l in lists { n += l.len() }
     return n
 }
@@ -185,7 +185,7 @@ fn main() {
     print(f"{a} {b}")
     print(f"{sum()} {sum(1)} {sum(1, 2, 3)} {sum(sum(1, 2), sum(), sum(3))}")
 
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(4)
     xs.push(5)
     let arr = [1, 2, 3]
@@ -205,7 +205,7 @@ fn main() {
     print(f"{apply(1)} {apply(1, fn(v) => v + k, fn(v) => v * 2)}")
     print(f"{longest(a, b, "c").len()} {longest(a, b)}")
 
-    var counter = Counter{ hits: 0, name: "c" }
+    mut counter = Counter{ hits: 0, name: "c" }
     counter.add()
     counter.add(1, 2, 3)
     counter.add(..arr)
@@ -217,7 +217,7 @@ fn main() {
     h.add(h2.hits, 5)
     print(f"{h.hits}")
 
-    var n = 1
+    mut n = 1
     print(f"{sum(n, bump(&n), n)}")
     print(f"{count_all(xs, List.filled(3, 0), xs)}")
     assert(evaluated == 2)

@@ -21,7 +21,7 @@ package shapes // import "example.com/docs/shapes"
 pub let sides: int = 4
 pub let names = ...
 
-pub var drawn = 0
+pub mut drawn = 0
 
 pub fn origin() -> Point
 pub fn undocumented(a: int, b: int) -> int

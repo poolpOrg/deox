@@ -31,7 +31,7 @@ fn keep(x: own Named) -> string { return x.title() }
 fn pass(x: Named) -> string { return show(x) }
 fn through(c: Cat) -> string { return show(c) }
 fn all(first: string, rest: ..Named) -> string {
-    var s = first.copy()
+    mut s = first.copy()
     for r in rest { s = f"{s},{r.title()}" }
     return s
 }
@@ -70,14 +70,14 @@ fn main() {
     print(dflt())
     print(dflt(l))
 
-    // Owned: a parameter, a let, a var and its assignment, a return.
+    // Owned: a parameter, a let, a mut and its assignment, a return.
     print(keep(Cat{ name: f"own{1}" }))
     let moved = Loud{ name: f"own{2}" }
     print(keep(moved))
     let n: Named = Cat{ name: f"let{1}" }
     print(n.title())
     print(show(n))
-    var v: Named = Loud{ name: f"var{1}" }
+    mut v: Named = Loud{ name: f"var{1}" }
     print(v.title())
     v = Cat{ name: f"var{2}" }
     print(v.title())
@@ -108,7 +108,7 @@ fn main() {
     print(f"{opt(0).is_none()}")
 
     // A list of them.
-    var xs = List[Named]()
+    mut xs = List[Named]()
     xs.push(Cat{ name: f"list{0}" })
     xs.push(Loud{ name: f"list{1}" })
     let extra = Loud{ name: f"list{2}" }

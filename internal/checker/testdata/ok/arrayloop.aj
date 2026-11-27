@@ -5,13 +5,13 @@ struct S {
 }
 
 fn main() {
-    var a = [1, 2, 3, 4]
+    mut a = [1, 2, 3, 4]
     for x in a {
         a[3] = 9
         a[2] += 10
         print(f"{x}")
     }
-    var s = S{ a: [1, 2, 3, 4] }
+    mut s = S{ a: [1, 2, 3, 4] }
     for x in s.a {
         s.a[3] = 9
         print(f"{x}")

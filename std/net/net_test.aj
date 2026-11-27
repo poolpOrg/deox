@@ -38,7 +38,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
 }
 
 @test fn stops_wake_blocked_calls() -> Result[(), Error] {
-    var l = listen("127.0.0.1:0")?
+    mut l = listen("127.0.0.1:0")?
     let stop = chan ()(1)
     l.set_stop(stop.copy())
     spawn close_soon(stop.copy())
@@ -49,9 +49,9 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     }
     assert(time.since(before) < time.second, "accept woke when the channel closed")
 
-    var l2 = listen("127.0.0.1:0")?
+    mut l2 = listen("127.0.0.1:0")?
     let peer = dial(l2.addr())?
-    var srv = l2.accept()?
+    mut srv = l2.accept()?
     let stop2 = chan ()(1)
     srv.set_stop(stop2.copy())
     spawn close_soon(stop2.copy())
@@ -73,9 +73,9 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
 
 fn read_slowly(c: own Conn, out: own chan size) {
     time.sleep(100 * time.millisecond)
-    var src = c
-    var n: size = 0
-    var sum: size = 0
+    mut src = c
+    mut n: size = 0
+    mut sum: size = 0
     loop {
         let chunk = src.read(65536) or break
         if chunk.len() == 0 { break }
@@ -92,14 +92,14 @@ fn read_slowly(c: own Conn, out: own chan size) {
     let got = chan size(2)
     spawn read_slowly(l.accept()?, got.copy())
     // Far more than the socket buffers hold.
-    var sb = strbuf()
-    var i = 0
+    mut sb = strbuf()
+    mut i = 0
     while sb.len() < 4 * 1048576 {
         sb.push(f"line {i}\n")
         i += 1
     }
     let data = sb.into_string()
-    var sum: size = 0
+    mut sum: size = 0
     for j in 0..data.len() { sum = (sum * 31 + size(data[j])) % 1000003 }
     c.write(data)?
     c.close()
@@ -110,13 +110,13 @@ fn read_slowly(c: own Conn, out: own chan size) {
 
 @test fn a_blocked_write_is_cancelled() -> Result[(), Error] {
     let l = listen("127.0.0.1:0")?
-    var c = dial(l.addr())?
+    mut c = dial(l.addr())?
     let peer = l.accept()?
     let stop = chan ()(1)
     c.set_stop(stop.copy())
     spawn close_soon(stop.copy())
     // The peer never reads, so the write stops when the buffers are full.
-    var big = strbuf()
+    mut big = strbuf()
     while big.len() < 16 * 1048576 { big.push("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") }
     match c.write(big.into_string()) {
         Ok(_)  => panic("wrote 16 MiB that nobody read")
@@ -252,8 +252,8 @@ fn has_ipv6() -> bool {
 }
 
 @test fn pauses_double_from_5_ms_to_a_second() {
-    var p = time.Duration(0)
-    var got = List[int]()
+    mut p = time.Duration(0)
+    mut got = List[int]()
     for _ in 0..10 {
         p = retry_pause(p)
         got.push(p.millis())
@@ -263,7 +263,7 @@ fn has_ipv6() -> bool {
 }
 
 @test fn accept_retry_accepts_and_stops() -> Result[(), Error] {
-    var l = listen("127.0.0.1:0")?
+    mut l = listen("127.0.0.1:0")?
     let stop = chan ()()
     l.set_stop(stop.copy())
     let c = dial(l.addr())?
@@ -281,7 +281,7 @@ fn has_ipv6() -> bool {
 // The port of a listener's address.
 fn port_of(l: Listener) -> string {
     let a = l.addr()
-    var i = a.len()
+    mut i = a.len()
     while i > 0 && a[i - 1] != ':' { i -= 1 }
     return a[i..].copy()
 }
@@ -309,7 +309,7 @@ fn port_of(l: Listener) -> string {
 // that was.
 fn count_and_answer(l: own Listener, done: own chan ()) {
     if let Ok(c) = l.accept() {
-        var total: size = 0
+        mut total: size = 0
         loop {
             let piece = c.read(4096) or break
             if piece.len() == 0 { break }
@@ -325,7 +325,7 @@ fn count_and_answer(l: own Listener, done: own chan ()) {
     let addr = l.addr()
     let done = chan ()(1)
     spawn count_and_answer(l, done.copy())
-    var c = dial(addr)?
+    mut c = dial(addr)?
     c.set_stop(time.after(5 * time.second))
     c.write("ping")?
     c.write("pong")?

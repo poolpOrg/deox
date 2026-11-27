@@ -10,7 +10,7 @@ fn link(from: string, where: string) -> string {
 
 // A subtraction with a carry, the word a keyword used to take.
 fn sub(a: u8, b: u8, borrow: bool) -> (u8, bool) {
-    var d = u8.wrapping_sub(a, b)
+    mut d = u8.wrapping_sub(a, b)
     if borrow { d = u8.wrapping_sub(d, 1) }
     return (d, a < b || (borrow && a == b))
 }

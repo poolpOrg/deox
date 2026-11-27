@@ -8,7 +8,7 @@ import "os"
 import "regex"
 
 fn grep(re: regex.Regex, lines: inout io.BufReader[os.File], label: string) -> Result[int, Error] {
-    var hits = 0
+    mut hits = 0
     while let Some(line) = lines.read_line()? {
         if re.is_match(line) {
             hits += 1
@@ -21,7 +21,7 @@ fn grep(re: regex.Regex, lines: inout io.BufReader[os.File], label: string) -> R
 fn show(re: regex.Regex, text: string) -> string {
     return match re.find(text) {
         Some(m) => {
-            var sb = strbuf()
+            mut sb = strbuf()
             let (s, e) = m.span()
             sb.push(f"[{s},{e}) \"{text[s..e]}\"")
             for g in 1..=re.group_count() {
@@ -40,7 +40,7 @@ fn show(re: regex.Regex, text: string) -> string {
 }
 
 fn selftest() -> Result[(), Error] {
-    var cases = List[(string, string)]()
+    mut cases = List[(string, string)]()
     cases.push(("abc", "xxabcxx"))
     cases.push(("a.c", "abc"))
     cases.push(("a*", "aaab"))
@@ -68,7 +68,7 @@ fn selftest() -> Result[(), Error] {
             Err(e) => print(f"{pat} ~ {text}: {e.message()}")
         }
     }
-    var bad = List[string]()
+    mut bad = List[string]()
     bad.push("(ab")
     bad.push("ab)")
     bad.push("[ab")
@@ -94,14 +94,14 @@ fn main() -> Result[(), Error] {
         os.exit(2)
     }
     let re = regex.compile(args.get(1) or "")?
-    var hits = 0
+    mut hits = 0
     if args.len() == 2 {
-        var lines = io.buffered(os.stdin())
+        mut lines = io.buffered(os.stdin())
         hits += grep(re, &lines, "")?
     } else {
         for i in 2..args.len() {
             let name = args.get(i) or ""
-            var lines = io.buffered(os.open(name)?)
+            mut lines = io.buffered(os.open(name)?)
             hits += grep(re, &lines, if args.len() > 3 { name.copy() } else { "" })?
         }
     }

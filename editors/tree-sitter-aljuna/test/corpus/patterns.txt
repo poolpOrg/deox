@@ -117,7 +117,7 @@ fn f() {
     }
     let Timed{ at, seq: _, event } = t
     let (n, s) = b
-    var total: size = 0
+    mut total: size = 0
 }
 
 ---

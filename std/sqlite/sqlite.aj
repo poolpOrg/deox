@@ -4,7 +4,7 @@
 //
 //   let db = sqlite.open("app.db")?            // created when missing
 //   let mem = sqlite.open_memory()?
-//   var o = sqlite.options()
+//   mut o = sqlite.options()
 //   o.read_only = true
 //   let ro = sqlite.open_with("app.db", o)?
 //   sqlite.enable_wal(db)?
@@ -161,7 +161,7 @@ fn (s: own Statement) drop() {
 // Whether what follows a statement in its text is nothing: spaces,
 // semicolons and comments.
 fn only_trivia(rest: string) -> bool {
-    var i: size = 0
+    mut i: size = 0
     let n = rest.len()
     while i < n {
         let b = rest[i]
@@ -193,8 +193,8 @@ fn (c: inout Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Er
     if query.len() > 0x3FFFFFFF { return Err(sql.error(sql.Kind.Arguments, "the query is too long")) }
     let text = ffi.to_cstring(query)
     unsafe {
-        var raw: *mut sqlite3_stmt = nil
-        var tail: *ffi.c_char = nil
+        mut raw: *mut sqlite3_stmt = nil
+        mut tail: *ffi.c_char = nil
         let rc = sqlite3_prepare_v2(c.db.raw, text.ptr(), ffi.c_int(-1), &raw, &tail)
         if int(rc) != 0 { return Err(c.db.error()) }
         // The statement owns raw from here: an early return frees it.
@@ -290,13 +290,13 @@ fn on_progress(arg: *ffi.c_void) -> ffi.c_int {
 }
 
 fn (s: inout Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {
-    var rc = 0
+    mut rc = 0
     match ctx {
         Some(c) => {
             if expired(c) { return Err(sql.error(sql.Kind.Cancelled, "the context was done before the statement ran")) }
             // The library asks the context itself as it works: no
             // other task has to run for the statement to stop.
-            var watched = c.copy()
+            mut watched = c.copy()
             unsafe {
                 sqlite3_progress_handler(s.db.raw, ffi.c_int(500), on_progress, ffi.as_void[context.Context](&watched))
                 rc = int(sqlite3_step(s.raw))
@@ -317,7 +317,7 @@ fn (s: inout Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.E
         }
         return Ok(false)
     }
-    var e = s.db.error()
+    mut e = s.db.error()
     if rc & 0xFF == 9 { e.text = "interrupted: the context was done" }
     return Err(e)
 }
@@ -407,7 +407,7 @@ pub fn open(path: string) -> Result[sql.Conn, sql.Error] {
 
 /// Opens a new, empty database in memory.
 pub fn open_memory() -> Result[sql.Conn, sql.Error] {
-    var o = options()
+    mut o = options()
     o.memory = true
     return open_with(":memory:", o)
 }
@@ -415,7 +415,7 @@ pub fn open_memory() -> Result[sql.Conn, sql.Error] {
 /// Opens a database as the options say.
 pub fn open_with(path: string, o: Options) -> Result[sql.Conn, sql.Error] {
     if has_nul(path) { return Err(sql.error(sql.Kind.Arguments, "the path holds a NUL byte")) }
-    var flags = open_fullmutex
+    mut flags = open_fullmutex
     if o.read_only {
         flags = flags | open_readonly
     } else {
@@ -426,19 +426,19 @@ pub fn open_with(path: string, o: Options) -> Result[sql.Conn, sql.Error] {
     if o.memory { flags = flags | open_memory_flag }
     let name = ffi.to_cstring(path)
     unsafe {
-        var raw: *mut sqlite3 = nil
+        mut raw: *mut sqlite3 = nil
         let rc = sqlite3_open_v2(name.ptr(), &raw, ffi.c_int(flags), nil)
         // Even a failed open may return a handle, to ask for the error
         // and to close: db owns it from here.
         let db = Db{ raw: raw }
         if int(rc) != 0 {
             if raw == nil { return Err(sql.error(sql.Kind.Connection, "out of memory")) }
-            var e = db.error()
+            mut e = db.error()
             e.kind = sql.Kind.Connection
             return Err(e)
         }
         discard sqlite3_extended_result_codes(raw, ffi.c_int(1))
-        var ms = o.busy_timeout.millis()
+        mut ms = o.busy_timeout.millis()
         if ms < 0 { ms = 0 }
         if ms > 0x7FFFFFFF { ms = 0x7FFFFFFF }
         discard sqlite3_busy_timeout(raw, ffi.c_int(ms))

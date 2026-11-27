@@ -23,7 +23,7 @@ fn describe(s: Shape) -> string {
 }
 
 fn main() {
-    var xs = List[Noisy]()
+    mut xs = List[Noisy]()
     xs.push(Noisy{ name: "a" })
     xs.push(Noisy{ name: "b" })
     for i in 0..3 {
@@ -34,7 +34,7 @@ fn main() {
     }
     print(f"{xs.get(1).is_some()} {xs.get(2).is_none()} {xs.len()}")
 
-    var hs = List[ref Noisy]()
+    mut hs = List[ref Noisy]()
     hs.push(ref Noisy{ name: "r0" })
     hs.push(ref Noisy{ name: "r1" })
     match hs.get(1) {
@@ -43,14 +43,14 @@ fn main() {
     }
     print(f"ref past {hs.get(9).is_none()}")
 
-    var bs = List[bool]()
+    mut bs = List[bool]()
     bs.push(true)
     bs.push(false)
     print(f"bool {bs.get(0) or false} {bs.get(1) or true} {bs.get(2) or true}")
 
-    var ss = List[Shape]()
+    mut ss = List[Shape]()
     ss.push(Shape.Dot)
-    var pts = List[int]()
+    mut pts = List[int]()
     for i in 0..3 { pts.push(i) }
     ss.push(Shape.Line(pts, true))
     for i in 0..3 {
@@ -75,9 +75,9 @@ fn main() {
     }
     print(f"refs empty {hs.pop().is_none()}")
 
-    var ns = List[int]()
+    mut ns = List[int]()
     for i in 0..4 { ns.push(i * 10) }
-    var sum = 0
+    mut sum = 0
     while let Some(v) = ns.pop() { sum += v }
     print(f"sum {sum} {ns.len()}")
     print("end")

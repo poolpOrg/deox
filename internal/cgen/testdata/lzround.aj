@@ -27,7 +27,7 @@ struct Drip {
 }
 
 fn (d: inout Drip) read(max: size) -> Result[string, io.Error] {
-    var n = d.data.len() - d.pos
+    mut n = d.data.len() - d.pos
     if n > max { n = max }
     if n > d.step { n = d.step }
     let out = d.data[d.pos..d.pos + n].copy()
@@ -36,8 +36,8 @@ fn (d: inout Drip) read(max: size) -> Result[string, io.Error] {
 }
 
 fn sample(seed: u64, len: size) -> string {
-    var sb = strbuf()
-    var x = seed
+    mut sb = strbuf()
+    mut x = seed
     while sb.len() < len {
         x = x ^ (x << 13)
         x = x ^ (x >> 7)
@@ -60,13 +60,13 @@ fn sample(seed: u64, len: size) -> string {
 }
 
 fn archives(dir: string) -> Result[int, Error] {
-    var wrong = 0
+    mut wrong = 0
     // One Deflater for many streams.
-    var d = flate.deflater(6)
+    mut d = flate.deflater(6)
     for round in 0..size(4) {
         let data = sample(u64(round) + 99, 5000 + round * 30000)
         d.reset()
-        var out = strbuf()
+        mut out = strbuf()
         d.add(&out, data[..data.len() / 2], false)
         d.add(&out, data[data.len() / 2..], true)
         let packed = out.into_string()
@@ -75,7 +75,7 @@ fn archives(dir: string) -> Result[int, Error] {
     }
     // A zip archive written to a file and read back from the file.
     let path = dir + "/a.zip"
-    var w = zip.writer(os.create(path)?)
+    mut w = zip.writer(os.create(path)?)
     for i in 0..size(40) { w.add(zip.member(f"m{i}"), sample(u64(i), 100 + i * 700))? }
     w.close()?
     let a = zip.open(path)?
@@ -88,11 +88,11 @@ fn archives(dir: string) -> Result[int, Error] {
     os.mkdir_all(dir + "/src/sub")?
     os.write_file(dir + "/src/one", sample(5, 70000))?
     os.hard_link(dir + "/src/one", dir + "/src/sub/two")?
-    var tw = tar.writer(os.create(dir + "/a.tar")?)
+    mut tw = tar.writer(os.create(dir + "/a.tar")?)
     if tar.create(&tw, dir + "/src", tar.create_options())? != 3 { wrong += 1 }
     tw.close()?
-    var tr = tar.reader(os.open(dir + "/a.tar")?)
-    var o = tar.options()
+    mut tr = tar.reader(os.open(dir + "/a.tar")?)
+    mut o = tar.options()
     o.atomic = true
     o.preserve_owner = true
     let rep = tar.extract(&tr, dir + "/out", o)?
@@ -105,39 +105,39 @@ fn archives(dir: string) -> Result[int, Error] {
 fn streams() -> u64 {
     let key = "0123456789abcdef0123456789abcdef"
     let text = sample(77, 1000)
-    var sum: u64 = 0
+    mut sum: u64 = 0
     // Lengths on both sides of a block, so the whole-block and the
     // byte-wise paths both run.
     for n in [0, 1, 63, 64, 65, 200, 1000] {
         sum = sum ^ xxhash.sum64(chacha20.xor(key, "0123456789ab", 1, text[..size(n)]) or "", 1)
         let c = aes.new(key) or panic("aes")
         sum = sum ^ xxhash.sum64(c.ctr("0123456789abcdef", text[..size(n)]) or "", 2)
-        var x = sha3.new_shake256()
+        mut x = sha3.new_shake256()
         x.update(text)
-        var xo = x.xof()
+        mut xo = x.xof()
         sum = sum ^ xxhash.sum64(xo.take(size(n)) + xo.take(7), 3)
-        var h = blake3.new()
+        mut h = blake3.new()
         h.update(text)
-        var ho = h.xof()
+        mut ho = h.xof()
         sum = sum ^ xxhash.sum64(ho.take(size(n)) + ho.take(7), 4)
     }
     return sum
 }
 
 fn main() {
-    var bad = 0
-    var sum: u64 = 0
+    mut bad = 0
+    mut sum: u64 = 0
     for round in 0..size(6) {
         let data = sample(u64(round) * 7919 + 13, 1000 + round * 90000)
         sum = sum ^ xxhash.sum64(data, u64(round))
         let l = lz4.compress(data)
         if (lz4.decompress(l) or "") != data { bad += 1 }
-        var lr = lz4.reader(Drip{ data: l.copy(), pos: 0, step: 1 + round * 977 })
+        mut lr = lz4.reader(Drip{ data: l.copy(), pos: 0, step: 1 + round * 977 })
         if (io.read_all(&lr) or "") != data { bad += 1 }
         if (lz4.decompress_block(lz4.compress_block(data), data.len()) or "") != data { bad += 1 }
         let z = zstd.compress(data, 3)
         if (zstd.decompress(z) or "") != data { bad += 1 }
-        var zr = zstd.reader(Drip{ data: z.copy(), pos: 0, step: 1 + round * 613 })
+        mut zr = zstd.reader(Drip{ data: z.copy(), pos: 0, step: 1 + round * 613 })
         if (io.read_all(&zr) or "") != data { bad += 1 }
         // Two frames in one input decode to both contents.
         if (zstd.decompress(z + z) or "") != data + data { bad += 1 }

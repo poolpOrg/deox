@@ -181,9 +181,9 @@ pub fn (e: Error) message() -> string {
 /// The queue belongs to the thread, so this runs right after the call
 /// that failed. For the packages built on this one.
 pub fn drain_errors() -> string {
-    var out = strbuf()
+    mut out = strbuf()
     unsafe {
-        var buf = [256]ffi.c_char{}
+        mut buf = [256]ffi.c_char{}
         loop {
             let code = ERR_get_error()
             if code == ffi.c_ulong(0) { break }
@@ -253,9 +253,9 @@ fn (b: own MemBio) drop() {
 
 // What the BIO holds, as a string.
 fn (b: MemBio) take() -> string {
-    var out = strbuf()
+    mut out = strbuf()
     unsafe {
-        var buf = [512]u8{}
+        mut buf = [512]u8{}
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 512)
             if n <= ffi.c_int(0) { break }
@@ -306,8 +306,8 @@ pub fn tlv(s: string, at: size) -> Option[Tlv] {
     let tag = s[at]
     if tag & 0x1F == 0x1F { return None }
     let first = s[at + 1]
-    var start = at + 2
-    var n: size = 0
+    mut start = at + 2
+    mut n: size = 0
     if first < 0x80 {
         n = size(first)
     } else {
@@ -324,13 +324,13 @@ pub fn tlv(s: string, at: size) -> Option[Tlv] {
 /// The DER of an element: the tag, the length in the fewest bytes and
 /// the contents.
 pub fn der(tag: u8, contents: string) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push_byte(tag)
     let n = contents.len()
     if n < 0x80 {
         sb.push_byte(u8.truncate(n))
     } else {
-        var count: size = 1
+        mut count: size = 1
         while count < 8 && (n >> (8 * count)) != 0 { count += 1 }
         sb.push_byte(0x80 | u8.truncate(count))
         for i in 0..count { sb.push_byte(u8.truncate(n >> (8 * (count - 1 - i)))) }
@@ -457,7 +457,7 @@ pub fn (k: Key) public_der() -> Result[string, Error] {
         let n = i2d_PUBKEY(k.raw, nil)
         if n <= ffi.c_int(0) { return Err(library("encoding the public key")) }
         let b = buf(size(n))?
-        var p = b.p
+        mut p = b.p
         if i2d_PUBKEY(k.raw, &p) != n { return Err(library("encoding the public key")) }
         return Ok(ffi.string_from(b.p, size(n)))
     }
@@ -487,7 +487,7 @@ pub fn (k: Key) public_key() -> Result[Key, Error] {
 pub fn public_from_der(der: string) -> Result[Key, Error] {
     if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: "")) }
     unsafe {
-        var p = ffi.string_data(der)
+        mut p = ffi.string_data(der)
         let key = Key{ raw: d2i_PUBKEY(nil, &p, ffi.c_long(der.len())), private: false }
         if key.raw == nil { return Err(encoding("a SubjectPublicKeyInfo")) }
         ERR_clear_error()
@@ -503,7 +503,7 @@ pub fn public_from_der(der: string) -> Result[Key, Error] {
 pub fn private_from_der(der: string) -> Result[Key, Error] {
     if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Encoding(what: "a private key", detail: "")) }
     unsafe {
-        var p = ffi.string_data(der)
+        mut p = ffi.string_data(der)
         let raw = d2i_AutoPrivateKey(nil, &p, ffi.c_long(der.len()))
         if raw == nil { return Err(encoding("a private key")) }
         ERR_clear_error()
@@ -612,7 +612,7 @@ fn keygen(id: int, cmd: int, arg: int, what: string) -> Result[Key, Error] {
         if EVP_PKEY_CTX_ctrl(ctx.raw, ffi.c_int(id), ffi.c_int(-1), ffi.c_int(cmd), ffi.c_int(arg), nil) <= ffi.c_int(0) {
             return Err(library(what))
         }
-        var raw: *mut EVP_PKEY = nil
+        mut raw: *mut EVP_PKEY = nil
         if EVP_PKEY_keygen(ctx.raw, &raw) != ffi.c_int(1) || raw == nil { return Err(library(what)) }
         return Ok(Key{ raw: raw, private: true })
     }
@@ -686,10 +686,10 @@ pub fn (k: Key) sign(hash: string, msg: string, pss: Option[Pss]) -> Result[stri
     unsafe {
         let ctx = MdCtx{ raw: EVP_MD_CTX_new() }
         if ctx.raw == nil { return Err(library("out of memory")) }
-        var pctx: *mut EVP_PKEY_CTX = nil
+        mut pctx: *mut EVP_PKEY_CTX = nil
         if EVP_DigestSignInit(ctx.raw, &pctx, md, nil, k.raw) != ffi.c_int(1) { return Err(library("starting a signature")) }
         if let Some(p) = pss { set_pss(pctx, p)? }
-        var n = ffi.c_size_t(0)
+        mut n = ffi.c_size_t(0)
         if EVP_DigestSign(ctx.raw, nil, &n, ffi.string_data(msg), ffi.c_size_t(msg.len())) != ffi.c_int(1) {
             return Err(library("signing"))
         }
@@ -711,7 +711,7 @@ pub fn (k: Key) verify(hash: string, msg: string, sig: string, pss: Option[Pss])
     unsafe {
         let ctx = MdCtx{ raw: EVP_MD_CTX_new() }
         if ctx.raw == nil { return Err(library("out of memory")) }
-        var pctx: *mut EVP_PKEY_CTX = nil
+        mut pctx: *mut EVP_PKEY_CTX = nil
         if EVP_DigestVerifyInit(ctx.raw, &pctx, md, nil, k.raw) != ffi.c_int(1) { return Err(library("starting a verification")) }
         if let Some(p) = pss { set_pss(pctx, p)? }
         let rc = EVP_DigestVerify(ctx.raw, ffi.string_data(sig), ffi.c_size_t(sig.len()), ffi.string_data(msg), ffi.c_size_t(msg.len()))
@@ -763,7 +763,7 @@ fn oaep(k: Key, hash: string, mgf1_hash: string, label: string, encrypt: bool) -
 pub fn (k: Key) oaep_encrypt(hash: string, mgf1_hash: string, label: string, msg: string) -> Result[string, Error] {
     let ctx = oaep(k, hash, mgf1_hash, label, true)?
     unsafe {
-        var n = ffi.c_size_t(0)
+        mut n = ffi.c_size_t(0)
         if EVP_PKEY_encrypt(ctx.raw, nil, &n, ffi.string_data(msg), ffi.c_size_t(msg.len())) != ffi.c_int(1) {
             return Err(library("encrypting"))
         }
@@ -782,7 +782,7 @@ pub fn (k: Key) oaep_decrypt(hash: string, mgf1_hash: string, label: string, cip
     if !k.private { return Err(Input(what: "decrypting takes a private key")) }
     let ctx = oaep(k, hash, mgf1_hash, label, false)?
     unsafe {
-        var n = ffi.c_size_t(0)
+        mut n = ffi.c_size_t(0)
         if EVP_PKEY_decrypt(ctx.raw, nil, &n, ffi.string_data(ciphertext), ffi.c_size_t(ciphertext.len())) != ffi.c_int(1) {
             ERR_clear_error()
             return Err(Decryption)
@@ -809,7 +809,7 @@ pub fn (k: Key) derive(peer: Key) -> Result[string, Error] {
         if ctx.raw == nil { return Err(library("out of memory")) }
         if EVP_PKEY_derive_init(ctx.raw) != ffi.c_int(1) { return Err(library("starting a key agreement")) }
         if EVP_PKEY_derive_set_peer(ctx.raw, peer.raw) != ffi.c_int(1) { return Err(library("taking the peer's key")) }
-        var n = ffi.c_size_t(0)
+        mut n = ffi.c_size_t(0)
         if EVP_PKEY_derive(ctx.raw, nil, &n) != ffi.c_int(1) { return Err(library("deriving the shared secret")) }
         let b = buf(size(n))?
         if EVP_PKEY_derive(ctx.raw, b.p, &n) != ffi.c_int(1) { return Err(library("deriving the shared secret")) }
@@ -903,7 +903,7 @@ pub fn (k: Key) point() -> Result[string, Error] {
     let want = 2 * c.size() + 1
     if s.key.len() == want && s.key[0] == 4 { return Ok(s.key.copy()) }
     unsafe {
-        var p: *ffi.c_void = nil
+        mut p: *ffi.c_void = nil
         let n = size(EVP_PKEY_get1_encoded_public_key(k.raw, &p))
         if p == nil || n == 0 { return Err(library("expanding a compressed point")) }
         let out = ffi.string_from(p, n)
@@ -982,7 +982,7 @@ pub fn (k: Key) scalar() -> Result[string, Error] {
     let d = tlv(p8, one.end) or return Err(bad_pkcs8())
     if inner.tag != 0x30 || d.tag != 0x04 || d.end - d.start > c.size() { return Err(bad_pkcs8()) }
     // Left-padded: the scalar is of the curve's size whatever its value.
-    var sb = strbuf()
+    mut sb = strbuf()
     for _ in 0..c.size() - (d.end - d.start) { sb.push_byte(0) }
     sb.push(p8[d.start..d.end])
     return Ok(sb.into_string())
@@ -997,12 +997,12 @@ pub fn signature_to_raw(curve: Curve, sig: string) -> Option[string] {
     let n = curve.size()
     let outer = tlv(sig, 0)?
     if outer.tag != 0x30 || outer.end != sig.len() { return None }
-    var out = strbuf()
-    var at = outer.start
+    mut out = strbuf()
+    mut at = outer.start
     for _ in 0..2 {
         let t = tlv(sig, at)?
         if t.tag != 0x02 || t.end > outer.end || t.start == t.end { return None }
-        var from = t.start
+        mut from = t.start
         // Not negative, and no zero in front that the sign does not need.
         if sig[from] & 0x80 != 0 { return None }
         if sig[from] == 0 && t.end - from > 1 {
@@ -1023,9 +1023,9 @@ pub fn signature_to_raw(curve: Curve, sig: string) -> Option[string] {
 pub fn signature_to_der(curve: Curve, sig: string) -> Option[string] {
     let n = curve.size()
     if sig.len() != 2 * n { return None }
-    var body = strbuf()
+    mut body = strbuf()
     for half in 0..size(2) {
-        var from = half * n
+        mut from = half * n
         let end = from + n
         while from + 1 < end && sig[from] == 0 { from += 1 }
         let lead = if sig[from] & 0x80 != 0 { "\x00" } else { "" }

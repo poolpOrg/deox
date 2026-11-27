@@ -79,19 +79,19 @@ fn (m: inout Maze) knock(cell: size, d: Dir) {
 }
 
 fn carve(w: size, h: size, seed: u64, extra: size) -> Maze {
-    var m = Maze{ w: w, h: h, open: List[u8]() }
-    var seen = List[bool]()
+    mut m = Maze{ w: w, h: h, open: List[u8]() }
+    mut seen = List[bool]()
     for _ in 0..w * h {
         m.open.push(0)
         seen.push(false)
     }
-    var rng = Rng{ state: seed }
-    var stack = List[size]()
+    mut rng = Rng{ state: seed }
+    mut stack = List[size]()
     stack.push(0)
     seen[0] = true
     while let Some(cell) = stack.pop() {
         // The unvisited neighbours, one of them picked at random.
-        var ways = List[Dir]()
+        mut ways = List[Dir]()
         for d in dirs() {
             if let Some(next) = m.step(cell, d) {
                 if !seen[next] { ways.push(d) }
@@ -127,8 +127,8 @@ fn (m: Maze) ahead(cell: size, goal: size) -> size {
 
 // trace walks the came-from links back from the goal.
 fn trace(from: List[Option[size]], goal: size) -> List[size] {
-    var path = List[size]()
-    var at = goal
+    mut path = List[size]()
+    mut at = goal
     loop {
         path.push(at)
         match from[at] {
@@ -136,8 +136,8 @@ fn trace(from: List[Option[size]], goal: size) -> List[size] {
             None       => break
         }
     }
-    var i: size = 0
-    var j = path.len() - 1
+    mut i: size = 0
+    mut j = path.len() - 1
     while i < j {
         path.swap(i, j)
         i += 1
@@ -150,16 +150,16 @@ fn trace(from: List[Option[size]], goal: size) -> List[size] {
 // took off the heap to find it.
 fn astar(m: Maze, start: size, goal: size) -> Option[(List[size], size)] {
     let unreached = m.w * m.h + 1
-    var best = List[size]()
-    var from = List[Option[size]]()
+    mut best = List[size]()
+    mut from = List[Option[size]]()
     for _ in 0..m.w * m.h {
         best.push(unreached)
         from.push(None)
     }
-    var queue = heap(fn(a: Visit, b: Visit) => a.rank < b.rank || (a.rank == b.rank && a.cost > b.cost))
+    mut queue = heap(fn(a: Visit, b: Visit) => a.rank < b.rank || (a.rank == b.rank && a.cost > b.cost))
     queue.push(Visit{ cell: start, cost: 0, rank: m.ahead(start, goal) })
     best[start] = 0
-    var taken: size = 0
+    mut taken: size = 0
     while let Some(v) = queue.pop() {
         if v.cost > best[v.cell] {
             continue  // a stale entry: a shorter way was found since
@@ -181,9 +181,9 @@ fn astar(m: Maze, start: size, goal: size) -> Option[(List[size], size)] {
 
 // bfs returns the number of steps on a shortest path.
 fn bfs(m: Maze, start: size, goal: size) -> Option[size] {
-    var dist = List[Option[size]]()
+    mut dist = List[Option[size]]()
     for _ in 0..m.w * m.h { dist.push(None) }
-    var queue = Deque[size]()
+    mut queue = Deque[size]()
     queue.push_back(start)
     dist[start] = Some(0)
     while let Some(cell) = queue.pop_front() {
@@ -201,15 +201,15 @@ fn bfs(m: Maze, start: size, goal: size) -> Option[size] {
 }
 
 fn draw(m: Maze, path: List[size]) -> string {
-    var on = List[bool]()
+    mut on = List[bool]()
     for _ in 0..m.w * m.h { on.push(false) }
     for cell in path { on[cell] = true }
-    var out = strbuf()
+    mut out = strbuf()
     out.push(strings.repeat("+--", m.w))
     out.push("+\n")
     for y in 0..m.h {
-        var row = strbuf()
-        var floor = strbuf()
+        mut row = strbuf()
+        mut floor = strbuf()
         row.push("|")
         floor.push("+")
         for x in 0..m.w {

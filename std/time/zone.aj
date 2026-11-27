@@ -102,7 +102,7 @@ let max_tzif: size = 1048576
 /// A zone that is always offset seconds east of UTC and calls itself
 /// name.
 pub fn fixed_zone(name: string, offset: int) -> Zone {
-    var types = List[ZoneType]()
+    mut types = List[ZoneType]()
     types.push(ZoneType{ offset: offset, dst: false, abbrev: name.copy() })
     return Zone{ id: name.copy(), trans: List[int](), idx: List[size](), types: types, rule: None }
 }
@@ -119,7 +119,7 @@ pub fn utc_zone() -> Zone {
 /// `M3.2.0,M11.1.0`.
 pub fn posix_zone(tz: string) -> Result[Zone, ZoneError] {
     let rule = parse_rule(tz, true) or return Err(Malformed(f"bad TZ string \"{tz}\""))
-    var types = List[ZoneType]()
+    mut types = List[ZoneType]()
     types.push(rule.std.copy())
     return Ok(Zone{ id: tz.copy(), trans: List[int](), idx: List[size](), types: types, rule: Some(rule) })
 }
@@ -145,7 +145,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
         Err(e) => return Err(Io(path.copy(), e))
     }
     defer f.close()
-    var sb = strbuf()
+    mut sb = strbuf()
     loop {
         let chunk = match f.read(65536) {
             Ok(c)  => c
@@ -171,7 +171,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
 pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
     if !zone_name_ok(name) { return Err(BadName(name.copy())) }
     if name == "UTC" { return Ok(utc_zone()) }
-    var dirs = List[string]()
+    mut dirs = List[string]()
     if let Some(dir) = os.env("ALJUNA_ZONEINFO") {
         if dir.len() > 0 { dirs.push(dir.copy()) }
     }
@@ -254,9 +254,9 @@ fn block_len(h: Header, width: size) -> size {
 /// short data, counts that do not fit, transitions out of order, a
 /// type or abbreviation index out of range, an offset no zone has.
 pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
-    var h = read_header(data, 0)?
-    var at: size = 44
-    var width: size = 4
+    mut h = read_header(data, 0)?
+    mut at: size = 44
+    mut width: size = 4
     if h.version != 0 {
         let skip = block_len(h, 4)
         if skip > data.len() - at { return malformed("truncated 32-bit block") }
@@ -273,14 +273,14 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     if h.isstdcnt != 0 && h.isstdcnt != h.typecnt { return malformed("standard/wall count does not match the types") }
     if h.isutcnt != 0 && h.isutcnt != h.typecnt { return malformed("UT/local count does not match the types") }
 
-    var trans = List[int]()
+    mut trans = List[int]()
     for i in 0..h.timecnt {
         let t = if width == 8 { be_i64(data, at + i * 8) } else { be_i32(data, at + i * 4) }
         if i > 0 && t <= trans[i - 1] { return malformed("transition times are not ascending") }
         trans.push(t)
     }
     at += h.timecnt * width
-    var idx = List[size]()
+    mut idx = List[size]()
     for i in 0..h.timecnt {
         let k = size(data[at + i])
         if k >= h.typecnt { return malformed("transition names a type that is not there") }
@@ -288,7 +288,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     }
     at += h.timecnt
     let chars = at + h.typecnt * 6
-    var types = List[ZoneType]()
+    mut types = List[ZoneType]()
     for i in 0..h.typecnt {
         let rec = at + i * 6
         let offset = be_i32(data, rec)
@@ -296,7 +296,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
         if data[rec + 4] > 1 { return malformed("daylight saving flag is neither 0 nor 1") }
         let start = size(data[rec + 5])
         if start >= h.charcnt { return malformed("abbreviation index is out of range") }
-        var end = start
+        mut end = start
         while end < h.charcnt && data[chars + end] != 0 { end += 1 }
         if end == h.charcnt { return malformed("abbreviation is not terminated") }
         types.push(ZoneType{ offset: offset, dst: data[rec + 4] == 1, abbrev: data[chars + start..chars + end].copy() })
@@ -307,10 +307,10 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     }
     at += h.isstdcnt + h.isutcnt
 
-    var rule: Option[Rule] = None
+    mut rule: Option[Rule] = None
     if h.version != 0 {
         if at >= data.len() || data[at] != '\n' { return malformed("no footer") }
-        var end = at + 1
+        mut end = at + 1
         while end < data.len() && data[end] != '\n' { end += 1 }
         if end == data.len() { return malformed("footer is not terminated") }
         if end > at + 1 {
@@ -338,7 +338,7 @@ fn is_digit(c: u8) -> bool {
 fn tz_name(s: string, pos: inout size) -> Option[string] {
     if pos < s.len() && s[pos] == '<' {
         let start = pos + 1
-        var end = start
+        mut end = start
         while end < s.len() && (is_alpha(s[end]) || is_digit(s[end]) || s[end] == '+' || s[end] == '-') { end += 1 }
         if end >= s.len() || s[end] != '>' || end - start < 3 { return None }
         pos = end + 1
@@ -353,7 +353,7 @@ fn tz_name(s: string, pos: inout size) -> Option[string] {
 /// One to digits decimal digits at pos, no more than max.
 fn tz_number(s: string, pos: inout size, digits: size, max: int) -> Option[int] {
     let start = pos
-    var v = 0
+    mut v = 0
     while pos < s.len() && is_digit(s[pos]) && pos - start < digits {
         v = v * 10 + int(s[pos] - '0')
         pos += 1
@@ -365,12 +365,12 @@ fn tz_number(s: string, pos: inout size, digits: size, max: int) -> Option[int] 
 /// `[+-]hh[:mm[:ss]]` at pos, in seconds; a sign only when signed, and
 /// no more hours than max_hours.
 fn tz_time(s: string, pos: inout size, signed: bool, max_hours: int) -> Option[int] {
-    var sign = 1
+    mut sign = 1
     if signed && pos < s.len() && (s[pos] == '+' || s[pos] == '-') {
         if s[pos] == '-' { sign = -1 }
         pos += 1
     }
-    var secs = (tz_number(s, &pos, 3, max_hours) or return None) * 3600
+    mut secs = (tz_number(s, &pos, 3, max_hours) or return None) * 3600
     if pos < s.len() && s[pos] == ':' {
         pos += 1
         secs += (tz_number(s, &pos, 2, 59) or return None) * 60
@@ -386,7 +386,7 @@ fn tz_time(s: string, pos: inout size, signed: bool, max_hours: int) -> Option[i
 /// 02:00:00 when absent. ext admits the times of TZif version 3.
 fn tz_change(s: string, pos: inout size, ext: bool) -> Option[Change] {
     if pos >= s.len() { return None }
-    var on = RuleDay.Counted(n: 0)
+    mut on = RuleDay.Counted(n: 0)
     if s[pos] == 'J' {
         pos += 1
         let n = tz_number(s, &pos, 3, 365) or return None
@@ -405,7 +405,7 @@ fn tz_change(s: string, pos: inout size, ext: bool) -> Option[Change] {
     } else {
         on = Counted(n: tz_number(s, &pos, 3, 365) or return None)
     }
-    var secs = 7200
+    mut secs = 7200
     if pos < s.len() && s[pos] == '/' {
         pos += 1
         secs = tz_time(s, &pos, ext, if ext { 167 } else { 24 }) or return None
@@ -416,7 +416,7 @@ fn tz_change(s: string, pos: inout size, ext: bool) -> Option[Change] {
 /// The rule a whole POSIX TZ string spells, or None. The offsets in
 /// the string count west of UTC and are stored east of it.
 fn parse_rule(s: string, ext: bool) -> Option[Rule] {
-    var pos: size = 0
+    mut pos: size = 0
     let std_name = tz_name(s, &pos) or return None
     let std_off = 0 - (tz_time(s, &pos, true, 24) or return None)
     let unused = Change{ on: Counted(n: 0), secs: 0 }
@@ -424,12 +424,12 @@ fn parse_rule(s: string, ext: bool) -> Option[Rule] {
         return Some(Rule{ std: ZoneType{ offset: std_off, dst: false, abbrev: std_name.copy() }, dst: ZoneType{ offset: std_off, dst: false, abbrev: std_name }, has_dst: false, start: unused, end: unused })
     }
     let dst_name = tz_name(s, &pos) or return None
-    var dst_off = std_off + 3600
+    mut dst_off = std_off + 3600
     if pos < s.len() && s[pos] != ',' {
         dst_off = 0 - (tz_time(s, &pos, true, 24) or return None)
     }
-    var start = Change{ on: Weekday(m: 3, w: 2, d: 0), secs: 7200 }
-    var end = Change{ on: Weekday(m: 11, w: 1, d: 0), secs: 7200 }
+    mut start = Change{ on: Weekday(m: 3, w: 2, d: 0), secs: 7200 }
+    mut end = Change{ on: Weekday(m: 11, w: 1, d: 0), secs: 7200 }
     if pos < s.len() {
         if s[pos] != ',' { return None }
         pos += 1
@@ -479,8 +479,8 @@ fn (r: Rule) dst_at(t: int) -> bool {
     // whose year can be counted in seconds without overflow.
     let secs = if t > far { far } else if t < 0 - far { 0 - far } else { t }
     let year = at(secs, 0).year
-    var best = change_instant(r.start, year - 3, r.std.offset)
-    var dst = true
+    mut best = change_instant(r.start, year - 3, r.std.offset)
+    mut dst = true
     for y in year - 2..=year + 1 {
         for (when, to_dst) in r.changes(y) {
             if when <= secs && when >= best {
@@ -497,8 +497,8 @@ fn (r: Rule) dst_at(t: int) -> bool {
 
 /// How many transitions are at or before secs.
 fn (z: Zone) passed(secs: int) -> size {
-    var lo: size = 0
-    var hi = z.trans.len()
+    mut lo: size = 0
+    mut hi = z.trans.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if z.trans[mid] <= secs { lo = mid + 1 } else { hi = mid }
@@ -572,7 +572,7 @@ pub fn in_zone(secs: int, zone: Zone) -> Date {
 
 /// The same instant as the clocks of zone show it.
 pub fn (d: Date) in_zone(zone: Zone) -> Date {
-    var out = in_zone(d.unix(), zone)
+    mut out = in_zone(d.unix(), zone)
     out.nanos = d.nanos
     return out
 }
@@ -614,7 +614,7 @@ struct Shift {
 
 /// The changes of offset after lo and up to hi, in order.
 fn (z: Zone) shifts(lo: int, hi: int) -> List[Shift] {
-    var whens = List[int]()
+    mut whens = List[int]()
     for i in z.passed(lo)..z.passed(hi) { whens.push(z.trans[i]) }
     if let Some(rule) = z.rule {
         if rule.has_dst {
@@ -625,7 +625,7 @@ fn (z: Zone) shifts(lo: int, hi: int) -> List[Shift] {
             }
         }
     }
-    var out = List[Shift]()
+    mut out = List[Shift]()
     for when in whens {
         let s = Shift{ when: when, before: z.offset_at(when - 1), after: z.offset_at(when) }
         if s.before != s.after { out.push(s) }
@@ -646,14 +646,14 @@ pub fn (z: Zone) resolve(wall: Date) -> Resolved {
     // this wall time, and every change that could hide it, is here.
     let lo = local - 172800
     let shifts = z.shifts(lo, local + 172800)
-    var offsets = List[int]()
+    mut offsets = List[int]()
     offsets.push(z.offset_at(lo))
     for s in shifts {
         if !offsets.contains(s.after) { offsets.push(s.after) }
     }
-    var found = false
-    var first = 0
-    var last = 0
+    mut found = false
+    mut first = 0
+    mut last = 0
     for off in offsets {
         let t = local - off
         if z.offset_at(t) != off { continue }
@@ -693,7 +693,7 @@ pub fn zoned_pick(wall: Date, zone: Zone, pick: Pick) -> Date {
             _     => earlier
         }
     }
-    var out = in_zone(secs, zone)
+    mut out = in_zone(secs, zone)
     out.nanos = wall.nanos
     return out
 }
@@ -709,9 +709,9 @@ pub fn zoned_pick(wall: Date, zone: Zone, pick: Pick) -> Date {
 pub fn (d: Date) format_zone(zone: Zone) -> string {
     let secs = d.unix()
     let off = zone.offset_at(secs)
-    var shown = at(secs + off, 0)
+    mut shown = at(secs + off, 0)
     shown.nanos = d.nanos
-    var sb = strbuf()
+    mut sb = strbuf()
     let text = shown.format()
     sb.push(text[..text.len() - 1])
     let abs = if off < 0 { 0 - off } else { off }

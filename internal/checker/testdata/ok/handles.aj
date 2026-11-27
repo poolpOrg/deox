@@ -7,7 +7,7 @@ import "ffi"
 extern "c" fn malloc(n: size) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
 
-var freed = 0
+mut freed = 0
 
 // The pointer is the only way to the memory, so a task may be handed it.
 @shareable
@@ -55,12 +55,12 @@ fn main() {
         let pair = Pair{ first: block(4), second: block(5) }
         print(f"pair {pair.first.tag} {pair.second.tag}")
     }
-    var slot = block(6)
+    mut slot = block(6)
     slot = block(7)
     let done = chan int(1)
     spawn in_task(block(8), done.copy())
     print(f"task {<-done or 0}")
-    var list = List[Block]()
+    mut list = List[Block]()
     list.push(block(9))
     list.clear()
     print(f"end {freed}")

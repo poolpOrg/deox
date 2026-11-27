@@ -65,7 +65,7 @@ fn connect(addr: string, timeout: int = 30, retries: int = 3) -> int {
 }
 
 fn sum(xs: ..int) -> int {
-    var s = 0
+    mut s = 0
     for x in xs { s += x }
     return s
 }
@@ -104,12 +104,12 @@ fn calls() {
     discard f("a")                                         // ERROR "missing argument timeout in call to function: a default belongs to the function's declaration"
     let g = sum
     discard g(1)                                           // ERROR "cannot use untyped int constant as []int"
-    var a = f"a{1}"
+    mut a = f"a{1}"
     let b = f"b{2}"
     discard join(a, b, clear(&a))                          // ERROR "a"
     let kept = pick(a, b)                                  // ERROR "temporary"
     discard kept
-    var n = 1
+    mut n = 1
     discard sum(n, bump(&n))
 }
 

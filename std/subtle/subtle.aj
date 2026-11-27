@@ -26,7 +26,7 @@
 // strbuf with zeros, through the runtime, which makes the store one no
 // compiler may drop even when the buffer is never read again.
 //
-//   var key = [32]u8{}
+//   mut key = [32]u8{}
 //   derive(&key)
 //   use(key)
 //   subtle.wipe(&key)
@@ -46,7 +46,7 @@
 /// immediate: the length is not secret.
 pub fn equal(a: string, b: string) -> bool {
     if a.len() != b.len() { return false }
-    var diff: u8 = 0
+    mut diff: u8 = 0
     for i in 0..a.len() { diff = diff | (a[i] ^ b[i]) }
     return diff == 0
 }
@@ -54,7 +54,7 @@ pub fn equal(a: string, b: string) -> bool {
 /// equal, over arrays or slices of bytes.
 pub fn equal_bytes(a: []u8, b: []u8) -> bool {
     if a.len() != b.len() { return false }
-    var diff: u8 = 0
+    mut diff: u8 = 0
     for i in 0..a.len() { diff = diff | (a[i] ^ b[i]) }
     return diff == 0
 }
@@ -88,7 +88,7 @@ pub fn choose_u64(pick: u64, a: u64, b: u64) -> u64 {
 pub fn choose(pick: u64, a: string, b: string) -> Option[string] {
     if a.len() != b.len() { return None }
     let m = u8.truncate(mask(pick))
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..a.len() { out.push_byte((a[i] & m) | (b[i] & ~m)) }
     return Some(out.into_string())
 }
@@ -97,7 +97,7 @@ pub fn choose(pick: u64, a: string, b: string) -> Option[string] {
 /// length.
 pub fn xor(a: string, b: string) -> Option[string] {
     if a.len() != b.len() { return None }
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..a.len() { out.push_byte(a[i] ^ b[i]) }
     return Some(out.into_string())
 }

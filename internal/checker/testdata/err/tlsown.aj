@@ -18,7 +18,7 @@ fn main() -> Result[(), tls.Error] {
     let done = conn.shaken                          // ERROR "shaken of tls.Conn is not exported"
     spawn serve(conn)
     let version = conn.version()                    // ERROR "was moved at line 19"
-    var other = ctx.client(net.dial("localhost:443")?, "localhost")?
+    mut other = ctx.client(net.dial("localhost:443")?, "localhost")?
     other.close()
     discard other.recv(1)                           // ERROR "was moved at line 22"
     let l = tls.listen(":0", tls.config())?

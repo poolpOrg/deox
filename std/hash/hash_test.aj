@@ -34,7 +34,7 @@ import "strings"
 @test fn of_tells_keys_of_every_shape_apart() {
     // Not one collision among a few thousand keys of each shape: with
     // 64 bits a single one would be a broken hash, whatever the key.
-    var seen = Set[u64]()
+    mut seen = Set[u64]()
     for i in 0..2000 { seen.insert(of(i)) }
     for i in 1..2001 { seen.insert(of(i << 32)) }
     for i in 0..2000 { seen.insert(of(f"k{i}")) }
@@ -56,21 +56,21 @@ import "strings"
 
 // The sums take eight bytes at a step; byte by byte is the definition.
 @test fn crc_in_steps_of_eight_is_crc_byte_by_byte() {
-    var state: u64 = 2026
-    var sb = strbuf()
+    mut state: u64 = 2026
+    mut sb = strbuf()
     for _ in 0..1000 {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
     let data = sb.into_string()
     for n in [0, 1, 7, 8, 9, 15, 16, 17, 63, 64, 65, 999, 1000] {
-        var slow32: u32 = 0xFFFFFFFF
-        var slow64: u64 = 0xFFFFFFFFFFFFFFFF
+        mut slow32: u32 = 0xFFFFFFFF
+        mut slow64: u64 = 0xFFFFFFFFFFFFFFFF
         for i in 0..size(n) {
-            var c = (slow32 ^ u32(data[i])) & 0xFF
+            mut c = (slow32 ^ u32(data[i])) & 0xFF
             for _ in 0..8 { c = if c & 1 == 1 { 0xEDB88320 ^ (c >> 1) } else { c >> 1 } }
             slow32 = c ^ (slow32 >> 8)
-            var d = (slow64 ^ u64(data[i])) & 0xFF
+            mut d = (slow64 ^ u64(data[i])) & 0xFF
             for _ in 0..8 { d = if d & 1 == 1 { 0xC96C5795D7870F42 ^ (d >> 1) } else { d >> 1 } }
             slow64 = d ^ (slow64 >> 8)
         }

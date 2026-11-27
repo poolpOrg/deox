@@ -9,7 +9,7 @@ fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
 }
 
 @test fn logger_filters_and_formats() {
-    var l = new(Sink{ lines: List[string]() }, "web")
+    mut l = new(Sink{ lines: List[string]() }, "web")
     l.stamped = false
     l.debug("dropped")
     l.info("started")

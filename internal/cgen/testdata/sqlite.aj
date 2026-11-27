@@ -46,7 +46,7 @@ fn demo(path: string) -> Result[(), sql.Error] {
     say("two statements", db.exec("delete from item; delete from item", []))
     say("too few arguments", db.exec("delete from item where id = ?", []))
 
-    var rows = db.query("select id, name, price, stock, photo from item order by id", [])?
+    mut rows = db.query("select id, name, price, stock, photo from item order by id", [])?
     while let Some(row) = rows.next()? {
         let stock = match row.opt_int(3)? {
             Some(n) => f"{n}"
@@ -81,13 +81,13 @@ fn demo(path: string) -> Result[(), sql.Error] {
     print(f"{left.int(0)?} items, {left.int(1)?} in stock")
 
     let ctx = context.with_timeout(context.background(), time.milliseconds(30))
-    var slow = db.query_ctx(ctx, "with recursive c(x) as (select 1 union all select x + 1 from c where x < 300000000) select count(*) from c", [])?
+    mut slow = db.query_ctx(ctx, "with recursive c(x) as (select 1 union all select x + 1 from c where x < 300000000) select count(*) from c", [])?
     // Before it started or while it ran: either way it is cancelled.
     match slow.next() {
         Ok(_)  => print("a statement past its deadline: ran to its end")
         Err(e) => print(f"a statement past its deadline: {e.kind}")
     }
-    var kept = db.query("select name from item order by id", [])?
+    mut kept = db.query("select name from item order by id", [])?
     db.close()
     let name = (kept.next()? or return Ok(())).text(0)?
     print(f"after close, a Rows in hand still reads: {name}")

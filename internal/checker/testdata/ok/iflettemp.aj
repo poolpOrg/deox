@@ -14,7 +14,7 @@ fn first(s: string) -> Option[u8] {
 
 fn main() {
     for n in 2..4 {
-        var sb = strbuf()
+        mut sb = strbuf()
         for _ in 0..n * 2 - 1 { sb.push("a") }
         if let Ok(_) = check(sb.into_string()) { print("short") } else { print("long") }
     }

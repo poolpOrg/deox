@@ -7,7 +7,7 @@ fn grow(m: inout Map[int, List[int]]) -> int {
 }
 
 fn main() {
-    var m = Map[int, List[int]]()
+    mut m = Map[int, List[int]]()
     m[1] = List[int]()
 
     // The closure of update and upsert gets the value and nothing else:
@@ -35,7 +35,7 @@ fn main() {
     fixed[1] += 2  // ERROR "cannot assign through fixed: it is immutable"
 
     // A store keeps its key; a lookup borrows it.
-    var names = Map[string, int]()
+    mut names = Map[string, int]()
     let key = "k"
     names[key] = 1
     print(key)  // ERROR "key was moved"
@@ -51,6 +51,6 @@ fn main() {
         names[k.copy()] = v  // ERROR "cannot assign through names while k borrows"
     }
 
-    var fns = Map[int, fn() -> int]()
+    mut fns = Map[int, fn() -> int]()
     let fs = fns.values()  // ERROR "values() copies the values, and fn() -> int cannot be copied"
 }

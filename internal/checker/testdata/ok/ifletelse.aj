@@ -35,7 +35,7 @@ fn main() {
     print(chain(1, 2))
     print(chain(0, 2))
     print(chain(0, 0))
-    var xs = List[string]()
+    mut xs = List[string]()
     xs.push("four")
     print(f"{count(xs, 0)} {count(xs, 5)}")
     let p = f"statement-{xs.len()}"

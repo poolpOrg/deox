@@ -12,7 +12,7 @@ struct Out {
 fn main() -> Result[(), Error] {
     let o = Out{ stdin: "in", stdout: "out", stderr: "err" }
     print(f"{o.stdin} {o.stdout} {o.stderr}")
-    var args = List[string]()
+    mut args = List[string]()
     args.push("child")
     let r = process.run("echo", args)?
     print(f"{r.stdout.len()} {r.status}")

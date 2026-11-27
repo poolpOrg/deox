@@ -3,7 +3,7 @@
 // here.
 //
 //   let data = bzip2.decompress(packed)?
-//   var r = bzip2.reader(file)
+//   mut r = bzip2.reader(file)
 //   let text = io.read_all(&r)?
 //
 // Every block size is read, 100 KB to 900 KB, and files of several
@@ -69,9 +69,9 @@ fn corrupt[T](at: size, why: string) -> Result[T, Error] {
 // The CRC of bzip2: the polynomial of CRC-32 taken from the top bit
 // down.
 fn crc_table() -> [256]u32 {
-    var t = [256]u32{}
+    mut t = [256]u32{}
     for i in 0..size(256) {
-        var c = u32(i) << 24
+        mut c = u32(i) << 24
         for _ in 0..8 { c = if c & 0x80000000 != 0 { (c << 1) ^ 0x04C11DB7 } else { c << 1 } }
         t[i] = c
     }
@@ -143,7 +143,7 @@ fn parse_message(code: int) -> string {
 // block, its start pointer and its CRC (for p_end, the stream's CRC).
 // p_more means buf ended first and nothing was decided.
 fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size, size, size, u32) {
-    var b = Bits{ data: buf.copy(), at: bit0 / 8, acc: 0, have: 0, short: false }
+    mut b = Bits{ data: buf.copy(), at: bit0 / 8, acc: 0, have: 0, short: false }
     discard b.take(u64(bit0 % 8))
     let magic = b.take(24) << 24 | b.take(24)
     let crc = u32(b.take(32))
@@ -155,8 +155,8 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
     // Which byte values the block uses: sixteen bits for the rows that
     // have any, then sixteen for each such row.
     let rows = b.take(16)
-    var unseq = [256]u8{}
-    var in_use: size = 0
+    mut unseq = [256]u8{}
+    mut in_use: size = 0
     for i in 0..u64(16) {
         if rows & (u64(1) << (15 - i)) == 0 { continue }
         let row = b.take(16)
@@ -176,11 +176,11 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
     if groups < 2 || groups > 6 || nsel < 1 { return (p_groups, 0, 0, 0, 0) }
     // The table each run of fifty symbols uses, as moves to the front
     // of a list. More than a block can use are read and dropped.
-    var selectors = List[u8]()
-    var order = [6]u8{}
+    mut selectors = List[u8]()
+    mut order = [6]u8{}
     for i in 0..size(6) { order[i] = u8(i) }
     for i in 0..nsel {
-        var j: size = 0
+        mut j: size = 0
         while b.take(1) == 1 {
             j += 1
             if j >= groups { return (if b.short { p_more } else { p_selector }, 0, 0, 0, 0) }
@@ -198,14 +198,14 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
     // before; then the tables that turn bits into symbols: for codes of
     // up to ten bits a direct lookup, for longer ones the first code
     // of each length.
-    var fast = List[u32]()
-    var limit = List[int]()
-    var base = List[int]()
-    var perm = List[u16]()
-    var shortest = [6]size{}
+    mut fast = List[u32]()
+    mut limit = List[int]()
+    mut base = List[int]()
+    mut perm = List[u16]()
+    mut shortest = [6]size{}
     for t in 0..groups {
-        var lens = [258]u8{}
-        var curr = b.take(5)
+        mut lens = [258]u8{}
+        mut curr = b.take(5)
         for i in 0..alpha {
             loop {
                 if b.short { return (p_more, 0, 0, 0, 0) }
@@ -215,19 +215,19 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
             }
             lens[i] = u8(curr)
         }
-        var lo: size = 20
-        var hi: size = 1
+        mut lo: size = 20
+        mut hi: size = 1
         for i in 0..alpha {
             if size(lens[i]) < lo { lo = size(lens[i]) }
             if size(lens[i]) > hi { hi = size(lens[i]) }
         }
         shortest[t] = lo
-        var count = [22]int{}
+        mut count = [22]int{}
         for i in 0..alpha { count[size(lens[i]) + 1] += 1 }
         for l in 1..size(22) { count[l] += count[l - 1] }
         for _ in 0..size(1024) { fast.push(0) }
-        var vec = 0
-        var code: size = 0
+        mut vec = 0
+        mut code: size = 0
         for l in 0..size(21) {
             if l < lo || l > hi {
                 limit.push(-1)
@@ -256,21 +256,21 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
     if b.short { return (p_more, 0, 0, 0, 0) }
     // The symbols: runs of the byte at the front of a list, coded in
     // two digits, and positions in the list, which move to its front.
-    var mtf = [256]u8{}
+    mut mtf = [256]u8{}
     for i in 0..size(256) { mtf[i] = u8(i) }
-    var freq = [256]size{}
+    mut freq = [256]size{}
     let end_sym = in_use + 1
-    var count: size = 0
-    var group: size = 0
-    var left: size = 0
-    var table: size = 0
-    var run: size = 0
-    var weight: size = 1
+    mut count: size = 0
+    mut group: size = 0
+    mut left: size = 0
+    mut table: size = 0
+    mut run: size = 0
+    mut weight: size = 1
     let data = b.data.copy()
     let n = data.len()
-    var at = b.at
-    var acc = b.acc
-    var have = b.have
+    mut at = b.at
+    mut acc = b.acc
+    mut have = b.have
     loop {
         if left == 0 {
             if group >= selectors.len() { return (p_selector, 0, 0, 0, 0) }
@@ -288,13 +288,13 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
         // the last symbol of any block.
         if have < 20 { return (p_more, 0, 0, 0, 0) }
         let w = size((acc >> (have - 20)) & 0xFFFFF)
-        var sym: size = 0
+        mut sym: size = 0
         let e = fast[table * 1024 + (w >> 10)]
         if e != 0 {
             have -= u64(e >> 16)
             sym = size(e & 0xFFFF)
         } else {
-            var zn = shortest[table]
+            mut zn = shortest[table]
             loop {
                 if zn > 20 { return (p_symbol, 0, 0, 0, 0) }
                 let zvec = int(w >> (20 - zn))
@@ -329,7 +329,7 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
         }
         if sym == end_sym { break }
         if count >= most { return (p_large, 0, 0, 0, 0) }
-        var k = sym - 1
+        mut k = sym - 1
         let front = mtf[k]
         while k > 0 {
             mtf[k] = mtf[k - 1]
@@ -345,7 +345,7 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
     // Each entry gets, above its byte, the place of the entry that
     // follows it in the text: the inverse of the transform, to be
     // walked from the start pointer.
-    var sum: size = 0
+    mut sum: size = 0
     for i in 0..size(256) {
         let c = freq[i]
         freq[i] = sum
@@ -365,11 +365,11 @@ fn parse(buf: string, bit0: size, tt: inout List[u32], most: size) -> (int, size
 // It returns the position, the bytes left, the last byte and how many
 // times it has come in a row, and the CRC.
 fn unwind(out: inout strbuf, tt: List[u32], pos0: size, left0: size, last0: size, same0: size, crc0: u32, limit: size) -> (size, size, size, size, u32) {
-    var pos = pos0
-    var left = left0
-    var last = last0
-    var same = same0
-    var crc = crc0
+    mut pos = pos0
+    mut left = left0
+    mut last = last0
+    mut same = same0
+    mut crc = crc0
     while left > 0 && out.len() < limit {
         let e = tt[pos]
         pos = size(e >> 8)
@@ -490,7 +490,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
         let have = r.buf.len() - r.bit / 8
         let here = r.taken + r.bit / 8
         if r.state == at_bytes {
-            var out = strbuf()
+            mut out = strbuf()
             let (pos, left, last, same, crc) = unwind(&out, r.tt, r.pos, r.left, r.last, r.same, r.crc, if max < 65536 { max } else { 65536 })
             r.pos = pos
             r.left = left
@@ -597,7 +597,7 @@ struct Whole {
 }
 
 fn (w: inout Whole) read(max: size) -> Result[string, io.Error] {
-    var n = w.data.len() - w.pos
+    mut n = w.data.len() - w.pos
     if n > max { n = max }
     let out = w.data[w.pos..w.pos + n].copy()
     w.pos += n
@@ -614,9 +614,9 @@ pub fn decompress(data: string) -> Result[string, Error] {
 /// pieces of the output are joined at the end, the output is held
 /// twice.
 pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
-    var r = reader(Whole{ data: data.copy(), pos: 0 })
-    var parts = List[string]()
-    var total: size = 0
+    mut r = reader(Whole{ data: data.copy(), pos: 0 })
+    mut parts = List[string]()
+    mut total: size = 0
     loop {
         let piece = r.read_some(1 << 30)?
         if piece.len() == 0 { break }

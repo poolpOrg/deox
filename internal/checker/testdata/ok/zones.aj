@@ -42,11 +42,11 @@ fn builtin_zones() -> Result[(), Error] {
 }
 
 fn main() -> Result[(), Error] {
-    var r = io.buffered(os.stdin())
-    var name = ""
-    var zone = time.utc_zone()
-    var loaded = false
-    var lines = 0
+    mut r = io.buffered(os.stdin())
+    mut name = ""
+    mut zone = time.utc_zone()
+    mut loaded = false
+    mut lines = 0
     while let Some(line) = r.read_line()? {
         lines += 1
         let parts = strings.split(line, " ")

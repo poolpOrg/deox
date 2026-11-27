@@ -23,7 +23,7 @@ struct Node {
 fn noisy(n: int) -> Noisy { return Noisy{ name: f"noisy-{n}" } }
 
 fn mk(n: int) -> ref mut M {
-    var list = List[Noisy]()
+    mut list = List[Noisy]()
     list.push(noisy(n + 1))
     list.push(noisy(n + 2))
     return ref mut M{ a: noisy(n), b: noisy(n + 3), n: 0, list: list }

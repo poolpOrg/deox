@@ -29,7 +29,7 @@ import (
 // place that the call writes: they are declared `restrict`. Where the
 // argument has no storage of its own that is safe to point at, the
 // result of a call, an element reached through a handle, a
-// package-level `var` (which the callee could assign by name), it is
+// package-level `mut` (which the callee could assign by name), it is
 // computed into a temporary and the temporary's address is passed,
 // which costs what passing it by value did.
 //
@@ -161,7 +161,7 @@ func cName(s string) bool {
 // capture, a field path under one, or an element of one: storage of
 // the calling function that stays put and unchanged while a call it
 // is an operand of runs. A package-level value is left out, since any
-// function may assign a `var` by name, and so is anything reached
+// function may assign a `mut` by name, and so is anything reached
 // through a handle or a raw pointer.
 func (g *Gen) stablePlace(e ast.Expr) bool {
 	switch x := e.(type) {
@@ -299,7 +299,7 @@ func isHandle(t types.Type) bool {
 	return false
 }
 
-// rootedAtGlobalVar reports whether e reads a package-level `var`, or
+// rootedAtGlobalVar reports whether e reads a package-level `mut`, or
 // a field or an element under one.
 func (g *Gen) rootedAtGlobalVar(e ast.Expr) bool {
 	for {

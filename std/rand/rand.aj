@@ -7,7 +7,7 @@
 //   let n = rand.below(6)                // 0 to 5, each as likely
 //   let id = rand.uint64()
 //
-//   var salt = [16]u8{}
+//   mut salt = [16]u8{}
 //   rand.fill(&salt)
 //
 // Every byte is the kernel's: getrandom(2) on Linux, with /dev/urandom
@@ -73,7 +73,7 @@ pub fn below(n: u64) -> u64 {
 pub fn hex(n: size) -> string {
     let digits = "0123456789abcdef"
     let b = bytes(n)
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..n {
         sb.push_byte(digits[size(b[i] >> 4)])
         sb.push_byte(digits[size(b[i] & 15)])
@@ -108,7 +108,7 @@ fn surplus(n: u64) -> u64 {
 
 // The eight bytes of b as a number.
 fn word(b: string) -> u64 {
-    var x: u64 = 0
+    mut x: u64 = 0
     for i in 0..size(8) { x = (x << 8) | u64(b[i]) }
     return x
 }

@@ -11,13 +11,13 @@ fn main() {
     // The page is filled by the first draw and has about a thousand
     // bytes left.
     let before = rand.hex(8)
-    var pid = 0
+    mut pid = 0
     unsafe { pid = int(fork()) }
     if pid == 0 {
         print("child " + rand.hex(16))
         unsafe { _exit(ffi.c_int(0)) }
     }
-    var status = ffi.c_int(0)
+    mut status = ffi.c_int(0)
     unsafe { discard waitpid(ffi.c_int(pid), &status, ffi.c_int(0)) }
     print("parent " + rand.hex(16))
     print(f"before {before.len()}")

@@ -111,7 +111,7 @@ import "strings"
     let (k2, v2) = pairs.get(2) or ("", "")
     assert(k2 == "empty" && v2 == "", "a key without a value")
     assert((u.query_get("n") or "?") == "1" && (u.query_get("q") or "?") == "a b" && (u.query_get("zz") or "?") == "?", "query_get")
-    var out = List[(string, string)]()
+    mut out = List[(string, string)]()
     out.push(("k 1", "v&2"))
     out.push(("x", ""))
     assert(encode_query(out) == "k+1=v%262&x=", encode_query(out))

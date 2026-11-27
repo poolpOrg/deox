@@ -13,12 +13,12 @@ the test suite compiles.
 | In Python | Here |
 | --- | --- |
 | `x = 42` (never reassigned) | `let x = 42` |
-| `total = 0` (reassigned later) | `var total = 0` |
+| `total = 0` (reassigned later) | `mut total = 0` |
 | `ok = True and not False` | `let ok = true && !false` |
 | `def square(x: int) -> int:` | `fn square(x: int) -> int { return x * x }` |
 | `def dial(addr, timeout=30):`, `dial(a, timeout=5)` | `fn dial(addr: string, timeout: int = 30)`, `dial(a, timeout: 5)` |
 | `def total(*xs):`, `total(*numbers)` | `fn total(xs: ..int) -> int`, `total(..numbers)` |
-| `xs = []` | `var xs = List[int]()` |
+| `xs = []` | `mut xs = List[int]()` |
 | `xs.append(3)` | `xs.push(3)` |
 | `n = len(xs)` | `let n = xs.len()` |
 | `last = xs[-1]` | `let last = xs[n - 1]` |
@@ -26,12 +26,12 @@ the test suite compiles.
 | `xs.sort()` | `xs.sort(fn(a, b) { return a < b })` |
 | `squares = [v * v for v in xs]` | `let squares = xs.map(fn(v) => v * v)` |
 | `evens = [v for v in range(10) if v % 2 == 0]` | `collect(filter(range(0, 10), fn(v) => v % 2 == 0))` |
-| `ages = {}` | `var ages = Map[string, int]()` |
+| `ages = {}` | `mut ages = Map[string, int]()` |
 | `ages["ada"] = 36` | `ages["ada"] = 36` |
 | `age = ages.get("bob", 0)` | `let age = ages.get("bob") or 0` |
 | `if "ada" in ages:` | `if ages.contains("ada") {` |
 | `for k, v in ages.items():` | `for (k, v) in ages {` |
-| `seen = set()` | `var seen = Set[string]()` |
+| `seen = set()` | `mut seen = Set[string]()` |
 | `for i in range(5):` | `for i in 0..5 {` |
 | `for v in xs:` | `for v in xs {` |
 | `for i, v in enumerate(xs):` | `for (i, v) in enumerate(xs.copy().into_iter()) {` |
@@ -42,7 +42,7 @@ the test suite compiles.
 | `@dataclass class User:` | `struct User {` |
 | `def greeting(self) -> str:` | `fn (u: User) greeting() -> string` |
 | a method that changes `self` | `fn (u: inout User) birthday()` |
-| `u = User(name="ada", age=36)` | `var u = User{ name: "ada", age: 36 }` |
+| `u = User(name="ada", age=36)` | `mut u = User{ name: "ada", age: 36 }` |
 | `class Colour(Enum):` | `enum Colour {` |
 | `raise LookupError(name)` | `return Err(NoSuchUser(name: name.copy()))` |
 | `found = lookup(users, "ada")` (may raise) | `let found = lookup(users, "ada")?` |

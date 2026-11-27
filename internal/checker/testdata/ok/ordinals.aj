@@ -35,7 +35,7 @@ fn main() {
         let o = Op.from_ordinal(i) or Op.Halt
         print(f"{i} {name(o)} {int(o)}")
     }
-    var table = [4]int{}
+    mut table = [4]int{}
     table[size(Op.Sub)] = 7
     print(f"{table[2]}")
     let neg = -1

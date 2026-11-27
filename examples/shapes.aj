@@ -72,14 +72,14 @@ fn (f: Figure) name() -> string {
 
 // Generic over any Shape, compiled once per type it is used with.
 fn total[T: Shape](xs: []T) -> f64 {
-    var sum = 0.0
+    mut sum = 0.0
     for x in xs { sum += x.area() }
     return sum
 }
 
 // Keeping one of the elements copies it, so the bound says copyable.
 fn largest[T: Shape + copyable](xs: []T) -> Option[T] {
-    var best: Option[T] = None
+    mut best: Option[T] = None
     for x in xs {
         let better = match best {
             Some(b) => x.area() > b.area()
@@ -93,7 +93,7 @@ fn largest[T: Shape + copyable](xs: []T) -> Option[T] {
 fn describe[T: Shape](x: T) -> string { return f"{x.name()} of area {x.area():.2f}" }
 
 fn main() {
-    var p = Point{ x: 3.0, y: 4.0 }
+    mut p = Point{ x: 3.0, y: 4.0 }
     print(f"norm {p.norm():.1f}")
     p.scale(2.0)
     print(f"scaled norm {p.norm():.1f}")
@@ -126,11 +126,11 @@ fn main() {
 
     // An interface is also a type: values of different types behind it,
     // the method found at run time.
-    var all = List[Shape]()
+    mut all = List[Shape]()
     all.push(Square{ side: 3.0 })
     all.push(Figure.Circle(r: 2.0))
     all.push(t)
-    var sum = 0.0
+    mut sum = 0.0
     for s in all {
         print(f"{s.name()}: {s.area():.2f}")
         sum += s.area()

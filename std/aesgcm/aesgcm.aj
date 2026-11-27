@@ -144,7 +144,7 @@ fn bmul(x: u64, y: u64) -> u64 {
 // carry-less product is the low half of the product of the reversed
 // operands, reversed and moved down one bit.
 fn rev(x: u64) -> u64 {
-    var v = x
+    mut v = x
     v = ((v & 0x5555_5555_5555_5555) << 1) | ((v >> 1) & 0x5555_5555_5555_5555)
     v = ((v & 0x3333_3333_3333_3333) << 2) | ((v >> 2) & 0x3333_3333_3333_3333)
     v = ((v & 0x0F0F_0F0F_0F0F_0F0F) << 4) | ((v >> 4) & 0x0F0F_0F0F_0F0F_0F0F)
@@ -178,19 +178,19 @@ fn (c: Cipher) mix(y: inout [2]u64, b1: u64, b0: u64) {
     // high halves of the 256-bit result.
     let z0 = bmul(y0, c.h0)
     let z1 = bmul(y1, c.h1)
-    var z2 = bmul(y2, c.h2)
-    var z0h = bmul(y0r, c.h0r)
-    var z1h = bmul(y1r, c.h1r)
-    var z2h = bmul(y2r, c.h2r)
+    mut z2 = bmul(y2, c.h2)
+    mut z0h = bmul(y0r, c.h0r)
+    mut z1h = bmul(y1r, c.h1r)
+    mut z2h = bmul(y2r, c.h2r)
     z2 = z2 ^ z0 ^ z1
     z2h = z2h ^ z0h ^ z1h
     z0h = rev(z0h) >> 1
     z1h = rev(z1h) >> 1
     z2h = rev(z2h) >> 1
-    var v0 = z0
-    var v1 = z0h ^ z2
-    var v2 = z1 ^ z2h
-    var v3 = z1h
+    mut v0 = z0
+    mut v1 = z0h ^ z2
+    mut v2 = z1 ^ z2h
+    mut v3 = z1h
     // The product is 255 bits; GCM numbers bits from the other end,
     // which moves it up one.
     v3 = (v3 << 1) | (v2 >> 63)
@@ -209,15 +209,15 @@ fn (c: Cipher) mix(y: inout [2]u64, b1: u64, b0: u64) {
 // Folds data into the GHASH state, the last block padded with zeros.
 fn (c: Cipher) absorb(y: inout [2]u64, data: string) {
     let n = data.len()
-    var at: size = 0
+    mut at: size = 0
     while n - at >= 16 {
         let b = data[at..at + 16]
         c.mix(&y, word(b, 0), word(b, 8))
         at += 16
     }
     if at < n {
-        var b1: u64 = 0
-        var b0: u64 = 0
+        mut b1: u64 = 0
+        mut b0: u64 = 0
         for i in 0..n - at {
             if i < 8 {
                 b1 = b1 | (u64(data[at + i]) << u64(56 - 8 * i))
@@ -233,13 +233,13 @@ fn (c: Cipher) absorb(y: inout [2]u64, data: string) {
 // lengths in bits, XORed with the encryption of the first counter
 // block, `mask`.
 fn (c: Cipher) tag(mask: string, ciphertext: string, aad: string) -> string {
-    var y: [2]u64 = [0, 0]
+    mut y: [2]u64 = [0, 0]
     c.absorb(&y, aad)
     c.absorb(&y, ciphertext)
     c.mix(&y, u64(aad.len()) << 3, u64(ciphertext.len()) << 3)
     let t1 = y[1] ^ word(mask, 0)
     let t0 = y[0] ^ word(mask, 8)
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..u64(8) { out.push_byte(u8.truncate(t1 >> (56 - 8 * i))) }
     for i in 0..u64(8) { out.push_byte(u8.truncate(t0 >> (56 - 8 * i))) }
     return out.into_string()
@@ -255,14 +255,14 @@ fn (c: Cipher) first_block(nonce: string) -> (u64, u64) {
         let low = (u64(nonce[8]) << 56) | (u64(nonce[9]) << 48) | (u64(nonce[10]) << 40) | (u64(nonce[11]) << 32)
         return (word(nonce, 0), low | 1)
     }
-    var y: [2]u64 = [0, 0]
+    mut y: [2]u64 = [0, 0]
     c.absorb(&y, nonce)
     c.mix(&y, 0, u64(nonce.len()) << 3)
     return (y[1], y[0])
 }
 
 fn block_bytes(high: u64, low: u64) -> string {
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..u64(8) { out.push_byte(u8.truncate(high >> (56 - 8 * i))) }
     for i in 0..u64(8) { out.push_byte(u8.truncate(low >> (56 - 8 * i))) }
     return out.into_string()

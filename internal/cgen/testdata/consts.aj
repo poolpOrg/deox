@@ -18,8 +18,8 @@ let half: f64 = 0.5
 let third: f32 = -0.25
 let halt: u8 = 3
 
-// Not constants: a `var`, and a `let` whose value is computed.
-var counter: int = 40
+// Not constants: a `mut`, and a `let` whose value is computed.
+mut counter: int = 40
 let computed: int = twice(21)
 
 fn twice(x: int) -> int {

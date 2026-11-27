@@ -11,7 +11,7 @@ import "time"
 
 // Sends back what it reads until the connection ends.
 fn echo(conn: own Conn) {
-    var c = conn
+    mut c = conn
     loop {
         let m = c.read() or break
         c.write(m) or break
@@ -60,7 +60,7 @@ fn kind(e: Error) -> string {
 
 @test fn echoes_text_and_binary() -> Result[(), Error] {
     let (addr, ctx) = serve_echo(options())?
-    var c = dial(f"ws://{addr}/echo", options())?
+    mut c = dial(f"ws://{addr}/echo", options())?
     assert(c.subprotocol() == "" && !c.is_compressed(), "nothing negotiated by default")
     c.write_text("hello")?
     assert(text_of(c.read()?) == "T:hello", "text")
@@ -103,7 +103,7 @@ fn kind(e: Error) -> string {
     assert((<-seen or "?") == "websocket: closed (1001: bye for now)", "the server saw the client's close")
 
     // The server closes: the client's read reports them.
-    var b = dial(f"ws://{addr}/b", options())?
+    mut b = dial(f"ws://{addr}/b", options())?
     match b.read() {
         Ok(_)  => panic("a message from a server that closes")
         Err(e) => assert(kind(e) == "websocket: closed (4001: go away)", kind(e))
@@ -158,7 +158,7 @@ fn (h: Closer) handle(req: http.Request) -> http.Response {
 }
 
 fn report_end(p: own Pending, seen: own chan string) {
-    var c = p.wait() or return
+    mut c = p.wait() or return
     match c.read() {
         Ok(m)  => seen <- text_of(m)
         Err(e) => seen <- kind(e)
@@ -178,15 +178,15 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
 }
 
 @test fn messages_come_and_go_in_fragments() -> Result[(), Error] {
-    var small = options()
+    mut small = options()
     small.frame_size = 7
     let (addr, ctx) = serve_echo(small)?
-    var c = dial(f"ws://{addr}/echo", small)?
+    mut c = dial(f"ws://{addr}/echo", small)?
     let long = strings.repeat("0123456789", 20)
     c.write_text(long)?
     assert(text_of(c.read()?) == "T:" + long, "a message cut into frames of 7 bytes each way")
     // Written a part at a time, a character cut in two between parts.
-    var w = c.text_writer()?
+    mut w = c.text_writer()?
     w.write("caf\xc3")?
     match c.write_text("in between") {
         Ok(_)  => panic("a message inside another")
@@ -198,10 +198,10 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     w.write("lait")?
     w.close()?
     assert(text_of(c.read()?) == "T:café au lait" && c.pongs() == 1, "parts make one message")
-    var bw = c.binary_writer()?
+    mut bw = c.binary_writer()?
     bw.close()?
     assert(text_of(c.read()?) == "B:", "a message of no parts is empty")
-    var bad = c.text_writer()?
+    mut bad = c.text_writer()?
     match bad.write("\xff") {
         Ok(_)  => panic("a part that is not UTF-8")
         Err(e) => assert(kind(e) == "websocket: text that is not UTF-8", kind(e))
@@ -211,15 +211,15 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
 }
 
 @test fn compression_is_used_when_both_ask() -> Result[(), Error] {
-    var packed = options()
+    mut packed = options()
     packed.compression = true
     let (addr, ctx) = serve_echo(packed)?
     let (plain_addr, plain_ctx) = serve_echo(options())?
     let text = strings.repeat("the same words again and again. ", 400)
     for takeover in [true, false] {
-        var mine = packed.copy()
+        mut mine = packed.copy()
         mine.no_context_takeover = !takeover
-        var c = dial(f"ws://{addr}/echo", mine)?
+        mut c = dial(f"ws://{addr}/echo", mine)?
         assert(c.is_compressed(), "both asked")
         for round in 0..3 {
             c.write_text(text)?
@@ -229,7 +229,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
         assert(text_of(c.read()?) == "B:tiny", "a short message goes as it is")
         c.write_text("")?
         assert(text_of(c.read()?) == "T:", "an empty one")
-        var w = c.text_writer()?
+        mut w = c.text_writer()?
         for _ in 0..50 { w.write("part after part after part, ")? }
         w.close()?
         assert(text_of(c.read()?) == "T:" + strings.repeat("part after part after part, ", 50), "compressed across parts")
@@ -246,14 +246,14 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
 }
 
 @test fn limits_end_the_connection() -> Result[(), Error] {
-    var tight = options()
+    mut tight = options()
     tight.max_message = 1000
     tight.max_frame = 600
     tight.compression = true
     let (addr, ctx) = serve_echo(tight)?
-    var roomy = options()
+    mut roomy = options()
     // A frame past the server's limit.
-    var a = dial(f"ws://{addr}/echo", roomy)?
+    mut a = dial(f"ws://{addr}/echo", roomy)?
     a.write_binary(strings.repeat("x", 601))?
     match a.read() {
         Ok(_)  => panic("a frame past the limit was echoed")
@@ -261,7 +261,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     }
     // A message past it, in frames that are each small enough.
     roomy.frame_size = 500
-    var b = dial(f"ws://{addr}/echo", roomy)?
+    mut b = dial(f"ws://{addr}/echo", roomy)?
     b.write_binary(strings.repeat("x", 1000))?
     assert(text_of(b.read()?).len() == 1002, "a message at the limit")
     b.write_binary(strings.repeat("x", 1001))?
@@ -271,7 +271,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     }
     // A message that is small on the wire and large once inflated.
     roomy.compression = true
-    var c = dial(f"ws://{addr}/echo", roomy)?
+    mut c = dial(f"ws://{addr}/echo", roomy)?
     assert(c.is_compressed(), "compressed")
     c.write_binary(strings.repeat("\x00", 200000))?
     match c.read() {
@@ -279,10 +279,10 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
         Err(e) => assert(kind(e) == "websocket: closed (1009)", kind(e))
     }
     // The reader's own limit: the error names it.
-    var d_opts = options()
+    mut d_opts = options()
     d_opts.max_message = 10
     let (plain, plain_ctx) = serve_echo(options())?
-    var d = dial(f"ws://{plain}/echo", d_opts)?
+    mut d = dial(f"ws://{plain}/echo", d_opts)?
     d.write_text("eleven byte")?
     match d.read() {
         Ok(_)  => panic("read a message past its limit")
@@ -301,11 +301,11 @@ fn send_numbers(tx: own Sender, who: int, n: int, wg: own sync.WaitGroup) {
 
 @test fn one_task_reads_while_others_write() -> Result[(), Error] {
     let (addr, ctx) = serve_echo(options())?
-    var c = dial(f"ws://{addr}/echo", options())?
+    mut c = dial(f"ws://{addr}/echo", options())?
     let wg = sync.wait_group()
     wg.add(4)
     for who in 0..4 { spawn send_numbers(c.sender(), who, 50, wg.copy()) }
-    var next = [4]int{}
+    mut next = [4]int{}
     for _ in 0..200 {
         let m = match c.read()? {
             Text(s)   => s
@@ -348,7 +348,7 @@ fn send_numbers(tx: own Sender, who: int, n: int, wg: own sync.WaitGroup) {
 // The handshake
 
 fn upgrade_request(extra: string) -> http.Request {
-    var r = io.buffered(Fixed{ data: "GET /echo HTTP/1.1\r\nHost: example.com:8080\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" + extra + "\r\n", pos: 0 })
+    mut r = io.buffered(Fixed{ data: "GET /echo HTTP/1.1\r\nHost: example.com:8080\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" + extra + "\r\n", pos: 0 })
     let req = http.read_request(&r) or panic("the request does not parse")
     return req or panic("no request")
 }
@@ -382,7 +382,7 @@ fn refusal(extra: string, opts: Options) -> string {
 
 @test fn accept_refuses_what_is_not_a_handshake() {
     let o = options()
-    var r = io.buffered(Fixed{ data: "GET /echo HTTP/1.1\r\nHost: h\r\n\r\n", pos: 0 })
+    mut r = io.buffered(Fixed{ data: "GET /echo HTTP/1.1\r\nHost: h\r\n\r\n", pos: 0 })
     let plain = http.read_request(&r)
     match accept((plain or panic("parse")) or panic("none"), o) {
         Ok(_)  => panic("upgraded a plain request")
@@ -391,7 +391,7 @@ fn refusal(extra: string, opts: Options) -> string {
             assert(r.status == 426 && r.reason == "Upgrade Required" && (r.headers.get("Sec-WebSocket-Version") or "") == "13", f"{r.status}")
         }
     }
-    var bad = upgrade_request("")
+    mut bad = upgrade_request("")
     bad.method = "POST"
     match accept(bad, o) { Ok(_) => panic("a POST"), Err(e) => assert(e.response().status == 400, kind(e)) }
     bad = upgrade_request("")
@@ -409,7 +409,7 @@ fn refusal(extra: string, opts: Options) -> string {
 }
 
 @test fn accept_checks_the_origin() {
-    var o = options()
+    mut o = options()
     assert(refusal("", o) == "101", "no Origin: not a browser")
     assert(refusal("Origin: http://example.com:8080\r\n", o) == "101", "the request's own host")
     assert(refusal("Origin: https://EXAMPLE.com:8080\r\n", o) == "101", "without case, whatever the scheme")
@@ -425,7 +425,7 @@ fn refusal(extra: string, opts: Options) -> string {
 }
 
 @test fn accept_picks_a_subprotocol_and_the_extension() {
-    var o = options()
+    mut o = options()
     o.subprotocols.push("chat.v2")
     o.subprotocols.push("chat.v1")
     let (resp, _) = accept(upgrade_request("Sec-WebSocket-Protocol: chat.v1, chat.v2\r\nSec-WebSocket-Protocol: other\r\n"), o) or panic("refused")
@@ -460,7 +460,7 @@ fn refusal(extra: string, opts: Options) -> string {
 fn canned(l: own net.Listener, answer: own string, n: int) {
     for _ in 0..n {
         let c = l.accept() or return
-        var r = io.buffered(c)
+        mut r = io.buffered(c)
         discard http.read_request(&r)
         discard io.write_source(&r, answer)
     }
@@ -488,7 +488,7 @@ fn dial_error(addr: string, opts: Options) -> string {
     }
     // A server that says nothing: the handshake has its own timeout.
     let silent = net.listen("127.0.0.1:0")?
-    var quick = options()
+    mut quick = options()
     quick.handshake_timeout = 30 * time.millisecond
     assert(dial_error(silent.addr(), quick) == "websocket: timeout", "the handshake's timeout")
     let ctx = context.with_timeout(context.background(), 30 * time.millisecond)
@@ -508,12 +508,12 @@ fn dial_error(addr: string, opts: Options) -> string {
         }
     }
     let (addr, served) = serve_echo(options())?
-    var own_host = options()
+    mut own_host = options()
     own_host.headers.add("Sec-WebSocket-Key", "mine")
     assert(dial_error(addr, own_host) == "websocket: header Sec-WebSocket-Key belongs to the handshake", dial_error(addr, own_host))
     assert(dial_error(addr, options()) == "websocket: handshake: the server answered 404 Not Found (status 404)", "a path that does not upgrade")
     // The origin a client names is checked like a browser's.
-    var from = options()
+    mut from = options()
     from.headers.add("Origin", "http://elsewhere.example")
     match dial(f"ws://{addr}/echo", from) {
         Ok(_)  => panic("an origin that is not the server's")
@@ -526,7 +526,7 @@ fn dial_error(addr: string, opts: Options) -> string {
 struct Proto : http.Handler { }
 
 fn (p: Proto) handle(req: http.Request) -> http.Response {
-    var o = options()
+    mut o = options()
     o.subprotocols.push("v2")
     o.subprotocols.push("v1")
     return upgrade(req, o, name_proto)
@@ -546,14 +546,14 @@ fn serve_proto(l: own net.Listener) {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     spawn serve_proto(l)
-    var o = options()
+    mut o = options()
     o.subprotocols.push("v1")
     o.subprotocols.push("v2")
     o.headers.add("Cookie", "id=7")
-    var c = dial(f"ws://{addr}/", o)?
+    mut c = dial(f"ws://{addr}/", o)?
     assert(c.subprotocol() == "v2", "the server's preference among the client's offers")
     assert(text_of(c.read()?) == "T:speaking v2", "and the server knows it")
-    var none = dial(f"ws://{addr}/", options())?
+    mut none = dial(f"ws://{addr}/", options())?
     assert(none.subprotocol() == "" && text_of(none.read()?) == "T:speaking ", "none offered, none spoken")
     return Ok(())
 }

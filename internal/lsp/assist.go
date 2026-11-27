@@ -366,7 +366,7 @@ type InlayHint struct {
 	PaddingRight bool     `json:"paddingRight,omitempty"`
 }
 
-// inlayHints answers textDocument/inlayHint: the type of a let or var
+// inlayHints answers textDocument/inlayHint: the type of a let or mut
 // that names none, and the names of the parameters a call's arguments
 // go to. A hint that would repeat what the line says is left out: an
 // argument that is the parameter's own name, the one argument of a

@@ -275,7 +275,7 @@
             },
             {
               "type": "STRING",
-              "value": "var"
+              "value": "mut"
             }
           ]
         },

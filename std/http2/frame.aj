@@ -66,7 +66,7 @@ let default_frame_size: size = 16384
 
 // One frame on the wire.
 fn frame(kind: u8, flags: u8, stream: u32, payload: string) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     let n = payload.len()
     sb.push_byte(u8.truncate(n >> 16))
     sb.push_byte(u8.truncate(n >> 8))
@@ -79,14 +79,14 @@ fn frame(kind: u8, flags: u8, stream: u32, payload: string) -> string {
 }
 
 fn u32_payload(v: u32) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     binary.push_u32_be(&sb, v)
     return sb.into_string()
 }
 
 // A SETTINGS frame of the pairs given.
 fn settings_frame(pairs: List[(u16, u32)]) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for (id, value) in pairs {
         binary.push_u16_be(&sb, id)
         binary.push_u32_be(&sb, value)
@@ -95,7 +95,7 @@ fn settings_frame(pairs: List[(u16, u32)]) -> string {
 }
 
 fn goaway_frame(last: u32, code: int, debug: string) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     binary.push_u32_be(&sb, last)
     binary.push_u32_be(&sb, u32(code))
     sb.push(debug)

@@ -24,9 +24,9 @@ pub let names = ["circle", "rect", "empty"]
 let hidden_limit = 10
 
 /// How many shapes were drawn. Not synchronised.
-pub var drawn = 0
+pub mut drawn = 0
 
-var cache_hits = 0
+mut cache_hits = 0
 
 /// A point of the plane.
 pub struct Point {

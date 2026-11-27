@@ -12,7 +12,7 @@ struct Bag {
 }
 
 fn strs(n: int) -> List[string] {
-    var xs = List[string]()
+    mut xs = List[string]()
     for i in 0..n { xs.push(f"s{i}") }
     return xs
 }
@@ -46,7 +46,7 @@ fn wipe(b: ref mut Bag) -> string {
 }
 
 fn main() {
-    var xs = strs(2)
+    mut xs = strs(2)
     print(f"{xs[0] == take_all(&xs)}")           // ERROR "xs is changed here while the left operand, evaluated before it, still reads from it"
     print(xs[0] + take_all(&xs))                 // ERROR "xs is changed here while the left operand"
     print(f"{xs[0] < take_all(&xs)}")            // ERROR "xs is changed here while the left operand"
@@ -54,12 +54,12 @@ fn main() {
     if xs[0] == take_all(&xs) { print("same") }  // ERROR "xs is changed here while the left operand"
     let ys = strs(2)
     print(f"{xs[0] == ys[reset(&xs)]}")  // ERROR "xs is changed here while the left operand"
-    var p = P{ name: "p", n: 1 }
+    mut p = P{ name: "p", n: 1 }
     print(f"{p.name == rename(&p)}")    // ERROR "p is changed here while the left operand"
     print(xs[reset(&xs)])               // ERROR "xs is changed here while the collection being indexed"
     print(f"{xs[reset(&xs)..].len()}")  // ERROR "xs is changed here while the collection being indexed"
     xs[reset(&xs)] = "target"           // ERROR "xs is changed here while the collection being indexed"
-    var m = Map[string, List[string]]()
+    mut m = Map[string, List[string]]()
     m.insert("k", strs(1))
     print(f"{m["k"][reset(&m["k"])]}")  // ERROR "m is changed here while the collection being indexed"
     match (xs.get(0), reset(&xs)) {     // ERROR "xs is changed here while an earlier element of the tuple"

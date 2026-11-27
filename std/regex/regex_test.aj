@@ -138,8 +138,8 @@ fn hit(pat: string, s: string) -> bool {
 fn same_one_by_one(pat: string, text: string) {
     let re = compile(pat) or panic("compile")
     let all = re.find_all(text)
-    var pos: size = 0
-    var n: size = 0
+    mut pos: size = 0
+    mut n: size = 0
     while pos <= text.len() {
         let m = re.find_from(text, pos) or break
         let a = all.get(n) or panic("find_all stopped early")
@@ -166,7 +166,7 @@ fn same_one_by_one(pat: string, text: string) {
 // offset, and is_match agrees.
 fn same_unfiltered(pat: string, text: string) {
     let re = compile(pat) or panic("compile")
-    var plain = compile(pat) or panic("compile")
+    mut plain = compile(pat) or panic("compile")
     plain.filter = false
     assert(re.is_match(text) == plain.is_match(text), f"{pat} on {text}: is_match")
     let a = re.find_all(text)

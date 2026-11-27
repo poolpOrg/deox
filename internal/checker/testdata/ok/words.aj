@@ -14,7 +14,7 @@ fn (s: Span) start() -> borrow int from s { return s.from }
 fn make_span(from: int, to: int) -> Span { return Span{ from: from, to: to } }
 
 fn main() {
-    var xs = List[int]()
+    mut xs = List[int]()
     for in in 0..3 { xs.push(in) }
     let span = Span{ from: 2, to: 9 }
     let with = width(span.from, span.to)

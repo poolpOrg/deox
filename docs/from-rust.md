@@ -12,7 +12,7 @@ which the test suite compiles.
 | In Rust | Here |
 | --- | --- |
 | `let x = 5;` | `let x = 5` |
-| `let mut count = 0;` | `var count = 0` |
+| `let mut count = 0;` | `mut count = 0` |
 | `let ratio: f64 = 0.5;` | `let ratio: f64 = 0.5` |
 | `fn length(s: &str) -> usize` | `fn length(s: string) -> size` |
 | `fn append(buf: &mut String, s: &str)` | `fn append(buf: inout strbuf, s: string)` |
@@ -38,7 +38,7 @@ which the test suite compiles.
 | `let Ok(m) = digits("4x") else { return };` | `let m = digits("4x") or return` |
 | `digits("7").expect("7 is a number")` | `let big = digits("7") or panic("7 is a number")` |
 | `if let Some(i) = "a=b".find('=') {` | `if let Some(i) = strings.index("a=b", "=") {` |
-| `let mut xs = Vec::new(); xs.push(1);` | `var xs = List[int]()` |
+| `let mut xs = Vec::new(); xs.push(1);` | `mut xs = List[int]()` |
 | `xs.iter().map(\|v\| v * 2).collect()` | `let doubled = xs.map(fn(v) => v * 2)` |
 | `for v in &xs {` | `for v in xs {` |
 | `250u8.wrapping_add(10)` | `u8.wrapping_add(250, 10)` |

@@ -8,7 +8,7 @@ import "os"
 // program's arguments, which is one.
 @noinline fn hidden(x: f64) -> f64 { return x * f64(os.args().len()) }
 
-var bad: int = 0
+mut bad: int = 0
 
 fn same(name: string, folded: f64, computed: f64) {
     if folded == computed { return }

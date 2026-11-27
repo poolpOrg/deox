@@ -2,8 +2,8 @@ import "strings"
 
 // n bytes of a 32-bit linear congruential generator.
 fn noise(n: size, seed: u32) -> string {
-    var sb = strbuf()
-    var x = seed
+    mut sb = strbuf()
+    mut x = seed
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
@@ -13,7 +13,7 @@ fn noise(n: size, seed: u32) -> string {
 
 // s with one bit of one byte flipped.
 fn flipped(s: string, at: size, bit: u8) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ (u8(1) << bit) } else { s[i] }) }
     return sb.into_string()
 }
@@ -57,7 +57,7 @@ fn refused(o: Option[string]) -> bool {
     assert(equal_bytes(a, b) && !equal_bytes(a, c) && !equal_bytes(a, d), "arrays")
     assert(equal_bytes(a[..4], c[..4]) && !equal_bytes(a[..4], a), "slices, and lengths")
     assert(equal_bytes(a[..0], c[..0]), "two empty slices")
-    var xs = List[u8]()
+    mut xs = List[u8]()
     for i in 0..size(5) { xs.push(a[i]) }
     assert(equal_bytes(xs, a) && !equal_bytes(xs, c), "a list")
 }
@@ -115,23 +115,23 @@ struct State {
 }
 
 @test fn wipe_zeros_arrays_and_structs() {
-    var key = [32]u8{}
+    mut key = [32]u8{}
     for i in 0..key.len() { key[i] = u8.truncate(i + 1) }
     wipe(&key)
     for i in 0..key.len() { assert(key[i] == 0, f"byte {i} of a wiped array") }
-    var words: [5]u64 = [1, 2, 3, 4, 0xFFFF_FFFF_FFFF_FFFF]
+    mut words: [5]u64 = [1, 2, 3, 4, 0xFFFF_FFFF_FFFF_FFFF]
     wipe(&words)
     for w in words { assert(w == 0, "a word of a wiped array") }
-    var st = State{ words: [9, 8, 7, 6], held: 3, flag: true }
+    mut st = State{ words: [9, 8, 7, 6], held: 3, flag: true }
     wipe(&st)
     assert(st.words[0] == 0 && st.words[3] == 0 && st.held == 0 && !st.flag, "a wiped struct")
-    var one: u64 = 77
+    mut one: u64 = 77
     wipe(&one)
     assert(one == 0, "a wiped number")
 }
 
 @test fn wipe_list_keeps_the_length() {
-    var xs = List[u64]()
+    mut xs = List[u64]()
     for i in 0..size(100) { xs.push(u64(i) + 1) }
     discard xs.pop()
     wipe_list(&xs)
@@ -139,32 +139,32 @@ struct State {
     for x in xs { assert(x == 0, "an element of a wiped list") }
     xs.push(5)
     assert(xs.len() == 100 && xs[99] == 5, "a wiped list is still a list")
-    var empty = List[u8]()
+    mut empty = List[u8]()
     wipe_list(&empty)
     assert(empty.len() == 0, "an empty list")
 }
 
 @test fn wipe_strbuf_keeps_the_length() {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push("a secret of some length")
     wipe_strbuf(&sb)
     assert(sb.len() == 23, "the length is unchanged")
     for i in 0..sb.len() { assert((sb.get(i) or 1) == 0, "a byte of a wiped strbuf") }
     sb.push_byte('x')
     assert(sb.into_string()[23] == 'x', "a wiped strbuf is still a strbuf")
-    var empty = strbuf()
+    mut empty = strbuf()
     wipe_strbuf(&empty)
     assert(empty.len() == 0, "an empty strbuf")
 }
 
 @test fn wipe_bytes_zeros_the_view_and_no_more() {
-    var key = [8]u8{ 1, 2, 3, 4, 5, 6, 7, 8 }
+    mut key = [8]u8{ 1, 2, 3, 4, 5, 6, 7, 8 }
     wipe_bytes(&key[2..6])
     assert(key[0] == 1 && key[1] == 2 && key[6] == 7 && key[7] == 8, "bytes outside the view are kept")
     for i in 2..size(6) { assert(key[i] == 0, f"byte {i} of a wiped view") }
     wipe_bytes(&key[..])
     for b in key { assert(b == 0, "a byte of a wiped array") }
-    var buf = List[u8]()
+    mut buf = List[u8]()
     for i in 0..10 { buf.push(u8(i + 1)) }
     wipe_bytes(&buf[5..])
     assert(buf.len() == 10 && buf[4] == 5 && buf[5] == 0 && buf[9] == 0, "the tail of a list")

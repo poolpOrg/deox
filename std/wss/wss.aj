@@ -4,7 +4,7 @@
 // no TLS library. The connection, its messages, its limits and its
 // options are websocket's; this package makes the TLS session.
 //
-//   var conn = wss.dial("wss://example.com/feed", websocket.options())?
+//   mut conn = wss.dial("wss://example.com/feed", websocket.options())?
 //   let c = wss.dial_with(target, opts, cfg)?     // other roots, a client certificate
 //
 // The server's chain and name are verified as `https` verifies them,
@@ -104,7 +104,7 @@ fn dial_within(limit: context.Context, u: url.Url, target: string, opts: websock
             _         => websocket.Error.Io(err: e)
         }))
     }
-    var cfg = config.copy()
+    mut cfg = config.copy()
     if cfg.alpn.len() == 0 { cfg.alpn.push("http/1.1") }
     let name = if cfg.server_name.len() > 0 { cfg.server_name.copy() } else { u.host.copy() }
     let secure = match tls.client(tcp, cfg, name) {

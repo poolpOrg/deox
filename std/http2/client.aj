@@ -67,12 +67,12 @@ pub fn connect[S: http.Stream + shareable](stream: own S, cfg: Client) -> Client
 // for limit, and has the task look at how long it has been idle, which
 // it cannot from inside a read. Either may be zero, for no limit.
 fn guard(cc: own ClientConn, limit: time.Duration, idle: time.Duration) {
-    var least = limit
+    mut least = limit
     if idle > time.Duration(0) && (least <= time.Duration(0) || idle < least) { least = idle }
-    var tick = time.nanoseconds(least.nanos() / 4)
+    mut tick = time.nanoseconds(least.nanos() / 4)
     if tick < 5 * time.millisecond { tick = 5 * time.millisecond }
     if tick > 2 * time.second { tick = 2 * time.second }
-    var aborted = false
+    mut aborted = false
     loop {
         time.sleep(tick)
         if cc.spent.load() == 2 { return }
@@ -158,15 +158,15 @@ pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Re
 
 // The task of a client's connection.
 fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Client) {
-    var s = stream
+    mut s = stream
     let settings = Server{ http: http.Server{ limits: cfg.limits.copy(), header_timeout: time.Duration(0), body_timeout: time.Duration(0), write_timeout: cfg.write_timeout }, limits: cfg.h2.copy() }
-    var c = new_core(false, settings)
+    mut c = new_core(false, settings)
     // The calls that have a stream, by its number, and those that wait
     // for one.
-    var active = Map[u32, Call]()
-    var queued = Deque[Call]()
-    var seen_cancels = 0
-    var busy_at = time.now()
+    mut active = Map[u32, Call]()
+    mut queued = Deque[Call]()
+    mut seen_cancels = 0
+    mut busy_at = time.now()
     c.start()
     loop {
         c.now = time.now()
@@ -198,7 +198,7 @@ fn client_task[S: http.Stream](stream: own S, cc: own ClientConn, cfg: own Clien
             }
         }
         while let Some((id, outcome)) = c.done.pop_front() {
-            var call = active.remove(id) or continue
+            mut call = active.remove(id) or continue
             // A stream the server refused for having too many, as it
             // may before its settings are known, was not acted on:
             // the request takes its turn again here.

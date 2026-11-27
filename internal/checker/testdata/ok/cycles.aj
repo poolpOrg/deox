@@ -9,7 +9,7 @@ struct Node {
 
 fn ring(n: int) -> ref mut Node {
     let head = ref mut Node{ value: 0, next: None, prev: None }
-    var tail = head.copy()
+    mut tail = head.copy()
     for i in 1..n {
         let node = ref mut Node{ value: i, next: None, prev: Some(weak tail) }
         tail.next = Some(node.copy())
@@ -31,8 +31,8 @@ fn main() {
     print(f"{runtime.live_boxes()}")
 
     let r = ring(50)
-    var sum = 0
-    var cur = r.copy()
+    mut sum = 0
+    mut cur = r.copy()
     for _ in 0..50 {
         sum += cur.value
         let next = match cur.next {
@@ -49,7 +49,7 @@ fn main() {
         Some(n) => print(f"{n.value}")
         None    => print("gone")
     }
-    var w2: Option[weak mut Node] = None
+    mut w2: Option[weak mut Node] = None
     {
         let a2 = ref mut Node{ value: 9, next: None, prev: None }
         w2 = Some(weak a2)

@@ -70,7 +70,7 @@ fn tit(c: u32) -> u32 { return u32(title(rune(c))) }
         0x561,   0x586,   0x10D0,  0x10FA,  0xAB70, 0xABBF,
         0x10428, 0x1044F, 0x1E922, 0x1E943,
     ]
-    var i: size = 0
+    mut i: size = 0
     while i < small.len() {
         for c in small[i]..=small[i + 1] {
             let u = up(c)

@@ -20,7 +20,7 @@ import "subtle"
 
 // Any hash, fed in two pieces: what the Hash interface is for.
 fn fingerprint[H: hash.Hash + copyable](h: H, a: string, b: string) -> string {
-    var state = h.copy()
+    mut state = h.copy()
     state.update(a)
     state.update(b)
     return hex.encode(state.sum())
@@ -40,9 +40,9 @@ fn main() {
     print(f"blake3 {fingerprint(blake3.hash, "The quick brown fox ", "jumps over the lazy dog")}")
 
     // An output of any length, at once and as a stream.
-    var x = sha3.new_shake128()
+    mut x = sha3.new_shake128()
     x.update(msg)
-    var out = x.xof()
+    mut out = x.xof()
     let head = out.take(5)
     let stream = head + out.take(15)
     print(f"shake128 {hex.encode(stream)} {stream == sha3.shake128(msg, 20)}")
@@ -54,7 +54,7 @@ fn main() {
     print(f"hmac-sha256 {hex.encode(hmac.sum(sha256.hash, key, msg))}")
     print(f"hmac-sha512 {hmac.hex_sum(sha512.hash, key, msg)}")
     print(f"hmac-sha3-256 {hmac.hex_sum(sha3.hash, key, msg)}")
-    var m = hmac.new(sha1.hash, key)
+    mut m = hmac.new(sha1.hash, key)
     m.update("The quick brown fox ")
     m.update("jumps over the lazy dog")
     let tag = m.sum()
@@ -92,7 +92,7 @@ fn main() {
     print(f"{hex.encode(subtle.xor("\x0f\xf0\xaa", "\xff\xff\xff") or "")} {subtle.choose(subtle.eq_u64(3, 3), "yes", "no!") or ""}")
 
     // Random bytes: only what never varies can be printed.
-    var salt = [16]u8{}
+    mut salt = [16]u8{}
     rand.fill(&salt)
     print(f"{rand.bytes(32).len()} {rand.hex(8).len()} {rand.below(1)} {rand.below(6) < 6} {rand.bytes(16) != rand.bytes(16)} {salt.len()}")
 }

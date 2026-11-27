@@ -1,5 +1,5 @@
 fn main() {
-    var log = List[string]()
+    mut log = List[string]()
     let done = chan ()()
     spawn fn() {
         log.push("from the task")

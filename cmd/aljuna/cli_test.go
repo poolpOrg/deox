@@ -339,7 +339,7 @@ fn main() -> Result[(), io.Error] {
     for i in 1..args.len() {
         print(args[i])
     }
-    var in = os.stdin()
+    mut in = os.stdin()
     let text = io.read_all(&in)?
     if text.len() > 0 {
         print(strings.trim(text, "\n"))
@@ -573,7 +573,7 @@ fn relay(from: own chan int, to: own chan int) {
 
 @test fn tasks_hand_values_on() {
     let first = chan int()
-    var last = first.copy()
+    mut last = first.copy()
     for _ in 0..20 {
         let next = chan int()
         spawn relay(last, next.copy())
@@ -586,14 +586,14 @@ fn relay(from: own chan int, to: own chan int) {
         }
         close(first)
     }
-    var sum = 0
+    mut sum = 0
     for v in last { sum += v }
     assert(sum == 199 * 200 / 2 + 200 * 20, f"the sum through twenty tasks: {sum}")
 }
 
 fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
-    var x: ffi.c_int = 0
-    var y: ffi.c_int = 0
+    mut x: ffi.c_int = 0
+    mut y: ffi.c_int = 0
     unsafe {
         x = *ffi.as_ptr[ffi.c_int](a)
         y = *ffi.as_ptr[ffi.c_int](b)
@@ -608,7 +608,7 @@ fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
 extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 @test fn c_calls_back() {
-    var xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
+    mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
     unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
     assert(int(xs[0]) == 1 && int(xs[7]) == 8, "sorted through a callback")
 }
@@ -622,13 +622,13 @@ fn down(n: int, low: inout size) -> int {
 }
 
 @test fn a_recursion_is_sized_by_the_room_there_is() {
-    var low: size = 0
+    mut low: size = 0
     let before = runtime.stack_remaining()
     down(64, &low)
     let cost = (before - low) / 64 + 1
     let deep = runtime.with_stack_get(16 << 20, fn() => int(runtime.stack_remaining() / 4 * 3 / cost))
     assert(deep > 10000, f"16 MiB hold {deep} levels of {cost} bytes")
-    var at_bottom: size = 0
+    mut at_bottom: size = 0
     assert(runtime.with_stack_get(16 << 20, fn() => down(deep, &at_bottom)) == deep, "as deep as that")
     assert(at_bottom > 0, "with room to spare")
 }
@@ -640,7 +640,7 @@ fn wait_long(names: own List[string], done: own sync.WaitGroup) {
 }
 
 @test fn a_task_parked_at_the_end_leaks_nothing() {
-    var names = List[string]()
+    mut names = List[string]()
     for i in 0..100 { names.push(f"a name that is on the heap {i}") }
     let done = sync.wait_group()
     done.add(1)
@@ -650,7 +650,7 @@ fn wait_long(names: own List[string], done: own sync.WaitGroup) {
 
 fn answer(l: own net.Listener) {
     loop {
-        var conn = l.accept() or return
+        mut conn = l.accept() or return
         conn.set_stop(time.after(time.second))
         let asked = conn.read(100) or ""
         conn.write(asked) or return
@@ -663,7 +663,7 @@ fn answer(l: own net.Listener) {
     let addr = l.addr()
     spawn answer(l)
     for i in 0..20 {
-        var conn = net.dial(addr) or panic("a connection")
+        mut conn = net.dial(addr) or panic("a connection")
         conn.set_stop(time.after(time.second))
         conn.write(f"ping {i}") or panic("a write")
         assert((conn.read(100) or "") == f"ping {i}", "the echo")

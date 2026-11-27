@@ -54,7 +54,7 @@ fn main() -> Result[(), Error] {
     let copy = s.copy()
     let n3 = takes(s)
     let n4 = takes(copy)
-    var b = strbuf()
+    mut b = strbuf()
     fill(&b, "x")
     b.push("y")
     let built = b.into_string()
@@ -93,11 +93,11 @@ fn main() -> Result[(), Error] {
     let line = read("c") or panic("c is required")
     print(f"{port} {line}")
 
-    var maybe: Option[string] = None
+    mut maybe: Option[string] = None
     maybe = Some("now")
     if let Some(v) = maybe { print(v) }
 
-    var owned = "a"
+    mut owned = "a"
     for _ in 0..3 {
         let t = owned
         owned = t
@@ -109,9 +109,9 @@ fn main() -> Result[(), Error] {
 // A move on a path that leaves the loop, and a move made good before the
 // next iteration, are both fine.
 fn loop_moves(n: int) -> size {
-    var s = "x".copy()
-    var total: size = 0
-    var i = 0
+    mut s = "x".copy()
+    mut total: size = 0
+    mut i = 0
     while i < n {
         i += 1
         total += eat(s)

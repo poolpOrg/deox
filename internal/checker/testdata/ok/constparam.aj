@@ -9,8 +9,8 @@ fn fill[N: size](buf: inout [N]u8) {
 }
 
 fn total[N: size](xs: [N]int) -> int {
-    var sum = 0
-    var i: size = 0
+    mut sum = 0
+    mut i: size = 0
     while i < N {
         sum += xs[i]
         i += 1
@@ -24,13 +24,13 @@ fn describe[N: size](xs: [N]int) -> string {
     let half = N / 2
     let big = N > 3
     let scale = fn(k: size) -> size => k * N
-    var copy = zeroed[N]()
+    mut copy = zeroed[N]()
     fill(&copy)
     return f"{N} {half} {big} {scale(3)} {copy.len()} {copy[N - 1]} {int(N) + total(xs)}"
 }
 
 fn main() {
-    var buf = zeroed[5]()
+    mut buf = zeroed[5]()
     fill(&buf)
     print(f"{buf[0]} {buf[4]} {buf.len()}")
     print(describe([1, 2, 3]))

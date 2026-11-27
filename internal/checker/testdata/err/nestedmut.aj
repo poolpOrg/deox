@@ -18,7 +18,7 @@ fn total(row: List[int], extra: int) -> int { return int(row.len()) + extra }
 fn bump(x: inout int, f: fn(inout int)) { f(&x) }
 
 fn main() {
-    var b = Bag{ items: List[List[int]]() }
+    mut b = Bag{ items: List[List[int]]() }
     b.items.push(List[int]())
     b.each_first(fn(row) {
         b.items.push(List[int]())  // ERROR "this closure uses b, which the call holds by inout"
@@ -28,12 +28,12 @@ fn main() {
     })
     b.each_first(fn(row) { row.push(1) })
 
-    var n = 1
+    mut n = 1
     bump(&n, fn(x) {
         x += n  // ERROR "this closure uses n, which the call holds by inout"
     })
 
-    var xs = List[List[int]]()
+    mut xs = List[List[int]]()
     xs.push(List[int]())
     xs[0].push(grow(&xs))  // ERROR "xs is changed here while another operand of the same call borrows from it"
     print(f"{total(xs[0], grow(&xs))}")  // ERROR "xs is changed here while another operand of the same call borrows from it"
@@ -41,7 +41,7 @@ fn main() {
 
     // The arguments of a call on a plain variable are evaluated before
     // the call: this is fine.
-    var ys = List[int]()
+    mut ys = List[int]()
     ys.push(1)
     ys.push(ys.pop() or 0)
     ys.push(int(ys.len()))

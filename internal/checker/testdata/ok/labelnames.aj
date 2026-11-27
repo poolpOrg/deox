@@ -7,16 +7,16 @@ fn half(n: int) -> Result[int, string] {
 }
 
 fn count(xs: List[int]) -> Result[int, string] {
-    var bad = 0
-    var ok = 0
-    var arm = 0
-    var body = 0
-    var then = 0
-    var tryok = 0
-    var endif = 0
-    var t1 = 0
-    var t2 = 0
-    var for1 = 0
+    mut bad = 0
+    mut ok = 0
+    mut arm = 0
+    mut body = 0
+    mut then = 0
+    mut tryok = 0
+    mut endif = 0
+    mut t1 = 0
+    mut t2 = 0
+    mut for1 = 0
     for x in xs {
         let none = x % 3
         let some = match half(x) {
@@ -32,7 +32,7 @@ fn count(xs: List[int]) -> Result[int, string] {
         t2 += t1
         for1 += xs.get(0) or 0
     }
-    var loop1 = 0
+    mut loop1 = 0
     loop {
         loop1 += 1
         if loop1 > 3 { break }
@@ -41,7 +41,7 @@ fn count(xs: List[int]) -> Result[int, string] {
 }
 
 fn main() {
-    var xs = List[int]()
+    mut xs = List[int]()
     for i in 1..8 { xs.push(i) }
     match count(xs) {
         Ok(n)  => print(f"{n}")

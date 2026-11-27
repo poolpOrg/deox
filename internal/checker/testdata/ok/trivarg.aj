@@ -50,9 +50,9 @@ fn (p: P) plus(n: int) -> int { return p.x * 1000 + n }
 fn (p: own P) doubled() -> P { return P{ x: p.x * 2, y: p.y * 2 } }
 
 fn main() {
-    var p = P{ x: 1, y: 2 }
-    var q = P{ x: 3, y: 4 }
-    var b = Big{ p: P{ x: 1, y: 2 }, t: (1, 2), a: [1, 2, 3, 4], n: 1 }
+    mut p = P{ x: 1, y: 2 }
+    mut q = P{ x: 3, y: 4 }
+    mut b = Big{ p: P{ x: 1, y: 2 }, t: (1, 2), a: [1, 2, 3, 4], n: 1 }
     // A number is finished where it is read.
     print(f"{num(p.x, bump(&p.x))} {p.x + bump(&p.x)}")
     // The change comes first.

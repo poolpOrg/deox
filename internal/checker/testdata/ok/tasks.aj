@@ -12,7 +12,7 @@ fn producer(id: int, out: own chan int) {
 fn main() {
     let n = 2000
     let head = chan int()
-    var tail = head.copy()
+    mut tail = head.copy()
     for _ in 0..n {
         let next = chan int()
         let out = next.copy()
@@ -28,7 +28,7 @@ fn main() {
         let out = sink.copy()
         spawn producer(id, out)
     }
-    var sum = 0
+    mut sum = 0
     for _ in 0..1000 {
         let x = <-sink or panic("sink closed")
         sum += x
@@ -39,7 +39,7 @@ fn main() {
     let b = chan int(1)
     let ac = a.copy()
     spawn fn() { ac <- 7 }
-    var got = 0
+    mut got = 0
     loop {
         select {
             case v := <-a:

@@ -21,7 +21,7 @@ fn (n: Noisy) label() -> borrow string { return n.name }
 fn (n: inout Noisy) hit() { n.hits += 1 }
 
 fn mk(n: int) -> ref mut Noisy {
-    var items = List[string]()
+    mut items = List[string]()
     items.push(f"item-{n}-a")
     items.push(f"item-{n}-b")
     return ref mut Noisy{ name: f"noisy-{n}", items: items, hits: 0, state: State.Running(job: f"job-{n}") }
@@ -80,7 +80,7 @@ fn main() {
     print(f"{h.name} {h.hits} {h.items.len()}")
 
     // A while let lets go of its subject each round and when it ends.
-    var i = size(0)
+    mut i = size(0)
     while let Some(it) = h.items.get(i) {
         print(it)
         i += 1
@@ -104,10 +104,10 @@ fn main() {
     k.name = "again"
 
     // Two boxes on one path, and an index that runs once.
-    var ps = List[Pair]()
+    mut ps = List[Pair]()
     ps.push(Pair{ inner: mk(2), n: 0 })
     ps.push(Pair{ inner: mk(3), n: 0 })
-    var at = size(0)
+    mut at = size(0)
     {
         let name = ps[next(&at)].inner.name
         print(name)

@@ -25,8 +25,8 @@ fn kind(e: Error) -> string {
 // RFC 7748 §5.2: k and u start as 9, and each round the result is the
 // next k and the old k the next u.
 @test fn rfc7748_thousand_iterations() -> Result[(), Error] {
-    var k = raw("0900000000000000000000000000000000000000000000000000000000000000")
-    var u = k.copy()
+    mut k = raw("0900000000000000000000000000000000000000000000000000000000000000")
+    mut u = k.copy()
     for _ in 0..1000 {
         let out = shared(k, u)?
         u = k
@@ -51,9 +51,9 @@ fn kind(e: Error) -> string {
 // with all of them, so the answer must be the file's, except where it
 // is all zeros, which `shared` refuses as the RFC tells a protocol to.
 @test fn wycheproof_cases() {
-    var valid = 0
-    var acceptable = 0
-    var zero = 0
+    mut valid = 0
+    mut acceptable = 0
+    mut zero = 0
     for line in wycheproof {
         let f = strings.split(line, " ")
         let what = f"case {f[0]} ({f[2]})"

@@ -432,9 +432,9 @@ fn (b: own MemBio) drop() {
 }
 
 fn (b: MemBio) take() -> string {
-    var out = strbuf()
+    mut out = strbuf()
     unsafe {
-        var buf = [256]u8{}
+        mut buf = [256]u8{}
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 256)
             if n <= ffi.c_int(0) { break }
@@ -464,7 +464,7 @@ fn one_sequence(der: string) -> bool {
 fn load(der: string) -> Result[Cert, Error] {
     if !one_sequence(der) { return Err(Encoding(what: "a certificate", detail: "")) }
     unsafe {
-        var p = ffi.string_data(der)
+        mut p = ffi.string_data(der)
         let raw = d2i_X509(nil, &p, ffi.c_long(der.len()))
         if raw == nil { return Err(Encoding(what: "a certificate", detail: pkey.drain_errors())) }
         ERR_clear_error()
@@ -512,7 +512,7 @@ fn name_text(name: *mut X509_NAME) -> string {
 }
 
 fn name_attributes(name: *mut X509_NAME) -> List[Attribute] {
-    var out = List[Attribute]()
+    mut out = List[Attribute]()
     unsafe {
         let n = int(X509_NAME_entry_count(name))
         for i in 0..n {
@@ -520,17 +520,17 @@ fn name_attributes(name: *mut X509_NAME) -> List[Attribute] {
             if entry == nil { continue }
             let obj = X509_NAME_ENTRY_get_object(entry)
             let nid = OBJ_obj2nid(obj)
-            var kind = ""
+            mut kind = ""
             if nid != ffi.c_int(0) {
                 kind = ffi.from_cstring(OBJ_nid2sn(nid))
             } else {
-                var buf = [128]ffi.c_char{}
+                mut buf = [128]ffi.c_char{}
                 discard OBJ_obj2txt(&buf[0], ffi.c_int(128), obj, ffi.c_int(1))
                 kind = ffi.from_cstring(&buf[0])
             }
-            var utf8: *ffi.c_void = nil
+            mut utf8: *ffi.c_void = nil
             let len = ASN1_STRING_to_UTF8(&utf8, X509_NAME_ENTRY_get_data(entry))
-            var value = ""
+            mut value = ""
             if utf8 != nil {
                 if len > ffi.c_int(0) { value = ffi.string_from(utf8, size(len)) }
                 CRYPTO_free(utf8, ffi.to_cstring("x509").ptr(), ffi.c_int(0))
@@ -571,8 +571,8 @@ fn build_name(attributes: List[Attribute]) -> Result[NameHandle, Error] {
 
 fn ip_text(raw: string) -> string {
     if raw.len() == 4 { return f"{raw[0]}.{raw[1]}.{raw[2]}.{raw[3]}" }
-    var sb = strbuf()
-    var i: size = 0
+    mut sb = strbuf()
+    mut i: size = 0
     while i + 1 < raw.len() {
         if i > 0 { sb.push(":") }
         sb.push(f"{int(raw[i]) << 8 | int(raw[i + 1]):x}")
@@ -584,7 +584,7 @@ fn ip_text(raw: string) -> string {
 fn ipv4_bytes(text: string) -> Option[string] {
     let parts = strings.split(text, ".")
     if parts.len() != 4 { return None }
-    var sb = strbuf()
+    mut sb = strbuf()
     for p in parts {
         if p.len() == 0 || p.len() > 3 || (p.len() > 1 && p[0] == '0') { return None }
         for i in 0..p.len() {
@@ -599,7 +599,7 @@ fn ipv4_bytes(text: string) -> Option[string] {
 
 // The groups of one side of a "::", or of a whole address.
 fn ipv6_groups(text: string) -> Option[List[int]] {
-    var out = List[int]()
+    mut out = List[int]()
     if text.len() == 0 { return Some(out) }
     for g in strings.split(text, ":") {
         if g.len() == 0 || g.len() > 4 { return None }
@@ -617,7 +617,7 @@ pub fn ip_bytes(text: string) -> Option[string] {
         let hex_digit = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
         if !hex_digit && b != ':' { return None }
     }
-    var groups = List[int]()
+    mut groups = List[int]()
     match strings.index(text, "::") {
         Some(at) => {
             let head = ipv6_groups(text[0..at])?
@@ -630,7 +630,7 @@ pub fn ip_bytes(text: string) -> Option[string] {
         None     => groups = ipv6_groups(text)?
     }
     if groups.len() != 8 { return None }
-    var sb = strbuf()
+    mut sb = strbuf()
     for g in groups {
         sb.push_byte(u8.truncate(g >> 8))
         sb.push_byte(u8.truncate(g))
@@ -713,7 +713,7 @@ pub struct Certificate {
 
 fn date_of(t: *ASN1_STRING) -> time.Date {
     unsafe {
-        var tm = Tm{
+        mut tm = Tm{
             sec: ffi.c_int(0),
             min: ffi.c_int(0),
             hour: ffi.c_int(0),
@@ -737,7 +737,7 @@ fn alt_names(names: AltNames, dns: inout List[string], ips: inout List[string], 
         if names.raw == nil { return }
         let count = int(OPENSSL_sk_num(names.raw))
         for i in 0..count {
-            var kind = ffi.c_int(0)
+            mut kind = ffi.c_int(0)
             let value = GENERAL_NAME_get0_value(OPENSSL_sk_value(names.raw, ffi.c_int(i)), &kind)
             if value == nil { continue }
             let k = int(kind)
@@ -779,23 +779,23 @@ pub fn parse(der: string) -> Result[Certificate, Error] {
         let subject = X509_get_subject_name(x)
         let issuer = X509_get_issuer_name(x)
         let serial = X509_get0_serialNumber(x)
-        var serial_text = hex.encode(asn1_bytes(serial))
+        mut serial_text = hex.encode(asn1_bytes(serial))
         if serial_text.len() == 0 { serial_text = "00" }
         if serial != nil && int(ASN1_STRING_type(serial)) == v_asn1_neg_integer { serial_text = "-" + serial_text }
-        var dns = List[string]()
-        var ips = List[string]()
-        var emails = List[string]()
-        var uris = List[string]()
+        mut dns = List[string]()
+        mut ips = List[string]()
+        mut emails = List[string]()
+        mut uris = List[string]()
         alt_names(AltNames{ raw: X509_get_ext_d2i(x, ffi.c_int(nid_subject_alt_name), nil, nil) }, &dns, &ips, &emails, &uris)
         let flags = X509_get_extension_flags(x)
-        var usage = List[string]()
+        mut usage = List[string]()
         if flags & exflag_kusage != 0 {
             let bits = X509_get_key_usage(x)
             for i in 0..size(9) {
                 if bits & key_usage_bits[i] != 0 { usage.push(key_usage_names[i].copy()) }
             }
         }
-        var ext_usage = List[string]()
+        mut ext_usage = List[string]()
         if flags & exflag_xkusage != 0 {
             let bits = X509_get_extended_key_usage(x)
             for i in 0..size(7) {
@@ -803,7 +803,7 @@ pub fn parse(der: string) -> Result[Certificate, Error] {
             }
         }
         let nid = X509_get_signature_nid(x)
-        var algorithm = "unknown"
+        mut algorithm = "unknown"
         if nid != ffi.c_int(0) {
             let ln = OBJ_nid2ln(nid)
             if ln != nil { algorithm = ffi.from_cstring(ln) }
@@ -814,7 +814,7 @@ pub fn parse(der: string) -> Result[Certificate, Error] {
         if n <= ffi.c_int(0) { return Err(library("reading the public key")) }
         let b = Buf{ p: malloc(size(n)) }
         if b.p == nil { return Err(library("out of memory")) }
-        var p = b.p
+        mut p = b.p
         if i2d_X509_PUBKEY(pubkey, &p) != n { return Err(library("reading the public key")) }
         let spki = ffi.string_from(b.p, size(n))
         let out = Certificate{
@@ -850,7 +850,7 @@ pub fn parse(der: string) -> Result[Certificate, Error] {
 /// Blocks of other kinds, a key for instance, are passed over; a text
 /// without a certificate is an error.
 pub fn parse_pem_all(text: string) -> Result[List[Certificate], Error] {
-    var out = List[Certificate]()
+    mut out = List[Certificate]()
     for b in pem.decode_all(text)? {
         if b.label == "CERTIFICATE" { out.push(parse(b.data)?) }
     }
@@ -998,7 +998,7 @@ pub fn verify_options(roots: own Pool, name: string) -> VerifyOptions {
 }
 
 fn verdict(code: int) -> Error {
-    var reason = ""
+    mut reason = ""
     unsafe {
         let text = X509_verify_cert_error_string(ffi.c_long(code))
         if text != nil { reason = ffi.from_cstring(text) }
@@ -1034,7 +1034,7 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> Result[(), Error] {
             // The store counts the certificate; ours goes with `root`.
             if X509_STORE_add_cert(store.raw, root.raw) != ffi.c_int(1) { return Err(library("adding a root")) }
         }
-        var held = List[Cert]()
+        mut held = List[Cert]()
         let untrusted = Stack{ raw: OPENSSL_sk_new_null() }
         if untrusted.raw == nil { return Err(library("out of memory")) }
         for i in options.intermediates {
@@ -1123,9 +1123,9 @@ pub struct Template {
 /// allowed to sign.
 pub fn template(common_name: string, days: int) -> Template {
     let now = time.unix()
-    var subject = List[Attribute]()
+    mut subject = List[Attribute]()
     subject.push(attribute("CN", common_name))
-    var usage = List[string]()
+    mut usage = List[string]()
     usage.push("digitalSignature")
     return Template{
         subject: subject,
@@ -1147,7 +1147,7 @@ pub fn template(common_name: string, days: int) -> Template {
 /// IP address: it is the common name and the subjectAltName, and the
 /// usages are a server's.
 pub fn server_template(name: string, days: int) -> Template {
-    var t = template(name, days)
+    mut t = template(name, days)
     match ip_bytes(name) {
         Some(_) => t.ip_addresses.push(name.copy())
         None    => t.dns_names.push(name.copy())
@@ -1160,7 +1160,7 @@ pub fn server_template(name: string, days: int) -> Template {
 /// A Template for a certificate authority: it may sign certificates
 /// and revocation lists, and nothing else.
 pub fn ca_template(common_name: string, days: int) -> Template {
-    var t = template(common_name, days)
+    mut t = template(common_name, days)
     t.is_ca = true
     t.key_usage.clear()
     t.key_usage.push("keyCertSign")
@@ -1195,7 +1195,7 @@ fn ia5(s: string) -> bool {
 
 // The subjectAltName of a template, or None when it names nothing.
 fn alt_names_extension(t: Template) -> Result[Option[Extension], Error] {
-    var body = strbuf()
+    mut body = strbuf()
     for e in t.email_addresses {
         if !ia5(e) { return Err(Input(what: f"{e} cannot be an e-mail address in a certificate")) }
         body.push(pkey.der(0x81, e))
@@ -1219,22 +1219,22 @@ fn alt_names_extension(t: Template) -> Result[Option[Extension], Error] {
 
 // The extensions of a template that do not depend on keys.
 fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
-    var out = List[Extension]()
-    var constraints = ""
+    mut out = List[Extension]()
+    mut constraints = ""
     if t.is_ca {
         constraints = "\x01\x01\xff"
         if t.path_length >= 0 {
             if t.path_length > 127 { return Err(Input(what: "a path length above 127")) }
-            var n = strbuf()
+            mut n = strbuf()
             n.push_byte(u8.truncate(t.path_length))
             constraints = constraints + pkey.der(0x02, n.into_string())
         }
     }
     out.push(Extension{ nid: nid_basic_constraints, critical: true, value: pkey.der(0x30, constraints) })
     if t.key_usage.len() > 0 {
-        var bits: u32 = 0
+        mut bits: u32 = 0
         for name in t.key_usage {
-            var known = false
+            mut known = false
             for i in 0..size(9) {
                 if key_usage_names[i] == name {
                     bits = bits | key_usage_bits[i]
@@ -1244,13 +1244,13 @@ fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
             if !known { return Err(Input(what: f"{name} is not a key usage")) }
         }
         let first = u8.truncate(bits)
-        var value = strbuf()
+        mut value = strbuf()
         if bits & 0x8000 != 0 {
             value.push_byte(7)
             value.push_byte(first)
             value.push_byte(0x80)
         } else {
-            var unused: u8 = 0
+            mut unused: u8 = 0
             while unused < 7 && (first >> unused) & 1 == 0 { unused += 1 }
             value.push_byte(unused)
             value.push_byte(first)
@@ -1258,7 +1258,7 @@ fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
         out.push(Extension{ nid: nid_key_usage, critical: true, value: pkey.der(0x03, value.into_string()) })
     }
     if t.ext_key_usage.len() > 0 {
-        var body = strbuf()
+        mut body = strbuf()
         for name in t.ext_key_usage {
             // id-kp, 1.3.6.1.5.5.7.3, and the number of the purpose.
             let last = match name {
@@ -1344,24 +1344,24 @@ fn issue(t: Template, subject: List[Attribute], alt: Option[Extension], public: 
     let spki = public.public_der()?
     let name = build_name(subject)?
     if t.serial.len() > 20 { return Err(Input(what: "a serial number of more than 20 bytes")) }
-    var serial = t.serial.copy()
+    mut serial = t.serial.copy()
     if serial.len() == 0 {
         // Positive and of full length: the top bit clear, the next set.
         let r = rand.bytes(16)
-        var sb = strbuf()
+        mut sb = strbuf()
         sb.push_byte((r[0] & 0x7F) | 0x40)
         sb.push(r[1..])
         serial = sb.into_string()
     }
-    var from: size = 0
+    mut from: size = 0
     while from + 1 < serial.len() && serial[from] == 0 { from += 1 }
     serial = serial[from..].copy()
     if t.not_after.unix() < t.not_before.unix() { return Err(Input(what: "a validity that ends before it starts")) }
-    var extensions = usage_extensions(t)?
+    mut extensions = usage_extensions(t)?
     if let Some(e) = alt { extensions.push(Extension{ nid: e.nid, critical: e.critical, value: e.value.copy() }) }
     let own_id = key_id(spki)?
     extensions.push(Extension{ nid: nid_subject_key_identifier, critical: false, value: pkey.der(0x04, own_id) })
-    var authority_id = own_id.copy()
+    mut authority_id = own_id.copy()
     if let Some(ca) = issuer {
         if issuer_key.public_der()? != ca.spki { return Err(Input(what: "the key is not the key of the issuer's certificate")) }
         if !ca.is_ca { return Err(Input(what: "the issuer's certificate is not a certificate authority")) }
@@ -1398,7 +1398,7 @@ fn issue(t: Template, subject: List[Attribute], alt: Option[Extension], public: 
         if n <= ffi.c_int(0) { return Err(library("encoding the certificate")) }
         let b = Buf{ p: malloc(size(n)) }
         if b.p == nil { return Err(library("out of memory")) }
-        var p = b.p
+        mut p = b.p
         if i2d_X509(x, &p) != n { return Err(library("encoding the certificate")) }
         return parse(ffi.string_from(b.p, size(n)))
     }
@@ -1446,7 +1446,7 @@ fn request_der(req: *mut X509_REQ) -> Result[string, Error] {
         if n <= ffi.c_int(0) { return Err(library("encoding the request")) }
         let b = Buf{ p: malloc(size(n)) }
         if b.p == nil { return Err(library("out of memory")) }
-        var p = b.p
+        mut p = b.p
         if i2d_X509_REQ(req, &p) != n { return Err(library("encoding the request")) }
         return Ok(ffi.string_from(b.p, size(n)))
     }
@@ -1457,7 +1457,7 @@ fn request_der(req: *mut X509_REQ) -> Result[string, Error] {
 pub fn parse_request(der: string) -> Result[Request, Error] {
     if !one_sequence(der) { return Err(Encoding(what: "a certificate request", detail: "")) }
     unsafe {
-        var p = ffi.string_data(der)
+        mut p = ffi.string_data(der)
         let req = Req{ raw: d2i_X509_REQ(nil, &p, ffi.c_long(der.len())) }
         if req.raw == nil { return Err(Encoding(what: "a certificate request", detail: pkey.drain_errors())) }
         let handle = PublicHandle{ raw: X509_REQ_get_pubkey(req.raw) }
@@ -1468,13 +1468,13 @@ pub fn parse_request(der: string) -> Result[Request, Error] {
         }
         // The Key takes the reference over.
         let raw_key = handle.raw
-        var given = handle
+        mut given = handle
         given.raw = nil
         let key = pkey.adopt(ffi.as_void[EVP_PKEY](raw_key), false) or return Err(library("reading the public key"))
-        var dns = List[string]()
-        var ips = List[string]()
-        var emails = List[string]()
-        var uris = List[string]()
+        mut dns = List[string]()
+        mut ips = List[string]()
+        mut emails = List[string]()
+        mut uris = List[string]()
         let exts = Extensions{ raw: X509_REQ_get_extensions(req.raw) }
         if exts.raw != nil {
             alt_names(AltNames{ raw: X509V3_get_d2i(exts.raw, ffi.c_int(nid_subject_alt_name), nil, nil) }, &dns, &ips, &emails, &uris)
@@ -1555,7 +1555,7 @@ pub fn (r: Request) public_key_der() -> string {
 /// is the caller's to decide that the requester may have those names:
 /// nothing here checks it.
 pub fn sign_request(r: Request, t: Template, issuer: Certificate, issuer_key: pkey.Key) -> Result[Certificate, Error] {
-    var names = template("", 0)
+    mut names = template("", 0)
     for n in r.dns_names { names.dns_names.push(n.copy()) }
     for n in r.email_addresses { names.email_addresses.push(n.copy()) }
     for n in r.uris { names.uris.push(n.copy()) }

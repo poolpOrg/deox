@@ -15,7 +15,7 @@ fn inner(xs: List[int]) {
 fn main() {
     let g = Guard{ name: "main" }
     defer print("defer main")
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(1)
     {
         let scoped = Guard{ name: "scoped" }

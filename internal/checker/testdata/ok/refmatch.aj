@@ -39,8 +39,8 @@ fn main() {
     print(label)
     // Walking down the left spine through handles: the next handle is
     // copied out before the current one is replaced.
-    var cur = make()
-    var depth = 0
+    mut cur = make()
+    mut depth = 0
     loop {
         let next = match cur {
             Node(l, _) => Some(l.copy())

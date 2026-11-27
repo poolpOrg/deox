@@ -32,7 +32,7 @@ struct Machine {
 }
 
 fn machine() -> Machine {
-    var list = List[Noisy]()
+    mut list = List[Noisy]()
     list.push(noisy("item", 0))
     list.push(noisy("item", 1))
     return Machine{
@@ -161,7 +161,7 @@ fn loops(m: inout Machine) {
 }
 
 fn total(xs: List[int], extra: int) -> int {
-    var n = extra
+    mut n = extra
     for x in xs { n += x }
     return n
 }
@@ -182,15 +182,15 @@ struct Table {
 // field beside one that borrows another, and a value in a map beside a
 // change to a sibling of the map.
 fn kept() {
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(1)
     xs.push(2)
-    var arr = [1, 2, 3]
+    mut arr = [1, 2, 3]
     for x in arr { arr[0] += x }
     for i in 0..xs.len() {
         if xs[i] == 2 { xs.push(9) }
     }
-    var t = Table{ rows: Map[string, List[int]](), seen: xs, spare: List[int]() }
+    mut t = Table{ rows: Map[string, List[int]](), seen: xs, spare: List[int]() }
     t.rows["a"] = List[int]()
     t.rows["a"].push(4)
     let sum = total(t.seen, more(&t.spare))
@@ -205,7 +205,7 @@ fn kept() {
 
 fn main() {
     kept()
-    var b = Broker{ members: Map[int, string](), slow: List[int]() }
+    mut b = Broker{ members: Map[int, string](), slow: List[int]() }
     b.members.insert(1, "alice")
     b.members.insert(2, "bob")
     b.note(1)
@@ -213,7 +213,7 @@ fn main() {
     b.note(3)
     print(f"slow {b.slow.len()}")
 
-    var m = machine()
+    mut m = machine()
     payload(&m)
     sibling(&m)
     element(&m)

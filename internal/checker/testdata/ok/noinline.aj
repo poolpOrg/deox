@@ -24,13 +24,13 @@ struct Counter {
 }
 
 fn main() {
-    var x = 27
-    var steps = 0
+    mut x = 27
+    mut steps = 0
     while x != 1 {
         x = if x % 2 == 0 { fast_path(x) } else { slow_path(x) }
         steps += 1
     }
-    var c = Counter{ n: 0 }
+    mut c = Counter{ n: 0 }
     c.bump(steps)
     c.bump(1)
     print(f"{steps} {c.n} {pick("a", "b", false)} {pick(1, 2, true)}")

@@ -29,20 +29,20 @@ import "math"
 }
 
 fn trim(m: inout List[u64]) {
-    var n = m.len()
+    mut n = m.len()
     while n > 0 && m[n - 1] == 0 { n -= 1 }
     m.truncate(n)
 }
 
 fn copy_mag(a: []u64) -> List[u64] {
-    var r = List[u64].with_capacity(a.len())
+    mut r = List[u64].with_capacity(a.len())
     for i in 0..a.len() { r.push(a[i]) }
     return r
 }
 
 // The length of a without its zero limbs at the top.
 fn used(a: []u64) -> size {
-    var n = a.len()
+    mut n = a.len()
     while n > 0 && a[n - 1] == 0 { n -= 1 }
     return n
 }
@@ -53,7 +53,7 @@ fn cmp_mag(a: []u64, b: []u64) -> int {
         if a.len() < b.len() { return -1 }
         return 1
     }
-    var i = a.len()
+    mut i = a.len()
     while i > 0 {
         i -= 1
         if a[i] != b[i] {
@@ -66,10 +66,10 @@ fn cmp_mag(a: []u64, b: []u64) -> int {
 
 fn add_mag(a: []u64, b: []u64) -> List[u64] {
     if a.len() < b.len() { return add_mag(b, a) }
-    var r = List[u64].with_capacity(a.len() + 1)
-    var carry: u64 = 0
+    mut r = List[u64].with_capacity(a.len() + 1)
+    mut carry: u64 = 0
     for i in 0..a.len() {
-        var y: u64 = 0
+        mut y: u64 = 0
         if i < b.len() { y = b[i] }
         let t = adc(a[i], y, carry)
         r.push(lo(t))
@@ -82,10 +82,10 @@ fn add_mag(a: []u64, b: []u64) -> List[u64] {
 
 // a - b, for a >= b.
 fn sub_mag(a: []u64, b: []u64) -> List[u64] {
-    var r = List[u64].with_capacity(a.len())
-    var borrow: u64 = 0
+    mut r = List[u64].with_capacity(a.len())
+    mut borrow: u64 = 0
     for i in 0..a.len() {
-        var y: u64 = 0
+        mut y: u64 = 0
         if i < b.len() { y = b[i] }
         let t = sbb(a[i], y, borrow)
         r.push(lo(t))
@@ -97,10 +97,10 @@ fn sub_mag(a: []u64, b: []u64) -> List[u64] {
 
 // r += x << (64 * at); r has the room.
 fn add_into(r: inout List[u64], x: []u64, at: size) {
-    var carry: u64 = 0
-    var i: size = 0
+    mut carry: u64 = 0
+    mut i: size = 0
     while i < x.len() || carry != 0 {
-        var y: u64 = 0
+        mut y: u64 = 0
         if i < x.len() { y = x[i] }
         let t = adc(r[at + i], y, carry)
         r[at + i] = lo(t)
@@ -111,10 +111,10 @@ fn add_into(r: inout List[u64], x: []u64, at: size) {
 
 // r -= x, for r >= x.
 fn sub_from(r: inout List[u64], x: []u64) {
-    var borrow: u64 = 0
-    var i: size = 0
+    mut borrow: u64 = 0
+    mut i: size = 0
     while i < x.len() || borrow != 0 {
-        var y: u64 = 0
+        mut y: u64 = 0
         if i < x.len() { y = x[i] }
         let t = sbb(r[i], y, borrow)
         r[i] = lo(t)
@@ -125,8 +125,8 @@ fn sub_from(r: inout List[u64], x: []u64) {
 
 // a * m + add.
 fn mul_small(a: []u64, m: u64, add: u64) -> List[u64] {
-    var r = List[u64].with_capacity(a.len() + 1)
-    var carry = add
+    mut r = List[u64].with_capacity(a.len() + 1)
+    mut carry = add
     for i in 0..a.len() {
         let t = muladd(a[i], m, carry, 0)
         r.push(lo(t))
@@ -139,9 +139,9 @@ fn mul_small(a: []u64, m: u64, add: u64) -> List[u64] {
 
 // The quotient and the remainder of a by one limb, not zero.
 fn divrem_small(a: []u64, d: u64) -> (List[u64], u64) {
-    var q = List[u64].filled(a.len(), 0)
-    var rem: u64 = 0
-    var i = a.len()
+    mut q = List[u64].filled(a.len(), 0)
+    mut rem: u64 = 0
+    mut i = a.len()
     if d >> 32 == 0 {
         // Half limbs: two divisions of 64 bits beat one of 128.
         while i > 0 {
@@ -169,12 +169,12 @@ fn shl_mag(a: []u64, bits: size) -> List[u64] {
     if a.len() == 0 { return List[u64]() }
     let words = bits / 64
     let s = u64(bits % 64)
-    var r = List[u64].filled(words, 0)
+    mut r = List[u64].filled(words, 0)
     if s == 0 {
         for i in 0..a.len() { r.push(a[i]) }
         return r
     }
-    var carry: u64 = 0
+    mut carry: u64 = 0
     for i in 0..a.len() {
         r.push((a[i] << s) | carry)
         carry = a[i] >> (64 - s)
@@ -187,12 +187,12 @@ fn shr_mag(a: []u64, bits: size) -> List[u64] {
     let words = bits / 64
     if words >= a.len() { return List[u64]() }
     let s = u64(bits % 64)
-    var r = List[u64].with_capacity(a.len() - words)
+    mut r = List[u64].with_capacity(a.len() - words)
     for i in words..a.len() {
         if s == 0 {
             r.push(a[i])
         } else {
-            var up: u64 = 0
+            mut up: u64 = 0
             if i + 1 < a.len() { up = a[i + 1] << (64 - s) }
             r.push((a[i] >> s) | up)
         }
@@ -218,12 +218,12 @@ fn bit_len_mag(a: []u64) -> size {
 }
 
 fn mul_school(a: []u64, b: []u64) -> List[u64] {
-    var r = List[u64].filled(a.len() + b.len(), 0)
+    mut r = List[u64].filled(a.len() + b.len(), 0)
     let n = b.len()
     for i in 0..a.len() {
         let x = a[i]
         if x == 0 { continue }
-        var carry: u64 = 0
+        mut carry: u64 = 0
         for j in 0..n {
             let t = muladd(x, b[j], r[i + j], carry)
             r[i + j] = lo(t)
@@ -245,19 +245,19 @@ fn mul_mag(a: []u64, b: []u64) -> List[u64] {
     if a.len() < b.len() { return mul_mag(b, a) }
     if b.len() == 0 { return List[u64]() }
     if b.len() < karatsuba_limbs {
-        var r = mul_school(a, b)
+        mut r = mul_school(a, b)
         trim(&r)
         return r
     }
     let la = a.len()
     let lb = b.len()
-    var r = List[u64].filled(la + lb, 0)
+    mut r = List[u64].filled(la + lb, 0)
     if la >= 2 * lb {
         // Very different sizes: the long one in pieces of the short
         // one's length, each product balanced.
-        var at: size = 0
+        mut at: size = 0
         while at < la {
-            var end = at + lb
+            mut end = at + lb
             if end > la { end = la }
             let piece = a[at..end]
             let p = mul_mag(piece[..used(piece)], b)
@@ -278,7 +278,7 @@ fn mul_mag(a: []u64, b: []u64) -> List[u64] {
     let z2 = mul_mag(a1, b1[..used(b1)])
     let sa = add_mag(a0t, a1)
     let sb = add_mag(b0t, b1[..used(b1)])
-    var z1 = mul_mag(sa, sb)
+    mut z1 = mul_mag(sa, sb)
     sub_from(&z1, z0)
     sub_from(&z1, z2)
     trim(&z1)
@@ -298,7 +298,7 @@ fn divrem_mag(a: []u64, b: []u64) -> (List[u64], List[u64]) {
     if cmp_mag(a, b) < 0 { return (List[u64](), copy_mag(a)) }
     if b.len() == 1 {
         let (q, r) = divrem_small(a, b[0])
-        var rm = List[u64]()
+        mut rm = List[u64]()
         if r != 0 { rm.push(r) }
         return (q, rm)
     }
@@ -308,18 +308,18 @@ fn divrem_mag(a: []u64, b: []u64) -> (List[u64], List[u64]) {
     // each quotient limb is then off by two at most.
     let s = size(math.leading_zeros(b[n - 1]))
     let v = shl_mag(b, s)
-    var u = shl_mag(a, s)
+    mut u = shl_mag(a, s)
     while u.len() < a.len() + 1 { u.push(0) }
-    var q = List[u64].filled(m + 1, 0)
+    mut q = List[u64].filled(m + 1, 0)
     let v1 = v[n - 1]
     let v2 = v[n - 2]
-    var j = m + 1
+    mut j = m + 1
     while j > 0 {
         j -= 1
         // D3: estimate from the top two limbs, corrected by the third.
         let top = u[j + n]
-        var qhat: u128 = u128(max64)
-        var rhat: u128 = u128.wrapping_add(u128(u[j + n - 1]), u128(v1))
+        mut qhat: u128 = u128(max64)
+        mut rhat: u128 = u128.wrapping_add(u128(u[j + n - 1]), u128(v1))
         if top < v1 {
             let num = (u128(top) << 64) | u128(u[j + n - 1])
             qhat = num / u128(v1)
@@ -330,9 +330,9 @@ fn divrem_mag(a: []u64, b: []u64) -> (List[u64], List[u64]) {
             rhat = u128.wrapping_add(rhat, u128(v1))
         }
         // D4: multiply and subtract.
-        var qh = lo(qhat)
-        var carry: u64 = 0
-        var borrow: u64 = 0
+        mut qh = lo(qhat)
+        mut carry: u64 = 0
+        mut borrow: u64 = 0
         for i in 0..n {
             let p = muladd(qh, v[i], carry, 0)
             carry = hi(p)
@@ -346,7 +346,7 @@ fn divrem_mag(a: []u64, b: []u64) -> (List[u64], List[u64]) {
             // D6: the estimate was one too large, which is rare (about
             // 2 in 2^64 for random operands): add the divisor back.
             qh -= 1
-            var c: u64 = 0
+            mut c: u64 = 0
             for i in 0..n {
                 let w = adc(u[i + j], v[i], c)
                 u[i + j] = lo(w)
@@ -371,11 +371,11 @@ fn rem_mag(a: []u64, b: []u64) -> List[u64] {
 
 // base^e by squaring.
 fn pow_mag(base: []u64, e: u64) -> List[u64] {
-    var result = List[u64]()
+    mut result = List[u64]()
     result.push(1)
     if e == 0 { return result }
-    var b = copy_mag(base)
-    var k = e
+    mut b = copy_mag(base)
+    mut k = e
     loop {
         if k & 1 != 0 { result = mul_mag(result, b) }
         k = k >> 1
@@ -399,7 +399,7 @@ struct Mont {
 
 // a with zero limbs up to k.
 fn padded(a: []u64, k: size) -> List[u64] {
-    var r = List[u64].with_capacity(k)
+    mut r = List[u64].with_capacity(k)
     for i in 0..a.len() { r.push(a[i]) }
     while r.len() < k { r.push(0) }
     return r
@@ -409,11 +409,11 @@ fn new_mont(n: []u64) -> Mont {
     let k = n.len()
     // Newton's iteration doubles the correct low bits of 1/n each
     // round, from the 3 that x = n has for an odd n.
-    var x = n[0]
+    mut x = n[0]
     for _ in 0..6 { x = u64.wrapping_mul(x, u64.wrapping_sub(2, u64.wrapping_mul(n[0], x))) }
-    var r = List[u64].filled(k, 0)
+    mut r = List[u64].filled(k, 0)
     r.push(1)
-    var r2 = List[u64].filled(2 * k, 0)
+    mut r2 = List[u64].filled(2 * k, 0)
     r2.push(1)
     return Mont{ n: copy_mag(n), n0: u64.wrapping_sub(0, x), one: padded(rem_mag(r, n), k), rr: padded(rem_mag(r2, n), k) }
 }
@@ -423,10 +423,10 @@ fn new_mont(n: []u64) -> Mont {
 fn (m: Mont) mul(a: []u64, b: []u64, out: inout List[u64]) {
     let k = m.n.len()
     for i in 0..k { out[i] = 0 }
-    var tk: u64 = 0
+    mut tk: u64 = 0
     for i in 0..k {
         let y = b[i]
-        var carry: u64 = 0
+        mut carry: u64 = 0
         for j in 0..k {
             let t = muladd(a[j], y, out[j], carry)
             out[j] = lo(t)
@@ -446,11 +446,11 @@ fn (m: Mont) mul(a: []u64, b: []u64, out: inout List[u64]) {
         out[k - 1] = lo(s2)
         tk = u64.wrapping_add(tk1, hi(s2))
     }
-    var over = tk != 0
+    mut over = tk != 0
     if !over {
         // out >= n?
         over = true
-        var i = k
+        mut i = k
         while i > 0 {
             i -= 1
             if out[i] != m.n[i] {
@@ -460,7 +460,7 @@ fn (m: Mont) mul(a: []u64, b: []u64, out: inout List[u64]) {
         }
     }
     if over {
-        var borrow: u64 = 0
+        mut borrow: u64 = 0
         for i in 0..k {
             let t = sbb(out[i], m.n[i], borrow)
             out[i] = lo(t)
@@ -474,19 +474,19 @@ fn (m: Mont) mul(a: []u64, b: []u64, out: inout List[u64]) {
 fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
     let k = m.n.len()
     let b = padded(base, k)
-    var table = List[List[u64]]()
+    mut table = List[List[u64]]()
     table.push(m.one.copy())
-    var first = List[u64].filled(k, 0)
+    mut first = List[u64].filled(k, 0)
     m.mul(b, m.rr, &first)
     table.push(first)
     for i in 2..16 {
-        var next = List[u64].filled(k, 0)
+        mut next = List[u64].filled(k, 0)
         m.mul(table[size(i) - 1], table[1], &next)
         table.push(next)
     }
-    var acc = m.one.copy()
-    var tmp = List[u64].filled(k, 0)
-    var i = e.len() * 16
+    mut acc = m.one.copy()
+    mut tmp = List[u64].filled(k, 0)
+    mut i = e.len() * 16
     while i > 0 {
         i -= 1
         for _ in 0..4 {
@@ -499,7 +499,7 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
             swap(&acc, &tmp)
         }
     }
-    var unit = List[u64].filled(k, 0)
+    mut unit = List[u64].filled(k, 0)
     unit[0] = 1
     m.mul(acc, unit, &tmp)
     trim(&tmp)

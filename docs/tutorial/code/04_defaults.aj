@@ -1,7 +1,7 @@
 import "path"
 
 fn banner(text: string, width: size = 20, fill: string = "-") -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(text)
     sb.push(" ")
     while sb.len() < width { sb.push(fill) }
@@ -9,7 +9,7 @@ fn banner(text: string, width: size = 20, fill: string = "-") -> string {
 }
 
 fn longest(first: string, rest: ..string) -> size {
-    var best = first.len()
+    mut best = first.len()
     for s in rest {
         if s.len() > best { best = s.len() }
     }

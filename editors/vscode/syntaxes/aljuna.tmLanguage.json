@@ -373,7 +373,7 @@
         },
         {
           "name": "storage.type.aljuna",
-          "match": "\\b(?:fn|let|var|extern|unsafe)\\b"
+          "match": "\\b(?:fn|let|extern|unsafe)\\b"
         },
         {
           "name": "storage.modifier.aljuna",

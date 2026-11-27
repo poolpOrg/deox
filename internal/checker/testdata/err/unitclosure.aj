@@ -7,7 +7,7 @@ fn twice[T](f: fn() -> T) -> T {
 }
 
 fn main() {
-    var n = 0
+    mut n = 0
     twice(fn() { n += 1 })
     let r: int = twice(fn() { n += 1 })  // ERROR "closure must return a int on every path"
     let s = twice(fn() {

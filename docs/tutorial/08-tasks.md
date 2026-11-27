@@ -30,7 +30,7 @@ fn worker(jobs: own chan Job, results: own chan (int, int), wg: own sync.WaitGro
 
 // A ticker that stops when its context is done.
 fn heartbeat(ctx: own context.Context, beats: own chan int) {
-    var n = 0
+    mut n = 0
     loop {
         select {
             case <-ctx.done():
@@ -58,7 +58,7 @@ fn main() {
     wg.wait()
     close(results)
 
-    var answers: [8]int = [8]int{}
+    mut answers: [8]int = [8]int{}
     for r in results {
         let (id, value) = r
         answers[size(id)] = value
@@ -69,7 +69,7 @@ fn main() {
     let ctx = context.with_timeout(context.background(), time.seconds(5))
     let beats = chan int()
     spawn heartbeat(ctx.copy(), beats.copy())
-    var seen = 0
+    mut seen = 0
     while let Some(n) = <-beats {
         seen = n
         if n == 3 { ctx.cancel() }
@@ -135,7 +135,7 @@ longer has them:
 
 ```aj fails=code/08_capture.aj
 fn main() {
-    var log = List[string]()
+    mut log = List[string]()
     let done = chan ()()
     spawn fn() {
         log.push("from the task")

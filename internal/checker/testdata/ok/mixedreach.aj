@@ -7,7 +7,7 @@ struct P {
 }
 
 fn strs(n: int) -> List[string] {
-    var xs = List[string]()
+    mut xs = List[string]()
     for i in 0..n { xs.push(f"made-{n}-{i}") }
     return xs
 }

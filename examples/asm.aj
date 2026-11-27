@@ -102,13 +102,13 @@ struct Line {
 // first_pass strips comments, records each label with the index of
 // the instruction it precedes, and keeps the instructions.
 fn first_pass(source: string, labels: inout Map[string, size]) -> Result[List[Line], AsmError] {
-    var lines = List[Line]()
-    var number = 0
+    mut lines = List[Line]()
+    mut number = 0
     for raw in strings.split(source, "\n") {
         number += 1
-        var text = raw.copy()
+        mut text = raw.copy()
         if let Some(at) = strings.index(text, ";") { text = text[..at].copy() }
-        var words = List[string]()
+        mut words = List[string]()
         let spaced = strings.replace(text, ",", " ")
         for w in strings.fields(spaced) {
             if words.len() == 0 && strings.ends_with(w, ":") {
@@ -152,13 +152,13 @@ fn target(line: Line, labels: Map[string, size], count: size) -> Result[u16, Asm
 
 /// Assembles a program into four bytes per instruction.
 fn assemble(source: string) -> Result[string, AsmError] {
-    var labels = Map[string, size]()
+    mut labels = Map[string, size]()
     let lines = first_pass(source, &labels)?
     if lines.len() > 65535 { return fail(0, "program too long") }
-    var code = strbuf()
+    mut code = strbuf()
     for line in lines {
         let name = line.words.get(0) or ""
-        var found: Option[(u8, Shape)] = None
+        mut found: Option[(u8, Shape)] = None
         for i in 0..Op.count() {
             let op = Op.from_ordinal(i) or break
             let (mnemonic, shape) = spec(op)
@@ -171,9 +171,9 @@ fn assemble(source: string) -> Result[string, AsmError] {
             RegReg | RegImm => 2
         }
         if line.words.len() - 1 != want { return fail(line.number, f"{name} takes {want} operands") }
-        var a: u8 = 0
-        var b: u8 = 0
-        var imm: u16 = 0
+        mut a: u8 = 0
+        mut b: u8 = 0
+        mut imm: u16 = 0
         match shape {
             Bare   => { }
             Reg    => { a = register(line, 1)? }
@@ -218,7 +218,7 @@ fn decode(code: string, pc: size) -> Result[Ins, string] {
 }
 
 fn disassemble(code: string) -> string {
-    var out = strbuf()
+    mut out = strbuf()
     for pc in 0..code.len() / 4 {
         let at = pc * 4
         let text = match decode(code, pc) {
@@ -271,7 +271,7 @@ fn (m: inout Machine) step() -> Result[(), string] {
     let ins = decode(m.code, m.pc)?
     let x = m.reg[ins.a]
     let y = m.reg[ins.b]
-    var next = m.pc + 1
+    mut next = m.pc + 1
     match ins.op {
         Halt  => { m.halted = true }
         Li    => { m.reg[ins.a] = u32.truncate(i16.truncate(ins.imm)) }
@@ -301,7 +301,7 @@ fn (m: inout Machine) step() -> Result[(), string] {
 /// Runs until halt and returns the number of steps taken; an error
 /// says where the machine stopped and why.
 fn (m: inout Machine) run(limit: int) -> Result[int, string] {
-    var steps = 0
+    mut steps = 0
     while !m.halted {
         if steps >= limit { return Err(f"vm error at {m.pc:04}: step limit of {limit} reached") }
         if let Err(why) = m.step() { return Err(f"vm error at {m.pc:04}: {why}") }
@@ -368,7 +368,7 @@ fn execute(source: string, limit: int) -> string {
         Ok(c)  => c
         Err(e) => return f"assembly error: {e.message()}"
     }
-    var m = machine(code)
+    mut m = machine(code)
     let outcome = match m.run(limit) {
         Ok(steps) => f"halted after {steps} steps"
         Err(why)  => why
@@ -400,7 +400,7 @@ fn selftest() {
     for source in bad { print(f"{strings.replace(source, "\n", " / ")} => {execute(source, 1000)}") }
     // Bytes no assembler produced: an opcode and a register that do not exist.
     for raw in ["\x01\x00\x00\x2a\xff\x00\x00\x00", "\x12\x90\x00\x00"] {
-        var m = machine(raw)
+        mut m = machine(raw)
         if let Err(why) = m.run(10) { print(why) }
         print(disassemble(raw))
     }
@@ -417,7 +417,7 @@ fn main() -> Result[(), Error] {
     let name = args.get(2) or ""
     let code = assemble(os.read_file(name).wrap(f"reading {name}")?).wrap(name)?
     if cmd == "dis" { os.stdout().write(disassemble(code))?; return Ok(()) }
-    var m = machine(code)
+    mut m = machine(code)
     let outcome = m.run(10_000_000)
     for line in m.printed { print(line) }
     if let Err(why) = outcome { eprint(f"asm: {why}"); os.exit(1) }

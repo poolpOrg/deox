@@ -17,7 +17,7 @@ fn lengths(p: inout Pair) -> size {
 }
 
 fn main() {
-    var p = Pair{ left: "l".copy(), right: "r".copy(), spare: None }
+    mut p = Pair{ left: "l".copy(), right: "r".copy(), spare: None }
     swap(&p.left, &p.left)  // ERROR "p.left is borrowed mutably and used again in the same call"
     let frozen = Pair{ left: "l".copy(), right: "r".copy(), spare: Some("s".copy()) }
     let c = frozen.spare.take()  // ERROR "cannot call take on frozen: the method takes its receiver by inout and frozen is immutable"

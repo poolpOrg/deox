@@ -35,8 +35,8 @@ fn hash_for(c: Curve) -> string {
 // invalid one does not, which is mostly about what is not DER: long
 // forms of a length, leading zeros, trailing bytes, negative numbers.
 @test fn wycheproof_der_signatures() -> Result[(), pkey.Error] {
-    var valid = 0
-    var invalid = 0
+    mut valid = 0
+    mut invalid = 0
     for line in der {
         let f = strings.split(line, " ")
         let key = public_from_der(raw(der_keys[size(strings.parse_int(f[3]) or panic("an index"))]))?
@@ -57,8 +57,8 @@ fn hash_for(c: Curve) -> string {
 }
 
 @test fn wycheproof_fixed_width_signatures() -> Result[(), pkey.Error] {
-    var valid = 0
-    var invalid = 0
+    mut valid = 0
+    mut invalid = 0
     for line in p1363 {
         let f = strings.split(line, " ")
         let key = public_from_der(raw(p1363_keys[size(strings.parse_int(f[3]) or panic("an index"))]))?
@@ -190,7 +190,7 @@ fn hash_for(c: Curve) -> string {
         let expanded = public_from_point(c, short)?
         assert(expanded.point()? == point && expanded.verify(hash, "m", sig)?, f"{c.name()}: from the compressed point")
         // The other y is another key.
-        var flipped = strbuf()
+        mut flipped = strbuf()
         flipped.push_byte(short[0] ^ 1)
         flipped.push(short[1..])
         assert(!public_from_point(c, flipped.into_string())?.verify(hash, "m", sig)?, f"{c.name()}: the other root")
@@ -203,7 +203,7 @@ fn hash_for(c: Curve) -> string {
     let public = key.public_key()?
     let point = public.point()?
     // Not on the curve: y plus one.
-    var off = strbuf()
+    mut off = strbuf()
     off.push(point[0..64])
     off.push_byte(point[64] ^ 1)
     for bad in [

@@ -6,7 +6,7 @@ struct Pair { a: ffi.c_int, b: ffi.c_int }
 fn main() {
     let pid = getpid()                              // ERROR "needs an unsafe block"
     let x: ffi.c_int = 1
-    var p = Pair{ a: ffi.c_int(1), b: ffi.c_int(2) }
+    mut p = Pair{ a: ffi.c_int(1), b: ffi.c_int(2) }
     let q = &p                                      // ERROR "& is only used"
     unsafe {
         let r = &p
@@ -38,7 +38,7 @@ extern "c" fn printf(fmt: *ffi.c_char, ...) -> ffi.c_int
 
 fn variadic() {
     let s = "x"
-    var n: ffi.c_int = 1
+    mut n: ffi.c_int = 1
     unsafe {
         let f = ffi.to_cstring("%s")
         discard printf(f.ptr(), s)                  // ERROR "C's representation"

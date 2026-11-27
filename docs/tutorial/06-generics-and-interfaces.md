@@ -20,7 +20,7 @@ struct Team {
 
 // Team never claims Scored. It has the methods, so it satisfies it.
 fn (t: Team) score() -> int {
-    var total = 0
+    mut total = 0
     for m in t.members { total += m.points }
     return total
 }
@@ -30,7 +30,7 @@ fn (t: Team) name() -> string { return f"team of {t.members.len()}" }
 // Generic over any Scored type; compiled once per type it is used with.
 // Keeping one of the elements copies it, so the bound says copyable.
 fn best[T: Scored + copyable](xs: []T) -> Option[T] {
-    var top: Option[T] = None
+    mut top: Option[T] = None
     for x in xs {
         let better = match top {
             Some(t) => x.score() > t.score()
@@ -52,7 +52,7 @@ fn (s: inout Stack[T]) pop() -> Option[T] { return s.items.pop() }
 // Comparing a T needs the bound that says it can be compared.
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
-    var m = xs[0].copy()
+    mut m = xs[0].copy()
     for x in xs {
         if x > m { m = x.copy() }
     }
@@ -65,13 +65,13 @@ fn main() {
 
     print(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
 
-    var s = Stack[string]{ items: List() }
+    mut s = Stack[string]{ items: List() }
     s.push("first")
     s.push("second")
     print(s.pop() or "empty")
 
     // An interface is also a type: different types behind it, dispatch at run time.
-    var all = List[Scored]()
+    mut all = List[Scored]()
     all.push(Player{ nick: "edsger", points: 12 })
     all.push(Team{ members: List() })
     for x in all { print(f"{x.name()}: {x.score()}") }

@@ -26,7 +26,7 @@ fn rows(m: [][2]u32) -> size {
 }
 
 fn flat(xs: []u32) -> u32 {
-    var t: u32 = 0
+    mut t: u32 = 0
     for x in xs { t += x }
     return t
 }
@@ -36,7 +36,7 @@ fn wide(x: u64) -> u64 {
 }
 
 fn pairs(ps: [](u8, i64)) -> i64 {
-    var t: i64 = 0
+    mut t: i64 = 0
     for p in ps {
         let (a, b) = p
         t += i64(a) + b
@@ -46,10 +46,10 @@ fn pairs(ps: [](u8, i64)) -> i64 {
 
 fn main() {
     let g = Grid{ cells: [[1, 2], [3, 4]] }
-    var v: [2][2]u32 = [[0, 0], [0, 0]]
+    mut v: [2][2]u32 = [[0, 0], [0, 0]]
     v = [[9, 9], [9, 9]]
     v[0] = [7, 8]
-    var l: List[[2][2]u16] = List()
+    mut l: List[[2][2]u16] = List()
     l.push([[1, 2], [3, 4]])
     let t: ([2]u8, [1][1]i64) = ([1, 2], [[3]])
     let (ta, tb) = t

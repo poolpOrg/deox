@@ -103,12 +103,12 @@ fn main() -> Result[(), Error] {
     // signatures are deterministic, so with fixed keys, serial numbers
     // and dates the certificates are the same bytes every time.
     let root_key = x509.ed25519_key(raw("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))?
-    var root_t = x509.ca_template("Example Root", 0)
+    mut root_t = x509.ca_template("Example Root", 0)
     root_t.serial = "\x01"
     root_t.not_before = time.datetime(2026, 1, 1, 0, 0, 0)
     root_t.not_after = time.datetime(2036, 1, 1, 0, 0, 0)
     let root = x509.self_signed(root_t, root_key)?
-    var leaf_t = x509.server_template("www.example.test", 0)
+    mut leaf_t = x509.server_template("www.example.test", 0)
     leaf_t.serial = "\x02"
     leaf_t.not_before = time.datetime(2026, 1, 1, 0, 0, 0)
     leaf_t.not_after = time.datetime(2027, 1, 1, 0, 0, 0)
@@ -123,13 +123,13 @@ fn main() -> Result[(), Error] {
         ("www.example.test", june + 365 * 86400),
         ("www.example.test", june - 365 * 86400),
     ] {
-        var roots = x509.pool()
+        mut roots = x509.pool()
         roots.add(root)
-        var o = x509.verify_options(roots, name)
+        mut o = x509.verify_options(roots, name)
         o.at = at
         print(verdict(leaf.verify(o)))
     }
-    var nobody = x509.verify_options(x509.pool(), "www.example.test")
+    mut nobody = x509.verify_options(x509.pool(), "www.example.test")
     nobody.at = june
     print(verdict(leaf.verify(nobody)))
     return Ok(())

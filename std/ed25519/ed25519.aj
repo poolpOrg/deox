@@ -120,13 +120,13 @@ pub fn (e: Error) message() -> string {
 }
 
 fn text32(b: [32]u8) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..size(32) { sb.push_byte(b[i]) }
     return sb.into_string()
 }
 
 fn array32(s: string) -> [32]u8 {
-    var out = [32]u8{}
+    mut out = [32]u8{}
     for i in 0..size(32) { out[i] = s[i] }
     return out
 }
@@ -143,12 +143,12 @@ pub struct Signer {
 // RFC 8032 §5.1.5: the SHA-512 of the seed gives the scalar, clamped,
 // and the prefix.
 fn expand(seed: string) -> Signer {
-    var h = [64]u8{}
-    var hasher = sha512.new()
+    mut h = [64]u8{}
+    mut hasher = sha512.new()
     hasher.update(seed)
     hasher.sum_into(&h)
-    var wide = [64]u8{}
-    var prefix = [32]u8{}
+    mut wide = [64]u8{}
+    mut prefix = [32]u8{}
     for i in 0..size(32) {
         wide[i] = h[i]
         prefix[i] = h[32 + i]
@@ -206,7 +206,7 @@ pub fn seed(private: string) -> Result[string, Error] {
 fn dom2(h: inout sha512.Hasher, variant: int, context: string) {
     if variant < 0 { return }
     h.update("SigEd25519 no Ed25519 collisions")
-    var tag = strbuf()
+    mut tag = strbuf()
     tag.push_byte(u8.truncate(variant))
     tag.push_byte(u8.truncate(context.len()))
     h.update(tag.into_string())
@@ -215,8 +215,8 @@ fn dom2(h: inout sha512.Hasher, variant: int, context: string) {
 
 fn (s: Signer) sign_variant(variant: int, context: string, msg: string) -> string {
     // r = H(dom2 || prefix || M), R = rB.
-    var digest = [64]u8{}
-    var h = sha512.new()
+    mut digest = [64]u8{}
+    mut h = sha512.new()
     dom2(&h, variant, context)
     h.update(text32(s.prefix))
     h.update(msg)
@@ -253,8 +253,8 @@ fn verify_variant(public: string, variant: int, context: string, msg: string, si
     let given_r = curve25519.decode(array32(sig[0..32])) or return false
     if given_r.is_small_order() { return false }
     let s = curve25519.scalar_canonical(array32(sig[32..64])) or return false
-    var digest = [64]u8{}
-    var h = sha512.new()
+    mut digest = [64]u8{}
+    mut h = sha512.new()
     dom2(&h, variant, context)
     h.update(sig[0..32])
     h.update(public)

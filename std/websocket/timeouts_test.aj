@@ -10,7 +10,7 @@ struct Stubborn : http.Handler {
 }
 
 fn (h: Stubborn) handle(req: http.Request) -> http.Response {
-    var o = options()
+    mut o = options()
     o.write_timeout = 40 * time.millisecond
     let (resp, pending) = match accept(req, o) {
         Ok(agreed) => agreed
@@ -70,7 +70,7 @@ fn serve_stubborn(l: own net.Listener, seen: own chan string) {
     let addr = l.addr()
     let held = chan string()
     spawn serve_stubborn(l, held.copy())
-    var o = options()
+    mut o = options()
     o.close_timeout = 40 * time.millisecond
     let c = dial(f"ws://{addr}/mute", o)?
     let started = time.now()

@@ -68,6 +68,11 @@ func TestGrammarKnowsEveryKeyword(t *testing.T) {
 		t.Fatalf("found %d keywords in internal/token, expected more than 40: has the table moved?", len(words))
 	}
 	for _, w := range words {
+		if w == "var" {
+			// Reserved only so that the compiler can say it is spelled
+			// mut; no program parses with it.
+			continue
+		}
 		if !strings.Contains(grammar, "'"+w+"'") {
 			t.Errorf("grammar.js has no '%s': the lexer knows it as a keyword (internal/token)", w)
 		}

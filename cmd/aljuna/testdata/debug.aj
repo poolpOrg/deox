@@ -23,7 +23,7 @@ fn inner(n: int, names: List[string]) -> int {
 }
 
 fn outer(n: int) -> int {
-    var names = List[string]()
+    mut names = List[string]()
     names.push("a")
     let p = Point{ x: n, y: 1 }
     let s = p.sum()

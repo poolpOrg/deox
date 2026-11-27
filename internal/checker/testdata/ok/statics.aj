@@ -42,18 +42,18 @@ let corner: [2]Point = [Point{ x: 9, y: 9 }, Point{ x: base, y: -base }]
 let wide: [2]u8 = [u8(base), 1 << 7]
 
 // Mutable, but still laid out before the program starts.
-var counts: [3]int = [10, 20, 30]
-var cursor: Point = Point{ x: 5, y: 6 }
+mut counts: [3]int = [10, 20, 30]
+mut cursor: Point = Point{ x: 5, y: 6 }
 
 // Not constants: these run, in this order, after everything above exists.
 let first: int = note("first", primes[5] + counts[2])
 let squares: [3]int = [square(2), square(3), note("squares", square(4))]
 let total: (int, string) = (note("total", first + squares[2]), words[0].copy())
-var later: [2]Point = [points[2], Point{ x: first, y: 0 }]
+mut later: [2]Point = [points[2], Point{ x: first, y: 0 }]
 
 // A constant, but code has run by now and has stored into it: its own
 // initialiser still comes last.
-var late: [2]int = [7, 8]
+mut late: [2]int = [7, 8]
 
 fn note(what: string, n: int) -> int {
     print(f"init {what} {n} (counts {counts[0]}, cursor {cursor.x})")
@@ -73,7 +73,7 @@ fn area(s: Shape) -> int {
 }
 
 fn sum(xs: []int) -> int {
-    var n = 0
+    mut n = 0
     for x in xs { n += x }
     return n
 }

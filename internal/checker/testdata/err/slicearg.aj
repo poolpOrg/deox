@@ -1,7 +1,7 @@
 // Only a borrowed slice parameter takes an array or a List; a slice
 // that is stored, returned or sent to a task is written out.
 fn total(xs: []int) -> int {
-    var t = 0
+    mut t = 0
     for x in xs { t += x }
     return t
 }
@@ -24,7 +24,7 @@ fn whole(a: List[int]) -> borrow []int {
 
 fn main() {
     let a: [3]int = [1, 2, 3]
-    var l = List[int]()
+    mut l = List[int]()
     l.push(4)
     let s: []int = a                                // ERROR "cannot use a value of type [3]int as []int in let"
     let t: []int = l.copy()                         // ERROR "cannot use a value of type List[int] as []int in let"

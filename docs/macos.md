@@ -66,8 +66,8 @@ finds it under any composition of its accents; tools differ on which
 they write (`tar` extracts `é` as `e` and a combining accent). Names
 read back from a directory are what the last writer wrote.
 
-**Temporary files** are under `/var/folders`, which is a link to
-`/private/var/folders`: a path printed by the system (a trace of a
+**Temporary files** are under `/mut/folders`, which is a link to
+`/private/mut/folders`: a path printed by the system (a trace of a
 `-g` build, `os.getcwd`) may start with `/private`.
 
 **The poller** is kqueue, as on the BSDs.

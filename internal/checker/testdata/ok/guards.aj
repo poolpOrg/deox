@@ -74,7 +74,7 @@ fn tick(n: inout int, x: int) -> bool {
 // A guard runs once for each arm it is tried in, in order, and not at
 // all once an arm above it was taken.
 fn calls() -> int {
-    var n = 0
+    mut n = 0
     for i in 0..5 {
         match i {
             0                => { }

@@ -5,14 +5,14 @@ import "hex"
 import "io"
 
 fn input(n: size) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..n { sb.push_byte(u8.truncate(i % 251)) }
     return sb.into_string()
 }
 
 fn feed[W: io.Writer](w: inout W, data: string) -> Result[(), io.Error] {
-    var at: size = 0
-    var step: size = 1
+    mut at: size = 0
+    mut step: size = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         w.write(data[at..end])?
@@ -37,15 +37,15 @@ fn main() -> Result[(), io.Error] {
     print(hex.encode(blake3.derive_key("example.com 2026 session key", "abc")))
 
     let data = input(102400)
-    var h = blake3.new()
+    mut h = blake3.new()
     feed(&h, data[..2049])?
     print(hex.encode(h.sum_len(40)))
     feed(&h, data[2049..])?
     print(f"{h.hex_sum()} {h.sum() == blake3.sum(data)}")
 
-    var abc = blake3.new()
+    mut abc = blake3.new()
     abc.update("abc")
-    var out = abc.xof()
+    mut out = abc.xof()
     let head = out.take(7) + out.take(25)
     out.seek(1 << 40)
     print(f"{head == abc.sum()} {out.position()} {hex.encode(out.take(40))}")

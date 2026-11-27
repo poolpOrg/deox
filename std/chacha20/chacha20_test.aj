@@ -9,8 +9,8 @@ fn unhex(s: string) -> string {
 
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
-    var x = seed * 2 + 1
-    var sb = strbuf()
+    mut x = seed * 2 + 1
+    mut sb = strbuf()
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
@@ -61,7 +61,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     let stream = must(xor(key, nonce, 7, zeros))
     assert(must(block(key, nonce, 7)) == stream[..64], "block 7")
     assert(must(block(key, nonce, 8)) == stream[64..128], "block 8")
-    var c = cipher(key, nonce, 7)
+    mut c = cipher(key, nonce, 7)
     assert(must(c.keystream(200)) == stream, "keystream is xor of zeros")
     assert(must(block(key, nonce, 7)).len() == block_size, "a block is 64 bytes")
 }
@@ -73,7 +73,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     let whole = must(xor(key, nonce, 1, data))
     assert(whole.len() == data.len(), "as long as the data")
     for cut in 0..data.len() + 1 {
-        var c = cipher(key, nonce, 1)
+        mut c = cipher(key, nonce, 1)
         let a = must(c.xor(data[..cut]))
         let b = must(c.xor(""))
         let d = must(c.xor(data[cut..]))
@@ -84,10 +84,10 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 @test fn pieces_of_uneven_sizes() {
     let data = noise(2, 70001)
     let whole = must(xor_x(key, noise(3, 24), 0, data))
-    var c = new_x(key, noise(3, 24), 0) or panic("the lengths are right")
-    var out = strbuf()
-    var at: size = 0
-    var step: size = 1
+    mut c = new_x(key, noise(3, 24), 0) or panic("the lengths are right")
+    mut out = strbuf()
+    mut at: size = 0
+    mut step: size = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         out.push(must(c.xor(data[at..end])))
@@ -118,7 +118,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
         assert(must(xor(key, nonce, 0, ct)) == data, f"{sizes[i]} bytes, there and back")
         // The end of the stream, reached by seeking, agrees.
         let from = (sizes[i] / 64 - 1) * 64
-        var c = cipher(key, nonce, 0)
+        mut c = cipher(key, nonce, 0)
         c.seek(u32(from / 64))
         assert(must(c.xor(data[from..])) == ct[from..], f"{sizes[i]} bytes, the last block by seek")
     }
@@ -126,7 +126,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 
 @test fn seek_moves_to_a_block() {
     let data = noise(5, 500)
-    var c = cipher(key, nonce, 0)
+    mut c = cipher(key, nonce, 0)
     discard must(c.xor(data[..77]))
     c.seek(1000)
     assert(must(c.xor(data)) == must(xor(key, nonce, 1000, data)), "seek forward")
@@ -157,7 +157,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     }
     // The streaming form refuses the byte that does not fit and stays
     // where it was.
-    var c = cipher(key, nonce, last)
+    mut c = cipher(key, nonce, last)
     assert(must(c.xor(data[..60])) == ct[..60], "the start of the last block")
     match c.xor(data[60..] + "x") {
         Err(CounterOverflow) => { }
@@ -234,12 +234,12 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 @test fn every_bit_of_key_and_nonce_changes_the_stream() {
     let base = must(block(key, nonce, 0))
     for i in 0..8 * key_size {
-        var k = strbuf()
+        mut k = strbuf()
         for j in 0..key_size { k.push_byte(if j == i / 8 { key[j] ^ (u8(1) << u8(i % 8)) } else { key[j] }) }
         assert(must(block(k.into_string(), nonce, 0)) != base, f"bit {i} of the key")
     }
     for i in 0..8 * nonce_size {
-        var n = strbuf()
+        mut n = strbuf()
         for j in 0..nonce_size { n.push_byte(if j == i / 8 { nonce[j] ^ (u8(1) << u8(i % 8)) } else { nonce[j] }) }
         assert(must(block(key, n.into_string(), 0)) != base, f"bit {i} of the nonce")
     }

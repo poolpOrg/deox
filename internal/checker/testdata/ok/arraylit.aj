@@ -2,7 +2,7 @@
 // whose element type starts with a bracket as well.
 
 fn total(xs: []int) -> int {
-    var t = 0
+    mut t = 0
     for x in xs { t += x }
     return t
 }
@@ -21,7 +21,7 @@ fn main() {
     print(f"{total([4][..])} {total([1, 2][..])} {total([4][..0])} {total([4, 5, 6][1..])}")
     for x in [5][..] { print(f"{x}") }
     if [1][0] == 1 { print("one") }
-    var n = 0
+    mut n = 0
     while [3][0] * n < 6 { n += 1 }
     print(f"{n} {[8][0]} {[0][..0].len()}")
 }

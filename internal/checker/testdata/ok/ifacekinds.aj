@@ -118,7 +118,7 @@ fn main() {
     print(show(sh))
 
     // An interface value changed in place.
-    var k: Counter = Tally{ n: 5, tag: f"t{1}" }
+    mut k: Counter = Tally{ n: 5, tag: f"t{1}" }
     twice(&k)
     print(f"{k.get()} {count(k)}")
     let t = Tally{ n: 1, tag: f"t{2}" }

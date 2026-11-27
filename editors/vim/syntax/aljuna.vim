@@ -13,7 +13,7 @@ syn keyword aljunaConditional if else match select case
 syn keyword aljunaRepeat for while loop
 syn keyword aljunaStatement return break continue defer errdefer spawn discard
 syn keyword aljunaOperatorWord or
-syn keyword aljunaDeclaration fn let var extern unsafe
+syn keyword aljunaDeclaration fn let extern unsafe
 syn keyword aljunaModifier pub own inout ref mut weak chan
 syn keyword aljunaBoolean true false
 syn keyword aljunaConstant nil

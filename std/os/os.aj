@@ -11,7 +11,7 @@
 // leaves the position alone (read_at, write_at), and can be measured,
 // cut, locked and made durable:
 //
-//   var o = os.open_options()
+//   mut o = os.open_options()
 //   o.read = true
 //   o.write = true
 //   o.create = true
@@ -163,7 +163,7 @@ pub fn (f: File) try_lock_shared() -> Result[bool, io.Error] {
 /// the wait holds no thread: the holder may be another task of this
 /// program.
 pub fn (f: File) lock() -> Result[(), io.Error] {
-    var wait = 1000000
+    mut wait = 1000000
     while !f.flock(2)? {
         pause_ns(wait)
         if wait < 50000000 { wait *= 2 }
@@ -173,7 +173,7 @@ pub fn (f: File) lock() -> Result[(), io.Error] {
 
 /// lock for the shared lock.
 pub fn (f: File) lock_shared() -> Result[(), io.Error] {
-    var wait = 1000000
+    mut wait = 1000000
     while !f.flock(1)? {
         pause_ns(wait)
         if wait < 50000000 { wait *= 2 }
@@ -397,7 +397,7 @@ pub struct DirEntry {
 /// are examined one by one, links not followed.
 pub fn read_dir(path: string) -> Result[List[DirEntry], io.Error] {
     let (names, kinds) = read_dir_raw(path)?
-    var out = List[DirEntry].with_capacity(names.len())
+    mut out = List[DirEntry].with_capacity(names.len())
     for i in 0..names.len() {
         out.push(DirEntry{ name: names[i].copy(), kind: EntryKind.from_ordinal(kinds[i]) or Unknown })
     }
@@ -462,13 +462,13 @@ pub fn temp_dir() -> string {
 // A name made from pattern: its last * replaced by sixteen hex digits
 // of the system's randomness, which are appended when it has none.
 fn temp_name(pattern: string) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     let star = strings.last_index(pattern, "*")
     match star {
         Some(i) => sb.push(pattern[..i])
         None    => sb.push(pattern)
     }
-    var x = entropy()
+    mut x = entropy()
     for _ in 0..size(16) {
         sb.push_byte("0123456789abcdef"[size(x & 15)])
         x >>= 4
@@ -499,12 +499,12 @@ fn is_exists(e: io.Error) -> bool {
 /// it.
 pub fn create_temp(dir: string, pattern: string) -> Result[(File, string), io.Error] {
     let parent = temp_parent(dir)
-    var o = open_options()
+    mut o = open_options()
     o.read = true
     o.write = true
     o.create_new = true
     o.mode = 0o600
-    var tries = 0
+    mut tries = 0
     loop {
         let path = parent + "/" + temp_name(pattern)
         match open_with(path, o) {
@@ -522,7 +522,7 @@ pub fn create_temp(dir: string, pattern: string) -> Result[(File, string), io.Er
 /// The caller removes it (remove_all).
 pub fn mkdir_temp(dir: string, pattern: string) -> Result[string, io.Error] {
     let parent = temp_parent(dir)
-    var tries = 0
+    mut tries = 0
     loop {
         let path = parent + "/" + temp_name(pattern)
         match mkdir_new(path, 0o700) {
@@ -570,7 +570,7 @@ pub fn write_file_atomic_mode(path: string, data: string, mode: int) -> Result[(
         None    => path.copy()
     }
     let (f, tmp) = create_temp(dir, "." + base + ".*.tmp")?
-    var want = mode
+    mut want = mode
     if want < 0 {
         want = match stat(path) {
             Ok(info) => info.mode
@@ -603,7 +603,7 @@ fn finish_atomic(f: own File, tmp: string, path: string, dir: string, data: stri
 // umask leaves of 0o644.
 fn widen(tmp: string) -> Result[(), io.Error] {
     let probe = tmp + ".mode"
-    var o = open_options()
+    mut o = open_options()
     o.write = true
     o.create_new = true
     let p = open_with(probe, o)?
@@ -635,7 +635,7 @@ pub fn is_file(path: string) -> bool {
 /// order, root itself excluded. A symbolic link is listed and not
 /// followed, so the walk stays under root and ends.
 pub fn walk(root: string) -> Result[List[string], io.Error] {
-    var out = List[string]()
+    mut out = List[string]()
     walk_into(root, &out)?
     return Ok(out)
 }
@@ -655,8 +655,8 @@ fn walk_into(dir: string, out: inout List[string]) -> Result[(), io.Error] {
 
 /// Copies a file's contents to dst, created or truncated.
 pub fn copy_file(src: string, dst: string) -> Result[size, io.Error] {
-    var from = open(src)?
-    var to = create(dst)?
+    mut from = open(src)?
+    mut to = create(dst)?
     return io.copy(&to, &from)
 }
 
@@ -667,7 +667,7 @@ pub fn read_lines(path: string) -> Result[List[string], io.Error] {
 
 /// Writes lines to a file, each ending in a newline.
 pub fn write_lines(path: string, lines: List[string]) -> Result[(), io.Error] {
-    var sb = strbuf()
+    mut sb = strbuf()
     for l in lines {
         sb.push(l)
         sb.push("\n")
@@ -679,8 +679,8 @@ pub fn write_lines(path: string, lines: List[string]) -> Result[(), io.Error] {
 /// pattern is a directory part, taken as it is, and a name part with
 /// * for any run, ? for one byte and [a-z] for a class (path.match).
 pub fn glob(pattern: string) -> Result[List[string], io.Error] {
-    var dir = "."
-    var name = pattern.copy()
+    mut dir = "."
+    mut name = pattern.copy()
     match strings.last_index(pattern, "/") {
         Some(i) => {
             dir = if i == 0 { "/" } else { pattern[..i].copy() }
@@ -688,7 +688,7 @@ pub fn glob(pattern: string) -> Result[List[string], io.Error] {
         }
         None    => { }
     }
-    var out = List[string]()
+    mut out = List[string]()
     for entry in list_dir(dir)? {
         if glob_match(name, entry) {
             out.push(if dir == "." && !strings.starts_with(pattern, "./") { entry.copy() } else if dir == "/" { "/" + entry } else { dir + "/" + entry })
@@ -704,12 +704,12 @@ pub fn glob_match(pattern: string, name: string) -> bool {
 }
 
 fn glob_at(p: string, pi: size, s: string, si: size) -> bool {
-    var i = pi
-    var j = si
+    mut i = pi
+    mut j = si
     while i < p.len() {
         let c = p[i]
         if c == 42 {
-            var k = j
+            mut k = j
             while k <= s.len() {
                 if glob_at(p, i + 1, s, k) { return true }
                 k += 1
@@ -723,14 +723,14 @@ fn glob_at(p: string, pi: size, s: string, si: size) -> bool {
             continue
         }
         if c == 91 {
-            var negate = false
-            var k = i + 1
+            mut negate = false
+            mut k = i + 1
             if k < p.len() && p[k] == 33 { negate = true; k += 1 }
-            var hit = false
-            var any = false
+            mut hit = false
+            mut any = false
             while k < p.len() && (p[k] != 93 || !any) {
-                var lo = p[k]
-                var hi = lo
+                mut lo = p[k]
+                mut hi = lo
                 if k + 2 < p.len() && p[k + 1] == 45 && p[k + 2] != 93 {
                     hi = p[k + 2]
                     k += 2

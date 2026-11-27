@@ -1777,7 +1777,7 @@ func (c *Checker) checkGlobalType(d *ast.ValueDecl, t types.Type) {
 	}
 	if d.Mutable {
 		if !types.IsTrivial(t) {
-			c.errorf(d.At, "package-level var %s has type %s, which is not trivially copyable; a package-level var is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)
+			c.errorf(d.At, "package-level mut %s has type %s, which is not trivially copyable; a package-level mut is unsynchronised shared state and may only hold scalars. Use a let, or pass the value to the tasks that need it", d.Name, t)
 		}
 		return
 	}

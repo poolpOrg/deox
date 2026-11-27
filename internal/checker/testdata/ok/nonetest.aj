@@ -32,8 +32,8 @@ fn make(n: int) -> Option[Noisy] {
 }
 
 fn length(head: ref mut Node) -> int {
-    var n = 1
-    var cur = head.copy()
+    mut n = 1
+    mut cur = head.copy()
     loop {
         if cur.next == None {
             return n

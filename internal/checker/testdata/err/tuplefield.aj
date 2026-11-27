@@ -24,7 +24,7 @@ fn main() {
     print(f"{p.0}")    // ERROR "P is not a tuple; .0 selects an element of one"
     print(f"{p.x.0}")  // ERROR "int is not a tuple"
 
-    var m = ("a", "b", 1)
+    mut m = ("a", "b", 1)
     both(&m.0, &m.1)
     both(&m.0, &m.0)  // ERROR "m.0 is borrowed mutably and used again in the same call"
     let held = view(m.1)

@@ -69,7 +69,7 @@ fn cond_statement(n: int) {
     } else if noisy(n + 1).name.len() > 3 {
         print("else then")
     }
-    var rounds = 0
+    mut rounds = 0
     while noisy(n + 2).name.len() > size(rounds) {
         print("round")
         rounds += 100

@@ -25,8 +25,8 @@ fn unhex(s: string) -> string {
 // generator; the fixtures hold the same text.
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[size(state >> 33) % words.len()])
@@ -36,8 +36,8 @@ fn prose(seed: u64, n: size) -> string {
 }
 
 fn noise(seed: u64, n: size) -> string {
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -83,7 +83,7 @@ fn same(got: string, want: string) {
     let file = unhex(by_xz_lzma)
     assert(decompress_lzma(file)? == text, "an .lzma file with an end marker")
     // The same data with its size in the header.
-    var sized = strbuf()
+    mut sized = strbuf()
     sized.push(file[..5])
     for k in 0..size(8) { sized.push_byte(u8.truncate(text.len() >> (8 * k))) }
     sized.push(file[13..])
@@ -104,7 +104,7 @@ struct Src {
 }
 
 fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
-    var n = s.data.len() - s.pos
+    mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
     let out = s.data[s.pos..s.pos + n].copy()
@@ -113,7 +113,7 @@ fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
 }
 
 fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
-    var sb = strbuf()
+    mut sb = strbuf()
     loop {
         let piece = r.read_some(700)?
         if piece.len() == 0 { break }
@@ -126,21 +126,21 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
     let text = prose(1, 1500)
     let packed = unhex(by_xz_blocks) + unhex(by_xz_x86_delta) + "\0\0\0\0" + unhex(by_xz_sha256)
     for step in [1, 7, 4096, 1 << 30] {
-        var r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
+        mut r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
         assert(read_all(&r)? == text + mixed() + text, f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
-        var l = lzma_reader(Src{ data: unhex(by_xz_lzma), pos: 0, step: size(step) })
+        mut l = lzma_reader(Src{ data: unhex(by_xz_lzma), pos: 0, step: size(step) })
         assert(read_all(&l)? == text, f"an .lzma file in steps of {step}")
     }
-    var r = reader(Src{ data: unhex(by_xz_6), pos: 0, step: 3 })
+    mut r = reader(Src{ data: unhex(by_xz_6), pos: 0, step: 3 })
     assert(io.read_all(&r)? == text, "through io.read_all")
     assert(r.read_some(0)? == "", "a read of nothing")
     // What is decoded comes out before more input is asked for: the
     // first blocks of a file cut in its last one are still given.
     let blocks = unhex(by_xz_blocks)
-    var cut = reader(Src{ data: blocks[..blocks.len() * 2 / 3].copy(), pos: 0, step: 1 << 30 })
-    var got = strbuf()
-    var failed = false
+    mut cut = reader(Src{ data: blocks[..blocks.len() * 2 / 3].copy(), pos: 0, step: 1 << 30 })
+    mut got = strbuf()
+    mut failed = false
     loop {
         match cut.read_some(1 << 20) {
             Ok(piece) => {
@@ -159,7 +159,7 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
 
 // patched is data with the byte at `at` changed.
 fn patched(data: string, at: size, flip: u8) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
     sb.push(data[at + 1..])
@@ -195,7 +195,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     // The caps.
     same(outcome(decompress_max(good, 1499)), "xz: the output passes the limit of 1499 bytes")
     same(outcome(decompress_with(good, 1 << 20, 1 << 20)), "xz: the file needs a dictionary of 8388608 bytes, over the limit of 1048576")
-    var bad = reader(Src{ data: patched(good, sum_at, 1), pos: 0, step: 1 << 30 })
+    mut bad = reader(Src{ data: patched(good, sum_at, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
         Err(Data(why)) => why == "xz: the CRC64 of a block does not match"
         _              => false
@@ -220,7 +220,7 @@ fn survive_lzma(data: string) -> bool {
 }
 
 fn fuzz_inputs() -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     out.push(unhex(by_xz_6))
     out.push(unhex(by_xz_none))
     out.push(unhex(by_xz_blocks))
@@ -231,7 +231,7 @@ fn fuzz_inputs() -> List[string] {
 }
 
 @test fn every_smashed_byte_and_every_truncation_is_survived() {
-    var runs: size = 0
+    mut runs: size = 0
     for good in fuzz_inputs() {
         assert(survive(good), "the input itself decodes")
         for i in 0..good.len() {
@@ -269,7 +269,7 @@ fn (g: inout Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: inout Rng, good: string) -> string {
     let n = good.len()
-    var sb = strbuf()
+    mut sb = strbuf()
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -284,10 +284,10 @@ fn mutate(g: inout Rng, good: string) -> string {
             sb.push(good[a..])
         }
         _ => {
-            var bytes = List[u8]()
+            mut bytes = List[u8]()
             for i in 0..n { bytes.push(good[i]) }
             for _ in 0..1 + g.next(4) {
-                var at = g.next(n)
+                mut at = g.next(n)
                 if g.next(2) == 0 { at = g.next(if n < 40 { n } else { 40 }) }
                 bytes[at] = match g.next(4) {
                     0 => u8.truncate(g.next(256))
@@ -303,7 +303,7 @@ fn mutate(g: inout Rng, good: string) -> string {
 }
 
 @test fn random_mutations_are_survived() {
-    var g = Rng{ state: 2026 }
+    mut g = Rng{ state: 2026 }
     let inputs = fuzz_inputs()
     // An .lzma file has no check between a mutant and the coder: half
     // of the mutants go there, and the unchecked .xz file is among the

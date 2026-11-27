@@ -7,15 +7,15 @@
 //   blake2.sum_b256(data)                        // BLAKE2b with 32 bytes of digest
 //   blake2.sum_s(data)                           // BLAKE2s-256
 //
-//   var h = blake2.new_b(48)?                    // any length from 1 to 64
+//   mut h = blake2.new_b(48)?                    // any length from 1 to 64
 //   h.update(chunk)
 //   let digest = h.sum()
 //
 //   let tag = blake2.keyed_b(key, msg, 32)?      // a MAC
 //
-//   var p = blake2.params(32)
+//   mut p = blake2.params(32)
 //   p.person = "my app v1"
-//   var h = blake2.new_b_with(p)?
+//   mut h = blake2.new_b_with(p)?
 //
 // BLAKE2b is the one for 64-bit machines and BLAKE2s the one for small
 // ones; they are different functions, not two lengths of one. The
@@ -140,23 +140,23 @@ let iv_b: [8]u64 = [
 // written out, each with its own order of the message words.
 fn compress_b(h: inout [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
     // generated: the rounds of BLAKE2b (scripts/hashgen/gen_blake2.py)
-    var v0 = h[0]
-    var v1 = h[1]
-    var v2 = h[2]
-    var v3 = h[3]
-    var v4 = h[4]
-    var v5 = h[5]
-    var v6 = h[6]
-    var v7 = h[7]
-    var v8: u64 = 0x6a09e667f3bcc908
-    var v9: u64 = 0xbb67ae8584caa73b
-    var v10: u64 = 0x3c6ef372fe94f82b
-    var v11: u64 = 0xa54ff53a5f1d36f1
-    var v12 = 0x510e527fade682d1 ^ t0
-    var v13 = 0x9b05688c2b3e6c1f ^ t1
-    var v14: u64 = 0x1f83d9abfb41bd6b
+    mut v0 = h[0]
+    mut v1 = h[1]
+    mut v2 = h[2]
+    mut v3 = h[3]
+    mut v4 = h[4]
+    mut v5 = h[5]
+    mut v6 = h[6]
+    mut v7 = h[7]
+    mut v8: u64 = 0x6a09e667f3bcc908
+    mut v9: u64 = 0xbb67ae8584caa73b
+    mut v10: u64 = 0x3c6ef372fe94f82b
+    mut v11: u64 = 0xa54ff53a5f1d36f1
+    mut v12 = 0x510e527fade682d1 ^ t0
+    mut v13 = 0x9b05688c2b3e6c1f ^ t1
+    mut v14: u64 = 0x1f83d9abfb41bd6b
     if last { v14 = ~v14 }
-    var v15: u64 = 0x5be0cd19137e2179
+    mut v15: u64 = 0x5be0cd19137e2179
     let m0 = m[0]
     let m1 = m[1]
     let m2 = m[2]
@@ -1350,7 +1350,7 @@ fn compress_b(h: inout [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
 
 // The sixteen little-endian words of a buffered block.
 fn words_b(b: [128]u8) -> [16]u64 {
-    var m = [16]u64{}
+    mut m = [16]u64{}
     for i in 0..size(16) {
         let j = 8 * i
         m[i] = u64(b[j]) | (u64(b[j + 1]) << 8) | (u64(b[j + 2]) << 16) | (u64(b[j + 3]) << 24) | (u64(b[j + 4]) << 32) |
@@ -1382,20 +1382,20 @@ fn start_b(n: size, key: string, salt: string, person: string) -> Blake2b {
     // The parameter block, xored into the starting state: the digest
     // and key lengths, a fanout and a depth of 1 for a hash that is
     // not a tree, the salt and the personalisation.
-    var p = [64]u8{}
+    mut p = [64]u8{}
     p[0] = u8.truncate(n)
     p[1] = u8.truncate(key.len())
     p[2] = 1
     p[3] = 1
     for i in 0..salt.len() { p[32 + i] = salt[i] }
     for i in 0..person.len() { p[48 + i] = person[i] }
-    var h = iv_b
+    mut h = iv_b
     for i in 0..size(8) {
-        var w: u64 = 0
+        mut w: u64 = 0
         for k in 0..size(8) { w = w | (u64(p[8 * i + k]) << u64(8 * k)) }
         h[i] = h[i] ^ w
     }
-    var b = Blake2b{ h: h, buf: [128]u8{}, held: 0, total: 0, out: n }
+    mut b = Blake2b{ h: h, buf: [128]u8{}, held: 0, total: 0, out: n }
     // A key is hashed first, as a block of its own padded with zeros.
     if key.len() > 0 {
         for i in 0..key.len() { b.buf[i] = key[i] }
@@ -1438,7 +1438,7 @@ pub let hash_b256: Blake2b = start_b(32, "", "", "")
 
 /// The BLAKE2b-512 digest of data, as 64 raw bytes.
 pub fn sum_b(data: string) -> string {
-    var h = start_b(64, "", "", "")
+    mut h = start_b(64, "", "", "")
     h.update(data)
     return h.sum()
 }
@@ -1451,7 +1451,7 @@ pub fn hex_sum_b(data: string) -> string {
 /// The BLAKE2b digest of data with a length of 32 bytes: BLAKE2b-256,
 /// which is not the first half of `sum_b`.
 pub fn sum_b256(data: string) -> string {
-    var h = start_b(32, "", "", "")
+    mut h = start_b(32, "", "", "")
     h.update(data)
     return h.sum()
 }
@@ -1463,7 +1463,7 @@ pub fn hex_sum_b256(data: string) -> string {
 
 /// The BLAKE2b digest of data with a length of n bytes, 1 to 64.
 pub fn sum_b_len(data: string, n: size) -> Result[string, Error] {
-    var h = new_b(n)?
+    mut h = new_b(n)?
     h.update(data)
     return Ok(h.sum())
 }
@@ -1473,7 +1473,7 @@ pub fn sum_b_len(data: string, n: size) -> Result[string, Error] {
 /// `subtle.equal`. The hasher, which holds the key, is wiped before
 /// the function returns.
 pub fn keyed_b(key: string, data: string, n: size) -> Result[string, Error] {
-    var h = new_b_keyed(key, n)?
+    mut h = new_b_keyed(key, n)?
     h.update(data)
     let tag = h.sum()
     subtle.wipe(&h)
@@ -1484,7 +1484,7 @@ pub fn keyed_b(key: string, data: string, n: size) -> Result[string, Error] {
 pub fn (h: inout Blake2b) update(data: string) {
     let n = data.len()
     if n == 0 { return }
-    var at: size = 0
+    mut at: size = 0
     // The buffer is compressed only when a byte follows it.
     if h.held > 0 {
         while h.held < 128 && at < n {
@@ -1554,9 +1554,9 @@ pub fn (h: inout Blake2b) write(data: string) -> Result[(), io.Error] {
 /// The digest of everything fed so far, as raw bytes of the length the
 /// hasher was made with. The hasher is unchanged and can take more.
 pub fn (h: Blake2b) sum() -> string {
-    var d = [64]u8{}
+    mut d = [64]u8{}
     h.sum_into(&d)
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..h.out { out.push_byte(d[i]) }
     return out.into_string()
 }
@@ -1567,8 +1567,8 @@ pub fn (h: Blake2b) sum() -> string {
 pub fn (h: Blake2b) sum_into(out: inout [64]u8) {
     // The last block is padded with zeros and counted at its true
     // length.
-    var st = h.h
-    var block = h.buf
+    mut st = h.h
+    mut block = h.buf
     for i in h.held..size(128) { block[i] = 0 }
     compress_b(&st, words_b(block), u64.wrapping_add(h.total, u64(h.held)), 0, true)
     for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> u64(8 * (i % 8))) }
@@ -1606,23 +1606,23 @@ let iv_s: [8]u32 = [
 // bytes.
 fn compress_s(h: inout [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
     // generated: the rounds of BLAKE2s (scripts/hashgen/gen_blake2.py)
-    var v0 = h[0]
-    var v1 = h[1]
-    var v2 = h[2]
-    var v3 = h[3]
-    var v4 = h[4]
-    var v5 = h[5]
-    var v6 = h[6]
-    var v7 = h[7]
-    var v8: u32 = 0x6a09e667
-    var v9: u32 = 0xbb67ae85
-    var v10: u32 = 0x3c6ef372
-    var v11: u32 = 0xa54ff53a
-    var v12 = 0x510e527f ^ t0
-    var v13 = 0x9b05688c ^ t1
-    var v14: u32 = 0x1f83d9ab
+    mut v0 = h[0]
+    mut v1 = h[1]
+    mut v2 = h[2]
+    mut v3 = h[3]
+    mut v4 = h[4]
+    mut v5 = h[5]
+    mut v6 = h[6]
+    mut v7 = h[7]
+    mut v8: u32 = 0x6a09e667
+    mut v9: u32 = 0xbb67ae85
+    mut v10: u32 = 0x3c6ef372
+    mut v11: u32 = 0xa54ff53a
+    mut v12 = 0x510e527f ^ t0
+    mut v13 = 0x9b05688c ^ t1
+    mut v14: u32 = 0x1f83d9ab
     if last { v14 = ~v14 }
-    var v15: u32 = 0x5be0cd19
+    mut v15: u32 = 0x5be0cd19
     let m0 = m[0]
     let m1 = m[1]
     let m2 = m[2]
@@ -2622,7 +2622,7 @@ fn compress_s(h: inout [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
 
 // The sixteen little-endian words of a buffered block.
 fn words_s(b: [64]u8) -> [16]u32 {
-    var m = [16]u32{}
+    mut m = [16]u32{}
     for i in 0..size(16) {
         let j = 4 * i
         m[i] = u32(b[j]) | (u32(b[j + 1]) << 8) | (u32(b[j + 2]) << 16) | (u32(b[j + 3]) << 24)
@@ -2646,20 +2646,20 @@ pub struct Blake2s {
 
 // A hasher from parameters that have been checked.
 fn start_s(n: size, key: string, salt: string, person: string) -> Blake2s {
-    var p = [32]u8{}
+    mut p = [32]u8{}
     p[0] = u8.truncate(n)
     p[1] = u8.truncate(key.len())
     p[2] = 1
     p[3] = 1
     for i in 0..salt.len() { p[16 + i] = salt[i] }
     for i in 0..person.len() { p[24 + i] = person[i] }
-    var h = iv_s
+    mut h = iv_s
     for i in 0..size(8) {
-        var w: u32 = 0
+        mut w: u32 = 0
         for k in 0..size(4) { w = w | (u32(p[4 * i + k]) << u32(8 * k)) }
         h[i] = h[i] ^ w
     }
-    var s = Blake2s{ h: h, buf: [64]u8{}, held: 0, total: 0, out: n }
+    mut s = Blake2s{ h: h, buf: [64]u8{}, held: 0, total: 0, out: n }
     if key.len() > 0 {
         for i in 0..key.len() { s.buf[i] = key[i] }
         s.held = 64
@@ -2695,7 +2695,7 @@ pub let hash_s224: Blake2s = start_s(28, "", "", "")
 
 /// The BLAKE2s-256 digest of data, as 32 raw bytes.
 pub fn sum_s(data: string) -> string {
-    var h = start_s(32, "", "", "")
+    mut h = start_s(32, "", "", "")
     h.update(data)
     return h.sum()
 }
@@ -2707,7 +2707,7 @@ pub fn hex_sum_s(data: string) -> string {
 
 /// The BLAKE2s digest of data with a length of n bytes, 1 to 32.
 pub fn sum_s_len(data: string, n: size) -> Result[string, Error] {
-    var h = new_s(n)?
+    mut h = new_s(n)?
     h.update(data)
     return Ok(h.sum())
 }
@@ -2716,7 +2716,7 @@ pub fn sum_s_len(data: string, n: size) -> Result[string, Error] {
 /// The key is 1 to 32 bytes, n is 1 to 32. The hasher, which holds the
 /// key, is wiped before the function returns.
 pub fn keyed_s(key: string, data: string, n: size) -> Result[string, Error] {
-    var h = new_s_keyed(key, n)?
+    mut h = new_s_keyed(key, n)?
     h.update(data)
     let tag = h.sum()
     subtle.wipe(&h)
@@ -2727,7 +2727,7 @@ pub fn keyed_s(key: string, data: string, n: size) -> Result[string, Error] {
 pub fn (h: inout Blake2s) update(data: string) {
     let n = data.len()
     if n == 0 { return }
-    var at: size = 0
+    mut at: size = 0
     if h.held > 0 {
         while h.held < 64 && at < n {
             h.buf[h.held] = data[at]
@@ -2794,9 +2794,9 @@ pub fn (h: inout Blake2s) write(data: string) -> Result[(), io.Error] {
 /// The digest of everything fed so far, as raw bytes of the length the
 /// hasher was made with. The hasher is unchanged and can take more.
 pub fn (h: Blake2s) sum() -> string {
-    var d = [64]u8{}
+    mut d = [64]u8{}
     h.sum_into(&d)
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..h.out { out.push_byte(d[i]) }
     return out.into_string()
 }
@@ -2805,8 +2805,8 @@ pub fn (h: Blake2s) sum() -> string {
 /// leaves the rest of out as it was, allocating nothing. The hasher is
 /// unchanged.
 pub fn (h: Blake2s) sum_into(out: inout [64]u8) {
-    var st = h.h
-    var block = h.buf
+    mut st = h.h
+    mut block = h.buf
     for i in h.held..size(64) { block[i] = 0 }
     let total = u64.wrapping_add(h.total, u64(h.held))
     compress_s(&st, words_s(block), u32.truncate(total), u32.truncate(total >> 32), true)

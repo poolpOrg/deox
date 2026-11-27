@@ -21,8 +21,8 @@ fn unhex(s: string) -> string {
 // generator; the fixtures hold the same text.
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[size(state >> 33) % words.len()])
@@ -32,8 +32,8 @@ fn prose(seed: u64, n: size) -> string {
 }
 
 fn noise(seed: u64, n: size) -> string {
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -44,7 +44,7 @@ fn noise(seed: u64, n: size) -> string {
 // runs is what by_bzip2_runs holds: runs of one to eleven letters,
 // five thousand of one byte, three hundred of zero.
 fn runs() -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 1..12 {
         for _ in 0..i { sb.push_byte(u8(65 + i % 26)) }
     }
@@ -86,7 +86,7 @@ struct Src {
 }
 
 fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
-    var n = s.data.len() - s.pos
+    mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
     let out = s.data[s.pos..s.pos + n].copy()
@@ -95,7 +95,7 @@ fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
 }
 
 fn read_all(r: inout Reader[Src], piece: size) -> Result[string, Error] {
-    var sb = strbuf()
+    mut sb = strbuf()
     loop {
         let got = r.read_some(piece)?
         if got.len() == 0 { break }
@@ -110,14 +110,14 @@ fn read_all(r: inout Reader[Src], piece: size) -> Result[string, Error] {
     let packed = unhex(by_bzip2_blocks) + unhex(by_bzip2_runs) + unhex(by_bzip2_9)
     let want = strings.repeat(prose(3, 500), 500) + runs() + text
     for step in [1, 7, 4096, 1 << 30] {
-        var r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
+        mut r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
         assert(read_all(&r, 3000)? == want, f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }
     // Reads of a few bytes, which the runs do not overrun.
-    var small = reader(Src{ data: unhex(by_bzip2_runs), pos: 0, step: 1 << 30 })
+    mut small = reader(Src{ data: unhex(by_bzip2_runs), pos: 0, step: 1 << 30 })
     assert(read_all(&small, 3)? == runs(), "three bytes at a time")
-    var r = reader(Src{ data: unhex(by_bzip2_9), pos: 0, step: 3 })
+    mut r = reader(Src{ data: unhex(by_bzip2_9), pos: 0, step: 3 })
     assert(io.read_all(&r)? == text, "through io.read_all")
     assert(r.read_some(0)? == "", "a read of nothing")
     return Ok(())
@@ -125,7 +125,7 @@ fn read_all(r: inout Reader[Src], piece: size) -> Result[string, Error] {
 
 // patched is data with the byte at `at` changed.
 fn patched(data: string, at: size, flip: u8) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
     sb.push(data[at + 1..])
@@ -157,10 +157,10 @@ fn patched(data: string, at: size, flip: u8) -> string {
     // otherwise.
     same(outcome(decompress(good + "trailing garbage")), f"bzip2: not a bzip2 file (at byte {n})")
     same(outcome(decompress(good + "BZ")), f"bzip2: the file ends early, at byte {n + 2}, in stream 2 after 0 whole block(s)")
-    var lenient = reader(Src{ data: good + "trailing garbage", pos: 0, step: 1 << 30 })
+    mut lenient = reader(Src{ data: good + "trailing garbage", pos: 0, step: 1 << 30 })
     lenient.ignore_trailing()
     assert(read_all(&lenient, 1 << 20)? == prose(1, 1500), "trailing bytes ignored on request")
-    var nothing = reader(Src{ data: "trailing garbage", pos: 0, step: 1 << 30 })
+    mut nothing = reader(Src{ data: "trailing garbage", pos: 0, step: 1 << 30 })
     nothing.ignore_trailing()
     same(outcome(read_all(&nothing, 1 << 20)), "bzip2: not a bzip2 file (at byte 0)")
     // The cap: five thousand of one byte from a handful.
@@ -168,7 +168,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     let text = prose(1, 1500)
     assert(decompress_max(good, text.len())? == text, "exactly the limit")
     same(outcome(decompress_max(good, text.len() - 1)), f"bzip2: the output passes the limit of {text.len() - 1} bytes")
-    var bad = reader(Src{ data: patched(good, 10, 1), pos: 0, step: 1 << 30 })
+    mut bad = reader(Src{ data: patched(good, 10, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
         Err(Data(why)) => why == "bzip2: the CRC of the block does not match"
         _              => false
@@ -186,7 +186,7 @@ fn survive(data: string) -> bool {
 }
 
 fn fuzz_inputs() -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     out.push(unhex(by_bzip2_9))
     out.push(unhex(by_bzip2_1))
     out.push(unhex(by_bzip2_runs))
@@ -196,8 +196,8 @@ fn fuzz_inputs() -> List[string] {
 }
 
 @test fn every_smashed_byte_and_every_truncation_is_survived() {
-    var runs: size = 0
-    var accepted: size = 0
+    mut runs: size = 0
+    mut accepted: size = 0
     for good in fuzz_inputs() {
         assert(survive(good), "the input itself decodes")
         for i in 0..good.len() {
@@ -229,7 +229,7 @@ fn (g: inout Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: inout Rng, good: string) -> string {
     let n = good.len()
-    var sb = strbuf()
+    mut sb = strbuf()
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -244,11 +244,11 @@ fn mutate(g: inout Rng, good: string) -> string {
             sb.push(good[a..])
         }
         _ => {
-            var bytes = List[u8]()
+            mut bytes = List[u8]()
             for i in 0..n { bytes.push(good[i]) }
             for _ in 0..1 + g.next(4) {
                 // The tables are at the front: aim there more.
-                var at = g.next(n)
+                mut at = g.next(n)
                 if g.next(2) == 0 { at = g.next(if n < 80 { n } else { 80 }) }
                 bytes[at] = match g.next(4) {
                     0 => u8.truncate(g.next(256))
@@ -264,7 +264,7 @@ fn mutate(g: inout Rng, good: string) -> string {
 }
 
 @test fn random_mutations_are_survived() {
-    var g = Rng{ state: 2026 }
+    mut g = Rng{ state: 2026 }
     let inputs = fuzz_inputs()
     for _ in 0..5000 {
         discard survive(mutate(&g, inputs[g.next(inputs.len())]))

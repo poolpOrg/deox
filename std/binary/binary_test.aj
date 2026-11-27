@@ -1,7 +1,7 @@
 import "hex"
 
 @test fn little_and_big_endian() {
-    var sb = strbuf()
+    mut sb = strbuf()
     push_u16_le(&sb, 0x0102)
     push_u16_be(&sb, 0x0102)
     push_u32_le(&sb, 0x01020304)
@@ -19,14 +19,14 @@ import "hex"
 @test fn every_offset_of_a_string_and_a_slice() {
     // Unaligned on purpose: a word is read and written at every
     // offset, against the bytes one by one.
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..size(40) { sb.push_byte(u8.truncate(i * 37 + 11)) }
     let s = sb.into_string()
-    var xs: [40]u8 = [40]u8{}
+    mut xs: [40]u8 = [40]u8{}
     for i in 0..size(40) { xs[i] = s[i] }
     for at in 0..size(33) {
-        var le: u64 = 0
-        var be: u64 = 0
+        mut le: u64 = 0
+        mut be: u64 = 0
         for k in 0..size(8) {
             le = le | u64(s[at + k]) << u64(8 * k)
             be = be << 8 | u64(s[at + k])
@@ -37,7 +37,7 @@ import "hex"
         assert(get_u64_le(xs, at) == le && get_u64_be(xs, at) == be, f"slice u64 at {at}")
         assert(get_u32_le(xs, at) == u32.truncate(le) && get_u32_be(xs, at) == u32.truncate(be >> 32), f"slice u32 at {at}")
         assert(get_u16_le(xs, at) == u16.truncate(le) && get_u16_be(xs, at) == u16.truncate(be >> 48), f"slice u16 at {at}")
-        var out: [40]u8 = [40]u8{}
+        mut out: [40]u8 = [40]u8{}
         put_u64_le(&out[..], at, le)
         assert(get_u64_le(out, at) == le && out[at] == s[at] && out[at + 7] == s[at + 7], f"put u64 le at {at}")
         put_u64_be(&out[..], at, be)

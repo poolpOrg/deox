@@ -48,7 +48,7 @@ fn via_block(n: int) -> Result[int, string] {
 }
 
 fn in_loop(xs: List[int]) -> int {
-    var total = 0
+    mut total = 0
     for x in xs {
         total += join(tok("l"), match x {
             3 => continue
@@ -72,7 +72,7 @@ fn main() {
         show(via_if(n))
         show(via_block(n))
     }
-    var xs = List[int]()
+    mut xs = List[int]()
     for i in 1..7 { xs.push(i) }
     show(via_or(xs, 2))
     show(via_or(xs, 20))

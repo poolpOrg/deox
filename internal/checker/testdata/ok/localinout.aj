@@ -13,12 +13,12 @@ fn (s: inout Shop) join(n: int) {
 }
 
 fn main() {
-    var tills = List[Till]()
+    mut tills = List[Till]()
     tills.push(Till{ line: List[int]() })
-    var s = Shop{ tills: tills }
+    mut s = Shop{ tills: tills }
     s.join(1)
     s.tills[0].line.push(2)
-    var bare = List[Till]()
+    mut bare = List[Till]()
     bare.push(Till{ line: List[int]() })
     bare[0].line.push(3)
     print(f"{s.tills[0].line.len()} {bare[0].line.len()}")

@@ -39,7 +39,7 @@ fn statement_form() {
 }
 
 fn after_loop() {
-    var i = 0
+    mut i = 0
     while let Some(w) = make(i) {
         i -= 1
         print(w)

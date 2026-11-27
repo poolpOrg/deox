@@ -49,7 +49,7 @@ struct Task {
 
 // strings_of reads an array of strings under key, or nothing.
 fn strings_of(v: json.Value, key: string) -> Result[List[string], MkError] {
-    var out = List[string]()
+    mut out = List[string]()
     match v.get(key) {
         Some(arr) => {
             for i in 0..arr.len() {
@@ -70,12 +70,12 @@ fn strings_of(v: json.Value, key: string) -> Result[List[string], MkError] {
 fn load(dir: string) -> Result[List[Task], MkError] {
     let text = os.read_file(path.join(dir, "mk.json"))?
     let cfg = json.parse(text)?
-    var tasks = List[Task]()
+    mut tasks = List[Task]()
     match cfg.get("tasks") {
         Some(t) => {
             match t {
                 Object(m) => {
-                    var names = m.keys()
+                    mut names = m.keys()
                     names.sort(fn(a, b) => a < b)
                     for name in names {
                         match m.get(name) {
@@ -97,7 +97,7 @@ fn load(dir: string) -> Result[List[Task], MkError] {
     }
     for t in tasks {
         for d in t.deps {
-            var found = false
+            mut found = false
             for u in tasks { if u.name == d { found = true } }
             if !found { return Err(Config(msg: f"task {t.name} depends on {d}, which is not defined")) }
         }
@@ -109,7 +109,7 @@ fn load(dir: string) -> Result[List[Task], MkError] {
 // The cache: task name to the hash of its inputs when it last succeeded.
 
 fn load_cache(dir: string) -> Map[string, string] {
-    var cache = Map[string, string]()
+    mut cache = Map[string, string]()
     let text = os.read_file(path.join(dir, ".mk-cache.json")) or return Map[string, string]()
     let v = json.parse(text) or return Map[string, string]()
     match v {
@@ -127,7 +127,7 @@ fn load_cache(dir: string) -> Map[string, string] {
 }
 
 fn save_cache(dir: string, cache: Map[string, string]) -> Result[(), MkError] {
-    var members = Map[string, json.Value]()
+    mut members = Map[string, json.Value]()
     for k in cache.keys() {
         members.insert(k.copy(), json.Value.String((cache.get(k) or "").copy()))
     }
@@ -139,7 +139,7 @@ fn save_cache(dir: string, cache: Map[string, string]) -> Result[(), MkError] {
 // missing or the task has none.
 fn input_hash(dir: string, t: Task) -> Option[string] {
     if t.inputs.len() == 0 { return None }
-    var sb = strbuf()
+    mut sb = strbuf()
     for name in t.inputs {
         let data = os.read_file(path.join(dir, name)) or return None
         sb.push(f"{hash.fnv64(data):016x}\n")
@@ -179,12 +179,12 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
         }
     }
     let start = time.now()
-    var args = List[string]()
+    mut args = List[string]()
     args.push("-c")
     args.push(t.cmd.copy())
-    var command = process.command("sh", args)
+    mut command = process.command("sh", args)
     command.dir = dir.copy()
-    var child = match command.start() {
+    mut child = match command.start() {
         Ok(c)  => c
         Err(e) => {
             done <- Report{ name: t.name.copy(), outcome: Failed(status: -1, stderr: e.message()) }
@@ -195,7 +195,7 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
     shared.lock(fn(s) { s.pids.push(pid) })
     let stdin = child.stdin()
     stdin.close()
-    var out = io.buffered(child.stdout())
+    mut out = io.buffered(child.stdout())
     let errs = chan string(1)
     spawn drain(child.stderr(), errs.copy())
     while let Some(line) = out.read_line() or None {
@@ -204,7 +204,7 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
     let stderr = <-errs or ""
     let status = child.wait() or -1
     shared.lock(fn(s) {
-        var i: size = 0
+        mut i: size = 0
         while i < s.pids.len() {
             if (s.pids.get(i) or 0) == pid { discard s.pids.remove(i) } else { i += 1 }
         }
@@ -221,7 +221,7 @@ fn run_task(dir: own string, t: own Task, shared: own sync.Mutex[Shared], done: 
 }
 
 fn drain(f: own os.File, out: own chan string) {
-    var src = f
+    mut src = f
     out <- (io.read_all(&src) or "")
 }
 
@@ -237,12 +237,12 @@ fn watch_interrupt(signals: own chan os.Signal, shared: own sync.Mutex[Shared]) 
 
 // wanted is the closure of the requested tasks over their dependencies.
 fn wanted(tasks: List[Task], names: List[string]) -> Result[Set[string], MkError] {
-    var want = Set[string]()
-    var queue = Deque[string]()
+    mut want = Set[string]()
+    mut queue = Deque[string]()
     for n in names { queue.push_back(n.copy()) }
     while let Some(n) = queue.pop_front() {
         if want.contains(n) { continue }
-        var found = false
+        mut found = false
         for t in tasks {
             if t.name == n {
                 found = true
@@ -259,16 +259,16 @@ fn wanted(tasks: List[Task], names: List[string]) -> Result[Set[string], MkError
 /// per task, sorted by name.
 fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Shared]) -> List[Report] {
     let done = chan Report(tasks.len())
-    var finished = Map[string, bool]()  // true: succeeded or up to date
-    var running = Set[string]()
-    var reports = List[Report]()
-    var left = want.len()
+    mut finished = Map[string, bool]()  // true: succeeded or up to date
+    mut running = Set[string]()
+    mut reports = List[Report]()
+    mut left = want.len()
     while left > 0 {
         // Start everything whose dependencies have succeeded.
         for t in tasks {
             if !want.contains(t.name) || finished.contains(t.name) || running.contains(t.name) { continue }
-            var ready = true
-            var blocker = ""
+            mut ready = true
+            mut blocker = ""
             for d in t.deps {
                 match finished.get(d) {
                     Some(ok) => { if !ok { blocker = d.copy() } }
@@ -329,7 +329,7 @@ fn describe(r: Report, times: bool) -> string {
 
 fn mk(dir: string, names: List[string]) -> Result[List[Report], MkError] {
     let tasks = load(dir)?
-    var requested = names.copy()
+    mut requested = names.copy()
     if requested.len() == 0 {
         for t in tasks { requested.push(t.name.copy()) }
     }
@@ -358,11 +358,11 @@ fn write_project(dir: string, slow: bool) -> Result[(), MkError] {
 }
 
 fn summary(reports: List[Report]) -> string {
-    var ran = 0
-    var same = 0
-    var failed = 0
-    var killed = 0
-    var blocked = 0
+    mut ran = 0
+    mut same = 0
+    mut failed = 0
+    mut killed = 0
+    mut blocked = 0
     for r in reports {
         match r.outcome {
             Ran(_)       => { ran += 1 }
@@ -394,7 +394,7 @@ fn selftest() -> Result[(), MkError] {
     print(summary(second))
     print("== run 3: only report, after the seed changed")
     os.write_file(path.join(dir, "seed.txt"), "other data!\n")?
-    var only = List[string]()
+    mut only = List[string]()
     only.push("report")
     let third = mk(dir, only)?
     for r in third { print(describe(r, false)) }
@@ -416,10 +416,10 @@ fn main() -> Result[(), Error] {
         selftest()?
         return Ok(())
     }
-    var names = List[string]()
+    mut names = List[string]()
     for i in 1..args.len() { names.push((args.get(i) or "").copy()) }
     let reports = mk(os.cwd(), names)?
-    var failed = false
+    mut failed = false
     for r in reports {
         print(describe(r, true))
         match r.outcome {

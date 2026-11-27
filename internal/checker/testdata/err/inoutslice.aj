@@ -25,8 +25,8 @@ fn borrowed(xs: []u8, l: List[u8]) {
 
 fn main() {
     let fixed = [4]u8{ 1, 2, 3, 4 }
-    zero(&fixed[..])  // ERROR "cannot borrow fixed mutably: it is immutable; declare it with var"
-    var a = [8]u8{ 1, 2, 3 }
+    zero(&fixed[..])  // ERROR "cannot borrow fixed mutably: it is immutable; declare it with mut"
+    mut a = [8]u8{ 1, 2, 3 }
     zero(&a)                    // ERROR "cannot pass &a of type [8]u8 as inout []u8; pass a view of it, &a[..]"
     copy_into(&a[..4], a[4..])  // ERROR "a is borrowed mutably and used again in the same call"
     two(&a[..4], &a[4..])       // ERROR "a is borrowed mutably and used again in the same call"
@@ -41,7 +41,7 @@ fn main() {
         print(f"{x}")
     }
     // Allowed: a number is read first, another array is another place.
-    var b = [4]u8{}
+    mut b = [4]u8{}
     set(&a[..], a[0])
     copy_into(&a[..4], b)
     two(&a[..], &b[..])

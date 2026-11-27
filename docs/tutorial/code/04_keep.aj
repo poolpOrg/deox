@@ -1,5 +1,5 @@
 fn longest(words: List[string]) -> string {
-    var best = ""
+    mut best = ""
     for w in words {
         if w.len() > best.len() {
             best = w
@@ -9,7 +9,7 @@ fn longest(words: List[string]) -> string {
 }
 
 fn main() {
-    var words = List[string]()
+    mut words = List[string]()
     words.push("borrow")
     words.push("own")
     print(longest(words))

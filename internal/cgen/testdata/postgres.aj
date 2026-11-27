@@ -61,7 +61,7 @@ fn session(url: string) -> Result[(), sql.Error] {
     say("too few arguments", db.exec("delete from item where id = $1", []))
     say("a text with a NUL", db.exec("select $1::text", [sql.text("a\x00b")]))
 
-    var rows = db.query("select id, name, price, stock, photo, added, tags from item order by id", [])?
+    mut rows = db.query("select id, name, price, stock, photo, added, tags from item order by id", [])?
     while let Some(row) = rows.next()? {
         let stock = match row.opt_int(3)? {
             Some(n) => f"{n}"
@@ -99,10 +99,10 @@ fn session(url: string) -> Result[(), sql.Error] {
     let left = db.query_row("select count(*), sum(stock) from item", [])?
     print(f"{left.int(0)?} items, {left.int(1)?} in stock")
 
-    var many = db.query("select g, repeat('x', 100) from generate_series(1, $1::int) as g", [
+    mut many = db.query("select g, repeat('x', 100) from generate_series(1, $1::int) as g", [
         sql.int(20000),
     ])?
-    var total: i64 = 0
+    mut total: i64 = 0
     while let Some(row) = many.next()? { total += row.int(0)? }
     print(f"20000 rows, sum {total}")
 
@@ -121,13 +121,13 @@ fn main() {
         eprint("usage: postgres session|connect|md5 URL")
         os.exit(2)
     }
-    var r: Result[(), sql.Error] = Ok(())
+    mut r: Result[(), sql.Error] = Ok(())
     if args[1] == "session" {
         r = session(args[2])
     } else {
         match postgres.parse_url(args[2]) {
             Ok(o)  => {
-                var opts = o
+                mut opts = o
                 opts.allow_md5 = args[1] == "md5"
                 r = connect(opts)
             }

@@ -12,7 +12,7 @@ fn (n: own Noisy) drop() { print(f"drop {n.name}") }
 fn noisy(n: int) -> Noisy { return Noisy{ name: f"fresh-noisy-value-{n}" } }
 
 fn mklist(k: int) -> List[Noisy] {
-    var list = List[Noisy]()
+    mut list = List[Noisy]()
     list.push(noisy(k + 1))
     list.push(noisy(k + 2))
     return list
@@ -34,7 +34,7 @@ fn t2() {
 }
 
 fn t3() {
-    var n = 0
+    mut n = 0
     while let Some(x) = mklist(30).get(0) {
         print(x.name)
         n += 1

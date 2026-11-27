@@ -17,8 +17,8 @@ fn unhex(s: string) -> string {
 // generator.
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[size(state >> 33) % words.len()])
@@ -28,8 +28,8 @@ fn prose(seed: u64, n: size) -> string {
 }
 
 fn noise(seed: u64, n: size) -> string {
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -69,9 +69,9 @@ fn refused(data: string) -> string {
 }
 
 @test fn round_trips() -> Result[(), Error] {
-    var every = strbuf()
+    mut every = strbuf()
     for b in 0..256 { every.push_byte(u8(b)) }
-    var inputs = List[string]()
+    mut inputs = List[string]()
     inputs.push("")
     inputs.push("x")
     inputs.push(strings.repeat("run ", 50000))
@@ -88,7 +88,7 @@ fn refused(data: string) -> string {
 }
 
 @test fn headers_round_trip() -> Result[(), Error] {
-    var h = header()
+    mut h = header()
     h.name = "notes.txt"
     h.comment = "written by a test"
     h.extra = "\x01\x02\x03"
@@ -141,9 +141,9 @@ fn refused(data: string) -> string {
     assert(strings.starts_with(refused(good[..10] + "\x07" + good[11..]), "gzip: corrupt deflate stream"), refused(good[..10] + "\x07" + good[11..]))
     // A flipped bit anywhere in the body is caught, by the decoder or
     // by the checksum.
-    var at: size = 10
+    mut at: size = 10
     while at < n {
-        var sb = strbuf()
+        mut sb = strbuf()
         sb.push(good[..at])
         sb.push_byte(good[at] ^ 0x10)
         sb.push(good[at + 1..])
@@ -184,7 +184,7 @@ struct Trickle {
 
 fn (t: inout Trickle) read(max: size) -> Result[string, io.Error] {
     if t.pos >= t.data.len() { return Ok("") }
-    var n = if max < t.step { max } else { t.step }
+    mut n = if max < t.step { max } else { t.step }
     if t.pos + n > t.data.len() { n = t.data.len() - t.pos }
     let out = t.data[t.pos..t.pos + n].copy()
     t.pos += n
@@ -192,8 +192,8 @@ fn (t: inout Trickle) read(max: size) -> Result[string, io.Error] {
 }
 
 fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] {
-    var r = reader(Trickle{ data: file.copy(), pos: 0, step: step })
-    var sb = strbuf()
+    mut r = reader(Trickle{ data: file.copy(), pos: 0, step: step })
+    mut sb = strbuf()
     loop {
         let piece = r.read_some(ask)?
         if piece.len() == 0 { break }
@@ -210,7 +210,7 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     assert(through_reader(file, 4096, 7)? == text[..text.len()], "seven bytes asked at a time")
     assert(through_reader(file, 1000000, 1000000)? == text, "all at once")
     assert(through_reader(compress("", 6), 3, 10)? == "", "an empty file")
-    var z = reader(Trickle{ data: file.copy(), pos: 0, step: 4096 })
+    mut z = reader(Trickle{ data: file.copy(), pos: 0, step: 4096 })
     assert(z.read_some(0)? == "" && z.src.pos == 0, "a read of nothing does not touch the source")
     assert(z.read_some(5)? == text[..5] && z.read_some(0)? == "" && z.read_some(5)? == text[5..10], "nor lose a byte")
     let stored = compress(noise(8, 200000), 0)
@@ -218,12 +218,12 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     // Several members, and the header of each as it is reached.
     let many = file + unhex(every_field) + compress("the end", 9)
     assert(through_reader(many, 77, 10000)? == text + "hello, world\n" + "the end", "three members")
-    var r = reader(Trickle{ data: unhex(every_field), pos: 0, step: 1000 })
+    mut r = reader(Trickle{ data: unhex(every_field), pos: 0, step: 1000 })
     assert(r.read_some(5)? == "hello" && r.header().name == "hello.txt", "the header is there once a read returns")
     // The Reader is an io.Reader: read_all and line reading work on it.
-    var plain = reader(Trickle{ data: file.copy(), pos: 0, step: 5000 })
+    mut plain = reader(Trickle{ data: file.copy(), pos: 0, step: 5000 })
     assert(io.read_all(&plain)? == text, "io.read_all")
-    var lines = io.buffered(reader(Trickle{ data: compress("one\ntwo\nthree", 6), pos: 0, step: 4 }))
+    mut lines = io.buffered(reader(Trickle{ data: compress("one\ntwo\nthree", 6), pos: 0, step: 4 }))
     assert((lines.read_line()? or "") == "one" && (lines.read_line()? or "") == "two" && (lines.read_line()? or "") == "three", "lines through a BufReader")
     return Ok(())
 }
@@ -261,7 +261,7 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
         _ => assert(false, "an empty source")
     }
     // Through the io.Reader interface the error carries the reason.
-    var r = reader(Trickle{ data: file[..n - 8] + "\0\0\0\0" + file[n - 4..], pos: 0, step: 5000 })
+    mut r = reader(Trickle{ data: file[..n - 8] + "\0\0\0\0" + file[n - 4..], pos: 0, step: 5000 })
     match io.read_all(&r) {
         Err(Data(why)) => assert(why == "gzip: the checksum does not match" && r.failure() == why, r.failure())
         _              => assert(false, "a wrong CRC through io.read_all")
@@ -272,9 +272,9 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     let path = os.temp_dir() + f"/aljuna_gzip_w_{os.pid()}.gz"
     let text = prose(9, 700000)
     {
-        var w = writer(os.create(path)?, 6)
-        var at: size = 0
-        var step: size = 1
+        mut w = writer(os.create(path)?, 6)
+        mut at: size = 0
+        mut step: size = 1
         while at < text.len() {
             let end = if at + step > text.len() { text.len() } else { at + step }
             w.write(text[at..end])?
@@ -291,30 +291,30 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     assert(file.len() < compress(text, 6).len() * 21 / 20, f"{file.len()} against {compress(text, 6).len()}")
     {
         // A flush makes what was written readable before the end.
-        var w = writer(os.create(path)?, 6)
+        mut w = writer(os.create(path)?, 6)
         w.write("first line\n")?
         w.flush()?
-        var r = reader(os.open(path)?)
+        mut r = reader(os.open(path)?)
         assert(r.read_some(100)? == "first line\n", "readable after a flush")
         w.write("second line\n")?
         // Dropped without close(): the drop closes it.
     }
     assert(decompress(os.read_file(path)?)? == "first line\nsecond line\n", "dropping closes the file")
     {
-        var h = header()
+        mut h = header()
         h.name = "inner.txt"
-        var w = writer_with(os.create(path)?, 9, h)?
+        mut w = writer_with(os.create(path)?, 9, h)?
         w.close()?
     }
     let empty = os.read_file(path)?
     assert(decompress(empty)? == "" && read_header(empty)?.name == "inner.txt", "an empty file with a name")
     // And back through a Reader over the file, the whole way on disk.
     {
-        var w = writer(os.create(path)?, 1)
+        mut w = writer(os.create(path)?, 1)
         w.write(text)?
         w.close()?
     }
-    var back = reader(os.open(path)?)
+    mut back = reader(os.open(path)?)
     assert(io.read_all(&back)? == text, "file to file")
     os.remove(path)?
     return Ok(())
@@ -324,7 +324,7 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     // Half a file, read through io.Reader: the error says what ended,
     // where an errno could only say that something failed.
     let file = compress(prose(3, 50000), 6)
-    var r = reader(Trickle{ data: file[..file.len() / 2].copy(), pos: 0, step: 4096 })
+    mut r = reader(Trickle{ data: file[..file.len() / 2].copy(), pos: 0, step: 4096 })
     match io.read_all(&r) {
         Err(Data(why)) => {
             assert(strings.starts_with(why, "gzip: ") && strings.contains(why, "ends early"), why)

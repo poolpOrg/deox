@@ -21,7 +21,7 @@ fn main() {
         Text(s) => take(s)
         _       => 0
     }
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(1)
     xs.push(2)
     print(f"{n} {reply(Msg.Text("there"))} {reply(Msg.Binary(bytes: xs))} {reply(Msg.Ping)}")

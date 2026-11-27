@@ -44,7 +44,7 @@
   :safe #'booleanp)
 
 (defconst aljuna-keywords
-  '("fn" "let" "var" "pub"
+  '("fn" "let" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
     "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "extern"
     "own" "inout" "ref" "mut" "weak" "discard" "or")

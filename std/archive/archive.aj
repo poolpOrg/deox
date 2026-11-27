@@ -79,12 +79,12 @@ fn starts(head: string, magic: string) -> bool {
 // as spaces.
 fn tar_block(head: string) -> bool {
     if head.len() < 512 { return false }
-    var sum: u32 = 0
+    mut sum: u32 = 0
     for i in 0..size(512) {
         sum += if i >= 148 && i < 156 { 32 } else { u32(head[i]) }
     }
-    var want: u32 = 0
-    var digits = 0
+    mut want: u32 = 0
+    mut digits = 0
     for i in 148..size(156) {
         let c = head[i]
         if c >= '0' && c <= '7' {
@@ -115,7 +115,7 @@ pub fn detect(head: string) -> Format {
     if n >= 13 && head[0] < 225 && head[4] <= 0x40 {
         // The size is unknown (all ones) or below 256 GiB, and the
         // dictionary is not absurd: what xz itself accepts as .lzma.
-        var unknown = true
+        mut unknown = true
         for i in 5..size(13) {
             if head[i] != 0xFF { unknown = false }
         }
@@ -144,10 +144,10 @@ pub fn check_name(name: string) -> Result[string, string] {
         if name[i] == 0 { return Err("a NUL byte in the name") }
         if name[i] == '\\' { return Err("a backslash in the name") }
     }
-    var out = strbuf()
-    var at: size = 0
+    mut out = strbuf()
+    mut at: size = 0
     while at <= name.len() {
-        var end = at
+        mut end = at
         while end < name.len() && name[end] != '/' { end += 1 }
         let part = name[at..end]
         if part == ".." { return Err("a .. element in the name") }
@@ -167,11 +167,11 @@ pub fn check_name(name: string) -> Result[string, string] {
 /// directory, or when a directory cannot be made. The last element
 /// itself is not examined: settle does that.
 pub fn prepare(dest: string, rel: string) -> Result[string, string] {
-    var at = dest.copy()
+    mut at = dest.copy()
     if rel.len() == 0 { return Ok(at) }
-    var from: size = 0
+    mut from: size = 0
     loop {
-        var end = from
+        mut end = from
         while end < rel.len() && rel[end] != '/' { end += 1 }
         at = if at.len() == 0 { rel[from..end].copy() } else if strings.ends_with(at, "/") { at + rel[from..end] } else { at + "/" + rel[from..end] }
         if end >= rel.len() { return Ok(at) }
@@ -229,8 +229,8 @@ pub fn settle_replace(target: string) -> Result[(), string] {
 /// finish_file.
 pub fn begin_file(target: string, atomic: bool) -> Result[(os.File, string), io.Error] {
     if !atomic { return Ok((os.create(target)?, target.copy())) }
-    var dir = "."
-    var base = target.copy()
+    mut dir = "."
+    mut base = target.copy()
     match strings.last_index(target, "/") {
         Some(i) => {
             dir = if i == 0 { "/" } else { target[..i].copy() }

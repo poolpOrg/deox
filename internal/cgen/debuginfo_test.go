@@ -43,7 +43,7 @@ fn show(n: Named) -> string {
 }
 
 fn main() {
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(1)
     let s = Shape.Rect(w: 1, h: 2)
     let link: Option[ref Point] = None

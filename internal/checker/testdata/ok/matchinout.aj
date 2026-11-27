@@ -74,7 +74,7 @@ fn (m: inout Machine) step() {
 }
 
 fn main() {
-    var s = Slot.One(buf("first"))
+    mut s = Slot.One(buf("first"))
     print(f"{fill(&s, 1)} {fill(&s, 2)} {show(s)}")
     s = Slot.Pair(buf("second"), 5)
     print(f"{fill(&s, 3)} {show(s)}")
@@ -83,7 +83,7 @@ fn main() {
     s = Slot.Empty
     print(f"{fill(&s, 0)} {show(s)}")
 
-    var m = Machine{ slot: Slot.One(buf("m")), ticks: 0, regs: (0, "r") }
+    mut m = Machine{ slot: Slot.One(buf("m")), ticks: 0, regs: (0, "r") }
     for _ in 0..4 { m.step() }
     print(f"{show(m.slot)} {m.ticks} {m.regs.0} {m.regs.1}")
     m.slot = Slot.Pair(buf("p"), 1)
@@ -91,15 +91,15 @@ fn main() {
     m.step()
     print(f"{show(m.slot)} {m.ticks}")
 
-    var opt = Some(buf("opt"))
+    mut opt = Some(buf("opt"))
     if let Some(b) = inout opt {
         discard b.grow(7)
         discard b.grow(8)
     }
     if let Some(b) = opt { print(f"{b.name} has {b.items.len()}") }
 
-    var count = Some(3)
-    var rounds = 0
+    mut count = Some(3)
+    mut rounds = 0
     while let Some(n) = inout count {
         n -= 1
         rounds += 1
@@ -107,7 +107,7 @@ fn main() {
     }
     print(f"{count or 9} after {rounds}")
 
-    var slots = List[Slot]()
+    mut slots = List[Slot]()
     slots.push(Slot.Text("a"))
     slots.push(Slot.One(buf("in-list")))
     for i in 0..slots.len() {
@@ -119,13 +119,13 @@ fn main() {
     }
     print(f"{show(slots[0])} {show(slots[1])}")
 
-    var whole = Slot.Text("w")
+    mut whole = Slot.Text("w")
     match inout whole {
         all @ Text(_) => all = Slot.One(buf("replaced"))
         _             => { }
     }
     print(show(whole))
-    var state = Slot.Empty
+    mut state = Slot.Empty
     for _ in 0..3 {
         match inout state {
             Empty   => state = Slot.Text("s")

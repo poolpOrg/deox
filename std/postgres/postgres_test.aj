@@ -51,7 +51,7 @@ fn refused(server_first: string) -> bool {
             Err(e) => assert(f"{e.kind}" == "arguments", "by kind")
         }
     }
-    var wrong = options()
+    mut wrong = options()
     wrong.user = "u"
     wrong.sslmode = "prefer"
     match open_with(wrong) {
@@ -77,7 +77,7 @@ fn message(kind: u8, body: string) -> string {
 }
 
 fn u32be(v: u32) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     binary.push_u32_be(&sb, v)
     return sb.into_string()
 }
@@ -85,7 +85,7 @@ fn u32be(v: u32) -> string {
 // What a server says to a client that connects, prepares "select 42"
 // and runs it: three answers, one for each thing the client sends.
 fn script() -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     out.push(message('R', u32be(0)) + message('S', "server_version\x0016\x00") + message('K', u32be(7) + u32be(9)) + message('Z', "I"))
     out.push(message('1', "") + message('t', "\x00\x00") + message('T', "\x00\x01x\x00" + u32be(0) + "\x00\x00" + u32be(23) + "\x00\x04" + u32be(0xFFFFFFFF) + "\x00\x00") + message('Z', "I"))
     out.push(message('2', "") + message('D', "\x00\x01" + u32be(2) + "42") + message('C', "SELECT 1\x00") + message('Z', "I"))
@@ -96,7 +96,7 @@ fn script() -> List[string] {
 fn serve(l: own net.Listener, scripts: own chan List[string]) {
     loop {
         let answers = <-scripts or break
-        var conn = l.accept() or break
+        mut conn = l.accept() or break
         for i in 0..answers.len() {
             // A client stuck waiting for bytes that will not come sends
             // nothing more: give up on it, which closes the connection.
@@ -110,7 +110,7 @@ fn serve(l: own net.Listener, scripts: own chan List[string]) {
 }
 
 fn ask(port: int) -> Result[i64, sql.Error] {
-    var o = options()
+    mut o = options()
     o.host = "127.0.0.1"
     o.port = port
     o.user = "u"
@@ -130,7 +130,7 @@ fn (x: inout Xor) next() -> u64 {
 }
 
 fn damaged(x: inout Xor, s: string) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     let cut = x.next() % 4 == 0
     let stop = size(x.next() % u64(s.len() + 1))
     for i in 0..s.len() {
@@ -158,7 +158,7 @@ fn damaged(x: inout Xor, s: string) -> string {
     }
 
     // A row announced as a gigabyte: refused at once, nothing allocated.
-    var huge = script()
+    mut huge = script()
     huge[2] = message('2', "") + "D" + u32be(0x40000004)
     scripts <- huge
     match ask(port) {
@@ -166,7 +166,7 @@ fn damaged(x: inout Xor, s: string) -> string {
         Ok(_)  => panic("want an error")
     }
     // A row that says it has more columns and bytes than it holds.
-    var lying = script()
+    mut lying = script()
     lying[2] = message('2', "") + message('D', "\xff\xff" + u32be(1000) + "42") + message('C', "SELECT 1\x00") + message('Z', "I")
     scripts <- lying
     match ask(port) {
@@ -174,10 +174,10 @@ fn damaged(x: inout Xor, s: string) -> string {
         Ok(_)  => panic("want an error")
     }
 
-    var x = Xor{ s: 20261119 }
-    var failed: size = 0
+    mut x = Xor{ s: 20261119 }
+    mut failed: size = 0
     for _ in 0..120 {
-        var s = script()
+        mut s = script()
         let which = size(x.next() % 3)
         s[which] = damaged(&x, s[which])
         scripts <- s
@@ -195,7 +195,7 @@ fn damaged(x: inout Xor, s: string) -> string {
 }
 
 fn strings_to_int(s: string) -> int {
-    var n = 0
+    mut n = 0
     for i in 0..s.len() { n = n * 10 + int(s[i] - '0') }
     return n
 }

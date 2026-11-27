@@ -4,7 +4,7 @@
 //
 //   let packed = zstd.compress(data, 3)
 //   let data = zstd.decompress(packed)?
-//   var r = zstd.reader(file)
+//   mut r = zstd.reader(file)
 //
 // Decompression reads every valid frame: raw, RLE and compressed
 // blocks, Huffman-coded literals in one stream or four, the three
@@ -133,8 +133,8 @@ let kind_ml: int = 2
 
 // highbit is the position of the highest set bit of a nonzero v.
 fn highbit(v: u64) -> u64 {
-    var n: u64 = 0
-    var x = v
+    mut n: u64 = 0
+    mut x = v
     while x > 1 {
         x >>= 1
         n += 1
@@ -145,7 +145,7 @@ fn highbit(v: u64) -> u64 {
 // peek_bits reads n bits, at most 32, at a bit offset from the start
 // of data, lowest first; bytes at end and beyond read as zero.
 fn peek_bits(data: string, end: size, bit: size, n: u64) -> u64 {
-    var v: u64 = 0
+    mut v: u64 = 0
     let first = bit >> 3
     for k in 0..size(5) {
         if first + k < end { v |= u64(data[first + k]) << (8 * u64(k)) }
@@ -158,15 +158,15 @@ fn peek_bits(data: string, end: size, bit: size, n: u64) -> u64 {
 // accuracy log, and the bytes the description took.
 fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -> Option[(List[int], u64, size)] {
     if at >= end { return None }
-    var bit = at * 8
+    mut bit = at * 8
     let log = peek_bits(data, end, bit, 4) + 5
     bit += 4
     if log > max_log { return None }
-    var remaining = (1 << int(log)) + 1
-    var threshold = 1 << int(log)
-    var nb = log + 1
-    var norm = List[int]()
-    var prev0 = false
+    mut remaining = (1 << int(log)) + 1
+    mut threshold = 1 << int(log)
+    mut nb = log + 1
+    mut norm = List[int]()
+    mut prev0 = false
     while remaining > 1 && norm.len() <= max_sym {
         if prev0 {
             // After a zero, two bits say how many more follow; three
@@ -183,7 +183,7 @@ fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -
         if bit > end * 8 { return None }
         let max = (2 * threshold - 1) - remaining
         let low = int(peek_bits(data, end, bit, nb - 1))
-        var count = low
+        mut count = low
         if low < max {
             bit += size(nb - 1)
         } else {
@@ -209,11 +209,11 @@ fn read_ncount(data: string, at: size, end: size, max_sym: size, max_log: u64) -
 // read for it << 8, and the symbol.
 fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
     let n = size(1) << log
-    var tab = List[u32]()
+    mut tab = List[u32]()
     for _ in 0..n { tab.push(0) }
-    var next = List[u32]()
+    mut next = List[u32]()
     // Symbols of probability "less than one" take the last cells.
-    var low: size = 0
+    mut low: size = 0
     for s in 0..norm.len() {
         if norm[s] == -1 {
             if low >= n { return None }
@@ -225,8 +225,8 @@ fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
         }
     }
     let step = (n >> 1) + (n >> 3) + 3
-    var pos: size = 0
-    var placed = low
+    mut pos: size = 0
+    mut placed = low
     for s in 0..norm.len() {
         if norm[s] <= 0 { continue }
         placed += size(norm[s])
@@ -253,11 +253,11 @@ fn build_fse(norm: []int, log: u64) -> Option[List[u32]] {
 // the next state's base << 16, the bits to read for the state << 8,
 // and the extra bits of the code.
 fn seq_table(tab: List[u32], kind: int) -> Option[List[u64]] {
-    var out = List[u64]()
+    mut out = List[u64]()
     for e in tab {
         let sym = size(e & 0xFF)
-        var base: u64 = 0
-        var extra: u64 = 0
+        mut base: u64 = 0
+        mut extra: u64 = 0
         if kind == kind_ll {
             if sym > 35 { return None }
             base = ll_base[sym]
@@ -310,12 +310,12 @@ fn fse_weights(data: string, at: size, end: size) -> Option[List[u8]] {
     if end <= lo || data[end - 1] == 0 { return None }
     // The bits of the stream as one number, read from the top down:
     // `bits` of them are left below the marker.
-    var p = end - 1
-    var acc = u64(data[p])
-    var have = highbit(acc)
-    var out = List[u8]()
-    var s1: size = 0
-    var s2: size = 0
+    mut p = end - 1
+    mut acc = u64(data[p])
+    mut have = highbit(acc)
+    mut out = List[u8]()
+    mut s1: size = 0
+    mut s2: size = 0
     for which in 0..2 {
         while have <= 55 && p > lo {
             p -= 1
@@ -356,8 +356,8 @@ fn fse_weights(data: string, at: size, end: size) -> Option[List[u8]] {
 fn read_huf(t: inout Tables, data: string, at: size, end: size) -> Option[size] {
     if at >= end { return None }
     let hb = size(data[at])
-    var weights = List[u8]()
-    var used: size = 0
+    mut weights = List[u8]()
+    mut used: size = 0
     if hb < 128 {
         if hb == 0 || end - at - 1 < hb { return None }
         weights = fse_weights(data, at + 1, at + 1 + hb) or return None
@@ -374,7 +374,7 @@ fn read_huf(t: inout Tables, data: string, at: size, end: size) -> Option[size] 
     }
     // The last weight is not sent: it is what completes the code.
     if weights.len() > 255 { return None }
-    var sum: u64 = 0
+    mut sum: u64 = 0
     for w in weights {
         if w > 12 { return None }
         if w > 0 { sum += u64(1) << u64(w - 1) }
@@ -385,10 +385,10 @@ fn read_huf(t: inout Tables, data: string, at: size, end: size) -> Option[size] 
     let left = (u64(1) << bits) - sum
     if left & (left - 1) != 0 { return None }
     weights.push(u8(highbit(left) + 1))
-    var count = [13]size{}
+    mut count = [13]size{}
     for w in weights { count[size(w)] += 1 }
-    var start = [13]size{}
-    var pos: size = 0
+    mut start = [13]size{}
+    mut pos: size = 0
     for w in 1..size(bits) + 1 {
         start[w] = pos
         pos += count[w] << (w - 1)
@@ -421,17 +421,17 @@ fn huf_stream(out: inout strbuf, tab: List[u16], mb: u64, s: string, lo: size, h
 // lowest byte loaded, acc and have its bit buffer, left the symbols to
 // go. Four streams decoded together hand each its end through this.
 fn huf_rest(out: inout strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0: size, acc0: u64, have0: u64, left0: size) -> bool {
-    var p = p0
-    var acc = acc0
-    var have = have0
+    mut p = p0
+    mut acc = acc0
+    mut have = have0
     let mask = (u64(1) << mb) - 1
-    var left = left0
+    mut left = left0
     // Two symbols for each four bytes loaded: at most 22 bits of 32.
     // They are gathered in a block and appended together, and the
     // arithmetic on the bit buffer wraps: `have` is at least 32 after
     // a load and a symbol takes at most mb of them, 11 or fewer.
-    var block: [256]u8 = [256]u8{}
-    var k: size = 0
+    mut block: [256]u8 = [256]u8{}
+    mut k: size = 0
     while left >= 2 && p >= lo + 4 {
         if have <= 31 {
             acc = acc << 32 | u64(binary.u32_le(s, size.wrapping_sub(p, 4)))
@@ -479,28 +479,28 @@ fn huf_rest(out: inout strbuf, tab: List[u16], mb: u64, s: string, lo: size, p0:
 fn huf4(out: inout strbuf, tab: List[u16], mb: u64, s: string, b0: size, b1: size, b2: size, b3: size, b4: size, each: size, last: size) -> bool {
     if b1 <= b0 || s[b1 - 1] == 0 || b2 <= b1 || s[b2 - 1] == 0 || b3 <= b2 || s[b3 - 1] == 0 || b4 <= b3 || s[b4 - 1] == 0 { return false }
     let mask = (u64(1) << mb) - 1
-    var p1 = b1 - 1
-    var p2 = b2 - 1
-    var p3 = b3 - 1
-    var p4 = b4 - 1
-    var a1 = u64(s[p1])
-    var a2 = u64(s[p2])
-    var a3 = u64(s[p3])
-    var a4 = u64(s[p4])
-    var h1 = highbit(a1)
-    var h2 = highbit(a2)
-    var h3 = highbit(a3)
-    var h4 = highbit(a4)
-    var left = each
-    var left4 = last
-    var o2 = strbuf.with_capacity(each)
-    var o3 = strbuf.with_capacity(each)
-    var o4 = strbuf.with_capacity(last)
-    var c1: [256]u8 = [256]u8{}
-    var c2: [256]u8 = [256]u8{}
-    var c3: [256]u8 = [256]u8{}
-    var c4: [256]u8 = [256]u8{}
-    var k: size = 0
+    mut p1 = b1 - 1
+    mut p2 = b2 - 1
+    mut p3 = b3 - 1
+    mut p4 = b4 - 1
+    mut a1 = u64(s[p1])
+    mut a2 = u64(s[p2])
+    mut a3 = u64(s[p3])
+    mut a4 = u64(s[p4])
+    mut h1 = highbit(a1)
+    mut h2 = highbit(a2)
+    mut h3 = highbit(a3)
+    mut h4 = highbit(a4)
+    mut left = each
+    mut left4 = last
+    mut o2 = strbuf.with_capacity(each)
+    mut o3 = strbuf.with_capacity(each)
+    mut o4 = strbuf.with_capacity(last)
+    mut c1: [256]u8 = [256]u8{}
+    mut c2: [256]u8 = [256]u8{}
+    mut c3: [256]u8 = [256]u8{}
+    mut c4: [256]u8 = [256]u8{}
+    mut k: size = 0
     // The bit buffers as in huf_rest: at least 32 bits after a load,
     // two symbols of at most 11 each taken from them.
     while left4 >= 2 && p1 >= b0 + 4 && p2 >= b1 + 4 && p3 >= b2 + 4 && p4 >= b3 + 4 {
@@ -581,8 +581,8 @@ fn literals(t: inout Tables, blk: string, end: size, at: size) -> Result[(string
     let kind = b0 & 3
     let format = (b0 >> 2) & 3
     if kind < 2 {
-        var head: size = 1
-        var regen = b0 >> 3
+        mut head: size = 1
+        mut regen = b0 >> 3
         if format == 1 {
             head = 2
             if end < 2 { return corrupt(at, "the literals header is cut short") }
@@ -600,9 +600,9 @@ fn literals(t: inout Tables, blk: string, end: size, at: size) -> Result[(string
         if end - head < 1 { return corrupt(at, "the repeated literal is missing") }
         return Ok((strings.repeat(blk[head..head + 1], regen), head + 1))
     }
-    var head: size = 3
-    var regen: size = 0
-    var comp: size = 0
+    mut head: size = 3
+    mut regen: size = 0
+    mut comp: size = 0
     if end < 3 { return corrupt(at, "the literals header is cut short") }
     let v = b0 | size(blk[1]) << 8 | size(blk[2]) << 16
     if format < 2 {
@@ -623,7 +623,7 @@ fn literals(t: inout Tables, blk: string, end: size, at: size) -> Result[(string
     }
     if regen > block_max { return corrupt(at, "more literals than a block holds") }
     if end - head < comp { return corrupt(at, "compressed literals run past the block") }
-    var from = head
+    mut from = head
     let stop = head + comp
     if kind == 2 {
         let used = read_huf(&t, blk, from, stop) or return corrupt(at, "a bad Huffman table")
@@ -631,7 +631,7 @@ fn literals(t: inout Tables, blk: string, end: size, at: size) -> Result[(string
     } else if t.huf_bits == 0 {
         return corrupt(at, "literals reuse a Huffman table that was never sent")
     }
-    var out = strbuf()
+    mut out = strbuf()
     if format == 0 {
         if !huf_stream(&out, t.huf, t.huf_bits, blk, from, stop, regen) { return corrupt(at, "a bad Huffman stream") }
         return Ok((out.into_string(), stop))
@@ -655,9 +655,9 @@ fn literals(t: inout Tables, blk: string, end: size, at: size) -> Result[(string
 // set_table reads the table of one kind of code, in the mode the
 // block names, at blk[from..end]; returns the bytes it took.
 fn set_table(t: inout Tables, kind: int, mode: size, blk: string, from: size, end: size, at: size) -> Result[size, Error] {
-    var used: size = 0
-    var tab = List[u64]()
-    var log: u64 = 0
+    mut used: size = 0
+    mut tab = List[u64]()
+    mut log: u64 = 0
     if mode == 3 {
         let ok = if kind == kind_ll { t.ll_ok } else if kind == kind_of { t.of_ok } else { t.ml_ok }
         if !ok { return corrupt(at, "sequences reuse a table that was never sent") }
@@ -669,7 +669,7 @@ fn set_table(t: inout Tables, kind: int, mode: size, blk: string, from: size, en
         tab = seq_table(fse or return corrupt(at, "a bad predefined table"), kind) or return corrupt(at, "a bad predefined table")
     } else if mode == 1 {
         if from >= end { return corrupt(at, "the repeated sequence code is missing") }
-        var one = List[u32]()
+        mut one = List[u32]()
         one.push(u32(blk[from]))
         tab = seq_table(one, kind) or return corrupt(at, "a sequence code past the last one")
         used = 1
@@ -738,28 +738,28 @@ fn run(out: inout strbuf, floor: size, blk: string, lo: size, lits: string, ll: 
     // masked shift counts: every count is below 64 and no difference
     // is negative, by the checks on `have` beside them, and the checks
     // the language would add cost a third of the time spent here.
-    var p = blk.len() - 1
-    var acc = u64(blk[p])
-    var have = highbit(acc)
+    mut p = blk.len() - 1
+    mut acc = u64(blk[p])
+    mut have = highbit(acc)
     while have <= 55 && p > lo {
         p = size.wrapping_sub(p, 1)
         acc = acc << 8 | u64(blk[p])
         have = u64.wrapping_add(have, 8)
     }
     if have < ll_log + of_log + ml_log { return (run_short, r1, r2, r3) }
-    var sl = size((acc >> (u64.wrapping_sub(have, ll_log) & 63)) & u64.wrapping_sub(u64(1) << (ll_log & 63), 1))
+    mut sl = size((acc >> (u64.wrapping_sub(have, ll_log) & 63)) & u64.wrapping_sub(u64(1) << (ll_log & 63), 1))
     have = u64.wrapping_sub(have, ll_log)
-    var so = size((acc >> (u64.wrapping_sub(have, of_log) & 63)) & u64.wrapping_sub(u64(1) << (of_log & 63), 1))
+    mut so = size((acc >> (u64.wrapping_sub(have, of_log) & 63)) & u64.wrapping_sub(u64(1) << (of_log & 63), 1))
     have = u64.wrapping_sub(have, of_log)
-    var sm = size((acc >> (u64.wrapping_sub(have, ml_log) & 63)) & u64.wrapping_sub(u64(1) << (ml_log & 63), 1))
+    mut sm = size((acc >> (u64.wrapping_sub(have, ml_log) & 63)) & u64.wrapping_sub(u64(1) << (ml_log & 63), 1))
     have = u64.wrapping_sub(have, ml_log)
-    var rep1 = r1
-    var rep2 = r2
-    var rep3 = r3
-    var lp: size = 0
+    mut rep1 = r1
+    mut rep2 = r2
+    mut rep3 = r3
+    mut lp: size = 0
     let nlits = lits.len()
-    var made: size = 0
-    var code = run_ok
+    mut made: size = 0
+    mut code = run_ok
     for n in 0..nseq {
         let el = ll[sl]
         let eo = of[so]
@@ -778,12 +778,12 @@ fn run(out: inout strbuf, floor: size, blk: string, lo: size, lits: string, ll: 
                 }
             }
         }
-        var nb = eo & 0xFF
+        mut nb = eo & 0xFF
         if have < nb {
             code = run_short
             break
         }
-        var ofv = size((eo >> 32) + ((acc >> (u64.wrapping_sub(have, nb) & 63)) & u64.wrapping_sub(u64(1) << (nb & 63), 1)))
+        mut ofv = size((eo >> 32) + ((acc >> (u64.wrapping_sub(have, nb) & 63)) & u64.wrapping_sub(u64(1) << (nb & 63), 1)))
         have = u64.wrapping_sub(have, nb)
         // Match length and literal length bits, at most 16 each.
         if have <= 31 {
@@ -807,7 +807,7 @@ fn run(out: inout strbuf, floor: size, blk: string, lo: size, lits: string, ll: 
         }
         let mlen = size((em >> 32) + ((acc >> (u64.wrapping_sub(have, nb) & 63)) & u64.wrapping_sub(u64(1) << (nb & 63), 1)))
         have = u64.wrapping_sub(have, nb)
-        var llen = size((el >> 32) + ((acc >> (u64.wrapping_sub(have, lb) & 63)) & u64.wrapping_sub(u64(1) << (lb & 63), 1)))
+        mut llen = size((el >> 32) + ((acc >> (u64.wrapping_sub(have, lb) & 63)) & u64.wrapping_sub(u64(1) << (lb & 63), 1)))
         have = u64.wrapping_sub(have, lb)
         if n + 1 < nseq {
             // The three next states, at most 26 bits.
@@ -840,7 +840,7 @@ fn run(out: inout strbuf, floor: size, blk: string, lo: size, lits: string, ll: 
         }
         // An offset value above 3 is an offset; the first three name
         // the offsets used last, shifted by one after no literals.
-        var offset: size = 0
+        mut offset: size = 0
         if ofv > 3 {
             offset = ofv - 3
             rep3 = rep2
@@ -894,9 +894,9 @@ fn run(out: inout strbuf, floor: size, blk: string, lo: size, lits: string, ll: 
 fn block(t: inout Tables, out: inout strbuf, floor: size, blk: string, at: size) -> Result[(), Error] {
     let end = blk.len()
     let (lits, lit_end) = literals(&t, blk, end, at)?
-    var q = lit_end
+    mut q = lit_end
     if q >= end { return corrupt(at, "a compressed block without sequences") }
-    var nseq = size(blk[q])
+    mut nseq = size(blk[q])
     q += 1
     if nseq >= 128 {
         if nseq == 255 {
@@ -961,10 +961,10 @@ pub fn dict(data: string) -> Result[Dict, Error] {
     if data.len() < 8 || !strings.starts_with(data, "\x37\xa4\x30\xec") {
         return Ok(Dict{ id: 0, content: data.copy(), start: tables(), formatted: false })
     }
-    var t = tables()
+    mut t = tables()
     let end = data.len()
     let id = u32(data[4]) | u32(data[5]) << 8 | u32(data[6]) << 16 | u32(data[7]) << 24
-    var q: size = 8
+    mut q: size = 8
     q += read_huf(&t, data, q, end) or return corrupt(q, "the dictionary's Huffman table is bad")
     for kind in [kind_of, kind_ml, kind_ll] {
         let max_sym: size = if kind == kind_ll { 35 } else if kind == kind_of { 31 } else { 52 }
@@ -988,7 +988,7 @@ pub fn dict(data: string) -> Result[Dict, Error] {
     }
     if end - q < 12 { return corrupt(q, "the dictionary ends before its repeat offsets") }
     let content = data[q + 12..]
-    var reps = [3]size{}
+    mut reps = [3]size{}
     for i in 0..size(3) {
         let at = q + 4 * i
         reps[i] = size(data[at]) | size(data[at + 1]) << 8 | size(data[at + 2]) << 16 | size(data[at + 3]) << 24
@@ -1024,18 +1024,18 @@ fn frame_header(data: string, at: size) -> Result[Option[Frame], Error] {
     let size_len: size = if size_flag == 0 { if single { 1 } else { 0 } } else { size(1) << size_flag }
     let len = 5 + (if single { 0 } else { 1 }) + id_len + size_len
     if n < len { return Ok(None) }
-    var q = at + 5
-    var window: size = 0
+    mut q = at + 5
+    mut window: size = 0
     if !single {
         let w = size(data[q])
         q += 1
         let base = size(1) << (10 + (w >> 3))
         window = base + base / 8 * (w & 7)
     }
-    var id: u32 = 0
+    mut id: u32 = 0
     for i in 0..id_len { id |= u32(data[q + i]) << (8 * u32(i)) }
     q += id_len
-    var content: u64 = 0
+    mut content: u64 = 0
     for i in 0..size_len { content |= u64(data[q + i]) << (8 * u64(i)) }
     if size_len == 2 { content += 256 }
     if single { window = size(content) }
@@ -1075,13 +1075,13 @@ pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
 /// dictionary is given, whose frames are decoded behind a copy of it
 /// and then moved.
 pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Result[string, Error] {
-    var out = strbuf()
-    var sums = List[Span]()
-    var at: size = 0
+    mut out = strbuf()
+    mut sums = List[Span]()
+    mut at: size = 0
     let n = data.len()
     if n == 0 { return Err(Truncated(at: 0, frame: 1)) }
     let prefix = d.content.len()
-    var frame: size = 0
+    mut frame: size = 0
     while at < n {
         frame += 1
         if n - at < 4 { return Err(Truncated(at: n, frame: frame)) }
@@ -1101,16 +1101,16 @@ pub fn decompress_with(data: string, max: size, window_max: size, d: Dict) -> Re
         let total = out.len()
         if f.has_size && f.content > max - total { return Err(TooLarge(limit: max)) }
         at += f.len
-        var t = if d.formatted { d.start.copy() } else { tables() }
+        mut t = if d.formatted { d.start.copy() } else { tables() }
         // Without a dictionary the frame is decoded where its content
         // goes, and reaches back to its own first byte at the oldest.
         // With one it is decoded apart, behind the dictionary's
         // content, where matches find it.
-        var apart = strbuf()
+        mut apart = strbuf()
         if prefix > 0 { apart.push(d.content) }
         let floor = if prefix > 0 { 0 } else { total }
         let biggest = if f.window < block_max { f.window } else { block_max }
-        var so_far: size = 0
+        mut so_far: size = 0
         loop {
             if n - at < 3 { return Err(Truncated(at: n, frame: frame)) }
             let head = size(data[at]) | size(data[at + 1]) << 8 | size(data[at + 2]) << 16

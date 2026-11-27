@@ -8,9 +8,9 @@ import "strings"
 // that must panic: its number says which.
 
 fn model(seed: string, from: size, n: size) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(seed)
-    var at = from
+    mut at = from
     for _ in 0..n {
         sb.push_byte(sb.get(at) or 0)
         at += 1
@@ -19,10 +19,10 @@ fn model(seed: string, from: size, n: size) -> string {
 }
 
 fn copies() -> size {
-    var bad: size = 0
-    var x: u64 = 2463534242
+    mut bad: size = 0
+    mut x: u64 = 2463534242
     for len in 1..size(36) {
-        var seed = strbuf()
+        mut seed = strbuf()
         for _ in 0..len {
             x = x ^ (x << 13)
             x = x ^ (x >> 7)
@@ -32,7 +32,7 @@ fn copies() -> size {
         let s = seed.into_string()
         for from in 0..len {
             for n in 0..size(68) {
-                var sb = strbuf()
+                mut sb = strbuf()
                 sb.push(s)
                 sb.copy_within(from, n)
                 if sb.into_string() != model(s, from, n) { bad += 1 }
@@ -46,10 +46,10 @@ fn copies() -> size {
         let len = 1 + size(x % 3000)
         let from = size((x >> 20) % u64(len))
         let n = size((x >> 40) % 50000)
-        var seed = strbuf()
+        mut seed = strbuf()
         for i in 0..len { seed.push_byte(u8.truncate(u64(i) * 131 + x)) }
         let s = seed.into_string()
-        var sb = strbuf()
+        mut sb = strbuf()
         sb.push(s)
         sb.copy_within(from, n)
         if sb.into_string() != model(s, from, n) { bad += 1 }
@@ -59,9 +59,9 @@ fn copies() -> size {
 }
 
 fn must_panic(which: string) {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push("abcdefgh")
-    var block: [8]u8 = [8]u8{}
+    mut block: [8]u8 = [8]u8{}
     let s = "abcdefgh"
     match which {
         "1"  => sb.copy_within(8, 1)
@@ -90,7 +90,7 @@ fn main() {
         must_panic(args[1])
         return
     }
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push("abcdefgh")
     sb.copy_within(5, 9)
     sb.copy_within(0, 3)
@@ -104,11 +104,11 @@ fn main() {
     sb.truncate(sb.len() - 1)
     let mid = sb.substring(2, 6)
     let s = sb.into_string()
-    var block: [16]u8 = [16]u8{}
+    mut block: [16]u8 = [16]u8{}
     bytes.from_string(&block[4..], "hello")
     binary.put_u32_be(&block[..], 0, 0x61626364)
     binary.put_u16_le(&block[9..], 0, 0x2121)
-    var words: [4]u16 = [4]u16{}
+    mut words: [4]u16 = [4]u16{}
     slices.fill(&words[1..], 513)
     let two: [2]u16 = [7, 8]
     slices.copy(&words[..], two)

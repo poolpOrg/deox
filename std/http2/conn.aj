@@ -243,7 +243,7 @@ fn (c: inout Core) take_output() -> string {
 // of this side, and a connection window of lim.window.
 fn (c: inout Core) start() {
     if !c.server { c.put(preface.copy()) }
-    var pairs = List[(u16, u32)]()
+    mut pairs = List[(u16, u32)]()
     pairs.push((setting_enable_push, 0))
     if c.server { pairs.push((setting_max_concurrent_streams, u32(c.lim.max_streams))) }
     pairs.push((setting_max_header_list_size, u32(c.lim.max_header_list)))
@@ -351,11 +351,11 @@ fn (c: inout Core) stream_error(id: u32, code: int) {
 // it is longer than the peer's frames.
 fn (c: inout Core) send_headers(id: u32, fields: List[Field], end_stream: bool) {
     let block = c.enc.encode(fields)
-    var at: size = 0
-    var first = true
+    mut at: size = 0
+    mut first = true
     loop {
         let end = if block.len() - at > c.peer_frame { at + c.peer_frame } else { block.len() }
-        var flags: u8 = 0
+        mut flags: u8 = 0
         if end == block.len() { flags |= flag_end_headers }
         if first && end_stream { flags |= flag_end_stream }
         c.put(frame(if first { frame_headers } else { frame_continuation }, flags, id, block[at..end]))
@@ -394,20 +394,20 @@ fn push_headers(fields: inout List[Field], h: http.Headers) {
 // peer's frame size, and no further ahead of the socket than
 // out_ahead.
 fn (c: inout Core) pump() {
-    var moved = true
+    mut moved = true
     while moved && c.out_bytes < out_ahead && c.send_window > 0 && c.sendq.len() > 0 {
         moved = false
-        var i: size = 0
+        mut i: size = 0
         while i < c.sendq.len() {
             let id = c.sendq.get(i) or break
-            var st = match c.streams.remove(id) {
+            mut st = match c.streams.remove(id) {
                 Some(st) => st
                 None     => {
                     discard c.sendq.remove(i)
                     continue
                 }
             }
-            var n = st.out.len() - st.out_pos
+            mut n = st.out.len() - st.out_pos
             if n > c.peer_frame { n = c.peer_frame }
             if st.send_window <= 0 || c.send_window <= 0 {
                 n = 0
@@ -444,7 +444,7 @@ fn (c: inout Core) pump() {
 // tells the client to stop sending it; otherwise the stream stays
 // until the peer is done too.
 fn (c: inout Core) sent_all(st: own Stream) {
-    var s = st
+    mut s = st
     s.send_closed = true
     s.send_deadline = 0
     if s.recv_closed {
@@ -563,7 +563,7 @@ fn (c: inout Core) on_data(flags: u8, id: u32, payload: string) {
     }
     c.conn_avail -= n
     c.conn_credit += n
-    var data = payload.copy()
+    mut data = payload.copy()
     if flags & flag_padded != 0 {
         if payload.len() == 0 || size(payload[0]) >= payload.len() {
             c.die(protocol_error, "padding longer than its frame")
@@ -572,7 +572,7 @@ fn (c: inout Core) on_data(flags: u8, id: u32, payload: string) {
         data = payload[1..payload.len() - size(payload[0])].copy()
     }
     let end = flags & flag_end_stream != 0
-    var st = match c.streams.remove(id) {
+    mut st = match c.streams.remove(id) {
         Some(st) => st
         None     => {
             if c.is_idle(id) {
@@ -638,7 +638,7 @@ fn (c: inout Core) on_data(flags: u8, id: u32, payload: string) {
 // table: a server's request is ready for a handler, a client's
 // response for its caller.
 fn (c: inout Core) message_end(st: own Stream) {
-    var s = st
+    mut s = st
     s.recv_closed = true
     s.recv_deadline = 0
     if s.dropped {
@@ -661,7 +661,7 @@ fn (c: inout Core) message_end(st: own Stream) {
         c.streams.insert(s.id, s)
         return
     }
-    var resp = http.response(s.status, body)
+    mut resp = http.response(s.status, body)
     resp.headers = s.headers.copy()
     c.done.push_back((s.id, Ok(resp)))
     if s.send_closed {
@@ -679,8 +679,8 @@ fn (c: inout Core) on_headers(flags: u8, id: u32, payload: string) {
         c.die(protocol_error, "HEADERS on stream 0")
         return
     }
-    var from: size = 0
-    var pad: size = 0
+    mut from: size = 0
+    mut pad: size = 0
     if flags & flag_padded != 0 {
         if payload.len() == 0 {
             c.die(protocol_error, "padding longer than its frame")
@@ -801,7 +801,7 @@ fn (c: inout Core) on_settings(flags: u8, id: u32, payload: string) {
     }
     c.count(1)
     if c.dead { return }
-    var at: size = 0
+    mut at: size = 0
     while at < payload.len() {
         let key = binary.u16_be(payload, at)
         let value = binary.u32_be(payload, at + 2)
@@ -955,7 +955,7 @@ fn valid_value(value: string) -> bool {
 // A content-length: digits, not so many that they could overflow.
 fn parse_length(s: string) -> Option[int] {
     if s.len() == 0 || s.len() > 18 { return None }
-    var n = 0
+    mut n = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return None }
         n = n * 10 + int(s[i] - '0')
@@ -973,11 +973,11 @@ struct Head {
 }
 
 fn read_head(fields: List[Field], lim: http.Limits, allowed: string) -> Result[Head, string] {
-    var h = http.headers()
-    var pseudo = Map[string, string]()
-    var declared = -1
-    var regular = false
-    var cookies = List[string]()
+    mut h = http.headers()
+    mut pseudo = Map[string, string]()
+    mut declared = -1
+    mut regular = false
+    mut cookies = List[string]()
     for f in fields {
         if f.name.len() + f.value.len() > lim.max_line { return Err("a header field longer than a line may be") }
         if !valid_value(f.value) { return Err(f"the value of {f.name}") }
@@ -1056,7 +1056,7 @@ fn (c: inout Core) request_head(id: u32, fields: List[Field], end: bool, overflo
         c.stream_error(id, refused_stream)
         return
     }
-    var st = new_stream(id, c.peer_window)
+    mut st = new_stream(id, c.peer_window)
     st.got_head = true
     c.idle_since = 0
     st.recv_closed = end
@@ -1115,7 +1115,7 @@ fn fill_request(st: inout Stream, head: Head) -> Result[(), int] {
     // Which host is asked for must not depend on which field is read.
     let hosts = head.headers.get_all("host")
     if hosts.len() > 1 { return Err(0) }
-    var authority = (head.pseudo.get(":authority") or "").copy()
+    mut authority = (head.pseudo.get(":authority") or "").copy()
     if let Some(host) = hosts.get(0) {
         if authority.len() > 0 && strings.to_lower(authority) != strings.to_lower(host) { return Err(0) }
         authority = host.copy()
@@ -1134,13 +1134,13 @@ fn fill_request(st: inout Stream, head: Head) -> Result[(), int] {
 // end the message and are otherwise dropped, as http drops those of
 // a chunked body.
 fn (c: inout Core) trailers(id: u32, fields: List[Field], end: bool) {
-    var st = c.streams.remove(id) or return
+    mut st = c.streams.remove(id) or return
     if st.recv_closed {
         c.streams.insert(id, st)
         c.stream_error(id, stream_closed)
         return
     }
-    var sound = end
+    mut sound = end
     for f in fields {
         if strings.starts_with(f.name, ":") || !valid_name(f.name) || !valid_value(f.value) { sound = false }
     }
@@ -1154,7 +1154,7 @@ fn (c: inout Core) trailers(id: u32, fields: List[Field], end: bool) {
 
 // A client's: the header block of a response, or its trailers.
 fn (c: inout Core) response_head(id: u32, fields: List[Field], end: bool, overflow: bool) {
-    var st = match c.streams.remove(id) {
+    mut st = match c.streams.remove(id) {
         Some(st) => st
         None     => {
             if id % 2 == 0 || c.is_idle(id) { c.die(protocol_error, "HEADERS on a stream that was not opened") }
@@ -1219,15 +1219,15 @@ fn (c: inout Core) response_head(id: u32, fields: List[Field], end: bool, overfl
 // that the server makes itself, before the request is whole, also
 // ends the client's sending.
 fn (c: inout Core) answer(st: own Stream, resp: http.Response) {
-    var s = st
-    var r = resp.copy()
+    mut s = st
+    mut r = resp.copy()
     // What cannot go on the wire as one response does not go.
     let sound = match http.check_response(r) {
         Ok(_)  => r.status >= 200
         Err(_) => false
     }
     if r.refuse_take_over() || !sound { r = http.response(500, "internal server error\n") }
-    var fields = List[Field]()
+    mut fields = List[Field]()
     fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })
     push_headers(&fields, r.headers)
     let bodiless = r.status == 204 || r.status == 304
@@ -1249,7 +1249,7 @@ fn (c: inout Core) answer(st: own Stream, resp: http.Response) {
 
 // A server's: a handler has returned.
 fn (c: inout Core) respond(id: u32, resp: http.Response) {
-    var st = match c.streams.remove(id) {
+    mut st = match c.streams.remove(id) {
         Some(st) => st
         None     => {
             // The stream went away while the handler ran.
@@ -1267,12 +1267,12 @@ fn (c: inout Core) request(req: http.Request) -> Result[u32, Error] {
     if c.dead || c.goaway_recv || c.goaway_sent || c.next_id > 0x7fffffff { return Err(Unprocessed) }
     let id = c.next_id
     c.next_id += 2
-    var authority = (req.headers.get("Host") or "").copy()
+    mut authority = (req.headers.get("Host") or "").copy()
     if authority.len() == 0 {
         let standard = (req.url.scheme == "http" && req.url.port == 80) || (req.url.scheme == "https" && req.url.port == 443)
         authority = if req.url.port != 0 && !standard { f"{req.url.host}:{req.url.port}" } else { req.url.host.copy() }
     }
-    var fields = List[Field]()
+    mut fields = List[Field]()
     fields.push(Field{ name: ":method", value: req.method.copy(), sensitive: false })
     fields.push(Field{ name: ":scheme", value: if req.url.scheme == "http" { "http" } else { "https" }, sensitive: false })
     fields.push(Field{ name: ":authority", value: authority, sensitive: false })
@@ -1282,7 +1282,7 @@ fn (c: inout Core) request(req: http.Request) -> Result[u32, Error] {
     if (has_body || req.method == "POST" || req.method == "PUT" || req.method == "PATCH") && !req.headers.contains("Content-Length") {
         fields.push(Field{ name: "content-length", value: f"{req.body.len()}", sensitive: false })
     }
-    var st = new_stream(id, c.peer_window)
+    mut st = new_stream(id, c.peer_window)
     st.head_only = req.method == "HEAD"
     c.idle_since = 0
     c.send_headers(id, fields, !has_body)
@@ -1355,7 +1355,7 @@ fn (c: inout Core) tick() {
         let recv_due = c.streams[id].recv_deadline
         let send_due = c.streams[id].send_deadline
         if recv_due != 0 && c.now > recv_due {
-            var st = c.streams.remove(id) or continue
+            mut st = c.streams.remove(id) or continue
             st.dropped = true
             st.recv_deadline = 0
             c.answer(st, http.response(408, "request timeout\n"))
@@ -1371,7 +1371,7 @@ fn (c: inout Core) tick() {
 // something is due: the end of its idleness, a request's body, a
 // response's way out. Zero when nothing is.
 fn (c: Core) patience() -> time.Duration {
-    var due = 0
+    mut due = 0
     if c.header_timeout > time.Duration(0) && c.streams.len() == 0 && c.idle_since != 0 { due = c.idle_since + c.header_timeout.nanos() }
     for (_, st) in c.streams {
         if st.recv_deadline != 0 && (due == 0 || st.recv_deadline < due) { due = st.recv_deadline }

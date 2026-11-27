@@ -6,7 +6,7 @@ struct Bag {
 }
 
 fn main() {
-    var items = List[string]()
+    mut items = List[string]()
     items.push("kept")
     let a = ref mut Bag{ items: items }
     let b = a.copy()

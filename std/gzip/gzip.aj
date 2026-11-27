@@ -8,7 +8,7 @@
 //
 //   let packed = gzip.compress(data, 6)
 //   let data = gzip.decompress(packed)?
-//   var r = gzip.reader(file)
+//   mut r = gzip.reader(file)
 import "binary"
 import "flate"
 import "hash"
@@ -82,7 +82,7 @@ fn has_nul(s: string) -> bool {
 fn push_header(sb: inout strbuf, h: Header, level: int) -> Result[(), Error] {
     if has_nul(h.name) || has_nul(h.comment) { return Err(Header(why: "a name or comment holds a NUL byte")) }
     if h.extra.len() > 65535 { return Err(Header(why: "the extra field is longer than 65535 bytes")) }
-    var flags: u8 = 0
+    mut flags: u8 = 0
     if h.extra.len() > 0 { flags |= flag_extra }
     if h.name.len() > 0 { flags |= flag_name }
     if h.comment.len() > 0 { flags |= flag_comment }
@@ -124,10 +124,10 @@ fn parse_header(data: string) -> Result[Option[(Header, size)], Error] {
     if n < 10 { return Ok(None) }
     let flags = data[3]
     if flags & 0xE0 != 0 { return Err(Header(why: "reserved flags are set")) }
-    var h = header()
+    mut h = header()
     h.mtime = binary.u32_le(data, 4)
     h.os = data[9]
-    var at: size = 10
+    mut at: size = 10
     if flags & flag_extra != 0 {
         if at + 2 > n { return Ok(None) }
         let len = size(binary.u16_le(data, at))
@@ -169,9 +169,9 @@ pub fn compress(data: string, level: int) -> string {
 /// compress with a header to record: a file name, a time, a comment.
 /// Fails only when the header cannot be written.
 pub fn compress_with(data: string, level: int, h: Header) -> Result[string, Error] {
-    var out = strbuf()
+    mut out = strbuf()
     push_header(&out, h, level)?
-    var d = flate.deflater(level)
+    mut d = flate.deflater(level)
     d.add(&out, data, true)
     binary.push_u32_le(&out, hash.crc32(data))
     binary.push_u32_le(&out, u32.truncate(data.len()))
@@ -182,13 +182,13 @@ pub fn compress_with(data: string, level: int, h: Header) -> Result[string, Erro
 /// member's CRC-32 and length. Anything after the last member is an
 /// error. The output is limited to max bytes in all.
 pub fn decompress(data: string, max: size = flate.default_max_output) -> Result[string, Error] {
-    var parts = List[string]()
-    var total: size = 0
-    var at: size = 0
+    mut parts = List[string]()
+    mut total: size = 0
+    mut at: size = 0
     loop {
         let member = parts.len() + 1
         let (_, hlen) = parse_header(data[at..])? or return Err(Truncated(at: data.len(), member: member))
-        var out = strbuf()
+        mut out = strbuf()
         let used = match flate.inflate_into(&out, data[at + hlen..], max - total) {
             Ok(n)             => n
             Err(Truncated(_)) => return Err(Truncated(at: data.len(), member: member))
@@ -287,7 +287,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 }
             }
         } else if r.state == at_body {
-            var out = strbuf()
+            mut out = strbuf()
             out.push(r.hist)
             let base = r.hist.len()
             // A stream cut short is the file cut short: where, and in
@@ -399,16 +399,16 @@ pub fn writer[W: io.Writer](w: own W, level: int) -> Writer[W] {
 /// writer with a header to record. Fails only when the header cannot
 /// be written.
 pub fn writer_with[W: io.Writer](w: own W, level: int, h: Header) -> Result[Writer[W], Error] {
-    var probe = strbuf()
+    mut probe = strbuf()
     push_header(&probe, h, level)?
-    var out = writer(w, level)
+    mut out = writer(w, level)
     out.head = h.copy()
     return Ok(out)
 }
 
 // emit compresses what has gathered and writes it out.
 fn (w: inout Writer[W]) emit(last: bool, sync: bool) -> Result[(), io.Error] {
-    var out = strbuf()
+    mut out = strbuf()
     if !w.started {
         w.started = true
         // The header was checked when the Writer was made.
@@ -462,6 +462,6 @@ pub fn (w: own Writer[W]) drop() {
     // The receiver moves into a variable that can close; that
     // variable is dropped in turn, and returns here at once.
     if w.closed { return }
-    var last = w
+    mut last = w
     discard last.close()
 }

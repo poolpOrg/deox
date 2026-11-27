@@ -6,7 +6,7 @@
 //   let data = a.read_entry(a.find("index.html") or 0)?
 //   let report = zip.extract(a, "dest", zip.options())?
 //
-//   var w = zip.writer(file)
+//   mut w = zip.writer(file)
 //   w.add(zip.member("hello.txt"), "hello\n")?
 //   w.close()?
 //
@@ -214,7 +214,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
     // `shift` where it starts.
     let shift = if n > 22 + 65535 + 20 { n - 22 - 65535 - 20 } else { 0 }
     let data = bytes_at(src, shift, n - shift)?
-    var eocd = n - 22
+    mut eocd = n - 22
     let lowest = if n > 22 + 65535 { n - 22 - 65535 } else { 0 }
     loop {
         if data[eocd - shift] == 0x50 && binary.u32_le(data, eocd - shift) == sig_end {
@@ -228,13 +228,13 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
         eocd -= 1
     }
     let e = eocd - shift
-    var count = size(binary.u16_le(data, e + 10))
-    var cd_size = size(binary.u32_le(data, e + 12))
-    var cd_off = size(binary.u32_le(data, e + 16))
-    var disks = binary.u16_le(data, e + 4) != 0 || binary.u16_le(data, e + 6) != 0 || binary.u16_le(data, e + 8) != binary.u16_le(data, e + 10)
+    mut count = size(binary.u16_le(data, e + 10))
+    mut cd_size = size(binary.u32_le(data, e + 12))
+    mut cd_off = size(binary.u32_le(data, e + 16))
+    mut disks = binary.u16_le(data, e + 4) != 0 || binary.u16_le(data, e + 6) != 0 || binary.u16_le(data, e + 8) != binary.u16_le(data, e + 10)
     let comment = data[e + 22..e + 22 + size(binary.u16_le(data, e + 20))].copy()
     // Where the directory is expected to end.
-    var end = eocd
+    mut end = eocd
     if eocd >= 20 && binary.u32_le(data, e - 20) == sig_locator {
         let rec = binary.u64_le(data, e - 12)
         if rec > u64(eocd - 20) || u64(eocd - 20) - rec < 56 { return bad(eocd - 20, "the ZIP64 end record lies outside the file") }
@@ -251,7 +251,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
     if cd_size > end || cd_off > end - cd_size { return bad(eocd, "the central directory lies outside the file") }
     // Data in front of the archive moves every offset by the same
     // amount, unless a directory really is where the record says.
-    var base = end - cd_size - cd_off
+    mut base = end - cd_size - cd_off
     if base > 0 && (count == 0 || binary.u32_le(bytes_at(src, cd_off, 4)?, 0) == sig_central) { base = 0 }
     let cd_start = base + cd_off
     // The directory runs to the end record, whatever length the record
@@ -263,28 +263,28 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
     // the byte at p of cd is the byte at cd_start + p of the file.
     let cd = bytes_at(src, cd_start, cd_end - cd_start)?
     let cd_len = cd.len()
-    var entries = List[Entry]()
-    var spans = List[(size, size)]()
-    var p: size = 0
+    mut entries = List[Entry]()
+    mut spans = List[(size, size)]()
+    mut p: size = 0
     for _ in 0..count {
         if cd_len - p < 46 || binary.u32_le(cd, p) != sig_central { return bad(cd_start + p, "a directory entry is missing or cut short") }
         let made_by = binary.u16_le(cd, p + 4)
         let flags = binary.u16_le(cd, p + 8)
         let method = int(binary.u16_le(cd, p + 10))
-        var csize = size(binary.u32_le(cd, p + 20))
-        var usize = size(binary.u32_le(cd, p + 24))
+        mut csize = size(binary.u32_le(cd, p + 20))
+        mut usize = size(binary.u32_le(cd, p + 24))
         let nlen = size(binary.u16_le(cd, p + 28))
         let xlen = size(binary.u16_le(cd, p + 30))
         let clen = size(binary.u16_le(cd, p + 32))
         let ext = binary.u32_le(cd, p + 38)
-        var off = size(binary.u32_le(cd, p + 42))
+        mut off = size(binary.u32_le(cd, p + 42))
         if cd_len - p - 46 < nlen + xlen + clen { return bad(cd_start + p, "a directory entry runs past the directory") }
         let name = cd[p + 46..p + 46 + nlen]
         let extra = cd[p + 46 + nlen..p + 46 + nlen + xlen]
-        var modified = dos_to_unix(binary.u16_le(cd, p + 14), binary.u16_le(cd, p + 12))
-        var uid = -1
-        var gid = -1
-        var x: size = 0
+        mut modified = dos_to_unix(binary.u16_le(cd, p + 14), binary.u16_le(cd, p + 12))
+        mut uid = -1
+        mut gid = -1
+        mut x: size = 0
         while x + 4 <= extra.len() {
             let id = binary.u16_le(extra, x)
             let len = size(binary.u16_le(extra, x + 2))
@@ -292,7 +292,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
             if id == 1 {
                 // Only the fields that overflowed are there, in this
                 // order.
-                var q = x + 4
+                mut q = x + 4
                 let stop = x + 4 + len
                 if usize == 0xFFFFFFFF {
                     if stop - q < 8 { return bad(cd_start + p, "a ZIP64 field is cut short") }
@@ -319,9 +319,9 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
                 if ulen <= 8 && len >= 3 + ulen {
                     let glen = size(extra[x + 6 + ulen])
                     if glen <= 8 && len >= 3 + ulen + glen {
-                        var u: u64 = 0
+                        mut u: u64 = 0
                         for k in 0..ulen { u |= u64(extra[x + 6 + k]) << (8 * u64(k)) }
-                        var g: u64 = 0
+                        mut g: u64 = 0
                         for k in 0..glen { g |= u64(extra[x + 7 + ulen + k]) << (8 * u64(k)) }
                         if u <= 0xFFFFFFFF && g <= 0xFFFFFFFF {
                             uid = int(u)
@@ -345,9 +345,9 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
         let data_at = lh + 30 + lname + lextra
         if csize > cd_start - data_at { return bad(lh, f"the data of {name} runs into the directory") }
         spans.push((lh, data_at + csize))
-        var mode = 0o644
-        var is_dir = nlen > 0 && name[nlen - 1] == '/'
-        var is_symlink = false
+        mut mode = 0o644
+        mut is_dir = nlen > 0 && name[nlen - 1] == '/'
+        mut is_symlink = false
         if made_by >> 8 == 3 {
             let unix = int(ext >> 16)
             mode = unix & 0o7777
@@ -381,7 +381,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
     // No two members may share bytes: overlapping members are how a
     // few kilobytes claim to hold petabytes.
     spans.sort(fn(a, b) { return a.0 < b.0 })
-    var reached: size = 0
+    mut reached: size = 0
     for (from, to) in spans {
         if from < reached { return bad(from, "two members overlap") }
         reached = to
@@ -393,7 +393,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
 /// several share it, as that is the one an extraction leaves. None
 /// when there is none.
 pub fn (a: Archive) find(name: string) -> Option[size] {
-    var i = a.entries.len()
+    mut i = a.entries.len()
     while i > 0 {
         i -= 1
         if a.entries[i].name == name { return Some(i) }
@@ -418,12 +418,12 @@ pub fn (a: Archive) read_entry_max(i: size, max: size) -> Result[string, Error] 
     if e.size > max { return Err(Limit(why: f"{e.name} is {e.size} bytes, over the limit of {max}")) }
     let raw = a.src.read_at(e.compressed_size, u64(e.data_at))?
     if raw.len() != e.compressed_size { return Err(Corrupt(name: e.name.copy(), why: "the file ends inside the member")) }
-    var content = ""
+    mut content = ""
     if e.method == stored {
         if e.compressed_size != e.size { return Err(Corrupt(name: e.name.copy(), why: "a stored member whose two sizes differ")) }
         content = raw
     } else if e.method == deflated {
-        var out = strbuf()
+        mut out = strbuf()
         match flate.inflate_into(&out, raw, e.size) {
             Ok(_)             => { }
             Err(TooLarge(_))  => return Err(Corrupt(name: e.name.copy(), why: f"more data than the {e.size} bytes the directory announces"))
@@ -499,7 +499,7 @@ pub struct Writer[W: io.Writer] {
 }
 
 fn central(m: Member, kind: int) -> Central {
-    var flags: u16 = 0
+    mut flags: u16 = 0
     for i in 0..m.name.len() {
         if m.name[i] >= 128 { flags = 0x800 }
     }
@@ -536,7 +536,7 @@ fn timestamp(sb: inout strbuf, modified: int) {
 // ZIP64 field says they are eight bytes there.
 fn local_header(c: Central, streamed: bool) -> string {
     let big = streamed || c.csize >= 0xFFFFFFFF || c.usize >= 0xFFFFFFFF
-    var extra = strbuf()
+    mut extra = strbuf()
     if big {
         binary.push_u16_le(&extra, 1)
         binary.push_u16_le(&extra, 16)
@@ -545,7 +545,7 @@ fn local_header(c: Central, streamed: bool) -> string {
     }
     timestamp(&extra, c.modified)
     let (date, clock) = unix_to_dos(c.modified)
-    var sb = strbuf()
+    mut sb = strbuf()
     binary.push_u32_le(&sb, sig_local)
     binary.push_u16_le(&sb, if big { 45 } else { 20 })
     binary.push_u16_le(&sb, c.flags | (if streamed { 8 } else { 0 }))
@@ -591,14 +591,14 @@ fn (w: inout Writer[W]) fresh(level: int) {
 pub fn (w: inout Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
     w.ready()?
     check(m)?
-    var c = central(m, 0o100000)
+    mut c = central(m, 0o100000)
     c.offset = w.at
     c.crc = hash.crc32(data)
     c.usize = data.len()
-    var body = data.copy()
+    mut body = data.copy()
     if m.method == deflated && data.len() > 0 {
         w.fresh(m.level)
-        var out = strbuf()
+        mut out = strbuf()
         w.d.add(&out, data, true)
         let packed = out.into_string()
         if packed.len() < data.len() { body = packed } else { c.method = u16(stored) }
@@ -618,10 +618,10 @@ pub fn (w: inout Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
 pub fn (w: inout Writer[W]) add_dir(m: Member) -> Result[(), Error] {
     w.ready()?
     check(m)?
-    var named = m.copy()
+    mut named = m.copy()
     if !strings.ends_with(named.name, "/") { named.name = named.name + "/" }
     if named.mode == 0o644 { named.mode = 0o755 }
-    var c = central(named, 0o040000)
+    mut c = central(named, 0o040000)
     c.offset = w.at
     c.method = u16(stored)
     w.put(local_header(c, false))?
@@ -634,9 +634,9 @@ pub fn (w: inout Writer[W]) add_dir(m: Member) -> Result[(), Error] {
 pub fn (w: inout Writer[W]) add_symlink(m: Member, target: string) -> Result[(), Error] {
     w.ready()?
     check(m)?
-    var linked = m.copy()
+    mut linked = m.copy()
     linked.mode = 0o777
-    var c = central(linked, 0o120000)
+    mut c = central(linked, 0o120000)
     c.offset = w.at
     c.method = u16(stored)
     c.crc = hash.crc32(target)
@@ -654,7 +654,7 @@ pub fn (w: inout Writer[W]) add_symlink(m: Member, target: string) -> Result[(),
 pub fn (w: inout Writer[W]) begin(m: Member) -> Result[(), Error] {
     w.ready()?
     check(m)?
-    var c = central(m, 0o100000)
+    mut c = central(m, 0o100000)
     c.offset = w.at
     c.flags |= 8
     w.put(local_header(c, true))?
@@ -675,7 +675,7 @@ fn (w: inout Writer[W]) emit(last: bool) -> Result[(), Error] {
         w.cur.csize += data.len()
         return w.put(data)
     }
-    var out = strbuf()
+    mut out = strbuf()
     w.d.add(&out, data, last)
     w.cur.csize += out.len()
     return w.put(out.into_string())
@@ -718,7 +718,7 @@ pub fn (w: Writer[W]) failure() -> string {
 pub fn (w: inout Writer[W]) end() -> Result[(), Error] {
     if !w.open { return Err(Entry(why: "no member has been begun")) }
     w.emit(true)?
-    var sb = strbuf()
+    mut sb = strbuf()
     binary.push_u32_le(&sb, sig_descriptor)
     binary.push_u32_le(&sb, w.cur.crc)
     binary.push_u64_le(&sb, u64(w.cur.csize))
@@ -744,12 +744,12 @@ pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
     w.closed = true
     if w.comment.len() > 65535 { return Err(Entry(why: "an archive comment over 65535 bytes")) }
     let start = w.at
-    var sb = strbuf()
+    mut sb = strbuf()
     for c in w.done {
-        var extra = strbuf()
+        mut extra = strbuf()
         let big = c.usize >= 0xFFFFFFFF || c.csize >= 0xFFFFFFFF || c.offset >= 0xFFFFFFFF
         if big {
-            var fields = strbuf()
+            mut fields = strbuf()
             if c.usize >= 0xFFFFFFFF { binary.push_u64_le(&fields, u64(c.usize)) }
             if c.csize >= 0xFFFFFFFF { binary.push_u64_le(&fields, u64(c.csize)) }
             if c.offset >= 0xFFFFFFFF { binary.push_u64_le(&fields, u64(c.offset)) }
@@ -815,7 +815,7 @@ pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
 /// called, discarding any error.
 pub fn (w: own Writer[W]) drop() {
     if w.closed { return }
-    var last = w
+    mut last = w
     discard last.close()
 }
 
@@ -938,7 +938,7 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs:
     // Content, owner, mode and time on the file as written, then the
     // rename when there is one. The owner before the mode: giving a
     // file away clears its setuid bits.
-    var why = ""
+    mut why = ""
     if let Err(err) = f.write(content) { why = f"cannot write the file: {err.message()}" }
     if why.len() == 0 && owned {
         if let Err(w) = archive.give(at, e.uid, e.gid) { why = w }
@@ -982,15 +982,15 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs:
 /// the Report with the reason, and the extraction goes on.
 pub fn extract(a: Archive, dest: string, o: Options) -> Result[Report, Error] {
     if a.entries.len() > o.max_entries { return Err(Limit(why: f"the archive has {a.entries.len()} members, over the limit of {o.max_entries}")) }
-    var total: size = 0
+    mut total: size = 0
     for e in a.entries {
         total = size.checked_add(total, e.size) or return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
         if total > o.max_bytes { return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes")) }
     }
     os.mkdir_all(dest)?
-    var rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
-    var dirs = List[(string, int, int)]()
-    var touched = Set[string]()
+    mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
+    mut dirs = List[(string, int, int)]()
+    mut touched = Set[string]()
     for i in 0..a.entries.len() {
         let why = place(a, i, dest, o, &rep, &dirs, &touched)
         if why.len() == 0 {

@@ -9,10 +9,10 @@ import "os"
 import "strings"
 
 @test fn directory_and_environment() -> Result[(), Error] {
-    var args = List[string]()
+    mut args = List[string]()
     args.push("-c")
     args.push("pwd; echo $ALJUNA_TEST_VAR; echo $HOME")
-    var c = command("sh", args)
+    mut c = command("sh", args)
     c.dir = os.temp_dir()
     c.env.push("ALJUNA_TEST_VAR=forty-two")
     c.env.push("HOME=/nowhere")
@@ -28,7 +28,7 @@ import "strings"
 
 @test fn signals_arrive_on_the_channel() -> Result[(), Error] {
     let ch = os.notify(os.Signal.User1)
-    var args = List[string]()
+    mut args = List[string]()
     args.push("-USR1")
     args.push(f"{os.pid()}")
     let out = run("kill", args)?

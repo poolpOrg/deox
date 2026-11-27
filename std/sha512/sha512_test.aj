@@ -31,8 +31,8 @@ fn variants() -> [4]Variant {
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.aj runs.
 fn input(n: size) -> string {
-    var sb = strbuf()
-    var x: u32 = 0x20261119
+    mut sb = strbuf()
+    mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
@@ -44,7 +44,7 @@ let big_size: size = 3 * 1024 * 1024 + 17
 
 fn digest(v: Variant, data: string) -> string {
     let fresh = v.fresh
-    var h = fresh()
+    mut h = fresh()
     h.update(data)
     return h.sum()
 }
@@ -70,7 +70,7 @@ fn digest(v: Variant, data: string) -> string {
     assert(sum512_256("abc").len() == digest_size512_256 && sum512_224("abc").len() == digest_size512_224, "raw digest sizes")
     assert(hash.digest_size() == 64 && hash384.digest_size() == 48 && hash.block_size() == block_size, "the descriptors")
     assert(hash512_256.digest_size() == 32 && hash512_224.digest_size() == 28, "the descriptors")
-    var h = hash384.copy()
+    mut h = hash384.copy()
     h.update("abc")
     assert(h.hex_sum() == fips384[1] && hash384.hex_sum() == fips384[0], "a descriptor is a fresh hasher")
 }
@@ -96,7 +96,7 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
     let vs = variants()
     for v in vs {
         let fresh = v.fresh
-        var chain = fresh()
+        mut chain = fresh()
         for n in 0..data.len() + 1 {
             let d = digest(v, data[..n])
             assert(d.len() == v.size, "the digest size")
@@ -113,9 +113,9 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
         assert(hex.encode(digest(v, data)) == v.big, f"{v.name} of {big_size} bytes")
         // Pieces of uneven sizes, from one byte to a few thousand.
         let fresh = v.fresh
-        var h = fresh()
-        var at: size = 0
-        var step: size = 1
+        mut h = fresh()
+        mut at: size = 0
+        mut step: size = 1
         while at < data.len() {
             let end = if at + step > data.len() { data.len() } else { at + step }
             h.update(data[at..end])
@@ -134,7 +134,7 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
         for n in 0..data.len() + 1 {
             let whole = digest(v, data[..n])
             for cut in 0..n + 1 {
-                var h = fresh()
+                mut h = fresh()
                 h.update(data[..cut])
                 h.update(data[cut..n])
                 assert(h.sum() == whole, f"{v.name}: {n} bytes split at {cut}")
@@ -148,9 +148,9 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
     let vs = variants()
     for v in vs {
         let fresh = v.fresh
-        var h = fresh()
-        var at: size = 0
-        var step: size = 1
+        mut h = fresh()
+        mut at: size = 0
+        mut step: size = 1
         while at < data.len() {
             let end = if at + step > data.len() { data.len() } else { at + step }
             h.update(data[at..end])
@@ -161,7 +161,7 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
             step = step * 3 % 97 + 1
         }
         // A copy goes its own way.
-        var fork = h.copy()
+        mut fork = h.copy()
         fork.update("!")
         assert(h.sum() == digest(v, data) && fork.sum() == digest(v, data + "!"), f"{v.name}: a copy is independent")
     }
@@ -169,7 +169,7 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
 
 @test fn arrays_in_and_out() {
     let data = input(3 * block_size + 1)
-    var raw = List[u8]()
+    mut raw = List[u8]()
     for i in 0..data.len() { raw.push(data[i]) }
     let vs = variants()
     for v in vs {
@@ -177,17 +177,17 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
         for n in 0..data.len() + 1 {
             let whole = digest(v, data[..n])
             // The same bytes from a slice, alone and after a string.
-            var h = fresh()
+            mut h = fresh()
             h.update_bytes(raw[..n])
             assert(h.sum() == whole, f"{v.name}: {n} bytes from a slice")
             let cut = n * 5 / 7
-            var mixed = fresh()
+            mut mixed = fresh()
             mixed.update(data[..cut])
             mixed.update_bytes(raw[cut..n])
             mixed.update_bytes(raw[n..n])
             assert(mixed.sum() == whole, f"{v.name}: {n} bytes, a slice from {cut}")
             // sum_into writes the digest and nothing after it.
-            var out = [64]u8{}
+            mut out = [64]u8{}
             for i in 0..size(64) { out[i] = 0xA5 }
             h.sum_into(&out)
             for i in 0..size(64) {
@@ -202,7 +202,7 @@ struct Chunks { data: string, pos: size }
 
 fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
-    var n = if max < 7 { max } else { 7 }
+    mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
     let out = c.data[c.pos..c.pos + n].copy()
     c.pos += n
@@ -211,8 +211,8 @@ fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
 
 @test fn a_reader_copied_into_the_hasher() -> Result[(), Error] {
     let text = strings.repeat("The quick brown fox jumps over the lazy dog. ", 50)
-    var src = Chunks{ data: text.copy(), pos: 0 }
-    var w = new()
+    mut src = Chunks{ data: text.copy(), pos: 0 }
+    mut w = new()
     let n = io.copy(&w, &src)?
     assert(n == text.len() && w.hex_sum() == hex_sum(text), "a Reader copied into the hasher")
     return Ok(())

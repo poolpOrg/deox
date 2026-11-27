@@ -5,8 +5,8 @@ import "strings"
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.aj runs.
 fn input(n: size) -> string {
-    var sb = strbuf()
-    var x: u32 = 0x20261119
+    mut sb = strbuf()
+    mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
@@ -16,7 +16,7 @@ fn input(n: size) -> string {
 
 // A List of the numbers, so that the loops over them are not unrolled.
 fn list(xs: []size) -> List[size] {
-    var out = List[size]()
+    mut out = List[size]()
     for x in xs { out.push(x) }
     return out
 }
@@ -38,8 +38,8 @@ fn key_of(password: string, salt: string, n: size, r: size, p: size, len: size) 
 @test fn the_grid() {
     let data = input(3000)
     let again = list([0, 1, 2])
-    var acc = sha256.new()
-    var i: size = 0
+    mut acc = sha256.new()
+    mut i: size = 0
     for n in list([2, 16, 1024]) {
         for r in list([1, 2, 8]) {
             for p in list([1, 2, 4]) {

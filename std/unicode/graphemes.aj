@@ -50,21 +50,21 @@ fn break_prop(c: u32) -> u64 {
 /// not UTF-8 is a cluster of its own.
 pub fn next_grapheme(s: string, i: size) -> size {
     let (r0, n0) = decode_rune(s, i)
-    var j = i + n0
+    mut j = i + n0
     let p0 = break_prop(u32(r0))
-    var prev = p0 & 0xF
+    mut prev = p0 & 0xF
     // Regional indicators pair up from the start of their run.
-    var regional: size = 0
+    mut regional: size = 0
     if prev == gb_regional { regional = 1 }
     // 1 after a pictographic and any Extend, 2 after a ZWJ behind that.
-    var emoji: int = 0
+    mut emoji: int = 0
     if p0 & pictographic != 0 { emoji = 1 }
     let n = s.len()
     while j < n {
         let (r, len) = decode_rune(s, j)
         let p = break_prop(u32(r))
         let cur = p & 0xF
-        var joins = false
+        mut joins = false
         if prev == gb_cr {
             joins = cur == gb_lf
         } else if prev == gb_lf || prev == gb_control || cur == gb_cr || cur == gb_lf || cur == gb_control {
@@ -100,8 +100,8 @@ pub fn next_grapheme(s: string, i: size) -> size {
 /// The grapheme clusters of s, in order; joined they are s. Each is a
 /// substring that shares the bytes of s.
 pub fn graphemes(s: string) -> List[string] {
-    var out = List[string]()
-    var i: size = 0
+    mut out = List[string]()
+    mut i: size = 0
     while i < s.len() {
         let j = next_grapheme(s, i)
         out.push(s[i..j].copy())
@@ -113,8 +113,8 @@ pub fn graphemes(s: string) -> List[string] {
 /// How many grapheme clusters s holds: its length as a reader counts
 /// it.
 pub fn grapheme_count(s: string) -> size {
-    var count: size = 0
-    var i: size = 0
+    mut count: size = 0
+    mut i: size = 0
     let n = s.len()
     while i < n {
         // Two ASCII bytes in a row, CR aside, are two clusters.
@@ -154,8 +154,8 @@ pub fn rune_width(r: rune) -> size {
 /// cursor is for the caller to say. Terminals differ on the newest
 /// emoji; this is what a current one does.
 pub fn width(s: string) -> size {
-    var total: size = 0
-    var i: size = 0
+    mut total: size = 0
+    mut i: size = 0
     let n = s.len()
     while i < n {
         if s[i] < 0x80 && (i + 1 == n || s[i + 1] < 0x80) {
@@ -166,8 +166,8 @@ pub fn width(s: string) -> size {
         let end = next_grapheme(s, i)
         let (r0, n0) = decode_rune(s, i)
         let p0 = break_prop(u32(r0))
-        var w = width_of(p0)
-        var j = i + n0
+        mut w = width_of(p0)
+        mut j = i + n0
         if p0 & pictographic != 0 {
             // One picture: wide when any part says so.
             while j < end {

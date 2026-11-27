@@ -27,7 +27,7 @@ fn main() {
         _       => print("wild")
     }
     print("after match own")
-    var n = 0
+    mut n = 0
     while let Text(s) = make("whilelet") {
         n += 1
     }

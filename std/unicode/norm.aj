@@ -44,8 +44,8 @@ fn (f: Form) compat() -> bool {
 // The number of the range of a prop table that holds c, or 0.
 fn prop_of(t: []u64, c: u32) -> u64 {
     let x = u64(c)
-    var lo: size = 0
-    var hi = t.len()
+    mut lo: size = 0
+    mut hi = t.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = t[mid]
@@ -63,8 +63,8 @@ fn prop_of(t: []u64, c: u32) -> u64 {
 // The number a table of starts gives c: that of the last entry at or
 // below it.
 fn start_of(t: []u32, c: u32) -> u32 {
-    var lo: size = 0
-    var hi = t.len()
+    mut lo: size = 0
+    mut hi = t.len()
     while hi - lo > 1 {
         let mid = lo + (hi - lo) / 2
         if t[mid] >> 11 <= c { lo = mid } else { hi = mid }
@@ -95,8 +95,8 @@ fn compose_pair(a: u32, b: u32) -> u32 {
         return 0
     }
     let key = (u64(a) << 21) | u64(b)
-    var lo: size = 0
-    var hi: size = compose_pairs.len()
+    mut lo: size = 0
+    mut hi: size = compose_pairs.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = compose_pairs[mid]
@@ -115,8 +115,8 @@ fn compose_pair(a: u32, b: u32) -> u32 {
 // The entry of c in a decomposition table, or 0.
 fn decomp_entry(t: []u64, c: u32) -> u64 {
     let x = u64(c)
-    var lo: size = 0
-    var hi = t.len()
+    mut lo: size = 0
+    mut hi = t.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = t[mid]
@@ -152,18 +152,18 @@ fn new_run(form: Form) -> Run {
 // ones by counting, so that a hostile run of marks costs linear time.
 fn (r: inout Run) order() {
     let n = r.buf.len()
-    var i: size = 0
+    mut i: size = 0
     while i < n {
         if r.buf[i] >> 21 == 0 {
             i += 1
             continue
         }
-        var j = i
+        mut j = i
         while j < n && r.buf[j] >> 21 != 0 { j += 1 }
         if j - i <= 32 {
             for k in i + 1..j {
                 let e = r.buf[k]
-                var m = k
+                mut m = k
                 while m > i && r.buf[m - 1] >> 21 > e >> 21 {
                     r.buf[m] = r.buf[m - 1]
                     m -= 1
@@ -171,11 +171,11 @@ fn (r: inout Run) order() {
                 r.buf[m] = e
             }
         } else {
-            var counts = List[size].filled(257, 0)
+            mut counts = List[size].filled(257, 0)
             for k in i..j { counts[size(r.buf[k] >> 21) + 1] += 1 }
             let classes: size = 257
             for c in 1..classes { counts[c] += counts[c - 1] }
-            var sorted = List[u32].filled(j - i, 0)
+            mut sorted = List[u32].filled(j - i, 0)
             for k in i..j {
                 let cc = size(r.buf[k] >> 21)
                 sorted[counts[cc]] = r.buf[k]
@@ -191,12 +191,12 @@ fn (r: inout Run) order() {
 // Composes buf in place (the canonical composition algorithm).
 fn (r: inout Run) compose() {
     let n = r.buf.len()
-    var w: size = 0
-    var have_starter = false
-    var starter: size = 0
+    mut w: size = 0
+    mut have_starter = false
+    mut starter: size = 0
     // The class of the last element kept after the starter; none is
     // written as 256, and a starter kept after it as 0, which blocks.
-    var last: u32 = 256
+    mut last: u32 = 256
     for i in 0..n {
         let e = r.buf[i]
         let cc = e >> 21
@@ -262,7 +262,7 @@ fn (r: inout Run) add_rune(c: u32, out: inout strbuf) {
         return
     }
     let p = norm_prop(c)
-    var e: u64 = 0
+    mut e: u64 = 0
     if r.compat && p & 0x2000 != 0 { e = decomp_entry(decomp_compat[..], c) }
     if e == 0 && p & 0x1000 != 0 { e = decomp_entry(decomp_canon[..], c) }
     if e == 0 {
@@ -283,7 +283,7 @@ fn (r: inout Run) add_rune(c: u32, out: inout strbuf) {
 
 // Feeds the whole of s through the run.
 fn (r: inout Run) feed(s: string, out: inout strbuf) {
-    var i: size = 0
+    mut i: size = 0
     let n = s.len()
     while i < n {
         let b = s[i]
@@ -323,8 +323,8 @@ fn is_ascii(s: string) -> bool {
 /// pass through as they are.
 pub fn normalize(s: string, form: Form) -> string {
     if is_ascii(s) { return s.copy() }
-    var r = new_run(form)
-    var out = strbuf()
+    mut r = new_run(form)
+    mut out = strbuf()
     r.feed(s, &out)
     r.flush(&out)
     return out.into_string()
@@ -341,8 +341,8 @@ pub fn is_normalized(s: string, form: Form) -> bool {
         Nfkd => 13
     }
     let decomposed = !form.composes()
-    var last: u64 = 0
-    var i: size = 0
+    mut last: u64 = 0
+    mut i: size = 0
     let n = s.len()
     while i < n {
         if s[i] < 0x80 {
@@ -399,11 +399,11 @@ pub fn normalizer(form: Form) -> Normalizer {
 // piece may complete.
 fn cut_length(s: string) -> size {
     let n = s.len()
-    var back: size = 1
+    mut back: size = 1
     while back <= 3 && back <= n {
         let b = s[n - back]
         if b >= 0xC0 {
-            var need: size = 2
+            mut need: size = 2
             if b >= 0xF0 {
                 need = 4
             } else if b >= 0xE0 {
@@ -422,7 +422,7 @@ fn cut_length(s: string) -> size {
 /// The last run stays inside until more text or finish shows where it
 /// ends.
 pub fn (z: inout Normalizer) write(piece: string) -> string {
-    var out = strbuf()
+    mut out = strbuf()
     let text = if z.cut.len() > 0 { z.cut + piece } else { piece.copy() }
     let keep = cut_length(text)
     let whole = text.len() - keep
@@ -434,7 +434,7 @@ pub fn (z: inout Normalizer) write(piece: string) -> string {
 /// Ends the text and returns the rest of the output. The Normalizer is
 /// then ready for another text.
 pub fn (z: inout Normalizer) finish() -> string {
-    var out = strbuf()
+    mut out = strbuf()
     z.run.flush(&out)
     // A sequence the text ended inside is not UTF-8: it passes through.
     out.push(z.cut)

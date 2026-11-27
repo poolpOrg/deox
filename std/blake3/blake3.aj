@@ -3,7 +3,7 @@
 // one-shot sum, and a streaming Hasher that is also an io.Writer.
 //
 //   blake3.hex_sum("abc")
-//   var h = blake3.new()
+//   mut h = blake3.new()
 //   h.update(chunk)
 //   let digest = h.sum()
 //
@@ -98,22 +98,22 @@ fn word(s: string, at: size) -> u32 {
 // state is held in locals and G is written out, since this is where
 // all of the time goes.
 fn mix(s: inout [16]u32, m: [16]u32) {
-    var s0 = s[0]
-    var s1 = s[1]
-    var s2 = s[2]
-    var s3 = s[3]
-    var s4 = s[4]
-    var s5 = s[5]
-    var s6 = s[6]
-    var s7 = s[7]
-    var s8 = s[8]
-    var s9 = s[9]
-    var s10 = s[10]
-    var s11 = s[11]
-    var s12 = s[12]
-    var s13 = s[13]
-    var s14 = s[14]
-    var s15 = s[15]
+    mut s0 = s[0]
+    mut s1 = s[1]
+    mut s2 = s[2]
+    mut s3 = s[3]
+    mut s4 = s[4]
+    mut s5 = s[5]
+    mut s6 = s[6]
+    mut s7 = s[7]
+    mut s8 = s[8]
+    mut s9 = s[9]
+    mut s10 = s[10]
+    mut s11 = s[11]
+    mut s12 = s[12]
+    mut s13 = s[13]
+    mut s14 = s[14]
+    mut s15 = s[15]
     for r in 0..size(7) {
         let k = 16 * r
         // The columns.
@@ -248,7 +248,7 @@ fn state(cv: [8]u32, counter: u64, len: u32, flags: u32) -> [16]u32 {
 // half of the compression function's output, which is all a node that
 // is not the root needs.
 fn compress(cv: inout [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) {
-    var s = state(cv, counter, len, flags)
+    mut s = state(cv, counter, len, flags)
     mix(&s, m)
     for i in 0..size(8) { cv[i] = s[i] ^ s[i + 8] }
 }
@@ -256,7 +256,7 @@ fn compress(cv: inout [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) {
 // The whole 64-byte output of the compression function, which the root
 // yields a block of for each value of the counter.
 fn compress_wide(cv: [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) -> [16]u32 {
-    var s = state(cv, counter, len, flags)
+    mut s = state(cv, counter, len, flags)
     mix(&s, m)
     for i in 0..size(8) {
         s[i] = s[i] ^ s[i + 8]
@@ -277,7 +277,7 @@ struct Node {
 }
 
 fn (n: Node) chaining() -> [8]u32 {
-    var cv = n.cv
+    mut cv = n.cv
     compress(&cv, n.m, n.counter, n.len, n.flags)
     return cv
 }
@@ -320,7 +320,7 @@ fn start(key: [8]u32, flags: u32) -> Hasher {
 }
 
 fn key_words(key: string) -> [8]u32 {
-    var words = [8]u32{}
+    mut words = [8]u32{}
     for i in 0..size(8) { words[i] = word(key, 4 * i) }
     return words
 }
@@ -342,7 +342,7 @@ pub fn new_keyed(key: string) -> Result[Hasher, Error] {
 /// names. The context should be hardcoded, unique to the application
 /// and the use, and not chosen by a user.
 pub fn new_derive_key(context: string) -> Hasher {
-    var h = start(iv, derive_key_context)
+    mut h = start(iv, derive_key_context)
     h.update(context)
     return start(key_words(h.sum()), derive_key_material)
 }
@@ -355,7 +355,7 @@ pub let hash: Hasher = new()
 
 /// The digest of data, as 32 raw bytes.
 pub fn sum(data: string) -> string {
-    var h = new()
+    mut h = new()
     h.update(data)
     return h.sum()
 }
@@ -368,7 +368,7 @@ pub fn hex_sum(data: string) -> string {
 /// The keyed hash of data under key, as 32 raw bytes: a MAC. The key
 /// must be exactly 32 bytes. Compare tags with `hmac.equal`.
 pub fn keyed(key: string, data: string) -> Result[string, Error] {
-    var h = new_keyed(key)?
+    mut h = new_keyed(key)?
     h.update(data)
     return Ok(h.sum())
 }
@@ -382,7 +382,7 @@ pub fn derive_key(context: string, material: string) -> string {
 
 /// derive_key with an output of n bytes.
 pub fn derive_key_len(context: string, material: string, n: size) -> string {
-    var h = new_derive_key(context)
+    mut h = new_derive_key(context)
     h.update(material)
     return h.sum_len(n)
 }
@@ -390,7 +390,7 @@ pub fn derive_key_len(context: string, material: string, n: size) -> string {
 // block compresses a full block of the current chunk, knowing that
 // more input follows it, and closes the chunk when it was its last.
 fn (h: inout Hasher) block(m: [16]u32) {
-    var flags = h.flags
+    mut flags = h.flags
     if h.blocks == 0 { flags = flags | chunk_start }
     if h.blocks < 15 {
         compress(&h.cv, m, h.counter, 64, flags)
@@ -409,12 +409,12 @@ fn (h: inout Hasher) block(m: [16]u32) {
 // in it is a subtree this chunk completes: its left half is on top of
 // the stack and its right half is the value in hand.
 fn (h: inout Hasher) push_chunk() {
-    var cv = h.cv
-    var total = h.counter
+    mut cv = h.cv
+    mut total = h.counter
     while total & 1 == 0 {
         h.depth -= 1
         let at = 8 * h.depth
-        var m = [16]u32{}
+        mut m = [16]u32{}
         for i in 0..size(8) {
             m[i] = h.stack[at + i]
             m[i + 8] = cv[i]
@@ -431,7 +431,7 @@ fn (h: inout Hasher) push_chunk() {
 /// Feeds data to the hash.
 pub fn (h: inout Hasher) update(data: string) {
     let n = data.len()
-    var at: size = 0
+    mut at: size = 0
     if h.held > 0 {
         while h.held < 64 && at < n {
             h.buf[h.held] = data[at]
@@ -440,7 +440,7 @@ pub fn (h: inout Hasher) update(data: string) {
         }
         if at == n { return }
         // The buffer is full and more follows it.
-        var m = [16]u32{}
+        mut m = [16]u32{}
         for i in 0..size(16) {
             let j = 4 * i
             m[i] = u32(h.buf[j]) | (u32(h.buf[j + 1]) << 8) | (u32(h.buf[j + 2]) << 16) | (u32(h.buf[j + 3]) << 24)
@@ -452,7 +452,7 @@ pub fn (h: inout Hasher) update(data: string) {
     // that one waits in the buffer even when it is full.
     while at + 64 < n {
         let b = data[at..at + 64]
-        var m = [16]u32{}
+        mut m = [16]u32{}
         for i in 0..size(16) { m[i] = word(b, 4 * i) }
         h.block(m)
         at += 64
@@ -470,7 +470,7 @@ pub fn (h: inout Hasher) update_bytes(data: []u8) {
     for i in 0..data.len() {
         if h.held == 64 {
             // The buffer is full and more follows it.
-            var m = [16]u32{}
+            mut m = [16]u32{}
             for k in 0..size(16) {
                 let j = 4 * k
                 m[k] = u32(h.buf[j]) | (u32(h.buf[j + 1]) << 8) | (u32(h.buf[j + 2]) << 16) | (u32(h.buf[j + 3]) << 24)
@@ -492,16 +492,16 @@ pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
 // The root of the tree over everything fed so far: the chunk in
 // progress, folded with the stack from its top down.
 fn (h: Hasher) root_node() -> Node {
-    var m = [16]u32{}
+    mut m = [16]u32{}
     for i in 0..h.held { m[i / 4] = m[i / 4] | (u32(h.buf[i]) << u32(8 * (i % 4))) }
-    var flags = h.flags | chunk_end
+    mut flags = h.flags | chunk_end
     if h.blocks == 0 { flags = flags | chunk_start }
-    var node = Node{ cv: h.cv, m: m, counter: h.counter, len: u32(h.held), flags: flags }
-    var left = h.depth
+    mut node = Node{ cv: h.cv, m: m, counter: h.counter, len: u32(h.held), flags: flags }
+    mut left = h.depth
     while left > 0 {
         left -= 1
         let right = node.chaining()
-        var pm = [16]u32{}
+        mut pm = [16]u32{}
         for i in 0..size(8) {
             pm[i] = h.stack[8 * left + i]
             pm[i + 8] = right[i]
@@ -546,7 +546,7 @@ pub fn (h: Hasher) digest_size() -> size {
 /// n: `sum_len(32)` is `sum()`, and a shorter output is the start of a
 /// longer one. The hasher is unchanged and can take more.
 pub fn (h: Hasher) sum_len(n: size) -> string {
-    var out = h.xof()
+    mut out = h.xof()
     return out.take(n)
 }
 
@@ -578,9 +578,9 @@ let stream_end: u64 = 0xFFFF_FFFF_FFFF_FFFF
 /// The next n bytes of the output. The stream ends 2^64 - 1 bytes
 /// from its start, and only there is the result shorter than n.
 pub fn (o: inout Output) take(n: size) -> string {
-    var left = n
+    mut left = n
     if u64(left) > stream_end - o.pos { left = size(stream_end - o.pos) }
-    var out = strbuf()
+    mut out = strbuf()
     while left > 0 {
         let index = o.pos / 64
         if !o.fresh || o.cached_at != index {
@@ -588,8 +588,8 @@ pub fn (o: inout Output) take(n: size) -> string {
             o.cached_at = index
             o.fresh = true
         }
-        var i = size(o.pos % 64)
-        var took: size = 0
+        mut i = size(o.pos % 64)
+        mut took: size = 0
         while i < 64 && took < left {
             let w = o.cached[i / 4]
             if i % 4 == 0 && left - took >= 4 {

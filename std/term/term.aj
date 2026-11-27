@@ -108,7 +108,7 @@ pub fn (r: Raw) write(data: string) -> Result[(), io.Error] {
 /// Puts the terminal back as it was, now, and says whether that
 /// worked; dropping the Raw does the same without saying.
 pub fn (r: own Raw) restore() -> Result[(), io.Error] {
-    var done = r
+    mut done = r
     done.active = false
     return rt_set_attrs(fd(done.file), done.saved)
 }
@@ -151,13 +151,13 @@ pub fn read_password(prompt: string) -> Result[string, io.Error] {
 
 // One line from f, a byte at a time so that nothing past it is taken.
 fn read_line(f: os.File) -> Result[string, io.Error] {
-    var sb = strbuf()
+    mut sb = strbuf()
     loop {
         let b = f.read(1)?
         if b.len() == 0 || b[0] == '\n' { break }
         sb.push_byte(b[0])
     }
-    var line = sb.into_string()
+    mut line = sb.into_string()
     if strings.ends_with(line, "\r") { line = line[..line.len() - 1].copy() }
     return Ok(line)
 }

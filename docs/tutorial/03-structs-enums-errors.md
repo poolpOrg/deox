@@ -77,7 +77,7 @@ fn run(a: inout Account, line: string) -> Result[(), BankError] {
 }
 
 fn main() {
-    var acct = Account{ owner: "ada", balance: 100 }
+    mut acct = Account{ owner: "ada", balance: 100 }
     for line in ["deposit 50", "withdraw 500", "withdraw ten", "rename grace", "audit", "close"] {
         match run(&acct, line) {
             Ok(_)  => print(f"{line}: ok, {acct.describe()}")
@@ -195,7 +195,7 @@ fn main() {
     let tip = Money{ cents: 50 }
     print(f"{coffee + tip} and back: {coffee + tip + -tip}")
 
-    var order = Order.Cancelled
+    mut order = Order.Cancelled
     add_item(&order, coffee)
     add_item(&order, tip)
     if let Open(items, total) = order {

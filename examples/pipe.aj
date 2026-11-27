@@ -77,7 +77,7 @@ fn is_prime(n: int) -> bool {
     if n < 2 { return false }
     if n < 4 { return true }
     if n % 2 == 0 || n % 3 == 0 { return false }
-    var i = 5
+    mut i = 5
     while i <= n / i {
         if n % i == 0 || n % (i + 2) == 0 { return false }
         i += 6
@@ -87,7 +87,7 @@ fn is_prime(n: int) -> bool {
 
 // emit sends v unless the context is done first.
 fn emit[T: shareable](out: chan T, v: own T, ctx: context.Context) -> bool {
-    var sent = false
+    mut sent = false
     select {
         case out <- v:
             sent = true
@@ -120,7 +120,7 @@ fn generator(src: own Source, out: own chan string, ctx: own context.Context, c:
 // the context is done. A line that is not a number ends the run.
 fn worker(jobs: own chan string, out: own chan Tested, errs: own chan string, ctx: own context.Context, c: own Counters, wg: own sync.WaitGroup) {
     loop {
-        var line = ""
+        mut line = ""
         select {
             case j := <-jobs:
                 line = j or break
@@ -193,7 +193,7 @@ fn run(src: own Source, opts: Options, parent: context.Context) -> Outcome {
     }
     spawn close_after(forwarders, merged.copy(), wg.copy())
 
-    var out = Outcome{ ended: Complete, counted: 0, primes: 0, by_digit: [10]int{}, generated: 0, tested: 0, merged: 0, drained: false }
+    mut out = Outcome{ ended: Complete, counted: 0, primes: 0, by_digit: [10]int{}, generated: 0, tested: 0, merged: 0, drained: false }
     loop {
         select {
             case t := <-merged:
@@ -267,7 +267,7 @@ fn selftest() {
     print(f"run past its deadline: {late.ended.message()}")
     print(f"  stopped early: {late.counted < 2000000000}; drained: {late.drained}")
 
-    var lines = List[string]()
+    mut lines = List[string]()
     for n in 1..=4000 { lines.push(if n == 2500 { "25oo" } else { f" {n} " }) }
     let bad = run(Lines(lines: lines), Options{ workers: 4, stop_after: 0, grace: grace }, root)
     print(f"run with a bad line: {bad.ended.message()}")
@@ -281,7 +281,7 @@ fn main() -> Result[(), Error] {
         selftest()
         return Ok(())
     }
-    var flags = flag.set("pipe", "primes by last digit, through a pipeline of tasks")
+    mut flags = flag.set("pipe", "primes by last digit, through a pipeline of tasks")
     flags.int("workers", "w", 4, "number of testing tasks")
     flags.int("limit", "n", 100000, "test 1..limit when no file is given")
     flags.duration("deadline", "d", time.seconds(0), "give up after this long; 0 for never")
@@ -295,7 +295,7 @@ fn main() -> Result[(), Error] {
         Some(name) => Source.Lines(lines: os.read_lines(name)?)
         None       => Source.Count(limit: flags.get_int("limit"))
     }
-    var ctx = context.background()
+    mut ctx = context.background()
     if flags.get_duration("deadline") > time.seconds(0) { ctx = context.with_timeout(ctx, flags.get_duration("deadline")) }
     let out = run(src, Options{ workers: workers, stop_after: 0, grace: time.seconds(2) }, ctx)
     print(f"{out.primes} primes in {out.counted} numbers, {workers} workers")

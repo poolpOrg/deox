@@ -2,7 +2,7 @@
 // sum and a streaming Hasher that is also an io.Writer.
 //
 //   sha1.hex_sum("abc")
-//   var h = sha1.new()
+//   mut h = sha1.new()
 //   h.update(chunk)
 //   let digest = h.sum()
 //
@@ -53,7 +53,7 @@ pub let hash: Hasher = new()
 
 /// The digest of s, as 20 raw bytes.
 pub fn sum(s: string) -> string {
-    var h = new()
+    mut h = new()
     h.update(s)
     return h.sum()
 }
@@ -70,27 +70,27 @@ pub fn hex_sum(s: string) -> string {
 // plays b, and the roles turn by one, so nothing is moved between
 // rounds. The schedule is extended in place, word t over word t - 16.
 fn compress(st: inout [5]u32, m: [16]u32) {
-    var x0 = st[0]
-    var x1 = st[1]
-    var x2 = st[2]
-    var x3 = st[3]
-    var x4 = st[4]
-    var w0 = m[0]
-    var w1 = m[1]
-    var w2 = m[2]
-    var w3 = m[3]
-    var w4 = m[4]
-    var w5 = m[5]
-    var w6 = m[6]
-    var w7 = m[7]
-    var w8 = m[8]
-    var w9 = m[9]
-    var w10 = m[10]
-    var w11 = m[11]
-    var w12 = m[12]
-    var w13 = m[13]
-    var w14 = m[14]
-    var w15 = m[15]
+    mut x0 = st[0]
+    mut x1 = st[1]
+    mut x2 = st[2]
+    mut x3 = st[3]
+    mut x4 = st[4]
+    mut w0 = m[0]
+    mut w1 = m[1]
+    mut w2 = m[2]
+    mut w3 = m[3]
+    mut w4 = m[4]
+    mut w5 = m[5]
+    mut w6 = m[6]
+    mut w7 = m[7]
+    mut w8 = m[8]
+    mut w9 = m[9]
+    mut w10 = m[10]
+    mut w11 = m[11]
+    mut w12 = m[12]
+    mut w13 = m[13]
+    mut w14 = m[14]
+    mut w15 = m[15]
     x4 = u32.wrapping_add(u32.wrapping_add(u32.wrapping_add(u32.wrapping_add(x4, ((x0 << 5) | (x0 >> 27))), x3 ^ (x1 & (x2 ^ x3))), 0x5a827999), w0)
     x1 = ((x1 << 30) | (x1 >> 2))
     x3 = u32.wrapping_add(u32.wrapping_add(u32.wrapping_add(u32.wrapping_add(x3, ((x4 << 5) | (x4 >> 27))), x2 ^ (x0 & (x1 ^ x2))), 0x5a827999), w1)
@@ -388,7 +388,7 @@ fn compress(st: inout [5]u32, m: [16]u32) {
 
 // The sixteen big-endian words of a buffered block.
 fn words(b: [64]u8) -> [16]u32 {
-    var m = [16]u32{}
+    mut m = [16]u32{}
     for i in 0..size(16) {
         let j = 4 * i
         m[i] = (u32(b[j]) << 24) | (u32(b[j + 1]) << 16) | (u32(b[j + 2]) << 8) | u32(b[j + 3])
@@ -400,7 +400,7 @@ fn words(b: [64]u8) -> [16]u32 {
 pub fn (h: inout Hasher) update(data: string) {
     let n = data.len()
     h.total = u64.wrapping_add(h.total, u64(n))
-    var at: size = 0
+    mut at: size = 0
     if h.held > 0 {
         while h.held < 64 && at < n {
             h.buf[h.held] = data[at]
@@ -464,9 +464,9 @@ pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
 /// The digest of everything fed so far, as 20 raw bytes. The hasher
 /// is unchanged and can take more.
 pub fn (h: Hasher) sum() -> string {
-    var d = [64]u8{}
+    mut d = [64]u8{}
     h.sum_into(&d)
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..digest_size { out.push_byte(d[i]) }
     return out.into_string()
 }
@@ -478,8 +478,8 @@ pub fn (h: Hasher) sum_into(out: inout [64]u8) {
     // The padding: a 1 bit, zeros, and the length in bits as 64 bits
     // at the end of a block, which is the next block when fewer than
     // eight bytes are left in this one.
-    var st = h.h
-    var block = h.buf
+    mut st = h.h
+    mut block = h.buf
     block[h.held] = 0x80
     for i in h.held + 1..size(64) { block[i] = 0 }
     if h.held >= 56 {

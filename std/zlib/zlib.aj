@@ -40,11 +40,11 @@ pub fn compress(data: string, level: int) -> string {
     // CMF: DEFLATE with a 32 KiB window. FLG: how hard the compressor
     // tried, and five bits that make the pair a multiple of 31.
     let effort: u16 = if lv < 2 { 0 } else if lv < 6 { 1 } else if lv == 6 { 2 } else { 3 }
-    var head: u16 = 0x7800 | effort << 6
+    mut head: u16 = 0x7800 | effort << 6
     head += 31 - head % 31
-    var out = strbuf()
+    mut out = strbuf()
     binary.push_u16_be(&out, head)
-    var d = flate.deflater(lv)
+    mut d = flate.deflater(lv)
     d.add(&out, data, true)
     binary.push_u32_be(&out, hash.adler32(data))
     return out.into_string()
@@ -58,7 +58,7 @@ pub fn decompress(data: string, max: size = flate.default_max_output) -> Result[
     if data[0] >> 4 > 7 { return Err(Header(why: "a window larger than 32 KiB")) }
     if binary.u16_be(data, 0) % 31 != 0 { return Err(Header(why: "the header's check bits do not match")) }
     if data[1] & 0x20 != 0 { return Err(Header(why: "a preset dictionary is needed")) }
-    var out = strbuf()
+    mut out = strbuf()
     let used = flate.inflate_into(&out, data[2..], max)?
     let body = out.into_string()
     let at = 2 + used

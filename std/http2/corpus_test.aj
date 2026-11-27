@@ -13,7 +13,7 @@ import "strings"
 
 // The fields of one case, in order.
 fn case_headers(c: json.Value) -> List[Field] {
-    var out = List[Field]()
+    mut out = List[Field]()
     let headers = c.get("headers") or return out
     for i in 0..headers.len() {
         let one = headers.at(i) or break
@@ -48,15 +48,15 @@ fn story(path: string) -> json.Value {
         print("skipped: ALJUNA_HPACK_CORPUS names no checkout of http2jp/hpack-test-case")
         return
     }
-    var dirs = os.list_dir(root) or panic("listing " + root)
+    mut dirs = os.list_dir(root) or panic("listing " + root)
     dirs.sort(fn(a, b) => a < b)
-    var implementations = 0
-    var stories = 0
-    var cases = 0
-    var fields: size = 0
+    mut implementations = 0
+    mut stories = 0
+    mut cases = 0
+    mut fields: size = 0
     for dir in dirs {
         if dir == "raw-data" || !os.is_dir(root + "/" + dir) { continue }
-        var names = os.list_dir(root + "/" + dir) or panic("listing " + dir)
+        mut names = os.list_dir(root + "/" + dir) or panic("listing " + dir)
         names.sort(fn(a, b) => a < b)
         implementations += 1
         for name in names {
@@ -64,7 +64,7 @@ fn story(path: string) -> json.Value {
             let s = story(f"{root}/{dir}/{name}")
             let list = s.get("cases") or panic(f"{dir}/{name}: no cases")
             // One connection per story: the table lives across its cases.
-            var d = decoder(4096)
+            mut d = decoder(4096)
             stories += 1
             for i in 0..list.len() {
                 let c = list.at(i) or break
@@ -88,18 +88,18 @@ fn story(path: string) -> json.Value {
 
     let out = os.env("ALJUNA_HPACK_OUT") or ""
     if out.len() == 0 { return }
-    var raw = os.list_dir(root + "/raw-data") or panic("listing raw-data")
+    mut raw = os.list_dir(root + "/raw-data") or panic("listing raw-data")
     raw.sort(fn(a, b) => a < b)
-    var encoded = 0
-    var wire_bytes: size = 0
-    var plain_bytes: size = 0
+    mut encoded = 0
+    mut wire_bytes: size = 0
+    mut plain_bytes: size = 0
     for name in raw {
         if !strings.ends_with(name, ".json") { continue }
         let s = story(f"{root}/raw-data/{name}")
         let list = s.get("cases") or panic("no cases")
-        var e = encoder(4096)
-        var d = decoder(4096)
-        var lines = List[string]()
+        mut e = encoder(4096)
+        mut d = decoder(4096)
+        mut lines = List[string]()
         for i in 0..list.len() {
             let want = case_headers(list.at(i) or break)
             let wire = e.encode(want)

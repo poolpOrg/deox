@@ -45,15 +45,15 @@ fn bounded[K: hashable + equatable + copyable, T: equatable](m: Map[K, int], xs:
 }
 
 fn main() {
-    var files = Map[Key, int]()
+    mut files = Map[Key, int]()
     discard files.keys()  // ERROR "keys() copies the keys, and Key cannot be copied; walk the map with for (k, v) in m"
-    var fs = List[Opaque]()
+    mut fs = List[Opaque]()
     let probe = Opaque{ f: fn(x) => x }
     discard fs.contains(probe)  // ERROR "contains() compares the elements with ==, and Opaque cannot be compared; give Opaque an equals(other) -> bool method"
     discard fs.index_of(probe)  // ERROR "index_of() compares the elements with ==, and Opaque cannot be compared"
-    var held = Set[Key]()
+    mut held = Set[Key]()
     discard held.items()  // ERROR "items() copies the members, and Key cannot be copied; walk the set with for x in s"
-    var names = Map[string, int]()
+    mut names = Map[string, int]()
     discard names.keys()
     discard names.contains("a")
 }

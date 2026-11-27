@@ -17,7 +17,7 @@ fn classify(n: int) -> string {
 
 fn main() {
     let limit = 5  // immutable, inferred int
-    var total = 0  // mutable
+    mut total = 0  // mutable
     for i in 0..limit {
         total += i * i
     }
@@ -33,8 +33,8 @@ fn main() {
     let (n, word) = pair
     print(f"{n} is spelled {word}")
 
-    var x = 27
-    var steps = 0
+    mut x = 27
+    mut steps = 0
     while x != 1 {
         x = if x % 2 == 0 { x / 2 } else { 3 * x + 1 }
         steps += 1
@@ -45,7 +45,7 @@ fn main() {
         print(f"{v} is {classify(v)}")
     }
 
-    var countdown = 3
+    mut countdown = 3
     loop {
         if countdown == 0 { break }
         countdown -= 1
@@ -67,7 +67,7 @@ sum of squares below 5: 30
 
 ## Bindings
 
-`let` binds a name once. `var` binds one that may be assigned again.
+`let` binds a name once. `mut` binds one that may be assigned again.
 The type is inferred from the value, or written after a colon:
 `let small: u8 = 200`. Types always follow names, in parameters too:
 `fn classify(n: int) -> string`.
@@ -103,7 +103,7 @@ Arithmetic that overflows is not silent either. This program compiles:
 
 ```aj file=code/02_overflow.aj
 fn main() {
-    var x: u8 = 250
+    mut x: u8 = 250
     for _ in 0..10 {
         x += 1
     }

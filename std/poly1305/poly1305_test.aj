@@ -10,8 +10,8 @@ fn unhex(s: string) -> string {
 
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
-    var x = seed * 2 + 1
-    var sb = strbuf()
+    mut x = seed * 2 + 1
+    mut sb = strbuf()
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
@@ -38,7 +38,7 @@ fn check(name: string, lines: []string) {
         assert(got == want, f"{name} vector {i}: {hex.encode(got)}, not {f[2]}")
         assert(verify(key, msg, want) or false, f"{name} vector {i} does not verify")
         // A byte at a time, which sends every block through the buffer.
-        var m = mac(key)
+        mut m = mac(key)
         for j in 0..msg.len() { m.update(msg[j..j + 1]) }
         assert(m.sum() == want, f"{name} vector {i}, a byte at a time")
     }
@@ -65,7 +65,7 @@ fn check(name: string, lines: []string) {
         let msg = noise(u64(n) + 2, n)
         let whole = tag_of(key, msg)
         for cut in 0..n + 1 {
-            var m = mac(key)
+            mut m = mac(key)
             m.update(msg[..cut])
             m.update("")
             m.update(msg[cut..])
@@ -78,9 +78,9 @@ fn check(name: string, lines: []string) {
     let key = noise(3, 32)
     let msg = noise(4, 100003)
     let whole = tag_of(key, msg)
-    var m = mac(key)
-    var at: size = 0
-    var step: size = 1
+    mut m = mac(key)
+    mut at: size = 0
+    mut step: size = 1
     while at < msg.len() {
         let end = if at + step > msg.len() { msg.len() } else { at + step }
         m.update(msg[at..end])
@@ -98,14 +98,14 @@ fn feed[W: io.Writer](w: inout W, data: string) -> Result[(), io.Error] {
 @test fn sum_leaves_the_state_alone() {
     let key = noise(5, 32)
     let msg = noise(6, 77)
-    var m = mac(key)
+    mut m = mac(key)
     m.update(msg[..40])
     let early = m.sum()
     assert(early == tag_of(key, msg[..40]), "the tag of the first part")
     assert(m.sum() == early, "sum twice")
     m.update(msg[40..])
     assert(m.sum() == tag_of(key, msg), "more can follow a sum")
-    var w = mac(key)
+    mut w = mac(key)
     feed(&w, msg) or panic("a Mac never fails to write")
     assert(w.sum() == tag_of(key, msg), "through io.Writer")
     assert(tag_of(key, msg).len() == tag_size, "a tag is 16 bytes")
@@ -137,7 +137,7 @@ fn feed[W: io.Writer](w: inout W, data: string) -> Result[(), io.Error] {
         let n = size(strings.parse_int(f[0]) or panic("a length"))
         let msg = strings.repeat("\xff", n)
         assert(hex.encode(tag_of(ff, msg)) == f[1], f"{n} bytes of ones: {hex.encode(tag_of(ff, msg))}")
-        var m = mac(ff)
+        mut m = mac(ff)
         for j in 0..n { m.update(msg[j..j + 1]) }
         assert(hex.encode(m.sum()) == f[1], f"{n} bytes of ones, a byte at a time")
     }
@@ -149,7 +149,7 @@ fn feed[W: io.Writer](w: inout W, data: string) -> Result[(), io.Error] {
     let tag = tag_of(key, msg)
     assert(verify(key, msg, tag) or false, "the tag verifies")
     for i in 0..8 * tag_size {
-        var t = strbuf()
+        mut t = strbuf()
         for j in 0..tag_size { t.push_byte(if j == i / 8 { tag[j] ^ (u8(1) << u8(i % 8)) } else { tag[j] }) }
         assert(!(verify(key, msg, t.into_string()) or true), f"bit {i} of the tag flipped")
     }

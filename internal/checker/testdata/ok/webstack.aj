@@ -11,7 +11,7 @@ import "sync"
 import "websocket"
 
 fn shout(conn: own websocket.Conn) {
-    var c = conn
+    mut c = conn
     loop {
         let m = c.read() or break
         let answer = match m {
@@ -24,13 +24,13 @@ fn shout(conn: own websocket.Conn) {
 
 fn handle(req: http.Request) -> http.Response {
     if req.path() == "/ws" {
-        var o = websocket.options()
+        mut o = websocket.options()
         o.compression = true
         o.subprotocols.push("shout.v1")
         return websocket.upgrade(req, o, shout)
     }
     if req.path() == "/sum" {
-        var total = 0
+        mut total = 0
         for word in strings.fields(req.body) { total += strings.parse_int(word) or 0 }
         return http.response(200, f"{req.proto} {req.method} sum={total}")
     }
@@ -50,17 +50,17 @@ fn show(m: websocket.Message) -> string {
 }
 
 fn websockets(addr: string) -> Result[(), Error] {
-    var o = websocket.options()
+    mut o = websocket.options()
     o.compression = true
     o.subprotocols.push("shout.v2")
     o.subprotocols.push("shout.v1")
-    var c = websocket.dial(f"ws://{addr}/ws", o)?
+    mut c = websocket.dial(f"ws://{addr}/ws", o)?
     print(f"websocket: subprotocol {c.subprotocol()}, compressed {c.is_compressed()}")
     c.write_text("hello, websocket")?
     print("  " + show(c.read()?))
     c.write_binary(strings.repeat("abc", 30000))?
     print("  " + show(c.read()?))
-    var w = c.text_writer()?
+    mut w = c.text_writer()?
     for part in ["a message ", "written ", "in parts"] { w.write(part)? }
     w.close()?
     print("  " + show(c.read()?))
@@ -87,7 +87,7 @@ fn sum(cc: http2.ClientConn, base: string, numbers: string) -> Result[string, Er
 }
 
 fn adder(cc: own http2.ClientConn, base: own string, n: int, out: own chan (int, string), wg: own sync.WaitGroup) {
-    var numbers = strbuf()
+    mut numbers = strbuf()
     for i in 0..n + 1 { numbers.push(f"{i} ") }
     out <- (n, sum(cc, base, numbers.into_string()) or "failed")
     wg.done()
@@ -104,7 +104,7 @@ fn http2s(addr: string) -> Result[(), Error] {
     wg.add(12)
     for n in 0..12 { spawn adder(cc.copy(), base.copy(), n * 100, out.copy(), wg.copy()) }
     wg.wait()
-    var right = 0
+    mut right = 0
     for _ in 0..12 {
         let (n, body) = <-out or break
         if body == f"HTTP/2 POST sum={n * (n + 1) / 2}" { right += 1 }

@@ -15,7 +15,7 @@ fn system_temp_dir() -> string {
 // colon after a drive letter is not one, so the drive itself is never
 // taken for a directory to make.
 fn last_separator(path: string) -> Option[size] {
-    var i = path.len()
+    mut i = path.len()
     while i > 0 {
         i -= 1
         if path[i] == '/' || path[i] == '\\' {

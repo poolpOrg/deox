@@ -27,7 +27,7 @@ fn main() {
     let out = chan int(1024)
     let t1 = time.now()
     for _ in 0..n { spawn one(out.copy()) }
-    var sum = 0
+    mut sum = 0
     for _ in 0..n { sum += <-out or 0 }
     let storm = time.millis(time.now() - t1)
     print(f"pingpong {rounds} round trips: {pingpong} ms")

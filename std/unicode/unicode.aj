@@ -24,8 +24,8 @@ let none: u32 = 0xFFFFFFFF
 // Whether c is in a class table (tables.aj describes the entries).
 fn in_class(t: []u64, c: u32) -> bool {
     let x = u64(c)
-    var lo: size = 0
-    var hi = t.len()
+    mut lo: size = 0
+    mut hi = t.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = t[mid]
@@ -45,8 +45,8 @@ fn in_class(t: []u64, c: u32) -> bool {
 // What a table of case runs maps c to, or none.
 fn find_run(t: []u64, c: u32) -> u32 {
     let x = u64(c)
-    var lo: size = 0
-    var hi = t.len()
+    mut lo: size = 0
+    mut hi = t.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = t[mid]
@@ -114,8 +114,8 @@ pub fn title(r: rune) -> rune {
 /// the Kelvin sign U+212A, and that gives 'K'.
 pub fn simple_fold(r: rune) -> rune {
     let x = u64(u32(r))
-    var lo: size = 0
-    var hi: size = fold_orbits.len()
+    mut lo: size = 0
+    mut hi: size = fold_orbits.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = fold_orbits[mid]
@@ -204,9 +204,9 @@ pub fn is_control(r: rune) -> bool {
 pub fn decode_rune(s: string, i: size) -> (rune, size) {
     let b0 = u32(s[i])
     if b0 < 0x80 { return (rune(b0), 1) }
-    var need: size = 0
-    var cp: u32 = 0
-    var min: u32 = 0
+    mut need: size = 0
+    mut cp: u32 = 0
+    mut min: u32 = 0
     if b0 >= 0xC2 && b0 <= 0xDF {
         need = 1
         cp = b0 & 0x1F
@@ -277,8 +277,8 @@ let to_title_case: int = 2
 // sequence is copied as it is: a string is bytes (SPEC §5.1), and
 // changing case must not destroy the ones that are not text.
 fn convert(s: string, mode: int) -> string {
-    var sb = strbuf()
-    var i: size = 0
+    mut sb = strbuf()
+    mut i: size = 0
     while i < s.len() {
         let b = s[i]
         if b < 0x80 {
@@ -338,8 +338,8 @@ pub fn to_title(s: string) -> string {
 
 // Whether two different runes are equal under simple case folding.
 fn fold_equal(a: rune, b: rune) -> bool {
-    var lo = u32(a)
-    var hi = u32(b)
+    mut lo = u32(a)
+    mut hi = u32(b)
     if hi < lo {
         lo = u32(b)
         hi = u32(a)
@@ -347,7 +347,7 @@ fn fold_equal(a: rune, b: rune) -> bool {
     if hi < 0x80 { return lo >= 65 && lo <= 90 && hi == lo + 32 }
     // Walk the orbit of the smaller one upwards; it wraps to its
     // smallest member after the largest.
-    var r = u32(simple_fold(rune(lo)))
+    mut r = u32(simple_fold(rune(lo)))
     while r != lo && r < hi { r = u32(simple_fold(rune(r))) }
     return r == hi
 }
@@ -357,8 +357,8 @@ fn fold_equal(a: rune, b: rune) -> bool {
 /// "STRASSE", and nothing is normalised. Bytes that are not UTF-8 are
 /// equal only to the same bytes.
 pub fn equal_fold(a: string, b: string) -> bool {
-    var i: size = 0
-    var j: size = 0
+    mut i: size = 0
+    mut j: size = 0
     while i < a.len() && j < b.len() {
         let x = a[i]
         let y = b[j]

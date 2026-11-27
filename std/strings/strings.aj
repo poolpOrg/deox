@@ -110,8 +110,8 @@ pub fn (it: inout Runes) next() -> Option[rune] {
 
 /// The number of runes in s.
 pub fn rune_count(s: string) -> size {
-    var n: size = 0
-    var i: size = 0
+    mut n: size = 0
+    mut i: size = 0
     while i < s.len() {
         let (_, w) = decode_rune(s, i)
         i += w
@@ -131,7 +131,7 @@ pub fn rune_len(r: rune) -> size {
 
 /// The runes joined into a string.
 pub fn from_runes(rs: List[rune]) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for r in rs { sb.push_rune(r) }
     return sb.into_string()
 }
@@ -231,8 +231,8 @@ fn has_byte(set: string, b: u8) -> bool {
 
 /// s without leading and trailing bytes from cutset.
 pub fn trim(s: string, cutset: string) -> string {
-    var lo: size = 0
-    var hi = s.len()
+    mut lo: size = 0
+    mut hi = s.len()
     while lo < hi && has_byte(cutset, s[lo]) { lo += 1 }
     while hi > lo && has_byte(cutset, s[hi - 1]) { hi -= 1 }
     return s[lo..hi].copy()
@@ -241,7 +241,7 @@ pub fn trim(s: string, cutset: string) -> string {
 /// s without leading bytes from cutset. cutset is a set of bytes, not
 /// a prefix: for that, trim_prefix.
 pub fn trim_left(s: string, cutset: string) -> string {
-    var lo: size = 0
+    mut lo: size = 0
     while lo < s.len() && has_byte(cutset, s[lo]) { lo += 1 }
     return s[lo..].copy()
 }
@@ -249,7 +249,7 @@ pub fn trim_left(s: string, cutset: string) -> string {
 /// s without trailing bytes from cutset. cutset is a set of bytes, not
 /// a suffix: for that, trim_suffix.
 pub fn trim_right(s: string, cutset: string) -> string {
-    var hi = s.len()
+    mut hi = s.len()
     while hi > 0 && has_byte(cutset, s[hi - 1]) { hi -= 1 }
     return s[..hi].copy()
 }
@@ -271,18 +271,18 @@ pub fn trim_suffix(s: string, suffix: string) -> string {
 /// carriage return before it; a final newline ends the last line
 /// rather than starting an empty one.
 pub fn lines(s: string) -> List[string] {
-    var out = List[string]()
-    var start: size = 0
+    mut out = List[string]()
+    mut start: size = 0
     for i in 0..s.len() {
         if s[i] == 10 {
-            var end = i
+            mut end = i
             if end > start && s[end - 1] == 13 { end -= 1 }
             out.push(s[start..end].copy())
             start = i + 1
         }
     }
     if start < s.len() {
-        var end = s.len()
+        mut end = s.len()
         if end > start && s[end - 1] == 13 { end -= 1 }
         out.push(s[start..end].copy())
     }
@@ -293,8 +293,8 @@ pub fn lines(s: string) -> List[string] {
 /// of s plus one for an empty sub.
 pub fn count(s: string, sub: string) -> size {
     if sub.len() == 0 { return s.len() + 1 }
-    var n: size = 0
-    var pos: size = 0
+    mut n: size = 0
+    mut pos: size = 0
     while pos <= s.len() {
         let rel = index(s[pos..], sub) or break
         n += 1
@@ -307,9 +307,9 @@ pub fn count(s: string, sub: string) -> size {
 /// pieces when n is 0. As split does, an empty sep cuts off one byte
 /// at a time, and gives no pieces for an empty s.
 pub fn split_n(s: string, sep: string, n: size) -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     if n == 0 { return out }
-    var pos: size = 0
+    mut pos: size = 0
     if sep.len() == 0 {
         if s.len() == 0 { return out }
         while out.len() + 1 < n && pos + 1 < s.len() {
@@ -332,8 +332,8 @@ pub fn split_n(s: string, sep: string, n: size) -> List[string] {
 pub fn pad_left(s: string, width: size, pad: string) -> string {
     let have = rune_count(s)
     if have >= width || pad.len() == 0 { return s.copy() }
-    var sb = strbuf()
-    var n = have
+    mut sb = strbuf()
+    mut n = have
     while n < width {
         sb.push(pad)
         n += rune_count(pad)
@@ -346,9 +346,9 @@ pub fn pad_left(s: string, width: size, pad: string) -> string {
 pub fn pad_right(s: string, width: size, pad: string) -> string {
     let have = rune_count(s)
     if have >= width || pad.len() == 0 { return s.copy() }
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(s)
-    var n = have
+    mut n = have
     while n < width {
         sb.push(pad)
         n += rune_count(pad)
@@ -358,11 +358,11 @@ pub fn pad_right(s: string, width: size, pad: string) -> string {
 
 /// The runes of s in reverse order.
 pub fn reverse(s: string) -> string {
-    var rs = List[rune]()
-    var it = runes(s)
+    mut rs = List[rune]()
+    mut it = runes(s)
     while let Some(r) = it.next() { rs.push(r) }
-    var sb = strbuf()
-    var i = rs.len()
+    mut sb = strbuf()
+    mut i = rs.len()
     while i > 0 {
         i -= 1
         sb.push_rune(rs.get(i) or panic("reverse: index"))

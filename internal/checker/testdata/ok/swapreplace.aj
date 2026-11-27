@@ -19,7 +19,7 @@ struct Conn {
 }
 
 fn conn(k: int) -> Conn {
-    var buf = strbuf()
+    mut buf = strbuf()
     buf.push(f"buffer-{k}")
     return Conn{ buf: buf, current: Some(noisy(k)), next: None, left: noisy(k + 1), right: noisy(k + 2), hits: k }
 }
@@ -29,17 +29,17 @@ fn (c: inout Conn) flush() -> string {
 }
 
 fn main() {
-    var a = 1
-    var b = 2
+    mut a = 1
+    mut b = 2
     swap(&a, &b)
-    var s = "left".copy()
-    var t = "right".copy()
+    mut s = "left".copy()
+    mut t = "right".copy()
     swap(&s, &t)
     print(f"{a} {b} {s} {t}")
     let old = replace(&s, "new".copy())
     print(f"{old} {s} {replace(&a, 9)} {a}")
 
-    var c = conn(10)
+    mut c = conn(10)
     swap(&c.left, &c.right)
     print(f"{c.left.name} {c.right.name} {c.flush()} {c.buf.len()}")
     // The payload moves out of the field and None stays behind.
@@ -64,13 +64,13 @@ fn main() {
         Some(n) => print(f"next was {n.hits}")
         None    => print("no next")
     }
-    var xs = List[Noisy]()
+    mut xs = List[Noisy]()
     xs.push(noisy(50))
     xs.push(noisy(51))
     let first = replace(&xs[0], noisy(52))
     swap(&xs[0], &c.left)
     print(f"{first.name} {xs[0].name} {c.left.name}")
-    var o: Option[string] = None
+    mut o: Option[string] = None
     print(f"{o.take() == None} {o.replace("x".copy()) == None} {o.take() or "?"} {o == None}")
     print("end")
 }

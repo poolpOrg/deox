@@ -64,8 +64,8 @@ fn unhex(s: string) -> string {
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.aj runs.
 fn input(n: size) -> string {
-    var sb = strbuf()
-    var x: u32 = 0x20261119
+    mut sb = strbuf()
+    mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
@@ -78,7 +78,7 @@ fn input(n: size) -> string {
 fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
     let block = h.block_size()
     let sizes = [0, 1, block - 1, block, block + 1, 2 * block + 3]
-    var acc = s256.new()
+    mut acc = s256.new()
     // One loop over every pair, and not two nested ones: the C compiler
     // unrolls nested loops over small arrays into dozens of copies of
     // the body.
@@ -123,17 +123,17 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
     let block = h.block_size()
     let data = input(3 * block + 1)
     let key = data[5..37]
-    var raw = List[u8]()
+    mut raw = List[u8]()
     for i in 0..data.len() { raw.push(data[i]) }
     let keyed = new(h, key)
     assert(keyed.digest_size() == h.digest_size() && keyed.block_size() == block, f"{name}: the sizes")
     for n in 0..data.len() + 1 {
         let whole = sum(h, key, data[..n])
-        var step: size = 1
-        var at: size = 0
+        mut step: size = 1
+        mut at: size = 0
         while at <= n {
             // A Mac kept after new serves any number of messages.
-            var m = keyed.copy()
+            mut m = keyed.copy()
             m.update(data[..at])
             assert(m.sum() == sum(h, key, data[..at]), f"{name}: a tag mid-stream")
             m.update(data[at..n])
@@ -141,10 +141,10 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
             at += step
             step = if n < 2 * block { 1 } else { step * 3 % 23 + 1 }
         }
-        var m = keyed.copy()
+        mut m = keyed.copy()
         m.update_bytes(raw[..n / 2])
         m.update(data[n / 2..n])
-        var out = [64]u8{}
+        mut out = [64]u8{}
         for i in 0..size(64) { out[i] = 0xA5 }
         m.sum_into(&out)
         for i in 0..size(64) {
@@ -153,7 +153,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
         }
         assert(m.hex_sum() == hex.encode(whole), f"{name}: hex_sum")
     }
-    var m = new(h, key)
+    mut m = new(h, key)
     m.update(data)
     let tag = m.sum()
     assert(m.verify(tag) && verify(h, key, data, tag), f"{name}: verify accepts the tag")
@@ -163,7 +163,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
     // Every single bit flipped is refused.
     for i in 0..tag.len() {
         for bit in 0..8 {
-            var forged = strbuf()
+            mut forged = strbuf()
             for j in 0..tag.len() {
                 forged.push_byte(if j == i { tag[j] ^ (u8(1) << u8(bit)) } else { tag[j] })
             }
@@ -174,7 +174,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
     // A key and its zero-padded form are the same HMAC key, by the
     // construction; a key longer than the block is its digest.
     assert(sum(h, "key", "m") == sum(h, "key\x00\x00", "m"), f"{name}: zero padding of the key")
-    var kh = h.copy()
+    mut kh = h.copy()
     kh.update(data[..block + 1])
     assert(sum(h, data[..block + 1], "m") == sum(h, kh.sum(), "m"), f"{name}: a long key is hashed first")
 }
@@ -191,7 +191,7 @@ struct Chunks { data: string, pos: size }
 
 fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
-    var n = if max < 7 { max } else { 7 }
+    mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
     let out = c.data[c.pos..c.pos + n].copy()
     c.pos += n
@@ -200,8 +200,8 @@ fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
 
 @test fn a_reader_copied_into_the_mac() -> Result[(), Error] {
     let text = strings.repeat("The quick brown fox jumps over the lazy dog. ", 50)
-    var src = Chunks{ data: text.copy(), pos: 0 }
-    var m = new(s256.hash, "key")
+    mut src = Chunks{ data: text.copy(), pos: 0 }
+    mut m = new(s256.hash, "key")
     let n = io.copy(&m, &src)?
     assert(n == text.len() && m.sum() == sha256("key", text), "a Reader copied into the Mac")
     return Ok(())
@@ -216,7 +216,7 @@ fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     let msg = strings.repeat("x", 64)
     let keyed = new(s256.hash, "a key of some length")
     for _ in 0..n {
-        var m = keyed.copy()
+        mut m = keyed.copy()
         m.update(msg)
         discard m.sum()
     }

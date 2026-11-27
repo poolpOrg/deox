@@ -22,8 +22,8 @@ pub let sides: int = 4
 pub let names = ...
 let hidden_limit = 10
 
-pub var drawn = 0
-var cache_hits = 0
+pub mut drawn = 0
+mut cache_hits = 0
 
 pub fn origin() -> Point
 pub fn undocumented(a: int, b: int) -> int

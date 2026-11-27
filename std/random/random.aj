@@ -2,9 +2,9 @@
 // deterministic from its seed, and entropy from the operating system
 // to seed it when reproducibility is not wanted.
 //
-//   var r = random.new()
+//   mut r = random.new()
 //   r.below(6)                     // 0 to 5
-//   var same = random.seed(42)     // the same sequence every run
+//   mut same = random.seed(42)     // the same sequence every run
 //
 // A generator is not cryptographic. Whoever sees some of its output
 // can work out the rest, and one from `new` holds 64 bits of entropy
@@ -65,7 +65,7 @@ pub fn (r: inout Rng) chance(p: f64) -> bool {
 
 /// Puts xs in a uniformly random order.
 pub fn (r: inout Rng) shuffle[T](xs: inout List[T]) {
-    var i = xs.len()
+    mut i = xs.len()
     while i > 1 {
         let j = size(r.below(int(i)))
         i -= 1
@@ -81,7 +81,7 @@ pub fn (r: inout Rng) pick[T](xs: List[T]) -> borrow Option[T] from xs {
 
 /// A normally distributed number with mean 0 and deviation 1.
 pub fn (r: inout Rng) gaussian() -> f64 {
-    var u1 = r.float()
+    mut u1 = r.float()
     while u1 == 0.0 { u1 = r.float() }
     let u2 = r.float()
     return math.sqrt(-2.0 * math.log(u1)) * math.cos(2.0 * math.pi * u2)
@@ -89,11 +89,11 @@ pub fn (r: inout Rng) gaussian() -> f64 {
 
 /// n random bytes from the generator.
 pub fn (r: inout Rng) bytes(n: size) -> bytes {
-    var sb = strbuf()
-    var left = n
+    mut sb = strbuf()
+    mut left = n
     while left > 0 {
-        var word = r.next()
-        var k: size = 0
+        mut word = r.next()
+        mut k: size = 0
         while k < 8 && left > 0 {
             sb.push_byte(u8.truncate(word))
             word >>= 8
@@ -122,9 +122,9 @@ pub fn (r: inout Rng) uuid() -> string {
 // of the seventh, the variant in the top two bits of the ninth, and
 // the other 122 bits as they came.
 fn uuid_of(raw: bytes) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..raw.len() {
-        var b = raw[i]
+        mut b = raw[i]
         if i == 6 { b = (b & 0x0F) | 0x40 }
         if i == 8 { b = (b & 0x3F) | 0x80 }
         if i == 4 || i == 6 || i == 8 || i == 10 { sb.push("-") }

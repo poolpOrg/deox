@@ -14,7 +14,7 @@ import "time"
 
 fn parse(name: string) -> int {
     let text = os.read_file(name) or panic(f"cannot read {name}")
-    var best = 0
+    mut best = 0
     for round in 0..3 {
         let t0 = time.now()
         match json.parse(text) {
@@ -28,12 +28,12 @@ fn parse(name: string) -> int {
 }
 
 fn fill(n: int, shift: int, step: int) -> int {
-    var best = 0
+    mut best = 0
     for round in 0..3 {
         let t0 = time.now()
-        var m = Map[int, int]()
+        mut m = Map[int, int]()
         for i in 0..n { m.insert((i * step) << shift, i) }
-        var sum = 0
+        mut sum = 0
         for i in 0..n { sum += m.get((i * step) << shift) or 0 }
         if m.len() != size(n) || sum != n * (n - 1) / 2 { panic("the map lost keys") }
         let took = time.since(t0).nanos()

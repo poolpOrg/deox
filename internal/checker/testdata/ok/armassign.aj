@@ -11,9 +11,9 @@ fn parse(s: string) -> Result[int, string] {
 }
 
 fn main() {
-    var n = 0
-    var bad = 0
-    var t = Tally{ hits: [0, 0, 0], last: "" }
+    mut n = 0
+    mut bad = 0
+    mut t = Tally{ hits: [0, 0, 0], last: "" }
     let out = chan int(4)
     for s in ["a", "", "ccc"][..] {
         match parse(s) {
@@ -31,7 +31,7 @@ fn main() {
         }
     }
     close(out)
-    var sent = 0
+    mut sent = 0
     while let Some(v) = <-out {
         sent += v
     }

@@ -57,8 +57,8 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
     let masked = b1 & 0x80 != 0
     let short = size(b1 & 0x7f)
     if opcode >= 8 && short > control_max { return Err("control frame longer than 125 bytes") }
-    var len = short
-    var used: size = 2
+    mut len = short
+    mut used: size = 2
     if short == 126 {
         if avail < 4 { return Ok(None) }
         len = size(binary.u16_be(buf, at + 2))
@@ -72,7 +72,7 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
         len = size(wide)
         used = 10
     }
-    var key = [4]u8{}
+    mut key = [4]u8{}
     if masked {
         if avail < used + 4 { return Ok(None) }
         for i in 0..size(4) { key[i] = buf[at + used + i] }
@@ -84,8 +84,8 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
 // data with the mask applied, as if it started offset bytes into the
 // payload: masking and unmasking are the same.
 fn mask(data: string, key: [4]u8, offset: size) -> string {
-    var sb = strbuf()
-    var k = offset & 3
+    mut sb = strbuf()
+    mut k = offset & 3
     for i in 0..data.len() {
         sb.push_byte(data[i] ^ key[k])
         k = (k + 1) & 3
@@ -96,8 +96,8 @@ fn mask(data: string, key: [4]u8, offset: size) -> string {
 // One frame on the wire. key is the mask of a client's frame, which
 // must be fresh from rand for each; None for a server's.
 fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: Option[[4]u8]) -> string {
-    var sb = strbuf()
-    var b0 = opcode
+    mut sb = strbuf()
+    mut b0 = opcode
     if fin { b0 |= 0x80 }
     if rsv1 { b0 |= 0x40 }
     sb.push_byte(b0)
@@ -141,9 +141,9 @@ fn utf8() -> Utf8 {
 
 // Takes the next piece; false as soon as the text cannot be UTF-8.
 fn (u: inout Utf8) feed(data: string) -> bool {
-    var need = u.need
-    var lo = u.lo
-    var hi = u.hi
+    mut need = u.need
+    mut lo = u.lo
+    mut hi = u.hi
     for i in 0..data.len() {
         let b = data[i]
         if need == 0 {
@@ -182,7 +182,7 @@ fn (u: Utf8) complete() -> bool {
 }
 
 fn valid_utf8(s: string) -> bool {
-    var u = utf8()
+    mut u = utf8()
     return u.feed(s) && u.complete()
 }
 
@@ -199,7 +199,7 @@ fn receivable(code: int) -> bool {
 // empty one.
 fn close_payload(code: int, reason: string) -> string {
     if code == no_status { return "" }
-    var sb = strbuf()
+    mut sb = strbuf()
     binary.push_u16_be(&sb, u16(code))
     sb.push(reason)
     return sb.into_string()

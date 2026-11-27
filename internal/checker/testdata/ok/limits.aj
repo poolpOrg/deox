@@ -27,7 +27,7 @@ fn main() {
     // A float literal that an f32 does not hold exactly is rounded to one.
     let tenth: f32 = 0.1
     print(f"{tenth == f32(0.1)} {f64(tenth) > 0.1}")
-    var lowest = int.max
+    mut lowest = int.max
     for x in [5, -3, 9] {
         if x < lowest {
             lowest = x

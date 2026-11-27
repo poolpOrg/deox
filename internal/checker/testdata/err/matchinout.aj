@@ -38,7 +38,7 @@ struct Holder { slot: Slot }
 
 fn main() {
     let frozen = Slot.Empty
-    match inout frozen {  // ERROR "match inout changes frozen in place, and frozen is immutable; declare it with var"
+    match inout frozen {  // ERROR "match inout changes frozen in place, and frozen is immutable; declare it with mut"
         One(b) => b.grow()
         _      => { }
     }
@@ -46,7 +46,7 @@ fn main() {
         One(b) => b.grow()
         _      => { }
     }
-    var s = Slot.Empty
+    mut s = Slot.Empty
     match inout s {
         One(b)    => {
             s = Slot.Empty  // ERROR "cannot assign to s while b borrows s.One.b"

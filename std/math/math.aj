@@ -118,8 +118,8 @@ pub fn clamp(n: int, lo: int, hi: int) -> int {
 
 /// The greatest common divisor, never negative; gcd(0, 0) is 0.
 pub fn gcd(a: int, b: int) -> int {
-    var x = iabs(a)
-    var y = iabs(b)
+    mut x = iabs(a)
+    mut y = iabs(b)
     while y != 0 {
         let t = x % y
         x = y
@@ -137,9 +137,9 @@ pub fn lcm(a: int, b: int) -> int {
 /// base to the power exp, exp not negative; traps on overflow.
 pub fn ipow(base: int, exp: int) -> int {
     assert(exp >= 0, "math.ipow needs a non-negative exponent")
-    var result = 1
-    var b = base
-    var e = exp
+    mut result = 1
+    mut b = base
+    mut e = exp
     while e > 0 {
         if e % 2 == 1 { result *= b }
         e /= 2

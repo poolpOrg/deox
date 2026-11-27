@@ -177,7 +177,6 @@
 [
   "fn"
   "let"
-  "var"
   "struct"
   "enum"
   "interface"

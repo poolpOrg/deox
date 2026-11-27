@@ -9,8 +9,8 @@ fn unhex(s: string) -> string {
 
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
-    var x = seed * 2 + 1
-    var sb = strbuf()
+    mut x = seed * 2 + 1
+    mut sb = strbuf()
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
@@ -33,9 +33,9 @@ fn cipher(key: string) -> Cipher {
 // The product of two elements of GF(2^8) modulo x^8 + x^4 + x^3 + x + 1,
 // the slow way.
 fn gmul(a: u32, b: u32) -> u32 {
-    var p: u32 = 0
-    var x = a
-    var y = b
+    mut p: u32 = 0
+    mut x = a
+    mut y = b
     for _ in 0..8 {
         if y & 1 == 1 { p = p ^ x }
         x = x << 1
@@ -48,11 +48,11 @@ fn gmul(a: u32, b: u32) -> u32 {
 // The S-box from its definition in FIPS 197 §5.1.1: the inverse in the
 // field, then the affine map.
 fn sbox_by_definition(b: u32) -> u32 {
-    var inv: u32 = 0
+    mut inv: u32 = 0
     for c in 1..u32(256) {
         if gmul(b, c) == 1 { inv = c }
     }
-    var s = inv
+    mut s = inv
     for r in 1..u32(5) { s = s ^ ((inv << r) | (inv >> (8 - r))) }
     return (s ^ 0x63) & 0xFF
 }
@@ -70,7 +70,7 @@ fn sbox_by_definition(b: u32) -> u32 {
         assert((got >> 16) & 0xFF == sbox_by_definition((b + 1) & 0xFF), f"S-box of {(b + 1) & 0xFF} in the third byte")
         assert(got >> 24 == sbox_by_definition((b * 7) & 0xFF), f"S-box of {(b * 7) & 0xFF} in the fourth byte")
         // The inverse circuit undoes it.
-        var q = [8]u64{}
+        mut q = [8]u64{}
         q[0] = u64(word) | (u64(word) << 32)
         ortho(&q)
         sbox(&q)
@@ -139,18 +139,18 @@ fn check_blocks(name: string, lines: []string) {
     ]
     for i in 0..starts.len() {
         let stream = must(c.ctr(unhex(starts[i]), zeros))
-        var counter = unhex(starts[i])
+        mut counter = unhex(starts[i])
         for b in 0..size(6) {
             assert(stream[16 * b..16 * b + 16] == must(c.encrypt_block(counter)), f"block {b} from {starts[i]}")
             // Add one, by hand, a byte at a time from the right.
-            var next = [16]u8{}
-            var carry: u32 = 1
+            mut next = [16]u8{}
+            mut carry: u32 = 1
             for j in 0..size(16) {
                 let v = u32(counter[15 - j]) + carry
                 next[15 - j] = u8.truncate(v)
                 carry = v >> 8
             }
-            var sb = strbuf()
+            mut sb = strbuf()
             for j in 0..size(16) { sb.push_byte(next[j]) }
             counter = sb.into_string()
         }
@@ -206,8 +206,8 @@ fn check_cbc(name: string, lines: []string) {
 // ciphertext given and decrypts to the plaintext; an invalid one, whose
 // padding is wrong in one of many ways, is the one error Padding.
 @test fn wycheproof_cbc_pkcs5() {
-    var accepted = 0
-    var refused = 0
+    mut accepted = 0
+    mut refused = 0
     for i in 0..wycheproof_cbc.len() {
         let f = strings.split(wycheproof_cbc[i], " ")
         let id = f[0]
@@ -273,10 +273,10 @@ fn check_cbc(name: string, lines: []string) {
         let end = unhex(endings[i])
         let plain = noise(u64(i), 32 - end.len()) + end
         // CBC by hand: each block XORed with the one before, encrypted.
-        var prev = iv.copy()
-        var ct = strbuf()
+        mut prev = iv.copy()
+        mut ct = strbuf()
         for b in 0..size(2) {
-            var x = strbuf()
+            mut x = strbuf()
             for j in 0..size(16) { x.push_byte(plain[16 * b + j] ^ prev[j]) }
             prev = must(c.encrypt_block(x.into_string()))
             ct.push(prev)
@@ -365,7 +365,7 @@ fn check_cbc(name: string, lines: []string) {
     let iv = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     let stream = must(c.ctr(iv, strings.repeat("\x00", 16 * 9)))
     for b in 0..size(9) {
-        var counter = strbuf()
+        mut counter = strbuf()
         for _ in 0..15 { counter.push_byte(0) }
         counter.push_byte(u8.truncate(b))
         assert(stream[16 * b..16 * b + 16] == must(c.encrypt_block(counter.into_string())), f"block {b} of the keystream")

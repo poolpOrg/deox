@@ -16,7 +16,7 @@ fn choose(pick: bool, a: u64, b: u64) -> u64 {
 }
 
 fn count(xs: []int, limit: int) -> size {
-    var n: size = 0
+    mut n: size = 0
     for x in xs { n += size(x > limit) }
     return n
 }

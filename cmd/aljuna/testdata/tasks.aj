@@ -30,8 +30,8 @@ fn main() -> Result[(), Error] {
         for n in 1..=40 { jobs <- n }
         close(jobs)
     }
-    var sum = 0
-    var chars: size = 0
+    mut sum = 0
+    mut chars: size = 0
     for _ in 0..40 {
         let (sq, text) = <-out or break
         sum += sq

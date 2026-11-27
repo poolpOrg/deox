@@ -1,12 +1,12 @@
 @test fn strings_in_and_out() {
-    var block: [16]u8 = [16]u8{}
+    mut block: [16]u8 = [16]u8{}
     from_string(&block[3..], "hello")
     from_string(&block[..], "")
     assert(block[2] == 0 && block[3] == 104 && block[7] == 111 && block[8] == 0, "from_string writes its bytes and no more")
     assert(to_string(block[3..8]) == "hello" && to_string(block[0..0]) == "", "to_string")
     from_string(&block[11..16], "world")
     assert(to_string(block[11..]) == "world", "a string that fills the view exactly")
-    var list = List[u8]()
+    mut list = List[u8]()
     list.push(97)
     list.push(98)
     list.push(99)
@@ -28,8 +28,8 @@
     // Two buffers equal up to k, for every k around the word size,
     // compared at every view length: never more than the shorter one.
     for k in 0..size(40) {
-        var x: [40]u8 = [40]u8{}
-        var y: [40]u8 = [40]u8{}
+        mut x: [40]u8 = [40]u8{}
+        mut y: [40]u8 = [40]u8{}
         for i in 0..size(40) {
             x[i] = u8.truncate(i * 31 + 5)
             y[i] = x[i]

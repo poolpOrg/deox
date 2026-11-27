@@ -41,8 +41,8 @@ fn (b: own Big) drop() {
 }
 
 fn Big.of(n: u64, tag: string) -> Big {
-    var digits = List[u8]()
-    var rest = n
+    mut digits = List[u8]()
+    mut rest = n
     while rest > 0 {
         digits.push(u8(rest % 10))
         rest /= 10
@@ -51,9 +51,9 @@ fn Big.of(n: u64, tag: string) -> Big {
 }
 
 fn (a: Big) add(b: Big) -> Big {
-    var out = List[u8]()
-    var carry: u8 = 0
-    var i: size = 0
+    mut out = List[u8]()
+    mut carry: u8 = 0
+    mut i: size = 0
     while i < a.digits.len() || i < b.digits.len() || carry > 0 {
         let s = (a.digits.get(i) or 0) + (b.digits.get(i) or 0) + carry
         out.push(s % 10)
@@ -64,9 +64,9 @@ fn (a: Big) add(b: Big) -> Big {
 }
 
 fn (a: Big) mul(b: Big) -> Big {
-    var out = List.filled(a.digits.len() + b.digits.len(), u8(0))
+    mut out = List.filled(a.digits.len() + b.digits.len(), u8(0))
     for i in 0..a.digits.len() {
-        var carry: u16 = 0
+        mut carry: u16 = 0
         for j in 0..b.digits.len() {
             let cur = u16(out[i + j]) + u16(a.digits[i]) * u16(b.digits[j]) + carry
             out[i + j] = u8(cur % 10)
@@ -84,8 +84,8 @@ fn (a: Big) format() -> string {
     if a.digits.len() == 0 {
         return "0"
     }
-    var s = strbuf()
-    var i = a.digits.len()
+    mut s = strbuf()
+    mut i = a.digits.len()
     while i > 0 {
         i -= 1
         s.push_byte('0' + a.digits[i])
@@ -97,7 +97,7 @@ fn (a: Big) format() -> string {
 type Rgb = [3]u8
 
 fn (a: Rgb) add(b: Rgb) -> Rgb {
-    var out: Rgb = [0, 0, 0]
+    mut out: Rgb = [0, 0, 0]
     for i in 0..3 {
         out[size(i)] = u8.saturating_add(a[size(i)], b[size(i)])
     }
@@ -110,7 +110,7 @@ struct Account {
 }
 
 fn factorial(n: u64) -> Big {
-    var acc = Big.of(1, "")
+    mut acc = Big.of(1, "")
     for i in 1..=n {
         acc *= Big.of(i, "")
     }
@@ -118,7 +118,7 @@ fn factorial(n: u64) -> Big {
 }
 
 fn sum(xs: []Vec) -> Vec {
-    var total = Vec{ x: 0.0, y: 0.0 }
+    mut total = Vec{ x: 0.0, y: 0.0 }
     for v in xs {
         total += v
     }
@@ -130,7 +130,7 @@ fn main() {
     let b = Vec{ x: 0.5, y: -1.0 }
     let c = a + b * a - -b
     print(f"{c.x} {c.y} {(a - a).x} {(-a).y} {(a + b).scale(2.0).x}")
-    var d = a
+    mut d = a
     d += b
     d -= a + a
     d *= Vec{ x: 2.0, y: 2.0 }
@@ -139,7 +139,7 @@ fn main() {
     let y = Big.of(1, "y")
     let z = x + y
     print(f"{z} {x + x + y} {x * x} {factorial(25)}")
-    var acct = Account{ balance: Big.of(100, "balance"), moved: a }
+    mut acct = Account{ balance: Big.of(100, "balance"), moved: a }
     acct.balance += Big.of(23, "deposit")
     acct.moved += b
     print(f"{acct.balance} {acct.moved.x}")

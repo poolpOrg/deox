@@ -29,14 +29,14 @@ fn Stack[T].with_limit(limit: size) -> Stack[T] {
 }
 
 fn Stack[T].of(x: own T) -> Stack[T] {
-    var s = Stack[T].with_limit(8)
+    mut s = Stack[T].with_limit(8)
     s.items.push(x)
     return s
 }
 
 // A where clause narrows the type's parameter for this function alone.
 fn Stack[T].repeat(x: T, n: size) -> Stack[T] where T: copyable {
-    var s = Stack[T].with_limit(n)
+    mut s = Stack[T].with_limit(n)
     for _ in 0..n {
         s.items.push(x.copy())
     }
@@ -45,7 +45,7 @@ fn Stack[T].repeat(x: T, n: size) -> Stack[T] where T: copyable {
 
 // A parameter of its own, after the type's.
 fn Stack[T].mapped[U](from: List[U], f: fn(U) -> T) -> Stack[T] {
-    var s = Stack[T].with_limit(from.len())
+    mut s = Stack[T].with_limit(from.len())
     for u in from {
         s.items.push(f(u))
     }
@@ -98,7 +98,7 @@ fn main() {
     let b: Stack[string] = Stack.with_limit(2)
     let c = Stack.of("inferred")
     let d = Stack.repeat(1.5, 3)
-    var words = List[string]()
+    mut words = List[string]()
     words.push("one")
     words.push("three")
     let e = Stack[size].mapped(words, fn(w) => w.len())
@@ -114,7 +114,7 @@ fn main() {
     let q = apply(Point.at)
     print(f"{n.name} {q.x} {q.y}")
     // The prelude's own: a list made at its size.
-    var xs = List[int].with_capacity(16)
+    mut xs = List[int].with_capacity(16)
     xs.push(1)
     let zeros = List.filled(4, u8(0))
     let m = Map[string, int].with_capacity(64)

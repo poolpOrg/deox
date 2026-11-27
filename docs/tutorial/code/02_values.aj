@@ -12,7 +12,7 @@ fn classify(n: int) -> string {
 
 fn main() {
     let limit = 5  // immutable, inferred int
-    var total = 0  // mutable
+    mut total = 0  // mutable
     for i in 0..limit {
         total += i * i
     }
@@ -28,8 +28,8 @@ fn main() {
     let (n, word) = pair
     print(f"{n} is spelled {word}")
 
-    var x = 27
-    var steps = 0
+    mut x = 27
+    mut steps = 0
     while x != 1 {
         x = if x % 2 == 0 { x / 2 } else { 3 * x + 1 }
         steps += 1
@@ -40,7 +40,7 @@ fn main() {
         print(f"{v} is {classify(v)}")
     }
 
-    var countdown = 3
+    mut countdown = 3
     loop {
         if countdown == 0 { break }
         countdown -= 1

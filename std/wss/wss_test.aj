@@ -13,7 +13,7 @@ import "tls"
 import "websocket"
 
 fn openssl(dir: string, line: string) {
-    var cmd = process.command("openssl", strings.split(line, " "))
+    mut cmd = process.command("openssl", strings.split(line, " "))
     cmd.dir = dir.copy()
     match cmd.run() {
         Ok(out) => assert(out.status == 0, f"openssl {line}: {out.stderr}")
@@ -50,7 +50,7 @@ fn pki() -> Option[string] {
 }
 
 fn echo(conn: own websocket.Conn) {
-    var c = conn
+    mut c = conn
     loop {
         let m = c.read() or break
         c.write(m) or break
@@ -58,7 +58,7 @@ fn echo(conn: own websocket.Conn) {
 }
 
 fn packed() -> websocket.Options {
-    var o = websocket.options()
+    mut o = websocket.options()
     o.compression = true
     return o
 }
@@ -99,9 +99,9 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     let ctx = context.with_cancel(context.background())
     spawn serve_tls(l, ctx.copy())
 
-    var trusting = tls.config()
+    mut trusting = tls.config()
     trusting.roots_file = dir + "/ca.pem"
-    var c = dial_with(f"wss://localhost{port}/", packed(), trusting)?
+    mut c = dial_with(f"wss://localhost{port}/", packed(), trusting)?
     assert(c.is_compressed(), "the extension over TLS")
     c.write_text("over tls")?
     assert(text_of(c.read()?) == "T:over tls", "a message over TLS")
@@ -128,7 +128,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
         Ok(_)  => { }
         Err(e) => panic("the address is in the certificate: " + e.message())
     }
-    var other = trusting.copy()
+    mut other = trusting.copy()
     other.server_name = "other.example"
     match dial_with(f"wss://localhost{port}/", websocket.options(), other) {
         Ok(_)  => panic("a name the certificate does not hold")
@@ -137,7 +137,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     // A context ends a dial; the handshake's own timeout is websocket's.
     let silent = net.listen("127.0.0.1:0") or panic("listen")
     let silent_addr = silent.addr()
-    var quick = websocket.options()
+    mut quick = websocket.options()
     quick.handshake_timeout = 30000000
     match dial_with(f"wss://{silent_addr}/", quick, trusting) {
         Ok(_)  => panic("a handshake with a server that says nothing")
@@ -159,7 +159,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     let addr = l.addr()
     let ctx = context.with_cancel(context.background())
     spawn serve_plain(l, ctx.copy())
-    var c = dial(f"ws://{addr}/", websocket.options())?
+    mut c = dial(f"ws://{addr}/", websocket.options())?
     c.write_text("plain")?
     assert(text_of(c.read()?) == "T:plain", "ws:// through wss.dial")
     c.close(websocket.normal, "")?

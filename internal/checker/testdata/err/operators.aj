@@ -37,20 +37,20 @@ fn grow(v: inout Vec) -> Vec {
 }
 
 fn main() {
-    var a = Vec{ x: 1.0, y: 2.0 }
+    mut a = Vec{ x: 1.0, y: 2.0 }
     let b = Vec{ x: 3.0, y: 4.0 }
     discard a + 1.0                                 // ERROR "untyped float constant cannot be used as Vec"
     discard a * b                                   // ERROR "Vec has a method mul, declared at 13:1, that an operator cannot call: the method behind an operator is fn (a: Vec) mul(b: Vec) -> Vec"
     discard a - b                                   // ERROR "Vec has a method sub, declared at 17:1, that an operator cannot call"
     discard a / b                                   // ERROR "cannot apply / to values of type Vec; a method fn (a: Vec) div(b: Vec) -> Vec defines / on it"
     discard -a                                      // ERROR "cannot negate Vec; a method fn (a: Vec) neg() -> Vec defines - on it"
-    var bag = Bag{ items: List[int]() }
+    mut bag = Bag{ items: List[int]() }
     let other = Bag{ items: List[int]() }
     discard bag + other                             // ERROR "Bag has a method add, declared at 26:1, that an operator cannot call"
     let p = Plain{ n: 1 }
     discard p + p                                   // ERROR "cannot add values of type Plain; a method fn (a: Plain) add(b: Plain) -> Plain defines + on it"
-    b += a                                          // ERROR "cannot assign to b: it was declared with let; declare it with var"
-    var vs = List[Vec]()
+    b += a                                          // ERROR "cannot assign to b: it was declared with let; declare it with mut"
+    mut vs = List[Vec]()
     vs.push(a)
     vs[0] += b                                      // ERROR "+= on a Vec is the assignment x = x + y, which reads its target twice; write it out here"
     a %= b                                          // ERROR "%= needs a numeric target, not Vec; a method fn (a: Vec) rem(b: Vec) -> Vec defines % on it"

@@ -16,7 +16,7 @@ fn member(b: Box, first: bool) -> Option[string] {
 }
 
 fn main() {
-    var items = List[Res]()
+    mut items = List[Res]()
     items.push(Res{ name: "zero" })
     items.push(Res{ name: "one" })
     let b = Box{ items: items }

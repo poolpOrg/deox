@@ -71,7 +71,7 @@ fn run(a: inout Account, line: string) -> Result[(), BankError] {
 }
 
 fn main() {
-    var acct = Account{ owner: "ada", balance: 100 }
+    mut acct = Account{ owner: "ada", balance: 100 }
     for line in ["deposit 50", "withdraw 500", "withdraw ten", "rename grace", "audit", "close"] {
         match run(&acct, line) {
             Ok(_)  => print(f"{line}: ok, {acct.describe()}")

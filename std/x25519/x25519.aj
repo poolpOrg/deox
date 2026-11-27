@@ -75,13 +75,13 @@ pub fn (e: Error) message() -> string {
 
 fn array(s: string) -> Result[[32]u8, Error] {
     if s.len() != key_size { return Err(KeyLength(got: s.len())) }
-    var out = [32]u8{}
+    mut out = [32]u8{}
     for i in 0..size(32) { out[i] = s[i] }
     return Ok(out)
 }
 
 fn text(b: [32]u8) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..size(32) { sb.push_byte(b[i]) }
     return sb.into_string()
 }
@@ -94,7 +94,7 @@ pub fn public_key(secret: string) -> Result[string, Error] {
 /// A fresh secret from `rand` and its public key, in that order.
 pub fn generate() -> (string, string) {
     let secret = rand.bytes(key_size)
-    var k = [32]u8{}
+    mut k = [32]u8{}
     for i in 0..size(32) { k[i] = secret[i] }
     return (secret, text(curve25519.x25519_base(k)))
 }

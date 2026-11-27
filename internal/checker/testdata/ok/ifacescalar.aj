@@ -33,7 +33,7 @@ fn count(s: string) -> size { return s.len() }
 fn whole(s: string) -> borrow string { return s }
 
 fn main() {
-    var ms = List[Meters]()
+    mut ms = List[Meters]()
     ms.push(3)
     ms.push(40)
     let t = Trip{ far: 500, near: 6 }
@@ -51,7 +51,7 @@ fn main() {
     print(j2.title())
     print(f"{either(t, l, 0)} {either(t, l, 1)} {either(t, l, 2)}")
     print(longest(t).title())
-    var v: Named = ms[0]
+    mut v: Named = ms[0]
     v = t.near
     print(v.title())
     ms[0] = 7
@@ -62,14 +62,14 @@ fn main() {
     let a = f"first{1}"
     print(f"{count(if ms.len() > 5 { whole(a) } else { f"made{2}" })}")
     let b: string = if ms.len() > 5 { a.copy() } else { f"made{3}" }
-    var c = f"made{4}"
+    mut c = f"made{4}"
     c = c + "!"
     print(f"{b} {c}")
 
     // x = x leaves x as it was.
-    var me = f"self{1}"
+    mut me = f"self{1}"
     me = me
-    var mine: Named = Loud{ name: f"self{2}" }
+    mut mine: Named = Loud{ name: f"self{2}" }
     mine = mine
     print(f"{me} {mine.title()}")
     print("end")

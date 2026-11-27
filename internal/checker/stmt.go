@@ -299,12 +299,12 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	if s.Value == nil {
 		if want == nil {
-			c.errorf(s.At, "var without a value needs a type: var name: T")
+			c.errorf(s.At, "mut without a value needs a type: mut name: T")
 			want = types.Typ[types.Invalid]
 		}
 		bp, ok := s.Pattern.(*ast.BindPat)
 		if !ok {
-			c.errorf(s.At, "a destructuring var needs a value")
+			c.errorf(s.At, "a destructuring mut needs a value")
 			return
 		}
 		v := types.NewVar(bp.Name, bp.At, want)
@@ -371,7 +371,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 			return
 		}
 		if v.Borrowed && s.Mutable {
-			c.errorf(s.At, "%s holds a borrow and cannot be var; a borrow is read-only", bp.Name)
+			c.errorf(s.At, "%s holds a borrow and cannot be mut; a borrow is read-only", bp.Name)
 		}
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
 		c.fn.varLoop[v] = c.fn.loopDepth
@@ -395,7 +395,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	c.pattern(s.Pattern, t, op.borrowed, c.placesOf(op))
 	c.patDerefs = nil
 	if s.Mutable {
-		c.errorf(s.At, "var cannot destructure; use let, or declare each name with var")
+		c.errorf(s.At, "mut cannot destructure; use let, or declare each name with mut")
 	}
 }
 
@@ -467,7 +467,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		c.info.Uses[id] = v
 		if !v.Mutable && !(v.IsParam && v.Mode == ast.Inout) {
-			c.errorf(id.At, "cannot assign to %s: it was declared with let; declare it with var", id.Name)
+			c.errorf(id.At, "cannot assign to %s: it was declared with let; declare it with mut", id.Name)
 		}
 		c.checkMutable(v, "assign to", id.At)
 		if v.Depth < c.fn.depth && v.Pkg == nil {
@@ -513,7 +513,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.errorf(s.At, "cannot assign to this expression; the target must be a variable, field, or element")
 		} else if !lhs.mutable {
 			if lhs.v != nil {
-				c.errorf(s.At, "cannot assign through %s: it is immutable; declare it with var", lhs.v.Name())
+				c.errorf(s.At, "cannot assign through %s: it is immutable; declare it with mut", lhs.v.Name())
 			} else {
 				c.errorf(s.At, "cannot assign here: the target is immutable")
 			}
@@ -938,7 +938,7 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 		}
 		if rn, ok := sig.Result.(*types.Named); ok && rn.Origin() == c.optionType && len(sig.Params) == 0 {
 			if iter.v != nil && !iter.mutable {
-				c.errorf(pos, "cannot iterate %s: next() takes its receiver by inout and %s is immutable; declare it with var", iter.v.Name(), iter.v.Name())
+				c.errorf(pos, "cannot iterate %s: next() takes its receiver by inout and %s is immutable; declare it with mut", iter.v.Name(), iter.v.Name())
 			}
 			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn}
 		}

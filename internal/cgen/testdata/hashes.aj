@@ -40,12 +40,12 @@ fn problem[T](why: own string) -> Result[T, Problem] {
 
 // The lines for one hash: its digest, and what is built on it.
 fn lines[H: hash.Hash + copyable](h: H, name: string, data: string, key: string) -> Result[(), Problem] {
-    var whole = h.copy()
+    mut whole = h.copy()
     whole.update(data)
-    var pieces = h.copy()
-    var mac = hmac.new(h, key)
-    var at: size = 0
-    var step: size = 1
+    mut pieces = h.copy()
+    mut mac = hmac.new(h, key)
+    mut at: size = 0
+    mut step: size = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         pieces.update(data[at..end])
@@ -72,11 +72,11 @@ fn lines[H: hash.Hash + copyable](h: H, name: string, data: string, key: string)
 }
 
 fn shake(x: own sha3.Shake, name: string, data: string) -> Result[(), Problem] {
-    var whole = x.copy()
+    mut whole = x.copy()
     whole.update(data)
-    var pieces = x
-    var at: size = 0
-    var step: size = 1
+    mut pieces = x
+    mut at: size = 0
+    mut step: size = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         pieces.update(data[at..end])
@@ -85,8 +85,8 @@ fn shake(x: own sha3.Shake, name: string, data: string) -> Result[(), Problem] {
     }
     let out = whole.sum_len(100)
     // The same hundred bytes, read from the stream seven at a time.
-    var stream = pieces.xof()
-    var read = strbuf()
+    mut stream = pieces.xof()
+    mut read = strbuf()
     while read.len() < 100 {
         let left = 100 - read.len()
         read.push(stream.take(if left < 7 { left } else { 7 }))

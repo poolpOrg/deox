@@ -18,7 +18,7 @@ fn pick(n: int) -> int {
 }
 
 fn main() {
-    var sum = 0
+    mut sum = 0
     outer:
     for i in 0..3 {
         for _ in 0..3 {

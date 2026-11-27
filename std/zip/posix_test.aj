@@ -9,7 +9,7 @@ import "os"
     let base = scratch("tree")?
     os.write_file(base + "/a.zip", unhex(by_zip))?
     let a = open(base + "/a.zip")?
-    var all = options()
+    mut all = options()
     all.umask = 0
     let rep = extract(a, base + "/out", all)?
     assert(rep.entries == 5 && rep.bytes == 220 && rep.failed.len() == 0, f"{rep.entries} members, {rep.bytes} bytes, {failures(rep)}")

@@ -9,7 +9,7 @@
 //   fn chat(conn: own websocket.Conn) { ... }
 //
 //   // client
-//   var conn = websocket.dial("ws://127.0.0.1:8080/chat", websocket.options())?
+//   mut conn = websocket.dial("ws://127.0.0.1:8080/chat", websocket.options())?
 //   conn.write_text("hello")?
 //   match conn.read()? {
 //       Text(s)   => print(s)
@@ -151,7 +151,7 @@ pub fn (e: Error) message() -> string {
 pub fn (e: Error) response() -> http.Response {
     return match e {
         Handshake(status, what) => {
-            var r = http.response(if status == 0 { 400 } else { status }, what + "\n")
+            mut r = http.response(if status == 0 { 400 } else { status }, what + "\n")
             if status == 426 {
                 r.reason = "Upgrade Required"
                 r.headers.set("Upgrade", "websocket")
@@ -276,7 +276,7 @@ pub struct Sender {
 
 fn (s: Sender) key() -> Option[[4]u8] {
     if !s.client { return None }
-    var k = [4]u8{}
+    mut k = [4]u8{}
     rand.fill(&k)
     return Some(k)
 }
@@ -293,7 +293,7 @@ fn (s: Sender) frame(opcode: u8, fin: bool, rsv1: bool, payload: string) -> Resu
 // frame_size asks for.
 fn (s: Sender) frames(opcode: u8, rsv1: bool, payload: string) -> Result[(), Error] {
     if s.frame_size == 0 || payload.len() <= s.frame_size { return s.frame(opcode, true, rsv1, payload) }
-    var at: size = 0
+    mut at: size = 0
     while at < payload.len() {
         let end = if payload.len() - at > s.frame_size { at + s.frame_size } else { payload.len() }
         s.frame(if at == 0 { opcode } else { op_continuation }, end == payload.len(), rsv1 && at == 0, payload[at..end])?
@@ -422,7 +422,7 @@ fn (w: inout MessageWriter) part(data: string, last: bool) -> Result[(), Error] 
     let packed = w.packed
     let tx = w.tx.copy()
     let sent = tx.box.get(fn(b) -> Result[bool, Error] {
-        var payload = data.copy()
+        mut payload = data.copy()
         if packed {
             payload = b.packer.part(data)
             if last { payload = payload + b.packer.finish() }
@@ -446,7 +446,7 @@ pub fn (w: inout MessageWriter) write(data: string) -> Result[(), Error] {
 /// Ends the message. A writer that is dropped without it leaves the
 /// message unfinished, and the connection of no use for another.
 pub fn (w: own MessageWriter) close() -> Result[(), Error] {
-    var last = w
+    mut last = w
     return last.part("", true)
 }
 
@@ -491,7 +491,7 @@ pub struct Conn {
 
 // Closes a connection whose write has waited too long for its peer.
 fn watchdog(raw: own http.Raw, limit: time.Duration) {
-    var tick = time.nanoseconds(limit.nanos() / 4)
+    mut tick = time.nanoseconds(limit.nanos() / 4)
     if tick < 5 * time.millisecond { tick = 5 * time.millisecond }
     if tick > 2 * time.second { tick = 2 * time.second }
     loop {
@@ -506,9 +506,9 @@ fn watchdog(raw: own http.Raw, limit: time.Duration) {
 
 // A connection over raw, the handshake done.
 fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed: Option[Agreed]) -> Conn {
-    var pack = packer(opts.compression_level, true)
-    var unpack = unpacker(true)
-    var compressed = false
+    mut pack = packer(opts.compression_level, true)
+    mut unpack = unpacker(true)
+    mut compressed = false
     if let Some(a) = agreed {
         compressed = true
         pack.takeover = if server { !a.server_no_takeover } else { !a.client_no_takeover }
@@ -754,7 +754,7 @@ fn (c: inout Conn) take(h: Header, payload: string) -> Result[Option[Message], E
     c.held += payload.len()
     c.frags.push(payload.copy())
     if !h.fin { return Ok(None) }
-    var data = if c.frags.len() == 1 { (c.frags.get(0) or "").copy() } else { strings.join(c.frags, "") }
+    mut data = if c.frags.len() == 1 { (c.frags.get(0) or "").copy() } else { strings.join(c.frags, "") }
     c.frags.clear()
     c.held = 0
     let kind = c.kind
@@ -812,7 +812,7 @@ pub fn (c: inout Conn) read_until(stop: chan ()) -> Result[Message, Error] {
 /// Timeout when it did not in time; the connection is closed either
 /// way. On a connection that is over already it does nothing.
 pub fn (c: own Conn) close(code: int, reason: string) -> Result[(), Error] {
-    var conn = c
+    mut conn = c
     match conn.failed {
         Some(_) => return Ok(())
         None    => { }
@@ -848,7 +848,7 @@ fn accept_key(key: string) -> string {
 // The members of a header that is a comma-separated list, across its
 // repetitions, in lower case.
 fn list_of(h: http.Headers, name: string) -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     for value in h.get_all(name) {
         for item in strings.split(value, ",") {
             let word = strings.trim(item, " \t")
@@ -931,11 +931,11 @@ pub fn accept(req: http.Request, opts: Options) -> Result[(http.Response, Pendin
     if let Some(origin) = origins.get(0) {
         if !origin_allowed(origin, req.headers.get("Host") or "", opts) { return Err(Origin(origin: origin.copy())) }
     }
-    var resp = http.response(101, "")
+    mut resp = http.response(101, "")
     resp.headers.set("Upgrade", "websocket")
     resp.headers.set("Connection", "Upgrade")
     resp.headers.set("Sec-WebSocket-Accept", accept_key(key))
-    var proto = ""
+    mut proto = ""
     let offered = list_of_exact(req.headers, "Sec-WebSocket-Protocol")
     for mine in opts.subprotocols {
         if offered.contains(mine) {
@@ -944,7 +944,7 @@ pub fn accept(req: http.Request, opts: Options) -> Result[(http.Response, Pendin
         }
     }
     if proto.len() > 0 { resp.headers.set("Sec-WebSocket-Protocol", proto) }
-    var agreed: Option[Agreed] = None
+    mut agreed: Option[Agreed] = None
     if opts.compression {
         let offers = parse_extensions(req.headers.get_all("Sec-WebSocket-Extensions")) or return Err(refused(400, "bad Sec-WebSocket-Extensions"))
         for offer in offers {
@@ -962,7 +962,7 @@ pub fn accept(req: http.Request, opts: Options) -> Result[(http.Response, Pendin
 
 // list_of, keeping case: subprotocol names are compared as written.
 fn list_of_exact(h: http.Headers, name: string) -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     for value in h.get_all(name) {
         for item in strings.split(value, ",") {
             let word = strings.trim(item, " \t")
@@ -1042,11 +1042,11 @@ fn handshake_failed(e: http.Error) -> Error {
 fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -> Result[Conn, Error] {
     // The request goes out through http, which refuses a header that
     // could be read as two.
-    var as_http = u.copy()
+    mut as_http = u.copy()
     as_http.scheme = if u.scheme == "wss" { "https" } else { "http" }
     as_http.fragment = ""
     let key = base64.encode(rand.bytes(16))
-    var headers = http.headers()
+    mut headers = http.headers()
     headers.add("Upgrade", "websocket")
     headers.add("Connection", "Upgrade")
     headers.add("Sec-WebSocket-Key", key)
@@ -1057,7 +1057,7 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
     if opts.subprotocols.len() > 0 { headers.add("Sec-WebSocket-Protocol", strings.join(opts.subprotocols, ", ")) }
     if opts.compression { headers.add("Sec-WebSocket-Extensions", offer_header(opts.no_context_takeover)) }
     let extra = opts.headers.copy()
-    var bad = ""
+    mut bad = ""
     extra.each(fn(name, value) {
         if reserved(name) { bad = name.copy() }
     })
@@ -1066,12 +1066,12 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
         for value in extra.get_all(name) { headers.add(name, value) }
     }
     let req = http.Request{ method: "GET", url: as_http, proto: "HTTP/1.1", headers: headers, body: "" }
-    var s = stream
+    mut s = stream
     match http.write_request(&s, req) {
         Ok(_)  => { }
         Err(e) => return Err(handshake_failed(e))
     }
-    var r = io.buffered(s)
+    mut r = io.buffered(s)
     let resp = match http.read_response_with(&r, true, http.limits()) {
         Ok(resp) => resp
         Err(e)   => return Err(handshake_failed(e))
@@ -1085,13 +1085,13 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
         return Err(refused(0, "wrong Sec-WebSocket-Accept"))
     }
     let protos = list_of_exact(resp.headers, "Sec-WebSocket-Protocol")
-    var proto = ""
+    mut proto = ""
     if protos.len() > 1 { return Err(refused(0, "more than one subprotocol")) }
     if let Some(p) = protos.get(0) {
         if !opts.subprotocols.contains(p) { return Err(refused(0, f"a subprotocol that was not offered: {p}")) }
         proto = p.copy()
     }
-    var agreed: Option[Agreed] = None
+    mut agreed: Option[Agreed] = None
     let answers = parse_extensions(resp.headers.get_all("Sec-WebSocket-Extensions")) or return Err(refused(0, "bad Sec-WebSocket-Extensions"))
     for answer in answers {
         let fresh = match agreed {
@@ -1111,7 +1111,7 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
 
 // The distinct names of a set of headers, in order.
 fn header_names(h: http.Headers) -> List[string] {
-    var names = List[string]()
+    mut names = List[string]()
     h.each(fn(name, value) {
         let low = strings.to_lower(name)
         if !names.contains(low) { names.push(low) }

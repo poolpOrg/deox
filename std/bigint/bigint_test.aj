@@ -95,7 +95,7 @@ fn fails(s: string, base: int) -> bool {
     assert(a < b && b > a && a <= a && a != b && a == b.neg(), "the operators go through compare and equals")
     assert(a.compare(b) == -1 && b.compare(a) == 1 && a.compare(a) == 0, "compare")
     assert(n("-2") < n("-1") && n("-1") < zero() && zero() < one() && one().shl(64) > one().shl(63), "the order")
-    var m = Map[Int, string]()
+    mut m = Map[Int, string]()
     m.insert(a.copy(), "minus")
     m.insert(b.copy(), "plus")
     m.insert(b.sub(one()).add(one()), "again")
@@ -116,10 +116,10 @@ fn fails(s: string, base: int) -> bool {
     assert((a + b) * c == a.add(b).mul(c) && a - b - c == a.sub(b).sub(c), "parentheses, and - associates left")
     assert((a / b) * b + a % b == a, "q*b + r is a")
     assert(-(-a) == a && a - a == zero() && a + -a == zero(), "negation")
-    var total = zero()
+    mut total = zero()
     for i in 1..=20 { total += from_int(i) * from_int(i) }
     assert(total == from_int(2870), "+= adds up the squares")
-    var p = one()
+    mut p = one()
     for i in 1..=25 { p *= from_int(i) }
     assert(f"{p}" == "15511210043330985984000000", "*= gives 25!")
     p -= p
@@ -150,7 +150,7 @@ fn fails(s: string, base: int) -> bool {
 }
 
 @test fn factorials() {
-    var f = one()
+    mut f = one()
     for i in 1..=100 { f = f.mul(from_int(i)) }
     assert(f"{f}" == "93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000", "100!")
     for i in 101..=3000 { f = f.mul(from_int(i)) }
@@ -158,8 +158,8 @@ fn fails(s: string, base: int) -> bool {
     assert(s.len() == 9131 && s[..24] == "414935960343785408555686" && s[s.len() - 760..s.len() - 740] == "42487204249600000000", "3000! has 9131 digits")
     assert(sum_of(s) == 0x4370473f107ecdb5, "all of them Python's")
     // And down again by division.
-    var g = f.copy()
-    var i = 3000
+    mut g = f.copy()
+    mut i = 3000
     while i > 100 {
         let (q, r) = g.div_rem(from_int(i))
         assert(r.is_zero(), "n! divides by n")
@@ -170,14 +170,14 @@ fn fails(s: string, base: int) -> bool {
 }
 
 fn sum_of(s: string) -> u64 {
-    var x: u64 = 0xcbf29ce484222325
+    mut x: u64 = 0xcbf29ce484222325
     for i in 0..s.len() { x = u64.wrapping_mul(x ^ u64(s[i]), 0x100000001b3) }
     return x
 }
 
 @test fn fibonacci() {
-    var a = zero()
-    var b = one()
+    mut a = zero()
+    mut b = one()
     for _ in 0..10000 {
         let c = a.add(b)
         a = b
@@ -265,7 +265,7 @@ fn sum_of(s: string) -> u64 {
 @test fn random_numbers() {
     assert(none(random_below(zero())) && none(random_below(from_int(-3))) && random_below(one()) == Some(zero()), "the bound")
     let bound = from_int(10).pow(40)
-    var seen = Set[Int]()
+    mut seen = Set[Int]()
     for _ in 0..200 {
         let r = random_below(bound) or panic("a bound above zero")
         assert(r.sign() >= 0 && r < bound, "below the bound")
@@ -320,7 +320,7 @@ let sizes: [22]size = [
 // The operand generator of scripts/bigint_vectors.py.
 fn draw(r: inout Xor) -> Int {
     let count = sizes[size(r.next() % 22)]
-    var m = List[u64]()
+    mut m = List[u64]()
     for _ in 0..count {
         let k = r.next() % 6
         if k == 0 {
@@ -341,7 +341,7 @@ fn draw(r: inout Xor) -> Int {
 
 // The text of every result for one case, as the script writes it.
 fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(f"{a.add(b).to_hex()} {a.sub(b).to_hex()} {a.mul(b).to_hex()} {a.compare(b)}")
     if b.is_zero() {
         sb.push(" div0")
@@ -389,20 +389,20 @@ fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
 }
 
 fn mix(x: u64, s: string) -> u64 {
-    var v = x
+    mut v = x
     for i in 0..s.len() { v = u64.wrapping_mul(v ^ u64(s[i]), 0x100000001b3) }
     return v
 }
 
 @test fn agrees_with_python() {
-    var edges = List[Int]()
+    mut edges = List[Int]()
     for i in 0..edge_values.len() { edges.push(h(edge_values[i])) }
-    var sum: u64 = 0xcbf29ce484222325
-    var count: size = 0
-    var block: size = 0
-    var bad: size = 0
+    mut sum: u64 = 0xcbf29ce484222325
+    mut count: size = 0
+    mut block: size = 0
+    mut bad: size = 0
     let e = edges.len()
-    var r = Xor{ s: 0x9E3779B97F4A7C15 }
+    mut r = Xor{ s: 0x9E3779B97F4A7C15 }
     while count < case_count {
         if count < e * e {
             let i = count / e
@@ -430,7 +430,7 @@ fn mix(x: u64, s: string) -> u64 {
 }
 
 @test fn divisions_that_add_back() {
-    var i: size = 0
+    mut i: size = 0
     while i < addback_cases.len() {
         let a = h(addback_cases[i])
         let b = h(addback_cases[i + 1])
@@ -445,28 +445,28 @@ fn mix(x: u64, s: string) -> u64 {
     // Products of every size around the threshold against the
     // schoolbook loop, which the smaller sizes of the Python cases
     // have checked.
-    var r = Xor{ s: 77 }
+    mut r = Xor{ s: 77 }
     for la in karatsuba_limbs - 2..karatsuba_limbs + 3 {
         for lb in karatsuba_limbs - 2..2 * karatsuba_limbs + 3 {
-            var a = List[u64]()
-            var b = List[u64]()
+            mut a = List[u64]()
+            mut b = List[u64]()
             for _ in 0..la { a.push(r.next() | 1) }
             for _ in 0..lb { b.push(r.next() | 1) }
-            var want = mul_school(a, b)
+            mut want = mul_school(a, b)
             trim(&want)
             assert(cmp_mag(mul_mag(a, b), want) == 0 && cmp_mag(mul_mag(b, a), want) == 0, f"{la} by {lb} limbs")
         }
     }
     // And far above it, with operands of very different sizes.
-    var a = List[u64]()
-    var b = List[u64]()
+    mut a = List[u64]()
+    mut b = List[u64]()
     for _ in 0..1000 { a.push(r.next() | 1) }
     for _ in 0..77 { b.push(r.next() | 1) }
-    var want = mul_school(a, b)
+    mut want = mul_school(a, b)
     trim(&want)
     assert(cmp_mag(mul_mag(a, b), want) == 0, "1000 by 77 limbs")
     let sq = mul_mag(a, a)
-    var want2 = mul_school(a, a)
+    mut want2 = mul_school(a, a)
     trim(&want2)
     assert(cmp_mag(sq, want2) == 0, "1000 limbs squared")
 }
@@ -474,11 +474,11 @@ fn mix(x: u64, s: string) -> u64 {
 // Hostile text: seeded mutations of numbers. Whatever the bytes, parse
 // returns, and what it accepts reads back as it prints.
 @test fn hostile_text() {
-    var r = Xor{ s: 4242 }
+    mut r = Xor{ s: 4242 }
     let alphabet = "0123456789abcdefABCDEFzZ+-_ .xX\x00\xff\n"
-    var accepted: size = 0
+    mut accepted: size = 0
     for round in 0..20000 {
-        var sb = strbuf()
+        mut sb = strbuf()
         let len = size(r.next() % 80)
         if r.next() % 3 == 0 { sb.push_byte('-') }
         for _ in 0..len {
@@ -500,7 +500,7 @@ fn mix(x: u64, s: string) -> u64 {
     }
     assert(accepted > 1000, "some of them are numbers")
     // A long text costs a multiplication, not its length squared.
-    var long = strbuf()
+    mut long = strbuf()
     for i in 0..200000 { long.push_byte(u8('1') + u8(i % 9)) }
     let v = parse(long.into_string()) or panic("digits")
     assert(v.bit_len() == 664383, "200 000 digits")

@@ -3,7 +3,7 @@
 // one believes a person is typing: a shell shows its prompt, a program
 // colours its output and asks for a password.
 //
-//   var s = pty.start(process.command("sh", args), term.Size{ rows: 24, cols: 80 })?
+//   mut s = pty.start(process.command("sh", args), term.Size{ rows: 24, cols: 80 })?
 //   s.write("echo hello\n")?
 //   let text = s.read(4096)?            // what the child wrote; "" once it is gone
 //   s.resize(term.Size{ rows: 40, cols: 120 })?
@@ -123,7 +123,7 @@ pub fn (s: Session) read(max: size) -> Result[string, io.Error] {
 
 /// Everything the child writes until it is gone.
 pub fn (s: Session) read_all() -> Result[string, io.Error] {
-    var out = strbuf()
+    mut out = strbuf()
     loop {
         let chunk = s.master.read(4096)?
         if chunk.len() == 0 { break }

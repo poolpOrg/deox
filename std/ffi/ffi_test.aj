@@ -22,8 +22,8 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
 }
 
 @test fn pointer_casts() {
-    var src = [4]c_int{ 1, 2, 3, 4 }
-    var dst = [4]c_int{}
+    mut src = [4]c_int{ 1, 2, 3, 4 }
+    mut dst = [4]c_int{}
     unsafe {
         discard memcpy(as_void[c_int](&dst[0]), as_void[c_int](&src[0]), 16)
         let p = as_ptr[c_int](as_void[c_int](&dst[0]))
@@ -34,7 +34,7 @@ extern "c" fn memcpy(dst: *c_void, src: *c_void, n: size) -> *c_void
 
 @test fn buffers_cross_without_a_nul() {
     let s = "ab\x00cd"
-    var dst = [8]c_uchar{}
+    mut dst = [8]c_uchar{}
     unsafe {
         discard memcpy(as_void[c_uchar](&dst[0]), string_data(s), s.len())
         assert(string_from(as_void[c_uchar](&dst[0]), 5) == s, "five bytes back, the NUL among them")

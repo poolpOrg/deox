@@ -48,7 +48,7 @@ if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
 <ul class="index">
 <li><a href="#sides"><code>pub let sides: int = 4</code></a></li>
 <li><a href="#names"><code>pub let names = ...</code></a></li>
-<li><a href="#drawn"><code>pub var drawn = 0</code></a></li>
+<li><a href="#drawn"><code>pub mut drawn = 0</code></a></li>
 <li><a href="#origin"><code>pub fn origin() -&gt; Point</code></a></li>
 <li><a href="#undocumented"><code>pub fn undocumented(a: int, b: int) -&gt; int</code></a></li>
 <li><a href="#largest"><code>pub fn largest[T: Sized + copyable](xs: []T) -&gt; Option[T]</code></a></li>
@@ -100,8 +100,8 @@ if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
 <pre>pub let names = ...</pre>
 <p>A value too long to show is elided.</p>
 <h2>Variables</h2>
-<h3 id="drawn"><a href="#drawn">var drawn</a></h3>
-<pre>pub var drawn = 0</pre>
+<h3 id="drawn"><a href="#drawn">mut drawn</a></h3>
+<pre>pub mut drawn = 0</pre>
 <p>How many shapes were drawn. Not synchronised.</p>
 <h2>Functions</h2>
 <h3 id="origin"><a href="#origin">fn origin</a></h3>

@@ -13,7 +13,7 @@ fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
 }
 
 fn archive() -> Result[string, tar.Error] {
-    var w = tar.writer(Mem{ sb: strbuf() })
+    mut w = tar.writer(Mem{ sb: strbuf() })
     for i in 0..4 { w.add(tar.file(f"member-{i}", 0), strings.repeat(f"line {i}\n", 3000))? }
     let mem = w.into_inner()?
     let Mem{ sb } = mem
@@ -21,8 +21,8 @@ fn archive() -> Result[string, tar.Error] {
 }
 
 fn list(packed: string) -> string {
-    var r = tar.reader(zstd.reader(io.string_reader(packed)))
-    var n = 0
+    mut r = tar.reader(zstd.reader(io.string_reader(packed)))
+    mut n = 0
     loop {
         match r.next() {
             Ok(Some(h)) => {
@@ -44,7 +44,7 @@ fn main() {
     print(list(packed))
     print(list(packed[..packed.len() / 2]))
     print(list(packed[..packed.len() - 3]))
-    var gz = gzip.reader(io.string_reader(gzip.compress(plain, 6)[..200]))
+    mut gz = gzip.reader(io.string_reader(gzip.compress(plain, 6)[..200]))
     match io.read_all(&gz) {
         Ok(_)  => print("gzip ok")
         Err(e) => print(e.message())

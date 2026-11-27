@@ -78,7 +78,7 @@ func (d Decl) String() string {
 	return sb.String()
 }
 
-// Value is a package-level `let` (a constant) or `var`.
+// Value is a package-level `let` (a constant) or `mut`.
 type Value struct {
 	Name     string
 	Exported bool

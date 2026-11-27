@@ -40,8 +40,8 @@ fn sound(n: int, low: inout size, marks: inout List[int]) -> int {
 }
 
 fn depth(n: int) -> int {
-    var low: size = 0
-    var marks = List[int]()
+    mut low: size = 0
+    mut marks = List[int]()
     return sound(n, &low, &marks)
 }
 
@@ -49,8 +49,8 @@ fn depth(n: int) -> int {
 // instrumented or unoptimised one spends several times what a release
 // build does, so the tests below ask instead of assuming.
 fn level_cost() -> size {
-    var low: size = 0
-    var marks = List[int]()
+    mut low: size = 0
+    mut marks = List[int]()
     let before = stack_remaining()
     sound(64, &low, &marks)
     return (before - low) / 64 + 1
@@ -65,8 +65,8 @@ fn levels_that_fit(cost: size) -> int {
 @test fn stack_remaining_follows_the_stack() {
     let here = stack_remaining()
     assert(here > 65536, f"a test starts with room: {here}")
-    var low: size = 0
-    var marks = List[int]()
+    mut low: size = 0
+    mut marks = List[int]()
     sound(64, &low, &marks)
     assert(low < here && here - low < 65536, f"sixty-four levels down there is less, by what they cost: {here} then {low}")
     assert(stack_remaining() == here, "and the same again once they have returned")
@@ -81,8 +81,8 @@ fn levels_that_fit(cost: size) -> int {
     let deep = with_stack_get(64 << 20, fn() => levels_that_fit(cost))
     assert(deep > 4 * mine && deep > 100000, f"64 MiB hold {deep} levels of {cost} bytes, the test's own stack {mine}")
     assert(with_stack_get(64 << 20, fn() => depth(deep)) == deep, f"{deep} levels on 64 MiB")
-    var marks = List[int]()
-    var low: size = 0
+    mut marks = List[int]()
+    mut low: size = 0
     with_stack(64 << 20, fn() { sound(deep, &low, &marks) })
     assert(marks.len() == size(deep / 100000) && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
     assert(depth(100) == 100, "and the task is back on its own stack")
@@ -90,7 +90,7 @@ fn levels_that_fit(cost: size) -> int {
 
 @test fn with_stack_returns_what_the_closure_returns() -> Result[(), string] {
     let words = with_stack_get(1 << 20, fn() {
-        var out = List[string]()
+        mut out = List[string]()
         out.push("an owned value")
         out.push("crosses back")
         return out
@@ -118,7 +118,7 @@ fn levels_that_fit(cost: size) -> int {
         close(tx)
     }
     let total = with_stack_get(4 << 20, fn() {
-        var sum = 0
+        mut sum = 0
         for v in ch { sum += v + depth(2 * unit) - 2 * unit }
         return sum
     })
@@ -132,7 +132,7 @@ fn levels_that_fit(cost: size) -> int {
 }
 
 fn burn(n: int) -> int {
-    var x = 1
+    mut x = 1
     for i in 0..n {
         x = (x * 1103515245 + 12345 + i) % 2147483648
     }

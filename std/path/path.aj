@@ -15,7 +15,7 @@ pub fn is_abs(p: string) -> bool {
 /// nothing, and an absolute one stands alone, what came before it
 /// dropped. A list is spread: join(root, ..parts).
 pub fn join(first: string, rest: ..string) -> string {
-    var out = first.copy()
+    mut out = first.copy()
     for b in rest {
         if out.len() == 0 || is_abs(b) {
             out = b.copy()
@@ -31,7 +31,7 @@ pub fn join(first: string, rest: ..string) -> string {
 // trimmed_end is the length of p without its trailing slashes, keeping
 // a lone root slash.
 fn trimmed_end(p: string) -> size {
-    var end = p.len()
+    mut end = p.len()
     while end > 1 && strings.ends_with(p[..end], "/") { end -= 1 }
     return end
 }
@@ -72,7 +72,7 @@ pub fn ext(p: string) -> string {
 pub fn clean(p: string) -> string {
     if p.len() == 0 { return "." }
     let rooted = is_abs(p)
-    var parts = List[string]()
+    mut parts = List[string]()
     for part in strings.split(p, "/") {
         if part.len() == 0 || part == "." { continue }
         if part == ".." {
@@ -84,7 +84,7 @@ pub fn clean(p: string) -> string {
         }
         parts.push(part.copy())
     }
-    var out = strings.join(parts, "/")
+    mut out = strings.join(parts, "/")
     if rooted { out = "/" + out }
     if out.len() == 0 { return "." }
     return out
@@ -104,9 +104,9 @@ pub fn rel(base_dir: string, target: string) -> Option[string] {
     if b == t { return Some(".") }
     let bp = if b == "." { List[string]() } else { strings.split(strings.trim_prefix(b, "/"), "/") }
     let tp = if t == "." { List[string]() } else { strings.split(strings.trim_prefix(t, "/"), "/") }
-    var common: size = 0
+    mut common: size = 0
     while common < bp.len() && common < tp.len() && (bp.get(common) or "") == (tp.get(common) or "") { common += 1 }
-    var parts = List[string]()
+    mut parts = List[string]()
     for _ in common..bp.len() {
         if (bp.get(common) or "") == ".." { return None }
         parts.push("..")

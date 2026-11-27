@@ -21,11 +21,11 @@ fn same(a: List[string], i: size, b: List[string], j: size) -> bool {
 
 // edits returns the script that turns a into b.
 fn edits(a: List[string], b: List[string]) -> List[Edit] {
-    var out = List[Edit]()
-    var lo: size = 0
+    mut out = List[Edit]()
+    mut lo: size = 0
     while lo < a.len() && lo < b.len() && same(a, lo, b, lo) { lo += 1 }
-    var ea = a.len()
-    var eb = b.len()
+    mut ea = a.len()
+    mut eb = b.len()
     while ea > lo && eb > lo && same(a, ea - 1, b, eb - 1) {
         ea -= 1
         eb -= 1
@@ -37,12 +37,12 @@ fn edits(a: List[string], b: List[string]) -> List[Edit] {
     let n = ea - lo
     let m = eb - lo
     let w = m + 1
-    var t = List[size]()
+    mut t = List[size]()
     for _ in 0..(n + 1) * w { t.push(0) }
-    var i = n
+    mut i = n
     while i > 0 {
         i -= 1
-        var j = m
+        mut j = m
         while j > 0 {
             j -= 1
             if same(a, lo + i, b, lo + j) {
@@ -55,7 +55,7 @@ fn edits(a: List[string], b: List[string]) -> List[Edit] {
         }
     }
     i = 0
-    var j: size = 0
+    mut j: size = 0
     while i < n || j < m {
         if i < n && j < m && same(a, lo + i, b, lo + j) {
             out.push(Keep((a.get(lo + i) or "").copy()))
@@ -95,9 +95,9 @@ fn (h: Hunk) header() -> string {
 }
 
 fn hunks(script: List[Edit], context: size) -> List[Hunk] {
-    var out = List[Hunk]()
+    mut out = List[Hunk]()
     // near[k] says edit k is a change or within `context` of one.
-    var near = List[bool]()
+    mut near = List[bool]()
     for _ in 0..script.len() { near.push(false) }
     for k in 0..script.len() {
         match script.get(k) {
@@ -107,20 +107,20 @@ fn hunks(script: List[Edit], context: size) -> List[Hunk] {
             None    => continue
         }
         let from = if k > context { k - context } else { 0 }
-        var to = k + context + 1
+        mut to = k + context + 1
         if to > script.len() { to = script.len() }
         for x in from..to { near[x] = true }
     }
-    var line_a: size = 0
-    var line_b: size = 0
-    var open: Option[Hunk] = None
+    mut line_a: size = 0
+    mut line_b: size = 0
+    mut open: Option[Hunk] = None
     for k in 0..script.len() {
         let e = script.get(k) or break
         if !near[k] {
             if let Some(h) = own open { out.push(h) }
             open = None
         } else {
-            var h = open or Hunk{ start_a: line_a, start_b: line_b, lines: List[string](), len_a: 0, len_b: 0 }
+            mut h = open or Hunk{ start_a: line_a, start_b: line_b, lines: List[string](), len_a: 0, len_b: 0 }
             match e {
                 Keep(s) => {
                     h.lines.push(f" {s}")

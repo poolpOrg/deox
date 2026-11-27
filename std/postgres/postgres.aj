@@ -100,7 +100,7 @@ pub fn parse_url(dsn: string) -> Result[Options, sql.Error] {
         Err(e) => return Err(fail(sql.Kind.Arguments, f"not a connection URL: {e.message()}"))
     }
     if u.scheme != "postgres" && u.scheme != "postgresql" { return Err(fail(sql.Kind.Arguments, "the URL's scheme is not postgres")) }
-    var o = options()
+    mut o = options()
     if u.host.len() > 0 { o.host = u.host.copy() }
     if u.port > 0 { o.port = u.port }
     match strings.index(u.user, ":") {
@@ -215,7 +215,7 @@ fn (w: inout Wire) message() -> Result[(u8, string), sql.Error] {
 
 // A message to send: its type, then the length of what follows.
 fn frame(kind: u8, body: string) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push_byte(kind)
     binary.push_u32_be(&sb, u32(body.len() + 4))
     sb.push(body)
@@ -272,7 +272,7 @@ fn (b: inout Body) bytes(n: size) -> string {
 }
 
 fn (b: inout Body) cstr() -> string {
-    var end = b.at
+    mut end = b.at
     while end < b.s.len() && b.s[end] != 0 { end += 1 }
     if end >= b.s.len() {
         b.bad = true
@@ -285,9 +285,9 @@ fn (b: inout Body) cstr() -> string {
 
 // The error an ErrorResponse describes.
 fn server_error(body: string) -> sql.Error {
-    var b = Body{ s: body.copy(), at: 0, bad: false }
-    var state = ""
-    var text = ""
+    mut b = Body{ s: body.copy(), at: 0, bad: false }
+    mut state = ""
+    mut text = ""
     loop {
         let field = b.byte()
         if field == 0 || b.bad { break }
@@ -296,7 +296,7 @@ fn server_error(body: string) -> sql.Error {
         if field == 'M' { text = value.copy() }
     }
     if text.len() == 0 { text = "the server reported an error it did not describe" }
-    var kind = sql.Kind.Database
+    mut kind = sql.Kind.Database
     if strings.starts_with(state, "23") {
         kind = sql.Kind.Constraint
     } else if state == "57014" {
@@ -317,7 +317,7 @@ fn malformed(what: string) -> sql.Error {
 // Authentication
 
 fn xor_bytes(a: string, b: string) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..a.len() { sb.push_byte(a[i] ^ b[i]) }
     return sb.into_string()
 }
@@ -354,16 +354,16 @@ fn scram_final(password: string, client_nonce: string, client_first_bare: string
 }
 
 fn (w: inout Wire) authenticate(o: Options) -> Result[(), sql.Error] {
-    var client_nonce = ""
-    var client_first_bare = ""
-    var server_signature = ""
-    var proved = false
-    var asked = false
+    mut client_nonce = ""
+    mut client_first_bare = ""
+    mut server_signature = ""
+    mut proved = false
+    mut asked = false
     loop {
         let (kind, body) = w.message()?
         if kind == 'E' { return Err(server_error(body)) }
         if kind != 'R' { return Err(malformed("authentication request")) }
-        var b = Body{ s: body, at: 0, bad: false }
+        mut b = Body{ s: body, at: 0, bad: false }
         let code = b.u32()
         if b.bad { return Err(malformed("authentication request")) }
         if code == 0 {
@@ -372,18 +372,18 @@ fn (w: inout Wire) authenticate(o: Options) -> Result[(), sql.Error] {
             return Ok(())
         } else if code == 3 {
             if !o.allow_cleartext { return Err(fail(sql.Kind.Connection, "the server asks for the password in clear, which the options do not allow")) }
-            var sb = strbuf()
+            mut sb = strbuf()
             push_cstr(&sb, o.password)
             w.send(frame('p', sb.into_string()))?
         } else if code == 5 {
             if !o.allow_md5 { return Err(fail(sql.Kind.Connection, "the server asks for the password hashed with MD5, which the options do not allow")) }
             let salt = b.bytes(4)
             if b.bad { return Err(malformed("MD5 challenge")) }
-            var sb = strbuf()
+            mut sb = strbuf()
             push_cstr(&sb, "md5" + md5.hex_sum(md5.hex_sum(o.password + o.user) + salt))
             w.send(frame('p', sb.into_string()))?
         } else if code == 10 {
-            var offered = false
+            mut offered = false
             loop {
                 let mech = b.cstr()
                 if b.bad || mech.len() == 0 { break }
@@ -394,7 +394,7 @@ fn (w: inout Wire) authenticate(o: Options) -> Result[(), sql.Error] {
             client_nonce = base64.encode(rand.bytes(18))
             client_first_bare = f"n=,r={client_nonce}"
             let first = "n,," + client_first_bare
-            var sb = strbuf()
+            mut sb = strbuf()
             push_cstr(&sb, "SCRAM-SHA-256")
             binary.push_u32_be(&sb, u32(first.len()))
             sb.push(first)
@@ -424,12 +424,12 @@ pub fn open_with(o: Options) -> Result[sql.Conn, sql.Error] {
         Ok(c)  => c
         Err(e) => return Err(io_failed(f"connecting to {addr}", e.message()))
     }
-    var transport = Transport.Gone
+    mut transport = Transport.Gone
     if o.sslmode == "disable" {
         transport = Plain(conn)
     } else {
         // SSLRequest: the server answers one byte, S or N, in clear.
-        var req = strbuf()
+        mut req = strbuf()
         binary.push_u32_be(&req, 8)
         binary.push_u32_be(&req, 80877103)
         match conn.write(req.into_string()) {
@@ -441,7 +441,7 @@ pub fn open_with(o: Options) -> Result[sql.Conn, sql.Error] {
             Err(e) => return Err(io_failed("asking for TLS", e.message()))
         }
         if answer != "S" { return Err(fail(sql.Kind.Connection, "the server does not offer TLS and sslmode asks for it")) }
-        var cfg = tls.config()
+        mut cfg = tls.config()
         if o.sslmode == "require" { cfg.insecure_skip_verify = true }
         if o.sslrootcert.len() > 0 { cfg.roots_file = o.sslrootcert.copy() }
         transport = match tls.client(conn, cfg, o.host) {
@@ -449,8 +449,8 @@ pub fn open_with(o: Options) -> Result[sql.Conn, sql.Error] {
             Err(e) => return Err(io_failed("the TLS handshake", e.message()))
         }
     }
-    var w = Wire{ transport: transport, pending: "", max_message: o.max_message, pid: 0, secret: 0, addr: addr, next_name: 0, closing: List[string](), broken: false }
-    var start = strbuf()
+    mut w = Wire{ transport: transport, pending: "", max_message: o.max_message, pid: 0, secret: 0, addr: addr, next_name: 0, closing: List[string](), broken: false }
+    mut start = strbuf()
     binary.push_u32_be(&start, 196608)
     let database = if o.database.len() > 0 { o.database.copy() } else { o.user.copy() }
     let settings: [12]string = [
@@ -470,7 +470,7 @@ pub fn open_with(o: Options) -> Result[sql.Conn, sql.Error] {
     for i in 0..settings.len() { push_cstr(&start, settings[i]) }
     start.push_byte(0)
     let body = start.into_string()
-    var framed = strbuf()
+    mut framed = strbuf()
     binary.push_u32_be(&framed, u32(body.len() + 4))
     framed.push(body)
     w.send(framed.into_string())?
@@ -480,7 +480,7 @@ pub fn open_with(o: Options) -> Result[sql.Conn, sql.Error] {
         let (kind, msg) = w.message()?
         if kind == 'E' { return Err(server_error(msg)) }
         if kind == 'K' {
-            var b = Body{ s: msg, at: 0, bad: false }
+            mut b = Body{ s: msg, at: 0, bad: false }
             w.pid = b.u32()
             w.secret = b.u32()
             if b.bad { return Err(malformed("key message")) }
@@ -522,7 +522,7 @@ fn (s: own Statement) drop() {
 
 fn (w: inout Wire) closes(out: inout strbuf) {
     for i in 0..w.closing.len() {
-        var c = strbuf()
+        mut c = strbuf()
         c.push_byte('S')
         push_cstr(&c, w.closing[i])
         out.push(frame('C', c.into_string()))
@@ -537,25 +537,25 @@ fn (c: inout Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Er
     }
     c.wire.next_name += 1
     let name = f"aj_{c.wire.next_name}"
-    var out = strbuf()
+    mut out = strbuf()
     c.wire.closes(&out)
-    var parse = strbuf()
+    mut parse = strbuf()
     push_cstr(&parse, name)
     push_cstr(&parse, query)
     binary.push_u16_be(&parse, 0)
     out.push(frame('P', parse.into_string()))
-    var describe = strbuf()
+    mut describe = strbuf()
     describe.push_byte('S')
     push_cstr(&describe, name)
     out.push(frame('D', describe.into_string()))
     out.push(frame('S', ""))
     c.wire.send(out.into_string())?
-    var params: size = 0
-    var columns = List[Column]()
-    var failure: Option[sql.Error] = None
+    mut params: size = 0
+    mut columns = List[Column]()
+    mut failure: Option[sql.Error] = None
     loop {
         let (kind, body) = c.wire.message()?
-        var b = Body{ s: body.copy(), at: 0, bad: false }
+        mut b = Body{ s: body.copy(), at: 0, bad: false }
         if kind == 'E' && failure == None {
             failure = Some(server_error(body))
         } else if kind == 't' {
@@ -576,7 +576,7 @@ fn (c: inout Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Er
         if kind == 'Z' { break }
     }
     if let Some(e) = failure { return Err(e.copy()) }
-    var bound = List[Option[string]]()
+    mut bound = List[Option[string]]()
     for _ in 0..params { bound.push(None) }
     return Ok(Statement{ wire: c.wire.copy(), name: name, params: params, columns: columns, bound: bound, rows: List[List[Option[string]]](), at: 0, ran: false, affected: 0 })
 }
@@ -619,7 +619,7 @@ fn cancel_when_done(addr: own string, pid: u32, secret: u32, cancelled: own chan
     select {
         case <-cancelled:
             if let Ok(c) = net.dial(addr) {
-                var req = strbuf()
+                mut req = strbuf()
                 binary.push_u32_be(&req, 16)
                 binary.push_u32_be(&req, 80877102)
                 binary.push_u32_be(&req, pid)
@@ -634,9 +634,9 @@ fn cancel_when_done(addr: own string, pid: u32, secret: u32, cancelled: own chan
 
 fn (s: inout Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.Error] {
     if s.wire.broken { return Err(fail(sql.Kind.Connection, "the connection is broken")) }
-    var out = strbuf()
+    mut out = strbuf()
     s.wire.closes(&out)
-    var bind = strbuf()
+    mut bind = strbuf()
     push_cstr(&bind, "")
     push_cstr(&bind, s.name)
     // Every parameter and every result in the text format.
@@ -653,7 +653,7 @@ fn (s: inout Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.
     }
     binary.push_u16_be(&bind, 0)
     out.push(frame('B', bind.into_string()))
-    var exec = strbuf()
+    mut exec = strbuf()
     push_cstr(&exec, "")
     binary.push_u32_be(&exec, 0)
     out.push(frame('E', exec.into_string()))
@@ -667,8 +667,8 @@ fn (s: inout Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.
     s.rows.clear()
     s.at = 0
     s.affected = 0
-    var failure: Option[sql.Error] = None
-    var io_error: Option[sql.Error] = None
+    mut failure: Option[sql.Error] = None
+    mut io_error: Option[sql.Error] = None
     loop {
         let (kind, body) = match s.wire.message() {
             Ok(m)  => m
@@ -678,9 +678,9 @@ fn (s: inout Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.
             }
         }
         if kind == 'D' {
-            var b = Body{ s: body, at: 0, bad: false }
+            mut b = Body{ s: body, at: 0, bad: false }
             let n = b.u16()
-            var row = List[Option[string]]()
+            mut row = List[Option[string]]()
             for _ in 0..n {
                 let len = b.u32()
                 if len == 0xFFFFFFFF {
@@ -736,10 +736,10 @@ fn (s: Statement) column_name(i: size) -> string {
 // is taken in UTC, which is the session's.
 fn rfc3339(text: string, oid: u32) -> string {
     if oid == 1082 { return text.copy() }
-    var s = strings.replace(text, " ", "T")
+    mut s = strings.replace(text, " ", "T")
     if oid == 1114 { return s + "Z" }
     // The offset is +HH, +HH:MM or +HH:MM:SS; RFC 3339 wants +HH:MM.
-    var i = s.len()
+    mut i = s.len()
     while i > 11 && s[i - 1] != '+' && s[i - 1] != '-' { i -= 1 }
     if i <= 11 { return s }
     let offset = s[i..].copy()

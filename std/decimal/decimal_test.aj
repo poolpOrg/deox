@@ -114,7 +114,7 @@ fn word(e: Error) -> string {
     ]
     for m in 0..Rounding.count() {
         let mode = Rounding.from_ordinal(m) or panic("mode")
-        var sb = strbuf()
+        mut sb = strbuf()
         for i in 0..xs.len() {
             if i > 0 { sb.push(" ") }
             sb.push(f"{d(xs[i]).round(0, mode)}")
@@ -137,7 +137,7 @@ fn word(e: Error) -> string {
     assert(d("1.5") < d("1.51") && d("-2") < d("-1.99") && d("-1") < d("0.000") && d("10") > d("9.99999"), "the order")
     assert(d("1e37").compare(d("0.00000000000000000000000000000000000001")) == 1, "the two ends against each other")
     assert(d("99999999999999999999999999999999999999") > d("9999999999999999999999999999999999999.9"), "38 digits against 38 digits at another scale")
-    var m = Map[Decimal, string]()
+    mut m = Map[Decimal, string]()
     m.insert(d("1.50"), "a")
     m.insert(d("1.5"), "b")
     m.insert(d("-1.5"), "c")
@@ -186,7 +186,7 @@ fn draw(r: inout Xor) -> Decimal {
     let n = size(1 + r.next() % 38)
     let x = r.next()
     let y = r.next()
-    var coeff: u128 = 0
+    mut coeff: u128 = 0
     if kind == 0 {
         coeff = (u128(x) | (u128(y) << 64)) % pow10[n]
     } else if kind == 1 {
@@ -201,7 +201,7 @@ fn draw(r: inout Xor) -> Decimal {
         coeff = u128(x) % pow10[1 + n % 18]
     }
     let s = u32(r.next() % 39)
-    var scale = s
+    mut scale = s
     if kind == 1 {
         scale = 2
     } else if s % 2 == 0 {
@@ -219,7 +219,7 @@ fn pair(r: Result[(Decimal, Decimal), Error]) -> string {
 }
 
 fn case_text(a: Decimal, b: Decimal, mode: Rounding, scale: u32) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(f"{show(a.add(b))} {show(a.sub(b))} {show(a.mul(b))} {show(a.mul_round(b, scale, mode))} {show(a.div(b, scale, mode))}")
     sb.push(f" {pair(a.div_rem(b))} {a.compare(b)} {a.round(scale, mode)} {show(a.quantize(scale, mode))} {a.normalize()}")
     sb.push(f" {a.to_scientific()} {a.to_f64():.16e}")
@@ -236,20 +236,20 @@ fn case_text(a: Decimal, b: Decimal, mode: Rounding, scale: u32) -> string {
 }
 
 fn mix(x: u64, s: string) -> u64 {
-    var v = x
+    mut v = x
     for i in 0..s.len() { v = u64.wrapping_mul(v ^ u64(s[i]), 0x100000001b3) }
     return v
 }
 
 @test fn agrees_with_python() {
-    var r = Xor{ s: 0xD1B54A32D192ED03 }
-    var sum: u64 = 0xcbf29ce484222325
-    var bad_blocks: size = 0
+    mut r = Xor{ s: 0xD1B54A32D192ED03 }
+    mut sum: u64 = 0xcbf29ce484222325
+    mut bad_blocks: size = 0
     for i in 0..case_count {
         let a = draw(&r)
         let b = draw(&r)
         let mode = Rounding.from_ordinal(r.next() % 6) or panic("mode")
-        var scale = u32(r.next() % 39)
+        mut scale = u32(r.next() % 39)
         if scale % 3 != 0 { scale = scale % 5 }
         sum = mix(sum, case_text(a, b, mode, scale))
         if (i + 1) % 50 == 0 {
@@ -266,11 +266,11 @@ fn mix(x: u64, s: string) -> u64 {
 // Hostile text: seeded mutations of numbers. Whatever the bytes, parse
 // returns, and what it accepts prints and reads back the same.
 @test fn hostile_text() {
-    var r = Xor{ s: 99 }
+    mut r = Xor{ s: 99 }
     let alphabet = "0123456789..eE+-_ ,xnaif\x00\xff"
-    var accepted: size = 0
+    mut accepted: size = 0
     for round in 0..40000 {
-        var sb = strbuf()
+        mut sb = strbuf()
         let len = size(r.next() % 60)
         for _ in 0..len {
             if r.next() % 6 == 0 {
@@ -291,14 +291,14 @@ fn mix(x: u64, s: string) -> u64 {
     }
     assert(accepted > 2000, "some of them are numbers")
     // Long texts cost their length and allocate nothing that grows.
-    var zeros = strbuf()
+    mut zeros = strbuf()
     zeros.push("0.")
     for _ in 0..2000000 { zeros.push_byte('0') }
     assert(show(parse(zeros.into_string())) == "0.00000000000000000000000000000000000000", "two million zeros are zero")
-    var nines = strbuf()
+    mut nines = strbuf()
     for _ in 0..2000000 { nines.push_byte('9') }
     assert(show(parse(nines.into_string())) == "error: overflow", "two million nines do not fit")
-    var far = strbuf()
+    mut far = strbuf()
     far.push("1e")
     for _ in 0..100000 { far.push_byte('9') }
     assert(show(parse(far.into_string())) == "error: overflow", "an exponent of 100 000 digits")
@@ -306,7 +306,7 @@ fn mix(x: u64, s: string) -> u64 {
 
 @bench fn add_money(n: int) {
     let a = d("19.99")
-    var total = zero()
+    mut total = zero()
     for _ in 0..n { total = total.add(a) or zero() }
 }
 

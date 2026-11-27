@@ -47,7 +47,7 @@ fn kind_of[T: Typed](x: T) -> Kind {
 }
 
 fn main() {
-    var t = Token{ type: 3, interface: "eth0", text: "hello" }
+    mut t = Token{ type: 3, interface: "eth0", text: "hello" }
     let type = t.type() + 1
     t.retype(type: type)
     let w = Wrapper[int]{ enum: 7 }

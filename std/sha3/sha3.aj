@@ -5,14 +5,14 @@
 //
 //   sha3.hex_sum("abc")                      // SHA3-256
 //   sha3.sum512(data)
-//   var h = sha3.new384()
+//   mut h = sha3.new384()
 //   h.update(chunk)
 //   let digest = h.sum()
 //
 //   let okm = sha3.shake256(seed, 64)        // 64 bytes of output
-//   var x = sha3.new_shake128()
+//   mut x = sha3.new_shake128()
 //   x.update(seed)
-//   var out = x.xof()
+//   mut out = x.xof()
 //   let first = out.take(16)                 // and more, for as long as wanted
 //
 //   let tag = sha3.kmac256(key, msg, 32, "app v1 session")
@@ -84,31 +84,31 @@ let round_constants: [24]u64 = [
 // column; each lane xored, rotated and moved to its place (theta, rho
 // and pi in one step); chi along each row; the round constant.
 fn keccak(a: inout [25]u64) {
-    var a0 = a[0]
-    var a1 = a[1]
-    var a2 = a[2]
-    var a3 = a[3]
-    var a4 = a[4]
-    var a5 = a[5]
-    var a6 = a[6]
-    var a7 = a[7]
-    var a8 = a[8]
-    var a9 = a[9]
-    var a10 = a[10]
-    var a11 = a[11]
-    var a12 = a[12]
-    var a13 = a[13]
-    var a14 = a[14]
-    var a15 = a[15]
-    var a16 = a[16]
-    var a17 = a[17]
-    var a18 = a[18]
-    var a19 = a[19]
-    var a20 = a[20]
-    var a21 = a[21]
-    var a22 = a[22]
-    var a23 = a[23]
-    var a24 = a[24]
+    mut a0 = a[0]
+    mut a1 = a[1]
+    mut a2 = a[2]
+    mut a3 = a[3]
+    mut a4 = a[4]
+    mut a5 = a[5]
+    mut a6 = a[6]
+    mut a7 = a[7]
+    mut a8 = a[8]
+    mut a9 = a[9]
+    mut a10 = a[10]
+    mut a11 = a[11]
+    mut a12 = a[12]
+    mut a13 = a[13]
+    mut a14 = a[14]
+    mut a15 = a[15]
+    mut a16 = a[16]
+    mut a17 = a[17]
+    mut a18 = a[18]
+    mut a19 = a[19]
+    mut a20 = a[20]
+    mut a21 = a[21]
+    mut a22 = a[22]
+    mut a23 = a[23]
+    mut a24 = a[24]
     for r in 0..size(24) {
         let c0 = a0 ^ a5 ^ a10 ^ a15 ^ a20
         let c1 = a1 ^ a6 ^ a11 ^ a16 ^ a21
@@ -243,7 +243,7 @@ fn sponge(rate: size, suffix: u8) -> Sponge {
 // Xors a block of rate bytes into the state, as little-endian lanes.
 fn xor_block(a: inout [25]u64, b: [168]u8, rate: size) {
     for i in 0..rate / 8 {
-        var w: u64 = 0
+        mut w: u64 = 0
         for j in 0..size(8) { w = w | (u64(b[8 * i + j]) << u64(8 * j)) }
         a[i] = a[i] ^ w
     }
@@ -252,7 +252,7 @@ fn xor_block(a: inout [25]u64, b: [168]u8, rate: size) {
 fn (s: inout Sponge) absorb(data: string) {
     let n = data.len()
     let rate = s.rate
-    var at: size = 0
+    mut at: size = 0
     if s.held > 0 {
         while s.held < rate && at < n {
             s.buf[s.held] = data[at]
@@ -308,8 +308,8 @@ fn (s: inout Sponge) fill_block() {
 // The state once the message is padded and absorbed, ready to be
 // squeezed: its first rate bytes are the first of the output.
 fn (s: Sponge) finish() -> [25]u64 {
-    var a = s.a
-    var last = [168]u8{}
+    mut a = s.a
+    mut last = [168]u8{}
     for i in 0..s.held { last[i] = s.buf[i] }
     last[s.held] = s.suffix
     last[s.rate - 1] = last[s.rate - 1] | 0x80
@@ -367,7 +367,7 @@ pub let hash512: Hasher = new512()
 
 /// The SHA3-256 digest of s, as 32 raw bytes.
 pub fn sum(s: string) -> string {
-    var h = new()
+    mut h = new()
     h.update(s)
     return h.sum()
 }
@@ -379,7 +379,7 @@ pub fn hex_sum(s: string) -> string {
 
 /// The SHA3-224 digest of s, as 28 raw bytes.
 pub fn sum224(s: string) -> string {
-    var h = new224()
+    mut h = new224()
     h.update(s)
     return h.sum()
 }
@@ -391,7 +391,7 @@ pub fn hex_sum224(s: string) -> string {
 
 /// The SHA3-384 digest of s, as 48 raw bytes.
 pub fn sum384(s: string) -> string {
-    var h = new384()
+    mut h = new384()
     h.update(s)
     return h.sum()
 }
@@ -403,7 +403,7 @@ pub fn hex_sum384(s: string) -> string {
 
 /// The SHA3-512 digest of s, as 64 raw bytes.
 pub fn sum512(s: string) -> string {
-    var h = new512()
+    mut h = new512()
     h.update(s)
     return h.sum()
 }
@@ -434,9 +434,9 @@ pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
 /// SHA3-256 hasher, 28, 48 or 64 from the others. The hasher is
 /// unchanged and can take more.
 pub fn (h: Hasher) sum() -> string {
-    var d = [64]u8{}
+    mut d = [64]u8{}
     h.sum_into(&d)
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..h.out { out.push_byte(d[i]) }
     return out.into_string()
 }
@@ -486,9 +486,9 @@ pub fn new_shake256() -> Shake {
 // left_encode of SP 800-185: x as big-endian bytes, as few as hold it
 // and at least one, after their count.
 fn left_encode(x: u64) -> string {
-    var n: size = 1
+    mut n: size = 1
     while n < 8 && x >> u64(8 * n) != 0 { n += 1 }
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push_byte(u8.truncate(n))
     for i in 0..n { sb.push_byte(u8.truncate(x >> u64(8 * (n - 1 - i)))) }
     return sb.into_string()
@@ -496,9 +496,9 @@ fn left_encode(x: u64) -> string {
 
 // right_encode: the same bytes before their count.
 fn right_encode(x: u64) -> string {
-    var n: size = 1
+    mut n: size = 1
     while n < 8 && x >> u64(8 * n) != 0 { n += 1 }
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..n { sb.push_byte(u8.truncate(x >> u64(8 * (n - 1 - i)))) }
     sb.push_byte(u8.truncate(n))
     return sb.into_string()
@@ -513,7 +513,7 @@ fn (s: inout Sponge) absorb_string(text: string) {
 fn cshake(rate: size, name: string, custom: string) -> Shake {
     // With neither string, cSHAKE is defined to be SHAKE.
     if name.len() == 0 && custom.len() == 0 { return Shake{ s: sponge(rate, 0x1F) } }
-    var s = sponge(rate, 0x04)
+    mut s = sponge(rate, 0x04)
     s.absorb(left_encode(u64(rate)))
     s.absorb_string(name)
     s.absorb_string(custom)
@@ -557,20 +557,20 @@ pub fn (x: Shake) xof() -> Output {
 /// shorter output is the start of a longer one. The Shake is unchanged
 /// and can take more.
 pub fn (x: Shake) sum_len(n: size) -> string {
-    var out = x.xof()
+    mut out = x.xof()
     return out.take(n)
 }
 
 /// The first n bytes of SHAKE128 over data.
 pub fn shake128(data: string, n: size) -> string {
-    var x = new_shake128()
+    mut x = new_shake128()
     x.update(data)
     return x.sum_len(n)
 }
 
 /// The first n bytes of SHAKE256 over data.
 pub fn shake256(data: string, n: size) -> string {
-    var x = new_shake256()
+    mut x = new_shake256()
     x.update(data)
     return x.sum_len(n)
 }
@@ -578,14 +578,14 @@ pub fn shake256(data: string, n: size) -> string {
 /// The first n bytes of cSHAKE128 over data, under a function name
 /// and a customisation string; see new_cshake128.
 pub fn cshake128(data: string, n: size, name: string, custom: string) -> string {
-    var x = new_cshake128(name, custom)
+    mut x = new_cshake128(name, custom)
     x.update(data)
     return x.sum_len(n)
 }
 
 /// The first n bytes of cSHAKE256 over data; see new_cshake128.
 pub fn cshake256(data: string, n: size, name: string, custom: string) -> string {
-    var x = new_cshake256(name, custom)
+    mut x = new_cshake256(name, custom)
     x.update(data)
     return x.sum_len(n)
 }
@@ -604,9 +604,9 @@ pub struct Output {
 
 /// The next n bytes of the output.
 pub fn (o: inout Output) take(n: size) -> string {
-    var out = strbuf()
+    mut out = strbuf()
     out.reserve(n)
-    var left = n
+    mut left = n
     while left > 0 {
         if o.at == o.rate {
             keccak(&o.a)
@@ -647,7 +647,7 @@ pub struct Kmac {
 }
 
 fn kmac(rate: size, key: string, custom: string) -> Kmac {
-    var x = cshake(rate, "KMAC", custom)
+    mut x = cshake(rate, "KMAC", custom)
     x.s.absorb(left_encode(u64(rate)))
     x.s.absorb_string(key)
     x.s.fill_block()
@@ -684,7 +684,7 @@ pub fn (k: inout Kmac) write(data: string) -> Result[(), io.Error] {
 /// tag of 32. The Kmac is unchanged and can take more. Compare tags
 /// with `subtle.equal`.
 pub fn (k: Kmac) sum(n: size) -> string {
-    var x = k.x
+    mut x = k.x
     x.s.absorb(right_encode(u64(n) * 8))
     return x.sum_len(n)
 }
@@ -692,7 +692,7 @@ pub fn (k: Kmac) sum(n: size) -> string {
 /// The MAC as a stream of any length, KMACXOF: for when the length is
 /// not known beforehand. Its bytes are unrelated to those of `sum`.
 pub fn (k: Kmac) xof() -> Output {
-    var x = k.x
+    mut x = k.x
     x.s.absorb(right_encode(0))
     return x.xof()
 }
@@ -700,7 +700,7 @@ pub fn (k: Kmac) xof() -> Output {
 /// KMAC128 of msg under key: a tag of n bytes, bound to the string
 /// custom. See new_kmac128.
 pub fn kmac128(key: string, msg: string, n: size, custom: string) -> string {
-    var k = new_kmac128(key, custom)
+    mut k = new_kmac128(key, custom)
     k.update(msg)
     return k.sum(n)
 }
@@ -708,7 +708,7 @@ pub fn kmac128(key: string, msg: string, n: size, custom: string) -> string {
 /// KMAC256 of msg under key: a tag of n bytes, bound to the string
 /// custom. See new_kmac128.
 pub fn kmac256(key: string, msg: string, n: size, custom: string) -> string {
-    var k = new_kmac256(key, custom)
+    mut k = new_kmac256(key, custom)
     k.update(msg)
     return k.sum(n)
 }

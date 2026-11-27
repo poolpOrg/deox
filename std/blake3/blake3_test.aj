@@ -23,7 +23,7 @@ struct Known {
 }
 
 fn input(n: size) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..n { sb.push_byte(u8.truncate(i % 251)) }
     return sb.into_string()
 }
@@ -57,10 +57,10 @@ fn keyed_hasher() -> Hasher {
     for i in 0..extended.len() {
         let n = extended[i].n
         let data = input(n)
-        var h = new()
+        mut h = new()
         h.update(data)
         assert(hex.encode(h.sum_len(131)) == extended[i].plain, f"131 bytes of hash of {n} bytes")
-        var k = keyed_hasher()
+        mut k = keyed_hasher()
         k.update(data)
         assert(hex.encode(k.sum_len(131)) == extended[i].keyed, f"131 bytes of keyed hash of {n} bytes")
         assert(hex.encode(derive_key_len(vector_context, data, 131)) == extended[i].derived, f"131 bytes of derived key of {n} bytes")
@@ -74,7 +74,7 @@ fn keyed_hasher() -> Hasher {
 @test fn a_deep_tree() {
     let data = input(1048577)
     assert(hex_sum(data) == "2f053cd7472cf0cd2f9adaf45c1180255b91b9a865404a63671a0ee5f792ed33", hex_sum(data))
-    var k = keyed_hasher()
+    mut k = keyed_hasher()
     k.update(data)
     assert(k.hex_sum() == "a0c8e093827da3e07e22fa684eb60fc1600cf44c5036c80fb0b587d0f39ef421", k.hex_sum())
     let key = derive_key(vector_context, data)
@@ -94,7 +94,7 @@ fn keyed_hasher() -> Hasher {
         let data = all[..n]
         let whole = sum(data)
         for cut in 0..n + 1 {
-            var h = new()
+            mut h = new()
             h.update(data[..cut])
             h.update("")
             h.update(data[cut..])
@@ -105,16 +105,16 @@ fn keyed_hasher() -> Hasher {
 
 @test fn every_split_in_the_other_modes() {
     let data = input(2049)
-    var k = keyed_hasher()
+    mut k = keyed_hasher()
     k.update(data)
     let tag = k.sum()
     let key = derive_key("a test context", data)
     for cut in 0..data.len() + 1 {
-        var a = keyed_hasher()
+        mut a = keyed_hasher()
         a.update(data[..cut])
         a.update(data[cut..])
         assert(a.sum() == tag, f"keyed, cut at {cut}")
-        var b = new_derive_key("a test context")
+        mut b = new_derive_key("a test context")
         b.update(data[..cut])
         b.update(data[cut..])
         assert(b.sum() == key, f"derive, cut at {cut}")
@@ -123,7 +123,7 @@ fn keyed_hasher() -> Hasher {
 
 @test fn one_byte_at_a_time() {
     let data = input(3073)
-    var h = new()
+    mut h = new()
     for i in 0..data.len() {
         // The digest of every prefix on the way, at the lengths the
         // vectors know.
@@ -140,17 +140,17 @@ fn keyed_hasher() -> Hasher {
 // Pieces of random sizes, empty ones among them, from a seeded
 // generator, over the two largest vectors.
 @test fn random_splits() {
-    var rng = random.seed(20261119)
+    mut rng = random.seed(20261119)
     for round in 0..40 {
         let which = if round % 2 == 0 { vector(31744) } else { vector(102400) }
         let data = input(digests[which].n)
         let limit = if round % 4 < 2 { 200 } else { 5000 }
-        var h = new()
-        var k = keyed_hasher()
-        var d = new_derive_key(vector_context)
-        var at: size = 0
+        mut h = new()
+        mut k = keyed_hasher()
+        mut d = new_derive_key(vector_context)
+        mut at: size = 0
         while at < data.len() {
-            var step = size(rng.below(limit))
+            mut step = size(rng.below(limit))
             if rng.chance(0.1) { step = 0 }
             let end = if at + step > data.len() { data.len() } else { at + step }
             h.update(data[at..end])
@@ -166,9 +166,9 @@ fn keyed_hasher() -> Hasher {
 
 @test fn sum_does_not_end_the_hash() {
     let data = input(8193)
-    var h = new()
-    var at: size = 0
-    var step: size = 1
+    mut h = new()
+    mut at: size = 0
+    mut step: size = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         h.update(data[at..end])
@@ -181,7 +181,7 @@ fn keyed_hasher() -> Hasher {
 }
 
 @test fn output_of_any_length() {
-    var h = new()
+    mut h = new()
     h.update(input(2049))
     let long = h.sum_len(1000)
     assert(long.len() == 1000, "1000 bytes")
@@ -198,13 +198,13 @@ fn keyed_hasher() -> Hasher {
 }
 
 @test fn xof_reads_in_pieces() {
-    var h = new_keyed(vector_key) or panic("the vector key is 32 bytes")
+    mut h = new_keyed(vector_key) or panic("the vector key is 32 bytes")
     h.update(input(1025))
     let whole = h.sum_len(1000)
     assert(hex.encode(whole[..131]) == extended[4].keyed, "the keyed output of 1025 bytes")
     for piece in 1..size(200) {
-        var out = h.xof()
-        var got = strbuf()
+        mut out = h.xof()
+        mut got = strbuf()
         while got.len() < 1000 {
             let want = if 1000 - got.len() < piece { 1000 - got.len() } else { piece }
             let part = out.take(want)
@@ -214,7 +214,7 @@ fn keyed_hasher() -> Hasher {
         assert(got.into_string() == whole, f"pieces of {piece}")
         assert(out.position() == 1000, "the position follows")
     }
-    var out = h.xof()
+    mut out = h.xof()
     assert(out.take(0) == "" && out.position() == 0, "nothing asked, nothing moved")
     assert(out.take(32) == h.sum(), "the first 32 bytes are the digest")
     // A snapshot: what the hasher is fed afterwards does not reach it.
@@ -223,10 +223,10 @@ fn keyed_hasher() -> Hasher {
 }
 
 @test fn xof_seeks() {
-    var h = new()
+    mut h = new()
     h.update(input(1024))
     let whole = h.sum_len(1000)
-    var out = h.xof()
+    mut out = h.xof()
     let offsets: [9]size = [0, 1, 63, 64, 65, 100, 127, 128, 900]
     for i in 0..offsets.len() {
         let at = offsets[i]
@@ -240,9 +240,9 @@ fn keyed_hasher() -> Hasher {
 
     // Far offsets, where the block counter passes 32 bits and where it
     // ends; the answers are the Rust library's.
-    var abc = new()
+    mut abc = new()
     abc.update("abc")
-    var far = abc.xof()
+    mut far = abc.xof()
     far.seek(100)
     assert(hex.encode(far.take(40)) == "3384f2f11d38879c985d47003804b905f0c38975e28d36804bb60d8c3036536a35fb881af2a7b0a8", "from offset 100")
     far.seek(1 << 40)
@@ -294,7 +294,7 @@ struct Chunks { data: string, pos: size }
 
 fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
-    var n = if max < 7 { max } else { 7 }
+    mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
     let out = c.data[c.pos..c.pos + n].copy()
     c.pos += n
@@ -311,15 +311,15 @@ fn pull[R: io.Reader](r: inout R, n: size) -> Result[string, io.Error] {
 
 @test fn a_writer_and_a_reader() -> Result[(), io.Error] {
     let data = input(5121)
-    var src = Chunks{ data: data.copy(), pos: 0 }
-    var h = new()
+    mut src = Chunks{ data: data.copy(), pos: 0 }
+    mut h = new()
     let n = io.copy(&h, &src)?
     assert(n == 5121 && h.hex_sum() == digests[vector(5121)].plain, "a Reader copied into the hasher")
-    var w = new()
+    mut w = new()
     feed(&w, data[..100])?
     feed(&w, data[100..])?
     assert(w.sum() == h.sum(), "written through the Writer bound")
-    var out = h.xof()
+    mut out = h.xof()
     let first = pull(&out, 40)?
     let second = pull(&out, 60)?
     assert(first + second == h.sum_len(100), "read through the Reader bound")
@@ -328,23 +328,23 @@ fn pull[R: io.Reader](r: inout R, n: size) -> Result[string, io.Error] {
 
 @test fn arrays_in_and_out_and_the_descriptor() {
     let data = input(2 * chunk_size + 70)
-    var raw = List[u8]()
+    mut raw = List[u8]()
     for i in 0..data.len() { raw.push(data[i]) }
-    var n: size = 0
+    mut n: size = 0
     while n <= data.len() {
         let whole = sum(data[..n])
         // The same bytes from a slice, alone and after a string.
-        var h = new()
+        mut h = new()
         h.update_bytes(raw[..n])
         assert(h.sum() == whole, f"{n} bytes from a slice")
         let cut = n * 5 / 7
-        var mixed = new()
+        mut mixed = new()
         mixed.update(data[..cut])
         mixed.update_bytes(raw[cut..n])
         mixed.update_bytes(raw[n..n])
         assert(mixed.sum() == whole, f"{n} bytes, a slice from {cut}")
         // sum_into writes the 32 bytes and nothing after them.
-        var out = [64]u8{}
+        mut out = [64]u8{}
         for i in 0..size(64) { out[i] = 0xA5 }
         h.sum_into(&out)
         for i in 0..size(64) {
@@ -354,7 +354,7 @@ fn pull[R: io.Reader](r: inout R, n: size) -> Result[string, io.Error] {
         n += if n < 200 { 1 } else { 61 }
     }
     assert(hash.block_size() == block_size && hash.digest_size() == digest_size, "the descriptor's sizes")
-    var h = hash.copy()
+    mut h = hash.copy()
     h.update("abc")
     assert(h.sum() == sum("abc") && hash.sum() == sum(""), "a descriptor is a fresh hasher")
 }

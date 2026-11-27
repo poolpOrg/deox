@@ -16,7 +16,7 @@ fn (n: Noisy) label() -> borrow string { return n.name }
 fn (n: inout Noisy) hit() { n.hits += 1 }
 
 fn mk(n: int) -> ref mut Noisy {
-    var items = List[string]()
+    mut items = List[string]()
     items.push(f"item-{n}")
     return ref mut Noisy{ name: f"noisy-{n}", items: items, hits: 0 }
 }
@@ -40,7 +40,7 @@ fn bump(n: inout int, by: string) { n += int(by.len()) }
 
 // The walk copies the next handle before it lets go of the current one.
 fn last(head: ref mut Node) -> string {
-    var cur = head.copy()
+    mut cur = head.copy()
     loop {
         let next = match cur.next {
             Some(n) => n.copy()
@@ -61,7 +61,7 @@ fn rename_next(head: ref mut Node, name: string) {
 }
 
 fn main() {
-    var h = mk(1)
+    mut h = mk(1)
     {
         let a = h.name
         let first = h.items[0]
@@ -78,7 +78,7 @@ fn main() {
     h = mk(3)
     print(f"{copied} {count} {h.name}")
 
-    var s = Holder{ h: mk(4), other: mk(5), n: 0 }
+    mut s = Holder{ h: mk(4), other: mk(5), n: 0 }
     bump(&s.h.hits, s.h.name)  // two fields of one object
     let a = s.h.name
     s.other = mk(6)  // a sibling place
@@ -90,7 +90,7 @@ fn main() {
     print(last(head))
     if let Some(n) = head.next { print(n.name) }
 
-    var all = List[ref mut Noisy]()
+    mut all = List[ref mut Noisy]()
     all.push(mk(8))
     all.push(mk(9))
     for x in all {

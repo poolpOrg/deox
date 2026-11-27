@@ -23,7 +23,7 @@ struct Rng {
 
 fn (r: inout Rng) next() -> u64 {
     r.state = u64.wrapping_add(r.state, 0x9e3779b97f4a7c15)
-    var z = r.state
+    mut z = r.state
     z = u64.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9)
     z = u64.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111eb)
     return z ^ (z >> 31)
@@ -87,8 +87,8 @@ fn sooner(a: (time.Duration, u64, Event), b: (time.Duration, u64, Event)) -> boo
 }
 
 fn open_shop(cfg: own Config) -> Shop {
-    var tills = List[Till]()
-    var stats = ordered_map[size, TillStats]()
+    mut tills = List[Till]()
+    mut stats = ordered_map[size, TillStats]()
     for i in 0..cfg.tills {
         tills.push(Till{ line: Deque[Customer](), busy: false })
         stats.insert(i + 1, TillStats{ served: 0, busy: time.seconds(0), takings: 0, longest: 0 })
@@ -118,7 +118,7 @@ fn (s: inout Shop) next_arrival() {
     if s.made >= s.cfg.customers { return }
     s.made += 1
     let gap = time.seconds(s.rng.between(1, 2 * s.cfg.gap - 1))
-    var basket = List[int]()
+    mut basket = List[int]()
     for _ in 0..s.rng.between(1, 30) { basket.push(s.rng.between(20, 1500)) }
     let c = Customer{ id: s.made, arrived: s.now + gap, basket: basket }
     s.schedule(gap, Arrive(c))
@@ -127,8 +127,8 @@ fn (s: inout Shop) next_arrival() {
 // shortest is the till a customer joins: an idle one if there is one,
 // else the shortest line, the lowest number among equals.
 fn (s: Shop) shortest() -> size {
-    var best: size = 0
-    var best_len = s.tills.len() * 1000000
+    mut best: size = 0
+    mut best_len = s.tills.len() * 1000000
     for i in 0..s.tills.len() {
         let t = s.tills.get(i) or continue
         let n = if t.busy { t.line.len() + 1 } else { 0 }
@@ -166,7 +166,7 @@ fn (s: inout Shop) arrive(c: own Customer) {
 }
 
 fn (s: inout Shop) finish(till: size, c: own Customer, took: time.Duration) {
-    var paid = 0
+    mut paid = 0
     for price in c.basket { paid += price }
     let known = s.stats.update(till + 1, fn(st) {
         st.served += 1
@@ -200,13 +200,13 @@ fn money(pence: int) -> string {
 // forty wide.
 fn histogram(waits: List[time.Duration]) {
     let edges = [0, 30, 60, 120, 300, 600]
-    var counts = [7]size{}
+    mut counts = [7]size{}
     for w in waits {
-        var band: size = 0
+        mut band: size = 0
         while band < edges.len() && w > time.seconds(edges[band]) { band += 1 }
         counts[band] += 1
     }
-    var most: size = 1
+    mut most: size = 1
     for n in counts {
         if n > most { most = n }
     }
@@ -223,7 +223,7 @@ fn (s: Shop) report() {
     let c = s.cfg
     print(f"{c.tills} tills, {c.customers} customers about {time.seconds(c.gap)} apart, seed {c.seed}")
     print(f"  doors opened {s.opened}, last customer left at {s.clock()} after {s.now}")
-    var total = 0
+    mut total = 0
     let day = s.now
     s.stats.each(fn(number, st) {
         total += st.takings
@@ -231,10 +231,10 @@ fn (s: Shop) report() {
         print(f"  till {number}: served {st.served:3}, busy {share:3}%, longest line {st.longest}, took {money(st.takings)}")
     })
     print(f"  takings {money(total)}")
-    var sorted = s.waits.copy()
+    mut sorted = s.waits.copy()
     sorted.sort(fn(a, b) => a < b)
-    var sum = time.seconds(0)
-    var waited = 0
+    mut sum = time.seconds(0)
+    mut waited = 0
     for w in sorted {
         sum += w
         if w > time.seconds(0) { waited += 1 }
@@ -247,7 +247,7 @@ fn (s: Shop) report() {
 }
 
 fn simulate(cfg: own Config) {
-    var shop = open_shop(cfg)
+    mut shop = open_shop(cfg)
     shop.run()
     shop.report()
 }
@@ -262,7 +262,7 @@ fn main() {
         simulate(Config{ tills: 3, customers: 500, seed: 2026, gap: 25, verbose: false })
         return
     }
-    var flags = flag.set("sim", "a shop with several tills, simulated event by event")
+    mut flags = flag.set("sim", "a shop with several tills, simulated event by event")
     flags.int("tills", "t", 3, "number of tills")
     flags.int("customers", "c", 100, "number of customers")
     flags.int("seed", "s", 1, "seed of the random numbers")

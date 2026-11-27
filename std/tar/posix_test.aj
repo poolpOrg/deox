@@ -68,7 +68,7 @@ import "os"
     os.remove_all(base + "/jail")?
     os.mkdir_all(base + "/jail")?
     os.symlink("../beside", base + "/jail/old")?
-    var r = over(hostile([(F, "old/through", "")])?)
+    mut r = over(hostile([(F, "old/through", "")])?)
     assert(failures(extract(&r, base + "/jail", options())?) == "old/through: the path leads through the symbolic link old\n", "a link that was there before")
     assert(os.list_dir(base + "/beside")?.len() == 1, "beside holds only the victim")
     os.remove_all(base)?

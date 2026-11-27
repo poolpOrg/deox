@@ -59,22 +59,22 @@ fn parse(text: string, limit: int) -> Result[int, string] {
 fn values() -> int {
     let s = "héllo\n\"q\""
     let empty = ""
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push("ab")
     sb.push_byte('c')
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(10)
     xs.push(20)
     xs.push(30)
-    var names = List[string]()
+    mut names = List[string]()
     names.push("ann")
     names.push("bob")
     let arr = [1, 2, 3, 4]
     let sl = arr[1..3]
-    var m = Map[string, int]()
+    mut m = Map[string, int]()
     m.insert("one", 1)
     m.insert("two", 2)
-    var seen = Set[int]()
+    mut seen = Set[int]()
     seen.insert(7)
     let some: Option[int] = Some(42)
     let none: Option[int] = None

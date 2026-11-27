@@ -1,7 +1,7 @@
 import "time"
 
 fn sample() -> Flags {
-    var f = set("tool", "does a thing")
+    mut f = set("tool", "does a thing")
     f.bool("verbose", "v", "say more")
     f.int("jobs", "j", 4, "parallel jobs")
     f.string("name", "", "world", "who to greet")
@@ -11,15 +11,15 @@ fn sample() -> Flags {
 }
 
 fn args(parts: List[string]) -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     out.push("tool")
     for p in parts { out.push(p.copy()) }
     return out
 }
 
 @test fn defaults_and_long_flags() {
-    var f = sample()
-    var a = List[string]()
+    mut f = sample()
+    mut a = List[string]()
     a.push("--verbose")
     a.push("--jobs=8")
     a.push("--name")
@@ -35,8 +35,8 @@ fn args(parts: List[string]) -> List[string] {
 }
 
 @test fn short_flags_and_double_dash() {
-    var f = sample()
-    var a = List[string]()
+    mut f = sample()
+    mut a = List[string]()
     a.push("-j")
     a.push("2")
     a.push("-w")
@@ -55,26 +55,26 @@ fn args(parts: List[string]) -> List[string] {
 }
 
 @test fn errors_and_help() {
-    var f = sample()
-    var a = List[string]()
+    mut f = sample()
+    mut a = List[string]()
     a.push("--nope")
     match f.parse(args(a)) {
         Ok(_)  => panic("accepted an unknown flag")
         Err(e) => assert(e.message() == "unknown flag --nope", e.message())
     }
-    var b = List[string]()
+    mut b = List[string]()
     b.push("--jobs")
     match f.parse(args(b)) {
         Ok(_)  => panic("accepted a missing value")
         Err(e) => assert(e.message() == "flag --jobs needs a value", e.message())
     }
-    var c = List[string]()
+    mut c = List[string]()
     c.push("--jobs=many")
     match f.parse(args(c)) {
         Ok(_)  => panic("accepted a bad value")
         Err(e) => assert(e.message() == "flag --jobs=many: bad value many", e.message())
     }
-    var d = List[string]()
+    mut d = List[string]()
     d.push("-h")
     match f.parse(args(d)) {
         Ok(_)  => panic("help did not stop parsing")

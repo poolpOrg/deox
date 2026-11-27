@@ -10,7 +10,7 @@ fn count(xs: []string) -> size {
 }
 
 fn total(xs: []int) -> int {
-    var t = 0
+    mut t = 0
     for x in xs { t += x }
     return t
 }

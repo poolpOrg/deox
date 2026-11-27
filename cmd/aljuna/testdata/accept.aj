@@ -36,9 +36,9 @@ fn main() -> Result[(), Error] {
 
     // One descriptor kept back, so that the last connection is made
     // when the server has none left to accept it with.
-    var spare = Some(os.open("/dev/null")?)
-    var held = List[net.Conn]()
-    var refused = 0
+    mut spare = Some(os.open("/dev/null")?)
+    mut held = List[net.Conn]()
+    mut refused = 0
     loop {
         match net.dial(addr) {
             Ok(c)  => held.push(c)

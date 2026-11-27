@@ -2,9 +2,9 @@
 // only when it can be of that type.
 
 fn main() {
-    var bytes = List[u8]()
+    mut bytes = List[u8]()
     bytes.push(65)
-    var names = List[string]()
+    mut names = List[string]()
     names.push("a")
     let n: i64 = 65
 

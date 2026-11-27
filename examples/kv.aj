@@ -46,8 +46,8 @@ fn live(e: Entry) -> bool { return e.expires == 0 || e.expires > time.unix_nanos
 // on its reply channel. `match own` moves the keys and values out of
 // the command and into the map without a copy.
 fn store(cmds: own chan Cmd) {
-    var data = Map[string, Entry]()
-    var ops = 0
+    mut data = Map[string, Entry]()
+    mut ops = 0
     loop {
         let c = <-cmds or break
         ops += 1
@@ -113,7 +113,7 @@ fn sweeper(cmds: own chan Cmd) {
 // execute parses one line, runs it against the store, and renders the
 // reply as the protocol spells it.
 fn execute(line: string, cmds: chan Cmd) -> string {
-    var words = strings.fields(line)
+    mut words = strings.fields(line)
     let op = words.next() or return "ERR empty command"
     let reply = chan Reply(1)
     let cmd = match op {
@@ -147,7 +147,7 @@ fn execute(line: string, cmds: chan Cmd) -> string {
 // handle serves one connection: bytes are buffered until a newline
 // completes a command, and the connection closes with the task.
 fn handle(conn: own net.Conn, cmds: own chan Cmd) {
-    var pending = ""
+    mut pending = ""
     loop {
         let chunk = conn.read(4096) or break
         if chunk.len() == 0 { break }
@@ -215,8 +215,8 @@ fn worker(id: int, addr: own string, rounds: int, done: own chan Result[int, str
 }
 
 fn run_worker(id: int, addr: string, rounds: int) -> Result[int, Error] {
-    var c = connect(addr)?
-    var good = 0
+    mut c = connect(addr)?
+    mut good = 0
     for i in 0..rounds {
         let key = f"w{id}:k{i}"
         if c.call(f"SET {key} v{i}")? == "OK" { good += 1 }
@@ -235,7 +235,7 @@ fn load_test(addr: string, workers: int, rounds: int) -> Result[(), Error] {
         let d = done.copy()
         spawn worker(w, addr.copy(), rounds, d)
     }
-    var good = 0
+    mut good = 0
     for _ in 0..workers {
         let r = <-done or break
         match r {
@@ -244,7 +244,7 @@ fn load_test(addr: string, workers: int, rounds: int) -> Result[(), Error] {
         }
     }
     let ms = time.millis(time.now() - t0)
-    var c = connect(addr)?
+    mut c = connect(addr)?
     let counter = c.call("GET counter")?
     let stats = c.call("STATS")?
     print(f"{workers} workers x {rounds} rounds: {good} of {workers * rounds * 3} answers right, counter {counter}, {stats}")

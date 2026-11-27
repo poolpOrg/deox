@@ -60,8 +60,8 @@ fn long_nap() {
     unsafe { discard sleep(60) }
 }
 
-var compared = 0
-var noted = 0
+mut compared = 0
+mut noted = 0
 
 fn note() { noted += 1 }
 
@@ -80,8 +80,8 @@ fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
 }
 
 fn ticker(stop: own sync.AtomicInt, worst: own chan int) {
-    var late = 0
-    var ticks = 0
+    mut late = 0
+    mut ticks = 0
     while stop.load() == 0 {
         let from = time.now()
         time.sleep(time.milliseconds(2))
@@ -98,14 +98,14 @@ fn callback() {
     let stop = sync.atomic(0)
     let worst = chan int(2)
     spawn ticker(stop.copy(), worst.copy())
-    var xs = List[ffi.c_int]()
-    var x: u32 = 12345
+    mut xs = List[ffi.c_int]()
+    mut x: u32 = 12345
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         xs.push(ffi.c_int(x >> 8))
     }
     unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), n, 4, by_value) }
-    var sorted = true
+    mut sorted = true
     for i in 1..n {
         if xs[i - 1] > xs[i] { sorted = false }
     }
@@ -118,7 +118,7 @@ fn callback() {
 fn syncer(path: own string, done: own chan int) {
     let f = os.create(path) or panic("create")
     let from = time.now()
-    var rounds = 0
+    mut rounds = 0
     while time.since(from).millis() < 300 {
         f.write("some bytes to make durable\n") or panic("write")
         f.sync() or panic("sync")
@@ -143,7 +143,7 @@ fn fsync() {
 }
 
 fn calls(n: int) {
-    var sum = ffi.c_int(0)
+    mut sum = ffi.c_int(0)
     let from = time.now()
     unsafe {
         for i in 0..n { sum += abs(ffi.c_int(i & 1) - ffi.c_int(1)) }

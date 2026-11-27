@@ -19,8 +19,8 @@ pub let max_len: size = 64
 /// A lower-case slug of s: runs of anything but ASCII letters and digits
 /// become one hyphen, and none is left at either end.
 pub fn make(s: string) -> string {
-    var out = strbuf()
-    var gap = false
+    mut out = strbuf()
+    mut gap = false
     for i in 0..s.len() {
         if out.len() >= max_len { break }
         let c = lower(s[i])
@@ -129,15 +129,15 @@ of the build to a commit:
 
 ```text git=aljuna.lock
 // Written by aljuna get: every git dependency of the build, direct or not, pinned to a commit.
-example.com/textkit https://git.example.com/textkit.git v0.1.0 90276db58a0a82ad3997e273bda34764a1b1883e
+example.com/textkit https://git.example.com/textkit.git v0.1.0 39baf0389d7714d4e5f06cd6bd89437248cac1e6
 ```
 
 and `aljuna.sum` records the hash of what was fetched, the tree and its
 manifest, as `go.sum` does:
 
 ```text git=aljuna.sum
-example.com/textkit 90276db58a0a82ad3997e273bda34764a1b1883e h1:ecd5ae48aac14ca90f83eb2b9d508e0eb5cc392d153009d4842b0d2e5d2cc95e
-example.com/textkit 90276db58a0a82ad3997e273bda34764a1b1883e/aljuna.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
+example.com/textkit 39baf0389d7714d4e5f06cd6bd89437248cac1e6 h1:f0ec0d65c164b5101f6e68c0496596081172d1d4b2a1689bafb8f284212d6978
+example.com/textkit 39baf0389d7714d4e5f06cd6bd89437248cac1e6/aljuna.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
 ```
 
 Commit both. From then on the build uses exactly those commits, and
@@ -183,8 +183,8 @@ aljuna test slug
 ```
 
 ```text test=code/09_modules/textkit/slug
-ok   plain_words (7ms)
-ok   is_bounded (7ms)
+ok   plain_words (1ms)
+ok   is_bounded (1ms)
 ok: 2 passed
 ```
 
@@ -230,7 +230,7 @@ stacks. Take a program that is slow on purpose:
 ```aj file=code/09_profile.aj
 fn is_prime(n: int) -> bool {
     if n < 2 { return false }
-    var d = 2
+    mut d = 2
     while d * d <= n {
         if n % d == 0 { return false }
         d += 1
@@ -239,7 +239,7 @@ fn is_prime(n: int) -> bool {
 }
 
 fn count_primes(limit: int) -> int {
-    var count = 0
+    mut count = 0
     for n in 0..limit {
         if is_prime(n) { count += 1 }
     }

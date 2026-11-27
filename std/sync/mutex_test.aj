@@ -64,7 +64,7 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
     done.add(3)
     for _ in 0..3 { spawn hog(cell.copy(), over.copy(), done.copy()) }
     time.sleep(5 * time.millisecond)
-    var longest = time.Duration(0)
+    mut longest = time.Duration(0)
     for _ in 0..20 {
         let before = time.now()
         cell.lock(fn(x) { x = u64.wrapping_add(x, 1) })

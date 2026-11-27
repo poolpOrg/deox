@@ -356,7 +356,7 @@ func TestCodeActions(t *testing.T) {
 		name, src, marker, title, want string
 	}{
 		{"an inout argument",
-			"fn bump(n: inout int) {\n    n += 1\n}\n\nfn main() {\n    var x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
+			"fn bump(n: inout int) {\n    n += 1\n}\n\nfn main() {\n    mut x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
 			"bump(x)", "add &", "bump(&x)"},
 		{"a borrow that must be owned",
 			"struct Box {\n    name: string\n}\n\nfn keep(b: Box) -> string {\n    return b.name\n}\n\nfn main() {\n    print(keep(Box{ name: \"a\" }))\n}\n",
@@ -434,7 +434,7 @@ func TestOrganizeImports(t *testing.T) {
 }
 
 func TestInlayHints(t *testing.T) {
-	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second.copy()\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    var c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
+	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second.copy()\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.aj": src}), "main.aj")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -464,7 +464,7 @@ func TestInlayHints(t *testing.T) {
 		t.Errorf("inlay hints:\n got %v\nwant %v", got, want)
 	}
 	// A range limits them.
-	line := at(t, src, "var c", 0, 0).Line
+	line := at(t, src, "mut c", 0, 0).Line
 	c.must("textDocument/inlayHint", map[string]any{"textDocument": map[string]any{"uri": uriOf(path)},
 		"range": Range{Start: Position{Line: line}, End: Position{Line: line + 1}}}, &hints)
 	if len(hints) != 2 {
@@ -498,7 +498,7 @@ func TestInlayHints(t *testing.T) {
 }
 
 func TestSemanticTokens(t *testing.T) {
-	src := "import \"strings\"\n\nenum Light {\n    Red\n    Green\n}\n\nstruct Lamp {\n    light: Light\n}\n\nfn (l: Lamp) show(times: int) -> string {\n    var out = strings.to_upper(\"x\")\n    return match l.light {\n        Red   => out\n        Green => out\n    }\n}\n"
+	src := "import \"strings\"\n\nenum Light {\n    Red\n    Green\n}\n\nstruct Lamp {\n    light: Light\n}\n\nfn (l: Lamp) show(times: int) -> string {\n    mut out = strings.to_upper(\"x\")\n    return match l.light {\n        Red   => out\n        Green => out\n    }\n}\n"
 	path := filepath.Join(write(t, map[string]string{"lamp.aj": src}), "lamp.aj")
 	c := start(t, stdRoot(t))
 	caps := c.initialize()

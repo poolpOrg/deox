@@ -4,7 +4,7 @@
 //
 //   sha512.hex_sum("abc")
 //   sha512.sum384(data)
-//   var h = sha512.new512_256()
+//   mut h = sha512.new512_256()
 //   h.update(chunk)
 //   let digest = h.sum()
 //
@@ -121,7 +121,7 @@ pub let hash512_224: Hasher = new512_224()
 
 /// The SHA-512 digest of s, as 64 raw bytes.
 pub fn sum(s: string) -> string {
-    var h = new()
+    mut h = new()
     h.update(s)
     return h.sum()
 }
@@ -133,7 +133,7 @@ pub fn hex_sum(s: string) -> string {
 
 /// The SHA-384 digest of s, as 48 raw bytes.
 pub fn sum384(s: string) -> string {
-    var h = new384()
+    mut h = new384()
     h.update(s)
     return h.sum()
 }
@@ -145,7 +145,7 @@ pub fn hex_sum384(s: string) -> string {
 
 /// The SHA-512/256 digest of s, as 32 raw bytes.
 pub fn sum512_256(s: string) -> string {
-    var h = new512_256()
+    mut h = new512_256()
     h.update(s)
     return h.sum()
 }
@@ -157,7 +157,7 @@ pub fn hex_sum512_256(s: string) -> string {
 
 /// The SHA-512/224 digest of s, as 28 raw bytes.
 pub fn sum512_224(s: string) -> string {
-    var h = new512_224()
+    mut h = new512_224()
     h.update(s)
     return h.sum()
 }
@@ -174,30 +174,30 @@ pub fn hex_sum512_224(s: string) -> string {
 // and the roles turn by one, so nothing is moved between rounds. The
 // schedule is extended in place, word t over word t - 16.
 fn compress(st: inout [8]u64, m: [16]u64) {
-    var x0 = st[0]
-    var x1 = st[1]
-    var x2 = st[2]
-    var x3 = st[3]
-    var x4 = st[4]
-    var x5 = st[5]
-    var x6 = st[6]
-    var x7 = st[7]
-    var w0 = m[0]
-    var w1 = m[1]
-    var w2 = m[2]
-    var w3 = m[3]
-    var w4 = m[4]
-    var w5 = m[5]
-    var w6 = m[6]
-    var w7 = m[7]
-    var w8 = m[8]
-    var w9 = m[9]
-    var w10 = m[10]
-    var w11 = m[11]
-    var w12 = m[12]
-    var w13 = m[13]
-    var w14 = m[14]
-    var w15 = m[15]
+    mut x0 = st[0]
+    mut x1 = st[1]
+    mut x2 = st[2]
+    mut x3 = st[3]
+    mut x4 = st[4]
+    mut x5 = st[5]
+    mut x6 = st[6]
+    mut x7 = st[7]
+    mut w0 = m[0]
+    mut w1 = m[1]
+    mut w2 = m[2]
+    mut w3 = m[3]
+    mut w4 = m[4]
+    mut w5 = m[5]
+    mut w6 = m[6]
+    mut w7 = m[7]
+    mut w8 = m[8]
+    mut w9 = m[9]
+    mut w10 = m[10]
+    mut w11 = m[11]
+    mut w12 = m[12]
+    mut w13 = m[13]
+    mut w14 = m[14]
+    mut w15 = m[15]
     x7 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x7, ((x4 >> 14) | (x4 << 50)) ^ ((x4 >> 18) | (x4 << 46)) ^ ((x4 >> 41) | (x4 << 23))), x6 ^ (x4 & (x5 ^ x6))), 0x428a2f98d728ae22), w0)
     x3 = u64.wrapping_add(x3, x7)
     x7 = u64.wrapping_add(u64.wrapping_add(x7, ((x0 >> 28) | (x0 << 36)) ^ ((x0 >> 34) | (x0 << 30)) ^ ((x0 >> 39) | (x0 << 25))), (x0 & x1) | (x2 & (x0 | x1)))
@@ -514,9 +514,9 @@ fn compress(st: inout [8]u64, m: [16]u64) {
 
 // The sixteen big-endian words of a buffered block.
 fn words(b: [128]u8) -> [16]u64 {
-    var m = [16]u64{}
+    mut m = [16]u64{}
     for i in 0..size(16) {
-        var w: u64 = 0
+        mut w: u64 = 0
         for j in 0..size(8) { w = (w << 8) | u64(b[8 * i + j]) }
         m[i] = w
     }
@@ -527,7 +527,7 @@ fn words(b: [128]u8) -> [16]u64 {
 pub fn (h: inout Hasher) update(data: string) {
     let n = data.len()
     h.total = u64.wrapping_add(h.total, u64(n))
-    var at: size = 0
+    mut at: size = 0
     if h.held > 0 {
         while h.held < 128 && at < n {
             h.buf[h.held] = data[at]
@@ -592,9 +592,9 @@ pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
 /// SHA-512 hasher, 48, 32 or 28 from the others. The hasher is
 /// unchanged and can take more.
 pub fn (h: Hasher) sum() -> string {
-    var d = [64]u8{}
+    mut d = [64]u8{}
     h.sum_into(&d)
-    var out = strbuf()
+    mut out = strbuf()
     for i in 0..h.out { out.push_byte(d[i]) }
     return out.into_string()
 }
@@ -606,8 +606,8 @@ pub fn (h: Hasher) sum_into(out: inout [64]u8) {
     // The padding: a 1 bit, zeros, and the length in bits as 128 bits
     // at the end of a block, which is the next block when fewer than
     // sixteen bytes are left in this one.
-    var st = h.h
-    var block = h.buf
+    mut st = h.h
+    mut block = h.buf
     block[h.held] = 0x80
     for i in h.held + 1..size(128) { block[i] = 0 }
     if h.held >= 112 {

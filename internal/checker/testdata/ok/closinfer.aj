@@ -41,7 +41,7 @@ fn main() {
         Ok(_)  => print("done")
         Err(e) => print(e.why)
     }
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(4)
     xs.push(5)
     let got = first(fn() {

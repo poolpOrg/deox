@@ -64,7 +64,7 @@ import "strings"
     assert((all.get(4) or "") == root + "/sub/deep", "the nested directory")
     let lines = read_lines(root + "/a.txt")?
     assert(lines.len() == 2 && (lines.get(1) or "") == "two", "read_lines strips the newlines")
-    var out = List[string]()
+    mut out = List[string]()
     out.push("x")
     out.push("y")
     write_lines(root + "/l.txt", out)?
@@ -186,7 +186,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
 @test fn open_with_says_what_may_be_done() -> Result[(), io.Error] {
     let root = scratch("open")?
     let path = root + "/f"
-    var o = open_options()
+    mut o = open_options()
     assert(code_of(open_with(path, o)) == 22, "neither read nor write is refused")
     o.read = true
     assert(code_of(open_with(path, o)) == -2, "a file that is not there")
@@ -200,7 +200,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
     assert(stat(path)?.mode & (0o777 ^ mode_kept(0o640, false)) == 0, "the mode asked for, less the umask")
     f.close()
     // create_new must make the file: one that is there is an error.
-    var n = open_options()
+    mut n = open_options()
     n.write = true
     n.create_new = true
     assert(code_of(open_with(path, n)) == 17, "create_new on a file that exists")
@@ -211,19 +211,19 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
     assert(code_of(fresh.read(1)) != 0, "a File opened for writing only cannot be read")
     fresh.close()
     // Append: every write lands at the end, wherever the position is.
-    var a = open_options()
+    mut a = open_options()
     a.append = true
     let g = open_with(path, a)?
     discard g.seek(0, io.Whence.Start)?
     g.write("!")?
     g.close()
     assert(read_file(path)? == "hello world!", "append goes to the end")
-    var t = open_options()
+    mut t = open_options()
     t.write = true
     t.truncate = true
     open_with(path, t)?.close()
     assert(stat(path)?.size == 0, "truncate empties the file")
-    var ro = open_options()
+    mut ro = open_options()
     ro.read = true
     ro.truncate = true
     assert(code_of(open_with(root + "/fresh", ro)) == 22 && read_file(root + "/fresh")? == "x", "truncate without write is refused and cuts nothing")
@@ -233,7 +233,7 @@ fn code_of[T](r: Result[T, io.Error]) -> int {
 @test fn positions_offsets_and_lengths() -> Result[(), io.Error] {
     let root = scratch("seek")?
     let path = root + "/f"
-    var o = open_options()
+    mut o = open_options()
     o.read = true
     o.write = true
     o.create = true
@@ -386,9 +386,9 @@ fn whole(s: string) -> bool {
         // 200 times at least, and until the file has been replaced a
         // few times under it: with one worker the reader may get all
         // its turns while the first write waits for the disk.
-        var bad = 0
-        var reads = 0
-        var raced = false
+        mut bad = 0
+        mut reads = 0
+        mut raced = false
         while reads < 200 || !raced {
             match read_file(watched) {
                 Ok(s)  => { if !whole(s) { bad += 1 } }
@@ -403,8 +403,8 @@ fn whole(s: string) -> bool {
         report <- bad
     }
     // The file is rewritten until the reader has read it 200 times.
-    var writes = 0
-    var bad = -1
+    mut writes = 0
+    mut bad = -1
     while bad < 0 {
         if writes % 2 == 0 { write_file_atomic(path, b)? } else { write_file_atomic(path, a)? }
         writes += 1

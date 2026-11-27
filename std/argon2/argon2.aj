@@ -5,7 +5,7 @@
 //   let salt = rand.bytes(16)
 //   let key = argon2.id(password, salt, 3, 65536, 4, 32)?   // 3 passes over 64 MiB, 4 lanes
 //
-//   var p = argon2.params(argon2.Kind.Id, 3, 65536, 4)
+//   mut p = argon2.params(argon2.Kind.Id, 3, 65536, 4)
 //   p.secret = pepper
 //   let tag = argon2.derive(p, password, salt, 32)?
 //
@@ -203,8 +203,8 @@ fn blake(n: size) -> blake2.Blake2b {
 // the length and the input; beyond, a chain of BLAKE2b-512 each
 // giving 32 bytes, and a last one giving what is left.
 fn long_hash(input: []u8, n: size, out: inout List[u8]) {
-    var v = [64]u8{}
-    var h = blake(if n <= 64 { n } else { 64 })
+    mut v = [64]u8{}
+    mut h = blake(if n <= 64 { n } else { 64 })
     h.update_bytes(le32(n))
     h.update_bytes(input)
     h.sum_into(&v)
@@ -215,15 +215,15 @@ fn long_hash(input: []u8, n: size, out: inout List[u8]) {
         return
     }
     for k in 0..size(32) { out.push(v[k]) }
-    var left = n - 32
+    mut left = n - 32
     while left > 64 {
-        var next = blake2.hash_b512.copy()
+        mut next = blake2.hash_b512.copy()
         next.update_bytes(v)
         next.sum_into(&v)
         for k in 0..size(32) { out.push(v[k]) }
         left -= 32
     }
-    var last = blake(left)
+    mut last = blake(left)
     last.update_bytes(v)
     last.sum_into(&v)
     for k in 0..left { out.push(v[k]) }
@@ -238,134 +238,134 @@ fn long_hash(input: []u8, n: size, out: inout List[u8]) {
 // is where all of the time goes.
 fn permute(b: inout [128]u64) {
     // generated: load the words (scripts/hashgen/gen_blake2.py)
-    var r0 = b[0]
-    var r1 = b[1]
-    var r2 = b[2]
-    var r3 = b[3]
-    var r4 = b[4]
-    var r5 = b[5]
-    var r6 = b[6]
-    var r7 = b[7]
-    var r8 = b[8]
-    var r9 = b[9]
-    var r10 = b[10]
-    var r11 = b[11]
-    var r12 = b[12]
-    var r13 = b[13]
-    var r14 = b[14]
-    var r15 = b[15]
-    var r16 = b[16]
-    var r17 = b[17]
-    var r18 = b[18]
-    var r19 = b[19]
-    var r20 = b[20]
-    var r21 = b[21]
-    var r22 = b[22]
-    var r23 = b[23]
-    var r24 = b[24]
-    var r25 = b[25]
-    var r26 = b[26]
-    var r27 = b[27]
-    var r28 = b[28]
-    var r29 = b[29]
-    var r30 = b[30]
-    var r31 = b[31]
-    var r32 = b[32]
-    var r33 = b[33]
-    var r34 = b[34]
-    var r35 = b[35]
-    var r36 = b[36]
-    var r37 = b[37]
-    var r38 = b[38]
-    var r39 = b[39]
-    var r40 = b[40]
-    var r41 = b[41]
-    var r42 = b[42]
-    var r43 = b[43]
-    var r44 = b[44]
-    var r45 = b[45]
-    var r46 = b[46]
-    var r47 = b[47]
-    var r48 = b[48]
-    var r49 = b[49]
-    var r50 = b[50]
-    var r51 = b[51]
-    var r52 = b[52]
-    var r53 = b[53]
-    var r54 = b[54]
-    var r55 = b[55]
-    var r56 = b[56]
-    var r57 = b[57]
-    var r58 = b[58]
-    var r59 = b[59]
-    var r60 = b[60]
-    var r61 = b[61]
-    var r62 = b[62]
-    var r63 = b[63]
-    var r64 = b[64]
-    var r65 = b[65]
-    var r66 = b[66]
-    var r67 = b[67]
-    var r68 = b[68]
-    var r69 = b[69]
-    var r70 = b[70]
-    var r71 = b[71]
-    var r72 = b[72]
-    var r73 = b[73]
-    var r74 = b[74]
-    var r75 = b[75]
-    var r76 = b[76]
-    var r77 = b[77]
-    var r78 = b[78]
-    var r79 = b[79]
-    var r80 = b[80]
-    var r81 = b[81]
-    var r82 = b[82]
-    var r83 = b[83]
-    var r84 = b[84]
-    var r85 = b[85]
-    var r86 = b[86]
-    var r87 = b[87]
-    var r88 = b[88]
-    var r89 = b[89]
-    var r90 = b[90]
-    var r91 = b[91]
-    var r92 = b[92]
-    var r93 = b[93]
-    var r94 = b[94]
-    var r95 = b[95]
-    var r96 = b[96]
-    var r97 = b[97]
-    var r98 = b[98]
-    var r99 = b[99]
-    var r100 = b[100]
-    var r101 = b[101]
-    var r102 = b[102]
-    var r103 = b[103]
-    var r104 = b[104]
-    var r105 = b[105]
-    var r106 = b[106]
-    var r107 = b[107]
-    var r108 = b[108]
-    var r109 = b[109]
-    var r110 = b[110]
-    var r111 = b[111]
-    var r112 = b[112]
-    var r113 = b[113]
-    var r114 = b[114]
-    var r115 = b[115]
-    var r116 = b[116]
-    var r117 = b[117]
-    var r118 = b[118]
-    var r119 = b[119]
-    var r120 = b[120]
-    var r121 = b[121]
-    var r122 = b[122]
-    var r123 = b[123]
-    var r124 = b[124]
-    var r125 = b[125]
-    var r126 = b[126]
-    var r127 = b[127]
+    mut r0 = b[0]
+    mut r1 = b[1]
+    mut r2 = b[2]
+    mut r3 = b[3]
+    mut r4 = b[4]
+    mut r5 = b[5]
+    mut r6 = b[6]
+    mut r7 = b[7]
+    mut r8 = b[8]
+    mut r9 = b[9]
+    mut r10 = b[10]
+    mut r11 = b[11]
+    mut r12 = b[12]
+    mut r13 = b[13]
+    mut r14 = b[14]
+    mut r15 = b[15]
+    mut r16 = b[16]
+    mut r17 = b[17]
+    mut r18 = b[18]
+    mut r19 = b[19]
+    mut r20 = b[20]
+    mut r21 = b[21]
+    mut r22 = b[22]
+    mut r23 = b[23]
+    mut r24 = b[24]
+    mut r25 = b[25]
+    mut r26 = b[26]
+    mut r27 = b[27]
+    mut r28 = b[28]
+    mut r29 = b[29]
+    mut r30 = b[30]
+    mut r31 = b[31]
+    mut r32 = b[32]
+    mut r33 = b[33]
+    mut r34 = b[34]
+    mut r35 = b[35]
+    mut r36 = b[36]
+    mut r37 = b[37]
+    mut r38 = b[38]
+    mut r39 = b[39]
+    mut r40 = b[40]
+    mut r41 = b[41]
+    mut r42 = b[42]
+    mut r43 = b[43]
+    mut r44 = b[44]
+    mut r45 = b[45]
+    mut r46 = b[46]
+    mut r47 = b[47]
+    mut r48 = b[48]
+    mut r49 = b[49]
+    mut r50 = b[50]
+    mut r51 = b[51]
+    mut r52 = b[52]
+    mut r53 = b[53]
+    mut r54 = b[54]
+    mut r55 = b[55]
+    mut r56 = b[56]
+    mut r57 = b[57]
+    mut r58 = b[58]
+    mut r59 = b[59]
+    mut r60 = b[60]
+    mut r61 = b[61]
+    mut r62 = b[62]
+    mut r63 = b[63]
+    mut r64 = b[64]
+    mut r65 = b[65]
+    mut r66 = b[66]
+    mut r67 = b[67]
+    mut r68 = b[68]
+    mut r69 = b[69]
+    mut r70 = b[70]
+    mut r71 = b[71]
+    mut r72 = b[72]
+    mut r73 = b[73]
+    mut r74 = b[74]
+    mut r75 = b[75]
+    mut r76 = b[76]
+    mut r77 = b[77]
+    mut r78 = b[78]
+    mut r79 = b[79]
+    mut r80 = b[80]
+    mut r81 = b[81]
+    mut r82 = b[82]
+    mut r83 = b[83]
+    mut r84 = b[84]
+    mut r85 = b[85]
+    mut r86 = b[86]
+    mut r87 = b[87]
+    mut r88 = b[88]
+    mut r89 = b[89]
+    mut r90 = b[90]
+    mut r91 = b[91]
+    mut r92 = b[92]
+    mut r93 = b[93]
+    mut r94 = b[94]
+    mut r95 = b[95]
+    mut r96 = b[96]
+    mut r97 = b[97]
+    mut r98 = b[98]
+    mut r99 = b[99]
+    mut r100 = b[100]
+    mut r101 = b[101]
+    mut r102 = b[102]
+    mut r103 = b[103]
+    mut r104 = b[104]
+    mut r105 = b[105]
+    mut r106 = b[106]
+    mut r107 = b[107]
+    mut r108 = b[108]
+    mut r109 = b[109]
+    mut r110 = b[110]
+    mut r111 = b[111]
+    mut r112 = b[112]
+    mut r113 = b[113]
+    mut r114 = b[114]
+    mut r115 = b[115]
+    mut r116 = b[116]
+    mut r117 = b[117]
+    mut r118 = b[118]
+    mut r119 = b[119]
+    mut r120 = b[120]
+    mut r121 = b[121]
+    mut r122 = b[122]
+    mut r123 = b[123]
+    mut r124 = b[124]
+    mut r125 = b[125]
+    mut r126 = b[126]
+    mut r127 = b[127]
     // end of generated
     // generated: the permutation of Argon2 (scripts/hashgen/gen_blake2.py)
     // Row 0.
@@ -2058,7 +2058,7 @@ fn permute(b: inout [128]u64) {
 // P(X xor Y) xor X xor Y. From the second pass on the result is xored
 // over what the block held, which is what version 1.3 added.
 fn mix(m: inout List[u64], prev: size, other: size, cur: size, over: bool) {
-    var r = [128]u64{}
+    mut r = [128]u64{}
     for k in 0..size(128) { r[k] = m[prev + k] ^ m[other + k] }
     permute(&r)
     if over {
@@ -2077,14 +2077,14 @@ fn next_addresses(input: inout [128]u64, addr: inout [128]u64) {
     addr = input
     permute(&addr)
     for k in 0..size(128) { addr[k] = addr[k] ^ input[k] }
-    var first = addr
+    mut first = addr
     permute(&addr)
     for k in 0..size(128) { addr[k] = addr[k] ^ first[k] }
 }
 
 // The input of the address blocks of a segment, its counter at zero.
 fn address_input(s: Shape, pass: size, lane: size, slice: size) -> [128]u64 {
-    var input = [128]u64{}
+    mut input = [128]u64{}
     input[0] = u64(pass)
     input[1] = u64(lane)
     input[2] = u64(slice)
@@ -2116,7 +2116,7 @@ fn reference_lane(s: Shape, pass: size, slice: size, lane: size, j: u64) -> size
 // previous one; in another lane, the slices that are complete. The
 // low bits pick one of them, nearer blocks more often.
 fn reference_column(s: Shape, pass: size, slice: size, idx: size, same: bool, j: u64) -> size {
-    var area: size = 0
+    mut area: size = 0
     if pass == 0 {
         if slice == 0 {
             area = idx - 1
@@ -2134,7 +2134,7 @@ fn reference_column(s: Shape, pass: size, slice: size, idx: size, same: bool, j:
     let x = (j1 * j1) >> 32
     let y = (u64(area) * x) >> 32
     let rel = area - 1 - size(y)
-    var start: size = 0
+    mut start: size = 0
     if pass != 0 && slice != 3 { start = (slice + 1) * s.seg }
     return (start + rel) % s.q
 }
@@ -2143,9 +2143,9 @@ fn reference_column(s: Shape, pass: size, slice: size, idx: size, same: bool, j:
 // where block (lane, column) is at word 128 * (lane * q + column).
 fn fill_segment(m: inout List[u64], s: Shape, pass: size, slice: size, lane: size) {
     let counted = independent(s, pass, slice)
-    var input = address_input(s, pass, lane, slice)
-    var addr = [128]u64{}
-    var start: size = 0
+    mut input = address_input(s, pass, lane, slice)
+    mut addr = [128]u64{}
+    mut start: size = 0
     if pass == 0 && slice == 0 {
         // The first two blocks of a lane come from the first hash.
         start = 2
@@ -2155,7 +2155,7 @@ fn fill_segment(m: inout List[u64], s: Shape, pass: size, slice: size, lane: siz
         let column = slice * s.seg + idx
         let cur = lane * s.q + column
         let prev = if column == 0 { cur + s.q - 1 } else { cur - 1 }
-        var j: u64 = 0
+        mut j: u64 = 0
         if counted {
             if idx % 128 == 0 { next_addresses(&input, &addr) }
             j = addr[idx % 128]
@@ -2190,14 +2190,14 @@ fn fetch(m: Shared, s: Shape, lane: size, column: size, out: inout [128]u64) {
 // to a slice that is being written, and reads every other block it
 // needs through `fetch`.
 fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done: own sync.WaitGroup) {
-    var mine = m.pieces[4 * lane + slice].swap(List[u64]())
+    mut mine = m.pieces[4 * lane + slice].swap(List[u64]())
     let counted = independent(s, pass, slice)
-    var input = address_input(s, pass, lane, slice)
-    var addr = [128]u64{}
-    var prev = [128]u64{}
-    var other = [128]u64{}
-    var r = [128]u64{}
-    var start: size = 0
+    mut input = address_input(s, pass, lane, slice)
+    mut addr = [128]u64{}
+    mut prev = [128]u64{}
+    mut other = [128]u64{}
+    mut r = [128]u64{}
+    mut start: size = 0
     if pass == 0 && slice == 0 {
         start = 2
         if counted { next_addresses(&input, &addr) }
@@ -2206,7 +2206,7 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
         fetch(m, s, lane, (slice * s.seg + s.q - 1) % s.q, &prev)
     }
     for idx in start..s.seg {
-        var j = prev[0]
+        mut j = prev[0]
         if counted {
             if idx % 128 == 0 { next_addresses(&input, &addr) }
             j = addr[idx % 128]
@@ -2250,10 +2250,10 @@ fn first_block(h0: inout [72]u8, which: size, lane: size, words: inout List[u64]
         h0[64 + k] = a[k]
         h0[68 + k] = b[k]
     }
-    var bytes = List[u8]()
+    mut bytes = List[u8]()
     long_hash(h0, 1024, &bytes)
     for w in 0..size(128) {
-        var x: u64 = 0
+        mut x: u64 = 0
         for k in 0..size(8) { x = x | (u64(bytes[8 * w + k]) << u64(8 * k)) }
         words[at + w] = x
     }
@@ -2262,13 +2262,13 @@ fn first_block(h0: inout [72]u8, which: size, lane: size, words: inout List[u64]
 
 // The tag: H' of the last blocks of the lanes xored together.
 fn finish(last: inout [128]u64, n: size) -> string {
-    var bytes = [1024]u8{}
+    mut bytes = [1024]u8{}
     for w in 0..size(128) {
         for k in 0..size(8) { bytes[8 * w + k] = u8.truncate(last[w] >> u64(8 * k)) }
     }
-    var tag = List[u8]()
+    mut tag = List[u8]()
     long_hash(bytes, n, &tag)
-    var out = strbuf()
+    mut out = strbuf()
     for k in 0..n { out.push_byte(tag[k]) }
     subtle.wipe(&bytes)
     subtle.wipe(&last)
@@ -2280,7 +2280,7 @@ fn finish(last: inout [128]u64, n: size) -> string {
 fn run_flat(s: Shape, h0: inout [72]u8, n: size) -> string {
     // All of it at once, as zeros the system has not written yet: a
     // list that grows to this size holds twice as much on the way.
-    var m = List.filled(128 * s.q * s.lanes, u64(0))
+    mut m = List.filled(128 * s.q * s.lanes, u64(0))
     for lane in 0..s.lanes {
         first_block(&h0, 0, lane, &m, 128 * s.q * lane)
         first_block(&h0, 1, lane, &m, 128 * s.q * lane + 128)
@@ -2290,7 +2290,7 @@ fn run_flat(s: Shape, h0: inout [72]u8, n: size) -> string {
             for lane in 0..s.lanes { fill_segment(&m, s, pass, slice, lane) }
         }
     }
-    var last = [128]u64{}
+    mut last = [128]u64{}
     for lane in 0..s.lanes {
         let at = 128 * (lane * s.q + s.q - 1)
         for k in 0..size(128) { last[k] = last[k] ^ m[at + k] }
@@ -2302,10 +2302,10 @@ fn run_flat(s: Shape, h0: inout [72]u8, n: size) -> string {
 // The lanes of each slice by as many tasks, the memory in one piece
 // per lane and slice.
 fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
-    var m = Shared{ pieces: List() }
+    mut m = Shared{ pieces: List() }
     for lane in 0..s.lanes {
         for slice in 0..size(4) {
-            var words = List.filled(128 * s.seg, u64(0))
+            mut words = List.filled(128 * s.seg, u64(0))
             if slice == 0 {
                 first_block(&h0, 0, lane, &words, 0)
                 first_block(&h0, 1, lane, &words, 128)
@@ -2321,8 +2321,8 @@ fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
             done.wait()
         }
     }
-    var last = [128]u64{}
-    var block = [128]u64{}
+    mut last = [128]u64{}
+    mut block = [128]u64{}
     for lane in 0..s.lanes {
         fetch(m, s, lane, s.q - 1, &block)
         for k in 0..size(128) { last[k] = last[k] ^ block[k] }
@@ -2345,7 +2345,7 @@ pub fn derive(p: Params, password: string, salt: string, n: size) -> Result[stri
     let s = Shape{ kind: size(p.kind), passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }
     // H0: BLAKE2b-512 of every parameter and every input, each input
     // behind its length.
-    var h = blake2.hash_b512.copy()
+    mut h = blake2.hash_b512.copy()
     h.update_bytes(le32(lanes))
     h.update_bytes(le32(n))
     h.update_bytes(le32(p.memory_kib))
@@ -2360,10 +2360,10 @@ pub fn derive(p: Params, password: string, salt: string, n: size) -> Result[stri
     h.update(p.secret)
     h.update_bytes(le32(p.data.len()))
     h.update(p.data)
-    var d = [64]u8{}
+    mut d = [64]u8{}
     h.sum_into(&d)
     subtle.wipe(&h)
-    var h0 = [72]u8{}
+    mut h0 = [72]u8{}
     for k in 0..size(64) { h0[k] = d[k] }
     subtle.wipe(&d)
     let tag = if lanes > 1 && p.tasks { run_tasks(s, &h0, n) } else { run_flat(s, &h0, n) }

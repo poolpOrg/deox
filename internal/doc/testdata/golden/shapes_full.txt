@@ -6,7 +6,7 @@ pub let sides: int = 4
 pub let names = ...
     A value too long to show is elided.
 
-pub var drawn = 0
+pub mut drawn = 0
     How many shapes were drawn. Not synchronised.
 
 pub fn origin() -> Point

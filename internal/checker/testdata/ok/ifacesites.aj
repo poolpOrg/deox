@@ -95,7 +95,7 @@ fn main() {
     print(k3.title())
 
     // Places: a field, an element, through a handle, a loop variable.
-    var home = Home{ pet: Cat{ name: f"pet{1}" }, cat: Cat{ name: f"home{1}" }, loud: Loud{ name: f"home{2}" } }
+    mut home = Home{ pet: Cat{ name: f"pet{1}" }, cat: Cat{ name: f"home{1}" }, loud: Loud{ name: f"home{2}" } }
     print(show(home.cat))
     print(show(home.loud))
     print(show(home.pet))
@@ -109,11 +109,11 @@ fn main() {
     print(show(h.cat))
     let hm = ref mut Node{ cat: Cat{ name: f"handle{2}" }, n: 2 }
     print(show(hm.cat))
-    var named = List[Named]()
+    mut named = List[Named]()
     named.push(Cat{ name: f"l{0}" })
     named[0] = Loud{ name: f"l{1}" }
     print(named[0].title())
-    var m = Map[string, Named]()
+    mut m = Map[string, Named]()
     m["a"] = Cat{ name: f"m{0}" }
     m["a"] = Loud{ name: f"m{1}" }
     print(show(m["a"]))

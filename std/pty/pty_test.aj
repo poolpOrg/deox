@@ -12,7 +12,7 @@ import "term"
 import "time"
 
 fn sh(script: string) -> process.Command {
-    var args = List[string]()
+    mut args = List[string]()
     args.push("-c")
     args.push(script.copy())
     return process.command("sh", args)
@@ -25,7 +25,7 @@ fn standard() -> term.Size {
 // Reads until the output so far ends with what is wanted, or ends.
 fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.Error] {
     loop {
-        var have = strbuf()
+        mut have = strbuf()
         for i in 0..seen.len() { have.push_byte(seen.get(i) or 0) }
         if strings.contains(have.into_string(), want) { return Ok(true) }
         let chunk = s.read(4096)?
@@ -35,10 +35,10 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
 }
 
 @test fn a_child_sees_a_terminal() -> Result[(), io.Error] {
-    var s = start(sh("tty; stty size; read x; echo got:$x"), standard())?
+    mut s = start(sh("tty; stty size; read x; echo got:$x"), standard())?
     let name = s.slave_name()
     assert(strings.starts_with(name, "/dev/"), f"the slave is a device: {name}")
-    var seen = strbuf()
+    mut seen = strbuf()
     assert(read_until(s, &seen, "24 80\r\n")?, "the child says where it is and how large")
     s.write("hello\n")?
     let rest = s.read_all()?
@@ -53,8 +53,8 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
 }
 
 @test fn the_child_is_told_of_a_resize() -> Result[(), io.Error] {
-    var s = start(sh("trap 'stty size; exit 3' WINCH; echo ready; while :; do sleep 0.02; done"), standard())?
-    var seen = strbuf()
+    mut s = start(sh("trap 'stty size; exit 3' WINCH; echo ready; while :; do sleep 0.02; done"), standard())?
+    mut seen = strbuf()
     assert(read_until(s, &seen, "ready\r\n")?, "the child is running")
     assert((s.size()?).rows == 24 && (s.size()?).cols == 80, "the size it was started with")
     s.resize(term.Size{ rows: 40, cols: 120 })?
@@ -65,15 +65,15 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
 }
 
 @test fn output_ends_when_the_child_does() -> Result[(), io.Error] {
-    var s = start(sh("printf 'a\\nb'; exit 7"), standard())?
+    mut s = start(sh("printf 'a\\nb'; exit 7"), standard())?
     assert(s.read_all()? == "a\r\nb", "everything it wrote, then the end")
     assert(s.wait()? == 7, "its exit code")
-    var quiet = start(sh("exit 0"), standard())?
+    mut quiet = start(sh("exit 0"), standard())?
     assert(quiet.read_all()? == "" && quiet.wait()? == 0, "a child that writes nothing")
-    var long = start(sh("sleep 100"), standard())?
+    mut long = start(sh("sleep 100"), standard())?
     long.hangup()?
     assert(long.wait()? == 129, "a hangup ends it with SIGHUP")
-    var stubborn = start(sh("trap '' HUP; sleep 100"), standard())?
+    mut stubborn = start(sh("trap '' HUP; sleep 100"), standard())?
     time.sleep(time.milliseconds(50))
     stubborn.kill()?
     assert(stubborn.wait()? == 137, "and a kill with SIGKILL")
@@ -86,7 +86,7 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
         Err(e)        => panic(f"want not found, got {e.message()}")
         Ok(_)         => panic("want an error")
     }
-    var c = sh("pwd")
+    mut c = sh("pwd")
     c.dir = "/no/such/directory"
     match start(c, standard()) {
         Err(NotFound) => { }
@@ -95,10 +95,10 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
 }
 
 @test fn directory_and_environment() -> Result[(), io.Error] {
-    var c = sh("pwd; echo $PTY_TEST_VALUE")
+    mut c = sh("pwd; echo $PTY_TEST_VALUE")
     c.dir = "/"
     c.env.push("PTY_TEST_VALUE=forty two")
-    var s = start(c, standard())?
+    mut s = start(c, standard())?
     assert(s.read_all()? == "/\r\nforty two\r\n", "the command's directory and environment")
     discard s.wait()?
     return Ok(())
@@ -121,7 +121,7 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
 }
 
 @test fn a_read_can_be_stopped() -> Result[(), io.Error] {
-    var s = start(sh("sleep 100"), standard())?
+    mut s = start(sh("sleep 100"), standard())?
     let stop = chan ()()
     s.set_stop(stop.copy())
     let closer = stop.copy()
@@ -147,12 +147,12 @@ fn open_descriptors() -> size {
         return Ok(())
     }
     // Once before counting: the first start may open what stays open.
-    var first = start(sh("exit 0"), standard())?
+    mut first = start(sh("exit 0"), standard())?
     discard first.read_all()?
     discard first.wait()?
     let before = open_descriptors()
     for i in 0..200 {
-        var s = start(sh("echo x"), standard())?
+        mut s = start(sh("echo x"), standard())?
         if i % 2 == 0 {
             assert(s.read_all()? == "x\r\n", "each one runs")
             assert(s.wait()? == 0, "and exits")

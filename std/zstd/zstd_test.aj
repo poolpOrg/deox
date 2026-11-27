@@ -26,8 +26,8 @@ fn unhex(s: string) -> string {
 // generator; the fixtures hold the same text.
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[size(state >> 33) % words.len()])
@@ -37,8 +37,8 @@ fn prose(seed: u64, n: size) -> string {
 }
 
 fn noise(seed: u64, n: size) -> string {
-    var state = seed
-    var sb = strbuf()
+    mut state = seed
+    mut sb = strbuf()
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
@@ -82,7 +82,7 @@ fn same(got: string, want: string) {
     assert(fails(decompress(unhex(by_zstd_raw_dict))), "without it, matches reach before the start")
     same(outcome(decompress_with(unhex(by_zstd_dict), 1 << 20, default_window_max, raw)), f"zstd: the frame needs the dictionary {d.id}")
     // The same through a Reader.
-    var r = reader_with(Src{ data: unhex(by_zstd_dict), pos: 0, step: 7 }, default_window_max, d)
+    mut r = reader_with(Src{ data: unhex(by_zstd_dict), pos: 0, step: 7 }, default_window_max, d)
     assert(read_all(&r)? == prose(7, 1000), "a Reader with a dictionary")
     // A dictionary that is cut short is refused.
     let cut = unhex(trained_dict)
@@ -105,9 +105,9 @@ fn dict_fails(r: Result[Dict, Error]) -> bool {
 }
 
 fn inputs() -> List[string] {
-    var every = strbuf()
+    mut every = strbuf()
     for i in 0..768 { every.push_byte(u8.truncate(i)) }
-    var out = List[string]()
+    mut out = List[string]()
     out.push("")
     out.push("A")
     out.push("abc")
@@ -150,7 +150,7 @@ struct Src {
 }
 
 fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
-    var n = s.data.len() - s.pos
+    mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
     let out = s.data[s.pos..s.pos + n].copy()
@@ -169,7 +169,7 @@ fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
 }
 
 fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
-    var sb = strbuf()
+    mut sb = strbuf()
     loop {
         let piece = r.read_some(5000)?
         if piece.len() == 0 { break }
@@ -182,20 +182,20 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
     let text = strings.repeat(prose(8, 90000) + noise(4, 3000), 3)
     let packed = compress(text, 3) + unhex(by_zstd_19) + compress("", 1)
     for step in [1, 13, 4096, 1 << 30] {
-        var r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
+        mut r = reader(Src{ data: packed.copy(), pos: 0, step: size(step) })
         assert(read_all(&r)? == text + prose(1, 3000), f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }
     // As an io.Reader.
-    var r = reader(Src{ data: unhex(by_zstd_runs), pos: 0, step: 3 })
+    mut r = reader(Src{ data: unhex(by_zstd_runs), pos: 0, step: 3 })
     assert(io.read_all(&r)? == strings.repeat("a", 5000), "through io.read_all")
     assert(r.read_some(0)? == "", "a read of nothing")
     // What is decoded comes out before more input is asked for: a
     // frame cut after its first block still gives that block.
     let two = compress(prose(12, 200000), 1)
-    var cut = reader(Src{ data: two[..two.len() - 20].copy(), pos: 0, step: 1 << 30 })
-    var got: size = 0
-    var failed = false
+    mut cut = reader(Src{ data: two[..two.len() - 20].copy(), pos: 0, step: 1 << 30 })
+    mut got: size = 0
+    mut failed = false
     loop {
         match cut.read_some(1 << 20) {
             Ok(piece) => {
@@ -216,9 +216,9 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
 
 @test fn a_writer_makes_one_frame() -> Result[(), Error] {
     let text = prose(13, 3000000)
-    var w = writer(Mem{ sb: strbuf() }, 1)
-    var at: size = 0
-    var step: size = 1
+    mut w = writer(Mem{ sb: strbuf() }, 1)
+    mut at: size = 0
+    mut step: size = 1
     while at < text.len() {
         let end = if at + step < text.len() { at + step } else { text.len() }
         w.write(text[at..end])?
@@ -233,13 +233,13 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
     assert(decompress(packed)? == text, "what a Writer wrote")
     assert(packed.len() < text.len() / 2, "and it shrank")
     // A flush makes what was written readable at once.
-    var f = writer(Mem{ sb: strbuf() }, 3)
+    mut f = writer(Mem{ sb: strbuf() }, 3)
     f.write("first")?
     f.flush()?
-    var r = reader(Src{ data: f.sink().sb.copy().into_string(), pos: 0, step: 1 << 30 })
+    mut r = reader(Src{ data: f.sink().sb.copy().into_string(), pos: 0, step: 1 << 30 })
     assert(r.read_some(100)? == "first", "after a flush")
     // An empty Writer is an empty frame.
-    var e = writer(Mem{ sb: strbuf() }, 3)
+    mut e = writer(Mem{ sb: strbuf() }, 3)
     e.close()?
     assert(decompress(e.sink().sb.copy().into_string())? == "", "nothing written")
     return Ok(())
@@ -247,7 +247,7 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
 
 // patched is data with the byte at `at` changed.
 fn patched(data: string, at: size, flip: u8) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
     sb.push(data[at + 1..])
@@ -270,10 +270,10 @@ fn patched(data: string, at: size, flip: u8) -> string {
     same(outcome(decompress_max(unhex(by_zstd_runs), 4999)), "zstd: the output passes the limit of 4999 bytes")
     assert(decompress_max(unhex(by_zstd_runs), 5000)? == strings.repeat("a", 5000), "exactly the limit")
     same(outcome(decompress_with(unhex(by_zstd_long), 1 << 20, 1 << 20, no_dict())), "zstd: the frame needs a window of 134217728 bytes, over the limit of 1048576")
-    var r = reader_with(Src{ data: unhex(by_zstd_long), pos: 0, step: 5 }, 1 << 20, no_dict())
+    mut r = reader_with(Src{ data: unhex(by_zstd_long), pos: 0, step: 5 }, 1 << 20, no_dict())
     same(outcome(read_all(&r)), "zstd: the frame needs a window of 134217728 bytes, over the limit of 1048576")
     // Through io.Reader the error carries the reason, and failure() has it too.
-    var bad = reader(Src{ data: patched(good, good.len() - 1, 1), pos: 0, step: 1 << 30 })
+    mut bad = reader(Src{ data: patched(good, good.len() - 1, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
         Err(Data(why)) => why == "zstd: the checksum does not match"
         _              => false
@@ -286,9 +286,9 @@ fn patched(data: string, at: size, flip: u8) -> string {
 // return, and when both succeed they must agree.
 fn survive(data: string, d: Dict) -> bool {
     let whole = decompress_with(data, 1 << 20, 1 << 23, d)
-    var r = reader_with(Src{ data: data.copy(), pos: 0, step: 1 << 30 }, 1 << 23, d)
-    var sb = strbuf()
-    var ok = true
+    mut r = reader_with(Src{ data: data.copy(), pos: 0, step: 1 << 30 }, 1 << 23, d)
+    mut sb = strbuf()
+    mut ok = true
     loop {
         match r.read_some(1 << 16) {
             Ok(piece) => {
@@ -314,7 +314,7 @@ fn survive(data: string, d: Dict) -> bool {
 }
 
 fn fuzz_inputs() -> List[string] {
-    var out = List[string]()
+    mut out = List[string]()
     out.push(unhex(by_zstd_19))
     out.push(unhex(by_zstd_1))
     out.push(unhex(by_zstd_noise))
@@ -326,8 +326,8 @@ fn fuzz_inputs() -> List[string] {
 }
 
 @test fn every_smashed_byte_and_every_truncation_is_survived() {
-    var runs: size = 0
-    var accepted: size = 0
+    mut runs: size = 0
+    mut accepted: size = 0
     for good in fuzz_inputs() {
         assert(survive(good, no_dict()), f"the input itself decodes: {outcome(decompress_with(good, 1 << 20, 1 << 23, no_dict()))}, {good.len()} bytes")
         for i in 0..good.len() {
@@ -356,7 +356,7 @@ fn fuzz_inputs() -> List[string] {
     }
     // And a smashed dictionary is refused or read, never worse.
     let raw = unhex(trained_dict)
-    var read: size = 0
+    mut read: size = 0
     for i in 0..raw.len() {
         if let Ok(bent) = dict(patched(raw, i, 0xFF)) {
             read += 1
@@ -379,7 +379,7 @@ fn (g: inout Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: inout Rng, good: string) -> string {
     let n = good.len()
-    var sb = strbuf()
+    mut sb = strbuf()
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -394,12 +394,12 @@ fn mutate(g: inout Rng, good: string) -> string {
             sb.push(good[a..])
         }
         _ => {
-            var bytes = List[u8]()
+            mut bytes = List[u8]()
             for i in 0..n { bytes.push(good[i]) }
             for _ in 0..1 + g.next(4) {
                 // The headers and tables are at the front: aim there
                 // more.
-                var at = g.next(n)
+                mut at = g.next(n)
                 if g.next(2) == 0 { at = g.next(if n < 60 { n } else { 60 }) }
                 bytes[at] = match g.next(4) {
                     0 => u8.truncate(g.next(256))
@@ -415,7 +415,7 @@ fn mutate(g: inout Rng, good: string) -> string {
 }
 
 @test fn random_mutations_are_survived() {
-    var g = Rng{ state: 2026 }
+    mut g = Rng{ state: 2026 }
     let inputs = fuzz_inputs()
     for _ in 0..6000 {
         discard survive(mutate(&g, inputs[g.next(inputs.len())]), no_dict())

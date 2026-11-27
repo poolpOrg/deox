@@ -3509,10 +3509,6 @@
     "named": false
   },
   {
-    "type": "var",
-    "named": false
-  },
-  {
     "type": "variadic_marker",
     "named": true
   },

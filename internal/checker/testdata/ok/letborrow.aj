@@ -7,7 +7,7 @@ fn first(pair: (int, List[int])) -> int {
 }
 
 fn main() {
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(7)
     let pair = (1, xs)
     print(f"{first(pair)}")

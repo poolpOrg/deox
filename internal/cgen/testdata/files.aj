@@ -10,7 +10,7 @@ import "strings"
 
 fn tour(dir: string) -> Result[(), io.Error] {
     let path = dir + "/data"
-    var o = os.open_options()
+    mut o = os.open_options()
     o.read = true
     o.write = true
     o.create_new = true
@@ -47,7 +47,7 @@ fn tour(dir: string) -> Result[(), io.Error] {
     os.chown(path, both.uid, -1)?
     os.lchown(dir + "/soft", -1, both.gid)?
     print(f"{both.nlink} {both.inode == os.stat(path)?.inode} {os.lstat(dir + "/soft")?.is_link} {both.modified > 0 && both.accessed > 0 && both.changed > 0} {both.block_size > 0}")
-    var line = strbuf()
+    mut line = strbuf()
     for e in os.read_dir(dir)? {
         let kind = match e.kind {
             File => "file"
@@ -89,7 +89,7 @@ fn main() {
     if args.len() == 3 && args[1] == "rewrite" {
         let a = strings.repeat("a", 300000)
         let b = strings.repeat("b", 700001)
-        var n = 0
+        mut n = 0
         loop {
             let r = if n % 2 == 0 { os.write_file_atomic(args[2], b) } else { os.write_file_atomic(args[2], a) }
             if let Err(e) = r {

@@ -5,7 +5,7 @@ struct S { e: E }
 fn make() -> E { return E.A("t") }
 
 fn mutate_under_a_borrow(s: S) {
-    var mine = E.A("x")
+    mut mine = E.A("x")
     match (mine, s.e) {
         (A(x), A(y)) => {
             mine = E.B                              // ERROR "while x borrows from it"

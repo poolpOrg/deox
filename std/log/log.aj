@@ -3,7 +3,7 @@
 //
 //   log.info("listening on :8080")
 //   log.set_level(log.Level.Debug)
-//   var l = log.new(file, "worker")
+//   mut l = log.new(file, "worker")
 //   l.warn("retrying")
 import "io"
 import "time"
@@ -45,7 +45,7 @@ pub fn (l: Level) name() -> string {
 /// One line: the time in RFC 3339 when stamped, the level, the prefix
 /// and the message.
 pub fn format(level: Level, prefix: string, msg: string, stamped: bool) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     if stamped {
         sb.push(time.now_utc().format())
         sb.push(" ")
@@ -95,8 +95,8 @@ pub fn (l: inout Logger[W]) warn(msg: string) { l.log(Warn, msg) }
 pub fn (l: inout Logger[W]) error(msg: string) { l.log(Error, msg) }
 
 // The default logger: stderr, Info and above, stamped, no prefix.
-var threshold = 1
-var stamps = true
+mut threshold = 1
+mut stamps = true
 
 /// Sets the level the package's functions log from.
 pub fn set_level(level: Level) {

@@ -20,7 +20,7 @@ fn describe(r: Result[string, io.Error]) -> string {
 
 fn main() -> Result[(), Error] {
     let root = context.background()
-    var l = net.listen("127.0.0.1:0")?
+    mut l = net.listen("127.0.0.1:0")?
     l.set_stop(context.with_timeout(root, 20 * time.millisecond).done())
     let before = time.now()
     match l.accept() {
@@ -28,7 +28,7 @@ fn main() -> Result[(), Error] {
         Err(e) => print(f"accept: {e.message()} {time.since(before) < time.second}")
     }
 
-    var l2 = net.listen("127.0.0.1:0")?
+    mut l2 = net.listen("127.0.0.1:0")?
     let ctx = context.with_cancel(root)
     let peer = net.dial_ctx(l2.addr(), ctx)?
     let srv = l2.accept()?

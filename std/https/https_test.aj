@@ -12,7 +12,7 @@ import "time"
 import "tls"
 
 fn openssl(dir: string, line: string) {
-    var cmd = process.command("openssl", strings.split(line, " "))
+    mut cmd = process.command("openssl", strings.split(line, " "))
     cmd.dir = dir.copy()
     match cmd.run() {
         Ok(out) => assert(out.status == 0, f"openssl {line}: {out.stderr}")
@@ -56,7 +56,7 @@ fn pki() -> Option[string] {
         "basicConstraints = CA:FALSE",
         "subjectAltName = DNS:other.example",
     ]
-    var cnf = strbuf()
+    mut cnf = strbuf()
     for line in lines {
         cnf.push(line)
         cnf.push("\n")
@@ -71,7 +71,7 @@ fn pki() -> Option[string] {
 }
 
 fn trusting(dir: string) -> Result[Client, Error] {
-    var cfg = tls.config()
+    mut cfg = tls.config()
     cfg.roots_file = dir + "/ca.pem"
     return client_with(cfg)
 }
@@ -169,19 +169,19 @@ fn serve_door(l: own net.Listener, door: own Door) {
     }
     // Credentials stay with their origin: they follow a redirect on the
     // same scheme, host and port, and no other.
-    var same = http.request("GET", base + "/same", "")?
+    mut same = http.request("GET", base + "/same", "")?
     same.headers.set("Authorization", "Bearer secret")
     same.headers.set("Cookie", "session=1")
     assert(c.send(same)?.body == "Bearer secret|session=1", "the same origin keeps the credentials")
-    var other = http.request("GET", base + "/to-other", "")?
+    mut other = http.request("GET", base + "/to-other", "")?
     other.headers.set("Authorization", "Bearer secret")
     other.headers.set("Cookie", "session=1")
     assert(c.send(other)?.body == "-|-", "another host over https gets no credentials")
-    var down_auth = http.request("GET", base + "/to-plain-auth", "")?
+    mut down_auth = http.request("GET", base + "/to-plain-auth", "")?
     down_auth.headers.set("Authorization", "Bearer secret")
     down_auth.headers.set("Cookie", "session=1")
     assert(c.send(down_auth)?.body == "-|-", "https to http gets no credentials")
-    var up_auth = http.request("GET", plain_base + "/to-secure-auth", "")?
+    mut up_auth = http.request("GET", plain_base + "/to-secure-auth", "")?
     up_auth.headers.set("Authorization", "Bearer secret")
     assert(c.send(up_auth)?.body == "-|-", "http to https is another origin too")
     // The same client fetches plain URLs.
@@ -190,14 +190,14 @@ fn serve_door(l: own net.Listener, door: own Door) {
 
     // The server speaks HTTP/2 to a client that offers it, whatever the
     // client's order, and HTTP/1.1 to one that does not.
-    var offer = tls.config()
+    mut offer = tls.config()
     offer.roots_file = dir + "/ca.pem"
     offer.alpn.push("http/1.1")
     offer.alpn.push("h2")
     let raw = tls.client(net.dial(addr) or panic("dial"), offer, "localhost")?
     assert((raw.alpn() or "none") == "h2", f"ALPN chose {raw.alpn() or "none"}")
     raw.close()
-    var old = tls.config()
+    mut old = tls.config()
     old.roots_file = dir + "/ca.pem"
     old.alpn.push("http/1.1")
     let older = tls.client(net.dial(addr) or panic("dial"), old, "localhost")?
@@ -253,8 +253,8 @@ fn serve_door(l: own net.Listener, door: own Door) {
 
 // Accepts connections and says nothing, until told to stop.
 fn mute(l: own net.Listener, stop: own chan ()) {
-    var held = List[net.Conn]()
-    var listening = l
+    mut held = List[net.Conn]()
+    mut listening = l
     listening.set_stop(stop)
     loop {
         match listening.accept() {
@@ -313,24 +313,24 @@ fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> Result[(), Err
 // None when the server did not start, as when another test took the
 // port between its choice and its use.
 fn fetch_from_s_server(dir: string, c: Client) -> Option[Result[http.Response, Error]] {
-    var addr = ""
+    mut addr = ""
     {
         let probe = net.listen("127.0.0.1:0") or panic("listen")
         addr = probe.addr()
     }
     // -www answers any request with a status page, HTTP/1.0 and no
     // length: the body ends where the session does.
-    var cmd = process.command("openssl", strings.split(f"s_server -accept {addr} -cert server.pem -key server.key -www", " "))
+    mut cmd = process.command("openssl", strings.split(f"s_server -accept {addr} -cert server.pem -key server.key -www", " "))
     cmd.dir = dir.copy()
-    var child = cmd.start() or panic("starting openssl s_server")
-    var out = child.stdout()
-    var seen = ""
+    mut child = cmd.start() or panic("starting openssl s_server")
+    mut out = child.stdout()
+    mut seen = ""
     while !strings.contains(seen, "ACCEPT") {
         let chunk = out.read(100) or ""
         if chunk.len() == 0 { break }
         seen = seen + chunk
     }
-    var page: Option[Result[http.Response, Error]] = None
+    mut page: Option[Result[http.Response, Error]] = None
     if strings.contains(seen, "ACCEPT") { page = Some(c.get(f"https://localhost:{port_of(addr)}/")) }
     discard child.kill()
     discard child.wait()
@@ -340,7 +340,7 @@ fn fetch_from_s_server(dir: string, c: Client) -> Option[Result[http.Response, E
 @test fn fetches_from_openssl_s_server() -> Result[(), Error] {
     let dir = pki() or return Ok(())
     let c = trusting(dir)?
-    var page: Option[Result[http.Response, Error]] = None
+    mut page: Option[Result[http.Response, Error]] = None
     for _ in 0..3 {
         page = fetch_from_s_server(dir, c)
         if let Some(_) = page { break }
@@ -365,39 +365,39 @@ fn rest_of(c: inout tls.Conn) -> string {
     // One server that is short of patience and one that is short of
     // room, so that no client of the second is hurried by the first's
     // clock on a machine that is busy.
-    var hasty = server()
+    mut hasty = server()
     hasty.http.header_timeout = time.second
     let lh = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let addr = lh.addr()
     spawn serve_strict(lh, hasty)
-    var srv = server()
+    mut srv = server()
     srv.http.limits.max_line = 256
     srv.http.limits.max_body = 16
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let strict_addr = l.addr()
     let port = port_of(strict_addr)
     spawn serve_strict(l, srv)
-    var cfg = tls.config()
+    mut cfg = tls.config()
     cfg.roots_file = dir + "/ca.pem"
     let ctx = tls.client_context(cfg)?
 
     // A client that connects and never starts the handshake.
-    var before = time.now()
-    var silent = net.dial(addr) or panic("dial")
+    mut before = time.now()
+    mut silent = net.dial(addr) or panic("dial")
     assert((silent.read(100) or "error") == "", "the server closed a connection that never said hello")
     assert(time.since(before) < 10 * time.second, "within the header timeout, not never")
 
     // One that sends half a ClientHello: a record header that promises
     // 512 bytes, and four of them.
     before = time.now()
-    var half = net.dial(addr) or panic("dial")
+    mut half = net.dial(addr) or panic("dial")
     half.write("\x16\x03\x01\x02\x00\x01\x00\x01\xfc") or panic("write")
     assert((half.read(100) or "") == "", "the server closed a connection stuck in its handshake")
     assert(time.since(before) < 10 * time.second, "within the header timeout")
 
     // One that does the handshake and then drips a request line.
     before = time.now()
-    var slow = ctx.client(net.dial(addr) or panic("dial"), "localhost")?
+    mut slow = ctx.client(net.dial(addr) or panic("dial"), "localhost")?
     slow.send("GET /slow")?
     let answer = rest_of(&slow)
     assert(strings.starts_with(answer, "HTTP/1.1 408 "), f"a slow request is answered 408: {answer}")
@@ -405,16 +405,16 @@ fn rest_of(c: inout tls.Conn) -> string {
 
     // A header line past the limit is answered 431, a body past its
     // own 413, and the connection is closed either way.
-    var wide = ctx.client(net.dial(strict_addr) or panic("dial"), "localhost")?
+    mut wide = ctx.client(net.dial(strict_addr) or panic("dial"), "localhost")?
     wide.send("GET / HTTP/1.1\r\nHost: localhost\r\nX-Wide: " + strings.repeat("a", 4000) + "\r\n\r\n")?
     let refused = rest_of(&wide)
     assert(strings.starts_with(refused, "HTTP/1.1 431 "), f"an oversized header: {refused}")
     assert(strings.contains(refused, "Connection: close"), "and the close is announced")
-    var fat = ctx.client(net.dial(strict_addr) or panic("dial"), "localhost")?
+    mut fat = ctx.client(net.dial(strict_addr) or panic("dial"), "localhost")?
     fat.send("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 17\r\n\r\n01234567890123456")?
     assert(strings.starts_with(rest_of(&fat), "HTTP/1.1 413 "), "an oversized body")
     // Two framings in one message are refused, as over plain HTTP.
-    var two = ctx.client(net.dial(strict_addr) or panic("dial"), "localhost")?
+    mut two = ctx.client(net.dial(strict_addr) or panic("dial"), "localhost")?
     two.send("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")?
     assert(strings.starts_with(rest_of(&two), "HTTP/1.1 400 "), "a message that can be read two ways")
 
@@ -430,7 +430,7 @@ fn rest_of(c: inout tls.Conn) -> string {
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())
     spawn serve_site(l, Site{ plain: "", other: "" })
-    var c = trusting(dir)?
+    mut c = trusting(dir)?
     c.http.limits.max_body = 1000
     match c.get(f"https://localhost:{port}/big") {
         Ok(resp) => panic(f"read a body of {resp.body.len()} past the limit")
@@ -438,7 +438,7 @@ fn rest_of(c: inout tls.Conn) -> string {
     }
     assert(c.get(f"https://localhost:{port}/")?.body == "secure hello", "a body within the limit")
     // A request that cannot be sent is refused before anyone is dialed.
-    var split = http.request("GET", "https://localhost:1/", "")?
+    mut split = http.request("GET", "https://localhost:1/", "")?
     split.headers.add("X-A", "1\r\nX-B: 2")
     match c.send(split) {
         Ok(_)  => panic("a header with a line break went out")

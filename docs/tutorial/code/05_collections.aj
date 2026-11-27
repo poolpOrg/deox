@@ -1,7 +1,7 @@
 import "strings"
 
 fn sum(xs: []int) -> int {
-    var total = 0
+    mut total = 0
     for x in xs { total += x }
     return total
 }
@@ -12,7 +12,7 @@ fn main() {
     print(f"{sum(primes[1..4])} {sum(primes)} {primes.len()}")
 
     // A List grows.
-    var names = List[string]()
+    mut names = List[string]()
     for n in ["grace", "ada", "edsger"] { names.push(n.copy()) }
     names.sort(fn(a, b) { return a < b })
     print(strings.join(names, ", "))
@@ -20,16 +20,16 @@ fn main() {
     print(f"{lengths[0]} {lengths.get(7) or 0} {names.contains("ada")}")
 
     // A Map is indexed by key; m[k] is a place once the key is there.
-    var count = Map[string, int]()
+    mut count = Map[string, int]()
     for w in strings.fields("the cat and the hat and the bat") {
         if count.contains(w) { count[w] += 1 } else { count[w] = 1 }
     }
-    var words = count.keys()
+    mut words = count.keys()
     words.sort(fn(a, b) { return a < b })
     for w in words { print(f"{w}: {count[w]}") }
     print(f"{count.get("dog") or 0} dogs")
 
-    var seen = Set[int]()
+    mut seen = Set[int]()
     for x in [3, 1, 3, 2, 1] { discard seen.insert(x) }
     print(f"{seen.len()} distinct")
 
@@ -37,7 +37,7 @@ fn main() {
     let s = "naïve café"
     print(f"{s.len()} bytes, {strings.rune_count(s)} runes, starts with {s[0..2]}")
     if s[0] == 'n' { print("s[0] is the byte 'n'") }
-    var upper = strbuf()
+    mut upper = strbuf()
     for r in strings.runes(s) { upper.push_rune(strings.rune_upper(r)) }
     print(upper.into_string())
 

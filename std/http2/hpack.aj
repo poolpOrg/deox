@@ -71,13 +71,13 @@ struct Huffman {
 }
 
 fn huffman() -> Huffman {
-    var tree = List[i32]()
+    mut tree = List[i32]()
     tree.push(0)
     tree.push(0)
     for sym in 0..size(257) {
         let code = huff_codes[sym]
         let n = size(huff_lens[sym])
-        var node: size = 0
+        mut node: size = 0
         for k in 0..n {
             let bit = size((code >> u32(n - 1 - k)) & 1)
             if k == n - 1 {
@@ -92,7 +92,7 @@ fn huffman() -> Huffman {
             }
         }
     }
-    var fast = List[u16]()
+    mut fast = List[u16]()
     for _ in 0..256 { fast.push(0xffff) }
     for sym in 0..size(256) {
         let n = size(huff_lens[sym])
@@ -107,14 +107,14 @@ fn huffman() -> Huffman {
 // it: the end-of-string symbol inside the string, padding of more
 // than seven bits, or padding that is not ones (RFC 7541 §5.2).
 fn (h: Huffman) decode(data: string) -> Result[string, string] {
-    var out = strbuf()
-    var acc: u64 = 0
-    var have: u64 = 0
-    var node: size = 0
+    mut out = strbuf()
+    mut acc: u64 = 0
+    mut have: u64 = 0
+    mut node: size = 0
     // Since the last symbol: how many bits were walked, and whether
     // all of them were ones.
-    var depth = 0
-    var ones = true
+    mut depth = 0
+    mut ones = true
     for i in 0..data.len() {
         acc = (acc << 8) | u64(data[i])
         have += 8
@@ -173,15 +173,15 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
 
 // How many bytes the Huffman code of s takes.
 fn huffman_len(s: string) -> size {
-    var bits: size = 0
+    mut bits: size = 0
     for i in 0..s.len() { bits += size(huff_lens[size(s[i])]) }
     return (bits + 7) / 8
 }
 
 // Appends the Huffman code of s, padded with ones.
 fn huffman_encode(sb: inout strbuf, s: string) {
-    var acc: u64 = 0
-    var have: u64 = 0
+    mut acc: u64 = 0
+    mut have: u64 = 0
     for i in 0..s.len() {
         let sym = size(s[i])
         acc = (acc << u64(huff_lens[sym])) | u64(huff_codes[sym])
@@ -225,10 +225,10 @@ fn (d: inout Decoder) allow(max: size) {
 fn read_int(block: string, at: size, n: u8) -> Result[(size, size), string] {
     if at >= block.len() { return Err("a header block that ends inside a field") }
     let full = (size(1) << size(n)) - 1
-    var value = size(block[at]) & full
-    var pos = at + 1
+    mut value = size(block[at]) & full
+    mut pos = at + 1
     if value < full { return Ok((value, pos)) }
-    var shift: size = 0
+    mut shift: size = 0
     loop {
         if pos >= block.len() { return Err("a header block that ends inside an integer") }
         let b = block[pos]
@@ -268,16 +268,16 @@ fn (d: Decoder) lookup(index: size) -> Result[(string, string), string] {
 // a block that cannot be decoded, after which the tables no longer
 // agree and the connection is over.
 fn (d: inout Decoder) decode(block: string, max_list: size) -> Result[List[Field], string] {
-    var out = List[Field]()
-    var listed: size = 0
-    var at: size = 0
-    var fields = false
+    mut out = List[Field]()
+    mut listed: size = 0
+    mut at: size = 0
+    mut fields = false
     d.overflow = false
     while at < block.len() {
         let b = block[at]
-        var name = ""
-        var value = ""
-        var sensitive = false
+        mut name = ""
+        mut value = ""
+        mut sensitive = false
         if b & 0x80 != 0 {
             let (index, next) = read_int(block, at, 7)?
             at = next
@@ -356,7 +356,7 @@ fn write_int(sb: inout strbuf, first: u8, n: u8, value: size) {
         return
     }
     sb.push_byte(first | u8(full))
-    var rest = value - full
+    mut rest = value - full
     while rest >= 128 {
         sb.push_byte(u8(rest & 0x7f) | 0x80)
         rest >>= 7
@@ -380,7 +380,7 @@ fn (e: Encoder) write_string(sb: inout strbuf, s: string) {
 // Where a field is in the two tables: the index of an entry with its
 // name and value, or else of one with its name, or 0.
 fn (e: Encoder) find(name: string, value: string) -> (size, size) {
-    var by_name: size = 0
+    mut by_name: size = 0
     for i in 0..size(61) {
         if static_names[i] != name { continue }
         if static_values[i] == value { return (i + 1, i + 1) }
@@ -400,7 +400,7 @@ fn (e: Encoder) find(name: string, value: string) -> (size, size) {
 // sensitive, which is sent as never to be indexed, or larger than the
 // table.
 fn (e: inout Encoder) encode(fields: []Field) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     if e.resized {
         if e.lowest < e.table.max { write_int(&sb, 0x20, 5, e.lowest) }
         write_int(&sb, 0x20, 5, e.table.max)

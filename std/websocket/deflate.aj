@@ -31,17 +31,17 @@ struct Extension {
 // The extensions a header's values list, in order; None when they
 // cannot be read as a list of extensions.
 fn parse_extensions(values: List[string]) -> Option[List[Extension]] {
-    var out = List[Extension]()
+    mut out = List[Extension]()
     for value in values {
         for item in strings.split(value, ",") {
             let parts = strings.split(item, ";")
             let name = strings.to_lower(strings.trim(parts.get(0) or "", " \t"))
             if !is_token(name) { return None }
-            var params = List[(string, string)]()
+            mut params = List[(string, string)]()
             for i in 1..parts.len() {
                 let p = strings.trim(parts.get(i) or "", " \t")
-                var key = p.copy()
-                var val = ""
+                mut key = p.copy()
+                mut val = ""
                 if let Some(eq) = strings.index(p, "=") {
                     key = strings.trim(p[..eq], " \t")
                     val = strings.trim(p[eq + 1..], " \t")
@@ -73,7 +73,7 @@ fn is_token(s: string) -> bool {
 // A window size as a parameter carries it: 8 to 15, plain digits.
 fn window_bits(v: string) -> Option[int] {
     if v.len() == 0 || v.len() > 2 { return None }
-    var n = 0
+    mut n = 0
     for i in 0..v.len() {
         if v[i] < '0' || v[i] > '9' { return None }
         n = n * 10 + int(v[i] - '0')
@@ -88,8 +88,8 @@ fn window_bits(v: string) -> Option[int] {
 // compressor of `flate` always uses all of it. The client's window
 // needs no limit, since this side reads any.
 fn accept_offer(offer: Extension, no_takeover: bool) -> Option[Agreed] {
-    var agreed = Agreed{ server_no_takeover: no_takeover, client_no_takeover: no_takeover }
-    var seen = List[string]()
+    mut agreed = Agreed{ server_no_takeover: no_takeover, client_no_takeover: no_takeover }
+    mut seen = List[string]()
     for (key, val) in offer.params {
         if seen.contains(key) { return None }
         seen.push(key.copy())
@@ -112,7 +112,7 @@ fn accept_offer(offer: Extension, no_takeover: bool) -> Option[Agreed] {
 
 // The extension as the server's response names it.
 fn (a: Agreed) header() -> string {
-    var out = extension_name.copy()
+    mut out = extension_name.copy()
     if a.server_no_takeover { out = out + "; server_no_context_takeover" }
     if a.client_no_takeover { out = out + "; client_no_context_takeover" }
     return out
@@ -128,8 +128,8 @@ fn offer_header(no_takeover: bool) -> string {
 // What a client makes of the server's answer to its offer, or what is
 // wrong with the answer.
 fn check_answer(answer: Extension, asked_no_takeover: bool) -> Result[Agreed, string] {
-    var agreed = Agreed{ server_no_takeover: false, client_no_takeover: false }
-    var seen = List[string]()
+    mut agreed = Agreed{ server_no_takeover: false, client_no_takeover: false }
+    mut seen = List[string]()
     for (key, val) in answer.params {
         if seen.contains(key) { return Err(f"extension parameter {key} twice") }
         seen.push(key.copy())
@@ -162,14 +162,14 @@ fn packer(level: int, takeover: bool) -> Packer {
 // The compressed form of a piece of a message; it may be empty, the
 // bits waiting for the next piece.
 fn (p: inout Packer) part(data: string) -> string {
-    var out = strbuf()
+    mut out = strbuf()
     p.d.add(&out, data, false)
     return out.into_string()
 }
 
 // The end of a message: what is still to be sent of it.
 fn (p: inout Packer) finish() -> string {
-    var out = strbuf()
+    mut out = strbuf()
     p.d.sync(&out)
     let all = out.into_string()
     if !p.takeover { p.d = flate.deflater(p.level) }
@@ -198,7 +198,7 @@ fn unpacker(takeover: bool) -> Unpacker {
 // TooLarge when it would be longer than max, which is found out
 // without producing more than max bytes and a few.
 fn (u: inout Unpacker) message(data: string, max: size) -> Result[string, Error] {
-    var out = strbuf()
+    mut out = strbuf()
     out.push(u.tail)
     let base = out.len()
     u.z.feed(data)
@@ -208,7 +208,7 @@ fn (u: inout Unpacker) message(data: string, max: size) -> Result[string, Error]
         Err(e) => return Err(Protocol(what: f"compressed message: {e.message()}"))
     }
     if out.len() - base > max { return Err(TooLarge(limit: max)) }
-    var ended = false
+    mut ended = false
     match progress {
         Full      => return Err(TooLarge(limit: max))
         NeedInput => { }

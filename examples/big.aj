@@ -23,8 +23,8 @@ struct Big : Formattable {
 }
 
 fn big(n: u64) -> Big {
-    var limbs = List[u32]()
-    var rest = n
+    mut limbs = List[u32]()
+    mut rest = n
     while rest > 0 {
         limbs.push(u32.truncate(rest))
         rest >>= 32
@@ -34,7 +34,7 @@ fn big(n: u64) -> Big {
 
 // normal drops the zero limbs at the top.
 fn normal(limbs: own List[u32]) -> Big {
-    var out = limbs
+    mut out = limbs
     while out.len() > 0 && out[out.len() - 1] == 0 { discard out.pop() }
     return Big{ limbs: out }
 }
@@ -57,7 +57,7 @@ fn (a: Big) cmp(b: Big) -> int {
     if a.limbs.len() != b.limbs.len() {
         return if a.limbs.len() < b.limbs.len() { -1 } else { 1 }
     }
-    var i = a.limbs.len()
+    mut i = a.limbs.len()
     while i > 0 {
         i -= 1
         if a.limbs[i] != b.limbs[i] {
@@ -69,8 +69,8 @@ fn (a: Big) cmp(b: Big) -> int {
 
 fn (a: Big) add(b: Big) -> Big {
     let n = if a.limbs.len() > b.limbs.len() { a.limbs.len() } else { b.limbs.len() }
-    var out = List[u32]()
-    var carry: u32 = 0
+    mut out = List[u32]()
+    mut carry: u32 = 0
     for i in 0..n {
         let x = a.limb(i)
         let partial = u32.wrapping_add(x, b.limb(i))
@@ -86,8 +86,8 @@ fn (a: Big) add(b: Big) -> Big {
 // sub is a - b, or None when b is the larger: there are no negatives.
 fn (a: Big) sub(b: Big) -> Option[Big] {
     if a.cmp(b) < 0 { return None }
-    var out = List[u32]()
-    var owed: u32 = 0
+    mut out = List[u32]()
+    mut owed: u32 = 0
     for i in 0..a.limbs.len() {
         let x = a.limb(i)
         let y = b.limb(i)
@@ -103,10 +103,10 @@ fn (a: Big) sub(b: Big) -> Option[Big] {
 
 // mul is the schoolbook product: every limb of a times every limb of b.
 fn (a: Big) mul(b: Big) -> Big {
-    var out = List[u32]()
+    mut out = List[u32]()
     for _ in 0..a.limbs.len() + b.limbs.len() { out.push(0) }
     for i in 0..a.limbs.len() {
-        var carry: u64 = 0
+        mut carry: u64 = 0
         let x = u64(a.limbs[i])
         for j in 0..b.limbs.len() {
             let t = x * u64(b.limbs[j]) + u64(out[i + j]) + carry
@@ -119,8 +119,8 @@ fn (a: Big) mul(b: Big) -> Big {
 }
 
 fn (a: Big) mul_small(m: u32) -> Big {
-    var out = List[u32]()
-    var carry: u64 = 0
+    mut out = List[u32]()
+    mut carry: u64 = 0
     for limb in a.limbs {
         let t = u64(limb) * u64(m) + carry
         out.push(u32.truncate(t))
@@ -132,10 +132,10 @@ fn (a: Big) mul_small(m: u32) -> Big {
 
 // divmod_small is the quotient and remainder by d, which is not zero.
 fn (a: Big) divmod_small(d: u32) -> (Big, u32) {
-    var out = List[u32]()
+    mut out = List[u32]()
     for _ in 0..a.limbs.len() { out.push(0) }
-    var rem: u64 = 0
-    var i = a.limbs.len()
+    mut rem: u64 = 0
+    mut i = a.limbs.len()
     while i > 0 {
         i -= 1
         let cur = rem << 32 | u64(a.limbs[i])
@@ -152,9 +152,9 @@ fn (a: Big) div_small(d: u32) -> Big {
 
 // pow is a to the nth by squaring.
 fn (a: Big) pow(n: size) -> Big {
-    var result = big(1)
-    var square = a.copy()
-    var left = n
+    mut result = big(1)
+    mut square = a.copy()
+    mut left = n
     while left > 0 {
         if left & 1 == 1 { result = result.mul(square) }
         left >>= 1
@@ -166,15 +166,15 @@ fn (a: Big) pow(n: size) -> Big {
 // format is the decimal digits, nine at a time from the bottom.
 fn (a: Big) format() -> string {
     if a.is_zero() { return "0" }
-    var chunks = List[u32]()
-    var rest = a.copy()
+    mut chunks = List[u32]()
+    mut rest = a.copy()
     while !rest.is_zero() {
         let (q, r) = rest.divmod_small(1000000000)
         chunks.push(r)
         rest = q
     }
-    var out = strbuf()
-    var first = true
+    mut out = strbuf()
+    mut first = true
     while let Some(c) = chunks.pop() {
         out.push(if first { f"{c}" } else { f"{c:09}" })
         first = false
@@ -184,7 +184,7 @@ fn (a: Big) format() -> string {
 
 fn parse(s: string) -> Option[Big] {
     if s.len() == 0 { return None }
-    var out = big(0)
+    mut out = big(0)
     for i in 0..s.len() {
         let c = s[i]
         if c < '0' || c > '9' { return None }
@@ -194,14 +194,14 @@ fn parse(s: string) -> Option[Big] {
 }
 
 fn factorial(n: size) -> Big {
-    var out = big(1)
+    mut out = big(1)
     for k in 2..=n { out = out.mul_small(u32(k)) }
     return out
 }
 
 fn fibonacci(n: size) -> Big {
-    var a = big(0)
-    var b = big(1)
+    mut a = big(0)
+    mut b = big(1)
     for _ in 0..n {
         let next = a.add(b)
         a = b
@@ -224,9 +224,9 @@ fn fixed(scaled: Big, places: size) -> string {
 // e is the sum of 1/k!: each term is the one before divided by k.
 fn e_digits(places: size) -> string {
     let one = big(10).pow(places + guard)
-    var sum = one.copy()
-    var term = one
-    var k: u32 = 1
+    mut sum = one.copy()
+    mut term = one
+    mut k: u32 = 1
     while !term.is_zero() {
         term = term.div_small(k)
         sum = sum.add(term)
@@ -239,10 +239,10 @@ fn e_digits(places: size) -> string {
 // The terms that add and the terms that subtract are summed apart, as
 // a Big cannot go below zero on the way.
 fn atan_inv(x: u32, one: Big) -> Big {
-    var plus = big(0)
-    var minus = big(0)
-    var power = one.div_small(x)
-    var k: u32 = 0
+    mut plus = big(0)
+    mut minus = big(0)
+    mut power = one.div_small(x)
+    mut k: u32 = 0
     while !power.is_zero() {
         let term = power.div_small(2 * k + 1)
         if k % 2 == 0 { plus = plus.add(term) } else { minus = minus.add(term) }

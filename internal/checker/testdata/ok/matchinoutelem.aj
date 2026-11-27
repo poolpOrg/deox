@@ -64,7 +64,7 @@ fn step(xs: inout List[Msg], i: size) {
 }
 
 fn main() {
-    var xs = List[Msg]()
+    mut xs = List[Msg]()
     xs.push(Msg.Pair(f"a{1}", f"b{2}"))
     xs.push(Msg.Nest(inner: Inner.Leaf(x: f"x{1}", y: f"y{2}"), tag: f"t{3}"))
     xs.push(Msg.Nest(inner: Inner.Bare, tag: "bare"))
@@ -76,7 +76,7 @@ fn main() {
         print(f"round {round}")
     }
 
-    var table = Map[string, Msg]()
+    mut table = Map[string, Msg]()
     table["k"] = Msg.Pair(f"c{1}", f"d{2}")
     match inout table["k"] {
         Pair(a, b) => {
@@ -90,7 +90,7 @@ fn main() {
     }
     print(show(table["k"]))
 
-    var left = 3
+    mut left = 3
     while let Num(n) = inout xs[4] {
         if n > 45 { break }
         n += left

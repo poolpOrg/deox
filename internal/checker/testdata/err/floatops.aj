@@ -2,12 +2,12 @@
 // and a format spec on a 128-bit integer, which the runtime would
 // format from its low 64 bits.
 fn main() {
-    var f = 7.5
+    mut f = 7.5
     f %= 2.0  // ERROR "%= needs an integer target, not f64"
     f <<= 1   // ERROR "<<= needs an integer target, not f64"
     f &= 1    // ERROR "&= needs an integer target, not f64"
     f *= 2.0
-    var n = 7
+    mut n = 7
     n %= 4
     n <<= 1
     n ^= 3

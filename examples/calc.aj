@@ -91,8 +91,8 @@ fn is_letter(c: u8) -> bool {
 }
 
 fn lex(src: string) -> Result[List[Token], CalcError] {
-    var out = List[Token]()
-    var i: size = 0
+    mut out = List[Token]()
+    mut i: size = 0
     while i < src.len() {
         let c = src[i]
         let start = i
@@ -198,7 +198,7 @@ fn (p: inout Parser) primary() -> Result[ref Expr, CalcError] {
                 _    => return Ok(ref Var(name: name, pos: pos))
             }
             p.at += 1
-            var args = List[ref Expr]()
+            mut args = List[ref Expr]()
             loop {
                 match p.tok() {
                     Close => break
@@ -215,7 +215,7 @@ fn (p: inout Parser) primary() -> Result[ref Expr, CalcError] {
 }
 
 fn (p: inout Parser) expr(min: int) -> Result[ref Expr, CalcError] {
-    var lhs = p.primary()?
+    mut lhs = p.primary()?
     loop {
         let pos = p.peek().pos
         let op = match p.tok() {
@@ -298,7 +298,7 @@ fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -> Result
         }
         Bin(op, lhs, rhs, pos) => return apply(op, eval(lhs, s, locals, depth)?, eval(rhs, s, locals, depth)?, pos)
         Call(name, args, pos)  => {
-            var values = List[f64]()
+            mut values = List[f64]()
             for a in args { values.push(eval(a, s, locals, depth)?) }
             if let Some(r) = builtin(name, values, pos) { return r }
             let f = s.funcs.get(name) or return Err(NoFunction(pos: pos, name: name.copy()))
@@ -306,7 +306,7 @@ fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -> Result
                 return Err(Arity(pos: pos, name: name.copy(), want: f.params.len(), got: values.len()))
             }
             if depth >= max_depth { return Err(TooDeep(pos: pos, name: name.copy())) }
-            var frame = Map[string, f64]()
+            mut frame = Map[string, f64]()
             for i in 0..values.len() {
                 frame.insert((f.params.get(i) or "").copy(), values.get(i) or 0.0)
             }
@@ -321,7 +321,7 @@ fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -> Result
 // before an = was parsed as an expression: a name there is a variable
 // to set, a call of names is a function to define.
 fn run_line(s: inout Session, line: string) -> Result[string, CalcError] {
-    var p = Parser{ toks: lex(line)?, at: 0 }
+    mut p = Parser{ toks: lex(line)?, at: 0 }
     let head = p.expr(0)?
     let at = p.peek().pos
     let defines = match p.tok() {
@@ -342,7 +342,7 @@ fn run_line(s: inout Session, line: string) -> Result[string, CalcError] {
             return Ok(f"{name} = {v:.10g}")
         }
         Call(name, args, _) => {
-            var params = List[string]()
+            mut params = List[string]()
             for a in args {
                 match a {
                     Var(param, _) => params.push(param.copy())
@@ -372,7 +372,7 @@ fn report(s: inout Session, line: string, echo: bool) {
 }
 
 fn selftest() {
-    var s = Session{ vars: Map[string, f64](), funcs: Map[string, Func]() }
+    mut s = Session{ vars: Map[string, f64](), funcs: Map[string, Func]() }
     // The second half is mistakes: each is reported and the session goes on.
     let script = "1 + 2 * 3\n(1 + 2) * 3\n2 ^ 3 ^ 2\n-2 ^ 2\n2 * -3\n10 - 4 - 3\n7 % 3 + -7 % 3\n1 / 3\nx = 3 * (2 + 1)\ny = x ^ 0.5 + 1e2\nx < y\nx >= y == 0\n1.5e3 / 4\nsqrt(2) * sqrt(2) == 2\nmax(min(x, 4), abs(-2.5))\nf(a, b) = a * b + 1\nf(x, 2)\nhyp(a, b) = sqrt(a ^ 2 + b ^ 2)\nhyp(3, 4) + f(1, 1)\nzero() = 0\nzero() + 1\nx = x + 1\ng(x) = x * 2\ng(5) + x\n1 +\n2 * (3 + 4\n3 $ 4\n1.2.3 + 1\nnope + 1\nnope(1)\nf(1)\nsqrt(1, 2)\n1 / (x - x)\n5 % 0\n1 2\nf(1,, 2)\n()\nloop(n) = loop(n + 1)\nloop(0)\nx != 2\nf(a, = 3\nf(a, 2) = a\n3 = x\nx = 1 = 2\nx"
     for line in strings.lines(script) { report(&s, line, true) }
@@ -388,8 +388,8 @@ fn main() -> Result[(), Error] {
         eprint("usage: calc | calc selftest")
         os.exit(2)
     }
-    var s = Session{ vars: Map[string, f64](), funcs: Map[string, Func]() }
-    var lines = os.stdin_lines()
+    mut s = Session{ vars: Map[string, f64](), funcs: Map[string, Func]() }
+    mut lines = os.stdin_lines()
     while let Some(line) = lines.read_line()? {
         report(&s, line, false)
     }

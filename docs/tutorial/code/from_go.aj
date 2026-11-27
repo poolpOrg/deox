@@ -63,13 +63,13 @@ fn describe[T: Named](v: T) -> string { return v.name() }
 
 fn main() -> Result[(), Error] {
     let x = 1
-    var count = 0
+    mut count = 0
     let name: string = "ada"
     defer print("done")
 
-    var xs = List[int]()
+    mut xs = List[int]()
     xs.push(4)
-    var m = Map[string, int]()
+    mut m = Map[string, int]()
     m["k"] = x
     let v = m.get("k") or 0
     for i in 0..10 { count += i }
@@ -83,7 +83,7 @@ fn main() -> Result[(), Error] {
     let r = divide(1, 0) or -1
     discard divide(1, 1)
 
-    var p = Point{ x: 1, y: 2 }
+    mut p = Point{ x: 1, y: 2 }
     p.scale(2)
     let found = find([p.copy()], 2)
     if let Some(hit) = found { print(describe(hit)) }
@@ -111,7 +111,7 @@ fn dial(addr: string, timeout: int = 30) -> int {
 }
 
 fn join(parts: ..string) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for p in parts { sb.push(p) }
     return sb.into_string()
 }

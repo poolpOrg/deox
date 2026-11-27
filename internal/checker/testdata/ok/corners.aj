@@ -2,7 +2,7 @@
 // formatting, indexing a slice, variables declared before their value,
 // and integer literals wider than 64 bits.
 fn total(xs: []int) -> int {
-    var t = 0
+    mut t = 0
     for x in xs { t += x }
     return t + int(xs.len()) + xs[0]
 }
@@ -11,14 +11,14 @@ fn main() {
     let c = 'a'
     let d: rune = 'é'
     let e = '\n'
-    var n = 0
+    mut n = 0
     if c == 'a' { n += 1 }
     if d > c { n += 1 }
     let s = f"{c}{d}{e}"
     print(f"{c} {d} {c == 'a'} {n} {s.len()}")
 
-    var arr: [4]int = [1, 2, 3, 4]
-    var l = List[int]()
+    mut arr: [4]int = [1, 2, 3, 4]
+    mut l = List[int]()
     l.push(5)
     l.push(6)
     print(f"{total(arr[..])} {total(l[..])} {total(arr[1..3])}")
@@ -26,9 +26,9 @@ fn main() {
     let tail = whole[1..]
     print(f"{tail.len()} {tail[0]}")
 
-    var x: int
-    var text: string
-    var items: List[int]
+    mut x: int
+    mut text: string
+    mut items: List[int]
     x = 3
     text = "later"
     items = List[int]()

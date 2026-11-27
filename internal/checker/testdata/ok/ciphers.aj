@@ -11,7 +11,7 @@ import "poly1305"
 
 // The bytes from..from+n-1.
 fn count(from: int, n: int) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for i in 0..n { sb.push_byte(u8.truncate(from + i)) }
     return sb.into_string()
 }

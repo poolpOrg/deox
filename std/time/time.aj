@@ -82,15 +82,15 @@ pub fn (d: Duration) hours() -> f64 { return f64(d) / 3600000000000.0 }
 /// such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
 /// and ns. None for anything else.
 pub fn parse_duration(s: string) -> Option[Duration] {
-    var pos: size = 0
-    var sign = 1
+    mut pos: size = 0
+    mut sign = 1
     if s.len() > 0 && s[0] == 45 { sign = -1; pos = 1 }
     else if s.len() > 0 && s[0] == 43 { pos = 1 }
     if pos >= s.len() { return None }
-    var total = 0.0
+    mut total = 0.0
     while pos < s.len() {
-        var num = 0.0
-        var digits = 0
+        mut num = 0.0
+        mut digits = 0
         while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
             num = num * 10.0 + f64(s[pos] - 48)
             pos += 1
@@ -98,7 +98,7 @@ pub fn parse_duration(s: string) -> Option[Duration] {
         }
         if pos < s.len() && s[pos] == 46 {
             pos += 1
-            var scale = 0.1
+            mut scale = 0.1
             while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
                 num += f64(s[pos] - 48) * scale
                 scale /= 10.0
@@ -107,7 +107,7 @@ pub fn parse_duration(s: string) -> Option[Duration] {
             }
         }
         if digits == 0 { return None }
-        var unit = 0.0
+        mut unit = 0.0
         if pos + 1 < s.len() && s[pos] == 109 && s[pos + 1] == 115 { unit = 1000000.0; pos += 2 }
         else if pos + 1 < s.len() && s[pos] == 117 && s[pos + 1] == 115 { unit = 1000.0; pos += 2 }
         else if pos + 1 < s.len() && s[pos] == 110 && s[pos + 1] == 115 { unit = 1.0; pos += 2 }
@@ -142,7 +142,7 @@ pub fn (d: Duration) format() -> string {
         let h = secs / 3600
         let m = (secs / 60) % 60
         let s = secs % 60
-        var sb = strbuf()
+        mut sb = strbuf()
         if h > 0 { sb.push(f"{h}h") }
         if m > 0 { sb.push(f"{m}m") }
         if s > 0 { sb.push(f"{s}s") }
@@ -320,7 +320,7 @@ pub fn from_unix(secs: int) -> Date {
 
 /// The date at Unix nanoseconds ns, in UTC.
 pub fn from_unix_nanos(ns: int) -> Date {
-    var d = from_unix(floor_div(ns, 1000000000))
+    mut d = from_unix(floor_div(ns, 1000000000))
     d.nanos = floor_mod(ns, 1000000000)
     return d
 }
@@ -340,7 +340,7 @@ pub fn now_utc() -> Date {
 pub fn now_local() -> Date {
     let ns = unix_nanos()
     let secs = floor_div(ns, 1000000000)
-    var d = at(secs, local_offset(secs))
+    mut d = at(secs, local_offset(secs))
     d.nanos = floor_mod(ns, 1000000000)
     return d
 }
@@ -370,7 +370,7 @@ pub fn (d: Date) unix_nanos() -> int {
 
 /// The same instant shown in another zone.
 pub fn (d: Date) in_offset(offset: int) -> Date {
-    var out = at(d.unix(), offset)
+    mut out = at(d.unix(), offset)
     out.nanos = d.nanos
     return out
 }
@@ -393,7 +393,7 @@ pub fn (d: Date) yearday() -> int {
 /// The date a duration later, in the same zone.
 pub fn (d: Date) add(span: Duration) -> Date {
     let ns = d.unix_nanos() + int(span)
-    var out = at(floor_div(ns, 1000000000), d.offset)
+    mut out = at(floor_div(ns, 1000000000), d.offset)
     out.nanos = floor_mod(ns, 1000000000)
     return out
 }
@@ -416,14 +416,14 @@ fn pad2(n: int) -> string {
 /// is not zero and the fraction of a second when there is one; what an
 /// f-string shows for a Date.
 pub fn (d: Date) format() -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     if d.year < 0 { sb.push("-") }
     let y = if d.year < 0 { 0 - d.year } else { d.year }
     if y < 1000 { sb.push(if y < 10 { "000" } else if y < 100 { "00" } else { "0" }) }
     sb.push(f"{y}-{pad2(d.month)}-{pad2(d.day)}T{pad2(d.hour)}:{pad2(d.minute)}:{pad2(d.second)}")
     if d.nanos != 0 {
-        var frac = f"{d.nanos:09}"
-        var end = frac.len()
+        mut frac = f"{d.nanos:09}"
+        mut end = frac.len()
         while end > 1 && frac[end - 1] == 48 { end -= 1 }
         sb.push(".")
         sb.push(frac[..end])
@@ -441,7 +441,7 @@ pub fn (d: Date) format() -> string {
 /// The date only: 2026-11-18.
 pub fn (d: Date) format_date() -> string {
     let y = if d.year < 0 { 0 - d.year } else { d.year }
-    var sb = strbuf()
+    mut sb = strbuf()
     if d.year < 0 { sb.push("-") }
     if y < 1000 { sb.push(if y < 10 { "000" } else if y < 100 { "00" } else { "0" }) }
     sb.push(f"{y}-{pad2(d.month)}-{pad2(d.day)}")
@@ -450,7 +450,7 @@ pub fn (d: Date) format_date() -> string {
 
 fn digits(s: string, at: size, n: size) -> Option[int] {
     if at + n > s.len() { return None }
-    var v = 0
+    mut v = 0
     for i in at..at + n {
         if s[i] < 48 || s[i] > 57 { return None }
         v = v * 10 + int(s[i] - 48)
@@ -468,7 +468,7 @@ pub fn parse(s: string) -> Option[Date] {
     let month = digits(s, 5, 2) or return None
     let day = digits(s, 8, 2) or return None
     if month < 1 || month > 12 || day < 1 || day > days_in_month(year, month) { return None }
-    var d = date(year, month, day)
+    mut d = date(year, month, day)
     if s.len() == 10 { return Some(d) }
     if s[10] != 84 && s[10] != 116 && s[10] != 32 { return None }
     if s.len() < 19 || s[13] != 58 || s[16] != 58 { return None }
@@ -476,12 +476,12 @@ pub fn parse(s: string) -> Option[Date] {
     d.minute = digits(s, 14, 2) or return None
     d.second = digits(s, 17, 2) or return None
     if d.hour > 23 || d.minute > 59 || d.second > 60 { return None }
-    var pos: size = 19
+    mut pos: size = 19
     if pos < s.len() && s[pos] == 46 {
         pos += 1
-        var nanos = 0
-        var scale = 100000000
-        var any = false
+        mut nanos = 0
+        mut scale = 100000000
+        mut any = false
         while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
             nanos += int(s[pos] - 48) * scale
             scale /= 10

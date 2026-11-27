@@ -725,7 +725,7 @@ func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	case v.IsParam:
 		code = v.Name() + ": " + typ + " // parameter"
 	case v.Mutable:
-		code = "var " + v.Name() + ": " + typ
+		code = "mut " + v.Name() + ": " + typ
 	}
 	tg := &target{name: v.Name(), file: cur, pos: v.Pos(), code: code, kind: "variable", typ: v.Type, mut: v.Mutable}
 	if v.IsParam {

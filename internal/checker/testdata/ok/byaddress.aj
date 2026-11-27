@@ -1,6 +1,6 @@
 // A large borrowed parameter is passed by address. Every way a function
 // is reached gives it the same value: a direct call with a local, a
-// field, an element, a temporary, a package-level var, the object
+// field, an element, a temporary, a package-level mut, the object
 // behind a handle; a function value, a method value, an interface, a
 // closure, a spawned call, a generic instance; and the helpers behind
 // ==, <, a Map key and an f-string.
@@ -23,22 +23,22 @@ interface Summed {
     fn total() -> u64
 }
 
-var counter: Block = Block{ w: [16]u64{} }
+mut counter: Block = Block{ w: [16]u64{} }
 
 fn state(k: u64) -> State {
-    var w = [8]u64{}
+    mut w = [8]u64{}
     for i in 0..size(8) { w[i] = k + u64(i) }
     return State{ w: w, n: int(k), name: f"state-{k}" }
 }
 
 fn block(k: u64) -> Block {
-    var w = [16]u64{}
+    mut w = [16]u64{}
     for i in 0..size(16) { w[i] = k * u64(i + 1) }
     return Block{ w: w }
 }
 
 fn sum(s: State) -> u64 {
-    var t: u64 = 0
+    mut t: u64 = 0
     for x in s.w { t += x }
     return t + u64(s.name.len())
 }
@@ -56,7 +56,7 @@ fn (s: State) format() -> string { return f"<{s.name} {s.n}>" }
 fn (s: State) name_of() -> borrow string { return s.name }
 
 fn (b: Block) fold() -> u64 {
-    var t: u64 = 0
+    mut t: u64 = 0
     for i in 0..size(16) { t = t * 3 + b.w[i] }
     return t
 }
@@ -95,14 +95,14 @@ fn on_task(b: Block, out: own chan u64) { out <- b.fold() }
 fn main() {
     let s = state(1)
     let b = block(2)
-    var h = Holder{ s: state(3), b: block(4) }
+    mut h = Holder{ s: state(3), b: block(4) }
     let arr = [block(5), block(6)]
-    var list = List[State]()
+    mut list = List[State]()
     list.push(state(7))
     // Direct calls.
     print(f"{sum(s)} {s.total()} {b.fold()} {h.b.fold()} {sum(h.s)} {arr[1].fold()} {sum(list[0])} {sum(state(8))} {block(9).fold()}")
     print(f"{two(b, h.b, s, 1)} {two(arr[0], arr[1], h.s, 2)} {two(block(1), b, state(2), 3)}")
-    // A package-level var is read at the call.
+    // A package-level mut is read at the call.
     for i in 0..size(16) { counter.w[i] = u64(i) }
     print(f"{fold_after_bump(counter)} {counter.w[0]} {counter.fold()}")
     // Through handles.
@@ -116,7 +116,7 @@ fn main() {
     print(f"{f(s)} {k(h.s)} {apply(sum, s)} {apply(k, h.s)} {apply(fn(x) => x.total(), s)} {through(state(13))}")
     // The helpers.
     let s2 = state(1)
-    var keyed = Map[State, int]()
+    mut keyed = Map[State, int]()
     keyed[state(14)] = 1
     keyed[state(14)] = 2
     print(f"{s == s2} {s == h.s} {s < h.s} {keyed.len()} {s} {h.s.name_of()} {pick(s, h.s, true).n}")

@@ -3,7 +3,7 @@ import "net"
 import "time"
 
 @test fn a_watch_keeps_a_deadline_for_another_protocol() {
-    var srv = server()
+    mut srv = server()
     srv.header_timeout = 40 * time.millisecond
     let keeper = srv.keeper()
     // Armed and disarmed in time, any number of times.
@@ -42,13 +42,13 @@ fn ended(r: Result[string, io.Error]) -> bool {
 }
 
 @test fn a_nudge_ends_a_read_and_not_the_connection() -> Result[(), Error] {
-    var srv = server()
+    mut srv = server()
     srv.header_timeout = 40 * time.millisecond
     let keeper = srv.keeper()
     let w = keeper.watch()
     let l = net.listen("127.0.0.1:0")?
     let far = net.dial(l.addr())?
-    var near = l.accept()?
+    mut near = l.accept()?
     near.set_stop(w.reading())
     // A task with something to say ends the read; the connection and
     // its deadlines are as they were.

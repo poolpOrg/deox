@@ -25,7 +25,7 @@ fn main() {
     print(f"{total} {lcg(1)} {lcg(lcg(1))}")
     let wide: i128 = 170141183460469231731687303715884105727
     print(f"{i128.saturating_add(wide, 1) == wide} {i128.wrapping_add(wide, 1) < 0} {u128.wrapping_sub(0, 1) > 0}")
-    var n: size = 3
+    mut n: size = 3
     while let Some(next) = size.checked_sub(n, 1) {
         n = next
     }

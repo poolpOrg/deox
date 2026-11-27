@@ -35,10 +35,11 @@ are spelled. Last updated: 2026-11-27.
   arm over a byte.
 - String literals: `"..."` with escapes; `r"..."` raw; `f"..."` with
   `{expr}` interpolation.
-- Keywords (reserved): `fn let var pub if else for while loop match
+- Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue spawn select case chan defer errdefer unsafe
-  extern own inout ref mut weak discard or true false nil`. Using one
-  as a name is an error that says so.
+  extern own inout ref weak discard or true false nil`. Using one
+  as a name is an error that says so. `var` is reserved too, so that a
+  `var x = ...` is told it is written `mut x = ...`.
 - Contextual keywords: `with from in link borrow default where`, and
   the words that open a declaration, `type struct enum interface
   import`. Each is a keyword in the one place the grammar expects it,
@@ -98,7 +99,7 @@ import "net/http"
 import json "encoding/json"       // alias
 
 let limit = 10                    // immutable binding, inferred int
-var count: size = 0               // mutable binding, explicit type
+mut count: size = 0               // mutable binding, explicit type
 
 pub fn add(a: int, b: int) -> int {
     return a + b
@@ -111,9 +112,14 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 pub type Port = u16               // distinct named type, not an alias
 ```
 
-Package-level `let` and `var` are allowed and initialised in import order
+A binding that changes is declared `mut`, one that does not `let`:
+`mut` is the word for a place that changes in `ref mut T`, `weak mut
+T` and `*mut T` as well. The two are never written together, `let mut
+x` is an error that says which to keep.
+
+Package-level `let` and `mut` are allowed and initialised in import order
 (SPEC §8). Every task can reach them: a `let` must be shareable, so not a
-`ref mut` nor anything that holds one, and a `var` trivially copyable. Names share one namespace and an inner declaration hides an
+`ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so `fn u64() -> u64` is allowed and hides
 only the conversion `u64(x)`, in its own package.
@@ -649,7 +655,7 @@ fn count_words(path: string) -> Result[size, CountError] {
     defer f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
-    var n: size = 0
+    mut n: size = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
@@ -668,7 +674,7 @@ fn main() -> Result[(), Error] {
         }
     }
 
-    var total: size = 0
+    mut total: size = 0
     for _ in 0..paths.len() {
         let (path, r) = <-results or break
         match r {
@@ -940,7 +946,7 @@ does not run: that is how a method gives back what the value wrapped
 
 ```
 pub fn (w: own Writer) into_inner() -> File {
-    var last = w
+    mut last = w
     last.flush()
     let Writer{ file, buf: _ } = last     // file moves out; drop() does not run
     return file
@@ -972,7 +978,7 @@ match op {
 name for the part of `x` it matched, used as an `inout` parameter is:
 assigned, changed with a compound assignment, passed with `&`, the
 receiver of an `inout` method. `x` is a place the function may change,
-a `var`, an `inout` parameter, a field or an element of one, and it
+a `mut`, an `inout` parameter, a field or an element of one, and it
 stays what it is: nothing is moved out of it or copied.
 
 ```
@@ -1006,7 +1012,7 @@ if let Text(s) = own msg {
     send(s)                               // s is owned
 }
 
-var next = Some(first)
+mut next = Some(first)
 while let Some(job) = own next {
     next = job.run()                      // run takes the job, returns what follows
 }

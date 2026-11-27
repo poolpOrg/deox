@@ -11,8 +11,8 @@ fn unhex(s: string) -> string {
 
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
-    var x = seed * 2 + 1
-    var sb = strbuf()
+    mut x = seed * 2 + 1
+    mut sb = strbuf()
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
@@ -23,7 +23,7 @@ fn noise(seed: u64, n: size) -> string {
 
 // s with one bit flipped.
 fn flip(s: string, bit: size) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (u8(1) << u8(bit % 8)) } else { s[j] }) }
     return sb.into_string()
 }
@@ -56,9 +56,9 @@ fn wrong_nonce(r: Result[string, aead.Error], n: size) -> bool {
 // nonces of one byte to 257 and the ones chosen so that the 32-bit
 // count wraps in the middle of the message.
 @test fn wycheproof_aes_gcm() {
-    var accepted = 0
-    var refused = 0
-    var other_nonce = 0
+    mut accepted = 0
+    mut refused = 0
+    mut other_nonce = 0
     for i in 0..wycheproof.len() {
         let f = strings.split(wycheproof[i], " ")
         let id = f[0]
@@ -90,9 +90,9 @@ fn wrong_nonce(r: Result[string, aead.Error], n: size) -> bool {
 // A line of key, nonce, aad, plaintext, ciphertext, tag, where the
 // plaintext FAIL marks a message that must not open.
 fn check(name: string, lines: []string) -> (int, int, int) {
-    var accepted = 0
-    var refused = 0
-    var other_nonce = 0
+    mut accepted = 0
+    mut refused = 0
+    mut other_nonce = 0
     for i in 0..lines.len() {
         let f = strings.split(lines[i], " ")
         let key = unhex(f[0])

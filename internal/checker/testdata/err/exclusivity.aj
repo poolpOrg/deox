@@ -3,13 +3,13 @@ fn takes(s: own string) -> size { return s.len() }
 fn grow(buf: inout strbuf, extra: string) { buf.push(extra) }
 
 fn main() {
-    var s = "hello"
+    mut s = "hello"
     let b = s[..1]
     s = "world"                                     // ERROR "cannot assign to s while b borrows"
     let n = takes(s)                                // ERROR "cannot move s while b borrows"
     print(b)
 
-    var xs = List[string]()
+    mut xs = List[string]()
     xs.push("a")
     let first = xs.get(0)
     xs.push("b")                                    // ERROR "cannot call push on xs while first borrows"
@@ -18,23 +18,23 @@ fn main() {
         None    => print("none")
     }
 
-    var items = List[string]()
+    mut items = List[string]()
     items.push("q")
     for item in items {
         items.push(item.copy())                     // ERROR "while item borrows"
     }
 
-    var opt = Some("v")
+    mut opt = Some("v")
     match opt {
         Some(inner) => { opt = None }               // ERROR "cannot assign to opt while inner borrows"
         None        => {}
     }
     opt = None
 
-    var buf = strbuf()
+    mut buf = strbuf()
     buf.push("x")
     let text = buf.into_string()
-    var sb = strbuf()
+    mut sb = strbuf()
     grow(&sb, text)
     let tail = text[1..]
     {

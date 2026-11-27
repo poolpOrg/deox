@@ -3,7 +3,7 @@
 // passes as it is, and each checks its bounds once and then works on
 // memory, a word at a time where that helps.
 //
-//   var block: [64]u8 = [64]u8{}
+//   mut block: [64]u8 = [64]u8{}
 //   bytes.from_string(&block[0..5], "hello")
 //   let s = bytes.to_string(block[0..5])
 //   let n = bytes.common_prefix(block[0..32], block[32..64])

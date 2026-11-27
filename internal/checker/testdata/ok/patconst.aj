@@ -1,7 +1,7 @@
 let halt: u8 = 3
 let jump: u8 = 7
 let greeting = "hi"
-var counter = 0
+mut counter = 0
 
 fn name(op: u8) -> string {
     return match op {

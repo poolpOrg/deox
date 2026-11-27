@@ -8,10 +8,10 @@ pub let names = ...
 
 let hidden_limit = 10
 
-pub var drawn = 0
+pub mut drawn = 0
     How many shapes were drawn. Not synchronised.
 
-var cache_hits = 0
+mut cache_hits = 0
 
 pub fn origin() -> Point
     The origin.

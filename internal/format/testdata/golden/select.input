@@ -2,7 +2,7 @@
 // written there; a loop label takes no blank line.
 
 fn pump(results: chan int, out: chan int, done: chan (), stop: chan ()) {
-    var n = 0
+    mut n = 0
     outer:
     loop {
         select {

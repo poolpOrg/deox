@@ -21,7 +21,7 @@ fn log(s: string) {
 }
 
 fn main() {
-    var n = 0
+    mut n = 0
     twice(fn() { n += 1 })
     twice(fn() {
         if n > 100 { return }
@@ -32,7 +32,7 @@ fn main() {
     let u = timed("unit", fn() { n += 1 })
     print(f"{n} {k} {u == ()}")
 
-    var depth = 0
+    mut depth = 0
     runtime.with_stack_get(1 << 20, fn() { depth = 3 })
     let got = runtime.with_stack_get(1 << 20, fn() => depth + 1)
     runtime.with_stack(1 << 20, fn() { depth += 1 })

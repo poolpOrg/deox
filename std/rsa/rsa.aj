@@ -175,7 +175,7 @@ pub fn public_from_pem(text: string) -> Result[PublicKey, pkey.Error] {
 
 // A positive INTEGER of big-endian bytes.
 fn integer(bytes: string) -> string {
-    var from: size = 0
+    mut from: size = 0
     while from + 1 < bytes.len() && bytes[from] == 0 { from += 1 }
     let body = bytes[from..]
     if body.len() == 0 { return pkey.der(0x02, "\x00") }
@@ -207,9 +207,9 @@ fn (k: PublicKey) components() -> Result[(string, string), pkey.Error] {
     let n = pkey.tlv(s.key, seq.start) or return Err(pkey.Error.Encoding(what: bad, detail: ""))
     let e = pkey.tlv(s.key, n.end) or return Err(pkey.Error.Encoding(what: bad, detail: ""))
     if seq.tag != 0x30 || n.tag != 0x02 || e.tag != 0x02 { return Err(pkey.Error.Encoding(what: bad, detail: "")) }
-    var n_from = n.start
+    mut n_from = n.start
     while n_from + 1 < n.end && s.key[n_from] == 0 { n_from += 1 }
-    var e_from = e.start
+    mut e_from = e.start
     while e_from + 1 < e.end && s.key[e_from] == 0 { e_from += 1 }
     return Ok((s.key[n_from..n.end].copy(), s.key[e_from..e.end].copy()))
 }
@@ -229,8 +229,8 @@ pub fn (k: PublicKey) exponent() -> Result[string, pkey.Error] {
 /// The size of the key in bits: the length of its modulus.
 pub fn (k: PublicKey) bits() -> Result[int, pkey.Error] {
     let n = k.modulus()?
-    var top = n[0]
-    var bits = 8 * int(n.len())
+    mut top = n[0]
+    mut bits = 8 * int(n.len())
     while bits > 0 && top & 0x80 == 0 {
         top = top << 1
         bits -= 1

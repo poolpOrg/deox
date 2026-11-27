@@ -40,7 +40,7 @@ let font: [80]u8 = [80]u8{
 }
 
 fn new_machine(seed: u64) -> Chip8 {
-    var m = Chip8{
+    mut m = Chip8{
         mem: [4096]u8{}, v: [16]u8{}, i: 0, pc: 0x200, stack: [16]u16{}, sp: 0,
         delay: 0, sound: 0, display: [2048]bool{}, keys: [16]bool{},
         rng: random.seed(seed), halted: false,
@@ -174,7 +174,7 @@ fn (m: inout Chip8) step() {
 
 /// Runs up to `cycles` instructions, ticking the timers every eight.
 fn (m: inout Chip8) run(cycles: int) -> int {
-    var done = 0
+    mut done = 0
     while done < cycles && !m.halted {
         m.step()
         done += 1
@@ -187,7 +187,7 @@ fn (m: inout Chip8) run(cycles: int) -> int {
 }
 
 fn (m: Chip8) screen() -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for y in 0..size(32) {
         for x in 0..size(64) {
             sb.push(if m.display[y * 64 + x] { "#" } else { "." })
@@ -198,7 +198,7 @@ fn (m: Chip8) screen() -> string {
 }
 
 fn (m: Chip8) registers() -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for k in 0..size(16) { sb.push(f"V{k:X}={m.v[k]:02X} ") }
     sb.push(f"I={m.i:03X} PC={m.pc:03X} SP={m.sp} DT={m.delay} ST={m.sound}")
     return sb.into_string()
@@ -206,7 +206,7 @@ fn (m: Chip8) registers() -> string {
 
 // assemble packs opcodes big-endian into a ROM.
 fn assemble(ops: List[u16]) -> string {
-    var sb = strbuf()
+    mut sb = strbuf()
     for op in ops {
         sb.push_byte(u8.truncate(op >> 8))
         sb.push_byte(u8.truncate(op))
@@ -217,7 +217,7 @@ fn assemble(ops: List[u16]) -> string {
 fn selftest() {
     // Draws the ten digits along a row, then tests BCD, loads, a
     // subroutine, a carry, a borrow, a shift and a random byte.
-    var ops = List[u16]()
+    mut ops = List[u16]()
     ops.push(0x00E0)  // 200 CLS
     ops.push(0x6000)  // 202 V0 = 0, the x position
     ops.push(0x6100)  // 204 V1 = 0, the digit
@@ -244,7 +244,7 @@ fn selftest() {
     ops.push(0x122E)  // 22E jump to self: done
     ops.push(0x7401)  // 230 V4 += 1 (the subroutine)
     ops.push(0x00EE)  // 232 return
-    var m = new_machine(7)
+    mut m = new_machine(7)
     m.load(assemble(ops))
     let ran = m.run(10000)
     print(m.screen())
@@ -263,9 +263,9 @@ fn main() -> Result[(), Error] {
         os.exit(2)
     }
     let rom = os.read_file(args.get(1) or "")?
-    var cycles = 2000
+    mut cycles = 2000
     if args.len() >= 3 { cycles = strings.parse_int(args.get(2) or "") or 2000 }
-    var m = new_machine(random.entropy())
+    mut m = new_machine(random.entropy())
     m.load(rom)
     let ran = m.run(cycles)
     print(m.screen())

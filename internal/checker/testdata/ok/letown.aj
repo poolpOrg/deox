@@ -53,13 +53,13 @@ fn main() {
     }
     print("after if")
 
-    var next = Some(Job{ res: Res{ name: "job" }, left: 2 })
+    mut next = Some(Job{ res: Res{ name: "job" }, left: 2 })
     while let Some(j) = own next {
         next = j.run()
     }
     print("ran")
 
-    var o: Option[string] = Some("opt".copy())
+    mut o: Option[string] = Some("opt".copy())
     if let Some(s) = own o {
         print(f"{take(s)}")
     }
@@ -68,8 +68,8 @@ fn main() {
         print(keep(r))
     }
 
-    var left = 2
-    var cur = Msg.Held(Res{ name: "loop" })
+    mut left = 2
+    mut cur = Msg.Held(Res{ name: "loop" })
     while let Held(r) = own cur {
         left -= 1
         cur = if left > 0 { Msg.Held(Res{ name: "again" }) } else { Msg.Text("stop") }

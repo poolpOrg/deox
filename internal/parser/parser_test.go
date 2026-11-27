@@ -165,7 +165,7 @@ func TestMessages(t *testing.T) {
 		{"fn main() {\n    print(f\"{1 +}\")\n}", "t.aj:2:17: in f-string: expected expression"},
 		{"fn main() {\n    let t = (1, 2)\n    print(f\"{t.}\")\n}", "in f-string: expected identifier"},
 		{"fn main() {\n    print(f\"{up(\\\"a\\\")} {1}\")\n}", "t.aj:2:17: inside the braces of an f-string a string is written with plain quotes, without backslashes"},
-		{"fn main() {\n    var own = 1\n}", "own is a keyword and cannot be used as a name"},
+		{"fn main() {\n    mut own = 1\n}", "own is a keyword and cannot be used as a name"},
 		{"struct S {\n    case: int\n}", "case is a keyword and cannot be used as a name"},
 		{"fn main() {\n    struct P { x: int }\n}", "t.aj:2:5: struct opens a declaration, and declarations stand at package level; move this one out of the function"},
 		{"fn main() {\n    type Id = int\n}", "t.aj:2:5: type opens a declaration, and declarations stand at package level"},

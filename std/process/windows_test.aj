@@ -8,10 +8,10 @@ import "os"
 import "strings"
 
 @test fn directory_and_environment() -> Result[(), Error] {
-    var args = List[string]()
+    mut args = List[string]()
     args.push("/c")
     args.push("cd & echo %ALJUNA_TEST_VAR%")
-    var c = command("cmd.exe", args)
+    mut c = command("cmd.exe", args)
     c.dir = os.temp_dir()
     c.env.push("ALJUNA_TEST_VAR=forty-two")
     let out = c.run()?

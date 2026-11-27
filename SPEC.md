@@ -437,7 +437,7 @@ it lives the handle cannot be assigned, moved or passed by `&`, and
 neither can anything it is stored in.
 
 ```
-var h = ref mut Noisy{ name: f"n{1}" }
+mut h = ref mut Noisy{ name: f"n{1}" }
 let a = h.name
 h = other            // refused: a borrows h.name, and this drops the object
 ```
@@ -475,7 +475,7 @@ declaration to the end of its scope, like any borrow local:
 `let s = xs[0..2]` makes `xs` read-only while `s` lives, and so does a
 slice of a field (`b.items[..]` holds `b.items`), of another slice, of a
 borrowed result, or one joined from two branches. Unlike other borrow
-locals it may be declared with `var` and assigned again, and then it
+locals it may be declared with `mut` and assigned again, and then it
 holds **everything it was ever assigned**: after `s = ys[..]` both `xs`
 and `ys` are read-only until `s` goes out of scope, because which
 assignment ran last is not known where `s` is used next. Narrowing,
@@ -932,7 +932,7 @@ A plain value becomes an interface value wherever one is wanted and its
 type has the methods, and the place that wants it decides what happens
 to the value, as for any value. Where the interface value is kept, the
 value moves into a box that is dropped once, with the interface value:
-an `own` parameter, a `let` or `var` of the interface type and an
+an `own` parameter, a `let` or `mut` of the interface type and an
 assignment to one, a field, an element of a tuple, an array, a `List`
 or a `Map`, the payload of a variant (`Some(c)` for an
 `Option[Named]`), a `return`, the value of an `if` or a `match` whose
@@ -1825,7 +1825,7 @@ visibility, and import.
   constant of the program: every use of it, in its package or another,
   compiles to the value itself, never to a read of memory, so a named
   constant costs what the literal would.
-  A `var` is laid out this way only while no initialiser of its package
+  A `mut` is laid out this way only while no initialiser of its package
   has run, so a store made by one is never kept past the variable's own.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
@@ -1836,7 +1836,7 @@ visibility, and import.
   object, and at package level it would be in every task's hands, with
   counts and an exclusivity flag that are not atomic: the compiler
   refuses it and says to put it behind a `sync.Mutex` or to make it a
-  local that is passed down. A package-level `var` is unsynchronised
+  local that is passed down. A package-level `mut` is unsynchronised
   state visible to every task, so it may only hold a trivially copyable
   type: a write by one task and a read by another are not ordered, and
   of a value wider than a machine word a reader may see half, which is
@@ -2773,7 +2773,7 @@ signatures and C-layout types at the boundary.
   aggregate by address, marks a borrowed one `noalias readonly`. Where
   an argument has no storage of the caller's own that stays unchanged,
   the result of a call, a value reached through a handle, a
-  package-level `var` (which the callee may assign by name), a
+  package-level `mut` (which the callee may assign by name), a
   temporary holds it for the call. In the C backend the pointer form
   is the function itself, and whatever reaches a function without
   seeing its declaration goes through a by-value entry that the C

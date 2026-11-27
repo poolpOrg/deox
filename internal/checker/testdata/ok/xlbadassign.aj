@@ -10,7 +10,7 @@ struct M {
 }
 
 fn main() {
-    var list = List[Noisy]()
+    mut list = List[Noisy]()
     list.push(Noisy{ name: "kept-long-enough-for-the-heap" })
     let h = ref mut M{ list: list }
     let k = h.copy()

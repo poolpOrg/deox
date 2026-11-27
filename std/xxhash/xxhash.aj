@@ -5,7 +5,7 @@
 //
 //   xxhash.sum64(data, 0)
 //   xxhash.sum32(data, 0)
-//   var h = xxhash.new64(0)
+//   mut h = xxhash.new64(0)
 //   h.update(piece)
 //   let sum = h.sum()
 //
@@ -71,11 +71,11 @@ pub fn (h: inout Hasher64) update(data: string) {
         h.held = h.held + data
         return
     }
-    var at: size = 0
-    var v1 = h.v1
-    var v2 = h.v2
-    var v3 = h.v3
-    var v4 = h.v4
+    mut at: size = 0
+    mut v1 = h.v1
+    mut v2 = h.v2
+    mut v3 = h.v3
+    mut v4 = h.v4
     if h.held.len() > 0 {
         at = 32 - h.held.len()
         let first = h.held + data[..at]
@@ -104,7 +104,7 @@ pub fn (h: inout Hasher64) update(data: string) {
 /// The sum of everything fed so far. The Hasher is unchanged and can
 /// take more.
 pub fn (h: Hasher64) sum() -> u64 {
-    var acc: u64 = 0
+    mut acc: u64 = 0
     if h.total >= 32 {
         acc = u64.wrapping_add(u64.wrapping_add(rotl64(h.v1, 1), rotl64(h.v2, 7)), u64.wrapping_add(rotl64(h.v3, 12), rotl64(h.v4, 18)))
         acc = merge64(acc, h.v1)
@@ -116,7 +116,7 @@ pub fn (h: Hasher64) sum() -> u64 {
     }
     acc = u64.wrapping_add(acc, h.total)
     let s = h.held
-    var at: size = 0
+    mut at: size = 0
     while at + 8 <= s.len() {
         acc = u64.wrapping_add(u64.wrapping_mul(rotl64(acc ^ round64(0, binary.u64_le(s, at)), 27), p64_1), p64_4)
         at += 8
@@ -139,7 +139,7 @@ pub fn (h: Hasher64) sum() -> u64 {
 
 /// The 64-bit xxHash (XXH64) of data with the given seed.
 pub fn sum64(data: string, seed: u64) -> u64 {
-    var h = new64(seed)
+    mut h = new64(seed)
     h.update(data)
     return h.sum()
 }
@@ -168,11 +168,11 @@ pub fn (h: inout Hasher32) update(data: string) {
         h.held = h.held + data
         return
     }
-    var at: size = 0
-    var v1 = h.v1
-    var v2 = h.v2
-    var v3 = h.v3
-    var v4 = h.v4
+    mut at: size = 0
+    mut v1 = h.v1
+    mut v2 = h.v2
+    mut v3 = h.v3
+    mut v4 = h.v4
     if h.held.len() > 0 {
         at = 16 - h.held.len()
         let first = h.held + data[..at]
@@ -200,7 +200,7 @@ pub fn (h: inout Hasher32) update(data: string) {
 /// The sum of everything fed so far. The Hasher is unchanged and can
 /// take more.
 pub fn (h: Hasher32) sum() -> u32 {
-    var acc: u32 = 0
+    mut acc: u32 = 0
     if h.total >= 16 {
         acc = u32.wrapping_add(u32.wrapping_add(rotl32(h.v1, 1), rotl32(h.v2, 7)), u32.wrapping_add(rotl32(h.v3, 12), rotl32(h.v4, 18)))
     } else {
@@ -208,7 +208,7 @@ pub fn (h: Hasher32) sum() -> u32 {
     }
     acc = u32.wrapping_add(acc, u32.truncate(h.total))
     let s = h.held
-    var at: size = 0
+    mut at: size = 0
     while at + 4 <= s.len() {
         acc = u32.wrapping_mul(rotl32(u32.wrapping_add(acc, u32.wrapping_mul(binary.u32_le(s, at), p32_3)), 17), p32_4)
         at += 4
@@ -227,7 +227,7 @@ pub fn (h: Hasher32) sum() -> u32 {
 
 /// The 32-bit xxHash (XXH32) of data with the given seed.
 pub fn sum32(data: string, seed: u32) -> u32 {
-    var h = new32(seed)
+    mut h = new32(seed)
     h.update(data)
     return h.sum()
 }

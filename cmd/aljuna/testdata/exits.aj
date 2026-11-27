@@ -18,7 +18,7 @@ fn nap() {
 }
 
 fn spin(n: int) -> int {
-    var x = n
+    mut x = n
     loop {
         x = (x * 31 + 7) % 1000003
         if x < 0 { return x }

@@ -386,7 +386,7 @@ func (p *printer) decl(d ast.Decl) {
 		pre := p.attrs(d.Attrs, d.At.Line)
 		kw := "let"
 		if d.Mutable {
-			kw = "var"
+			kw = "mut"
 		}
 		// The comments above the declaration go out before its value is
 		// rendered: a list in the value takes the comments it finds.
@@ -808,7 +808,7 @@ func (p *printer) stmt(s ast.Stmt) string {
 	case *ast.LetStmt:
 		kw := "let"
 		if s.Mutable {
-			kw = "var"
+			kw = "mut"
 		}
 		out := kw + " " + p.pattern(s.Pattern)
 		if s.Type != nil {

@@ -1,5 +1,5 @@
 @test fn fields_splits_on_whitespace() {
-    var it = fields("  one two\tthree\n")
+    mut it = fields("  one two\tthree\n")
     assert((it.next() or "") == "one", "first field")
     assert((it.next() or "") == "two", "second field")
     assert((it.next() or "") == "three", "third field")
@@ -12,7 +12,7 @@
 // The third field of a text that only this function holds.
 fn third_field(n: size) -> string {
     let text = repeat("alpha beta gamma delta\n", n)
-    var it = fields(text)
+    mut it = fields(text)
     discard it.next()
     discard it.next()
     return it.next() or ""
@@ -26,7 +26,7 @@ fn third_field(n: size) -> string {
     assert(f == "gamma" && f.len() == 5 && f[4] == 'a', f)
     let b = to_bytes(third_field(3))
     assert(from_bytes(b) == "gamma" && b.len() == 5, "and so is a bytes view of one")
-    var n = 0
+    mut n = 0
     for _ in fields(repeat("a b ", 1000)) { n += 1 }
     assert(n == 2000, "discarded fields are still counted")
 }
@@ -113,11 +113,11 @@ fn at(s: string, sub: string) -> int {
 }
 
 @test fn runes_decode_and_encode() {
-    var it = runes("aé😀\xff!")
+    mut it = runes("aé😀\xff!")
     assert((it.next() or ' ') == 'a' && (it.next() or ' ') == 'é' && (it.next() or ' ') == rune(0x1F600), "decoded runes")
     assert((it.next() or ' ') == rune(0xFFFD) && (it.next() or ' ') == '!', "invalid byte becomes U+FFFD")
     assert(rune_count("aé😀") == 3 && rune_len('😀') == 4 && rune_len('é') == 2 && rune_len('a') == 1, "counts and lengths")
-    var rs = List[rune]()
+    mut rs = List[rune]()
     rs.push('o')
     rs.push('k')
     assert(from_runes(rs) == "ok", "from_runes")

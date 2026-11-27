@@ -69,12 +69,12 @@ pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: size)
     let hlen = h.digest_size()
     if n > 255 * hlen { return Err(OutputTooLong(asked: n, max: 255 * hlen)) }
     let keyed = hmac.new(h, prk)
-    var out = strbuf()
+    mut out = strbuf()
     // T(i) = HMAC(prk, T(i - 1) | info | i), with T(0) empty.
-    var t = [64]u8{}
-    var counter: u8 = 0
+    mut t = [64]u8{}
+    mut counter: u8 = 0
     while out.len() < n {
-        var m = keyed.copy()
+        mut m = keyed.copy()
         if counter > 0 { m.update_bytes(t[..hlen]) }
         counter += 1
         m.update(info)
