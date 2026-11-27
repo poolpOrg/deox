@@ -1,9 +1,10 @@
-@build(os != "windows")
+@build(os != "windows" && os != "wasi")
 
 // What is said of a path that leaves the directory is worded by what
 // an absolute path looks like, and here that is a path that begins
 // with a slash: on Windows the same members are refused for their
-// drive letter.
+// drive letter. Under WASI the sandbox refuses an absolute link before
+// tar is asked, which is safe and says something else.
 import "os"
 
 @test fn extraction_stays_inside() -> Result[(), Error] {

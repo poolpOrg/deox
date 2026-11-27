@@ -1,4 +1,4 @@
-@build(os != "windows")
+@build(os != "windows" && os != "wasi")
 
 // What a file system that keeps every permission bit gives back, and
 // what is said of a path that begins with a slash: Windows keeps one

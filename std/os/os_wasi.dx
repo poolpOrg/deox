@@ -1,0 +1,17 @@
+// Where a WASI program keeps temporary files when the environment does
+// not say: the directory the runtime gave it as /tmp, if it gave one.
+fn system_temp_dir() -> string {
+    return "/tmp"
+}
+
+// The index of the last separator of path: WASI's paths are POSIX's.
+fn last_separator(path: string) -> Option[size] {
+    return strings.last_index(path, "/")
+}
+
+/// The permission bits the system keeps of a mode, and stat reports
+/// back, for a file or a directory: none. WASI has no permissions, so
+/// chmod changes nothing there and stat says 0.
+pub fn mode_kept(mode: int, is_dir: bool) -> int {
+    return 0
+}

@@ -21,7 +21,8 @@ func (t Target) CFlags() []string {
 		return append(flags, FreestandingFlags(t)...)
 	}
 	if t.IsWasm() {
-		return append(flags, "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1")
+		// getpid is wasi-libc's emulation: WASI has no processes.
+		return append(flags, "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1", "-DDX_WASI=1", "-D_WASI_EMULATED_GETPID")
 	}
 	if t.Resolve().OS == "windows" {
 		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")

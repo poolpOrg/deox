@@ -26,7 +26,7 @@
 // threads behind them. Only a pipe, a socket or a terminal that has
 // nothing yet parks the task instead.
 
-@build(os != "none" && os != "wasi")
+@build(os != "none")
 
 import "io"
 import "strings"

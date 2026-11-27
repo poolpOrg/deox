@@ -6,7 +6,7 @@
 //   mut l = log.new(file, "worker")
 //   l.warn("retrying")
 
-@build(os != "none" && os != "wasi")
+@build(os != "none")
 import "io"
 import "time"
 

@@ -1,4 +1,4 @@
-@build(os != "windows")
+@build(os != "windows" && os != "wasi")
 
 // What POSIX file systems have and Windows has not: owners, named
 // pipes, inodes that outlive every name. The Windows counterpart is

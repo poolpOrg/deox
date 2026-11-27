@@ -1,0 +1,116 @@
+@build(os != "none" && os != "wasi")
+
+// The tests of os_test.dx that need tasks or channels, which a target with
+// none of them (wasi/wasm32) does not run.
+
+import "strings"
+
+@test fn locks_exclude_and_wait() -> Result[(), io.Error] {
+    let root = scratch("lock")?
+    let path = root + "/f"
+    write_file(path, "")?
+    let a = open(path)?
+    let b = open(path)?
+    assert(a.try_lock()?, "the first takes the lock")
+    assert(!b.try_lock()? && !b.try_lock_shared()?, "a second File of the same process is kept out")
+    a.unlock()?
+    a.unlock()?
+    assert(b.try_lock_shared()? && a.try_lock_shared()?, "any number share")
+    assert(!a.try_lock()?, "but none is exclusive while another shares")
+    b.unlock()?
+    assert(a.try_lock()?, "one holder may trade its shared lock for the exclusive one")
+    // lock waits for the holder, which is another task here.
+    let released = chan bool(1)
+    let holder = a
+    let done = released.copy()
+    spawn fn() {
+        pause_ns(30000000)
+        done <- true
+        discard holder.unlock()
+    }
+    b.lock()?
+    assert((<-released) or false, "lock returned only after the holder let go")
+    b.unlock()?
+    b.lock_shared()?
+    b.close()
+    // Closing a File releases what it held.
+    let c = open(path)?
+    assert(c.try_lock()?, "a closed File holds nothing")
+    return remove_all(root)
+}
+
+@test fn write_file_atomic_replaces_whole() -> Result[(), io.Error] {
+    let root = scratch("atomic")?
+    let path = root + "/state"
+    write_file_atomic(path, "first")?
+    assert(read_file(path)? == "first" && list_dir(root)?.len() == 1, "a new file, and nothing left beside it")
+    let made = stat(path)?
+    chmod(path, 0o600)?
+    write_file_atomic(path, "second")?
+    let replaced = stat(path)?
+    assert(read_file(path)? == "second" && replaced.mode == mode_kept(0o600, false) && replaced.inode != made.inode, "replaced by a new file with the old mode")
+    write_file_atomic_mode(path, "third", 0o640)?
+    assert(read_file(path)? == "third" && stat(path)?.mode == mode_kept(0o640, false), "a mode that is given")
+    write_file_atomic(path, "")?
+    assert(read_file(path)? == "" && list_dir(root)?.len() == 1, "an empty file is a whole file")
+    // A reader that had the old file open keeps the old file.
+    write_file_atomic(path, "old contents")?
+    let reader = open(path)?
+    write_file_atomic(path, "new")?
+    assert(reader.read_all()? == "old contents" && read_file(path)? == "new", "an open file is not changed under its reader")
+    // A link at the path is replaced, not written through.
+    write_file(root + "/target", "untouched")?
+    symlink("target", root + "/link")?
+    write_file_atomic(root + "/link", "direct")?
+    assert(!is_link(root + "/link") && read_file(root + "/link")? == "direct" && read_file(root + "/target")? == "untouched", "a symbolic link is replaced")
+    // A failure leaves the path as it was and no temporary file.
+    mkdir(root + "/dir")?
+    assert(code_of(write_file_atomic(root + "/dir", "x")) != 0 && is_dir(root + "/dir"), "a directory is not replaced")
+    assert(code_of(write_file_atomic(root + "/missing/f", "x")) == -2, "a directory that is not there")
+    for name in list_dir(root)? { assert(!strings.ends_with(name, ".tmp") && !strings.ends_with(name, ".mode"), f"left behind: {name}") }
+    assert(code_of(write_file_atomic("relative_name_in_missing_dir/x", "x")) == -2, "a relative path")
+    // No reader ever sees a part: another task reads all the while.
+    let a = strings.repeat("a", 300000)
+    let b = strings.repeat("b", 700001)
+    write_file_atomic(path, a)?
+    let seen = chan int(1)
+    let rewritten = chan ()()
+    let watched = path.copy()
+    let report = seen.copy()
+    let enough = rewritten.copy()
+    spawn fn() {
+        // 200 times at least, and until the file has been replaced a
+        // few times under it: with one worker the reader may get all
+        // its turns while the first write waits for the disk.
+        mut bad = 0
+        mut reads = 0
+        mut raced = false
+        while reads < 200 || !raced {
+            match read_file(watched) {
+                Ok(s)  => { if !whole(s) { bad += 1 } }
+                Err(_) => bad += 1
+            }
+            reads += 1
+            select {
+                case <-enough: raced = true
+                default:       { }
+            }
+        }
+        report <- bad
+    }
+    // The file is rewritten until the reader has read it 200 times.
+    mut writes = 0
+    mut bad = -1
+    while bad < 0 {
+        if writes % 2 == 0 { write_file_atomic(path, b)? } else { write_file_atomic(path, a)? }
+        writes += 1
+        if writes == 4 { close(rewritten) }
+        select {
+            case v := <-seen: bad = v or 200
+            default:          pause_ns(200000)
+        }
+    }
+    assert(bad == 0 && writes > 1, f"a reader saw a file that was missing or not whole, {bad} times in {writes} writes")
+    assert(whole(read_file(path)?) && list_dir(root)?.len() == 4, "whole at the end, and no temporary file left")
+    return remove_all(root)
+}

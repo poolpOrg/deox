@@ -95,7 +95,7 @@ func Build(o Options) error {
 	// An 8 MiB stack, as the other systems give, at the bottom of
 	// memory, below the data, where the prologue's check guards it.
 	link := append(append([]string{"--target=" + t.Triple(), "--sysroot=" + root, "-o", o.Out}, objs...),
-		"-Wl,-z,stack-size=8388608", "-Wl,--stack-first")
+		"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
 	if out, err := exec.Command(clang, link...).CombinedOutput(); err != nil {
 		return fmt.Errorf("linking for %s failed:\n%s", t, out)
 	}

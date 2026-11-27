@@ -1,4 +1,4 @@
-@build(os != "none" && os != "wasi")
+@build(os != "none")
 
 // What reads from and writes to the file system (std/os), which a
 // target with no system does not have: the rest reads and writes

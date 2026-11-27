@@ -26,7 +26,21 @@ func TestStdSortsForNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// WASI has files, clocks and randomness, so the system's packages
+	// that need no more than those build there.
+	wasiStd := []string{}
+	for _, p := range hostedStd {
+		switch p {
+		case "flag", "log", "os", "rand":
+		default:
+			wasiStd = append(wasiStd, p)
+		}
+	}
 	for _, tg := range []target.Target{{OS: "none", Arch: "amd64"}, {OS: "none", Arch: "arm64"}, {OS: "wasi", Arch: "wasm32"}} {
+		hosted := hostedStd
+		if tg.IsWasm() {
+			hosted = wasiStd
+		}
 		var refused []string
 		for _, e := range entries {
 			if !e.IsDir() || e.Name() == "prelude" {
@@ -43,8 +57,8 @@ func TestStdSortsForNone(t *testing.T) {
 			}
 		}
 		sort.Strings(refused)
-		if strings.Join(refused, " ") != strings.Join(hostedStd, " ") {
-			t.Errorf("%s refuses %v, want %v", tg, refused, hostedStd)
+		if strings.Join(refused, " ") != strings.Join(hosted, " ") {
+			t.Errorf("%s refuses %v, want %v", tg, refused, hosted)
 		}
 	}
 }

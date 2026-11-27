@@ -29,7 +29,7 @@
 // wants a sequence it can replay: that is `random`, a seeded generator
 // that is faster per number and must never make a secret.
 
-@build(os != "none" && os != "wasi")
+@build(os != "none")
 import "io"
 
 /// n bytes from the operating system's cryptographic generator, as a

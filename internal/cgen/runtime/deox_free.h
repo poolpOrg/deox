@@ -66,6 +66,35 @@ void dx_rt_wipe(void *p, dx_size n);
  * no codes of its own; the text says the number. */
 const char *dx_rt_strerror(int code);
 
+#if defined(DX_WASI)
+/* WebAssembly under WASI (-target wasi/wasm32): the program sees the
+ * system through the builtins deox_wasi.c defines over wasi-libc, whose
+ * errno codes the generated code names. */
+#include <errno.h>
+#include <unistd.h>
+#include "deox_sys.h"
+int64_t dx_now_ns(void);  /* monotonic */
+int64_t dx_unix_ns(void); /* wall clock */
+void dx_sleep_ns(int64_t ns);
+/* The signals os names, which WASI has none of: dx_rt_kill says ENOSYS
+ * whichever is asked. */
+#ifndef SIGINT
+#define SIGHUP 1
+#define SIGINT 2
+#define SIGUSR1 10
+#define SIGUSR2 12
+#define SIGTERM 15
+#endif
+#endif
+
+/* A channel, in a signature only: a target with no tasks makes none, so
+ * one is never there to copy or drop, and making one panics. */
+typedef struct dx_chan dx_chan;
+void dx_chan_drop(dx_chan *c);
+dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *));
+static inline dx_chan *dx_chan_copy(dx_chan *c) { return c; }
+__attribute__((noreturn)) void dx_exit(int code);
+
 /* The constants generated code names, which math.h has in a hosted
  * build. */
 #ifndef NAN

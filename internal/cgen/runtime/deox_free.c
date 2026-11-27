@@ -161,7 +161,7 @@ void dx_rt_wipe(void *p, dx_size n) {
 	for (dx_size i = 0; i < n; i++) d[i] = 0;
 }
 
-const char *dx_rt_strerror(int code) {
+__attribute__((weak)) const char *dx_rt_strerror(int code) {
 	(void)code;
 	return "error code from no system";
 }

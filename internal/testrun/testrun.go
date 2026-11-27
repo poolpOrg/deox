@@ -737,7 +737,15 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 		res.Names = append(res.Names, name)
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		cmd := exec.CommandContext(ctx, wasmtime, "run", bin, "--run", name)
+		// The package's directory is the test's, as a hosted test runs
+		// in it, and a fresh one is its /tmp.
+		scratch, err := os.MkdirTemp(tmp, "tmp-")
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		abs, _ := filepath.Abs(dir)
+		cmd := exec.CommandContext(ctx, wasmtime, "run", "--dir="+abs+"::.", "--dir="+scratch+"::/tmp", bin, "--run", name)
 		cmd.Dir = dir
 		var output bytes.Buffer
 		cmd.Stdout = &output

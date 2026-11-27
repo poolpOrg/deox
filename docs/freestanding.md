@@ -378,6 +378,32 @@ The steps, after the first three of the freestanding build:
 2. **Files, clocks and randomness** through WASI, so that `os` and
    `time` build there. Test: the examples that only read and write
    files (`gz`, `tar`, `csv`, `diff`, `md`) run unchanged.
+
+   *Done.* `os`, `flag`, `log`, `rand`, `time`'s clock and zones, and
+   the halves of `archive`, `tar`, `zip`, `bcrypt`, `bigint`,
+   `ed25519`, `x25519`, `random` and `password` that use them build for
+   wasi; `time`'s timers, which are tasks, are `timers.dx` and stay
+   hosted. The builtins' declarations are `runtime/deox_sys.h`, shared
+   by both runtimes; `deox_wasi.c` defines them over wasi-libc, most of
+   them the hosted runtime's own code copied by name, reading, writing
+   and sleeping as plain blocking calls, and what WASI has no notion of
+   answered as it is: no permissions, so chmod changes nothing and
+   `os.mode_kept` is 0 there; owners, locks, FIFOs, signals and other
+   processes say ENOTSUP or ENOSYS; a standard stream is the stream,
+   since there is no dup. WASI's errno numbers are its own, and the
+   tests that wrote POSIX's (22, 17) now ask the target.
+   `TestWasmExamples` runs the selftests of diff, md, csv and gz under
+   wasmtime and natively and compares them, and tar's archive made under
+   WASI extracts to its tree; tar's own selftest sets permissions and
+   an absolute link, which WASI's sandbox refuses, and is left to the
+   systems that have them. `TestWasmSystem` checks the arguments, the
+   environment, the clock, sleeping, randomness and the exit status.
+   `deox test -target wasi/wasm32 std/...` gives each test the package's
+   directory as `.` and a fresh `/tmp`: 58 packages pass 527 tests,
+   the system's 21 have no file, and three (ffi, which calls C, and
+   json and regex, whose tests use tasks) are skipped, saying so. The
+   tests of what WASI does not keep (owners, modes, directory times,
+   absolute links) moved to files for the systems that keep them.
 3. **Tasks through Asyncify**, single-threaded: the scheduler keeps its
    queue and parks where the hosted one would, and Asyncify does the
    switch. Test: `wordcount` and `pipe` under wasmtime, and the price in

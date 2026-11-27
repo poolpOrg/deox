@@ -1,0 +1,47 @@
+@build(os != "wasi")
+
+// What the file system keeps that WASI does not: owners, modes and the
+// times of directories, and absolute symbolic links its sandbox refuses.
+
+import "os"
+
+@test fn owners_and_atomic_writes_when_asked() -> Result[(), Error] {
+    // Info-ZIP records the owner (0:0 for these, made by root);
+    // Python's zipfile records none.
+    let a = read(unhex(by_zip))?
+    for e in a.entries { assert(e.uid == 0 && e.gid == 0, f"{e.name}: {e.uid}:{e.gid}") }
+    for e in read(unhex(by_python))?.entries { assert(e.uid == -1 && e.gid == -1, f"{e.name}: {e.uid}:{e.gid}") }
+
+    let dir = os.mkdir_temp("", "deox-zip-own-*")?
+    let me = os.stat(dir)?
+    mut o = options()
+    o.preserve_owner = true
+    let rep = extract(a, dir + "/kept", o)?
+    assert(rep.failed.len() == 0 && rep.entries == 5, f"{rep.failed.len()} failed")
+    let f = os.stat(dir + "/kept/t/hello.txt")?
+    // Given to the recorded owner by root; left to an ordinary user,
+    // without a failure.
+    assert(f.uid == (if me.uid == 0 { 0 } else { me.uid }), f"owner {f.uid}")
+    // An archive without owners extracts the same either way.
+    let rep2 = extract(read(unhex(by_python))?, dir + "/py", o)?
+    assert(rep2.failed.len() == 0 && os.stat(dir + "/py/big")?.uid == me.uid, "no owner recorded, none set")
+
+    // Atomic: a file that is there is replaced by a new one, whole,
+    // and nothing is left beside it.
+    let before = os.stat(dir + "/kept/t/hello.txt")?
+    let old = os.open(dir + "/kept/t/hello.txt")?
+    mut swap = options()
+    swap.atomic = true
+    let rep3 = extract(a, dir + "/kept", swap)?
+    assert(rep3.failed.len() == 0 && rep3.entries == 5 && rep3.bytes == rep.bytes, f"{rep3.failed.len()} failed")
+    let after = os.stat(dir + "/kept/t/hello.txt")?
+    assert(after.inode != before.inode && after.size == 220 && old.read_all()?.len() == 220, "a new file under the old name")
+    let names = os.list_dir(dir + "/kept/t")?
+    assert(names.len() == 3 && names[0] == "hello.txt" && names[1] == "link" && names[2] == "sub", f"{names.len()} names")
+    // In place and atomically: the same tree.
+    let plain = extract(a, dir + "/plain", options())?
+    assert(plain.entries == rep3.entries && os.read_file(dir + "/plain/t/hello.txt")? == os.read_file(dir + "/kept/t/hello.txt")?, "the same content")
+    assert(os.stat(dir + "/plain/t/hello.txt")?.mode == after.mode && os.stat(dir + "/plain/t/hello.txt")?.modified == after.modified, "the same mode and time")
+    os.remove_all(dir)?
+    return Ok
+}

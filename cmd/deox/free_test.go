@@ -184,3 +184,131 @@ func TestWasmTests(t *testing.T) {
 		t.Errorf("deox test -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
 	}
 }
+
+// TestWasmExamples runs the examples that only read and write files
+// under wasmtime and natively: the selftests of diff, md, csv and gz
+// print the same, line for line, and tar's archive made under WASI
+// lists and extracts to the tree it was made of. (tar's own selftest
+// sets permissions and an absolute symbolic link, which WASI has
+// neither of.)
+func TestWasmExamples(t *testing.T) {
+	wasmReady(t)
+	if testing.Short() {
+		t.Skip("builds five examples twice")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	build := func(name string) string {
+		t.Helper()
+		src, _ := filepath.Abs(filepath.Join("..", "..", "examples", name+".dx"))
+		mod := filepath.Join(dir, name+".wasm")
+		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+			t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", name, code, out, errs)
+		}
+		return mod
+	}
+	for _, name := range []string{"diff", "md", "csv", "gz"} {
+		t.Run(name, func(t *testing.T) {
+			src, _ := filepath.Abs(filepath.Join("..", "..", "examples", name+".dx"))
+			want, errs, code := cli(t, cache, dir, "", "run", src, "selftest")
+			if code != 0 {
+				t.Fatalf("deox run %s selftest: exit %d\n%s", name, code, errs)
+			}
+			mod := build(name)
+			cmd := exec.Command("wasmtime", "run", "--dir="+tmp+"::/tmp", mod, "selftest")
+			cmd.Dir = dir
+			got, err := cmd.CombinedOutput()
+			if err != nil || string(got) != want {
+				t.Errorf("%s selftest under wasmtime: %v\n%s\nwant:\n%s", name, err, got, want)
+			}
+		})
+	}
+	t.Run("tar", func(t *testing.T) {
+		mod := build("tar")
+		tree := filepath.Join(dir, "work")
+		for name, text := range map[string]string{"src/a.txt": "hello\n", "src/sub/b.txt": strings.Repeat("deox ", 400), "src/sub/c.txt": ""} {
+			p := filepath.Join(tree, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run := func(args ...string) string {
+			t.Helper()
+			cmd := exec.Command("wasmtime", append([]string{"run", "--dir=.::.", mod}, args...)...)
+			cmd.Dir = tree
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("tar %v under wasmtime: %v\n%s", args, err, out)
+			}
+			return string(out)
+		}
+		run("c", "out.tar", "src")
+		list := run("t", "out.tar")
+		for _, name := range []string{"src/a.txt", "src/sub/b.txt", "src/sub/c.txt"} {
+			if !strings.Contains(list, name) {
+				t.Errorf("the listing has no %s:\n%s", name, list)
+			}
+		}
+		if err := os.Mkdir(filepath.Join(tree, "x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		run("x", "out.tar", "x")
+		for _, name := range []string{"a.txt", "sub/b.txt", "sub/c.txt"} {
+			a, _ := os.ReadFile(filepath.Join(tree, "src", name))
+			b, err := os.ReadFile(filepath.Join(tree, "x", "src", name))
+			if err != nil || string(a) != string(b) {
+				t.Errorf("%s extracted as %q, %v, want %q", name, b, err, a)
+			}
+		}
+	})
+}
+
+// TestWasmSystem checks what a program asks of WASI besides files: the
+// arguments, the environment, the clock and sleeping, randomness, the
+// exit status, and an error of a file that is not there.
+func TestWasmSystem(t *testing.T) {
+	wasmReady(t)
+	cache, dir := t.TempDir(), t.TempDir()
+	src := filepath.Join(dir, "sys.dx")
+	text := `import "os"
+import "rand"
+import "time"
+
+fn main() {
+    let start = time.now()
+    time.sleep(time.milliseconds(20))
+    let slept = time.since(start) >= time.milliseconds(20)
+    let a = rand.bytes(16)
+    let b = rand.bytes(16)
+    print(f"args={os.args().len()} first={os.args()[1]} env={os.env("DEOX_WASI_TEST") or "none"}")
+    print(f"slept={slept} year_ok={time.now_utc().year >= 2024} random={a.len() == 16 && a != b}")
+    match os.read_file("/nowhere/at/all") {
+        Ok(_)  => print("read a file that is not there")
+        Err(e) => print(f"missing: {e.message()}")
+    }
+    os.exit(7)
+}
+`
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mod := filepath.Join(dir, "sys.wasm")
+	if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+		t.Fatalf("deox build: exit %d\n%s%s", code, out, errs)
+	}
+	cmd := exec.Command("wasmtime", "run", "--env", "DEOX_WASI_TEST=yes", mod, "hello")
+	out, err := cmd.CombinedOutput()
+	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 7 {
+		t.Errorf("exit: %v, want 7", err)
+	}
+	want := "args=2 first=hello env=yes\nslept=true year_ok=true random=true\nmissing: "
+	if !strings.HasPrefix(string(out), want) {
+		t.Errorf("printed:\n%s\nwant it to begin:\n%s", out, want)
+	}
+}

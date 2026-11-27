@@ -1,0 +1,79 @@
+@build(os != "wasi")
+
+// What tar restores that WASI does not keep: owners, modes and the
+// times of directories.
+
+import "gzip"
+import "hex"
+import "io"
+import "os"
+import "strings"
+
+@test fn owners_are_restored_when_asked_and_permitted() -> Result[(), Error] {
+    let base = scratch("owner")?
+    let me = os.stat(base)?
+    let packed = owned_archive(4242, 4343)?
+    // Not asked: the files belong to whoever extracts.
+    mut r = over(packed)
+    let rep = extract(&r, base + "/plain", options())?
+    assert(rep.failed.len() == 0 && os.stat(base + "/plain/d/f")?.uid == me.uid, failures(rep))
+    // Asked: given away by a privileged process, left alone and not
+    // reported as a failure by any other.
+    mut o = options()
+    o.preserve_owner = true
+    o.keep_special = true
+    mut r2 = over(packed)
+    let rep2 = extract(&r2, base + "/kept", o)?
+    assert(rep2.failed.len() == 0 && rep2.entries == 3, failures(rep2))
+    let f = os.stat(base + "/kept/d/f")?
+    let d = os.stat(base + "/kept/d")?
+    let l = os.lstat(base + "/kept/d/l")?
+    if me.uid == 0 {
+        assert(f.uid == 4242 && f.gid == 4343 && d.uid == 4242 && d.gid == 4343 && l.uid == 4242 && l.gid == 4343, f"{f.uid}:{f.gid} {d.uid}:{d.gid} {l.uid}:{l.gid}")
+        assert(f.mode == 0o4755, f"the setuid bit survives the change of owner: {f.mode:o}")
+    } else {
+        assert(f.uid == me.uid && d.uid == me.uid && l.uid == me.uid, "an ordinary user keeps the files")
+    }
+    assert(os.read_file(base + "/kept/d/f")? == "hello", "the content")
+    os.remove_all(base)?
+    return Ok
+}
+
+@test fn an_atomic_extraction_replaces_files_whole() -> Result[(), Error] {
+    let base = scratch("atomic")?
+    let out = base + "/out"
+    os.mkdir_all(out + "/d")?
+    os.write_file(out + "/d/f", "the old content, which a reader holds open")?
+    os.symlink("f", out + "/d/l")?
+    let before = os.stat(out + "/d/f")?
+    let reader_of_old = os.open(out + "/d/f")?
+    mut o = options()
+    o.atomic = true
+    mut r = over(owned_archive(0, 0)?)
+    let rep = extract(&r, out, o)?
+    assert(rep.failed.len() == 0 && rep.entries == 3 && rep.bytes == 5, failures(rep))
+    let after = os.stat(out + "/d/f")?
+    assert(os.read_file(out + "/d/f")? == "hello" && after.inode != before.inode && after.mode == os.mode_kept(0o755, false), "a new file took the name")
+    assert(reader_of_old.read_all()? == "the old content, which a reader holds open", "the old file was never written into")
+    for name in os.list_dir(out + "/d")? { assert(name == "f" || name == "l", f"left behind: {name}") }
+    // A member that cannot be finished leaves nothing beside its place:
+    // here a file where a directory already is.
+    os.remove(out + "/d/l")?
+    os.mkdir(out + "/d/l")?
+    mut w = writer(Mem{ sb: strbuf() })
+    w.add(file("d/l", 3), "abc")?
+    w.close()?
+    mut r3 = over(w.sink().sb.copy().into_string())
+    let rep3 = extract(&r3, out, o)?
+    assert(rep3.failed.len() == 1 && os.is_dir(out + "/d/l"), failures(rep3))
+    for name in os.list_dir(out + "/d")? { assert(name == "f" || name == "l", f"left behind: {name}") }
+    // The same archive, in place and atomically, gives the same tree.
+    mut r4 = over(sample()?)
+    mut r5 = over(sample()?)
+    let in_place = extract(&r4, base + "/a", options())?
+    let swapped = extract(&r5, base + "/b", o)?
+    assert(in_place.entries == swapped.entries && in_place.bytes == swapped.bytes && failures(in_place) == failures(swapped), failures(swapped))
+    assert(untimed(tree(base + "/a")?) == untimed(tree(base + "/b")?), tree(base + "/b")?)
+    os.remove_all(base)?
+    return Ok
+}

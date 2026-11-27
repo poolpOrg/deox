@@ -4,14 +4,24 @@
  * program and the runtime are compiled freestanding as for none/ARCH;
  * the three are linked into one module that a WASI runtime such as
  * wasmtime runs. */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
-extern uintptr_t dx_stack_limit;
-extern uint64_t dx_hash_k0, dx_hash_k1, dx_hash_a0, dx_hash_a1, dx_hash_b0, dx_hash_b1;
+/* The runtime's types and the declarations of the system's builtins
+ * (deox_sys.h). Below this, malloc and free are the core's, as they are
+ * in all of the runtime: strings this file makes are freed by the core.
+ * Only the hooks call wasi-libc's, as (malloc)(n). */
+#include "deox.h"
+
+
 /* A program defines dx_start, a test binary dx_test_main. */
 __attribute__((weak)) void dx_start(void);
 __attribute__((weak)) int dx_test_main(int argc, char **argv);
@@ -23,18 +33,18 @@ extern char __stack_low;
 
 void *dx_host_alloc(size_t n, size_t align) {
 	(void)align; /* malloc's alignment, 16, is all the runtime asks */
-	return malloc(n);
+	return (malloc)(n);
 }
 
 void dx_host_free(void *p, size_t n) {
 	(void)n;
-	free(p);
+	(free)(p);
 }
 
 void *dx_host_realloc(void *p, size_t old, size_t n, size_t align) {
 	(void)old;
 	(void)align;
-	return realloc(p, n);
+	return (realloc)(p, n);
 }
 
 void dx_host_write(int fd, const char *p, size_t n) {
@@ -63,7 +73,721 @@ static uint64_t dx_wasi_splitmix(uint64_t *state) {
 	return z ^ (z >> 31);
 }
 
+/* ------------------------------------------------------------------ */
+/* The system as std/os, std/time and std/rand see it, over wasi-libc.
+ * What WASI has is the hosted runtime's own code (deox.c), copied by
+ * name; what it does without the poller and the scheduler, reading,
+ * writing and sleeping, blocks the one thread there is; what WASI does
+ * not have (modes, owners, locks, signals, other processes) says so with
+ * ENOTSUP or ENOSYS, as an error the program sees. */
+
+int dx_argc;
+char **dx_argv;
+
+/* There is no scheduler to tell that a call may block. */
+static inline uint32_t dx_block_begin(void) { return 0; }
+static void dx_block_end(uint32_t call) { (void)call; }
+
+static char *dx_cstr(dx_string s) {
+	char *c = malloc(s.len + 1);
+	memcpy(c, dx_str_data(s), s.len);
+	c[s.len] = 0;
+	return c;
+}
+
+static int dx_name_cmp(const void *a, const void *b) {
+	const dx_string *x = a, *y = b;
+	dx_size n = x->len < y->len ? x->len : y->len;
+	int r = memcmp(dx_str_data(*x), dx_str_data(*y), n);
+	if (r != 0) return r;
+	return x->len < y->len ? -1 : x->len > y->len;
+}
+
+static dx_int dx_ts_ns(time_t sec, long nsec) {
+	return (dx_int)sec * 1000000000LL + (dx_int)nsec;
+}
+
+static uint8_t dx_mode_kind(mode_t m) {
+	if (S_ISREG(m)) return 0;
+	if (S_ISDIR(m)) return 1;
+	if (S_ISLNK(m)) return 2;
+	if (S_ISFIFO(m)) return 3;
+	if (S_ISSOCK(m)) return 4;
+	if (S_ISCHR(m)) return 5;
+	if (S_ISBLK(m)) return 6;
+	return 7;
+}
+
+typedef struct dx_dirent {
+	dx_string name;
+	uint8_t kind;
+} dx_dirent;
+
+static int dx_dirent_cmp(const void *a, const void *b) {
+	return dx_name_cmp(&((const dx_dirent *)a)->name, &((const dx_dirent *)b)->name);
+}
+
+int dx_rt_open(dx_string path, int *fd_out) {
+	char *cpath = malloc(path.len + 1);
+	memcpy(cpath, dx_str_data(path), path.len);
+	cpath[path.len] = 0;
+	int fd = open(cpath, O_RDONLY | O_CLOEXEC);
+	int e = errno;
+	free(cpath);
+	if (fd < 0) return e;
+	*fd_out = fd;
+	return 0;
+}
+
+int dx_rt_create(dx_string path, int *fd_out) {
+	char *c = dx_cstr(path);
+	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	int e = errno;
+	free(c);
+	if (fd < 0) return e;
+	*fd_out = fd;
+	return 0;
+}
+
+int dx_rt_append(dx_string path, int *fd_out) {
+	char *c = dx_cstr(path);
+	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+	int e = errno;
+	free(c);
+	if (fd < 0) return e;
+	*fd_out = fd;
+	return 0;
+}
+
+int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, bool create_new, bool trunc, dx_int mode, int *fd_out) {
+	if (append) wr = true;
+	/* Nothing to do with the file, or a change asked of one opened
+	 * only for reading: refused here, where the system would either
+	 * refuse or quietly truncate. */
+	if ((!rd && !wr) || ((create || create_new || trunc) && !wr)) return EINVAL;
+	int flags = O_CLOEXEC | (rd && wr ? O_RDWR : wr ? O_WRONLY : O_RDONLY);
+	if (append) flags |= O_APPEND;
+	if (create_new) flags |= O_CREAT | O_EXCL;
+	else if (create) flags |= O_CREAT;
+	if (trunc) flags |= O_TRUNC;
+	char *c = dx_cstr(path);
+	int fd = open(c, flags, (mode_t)(mode & 07777));
+	int e = errno;
+	free(c);
+	if (fd < 0) return e;
+	*fd_out = fd;
+	return 0;
+}
+
+int dx_rt_remove(dx_string path) {
+	char *c = dx_cstr(path);
+	int rc = unlink(c);
+	int e = errno;
+	free(c);
+	return rc == 0 ? 0 : e;
+}
+
+int dx_rt_rename(dx_string from, dx_string to) {
+	char *a = dx_cstr(from), *b = dx_cstr(to);
+	int r = rename(a, b);
+	int e = errno;
+	free(a);
+	free(b);
+	return r != 0 ? e : 0;
+}
+
+int dx_rt_mkdir(dx_string path) {
+	char *c = dx_cstr(path);
+	int r = mkdir(c, 0777);
+	int e = r != 0 ? errno : 0;
+	if (e == EEXIST) {
+		struct stat st;
+		if (stat(c, &st) == 0 && S_ISDIR(st.st_mode)) e = 0;
+	}
+	free(c);
+	return e;
+}
+
+int dx_rt_rmdir(dx_string path) {
+	char *c = dx_cstr(path);
+	int r = rmdir(c);
+	int e = errno;
+	free(c);
+	return r != 0 ? e : 0;
+}
+
+int dx_rt_chdir(dx_string path) {
+	char *c = dx_cstr(path);
+	int r = chdir(c);
+	int e = errno;
+	free(c);
+	return r != 0 ? e : 0;
+}
+
+dx_string dx_rt_cwd(void) {
+	char buf[4096];
+	if (getcwd(buf, sizeof buf) == NULL) return dx_str_from("", 0);
+	return dx_str_from(buf, strlen(buf));
+}
+
+int dx_rt_read_link(dx_string path, dx_string *out) {
+	char *c = dx_cstr(path);
+	size_t cap = 256;
+	for (;;) {
+		char *buf = malloc(cap);
+		if (buf == NULL) {
+			free(c);
+			return ENOMEM;
+		}
+		ssize_t n = readlink(c, buf, cap);
+		if (n < 0) {
+			int e = errno;
+			free(buf);
+			free(c);
+			return e;
+		}
+		if ((size_t)n < cap) {
+			*out = dx_str_from(buf, (dx_size)n);
+			free(buf);
+			free(c);
+			return 0;
+		}
+		free(buf);
+		if (cap >= (1u << 20)) {
+			free(c);
+			return ENAMETOOLONG;
+		}
+		cap *= 2;
+	}
+}
+
+int dx_rt_symlink(dx_string target, dx_string link) {
+	char *a = dx_cstr(target), *b = dx_cstr(link);
+	int r = symlink(a, b);
+	int e = errno;
+	free(a);
+	free(b);
+	return r != 0 ? e : 0;
+}
+
+int dx_rt_link(dx_string from, dx_string to) {
+	char *a = dx_cstr(from), *b = dx_cstr(to);
+	int r = link(a, b);
+	int e = errno;
+	free(a);
+	free(b);
+	return r != 0 ? e : 0;
+}
+
+int dx_rt_set_modified(dx_string path, dx_int ns) {
+	char *c = dx_cstr(path);
+	/* Floor division, so that a time before the epoch keeps a
+	 * nanosecond part in range. */
+	dx_int sec = ns / 1000000000LL, nsec = ns % 1000000000LL;
+	if (nsec < 0) {
+		sec--;
+		nsec += 1000000000LL;
+	}
+	int rc, e;
+#if defined(UTIME_OMIT) && defined(AT_SYMLINK_NOFOLLOW)
+	struct timespec ts[2];
+	ts[0].tv_sec = 0;
+	ts[0].tv_nsec = UTIME_OMIT;
+	ts[1].tv_sec = (time_t)sec;
+	ts[1].tv_nsec = (long)nsec;
+	rc = utimensat(AT_FDCWD, c, ts, AT_SYMLINK_NOFOLLOW);
+	e = errno;
+#else
+	/* No utimensat: the access time has to be read back to be kept, and
+	 * the times have microseconds. */
+	struct stat st;
+	struct timeval tv[2];
+	rc = lstat(c, &st);
+	e = errno;
+	if (rc == 0) {
+		tv[0].tv_sec = st.st_atime;
+		tv[0].tv_usec = 0;
+		tv[1].tv_sec = (time_t)sec;
+		tv[1].tv_usec = (suseconds_t)(nsec / 1000);
+		rc = lutimes(c, tv);
+		e = errno;
+	}
+#endif
+	free(c);
+	return rc == 0 ? 0 : e;
+}
+
+int dx_rt_truncate(dx_string path, dx_size size) {
+	if (size > (dx_size)INT64_MAX) return EFBIG;
+	char *c = dx_cstr(path);
+	int r = truncate(c, (off_t)size);
+	int e = errno;
+	free(c);
+	return r != 0 ? e : 0;
+}
+
+int dx_rt_ftruncate(int fd, dx_u64 len) {
+	if (len > (dx_u64)INT64_MAX) return EFBIG;
+	for (;;) {
+		if (ftruncate(fd, (off_t)len) == 0) return 0;
+		if (errno != EINTR) return errno;
+	}
+}
+
+int dx_rt_seek(int fd, dx_int offset, int whence, dx_u64 *pos) {
+	off_t r = lseek(fd, (off_t)offset, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END);
+	if (r < 0) return errno;
+	*pos = (dx_u64)r;
+	return 0;
+}
+
+int dx_rt_pread(int fd, dx_size max, dx_u64 offset, dx_string *out) {
+	if (offset > (dx_u64)INT64_MAX) return EINVAL;
+	struct stat st;
+	if (max != 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+		dx_u64 size = (dx_u64)st.st_size;
+		if (offset >= size) max = 0;
+		else if (max > size - offset) max = (dx_size)(size - offset);
+	}
+	if (max == 0) {
+		*out = dx_str_from("", 0);
+		return 0;
+	}
+	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	dx_size len = 0;
+	while (len < max) {
+		uint32_t call = dx_block_begin();
+		ssize_t n = pread(fd, b->data + len, max - len, (off_t)(offset + len));
+		int e = n < 0 ? errno : 0;
+		dx_block_end(call);
+		if (n < 0) {
+			if (e == EINTR) continue;
+			free(b);
+			return e;
+		}
+		if (n == 0) break;
+		len += (dx_size)n;
+	}
+	if (len < max) {
+		dx_strbuf *t = realloc(b, sizeof(dx_strbuf) + len + 1);
+		if (t != NULL) b = t;
+	}
+	dx_hdr_init(&b->hdr);
+	b->len = len;
+	b->data[len] = 0;
+	*out = (dx_string){b, 0, len};
+	return 0;
+}
+
+int dx_rt_pwrite(int fd, dx_string data, dx_u64 offset) {
+	if (offset > (dx_u64)INT64_MAX || data.len > (dx_u64)INT64_MAX - offset) return EFBIG;
+	const char *p = dx_str_data(data);
+	dx_size done = 0;
+	while (done < data.len) {
+		uint32_t call = dx_block_begin();
+		ssize_t n = pwrite(fd, p + done, data.len - done, (off_t)(offset + done));
+		int e = n < 0 ? errno : 0;
+		dx_block_end(call);
+		if (n < 0) {
+			if (e == EINTR) continue;
+			return e;
+		}
+		done += (dx_size)n;
+	}
+	return 0;
+}
+
+bool dx_rt_getenv(dx_string name, dx_string *out) {
+	char *c = dx_cstr(name);
+	const char *v = getenv(c);
+	free(c);
+	if (v == NULL) return false;
+	*out = dx_str_from(v, strlen(v));
+	return true;
+}
+
+int dx_rt_list_dir(dx_string path, dx_list_raw *out) {
+	char *c = dx_cstr(path);
+	DIR *d = opendir(c);
+	int oe = errno;
+	free(c);
+	if (d == NULL) return oe;
+	dx_string *items = NULL;
+	dx_size len = 0, cap = 0;
+	for (;;) {
+		errno = 0;
+		struct dirent *e = readdir(d);
+		if (e == NULL) {
+			if (errno != 0) {
+				int err = errno;
+				for (dx_size i = 0; i < len; i++) dx_str_drop(items[i]);
+				free(items);
+				closedir(d);
+				return err;
+			}
+			break;
+		}
+		if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
+		if (len == cap) {
+			cap = cap ? cap * 2 : 16;
+			items = realloc(items, cap * sizeof(dx_string));
+		}
+		items[len++] = dx_str_from(e->d_name, strlen(e->d_name));
+	}
+	closedir(d);
+	if (len > 1) qsort(items, len, sizeof(dx_string), dx_name_cmp);
+	out->items = items;
+	out->len = len;
+	out->cap = cap;
+	return 0;
+}
+
+int dx_rt_stat_full(dx_string path, int fd, bool follow, dx_stat_info *out) {
+	struct stat st;
+	int r, e;
+	if (fd >= 0) {
+		r = fstat(fd, &st);
+		e = errno;
+	} else {
+		char *c = dx_cstr(path);
+		r = follow ? stat(c, &st) : lstat(c, &st);
+		e = errno;
+		free(c);
+	}
+	if (r != 0) return e;
+	out->size = (dx_size)st.st_size;
+	out->is_dir = S_ISDIR(st.st_mode);
+	out->is_file = S_ISREG(st.st_mode);
+	out->is_link = S_ISLNK(st.st_mode);
+#if defined(__APPLE__)
+	out->modified = dx_ts_ns(st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec);
+	out->accessed = dx_ts_ns(st.st_atimespec.tv_sec, st.st_atimespec.tv_nsec);
+	out->changed = dx_ts_ns(st.st_ctimespec.tv_sec, st.st_ctimespec.tv_nsec);
+#else
+	out->modified = dx_ts_ns(st.st_mtim.tv_sec, st.st_mtim.tv_nsec);
+	out->accessed = dx_ts_ns(st.st_atim.tv_sec, st.st_atim.tv_nsec);
+	out->changed = dx_ts_ns(st.st_ctim.tv_sec, st.st_ctim.tv_nsec);
+#endif
+	out->mode = (dx_int)(st.st_mode & 07777);
+	out->uid = (dx_int)st.st_uid;
+	out->gid = (dx_int)st.st_gid;
+	out->nlink = (dx_int)st.st_nlink;
+	out->block_size = (dx_int)st.st_blksize;
+	out->inode = (dx_u64)st.st_ino;
+	out->device = (dx_u64)st.st_dev;
+	out->allocated = (dx_size)st.st_blocks * 512;
+	return 0;
+}
+
+bool dx_rt_errno_temporary(int e) {
+	return e == EMFILE || e == ENFILE || e == ENOBUFS || e == ENOMEM || e == EAGAIN || e == EWOULDBLOCK || e == EINTR;
+}
+
+int64_t dx_now_ns(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+int64_t dx_unix_ns(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+int dx_rt_fsync(int fd, bool data_only) {
+	for (;;) {
+		uint32_t call = dx_block_begin();
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+		int r = data_only ? fdatasync(fd) : fsync(fd);
+#else
+		int r = fsync(fd);
+#endif
+		int e = r == 0 ? 0 : errno;
+		dx_block_end(call);
+		if (r == 0) return 0;
+		if (e != EINTR) return e;
+	}
+}
+
+int dx_rt_read_dir(dx_string path, dx_list_raw *names, dx_list_raw *kinds) {
+	char *c = dx_cstr(path);
+	DIR *d = opendir(c);
+	int oe = errno;
+	free(c);
+	if (d == NULL) return oe;
+	dx_dirent *items = NULL;
+	dx_size len = 0, cap = 0;
+	for (;;) {
+		errno = 0;
+		struct dirent *e = readdir(d);
+		if (e == NULL) {
+			if (errno != 0) {
+				int err = errno;
+				for (dx_size i = 0; i < len; i++) dx_str_drop(items[i].name);
+				free(items);
+				closedir(d);
+				return err;
+			}
+			break;
+		}
+		if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
+		uint8_t kind = 7;
+#if defined(DT_UNKNOWN)
+		switch (e->d_type) {
+		case DT_REG: kind = 0; break;
+		case DT_DIR: kind = 1; break;
+		case DT_LNK: kind = 2; break;
+		case DT_FIFO: kind = 3; break;
+		case DT_SOCK: kind = 4; break;
+		case DT_CHR: kind = 5; break;
+		case DT_BLK: kind = 6; break;
+		default: break;
+		}
+#endif
+		if (kind == 7) {
+			struct stat st;
+			if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0) kind = dx_mode_kind(st.st_mode);
+		}
+		if (len == cap) {
+			cap = cap ? cap * 2 : 16;
+			items = realloc(items, cap * sizeof(dx_dirent));
+			if (items == NULL) dx_panic_cstr("out of memory");
+		}
+		items[len].name = dx_str_from(e->d_name, strlen(e->d_name));
+		items[len].kind = kind;
+		len++;
+	}
+	closedir(d);
+	if (len == 0) {
+		free(items);
+		*names = (dx_list_raw){NULL, 0, 0};
+		*kinds = (dx_list_raw){NULL, 0, 0};
+		return 0;
+	}
+	if (len > 1) qsort(items, len, sizeof(dx_dirent), dx_dirent_cmp);
+	dx_string *ns = malloc(len * sizeof(dx_string));
+	uint8_t *ks = malloc(len);
+	if (ns == NULL || ks == NULL) dx_panic_cstr("out of memory");
+	for (dx_size i = 0; i < len; i++) {
+		ns[i] = items[i].name;
+		ks[i] = items[i].kind;
+	}
+	free(items);
+	*names = (dx_list_raw){ns, len, len};
+	*kinds = (dx_list_raw){ks, len, len};
+	return 0;
+}
+
+int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
+	(void)stop;
+	if (max == 0) {
+		*out = dx_str_from("", 0);
+		return 0;
+	}
+	dx_strbuf *b = malloc(sizeof(dx_strbuf) + max + 1);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	for (;;) {
+		ssize_t n = read(fd, b->data, max);
+		if (n >= 0) {
+			dx_hdr_init(&b->hdr);
+			b->len = (dx_size)n;
+			b->data[n] = 0;
+			*out = (dx_string){b, 0, (dx_size)n};
+			return 0;
+		}
+		if (errno == EINTR) continue;
+		int e = errno;
+		free(b);
+		return e;
+	}
+}
+
+int dx_rt_read_all(int fd, dx_string *out, dx_chan *stop) {
+	(void)stop;
+	struct stat st;
+	dx_size cap = 0;
+	if (fstat(fd, &st) == 0 && st.st_size > 0) cap = (dx_size)st.st_size;
+	if (cap == 0) cap = 4096;
+	dx_strbuf *b = malloc(sizeof(dx_strbuf) + cap + 1);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	dx_size len = 0;
+	for (;;) {
+		if (len == cap) {
+			cap *= 2;
+			b = realloc(b, sizeof(dx_strbuf) + cap + 1);
+			if (b == NULL) dx_panic_cstr("out of memory");
+		}
+		ssize_t n = read(fd, b->data + len, (size_t)(cap - len));
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			int e = errno;
+			free(b);
+			return e;
+		}
+		if (n == 0) break;
+		len += (dx_size)n;
+	}
+	dx_hdr_init(&b->hdr);
+	b->len = len;
+	b->data[len] = 0;
+	*out = (dx_string){b, 0, len};
+	return 0;
+}
+
+static int dx_wasi_write_all(int fd, const char *p, dx_size left) {
+	while (left > 0) {
+		ssize_t n = write(fd, p, (size_t)left);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			return errno;
+		}
+		p += n;
+		left -= (dx_size)n;
+	}
+	return 0;
+}
+
+int dx_rt_write(int fd, dx_string data, dx_chan *stop) {
+	(void)stop;
+	return dx_wasi_write_all(fd, dx_str_data(data), data.len);
+}
+
+int dx_rt_write_all(int fd, dx_string data) { return dx_wasi_write_all(fd, dx_str_data(data), data.len); }
+
+/* WASI has no dup: a File of a standard stream is the stream itself,
+ * and closing it leaves the stream open, as closing a hosted File's
+ * duplicate does. */
+int dx_rt_std_fd(int which) { return which; }
+
+void dx_rt_close(int fd) {
+	if (fd > 2) close(fd);
+}
+
+int dx_rt_sync_dir(dx_string path) {
+	char *c = dx_cstr(path);
+	int fd = open(c, O_RDONLY | O_DIRECTORY);
+	int e = errno;
+	free(c);
+	if (fd < 0) return e;
+	int r = fsync(fd);
+	e = errno;
+	close(fd);
+	/* A directory WASI opens but will not sync (EBADF from wasmtime) has
+	 * nothing to sync that the runtime would do: as a system that cannot
+	 * sync a directory says EINVAL. */
+	return r == 0 ? 0 : (e == EINVAL || e == ENOTSUP || e == EBADF ? 0 : e);
+}
+
+/* WASI has no permissions: a mode is kept by nothing (os.mode_kept
+ * says 0 there), so setting one succeeds on a path that is there and
+ * changes nothing, as setting a bit a system does not keep does. */
+int dx_rt_chmod(dx_string path, dx_int mode) {
+	(void)mode;
+	char *c = dx_cstr(path);
+	struct stat st;
+	int r = stat(c, &st);
+	int e = errno;
+	free(c);
+	return r == 0 ? 0 : e;
+}
+
+int dx_rt_mkdir_new(dx_string path, dx_int mode) {
+	(void)mode;
+	char *c = dx_cstr(path);
+	int r = mkdir(c, 0777);
+	int e = errno;
+	free(c);
+	return r != 0 ? e : 0;
+}
+
+/* What WASI does not have. */
+int dx_rt_mkfifo(dx_string path, dx_int mode) {
+	(void)path;
+	(void)mode;
+	return ENOTSUP;
+}
+
+
+int dx_rt_chown(dx_string path, dx_int uid, dx_int gid, bool follow) {
+	(void)path;
+	(void)uid;
+	(void)gid;
+	(void)follow;
+	return ENOTSUP;
+}
+
+int dx_rt_flock(int fd, int op, bool *got) {
+	(void)fd;
+	(void)op;
+	*got = false;
+	return ENOTSUP;
+}
+
+int dx_rt_kill(int pid, int signo) {
+	(void)pid;
+	(void)signo;
+	return ENOSYS;
+}
+
+dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *)) {
+	(void)elem_size;
+	(void)cap;
+	(void)drop_elem;
+	dx_panic_cstr("a channel needs tasks, which wasi/wasm32 has none of");
+}
+
+void dx_chan_drop(dx_chan *c) {
+	if (c != NULL) dx_panic_cstr("a channel needs tasks, which wasi/wasm32 has none of");
+}
+
+void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
+	(void)signo;
+	(void)c;
+	(void)tag;
+}
+
+/* The system's text for an error code, and the clock. */
+const char *dx_rt_strerror(int code) { return strerror(code); }
+
+void dx_sleep_ns(int64_t ns) {
+	if (ns <= 0) return;
+	struct timespec ts = { (time_t)(ns / 1000000000), (long)(ns % 1000000000) };
+	while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
+}
+
+/* Randomness: WASI's random_get, through getentropy, 256 bytes a call. */
+static void dx_wasi_random(unsigned char *p, dx_size n) {
+	while (n > 0) {
+		size_t k = n < 256 ? (size_t)n : 256;
+		if (getentropy(p, k) != 0) dx_panic_cstr("the WASI runtime gives no randomness");
+		p += k;
+		n -= k;
+	}
+}
+
+dx_u64 dx_rt_entropy(void) {
+	dx_u64 v = 0;
+	dx_wasi_random((unsigned char *)&v, sizeof v);
+	return v;
+}
+
+dx_string dx_rt_random_bytes(dx_size n) {
+	dx_strbuf *b = malloc(sizeof(dx_strbuf) + n + 1);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(&b->hdr);
+	b->len = n;
+	b->data[n] = 0;
+	dx_wasi_random((unsigned char *)b->data, n);
+	return (dx_string){b, 0, n};
+}
+
+__attribute__((noreturn)) void dx_exit(int code) { exit(code); }
+
 int main(int argc, char **argv) {
+	dx_argc = argc;
+	dx_argv = argv;
 	dx_stack_limit = (uintptr_t)&__stack_low;
 	/* The tables' hash keys, as a hosted build has them: from the
 	 * system's entropy, or fixed by DEOX_HASH_SEED. */
