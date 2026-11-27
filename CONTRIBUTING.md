@@ -214,6 +214,18 @@ are joined with a comma. The body says what the change does and why, in
 plain sentences, and what was found on the way. Read `git log` for the
 tone.
 
+## The runtime's core
+
+`internal/cgen/runtime/deox_core.h` and `deox_core.c` are the part of
+the runtime that needs no operating system: strings, builders, lists,
+counted headers and the checks. They include only `stddef.h`,
+`stdint.h` and `stdbool.h`, call `__builtin_memcpy` and the like rather
+than the C library's, and reach the rest of the runtime only through
+the hooks the header declares (allocation, `dx_panic_cstr`).
+`TestCoreIsFreestanding` in `internal/cgen` compiles them alone with
+`-ffreestanding -nostdinc` and fails on any other symbol. A change that
+needs more belongs in `deox.h`/`deox.c`, or adds a hook.
+
 ## Changing the runtime for Windows
 
 The runtime is written against POSIX, and what a system does its own

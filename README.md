@@ -71,7 +71,8 @@ on, and clang 15 or later for `-backend=llvm`.
   C toolchain triple, and the host as the default.
 - `internal/cgen` — the C backend, the LLVM backend over it (`llvm.go`,
   `llvm2.go`, `llvm3.go`) and the C runtime (`runtime/deox.h`,
-  `runtime/deox.c`).
+  `runtime/deox.c`, over its freestanding core `runtime/deox_core.h` and
+  `runtime/deox_core.c`).
 - `std/` — the standard library: `prelude`, `io`, `os`, `path`, `flag`,
   `strings`, `unicode`, `regex`, `math`, `time`, `net`, `url`, `http`, `process`,
   `context`, `sync`, `random`, `log`, `hash`, the cryptography

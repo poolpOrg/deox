@@ -1,6 +1,7 @@
 # Freestanding and WebAssembly builds: a design sketch
 
-Status: a sketch, not a decision. Nothing here is implemented. It is
+Status: a sketch, not a decision. The first step has begun (below,
+"How it would be built"); the rest is not implemented. It is
 written to find out what a kernel, a boot loader or firmware would need
 from deoxlang, and how much of that is a new build mode rather than
 new language.
@@ -203,6 +204,20 @@ In order, each step shipping on its own:
    behaviour: the hosted build includes both and every test passes. This
    is the bulk of the work, and it is worth doing even if nothing else
    follows, since the boundary is documented by the include graph.
+
+   *Begun.* The core is `deox_core.h` and `deox_core.c`: the scalar
+   types, the counted header and its borrow checks, the inline half of
+   boxes, the bound and overflow checks, strings, builders and lists.
+   It includes only `stddef.h`, `stdint.h` and `stdbool.h`; allocation
+   and `dx_panic_cstr` are its hooks, which `deox.h` defines as before,
+   so a hosted build is the same code. `TestCoreIsFreestanding` compiles
+   it alone with `-ffreestanding -nostdinc` under gcc and clang, and
+   clang for bare x86-64 and arm64, and allows no undefined symbol but
+   the hooks and what the compiler calls itself (`memcpy` and the rest,
+   128-bit division). Still in the hosted half and to move: the cycle
+   collector, whose roots are per task; format specs and floats, which
+   go through `snprintf`; maps and hashing; the panic path and the pad
+   stack; `print`.
 2. **The `none` target** in the checker (§8.5's system list, the hosted
    packages' `@build`, the refusals above) and in the driver (flags,
    object output). Test: `deox check -target none/amd64` over the
