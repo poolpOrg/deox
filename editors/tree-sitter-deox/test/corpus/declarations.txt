@@ -686,3 +686,19 @@ fn f() {
             (match_arm
               (binding_pattern)
               (block))))))))
+
+====================
+the #! line of a script
+====================
+
+#!/usr/bin/env deox
+fn main() {}
+
+---
+
+(source_file
+  (shebang)
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block)))

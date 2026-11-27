@@ -88,6 +88,7 @@ module.exports = grammar({
 
   rules: {
     source_file: $ => seq(
+      optional($.shebang),
       repeat(choice(
         $.attribute,
         seq($._declaration, $._terminator),
@@ -835,6 +836,9 @@ module.exports = grammar({
 
     // `//` to the end of the line, and `/* */`. A doc comment is a line
     // comment of exactly three slashes; the queries tell them apart.
+    // The #! line of a script, which only the first line can be.
+    shebang: _ => token(prec(1, /#![^\n]*/)),
+
     comment: _ => token(choice(
       seq('//', /[^\n]*/),
       seq('/*', /[^*]*\*+([^/*][^*]*\*+)*/, '/'),

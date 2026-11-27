@@ -1,6 +1,7 @@
 name = "deox"
 grammar = "deox"
 path_suffixes = ["dx"]
+first_line_pattern = "^#!.*\\bdeox\\b"
 line_comments = ["// ", "/// "]
 block_comment = ["/* ", " */"]
 tab_size = 4

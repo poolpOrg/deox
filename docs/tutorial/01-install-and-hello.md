@@ -99,6 +99,21 @@ hello, Ada
 
 `f"..."` is an interpolated string: `{name}` is replaced by the value.
 
+A file can also be a script. Give it a first line that runs deox and
+make it executable:
+
+```sh
+#!/usr/bin/env deox
+```
+
+```sh
+chmod +x greet.dx
+./greet.dx Ada
+```
+
+The first run compiles it into the cache; later runs of the same text
+start at once. `deox greet.dx Ada` does the same without the `#!` line.
+
 ## The formatter and the documentation
 
 `deox fmt hello.dx` rewrites a file in the one canonical style. There

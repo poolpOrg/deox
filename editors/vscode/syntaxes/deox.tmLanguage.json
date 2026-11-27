@@ -7,6 +7,10 @@
   ],
   "patterns": [
     {
+      "name": "comment.line.shebang.deox",
+      "match": "\\A#!.*$"
+    },
+    {
       "include": "#comments"
     },
     {

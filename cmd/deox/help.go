@@ -191,6 +191,16 @@ func wantsHelp(cmd string, args []string) bool {
 	return false
 }
 
+// isScript reports whether a command line's first word is a .dx file
+// to run rather than a command.
+func isScript(word string) bool {
+	if !strings.HasSuffix(word, ".dx") {
+		return false
+	}
+	st, err := os.Stat(word)
+	return err == nil && !st.IsDir()
+}
+
 // dispatch runs the commands that need neither a target nor a PATH, and
 // answers the requests for help of all of them. It reports whether the
 // command line was one of those, and the exit status.
@@ -201,6 +211,11 @@ func dispatch(args []string) (int, bool) {
 	cmd, rest := args[0], args[1:]
 	if isHelpFlag(cmd) {
 		return helpCommand(nil, os.Stdout, os.Stderr), true
+	}
+	if isScript(cmd) {
+		// `deox FILE.dx ARG...` is `deox run FILE.dx ARG...`, so that a
+		// file whose first line is #!/usr/bin/env deox is a program.
+		return runCommand(args), true
 	}
 	text := commandHelp(cmd)
 	if text == "" && cmd != "-version" && cmd != "--version" {

@@ -134,8 +134,9 @@ func (l *Lexer) Next() token.Token {
 			continue
 		}
 
-		// Comments.
-		if c == '/' && l.peekByte(1) == '/' {
+		// Comments. The first line of a file may be the #! line of a
+		// script, which is one.
+		if c == '/' && l.peekByte(1) == '/' || c == '#' && l.off == 0 && l.base == 0 && l.peekByte(1) == '!' {
 			start := l.off
 			for l.off < len(l.src) && l.src[l.off] != '\n' {
 				l.advance(1)

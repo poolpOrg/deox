@@ -167,6 +167,7 @@
 ; Comments
 
 (comment) @comment
+(shebang) @keyword.directive
 
 ((comment) @comment.documentation
   (#match? @comment.documentation "^///([^/]|$)"))

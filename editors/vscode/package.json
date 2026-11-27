@@ -29,6 +29,7 @@
         "extensions": [
           ".dx"
         ],
+        "firstLine": "^#!.*\\bdeox\\b",
         "configuration": "./language-configuration.json"
       }
     ],

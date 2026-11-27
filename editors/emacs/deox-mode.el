@@ -217,6 +217,10 @@ does not parse is left as it is and the formatter's message is shown."
 ;;;###autoload
 (add-to-list 'auto-mode-alist '("\\.dx\\'" . deox-mode))
 
+;; A script whose #! line runs deox, whatever its name.
+;;;###autoload
+(add-to-list 'interpreter-mode-alist '("deox" . deox-mode))
+
 ;; Eglot starts the language server for a buffer in this mode.
 (defvar eglot-server-programs)
 (with-eval-after-load 'eglot

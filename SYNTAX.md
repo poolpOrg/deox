@@ -26,7 +26,10 @@ are spelled. Last updated: 2026-11-27.
 
 - Identifiers: letters, digits, underscore; cannot start with a digit.
 - Comments: `//` to end of line, `/* */` block, `///` doc comment attached
-  to the following declaration.
+  to the following declaration. The first line of a file may be a `#!`
+  line, `#!/usr/bin/env deox`, which is a comment: a file that has one
+  and is executable is a script, and `deox FILE.dx ARG...` is `deox run
+  FILE.dx ARG...`.
 - Integer literals: `42`, `0xff`, `0o755`, `0b1010`, with `_` separators.
   Untyped until context types them (SPEC §4.2).
 - Float literals: `1.0`, `2.5e-3`.

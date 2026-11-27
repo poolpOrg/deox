@@ -71,7 +71,10 @@ syn keyword deoxTodo contained TODO FIXME XXX NOTE
 syn region deoxComment start="//" end="$" contains=deoxTodo,@Spell
 syn region deoxBlockComment start="/\*" end="\*/" contains=deoxTodo,@Spell
 syn match deoxDocComment "^\s*///\%(/\)\@!.*$" contains=deoxTodo,@Spell
+" The #! line of a script, on the first line only.
+syn match deoxShebang "\%^#!.*$"
 
+hi def link deoxShebang PreProc
 hi def link deoxConditional Conditional
 hi def link deoxRepeat Repeat
 hi def link deoxStatement Statement

@@ -2509,6 +2509,10 @@
         {
           "type": "attribute",
           "named": true
+        },
+        {
+          "type": "shebang",
+          "named": true
         }
       ]
     }
@@ -3475,6 +3479,10 @@
   {
     "type": "select",
     "named": false
+  },
+  {
+    "type": "shebang",
+    "named": true
   },
   {
     "type": "spawn",

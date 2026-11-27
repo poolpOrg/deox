@@ -2,7 +2,9 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -93,5 +95,36 @@ func TestFixKeepsImportsUsedInFStrings(t *testing.T) {
 	}
 	if out, errs, code := cli(t, cache, dir, "", "fix", "-n", "main.dx"); code != 0 || out != "" {
 		t.Errorf("deox fix -n: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestScript checks that a file whose first line is #!/usr/bin/env deox
+// runs as a program, its arguments passed on, both executed through its
+// #! line and as `deox FILE.dx ARG...`.
+func TestScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no #! on Windows")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src := "#!/usr/bin/env deox\n// greet says hello to each argument.\n\nimport \"os\"\n\nfn main() {\n    for a in os.args()[1..] {\n        print(f\"hello, {a}\")\n    }\n}\n"
+	path := filepath.Join(dir, "greet.dx")
+	if err := os.WriteFile(path, []byte(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const want = "hello, ada\nhello, bob\n"
+	if out, errs, code := cli(t, cache, dir, "", "greet.dx", "ada", "bob"); code != 0 || out != want {
+		t.Errorf("deox greet.dx: exit %d\n%s%s", code, out, errs)
+	}
+	cmd := exec.Command("./greet.dx", "ada", "bob")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "PATH="+filepath.Dir(driver(t))+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err != nil || string(out) != want {
+		t.Errorf("./greet.dx: %v\n%s", err, out)
+	}
+	if out, _, code := cli(t, cache, dir, "", "fmt", "-l", "greet.dx"); code != 0 || out != "" {
+		t.Errorf("deox fmt -l: the #! line is not kept: exit %d %s", code, out)
+	}
+	if out, _, code := cli(t, cache, dir, "", "doc", "greet.dx"); code != 0 || strings.Contains(out, "#!") || !strings.Contains(out, "greet says hello") {
+		t.Errorf("deox doc: exit %d\n%s", code, out)
 	}
 }

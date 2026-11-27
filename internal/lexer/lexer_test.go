@@ -151,3 +151,29 @@ func TestNonLetterAboveASCII(t *testing.T) {
 		t.Errorf("été: %v %v", toks, errs)
 	}
 }
+
+// TestShebang checks that a #! first line is a comment, kept for the
+// formatter, and that # anywhere else is still an error.
+func TestShebang(t *testing.T) {
+	l := New([]byte("#!/usr/bin/env deox\nlet x = 1\n"))
+	var kinds []token.Kind
+	for {
+		tok := l.Next()
+		if tok.Kind == token.EOF {
+			break
+		}
+		kinds = append(kinds, tok.Kind)
+	}
+	if len(l.Errors()) != 0 || len(kinds) == 0 || kinds[0] != token.LET {
+		t.Fatalf("tokens %v, errors %v", kinds, l.Errors())
+	}
+	if len(l.Comments) != 1 || l.Comments[0].Text != "#!/usr/bin/env deox" {
+		t.Errorf("comments %+v", l.Comments)
+	}
+	l = New([]byte("let x = 1\n#!/usr/bin/env deox\n"))
+	for tok := l.Next(); tok.Kind != token.EOF; tok = l.Next() {
+	}
+	if len(l.Errors()) == 0 {
+		t.Error("#! after the first line was accepted")
+	}
+}

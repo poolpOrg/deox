@@ -250,6 +250,7 @@ type source struct {
 	doc     map[int]string
 	plain   map[int]string
 	imports map[string]string // local name -> import path
+	script  bool              // the first line is #!
 }
 
 func readSource(path string) (*source, error) {
@@ -281,6 +282,10 @@ func parseSource(path string, src []byte) (*source, error) {
 			continue
 		}
 		switch {
+		case strings.HasPrefix(c.Text, "#!"):
+			// The line that makes the file a script: the overview
+			// starts under it.
+			s.script = true
 		case strings.HasPrefix(c.Text, "////"):
 			// A rule of slashes is decoration, not documentation.
 		case strings.HasPrefix(c.Text, "///"):
@@ -331,7 +336,11 @@ func (s *source) docAbove(line int) string {
 // the first one down to the first line that is not such a comment.
 func (s *source) overview() string {
 	var lines []string
-	for l := 1; ; l++ {
+	first := 1
+	if s.script {
+		first = 2
+	}
+	for l := first; ; l++ {
 		text, ok := s.plain[l]
 		if !ok {
 			break
