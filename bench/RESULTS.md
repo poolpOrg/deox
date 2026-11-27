@@ -13,6 +13,74 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-27, compile time: fast builds and parallel units
+
+`cc -O2` was nearly all of a build. A build is now fast (`-fast`, the
+default of `run` and `test`: the C at `-O0`) or release (`-O`, the
+default of `build`: `-O2`), and the units of a build, the runtime with
+them, are compiled side by side, `-j` at a time (SPEC §10).
+
+Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
+Linux (kernel 7.2), gcc 16.2.1 as `cc`, load average 1 to 2 from other
+work. `aljuna build` end to end, best of 5, in seconds. Cold is an
+empty cache, the runtime included; edit is the main package changed
+(one string literal) with everything else cached, the loop of editing
+and running; no-op is the same sources again.
+
+| | program | before (`-O2`, one at a time) | fast `-O1`, one at a time | fast `-O0`, one at a time | fast `-O0`, side by side | `-O2`, side by side |
+|---|---|---:|---:|---:|---:|---:|
+| cold | wordcount | 3.31 | 1.92 | 0.89 | 0.38 | 1.74 |
+| | lisp | 3.25 | 1.82 | 0.78 | 0.37 | 1.74 |
+| | kv | 5.14 | 2.91 | 1.34 | 0.40 | 1.77 |
+| | mk | 6.34 | 3.63 | 1.67 | 0.42 | 1.79 |
+| edit | wordcount | 0.24 | 0.18 | 0.12 | 0.12 | 0.23 |
+| | lisp | 0.78 | 0.41 | 0.19 | 0.19 | 0.77 |
+| | kv | 0.84 | 0.43 | 0.21 | 0.21 | 0.84 |
+| | mk | 1.16 | 0.62 | 0.28 | 0.28 | 1.16 |
+| no-op | all four | 0.04–0.06 | 0.04–0.07 | 0.04–0.06 | 0.04–0.06 | 0.04–0.07 |
+
+A cold build is now 8 to 15 times faster in fast mode. At `-O2` side by
+side it is 1.7 to 1.8 s whatever the program, which is the runtime
+compiled at `-O2` alone (1.7 s): the units finish while it runs. A
+cold build is rare, though, since the runtime is compiled once per
+compiler and flags. An edit build recompiles one unit and links, so
+running units side by side gains nothing there; `-O0` makes it 2 to 4
+times faster than before. `-O0` compiles in half the time `-O1` takes.
+
+tcc was not measured: it could not be installed on this machine, and
+it would not have built anything. `aj.h` and the generated range checks
+use `__int128`, which tcc lacks, so a fast build that finds tcc falls
+back to `cc -O0` with a line saying why.
+
+What `-O0` costs is the program's speed, which matters to `aljuna
+test`, which runs what it builds. With each std package's tests built
+and run one package at a time, `-O0` against the `-O1` that test used
+before is faster for 59 of the 82 packages (median 0.71×, http 6.4 s
+against 9.1), and slower for those that compute: bigint 20.9 s against
+6.0, sha512 3.9 against 1.1, argon2 3.9 against 1.5. The whole tree
+with 32 packages at a time, where compiling is spread over the
+processors and the slowest package is the length of the run, takes
+24 s against 13. `-O` builds those at `-O2`.
+
+Where the time of a build goes, from a `cc` that logs its runs: the
+compiler and the linker against the rest, which is the front end
+(parse, check, generate) and the driver's hashing and file writing.
+Edit builds:
+
+| | wordcount | lisp | kv | mk |
+|---|---:|---:|---:|---:|
+| before | 46 of 238 ms (19%) | 47 of 781 (6%) | 56 of 837 (7%) | 64 of 1161 (6%) |
+| fast `-O0`, side by side | 42 of 125 (34%) | 40 of 187 (21%) | 55 of 212 (26%) | 48 of 278 (17%) |
+| no-op, fast | 35 of 41 (85%) | 39 of 44 | 54 of 60 | 50 of 56 (89%) |
+
+`aljuna check` alone is 24 ms of wordcount and 35 of mk, and `aljuna
+emit` 31 and 48, so checking is three quarters of the front end and
+generating the rest. A hello world checks in 4 ms, prelude included:
+nearly all the checking is of the imported packages, which are the
+same from one build to the next. One more cost turned up: every build
+for Linux on glibc runs the preprocessor once (5 ms) to learn that the
+C library is glibc, and fast builds ran it twice until 3ab7098.
+
 ## 2026-11-27, the LLVM backend's leaves are internal, and its short loops unrolled
 
 The C backend has made the main package's leaves static since
