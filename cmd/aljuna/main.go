@@ -369,7 +369,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	var tccLib, tccRT string
 	var tccOnce sync.Once
 	warnTCC := func(err error) { tccOnce.Do(func() { tccWarning(err) }) }
-	if fast && !profile && cov == nil && sysroot == "" && !tc.cross && !tc.needsFramePointers() && target.TCCTarget(tc.target) {
+	// (profile is set by now where the target needs frame pointers.)
+	if fast && !profile && cov == nil && sysroot == "" && !tc.cross && target.TCCTarget(tc.target) {
 		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
 			tflags := target.TCCFlags(cflags)
 			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
