@@ -95,10 +95,13 @@ func TestBuildConditionMatrix(t *testing.T) {
 			`os == "darwin" && arch == "arm64"`:  o == "darwin" && a == "arm64",
 			`!(os == "darwin")`:                  o != "darwin",
 			`!(os == "linux" || os == "darwin")`: o != "linux" && o != "darwin",
-			`os == "openbsd" || os == "freebsd" || os == "netbsd"`:                  bsd,
-			`(os == "linux" || os == "darwin") && arch == "amd64"`:                  (o == "linux" || o == "darwin") && a == "amd64",
+			`os == r"netbsd"`:                    o == "netbsd",
+
+			// Apart, so that gofmt aligns the keys alike in every version.
+			`os == "openbsd" || os == "freebsd" || os == "netbsd"`: bsd,
+			`(os == "linux" || os == "darwin") && arch == "amd64"`: (o == "linux" || o == "darwin") && a == "amd64",
+
 			`os == "linux" && arch == "amd64" || os == "darwin" && arch == "arm64"`: (o == "linux" && a == "amd64") || (o == "darwin" && a == "arm64"),
-			`os == r"netbsd"`: o == "netbsd",
 		}
 		for _, o2 := range target.OSNames() {
 			for _, a2 := range target.ArchNames() {
