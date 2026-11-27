@@ -66,6 +66,8 @@ var commands = []command{
 	{name: "bind", args: "HEADER", lines: []string{"print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants"},
 		flags: []string{"-l", "-prefix", "-all", "-I", "-D", "-o"},
 		long:  "usage: deox bind [-l LIB] [-prefix NAME] [-all] [-I DIR] [-D NAME[=VALUE]] [-o FILE] HEADER\n\nclang reads the header ($DEOX_CLANG, else clang on PATH) and what it declares, with the headers\nunder a directory named after it (foo/ for foo.h), is written as deoxlang: extern \"c\" functions, @c structs, named types over the ffi\npackage's, enums as a type and constants, and the macros whose value is a number or a string.\nWhat they use from other headers is written too. What deoxlang cannot say, a union, a bit-field,\na long double, an inline function, is left out with a comment that says why.\n\n-l LIB adds link \"LIB\"; -prefix NAME binds only the names that start with NAME; -all binds\nwhat every header declares, the system's too. -I and -D go to clang. -o FILE writes the file\ninstead of printing it. The result is formatted and meant to be edited: a pointer that is a\nbuffer, an int that is a bool or a flag set, a struct that should be opaque are for its author\nto say."},
+	{name: "expand", args: "PATH NAME[TYPE]", lines: []string{"print a function that walks the fields of a type as it is for TYPE, unrolled, and check it"},
+		long: "usage: deox expand PATH NAME[TYPE, ...]\n\nNAME is a generic function of the package at PATH; TYPE is written as the package writes it:\nPoint, shape.Shape, Pair[int, string]. Each `for f in fields[T]` is unrolled, a block a field\nwith a `// field NAME` line above it, and f.name, f.index and f.get(v) are what they are in that\nround. The result is printed as source, then checked beside the package it came from: an error is\nreported at its line in what was printed, as expansion:LINE:COL (docs/reflection.md)."},
 	{name: "web", args: "PATH", lines: []string{"build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html"},
 		flags: []string{"-o", "-g", "-sysroot"},
 		long:  "usage: deox web [-g] [-o DIR] [-sysroot DIR] PATH\n\nBuilds the program as deox build -target wasi/wasm32 does, into DIR/app.wasm (default web/), and\nwrites beside it deox_host.js, which runs a module in a page or in node, and index.html, a page that\nruns the program and shows its output. Serve the directory: a page cannot load a module from a\nfile:// address. The page passes ?arg=X&arg=Y as the program's arguments.\n\nThe host gives a program WASI over the page: files in memory, under /, gone when it ends; the\nclocks; randomness; no environment and no standard input. A sleep suspends the module, the page going\non, and std/web fetches with the page's fetch; both need JavaScript Promise Integration\n(WebAssembly.Suspending, which Chrome has had since 137, and node 26), without which a sleep waits in a loop\nand a fetch fails. Other pages import deox_host.js and call run(wasm, options) (docs/freestanding.md)."},
@@ -249,6 +251,8 @@ func dispatch(args []string) (int, bool) {
 		return bindCommand(rest, os.Stdout, os.Stderr), true
 	case "web":
 		return webCommand(rest, os.Stdout, os.Stderr), true
+	case "expand":
+		return expandCommand(rest, os.Stdout, os.Stderr), true
 	case "env":
 		return envCommand(rest, os.Stdout, os.Stderr), true
 	case "clean":

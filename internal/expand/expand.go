@@ -1,0 +1,393 @@
+// Package expand writes a function that walks the fields of a type
+// (`for f in fields[T]`, docs/reflection.md) as it is for given type
+// arguments: each loop unrolled, a block a field, f.name, f.index and
+// f.get(v) replaced by what they are in that round, and the type
+// parameters by the types. `deox expand` prints it, and checks it
+// beside the source it came from.
+package expand
+
+import (
+	"bytes"
+	"fmt"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/format"
+	"github.com/poolpOrg/deoxlang/internal/types"
+)
+
+// Func returns the source of fd, a function of pkg whose source is
+// src, instantiated with args, and the name the instance is given.
+func Func(info *checker.Info, pkg *types.Package, src []byte, fd *ast.FuncDecl, args []types.Type) (name, text string, err error) {
+	fn := info.Funcs[fd]
+	if fn == nil || fd.Body == nil {
+		return "", "", fmt.Errorf("%s has no body to expand", fd.Name)
+	}
+	tps := fn.Sig.TypeParams
+	if len(args) != len(tps) {
+		return "", "", fmt.Errorf("%s takes %d type argument(s), %d given", fd.Name, len(tps), len(args))
+	}
+	x := &expander{info: info, pkg: pkg, src: src, binds: map[*types.TypeParam]types.Type{}, rounds: map[*types.Var]round{}}
+	var suffix []string
+	for i, tp := range tps {
+		x.binds[tp] = args[i]
+		suffix = append(suffix, ident(Spell(args[i], pkg)))
+	}
+	name = fd.Name + "_" + strings.Join(suffix, "_")
+	start, end := fd.At.Offset, fd.Body.End.Offset+1
+	// The name and its type parameters, fn describe[T: ...], become the
+	// instance's name.
+	at := bytes.Index(src[start:end], []byte(fd.Name+"["))
+	if at < 0 {
+		return "", "", fmt.Errorf("%s is not generic", fd.Name)
+	}
+	open := start + at + len(fd.Name)
+	close := matching(src, open)
+	if close < 0 {
+		return "", "", fmt.Errorf("the type parameters of %s do not close", fd.Name)
+	}
+	x.sites = append(x.sites, site{off: start + at, end: close + 1, text: name})
+	x.collect(fd)
+	sort.SliceStable(x.sites, func(i, j int) bool { return x.sites[i].off < x.sites[j].off })
+	out := x.render(start, end)
+	if x.err != nil {
+		return "", "", x.err
+	}
+	formatted, ferr := format.Source(name+".dx", []byte(out+"\n"))
+	if ferr != nil {
+		// Shown as it is: the second check says what is wrong with it.
+		return name, out + "\n", nil
+	}
+	return name, string(formatted), nil
+}
+
+// Spell writes a type as source in pkg writes it.
+func Spell(t types.Type, pkg *types.Package) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return t.String()
+	}
+	s := n.Obj.Name()
+	if p := n.Obj.Pkg; p != nil && p != pkg && p.Name != "prelude" {
+		s = p.Name + "." + s
+	}
+	if len(n.Args) > 0 {
+		var parts []string
+		for _, a := range n.Args {
+			parts = append(parts, Spell(a, pkg))
+		}
+		s += "[" + strings.Join(parts, ", ") + "]"
+	}
+	return s
+}
+
+func ident(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '.' || r == '[' || r == ',':
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// matching returns the offset of the bracket that closes the one at
+// open, or -1.
+func matching(src []byte, open int) int {
+	depth := 0
+	for i := open; i < len(src); i++ {
+		switch src[i] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+type round struct {
+	field *types.Field
+	index int
+}
+
+// A site is a part of the source the expansion replaces: by text, or
+// by what a function makes of it in the round at hand.
+type site struct {
+	off, end int
+	text     string
+	make     func() string
+}
+
+type expander struct {
+	info   *checker.Info
+	pkg    *types.Package
+	src    []byte
+	binds  map[*types.TypeParam]types.Type
+	rounds map[*types.Var]round
+	sites  []site
+	err    error
+}
+
+// render writes src[from:to] with the sites inside it replaced.
+func (x *expander) render(from, to int) string {
+	var b strings.Builder
+	at := from
+	for _, s := range x.sites {
+		if s.off < at || s.end > to {
+			continue
+		}
+		b.Write(x.src[at:s.off])
+		if s.make != nil {
+			b.WriteString(s.make())
+		} else {
+			b.WriteString(s.text)
+		}
+		at = s.end
+	}
+	b.Write(x.src[at:to])
+	return b.String()
+}
+
+// collect finds the sites of a declaration: the uses of its type
+// parameters, the fields loops, and the handles' uses.
+func (x *expander) collect(fd *ast.FuncDecl) {
+	walk(fd, func(n ast.Node) bool {
+		switch e := n.(type) {
+		case *ast.NamedType:
+			if len(e.Path) == 1 {
+				if t := x.paramNamed(e.Path[0]); t != "" {
+					x.sites = append(x.sites, site{off: e.At.Offset, end: e.At.Offset + len(e.Path[0]), text: t})
+				}
+			}
+		case *ast.Ident:
+			if tn, ok := x.info.Uses[e].(*types.TypeName); ok {
+				if tp, ok := tn.Type.(*types.TypeParam); ok {
+					if t, ok := x.binds[tp]; ok {
+						x.sites = append(x.sites, site{off: e.At.Offset, end: e.At.Offset + len(e.Name), text: Spell(t, x.pkg)})
+					}
+				}
+			}
+		case *ast.ForStmt:
+			if ii := x.info.Iters[e]; ii != nil && ii.Kind == checker.IterFields {
+				x.loop(e, ii.Elem.(*types.FieldHandle))
+			}
+		case *ast.SelectorExpr:
+			if op := x.info.FieldOps[e]; op != nil {
+				x.op(e.X.Pos().Offset, e.At.Offset+x.selEnd(e), op)
+			}
+		case *ast.CallExpr:
+			if op := x.info.FieldOps[e]; op != nil {
+				x.op(e.Fun.(*ast.SelectorExpr).X.Pos().Offset, e.End.Offset+1, op)
+				return false
+			}
+		case *ast.FString:
+			// {f.name} in an f-string is the name itself, as text.
+			for _, part := range e.Parts {
+				sel, ok := part.X.(*ast.SelectorExpr)
+				op := x.info.FieldOps[part.X]
+				if !ok || op == nil || op.Op != "name" || part.Spec != "" {
+					continue
+				}
+				off, end := sel.X.Pos().Offset, sel.At.Offset+x.selEnd(sel)
+				if off > 0 && x.src[off-1] == '{' && end < len(x.src) && x.src[end] == '}' {
+					x.sites = append(x.sites, site{off: off - 1, end: end + 1, make: func() string {
+						name := x.rounds[op.Handle].field.Name
+						return strings.NewReplacer("{", "{{", "}", "}}").Replace(name)
+					}})
+				}
+			}
+		}
+		return true
+	})
+}
+
+// selEnd returns the length of x.sel from its position.
+func (x *expander) selEnd(e *ast.SelectorExpr) int {
+	i := bytes.Index(x.src[e.At.Offset:], []byte(e.Sel))
+	if i < 0 {
+		return 0
+	}
+	return i + len(e.Sel)
+}
+
+// paramNamed returns the spelling of the type a type parameter named
+// name is bound to, or "".
+func (x *expander) paramNamed(name string) string {
+	for tp, t := range x.binds {
+		if tp.Name == name {
+			return Spell(t, x.pkg)
+		}
+	}
+	return ""
+}
+
+func (x *expander) op(off, end int, op *checker.FieldOp) {
+	s := site{off: off, end: end}
+	switch op.Op {
+	case "name":
+		s.make = func() string { return strconv.Quote(x.rounds[op.Handle].field.Name) }
+	case "index":
+		s.make = func() string { return strconv.Itoa(x.rounds[op.Handle].index) }
+	case "get":
+		arg := op.Arg
+		// The argument is what lies between get( and the closing
+		// parenthesis, which the call's own site ends at.
+		s.make = func() string {
+			text := strings.TrimSpace(x.render(arg.Pos().Offset, end-1))
+			if _, simple := arg.(*ast.Ident); !simple {
+				text = "(" + text + ")"
+			}
+			return text + "." + x.rounds[op.Handle].field.Name
+		}
+	}
+	x.sites = append(x.sites, s)
+}
+
+// loop unrolls a fields loop: a block a field, or, when the body
+// breaks out of the loop or continues it, a one-round loop a field,
+// inside a one-round loop that a break leaves.
+func (x *expander) loop(s *ast.ForStmt, h *types.FieldHandle) {
+	handle := x.info.Defs[s.Pattern]
+	off := s.At.Offset
+	if s.Label != "" {
+		off = s.LabelAt.Offset
+	}
+	label := s.Label
+	if label == "" {
+		label = "fields_" + handle.Name()
+	}
+	jumps := x.jumps(s)
+	for _, j := range jumps {
+		j := j
+		x.sites = append(x.sites, site{off: j.off, end: j.end, make: func() string {
+			if j.brk {
+				return "break " + label
+			}
+			return "continue " + label + "_" + x.rounds[handle].field.Name
+		}})
+	}
+	x.sites = append(x.sites, site{off: off, end: s.Body.End.Offset + 1, make: func() string {
+		t, ok := x.binds[h.Of]
+		if !ok {
+			x.err = fmt.Errorf("fields[%s]: %s has no type argument here", h.Of.Name, h.Of.Name)
+			return ""
+		}
+		fields, ok := types.VisibleFields(t, h.Of.FieldsBound().Pkg)
+		if !ok {
+			x.err = fmt.Errorf("fields[%s]: %s is not a struct", h.Of.Name, Spell(t, x.pkg))
+			return ""
+		}
+		var b strings.Builder
+		if len(jumps) > 0 {
+			fmt.Fprintf(&b, "%s:\nfor _ in 0..1 {\n", label)
+		}
+		for i, f := range fields {
+			x.rounds[handle] = round{field: f, index: i}
+			body := x.render(s.Body.At.Offset+1, s.Body.End.Offset)
+			fmt.Fprintf(&b, "// field %s\n", f.Name)
+			if len(jumps) > 0 {
+				fmt.Fprintf(&b, "%s_%s:\nfor _ in 0..1 {%s}\n", label, f.Name, body)
+			} else {
+				fmt.Fprintf(&b, "{%s}\n", body)
+			}
+		}
+		delete(x.rounds, handle)
+		if len(jumps) > 0 {
+			b.WriteString("}")
+		}
+		return strings.TrimSuffix(b.String(), "\n")
+	}})
+}
+
+type jump struct {
+	off, end int
+	brk      bool
+}
+
+// jumps finds the breaks and continues of a fields loop's body that
+// leave or continue that loop.
+func (x *expander) jumps(s *ast.ForStmt) []jump {
+	var out []jump
+	var visit func(n ast.Node, inner bool)
+	visit = func(n ast.Node, inner bool) {
+		walk(n, func(m ast.Node) bool {
+			if m == n {
+				return true
+			}
+			switch e := m.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ForStmt, *ast.WhileStmt, *ast.LoopStmt:
+				visit(m, true)
+				return false
+			case *ast.BreakStmt:
+				if (!inner && e.Label == "") || (s.Label != "" && e.Label == s.Label) {
+					out = append(out, jump{off: e.At.Offset, end: e.At.Offset + len("break") + labelLen(e.Label), brk: true})
+				}
+			case *ast.ContinueStmt:
+				if (!inner && e.Label == "") || (s.Label != "" && e.Label == s.Label) {
+					out = append(out, jump{off: e.At.Offset, end: e.At.Offset + len("continue") + labelLen(e.Label)})
+				}
+			}
+			return true
+		})
+	}
+	visit(s.Body, false)
+	return out
+}
+
+func labelLen(l string) int {
+	if l == "" {
+		return 0
+	}
+	return 1 + len(l)
+}
+
+// walk calls f on n and, while f returns true, on every node below it.
+func walk(n ast.Node, f func(ast.Node) bool) {
+	walkValue(reflect.ValueOf(n), f)
+}
+
+var nodeType = reflect.TypeOf((*ast.Node)(nil)).Elem()
+
+func walkValue(v reflect.Value, f func(ast.Node) bool) {
+	switch v.Kind() {
+	case reflect.Interface:
+		if !v.IsNil() {
+			walkValue(v.Elem(), f)
+		}
+	case reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		if v.Type().Implements(nodeType) {
+			if !f(v.Interface().(ast.Node)) {
+				return
+			}
+		}
+		walkValue(v.Elem(), f)
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).Name == "Defaults" {
+				// Filled in by the checker: not in the source.
+				continue
+			}
+			walkValue(v.Field(i), f)
+		}
+	case reflect.Slice:
+		for i := 0; i < v.Len(); i++ {
+			walkValue(v.Index(i), f)
+		}
+	}
+}

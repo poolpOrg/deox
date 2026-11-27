@@ -1133,6 +1133,10 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.unsupported("this for loop")
 		return
 	}
+	if ii.Kind == checker.IterFields {
+		g.genFieldsFor(s, ii)
+		return
+	}
 	elem := g.subst(ii.Elem)
 	sc := g.pushScope(true, s.Label)
 	sc.header = true
@@ -1725,6 +1729,9 @@ func (g *Gen) isPlace(e ast.Expr) bool {
 }
 
 func (g *Gen) genPlace(e ast.Expr) string {
+	if op := g.info.FieldOps[e]; op != nil && op.Op == "get" {
+		return g.genFieldOp(op)
+	}
 	switch x := e.(type) {
 	case *ast.Ident:
 		v, _ := g.info.Uses[x].(*types.Var)
@@ -2207,6 +2214,9 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 
 func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	g.coverExpr(e)
+	if op := g.info.FieldOps[e]; op != nil {
+		return g.genFieldOp(op)
+	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
 		return g.genExpr(x.X, consume)

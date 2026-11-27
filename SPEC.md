@@ -848,6 +848,15 @@ shareable across tasks are nameable as bounds. A channel of `T` requires `T`
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
 
+**A bound can ask about fields.** `fields[B]` is satisfied by a struct
+each of whose fields, those the bound's package can name, satisfies
+`B`, and `for f in fields[T]` walks them: checked once, with the field's
+type a type parameter bounded by `B`, and unrolled per struct by code
+generation, so a describer, a field-wise equality or a serializer is
+written once and costs what the hand-written version costs. The marker
+`formattable` is what an f-string interpolates. docs/reflection.md is
+the design; its first step is in.
+
 **A variant takes what it leaves unsaid from what is wanted.** `None`
 says nothing of what it holds, and `Ok(x)` nothing of its error type.
 The type wanted of the value decides: a declared type, a parameter, a

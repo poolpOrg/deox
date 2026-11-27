@@ -1007,6 +1007,10 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 		// A slice is a borrow; copying the view is free. Ownership tracking
 		// treats it as borrowed regardless.
 		return true
+	case *FieldHandle:
+		// Never a value at run time: a name for the field a round of an
+		// unrolled loop is about.
+		return true
 	case *Array:
 		return isTrivial(x.Elem, seen)
 	case *Tuple:

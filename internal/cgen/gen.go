@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// fieldRounds names, for the handle of each fields[T] loop being
+	// unrolled, the field its round is about (reflect.go).
+	fieldRounds map[*types.Var]*fieldRound
 	// unrollCalls is what a call to each function costs an unrolled
 	// loop (unroll.go).
 	unrollCalls map[*types.Func]int64

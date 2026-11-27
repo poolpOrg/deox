@@ -403,7 +403,7 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "formattable"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -874,6 +874,13 @@ func (c *Checker) typeParamScope(parent *types.Scope, decls []*ast.TypeParam, tp
 	}
 	for i, tp := range tps {
 		for _, b := range decls[i].Bounds {
+			if fb, ok := c.fieldsBound(b, scope); ok {
+				if tp.FieldsBound() != nil {
+					c.errorf(b.Pos(), "%s has two fields[...] bounds; join what they ask: fields[A + B]", tp.Name)
+				}
+				tp.Bounds = append(tp.Bounds, fb)
+				continue
+			}
 			bt := c.typeOf(b, scope)
 			tp.Bounds = append(tp.Bounds, bt)
 			c.checkBound(tp, bt, b.Pos())
@@ -1205,6 +1212,9 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			c.file = saved
 		})
 		return
+	}
+	if fb := tp.FieldsBound(); fb != nil {
+		c.checkFieldsArg(tp, fb, arg, pos)
 	}
 	var markers []string
 	_, bare := arg.(*types.TypeParam)
@@ -1729,6 +1739,8 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = types.IsOrdered(t)
 		case "numeric":
 			sat = types.IsNumeric(t)
+		case "formattable":
+			sat = c.formattable(t)
 		}
 		if !sat {
 			return "it is not " + it.Marker, false

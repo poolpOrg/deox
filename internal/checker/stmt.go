@@ -866,6 +866,10 @@ func (c *Checker) exitLoop(f *loopFrame, mayskip bool) {
 }
 
 func (c *Checker) forStmt(s *ast.ForStmt) {
+	if ix, ok := c.fieldsLoop(s); ok {
+		c.fieldsFor(s, ix)
+		return
+	}
 	c.openXl(s)
 	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()

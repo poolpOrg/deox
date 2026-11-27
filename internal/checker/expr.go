@@ -862,6 +862,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "%s is used before its declaration is complete", e.Name)
 			return c.invalidOp(e.At)
 		}
+		if _, ok := o.Type.(*types.FieldHandle); ok {
+			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index or %s.get(v)", e.Name, e.Name, e.Name, e.Name)
+			return c.invalidOp(e.At)
+		}
 		if o.Depth < c.fn.depth && o.Pkg == nil {
 			c.capture(o, e.At)
 		} else {
@@ -959,6 +963,9 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 }
 
 func (c *Checker) formattable(t types.Type) bool {
+	if tp, ok := t.(*types.TypeParam); ok && hasMarkerBound(tp, "formattable") {
+		return true
+	}
 	switch x := t.(type) {
 	case *types.Basic:
 		return x.Kind != types.Never && x.Kind != types.Bytes
@@ -1439,6 +1446,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	// share a name, and the call means the method (SPEC §3).
 	called := c.calleeSel == e
 	c.calleeSel = nil
+	if op, ok := c.fieldSelector(e); ok {
+		return op
+	}
 	x := c.expr(e.X, nil)
 	switch x.mode {
 	case invalid:
@@ -2102,6 +2112,9 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 }
 
 func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
+	if op, ok := c.fieldGet(e); ok {
+		return op
+	}
 	if t := c.tupleType(e.Fun); t != nil {
 		// (int, string)(p): a tuple type written as a conversion.
 		return c.conversion(&operand{mode: typexpr, typ: t, pos: e.Fun.Pos()}, e, want)

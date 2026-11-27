@@ -1,9 +1,13 @@
 # Compile-time reflection: a design sketch
 
-Status: a sketch, not a decision. Nothing here is implemented. It is
-written to find out how much of what macros are used for in other
-languages deoxlang can offer without macros, and without weakening
-anything in SPEC §2.
+Status: a sketch, not a decision, whose first step is in (below, "How
+it would be built"). It is written to find out how much of what macros
+are used for in other languages deoxlang can offer without macros, and
+without weakening anything in SPEC §2.
+
+Type arguments are written in brackets in deoxlang, so the bound is
+`fields[B]` and the loop `for f in fields[T]`, as `List[T]` and
+`count[T]()` are.
 
 ## What is missing today
 
@@ -36,7 +40,7 @@ is written.**
 
 ## Rules, from safest to most powerful
 
-1. **Reflection is read-only and typed.** `fields(T)` gives a handle to
+1. **Reflection is read-only and typed.** `fields[T]` gives a handle to
    each field of `T`: its name, its type and its tags. A loop over the
    handles writes what would otherwise be written by hand for each
    field. No text is produced, and no new syntax can be defined.
@@ -69,9 +73,9 @@ arbitrary code at build time.
 import "strings"
 
 /// What a value of T looks like, for a debugger or a log.
-pub fn describe[T: fields(Format)](v: T) -> string {
+pub fn describe[T: fields[formattable]](v: T) -> string {
     mut parts = List[string]()
-    for f in fields(T) {
+    for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
     return f"{T.name}{{{strings.join(parts, ", ")}}}"
@@ -82,19 +86,22 @@ struct Point { x: int, y: int, label: string }
 describe(Point{ x: 1, y: 2, label: "origin" })   // Point{x: 1, y: 2, label: origin}
 ```
 
-- `for f in fields(T)` is not a loop at run time. Its body is checked
+- `for f in fields[T]` is not a loop at run time. Its body is checked
   once, with `f` a field of `T` whose type is unknown but bounded, and
   then unrolled, once per field, in declaration order. The body is not
   a closure: `?`, `return`, `break` and `continue` act on the
   enclosing function, as they do in a written-out sequence.
-- `f.name` is a constant `string`. `T.name` is the type's name as
-  written in its declaration.
+- `f.name` is a constant `string`. `T.name`, the type's name as
+  written in its declaration, is not in step 1.
 - `f.get(v)` is a borrow of that field of `v`, derived from `v` (§2.9),
   of type `f.type`. Inside the body `f.type` is a type parameter; the
   bound on `T` says what it can do.
-- `f.index` is the field's position, a constant.
+- `f.index` is the field's position, a constant `size`.
+- Inside the body the field's type is named `f.type` in messages. It
+  is a type parameter of its own, bounded as `fields[B]` says: `formattable`
+  admits the built-in types, which no interface of the program can.
 
-**Visibility.** `fields(T)` lists exactly the fields that code at that
+**Visibility.** `fields[T]` lists exactly the fields that code at that
 place could name: all of them in `T`'s own package, the `pub` ones
 elsewhere. Reflection opens no door that the language keeps shut. In
 particular, a type with a destructor cannot be taken apart from
@@ -102,14 +109,14 @@ outside its package (§2.8), and reflection does not change that.
 
 ## Bounds on fields
 
-`fields(B)` is a bound on a type parameter: `T` is a struct, and the
+`fields[B]` is a bound on a type parameter: `T` is a struct, and the
 type of every field of `T` that is visible here satisfies `B`. It is
 checked like the bounds that exist today: inside the function, a use of
 `f.get(v)` may call what `B` allows and nothing else. At the call, `T`
 is checked against it, and a failure names the field:
 
 ```
-error: Session does not satisfy fields(Format), which describe asks of T
+error: Session does not satisfy fields[Format], which describe asks of T
   --> app/session.dx:4:5
    |
  4 |     conn: net.Conn
@@ -132,9 +139,9 @@ pub interface Encode {
     fn encode(out: inout strings.Builder)
 }
 
-pub fn encode[T: fields(int | f64 | bool | string | Encode)](v: T, out: inout strings.Builder) {
+pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: inout strings.Builder) {
     out.push("{")
-    for f in fields(T) {
+    for f in fields[T] {
         if f.index > 0 { out.push(",") }
         out.push(quote(f.tag("json") or f.name))
         out.push(":")
@@ -159,7 +166,7 @@ arm; the others are not compiled.
 `Option[X]`, `List[X]` and `Map[K, X]` need an arm that names the
 element: `List[E: Encode] => ...` binds `E` inside the arm. A nested
 struct is handled by recursion, when the same function's bound holds
-for it: `fields(...)` can appear in an arm.
+for it: `fields[...]` can appear in an arm.
 
 ## Tags
 
@@ -187,9 +194,9 @@ A decoder must make a `T`. Inside a function that reflects, a struct
 literal may be filled by a loop over fields:
 
 ```
-pub fn decode[T: fields(int | string | Decode)](obj: json.Value) -> Result[T, Error] {
+pub fn decode[T: fields[int | string | Decode]](obj: json.Value) -> Result[T, Error] {
     return Ok(T{
-        for f in fields(T) {
+        for f in fields[T] {
             let raw = obj.get(f.tag("json") or f.name) or return Err(missing(f.name))
             f: match type f.type {
                 int    => raw.as_number()?.to_int()?
@@ -210,8 +217,8 @@ are dropped as on any early exit (§7.7).
 
 ## Enums
 
-`variants(T)` is to an enum what `fields(T)` is to a struct. A handle
-has `name`, `index`, the payload's fields through `fields(...)`, a
+`variants[T]` is to an enum what `fields[T]` is to a struct. A handle
+has `name`, `index`, the payload's fields through `fields[...]`, a
 `match` that binds the payload, and a constructor. It follows the same
 rules and comes after structs, since encoders want structs first.
 
@@ -283,7 +290,7 @@ diagnostic and every line in a debugger points at what the user wrote.
 
 A reflective function follows the rule of every function: an `unsafe`
 block in it is visible in its source. Nothing a reflection handle does
-needs one: `f.get` is a typed borrow, and `T{ for f in fields(T) ... }`
+needs one: `f.get` is a typed borrow, and `T{ for f in fields[T] ... }`
 is a checked literal. A function that wants raw access to a field's
 bytes (a memcpy-style serializer for `@c` structs) must be declared
 `unsafe fn`, so its callers write `unsafe` too and a review finds it.
@@ -297,8 +304,8 @@ bytes (a memcpy-style serializer for `@c` structs) must be declared
   hand would compile to.
 - **Run time.** None beyond the code written out: no type descriptors
   in the binary, no interface calls, nothing to look up.
-- **Language.** Four forms: `fields(T)` (and `variants(T)`), the
-  `fields(B)` bound with union bounds, `match type`, and the
+- **Language.** Four forms: `fields[T]` (and `variants[T]`), the
+  `fields[B]` bound with union bounds, `match type`, and the
   field-filling literal. One attribute, `@tag`. One command,
   `deox expand`.
 
@@ -306,12 +313,36 @@ bytes (a memcpy-style serializer for `@c` structs) must be declared
 
 Each step stands alone, with its own test:
 
-1. **`for f in fields(T)` with `name`, `index` and `get`, the
-   `fields(B)` bound, the second check, and `deox expand`.** Test:
+1. **`for f in fields[T]` with `name`, `index` and `get`, the
+   `fields[B]` bound, the second check, and `deox expand`.** Test:
    `describe` and a field-wise equality over the std's structs; the
    error for a field outside the bound; a body that moves one field
    per iteration, accepted by both checks; visibility from another
    package.
+
+   *Done.* The checker reads `fields[B]` in a type parameter's bounds,
+   a struct is checked against it field by field at each instantiation
+   (an error names the field and its type), and a type parameter passed
+   on must carry the same bound. `for f in fields[T]` requires `T` to be
+   a type parameter so bounded; `f` is usable only as `f.name`,
+   `f.index` and `f.get(v)`, not as a value and not from a closure,
+   which is compiled once while `f` names a field a round. `f.get(v)` is
+   a borrow of `v`, so moving `v` while it lives, or pushing it into a
+   list of owned values, is refused as for any field. The C generator
+   unrolls the loop in each instance, binding the field's type
+   parameter to each field's type in turn; generic functions never go
+   through the LLVM backend, so `-backend=llvm` builds them the same way.
+   `formattable` is a new marker, for `describe`. `deox expand PATH
+   NAME[TYPE]` prints the instance, a block a field, or a one-round
+   loop a field when the body breaks or continues, and checks it beside
+   the package; `TestFieldsLoops` (cmd/deox and the checker) holds all
+   of it, across two packages.
+
+   Not in step 1: moving a field out (everything a handle gives is a
+   borrow, so the second check has nothing to find yet that the first
+   does not, and it runs in `deox expand`, not in every build); `T.name`;
+   `where T: fields[...]`; and a loop over the fields of a concrete
+   struct, which is written by hand.
 2. **Union bounds and `match type`.** Test: exhaustiveness against the
    bound; an arm outside the bound refused; an arm per field after
    expansion.
@@ -323,7 +354,7 @@ Each step stands alone, with its own test:
 5. **Constant evaluation of pure calls,** as an optimization first,
    then where constants are required. Test: the same values on every
    target; the step budget; an impure call named in the error.
-6. **`variants(T)`.**
+6. **`variants[T]`.**
 7. **Typed `json.encode`/`json.decode` and `sql` row mapping** on top of
    it, measured for compile time against hand-written equivalents.
 
@@ -337,9 +368,9 @@ Each step stands alone, with its own test:
   order observable (JSON key order, for one). It probably should be,
   as Go's `encoding/json` does, but then reordering fields is a
   visible change, and `deox doc` should say so.
-- **`fields(T)` for tuples and arrays.** Tuples could be structs with
+- **`fields[T]` for tuples and arrays.** Tuples could be structs with
   fields `_0`, `_1`; arrays with a constant length could unroll over
   indices. Neither is needed for the first users.
 - **Derived defaults.** Equality and hashing are derived today by the
-  compiler. Once `fields(T)` exists, they could be ordinary library
+  compiler. Once `fields[T]` exists, they could be ordinary library
   code; whether moving them is worth the compile time is unclear.

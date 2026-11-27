@@ -399,7 +399,8 @@ let n: Named = Cat{ name: "tom" }      // so does a value stored as one: a let, 
 
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
-`T: numeric`. Several bounds join with `+`: `[T: HasArea + copyable]`. A
+`T: numeric`, and `T: formattable`, what an f-string can interpolate: the
+built-in types and any type with `format()`. Several bounds join with `+`: `[T: HasArea + copyable]`. A
 bare `T` can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a `T` says so in the bound. A key of a `Map`
 or a `Set` is `hashable + equatable`:
@@ -407,6 +408,28 @@ or a `Set` is `hashable + equatable`:
 ```
 struct Cache[K: hashable + equatable, V] { entries: Map[K, V] }
 ```
+
+A bound `fields[B]` asks that `T` be a struct each of whose fields
+satisfies `B`, and `for f in fields[T]` walks those fields
+(docs/reflection.md). The body is checked once, with the field's type a
+type parameter that `B` bounds; it is unrolled for each struct `T` is
+given, a round a field, in declaration order. `f.name` is the field's
+name, `f.index` its position, `f.get(v)` a borrow of that field of `v`.
+The fields are the ones the loop's package can name: all of them in the
+struct's own package, the `pub` ones elsewhere.
+
+```
+fn describe[T: fields[formattable]](v: T) -> string {
+    mut parts = List[string]()
+    for f in fields[T] { parts.push(f"{f.name}: {f.get(v)}") }
+    return strings.join(parts, ", ")
+}
+
+describe(Point{ x: 1, y: 2 })          // "x: 1, y: 2"
+```
+
+`deox expand PATH describe[Point]` prints the function as it is for
+`Point`, unrolled, and checks what it prints.
 
 ## 8. Control flow
 

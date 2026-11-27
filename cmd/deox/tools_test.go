@@ -220,3 +220,129 @@ func corpusFiles(t *testing.T, dir string) []string {
 	}
 	return out
 }
+
+// TestFieldsLoops runs `for f in fields[T]` (docs/reflection.md, step
+// 1) under each backend: a describer, a field-wise comparison, break and
+// continue in a round, a generic struct, and the fields another package
+// sees, pub ones only; then deox expand prints the unrolled function and
+// checks it.
+func TestFieldsLoops(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	files := map[string]string{
+		"deox.mod": "module example.com/m\n",
+		"shape/shape.dx": `pub struct Shape {
+    pub name: string
+    sides: int
+}
+
+pub fn count[T: fields[formattable]]() -> size {
+    mut n: size = 0
+    for f in fields[T] { n += 1 }
+    return n
+}
+
+pub fn own_count() -> size { return count[Shape]() }
+
+pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
+`,
+		"cmd/main.dx": `import "strings"
+import "example.com/m/shape"
+
+fn describe[T: fields[formattable]](v: T) -> string {
+    mut parts = List[string]()
+    for f in fields[T] {
+        parts.push(f"{f.name}: {f.get(v)}")
+    }
+    return "{" + strings.join(parts, ", ") + "}"
+}
+
+fn differs[T: fields[equatable]](a: T, b: T) -> Option[string] {
+    for f in fields[T] {
+        if f.get(a) != f.get(b) { return Some(f.name.copy()) }
+    }
+    return None
+}
+
+fn until_stop[T: fields[formattable]](v: T) -> string {
+    mut out = ""
+    for f in fields[T] {
+        if f.index == 1 { continue }
+        if f.name == "stop" { break }
+        out = out + f"{f.name}={f.get(v)} "
+    }
+    return out
+}
+
+struct Point {
+    x: int
+    y: int
+    label: string
+}
+
+struct Pair[A, B] {
+    a: A
+    b: B
+    c: f64
+    stop: bool
+    d: int
+}
+
+fn main() {
+    let p = Point{ x: 1, y: 2, label: "origin" }
+    print(describe(p))
+    print(f"{differs(p, Point{ x: 1, y: 3, label: "origin" }) or "none"} {differs(p, p) or "none"}")
+    print(until_stop(Pair[int, string]{ a: 7, b: "bee", c: 0.5, stop: true, d: 9 }))
+    print(f"{describe(shape.square())} {shape.count[shape.Shape]()} {shape.own_count()}")
+}
+`,
+	}
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const want = "{x: 1, y: 2, label: origin}\ny none\na=7 c=0.5 \n{name: square} 2 2\n"
+	runs := [][]string{{"run", "cmd"}, {"run", "-O", "cmd"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "cmd"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	expanded := `fn differs_Point(a: Point, b: Point) -> Option[string] {
+    // field x
+    {
+        if a.x != b.x { return Some("x".copy()) }
+    }
+    // field y
+    {
+        if a.y != b.y { return Some("y".copy()) }
+    }
+    // field label
+    {
+        if a.label != b.label { return Some("label".copy()) }
+    }
+    return None
+}
+`
+	if out, errs, code := cli(t, cache, dir, "", "expand", "cmd", "differs[Point]"); code != 0 || out != expanded {
+		t.Errorf("deox expand differs[Point]: exit %d\n%s\nwant:\n%s%s", code, out, expanded, errs)
+	}
+	for _, call := range []string{"describe[shape.Shape]", "until_stop[Pair[int, string]]"} {
+		if out, errs, code := cli(t, cache, dir, "", "expand", "cmd", call); code != 0 || !strings.Contains(out, "// field") {
+			t.Errorf("deox expand %s: exit %d\n%s%s", call, code, out, errs)
+		}
+	}
+	if out, _, _ := cli(t, cache, dir, "", "expand", "cmd", "describe[shape.Shape]"); strings.Contains(out, "sides") {
+		t.Errorf("an expansion in another package unrolled a field that is not pub:\n%s", out)
+	}
+	if _, errs, code := cli(t, cache, dir, "", "expand", "cmd", "describe"); code != 2 || !strings.Contains(errs, "names no type arguments") {
+		t.Errorf("deox expand without type arguments: exit %d\n%s", code, errs)
+	}
+}

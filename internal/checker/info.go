@@ -44,6 +44,9 @@ type Info struct {
 	Conversions map[ast.Expr]*ErrConversion
 	// Iters records how each for loop iterates.
 	Iters map[*ast.ForStmt]*IterInfo
+	// FieldOps describes each f.name, f.index and f.get(v) on the
+	// handle of a `for f in fields[T]` loop.
+	FieldOps map[ast.Expr]*FieldOp
 	// Funcs maps declarations to their objects.
 	Funcs map[*ast.FuncDecl]*types.Func
 	// Packages in dependency order, main last.
@@ -251,6 +254,9 @@ const (
 	IterNext // the Iterator protocol
 	IterMap  // (key, value) pairs of a Map, borrowed
 	IterSet  // the members of a Set, borrowed
+	// IterFields is `for f in fields[T]`, unrolled per field by code
+	// generation; Elem is the *types.FieldHandle f has.
+	IterFields
 )
 
 // IterInfo describes a for loop's iteration.
@@ -278,6 +284,7 @@ func newInfo() *Info {
 		Closures:    map[*ast.FuncLit]*ClosureInfo{},
 		Conversions: map[ast.Expr]*ErrConversion{},
 		Iters:       map[*ast.ForStmt]*IterInfo{},
+		FieldOps:    map[ast.Expr]*FieldOp{},
 		Funcs:       map[*ast.FuncDecl]*types.Func{},
 		Decls:       map[*types.Package][]*DeclInfo{},
 		StructLits:  map[*ast.StructLit]*types.Named{},
