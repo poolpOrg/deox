@@ -9,6 +9,7 @@ import (
 
 	"github.com/poolpOrg/deoxlang/internal/cgen"
 	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deoxlang/internal/wasmbuild"
 )
 
 // buildFreestanding is `deox build -target none/ARCH`: the program and
@@ -105,4 +106,31 @@ func freestandingCC(t target.Target) []string {
 		clang = "clang"
 	}
 	return []string{clang, "--target=" + t.Triple()}
+}
+
+// buildWasm is `deox build -target wasi/wasm32`: a WebAssembly module
+// a WASI runtime runs (internal/wasmbuild).
+func buildWasm(name, out string, src []byte, debug bool) {
+	if backend == "llvm" {
+		fmt.Fprintf(os.Stderr, "deox build -target %s: the LLVM backend assumes 64-bit pointers; build with the C backend (drop -backend=llvm)\n", tgt)
+		os.Exit(2)
+	}
+	info := check(name, src)
+	if libs := cgen.Links(info); len(libs) > 0 {
+		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, which WebAssembly does not have\n", tgt, strings.Join(libs, ", "))
+		os.Exit(1)
+	}
+	c, err := cgen.Generate(info)
+	if err != nil {
+		fatal(err)
+	}
+	if out == "" {
+		abs, _ := filepath.Abs(name)
+		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
+	}
+	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
+		CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Debug: debug}); err != nil {
+		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
+		os.Exit(1)
+	}
 }

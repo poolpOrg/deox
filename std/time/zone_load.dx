@@ -1,4 +1,4 @@
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 // Zones read from the system's database of TZif files.
 

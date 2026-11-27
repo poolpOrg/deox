@@ -38,7 +38,7 @@
 // keys that pass through strings here (a DER export, a passphrase) are
 // not wiped.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "ffi"
 import "pem"
 

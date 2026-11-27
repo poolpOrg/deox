@@ -16,7 +16,7 @@
 // environment: DEOX_CPUPROFILE=FILE and DEOX_MEMPROFILE=FILE write
 // their profiles when the program ends, and SIGQUIT dumps the tasks.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 import "io"
 

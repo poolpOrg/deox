@@ -32,7 +32,7 @@
 // The arithmetic, its timing and the wiping of its memory are
 // OpenSSL's.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "pkey"
 
 /// One of the NIST prime curves.

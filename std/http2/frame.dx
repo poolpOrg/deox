@@ -1,7 +1,7 @@
 // Frames (RFC 9113 §4 and §6): the nine bytes in front of each, the
 // kinds, the flags, the settings and the error codes.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 import "binary"
 

@@ -20,6 +20,7 @@ import (
 	"github.com/poolpOrg/deoxlang/internal/cover"
 	"github.com/poolpOrg/deoxlang/internal/target"
 	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deoxlang/internal/wasmbuild"
 )
 
 // Options configures a run.
@@ -63,6 +64,12 @@ type Options struct {
 	// interesting it keeps under FuzzCache; an input that fails is
 	// written to the package's testdata/fuzz/NAME, the function's
 	// corpus, which every run of the tests then goes through.
+	// Target is the platform the tests are built for: the host when
+	// zero, or wasi/wasm32, whose module wasmtime runs ($DEOX_WASMTIME,
+	// else wasmtime on PATH), against the wasi-libc of Sysroot.
+	Target  target.Target
+	Sysroot string
+
 	Fuzz       string
 	FuzzTime   time.Duration
 	FuzzCache  string
@@ -90,7 +97,27 @@ type BenchResult struct {
 // Run builds the test binary for the package at dir and runs its tests,
 // reporting to out. It returns the summary and any build error.
 func Run(opts Options, dir string, out io.Writer) (*Result, error) {
-	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true}, dir)
+	if opts.Target.NoTasks() {
+		// A package of the system's has no file for this target; one
+		// whose tests ask the system for what it does not have (a file,
+		// a task, a random key) is skipped, saying why, rather than
+		// failed: what it builds is checked, its tests are not run.
+		if _, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Target: opts.Target}, dir); len(errs) > 0 {
+			if len(errs) == 1 && strings.Contains(errs[0].Msg, "no .dx files in") {
+				fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
+				return &Result{}, nil
+			}
+			for _, e := range errs {
+				fmt.Fprintln(out, e)
+			}
+			return nil, fmt.Errorf("%d error(s)", len(errs))
+		}
+	}
+	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target}, dir)
+	if len(errs) > 0 && opts.Target.NoTasks() {
+		fmt.Fprintf(out, "no tests run for %s in %s: they need what it does not have (%s)\n", opts.Target, dir, errs[0])
+		return &Result{}, nil
+	}
 	if len(errs) > 0 {
 		for _, e := range errs {
 			fmt.Fprintln(out, e)
@@ -99,6 +126,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	if opts.Fuzz != "" {
 		return fuzz(opts, dir, info, out)
+	}
+	if opts.Target.IsWasm() {
+		return runWasm(opts, dir, info, out)
 	}
 	if len(info.Tests) == 0 && len(info.Fuzzes) == 0 && (!opts.Bench || len(info.Benches) == 0) {
 		fmt.Fprintf(out, "no tests in %s\n", dir)
@@ -659,6 +689,88 @@ func fuzz(opts Options, dir string, info *checker.Info, out io.Writer) (*Result,
 	default:
 		res.Passed = 1
 		fmt.Fprintf(out, "ok   %s: no input made it fail\n", opts.Fuzz)
+	}
+	return res, nil
+}
+
+// runWasm builds the package's tests as a WebAssembly module and runs
+// each in a wasmtime of its own, as the hosted tests each run in a
+// process of their own.
+func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Result, error) {
+	if len(info.Tests) == 0 {
+		fmt.Fprintf(out, "no tests in %s\n", dir)
+		return &Result{}, nil
+	}
+	if opts.Backend == "llvm" || opts.Cover || opts.Bench {
+		return nil, fmt.Errorf("tests for %s are built by the C backend, without -cover or -bench", opts.Target)
+	}
+	wasmtime := os.Getenv("DEOX_WASMTIME")
+	if wasmtime == "" {
+		wasmtime = "wasmtime"
+	}
+	if _, err := exec.LookPath(wasmtime); err != nil {
+		return nil, fmt.Errorf("the tests for %s run under wasmtime, and there is none: %v", opts.Target, err)
+	}
+	c, err := cgen.GenerateTests(info)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp("", "deox-wasmtest-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	bin := filepath.Join(tmp, "test.wasm")
+	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: bin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: opts.CFlags}); err != nil {
+		return nil, err
+	}
+	list, err := exec.Command(wasmtime, "run", bin, "--list").Output()
+	if err != nil {
+		return nil, fmt.Errorf("listing tests: %v", err)
+	}
+	timeout := opts.Timeout
+	if timeout == 0 {
+		timeout = 60 * time.Second
+	}
+	res := &Result{}
+	for _, name := range strings.Fields(string(list)) {
+		res.Names = append(res.Names, name)
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		cmd := exec.CommandContext(ctx, wasmtime, "run", bin, "--run", name)
+		cmd.Dir = dir
+		var output bytes.Buffer
+		cmd.Stdout = &output
+		cmd.Stderr = &output
+		runErr := cmd.Run()
+		cancel()
+		elapsed := time.Since(start).Round(time.Millisecond)
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL %s (timed out after %s)\n", name, timeout)
+		case runErr != nil:
+			res.Failed++
+			fmt.Fprintf(out, "FAIL %s (%s)\n", name, elapsed)
+		default:
+			res.Passed++
+			fmt.Fprintf(out, "ok   %s (%s)\n", name, elapsed)
+		}
+		if runErr != nil || opts.Verbose {
+			for _, line := range strings.Split(strings.TrimRight(output.String(), "\n"), "\n") {
+				// wasmtime's own account of the trap a panic ends in
+				// follows the panic's message: the message is the part
+				// that matters, and the backtrace is kept short.
+				if line != "" {
+					fmt.Fprintf(out, "     %s\n", line)
+				}
+			}
+		}
+	}
+	if res.Failed > 0 {
+		fmt.Fprintf(out, "FAIL: %d passed, %d failed\n", res.Passed, res.Failed)
+	} else {
+		fmt.Fprintf(out, "ok: %d passed\n", res.Passed)
 	}
 	return res, nil
 }

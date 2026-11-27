@@ -2,7 +2,7 @@
 // Encoder each keep one side's dynamic table for the life of a
 // connection; the static table and the Huffman code are in tables.dx.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 // One header field as HPACK carries it. A sensitive field is one that
 // must never enter a dynamic table, here or at an intermediary.

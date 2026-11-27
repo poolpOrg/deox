@@ -1,0 +1,6 @@
+/// C's `long`: 32 bits on wasm32, as wasi-libc has it.
+pub type c_long = i32
+/// C's `unsigned long`: 32 bits on wasm32.
+pub type c_ulong = u32
+/// C's `suseconds_t`: 64 bits in wasi-libc.
+pub type c_suseconds_t = i64

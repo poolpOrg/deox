@@ -36,7 +36,7 @@
 // stops the statement and the call returns an error of kind
 // Cancelled.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 import "context"
 import dec "decimal"

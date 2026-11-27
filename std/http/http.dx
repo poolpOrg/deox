@@ -46,7 +46,7 @@
 // directions, that one task may read while others write. take makes
 // the same of a connection a client dialed.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "context"
 import "io"
 import "log"

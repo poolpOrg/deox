@@ -20,6 +20,9 @@ func (t Target) CFlags() []string {
 	if t.IsFreestanding() {
 		return append(flags, FreestandingFlags(t)...)
 	}
+	if t.IsWasm() {
+		return append(flags, "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1")
+	}
 	if t.Resolve().OS == "windows" {
 		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")
 	}
@@ -80,7 +83,7 @@ func MathFlags() []string {
 // except for Windows, where it would link winpthreads as a DLL the
 // program then needs beside it (LDFlags links it in).
 func (t Target) ThreadFlags() []string {
-	if t.Resolve().OS == "windows" || t.IsFreestanding() {
+	if t.Resolve().OS == "windows" || t.NoTasks() {
 		return nil
 	}
 	return []string{"-pthread"}

@@ -13,7 +13,7 @@
 // needs nothing from here: a handler under https.serve upgrades with
 // websocket.upgrade as one under http.serve does.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "context"
 import "net"
 import "time"

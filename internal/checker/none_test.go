@@ -17,8 +17,8 @@ var hostedStd = []string{
 	"rand", "rsa", "runtime", "sql", "sqlite", "sync", "term", "tls", "websocket", "wss", "x509",
 }
 
-// TestStdSortsForNone checks every standard package for none/amd64 and
-// none/arm64. Each either checks, or has no file for the target and is
+// TestStdSortsForNone checks every standard package for none/amd64,
+// none/arm64 and wasi/wasm32, which have the same runtime. Each either checks, or has no file for the target and is
 // refused as a whole, and the refused ones are those of hostedStd:
 // nothing in between, no package that half builds.
 func TestStdSortsForNone(t *testing.T) {
@@ -26,8 +26,7 @@ func TestStdSortsForNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, arch := range target.ArchNames() {
-		tg := target.Target{OS: "none", Arch: arch}
+	for _, tg := range []target.Target{{OS: "none", Arch: "amd64"}, {OS: "none", Arch: "arm64"}, {OS: "wasi", Arch: "wasm32"}} {
 		var refused []string
 		for _, e := range entries {
 			if !e.IsDir() || e.Name() == "prelude" {

@@ -66,6 +66,15 @@ void dx_rt_wipe(void *p, dx_size n);
  * no codes of its own; the text says the number. */
 const char *dx_rt_strerror(int code);
 
+/* The constants generated code names, which math.h has in a hosted
+ * build. */
+#ifndef NAN
+#define NAN (__builtin_nanf(""))
+#endif
+#ifndef INFINITY
+#define INFINITY (__builtin_inff())
+#endif
+
 /* std/math. What IEEE 754 defines exactly, the runtime has (weakly):
  * sqrt, the roundings, fabs, fmin, fmax and fmod. The rest, sin, exp,
  * log, pow and the others, is the host's, which links a C math

@@ -18,7 +18,7 @@
 // needs one returns an error, is_terminal is false, and the escape
 // sequences are still the ANSI ones.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 import "io"
 import "os"

@@ -52,7 +52,7 @@
 // places where 1.1.1 or LibreSSL differ are marked where the C
 // functions are declared. Errors carry the library's own reason.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "ed25519"
 import "ecdsa"
 import "ffi"

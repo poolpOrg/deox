@@ -1,4 +1,6 @@
-// A target with no tasks (none/ARCH) computes the lanes in turn, as
+@build(os == "none" || os == "wasi")
+
+// A target with no tasks (none/ARCH, wasi/wasm32) computes the lanes in turn, as
 // derive does for one lane or when asked to: the tag is the same.
 fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
     return run_flat(s, &h0, n)

@@ -7,7 +7,7 @@
 //   select { case <-ctx.done(): return }
 //   ctx.cancel()
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "sync"
 import "time"
 

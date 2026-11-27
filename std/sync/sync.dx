@@ -18,7 +18,7 @@
 // of the compiler's, as Mutex is, since it lends one value to several
 // tasks at once.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 /// A value behind a lock.
 @builtin @shareable @copyable

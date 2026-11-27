@@ -14,8 +14,8 @@ import (
 // Target is an operating system, an architecture and, on Linux, an
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
-	OS   string // darwin, linux, openbsd, freebsd, netbsd, windows, or none
-	Arch string // amd64, arm64
+	OS   string // darwin, linux, openbsd, freebsd, netbsd, windows, wasi, or none
+	Arch string // amd64, arm64, or wasm32 (with wasi alone)
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
 	// object cache; file selection and @build do not see it, because no
@@ -24,8 +24,12 @@ type Target struct {
 	Libc string
 }
 
-var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true}
-var knownArch = map[string]bool{"amd64": true, "arm64": true}
+var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
+var knownArch = map[string]bool{"amd64": true, "arm64": true, "wasm32": true}
+
+// Pairs says whether an OS and an architecture make a target: WASI is
+// WebAssembly's, and WebAssembly has no other system here.
+func Pairs(os, arch string) bool { return (os == "wasi") == (arch == "wasm32") }
 
 // KnownOS reports whether name is an operating system a file suffix or
 // a build condition may name.
@@ -56,7 +60,9 @@ func All() []Target {
 	var out []Target
 	for _, o := range OSNames() {
 		for _, a := range ArchNames() {
-			out = append(out, Target{OS: o, Arch: a})
+			if Pairs(o, a) {
+				out = append(out, Target{OS: o, Arch: a})
+			}
 		}
 	}
 	return out
@@ -82,6 +88,16 @@ func (t Target) Resolve() Target {
 // and no C library under the program, which is built as an object for
 // a host to link in (docs/freestanding.md).
 func (t Target) IsFreestanding() bool { return t.OS == "none" }
+
+// IsWasm reports whether t is wasi/wasm32: WebAssembly with WASI as its
+// host, run by wasmtime or another runtime (docs/freestanding.md).
+func (t Target) IsWasm() bool { return t.OS == "wasi" }
+
+// NoTasks reports whether t has neither tasks nor the system's half of
+// the standard library: the freestanding runtime, which none/ARCH and,
+// in this first version, wasi/wasm32 are built on. The checker refuses
+// spawn and channels there, and the system's packages have no file.
+func (t Target) NoTasks() bool { return t.IsFreestanding() || t.IsWasm() }
 
 // IsHost reports whether a program built for t runs on this machine as
 // a plain build's does: same system, same architecture, the system's
@@ -113,6 +129,9 @@ func Parse(s string) (Target, error) {
 	if !knownArch[arch] {
 		return Target{}, fmt.Errorf("target %q: unknown architecture %q (known: %s)", s, arch, strings.Join(ArchNames(), ", "))
 	}
+	if !Pairs(osName, arch) {
+		return Target{}, fmt.Errorf("target %q: %s does not run on %s (WebAssembly is wasi/wasm32)", s, osName, arch)
+	}
 	switch {
 	case !hasLibc:
 	case osName == "linux" && libc == "gnu":
@@ -132,15 +151,27 @@ func knownList() string {
 	return strings.Join(names, ", ") + ", and linux-musl/ARCH"
 }
 
-// PointerBits is the width of a pointer and of `size` on the target.
-// Every known architecture is 64-bit and little-endian; the code
-// generators assume it and check it here rather than assume silently.
+// PointerBits is the width of a pointer on the target: 64, but for
+// wasm32's 32. Every architecture is little-endian.
 func (t Target) PointerBits() int {
 	switch t.Resolve().Arch {
 	case "amd64", "arm64":
 		return 64
+	case "wasm32":
+		return 32
 	}
 	return 0
+}
+
+// SizeBits is the width of `size` on the target: 64 on every one, the
+// 32-bit wasm32 included, where the runtime keeps it a uint64_t wider
+// than C's size_t, so that a program means the same everywhere. The
+// code generators assume it and check it here rather than silently.
+func (t Target) SizeBits() int {
+	if t.PointerBits() == 0 {
+		return 0
+	}
+	return 64
 }
 
 // CArch is the architecture as a C toolchain's triple spells it, which
@@ -151,6 +182,9 @@ func (t Target) CArch() string { return t.cArch() }
 func (t Target) cArch() string {
 	if t.Arch == "arm64" {
 		return "aarch64"
+	}
+	if t.Arch == "wasm32" {
+		return "wasm32"
 	}
 	return "x86_64"
 }
@@ -176,6 +210,8 @@ func (t Target) Triple() string {
 		return t.cArch() + "-w64-mingw32"
 	case "none":
 		return t.cArch() + "-unknown-none"
+	case "wasi":
+		return "wasm32-wasip1"
 	}
 	return t.cArch() + "-unknown-" + t.OS
 }
@@ -183,8 +219,11 @@ func (t Target) Triple() string {
 // ExeSuffix is what the target's executables are named with: ".exe" on
 // Windows, nothing elsewhere.
 func (t Target) ExeSuffix() string {
-	if t.Resolve().OS == "windows" {
+	switch t.Resolve().OS {
+	case "windows":
 		return ".exe"
+	case "wasi":
+		return ".wasm"
 	}
 	return ""
 }
@@ -205,6 +244,8 @@ func (t Target) ZigTriple() string {
 		return t.cArch() + "-windows-gnu"
 	case "none":
 		return t.cArch() + "-freestanding-none"
+	case "wasi":
+		return "wasm32-wasi"
 	}
 	return ""
 }

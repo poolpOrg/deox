@@ -10,7 +10,7 @@ import (
 
 //go:embed runtime/deox.h runtime/deox.c runtime/deox_core.h runtime/deox_core.c runtime/deox_os.h runtime/deox_os_posix.c
 //go:embed runtime/deox_os_windows.h runtime/deox_os_windows.c runtime/deox_os_wintext.h
-//go:embed runtime/deox_fuzz.c runtime/deox_free.h runtime/deox_free.c runtime/deox_float.c
+//go:embed runtime/deox_fuzz.c runtime/deox_free.h runtime/deox_free.c runtime/deox_float.c runtime/deox_wasi.c
 var runtimeFS embed.FS
 
 var (
@@ -91,8 +91,16 @@ func FreestandingRuntime() (header, source string) {
 // RuntimeFor is the runtime for a target: the freestanding one for
 // none/ARCH, the hosted one for every system.
 func RuntimeFor(t target.Target) (header, source string) {
-	if t.IsFreestanding() {
+	if t.NoTasks() {
 		return FreestandingRuntime()
 	}
 	return Runtime()
+}
+
+// WasiHost returns the host of a WebAssembly build (runtime/deox_wasi.c):
+// the freestanding runtime's hooks over wasi-libc, and main. It is
+// compiled against wasi-libc; the program and the runtime are not.
+func WasiHost() string {
+	data, _ := runtimeFS.ReadFile("runtime/deox_wasi.c")
+	return string(data)
 }

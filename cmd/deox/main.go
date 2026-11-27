@@ -181,6 +181,14 @@ func buildMode(cmd, flag string) (string, error) {
 // is one that can (fastCompiler); the LLVM backend's are compiled as
 // they always are.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) {
+	if tgt.IsWasm() {
+		if cov != nil || profile {
+			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
+			os.Exit(2)
+		}
+		buildWasm(name, out, src, debug)
+		return
+	}
 	if tgt.IsFreestanding() {
 		if cov != nil || profile {
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
@@ -1087,8 +1095,8 @@ func main() {
 		case "test":
 			// A test is run, not only built, and this machine runs only
 			// its own programs.
-			if !tgt.IsHost() {
-				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s), not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
+			if !tgt.IsHost() && !tgt.IsWasm() {
+				fmt.Fprintf(os.Stderr, "deox test builds the tests and runs them, so its target can only be this machine (%s) or wasi/wasm32, under wasmtime, not %s; run the tests on the target, or check that they compile with `deox check -target %s`\n", target.Host(), tgt, tgt)
 				os.Exit(2)
 			}
 		default:
@@ -1146,6 +1154,9 @@ func main() {
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
 			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, FuzzCache: filepath.Join(cacheDir(), "fuzz")}
+		if tgt.IsWasm() {
+			opts.Target, opts.Sysroot = tgt, sysroot
+		}
 		if cov != nil {
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile
 		}

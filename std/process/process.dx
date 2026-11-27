@@ -5,7 +5,7 @@
 //   if out.status != 0 { eprint(out.stderr) }
 //   mut child = process.start("cat", List[string]())?
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "io"
 import "os"
 import "context"

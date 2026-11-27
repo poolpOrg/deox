@@ -17,14 +17,20 @@
  * size is 64 bits, a pointer fits a uint64, and integers are stored and
  * read (hashing, the byte-order builtins, the ELF reader) low byte
  * first. A C compiler for anything else stops here. */
-_Static_assert(sizeof(void *) == 8 && sizeof(size_t) == 8, "deoxlang needs a 64-bit target");
+_Static_assert(sizeof(void *) <= 8, "deoxlang needs pointers that fit a uint64");
 #if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a little-endian target");
 #endif
 
 typedef int64_t dx_int;
 typedef uint64_t dx_uint;
+/* size is 64 bits on every target: on wasm32, whose size_t is 32, it is
+ * wider than C's, so that a program means the same there. */
+#if UINTPTR_MAX == UINT64_MAX
 typedef size_t dx_size;
+#else
+typedef uint64_t dx_size;
+#endif
 typedef int64_t dx_offset;
 typedef float dx_f32;
 typedef double dx_f64;

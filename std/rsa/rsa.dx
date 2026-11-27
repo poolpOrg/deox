@@ -46,7 +46,7 @@
 // its memory are OpenSSL's; the bytes of a key that pass through a
 // string here are not wiped.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "pem"
 import "pkey"
 

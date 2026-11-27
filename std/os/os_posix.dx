@@ -1,4 +1,4 @@
-@build(os != "windows" && os != "none")
+@build(os != "windows" && os != "none" && os != "wasi")
 
 // Where the system keeps temporary files when the environment does
 // not say.

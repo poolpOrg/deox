@@ -315,8 +315,8 @@ func newGen(info *checker.Info) *Gen {
 	// 64-bit; a target where they are not must be refused here, not
 	// compiled into something that reads the wrong half of a word. The
 	// runtime header asserts the same of the C compiler actually used.
-	if bits := info.Target.PointerBits(); bits != 64 {
-		g.errs = append(g.errs, fmt.Sprintf("cannot generate code for %s: the code generators assume 64-bit pointers and size, and this target has %d", info.Target, bits))
+	if bits := info.Target.SizeBits(); bits != 64 {
+		g.errs = append(g.errs, fmt.Sprintf("cannot generate code for %s: the code generators assume a 64-bit size, and this target has %d", info.Target, bits))
 	}
 	return g
 }
@@ -435,6 +435,10 @@ func (g *Gen) callInits(out *strings.Builder) {
 
 // emitTestMain writes the entry point of a test binary.
 func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
+	if g.info.Target.NoTasks() {
+		g.emitTestMainNoTasks(out, tests)
+		return
+	}
 	out.WriteString("\nstatic const char *dx_test_names[] = {")
 	for _, t := range tests {
 		fmt.Fprintf(out, " \"%s\",", t.Name())
@@ -553,6 +557,71 @@ static void dx_fuzz(const char *name, int n, char **args) {
 	dx_fuzz_main(f, args[0], args[1], args[2], strtol(args[3], NULL, 10), strtol(args[4], NULL, 10), strtoull(args[5], NULL, 10));
 }
 #endif
+`)
+}
+
+// emitTestMainNoTasks writes the entry point of a test binary for a
+// target with no scheduler and no C library in the program's unit
+// (wasi/wasm32, none/ARCH): dx_test_main, which the host's main calls
+// with its arguments and whose result is the exit status. It lists the
+// tests with --list and runs one with --run NAME, as the hosted one
+// does; a test that fails by panicking ends the program in the host.
+func (g *Gen) emitTestMainNoTasks(out *strings.Builder, tests []*types.Func) {
+	out.WriteString("\nstatic const char *dx_test_names[] = {")
+	for _, t := range tests {
+		fmt.Fprintf(out, " \"%s\",", t.Name())
+	}
+	out.WriteString(" NULL };\n")
+	out.WriteString(`static bool dx_test_eq(const char *a, const char *b) {
+	while (*a != 0 && *a == *b) {
+		a++;
+		b++;
+	}
+	return *a == *b;
+}
+static dx_size dx_test_len(const char *s) {
+	dx_size n = 0;
+	while (s[n] != 0) n++;
+	return n;
+}
+static void dx_test_say(int err, const char *a, const char *b) {
+	dx_sb sb = dx_sb_new();
+	dx_sb_push_bytes(&sb, a, dx_test_len(a));
+	dx_sb_push_bytes(&sb, b, dx_test_len(b));
+	dx_string s = dx_sb_into_string(&sb);
+	if (err) dx_eprint(s); else dx_print(s);
+	dx_str_drop(s);
+}
+static int dx_run_test(const char *name) {
+`)
+	for _, t := range tests {
+		inst := g.fnInsts[g.instKey(t, nil)]
+		fmt.Fprintf(out, "\tif (dx_test_eq(name, \"%s\")) {\n", t.Name())
+		if t.Sig.Result == nil {
+			fmt.Fprintf(out, "\t\t%s();\n\t\treturn 0;\n\t}\n", inst.name)
+			continue
+		}
+		rt := g.cType(t.Sig.Result)
+		fmt.Fprintf(out, "\t\t%s r = %s();\n\t\tif (r.tag == 1) {\n", rt, inst.name)
+		out.WriteString("\t\t\tdx_sb sb_ = dx_sb_new();\n")
+		out.WriteString("\t\t\tdx_sb_push_bytes(&sb_, \"error: \", 7);\n")
+		out.WriteString(g.testErrs[t])
+		out.WriteString("\t\t\tdx_string m = dx_sb_into_string(&sb_);\n\t\t\tdx_eprint(m);\n\t\t\tdx_str_drop(m);\n\t\t\treturn 1;\n\t\t}\n\t\treturn 0;\n\t}\n")
+	}
+	out.WriteString("\tdx_test_say(1, \"no such test: \", name);\n\treturn 2;\n}\n")
+	g.emitInits(out)
+	out.WriteString("\nint dx_test_main(int argc, char **argv) {\n")
+	g.callInits(out)
+	out.WriteString(`	if (argc == 2 && dx_test_eq(argv[1], "--list")) {
+		for (int i = 0; dx_test_names[i]; i++) dx_test_say(0, dx_test_names[i], "");
+		return 0;
+	}
+	if (argc == 3 && dx_test_eq(argv[1], "--run")) return dx_run_test(argv[2]);
+	/* No benches and no fuzzing here: they need the hosted runtime. */
+	if (argc == 2 && (dx_test_eq(argv[1], "--list-benches") || dx_test_eq(argv[1], "--list-fuzz"))) return 0;
+	dx_test_say(1, "usage: --list | --run NAME", "");
+	return 2;
+}
 `)
 }
 
@@ -2060,7 +2129,7 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 	inst := g.fnInsts[g.instKey(mainFn, nil)]
 	g.emitInits(out)
-	if g.info.Target.IsFreestanding() {
+	if g.info.Target.NoTasks() {
 		// No main and no scheduler: the host calls dx_start, on its own
 		// stack, and a main that returns an error panics with it.
 		out.WriteString("\nvoid dx_start(void) {\n")

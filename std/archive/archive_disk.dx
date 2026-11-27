@@ -1,4 +1,4 @@
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 // What writes to the file system (std/os), which a target with no
 // system does not have: the rest reads and writes archives in memory.

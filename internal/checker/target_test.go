@@ -17,8 +17,16 @@ import (
 // both belongs to exactly the targets its suffix names.
 func TestFileSelectionMatrix(t *testing.T) {
 	all := target.All()
-	if len(all) != len(target.OSNames())*len(target.ArchNames()) || len(all) < 10 {
-		t.Fatalf("the matrix has %d targets", len(all))
+	pairs := 0
+	for _, o := range target.OSNames() {
+		for _, a := range target.ArchNames() {
+			if target.Pairs(o, a) {
+				pairs++
+			}
+		}
+	}
+	if len(all) != pairs || len(all) < 10 {
+		t.Fatalf("the matrix has %d targets, of %d pairs", len(all), pairs)
 	}
 	for _, tg := range all {
 		for _, name := range []string{"a.dx", "snake_case.dx", "a_plan9.dx", "a_windows_386.dx"} {
@@ -171,6 +179,7 @@ func TestTargetSelectsPackageFiles(t *testing.T) {
 		"plat_bsd.dx":     "@build(os == \"openbsd\" || os == \"freebsd\" || os == \"netbsd\")\n\nfn platform() -> string { return \"bsd\" }\n",
 		"plat_windows.dx": "fn platform() -> string { return \"windows\" }\n",
 		"plat_none.dx":    "fn platform() -> string { return \"none\" }\n",
+		"plat_wasi.dx":    "fn platform() -> string { return \"wasi\" }\n",
 		"word_arm64.dx":   "fn word() -> string { return \"arm64\" }\n",
 		"word_other.dx":   "@build(arch != \"arm64\")\n\nfn word() -> string { return \"other\" }\n",
 		// A suffix and a condition must both hold.

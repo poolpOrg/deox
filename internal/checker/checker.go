@@ -754,6 +754,13 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			fo.Pkg = p.Package
 			fo.Pub = d.Pub
 			fo.Extern = d.Extern
+			if d.Extern != "" && c.cfg.Target.IsWasm() {
+				// ffi's C types are the 64-bit systems' (c_size_t is size),
+				// and wasm32's C is 32-bit: a call would pass the wrong
+				// widths.
+				c.file = f.Name
+				c.errorf(d.At, "%s is a C function, and calling C from %s is not supported yet", d.Name, c.cfg.Target)
+			}
 			fo.Builtin = hasAttr(d.Attrs, "builtin")
 			if d.Receiver == nil && d.Owner == nil {
 				c.declare(p.Scope, d.Name, fo, d.At)
@@ -1949,7 +1956,10 @@ func (c *Checker) embed(vd *valueDecl, want types.Type) bool {
 // the host's there; it calls into the program from whatever context it
 // runs.
 func (c *Checker) hosted(pos token.Pos, what string) {
-	if c.cfg.Target.IsFreestanding() {
+	switch {
+	case c.cfg.Target.IsFreestanding():
 		c.errorf(pos, "%s needs tasks, and %s has none: a freestanding program is called by its host, which does its own scheduling", what, c.cfg.Target)
+	case c.cfg.Target.NoTasks():
+		c.errorf(pos, "%s needs tasks, and %s has none yet: a WebAssembly program runs on one thread, with no scheduler under it", what, c.cfg.Target)
 	}
 }

@@ -1,7 +1,7 @@
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 // The lanes of Argon2 computed by as many tasks, for a target that has
-// them; argon2_none.dx computes them in turn where there are none.
+// them; argon2_flat.dx computes them in turn where there are none.
 
 import "subtle"
 import "sync"

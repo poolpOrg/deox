@@ -1,7 +1,7 @@
 // permessage-deflate (RFC 7692): the negotiation, and the two ends of
 // the compressed stream.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 import "flate"
 import "strings"

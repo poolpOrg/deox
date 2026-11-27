@@ -1,4 +1,4 @@
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 // The part of time that asks the system: its clocks, sleeping, the
 // timers and tickers that run as tasks, and the local zone.

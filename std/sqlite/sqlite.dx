@@ -37,7 +37,7 @@
 // A database locked by another connection is waited for up to the busy
 // timeout and is then an error of kind Busy.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 import "context"
 import "ffi"

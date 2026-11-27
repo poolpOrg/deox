@@ -57,7 +57,7 @@
 // pseudo-header out of place or twice, a content-length that is not
 // the length of the DATA, an :authority and a Host that differ.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "http"
 import "time"
 

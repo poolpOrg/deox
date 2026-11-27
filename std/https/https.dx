@@ -34,7 +34,7 @@
 // says nothing, or half of a ClientHello, is closed like one that
 // sends half a request line.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "context"
 import "http"
 import "http2"

@@ -49,7 +49,7 @@
 // asks this side to compress with a smaller one is declined, and the
 // connection goes on without compression.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "base64"
 import "context"
 import "http"

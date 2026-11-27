@@ -12,7 +12,7 @@
 // name; a bool flag is --name alone, or --name=false. -- ends the
 // flags; what follows, and anything that is not a flag, is positional.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 import "os"
 import "strings"
 import "time"

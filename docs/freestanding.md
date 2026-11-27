@@ -350,6 +350,31 @@ The steps, after the first three of the freestanding build:
    driver's flags for clang's wasm target and a wasi-libc sysroot. Test:
    the standard library's computation packages run their tests under
    wasmtime.
+
+   *Done.* The target is `wasi/wasm32`. It is built on the freestanding
+   runtime, so the checker treats it as `none` (no tasks, no channels,
+   the system's packages have no file), and on a host of its own,
+   `runtime/deox_wasi.c`: the five hooks over wasi-libc, hash keys from
+   WASI's entropy, the stack's limit from wasm-ld's `__stack_low`, and
+   `main`. `deox build -target wasi/wasm32` writes a `.wasm` module
+   (`internal/wasmbuild`: clang for `wasm32-wasip1` against the sysroot
+   of `-sysroot`, `$WASI_SYSROOT`, a system's wasi-libc package or the
+   wasi-sdk), with an 8 MiB stack below the data. `deox test -target
+   wasi/wasm32` runs each test in a wasmtime of its own (`$DEOX_WASMTIME`
+   else wasmtime): over the standard library, 42 packages run 371 tests
+   and pass, 25 are the system's and have no file there, and 15 build
+   but have tests that need what WebAssembly has not been given yet (a
+   file, a task, a random key), which are skipped and say so.
+   `TestWasm` and `TestWasmTests` hold it.
+
+   The size question was answered by not asking it: `size` stays 64
+   bits on wasm32, a `uint64_t` wider than C's `size_t`, so a program
+   means the same there as everywhere, and pointers are 32 bits
+   (`target.PointerBits`, `SizeBits`). Calling C is refused for now,
+   since ffi's C types are the 64-bit systems'. The LLVM backend is not
+   used. A recursion that exhausts the engine's own call stack ends in
+   wasmtime's trap for it, which is safe; the shadow stack in linear
+   memory is what the prologue check guards.
 2. **Files, clocks and randomness** through WASI, so that `os` and
    `time` build there. Test: the examples that only read and write
    files (`gz`, `tar`, `csv`, `diff`, `md`) run unchanged.

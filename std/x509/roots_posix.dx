@@ -1,4 +1,4 @@
-@build(os != "windows" && os != "none")
+@build(os != "windows" && os != "none" && os != "wasi")
 
 // Has store trust what the system does: the library knows where the
 // system's roots are.

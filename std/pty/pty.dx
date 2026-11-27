@@ -22,7 +22,7 @@
 //
 // POSIX systems only; on another every call here returns an error.
 
-@build(os != "none")
+@build(os != "none" && os != "wasi")
 
 import "io"
 import "os"

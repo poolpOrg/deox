@@ -76,6 +76,7 @@ type treeResult struct {
 	passed   int
 	failed   int
 	noTests  bool
+	skipped  string // why a package of a target without the system was not tested
 	coverage string // "coverage: 96.5% of statements", "" without -cover
 	profile  string // where its coverage profile was written
 }
@@ -83,6 +84,8 @@ type treeResult struct {
 var (
 	treeSummary = regexp.MustCompile(`(?m)^(?:ok|FAIL): (?:([0-9]+) passed)?(?:, )?(?:([0-9]+) failed)?(?:, (coverage: .*))?$`)
 	treeNoTests = regexp.MustCompile(`(?m)^no tests in `)
+	treeNoFiles = regexp.MustCompile(`(?m)^no files for (\S+) in `)
+	treeNeeds   = regexp.MustCompile(`(?m)^no tests run for (\S+) in `)
 )
 
 // testTree is `deox test [flags] DIR/...`: the tests of every package
@@ -113,6 +116,9 @@ func testTree(root string, jobs int, verbose, bench bool, mode string, cov *cove
 	}
 	defer os.RemoveAll(tmp)
 	args := []string{"test", "-backend=" + backend}
+	if tgt.IsWasm() {
+		args = append(args, "-target", tgt.String())
+	}
 	if mode == "release" {
 		args = append(args, "-O")
 	} else {
@@ -168,6 +174,10 @@ func testTree(root string, jobs int, verbose, bench bool, mode string, cov *cove
 				r.passed, _ = strconv.Atoi(string(m[1]))
 				r.failed, _ = strconv.Atoi(string(m[2]))
 				r.coverage = string(m[3])
+			} else if m := treeNoFiles.FindSubmatch(r.output); m != nil {
+				r.noTests, r.skipped = true, "not for "+string(m[1])
+			} else if m := treeNeeds.FindSubmatch(r.output); m != nil {
+				r.noTests, r.skipped = true, "its tests need what "+string(m[1])+" does not have"
 			} else if treeNoTests.Match(r.output) {
 				r.noTests = true
 			}
@@ -193,6 +203,8 @@ func testTree(root string, jobs int, verbose, bench bool, mode string, cov *cove
 				what = fmt.Sprintf("%d passed, %d failed", r.passed, r.failed)
 			}
 			fmt.Fprintf(stdout, "FAIL  %-*s  %s\n", width, r.dir, what)
+		case r.skipped != "":
+			fmt.Fprintf(stdout, "-     %-*s  %s\n", width, r.dir, r.skipped)
 		case r.noTests:
 			fmt.Fprintf(stdout, "-     %-*s  no tests\n", width, r.dir)
 		default:

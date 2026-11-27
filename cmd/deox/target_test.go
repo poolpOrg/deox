@@ -54,6 +54,7 @@ func TestTriples(t *testing.T) {
 		"windows/arm64":    {"aarch64-w64-mingw32", "aarch64-windows-gnu"},
 		"none/amd64":       {"x86_64-unknown-none", "x86_64-freestanding-none"},
 		"none/arm64":       {"aarch64-unknown-none", "aarch64-freestanding-none"},
+		"wasi/wasm32":      {"wasm32-wasip1", "wasm32-wasi"},
 	}
 	for s, w := range want {
 		tg, err := target.Parse(s)
@@ -67,8 +68,8 @@ func TestTriples(t *testing.T) {
 		if tg.Triple() != w[0] || tg.ZigTriple() != w[1] {
 			t.Errorf("%s: triples %q and %q, want %q and %q", s, tg.Triple(), tg.ZigTriple(), w[0], w[1])
 		}
-		if tg.PointerBits() != 64 {
-			t.Errorf("%s: %d-bit pointers", s, tg.PointerBits())
+		if want := map[bool]int{true: 32, false: 64}[tg.Arch == "wasm32"]; tg.PointerBits() != want || tg.SizeBits() != 64 {
+			t.Errorf("%s: %d-bit pointers and a %d-bit size", s, tg.PointerBits(), tg.SizeBits())
 		}
 	}
 	if len(want) != len(target.All())+2 {

@@ -44,7 +44,7 @@ func TestCrossObjects(t *testing.T) {
 		}
 	})
 	for _, tg := range targets {
-		if tg.IsHost() || tg.IsFreestanding() {
+		if tg.IsHost() || tg.NoTasks() {
 			// none has no runtime to compile against yet
 			// (docs/freestanding.md); TestStdSortsForNone checks for it.
 			continue
