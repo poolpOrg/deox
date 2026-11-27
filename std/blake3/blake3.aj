@@ -486,7 +486,7 @@ pub fn (h: inout Hasher) update_bytes(data: []u8) {
 /// update, as the io.Writer interface spells it.
 pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
     h.update(data)
-    return Ok(())
+    return Ok
 }
 
 // The root of the tree over everything fed so far: the chunk in

@@ -42,7 +42,7 @@ fn (a: inout Account) apply(c: Command) -> Result[(), BankError] {
         Rename(to)       => a.owner = to.copy()
         Close            => return Err(Closed)
     }
-    return Ok(())
+    return Ok
 }
 
 fn amount(text: string) -> Result[int, BankError] {
@@ -67,7 +67,7 @@ fn Command.parse(line: string) -> Result[Command, BankError] {
 fn run(a: inout Account, line: string) -> Result[(), BankError] {
     let c = Command.parse(line)?
     a.apply(c)?
-    return Ok(())
+    return Ok
 }
 
 fn main() {

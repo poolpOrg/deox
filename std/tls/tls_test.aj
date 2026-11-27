@@ -195,7 +195,7 @@ fn run_echo(l: own Listener, out: own chan string) {
 }
 
 @test fn client_and_server_talk_both_ways() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
     let served = chan string(1)
@@ -223,7 +223,7 @@ fn run_echo(l: own Listener, out: own chan string) {
     let verdict = <-served or "nothing"
     assert(verdict == "ok: hello from the client|no client certificate|0", verdict)
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 fn greet(l: own Listener, n: int) {
@@ -234,7 +234,7 @@ fn greet(l: own Listener, n: int) {
 }
 
 @test fn the_address_is_verified_when_no_name_is_given() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
     spawn greet(l, 3)
@@ -256,7 +256,7 @@ fn greet(l: own Listener, n: int) {
         Err(e) => assert(kind(e) == "config: no server name to verify the certificate against", kind(e))
     }
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 @test fn names_and_addresses_are_told_apart() {
@@ -313,7 +313,7 @@ fn refusal(dir: string, cert: string, cfg: Config, server_name: string) -> (stri
 }
 
 @test fn bad_certificates_are_refused() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let trusting = client_cfg(dir)
 
     let (good, good_server) = refusal(dir, "server", trusting, "localhost")
@@ -374,11 +374,11 @@ fn refusal(dir: string, cert: string, cfg: Config, server_name: string) -> (stri
     let (skipped, _) = refusal(dir, "expired", blind, "whatever.example")
     assert(skipped == "ok", f"insecure_skip_verify: {skipped}")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 @test fn bad_configurations_are_refused() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     match server_context(config()) {
         Ok(_)  => panic("a server without a certificate")
         Err(e) => assert(kind(e) == "config: a server needs a certificate", kind(e))
@@ -422,7 +422,7 @@ fn refusal(dir: string, cert: string, cfg: Config, server_name: string) -> (stri
         Err(e) => assert(strings.starts_with(kind(e), "config: "), kind(e))
     }
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -449,7 +449,7 @@ fn who(l: own Listener, n: int, out: own chan string) {
 }
 
 @test fn a_server_can_require_a_client_certificate() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     mut cfg = server_cfg(dir, "server")
     cfg.require_client_cert = true
     cfg.roots_file = dir + "/ca.pem"
@@ -500,7 +500,7 @@ fn who(l: own Listener, n: int, out: own chan string) {
     let third = <-seen or "nothing"
     assert(third == "certificate: unable to get local issuer certificate", f"the server said: {third}")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -523,7 +523,7 @@ fn alpn_seen(l: own Listener, n: int, out: own chan string) {
 }
 
 @test fn alpn_picks_the_servers_first_common_protocol() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     mut cfg = server_cfg(dir, "server")
     cfg.alpn.push("h2")
     cfg.alpn.push("http/1.1")
@@ -556,7 +556,7 @@ fn alpn_seen(l: own Listener, n: int, out: own chan string) {
     let refused = <-seen or "nothing"
     assert(strings.starts_with(refused, "protocol: "), f"the server refused: {refused}")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -590,7 +590,7 @@ fn send_in_pieces(c: inout Conn, data: string) -> Result[(), Error] {
         }
     }
     assert(updates > 0, "the transfer was long enough to change keys")
-    return Ok(())
+    return Ok
 }
 
 let transfer: size = 3 * 1024 * 1024
@@ -640,7 +640,7 @@ fn big_client_task(ctx: own Context, addr: own string, seed: int, out: own chan 
 }
 
 @test fn megabytes_cross_many_connections_at_once() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let conns = 8
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
@@ -656,7 +656,7 @@ fn big_client_task(ctx: own Context, addr: own string, seed: int, out: own chan 
         assert(r == "ok: fine", r)
     }
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -697,7 +697,7 @@ fn s_server_once(dir: string, options: string, body: fn(string) -> Result[(), Er
             break
         }
     }
-    let outcome = if accepting { body(addr) } else { Ok(()) }
+    let outcome = if accepting { body(addr) } else { Ok }
     // Give the server the time to print what it has just read.
     if accepting { time.sleep(100 * time.millisecond) }
     discard child.kill()
@@ -708,7 +708,7 @@ fn s_server_once(dir: string, options: string, body: fn(string) -> Result[(), Er
 }
 
 @test fn talks_to_openssl_s_server() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     for version in strings.split("TLSv1.3 TLSv1.2", " ") {
         let flag = if version == "TLSv1.3" { "-tls1_3" } else { "-tls1_2" }
         // -rev answers every line with the line reversed.
@@ -728,16 +728,16 @@ fn s_server_once(dir: string, options: string, body: fn(string) -> Result[(), Er
                 assert(back == strings.reverse(f"line {i} of a longer conversation"), f"line {i} came back as {back}")
             }
             c.close()
-            return Ok(())
+            return Ok
         })?
         assert(started.len() > 0, "openssl s_server did not start")
     }
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 @test fn key_updates_reach_the_peer() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     // -msg prints every handshake message the server sends or reads.
     let printed = with_s_server(dir, "-rev -msg", fn(addr) {
         mut c = client(net.dial(addr)?, client_cfg(dir), "localhost")?
@@ -751,7 +751,7 @@ fn s_server_once(dir: string, options: string, body: fn(string) -> Result[(), Er
         c.send("again\n")?
         assert(recv_line(&c)? == "niaga", "and under the ones after")
         c.close()
-        return Ok(())
+        return Ok
     })?
     assert(printed.len() > 0, "openssl s_server did not start")
     // Three from this client, read by the server, and the server's
@@ -769,11 +769,11 @@ fn s_server_once(dir: string, options: string, body: fn(string) -> Result[(), Er
         c.send("still here\n")?
         assert(recv_line(&c)? == "ereh llits", "the session survived the refusal")
         c.close()
-        return Ok(())
+        return Ok
     })?
     assert(started.len() > 0, "openssl s_server did not start")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 fn line_server(l: own Listener, out: own chan string) {
@@ -808,7 +808,7 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
 }
 
 @test fn talks_to_openssl_s_client() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
     let seen = chan string(1)
@@ -820,14 +820,14 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
     assert(strings.contains(stdout, "from aljuna"), f"s_client read: {stdout} {stderr}")
     assert(status == 0, f"s_client ended with {status}: {stderr}")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
 // Versions
 
 @test fn old_versions_are_refused() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     // A server with the default minimum, and a TLS 1.1 client.
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
@@ -856,7 +856,7 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
             Ok(c)  => panic("spoke " + c.version())
             Err(e) => assert(strings.starts_with(kind(e), "protocol: "), kind(e))
         }
-        return Ok(())
+        return Ok
     })?
     if old_server.len() == 0 { print("note: this openssl cannot serve TLS 1.1; the client side of the refusal was not tested") }
     // And one that wants 1.3 against a 1.2 server.
@@ -867,11 +867,11 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
             Ok(c)  => panic("spoke " + c.version())
             Err(e) => assert(strings.starts_with(kind(e), "protocol: "), kind(e))
         }
-        return Ok(())
+        return Ok
     })?
     assert(started.len() > 0, "openssl s_server did not start")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -900,7 +900,7 @@ fn talk_later(l: own Listener, go: own chan ()) {
 }
 
 @test fn a_context_ends_a_handshake_and_a_read() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let stop = chan ()(1)
     let silent = net.listen("127.0.0.1:0")?
     let silent_addr = silent.addr()
@@ -941,7 +941,7 @@ fn talk_later(l: own Listener, go: own chan ()) {
     go <- ()
     assert(c.recv(10)? == "", "and ended cleanly")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -966,7 +966,7 @@ fn not_tls(l: own net.Listener) {
 }
 
 @test fn a_stream_cut_short_is_an_error() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
     spawn hang_up(l, 2)
@@ -1009,7 +1009,7 @@ fn not_tls(l: own net.Listener) {
         Err(e) => assert(strings.starts_with(kind(e), "protocol: ") && strings.contains(kind(e), "wrong version number"), kind(e))
     }
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 fn never_reads(l: own Listener, go: own chan ()) {
@@ -1019,7 +1019,7 @@ fn never_reads(l: own Listener, go: own chan ()) {
 }
 
 @test fn close_does_not_wait_for_a_peer_that_is_gone_or_stuck() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", server_cfg(dir, "server"))?
     let addr = l.addr()
     let go = chan ()(1)
@@ -1059,5 +1059,5 @@ fn never_reads(l: own Listener, go: own chan ()) {
     d.close()
     assert(time.since(again) < 2 * time.second, "close returned with the peer gone")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }

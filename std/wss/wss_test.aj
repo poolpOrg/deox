@@ -88,7 +88,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
 }
 
 @test fn wss_is_websocket_over_tls() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let l = match https.listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key")) {
         Ok(l)  => l
         Err(e) => panic(e.message())
@@ -151,7 +151,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     }
     ctx.cancel()
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 @test fn one_dial_takes_both_schemes() -> Result[(), Error] {
@@ -177,5 +177,5 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
         Err(e) => assert(e.message() == "websocket: a WebSocket URL without a host", e.message())
     }
     ctx.cancel()
-    return Ok(())
+    return Ok
 }

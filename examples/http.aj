@@ -59,5 +59,5 @@ fn main() -> Result[(), Error] {
     }
     let r = http.post(base + "/shout", "text/plain", "quiet words")?
     print(f"{r.status} {r.reason}: {r.body} ({r.headers.get("content-type") or "?"})")
-    return Ok(())
+    return Ok
 }

@@ -48,7 +48,7 @@ fn (a: inout Account) apply(c: Command) -> Result[(), BankError] {
         Rename(to)       => a.owner = to.copy()
         Close            => return Err(Closed)
     }
-    return Ok(())
+    return Ok
 }
 
 fn amount(text: string) -> Result[int, BankError] {
@@ -73,7 +73,7 @@ fn Command.parse(line: string) -> Result[Command, BankError] {
 fn run(a: inout Account, line: string) -> Result[(), BankError] {
     let c = Command.parse(line)?
     a.apply(c)?
-    return Ok(())
+    return Ok
 }
 
 fn main() {
@@ -257,12 +257,12 @@ returns it at once; otherwise the expression is the value.
 fn run(a: inout Account, line: string) -> Result[(), BankError] {
     let c = Command.parse(line)?
     a.apply(c)?
-    return Ok(())
+    return Ok
 }
 ```
 
 `()` is the unit type, for a function that succeeds with nothing to
-return. `or` works on a `Result` as it does on an `Option`.
+return, and a bare `Ok` is `Ok(())`, its success. `or` works on a `Result` as it does on an `Option`.
 
 A `Result` cannot be dropped on the floor. Calling a fallible function
 and ignoring what it returns is a compile error, shown in the next

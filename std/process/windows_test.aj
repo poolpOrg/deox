@@ -21,7 +21,7 @@ import "strings"
     let there = os.stat(strings.trim_space(lines.get(0) or ""))?
     let wanted = os.stat(os.temp_dir())?
     assert(there.is_dir && wanted.is_dir && there.inode == wanted.inode, "ran in the temporary directory")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_signal_to_oneself_arrives_on_the_channel() -> Result[(), Error] {
@@ -29,7 +29,7 @@ import "strings"
     os.kill(os.pid(), os.Signal.Interrupt)?
     let got = <-ch or panic("the channel closed")
     assert(got == os.Signal.Interrupt, "the signal arrived")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_batch_file_is_not_run() -> Result[(), Error] {
@@ -40,5 +40,5 @@ import "strings"
         Err(_)  => { }
     }
     os.remove(path)?
-    return Ok(())
+    return Ok
 }

@@ -279,7 +279,7 @@ fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()
-        return Ok(())
+        return Ok
     }
     mut flags = flag.set("pipe", "primes by last digit, through a pipeline of tasks")
     flags.int("workers", "w", 4, "number of testing tasks")
@@ -312,5 +312,5 @@ fn main() -> Result[(), Error] {
         eprint("pipe: a stage did not stop")
         os.exit(1)
     }
-    return Ok(())
+    return Ok
 }

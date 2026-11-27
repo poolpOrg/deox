@@ -79,7 +79,7 @@ struct Parser {
 fn (p: inout Parser) enter(at: size) -> Result[(), Error] {
     if p.depth >= max_nesting { return Err(TooDeep(at: at, limit: max_nesting)) }
     p.depth += 1
-    return Ok(())
+    return Ok
 }
 
 fn fail[T](at: size, msg: string) -> Result[T, Error] {

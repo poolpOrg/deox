@@ -35,7 +35,7 @@ fn refused(data: string) -> string {
     assert(compress("hello", 9) == unhex("78dacb48cdc9c90700062c0215"), hex.encode(compress("hello", 9)))
     assert(compress("", 6) == unhex("789c030000000001"), hex.encode(compress("", 6)))
     assert(compress("hello", 0)[..2] == "\x78\x01" && compress("hello", 3)[..2] == "\x78\x5e", "the other header pairs")
-    return Ok(())
+    return Ok
 }
 
 @test fn round_trips() -> Result[(), Error] {
@@ -53,7 +53,7 @@ fn refused(data: string) -> string {
             assert(decompress(compress(data, level))? == data, f"{data.len()} bytes at level {level}")
         }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn refuses_damaged_streams() {

@@ -104,7 +104,7 @@ pub fn (m: inout Mac[H]) update_bytes(data: []u8) {
 /// update, as the io.Writer interface spells it.
 pub fn (m: inout Mac[H]) write(data: string) -> Result[(), io.Error] {
     m.inner.update(data)
-    return Ok(())
+    return Ok
 }
 
 /// The tag of everything fed so far, as raw bytes, as long as the

@@ -49,7 +49,7 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
     assert(transcript == f"{name}\r\n24 80\r\nhello\r\ngot:hello\r\n", f"the transcript is {transcript}")
     assert(s.wait()? == 0, "and the child exits 0")
     assert(s.read(100)? == "", "after the end, the end again")
-    return Ok(())
+    return Ok
 }
 
 @test fn the_child_is_told_of_a_resize() -> Result[(), io.Error] {
@@ -61,7 +61,7 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
     seen.push(s.read_all()?)
     assert(strings.contains(seen.into_string(), "40 120\r\n"), "SIGWINCH arrived and the new size is the terminal's")
     assert(s.wait()? == 3, "the child's own exit code")
-    return Ok(())
+    return Ok
 }
 
 @test fn output_ends_when_the_child_does() -> Result[(), io.Error] {
@@ -77,7 +77,7 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
     time.sleep(time.milliseconds(50))
     stubborn.kill()?
     assert(stubborn.wait()? == 137, "and a kill with SIGKILL")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_command_that_cannot_run_is_an_error() {
@@ -101,7 +101,7 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
     mut s = start(c, standard())?
     assert(s.read_all()? == "/\r\nforty two\r\n", "the command's directory and environment")
     discard s.wait()?
-    return Ok(())
+    return Ok
 }
 
 @test fn a_master_alone() -> Result[(), io.Error] {
@@ -117,7 +117,7 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
     let tty = os.open(m.slave_name())?
     m.resize(term.Size{ rows: 10, cols: 20 })?
     assert(term.is_terminal(tty) && (term.size(tty)?).cols == 20, "the slave end")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_read_can_be_stopped() -> Result[(), io.Error] {
@@ -133,7 +133,7 @@ fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.E
         Err(Cancelled) => { }
         _              => panic("want the read cancelled")
     }
-    return Ok(())
+    return Ok
 }
 
 fn open_descriptors() -> size {
@@ -144,7 +144,7 @@ fn open_descriptors() -> size {
 @test fn nothing_is_left_open() -> Result[(), io.Error] {
     if open_descriptors() == 0 {
         print("no /proc/self/fd here: descriptors are not counted")
-        return Ok(())
+        return Ok
     }
     // Once before counting: the first start may open what stays open.
     mut first = start(sh("exit 0"), standard())?
@@ -162,5 +162,5 @@ fn open_descriptors() -> size {
     }
     let after = open_descriptors()
     assert(after == before, f"{before} descriptors before 200 sessions, {after} after")
-    return Ok(())
+    return Ok
 }

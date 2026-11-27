@@ -160,7 +160,7 @@ fn selftest() -> Result[(), Error] {
     let failed = int((v.get("failed") or return Err(ReportError.Missing(field: "failed"))).as_number() or 0.0)
     print(f"{results.len()} checked, {failed} failed")
     ctx.cancel()
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
@@ -190,5 +190,5 @@ fn main() -> Result[(), Error] {
     for c in checks {
         if !c.outcome.ok() { os.exit(1) }
     }
-    return Ok(())
+    return Ok
 }

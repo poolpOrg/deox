@@ -161,7 +161,7 @@ fn (p: Parser) unexpected(wanted: string) -> CalcError {
 // finish checks that the whole line was used.
 fn (p: Parser) finish() -> Result[(), CalcError] {
     if p.at + 1 != p.toks.len() { return Err(p.unexpected("an operator")) }
-    return Ok(())
+    return Ok
 }
 
 // power returns how tightly an operator binds on its left and right;
@@ -382,7 +382,7 @@ fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()
-        return Ok(())
+        return Ok
     }
     if args.len() > 1 {
         eprint("usage: calc | calc selftest")
@@ -393,5 +393,5 @@ fn main() -> Result[(), Error] {
     while let Some(line) = lines.read_line()? {
         report(&s, line, false)
     }
-    return Ok(())
+    return Ok
 }

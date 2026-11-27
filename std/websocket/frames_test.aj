@@ -28,7 +28,7 @@ fn (w: inout Wire) read(max: size) -> Result[string, io.Error] {
 
 fn (w: inout Wire) write(data: string) -> Result[(), io.Error] {
     w.out <- data.copy()
-    return Ok(())
+    return Ok
 }
 
 fn (w: inout Wire) set_stop(stop: chan ()) { }

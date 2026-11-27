@@ -256,7 +256,7 @@ fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() >= 2 && (args.get(1) or "") == "selftest" {
         selftest()
-        return Ok(())
+        return Ok
     }
     if args.len() < 2 {
         eprint("usage: chip8 ROM [CYCLES] | chip8 selftest")
@@ -271,5 +271,5 @@ fn main() -> Result[(), Error] {
     print(m.screen())
     print(m.registers())
     print(f"ran {ran} instructions")
-    return Ok(())
+    return Ok
 }

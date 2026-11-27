@@ -165,7 +165,7 @@ fn (w: inout Wire) send(data: string) -> Result[(), sql.Error] {
         Gone      => return Err(fail(sql.Kind.Connection, "the connection is closed"))
     }
     return match r {
-        Ok(_)  => Ok(())
+        Ok(_)  => Ok
         Err(e) => {
             w.broken = true
             Err(io_failed("writing to the server", e.message()))
@@ -194,7 +194,7 @@ fn (w: inout Wire) fill(n: size) -> Result[(), sql.Error] {
         }
         w.pending = w.pending + chunk
     }
-    return Ok(())
+    return Ok
 }
 
 // One message: its type and its body. Memory follows what has
@@ -369,7 +369,7 @@ fn (w: inout Wire) authenticate(o: Options) -> Result[(), sql.Error] {
         if code == 0 {
             // A server that asked for SCRAM must have proved itself.
             if asked && !proved { return Err(fail(sql.Kind.Connection, "the server ended SCRAM without proving that it knows the password")) }
-            return Ok(())
+            return Ok
         } else if code == 3 {
             if !o.allow_cleartext { return Err(fail(sql.Kind.Connection, "the server asks for the password in clear, which the options do not allow")) }
             mut sb = strbuf()
@@ -610,7 +610,7 @@ fn (s: inout Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
             if t[k] == 0 { return Err(fail(sql.Kind.Arguments, "a text with a NUL byte, which PostgreSQL does not store")) }
         }
     }
-    return Ok(())
+    return Ok
 }
 
 // Sends a cancel request for the session when the context is done
@@ -712,7 +712,7 @@ fn (s: inout Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.
         return Err(e.copy())
     }
     s.ran = true
-    return Ok(())
+    return Ok
 }
 
 fn (s: inout Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {

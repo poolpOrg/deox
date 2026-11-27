@@ -353,14 +353,14 @@ fn selftest() -> Result[(), string] {
         if seen.may_contain(f"key{i}") { strangers += 1 }
     }
     print(f"filter: {members} of 200 members found, {strangers} of 2000 strangers mistaken for one")
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         match selftest() {
-            Ok(_)    => return Ok(())
+            Ok(_)    => return Ok
             Err(why) => {
                 eprint(f"lru: {why}")
                 os.exit(1)
@@ -388,5 +388,5 @@ fn main() -> Result[(), Error] {
     print(f"{cap} entries: {replay(&bounded, ops)}")
     print(f"no bound: {replay(&all, ops)}")
     print(f"newest first: {strings.join(bounded.keys(), " ")}")
-    return Ok(())
+    return Ok
 }

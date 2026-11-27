@@ -26,7 +26,7 @@ fn pack(src: string, dst: string) -> Result[(), gzip.Error] {
     mut w = gzip.writer_with(os.create(dst)?, flate.default_level, h)?
     discard io.copy(&w, &input)?
     w.close()?
-    return Ok(())
+    return Ok
 }
 
 fn unpack(src: string, dst: string) -> Result[(), gzip.Error] {
@@ -37,7 +37,7 @@ fn unpack(src: string, dst: string) -> Result[(), gzip.Error] {
         if piece.len() == 0 { break }
         output.write(piece)?
     }
-    return Ok(())
+    return Ok
 }
 
 // noise is n bytes from a linear congruential generator.
@@ -76,7 +76,7 @@ fn row(name: string, data: string) -> Result[(), Error] {
     let file = gzip.compress(data, 6)
     exact = exact && gzip.decompress(file)? == data && zlib.decompress(zlib.compress(data, 6))? == data
     print(f"{name:-15}{data.len():8}{sizes.into_string()}{file.len():8}  {hash.crc32(data):08x}  {exact}")
-    return Ok(())
+    return Ok
 }
 
 fn verdict(file: string) -> string {
@@ -149,7 +149,7 @@ fn selftest() -> Result[(), Error] {
         Ok(data) => print(f"a bomb of {bomb.len()} bytes: accepted, {data.len()} bytes")
         Err(e)   => print(f"a bomb of {bomb.len()} bytes: rejected: {e.message()}")
     }
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
@@ -170,5 +170,5 @@ fn main() -> Result[(), Error] {
         eprint("usage: gz c IN OUT | gz d IN OUT | gz selftest")
         os.exit(2)
     }
-    return Ok(())
+    return Ok
 }

@@ -168,7 +168,7 @@ pub fn (f: File) lock() -> Result[(), io.Error] {
         pause_ns(wait)
         if wait < 50000000 { wait *= 2 }
     }
-    return Ok(())
+    return Ok
 }
 
 /// lock for the shared lock.
@@ -178,13 +178,13 @@ pub fn (f: File) lock_shared() -> Result[(), io.Error] {
         pause_ns(wait)
         if wait < 50000000 { wait *= 2 }
     }
-    return Ok(())
+    return Ok
 }
 
 /// Releases the lock this File holds; without one it does nothing.
 pub fn (f: File) unlock() -> Result[(), io.Error] {
     discard f.flock(0)?
-    return Ok(())
+    return Ok
 }
 
 // Parks the task for ns nanoseconds (time.sleep, which imports os).
@@ -428,7 +428,7 @@ pub fn read_dir(path: string) -> Result[List[DirEntry], io.Error] {
 
 /// Creates a directory and every missing parent.
 pub fn mkdir_all(path: string) -> Result[(), io.Error] {
-    if path.len() == 0 || exists(path) { return Ok(()) }
+    if path.len() == 0 || exists(path) { return Ok }
     match last_separator(path) {
         Some(i) => { if i > 0 { mkdir_all(path[..i])? } }
         None    => { }
@@ -442,7 +442,7 @@ pub fn mkdir_all(path: string) -> Result[(), io.Error] {
 pub fn remove_all(path: string) -> Result[(), io.Error] {
     let info = match lstat(path) {
         Ok(i)  => i
-        Err(_) => return Ok(())
+        Err(_) => return Ok
     }
     if info.is_dir {
         for name in list_dir(path)? {
@@ -650,7 +650,7 @@ fn walk_into(dir: string, out: inout List[string]) -> Result[(), io.Error] {
         }
         if descend { walk_into(p, &out)? }
     }
-    return Ok(())
+    return Ok
 }
 
 /// Copies a file's contents to dst, created or truncated.

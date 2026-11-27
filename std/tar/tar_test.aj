@@ -48,7 +48,7 @@ struct Mem {
 
 fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
-    return Ok(())
+    return Ok
 }
 
 fn kind_letter(k: Kind) -> string {
@@ -235,7 +235,7 @@ fn sample_listing() -> string {
     // Read in single bytes, the archive is the same.
     mut slow = reader(Src{ data: archive.copy(), pos: 0, step: 1 })
     assert(listing_of(&slow) == sample_listing(), "a source that trickles")
-    return Ok(())
+    return Ok
 }
 
 fn same(got: string, want: string) {
@@ -264,7 +264,7 @@ fn refusal(r: Result[(), Error]) -> string {
         Err(e) => e.message()
     }
     assert(why == "tar: the last member is 10 bytes short", "a short member fails it")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_writer_refuses_misuse() -> Result[(), Error] {
@@ -286,7 +286,7 @@ fn refusal(r: Result[(), Error]) -> string {
     assert(w.failure() == "tar: 1 bytes more than the header announced", "through io.Writer")
     assert(refusal(w.close()) == "tar: the last member is 5 bytes short", "closing a short member")
     assert(refusal(w.write_header(file("h", 0))) == "tar: the archive is closed", "after close")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_reader_refuses_bad_archives() -> Result[(), Error] {
@@ -319,7 +319,7 @@ fn refusal(r: Result[(), Error]) -> string {
     fixed.push(raw[157..512])
     let claimed = listing(fixed.into_string())
     assert(claimed == "tar: the extended header at byte 0 is 2097152 bytes, over the limit of 1048576\n", claimed)
-    return Ok(())
+    return Ok
 }
 
 // tree describes a directory: every path below it with its kind, mode,
@@ -407,7 +407,7 @@ fn failures(rep: Report) -> string {
     assert(rep2.failed.len() == 0, failures(rep2))
     assert(os.stat(base + "/masked/hello.txt")?.mode & 0o7777 == os.mode_kept(0o644, false) && os.stat(base + "/masked/sub/run.sh")?.mode & 0o7777 == os.mode_kept(0o750, false) && os.stat(base + "/masked/sub/deep")?.mode & 0o7777 == os.mode_kept(0o700, true), "modes less the umask")
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 // hostile is an archive of the given members: (kind, name, link).
@@ -456,7 +456,7 @@ fn attempt(base: string, members: [](Kind, string, string)) -> Result[string, Er
     mut r3 = over(unpack(sparse_gnu))
     assert(refusal_of(extract(&r3, base + "/c", small)) == "tar: sparse.bin would take the extraction past 2500 bytes", "a sparse bomb")
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 fn refusal_of(r: Result[Report, Error]) -> string {
@@ -535,7 +535,7 @@ fn fuzz_inputs() -> Result[List[string], Error] {
         }
     }
     assert(runs > 20000, f"{runs} runs")
-    return Ok(())
+    return Ok
 }
 
 // A linear congruential generator: the same mutations on every run.
@@ -592,7 +592,7 @@ fn mutate(g: inout Rng, good: string) -> string {
     for _ in 0..3000 {
         discard survive(mutate(&g, inputs[g.next(inputs.len())]))
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn mutated_archives_extract_inside() -> Result[(), Error] {
@@ -612,7 +612,7 @@ fn mutate(g: inout Rng, good: string) -> string {
         if os.is_dir(p) && !os.is_link(p) { discard os.chmod(p, 0o755) }
     }
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 @test fn hard_links_and_owners_are_recorded_and_restored() -> Result[(), Error] {
@@ -678,7 +678,7 @@ fn mutate(g: inout Rng, good: string) -> string {
     while let Some(h) = r4.next()? { seen3.push(f"{kind_letter(h.kind)} {h.name} [{h.link}]\n") }
     same(seen3.into_string(), "- x/alone []\n- x/one []\nd y/ []\nh y/second [x/one]\n")
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 // An archive of one file and one directory owned by uid:gid, and a
@@ -729,7 +729,7 @@ fn owned_archive(uid: int, gid: int) -> Result[string, Error] {
     }
     assert(os.read_file(base + "/kept/d/f")? == "hello", "the content")
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 @test fn an_atomic_extraction_replaces_files_whole() -> Result[(), Error] {
@@ -768,7 +768,7 @@ fn owned_archive(uid: int, gid: int) -> Result[string, Error] {
     assert(in_place.entries == swapped.entries && in_place.bytes == swapped.bytes && failures(in_place) == failures(swapped), failures(swapped))
     assert(untimed(tree(base + "/a")?) == untimed(tree(base + "/b")?), tree(base + "/b")?)
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 // A tree's listing without the times of its directories: one the
@@ -806,5 +806,5 @@ fn untimed(listing: string) -> string {
         }
     }
     assert(strings.starts_with(why, "tar: gzip: ") && strings.contains(why, "ends early"), why)
-    return Ok(())
+    return Ok
 }

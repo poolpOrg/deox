@@ -673,7 +673,7 @@ fn set_pss(pctx: *mut EVP_PKEY_CTX, pss: Pss) -> Result[(), Error] {
             }
         }
     }
-    return Ok(())
+    return Ok
 }
 
 /// The signature of msg under a private key, hashed with the hash the

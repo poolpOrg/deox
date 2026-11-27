@@ -95,7 +95,7 @@ fn done(r: Result[(), string]) -> string {
     assert(done(settle(dest + "/door", true)) == "a symbolic link is in the place of the directory", "a link for a directory")
     assert(done(settle(dest + "/nothing", true)) == "" && done(settle(dest + "/nothing", false)) == "", "nothing there")
     os.remove_all(dir)?
-    return Ok(())
+    return Ok
 }
 
 @test fn files_are_written_in_place_or_swapped_in() -> Result[(), Error] {
@@ -127,23 +127,23 @@ fn done(r: Result[(), string]) -> string {
     }
     assert(os.is_dir(root + "/d") && os.list_dir(root)?.len() == 2, "the directory stays and the temporary file is gone")
     // settle_replace removes nothing and refuses only a directory.
-    assert(settle_replace(target) == Ok(()) && os.exists(target), "a file may be replaced, and is still there")
+    assert(settle_replace(target) == Ok && os.exists(target), "a file may be replaced, and is still there")
     os.symlink("f", root + "/l")?
-    assert(settle_replace(root + "/l") == Ok(()) && os.is_link(root + "/l"), "so may a link")
-    assert(settle_replace(root + "/missing") == Ok(()), "and nothing")
+    assert(settle_replace(root + "/l") == Ok && os.is_link(root + "/l"), "so may a link")
+    assert(settle_replace(root + "/missing") == Ok, "and nothing")
     assert(settle_replace(root + "/d") == Err("a directory is in its place"), "a directory may not")
     // give: to the file's own owner always works; to another it works
     // for a privileged process and is passed over for any other.
     let me = os.stat(target)?
-    assert(give(target, me.uid, me.gid) == Ok(()), "to its own owner")
-    assert(give(target, 4242, 4343) == Ok(()), "to another: done or passed over, never a failure")
+    assert(give(target, me.uid, me.gid) == Ok, "to its own owner")
+    assert(give(target, 4242, 4343) == Ok, "to another: done or passed over, never a failure")
     let now = os.stat(target)?
     assert(now.uid == (if me.uid == 0 { 4242 } else { me.uid }), f"owner {now.uid}")
-    assert(give(root + "/l", me.uid, me.gid) == Ok(()) && os.stat(target)?.uid == now.uid, "a link is given itself, not what it points at")
+    assert(give(root + "/l", me.uid, me.gid) == Ok && os.stat(target)?.uid == now.uid, "a link is given itself, not what it points at")
     match give(root + "/missing", me.uid, me.gid) {
         Ok(_)    => panic("gave away a file that is not there")
         Err(why) => assert(strings.starts_with(why, "cannot set the owner"), why)
     }
     os.remove_all(root)?
-    return Ok(())
+    return Ok
 }

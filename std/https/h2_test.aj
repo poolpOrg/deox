@@ -42,7 +42,7 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
 }
 
 @test fn http2_is_spoken_when_both_ends_can() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())
@@ -104,5 +104,5 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
         Err(e)   => assert(strings.starts_with(e.message(), "http: unsupported HTTP/1.1"), e.message())
     }
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }

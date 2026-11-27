@@ -889,6 +889,9 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.info.Variants[e] = &VariantInfo{Enum: v.enum, Variant: v.variant}
 			return v
 		}
+		if o.Enum == c.resultType && o.Variant.Name == "Ok" {
+			return c.unitOk(e, o.Variant, want)
+		}
 		return op
 	}
 	c.errorf(e.At, "unexpected object %s", e.Name)
@@ -2107,6 +2110,11 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 			c.info.Uses[id] = vn
 			return c.variantValue(&operand{mode: variant, enum: vn.Enum, variant: vn.Variant, pos: id.At}, e, want)
 		}
+		if vn, ok := c.fn.scope.Lookup(id.Name).(*types.VariantName); ok && len(vn.Variant.Fields) > 0 {
+			// Ok(x) is the variant called, where a bare Ok is a value.
+			c.info.Uses[id] = vn
+			return c.variantValue(&operand{mode: variant, enum: vn.Enum, variant: vn.Variant, pos: id.At}, e, want)
+		}
 	}
 	if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
 		c.calleeSel = sel
@@ -2338,6 +2346,26 @@ func (c *Checker) hasDefault(t types.Type) bool {
 		}
 	}
 	return false
+}
+
+// unitOk is a bare Ok: Ok(()), the success of a Result[(), E] (SYNTAX
+// §9). Where a Result with a value is wanted it is refused, with the
+// form that carries one.
+func (c *Checker) unitOk(e *ast.Ident, v *types.Variant, want types.Type) *operand {
+	var t *types.Named
+	if wn, ok := want.(*types.Named); ok && wn.Origin() == c.resultType && len(wn.Args) == 2 {
+		if !types.Identical(wn.Args[0], types.Unit) {
+			c.errorf(e.At, "a bare Ok is Ok(()), and %s succeeds with a %s: write Ok(x)", wn, wn.Args[0])
+			return c.invalidOp(e.At)
+		}
+		t = wn
+	} else {
+		// E is left open until the expected type settles it, as for
+		// Ok(()) written out (fixOpen).
+		t = c.resultType.Instantiate([]types.Type{types.Unit, c.resultType.TypeParams[1]})
+	}
+	c.info.Variants[e] = &VariantInfo{Enum: t, Variant: v}
+	return &operand{mode: value, typ: t, pos: e.At, enum: t, variant: v}
 }
 
 // wantedVariant is the variant a bare name stands for where a value of

@@ -83,7 +83,7 @@ fn cleanup(path: string) {
     discard db.exec("insert into t (b) values (?)", [sql.blob(data)])?
     let back = db.query_row("select b, length(b) from t where id = 3", [])?
     assert(back.blob(0)? == data && back.int(1)? == 1048576, "a megabyte of blob")
-    return Ok(())
+    return Ok
 }
 
 @test fn decimals_and_times_are_exact_text() -> Result[(), sql.Error] {
@@ -95,7 +95,7 @@ fn cleanup(path: string) {
     let row = db.query_row("select amount, at, typeof(amount) from pay", [])?
     assert(row.decimal(0)? == amount && row.text(0)? == "1234567890123456789012345678.9012345678", "38 digits survive, where a REAL would keep 15")
     assert((row.time(1)?).equals(at) && row.text(1)? == "2026-11-19T18:30:15Z" && row.text(2)? == "text", "an instant as RFC 3339")
-    return Ok(())
+    return Ok
 }
 
 @test fn parameters_by_name_and_number() -> Result[(), sql.Error] {
@@ -112,7 +112,7 @@ fn cleanup(path: string) {
     assert(outcome(db.query_named("select :a", [sql.named("b", sql.int(1))])) == "arguments" && outcome(db.query("select ?, ?", [
         sql.int(1),
     ])) == "arguments", "a wrong name and a wrong count")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_value_is_never_sql() -> Result[(), sql.Error] {
@@ -124,7 +124,7 @@ fn cleanup(path: string) {
     assert(outcome(db.exec("insert into item values ('a'); drop table item", [])) == "arguments" && count(db, "item") == 1, "and two statements in one text are refused whole")
     assert(outcome(db.exec("insert into item values ('b'); -- a comment\n ; /* and another */ ", [])) == "ok", "a trailing semicolon and comments are not a second statement")
     assert(outcome(db.exec("", [])) == "arguments" && outcome(db.exec("  -- nothing", [])) == "arguments" && outcome(db.exec("select 1\x00; drop table item", [])) == "arguments", "nor is no statement, or a NUL in the text")
-    return Ok(())
+    return Ok
 }
 
 @test fn errors_carry_the_code() -> Result[(), sql.Error] {
@@ -150,7 +150,7 @@ fn cleanup(path: string) {
     discard db.exec("create table child (u integer references u(id))", [])?
     assert(code_of(db.exec("insert into child values (99)", [])) == 787, "foreign keys are enforced: SQLITE_CONSTRAINT_FOREIGNKEY")
     assert(count(db, "u") == 1, "and nothing of all that was stored")
-    return Ok(())
+    return Ok
 }
 
 @test fn transactions() -> Result[(), sql.Error] {
@@ -160,13 +160,13 @@ fn cleanup(path: string) {
     db.transaction(fn(tx) {
         discard tx.exec("update acct set balance = balance - ? where id = 1", [sql.int(60)])?
         discard tx.exec("update acct set balance = balance + ? where id = 2", [sql.int(60)])?
-        return Ok(())
+        return Ok
     })?
     assert((db.query_row("select balance from acct where id = 2", [])?).int(0)? == 60, "committed")
     let failed = db.transaction(fn(tx) {
         discard tx.exec("update acct set balance = balance + ? where id = 2", [sql.int(60)])?
         discard tx.exec("update acct set balance = balance - ? where id = 1", [sql.int(60)])?
-        return Ok(())
+        return Ok
     })
     assert(outcome(failed) == "constraint" && (db.query_row("select balance from acct where id = 2", [])?).int(0)? == 60, "the credit is undone when the debit fails")
     // A Tx dropped on the way out of a function is rolled back.
@@ -177,19 +177,19 @@ fn cleanup(path: string) {
         let inner = tx.nested(fn(sp) {
             discard sp.exec("update acct set balance = 2 where id = 1", [])?
             discard sp.exec("update acct set balance = -1 where id = 2", [])?
-            return Ok(())
+            return Ok
         })
         assert(outcome(inner) == "constraint", "the savepoint fails")
         tx.nested(fn(sp) {
             discard sp.exec("update acct set balance = 3 where id = 2", [])?
-            return Ok(())
+            return Ok
         })?
-        return Ok(())
+        return Ok
     })?
     mut all = db.query("select balance from acct order by id", [])?
     let both = all.collect()?
     assert(both[0].int(0)? == 1 && both[1].int(0)? == 3, "a failed savepoint is undone alone, a later one kept")
-    return Ok(())
+    return Ok
 }
 
 fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
@@ -211,7 +211,7 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     assert((rows.next()? or panic("a row")).int(0)? == 2 && (rows.next()? or panic("a row")).int(0)? == 3, "the rows read on")
     mut counted = st.query([])?
     assert((counted.next()? or panic("a row")).int(0)? == 3, "and so does a prepared statement")
-    return Ok(())
+    return Ok
 }
 
 @test fn files_flags_and_two_connections() -> Result[(), sql.Error] {
@@ -246,7 +246,7 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     assert(outcome(other.exec("insert into log values ('three')", [])) == "ok" && count(db, "log") == 3, "after the commit the other writes")
     assert(outcome(enable_wal(open_memory()?)) == "database", "a database in memory has no WAL")
     cleanup(path)
-    return Ok(())
+    return Ok
 }
 
 @test fn a_context_stops_a_long_statement() -> Result[(), sql.Error] {
@@ -265,7 +265,7 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     let done = context.with_cancel(context.background())
     done.cancel()
     assert(outcome(db.exec_ctx(done, "select 1", [])) == "cancelled", "a context already done does not start")
-    return Ok(())
+    return Ok
 }
 
 @test fn the_statement_cache() -> Result[(), sql.Error] {
@@ -282,7 +282,7 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     }
     assert(total == 148800, "a prepared statement run a hundred times")
     assert((db.query_row("select sum(v), count(*) from k", [])?).int(0)? == 499500, "all of it stored")
-    return Ok(())
+    return Ok
 }
 
 fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
@@ -312,5 +312,5 @@ fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
     assert(outcome(r) == "cancelled", f"stopped by its deadline ({outcome(r)})")
     assert(took >= 290 && took < 2000, f"at the deadline, not long after ({took} ms)")
     assert(n >= 20, f"the ticker ran beside the statement ({n} ticks in {took} ms)")
-    return Ok(())
+    return Ok
 }

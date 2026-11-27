@@ -106,7 +106,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(strings.starts_with(c.pem(), "-----BEGIN CERTIFICATE-----\n"), "the label")
     let chain = parse_pem_all(c.pem() + "some text\n" + a.mid.pem() + a.root.pem())?
     assert(chain.len() == 3 && chain[2].subject == a.root.subject, "a chain in one file")
-    return Ok(())
+    return Ok
 }
 
 @test fn public_keys_by_algorithm() -> Result[(), Error] {
@@ -137,7 +137,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         Ed25519(key) => assert(ed25519.verify(key, der[outer.start..tbs.end], der[sig.start + 1..sig.end]), "the root's signature, by ed25519")
         _            => panic("the root's key is Ed25519")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn a_chain_verifies() -> Result[(), Error] {
@@ -166,7 +166,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     mut leaf_only = pool()
     assert(leaf_only.add_pem(a.leaf.pem())? == 1, "one certificate added")
     assert(outcome(a.leaf.verify(verify_options(leaf_only, "www.example.test"))) == "ok", "the certificate itself, pinned")
-    return Ok(())
+    return Ok
 }
 
 @test fn each_failure_is_its_own_error() -> Result[(), Error] {
@@ -221,7 +221,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         Ok(_)  => panic("expired")
         Err(e) => assert(e.message() == "x509: expired: certificate has expired", e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn requests() -> Result[(), Error] {
@@ -263,7 +263,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         Ok(_)  => panic("a certificate read as a request")
         Err(e) => assert(kind(e) == "encoding: a certificate request", kind(e))
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn refusals() -> Result[(), Error] {
@@ -319,7 +319,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(outcome_of(sign(t, a.leaf_key, a.leaf, a.leaf_key)) == "input: the issuer's certificate is not a certificate authority", "a leaf as issuer")
     assert(outcome_of(sign(t, a.leaf_key, a.mid, a.leaf_key)) == "input: the key is not the key of the issuer's certificate", "another key")
     assert(outcome_of(sign(t, a.leaf_key, a.mid, a.mid_key.public_key()?)) == "input: signing takes a private key", "a public key")
-    return Ok(())
+    return Ok
 }
 
 fn outcome_of(r: Result[Certificate, Error]) -> string {
@@ -376,7 +376,7 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
         Ok(t)  => t
         Err(_) => {
             print("skipped: no /etc/ssl/certs/ca-certificates.crt")
-            return Ok(())
+            return Ok
         }
     }
     let roots = parse_pem_all(text)?
@@ -395,5 +395,5 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
         }
     }
     assert(checked > 0, "no root was verified")
-    return Ok(())
+    return Ok
 }

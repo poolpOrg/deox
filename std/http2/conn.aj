@@ -1127,7 +1127,7 @@ fn fill_request(st: inout Stream, head: Head) -> Result[(), int] {
     st.headers = head.headers.copy()
     st.headers.set("Host", authority)
     st.declared = head.declared
-    return Ok(())
+    return Ok
 }
 
 // A header block on a stream that has its head: the trailers, which

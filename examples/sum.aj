@@ -189,14 +189,14 @@ fn selftest() -> Result[(), io.Error] {
     print(f"after a change and a removal: {check("list", 4, true, Sha256)?}")
     os.chdir("/")?
     os.remove_all(dir)?
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()?
-        return Ok(())
+        return Ok
     }
     mut flags = flag.set("sum", "SHA-256 or BLAKE3 of files, hashed in parallel")
     flags.int("jobs", "j", 4, "number of hashing tasks")
@@ -219,12 +219,12 @@ fn main() -> Result[(), Error] {
     let list = flags.get_string("check")
     if list.len() > 0 {
         if !check(list, workers, false, algo)? { os.exit(1) }
-        return Ok(())
+        return Ok
     }
     if flags.rest().len() == 0 {
         eprint(flags.usage())
         os.exit(2)
     }
     if !report(hash_all(expand(flags.rest())?, workers, algo)) { os.exit(1) }
-    return Ok(())
+    return Ok
 }

@@ -319,7 +319,7 @@ fn (c: inout Client) listen() {
 fn (c: inout Client) call(line: string) -> Result[(), io.Error] {
     c.conn.source().write(line + "\n")?
     c.listen()
-    return Ok(())
+    return Ok
 }
 
 fn connect(addr: string, name: string) -> Result[Client, io.Error] {
@@ -336,7 +336,7 @@ fn play[N: size](clients: inout List[Client], script: [N](int, string)) -> Resul
         c.call(line)?
         clients.insert(size(who), c)
     }
-    return Ok(())
+    return Ok
 }
 
 fn selftest() -> Result[(), Error] {
@@ -391,7 +391,7 @@ fn selftest() -> Result[(), Error] {
     while let Some(_) = <-mute { queued += 1 }
     print(f"slow member: {queued} lines queued, then dropped: {mute_ctx.is_done()}")
     print("after shutdown: every task stopped")
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
@@ -411,5 +411,5 @@ fn main() -> Result[(), Error] {
     ctx.cancel()
     wg.wait()
     print("chat: stopped")
-    return Ok(())
+    return Ok
 }

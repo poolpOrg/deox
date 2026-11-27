@@ -19,7 +19,7 @@ fn kind(e: Error) -> string {
         let f = strings.split(line, " ")
         assert(hex.encode(shared(raw(f[0]), raw(f[1]))?) == f[2], f"X25519({f[0]}, {f[1]})")
     }
-    return Ok(())
+    return Ok
 }
 
 // RFC 7748 §5.2: k and u start as 9, and each round the result is the
@@ -33,7 +33,7 @@ fn kind(e: Error) -> string {
         k = out
     }
     assert(hex.encode(k) == rfc_iterated[0], f"after 1,000 iterations: {hex.encode(k)}")
-    return Ok(())
+    return Ok
 }
 
 @test fn rfc7748_diffie_hellman() -> Result[(), Error] {
@@ -42,7 +42,7 @@ fn kind(e: Error) -> string {
     assert(hex.encode(public_key(raw(f[2]))?) == f[3], "Bob's public key")
     assert(hex.encode(shared(raw(f[0]), raw(f[3]))?) == f[4], "Alice's shared secret")
     assert(hex.encode(shared(raw(f[2]), raw(f[1]))?) == f[4], "Bob's shared secret")
-    return Ok(())
+    return Ok
 }
 
 // Every case of Wycheproof. A "valid" case must give the shared secret
@@ -78,7 +78,7 @@ fn kind(e: Error) -> string {
     assert(a.len() == 32 && pa.len() == 32 && a != b && pa != pb, "two fresh keys")
     assert(public_key(a)? == pa, "the public key of a generated secret")
     assert(shared(a, pb)? == shared(b, pa)?, "both sides share one secret")
-    return Ok(())
+    return Ok
 }
 
 @test fn lengths_are_errors() {
@@ -158,7 +158,7 @@ fn kind(e: Error) -> string {
         Ok(_)  => panic("no block at all")
         Err(e) => assert(kind(e) == "pem: no BEGIN line", kind(e))
     }
-    return Ok(())
+    return Ok
 }
 
 @bench fn shared_secret(n: int) {

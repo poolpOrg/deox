@@ -88,7 +88,7 @@ fn kind(e: Error) -> string {
     assert(text_of(c.read()?) == "T:after the ping" && c.pongs() == 1, f"the pong was counted: {c.pongs()}")
     c.close(normal, "done")?
     ctx.cancel()
-    return Ok(())
+    return Ok
 }
 
 @test fn the_closing_handshake_carries_code_and_reason() -> Result[(), Error] {
@@ -137,7 +137,7 @@ fn kind(e: Error) -> string {
         Ok(_)  => panic("a reason too long")
         Err(e) => assert(kind(e) == "websocket: close reason longer than 123 bytes", kind(e))
     }
-    return Ok(())
+    return Ok
 }
 
 struct Closer : http.Handler {
@@ -207,7 +207,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
         Err(e) => assert(kind(e) == "websocket: text that is not UTF-8", kind(e))
     }
     ctx.cancel()
-    return Ok(())
+    return Ok
 }
 
 @test fn compression_is_used_when_both_ask() -> Result[(), Error] {
@@ -242,7 +242,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     assert(!b.is_compressed(), "the client did not ask")
     ctx.cancel()
     plain_ctx.cancel()
-    return Ok(())
+    return Ok
 }
 
 @test fn limits_end_the_connection() -> Result[(), Error] {
@@ -290,7 +290,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     }
     ctx.cancel()
     plain_ctx.cancel()
-    return Ok(())
+    return Ok
 }
 
 // Sends n numbered messages.
@@ -341,7 +341,7 @@ fn send_numbers(tx: own Sender, who: int, n: int, wg: own sync.WaitGroup) {
         Err(e) => assert(kind(e) == "websocket: closed (1000)", kind(e))
     }
     ctx.cancel()
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -520,7 +520,7 @@ fn dial_error(addr: string, opts: Options) -> string {
         Err(e) => assert(kind(e) == "websocket: handshake: the server answered 403 Forbidden (status 403)", kind(e))
     }
     served.cancel()
-    return Ok(())
+    return Ok
 }
 
 struct Proto : http.Handler { }
@@ -555,5 +555,5 @@ fn serve_proto(l: own net.Listener) {
     assert(text_of(c.read()?) == "T:speaking v2", "and the server knows it")
     mut none = dial(f"ws://{addr}/", options())?
     assert(none.subprotocol() == "" && text_of(none.read()?) == "T:speaking ", "none offered, none spoken")
-    return Ok(())
+    return Ok
 }

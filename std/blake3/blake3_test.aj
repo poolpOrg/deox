@@ -323,7 +323,7 @@ fn pull[R: io.Reader](r: inout R, n: size) -> Result[string, io.Error] {
     let first = pull(&out, 40)?
     let second = pull(&out, 60)?
     assert(first + second == h.sum_len(100), "read through the Reader bound")
-    return Ok(())
+    return Ok
 }
 
 @test fn arrays_in_and_out_and_the_descriptor() {

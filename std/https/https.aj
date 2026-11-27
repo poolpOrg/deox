@@ -402,8 +402,8 @@ pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own tls.
     mut stopping = l
     stopping.set_stop(ctx.done())
     return match s.serve(stopping, h) {
-        Ok(_)  => Ok(())
-        Err(e) => if e.is_cancelled() { Ok(()) } else { Err(e) }
+        Ok(_)  => Ok
+        Err(e) => if e.is_cancelled() { Ok } else { Err(e) }
     }
 }
 

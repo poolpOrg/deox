@@ -914,7 +914,7 @@ fn block(t: inout Tables, out: inout strbuf, floor: size, blk: string, at: size)
         if q != end { return corrupt(at, "bytes after a block without sequences") }
         if lits.len() > block_max { return corrupt(at, "a block of more than 128 KiB") }
         out.push(lits)
-        return Ok(())
+        return Ok
     }
     if q >= end { return corrupt(at, "the sequence modes are missing") }
     let modes = size(blk[q])
@@ -932,7 +932,7 @@ fn block(t: inout Tables, out: inout strbuf, floor: size, blk: string, at: size)
     t.rep1 = r1
     t.rep2 = r2
     t.rep3 = r3
-    return Ok(())
+    return Ok
 }
 
 /// A dictionary for decompression: content that matches may reach
@@ -1283,19 +1283,19 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         r.pos += n
         r.skip -= n
         if r.skip > 0 && !r.more()? { return Err(r.truncated()) }
-        return Ok(())
+        return Ok
     }
     if r.state == at_frame {
         if have == 0 && r.src_ended {
             if r.frames == 0 { return Err(r.truncated()) }
             r.state = at_end
-            return Ok(())
+            return Ok
         }
         if have >= 8 && !is_frame(r.buf, r.pos) {
             r.skip = skippable(r.buf, r.pos) or return corrupt(here, "not a zstd frame")
             r.pos += 8
             r.frames += 1
-            return Ok(())
+            return Ok
         }
         if have >= 5 && !is_frame(r.buf, r.pos) && r.buf[r.pos] & 0xF0 != 0x50 { return corrupt(here, "not a zstd frame") }
         if have >= 5 {
@@ -1315,7 +1315,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 r.produced = 0
                 r.sum = xxhash.new64(0)
                 r.state = at_block
-                return Ok(())
+                return Ok
             }
         }
     } else if r.state == at_block {
@@ -1343,7 +1343,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 r.pos += 3 + body
                 if head & 1 == 0 {
                     r.collect()
-                    return Ok(())
+                    return Ok
                 }
                 if r.frame.has_size && r.produced != r.frame.content { return corrupt(here, f"the frame holds {r.produced} bytes and announces {r.frame.content}") }
                 r.collect()
@@ -1353,7 +1353,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     r.state = at_frame
                     r.frames += 1
                 }
-                return Ok(())
+                return Ok
             }
         }
     } else if have >= 4 {
@@ -1362,16 +1362,16 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         r.pos += 4
         r.frames += 1
         r.state = at_frame
-        return Ok(())
+        return Ok
     }
     // More input is needed. What is already decoded goes out first:
     // the source may not have more for a long time.
     if r.given < r.total() {
         r.collect()
-        return Ok(())
+        return Ok
     }
     if !r.more()? && !(r.state == at_frame && r.buf.len() - r.pos == 0) { return Err(r.truncated()) }
-    return Ok(())
+    return Ok
 }
 
 /// Up to max decompressed bytes, and an empty string at the end of

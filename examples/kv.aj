@@ -256,7 +256,7 @@ fn load_test(addr: string, workers: int, rounds: int) -> Result[(), Error] {
     print(f"missing key reads as {c.call("GET nothing")?}, bad command reads as {c.call("FROB x")?}")
     discard c.call("QUIT")
     print(f"{workers * rounds * 3} commands in {ms} ms")
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
@@ -270,7 +270,7 @@ fn main() -> Result[(), Error] {
         let l = net.listen(f"127.0.0.1:{args.get(2) or "0"}")?
         print(f"serving on {l.addr()}")
         serve(l, cmds)
-        return Ok(())
+        return Ok
     }
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()

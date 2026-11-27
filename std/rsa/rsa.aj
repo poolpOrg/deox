@@ -60,7 +60,7 @@ pub struct PublicKey {
 
 fn want_rsa(key: pkey.Key) -> Result[(), pkey.Error] {
     match key.kind()? {
-        Rsa | RsaPss => return Ok(())
+        Rsa | RsaPss => return Ok
         other        => return Err(pkey.Error.WrongKey(want: "an RSA key", got: other.name()))
     }
 }

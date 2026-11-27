@@ -371,7 +371,7 @@ pub fn discard_writer() -> Discard {
 /// Counts data and drops it.
 pub fn (d: inout Discard) write(data: string) -> Result[(), Error] {
     d.written += u64(data.len())
-    return Ok(())
+    return Ok
 }
 
 /// A Reader with a buffer in front of it, for reading by line.
@@ -533,12 +533,12 @@ pub fn (b: inout BufWriter[W]) write(data: string) -> Result[(), Error] {
     b.chunks.push(data.copy())
     b.held += data.len()
     if b.held >= b.cap { b.flush()? }
-    return Ok(())
+    return Ok
 }
 
 /// Writes what the buffer holds.
 pub fn (b: inout BufWriter[W]) flush() -> Result[(), Error] {
-    if b.held == 0 { return Ok(()) }
+    if b.held == 0 { return Ok }
     let pending = strings.join(b.chunks, "")
     b.chunks.clear()
     b.held = 0

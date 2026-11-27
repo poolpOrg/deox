@@ -63,5 +63,5 @@ fn main() -> Result[(), Error] {
     // near still names the number that again now has: neither is
     // dropped.
     if true { os.exit(0) }
-    return Ok(())
+    return Ok
 }

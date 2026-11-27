@@ -58,5 +58,5 @@ fn (a: At) format() -> string { return f"line {a.line}" }
 }
 
 @test fn returns_ok() -> Result[(), ParseError] {
-    return Ok(())
+    return Ok
 }

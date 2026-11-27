@@ -61,5 +61,5 @@ fn main() -> Result[(), Error] {
         time.sleep(time.millisecond)
         os.exit(3)
     }
-    return Ok(())
+    return Ok
 }

@@ -251,7 +251,7 @@ fn (m: inout Machine) push(v: u32) -> Result[(), string] {
     if m.sp >= 64 { return Err("stack overflow") }
     m.stack[m.sp] = v
     m.sp += 1
-    return Ok(())
+    return Ok
 }
 
 fn (m: inout Machine) pop() -> Result[u32, string] {
@@ -295,7 +295,7 @@ fn (m: inout Machine) step() -> Result[(), string] {
         Print => { m.printed.push(f"{x}") }
     }
     m.pc = next
-    return Ok(())
+    return Ok
 }
 
 /// Runs until halt and returns the number of steps taken; an error
@@ -409,17 +409,17 @@ fn selftest() {
 fn main() -> Result[(), Error] {
     let args = os.args()
     let cmd = (args.get(1) or "").copy()
-    if cmd == "selftest" && args.len() == 2 { selftest(); return Ok(()) }
+    if cmd == "selftest" && args.len() == 2 { selftest(); return Ok }
     if (cmd != "run" && cmd != "dis") || args.len() != 3 {
         eprint("usage: asm run FILE.s | asm dis FILE.s | asm selftest")
         os.exit(2)
     }
     let name = args.get(2) or ""
     let code = assemble(os.read_file(name).wrap(f"reading {name}")?).wrap(name)?
-    if cmd == "dis" { os.stdout().write(disassemble(code))?; return Ok(()) }
+    if cmd == "dis" { os.stdout().write(disassemble(code))?; return Ok }
     mut m = machine(code)
     let outcome = m.run(10_000_000)
     for line in m.printed { print(line) }
     if let Err(why) = outcome { eprint(f"asm: {why}"); os.exit(1) }
-    return Ok(())
+    return Ok
 }

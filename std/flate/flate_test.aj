@@ -248,7 +248,7 @@ fn round_trip(name: string, data: string) -> size {
         Err(Corrupt(_)) => { }
         _               => assert(false, "a match reached into another stream's output")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn an_inflater_takes_any_pieces() {
@@ -304,7 +304,7 @@ fn round_trip(name: string, data: string) -> size {
         // is close to the one-shot size.
         if level == 6 { assert(whole.len() < deflate(text, 6).len() * 21 / 20, "pieces compress nearly as well") }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn damaged_streams_never_panic() {

@@ -94,7 +94,7 @@ pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -> Result[(
     if len == 0 || len > 32 * 0xFFFF_FFFF { return Err(OutputLength(got: len)) }
     let needed = memory(n, r, p)
     if needed > max_memory { return Err(Memory(needed: needed, max: max_memory)) }
-    return Ok(())
+    return Ok
 }
 
 // salsa is the Salsa20 core of eight rounds over sixteen words, in

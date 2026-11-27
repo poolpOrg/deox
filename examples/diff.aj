@@ -181,7 +181,7 @@ fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()
-        return Ok(())
+        return Ok
     }
     if args.len() != 3 {
         eprint("usage: diff OLD NEW | diff selftest")
@@ -190,5 +190,5 @@ fn main() -> Result[(), Error] {
     let old = os.read_file(args.get(1) or "").wrap("reading the old file")?
     let new = os.read_file(args.get(2) or "").wrap("reading the new file")?
     if show(old, new, 3) { os.exit(1) }
-    return Ok(())
+    return Ok
 }

@@ -283,7 +283,7 @@ fn render(nodes: List[Node], s: inout Scope, out: inout strbuf) -> Result[(), Tp
             }
         }
     }
-    return Ok(())
+    return Ok
 }
 
 fn expand(template: string, data: string) -> Result[string, TplError] {

@@ -294,7 +294,7 @@ struct Mem {
 
 fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
-    return Ok(())
+    return Ok
 }
 
 // A thousand members of a kilobyte each, written and read back.

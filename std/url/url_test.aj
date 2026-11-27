@@ -20,7 +20,7 @@ import "strings"
     assert(mail.scheme == "mailto" && mail.path == "someone@example.com" && mail.host == "", "no authority")
     let rel = parse("/just/a/path?q")?
     assert(rel.scheme == "" && rel.path == "/just/a/path" && rel.query == "q", "a relative reference")
-    return Ok(())
+    return Ok
 }
 
 @test fn rejects_what_it_cannot_read() {
@@ -93,7 +93,7 @@ import "strings"
         Ok(_)  => panic("took a NUL in a host")
         Err(_) => { }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn escapes_and_queries() -> Result[(), Error] {
@@ -115,7 +115,7 @@ import "strings"
     out.push(("k 1", "v&2"))
     out.push(("x", ""))
     assert(encode_query(out) == "k+1=v%262&x=", encode_query(out))
-    return Ok(())
+    return Ok
 }
 
 @test fn resolves_references() -> Result[(), Error] {
@@ -132,5 +132,5 @@ import "strings"
     assert(base.resolve("../../../g")?.to_string() == "http://a/g", "cannot climb past the root")
     assert(base.resolve("g/../h")?.to_string() == "http://a/b/c/h", "up inside")
     assert(base.resolve("https://other/x?y")?.to_string() == "https://other/x?y", "absolute")
-    return Ok(())
+    return Ok
 }

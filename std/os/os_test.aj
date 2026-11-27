@@ -14,7 +14,7 @@ import "strings"
         Ok(_)  => panic("the file should be gone")
         Err(_) => { }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn environment() {
@@ -43,7 +43,7 @@ import "strings"
     remove_all(root)?
     assert(!exists(root), "removed recursively")
     assert(cwd().len() > 0, "cwd")
-    return Ok(())
+    return Ok
 }
 
 @test fn walks_copies_lines_and_globs() -> Result[(), io.Error] {
@@ -78,7 +78,7 @@ import "strings"
     assert(glob_match("[!a-c]*", "dzx") && !glob_match("[!a-c]*", "azx"), "negated class")
     assert(glob_match("a\\*b", "a*b") && !glob_match("a\\*b", "axb"), "escaped star")
     remove_all(root)?
-    return Ok(())
+    return Ok
 }
 
 @test fn times_sizes_and_links() -> Result[(), Error] {
@@ -160,7 +160,7 @@ import "strings"
     assert(!is_link(root + "/alias") && read_file(root + "/outside/keep.txt")? == "keep", "remove_all of a link removes the link")
     remove_all(root)?
     assert(!exists(root), "cleaned up")
-    return Ok(())
+    return Ok
 }
 
 fn scratch(name: string) -> Result[string, io.Error] {

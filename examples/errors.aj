@@ -147,5 +147,5 @@ fn main() -> Result[(), Error] {
     // program exits non-zero; this one ends well.
     let last = report("last", "host=::1\nport=22")?
     print(f"last: {last}")
-    return Ok(())
+    return Ok
 }

@@ -80,14 +80,14 @@ fn selftest() -> Result[(), Error] {
             Err(e) => print(f"{pat}: {e.message()}")
         }
     }
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() >= 2 && (args.get(1) or "") == "selftest" {
         selftest()?
-        return Ok(())
+        return Ok
     }
     if args.len() < 2 {
         eprint("usage: rx PATTERN [FILE...] | rx selftest")
@@ -106,5 +106,5 @@ fn main() -> Result[(), Error] {
         }
     }
     if hits == 0 { os.exit(1) }
-    return Ok(())
+    return Ok
 }

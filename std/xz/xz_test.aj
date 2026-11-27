@@ -75,7 +75,7 @@ fn same(got: string, want: string) {
     // Streams one after another, with padding between and after.
     let joined = unhex(by_xz_6) + "\0\0\0\0\0\0\0\0" + unhex(by_xz_empty) + unhex(by_xz_crc32) + "\0\0\0\0"
     assert(decompress(joined)? == text + text, "streams joined")
-    return Ok(())
+    return Ok
 }
 
 @test fn reads_lzma_files() -> Result[(), Error] {
@@ -93,7 +93,7 @@ fn same(got: string, want: string) {
     same(outcome(decompress_lzma("\xe1" + file[1..])), "xz: not an lzma file (at byte 0)")
     same(outcome(decompress_lzma_with(file, 1 << 20, 1 << 20)), "xz: the file needs a dictionary of 8388608 bytes, over the limit of 1048576")
     same(outcome(decompress_lzma_with(file, 1499, default_dict_max)), "xz: the output passes the limit of 1499 bytes")
-    return Ok(())
+    return Ok
 }
 
 // Src reads a string in pieces of at most `step` bytes.
@@ -154,7 +154,7 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
         }
     }
     assert(got.len() >= 400 && failed && strings.starts_with(text, got.into_string()), "the blocks before the cut")
-    return Ok(())
+    return Ok
 }
 
 // patched is data with the byte at `at` changed.
@@ -201,7 +201,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
         _              => false
     }, "a bad check through io.Reader")
     same(bad.failure(), "xz: the CRC64 of a block does not match")
-    return Ok(())
+    return Ok
 }
 
 // survive decodes a possibly broken file; it only has to return.

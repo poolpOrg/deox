@@ -117,7 +117,7 @@ fn main() -> Result[(), Error] {
         let ptr = &tv
         print(f"{sqrt(2.0):.3f} {ptr != nil}")
     }
-    return Ok(())
+    return Ok
 }
 
 fn sum_all(xs: ..int) -> int {

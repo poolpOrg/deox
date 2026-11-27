@@ -14,7 +14,7 @@
 //   }
 //   db.transaction(fn(tx) {
 //       tx.exec("update item set price = ? where id = ?", [sql.decimal(p), sql.int(id)])?
-//       return Ok(())
+//       return Ok
 //   })?
 //
 // A value never becomes part of the text of a query. The text is
@@ -281,7 +281,7 @@ fn bind_all(c: ref mut Cached, args: []Value) -> Result[(), Error] {
     let want = c.stmt.param_count()
     if args.len() != want { return Err(error(Arguments, f"the statement takes {want} parameters and {args.len()} were given")) }
     for i in 0..args.len() { c.stmt.bind(i, args[i])? }
-    return Ok(())
+    return Ok
 }
 
 fn bind_named(c: ref mut Cached, args: []Named) -> Result[(), Error] {
@@ -297,7 +297,7 @@ fn bind_named(c: ref mut Cached, args: []Named) -> Result[(), Error] {
     for i in 0..want {
         if !bound[i] { return Err(error(Arguments, f"parameter {i + 1} of the statement is not given")) }
     }
-    return Ok(())
+    return Ok
 }
 
 fn run(c: ref mut Cached, ctx: Option[context.Context]) -> Result[ExecResult, Error] {
@@ -708,7 +708,7 @@ fn (s: inout State) command(query: string) -> Result[(), Error] {
     let none: [0]Value = []
     bind_all(st, none)?
     discard run(st, None)?
-    return Ok(())
+    return Ok
 }
 
 fn (t: own Tx) drop() {
@@ -745,7 +745,7 @@ pub fn (t: own Tx) commit() -> Result[(), Error] {
     mut ended = t
     ended.finished = true
     ended.state.depth = ended.level
-    return Ok(())
+    return Ok
 }
 
 /// Undoes what the transaction, or the savepoint, did.
@@ -760,7 +760,7 @@ pub fn (t: own Tx) rollback() -> Result[(), Error] {
     mut ended = t
     ended.finished = true
     ended.state.depth = ended.level
-    return Ok(())
+    return Ok
 }
 
 /// Runs f inside a transaction: committed when f returns Ok, rolled

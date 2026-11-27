@@ -292,7 +292,7 @@ fn parse_pax(out: inout List[(string, string)], data: string, start: size) -> Re
         out.push((key.copy(), rec[eq + 1..].copy()))
         at += len
     }
-    return Ok(())
+    return Ok
 }
 
 fn all_zero(b: string) -> bool {
@@ -361,7 +361,7 @@ fn (r: inout Reader[R]) skip(n: size) -> Result[(), Error] {
         if got.len() == 0 { return Err(Truncated(at: r.at)) }
         rest -= got.len()
     }
-    return Ok(())
+    return Ok
 }
 
 // meta reads the body of a member that describes the next one, and
@@ -390,7 +390,7 @@ fn check_sum(b: string, start: size) -> Result[(), Error] {
         Err(_) => return Err(Header(at: start, why: "the checksum is not an octal number"))
     }
     if want != unsigned && want != signed { return Err(Header(at: start, why: "the checksum does not match")) }
-    return Ok(())
+    return Ok
 }
 
 // add_piece appends one piece of a sparse map after checking it lies
@@ -402,7 +402,7 @@ fn add_piece(pieces: inout List[(size, size)], off: size, len: size, start: size
     }
     discard end
     pieces.push((off, len))
-    return Ok(())
+    return Ok
 }
 
 // old_sparse reads GNU's sparse map from the header block and the
@@ -428,7 +428,7 @@ fn (r: inout Reader[R]) old_sparse(b: string, start: size) -> Result[(), Error] 
         count = 21
         more_at = 504
     }
-    return Ok(())
+    return Ok
 }
 
 // map_1_0 reads the sparse map PAX format 1.0 puts in front of the
@@ -467,7 +467,7 @@ fn (r: inout Reader[R]) map_1_0(start: size) -> Result[(), Error] {
             have += 1
         }
     }
-    return Ok(())
+    return Ok
 }
 
 // finish_sparse checks a sparse map against the member: the pieces lie
@@ -483,7 +483,7 @@ fn (r: inout Reader[R]) finish_sparse(real: size, start: size) -> Result[(), Err
     r.real = real
     r.logical = 0
     r.cur = 0
-    return Ok(())
+    return Ok
 }
 
 /// Moves to the next member, past whatever is unread of the current
@@ -911,13 +911,13 @@ pub fn (w: inout Writer[W]) write_header(h: Header) -> Result[(), Error] {
     w.dst.write(out.into_string())?
     w.left = stored
     w.pad = pad_to_block(stored)
-    return Ok(())
+    return Ok
 }
 
 /// Writes bytes of the current member; the padding follows its last
 /// byte. More than the header announced is an error.
 pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
-    if data.len() == 0 { return Ok(()) }
+    if data.len() == 0 { return Ok }
     if w.closed { return Err(Entry(why: "the archive is closed")) }
     if data.len() > w.left { return Err(Entry(why: f"{data.len() - w.left} bytes more than the header announced")) }
     w.dst.write(data)?
@@ -926,14 +926,14 @@ pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
         w.dst.write(strings.repeat("\0", w.pad))?
         w.pad = 0
     }
-    return Ok(())
+    return Ok
 }
 
 /// write_some as the io.Writer interface spells it; a misuse comes
 /// back as io.Error.Data with the reason, which failure() has as well.
 pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
     return match w.write_some(data) {
-        Ok(_)  => Ok(())
+        Ok(_)  => Ok
         Err(e) => {
             w.why = e.message()
             match e {
@@ -967,11 +967,11 @@ pub fn (w: inout Writer[W]) add(h: Header, data: string) -> Result[(), Error] {
 /// Ends the archive with its two blocks of zeros. Fails when the last
 /// member is short of its bytes. Writes after it are refused.
 pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
-    if w.closed { return Ok(()) }
+    if w.closed { return Ok }
     w.closed = true
     if w.left > 0 { return Err(Entry(why: f"the last member is {w.left} bytes short")) }
     w.dst.write(strings.repeat("\0", 2 * block))?
-    return Ok(())
+    return Ok
 }
 
 /// Ends the archive, as close does, and gives back what it was written

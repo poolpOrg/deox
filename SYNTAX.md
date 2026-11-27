@@ -469,11 +469,15 @@ fn main() -> Result[(), Error] {
     let port = cfg.port or 8080                          // default
     let db = connect(cfg.db) or panic("db is required")  // failure is a bug
     discard risky()                                      // explicit, else error
-    return Ok(())
+    return Ok
 }
 ```
 
 `or` accepts a value, `return ...`, `break`, `continue`, or `panic(...)`.
+
+A bare `Ok` is `Ok(())`, the success of a `Result[(), E]`: `return Ok`.
+Where the Result succeeds with a value it is an error that says to
+write `Ok(x)`. A pattern still writes the payload, `Ok(_)`.
 
 A package may declare a type named `Error` of its own, and many do:
 there `Error` is that type, and the boxed interface is written
@@ -683,7 +687,7 @@ fn main() -> Result[(), Error] {
         }
     }
     print(f"total: {total}")
-    return Ok(())
+    return Ok
 }
 ```
 

@@ -149,7 +149,7 @@ fn fail[T](at: size, msg: string) -> Result[T, Error] {
 fn expect(s: string, pos: inout size, word: string) -> Result[(), Error] {
     if pos + word.len() <= s.len() && s[pos..pos + word.len()] == word {
         pos += word.len()
-        return Ok(())
+        return Ok
     }
     return fail(pos, f"expected {word}")
 }

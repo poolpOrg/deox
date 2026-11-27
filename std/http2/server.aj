@@ -266,8 +266,8 @@ pub fn (cfg: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own ne
     mut stopping = l
     stopping.set_stop(ctx.done())
     return match cfg.serve(stopping, h) {
-        Ok(_)  => Ok(())
-        Err(e) => if http.is_cancelled(e) { Ok(()) } else { Err(e) }
+        Ok(_)  => Ok
+        Err(e) => if http.is_cancelled(e) { Ok } else { Err(e) }
     }
 }
 

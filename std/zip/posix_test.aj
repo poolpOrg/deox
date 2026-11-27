@@ -17,7 +17,7 @@ import "os"
     let masked = extract(a, base + "/masked", options())?
     assert(masked.failed.len() == 0 && os.stat(base + "/masked/t/sub")?.mode & 0o777 == 0o750 && os.stat(base + "/masked/t/hello.txt")?.mode & 0o777 == 0o640, "modes less the umask")
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 @test fn extraction_stays_inside() -> Result[(), Error] {
@@ -54,5 +54,5 @@ import "os"
     ])?, "4 written; d: a directory is in its place\ntwice/: a file is in the place of the directory\nbad: a NUL byte in the target of the link\nbeside: beside jail")
     assert(os.list_dir(base + "/beside")?.len() == 1, "beside holds only the victim")
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }

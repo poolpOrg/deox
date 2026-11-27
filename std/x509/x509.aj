@@ -1077,7 +1077,7 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> Result[(), Error] {
         let rc = X509_verify_cert(ctx.raw)
         let code = int(X509_STORE_CTX_get_error(ctx.raw))
         ERR_clear_error()
-        if rc == ffi.c_int(1) { return Ok(()) }
+        if rc == ffi.c_int(1) { return Ok }
         return Err(verdict(code))
     }
 }

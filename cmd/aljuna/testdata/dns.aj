@@ -59,5 +59,5 @@ fn main() -> Result[(), Error] {
         Ok(_)  => print("dialed a name that does not exist")
         Err(e) => print("a name that does not exist: " + e.message())
     }
-    return Ok(())
+    return Ok
 }

@@ -227,7 +227,7 @@ fn selftest() -> Result[(), Error] {
     let (short, _) = check_all(one, Options{ jobs: 1, timeout: opts.timeout, tries: 2, backoff: opts.backoff })
     for r in short { print(f"/flaky with 2 tries: {r.verdict.format()} after {r.tries}") }
     ctx.cancel()
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
@@ -247,5 +247,5 @@ fn main() -> Result[(), Error] {
     let (rows, _) = check_all(flags.rest(), opts)
     for line in table(rows) { print(line) }
     if !all_ok(rows) { os.exit(1) }
-    return Ok(())
+    return Ok
 }

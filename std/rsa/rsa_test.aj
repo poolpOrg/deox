@@ -51,7 +51,7 @@ fn test_key() -> PrivateKey {
         }
     }
     assert(counts[0] == 9 && counts[1] == 249 && counts[2] == 0 && counts[3] == 1, f"{counts[0]} valid, {counts[1]} invalid, {counts[2]} acceptable taken, {counts[3]} refused")
-    return Ok(())
+    return Ok
 }
 
 @test fn wycheproof_pss_signatures() -> Result[(), pkey.Error] {
@@ -73,7 +73,7 @@ fn test_key() -> PrivateKey {
         }
     }
     assert(valid == 63 && invalid == 45, f"{valid} valid, {invalid} invalid")
-    return Ok(())
+    return Ok
 }
 
 @test fn wycheproof_oaep_decryption() -> Result[(), pkey.Error] {
@@ -99,7 +99,7 @@ fn test_key() -> PrivateKey {
         }
     }
     assert(valid == 18 && invalid == 19, f"{valid} valid, {invalid} invalid")
-    return Ok(())
+    return Ok
 }
 
 @test fn sign_and_verify() -> Result[(), pkey.Error] {
@@ -128,7 +128,7 @@ fn test_key() -> PrivateKey {
     for bad in ["", "short", strings.repeat("\x00", 256), strings.repeat("\xff", 256), odd + "\x00"] {
         assert(!public.verify_pss("sha256", msg, bad)? && !public.verify_pkcs1("sha256", msg, bad)?, "a malformed signature verifies")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn encrypt_and_decrypt() -> Result[(), pkey.Error] {
@@ -167,7 +167,7 @@ fn test_key() -> PrivateKey {
         Ok(_)  => panic("another key decrypted")
         Err(e) => assert(kind(e) == "decryption", kind(e))
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn refusals() -> Result[(), pkey.Error] {
@@ -213,7 +213,7 @@ fn test_key() -> PrivateKey {
         Ok(_)  => panic("an EC key read as RSA")
         Err(e) => assert(kind(e) == "wrong key: an RSA key", kind(e))
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn keys_round_trip() -> Result[(), pkey.Error] {
@@ -272,7 +272,7 @@ fn test_key() -> PrivateKey {
         Ok(_)  => panic("no PEM at all")
         Err(e) => assert(e.message() == "pem: no BEGIN line", e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 @bench fn sign_pss_2048(n: int) {

@@ -61,7 +61,7 @@ fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: 
     }
     assert(got > 0, "nothing was read")
     assert(kicked > 0, "no read was ended by its stop channel")
-    return Ok(())
+    return Ok
 }
 
 fn read_some(c: own ref Conn, got: own chan string) {
@@ -126,7 +126,7 @@ fn drain(c: own Conn, want: size) {
         case <-time.after(10 * time.second):
             panic("the writer is still parked")
     }
-    return Ok(())
+    return Ok
 }
 
 fn accept_one(l: own ref Listener, got: own chan bool) {
@@ -154,5 +154,5 @@ fn accept_one(l: own ref Listener, got: own chan bool) {
                 panic(f"connection {i} was not accepted: a task waiting on the listener was not woken")
         }
     }
-    return Ok(())
+    return Ok
 }

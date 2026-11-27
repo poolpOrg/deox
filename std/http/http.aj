@@ -291,7 +291,7 @@ fn check_headers(h: Headers) -> Result[(), Error] {
         if !is_token(name) { return Err(Malformed(what: f"header name {shown(name)}")) }
         if !is_text(h.values.get(i) or "") { return Err(Malformed(what: f"value of header {name}: control character")) }
     }
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -703,14 +703,14 @@ pub fn check_request(req: Request) -> Result[(), Error] {
     for i in 0..target.len() {
         if target[i] <= 0x20 || target[i] == 0x7f { return Err(Malformed(what: "request target: space or control character")) }
     }
-    return Ok(())
+    return Ok
 }
 
 /// Writes format_request(req), once check_request has passed it.
 pub fn write_request[W: io.Writer](w: inout W, req: Request) -> Result[(), Error] {
     check_request(req)?
     w.write(format_request(req))?
-    return Ok(())
+    return Ok
 }
 
 /// The response on the wire, with Content-Length always and a
@@ -749,7 +749,7 @@ pub fn check_response(resp: Response) -> Result[(), Error] {
     if lengths.len() == 1 {
         discard parse_length(lengths.get(0) or "") or return Err(Malformed(what: "Content-Length that is not a number"))
     }
-    return Ok(())
+    return Ok
 }
 
 /// Writes format_response(resp, head), once check_response has passed
@@ -757,7 +757,7 @@ pub fn check_response(resp: Response) -> Result[(), Error] {
 pub fn write_response[W: io.Writer](w: inout W, resp: Response, head: bool) -> Result[(), Error] {
     check_response(resp)?
     w.write(format_response(resp, head))?
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -1808,8 +1808,8 @@ pub fn (s: Server) serve_ctx[H: Handler + shareable + copyable](l: own net.Liste
     mut stopping = l
     stopping.set_stop(ctx.done())
     return match s.serve(stopping, h) {
-        Ok(_)  => Ok(())
-        Err(e) => if is_cancelled(e) { Ok(()) } else { Err(e) }
+        Ok(_)  => Ok
+        Err(e) => if is_cancelled(e) { Ok } else { Err(e) }
     }
 }
 

@@ -59,7 +59,7 @@ fn third_field(n: size) -> string {
         Some(v) => panic(f"parsed garbage as {v}")
         None    => { }
     }
-    return Ok(())
+    return Ok
 }
 
 // The position of sub in s as an int, -1 when absent.

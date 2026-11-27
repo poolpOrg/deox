@@ -223,7 +223,7 @@ fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     mut x = new_shake256()
     discard io.copy(&x, &again)?
     assert(x.sum_len(40) == shake256(text, 40), "a Reader copied into a Shake")
-    return Ok(())
+    return Ok
 }
 
 fn shake(bits: int) -> Shake {
@@ -293,7 +293,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
         }
         assert(got.into_string() == whole, f"SHAKE{bits} read through io.Reader")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn shake_fed_in_any_pieces_and_snapshots() {

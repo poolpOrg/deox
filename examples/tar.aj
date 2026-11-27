@@ -104,7 +104,7 @@ fn create(name: string, paths: List[string]) -> Result[(), TarError] {
     } else {
         discard pack(f, paths)?
     }
-    return Ok(())
+    return Ok
 }
 
 fn list(name: string) -> Result[List[string], TarError] {
@@ -200,7 +200,7 @@ fn hostile(name: string, members: [](u8, string, string)) -> Result[(), TarError
         }
     }
     w.close()?
-    return Ok(())
+    return Ok
 }
 
 fn selftest() -> Result[(), TarError] {
@@ -305,7 +305,7 @@ fn selftest() -> Result[(), TarError] {
     print(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/aljuna-tar-absolute") || os.exists("beside/aljuna-tar-through") || os.exists("/tmp/aljuna-tar-through") || beside_mode == 0}")
     os.chdir("/")?
     os.remove_all(dir)?
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
@@ -327,5 +327,5 @@ fn main() -> Result[(), Error] {
         eprint("usage: tar c ARCHIVE PATH... | tar t ARCHIVE | tar x ARCHIVE DIR | tar selftest")
         os.exit(2)
     }
-    return Ok(())
+    return Ok
 }

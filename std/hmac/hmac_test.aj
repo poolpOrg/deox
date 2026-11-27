@@ -204,7 +204,7 @@ fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     mut m = new(s256.hash, "key")
     let n = io.copy(&m, &src)?
     assert(n == text.len() && m.sum() == sha256("key", text), "a Reader copied into the Mac")
-    return Ok(())
+    return Ok
 }
 
 @bench fn sha256_64_bytes(n: int) {

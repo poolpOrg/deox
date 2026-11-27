@@ -116,7 +116,7 @@ fn build(tab: inout List[u32], lens: List[u8], from: size, n: size, root: size, 
     while max > 0 && count[max] == 0 { max -= 1 }
     tab.clear()
     for _ in 0..size(1) << root { tab.push(0) }
-    if max == 0 { return Ok(()) }
+    if max == 0 { return Ok }
     mut left: int = 1
     mut next = [16]u32{}
     mut code: u32 = 0
@@ -155,7 +155,7 @@ fn build(tab: inout List[u32], lens: List[u8], from: size, n: size, root: size, 
             at += size(1) << (l - root)
         }
     }
-    return Ok(())
+    return Ok
 }
 
 /// How far a call to Inflater.run got.

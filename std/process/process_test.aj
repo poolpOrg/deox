@@ -14,7 +14,7 @@ import "time"
     sh.push("echo oops 1>&2; exit 3")
     let failed = run("sh", sh)?
     assert(failed.status == 3 && failed.stderr == "oops\n" && failed.stdout == "", f"sh gave {failed.status} {failed.stderr}")
-    return Ok(())
+    return Ok
 }
 
 @test fn missing_command_is_an_error() {
@@ -35,7 +35,7 @@ import "time"
     assert((r.read_line()? or "") == "second", "second line back")
     assert((r.read_line()? or "end") == "end", "then the end")
     assert(child.wait()? == 0, "cat exits cleanly")
-    return Ok(())
+    return Ok
 }
 
 @test fn kill_ends_the_child() -> Result[(), Error] {
@@ -45,7 +45,7 @@ import "time"
     child.kill()?
     let status = child.wait()?
     assert(status == 128 + 9, f"status {status}")
-    return Ok(())
+    return Ok
 }
 
 @test fn run_timeout_kills_a_slow_child() -> Result[(), Error] {
@@ -59,7 +59,7 @@ import "time"
     echo.push("hi")
     let quick = command("echo", echo).run_timeout(5 * time.second)?
     assert(quick.status == 0 && quick.stdout == "hi\n", "a quick child runs to completion")
-    return Ok(())
+    return Ok
 }
 
 fn cancel_soon(ctx: own context.Context) {
@@ -79,7 +79,7 @@ fn cancel_soon(ctx: own context.Context) {
     echo.push("hi")
     let fine = command("echo", echo).run_ctx(context.background())?
     assert(fine.status == 0 && fine.stdout == "hi\n", "a background context never interferes")
-    return Ok(())
+    return Ok
 }
 
 // Text that does not repeat with the period of a pipe's buffer, so a
@@ -110,7 +110,7 @@ fn pattern(n: size) -> string {
     let back = <-outs or ""
     assert(back.len() == data.len() && back == data, f"the child saw {back.len()} of {data.len()} bytes")
     assert(child.wait()? == 0, "the child ended cleanly")
-    return Ok(())
+    return Ok
 }
 
 fn close_soon(stop: own chan ()) {
@@ -136,7 +136,7 @@ fn close_soon(stop: own chan ()) {
     assert(time.since(before) < 5 * time.second, "the stop channel ended the wait")
     child.kill()?
     discard child.wait()?
-    return Ok(())
+    return Ok
 }
 
 @test fn a_write_to_a_child_that_left_is_a_broken_pipe() -> Result[(), Error] {
@@ -151,7 +151,7 @@ fn close_soon(stop: own chan ()) {
         Err(e)           => panic(f"the write failed with {e.message()}")
     }
     discard child.wait()?
-    return Ok(())
+    return Ok
 }
 
 @test fn read_all_waits_for_a_slow_child() -> Result[(), Error] {
@@ -162,5 +162,5 @@ fn close_soon(stop: own chan ()) {
     let out = child.stdout()
     assert(out.read_all()? == "early\nlate\n", "read_all reads to the end of a pipe")
     assert(child.wait()? == 0, "the child ended cleanly")
-    return Ok(())
+    return Ok
 }

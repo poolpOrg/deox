@@ -70,7 +70,7 @@ fn every_byte() -> string {
     let skip = "\x5a\x2a\x4d\x18\x05\x00\x00\x00hello"
     let joined = unhex(by_lz4_1) + skip + unhex(by_lz4_empty) + unhex(by_lz4_legacy) + unhex(by_lz4_stored) + skip
     assert(decompress(joined)? == prose(1, 1500) + prose(1, 1500) + every_byte(), "frames joined")
-    return Ok(())
+    return Ok
 }
 
 @test fn blocks_round_trip() -> Result[(), Error] {
@@ -91,7 +91,7 @@ fn every_byte() -> string {
     same(outcome(decompress_block("\xf0\xff\xff", 1000)), "lz4: the block ends inside a sequence (at byte 0)")
     // A run of length bytes that claims gigabytes is stopped at the cap.
     same(outcome(decompress_block("\x1fa\x01\x00" + strings.repeat("\xff", 5000) + "\x00", 100000)), "lz4: the output passes the limit of 100000 bytes")
-    return Ok(())
+    return Ok
 }
 
 fn inputs() -> List[string] {
@@ -132,7 +132,7 @@ fn inputs() -> List[string] {
     assert(compress(prose(6, 70000)).len() < 70000 * 2 / 3, "text shrinks to under two thirds")
     let odd = Options{ block_size: 99, independent: false, block_checksum: false, content_checksum: true }
     assert(compress_with("x", odd) == compress("x"), "a block size out of range is the default")
-    return Ok(())
+    return Ok
 }
 
 // Src reads a string in pieces of at most `step` bytes.
@@ -158,7 +158,7 @@ struct Mem {
 
 fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
-    return Ok(())
+    return Ok
 }
 
 fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
@@ -202,7 +202,7 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
         }
     }
     assert(got >= 65536 && failed, f"{got} bytes before the cut was noticed")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_writer_makes_one_frame() -> Result[(), Error] {
@@ -233,7 +233,7 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
     mut e = writer(Mem{ sb: strbuf() })
     e.close()?
     assert(decompress(e.sink().sb.copy().into_string())? == "", "nothing written")
-    return Ok(())
+    return Ok
 }
 
 // patched is data with the byte at `at` changed.
@@ -278,7 +278,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
         _              => false
     }, "a bad checksum through io.Reader")
     same(bad.failure(), "lz4: the checksum of the content does not match")
-    return Ok(())
+    return Ok
 }
 
 // survive decodes a possibly broken frame; it only has to return.

@@ -132,7 +132,7 @@ fn save_cache(dir: string, cache: Map[string, string]) -> Result[(), MkError] {
         members.insert(k.copy(), json.Value.String((cache.get(k) or "").copy()))
     }
     os.write_file(path.join(dir, ".mk-cache.json"), json.Value.Object(members).encode())?
-    return Ok(())
+    return Ok
 }
 
 // input_hash hashes the contents of every input, or None when one is
@@ -354,7 +354,7 @@ fn write_project(dir: string, slow: bool) -> Result[(), MkError] {
     }
     os.write_file(path.join(dir, "mk.json"), text)?
     if !slow { os.write_file(path.join(dir, "seed.txt"), "some data\n")? }
-    return Ok(())
+    return Ok
 }
 
 fn summary(reports: List[Report]) -> string {
@@ -407,14 +407,14 @@ fn selftest() -> Result[(), MkError] {
     for r in fourth { print(describe(r, false)) }
     print(summary(fourth))
     os.remove_all(dir)?
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() >= 2 && (args.get(1) or "") == "selftest" {
         selftest()?
-        return Ok(())
+        return Ok
     }
     mut names = List[string]()
     for i in 1..args.len() { names.push((args.get(i) or "").copy()) }
@@ -429,5 +429,5 @@ fn main() -> Result[(), Error] {
         }
     }
     if failed { os.exit(1) }
-    return Ok(())
+    return Ok
 }

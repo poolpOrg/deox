@@ -8,7 +8,7 @@ import "os"
 
 @test fn cpu_profile_of_a_window() -> Result[(), string] {
     // A run that is itself being profiled has its one profile taken.
-    if let Some(_) = os.env("ALJUNA_CPUPROFILE") { return Ok(()) }
+    if let Some(_) = os.env("ALJUNA_CPUPROFILE") { return Ok }
     match stop_cpu_profile() {
         Ok(_)  => { }
         Err(e) => return Err("stopping when nothing was started is an error")
@@ -37,7 +37,7 @@ import "os"
     // message.
     assert(data.len() > 16 && data[0] == 10, f"{data.len()} bytes written, not a profile")
     match removed {
-        Ok(_)  => return Ok(())
+        Ok(_)  => return Ok
         Err(e) => return Err("the profile was not where it was written")
     }
 }

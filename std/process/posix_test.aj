@@ -23,7 +23,7 @@ import "strings"
     let there = os.stat(lines.get(0) or "")?
     let wanted = os.stat(os.temp_dir())?
     assert(there.is_dir && wanted.is_dir, "ran in the temporary directory")
-    return Ok(())
+    return Ok
 }
 
 @test fn signals_arrive_on_the_channel() -> Result[(), Error] {
@@ -35,5 +35,5 @@ import "strings"
     assert(out.status == 0, "kill succeeded")
     let got = <-ch or panic("the channel closed")
     assert(got == os.Signal.User1, "the signal arrived")
-    return Ok(())
+    return Ok
 }

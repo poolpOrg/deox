@@ -52,7 +52,7 @@ fn kind(e: Error) -> string {
         }
     }
     assert(plain == 5 && ctx == 4 && ph == 1, f"{plain} Ed25519, {ctx} Ed25519ctx, {ph} Ed25519ph")
-    return Ok(())
+    return Ok
 }
 
 // The vectors of the Ed25519 paper: messages of 0 to 127 bytes.
@@ -75,7 +75,7 @@ fn kind(e: Error) -> string {
             assert(!verify(public, msg, changed.into_string()), f"bit flipped in byte {at}")
         }
     }
-    return Ok(())
+    return Ok
 }
 
 // Every case of Wycheproof, which only verifies. "valid" must verify
@@ -152,7 +152,7 @@ fn kind(e: Error) -> string {
     assert(!verify(public, "attack at dusk", sig) && !verify(other_public, "attack at dawn", sig), "another message, another key")
     assert(!verify(public, "attack at dawn", sig[0..63]) && !verify(public[0..31], "attack at dawn", sig), "truncated")
     assert(!verify("", "", "") && !verify(public, "attack at dawn", sig + "\x00"), "wrong sizes")
-    return Ok(())
+    return Ok
 }
 
 @test fn key_forms() -> Result[(), Error] {
@@ -186,7 +186,7 @@ fn kind(e: Error) -> string {
         Ok(_)  => panic("a long key as a seed")
         Err(e) => assert(kind(e) == "length 64", kind(e))
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn contexts() -> Result[(), Error] {
@@ -207,7 +207,7 @@ fn kind(e: Error) -> string {
         Ok(_)  => panic("a context of 256 bytes")
         Err(e) => assert(kind(e) == "context 256", kind(e))
     }
-    return Ok(())
+    return Ok
 }
 
 // The first key of RFC 8032 as RFC 8410 encodes it; the bytes are
@@ -240,7 +240,7 @@ fn kind(e: Error) -> string {
         Ok(_)  => panic("bad base64")
         Err(e) => assert(kind(e) == "pem: line 2: not a line of base64", kind(e))
     }
-    return Ok(())
+    return Ok
 }
 
 @bench fn sign_64_bytes(n: int) {

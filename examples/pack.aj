@@ -324,7 +324,7 @@ fn selftest() -> Result[(), PackError] {
     print(f"wrong magic: {verdict("PK" + packed[2..])}")
     print(f"too many short codes: {verdict(packed[..16] + "\x01\x01\x01" + packed[19..])}")
     print(f"a longer original claimed: {verdict(packed[..4] + "\xff" + packed[5..])}")
-    return Ok(())
+    return Ok
 }
 
 fn main() -> Result[(), Error] {
@@ -340,5 +340,5 @@ fn main() -> Result[(), Error] {
         eprint("usage: pack c IN OUT | pack d IN OUT | pack selftest")
         os.exit(2)
     }
-    return Ok(())
+    return Ok
 }

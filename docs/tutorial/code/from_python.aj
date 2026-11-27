@@ -101,11 +101,11 @@ fn main() -> Result[(), Error] {
         print(f"{data.len() == text.len()}")
     }
     let doc = json.parse("{\"n\": 1}")?
-    let value = (doc.get("n") or return Ok(())).as_number() or 0.0
+    let value = (doc.get("n") or return Ok).as_number() or 0.0
 
     assert(square(4) == 16, "square")
     print(f"{x} {ok} {last} {maybe} {squares.len()} {evens.len()} {age} {seen.len()} {num} {word} {label} {size_word} {value} {os.args().len()}")
-    return Ok(())
+    return Ok
 }
 
 fn dial(addr: string, timeout: int = 30) -> int {

@@ -25,7 +25,7 @@ fn (p: inout Pieces) read(max: size) -> Result[string, Error] {
     assert(got.len() == 4, f"{got.len()} lines")
     assert((got.get(0) or "") == "one" && (got.get(1) or "") == "two", "first two lines")
     assert((got.get(2) or "") == "" && (got.get(3) or "") == "three", "empty line and unterminated last line")
-    return Ok(())
+    return Ok
 }
 
 @test fn buffered_read_and_rest() -> Result[(), Error] {
@@ -37,7 +37,7 @@ fn (p: inout Pieces) read(max: size) -> Result[string, Error] {
     assert(r.read(10)? == "cdef", "the rest of the chunk")
     assert(r.read_all()? == "ghi", "the rest of the input")
     assert(r.read(5)? == "", "empty at the end")
-    return Ok(())
+    return Ok
 }
 
 @test fn files_stream_and_copy() -> Result[(), Error] {
@@ -64,7 +64,7 @@ fn (p: inout Pieces) read(max: size) -> Result[string, Error] {
     assert(read_all(&whole)? == "alpha\nbeta\ngamma\ndelta\n", "read_all through the interface")
     os.remove(src)?
     os.remove(dst)?
-    return Ok(())
+    return Ok
 }
 
 @test fn buffered_writer_gathers_and_flushes() -> Result[(), Error] {
@@ -86,7 +86,7 @@ fn (p: inout Pieces) read(max: size) -> Result[string, Error] {
         assert(os.read_file(path)?.len() == 70001, "a write past the capacity goes through at once")
     }
     os.remove(path)?
-    return Ok(())
+    return Ok
 }
 
 // A Reader that counts how often it is asked.
@@ -121,7 +121,7 @@ fn (c: inout Counted) read(max: size) -> Result[string, Error] {
     let asked = r.source().calls
     assert(r.read(0)? == "" && r.source().calls == asked, "nor at the end of the buffer")
     assert(r.read(1)? == "" && r.read(0)? == "", "the end, and nothing after it")
-    return Ok(())
+    return Ok
 }
 
 @test fn read_until_stops_at_the_delimiter_or_the_limit() -> Result[(), Error] {
@@ -147,7 +147,7 @@ fn (c: inout Counted) read(max: size) -> Result[string, Error] {
     mut z = buffered(Pieces{ parts: List[string](), i: 0 })
     let (g, found_g) = z.read_until('\n', 0)?
     assert(g == "" && !found_g, "a limit of nothing reads nothing")
-    return Ok(())
+    return Ok
 }
 
 // A Reader that is a Writer as well, as a connection is.
@@ -165,7 +165,7 @@ fn (l: inout Loop) read(max: size) -> Result[string, Error] {
 
 fn (l: inout Loop) write(data: string) -> Result[(), Error] {
     l.data = l.data + data
-    return Ok(())
+    return Ok
 }
 
 @test fn buffer_gives_its_source_back() -> Result[(), Error] {
@@ -176,7 +176,7 @@ fn (l: inout Loop) write(data: string) -> Result[(), Error] {
     write_source(&r, "left")?
     mut src = r.into_source()
     assert(src.read(10)? == "left", "the source comes back with what the buffer never read")
-    return Ok(())
+    return Ok
 }
 
 @test fn buffer_says_what_it_holds_unread() -> Result[(), Error] {
@@ -186,7 +186,7 @@ fn (l: inout Loop) write(data: string) -> Result[(), Error] {
     assert(r.buffered() == "rest of it", f"what was read past the line: {r.buffered()}")
     assert(r.read(4)? == "rest" && r.buffered() == " of it", "less once some is handed out")
     assert(r.read(100)? == " of it" && r.buffered() == "", "nothing once all is")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_shortage_is_temporary_and_nothing_else_is() {
@@ -231,7 +231,7 @@ fn tail[R: Reader + Seeker](r: inout R, n: int) -> Result[string, Error] {
         Err(e) => assert(e.message().len() > 0, "an error with a message")
     }
     os.remove(path)?
-    return Ok(())
+    return Ok
 }
 
 @test fn a_section_is_a_source_of_its_own() -> Result[(), Error] {
@@ -249,7 +249,7 @@ fn tail[R: Reader + Seeker](r: inout R, n: int) -> Result[string, Error] {
     // A section of a section.
     mut inner = section(section(string_reader("0123456789"), 2, 6), 1, 3)
     assert(read_all(&inner)? == "345", "nested windows")
-    return Ok(())
+    return Ok
 }
 
 @test fn limit_tee_multi_and_discard() -> Result[(), Error] {
@@ -282,5 +282,5 @@ fn tail[R: Reader + Seeker](r: inout R, n: int) -> Result[string, Error] {
     assert(copy_n(&d, &src, 0)? == 0, "nothing")
     mut big = string_reader(strings.repeat("x", 200000))
     assert(copy(&d, &big)? == 200000 && d.written == 200008, "copy to the end")
-    return Ok(())
+    return Ok
 }

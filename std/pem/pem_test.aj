@@ -40,7 +40,7 @@ fn noise(n: size) -> string {
     assert(encode("PUBLIC KEY", der)? == text, encode("PUBLIC KEY", der)?)
     let b = decode(text)?
     assert(b.label == "PUBLIC KEY" && b.data == der, "the block back")
-    return Ok(())
+    return Ok
 }
 
 @test fn every_length_round_trips() -> Result[(), Error] {
@@ -58,7 +58,7 @@ fn noise(n: size) -> string {
         }
     }
     assert(encode("EMPTY", "")? == "-----BEGIN EMPTY-----\n-----END EMPTY-----\n", "an empty block")
-    return Ok(())
+    return Ok
 }
 
 @test fn several_blocks_and_text_between() -> Result[(), Error] {
@@ -76,7 +76,7 @@ fn noise(n: size) -> string {
         Some(_) => panic("a public key in it")
         None    => { }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn labels() -> Result[(), Error] {
@@ -89,7 +89,7 @@ fn noise(n: size) -> string {
             Err(e) => assert(kind(e) == f"label {bad}", kind(e))
         }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn malformed_blocks_are_refused() {

@@ -68,5 +68,5 @@ fn ended(r: Result[string, io.Error]) -> bool {
     assert(!w.disarm() && w.timed_out(), "over")
     w.nudge()
     keeper.stop()
-    return Ok(())
+    return Ok
 }

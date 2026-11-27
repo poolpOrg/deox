@@ -62,7 +62,7 @@ import "io"
     assert(r.read(32)? != r.read(32)?, "two reads differ")
     // It is an io.Reader, to the code that takes any.
     assert(counted(&r, 1000)? == 1000, "a counted read through io.Reader")
-    return Ok(())
+    return Ok
 }
 
 // Reads n bytes from any Reader in pieces of up to 64, and says how

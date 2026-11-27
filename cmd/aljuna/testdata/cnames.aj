@@ -16,5 +16,5 @@ fn main() -> Result[(), Error] {
     args.push("child")
     let r = process.run("echo", args)?
     print(f"{r.stdout.len()} {r.status}")
-    return Ok(())
+    return Ok
 }

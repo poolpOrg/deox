@@ -68,7 +68,7 @@ fn same(got: string, want: string) {
     let skip = "\x5a\x2a\x4d\x18\x05\x00\x00\x00hello"
     let joined = unhex(by_zstd_1) + skip + unhex(by_zstd_runs) + unhex(by_zstd_empty) + skip
     assert(decompress(joined)? == prose(1, 3000) + strings.repeat("a", 5000), "frames joined")
-    return Ok(())
+    return Ok
 }
 
 @test fn reads_frames_that_need_a_dictionary() -> Result[(), Error] {
@@ -87,7 +87,7 @@ fn same(got: string, want: string) {
     // A dictionary that is cut short is refused.
     let cut = unhex(trained_dict)
     assert(dict_fails(dict(cut[..40])), "a dictionary cut in its tables")
-    return Ok(())
+    return Ok
 }
 
 fn fails(r: Result[string, Error]) -> bool {
@@ -139,7 +139,7 @@ fn inputs() -> List[string] {
     assert(compress(prose(6, 70000), 3).len() < 70000 * 2 / 5, "text shrinks to under two fifths")
     assert(compress(prose(6, 70000), 9).len() <= compress(prose(6, 70000), 1).len(), "level 9 is no larger than level 1")
     assert(compress("x", 0) == compress("x", default_level) && compress("x", 99) == compress("x", default_level), "levels out of range")
-    return Ok(())
+    return Ok
 }
 
 // Src reads a string in pieces of at most `step` bytes.
@@ -165,7 +165,7 @@ struct Mem {
 
 fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
-    return Ok(())
+    return Ok
 }
 
 fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
@@ -211,7 +211,7 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
         }
     }
     assert(got >= 131072 && failed, f"{got} bytes before the cut was noticed")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_writer_makes_one_frame() -> Result[(), Error] {
@@ -242,7 +242,7 @@ fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
     mut e = writer(Mem{ sb: strbuf() }, 3)
     e.close()?
     assert(decompress(e.sink().sb.copy().into_string())? == "", "nothing written")
-    return Ok(())
+    return Ok
 }
 
 // patched is data with the byte at `at` changed.
@@ -279,7 +279,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
         _              => false
     }, "a bad checksum through io.Reader")
     same(bad.failure(), "zstd: the checksum does not match")
-    return Ok(())
+    return Ok
 }
 
 // survive decodes a possibly broken frame both ways; it only has to
@@ -364,7 +364,7 @@ fn fuzz_inputs() -> List[string] {
         }
     }
     assert(read > 0, "a change to the content leaves a dictionary")
-    return Ok(())
+    return Ok
 }
 
 struct Rng {

@@ -36,7 +36,7 @@ import "time"
         Ok(_)  => panic("a size that fits no terminal")
         Err(_) => { }
     }
-    return Ok(())
+    return Ok
 }
 
 // Where two readings of a terminal's settings differ, for the message
@@ -70,7 +70,7 @@ fn differ(a: string, b: string) -> string {
     assert(rt_get_attrs(fd(tty))? != before, "echo off is a change")
     rt_set_echo(fd(tty), true)?
     assert(rt_get_attrs(fd(tty))? == before, "and echo on undoes it")
-    return Ok(())
+    return Ok
 }
 
 fn leaves_early(tty: own os.File) -> bool {
@@ -86,7 +86,7 @@ fn leaves_early(tty: own os.File) -> bool {
     assert(raw.read(8)? == "a", "one key, without waiting for Enter")
     m.write("\x03")?
     assert(raw.read(8)? == "\x03", "Ctrl-C is a byte")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_window_change_is_heard() -> Result[(), io.Error] {
@@ -101,7 +101,7 @@ fn leaves_early(tty: own os.File) -> bool {
         case <-time.after(time.seconds(5)):
             panic("no SIGWINCH in five seconds")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn escape_sequences() {

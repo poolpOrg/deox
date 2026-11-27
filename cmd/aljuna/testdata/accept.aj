@@ -66,7 +66,7 @@ fn main() -> Result[(), Error] {
         let before = time.now()
         let said = <-done or "nothing"
         print(f"{said}, within two seconds: {time.since(before) < 2 * time.second}")
-        return Ok(())
+        return Ok
     }
     select {
         case said := <-done: print(said or "nothing")
@@ -82,5 +82,5 @@ fn main() -> Result[(), Error] {
     }
     ctx.cancel()
     print(<-done or "nothing")
-    return Ok(())
+    return Ok
 }

@@ -604,13 +604,13 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         r.pos += n
         r.skip -= n
         if r.skip > 0 && !r.more(0)? { return Err(r.truncated()) }
-        return Ok(())
+        return Ok
     }
     if r.state == at_frame {
         if have == 0 && r.src_ended {
             if r.frames == 0 { return Err(r.truncated()) }
             r.state = at_end
-            return Ok(())
+            return Ok
         }
         if have >= 4 {
             mut found = false
@@ -629,7 +629,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     r.skip = size(u32_at(r.buf, r.pos + 4))
                     r.pos += 8
                     r.frames += 1
-                    return Ok(())
+                    return Ok
                 }
             } else {
                 return corrupt(here, "not an lz4 frame")
@@ -640,7 +640,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 r.produced = 0
                 r.sum = xxhash.new32(0)
                 r.state = at_block
-                return Ok(())
+                return Ok
             }
         }
     } else if r.state == at_block {
@@ -650,7 +650,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             r.collect()
             r.frames += 1
             r.state = at_frame
-            return Ok(())
+            return Ok
         }
         if have >= 4 {
             let word = u32_at(r.buf, r.pos)
@@ -666,7 +666,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     r.state = at_frame
                     r.frames += 1
                 }
-                return Ok(())
+                return Ok
             }
             // A block that does not shrink is stored, so none is
             // larger than what it decodes to; the bound for a legacy
@@ -695,7 +695,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 r.produced += r.total() - before
                 r.pos += 4 + len + tail
                 r.collect()
-                return Ok(())
+                return Ok
             }
         }
     } else if have >= 4 {
@@ -708,16 +708,16 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
         r.pos += 4
         r.frames += 1
         r.state = at_frame
-        return Ok(())
+        return Ok
     }
     // More input is needed. What is already decoded goes out first:
     // the source may not have more for a long time.
     if r.given < r.total() {
         r.collect()
-        return Ok(())
+        return Ok
     }
     if !r.more(want)? && !(r.state == at_frame && r.buf.len() - r.pos == 0) && !(r.state == at_block && r.frame.legacy && r.buf.len() - r.pos == 0) { return Err(r.truncated()) }
-    return Ok(())
+    return Ok
 }
 
 /// Up to max decompressed bytes, and an empty string at the end of
@@ -797,31 +797,31 @@ fn (w: inout Writer[W]) emit(last: bool) -> Result[(), io.Error] {
     w.pending.clear()
     w.held = 0
     if data.len() > 0 || last { w.f.add(&out, data, last) }
-    if out.len() == 0 { return Ok(()) }
+    if out.len() == 0 { return Ok }
     return w.dst.write(out.into_string())
 }
 
 /// Compresses data onto the frame. It reaches the sink when a block
 /// of it has gathered, or at flush() or close().
 pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
-    if w.closed || data.len() == 0 { return Ok(()) }
+    if w.closed || data.len() == 0 { return Ok }
     w.pending.push(data.copy())
     w.held += data.len()
     if w.held >= block_bytes(w.f.o.block_size) { w.emit(false)? }
-    return Ok(())
+    return Ok
 }
 
 /// Writes out everything written so far, as whole blocks a reader can
 /// decode without waiting for more.
 pub fn (w: inout Writer[W]) flush() -> Result[(), io.Error] {
-    if w.closed { return Ok(()) }
+    if w.closed { return Ok }
     return w.emit(false)
 }
 
 /// Ends the frame: the rest of the data, the end mark, and the
 /// checksum when there is one. Writes after it are ignored.
 pub fn (w: inout Writer[W]) close() -> Result[(), io.Error] {
-    if w.closed { return Ok(()) }
+    if w.closed { return Ok }
     w.closed = true
     return w.emit(true)
 }

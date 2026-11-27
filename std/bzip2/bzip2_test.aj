@@ -75,7 +75,7 @@ fn same(got: string, want: string) {
     // Streams one after another.
     let joined = unhex(by_bzip2_9) + unhex(by_bzip2_empty) + unhex(by_bzip2_runs) + unhex(by_bzip2_1)
     assert(decompress(joined)? == text + runs() + text, "streams joined")
-    return Ok(())
+    return Ok
 }
 
 // Src reads a string in pieces of at most `step` bytes.
@@ -120,7 +120,7 @@ fn read_all(r: inout Reader[Src], piece: size) -> Result[string, Error] {
     mut r = reader(Src{ data: unhex(by_bzip2_9), pos: 0, step: 3 })
     assert(io.read_all(&r)? == text, "through io.read_all")
     assert(r.read_some(0)? == "", "a read of nothing")
-    return Ok(())
+    return Ok
 }
 
 // patched is data with the byte at `at` changed.
@@ -174,7 +174,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
         _              => false
     }, "a bad CRC through io.Reader")
     same(bad.failure(), "bzip2: the CRC of the block does not match")
-    return Ok(())
+    return Ok
 }
 
 // survive decodes a possibly broken file; it only has to return.

@@ -1134,31 +1134,31 @@ fn (w: inout Writer[W]) emit(last: bool) -> Result[(), io.Error] {
     w.pending.clear()
     w.held = 0
     if data.len() > 0 || last { w.c.add(&out, data, last) }
-    if out.len() == 0 { return Ok(()) }
+    if out.len() == 0 { return Ok }
     return w.dst.write(out.into_string())
 }
 
 /// Compresses data onto the frame. It reaches the sink when a window
 /// of it has gathered, or at flush() or close().
 pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
-    if w.closed || data.len() == 0 { return Ok(()) }
+    if w.closed || data.len() == 0 { return Ok }
     w.pending.push(data.copy())
     w.held += data.len()
     if w.held >= size(1) << w.c.wlog { w.emit(false)? }
-    return Ok(())
+    return Ok
 }
 
 /// Writes out everything written so far, as whole blocks a reader can
 /// decode without waiting for more.
 pub fn (w: inout Writer[W]) flush() -> Result[(), io.Error] {
-    if w.closed { return Ok(()) }
+    if w.closed { return Ok }
     return w.emit(false)
 }
 
 /// Ends the frame: the rest of the data, then the checksum. Writes
 /// after it are ignored.
 pub fn (w: inout Writer[W]) close() -> Result[(), io.Error] {
-    if w.closed { return Ok(()) }
+    if w.closed { return Ok }
     w.closed = true
     return w.emit(true)
 }

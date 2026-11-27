@@ -185,7 +185,7 @@ fn buf_word(b: [16]u8, at: size) -> u64 {
 /// update, as the io.Writer interface spells it.
 pub fn (m: inout Mac) write(data: string) -> Result[(), io.Error] {
     m.update(data)
-    return Ok(())
+    return Ok
 }
 
 /// The tag of everything fed so far, as 16 raw bytes. The

@@ -54,7 +54,7 @@ fn refused(data: string) -> string {
     assert(h.extra == "AJ\x02\x00xy" && h.mtime == 1700000000 && h.os == 3, "extra field, time and system")
     let plain = read_header(unhex(by_python))?
     assert(plain.name == "" && plain.comment == "" && plain.extra == "" && plain.mtime == 0 && plain.os == 255, "an empty header")
-    return Ok(())
+    return Ok
 }
 
 @test fn writes_the_format() -> Result[(), Error] {
@@ -65,7 +65,7 @@ fn refused(data: string) -> string {
     assert(packed[..10] == "\x1f\x8b\x08\0\0\0\0\0\0\xff", "the header: no flags, no time, level 6, unknown system")
     assert(packed[packed.len() - 8..] == "\x86\xa6\x10\x36\x05\0\0\0", "the trailer: CRC-32 and length, little-endian")
     assert(compress("hello", 1)[8] == 4 && compress("hello", 9)[8] == 2, "the level hint")
-    return Ok(())
+    return Ok
 }
 
 @test fn round_trips() -> Result[(), Error] {
@@ -84,7 +84,7 @@ fn refused(data: string) -> string {
             assert(decompress(packed)? == data, f"{data.len()} bytes at level {level}")
         }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn headers_round_trip() -> Result[(), Error] {
@@ -110,7 +110,7 @@ fn refused(data: string) -> string {
         Err(Header(_)) => { }
         _              => assert(false, "an extra field of 65536 bytes was written")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn several_members_read_as_one() -> Result[(), Error] {
@@ -122,7 +122,7 @@ fn refused(data: string) -> string {
         Err(Flate(TooLarge(_))) => { }
         _                       => assert(false, "the limit counts every member")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn refuses_damaged_files() {
@@ -225,7 +225,7 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     assert(io.read_all(&plain)? == text, "io.read_all")
     mut lines = io.buffered(reader(Trickle{ data: compress("one\ntwo\nthree", 6), pos: 0, step: 4 }))
     assert((lines.read_line()? or "") == "one" && (lines.read_line()? or "") == "two" && (lines.read_line()? or "") == "three", "lines through a BufReader")
-    return Ok(())
+    return Ok
 }
 
 @test fn reader_refuses_damaged_files() {
@@ -317,7 +317,7 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     mut back = reader(os.open(path)?)
     assert(io.read_all(&back)? == text, "file to file")
     os.remove(path)?
-    return Ok(())
+    return Ok
 }
 
 @test fn io_reader_carries_the_reason() {

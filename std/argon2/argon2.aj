@@ -175,7 +175,7 @@ pub fn check(p: Params, n: size) -> Result[(), Error] {
     if n < 4 || n > max32 { return Err(TagLength(got: n)) }
     if p.secret.len() > max32 { return Err(InputTooLong(what: "secret", got: p.secret.len())) }
     if p.data.len() > max32 { return Err(InputTooLong(what: "associated data", got: p.data.len())) }
-    return Ok(())
+    return Ok
 }
 
 // The geometry of a call: the memory is `lanes` rows of `q` blocks,

@@ -27,7 +27,7 @@ struct Mem {
 
 fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
-    return Ok(())
+    return Ok
 }
 
 fn built(w: Writer[Mem]) -> string {
@@ -124,7 +124,7 @@ let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment
     let a = read(archive)?
     assert((a.find("top/noise") or 99) == 3 && (a.find("nothing") or 99) == 99, "find")
     assert(a.read_entry(7)? == strings.repeat("a piece of a stream\n", 50), "a streamed member")
-    return Ok(())
+    return Ok
 }
 
 @test fn writes_zip64_for_many_members() -> Result[(), Error] {
@@ -135,7 +135,7 @@ let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment
     let a = read(archive)?
     assert(a.entries.len() == 70000 && a.entries[69999].name == "m69999", f"{a.entries.len()} members")
     assert(strings.contains(archive[archive.len() - 100..], "PK\x06\x07"), "a ZIP64 locator")
-    return Ok(())
+    return Ok
 }
 
 fn refusal(r: Result[(), Error]) -> string {
@@ -158,7 +158,7 @@ fn refusal(r: Result[(), Error]) -> string {
     w.close()?
     same(refusal(w.begin(member("late"))), "zip: the archive is closed")
     same(listing(built(w)), "-0644 8 2/0 315532800 open\n")
-    return Ok(())
+    return Ok
 }
 
 // patched is data with the bytes at `at` replaced.
@@ -189,7 +189,7 @@ fn patched(data: string, at: size, with: string) -> string {
     assert(strings.contains(more, "!! zip: t/hello.txt: more data than the 16 bytes the directory announces"), more)
     let less = listing(patched(packed, cd + 24, "\x10\x10\x00\x00"))
     assert(strings.contains(less, "!! zip: t/hello.txt: 220 bytes where the directory announces 4112"), less)
-    return Ok(())
+    return Ok
 }
 
 // twice is an archive whose directory lists one member two times:
@@ -299,7 +299,7 @@ fn refusal_of(r: Result[Report, Error]) -> string {
         _             => false
     }, "the cap on one member")
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 // survive reads a possibly broken archive and every member of it; it
@@ -349,7 +349,7 @@ fn fuzz_inputs() -> Result[List[string], Error] {
         }
     }
     assert(runs > 10000, f"{runs} runs")
-    return Ok(())
+    return Ok
 }
 
 struct Rng {
@@ -405,7 +405,7 @@ fn mutate(g: inout Rng, good: string) -> string {
     for _ in 0..4000 {
         discard survive(mutate(&g, inputs[g.next(inputs.len())]))
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn mutated_archives_extract_inside() -> Result[(), Error] {
@@ -426,7 +426,7 @@ fn mutate(g: inout Rng, good: string) -> string {
     }
     assert(os.list_dir(base)?.len() == 1, "only the jail exists")
     os.remove_all(base)?
-    return Ok(())
+    return Ok
 }
 
 // What an archive lists and holds, as one string.
@@ -491,7 +491,7 @@ fn summary(a: Archive) -> string {
         Err(e) => assert(e.message().len() > 0, "an error with a message")
     }
     os.remove_all(dir)?
-    return Ok(())
+    return Ok
 }
 
 @test fn owners_and_atomic_writes_when_asked() -> Result[(), Error] {
@@ -532,7 +532,7 @@ fn summary(a: Archive) -> string {
     assert(plain.entries == rep3.entries && os.read_file(dir + "/plain/t/hello.txt")? == os.read_file(dir + "/kept/t/hello.txt")?, "the same content")
     assert(os.stat(dir + "/plain/t/hello.txt")?.mode == after.mode && os.stat(dir + "/plain/t/hello.txt")?.modified == after.modified, "the same mode and time")
     os.remove_all(dir)?
-    return Ok(())
+    return Ok
 }
 
 @test fn io_writer_carries_the_reason() {

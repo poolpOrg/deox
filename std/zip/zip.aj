@@ -519,7 +519,7 @@ fn check(m: Member) -> Result[(), Error] {
     if m.name.len() > 65535 || m.comment.len() > 65535 { return Err(Entry(why: f"a name or comment over 65535 bytes")) }
     if m.method != stored && m.method != deflated { return Err(Entry(why: f"{m.name}: compression method {m.method} is not written")) }
     if m.mode < 0 { return Err(Entry(why: f"{m.name}: a negative mode")) }
-    return Ok(())
+    return Ok
 }
 
 // timestamp is the extended timestamp field, for times it can hold.
@@ -565,13 +565,13 @@ fn local_header(c: Central, streamed: bool) -> string {
 fn (w: inout Writer[W]) put(data: string) -> Result[(), Error] {
     w.dst.write(data)?
     w.at += data.len()
-    return Ok(())
+    return Ok
 }
 
 fn (w: inout Writer[W]) ready() -> Result[(), Error] {
     if w.closed { return Err(Entry(why: "the archive is closed")) }
     if w.open { return Err(Entry(why: f"the member {w.cur.name} has not been ended")) }
-    return Ok(())
+    return Ok
 }
 
 // fresh makes the compressor ready for a new member at a level: the
@@ -609,7 +609,7 @@ pub fn (w: inout Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
     w.put(local_header(c, false))?
     w.put(body)?
     w.done.push(c)
-    return Ok(())
+    return Ok
 }
 
 /// Writes a directory member; a slash is added to the name when it
@@ -626,7 +626,7 @@ pub fn (w: inout Writer[W]) add_dir(m: Member) -> Result[(), Error] {
     c.method = u16(stored)
     w.put(local_header(c, false))?
     w.done.push(c)
-    return Ok(())
+    return Ok
 }
 
 /// Writes a symbolic link holding target, the way Unix zip tools
@@ -645,7 +645,7 @@ pub fn (w: inout Writer[W]) add_symlink(m: Member, target: string) -> Result[(),
     w.put(local_header(c, false))?
     w.put(target)?
     w.done.push(c)
-    return Ok(())
+    return Ok
 }
 
 /// Starts a member whose content follows through write, in any number
@@ -661,7 +661,7 @@ pub fn (w: inout Writer[W]) begin(m: Member) -> Result[(), Error] {
     w.cur = c
     w.fresh(m.level)
     w.open = true
-    return Ok(())
+    return Ok
 }
 
 // How much of a streamed member gathers before it is compressed.
@@ -684,20 +684,20 @@ fn (w: inout Writer[W]) emit(last: bool) -> Result[(), Error] {
 /// Adds data to the member begin started.
 pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
     if !w.open { return Err(Entry(why: "no member has been begun")) }
-    if data.len() == 0 { return Ok(()) }
+    if data.len() == 0 { return Ok }
     w.cur.crc = hash.crc32_update(w.cur.crc, data)
     w.cur.usize += data.len()
     w.pending.push(data.copy())
     w.held += data.len()
     if w.held >= gather { w.emit(false)? }
-    return Ok(())
+    return Ok
 }
 
 /// write_some as the io.Writer interface spells it; a misuse comes
 /// back as io.Error.Data with the reason, which failure() has as well.
 pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
     return match w.write_some(data) {
-        Ok(_)  => Ok(())
+        Ok(_)  => Ok
         Err(e) => {
             w.why = e.message()
             match e {
@@ -726,7 +726,7 @@ pub fn (w: inout Writer[W]) end() -> Result[(), Error] {
     w.put(sb.into_string())?
     w.done.push(w.cur.copy())
     w.open = false
-    return Ok(())
+    return Ok
 }
 
 /// The writer the archive goes to: how a program that built an
@@ -739,7 +739,7 @@ pub fn (w: Writer[W]) sink() -> borrow W {
 /// directory is written, with the ZIP64 records when a size, an offset
 /// or the number of members needs them. Writes after it are refused.
 pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
-    if w.closed { return Ok(()) }
+    if w.closed { return Ok }
     if w.open { w.end()? }
     w.closed = true
     if w.comment.len() > 65535 { return Err(Entry(why: "an archive comment over 65535 bytes")) }

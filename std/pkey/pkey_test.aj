@@ -70,7 +70,7 @@ fn raw(h: string) -> string {
         Ok(_)  => panic("signed with a public key")
         Err(e) => assert(e.message() == "signing takes a private key", e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn errors_carry_the_library_reason() {

@@ -176,7 +176,7 @@ fn filter(t: inout Table, cond: string) -> Result[(), CsvError] {
         if same(cell(row, col), want, numeric) { rows.push(row.copy()) }
     }
     t.rows = rows
-    return Ok(())
+    return Ok
 }
 
 // count_by makes a table of the distinct values of a column, in order
@@ -221,7 +221,7 @@ fn sort(t: inout Table, name: string, desc: bool) -> Result[(), CsvError] {
     mut rows = List[List[string]]()
     for i in order { rows.push((t.rows.get(i) or panic("csv: row index")).copy()) }
     t.rows = rows
-    return Ok(())
+    return Ok
 }
 
 fn pick(t: Table, names: string) -> Result[Table, CsvError] {

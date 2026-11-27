@@ -208,7 +208,7 @@ fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     mut w = new()
     let n = io.copy(&w, &src)?
     assert(n == text.len() && w.hex_sum() == hex_sum(text), "a Reader copied into the hasher")
-    return Ok(())
+    return Ok
 }
 
 @bench fn hash_1k(n: int) {

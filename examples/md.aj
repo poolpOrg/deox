@@ -227,7 +227,7 @@ fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()
-        return Ok(())
+        return Ok
     }
     if args.len() > 2 {
         eprint("usage: md [FILE] | md selftest")
@@ -240,5 +240,5 @@ fn main() -> Result[(), Error] {
         io.read_all(&input).wrap("reading standard input")?
     }
     os.stdout().write(render(parse(text)))?
-    return Ok(())
+    return Ok
 }

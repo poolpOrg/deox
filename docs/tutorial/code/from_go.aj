@@ -103,7 +103,7 @@ fn main() -> Result[(), Error] {
         case n := <-ch: print(f"{got} then {n or 0}")
         default:        print("nothing yet")
     }
-    return Ok(())
+    return Ok
 }
 
 fn dial(addr: string, timeout: int = 30) -> int {

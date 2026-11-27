@@ -5,7 +5,7 @@ struct Sink { lines: List[string] }
 
 fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
     s.lines.push(data.copy())
-    return Ok(())
+    return Ok
 }
 
 @test fn logger_filters_and_formats() {

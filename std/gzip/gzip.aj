@@ -104,7 +104,7 @@ fn push_header(sb: inout strbuf, h: Header, level: int) -> Result[(), Error] {
         sb.push(h.comment)
         sb.push_byte(0)
     }
-    return Ok(())
+    return Ok
 }
 
 // zero_at finds the NUL that ends a name or comment starting at `at`.
@@ -331,7 +331,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             r.state = at_header
         }
     }
-    return Ok(())
+    return Ok
 }
 
 /// Up to max decompressed bytes, and an empty string at the end of
@@ -423,34 +423,34 @@ fn (w: inout Writer[W]) emit(last: bool, sync: bool) -> Result[(), io.Error] {
         binary.push_u32_le(&out, w.crc)
         binary.push_u32_le(&out, u32.truncate(w.count))
     }
-    if out.len() == 0 { return Ok(()) }
+    if out.len() == 0 { return Ok }
     return w.dst.write(out.into_string())
 }
 
 /// Compresses data onto the file. It reaches the sink when enough has
 /// gathered to compress well, or at flush() or close().
 pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
-    if w.closed || data.len() == 0 { return Ok(()) }
+    if w.closed || data.len() == 0 { return Ok }
     w.crc = hash.crc32_update(w.crc, data)
     w.count += data.len()
     w.pending.push(data.copy())
     w.held += data.len()
     if w.held >= gather { w.emit(false, false)? }
-    return Ok(())
+    return Ok
 }
 
 /// Writes out everything written so far, in a form a reader can
 /// decode all of without waiting for more. Costs a few bytes each
 /// time.
 pub fn (w: inout Writer[W]) flush() -> Result[(), io.Error] {
-    if w.closed { return Ok(()) }
+    if w.closed { return Ok }
     return w.emit(false, true)
 }
 
 /// Ends the file: the rest of the data, then the checksum and the
 /// length. Writes after it are ignored.
 pub fn (w: inout Writer[W]) close() -> Result[(), io.Error] {
-    if w.closed { return Ok(()) }
+    if w.closed { return Ok }
     w.closed = true
     return w.emit(true, false)
 }

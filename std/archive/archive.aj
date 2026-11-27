@@ -197,16 +197,16 @@ pub fn prepare(dest: string, rel: string) -> Result[string, string] {
 pub fn settle(target: string, want_dir: bool) -> Result[(), string] {
     let info = match os.lstat(target) {
         Ok(i)  => i
-        Err(_) => return Ok(())
+        Err(_) => return Ok
     }
     if want_dir {
-        if info.is_dir { return Ok(()) }
+        if info.is_dir { return Ok }
         if info.is_link { return Err("a symbolic link is in the place of the directory") }
         return Err("a file is in the place of the directory")
     }
     if info.is_dir { return Err("a directory is in its place") }
     return match os.remove(target) {
-        Ok(_)  => Ok(())
+        Ok(_)  => Ok
         Err(e) => Err(f"cannot replace what is there: {e.message()}")
     }
 }
@@ -217,8 +217,8 @@ pub fn settle(target: string, want_dir: bool) -> Result[(), string] {
 /// error.
 pub fn settle_replace(target: string) -> Result[(), string] {
     return match os.lstat(target) {
-        Ok(info) => if info.is_dir { Err("a directory is in its place") } else { Ok(()) }
-        Err(_)   => Ok(())
+        Ok(info) => if info.is_dir { Err("a directory is in its place") } else { Ok }
+        Err(_)   => Ok
     }
 }
 
@@ -250,7 +250,7 @@ pub fn begin_file(target: string, atomic: bool) -> Result[(os.File, string), io.
 pub fn finish_file(f: own os.File, written: string, target: string, atomic: bool) -> Result[(), io.Error] {
     if !atomic {
         f.close()
-        return Ok(())
+        return Ok
     }
     let synced = f.sync()
     f.close()
@@ -269,8 +269,8 @@ pub fn finish_file(f: own os.File, written: string, target: string, atomic: bool
 /// user. Any other failure is returned as text.
 pub fn give(path: string, uid: int, gid: int) -> Result[(), string] {
     return match os.lchown(path, uid, gid) {
-        Ok(_)           => Ok(())
-        Err(Permission) => Ok(())
+        Ok(_)           => Ok
+        Err(Permission) => Ok
         Err(e)          => Err(f"cannot set the owner: {e.message()}")
     }
 }

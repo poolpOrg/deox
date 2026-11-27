@@ -305,7 +305,7 @@ fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     mut w = hash_b512.copy()
     let n = io.copy(&w, &src)?
     assert(n == text.len() && w.hex_sum() == hex_sum_b(text), "a Reader copied into the hasher")
-    return Ok(())
+    return Ok
 }
 
 @bench fn blake2b_64k(n: int) {

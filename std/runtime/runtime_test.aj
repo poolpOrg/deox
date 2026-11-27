@@ -101,7 +101,7 @@ fn levels_that_fit(cost: size) -> int {
         Ok(_)    => return Err("the error was lost")
         Err(msg) => assert(msg == "carried out", "an error comes back as the value it is")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn with_stack_nests_and_parks() {
@@ -140,10 +140,10 @@ fn burn(n: int) -> int {
 }
 
 @test fn heap_profile_needs_recording() -> Result[(), string] {
-    if let Some(_) = os.env("ALJUNA_MEMPROFILE") { return Ok(()) }
+    if let Some(_) = os.env("ALJUNA_MEMPROFILE") { return Ok }
     let path = f"{os.temp_dir()}/aljuna-runtime-test-{os.pid()}.heap"
     match write_heap_profile(path) {
         Ok(_)  => return Err("a heap profile was written though nothing was recorded")
-        Err(e) => return Ok(())
+        Err(e) => return Ok
     }
 }

@@ -427,7 +427,7 @@ pub fn (h: inout Hasher) update_bytes(data: []u8) {
 /// update, as the io.Writer interface spells it.
 pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
     h.s.absorb(data)
-    return Ok(())
+    return Ok
 }
 
 /// The digest of everything fed so far, as raw bytes: 32 from a
@@ -543,7 +543,7 @@ pub fn (x: inout Shake) update(data: string) {
 /// update, as the io.Writer interface spells it.
 pub fn (x: inout Shake) write(data: string) -> Result[(), io.Error] {
     x.s.absorb(data)
-    return Ok(())
+    return Ok
 }
 
 /// The output for everything fed so far, as a stream to read from. It
@@ -676,7 +676,7 @@ pub fn (k: inout Kmac) update(data: string) {
 /// update, as the io.Writer interface spells it.
 pub fn (k: inout Kmac) write(data: string) -> Result[(), io.Error] {
     k.x.s.absorb(data)
-    return Ok(())
+    return Ok
 }
 
 /// The tag of n bytes over everything fed so far. The length is part

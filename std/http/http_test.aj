@@ -70,7 +70,7 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
         Ok(_)  => panic("accepted a bad header")
         Err(e) => assert(strings.starts_with(e.message(), "http: malformed header line"), e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn formats_messages() -> Result[(), Error] {
@@ -92,7 +92,7 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
     assert(format_response(response(204, ""), false) == "HTTP/1.1 204 No Content\r\n\r\n", "204 has no length")
     let red = redirect(303, "/elsewhere")
     assert(red.status == 303 && (red.headers.get("location") or "?") == "/elsewhere" && !red.ok() && response(200, "").ok(), "redirect and ok")
-    return Ok(())
+    return Ok
 }
 
 // A handler for the end-to-end test; hits counts the requests it saw.
@@ -169,7 +169,7 @@ fn (e: Echo) handle(req: Request) -> Response {
     }
     // Every request above, with the redirect hops and the loop's 11 tries.
     assert(n == 24, f"the handler saw {n} requests")
-    return Ok(())
+    return Ok
 }
 
 fn plain_handler(req: Request) -> Response {
@@ -186,7 +186,7 @@ fn plain_handler(req: Request) -> Response {
     spawn serve_fn(l2, fn(req) => typed(201, "text/x-closure", strings.to_upper(req.path())))
     let r = get(base2 + "/b")?
     assert(r.status == 201 && r.body == "/B", "a closure without captures as the handler")
-    return Ok(())
+    return Ok
 }
 
 // The slow answer comes two seconds after a deadline of 30 ms, and the
@@ -217,7 +217,7 @@ fn slow_or_quick(req: Request) -> Response {
         Ok(_)  => panic("served after the context ended")
         Err(_) => { }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn serves_and_fetches_over_ipv6() -> Result[(), Error] {
@@ -225,7 +225,7 @@ fn slow_or_quick(req: Request) -> Response {
         Ok(l)  => l
         Err(_) => {
             print("skipped: no IPv6 loopback on this machine")
-            return Ok(())
+            return Ok
         }
     }
     let addr = l.addr()
@@ -233,7 +233,7 @@ fn slow_or_quick(req: Request) -> Response {
     spawn serve_fn(l, fn(req) => response(200, f"{req.path()} for {req.headers.get("host") or "nobody"}"))
     let r = get("http://" + addr + "/six")?
     assert(r.status == 200 && r.body == f"/six for {addr}", r.body)
-    return Ok(())
+    return Ok
 }
 
 @test fn an_ipv6_host_is_written_in_brackets() -> Result[(), Error] {
@@ -245,7 +245,7 @@ fn slow_or_quick(req: Request) -> Response {
         Ok(_)  => panic("took a bare IPv6 address")
         Err(e) => assert(e.message() == "http: url: bad host ::1", e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------
@@ -355,7 +355,7 @@ fn small() -> Server {
     assert(raw(addr, post + "Transfer-Encoding: chunked\r\n\r\n1;" + strings.repeat("e", 100) + "\r\nz\r\n0\r\n\r\n") == "431 request header fields too large", "a chunk extension longer than a line")
     // Only the requests that fit reached the handler.
     assert(drain(hits) == 5, "the handler saw the five good requests")
-    return Ok(())
+    return Ok
 }
 
 // Sends a request whose header line never ends, a megabyte of it in
@@ -395,7 +395,7 @@ fn keeps_talking(addr: string) -> string {
         assert(got == "431", f"round {round}: {got}")
     }
     assert(drain(hits) == 0, "the handler saw none of them")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_request_that_reads_two_ways_is_refused() -> Result[(), Error] {
@@ -468,7 +468,7 @@ fn keeps_talking(addr: string) -> string {
     assert(raw(addr, post + "Content-Length: 0002\r\n\r\nab") == "200 POST /p [ab] fields=2 host=h auth=- cookie=- x=-", "leading zeros")
     assert(raw(addr, post + "transfer-encoding: \tChunked \r\n\r\n2;name=value\r\nab\r\nA\r\n0123456789\r\n000\r\nTrailer: dropped\r\n\r\n") == "200 POST /p [ab0123456789] fields=2 host=h auth=- cookie=- x=-", "chunks with an extension, hex in capitals, and a trailer")
     assert(drain(hits) == 9, "all of these reached the handler")
-    return Ok(())
+    return Ok
 }
 
 @test fn chunked_bodies_are_read_strictly() {
@@ -585,7 +585,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
     assert(fetch_canned(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi", time.Duration(0)) == "200 hi", "in time")
     c.timeout = time.Duration(0)
     assert(fetch_canned(c, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi", 50 * time.millisecond) == "200 hi", "no timeout at all")
-    return Ok(())
+    return Ok
 }
 
 // A server that sends the start of a response and then holds the
@@ -677,7 +677,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     }
     assert(got > 0 && got < 16777216, f"the response was cut off after {got} bytes")
     assert(drain(hits) == 3, "three requests were served")
-    return Ok(())
+    return Ok
 }
 
 // serve_ctx on a task, with how it ended.
@@ -714,7 +714,7 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
     idle.set_stop(time.after(2 * time.second))
     half.set_stop(time.after(2 * time.second))
     assert(idle.read(16)? == "" && half.read(16)? == "", "and both connections were closed, without a word")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_redirect_to_another_origin_loses_the_credentials() -> Result[(), Error] {
@@ -752,7 +752,7 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
         Ok(_)  => panic("followed a redirect with max_redirects at 0")
         Err(e) => assert(e.message() == "http: too many redirects", e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 // A Writer that keeps what it is given.
@@ -762,7 +762,7 @@ struct Sink {
 
 fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
     s.text = s.text + data
-    return Ok(())
+    return Ok
 }
 
 @test fn nothing_sent_can_be_read_as_two_messages() -> Result[(), Error] {
@@ -841,7 +841,7 @@ fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
             Err(_) => { }
         }
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn a_handler_cannot_split_a_response() -> Result[(), Error] {
@@ -854,7 +854,7 @@ fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
     assert(raw(addr, "GET /reflect?v=fine HTTP/1.1\r\nHost: h\r\n\r\n") == "200 reflected", "a value that is one is passed on")
     assert(raw(addr, "GET /chunky HTTP/1.1\r\nHost: h\r\n\r\n") == "500 internal server error", "nor announce an encoding the server does not write")
     assert(drain(hits) == 3, "the handler ran each time")
-    return Ok(())
+    return Ok
 }
 
 @test fn reads_under_limits_of_the_callers() -> Result[(), Error] {
@@ -889,7 +889,7 @@ fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
     }
     assert(limits().max_line == 8192 && limits().max_headers == 100 && limits().max_body == 1048576, "the server's defaults")
     assert(client().limits.max_line == 8192 && client().limits.max_headers == 100 && client().limits.max_body == 67108864, "the client's")
-    return Ok(())
+    return Ok
 }
 
 // A stream that is not a socket: what it is asked is kept, and it
@@ -911,7 +911,7 @@ fn (s: inout Scripted) read(max: size) -> Result[string, io.Error] {
 
 fn (s: inout Scripted) write(data: string) -> Result[(), io.Error] {
     s.asked = s.asked + data
-    return Ok(())
+    return Ok
 }
 
 struct Upper { }
@@ -962,5 +962,5 @@ fn (u: Upper) handle(req: Request) -> Response {
     let refused = strict.serve_stream(many, Upper{}, keeper.watch())
     assert(strings.starts_with(refused.asked, "HTTP/1.1 431 "), refused.asked)
     keeper.stop()
-    return Ok(())
+    return Ok
 }

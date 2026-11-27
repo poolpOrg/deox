@@ -68,7 +68,7 @@ fn (s: FakeStmt) param_index(name: string) -> Option[size] {
 
 fn (s: inout FakeStmt) bind(i: size, v: Value) -> Result[(), Error] {
     s.bound[i] = v.copy()
-    return Ok(())
+    return Ok
 }
 
 fn shown(v: Value) -> string {
@@ -159,7 +159,7 @@ fn joined(log: ref mut Log) -> string {
         Err(e) => assert(e.code == 19 && e.state == "23505" && e.message() == "sql: duplicate key (SQLSTATE 23505)", "with code, state and text")
         Ok(_)  => panic("want an error")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn parameters_by_name() -> Result[(), Error] {
@@ -172,7 +172,7 @@ fn joined(log: ref mut Log) -> string {
     mut rows = db.query_named("echo :b :a", [named("a", int(1)), named("b", int(2))])?
     let row = rows.next()? or panic("a row")
     assert((row.int_by("a") or 0) == 1 && (row.int_by("B") or 0) == 2 && outcome(row.int_by("c")) == "column", "columns by name, whatever the case")
-    return Ok(())
+    return Ok
 }
 
 @test fn rows_and_typed_columns() -> Result[(), Error] {
@@ -207,7 +207,7 @@ fn joined(log: ref mut Log) -> string {
     assert(row.opt_int(4)? == None && row.opt_int(0)? == Some(i64(42)) && row.opt_text(4)? == None, "NULL as None")
     assert(!row.is_null(99) && !row.is_null_by("nope"), "a column that is not there is not NULL")
     assert(outcome(db.query_row("count 0", [])) == "norows", "query_row with no row")
-    return Ok(())
+    return Ok
 }
 
 @test fn statements_are_kept_and_shared_safely() -> Result[(), Error] {
@@ -232,7 +232,7 @@ fn joined(log: ref mut Log) -> string {
     mut rows = st.query([int(1)])?
     assert(outcome(st.exec([int(2)])) == "arguments", "is one Rows at a time")
     discard rows.next()?
-    return Ok(())
+    return Ok
 }
 
 @test fn everything_is_freed() -> Result[(), Error] {
@@ -244,7 +244,7 @@ fn joined(log: ref mut Log) -> string {
     db.close()
     assert(log.prepared == 3 && log.freed == 1, "closing frees what nothing else holds")
     assert((rows.next()? or panic("row")).int(0)? == 2, "a Rows in hand reads on")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_closed_connection_is_an_error() {
@@ -300,7 +300,7 @@ fn nested_count(db: Conn) -> Result[size, Error] {
     log.lines.clear()
     assert(nested_count(db)? == 4, "a savepoint's result, then the transaction's")
     assert(joined(log) == "BEGIN; SAVEPOINT aj_sp_1; credit ? 1; RELEASE aj_sp_1; COMMIT", "both kept")
-    return Ok(())
+    return Ok
 }
 
 @test fn savepoints_nest() -> Result[(), Error] {
@@ -312,18 +312,18 @@ fn nested_count(db: Conn) -> Result[size, Error] {
             discard sp.exec("b", [])?
             let deeper = sp.nested(fn(sp2) {
                 discard sp2.exec("fail c", [])?
-                return Ok(())
+                return Ok
             })
             assert(outcome(deeper) == "constraint", "the inner failure is the inner function's")
             reached = 2
-            return Ok(())
+            return Ok
         })?
         discard tx.exec("d", [])?
-        return Ok(())
+        return Ok
     })?
     assert(reached == 2, "the value comes out")
     assert(joined(log) == "BEGIN; a; SAVEPOINT aj_sp_1; b; SAVEPOINT aj_sp_2; fail c; ROLLBACK TO aj_sp_2; RELEASE aj_sp_2; RELEASE aj_sp_1; d; COMMIT", "a failed savepoint is undone alone")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_context_that_is_done_stops_the_call() -> Result[(), Error] {
@@ -334,5 +334,5 @@ fn nested_count(db: Conn) -> Result[size, Error] {
     discard rows.next()?
     ctx.cancel()
     assert(outcome(rows.next()) == "cancelled" && outcome(db.exec_ctx(ctx, "insert ?", [int(1)])) == "cancelled", "between rows, and before a statement")
-    return Ok(())
+    return Ok
 }

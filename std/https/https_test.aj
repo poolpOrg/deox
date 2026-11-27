@@ -132,7 +132,7 @@ fn serve_door(l: own net.Listener, door: own Door) {
 }
 
 @test fn client_and_server_talk() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let plain = net.listen("127.0.0.1:0") or panic("listen")
     let plain_base = "http://" + plain.addr()
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
@@ -204,11 +204,11 @@ fn serve_door(l: own net.Listener, door: own Door) {
     assert((older.alpn() or "none") == "http/1.1", f"ALPN chose {older.alpn() or "none"}")
     older.close()
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 @test fn certificates_are_verified_by_default() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())
     spawn serve_site(l, Site{ plain: "", other: "" })
@@ -248,7 +248,7 @@ fn serve_door(l: own net.Listener, door: own Door) {
     // And the server is still there.
     assert(c.get(f"https://localhost:{port}/")?.body == "secure hello", "the server survived its bad clients")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // Accepts connections and says nothing, until told to stop.
@@ -280,7 +280,7 @@ fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> Result[(), Err
 }
 
 @test fn contexts_end_servers_and_requests() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let c = trusting(dir)?
 
     let ctx = context.with_cancel(context.background())
@@ -306,7 +306,7 @@ fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> Result[(), Err
     assert(time.since(before) < 5 * time.second, "the request ended with its context")
     close(stop)
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 // Fetches / from an `openssl s_server -www` started on a free port;
@@ -338,7 +338,7 @@ fn fetch_from_s_server(dir: string, c: Client) -> Option[Result[http.Response, E
 }
 
 @test fn fetches_from_openssl_s_server() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let c = trusting(dir)?
     mut page: Option[Result[http.Response, Error]] = None
     for _ in 0..3 {
@@ -348,7 +348,7 @@ fn fetch_from_s_server(dir: string, c: Client) -> Option[Result[http.Response, E
     let resp = (page or panic("openssl s_server did not start"))?
     assert(resp.status == 200 && strings.contains(resp.body, "s_server") && strings.contains(resp.body, "TLSv1.3"), f"{resp.status}: {resp.body}")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 fn serve_strict(l: own tls.Listener, srv: own Server) {
@@ -361,7 +361,7 @@ fn rest_of(c: inout tls.Conn) -> string {
 }
 
 @test fn the_servers_limits_and_timeouts_hold_over_tls() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     // One server that is short of patience and one that is short of
     // room, so that no client of the second is hurried by the first's
     // clock on a machine that is busy.
@@ -422,11 +422,11 @@ fn rest_of(c: inout tls.Conn) -> string {
     let c = trusting(dir)?
     assert(c.get(f"https://localhost:{port}/")?.body == "secure hello", "the server outlived them all")
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }
 
 @test fn the_clients_limits_and_timeout_hold_over_tls() -> Result[(), Error] {
-    let dir = pki() or return Ok(())
+    let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())
     spawn serve_site(l, Site{ plain: "", other: "" })
@@ -459,5 +459,5 @@ fn rest_of(c: inout tls.Conn) -> string {
     assert(time.since(before) < 5 * time.second, "the call ended with its timeout")
     close(stop)
     discard os.remove_all(dir)
-    return Ok(())
+    return Ok
 }

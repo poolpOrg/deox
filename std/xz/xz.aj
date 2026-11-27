@@ -614,7 +614,7 @@ fn (r: inout Reader[R]) block_header(len: size, here: size) -> Result[(), Error]
     r.sha = sha256.new()
     r.pos += len
     r.state = s_chunk
-    return Ok(())
+    return Ok
 }
 
 fn check_len(check: int) -> size {
@@ -721,7 +721,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             r.blocks.clear()
             r.pos += 12
             r.state = s_block
-            return Ok(())
+            return Ok
         }
         if have > 0 && have < 6 && !strings.starts_with("\xfd7zXZ\x00", r.buf[r.pos..]) { return corrupt(here, "not an xz file") }
         if have >= 6 && r.buf[r.pos..r.pos + 6] != "\xfd7zXZ\x00" { return corrupt(here, "not an xz file") }
@@ -736,13 +736,13 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 r.pos += 1
                 r.index_left = 0xFFFFFFFFFFFFFFFF
                 r.state = s_index
-                return Ok(())
+                return Ok
             }
             let len = (first + 1) * 4
             if have >= len { return r.block_header(len, here) }
         }
     } else if r.state == s_chunk {
-        if r.chunk(here)? { return Ok(()) }
+        if r.chunk(here)? { return Ok }
     } else if r.state == s_block_end {
         let packed = here - r.data_at
         let pad = (4 - packed % 4) % 4
@@ -764,7 +764,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             r.blocks.push((u64(r.head_len + packed + clen), u64(r.block_size)))
             r.pos += pad + clen
             r.state = s_block
-            return Ok(())
+            return Ok
         }
     } else if r.state == s_index {
         if r.index_left == 0xFFFFFFFFFFFFFFFF {
@@ -775,7 +775,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 r.index_size += n
                 r.pos += n
                 r.index_left = v
-                return Ok(())
+                return Ok
             }
         } else if r.index_left > 0 {
             if let Some((unpadded, n)) = vli(r.buf, r.pos, r.buf.len()) {
@@ -787,7 +787,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     r.pos += n + m
                     r.index_seen += 1
                     r.index_left -= 1
-                    return Ok(())
+                    return Ok
                 }
             }
         } else {
@@ -801,7 +801,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 r.index_size += pad + 4
                 r.pos += pad + 4
                 r.state = s_footer
-                return Ok(())
+                return Ok
             }
         }
     } else if r.state == s_footer {
@@ -814,13 +814,13 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             r.pos += 12
             r.streams += 1
             r.state = s_padding
-            return Ok(())
+            return Ok
         }
     } else if r.state == s_padding {
         // Zeros in fours may follow a stream, and another stream.
         if have == 0 && r.src_ended {
             r.state = s_end
-            return Ok(())
+            return Ok
         }
         if have >= 4 {
             if u32_at(r.buf, r.pos) == 0 {
@@ -828,7 +828,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             } else {
                 r.state = s_header
             }
-            return Ok(())
+            return Ok
         }
         if r.src_ended { return corrupt(here, "bytes after the last stream") }
     } else if r.state == s_alone {
@@ -842,7 +842,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             r.pos += 13
             r.state = s_alone_body
             r.first = true
-            return Ok(())
+            return Ok
         }
     } else if r.state == s_alone_body {
         if r.first {
@@ -850,7 +850,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 if !r.z.start(r.buf, r.pos) { return corrupt(here, "a range coder that does not start with zero") }
                 r.pos += 5
                 r.first = false
-                return Ok(())
+                return Ok
             }
         } else if r.tail {
             // The data is complete. The coder takes one more byte if
@@ -861,7 +861,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                     r.z.c.range = r.z.c.range << 8
                     r.z.c.code = r.z.c.code << 8 | u32(r.buf[r.pos])
                     r.pos += 1
-                    return Ok(())
+                    return Ok
                 }
                 if r.src_ended { return Err(r.truncated()) }
             } else {
@@ -870,7 +870,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 r.collect(true, true)
                 r.state = s_end
                 r.streams += 1
-                return Ok(())
+                return Ok
             }
         } else if have >= 64 || r.src_ended {
             let known = r.left != 0xFFFFFFFFFFFFFFFF
@@ -882,13 +882,13 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                         r.z.c.range = r.z.c.range << 8
                         r.z.c.code = r.z.c.code << 8 | u32(r.buf[r.pos])
                         r.pos += 1
-                        return Ok(())
+                        return Ok
                     }
                     return Err(r.truncated())
                 }
                 if r.z.c.code == 0 {
                     r.tail = true
-                    return Ok(())
+                    return Ok
                 }
                 let cur = r.cur.pop() or strbuf()
                 let (left, code, ip, _) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, r.buf, r.pos, r.src_ended, 1, 1)
@@ -897,7 +897,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
                 if code != lz_end { return corrupt(here, "bytes after the end of the data") }
                 r.pos = ip
                 r.tail = true
-                return Ok(())
+                return Ok
             }
             // Sixty-four kilobytes at a time.
             let hard: size = if !known { 1 << 62 } else if r.left > 1 << 62 { 1 << 62 } else { size(r.left) }
@@ -911,24 +911,24 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
             if code == lz_end {
                 if known && r.left != 0 { return corrupt(here, "an end marker before the size the header announces") }
                 r.tail = true
-                return Ok(())
+                return Ok
             }
             r.collect(false, false)
-            return Ok(())
+            return Ok
         }
     }
     // More input is needed. What is already decoded goes out first:
     // the source may not have more for a long time.
     if r.given < r.total() {
         r.collect(true, false)
-        return Ok(())
+        return Ok
     }
     if !r.more()? {
-        if r.state == s_padding { return Ok(()) }
-        if r.state == s_alone_body && !r.first { return Ok(()) }
+        if r.state == s_padding { return Ok }
+        if r.state == s_alone_body && !r.first { return Ok }
         return Err(r.truncated())
     }
-    return Ok(())
+    return Ok
 }
 
 // at_source_end reads on to see that nothing follows.

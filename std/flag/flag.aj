@@ -183,7 +183,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
         if !good { return Err(Bad(name: arg.copy(), value: v.copy())) }
         f.values.insert(full, v)
     }
-    return Ok(())
+    return Ok
 }
 
 /// Parses, or prints the usage and exits: with 0 after --help, with 2

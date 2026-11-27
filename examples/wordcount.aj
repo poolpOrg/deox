@@ -48,5 +48,5 @@ fn main() -> Result[(), Error] {
         }
     }
     print(f"total: {total}")
-    return Ok(())
+    return Ok
 }

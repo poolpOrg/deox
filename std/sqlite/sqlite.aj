@@ -264,7 +264,7 @@ fn (s: inout Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
         }
         if int(rc) != 0 { return Err(s.db.error()) }
     }
-    return Ok(())
+    return Ok
 }
 
 // Whether the context is done, asked without waiting: its flag, and
@@ -455,5 +455,5 @@ pub fn enable_wal(db: sql.Conn) -> Result[(), sql.Error] {
     let row = db.query_row("PRAGMA journal_mode = WAL", [])?
     let mode = row.text(0)?
     if mode != "wal" { return Err(sql.error(sql.Kind.Database, f"the journal mode is {mode}, not wal")) }
-    return Ok(())
+    return Ok
 }

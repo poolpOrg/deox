@@ -62,7 +62,7 @@ fn serve_stubborn(l: own net.Listener, seen: own chan string) {
     let end = <-seen or "?"
     assert(strings.starts_with(end, "write failed after less than 5s: true: websocket: "), end)
     discard c.subprotocol()
-    return Ok(())
+    return Ok
 }
 
 @test fn close_does_not_wait_for_ever() -> Result[(), Error] {
@@ -80,5 +80,5 @@ fn serve_stubborn(l: own net.Listener, seen: own chan string) {
     }
     assert(time.since(started) < 5 * time.second, "the wait for the peer's close frame is bounded")
     close(held)
-    return Ok(())
+    return Ok
 }

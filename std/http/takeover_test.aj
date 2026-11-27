@@ -76,7 +76,7 @@ fn serve_then_tell(l: own net.Listener, ctx: own context.Context, over: own chan
     ctx.cancel()
     discard <-over
     assert(d.read(10)? == "", "closed when the server stops")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_stream_that_cannot_be_taken_answers_500() {
@@ -182,7 +182,7 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
         Ok(_)  => panic("sent on a closed connection")
         Err(e) => assert(e.message() == io.describe(32), e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 // What the peer sends after a silence is passed on as it arrives: the
@@ -218,5 +218,5 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     assert(prompt >= 3, f"{5 - prompt} of 5 answers after 400 ms of silence took 25 ms or more, the slowest {slowest.format()}")
     ctx.cancel()
     discard <-over
-    return Ok(())
+    return Ok
 }

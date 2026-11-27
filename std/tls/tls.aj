@@ -783,7 +783,7 @@ fn (c: inout Conn) flush() -> Result[(), Error] {
             }
         }
     }
-    return Ok(())
+    return Ok
 }
 
 // What to do after a call into the library returned rc <= 0: true to
@@ -856,7 +856,7 @@ fn (c: inout Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
 /// chain or name does not verify.
 pub fn (c: inout Conn) handshake() -> Result[(), Error] {
     if let Some(e) = c.err { return Err(e.copy()) }
-    if c.shaken { return Ok(()) }
+    if c.shaken { return Ok }
     loop {
         mut rc = ffi.c_int(0)
         unsafe {
@@ -886,7 +886,7 @@ pub fn (c: inout Conn) handshake() -> Result[(), Error] {
         if !present { return Err(c.fail(Certificate(reason: "the peer sent no certificate"))) }
     }
     c.shaken = true
-    return Ok(())
+    return Ok
 }
 
 /// Up to max bytes of what the peer sent, waiting until at least one
@@ -969,7 +969,7 @@ pub fn (c: inout Conn) read(max: size) -> Result[string, io.Error] {
 /// send, with the error as io.Writer carries it; see read.
 pub fn (c: inout Conn) write(data: string) -> Result[(), io.Error] {
     return match c.send(data) {
-        Ok(_)  => Ok(())
+        Ok(_)  => Ok
         Err(e) => Err(e.as_io())
     }
 }

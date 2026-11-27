@@ -53,7 +53,7 @@ fn num_at(v: Value, key: string) -> f64 {
     let out = v.encode()
     assert(out == "{\"n\":3,\"name\":\"aljuna\",\"nested\":{\"x\":-100},\"none\":null,\"ok\":true,\"pi\":3.25,\"tags\":[\"a\",\"b\"]}", out)
     assert(parse(out)?.encode() == out, "round trip is stable")
-    return Ok(())
+    return Ok
 }
 
 @test fn strings_escape_and_unescape() -> Result[(), Error] {
@@ -63,7 +63,7 @@ fn num_at(v: Value, key: string) -> f64 {
     let back = Value.String(s).encode()
     assert(back == "\"a\\\"b\\\\c\\n\\tAé😀\"", back)
     assert(Value.String("\u{1}").encode() == "\"\\u0001\"", "control characters as \\u")
-    return Ok(())
+    return Ok
 }
 
 @test fn rejects_bad_text() {
@@ -385,5 +385,5 @@ fn handle_on_a_task(text: own string, out: own chan string) {
     // Every finite number is written as a number, up to the largest.
     assert(Value.Number(1.5e308).encode() == "1.5e+308" && parse("1.5e308")?.encode() == "1.5e+308", Value.Number(1.5e308).encode())
     assert(Value.Number(-1.7976931348623157e308).encode() == "-1.7976931348623157e+308", "the most negative f64")
-    return Ok(())
+    return Ok
 }

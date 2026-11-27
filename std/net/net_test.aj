@@ -12,7 +12,7 @@ import "time"
     b.send_to("pong", sender)?
     let (reply, _) = a.recv_from(2)?
     assert(reply == "po", "a long datagram is cut to max")
-    return Ok(())
+    return Ok
 }
 
 @test fn bad_address_is_an_error() {
@@ -68,7 +68,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     srv2.write("still fine")?
     time.sleep(10 * time.millisecond)
     assert(c2.read(16)? == "still fine", "a read that need not wait goes through")
-    return Ok(())
+    return Ok
 }
 
 fn read_slowly(c: own Conn, out: own chan size) {
@@ -105,7 +105,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
     c.close()
     assert((<-got or 0) == data.len(), "every byte arrived")
     assert((<-got or 0) == sum, "and in order")
-    return Ok(())
+    return Ok
 }
 
 @test fn a_blocked_write_is_cancelled() -> Result[(), Error] {
@@ -123,7 +123,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
         Err(e) => assert(e.message() == "cancelled", e.message())
     }
     peer.close()
-    return Ok(())
+    return Ok
 }
 
 @test fn a_read_of_nothing_does_not_wait() -> Result[(), Error] {
@@ -137,7 +137,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
     assert(srv.read(0)? == "" && srv.read(16)? == "wxyz", "and no byte is taken")
     c.close()
     assert(srv.read(16)? == "" && srv.read(0)? == "", "the peer closed")
-    return Ok(())
+    return Ok
 }
 
 fn split(addr: string) -> string {
@@ -216,7 +216,7 @@ fn has_ipv6() -> bool {
 @test fn tcp_over_ipv6_loopback() -> Result[(), Error] {
     if !has_ipv6() {
         print("skipped: no IPv6 loopback on this machine")
-        return Ok(())
+        return Ok
     }
     let l = listen("[::1]:0")?
     let addr = l.addr()
@@ -232,13 +232,13 @@ fn has_ipv6() -> bool {
     assert(c.read(64)? == "and back", "and the other way")
     let any = listen("[::]:0")?
     assert(strings.starts_with(any.addr(), "[::]:"), f"every interface: {any.addr()}")
-    return Ok(())
+    return Ok
 }
 
 @test fn udp_over_ipv6_loopback() -> Result[(), Error] {
     if !has_ipv6() {
         print("skipped: no IPv6 loopback on this machine")
-        return Ok(())
+        return Ok
     }
     let a = bind_udp("[::1]:0")?
     let b = bind_udp("[::1]:0")?
@@ -248,7 +248,7 @@ fn has_ipv6() -> bool {
     b.send_to("pong", sender)?
     let (reply, _) = a.recv_from(64)?
     assert(reply == "pong", "the sender's address can be answered")
-    return Ok(())
+    return Ok
 }
 
 @test fn pauses_double_from_5_ms_to_a_second() {
@@ -275,7 +275,7 @@ fn has_ipv6() -> bool {
         Ok(_)  => panic("accepted without a peer")
         Err(e) => assert(e.message() == "cancelled", "a fired stop channel ends accept_retry")
     }
-    return Ok(())
+    return Ok
 }
 
 // The port of a listener's address.
@@ -340,5 +340,5 @@ fn count_and_answer(l: own Listener, done: own chan ()) {
         Err(_) => { }
     }
     discard <-done
-    return Ok(())
+    return Ok
 }

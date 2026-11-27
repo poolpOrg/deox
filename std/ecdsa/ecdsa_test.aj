@@ -53,7 +53,7 @@ fn hash_for(c: Curve) -> string {
         }
     }
     assert(valid == 174 && invalid == 310, f"{valid} valid, {invalid} invalid")
-    return Ok(())
+    return Ok
 }
 
 @test fn wycheproof_fixed_width_signatures() -> Result[(), pkey.Error] {
@@ -75,7 +75,7 @@ fn hash_for(c: Curve) -> string {
         }
     }
     assert(valid == 173 && invalid == 89, f"{valid} valid, {invalid} invalid")
-    return Ok(())
+    return Ok
 }
 
 @test fn sign_and_verify_on_every_curve() -> Result[(), pkey.Error] {
@@ -114,7 +114,7 @@ fn hash_for(c: Curve) -> string {
         // Another key of the same curve.
         assert(!generate(c)?.public_key()?.verify(hash, "message", sig)?, f"{c.name()}: another key")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn signature_encodings_are_strict() {
@@ -195,7 +195,7 @@ fn hash_for(c: Curve) -> string {
         flipped.push(short[1..])
         assert(!public_from_point(c, flipped.into_string())?.verify(hash, "m", sig)?, f"{c.name()}: the other root")
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn refusals() -> Result[(), pkey.Error] {
@@ -251,7 +251,7 @@ fn hash_for(c: Curve) -> string {
         Ok(_)  => panic("secp256k1 read")
         Err(e) => assert(e.message() == "the key is an elliptic-curve key on another curve, not a key on P-256, P-384 or P-521", e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 @bench fn sign_p256(n: int) {

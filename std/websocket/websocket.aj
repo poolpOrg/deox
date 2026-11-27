@@ -284,7 +284,7 @@ fn (s: Sender) key() -> Option[[4]u8] {
 // Writes one frame.
 fn (s: Sender) frame(opcode: u8, fin: bool, rsv1: bool, payload: string) -> Result[(), Error] {
     return match s.raw.send(encode(opcode, fin, rsv1, payload, s.key()), s.never) {
-        Ok(_)  => Ok(())
+        Ok(_)  => Ok
         Err(e) => Err(Io(err: e))
     }
 }
@@ -299,7 +299,7 @@ fn (s: Sender) frames(opcode: u8, rsv1: bool, payload: string) -> Result[(), Err
         s.frame(if at == 0 { opcode } else { op_continuation }, end == payload.len(), rsv1 && at == 0, payload[at..end])?
         at = end
     }
-    return Ok(())
+    return Ok
 }
 
 fn (s: Sender) message(opcode: u8, data: string) -> Result[(), Error] {
@@ -362,12 +362,12 @@ fn check_close(code: int, reason: string) -> Result[(), Error] {
     if reason.len() > control_max - 2 { return Err(Invalid(what: "close reason longer than 123 bytes")) }
     if code == no_status && reason.len() > 0 { return Err(Invalid(what: "a close reason without a code")) }
     if !valid_utf8(reason) { return Err(InvalidUtf8) }
-    return Ok(())
+    return Ok
 }
 
 // Sends the close frame unless one went out already.
 fn (s: Sender) say_close(code: int, reason: string) -> Result[(), Error] {
-    if !s.closing.compare_swap(0, 1) { return Ok(()) }
+    if !s.closing.compare_swap(0, 1) { return Ok }
     return s.frame(op_close, true, false, close_payload(code, reason))
 }
 
@@ -434,7 +434,7 @@ fn (w: inout MessageWriter) part(data: string, last: bool) -> Result[(), Error] 
         return Ok(true)
     })?
     if sent { w.started = true }
-    return Ok(())
+    return Ok
 }
 
 /// Writes the next part of the message as one frame. A text message's
@@ -622,7 +622,7 @@ fn (c: inout Conn) fill(stop: chan ()) -> Result[(), Error] {
         c.buf = c.buf[c.pos..] + chunk
     }
     c.pos = 0
-    return Ok(())
+    return Ok
 }
 
 // The next frame, whole and unmasked. Its length is checked against
@@ -814,7 +814,7 @@ pub fn (c: inout Conn) read_until(stop: chan ()) -> Result[Message, Error] {
 pub fn (c: own Conn) close(code: int, reason: string) -> Result[(), Error] {
     mut conn = c
     match conn.failed {
-        Some(_) => return Ok(())
+        Some(_) => return Ok
         None    => { }
     }
     check_close(code, reason)?
@@ -832,7 +832,7 @@ pub fn (c: own Conn) close(code: int, reason: string) -> Result[(), Error] {
         }
     }
     conn.hang_up()
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------------------

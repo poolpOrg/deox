@@ -120,7 +120,7 @@ fn check(p: Params, digest: size, key: size, salt: size) -> Result[(), Error] {
     if p.key.len() > key { return Err(KeyLength(got: p.key.len(), max: key)) }
     if p.salt.len() > salt { return Err(SaltLength(got: p.salt.len(), max: salt)) }
     if p.person.len() > salt { return Err(PersonLength(got: p.person.len(), max: salt)) }
-    return Ok(())
+    return Ok
 }
 
 // ---------------------------------------------------------------- BLAKE2b
@@ -1548,7 +1548,7 @@ pub fn (h: inout Blake2b) update_bytes(data: []u8) {
 /// update, as the io.Writer interface spells it.
 pub fn (h: inout Blake2b) write(data: string) -> Result[(), io.Error] {
     h.update(data)
-    return Ok(())
+    return Ok
 }
 
 /// The digest of everything fed so far, as raw bytes of the length the
@@ -2788,7 +2788,7 @@ pub fn (h: inout Blake2s) update_bytes(data: []u8) {
 /// update, as the io.Writer interface spells it.
 pub fn (h: inout Blake2s) write(data: string) -> Result[(), io.Error] {
     h.update(data)
-    return Ok(())
+    return Ok
 }
 
 /// The digest of everything fed so far, as raw bytes of the length the

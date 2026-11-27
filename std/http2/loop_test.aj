@@ -135,7 +135,7 @@ fn fetch_into(cc: own ClientConn, target: own string, body: own string, out: own
     assert(!cc.usable(), "and says so")
     ctx.cancel()
     discard <-over
-    return Ok(())
+    return Ok
 }
 
 fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own chan string) {
@@ -176,7 +176,7 @@ fn give_up(cc: own ClientConn, target: own string, stop: own chan (), out: own c
     }
     close(site.release)
     assert((<-answers or "?") == "through", "the request in progress is answered")
-    return Ok(())
+    return Ok
 }
 
 fn serve_h1(l: own net.Listener, site: own Site) {
@@ -216,7 +216,7 @@ fn serve_h1(l: own net.Listener, site: own Site) {
     let got = fetch(slow, "GET", "http://" + qaddr + "/bytes/10", "")?
     assert(got.body == "bbbbbbbbbb", "a request on a fresh connection")
     ctx.cancel()
-    return Ok(())
+    return Ok
 }
 
 // Sends n requests of its own over the shared connection.
@@ -246,5 +246,5 @@ fn hammer(cc: own ClientConn, base: own string, who: int, n: int, wg: own sync.W
     wg.wait()
     assert(bad.load() == 0, f"{bad.load()} of 800 requests came back wrong")
     ctx.cancel()
-    return Ok(())
+    return Ok
 }

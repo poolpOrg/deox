@@ -62,7 +62,7 @@ fn scalar(h: string, n: size) -> string {
         }
     }
     assert(valid == 330 && invalid == 24 && acceptable == 1, f"{valid} valid, {invalid} invalid, {acceptable} acceptable")
-    return Ok(())
+    return Ok
 }
 
 @test fn both_sides_agree_on_every_curve() -> Result[(), pkey.Error] {
@@ -87,7 +87,7 @@ fn scalar(h: string, n: size) -> string {
         assert(on.name() == c.name() && point == pa, f"{c.name()}: SubjectPublicKeyInfo")
         assert(a.curve().name() == c.name(), c.name())
     }
-    return Ok(())
+    return Ok
 }
 
 @test fn bad_peers_are_errors() -> Result[(), pkey.Error] {
@@ -116,7 +116,7 @@ fn scalar(h: string, n: size) -> string {
         Ok(_)  => panic("a secret from a point off the curve")
         Err(e) => assert(strings.contains(e.message(), "error:"), e.message())
     }
-    return Ok(())
+    return Ok
 }
 
 @bench fn shared_p256(n: int) {
