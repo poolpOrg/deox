@@ -1,7 +1,5 @@
 import "context"
 import "io"
-import "os"
-import "strings"
 import "time"
 
 @test fn run_captures_output_and_status() -> Result[(), Error] {

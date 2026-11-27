@@ -25,6 +25,7 @@ type Error struct {
 	File string
 	Pos  token.Pos
 	Msg  string
+	Fix  *token.Fix // the change the message spells out, if it is mechanical
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, e.Msg) }
@@ -68,6 +69,10 @@ type Checker struct {
 	joinLits map[*operand][]ast.Expr
 
 	fn *funcState // current function, nil at package level
+
+	// letAt is where each binding declared with let says so, for the
+	// fix of an error that needs it declared with mut.
+	letAt map[*types.Var]token.Edit
 
 	info      *Info
 	module    *Module // the module of the entry package; nil for a lone file
@@ -172,7 +177,7 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 	f, err := parser.ParseFile(name, src)
 	if err != nil {
 		for _, e := range err.(parser.ErrorList) {
-			c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg})
+			c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg, Fix: e.Fix})
 		}
 		if !cfg.Partial || f == nil {
 			return c.info, c.sortedErrors()
@@ -322,6 +327,39 @@ func (c *Checker) errorf(pos token.Pos, format string, args ...any) {
 	c.errors = append(c.errors, &Error{File: c.file, Pos: pos, Msg: fmt.Sprintf(format, args...)})
 }
 
+// fixf records an error with the fix it spells out; a nil fix records
+// the error alone.
+func (c *Checker) fixf(pos token.Pos, fix *token.Fix, format string, args ...any) {
+	c.errorf(pos, format, args...)
+	c.errors[len(c.errors)-1].Fix = fix
+}
+
+// edit is a fix of one edit in the current file.
+func (c *Checker) edit(title string, off, end int, text string) *token.Fix {
+	return &token.Fix{Title: title, Edits: []token.Edit{{File: c.file, Off: off, End: end, New: text}}}
+}
+
+// noteLet records that v was declared with the let at pos.
+func (c *Checker) noteLet(v *types.Var, pos token.Pos) {
+	if c.letAt == nil {
+		c.letAt = map[*types.Var]token.Edit{}
+	}
+	c.letAt[v] = token.Edit{File: c.file, Off: pos.Offset, End: pos.Offset + len("let"), New: "mut"}
+}
+
+// mutFix is the fix that declares v with mut, when it was declared
+// with a let this check saw.
+func (c *Checker) mutFix(v *types.Var) *token.Fix {
+	if v == nil {
+		return nil
+	}
+	e, ok := c.letAt[v]
+	if !ok {
+		return nil
+	}
+	return &token.Fix{Title: "Declare " + v.Name() + " with mut", Edits: []token.Edit{e}}
+}
+
 // ---------------------------------------------------------------------------
 // Universe and prelude
 
@@ -466,7 +504,7 @@ func (c *Checker) readPackageDir(dir string, pos token.Pos) ([]*ast.File, error)
 		f, perr := parser.ParseFile(full, src)
 		if perr != nil {
 			for _, e := range perr.(parser.ErrorList) {
-				c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg})
+				c.errors = append(c.errors, &Error{File: e.File, Pos: e.Pos, Msg: e.Msg, Fix: e.Fix})
 			}
 		}
 		if f != nil && c.buildSelected(f) {
@@ -673,6 +711,10 @@ func (c *Checker) collectFile(p *pkg, f *ast.File) {
 			v.Mutable = d.Mutable
 			v.Pub = d.Pub
 			v.Pkg = p.Package
+			if !d.Mutable && d.Kw.IsValid() {
+				c.file = f.Name
+				c.noteLet(v, d.Kw)
+			}
 			c.declare(p.Scope, d.Name, v, d.At)
 			p.values = append(p.values, &valueDecl{obj: v, decl: d, file: f.Name})
 		case *ast.FuncDecl:

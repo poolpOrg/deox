@@ -19,6 +19,7 @@ type Error struct {
 	File string
 	Pos  token.Pos
 	Msg  string
+	Fix  *token.Fix // the change the message spells out, if it is mechanical
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, e.Msg) }
@@ -139,7 +140,7 @@ func (p *Parser) binding() bool {
 	pos := p.tok.Pos
 	switch p.tok.Kind {
 	case token.VAR:
-		p.errorf(pos, "a mutable binding is declared with mut, not var: mut x = ...")
+		p.fixf(pos, "Write mut for var", pos.Offset, pos.Offset+len("var"), "mut", "a mutable binding is declared with mut, not var: mut x = ...")
 		p.next()
 		return true
 	case token.MUT:
@@ -148,7 +149,7 @@ func (p *Parser) binding() bool {
 	}
 	p.next()
 	if p.is(token.MUT) {
-		p.errorf(pos, "a binding is let or mut, not both: write mut x = ... for one that changes")
+		p.fixf(pos, "Write mut for let mut", pos.Offset, p.tok.Pos.Offset, "", "a binding is let or mut, not both: write mut x = ... for one that changes")
 		p.next()
 		return true
 	}
@@ -172,6 +173,13 @@ func (p *Parser) expectWord(w string) {
 
 func (p *Parser) errorf(pos token.Pos, format string, args ...any) {
 	p.errors = append(p.errors, &Error{File: p.file, Pos: pos, Msg: fmt.Sprintf(format, args...)})
+}
+
+// fixf records an error with the edit that fixes it: the bytes [off, end)
+// of the file become text.
+func (p *Parser) fixf(pos token.Pos, title string, off, end int, text string, format string, args ...any) {
+	p.errorf(pos, format, args...)
+	p.errors[len(p.errors)-1].Fix = &token.Fix{Title: title, Edits: []token.Edit{{File: p.file, Off: off, End: end, New: text}}}
 }
 
 func (p *Parser) errorExpected(what string) {
@@ -366,8 +374,9 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 		d.Path = p.expectString()
 		return d
 	case token.LET, token.MUT, token.VAR:
+		kw := p.tok.Pos
 		mutable := p.binding()
-		d := &ast.ValueDecl{At: pos, Attrs: attrs, Pub: pub, Mutable: mutable, Name: p.expectIdent()}
+		d := &ast.ValueDecl{At: pos, Attrs: attrs, Pub: pub, Mutable: mutable, Kw: kw, Name: p.expectIdent()}
 		if p.got(token.COLON) {
 			d.Type = p.parseType()
 		}

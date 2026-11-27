@@ -56,6 +56,7 @@ type ValueDecl struct {
 	Attrs   []*Attr
 	Pub     bool
 	Mutable bool
+	Kw      token.Pos // the let or mut
 	Name    string
 	Type    Type // may be nil
 	Value   Expr // may be nil for var

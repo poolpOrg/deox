@@ -2888,6 +2888,18 @@ signatures and C-layout types at the boundary.
   diff, both exiting 1 when there is one; `deox fmt -` formats
   standard input to standard output and, for a file that does not
   parse, writes nothing and exits 1 with the error on standard error.
+  `deox fix PATH` checks a package and makes the fixes its errors
+  carry: an error whose message names the one change that removes it
+  (`var` for `mut`, `let mut`, a `let` that is assigned, `&` on an
+  argument to an inout parameter, `.copy()` on a borrow that must be
+  owned, `[]` where a List is wanted, a spawned call of a closure, the
+  import of the one package a name can mean, an import nothing uses)
+  holds the edit, as offsets into the file. It checks again after each
+  round, as one fix lets the check go further, until a round fixes
+  nothing, then writes the files of that package and no other; `-n`
+  lists the fixes and `-d` prints a diff, both exiting 1 when there is
+  one. A fix that is a choice, the arms a match lacks, is only offered
+  by the language server.
 - **Documentation** (`internal/doc`, `deox doc`) is generated from
   source: the `///` comments and the package overview of SYNTAX §2, and
   every exported declaration printed as source. `deox doc PATH` prints

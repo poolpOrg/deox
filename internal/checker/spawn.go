@@ -2,6 +2,7 @@ package checker
 
 import (
 	"github.com/poolpOrg/deoxlang/internal/ast"
+	"github.com/poolpOrg/deoxlang/internal/token"
 	"github.com/poolpOrg/deoxlang/internal/types"
 )
 
@@ -21,7 +22,11 @@ func (c *Checker) checkSpawnCall(s *ast.SpawnStmt, call *ast.CallExpr) {
 	case CallFunc:
 	case CallValue:
 		if _, lit := unparenExpr(call.Fun).(*ast.FuncLit); lit {
-			c.errorf(s.At, "spawn takes the closure itself, not a call of it: write spawn fn() { ... } without the ()")
+			var fix *token.Fix
+			if len(call.Args) == 0 && call.End.IsValid() {
+				fix = c.edit("Spawn the closure: remove the ()", call.At.Offset, call.End.Offset+1, "")
+			}
+			c.fixf(s.At, fix, "spawn takes the closure itself, not a call of it: write spawn fn() { ... } without the ()")
 		} else if t := c.info.Types[call.Fun]; t != nil && !types.IsShareable(t) {
 			c.errorf(call.Fun.Pos(), "spawn calls %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Name a function, bound the type '+ shareable', or %s", exprString(call.Fun), t, closure)
 		}

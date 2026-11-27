@@ -60,6 +60,9 @@ var commands = []command{
 		"-d prints what would change as a diff, and - formats standard input to standard output"},
 		flags: []string{"-l", "-check", "-d"},
 		long:  "usage: deox fmt [-l|-check|-d] PATH...\n       deox fmt -\n\n-l (or -check) lists the files that are not in the canonical style and changes nothing; -d prints\nthe change to each as a unified diff. Both exit with status 1 when any file would change, so\neither is the check of a commit hook or of CI. `deox fmt -` reads a file from standard input and\nwrites it formatted to standard output; a syntax error goes to standard error with status 1 and\nnothing is written."},
+	{name: "fix", args: "PATH...", lines: []string{"make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR"},
+		flags: []string{"-n", "-d"},
+		long:  "usage: deox fix [-n|-d] PATH...\n       deox fix [-n|-d] DIR/...\n\nChecks each package and makes the changes its errors call for when there is one change to make:\nvar for mut, let mut for mut, mut on a let that is changed, & on an argument to an inout\nparameter, .copy() on a borrow that must be owned, the import of the one package a name can\nmean, the removal of an import nothing uses, and others the messages spell out. Then it checks\nagain, until a round fixes nothing, and writes the files. A line is printed for each fix.\nA choice, such as the arms a match lacks, is left to an editor, which offers it as a quick fix.\n\n-n lists the fixes and -d prints them as a unified diff; neither writes, and both exit with\nstatus 1 when there is anything to fix. Only the files of the packages named are changed."},
 	{name: "get", args: "DIR", lines: []string{"fetch the git dependencies of the module above DIR and write deox.lock and deox.sum"}},
 	{name: "mod", args: "tidy DIR", lines: []string{
 		"drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;",
@@ -219,6 +222,8 @@ func dispatch(args []string) (int, bool) {
 	switch cmd {
 	case "fmt":
 		return formatCommand(rest, os.Stdin, os.Stdout, os.Stderr), true
+	case "fix":
+		return fixCommand(rest, os.Stdout, os.Stderr), true
 	case "env":
 		return envCommand(rest, os.Stdout, os.Stderr), true
 	case "clean":

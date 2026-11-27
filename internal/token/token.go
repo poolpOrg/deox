@@ -242,3 +242,17 @@ func (k Kind) Precedence() int {
 	}
 	return 0
 }
+
+// Edit replaces the bytes [Off, End) of File with New.
+type Edit struct {
+	File     string
+	Off, End int
+	New      string
+}
+
+// Fix is the change an error spells out, as edits a tool can make
+// without asking: `deox fix` makes them, an editor offers them.
+type Fix struct {
+	Title string
+	Edits []Edit
+}

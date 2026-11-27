@@ -1,6 +1,5 @@
 // HTTP/2 by ALPN, with the same handler and the same calls.
 import "http"
-import "net"
 import "os"
 import "strings"
 import "sync"

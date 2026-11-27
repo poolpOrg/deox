@@ -16,6 +16,7 @@
 //	deox cover -html=FILE -o OUT     write a page of the sources with what ran and what did not
 //	deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
 //	                                 -d prints what would change as a diff, and - formats standard input to standard output
+//	deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
 //	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
 //	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it

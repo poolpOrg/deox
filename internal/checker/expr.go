@@ -990,7 +990,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
-				c.errorf(e.At, "cannot borrow %s mutably: it is immutable; declare it with mut", x.v.Name())
+				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with mut", x.v.Name())
 			} else {
 				c.errorf(e.At, "& needs a mutable variable, field, or element")
 			}
@@ -3493,7 +3493,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			if x.v == nil && !x.borrowed {
 				return // a temporary may be mutated by its own methods
 			}
-			c.errorf(x.pos, "cannot call %s on %s: the method takes its receiver by inout and %s is immutable; declare it with mut", mname, name, name)
+			c.fixf(x.pos, c.mutFix(x.v), "cannot call %s on %s: the method takes its receiver by inout and %s is immutable; declare it with mut", mname, name, name)
 			return
 		}
 		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
@@ -3750,7 +3750,7 @@ func (c *Checker) inoutSubject(e ast.Expr, subj *operand, st types.Type, form st
 		return true
 	case !subj.place || !subj.mutable:
 		if subj.v != nil && subj.place && !subj.mutable {
-			c.errorf(pos, "%s changes %s in place, and %s is immutable; declare it with mut, or take it as an inout parameter", form, subj.v.Name(), subj.v.Name())
+			c.fixf(pos, c.mutFix(subj.v), "%s changes %s in place, and %s is immutable; declare it with mut, or take it as an inout parameter", form, subj.v.Name(), subj.v.Name())
 		} else {
 			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without inout and own what it binds", form)
 		}
@@ -3809,7 +3809,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		case *types.Array:
 			elem = u.Elem
 			if len(e.Elems) == 0 && u.Len > 0 {
-				c.errorf(e.At, "[] is the empty array, and a %s is wanted; write %s{} for one with every element zeroed", want, want)
+				c.fixf(e.At, c.emptyFix(e, fmt.Sprintf("%s{}", want)), "[] is the empty array, and a %s is wanted; write %s{} for one with every element zeroed", want, want)
 				return c.invalidOp(e.At)
 			}
 		case *types.Slice:
@@ -3818,7 +3818,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		}
 		if len(e.Elems) == 0 && c.isList(want) {
 			// No literal becomes a List, so the empty one does not either.
-			c.errorf(e.At, "[] is the empty array, and an array literal does not become a List; write %s() for an empty list", want)
+			c.fixf(e.At, c.emptyFix(e, fmt.Sprintf("%s()", want)), "[] is the empty array, and an array literal does not become a List; write %s() for an empty list", want)
 			return c.invalidOp(e.At)
 		}
 	}
@@ -4997,4 +4997,12 @@ func (c *Checker) irrefutable(p ast.Pattern, t types.Type) bool {
 		return c.irrefutable(p.Pat, t)
 	}
 	return false
+}
+
+// emptyFix replaces the empty literal [] with text, when it is that.
+func (c *Checker) emptyFix(e *ast.ArrayLit, text string) *token.Fix {
+	if e.Type != nil || !e.End.IsValid() {
+		return nil
+	}
+	return c.edit("Write "+text, e.At.Offset, e.End.Offset+1, text)
 }

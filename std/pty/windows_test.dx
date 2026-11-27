@@ -5,8 +5,6 @@
 // "not supported", which is ENOSYS, 40 in the C runtime Windows
 // programs are built with.
 
-import "io"
-
 @test fn there_are_no_pseudo_terminals() {
     match open() {
         Ok(_)  => panic("a pseudo-terminal was opened")

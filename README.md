@@ -231,6 +231,7 @@ deox cover -func=FILE            print the coverage of each function in a profil
 deox cover -html=FILE -o OUT     write a page of the sources with what ran and what did not
 deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
                                  -d prints what would change as a diff, and - formats standard input to standard output
+deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
 deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
                                  mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
@@ -252,8 +253,12 @@ compiler it will run, `deox env` what it resolved from the environment
 builds into the cache and runs, and `deox clean` empties the cache.
 `deox fmt -l` (or `-check`) lists the files that are not formatted and
 `-d` prints the diff, both with status 1 when there are any; `deox fmt
--` formats standard input, for an editor. `deox completion
-bash|zsh|fish` prints a completion script.
+-` formats standard input, for an editor. `deox fix PATH` makes the
+changes the errors spell out when there is one change to make (`mut`
+for `var`, `mut` on a `let` that is assigned, `&` on an inout argument,
+an unused import removed), checking again until nothing is left to fix;
+`-n` lists and `-d` diffs. `deox completion bash|zsh|fish` prints a
+completion script.
 
 `deox build -g` makes a program a debugger can follow in its `.dx`
 source: gdb and lldb set breakpoints by `.dx` file and line or by
@@ -330,7 +335,8 @@ references and rename across the workspace, a rename being refused when
 it would reach outside it; the outline and workspace symbols;
 completion after `pkg.`, after a value's dot, of the names in scope, of
 attributes and of import paths; signature help; quick fixes for the
-errors whose message is an edit; inlay hints; semantic tokens; folding.
+errors whose message is an edit, the same ones `deox fix` makes and the
+arms a match lacks; inlay hints; semantic tokens; folding.
 Its one setting, `target`, checks for another platform, so the files
 only Windows builds can be edited on Linux. It needs no configuration
 and no project file: a directory is a package, and

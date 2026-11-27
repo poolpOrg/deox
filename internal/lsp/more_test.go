@@ -370,6 +370,15 @@ func TestCodeActions(t *testing.T) {
 		{"an import nothing uses",
 			"import \"strings\"\nimport \"hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n",
 			"import \"strings\"", "unused import \"strings\"", "import \"hex\"\n\nfn main()"},
+		{"var for mut",
+			"fn main() {\n    var x = 1\n    x += 1\n    print(f\"{x}\")\n}\n",
+			"var x", "mut for var", "    mut x = 1\n"},
+		{"a let that is changed",
+			"fn main() {\n    let x = 1\n    x = 2\n    print(f\"{x}\")\n}\n",
+			"x = 2", "Declare x with mut", "    mut x = 1\n    x = 2\n"},
+		{"a spawned call of a closure",
+			"fn main() {\n    spawn fn() { print(\"a\") }()\n}\n",
+			"spawn", "remove the ()", "    spawn fn() { print(\"a\") }\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

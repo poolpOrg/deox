@@ -337,6 +337,13 @@ version` says which compiler this is and which C compiler it will use.
 `deox fmt -` formats standard input to standard output, for an editor
 that formats a buffer.
 
+`deox fix PATH` makes the changes the compiler's errors spell out when
+there is one change to make: `mut` for `var`, `mut` on a `let` that is
+assigned, `&` on an argument to an inout parameter, an import nothing
+uses removed. It checks again after each round and prints a line for
+each fix; `deox fix -n` lists them and writes nothing. Your editor
+offers the same fixes, and the arms a match lacks, as quick fixes.
+
 `deox test DIR/...` tests every package below `DIR`, a line each, and
 with `-cover` reports the coverage of them all. A command's flags come
 before its path, in any order: `deox test -p 2 -cover -backend=llvm

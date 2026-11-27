@@ -1,0 +1,289 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deoxlang/internal/lsp"
+	"github.com/poolpOrg/deoxlang/internal/token"
+)
+
+// fixRounds bounds how many times a package is checked again after a
+// round of fixes: a fix may let the check go further and find the next.
+const fixRounds = 8
+
+// fixCommand is `deox fix`. It checks each package named, makes the
+// fixes the errors spell out (lsp.Fix: the one change the message calls
+// for, never a choice between several), and checks again, until a round
+// fixes nothing. The rounds run on the text in memory, through the
+// checker's overlay; the files are written once, at the end. -n lists
+// the fixes and -d prints them as a diff, writing nothing; both exit 1
+// when there is anything to fix.
+func fixCommand(args []string, stdout, stderr io.Writer) int {
+	const use = "usage: deox fix [-n|-d] PATH...\n       deox fix [-n|-d] DIR/..."
+	list, diff := false, false
+	for len(args) > 0 && len(args[0]) > 1 && strings.HasPrefix(args[0], "-") {
+		switch args[0] {
+		case "-n":
+			list = true
+		case "-d":
+			diff = true
+		default:
+			fmt.Fprintf(stderr, "deox fix: unknown flag %s\n%s\n", args[0], use)
+			return 2
+		}
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, use)
+		return 2
+	}
+	var units []fixUnit
+	for _, a := range args {
+		if root, ok := strings.CutSuffix(a, "/..."); ok || a == "..." {
+			if a == "..." {
+				root = "."
+			}
+			dirs, err := packageDirs(root)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			for _, d := range dirs {
+				units = append(units, fixUnit{dir: d})
+			}
+			continue
+		}
+		st, err := os.Stat(a)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if st.IsDir() {
+			units = append(units, fixUnit{dir: a})
+		} else {
+			units = append(units, fixUnit{dir: filepath.Dir(a), file: a})
+		}
+	}
+	status, changed := 0, false
+	for _, u := range units {
+		files, notes, err := u.fix()
+		if err != nil {
+			fmt.Fprintf(stderr, "deox fix: %v\n", err)
+			status = 1
+			continue
+		}
+		for _, n := range notes {
+			fmt.Fprintln(stdout, n)
+		}
+		paths := make([]string, 0, len(files))
+		for p := range files {
+			paths = append(paths, p)
+		}
+		sort.Strings(paths)
+		for _, p := range paths {
+			changed = true
+			f := files[p]
+			switch {
+			case diff:
+				fmt.Fprint(stdout, unifiedDiff(relPath(p)+".orig", relPath(p), string(f.old), string(f.new)))
+			case list:
+			default:
+				if err := os.WriteFile(p, f.new, 0o644); err != nil {
+					fmt.Fprintln(stderr, err)
+					status = 1
+				}
+			}
+		}
+	}
+	if (list || diff) && changed && status == 0 {
+		return 1
+	}
+	return status
+}
+
+// fixUnit is what one check covers: a package directory, or a file
+// checked alone as `deox check FILE` does.
+type fixUnit struct {
+	dir, file string
+}
+
+type fixedFile struct {
+	old, new []byte
+	// rounds are the edits of each round, each in the order of the text
+	// the round started from.
+	rounds [][]token.Edit
+}
+
+// origin is where an offset in the file's text after the rounds so far
+// was in the file as it was read: back through each round's edits, an
+// offset inside text an edit wrote goes to where that edit started.
+func (f *fixedFile) origin(off int) int {
+	for r := len(f.rounds) - 1; r >= 0; r-- {
+		off = before(off, f.rounds[r])
+	}
+	return off
+}
+
+// before is where an offset in the text after edits was before them.
+func before(off int, edits []token.Edit) int {
+	delta := 0 // how much longer the text before off has grown
+	for _, e := range edits {
+		lo := e.Off + delta // where the edit's text starts after it
+		if off < lo {
+			break
+		}
+		if off < lo+len(e.New) {
+			return e.Off
+		}
+		delta += len(e.New) - (e.End - e.Off)
+	}
+	return off - delta
+}
+
+// fix runs the rounds and returns the files whose text changed, and a
+// line for each fix made: FILE:LINE: what it did.
+func (u fixUnit) fix() (map[string]*fixedFile, []string, error) {
+	dir, err := filepath.Abs(u.dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	single := ""
+	if u.file != "" {
+		if single, err = filepath.Abs(u.file); err != nil {
+			return nil, nil, err
+		}
+	}
+	// Only the files of this package are written: a fix may name the
+	// declaration of something another package or the standard library
+	// declares, and that is not this command's to change.
+	mine := func(path string) bool {
+		if single != "" {
+			return path == single
+		}
+		return filepath.Dir(path) == dir && strings.HasSuffix(path, ".dx")
+	}
+	files := map[string]*fixedFile{}
+	overlay := map[string][]byte{}
+	read := func(path string) ([]byte, error) {
+		if f, ok := files[path]; ok {
+			return f.new, nil
+		}
+		return os.ReadFile(path)
+	}
+	std := stdRootFor(dir)
+	var imports []string
+	candidates := func(name string) []string {
+		if imports == nil {
+			imports = lsp.ImportPaths(dir, std)
+		}
+		var out []string
+		for _, p := range imports {
+			if p == name || strings.HasSuffix(p, "/"+name) {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	var notes []fixNote
+	for round := 0; round < fixRounds; round++ {
+		cfg := checker.Config{StdRoot: std, Test: single == "", Overlay: overlay}
+		var errs []*checker.Error
+		if single != "" {
+			src, err := read(single)
+			if err != nil {
+				return nil, nil, err
+			}
+			_, errs = checker.Check(cfg, single, src)
+		} else {
+			_, errs = checker.CheckDir(cfg, dir)
+		}
+		byFile := map[string][]*checker.Error{}
+		for _, e := range errs {
+			if mine(e.File) {
+				byFile[e.File] = append(byFile[e.File], e)
+			}
+		}
+		// A file with no error may still import what it does not use.
+		if single != "" {
+			byFile[single] = append(byFile[single], nil)
+		} else if entries, err := os.ReadDir(dir); err == nil {
+			for _, ent := range entries {
+				if p := filepath.Join(dir, ent.Name()); !ent.IsDir() && mine(p) {
+					byFile[p] = append(byFile[p], nil)
+				}
+			}
+		}
+		progress := false
+		for path, list := range byFile {
+			var es []*checker.Error
+			for _, e := range list {
+				if e != nil {
+					es = append(es, e)
+				}
+			}
+			src, err := read(path)
+			if err != nil {
+				return nil, nil, err
+			}
+			out, made, edits := lsp.Fix(path, src, es, candidates)
+			if len(made) == 0 {
+				continue
+			}
+			progress = true
+			f := files[path]
+			if f == nil {
+				f = &fixedFile{old: src}
+				files[path] = f
+			}
+			for _, m := range made {
+				line := 1 + strings.Count(string(f.old[:min(f.origin(m.At), len(f.old))]), "\n")
+				notes = append(notes, fixNote{path: relPath(path), line: line, text: m.Title})
+			}
+			f.new = out
+			f.rounds = append(f.rounds, edits)
+			overlay[path] = out
+		}
+		if !progress {
+			break
+		}
+	}
+	for p, f := range files {
+		if string(f.old) == string(f.new) {
+			delete(files, p)
+		}
+	}
+	sort.Slice(notes, func(i, j int) bool {
+		if notes[i].path != notes[j].path {
+			return notes[i].path < notes[j].path
+		}
+		return notes[i].line < notes[j].line
+	})
+	var lines []string
+	for _, n := range notes {
+		lines = append(lines, fmt.Sprintf("%s:%d: %s", n.path, n.line, n.text))
+	}
+	return files, lines, nil
+}
+
+type fixNote struct {
+	path string
+	line int
+	text string
+}
+
+// relPath is path relative to the working directory when it is below
+// it, for what is printed.
+func relPath(path string) string {
+	if wd, err := os.Getwd(); err == nil {
+		if r, err := filepath.Rel(wd, path); err == nil && !strings.HasPrefix(r, "..") {
+			return r
+		}
+	}
+	return path
+}

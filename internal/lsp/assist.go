@@ -462,12 +462,9 @@ var (
 	undefinedPkg = regexp.MustCompile(`^undefined: ([\pL_][\pL\pN_]*)$`)
 )
 
-// codeActions answers textDocument/codeAction with the edits the
-// compiler's messages spell out, for the errors on the lines asked
-// about: `.copy()` on a borrow that must be owned, `&` on an argument
-// to an inout parameter, the arms a match lacks, the import of a
-// standard package named but not imported; and the removal of imports
-// nothing uses.
+// codeActions answers textDocument/codeAction with the fixes of the
+// errors on the lines asked about (fileFixes), and the removal of every
+// import nothing uses.
 func (s *Server) codeActions(doc *document, r Range, only []string) any {
 	out := []CodeAction{}
 	wants := func(kind string) bool {
@@ -483,8 +480,6 @@ func (s *Server) codeActions(doc *document, r Range, only []string) any {
 	}
 	sn := s.snapshot(s.viewOf(doc))
 	t := newText(doc.text)
-	toks, _ := lexer.All(doc.text)
-	file, _ := parser.ParseFile(doc.path, doc.text)
 	uri := doc.uri
 	action := func(title, kind string, edits ...edit) {
 		var tes []TextEdit
@@ -494,47 +489,11 @@ func (s *Server) codeActions(doc *document, r Range, only []string) any {
 		out = append(out, CodeAction{Title: title, Kind: kind, IsPreferred: kind == "quickfix",
 			Edit: WorkspaceEdit{Changes: map[string][]TextEdit{uri: tes}}})
 	}
+	fixes, unused := fileFixes(doc.path, doc.text, sn.errs, func(name string) []string { return s.importCandidates(doc, name) })
 	if wants("quickfix") {
-		for _, e := range sn.errs {
-			if e.File != doc.path || !e.Pos.IsValid() || e.Pos.Line-1 < r.Start.Line || e.Pos.Line-1 > r.End.Line {
-				continue
-			}
-			at := t.offsetOf(e.Pos)
-			switch {
-			case passInout.MatchString(e.Msg):
-				action("Pass it as a mutable borrow: add &", "quickfix", edit{lo: at, hi: at, text: "&"})
-			case notCovered.MatchString(e.Msg):
-				if ed, n, ok := missingArms(t, file, e.Pos, notCovered.FindStringSubmatch(e.Msg)[1]); ok {
-					title := "Add the missing arm"
-					if n > 1 {
-						title = fmt.Sprintf("Add the %d missing arms", n)
-					}
-					action(title, "quickfix", ed)
-				}
-			case undefinedPkg.MatchString(e.Msg):
-				name := undefinedPkg.FindStringSubmatch(e.Msg)[1]
-				if end := at + len(name); end < len(t.src) && t.src[end] == '.' {
-					for _, path := range s.importCandidates(doc, name) {
-						action(fmt.Sprintf("Import %q", path), "quickfix", importEdit(t, file, path))
-					}
-				}
-			case copyUnnamed.MatchString(e.Msg):
-				name := ""
-				if m := copyNamed.FindStringSubmatch(e.Msg); m != nil {
-					name = m[1]
-				}
-				if end, ok := copyEnd(t, toks, at, name); ok {
-					action("Copy it: add .copy()", "quickfix", edit{lo: end, hi: end, text: ".copy()"})
-				}
-			}
-		}
-	}
-	unused := unusedImports(t, toks, file)
-	if wants("quickfix") {
-		for _, u := range unused {
-			line := t.position(u.lo).Line
-			if line >= r.Start.Line && line <= r.End.Line {
-				action(fmt.Sprintf("Remove the unused import %q", u.path), "quickfix", edit{lo: u.lo, hi: u.hi})
+		for _, f := range fixes {
+			if f.line >= r.Start.Line && f.line <= r.End.Line {
+				action(f.title, "quickfix", f.edits...)
 			}
 		}
 	}
@@ -545,6 +504,155 @@ func (s *Server) codeActions(doc *document, r Range, only []string) any {
 		}
 		action("Remove the unused imports", "source.organizeImports", edits...)
 	}
+	return out
+}
+
+// fixAction is a fix of one error in a file.
+type fixAction struct {
+	title string
+	line  int  // the 0-based line of what it fixes
+	sure  bool // the one change the message calls for: deox fix makes it
+	edits []edit
+}
+
+// fileFixes lists the fixes of the errors in the file at path: the ones
+// the error carries (checker.Error.Fix), and the edits the compiler's
+// messages spell out: `.copy()` on a borrow that must be owned, `&` on
+// an argument to an inout parameter, the arms a match lacks, the
+// import of a package named but not imported, and the removal of an
+// import nothing uses, which it also returns alone. candidates lists
+// the import paths a package name may stand for.
+func fileFixes(path string, src []byte, errs []*checker.Error, candidates func(name string) []string) ([]fixAction, []unusedImport) {
+	var out []fixAction
+	t := newText(src)
+	toks, _ := lexer.All(src)
+	file, _ := parser.ParseFile(path, src)
+	add := func(title string, line int, sure bool, edits ...edit) {
+		out = append(out, fixAction{title: title, line: line, sure: sure, edits: edits})
+	}
+	for _, e := range errs {
+		if e.File != path || !e.Pos.IsValid() {
+			continue
+		}
+		line := e.Pos.Line - 1
+		if e.Fix != nil {
+			var edits []edit
+			for _, ed := range e.Fix.Edits {
+				if ed.File != path || ed.Off < 0 || ed.End < ed.Off || ed.End > len(src) {
+					edits = nil
+					break
+				}
+				edits = append(edits, edit{lo: ed.Off, hi: ed.End, text: ed.New})
+			}
+			if edits != nil {
+				add(e.Fix.Title, line, true, edits...)
+			}
+			continue
+		}
+		at := t.offsetOf(e.Pos)
+		switch {
+		case passInout.MatchString(e.Msg):
+			add("Pass it as a mutable borrow: add &", line, true, edit{lo: at, hi: at, text: "&"})
+		case notCovered.MatchString(e.Msg):
+			if ed, n, ok := missingArms(t, file, e.Pos, notCovered.FindStringSubmatch(e.Msg)[1]); ok {
+				title := "Add the missing arm"
+				if n > 1 {
+					title = fmt.Sprintf("Add the %d missing arms", n)
+				}
+				add(title, line, false, ed)
+			}
+		case undefinedPkg.MatchString(e.Msg):
+			name := undefinedPkg.FindStringSubmatch(e.Msg)[1]
+			if end := at + len(name); end < len(t.src) && t.src[end] == '.' && candidates != nil {
+				paths := candidates(name)
+				for _, p := range paths {
+					add(fmt.Sprintf("Import %q", p), line, len(paths) == 1, importEdit(t, file, p))
+				}
+			}
+		case copyUnnamed.MatchString(e.Msg):
+			name := ""
+			if m := copyNamed.FindStringSubmatch(e.Msg); m != nil {
+				name = m[1]
+			}
+			if end, ok := copyEnd(t, toks, at, name); ok {
+				add("Copy it: add .copy()", line, true, edit{lo: end, hi: end, text: ".copy()"})
+			}
+		}
+	}
+	unused := unusedImports(t, toks, file)
+	for _, u := range unused {
+		add(fmt.Sprintf("Remove the unused import %q", u.path), t.position(u.lo).Line, true, edit{lo: u.lo, hi: u.hi})
+	}
+	return out, unused
+}
+
+// Made is a fix Fix made: its title, and where in the text it was given
+// its first edit starts.
+type Made struct {
+	Title string
+	At    int
+}
+
+// Fix makes in src, the file at path, the fixes of errs that are the
+// one change their message calls for. It returns the result, the fixes
+// made and every edit, in the order of the text. A fix whose edits
+// overlap one made before it is left for the next round, when the file
+// has been checked again. candidates lists the import paths a package
+// name may stand for.
+func Fix(path string, src []byte, errs []*checker.Error, candidates func(name string) []string) ([]byte, []Made, []token.Edit) {
+	fixes, _ := fileFixes(path, src, errs, candidates)
+	var edits []edit
+	var made []Made
+	overlaps := func(f fixAction) bool {
+		for _, a := range f.edits {
+			for _, b := range edits {
+				if a.lo < b.hi && b.lo < a.hi || a.lo == b.lo {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, f := range fixes {
+		if !f.sure || len(f.edits) == 0 || overlaps(f) {
+			continue
+		}
+		edits = append(edits, f.edits...)
+		made = append(made, Made{Title: f.title, At: f.edits[0].lo})
+	}
+	if len(edits) == 0 {
+		return src, nil, nil
+	}
+	out := applyEdits(src, edits)
+	all := make([]token.Edit, len(edits))
+	for i, e := range edits {
+		all[i] = token.Edit{File: path, Off: e.lo, End: e.hi, New: e.text}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].Off < all[j].Off })
+	return out, made, all
+}
+
+// ImportPaths lists what a file in dir may import: every package of the
+// standard library at std, and every package of dir's module.
+func ImportPaths(dir, std string) []string {
+	var out []string
+	for _, d := range packageDirs([]string{std}) {
+		rel, err := filepath.Rel(std, d)
+		if err != nil || rel == "." || rel == "prelude" || strings.Contains(filepath.ToSlash(rel), "internal") || hasTestdata(rel) {
+			continue
+		}
+		out = append(out, filepath.ToSlash(rel))
+	}
+	if m, err := checker.FindModule(dir); err == nil && m != nil && m.Prefix != "" && !under(dir, std) {
+		for _, d := range packageDirs([]string{m.Root}) {
+			rel, err := filepath.Rel(m.Root, d)
+			if err != nil || rel == "." || d == dir || hasTestdata(rel) {
+				continue
+			}
+			out = append(out, m.Prefix+"/"+filepath.ToSlash(rel))
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 
@@ -643,11 +751,7 @@ func unusedImports(t *text, toks []token.Token, file *ast.File) []unusedImport {
 		return nil
 	}
 	used := map[string]bool{}
-	for i := 0; i+1 < len(toks); i++ {
-		if toks[i].Kind == token.IDENT && toks[i+1].Kind == token.PERIOD && !(i > 0 && toks[i-1].Kind == token.PERIOD) {
-			used[toks[i].Lit] = true
-		}
-	}
+	qualifiers(toks, used, 0)
 	var out []unusedImport
 	for _, d := range file.Decls {
 		id, ok := d.(*ast.ImportDecl)
@@ -670,7 +774,63 @@ func unusedImports(t *text, toks []token.Token, file *ast.File) []unusedImport {
 		if strings.TrimSpace(string(t.src[lo:t.offsetOf(id.At)])) != "" {
 			continue
 		}
+		// Between two blank lines, or a blank line and the start of the
+		// file, one of them goes with it.
+		blank := func(line int) bool {
+			return line < 0 || line < len(t.starts) && strings.TrimSpace(string(t.src[t.starts[line]:t.lineEnd(line)])) == ""
+		}
+		if line+1 < len(t.starts) && blank(line-1) && blank(line+1) {
+			if line+2 < len(t.starts) {
+				hi = t.starts[line+2]
+			} else {
+				hi = len(t.src)
+			}
+		}
 		out = append(out, unusedImport{path: id.Path, lo: lo, hi: hi})
+	}
+	return out
+}
+
+// qualifiers adds to used every name that toks follow with a dot, as
+// a package is used: inside the parts of an f-string too, which the
+// lexer leaves in one token.
+func qualifiers(toks []token.Token, used map[string]bool, depth int) {
+	for i, t := range toks {
+		switch {
+		case t.Kind == token.IDENT && i+1 < len(toks) && toks[i+1].Kind == token.PERIOD && !(i > 0 && toks[i-1].Kind == token.PERIOD):
+			used[t.Lit] = true
+		case t.Kind == token.FSTRING && depth < 8:
+			for _, part := range fstringParts(t.Lit) {
+				inner, _ := lexer.All([]byte(part))
+				qualifiers(inner, used, depth+1)
+			}
+		}
+	}
+}
+
+// fstringParts returns the text inside each {...} of an f-string's
+// literal, but for the {{ that writes a brace.
+func fstringParts(lit string) []string {
+	var out []string
+	for i := 0; i < len(lit); i++ {
+		if lit[i] != '{' {
+			continue
+		}
+		if i+1 < len(lit) && lit[i+1] == '{' {
+			i++
+			continue
+		}
+		depth, j := 1, i+1
+		for ; j < len(lit) && depth > 0; j++ {
+			switch lit[j] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+			}
+		}
+		out = append(out, lit[i+1:max(j-1, i+1)])
+		i = j - 1
 	}
 	return out
 }
@@ -722,30 +882,10 @@ func (s *Server) importCandidates(doc *document, name string) []string {
 	return out
 }
 
-// importPaths lists what a document may import: every package of the
-// standard library, and every package of its own module.
+// importPaths lists what a document may import.
 func (s *Server) importPaths(doc *document) []string {
 	dir := filepath.Dir(doc.path)
-	var out []string
-	std := s.stdRootFor(dir)
-	for _, d := range packageDirs([]string{std}) {
-		rel, err := filepath.Rel(std, d)
-		if err != nil || rel == "." || rel == "prelude" || strings.Contains(filepath.ToSlash(rel), "internal") || hasTestdata(rel) {
-			continue
-		}
-		out = append(out, filepath.ToSlash(rel))
-	}
-	if m, err := checker.FindModule(dir); err == nil && m != nil && m.Prefix != "" && !under(dir, std) {
-		for _, d := range packageDirs([]string{m.Root}) {
-			rel, err := filepath.Rel(m.Root, d)
-			if err != nil || rel == "." || d == dir || hasTestdata(rel) {
-				continue
-			}
-			out = append(out, m.Prefix+"/"+filepath.ToSlash(rel))
-		}
-	}
-	sort.Strings(out)
-	return out
+	return ImportPaths(dir, s.stdRootFor(dir))
 }
 
 func hasTestdata(rel string) bool {
