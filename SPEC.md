@@ -2638,6 +2638,17 @@ each test in a process of its own, so one test's panic cannot take the
 others down, and reports each with its output when it fails. The
 standard library's packages carry their own tests this way.
 
+A doc comment may hold examples: under a line that is `Example:` and
+nothing else, the lines indented further are code (SYNTAX §2). It is
+written as code that imports the package would be, the package's name
+in front of its members, `strings.trim(s, " ")`, and may use what the
+package's files and test files import. The test build makes each
+example a test of its own, `example_NAME` after the declaration the
+comment documents (`example_Counter_add` for a method), from a file of
+the test build laid out so that every line and column of the code is
+where it is in the comment: an error in an example is reported there.
+So the examples `deox doc` shows are code that runs.
+
 A test file may import what the package itself does not, and its own
 types and helper functions may name what it imports, as in `fn
 wait_for(c: own process.Child)`. Such an import may even be of a package

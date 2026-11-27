@@ -71,6 +71,10 @@ type Checker struct {
 
 	fn *funcState // current function, nil at package level
 
+	// exampleOf gives, for each file made of a file's examples, that
+	// file: an error in an example is reported there.
+	exampleOf map[string]string
+
 	// letAt is where each binding declared with let says so, for the
 	// fix of an error that needs it declared with mut.
 	letAt map[*types.Var]token.Edit
@@ -217,6 +221,9 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 		c.errors = append(c.errors, &Error{File: dir, Msg: err.Error()})
 		return c.info, c.sortedErrors()
 	}
+	if cfg.Test {
+		files = append(files, c.exampleFiles(dir, files)...)
+	}
 	c.checkEntry(dir, files)
 	return c.info, c.sortedErrors()
 }
@@ -303,6 +310,12 @@ func (c *Checker) collectTests(p *pkg) {
 }
 
 func (c *Checker) sortedErrors() []*Error {
+	for _, e := range c.errors {
+		if orig, ok := c.exampleOf[e.File]; ok {
+			e.File = orig
+			e.Fix = nil // its offsets are in the made file
+		}
+	}
 	sort.SliceStable(c.errors, func(i, j int) bool {
 		a, b := c.errors[i], c.errors[j]
 		if a.File != b.File {

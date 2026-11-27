@@ -230,6 +230,11 @@ fn has_byte(set: string, b: u8) -> bool {
 }
 
 /// s without leading and trailing bytes from cutset.
+///
+/// Example:
+///
+///     assert(strings.trim("  padded \n", " \n") == "padded", "both ends")
+///     assert(strings.trim("xxyx", "xy") == "", "every byte is in the set")
 pub fn trim(s: string, cutset: string) -> string {
     mut lo: size = 0
     mut hi = s.len()
@@ -270,6 +275,11 @@ pub fn trim_suffix(s: string, suffix: string) -> string {
 /// The lines of s, split on newlines, each without its newline and a
 /// carriage return before it; a final newline ends the last line
 /// rather than starting an empty one.
+///
+/// Example:
+///
+///     let ls = strings.lines("one\r\ntwo\n")
+///     assert(ls.len() == 2 && ls[0] == "one" && ls[1] == "two", f"{ls.len()} lines")
 pub fn lines(s: string) -> List[string] {
     mut out = List[string]()
     mut start: size = 0
@@ -306,6 +316,11 @@ pub fn count(s: string, sub: string) -> size {
 /// At most n pieces of s split on sep, the last holding the rest; no
 /// pieces when n is 0. As split does, an empty sep cuts off one byte
 /// at a time, and gives no pieces for an empty s.
+///
+/// Example:
+///
+///     let kv = strings.split_n("key=a=b", "=", 2)
+///     assert(kv.len() == 2 && kv[0] == "key" && kv[1] == "a=b", "the rest in the last piece")
 pub fn split_n(s: string, sep: string, n: size) -> List[string] {
     mut out = List[string]()
     if n == 0 { return out }
@@ -329,6 +344,11 @@ pub fn split_n(s: string, sep: string, n: size) -> List[string] {
 }
 
 /// s padded on the left with pad to width runes.
+///
+/// Example:
+///
+///     assert(strings.pad_left("7", 3, "0") == "007", "zeros in front")
+///     assert(strings.pad_left("long", 2, "0") == "long", "never cut")
 pub fn pad_left(s: string, width: size, pad: string) -> string {
     let have = rune_count(s)
     if have >= width || pad.len() == 0 { return s.copy() }

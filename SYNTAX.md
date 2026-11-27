@@ -26,7 +26,10 @@ are spelled. Last updated: 2026-11-27.
 
 - Identifiers: letters, digits, underscore; cannot start with a digit.
 - Comments: `//` to end of line, `/* */` block, `///` doc comment attached
-  to the following declaration. The first line of a file may be a `#!`
+  to the following declaration. In a doc comment, a line that is
+  `Example:` and nothing else opens an example: the lines under it
+  indented further, blank comment lines among them, are code run as a
+  test of the package (SPEC §8.5). The first line of a file may be a `#!`
   line, `#!/usr/bin/env deox`, which is a comment: a file that has one
   and is executable is a script, and `deox FILE.dx ARG...` is `deox run
   FILE.dx ARG...`.

@@ -191,6 +191,23 @@ ok: 2 passed
 Each test runs in a process of its own, so one that crashes does not
 take the others with it.
 
+A doc comment can carry an example. Write a line that says `Example:`
+and nothing else, then the code, indented further:
+
+```dx fragment
+/// The slug of s.
+///
+/// Example:
+///
+///     assert(slug.make("Hello, World!") == "hello-world", "the slug")
+pub fn make(s: string) -> string {
+```
+
+The example is written as code that imports the package would be,
+with `slug.make`. `deox test` runs it as a test of its own,
+`example_make`, so an example that no longer works fails the build of
+the tests. `deox doc` shows it as it is written.
+
 ## Benchmarks and coverage
 
 A `@bench` function takes an iteration count and runs its body that
