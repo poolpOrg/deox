@@ -1,4 +1,4 @@
-@build(os != "windows")
+@build(os != "windows" && os != "none")
 
 // Has the context verify against what the system trusts: the library
 // knows where the system's roots are.

@@ -228,6 +228,24 @@ In order, each step shipping on its own:
    object output). Test: `deox check -target none/amd64` over the
    standard library sorts its packages into the ones that build and the
    ones that are refused, with nothing in between.
+
+   *Done in the checker.* `none` is a system: files and `@build` select
+   for it, `spawn`, channels made, sends, receives and `select` are
+   refused, and twenty standard packages are the system's and have no
+   file for it (context, flag, http, http2, https, log, net, os,
+   postgres, process, pty, rand, runtime, sql, sqlite, sync, term, tls,
+   websocket, wss). Six others had a corner that asks the system, now in
+   a file of its own: time's clock and local zone, the random half of
+   bcrypt, bigint, ed25519, x25519, random and password, x509's serials
+   and templates of now, argon2's lanes as tasks, the disk half of
+   archive, tar and zip. `TestStdSortsForNone` holds the sort for both
+   architectures. The target's flags (`target.FreestandingFlags`:
+   `-ffreestanding -nostdlib -mno-red-zone -mgeneral-regs-only` and the
+   rest) are there for the driver; `deox build -target none/...` says
+   that the runtime's freestanding half, step 3, is what it waits for.
+   What is checked and not yet refused: a call of a builtin that only
+   the hosted runtime defines (the C library's `math`, a float's text),
+   which step 3's link will show.
 3. **The hooks and panic path.** Test: a C harness under `-ffreestanding
    -nostdlib`, linked statically against a freestanding object, run
    with `qemu-x86_64` user mode or as a static ELF. It exercises

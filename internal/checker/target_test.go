@@ -170,6 +170,7 @@ func TestTargetSelectsPackageFiles(t *testing.T) {
 		"plat_darwin.dx":  "fn platform() -> string { return \"darwin\" }\n",
 		"plat_bsd.dx":     "@build(os == \"openbsd\" || os == \"freebsd\" || os == \"netbsd\")\n\nfn platform() -> string { return \"bsd\" }\n",
 		"plat_windows.dx": "fn platform() -> string { return \"windows\" }\n",
+		"plat_none.dx":    "fn platform() -> string { return \"none\" }\n",
 		"word_arm64.dx":   "fn word() -> string { return \"arm64\" }\n",
 		"word_other.dx":   "@build(arch != \"arm64\")\n\nfn word() -> string { return \"other\" }\n",
 		// A suffix and a condition must both hold.

@@ -35,6 +35,8 @@
 // arrays as lists, a pool, SCRAM with channel binding, and passwords
 // outside ASCII (SASLprep).
 
+@build(os != "none")
+
 import "base64"
 import "binary"
 import "context"

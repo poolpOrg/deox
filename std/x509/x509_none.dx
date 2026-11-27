@@ -1,0 +1,5 @@
+// With no system (none/ARCH) there is no generator to draw a serial
+// number from: the template must carry one.
+fn serial_bytes() -> Result[string, Error] {
+    return Err(Input(what: "an empty serial number, which a target with no system cannot draw at random: set Template.serial"))
+}

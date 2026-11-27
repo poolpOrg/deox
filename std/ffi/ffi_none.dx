@@ -1,0 +1,7 @@
+/// C's `long`: 64 bits with no system, as the LP64 C compilers for
+/// x86-64 and arm64 make it.
+pub type c_long = i64
+/// C's `unsigned long`: 64 bits with no system.
+pub type c_ulong = u64
+/// C's `suseconds_t`, which a system's headers define: 64 bits here.
+pub type c_suseconds_t = i64

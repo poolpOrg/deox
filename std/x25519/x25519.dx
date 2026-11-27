@@ -39,7 +39,6 @@
 // reads, and `private_from_der` and `public_from_der` read them.
 import "curve25519"
 import "pem"
-import "rand"
 import "subtle"
 
 /// The size in bytes of a secret, of a public key and of a shared
@@ -89,14 +88,6 @@ fn text(b: [32]u8) -> string {
 /// The public key of a 32-byte secret. Constant time.
 pub fn public_key(secret: string) -> Result[string, Error] {
     return Ok(text(curve25519.x25519_base(array(secret)?)))
-}
-
-/// A fresh secret from `rand` and its public key, in that order.
-pub fn generate() -> (string, string) {
-    let secret = rand.bytes(key_size)
-    mut k = [32]u8{}
-    for i in 0..size(32) { k[i] = secret[i] }
-    return (secret, text(curve25519.x25519_base(k)))
 }
 
 /// The secret shared with the holder of peer_public: 32 bytes, the

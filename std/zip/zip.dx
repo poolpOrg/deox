@@ -41,12 +41,10 @@
 // entry says is an error at that point. extract adds a cap on the
 // members, on the bytes written in all, and on the ratio of a member's
 // size to its compressed size.
-import "archive"
 import "binary"
 import "flate"
 import "hash"
 import "io"
-import "os"
 import "strings"
 import "time"
 
@@ -173,14 +171,6 @@ let sig_end: u32 = 0x06054b50
 let sig_end64: u32 = 0x06064b50
 let sig_locator: u32 = 0x07064b50
 let sig_descriptor: u32 = 0x08074b50
-
-/// Opens the archive in the file at path: reads and checks its
-/// directory, and leaves the members in the file until they are read.
-pub fn open(path: string) -> Result[Archive, Error] {
-    let f = os.open(path)?
-    let n = f.size()?
-    return read_from(f, n)
-}
 
 /// Reads the archive that data holds: finds and checks the central
 /// directory and every member's local header, and decompresses
@@ -880,134 +870,3 @@ fn perm(mode: int, o: Options) -> int {
 
 // place writes one member; the string is why it was not written, or
 // empty.
-fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs: inout List[(string, int, int)], touched: inout Set[string]) -> string {
-    let e = a.entries[i]
-    let rel = match archive.check_name(e.name) {
-        Ok(p)    => p
-        Err(why) => return why
-    }
-    if e.is_dir && rel.len() == 0 { return "" }
-    if rel.len() == 0 { return "a name that is the destination itself" }
-    if o.max_ratio > 0 && e.size / o.max_ratio > e.compressed_size { return f"it expands more than {o.max_ratio} times" }
-    // Read before anything is touched: a member that fails its
-    // checksum replaces nothing.
-    let content = if e.is_dir {
-        ""
-    } else {
-        match a.read_entry_max(i, if e.is_symlink { 4096 } else { e.size }) {
-            Ok(c)    => c
-            Err(err) => return err.message()
-        }
-    }
-    let target = match archive.prepare(dest, rel) {
-        Ok(p)    => p
-        Err(why) => return why
-    }
-    // A file written atomically replaces what is there by its rename;
-    // anything else has its place cleared first.
-    let swap = o.atomic && !e.is_dir && !e.is_symlink
-    if let Err(why) = (if swap { archive.settle_replace(target) } else { archive.settle(target, e.is_dir) }) { return why }
-    let owned = o.preserve_owner && e.uid >= 0 && e.gid >= 0
-    let when = if e.modified > 9000000000 || e.modified < -9000000000 { 0 } else { e.modified * 1000000000 }
-    if e.is_dir {
-        if !os.exists(target) {
-            if let Err(err) = os.mkdir(target) { return f"cannot make the directory: {err.message()}" }
-        }
-        if owned {
-            if let Err(why) = archive.give(target, e.uid, e.gid) { return why }
-        }
-        dirs.push((target, perm(e.mode, o), when))
-        return ""
-    }
-    if e.is_symlink {
-        if content.len() == 0 { return "a symbolic link to nothing" }
-        for k in 0..content.len() {
-            if content[k] == 0 { return "a NUL byte in the target of the link" }
-        }
-        if let Err(err) = os.symlink(content, target) { return f"cannot make the link: {err.message()}" }
-        if owned {
-            if let Err(why) = archive.give(target, e.uid, e.gid) { return why }
-        }
-        if o.set_times { discard os.set_modified(target, when) }
-        return ""
-    }
-    let (f, at) = match archive.begin_file(target, o.atomic) {
-        Ok(pair) => pair
-        Err(err) => return f"cannot write the file: {err.message()}"
-    }
-    // Content, owner, mode and time on the file as written, then the
-    // rename when there is one. The owner before the mode: giving a
-    // file away clears its setuid bits.
-    mut why = ""
-    if let Err(err) = f.write(content) { why = f"cannot write the file: {err.message()}" }
-    if why.len() == 0 && owned {
-        if let Err(w) = archive.give(at, e.uid, e.gid) { why = w }
-    }
-    if why.len() == 0 {
-        if let Err(err) = os.chmod(at, perm(e.mode, o)) { why = f"cannot set the mode: {err.message()}" }
-    }
-    if why.len() == 0 && o.set_times {
-        if let Err(err) = os.set_modified(at, when) { why = f"cannot set the time: {err.message()}" }
-    }
-    if why.len() > 0 {
-        f.close()
-        if o.atomic { discard os.remove(at) }
-        return why
-    }
-    if let Err(err) = archive.finish_file(f, at, target, o.atomic) { return f"cannot put the file in place: {err.message()}" }
-    rep.bytes += content.len()
-    if o.atomic {
-        discard touched.insert(match strings.last_index(target, "/") {
-            Some(k) => if k == 0 { "/" } else { target[..k].copy() }
-            None    => "."
-        })
-    }
-    return ""
-}
-
-/// Extracts every member below dest, which is made if it is missing.
-/// Files, directories and symbolic links are written; a link is
-/// stored as written and never followed. A later member replaces an
-/// earlier one of the same name, except that a file does not replace
-/// a directory nor a directory a file. Modes are applied less
-/// o.umask, directories' modes and times last. Owners are restored
-/// and files are replaced atomically only when the options ask
-/// (preserve_owner, atomic).
-///
-/// Before anything is written the sizes the directory announces are
-/// added up: an archive of more than o.max_entries members or
-/// o.max_bytes bytes is refused whole, with Limit. After that a member
-/// that is refused (the rules are the archive package's), fails its
-/// checksum, is encrypted, or fails in the file system is listed in
-/// the Report with the reason, and the extraction goes on.
-pub fn extract(a: Archive, dest: string, o: Options) -> Result[Report, Error] {
-    if a.entries.len() > o.max_entries { return Err(Limit(why: f"the archive has {a.entries.len()} members, over the limit of {o.max_entries}")) }
-    mut total: size = 0
-    for e in a.entries {
-        total = size.checked_add(total, e.size) or return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
-        if total > o.max_bytes { return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes")) }
-    }
-    os.mkdir_all(dest)?
-    mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
-    mut dirs = List[(string, int, int)]()
-    mut touched = Set[string]()
-    for i in 0..a.entries.len() {
-        let why = place(a, i, dest, o, &rep, &dirs, &touched)
-        if why.len() == 0 {
-            rep.entries += 1
-        } else {
-            rep.failed.push(Failure{ name: a.entries[i].name.copy(), why: why })
-        }
-    }
-    while let Some((d, mode, when)) = dirs.pop() {
-        if let Err(e) = os.chmod(d, mode) {
-            rep.failed.push(Failure{ name: d.copy(), why: f"cannot set the mode: {e.message()}" })
-            continue
-        }
-        if o.set_times { discard os.set_modified(d, when) }
-    }
-    // The renames of an atomic extraction are durable once their
-    // directories are.
-    for d in touched.items() { discard os.sync_dir(d) }
-    return Ok(rep)
-}

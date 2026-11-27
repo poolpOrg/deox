@@ -1,0 +1,14 @@
+@build(os != "none")
+
+// What takes its randomness from the system (std/rand), which a target
+// with no system does not have: there, pass the random bytes in.
+
+import "rand"
+
+/// A fresh secret from `rand` and its public key, in that order.
+pub fn generate() -> (string, string) {
+    let secret = rand.bytes(key_size)
+    mut k = [32]u8{}
+    for i in 0..size(32) { k[i] = secret[i] }
+    return (secret, text(curve25519.x25519_base(k)))
+}

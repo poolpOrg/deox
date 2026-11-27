@@ -6,6 +6,8 @@
 //   let ctx = context.with_timeout(context.background(), time.seconds(5))
 //   select { case <-ctx.done(): return }
 //   ctx.cancel()
+
+@build(os != "none")
 import "sync"
 import "time"
 

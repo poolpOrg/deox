@@ -1943,3 +1943,13 @@ func (c *Checker) embed(vd *valueDecl, want types.Type) bool {
 	c.info.Embeds[path] = true
 	return true
 }
+
+// hosted refuses, for a freestanding target, what needs the runtime's
+// scheduler: tasks and channels (docs/freestanding.md). Concurrency is
+// the host's there; it calls into the program from whatever context it
+// runs.
+func (c *Checker) hosted(pos token.Pos, what string) {
+	if c.cfg.Target.IsFreestanding() {
+		c.errorf(pos, "%s needs tasks, and %s has none: a freestanding program is called by its host, which does its own scheduling", what, c.cfg.Target)
+	}
+}

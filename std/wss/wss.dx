@@ -12,6 +12,8 @@
 // websocket.dial dials it, so one call takes either scheme. A server
 // needs nothing from here: a handler under https.serve upgrades with
 // websocket.upgrade as one under http.serve does.
+
+@build(os != "none")
 import "context"
 import "net"
 import "time"

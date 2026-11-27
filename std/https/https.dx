@@ -33,6 +33,8 @@
 // accepted, so it covers the handshake: a client that connects and
 // says nothing, or half of a ClientHello, is closed like one that
 // sends half a request line.
+
+@build(os != "none")
 import "context"
 import "http"
 import "http2"

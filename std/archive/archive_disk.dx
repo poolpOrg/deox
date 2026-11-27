@@ -1,0 +1,123 @@
+@build(os != "none")
+
+// What writes to the file system (std/os), which a target with no
+// system does not have: the rest reads and writes archives in memory.
+
+import "io"
+import "os"
+import "strings"
+
+/// The path of rel under dest, with every directory on the way there
+/// made if it is missing (mode 0755 less the process umask). rel is a
+/// path check_name returned. Fails, with the reason, when an element
+/// on the way is a symbolic link or anything else that is not a
+/// directory, or when a directory cannot be made. The last element
+/// itself is not examined: settle does that.
+pub fn prepare(dest: string, rel: string) -> Result[string, string] {
+    mut at = dest.copy()
+    if rel.len() == 0 { return Ok(at) }
+    mut from: size = 0
+    loop {
+        mut end = from
+        while end < rel.len() && rel[end] != '/' { end += 1 }
+        at = if at.len() == 0 { rel[from..end].copy() } else if strings.ends_with(at, "/") { at + rel[from..end] } else { at + "/" + rel[from..end] }
+        if end >= rel.len() { return Ok(at) }
+        match os.lstat(at) {
+            Ok(info) => {
+                if info.is_link { return Err(f"the path leads through the symbolic link {rel[..end]}") }
+                if !info.is_dir { return Err(f"{rel[..end]} is not a directory") }
+            }
+            Err(_)   => {
+                if let Err(e) = os.mkdir(at) { return Err(f"cannot make the directory {rel[..end]}: {e.message()}") }
+            }
+        }
+        from = end + 1
+    }
+}
+
+/// Makes the place at target ready for a member: for a directory
+/// (want_dir), an existing directory is kept and anything else is an
+/// error; for anything else, a symbolic link or a file already there
+/// is removed, so the member takes its place and is never written
+/// through a link, and a directory there is an error. Nothing there is
+/// fine. The error says which.
+pub fn settle(target: string, want_dir: bool) -> Result[(), string] {
+    let info = match os.lstat(target) {
+        Ok(i)  => i
+        Err(_) => return Ok
+    }
+    if want_dir {
+        if info.is_dir { return Ok }
+        if info.is_link { return Err("a symbolic link is in the place of the directory") }
+        return Err("a file is in the place of the directory")
+    }
+    if info.is_dir { return Err("a directory is in its place") }
+    return match os.remove(target) {
+        Ok(_)  => Ok
+        Err(e) => Err(f"cannot replace what is there: {e.message()}")
+    }
+}
+
+/// settle for a file that will be renamed into place (begin_file with
+/// atomic set): nothing is removed, since the rename replaces a file
+/// or a symbolic link there in one step; a directory there is an
+/// error.
+pub fn settle_replace(target: string) -> Result[(), string] {
+    return match os.lstat(target) {
+        Ok(info) => if info.is_dir { Err("a directory is in its place") } else { Ok }
+        Err(_)   => Ok
+    }
+}
+
+/// Starts a member's file and returns it with the path it is being
+/// written at: target itself, created or truncated, or, when atomic
+/// is set, a new temporary file beside target that finish_file renames
+/// over it. Mode, owner and time are set on the path returned, before
+/// finish_file.
+pub fn begin_file(target: string, atomic: bool) -> Result[(os.File, string), io.Error] {
+    if !atomic { return Ok((os.create(target)?, target.copy())) }
+    mut dir = "."
+    mut base = target.copy()
+    match strings.last_index(target, "/") {
+        Some(i) => {
+            dir = if i == 0 { "/" } else { target[..i].copy() }
+            base = target[i + 1..].copy()
+        }
+        None    => { }
+    }
+    return os.create_temp(dir, "." + base + ".*.tmp")
+}
+
+/// Ends a member's file. Written in place, it is closed. Written
+/// beside its target (atomic), it is synced, closed and renamed over
+/// the target, which until then is what it was and from then on is
+/// the whole member; when that fails the temporary file is removed.
+/// The directory is not synced here: sync_dir it once the extraction
+/// is done.
+pub fn finish_file(f: own os.File, written: string, target: string, atomic: bool) -> Result[(), io.Error] {
+    if !atomic {
+        f.close()
+        return Ok
+    }
+    let synced = f.sync()
+    f.close()
+    let done = match synced {
+        Ok(_)  => os.rename(written, target)
+        Err(e) => Err(e.copy())
+    }
+    if let Err(_) = done { discard os.remove(written) }
+    return done
+}
+
+/// Gives what is at path to a user and a group, as an archive records
+/// them, without following a symbolic link. A process that is not
+/// allowed to give files away leaves the owner as it is and that is
+/// not an error: the answer of every archiver run by an ordinary
+/// user. Any other failure is returned as text.
+pub fn give(path: string, uid: int, gid: int) -> Result[(), string] {
+    return match os.lchown(path, uid, gid) {
+        Ok(_)           => Ok
+        Err(Permission) => Ok
+        Err(e)          => Err(f"cannot set the owner: {e.message()}")
+    }
+}

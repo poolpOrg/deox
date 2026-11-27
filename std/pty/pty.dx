@@ -22,6 +22,8 @@
 //
 // POSIX systems only; on another every call here returns an error.
 
+@build(os != "none")
+
 import "io"
 import "os"
 import "process"

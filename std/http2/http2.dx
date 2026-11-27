@@ -56,6 +56,8 @@
 // connection (Connection, Transfer-Encoding and their kin), a
 // pseudo-header out of place or twice, a content-length that is not
 // the length of the DATA, an :authority and a Host that differ.
+
+@build(os != "none")
 import "http"
 import "time"
 

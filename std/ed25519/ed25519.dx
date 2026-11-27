@@ -76,7 +76,6 @@
 // `public_from_der` read them.
 import "curve25519"
 import "pem"
-import "rand"
 import "sha512"
 
 /// The size in bytes of a seed, the private key.
@@ -174,13 +173,6 @@ pub fn signer(private: string) -> Result[Signer, Error] {
 /// The public key of the Signer's private key.
 pub fn (s: Signer) public_key() -> string {
     return text32(s.public)
-}
-
-/// A fresh seed from `rand` and its public key, in that order.
-pub fn generate() -> (string, string) {
-    let seed = rand.bytes(seed_size)
-    let public = text32(expand(seed).public)
-    return (seed, public)
 }
 
 /// The public key of a private key, seed or long form. Constant time.

@@ -4,6 +4,8 @@
 //   let out = process.run("git", args)?
 //   if out.status != 0 { eprint(out.stderr) }
 //   mut child = process.start("cat", List[string]())?
+
+@build(os != "none")
 import "io"
 import "os"
 import "context"

@@ -2609,9 +2609,21 @@ condition handles combinations the suffix cannot express. A file with a
 and what stands before `_test` selects it like any other file:
 `pipe_windows_test.dx` holds tests for Windows alone.
 
-The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd` and
-`windows`, the architectures `amd64` and `arm64`; any other word after an underscore is
-part of the file's name. The platform is the **target** of the build, not
+The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
+`windows` and `none`, the architectures `amd64` and `arm64`; any other word after an underscore is
+part of the file's name. `none` is no system at all: a freestanding
+build for a kernel or firmware, which `deox check -target none/amd64`
+checks a program for (docs/freestanding.md). There `spawn`, making a
+channel, sending, receiving and `select` are errors, since the host
+does its own scheduling, and the standard packages that are the
+system's (`os`, `net`, `process`, `sync`, `rand`, `runtime` and the
+rest) have no file for it, so importing one is refused by name. The
+others build unchanged; where one had a corner that asks the system,
+that corner is in a file of its own with `@build(os != "none")` and the
+part that takes what it would have asked for stays: `time` has its
+durations, dates and zones without the clock; `password.hash_with_salt`,
+`x509.template_at`, and `bcrypt.hash_with_salt` take the salt, the time
+or the bytes a host supplies; argon2 computes its lanes in turn. The platform is the **target** of the build, not
 the machine the compiler runs on: the two differ under `-target` (§10),
 and every tool that reads a package for a target selects its files the
 same way.

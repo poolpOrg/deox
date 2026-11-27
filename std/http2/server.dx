@@ -9,6 +9,8 @@
 // stop, nudges too. A write watches stop() alone, so nothing but the
 // end cuts one short.
 
+@build(os != "none")
+
 import "context"
 import "http"
 import "io"

@@ -17,8 +17,26 @@ import (
 // CreateSymbolicLinkW).
 func (t Target) CFlags() []string {
 	flags := MathFlags()
+	if t.IsFreestanding() {
+		return append(flags, FreestandingFlags(t)...)
+	}
 	if t.Resolve().OS == "windows" {
 		flags = append(flags, "-D__USE_MINGW_ANSI_STDIO=1", "-D_WIN32_WINNT=0x0A00")
+	}
+	return flags
+}
+
+// FreestandingFlags are what a none target's code is compiled with: no
+// C library and no assumption about one, no red zone below the stack
+// pointer, which an interrupt would write over, frame pointers for a
+// host that walks stacks itself, no stack protector, which needs a
+// guard the host may not have, and on x86-64 no vector registers,
+// which a kernel does not save on entry unless it says so
+// (docs/freestanding.md).
+func FreestandingFlags(t Target) []string {
+	flags := []string{"-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-stack-protector", "-fno-omit-frame-pointer", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1"}
+	if t.Resolve().Arch == "amd64" {
+		flags = append(flags, "-mno-red-zone", "-mgeneral-regs-only")
 	}
 	return flags
 }
@@ -61,7 +79,7 @@ func MathFlags() []string {
 // except for Windows, where it would link winpthreads as a DLL the
 // program then needs beside it (LDFlags links it in).
 func (t Target) ThreadFlags() []string {
-	if t.Resolve().OS == "windows" {
+	if t.Resolve().OS == "windows" || t.IsFreestanding() {
 		return nil
 	}
 	return []string{"-pthread"}

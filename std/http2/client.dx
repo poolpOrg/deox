@@ -1,6 +1,8 @@
 // The client's end: a connection that any number of tasks send
 // requests over, each on a stream of its own.
 
+@build(os != "none")
+
 import "http"
 import "io"
 import "sync"

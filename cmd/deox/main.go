@@ -181,6 +181,13 @@ func buildMode(cmd, flag string) (string, error) {
 // is one that can (fastCompiler); the LLVM backend's are compiled as
 // they always are.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) {
+	if tgt.IsFreestanding() {
+		// The checker knows the target; the runtime has no freestanding
+		// half yet to compile the program against (docs/freestanding.md,
+		// step 3).
+		fmt.Fprintf(os.Stderr, "deox build -target %s: a freestanding build needs the runtime's freestanding half, which is not written yet; deox check -target %s checks a program for it\n", tgt, tgt)
+		os.Exit(2)
+	}
 	if backend == "llvm" && tgt.Resolve().OS == "windows" {
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
 		os.Exit(2)

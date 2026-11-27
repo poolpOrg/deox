@@ -19,6 +19,8 @@
 //   let c = net.dial("example.com:80")?
 //   let six = net.dial("[2001:db8::1]:80")?
 
+@build(os != "none")
+
 import "context"
 import "io"
 import "strings"

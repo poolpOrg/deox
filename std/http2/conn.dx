@@ -5,6 +5,8 @@
 // client's). The tasks that own a socket are in server.dx and
 // client.dx; everything the protocol decides is decided here.
 
+@build(os != "none")
+
 import "binary"
 import "http"
 import "strings"

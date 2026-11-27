@@ -282,7 +282,7 @@ var tasksWant = []string{
 	`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.tasks at dbgtypes\.dx:[0-9]+$`,
 	`^  2 +parked: chan send on 0x[0-9a-f]+ +main\.sender at dbgtypes\.dx:[0-9]+$`,
 	`^  3 +parked: chan receive on 0x[0-9a-f]+ +main\.receiver at dbgtypes\.dx:[0-9]+$`,
-	`^  4 +parked: sleep +time\.sleep at time\.dx:[0-9]+$`,
+	`^  4 +parked: sleep +time\.sleep at clock\.dx:[0-9]+$`,
 	`^  5 +parked: select on 2 channel operations +main\.chooser at dbgtypes\.dx:[0-9]+$`,
 	`^  6 +parked: chan receive on 0x[0-9a-f]+ +<spawn [0-9]+> at dbgtypes\.dx:[0-9]+$`,
 }
@@ -660,7 +660,7 @@ func TestLLDBTasks(t *testing.T) {
 	wantMatches(t, list, patterns...)
 	wantMatches(t, list,
 		`^Task 4 \(parked: sleep\):$`,
-		`^  #0 time\.sleep at time\.dx:[0-9]+$`,
+		`^  #0 time\.sleep at clock\.dx:[0-9]+$`,
 		`^  #1 main\.sleeper at dbgtypes\.dx:[0-9]+$`,
 		`^  #2 <spawn [0-9]+> at dbgtypes\.dx:[0-9]+$`,
 		`^  #0 main\.chooser at dbgtypes\.dx:[0-9]+$`,

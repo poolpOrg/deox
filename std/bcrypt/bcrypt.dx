@@ -48,7 +48,6 @@
 // call returns: the Blowfish state, the key bytes and the working
 // block. What is not: the password and the encoded string, which are
 // strings and immutable.
-import "rand"
 import "subtle"
 
 /// The lowest cost: 2^4 key setups.
@@ -485,27 +484,12 @@ fn encode(salt: [16]u8, cost: size, digest: [23]u8) -> string {
     return out.into_string()
 }
 
-/// The bcrypt hash of password at the given cost, 4 to 31, under a
-/// fresh random salt, as the 60 characters to store: `$2b$12$...`. A
-/// password longer than 72 bytes is an error and not cut.
-pub fn hash(password: string, cost: size) -> Result[string, Error] {
-    return hash_with_salt(password, cost, rand.bytes(salt_size))
-}
-
 /// hash under a salt that is given, 16 bytes: for tests and for
 /// reproducing a stored hash. A salt must never serve twice
 /// otherwise.
 pub fn hash_with_salt(password: string, cost: size, salt: string) -> Result[string, Error] {
     if password.len() > max_password { return Err(PasswordTooLong(got: password.len())) }
     return hash_cut(password, cost, salt)
-}
-
-/// hash, with a password longer than 72 bytes cut to its first 72 as
-/// bcrypt libraries have always done: every password with those 72
-/// bytes in front then has the same hash. For a system that must keep
-/// making the hashes it made.
-pub fn hash_truncated(password: string, cost: size) -> Result[string, Error] {
-    return hash_cut(password, cost, rand.bytes(salt_size))
 }
 
 fn hash_cut(password: string, cost: size, salt: string) -> Result[string, Error] {

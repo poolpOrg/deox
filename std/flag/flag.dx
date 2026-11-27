@@ -11,6 +11,8 @@
 // A flag is --name value, --name=value or -s value with its short
 // name; a bool flag is --name alone, or --name=false. -- ends the
 // flags; what follows, and anything that is not a flag, is positional.
+
+@build(os != "none")
 import "os"
 import "strings"
 import "time"

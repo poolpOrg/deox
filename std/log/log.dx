@@ -5,6 +5,8 @@
 //   log.set_level(log.Level.Debug)
 //   mut l = log.new(file, "worker")
 //   l.warn("retrying")
+
+@build(os != "none")
 import "io"
 import "time"
 

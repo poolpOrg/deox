@@ -223,6 +223,7 @@ func (c *Checker) stmt(s ast.Stmt) {
 	case *ast.AssignStmt:
 		c.assignStmt(s)
 	case *ast.SendStmt:
+		c.hosted(s.At, "a send")
 		c.sendStmt(s)
 	case *ast.ReturnStmt:
 		c.guardExit(s.At, "return")
@@ -254,6 +255,7 @@ func (c *Checker) stmt(s ast.Stmt) {
 			c.errorf(s.At, "discard needs a value; this call returns nothing")
 		}
 	case *ast.SpawnStmt:
+		c.hosted(s.At, "spawn")
 		c.spawnStmt(s)
 	case *ast.WithStmt:
 		c.withStmt(s)
@@ -262,6 +264,7 @@ func (c *Checker) stmt(s ast.Stmt) {
 		c.block(s.Body, c.fn.scope)
 		c.fn.unsafe--
 	case *ast.SelectStmt:
+		c.hosted(s.At, "select")
 		c.selectStmt(s)
 	default:
 		c.errorf(s.Pos(), "unsupported statement")

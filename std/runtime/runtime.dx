@@ -16,6 +16,8 @@
 // environment: DEOX_CPUPROFILE=FILE and DEOX_MEMPROFILE=FILE write
 // their profiles when the program ends, and SIGQUIT dumps the tasks.
 
+@build(os != "none")
+
 import "io"
 
 /// Collects reference cycles left by this task now, instead of at the

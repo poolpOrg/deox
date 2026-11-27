@@ -5,7 +5,6 @@
 // Leap-second records are read past and not applied: instants are
 // Unix time, as everywhere else in this package.
 import "io"
-import "os"
 
 /// Why a zone could not be had.
 pub enum ZoneError {
@@ -136,59 +135,6 @@ fn zone_name_ok(name: string) -> bool {
         if name[i] == '.' && i + 1 < name.len() && name[i + 1] == '.' { return false }
     }
     return true
-}
-
-/// The file at path, or an error when it is larger than max_tzif.
-fn read_bounded(path: string) -> Result[string, ZoneError] {
-    let f = match os.open(path) {
-        Ok(f)  => f
-        Err(e) => return Err(Io(path.copy(), e))
-    }
-    defer f.close()
-    mut sb = strbuf()
-    loop {
-        let chunk = match f.read(65536) {
-            Ok(c)  => c
-            Err(e) => return Err(Io(path.copy(), e))
-        }
-        if chunk.len() == 0 { break }
-        sb.push(chunk)
-        if sb.len() > max_tzif { return Err(Malformed(f"{path} is larger than {max_tzif} bytes")) }
-    }
-    return Ok(sb.into_string())
-}
-
-/// The zone the IANA database calls name, such as `Europe/Paris`,
-/// from the first of these directories that has it:
-/// `$DEOX_ZONEINFO`, `$ZONEINFO`, `/usr/share/zoneinfo`,
-/// `/usr/lib/zoneinfo`, `/usr/share/lib/zoneinfo`, `/etc/zoneinfo`.
-/// Windows keeps no such database, so there one of the two variables
-/// has to name a directory of TZif files (the `zoneinfo` of a tzdata
-/// package, or of MSYS2). `UTC` needs no file. A
-/// name that is absolute or has `..` in it is refused before any file
-/// is looked for, and a file that is found and is not a valid TZif
-/// file is an error, not a reason to look further.
-pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
-    if !zone_name_ok(name) { return Err(BadName(name.copy())) }
-    if name == "UTC" { return Ok(utc_zone()) }
-    mut dirs = List[string]()
-    if let Some(dir) = os.env("DEOX_ZONEINFO") {
-        if dir.len() > 0 { dirs.push(dir.copy()) }
-    }
-    if let Some(dir) = os.env("ZONEINFO") {
-        if dir.len() > 0 { dirs.push(dir.copy()) }
-    }
-    dirs.push("/usr/share/zoneinfo")
-    dirs.push("/usr/lib/zoneinfo")
-    dirs.push("/usr/share/lib/zoneinfo")
-    dirs.push("/etc/zoneinfo")
-    for dir in dirs {
-        let path = f"{dir}/{name}"
-        if !os.is_file(path) { continue }
-        let data = read_bounded(path)?
-        return parse_tzif(name, data)
-    }
-    return Err(NotFound(name.copy()))
 }
 
 // ---------------------------------------------------------------------

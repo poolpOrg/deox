@@ -1,6 +1,8 @@
 // Frames (RFC 6455 §5): the header, the mask, close payloads, and the
 // check that text is UTF-8.
 
+@build(os != "none")
+
 import "binary"
 
 let op_continuation: u8 = 0

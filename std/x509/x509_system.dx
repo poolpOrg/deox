@@ -1,0 +1,62 @@
+@build(os != "none")
+
+// What asks the system: for randomness and for the time.
+
+import "rand"
+import "time"
+
+// Sixteen random bytes for a serial number the template leaves empty,
+// from the system's generator.
+fn serial_bytes() -> Result[string, Error] {
+    return Ok(rand.bytes(16))
+}
+
+/// A Template for a subject with this common name, valid from five
+/// minutes ago, for clocks that disagree, to `days` days from now, and
+/// allowed to sign.
+pub fn template(common_name: string, days: int) -> Template {
+    return template_at(common_name, days, time.unix())
+}
+
+/// A Template for a TLS server reached under `name`, a DNS name or an
+/// IP address: it is the common name and the subjectAltName, and the
+/// usages are a server's.
+pub fn server_template(name: string, days: int) -> Template {
+    mut t = template(name, days)
+    match ip_bytes(name) {
+        Some(_) => t.ip_addresses.push(name.copy())
+        None    => t.dns_names.push(name.copy())
+    }
+    t.key_usage.push("keyEncipherment")
+    t.ext_key_usage.push("serverAuth")
+    return t
+}
+
+/// A Template for a certificate authority: it may sign certificates
+/// and revocation lists, and nothing else.
+pub fn ca_template(common_name: string, days: int) -> Template {
+    mut t = template(common_name, days)
+    t.is_ca = true
+    t.key_usage.clear()
+    t.key_usage.push("keyCertSign")
+    t.key_usage.push("cRLSign")
+    return t
+}
+
+/// A certificate for a request, signed by an issuer. The subject, the
+/// names and the public key are the request's, exactly; the validity,
+/// the serial number, the usages and whether it is an authority are
+/// the template's, whose own subject and names are not looked at. It
+/// is the caller's to decide that the requester may have those names:
+/// nothing here checks it.
+pub fn sign_request(r: Request, t: Template, issuer: Certificate, issuer_key: pkey.Key) -> Result[Certificate, Error] {
+    mut names = template("", 0)
+    for n in r.dns_names { names.dns_names.push(n.copy()) }
+    for n in r.email_addresses { names.email_addresses.push(n.copy()) }
+    for n in r.uris { names.uris.push(n.copy()) }
+    for n in r.ip_addresses { names.ip_addresses.push(n.copy()) }
+    names.subject.clear()
+    for a in r.subject_attributes { names.subject.push(attribute(a.kind, a.value)) }
+    let public = pkey.public_from_der(r.spki)?
+    return issue(t, r.subject_attributes, alt_names_extension(names)?, public, Some(issuer_of(issuer)), issuer_key)
+}

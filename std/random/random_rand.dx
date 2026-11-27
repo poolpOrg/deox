@@ -1,0 +1,19 @@
+@build(os != "none")
+
+// What takes its randomness from the system (std/rand), which a target
+// with no system does not have: there, pass the random bytes in.
+
+import "rand"
+
+/// n bytes from the operating system's cryptographic generator, every
+/// one of them: `rand.bytes` as bytes.
+pub fn entropy_bytes(n: size) -> bytes {
+    return strings.to_bytes(rand.bytes(n))
+}
+
+/// A version 4 UUID whose 122 random bits come from the operating
+/// system's cryptographic generator: as hard to guess as a UUID can
+/// be.
+pub fn uuid() -> string {
+    return uuid_of(strings.to_bytes(rand.bytes(16)))
+}

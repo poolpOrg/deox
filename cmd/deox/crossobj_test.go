@@ -44,7 +44,9 @@ func TestCrossObjects(t *testing.T) {
 		}
 	})
 	for _, tg := range targets {
-		if tg.IsHost() {
+		if tg.IsHost() || tg.IsFreestanding() {
+			// none has no runtime to compile against yet
+			// (docs/freestanding.md); TestStdSortsForNone checks for it.
 			continue
 		}
 		t.Run(strings.ReplaceAll(tg.String(), "/", "_"), func(t *testing.T) {

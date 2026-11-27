@@ -36,6 +36,8 @@
 // stops the statement and the call returns an error of kind
 // Cancelled.
 
+@build(os != "none")
+
 import "context"
 import dec "decimal"
 import "strings"

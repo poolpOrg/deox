@@ -3,6 +3,8 @@
 // by hand: 61 entries and 257 codes, the last the end-of-string
 // symbol.
 
+@build(os != "none")
+
 let static_names: [61]string = [
     ":authority",
     ":method",

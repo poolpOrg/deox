@@ -1,0 +1,252 @@
+@build(os != "none")
+
+// What reads from and writes to the file system (std/os), which a
+// target with no system does not have: the rest reads and writes
+// archives in memory.
+
+import "archive"
+import "io"
+import "os"
+import "strings"
+
+fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Result[size, Error] {
+    let info = os.lstat(p)?
+    mut h = file(name, 0)
+    h.mode = info.mode & 0o7777
+    // A system without numeric owners (Windows) reports -1, which no
+    // header can hold: the ids given stand in.
+    h.uid = if o.owners && info.uid >= 0 { info.uid } else { o.uid }
+    h.gid = if o.owners && info.gid >= 0 { info.gid } else { o.gid }
+    h.uname = o.uname.copy()
+    h.gname = o.gname.copy()
+    match o.mtime {
+        Some(t) => h.mtime = t
+        None    => {
+            h.mtime = info.modified / 1000000000
+            h.mtime_nanos = info.modified % 1000000000
+            if h.mtime_nanos < 0 {
+                h.mtime -= 1
+                h.mtime_nanos += 1000000000
+            }
+        }
+    }
+    if info.is_link {
+        h.kind = Symlink
+        h.link = os.read_link(p)?
+        // The mode of a link means nothing and differs between systems.
+        h.mode = 0o777
+        w.write_header(h)?
+        return Ok(1)
+    }
+    if info.is_dir {
+        h.kind = Dir
+        w.write_header(h)?
+        mut names = os.list_dir(p)?
+        names.sort(fn(a, b) { return a < b })
+        mut count: size = 1
+        for n in names {
+            count += w.add_path(p + "/" + n, strings.trim_right(name, "/") + "/" + n, o)?
+        }
+        return Ok(count)
+    }
+    if !info.is_file { return Err(Entry(why: f"{p} is not a file, a directory or a symbolic link")) }
+    if o.hard_links && info.nlink > 1 {
+        // Another name of a file already in the archive is a link to
+        // the member that holds it.
+        let key = f"{info.device}:{info.inode}"
+        let first = (w.linked.get(key) or "").copy()
+        if first.len() > 0 {
+            h.kind = Hardlink
+            h.link = first
+            w.write_header(h)?
+            return Ok(1)
+        }
+        w.linked.insert(key, name.copy())
+    }
+    h.size = info.size
+    w.write_header(h)?
+    mut f = os.open(p)?
+    defer f.close()
+    mut rest = info.size
+    while rest > 0 {
+        let chunk = f.read(if rest < piece { rest } else { piece })?
+        if chunk.len() == 0 { return Err(Entry(why: f"{p} shrank while it was read")) }
+        w.write_some(chunk)?
+        rest -= chunk.len()
+    }
+    return Ok(1)
+}
+
+/// Archives everything below the directory dir, named relative to it,
+/// and returns how many members were written. dir itself is not a
+/// member. The archive is not closed.
+pub fn create[W: io.Writer](w: inout Writer[W], dir: string, o: CreateOptions) -> Result[size, Error] {
+    let root = strings.trim_right(dir, "/")
+    mut names = os.list_dir(root)?
+    names.sort(fn(a, b) { return a < b })
+    mut count: size = 0
+    for n in names { count += w.add_path(root + "/" + n, n, o)? }
+    return Ok(count)
+}
+
+fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, rep: inout Report, dirs: inout List[(string, int, int)], touched: inout Set[string]) -> Result[string, Error] {
+    let rel = match archive.check_name(h.name) {
+        Ok(p)    => p
+        Err(why) => return Ok(why)
+    }
+    if h.kind == Kind.Char || h.kind == Kind.Block { return Ok("a device is not created") }
+    if h.kind == Kind.Fifo { return Ok("a named pipe is not created") }
+    if h.kind == Kind.Other { return Ok(f"a member of unknown type {h.typeflag}") }
+    if h.kind == Kind.Dir && rel.len() == 0 { return Ok("") }
+    if rel.len() == 0 { return Ok("a name that is the destination itself") }
+    let target = match archive.prepare(dest, rel) {
+        Ok(p)    => p
+        Err(why) => return Ok(why)
+    }
+    // A file written atomically replaces what is there by its rename;
+    // anything else has its place cleared first.
+    let swap = o.atomic && (h.kind == Kind.File || h.kind == Kind.Other)
+    if let Err(why) = (if swap { archive.settle_replace(target) } else { archive.settle(target, h.kind == Kind.Dir) }) { return Ok(why) }
+    let when = nanos_of(h)
+    match h.kind {
+        Dir      => {
+            if !os.exists(target) {
+                if let Err(e) = os.mkdir(target) { return Ok(f"cannot make the directory: {e.message()}") }
+            }
+            if o.preserve_owner {
+                if let Err(why) = archive.give(target, h.uid, h.gid) { return Ok(why) }
+            }
+            dirs.push((target, perm(h.mode, o), when))
+        }
+        Symlink  => {
+            if h.link.len() == 0 { return Ok("a symbolic link to nothing") }
+            if let Err(e) = os.symlink(h.link, target) { return Ok(f"cannot make the link: {e.message()}") }
+            if o.preserve_owner {
+                if let Err(why) = archive.give(target, h.uid, h.gid) { return Ok(why) }
+            }
+            // Not every system can set the time of a link itself.
+            if o.set_times { discard os.set_modified(target, when) }
+        }
+        Hardlink => {
+            let from_rel = match archive.check_name(h.link) {
+                Ok(p)    => p
+                Err(why) => return Ok(f"the link target has {why}")
+            }
+            let from = match archive.prepare(dest, from_rel) {
+                Ok(p)    => p
+                Err(why) => return Ok(f"the link target: {why}")
+            }
+            match os.lstat(from) {
+                Ok(info) => {
+                    if !info.is_file { return Ok("the link target is not a regular file") }
+                }
+                Err(_)   => return Ok("the link target is not in the archive before the link")
+            }
+            if let Err(e) = os.hard_link(from, target) { return Ok(f"cannot make the link: {e.message()}") }
+        }
+        _        => {
+            if h.size > o.max_bytes - rep.bytes { return Err(Limit(why: f"{h.name} would take the extraction past {o.max_bytes} bytes")) }
+            let (f, at) = match archive.begin_file(target, o.atomic) {
+                Ok(pair) => pair
+                Err(e)   => return Ok(f"cannot create the file: {e.message()}")
+            }
+            loop {
+                let chunk = match r.read_some(piece) {
+                    Ok(c)  => c
+                    Err(e) => {
+                        f.close()
+                        if o.atomic { discard os.remove(at) }
+                        return Err(e)
+                    }
+                }
+                if chunk.len() == 0 { break }
+                rep.bytes += chunk.len()
+                if let Err(e) = f.write(chunk) {
+                    f.close()
+                    if o.atomic { discard os.remove(at) }
+                    return Ok(f"cannot write the file: {e.message()}")
+                }
+            }
+            // Owner, mode and time on the file as written, then the
+            // rename when there is one: the member never appears
+            // under its name half described. The owner first, since
+            // giving a file away clears its setuid bits.
+            mut why = ""
+            if o.preserve_owner {
+                if let Err(w) = archive.give(at, h.uid, h.gid) { why = w }
+            }
+            if why.len() == 0 {
+                if let Err(e) = os.chmod(at, perm(h.mode, o)) { why = f"cannot set the mode: {e.message()}" }
+            }
+            if why.len() == 0 && o.set_times {
+                if let Err(e) = os.set_modified(at, when) { why = f"cannot set the time: {e.message()}" }
+            }
+            if why.len() > 0 {
+                f.close()
+                if o.atomic { discard os.remove(at) }
+                return Ok(why)
+            }
+            if let Err(e) = archive.finish_file(f, at, target, o.atomic) { return Ok(f"cannot put the file in place: {e.message()}") }
+            if o.atomic { discard touched.insert(parent_of(target)) }
+        }
+    }
+    return Ok("")
+}
+
+/// Extracts the rest of the archive below dest, which is made if it
+/// is missing. Regular files, directories, symbolic links and hard
+/// links are written; a symbolic link is stored as written and never
+/// followed. A later member replaces an earlier one of the same name,
+/// except that a file does not replace a directory nor a directory a
+/// file. Modes are applied less o.umask, directories' modes and times
+/// last so that a read-only directory can be filled. Owners are
+/// restored and files are replaced atomically only when the options
+/// ask (preserve_owner, atomic).
+///
+/// A member that is refused (the rules are the archive package's), is
+/// of a kind that is not created (devices, pipes), or fails in the
+/// file system, is listed in the Report with the reason, and the
+/// extraction goes on. It ends with an Error when the archive is
+/// malformed or its source fails, when it holds more than
+/// o.max_entries members, or when its files pass o.max_bytes; what
+/// was written before stays.
+pub fn extract[R: io.Reader](r: inout Reader[R], dest: string, o: Options) -> Result[Report, Error] {
+    os.mkdir_all(dest)?
+    mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
+    mut dirs = List[(string, int, int)]()
+    mut touched = Set[string]()
+    mut seen: size = 0
+    while let Some(h) = r.next()? {
+        seen += 1
+        if seen > o.max_entries { return Err(Limit(why: f"the archive has more than {o.max_entries} members")) }
+        let why = place(&r, dest, h, o, &rep, &dirs, &touched)?
+        if why.len() == 0 {
+            rep.entries += 1
+        } else {
+            rep.failed.push(Failure{ name: h.name.copy(), why: why })
+        }
+    }
+    while let Some((d, mode, when)) = dirs.pop() {
+        if let Err(e) = os.chmod(d, mode) {
+            rep.failed.push(Failure{ name: d.copy(), why: f"cannot set the mode: {e.message()}" })
+            continue
+        }
+        if o.set_times { discard os.set_modified(d, when) }
+    }
+    // The renames of an atomic extraction are durable once their
+    // directories are.
+    for d in touched.items() { discard os.sync_dir(d) }
+    return Ok(rep)
+}
+
+/// Adds what is at path under the member name `name`: a file, a
+/// symbolic link (stored as a link, never followed), or a directory
+/// with everything below it, each directory's names in byte order. A
+/// file that an earlier add_tree or create of this Writer wrote under
+/// another name is a hard link to that member (CreateOptions).
+/// Returns how many members were written. Anything else, a device or
+/// a socket, is an error. A file that shrinks while it is read is an
+/// error too, and leaves the archive unfinished.
+pub fn (w: inout Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -> Result[size, Error] {
+    return w.add_path(strings.trim_right(path, "/"), name, o)
+}

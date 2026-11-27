@@ -45,6 +45,8 @@
 // the response is written the connection is a Raw, bytes in both
 // directions, that one task may read while others write. take makes
 // the same of a connection a client dialed.
+
+@build(os != "none")
 import "context"
 import "io"
 import "log"

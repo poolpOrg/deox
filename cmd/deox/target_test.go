@@ -52,6 +52,8 @@ func TestTriples(t *testing.T) {
 		"netbsd/arm64":     {"aarch64-unknown-netbsd", ""},
 		"windows/amd64":    {"x86_64-w64-mingw32", "x86_64-windows-gnu"},
 		"windows/arm64":    {"aarch64-w64-mingw32", "aarch64-windows-gnu"},
+		"none/amd64":       {"x86_64-unknown-none", "x86_64-freestanding-none"},
+		"none/arm64":       {"aarch64-unknown-none", "aarch64-freestanding-none"},
 	}
 	for s, w := range want {
 		tg, err := target.Parse(s)

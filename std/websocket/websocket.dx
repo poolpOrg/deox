@@ -48,6 +48,8 @@
 // as they are. The window is always DEFLATE's 32 KiB: an offer that
 // asks this side to compress with a smaller one is declined, and the
 // connection goes on without compression.
+
+@build(os != "none")
 import "base64"
 import "context"
 import "http"

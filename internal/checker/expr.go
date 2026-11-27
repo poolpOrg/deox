@@ -799,6 +799,7 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 	case *ast.ControlExpr:
 		return c.controlExpr(e)
 	case *ast.ChanExpr:
+		c.hosted(e.At, "a channel")
 		return c.chanExpr(e)
 	case *ast.RefExpr:
 		var elem types.Type
@@ -1010,6 +1011,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		return x
 	case token.LARROW:
+		c.hosted(e.At, "a receive")
 		x := c.valueExpr(e.X, nil, "receive")
 		if x.mode == invalid {
 			return x

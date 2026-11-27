@@ -14,7 +14,6 @@
 // from the operating system. The two functions here that take no
 // generator, `uuid` and `entropy_bytes`, do the same.
 import "math"
-import "rand"
 import "strings"
 
 /// A generator; copy it to fork the sequence.
@@ -104,12 +103,6 @@ pub fn (r: inout Rng) bytes(n: size) -> bytes {
     return strings.to_bytes(sb.into_string())
 }
 
-/// n bytes from the operating system's cryptographic generator, every
-/// one of them: `rand.bytes` as bytes.
-pub fn entropy_bytes(n: size) -> bytes {
-    return strings.to_bytes(rand.bytes(n))
-}
-
 let hexdigits = "0123456789abcdef"
 
 /// A version 4 UUID from the generator, such as
@@ -132,11 +125,4 @@ fn uuid_of(raw: bytes) -> string {
         sb.push_byte(hexdigits[size(b & 0x0F)])
     }
     return sb.into_string()
-}
-
-/// A version 4 UUID whose 122 random bits come from the operating
-/// system's cryptographic generator: as hard to guess as a UUID can
-/// be.
-pub fn uuid() -> string {
-    return uuid_of(strings.to_bytes(rand.bytes(16)))
 }

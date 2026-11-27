@@ -14,7 +14,7 @@ import (
 // Target is an operating system, an architecture and, on Linux, an
 // optional C library. An empty OS or Arch stands for the host's.
 type Target struct {
-	OS   string // darwin, linux, openbsd, freebsd, netbsd, windows
+	OS   string // darwin, linux, openbsd, freebsd, netbsd, windows, or none
 	Arch string // amd64, arm64
 	// Libc is "" for the system's usual C library (glibc on Linux) or
 	// "musl". It chooses the C toolchain's triple and separates the
@@ -24,7 +24,7 @@ type Target struct {
 	Libc string
 }
 
-var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true}
+var knownOS = map[string]bool{"darwin": true, "linux": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true}
 var knownArch = map[string]bool{"amd64": true, "arm64": true}
 
 // KnownOS reports whether name is an operating system a file suffix or
@@ -77,6 +77,11 @@ func (t Target) Resolve() Target {
 	}
 	return t
 }
+
+// IsFreestanding reports whether t is none/ARCH: no operating system
+// and no C library under the program, which is built as an object for
+// a host to link in (docs/freestanding.md).
+func (t Target) IsFreestanding() bool { return t.OS == "none" }
 
 // IsHost reports whether a program built for t runs on this machine as
 // a plain build's does: same system, same architecture, the system's
@@ -169,6 +174,8 @@ func (t Target) Triple() string {
 		// The mingw-w64 toolchain: the generated C is GNU C, which
 		// Microsoft's compiler does not read.
 		return t.cArch() + "-w64-mingw32"
+	case "none":
+		return t.cArch() + "-unknown-none"
 	}
 	return t.cArch() + "-unknown-" + t.OS
 }
@@ -196,6 +203,8 @@ func (t Target) ZigTriple() string {
 		return t.cArch() + "-macos"
 	case "windows":
 		return t.cArch() + "-windows-gnu"
+	case "none":
+		return t.cArch() + "-freestanding-none"
 	}
 	return ""
 }

@@ -19,6 +19,8 @@
 // Written against OpenSSL 3.x. The few places where 1.1.1 or LibreSSL
 // differ are marked where the C functions are declared.
 
+@build(os != "none")
+
 import "context"
 import "ffi"
 import "io"
