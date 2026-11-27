@@ -2060,6 +2060,25 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 func (g *Gen) emitMain(out *strings.Builder, mainFn *types.Func) {
 	inst := g.fnInsts[g.instKey(mainFn, nil)]
 	g.emitInits(out)
+	if g.info.Target.IsFreestanding() {
+		// No main and no scheduler: the host calls dx_start, on its own
+		// stack, and a main that returns an error panics with it.
+		out.WriteString("\nvoid dx_start(void) {\n")
+		g.callInits(out)
+		if mainFn.Sig.Result == nil {
+			fmt.Fprintf(out, "\t%s();\n}\n", inst.name)
+			return
+		}
+		rt := g.cType(mainFn.Sig.Result)
+		fmt.Fprintf(out, "\t%s r = %s();\n\tif (r.tag == 1) {\n", rt, inst.name)
+		if rn, ok := mainFn.Sig.Result.(*types.Named); ok && rn.Origin() == g.resultType {
+			if en, ok := rn.Args[1].(*types.Named); ok && en.Origin() == g.errorType {
+				out.WriteString("\t\tdx_panic(r.u.v_Err._0.vt->m_message(r.u.v_Err._0.box));\n")
+			}
+		}
+		out.WriteString("\t\tdx_panic_cstr(\"main returned an error\");\n\t}\n}\n")
+		return
+	}
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
 	g.callInits(out)
 	if mainFn.Sig.Result == nil {

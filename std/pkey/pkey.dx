@@ -37,6 +37,8 @@
 // run in constant time and wipes its own key material. The copies of
 // keys that pass through strings here (a DER export, a passphrase) are
 // not wiped.
+
+@build(os != "none")
 import "ffi"
 import "pem"
 

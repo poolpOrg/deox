@@ -15,7 +15,7 @@ import (
 // helpers of 128-bit division.
 var coreUndefined = map[string]bool{
 	// The hooks.
-	"dx_malloc": true, "dx_calloc": true, "dx_realloc": true, "dx_free": true, "dx_panic_cstr": true,
+	"dx_malloc": true, "dx_calloc": true, "dx_realloc": true, "dx_free": true, "dx_panic_cstr": true, "dx_current_roots": true,
 	// The compiler's.
 	"memcpy": true, "memmove": true, "memset": true, "memcmp": true, "memchr": true, "strlen": true,
 	"__udivti3": true, "__umodti3": true, "__divti3": true, "__modti3": true,

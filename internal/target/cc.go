@@ -29,14 +29,15 @@ func (t Target) CFlags() []string {
 // FreestandingFlags are what a none target's code is compiled with: no
 // C library and no assumption about one, no red zone below the stack
 // pointer, which an interrupt would write over, frame pointers for a
-// host that walks stacks itself, no stack protector, which needs a
-// guard the host may not have, and on x86-64 no vector registers,
-// which a kernel does not save on entry unless it says so
-// (docs/freestanding.md).
+// host that walks stacks itself, and no stack protector, which needs a
+// guard the host may not have (docs/freestanding.md). Floats use the
+// vector registers, as the ABI says: a kernel that does not save them
+// on entry adds -mgeneral-regs-only through $DEOX_CFLAGS, and then a
+// program that computes with floats does not compile.
 func FreestandingFlags(t Target) []string {
 	flags := []string{"-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-stack-protector", "-fno-omit-frame-pointer", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1"}
 	if t.Resolve().Arch == "amd64" {
-		flags = append(flags, "-mno-red-zone", "-mgeneral-regs-only")
+		flags = append(flags, "-mno-red-zone")
 	}
 	return flags
 }

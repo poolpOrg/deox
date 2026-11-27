@@ -13,8 +13,8 @@ import (
 // hostedStd are the standard packages a target with no system cannot
 // have at all: what they are is the system's (docs/freestanding.md).
 var hostedStd = []string{
-	"context", "flag", "http", "http2", "https", "log", "net", "os", "postgres", "process", "pty",
-	"rand", "runtime", "sql", "sqlite", "sync", "term", "tls", "websocket", "wss",
+	"context", "ecdh", "ecdsa", "flag", "http", "http2", "https", "log", "net", "os", "pkey", "postgres", "process", "pty",
+	"rand", "rsa", "runtime", "sql", "sqlite", "sync", "term", "tls", "websocket", "wss", "x509",
 }
 
 // TestStdSortsForNone checks every standard package for none/amd64 and

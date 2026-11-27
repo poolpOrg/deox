@@ -4,11 +4,13 @@ import (
 	"embed"
 	"strings"
 	"sync"
+
+	"github.com/poolpOrg/deoxlang/internal/target"
 )
 
 //go:embed runtime/deox.h runtime/deox.c runtime/deox_core.h runtime/deox_core.c runtime/deox_os.h runtime/deox_os_posix.c
 //go:embed runtime/deox_os_windows.h runtime/deox_os_windows.c runtime/deox_os_wintext.h
-//go:embed runtime/deox_fuzz.c
+//go:embed runtime/deox_fuzz.c runtime/deox_free.h runtime/deox_free.c
 var runtimeFS embed.FS
 
 var (
@@ -66,4 +68,31 @@ func WindowsTextHeader() string {
 func FuzzEngine() string {
 	data, _ := runtimeFS.ReadFile("runtime/deox_fuzz.c")
 	return string(data)
+}
+
+var (
+	freeOnce           sync.Once
+	freeH, freeRuntime string
+)
+
+// FreestandingRuntime returns the runtime of a freestanding build
+// (-target none/ARCH): the header generated code includes as deox.h
+// there, and the runtime as one file, both made of the core and of
+// deox_free.h and deox_free.c over the host's hooks
+// (docs/freestanding.md).
+func FreestandingRuntime() (header, source string) {
+	freeOnce.Do(func() {
+		freeH = runtimeFile("deox_free.h", 0)
+		freeRuntime = runtimeFile("deox_free.c", 0)
+	})
+	return freeH, freeRuntime
+}
+
+// RuntimeFor is the runtime for a target: the freestanding one for
+// none/ARCH, the hosted one for every system.
+func RuntimeFor(t target.Target) (header, source string) {
+	if t.IsFreestanding() {
+		return FreestandingRuntime()
+	}
+	return Runtime()
 }

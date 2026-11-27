@@ -193,6 +193,15 @@ void dx_weak_drop(dx_hdr *h);
 bool dx_weak_upgrade(dx_hdr *h); /* true and one more strong reference, or false */
 void dx_collect_cycles(void);
 
+/* The cycle collector's buffer of candidate roots (SPEC §2.4): per
+ * task in a hosted build, so that it needs no lock, and one for the one
+ * context a freestanding build has. dx_current_roots is a hook. */
+typedef struct dx_roots {
+	dx_hdr **roots;
+	dx_size nroots, croots, threshold;
+} dx_roots;
+dx_roots *dx_current_roots(void);
+
 /* ------------------------------------------------------------------ */
 /* Panics and checks (SPEC §7.6)                                       */
 /*                                                                     */
@@ -907,5 +916,68 @@ typedef struct dx_spec {
 } dx_spec;
 dx_spec dx_parse_spec(const char *s, dx_size n);
 void dx_pad_push_text(dx_sb *sb, const char *text, dx_size len, const dx_spec *sp, bool numeric);
+
+/* ASCII whitespace, as a table: one load per byte in the field scanner,
+ * which runs over every byte of every file a word counter reads. */
+static const unsigned char dx_space_table[256] = {
+	['\t'] = 1, ['\n'] = 1, ['\v'] = 1, ['\f'] = 1, ['\r'] = 1, [' '] = 1,
+};
+static inline bool dx_is_space(char c) { return dx_space_table[(unsigned char)c]; }
+
+/* Scans the next whitespace-separated field of s from *pos; the field is a
+ * view sharing s's buffer. */
+/* The high bit of every byte of v that is ASCII whitespace (9..13 or
+ * 32), eight bytes at a time; both tests are exact (the classic
+ * haszero and hasbetween bit tricks, operands kept to seven bits). */
+#define DX_ONES 0x0101010101010101ull
+#define DX_HIGHS 0x8080808080808080ull
+static inline uint64_t dx_space_bytes(uint64_t v) {
+	uint64_t x = v ^ (DX_ONES * ' ');
+	uint64_t sp = (x - DX_ONES) & ~x & DX_HIGHS;
+	uint64_t low = v & (DX_ONES * 127);
+	uint64_t ctl = ((DX_ONES * (127 + 14)) - low) & ~v & (low + (DX_ONES * (127 - 8))) & DX_HIGHS;
+	return sp | ctl;
+}
+
+/* Scans the next whitespace-separated field of s from *pos; the field is a
+ * view sharing s's buffer. The end of a field is found a word at a
+ * time: a field iterator pays a branch misprediction at each boundary,
+ * and fewer loop iterations per field is what is left to save. */
+static inline bool dx_rt_next_field(dx_string s, dx_size *pos, dx_string *out) {
+	const char *d = dx_str_data(s);
+	dx_size i = *pos, n = s.len;
+	while (i < n && dx_is_space(d[i])) i++;
+	if (i >= n) {
+		*pos = i;
+		return false;
+	}
+	dx_size start = i;
+	while (i + 8 <= n) {
+		uint64_t v;
+		__builtin_memcpy(&v, d + i, 8);
+		uint64_t m = dx_space_bytes(v);
+		if (m != 0) {
+			i += (dx_size)(__builtin_ctzll(m) >> 3);
+			goto done;
+		}
+		i += 8;
+	}
+	while (i < n && !dx_is_space(d[i])) i++;
+done:
+	*pos = i;
+	*out = (dx_string){s.buf, s.off + start, i - start};
+	return true;
+}
+
+/* Integers read from text: base 10, and any base from 2 to 36. */
+bool dx_rt_parse_int(dx_string s, dx_int *out);
+bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out);
+/* A float read from text: the C library's strtod in a hosted build. */
+bool dx_rt_parse_float(dx_string s, dx_f64 *out);
+
+/* FNV-1a of a string's bytes (hash.fnv64), and splitmix64, which
+ * seeds a generator from one word. */
+dx_u64 dx_rt_fnv64(dx_string s);
+dx_u64 dx_rt_splitmix(dx_u64 *state);
 
 #endif /* DX_CORE_H */

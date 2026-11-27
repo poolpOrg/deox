@@ -45,6 +45,8 @@
 // library's own reason. The arithmetic, its timing and the wiping of
 // its memory are OpenSSL's; the bytes of a key that pass through a
 // string here are not wiped.
+
+@build(os != "none")
 import "pem"
 import "pkey"
 

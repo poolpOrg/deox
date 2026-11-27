@@ -2621,9 +2621,13 @@ rest) have no file for it, so importing one is refused by name. The
 others build unchanged; where one had a corner that asks the system,
 that corner is in a file of its own with `@build(os != "none")` and the
 part that takes what it would have asked for stays: `time` has its
-durations, dates and zones without the clock; `password.hash_with_salt`,
-`x509.template_at`, and `bcrypt.hash_with_salt` take the salt, the time
-or the bytes a host supplies; argon2 computes its lanes in turn. The platform is the **target** of the build, not
+durations, dates and zones without the clock; `password.hash_with_salt` and
+`bcrypt.hash_with_salt` take the salt a host supplies, and argon2
+computes its lanes in turn. `deox build -target none/ARCH -o prog.o`
+writes one relocatable object that defines `dx_start`, which the host
+calls, and leaves undefined only the hooks the host defines
+(docs/freestanding.md has them, and what a freestanding build cannot do
+yet: format a float). The platform is the **target** of the build, not
 the machine the compiler runs on: the two differ under `-target` (§10),
 and every tool that reads a package for a target selects its files the
 same way.

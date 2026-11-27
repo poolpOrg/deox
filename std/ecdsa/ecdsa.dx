@@ -46,6 +46,8 @@
 // when they are dropped. Errors are `pkey.Error` and carry the
 // library's own reason. The arithmetic, its timing and the wiping of
 // its memory are OpenSSL's.
+
+@build(os != "none")
 import "pkey"
 
 /// One of the NIST prime curves.

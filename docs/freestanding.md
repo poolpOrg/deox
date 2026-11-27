@@ -92,9 +92,14 @@ void *dx_host_alloc(size_t size, size_t align);   /* NULL when out of memory */
 void  dx_host_free(void *p, size_t size);         /* the size it was allocated with */
 void *dx_host_realloc(void *p, size_t old, size_t size, size_t align);
 _Noreturn void dx_host_panic(const char *msg, size_t len);
-void  dx_host_write(const char *p, size_t len);   /* print and eprint; may drop */
-void *dx_host_stack_low(void);                     /* the current stack's limit */
+void  dx_host_write(int fd, const char *p, size_t len); /* 1 for print, 2 for eprint; may drop */
+extern uintptr_t dx_stack_limit;                  /* the current stack's limit, set by the host */
 ```
+
+As built (`runtime/deox_free.h`), the stack's limit is a variable the
+host sets rather than a function it defines, and the write takes the
+stream, 1 or 2, so a host can tell print from eprint. The host calls
+`void dx_start(void)`, which runs the packages' initialisers and main.
 
 `free` and `realloc` take the size because a kernel allocator usually
 wants it and the runtime always knows it. `memcpy`, `memmove`, `memset`
@@ -231,13 +236,13 @@ In order, each step shipping on its own:
 
    *Done in the checker.* `none` is a system: files and `@build` select
    for it, `spawn`, channels made, sends, receives and `select` are
-   refused, and twenty standard packages are the system's and have no
-   file for it (context, flag, http, http2, https, log, net, os,
-   postgres, process, pty, rand, runtime, sql, sqlite, sync, term, tls,
-   websocket, wss). Six others had a corner that asks the system, now in
+   refused, and twenty-five standard packages are the system's, or bind
+   a C library (OpenSSL's, for pkey and what is built on it), and have
+   no file for it (context, ecdh, ecdsa, flag, http, http2, https, log,
+   net, os, pkey, postgres, process, pty, rand, rsa, runtime, sql,
+   sqlite, sync, term, tls, websocket, wss, x509). Others had a corner that asks the system, now in
    a file of its own: time's clock and local zone, the random half of
-   bcrypt, bigint, ed25519, x25519, random and password, x509's serials
-   and templates of now, argon2's lanes as tasks, the disk half of
+   bcrypt, bigint, ed25519, x25519, random and password, argon2's lanes as tasks, the disk half of
    archive, tar and zip. `TestStdSortsForNone` holds the sort for both
    architectures. The target's flags (`target.FreestandingFlags`:
    `-ffreestanding -nostdlib -mno-red-zone -mgeneral-regs-only` and the
@@ -251,6 +256,37 @@ In order, each step shipping on its own:
    with `qemu-x86_64` user mode or as a static ELF. It exercises
    strings, maps, JSON and a deliberate overflow, and checks the
    message that reaches `dx_host_panic`.
+
+   *Done.* `deox build -target none/amd64 -o prog.o` (or `none/arm64`)
+   compiles the program and the freestanding runtime (`deox_free.h`,
+   `deox_free.c`, over the core) with the target's flags and only the
+   compiler's own headers, and joins them into one relocatable object
+   that defines `dx_start` and leaves undefined only the five hooks.
+   The runtime has the pad stack and the panic path (every frame's
+   cleanup, then `dx_host_panic`), allocation over the hooks (each
+   block carries its size, for the host's free), the cycle collector on
+   one buffer of roots, `print`, weak `memcpy` and the rest, the exact
+   half of `math` (sqrt, the roundings, fabs, fmin, fmax, fmod), and
+   floats read exactly within Clinger's fast path.
+   `TestFreestanding` links the object with a host that has no C
+   library either (`cmd/deox/testdata/freestanding/host.c`: system
+   calls by hand and a bump allocator) into a static executable and
+   runs it, natively and for arm64 under qemu: strings, a map, a list,
+   JSON read and written, the destructor a panic runs, and the
+   overflow's message at the host. `TestFreestandingMath` compares the
+   runtime's own math and float reader with the C library's, bit for
+   bit.
+
+   Not yet: formatting a float, which a hosted build does with
+   `printf`'s `%g` and the shortest form, and a freestanding one would
+   need its own correctly rounded conversion for; until then it panics
+   saying so, and `json.encode` of a number with it. A float with more
+   digits or a larger exponent than the fast path reads exactly panics
+   as well, rather than be read differently. `math`'s other functions,
+   sin, exp, log, pow and the rest, are the host's: the object leaves
+   them undefined, for a C math library or the host's own. Vector
+   registers are used for floats as the ABI says; a kernel that does
+   not save them adds `-mgeneral-regs-only` through `$DEOX_CFLAGS`.
 4. **Volatile, atomics with orders, `@packed`/`@align`, `@section`,
    `@export`.** Each with a checker test and a backend test that reads
    the generated C or IR.

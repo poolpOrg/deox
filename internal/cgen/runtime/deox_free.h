@@ -1,0 +1,103 @@
+/* The runtime's header for a freestanding build (-target none/ARCH):
+ * what generated code includes as deox.h there. It is the core
+ * (deox_core.h) and what a program needs beyond it, over the hooks its
+ * host defines (docs/freestanding.md). There are no tasks and no
+ * channels, which the checker has refused, and no C library. */
+#ifndef DX_H
+#define DX_H
+
+#include "deox_core.h"
+
+/* The hooks: what the host defines.
+ *
+ * dx_host_alloc returns size bytes aligned to align, or NULL when out
+ * of memory; dx_host_free and dx_host_realloc take the size the block
+ * was allocated with. dx_host_panic is given the message of a panic,
+ * after every frame's cleanup has run, and does not return.
+ * dx_host_write is where print and eprint go, a line at a time; it may
+ * drop what it cannot write. */
+void *dx_host_alloc(size_t size, size_t align);
+void dx_host_free(void *p, size_t size);
+void *dx_host_realloc(void *p, size_t old, size_t size, size_t align);
+__attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len);
+void dx_host_write(int fd, const char *p, size_t len);
+
+/* The entry point the host calls in place of main: it runs the
+ * initialisers of the program's packages, then its main function. A
+ * panic does not return from it: it ends in dx_host_panic. */
+void dx_start(void);
+
+/* The lowest address the current stack may grow to, which the host
+ * sets whenever it switches stacks; 0, until it does, checks nothing.
+ * A function's prologue panics when its frame is within
+ * DX_STACK_MARGIN of the limit (SPEC §6.1). */
+extern uintptr_t dx_stack_limit;
+#ifndef DX_STACK_MARGIN
+#define DX_STACK_MARGIN (8 * 1024)
+#endif
+__attribute__((noreturn)) void dx_stack_overflow(void);
+#define DX_STACK_CHECK() do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN, 0)) dx_stack_overflow(); } while (0)
+
+#if defined(__clang__)
+#define DX_UNROLL_FULL _Pragma("clang loop unroll(full)")
+#elif defined(__GNUC__)
+#define DX_UNROLL_FULL _Pragma("GCC unroll 64")
+#else
+#define DX_UNROLL_FULL
+#endif
+
+/* Binds a declaration to a C symbol under another name. */
+#define DX_ASM_NAME(sym) __asm__(#sym)
+
+void dx_print(dx_string s);
+void dx_eprint(dx_string s);
+
+/* What a C compiler calls on its own, and generated code by name; the
+ * runtime defines them weakly, for a host that has none. */
+void *memcpy(void *dst, const void *src, size_t n);
+void *memmove(void *dst, const void *src, size_t n);
+void *memset(void *dst, int c, size_t n);
+int memcmp(const void *a, const void *b, size_t n);
+size_t strlen(const char *s);
+
+/* Zeros n bytes at p; the store is never optimised away. */
+void dx_rt_wipe(void *p, dx_size n);
+/* The text of an error code: a freestanding build has no system and so
+ * no codes of its own; the text says the number. */
+const char *dx_rt_strerror(int code);
+
+/* std/math. What IEEE 754 defines exactly, the runtime has (weakly):
+ * sqrt, the roundings, fabs, fmin, fmax and fmod. The rest, sin, exp,
+ * log, pow and the others, is the host's, which links a C math
+ * library or defines them: they are left undefined in the object, as
+ * the hooks are, so that a program's results are those of the library
+ * its host chose. */
+double sqrt(double x);
+double floor(double x);
+double ceil(double x);
+double trunc(double x);
+double round(double x);
+double fabs(double x);
+double fmin(double a, double b);
+double fmax(double a, double b);
+double fmod(double a, double b);
+double sin(double x);
+double cos(double x);
+double tan(double x);
+double asin(double x);
+double acos(double x);
+double atan(double x);
+double atan2(double y, double x);
+double sinh(double x);
+double cosh(double x);
+double tanh(double x);
+double exp(double x);
+double exp2(double x);
+double log(double x);
+double log2(double x);
+double log10(double x);
+double pow(double x, double y);
+double cbrt(double x);
+double hypot(double x, double y);
+
+#endif /* DX_H */

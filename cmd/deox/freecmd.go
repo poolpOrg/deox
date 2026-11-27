@@ -1,0 +1,108 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/poolpOrg/deoxlang/internal/cgen"
+	"github.com/poolpOrg/deoxlang/internal/target"
+)
+
+// buildFreestanding is `deox build -target none/ARCH`: the program and
+// the freestanding runtime (cgen.FreestandingRuntime) compiled with the
+// target's flags and nothing of a C library, and joined into one
+// relocatable object for the host to link (docs/freestanding.md). The
+// object defines dx_start, which the host calls, and leaves undefined
+// only the hooks: dx_host_alloc, dx_host_free, dx_host_realloc,
+// dx_host_panic and dx_host_write.
+func buildFreestanding(name, out string, src []byte, debug bool) {
+	if backend == "llvm" {
+		fmt.Fprintf(os.Stderr, "deox build -target %s: the LLVM backend does not build freestanding yet; build with the C backend (drop -backend=llvm)\n", tgt)
+		os.Exit(2)
+	}
+	info := check(name, src)
+	if libs := cgen.Links(info); len(libs) > 0 {
+		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, and a freestanding build has no libraries but what its host links in\n", tgt, strings.Join(libs, ", "))
+		os.Exit(1)
+	}
+	c, err := cgen.Generate(info)
+	if err != nil {
+		fatal(err)
+	}
+	if out == "" {
+		abs, _ := filepath.Abs(name)
+		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".o"
+	}
+	cc := freestandingCC(tgt)
+	tmp, err := os.MkdirTemp("", "deox-free-")
+	if err != nil {
+		fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	h, rt := cgen.FreestandingRuntime()
+	files := map[string]string{"deox.h": h, "deox_rt.c": rt, "prog.c": c}
+	for fname, content := range files {
+		if err := os.WriteFile(filepath.Join(tmp, fname), []byte(content), 0o644); err != nil {
+			fatal(err)
+		}
+	}
+	// Only the compiler's own headers: stddef.h and the rest.
+	inc, err := exec.Command(cc[0], append(append([]string{}, cc[1:]...), "-print-file-name=include")...).Output()
+	if err != nil {
+		fatal(fmt.Errorf("%s has no include directory of its own: %v", cc[0], err))
+	}
+	level := "-O2"
+	if debug {
+		level = "-O0"
+	}
+	flags := append(append([]string{}, cc[1:]...), "-std=gnu11", level, "-nostdinc", "-isystem", strings.TrimSpace(string(inc)), "-I", tmp,
+		"-Wno-unused", "-Wno-parentheses-equality")
+	if debug {
+		flags = append(flags, "-g")
+	}
+	flags = append(flags, tgt.CFlags()...)
+	flags = append(flags, strings.Fields(os.Getenv("DEOX_CFLAGS"))...)
+	var objs []string
+	for _, unit := range []string{"prog", "deox_rt"} {
+		obj := filepath.Join(tmp, unit+".o")
+		args := append(append([]string{}, flags...), "-c", filepath.Join(tmp, unit+".c"), "-o", obj)
+		if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "compiling %s for %s failed:\n%s", unit, tgt, o)
+			os.Exit(1)
+		}
+		objs = append(objs, obj)
+	}
+	joiner := append(append([]string{cc[0]}, cc[1:]...), "-r", "-nostdlib", "-o", out)
+	if len(cc) > 1 && strings.HasPrefix(cc[1], "--target=") {
+		// clang for another architecture, which hands the link of an
+		// unknown system to the gcc of this one: lld joins objects of
+		// any architecture itself.
+		joiner = []string{"ld.lld", "-r", "-o", out}
+	}
+	joiner = append(joiner, objs...)
+	if o, err := exec.Command(joiner[0], joiner[1:]...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "joining the objects for %s failed:\n%s", tgt, o)
+		os.Exit(1)
+	}
+}
+
+// freestandingCC is the compiler of a freestanding build: $CC when it is
+// set, the system's when the target is this machine's architecture,
+// which gcc and clang both build freestanding code for, else clang for
+// the target's triple ($DEOX_CLANG, else clang).
+func freestandingCC(t target.Target) []string {
+	if cc := os.Getenv("CC"); cc != "" {
+		return []string{cc}
+	}
+	if t.Resolve().Arch == target.Host().Arch {
+		return []string{target.HostCC(target.OnPath)}
+	}
+	clang := os.Getenv("DEOX_CLANG")
+	if clang == "" {
+		clang = "clang"
+	}
+	return []string{clang, "--target=" + t.Triple()}
+}

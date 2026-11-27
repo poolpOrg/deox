@@ -375,8 +375,7 @@ struct dx_task {
 	dx_pad *pads; /* cleanup handlers of the live frames, innermost first */
 	/* Cycle-root buffer: candidate boxes whose count dropped without
 	 * reaching zero (SPEC §2.4). Per task, so no synchronisation. */
-	dx_hdr **roots;
-	dx_size nroots, croots, threshold;
+	dx_roots gc;
 	dx_ctx ctx;
 	void *stack;
 	dx_size stack_size;
@@ -1111,7 +1110,7 @@ static void dx_task_entry(void) {
 	dx_asan_in_task(t);
 	t->fn(t->arg);
 	/* Whatever cycles the task left behind are its own to collect. */
-	if (t->nroots > 0) dx_collect_cycles();
+	if (t->gc.nroots > 0) dx_collect_cycles();
 	t->state = DX_FINISHED;
 	dx_asan_to_worker(t, true);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
@@ -1121,7 +1120,7 @@ static void dx_task_entry(void) {
 static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 	dx_task *t = calloc(1, sizeof *t);
 	if (t == NULL) dx_panic_cstr("out of memory");
-	t->threshold = 64;
+	t->gc.threshold = 64;
 	t->fn = fn;
 	t->arg = arg;
 	t->stack_size = stack_size;
@@ -1693,7 +1692,7 @@ static void dx_schedule(void) {
 				if (dx_stop_begin(dx_exit_code)) w->ending = true;
 				break;
 			}
-			free(t->roots);
+			free(t->gc.roots);
 			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
 			dx_stack_free(t->stack, t->stack_size);
 			free(t);
@@ -3759,177 +3758,10 @@ int dx_rt_recv_from(int fd, dx_size max, dx_string *out, dx_string *from) {
 	}
 }
 
-/* FNV-1a over the bytes. */
-dx_u64 dx_rt_fnv64(dx_string s) {
-	const unsigned char *d = (const unsigned char *)dx_str_data(s);
-	dx_u64 h = 0xcbf29ce484222325ULL;
-	for (dx_size i = 0; i < s.len; i++) h = (h ^ d[i]) * 0x100000001b3ULL;
-	return h;
-}
 
-/* ------------------------------------------------------------------ */
-/* Boxes and the cycle collector                                       */
-
-dx_size dx_live_boxes;
-
-void dx_box_dead(dx_hdr *h) {
-	__atomic_fetch_sub(&dx_live_boxes, 1, __ATOMIC_RELAXED);
-	if (!(h->flags & (DX_SHARED | DX_BUFFERED)) && h->weak == 0) {
-		/* Owned by this task and never weakly referenced: nobody else
-		 * can be looking at the header, so no atomics on the way out. */
-		free(h);
-		return;
-	}
-	__atomic_fetch_or(&h->flags, DX_DEAD, __ATOMIC_SEQ_CST);
-	if (__atomic_load_n(&h->weak, __ATOMIC_SEQ_CST) == 0 && !(h->flags & DX_BUFFERED)) free(h);
-}
-
-void dx_weak_inc(dx_hdr *h) { __atomic_fetch_add(&h->weak, 1, __ATOMIC_RELAXED); }
-
-void dx_weak_drop(dx_hdr *h) {
-	if (__atomic_sub_fetch(&h->weak, 1, __ATOMIC_SEQ_CST) == 0) {
-		uint32_t f = __atomic_load_n(&h->flags, __ATOMIC_SEQ_CST);
-		if ((f & DX_DEAD) && !(f & DX_BUFFERED)) free(h);
-	}
-}
-
-bool dx_weak_upgrade(dx_hdr *h) {
-	int64_t c = __atomic_load_n(&h->count, __ATOMIC_ACQUIRE);
-	for (;;) {
-		if (c <= 0) return false;
-		if (__atomic_compare_exchange_n(&h->count, &c, c + 1, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return true;
-	}
-}
-
-static inline const dx_box_desc *dx_desc(dx_hdr *h) { return ((dx_cbox *)h)->desc; }
-
-static void dx_roots_push(dx_task *t, dx_hdr *h) {
-	if (t->nroots == t->croots) {
-		t->croots = t->croots ? t->croots * 2 : 64;
-		t->roots = realloc(t->roots, sizeof(dx_hdr *) * t->croots);
-		if (t->roots == NULL) dx_panic_cstr("out of memory");
-	}
-	t->roots[t->nroots++] = h;
-}
-
-void dx_cbox_release(dx_hdr *h) {
-	if (dx_dec(h)) {
-		/* Gone for good: drop the value (which releases its children) and
-		 * free, unless the root buffer or a weak handle still names it. */
-		dx_desc(h)->drop(h);
-		dx_box_dead(h);
-		return;
-	}
-	/* Still referenced: it may now be only reachable from a cycle. */
-	if (h->flags & DX_BUFFERED) return;
-	h->flags |= DX_BUFFERED;
-	dx_task *t = dx_current();
-	dx_roots_push(t, h);
-	if (t->nroots > t->threshold) dx_collect_cycles();
-}
-
-/* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
- * task's roots. Children are the candidate boxes directly reachable from
- * a value; non-candidate references are ordinary resources of the value. */
-
-static void dx_mark_gray(dx_hdr *h);
-static void dx_mark_gray_child(dx_hdr *c, void *ctx) {
-	DX_UNUSED(ctx);
-	c->count--;
-	dx_mark_gray(c);
-}
-static void dx_mark_gray(dx_hdr *h) {
-	if (h->flags & DX_GRAY) return;
-	h->flags = (h->flags & ~DX_WHITE) | DX_GRAY;
-	dx_desc(h)->trace(h, dx_mark_gray_child, NULL);
-}
-
-static void dx_scan(dx_hdr *h);
-static void dx_scan_black(dx_hdr *h);
-static void dx_scan_black_child(dx_hdr *c, void *ctx) {
-	DX_UNUSED(ctx);
-	c->count++;
-	if (c->flags & (DX_GRAY | DX_WHITE)) dx_scan_black(c);
-}
-static void dx_scan_black(dx_hdr *h) {
-	h->flags &= ~(DX_GRAY | DX_WHITE);
-	dx_desc(h)->trace(h, dx_scan_black_child, NULL);
-}
-static void dx_scan_child(dx_hdr *c, void *ctx) {
-	DX_UNUSED(ctx);
-	dx_scan(c);
-}
-static void dx_scan(dx_hdr *h) {
-	if (!(h->flags & DX_GRAY)) return;
-	if (h->count > 0) {
-		dx_scan_black(h);
-		return;
-	}
-	h->flags = (h->flags & ~DX_GRAY) | DX_WHITE;
-	dx_desc(h)->trace(h, dx_scan_child, NULL);
-}
-
-/* White nodes are gathered first and freed afterwards, so that no trace
- * ever walks into memory a previous root already released. */
-static dx_hdr **dx_white;
-static dx_size dx_nwhite, dx_cwhite;
-
-static void dx_collect_white(dx_hdr *h);
-static void dx_collect_white_child(dx_hdr *c, void *ctx) {
-	DX_UNUSED(ctx);
-	dx_collect_white(c);
-}
-static void dx_collect_white(dx_hdr *h) {
-	if (!(h->flags & DX_WHITE) || (h->flags & DX_BUFFERED)) return;
-	h->flags &= ~DX_WHITE;
-	if (dx_nwhite == dx_cwhite) {
-		dx_cwhite = dx_cwhite ? dx_cwhite * 2 : 64;
-		dx_white = realloc(dx_white, sizeof(dx_hdr *) * dx_cwhite);
-		if (dx_white == NULL) dx_panic_cstr("out of memory");
-	}
-	dx_white[dx_nwhite++] = h;
-	dx_desc(h)->trace(h, dx_collect_white_child, NULL);
-}
-
-void dx_collect_cycles(void) {
-	dx_task *t = dx_current();
-	dx_size before = t->nroots;
-	dx_nwhite = 0;
-	/* Mark: drop dead entries, trial-delete from the live ones. */
-	dx_size k = 0;
-	for (dx_size i = 0; i < t->nroots; i++) {
-		dx_hdr *h = t->roots[i];
-		if ((h->flags & DX_DEAD) || h->count <= 0) {
-			h->flags &= ~DX_BUFFERED;
-			if ((h->flags & DX_DEAD) && h->weak == 0) free(h);
-			continue;
-		}
-		t->roots[k++] = h;
-	}
-	t->nroots = k;
-	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
-	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i]);
-	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~DX_BUFFERED;
-	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i]);
-	/* Garbage: release what each value owns except its candidate children,
-	 * which are in this list themselves, then free. */
-	for (dx_size i = 0; i < dx_nwhite; i++) {
-		dx_hdr *h = dx_white[i];
-		dx_desc(h)->drop_shallow(h);
-		h->count = 0;
-		dx_box_dead(h);
-	}
-	dx_size freed = dx_nwhite;
-	dx_nwhite = 0;
-	t->nroots = 0;
-	/* Adapt: a collection that found little raises the bar, one that
-	 * found much lowers it. */
-	if (freed * 4 < before) {
-		if (t->threshold < (1u << 20)) t->threshold *= 2;
-	} else if (t->threshold > 64) {
-		t->threshold /= 2;
-	}
-}
+/* The cycle collector is the core's (deox_core.c); its roots are the
+ * current task's. */
+dx_roots *dx_current_roots(void) { return &dx_current()->gc; }
 
 /* ------------------------------------------------------------------ */
 /* Timers                                                              */
@@ -4789,13 +4621,6 @@ dx_u64 dx_rt_entropy(void) {
 	return v;
 }
 
-/* splitmix64, which seeds the generator from one word. */
-dx_u64 dx_rt_splitmix(dx_u64 *state) {
-	dx_u64 z = (*state += 0x9e3779b97f4a7c15ULL);
-	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-	z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-	return z ^ (z >> 31);
-}
 
 /* Cryptographic randomness for std/rand: n bytes from the operating
  * system's generator, or no return. A program that asked for key
@@ -5436,51 +5261,6 @@ bool dx_rt_getenv(dx_string name, dx_string *out) {
 	return true;
 }
 
-/* An integer in the given base, 2 to 36, with an optional sign; base 0
- * takes the base from a 0x, 0o or 0b prefix and is otherwise 10.
- * Underscores between digits are skipped. */
-bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out) {
-	const char *d = dx_str_data(s);
-	dx_size i = 0;
-	bool neg = false;
-	if (base != 0 && (base < 2 || base > 36)) return false;
-	if (i < s.len && (d[i] == '-' || d[i] == '+')) neg = d[i++] == '-';
-	if (base == 0) {
-		base = 10;
-		if (i + 1 < s.len && d[i] == '0') {
-			char p = d[i + 1] | 0x20;
-			if (p == 'x') { base = 16; i += 2; }
-			else if (p == 'o') { base = 8; i += 2; }
-			else if (p == 'b') { base = 2; i += 2; }
-		}
-	}
-	if (i >= s.len) return false;
-	dx_uint v = 0;
-	bool any = false;
-	for (; i < s.len; i++) {
-		char ch = d[i];
-		if (ch == '_' && any && i + 1 < s.len) continue;
-		int dig;
-		if (ch >= '0' && ch <= '9') dig = ch - '0';
-		else if ((ch | 0x20) >= 'a' && (ch | 0x20) <= 'z') dig = (ch | 0x20) - 'a' + 10;
-		else return false;
-		if (dig >= base) return false;
-		dx_uint nv = v * (dx_uint)base + (dx_uint)dig;
-		if (nv / (dx_uint)base != v) return false;
-		v = nv;
-		any = true;
-	}
-	if (!any) return false;
-	if (neg) {
-		if (v > (dx_uint)INT64_MAX + 1) return false;
-		*out = (dx_int)(0 - v);
-	} else {
-		if (v > (dx_uint)INT64_MAX) return false;
-		*out = (dx_int)v;
-	}
-	return true;
-}
-
 /* A float in C's syntax, the whole string; "inf", "nan" and hex floats
  * are accepted as strtod does, surrounding space is not. */
 bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
@@ -5504,28 +5284,6 @@ bool dx_rt_parse_float(dx_string s, dx_f64 *out) {
 	return ok;
 }
 
-bool dx_rt_parse_int(dx_string s, dx_int *out) {
-	const char *d = dx_str_data(s);
-	dx_size i = 0;
-	bool neg = false;
-	if (i < s.len && (d[i] == '-' || d[i] == '+')) neg = d[i++] == '-';
-	if (i >= s.len) return false;
-	dx_uint v = 0;
-	for (; i < s.len; i++) {
-		if (d[i] < '0' || d[i] > '9') return false;
-		dx_uint nv = v * 10 + (dx_uint)(d[i] - '0');
-		if (nv / 10 != v) return false;
-		v = nv;
-	}
-	if (neg) {
-		if (v > (dx_uint)INT64_MAX + 1) return false;
-		*out = (dx_int)(0 - v);
-	} else {
-		if (v > (dx_uint)INT64_MAX) return false;
-		*out = (dx_int)v;
-	}
-	return true;
-}
 
 /* The system's half of the runtime: what deox_os.h declares. */
 #if defined(_WIN32)

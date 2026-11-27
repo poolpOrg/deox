@@ -51,6 +51,8 @@
 // and it is not rewritten here. Written against OpenSSL 3.x; the few
 // places where 1.1.1 or LibreSSL differ are marked where the C
 // functions are declared. Errors carry the library's own reason.
+
+@build(os != "none")
 import "ed25519"
 import "ecdsa"
 import "ffi"
