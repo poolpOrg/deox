@@ -237,17 +237,19 @@ func TestBenchOptLevel(t *testing.T) {
 	t.Setenv("ALJUNA_TEST_CC_LOG", log)
 	for _, tc := range []struct {
 		bench     bool
+		mode      string
 		want, not string
 	}{
-		{bench: false, want: "-O1", not: "-O2"},
-		{bench: true, want: "-O2", not: "-O1"},
+		{mode: "fast", want: target.FastLevel, not: "-O2"},
+		{mode: "release", want: "-O2", not: target.FastLevel},
+		{bench: true, mode: "fast", want: "-O2", not: target.FastLevel},
 	} {
 		if err := os.RemoveAll(log); err != nil {
 			t.Fatal(err)
 		}
 		var out strings.Builder
-		if _, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Bench: tc.bench, CC: wrapper}, "testdata/benching", &out); err != nil {
-			t.Fatalf("bench=%v: %v\n%s", tc.bench, err, out.String())
+		if _, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, Bench: tc.bench, Mode: tc.mode, CC: wrapper}, "testdata/benching", &out); err != nil {
+			t.Fatalf("bench=%v mode=%s: %v\n%s", tc.bench, tc.mode, err, out.String())
 		}
 		args, err := os.ReadFile(log)
 		if err != nil {
@@ -255,7 +257,7 @@ func TestBenchOptLevel(t *testing.T) {
 		}
 		flags := " " + strings.ReplaceAll(string(args), "\n", " ") + " "
 		if !strings.Contains(flags, " "+tc.want+" ") || strings.Contains(flags, " "+tc.not+" ") {
-			t.Errorf("bench=%v: the C compiler was run with %q; want %s and no %s", tc.bench, strings.TrimSpace(string(args)), tc.want, tc.not)
+			t.Errorf("bench=%v mode=%s: the C compiler was run with %q; want %s and no %s", tc.bench, tc.mode, strings.TrimSpace(string(args)), tc.want, tc.not)
 		}
 	}
 }

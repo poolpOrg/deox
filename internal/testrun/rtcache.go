@@ -3,6 +3,7 @@ package testrun
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,7 +21,7 @@ import (
 
 var (
 	runtimeMu   sync.Mutex
-	runtimeObjs = map[string]string{}
+	runtimeObjs = map[string]runtimeResult{}
 )
 
 // runtimeCacheDir is where compiled runtimes are kept: under
@@ -48,36 +49,54 @@ func runtimeCacheDir() string {
 // the rest, as it always did. A compiler that fails is not an error
 // here either: compiling the source with the rest shows its words.
 func runtimeObject(cc string, flags []string, srcDir, h, rt string) string {
+	obj, _ := runtimeObjectErr(cc, flags, srcDir, h, rt)
+	return obj
+}
+
+// runtimeObjectErr is runtimeObject, with what went wrong when it
+// returns "": the compiler's first line, for a fast build to say why
+// tcc did not compile the runtime. A failure is remembered for the run
+// as an object is.
+func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, error) {
 	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + rt))
 	key := hex.EncodeToString(sum[:16])
 	runtimeMu.Lock()
 	defer runtimeMu.Unlock()
-	if obj, ok := runtimeObjs[key]; ok {
-		return obj
+	if r, ok := runtimeObjs[key]; ok {
+		return r.obj, r.err
 	}
-	obj := ""
-	defer func() { runtimeObjs[key] = obj }()
+	var r runtimeResult
+	defer func() { runtimeObjs[key] = r }()
 	dir := runtimeCacheDir()
 	if dir == "" {
-		return ""
+		r.err = errors.New("the runtime: no cache directory")
+		return "", r.err
 	}
 	cached := filepath.Join(dir, key+".o")
 	if st, err := os.Stat(cached); err == nil && st.Size() > 0 {
-		obj = cached
-		return obj
+		r.obj = cached
+		return r.obj, nil
 	}
 	// Renamed into place, so that another process never links half of
 	// one.
 	tmp := fmt.Sprintf("%s.%d.o", cached, os.Getpid())
 	args := append(append([]string{}, flags...), "-c", "-I", srcDir, "-o", tmp, filepath.Join(srcDir, "aj.c"))
-	if err := exec.Command(cc, args...).Run(); err != nil {
+	if msg, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		os.Remove(tmp)
-		return ""
+		r.err = fmt.Errorf("the runtime: %s", firstLine(msg, err))
+		return "", r.err
 	}
 	if err := os.Rename(tmp, cached); err != nil {
 		os.Remove(tmp)
-		return ""
+		r.err = err
+		return "", err
 	}
-	obj = cached
-	return obj
+	r.obj = cached
+	return r.obj, nil
+}
+
+// runtimeResult is what compiling one runtime came to.
+type runtimeResult struct {
+	obj string
+	err error
 }

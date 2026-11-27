@@ -88,7 +88,9 @@ func buildProf(t *testing.T) []profBuild {
 		}
 		for _, b := range builds {
 			b.bin = filepath.Join(dir, b.name)
-			args := append([]string{"build"}, b.flags...)
+			// -O: what the profiles are checked against is the
+			// optimised program's inlining, whatever $ALJUNA_MODE is.
+			args := append([]string{"build", "-O"}, b.flags...)
 			args = append(args, "-o", b.bin, src)
 			cmd := exec.Command(drv, args...)
 			cmd.Env = append(os.Environ(), "ALJUNA_CACHE="+cache, "ALJUNA_STD="+std)

@@ -30,6 +30,13 @@ type Options struct {
 	Verbose bool          // print each test's output even when it passes
 	Bench   bool          // run the @bench functions after the tests
 
+	// Mode is "fast", the default, or "release" (SPEC §10): a fast
+	// test binary is compiled at target.FastLevel, with tcc when there is
+	// one that can, a release one at -O2 as aljuna build compiles. Empty
+	// is $ALJUNA_MODE, else fast. -bench always builds for release, so
+	// that the figures are those of the code a program would run.
+	Mode string
+
 	// Backend is the code generator: "c" (or empty) or "llvm", which
 	// emits the package's functions as LLVM IR over a bridging C unit
 	// (SPEC §10). Clang compiles the IR; "clang" when empty.
@@ -114,17 +121,23 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	// The libraries come after the sources: GNU ld resolves a library
 	// only for the objects named before it.
-	args := append(append([]string{}, opts.CFlags...), "-std=gnu11", optLevel(opts))
+	level := optLevel(opts)
+	args := append(append([]string{}, opts.CFlags...), "-std=gnu11", level)
 	args = append(args, host.ThreadFlags()...)
 	args = append(args, host.CFlags()...)
 	args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
 	// The runtime, compiled once for every package that is tested
 	// with these flags (rtcache.go); its source when that cannot be.
-	runtime := runtimeObject(cc, args, tmp, h, rt)
-	if runtime == "" {
-		runtime = filepath.Join(tmp, "aj.c")
+	// A fast build compiles both with tcc when it can.
+	inputs := fastInputs(opts, level, args, tmp, h, rt, out)
+	if inputs == nil {
+		runtime := runtimeObject(cc, args, tmp, h, rt)
+		if runtime == "" {
+			runtime = filepath.Join(tmp, "aj.c")
+		}
+		inputs = []string{filepath.Join(tmp, "prog.c"), runtime}
 	}
-	args = append(args, "-o", bin, filepath.Join(tmp, "prog.c"), runtime)
+	args = append(append(args, "-o", bin), inputs...)
 	if ll != "" {
 		// The IR unit, compiled by clang into an object the C compiler
 		// links with the rest.
@@ -160,7 +173,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {
-		timeout = defaultTimeout(opts.CFlags)
+		timeout = defaultTimeout(append(append([]string{}, opts.CFlags...), level))
 	}
 	res := &Result{}
 	// Each test is a process and writes a profile of its own name here.
@@ -253,15 +266,71 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	return res, nil
 }
 
-// optLevel is the optimisation level of the test binary: the level
-// that compiles fastest for a run of the tests, and that of a release
-// build (aljuna build) when benchmarks are timed, so that their figures
-// are those of the code a program would run.
+// optLevel is the optimisation level of the test binary: that of a
+// fast build, or of a release build (aljuna build) when that is asked
+// for or benchmarks are timed. The LLVM backend's test binary is built
+// at -O1 in either mode, as it always was.
 func optLevel(opts Options) string {
-	if opts.Bench {
+	switch {
+	case opts.Bench:
+		return "-O2"
+	case opts.Backend == "llvm":
+		return "-O1"
+	case mode(opts) == "release":
 		return "-O2"
 	}
-	return "-O1"
+	return target.FastLevel
+}
+
+// mode is the mode of the run: opts.Mode, else $ALJUNA_MODE, else fast.
+func mode(opts Options) string {
+	if opts.Mode != "" {
+		return opts.Mode
+	}
+	if m := os.Getenv("ALJUNA_MODE"); m == "release" {
+		return m
+	}
+	return "fast"
+}
+
+// fastInputs compiles the test program and the runtime with tcc, for a
+// fast build of the C backend's that has one, and returns the objects
+// and tcc's support library for the system compiler to link; nil when
+// the build is not one, or tcc cannot compile them, which it says in a
+// line on out.
+func fastInputs(opts Options, level string, cflags []string, tmp, h, rt string, out io.Writer) []string {
+	if level != target.FastLevel || opts.Cover || (opts.Backend != "" && opts.Backend != "c") || !target.TCCTarget(target.Host()) {
+		return nil
+	}
+	tcc := target.TCC(os.Getenv, target.OnPath)
+	if tcc == "" {
+		return nil
+	}
+	flags := target.TCCFlags(cflags)
+	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt)
+	if err == nil {
+		prog := filepath.Join(tmp, "prog.o")
+		var msg []byte
+		if msg, err = exec.Command(tcc, append(append([]string{}, flags...), "-c", "-I", tmp, "-o", prog, filepath.Join(tmp, "prog.c"))...).CombinedOutput(); err == nil {
+			inputs := []string{prog, runtime}
+			if lib := target.TCCLibrary(tcc); lib != "" {
+				inputs = append(inputs, lib)
+			}
+			return inputs
+		}
+		err = fmt.Errorf("the test program: %s", firstLine(msg, err))
+	}
+	fmt.Fprintf(out, "warning: tcc cannot compile %v; compiling with cc %s instead\n", err, target.FastLevel)
+	return nil
+}
+
+// firstLine is the first line of what a compiler said, or err when it
+// said nothing.
+func firstLine(msg []byte, err error) string {
+	if line, _, _ := strings.Cut(strings.TrimSpace(string(msg)), "\n"); line != "" {
+		return line
+	}
+	return err.Error()
 }
 
 // runBenches runs each @bench function in a process of its own and

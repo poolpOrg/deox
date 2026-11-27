@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/aljunalang/internal/checker"
+	"github.com/poolpOrg/aljunalang/internal/target"
 )
 
 // envSetting is one line of `aljuna env`.
@@ -45,7 +46,10 @@ func envSettings() ([]envSetting, error) {
 		{"TARGET", t.String()},
 		{"TRIPLE", t.Resolve().Triple()},
 		{"CC", strings.Join(tc.cc, " ")},
+		{"ALJUNA_MODE", os.Getenv("ALJUNA_MODE")},
+		{"ALJUNA_TCC", target.TCC(os.Getenv, target.OnPath)},
 		{"CFLAGS", "-std=gnu11 -O2 -pthread"},
+		{"FASTFLAGS", "-std=gnu11 " + target.FastLevel + " -pthread"},
 		{"DEBUGFLAGS", strings.Join(debugFlags, " ")},
 		{"BACKEND", backend},
 	}, nil

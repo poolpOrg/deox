@@ -23,6 +23,10 @@ type buildFlags struct {
 
 	cov *coverFlags // build and test
 
+	// mode is "fast" (-fast) or "release" (-O, -release), "" for the
+	// command's own (buildMode).
+	mode string
+
 	verbose bool // test -v
 	bench   bool // test -bench
 	jobs    int  // test -p; 0 is the default
@@ -35,6 +39,13 @@ type buildFlags struct {
 // then finds it where a PATH was wanted.
 func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error) {
 	build, test := cmd == "build", cmd == "test"
+	setMode := func(m, flag string) error {
+		if f.mode != "" && f.mode != m {
+			return fmt.Errorf("%s asks for a %s build and an earlier flag for a %s one; give one of -fast and -O", flag, m, f.mode)
+		}
+		f.mode = m
+		return nil
+	}
 	for len(rest) > 0 {
 		if v, n, ok := flagValue(rest, "-backend"); ok {
 			f.backend = v
@@ -77,6 +88,16 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[1:]
 		} else if test && rest[0] == "-bench" {
 			f.bench = true
+			rest = rest[1:]
+		} else if (build || test) && rest[0] == "-fast" {
+			if err := setMode("fast", rest[0]); err != nil {
+				return rest, err
+			}
+			rest = rest[1:]
+		} else if (build || test) && (rest[0] == "-O" || rest[0] == "-release") {
+			if err := setMode("release", rest[0]); err != nil {
+				return rest, err
+			}
 			rest = rest[1:]
 		} else if c, n, err := f.cov.parse(rest); (build || test) && (n > 0 || err != nil) {
 			if err != nil {

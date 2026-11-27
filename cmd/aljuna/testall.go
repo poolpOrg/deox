@@ -91,7 +91,7 @@ var (
 // directories; what a package printed is shown when it failed, or with
 // -v. With coverage the profiles are merged: the last line has the
 // figure of the whole tree, and -coverprofile keeps the merged profile.
-func testTree(root string, jobs int, verbose, bench bool, cov *coverFlags, stdout, stderr io.Writer) int {
+func testTree(root string, jobs int, verbose, bench bool, mode string, cov *coverFlags, stdout, stderr io.Writer) int {
 	dirs, err := packageDirs(root)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -113,6 +113,11 @@ func testTree(root string, jobs int, verbose, bench bool, cov *coverFlags, stdou
 	}
 	defer os.RemoveAll(tmp)
 	args := []string{"test", "-backend=" + backend}
+	if mode == "release" {
+		args = append(args, "-O")
+	} else {
+		args = append(args, "-fast")
+	}
 	if verbose {
 		args = append(args, "-v")
 	}

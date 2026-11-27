@@ -49,6 +49,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -146,9 +147,33 @@ func fatal(err error) {
 	os.Exit(1)
 }
 
+// buildMode is the mode a command builds in, "fast" or "release": what
+// its flags say (flag, "" for nothing), else $ALJUNA_MODE, else the
+// command's own. run and test build fast, for the loop of editing and
+// trying; build makes the program that is kept, optimised (SPEC §10).
+func buildMode(cmd, flag string) (string, error) {
+	if flag != "" {
+		return flag, nil
+	}
+	switch m := os.Getenv("ALJUNA_MODE"); m {
+	case "fast", "release":
+		return m, nil
+	case "":
+	default:
+		return "", fmt.Errorf("$ALJUNA_MODE is %q; it is fast or release", m)
+	}
+	if cmd == "build" {
+		return "release", nil
+	}
+	return "fast", nil
+}
+
 // build compiles the generated C with the system compiler. A debug build
-// carries #line directives and debug information (SPEC §10).
-func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
+// carries #line directives and debug information (SPEC §10). A fast
+// build compiles the C units at target.FastLevel, with tcc when there
+// is one that can (fastCompiler); the LLVM backend's are compiled as
+// they always are.
+func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) {
 	if backend == "llvm" && tgt.Resolve().OS == "windows" {
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
 		os.Exit(2)
@@ -268,7 +293,15 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 			ll = cgen.FramePointers(ll)
 		}
 	}
-	cflags := append(append([]string{"-std=gnu11", "-O2"}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	fast = fast && !debug && backend == "c"
+	level := "-O2"
+	if fast {
+		// The level is in the flags, and so in every cache key below:
+		// a fast object is never linked into a release build, nor the
+		// reverse.
+		level = target.FastLevel
+	}
+	cflags := append(append([]string{"-std=gnu11", level}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
 	cflags = append(cflags, tc.target.CFlags()...)
 	if debug {
 		// The flags are part of every object's cache key below, so a debug
@@ -324,9 +357,42 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	// and cached by the hash of its text, the compiler, the flags and
 	// the runtime header, so a change recompiles only the units it
 	// reached; the rest are linked as they were.
-	objects := []string{runtimeObject(tc, cflags, dir, h, rt)}
+	//
+	// A fast build compiles them with tcc when it can: ucc and uflags
+	// are the units' compiler and flags, rtObj the runtime it compiled.
+	ucc, uflags := cc, cflags
+	var tccLib, rtObj string
+	var tccWarned bool
+	if fast && !profile && cov == nil && sysroot == "" && !tc.cross && !tc.needsFramePointers() && target.TCCTarget(tc.target) {
+		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
+			tflags := target.TCCFlags(cflags)
+			obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt)
+			if err != nil {
+				tccWarning(err)
+				tccWarned = true
+			} else {
+				ucc, uflags, rtObj, tccLib = tcc, tflags, obj, target.TCCLibrary(tcc)
+			}
+		}
+	}
+	if rtObj == "" {
+		rtObj = runtimeObject(tc, cflags, dir, h, rt)
+	}
+	objects := []string{rtObj}
+	usedTCC := ucc != cc
 	for i, u := range units {
-		obj := filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
+		obj := filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
+		if _, err := os.Stat(obj); ucc != cc && err != nil {
+			if err := tccCompile(ucc, uflags, dir, i, u.C, obj); err != nil {
+				// What tcc cannot compile, the system's compiler does,
+				// at the same level: the objects link together.
+				if !tccWarned {
+					tccWarning(fmt.Errorf("package %s: %w", u.Pkg.Path, err))
+					tccWarned = true
+				}
+				obj = filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
+			}
+		}
 		if _, err := os.Stat(obj); err != nil {
 			src := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
 			if debug {
@@ -406,6 +472,9 @@ func build(name, out string, src []byte, debug, profile bool, cov *coverFlags) {
 	args := append(append([]string{cc}, cflags...), tc.link...)
 	args = append(args, "-o", lk.out)
 	args = append(args, lk.objects(objects)...)
+	if usedTCC && tccLib != "" {
+		args = append(args, tccLib)
+	}
 	args = append(args, libFlags...)
 	for _, l := range libs {
 		// The runtime's own, below: macOS's linker warns of a library
@@ -678,6 +747,73 @@ func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) string {
 	return obj
 }
 
+// tccRuntime returns the runtime compiled by tcc, from the cache as
+// runtimeObject's is, or why tcc cannot compile it. A failure is kept
+// in the cache beside the object it would have been, so that a build
+// that falls back to cc does not first wait for tcc to fail again.
+func tccRuntime(tc toolchain, tcc string, flags []string, dir, h, rt string) (string, error) {
+	key := objectKey(tc.target, tcc, flags, h, rt)
+	rtDir := filepath.Join(cacheDir(), "rt")
+	if err := os.MkdirAll(rtDir, 0o755); err != nil {
+		return "", err
+	}
+	cached := filepath.Join(rtDir, key+".o")
+	if _, err := os.Stat(cached); err == nil {
+		return cached, nil
+	}
+	failed := filepath.Join(rtDir, key+".tcc-failed")
+	if why, err := os.ReadFile(failed); err == nil {
+		return "", fmt.Errorf("the runtime: %s", why)
+	}
+	tmp := cached + fmt.Sprintf(".%d", os.Getpid())
+	args := append(append([]string{tcc}, flags...), "-c", "-I", dir, "-o", tmp, filepath.Join(dir, "aj.c"))
+	if err := runQuiet(args); err != nil {
+		os.Remove(tmp)
+		if _, notRun := err.(*exec.Error); !notRun {
+			os.WriteFile(failed, []byte(err.Error()), 0o644)
+		}
+		return "", fmt.Errorf("the runtime: %w", err)
+	}
+	if err := os.Rename(tmp, cached); err != nil {
+		return "", err
+	}
+	return cached, nil
+}
+
+// tccCompile compiles the C text of unit i with tcc into obj, renamed
+// into place as every object is.
+func tccCompile(tcc string, flags []string, dir string, i int, text, obj string) error {
+	src := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+		return err
+	}
+	tmp := obj + fmt.Sprintf(".%d", os.Getpid())
+	if err := runQuiet(append(append([]string{tcc}, flags...), "-c", "-I", dir, "-o", tmp, src)); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, obj)
+}
+
+// runQuiet runs a compiler and returns its first line of complaint as
+// the error when it fails.
+func runQuiet(argv []string) error {
+	out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n"); line != "" {
+		return errors.New(line)
+	}
+	return err
+}
+
+// tccWarning is the one line a fast build prints when tcc cannot build
+// it and cc does instead.
+func tccWarning(err error) {
+	fmt.Fprintf(os.Stderr, "warning: tcc cannot compile %v; compiling with cc %s instead\n", err, target.FastLevel)
+}
+
 // stdRoot locates the standard library: $ALJUNA_STD when set, for work
 // on the library itself, else the copy embedded in this binary, unpacked
 // once per version into the cache directory.
@@ -854,6 +990,11 @@ func main() {
 	backend, tgt, sysroot, trimPath = flags.backend, flags.target, flags.sysroot, flags.trimPath
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
 	verbose, bench, jobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
+	mode, err := buildMode(cmd, flags.mode)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	if targetSet {
 		switch cmd {
 		case "check", "emit", "build":
@@ -881,7 +1022,7 @@ func main() {
 	}
 	name := rest[0]
 	if root, tree := treePattern(name); cmd == "test" && tree {
-		os.Exit(testTree(root, jobs, verbose, bench, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, jobs, verbose, bench, mode, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
@@ -913,7 +1054,7 @@ func main() {
 			os.Exit(2)
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("ALJUNA_CFLAGS")), Verbose: verbose, Bench: bench,
-			Backend: backend, Clang: os.Getenv("ALJUNA_CLANG")}
+			Backend: backend, Clang: os.Getenv("ALJUNA_CLANG"), Mode: mode}
 		if cov != nil {
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile
 		}
@@ -990,7 +1131,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "-coverprofile is for aljuna test; a program built with -cover writes its profile into the directory $ALJUNA_COVERDIR names when it runs")
 			os.Exit(2)
 		}
-		build(name, out, src, debug, profile, cov)
+		build(name, out, src, debug, profile, mode == "fast", cov)
 	default:
 		usage()
 	}

@@ -14,22 +14,43 @@ import (
 	"time"
 )
 
-// runCommand is `aljuna run [-backend=c|llvm] PATH [ARG...]`: build the
-// package at PATH for this machine and run it. The build is the one
-// `aljuna build` does, so its objects and its executable come from the
-// cache when nothing changed.
+// runCommand is `aljuna run [-fast|-O] [-backend=c|llvm] PATH [ARG...]`:
+// build the package at PATH for this machine and run it. The build is
+// the one `aljuna build` does, fast unless -O says otherwise, so its
+// objects and its executable come from the cache when nothing changed.
 func runCommand(args []string) int {
+	const usageLine = "usage: aljuna run [-fast|-O] [-backend=c|llvm] PATH [ARG...]"
+	flagMode := ""
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		v, ok := strings.CutPrefix(args[0], "-backend=")
-		if !ok || (v != "c" && v != "llvm") {
-			fmt.Fprintf(os.Stderr, "aljuna run: unknown flag %s; the arguments of the program come after PATH\nusage: aljuna run [-backend=c|llvm] PATH [ARG...]\n", args[0])
-			return 2
+		m := ""
+		switch args[0] {
+		case "-fast":
+			m = "fast"
+		case "-O", "-release":
+			m = "release"
 		}
-		backend = v
+		v, ok := strings.CutPrefix(args[0], "-backend=")
+		switch {
+		case m != "" && flagMode != "" && m != flagMode:
+			fmt.Fprintf(os.Stderr, "aljuna run: %s asks for a %s build and an earlier flag for a %s one; give one of -fast and -O\n", args[0], m, flagMode)
+			return 2
+		case m != "":
+			flagMode = m
+		case !ok || (v != "c" && v != "llvm"):
+			fmt.Fprintf(os.Stderr, "aljuna run: unknown flag %s; the arguments of the program come after PATH\n%s\n", args[0], usageLine)
+			return 2
+		default:
+			backend = v
+		}
 		args = args[1:]
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: aljuna run [-backend=c|llvm] PATH [ARG...]")
+		fmt.Fprintln(os.Stderr, usageLine)
+		return 2
+	}
+	mode, err := buildMode("run", flagMode)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
 	t, err := targetFromEnv(os.Getenv)
@@ -65,7 +86,7 @@ func runCommand(args []string) int {
 	// Under the name the system runs a program by: .exe on Windows.
 	bin := filepath.Join(dir, fmt.Sprintf("run-%d-%d", os.Getpid(), time.Now().UnixNano())+t.ExeSuffix())
 	defer os.Remove(bin)
-	build(name, bin, src, false, false, nil)
+	build(name, bin, src, false, false, mode == "fast", nil)
 	// An executable copied out of the cache keeps the mode the
 	// placeholder was created with.
 	if err := os.Chmod(bin, 0o700); err != nil {

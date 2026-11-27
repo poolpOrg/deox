@@ -49,11 +49,15 @@ func TestFlagOrder(t *testing.T) {
 		}
 		seen++
 		// One of each flag; of the alternatives of one flag, the last
-		// listed (-backend=llvm, -covermode=count).
+		// listed (-backend=llvm, -covermode=count, -release of the
+		// modes, which exclude each other).
 		var groups [][]string
 		at := map[string]int{}
 		for _, f := range c.flags {
 			key, _, _ := strings.Cut(f, "=")
+			if f == "-fast" || f == "-O" || f == "-release" {
+				key = "mode"
+			}
 			if i, ok := at[key]; ok {
 				groups[i] = flagSample(t, f)
 				continue

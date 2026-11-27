@@ -2860,6 +2860,20 @@ signatures and C-layout types at the boundary.
   back on). `runtime.stack_remaining()` is the room a recursion has in
   the build it runs in. `aljuna run PATH ARGS` builds for this machine into
   the cache and runs the program, whose exit status is its own.
+  A build is fast or release. A release build compiles the C at `-O2`;
+  a fast one at `-O0`, where the C compiler spends a quarter of the
+  time (bench/RESULTS.md), and with tcc when `$ALJUNA_TCC` names one,
+  or when tcc is on PATH and `$CC` names no other compiler. Whatever
+  tcc cannot compile, cc compiles at `-O0`, and the build says so in a
+  line; today that is everything, since the runtime and the generated
+  code use `__int128`, which tcc lacks. `build` is a release build,
+  `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
+  and `$ALJUNA_MODE` (`fast` or `release`) sets the default of all
+  three. `test -bench` builds for release in either mode, so that the
+  figures are those of the program, and the LLVM backend's builds do
+  not change with the mode. The level is in the flags and so in every
+  object's cache key: a fast object is never linked into a release
+  build, nor the reverse.
   `aljuna clean` removes the cached objects, executables, debug sources
   and unpacked standard library, and with `-modcache` the fetched
   dependencies. `aljuna fmt -l` (or `-check`) lists the files that are
