@@ -81,6 +81,47 @@ same from one build to the next. One more cost turned up: every build
 for Linux on glibc runs the preprocessor once (5 ms) to learn that the
 C library is glibc, and fast builds ran it twice until 3ab7098.
 
+### What a front-end cache would take
+
+The front end is a fifth to a third of a fast edit build and nearly
+all of a no-op one, so caching it is worth weighing. The object cache
+is keyed on the generated C, so today every build parses, checks and
+generates every package. SPEC §8.7 keys a package by its sources, the
+target and the hashes of its imports, and that key would do for two
+caches of different cost.
+
+- **The generated C of a package, by that key.** A package's unit is
+  already the same text in every program that imports it: of
+  wordcount's six units, the five that are not main are the same bytes
+  in mk's build. The key would also need the generator's options:
+  debug, cover and its mode, profile, backend, test, and the
+  compiler's version. With it, generating an unchanged package is
+  skipped, a quarter of the front end at most (13 of mk's 48 ms). But
+  the generator reads the checked tree, so this cache saves nothing
+  unless checking is skipped too.
+- **The checked package itself.** This is the larger part, and the
+  hard one. A package that imports another needs, from it, its
+  exported names and their types, the methods of its types, the
+  ownership modes of its parameters, its constants and its interface
+  sets. Because generic instantiations are compiled where they are
+  used (§8.7), it also needs the bodies of its generic functions and
+  types, which the importing unit instantiates from the tree. So the
+  cache needs a serialised form of `types.Package` with those bodies,
+  what Go calls export data: a reader and writer for every type and
+  declaration the checker has, versioned with the compiler, and the
+  checker would have to check against imported types it did not
+  build. That is a new format and a second way into the checker, a
+  larger piece of work than steps 1 and 2 together. It saves at most
+  the checking of the imports, about 30 ms of mk's 48.
+
+Together they would bring an edit build of mk from 278 ms to about
+235, 15% faster, and a no-op build from 56 to about 15. Doing neither
+for now is right: the edit loop is bound by the one unit cc compiles,
+86 ms for wordcount's main and 200 for mk's. Two cheaper things come
+first. One is remembering the glibc probe per compiler (5 ms of every
+build). The other is a resident checker, which `aljuna lsp` already
+is, to hand `run` its checked packages without a format on disk.
+
 ## 2026-11-27, the LLVM backend's leaves are internal, and its short loops unrolled
 
 The C backend has made the main package's leaves static since
