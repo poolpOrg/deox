@@ -308,6 +308,26 @@ func (tc toolchain) run(stage, dir string, argv []string) error {
 	return err
 }
 
+// runBuffered is run for a compile among others: what the compiler says
+// is returned, not written, for the caller to print in an order of its
+// own, and a failed step of a cross build is explained as run explains
+// it.
+func (tc toolchain) runBuffered(stage, dir string, argv []string) (string, error) {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = dir
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	if err != nil && tc.cross {
+		return tc.explain(stage, err, out.String()) + "\n", err
+	}
+	if _, notRun := err.(*exec.Error); notRun {
+		fmt.Fprintf(&out, "%v\n", err)
+	}
+	return out.String(), err
+}
+
 // explain turns a failed step of a cross build into what is missing and
 // how to provide it, followed by the compiler's own output. stage is
 // "headers" (the preflight), "compile" or "link".

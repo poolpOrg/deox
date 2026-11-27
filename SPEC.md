@@ -2873,7 +2873,14 @@ signatures and C-layout types at the boundary.
   figures are those of the program, and the LLVM backend's builds do
   not change with the mode. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
-  build, nor the reverse.
+  build, nor the reverse. The units a build compiles, the runtime and
+  the LLVM backend's IR unit among them, are compiled side by side, `-j
+  N` at a time (default `$ALJUNA_JOBS`, else the number of processors;
+  `build` and `run` take it). What the compilers say is printed in the
+  units' order once all are done, and when several units fail, the
+  first of them is the one reported, its C kept at
+  `aljuna-last-build.c` in the temporary directory, so that a build
+  says the same whatever order its compilers finish in.
   `aljuna clean` removes the cached objects, executables, debug sources
   and unpacked standard library, and with `-modcache` the fetched
   dependencies. `aljuna fmt -l` (or `-check`) lists the files that are

@@ -18,6 +18,8 @@ func flagSample(t *testing.T, name string) []string {
 		return []string{"-o", "out.bin"}
 	case "-p":
 		return []string{"-p", "2"}
+	case "-j":
+		return []string{"-j", "3"}
 	case "-target":
 		return []string{"-target", "linux/arm64"}
 	case "-sysroot":

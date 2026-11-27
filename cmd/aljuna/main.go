@@ -55,7 +55,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 
 	aljunalang "github.com/poolpOrg/aljunalang"
 	"github.com/poolpOrg/aljunalang/internal/ast"
@@ -125,6 +127,9 @@ var backend = "c"
 // trimPath is -trimpath: a debug build names its sources without the
 // directories that differ from one machine to the next (trimpath.go).
 var trimPath bool
+
+// jobs is -j of build and run, 0 for the default (compileJobs).
+var jobs int
 
 // debugFlags are what a debug build (-g) compiles with. -O0 rather than
 // -Og: at -Og the compiler still keeps locals in registers it reuses and
@@ -359,66 +364,147 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// reached; the rest are linked as they were.
 	//
 	// A fast build compiles them with tcc when it can: ucc and uflags
-	// are the units' compiler and flags, rtObj the runtime it compiled.
+	// are the units' compiler and flags, tccRT the runtime it compiled.
 	ucc, uflags := cc, cflags
-	var tccLib, rtObj string
-	var tccWarned bool
+	var tccLib, tccRT string
+	var tccOnce sync.Once
+	warnTCC := func(err error) { tccOnce.Do(func() { tccWarning(err) }) }
 	if fast && !profile && cov == nil && sysroot == "" && !tc.cross && !tc.needsFramePointers() && target.TCCTarget(tc.target) {
 		if tcc := target.TCC(os.Getenv, target.OnPath); tcc != "" {
 			tflags := target.TCCFlags(cflags)
-			obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt)
-			if err != nil {
-				tccWarning(err)
-				tccWarned = true
+			if obj, err := tccRuntime(tc, tcc, tflags, dir, h, rt); err != nil {
+				warnTCC(err)
 			} else {
-				ucc, uflags, rtObj, tccLib = tcc, tflags, obj, target.TCCLibrary(tcc)
+				ucc, uflags, tccRT, tccLib = tcc, tflags, obj, target.TCCLibrary(tcc)
 			}
 		}
 	}
-	if rtObj == "" {
-		rtObj = runtimeObject(tc, cflags, dir, h, rt)
-	}
-	objects := []string{rtObj}
 	usedTCC := ucc != cc
+	// The runtime, the units and the IR unit are compiled side by side,
+	// compileJobs at a time: nothing one compile writes is read by
+	// another, and each object is renamed into place once it is whole.
+	// What a compiler says is kept and printed in the units' order
+	// afterwards, and of the units that fail the first is reported, so
+	// that a build says the same whichever finished first.
+	sem := make(chan struct{}, compileJobs())
+	var wg sync.WaitGroup
+	spawn := func(f func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			f()
+		}()
+	}
+	var rtObj, rtOut string
+	var rtErr error
+	if tccRT != "" {
+		rtObj = tccRT
+	} else {
+		spawn(func() { rtObj, rtOut, rtErr = runtimeObject(tc, cflags, dir, h, rt) })
+	}
+	unitObjs := make([]string, len(units))
+	unitOuts := make([]string, len(units))
+	unitErrs := make([]error, len(units))
 	for i, u := range units {
-		obj := filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
-		if _, err := os.Stat(obj); ucc != cc && err != nil {
-			if err := tccCompile(ucc, uflags, dir, i, u.C, obj); err != nil {
-				// What tcc cannot compile, the system's compiler does,
-				// at the same level: the objects link together.
-				if !tccWarned {
-					tccWarning(fmt.Errorf("package %s: %w", u.Pkg.Path, err))
-					tccWarned = true
+		spawn(func() {
+			obj := filepath.Join(cache, "obj", objectKey(tc.target, ucc, uflags, h, u.C)+".o")
+			if _, err := os.Stat(obj); ucc != cc && err != nil {
+				if err := tccCompile(ucc, uflags, dir, i, u.C, obj); err != nil {
+					// What tcc cannot compile, the system's compiler
+					// does, at the same level: the objects link
+					// together.
+					warnTCC(fmt.Errorf("package %s: %w", u.Pkg.Path, err))
+					obj = filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
 				}
-				obj = filepath.Join(cache, "obj", objectKey(tc.target, cc, cflags, h, u.C)+".o")
 			}
-		}
-		if _, err := os.Stat(obj); err != nil {
+			unitObjs[i] = obj
+			if _, err := os.Stat(obj); err == nil {
+				return
+			}
 			src := filepath.Join(dir, fmt.Sprintf("u%d.c", i))
 			if debug {
 				// Written by debugDir, and named as its #line directives
 				// name it, relative to the directory compiled in.
 				src = u.File
 			} else if err := os.WriteFile(src, []byte(u.C), 0o644); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
+				unitErrs[i] = err
+				unitOuts[i] = err.Error() + "\n"
+				return
 			}
-			tmp := obj + fmt.Sprintf(".%d", os.Getpid())
+			tmp := obj + fmt.Sprintf(".%d.%d", os.Getpid(), i)
 			args := append(append([]string{cc}, cflags...), "-c", "-I", dir, "-o", tmp, src)
 			cmdDir := ""
 			if debug {
 				cmdDir = dir
 			}
-			if err := tc.run("compile", cmdDir, args); err != nil {
-				keep := filepath.Join(os.TempDir(), "aljuna-last-build.c")
-				os.WriteFile(keep, []byte(u.C), 0o644)
-				fmt.Fprintf(os.Stderr, "C compilation of package %s failed; generated code kept at %s\n", u.Pkg.Path, keep)
-				os.Exit(1)
+			unitOuts[i], unitErrs[i] = tc.runBuffered("compile", cmdDir, args)
+			if unitErrs[i] != nil {
+				os.Remove(tmp)
+				return
 			}
 			os.Rename(tmp, obj)
-		}
-		objects = append(objects, obj)
+		})
 	}
+	var irObj, irOut string
+	var irErr error
+	if ll != "" {
+		// The IR unit, compiled by clang; cached like the C units. A
+		// debug build is not optimised, as its C is not.
+		spawn(func() {
+			irLevel := "-O2"
+			if debug {
+				irLevel = "-O0"
+			}
+			irFlags := append([]string{irLevel}, sectionFlags...)
+			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", ll)+".o")
+			if _, err := os.Stat(irObj); err == nil {
+				return
+			}
+			src := filepath.Join(dir, "u.ll")
+			if irErr = os.WriteFile(src, []byte(ll), 0o644); irErr != nil {
+				irOut = irErr.Error() + "\n"
+				return
+			}
+			tmp := irObj + fmt.Sprintf(".%d", os.Getpid())
+			args := append(append(append([]string{}, tc.ir...), irFlags...), "-c", "-Wno-override-module", "-o", tmp, src)
+			if irOut, irErr = tc.runBuffered("compile", "", args); irErr != nil {
+				os.Remove(tmp)
+				return
+			}
+			os.Rename(tmp, irObj)
+		})
+	}
+	wg.Wait()
+	os.Stderr.WriteString(rtOut)
+	if rtErr != nil {
+		fmt.Fprintln(os.Stderr, "compiling the runtime failed")
+		os.Exit(1)
+	}
+	failed := -1
+	for i := range units {
+		if unitErrs[i] == nil {
+			os.Stderr.WriteString(unitOuts[i])
+		} else if failed < 0 {
+			failed = i
+		}
+	}
+	if failed >= 0 {
+		os.Stderr.WriteString(unitOuts[failed])
+		keep := filepath.Join(os.TempDir(), "aljuna-last-build.c")
+		os.WriteFile(keep, []byte(units[failed].C), 0o644)
+		fmt.Fprintf(os.Stderr, "C compilation of package %s failed; generated code kept at %s\n", units[failed].Pkg.Path, keep)
+		os.Exit(1)
+	}
+	os.Stderr.WriteString(irOut)
+	if irErr != nil {
+		keep := filepath.Join(os.TempDir(), "aljuna-last-build.ll")
+		os.WriteFile(keep, []byte(ll), 0o644)
+		fmt.Fprintf(os.Stderr, "compiling the IR failed; generated code kept at %s\n", keep)
+		os.Exit(1)
+	}
+	objects := append([]string{rtObj}, unitObjs...)
 	if debug {
 		// gdb's script goes with the program (dbgcmd.go).
 		obj, err := debuggerObject(tc, cflags, dir, cache)
@@ -427,32 +513,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		}
 		objects = append(objects, obj)
 	}
-	if ll != "" {
-		// The IR unit, compiled by clang; cached like the C units. A
-		// debug build is not optimised, as its C is not.
-		irLevel := "-O2"
-		if debug {
-			irLevel = "-O0"
-		}
-		irFlags := append([]string{irLevel}, sectionFlags...)
-		obj := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", ll)+".o")
-		if _, err := os.Stat(obj); err != nil {
-			src := filepath.Join(dir, "u.ll")
-			if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			tmp := obj + fmt.Sprintf(".%d", os.Getpid())
-			args := append(append(append([]string{}, tc.ir...), irFlags...), "-c", "-Wno-override-module", "-o", tmp, src)
-			if err := tc.run("compile", "", args); err != nil {
-				keep := filepath.Join(os.TempDir(), "aljuna-last-build.ll")
-				os.WriteFile(keep, []byte(ll), 0o644)
-				fmt.Fprintf(os.Stderr, "compiling the IR failed; generated code kept at %s\n", keep)
-				os.Exit(1)
-			}
-			os.Rename(tmp, obj)
-		}
-		objects = append(objects, obj)
+	if irObj != "" {
+		objects = append(objects, irObj)
 	}
 	var libFlags []string
 	if !tc.cross || os.Getenv("ALJUNA_OPENSSL_DIR") != "" {
@@ -713,12 +775,13 @@ func debugDir(cache, h, rt string, units []cgen.Unit) (string, error) {
 }
 
 // runtimeObject returns a compiled runtime, aj.o, from the user's cache,
-// compiling it once per runtime text, compiler and flags. The runtime is
-// the larger half of every build and never changes between two builds
-// with the same toolchain. The cache dir is $ALJUNA_CACHE, else
-// $XDG_CACHE_HOME/aljuna, else ~/.cache/aljuna; with none writable the
-// runtime is compiled in the build directory.
-func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) string {
+// compiling it once per runtime text, compiler and flags, and what the
+// compiler said. The runtime is the larger half of every build and
+// never changes between two builds with the same toolchain. The cache
+// dir is $ALJUNA_CACHE, else $XDG_CACHE_HOME/aljuna, else
+// ~/.cache/aljuna; with none writable the runtime is compiled in the
+// build directory.
+func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) (string, string, error) {
 	cc := tc.cc[0]
 	key := objectKey(tc.target, cc, cflags, h, rt)
 	cache := cacheDir()
@@ -728,23 +791,35 @@ func runtimeObject(tc toolchain, cflags []string, dir, h, rt string) string {
 		if err := os.MkdirAll(filepath.Join(cache, "rt"), 0o755); err == nil {
 			cached = filepath.Join(cache, "rt", key+".o")
 			if _, err := os.Stat(cached); err == nil {
-				return cached
+				return cached, "", nil
 			}
 		}
 	}
 	args := append(append([]string{cc}, cflags...), "-c", "-o", obj, filepath.Join(dir, "aj.c"))
-	if err := tc.run("compile", "", args); err != nil {
-		fmt.Fprintln(os.Stderr, "compiling the runtime failed")
-		os.Exit(1)
+	out, err := tc.runBuffered("compile", "", args)
+	if err != nil {
+		return "", out, err
 	}
 	if cached != "" {
 		// Rename into place so a concurrent build never sees a partial file.
 		tmp := cached + fmt.Sprintf(".%d", os.Getpid())
 		if data, err := os.ReadFile(obj); err == nil && os.WriteFile(tmp, data, 0o644) == nil && os.Rename(tmp, cached) == nil {
-			return cached
+			return cached, out, nil
 		}
 	}
-	return obj
+	return obj, out, nil
+}
+
+// compileJobs is how many compilers a build runs at once: -j, else
+// $ALJUNA_JOBS, else the number of processors.
+func compileJobs() int {
+	if jobs > 0 {
+		return jobs
+	}
+	if n, err := strconv.Atoi(os.Getenv("ALJUNA_JOBS")); err == nil && n > 0 {
+		return n
+	}
+	return runtime.NumCPU()
 }
 
 // tccRuntime returns the runtime compiled by tcc, from the cache as
@@ -987,9 +1062,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	backend, tgt, sysroot, trimPath = flags.backend, flags.target, flags.sysroot, flags.trimPath
+	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
-	verbose, bench, jobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
+	verbose, bench, pkgJobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
 	mode, err := buildMode(cmd, flags.mode)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -1022,7 +1097,7 @@ func main() {
 	}
 	name := rest[0]
 	if root, tree := treePattern(name); cmd == "test" && tree {
-		os.Exit(testTree(root, jobs, verbose, bench, mode, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)

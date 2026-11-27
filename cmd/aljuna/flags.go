@@ -30,6 +30,8 @@ type buildFlags struct {
 	verbose bool // test -v
 	bench   bool // test -bench
 	jobs    int  // test -p; 0 is the default
+
+	cjobs int // build -j: how many compilers at once; 0 is the default
 }
 
 // parseBuildFlags reads the flags at the head of rest into f and
@@ -74,6 +76,13 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 				return rest, fmt.Errorf("-o is given twice: %s and %s", f.out, v)
 			}
 			f.out = v
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-j"); build && ok {
+			j, err := strconv.Atoi(v)
+			if err != nil || j < 1 {
+				return rest, fmt.Errorf("-j takes the number of C units to compile at once, 1 or more; got %q", v)
+			}
+			f.cjobs = j
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-p"); test && ok {
 			// How many packages of a tree are tested at once.

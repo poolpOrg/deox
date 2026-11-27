@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,7 +20,7 @@ import (
 // the one `aljuna build` does, fast unless -O says otherwise, so its
 // objects and its executable come from the cache when nothing changed.
 func runCommand(args []string) int {
-	const usageLine = "usage: aljuna run [-fast|-O] [-backend=c|llvm] PATH [ARG...]"
+	const usageLine = "usage: aljuna run [-fast|-O] [-j N] [-backend=c|llvm] PATH [ARG...]"
 	flagMode := ""
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		m := ""
@@ -28,6 +29,16 @@ func runCommand(args []string) int {
 			m = "fast"
 		case "-O", "-release":
 			m = "release"
+		}
+		if v, n, ok := flagValue(args, "-j"); ok {
+			j, err := strconv.Atoi(v)
+			if err != nil || j < 1 {
+				fmt.Fprintf(os.Stderr, "aljuna run: -j takes the number of C units to compile at once, 1 or more; got %q\n", v)
+				return 2
+			}
+			jobs = j
+			args = args[n:]
+			continue
 		}
 		v, ok := strings.CutPrefix(args[0], "-backend=")
 		switch {
