@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // needsLibrary names the packages whose test binaries link a library of

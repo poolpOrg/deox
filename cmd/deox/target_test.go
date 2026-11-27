@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // fakeEnv is a machine with the given environment and programs on PATH.

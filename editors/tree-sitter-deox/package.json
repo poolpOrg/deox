@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "deoxlang grammar for tree-sitter",
   "license": "ISC",
-  "repository": "https://github.com/poolpOrg/deoxlang",
+  "repository": "https://github.com/poolpOrg/deox",
   "main": "grammar.js",
   "files": ["grammar.js", "tree-sitter.json", "queries", "src"],
   "scripts": {

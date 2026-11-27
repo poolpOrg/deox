@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/deoxlang/internal/prof"
+	"github.com/poolpOrg/deox/internal/prof"
 )
 
 // profBuild is testdata/prof.dx built one way.

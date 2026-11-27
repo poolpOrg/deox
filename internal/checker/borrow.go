@@ -3,8 +3,8 @@ package checker
 import (
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/token"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // Borrows are tracked per place (SPEC §2.9, exclusivity): a borrow holds

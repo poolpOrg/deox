@@ -3,9 +3,9 @@ package checker
 import (
 	"reflect"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/token"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // Default arguments and the variadic part (SPEC §3.4).

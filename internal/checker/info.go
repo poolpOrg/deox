@@ -1,9 +1,9 @@
 package checker
 
 import (
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/target"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // Info is what the checker records for later phases. Every type in it may

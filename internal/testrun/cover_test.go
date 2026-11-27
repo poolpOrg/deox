@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/deoxlang/internal/cover"
+	"github.com/poolpOrg/deox/internal/cover"
 )
 
 // profLine is one block of a profile, as the parser below reads it.

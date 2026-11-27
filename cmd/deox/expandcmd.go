@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	"github.com/poolpOrg/deoxlang/internal/expand"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/expand"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // expandCommand is `deox expand PATH NAME[TYPE, ...]`: a function that

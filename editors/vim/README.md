@@ -10,7 +10,7 @@ With Vim's packages, link or copy this directory:
 
 ```sh
 mkdir -p ~/.vim/pack/deox/start
-ln -s /path/to/deoxlang/editors/vim ~/.vim/pack/deox/start/deox
+ln -s /path/to/deox/editors/vim ~/.vim/pack/deox/start/deox
 ```
 
 For Neovim the directory is `~/.local/share/nvim/site/pack/deox/start`.

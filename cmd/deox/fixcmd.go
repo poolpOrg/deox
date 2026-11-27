@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	"github.com/poolpOrg/deoxlang/internal/lsp"
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/lsp"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // fixRounds bounds how many times a package is checked again after a

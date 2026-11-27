@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // cKeywords are C's, with the spellings compilers add.

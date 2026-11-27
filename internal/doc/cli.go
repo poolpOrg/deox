@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	platform "github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/checker"
+	platform "github.com/poolpOrg/deox/internal/target"
 )
 
 const usageText = `usage: deox doc [-all] [-target OS/ARCH] PATH [NAME]

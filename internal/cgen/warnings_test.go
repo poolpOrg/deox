@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // quietWarnings are the categories of -Wall -Wextra the generated C

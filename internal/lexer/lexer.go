@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // Error is a lexical error with a position.

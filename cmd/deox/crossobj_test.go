@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/cgen"
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // TestCrossObjects compiles, for each target clang has C library headers

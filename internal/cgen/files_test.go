@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 const filesWant = "14 4 456 6 120 5 7 true 1 5 true\n" +

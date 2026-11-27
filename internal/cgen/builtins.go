@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // emitBuiltin writes the C body of a @builtin function from the standard

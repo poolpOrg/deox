@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/parser"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what the formatter prints")

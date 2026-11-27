@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 const debugProgram = `struct Point {

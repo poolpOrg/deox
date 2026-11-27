@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // zoneDirs are the directories std/time searches after $ZONEINFO.

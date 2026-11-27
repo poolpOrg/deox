@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 const ptyWant = `password: Password: \r\ngot s3cret\r\n (status 0)

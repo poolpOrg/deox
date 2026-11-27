@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/cgen"
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // repo makes a bare git repository at root/name.git whose history is the

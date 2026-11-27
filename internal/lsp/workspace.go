@@ -9,12 +9,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	"github.com/poolpOrg/deoxlang/internal/lexer"
-	"github.com/poolpOrg/deoxlang/internal/parser"
-	platform "github.com/poolpOrg/deoxlang/internal/target"
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/lexer"
+	"github.com/poolpOrg/deox/internal/parser"
+	platform "github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // What a request that looks across the workspace may visit: a session

@@ -20,7 +20,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // Block is one basic block of a profile.

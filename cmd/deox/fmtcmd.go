@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/format"
+	"github.com/poolpOrg/deox/internal/format"
 )
 
 // maxStdinSource bounds what `deox fmt -` reads: a source file, not a

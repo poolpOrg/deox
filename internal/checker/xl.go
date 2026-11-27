@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/token"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // The run-time half of exclusivity (SPEC §2.9). What one handle to a

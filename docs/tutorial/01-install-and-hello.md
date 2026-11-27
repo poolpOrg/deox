@@ -17,7 +17,7 @@ the time of writing no release has been tagged yet; until one is, build
 from source as shown below.)
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/poolpOrg/deoxlang/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/poolpOrg/deox/main/install.sh
 sh install.sh
 ```
 
@@ -29,8 +29,8 @@ to install anything it could not verify.
 From source, with Go 1.26 or later:
 
 ```sh
-git clone https://github.com/poolpOrg/deoxlang
-cd deoxlang
+git clone https://github.com/poolpOrg/deox
+cd deox
 go build -o deox ./cmd/deox
 ```
 

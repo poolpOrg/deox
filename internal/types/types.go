@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // Type is any semantic type.

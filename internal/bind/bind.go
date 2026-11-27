@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // Options says what to bind.

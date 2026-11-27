@@ -13,9 +13,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	"github.com/poolpOrg/deoxlang/internal/parser"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/parser"
 	"sort"
 )
 

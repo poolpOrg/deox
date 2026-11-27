@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 const bytesWant = "bcdefghfghfghfghabc..xyzABABCD0123456 defg 37\n" +

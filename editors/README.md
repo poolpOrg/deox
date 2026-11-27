@@ -135,11 +135,11 @@ auto-format = true
 
 [[grammar]]
 name = "deox"
-source = { git = "https://github.com/poolpOrg/deoxlang", rev = "main", subpath = "editors/tree-sitter-deox" }
+source = { git = "https://github.com/poolpOrg/deox", rev = "main", subpath = "editors/tree-sitter-deox" }
 ```
 
 Put a commit hash in `rev` to pin the grammar; with a clone on disk,
-`source = { path = "/path/to/deoxlang/editors/tree-sitter-deox" }`
+`source = { path = "/path/to/deox/editors/tree-sitter-deox" }`
 builds from it. Then fetch and build the grammar, and give Helix the
 queries, which it reads from its runtime directory and not from the
 grammar:
@@ -147,7 +147,7 @@ grammar:
 ```sh
 hx --grammar fetch && hx --grammar build
 mkdir -p ~/.config/helix/runtime/queries/deox
-cd /path/to/deoxlang/editors/tree-sitter-deox/queries
+cd /path/to/deox/editors/tree-sitter-deox/queries
 cp highlights.scm locals.scm injections.scm ~/.config/helix/runtime/queries/deox/
 cp helix/indents.scm ~/.config/helix/runtime/queries/deox/indents.scm
 ```
@@ -175,7 +175,7 @@ vim.filetype.add({ extension = { dx = 'deox' } })
 
 require('nvim-treesitter.parsers').get_parser_configs().deox = {
   install_info = {
-    url = 'https://github.com/poolpOrg/deoxlang',
+    url = 'https://github.com/poolpOrg/deox',
     location = 'editors/tree-sitter-deox',
     files = { 'src/parser.c' },
     branch = 'main',
@@ -197,7 +197,7 @@ Neovim reads queries from `queries/deox/` on its runtime path:
 
 ```sh
 mkdir -p ~/.config/nvim/queries/deox
-cd /path/to/deoxlang/editors/tree-sitter-deox/queries
+cd /path/to/deox/editors/tree-sitter-deox/queries
 cp highlights.scm locals.scm injections.scm indents.scm folds.scm ~/.config/nvim/queries/deox/
 ```
 
@@ -242,7 +242,7 @@ or a mode of your own:
 
 ```elisp
 (add-to-list 'treesit-language-source-alist
-             '(deox "https://github.com/poolpOrg/deoxlang" "main"
+             '(deox "https://github.com/poolpOrg/deox" "main"
                       "editors/tree-sitter-deox/src"))
 (treesit-install-language-grammar 'deox)
 ```

@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/bind"
-	"github.com/poolpOrg/deoxlang/internal/format"
+	"github.com/poolpOrg/deox/internal/bind"
+	"github.com/poolpOrg/deox/internal/format"
 )
 
 // bindCommand is `deox bind`: the declarations of a C header as

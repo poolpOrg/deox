@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/cgen"
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // webCommand is `deox web`: the program built for wasi/wasm32, and

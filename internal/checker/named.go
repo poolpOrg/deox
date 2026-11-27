@@ -1,8 +1,8 @@
 package checker
 
 import (
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // Named types over something other than a number (SPEC §3.3): T(x)

@@ -9,7 +9,7 @@ before that.
 ## Install
 
 ```elisp
-(add-to-list 'load-path "/path/to/deoxlang/editors/emacs")
+(add-to-list 'load-path "/path/to/deox/editors/emacs")
 (require 'deox-mode)
 ```
 

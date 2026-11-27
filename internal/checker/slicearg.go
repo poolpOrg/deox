@@ -1,8 +1,8 @@
 package checker
 
 import (
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // The one implicit conversion (SPEC §3): an array or a List passed to a

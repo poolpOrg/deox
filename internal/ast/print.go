@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // Fprint writes an indented, S-expression-like dump of node to w. It is

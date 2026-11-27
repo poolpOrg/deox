@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // A debug build (deox build -g) says, beside the debug information the

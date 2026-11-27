@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/cgen"
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // TestNeedsFramePointers: release code keeps frame pointers exactly

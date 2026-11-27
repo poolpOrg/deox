@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // The lines of testdata/debug.dx the tests name.

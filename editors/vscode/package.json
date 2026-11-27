@@ -8,7 +8,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/poolpOrg/deoxlang",
+    "url": "https://github.com/poolpOrg/deox",
     "directory": "editors/vscode"
   },
   "engines": {

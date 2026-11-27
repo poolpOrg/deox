@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // The second and third stages of the LLVM backend's debug information:

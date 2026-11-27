@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/lexer"
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/lexer"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // Error is a syntax error with a position.

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/wasmbuild"
+	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
 
 // freeWant is what testdata/freestanding/prog.dx prints and what its

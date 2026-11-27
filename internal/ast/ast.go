@@ -3,7 +3,7 @@
 // position refers back to the source.
 package ast
 
-import "github.com/poolpOrg/deoxlang/internal/token"
+import "github.com/poolpOrg/deox/internal/token"
 
 // Node is any syntax tree node.
 type Node interface {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // randShim stands in for getrandom(2) when the runtime is compiled with

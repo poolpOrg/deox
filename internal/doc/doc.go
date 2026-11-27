@@ -18,11 +18,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	"github.com/poolpOrg/deoxlang/internal/lexer"
-	"github.com/poolpOrg/deoxlang/internal/parser"
-	platform "github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/lexer"
+	"github.com/poolpOrg/deox/internal/parser"
+	platform "github.com/poolpOrg/deox/internal/target"
 )
 
 // maxSource bounds one source file: far above any real one, and enough

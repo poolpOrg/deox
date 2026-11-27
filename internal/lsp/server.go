@@ -35,7 +35,7 @@ import (
 	"sync"
 	"time"
 
-	platform "github.com/poolpOrg/deoxlang/internal/target"
+	platform "github.com/poolpOrg/deox/internal/target"
 )
 
 // Options configures a Server.

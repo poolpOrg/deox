@@ -3,7 +3,7 @@ package cgen
 import (
 	"fmt"
 
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // Option[T] over a handle type (ref, ref mut, weak, chan) is a nullable

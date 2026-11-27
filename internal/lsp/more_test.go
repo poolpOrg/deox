@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	platform "github.com/poolpOrg/deoxlang/internal/target"
+	platform "github.com/poolpOrg/deox/internal/target"
 )
 
 // initializeAt is initialize with workspace folders and options.

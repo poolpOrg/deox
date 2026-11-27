@@ -8,13 +8,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	"github.com/poolpOrg/deoxlang/internal/format"
-	"github.com/poolpOrg/deoxlang/internal/lexer"
-	"github.com/poolpOrg/deoxlang/internal/parser"
-	"github.com/poolpOrg/deoxlang/internal/token"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/format"
+	"github.com/poolpOrg/deox/internal/lexer"
+	"github.com/poolpOrg/deox/internal/parser"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // handleMore answers the requests that take parameters of their own

@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // Reproducible builds (SPEC §10).

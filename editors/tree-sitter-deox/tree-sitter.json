@@ -18,7 +18,7 @@
     "license": "ISC",
     "description": "deoxlang grammar for tree-sitter",
     "links": {
-      "repository": "https://github.com/poolpOrg/deoxlang"
+      "repository": "https://github.com/poolpOrg/deox"
     }
   }
 }

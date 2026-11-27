@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // buildFlags are the flags of the commands that read a package: check,

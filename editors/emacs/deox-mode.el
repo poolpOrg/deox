@@ -3,7 +3,7 @@
 ;; Keywords: languages
 ;; Package-Requires: ((emacs "27.1"))
 ;; Version: 0.1.0
-;; URL: https://github.com/poolpOrg/deoxlang
+;; URL: https://github.com/poolpOrg/deox
 
 ;;; Commentary:
 
@@ -11,7 +11,7 @@
 ;; by brackets as `deox fmt' writes it, comment commands, and the
 ;; registration of `deox lsp' with Eglot.
 ;;
-;;   (add-to-list 'load-path "/path/to/deoxlang/editors/emacs")
+;;   (add-to-list 'load-path "/path/to/deox/editors/emacs")
 ;;   (require 'deox-mode)
 ;;   (add-hook 'deox-mode-hook #'eglot-ensure)       ; the language server
 ;;   (setq deox-format-on-save t)                     ; deox fmt on save

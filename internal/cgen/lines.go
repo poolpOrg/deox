@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // Debug builds (SPEC §10) map the generated C back to .dx source with

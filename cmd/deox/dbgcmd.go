@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/poolpOrg/deoxlang/internal/debugger"
+	"github.com/poolpOrg/deox/internal/debugger"
 )
 
 // scriptCommand is `deox gdb-script` and `deox lldb-script`: it writes

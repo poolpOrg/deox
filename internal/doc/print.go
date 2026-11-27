@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/format"
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/format"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // printer writes one declaration as source, in the formatter's spelling,

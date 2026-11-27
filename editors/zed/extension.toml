@@ -4,14 +4,14 @@ version = "0.1.0"
 schema_version = 1
 authors = ["The deoxlang authors"]
 description = "deoxlang (.dx): highlighting from the tree-sitter grammar, and the language server"
-repository = "https://github.com/poolpOrg/deoxlang"
+repository = "https://github.com/poolpOrg/deox"
 
 # The grammar lives in this repository, under editors/tree-sitter-deox.
 # Zed builds it from its src/ at the commit named here: set rev to the
 # commit you are on (git rev-parse HEAD). For a grammar on disk, while
 # working on it, repository takes a file:// URL of the clone instead.
 [grammars.deox]
-repository = "https://github.com/poolpOrg/deoxlang"
+repository = "https://github.com/poolpOrg/deox"
 rev = "main"
 path = "editors/tree-sitter-deox"
 

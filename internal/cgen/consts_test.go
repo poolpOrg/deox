@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 const constsWant = "11400714785074694791 3668339987 -9223372036854775808 -7 1048576 2097155\n" +

@@ -3,8 +3,8 @@ package checker
 import (
 	"fmt"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // Names live in one namespace: a function, a variable and a type of

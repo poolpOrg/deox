@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/poolpOrg/deoxlang/internal/testrun"
+	"github.com/poolpOrg/deox/internal/testrun"
 )
 
 // pythonSums is the other side of the comparison with Python: for

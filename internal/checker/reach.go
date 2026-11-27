@@ -3,7 +3,7 @@ package checker
 import (
 	"fmt"
 
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // What a value can lead to (SPEC §2.9, the run-time count of a borrow

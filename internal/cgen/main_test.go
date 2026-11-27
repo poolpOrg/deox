@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // What the tests of this package share.

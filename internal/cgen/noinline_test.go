@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/checker"
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // TestNoinline checks that @noinline reaches both compilers: the C

@@ -172,7 +172,7 @@ func deox(t *testing.T, dir string, args ...string) *exec.Cmd {
 			return
 		}
 		driver.path = filepath.Join(tmp, "deox")
-		out, err := exec.Command("go", "build", "-o", driver.path, "github.com/poolpOrg/deoxlang/cmd/deox").CombinedOutput()
+		out, err := exec.Command("go", "build", "-o", driver.path, "github.com/poolpOrg/deox/cmd/deox").CombinedOutput()
 		if err != nil {
 			driver.err = fmt.Errorf("building the driver: %w\n%s", err, out)
 		}

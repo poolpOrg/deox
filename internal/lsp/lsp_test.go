@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	deoxlang "github.com/poolpOrg/deoxlang"
-	"github.com/poolpOrg/deoxlang/internal/format"
+	deoxlang "github.com/poolpOrg/deox"
+	"github.com/poolpOrg/deox/internal/format"
 )
 
 // The tests drive a server in this process through a pair of pipes, as

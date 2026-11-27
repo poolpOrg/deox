@@ -22,7 +22,7 @@
 # required.
 set -eu
 
-repo="poolpOrg/deoxlang"
+repo="poolpOrg/deox"
 
 say() { printf '%s\n' "$*"; }
 die() {

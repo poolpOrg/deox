@@ -3,8 +3,8 @@ package checker
 import (
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/token"
-	"github.com/poolpOrg/deoxlang/internal/types"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // TestPlaceConflicts pins the prefix rule of SPEC §2.9: two places

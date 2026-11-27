@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/poolpOrg/deoxlang/internal/parser"
-	"github.com/poolpOrg/deoxlang/internal/target"
+	"github.com/poolpOrg/deox/internal/parser"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // TestFileSelectionMatrix selects files by suffix for every known

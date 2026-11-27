@@ -15,12 +15,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/poolpOrg/deoxlang/internal/cgen"
-	"github.com/poolpOrg/deoxlang/internal/checker"
-	"github.com/poolpOrg/deoxlang/internal/cover"
-	"github.com/poolpOrg/deoxlang/internal/target"
-	"github.com/poolpOrg/deoxlang/internal/types"
-	"github.com/poolpOrg/deoxlang/internal/wasmbuild"
+	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/cover"
+	"github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/types"
+	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
 
 // Options configures a run.

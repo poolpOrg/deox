@@ -11,9 +11,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/poolpOrg/deoxlang/internal/ast"
-	"github.com/poolpOrg/deoxlang/internal/target"
-	"github.com/poolpOrg/deoxlang/internal/token"
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // Module is a directory tree with a manifest (SPEC §8.1). The manifest,

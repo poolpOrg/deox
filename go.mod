@@ -1,3 +1,3 @@
-module github.com/poolpOrg/deoxlang
+module github.com/poolpOrg/deox
 
 go 1.26.10

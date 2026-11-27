@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/poolpOrg/deoxlang/internal/cover"
+	"github.com/poolpOrg/deox/internal/cover"
 )
 
 // treePattern reports whether a test argument names a tree, `DIR/...` or
