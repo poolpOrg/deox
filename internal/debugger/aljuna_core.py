@@ -74,20 +74,49 @@ def aljuna_read_elf_section(path, name=ALJUNA_DEBUG_SECTION):
                 if len(sh) < 64:
                     return b""
                 nm, = struct.unpack_from(order + "I", sh, 0)
+                flags, = struct.unpack_from(order + "Q", sh, 0x08)
                 off, size = struct.unpack_from(order + "QQ", sh, 0x18)
-                sections.append((nm, off, size))
+                sections.append((nm, off, size, flags))
             if shstrndx >= len(sections):
                 return b""
             f.seek(sections[shstrndx][1])
             strtab = f.read(min(sections[shstrndx][2], 1 << 24))
-            for nm, off, size in sections:
+            for nm, off, size, flags in sections:
                 end = strtab.find(b"\0", nm)
                 if end >= 0 and strtab[nm:end].decode("latin-1") == name:
                     f.seek(off)
-                    return f.read(min(size, 1 << 28))
+                    data = f.read(min(size, 1 << 28))
+                    if flags & _SHF_COMPRESSED:
+                        data = _aljuna_inflate(data, order)
+                    return data
     except (OSError, IOError, struct.error):
         pass
     return b""
+
+
+# A section the assembler or the linker compressed (SHF_COMPRESSED), as
+# a toolchain built to compress debug sections does to every .debug_*
+# one, .debug_gdb_scripts with them: an Elf64_Chdr, then the data.
+_SHF_COMPRESSED = 0x800
+
+
+def _aljuna_inflate(data, order):
+    """The data of a compressed section, b"" when it cannot be read."""
+    if len(data) < 24:
+        return b""
+    kind, size = struct.unpack_from(order + "I4xQ", data, 0)
+    try:
+        if kind == 1:
+            import zlib
+            out = zlib.decompress(data[24:])
+        elif kind == 2:
+            from compression import zstd  # Python 3.14 and later
+            out = zstd.decompress(data[24:])
+        else:
+            return b""
+    except Exception:
+        return b""
+    return out if len(out) == size else b""
 
 
 # ---------------------------------------------------------------------------
