@@ -41,6 +41,8 @@ Design sketches, for what is not settled:
   object, a WASI module, and a page that runs one.
 - [Arenas](arenas.md): a region allocator made safe by the borrow
   rules, and the one struct that may hold a borrow.
+- [Compile-time reflection](reflection.md): loops over a type's fields,
+  checked where they are written, in place of macros.
 
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.

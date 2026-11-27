@@ -1,0 +1,345 @@
+# Compile-time reflection: a design sketch
+
+Status: a sketch, not a decision. Nothing here is implemented. It is
+written to find out how much of what macros are used for in other
+languages deoxlang can offer without macros, and without weakening
+anything in SPEC §2.
+
+## What is missing today
+
+A program that wants to turn a struct into JSON, compare two values
+field by field, print one for debugging or map a database row onto
+one writes it out by hand, for every type. `std/json` has a dynamic
+`Value` and nothing typed; `std/sql` hands back columns one at a time.
+The compiler derives equality and hashing for structs (§3.1), and that
+is the only code written for each field that a user does not write
+themselves.
+
+Other languages fill this gap in one of three ways:
+
+- **Text or token macros** (C, Rust's `macro_rules!`, procedural
+  macros): powerful, but the code is generated before it is checked.
+  An error lands in text nobody wrote, and a procedural macro is a
+  compiler plugin that can run anything.
+- **Run-time reflection** (Go's `reflect`): it works on any value, but
+  every mistake is a panic at run time, every access is slow, and a
+  value is reached through an interface the ownership checker cannot
+  follow.
+- **Compile-time evaluation** (Zig's `comptime`, C++ templates): typed
+  and fast, but generic code is checked only when it is instantiated,
+  so the same declaration can be right for one type and wrong for the
+  next, and the error appears at the use, in someone else's code.
+
+This sketch takes Zig's direction, then holds it to the rule deoxlang
+already applies to generics: **a declaration is checked once, where it
+is written.**
+
+## Rules, from safest to most powerful
+
+1. **Reflection is read-only and typed.** `fields(T)` gives a handle to
+   each field of `T`: its name, its type and its tags. A loop over the
+   handles writes what would otherwise be written by hand for each
+   field. No text is produced, and no new syntax can be defined.
+2. **It is checked at the declaration.** A bound such as "every field
+   of `T` is `Encode`" is either proven inside the function or
+   reported there, and at an instantiation only the bound is checked,
+   as for any bound (§3.1).
+3. **Constant evaluation is pure.** An ordinary subset of the language
+   runs at build time, with no I/O, no `unsafe`, no foreign calls and
+   a step budget the compiler enforces. Its results are deterministic,
+   so they are cached by source hash like everything else the build
+   produces.
+4. **The expansion is checked again.** What a loop over fields unrolls
+   to goes through the ownership checker in full. That one rule keeps
+   §2 whole.
+5. **The expansion can be read.** `deox expand` prints the unrolled
+   code, and an error points at the source line and names the field
+   that caused it.
+6. **Metacode gets no `unsafe` of its own.** A reflective function may
+   use `unsafe` only if it is itself marked `unsafe`, so it shows up in
+   a review like any other.
+
+Left out on purpose: text macros, procedural macros (Rust's user-written
+compiler plugins), anything that changes the grammar, and running
+arbitrary code at build time.
+
+## Reading fields
+
+```
+import "strings"
+
+/// What a value of T looks like, for a debugger or a log.
+pub fn describe[T: fields(Format)](v: T) -> string {
+    mut parts = List[string]()
+    for f in fields(T) {
+        parts.push(f"{f.name}: {f.get(v)}")
+    }
+    return f"{T.name}{{{strings.join(parts, ", ")}}}"
+}
+
+struct Point { x: int, y: int, label: string }
+
+describe(Point{ x: 1, y: 2, label: "origin" })   // Point{x: 1, y: 2, label: origin}
+```
+
+- `for f in fields(T)` is not a loop at run time. Its body is checked
+  once, with `f` a field of `T` whose type is unknown but bounded, and
+  then unrolled, once per field, in declaration order. The body is not
+  a closure: `?`, `return`, `break` and `continue` act on the
+  enclosing function, as they do in a written-out sequence.
+- `f.name` is a constant `string`. `T.name` is the type's name as
+  written in its declaration.
+- `f.get(v)` is a borrow of that field of `v`, derived from `v` (§2.9),
+  of type `f.type`. Inside the body `f.type` is a type parameter; the
+  bound on `T` says what it can do.
+- `f.index` is the field's position, a constant.
+
+**Visibility.** `fields(T)` lists exactly the fields that code at that
+place could name: all of them in `T`'s own package, the `pub` ones
+elsewhere. Reflection opens no door that the language keeps shut. In
+particular, a type with a destructor cannot be taken apart from
+outside its package (§2.8), and reflection does not change that.
+
+## Bounds on fields
+
+`fields(B)` is a bound on a type parameter: `T` is a struct, and the
+type of every field of `T` that is visible here satisfies `B`. It is
+checked like the bounds that exist today: inside the function, a use of
+`f.get(v)` may call what `B` allows and nothing else. At the call, `T`
+is checked against it, and a failure names the field:
+
+```
+error: Session does not satisfy fields(Format), which describe asks of T
+  --> app/session.dx:4:5
+   |
+ 4 |     conn: net.Conn
+   |     ^^^^ this field's type, net.Conn, is not Format
+```
+
+That is rule 2: the error is at the use only because the use is where
+the type is chosen. The body of `describe` was checked when it was
+written.
+
+## Built-in types: a match on a type
+
+A serializer has to deal with the field types it cannot give methods
+to: an `int` gets no `encode` method from `std/json`, because methods
+are declared in their type's package. A bound can be a union, and a
+`match` on a type picks the arm:
+
+```
+pub interface Encode {
+    fn encode(out: inout strings.Builder)
+}
+
+pub fn encode[T: fields(int | f64 | bool | string | Encode)](v: T, out: inout strings.Builder) {
+    out.push("{")
+    for f in fields(T) {
+        if f.index > 0 { out.push(",") }
+        out.push(quote(f.tag("json") or f.name))
+        out.push(":")
+        match type f.type {
+            int, f64, bool => out.push(f"{f.get(v)}")
+            string         => out.push(quote(f.get(v)))
+            Encode         => f.get(v).encode(out)
+        }
+    }
+    out.push("}")
+}
+```
+
+`match type` is checked for exhaustiveness against the bound: the union
+lists five alternatives, the arms cover five, so nothing is missing,
+and an arm for a type outside the bound is an error. Each arm is
+checked with `f.type` narrowed to its alternative. An arm for an
+interface matches any type that satisfies it, and arms are tried in
+order, as in any `match`. After unrolling, each field keeps exactly one
+arm; the others are not compiled.
+
+`Option[X]`, `List[X]` and `Map[K, X]` need an arm that names the
+element: `List[E: Encode] => ...` binds `E` inside the arm. A nested
+struct is handled by recursion, when the same function's bound holds
+for it: `fields(...)` can appear in an arm.
+
+## Tags
+
+The set of attributes is closed (SYNTAX.md §16). Reflection needs
+data on fields that only the reading library understands, so this
+sketch adds one attribute for that, and no others:
+
+```
+struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    id: int
+    @tag("json", "-")
+    password_hash: string
+}
+```
+
+`f.tag("json")` is an `Option[string]` constant. The compiler does not
+interpret tags: they are strings, read by the library they are for. A
+tag nothing reads is not an error, as in Go; a lint could list the
+keys that no imported package reads.
+
+## Building values
+
+A decoder must make a `T`. Inside a function that reflects, a struct
+literal may be filled by a loop over fields:
+
+```
+pub fn decode[T: fields(int | string | Decode)](obj: json.Value) -> Result[T, Error] {
+    return Ok(T{
+        for f in fields(T) {
+            let raw = obj.get(f.tag("json") or f.name) or return Err(missing(f.name))
+            f: match type f.type {
+                int    => raw.as_number()?.to_int()?
+                string => raw.as_string() or return Err(wrong(f.name, "a string"))
+                Decode => f.type.decode(raw)?
+            }
+        }
+    })
+}
+```
+
+`f: value` gives the field `f` its value; every field must get one in
+every iteration, which is checked once, in the body. The literal is
+allowed where a literal of `T` written by hand would be: every field
+visible, and no destructor in the way from outside the package. A
+failure part way leaves the fields that were already made, and they
+are dropped as on any early exit (§7.7).
+
+## Enums
+
+`variants(T)` is to an enum what `fields(T)` is to a struct. A handle
+has `name`, `index`, the payload's fields through `fields(...)`, a
+`match` that binds the payload, and a constructor. It follows the same
+rules and comes after structs, since encoders want structs first.
+
+## Constant evaluation
+
+Most of what a reflective function computes from a field, such as
+`quote(f.tag("json") or f.name)`, depends only on constants. Rule 3
+evaluates it at build time:
+
+- A call whose arguments are all constants, of a function that is
+  **pure**, is evaluated by the compiler and replaced by its value.
+  Pure means that what it reaches does no I/O, uses no `unsafe`, calls
+  nothing foreign, starts no task, and reads no package-level `mut`.
+  This is inferred, not declared: the checker already knows each of
+  these.
+- Where a constant is only an optimization, a call that is not pure or
+  that exceeds the step budget is simply left for run time. Where a
+  constant is required (an array length, a tag argument, a pattern), it
+  is an error that names the call that is not pure, or the budget.
+- The evaluator is an interpreter over the checked program, not
+  generated code run on the build machine, so it gives the same answer
+  for every target: integers wrap or trap as the target's would,
+  `size` is the target's.
+- Results are part of the unit's hash (SPEC §8.7), so a change to the
+  function evaluated rebuilds what used its value.
+
+## The second check, and what it may find
+
+The unrolled code is ordinary code, and rule 4 sends it through the
+ownership checker again. The first check models a field of `v` as a
+place of its own (`v.<f>`), distinct for each iteration, so code that
+moves or borrows one field per iteration passes both checks.
+
+The second check should therefore find nothing the first did not,
+except what depends on the concrete type: a field that is a `ref mut`
+handle, whose borrows are counted at run time (§2.9), or an arm that
+only one field takes. When it does find something, the error carries
+three locations: the line in the reflective function, the field that
+was being unrolled, and the call that chose `T`. An error at that
+stage that does not depend on the concrete type is a bug in the first
+check, and the test suite should treat it as one.
+
+## Seeing the expansion
+
+`deox expand PATH NAME[TYPE]` prints a reflective function as it is for
+one type, as deoxlang source that `deox check` accepts. Each unrolled
+iteration starts with a `// field NAME` line, and each `match type`
+shows only the arm it took:
+
+```
+$ deox expand app describe[Point]
+fn describe_Point(v: Point) -> string {
+    mut parts = List[string]()
+    // field x
+    parts.push(f"x: {v.x}")
+    // field y
+    parts.push(f"y: {v.y}")
+    // field label
+    parts.push(f"label: {v.label}")
+    return f"Point{{{strings.join(parts, ", ")}}}"
+}
+```
+
+The mapping from expanded lines back to source lines is the one the
+doc examples already use (`internal/checker/examples.go`): every
+diagnostic and every line in a debugger points at what the user wrote.
+
+## unsafe
+
+A reflective function follows the rule of every function: an `unsafe`
+block in it is visible in its source. Nothing a reflection handle does
+needs one: `f.get` is a typed borrow, and `T{ for f in fields(T) ... }`
+is a checked literal. A function that wants raw access to a field's
+bytes (a memcpy-style serializer for `@c` structs) must be declared
+`unsafe fn`, so its callers write `unsafe` too and a review finds it.
+
+## Cost
+
+- **Compile time.** Each instantiation is unrolled and checked again;
+  this is the price of rule 4. Expansions are cached by the hash of the
+  declaration and of `T`, like units. A struct of 200 fields in a
+  serializer is 200 copies of the body, which is also what writing it by
+  hand would compile to.
+- **Run time.** None beyond the code written out: no type descriptors
+  in the binary, no interface calls, nothing to look up.
+- **Language.** Four forms: `fields(T)` (and `variants(T)`), the
+  `fields(B)` bound with union bounds, `match type`, and the
+  field-filling literal. One attribute, `@tag`. One command,
+  `deox expand`.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **`for f in fields(T)` with `name`, `index` and `get`, the
+   `fields(B)` bound, the second check, and `deox expand`.** Test:
+   `describe` and a field-wise equality over the std's structs; the
+   error for a field outside the bound; a body that moves one field
+   per iteration, accepted by both checks; visibility from another
+   package.
+2. **Union bounds and `match type`.** Test: exhaustiveness against the
+   bound; an arm outside the bound refused; an arm per field after
+   expansion.
+3. **`@tag`.** Test: tags read as constants; a tag on something that is
+   not a field refused.
+4. **Building values.** Test: a decoder for structs with nested
+   structs; a field given no value refused; a failure part way, under
+   the leak checker.
+5. **Constant evaluation of pure calls,** as an optimization first,
+   then where constants are required. Test: the same values on every
+   target; the step budget; an impure call named in the error.
+6. **`variants(T)`.**
+7. **Typed `json.encode`/`json.decode` and `sql` row mapping** on top of
+   it, measured for compile time against hand-written equivalents.
+
+## Open questions
+
+- **Recursive types.** `describe` on a type that contains itself
+  through `Option[ref T]` instantiates itself; the unrolling must stop
+  at the type, not at a depth. Ordinary generic recursion should
+  already handle it; this needs checking.
+- **Field order as API.** Unrolling in declaration order makes the
+  order observable (JSON key order, for one). It probably should be,
+  as Go's `encoding/json` does, but then reordering fields is a
+  visible change, and `deox doc` should say so.
+- **`fields(T)` for tuples and arrays.** Tuples could be structs with
+  fields `_0`, `_1`; arrays with a constant length could unroll over
+  indices. Neither is needed for the first users.
+- **Derived defaults.** Equality and hashing are derived today by the
+  compiler. Once `fields(T)` exists, they could be ordinary library
+  code; whether moving them is worth the compile time is unclear.
