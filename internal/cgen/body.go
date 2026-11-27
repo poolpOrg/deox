@@ -3292,11 +3292,43 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 		return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d }", ct, v.Index), consume)
 	}
 	fields := en.Underlying().(*types.Enum).Variants[v.Index].Fields
+	if payloads(en) > 1 {
+		// The union is zeroed and the variant then written into it,
+		// field by field, so that no byte of the value is left unset:
+		// a compound literal leaves the union's bytes past its
+		// variant indeterminate, and copied about and inlined, gcc 16
+		// reports them as maybe uninitialized where a caller reads
+		// another variant (a ? on a Result whose Err is the larger).
+		// The C compiler trims the zeroing to the bytes the fields do
+		// not cover.
+		name := g.tmp("t")
+		g.w("%s %s;", ct, name)
+		g.w("memset(&%s, 0, sizeof %s);", name, name)
+		g.w("%s.tag = %d;", name, v.Index)
+		for i, a := range args {
+			g.w("%s.u.%s.%s = %s;", name, variantC(v.Name), fieldName(fields[i], i), a)
+		}
+		if !consume && !isTrivial(en) {
+			g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: en, owned: true})
+		}
+		return name
+	}
 	var parts []string
 	for i, a := range args {
 		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), a))
 	}
 	return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d, .u.%s = { %s } }", ct, v.Index, variantC(v.Name), strings.Join(parts, ", ")), consume)
+}
+
+// payloads is how many variants of the enum en carry fields.
+func payloads(en *types.Named) int {
+	n := 0
+	for _, v := range en.Underlying().(*types.Enum).Variants {
+		if len(v.Fields) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // ---------------------------------------------------------------------------

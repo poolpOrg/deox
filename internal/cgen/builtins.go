@@ -845,8 +845,33 @@ func (g *Gen) errReturn(rt *types.Named) string {
 	return fmt.Sprintf("if (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };", g.cType(rt), g.ioError(rt.Args[1], "e"))
 }
 
-// ioError builds an io.Error from an errno value.
+// ioError builds an io.Error from an errno value, by a helper whose
+// result is zeroed and then filled in. Written as one expression, a
+// chain of ?: over compound literals of the enum, gcc 16 saw a union
+// it called maybe uninitialized wherever the builtin was inlined
+// (os.lstat into os.remove_all), which -Wmaybe-uninitialized is right
+// to stay on for elsewhere.
 func (g *Gen) ioError(t types.Type, errnoVar string) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		g.unsupported("io.Error layout")
+		return "0"
+	}
+	key := "ioerror:" + g.typeKey(n)
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("ajh_ioerror_" + g.mangle(n))
+		g.helpers[key] = name
+		ct := g.cType(n)
+		fmt.Fprintf(&g.protos, "static %s %s(int e);\n", ct, name)
+		fmt.Fprintf(&g.funcs, "static %s %s(int e) {\n\t%s r;\n\tmemset(&r, 0, sizeof r);\n\tr = %s;\n\treturn r;\n}\n\n", ct, name, ct, g.ioErrorExpr(n, "e"))
+	}
+	return name + "(" + errnoVar + ")"
+}
+
+// ioErrorExpr is the io.Error of errno value errnoVar, as one C
+// expression.
+func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 	n, ok := t.(*types.Named)
 	if !ok {
 		g.unsupported("io.Error layout")
