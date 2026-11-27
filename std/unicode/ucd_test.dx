@@ -48,17 +48,17 @@ fn nfkd(s: string) -> string { return normalize(s, Nfkd) }
 // A small generator, so the test depends on nothing.
 struct Xor { s: u64 }
 
-fn (x: inout Xor) next() -> u64 {
+fn (x: mut Xor) next() -> u64 {
     x.s = x.s ^ (x.s << 13)
     x.s = x.s ^ (x.s >> 7)
     x.s = x.s ^ (x.s << 17)
     return x.s
 }
 
-fn (x: inout Xor) below(n: u64) -> u64 { return x.next() % n }
+fn (x: mut Xor) below(n: u64) -> u64 { return x.next() % n }
 
 // Text that mixes scripts, marks, Hangul, emoji and broken bytes.
-fn random_text(x: inout Xor) -> string {
+fn random_text(x: mut Xor) -> string {
     mut sb = strbuf()
     for _ in 0..x.below(24) {
         let kind = x.below(10)

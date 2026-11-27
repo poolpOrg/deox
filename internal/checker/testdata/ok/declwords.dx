@@ -27,7 +27,7 @@ fn (t: Token) type() -> Kind {
     return t.type
 }
 
-fn (t: inout Token) retype(type: Kind) {
+fn (t: mut Token) retype(type: Kind) {
     t.type = type
 }
 

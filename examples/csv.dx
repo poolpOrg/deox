@@ -165,7 +165,7 @@ fn same(a: string, b: string, numeric: bool) -> bool {
 
 // ---- the steps of a query
 
-fn filter(t: inout Table, cond: string) -> Result[(), CsvError] {
+fn filter(t: mut Table, cond: string) -> Result[(), CsvError] {
     let parts = strings.split_n(cond, "=", 2)
     if parts.len() != 2 || (parts.get(0) or "").len() == 0 { return Err(BadFilter(cond.copy())) }
     let col = t.column(parts.get(0) or "")?
@@ -207,7 +207,7 @@ fn count_by(t: Table, name: string) -> Result[Table, CsvError] {
 
 // sort orders the rows by a column. Rows that tie keep their order,
 // descending too.
-fn sort(t: inout Table, name: string, desc: bool) -> Result[(), CsvError] {
+fn sort(t: mut Table, name: string, desc: bool) -> Result[(), CsvError] {
     let col = t.column(name)?
     let numeric = t.numeric(col)
     mut order = List[size]()
@@ -269,7 +269,7 @@ fn render(t: Table) -> string {
     return out.into_string()
 }
 
-fn render_row(out: inout strbuf, row: List[string], widths: List[size], right: List[bool]) {
+fn render_row(out: mut strbuf, row: List[string], widths: List[size], right: List[bool]) {
     mut parts = List[string]()
     for c in 0..row.len() {
         let w = widths.get(c) or 0

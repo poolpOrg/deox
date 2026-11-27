@@ -47,7 +47,7 @@ struct Broker {
 
 // send queues a line for one member without waiting; a member with a
 // full queue is marked slow and reaped after the command in hand.
-fn (b: inout Broker) send(id: int, line: string) {
+fn (b: mut Broker) send(id: int, line: string) {
     let m = b.members.get(id) or return
     select {
         case m.out <- line.copy():
@@ -58,7 +58,7 @@ fn (b: inout Broker) send(id: int, line: string) {
     }
 }
 
-fn (b: inout Broker) broadcast(room: string, line: string) {
+fn (b: mut Broker) broadcast(room: string, line: string) {
     let ids = (b.rooms.get(room) or return).copy()
     for id in ids { b.send(id, line) }
 }
@@ -88,7 +88,7 @@ fn (b: Broker) rooms_of(id: int) -> List[string] {
 }
 
 // leave takes a member out of a room; an empty room is forgotten.
-fn (b: inout Broker) leave(id: int, room: string) {
+fn (b: mut Broker) leave(id: int, room: string) {
     mut members = b.rooms.remove(room) or return
     mut kept = List[int]()
     for m in members {
@@ -99,7 +99,7 @@ fn (b: inout Broker) leave(id: int, room: string) {
 
 // remove forgets a member and tells its rooms. Closing the queue lets the
 // writer send what is queued and stop; cancelling stops it in mid-write.
-fn (b: inout Broker) remove(id: int, why: string, cancel: bool) {
+fn (b: mut Broker) remove(id: int, why: string, cancel: bool) {
     let rooms = b.rooms_of(id)
     let m = b.members.remove(id) or return
     for room in rooms {
@@ -120,7 +120,7 @@ fn valid_name(s: string) -> bool {
     return true
 }
 
-fn (b: inout Broker) rename(id: int, name: string) -> string {
+fn (b: mut Broker) rename(id: int, name: string) -> string {
     if !valid_name(name) { return "ERR a nick is 1 to 16 letters, digits, - or _" }
     for other in b.members.keys() {
         if other == id { continue }
@@ -141,7 +141,7 @@ fn (b: inout Broker) rename(id: int, name: string) -> string {
 }
 
 // run executes one command line for a member and returns the reply.
-fn (b: inout Broker) run(id: int, line: string) -> string {
+fn (b: mut Broker) run(id: int, line: string) -> string {
     let words = strings.split_n(strings.trim_space(line), " ", 3)
     let op = words.get(0) or ""
     let arg = words.get(1) or ""
@@ -173,7 +173,7 @@ fn (b: inout Broker) run(id: int, line: string) -> string {
     }
 }
 
-fn (b: inout Broker) apply(cmd: own Cmd) {
+fn (b: mut Broker) apply(cmd: own Cmd) {
     match own cmd {
         Attach(id, out, ctx) => {
             b.members.insert(id, Member{ nick: f"guest{id}", out: out, ctx: ctx })
@@ -307,7 +307,7 @@ struct Client {
 
 // listen records what the broker sends, up to and including its reply
 // to a command or its greeting, or up to the end of the connection.
-fn (c: inout Client) listen() {
+fn (c: mut Client) listen() {
     while let Some(line) = c.conn.read_line() or None {
         let last = strings.starts_with(line, "OK") || strings.starts_with(line, "ERR") || strings.starts_with(line, "HELLO")
         c.got.push(line)
@@ -316,7 +316,7 @@ fn (c: inout Client) listen() {
     c.got.push("(closed)")
 }
 
-fn (c: inout Client) call(line: string) -> Result[(), io.Error] {
+fn (c: mut Client) call(line: string) -> Result[(), io.Error] {
     c.conn.source().write(line + "\n")?
     c.listen()
     return Ok
@@ -330,7 +330,7 @@ fn connect(addr: string, name: string) -> Result[Client, io.Error] {
 }
 
 // play runs a script: each step is a client's number and its command.
-fn play[N: size](clients: inout List[Client], script: [N](int, string)) -> Result[(), io.Error] {
+fn play[N: size](clients: mut List[Client], script: [N](int, string)) -> Result[(), io.Error] {
     for (who, line) in script {
         mut c = clients.remove(size(who))
         c.call(line)?

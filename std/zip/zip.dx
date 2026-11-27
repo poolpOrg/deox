@@ -513,7 +513,7 @@ fn check(m: Member) -> Result[(), Error] {
 }
 
 // timestamp is the extended timestamp field, for times it can hold.
-fn timestamp(sb: inout strbuf, modified: int) {
+fn timestamp(sb: mut strbuf, modified: int) {
     if modified <= 0 || modified >= 2147483648 { return }
     binary.push_u16_le(&sb, 0x5455)
     binary.push_u16_le(&sb, 5)
@@ -552,13 +552,13 @@ fn local_header(c: Central, streamed: bool) -> string {
     return sb.into_string()
 }
 
-fn (w: inout Writer[W]) put(data: string) -> Result[(), Error] {
+fn (w: mut Writer[W]) put(data: string) -> Result[(), Error] {
     w.dst.write(data)?
     w.at += data.len()
     return Ok
 }
 
-fn (w: inout Writer[W]) ready() -> Result[(), Error] {
+fn (w: mut Writer[W]) ready() -> Result[(), Error] {
     if w.closed { return Err(Entry(why: "the archive is closed")) }
     if w.open { return Err(Entry(why: f"the member {w.cur.name} has not been ended")) }
     return Ok
@@ -568,7 +568,7 @@ fn (w: inout Writer[W]) ready() -> Result[(), Error] {
 // one the Writer has is reset when it is at that level already, which
 // keeps its tables, so a thousand small members cost one allocation
 // of them and not a thousand.
-fn (w: inout Writer[W]) fresh(level: int) {
+fn (w: mut Writer[W]) fresh(level: int) {
     let lv = if level < 0 || level > 9 { flate.default_level } else { level }
     if w.d.level() == lv {
         w.d.reset()
@@ -578,7 +578,7 @@ fn (w: inout Writer[W]) fresh(level: int) {
 }
 
 /// Writes one member whose content is data.
-pub fn (w: inout Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
     w.ready()?
     check(m)?
     mut c = central(m, 0o100000)
@@ -605,7 +605,7 @@ pub fn (w: inout Writer[W]) add(m: Member, data: string) -> Result[(), Error] {
 /// Writes a directory member; a slash is added to the name when it
 /// has none. m.mode of 0644, the default of member, is written as
 /// 0755.
-pub fn (w: inout Writer[W]) add_dir(m: Member) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) add_dir(m: Member) -> Result[(), Error] {
     w.ready()?
     check(m)?
     mut named = m.copy()
@@ -621,7 +621,7 @@ pub fn (w: inout Writer[W]) add_dir(m: Member) -> Result[(), Error] {
 
 /// Writes a symbolic link holding target, the way Unix zip tools
 /// store one: a member whose content is the target.
-pub fn (w: inout Writer[W]) add_symlink(m: Member, target: string) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) add_symlink(m: Member, target: string) -> Result[(), Error] {
     w.ready()?
     check(m)?
     mut linked = m.copy()
@@ -641,7 +641,7 @@ pub fn (w: inout Writer[W]) add_symlink(m: Member, target: string) -> Result[(),
 /// Starts a member whose content follows through write, in any number
 /// of pieces, until end(). Its sizes and CRC-32 are written after its
 /// data, in a data descriptor.
-pub fn (w: inout Writer[W]) begin(m: Member) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) begin(m: Member) -> Result[(), Error] {
     w.ready()?
     check(m)?
     mut c = central(m, 0o100000)
@@ -657,7 +657,7 @@ pub fn (w: inout Writer[W]) begin(m: Member) -> Result[(), Error] {
 // How much of a streamed member gathers before it is compressed.
 let gather: size = 262144
 
-fn (w: inout Writer[W]) emit(last: bool) -> Result[(), Error] {
+fn (w: mut Writer[W]) emit(last: bool) -> Result[(), Error] {
     let data = strings.join(w.pending, "")
     w.pending.clear()
     w.held = 0
@@ -672,7 +672,7 @@ fn (w: inout Writer[W]) emit(last: bool) -> Result[(), Error] {
 }
 
 /// Adds data to the member begin started.
-pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) write_some(data: string) -> Result[(), Error] {
     if !w.open { return Err(Entry(why: "no member has been begun")) }
     if data.len() == 0 { return Ok }
     w.cur.crc = hash.crc32_update(w.cur.crc, data)
@@ -685,7 +685,7 @@ pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
 
 /// write_some as the io.Writer interface spells it; a misuse comes
 /// back as io.Error.Data with the reason, which failure() has as well.
-pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
+pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
     return match w.write_some(data) {
         Ok(_)  => Ok
         Err(e) => {
@@ -705,7 +705,7 @@ pub fn (w: Writer[W]) failure() -> string {
 
 /// Ends the member begin started: the rest of its data, then the data
 /// descriptor.
-pub fn (w: inout Writer[W]) end() -> Result[(), Error] {
+pub fn (w: mut Writer[W]) end() -> Result[(), Error] {
     if !w.open { return Err(Entry(why: "no member has been begun")) }
     w.emit(true)?
     mut sb = strbuf()
@@ -728,7 +728,7 @@ pub fn (w: Writer[W]) sink() -> borrow W {
 /// Ends the archive: a member still open is ended, then the central
 /// directory is written, with the ZIP64 records when a size, an offset
 /// or the number of members needs them. Writes after it are refused.
-pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
+pub fn (w: mut Writer[W]) close() -> Result[(), Error] {
     if w.closed { return Ok }
     if w.open { w.end()? }
     w.closed = true

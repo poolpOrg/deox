@@ -76,7 +76,7 @@ struct Parser {
 }
 
 // One level deeper, for the group or the repeat at byte at.
-fn (p: inout Parser) enter(at: size) -> Result[(), Error] {
+fn (p: mut Parser) enter(at: size) -> Result[(), Error] {
     if p.depth >= max_nesting { return Err(TooDeep(at: at, limit: max_nesting)) }
     p.depth += 1
     return Ok
@@ -116,7 +116,7 @@ fn class_escape(c: u8) -> Option[Node] {
 }
 
 // Every byte outside rs, as ranges: what \D, \W or \S adds to a class.
-fn push_complement(ranges: inout List[(u8, u8)], rs: List[(u8, u8)]) {
+fn push_complement(ranges: mut List[(u8, u8)], rs: List[(u8, u8)]) {
     mut start = -1
     for b in 0..256 {
         mut inside = false
@@ -133,7 +133,7 @@ fn push_complement(ranges: inout List[(u8, u8)], rs: List[(u8, u8)]) {
     if start >= 0 { ranges.push((u8.truncate(start), 255)) }
 }
 
-fn (p: inout Parser) parse_class() -> Result[Node, Error] {
+fn (p: mut Parser) parse_class() -> Result[Node, Error] {
     let open = p.pos
     p.pos += 1
     mut negate = false
@@ -183,7 +183,7 @@ fn (p: inout Parser) parse_class() -> Result[Node, Error] {
     return Ok(Class(ranges: ranges, negate: negate))
 }
 
-fn (p: inout Parser) parse_atom() -> Result[Node, Error] {
+fn (p: mut Parser) parse_atom() -> Result[Node, Error] {
     let c = p.peek() or return fail(p.pos, "expected an atom")
     if c == 40 {
         // (
@@ -202,7 +202,7 @@ fn (p: inout Parser) parse_atom() -> Result[Node, Error] {
 
 // An atom that is not a group: it holds no other node, so its frame
 // is not one the nesting multiplies.
-fn (p: inout Parser) parse_leaf(c: u8) -> Result[Node, Error] {
+fn (p: mut Parser) parse_leaf(c: u8) -> Result[Node, Error] {
     if c == 91 { return p.parse_class() }
     p.pos += 1
     if c == 46 { return Ok(Any) }
@@ -220,7 +220,7 @@ fn (p: inout Parser) parse_leaf(c: u8) -> Result[Node, Error] {
     return Ok(Lit(byte: c))
 }
 
-fn (p: inout Parser) parse_repeat() -> Result[Node, Error] {
+fn (p: mut Parser) parse_repeat() -> Result[Node, Error] {
     mut node = p.parse_atom()?
     // The first operator repeats the atom; each one after it repeats a
     // repeat, a level deeper for the compiler and for the tree's drop.
@@ -239,7 +239,7 @@ fn (p: inout Parser) parse_repeat() -> Result[Node, Error] {
     return Ok(node)
 }
 
-fn (p: inout Parser) parse_concat() -> Result[Node, Error] {
+fn (p: mut Parser) parse_concat() -> Result[Node, Error] {
     mut parts = List[Node]()
     loop {
         let c = p.peek() or 0
@@ -250,7 +250,7 @@ fn (p: inout Parser) parse_concat() -> Result[Node, Error] {
     return Ok(Concat(parts: parts))
 }
 
-fn (p: inout Parser) parse_alt() -> Result[Node, Error] {
+fn (p: mut Parser) parse_alt() -> Result[Node, Error] {
     mut parts = List[Node]()
     parts.push(p.parse_concat()?)
     while (p.peek() or 0) == 124 {
@@ -289,7 +289,7 @@ struct Program {
     slots: int
 }
 
-fn (prog: inout Program) emit(i: own Inst) -> int {
+fn (prog: mut Program) emit(i: own Inst) -> int {
     prog.insts.push(i)
     return int(prog.insts.len()) - 1
 }
@@ -298,7 +298,7 @@ fn (prog: inout Program) emit(i: own Inst) -> int {
 // keeps its frame small: what an alternation or a repeat needs lives
 // in compile_alt and compile_repeat.
 
-fn (prog: inout Program) compile(n: Node) {
+fn (prog: mut Program) compile(n: Node) {
     match n {
         Lit(b)                  => { discard prog.emit(Byte(b: b)) }
         Any                     => { discard prog.emit(Any) }
@@ -312,7 +312,7 @@ fn (prog: inout Program) compile(n: Node) {
     }
 }
 
-fn (prog: inout Program) compile_ref(n: ref Node) {
+fn (prog: mut Program) compile_ref(n: ref Node) {
     match n {
         Lit(b)                  => { discard prog.emit(Byte(b: b)) }
         Any                     => { discard prog.emit(Any) }
@@ -326,13 +326,13 @@ fn (prog: inout Program) compile_ref(n: ref Node) {
     }
 }
 
-fn (prog: inout Program) compile_group(inner: ref Node, index: int) {
+fn (prog: mut Program) compile_group(inner: ref Node, index: int) {
     discard prog.emit(Save(slot: 2 * index))
     prog.compile_ref(inner)
     discard prog.emit(Save(slot: 2 * index + 1))
 }
 
-fn (prog: inout Program) compile_alt(parts: List[Node]) {
+fn (prog: mut Program) compile_alt(parts: List[Node]) {
     // Split to each alternative in turn; every branch jumps past the rest.
     mut jumps = List[int]()
     for i in 0..parts.len() {
@@ -350,7 +350,7 @@ fn (prog: inout Program) compile_alt(parts: List[Node]) {
     for j in jumps { prog.insts[size(j)] = Jmp(to: end) }
 }
 
-fn (prog: inout Program) compile_repeat(inner: ref Node, min: int, max: int) {
+fn (prog: mut Program) compile_repeat(inner: ref Node, min: int, max: int) {
     for _ in 0..min { prog.compile_ref(inner) }
     if max < 0 {
         // L1: split L2, L3; L2: inner; jmp L1; L3:
@@ -421,7 +421,7 @@ fn literal_prefix(prog: Program) -> string {
 // returns false, and the marks mean nothing, when a match can start
 // at any position: the program reaches Match, an anchor or Any before
 // consuming a byte, or a class that takes every byte.
-fn first_bytes(prog: Program, first: inout List[bool]) -> bool {
+fn first_bytes(prog: Program, first: mut List[bool]) -> bool {
     mut seen = List.filled(prog.insts.len(), false)
     mut work = List[int]()
     work.push(0)
@@ -497,14 +497,14 @@ fn threads(n: size) -> Threads {
 // The set a branch of add runs under: the caller's, at `at` in src, or
 // one a Save made on the way, at `set` in ts.sets. keep appends a copy
 // to ts.caps, for a thread; fork to ts.sets, for a Save to write into.
-fn (ts: inout Threads) keep(set: int, src: List[int], at: size, slots: size) {
+fn (ts: mut Threads) keep(set: int, src: List[int], at: size, slots: size) {
     for i in 0..slots {
         let v = if set < 0 { src.get(at + i) or -1 } else { ts.sets.get(size(set) + i) or -1 }
         ts.caps.push(v)
     }
 }
 
-fn (ts: inout Threads) fork(set: int, src: List[int], at: size, slots: size) {
+fn (ts: mut Threads) fork(set: int, src: List[int], at: size, slots: size) {
     for i in 0..slots {
         let v = if set < 0 { src.get(at + i) or -1 } else { ts.sets.get(size(set) + i) or -1 }
         ts.sets.push(v)
@@ -526,7 +526,7 @@ fn in_class(ranges: List[(u8, u8)], negate: bool, b: u8) -> bool {
 // thousand alternatives is a chain of ten thousand such instructions,
 // and must not be ten thousand frames. The captures it starts under are
 // the slots ints at `at` in src.
-fn add(prog: Program, ts: inout Threads, step: int, start: int, src: List[int], at: size, text: string, pos: size) {
+fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at: size, text: string, pos: size) {
     let slots = size(prog.slots)
     mut pc = start
     mut set = -1
@@ -580,7 +580,7 @@ fn add(prog: Program, ts: inout Threads, step: int, start: int, src: List[int], 
 // pos, and those it is go on into nxt at pos + 1. The captures of the
 // first thread to match, if one does; the threads after it are dropped,
 // having lower priority.
-fn (re: Regex) step(cur: Threads, nxt: inout Threads, step: int, text: string, pos: size) -> Option[List[int]] {
+fn (re: Regex) step(cur: Threads, nxt: mut Threads, step: int, text: string, pos: size) -> Option[List[int]] {
     for t in cur.list {
         match re.prog.insts.get(size(t.pc)) or Match {
             Byte(b)        => { if pos < text.len() && text[pos] == b { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
@@ -601,7 +601,7 @@ fn (re: Regex) step(cur: Threads, nxt: inout Threads, step: int, text: string, p
 // are empty before and after, with step counting on from the last
 // search so that seen never needs resetting: find_all keeps one pair
 // over all its matches. empty is a set of slots -1s.
-fn (re: Regex) run_in(a: inout Threads, b: inout Threads, step: inout int, empty: List[int], text: string, from: size) -> Option[List[int]] {
+fn (re: Regex) run_in(a: mut Threads, b: mut Threads, step: mut int, empty: List[int], text: string, from: size) -> Option[List[int]] {
     mut best: Option[List[int]] = None
     mut pos = from
     mut flip = false  // whether b holds the current threads and a the next
@@ -656,7 +656,7 @@ fn (re: Regex) run(text: string) -> Option[List[int]] {
 
 // add_pc is add without captures, for a yes-or-no answer; work is its
 // list of branches not yet taken, empty between calls.
-fn add_pc(prog: Program, pcs: inout List[int], seen: inout List[int], work: inout List[int], step: int, start: int, text: string, pos: size) {
+fn add_pc(prog: Program, pcs: mut List[int], seen: mut List[int], work: mut List[int], step: int, start: int, text: string, pos: size) {
     mut pc = start
     loop {
         mut next = -1

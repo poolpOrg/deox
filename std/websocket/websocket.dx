@@ -417,7 +417,7 @@ pub fn (s: Sender) binary_writer() -> Result[MessageWriter, Error] {
 }
 
 // Sends one frame of the message; last ends it.
-fn (w: inout MessageWriter) part(data: string, last: bool) -> Result[(), Error] {
+fn (w: mut MessageWriter) part(data: string, last: bool) -> Result[(), Error] {
     if w.opcode == op_text && (!w.text.feed(data) || (last && !w.text.complete())) { return Err(InvalidUtf8) }
     let opcode = if w.started { op_continuation } else { w.opcode }
     let rsv1 = w.packed && !w.started
@@ -441,7 +441,7 @@ fn (w: inout MessageWriter) part(data: string, last: bool) -> Result[(), Error] 
 
 /// Writes the next part of the message as one frame. A text message's
 /// parts may cut a character in two; the whole must be UTF-8.
-pub fn (w: inout MessageWriter) write(data: string) -> Result[(), Error] {
+pub fn (w: mut MessageWriter) write(data: string) -> Result[(), Error] {
     return w.part(data, false)
 }
 
@@ -609,7 +609,7 @@ pub fn (c: Conn) binary_writer() -> Result[MessageWriter, Error] {
 }
 
 // More bytes from the peer, behind what is not parsed yet.
-fn (c: inout Conn) fill(stop: chan ()) -> Result[(), Error] {
+fn (c: mut Conn) fill(stop: chan ()) -> Result[(), Error] {
     let chunk = match c.raw.recv(stop) {
         Ok(chunk) => chunk
         Err(e)    => return Err(match e {
@@ -630,7 +630,7 @@ fn (c: inout Conn) fill(stop: chan ()) -> Result[(), Error] {
 // The next frame, whole and unmasked. Its length is checked against
 // the limits before a byte of its payload is kept. A stop leaves what
 // was read so far in place, and the next call goes on from there.
-fn (c: inout Conn) next_frame(stop: chan ()) -> Result[(Header, string), Error] {
+fn (c: mut Conn) next_frame(stop: chan ()) -> Result[(Header, string), Error] {
     if !c.reading {
         loop {
             match parse_header(c.buf, c.pos) {
@@ -688,7 +688,7 @@ fn code_for(e: Error) -> int {
 // why, when the error is the peer's doing and none went out yet, and
 // then the connection itself. A read that was only stopped ends
 // nothing.
-fn (c: inout Conn) fail(e: own Error) -> Error {
+fn (c: mut Conn) fail(e: own Error) -> Error {
     match e {
         Cancelled => return e
         _         => { }
@@ -703,7 +703,7 @@ fn (c: inout Conn) fail(e: own Error) -> Error {
 // What is left to do once both close frames have passed: the server
 // closes the connection; the client gives the server close_timeout to
 // do so, as the protocol asks, and then closes it itself.
-fn (c: inout Conn) hang_up() {
+fn (c: mut Conn) hang_up() {
     if !c.server {
         let limit = time.after(c.close_timeout)
         loop {
@@ -716,7 +716,7 @@ fn (c: inout Conn) hang_up() {
 
 // The peer's close frame: it is answered unless this side spoke first,
 // and the connection ends. The result is the error read reports.
-fn (c: inout Conn) closed_by_peer(payload: string) -> Error {
+fn (c: mut Conn) closed_by_peer(payload: string) -> Error {
     let (code, reason) = match parse_close(payload) {
         Ok(said) => said
         Err(e)   => return c.fail(e)
@@ -730,7 +730,7 @@ fn (c: inout Conn) closed_by_peer(payload: string) -> Error {
 
 // One frame taken into the message in progress; the message when the
 // frame completes one.
-fn (c: inout Conn) take(h: Header, payload: string) -> Result[Option[Message], Error] {
+fn (c: mut Conn) take(h: Header, payload: string) -> Result[Option[Message], Error] {
     if h.opcode == op_ping {
         // A pong that cannot be sent shows at the next read.
         discard c.tx.control(op_pong, payload)
@@ -778,19 +778,19 @@ fn (c: inout Conn) take(h: Header, payload: string) -> Result[Option[Message], E
 /// abnormal. What breaks the protocol or the limits ends the
 /// connection with a close frame that says so. Once a read has failed
 /// for any of these, every later one fails the same way.
-pub fn (c: inout Conn) read() -> Result[Message, Error] {
+pub fn (c: mut Conn) read() -> Result[Message, Error] {
     let never = c.tx.never.copy()
     return c.read_until(never)
 }
 
 /// read, given up with Cancelled once ctx is done. Nothing is lost:
 /// the next read goes on where this one stopped.
-pub fn (c: inout Conn) read_ctx(ctx: context.Context) -> Result[Message, Error] {
+pub fn (c: mut Conn) read_ctx(ctx: context.Context) -> Result[Message, Error] {
     return c.read_until(ctx.done())
 }
 
 /// read, given up with Cancelled once stop receives or closes.
-pub fn (c: inout Conn) read_until(stop: chan ()) -> Result[Message, Error] {
+pub fn (c: mut Conn) read_until(stop: chan ()) -> Result[Message, Error] {
     if let Some(e) = c.failed { return Err(e.copy()) }
     loop {
         let (h, payload) = match c.next_frame(stop) {

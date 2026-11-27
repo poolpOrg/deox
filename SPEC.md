@@ -257,13 +257,13 @@ leaves through `return`, `break`, `continue` or `panic` is moved on
 that path only, so `let v = lookup() or return cache` leaves `cache`
 usable where the lookup succeeded. A borrow local records
 the places it derives from and lives until its scope ends; while it
-lives, assigning to a place that overlaps one of them, calling an inout
+lives, assigning to a place that overlaps one of them, calling a mut
 method on it, passing it as `&x`, or moving it is an error that names
 the borrow (the exact rule is under Exclusivity below). Within one
 call, `&x` may not appear together with any other use of a place that
 overlaps `x`, and the
 rule reaches into the operands: a closure passed to a call that holds
-`x` by inout may not use `x`, and an operand that changes `x` may not
+`x` by mut may not use `x`, and an operand that changes `x` may not
 sit beside one that borrows from inside it, as in
 `xs[0].push(grow(&xs))`. Operands are evaluated left to right in both
 backends, and outside a call an operand that is read where it lies may
@@ -275,7 +275,7 @@ counts the borrows kept through `ref mut` handles, every form of them
 (a `let`, the bindings of a `match`, an `if let` or a `while let`, a
 `for` loop) and in every box on the way; a change through a handle
 requires the count to be what the checker has accounted for through
-that same handle place, and an inout method call through a handle, on
+that same handle place, and a mut method call through a handle, on
 the object or on one of its fields, holds it exclusively for the call,
 so a borrow or a change made through another handle meanwhile traps
 with a message naming the rule (the exact rule is under Exclusivity
@@ -304,9 +304,10 @@ Every parameter has one of three modes, written in the signature:
   it except as a derived borrow (below). If it needs to keep the value it
   makes an **explicit copy**, and that is where the increment appears,
   visibly, at the point of need.
-- **Mutable borrow.** As above with exclusive access: for the duration of
-  the call nothing else may read or write the caller's value.
-- **Move.** Ownership transfers; no count traffic, the handle changes hands.
+- **Mutable borrow**, written `mut`, the keyword that means "this may
+  change" wherever it appears. As above with exclusive access: for the
+  duration of the call nothing else may read or write the caller's value.
+- **Move**, written `own`. Ownership transfers; no count traffic, the handle changes hands.
   The callee may store, return, or send it. The caller cannot use it
   afterwards and the compiler rejects any attempt.
 
@@ -396,7 +397,7 @@ borrow is scoped, the compiler checks this statically.
 
 A **place** is a variable and the sequence of field names selected under
 it: `b`, `b.members`, `s.config.limits`. The variable may be a local, an
-`own` or `inout` parameter, or a borrowed one. A borrow records the place
+`own` or `mut` parameter, or a borrowed one. A borrow records the place
 it was taken from, and a place stands for everything stored under it.
 
 > Two places **conflict** when they are rooted at the same variable and
@@ -407,12 +408,12 @@ it was taken from, and a place stands for everything stored under it.
 While a borrow lives, each of these is refused when its place conflicts
 with a place the borrow holds: assigning to the place or through it,
 passing it as `&p`, calling a method on it that takes its receiver by
-`inout` or `own`, and moving it. An operation on a whole variable
-(`x = y`, `&x`, an `inout` method called on `x`, passing `x` by `own`)
+`mut` or `own`, and moving it. An operation on a whole variable
+(`x = y`, `&x`, a `mut` method called on `x`, passing `x` by `own`)
 has the place `x` and so conflicts with every borrow under `x`: the
 callee may touch any field. Sibling fields never conflict, so inside a
 method `let m = b.members.get(id)` leaves `b.slow.push(id)` free, while
-`b.note(id)`, which takes all of `b` by `inout`, stays refused until `m`
+`b.note(id)`, which takes all of `b` by `mut`, stays refused until `m`
 goes out of scope.
 
 Only field names extend a path, and a tuple's positions are field
@@ -482,13 +483,13 @@ assignment ran last is not known where `s` is used next. Narrowing,
 `s = s[1..]`, adds nothing and is allowed anywhere. A view of something
 new must outlive the variable, and cannot be taken up inside a loop or a
 closure that the variable was declared outside of, where code already
-checked would run again with the new view in place. An `inout` slice
+checked would run again with the new view in place. A `mut` slice
 parameter may only be narrowed: the caller goes on tracking its variable
 as a view of what it passed. Its argument is a slice variable, `&s`, or
 a view made for the call, `&xs[a..b]` or `&xs[..]`, of an array, a List
 or another slice that the caller may change: a mutable borrow of `xs`
 for the call, under the rules of any `&` argument, through which the
-callee writes the caller's elements (`fn zero(buf: inout []u8)`). An
+callee writes the caller's elements (`fn zero(buf: mut []u8)`). An
 array or a List is not passed whole, `&xs`: write `&xs[..]`. A function returns a slice only as a borrow
 derived from a borrowed parameter, which may itself be a slice. Writing
 through a slice variable, `s[0] = x`, changes what it views: it is in
@@ -525,7 +526,7 @@ operands: one that changes a place may not sit beside one that borrows
 from inside a conflicting place, as in `xs[0].push(grow(&xs))`, while
 `f(x.a, grow(&x.b))` is allowed. A closure passed to the call uses,
 whole, each variable it captures: it may not use a variable the call
-holds by inout or takes by own, it may not change one that another
+holds by mut or takes by own, it may not change one that another
 operand borrows, and its body may not mutate a variable while a borrow
 of it lives outside the closure. A slice argument is a use of what it
 views, written `xs[a..b]` or made from a list or an array.
@@ -672,13 +673,13 @@ A number, a bool or a raw pointer is copied where it is read and never
 counts; a larger value that is trivial to copy does, since a callee may
 be handed it where it lies. A place passed by `&` through a handle
 counts the same way from where it is located, and for the call itself
-the object is held exclusively, as by an inout method: the callee may
+the object is held exclusively, as by a mut method: the callee may
 read it through another handle, and may neither change it nor keep a
 borrow of it that way while it writes through the place. Two places
 passed by `&` through the same handle place, `swap(&h.a, &h.b)`, share
 one hold.
 
-A change through a handle, an assignment, a `&` argument, an inout
+A change through a handle, an assignment, a `&` argument, a mut
 method on the object or on one of its fields, checks the count of its
 box. It may find exactly the borrows the checker has accounted for:
 those live in the same function that were read through the same handle
@@ -726,26 +727,26 @@ asked for with `own` before the subject, in `match`, `if let` and
 `while let` (SYNTAX.md §20): the variable is consumed whether or not
 the pattern matches, and what no binding takes is dropped there.
 
-Changing a payload where it lies is asked for with `inout` in the same
-place: `match inout x`, `if let P = inout x`, `while let P = inout x`.
+Changing a payload where it lies is asked for with `mut` in the same
+place: `match mut x`, `if let P = mut x`, `while let P = mut x`.
 The subject is then a place the function may change, as `&x` asks of
 an argument, and each binding is that part of the subject itself, with
-the standing of an `inout` parameter: it is assigned, passed by `&`
-and is the receiver of `inout` methods, and it cannot be moved out of.
+the standing of a `mut` parameter: it is assigned, passed by `&`
+and is the receiver of `mut` methods, and it cannot be moved out of.
 It is the third of the three words a parameter has, and it means the
-same thing: a borrow by default, `own` to take, `inout` to change. A
+same thing: a borrow by default, `own` to take, `mut` to change. A
 binding holds the part it names for as long as it is in scope, as a
 mutable borrow at a call does for the call: the subject cannot be
 assigned, moved or dropped under it, a call cannot be handed the
 binding by `&` and the subject besides, and the bindings of one arm
 hold separate parts (`x.Rect.w` and `x.Rect.h`), so one does not lock
 out the other. That holds for a subject that is an element or a map
-entry too, `match inout xs[i]`, though an index ends the static path
+entry too, `match mut xs[i]`, though an index ends the static path
 (§2.9): the element is located once, for the match, so the parts its
 pattern names are as apart as the fields of a variable, while the
 collection itself is held whole, against a push, another index or a
 second match of it, for as long as a binding lives. A binding that is
-itself matched with `inout` holds what that match binds inside it:
+itself matched with `mut` holds what that match binds inside it:
 assigning it under them is refused. An arm that binds nothing may replace the subject,
 which is how a state machine steps: `Idle => state = State.Running(0)`.
 The subject is not reached through a `ref mut` handle, where
@@ -807,7 +808,7 @@ and that copy is the only place a count moves.
   what the rule against implicit conversions is there to prevent. It stops
   at the call: a slice that is stored in a `let` or returned is written
   `a[..]`, because there the borrow outlives the expression and should be
-  seen; `inout` and `own` parameters take what they name; and a spawned
+  seen; `mut` and `own` parameters take what they name; and a spawned
   task takes no slice at all, since it may outlive what the slice borrows.
 - **Inferred locally.** Types of locals are inferred from their initialiser;
   function signatures, struct fields, and package-level declarations are
@@ -963,10 +964,10 @@ owns its box is another handle to the same box; of one that is lent a
 plain value it is a box of its own over a copy of the value, since the
 value stays its lender's, and it panics if the value's type cannot be
 copied (it has a `drop` or holds something that cannot be): a function
-that keeps what it is given says `own`. An `inout` parameter of an
+that keeps what it is given says `own`. A `mut` parameter of an
 interface type takes an interface value to change in place, not a
 plain one: that is what a type parameter is for, `fn fill[W:
-Writer](w: inout W)`.
+Writer](w: mut W)`.
 
 **Constant parameters, integers only.** A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type
@@ -1126,7 +1127,7 @@ and a call that leaves the argument out calls it; it is inlined, it is
 a block of its own to coverage, and a panic in it is traced at the
 default's line.
 
-A parameter with a default is a borrow: an `inout` argument is a place
+A parameter with a default is a borrow: a `mut` argument is a place
 of the caller's and an `own` argument a value the caller gives up, and
 a call names both. Its type is written out and does not depend on a
 type parameter, since the default is one expression of one type; a
@@ -2256,10 +2257,10 @@ absent is a panic, `key not found`, as an index out of range is;
 `get` stays the lookup that answers `None`. The key of a lookup is
 borrowed. `m[k] = v` as a whole assignment is `m.insert(k, v)`: it
 inserts or replaces, drops the value it replaces, and moves `k` in.
-`m.update(k, f)` runs `f: fn(inout V)` on the stored value and says
+`m.update(k, f)` runs `f: fn(mut V)` on the stored value and says
 whether the key was there; `m.upsert(k, init, f)` inserts `init`
 first when it was not. The closure gets the value and nothing else:
-the call holds the map by inout, so a closure that uses the map is
+the call holds the map by mut, so a closure that uses the map is
 refused, which is why the table cannot grow under the value. A
 counter is `if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }`,
 which copies the key only the first time. There is no `add(k, delta)`:
@@ -2836,7 +2837,7 @@ signatures and C-layout types at the boundary.
 - **First backend: C.** Emitting C gives every platform, a debugger, and a
   readable intermediate on day one. Codegen quality is not a concern while the
   language is still moving.
-- **Calling convention.** An `inout` parameter is a pointer to the
+- **Calling convention.** A `mut` parameter is a pointer to the
   caller's place, and an `own` parameter is the value, which the callee
   holds from then on. A borrowed parameter, the default mode, is the
   value when it is small, a number, a handle, a slice, a string, a
@@ -2969,7 +2970,7 @@ signatures and C-layout types at the boundary.
   `deox fix PATH` checks a package and makes the fixes its errors
   carry: an error whose message names the one change that removes it
   (`var` for `mut`, `let mut`, a `let` that is assigned, `&` on an
-  argument to an inout parameter, `.copy()` on a borrow that must be
+  argument to a mut parameter, `.copy()` on a borrow that must be
   owned, `[]` where a List is wanted, a spawned call of a closure, the
   import of the one package a name can mean, an import nothing uses)
   holds the edit, as offsets into the file. It checks again after each
@@ -3468,7 +3469,7 @@ programs, the word counter, the HTTP server, the Lisp interpreter and
 the key-value server in `examples/`, have been written against the
 implementation. The key-value server, an owner task for a map answering
 over channels and a thousand connection tasks, found one checker gap
-(a counted field of an inout parameter could not be assigned, only
+(a counted field of a mut parameter could not be assigned, only
 op-assigned) and nothing else. The server
 needed three string functions and found a temporary leaked past a `?`
 that succeeded. The interpreter found two syntax frictions, now removed
@@ -3502,7 +3503,7 @@ after the first turn. The scheduler starved a task woken by a timer
 while others handed work to each other on one worker. The checker
 swallowed a syntax error inside an f-string along with its statement,
 bound a package-level constant named in a pattern instead of comparing
-it, refused an inout call through an indexed local, and refused a
+it, refused a mut call through an indexed local, and refused a
 function ending in a select whose cases all return. A user `compare()`
 was checked and not compiled. Added because they were missed: struct
 patterns, to take an owned struct apart; equality of lists; a format

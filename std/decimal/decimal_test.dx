@@ -173,7 +173,7 @@ fn bad[T](r: Result[T, Error]) -> bool {
 
 struct Xor { s: u64 }
 
-fn (x: inout Xor) next() -> u64 {
+fn (x: mut Xor) next() -> u64 {
     x.s = x.s ^ (x.s << 13)
     x.s = x.s ^ (x.s >> 7)
     x.s = x.s ^ (x.s << 17)
@@ -181,7 +181,7 @@ fn (x: inout Xor) next() -> u64 {
 }
 
 // The operand generator of scripts/decimal_vectors.py.
-fn draw(r: inout Xor) -> Decimal {
+fn draw(r: mut Xor) -> Decimal {
     let kind = r.next() % 6
     let n = size(1 + r.next() % 38)
     let x = r.next()

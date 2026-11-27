@@ -135,7 +135,7 @@ fn longest(xs: ..string) -> borrow string {
     return xs[best]
 }
 
-fn (c: inout Counter) add(amounts: ..int) {
+fn (c: mut Counter) add(amounts: ..int) {
     for a in amounts { c.hits += a }
 }
 
@@ -145,7 +145,7 @@ fn count_all(lists: ..List[int]) -> size {
     return n
 }
 
-fn bump(n: inout int) -> int {
+fn bump(n: mut int) -> int {
     n += 1
     return n
 }

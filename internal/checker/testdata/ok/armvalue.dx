@@ -54,7 +54,7 @@ fn owned(o: Option[string], loud: bool) -> string {
 }
 
 // As a statement the same shape runs for its effects.
-fn count(o: Option[int], evens: inout int, odds: inout int) {
+fn count(o: Option[int], evens: mut int, odds: mut int) {
     match o {
         Some(n) => {
             let m = n + 0

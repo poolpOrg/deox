@@ -122,14 +122,14 @@ fn ask(port: int) -> Result[i64, sql.Error] {
 
 struct Xor { s: u64 }
 
-fn (x: inout Xor) next() -> u64 {
+fn (x: mut Xor) next() -> u64 {
     x.s = x.s ^ (x.s << 13)
     x.s = x.s ^ (x.s >> 7)
     x.s = x.s ^ (x.s << 17)
     return x.s
 }
 
-fn damaged(x: inout Xor, s: string) -> string {
+fn damaged(x: mut Xor, s: string) -> string {
     mut sb = strbuf()
     let cut = x.next() % 4 == 0
     let stop = size(x.next() % u64(s.len() + 1))

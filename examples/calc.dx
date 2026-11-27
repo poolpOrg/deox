@@ -175,7 +175,7 @@ fn power(op: Op) -> (int, int) {
     }
 }
 
-fn (p: inout Parser) primary() -> Result[ref Expr, CalcError] {
+fn (p: mut Parser) primary() -> Result[ref Expr, CalcError] {
     let pos = p.peek().pos
     let tok = p.tok().copy()
     match own tok {
@@ -214,7 +214,7 @@ fn (p: inout Parser) primary() -> Result[ref Expr, CalcError] {
     }
 }
 
-fn (p: inout Parser) expr(min: int) -> Result[ref Expr, CalcError] {
+fn (p: mut Parser) expr(min: int) -> Result[ref Expr, CalcError] {
     mut lhs = p.primary()?
     loop {
         let pos = p.peek().pos
@@ -320,7 +320,7 @@ fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -> Result
 // run_line evaluates one line and returns what to print. What stands
 // before an = was parsed as an expression: a name there is a variable
 // to set, a call of names is a function to define.
-fn run_line(s: inout Session, line: string) -> Result[string, CalcError] {
+fn run_line(s: mut Session, line: string) -> Result[string, CalcError] {
     mut p = Parser{ toks: lex(line)?, at: 0 }
     let head = p.expr(0)?
     let at = p.peek().pos
@@ -358,7 +358,7 @@ fn run_line(s: inout Session, line: string) -> Result[string, CalcError] {
 }
 
 // report prints a line's result, or its mistake under a caret.
-fn report(s: inout Session, line: string, echo: bool) {
+fn report(s: mut Session, line: string, echo: bool) {
     if strings.trim_space(line).len() == 0 { return }
     if echo { print(f"> {line}") }
     match run_line(&s, line) {

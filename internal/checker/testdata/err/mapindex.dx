@@ -1,7 +1,7 @@
 // m[k] on a Map follows the rules of a list element (SPEC §2.9): a
-// borrow from it freezes the map, and what holds the map by inout keeps
+// borrow from it freezes the map, and what holds the map by mut keeps
 // everything else away from it.
-fn grow(m: inout Map[int, List[int]]) -> int {
+fn grow(m: mut Map[int, List[int]]) -> int {
     for i in 0..100 { m.insert(i + 10, List[int]()) }
     return 1
 }
@@ -13,10 +13,10 @@ fn main() {
     // The closure of update and upsert gets the value and nothing else:
     // it cannot grow the map under the value it was handed.
     discard m.update(1, fn(v) {
-        m.insert(2, List[int]())  // ERROR "this closure uses m, which the call holds by inout"
+        m.insert(2, List[int]())  // ERROR "this closure uses m, which the call holds by mut"
     })
     m.upsert(1, List[int](), fn(v) {
-        v.push(int(m.len()))  // ERROR "this closure uses m, which the call holds by inout"
+        v.push(int(m.len()))  // ERROR "this closure uses m, which the call holds by mut"
     })
     discard m.update(1, fn(v) { v.push(1) })
 

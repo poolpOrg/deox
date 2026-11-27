@@ -4,33 +4,33 @@ struct Bag {
     items: List[List[int]]
 }
 
-fn (b: inout Bag) each_first(f: fn(inout List[int])) {
+fn (b: mut Bag) each_first(f: fn(mut List[int])) {
     if b.items.len() > 0 { f(&b.items[0]) }
 }
 
-fn grow(xs: inout List[List[int]]) -> int {
+fn grow(xs: mut List[List[int]]) -> int {
     for _ in 0..100 { xs.push(List[int]()) }
     return 1
 }
 
 fn total(row: List[int], extra: int) -> int { return int(row.len()) + extra }
 
-fn bump(x: inout int, f: fn(inout int)) { f(&x) }
+fn bump(x: mut int, f: fn(mut int)) { f(&x) }
 
 fn main() {
     mut b = Bag{ items: List[List[int]]() }
     b.items.push(List[int]())
     b.each_first(fn(row) {
-        b.items.push(List[int]())  // ERROR "this closure uses b, which the call holds by inout"
+        b.items.push(List[int]())  // ERROR "this closure uses b, which the call holds by mut"
     })
     b.each_first(fn(row) {
-        row.push(int(b.items.len()))  // ERROR "this closure uses b, which the call holds by inout"
+        row.push(int(b.items.len()))  // ERROR "this closure uses b, which the call holds by mut"
     })
     b.each_first(fn(row) { row.push(1) })
 
     mut n = 1
     bump(&n, fn(x) {
-        x += n  // ERROR "this closure uses n, which the call holds by inout"
+        x += n  // ERROR "this closure uses n, which the call holds by mut"
     })
 
     mut xs = List[List[int]]()
@@ -51,4 +51,4 @@ fn main() {
     xs[0].push(2)
 }
 
-fn grow_row(row: inout List[int]) { row.push(1) }
+fn grow_row(row: mut List[int]) { row.push(1) }

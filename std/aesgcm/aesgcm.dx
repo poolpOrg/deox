@@ -167,7 +167,7 @@ pub fn new(key: string) -> Result[Cipher, aead.Error] {
 // mix folds one block, given as two big-endian words, into the GHASH
 // state y: y = (y ^ block) * H in GF(2^128), in GCM's reflected
 // representation.
-fn (c: Cipher) mix(y: inout [2]u64, b1: u64, b0: u64) {
+fn (c: Cipher) mix(y: mut [2]u64, b1: u64, b0: u64) {
     let y1 = y[1] ^ b1
     let y0 = y[0] ^ b0
     let y0r = rev(y0)
@@ -207,7 +207,7 @@ fn (c: Cipher) mix(y: inout [2]u64, b1: u64, b0: u64) {
 }
 
 // Folds data into the GHASH state, the last block padded with zeros.
-fn (c: Cipher) absorb(y: inout [2]u64, data: string) {
+fn (c: Cipher) absorb(y: mut [2]u64, data: string) {
     let n = data.len()
     mut at: size = 0
     while n - at >= 16 {

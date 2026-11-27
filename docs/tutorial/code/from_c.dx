@@ -34,7 +34,7 @@ type Port = u16
 
 fn add(a: int, b: int) -> int { return a + b }
 
-fn swap(a: inout int, b: inout int) {
+fn swap(a: mut int, b: mut int) {
     let t = a
     a = b
     b = t

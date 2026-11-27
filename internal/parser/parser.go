@@ -419,7 +419,7 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterface bool) *ast.FuncDecl {
 	p.expect(token.FN)
 	d := &ast.FuncDecl{At: pos, Attrs: attrs, Pub: pub}
-	// Receiver: fn (p: inout Point) name(...)
+	// Receiver: fn (p: mut Point) name(...)
 	if p.is(token.LPAREN) && !inInterface {
 		p.next()
 		d.Receiver = p.parseParam()
@@ -449,8 +449,8 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	}
 	d.ParamsAt = p.expect(token.LPAREN)
 	// In an interface, a bare mode as first parameter is the receiver mode.
-	if inInterface && (p.is(token.INOUT) || p.is(token.OWN)) && (p.peek(1).Kind == token.RPAREN || p.peek(1).Kind == token.COMMA) {
-		mode := ast.Inout
+	if inInterface && (p.is(token.MUT) || p.is(token.OWN)) && (p.peek(1).Kind == token.RPAREN || p.peek(1).Kind == token.COMMA) {
+		mode := ast.Mut
 		if p.is(token.OWN) {
 			mode = ast.Own
 		}
@@ -525,9 +525,9 @@ func (p *Parser) noDefaultHere(msg string) {
 
 func (p *Parser) parseMode() ast.Mode {
 	switch p.tok.Kind {
-	case token.INOUT:
+	case token.MUT:
 		p.next()
-		return ast.Inout
+		return ast.Mut
 	case token.OWN:
 		p.next()
 		return ast.Own
@@ -974,7 +974,7 @@ func (p *Parser) parseIf() *ast.IfStmt {
 		s.Let = p.parsePattern()
 		p.expect(token.ASSIGN)
 		s.Own = p.got(token.OWN)
-		s.Inout = !s.Own && p.got(token.INOUT)
+		s.Mut = !s.Own && p.got(token.MUT)
 	}
 	s.Cond = p.parseHeaderExpr()
 	s.Then = p.parseBlock()
@@ -1009,7 +1009,7 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 			s.Let = p.parsePattern()
 			p.expect(token.ASSIGN)
 			s.Own = p.got(token.OWN)
-			s.Inout = !s.Own && p.got(token.INOUT)
+			s.Mut = !s.Own && p.got(token.MUT)
 		}
 		s.Cond = p.parseHeaderExpr()
 		s.Body = p.parseBlock()
@@ -1595,7 +1595,7 @@ func (p *Parser) parseFuncLit() ast.Expr {
 func (p *Parser) parseMatch() ast.Expr {
 	m := &ast.MatchExpr{At: p.expect(token.MATCH)}
 	m.Own = p.got(token.OWN)
-	m.Inout = !m.Own && p.got(token.INOUT)
+	m.Mut = !m.Own && p.got(token.MUT)
 	m.Subject = p.parseHeaderExpr()
 	p.expect(token.LBRACE)
 	p.skipNewlines()

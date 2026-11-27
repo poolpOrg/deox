@@ -195,7 +195,7 @@ pub fn hex_sum(s: string) -> string {
 }
 
 @@COMPRESS_DOC@@
-fn compress(st: inout [@@N@@]u32, m: [16]u32) {
+fn compress(st: mut [@@N@@]u32, m: [16]u32) {
 @@LOADX@@
 @@LOADW@@
 @@ROUNDS@@
@@ -213,7 +213,7 @@ fn words(b: [64]u8) -> [16]u32 {
 }
 
 /// Feeds data to the hash.
-pub fn (h: inout Hasher) update(data: string) {
+pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
     h.total = u64.wrapping_add(h.total, u64(n))
     var at: size = 0
@@ -244,7 +244,7 @@ pub fn (h: inout Hasher) update(data: string) {
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
-pub fn (h: inout Hasher) update_bytes(data: []u8) {
+pub fn (h: mut Hasher) update_bytes(data: []u8) {
     h.total = u64.wrapping_add(h.total, u64(data.len()))
     for i in 0..data.len() {
         h.buf[h.held] = data[i]
@@ -257,7 +257,7 @@ pub fn (h: inout Hasher) update_bytes(data: []u8) {
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
+pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
     h.update(data)
     return Ok(())
 }
@@ -275,7 +275,7 @@ pub fn (h: Hasher) sum() -> string {
 /// Writes the digest of everything fed so far to the front of out and
 /// leaves the rest of out as it was, allocating nothing: what a loop
 /// that hashes digests wants. The hasher is unchanged.
-pub fn (h: Hasher) sum_into(out: inout [64]u8) {
+pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     // The padding: a 1 bit, zeros, and the length in bits as 64 bits
     // at the end of a block, which is the next block when fewer than
     // eight bytes are left in this one.

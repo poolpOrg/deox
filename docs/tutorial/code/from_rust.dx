@@ -38,7 +38,7 @@ fn (s: Shape) area() -> f64 {
 
 fn (p: Point) norm2() -> f64 { return p.x * p.x + p.y * p.y }
 
-fn (p: inout Point) scale(k: f64) {
+fn (p: mut Point) scale(k: f64) {
     p.x *= k
     p.y *= k
 }
@@ -47,7 +47,7 @@ fn (p: own Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
 
 fn length(s: string) -> size { return s.len() }
 
-fn append(buf: inout strbuf, s: string) { buf.push(s) }
+fn append(buf: mut strbuf, s: string) { buf.push(s) }
 
 fn consume(s: own string) -> size { return s.len() }
 

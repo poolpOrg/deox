@@ -934,8 +934,8 @@ and 160 ms of storm, against Go's 35 and 63.
 Three bugs, each found by a program that printed the wrong thing or
 failed to build:
 
-- **Indexing through an inout array copied the array.** `bodies[i].vx -=
-  …` with `bodies: inout [5]Body` wrote into a 280-byte temporary copy
+- **Indexing through a mut array copied the array.** `bodies[i].vx -=
+  …` with `bodies: mut [5]Body` wrote into a 280-byte temporary copy
   made for every element access; n-body printed the same energy before
   and after. Places (variables, fields of places, elements of places)
   are now indexed in place. This was also the biggest hidden cost in

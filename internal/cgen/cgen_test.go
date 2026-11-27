@@ -156,7 +156,7 @@ func TestPrograms(t *testing.T) {
 			wantOut: "2 <1> 10\n1 is odd\ndone\n6\n",
 		},
 		{
-			file:    "inouttemp.dx",
+			file:    "muttemp.dx",
 			wantOut: "drop a at 1\ndrop b at 11\ndrop c at 6\n1 11 6 22\ndrop f at 11\ndrop e at 11\n22\ndrop a at 1\ndrop b at 11\ndrop c at 6\n1 11 6 22\ndrop e at 11\nno f\n",
 		},
 		{
@@ -172,7 +172,7 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop m!\nerr label-0-with-a-long-tail-so-it-allocates\ndrop i!\nerr label-0-with-a-long-tail-so-it-allocates\nok 120\ndrop m!\nerr 1 is odd, and this message allocates\ndrop i!\nerr 1 is odd, and this message allocates\nerr 1 is odd, and this message allocateslabel-9-with-a-long-tail-so-it-allocates\ndrop m!\nok 44\ndrop i!\nok 43\nok 120\ndrop m!\nok 45\ndrop i!\nerr 3 is odd, and this message allocates\nerr 3 is odd, and this message allocateslabel-9-with-a-long-tail-so-it-allocates\ndrop o!\nok 45\ndrop o!\nerr label-20-with-a-long-tail-so-it-allocates\ndrop l!\ndrop l!\ndrop l!\ndrop l!\ndrop l!\n133\n",
 		},
 		{
-			file:    "matchinout.dx",
+			file:    "matchmut.dx",
 			wantOut: "1 2 one first:2\ndrop first with 2\n107 pair second:1 x106\ndrop second with 1\n4 5 text hey!!\n0 empty\none m++:2 2 4 r1234\ndrop m++ with 2\npair p:2 x4 8\nopt has 2\n0 after 3\ntext aa one in-list:1\none replaced:0\ntext stt\ndrop replaced with 0\ndrop in-list with 1\ndrop opt with 2\ndrop p with 2\n",
 		},
 		{
@@ -184,7 +184,7 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 differ\n",
 		},
 		{
-			file:    "matchinoutelem.dx",
+			file:    "matchmutelem.dx",
 			wantOut: "drop two\npair a1x!b2a1x? b2a1x?\nnest y2? x1! t3x1!\nnest new2 y bare\nkept fresh3 one\nnum 42\nround 0\ndrop one\npair a1x!b2a1x?x!b2a1x?a1x!b2a1x?x? b2a1x?a1x!b2a1x?x?\nnest x1!? y2?! t3x1!y2?!\nnest y? new2! barenew2!\nkept fresh3 fresh3\nnum 43\nround 1\npair d2? c1!d2?\nnum 46\nend\ndrop fresh3\ndrop fresh3\n",
 		},
 		{
@@ -274,7 +274,7 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1101 302\n5301 5003\n401103 1101 1101\n401501 501601 1007\n601 701 103 5 203\n1402 701 701001 701002 701\n201 101 101 201\n",
 		},
 		{
-			file:    "inoutslice.dx",
+			file:    "mutslice.dx",
 			wantOut: "0 7 7 0\n30\n23 6\n9 7\n10\n",
 		},
 		{
@@ -643,7 +643,7 @@ func TestPrograms(t *testing.T) {
 			wantOut: "true false true true\n1.0 one\n2.0 two\n3.1\n",
 		},
 		{
-			file:    "localinout.dx",
+			file:    "localmut.dx",
 			wantOut: "2 1\n",
 		},
 		{
@@ -884,7 +884,7 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "exclusivity violation",
 		},
 		{
-			file:      "xlbadinout.dx",
+			file:      "xlbadmut.dx",
 			wantOut:   "called\n",
 			wantExit:  -1,
 			wantPanic: "exclusivity violation",
@@ -1349,8 +1349,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../docs/tutorial/code/07_handles.dx", must: true},
 		{file: "../checker/testdata/ok/tartrunc.dx", must: true},
 		{file: "../checker/testdata/ok/intoinner.dx", must: true},
-		{file: "../checker/testdata/ok/matchinout.dx", must: true},
-		{file: "../checker/testdata/ok/matchinoutelem.dx", must: true},
+		{file: "../checker/testdata/ok/matchmut.dx", must: true},
+		{file: "../checker/testdata/ok/matchmutelem.dx", must: true},
 		{file: "../checker/testdata/ok/params.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
@@ -1359,7 +1359,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/neverend.dx", must: true},
 		{file: "../checker/testdata/ok/listgetpop.dx", must: true},
 		{file: "../checker/testdata/ok/closinfer.dx", must: true},
-		{file: "../checker/testdata/ok/inouttemp.dx", must: true},
+		{file: "../checker/testdata/ok/muttemp.dx", must: true},
 		{file: "../checker/testdata/ok/labelnames.dx", must: true},
 		{file: "../checker/testdata/ok/tempfield.dx", must: true},
 		{file: "../checker/testdata/ok/lettemps.dx", must: true},
@@ -1371,7 +1371,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/spawnvalue.dx", must: true},
-		{file: "../checker/testdata/ok/inoutslice.dx", must: true},
+		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},
 		{file: "../checker/testdata/ok/trivarg.dx", must: true},
 		{file: "../checker/testdata/ok/deferborrow.dx", must: true},
@@ -1435,7 +1435,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/http.dx", must: true},
 		{file: "../checker/testdata/ok/letborrow.dx", must: true},
 		{file: "../checker/testdata/ok/usercmp.dx", must: true},
-		{file: "../checker/testdata/ok/localinout.dx", must: true},
+		{file: "../checker/testdata/ok/localmut.dx", must: true},
 		{file: "../checker/testdata/ok/listeq.dx", must: true},
 		{file: "../checker/testdata/ok/fmtpad.dx", must: true},
 		{file: "../checker/testdata/ok/structpat.dx", must: true},

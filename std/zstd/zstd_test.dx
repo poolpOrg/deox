@@ -149,7 +149,7 @@ struct Src {
     step: size
 }
 
-fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
     mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
@@ -163,12 +163,12 @@ struct Mem {
     sb: strbuf
 }
 
-fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
+fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
     return Ok
 }
 
-fn read_all(r: inout Reader[Src]) -> Result[string, Error] {
+fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
     mut sb = strbuf()
     loop {
         let piece = r.read_some(5000)?
@@ -371,13 +371,13 @@ struct Rng {
     state: u64
 }
 
-fn (g: inout Rng) next(n: size) -> size {
+fn (g: mut Rng) next(n: size) -> size {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
     return size(g.state >> 33) % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.
-fn mutate(g: inout Rng, good: string) -> string {
+fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
     mut sb = strbuf()
     match g.next(8) {

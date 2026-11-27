@@ -45,7 +45,7 @@ type xlItem struct {
 	// ref mut handle looked through.
 	recv *xlDeref
 	// late says the place is located once the other operands are
-	// evaluated: the receiver of an inout method.
+	// evaluated: the receiver of a mut method.
 	late bool
 }
 
@@ -84,12 +84,12 @@ func copiedWhereRead(t types.Type) bool {
 // one operand.
 func (c *Checker) xlMark() int { return len(c.xlChanges) }
 
-// inoutParamRoot reports whether the place e is rooted at an inout
+// mutParamRoot reports whether the place e is rooted at a mut
 // parameter and reaches through no handle: the caller's variable may
 // lie inside any box.
-func (c *Checker) inoutParamRoot(e ast.Expr) bool {
+func (c *Checker) mutParamRoot(e ast.Expr) bool {
 	p, _, _, ok := c.pathPlace(e)
-	return ok && p.depth == 0 && p.root != nil && p.root.IsParam && p.root.Mode == ast.Inout
+	return ok && p.depth == 0 && p.root != nil && p.root.IsParam && p.root.Mode == ast.Mut
 }
 
 // runsNoCode reports whether the callee is a builtin that reads its
@@ -119,7 +119,7 @@ func (c *Checker) runsNoCode(callee *operand) bool {
 // reachIn reports whether evaluating e could change a box of the kind
 // box through a handle other than the one at key: a change logged
 // while e was checked, a value handed to a call that leads to such a
-// handle, a closure called, a write through an inout parameter.
+// handle, a closure called, a write through a mut parameter.
 func (c *Checker) reachIn(e ast.Expr, box, key string, chg [2]int) bool {
 	for _, ch := range c.xlChanges[chg[0]:chg[1]] {
 		if ch.box == box && (ch.key == "" || ch.key != key) {
@@ -147,11 +147,11 @@ func (c *Checker) reachIn(e ast.Expr, box, key string, chg [2]int) bool {
 		}
 		switch x := n.(type) {
 		case *ast.UnaryExpr:
-			if x.Op == token.AND && c.inoutParamRoot(x.X) {
+			if x.Op == token.AND && c.mutParamRoot(x.X) {
 				found = true
 			}
 		case *ast.AssignStmt:
-			if c.inoutParamRoot(x.LHS) {
+			if c.mutParamRoot(x.LHS) {
 				found = true
 			}
 		case *ast.CallExpr:
@@ -170,7 +170,7 @@ func (c *Checker) reachIn(e ast.Expr, box, key string, chg [2]int) bool {
 					}
 				}
 				flows(ci.Recv, t)
-				if ci.Sig != nil && ci.Sig.Recv != nil && ci.Sig.Recv.Mode == ast.Inout && c.inoutParamRoot(ci.Recv) {
+				if ci.Sig != nil && ci.Sig.Recv != nil && ci.Sig.Recv.Mode == ast.Mut && c.mutParamRoot(ci.Recv) {
 					found = true
 				}
 			}
@@ -198,7 +198,7 @@ func (c *Checker) xlNeeded(i int, d xlDeref, items []xlItem, opaque, pure bool) 
 		if j == i || o.op == nil {
 			continue
 		}
-		if items[i].mode == ast.Inout {
+		if items[i].mode == ast.Mut {
 			// A place the callee writes through, beside an operand read
 			// through what may be another handle to the same object.
 			ds := o.op.derefs
@@ -220,13 +220,13 @@ func (c *Checker) xlNeeded(i int, d xlDeref, items []xlItem, opaque, pure bool) 
 		if pure {
 			continue
 		}
-		if o.mode == ast.Inout {
+		if o.mode == ast.Mut {
 			for _, ch := range c.xlChanges[o.chg[0]:o.chg[1]] {
 				if ch.box == d.box && (ch.key == "" || ch.key != d.key) {
 					return true
 				}
 			}
-			if c.inoutParamRoot(o.expr) {
+			if c.mutParamRoot(o.expr) {
 				return true
 			}
 		}
@@ -288,7 +288,7 @@ func (c *Checker) holdOps(op XlOp, items []xlItem, opaque, pure bool) {
 			c.info.XlTemps[op.Expr] = true
 			hold.nodes = append(hold.nodes, d.node)
 			counted = append(counted, held{i, d})
-			if it.mode == ast.Inout && d.node == x.xlNode {
+			if it.mode == ast.Mut && d.node == x.xlNode {
 				// One exclusive hold per handle place: a second & through
 				// the same place is a sibling, and only counts.
 				k := d.key + "/" + d.box
@@ -336,7 +336,7 @@ func (c *Checker) holdOps(op XlOp, items []xlItem, opaque, pure bool) {
 func (c *Checker) holdCall(e *ast.CallExpr, callee *operand, sig *types.Signature, ops []*operand, bound []ast.Expr, recvChg [2]int, opChg [][2]int) {
 	var items []xlItem
 	if x := callee.recv; x != nil && sig.Recv != nil && x.mode == value {
-		it := xlItem{op: x, expr: x.expr, mode: sig.Recv.Mode, typ: x.typ, chg: recvChg, late: sig.Recv.Mode == ast.Inout}
+		it := xlItem{op: x, expr: x.expr, mode: sig.Recv.Mode, typ: x.typ, chg: recvChg, late: sig.Recv.Mode == ast.Mut}
 		if callee.method != nil && callee.method.derefs > 0 {
 			// The callee is handed the object, not the handle.
 			mut := isMutHandle(x.typ)
@@ -357,7 +357,7 @@ func (c *Checker) holdCall(e *ast.CallExpr, callee *operand, sig *types.Signatur
 		}
 		mode := sig.Params[i].Mode
 		if ops[i].mutRef {
-			mode = ast.Inout
+			mode = ast.Mut
 		}
 		items = append(items, xlItem{op: ops[i], expr: bound[i], mode: mode, typ: ops[i].typ, chg: opChg[i]})
 	}

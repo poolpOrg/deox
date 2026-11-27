@@ -40,15 +40,15 @@ fn pairs_of(spec: string) -> List[Field] {
 }
 
 // A HEADERS frame with the whole block.
-fn head(r: inout Rig, id: u32, pairs: string, end: bool) -> string {
+fn head(r: mut Rig, id: u32, pairs: string, end: bool) -> string {
     return frame(frame_headers, flag_end_headers | if end { flag_end_stream } else { 0 }, id, r.enc.encode(pairs_of(pairs)))
 }
 
-fn get(r: inout Rig, id: u32, path: string) -> string {
+fn get(r: mut Rig, id: u32, path: string) -> string {
     return head(&r, id, ":method=GET|:scheme=https" + "|" + (":path" + "=" + path) + "|" + ":authority=example.com", true)
 }
 
-fn post(r: inout Rig, id: u32, length: string) -> string {
+fn post(r: mut Rig, id: u32, length: string) -> string {
     return head(&r, id, ":method=POST|:scheme=https|:path=/up|:authority=example.com" + "|" + ("content-length" + "=" + length), false)
 }
 
@@ -57,7 +57,7 @@ fn data(id: u32, body: string, end: bool) -> string {
 }
 
 // What the machine wrote since the last call, a word per frame.
-fn said(r: inout Rig) -> string {
+fn said(r: mut Rig) -> string {
     let wire = r.c.take_output()
     mut parts = List[string]()
     mut at: size = 0
@@ -105,7 +105,7 @@ fn said(r: inout Rig) -> string {
 
 // Hands every request that is ready to f and answers with what it
 // returns; how many there were.
-fn serve_ready(r: inout Rig, f: fn(http.Request) -> http.Response) -> int {
+fn serve_ready(r: mut Rig, f: fn(http.Request) -> http.Response) -> int {
     mut n = 0
     while let Some((id, req)) = r.c.ready.pop_front() {
         r.c.respond(id, f(req))
@@ -118,7 +118,7 @@ fn echo(req: http.Request) -> http.Response {
     return http.response(200, f"{req.method} {req.path()} {req.proto} {req.headers.get("Host") or "-"} [{req.body}]")
 }
 
-fn feed_and_serve(r: inout Rig, wire: string) -> string {
+fn feed_and_serve(r: mut Rig, wire: string) -> string {
     r.c.feed(wire)
     discard serve_ready(&r, echo)
     return said(&r)
@@ -566,7 +566,7 @@ fn client_rig() -> Rig {
     return r
 }
 
-fn outcome(r: inout Rig) -> string {
+fn outcome(r: mut Rig) -> string {
     let (id, result) = r.c.done.pop_front() or return "nothing"
     return match result {
         Ok(resp) => f"{id}: {resp.status} {resp.headers.get("x") or "-"} [{resp.body}]"
@@ -574,7 +574,7 @@ fn outcome(r: inout Rig) -> string {
     }
 }
 
-fn answer(r: inout Rig, id: u32, pairs: string, end: bool) -> string {
+fn answer(r: mut Rig, id: u32, pairs: string, end: bool) -> string {
     return head(&r, id, pairs, end)
 }
 

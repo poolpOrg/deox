@@ -733,7 +733,7 @@ fn date_of(t: *ASN1_STRING) -> time.Date {
 }
 
 // The names of a decoded subjectAltName, sorted into their kinds.
-fn alt_names(names: AltNames, dns: inout List[string], ips: inout List[string], emails: inout List[string], uris: inout List[string]) {
+fn alt_names(names: AltNames, dns: mut List[string], ips: mut List[string], emails: mut List[string], uris: mut List[string]) {
     unsafe {
         if names.raw == nil { return }
         let count = int(OPENSSL_sk_num(names.raw))
@@ -954,13 +954,13 @@ pub fn pool() -> Pool {
 }
 
 /// Adds a certificate to the trusted ones.
-pub fn (p: inout Pool) add(cert: Certificate) {
+pub fn (p: mut Pool) add(cert: Certificate) {
     p.certs.push(cert.raw.copy())
 }
 
 /// Adds every certificate of a PEM text, and says how many there
 /// were.
-pub fn (p: inout Pool) add_pem(text: string) -> Result[size, Error] {
+pub fn (p: mut Pool) add_pem(text: string) -> Result[size, Error] {
     let all = parse_pem_all(text)?
     for c in all { p.certs.push(c.raw.copy()) }
     return Ok(all.len())

@@ -4,7 +4,7 @@
 
 // One step of an example: the wire, the headers, and the table after
 // it as name, value and the size the RFC gives the entry.
-fn step(d: inout Decoder, name: string, wire: string, want: List[(string, string)], table: List[(string, string, size)], total: size) {
+fn step(d: mut Decoder, name: string, wire: string, want: List[(string, string)], table: List[(string, string, size)], total: size) {
     let got = match d.decode(wire, 1 << 20) {
         Ok(fields) => fields
         Err(e)     => panic(name + ": " + e)

@@ -70,7 +70,7 @@ pub interface Sized {
 /// A source of items.
 pub interface Source {
     type Item
-    fn next(inout) -> Option[Item]
+    fn next(mut) -> Option[Item]
     /// Consumes the source; f sees what was left.
     fn close(own, f: fn(Item) -> bool)
 }
@@ -123,7 +123,7 @@ pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a {
 }
 
 /// Fills g with v, then signals done.
-pub fn fill(g: inout Grid[int], v: int, done: own chan ()) {
+pub fn fill(g: mut Grid[int], v: int, done: own chan ()) {
     done <- ()
 }
 
@@ -138,7 +138,7 @@ pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point)
 }
 
 /// Writes a shape's name to w.
-pub fn write_to[W: io.Writer](w: inout W, s: Shape) -> Result[(), io.Error] {
+pub fn write_to[W: io.Writer](w: mut W, s: Shape) -> Result[(), io.Error] {
     return w.write("shape")
 }
 
@@ -159,7 +159,7 @@ pub fn (p: Point) norm2() -> f64 {
     return p.x * p.x + p.y * p.y
 }
 
-pub fn (p: inout Point) scale(k: f64) {
+pub fn (p: mut Point) scale(k: f64) {
     p.x *= k
     p.y *= k
 }

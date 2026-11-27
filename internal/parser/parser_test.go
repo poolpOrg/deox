@@ -127,13 +127,13 @@ func TestFString(t *testing.T) {
 }
 
 func TestInterfaceReceiverMode(t *testing.T) {
-	f := parseOK(t, "interface It { type Item\n fn next(inout) -> Option[Item] }")
+	f := parseOK(t, "interface It { type Item\n fn next(mut) -> Option[Item] }")
 	d := f.Decls[0].(*ast.InterfaceDecl)
 	if len(d.AssocTypes) != 1 || d.AssocTypes[0] != "Item" {
 		t.Fatalf("assoc types: %v", d.AssocTypes)
 	}
 	m := d.Methods[0]
-	if m.Receiver == nil || m.Receiver.Mode != ast.Inout || len(m.Params) != 0 {
+	if m.Receiver == nil || m.Receiver.Mode != ast.Mut || len(m.Params) != 0 {
 		t.Fatalf("receiver: %s", ast.Sprint(m))
 	}
 }

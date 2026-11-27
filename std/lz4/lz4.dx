@@ -88,7 +88,7 @@ fn run_message(code: int) -> string {
 // run decodes the block blk onto out: at most `most` bytes, with
 // matches reaching back to offset floor of out at the oldest. It
 // returns one of the codes above.
-fn run(out: inout strbuf, floor: size, blk: string, most: size) -> int {
+fn run(out: mut strbuf, floor: size, blk: string, most: size) -> int {
     let n = blk.len()
     mut p: size = 0
     mut made: size = 0
@@ -169,7 +169,7 @@ fn matcher() -> Matcher {
 
 // push_length writes what is left of a length after the 15 the token
 // holds: bytes of 255 and one below 255.
-fn push_length(out: inout strbuf, n: size) {
+fn push_length(out: mut strbuf, n: size) {
     mut rest = n
     while rest >= 255 {
         out.push_byte(255)
@@ -180,7 +180,7 @@ fn push_length(out: inout strbuf, n: size) {
 
 // pack compresses buf[from..to) as one block, with matches reaching
 // back to `low` at most.
-fn (m: inout Matcher) pack(out: inout strbuf, buf: string, low: size, from: size, to: size) {
+fn (m: mut Matcher) pack(out: mut strbuf, buf: string, low: size, from: size, to: size) {
     mut anchor = from
     let org = m.origin
     // The format keeps the last five bytes as literals and starts no
@@ -237,7 +237,7 @@ fn (m: inout Matcher) pack(out: inout strbuf, buf: string, low: size, from: size
 
 // forget clears the table: for a block that stands alone, and before
 // positions pass what 32 bits hold.
-fn (m: inout Matcher) forget() {
+fn (m: mut Matcher) forget() {
     for i in 0..m.head.len() { m.head[i] = 0 }
     m.origin = 0
     m.hist = ""
@@ -282,7 +282,7 @@ fn block_bytes(code: int) -> size {
     }
 }
 
-fn push_u32(out: inout strbuf, v: u32) {
+fn push_u32(out: mut strbuf, v: u32) {
     out.push_byte(u8.truncate(v))
     out.push_byte(u8.truncate(v >> 8))
     out.push_byte(u8.truncate(v >> 16))
@@ -309,7 +309,7 @@ fn framer(o: Options) -> Framer {
 
 // header writes the frame header; known is the content size when it
 // is known.
-fn (f: inout Framer) header(out: inout strbuf, known: Option[size]) {
+fn (f: mut Framer) header(out: mut strbuf, known: Option[size]) {
     f.started = true
     out.push("\x04\x22\x4d\x18")
     mut desc = strbuf()
@@ -332,7 +332,7 @@ fn (f: inout Framer) header(out: inout strbuf, known: Option[size]) {
 }
 
 // add writes data as blocks; last ends the frame.
-fn (f: inout Framer) add(out: inout strbuf, data: string, last: bool) {
+fn (f: mut Framer) add(out: mut strbuf, data: string, last: bool) {
     if !f.started { f.header(&out, None) }
     if f.o.content_checksum { f.sum.update(data) }
     if f.m.origin + f.m.hist.len() + data.len() > 0xF0000000 { f.m.forget() }
@@ -483,7 +483,7 @@ struct Whole {
     pos: size
 }
 
-fn (w: inout Whole) read(max: size) -> Result[string, io.Error] {
+fn (w: mut Whole) read(max: size) -> Result[string, io.Error] {
     mut n = w.data.len() - w.pos
     if n > max { n = max }
     let out = w.data[w.pos..w.pos + n].copy()
@@ -540,7 +540,7 @@ pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
 
 // more reads from the source behind what is unread, `want` bytes when
 // a block is known to need them; false at its end.
-fn (r: inout Reader[R]) more(want: size) -> Result[bool, Error] {
+fn (r: mut Reader[R]) more(want: size) -> Result[bool, Error] {
     if r.src_ended { return Ok(false) }
     let piece = r.src.read(if want > 65536 { want } else { 65536 })?
     if piece.len() == 0 {
@@ -565,7 +565,7 @@ let win_slack: size = 262144
 
 // collect moves the decoded bytes not yet handed out to ready, and
 // lets go of the window further back than a match can reach.
-fn (r: inout Reader[R]) collect() {
+fn (r: mut Reader[R]) collect() {
     let total = r.total()
     if r.given < total {
         if r.whole {
@@ -595,7 +595,7 @@ fn (r: Reader[R]) truncated() -> Error {
 // step decodes the next thing in the input: a frame header, a block,
 // a checksum; or, when the input read so far does not hold it whole,
 // hands out what is decoded and then reads more.
-fn (r: inout Reader[R]) step() -> Result[(), Error] {
+fn (r: mut Reader[R]) step() -> Result[(), Error] {
     let have = r.buf.len() - r.pos
     let here = r.taken + r.pos
     mut want: size = 0
@@ -725,7 +725,7 @@ fn (r: inout Reader[R]) step() -> Result[(), Error] {
 /// a frame may be returned before its checksum has been read, so the
 /// data is known to be good only once the end has been reached. A max
 /// of 0 reads nothing and returns "" at once (io.Reader).
-pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
+pub fn (r: mut Reader[R]) read_some(max: size) -> Result[string, Error] {
     if max == 0 { return Ok("") }
     loop {
         if r.ready_at < r.ready.len() {
@@ -750,7 +750,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
 /// read_some as the io.Reader interface spells it. Data that is not
 /// what the format allows comes back as io.Error.Data with the reason,
 /// which failure() has as well.
-pub fn (r: inout Reader[R]) read(max: size) -> Result[string, io.Error] {
+pub fn (r: mut Reader[R]) read(max: size) -> Result[string, io.Error] {
     return match r.read_some(max) {
         Ok(s)  => Ok(s)
         Err(e) => {
@@ -791,7 +791,7 @@ pub fn writer_with[W: io.Writer](w: own W, o: Options) -> Writer[W] {
     return Writer[W]{ dst: w, f: framer(o), closed: false, pending: List[string](), held: 0 }
 }
 
-fn (w: inout Writer[W]) emit(last: bool) -> Result[(), io.Error] {
+fn (w: mut Writer[W]) emit(last: bool) -> Result[(), io.Error] {
     mut out = strbuf()
     let data = strings.join(w.pending, "")
     w.pending.clear()
@@ -803,7 +803,7 @@ fn (w: inout Writer[W]) emit(last: bool) -> Result[(), io.Error] {
 
 /// Compresses data onto the frame. It reaches the sink when a block
 /// of it has gathered, or at flush() or close().
-pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
+pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
     if w.closed || data.len() == 0 { return Ok }
     w.pending.push(data.copy())
     w.held += data.len()
@@ -813,14 +813,14 @@ pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
 
 /// Writes out everything written so far, as whole blocks a reader can
 /// decode without waiting for more.
-pub fn (w: inout Writer[W]) flush() -> Result[(), io.Error] {
+pub fn (w: mut Writer[W]) flush() -> Result[(), io.Error] {
     if w.closed { return Ok }
     return w.emit(false)
 }
 
 /// Ends the frame: the rest of the data, the end mark, and the
 /// checksum when there is one. Writes after it are ignored.
-pub fn (w: inout Writer[W]) close() -> Result[(), io.Error] {
+pub fn (w: mut Writer[W]) close() -> Result[(), io.Error] {
     if w.closed { return Ok }
     w.closed = true
     return w.emit(true)

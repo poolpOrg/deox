@@ -1,5 +1,5 @@
 // A place passed by & through a ref mut handle is held exclusively for
-// the call, as by an inout method: the callee may not keep a borrow of
+// the call, as by a mut method: the callee may not keep a borrow of
 // the object through another handle while it writes through the place
 // (SPEC §2.9).
 struct Noisy {
@@ -12,7 +12,7 @@ struct M {
 
 fn noisy(n: int) -> Noisy { return Noisy{ name: f"fresh-noisy-value-{n}" } }
 
-fn set_keep(x: inout Noisy, k: ref mut M) {
+fn set_keep(x: mut Noisy, k: ref mut M) {
     print("called")
     let b = k.a.name  // a borrow of the object the caller holds: trap
     x = noisy(2)

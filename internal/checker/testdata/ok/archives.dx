@@ -24,7 +24,7 @@ struct Mem {
     sb: strbuf
 }
 
-fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
+fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
     return Ok(())
 }
@@ -35,7 +35,7 @@ struct Src {
     pos: size
 }
 
-fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
     mut n = s.data.len() - s.pos
     if n > max { n = max }
     let out = s.data[s.pos..s.pos + n].copy()

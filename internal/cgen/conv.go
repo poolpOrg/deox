@@ -11,7 +11,7 @@ import (
 
 // The calling convention of generated functions (SPEC §10).
 //
-// A parameter passed by `inout` is a pointer to the caller's place; one
+// A parameter passed by `mut` is a pointer to the caller's place; one
 // passed by `own` is the value, which the callee now holds. A borrowed
 // parameter, the default mode, is the value too when it is small: a
 // number, a handle, a slice, a string, a struct of a few words, which
@@ -23,7 +23,7 @@ import (
 // That is sound because an argument is a borrow whatever its type
 // (SPEC §2.9): from where it is evaluated until the call returns,
 // nothing may change the place it was read from, not another operand,
-// not the callee through an `inout` parameter of the same call, not a
+// not the callee through a `mut` parameter of the same call, not a
 // closure handed to it. So the address of the caller's own storage is
 // as good as a copy, and the pointers of one call do not alias a
 // place that the call writes: they are declared `restrict`. Where the

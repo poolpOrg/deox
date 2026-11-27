@@ -613,7 +613,7 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(
     assert(int(xs[0]) == 1 && int(xs[7]) == 8, "sorted through a callback")
 }
 
-fn down(n: int, low: inout size) -> int {
+fn down(n: int, low: mut size) -> int {
     if n == 0 {
         low = runtime.stack_remaining()
         return 0

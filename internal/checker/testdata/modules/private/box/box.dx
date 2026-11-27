@@ -12,7 +12,7 @@ pub fn (b: Box) shown() -> int { return b.hidden() }
 
 fn Box.inner() -> Box { return Box{ n: 2, secret: 7 } }
 
-fn (b: inout Box) bump() { b.n += 1 }
+fn (b: mut Box) bump() { b.n += 1 }
 
 pub enum Kind { A, B }
 

@@ -32,7 +32,7 @@ fn run_handler[H: http.Handler](h: own H, id: u32, req: own http.Request, result
 // Reads what the peer sends, waiting for it until wake receives: 1
 // when there was something, 0 when the wait was ended, -1 when the
 // connection is of no more use.
-fn look[S: http.Stream](s: inout S, c: inout Core, wake: chan ()) -> int {
+fn look[S: http.Stream](s: mut S, c: mut Core, wake: chan ()) -> int {
     s.set_stop(wake)
     return match s.read(65536) {
         Ok(chunk) => {
@@ -176,7 +176,7 @@ struct Replay[S: http.Stream] {
     inner: S
 }
 
-fn (r: inout Replay[S]) read(max: size) -> Result[string, io.Error] {
+fn (r: mut Replay[S]) read(max: size) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if r.first.len() > 0 {
         let n = if max < r.first.len() { max } else { r.first.len() }
@@ -187,15 +187,15 @@ fn (r: inout Replay[S]) read(max: size) -> Result[string, io.Error] {
     return r.inner.read(max)
 }
 
-fn (r: inout Replay[S]) write(data: string) -> Result[(), io.Error] {
+fn (r: mut Replay[S]) write(data: string) -> Result[(), io.Error] {
     return r.inner.write(data)
 }
 
-fn (r: inout Replay[S]) set_stop(stop: chan ()) {
+fn (r: mut Replay[S]) set_stop(stop: chan ()) {
     r.inner.set_stop(stop)
 }
 
-fn (r: inout Replay[S]) close_write() {
+fn (r: mut Replay[S]) close_write() {
     r.inner.close_write()
 }
 

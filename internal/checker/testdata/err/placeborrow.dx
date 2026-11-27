@@ -30,24 +30,24 @@ struct Table {
     seen: List[int]
 }
 
-fn swap(a: inout int, b: inout int) { a += b }
+fn swap(a: mut int, b: mut int) { a += b }
 fn sum(xs: []int, extra: int) -> int { return int(xs.len()) + extra }
-fn more(xs: inout List[int]) -> int { xs.push(1); return 1 }
-fn (m: inout Machine) reset() { m.count = 0 }
+fn more(xs: mut List[int]) -> int { xs.push(1); return 1 }
+fn (m: mut Machine) reset() { m.count = 0 }
 fn (m: Machine) first() -> borrow Option[Noisy] { return m.list.get(0) }
 fn eat(m: own Machine) { discard m }
-fn touch(m: inout Machine) { m.count += 1 }
-fn rename(a: inout Noisy, b: inout Noisy) { a.name = "a"; b.name = "b" }
-fn both(m: inout Machine, n: inout Noisy) { m.count += 1; n.name = "n" }
-fn grow(xs: inout List[int], n: inout int) { xs.push(n) }
+fn touch(m: mut Machine) { m.count += 1 }
+fn rename(a: mut Noisy, b: mut Noisy) { a.name = "a"; b.name = "b" }
+fn both(m: mut Machine, n: mut Noisy) { m.count += 1; n.name = "n" }
+fn grow(xs: mut List[int], n: mut int) { xs.push(n) }
 fn show(s: string, f: fn() -> size) { print(f"{s}{f()}") }
-fn run(xs: inout List[Noisy], f: fn() -> size) { print(f"{f()}") }
-fn wipe(xs: inout List[Noisy]) -> size { xs.clear(); return 0 }
+fn run(xs: mut List[Noisy], f: fn() -> size) { print(f"{f()}") }
+fn wipe(xs: mut List[Noisy]) -> size { xs.clear(); return 0 }
 fn keep(xs: own List[Noisy], f: fn() -> size) { discard xs; print(f"{f()}") }
 fn drain(xs: own List[Noisy], n: Noisy) { discard xs; print(n.name) }
 
 // A borrow into a variant's payload holds the field the enum is in.
-fn payload(m: inout Machine) {
+fn payload(m: mut Machine) {
     match m.state {
         Running(job) => {
             m.state = State.Idle  // ERROR "cannot assign through m.state while job borrows m.state"
@@ -64,7 +64,7 @@ fn payload(m: inout Machine) {
 
 // A borrow of a field holds the whole variable against whole-variable
 // operations.
-fn whole(m: inout Machine, y: own Machine) {
+fn whole(m: mut Machine, y: own Machine) {
     let o = m.other
     m.count += 1
     m.reset()                      // ERROR "cannot call reset on m while o borrows m.other"
@@ -84,7 +84,7 @@ fn moved() {
 }
 
 // A borrow of an element holds the collection, whichever element.
-fn element(m: inout Machine) {
+fn element(m: mut Machine) {
     let e = m.list.get(0) or return
     m.count += 1
     m.list.push(Noisy{ name: "more" })  // ERROR "cannot call push on m.list while e borrows m.list"
@@ -100,7 +100,7 @@ fn element(m: inout Machine) {
 }
 
 // A borrow derived from a borrow local holds the longer path.
-fn reborrow(m: inout Machine) {
+fn reborrow(m: mut Machine) {
     let a = m.inner
     let b = a.field
     m.other = Noisy{ name: "fine" }
@@ -108,7 +108,7 @@ fn reborrow(m: inout Machine) {
     print(b.name)
 }
 
-fn reborrow_inner(m: inout Machine) {
+fn reborrow_inner(m: mut Machine) {
     {
         let a = m.inner
         print(a.field.name)
@@ -124,7 +124,7 @@ fn reborrow_inner(m: inout Machine) {
 }
 
 // A value joined from two places holds both.
-fn joined(m: inout Machine, u: inout Machine, c: bool) {
+fn joined(m: mut Machine, u: mut Machine, c: bool) {
     let r = if c { m.other } else { m.inner.field }
     m.other = Noisy{ name: "no" }        // ERROR "cannot assign through m.other while r borrows m.other"
     m.inner.field = Noisy{ name: "no" }  // ERROR "cannot assign through m.inner.field while r borrows m.inner.field"
@@ -142,7 +142,7 @@ fn joined(m: inout Machine, u: inout Machine, c: bool) {
 }
 
 // A borrow that leaves a match arm or a block still holds its place.
-fn leaves(m: inout Machine) {
+fn leaves(m: mut Machine) {
     let j = match m.state {
         Running(job) => job
         Idle         => return
@@ -163,7 +163,7 @@ fn local() {
 }
 
 // The elements of a tuple subject each hold their own place.
-fn pair(m: inout Machine, u: inout Machine) {
+fn pair(m: mut Machine, u: mut Machine) {
     match (m.state, u.list.get(0)) {
         (Running(job), Some(item)) => {
             m.state = State.Idle  // ERROR "cannot assign through m.state while job borrows m.state"
@@ -177,7 +177,7 @@ fn pair(m: inout Machine, u: inout Machine) {
 }
 
 // A binding under a struct pattern holds its own field.
-fn fields(m: inout Machine) {
+fn fields(m: mut Machine) {
     match m.inner {
         Inner{ field, hits: _ } => {
             m.inner.hits += 1
@@ -189,7 +189,7 @@ fn fields(m: inout Machine) {
 
 // A loop holds what it iterates, whatever it binds, and a borrow taken
 // in one round holds until the round ends.
-fn loops(m: inout Machine) {
+fn loops(m: mut Machine) {
     for item in m.list {
         m.count += 1
         m.list.push(Noisy{ name: item.name.copy() })  // ERROR "cannot call push on m.list while item borrows m.list"
@@ -209,7 +209,7 @@ fn loops(m: inout Machine) {
 }
 
 // Within one call, a place lent by & may not be used again.
-fn calls(m: inout Machine) {
+fn calls(m: mut Machine) {
     rename(&m.other, &m.inner.field)
     rename(&m.other, &m.other)  // ERROR "m.other is borrowed mutably and used again in the same call"
     both(&m, &m.other)          // ERROR "m is borrowed mutably and used again in the same call"
@@ -224,7 +224,7 @@ fn calls(m: inout Machine) {
 }
 
 // A value in a map is all of the map, like an element of a list.
-fn maps(t: inout Table) {
+fn maps(t: mut Table) {
     let row = t.rows["a"]
     t.seen.push(1)
     t.rows["b"] = List[int]()  // ERROR "while row borrows t.rows"
@@ -237,8 +237,8 @@ fn maps(t: inout Table) {
 fn closures() {
     mut xs = List[Noisy]()
     xs.push(Noisy{ name: "a" })
-    run(&xs, fn() => wipe(&xs))          // ERROR "this closure uses xs, which the call holds by inout"
-    run(&xs, fn() => xs.len())           // ERROR "this closure uses xs, which the call holds by inout"
+    run(&xs, fn() => wipe(&xs))          // ERROR "this closure uses xs, which the call holds by mut"
+    run(&xs, fn() => xs.len())           // ERROR "this closure uses xs, which the call holds by mut"
     show(xs[0].name, fn() => wipe(&xs))  // ERROR "xs is changed here while another operand of the same call borrows from it"
     let first = xs.get(0) or return
     show("s", fn() => wipe(&xs))  // ERROR "cannot borrow mutably xs while first borrows from it"

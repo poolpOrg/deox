@@ -255,7 +255,7 @@ fn load8(b: [32]u8, at: size) -> u64 {
         (u64(b[at + 4]) << 32) | (u64(b[at + 5]) << 40) | (u64(b[at + 6]) << 48) | (u64(b[at + 7]) << 56)
 }
 
-fn store8(b: inout [32]u8, at: size, w: u64) {
+fn store8(b: mut [32]u8, at: size, w: u64) {
     for i in 0..size(8) { b[at + i] = u8.truncate(w >> (8 * u64(i))) }
 }
 
@@ -344,7 +344,7 @@ fn fe_select(f: Fe, g: Fe, pick: u64) -> Fe {
 
 // Exchanges f and g when swap is 1 and leaves them when it is 0, by a
 // mask: the same reads and writes either way.
-fn fe_cswap(f: inout Fe, g: inout Fe, swap: u64) {
+fn fe_cswap(f: mut Fe, g: mut Fe, swap: u64) {
     let mask = u64.wrapping_sub(0, swap)
     for i in 0..size(5) {
         let t = mask & (f.v[i] ^ g.v[i])

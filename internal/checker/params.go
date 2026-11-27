@@ -88,7 +88,7 @@ func (c *Checker) paramForms(p *pkg, fd *funcDecl, d *ast.FuncDecl, sig *types.S
 		case what != "":
 			c.errorf(prm.Default.Pos(), "%s takes no default: it is called through a table that passes every argument, and each implementation would have its own", what)
 		case prm.Mode != ast.Borrow:
-			c.errorf(prm.Default.Pos(), "parameter %s is %s and takes no default: the caller names the %s", prm.Name, modeWord(prm.Mode), map[ast.Mode]string{ast.Inout: "place it lets the function change", ast.Own: "value it gives up"}[prm.Mode])
+			c.errorf(prm.Default.Pos(), "parameter %s is %s and takes no default: the caller names the %s", prm.Name, modeWord(prm.Mode), map[ast.Mode]string{ast.Mut: "place it lets the function change", ast.Own: "value it gives up"}[prm.Mode])
 		case containsParam(sp.Type):
 			c.errorf(prm.Default.Pos(), "parameter %s has a type that depends on a type parameter and takes no default: a default is one expression of one type, evaluated in the package's scope", prm.Name)
 		case isView(sp.Type):
@@ -102,8 +102,8 @@ func (c *Checker) paramForms(p *pkg, fd *funcDecl, d *ast.FuncDecl, sig *types.S
 
 func modeWord(m ast.Mode) string {
 	switch m {
-	case ast.Inout:
-		return "inout"
+	case ast.Mut:
+		return "mut"
 	case ast.Own:
 		return "own"
 	}

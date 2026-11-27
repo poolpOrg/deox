@@ -12,7 +12,7 @@ fn show(fields: List[Field]) -> string {
     return strings.join(parts, "&")
 }
 
-fn decoded(d: inout Decoder, wire: string) -> string {
+fn decoded(d: mut Decoder, wire: string) -> string {
     return match d.decode(wire, 1 << 20) {
         Ok(fields) => show(fields)
         Err(e)     => "error: " + e

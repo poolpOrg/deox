@@ -124,7 +124,7 @@ pub fn (e: Error) message() -> string {
 // Peralta, "A new combinational logic minimization technique with
 // applications to cryptology" (2009). Its inputs and
 // outputs are numbered from the high bit, so x0 is q[7].
-fn sbox(q: inout [8]u64) {
+fn sbox(q: mut [8]u64) {
     let x0 = q[7]
     let x1 = q[6]
     let x2 = q[5]
@@ -260,7 +260,7 @@ fn sbox(q: inout [8]u64) {
 
 // The linear map that turns the S-box into its inverse when it is
 // applied before and after it: the inverse of the S-box's affine step.
-fn inv_affine(q: inout [8]u64) {
+fn inv_affine(q: mut [8]u64) {
     let q0 = ~q[0]
     let q1 = ~q[1]
     let q2 = q[2]
@@ -279,7 +279,7 @@ fn inv_affine(q: inout [8]u64) {
     q[0] = q2 ^ q5 ^ q7
 }
 
-fn inv_sbox(q: inout [8]u64) {
+fn inv_sbox(q: mut [8]u64) {
     inv_affine(&q)
     sbox(&q)
     inv_affine(&q)
@@ -287,7 +287,7 @@ fn inv_sbox(q: inout [8]u64) {
 
 // One step of the transposition: the bits of x under `high` trade
 // places with the bits of y under `low`, s positions apart.
-fn swap(q: inout [8]u64, i: size, j: size, low: u64, high: u64, s: u64) {
+fn swap(q: mut [8]u64, i: size, j: size, low: u64, high: u64, s: u64) {
     let a = q[i]
     let b = q[j]
     q[i] = (a & low) | ((b & low) << s)
@@ -296,7 +296,7 @@ fn swap(q: inout [8]u64, i: size, j: size, low: u64, high: u64, s: u64) {
 
 // ortho transposes between eight words that each hold a byte of every
 // column and the bitsliced state. It is its own inverse.
-fn ortho(q: inout [8]u64) {
+fn ortho(q: mut [8]u64) {
     swap(&q, 0, 1, 0x5555_5555_5555_5555, 0xAAAA_AAAA_AAAA_AAAA, 1)
     swap(&q, 2, 3, 0x5555_5555_5555_5555, 0xAAAA_AAAA_AAAA_AAAA, 1)
     swap(&q, 4, 5, 0x5555_5555_5555_5555, 0xAAAA_AAAA_AAAA_AAAA, 1)
@@ -328,7 +328,7 @@ fn gather(x: u64) -> u32 {
 
 // load makes the bitsliced state of four blocks given as sixteen
 // little-endian words.
-fn load(q: inout [8]u64, w: [16]u32) {
+fn load(q: mut [8]u64, w: [16]u32) {
     for i in 0..size(4) {
         q[i] = spread(w[4 * i]) | (spread(w[4 * i + 2]) << 8)
         q[i + 4] = spread(w[4 * i + 1]) | (spread(w[4 * i + 3]) << 8)
@@ -337,7 +337,7 @@ fn load(q: inout [8]u64, w: [16]u32) {
 }
 
 // store is the inverse of load. It leaves q transposed.
-fn store(q: inout [8]u64, w: inout [16]u32) {
+fn store(q: mut [8]u64, w: mut [16]u32) {
     ortho(&q)
     for i in 0..size(4) {
         w[4 * i] = gather(q[i])
@@ -347,7 +347,7 @@ fn store(q: inout [8]u64, w: inout [16]u32) {
     }
 }
 
-fn shift_rows(q: inout [8]u64) {
+fn shift_rows(q: mut [8]u64) {
     for i in 0..size(8) {
         let x = q[i]
         q[i] = (x & 0x0000_0000_0000_FFFF) | ((x & 0x0000_0000_FFF0_0000) >> 4) |
@@ -357,7 +357,7 @@ fn shift_rows(q: inout [8]u64) {
     }
 }
 
-fn inv_shift_rows(q: inout [8]u64) {
+fn inv_shift_rows(q: mut [8]u64) {
     for i in 0..size(8) {
         let x = q[i]
         q[i] = (x & 0x0000_0000_0000_FFFF) | ((x & 0x0000_0000_0FFF_0000) << 4) |
@@ -376,7 +376,7 @@ fn rot32(x: u64) -> u64 {
     return (x << 32) | (x >> 32)
 }
 
-fn mix_columns(q: inout [8]u64) {
+fn mix_columns(q: mut [8]u64) {
     let q0 = q[0]
     let q1 = q[1]
     let q2 = q[2]
@@ -403,7 +403,7 @@ fn mix_columns(q: inout [8]u64) {
     q[7] = q6 ^ r6 ^ r7 ^ rot32(q7 ^ r7)
 }
 
-fn inv_mix_columns(q: inout [8]u64) {
+fn inv_mix_columns(q: mut [8]u64) {
     let q0 = q[0]
     let q1 = q[1]
     let q2 = q[2]
@@ -437,7 +437,7 @@ fn word(s: string, at: size) -> u32 {
     return binary.u32_le(s, at)
 }
 
-fn push_word(out: inout strbuf, w: u32) {
+fn push_word(out: mut strbuf, w: u32) {
     binary.push_u32_le(&out, w)
 }
 
@@ -514,7 +514,7 @@ pub fn new(key: string) -> Result[Cipher, Error] {
 }
 
 // Encrypts the four blocks of a bitsliced state.
-fn (c: Cipher) encrypt_state(q: inout [8]u64) {
+fn (c: Cipher) encrypt_state(q: mut [8]u64) {
     for i in 0..size(8) { q[i] = q[i] ^ c.sk[i] }
     for u in 1..c.rounds {
         sbox(&q)
@@ -528,7 +528,7 @@ fn (c: Cipher) encrypt_state(q: inout [8]u64) {
 }
 
 // Decrypts the four blocks of a bitsliced state.
-fn (c: Cipher) decrypt_state(q: inout [8]u64) {
+fn (c: Cipher) decrypt_state(q: mut [8]u64) {
     for i in 0..size(8) { q[i] = q[i] ^ c.sk[8 * c.rounds + i] }
     mut u = c.rounds - 1
     while u > 0 {
@@ -544,14 +544,14 @@ fn (c: Cipher) decrypt_state(q: inout [8]u64) {
 }
 
 // Encrypts four blocks in place, given as little-endian words.
-fn (c: Cipher) encrypt_words(w: inout [16]u32) {
+fn (c: Cipher) encrypt_words(w: mut [16]u32) {
     mut q = [8]u64{}
     load(&q, w)
     c.encrypt_state(&q)
     store(&q, &w)
 }
 
-fn (c: Cipher) decrypt_words(w: inout [16]u32) {
+fn (c: Cipher) decrypt_words(w: mut [16]u32) {
     mut q = [8]u64{}
     load(&q, w)
     c.decrypt_state(&q)

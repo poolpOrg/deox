@@ -7,11 +7,11 @@ struct Point {
     y: f64
 }
 
-// A borrowed receiver reads, an inout receiver changes the caller's
+// A borrowed receiver reads, a mut receiver changes the caller's
 // value, an own receiver consumes it.
 fn (p: Point) norm() -> f64 { return math.sqrt(p.x * p.x + p.y * p.y) }
 
-fn (p: inout Point) scale(k: f64) {
+fn (p: mut Point) scale(k: f64) {
     p.x *= k
     p.y *= k
 }

@@ -1,6 +1,6 @@
 // SPEC §2.9: a borrow freezes the variable it derives from.
 fn takes(s: own string) -> size { return s.len() }
-fn grow(buf: inout strbuf, extra: string) { buf.push(extra) }
+fn grow(buf: mut strbuf, extra: string) { buf.push(extra) }
 
 fn main() {
     mut s = "hello"

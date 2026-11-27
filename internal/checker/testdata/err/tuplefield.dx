@@ -4,11 +4,11 @@ struct P {
     x: int
 }
 
-fn both(a: inout string, b: inout string) {
+fn both(a: mut string, b: mut string) {
     a = a + b
 }
 
-fn grow(s: inout string) {
+fn grow(s: mut string) {
     s = s + "!"
 }
 

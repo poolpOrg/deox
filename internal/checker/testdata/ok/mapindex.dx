@@ -18,16 +18,16 @@ struct Registry {
     by_id: Map[int, Stats]
 }
 
-fn (r: inout Registry) serve(id: int, who: string) {
+fn (r: mut Registry) serve(id: int, who: string) {
     r.by_id[id].served += 1
     r.by_id[id].names.push(who.copy())
 }
 
-fn add_name(names: inout List[string], n: string) {
+fn add_name(names: mut List[string], n: string) {
     names.push(n.copy())
 }
 
-fn next_id(n: inout int) -> int {
+fn next_id(n: mut int) -> int {
     n += 1
     return n
 }
@@ -61,7 +61,7 @@ fn index_forms() {
     byn[next_id(&n)] = 7
     print(f"{byn[1]} {byn[2]} {n}")
 
-    // A map of maps, and a map in a struct behind inout.
+    // A map of maps, and a map in a struct behind mut.
     mut grid = Map[int, Map[int, int]]()
     grid[3] = Map[int, int]()
     grid[3][4] = 1

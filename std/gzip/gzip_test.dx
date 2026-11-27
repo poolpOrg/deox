@@ -182,7 +182,7 @@ struct Trickle {
     step: size
 }
 
-fn (t: inout Trickle) read(max: size) -> Result[string, io.Error] {
+fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
     if t.pos >= t.data.len() { return Ok("") }
     mut n = if max < t.step { max } else { t.step }
     if t.pos + n > t.data.len() { n = t.data.len() - t.pos }

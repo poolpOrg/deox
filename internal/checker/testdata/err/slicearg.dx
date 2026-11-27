@@ -14,7 +14,7 @@ fn count[T](xs: []T, like: T) -> size {
     return xs.len()
 }
 
-fn grow(xs: []int, into: inout List[int]) {
+fn grow(xs: []int, into: mut List[int]) {
     for x in xs { into.push(x) }
 }
 

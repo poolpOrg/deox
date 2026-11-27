@@ -9,7 +9,7 @@ struct Noisy {
 
 fn (n: Noisy) label() -> borrow string { return n.name }
 
-fn (n: inout Noisy) rename(s: own string) { n.name = s }
+fn (n: mut Noisy) rename(s: own string) { n.name = s }
 
 fn mk(n: int) -> ref mut Noisy {
     mut items = List[string]()
@@ -39,7 +39,7 @@ struct Pair {
 
 fn eat(h: own ref mut Noisy) { discard h }
 
-fn swap_in(h: inout ref mut Noisy, s: string) -> size {
+fn swap_in(h: mut ref mut Noisy, s: string) -> size {
     h = mk(77)
     return s.len()
 }
@@ -157,7 +157,7 @@ fn same_handle() {
     print(a + b)
 }
 
-fn parameter(h: inout ref mut Noisy) {
+fn parameter(h: mut ref mut Noisy) {
     let a = h.name
     h = mk(2)  // ERROR "cannot assign to h while a borrows h.name"
     print(a)

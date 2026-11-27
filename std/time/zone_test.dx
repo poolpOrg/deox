@@ -2,7 +2,7 @@
 // database when it is there, and the two ways a wall clock can fail to
 // name one instant. Nothing here looks at the machine's own zone.
 
-fn put32(sb: inout strbuf, v: int) {
+fn put32(sb: mut strbuf, v: int) {
     sb.push_byte(u8.truncate(v >> 24))
     sb.push_byte(u8.truncate(v >> 16))
     sb.push_byte(u8.truncate(v >> 8))

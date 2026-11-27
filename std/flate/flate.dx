@@ -108,7 +108,7 @@ let clen_root: size = 7
 // is over-subscribed is refused, and so is an incomplete one, except
 // the single one-bit code the format allows a block with one distance
 // (strict refuses that too: the code length code has no such case).
-fn build(tab: inout List[u32], lens: List[u8], from: size, n: size, root: size, strict: bool) -> Result[(), Error] {
+fn build(tab: mut List[u32], lens: List[u8], from: size, n: size, root: size, strict: bool) -> Result[(), Error] {
     mut count = [16]size{}
     for i in 0..n { count[size(lens[from + i])] += 1 }
     count[0] = 0
@@ -199,7 +199,7 @@ pub fn inflater() -> Inflater {
 }
 
 /// Adds input behind what has not been used yet.
-pub fn (z: inout Inflater) feed(data: string) {
+pub fn (z: mut Inflater) feed(data: string) {
     z.fed += data.len()
     if z.pos >= z.inp.len() {
         z.inp = data.copy()
@@ -211,7 +211,7 @@ pub fn (z: inout Inflater) feed(data: string) {
 
 /// Says that no more input will come, so a stream that wants more is
 /// Truncated.
-pub fn (z: inout Inflater) end_input() {
+pub fn (z: mut Inflater) end_input() {
     z.ended = true
 }
 
@@ -235,7 +235,7 @@ pub fn (z: Inflater) unread() -> string {
 /// holds limit bytes or a few more. out must keep the last 32 KiB this
 /// decoder has produced, at its end; what lies before them may be
 /// anything, or dropped between calls.
-pub fn (z: inout Inflater) run(out: inout strbuf, limit: size) -> Result[Progress, Error] {
+pub fn (z: mut Inflater) run(out: mut strbuf, limit: size) -> Result[Progress, Error] {
     loop {
         if z.state == st_done { return Ok(Done) }
         if out.len() >= limit { return Ok(Full) }
@@ -255,7 +255,7 @@ pub fn (z: inout Inflater) run(out: inout strbuf, limit: size) -> Result[Progres
 }
 
 // fill tops the bit buffer up from the input.
-fn (z: inout Inflater) fill() {
+fn (z: mut Inflater) fill() {
     while z.nbits <= 56 && z.pos < z.inp.len() {
         z.bits |= u64(z.inp[z.pos]) << z.nbits
         z.pos += 1
@@ -265,7 +265,7 @@ fn (z: inout Inflater) fill() {
 
 // take removes n bits, at most 32, or returns None when the input
 // fed so far does not hold them.
-fn (z: inout Inflater) take(n: u64) -> Option[u64] {
+fn (z: mut Inflater) take(n: u64) -> Option[u64] {
     if z.nbits < n {
         z.fill()
         if z.nbits < n { return None }
@@ -279,7 +279,7 @@ fn (z: inout Inflater) take(n: u64) -> Option[u64] {
 // end_block moves on after a block. After the last one the stream is
 // over at the next byte boundary, and the whole bytes waiting in the
 // bit buffer go back to the input.
-fn (z: inout Inflater) end_block() {
+fn (z: mut Inflater) end_block() {
     if !z.last {
         z.state = st_header
         return
@@ -293,7 +293,7 @@ fn (z: inout Inflater) end_block() {
 // header reads a block header, tables included. When the input is
 // short it leaves the decoder where it was and returns false, so the
 // header is read again from its first bit once more has been fed.
-fn (z: inout Inflater) header() -> Result[bool, Error] {
+fn (z: mut Inflater) header() -> Result[bool, Error] {
     let pos = z.pos
     let bits = z.bits
     let nbits = z.nbits
@@ -307,7 +307,7 @@ fn (z: inout Inflater) header() -> Result[bool, Error] {
     return Ok(whole)
 }
 
-fn (z: inout Inflater) read_header() -> Result[bool, Error] {
+fn (z: mut Inflater) read_header() -> Result[bool, Error] {
     let h = z.take(3) or return Ok(false)
     z.last = h & 1 == 1
     let kind = h >> 1
@@ -388,7 +388,7 @@ fn (z: inout Inflater) read_header() -> Result[bool, Error] {
 
 // copy_stored copies what it can of a stored block; false when there
 // is no input to copy.
-fn (z: inout Inflater) copy_stored(out: inout strbuf, limit: size) -> bool {
+fn (z: mut Inflater) copy_stored(out: mut strbuf, limit: size) -> bool {
     mut n = z.stored
     if n > z.inp.len() - z.pos { n = z.inp.len() - z.pos }
     if n > limit - out.len() { n = limit - out.len() }
@@ -406,7 +406,7 @@ fn (z: inout Inflater) copy_stored(out: inout strbuf, limit: size) -> bool {
 // before each symbol and a whole symbol with its match is at most 48
 // bits, so only the end of the input can leave a symbol incomplete;
 // the decoder then stays at that symbol's first bit.
-fn (z: inout Inflater) codes(out: inout strbuf, limit: size) -> Result[bool, Error] {
+fn (z: mut Inflater) codes(out: mut strbuf, limit: size) -> Result[bool, Error] {
     let inp = z.inp.copy()
     let n = inp.len()
     mut pos = z.pos
@@ -557,7 +557,7 @@ pub fn inflate_max(data: string, max: size) -> Result[string, Error] {
 /// Decodes the DEFLATE stream at the start of data, appending at most
 /// max bytes to out, and returns how many bytes of data the stream
 /// took: what a container format needs to find its trailer.
-pub fn inflate_into(out: inout strbuf, data: string, max: size) -> Result[size, Error] {
+pub fn inflate_into(out: mut strbuf, data: string, max: size) -> Result[size, Error] {
     mut z = inflater()
     z.feed(data)
     z.end_input()
@@ -814,7 +814,7 @@ pub fn deflater(level: int) -> Deflater {
 /// that compressing many small inputs with one Deflater costs no
 /// allocation for each. The Deflater may be reset at any point,
 /// finished or not.
-pub fn (d: inout Deflater) reset() {
+pub fn (d: mut Deflater) reset() {
     d.acc = 0
     d.nacc = 0
     d.hist = ""
@@ -827,7 +827,7 @@ pub fn (d: Deflater) level() -> int {
     return d.level
 }
 
-fn (d: inout Deflater) tune(good: size, lazy: size, nice: size, chain: size) {
+fn (d: mut Deflater) tune(good: size, lazy: size, nice: size, chain: size) {
     d.good = good
     d.lazy = lazy
     d.nice = nice
@@ -835,7 +835,7 @@ fn (d: inout Deflater) tune(good: size, lazy: size, nice: size, chain: size) {
 }
 
 // put appends the low n bits of v, n at most 32.
-fn (d: inout Deflater) put(out: inout strbuf, v: u64, n: u64) {
+fn (d: mut Deflater) put(out: mut strbuf, v: u64, n: u64) {
     d.acc |= v << d.nacc
     d.nacc += n
     if d.nacc >= 32 {
@@ -850,7 +850,7 @@ fn (d: inout Deflater) put(out: inout strbuf, v: u64, n: u64) {
 
 // flush writes the whole bytes waiting; with pad, the last bits too,
 // filled out with zeros.
-fn (d: inout Deflater) flush(out: inout strbuf, pad: bool) {
+fn (d: mut Deflater) flush(out: mut strbuf, pad: bool) {
     if pad && d.nacc % 8 != 0 { d.nacc += 8 - d.nacc % 8 }
     while d.nacc >= 8 {
         out.push_byte(u8.truncate(d.acc))
@@ -863,7 +863,7 @@ fn (d: inout Deflater) flush(out: inout strbuf, pad: bool) {
 /// that are ready. last ends the stream; anything added after that is
 /// ignored. Matches reach back into earlier calls' data, so cutting
 /// the input in pieces costs only a block boundary at each cut.
-pub fn (d: inout Deflater) add(out: inout strbuf, data: string, last: bool) {
+pub fn (d: mut Deflater) add(out: mut strbuf, data: string, last: bool) {
     if d.done { return }
     mut at: size = 0
     loop {
@@ -900,7 +900,7 @@ pub fn (d: inout Deflater) add(out: inout strbuf, data: string, last: bool) {
 /// Ends the current block and pads to a byte boundary with an empty
 /// stored block, so that everything added so far can be decoded from
 /// the bytes in out. A no-op once the stream has ended.
-pub fn (d: inout Deflater) sync(out: inout strbuf) {
+pub fn (d: mut Deflater) sync(out: mut strbuf) {
     if d.done { return }
     d.put(&out, 0, 3)
     d.flush(&out, true)
@@ -909,7 +909,7 @@ pub fn (d: inout Deflater) sync(out: inout strbuf) {
 
 // store writes buf[from..to] as stored blocks, each at most 65535
 // bytes; an empty range is one empty block.
-fn (d: inout Deflater) store(out: inout strbuf, buf: string, from: size, to: size, fin: bool) {
+fn (d: mut Deflater) store(out: mut strbuf, buf: string, from: size, to: size, fin: bool) {
     mut at = from
     loop {
         let n = if to - at > 65535 { 65535 } else { to - at }
@@ -932,7 +932,7 @@ fn hash3(buf: string, i: size) -> size {
 }
 
 // insert enters position i under the hash of its three bytes.
-fn (d: inout Deflater) insert(buf: string, i: size) {
+fn (d: mut Deflater) insert(buf: string, i: size) {
     let h = hash3(buf, i)
     d.prev[i & (window - 1)] = d.head[h]
     d.head[h] = u32(i + 1) + d.base
@@ -976,7 +976,7 @@ fn (d: Deflater) longest(buf: string, i: size, cand: u32, beat: size, tries: siz
 // already sent, there to be matched against. Matching is zlib's: hash
 // chains over three bytes, and from level 4 a match is held back one
 // byte in case a longer one starts there.
-fn (d: inout Deflater) compress(out: inout strbuf, buf: string, start: size, fin: bool) {
+fn (d: mut Deflater) compress(out: mut strbuf, buf: string, start: size, fin: bool) {
     let n = buf.len()
     if d.head.len() == 0 {
         // Zeroed memory from the system, which costs nothing for the
@@ -1070,7 +1070,7 @@ fn (d: inout Deflater) compress(out: inout strbuf, buf: string, start: size, fin
 // block writes the open block, which covers buf[from..to], in the
 // smallest of the three forms: stored, the fixed code, or a code made
 // for it.
-fn (d: inout Deflater) block(out: inout strbuf, buf: string, from: size, to: size, fin: bool) {
+fn (d: mut Deflater) block(out: mut strbuf, buf: string, from: size, to: size, fin: bool) {
     mut lfreq = List[u32]()
     for _ in 0..286 { lfreq.push(0) }
     mut dfreq = List[u32]()
@@ -1181,7 +1181,7 @@ fn (d: inout Deflater) block(out: inout strbuf, buf: string, from: size, to: siz
         lcodes = codes_of(llens)
         dcodes = codes_of(dlens)
     }
-    // By index: put takes d by inout, which a loop over d.tokens forbids.
+    // By index: put takes d by mut, which a loop over d.tokens forbids.
     for i in 0..d.tokens.len() {
         let t = d.tokens[i]
         if t < 256 {

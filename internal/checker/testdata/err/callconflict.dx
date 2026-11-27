@@ -1,4 +1,4 @@
-fn both(a: inout strbuf, b: strbuf) { }
+fn both(a: mut strbuf, b: strbuf) { }
 
 fn main() {
     mut sb = strbuf()

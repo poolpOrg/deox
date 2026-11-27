@@ -99,7 +99,7 @@ pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -> Result[(
 
 // salsa is the Salsa20 core of eight rounds over sixteen words, in
 // place: the rounds over locals, then the input added back.
-fn salsa(b: inout [16]u32) {
+fn salsa(b: mut [16]u32) {
     // generated: the rounds of Salsa20/8 (scripts/hashgen/gen_scrypt.py)
     mut x0 = b[0]
     mut x1 = b[1]
@@ -403,7 +403,7 @@ fn salsa(b: inout [16]u32) {
 // 2 r blocks is xored into a running state that goes through the
 // Salsa20 core; the states come out with the even ones first and the
 // odd ones after.
-fn block_mix(m: inout List[u32], a: size, b: size, with: bool, dst: size, r: size) {
+fn block_mix(m: mut List[u32], a: size, b: size, with: bool, dst: size, r: size) {
     mut x = [16]u32{}
     let last = 16 * (2 * r - 1)
     if with {
@@ -430,7 +430,7 @@ fn block_mix(m: inout List[u32], a: size, b: size, with: bool, dst: size, r: siz
 // filled with the block and its successive mixes, then the block is
 // mixed n more times, each time with the entry of V that its own last
 // words pick. The result is at the offset returned, x or y.
-fn ro_mix(m: inout List[u32], x: size, y: size, n: size, r: size) -> size {
+fn ro_mix(m: mut List[u32], x: size, y: size, n: size, r: size) -> size {
     let w = 32 * r
     for k in 0..w { m[k] = m[x + k] }
     for i in 1..n { block_mix(&m, (i - 1) * w, 0, false, i * w, r) }

@@ -3,7 +3,7 @@ interface Named {
 }
 
 interface Counter {
-    fn bump(inout)
+    fn bump(mut)
     fn get() -> int
 }
 
@@ -53,7 +53,7 @@ struct Tally {
     tag: string
 }
 
-fn (t: inout Tally) bump() { t.n += 1 }
+fn (t: mut Tally) bump() { t.n += 1 }
 fn (t: Tally) get() -> int { return t.n }
 
 struct BadInput {
@@ -64,7 +64,7 @@ fn (e: BadInput) message() -> string { return f"bad input: {e.what}" }
 
 fn show(x: Named) -> string { return x.title() }
 fn keep(x: Named) -> Named { return x.copy() }
-fn twice(x: inout Counter) {
+fn twice(x: mut Counter) {
     x.bump()
     x.bump()
 }

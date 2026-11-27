@@ -21,7 +21,7 @@ struct M {
 
 fn noisy(n: int) -> Noisy { return Noisy{ name: f"noisy-{n}" } }
 
-fn set(x: inout string) { x = "set" }
+fn set(x: mut string) { x = "set" }
 
 fn main() {
     mut list = List[Noisy]()

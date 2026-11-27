@@ -49,7 +49,7 @@ fn new_machine(seed: u64) -> Chip8 {
     return m
 }
 
-fn (m: inout Chip8) load(rom: string) {
+fn (m: mut Chip8) load(rom: string) {
     for k in 0..rom.len() {
         if 0x200 + k < 4096 { m.mem[0x200 + k] = rom[k] }
     }
@@ -58,7 +58,7 @@ fn (m: inout Chip8) load(rom: string) {
 // wrap8 is the machine's 8-bit arithmetic: the low byte of n.
 fn wrap8(n: int) -> u8 { return u8.truncate(n) }
 
-fn (m: inout Chip8) draw(x0: u8, y0: u8, n: u8) {
+fn (m: mut Chip8) draw(x0: u8, y0: u8, n: u8) {
     m.v[15] = 0
     for row in 0..size(n) {
         let sprite = m.mem[size(m.i) + row]
@@ -74,7 +74,7 @@ fn (m: inout Chip8) draw(x0: u8, y0: u8, n: u8) {
 }
 
 /// Executes one instruction.
-fn (m: inout Chip8) step() {
+fn (m: mut Chip8) step() {
     if m.halted { return }
     let hi = m.mem[size(m.pc)]
     let lo = m.mem[size(m.pc) + 1]
@@ -173,7 +173,7 @@ fn (m: inout Chip8) step() {
 }
 
 /// Runs up to `cycles` instructions, ticking the timers every eight.
-fn (m: inout Chip8) run(cycles: int) -> int {
+fn (m: mut Chip8) run(cycles: int) -> int {
     mut done = 0
     while done < cycles && !m.halted {
         m.step()

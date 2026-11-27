@@ -198,7 +198,7 @@ pub struct ExecResult {
 /// these: it uses the Conn that the driver's `open` returns.
 pub interface DriverConn {
     /// Compiles a statement.
-    fn prepare(inout, query: string) -> Result[DriverStmt, Error]
+    fn prepare(mut, query: string) -> Result[DriverStmt, Error]
 }
 
 /// One prepared statement, as a driver implements it. Dropping it
@@ -209,11 +209,11 @@ pub interface DriverStmt {
     /// The position, from 0, of the parameter with this name.
     fn param_index(name: string) -> Option[size]
     /// Binds parameter i, from 0.
-    fn bind(inout, i: size, v: Value) -> Result[(), Error]
+    fn bind(mut, i: size, v: Value) -> Result[(), Error]
     /// Runs the statement to its next row: true when there is one,
     /// false when it has finished. With a context, gives up when it is
     /// done.
-    fn step(inout, ctx: Option[context.Context]) -> Result[bool, Error]
+    fn step(mut, ctx: Option[context.Context]) -> Result[bool, Error]
     /// How many columns a row has.
     fn column_count() -> size
     /// The name of column i.
@@ -221,7 +221,7 @@ pub interface DriverStmt {
     /// Column i of the current row.
     fn column(i: size) -> Value
     /// Makes the statement ready to run again, its parameters unbound.
-    fn reset(inout)
+    fn reset(mut)
     /// What the statement did, once step has returned false.
     fn result() -> ExecResult
 }
@@ -261,7 +261,7 @@ fn closed_error() -> Error {
 
 // The statement for a query: the cached one when it is free, else a
 // new one, cached when there is room.
-fn (s: inout State) statement(query: string) -> Result[ref mut Cached, Error] {
+fn (s: mut State) statement(query: string) -> Result[ref mut Cached, Error] {
     if s.closed { return Err(closed_error()) }
     if let Some(c) = s.cache.get(query) {
         if !c.busy { return Ok(c.copy()) }
@@ -465,7 +465,7 @@ fn (r: own Rows) drop() {
 }
 
 /// The next row, or None after the last.
-pub fn (r: inout Rows) next() -> Result[Option[Row], Error] {
+pub fn (r: mut Rows) next() -> Result[Option[Row], Error] {
     if r.done { return Ok(None) }
     let more = match r.stmt.stmt.step(r.ctx) {
         Ok(m)  => m
@@ -491,7 +491,7 @@ pub fn (r: Rows) columns() -> List[string] {
 }
 
 /// Every row that is left.
-pub fn (r: inout Rows) collect() -> Result[List[Row], Error] {
+pub fn (r: mut Rows) collect() -> Result[List[Row], Error] {
     mut out = List[Row]()
     while let Some(row) = r.next()? { out.push(row) }
     return Ok(out)
@@ -705,7 +705,7 @@ pub struct Tx {
     finished: bool
 }
 
-fn (s: inout State) command(query: string) -> Result[(), Error] {
+fn (s: mut State) command(query: string) -> Result[(), Error] {
     let st = s.statement(query)?
     let none: [0]Value = []
     bind_all(st, none)?

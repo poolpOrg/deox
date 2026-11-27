@@ -90,7 +90,7 @@ fn check(name: string, lines: []string) {
     assert(m.sum() == whole, "a hundred kilobytes in pieces")
 }
 
-fn feed[W: io.Writer](w: inout W, data: string) -> Result[(), io.Error] {
+fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
     w.write(data[..data.len() / 3])?
     return w.write(data[data.len() / 3..])
 }

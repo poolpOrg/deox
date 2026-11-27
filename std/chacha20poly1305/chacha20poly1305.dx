@@ -80,7 +80,7 @@ fn convert[T](r: own Result[T, chacha20.Error]) -> Result[T, aead.Error] {
     }
 }
 
-fn le64(out: inout strbuf, v: u64) {
+fn le64(out: mut strbuf, v: u64) {
     for i in 0..u64(8) { out.push_byte(u8.truncate(v >> (8 * i))) }
 }
 
@@ -88,7 +88,7 @@ fn le64(out: inout strbuf, v: u64) {
 // of block 0 of the keystream, over the associated data and the
 // ciphertext, each padded with zeros to a multiple of sixteen bytes,
 // and their two lengths.
-fn tag(c: inout chacha20.Cipher, ciphertext: string, aad: string) -> Result[string, aead.Error] {
+fn tag(c: mut chacha20.Cipher, ciphertext: string, aad: string) -> Result[string, aead.Error] {
     c.seek(0)
     let key = convert(c.keystream(poly1305.key_size))?
     mut m = poly1305.new(key) or panic("the Poly1305 key is 32 bytes")
@@ -103,7 +103,7 @@ fn tag(c: inout chacha20.Cipher, ciphertext: string, aad: string) -> Result[stri
     return Ok(m.sum())
 }
 
-fn seal_with(c: inout chacha20.Cipher, plaintext: string, aad: string) -> Result[string, aead.Error] {
+fn seal_with(c: mut chacha20.Cipher, plaintext: string, aad: string) -> Result[string, aead.Error] {
     if u64(plaintext.len()) > max_plaintext { return Err(aead.Error.TooLong) }
     c.seek(1)
     let ciphertext = convert(c.xor(plaintext))?
@@ -111,7 +111,7 @@ fn seal_with(c: inout chacha20.Cipher, plaintext: string, aad: string) -> Result
     return Ok(ciphertext + t)
 }
 
-fn open_with(c: inout chacha20.Cipher, sealed: string, aad: string) -> Result[string, aead.Error] {
+fn open_with(c: mut chacha20.Cipher, sealed: string, aad: string) -> Result[string, aead.Error] {
     if sealed.len() < overhead { return Err(aead.Error.TooShort(got: sealed.len())) }
     let n = sealed.len() - overhead
     if u64(n) > max_plaintext { return Err(aead.Error.TooLong) }

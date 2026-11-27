@@ -34,7 +34,7 @@ fn (t: Table) get(i: size) -> borrow Option[Field] {
     return t.entries.get(i)
 }
 
-fn (t: inout Table) evict(room: size) {
+fn (t: mut Table) evict(room: size) {
     while t.size > room {
         let old = t.entries.pop_back() or break
         t.size -= entry_size(old.name, old.value)
@@ -43,7 +43,7 @@ fn (t: inout Table) evict(room: size) {
 
 // Enters a field as the newest, dropping the oldest until it fits; one
 // larger than the whole table empties it and is not entered.
-fn (t: inout Table) add(name: string, value: string) {
+fn (t: mut Table) add(name: string, value: string) {
     let need = entry_size(name, value)
     if need > t.max {
         t.evict(0)
@@ -54,7 +54,7 @@ fn (t: inout Table) add(name: string, value: string) {
     t.size += need
 }
 
-fn (t: inout Table) resize(max: size) {
+fn (t: mut Table) resize(max: size) {
     t.max = max
     t.evict(max)
 }
@@ -181,7 +181,7 @@ fn huffman_len(s: string) -> size {
 }
 
 // Appends the Huffman code of s, padded with ones.
-fn huffman_encode(sb: inout strbuf, s: string) {
+fn huffman_encode(sb: mut strbuf, s: string) {
     mut acc: u64 = 0
     mut have: u64 = 0
     for i in 0..s.len() {
@@ -218,7 +218,7 @@ fn decoder(max: size) -> Decoder {
 
 // A new limit for the peer's table-size updates, when this side's
 // setting changes.
-fn (d: inout Decoder) allow(max: size) {
+fn (d: mut Decoder) allow(max: size) {
     d.allowed = max
 }
 
@@ -269,7 +269,7 @@ fn (d: Decoder) lookup(index: size) -> Result[(string, string), string] {
 // request too large to serve does not cost the connection. An Err is
 // a block that cannot be decoded, after which the tables no longer
 // agree and the connection is over.
-fn (d: inout Decoder) decode(block: string, max_list: size) -> Result[List[Field], string] {
+fn (d: mut Decoder) decode(block: string, max_list: size) -> Result[List[Field], string] {
     mut out = List[Field]()
     mut listed: size = 0
     mut at: size = 0
@@ -345,13 +345,13 @@ fn encoder(max: size) -> Encoder {
 
 // The table's size from now on, when the peer's
 // SETTINGS_HEADER_TABLE_SIZE allows another; the next block says so.
-fn (e: inout Encoder) resize(max: size) {
+fn (e: mut Encoder) resize(max: size) {
     if !e.resized || max < e.lowest { e.lowest = max }
     e.resized = true
     e.table.resize(max)
 }
 
-fn write_int(sb: inout strbuf, first: u8, n: u8, value: size) {
+fn write_int(sb: mut strbuf, first: u8, n: u8, value: size) {
     let full = (size(1) << size(n)) - 1
     if value < full {
         sb.push_byte(first | u8(value))
@@ -366,7 +366,7 @@ fn write_int(sb: inout strbuf, first: u8, n: u8, value: size) {
     sb.push_byte(u8(rest))
 }
 
-fn (e: Encoder) write_string(sb: inout strbuf, s: string) {
+fn (e: Encoder) write_string(sb: mut strbuf, s: string) {
     if e.huffman {
         let n = huffman_len(s)
         if n <= s.len() {
@@ -401,7 +401,7 @@ fn (e: Encoder) find(name: string, value: string) -> (size, size) {
 // its index; any other enters the table as it is sent, unless it is
 // sensitive, which is sent as never to be indexed, or larger than the
 // table.
-fn (e: inout Encoder) encode(fields: []Field) -> string {
+fn (e: mut Encoder) encode(fields: []Field) -> string {
     mut sb = strbuf()
     if e.resized {
         if e.lowest < e.table.max { write_int(&sb, 0x20, 5, e.lowest) }

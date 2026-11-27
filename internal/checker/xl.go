@@ -121,7 +121,7 @@ func (c *Checker) xlHeld(key string) int {
 
 // changeThrough records, for a change made at the place op through a
 // ref mut handle, how many borrows its box may hold, under the
-// selection through the handle and under also, the call of an inout
+// selection through the handle and under also, the call of a mut
 // method on the place. The change is logged: an operation that counts
 // a borrow of its own while the change runs looks it up (holdOps).
 func (c *Checker) changeThrough(op *operand, also ...ast.Expr) {

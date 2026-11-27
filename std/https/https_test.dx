@@ -356,7 +356,7 @@ fn serve_strict(l: own tls.Listener, srv: own Server) {
 }
 
 // Reads a session to its end; "" when it ended with an error.
-fn rest_of(c: inout tls.Conn) -> string {
+fn rest_of(c: mut tls.Conn) -> string {
     return io.read_all(&c) or ""
 }
 

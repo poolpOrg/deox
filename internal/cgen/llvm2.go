@@ -272,8 +272,8 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 		lv := &llVar{t: t}
 		switch {
-		case v.InoutBind:
-			// A binding of match inout is the place it matched.
+		case v.MutBind:
+			// A binding of match mut is the place it matched.
 			lv.ptr = ptr
 		case l.isScalar(t):
 			lv.ptr = l.allocaVar(t, v, sanitize(v.Name()))
@@ -355,7 +355,7 @@ func (l *llGen) dropUnbound(t types.Type, ptr string, owned bool) {
 func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.Type) {
 	l.xlBinding(e)
 	t = l.typeOf(e)
-	if l.g.info.MatchInout[e] {
+	if l.g.info.MatchMut[e] {
 		// The subject where it lies: the bindings are addresses in it.
 		return l.place(e), false, t
 	}
@@ -931,7 +931,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		pn := fmt.Sprintf("a%d", i)
 		ct := l.g.cType(p.Type)
 		switch {
-		case p.Mode == ast.Inout:
+		case p.Mode == ast.Mut:
 			cParams = append(cParams, fmt.Sprintf("%s *%s", ct, pn))
 			cArgs = append(cArgs, pn)
 		case !l.isScalar(p.Type):
@@ -1002,7 +1002,7 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	pt := l.g.subst(p.Type)
 	switch {
-	case p.Mode == ast.Inout:
+	case p.Mode == ast.Mut:
 		return "ptr " + l.place(stripAnd(e))
 	case !l.isScalar(pt):
 		v := l.expr(e, pt)
@@ -1239,7 +1239,7 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
 		pn := fmt.Sprintf("a%d", i)
 		thunkParams = append(thunkParams, fmt.Sprintf("%s %s", l.g.paramCType(p), pn))
 		switch {
-		case p.Mode == ast.Inout:
+		case p.Mode == ast.Mut:
 			protoParams = append(protoParams, fmt.Sprintf("%s *%s", ct, pn))
 			args = append(args, pn)
 		case !l.isScalar(p.Type):
@@ -1359,7 +1359,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 				v = l.g.info.Defs[lit.Params[i]]
 			}
 			irT := "ptr"
-			if pr.Mode != ast.Inout && l.isScalar(pr.Type) {
+			if pr.Mode != ast.Mut && l.isScalar(pr.Type) {
 				_, irT = l.bridgeScalar(pr.Type)
 			}
 			params = append(params, fmt.Sprintf("%s %%%s", irT, pn))
@@ -1368,7 +1368,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 			}
 			lv := &llVar{t: l.g.subst(v.Type)}
 			switch {
-			case pr.Mode == ast.Inout || !l.isScalar(lv.t):
+			case pr.Mode == ast.Mut || !l.isScalar(lv.t):
 				lv.ptr = "%" + pn
 				l.savePtr(lv.ptr)
 				if pr.Mode == ast.Own && !isTrivial(lv.t) {
@@ -1583,7 +1583,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			pn := fmt.Sprintf("a%d", i)
 			ct := l.g.cType(p.Type)
 			switch {
-			case p.Mode == ast.Inout:
+			case p.Mode == ast.Mut:
 				cParams = append(cParams, fmt.Sprintf("%s *%s", ct, pn))
 				cArgs = append(cArgs, pn)
 				irParams = append(irParams, "ptr")
@@ -1657,7 +1657,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 			pt := l.g.subst(p.Type)
 			v := vals[i]
 			switch {
-			case p.Mode == ast.Inout || !l.isScalar(pt):
+			case p.Mode == ast.Mut || !l.isScalar(pt):
 				args = append(args, "ptr "+v.v)
 			default:
 				args = append(args, l.scalar(pt)+" "+l.coerce(v, pt).v)
@@ -1691,7 +1691,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 		v := vals[i]
 		want := irParams[i+k]
 		switch {
-		case p.Mode == ast.Inout || !l.isScalar(pt):
+		case p.Mode == ast.Mut || !l.isScalar(pt):
 			args = append(args, "ptr "+v.v)
 		default:
 			args = append(args, want+" "+l.widen(l.coerce(v, pt), want))

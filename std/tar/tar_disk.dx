@@ -9,7 +9,7 @@ import "io"
 import "os"
 import "strings"
 
-fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Result[size, Error] {
+fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> Result[size, Error] {
     let info = os.lstat(p)?
     mut h = file(name, 0)
     h.mode = info.mode & 0o7777
@@ -80,7 +80,7 @@ fn (w: inout Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> R
 /// Archives everything below the directory dir, named relative to it,
 /// and returns how many members were written. dir itself is not a
 /// member. The archive is not closed.
-pub fn create[W: io.Writer](w: inout Writer[W], dir: string, o: CreateOptions) -> Result[size, Error] {
+pub fn create[W: io.Writer](w: mut Writer[W], dir: string, o: CreateOptions) -> Result[size, Error] {
     let root = strings.trim_right(dir, "/")
     mut names = os.list_dir(root)?
     names.sort(fn(a, b) { return a < b })
@@ -89,7 +89,7 @@ pub fn create[W: io.Writer](w: inout Writer[W], dir: string, o: CreateOptions) -
     return Ok(count)
 }
 
-fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, rep: inout Report, dirs: inout List[(string, int, int)], touched: inout Set[string]) -> Result[string, Error] {
+fn place[R: io.Reader](r: mut Reader[R], dest: string, h: Header, o: Options, rep: mut Report, dirs: mut List[(string, int, int)], touched: mut Set[string]) -> Result[string, Error] {
     let rel = match archive.check_name(h.name) {
         Ok(p)    => p
         Err(why) => return Ok(why)
@@ -210,7 +210,7 @@ fn place[R: io.Reader](r: inout Reader[R], dest: string, h: Header, o: Options, 
 /// malformed or its source fails, when it holds more than
 /// o.max_entries members, or when its files pass o.max_bytes; what
 /// was written before stays.
-pub fn extract[R: io.Reader](r: inout Reader[R], dest: string, o: Options) -> Result[Report, Error] {
+pub fn extract[R: io.Reader](r: mut Reader[R], dest: string, o: Options) -> Result[Report, Error] {
     os.mkdir_all(dest)?
     mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
     mut dirs = List[(string, int, int)]()
@@ -247,6 +247,6 @@ pub fn extract[R: io.Reader](r: inout Reader[R], dest: string, o: Options) -> Re
 /// Returns how many members were written. Anything else, a device or
 /// a socket, is an error. A file that shrinks while it is read is an
 /// error too, and leaves the archive unfinished.
-pub fn (w: inout Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -> Result[size, Error] {
+pub fn (w: mut Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -> Result[size, Error] {
     return w.add_path(strings.trim_right(path, "/"), name, o)
 }

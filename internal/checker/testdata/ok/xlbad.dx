@@ -5,7 +5,7 @@ struct Counter {
     n: int
 }
 
-fn (c: inout Counter) bump() { c.n += 1 }
+fn (c: mut Counter) bump() { c.n += 1 }
 
 fn main() {
     let a = ref mut Counter{ name: "hits", n: 0 }

@@ -32,11 +32,11 @@ pub struct Mutex[T] { }
 /// lock that is released goes to whichever task takes it first, one
 /// that was waiting or one that was not; a task that has waited a
 /// millisecond is handed it ahead of the rest (SPEC §6.3).
-@builtin pub fn (m: Mutex[T]) lock(f: fn(inout T))
+@builtin pub fn (m: Mutex[T]) lock(f: fn(mut T))
 
 /// Like lock, returning what f returns. A closure that returns nothing
 /// is accepted here too; lock stays for a named function.
-@builtin pub fn (m: Mutex[T]) get[U](f: fn(inout T) -> U) -> U
+@builtin pub fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U
 
 /// Replaces the value, returning the old one.
 @builtin pub fn (m: Mutex[T]) swap(v: own T) -> T

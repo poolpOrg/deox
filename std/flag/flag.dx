@@ -71,34 +71,34 @@ pub fn set(program: string, about: string) -> Flags {
     return Flags{ program: program.copy(), about: about.copy(), specs: List[Spec](), values: Map[string, string](), positional: List[string]() }
 }
 
-fn (f: inout Flags) declare(name: string, short: string, kind: Kind, default_: string, help: string) {
+fn (f: mut Flags) declare(name: string, short: string, kind: Kind, default_: string, help: string) {
     f.specs.push(Spec{ name: name.copy(), short: short.copy(), kind: kind, default_: default_.copy(), help: help.copy() })
     f.values.insert(name.copy(), default_.copy())
 }
 
 /// A flag that is false unless given; short may be "".
-pub fn (f: inout Flags) bool(name: string, short: string, help: string) {
+pub fn (f: mut Flags) bool(name: string, short: string, help: string) {
     f.declare(name, short, Bool, "false", help)
 }
 
 /// A flag holding a decimal integer; short may be "".
-pub fn (f: inout Flags) int(name: string, short: string, default_: int, help: string) {
+pub fn (f: mut Flags) int(name: string, short: string, default_: int, help: string) {
     f.declare(name, short, Int, f"{default_}", help)
 }
 
 /// A flag holding a number as strings.parse_float reads it; short may
 /// be "".
-pub fn (f: inout Flags) float(name: string, short: string, default_: f64, help: string) {
+pub fn (f: mut Flags) float(name: string, short: string, default_: f64, help: string) {
     f.declare(name, short, Float, f"{default_}", help)
 }
 
 /// A flag holding any text; short may be "".
-pub fn (f: inout Flags) string(name: string, short: string, default_: string, help: string) {
+pub fn (f: mut Flags) string(name: string, short: string, default_: string, help: string) {
     f.declare(name, short, Str, default_, help)
 }
 
 /// A flag holding a duration written as 1h30m, 250ms or 1.5s.
-pub fn (f: inout Flags) duration(name: string, short: string, default_: time.Duration, help: string) {
+pub fn (f: mut Flags) duration(name: string, short: string, default_: time.Duration, help: string) {
     f.declare(name, short, Span, default_.format(), help)
 }
 
@@ -131,7 +131,7 @@ fn (f: Flags) check(spec: Spec, value: string) -> bool {
 
 /// Parses the arguments, the program's name first as os.args() gives
 /// them. Flags may come in any order among the positional arguments.
-pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
+pub fn (f: mut Flags) parse(args: List[string]) -> Result[(), Error] {
     f.positional.clear()
     mut i: size = 1
     mut only_positional = false
@@ -190,7 +190,7 @@ pub fn (f: inout Flags) parse(args: List[string]) -> Result[(), Error] {
 
 /// Parses, or prints the usage and exits: with 0 after --help, with 2
 /// after an error.
-pub fn (f: inout Flags) parse_or_exit(args: List[string]) {
+pub fn (f: mut Flags) parse_or_exit(args: List[string]) {
     match f.parse(args) {
         Ok(_)  => { }
         Err(e) => match e {

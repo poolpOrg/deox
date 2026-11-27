@@ -285,7 +285,7 @@ fn sum_of(s: string) -> u64 {
 
 struct Xor { s: u64 }
 
-fn (x: inout Xor) next() -> u64 {
+fn (x: mut Xor) next() -> u64 {
     x.s = x.s ^ (x.s << 13)
     x.s = x.s ^ (x.s >> 7)
     x.s = x.s ^ (x.s << 17)
@@ -318,7 +318,7 @@ let sizes: [22]size = [
 ]
 
 // The operand generator of scripts/bigint_vectors.py.
-fn draw(r: inout Xor) -> Int {
+fn draw(r: mut Xor) -> Int {
     let count = sizes[size(r.next() % 22)]
     mut m = List[u64]()
     for _ in 0..count {

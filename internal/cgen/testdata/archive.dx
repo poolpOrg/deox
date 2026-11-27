@@ -44,7 +44,7 @@ fn lz4_options(level: int) -> lz4.Options {
 }
 
 // drain copies a Reader to a file; false when the Reader fails.
-fn drain[R: io.Reader](r: inout R, out: os.File) -> bool {
+fn drain[R: io.Reader](r: mut R, out: os.File) -> bool {
     loop {
         match r.read(1 << 20) {
             Ok(chunk) => {
@@ -57,7 +57,7 @@ fn drain[R: io.Reader](r: inout R, out: os.File) -> bool {
 }
 
 // feed writes data in pieces of uneven length.
-fn feed[W: io.Writer](w: inout W, data: string) {
+fn feed[W: io.Writer](w: mut W, data: string) {
     mut at: size = 0
     mut step: size = 1
     while at < data.len() {
@@ -196,7 +196,7 @@ fn zip_list(name: string) {
 
 // zip_tree adds what is under dir to w, named below prefix: files,
 // directories and links, each directory's names in order.
-fn zip_tree[W: io.Writer](w: inout zip.Writer[W], dir: string, prefix: string, streamed: bool) {
+fn zip_tree[W: io.Writer](w: mut zip.Writer[W], dir: string, prefix: string, streamed: bool) {
     mut names = os.list_dir(dir) or fail("cannot list")
     names.sort(fn(a, b) { return a < b })
     for n in names {

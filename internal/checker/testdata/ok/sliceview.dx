@@ -36,8 +36,8 @@ fn trim(a: []int) -> borrow []int {
     return s
 }
 
-// An inout slice may be narrowed by the callee.
-fn skip(s: inout []int, n: size) {
+// A mut slice may be narrowed by the callee.
+fn skip(s: mut []int, n: size) {
     mut k = n
     while k > 0 && s.len() > 0 {
         s = s[1..]

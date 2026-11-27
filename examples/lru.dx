@@ -23,8 +23,8 @@ interface Cache {
     type Key
     type Value
 
-    fn get(inout, k: Key) -> Option[Value]
-    fn put(inout, k: own Key, v: own Value)
+    fn get(mut, k: Key) -> Option[Value]
+    fn put(mut, k: own Key, v: own Value)
     fn len() -> size
     fn evictions() -> size
 }
@@ -56,7 +56,7 @@ fn weaken[K, V](node: Option[ref mut Node[K, V]]) -> Option[weak mut Node[K, V]]
 }
 
 // unlink takes a node out of the list, joining its neighbours.
-fn (l: inout Lru[K, V]) unlink(node: ref mut Node[K, V]) {
+fn (l: mut Lru[K, V]) unlink(node: ref mut Node[K, V]) {
     let before = match node.prev {
         Some(w) => w.upgrade()
         None    => None
@@ -75,7 +75,7 @@ fn (l: inout Lru[K, V]) unlink(node: ref mut Node[K, V]) {
 }
 
 // push_front makes a node the newest.
-fn (l: inout Lru[K, V]) push_front(node: own ref mut Node[K, V]) {
+fn (l: mut Lru[K, V]) push_front(node: own ref mut Node[K, V]) {
     match l.newest {
         Some(first) => { first.prev = Some(weak node) }
         None        => { l.oldest = Some(weak node) }
@@ -89,7 +89,7 @@ fn (l: Lru[K, V]) find(k: K) -> Option[ref mut Node[K, V]] {
     return Some((l.index.get(k) or return None).copy())
 }
 
-fn (l: inout Lru[K, V]) get(k: K) -> Option[V] {
+fn (l: mut Lru[K, V]) get(k: K) -> Option[V] {
     let node = l.find(k) or return None
     l.unlink(node)
     let value = node.value.copy()
@@ -97,7 +97,7 @@ fn (l: inout Lru[K, V]) get(k: K) -> Option[V] {
     return Some(value)
 }
 
-fn (l: inout Lru[K, V]) put(k: own K, v: own V) {
+fn (l: mut Lru[K, V]) put(k: own K, v: own V) {
     if let Some(node) = l.find(k) {
         node.value = v
         l.unlink(node)
@@ -111,7 +111,7 @@ fn (l: inout Lru[K, V]) put(k: own K, v: own V) {
 }
 
 // evict drops the oldest entry.
-fn (l: inout Lru[K, V]) evict() {
+fn (l: mut Lru[K, V]) evict() {
     let last = match l.oldest {
         Some(w) => w.upgrade() or return
         None    => return
@@ -145,11 +145,11 @@ struct Unbounded[K: hashable + equatable + copyable, V: copyable] : Cache {
     entries: Map[K, V]
 }
 
-fn (u: inout Unbounded[K, V]) get(k: K) -> Option[V] {
+fn (u: mut Unbounded[K, V]) get(k: K) -> Option[V] {
     return Some((u.entries.get(k) or return None).copy())
 }
 
-fn (u: inout Unbounded[K, V]) put(k: own K, v: own V) {
+fn (u: mut Unbounded[K, V]) put(k: own K, v: own V) {
     u.entries.insert(k, v)
 }
 
@@ -167,7 +167,7 @@ enum Op {
 }
 
 // replay runs a trace through any cache and says how it went.
-fn replay[C: Cache](cache: inout C, ops: List[Op]) -> string where C.Key == string, C.Value == string {
+fn replay[C: Cache](cache: mut C, ops: List[Op]) -> string where C.Key == string, C.Value == string {
     mut hits = 0
     mut misses = 0
     for op in ops {
@@ -227,7 +227,7 @@ fn (t: Trie[V]) walk(key: string) -> Option[size] {
     return Some(at)
 }
 
-fn (t: inout Trie[V]) insert(key: string, value: own V) {
+fn (t: mut Trie[V]) insert(key: string, value: own V) {
     mut at: size = 0
     for i in 0..key.len() {
         let next = t.nodes[at].kids.get(key[i]) or t.nodes.len()
@@ -246,7 +246,7 @@ fn (t: Trie[V]) get(key: string) -> borrow Option[V] {
 }
 
 // collect appends every key at or below a node, in order.
-fn (t: Trie[V]) collect(at: size, path: inout strbuf, out: inout List[string]) {
+fn (t: Trie[V]) collect(at: size, path: mut strbuf, out: mut List[string]) {
     if let Some(_) = t.nodes[at].value { out.push(path.copy().into_string()) }
     mut kids = List[(u8, size)]()
     t.nodes[at].kids.each(fn(byte, kid) { kids.push((byte, kid)) })
@@ -289,7 +289,7 @@ fn (b: Bloom) bit(s: string, n: u64) -> u64 {
     return u64.wrapping_add(h1, u64.wrapping_mul(n, h2)) % b.width
 }
 
-fn (b: inout Bloom) add(s: string) {
+fn (b: mut Bloom) add(s: string) {
     for n in 0..b.k {
         let at = b.bit(s, n)
         b.bits[size(at / 64)] |= 1 << (at % 64)
@@ -306,7 +306,7 @@ fn (b: Bloom) may_contain(s: string) -> bool {
 
 // collatz is the number of steps from n down to 1, remembering what it
 // has worked out in a cache of numbers.
-fn collatz[C: Cache](n: int, memo: inout C) -> int where C.Key == int, C.Value == int {
+fn collatz[C: Cache](n: int, memo: mut C) -> int where C.Key == int, C.Value == int {
     if n == 1 { return 0 }
     if let Some(known) = memo.get(n) { return known }
     let steps = 1 + collatz(if n % 2 == 0 { n / 2 } else { 3 * n + 1 }, &memo)

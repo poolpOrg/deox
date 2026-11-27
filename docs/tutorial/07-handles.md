@@ -104,7 +104,7 @@ panics. Keep borrows through handles short, or copy what you read
 ## When to reach for one
 
 Start without. A struct that owns its fields, passed by borrow or
-`inout`, needs no handle and has no count to maintain.
+`mut`, needs no handle and has no count to maintain.
 
 Use `ref` when several places must hold the same immutable thing: a
 configuration, a parsed tree, a large table shared between tasks.

@@ -457,7 +457,7 @@ type CodeAction struct {
 var (
 	copyNamed    = regexp.MustCompile(`(?:call|return|on the other use|of) ([\pL_][\pL\pN_]*)\.copy\(\)`)
 	copyUnnamed  = regexp.MustCompile(`\.copy\(\)`)
-	passInout    = regexp.MustCompile(`is inout; pass it as &`)
+	passMut      = regexp.MustCompile(`is mut; pass it as &`)
 	notCovered   = regexp.MustCompile(`^match is not exhaustive: (.*?)( and others)? not covered`)
 	undefinedPkg = regexp.MustCompile(`^undefined: ([\pL_][\pL\pN_]*)$`)
 )
@@ -518,7 +518,7 @@ type fixAction struct {
 // fileFixes lists the fixes of the errors in the file at path: the ones
 // the error carries (checker.Error.Fix), and the edits the compiler's
 // messages spell out: `.copy()` on a borrow that must be owned, `&` on
-// an argument to an inout parameter, the arms a match lacks, the
+// an argument to a mut parameter, the arms a match lacks, the
 // import of a package named but not imported, and the removal of an
 // import nothing uses, which it also returns alone. candidates lists
 // the import paths a package name may stand for.
@@ -551,7 +551,7 @@ func fileFixes(path string, src []byte, errs []*checker.Error, candidates func(n
 		}
 		at := t.offsetOf(e.Pos)
 		switch {
-		case passInout.MatchString(e.Msg):
+		case passMut.MatchString(e.Msg):
 			add("Pass it as a mutable borrow: add &", line, true, edit{lo: at, hi: at, text: "&"})
 		case notCovered.MatchString(e.Msg):
 			if ed, n, ok := missingArms(t, file, e.Pos, notCovered.FindStringSubmatch(e.Msg)[1]); ok {

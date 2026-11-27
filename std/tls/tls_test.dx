@@ -145,7 +145,7 @@ fn kind(e: Error) -> string {
     }
 }
 
-fn recv_exactly(c: inout Conn, n: size) -> Result[string, Error] {
+fn recv_exactly(c: mut Conn, n: size) -> Result[string, Error] {
     mut sb = strbuf()
     while sb.len() < n {
         let chunk = c.recv(n - sb.len())?
@@ -155,7 +155,7 @@ fn recv_exactly(c: inout Conn, n: size) -> Result[string, Error] {
     return Ok(sb.into_string())
 }
 
-fn recv_line(c: inout Conn) -> Result[string, Error] {
+fn recv_line(c: mut Conn) -> Result[string, Error] {
     mut sb = strbuf()
     loop {
         let b = c.recv(1)?
@@ -573,7 +573,7 @@ fn pattern(seed: int, n: size) -> string {
 }
 
 // Sends data in uneven pieces, changing the keys along the way.
-fn send_in_pieces(c: inout Conn, data: string) -> Result[(), Error] {
+fn send_in_pieces(c: mut Conn, data: string) -> Result[(), Error] {
     mut off: size = 0
     mut piece: size = 1
     mut updates = 0

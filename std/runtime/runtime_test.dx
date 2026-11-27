@@ -29,7 +29,7 @@ struct Node {
 
 // A recursion that uses its stack: every level calls the next, comes
 // back and adds one. At the bottom it notes how much stack is left.
-fn sound(n: int, low: inout size, marks: inout List[int]) -> int {
+fn sound(n: int, low: mut size, marks: mut List[int]) -> int {
     if n == 0 {
         low = stack_remaining()
         return 0

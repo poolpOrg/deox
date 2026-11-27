@@ -27,8 +27,8 @@ import (
 // them, a slice variable written through or a binding that is a handle,
 // and their own borrow is not in its way.
 //
-// A match inout names parts of its subject, and its subject may be an
-// element, where the static path has ended: `match inout xs[0]`. The
+// A match mut names parts of its subject, and its subject may be an
+// element, where the static path has ended: `match mut xs[0]`. The
 // element is located once for the match, so the parts its pattern
 // names are as apart as the fields of a variable are. part is the
 // match that located the element (0 for none) and sub the parts
@@ -47,7 +47,7 @@ type borrowPlace struct {
 }
 
 // partOf is the place of the part name of p that the pattern of the
-// match inout id names: a field of a place whose path is still open,
+// match mut id names: a field of a place whose path is still open,
 // a part of the element that match located otherwise.
 func (p borrowPlace) partOf(id int, name string) borrowPlace {
 	if !p.closed {
@@ -95,7 +95,7 @@ func (p borrowPlace) conflicts(q borrowPlace) bool {
 		}
 	}
 	if p.part != 0 && p.part == q.part && len(p.path) == len(q.path) {
-		// Two parts of the element one match inout located.
+		// Two parts of the element one match mut located.
 		m := len(p.sub)
 		if len(q.sub) < m {
 			m = len(q.sub)
@@ -366,7 +366,7 @@ func (c *Checker) recordBorrow(holder *types.Var, op *operand, pos token.Pos) {
 // root is the variable a returned borrow is traced through; when it is
 // nil the borrow has one only if every place leads to the same variable.
 func (c *Checker) recordBorrowOf(holder, root *types.Var, places []borrowPlace, pos token.Pos) {
-	if holder == nil || !(holder.Borrowed || holder.InoutBind) || len(places) == 0 {
+	if holder == nil || !(holder.Borrowed || holder.MutBind) || len(places) == 0 {
 		return
 	}
 	if root == nil {
@@ -413,10 +413,10 @@ func viaHolder(p borrowPlace, h *types.Var) bool {
 // checkMutable reports a mutation or move of the whole of v while a
 // borrow of it, or of anything under it, lives.
 func (c *Checker) checkMutable(v *types.Var, what string, pos token.Pos) bool {
-	if v.InoutBind {
-		// A binding of a match inout is the part of the subject it
+	if v.MutBind {
+		// A binding of a match mut is the part of the subject it
 		// names: changing it changes that part, under whatever a
-		// match inout of the binding itself has bound inside it.
+		// match mut of the binding itself has bound inside it.
 		return c.checkMutablePlaces(c.resolve(borrowPlace{root: v}), what, pos)
 	}
 	return c.checkMutablePlaces([]borrowPlace{{root: v}}, what, pos)

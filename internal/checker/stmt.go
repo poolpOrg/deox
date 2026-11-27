@@ -336,7 +336,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	c.fixOpen(op, want)
 	if op.mutRef && !op.rawPtr {
-		c.errorf(op.pos, "& is only used to pass a mutable borrow to an inout parameter; in an unsafe block it makes a raw pointer")
+		c.errorf(op.pos, "& is only used to pass a mutable borrow to a mut parameter; in an unsafe block it makes a raw pointer")
 		c.declarePatternInvalid(s.Pattern)
 		return
 	}
@@ -472,7 +472,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			return
 		}
 		c.info.Uses[id] = v
-		if !v.Mutable && !(v.IsParam && v.Mode == ast.Inout) {
+		if !v.Mutable && !(v.IsParam && v.Mode == ast.Mut) {
 			c.fixf(id.At, c.mutFix(v), "cannot assign to %s: it was declared with let; declare it with mut", id.Name)
 		}
 		c.checkMutable(v, "assign to", id.At)
@@ -524,8 +524,8 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 				c.errorf(s.At, "cannot assign here: the target is immutable")
 			}
 		} else if lhs.borrowed && !lhs.viaRef && lhs.v != nil && !ownedRoot(lhs.v) {
-			// A field of an inout parameter is a borrow too, but a mutable
-			// one: assigning to it is what inout is for. A place rooted at
+			// A field of a mut parameter is a borrow too, but a mutable
+			// one: assigning to it is what mut is for. A place rooted at
 			// no variable is one inside the object behind a ref mut
 			// handle, however deep: h.a.name, h.list[1]. It is assigned
 			// as it is passed by &, under the same run-time count.
@@ -748,8 +748,8 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 			borrow = false
 		}
 		held := len(c.fn.borrows)
-		inout := s.Inout && c.inoutSubject(s.Cond, subj, st, "if let ... = inout")
-		if inout {
+		mut := s.Mut && c.mutSubject(s.Cond, subj, st, "if let ... = mut")
+		if mut {
 			borrow = false
 		} else if inner, ok := c.enumBehindHandle(st); ok {
 			c.holdSubject(s.Cond, subj, isMutHandle(st), "this if let")
@@ -765,9 +765,9 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 			// ends with the scope ifStmt and ifExpr open around this.
 			c.fn.borrowMarks[n-1] = len(c.fn.borrows)
 		}
-		c.patInout, c.patPart = inout, c.partID(s.Cond)
+		c.patMut, c.patPart = mut, c.partID(s.Cond)
 		c.subjectPattern(s.Let, st, borrow, subj)
-		c.patInout = false
+		c.patMut = false
 		if c.irrefutable(s.Let, st) {
 			c.errorf(s.Let.Pos(), "this pattern always matches; use let instead of if let")
 		}
@@ -885,7 +885,7 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 			}
 			from := endPlaces(c.placesOf(iter))
 			if ii.Kind == IterNext && iter.v != nil {
-				// Each round calls next on the iterator, by inout.
+				// Each round calls next on the iterator, by mut.
 				c.checkMutableOp(iter, "iterate", s.Iter.Pos())
 			}
 			if ii.Kind == IterNext {
@@ -939,21 +939,21 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 	if n, ok := iter.typ.(*types.Named); ok && n.Obj.Name() == "Set" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1 {
 		return &IterInfo{Kind: IterSet, Elem: n.Args[0], Borrowed: true}
 	}
-	// The Iterator protocol: a next(inout) -> Option[Item] method.
+	// The Iterator protocol: a next(mut) -> Option[Item] method.
 	if m := c.lookupMethod(iter.typ, "next"); m != nil {
 		sig := m.sig
-		if sig.Recv != nil && sig.Recv.Mode != ast.Inout {
-			c.errorf(pos, "%s has a next() method but it does not take its receiver by inout", iter.typ)
+		if sig.Recv != nil && sig.Recv.Mode != ast.Mut {
+			c.errorf(pos, "%s has a next() method but it does not take its receiver by mut", iter.typ)
 			return nil
 		}
 		if rn, ok := sig.Result.(*types.Named); ok && rn.Origin() == c.optionType && len(sig.Params) == 0 {
 			if iter.v != nil && !iter.mutable {
-				c.fixf(pos, c.mutFix(iter.v), "cannot iterate %s: next() takes its receiver by inout and %s is immutable; declare it with mut", iter.v.Name(), iter.v.Name())
+				c.fixf(pos, c.mutFix(iter.v), "cannot iterate %s: next() takes its receiver by mut and %s is immutable; declare it with mut", iter.v.Name(), iter.v.Name())
 			}
 			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn}
 		}
 	}
-	c.errorf(pos, "cannot iterate a value of type %s; it needs a next(inout) -> Option[T] method", iter.typ)
+	c.errorf(pos, "cannot iterate a value of type %s; it needs a next(mut) -> Option[T] method", iter.typ)
 	return nil
 }
 
@@ -975,8 +975,8 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 					consumed = subj.v
 				}
 			}
-			inout := s.Inout && c.inoutSubject(s.Cond, subj, st, "while let ... = inout")
-			if inout {
+			mut := s.Mut && c.mutSubject(s.Cond, subj, st, "while let ... = mut")
+			if mut {
 				borrow = false
 			} else if inner, ok := c.enumBehindHandle(st); ok {
 				c.holdSubject(s.Cond, subj, isMutHandle(st), "this while let")
@@ -986,9 +986,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 			} else if borrow && !types.IsTrivial(st) {
 				c.holdSubject(s.Cond, subj, false, "this while let")
 			}
-			c.patInout, c.patPart = inout, c.partID(s.Cond)
+			c.patMut, c.patPart = mut, c.partID(s.Cond)
 			c.subjectPattern(s.Let, st, borrow, subj)
-			c.patInout = false
+			c.patMut = false
 			if c.irrefutable(s.Let, st) {
 				c.errorf(s.Let.Pos(), "this pattern always matches; the loop would never end")
 			}

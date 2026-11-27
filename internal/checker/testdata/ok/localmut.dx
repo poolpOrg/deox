@@ -1,5 +1,5 @@
-// An inout method on a field of an indexed element: accepted when the
-// path starts at an inout parameter, refused when it starts at a local.
+// A mut method on a field of an indexed element: accepted when the
+// path starts at a mut parameter, refused when it starts at a local.
 struct Till {
     line: List[int]
 }
@@ -8,7 +8,7 @@ struct Shop {
     tills: List[Till]
 }
 
-fn (s: inout Shop) join(n: int) {
+fn (s: mut Shop) join(n: int) {
     s.tills[0].line.push(n)
 }
 

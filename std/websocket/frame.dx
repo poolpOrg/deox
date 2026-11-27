@@ -142,7 +142,7 @@ fn utf8() -> Utf8 {
 }
 
 // Takes the next piece; false as soon as the text cannot be UTF-8.
-fn (u: inout Utf8) feed(data: string) -> bool {
+fn (u: mut Utf8) feed(data: string) -> bool {
     mut need = u.need
     mut lo = u.lo
     mut hi = u.hi

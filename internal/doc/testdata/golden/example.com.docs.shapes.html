@@ -55,17 +55,17 @@ if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
 <li><a href="#collect_all"><code>pub fn collect_all[S, T](it: own S) -&gt; List[T] where S: Source, S.Item == T</code></a></li>
 <li><a href="#zeroed"><code>pub fn zeroed[N: size]() -&gt; [N]u8</code></a></li>
 <li><a href="#pick"><code>pub fn pick(a: Grid[int], b: Grid[int], i: size) -&gt; borrow Option[int] from a</code></a></li>
-<li><a href="#fill"><code>pub fn fill(g: inout Grid[int], v: int, done: own chan ())</code></a></li>
+<li><a href="#fill"><code>pub fn fill(g: mut Grid[int], v: int, done: own chan ())</code></a></li>
 <li><a href="#apply"><code>pub fn apply[F: fn(Point) -&gt; Point + shareable + copyable](f: own F, p: Point) -&gt; Point</code></a></li>
 <li><a href="#handles"><code>pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -&gt; (ref Point, bool)</code></a></li>
-<li><a href="#write_to"><code>pub fn write_to[W: io.Writer](w: inout W, s: Shape) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#write_to"><code>pub fn write_to[W: io.Writer](w: mut W, s: Shape) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#zero"><code>pub fn zero() -&gt; Point</code></a></li>
 <li><a href="#printf"><code>pub extern &#34;c&#34; fn printf(fmt: *u8, ...) -&gt; i32</code></a></li>
 <li><a href="#qsort"><code>pub extern &#34;c&#34; fn qsort(base: *mut u8, n: size, width: size, cmp: extern &#34;c&#34; fn(*u8, *u8) -&gt; i32)</code></a></li>
 <li><a href="#Point"><code>pub struct Point { ... }</code></a>
 <ul>
 <li><a href="#Point.norm2"><code>pub fn (p: Point) norm2() -&gt; f64</code></a></li>
-<li><a href="#Point.scale"><code>pub fn (p: inout Point) scale(k: f64)</code></a></li>
+<li><a href="#Point.scale"><code>pub fn (p: mut Point) scale(k: f64)</code></a></li>
 <li><a href="#Point.into_tuple"><code>pub fn (p: own Point) into_tuple() -&gt; (f64, f64)</code></a></li>
 <li><a href="#Point.is_origin"><code>pub fn (p: Point) is_origin() -&gt; bool</code></a></li>
 </ul>
@@ -122,7 +122,7 @@ if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
 <pre>pub fn pick(a: <a href="#Grid">Grid</a>[int], b: <a href="#Grid">Grid</a>[int], i: size) -&gt; borrow Option[int] from a</pre>
 <p>A cell of a, never of b.</p>
 <h3 id="fill"><a href="#fill">fn fill</a></h3>
-<pre>pub fn fill(g: inout <a href="#Grid">Grid</a>[int], v: int, done: own chan ())</pre>
+<pre>pub fn fill(g: mut <a href="#Grid">Grid</a>[int], v: int, done: own chan ())</pre>
 <p>Fills g with v, then signals done.</p>
 <h3 id="apply"><a href="#apply">fn apply</a></h3>
 <pre>pub fn apply[F: fn(<a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a> + shareable + copyable](f: own F, p: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
@@ -131,7 +131,7 @@ if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
 <pre>pub fn handles(a: ref <a href="#Point">Point</a>, b: ref mut <a href="#Point">Point</a>, c: weak <a href="#Point">Point</a>, d: weak mut <a href="#Point">Point</a>) -&gt; (ref <a href="#Point">Point</a>, bool)</pre>
 <p>Every kind of handle in one signature.</p>
 <h3 id="write_to"><a href="#write_to">fn write_to</a></h3>
-<pre>pub fn write_to[W: io.Writer](w: inout W, s: <a href="#Shape">Shape</a>) -&gt; Result[(), io.Error]</pre>
+<pre>pub fn write_to[W: io.Writer](w: mut W, s: <a href="#Shape">Shape</a>) -&gt; Result[(), io.Error]</pre>
 <p>Writes a shape&#39;s name to w.</p>
 <h3 id="zero"><a href="#zero">fn zero</a></h3>
 <pre>@deprecated(&#34;use origin&#34;)
@@ -158,7 +158,7 @@ pub fn zero() -&gt; <a href="#Point">Point</a></pre>
 </div>
 <h4 id="Point.scale"><a href="#Point.scale">fn (Point) scale</a></h4>
 <div class="method">
-<pre>pub fn (p: inout <a href="#Point">Point</a>) scale(k: f64)</pre>
+<pre>pub fn (p: mut <a href="#Point">Point</a>) scale(k: f64)</pre>
 </div>
 <h4 id="Point.into_tuple"><a href="#Point.into_tuple">fn (Point) into_tuple</a></h4>
 <div class="method">
@@ -222,7 +222,7 @@ pub enum Shape {
 <h3 id="Source"><a href="#Source">interface Source</a></h3>
 <pre>pub interface Source {
     type Item
-    fn next(inout) -&gt; Option[Item]
+    fn next(mut) -&gt; Option[Item]
     /// Consumes the source; f sees what was left.
     fn close(own, f: fn(Item) -&gt; bool)
 }</pre>

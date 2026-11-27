@@ -32,7 +32,7 @@ pub fn zeroed[N: size]() -> [N]u8
 pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a
     A cell of a, never of b.
 
-pub fn fill(g: inout Grid[int], v: int, done: own chan ())
+pub fn fill(g: mut Grid[int], v: int, done: own chan ())
     Fills g with v, then signals done.
 
 pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point
@@ -41,7 +41,7 @@ pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -
 pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
     Every kind of handle in one signature.
 
-pub fn write_to[W: io.Writer](w: inout W, s: Shape) -> Result[(), io.Error]
+pub fn write_to[W: io.Writer](w: mut W, s: Shape) -> Result[(), io.Error]
     Writes a shape's name to w.
 
 @deprecated("use origin")
@@ -64,7 +64,7 @@ pub struct Point {
 pub fn (p: Point) norm2() -> f64
     The square of the distance from the origin.
 
-pub fn (p: inout Point) scale(k: f64)
+pub fn (p: mut Point) scale(k: f64)
 
 pub fn (p: own Point) into_tuple() -> (f64, f64)
     Consumes the point.
@@ -120,7 +120,7 @@ pub interface Sized {
 
 pub interface Source {
     type Item
-    fn next(inout) -> Option[Item]
+    fn next(mut) -> Option[Item]
     /// Consumes the source; f sees what was left.
     fn close(own, f: fn(Item) -> bool)
 }

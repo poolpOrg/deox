@@ -807,8 +807,8 @@ func TestCommand(t *testing.T) {
 	// The standard library by import path.
 	ok("pub fn split(s: string, sep: string) -> List[string]\n    The pieces of s between occurrences of sep: one more than there are\n    occurrences, so an empty s gives one empty piece. An empty sep splits\n    s into its bytes, one to a piece, and an empty s into no pieces.\n", "strings.split")
 	ok("package strings\n", "strings")
-	ok("pub fn (l: inout List[T]) push(x: own T)\n", "prelude.List.push")
-	ok("pub fn (l: inout List[T]) push(x: own T)\n", "prelude", "List.push")
+	ok("pub fn (l: mut List[T]) push(x: own T)\n", "prelude.List.push")
+	ok("pub fn (l: mut List[T]) push(x: own T)\n", "prelude", "List.push")
 	// The summaries start in one column, past the longest name, so
 	// the gap after a name moves when a package is added.
 	if list := ok("", "std"); !strings.Contains(strings.Join(strings.Fields(list), " "), " hex Hexadecimal text for bytes. ") {

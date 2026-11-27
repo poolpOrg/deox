@@ -16,7 +16,7 @@ suite compiles.
 | `var name string = "ada"` | `let name: string = "ada"` |
 | `func add(a, b int) int` | `fn add(a: int, b: int) -> int` |
 | `func (p Point) Name() string` | `fn (p: Point) name() -> string` |
-| `func (p *Point) Scale(k int)` | `fn (p: inout Point) scale(k: int)` |
+| `func (p *Point) Scale(k int)` | `fn (p: mut Point) scale(k: int)` |
 | `func Area(...)` (capital exports) | `pub fn area(s: Shape) -> int` |
 | `type Named interface { Name() string }` | `interface Named {` with `fn name() -> string` inside |
 | an interface and a type switch, for a closed set | `enum Shape {` and `match s {` |
@@ -58,7 +58,7 @@ test DIR`; `deox.mod` and `deox.sum` play the parts of `go.mod` and
 gives Go two names for one array. Here `let b = a` moves the value: `a`
 is gone, and the compiler says so if you use it. Parameters borrow by
 default, so most calls look the same as in Go; a function that changes
-its argument says `inout` and the call says `&x`; a function that keeps
+its argument says `mut` and the call says `&x`; a function that keeps
 its argument says `own`. A copy is always written, `x.copy()`. When
 something really has several owners, there are counted handles, `ref`
 and `ref mut`. [Chapter 4](tutorial/04-ownership.md) is the compiler's

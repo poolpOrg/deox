@@ -58,14 +58,14 @@ pub interface Formattable {
 /// Exchanges the values of two places: `swap(&a, &b)`, two fields,
 /// `swap(&p.left, &p.right)`, or two fields of the object behind a
 /// `ref mut` handle. Nothing is copied or dropped.
-@builtin pub fn swap[T](a: inout T, b: inout T)
+@builtin pub fn swap[T](a: mut T, b: mut T)
 
 /// Puts v in a place and returns what was there, which the caller now
 /// owns: the way to move a value out of a field, or of the object
 /// behind a `ref mut` handle, where a plain move would leave nothing.
 ///
 ///   let old = replace(&conn.buffer, strbuf())
-@builtin pub fn replace[T](place: inout T, v: own T) -> T
+@builtin pub fn replace[T](place: mut T, v: own T) -> T
 
 /// Whether a value is there. It asks nothing of T: `o != None` is the
 /// same question, for an Option of anything.
@@ -82,12 +82,12 @@ pub fn (o: Option[T]) is_none() -> bool {
 /// moves out of a field without a flag or a copy.
 ///
 ///   if let Some(job) = own worker.current.take() { job.run() }
-pub fn (o: inout Option[T]) take() -> Option[T] {
+pub fn (o: mut Option[T]) take() -> Option[T] {
     return replace(&o, None)
 }
 
 /// Puts Some(v) in the option and returns what it held.
-pub fn (o: inout Option[T]) replace(v: own T) -> Option[T] {
+pub fn (o: mut Option[T]) replace(v: own T) -> Option[T] {
     return replace(&o, Some(v))
 }
 
@@ -108,7 +108,7 @@ pub struct List[T] { }
 @builtin pub fn List[T].filled(n: size, value: T) -> List[T] where T: copyable
 
 /// Appends x, in constant time amortised.
-@builtin pub fn (l: inout List[T]) push(x: own T)
+@builtin pub fn (l: mut List[T]) push(x: own T)
 /// The element at i, borrowed from the list; None when i is len() or
 /// more.
 @builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
@@ -117,24 +117,24 @@ pub struct List[T] { }
 /// Sorts the list in place so that less(b, a) holds for no a before b.
 /// The sort is stable: elements neither less than the other keep their
 /// order.
-@builtin pub fn (l: inout List[T]) sort(less: fn(T, T) -> bool)
+@builtin pub fn (l: mut List[T]) sort(less: fn(T, T) -> bool)
 /// A new list of f applied to every element, in order.
 @builtin pub fn (l: List[T]) map[U](f: fn(T) -> U) -> List[U]
 /// Removes and returns the last element.
-@builtin pub fn (l: inout List[T]) pop() -> Option[T]
+@builtin pub fn (l: mut List[T]) pop() -> Option[T]
 /// Removes and returns the element at i, shifting the rest down.
-@builtin pub fn (l: inout List[T]) remove(i: size) -> T
+@builtin pub fn (l: mut List[T]) remove(i: size) -> T
 /// Removes every element, keeping the list's storage for reuse.
-@builtin pub fn (l: inout List[T]) clear()
+@builtin pub fn (l: mut List[T]) clear()
 /// Exchanges the elements at i and j.
-@builtin pub fn (l: inout List[T]) swap(i: size, j: size)
+@builtin pub fn (l: mut List[T]) swap(i: size, j: size)
 /// Whether some element equals x by `==`, searching from the front: a
 /// linear scan.
 @builtin pub fn (l: List[T]) contains(x: T) -> bool
 /// The index of the first element equal to x.
 @builtin pub fn (l: List[T]) index_of(x: T) -> Option[size]
 /// Moves the elements of other onto the end, in order.
-@builtin pub fn (l: inout List[T]) extend(other: own List[T])
+@builtin pub fn (l: mut List[T]) extend(other: own List[T])
 
 /// The first element.
 pub fn (l: List[T]) first() -> borrow Option[T] {
@@ -148,7 +148,7 @@ pub fn (l: List[T]) last() -> borrow Option[T] {
 }
 
 /// Reverses the order of the elements, in place.
-pub fn (l: inout List[T]) reverse() {
+pub fn (l: mut List[T]) reverse() {
     let n = l.len()
     mut i: size = 0
     while i + 1 < n - i {
@@ -158,12 +158,12 @@ pub fn (l: inout List[T]) reverse() {
 }
 
 /// Drops the elements from index n on; a list of n or fewer is left alone.
-pub fn (l: inout List[T]) truncate(n: size) {
+pub fn (l: mut List[T]) truncate(n: size) {
     while l.len() > n { discard l.pop() }
 }
 
 /// Inserts x at i, shifting the rest up; i may be len().
-pub fn (l: inout List[T]) insert(i: size, x: own T) {
+pub fn (l: mut List[T]) insert(i: size, x: own T) {
     l.push(x)
     mut j = l.len() - 1
     while j > i {
@@ -187,7 +187,7 @@ pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -> bool) -> Option[size] 
 }
 
 /// Inserts x where it keeps a list sorted by less, after equal elements.
-pub fn (l: inout List[T]) insert_sorted(x: own T, less: fn(T, T) -> bool) {
+pub fn (l: mut List[T]) insert_sorted(x: own T, less: fn(T, T) -> bool) {
     mut lo: size = 0
     mut hi = l.len()
     while lo < hi {
@@ -199,7 +199,7 @@ pub fn (l: inout List[T]) insert_sorted(x: own T, less: fn(T, T) -> bool) {
 }
 
 /// Removes every element equal to the one before it, by eq.
-pub fn (l: inout List[T]) dedup(eq: fn(T, T) -> bool) {
+pub fn (l: mut List[T]) dedup(eq: fn(T, T) -> bool) {
     let n = l.len()
     if n < 2 { return }
     mut w: size = 0
@@ -227,7 +227,7 @@ pub struct ListIter[T] {
 
 /// The next element of the list, moved out of the iterator, or None
 /// after the last.
-pub fn (it: inout ListIter[T]) next() -> Option[T] {
+pub fn (it: mut ListIter[T]) next() -> Option[T] {
     return it.items.pop()
 }
 
@@ -238,7 +238,7 @@ pub fn (it: inout ListIter[T]) next() -> Option[T] {
 pub interface Iterator {
     type Item
     /// The next element, or None when there are no more.
-    fn next(inout) -> Option[Item]
+    fn next(mut) -> Option[Item]
 }
 
 /// The integers from lo up to hi, excluded.
@@ -254,7 +254,7 @@ pub fn range(lo: int, hi: int) -> RangeIter {
 }
 
 /// The next integer, or None once hi is reached.
-pub fn (r: inout RangeIter) next() -> Option[int] {
+pub fn (r: mut RangeIter) next() -> Option[int] {
     if r.i >= r.hi { return None }
     r.i += 1
     return Some(r.i - 1)
@@ -274,7 +274,7 @@ pub fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -> U) -> Mapped[I, U] {
 
 /// f applied to the next element of the iterator underneath, or None
 /// at its end.
-pub fn (m: inout Mapped[I, U]) next() -> Option[U] {
+pub fn (m: mut Mapped[I, U]) next() -> Option[U] {
     return match m.it.next() {
         Some(x) => Some((m.f)(x))
         None    => None
@@ -295,7 +295,7 @@ pub fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -> bool) -> Filtered[
 
 /// The next element keep accepts, skipping those it refuses, or None
 /// at the end.
-pub fn (f: inout Filtered[I]) next() -> Option[I.Item] {
+pub fn (f: mut Filtered[I]) next() -> Option[I.Item] {
     while let Some(x) = f.it.next() {
         if (f.keep)(x) { return Some(x) }
     }
@@ -315,7 +315,7 @@ pub fn take[I: Iterator](it: own I, n: size) -> Taken[I] {
 }
 
 /// The next element while fewer than n have been given; None after.
-pub fn (t: inout Taken[I]) next() -> Option[I.Item] {
+pub fn (t: mut Taken[I]) next() -> Option[I.Item] {
     if t.left == 0 { return None }
     t.left -= 1
     return t.it.next()
@@ -333,7 +333,7 @@ pub fn enumerate[I: Iterator](it: own I) -> Enumerated[I] {
 }
 
 /// The next element with its index, or None at the end.
-pub fn (e: inout Enumerated[I]) next() -> Option[(size, I.Item)] {
+pub fn (e: mut Enumerated[I]) next() -> Option[(size, I.Item)] {
     return match e.it.next() {
         Some(x) => {
             e.i += 1
@@ -356,7 +356,7 @@ pub fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -> Zipped[A, B] {
 }
 
 /// The next pair, or None once either iterator has ended.
-pub fn (z: inout Zipped[A, B]) next() -> Option[(A.Item, B.Item)] {
+pub fn (z: mut Zipped[A, B]) next() -> Option[(A.Item, B.Item)] {
     let x = z.a.next() or return None
     let y = z.b.next() or return None
     return Some((x, y))
@@ -416,7 +416,7 @@ pub struct Map[K: hashable + equatable, V] { }
 
 /// Sets the value of k to v, replacing the value of a key already
 /// present.
-@builtin pub fn (m: inout Map[K, V]) insert(k: own K, v: own V)
+@builtin pub fn (m: mut Map[K, V]) insert(k: own K, v: own V)
 /// An empty map with room for n entries: the first n inserts do not
 /// grow the table, which a map that starts empty rehashes several
 /// times on its way up.
@@ -428,31 +428,31 @@ pub struct Map[K: hashable + equatable, V] { }
 /// Whether k is a key.
 @builtin pub fn (m: Map[K, V]) contains(k: K) -> bool
 /// Removes k and returns its value.
-@builtin pub fn (m: inout Map[K, V]) remove(k: K) -> Option[V]
+@builtin pub fn (m: mut Map[K, V]) remove(k: K) -> Option[V]
 /// Copies of the keys, in no particular order.
 @builtin pub fn (m: Map[K, V]) keys() -> List[K]
 /// Copies of the values, in no particular order.
 @builtin pub fn (m: Map[K, V]) values() -> List[V]
 /// Removes every pair.
-@builtin pub fn (m: inout Map[K, V]) clear()
+@builtin pub fn (m: mut Map[K, V]) clear()
 /// Runs f on the value of k, in place; false when k is absent. f
 /// cannot reach the map: the call holds it.
-@builtin pub fn (m: inout Map[K, V]) update(k: K, f: fn(inout V)) -> bool
+@builtin pub fn (m: mut Map[K, V]) update(k: K, f: fn(mut V)) -> bool
 /// Inserts init under k when k is absent, then runs f on the value of
 /// k, in place. A key that is there keeps its value, and k and init
 /// are dropped.
-@builtin pub fn (m: inout Map[K, V]) upsert(k: own K, init: own V, f: fn(inout V))
+@builtin pub fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))
 
 /// A growable string builder (SPEC §5.1).
 @builtin @shareable @copyable
 pub struct strbuf { }
 
 /// Appends the bytes of s.
-@builtin pub fn (b: inout strbuf) push(s: string)
+@builtin pub fn (b: mut strbuf) push(s: string)
 /// Appends one byte.
-@builtin pub fn (b: inout strbuf) push_byte(x: u8)
+@builtin pub fn (b: mut strbuf) push_byte(x: u8)
 /// Appends a rune as UTF-8.
-@builtin pub fn (b: inout strbuf) push_rune(r: rune)
+@builtin pub fn (b: mut strbuf) push_rune(r: rune)
 /// The bytes so far.
 @builtin pub fn (b: strbuf) len() -> size
 /// The byte at i of what has been pushed so far, or None past the end.
@@ -462,22 +462,22 @@ pub struct strbuf { }
 @builtin pub fn (b: own strbuf) into_string() -> string
 /// Appends the bytes of xs, an array, a List or a slice of bytes, in
 /// one copy.
-@builtin pub fn (b: inout strbuf) push_bytes(xs: []u8)
+@builtin pub fn (b: mut strbuf) push_bytes(xs: []u8)
 /// Appends n bytes read from the builder itself, starting at offset
 /// `from`, as if one byte at a time: when from + n passes the end, the
 /// bytes just appended are read in turn, so the last len() - from
 /// bytes repeat. This is the match copy of an LZ77 decoder, at the
 /// cost of a memory copy. `from` must be below len(), or equal to it
 /// when n is 0; anything else panics as an index out of range does.
-@builtin pub fn (b: inout strbuf) copy_within(from: size, n: size)
+@builtin pub fn (b: mut strbuf) copy_within(from: size, n: size)
 /// Appends the byte x, n times.
-@builtin pub fn (b: inout strbuf) push_repeat(x: u8, n: size)
+@builtin pub fn (b: mut strbuf) push_repeat(x: u8, n: size)
 /// Drops the bytes from offset n on; a builder of n bytes or fewer is
 /// left alone. The memory is kept for what is pushed next.
-@builtin pub fn (b: inout strbuf) truncate(n: size)
+@builtin pub fn (b: mut strbuf) truncate(n: size)
 /// Makes room for `extra` more bytes now, so that pushing them does
 /// not allocate.
-@builtin pub fn (b: inout strbuf) reserve(extra: size)
+@builtin pub fn (b: mut strbuf) reserve(extra: size)
 /// An empty buffer with room for n bytes: the pushes that fit in them
 /// allocate nothing, and the buffer grows as any other past them.
 ///
@@ -489,7 +489,7 @@ pub fn strbuf.with_capacity(n: size) -> strbuf {
 }
 /// Removes the first n bytes and moves the rest down; n above len()
 /// panics.
-@builtin pub fn (b: inout strbuf) remove_front(n: size)
+@builtin pub fn (b: mut strbuf) remove_front(n: size)
 /// A copy of the bytes from lo up to hi, as a string; the builder is
 /// left as it is. Bounds are checked as a slice's are.
 @builtin pub fn (b: strbuf) substring(lo: size, hi: size) -> string
@@ -503,7 +503,7 @@ pub struct Set[T: hashable + equatable] {
 }
 
 /// Adds x; false when it was already there.
-pub fn (s: inout Set[T]) insert(x: own T) -> bool {
+pub fn (s: mut Set[T]) insert(x: own T) -> bool {
     if s.m.contains(x) { return false }
     s.m.insert(x, ())
     return true
@@ -515,7 +515,7 @@ pub fn (s: Set[T]) contains(x: T) -> bool {
 }
 
 /// Removes x; false when it was not there.
-pub fn (s: inout Set[T]) remove(x: T) -> bool {
+pub fn (s: mut Set[T]) remove(x: T) -> bool {
     return match s.m.remove(x) {
         Some(_) => true
         None    => false
@@ -540,18 +540,18 @@ pub struct Deque[T] {
 }
 
 /// Adds x at the back.
-pub fn (d: inout Deque[T]) push_back(x: own T) {
+pub fn (d: mut Deque[T]) push_back(x: own T) {
     d.tail.push(x)
 }
 
 /// Adds x at the front.
-pub fn (d: inout Deque[T]) push_front(x: own T) {
+pub fn (d: mut Deque[T]) push_front(x: own T) {
     d.head.push(x)
 }
 
 /// Removes and returns the front element; None when the deque is
 /// empty.
-pub fn (d: inout Deque[T]) pop_front() -> Option[T] {
+pub fn (d: mut Deque[T]) pop_front() -> Option[T] {
     if d.head.len() == 0 {
         while let Some(x) = d.tail.pop() { d.head.push(x) }
     }
@@ -559,7 +559,7 @@ pub fn (d: inout Deque[T]) pop_front() -> Option[T] {
 }
 
 /// Removes and returns the back element; None when the deque is empty.
-pub fn (d: inout Deque[T]) pop_back() -> Option[T] {
+pub fn (d: mut Deque[T]) pop_back() -> Option[T] {
     if d.tail.len() == 0 {
         while let Some(x) = d.head.pop() { d.tail.push(x) }
     }
@@ -608,7 +608,7 @@ fn (h: Heap[T]) before(i: size, j: size) -> bool {
 }
 
 /// Adds x, in time logarithmic in the heap's size.
-pub fn (h: inout Heap[T]) push(x: own T) {
+pub fn (h: mut Heap[T]) push(x: own T) {
     h.items.push(x)
     mut i = h.items.len() - 1
     while i > 0 {
@@ -620,7 +620,7 @@ pub fn (h: inout Heap[T]) push(x: own T) {
 }
 
 /// Removes and returns the least element.
-pub fn (h: inout Heap[T]) pop() -> Option[T] {
+pub fn (h: mut Heap[T]) pop() -> Option[T] {
     let n = h.items.len()
     if n == 0 { return None }
     h.items.swap(0, n - 1)
@@ -683,7 +683,7 @@ pub fn (m: OrderedMap[K, V]) len() -> size {
 }
 
 /// Removes every key.
-pub fn (m: inout OrderedMap[K, V]) clear() {
+pub fn (m: mut OrderedMap[K, V]) clear() {
     m.nodes.clear()
     m.root = tree_nil
 }
@@ -713,7 +713,7 @@ pub fn (m: OrderedMap[K, V]) contains(k: K) -> bool {
 }
 
 /// Runs f on the value of k, in place; false when k is absent.
-pub fn (m: inout OrderedMap[K, V]) update(k: K, f: fn(inout V)) -> bool {
+pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -> bool {
     let n = m.find(k)
     if n == tree_nil { return false }
     f(&m.nodes[n].vals[0])
@@ -723,7 +723,7 @@ pub fn (m: inout OrderedMap[K, V]) update(k: K, f: fn(inout V)) -> bool {
 /// Inserts init under k when k is absent, then runs f on the value of
 /// k, in place. A key that is there keeps its value, and k and init
 /// are dropped.
-pub fn (m: inout OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(inout V)) {
+pub fn (m: mut OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(mut V)) {
     mut n = m.find(k)
     if n == tree_nil {
         // A new node is always the last of the list, wherever the
@@ -740,7 +740,7 @@ fn (m: OrderedMap[K, V]) height_of(n: size) -> int {
     return node.height
 }
 
-fn (m: inout OrderedMap[K, V]) refresh(n: size) {
+fn (m: mut OrderedMap[K, V]) refresh(n: size) {
     let hl = m.height_of(m.left_of(n))
     let hr = m.height_of(m.right_of(n))
     m.nodes[n].height = (if hl > hr { hl } else { hr }) + 1
@@ -761,7 +761,7 @@ fn (m: OrderedMap[K, V]) right_of(n: size) -> size {
     return node.right
 }
 
-fn (m: inout OrderedMap[K, V]) rotate_right(n: size) -> size {
+fn (m: mut OrderedMap[K, V]) rotate_right(n: size) -> size {
     let l = m.left_of(n)
     let lr = m.right_of(l)
     m.nodes[n].left = lr
@@ -771,7 +771,7 @@ fn (m: inout OrderedMap[K, V]) rotate_right(n: size) -> size {
     return l
 }
 
-fn (m: inout OrderedMap[K, V]) rotate_left(n: size) -> size {
+fn (m: mut OrderedMap[K, V]) rotate_left(n: size) -> size {
     let r = m.right_of(n)
     let rl = m.left_of(r)
     m.nodes[n].right = rl
@@ -782,7 +782,7 @@ fn (m: inout OrderedMap[K, V]) rotate_left(n: size) -> size {
 }
 
 /// Restores the AVL invariant at n after a change below it.
-fn (m: inout OrderedMap[K, V]) rebalance(n: size) -> size {
+fn (m: mut OrderedMap[K, V]) rebalance(n: size) -> size {
     m.refresh(n)
     let b = m.balance_of(n)
     if b > 1 {
@@ -804,7 +804,7 @@ fn (m: inout OrderedMap[K, V]) rebalance(n: size) -> size {
 
 /// Inserts under n, returning the subtree's new root; a present key
 /// takes the new value.
-fn (m: inout OrderedMap[K, V]) insert_at(n: size, k: own K, v: own V) -> size {
+fn (m: mut OrderedMap[K, V]) insert_at(n: size, k: own K, v: own V) -> size {
     if n == tree_nil {
         mut vals = List[V]()
         vals.push(v)
@@ -828,7 +828,7 @@ fn (m: inout OrderedMap[K, V]) insert_at(n: size, k: own K, v: own V) -> size {
 }
 
 /// Inserts k with v, replacing the value of a key already present.
-pub fn (m: inout OrderedMap[K, V]) insert(k: own K, v: own V) {
+pub fn (m: mut OrderedMap[K, V]) insert(k: own K, v: own V) {
     let r = m.insert_at(m.root, k, v)
     m.root = r
 }
@@ -841,7 +841,7 @@ fn (m: OrderedMap[K, V]) min_of(n: size) -> size {
 
 /// Exchanges the keys and values of two nodes, leaving their places in
 /// the tree as they are.
-fn (m: inout OrderedMap[K, V]) swap_payloads(a: size, b: size) {
+fn (m: mut OrderedMap[K, V]) swap_payloads(a: size, b: size) {
     let al = m.left_of(a)
     let ar = m.right_of(a)
     let ah = m.height_of(a)
@@ -859,7 +859,7 @@ fn (m: inout OrderedMap[K, V]) swap_payloads(a: size, b: size) {
 
 /// Unlinks the node holding k under n, returning the subtree's new root
 /// and leaving the node's index in m.dead.
-fn (m: inout OrderedMap[K, V]) remove_at(n: size, k: K) -> size {
+fn (m: mut OrderedMap[K, V]) remove_at(n: size, k: K) -> size {
     if n == tree_nil { return tree_nil }
     let goes_left = { let node = m.nodes.get(n) or panic("ordered map: index"); k < node.key }
     let goes_right = { let node = m.nodes.get(n) or panic("ordered map: index"); node.key < k }
@@ -889,7 +889,7 @@ fn (m: inout OrderedMap[K, V]) remove_at(n: size, k: K) -> size {
 }
 
 /// Moves the node at index from to index to, keeping the tree linked.
-fn (m: inout OrderedMap[K, V]) relocate(from: size, to: size) {
+fn (m: mut OrderedMap[K, V]) relocate(from: size, to: size) {
     if from == to { return }
     m.nodes.swap(from, to)
     if m.root == from {
@@ -918,7 +918,7 @@ fn (m: inout OrderedMap[K, V]) relocate(from: size, to: size) {
 }
 
 /// Removes k, returning its value.
-pub fn (m: inout OrderedMap[K, V]) remove(k: K) -> Option[V] {
+pub fn (m: mut OrderedMap[K, V]) remove(k: K) -> Option[V] {
     if m.find(k) == tree_nil { return None }
     m.dead = tree_nil
     let r = m.remove_at(m.root, k)

@@ -136,10 +136,10 @@ are declared in their type's package. A bound can be a union, and a
 
 ```
 pub interface Encode {
-    fn encode(out: inout strings.Builder)
+    fn encode(out: mut strings.Builder)
 }
 
-pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: inout strings.Builder) {
+pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strings.Builder) {
     out.push("{")
     for f in fields[T] {
         if f.index > 0 { out.push(",") }

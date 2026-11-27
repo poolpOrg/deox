@@ -26,7 +26,7 @@ struct Drip {
     step: size
 }
 
-fn (d: inout Drip) read(max: size) -> Result[string, io.Error] {
+fn (d: mut Drip) read(max: size) -> Result[string, io.Error] {
     mut n = d.data.len() - d.pos
     if n > max { n = max }
     if n > d.step { n = d.step }

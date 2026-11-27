@@ -19,7 +19,7 @@ and `deox.mod` is found by walking up. `deox` must be on the
 | Symbols | the outline of a file; the declarations of the workspace by name |
 | Completion | after `pkg.`, after a value's dot (fields, methods), after `Type.` (variants, functions on the type), names in scope and keywords, attributes after `@`, import paths inside `import "` |
 | Signature help | the parameters of the call being typed, the current one marked, named arguments followed |
-| Code actions | the edits the compiler's messages spell out: add `.copy()`, add `&` on an argument to an `inout` parameter, add the arms a `match` lacks, import a standard package that is used, remove an unused import; "organize imports" removes them all |
+| Code actions | the edits the compiler's messages spell out: add `.copy()`, add `&` on an argument to a `mut` parameter, add the arms a `match` lacks, import a standard package that is used, remove an unused import; "organize imports" removes them all |
 | Inlay hints | the inferred type of a `let`, the parameter names of a call's arguments |
 | Semantic tokens | what each name is: parameter, variable, property, variant, function, method, type, namespace; with `declaration`, `readonly`, `defaultLibrary` |
 | Folding | brackets, comment blocks, the imports; from the tokens, so a broken file folds |

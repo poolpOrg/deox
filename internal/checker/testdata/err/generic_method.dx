@@ -1,5 +1,5 @@
 interface Source {
-    fn next(inout) -> Option[int]
+    fn next(mut) -> Option[int]
     fn map_all[U](own, f: fn(int) -> U) -> List[U]  // ERROR "an interface method cannot have type parameters"
 }
 

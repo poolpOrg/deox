@@ -29,7 +29,7 @@ struct Src {
     pos: size
 }
 
-fn (s: inout Src) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
     mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > 7 { n = 7 }

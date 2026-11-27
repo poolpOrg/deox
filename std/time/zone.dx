@@ -281,7 +281,7 @@ fn is_digit(c: u8) -> bool {
 
 /// A zone abbreviation at pos: three or more letters, or `<...>`
 /// around three or more letters, digits and signs.
-fn tz_name(s: string, pos: inout size) -> Option[string] {
+fn tz_name(s: string, pos: mut size) -> Option[string] {
     if pos < s.len() && s[pos] == '<' {
         let start = pos + 1
         mut end = start
@@ -297,7 +297,7 @@ fn tz_name(s: string, pos: inout size) -> Option[string] {
 }
 
 /// One to digits decimal digits at pos, no more than max.
-fn tz_number(s: string, pos: inout size, digits: size, max: int) -> Option[int] {
+fn tz_number(s: string, pos: mut size, digits: size, max: int) -> Option[int] {
     let start = pos
     mut v = 0
     while pos < s.len() && is_digit(s[pos]) && pos - start < digits {
@@ -310,7 +310,7 @@ fn tz_number(s: string, pos: inout size, digits: size, max: int) -> Option[int] 
 
 /// `[+-]hh[:mm[:ss]]` at pos, in seconds; a sign only when signed, and
 /// no more hours than max_hours.
-fn tz_time(s: string, pos: inout size, signed: bool, max_hours: int) -> Option[int] {
+fn tz_time(s: string, pos: mut size, signed: bool, max_hours: int) -> Option[int] {
     mut sign = 1
     if signed && pos < s.len() && (s[pos] == '+' || s[pos] == '-') {
         if s[pos] == '-' { sign = -1 }
@@ -330,7 +330,7 @@ fn tz_time(s: string, pos: inout size, signed: bool, max_hours: int) -> Option[i
 
 /// `Jn`, `n` or `Mm.w.d` at pos, then an optional `/time`, which is
 /// 02:00:00 when absent. ext admits the times of TZif version 3.
-fn tz_change(s: string, pos: inout size, ext: bool) -> Option[Change] {
+fn tz_change(s: string, pos: mut size, ext: bool) -> Option[Change] {
     if pos >= s.len() { return None }
     mut on = RuleDay.Counted(n: 0)
     if s[pos] == 'J' {

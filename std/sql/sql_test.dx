@@ -34,7 +34,7 @@ fn (s: own FakeStmt) drop() {
     s.log.freed += 1
 }
 
-fn (c: inout FakeConn) prepare(query: string) -> Result[DriverStmt, Error] {
+fn (c: mut FakeConn) prepare(query: string) -> Result[DriverStmt, Error] {
     if strings.starts_with(query, "syntax") { return Err(Error{ kind: Database, code: 1, state: "42601", text: "syntax error" }) }
     c.log.prepared += 1
     mut names = List[string]()
@@ -66,7 +66,7 @@ fn (s: FakeStmt) param_index(name: string) -> Option[size] {
     return None
 }
 
-fn (s: inout FakeStmt) bind(i: size, v: Value) -> Result[(), Error] {
+fn (s: mut FakeStmt) bind(i: size, v: Value) -> Result[(), Error] {
     s.bound[i] = v.copy()
     return Ok
 }
@@ -84,7 +84,7 @@ fn shown(v: Value) -> string {
     }
 }
 
-fn (s: inout FakeStmt) step(ctx: Option[context.Context]) -> Result[bool, Error] {
+fn (s: mut FakeStmt) step(ctx: Option[context.Context]) -> Result[bool, Error] {
     if let Some(c) = ctx {
         if c.is_done() { return Err(error(Cancelled, "cancelled")) }
     }
@@ -119,7 +119,7 @@ fn (s: FakeStmt) column(i: size) -> Value {
     return Int(i64(s.at))
 }
 
-fn (s: inout FakeStmt) reset() {
+fn (s: mut FakeStmt) reset() {
     s.at = 0
     s.started = false
     for i in 0..s.bound.len() { s.bound[i] = Null }

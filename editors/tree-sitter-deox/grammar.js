@@ -175,7 +175,7 @@ module.exports = grammar({
       '(',
       commaSep(choice(
         $.parameter,
-        // An interface method's receiver mode: fn next(inout).
+        // An interface method's receiver mode: fn next(mut).
         $.mode,
         $.variadic_marker,
       )),
@@ -195,7 +195,7 @@ module.exports = grammar({
 
     variadic_modifier: _ => '..',
 
-    mode: _ => choice('inout', 'own'),
+    mode: _ => choice('mut', 'own'),
 
     // The C variadic part of an extern function.
     variadic_marker: _ => '...',
@@ -565,7 +565,7 @@ module.exports = grammar({
     ),
 
     // How a match, if let or while let takes its subject.
-    subject_mode: _ => choice('own', 'inout'),
+    subject_mode: _ => choice('own', 'mut'),
 
     else_clause: $ => seq(
       optional('\n'),

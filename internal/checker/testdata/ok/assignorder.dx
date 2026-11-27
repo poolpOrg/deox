@@ -6,17 +6,17 @@ struct Table {
     calls: int
 }
 
-fn (t: inout Table) grow() -> string {
+fn (t: mut Table) grow() -> string {
     for i in 0..1000 { t.rows.push(f"filler {i}") }
     return "grown"
 }
 
-fn (t: inout Table) next() -> size {
+fn (t: mut Table) next() -> size {
     t.calls += 1
     return size(t.calls)
 }
 
-fn more(xs: inout List[int]) -> int {
+fn more(xs: mut List[int]) -> int {
     for i in 0..1000 { xs.push(i) }
     return 5
 }

@@ -14,7 +14,7 @@ struct Shared {
 
 // fetch copies block `column` of a lane out of the piece that holds
 // it, under the lock of that piece.
-fn fetch(m: Shared, s: Shape, lane: size, column: size, out: inout [128]u64) {
+fn fetch(m: Shared, s: Shape, lane: size, column: size, out: mut [128]u64) {
     let at = 128 * (column % s.seg)
     let i = 4 * lane + column / s.seg
     m.pieces[i].lock(fn(words) {
@@ -79,7 +79,7 @@ fn fill_piece(m: own Shared, s: Shape, pass: size, slice: size, lane: size, done
 
 // The lanes of each slice by as many tasks, the memory in one piece
 // per lane and slice.
-fn run_tasks(s: Shape, h0: inout [72]u8, n: size) -> string {
+fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
     mut m = Shared{ pieces: List() }
     for lane in 0..s.lanes {
         for slice in 0..size(4) {

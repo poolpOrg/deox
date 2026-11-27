@@ -100,7 +100,7 @@ type cvar struct {
 	typ        types.Type
 	owned      bool   // carries a drop flag
 	live       string // the flag's name
-	ptr        bool   // an inout parameter: accessed through *name
+	ptr        bool   // a mut parameter: accessed through *name
 	inFrame    bool   // lives in the frame struct as f_.name
 	structural bool   // the receiver of its own drop method: drop fields only
 	cond       string // a temporary dropped only when this flag is set
@@ -657,9 +657,9 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		if v == nil {
 			return
 		}
-		if v.InoutBind {
-			// A binding of match inout is the address of what it
-			// matched, as an inout parameter is.
+		if v.MutBind {
+			// A binding of match mut is the address of what it
+			// matched, as a mut parameter is.
 			g.fn.varN++
 			cv := &cvar{v: v, name: fmt.Sprintf("%s_%d", localC(v.Name()), g.fn.varN), typ: t, ptr: true}
 			if g.fn.frameVars[v] {
@@ -1828,7 +1828,7 @@ func (g *Gen) genPlace(e ast.Expr) string {
 	}
 	switch e.(type) {
 	case *ast.CallExpr, *ast.TryExpr, *ast.OrExpr, *ast.MatchExpr, *ast.IfExpr, *ast.BlockExpr, *ast.StructLit:
-		// A value that is no place, as the receiver of an inout method
+		// A value that is no place, as the receiver of a mut method
 		// called on a temporary (make()?.next()): it is given a slot
 		// for the statement, the method changes it there, and it is
 		// dropped with the statement's other temporaries.
@@ -2773,7 +2773,7 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 	case token.AND:
 		if ix, ok := unparen(x.X).(*ast.IndexExpr); ok {
 			if _, ok := ix.Index[0].(*ast.RangeExpr); ok {
-				// &xs[a..b] for an inout slice parameter: a view of
+				// &xs[a..b] for a mut slice parameter: a view of
 				// the caller's own storage, held in a temporary that
 				// the callee may write through and may narrow.
 				g.fn.mutSlice++
@@ -3466,7 +3466,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		var recv string
 		switch {
-		case recvParam.Mode == ast.Inout:
+		case recvParam.Mode == ast.Mut:
 			if ci.Derefs > 0 {
 				if r, ok := recvT.(*types.Ref); ok && r.Mut {
 					xlHandle = g.tmp("hx")
@@ -3477,7 +3477,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 					recv = "&" + g.genExpr(ci.Recv, false) + "->val"
 				}
 			} else if h, ok := g.mutHandleOf(ci.Recv); ok && purePath(h) {
-				// An inout method on a field of the object behind a
+				// A mut method on a field of the object behind a
 				// handle holds the object too: located below, once the
 				// arguments are evaluated.
 				xlField = h
@@ -3508,7 +3508,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		p := inst.sig.Params[i]
 		var a, ct string
 		switch p.Mode {
-		case ast.Inout:
+		case ast.Mut:
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
 		case ast.Own:
 			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
@@ -3584,7 +3584,7 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
 	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
 		p := sig.Params[i]
-		if p.Mode == ast.Inout {
+		if p.Mode == ast.Mut {
 			return g.genExpr(ci.Args[i], false)
 		}
 		return g.coerceAs(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type, p.Mode == ast.Own)
@@ -3772,7 +3772,7 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		var params []string
 		var args []string
 		recv := "b->val"
-		if inst.sig.Recv != nil && inst.sig.Recv.Mode == ast.Inout {
+		if inst.sig.Recv != nil && inst.sig.Recv.Mode == ast.Mut {
 			recv = "&b->val"
 		}
 		args = append(args, recv)
@@ -3907,7 +3907,7 @@ func (g *Gen) matchSubject(e ast.Expr) (string, bool) {
 func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 	g.xlBinding(e)
 	t := g.typeOf(e)
-	if g.info.MatchInout[e] {
+	if g.info.MatchMut[e] {
 		// The subject where it lies: the patterns test it there and the
 		// bindings are pointers into it (bindPattern).
 		tmp := g.tmp("m")
@@ -4325,7 +4325,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	g.w("struct %s *env = p;", env)
 	for _, c := range caps {
 		if !ci.Escapes {
-			// Through the pointer, like an inout parameter: declared as
+			// Through the pointer, like a mut parameter: declared as
 			// one, typed as the variable so a write drops the old value.
 			cv := g.newLocal(c.v, &types.Ptr{Elem: c.t})
 			if cv.inFrame {

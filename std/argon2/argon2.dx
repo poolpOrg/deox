@@ -201,7 +201,7 @@ fn blake(n: size) -> blake2.Blake2b {
 // appended to out. Up to 64 bytes it is BLAKE2b of that length over
 // the length and the input; beyond, a chain of BLAKE2b-512 each
 // giving 32 bytes, and a last one giving what is left.
-fn long_hash(input: []u8, n: size, out: inout List[u8]) {
+fn long_hash(input: []u8, n: size, out: mut List[u8]) {
     mut v = [64]u8{}
     mut h = blake(if n <= 64 { n } else { 64 })
     h.update_bytes(le32(n))
@@ -235,7 +235,7 @@ fn long_hash(input: []u8, n: size, out: inout List[u8]) {
 // of sixteen words and then over the eight columns. The words live in
 // locals for the time of the call and every step is written out: this
 // is where all of the time goes.
-fn permute(b: inout [128]u64) {
+fn permute(b: mut [128]u64) {
     // generated: load the words (scripts/hashgen/gen_blake2.py)
     mut r0 = b[0]
     mut r1 = b[1]
@@ -2056,7 +2056,7 @@ fn permute(b: inout [128]u64) {
 // the block at cur, all three offsets in words into m: G(X, Y) is
 // P(X xor Y) xor X xor Y. From the second pass on the result is xored
 // over what the block held, which is what version 1.3 added.
-fn mix(m: inout List[u64], prev: size, other: size, cur: size, over: bool) {
+fn mix(m: mut List[u64], prev: size, other: size, cur: size, over: bool) {
     mut r = [128]u64{}
     for k in 0..size(128) { r[k] = m[prev + k] ^ m[other + k] }
     permute(&r)
@@ -2071,7 +2071,7 @@ fn mix(m: inout List[u64], prev: size, other: size, cur: size, over: bool) {
 // next_addresses makes the next block of 128 addresses for the kinds
 // that do not take them from the memory: the counter in input goes up
 // by one and the block is G(0, G(0, input)).
-fn next_addresses(input: inout [128]u64, addr: inout [128]u64) {
+fn next_addresses(input: mut [128]u64, addr: mut [128]u64) {
     input[6] += 1
     addr = input
     permute(&addr)
@@ -2140,7 +2140,7 @@ fn reference_column(s: Shape, pass: size, slice: size, idx: size, same: bool, j:
 
 // fill_segment computes one slice of one lane in the flat memory,
 // where block (lane, column) is at word 128 * (lane * q + column).
-fn fill_segment(m: inout List[u64], s: Shape, pass: size, slice: size, lane: size) {
+fn fill_segment(m: mut List[u64], s: Shape, pass: size, slice: size, lane: size) {
     let counted = independent(s, pass, slice)
     mut input = address_input(s, pass, lane, slice)
     mut addr = [128]u64{}
@@ -2171,7 +2171,7 @@ fn fill_segment(m: inout List[u64], s: Shape, pass: size, slice: size, lane: siz
 // The first block or the second of a lane, as the 128 words of words
 // from at on: H' of the first hash, the number of the block and the
 // lane.
-fn first_block(h0: inout [72]u8, which: size, lane: size, words: inout List[u64], at: size) {
+fn first_block(h0: mut [72]u8, which: size, lane: size, words: mut List[u64], at: size) {
     let a = le32(which)
     let b = le32(lane)
     for k in 0..size(4) {
@@ -2189,7 +2189,7 @@ fn first_block(h0: inout [72]u8, which: size, lane: size, words: inout List[u64]
 }
 
 // The tag: H' of the last blocks of the lanes xored together.
-fn finish(last: inout [128]u64, n: size) -> string {
+fn finish(last: mut [128]u64, n: size) -> string {
     mut bytes = [1024]u8{}
     for w in 0..size(128) {
         for k in 0..size(8) { bytes[8 * w + k] = u8.truncate(last[w] >> u64(8 * k)) }
@@ -2205,7 +2205,7 @@ fn finish(last: inout [128]u64, n: size) -> string {
 }
 
 // The lanes in turn, in one buffer.
-fn run_flat(s: Shape, h0: inout [72]u8, n: size) -> string {
+fn run_flat(s: Shape, h0: mut [72]u8, n: size) -> string {
     // All of it at once, as zeros the system has not written yet: a
     // list that grows to this size holds twice as much on the way.
     mut m = List.filled(128 * s.q * s.lanes, u64(0))

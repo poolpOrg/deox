@@ -1,4 +1,4 @@
-fn add_header(buf: inout strbuf, key: string, value: string) {
+fn add_header(buf: mut strbuf, key: string, value: string) {
     buf.push(f"{key}: {value}\n")
 }
 

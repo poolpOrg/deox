@@ -24,7 +24,7 @@ interface Named {
 
 fn (p: Point) name() -> string { return f"({p.x}, {p.y})" }
 
-fn (p: inout Point) scale(k: int) {
+fn (p: mut Point) scale(k: int) {
     p.x *= k
     p.y *= k
 }

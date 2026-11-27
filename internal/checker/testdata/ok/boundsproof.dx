@@ -39,7 +39,7 @@ fn signed(a: [8]int) -> int {
     return t
 }
 
-fn fill(a: inout [16]u32) {
+fn fill(a: mut [16]u32) {
     for i in 0..size(16) { a[i] = u32(i) * 3 }
 }
 

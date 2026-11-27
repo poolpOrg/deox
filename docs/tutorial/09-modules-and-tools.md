@@ -376,7 +376,7 @@ that formats a buffer.
 
 `deox fix PATH` makes the changes the compiler's errors spell out when
 there is one change to make: `mut` for `var`, `mut` on a `let` that is
-assigned, `&` on an argument to an inout parameter, an import nothing
+assigned, `&` on an argument to a mut parameter, an import nothing
 uses removed. It checks again after each round and prints a line for
 each fix; `deox fix -n` lists them and writes nothing. Your editor
 offers the same fixes, and the arms a match lacks, as quick fixes.

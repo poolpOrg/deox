@@ -18,7 +18,7 @@ func TestFix(t *testing.T) {
 	const before = `import "strings"
 import "math"
 
-fn bump(n: inout int) { n += 1 }
+fn bump(n: mut int) { n += 1 }
 
 fn main() {
     var a = 1
@@ -35,7 +35,7 @@ fn main() {
 `
 	const after = `import "strings"
 
-fn bump(n: inout int) { n += 1 }
+fn bump(n: mut int) { n += 1 }
 
 fn main() {
     mut a = 1

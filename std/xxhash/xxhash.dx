@@ -65,7 +65,7 @@ pub fn new64(seed: u64) -> Hasher64 {
 }
 
 /// Feeds data to the sum.
-pub fn (h: inout Hasher64) update(data: string) {
+pub fn (h: mut Hasher64) update(data: string) {
     h.total = u64.wrapping_add(h.total, u64(data.len()))
     if h.held.len() + data.len() < 32 {
         h.held = h.held + data
@@ -162,7 +162,7 @@ pub fn new32(seed: u32) -> Hasher32 {
 }
 
 /// Feeds data to the sum.
-pub fn (h: inout Hasher32) update(data: string) {
+pub fn (h: mut Hasher32) update(data: string) {
     h.total = u64.wrapping_add(h.total, u64(data.len()))
     if h.held.len() + data.len() < 16 {
         h.held = h.held + data

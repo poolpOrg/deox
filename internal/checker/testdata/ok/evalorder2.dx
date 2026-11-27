@@ -26,7 +26,7 @@ fn s(name: string) -> string {
     return f"<{name}>"
 }
 
-fn bump(n: inout int) -> int {
+fn bump(n: mut int) -> int {
     n += 10
     return n
 }
@@ -51,19 +51,19 @@ fn pick(name: string) -> fn(int) -> int {
     return negate
 }
 
-fn add_to(slot: inout int, v: int) {
+fn add_to(slot: mut int, v: int) {
     print(f"  add_to {v}")
     slot += v
 }
 
-fn two(a: inout int, b: inout int) { a += b }
+fn two(a: mut int, b: mut int) { a += b }
 
-fn through(p: inout P) {
+fn through(p: mut P) {
     p.a += bump(&p.a)
     p.b -= bump(&p.a)
 }
 
-fn param(n: inout int) {
+fn param(n: mut int) {
     n += bump(&n)
     n *= bump(&n)
 }

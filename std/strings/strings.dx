@@ -26,7 +26,7 @@ pub struct Fields { }
 @builtin pub fn fields(s: string) -> Fields
 /// The next field, sharing the buffer of the string iterated, or None
 /// after the last.
-@builtin pub fn (it: inout Fields) next() -> Option[string]
+@builtin pub fn (it: mut Fields) next() -> Option[string]
 
 /// The byte offset of the first occurrence of sub in s; 0 for an empty
 /// sub.
@@ -101,7 +101,7 @@ pub fn runes(s: string) -> Runes {
 }
 
 /// The next rune, or None at the end of the string.
-pub fn (it: inout Runes) next() -> Option[rune] {
+pub fn (it: mut Runes) next() -> Option[rune] {
     if it.pos >= it.s.len() { return None }
     let (r, n) = decode_rune(it.s, it.pos)
     it.pos += n

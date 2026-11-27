@@ -188,7 +188,7 @@ fn connect(addr: string) -> Result[Client, io.Error] {
     return Ok(Client{ conn: net.dial(addr)?, pending: "" })
 }
 
-fn (c: inout Client) call(line: string) -> Result[string, io.Error] {
+fn (c: mut Client) call(line: string) -> Result[string, io.Error] {
     c.conn.write(line + "\n")?
     loop {
         if let Some(nl) = strings.index(c.pending, "\n") {

@@ -138,7 +138,7 @@ fn is_space(b: u8) -> bool {
     return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
-fn skip_space(s: string, pos: inout size) {
+fn skip_space(s: string, pos: mut size) {
     while pos < s.len() && is_space(s[pos]) { pos += 1 }
 }
 
@@ -146,7 +146,7 @@ fn fail[T](at: size, msg: string) -> Result[T, Error] {
     return Err(Syntax(at: at, msg: msg.copy()))
 }
 
-fn expect(s: string, pos: inout size, word: string) -> Result[(), Error] {
+fn expect(s: string, pos: mut size, word: string) -> Result[(), Error] {
     if pos + word.len() <= s.len() && s[pos..pos + word.len()] == word {
         pos += word.len()
         return Ok
@@ -161,7 +161,7 @@ fn hex_digit(b: u8) -> int {
     return -1
 }
 
-fn push_utf8(sb: inout strbuf, code: int) {
+fn push_utf8(sb: mut strbuf, code: int) {
     if code < 0x80 {
         sb.push_byte(u8(code))
     } else if code < 0x800 {
@@ -179,7 +179,7 @@ fn push_utf8(sb: inout strbuf, code: int) {
     }
 }
 
-fn parse_hex4(s: string, pos: inout size) -> Result[int, Error] {
+fn parse_hex4(s: string, pos: mut size) -> Result[int, Error] {
     if pos + 4 > s.len() { return fail(pos, "truncated \\u escape") }
     mut code = 0
     for k in 0..size(4) {
@@ -191,7 +191,7 @@ fn parse_hex4(s: string, pos: inout size) -> Result[int, Error] {
     return Ok(code)
 }
 
-fn parse_string(s: string, pos: inout size) -> Result[string, Error] {
+fn parse_string(s: string, pos: mut size) -> Result[string, Error] {
     pos += 1
     mut sb = strbuf()
     loop {
@@ -253,7 +253,7 @@ fn is_digit(b: u8) -> bool {
     return b >= '0' && b <= '9'
 }
 
-fn parse_number(s: string, pos: inout size) -> Result[Value, Error] {
+fn parse_number(s: string, pos: mut size) -> Result[Value, Error] {
     let start = pos
     if pos < s.len() && s[pos] == '-' { pos += 1 }
     if pos >= s.len() || !is_digit(s[pos]) { return fail(pos, "expected a digit") }
@@ -294,7 +294,7 @@ struct Open {
 }
 
 // The key of an object's member and the colon after it.
-fn parse_key(s: string, pos: inout size) -> Result[string, Error] {
+fn parse_key(s: string, pos: mut size) -> Result[string, Error] {
     skip_space(s, &pos)
     if pos >= s.len() || s[pos] != '"' { return fail(pos, "expected a string key") }
     let key = parse_string(s, &pos)?
@@ -304,7 +304,7 @@ fn parse_key(s: string, pos: inout size) -> Result[string, Error] {
 }
 
 // A value that is not an array or an object, starting at pos.
-fn parse_scalar(s: string, pos: inout size) -> Result[Value, Error] {
+fn parse_scalar(s: string, pos: mut size) -> Result[Value, Error] {
     let c = s[pos]
     if c == '"' {
         let str = parse_string(s, &pos)?
@@ -432,7 +432,7 @@ let hex_digits = "0123456789abcdef"
 // A string in its JSON spelling. Whole UTF-8 sequences go out as they
 // are, and a byte that is part of none as U+FFFD, so the output is
 // JSON whatever the string held.
-fn write_string(s: string, sb: inout strbuf) {
+fn write_string(s: string, sb: mut strbuf) {
     sb.push_byte('"')
     mut i: size = 0
     while i < s.len() {
@@ -459,7 +459,7 @@ fn write_string(s: string, sb: inout strbuf) {
     sb.push_byte('"')
 }
 
-fn write_number(n: f64, sb: inout strbuf) {
+fn write_number(n: f64, sb: mut strbuf) {
     if n != n || n > 1.7976931348623157e308 || n < -1.7976931348623157e308 {
         sb.push("null")
         return
@@ -482,7 +482,7 @@ fn sorted_keys(m: Map[string, Value]) -> List[string] {
     return keys
 }
 
-fn write_items(items: List[Value], sb: inout strbuf) {
+fn write_items(items: List[Value], sb: mut strbuf) {
     sb.push("[")
     for i in 0..items.len() {
         if i > 0 { sb.push(",") }
@@ -494,7 +494,7 @@ fn write_items(items: List[Value], sb: inout strbuf) {
     sb.push("]")
 }
 
-fn write_members(m: Map[string, Value], sb: inout strbuf) {
+fn write_members(m: Map[string, Value], sb: mut strbuf) {
     sb.push("{")
     let keys = sorted_keys(m)
     for i in 0..keys.len() {
@@ -510,7 +510,7 @@ fn write_members(m: Map[string, Value], sb: inout strbuf) {
     sb.push("}")
 }
 
-fn write(v: Value, sb: inout strbuf) {
+fn write(v: Value, sb: mut strbuf) {
     match v {
         Null         => sb.push("null")
         Bool(b)      => sb.push(if b { "true" } else { "false" })

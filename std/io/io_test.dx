@@ -7,7 +7,7 @@ struct Pieces {
     i: size
 }
 
-fn (p: inout Pieces) read(max: size) -> Result[string, Error] {
+fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
     if p.i >= p.parts.len() { return Ok("") }
     let s = (p.parts.get(p.i) or "").copy()
     p.i += 1
@@ -96,7 +96,7 @@ struct Counted {
     calls: int
 }
 
-fn (c: inout Counted) read(max: size) -> Result[string, Error] {
+fn (c: mut Counted) read(max: size) -> Result[string, Error] {
     c.calls += 1
     if max == 0 { return Ok("") }
     let n = if max < c.data.len() - c.pos { max } else { c.data.len() - c.pos }
@@ -155,7 +155,7 @@ struct Loop {
     data: string
 }
 
-fn (l: inout Loop) read(max: size) -> Result[string, Error] {
+fn (l: mut Loop) read(max: size) -> Result[string, Error] {
     mut n = l.data.len()
     if n > max { n = max }
     let out = l.data[..n].copy()
@@ -163,7 +163,7 @@ fn (l: inout Loop) read(max: size) -> Result[string, Error] {
     return Ok(out)
 }
 
-fn (l: inout Loop) write(data: string) -> Result[(), Error] {
+fn (l: mut Loop) write(data: string) -> Result[(), Error] {
     l.data = l.data + data
     return Ok
 }
@@ -195,7 +195,7 @@ fn probe[R: ReaderAt](r: R) -> Result[string, Error] {
 }
 
 // Any Seeker that is a Reader: the last n bytes.
-fn tail[R: Reader + Seeker](r: inout R, n: int) -> Result[string, Error] {
+fn tail[R: Reader + Seeker](r: mut R, n: int) -> Result[string, Error] {
     discard r.seek(-n, End)?
     return r.read(100)
 }

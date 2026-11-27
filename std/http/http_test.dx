@@ -11,7 +11,7 @@ struct Fixed {
     step: size
 }
 
-fn (f: inout Fixed) read(max: size) -> Result[string, io.Error] {
+fn (f: mut Fixed) read(max: size) -> Result[string, io.Error] {
     if f.pos >= f.data.len() { return Ok("") }
     mut n = if f.step < max { f.step } else { max }
     if f.pos + n > f.data.len() { n = f.data.len() - f.pos }
@@ -760,7 +760,7 @@ struct Sink {
     text: string
 }
 
-fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
+fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
     s.text = s.text + data
     return Ok
 }
@@ -900,7 +900,7 @@ struct Scripted {
     asked: string
 }
 
-fn (s: inout Scripted) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Scripted) read(max: size) -> Result[string, io.Error] {
     if s.pos >= s.answer.len() { return Ok("") }
     mut n = s.answer.len() - s.pos
     if n > max { n = max }
@@ -909,7 +909,7 @@ fn (s: inout Scripted) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn (s: inout Scripted) write(data: string) -> Result[(), io.Error] {
+fn (s: mut Scripted) write(data: string) -> Result[(), io.Error] {
     s.asked = s.asked + data
     return Ok
 }

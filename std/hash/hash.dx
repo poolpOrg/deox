@@ -196,15 +196,15 @@ pub let max_block_size: size = 256
 /// else.
 pub interface Hash {
     /// Feeds data to the hash.
-    fn update(inout, data: string)
+    fn update(mut, data: string)
     /// Feeds the bytes of an array or of a slice to the hash.
-    fn update_bytes(inout, data: []u8)
+    fn update_bytes(mut, data: []u8)
     /// The digest of everything fed so far, as raw bytes. The hash is
     /// unchanged and can take more.
     fn sum() -> string
     /// Writes that digest to the front of out, allocating nothing,
     /// and leaves the rest of out as it was.
-    fn sum_into(out: inout [64]u8)
+    fn sum_into(out: mut [64]u8)
     /// The size in bytes of the blocks the hash works on, at most
     /// max_block_size. HMAC pads its key to it.
     fn block_size() -> size

@@ -35,7 +35,7 @@ fn grid() -> u64 {
 
 // advance is the nest that unrolling is for: two short loops over plain
 // arithmetic.
-fn advance(bodies: inout [5]Body, dt: f64) {
+fn advance(bodies: mut [5]Body, dt: f64) {
     for i in 0..size(5) {
         for j in (i + 1)..size(5) {
             let d = bodies[i].x - bodies[j].x

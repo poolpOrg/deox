@@ -18,7 +18,7 @@ struct Wire {
     out: chan string
 }
 
-fn (w: inout Wire) read(max: size) -> Result[string, io.Error] {
+fn (w: mut Wire) read(max: size) -> Result[string, io.Error] {
     mut n = if w.step < max { w.step } else { max }
     if w.input.len() - w.pos < n { n = w.input.len() - w.pos }
     let piece = w.input[w.pos..w.pos + n].copy()
@@ -26,14 +26,14 @@ fn (w: inout Wire) read(max: size) -> Result[string, io.Error] {
     return Ok(piece)
 }
 
-fn (w: inout Wire) write(data: string) -> Result[(), io.Error] {
+fn (w: mut Wire) write(data: string) -> Result[(), io.Error] {
     w.out <- data.copy()
     return Ok
 }
 
-fn (w: inout Wire) set_stop(stop: chan ()) { }
+fn (w: mut Wire) set_stop(stop: chan ()) { }
 
-fn (w: inout Wire) close_write() { }
+fn (w: mut Wire) close_write() { }
 
 fn (w: own Wire) close() {
     close(w.out)
@@ -60,7 +60,7 @@ fn summary(wire: string, masked: bool) -> string {
 
 // summary, with the compressed frames inflated by u, which only reads
 // messages of one frame.
-fn summary_with(wire: string, masked: bool, u: inout Unpacker) -> string {
+fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
     mut parts = List[string]()
     mut at: size = 0
     while at < wire.len() {
@@ -388,7 +388,7 @@ fn no_flag() -> sync.AtomicInt {
 }
 
 // A compressed client frame.
-fn zf(p: inout Packer, opcode: u8, payload: string) -> string {
+fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
     return encode(opcode, true, true, p.message(payload), Some(key))
 }
 
@@ -462,7 +462,7 @@ fn zf(p: inout Packer, opcode: u8, payload: string) -> string {
 }
 
 // A stream of valid client frames to mutate.
-fn sample(r: inout random.Rng, p: inout Packer) -> string {
+fn sample(r: mut random.Rng, p: mut Packer) -> string {
     mut sb = strbuf()
     for _ in 0..r.between(1, 6) {
         let n = size(r.below(300))

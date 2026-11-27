@@ -193,7 +193,7 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
 
 struct Chunks { data: string, pos: size }
 
-fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
+fn (c: mut Chunks) read(max: size) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }

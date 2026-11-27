@@ -28,7 +28,7 @@ import "math"
     return u128.wrapping_sub(u128.wrapping_sub(u128(a), u128(b)), u128(borrow))
 }
 
-fn trim(m: inout List[u64]) {
+fn trim(m: mut List[u64]) {
     mut n = m.len()
     while n > 0 && m[n - 1] == 0 { n -= 1 }
     m.truncate(n)
@@ -96,7 +96,7 @@ fn sub_mag(a: []u64, b: []u64) -> List[u64] {
 }
 
 // r += x << (64 * at); r has the room.
-fn add_into(r: inout List[u64], x: []u64, at: size) {
+fn add_into(r: mut List[u64], x: []u64, at: size) {
     mut carry: u64 = 0
     mut i: size = 0
     while i < x.len() || carry != 0 {
@@ -110,7 +110,7 @@ fn add_into(r: inout List[u64], x: []u64, at: size) {
 }
 
 // r -= x, for r >= x.
-fn sub_from(r: inout List[u64], x: []u64) {
+fn sub_from(r: mut List[u64], x: []u64) {
     mut borrow: u64 = 0
     mut i: size = 0
     while i < x.len() || borrow != 0 {
@@ -420,7 +420,7 @@ fn new_mont(n: []u64) -> Mont {
 
 // out = a * b / R mod n; a, b and out have the limbs of n (the
 // coarsely integrated operand scanning of Koç, Acar and Kaliski).
-fn (m: Mont) mul(a: []u64, b: []u64, out: inout List[u64]) {
+fn (m: Mont) mul(a: []u64, b: []u64, out: mut List[u64]) {
     let k = m.n.len()
     for i in 0..k { out[i] = 0 }
     mut tk: u64 = 0

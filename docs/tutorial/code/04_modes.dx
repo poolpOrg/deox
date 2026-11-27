@@ -6,8 +6,8 @@ struct Conn {
 // Borrow, the default: the function reads and the caller keeps the value.
 fn label(c: Conn) -> string { return f"{c.name} ({c.sent} sent)" }
 
-// inout: the function changes the caller's value. The call says so with &.
-fn send(c: inout Conn, msg: string) {
+// mut: the function changes the caller's value. The call says so with &.
+fn send(c: mut Conn, msg: string) {
     c.sent += int(msg.len())
 }
 
@@ -42,6 +42,6 @@ fn main() {
         print(w)
     }
     let kept = longest(words).copy()  // an owned string
-    words.push("inout")               // fine: nothing borrows words any more
+    words.push("mut")                 // fine: nothing borrows words any more
     print(f"{kept} is still here; {words.len()} words")
 }

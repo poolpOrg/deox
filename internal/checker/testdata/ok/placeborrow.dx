@@ -51,13 +51,13 @@ struct Broker {
     slow: List[int]
 }
 
-fn (b: inout Broker) note(id: int) {
+fn (b: mut Broker) note(id: int) {
     let m = b.members.get(id) or return
     if m.len() > 3 { b.slow.push(id) }
 }
 
 // A borrow into a variant's payload leaves the other fields free.
-fn payload(m: inout Machine) {
+fn payload(m: mut Machine) {
     match m.state {
         Running(job) => {
             m.other = noisy("other", 2)
@@ -70,7 +70,7 @@ fn payload(m: inout Machine) {
 }
 
 // A borrow of one field, an assignment to its sibling.
-fn sibling(m: inout Machine) {
+fn sibling(m: mut Machine) {
     let o = m.other
     m.state = State.Idle
     m.inner.hits += 1
@@ -78,7 +78,7 @@ fn sibling(m: inout Machine) {
 }
 
 // A borrow of an element leaves the counters beside the list free.
-fn element(m: inout Machine) {
+fn element(m: mut Machine) {
     let first = m.list.get(0) or return
     m.count += 10
     m.log.push(first.name.copy())
@@ -86,7 +86,7 @@ fn element(m: inout Machine) {
 }
 
 // A borrow derived from a borrow local holds the longer path.
-fn reborrow(m: inout Machine) {
+fn reborrow(m: mut Machine) {
     let a = m.inner
     let b = a.field
     m.other = noisy("other", 3)
@@ -95,33 +95,33 @@ fn reborrow(m: inout Machine) {
 }
 
 // A value joined from two places holds both, and nothing else.
-fn joined(m: inout Machine, first: bool) {
+fn joined(m: mut Machine, first: bool) {
     let r = if first { m.other } else { m.inner.field }
     m.count += 1000
     m.state = State.Running(job: noisy("job", 2))
     print(f"joined {r.name}")
 }
 
-fn rename(a: inout Noisy, b: inout Noisy, n: int) {
+fn rename(a: mut Noisy, b: mut Noisy, n: int) {
     a = noisy("left", n)
     b = noisy("right", n)
 }
 
-fn bump(count: inout int, log: inout List[string], what: string) {
+fn bump(count: mut int, log: mut List[string], what: string) {
     count += 1
     log.push(what.copy())
 }
 
 // Two disjoint fields of one variable may be passed by & together, and
 // a third may be read meanwhile.
-fn together(m: inout Machine) {
+fn together(m: mut Machine) {
     rename(&m.other, &m.inner.field, 4)
     bump(&m.count, &m.log, m.other.name)
     print(f"together {m.other.name} {m.inner.field.name}")
 }
 
 // The elements of a tuple subject each hold their own place.
-fn pair(m: inout Machine) {
+fn pair(m: mut Machine) {
     match (m.state, m.list.get(1)) {
         (Running(job), Some(item)) => {
             m.other = noisy("other", 5)
@@ -133,7 +133,7 @@ fn pair(m: inout Machine) {
 }
 
 // A binding under a struct pattern borrows its own field.
-fn fields(m: inout Machine) {
+fn fields(m: mut Machine) {
     match m.inner {
         Inner{ field, hits: _ } => {
             m.inner.hits += 1
@@ -145,7 +145,7 @@ fn fields(m: inout Machine) {
 
 // A loop over one field may mutate another, and a borrow that ended
 // with one round does not hold the next.
-fn loops(m: inout Machine) {
+fn loops(m: mut Machine) {
     for item in m.list {
         m.count += 1
         m.log.push(item.name.copy())
@@ -166,7 +166,7 @@ fn total(xs: List[int], extra: int) -> int {
     return n
 }
 
-fn more(xs: inout List[int]) -> int {
+fn more(xs: mut List[int]) -> int {
     xs.push(int(xs.len()))
     return 1
 }

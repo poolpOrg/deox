@@ -263,7 +263,7 @@ a file whose first line is `#!/usr/bin/env deox` is a script), and `deox clean` 
 `-d` prints the diff, both with status 1 when there are any; `deox fmt
 -` formats standard input, for an editor. `deox fix PATH` makes the
 changes the errors spell out when there is one change to make (`mut`
-for `var`, `mut` on a `let` that is assigned, `&` on an inout argument,
+for `var`, `mut` on a `let` that is assigned, `&` on a mut argument,
 an unused import removed), checking again until nothing is left to fix;
 `-n` lists and `-d` diffs. `deox completion bash|zsh|fish` prints a
 completion script.

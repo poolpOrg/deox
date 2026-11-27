@@ -41,7 +41,7 @@ the test suite compiles.
 | `match colour:` with `case Colour.RED:` | `let label = match colour {` with `Red   => "stop"` |
 | `@dataclass class User:` | `struct User {` |
 | `def greeting(self) -> str:` | `fn (u: User) greeting() -> string` |
-| a method that changes `self` | `fn (u: inout User) birthday()` |
+| a method that changes `self` | `fn (u: mut User) birthday()` |
 | `u = User(name="ada", age=36)` | `mut u = User{ name: "ada", age: 36 }` |
 | `class Colour(Enum):` | `enum Colour {` |
 | `raise LookupError(name)` | `return Err(NoSuchUser(name: name.copy()))` |

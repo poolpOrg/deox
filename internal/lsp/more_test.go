@@ -355,8 +355,8 @@ func TestCodeActions(t *testing.T) {
 	cases := []struct {
 		name, src, marker, title, want string
 	}{
-		{"an inout argument",
-			"fn bump(n: inout int) {\n    n += 1\n}\n\nfn main() {\n    mut x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
+		{"a mut argument",
+			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    mut x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
 			"bump(x)", "add &", "bump(&x)"},
 		{"a borrow that must be owned",
 			"struct Box {\n    name: string\n}\n\nfn keep(b: Box) -> string {\n    return b.name\n}\n\nfn main() {\n    print(keep(Box{ name: \"a\" }))\n}\n",

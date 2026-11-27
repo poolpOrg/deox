@@ -75,7 +75,7 @@ func (c *Checker) pathPlace(e ast.Expr) (p borrowPlace, interior bool, indices [
 }
 
 // mutationOf looks inside e for something that changes one of places or
-// what it holds: a mutable borrow &p..., a call of an inout or own
+// what it holds: a mutable borrow &p..., a call of a mut or own
 // method on a path that overlaps it, a move into an own parameter, an
 // assignment through it. It returns where, and the place changed.
 func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borrowPlace, bool) {
@@ -118,7 +118,7 @@ func (c *Checker) mutationOf(e ast.Expr, places []borrowPlace) (token.Pos, borro
 				if a == nil || i >= len(ci.Sig.Params) {
 					continue
 				}
-				if isMutHandle(ci.Sig.Params[i].Type) && ci.Sig.Params[i].Mode != ast.Inout {
+				if isMutHandle(ci.Sig.Params[i].Type) && ci.Sig.Params[i].Mode != ast.Mut {
 					// A ref mut handle given to the callee: it may
 					// change the object behind it, and so whatever
 					// was read through that handle.
@@ -181,7 +181,7 @@ type callUse struct {
 
 // checkNestedConflicts refuses a call in which one operand borrows from
 // a place and another operand changes a place that overlaps it on the
-// way: a closure that touches m passed to a method holding m by inout,
+// way: a closure that touches m passed to a method holding m by mut,
 // or xs[0].push(grow(&xs)), where the element's address is taken before
 // grow moves the elements. A mutable borrow of a plain variable or
 // field path may still be mutated by the arguments, which are evaluated
@@ -214,7 +214,7 @@ func (c *Checker) checkNestedConflicts(uses []callUse) bool {
 			if a.mut {
 				for _, q := range places {
 					if pos, ok := c.closureUse(b.expr, q.root); ok {
-						c.errorf(pos, "this closure uses %s, which the call holds by inout while the closure runs; pass what the closure needs as an argument, or read it into a variable first", q.root.Name())
+						c.errorf(pos, "this closure uses %s, which the call holds by mut while the closure runs; pass what the closure needs as an argument, or read it into a variable first", q.root.Name())
 						return true
 					}
 				}

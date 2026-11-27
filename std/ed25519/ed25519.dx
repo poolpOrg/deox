@@ -195,7 +195,7 @@ pub fn seed(private: string) -> Result[string, Error] {
 
 // dom2 of RFC 8032 §5.1: nothing for plain Ed25519, and for the two
 // variants a fixed string, the variant and the context.
-fn dom2(h: inout sha512.Hasher, variant: int, context: string) {
+fn dom2(h: mut sha512.Hasher, variant: int, context: string) {
     if variant < 0 { return }
     h.update("SigEd25519 no Ed25519 collisions")
     mut tag = strbuf()

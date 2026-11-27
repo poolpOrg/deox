@@ -116,7 +116,7 @@ pub fn (l: Listener) accept_retry() -> Result[Conn, io.Error] {
 @builtin pub fn (l: Listener) addr() -> string
 /// From now on accept() fails with io.Error.Cancelled once stop
 /// receives or closes; a context's done() is the usual channel.
-@builtin pub fn (l: inout Listener) set_stop(stop: chan ())
+@builtin pub fn (l: mut Listener) set_stop(stop: chan ())
 
 /// Connects to "host:port", or "[v6]:port".
 @builtin pub fn dial(addr: string) -> Result[Conn, io.Error]
@@ -137,7 +137,7 @@ pub fn dial_ctx(addr: string, ctx: context.Context) -> Result[Conn, io.Error] {
 @builtin pub fn (c: Conn) write(data: string) -> Result[(), io.Error]
 /// From now on a read or write that would wait fails with
 /// io.Error.Cancelled once stop receives or closes.
-@builtin pub fn (c: inout Conn) set_stop(stop: chan ())
+@builtin pub fn (c: mut Conn) set_stop(stop: chan ())
 /// Ends this side's sending and keeps the connection: the peer reads
 /// what was written and then the end, and what it still sends can be
 /// read. A side that has said its last word while the peer is still

@@ -140,7 +140,7 @@ func (c *Checker) reassignView(v *types.Var, rhs *operand, pos token.Pos) {
 		return
 	}
 	if v.IsParam {
-		c.errorf(pos, "cannot make the inout parameter %s view %s: the caller's variable would go on viewing it after the call, untracked. Narrow %s itself (%s = %s[a..b]), or return the bounds", v.Name(), fresh[0], v.Name(), v.Name(), v.Name())
+		c.errorf(pos, "cannot make the mut parameter %s view %s: the caller's variable would go on viewing it after the call, untracked. Narrow %s itself (%s = %s[a..b]), or return the bounds", v.Name(), fresh[0], v.Name(), v.Name(), v.Name())
 		return
 	}
 	if v.Depth < c.fn.depth {

@@ -106,7 +106,6 @@ const (
 	EXTERN
 	LINK
 	OWN
-	INOUT
 	BORROW
 	REF
 	MUT
@@ -144,7 +143,7 @@ var names = [...]string{
 	BREAK: "break", CONTINUE: "continue", SPAWN: "spawn", SELECT: "select",
 	CASE: "case", DEFAULT: "default", CHAN: "chan", WITH: "with",
 	DEFER: "defer", ERRDEFER: "errdefer", UNSAFE: "unsafe", EXTERN: "extern",
-	LINK: "link", OWN: "own", INOUT: "inout", BORROW: "borrow", REF: "ref", MUT: "mut", WEAK: "weak",
+	LINK: "link", OWN: "own", BORROW: "borrow", REF: "ref", MUT: "mut", WEAK: "weak",
 	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where",
 	TRUE: "true", FALSE: "false", NIL: "nil",
 }

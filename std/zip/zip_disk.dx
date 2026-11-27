@@ -16,7 +16,7 @@ pub fn open(path: string) -> Result[Archive, Error] {
     return read_from(f, n)
 }
 
-fn place(a: Archive, i: size, dest: string, o: Options, rep: inout Report, dirs: inout List[(string, int, int)], touched: inout Set[string]) -> string {
+fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: mut List[(string, int, int)], touched: mut Set[string]) -> string {
     let e = a.entries[i]
     let rel = match archive.check_name(e.name) {
         Ok(p)    => p

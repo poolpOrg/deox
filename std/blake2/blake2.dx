@@ -138,7 +138,7 @@ let iv_b: [8]u64 = [
 // t1 the high half of that count, and last marks the final block. The
 // sixteen working words live in locals and the twelve rounds are
 // written out, each with its own order of the message words.
-fn compress_b(h: inout [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
+fn compress_b(h: mut [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
     // generated: the rounds of BLAKE2b (scripts/hashgen/gen_blake2.py)
     mut v0 = h[0]
     mut v1 = h[1]
@@ -1481,7 +1481,7 @@ pub fn keyed_b(key: string, data: string, n: size) -> Result[string, Error] {
 }
 
 /// Feeds data to the hash.
-pub fn (h: inout Blake2b) update(data: string) {
+pub fn (h: mut Blake2b) update(data: string) {
     let n = data.len()
     if n == 0 { return }
     mut at: size = 0
@@ -1533,7 +1533,7 @@ pub fn (h: inout Blake2b) update(data: string) {
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string.
-pub fn (h: inout Blake2b) update_bytes(data: []u8) {
+pub fn (h: mut Blake2b) update_bytes(data: []u8) {
     for i in 0..data.len() {
         if h.held == 128 {
             h.total = u64.wrapping_add(h.total, 128)
@@ -1546,7 +1546,7 @@ pub fn (h: inout Blake2b) update_bytes(data: []u8) {
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (h: inout Blake2b) write(data: string) -> Result[(), io.Error] {
+pub fn (h: mut Blake2b) write(data: string) -> Result[(), io.Error] {
     h.update(data)
     return Ok
 }
@@ -1564,7 +1564,7 @@ pub fn (h: Blake2b) sum() -> string {
 /// Writes the digest of everything fed so far to the front of out and
 /// leaves the rest of out as it was, allocating nothing. The hasher is
 /// unchanged.
-pub fn (h: Blake2b) sum_into(out: inout [64]u8) {
+pub fn (h: Blake2b) sum_into(out: mut [64]u8) {
     // The last block is padded with zeros and counted at its true
     // length.
     mut st = h.h
@@ -1604,7 +1604,7 @@ let iv_s: [8]u32 = [
 // compress_s is compress_b over 32-bit words, with ten rounds and its
 // own rotations; t0 and t1 are the two halves of the 64-bit count of
 // bytes.
-fn compress_s(h: inout [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
+fn compress_s(h: mut [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
     // generated: the rounds of BLAKE2s (scripts/hashgen/gen_blake2.py)
     mut v0 = h[0]
     mut v1 = h[1]
@@ -2724,7 +2724,7 @@ pub fn keyed_s(key: string, data: string, n: size) -> Result[string, Error] {
 }
 
 /// Feeds data to the hash.
-pub fn (h: inout Blake2s) update(data: string) {
+pub fn (h: mut Blake2s) update(data: string) {
     let n = data.len()
     if n == 0 { return }
     mut at: size = 0
@@ -2773,7 +2773,7 @@ pub fn (h: inout Blake2s) update(data: string) {
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string.
-pub fn (h: inout Blake2s) update_bytes(data: []u8) {
+pub fn (h: mut Blake2s) update_bytes(data: []u8) {
     for i in 0..data.len() {
         if h.held == 64 {
             h.total = u64.wrapping_add(h.total, 64)
@@ -2786,7 +2786,7 @@ pub fn (h: inout Blake2s) update_bytes(data: []u8) {
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (h: inout Blake2s) write(data: string) -> Result[(), io.Error] {
+pub fn (h: mut Blake2s) write(data: string) -> Result[(), io.Error] {
     h.update(data)
     return Ok
 }
@@ -2804,7 +2804,7 @@ pub fn (h: Blake2s) sum() -> string {
 /// Writes the digest of everything fed so far to the front of out and
 /// leaves the rest of out as it was, allocating nothing. The hasher is
 /// unchanged.
-pub fn (h: Blake2s) sum_into(out: inout [64]u8) {
+pub fn (h: Blake2s) sum_into(out: mut [64]u8) {
     mut st = h.h
     mut block = h.buf
     for i in h.held..size(64) { block[i] = 0 }

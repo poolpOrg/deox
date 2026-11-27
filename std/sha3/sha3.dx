@@ -83,7 +83,7 @@ let round_constants: [24]u64 = [
 // written out: the column parities and what theta xors into each
 // column; each lane xored, rotated and moved to its place (theta, rho
 // and pi in one step); chi along each row; the round constant.
-fn keccak(a: inout [25]u64) {
+fn keccak(a: mut [25]u64) {
     mut a0 = a[0]
     mut a1 = a[1]
     mut a2 = a[2]
@@ -241,7 +241,7 @@ fn sponge(rate: size, suffix: u8) -> Sponge {
 }
 
 // Xors a block of rate bytes into the state, as little-endian lanes.
-fn xor_block(a: inout [25]u64, b: [168]u8, rate: size) {
+fn xor_block(a: mut [25]u64, b: [168]u8, rate: size) {
     for i in 0..rate / 8 {
         mut w: u64 = 0
         for j in 0..size(8) { w = w | (u64(b[8 * i + j]) << u64(8 * j)) }
@@ -249,7 +249,7 @@ fn xor_block(a: inout [25]u64, b: [168]u8, rate: size) {
     }
 }
 
-fn (s: inout Sponge) absorb(data: string) {
+fn (s: mut Sponge) absorb(data: string) {
     let n = data.len()
     let rate = s.rate
     mut at: size = 0
@@ -283,7 +283,7 @@ fn (s: inout Sponge) absorb(data: string) {
     }
 }
 
-fn (s: inout Sponge) absorb_bytes(data: []u8) {
+fn (s: mut Sponge) absorb_bytes(data: []u8) {
     for i in 0..data.len() {
         s.buf[s.held] = data[i]
         s.held += 1
@@ -297,7 +297,7 @@ fn (s: inout Sponge) absorb_bytes(data: []u8) {
 
 // Zeros up to the end of the block, as bytepad of SP 800-185 wants
 // after a prefix.
-fn (s: inout Sponge) fill_block() {
+fn (s: mut Sponge) fill_block() {
     if s.held == 0 { return }
     for i in s.held..s.rate { s.buf[i] = 0 }
     xor_block(&s.a, s.buf, s.rate)
@@ -414,18 +414,18 @@ pub fn hex_sum512(s: string) -> string {
 }
 
 /// Feeds data to the hash.
-pub fn (h: inout Hasher) update(data: string) {
+pub fn (h: mut Hasher) update(data: string) {
     h.s.absorb(data)
 }
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
-pub fn (h: inout Hasher) update_bytes(data: []u8) {
+pub fn (h: mut Hasher) update_bytes(data: []u8) {
     h.s.absorb_bytes(data)
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
+pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
     h.s.absorb(data)
     return Ok
 }
@@ -444,7 +444,7 @@ pub fn (h: Hasher) sum() -> string {
 /// Writes the digest of everything fed so far to the front of out and
 /// leaves the rest of out as it was, allocating nothing: what a loop
 /// that hashes digests wants. The hasher is unchanged.
-pub fn (h: Hasher) sum_into(out: inout [64]u8) {
+pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     // A digest is never longer than the rate, so one block holds it.
     let a = h.s.finish()
     for i in 0..h.out { out[i] = u8.truncate(a[i / 8] >> u64(8 * (i % 8))) }
@@ -505,7 +505,7 @@ fn right_encode(x: u64) -> string {
 }
 
 // encode_string, absorbed: the length of s in bits, then s.
-fn (s: inout Sponge) absorb_string(text: string) {
+fn (s: mut Sponge) absorb_string(text: string) {
     s.absorb(left_encode(u64(text.len()) * 8))
     s.absorb(text)
 }
@@ -536,12 +536,12 @@ pub fn new_cshake256(name: string, custom: string) -> Shake {
 }
 
 /// Feeds data to the function.
-pub fn (x: inout Shake) update(data: string) {
+pub fn (x: mut Shake) update(data: string) {
     x.s.absorb(data)
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (x: inout Shake) write(data: string) -> Result[(), io.Error] {
+pub fn (x: mut Shake) write(data: string) -> Result[(), io.Error] {
     x.s.absorb(data)
     return Ok
 }
@@ -603,7 +603,7 @@ pub struct Output {
 }
 
 /// The next n bytes of the output.
-pub fn (o: inout Output) take(n: size) -> string {
+pub fn (o: mut Output) take(n: size) -> string {
     mut out = strbuf()
     out.reserve(n)
     mut left = n
@@ -630,7 +630,7 @@ pub fn (o: inout Output) take(n: size) -> string {
 
 /// take, as the io.Reader interface spells it: max bytes each time,
 /// never fewer and never an error.
-pub fn (o: inout Output) read(max: size) -> Result[string, io.Error] {
+pub fn (o: mut Output) read(max: size) -> Result[string, io.Error] {
     return Ok(o.take(max))
 }
 
@@ -669,12 +669,12 @@ pub fn new_kmac256(key: string, custom: string) -> Kmac {
 }
 
 /// Feeds a piece of the message to the MAC.
-pub fn (k: inout Kmac) update(data: string) {
+pub fn (k: mut Kmac) update(data: string) {
     k.x.s.absorb(data)
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (k: inout Kmac) write(data: string) -> Result[(), io.Error] {
+pub fn (k: mut Kmac) write(data: string) -> Result[(), io.Error] {
     k.x.s.absorb(data)
     return Ok
 }

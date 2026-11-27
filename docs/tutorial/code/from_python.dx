@@ -26,7 +26,7 @@ fn (e: LookupError) message() -> string {
 
 fn (u: User) greeting() -> string { return f"hello, {u.name}" }
 
-fn (u: inout User) birthday() { u.age += 1 }
+fn (u: mut User) birthday() { u.age += 1 }
 
 fn square(x: int) -> int { return x * x }
 

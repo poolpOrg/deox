@@ -70,14 +70,14 @@ type Mode int
 
 const (
 	Borrow Mode = iota
-	Inout
+	Mut
 	Own
 )
 
 func (m Mode) String() string {
 	switch m {
-	case Inout:
-		return "inout"
+	case Mut:
+		return "mut"
 	case Own:
 		return "own"
 	}
@@ -383,12 +383,12 @@ type IfStmt struct {
 	At  token.Pos
 	Let Pattern
 	Own bool // `if let pat = own x`: the subject is consumed, as in `match own x`
-	// Inout is `if let pat = inout x`: the bindings are the payloads of
-	// x themselves, to change in place, as in `match inout x`.
-	Inout bool
-	Cond  Expr
-	Then  *Block
-	Else  Stmt
+	// Mut is `if let pat = mut x`: the bindings are the payloads of
+	// x themselves, to change in place, as in `match mut x`.
+	Mut  bool
+	Cond Expr
+	Then *Block
+	Else Stmt
 }
 
 // ForStmt is `for pat in iter { }`.
@@ -408,7 +408,7 @@ type WhileStmt struct {
 	LabelAt token.Pos // the label, when there is one
 	Let     Pattern
 	Own     bool // `while let pat = own x`: x is consumed each time round
-	Inout   bool // `while let pat = inout x`: the bindings change x in place
+	Mut     bool // `while let pat = mut x`: the bindings change x in place
 	Cond    Expr
 	Body    *Block
 }
@@ -678,7 +678,7 @@ type MatchArm struct {
 type MatchExpr struct {
 	At      token.Pos
 	Own     bool // `match own x`: the subject is consumed, payloads are moved into the bindings
-	Inout   bool // `match inout x`: the bindings are the payloads of x, changed in place
+	Mut     bool // `match mut x`: the bindings are the payloads of x, changed in place
 	Subject Expr
 	Arms    []*MatchArm
 	End     token.Pos // the closing brace

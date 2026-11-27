@@ -36,7 +36,7 @@ fn (e: BankError) message() -> string {
 
 fn (a: Account) describe() -> string { return f"{a.owner}: {a.balance}" }
 
-fn (a: inout Account) apply(c: Command) -> Result[(), BankError] {
+fn (a: mut Account) apply(c: Command) -> Result[(), BankError] {
     match c {
         Deposit(amount)  => a.balance += amount
         Withdraw(amount) => {
@@ -70,7 +70,7 @@ fn Command.parse(line: string) -> Result[Command, BankError] {
     }
 }
 
-fn run(a: inout Account, line: string) -> Result[(), BankError] {
+fn run(a: mut Account, line: string) -> Result[(), BankError] {
     let c = Command.parse(line)?
     a.apply(c)?
     return Ok
@@ -109,8 +109,8 @@ A `struct` has named fields. A value is built by naming them:
 `Account{ owner: "ada", balance: 100 }`.
 
 A method is a function with a receiver in front of its name, as in Go.
-`fn (a: Account) describe()` reads the account. `fn (a: inout Account)
-apply(...)` changes it; `inout` is explained in the next chapter.
+`fn (a: Account) describe()` reads the account. `fn (a: mut Account)
+apply(...)` changes it; `mut` is explained in the next chapter.
 
 A function that belongs with a type and has no value of it to be called
 on, most often one that makes a value, is declared on the type: `fn
@@ -177,8 +177,8 @@ fn describe(code: int) -> string {
     }
 }
 
-fn add_item(o: inout Order, price: Money) {
-    match inout o {
+fn add_item(o: mut Order, price: Money) {
+    match mut o {
         Open(items, total) => {
             items += 1
             total += price
@@ -218,10 +218,10 @@ when it does not. An arm with a guard covers nothing as far as the
 compiler is concerned, so the match still ends in a `_`. `n @ 300..=399`
 gives a name to what a pattern matched.
 
-`match order` only reads. `match inout o` changes the value where it
+`match order` only reads. `match mut o` changes the value where it
 lies: `items` and `total` are the fields of `o` itself, so `items += 1`
 is all it takes, and the arm that binds nothing may replace `o` whole.
-`if let Open(items, total) = inout order` does the same for one case.
+`if let Open(items, total) = mut order` does the same for one case.
 
 `coffee + tip` is `coffee.add(tip)`. A type has an operator when it has
 the method of that name in the one shape the operator needs: both sides
@@ -254,7 +254,7 @@ per way to fail, and a `message()` method for people.
 returns it at once; otherwise the expression is the value.
 
 ```dx part=code/03_types.dx
-fn run(a: inout Account, line: string) -> Result[(), BankError] {
+fn run(a: mut Account, line: string) -> Result[(), BankError] {
     let c = Command.parse(line)?
     a.apply(c)?
     return Ok

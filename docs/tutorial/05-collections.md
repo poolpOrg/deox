@@ -112,7 +112,7 @@ struct Worker {
     log: List[string]
 }
 
-fn zero(part: inout []int) {
+fn zero(part: mut []int) {
     for i in 0..part.len() { part[i] = 0 }
 }
 
@@ -153,7 +153,7 @@ and hands back the old one, `swap(&a, &b)` exchanges two places, and an
 the `Option` holds.
 
 `&xs[1..4]` is a view of three elements that the callee may write
-through: `zero` takes an `inout []int` and never sees the list.
+through: `zero` takes a `mut []int` and never sees the list.
 
 `List[string].with_capacity(8)` is an empty list with room for eight
 pushes, and `strbuf.with_capacity(16)` a builder with room for sixteen

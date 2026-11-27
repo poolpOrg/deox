@@ -15,17 +15,17 @@ struct Big {
     n: int
 }
 
-fn bump(n: inout int) -> int {
+fn bump(n: mut int) -> int {
     n += 100
     return n
 }
 
-fn setp(p: inout P) -> P {
+fn setp(p: mut P) -> P {
     p.x += 100
     return P{ x: 5, y: 6 }
 }
 
-fn setb(b: inout Big) -> int {
+fn setb(b: mut Big) -> int {
     b.p.x += 100
     b.t.0 += 100
     b.a[0] += 100

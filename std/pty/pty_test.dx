@@ -23,7 +23,7 @@ fn standard() -> term.Size {
 }
 
 // Reads until the output so far ends with what is wanted, or ends.
-fn read_until(s: Session, seen: inout strbuf, want: string) -> Result[bool, io.Error] {
+fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Error] {
     loop {
         mut have = strbuf()
         for i in 0..seen.len() { have.push_byte(seen.get(i) or 0) }

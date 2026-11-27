@@ -1,10 +1,10 @@
-// An inout method called on a value that is no place: the result of a
+// A mut method called on a value that is no place: the result of a
 // call, of ?, of or. The value lives for the statement, the method
 // changes it there, and it is dropped once, with the statement's
 // other temporaries.
 struct Counter { n: int, name: string }
 
-fn (c: inout Counter) next() -> int {
+fn (c: mut Counter) next() -> int {
     c.n += 1
     return c.n
 }
@@ -13,7 +13,7 @@ fn (c: own Counter) drop() { print(f"drop {c.name} at {c.n}") }
 
 struct Plain { n: int }
 
-fn (p: inout Plain) twice() -> int {
+fn (p: mut Plain) twice() -> int {
     p.n *= 2
     return p.n
 }

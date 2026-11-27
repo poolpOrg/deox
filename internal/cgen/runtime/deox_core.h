@@ -92,7 +92,7 @@ static inline void dx_hdr_init(dx_hdr *h) { h->count = 1; h->flags = 0; h->xl = 
  * ref mut handles may be borrowed through one handle while another
  * modifies it, which no static check sees. A borrow through a handle
  * counts itself in xl for its lifetime; a modification through a handle
- * needs xl to be zero and, for the duration of an inout method call,
+ * needs xl to be zero and, for the duration of a mut method call,
  * holds DX_XL_EXCL so that a borrow taken meanwhile traps. Objects a
  * ref mut can reach never cross tasks, so none of this is atomic. */
 #define DX_XL_EXCL 0x8000u

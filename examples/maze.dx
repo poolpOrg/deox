@@ -16,7 +16,7 @@ struct Rng {
     state: u64
 }
 
-fn (r: inout Rng) below(n: size) -> size {
+fn (r: mut Rng) below(n: size) -> size {
     r.state = u64.wrapping_add(u64.wrapping_mul(r.state, 6364136223846793005), 1442695040888963407)
     return size((r.state >> 33) % u64(n))
 }
@@ -72,7 +72,7 @@ fn (m: Maze) is_open(cell: size, d: Dir) -> bool {
     return m.open[cell] & d.bit() != 0
 }
 
-fn (m: inout Maze) knock(cell: size, d: Dir) {
+fn (m: mut Maze) knock(cell: size, d: Dir) {
     let next = m.step(cell, d) or return
     m.open[cell] |= d.bit()
     m.open[next] |= d.back().bit()

@@ -46,11 +46,11 @@ struct holding one.
 
 A parameter with no keyword is a read-only borrow: the function looks,
 the caller keeps the value and nothing is copied. A function that
-changes its argument declares it `inout`, and the call marks the
+changes its argument declares it `mut`, and the call marks the
 argument with `&` so that the change is visible where it happens.
 
-```dx fails=code/04_inout.dx
-fn add_header(buf: inout strbuf, key: string, value: string) {
+```dx fails=code/04_mut.dx
+fn add_header(buf: mut strbuf, key: string, value: string) {
     buf.push(f"{key}: {value}\n")
 }
 
@@ -62,7 +62,7 @@ fn main() {
 ```
 
 ```text error
-code/04_inout.dx:7:16: parameter buf of add_header is inout; pass it as &buf
+code/04_mut.dx:7:16: parameter buf of add_header is mut; pass it as &buf
 1 error(s)
 ```
 
@@ -127,7 +127,7 @@ other argument: `path.join(home, project, "todo.txt")` leaves `home`
 and `project` with their owner, which is why the next line can still
 print them.
 
-Both are for borrowed parameters. An `inout` or `own` argument is
+Both are for borrowed parameters. A `mut` or `own` argument is
 always written: the call is where a reader sees what may change and
 what is given away.
 
@@ -233,7 +233,7 @@ The same rule covers one call: a value cannot be passed both to change
 and to read.
 
 ```dx fails=code/04_alias.dx
-fn append_all(dst: inout List[int], src: List[int]) {
+fn append_all(dst: mut List[int], src: List[int]) {
     for x in src {
         dst.push(x)
     }
@@ -281,8 +281,8 @@ struct Conn {
 // Borrow, the default: the function reads and the caller keeps the value.
 fn label(c: Conn) -> string { return f"{c.name} ({c.sent} sent)" }
 
-// inout: the function changes the caller's value. The call says so with &.
-fn send(c: inout Conn, msg: string) {
+// mut: the function changes the caller's value. The call says so with &.
+fn send(c: mut Conn, msg: string) {
     c.sent += int(msg.len())
 }
 
@@ -317,7 +317,7 @@ fn main() {
         print(w)
     }
     let kept = longest(words).copy()  // an owned string
-    words.push("inout")               // fine: nothing borrows words any more
+    words.push("mut")                 // fine: nothing borrows words any more
     print(f"{kept} is still here; {words.len()} words")
 }
 ```
@@ -339,7 +339,7 @@ The rules in one place:
 
 - A value has one owner. Passing it to an `own` parameter, assigning it
   to another name, or returning it moves it.
-- A parameter borrows by default, changes with `inout` (and `&` at the
+- A parameter borrows by default, changes with `mut` (and `&` at the
   call), takes with `own`.
 - A borrow lasts until the end of its block. While it lasts, what it
   borrows from is read-only.

@@ -24,7 +24,7 @@ fn conn(k: int) -> Conn {
     return Conn{ buf: buf, current: Some(noisy(k)), next: None, left: noisy(k + 1), right: noisy(k + 2), hits: k }
 }
 
-fn (c: inout Conn) flush() -> string {
+fn (c: mut Conn) flush() -> string {
     return replace(&c.buf, strbuf()).into_string()
 }
 

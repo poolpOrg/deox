@@ -36,22 +36,22 @@ fn keeps(s: string, k: ref mut M) -> size {
     return s.len() + b.len()
 }
 
-fn set_read(x: inout Noisy, s: string) -> string {
+fn set_read(x: mut Noisy, s: string) -> string {
     x = noisy(90)
     return s.copy()
 }
 
-fn set_look(x: inout Noisy, k: ref mut M) -> int {
+fn set_look(x: mut Noisy, k: ref mut M) -> int {
     x = noisy(91)
     return k.n  // a number is read, not borrowed
 }
 
-fn two(x: inout Noisy, y: inout Noisy) {
+fn two(x: mut Noisy, y: mut Noisy) {
     x = noisy(92)
     y = noisy(93)
 }
 
-fn bump(n: inout int) -> int {
+fn bump(n: mut int) -> int {
     n += 1
     return n
 }

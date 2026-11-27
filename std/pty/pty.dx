@@ -71,7 +71,7 @@ pub fn (m: Master) write(data: string) -> Result[(), io.Error] {
 
 /// From now on a read or a write that would wait fails with
 /// io.Error.Cancelled once stop receives or closes.
-pub fn (m: inout Master) set_stop(stop: chan ()) {
+pub fn (m: mut Master) set_stop(stop: chan ()) {
     m.file.set_stop(stop)
 }
 
@@ -151,7 +151,7 @@ pub fn (s: Session) match_size(tty: os.File) -> Result[term.Size, io.Error] {
 
 /// From now on a read or a write that would wait fails with
 /// io.Error.Cancelled once stop receives or closes.
-pub fn (s: inout Session) set_stop(stop: chan ()) {
+pub fn (s: mut Session) set_stop(stop: chan ()) {
     s.master.set_stop(stop)
 }
 
@@ -170,7 +170,7 @@ pub fn (s: Session) kill() -> Result[(), io.Error] {
 /// or 128 plus the signal that ended it. The task parks meanwhile.
 /// Read the output to its end first: a child that still has output to
 /// write may wait for it to be read.
-pub fn (s: inout Session) wait() -> Result[int, io.Error] {
+pub fn (s: mut Session) wait() -> Result[int, io.Error] {
     let status = rt_wait(s.pid)?
     s.reaped = true
     return Ok(status)

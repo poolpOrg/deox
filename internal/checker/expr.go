@@ -100,7 +100,7 @@ type operand struct {
 	field    bool       // a field path under v (partial move is refused)
 	place    bool       // addressable: a variable, field path, or element
 	mutable  bool       // the place may be assigned through
-	mutRef   bool       // produced by &x for an inout argument
+	mutRef   bool       // produced by &x for a mut argument
 	rawPtr   bool       // &x in unsafe code: usable as a raw pointer
 	viaRef   bool       // reached through a ref handle
 
@@ -287,14 +287,14 @@ func (c *Checker) yieldOwned(op *operand) {
 }
 
 // ownedRoot reports whether a place rooted at v may be mutated through:
-// v is an inout parameter, or a variable that owns its value. An element
+// v is a mut parameter, or a variable that owns its value. An element
 // or a field reached from one is a borrow in name only.
 func ownedRoot(v *types.Var) bool {
 	if v == nil {
 		return false
 	}
 	if v.IsParam {
-		return v.Mode == ast.Inout || v.Mode == ast.Own
+		return v.Mode == ast.Mut || v.Mode == ast.Own
 	}
 	// A slice variable holds a borrow and is still a variable of its
 	// own: it may be passed by & and written through.
@@ -314,12 +314,12 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
 		return
 	}
-	if v.InoutBind {
-		c.errorf(pos, "%s names a part of the subject of a match inout and cannot be moved out of it; assign it a new value, exchange it with replace(&%s, ...), or match own to take the parts", v.Name(), v.Name())
+	if v.MutBind {
+		c.errorf(pos, "%s names a part of the subject of a match mut and cannot be moved out of it; assign it a new value, exchange it with replace(&%s, ...), or match own to take the parts", v.Name(), v.Name())
 		return
 	}
-	if v.Mode == ast.Inout && v.IsParam {
-		c.errorf(pos, "%s is an inout parameter and cannot be moved out of; assign a new value to it instead", v.Name())
+	if v.Mode == ast.Mut && v.IsParam {
+		c.errorf(pos, "%s is a mut parameter and cannot be moved out of; assign a new value to it instead", v.Name())
 		return
 	}
 	if !c.checkMutable(v, "move", pos) {
@@ -471,7 +471,7 @@ func (c *Checker) cFunctionPointer(op *operand, want *types.Signature) bool {
 			return false
 		}
 		if p.Mode != ast.Borrow && p.Mode != ast.Own {
-			c.errorf(op.pos, "parameter %s of %s is inout; C passes by value", p.Name, f.Name())
+			c.errorf(op.pos, "parameter %s of %s is mut; C passes by value", p.Name, f.Name())
 			return false
 		}
 	}
@@ -872,7 +872,7 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.checkNotMoved(o, e.At)
 		}
 		return &operand{mode: value, typ: o.Type, pos: e.At, v: o, place: true,
-			mutable:  o.Mutable || (o.IsParam && o.Mode == ast.Inout),
+			mutable:  o.Mutable || (o.IsParam && o.Mode == ast.Mut),
 			borrowed: o.Borrowed || (o.IsParam && o.Mode != ast.Own && !types.IsTrivial(o.Type)),
 			derefs:   c.fn.varDerefs[o]}
 	case *types.Func:
@@ -2799,7 +2799,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	recvChg := [2]int{c.xlMark(), c.xlMark()}
 	if callee.recv != nil && sig.Recv != nil {
 		c.checkReceiver(callee, sig.Recv)
-		if x := callee.recv; sig.Recv.Mode == ast.Inout && x.mode == value {
+		if x := callee.recv; sig.Recv.Mode == ast.Mut && x.mode == value {
 			if callee.method != nil && callee.method.derefs > 0 && isMutHandle(x.typ) {
 				c.logChange(c.handleKey(x), handleBox(x.typ), e)
 			} else if x.xlNode != nil {
@@ -3067,9 +3067,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 		c.fixOpen(op, p.Type)
 		switch p.Mode {
-		case ast.Inout:
+		case ast.Mut:
 			if !op.mutRef {
-				c.errorf(op.pos, "parameter %s of %s is inout; pass it as &%s", p.Name, name, exprString(bound[i]))
+				c.errorf(op.pos, "parameter %s of %s is mut; pass it as &%s", p.Name, name, exprString(bound[i]))
 			} else if !types.Identical(op.typ, p.Type) {
 				hint := ""
 				if isView(p.Type) && !isView(op.typ) {
@@ -3080,14 +3080,14 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				if pn, ok := p.Type.(*types.Named); ok {
 					if _, isIface := pn.Underlying().(*types.Interface); isIface {
 						if _, ok := c.implements(op.typ, pn); ok {
-							// An inout interface parameter changes an interface
+							// A mut interface parameter changes an interface
 							// value where it lies; a plain value is not one
 							// (SPEC §3.1).
-							hint = fmt.Sprintf("; an inout %s is an interface value changed in place, and %s is a plain %s: declare it mut %s: %s, or give the function a type parameter, [T: %s](%s: inout T)", pn, exprString(bound[i]), op.typ, exprString(bound[i]), pn, pn, p.Name)
+							hint = fmt.Sprintf("; a mut %s is an interface value changed in place, and %s is a plain %s: declare it mut %s: %s, or give the function a type parameter, [T: %s](%s: mut T)", pn, exprString(bound[i]), op.typ, exprString(bound[i]), pn, pn, p.Name)
 						}
 					}
 				}
-				c.errorf(op.pos, "cannot pass &%s of type %s as inout %s%s", exprString(bound[i]), op.typ, p.Type, hint)
+				c.errorf(op.pos, "cannot pass &%s of type %s as mut %s%s", exprString(bound[i]), op.typ, p.Type, hint)
 			}
 		case ast.Borrow, ast.Own:
 			if pt, isPtr := p.Type.(*types.Ptr); isPtr && op.rawPtr {
@@ -3254,7 +3254,7 @@ func (c *Checker) checkBuiltinNeeds(rt types.Type, name string, pos token.Pos) {
 
 // checkCallConflicts refuses a mutable borrow that overlaps another
 // operand of the same call: f(&x, x), or x.grow(x) when grow takes its
-// receiver by inout.
+// receiver by mut.
 //
 // The uses are compared by place: f(&x.a, &x.b) passes two disjoint
 // fields and is allowed, f(&x.a, &x.a) and f(&x, &x.a) are not. A value
@@ -3267,7 +3267,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 	type use struct {
 		pos    token.Pos
 		places []borrowPlace
-		mut    bool // exclusive: an inout use or a move
+		mut    bool // exclusive: a mut use or a move
 		moved  bool // passed by own: the callee may destroy it
 		handle bool // a ref mut handle: the callee may change the object behind it
 	}
@@ -3285,9 +3285,9 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 				ps = throughPlaces(ps)
 			}
 			moved := sig.Recv.Mode == ast.Own && !x.borrowed && !types.IsTrivial(x.typ)
-			uses = append(uses, use{pos: x.pos, places: ps, mut: sig.Recv.Mode == ast.Inout || moved, moved: moved, handle: isMutHandle(x.typ) && !(callee.method != nil && callee.method.derefs > 0)})
+			uses = append(uses, use{pos: x.pos, places: ps, mut: sig.Recv.Mode == ast.Mut || moved, moved: moved, handle: isMutHandle(x.typ) && !(callee.method != nil && callee.method.derefs > 0)})
 			if x.expr != nil {
-				nested = append(nested, callUse{expr: x.expr, mut: sig.Recv.Mode == ast.Inout, borrows: true, places: ps})
+				nested = append(nested, callUse{expr: x.expr, mut: sig.Recv.Mode == ast.Mut, borrows: true, places: ps})
 			}
 		}
 	}
@@ -3482,8 +3482,8 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 		mname = callee.fn.Name()
 	}
 	if callee.method != nil && callee.method.derefs > 0 && recv.Mode != ast.Borrow {
-		if r, ok := x.typ.(*types.Ref); ok && !r.Mut && recv.Mode == ast.Inout {
-			c.errorf(x.pos, "cannot call an inout method through ref %s; the object is immutable. Use ref mut for a mutable object", r.Elem)
+		if r, ok := x.typ.(*types.Ref); ok && !r.Mut && recv.Mode == ast.Mut {
+			c.errorf(x.pos, "cannot call a mut method through ref %s; the object is immutable. Use ref mut for a mutable object", r.Elem)
 			return
 		}
 		if recv.Mode == ast.Own {
@@ -3492,7 +3492,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 		}
 	}
 	switch recv.Mode {
-	case ast.Inout:
+	case ast.Mut:
 		if callee.method != nil && callee.method.derefs > 0 {
 			// The object behind the handle is changed, not the handle:
 			// what borrows from inside it through this place is in
@@ -3508,11 +3508,11 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			if x.v == nil && !x.borrowed {
 				return // a temporary may be mutated by its own methods
 			}
-			c.fixf(x.pos, c.mutFix(x.v), "cannot call %s on %s: the method takes its receiver by inout and %s is immutable; declare it with mut", mname, name, name)
+			c.fixf(x.pos, c.mutFix(x.v), "cannot call %s on %s: the method takes its receiver by mut and %s is immutable; declare it with mut", mname, name, name)
 			return
 		}
 		if x.borrowed && !x.viaRef && !ownedRoot(x.v) {
-			c.errorf(x.pos, "cannot call %s through a shared borrow; the method takes its receiver by inout", mname)
+			c.errorf(x.pos, "cannot call %s through a shared borrow; the method takes its receiver by mut", mname)
 		}
 		if x.v != nil || x.srcs != nil {
 			c.checkMutableOp(x, "call "+mname+" on", x.pos)
@@ -3743,17 +3743,17 @@ func (c *Checker) subjectExpr(e ast.Expr, own bool, what string) *operand {
 	return op
 }
 
-// inoutSubject checks the subject of a match inout, an if let or a
-// while let written with inout: a place the function may change, as &
+// mutSubject checks the subject of a match mut, an if let or a
+// while let written with mut: a place the function may change, as &
 // asks of an argument, and one that lies in a variable, not behind a
 // handle. It marks the subject for the backends and reports whether
 // the bindings name its parts. They do when the subject is refused as
 // well, so that it is one error; not when it is a handle to an enum,
 // which is then matched as any handle is.
-func (c *Checker) inoutSubject(e ast.Expr, subj *operand, st types.Type, form string) bool {
+func (c *Checker) mutSubject(e ast.Expr, subj *operand, st types.Type, form string) bool {
 	pos := e.Pos()
 	if _, ok := c.enumBehindHandle(st); ok {
-		c.errorf(pos, "%s cannot reach through a handle: the subject is a %s; match it without inout and change the object through the handle", form, st)
+		c.errorf(pos, "%s cannot reach through a handle: the subject is a %s; match it without mut and change the object through the handle", form, st)
 		return false
 	}
 	switch {
@@ -3761,20 +3761,20 @@ func (c *Checker) inoutSubject(e ast.Expr, subj *operand, st types.Type, form st
 		c.errorf(pos, "%s cannot reach through a handle: the object may be reached by another handle while the arm runs; change its fields by assignment (h.field = value), or move the value out with replace(&h.field, ...), match it, and put it back", form)
 		return true
 	case subj.place && subj.v != nil && subj.borrowed && !ownedRoot(subj.v):
-		c.errorf(pos, "%s cannot change %s through a shared borrow; take it as an inout parameter", form, subj.v.Name())
+		c.errorf(pos, "%s cannot change %s through a shared borrow; take it as a mut parameter", form, subj.v.Name())
 		return true
 	case !subj.place || !subj.mutable:
 		if subj.v != nil && subj.place && !subj.mutable {
-			c.fixf(pos, c.mutFix(subj.v), "%s changes %s in place, and %s is immutable; declare it with mut, or take it as an inout parameter", form, subj.v.Name(), subj.v.Name())
+			c.fixf(pos, c.mutFix(subj.v), "%s changes %s in place, and %s is immutable; declare it with mut, or take it as a mut parameter", form, subj.v.Name(), subj.v.Name())
 		} else {
-			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without inout and own what it binds", form)
+			c.errorf(pos, "%s needs a place to change: a mutable variable, a field or an element of one; to take apart a value that is computed here, match it without mut and own what it binds", form)
 		}
 		return true
 	}
 	if !c.checkMutableOp(subj, "change", pos) {
 		return true
 	}
-	c.info.MatchInout[e] = true
+	c.info.MatchMut[e] = true
 	return true
 }
 
@@ -4319,10 +4319,10 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.consume(subj, "match own")
 		bindBorrow = false
 	}
-	inout := e.Inout && c.inoutSubject(e.Subject, subj, st, "match inout")
+	mut := e.Mut && c.mutSubject(e.Subject, subj, st, "match mut")
 	c.enterBorrowScope()
 	defer c.leaveBorrowScope()
-	if inout {
+	if mut {
 		bindBorrow = false
 	} else if inner, ok := c.enumBehindHandle(st); ok {
 		// Matching through a handle: the object is shared, so its
@@ -4347,9 +4347,9 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.pushScope()
 		pats = append(pats, arm.Pattern)
 		c.patDerefs = heldBoxes
-		c.patInout, c.patPart = inout, c.partID(e.Subject)
+		c.patMut, c.patPart = mut, c.partID(e.Subject)
 		c.subjectPattern(arm.Pattern, st, bindBorrow, subj)
-		c.patInout = false
+		c.patMut = false
 		if arm.Guard != nil {
 			c.armGuard(arm)
 		}
@@ -4701,7 +4701,7 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		whole := c.bindWhole(p.Bind, t, borrowed, from)
 		inner := c.pattern(p.Pat, t, borrowed, from)
-		if inner > 0 && c.patInout {
+		if inner > 0 && c.patMut {
 			c.errorf(p.Pat.Pos(), "%s names the whole value to change, so the pattern after @ cannot name a part of it as well: the two would change the same place; bind %s alone, or the parts alone", p.Bind.Name, p.Bind.Name)
 		} else if inner > 0 && !whole.Borrowed && !types.IsTrivial(t) {
 			c.errorf(p.Pat.Pos(), "%s takes the whole value, so the pattern after @ cannot take a part of it as well; bind %s alone and read the part from it, or match by borrow", p.Bind.Name, p.Bind.Name)
@@ -4813,11 +4813,11 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 
 // partPlaces is the place of one part of a matched value: a payload of
 // a variant, an element of a tuple. A borrow holds the value as a
-// whole, the path ended. The bindings of a match inout each change
+// whole, the path ended. The bindings of a match mut each change
 // their own part, so each part is a place of its own under the value:
 // two of them do not conflict, and both conflict with the value.
 func (c *Checker) partPlaces(from []borrowPlace, part string) []borrowPlace {
-	if c.patInout {
+	if c.patMut {
 		if from == nil {
 			return nil
 		}
@@ -4832,7 +4832,7 @@ func (c *Checker) partPlaces(from []borrowPlace, part string) []borrowPlace {
 	return endPlaces(from)
 }
 
-// partID numbers the match inout, if let or while let whose subject is
+// partID numbers the match mut, if let or while let whose subject is
 // e, for the parts its pattern names.
 func (c *Checker) partID(e ast.Expr) int {
 	if c.partIDs == nil {
@@ -4850,12 +4850,12 @@ func (c *Checker) partID(e ast.Expr) int {
 func (c *Checker) bindWhole(p *ast.BindPat, t types.Type, borrowed bool, from []borrowPlace) *types.Var {
 	v := types.NewVar(p.Name, p.At, t)
 	v.Borrowed = (borrowed && !types.IsTrivial(t)) || isView(t)
-	if c.patInout {
+	if c.patMut {
 		// Another name for the part of the subject it matched: used
-		// like an inout parameter, and recorded as holding that part,
+		// like a mut parameter, and recorded as holding that part,
 		// so that the subject cannot be replaced under it.
 		v.Borrowed = false
-		v.InoutBind, v.IsParam, v.Mode = true, true, ast.Inout
+		v.MutBind, v.IsParam, v.Mode = true, true, ast.Mut
 	}
 	v.Depth = c.fn.depth
 	c.declare(c.fn.scope, p.Name, v, p.At)

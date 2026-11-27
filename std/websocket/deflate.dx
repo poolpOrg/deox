@@ -163,14 +163,14 @@ fn packer(level: int, takeover: bool) -> Packer {
 
 // The compressed form of a piece of a message; it may be empty, the
 // bits waiting for the next piece.
-fn (p: inout Packer) part(data: string) -> string {
+fn (p: mut Packer) part(data: string) -> string {
     mut out = strbuf()
     p.d.add(&out, data, false)
     return out.into_string()
 }
 
 // The end of a message: what is still to be sent of it.
-fn (p: inout Packer) finish() -> string {
+fn (p: mut Packer) finish() -> string {
     mut out = strbuf()
     p.d.sync(&out)
     let all = out.into_string()
@@ -179,7 +179,7 @@ fn (p: inout Packer) finish() -> string {
 }
 
 // A whole message compressed.
-fn (p: inout Packer) message(data: string) -> string {
+fn (p: mut Packer) message(data: string) -> string {
     let head = p.part(data)
     return head + p.finish()
 }
@@ -199,7 +199,7 @@ fn unpacker(takeover: bool) -> Unpacker {
 // The message that data is the compressed form of, or what is wrong:
 // TooLarge when it would be longer than max, which is found out
 // without producing more than max bytes and a few.
-fn (u: inout Unpacker) message(data: string, max: size) -> Result[string, Error] {
+fn (u: mut Unpacker) message(data: string, max: size) -> Result[string, Error] {
     mut out = strbuf()
     out.push(u.tail)
     let base = out.len()

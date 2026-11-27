@@ -97,7 +97,7 @@ fn word(s: string, at: size) -> u32 {
 // of the message: to the four columns, then to the four diagonals. The
 // state is held in locals and G is written out, since this is where
 // all of the time goes.
-fn mix(s: inout [16]u32, m: [16]u32) {
+fn mix(s: mut [16]u32, m: [16]u32) {
     mut s0 = s[0]
     mut s1 = s[1]
     mut s2 = s[2]
@@ -247,7 +247,7 @@ fn state(cv: [8]u32, counter: u64, len: u32, flags: u32) -> [16]u32 {
 // compress folds one block into a chaining value in place: the first
 // half of the compression function's output, which is all a node that
 // is not the root needs.
-fn compress(cv: inout [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) {
+fn compress(cv: mut [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) {
     mut s = state(cv, counter, len, flags)
     mix(&s, m)
     for i in 0..size(8) { cv[i] = s[i] ^ s[i + 8] }
@@ -389,7 +389,7 @@ pub fn derive_key_len(context: string, material: string, n: size) -> string {
 
 // block compresses a full block of the current chunk, knowing that
 // more input follows it, and closes the chunk when it was its last.
-fn (h: inout Hasher) block(m: [16]u32) {
+fn (h: mut Hasher) block(m: [16]u32) {
     mut flags = h.flags
     if h.blocks == 0 { flags = flags | chunk_start }
     if h.blocks < 15 {
@@ -408,7 +408,7 @@ fn (h: inout Hasher) block(m: [16]u32) {
 // h.counter is the number of chunks so far, and each trailing zero bit
 // in it is a subtree this chunk completes: its left half is on top of
 // the stack and its right half is the value in hand.
-fn (h: inout Hasher) push_chunk() {
+fn (h: mut Hasher) push_chunk() {
     mut cv = h.cv
     mut total = h.counter
     while total & 1 == 0 {
@@ -429,7 +429,7 @@ fn (h: inout Hasher) push_chunk() {
 }
 
 /// Feeds data to the hash.
-pub fn (h: inout Hasher) update(data: string) {
+pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
     mut at: size = 0
     if h.held > 0 {
@@ -466,7 +466,7 @@ pub fn (h: inout Hasher) update(data: string) {
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
-pub fn (h: inout Hasher) update_bytes(data: []u8) {
+pub fn (h: mut Hasher) update_bytes(data: []u8) {
     for i in 0..data.len() {
         if h.held == 64 {
             // The buffer is full and more follows it.
@@ -484,7 +484,7 @@ pub fn (h: inout Hasher) update_bytes(data: []u8) {
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (h: inout Hasher) write(data: string) -> Result[(), io.Error] {
+pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
     h.update(data)
     return Ok
 }
@@ -520,7 +520,7 @@ pub fn (h: Hasher) sum() -> string {
 /// Writes the 32-byte digest of everything fed so far to the front
 /// of out and leaves the rest of out as it was, allocating nothing.
 /// The hasher is unchanged.
-pub fn (h: Hasher) sum_into(out: inout [64]u8) {
+pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     let node = h.root_node()
     let w = compress_wide(node.cv, node.m, 0, node.len, node.flags | root)
     for i in 0..digest_size { out[i] = u8.truncate(w[i / 4] >> u32(8 * (i % 4))) }
@@ -577,7 +577,7 @@ let stream_end: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 /// The next n bytes of the output. The stream ends 2^64 - 1 bytes
 /// from its start, and only there is the result shorter than n.
-pub fn (o: inout Output) take(n: size) -> string {
+pub fn (o: mut Output) take(n: size) -> string {
     mut left = n
     if u64(left) > stream_end - o.pos { left = size(stream_end - o.pos) }
     mut out = strbuf()
@@ -610,13 +610,13 @@ pub fn (o: inout Output) take(n: size) -> string {
 
 /// take, as the io.Reader interface spells it: max bytes each time,
 /// never fewer before the end of the stream and never an error.
-pub fn (o: inout Output) read(max: size) -> Result[string, io.Error] {
+pub fn (o: mut Output) read(max: size) -> Result[string, io.Error] {
     return Ok(o.take(max))
 }
 
 /// Moves to the byte at offset `to` from the start of the stream, so
 /// that the next read begins there. Any offset costs the same.
-pub fn (o: inout Output) seek(to: u64) {
+pub fn (o: mut Output) seek(to: u64) {
     o.pos = to
 }
 

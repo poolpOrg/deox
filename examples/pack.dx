@@ -50,7 +50,7 @@ fn crc32(data: string) -> u32 {
 }
 
 // literals writes a stretch of bytes as runs of at most 128.
-fn literals(out: inout strbuf, run: string) {
+fn literals(out: mut strbuf, run: string) {
     mut at: size = 0
     while at < run.len() {
         let n = if run.len() - at > 128 { 128 } else { run.len() - at }
@@ -202,7 +202,7 @@ struct BitWriter {
     used: u8
 }
 
-fn (w: inout BitWriter) write(out: inout strbuf, code: u64, len: u8) {
+fn (w: mut BitWriter) write(out: mut strbuf, code: u64, len: u8) {
     for k in 0..len {
         w.acc = w.acc << 1 | u8.truncate(code >> u64(len - 1 - k)) & 1
         w.used += 1
@@ -214,7 +214,7 @@ fn (w: inout BitWriter) write(out: inout strbuf, code: u64, len: u8) {
     }
 }
 
-fn (w: BitWriter) finish(out: inout strbuf) {
+fn (w: BitWriter) finish(out: mut strbuf) {
     if w.used > 0 { out.push_byte(w.acc << (8 - w.used)) }
 }
 
@@ -224,7 +224,7 @@ struct BitReader {
     at: size
 }
 
-fn (r: inout BitReader) bit() -> Option[u64] {
+fn (r: mut BitReader) bit() -> Option[u64] {
     if r.at >= r.data.len() * 8 { return None }
     let b = r.data[r.at / 8] >> u8(7 - r.at % 8) & 1
     r.at += 1
@@ -233,7 +233,7 @@ fn (r: inout BitReader) bit() -> Option[u64] {
 
 // symbol reads one code: the bits so far are a code of their length
 // when they fall among that length's consecutive codes.
-fn (r: inout BitReader) symbol(c: Code) -> Result[u8, PackError] {
+fn (r: mut BitReader) symbol(c: Code) -> Result[u8, PackError] {
     mut code: u64 = 0
     for len in 1..size(57) {
         code = code << 1 | (r.bit() or return bad("the bit stream ends early"))

@@ -44,7 +44,7 @@ fn lzma() -> Lzma {
 
 // set_props reads the byte that holds lc, lp and pb; false when it is
 // out of range. LZMA2 allows lc + lp of 4 at most.
-fn (z: inout Lzma) set_props(b: u8, lzma2: bool) -> bool {
+fn (z: mut Lzma) set_props(b: u8, lzma2: bool) -> bool {
     if b >= 225 { return false }
     let lc = u64(b % 9)
     let lp = u64((b / 9) % 5)
@@ -57,7 +57,7 @@ fn (z: inout Lzma) set_props(b: u8, lzma2: bool) -> bool {
 }
 
 // reset sets every probability to one half and the state to its start.
-fn (z: inout Lzma) reset() {
+fn (z: mut Lzma) reset() {
     let n = p_literal + (size(768) << (z.c.lc + z.c.lp))
     if z.probs.len() == n {
         for i in 0..n { z.probs[i] = 1024 }
@@ -74,7 +74,7 @@ fn (z: inout Lzma) reset() {
 
 // start reads the five bytes that open a range-coded stream at
 // inp[at..]; false when the first is not zero.
-fn (z: inout Lzma) start(inp: string, at: size) -> bool {
+fn (z: mut Lzma) start(inp: string, at: size) -> bool {
     if inp[at] != 0 { return false }
     z.c.range = 0xFFFFFFFF
     z.c.code = u32(inp[at + 1]) << 24 | u32(inp[at + 2]) << 16 | u32(inp[at + 3]) << 8 | u32(inp[at + 4])
@@ -110,7 +110,7 @@ fn lz_message(code: int) -> string {
 // it is long: the range coder's state lives in locals, and decoding a
 // bit is written out wherever one is decoded, since a call for each
 // bit would cost more than the bit.
-fn run(p: inout List[u16], c: inout Coder, cur0: own strbuf, chunks: inout List[string], dropped: size, floor: size, dict: size, inp: string, ip0: size, last: bool, soft: size, hard: size) -> (strbuf, int, size, size) {
+fn run(p: mut List[u16], c: mut Coder, cur0: own strbuf, chunks: mut List[string], dropped: size, floor: size, dict: size, inp: string, ip0: size, last: bool, soft: size, hard: size) -> (strbuf, int, size, size) {
     mut cur = cur0
     mut cbase = (dropped + chunks.len()) << 14
     let n = inp.len()

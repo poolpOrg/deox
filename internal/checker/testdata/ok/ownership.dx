@@ -32,7 +32,7 @@ fn pick(a: string, b: string, k: int) -> borrow string from a {
 
 fn takes(s: own string) -> size { return s.len() }
 fn borrows(s: string) -> size { return s.len() }
-fn fill(buf: inout strbuf, s: string) { buf.push(s) }
+fn fill(buf: mut strbuf, s: string) { buf.push(s) }
 
 fn boxed() -> Result[(), Error] {
     let t = read("x").wrap("reading x")?

@@ -4,7 +4,7 @@ struct Holder { name: string }
 
 fn takes(s: own string) -> size { return s.len() }
 fn borrows(s: string) -> size { return s.len() }
-fn grow(buf: inout strbuf) { buf.push("x") }
+fn grow(buf: mut strbuf) { buf.push("x") }
 fn lend(s: string) -> size { return s.len() }
 
 fn steal(s: string) -> size {

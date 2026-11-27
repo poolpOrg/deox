@@ -45,7 +45,7 @@ struct Counter[K: hashable + equatable + copyable] {
     counts: Map[K, int]
 }
 
-fn (c: inout Counter[K]) add(k: K) {
+fn (c: mut Counter[K]) add(k: K) {
     let n = c.counts.get(k) or 0
     c.counts.insert(k.copy(), n + 1)
 }

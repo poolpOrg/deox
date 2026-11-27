@@ -292,7 +292,7 @@ struct Mem {
     sb: strbuf
 }
 
-fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
+fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
     return Ok
 }
@@ -316,7 +316,7 @@ struct Mem2 {
     pos: size
 }
 
-fn (m: inout Mem2) read(max: size) -> Result[string, io.Error] {
+fn (m: mut Mem2) read(max: size) -> Result[string, io.Error] {
     mut k = m.data.len() - m.pos
     if k > max { k = max }
     let out = m.data[m.pos..m.pos + k].copy()

@@ -28,7 +28,7 @@ struct Pieces {
     step: size
 }
 
-fn (p: inout Pieces) read(max: size) -> Result[string, io.Error] {
+fn (p: mut Pieces) read(max: size) -> Result[string, io.Error] {
     if p.pos >= p.data.len() { return Ok("") }
     mut n = if max < p.step { max } else { p.step }
     if p.pos + n > p.data.len() { n = p.data.len() - p.pos }

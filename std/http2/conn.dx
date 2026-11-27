@@ -223,7 +223,7 @@ fn new_core(server: bool, cfg: Server) -> Core {
 // ---------------------------------------------------------------------------
 // Output
 
-fn (c: inout Core) put(data: own string) {
+fn (c: mut Core) put(data: own string) {
     c.out_bytes += data.len()
     c.outq.push(data)
 }
@@ -234,7 +234,7 @@ fn (c: Core) has_output() -> bool {
 
 // What is to be written, all of it; the caller writes it and calls
 // pump for more.
-fn (c: inout Core) take_output() -> string {
+fn (c: mut Core) take_output() -> string {
     let data = strings.join(c.outq, "")
     c.outq.clear()
     c.out_bytes = 0
@@ -243,7 +243,7 @@ fn (c: inout Core) take_output() -> string {
 
 // The first bytes of a connection: a client's preface, the settings
 // of this side, and a connection window of lim.window.
-fn (c: inout Core) start() {
+fn (c: mut Core) start() {
     if !c.server { c.put(preface.copy()) }
     mut pairs = List[(u16, u32)]()
     pairs.push((setting_enable_push, 0))
@@ -259,7 +259,7 @@ fn (c: inout Core) start() {
 
 // Ends the connection for an error of this side's finding: a GOAWAY
 // that says which, and nothing after it.
-fn (c: inout Core) die(code: int, why: string) {
+fn (c: mut Core) die(code: int, why: string) {
     if c.dead { return }
     c.put(goaway_frame(c.last_peer, code, why))
     c.goaway_sent = true
@@ -267,7 +267,7 @@ fn (c: inout Core) die(code: int, why: string) {
 }
 
 // The connection is over, without a word more to the peer.
-fn (c: inout Core) fail(code: int, why: string) {
+fn (c: mut Core) fail(code: int, why: string) {
     if c.dead { return }
     c.dead = true
     c.dead_code = code
@@ -281,13 +281,13 @@ fn (c: inout Core) fail(code: int, why: string) {
     c.sendq.clear()
 }
 
-fn (c: inout Core) rst(id: u32, code: int) {
+fn (c: mut Core) rst(id: u32, code: int) {
     c.put(frame(frame_rst_stream, 0, id, u32_payload(u32(code))))
 }
 
 // Counts one frame of the kinds a peer can send without end at no
 // cost to itself; past the limit the connection is over.
-fn (c: inout Core) count(kind: int) {
+fn (c: mut Core) count(kind: int) {
     if c.now - c.flood.since > flood_window.nanos() { c.flood = Flood{ since: c.now, resets: 0, control: 0, empty: 0 } }
     if kind == 0 {
         c.flood.resets += 1
@@ -320,7 +320,7 @@ fn (c: Core) open_streams() -> size {
 // A stream is over: it is counted out and remembered as closed.
 // by_us says that this side reset it, so that what the peer sent
 // before it knew is let pass.
-fn (c: inout Core) retire(st: own Stream, by_us: bool) {
+fn (c: mut Core) retire(st: own Stream, by_us: bool) {
     if c.server && st.handling { c.lingering += 1 }
     c.remember(st.id, by_us)
     if c.streams.len() == 0 { c.idle_since = c.now }
@@ -328,7 +328,7 @@ fn (c: inout Core) retire(st: own Stream, by_us: bool) {
 
 // Notes a stream as closed, and forgets the oldest noted past
 // closed_kept.
-fn (c: inout Core) remember(id: u32, by_us: bool) {
+fn (c: mut Core) remember(id: u32, by_us: bool) {
     if !c.closed.contains(id) { c.closed_order.push_back(id) }
     c.closed.insert(id, by_us)
     while c.closed_order.len() > closed_kept {
@@ -339,7 +339,7 @@ fn (c: inout Core) remember(id: u32, by_us: bool) {
 
 // A stream error: the stream is reset and forgotten, the connection
 // goes on.
-fn (c: inout Core) stream_error(id: u32, code: int) {
+fn (c: mut Core) stream_error(id: u32, code: int) {
     c.rst(id, code)
     if let Some(st) = c.streams.remove(id) {
         if !c.server { c.done.push_back((id, Err(Reset(code: code)))) }
@@ -351,7 +351,7 @@ fn (c: inout Core) stream_error(id: u32, code: int) {
 
 // Sends a header block for a stream: HEADERS, and CONTINUATION when
 // it is longer than the peer's frames.
-fn (c: inout Core) send_headers(id: u32, fields: List[Field], end_stream: bool) {
+fn (c: mut Core) send_headers(id: u32, fields: List[Field], end_stream: bool) {
     let block = c.enc.encode(fields)
     mut at: size = 0
     mut first = true
@@ -382,7 +382,7 @@ fn hop_by_hop(name: string) -> bool {
 
 // A message's headers as fields to send, names in lower case, without
 // those of a connection.
-fn push_headers(fields: inout List[Field], h: http.Headers) {
+fn push_headers(fields: mut List[Field], h: http.Headers) {
     h.each(fn(name, value) {
         let low = strings.to_lower(name)
         if !hop_by_hop(low) && low != "host" && !(low == "te" && strings.to_lower(value) != "trailers") {
@@ -395,7 +395,7 @@ fn push_headers(fields: inout List[Field], h: http.Headers) {
 // in turn, within the stream's window, the connection's and the
 // peer's frame size, and no further ahead of the socket than
 // out_ahead.
-fn (c: inout Core) pump() {
+fn (c: mut Core) pump() {
     mut moved = true
     while moved && c.out_bytes < out_ahead && c.send_window > 0 && c.sendq.len() > 0 {
         moved = false
@@ -445,7 +445,7 @@ fn (c: inout Core) pump() {
 // the table. A server that answered before the request was whole
 // tells the client to stop sending it; otherwise the stream stays
 // until the peer is done too.
-fn (c: inout Core) sent_all(st: own Stream) {
+fn (c: mut Core) sent_all(st: own Stream) {
     mut s = st
     s.send_closed = true
     s.send_deadline = 0
@@ -463,7 +463,7 @@ fn (c: inout Core) sent_all(st: own Stream) {
 // Input
 
 // Takes bytes from the peer and acts on every whole frame in them.
-fn (c: inout Core) feed(data: string) {
+fn (c: mut Core) feed(data: string) {
     if c.dead { return }
     if c.inpos >= c.inbuf.len() {
         c.inbuf = data.copy()
@@ -504,7 +504,7 @@ fn (c: inout Core) feed(data: string) {
     }
 }
 
-fn (c: inout Core) handle(kind: u8, flags: u8, id: u32, payload: string) {
+fn (c: mut Core) handle(kind: u8, flags: u8, id: u32, payload: string) {
     if !c.got_settings {
         if kind != frame_settings || flags & flag_ack != 0 {
             c.die(protocol_error, "the first frame is not SETTINGS")
@@ -543,14 +543,14 @@ fn (c: inout Core) handle(kind: u8, flags: u8, id: u32, payload: string) {
 }
 
 // Gives the connection's window back once half of it is used.
-fn (c: inout Core) refill() {
+fn (c: mut Core) refill() {
     if c.conn_credit * 2 < int(c.lim.window) || c.dead { return }
     c.put(frame(frame_window_update, 0, 0, u32_payload(u32(c.conn_credit))))
     c.conn_avail += c.conn_credit
     c.conn_credit = 0
 }
 
-fn (c: inout Core) on_data(flags: u8, id: u32, payload: string) {
+fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
     if id == 0 {
         c.die(protocol_error, "DATA on stream 0")
         return
@@ -639,7 +639,7 @@ fn (c: inout Core) on_data(flags: u8, id: u32, payload: string) {
 // The peer has finished its message on a stream that is out of the
 // table: a server's request is ready for a handler, a client's
 // response for its caller.
-fn (c: inout Core) message_end(st: own Stream) {
+fn (c: mut Core) message_end(st: own Stream) {
     mut s = st
     s.recv_closed = true
     s.recv_deadline = 0
@@ -676,7 +676,7 @@ fn (c: inout Core) message_end(st: own Stream) {
     }
 }
 
-fn (c: inout Core) on_headers(flags: u8, id: u32, payload: string) {
+fn (c: mut Core) on_headers(flags: u8, id: u32, payload: string) {
     if id == 0 {
         c.die(protocol_error, "HEADERS on stream 0")
         return
@@ -714,7 +714,7 @@ fn (c: inout Core) on_headers(flags: u8, id: u32, payload: string) {
     c.fragment(payload[from..to], flags & flag_end_headers != 0)
 }
 
-fn (c: inout Core) on_continuation(flags: u8, id: u32, payload: string) {
+fn (c: mut Core) on_continuation(flags: u8, id: u32, payload: string) {
     if c.cont_stream == 0 || id != c.cont_stream {
         c.die(protocol_error, "CONTINUATION without a header block to continue")
         return
@@ -725,7 +725,7 @@ fn (c: inout Core) on_continuation(flags: u8, id: u32, payload: string) {
 // One more piece of the header block in progress. The block is
 // bounded as it is gathered: nothing is decoded, and little is held,
 // of one that goes on and on.
-fn (c: inout Core) fragment(piece: string, last: bool) {
+fn (c: mut Core) fragment(piece: string, last: bool) {
     if piece.len() == 0 && !last {
         c.count(2)
         if c.dead { return }
@@ -755,7 +755,7 @@ fn (c: inout Core) fragment(piece: string, last: bool) {
     }
 }
 
-fn (c: inout Core) on_priority(id: u32, payload: string) {
+fn (c: mut Core) on_priority(id: u32, payload: string) {
     if id == 0 {
         c.die(protocol_error, "PRIORITY on stream 0")
         return
@@ -768,7 +768,7 @@ fn (c: inout Core) on_priority(id: u32, payload: string) {
     if binary.u32_be(payload, 0) & 0x7fffffff == id { c.stream_error(id, protocol_error) }
 }
 
-fn (c: inout Core) on_rst(id: u32, payload: string) {
+fn (c: mut Core) on_rst(id: u32, payload: string) {
     if payload.len() != 4 {
         c.die(frame_size_error, "RST_STREAM that is not 4 bytes")
         return
@@ -788,7 +788,7 @@ fn (c: inout Core) on_rst(id: u32, payload: string) {
     c.retire(st, false)
 }
 
-fn (c: inout Core) on_settings(flags: u8, id: u32, payload: string) {
+fn (c: mut Core) on_settings(flags: u8, id: u32, payload: string) {
     if id != 0 {
         c.die(protocol_error, "SETTINGS on a stream")
         return
@@ -847,7 +847,7 @@ fn (c: inout Core) on_settings(flags: u8, id: u32, payload: string) {
     c.pump()
 }
 
-fn (c: inout Core) on_ping(flags: u8, id: u32, payload: string) {
+fn (c: mut Core) on_ping(flags: u8, id: u32, payload: string) {
     if id != 0 {
         c.die(protocol_error, "PING on a stream")
         return
@@ -862,7 +862,7 @@ fn (c: inout Core) on_ping(flags: u8, id: u32, payload: string) {
     c.put(frame(frame_ping, flag_ack, 0, payload))
 }
 
-fn (c: inout Core) on_goaway(id: u32, payload: string) {
+fn (c: mut Core) on_goaway(id: u32, payload: string) {
     if id != 0 {
         c.die(protocol_error, "GOAWAY on a stream")
         return
@@ -887,7 +887,7 @@ fn (c: inout Core) on_goaway(id: u32, payload: string) {
     if code != no_error { c.fail(code, f"the server went away: {code_name(code)} {payload[8..]}") }
 }
 
-fn (c: inout Core) on_window_update(id: u32, payload: string) {
+fn (c: mut Core) on_window_update(id: u32, payload: string) {
     if payload.len() != 4 {
         c.die(frame_size_error, "WINDOW_UPDATE that is not 4 bytes")
         return
@@ -1025,7 +1025,7 @@ fn is_host(s: string) -> bool {
 }
 
 // A server's: the header block that opens, or ends, a request.
-fn (c: inout Core) request_head(id: u32, fields: List[Field], end: bool, overflow: bool, selfish: bool) {
+fn (c: mut Core) request_head(id: u32, fields: List[Field], end: bool, overflow: bool, selfish: bool) {
     if id % 2 == 0 {
         c.die(protocol_error, "a client's stream with an even number")
         return
@@ -1102,7 +1102,7 @@ fn (c: inout Core) request_head(id: u32, fields: List[Field], end: bool, overflo
 
 // Sets a stream's request from its head. An Err is the status to
 // answer with, or 0 for a request that is malformed and gets none.
-fn fill_request(st: inout Stream, head: Head) -> Result[(), int] {
+fn fill_request(st: mut Stream, head: Head) -> Result[(), int] {
     let method = (head.pseudo.get(":method") or "").copy()
     if !valid_name(strings.to_lower(method)) { return Err(0) }
     // CONNECT has another shape, and is not served.
@@ -1135,7 +1135,7 @@ fn fill_request(st: inout Stream, head: Head) -> Result[(), int] {
 // A header block on a stream that has its head: the trailers, which
 // end the message and are otherwise dropped, as http drops those of
 // a chunked body.
-fn (c: inout Core) trailers(id: u32, fields: List[Field], end: bool) {
+fn (c: mut Core) trailers(id: u32, fields: List[Field], end: bool) {
     mut st = c.streams.remove(id) or return
     if st.recv_closed {
         c.streams.insert(id, st)
@@ -1155,7 +1155,7 @@ fn (c: inout Core) trailers(id: u32, fields: List[Field], end: bool) {
 }
 
 // A client's: the header block of a response, or its trailers.
-fn (c: inout Core) response_head(id: u32, fields: List[Field], end: bool, overflow: bool) {
+fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow: bool) {
     mut st = match c.streams.remove(id) {
         Some(st) => st
         None     => {
@@ -1220,7 +1220,7 @@ fn (c: inout Core) response_head(id: u32, fields: List[Field], end: bool, overfl
 // A server's: the response of a stream that is out of the table. One
 // that the server makes itself, before the request is whole, also
 // ends the client's sending.
-fn (c: inout Core) answer(st: own Stream, resp: http.Response) {
+fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
     mut s = st
     mut r = resp.copy()
     // What cannot go on the wire as one response does not go.
@@ -1250,7 +1250,7 @@ fn (c: inout Core) answer(st: own Stream, resp: http.Response) {
 }
 
 // A server's: a handler has returned.
-fn (c: inout Core) respond(id: u32, resp: http.Response) {
+fn (c: mut Core) respond(id: u32, resp: http.Response) {
     mut st = match c.streams.remove(id) {
         Some(st) => st
         None     => {
@@ -1265,7 +1265,7 @@ fn (c: inout Core) respond(id: u32, resp: http.Response) {
 
 // A client's: opens a stream for a request and returns its number.
 // The request is one http checked (Client.outgoing).
-fn (c: inout Core) request(req: http.Request) -> Result[u32, Error] {
+fn (c: mut Core) request(req: http.Request) -> Result[u32, Error] {
     if c.dead || c.goaway_recv || c.goaway_sent || c.next_id > 0x7fffffff { return Err(Unprocessed) }
     let id = c.next_id
     c.next_id += 2
@@ -1301,7 +1301,7 @@ fn (c: inout Core) request(req: http.Request) -> Result[u32, Error] {
 }
 
 // A client's: the caller no longer waits for a stream.
-fn (c: inout Core) cancel(id: u32) {
+fn (c: mut Core) cancel(id: u32) {
     let st = c.streams.remove(id) or return
     c.rst(id, cancel)
     c.retire(st, true)
@@ -1318,7 +1318,7 @@ fn (c: Core) can_open() -> bool {
 // Starts a graceful end: the peer is told the last stream that will
 // be served, those in progress go on to their end, and until is when
 // the patience for that runs out.
-fn (c: inout Core) shutdown(until: int) {
+fn (c: mut Core) shutdown(until: int) {
     if c.goaway_sent || c.dead { return }
     c.put(goaway_frame(c.last_peer, no_error, ""))
     c.goaway_sent = true
@@ -1335,7 +1335,7 @@ fn (c: Core) finished() -> bool {
 // What time has made due: a client that does not send its preface, a
 // connection with no stream for header_timeout, a request that is not
 // whole after body_timeout, a response not taken after write_timeout.
-fn (c: inout Core) tick() {
+fn (c: mut Core) tick() {
     if c.dead { return }
     if c.drain_until != 0 && c.now > c.drain_until {
         c.fail(no_error, "shut down")

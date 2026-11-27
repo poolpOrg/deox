@@ -342,12 +342,12 @@ func (l *llGen) handleSubject(e ast.Expr) (ptr string, t types.Type) {
 
 // handleRecv evaluates the receiver of a method called through a
 // handle: the argument the method takes, and the ref mut handle held
-// exclusively for the call when the receiver is inout.
+// exclusively for the call when the receiver is mut.
 func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, call *ast.CallExpr) (arg, xl string) {
 	hv := l.expr(e, nil)
 	base, elem := l.derefPtr(hv.v, hv.t)
 	switch recv.Mode {
-	case ast.Inout:
+	case ast.Mut:
 		if isMutRef(hv.t) {
 			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("begin"), hv.v, l.g.info.XlHeld[call])
 			xl = hv.v
@@ -1016,7 +1016,7 @@ func (l *llGen) simpleABI(sig *types.Signature) bool {
 		return false
 	}
 	for _, p := range sig.Params {
-		if p.Mode != ast.Inout && !simple(p.Type) {
+		if p.Mode != ast.Mut && !simple(p.Type) {
 			return false
 		}
 	}
@@ -1054,7 +1054,7 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 		p := sig.Params[i]
 		pt := l.g.subst(p.Type)
 		e := ci.Args[i]
-		if p.Mode == ast.Inout {
+		if p.Mode == ast.Mut {
 			args[1+i] = "ptr " + l.place(stripAnd(e))
 			continue
 		}

@@ -1,9 +1,9 @@
-// match inout changes its subject in place: the subject is a place the
+// match mut changes its subject in place: the subject is a place the
 // function may change, held in a variable, and while a binding names a
 // part of it the subject is not replaced, moved or handed out.
 struct Buf { items: List[int] }
 
-fn (b: inout Buf) grow() { b.items.push(1) }
+fn (b: mut Buf) grow() { b.items.push(1) }
 
 enum Slot {
     Empty
@@ -15,21 +15,21 @@ fn make() -> Slot { return Slot.Empty }
 
 fn keep(b: own Buf) { }
 
-fn both(a: inout Buf, s: Slot) { }
+fn both(a: mut Buf, s: Slot) { }
 
 fn fixed(s: Slot) {
-    match inout s {  // ERROR "match inout cannot change s through a shared borrow; take it as an inout parameter"
+    match mut s {  // ERROR "match mut cannot change s through a shared borrow; take it as a mut parameter"
         One(b) => b.grow()
         _      => { }
     }
 }
 
 fn through(h: ref mut Slot, m: ref mut Holder) {
-    match inout h {  // ERROR "match inout cannot reach through a handle: the subject is a ref mut Slot"
+    match mut h {  // ERROR "match mut cannot reach through a handle: the subject is a ref mut Slot"
         One(_) => { }
         _      => { }
     }
-    if let One(b) = inout m.slot {  // ERROR "if let ... = inout cannot reach through a handle: the object may be reached by another handle"
+    if let One(b) = mut m.slot {  // ERROR "if let ... = mut cannot reach through a handle: the object may be reached by another handle"
         b.grow()
     }
 }
@@ -38,16 +38,16 @@ struct Holder { slot: Slot }
 
 fn main() {
     let frozen = Slot.Empty
-    match inout frozen {  // ERROR "match inout changes frozen in place, and frozen is immutable; declare it with mut"
+    match mut frozen {  // ERROR "match mut changes frozen in place, and frozen is immutable; declare it with mut"
         One(b) => b.grow()
         _      => { }
     }
-    match inout make() {  // ERROR "match inout needs a place to change: a mutable variable, a field or an element of one"
+    match mut make() {  // ERROR "match mut needs a place to change: a mutable variable, a field or an element of one"
         One(b) => b.grow()
         _      => { }
     }
     mut s = Slot.Empty
-    match inout s {
+    match mut s {
         One(b)    => {
             s = Slot.Empty  // ERROR "cannot assign to s while b borrows s.One.b"
             b.grow()
@@ -58,15 +58,15 @@ fn main() {
         }
         _         => { }
     }
-    match inout s {
+    match mut s {
         all @ One(_) => all = Slot.Empty
         _            => { }
     }
-    match inout s {
+    match mut s {
         all @ One(b) => { }               // ERROR "all names the whole value to change, so the pattern after @ cannot name a part of it as well"
         _            => { }
     }
-    while let Two(a, _) = inout s {
+    while let Two(a, _) = mut s {
         let t = s  // ERROR "cannot move s while a borrows s.Two.a"
         a.grow()
     }
@@ -85,12 +85,12 @@ enum Cell2 {
     None2
 }
 
-fn put(s: inout string, t: string) { s = s + t }
+fn put(s: mut string, t: string) { s = s + t }
 
-fn two(x: inout string, y: inout string) { x = x + y }
+fn two(x: mut string, y: mut string) { x = x + y }
 
-fn elements(cells: inout List[Cell], table: inout Map[string, Cell]) {
-    match inout cells[0] {
+fn elements(cells: mut List[Cell], table: mut Map[string, Cell]) {
+    match mut cells[0] {
         Two(a, b) => {
             put(&a, "x")
             put(&b, a)
@@ -100,7 +100,7 @@ fn elements(cells: inout List[Cell], table: inout Map[string, Cell]) {
             cells[1] = Cell.One(n: 2)               // ERROR "cells"
         }
         Nest(inner, tag) => {
-            match inout inner {
+            match mut inner {
                 Leaf(x, y) => {
                     two(&x, &y)
                     put(&tag, x)
@@ -108,22 +108,22 @@ fn elements(cells: inout List[Cell], table: inout Map[string, Cell]) {
                 }
                 None2 => inner = Cell2.Leaf(x: "p", y: "q")
             }
-            match inout cells[0] {                  // ERROR "cells"
+            match mut cells[0] {                  // ERROR "cells"
                 _ => { }
             }
         }
         One(n) => n += 1
     }
-    match inout table["k"] {
+    match mut table["k"] {
         Two(a, b) => {
             two(&a, &b)
             table["other"] = Cell.One(n: 3)         // ERROR "table"
         }
         _ => { }
     }
-    if let Two(a, b) = inout cells[1] {
+    if let Two(a, b) = mut cells[1] {
         two(&b, &a)
-        match inout cells[0] {                      // ERROR "cells"
+        match mut cells[0] {                      // ERROR "cells"
             Two(_, _) => { }
             _         => { }
         }

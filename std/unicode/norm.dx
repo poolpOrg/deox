@@ -150,7 +150,7 @@ fn new_run(form: Form) -> Run {
 // Puts buf in canonical order: a stable sort by combining class of
 // each stretch between starters. Short stretches by insertion, long
 // ones by counting, so that a hostile run of marks costs linear time.
-fn (r: inout Run) order() {
+fn (r: mut Run) order() {
     let n = r.buf.len()
     mut i: size = 0
     while i < n {
@@ -189,7 +189,7 @@ fn (r: inout Run) order() {
 }
 
 // Composes buf in place (the canonical composition algorithm).
-fn (r: inout Run) compose() {
+fn (r: mut Run) compose() {
     let n = r.buf.len()
     mut w: size = 0
     mut have_starter = false
@@ -221,7 +221,7 @@ fn (r: inout Run) compose() {
 }
 
 // Writes the run out, normalised, and empties it.
-fn (r: inout Run) flush(out: inout strbuf) {
+fn (r: mut Run) flush(out: mut strbuf) {
     if r.buf.len() == 0 { return }
     if !r.ordered { r.order() }
     if r.composes && r.buf.len() > 1 { r.compose() }
@@ -231,7 +231,7 @@ fn (r: inout Run) flush(out: inout strbuf) {
 }
 
 // Adds a code point that has no decomposition.
-fn (r: inout Run) add(c: u32, p: u64, out: inout strbuf) {
+fn (r: mut Run) add(c: u32, p: u64, out: mut strbuf) {
     let cc = u32(p & 0xFF)
     if cc == 0 {
         // A starter ends the run before it, unless it may compose with
@@ -247,7 +247,7 @@ fn (r: inout Run) add(c: u32, p: u64, out: inout strbuf) {
 }
 
 // Adds any code point, decomposed.
-fn (r: inout Run) add_rune(c: u32, out: inout strbuf) {
+fn (r: mut Run) add_rune(c: u32, out: mut strbuf) {
     if c < 0xA0 {
         r.flush(&out)
         r.buf.push(c)
@@ -282,7 +282,7 @@ fn (r: inout Run) add_rune(c: u32, out: inout strbuf) {
 }
 
 // Feeds the whole of s through the run.
-fn (r: inout Run) feed(s: string, out: inout strbuf) {
+fn (r: mut Run) feed(s: string, out: mut strbuf) {
     mut i: size = 0
     let n = s.len()
     while i < n {
@@ -421,7 +421,7 @@ fn cut_length(s: string) -> size {
 /// Takes the next piece and returns the output that is now settled.
 /// The last run stays inside until more text or finish shows where it
 /// ends.
-pub fn (z: inout Normalizer) write(piece: string) -> string {
+pub fn (z: mut Normalizer) write(piece: string) -> string {
     mut out = strbuf()
     let text = if z.cut.len() > 0 { z.cut + piece } else { piece.copy() }
     let keep = cut_length(text)
@@ -433,7 +433,7 @@ pub fn (z: inout Normalizer) write(piece: string) -> string {
 
 /// Ends the text and returns the rest of the output. The Normalizer is
 /// then ready for another text.
-pub fn (z: inout Normalizer) finish() -> string {
+pub fn (z: mut Normalizer) finish() -> string {
     mut out = strbuf()
     z.run.flush(&out)
     // A sequence the text ended inside is not UTF-8: it passes through.

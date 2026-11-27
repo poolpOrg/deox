@@ -92,17 +92,17 @@ pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {
 }
 
 /// Feeds a piece of the message to the MAC.
-pub fn (m: inout Mac[H]) update(data: string) {
+pub fn (m: mut Mac[H]) update(data: string) {
     m.inner.update(data)
 }
 
 /// Feeds the bytes of an array or of a slice to the MAC.
-pub fn (m: inout Mac[H]) update_bytes(data: []u8) {
+pub fn (m: mut Mac[H]) update_bytes(data: []u8) {
     m.inner.update_bytes(data)
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (m: inout Mac[H]) write(data: string) -> Result[(), io.Error] {
+pub fn (m: mut Mac[H]) write(data: string) -> Result[(), io.Error] {
     m.inner.update(data)
     return Ok
 }
@@ -120,7 +120,7 @@ pub fn (m: Mac[H]) sum() -> string {
 /// Writes the tag of everything fed so far to the front of out and
 /// leaves the rest of out as it was, allocating nothing. The Mac is
 /// unchanged.
-pub fn (m: Mac[H]) sum_into(out: inout [64]u8) {
+pub fn (m: Mac[H]) sum_into(out: mut [64]u8) {
     mut d = [64]u8{}
     m.inner.sum_into(&d)
     mut outer = m.outer.copy()

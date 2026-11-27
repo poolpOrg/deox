@@ -1,4 +1,4 @@
-fn append_all(dst: inout List[int], src: List[int]) {
+fn append_all(dst: mut List[int], src: List[int]) {
     for x in src {
         dst.push(x)
     }

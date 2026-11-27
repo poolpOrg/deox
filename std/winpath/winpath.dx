@@ -198,7 +198,7 @@ fn first_has_colon(p: string) -> bool {
 
 // add_elem appends an element to a path being joined in b, whose last
 // byte so far is last.
-fn add_elem(b: inout strbuf, last: inout u8, e: string) {
+fn add_elem(b: mut strbuf, last: mut u8, e: string) {
     mut s: size = 0
     if b.len() > 0 {
         if is_sep(last) {

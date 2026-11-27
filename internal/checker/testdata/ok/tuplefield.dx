@@ -5,11 +5,11 @@ struct Box {
     at: Pair
 }
 
-fn bump(n: inout int) {
+fn bump(n: mut int) {
     n += 1
 }
 
-fn both(a: inout int, b: inout string) {
+fn both(a: mut int, b: mut string) {
     a += 1
     b = b + "!"
 }

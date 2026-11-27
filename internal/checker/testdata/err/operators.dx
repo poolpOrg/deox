@@ -14,7 +14,7 @@ fn (a: Vec) mul(k: f64) -> Vec {
     return Vec{ x: a.x * k, y: a.y * k }
 }
 
-fn (a: inout Vec) sub(b: Vec) -> Vec {
+fn (a: mut Vec) sub(b: Vec) -> Vec {
     a.x -= b.x
     return Vec{ x: a.x, y: a.y }
 }
@@ -23,7 +23,7 @@ struct Bag {
     items: List[int]
 }
 
-fn (b: inout Bag) add(x: int) {
+fn (b: mut Bag) add(x: int) {
     b.items.push(x)
 }
 
@@ -31,7 +31,7 @@ struct Plain {
     n: int
 }
 
-fn grow(v: inout Vec) -> Vec {
+fn grow(v: mut Vec) -> Vec {
     v.x += 1.0
     return Vec{ x: v.x, y: v.y }
 }

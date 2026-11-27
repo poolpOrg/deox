@@ -3413,10 +3413,6 @@
     "named": false
   },
   {
-    "type": "inout",
-    "named": false
-  },
-  {
     "type": "integer_literal",
     "named": true
   },

@@ -160,7 +160,7 @@ fn io_failed(what: string, e: string) -> sql.Error {
     return fail(sql.Kind.Connection, f"{what}: {e}")
 }
 
-fn (w: inout Wire) send(data: string) -> Result[(), sql.Error] {
+fn (w: mut Wire) send(data: string) -> Result[(), sql.Error] {
     let r = match w.transport {
         Plain(c)  => c.write(data)
         Secure(c) => c.write(data)
@@ -176,7 +176,7 @@ fn (w: inout Wire) send(data: string) -> Result[(), sql.Error] {
 }
 
 // Reads until at least n bytes are pending.
-fn (w: inout Wire) fill(n: size) -> Result[(), sql.Error] {
+fn (w: mut Wire) fill(n: size) -> Result[(), sql.Error] {
     while w.pending.len() < n {
         let r = match w.transport {
             Plain(c)  => c.read(65536)
@@ -201,7 +201,7 @@ fn (w: inout Wire) fill(n: size) -> Result[(), sql.Error] {
 
 // One message: its type and its body. Memory follows what has
 // arrived, never what a length announces.
-fn (w: inout Wire) message() -> Result[(u8, string), sql.Error] {
+fn (w: mut Wire) message() -> Result[(u8, string), sql.Error] {
     w.fill(5)?
     let kind = w.pending[0]
     let len = size(binary.u32_be(w.pending, 1))
@@ -224,7 +224,7 @@ fn frame(kind: u8, body: string) -> string {
     return sb.into_string()
 }
 
-fn push_cstr(sb: inout strbuf, s: string) {
+fn push_cstr(sb: mut strbuf, s: string) {
     sb.push(s)
     sb.push_byte(0)
 }
@@ -237,7 +237,7 @@ struct Body {
     bad: bool
 }
 
-fn (b: inout Body) byte() -> u8 {
+fn (b: mut Body) byte() -> u8 {
     if b.at >= b.s.len() {
         b.bad = true
         return 0
@@ -246,7 +246,7 @@ fn (b: inout Body) byte() -> u8 {
     return b.s[b.at - 1]
 }
 
-fn (b: inout Body) u16() -> size {
+fn (b: mut Body) u16() -> size {
     if b.at + 2 > b.s.len() {
         b.bad = true
         return 0
@@ -255,7 +255,7 @@ fn (b: inout Body) u16() -> size {
     return size(binary.u16_be(b.s, b.at - 2))
 }
 
-fn (b: inout Body) u32() -> u32 {
+fn (b: mut Body) u32() -> u32 {
     if b.at + 4 > b.s.len() {
         b.bad = true
         return 0
@@ -264,7 +264,7 @@ fn (b: inout Body) u32() -> u32 {
     return binary.u32_be(b.s, b.at - 4)
 }
 
-fn (b: inout Body) bytes(n: size) -> string {
+fn (b: mut Body) bytes(n: size) -> string {
     if n > b.s.len() - b.at {
         b.bad = true
         return ""
@@ -273,7 +273,7 @@ fn (b: inout Body) bytes(n: size) -> string {
     return b.s[b.at - n..b.at].copy()
 }
 
-fn (b: inout Body) cstr() -> string {
+fn (b: mut Body) cstr() -> string {
     mut end = b.at
     while end < b.s.len() && b.s[end] != 0 { end += 1 }
     if end >= b.s.len() {
@@ -355,7 +355,7 @@ fn scram_final(password: string, client_nonce: string, client_first_bare: string
     return Ok((f"{without_proof},p={base64.encode(proof)}", server_signature))
 }
 
-fn (w: inout Wire) authenticate(o: Options) -> Result[(), sql.Error] {
+fn (w: mut Wire) authenticate(o: Options) -> Result[(), sql.Error] {
     mut client_nonce = ""
     mut client_first_bare = ""
     mut server_signature = ""
@@ -522,7 +522,7 @@ fn (s: own Statement) drop() {
     s.wire.closing.push(s.name.copy())
 }
 
-fn (w: inout Wire) closes(out: inout strbuf) {
+fn (w: mut Wire) closes(out: mut strbuf) {
     for i in 0..w.closing.len() {
         mut c = strbuf()
         c.push_byte('S')
@@ -532,7 +532,7 @@ fn (w: inout Wire) closes(out: inout strbuf) {
     w.closing.clear()
 }
 
-fn (c: inout Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Error] {
+fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Error] {
     if c.wire.broken { return Err(fail(sql.Kind.Connection, "the connection is broken")) }
     for i in 0..query.len() {
         if query[i] == 0 { return Err(fail(sql.Kind.Arguments, "the query holds a NUL byte")) }
@@ -595,7 +595,7 @@ fn (s: Statement) param_index(name: string) -> Option[size] {
     return Some(size(n) - 1)
 }
 
-fn (s: inout Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
+fn (s: mut Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
     if i >= s.bound.len() { return Err(fail(sql.Kind.Arguments, "no such parameter")) }
     s.bound[i] = match v {
         Null       => None
@@ -634,7 +634,7 @@ fn cancel_when_done(addr: own string, pid: u32, secret: u32, cancelled: own chan
     }
 }
 
-fn (s: inout Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.Error] {
+fn (s: mut Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.Error] {
     if s.wire.broken { return Err(fail(sql.Kind.Connection, "the connection is broken")) }
     mut out = strbuf()
     s.wire.closes(&out)
@@ -717,7 +717,7 @@ fn (s: inout Statement) execute(ctx: Option[context.Context]) -> Result[(), sql.
     return Ok
 }
 
-fn (s: inout Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {
+fn (s: mut Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {
     if !s.ran { s.execute(ctx)? }
     if s.at < s.rows.len() {
         s.at += 1
@@ -796,7 +796,7 @@ fn (s: Statement) column(i: size) -> sql.Value {
     return sql.Value.Text(text)
 }
 
-fn (s: inout Statement) reset() {
+fn (s: mut Statement) reset() {
     s.rows.clear()
     s.at = 0
     s.ran = false

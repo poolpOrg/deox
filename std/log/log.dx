@@ -82,19 +82,19 @@ pub fn new[W: io.Writer](w: own W, prefix: string) -> Logger[W] {
 
 /// Writes the line when level is at or above the logger's. A failed
 /// write is dropped: a log has nowhere to report one.
-pub fn (l: inout Logger[W]) log(level: Level, msg: string) {
+pub fn (l: mut Logger[W]) log(level: Level, msg: string) {
     if level.rank() < l.level.rank() { return }
     discard l.dst.write(format(level, l.prefix, msg, l.stamped))
 }
 
 /// Logs msg at Debug.
-pub fn (l: inout Logger[W]) debug(msg: string) { l.log(Debug, msg) }
+pub fn (l: mut Logger[W]) debug(msg: string) { l.log(Debug, msg) }
 /// Logs msg at Info.
-pub fn (l: inout Logger[W]) info(msg: string) { l.log(Info, msg) }
+pub fn (l: mut Logger[W]) info(msg: string) { l.log(Info, msg) }
 /// Logs msg at Warn.
-pub fn (l: inout Logger[W]) warn(msg: string) { l.log(Warn, msg) }
+pub fn (l: mut Logger[W]) warn(msg: string) { l.log(Warn, msg) }
 /// Logs msg at Error.
-pub fn (l: inout Logger[W]) error(msg: string) { l.log(Error, msg) }
+pub fn (l: mut Logger[W]) error(msg: string) { l.log(Error, msg) }
 
 // The default logger: stderr, Info and above, stamped, no prefix.
 mut threshold = 1

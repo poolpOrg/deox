@@ -12,22 +12,22 @@ enum Color {
     Blue
 }
 
-fn bump(n: inout int) -> int {
+fn bump(n: mut int) -> int {
     n += 100
     return n
 }
 
-fn setp(p: inout P) -> P {
+fn setp(p: mut P) -> P {
     p.x += 100
     return P{ x: 5, y: 6 }
 }
 
-fn seta(a: inout [4]int) -> size {
+fn seta(a: mut [4]int) -> size {
     a[0] += 100
     return 0
 }
 
-fn setc(c: inout Color) -> int {
+fn setc(c: mut Color) -> int {
     c = Color.Blue
     return 7
 }

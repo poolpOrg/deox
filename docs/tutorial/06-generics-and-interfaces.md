@@ -46,8 +46,8 @@ struct Stack[T] {
     items: List[T]
 }
 
-fn (s: inout Stack[T]) push(x: own T) { s.items.push(x) }
-fn (s: inout Stack[T]) pop() -> Option[T] { return s.items.pop() }
+fn (s: mut Stack[T]) push(x: own T) { s.items.push(x) }
+fn (s: mut Stack[T]) pop() -> Option[T] { return s.items.pop() }
 
 // Comparing a T needs the bound that says it can be compared.
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {

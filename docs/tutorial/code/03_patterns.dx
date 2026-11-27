@@ -23,8 +23,8 @@ fn describe(code: int) -> string {
     }
 }
 
-fn add_item(o: inout Order, price: Money) {
-    match inout o {
+fn add_item(o: mut Order, price: Money) {
+    match mut o {
         Open(items, total) => {
             items += 1
             total += price

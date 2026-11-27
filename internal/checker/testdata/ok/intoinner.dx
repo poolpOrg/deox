@@ -15,9 +15,9 @@ fn writer(sink: own Sink, label: string) -> Writer {
     return Writer{ sink: sink, pending: strbuf(), label: label.copy(), closed: false }
 }
 
-fn (w: inout Writer) write(s: string) { w.pending.push(s) }
+fn (w: mut Writer) write(s: string) { w.pending.push(s) }
 
-fn (w: inout Writer) flush() {
+fn (w: mut Writer) flush() {
     if w.pending.len() > 0 {
         let old = replace(&w.pending, strbuf())
         w.sink.lines.push(old.into_string())

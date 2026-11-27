@@ -30,7 +30,7 @@ fn (e: BankError) message() -> string {
 
 fn (a: Account) describe() -> string { return f"{a.owner}: {a.balance}" }
 
-fn (a: inout Account) apply(c: Command) -> Result[(), BankError] {
+fn (a: mut Account) apply(c: Command) -> Result[(), BankError] {
     match c {
         Deposit(amount)  => a.balance += amount
         Withdraw(amount) => {
@@ -64,7 +64,7 @@ fn Command.parse(line: string) -> Result[Command, BankError] {
     }
 }
 
-fn run(a: inout Account, line: string) -> Result[(), BankError] {
+fn run(a: mut Account, line: string) -> Result[(), BankError] {
     let c = Command.parse(line)?
     a.apply(c)?
     return Ok

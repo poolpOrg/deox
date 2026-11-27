@@ -107,23 +107,23 @@ pub fn xor(a: string, b: string) -> Option[string] {
 /// buffer that held a secret. x is any value without a pointer in it,
 /// an array of numbers of any length (`subtle.wipe(&key)`) or a struct
 /// of such, and is left holding zeros. A string cannot be wiped.
-@builtin pub fn wipe[T: trivial](x: inout T)
+@builtin pub fn wipe[T: trivial](x: mut T)
 
 /// Overwrites every element of xs with zeros, as wipe does; the
 /// length is unchanged. An element that was popped or truncated away
 /// is not reached, nor are the smaller buffers a List left behind as
 /// it grew: wipe before shrinking, and fill a List that will hold a
 /// secret to its full size before the secret goes in.
-@builtin pub fn wipe_list[T: trivial](xs: inout List[T])
+@builtin pub fn wipe_list[T: trivial](xs: mut List[T])
 
 /// Overwrites the bytes buf views with zeros, as wipe does: part of an
 /// array or of a List of bytes that the caller may change, passed as
 /// `subtle.wipe_bytes(&key[..])` or `subtle.wipe_bytes(&block[16..32])`.
 /// What lies outside the view is untouched.
-@builtin pub fn wipe_bytes(buf: inout []u8)
+@builtin pub fn wipe_bytes(buf: mut []u8)
 
 /// Overwrites the bytes of buf with zeros, as wipe does; its length is
 /// unchanged. A strbuf that grew has left smaller buffers behind, and
 /// `into_string` copies: wipe before, and nothing of the string that
 /// was taken is erased.
-@builtin pub fn wipe_strbuf(buf: inout strbuf)
+@builtin pub fn wipe_strbuf(buf: mut strbuf)

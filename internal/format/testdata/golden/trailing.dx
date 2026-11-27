@@ -28,7 +28,7 @@ fn class(c: u8) -> int {
     }  // the end of the if
 }
 
-fn step(m: inout Machine, nnn: u16) {  // one instruction
+fn step(m: mut Machine, nnn: u16) {  // one instruction
     if nnn == m.pc { m.halted = true }  // a jump to itself: the program is done
     match nnn {
         0x0A => { m.pc -= 2 }    // wait for a key

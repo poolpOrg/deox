@@ -36,7 +36,7 @@ functions, methods and modes
 ====================
 
 pub fn add(a: int, b: int) -> int { return a + b }
-fn (p: inout Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
 fn consume(conn: own Connection)
 fn pick(a: Table, b: Table, k: Key) -> borrow Row from a
 
@@ -271,7 +271,7 @@ pub enum Shape {
 }
 pub interface Iterator {
     type Item
-    fn next(inout) -> Option[Item]
+    fn next(mut) -> Option[Item]
 }
 pub type Port = u16
 type Pair = (int, string)
@@ -605,7 +605,7 @@ fn f() {
     g(..list)
     log(level, ..rest[1..])
     log(parts: ..list)
-    match inout slot {
+    match mut slot {
         Some(x) => x += 1
         None    => { }
     }

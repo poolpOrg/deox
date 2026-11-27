@@ -25,7 +25,7 @@ struct Mem {
     sb: strbuf
 }
 
-fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
+fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
     return Ok
 }
@@ -356,13 +356,13 @@ struct Rng {
     state: u64
 }
 
-fn (g: inout Rng) next(n: size) -> size {
+fn (g: mut Rng) next(n: size) -> size {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
     return size(g.state >> 33) % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.
-fn mutate(g: inout Rng, good: string) -> string {
+fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
     mut sb = strbuf()
     match g.next(8) {

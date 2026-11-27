@@ -10,7 +10,7 @@ fn input(n: size) -> string {
     return sb.into_string()
 }
 
-fn feed[W: io.Writer](w: inout W, data: string) -> Result[(), io.Error] {
+fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
     mut at: size = 0
     mut step: size = 1
     while at < data.len() {

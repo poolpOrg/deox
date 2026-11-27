@@ -13,7 +13,7 @@ fn (n: own Noisy) drop() { print(f"drop {n.name}") }
 
 fn (n: Noisy) label() -> borrow string { return n.name }
 
-fn (n: inout Noisy) hit() { n.hits += 1 }
+fn (n: mut Noisy) hit() { n.hits += 1 }
 
 fn mk(n: int) -> ref mut Noisy {
     mut items = List[string]()
@@ -36,7 +36,7 @@ struct Holder {
     n: int
 }
 
-fn bump(n: inout int, by: string) { n += int(by.len()) }
+fn bump(n: mut int, by: string) { n += int(by.len()) }
 
 // The walk copies the next handle before it lets go of the current one.
 fn last(head: ref mut Node) -> string {

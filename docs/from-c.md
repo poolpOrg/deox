@@ -21,7 +21,7 @@ suite compiles.
 | `#define MAX_USERS 64` | `let max_users: size = 64` |
 | `typedef uint16_t port_t;` (an alias) | `type Port = u16` (a distinct type) |
 | `long add(long a, long b)` | `fn add(a: int, b: int) -> int` |
-| `void swap(long *a, long *b)` | `fn swap(a: inout int, b: inout int)` |
+| `void swap(long *a, long *b)` | `fn swap(a: mut int, b: mut int)` |
 | `long sum(int n, ...)` with `va_arg` | `fn sum_all(xs: ..int) -> int`: a checked slice, `xs.len()` elements |
 | `swap(&grid[0], &y);` | `swap(&grid[0], &y)` |
 | `long sum(const long *xs, size_t n)` | `fn sum(xs: []int) -> int` |
@@ -50,7 +50,7 @@ suite compiles.
 ## Three things that will surprise you
 
 **There are no pointers outside `unsafe`.** A parameter is a read-only
-borrow unless it says `inout`, which is the pointer you would pass to
+borrow unless it says `mut`, which is the pointer you would pass to
 let a function write, or `own`, which hands the value over. An array
 passed to a function is a slice that knows its length, and every index
 is checked: reading past the end is a panic with a stack trace, never a

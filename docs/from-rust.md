@@ -15,7 +15,7 @@ which the test suite compiles.
 | `let mut count = 0;` | `mut count = 0` |
 | `let ratio: f64 = 0.5;` | `let ratio: f64 = 0.5` |
 | `fn length(s: &str) -> usize` | `fn length(s: string) -> size` |
-| `fn append(buf: &mut String, s: &str)` | `fn append(buf: inout strbuf, s: string)` |
+| `fn append(buf: &mut String, s: &str)` | `fn append(buf: mut strbuf, s: string)` |
 | `append(&mut buf, &s)` | `append(&buf, s)` |
 | `fn consume(s: String) -> usize` | `fn consume(s: own string) -> size` |
 | `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> borrow string` |
@@ -23,7 +23,7 @@ which the test suite compiles.
 | a macro, or `&[&str]`, for any number of arguments | `fn join(parts: ..string) -> string`, `join(a, b)`, `join(..list)` |
 | `let t = s.clone();` | `let t = s.copy()` |
 | `impl Point { fn norm2(&self) -> f64 }` | `fn (p: Point) norm2() -> f64` |
-| `fn scale(&mut self, k: f64)` | `fn (p: inout Point) scale(k: f64)` |
+| `fn scale(&mut self, k: f64)` | `fn (p: mut Point) scale(k: f64)` |
 | `fn into_tuple(self) -> (f64, f64)` | `fn (p: own Point) into_tuple() -> (f64, f64)` |
 | `enum Shape { Circle { r: f64 }, ... }` | `Circle(r: f64)` |
 | `Shape::Circle { r: 1.0 }` | `Shape.Circle(r: 1.0)` |

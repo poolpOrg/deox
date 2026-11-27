@@ -273,7 +273,7 @@ fn pax_time(s: string) -> Option[(int, int)] {
 
 // parse_pax appends the records of a PAX header: "LEN KEY=VALUE\n",
 // LEN counting the whole record.
-fn parse_pax(out: inout List[(string, string)], data: string, start: size) -> Result[(), Error] {
+fn parse_pax(out: mut List[(string, string)], data: string, start: size) -> Result[(), Error] {
     mut at: size = 0
     while at < data.len() {
         mut sp = at
@@ -335,7 +335,7 @@ pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
 }
 
 // take reads exactly n bytes, or fewer when the source ends first.
-fn (r: inout Reader[R]) take(n: size) -> Result[string, Error] {
+fn (r: mut Reader[R]) take(n: size) -> Result[string, Error] {
     if n == 0 { return Ok("") }
     let first = r.src.read(n)?
     r.at += first.len()
@@ -352,7 +352,7 @@ fn (r: inout Reader[R]) take(n: size) -> Result[string, Error] {
 }
 
 // skip reads past n bytes.
-fn (r: inout Reader[R]) skip(n: size) -> Result[(), Error] {
+fn (r: mut Reader[R]) skip(n: size) -> Result[(), Error] {
     mut rest = n
     while rest > 0 {
         let got = r.take(if rest < piece { rest } else { piece })?
@@ -364,7 +364,7 @@ fn (r: inout Reader[R]) skip(n: size) -> Result[(), Error] {
 
 // meta reads the body of a member that describes the next one, and
 // its padding.
-fn (r: inout Reader[R]) meta(n: size, start: size) -> Result[string, Error] {
+fn (r: mut Reader[R]) meta(n: size, start: size) -> Result[string, Error] {
     if n > meta_max { return Err(Limit(why: f"the extended header at byte {start} is {n} bytes, over the limit of {meta_max}")) }
     let padded = (n + block - 1) / block * block
     let data = r.take(padded)?
@@ -393,7 +393,7 @@ fn check_sum(b: string, start: size) -> Result[(), Error] {
 
 // add_piece appends one piece of a sparse map after checking it lies
 // behind the last one.
-fn add_piece(pieces: inout List[(size, size)], off: size, len: size, start: size) -> Result[(), Error] {
+fn add_piece(pieces: mut List[(size, size)], off: size, len: size, start: size) -> Result[(), Error] {
     let end = size.checked_add(off, len) or return Err(Header(at: start, why: "a sparse piece past the end of all files"))
     if let Some(last) = pieces.last() {
         if last.0 + last.1 > off { return Err(Header(at: start, why: "sparse pieces out of order")) }
@@ -405,7 +405,7 @@ fn add_piece(pieces: inout List[(size, size)], off: size, len: size, start: size
 
 // old_sparse reads GNU's sparse map from the header block and the
 // extension blocks behind it.
-fn (r: inout Reader[R]) old_sparse(b: string, start: size) -> Result[(), Error] {
+fn (r: mut Reader[R]) old_sparse(b: string, start: size) -> Result[(), Error] {
     mut blk = b.copy()
     mut at: size = 386
     mut count: size = 4
@@ -431,7 +431,7 @@ fn (r: inout Reader[R]) old_sparse(b: string, start: size) -> Result[(), Error] 
 
 // map_1_0 reads the sparse map PAX format 1.0 puts in front of the
 // member's bytes: decimal numbers, one to a line, in whole blocks.
-fn (r: inout Reader[R]) map_1_0(start: size) -> Result[(), Error] {
+fn (r: mut Reader[R]) map_1_0(start: size) -> Result[(), Error] {
     mut want: size = 1
     mut have: size = 0
     mut counted = false
@@ -470,7 +470,7 @@ fn (r: inout Reader[R]) map_1_0(start: size) -> Result[(), Error] {
 
 // finish_sparse checks a sparse map against the member: the pieces lie
 // within the logical size and add up to what is stored.
-fn (r: inout Reader[R]) finish_sparse(real: size, start: size) -> Result[(), Error] {
+fn (r: mut Reader[R]) finish_sparse(real: size, start: size) -> Result[(), Error] {
     mut total: size = 0
     for p in r.pieces {
         if p.0 + p.1 > real { return Err(Header(at: start, why: "a sparse piece past the end of the file")) }
@@ -486,7 +486,7 @@ fn (r: inout Reader[R]) finish_sparse(real: size, start: size) -> Result[(), Err
 
 /// Moves to the next member, past whatever is unread of the current
 /// one, and returns its header; None at the end of the archive.
-pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
+pub fn (r: mut Reader[R]) next() -> Result[Option[Header], Error] {
     if r.done { return Ok(None) }
     r.skip(r.left)?
     r.left = 0
@@ -671,7 +671,7 @@ pub fn (r: inout Reader[R]) next() -> Result[Option[Header], Error] {
 
 /// Up to max bytes of the current member, and an empty string at its
 /// end. A max of 0 reads nothing and returns "" at once (io.Reader).
-pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
+pub fn (r: mut Reader[R]) read_some(max: size) -> Result[string, Error] {
     if max == 0 { return Ok("") }
     if !r.sparse {
         if r.left == 0 { return Ok("") }
@@ -705,7 +705,7 @@ pub fn (r: inout Reader[R]) read_some(max: size) -> Result[string, Error] {
 /// read_some as the io.Reader interface spells it. Data that is not
 /// what the format allows comes back as io.Error.Data with the reason,
 /// which failure() has as well.
-pub fn (r: inout Reader[R]) read(max: size) -> Result[string, io.Error] {
+pub fn (r: mut Reader[R]) read(max: size) -> Result[string, io.Error] {
     return match r.read_some(max) {
         Ok(s)  => Ok(s)
         Err(e) => {
@@ -744,13 +744,13 @@ pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
     return Writer[W]{ dst: w, left: 0, pad: 0, closed: false, why: "", linked: Map[string, string]() }
 }
 
-fn put_str(b: inout [512]u8, at: size, s: string, width: size) {
+fn put_str(b: mut [512]u8, at: size, s: string, width: size) {
     let n = if s.len() < width { s.len() } else { width }
     for i in 0..n { b[at + i] = s[i] }
 }
 
 // put_octal writes v as width-1 octal digits and a NUL.
-fn put_octal(b: inout [512]u8, at: size, width: size, v: int) {
+fn put_octal(b: mut [512]u8, at: size, width: size, v: int) {
     mut rest = v
     mut i = width - 1
     while i > 0 {
@@ -835,7 +835,7 @@ fn pad_to_block(n: size) -> size {
 /// that is not ASCII, and the records in h.pax. Fails when the
 /// previous member is still short of its bytes, when a name is empty
 /// or holds a NUL, or a number is negative.
-pub fn (w: inout Writer[W]) write_header(h: Header) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) write_header(h: Header) -> Result[(), Error] {
     if w.closed { return Err(Entry(why: "the archive is closed")) }
     if w.left > 0 { return Err(Entry(why: f"the previous member is {w.left} bytes short")) }
     if h.name.len() == 0 { return Err(Entry(why: "a member without a name")) }
@@ -914,7 +914,7 @@ pub fn (w: inout Writer[W]) write_header(h: Header) -> Result[(), Error] {
 
 /// Writes bytes of the current member; the padding follows its last
 /// byte. More than the header announced is an error.
-pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) write_some(data: string) -> Result[(), Error] {
     if data.len() == 0 { return Ok }
     if w.closed { return Err(Entry(why: "the archive is closed")) }
     if data.len() > w.left { return Err(Entry(why: f"{data.len() - w.left} bytes more than the header announced")) }
@@ -929,7 +929,7 @@ pub fn (w: inout Writer[W]) write_some(data: string) -> Result[(), Error] {
 
 /// write_some as the io.Writer interface spells it; a misuse comes
 /// back as io.Error.Data with the reason, which failure() has as well.
-pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
+pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
     return match w.write_some(data) {
         Ok(_)  => Ok
         Err(e) => {
@@ -955,7 +955,7 @@ pub fn (w: Writer[W]) sink() -> borrow W {
 
 /// Writes one whole member: the header, with its size set to the
 /// length of data, and data.
-pub fn (w: inout Writer[W]) add(h: Header, data: string) -> Result[(), Error] {
+pub fn (w: mut Writer[W]) add(h: Header, data: string) -> Result[(), Error] {
     mut with_size = h.copy()
     with_size.size = data.len()
     w.write_header(with_size)?
@@ -964,7 +964,7 @@ pub fn (w: inout Writer[W]) add(h: Header, data: string) -> Result[(), Error] {
 
 /// Ends the archive with its two blocks of zeros. Fails when the last
 /// member is short of its bytes. Writes after it are refused.
-pub fn (w: inout Writer[W]) close() -> Result[(), Error] {
+pub fn (w: mut Writer[W]) close() -> Result[(), Error] {
     if w.closed { return Ok }
     w.closed = true
     if w.left > 0 { return Err(Entry(why: f"the last member is {w.left} bytes short")) }

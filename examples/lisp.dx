@@ -49,7 +49,7 @@ fn tokenize(src: string) -> List[string] {
     return out
 }
 
-fn parse(tokens: List[string], pos: inout size) -> Result[Value, string] {
+fn parse(tokens: List[string], pos: mut size) -> Result[Value, string] {
     let tok = match tokens.get(pos) {
         Some(t) => t.copy()
         None    => return Err("unexpected end of input")

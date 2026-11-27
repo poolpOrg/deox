@@ -76,11 +76,11 @@ pub fn start(cmd: string, args: List[string]) -> Result[Child, io.Error] {
 /// The child's standard input, as a File. Taking it moves the pipe out
 /// of the Child, so closing the File is what the child sees as the end
 /// of its input.
-@builtin pub fn (c: inout Child) stdin() -> os.File
+@builtin pub fn (c: mut Child) stdin() -> os.File
 /// The child's standard output; taking it moves the pipe out.
-@builtin pub fn (c: inout Child) stdout() -> os.File
+@builtin pub fn (c: mut Child) stdout() -> os.File
 /// The child's standard error; taking it moves the pipe out.
-@builtin pub fn (c: inout Child) stderr() -> os.File
+@builtin pub fn (c: mut Child) stderr() -> os.File
 
 /// Waits for the child to end and reaps it: the exit status, or 128
 /// plus the signal. Pipes still held by the Child are closed first.

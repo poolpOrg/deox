@@ -21,7 +21,7 @@ struct Rng {
     state: u64
 }
 
-fn (r: inout Rng) next() -> u64 {
+fn (r: mut Rng) next() -> u64 {
     r.state = u64.wrapping_add(r.state, 0x9e3779b97f4a7c15)
     mut z = r.state
     z = u64.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9)
@@ -30,7 +30,7 @@ fn (r: inout Rng) next() -> u64 {
 }
 
 // between is a number from lo to hi, both included.
-fn (r: inout Rng) between(lo: int, hi: int) -> int {
+fn (r: mut Rng) between(lo: int, hi: int) -> int {
     return lo + int(r.next() % u64(hi - lo + 1))
 }
 
@@ -98,7 +98,7 @@ fn open_shop(cfg: own Config) -> Shop {
     return Shop{ cfg: cfg, rng: Rng{ state: seed }, events: events, seq: 0, now: time.seconds(0), opened: time.datetime(2026, 11, 19, 9, 0, 0), tills: tills, stats: stats, waits: List[time.Duration](), made: 0 }
 }
 
-fn (s: inout Shop) schedule(after: time.Duration, event: own Event) {
+fn (s: mut Shop) schedule(after: time.Duration, event: own Event) {
     s.seq += 1
     s.events.push((s.now + after, s.seq, event))
 }
@@ -114,7 +114,7 @@ fn (s: Shop) log(what: string) {
 
 // next_arrival schedules the next customer through the door, if any
 // are still to come.
-fn (s: inout Shop) next_arrival() {
+fn (s: mut Shop) next_arrival() {
     if s.made >= s.cfg.customers { return }
     s.made += 1
     let gap = time.seconds(s.rng.between(1, 2 * s.cfg.gap - 1))
@@ -140,7 +140,7 @@ fn (s: Shop) shortest() -> size {
     return best
 }
 
-fn (s: inout Shop) serve(till: size, c: own Customer) {
+fn (s: mut Shop) serve(till: size, c: own Customer) {
     s.waits.push(s.now - c.arrived)
     let took = time.seconds(20 + 4 * int(c.basket.len()) + s.rng.between(0, 20))
     s.tills[till].busy = true
@@ -148,7 +148,7 @@ fn (s: inout Shop) serve(till: size, c: own Customer) {
     s.schedule(took, Finish(till: till, customer: c, took: took))
 }
 
-fn (s: inout Shop) arrive(c: own Customer) {
+fn (s: mut Shop) arrive(c: own Customer) {
     let till = s.shortest()
     if !s.tills[till].busy {
         s.log(f"customer {c.id} arrives, till {till + 1} is free")
@@ -165,7 +165,7 @@ fn (s: inout Shop) arrive(c: own Customer) {
     s.next_arrival()
 }
 
-fn (s: inout Shop) finish(till: size, c: own Customer, took: time.Duration) {
+fn (s: mut Shop) finish(till: size, c: own Customer, took: time.Duration) {
     mut paid = 0
     for price in c.basket { paid += price }
     let known = s.stats.update(till + 1, fn(st) {
@@ -181,7 +181,7 @@ fn (s: inout Shop) finish(till: size, c: own Customer, took: time.Duration) {
     }
 }
 
-fn (s: inout Shop) run() {
+fn (s: mut Shop) run() {
     s.next_arrival()
     while let Some((at, _, event)) = s.events.pop() {
         s.now = at

@@ -125,7 +125,7 @@ fn path_of(s: string) -> List[string] {
     return strings.split(strings.trim_space(s), ".")
 }
 
-fn (p: inout Parser) nodes() -> Result[(List[Node], Stop), TplError] {
+fn (p: mut Parser) nodes() -> Result[(List[Node], Stop), TplError] {
     mut out = List[Node]()
     loop {
         let piece = (p.pieces.get(p.at) or return Ok((out, Eof))).copy()
@@ -166,7 +166,7 @@ fn (p: inout Parser) nodes() -> Result[(List[Node], Stop), TplError] {
 }
 
 // rest parses up to the end tag of the block opened on `line`.
-fn (p: inout Parser) rest(line: size, tag: string) -> Result[List[Node], TplError] {
+fn (p: mut Parser) rest(line: size, tag: string) -> Result[List[Node], TplError] {
     let (body, stop) = p.nodes()?
     match stop {
         End(_)   => return Ok(body)
@@ -251,7 +251,7 @@ fn apply(name: string, v: own json.Value, line: size) -> Result[json.Value, TplE
     }
 }
 
-fn render(nodes: List[Node], s: inout Scope, out: inout strbuf) -> Result[(), TplError] {
+fn render(nodes: List[Node], s: mut Scope, out: mut strbuf) -> Result[(), TplError] {
     for node in nodes {
         match node {
             Text(t)                     => out.push(t)

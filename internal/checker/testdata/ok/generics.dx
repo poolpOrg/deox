@@ -5,7 +5,7 @@ pub interface HasArea {
 
 pub interface Iterator {
     type Item
-    fn next(inout) -> Option[Item]
+    fn next(mut) -> Option[Item]
 }
 
 struct Square : HasArea {
@@ -17,7 +17,7 @@ struct Counter {
     n: int
     limit: int
 }
-fn (c: inout Counter) next() -> Option[int] {
+fn (c: mut Counter) next() -> Option[int] {
     if c.n >= c.limit { return None }
     c.n += 1
     return Some(c.n)

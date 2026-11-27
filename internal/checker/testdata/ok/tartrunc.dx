@@ -7,7 +7,7 @@ import "zstd"
 
 struct Mem { sb: strbuf }
 
-fn (m: inout Mem) write(data: string) -> Result[(), io.Error] {
+fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
     return Ok(())
 }

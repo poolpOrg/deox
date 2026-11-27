@@ -18,7 +18,7 @@ enum State {
 
 fn (n: Noisy) label() -> borrow string { return n.name }
 
-fn (n: inout Noisy) hit() { n.hits += 1 }
+fn (n: mut Noisy) hit() { n.hits += 1 }
 
 fn mk(n: int) -> ref mut Noisy {
     mut items = List[string]()
@@ -27,7 +27,7 @@ fn mk(n: int) -> ref mut Noisy {
     return ref mut Noisy{ name: f"noisy-{n}", items: items, hits: 0, state: State.Running(job: f"job-{n}") }
 }
 
-fn next(i: inout size) -> size {
+fn next(i: mut size) -> size {
     i += 1
     print(f"index asked {i}")
     return i - 1

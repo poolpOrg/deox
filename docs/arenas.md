@@ -37,7 +37,7 @@ about it is new. SPEC §2.2 already forbids a borrow:
 §2.9 lets a function return a borrow derived from a borrowed
 parameter, so a function that takes the arena can build in it and hand
 the result back. And a place cannot be moved, or changed through
-`inout`, while a borrow derived from it lives. Together, these rules
+`mut`, while a borrow derived from it lives. Together, these rules
 are what an arena needs: nothing made in it can be reached after it is
 released, because nothing made in it can leave the scope where the
 arena lives. This is checked as borrows are checked today, without
@@ -160,7 +160,7 @@ one that makes `Cell` sound, stated on the field.
 ## Reuse
 
 `a.reset()` releases everything and keeps the chunks for reuse: one
-arena serves a loop of requests. It takes the arena by `inout`, so the
+arena serves a loop of requests. It takes the arena by `mut`, so the
 exclusivity rule (§2.9) refuses it while any borrow made from the arena
 lives. That is exactly the rule a reset needs, and it is already in the
 checker.

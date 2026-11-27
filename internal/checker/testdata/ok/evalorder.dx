@@ -24,12 +24,12 @@ fn s(name: string) -> string {
     return f"<{name}>"
 }
 
-fn bump(n: inout int) -> int {
+fn bump(n: mut int) -> int {
     n += 10
     return n
 }
 
-fn grow(xs: inout List[int]) -> size {
+fn grow(xs: mut List[int]) -> size {
     xs.push(int(xs.len()) * 100)
     return xs.len() - 1
 }
@@ -48,14 +48,14 @@ struct Pair {
     count: int
 }
 
-fn refill(xs: inout List[string]) -> string {
+fn refill(xs: mut List[string]) -> string {
     let k = xs.len()
     xs.clear()
     xs.push(f"refilled-{k}")
     return f"refilled-{k}"
 }
 
-fn count_up(n: inout int) -> string {
+fn count_up(n: mut int) -> string {
     n += 1
     return f"pair-{n}"
 }

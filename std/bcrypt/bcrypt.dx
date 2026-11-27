@@ -277,7 +277,7 @@ let pi_s: [1024]u32 = [
     // end of generated
 ]
 
-// A Blowfish key schedule. It is always passed by `inout`, which is a
+// A Blowfish key schedule. It is always passed by `mut`, which is a
 // pointer: a borrow would copy its four kilobytes at every call.
 struct State {
     p: [18]u32
@@ -287,7 +287,7 @@ struct State {
 // encipher encrypts one block of 64 bits, its left half in the high
 // bits: sixteen rounds, two to a turn of the loop, each a lookup in
 // the four S-boxes.
-fn encipher(st: inout State, x: u64) -> u64 {
+fn encipher(st: mut State, x: u64) -> u64 {
     mut l = u32.truncate(x >> 32) ^ st.p[0]
     mut r = u32.truncate(x)
     for i in 0..size(8) {
@@ -307,7 +307,7 @@ fn encipher(st: inout State, x: u64) -> u64 {
 // time, by the encryption of a block that is fed back. When salted,
 // the halves of the salt are xored into the block in turn before each
 // encryption, which is what the Eks of EksBlowfish adds.
-fn expand(st: inout State, key: [18]u32, salt0: u64, salt1: u64, salted: bool) {
+fn expand(st: mut State, key: [18]u32, salt0: u64, salt1: u64, salted: bool) {
     for i in 0..size(18) { st.p[i] = st.p[i] ^ key[i] }
     mut x: u64 = 0
     mut odd = false
@@ -392,7 +392,7 @@ fn raw(password: string, salt: [16]u8, cost: size) -> [23]u8 {
 // first, in the alphabet ./A-Za-z0-9 and with no padding.
 let alphabet = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
-fn encode64(data: []u8, out: inout strbuf) {
+fn encode64(data: []u8, out: mut strbuf) {
     mut bits: u32 = 0
     mut held: u32 = 0
     for b in data {
@@ -422,7 +422,7 @@ fn value(c: u8) -> Option[u32] {
 // as many as text holds whole. The bits left over in the last
 // character must be zero when strict is set, and are dropped when it
 // is not. False on a character outside the alphabet.
-fn decode64(text: string, out: inout [23]u8, strict: bool) -> bool {
+fn decode64(text: string, out: mut [23]u8, strict: bool) -> bool {
     mut bits: u32 = 0
     mut held: u32 = 0
     mut n: size = 0

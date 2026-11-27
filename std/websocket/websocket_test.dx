@@ -358,7 +358,7 @@ struct Fixed {
     pos: size
 }
 
-fn (f: inout Fixed) read(max: size) -> Result[string, io.Error] {
+fn (f: mut Fixed) read(max: size) -> Result[string, io.Error] {
     let n = if f.data.len() - f.pos < max { f.data.len() - f.pos } else { max }
     let out = f.data[f.pos..f.pos + n].copy()
     f.pos += n

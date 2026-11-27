@@ -4,7 +4,7 @@
 fn zeroed[N: size]() -> [N]u8 { return [N]u8{} }
 
 // fill writes 0, 1, 2, ... into a buffer of any length.
-fn fill[N: size](buf: inout [N]u8) {
+fn fill[N: size](buf: mut [N]u8) {
     for i in 0..N { buf[i] = u8.truncate(i) }
 }
 

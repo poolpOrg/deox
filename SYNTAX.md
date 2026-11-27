@@ -43,7 +43,7 @@ are spelled. Last updated: 2026-11-27.
   `{expr}` interpolation.
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue spawn select case chan defer errdefer unsafe
-  extern own inout ref weak discard or true false nil`. Using one
+  extern own ref weak discard or true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
   `var x = ...` is told it is written `mut x = ...`.
 - Contextual keywords: `with from in link borrow default where`, and
@@ -186,16 +186,21 @@ special lexing.
 
 ## 5. Parameter modes
 
-Borrow is the default and is unmarked. The other two are keywords in the
-signature. A mutable borrow is also visible at the call site.
+A parameter is borrowed, the default, unmarked; `mut`, lent to be
+changed, exclusively; or `own`, moved in. `mut` is the keyword of
+`mut x = ...`, `ref mut T` and `*mut T` as well, and means the same in
+each: this may change. After the colon of a parameter, or after `match`
+and the `=` of `if let` and `while let`, it is the mode; a type never
+starts with it. A mutable borrow is also visible at the call site. (The
+mode was spelled `inout` before.)
 
 ```
 fn length(s: string) -> size              // borrow: no count traffic
-fn push(buf: inout strbuf, s: string)     // mutable borrow, exclusive
+fn push(buf: mut strbuf, s: string)       // mutable borrow, exclusive
 fn consume(conn: own Connection)          // move: caller loses it
 
 push(&buf, "hello")                       // & marks the mutable borrow
-zero(&block[16..32])                      // a view to write through, for an inout []u8
+zero(&block[16..32])                      // a view to write through, for a mut []u8
 consume(conn)                             // move is implicit
 let again = conn                          // error: conn was moved
 ```
@@ -267,7 +272,7 @@ temporary among them lives to the end of the statement (SPEC §3.4).
 Both belong to the declaration of a function, a method or a function
 on a type. A function type carries neither, so a call through a
 function value or an interface passes every argument, the variadic
-part as a slice; an `inout` or `own` parameter takes no default and is
+part as a slice; a `mut` or `own` parameter takes no default and is
 not variadic; `extern "c"` functions have C's own `...` (§12).
 
 ## 6. Structs, enums, methods
@@ -288,7 +293,7 @@ pub enum Shape {
 }
 
 fn (p: Point) norm() -> f64 { return (p.x*p.x + p.y*p.y).sqrt() }
-fn (p: inout Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
 fn (p: own Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
 
 fn (s: Shape) area() -> f64 {
@@ -367,7 +372,7 @@ pub interface Shape {
 
 pub interface Iterator {
     type Item
-    fn next(inout) -> Option[Item]
+    fn next(mut) -> Option[Item]
 }
 
 struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
@@ -1017,21 +1022,21 @@ match op {
 }
 ```
 
-`match inout x` changes `x` where it lies. Each binding is another
-name for the part of `x` it matched, used as an `inout` parameter is:
+`match mut x` changes `x` where it lies. Each binding is another
+name for the part of `x` it matched, used as a `mut` parameter is:
 assigned, changed with a compound assignment, passed with `&`, the
-receiver of an `inout` method. `x` is a place the function may change,
-a `mut`, an `inout` parameter, a field or an element of one, and it
+receiver of a `mut` method. `x` is a place the function may change,
+a `mut`, a `mut` parameter, a field or an element of one, and it
 stays what it is: nothing is moved out of it or copied.
 
 ```
-match inout shape {
+match mut shape {
     Circle(r)  => r *= 2.0                // the radius of shape itself
     Rect(w, h) => { w += 1.0; h += 1.0 }
     Empty      => shape = Circle(r: 1.0)         // no binding: shape may be replaced
 }
 
-if let Some(buf) = inout conn.pending {   // also after the = of if let and while let
+if let Some(buf) = mut conn.pending {     // also after the = of if let and while let
     buf.push(line)
 }
 ```

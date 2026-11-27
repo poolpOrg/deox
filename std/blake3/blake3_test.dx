@@ -292,7 +292,7 @@ fn keyed_hasher() -> Hasher {
 
 struct Chunks { data: string, pos: size }
 
-fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
+fn (c: mut Chunks) read(max: size) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
@@ -301,11 +301,11 @@ fn (c: inout Chunks) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn feed[W: io.Writer](w: inout W, data: string) -> Result[(), io.Error] {
+fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
     return w.write(data)
 }
 
-fn pull[R: io.Reader](r: inout R, n: size) -> Result[string, io.Error] {
+fn pull[R: io.Reader](r: mut R, n: size) -> Result[string, io.Error] {
     return r.read(n)
 }
 

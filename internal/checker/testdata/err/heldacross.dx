@@ -17,12 +17,12 @@ fn strs(n: int) -> List[string] {
     return xs
 }
 
-fn take_all(xs: inout List[string]) -> string {
+fn take_all(xs: mut List[string]) -> string {
     xs.clear()
     return "taken"
 }
 
-fn reset(xs: inout List[string]) -> size {
+fn reset(xs: mut List[string]) -> size {
     xs.clear()
     xs.push("only")
     return 0
@@ -35,7 +35,7 @@ fn eat(xs: own List[string]) -> string {
 
 fn first(xs: List[string]) -> borrow string { return xs[0] }
 
-fn rename(p: inout P) -> string {
+fn rename(p: mut P) -> string {
     p.name = "renamed"
     return "old"
 }

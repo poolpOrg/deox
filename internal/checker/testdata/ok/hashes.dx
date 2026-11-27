@@ -9,7 +9,7 @@ import "strings"
 
 struct Sink { lines: List[string] }
 
-fn (s: inout Sink) write(data: string) -> Result[(), io.Error] {
+fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
     s.lines.push(data.copy())
     return Ok(())
 }
@@ -38,7 +38,7 @@ fn main() -> Result[(), io.Error] {
 
 struct Pieces { data: string, pos: size }
 
-fn (p: inout Pieces) read(max: size) -> Result[string, io.Error] {
+fn (p: mut Pieces) read(max: size) -> Result[string, io.Error] {
     if p.pos >= p.data.len() { return Ok("") }
     mut n = if max < 33 { max } else { 33 }
     if p.pos + n > p.data.len() { n = p.data.len() - p.pos }

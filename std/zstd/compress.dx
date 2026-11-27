@@ -32,7 +32,7 @@ fn bitw() -> BitW {
 }
 
 // add appends the low `bits` bits of v, at most 56.
-fn (w: inout BitW) add(v: u64, bits: u64) {
+fn (w: mut BitW) add(v: u64, bits: u64) {
     w.acc |= (v & ((u64(1) << bits) - 1)) << w.n
     w.n += bits
     while w.n >= 8 {
@@ -141,7 +141,7 @@ fn (t: CTable) first(sym: size) -> u32 {
 
 // put encodes sym from state: the bits the state gives up go to w, and
 // the result is the next state.
-fn (t: CTable) put(w: inout BitW, state: u32, sym: size) -> u32 {
+fn (t: CTable) put(w: mut BitW, state: u32, sym: size) -> u32 {
     let nb = (state + t.bits[sym]) >> 16
     w.add(u64(state), u64(nb))
     return u32(t.next[size(int(state >> nb) + t.find[sym])])
@@ -324,7 +324,7 @@ fn huf_code_lengths(freq: [256]u32) -> [256]u8 {
 }
 
 // huf_encode writes the bytes of s[from..to) as one Huffman stream.
-fn huf_encode(out: inout strbuf, s: string, from: size, to: size, code: [256]u16, len: [256]u8) {
+fn huf_encode(out: mut strbuf, s: string, from: size, to: size, code: [256]u16, len: [256]u8) {
     mut acc: u64 = 0
     mut n: u64 = 0
     // The decoder reads backwards, so the last byte is written first.
@@ -414,7 +414,7 @@ fn huf_weights(weights: List[u8]) -> Option[string] {
 
 // push_literals writes the literals section: Huffman-coded when that
 // saves enough, one repeated byte, or as they are.
-fn push_literals(out: inout strbuf, lits: string) {
+fn push_literals(out: mut strbuf, lits: string) {
     let n = lits.len()
     mut freq = [256]u32{}
     for i in 0..n { freq[size(lits[i])] += 1 }
@@ -580,7 +580,7 @@ struct Seqs {
 // predefined (0), one code repeated (1), or a table of its own (2),
 // which it writes to head. The result is the mode and the table to
 // encode with; a repeated code needs none.
-fn pick_table(head: inout strbuf, codes: List[u8], alphabet: size, most: u64, preset: []int, preset_log: u64) -> (size, CTable) {
+fn pick_table(head: mut strbuf, codes: List[u8], alphabet: size, most: u64, preset: []int, preset_log: u64) -> (size, CTable) {
     mut count = List[u32]()
     for _ in 0..alphabet { count.push(0) }
     mut top: size = 0
@@ -606,7 +606,7 @@ fn pick_table(head: inout strbuf, codes: List[u8], alphabet: size, most: u64, pr
 }
 
 // push_sequences writes the sequences section.
-fn push_sequences(out: inout strbuf, q: Seqs) {
+fn push_sequences(out: mut strbuf, q: Seqs) {
     let n = q.ll.len()
     if n < 128 {
         out.push_byte(u8(n))
@@ -715,7 +715,7 @@ fn comp(level: int) -> Comp {
 
 // note records one sequence: the literals since the last one, then a
 // match of `len` bytes `offset` back.
-fn (c: inout Comp) note(q: inout Seqs, buf: string, anchor: size, at: size, len: size, offset: size) {
+fn (c: mut Comp) note(q: mut Seqs, buf: string, anchor: size, at: size, len: size, offset: size) {
     let ll = at - anchor
     if ll > 0 { q.lit.push(buf[anchor..at]) }
     mut v: size = offset + 3
@@ -762,7 +762,7 @@ fn run_length(buf: string, a: size, b: size, to: size) -> size {
 // scan finds the sequences of buf[from..to), one block, with matches
 // reaching back to `low` at most. It returns where the last match
 // ended: the bytes from there to `to` are the block's last literals.
-fn (c: inout Comp) scan(q: inout Seqs, buf: string, low: size, from: size, to: size) -> size {
+fn (c: mut Comp) scan(q: mut Seqs, buf: string, low: size, from: size, to: size) -> size {
     mut anchor = from
     if to - from < 8 { return anchor }
     let stop = to - 7
@@ -977,7 +977,7 @@ fn (c: inout Comp) scan(q: inout Seqs, buf: string, low: size, from: size, to: s
 
 // push_block writes buf[from..to) as one block: compressed when that
 // is smaller, one repeated byte, or raw.
-fn (c: inout Comp) push_block(out: inout strbuf, buf: string, low: size, from: size, to: size, last: bool) {
+fn (c: mut Comp) push_block(out: mut strbuf, buf: string, low: size, from: size, to: size, last: bool) {
     let n = to - from
     let fin: size = if last { 1 } else { 0 }
     mut same = n > 0
@@ -1026,7 +1026,7 @@ fn (c: inout Comp) push_block(out: inout strbuf, buf: string, low: size, from: s
 
 // start writes the frame header. A frame whose whole content is known
 // and fits the window says so and needs no window of its own.
-fn (c: inout Comp) start(out: inout strbuf, known: Option[size]) {
+fn (c: mut Comp) start(out: mut strbuf, known: Option[size]) {
     c.started = true
     out.push("\x28\xb5\x2f\xfd")
     let n = known or 0
@@ -1060,7 +1060,7 @@ fn (c: inout Comp) start(out: inout strbuf, known: Option[size]) {
 
 // add compresses data onto out as whole blocks, after what came
 // before; last ends the frame.
-fn (c: inout Comp) add(out: inout strbuf, data: string, last: bool) {
+fn (c: mut Comp) add(out: mut strbuf, data: string, last: bool) {
     if !c.started { c.start(&out, None) }
     c.sum.update(data)
     // Positions are kept in 32 bits: long before they wrap, forget
@@ -1128,7 +1128,7 @@ pub fn writer[W: io.Writer](w: own W, level: int) -> Writer[W] {
     return Writer[W]{ dst: w, c: comp(level), closed: false, pending: List[string](), held: 0 }
 }
 
-fn (w: inout Writer[W]) emit(last: bool) -> Result[(), io.Error] {
+fn (w: mut Writer[W]) emit(last: bool) -> Result[(), io.Error] {
     mut out = strbuf()
     let data = strings.join(w.pending, "")
     w.pending.clear()
@@ -1140,7 +1140,7 @@ fn (w: inout Writer[W]) emit(last: bool) -> Result[(), io.Error] {
 
 /// Compresses data onto the frame. It reaches the sink when a window
 /// of it has gathered, or at flush() or close().
-pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
+pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
     if w.closed || data.len() == 0 { return Ok }
     w.pending.push(data.copy())
     w.held += data.len()
@@ -1150,14 +1150,14 @@ pub fn (w: inout Writer[W]) write(data: string) -> Result[(), io.Error] {
 
 /// Writes out everything written so far, as whole blocks a reader can
 /// decode without waiting for more.
-pub fn (w: inout Writer[W]) flush() -> Result[(), io.Error] {
+pub fn (w: mut Writer[W]) flush() -> Result[(), io.Error] {
     if w.closed { return Ok }
     return w.emit(false)
 }
 
 /// Ends the frame: the rest of the data, then the checksum. Writes
 /// after it are ignored.
-pub fn (w: inout Writer[W]) close() -> Result[(), io.Error] {
+pub fn (w: mut Writer[W]) close() -> Result[(), io.Error] {
     if w.closed { return Ok }
     w.closed = true
     return w.emit(true)

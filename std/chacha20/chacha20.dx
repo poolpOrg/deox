@@ -81,7 +81,7 @@ fn word(s: string, at: size) -> u32 {
 // quarter-round on the four columns and then on the four diagonals.
 // The state is held in locals and the quarter-round is written out,
 // since this is where all of the time goes.
-fn rounds(s: inout [16]u32) {
+fn rounds(s: mut [16]u32) {
     mut x0 = s[0]
     mut x1 = s[1]
     mut x2 = s[2]
@@ -219,7 +219,7 @@ fn rounds(s: inout [16]u32) {
 // The block function: the keystream block of a state, as sixteen
 // little-endian words. The state after the rounds is added to the
 // state before them, which is what makes the function one-way.
-fn block_words(s: [16]u32, out: inout [16]u32) {
+fn block_words(s: [16]u32, out: mut [16]u32) {
     mut x = s
     rounds(&x)
     for i in 0..size(16) { out[i] = u32.wrapping_add(x[i], s[i]) }
@@ -236,7 +236,7 @@ fn state(key: string, counter: u32, nonce: string, at: size) -> [16]u32 {
     ]
 }
 
-fn push_word(out: inout strbuf, w: u32) {
+fn push_word(out: mut strbuf, w: u32) {
     binary.push_u32_le(&out, w)
 }
 
@@ -323,7 +323,7 @@ fn (c: Cipher) left() -> u64 {
 
 // Generates the next block into c.ks. The caller has checked that
 // there is one.
-fn (c: inout Cipher) refill() {
+fn (c: mut Cipher) refill() {
     mut s = c.st
     s[12] = u32.truncate(c.next)
     block_words(s, &c.ks)
@@ -335,7 +335,7 @@ fn (c: inout Cipher) refill() {
 /// any length: the result for a message is the same however it is cut
 /// up. When data would pass the last block the result is
 /// `CounterOverflow` and the cipher is unchanged.
-pub fn (c: inout Cipher) xor(data: string) -> Result[string, Error] {
+pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
     let n = data.len()
     if u64(n) > c.left() { return Err(CounterOverflow) }
     mut out = strbuf()
@@ -375,13 +375,13 @@ pub fn (c: inout Cipher) xor(data: string) -> Result[string, Error] {
 
 /// The next n bytes of the keystream themselves, which is `xor` of n
 /// zero bytes.
-pub fn (c: inout Cipher) keystream(n: size) -> Result[string, Error] {
+pub fn (c: mut Cipher) keystream(n: size) -> Result[string, Error] {
     return c.xor(strings.repeat("\x00", n))
 }
 
 /// Moves to the start of the block `counter`, so that the next byte
 /// of keystream is its first. Any block costs the same.
-pub fn (c: inout Cipher) seek(counter: u32) {
+pub fn (c: mut Cipher) seek(counter: u32) {
     c.next = u64(counter)
     c.used = block_size
 }

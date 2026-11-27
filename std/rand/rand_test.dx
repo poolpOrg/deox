@@ -67,7 +67,7 @@ import "io"
 
 // Reads n bytes from any Reader in pieces of up to 64, and says how
 // many came.
-fn counted[R: io.Reader](r: inout R, n: size) -> Result[size, io.Error] {
+fn counted[R: io.Reader](r: mut R, n: size) -> Result[size, io.Error] {
     mut got: size = 0
     while got < n {
         let left = n - got

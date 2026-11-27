@@ -108,7 +108,7 @@ pub fn new(key: string) -> Result[Mac, Error] {
 // its 128 bits; every operation is spelled as a wrapping one all the
 // same, so that none of them compiles to an overflow check, which
 // would be a branch on secret data.
-fn absorb(h: inout [3]u64, r: [3]u64, t0: u64, t1: u64, high: u64) {
+fn absorb(h: mut [3]u64, r: [3]u64, t0: u64, t1: u64, high: u64) {
     let r0 = r[0]
     let r1 = r[1]
     let r2 = r[2]
@@ -151,7 +151,7 @@ fn absorb(h: inout [3]u64, r: [3]u64, t0: u64, t1: u64, high: u64) {
 }
 
 /// Feeds data to the authenticator.
-pub fn (m: inout Mac) update(data: string) {
+pub fn (m: mut Mac) update(data: string) {
     let n = data.len()
     mut at: size = 0
     if m.held > 0 {
@@ -183,7 +183,7 @@ fn buf_word(b: [16]u8, at: size) -> u64 {
 }
 
 /// update, as the io.Writer interface spells it.
-pub fn (m: inout Mac) write(data: string) -> Result[(), io.Error] {
+pub fn (m: mut Mac) write(data: string) -> Result[(), io.Error] {
     m.update(data)
     return Ok
 }

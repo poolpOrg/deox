@@ -847,8 +847,8 @@ func (p *printer) stmt(s ast.Stmt) string {
 			out += "let " + p.pattern(s.Let) + " = "
 			if s.Own {
 				out += "own "
-			} else if s.Inout {
-				out += "inout "
+			} else if s.Mut {
+				out += "mut "
 			}
 		}
 		return out + p.expr(s.Cond) + " " + p.block(s.Body)
@@ -886,8 +886,8 @@ func (p *printer) ifStmt(s *ast.IfStmt) string {
 		out += "let " + p.pattern(s.Let) + " = "
 		if s.Own {
 			out += "own "
-		} else if s.Inout {
-			out += "inout "
+		} else if s.Mut {
+			out += "mut "
 		}
 	}
 	out += p.expr(s.Cond) + " " + p.block(s.Then)
@@ -1286,8 +1286,8 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 	head := "match "
 	if e.Own {
 		head += "own "
-	} else if e.Inout {
-		head += "inout "
+	} else if e.Mut {
+		head += "mut "
 	}
 	head += p.expr(e.Subject) + " {"
 	armBody := func(arm *ast.MatchArm) string {

@@ -1,16 +1,16 @@
-// &xs[a..b] hands an inout slice parameter a view of the caller's own
+// &xs[a..b] hands a mut slice parameter a view of the caller's own
 // storage to write through: of an array, a List, a field, another
 // slice, or what lies behind a ref mut handle.
-fn zero(buf: inout []u8) {
+fn zero(buf: mut []u8) {
     for i in 0..buf.len() { buf[i] = 0 }
 }
 
-fn fill(buf: inout []u8, v: u8) -> size {
+fn fill(buf: mut []u8, v: u8) -> size {
     for i in 0..buf.len() { buf[i] = v }
     return buf.len()
 }
 
-fn skip(buf: inout []u8) {
+fn skip(buf: mut []u8) {
     buf = buf[1..]
 }
 

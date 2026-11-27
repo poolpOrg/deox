@@ -11,7 +11,7 @@ enum Dir { North, East(int), South, West }
 interface Named { fn name() -> string }
 interface Reader {
     type Item
-    fn next(inout) -> Option[Item]
+    fn next(mut) -> Option[Item]
 }
 
 fn qsort(

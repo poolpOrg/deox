@@ -178,19 +178,19 @@ pub fn (h: Headers) contains(name: string) -> bool {
 /// Appends a field, keeping any under the same name. Nothing is
 /// checked here: a name or a value that cannot go on the wire is an
 /// error when the message is written.
-pub fn (h: inout Headers) add(name: string, value: string) {
+pub fn (h: mut Headers) add(name: string, value: string) {
     h.names.push(name.copy())
     h.values.push(value.copy())
 }
 
 /// Replaces every field under name with one.
-pub fn (h: inout Headers) set(name: string, value: string) {
+pub fn (h: mut Headers) set(name: string, value: string) {
     h.remove(name)
     h.add(name, value)
 }
 
 /// Removes every field under name; nothing happens when there is none.
-pub fn (h: inout Headers) remove(name: string) {
+pub fn (h: mut Headers) remove(name: string) {
     mut i: size = 0
     while i < h.names.len() {
         if same(h.names.get(i) or "", name) {
@@ -214,7 +214,7 @@ pub fn (h: Headers) each(f: fn(string, string)) {
     }
 }
 
-fn (h: Headers) write_to(sb: inout strbuf) {
+fn (h: Headers) write_to(sb: mut strbuf) {
     for i in 0..h.names.len() {
         sb.push(h.names.get(i) or "")
         sb.push(": ")
@@ -421,7 +421,7 @@ pub fn reason(status: int) -> string {
 // are read; a line that ends in a bare line feed is refused, and so is
 // one that holds a control character other than the tab, a lone
 // carriage return among them.
-fn read_line[R: io.Reader](r: inout io.BufReader[R], max: size, what: string) -> Result[Option[string], Error] {
+fn read_line[R: io.Reader](r: mut io.BufReader[R], max: size, what: string) -> Result[Option[string], Error] {
     let (text, found) = r.read_until('\n', max + 2)?
     if !found {
         if text.len() == 0 { return Ok(None) }
@@ -443,7 +443,7 @@ fn trim_ows(s: string) -> string {
 }
 
 /// Header lines up to the empty one.
-fn read_headers[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Headers, Error] {
+fn read_headers[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[Headers, Error] {
     mut h = headers()
     loop {
         let line = read_line(&r, lim.max_line, "header line")? or return Err(Malformed(what: "headers: unexpected end"))
@@ -460,7 +460,7 @@ fn read_headers[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[H
     return Ok(h)
 }
 
-fn read_exact[R: io.Reader](r: inout io.BufReader[R], n: size) -> Result[string, Error] {
+fn read_exact[R: io.Reader](r: mut io.BufReader[R], n: size) -> Result[string, Error] {
     mut sb = strbuf()
     mut got: size = 0
     while got < n {
@@ -472,7 +472,7 @@ fn read_exact[R: io.Reader](r: inout io.BufReader[R], n: size) -> Result[string,
     return Ok(sb.into_string())
 }
 
-fn read_chunked[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[string, Error] {
+fn read_chunked[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[string, Error] {
     mut sb = strbuf()
     loop {
         let line = read_line(&r, lim.max_line, "chunk size")? or return Err(Malformed(what: "chunked body ended early"))
@@ -509,7 +509,7 @@ fn read_chunked[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[s
 }
 
 // The rest of the stream, as far as the limit allows.
-fn read_to_close[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[string, Error] {
+fn read_to_close[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[string, Error] {
     mut sb = strbuf()
     loop {
         let chunk = r.read(65536)?
@@ -550,7 +550,7 @@ fn framing(h: Headers, lim: Limits, to_close: bool) -> Result[Framing, Error] {
     return Ok(if to_close { ToClose } else { Empty })
 }
 
-fn read_framed[R: io.Reader](r: inout io.BufReader[R], f: Framing, lim: Limits) -> Result[string, Error] {
+fn read_framed[R: io.Reader](r: mut io.BufReader[R], f: Framing, lim: Limits) -> Result[string, Error] {
     return match f {
         Empty     => Ok("")
         Length(n) => read_exact(&r, n)
@@ -561,7 +561,7 @@ fn read_framed[R: io.Reader](r: inout io.BufReader[R], f: Framing, lim: Limits) 
 
 // The request line: the first line that is not empty, of the two a
 // client may put in front of it. None when the peer closed instead.
-fn read_request_line[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Option[string], Error] {
+fn read_request_line[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[Option[string], Error] {
     for _ in 0..3 {
         let got = read_line(&r, lim.max_line, "request line")
         match own got {
@@ -580,7 +580,7 @@ fn read_request_line[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Res
 
 // A request up to the end of its headers, its body still unread, and
 // how the body is to be read.
-fn read_request_head[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Option[(Request, Framing)], Error] {
+fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[Option[(Request, Framing)], Error] {
     let first = read_request_line(&r, lim)? or return Ok(None)
     // Three words with one space between: a tab is not a space, and a
     // second space is a fourth word.
@@ -612,12 +612,12 @@ fn read_request_head[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Res
 /// Reads one request under limits(); None when the peer closed before
 /// sending one. What can be read two ways is an error (see the
 /// package overview).
-pub fn read_request[R: io.Reader](r: inout io.BufReader[R]) -> Result[Option[Request], Error] {
+pub fn read_request[R: io.Reader](r: mut io.BufReader[R]) -> Result[Option[Request], Error] {
     return read_request_with(&r, limits())
 }
 
 /// read_request under limits of the caller's.
-pub fn read_request_with[R: io.Reader](r: inout io.BufReader[R], lim: Limits) -> Result[Option[Request], Error] {
+pub fn read_request_with[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Result[Option[Request], Error] {
     let (head, f) = read_request_head(&r, lim)? or return Ok(None)
     mut req = head
     req.body = read_framed(&r, f, lim)?
@@ -627,12 +627,12 @@ pub fn read_request_with[R: io.Reader](r: inout io.BufReader[R], lim: Limits) ->
 /// Reads one response under the limits of client(); for a HEAD
 /// request, or a status without a body, the body is empty whatever the
 /// headers say.
-pub fn read_response[R: io.Reader](r: inout io.BufReader[R], head: bool) -> Result[Response, Error] {
+pub fn read_response[R: io.Reader](r: mut io.BufReader[R], head: bool) -> Result[Response, Error] {
     return read_response_with(&r, head, client().limits)
 }
 
 /// read_response under limits of the caller's.
-pub fn read_response_with[R: io.Reader](r: inout io.BufReader[R], head: bool, lim: Limits) -> Result[Response, Error] {
+pub fn read_response_with[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Limits) -> Result[Response, Error] {
     let first = read_line(&r, lim.max_line, "status line")? or return Err(Malformed(what: "response: no status line"))
     let words = strings.split_n(first, " ", 3)
     let proto = words.get(0) or ""
@@ -709,7 +709,7 @@ pub fn check_request(req: Request) -> Result[(), Error] {
 }
 
 /// Writes format_request(req), once check_request has passed it.
-pub fn write_request[W: io.Writer](w: inout W, req: Request) -> Result[(), Error] {
+pub fn write_request[W: io.Writer](w: mut W, req: Request) -> Result[(), Error] {
     check_request(req)?
     w.write(format_request(req))?
     return Ok
@@ -756,7 +756,7 @@ pub fn check_response(resp: Response) -> Result[(), Error] {
 
 /// Writes format_response(resp, head), once check_response has passed
 /// it.
-pub fn write_response[W: io.Writer](w: inout W, resp: Response, head: bool) -> Result[(), Error] {
+pub fn write_response[W: io.Writer](w: mut W, resp: Response, head: bool) -> Result[(), Error] {
     check_response(resp)?
     w.write(format_response(resp, head))?
     return Ok
@@ -1183,7 +1183,7 @@ fn (w: Watch) end(reason: int) {
 
 // Ends the connections whose deadline has passed, forgets those that
 // are over, and returns the channel of the next tick.
-fn sweep(watches: inout List[Watch], tick: time.Duration) -> chan () {
+fn sweep(watches: mut List[Watch], tick: time.Duration) -> chan () {
     let now = time.now()
     mut live = List[Watch]()
     for w in watches {
@@ -1247,7 +1247,7 @@ fn refusal(e: Error, w: Watch) -> int {
 // Answers with a bare status and asks for the close that follows:
 // Last when something was said, Done when there was nobody to say it
 // to.
-fn refuse[S: io.Reader + io.Writer](r: inout io.BufReader[S], status: int) -> Next {
+fn refuse[S: io.Reader + io.Writer](r: mut io.BufReader[S], status: int) -> Next {
     if status == 0 { return Done }
     mut bad = response(status, strings.to_lower(reason(status)) + "\n")
     bad.headers.set("Connection", "close")
@@ -1272,7 +1272,7 @@ enum Next {
 // One request and its response, and what follows. can_take says
 // whether the caller is able to hand the connection over: where it is
 // not, a response that asks for it is answered with 500 instead.
-fn serve_one[S: io.Reader + io.Writer, H: Handler](r: inout io.BufReader[S], h: H, cfg: Server, w: Watch, can_take: bool) -> Next {
+fn serve_one[S: io.Reader + io.Writer, H: Handler](r: mut io.BufReader[S], h: H, cfg: Server, w: Watch, can_take: bool) -> Next {
     // The head, within its time: this is also how long an idle
     // connection is kept.
     if !w.arm(cfg.header_timeout) { return Done }
@@ -1407,14 +1407,14 @@ pub interface Stream {
     /// Up to max bytes, waiting for at least one; "" at the end. A read
     /// that the stop channel ends fails with Cancelled and takes
     /// nothing, so that it can be made again.
-    fn read(inout, max: size) -> Result[string, io.Error]
+    fn read(mut, max: size) -> Result[string, io.Error]
     /// Writes all of data, or fails.
-    fn write(inout, data: string) -> Result[(), io.Error]
+    fn write(mut, data: string) -> Result[(), io.Error]
     /// The channel that ends a read or a write that would wait.
-    fn set_stop(inout, stop: chan ())
+    fn set_stop(mut, stop: chan ())
     /// Says that this side has no more to send, as far as the transport
     /// can say it, and goes on reading: net.Conn's close_write.
-    fn close_write(inout)
+    fn close_write(mut)
     /// Says goodbye, if the transport has a goodbye, and closes.
     fn close(own)
 }
@@ -1567,7 +1567,7 @@ pub fn (r: Raw) stalled() -> time.Duration {
 
 // Writes one piece and tells its sender how it went; false when the
 // stream is of no more use.
-fn (r: Raw) put[S: Stream](s: inout S, o: own Outgoing) -> bool {
+fn (r: Raw) put[S: Stream](s: mut S, o: own Outgoing) -> bool {
     s.set_stop(r.quit)
     r.writing.store(time.now())
     let outcome = s.write(o.data)
@@ -1686,7 +1686,7 @@ pub struct Taking {
 /// Only a connection of HTTP/1.1 that serve accepted can be taken
 /// over. Elsewhere the response is replaced by a 500 and wait()
 /// returns None.
-pub fn (r: inout Response) take_over() -> Taking {
+pub fn (r: mut Response) take_over() -> Taking {
     if let Some(ch) = r.taker { return Taking{ ch: ch.copy() } }
     let ch = chan Raw(1)
     r.taker = Some(ch.copy())
@@ -1705,7 +1705,7 @@ pub fn (r: Response) wants_take_over() -> bool {
 /// will be none, wait() returning None, and whether anybody did. For
 /// a server that cannot hand its connection over, which then answers
 /// with something else.
-pub fn (r: inout Response) refuse_take_over() -> bool {
+pub fn (r: mut Response) refuse_take_over() -> bool {
     let ch = (r.taker or return false).copy()
     r.taker = None
     close(ch)

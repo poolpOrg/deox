@@ -190,7 +190,7 @@ fn has_nul(s: string) -> bool {
     return false
 }
 
-fn (c: inout Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Error] {
+fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Error] {
     if has_nul(query) { return Err(sql.error(sql.Kind.Arguments, "the query holds a NUL byte")) }
     if query.len() > 0x3FFFFFFF { return Err(sql.error(sql.Kind.Arguments, "the query is too long")) }
     let text = ffi.to_cstring(query)
@@ -228,7 +228,7 @@ fn (s: Statement) param_index(name: string) -> Option[size] {
     return None
 }
 
-fn (s: inout Statement) bind_bytes(at: ffi.c_int, data: string, text: bool) -> ffi.c_int {
+fn (s: mut Statement) bind_bytes(at: ffi.c_int, data: string, text: bool) -> ffi.c_int {
     unsafe {
         if data.len() == 0 {
             // A nil pointer would bind NULL, and the empty string has no
@@ -242,7 +242,7 @@ fn (s: inout Statement) bind_bytes(at: ffi.c_int, data: string, text: bool) -> f
     }
 }
 
-fn (s: inout Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
+fn (s: mut Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
     let at = ffi.c_int(i + 1)
     match v {
         Text(t) => {
@@ -291,7 +291,7 @@ fn on_progress(arg: *ffi.c_void) -> ffi.c_int {
     return ffi.c_int(0)
 }
 
-fn (s: inout Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {
+fn (s: mut Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {
     mut rc = 0
     match ctx {
         Some(c) => {
@@ -362,7 +362,7 @@ fn (s: Statement) column(i: size) -> sql.Value {
     }
 }
 
-fn (s: inout Statement) reset() {
+fn (s: mut Statement) reset() {
     unsafe {
         discard sqlite3_reset(s.raw)
         discard sqlite3_clear_bindings(s.raw)

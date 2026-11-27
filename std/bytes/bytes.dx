@@ -12,7 +12,7 @@
 @builtin pub fn to_string(xs: []u8) -> string
 /// Copies the bytes of s to the start of dst. A dst shorter than s
 /// panics, as an index out of range does, and nothing is written.
-@builtin pub fn from_string(dst: inout []u8, s: string)
+@builtin pub fn from_string(dst: mut []u8, s: string)
 /// Whether a and b hold the same bytes.
 @builtin pub fn equal(a: []u8, b: []u8) -> bool
 /// The offset of the first occurrence of needle in hay; an empty

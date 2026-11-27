@@ -560,7 +560,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 	add := func(p *types.Param, cname string) {
 		ct := l.g.cType(p.Type)
 		switch {
-		case p.Mode == ast.Inout:
+		case p.Mode == ast.Mut:
 			cParams = append(cParams, fmt.Sprintf("%s *%s", ct, cname))
 			irParams = append(irParams, "ptr")
 			cArgs = append(cArgs, cname)
@@ -854,10 +854,10 @@ func (l *llGen) allocaVar(t types.Type, v *types.Var, what string) string {
 	return l.allocaFor(t, what)
 }
 
-// paramIR gives the IR type of a parameter: pointers for inout and for
+// paramIR gives the IR type of a parameter: pointers for mut and for
 // every aggregate, registers for scalars.
 func (l *llGen) paramIR(p *types.Param) string {
-	if p.Mode == ast.Inout || !l.isScalar(p.Type) {
+	if p.Mode == ast.Mut || !l.isScalar(p.Type) {
 		return "ptr"
 	}
 	return l.scalar(p.Type)
@@ -925,7 +925,7 @@ func (l *llGen) emitFunc(inst *fnInst) {
 			// being immutable and never dropped. noalias: the memory
 			// is not written through any other pointer while the
 			// function runs, which is the borrow rule (SPEC §2.9: no
-			// operand, inout parameter or closure of the call may
+			// operand, mut parameter or closure of the call may
 			// change what an argument was read from; a package-level
 			// var is passed as a copy; a change through a second
 			// handle traps before it is made). Not nocapture: the
@@ -939,7 +939,7 @@ func (l *llGen) emitFunc(inst *fnInst) {
 		}
 		lv := &llVar{t: l.g.subst(v.Type)}
 		switch {
-		case p.Mode == ast.Inout:
+		case p.Mode == ast.Mut:
 			lv.ptr = "%" + name
 			l.savePtr(lv.ptr)
 		case !l.isScalar(lv.t):
@@ -1017,7 +1017,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	add := func(p *types.Param, name string) {
 		ct := l.g.cType(p.Type)
 		switch {
-		case p.Mode == ast.Inout:
+		case p.Mode == ast.Mut:
 			irParams = append(irParams, fmt.Sprintf("%s *%s", ct, name))
 			args = append(args, name)
 		case !l.isScalar(p.Type):
@@ -2391,7 +2391,7 @@ func (l *llGen) place(e ast.Expr) string {
 	}
 	switch unparen(e).(type) {
 	case *ast.CallExpr, *ast.TryExpr, *ast.OrExpr, *ast.MatchExpr, *ast.IfExpr, *ast.BlockExpr, *ast.StructLit:
-		// A value that is no place, as the receiver of an inout method
+		// A value that is no place, as the receiver of a mut method
 		// called on a temporary: it sits in memory for the statement
 		// (a scalar is put there) and is dropped with its temporaries.
 		l.fn.placing--
@@ -2411,7 +2411,7 @@ func (l *llGen) place(e ast.Expr) string {
 // indexPtr returns the address of x[i] with its bounds checked.
 func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	if r, ok := x.Index[0].(*ast.RangeExpr); ok {
-		// &xs[a..b] for an inout slice parameter: a view of the
+		// &xs[a..b] for a mut slice parameter: a view of the
 		// caller's own storage, located as a place is, in memory the
 		// callee may write through and narrow.
 		l.fn.placing++
@@ -3539,11 +3539,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.errorf("%s: the llvm backend does not support calls through values yet", x.At)
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
-	// The handle an inout method on a field goes through: the object
+	// The handle a mut method on a field goes through: the object
 	// behind it is held for the call, as the C backend holds it, so
 	// the open-coded list operations step aside.
 	var xlField ast.Expr
-	if ci.Recv != nil && ci.Derefs == 0 && fn.Sig != nil && fn.Sig.Recv != nil && fn.Sig.Recv.Mode == ast.Inout {
+	if ci.Recv != nil && ci.Derefs == 0 && fn.Sig != nil && fn.Sig.Recv != nil && fn.Sig.Recv.Mode == ast.Mut {
 		if h, ok := l.g.mutHandleOf(ci.Recv); ok && purePath(h) {
 			xlField = h
 		}
@@ -3582,7 +3582,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	sig := inst.sig
 	// A receiver behind a handle: the method takes the object in the
-	// box; a ref mut is held exclusively for an inout call.
+	// box; a ref mut is held exclusively for a mut call.
 	recvArg, xlEnd := "", ""
 	if ci.Recv != nil && ci.Derefs > 0 && sig.Recv != nil {
 		recvArg, xlEnd = l.handleRecv(sig.Recv, ci.Recv, x)
@@ -3592,12 +3592,12 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("end"), xlEnd, l.g.info.XlHeld[x])
 		}
 	}()
-	// Arguments: pointers for inout and aggregates, registers for scalars.
+	// Arguments: pointers for mut and aggregates, registers for scalars.
 	var args []string
 	arg := func(p *types.Param, e ast.Expr) string {
 		pt := l.g.subst(p.Type)
 		switch {
-		case p.Mode == ast.Inout:
+		case p.Mode == ast.Mut:
 			return "ptr " + l.place(stripAnd(e))
 		case !l.isScalar(pt):
 			v := l.expr(e, pt)

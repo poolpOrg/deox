@@ -4,7 +4,7 @@ struct Worker {
     log: List[string]
 }
 
-fn zero(part: inout []int) {
+fn zero(part: mut []int) {
     for i in 0..part.len() { part[i] = 0 }
 }
 

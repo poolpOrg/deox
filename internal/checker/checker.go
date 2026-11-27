@@ -117,7 +117,7 @@ type Checker struct {
 	optionType      *types.Named  // prelude Option
 	subjectTuple    *ast.TupleLit // the tuple being checked as the subject of a match
 	refutable       bool          // checking a pattern that may fail to match
-	patInout        bool          // checking the pattern of a match inout: bindings name parts of the subject
+	patMut          bool          // checking the pattern of a match mut: bindings name parts of the subject
 	patPart         int           // and the number of that match, for the parts of an element (borrow.go)
 	partIDs         map[ast.Expr]int
 	listType        *types.Named // prelude List
@@ -1766,7 +1766,7 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			return fmt.Sprintf("it has no method %s", m.Name), false
 		}
 		want, have := m.Sig, ref.sig
-		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode && !(want.Recv.Mode == ast.Inout && have.Recv.Mode == ast.Borrow) {
+		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode && !(want.Recv.Mode == ast.Mut && have.Recv.Mode == ast.Borrow) {
 			// A method that only borrows satisfies an interface that
 			// offers exclusive access: the caller gives more than it
 			// needs. The reverse would let a borrow mutate.

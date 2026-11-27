@@ -1412,7 +1412,7 @@ func (g *Gen) resultCType(sig *types.Signature) string {
 }
 
 func (g *Gen) paramCType(p *types.Param) string {
-	if p.Mode == ast.Inout {
+	if p.Mode == ast.Mut {
 		return g.cType(p.Type) + " *"
 	}
 	return g.cType(p.Type)
@@ -2028,7 +2028,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	fs.retType = sig.Result
 	fs.frameVars = g.deferVars(d.Body)
 	g.pushScope(false, "")
-	// Parameters become locals: own parameters carry drop flags, inout
+	// Parameters become locals: own parameters carry drop flags, mut
 	// parameters are pointers, borrows are plain.
 	if sig.Recv != nil {
 		v := g.info.Defs[d.Receiver]
@@ -2091,7 +2091,7 @@ func endsWithReturn(b *ast.Block) bool {
 func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	cv := &cvar{v: v, name: cname, typ: g.subst(v.Type)}
 	switch p.Mode {
-	case ast.Inout:
+	case ast.Mut:
 		cv.ptr = true
 	case ast.Borrow:
 		// A large borrowed value arrives by address and is read

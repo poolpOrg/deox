@@ -97,14 +97,14 @@ func (g *Gen) leafScan(fn *types.Func) (int, bool) {
 		own += 2 * n
 	}
 	if fn.Sig.Recv != nil {
-		if fn.Sig.Recv.Mode == ast.Inout {
+		if fn.Sig.Recv.Mode == ast.Mut {
 			own += 16
 		} else {
 			add(fn.Sig.Recv.Type, true)
 		}
 	}
 	for _, p := range fn.Sig.Params {
-		if p.Mode == ast.Inout {
+		if p.Mode == ast.Mut {
 			if _, fits := leafSize(p.Type, true); !fits {
 				ok = false
 			}

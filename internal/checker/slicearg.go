@@ -9,7 +9,7 @@ import (
 // borrowed slice parameter is borrowed as the slice of all of it. A
 // slice is a borrow that ends with the call, so the argument only has
 // to live that long, which a place and a temporary both do. Nothing
-// else converts: not a stored value, not a return, not an inout or own
+// else converts: not a stored value, not a return, not a mut or own
 // parameter. A spawn refuses the slice itself, converted or written.
 
 // sliceElem returns the element type of a value that can be borrowed

@@ -27,7 +27,7 @@ fn (b: Box) view() -> borrow []int { return b.items[..] }
 
 fn tail(xs: []int) -> borrow []int { return xs[1..] }
 
-fn grow(xs: inout List[int]) { xs.push(1) }
+fn grow(xs: mut List[int]) { xs.push(1) }
 
 fn eat(xs: own List[int]) { discard xs }
 
@@ -50,8 +50,8 @@ fn not_from_it(a: []int) -> borrow []int {
     return s  // ERROR "a borrowed result must derive from parameter a"
 }
 
-fn repoint(s: inout []int, other: []int) {
-    s = other  // ERROR "cannot make the inout parameter s view other"
+fn repoint(s: mut []int, other: []int) {
+    s = other  // ERROR "cannot make the mut parameter s view other"
 }
 
 fn in_a_local() {
