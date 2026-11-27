@@ -1,4 +1,4 @@
-# Freestanding builds: a design sketch
+# Freestanding and WebAssembly builds: a design sketch
 
 Status: a sketch, not a decision. Nothing here is implemented. It is
 written to find out what a kernel, a boot loader or firmware would need
@@ -223,6 +223,69 @@ In order, each step shipping on its own:
    compressed initrd with `zstd` and prints its listing. If that boots
    and a panic in it reaches the serial port with its message, the
    design holds.
+
+## WebAssembly
+
+WebAssembly is the other target this split opens, with WASI as the
+host. The C backend's output is C, which clang compiles for
+`wasm32-wasi`; what does not carry over is the runtime, and the same
+core/hosted split decides which part needs replacing.
+
+What stands in the way, hardest first:
+
+- **Tasks.** The context switch is assembly for x86-64 and arm64, and
+  WebAssembly has no access to its own stack, so a task cannot be
+  switched to by any code written in it. There are three ways round
+  that: Binaryen's Asyncify, which rewrites functions to unwind and
+  rewind and works everywhere today at a cost in size and speed; the
+  stack-switching proposal (JSPI in browsers), the clean answer once it
+  is everywhere; or no tasks, as in a freestanding build. The first
+  version is the third.
+- **Threads.** wasi-threads and Web Workers exist, but unevenly between
+  runtimes. The first version runs on one thread, and `sync`'s types
+  need no atomics there.
+- **I/O.** No epoll and no kqueue. WASI preview 1 has files, clocks,
+  randomness and `poll_oneoff`; sockets need preview 2. In a browser,
+  everything is an import from JavaScript, declared as a foreign
+  function whose import module and name an attribute gives.
+- **The size type.** `size` is C's `size_t`, 32 bits on `wasm32`, which
+  would be the first 32-bit target: wherever the checker, the backends
+  or the library take `size` to be 64 bits shows up there. `wasm64`
+  (memory64) avoids the question, in fewer runtimes.
+- **The LLVM backend.** Its IR assumes the System V conventions of
+  x86-64 and arm64. WebAssembly is the C backend's alone at first.
+- **Traces.** A panic still runs the destructors on the pad stack, but
+  the trace is read by the C unwinder, which is not there: a panic
+  reports its message without one.
+
+One thing gets better: linear memory has no guard pages, so an overflow
+silently writes over whatever lies below the stack. The prologue check
+turns that into a panic, provided the shadow stack is laid out as the
+check expects, which the runtime controls.
+
+As a target, `wasm32-wasi` is a host of the hooks above: allocation on
+the module's own heap, `aj_host_write` on `fd_write`, `aj_host_panic` on
+`proc_exit` after the message. The packages that are only computation
+(`json`, `regex`, `zstd`, the hashes and ciphers) work as soon as the
+core does; `os`'s files and `time` follow WASI; `net`, `process`, `pty`
+and `term` come last in WASI and never in a browser.
+
+The steps, after the first three of the freestanding build:
+
+1. **`wasm32-wasi` with no tasks.** The core, the hooks over WASI, the
+   driver's flags for clang's wasm target and a wasi-libc sysroot. Test:
+   the standard library's computation packages run their tests under
+   wasmtime.
+2. **Files, clocks and randomness** through WASI, so that `os` and
+   `time` build there. Test: the examples that only read and write
+   files (`gz`, `tar`, `csv`, `diff`, `md`) run unchanged.
+3. **Tasks through Asyncify**, single-threaded: the scheduler keeps its
+   queue and parks where the hosted one would, and Asyncify does the
+   switch. Test: `wordcount` and `pipe` under wasmtime, and the price in
+   code size and time measured against step 1.
+4. **A browser host**: imports for output and fetch, and a page that
+   runs a program. Stack switching replaces Asyncify wherever it is
+   available.
 
 ## Open questions
 
