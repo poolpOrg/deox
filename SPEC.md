@@ -2761,6 +2761,17 @@ declaration or pointer type takes any further arguments, each a value
 with C's representation and its own type, passed with C's promotions;
 each call site gets its own carrier across the stack switch.
 
+`deox bind HEADER` writes the declarations of a C header from what clang
+reads of it (`-ast-dump=json`, and `-E -dD` for the macros). It binds
+what the header declares, the headers under a directory named after it,
+and what those declarations use from elsewhere. A C typedef is an alias
+of its type, so it is written out as that type, and only a struct keeps
+a name. A C enum is an int: its constants become `ffi.c_int` constants.
+A struct that cannot be laid out here, with a union, a bit-field or an
+anonymous member, becomes opaque. What cannot be said at all, `long
+double` or an inline function, is left out with a comment, never
+guessed.
+
 ### 9.1 Other languages
 
 The goal is to tap into existing libraries wherever they are written. The

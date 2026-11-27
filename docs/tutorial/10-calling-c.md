@@ -90,6 +90,29 @@ only for foreign code. Inside `unsafe`, `&x` takes a pointer to `x`,
 `@c struct` gives a struct C's layout, so it can be passed to and
 returned from C by value.
 
+## Writing the declarations from a header
+
+For a library with more than a few functions, `deox bind` writes the
+declarations for you. clang reads the header, and what it declares
+comes out as deoxlang:
+
+```sh
+deox bind -l z -o zlib.dx /usr/include/zlib.h
+```
+
+```text
+extern "c" fn compress(dest: *mut ffi.c_uchar, destLen: *mut ffi.c_ulong, source: *ffi.c_uchar, sourceLen: ffi.c_ulong) -> ffi.c_int
+```
+
+C's typedefs become the types under them, as they are in C. Enums
+become `ffi.c_int` constants, and macros whose value is a number or a
+string become constants too. A struct whose layout deoxlang cannot
+write, because it holds a union or bit-fields, becomes an opaque
+`@c struct { }` that you use through pointers. A comment says why, and
+another names each function that is left out, such as one returning
+`long double`. The file is a start: read it, then wrap the parts you
+use in safe functions, as the next sections do.
+
 ## Linking
 
 `link "m"` adds `-lm` to the link. It sits in the source next to the

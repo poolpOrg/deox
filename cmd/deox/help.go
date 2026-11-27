@@ -63,6 +63,9 @@ var commands = []command{
 	{name: "fix", args: "PATH...", lines: []string{"make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR"},
 		flags: []string{"-n", "-d"},
 		long:  "usage: deox fix [-n|-d] PATH...\n       deox fix [-n|-d] DIR/...\n\nChecks each package and makes the changes its errors call for when there is one change to make:\nvar for mut, let mut for mut, mut on a let that is changed, & on an argument to an inout\nparameter, .copy() on a borrow that must be owned, the import of the one package a name can\nmean, the removal of an import nothing uses, and others the messages spell out. Then it checks\nagain, until a round fixes nothing, and writes the files. A line is printed for each fix.\nA choice, such as the arms a match lacks, is left to an editor, which offers it as a quick fix.\n\n-n lists the fixes and -d prints them as a unified diff; neither writes, and both exit with\nstatus 1 when there is anything to fix. Only the files of the packages named are changed."},
+	{name: "bind", args: "HEADER", lines: []string{"print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants"},
+		flags: []string{"-l", "-prefix", "-all", "-I", "-D", "-o"},
+		long:  "usage: deox bind [-l LIB] [-prefix NAME] [-all] [-I DIR] [-D NAME[=VALUE]] [-o FILE] HEADER\n\nclang reads the header ($DEOX_CLANG, else clang on PATH) and what it declares, with the headers\nunder a directory named after it (foo/ for foo.h), is written as deoxlang: extern \"c\" functions, @c structs, named types over the ffi\npackage's, enums as a type and constants, and the macros whose value is a number or a string.\nWhat they use from other headers is written too. What deoxlang cannot say, a union, a bit-field,\na long double, an inline function, is left out with a comment that says why.\n\n-l LIB adds link \"LIB\"; -prefix NAME binds only the names that start with NAME; -all binds\nwhat every header declares, the system's too. -I and -D go to clang. -o FILE writes the file\ninstead of printing it. The result is formatted and meant to be edited: a pointer that is a\nbuffer, an int that is a bool or a flag set, a struct that should be opaque are for its author\nto say."},
 	{name: "get", args: "DIR", lines: []string{"fetch the git dependencies of the module above DIR and write deox.lock and deox.sum"}},
 	{name: "mod", args: "tidy DIR", lines: []string{
 		"drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;",
@@ -239,6 +242,8 @@ func dispatch(args []string) (int, bool) {
 		return formatCommand(rest, os.Stdin, os.Stdout, os.Stderr), true
 	case "fix":
 		return fixCommand(rest, os.Stdout, os.Stderr), true
+	case "bind":
+		return bindCommand(rest, os.Stdout, os.Stderr), true
 	case "env":
 		return envCommand(rest, os.Stdout, os.Stderr), true
 	case "clean":

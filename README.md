@@ -204,6 +204,7 @@ go build -o deox ./cmd/deox
 ./deox test -cover -coverprofile=cover.out std/json                # and the share of its statements they ran
 ./deox test -cover std/...                                         # every package below a directory, a line each
 ./deox cover -func=cover.out                                       # per function; -html=cover.out -o cover.html for a page
+./deox bind -l z -o zlib.dx /usr/include/zlib.h                    # the declarations of a C header, read by clang
 ./deox fmt std examples                                            # rewrite in the canonical style; -l lists
 ./deox doc strings.split                                           # a declaration's documentation; doc strings for the package
 ./deox doc -html -o site std                                       # the standard library as a static site
@@ -233,6 +234,7 @@ deox cover -html=FILE -o OUT     write a page of the sources with what ran and w
 deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
                                  -d prints what would change as a diff, and - formats standard input to standard output
 deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
+deox bind HEADER                 print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants
 deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
                                  mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
