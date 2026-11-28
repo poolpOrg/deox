@@ -2444,6 +2444,11 @@ func (c *Checker) variantValue(callee *operand, e *ast.CallExpr, want types.Type
 	if e != nil {
 		pos = e.At
 	}
+	if params := en.Origin().TypeParams; len(params) > 0 && len(en.Args) == len(params) && en != en.Origin() {
+		// Named through an instance, Result[int, string].Err("e"): the
+		// arguments are written, not inferred.
+		return c.variantValueWant(callee, e, en, pos)
+	}
 	if wn, ok := want.(*types.Named); ok && wn.Origin() == en.Origin() && len(wn.Args) == len(en.TypeParams) && len(en.TypeParams) > 0 {
 		return c.variantValueWant(callee, e, wn, pos)
 	}
