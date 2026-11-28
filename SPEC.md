@@ -2594,7 +2594,10 @@ and body size, the client gives up after its timeout and the server
 after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
-goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
+goes without the request's credentials; `read_response_head` stops at
+the end of the headers and gives the body as a `Body`, an `io.Reader`
+that reads it as it arrives, framed as the headers say and refused as
+a whole body is, in constant memory and without `max_body`); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
 `task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
 Handle's take, and check and cancelled for the task that asks);

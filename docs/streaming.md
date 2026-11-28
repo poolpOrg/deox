@@ -1,6 +1,8 @@
 # Streaming HTTP bodies and server-sent events: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is built yet. It is
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. It is
 written to find out what `std/net/http` needs so that a program reads a
 response as it arrives, and writes one as it is made, with memory that
 does not grow with the body and with cancellation that reaches a read
@@ -256,6 +258,30 @@ Each step stands alone, with its own test:
    from a Reader that makes it up, read to its end with no read
    returning more than asked and the buffer never past 65536 bytes plus
    a line; the existing tests of http, https and websocket unchanged.
+
+   *Done.* The state of a body's reading is a private `Cursor` (the
+   framing, what is left of the length or of the chunk, whether a
+   chunk's CRLF is still to read, what has been read and the most it
+   may be), whose `next` reads from a `BufReader` it is lent. So
+   `read_framed`, which the server calls on a reader it only borrows,
+   is a cursor read to its end under `max_body`, and `Body[R]` is a
+   cursor beside the `BufReader` it owns. A chunk's CRLF and the next
+   size line are read at the start of the next read, not at the end of
+   the chunk's data, so a read returns as soon as data has come.
+   `read_response_head` and `read_response_with` share the reading of
+   the head, which takes the most a Content-Length may say: `max_body`
+   for the whole body, none for the stream. Tested by
+   `std/net/http/body_test.dx`: each framing, and a HEAD and a 204,
+   through sources that hand out one, three and 65536 bytes a read and
+   in pieces of one, seven and 65536; the malformed chunked bodies of
+   `chunked_bodies_are_read_strictly` with the same messages through
+   `next` and as `Data` through `io.read_all`; bodies past `max_body`
+   refused whole and read streamed; a chunked body read by line through
+   `io.buffered`, and the response that follows it read from
+   `into_source`; and 1024 chunks of a mebibyte made up as they are
+   read, a gigabyte, with no read returning more than asked and the
+   source never asked for more than 65536 bytes. The tests of http,
+   https, http2, websocket and wss pass unchanged.
 2. **`Client.open`.** `Incoming`, `open`, `open_ctx`, `open_until`,
    `text`, `Deadline.release`, the deadline ended by the drop.
    Touches `std/net/http/http.dx`. Test, end to end over a local
