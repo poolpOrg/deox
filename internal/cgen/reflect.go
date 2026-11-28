@@ -80,6 +80,11 @@ func (g *Gen) genFieldOp(op *checker.FieldOp) string {
 		return g.stringLit(r.field.Name)
 	case "index":
 		return fmt.Sprintf("((dx_size)%d)", r.index)
+	case "tag":
+		if v, ok := r.field.Tag(op.Key); ok {
+			return g.optSome(op.Type, g.stringLit(v))
+		}
+		return g.optNone(op.Type)
 	}
 	return fmt.Sprintf("%s.%s", g.genExpr(op.Arg, false), fieldC(r.field.Name))
 }

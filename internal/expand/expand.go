@@ -191,6 +191,18 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 				x.op(e.Fun.(*ast.SelectorExpr).X.Pos().Offset, e.End.Offset+1, op)
 				return false
 			}
+		case *ast.OrExpr:
+			// f.tag(KEY) or FALLBACK is the tag, when the field has
+			// one, and the fallback alone when it does not: a bare
+			// None would not say what it is None of.
+			if op := x.info.FieldOps[e.X]; op != nil && op.Op == "tag" {
+				x.sites = append(x.sites, site{off: start(e.X), end: start(e.Fallback), make: func() string {
+					if v, ok := x.rounds[op.Handle].field.Tag(op.Key); ok {
+						return "Some(" + strconv.Quote(v) + ") or "
+					}
+					return ""
+				}})
+			}
 		case *ast.MatchExpr:
 			if mi := x.info.MatchTypes[e]; mi != nil {
 				x.matchType(e, mi)
@@ -243,6 +255,13 @@ func (x *expander) op(off, end int, op *checker.FieldOp) {
 		s.make = func() string { return strconv.Quote(x.rounds[op.Handle].field.Name) }
 	case "index":
 		s.make = func() string { return strconv.Itoa(x.rounds[op.Handle].index) }
+	case "tag":
+		s.make = func() string {
+			if v, ok := x.rounds[op.Handle].field.Tag(op.Key); ok {
+				return "Some(" + strconv.Quote(v) + ")"
+			}
+			return "Option[string].None"
+		}
 	case "get":
 		arg := op.Arg
 		// The argument is what lies between get( and the closing

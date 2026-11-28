@@ -810,7 +810,7 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			return c.invalidOp(e.At)
 		}
 		if _, ok := o.Type.(*types.FieldHandle); ok {
-			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index or %s.get(v)", e.Name, e.Name, e.Name, e.Name)
+			c.errorf(e.At, "%s is a field handle, not a value: use %s.name, %s.index, %s.get(v) or %s.tag(key)", e.Name, e.Name, e.Name, e.Name, e.Name)
 			return c.invalidOp(e.At)
 		}
 		if o.Depth < c.fn.depth && o.Pkg == nil {
@@ -1447,7 +1447,13 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op := &operand{mode: variant, enum: n, variant: v, pos: e.At}
 				c.info.Selections[e] = &Selection{Kind: SelVariant, Variant: &VariantInfo{Enum: n, Variant: v}}
 				if len(v.Fields) == 0 {
-					val := c.variantValue(op, nil, nil)
+					// Option[string].None is of the type written: its
+					// arguments are not left to be inferred.
+					var want types.Type
+					if len(n.Args) > 0 {
+						want = n
+					}
+					val := c.variantValue(op, nil, want)
 					c.info.Variants[e] = &VariantInfo{Enum: val.enum, Variant: val.variant}
 					return val
 				}

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
@@ -13,11 +14,14 @@ import (
 // the field's type a type parameter that B bounds, and unrolled for each
 // field by code generation.
 
-// FieldOp is a use of a field handle: f.name, f.index or f.get(v).
+// FieldOp is a use of a field handle: f.name, f.index, f.get(v) or
+// f.tag(KEY).
 type FieldOp struct {
-	Op     string     // "name", "index" or "get"
+	Op     string     // "name", "index", "get" or "tag"
 	Handle *types.Var // f
 	Arg    ast.Expr   // v, for get
+	Key    string     // KEY, for tag
+	Type   types.Type // Option[string], for tag
 }
 
 // fieldsBound reads a bound written fields[A | B + C ...], when no type
@@ -274,8 +278,10 @@ func (c *Checker) fieldSelector(e *ast.SelectorExpr) (*operand, bool) {
 		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}, true
 	case "get":
 		c.errorf(e.At, "%s.get is called: %s.get(v) is the field of v, a %s", v.Name(), v.Name(), h.Of.Name)
+	case "tag":
+		c.errorf(e.At, "%s.tag is called: %s.tag(\"json\") is the field's json tag, if it has one", v.Name(), v.Name())
 	default:
-		c.errorf(e.At, "a field handle has name, index and get(v), not %s", e.Sel)
+		c.errorf(e.At, "a field handle has name, index, get(v) and tag(key), not %s", e.Sel)
 	}
 	return c.invalidOp(e.At), true
 }
@@ -284,7 +290,7 @@ func (c *Checker) fieldSelector(e *ast.SelectorExpr) (*operand, bool) {
 // is about, derived from v, of the field's type.
 func (c *Checker) fieldGet(e *ast.CallExpr) (*operand, bool) {
 	sel, ok := e.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel != "get" {
+	if !ok || sel.Sel != "get" && sel.Sel != "tag" {
 		return nil, false
 	}
 	v, h := c.fieldHandle(sel.X)
@@ -293,6 +299,9 @@ func (c *Checker) fieldGet(e *ast.CallExpr) (*operand, bool) {
 	}
 	if !c.handleHere(v, e.At) {
 		return c.invalidOp(e.At), true
+	}
+	if sel.Sel == "tag" {
+		return c.fieldTag(e, v), true
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
 		c.errorf(e.At, "%s.get takes the value whose field it is: %s.get(v)", v.Name(), v.Name())
@@ -324,6 +333,23 @@ func (c *Checker) fieldGet(e *ast.CallExpr) (*operand, bool) {
 		out.path = append(append([]string{}, x.path...), "<"+v.Name()+">")
 	}
 	return &out, true
+}
+
+// fieldTag checks f.tag(KEY): the value of the round's field's KEY tag,
+// an Option[string] the build fixes. KEY is a string literal, since
+// which tag is read is part of the code, not of the data.
+func (c *Checker) fieldTag(e *ast.CallExpr, v *types.Var) *operand {
+	key, ok := "", len(e.Args) == 1 && e.Args[0].Name == ""
+	if ok {
+		key, ok = stringLit(e.Args[0].Value)
+	}
+	if !ok {
+		c.errorf(e.At, "%s.tag takes the key of the tag, a string literal: %s.tag(\"json\")", v.Name(), v.Name())
+		return c.invalidOp(e.At)
+	}
+	t := c.optionType.Instantiate([]types.Type{types.Typ[types.String]})
+	c.info.FieldOps[e] = &FieldOp{Op: "tag", Handle: v, Key: key, Type: t}
+	return &operand{mode: value, typ: t, pos: e.At}
 }
 
 // handleHere refuses a field handle used from a closure: the closure is
@@ -500,4 +526,57 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
 	}
 	return result
+}
+
+// fieldTags reads a field's attributes, which can only be @tag(KEY,
+// VALUE): two string literals, the key not empty and given once.
+func (c *Checker) fieldTags(f *ast.Field) []types.Tag {
+	c.checkAttrs(f.Attrs, "a field")
+	var tags []types.Tag
+	for _, a := range f.Attrs {
+		if a.Name != "tag" {
+			continue
+		}
+		var parts []string
+		for _, arg := range a.Args {
+			if s, ok := stringLit(arg); ok {
+				parts = append(parts, s)
+			}
+		}
+		if len(a.Args) != 2 || len(parts) != 2 {
+			c.errorf(a.At, "@tag takes a key and a value, two string literals: @tag(\"json\", \"%s\")", f.Name)
+			continue
+		}
+		if parts[0] == "" {
+			c.errorf(a.At, "a tag's key names the library that reads it, and is not empty: @tag(\"json\", %q)", parts[1])
+			continue
+		}
+		dup := false
+		for _, t := range tags {
+			if t.Key == parts[0] {
+				dup = true
+			}
+		}
+		if dup {
+			c.errorf(a.At, "field %s has a %q tag already; keep one", f.Name, parts[0])
+			continue
+		}
+		tags = append(tags, types.Tag{Key: parts[0], Value: parts[1]})
+	}
+	return tags
+}
+
+// stringLit returns the value of a string literal.
+func stringLit(e ast.Expr) (string, bool) {
+	lit, ok := e.(*ast.BasicLit)
+	if !ok {
+		return "", false
+	}
+	switch lit.Kind {
+	case token.STRING:
+		return lexer.Unescape(lit.Lit), true
+	case token.RAWSTRING:
+		return lit.Lit, true
+	}
+	return "", false
 }

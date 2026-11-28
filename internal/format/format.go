@@ -417,7 +417,9 @@ func (p *printer) decl(d ast.Decl) {
 			p.line(s+" { }", endLine(d))
 			return
 		}
-		field := func(f *ast.Field) string { return pub(f.Pub) + f.Name + ": " + p.typ(f.Type) }
+		field := func(f *ast.Field) string {
+			return p.attrs(f.Attrs, f.At.Line) + pub(f.Pub) + f.Name + ": " + p.typ(f.Type)
+		}
 		if p.oneLine(d.At, d.End) {
 			var parts []string
 			for _, f := range d.Fields {

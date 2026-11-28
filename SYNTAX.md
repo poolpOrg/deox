@@ -450,6 +450,21 @@ fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) 
 }
 ```
 
+A field may carry tags, `@tag(KEY, VALUE)`, data that only the library
+reading `KEY` understands. `f.tag("json")` is the round's field's tag,
+an `Option[string]` the build fixes; the key is a string literal:
+
+```
+struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    id: int
+    @tag("json", "-")
+    password_hash: string
+}
+
+let key = f.tag("json") or f.name      // in a fields loop
+```
+
 `deox expand PATH describe[Point]` prints the function as it is for
 `Point`, unrolled, and checks what it prints.
 
@@ -881,6 +896,7 @@ A file-level attribute is the first non-comment line of the file.
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
+struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
 ```
@@ -903,6 +919,11 @@ is relative to the directory of the file that declares it, written
 with slashes, and stays below it: no `..`, no absolute path. The file
 is part of what the build depends on, so a change to it alone rebuilds.
 A `mut`, another type, or a value written as well is an error.
+
+`@tag(KEY, VALUE)` goes before a struct's field, on its line or on one
+of its own, and nowhere else: two string literals, the key not empty, a
+key once per field. The compiler does not read tags; a fields loop does,
+with `f.tag(KEY)` (§7). A tag no code reads is not an error.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

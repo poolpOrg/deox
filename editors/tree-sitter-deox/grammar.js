@@ -239,7 +239,10 @@ module.exports = grammar({
 
     field_declaration_list: $ => members($, $.field_declaration),
 
+    // A field's attributes, @tag(...), before it on its line or on
+    // lines of their own.
     field_declaration: $ => seq(
+      repeat(seq($.attribute, optional('\n'))),
       optional($.visibility_modifier),
       field('name', alias($.identifier, $.field_identifier)),
       ':',

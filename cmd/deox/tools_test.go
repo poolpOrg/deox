@@ -431,6 +431,61 @@ fn main() {
 	}
 }
 
+// TestTags builds and runs a function that reads its fields' tags
+// (docs/reflection.md, step 3): a tag that is there and one that is not,
+// under both backends, and deox expand, which writes each as what it
+// is for the field.
+func TestTags(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "strings"
+
+struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    id: int
+    @tag("json", "-")
+    password_hash: string
+    name: string
+}
+
+fn keys[T: fields[formattable]](v: T, key: string) -> string {
+    mut parts = List[string]()
+    for f in fields[T] {
+        let k = f.tag("json") or f.name
+        if k == "-" { continue }
+        let col = match f.tag("sql") {
+            Some(c) => c
+            None    => "-"
+        }
+        parts.push(f"{k}/{col}={f.get(v)}")
+    }
+    return strings.join(parts, key)
+}
+
+fn main() {
+    print(keys(User{ id: 7, password_hash: "x", name: "bob" }, ","))
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "id/user_id=7,name/-=bob\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "keys[User]")
+	for _, line := range []string{`let k = Some("id") or "id"`, `let k = "name"`, `match Some("user_id") {`} {
+		if code != 0 || !strings.Contains(out, line) {
+			t.Errorf("deox expand keys[User]: exit %d, no %q\n%s%s", code, line, out, errs)
+		}
+	}
+}
+
 // TestHeaderImport builds and runs a program that imports C headers as
 // packages (SPEC §9), the system's: stdlib.h and math.h under aliases,
 // math.h with the macros glibc defines more than once, and zlib.h with

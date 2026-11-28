@@ -887,13 +887,15 @@ generation, so a describer, a field-wise equality or a serializer is
 written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
-it. The marker `formattable` is what an f-string interpolates.
-docs/reflection.md is the design; its first two steps are in.
+it. The marker `formattable` is what an f-string interpolates. A field
+may carry tags, `@tag("json", "id")`, which the compiler does not
+interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
+by the library the key is for. docs/reflection.md is the design.
 
 **A variant takes what it leaves unsaid from what is wanted.** `None`
 says nothing of what it holds, and `Ok(x)` nothing of its error type.
-The type wanted of the value decides: a declared type, a parameter, a
-result, the other branch of an `if` or a `match`, the left of an `or`.
+The type wanted of the value decides: the type written before it,
+`Option[string].None`, a declared type, a parameter, a result, the other branch of an `if` or a `match`, the left of an `or`.
 The wanted type reaches inside a literal, so `[Some(1), None]`,
 `(None, Ok(3))` and a struct literal's fields are typed element by
 element; in an array with no wanted type the first element that has a

@@ -204,6 +204,21 @@ type Field struct {
 	Name string
 	Type Type
 	Pub  bool
+	Tags []Tag // @tag(KEY, VALUE), in the order written
+}
+
+// Tag is @tag(KEY, VALUE) on a field: data only the library that reads
+// KEY understands, which reflective code reads as f.tag(KEY).
+type Tag struct{ Key, Value string }
+
+// Tag returns the value of the field's tag key, if it has one.
+func (f *Field) Tag(key string) (string, bool) {
+	for _, t := range f.Tags {
+		if t.Key == key {
+			return t.Value, true
+		}
+	}
+	return "", false
 }
 
 // Struct is the underlying type of a struct declaration.
@@ -781,7 +796,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Struct:
 		st := &Struct{}
 		for _, f := range x.Fields {
-			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m)})
+			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags})
 		}
 		return st
 	case *Enum:
@@ -789,7 +804,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 		for _, v := range x.Variants {
 			nv := &Variant{Name: v.Name, Index: v.Index}
 			for _, f := range v.Fields {
-				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m)})
+				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags})
 			}
 			en.Variants = append(en.Variants, nv)
 		}

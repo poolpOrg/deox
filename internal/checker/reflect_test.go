@@ -72,7 +72,7 @@ fn main() {
 		8:  "T may be any type here, and this needs each of its fields to meet fields[formattable]; bound it: [T: fields[formattable]]",
 		11: "f is a field handle, not a value",
 		12: "f names a different field in each round, and a closure is made once",
-		13: "a field handle has name, index and get(v), not colour",
+		13: "a field handle has name, index, get(v) and tag(key), not colour",
 		14: "f is a field of T, and this is",
 		17: "walks the fields of a type parameter, and shape.Shape is not one",
 		18: "T has no fields[...] bound",
@@ -148,6 +148,68 @@ fn main() {
 		31: "T's bound fields[int | bool] lets a field be bool, which fields[int | string | Encode] does not",
 		32: "int is a type, and + joins what a field satisfies",
 		37: "Bad does not satisfy fields[int | string | Encode], which T asks of it: its field b is bool, and it is none of them",
+	}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, w := range want {
+		t.Errorf("line %d: no error %q", line, w)
+	}
+}
+
+// TestTags checks @tag and f.tag (docs/reflection.md, step 3): a tag
+// is two string literals, given once per key, on a field and nothing
+// else, and f.tag takes its key as a literal.
+func TestTags(t *testing.T) {
+	dir := t.TempDir()
+	src := `struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    id: int
+    @tag("json", "a") @tag("json", "b")
+    twice: int
+    @tag("json")
+    one: int
+    @tag("", "x")
+    nokey: int
+    @inline
+    inlined: int
+    @tag("json", 3)
+    number: int
+}
+@tag("json", "user")
+struct Tagged { }
+@tag("json", "f") fn tagged() { }
+enum E { A }
+fn read[T: fields[formattable]](v: T, key: string) {
+    for f in fields[T] {
+        let a: Option[string] = f.tag("json")
+        discard f.tag(key)
+        discard f.tag
+        discard f.tag("a", "b")
+        let g = fn() -> bool { return f.tag("json") == None }
+    }
+}
+fn main() { read(User{ id: 1, twice: 2, one: 3, nokey: 4, inlined: 5, number: 6 }, "json") }
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "main.dx"), []byte(src))
+	want := map[int]string{
+		4:  `field twice has a "json" tag already; keep one`,
+		6:  `@tag takes a key and a value, two string literals: @tag("json", "one")`,
+		8:  "a tag's key names the library that reads it, and is not empty",
+		10: "@inline belongs before a function, not before a field",
+		12: `@tag takes a key and a value, two string literals: @tag("json", "number")`,
+		15: "@tag belongs before a field, not before a struct",
+		17: "@tag belongs before a field, not before a function",
+		22: `f.tag takes the key of the tag, a string literal: f.tag("json")`,
+		23: "f.tag is called",
+		24: "f.tag takes the key of the tag, a string literal",
+		25: "f names a different field in each round, and a closure is made once",
 	}
 	for _, e := range errs {
 		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {

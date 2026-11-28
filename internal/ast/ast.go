@@ -143,10 +143,11 @@ type FuncDecl struct {
 
 // Field is a struct field or an enum variant payload field.
 type Field struct {
-	At   token.Pos
-	Pub  bool
-	Name string // may be empty in an enum variant payload
-	Type Type
+	At    token.Pos
+	Attrs []*Attr // @tag(...), before a struct's field (docs/reflection.md)
+	Pub   bool
+	Name  string // may be empty in an enum variant payload
+	Type  Type
 }
 
 // StructDecl is `struct Name[...] : Iface { fields }`.

@@ -646,7 +646,14 @@ func (p *Parser) parseStruct(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.St
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
-		f := &ast.Field{At: p.tok.Pos}
+		var attrs []*ast.Attr
+		for p.is(token.AT) {
+			// A field's attributes, before it on its line or on lines
+			// of their own.
+			attrs = append(attrs, p.parseAttrs()...)
+			p.skipNewlines()
+		}
+		f := &ast.Field{At: p.tok.Pos, Attrs: attrs}
 		f.Pub = p.got(token.PUB)
 		f.Name = p.expectIdent()
 		p.expect(token.COLON)

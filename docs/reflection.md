@@ -370,6 +370,24 @@ Each step stands alone, with its own test:
    is not in step 2.
 3. **`@tag`.** Test: tags read as constants; a tag on something that is
    not a field refused.
+
+   *Done.* A struct's field takes attributes, before it on its line or
+   on lines of their own (`ast.Field.Attrs`, in the parser, the
+   formatter and the tree-sitter grammar), and the only one it takes is
+   `@tag(KEY, VALUE)`: two string literals, the key not empty and given
+   once per field. `@tag` before anything else, and any other attribute
+   before a field, is refused as a misplaced attribute is. The tags are
+   kept on `types.Field`, through instantiation, and `f.tag(KEY)`, KEY
+   a string literal, is an `Option[string]` that code generation writes
+   as the constant it is for the round's field: `Some("id")` or `None`,
+   nothing looked up when it runs. `deox expand` writes it the same way,
+   and `f.tag(KEY) or FALLBACK` as the tag or as the fallback alone; it
+   needed `Option[string].None` to be an `Option[string]`, which it was
+   not (a variant without a payload took no type from the arguments
+   written before it), and now is. `TestTags`, in the checker and in
+   cmd/deox, holds it; `typedvariant.dx` the fix. The layout attributes
+   of docs/layout.md can go on fields the same way, by adding them to
+   `attrKinds` as "a field".
 4. **Building values.** Test: a decoder for structs with nested
    structs; a field given no value refused; a failure part way, under
    the leak checker.

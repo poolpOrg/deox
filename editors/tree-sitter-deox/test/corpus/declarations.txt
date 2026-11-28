@@ -810,3 +810,48 @@ fn leftmost(n: borrow Node) -> borrow Node {
       (expression_statement
         (return_expression
           (identifier))))))
+
+====================
+attributes on fields
+====================
+
+struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    pub id: int
+    @tag("json", "-") hash: string
+}
+
+---
+
+(source_file
+  (struct_declaration
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content))))
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content))))
+        (visibility_modifier)
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content))))
+        (field_identifier)
+        (type_identifier)))))

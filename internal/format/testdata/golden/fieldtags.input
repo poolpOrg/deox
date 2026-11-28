@@ -1,0 +1,7 @@
+struct User {
+        @tag("json", "id")   @tag("sql","user_id")
+  id: int
+    @tag("json", "-")    pub hash: string // secret
+  name: string
+}
+struct P { @tag("json","x") x: int, y: int }

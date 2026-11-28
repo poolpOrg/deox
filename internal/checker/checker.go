@@ -817,6 +817,7 @@ var attrKinds = map[string]string{
 	"shareable":     "",
 	"copyable":      "",
 	"embed":         "a package-level value",
+	"tag":           "a field",
 }
 
 // checkAttrs refuses an attribute that does not exist, one written
@@ -828,10 +829,10 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @arena, @nonexhaustive, @embed and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @arena, @nonexhaustive, @embed, @tag and @build", a.Name)
 		case kind != "" && kind != what:
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
-		case seen[a.Name]:
+		case seen[a.Name] && a.Name != "tag":
 			c.errorf(a.At, "@%s is written twice; remove one", a.Name)
 		}
 		seen[a.Name] = true
@@ -965,7 +966,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			case isView(ft):
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
-			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub})
+			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Tags: c.fieldTags(f)})
 		}
 		n.SetUnderlying(st)
 	case *ast.EnumDecl:
