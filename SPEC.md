@@ -2598,8 +2598,8 @@ manifest.
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
-`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
+`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
+`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so

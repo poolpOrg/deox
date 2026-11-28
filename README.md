@@ -183,7 +183,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/random`, `tensor`, n-dimensional arrays of numbers, and
+  `math/rational`, `math/complex`, `math/random`, `tensor`, n-dimensional arrays of numbers, and
   `literal`, the shapes a type takes a literal in.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
   SPIR-V module run over them (docs/gpu.md).
