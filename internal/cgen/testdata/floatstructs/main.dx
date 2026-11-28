@@ -1,0 +1,46 @@
+// Small structs of floats by value against C compiled by the C
+// compiler: passed and returned, past the registers onto the stack,
+// and through callbacks C calls (docs/games.md, step 3).
+import "ffi"
+
+@c struct FPoint {
+    x: f32
+    y: f32
+}
+
+@c struct FColor {
+    r: f32
+    g: f32
+    b: f32
+    a: f32
+}
+
+extern "c" fn Shape_Mid(a: FPoint, b: FPoint) -> FPoint
+extern "c" fn Shape_Blend(a: FColor, b: FColor, t: f32) -> FColor
+extern "c" fn Shape_Sum(a: FColor, b: FColor, c: FColor, p: FPoint, q: FPoint, r: FPoint) -> f32
+extern "c" fn Shape_Paint(shade: extern "c" fn(FPoint, FColor) -> FColor, at: FPoint) -> FColor
+extern "c" fn Shape_Walk(step: extern "c" fn(FPoint, f32) -> FPoint, n: ffi.c_int) -> FPoint
+
+fn shade(at: FPoint, c: FColor) -> FColor {
+    return FColor{ r: c.r * at.x, g: c.g * at.y, b: c.b, a: c.a }
+}
+
+fn step(p: FPoint, i: f32) -> FPoint {
+    return FPoint{ x: p.x + i, y: p.y - 0.5 }
+}
+
+fn main() {
+    unsafe {
+        let m = Shape_Mid(FPoint{ x: 1.0, y: 2.0 }, FPoint{ x: 3.0, y: -4.0 })
+        print(f"mid {m.x} {m.y}")
+        let c = Shape_Blend(FColor{ r: 0.0, g: 1.0, b: 0.5, a: 1.0 }, FColor{ r: 1.0, g: 0.0, b: 0.5, a: 0.0 }, 0.25)
+        print(f"blend {c.r} {c.g} {c.b} {c.a}")
+        let one = FColor{ r: 1.0, g: 2.0, b: 3.0, a: 4.0 }
+        let s = Shape_Sum(one, one, one, FPoint{ x: 10.0, y: 20.0 }, FPoint{ x: 30.0, y: 40.0 }, FPoint{ x: 50.0, y: 60.0 })
+        print(f"sum {s}")
+        let p = Shape_Paint(shade, FPoint{ x: 2.0, y: 0.5 })
+        print(f"paint {p.r} {p.g} {p.b} {p.a}")
+        let w = Shape_Walk(step, 4 as ffi.c_int)
+        print(f"walk {w.x} {w.y}")
+    }
+}

@@ -463,3 +463,67 @@ struct Payment {
     assert(back.amount == p.amount && back.at.equals(p.at), "both kept exact")
     return Ok
 }
+
+let schema_v1: string = "create table users (id integer primary key, name text not null);\n-- a comment; with a semicolon\ninsert into users (name) values ('a;b');"
+let schema_v2: string = "alter table users add column email text;\ncreate trigger users_named after insert on users begin\n    update users set email = new.name || '@example.com' where id = new.id;\nend;\n/* trailing */"
+
+fn columns_of(db: sql.Conn, table: string) -> List[string] {
+    let mut out = List[string]()
+    let mut rows = db.query("select name from pragma_table_info(?) order by cid", [sql.text(table)]) or return out
+    while let Ok(Some(row)) = rows.next() { out.push(row.text(0) or "") }
+    return out
+}
+
+@test fn migrations_bring_a_fresh_database_to_the_last_version() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    let list = [sql.migration(1, "users", schema_v1), sql.migration(2, "email", schema_v2)]
+    sql.migrate(db, list)?
+    assert(strings.join(columns_of(db, "users"), ",") == "id,name,email", "both applied")
+    assert(count(db, "users") == 1 && count(db, "deox_migrations") == 2, "the semicolon in a string and a comment split nothing")
+    discard db.exec("insert into users (name) values ('ann')", [])?
+    let row = db.query_row("select email from users where name = 'ann'", [])?
+    assert(row.text(0)? == "ann@example.com", "the trigger's body, kept whole")
+    // A second run does nothing.
+    sql.migrate(db, list)?
+    assert(count(db, "deox_migrations") == 2 && count(db, "users") == 2, "nothing applied twice")
+    let v = db.query_row("select version, name from deox_migrations order by version desc", [])?
+    assert(v.int(0)? == 2 && v.text(1)? == "email", "the last one recorded")
+    return Ok
+}
+
+@test fn a_failing_migration_leaves_the_one_before_it_applied() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    let list = [
+        sql.migration(1, "users", schema_v1),
+        sql.migration(2, "broken", "create table half (x integer);\ninsert into nowhere values (1);"),
+        sql.migration(3, "email", schema_v2),
+    ]
+    match sql.migrate(db, list) {
+        Ok(_)  => panic("a migration into a missing table: no error")
+        Err(e) => {
+            assert(e.kind.format() == "database", e.message())
+            assert(strings.contains(e.text, "migration 2 (broken) failed, and the database is at the one before it: no such table: nowhere"), e.message())
+        }
+    }
+    assert(count(db, "deox_migrations") == 1 && count(db, "users") == 1, "migration 1 stays")
+    assert(columns_of(db, "half").len() == 0, "the first statement of migration 2 was rolled back with it")
+    assert(columns_of(db, "users").len() == 2, "migration 3 was not tried")
+    return Ok
+}
+
+fn refused(db: sql.Conn, list: []sql.Migration, want: string) {
+    match sql.migrate(db, list) {
+        Ok(_)  => panic(f"{want}: no error")
+        Err(e) => assert(e.kind.format() == "arguments" && e.text == want, e.message())
+    }
+}
+
+@test fn a_changed_migration_and_a_newer_database_are_refused() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    sql.migrate(db, [sql.migration(1, "users", schema_v1), sql.migration(2, "email", schema_v2)])?
+    refused(db, [sql.migration(1, "users", schema_v1 + "\n"), sql.migration(2, "email", schema_v2)], "migration 1 (users) was changed after it was applied: give it back the text it was applied with, and put the change in a new migration")
+    refused(db, [sql.migration(1, "users", schema_v1)], "the database is at migration 2 (email), which the list does not have: a newer program migrated it; run that one, or add the migration to the list")
+    refused(db, [sql.migration(2, "email", schema_v2), sql.migration(1, "users", schema_v1)], "migration 1 (users) comes after migration 2 (email): list the migrations by increasing version, each once")
+    assert(count(db, "deox_migrations") == 2, "nothing was applied")
+    return Ok
+}

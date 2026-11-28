@@ -1,0 +1,32 @@
+import "strings"
+
+fn show(line: string) -> string {
+    return match parse_line(line) {
+        Ok(fs) => strings.join(fs, "|")
+        Err(_) => "error"
+    }
+}
+
+@test fn plain() {
+    assert(show("a,b,c") == "a|b|c", show("a,b,c"))
+    assert(show("") == "", "one empty field")
+    assert(show(",") == "|", show(","))
+    assert(show(" a , b") == " a | b", show(" a , b"))
+    match parse_line(",x,") {
+        Ok(fs) => assert(fs.len() == 3, f"{fs.len()} fields")
+        Err(_) => panic("three fields")
+    }
+}
+
+@test fn quoted() {
+    assert(show("\"a,b\",c") == "a,b|c", show("\"a,b\",c"))
+    assert(show("\"say \"\"hi\"\"\"") == "say \"hi\"", show("\"say \"\"hi\"\"\""))
+    assert(show("\"\",x") == "|x", show("\"\",x"))
+    assert(show("x,\"\"") == "x|", show("x,\"\""))
+}
+
+@test fn malformed() {
+    assert(show("\"open") == "error", "unclosed")
+    assert(show("\"a\"b,c") == "error", "text after the quote")
+    assert(show("a,\"b") == "error", "unclosed at the end")
+}

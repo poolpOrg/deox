@@ -172,6 +172,17 @@ fn feed_and_serve(r: mut Rig, wire: string) -> string {
         Some(_) => panic("an HTTP/2 connection was handed over")
         None    => { }
     }
+    r.c.feed(get(&r, 15, "/"))
+    discard r.c.ready.pop_front()
+    r.c.respond(15, http.streaming(200, "text/plain", Never{}))
+    assert(strings.starts_with(said(&r), "HEADERS(15)[:status=500,"), "a streaming response is HTTP/1.1's")
+}
+
+// A producer of a body without end.
+struct Never : http.Producer { }
+
+fn (n: mut Never) next(stop: chan ()) -> Result[Option[string], http.Error] {
+    return Ok(Some("more"))
 }
 
 // How the server answers a request made of these fields: a response,

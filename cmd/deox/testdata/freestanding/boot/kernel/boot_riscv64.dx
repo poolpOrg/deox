@@ -1,0 +1,40 @@
+// riscv64 under qemu's virt machine: a 16550 at 0x1000_0000 with byte
+// registers, written through volatile, and the Sv39 root table the
+// boot code maps the first GiB and RAM with.
+import "ffi"
+import "volatile"
+
+let UART: size = 0x1000_0000
+/// The line status register's bit for an empty transmit register.
+let THRE: u8 = 0x20
+
+/// The root page table the boot code fills and points satp at.
+@align(4096) @export("boot_l1") let mut boot_l1: [512]u64 = [512]u64{}
+
+fn reg(off: size) -> *mut u8 {
+    unsafe { return ffi.ptr_at[u8](UART + off) }
+}
+
+/// 115200 baud, 8N1, FIFOs on. Called once, by the host, before
+/// anything prints.
+@section(".text.boot") @export("uart_init")
+fn uart_init() {
+    unsafe {
+        volatile.write(reg(1), 0x00 as u8)  // no interrupts
+        volatile.write(reg(3), 0x80 as u8)  // the divisor latch
+        volatile.write(reg(0), 0x01 as u8)  // 115200 baud
+        volatile.write(reg(1), 0x00 as u8)
+        volatile.write(reg(3), 0x03 as u8)  // 8 bits, no parity, one stop bit
+        volatile.write(reg(2), 0xc7 as u8)  // FIFOs on and cleared
+    }
+}
+
+/// Writes one byte, waiting for the transmit register to empty.
+@export("uart_putc")
+fn uart_putc(c: u8) {
+    unsafe {
+        while (volatile.read(reg(5)) & THRE) == 0 { }
+        volatile.write(reg(0), c)
+    }
+    count_sent()
+}

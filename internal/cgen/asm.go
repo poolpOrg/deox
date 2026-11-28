@@ -2,7 +2,6 @@ package cgen
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -37,72 +36,111 @@ func AsmFlags(t target.Target, c string) []string {
 	return nil
 }
 
-// asmOp is one operand as the C names it.
+// asmOp is one operand: what both backends know of it, then what the
+// C names it.
 type asmOp struct {
-	item       *ast.AsmItem
-	t          types.Type // the operand's type, or nil for _
-	reg        string     // the C type held in the register
-	local      string     // the C local the register is bound to
-	tmp        string     // the input's temporary
+	item  *ast.AsmItem
+	t     types.Type // the operand's type, or nil for _
+	float bool       // in a float register
+	// The C's.
+	reg        string // the C type held in the register
+	local      string // the C local the register is bound to
+	tmp        string // the input's temporary
 	constraint string
 }
 
-func (g *Gen) genAsm(s *ast.AsmStmt) {
-	arch := g.info.Target.Resolve().Arch
+// asmPlan is the block of the target's architecture, taken apart.
+type asmPlan struct {
+	arch     string
+	lines    []string
+	ops      []*asmOp
+	named    map[string]*asmOp
+	clobbers []string // the registers lost, an explicit one written to _ among them
+	opts     map[string]bool
+}
+
+// asmPlan takes apart the block of the target's architecture, or
+// returns nil and the error for an architecture neither backend
+// compiles yet.
+func (g *Gen) asmPlan(s *ast.AsmStmt) (*asmPlan, string) {
+	p := &asmPlan{arch: g.info.Target.Resolve().Arch, named: map[string]*asmOp{}, opts: map[string]bool{}}
 	var b *ast.AsmBlock
 	for _, x := range s.Blocks {
-		if x.Arch == arch {
+		if x.Arch == p.arch {
 			b = x
 		}
 	}
-	if b == nil || (arch != "amd64" && arch != "arm64") {
+	if b == nil || (p.arch != "amd64" && p.arch != "arm64") {
 		// The checker refuses a target with no block; riscv64 is
 		// docs/asm.md's step 5.
-		g.errorf("%s: inline assembly for %s is not compiled yet (docs/asm.md, step 5)", s.Pos(), arch)
-		return
+		return nil, fmt.Sprintf("%s: inline assembly for %s is not compiled yet (docs/asm.md, step 5)", s.Pos(), p.arch)
 	}
-	var lines []string
-	var ops []*asmOp
-	named := map[string]*asmOp{}
-	clobbers := []string{}
-	opts := map[string]bool{}
 	for _, it := range b.Items {
 		switch it.Kind {
 		case ast.AsmTemplate:
-			lines = append(lines, unescape(it.Text.Lit))
+			p.lines = append(p.lines, unescape(it.Text.Lit))
 		case ast.AsmClobber:
 			for _, r := range it.Regs {
-				clobbers = append(clobbers, r.Lit)
+				p.clobbers = append(p.clobbers, unescape(r.Lit))
 			}
 		case ast.AsmOptions:
 			for _, o := range it.Opts {
-				opts[o.Name] = true
+				p.opts[o.Name] = true
 			}
 		case ast.AsmOperand:
-			op := g.asmOperand(it, arch)
+			op := g.asmOperand(it, p.arch)
 			if op == nil {
 				// An explicit register whose value is lost.
-				clobbers = append(clobbers, unescape(it.Reg.Lit))
+				p.clobbers = append(p.clobbers, unescape(it.Reg.Lit))
 				continue
 			}
-			ops = append(ops, op)
+			p.ops = append(p.ops, op)
 			if it.Name != "" {
-				named[it.Name] = op
+				p.named[it.Name] = op
 			}
 		}
 	}
-	if !opts["nomem"] {
+	return p, ""
+}
+
+// redZone wraps an amd64 template that may push in the step over the
+// red zone, unless options(nostack) says it leaves the stack alone.
+func (p *asmPlan) redZone(template, nl string) string {
+	if p.arch == "amd64" && !p.opts["nostack"] {
+		return "lea rsp, [rsp - 128]" + nl + template + nl + "lea rsp, [rsp + 128]"
+	}
+	return template
+}
+
+// asmPlace is where an output is stored: its place, or nil for an
+// input and for _.
+func asmPlace(op *asmOp) ast.Expr {
+	place := op.item.X
+	if op.item.Out != nil {
+		place = op.item.Out
+	}
+	if op.item.Dir == "in" || isBlank(place) {
+		return nil
+	}
+	return place
+}
+
+func (g *Gen) genAsm(s *ast.AsmStmt) {
+	p, msg := g.asmPlan(s)
+	if p == nil {
+		g.errorf("%s", msg)
+		return
+	}
+	ops := p.ops
+	clobbers := p.clobbers
+	if !p.opts["nomem"] {
 		// readonly keeps it too: C has nothing between.
 		clobbers = append(clobbers, "memory")
 	}
-	if !opts["preserves_flags"] {
+	if !p.opts["preserves_flags"] {
 		clobbers = append(clobbers, "cc")
 	}
-	template := g.asmTemplate(lines, named, arch)
-	if arch == "amd64" && !opts["nostack"] {
-		// The block may push: step over the red zone.
-		template = "lea rsp, [rsp - 128]\n\t" + template + "\n\tlea rsp, [rsp + 128]"
-	}
+	template := p.redZone(g.asmTemplate(p), "\n\t")
 
 	g.w("{")
 	g.fn.indent++
@@ -144,7 +182,7 @@ func (g *Gen) genAsm(s *ast.AsmStmt) {
 		cl[i] = cString(c)
 	}
 	g.w("__asm__ volatile(%s %s : %s : %s : %s);", AsmMark, cString(template), strings.Join(outs, ", "), strings.Join(ins, ", "), strings.Join(cl, ", "))
-	if opts["noreturn"] {
+	if p.opts["noreturn"] {
 		g.w("__builtin_unreachable();")
 		g.fn.indent--
 		g.w("}")
@@ -159,16 +197,11 @@ func (g *Gen) genAsm(s *ast.AsmStmt) {
 	}
 	var stores []store
 	for _, op := range ops {
-		place := op.item.X
-		if op.item.Out != nil {
-			place = op.item.Out
+		if place := asmPlace(op); place != nil {
+			r := g.tmp("r")
+			g.w("%s %s = %s;", op.reg, r, op.local)
+			stores = append(stores, store{place, op.t, r})
 		}
-		if op.item.Dir == "in" || isBlank(place) {
-			continue
-		}
-		r := g.tmp("r")
-		g.w("%s %s = %s;", op.reg, r, op.local)
-		stores = append(stores, store{place, op.t, r})
 	}
 	for _, st := range stores {
 		g.asmStore(st.place, g.asmFromReg(st.val, st.t))
@@ -177,9 +210,10 @@ func (g *Gen) genAsm(s *ast.AsmStmt) {
 	g.w("}")
 }
 
-// asmOperand works out an operand's C: its register's type and
-// constraint, and the temporary of what it reads. It returns nil for
-// an explicit register written to _, which is a clobber.
+// asmOperand works out an operand: its type, its register's class,
+// and for the C its register's type and constraint, and the temporary
+// of what it reads. It returns nil for an explicit register written to
+// _, which is a clobber.
 func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 	op := &asmOp{item: it}
 	place := it.X
@@ -197,21 +231,13 @@ func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 	default:
 		op.t = g.subst(g.asmPlaceType(it.X))
 	}
-	float := false
 	if it.Reg != nil {
 		r := unescape(it.Reg.Lit)
-		float = strings.HasPrefix(r, "xmm") || (arch == "arm64" && strings.HasPrefix(r, "v"))
+		op.float = strings.HasPrefix(r, "xmm") || (arch == "arm64" && strings.HasPrefix(r, "v"))
 	} else {
-		float = it.Class.Name != "reg"
+		op.float = it.Class.Name != "reg"
 	}
-	switch {
-	case !float:
-		op.constraint = "r"
-	case arch == "amd64":
-		op.constraint = "x"
-	default:
-		op.constraint = "w"
-	}
+	op.constraint = asmClass(op, arch)
 	op.reg = "dx_u64"
 	if op.t != nil {
 		op.reg = g.cType(asmRegType(op.t))
@@ -220,6 +246,18 @@ func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 		op.tmp = g.tmp("ai")
 	}
 	return op
+}
+
+// asmClass is the constraint letter of an operand's register class,
+// which C and the IR spell alike.
+func asmClass(op *asmOp, arch string) string {
+	switch {
+	case !op.float:
+		return "r"
+	case arch == "amd64":
+		return "x"
+	}
+	return "w"
 }
 
 // asmPlaceType is the type of an output's place: the checker records
@@ -290,35 +328,41 @@ func asmCName(name string) string { return "o_" + name }
 // text doubled, a brace on amd64 escaped (C reads {a|b} there as a
 // choice of dialects), and each placeholder the operand's register in
 // the width of its type or its modifier's.
-func (g *Gen) asmTemplate(lines []string, named map[string]*asmOp, arch string) string {
-	var sb strings.Builder
-	brace := func(c byte) {
-		if arch == "amd64" {
-			sb.WriteByte('%')
+func (g *Gen) asmTemplate(p *asmPlan) string {
+	return asmText(p, func(c byte) string {
+		switch {
+		case c == '%':
+			return "%%"
+		case c == '\n':
+			return "\n\t"
+		case p.arch == "amd64" && (c == '|' || c == '{' || c == '}'):
+			return "%" + string(c)
 		}
-		sb.WriteByte(c)
-	}
-	text := strings.Join(lines, "\n")
+		return string(c)
+	}, func(op *asmOp, name, mod string) string {
+		return fmt.Sprintf("%%%s[%s]", asmModifier(op, mod, p.arch), asmCName(name))
+	})
+}
+
+// asmText walks the block's lines, joined by newlines: each byte of
+// the text, a brace of {{ or }} among them, goes through lit, and each
+// placeholder through hole.
+func asmText(p *asmPlan, lit func(c byte) string, hole func(op *asmOp, name, mod string) string) string {
+	var sb strings.Builder
+	text := strings.Join(p.lines, "\n")
 	for i := 0; i < len(text); i++ {
 		c := text[i]
 		switch {
-		case c == '%':
-			sb.WriteString("%%")
-		case c == '|' && arch == "amd64":
-			sb.WriteString("%|")
-		case c == '\n':
-			sb.WriteString("\n\t")
 		case (c == '{' || c == '}') && i+1 < len(text) && text[i+1] == c:
-			brace(c)
+			sb.WriteString(lit(c))
 			i++
 		case c == '{':
 			end := strings.IndexByte(text[i:], '}')
 			name, mod, _ := strings.Cut(text[i+1:i+end], ":")
-			op := named[name]
-			fmt.Fprintf(&sb, "%%%s[%s]", asmModifier(op, mod, arch), asmCName(name))
+			sb.WriteString(hole(p.named[name], name, mod))
 			i += end
 		default:
-			sb.WriteByte(c)
+			sb.WriteString(lit(c))
 		}
 	}
 	return sb.String()
@@ -329,7 +373,7 @@ func (g *Gen) asmTemplate(lines []string, named map[string]*asmOp, arch string) 
 // type.
 func asmModifier(op *asmOp, mod, arch string) string {
 	bits := 64
-	float := op.constraint != "r"
+	float := op.float
 	if op.t != nil {
 		bits = asmBits(asmRegType(op.t))
 	}
@@ -376,38 +420,4 @@ func asmBits(t types.Type) int {
 		}
 	}
 	return 64
-}
-
-// hasAsm reports whether a function's body holds an asm statement.
-func hasAsm(fn *ast.FuncDecl) bool {
-	found := false
-	var walk func(v reflect.Value)
-	walk = func(v reflect.Value) {
-		if found {
-			return
-		}
-		switch v.Kind() {
-		case reflect.Interface, reflect.Pointer:
-			if v.IsNil() {
-				return
-			}
-			if _, ok := v.Interface().(*ast.AsmStmt); ok {
-				found = true
-				return
-			}
-			walk(v.Elem())
-		case reflect.Struct:
-			for i := 0; i < v.NumField(); i++ {
-				if v.Type().Field(i).IsExported() {
-					walk(v.Field(i))
-				}
-			}
-		case reflect.Slice, reflect.Array:
-			for i := 0; i < v.Len(); i++ {
-				walk(v.Index(i))
-			}
-		}
-	}
-	walk(reflect.ValueOf(fn.Body))
-	return found
 }

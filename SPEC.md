@@ -287,10 +287,8 @@ compilers write memory back before the block and read it again after;
 without `preserves_flags` the flags are lost; without `nostack` an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a `volatile` access or an atomic.
-Implementation status: the C backend compiles the amd64 and arm64
-blocks, and under `-backend=llvm` a function with `asm` is compiled
-in the C unit (docs/asm.md, step 3); riscv64's are checked and not
-compiled (step 5).
+Implementation status: both backends compile the amd64 and arm64
+blocks; riscv64's are checked and not compiled (docs/asm.md, step 5).
 
 ### 2.8 Deterministic cleanup
 
@@ -980,6 +978,16 @@ is the one type parameter with a default value (§11.2): `T()` is its
 zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
+
+**A generic body may branch on its type parameter.** `match type T`, on
+a type parameter of the function or its receiver, names in each arm
+types `T`'s bounds allow, joined by `|`, and ends with `_`, since no
+bound is a list of types. An arm that names one type is checked with
+`T` that type, so in `f32 => return matmul_f32(a, b)` a `Tensor[T]` is
+a `Tensor[f32]`; each instance compiles the first arm that names its
+type, or `_`, and none of the others. A named number is its own type,
+not the one it is named over. This is how a kernel written once over
+`T` takes a vector path for `f32` (docs/tensors.md).
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
@@ -2884,7 +2892,11 @@ a whole body is, in constant memory and without `max_body`;
 returns an `Incoming` at the end of the last head, its timeout
 covering the connections, the redirects and the head and not the
 body, whose waits end with the caller's stop or context, and whose
-drop ends the call; a
+drop ends the call; `streaming` is a Response whose body a `Producer`
+makes after the head, a piece at a time, each piece one chunk asked
+for only once the one before is written, under its own write timeout,
+unframed to HTTP/1.0 and cut short when the producer fails or the
+server stops, and answered with 500 over HTTP/2; a
 Response's trailers are read after a chunked body, a `Body`'s by its
 `trailers`, and sent after one when a handler sets them, except to
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
@@ -2943,7 +2955,13 @@ slice of structs and read back as them through `fields[T]`, the
 struct checked against the frame before the first row with every
 field that does not fit listed; projections and views that share the
 columns' buffers by count, `concat`, and `format` in Polars's layout;
-a column's values lent as a slice borrowed from it); `protobuf` (protocol buffers: a wire Writer and Reader a
+a column's values lent as a slice borrowed from it; expressions, values
+built from `col` and literals with `+ - * /` and methods, checked
+against the frame's types before any row is computed, the operands of
+one type but for an integer in a decimal's place, integer overflow and
+division by zero errors and not traps, decimals exact unless a scale
+and a rounding are named, a null in an operand a null in the result;
+`filter`, `with_column` and `project`); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -3103,9 +3121,18 @@ transaction, committed when it returns Ok and rolled back when it
 returns Err, and what the function returns in its Ok is the result of
 `transaction`, whatever its type; a `Tx` that is dropped any other way, an early return or
 a panic, rolls back in its destructor; `nested` does the same with a
-savepoint. A Conn keeps the statements it has prepared, by their
+savepoint. `migrate` applies, in order, each `migration(version,
+name, text)` of a list that the table `deox_migrations` does not
+record, each in its own transaction with its row, so a failure leaves
+the database at the migration before it; an applied migration whose
+text's SHA-256 has changed, a database at a version the list does not
+have and a list out of order are errors of kind `Arguments`, before
+anything is applied. There are no down migrations. A Conn keeps the
+statements it has prepared, by their
 text. A driver is a package that implements the `DriverConn` and
-`DriverStmt` interfaces and returns `sql.connect` of the first.
+`DriverStmt` interfaces and returns `sql.connect` of the first;
+`DriverConn.split` cuts a text into its statements by the database's
+rules, which is how `migrate` runs a text of several.
 `sqlite` is the driver for SQLite: a binding to the system's
 libsqlite3 through the FFI, linked only into programs that import it.
 `open`, `open_memory` and `open_with` an `Options` (read-only, create,
@@ -3115,7 +3142,9 @@ by a struct whose destructor frees it, and a statement holds a counted
 handle on its database, so the database is closed after its last
 statement is finalized and a Rows or a Stmt that outlives its Conn
 reads on rather than touch freed memory. A text of more than one
-statement is refused whole. A Decimal is stored as its exact text and
+statement is refused whole; `split` cuts one at each `;` after which
+`sqlite3_complete` says a statement is whole, so strings, comments and
+trigger bodies keep theirs. A Decimal is stored as its exact text and
 a Time as RFC 3339. A call into SQLite holds its runtime worker until
 it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
@@ -3637,7 +3666,7 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
 `windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
-`riscv64`, which pairs with `linux` alone for now, and `wasm32`, which
+`riscv64`, which pairs with `linux` and `none` alone for now, and `wasm32`, which
 pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
@@ -3815,6 +3844,8 @@ Calling C is a first-class, zero-marshalling operation:
 - A foreign function is declared with its C signature and called directly.
 - A struct marked as C-layout has exactly the layout the platform C ABI gives
   it, so it can be passed to and received from C by pointer or by value.
+  A struct of floats only, as SDL3's `SDL_FPoint` is, is passed as C
+  passes it, in floating-point registers where the ABI says so.
   `@c @packed` asks for every field at the next byte, as C's `packed`
   attribute does, and `@c @align(n)` for an alignment of n bytes; a
   field of a packed struct is a number, a bool, a raw pointer or a value
@@ -4624,6 +4655,7 @@ later steps.
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
+  | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
