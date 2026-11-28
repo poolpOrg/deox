@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>operators.md</b></nav>
 <main>
 <h1 id="operators-with-a-scalar-a-design-sketch"><a href="#operators-with-a-scalar-a-design-sketch">Operators with a scalar: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 7 are not built and not decided;
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done, steps 5 to 7 are not built and not decided;
 the <em>Done</em> paragraphs say what was built and how it is tested. It is written to find out how far
 the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what <code>*</code> means from one
@@ -405,10 +405,34 @@ without <code>index</code> or disagreeing with it, a change through <code>ref</c
 SYNTAX.md §5 and §14 say the rule. The tree-sitter grammar reads
 <code>-&gt; borrow mut</code>.</p>
 </li>
-<li><strong>The named powers.</strong> <code>T.pow</code>, <code>checked_pow</code>, <code>wrapping_pow</code> and
+<li>
+<p><strong>The named powers.</strong> <code>T.pow</code>, <code>checked_pow</code>, <code>wrapping_pow</code> and
 <code>saturating_pow</code> on every integer type, in the checker and both
 backends; <code>math.ipow</code> kept as a call of <code>int.pow</code>. Test: every width,
-overflow trapping at its boundary, in both backends.</li>
+overflow trapping at its boundary, in both backends.</p>
+<p><em>Done.</em> <code>IntOp</code> in internal/checker/expr.go names <code>pow</code> beside
+<code>add</code>, <code>sub</code> and <code>mul</code>, with no mode for the one that traps, and
+<code>intOp</code> checks the call: the base of the type named, the exponent a
+<code>u64</code>, and the result a <code>T</code>, or an <code>Option[T]</code> for <code>checked_pow</code>. A
+signed exponent is refused with the conversion to write, and so are
+a number with a unit, whose power would have another unit, and a
+secret, as the power is a loop over the exponent's bits. The power
+is by squaring, squaring only while bits are left, so an overflow is
+exact: once a square overflows the power does too. The C backend
+calls <code>dx_pow_S</code> and <code>dx_pow_overflow_S</code> of each width
+(internal/cgen/runtime/deox_core.h, <code>genPow</code> in body.go), the LLVM
+backend writes the loop in line (<code>pow</code> in llvm.go), and the
+compiler's evaluator computes it modulo 2^bits for the wrapping
+form (<code>intKind.pow</code> in eval.go). <code>math.ipow</code> is <code>int.pow(base, exp
+as u64)</code>. Tested by ok/powers.dx under both backends, in
+<code>TestPrograms</code> and <code>TestLLVMBackend</code>: every width at its boundary,
+(-2)^(w-1) fitting and 2^(w-1) or 2^w not, each form past it, the
+exponents 0 and <code>u64.max</code> against Python, values the compiler
+computed equal to the run time's (and held static data by
+<code>TestStaticData</code>), and a trap at each width; by err/intops.dx and
+<code>TestSecrets</code> for the refusals. SPEC §4.3 and §4.6 and SYNTAX.md §14
+say the rule.</p>
+</li>
 <li>**<code>**</code>.** The token (internal/lexer, internal/token), its precedence
 and the two refusals (internal/parser), the formatter, and the
 checker's three cases. Test: lexer and parser tests, <code>deox fmt</code>

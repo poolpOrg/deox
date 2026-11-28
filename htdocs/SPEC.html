@@ -1474,6 +1474,16 @@ conversions are: <code>u64.wrapping_mul(a, b)</code> keeps the low bits,
 <code>u8.saturating_add(a, b)</code> clamps to the type's range, and
 <code>i32.checked_sub(a, b)</code> is an <code>Option[i32]</code>, <code>None</code> where the others
 would differ from the true result. Both operands have the type named.</li>
+<li>An integer power is named on the type too: <code>i64.pow(x, n)</code> is <code>x</code>
+multiplied by itself <code>n</code> times, <code>1</code> for <code>n == 0</code>, and traps on
+overflow as <code>*</code> does; <code>wrapping_pow</code>, <code>saturating_pow</code> and
+<code>checked_pow</code> are its forms that do not trap, as for the other
+arithmetic. The exponent is a <code>u64</code>, so a signed one is converted,
+<code>n as u64</code>, which traps on a negative <code>n</code> (§4.4). A number with a
+unit (§3.3) has no power, as the power's unit would not be the
+base's, and a <code>Secret[T]</code> (§4.6) has none either, as the power is a
+loop over the exponent's bits. <code>math.ipow(b, e)</code> is <code>int.pow(b, e as
+u64)</code>.</li>
 <li>Negating the smallest value of a signed type traps, as subtracting it
 from zero does; <code>-128</code> written as an <code>i8</code> is a constant, not a negation.</li>
 <li><strong>Integers of different types compare by value.</strong> <code>==</code>, <code>!=</code>, <code>&lt;</code>,
@@ -1625,8 +1635,8 @@ output, except through <code>declassify(s)</code>, the prelude function that
 gives the <code>T</code> inside. Code that handles keys is held by the checker to
 the rules constant-time code is written by (docs/secrets.md):</p>
 <ul>
-<li><code>&amp; | ^ ~</code> on secrets, the wrapping forms of §4.3, and shifts by a
-public count give secrets. A shift by a secret count is an error.</li>
+<li><code>&amp; | ^ ~</code> on secrets, the wrapping forms of §4.3 but the power, and
+shifts by a public count give secrets. A shift by a secret count is an error.</li>
 <li><code>+ - *</code> and unary <code>-</code> on a secret are errors, whose message gives the
 wrapping form: the trap is a branch on the operands. So are the
 checked and saturating forms.</li>

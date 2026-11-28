@@ -385,6 +385,41 @@ static inline dx_i128 dx_mul_i128(dx_i128 a, dx_i128 b) {
 	return r;
 }
 
+/* a to the power n by squaring, and whether it left T's range: the
+ * low bits are right either way. Once a square overflows the power
+ * does too, as its magnitude is at least the square's. */
+#define DX_POW(T, S, MULO)                                                \
+	static inline bool dx_pow_overflow_##S(T a, dx_u64 n, T *r) {         \
+		T p = 1;                                                          \
+		bool over = false;                                                \
+		while (n) {                                                       \
+			if (n & 1) over |= MULO(p, a, &p);                            \
+			n >>= 1;                                                      \
+			if (n) over |= MULO(a, a, &a);                                \
+		}                                                                 \
+		*r = p;                                                           \
+		return over;                                                      \
+	}                                                                     \
+	static inline T dx_pow_##S(T a, dx_u64 n) {                           \
+		T r;                                                              \
+		if (__builtin_expect(dx_pow_overflow_##S(a, n, &r), 0)) dx_panic_cstr("integer overflow in pow"); \
+		return r;                                                         \
+	}
+DX_POW(dx_int, int, __builtin_mul_overflow)
+DX_POW(dx_uint, uint, __builtin_mul_overflow)
+DX_POW(dx_size, size, __builtin_mul_overflow)
+DX_POW(dx_offset, offset, __builtin_mul_overflow)
+DX_POW(dx_i8, i8, __builtin_mul_overflow)
+DX_POW(dx_i16, i16, __builtin_mul_overflow)
+DX_POW(dx_i32, i32, __builtin_mul_overflow)
+DX_POW(dx_i64, i64, __builtin_mul_overflow)
+DX_POW(dx_u8, u8, __builtin_mul_overflow)
+DX_POW(dx_u16, u16, __builtin_mul_overflow)
+DX_POW(dx_u32, u32, __builtin_mul_overflow)
+DX_POW(dx_u64, u64, __builtin_mul_overflow)
+DX_POW(dx_u128, u128, __builtin_mul_overflow)
+DX_POW(dx_i128, i128, dx_mul_overflow_i128)
+
 static inline dx_int dx_neg_int(dx_int a) {
 	if (__builtin_expect(a == INT64_MIN, 0)) dx_panic_cstr("integer overflow in negation");
 	return -a;

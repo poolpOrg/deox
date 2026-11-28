@@ -156,6 +156,13 @@ func testComputedData(t *testing.T) {
 			t.Errorf("%s is assigned at start-up", name)
 		}
 	}
+	c = generateFile(t, "../checker/testdata/ok/powers.dx", "", nil)
+	body = initBody(t, c, "dxg_init")
+	for _, name := range []string{"built", "built_u", "built_none"} {
+		if staticInit(c, name) == "" || strings.Contains(body, "dxg_"+name+" = ") {
+			t.Errorf("the powers in %s are not computed by the compiler", name)
+		}
+	}
 	c = generateFile(t, "../checker/testdata/ok/evaltrap.dx", "", nil)
 	if staticInit(c, "fine") != "200" {
 		t.Errorf("fine is not the static constant 200")

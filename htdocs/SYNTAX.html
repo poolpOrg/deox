@@ -952,7 +952,9 @@ A change of scale is named on the type it goes to:
 <code>i64[eur_cent].rescale(price)</code> of an <code>i64[EUR]</code> by 100.</li>
 <li>Arithmetic that does not trap is a call on the type (SPEC §4.3):
 <code>u64.wrapping_mul(a, b)</code>, <code>u8.saturating_add(a, b)</code>,
-<code>i32.checked_sub(a, b)</code>, each for <code>add</code>, <code>sub</code> and <code>mul</code>.</li>
+<code>i32.checked_sub(a, b)</code>, each for <code>add</code>, <code>sub</code> and <code>mul</code>. The power
+is named the same way, <code>i64.pow(x, n)</code>, which traps, and
+<code>wrapping_pow</code>, <code>saturating_pow</code> and <code>checked_pow</code>, with <code>n</code> a <code>u64</code>.</li>
 <li>A conversion is written <code>x as T</code>, not as a call: <code>x as i32</code> widens
 or traps on narrowing (SPEC §4.4). The two that change the value are
 calls on the type: <code>i8.truncate(x)</code> chops bits; <code>u8.saturate(x)</code> clamps,

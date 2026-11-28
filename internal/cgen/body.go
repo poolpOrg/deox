@@ -4971,9 +4971,13 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 	t := g.subst(ci.ConvType)
 	ct := g.cType(t)
 	mode, op, _ := checker.IntOp(ci.Conv)
-	bits, signed, _ := intLimits(types.Underlying(t).(*types.Basic))
+	bt := types.Underlying(t).(*types.Basic)
+	bits, signed, _ := intLimits(bt)
 	a := g.genExpr(ci.Args[0], false)
 	b := g.genExpr(ci.Args[1], false)
+	if op == "pow" {
+		return g.genPow(x, ci, bt, mode, a, b)
+	}
 	if mode == "wrapping" {
 		// Unsigned arithmetic wraps in C, and its low bits are those
 		// of the signed result; wide enough that nothing is promoted
@@ -5012,6 +5016,34 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 		bound = fmt.Sprintf("((%s < 0) != (%s < 0) ? %s : %s)", va, vb, lo, hi)
 	}
 	return fmt.Sprintf("%s%s ? %s : %s; })", head, over, bound, vr)
+}
+
+// genPow is T.pow(a, n) and its kin, through the runtime's power by
+// squaring: the trapping one traps, the others read its overflow.
+func (g *Gen) genPow(x *ast.CallExpr, ci *checker.CallInfo, bt *types.Basic, mode, a, n string) string {
+	t := g.subst(ci.ConvType)
+	ct := g.cType(t)
+	if mode == "" {
+		return fmt.Sprintf("dx_pow_%s(%s, (dx_u64)%s)", bt.Name, a, n)
+	}
+	va, vn, vr := g.tmp("a"), g.tmp("n"), g.tmp("r")
+	head := fmt.Sprintf("({ %s %s = %s; dx_u64 %s = %s; %s %s; bool over_%s = dx_pow_overflow_%s(%s, %s, &%s); ", ct, va, a, vn, n, ct, vr, vr, bt.Name, va, vn, vr)
+	switch mode {
+	case "wrapping":
+		return head + vr + "; })"
+	case "checked":
+		ot := g.typeOf(x)
+		return fmt.Sprintf("%sover_%s ? %s : %s; })", head, vr, g.optNone(ot), g.optSome(ot, vr))
+	}
+	bits, signed, _ := intLimits(bt)
+	lo, hi := intBounds(bits, signed)
+	lo, hi = fmt.Sprintf("((%s)%s)", ct, lo), fmt.Sprintf("((%s)%s)", ct, hi)
+	// A negative base to an odd power passed the low bound.
+	bound := hi
+	if signed {
+		bound = fmt.Sprintf("(%s < 0 && (%s & 1) ? %s : %s)", va, vn, lo, hi)
+	}
+	return fmt.Sprintf("%sover_%s ? %s : %s; })", head, vr, bound, vr)
 }
 
 // genEnumOp emits an enum ordinal operation (SPEC §3.2). An enum's tag

@@ -1,7 +1,7 @@
 # Operators with a scalar: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done, steps 4 to 7 are not built and not decided;
+Status: a sketch, being built step by step. Steps 1 to 4 of "How it
+would be built" are done, steps 5 to 7 are not built and not decided;
 the *Done* paragraphs say what was built and how it is tested. It is written to find out how far
 the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what `*` means from one
@@ -420,6 +420,29 @@ Each step stands alone, with its own test:
    `saturating_pow` on every integer type, in the checker and both
    backends; `math.ipow` kept as a call of `int.pow`. Test: every width,
    overflow trapping at its boundary, in both backends.
+
+   *Done.* `IntOp` in internal/checker/expr.go names `pow` beside
+   `add`, `sub` and `mul`, with no mode for the one that traps, and
+   `intOp` checks the call: the base of the type named, the exponent a
+   `u64`, and the result a `T`, or an `Option[T]` for `checked_pow`. A
+   signed exponent is refused with the conversion to write, and so are
+   a number with a unit, whose power would have another unit, and a
+   secret, as the power is a loop over the exponent's bits. The power
+   is by squaring, squaring only while bits are left, so an overflow is
+   exact: once a square overflows the power does too. The C backend
+   calls `dx_pow_S` and `dx_pow_overflow_S` of each width
+   (internal/cgen/runtime/deox_core.h, `genPow` in body.go), the LLVM
+   backend writes the loop in line (`pow` in llvm.go), and the
+   compiler's evaluator computes it modulo 2^bits for the wrapping
+   form (`intKind.pow` in eval.go). `math.ipow` is `int.pow(base, exp
+   as u64)`. Tested by ok/powers.dx under both backends, in
+   `TestPrograms` and `TestLLVMBackend`: every width at its boundary,
+   (-2)^(w-1) fitting and 2^(w-1) or 2^w not, each form past it, the
+   exponents 0 and `u64.max` against Python, values the compiler
+   computed equal to the run time's (and held static data by
+   `TestStaticData`), and a trap at each width; by err/intops.dx and
+   `TestSecrets` for the refusals. SPEC §4.3 and §4.6 and SYNTAX.md §14
+   say the rule.
 5. **`**`.** The token (internal/lexer, internal/token), its precedence
    and the two refusals (internal/parser), the formatter, and the
    checker's three cases. Test: lexer and parser tests, `deox fmt`
