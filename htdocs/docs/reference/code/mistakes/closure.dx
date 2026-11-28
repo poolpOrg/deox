@@ -1,4 +1,0 @@
-fn main() {
-    let f = |x: int| x * 2
-    print(f"{f(2)}")
-}
