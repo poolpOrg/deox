@@ -566,6 +566,20 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		tramp := g.uniqueName("dxs_with_stack")
 		fmt.Fprintf(&g.funcs, "struct %s_args { %s *f; %s r; };\nstatic void %s(void *p) { struct %s_args *a = p; a->r = a->f->fn(a->f->env); }\n", tramp, fnT, rt, tramp, tramp)
 		body = fmt.Sprintf("struct %s_args a = { .f = &p_f };\n\tdx_with_stack(p_bytes, %s, &a);\n\treturn a.r;", tramp, tramp)
+	case "runtime..main_thread":
+		// As with_stack: the closure crosses the move by address.
+		fnT := g.cType(sig.Params[0].Type)
+		tramp := g.uniqueName("dxs_main_thread")
+		fmt.Fprintf(&g.funcs, "static void %s(void *p) { %s *f = p; f->fn(f->env); }\n", tramp, fnT)
+		body = fmt.Sprintf("dx_main_thread(%s, &p_f);", tramp)
+	case "runtime..main_thread_get":
+		fnT := g.cType(sig.Params[0].Type)
+		rt := g.cType(sig.Result)
+		tramp := g.uniqueName("dxs_main_thread")
+		fmt.Fprintf(&g.funcs, "struct %s_args { %s *f; %s r; };\nstatic void %s(void *p) { struct %s_args *a = p; a->r = a->f->fn(a->f->env); }\n", tramp, fnT, rt, tramp, tramp)
+		body = fmt.Sprintf("struct %s_args a = { .f = &p_f };\n\tdx_main_thread(%s, &a);\n\treturn a.r;", tramp, tramp)
+	case "runtime..is_main_thread":
+		body = "return dx_is_main_thread();"
 	case "runtime..live_boxes":
 		body = "return dx_box_live();"
 	case "runtime..start_cpu_profile", "runtime..write_heap_profile":

@@ -1,0 +1,75 @@
+@build(os != "none" && os != "wasi")
+
+// runtime.main_thread. The thread itself is checked against the
+// system's own answer in main_thread_darwin_test.dx and
+// main_thread_linux_test.dx; here, what is said of the task.
+
+import "sync"
+import "time"
+
+@test fn only_inside_main_thread() {
+    assert(!is_main_thread(), "outside")
+    main_thread(fn() { assert(is_main_thread(), "inside") })
+    assert(!is_main_thread(), "outside again")
+}
+
+@test fn main_thread_holds_across_waits() {
+    let ch = chan int(0)
+    let cell = sync.mutex(0)
+    main_thread(fn() {
+        let tx = ch.copy()
+        spawn fn() { tx <- 7 }
+        let v = <-ch or -1
+        assert(v == 7 && is_main_thread(), "after a receive")
+        time.sleep(2 * time.millisecond)
+        assert(is_main_thread(), "after a sleep")
+        cell.lock(fn(n) { n += 1 })
+        assert(is_main_thread(), "after a lock")
+        main_thread(fn() { assert(is_main_thread(), "nested") })
+        assert(is_main_thread(), "after the nested call")
+    })
+}
+
+@test fn main_thread_get_returns() {
+    let base = 40
+    assert(main_thread_get(fn() -> int => base + 2) == 42, "the result")
+}
+
+fn take_turn(inside: own sync.AtomicInt, done: own sync.WaitGroup) {
+    main_thread(fn() {
+        assert(inside.add(1) == 1, "two tasks hold the main thread")
+        time.sleep(500 * time.microsecond)
+        assert(is_main_thread(), "after a sleep")
+        discard inside.add(-1)
+    })
+    done.done()
+}
+
+@test fn tasks_take_turns() {
+    let inside = sync.atomic(0)
+    let done = sync.wait_group()
+    done.add(6)
+    for _ in 0..6 { spawn take_turn(inside.copy(), done.copy()) }
+    done.wait()
+}
+
+fn spin_until(flag: own sync.AtomicInt, done: own sync.WaitGroup) {
+    flag.store(1)
+    done.done()
+}
+
+// What the main thread runs holds no worker: another task runs while
+// it computes without parking.
+@test fn others_run_meanwhile() {
+    let flag = sync.atomic(0)
+    let done = sync.wait_group()
+    done.add(1)
+    main_thread(fn() {
+        spawn spin_until(flag.copy(), done.copy())
+        let start = time.now()
+        while flag.load() == 0 {
+            assert(time.since(start) < 10 * time.second, "the other task never ran")
+        }
+    })
+    done.wait()
+}

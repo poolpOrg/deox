@@ -275,7 +275,8 @@ static void dx_backtrace(void);
 enum { DX_THR_WORKER, DX_THR_TIMER, DX_THR_POLLER };
 enum {
 	DX_WAIT_NONE, DX_WAIT_CHAN_SEND, DX_WAIT_CHAN_RECV, DX_WAIT_SELECT, DX_WAIT_FOREVER,
-	DX_WAIT_SLEEP, DX_WAIT_FD, DX_WAIT_WG, DX_WAIT_MUTEX
+	DX_WAIT_SLEEP, DX_WAIT_FD, DX_WAIT_WG, DX_WAIT_MUTEX,
+	DX_WAIT_MAIN_THREAD /* not in dx_debug_layout: the scripts say "parked" */
 };
 static void dx_prof_init(void);
 static void dx_prof_thread_start(int kind, void *worker);
@@ -535,6 +536,11 @@ struct dx_task {
 	uintptr_t task_fp;
 	volatile bool swapping;
 	dx_atomic *scope; /* the task scope's cancellation flag (dx_spawn_scoped), or NULL */
+	/* runtime.main_thread: how deep the task is in calls of it, while it
+	 * holds the program's first thread or waits for it (dx_host);
+	 * host_next links the waiters. */
+	int host;
+	dx_task *host_next;
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
 #endif
@@ -749,8 +755,8 @@ int dx_exit_code;
  * called, so that exit handlers, C's and the libraries', do not run
  * under threads still at work, and a leak checker finds no thread
  * abandoned with what the C library allocated for it. threads holds
- * the workers by id, worker 0 being the program's first thread, then
- * the poller and the timer. */
+ * the program's first thread (DX_HOST_THREAD, dx_host_loop), then the
+ * workers by id, then the poller and the timer. */
 typedef struct dx_rt_thread {
 	pthread_t th;
 	bool started; /* by pthread_create, and not yet joined or detached */
@@ -764,8 +770,11 @@ static struct {
 	pthread_cond_t cv;
 	dx_rt_thread *threads;
 	int n;
-	bool handoff; /* worker 0 is to finish: join the rest, call exit */
+	bool handoff; /* the first thread is to finish: join the rest, call exit */
 } dx_stop = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+/* The program's first thread's place in dx_stop.threads. */
+#define DX_HOST_THREAD 0
 
 static inline bool dx_stopping(void) { return atomic_load_explicit(&dx_stop.on, memory_order_relaxed) != 0; }
 
@@ -917,8 +926,28 @@ static void dx_ready(dx_task *t) {
 	dx_sim_push(t);
 }
 #else
+/* The program's first thread is no worker: it runs the task that holds
+ * it through runtime.main_thread, and nothing else (dx_host_loop).
+ * Under mu: the tasks waiting for it, in the order they asked, and
+ * whether the holder, parked, has been readied since. */
+static struct {
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	dx_task *head, *tail;
+	bool woken;
+} dx_host = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+
 static void dx_ready(dx_task *t) {
 	t->state = DX_RUNNABLE;
+	if (t->host > 0) {
+		/* It holds the first thread, which alone runs it. */
+		pthread_mutex_lock(&dx_host.mu);
+		dx_host.woken = true;
+		pthread_cond_signal(&dx_host.cv);
+		pthread_mutex_unlock(&dx_host.mu);
+		return;
+	}
 	dx_worker *w = dx_cur_worker;
 	dx_proc *p = w == NULL ? NULL : w->p;
 	if (p == NULL) {
@@ -1493,7 +1522,8 @@ void dx_foreign_call(void (*fn)(void *), void *arg) {
 	t->foreign--;
 	t->task_sp = saved_sp;
 	t->task_fp = saved_fp;
-	if (!dx_proc_retake(w, call) && t->callback == 0) dx_proc_lost(w, t);
+	/* A thread that left no proc (the first one, dx_host_loop) lost none. */
+	if (call != 0 && !dx_proc_retake(w, call) && t->callback == 0) dx_proc_lost(w, t);
 }
 
 void dx_callback_call(void (*fn)(void *), void *arg) {
@@ -1562,6 +1592,10 @@ void dx_yield(void) {
 	 * switching away over them (dx_park panics for the same reason). A
 	 * yield only offers the processor, so here it offers nothing. */
 	if (t->callback > 0) return;
+#ifndef DX_SIM
+	/* Nothing but this task runs on the first thread while it holds it. */
+	if (t->host > 0) return;
+#endif
 	t->state = DX_RUNNABLE;
 	dx_asan_to_worker(t, false);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
@@ -1615,6 +1649,9 @@ static bool dx_stop_begin(int code) {
 	pthread_mutex_lock(&dx_mon.mu);
 	for (dx_worker *w = dx_mon.spares; w != NULL; w = w->spare_next) pthread_cond_signal(&w->cv);
 	pthread_mutex_unlock(&dx_mon.mu);
+	pthread_mutex_lock(&dx_host.mu);
+	pthread_cond_signal(&dx_host.cv);
+	pthread_mutex_unlock(&dx_host.mu);
 	dx_timer_stop();
 	dx_poll_stop();
 #endif
@@ -1673,11 +1710,11 @@ __attribute__((noreturn)) static void dx_stop_finish(int self) {
 	exit(dx_stop.code);
 }
 
-/* A worker has left its loop, on its own thread and stack. The worker
- * that began the end waits for the others; exit itself is called on
- * the program's first thread when that one is free to, since it is the
- * one thread that cannot be joined, and by the beginner otherwise.
- * Returns on a thread that is to end. */
+/* A worker, or the first thread (dx_host_loop), has left its loop, on
+ * its own thread and stack. The thread that began the end waits for the
+ * others; exit itself is called on the program's first thread when that
+ * one is free to, since it is the one thread that cannot be joined, and
+ * by the beginner otherwise. Returns on a thread that is to end. */
 static void dx_worker_end(dx_worker *w) {
 	int self = w->id;
 	pthread_mutex_lock(&dx_stop.mu);
@@ -1685,16 +1722,16 @@ static void dx_worker_end(dx_worker *w) {
 	pthread_cond_broadcast(&dx_stop.cv);
 	if (w->ending) {
 		dx_stop_wait(self);
-		if (self == 0 || !dx_stop.threads[0].done) dx_stop_finish(self);
+		if (self == DX_HOST_THREAD || !dx_stop.threads[DX_HOST_THREAD].done) dx_stop_finish(self);
 		dx_stop.handoff = true;
 		pthread_cond_broadcast(&dx_stop.cv);
 		pthread_mutex_unlock(&dx_stop.mu);
 		return;
 	}
-	if (self == 0) {
+	if (self == DX_HOST_THREAD) {
 		/* Until the beginner hands over, or ends the process itself. */
 		while (!dx_stop.handoff) pthread_cond_wait(&dx_stop.cv, &dx_stop.mu);
-		dx_stop_finish(0);
+		dx_stop_finish(DX_HOST_THREAD);
 	}
 	pthread_mutex_unlock(&dx_stop.mu);
 }
@@ -1923,7 +1960,146 @@ static void *dx_worker_main(void *p) {
 
 #ifdef DX_SIM
 __attribute__((noreturn)) static void dx_sim_run(void (*fn)(void *), void *arg, dx_size main_stack);
+
+/* Every task is on the first thread already, but one at a time holds
+ * it, as without simulation: the others wait their turn, in order. */
+static struct {
+	dx_task *holder, *head, *tail;
+} dx_sim_host;
+
+void dx_main_thread(void (*fn)(void *), void *arg) {
+	dx_task *t = dx_current();
+	if (t == NULL) dx_panic_cstr("runtime.main_thread is called outside any task, on a thread of C's own: call it from a task");
+	if (t->host > 0) {
+		t->host++;
+		fn(arg);
+		t->host--;
+		return;
+	}
+	if (t->callback > 0) dx_panic_cstr("a callback from C cannot move to the main thread: call runtime.main_thread before the foreign call");
+	if (dx_sim_host.holder != NULL) {
+		if (dx_sim_host.tail != NULL) dx_sim_host.tail->host_next = t;
+		else dx_sim_host.head = t;
+		dx_sim_host.tail = t;
+		/* The holder hands it over (below). */
+		dx_park(DX_WAIT_MAIN_THREAD, NULL, NULL, 0);
+	} else {
+		dx_sim_host.holder = t;
+	}
+	t->host = 1;
+	fn(arg);
+	t->host = 0;
+	dx_task *next = dx_sim_host.head;
+	dx_sim_host.holder = next;
+	if (next != NULL) {
+		dx_sim_host.head = next->host_next;
+		if (dx_sim_host.head == NULL) dx_sim_host.tail = NULL;
+		next->host_next = NULL;
+		dx_ready(next);
+	}
+}
+#else
+/* The program's first thread, once the workers are started: it waits
+ * for a task that asks for it (dx_main_thread), runs that task and no
+ * other until the task lets it go, then waits for the next. It holds no
+ * proc, as a thread back from a foreign call that was taken from does
+ * not: what its task readies goes to the global queue, and the monitor
+ * has nothing to take from it. Its task parks here, and dx_ready, which
+ * sees the task's host count, wakes this thread to run it again. */
+static void dx_host_loop(void) {
+	dx_worker *w = calloc(1, sizeof *w);
+	if (w == NULL) dx_panic_cstr("out of memory");
+	w->id = DX_HOST_THREAD;
+	pthread_cond_init(&w->cv, NULL);
+	dx_cur_worker = w;
+	dx_prof_thread_start(DX_THR_WORKER, w);
+	pthread_mutex_lock(&dx_host.mu);
+	for (;;) {
+		while (dx_host.head == NULL && !dx_stopping()) pthread_cond_wait(&dx_host.cv, &dx_host.mu);
+		if (dx_stopping()) break;
+		dx_task *t = dx_host.head;
+		dx_host.head = t->host_next;
+		if (dx_host.head == NULL) dx_host.tail = NULL;
+		t->host_next = NULL;
+		dx_host.woken = false;
+		pthread_mutex_unlock(&dx_host.mu);
+		for (;;) {
+			w->current = t;
+			t->state = DX_RUNNING;
+			dx_asan_to_task(w, t);
+			dx_ctx_switch(&w->ctx, &t->ctx);
+			dx_asan_in_worker(w);
+			w->current = NULL;
+			bool released = t->host == 0;
+			if (t->unlock_after) {
+				pthread_mutex_t **m = t->unlock_after;
+				int n = t->unlock_count;
+				t->unlock_after = NULL;
+				t->unlock_count = 0;
+				for (int i = 0; i < n; i++) pthread_mutex_unlock(m[i]);
+			}
+			if (released) {
+				/* Back to the workers, now that it is off this stack. */
+				dx_global_push(t);
+				break;
+			}
+			/* It parked, or ended the process (dx_exit). */
+			pthread_mutex_lock(&dx_host.mu);
+			while (!dx_host.woken && !dx_stopping()) pthread_cond_wait(&dx_host.cv, &dx_host.mu);
+			dx_host.woken = false;
+			pthread_mutex_unlock(&dx_host.mu);
+			if (dx_stopping()) goto end;
+		}
+		pthread_mutex_lock(&dx_host.mu);
+	}
+	pthread_mutex_unlock(&dx_host.mu);
+end:
+	dx_worker_end(w);
+	/* The end of the process was begun elsewhere and its beginner will
+	 * call exit; this thread has nothing left to do, and returning to
+	 * main would be a second exit. */
+	for (;;) dx_os_pause();
+}
+
+/* runtime.main_thread: the task moves onto the program's first thread,
+ * runs fn there and only there, parks included, and moves back. A task
+ * that already holds the thread runs fn at once; one that asks while
+ * another holds it waits its turn. */
+void dx_main_thread(void (*fn)(void *), void *arg) {
+	dx_task *t = dx_current();
+	if (t == NULL) dx_panic_cstr("runtime.main_thread is called outside any task, on a thread of C's own: call it from a task");
+	if (t->host > 0) {
+		t->host++;
+		fn(arg);
+		t->host--;
+		return;
+	}
+	if (t->callback > 0) dx_panic_cstr("a callback from C cannot move to the main thread: call runtime.main_thread before the foreign call");
+	pthread_mutex_lock(&dx_host.mu);
+	if (dx_host.tail != NULL) dx_host.tail->host_next = t;
+	else dx_host.head = t;
+	dx_host.tail = t;
+	pthread_cond_signal(&dx_host.cv);
+	t->host = 1;
+	/* Unlocked once the task is off this worker's stack: only then can
+	 * the first thread take it. */
+	pthread_mutex_t *mu = &dx_host.mu;
+	dx_park(DX_WAIT_MAIN_THREAD, NULL, &mu, 1);
+	fn(arg);
+	t->host = 0;
+	t->state = DX_RUNNABLE;
+	dx_asan_to_worker(t, false);
+	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
+	dx_asan_in_task(t);
+}
 #endif
+
+/* Whether the task runs on the program's first thread for
+ * runtime.main_thread. */
+bool dx_is_main_thread(void) {
+	dx_task *t = dx_current();
+	return t != NULL && t->host > 0;
+}
 
 void dx_run(void (*fn)(void *), void *arg) {
 	dx_valgrind = DX_VALGRIND_REQUEST(0, DX_VG_RUNNING_ON_VALGRIND, 0, 0) != 0;
@@ -1975,7 +2151,7 @@ void dx_run(void (*fn)(void *), void *arg) {
 		if (p->seen == NULL) dx_panic_cstr("out of memory");
 		pthread_mutex_init(&p->mu, NULL);
 		dx_sched.procs[i] = p;
-		w->id = i;
+		w->id = i + 1;
 		w->p = p;
 		pthread_cond_init(&w->cv, NULL);
 		workers[i] = w;
@@ -1990,8 +2166,8 @@ void dx_run(void (*fn)(void *), void *arg) {
 	if (dx_mon.max_threads < n) dx_mon.max_threads = n;
 	dx_mon.seen = calloc((dx_size)n, sizeof *dx_mon.seen);
 	dx_mon.streak = calloc((dx_size)n, sizeof *dx_mon.streak);
-	dx_stop.n = n + 2;
-	dx_stop.threads = calloc((dx_size)dx_mon.max_threads + 2, sizeof(dx_rt_thread));
+	dx_stop.n = n + 3;
+	dx_stop.threads = calloc((dx_size)dx_mon.max_threads + 3, sizeof(dx_rt_thread));
 	if (dx_mon.seen == NULL || dx_mon.streak == NULL || dx_stop.threads == NULL) dx_panic_cstr("out of memory");
 	dx_poll_init();
 	dx_timer_init();
@@ -2000,21 +2176,19 @@ void dx_run(void (*fn)(void *), void *arg) {
 	dx_main_task_ptr = main_task;
 	dx_prof_init();
 	dx_global_push(main_task);
-	for (int i = 1; i < n; i++) {
+	for (int i = 0; i < n; i++) {
 		dx_worker *w = workers[i];
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
 		/* Foreign code runs on this stack: give it what a C program's main
 		 * thread would have. */
 		pthread_attr_setstacksize(&attr, 8 << 20);
-		if (pthread_create(&dx_stop.threads[i].th, &attr, dx_worker_main, w) != 0) dx_panic_cstr("cannot start a worker thread");
-		dx_stop.threads[i].started = true;
+		if (pthread_create(&dx_stop.threads[w->id].th, &attr, dx_worker_main, w) != 0) dx_panic_cstr("cannot start a worker thread");
+		dx_stop.threads[w->id].started = true;
 		pthread_attr_destroy(&attr);
 	}
-	dx_cur_worker = workers[0];
 	free(workers);
-	dx_prof_thread_start(DX_THR_WORKER, dx_cur_worker);
-	dx_schedule();
+	dx_host_loop();
 	/* The end of the process was begun elsewhere and its beginner will
 	 * call exit; this thread has nothing left to do, and returning to
 	 * main would be a second exit. */
@@ -3293,13 +3467,13 @@ static void *dx_poller_main(void *p) {
 		for (int i = 0; i < n; i++) dx_poll_event(evs[i].mark, evs[i].dirs, evs[i].err);
 		pthread_mutex_unlock(&dx_poll_mu);
 	}
-	dx_thread_done(dx_sched.nworkers);
+	dx_thread_done(dx_sched.nworkers + 1);
 	return NULL;
 }
 
 static void dx_poll_init(void) {
 	if (!dx_os_poll_open()) dx_panic_cstr("cannot create the poller");
-	dx_rt_thread *t = &dx_stop.threads[dx_sched.nworkers];
+	dx_rt_thread *t = &dx_stop.threads[dx_sched.nworkers + 1];
 	if (pthread_create(&t->th, NULL, dx_poller_main, NULL) != 0) dx_panic_cstr("cannot start the poller");
 	t->started = true;
 }
@@ -4214,12 +4388,12 @@ static void *dx_timer_main(void *p) {
 		pthread_cond_timedwait(&dx_timer_cv, &dx_timer_mu, &until);
 	}
 	pthread_mutex_unlock(&dx_timer_mu);
-	dx_thread_done(dx_sched.nworkers + 1);
+	dx_thread_done(dx_sched.nworkers + 2);
 	return NULL;
 }
 
 static void dx_timer_init(void) {
-	dx_rt_thread *t = &dx_stop.threads[dx_sched.nworkers + 1];
+	dx_rt_thread *t = &dx_stop.threads[dx_sched.nworkers + 2];
 	if (pthread_create(&t->th, NULL, dx_timer_main, NULL) != 0) dx_panic_cstr("cannot start the timer thread");
 	t->started = true;
 }
@@ -7445,6 +7619,7 @@ static void dx_dump_run(void) {
 				case DX_WAIT_FD: snprintf(what, sizeof what, "descriptor %lu, to %s", on >> 2, (on & DX_WAIT_WRITE) ? "write" : "read"); break;
 				case DX_WAIT_WG: snprintf(what, sizeof what, "WaitGroup wait on %p", d->wait_on); break;
 				case DX_WAIT_MUTEX: snprintf(what, sizeof what, "mutex lock on %p", d->wait_on); break;
+				case DX_WAIT_MAIN_THREAD: snprintf(what, sizeof what, "waiting for the main thread"); break;
 				default: snprintf(what, sizeof what, "parked"); break;
 				}
 			} else {

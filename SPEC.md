@@ -2081,6 +2081,25 @@ queues, since those may have been given away while C ran: a task it
 spawns or wakes goes to the global queue, and it cannot park, as before
 (§6.1).
 
+**The main thread.** The process's first thread is not a worker. It is
+kept for `runtime.main_thread(f)`, which a GUI toolkit needs (AppKit
+makes windows nowhere else; GTK and Win32 keep their objects on the
+thread that made them): the calling task moves there, runs `f`, and
+moves back to the workers when `f` returns; `main_thread_get(f)`
+returns what `f` returns. Until then the task runs on that thread and
+nowhere else, parks included, and nothing else runs there; every
+foreign call it makes and every callback C makes into it is on that
+thread, on the stack the system gave the process. The thread holds no
+worker's queues, so a long call there, an event loop, keeps no task
+waiting. One task holds it at a time: another that asks waits its
+turn, in order, and a call inside `f` runs at once.
+`runtime.is_main_thread()` is true while the task holds it. A program
+that never asks has a first thread that sleeps. Under simulation every
+task is on the first thread already, and one at a time holds it as
+here. The first thread is also where the process ends: the thread
+that begins the end joins the others and hands over to it, as before
+to worker 0. The main task itself runs on the workers like any other.
+
 ### 6.3 Sharing across tasks
 
 The compiler infers, per type, whether a value may cross a task boundary.
