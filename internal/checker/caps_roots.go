@@ -205,7 +205,7 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"prelude": {
 		0: `Simd.load Simd.store List.clear List.contains List.extend List.filled List.get
-			List.index_of List.len List.map List.pop List.push List.remove
+			List.index_of List.len List.map List.pop List.push List.push_within List.remove
 			List.sort List.swap List.with_capacity Map.clear Map.contains
 			Map.get Map.insert Map.keys Map.len Map.remove Map.update
 			Map.upsert Map.values Map.with_capacity Mask.all Mask.any

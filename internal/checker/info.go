@@ -154,6 +154,12 @@ type Info struct {
 	// inferred over its package's call graph for a function with a
 	// body, declared for a builtin or a C function.
 	Effects map[*types.Func]Effect
+	// IfaceBoxes marks each value used where an interface is wanted:
+	// boxed into an interface value, which allocates the box unless
+	// the value is lent to a borrowed parameter (effects.go). Unlike
+	// Boxes it holds a value of a type parameter too, which is boxed
+	// in every instance.
+	IfaceBoxes map[ast.Expr]*types.Named
 	// Caps records what each function and each package uses of the
 	// world outside the program (docs/capabilities.md, caps.go).
 	Caps *Caps
@@ -397,6 +403,7 @@ func newInfo() *Info {
 		XlHeld:        map[ast.Expr]int{},
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
+		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
 		JS:            map[*types.Func]JSImport{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},

@@ -1973,8 +1973,34 @@ drop of a value the function owns is a call of its type's `drop`. The
 error names the chain of calls from the annotated function to the
 operation that parks, and what to write instead. An effect is a
 property, not a colour: a function without one calls one with one
-freely. `@noalloc`, `@nopanic` and `@realtime` are reserved for the
-same treatment (docs/effects.md) and are refused until checked.
+freely.
+
+**`@noalloc` is a checked promise that a function neither allocates
+nor frees.** It is inferred and declared as `@noblock` is, over the
+same call graph, and the two are kept apart: a `spawn` keeps
+`@noblock` and breaks `@noalloc`. What breaks it includes what the
+compiler allocates on the source's behalf (§1, "no hidden
+allocation"): a `ref` or `ref mut` made, a channel made, a `spawn`, a
+value moved into an interface (one lent to a borrowed parameter is
+not boxed), a closure that outlives the call it is passed to and
+captures something, an f-string that interpolates, a string
+concatenation, a `?` or `or` that boxes its error into `Error`, a
+value made in an arena, `m[k] = v` on a map, the `copy()` of a value
+that holds heap storage, and every builtin not declared `@noalloc`:
+`List.push`, which may grow the list, among them. It also refuses the
+release of anything that may free: a variable or an `own` parameter of
+a type holding a string, a handle, a list, a map, a channel, an
+interface value or a closure, dropped at the end of its scope; the
+result of a call dropped as a temporary; the old value an assignment
+replaces. The check is of types, not of counts: a string the function
+owns may be one another owner keeps alive, and it is refused all the
+same. Borrows of anything, arithmetic, arrays and structs of scalars,
+indexing and the builtins that only read keep it, and
+`List.push_within(x) -> Result[(), T]` pushes into the room the list
+already has and hands `x` back when there is none. The error names the
+allocation before any release on the way. `@nopanic` and `@realtime`
+are reserved for the same treatment (docs/effects.md) and are refused
+until checked.
 
 ### 6.2 Scheduler
 

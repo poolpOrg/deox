@@ -8,8 +8,9 @@ import (
 // TestEffects checks what the effects pass infers (effects.go): over
 // testdata/err/effects.dx, whose errors TestErrors checks, the
 // functions that keep @noblock are the ones whose reach never parks,
-// annotated or not, and functions that call each other keep it
-// together.
+// and those that keep @noalloc the ones whose reach never allocates or
+// frees, annotated or not; functions that call each other keep an
+// effect together, and the two effects are inferred apart.
 func TestEffects(t *testing.T) {
 	name := "testdata/err/effects.dx"
 	src, err := os.ReadFile(name)
@@ -17,24 +18,44 @@ func TestEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, _ := Check(Config{StdRoot: stdRoot}, name, src)
-	want := map[string]bool{
-		"leaf":    false,
-		"middle":  false,
-		"top":     false,
-		"even":    true,
-		"odd":     true,
-		"ping":    false,
-		"pong":    false,
-		"nap":     false,
-		"say":     false,
-		"work":    true,
-		"fine":    true,
-		"through": false,
-		"apply":   false,
-		"closes":  false,
-		"waits":   false,
-		"quiet":   true,
-		"tick":    true,
+	const both = NoBlock | NoAlloc
+	want := map[string]Effect{
+		"leaf":    NoAlloc,
+		"middle":  NoAlloc,
+		"top":     NoAlloc,
+		"even":    both,
+		"odd":     both,
+		"ping":    NoAlloc,
+		"pong":    NoAlloc,
+		"nap":     0,
+		"say":     0,
+		"work":    both,
+		"fine":    NoBlock, // a push and a spawn allocate
+		"through": 0,
+		"apply":   0,
+		"closes":  0,
+		"waits":   0,
+		"quiet":   both,
+		"tick":    both,
+		"sums":    both,
+		"grows":   NoBlock,
+		"deep":    NoBlock,
+		"middle2": NoBlock,
+		"boxes":   NoBlock,
+		"chans":   NoBlock,
+		"spawns":  NoBlock,
+		"formats": NoBlock,
+		"concat":  NoBlock,
+		"owns":    NoBlock,
+		"stores":  NoBlock,
+		"keeps":   both,
+		"lend":    both,
+		"lends":   both,
+		"moves":   NoBlock,
+		"lifts":   NoBlock,
+		"escapes": NoBlock,
+		"upper":   NoBlock,
+		"spawner": NoBlock,
 	}
 	seen := map[string]bool{}
 	for d, f := range info.Funcs {
@@ -46,8 +67,10 @@ func TestEffects(t *testing.T) {
 			continue
 		}
 		seen[f.Name()] = true
-		if got := info.Effects[f]&NoBlock != 0; got != w {
-			t.Errorf("%s: inferred @noblock = %v, want %v", f.Name(), got, w)
+		for _, ce := range checked {
+			if got := info.Effects[f]&ce.eff != 0; got != (w&ce.eff != 0) {
+				t.Errorf("%s: inferred @%s = %v, want %v", f.Name(), ce.attr, got, !got)
+			}
 		}
 	}
 	for n := range want {
@@ -56,14 +79,24 @@ func TestEffects(t *testing.T) {
 		}
 	}
 	// A builtin keeps what its declaration says: the prelude's len is
-	// declared @noblock, print is not.
-	builtins := map[string]bool{}
+	// declared @noblock and @noalloc, print neither, push @noblock
+	// alone and push_within both.
+	builtins := map[string]Effect{}
 	for _, f := range info.Funcs {
-		if f.Builtin && f.Pkg != nil && f.Pkg.Name == "prelude" && (f.Name() == "len" || f.Name() == "print") {
-			builtins[f.Name()] = info.Effects[f]&NoBlock != 0
+		if f.Builtin && f.Pkg != nil && f.Pkg.Name == "prelude" {
+			switch f.Name() {
+			case "print", "push_within":
+				builtins[f.Name()] = info.Effects[f]
+			case "len", "push":
+				if f.Recv != nil && f.Recv.Obj.Name() == "List" {
+					builtins[f.Name()] = info.Effects[f]
+				}
+			}
 		}
 	}
-	if !builtins["len"] || builtins["print"] {
-		t.Errorf("prelude builtins: len @noblock = %v, print @noblock = %v", builtins["len"], builtins["print"])
+	for n, w := range map[string]Effect{"len": both, "print": 0, "push": NoBlock, "push_within": both} {
+		if builtins[n] != w {
+			t.Errorf("prelude builtin %s: effects %b, want %b", n, builtins[n], w)
+		}
 	}
 }
