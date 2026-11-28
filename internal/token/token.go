@@ -187,6 +187,16 @@ func Lookup(ident string) Kind {
 	return IDENT
 }
 
+// Words returns every keyword as it is spelled, the contextual ones
+// included, in the order of the Kind constants.
+func Words() []string {
+	var out []string
+	for k := keywordBeg + 1; k < keywordEnd; k++ {
+		out = append(out, names[k])
+	}
+	return out
+}
+
 // IsKeyword reports whether k is a keyword.
 func (k Kind) IsKeyword() bool { return k > keywordBeg && k < keywordEnd }
 
