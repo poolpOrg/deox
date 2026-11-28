@@ -80,11 +80,17 @@ func FunctionAttrs(ll string, attrs []string) string {
 	if len(attrs) == 0 {
 		return ll
 	}
-	extra := " " + strings.Join(attrs, " ") + " {"
+	extra := " " + strings.Join(attrs, " ")
 	lines := strings.Split(ll, "\n")
 	for i, line := range lines {
 		if strings.HasPrefix(line, "define ") && strings.HasSuffix(line, " {") {
-			lines[i] = strings.TrimSuffix(line, " {") + extra
+			// Before the metadata a debug build attaches (!dbg !2),
+			// which ends the attributes.
+			at := len(line) - len(" {")
+			if m := strings.Index(line, " !"); m >= 0 {
+				at = m
+			}
+			lines[i] = line[:at] + extra + line[at:]
 		}
 	}
 	return strings.Join(lines, "\n")

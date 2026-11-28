@@ -4210,6 +4210,23 @@ phones are docs/mobile.md's later steps.
   the linker signs a program under the name of the file it writes, so
   the driver has it write `a.out` and moves the file into place, and
   the comparison holds there too (docs/macos.md).
+- **Hardened builds** (docs/hardening.md). A program for a hosted
+  target is built with the exploit mitigations of
+  `target.HardenFlags` and `target.HardenLDFlags`, whatever the C
+  compiler defaults to: on Linux, the BSDs and macOS stack canaries,
+  `-fstack-protector-strong` for the runtime and `-fstack-protector`,
+  the one for arrays, for the program's units, whose accesses are
+  checked; on the ELF systems a position-independent
+  executable with full RELRO (`-z relro -z now`) and a stack that is
+  not executable; on Linux amd64 and arm64 stack clash probes, and in
+  an optimised build `_FORTIFY_SOURCE=2`; on Windows ASLR with high
+  entropy and DEP. The LLVM backend's functions carry the attributes
+  that clang gives C compiled so (`ssp`, `probe-stack`). They
+  lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
+  `deox build -hardening=off` leaves them all out. A library
+  (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
+  for `-fPIE`, and the tests
+  that `internal/testrun` builds get none.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
   framing and the protocol's types written by hand, since the toolchain

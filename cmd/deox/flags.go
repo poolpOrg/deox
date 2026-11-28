@@ -22,6 +22,7 @@ type buildFlags struct {
 	debug    bool   // build -g
 	trimPath bool   // build -trimpath
 	profile  bool   // build -profile
+	noHarden bool   // build -hardening=off
 	// buildmode is build -buildmode: "exe", or "c-archive" for a
 	// static library C calls (docs/mobile.md).
 	buildmode string
@@ -89,6 +90,12 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 				return rest, fmt.Errorf("-o is given twice: %s and %s", f.out, v)
 			}
 			f.out = v
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-hardening"); build && ok {
+			if v != "off" && v != "on" {
+				return rest, fmt.Errorf("-hardening takes off, to build without the default exploit mitigations (docs/hardening.md), or on; got %q", v)
+			}
+			f.noHarden = v == "off"
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
 			switch v {
