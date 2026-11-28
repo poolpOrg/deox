@@ -208,7 +208,8 @@ func compileCWith(t *testing.T, cc string, extra []string, c string) string {
 		if err := os.WriteFile(src, []byte(c), 0o644); err != nil {
 			return err.Error()
 		}
-		args := append(append([]string{}, flags...), "-o", bin, src, rtObj, "-I", include, "-lm")
+		args := append(append([]string{}, flags...), AsmFlags(host, c)...)
+		args = append(args, "-o", bin, src, rtObj, "-I", include, "-lm")
 		args = append(args, host.LDFlags()...)
 		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 			return fmt.Sprintf("%s: %v\n%s", cc, err, out)

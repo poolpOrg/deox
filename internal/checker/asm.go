@@ -30,8 +30,10 @@ type asmArch struct {
 	// regs are the registers an operand or a clobber may name, by
 	// their whole names.
 	regs map[string]asmFamily
-	// reserved are the registers that may not be named, with why.
+	// reserved are the registers that may not be named, with why,
+	// and fixes what to write instead, where it is not plain.
 	reserved map[string]string
+	fixes    map[string]string
 	// aliases are other names of a register, mapped to its whole one.
 	aliases map[string]string
 	// mods are the template modifiers of each family.
@@ -54,10 +56,14 @@ func amd64Regs() *asmArch {
 			"rsp": "the stack pointer, which the block may push to and pop from unless options(nostack) says not",
 			"rbp": "the frame pointer, which debuggers and profiles walk",
 			"rip": "the instruction pointer",
+			"rbx": "the base pointer that LLVM keeps in a function that realigns its stack",
+		},
+		fixes: map[string]string{
+			"rbx": "save it by hand around the instruction that writes it: tmp = out(reg) v, then \"mov {tmp}, rbx\", \"cpuid\", \"xchg {tmp}, rbx\"",
 		},
 		mods:    map[asmFamily]string{asmGeneral: "lhxer"},
 		noInput: map[string]string{}}
-	for _, r := range []string{"rax", "rbx", "rcx", "rdx", "rsi", "rdi"} {
+	for _, r := range []string{"rax", "rcx", "rdx", "rsi", "rdi"} {
 		a.regs[r] = asmGeneral
 	}
 	for _, r := range []string{"ax", "bx", "cx", "dx"} {
@@ -98,6 +104,10 @@ func arm64Regs() *asmArch {
 			"xzr": "the zero register, which holds no value",
 			"x18": "the platform register, which Darwin and Windows keep for themselves",
 			"x29": "the frame pointer, which debuggers and profiles walk",
+			"x19": "the base pointer that LLVM keeps in a function that realigns its stack",
+		},
+		fixes: map[string]string{
+			"x19": "name another register, x9 to x15, or let the compiler choose one, reg",
 		},
 		mods:    map[asmFamily]string{asmGeneral: "wx", asmFloat: "bhsdqv"},
 		noInput: map[string]string{"x30": "the link register, which the block may lose but not be handed"}}
@@ -355,14 +365,23 @@ func (c *Checker) asmBlock(b *ast.AsmBlock, arch *asmArch) asmBlockFacts {
 // family, or reports why it cannot be named.
 func (c *Checker) asmRegister(r *ast.BasicLit, arch *asmArch, archName string) (string, asmFamily, bool) {
 	name := r.Lit
-	if why, ok := arch.reserved[name]; ok {
-		c.errorf(r.At, "%q is %s, and cannot be named in asm", name, why)
+	reserved := func(whole string) bool {
+		why, ok := arch.reserved[whole]
+		if !ok {
+			return false
+		}
+		if fix := arch.fixes[whole]; fix != "" {
+			c.errorf(r.At, "%q is %s, and cannot be named in asm; %s", name, why, fix)
+		} else {
+			c.errorf(r.At, "%q is %s, and cannot be named in asm", name, why)
+		}
+		return true
+	}
+	if reserved(name) {
 		return "", 0, false
 	}
 	if whole, ok := arch.aliases[name]; ok {
-		if why, ok := arch.reserved[whole]; ok {
-			c.errorf(r.At, "%q is %s, and cannot be named in asm", name, why)
-		} else {
+		if !reserved(whole) {
 			c.errorf(r.At, "%s has no register %q to name: name the whole register, %q, and give the operand a type as wide as the part meant", archName, name, whole)
 		}
 		return "", 0, false
