@@ -1933,10 +1933,17 @@ A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
 channels, `select`, locks and wait groups, whatever the addresses the
-process was laid out at. Sleeps are still on the real clock, the
-network is not simulated and a socket is refused with a panic saying
-so, and a run in which every task waits panics as a deadlock, with the
-seed; what each of these becomes is the sketch's.
+process was laid out at. Time is virtual: `time.now` and
+`time.unix_nanos` read one clock that starts at 2025-01-01T00:00:00Z in
+every run and moves only when no task can run, straight to the first
+sleeper's deadline, so a sleep, a timer, a ticker or a context's
+deadline takes no real time and compute takes no virtual time. A task
+that reads the clock ten thousand times with no task parking meanwhile
+panics, saying to sleep or wait instead. A run in which every task
+waits and none sleeps is a deadlock: it prints the task dump of
+`runtime.dump_tasks()` and panics, with the seed. The network is not
+simulated, and a socket is refused with a panic saying so; what it
+becomes is the sketch's.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
