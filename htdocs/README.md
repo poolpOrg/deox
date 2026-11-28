@@ -8,7 +8,7 @@ and a little JavaScript, no build step.
 - `main.js` — the highlighter for the samples, tabs, copy buttons
 - `404.html`, `CNAME`, `assets/logo.svg`
 
-To look at it: `python3 -m http.server -d .` and open http://localhost:8000.
+To look at it: `python3 -m http.server -d htdocs` and open http://localhost:8000.
 It can be served as is by GitHub Pages (the `CNAME` names deox-lang.org).
 The code samples are taken from `examples/` and `docs/tutorial/` of the
 language's repository, and the scores from `bench/RESULTS.md`; update
