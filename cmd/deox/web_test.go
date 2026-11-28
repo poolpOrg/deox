@@ -29,13 +29,19 @@ const r = await run(readFileSync(wasm), {
 process.exitCode = r.code;
 `
 
+// hideJSPI makes node a browser without JavaScript Promise Integration,
+// as far as a host imported after it can tell.
+const hideJSPI = "delete WebAssembly.Suspending;\ndelete WebAssembly.promising;\n"
+
+// nodeRunnerHidden is nodeRunner in a browser without JSPI.
+var nodeRunnerHidden = hideJSPI + strings.Replace(nodeRunner,
+	`import { run } from "./deox_host.js";`, `const { run } = await import("./deox_host.js");`, 1)
+
 // nodeRunnerNoJSPI runs a module as nodeRunner does, in a page without
 // JavaScript Promise Integration as far as the host can tell, and
 // counts the ticks of a page timer while it runs: none means the
 // module held the page.
-const nodeRunnerNoJSPI = `delete WebAssembly.Suspending;
-delete WebAssembly.promising;
-const { run } = await import("./deox_host.js");
+var nodeRunnerNoJSPI = hideJSPI + `const { run } = await import("./deox_host.js");
 import { readFileSync } from "node:fs";
 const [wasm, ...args] = process.argv.slice(2);
 let ticks = 0;
@@ -81,6 +87,21 @@ func TestWeb(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(out, "nojspi.mjs"), []byte(nodeRunnerNoJSPI), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(out, "hidden.mjs"), []byte(nodeRunnerHidden), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// A browser without JSPI (docs/web-event-loop.md, step 4): the
+		// host has one way to wait, the page's event loop, and does not
+		// look for JSPI to pick another.
+		host, err := os.ReadFile(filepath.Join(out, "deox_host.js"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"Suspending", "promising"} {
+			if strings.Contains(string(host), name) {
+				t.Errorf("deox_host.js names WebAssembly.%s: a browser without JSPI would run another path", name)
+			}
+		}
 		return out
 	}
 	nodeWith := func(runner, site string, args ...string) (string, error) {
@@ -89,7 +110,26 @@ func TestWeb(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	node := func(site string, args ...string) (string, error) { return nodeWith("run.mjs", site, args...) }
+	// node runs a module as a page with JSPI and as one without, and
+	// fails a test where the two print differently, but for the line of
+	// a stack that names the runner.
+	node := func(site string, args ...string) (string, error) {
+		got, err := nodeWith("run.mjs", site, args...)
+		hidden, herr := nodeWith("hidden.mjs", site, args...)
+		runnerless := func(s string) string {
+			var keep []string
+			for _, l := range strings.Split(s, "\n") {
+				if !strings.Contains(l, ".mjs:") {
+					keep = append(keep, l)
+				}
+			}
+			return strings.Join(keep, "\n")
+		}
+		if runnerless(hidden) != runnerless(got) || (herr == nil) != (err == nil) {
+			t.Errorf("without JSPI: %v\n%s\nwith JSPI: %v\n%s", herr, hidden, err, got)
+		}
+		return got, err
+	}
 	t.Run("diff", func(t *testing.T) {
 		src, _ := filepath.Abs(filepath.Join("..", "..", "examples", "diff.dx"))
 		s := site(t, src, "diff")

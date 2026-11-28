@@ -1,9 +1,9 @@
 # WebAssembly without JSPI: a design sketch
 
-Status: a sketch, being built step by step (issue #83): steps 1 to 3
-are done. It finds out whether a deoxlang program can run in a page
-that has no JavaScript Promise Integration (JSPI), sleeping and
-fetching without freezing it, and what that costs.
+Status: built (issue #83): steps 1 to 4 are done; the page in Safari
+is left to check by hand. It finds out whether a deoxlang program can
+run in a page that has no JavaScript Promise Integration (JSPI),
+sleeping and fetching without freezing it, and what that costs.
 
 ## Why
 
@@ -266,6 +266,18 @@ a page without JSPI as far as the host can tell.
    browser that has none, by a test that skips and says so where that
    browser is missing. Test: the programs of steps 1 to 3 print in that
    browser what they print under node. (Depends on open question 2.)
+
+   *Done.* The browser is node with JSPI hidden (Decided, below).
+   Every program `TestWeb` runs, `diff`'s selftest and the two that call
+   the page's JavaScript included, now runs both with JSPI and with
+   `WebAssembly.Suspending` and `promising` deleted before the host is
+   imported, and a test fails where the two print differently; those of
+   steps 1 to 3 already did. `TestWeb` also fails if the `deox_host.js`
+   it writes names either, which would be a second way to wait for a
+   browser that has them. The help for `deox web` and the persona page
+   say what is true now: a sleep and a fetch return to the page's event
+   loop, in any browser. The page `deox web` writes is
+   checked in Safari by hand, as Chrome is; what to check is on #83.
 
 SPEC.md §8.5's sentence on `wasi/wasm32` and docs/freestanding.md's
 step 4 change with the steps that make them wrong.
