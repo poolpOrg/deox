@@ -408,6 +408,9 @@ fn collect[I, T](it: I) -&gt; List[T] where I: Iterator, I.Item == T
 fn zeroed[N: size]() -&gt; [N]u8            // N is also a size in the body: for i in 0..N
 fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
+struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
+fn (a: Vec3[U]) dot(b: Vec3[U]) -&gt; f64[U**2] // U is a unit of the method
+let p: Vec3[m / s] = Vec3{x: 1.0, y: 0.0, z: 0.0}
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type

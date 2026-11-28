@@ -1279,8 +1279,16 @@ instance, compiled as a function not generic; one generic in types as
 well has an instance for each binding of its type parameters alone.
 <code>math.sqrt</code> is <code>fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</code>: the root
 of an <code>f64[m**2]</code> is an <code>f64[m]</code>, and of an <code>f64[m**3]</code> is refused.
-Types generic in units and <code>std/units/si</code> are the sketch's later steps
-and are refused until built.</p>
+A struct, an enum or a named type may have unit parameters,
+<code>struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }</code>. Its
+argument is a unit expression, <code>Vec3[m / s]</code>, and <code>Vec3[m]</code> and
+<code>Vec3[s]</code> are two types: one is refused where the other is wanted,
+and a call infers <code>U</code> from a <code>Vec3[m]</code> as from an <code>f64[m]</code>. A receiver
+<code>Vec3[U]</code> makes <code>U</code> a unit of the method, whose body is checked once
+and may return <code>f64[U**2]</code> or <code>Vec3[U / s]</code>. Units are erased, so
+every <code>Vec3[...]</code> has the layout of a <code>Vec3</code> without units and a
+method of a type generic only in units has one instance.
+<code>std/units/si</code> is the sketch's last step.</p>
 <h3 id="34-default-arguments-and-variadic-parameters"><a href="#34-default-arguments-and-variadic-parameters">3.4 Default arguments and variadic parameters</a></h3>
 <p>Two conveniences at the call, both resolved by the compiler from the
 declaration and neither part of a function's type.</p>

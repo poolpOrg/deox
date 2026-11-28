@@ -441,9 +441,46 @@ the refusals: <code>U</code> plus a known unit in a body, two units for one
 a <code>U</code> no argument says, a type given for a unit, and a struct
 generic in units.</p>
 </li>
-<li><strong>Types generic in units.</strong> <code>Vec3[m/s]</code>, methods with <code>U**2</code>.
+<li>
+<p><strong>Types generic in units.</strong> <code>Vec3[m/s]</code>, methods with <code>U**2</code>.
 Test: the vector type of a simulation; <code>Vec3[m]</code> and <code>Vec3[s]</code>
-refused together.</li>
+refused together.</p>
+<p><em>Done.</em> A struct, an enum or a named type may have unit
+parameters, <code>struct Vec3[U: unit]</code>: <code>declareType</code> makes each a unit
+parameter before any use of the type is resolved, and its fields,
+<code>x: f64[U]</code>, are numbers whose vectors hold it. A unit argument is
+held as a <code>types.UnitArg</code>, in an instance's <code>Args</code> as in a call's
+bindings, and a type's own parameters passed on, the <code>Vec3[U]</code> of
+its methods, are one too (<code>types.ParamArg</code>); <code>types.Subst</code>,
+<code>types.Unify</code> (by <code>MatchUnit</code>) and <code>types.Identical</code> read it, so
+<code>Vec3[m]</code> and <code>Vec3[s]</code> are two types and a call infers <code>U</code> from a
+<code>Vec3[m]</code> as from an <code>f64[m]</code>. A type's argument is written as a
+unit expression, <code>Vec3[m / s]</code>, which the parser reads as one
+(<code>ast.UnitArgType</code>) when it holds <code>*</code> or <code>/</code>, and which the checker
+reads as a unit wherever the parameter is one (<code>unitTypeArg</code> in
+internal/checker/units.go), in a type and, as <code>Vec3[m]{...}</code> or
+<code>Vec3[m].zero()</code>, in an expression; a type given for a unit is
+refused, as is a unit given for a type. A receiver <code>Vec3[U]</code> binds
+<code>U</code> as a unit in the method, so the body is checked once, and a
+method returns <code>f64[U**2]</code> or <code>Vec3[U / s]</code>. The checker's instances
+are keyed with their units, unit parameters told apart by identity,
+while <code>types.KeyString</code> leaves units out, so <code>Vec3[m]</code> and
+<code>Vec3[s]</code> are one C type, spelled as <code>Vec3</code> (<code>mangle</code>), and a method
+of a type generic only in units is plain to both backends
+(<code>generic</code> in internal/cgen/gen.go). Tested by <code>TestUnitTypes</code> in
+internal/cgen, which generates the C and the IR of a program using
+<code>Vec3[m]</code> and <code>Vec3[s]</code> and of the same program with a <code>Vec3</code>
+without units, and holds them equal byte for byte with one
+definition of the struct; by ok/unittypes.dx under both backends in
+<code>TestPrograms</code> and <code>TestLLVMBackend</code> (a step of a simulation, a dot
+product in <code>m**2</code>, a norm through <code>math.sqrt</code>, a velocity from
+<code>per</code>, a function on the type, a body generic in <code>U</code> summing
+vectors, and a type generic in a type and a unit); and by
+err/unittypes.dx for the refusals: <code>Vec3[m]</code> and <code>Vec3[s]</code> passed
+or assigned together, <code>Vec3[f64]</code> in a type and in an expression,
+a unit given for a type, <code>U</code> plus a known unit in a method, and
+<code>U**2</code> returned as <code>U</code>.</p>
+</li>
 <li><strong>C and debuggers.</strong> Units on <code>extern "c"</code> parameters and <code>@c</code>
 fields; the type's name with its unit in the debug information
 (internal/cgen/debuginfo.go). Test: a C function called with a unit
