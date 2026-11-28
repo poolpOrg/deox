@@ -287,8 +287,7 @@ compilers write memory back before the block and read it again after;
 without `preserves_flags` the flags are lost; without `nostack` an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a `volatile` access or an atomic.
-Implementation status: both backends compile the amd64 and arm64
-blocks; riscv64's are checked and not compiled (docs/asm.md, step 5).
+Both backends compile the amd64, arm64 and riscv64 blocks.
 
 ### 2.8 Deterministic cleanup
 
@@ -2939,7 +2938,9 @@ days both cover; adjust moves a day by a Roll, Unadjusted, Following,
 ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
 is the nth business day after a day, the day itself not counted, and
 business_days_between counts as NumPy's busday_count, the first day
-counted and the last not); `time/daycount` (the day count conventions
+counted and the last not; easter, nth_weekday, last_weekday and
+observed, with an Observance, are the rules a program writes its
+calendar files from); `time/daycount` (the day count conventions
 of ISDA 2006 §4.16, a Convention, ACT/360, ACT/365 (Fixed), ACT/ACT
 (ISDA) and the three 30/360, and act_act_icma, whose year fraction is a
 Fraction, an exact numerator and denominator in lowest terms, with of
@@ -3139,7 +3140,11 @@ connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
 pings answered, the closing handshake, limits on message and frame
-size, permessage-deflate) and `wss` (its dial over tls).
+size, permessage-deflate), `wss` (its dial over tls) and `sse`
+(server-sent events after the WHATWG standard, read from any Reader
+under limits on a line and an event, with the last id and retry kept,
+and written to any Writer, a line break that would make two fields of
+one refused).
 `bigint` is integers of any size: an `Int` is a sign and limbs of 64
 bits, a value that every operation returns anew, made from any integer
 type, from text in any base from 2 to 36 and from bytes of either
@@ -3199,7 +3204,13 @@ every array library has: `at` and `set` with an index per axis,
 `scale_by`, `sum`, `max`, `mean` and `argmax` over all elements and
 `_along` an axis, `map`, `exp`, `log`, `tanh`, `sqrt` and `softmax`
 computed in `f64`, `relu`, `to[U]()`, and formatting as NumPy prints.
-Its kernels are scalar, written once over `T`.
+Its kernels are scalar, written once over `T`, but for `f32` and `f64`,
+whose `matmul`, `sum`, `max` and `softmax` along the last axis are in
+`Simd[f32, 8]` and `Simd[f64, 4]` lanes, with `fma`, in an order the
+package fixes, so their bits are the same on every target; a large
+`matmul` splits its rows across the tasks of a scope, which changes
+where an element is computed and never its bits. `max` of those types
+passes over a NaN, as `math.fmax` does.
 `sql` is a small interface to SQL databases, the same over every
 driver, in the spirit of Go's `database/sql` without a pool: a `Conn`
 with `exec`, `query`, `query_row` and `prepare`, their `_named` forms
@@ -4321,12 +4332,16 @@ later steps.
   declarations and the inputs that made the values, which `:replay`
   runs again in order and nothing runs by itself; a later input that
   names a gone value is told so and which input made it. At a terminal
-  `^C` at the prompt drops the input being typed. Implementation
-  status: `^C` while an input runs ends the host, which is an open
-  question of docs/repl.md; a redefined
-  function is not reached by the values that hold the old one; an
-  imported package's `let mut` values are each input's own; on
-  Windows inputs are checked and not run (docs/repl.md, steps 4 to 7).
+  `^C` at the prompt drops the input being typed. A redefined function
+  is reached by every later input and by the values of earlier ones
+  that hold the old one, a closure, a function value or an interface's
+  method, unless a type the function's parameters hold was redefined
+  in between: those values keep the old body. Implementation status:
+  `^C` while an input runs ends the host, which is an open question of
+  docs/repl.md; a generic function is reached that way only by the
+  inputs that use it, and a `@nopanic` one not at all; an imported
+  package's `let mut` values are each input's own; on Windows inputs
+  are checked and not run (docs/repl.md, steps 5 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -4711,7 +4726,11 @@ later steps.
   the code generator checks of the target and the runtime header asserts
   of the C compiler. The rest is the C toolchain. For this machine it is
   `$CC`, else `cc`, and naming this machine as the target changes
-  nothing: the executable is the same bytes. For another target it is
+  nothing: the executable is the same bytes. A machine with neither
+  and zig on `PATH` builds with `zig cc -target` this machine's triple,
+  musl's where musl's loader is in `/lib`, and with no zig either the
+  build fails saying what to install, or to build elsewhere with
+  `-target` and copy the executable (docs/startup.md). For another target it is
   `$CC` when set (given `--target=TRIPLE` when its name contains
   `clang`, run as it is otherwise, as a cross gcc wants), else `zig cc
   -target TRIPLE` when zig is installed, because zig carries the C

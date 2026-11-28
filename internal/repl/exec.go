@@ -303,7 +303,7 @@ func (s *Session) runInput(st *stmt, info *checker.Info) (lines, errs []string, 
 			fns[fd.Name] = fn
 		}
 	}
-	unit, err := cgen.GenerateInput(pinfo, cgen.REPL{Input: fns[inputFunc], Next: fns[nextFunc], Show: fns[showFunc]})
+	unit, err := cgen.GenerateInput(pinfo, cgen.REPL{Input: fns[inputFunc], Next: fns[nextFunc], Show: fns[showFunc], Types: s.typeVersions()})
 	if err != nil {
 		return nil, []string{fmt.Sprintf("[%d]: this input cannot be run yet: %v", st.input, err)}, false
 	}
@@ -459,4 +459,15 @@ func (s *Session) Replay() Reply {
 func isNever(t types.Type) bool {
 	b, ok := t.(*types.Basic)
 	return ok && b.Kind == types.Never
+}
+
+// typeVersions is the session's redefined types with the number of
+// times each was, in the order of their names.
+func (s *Session) typeVersions() string {
+	var vs []string
+	for name, n := range s.redefined {
+		vs = append(vs, fmt.Sprintf("%s=%d", name, n))
+	}
+	sort.Strings(vs)
+	return strings.Join(vs, ",")
 }
