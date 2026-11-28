@@ -1,8 +1,8 @@
 # A REPL: a design sketch
 
-Status: a sketch, not a decision; step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
-tested. It is
+Status: a sketch, not a decision; steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer `deox repl`: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -98,9 +98,9 @@ deox> import "math"
 deox> fn area(r: f64) -> f64 { return math.pi * r * r }
 fn area(r: f64) -> f64
 deox> let a = area(2.0)
-a: f64 = 12.566370614359172
+a: f64 = 12.5664
 deox> a / 4.0
-f64 = 3.141592653589793
+f64 = 3.14159
 deox> let mut xs = List[int]()
 xs: List[int] = []
 deox> for i in 0..5 { xs.push(i * i) }
@@ -386,6 +386,74 @@ In order, each step shipping on its own:
    task scope in an input; the shown text of each kind of value; a
    session under the leak checker of `TestPrograms`; the time an input
    takes, measured.
+
+   *Done.* The host is `internal/cgen/runtime/deox_repl.c`, compiled
+   with the runtime into one executable per compiler and flags, kept
+   in the cache's `repl` directory with each input's shared object
+   under the hash of its text; it reads `run PATH` and `quit` on
+   descriptor 3 and answers on 4. It differs from the sketch above in
+   how `main` is split. Each input of statements is a function of its
+   own, `__repl_input`, whose parameters are the values of earlier
+   inputs it sees, a `let mut` as `mut` and any other borrowed, and
+   which ends with `while __repl_next(values...) {}`: `cgen.REPL`
+   names the two, and the generator writes `__repl_next`'s body, which
+   hands the values' addresses to the host's `dx_repl_wait`, which
+   loads the next input and calls its `dx_repl_enter` with them. So
+   each input runs inside the frame of the one before, its values are
+   that frame's locals with their drop flags, and the session's end is
+   every input returning, the last first. Nothing is a C global, and
+   the generator's frames, drops and unwinding are those of any
+   function. An input's unit is the whole program, every function
+   static, `dlopen`ed with `RTLD_LOCAL`, so an input's functions are
+   its own copy of the session's declarations at the time, an import
+   is in the first unit that needs it and every later one, and a
+   package's initialisers run once in each unit that has them, over a
+   copy of the package's values. So a package-level `let mut` is each
+   input's own: `log.set_level` in one input is not seen by the next.
+   The sketch's shared object per imported package, loaded once, is
+   what would fix it, and is left for when a session needs it. A redefined
+   function is therefore reached by every later input, and by the
+   functions of later inputs that call it; what step 4 still has to
+   do is a closure or a method table an earlier input's value holds.
+   Two things the sketch allows are refused here, by the checker of
+   the input's own program, with its error after `this input cannot be
+   run yet:`: an input that moves an earlier input's value (it is a
+   parameter), and an expression that builds a value holding a borrow
+   of one, `(1, s)` for a string `s`. A value an input moves itself,
+   or one still borrowed when the input ends, is found the same way and
+   not passed on, or passed borrowed. A value of an input that hides a
+   parameter's name is read, before the input's own `let`, through a
+   borrow of the parameter under another name. A shown value is
+   formatted by `pushShown` (`internal/cgen/repl.go`) in the input's
+   code and written to descriptor 4; the driver prints it after the
+   type, `T = text`, or `name: T = text` for each name a `let`
+   declares. Numbers are what an f-string writes, six significant
+   digits for a float, which is why the example above changed. A type
+   is not redefined while a value of the session has it, the error
+   naming the values. `deox repl` runs its inputs when the target is
+   this machine, the system is not Windows and a C compiler is on
+   PATH, and says in its banner why not otherwise. A host that ends,
+   by a panic or a signal, ends the session's values and keeps its
+   declarations, which is the half of step 3 that came for free.
+
+   Tests: `TestRunning` in `internal/repl`, ten sessions run and their
+   output compared, the program's lines in their place among the shown
+   values: a value kept across inputs, a list built over three inputs,
+   destructors that print run last first at `:quit` (a hidden value
+   among them), an input that fails through `?` dropping its own value
+   and leaving the session as it was, `import "math"` after a value, a
+   task scope, a value moved in its own input, a `let mut` changed
+   through a `mut` parameter, and a type refused while a value has it
+   and accepted after `:reset`; `TestShown`, the text of every kind of
+   value, the limits on items and depth included; `TestRunningLeaks`,
+   `runtime.live_boxes()` at the end of a session that showed, hid and
+   failed values, which counts only its own; `TestInputTime`, which
+   logs each input's time. An input is about 0.2 s of processor time:
+   the session's check, the input's own, and the C compiler on a unit
+   of some 50 KB; on a machine with a load average of 60 the clock
+   said 2 to 3.5 s. `TestRepl` in `cmd/deox` runs `deox repl` with its
+   inputs run. Whether the checker keeps the prelude and the imports
+   between inputs, which would halve the checks, is still open.
 3. **Panics and interrupts.** A host that dies is restarted, its
    declarations loaded again, the gone values named; `:replay`; `^C`
    as the open question below settles it. Test: a panic in the middle
@@ -424,6 +492,10 @@ In order, each step shipping on its own:
   and an owner for every value ever looked at.
 - **A fork per input** to survive panics, for a session that never
   starts a thread (no task beyond `main` and no foreign library).
+- **Digits shown.** A float is shown as an f-string writes it, to six
+  significant digits, which is less than a mathematician checking a
+  formula wants; the shortest text that reads back as the same number
+  is the other choice, for the session or for f-strings as well.
 - **Notebook output.** Whether a kernel shows more than text: a table
   for a list of structs, an image for a type that says how to draw
   itself.

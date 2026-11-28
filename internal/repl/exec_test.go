@@ -1,0 +1,308 @@
+package repl
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+var (
+	ccOnce sync.Once
+	ccDir  string
+	shared *Compiler
+	ccErr  error
+)
+
+// TestMain removes what the running sessions built.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if ccDir != "" {
+		os.RemoveAll(ccDir)
+	}
+	os.Exit(code)
+}
+
+// slow skips a test under go test -short, saying what it is.
+func slow(t *testing.T, what string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skipf("skipped with -short: %s", what)
+	}
+}
+
+// compiler is the Compiler the tests share, so that the host is built
+// once a run.
+func compiler(t *testing.T) *Compiler {
+	t.Helper()
+	ccOnce.Do(func() {
+		if ccDir, ccErr = os.MkdirTemp("", "deox-repl-test-"); ccErr == nil {
+			shared, ccErr = HostCompiler(ccDir)
+		}
+	})
+	if ccErr != nil {
+		t.Skipf("sessions are not run here: %v", ccErr)
+	}
+	return shared
+}
+
+// runSession runs the lines of in in a session that runs its inputs,
+// and returns its standard output and error, the program's and the
+// session's.
+func runSession(t *testing.T, in string) (string, string) {
+	t.Helper()
+	s := newSession(t)
+	dir := t.TempDir()
+	out, err := os.Create(filepath.Join(dir, "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs, err := os.Create(filepath.Join(dir, "errs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Start(compiler(t), out, errs)
+	Run(s, strings.NewReader(in), out, errs, false)
+	out.Close()
+	errs.Close()
+	o, _ := os.ReadFile(out.Name())
+	e, _ := os.ReadFile(errs.Name())
+	return string(o), string(e)
+}
+
+const dropper = `struct D { n: int }
+fn (d: own D) drop() { print(f"drop {d.n}") }
+`
+
+// TestRunning runs sessions and compares what they print: the values
+// shown, the program's output in its place among them, and the errors.
+func TestRunning(t *testing.T) {
+	cases := []struct {
+		name, in, out, errs string
+	}{
+		{"a value is kept across inputs", `let a = 2
+let b = a * 21
+b
+`, "a: int = 2\nb: int = 42\nint = 42\n", ""},
+		{"a list built over three inputs", `let mut xs = List[int]()
+xs.push(1)
+for i in 2..4 { xs.push(i * i) }
+xs
+`, "xs: List[int] = []\nList[int] = [1, 4, 9]\n", ""},
+		{"values are dropped last first at :quit", dropper + `let a = D{n: 1}
+let b = D{n: 2}
+let a = D{n: 3}
+:quit
+`, "struct D\nfn (d: own D) drop()\na: D = D{n: 1}\nb: D = D{n: 2}\na: D = D{n: 3}\ndrop 3\ndrop 2\ndrop 1\n", ""},
+		{"an input that fails through ? drops its own values and is forgotten", dropper + `struct Big { n: int }
+fn (b: Big) message() -> string { return f"{b.n} is too big" }
+fn small(x: int) -> Result[int, Big] {
+    if x > 1 { return Err(Big{n: x}) }
+    return Ok(x)
+}
+
+let a = D{n: 1}
+let c = D{n: 2}; let z = small(5)?
+c
+a
+`, "struct D\nfn (d: own D) drop()\nstruct Big\nfn (b: Big) message() -> string\nfn small(x: int) -> Result[int, Big]\na: D = D{n: 1}\ndrop 2\nD = D{n: 1}\ndrop 1\n",
+			"error: 5 is too big\n[8]:1:1: undefined: c\n"},
+		{"an import in the middle of a session", `let x = 2.0
+import "math"
+math.sqrt(x * 8.0)
+`, "x: f64 = 2\nf64 = 4\n", ""},
+		{"a task scope in an input", `import "task"
+let mut total = 0
+with s = task.scope() {
+    for i in 0..4 { s.start(fn() { return Ok }) }
+    s.wait()?
+    total = 4
+}
+total
+`, "total: int = 0\nint = 4\n", ""},
+		{"the program's output in its place", `print("one")
+let x = 1
+print(f"two {x}")
+`, "one\nx: int = 1\ntwo 1\n", ""},
+		// ys is moved: it is shown with no value and not passed on.
+		{"a value moved in its own input is not passed on", `let xs = [1, 2]
+let ys = List[int](); let zs = ys
+zs
+`, "xs: [2]int = [1, 2]\nys: List[int]\nzs: List[int] = []\nList[int] = []\n", ""},
+		{"a let mut changed through a function", `fn bump(n: mut int) { n += 1 }
+let mut n = 1
+bump(&n)
+n
+`, "fn bump(n: mut int)\nn: int = 1\nint = 2\n", ""},
+		{"a type is not redefined while a value holds one", `struct P { x: int }
+let p = P{x: 1}
+struct P { x: f64 }
+:reset
+struct P { x: int }
+struct P { x: f64 }
+let p = P{x: 1.5}
+`, "struct P\np: P = P{x: 1}\nstruct P\nstruct P\np: P = P{x: 1.5}\n",
+			"[3]: P cannot be redefined while p holds one: its bytes are laid out for the old P; choose another name, or :reset\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			out, errs := runSession(t, c.in)
+			if out != c.out {
+				t.Errorf("printed\n%s\nwant\n%s", out, c.out)
+			}
+			if errs != c.errs {
+				t.Errorf("errors\n%s\nwant\n%s", errs, c.errs)
+			}
+		})
+	}
+}
+
+// TestShown checks the text each kind of value is shown with.
+func TestShown(t *testing.T) {
+	slow(t, "the text of every kind of value, from a running session")
+	t.Parallel()
+	in := `struct Point { x: int, y: f64 }
+enum Shape { Dot, Circle(r: f64), Poly(List[Point]) }
+fn square() -> List[Point] {
+    let mut ps = List[Point]()
+    ps.push(Point{x: 0, y: 0.0})
+    return ps
+}
+struct Temp { c: f64 }
+fn (t: Temp) format() -> string { return f"{t.c} °C" }
+42
+-7 as i8
+3.5
+true
+'é'
+"a \"quoted\"\n\tline"
+(1, "two", [3.0, 4.0])
+[1, 2, 3]
+List[string]()
+Point{x: 1, y: 2.5}
+Shape.Dot
+Shape.Circle(1.5)
+Shape.Poly(square())
+Some(3)
+Option[int].None
+Result[int, string].Err("no")
+Temp{c: 21.5}
+let mut long = List[int]()
+for i in 0..30 { long.push(i) }
+long
+[[[[[[1]]]]]]
+(fn(x: int) -> int { return x })
+`
+	out, errs := runSession(t, in)
+	if errs != "" {
+		t.Errorf("errors:\n%s", errs)
+	}
+	want := `struct Point
+enum Shape
+fn square() -> List[Point]
+struct Temp
+fn (t: Temp) format() -> string
+int = 42
+i8 = -7
+f64 = 3.5
+bool = true
+rune = é
+string = "a \"quoted\"\n\tline"
+(int, string, [2]f64) = (1, "two", [3, 4])
+[3]int = [1, 2, 3]
+List[string] = []
+Point = Point{x: 1, y: 2.5}
+Shape = Shape.Dot
+Shape = Shape.Circle(r: 1.5)
+Shape = Shape.Poly([Point{x: 0, y: 0}])
+Option[int] = Some(3)
+Option[int] = None
+Result[int, string] = Err("no")
+Temp = 21.5 °C
+long: List[int] = []
+List[int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, ...]
+[1][1][1][1][1][1]int = [[[[[...]]]]]
+fn(int) -> int = <fn(int) -> int>
+`
+	if out != want {
+		t.Errorf("printed\n%s\nwant\n%s", out, want)
+	}
+}
+
+// TestRunningLeaks counts the boxes alive at the end of a session that
+// made, showed, hid and dropped values, as the programs of cgen's
+// TestPrograms that count them do: only the session's own values are
+// left.
+func TestRunningLeaks(t *testing.T) {
+	slow(t, "the boxes left by a running session")
+	t.Parallel()
+	in := `import "runtime"
+struct N { v: int }
+struct Big {}
+fn (b: Big) message() -> string { return "too big" }
+fn small(x: int) -> Result[int, Big] {
+    if x > 1 { return Err(Big{}) }
+    return Ok(x)
+}
+
+let base = runtime.live_boxes()
+let mut xs = List[ref N]()
+for i in 0..10 { xs.push(ref N{v: i}) }
+xs.len()
+let xs = [ref N{v: 1}, ref N{v: 2}]
+xs
+ref N{v: 3}
+let y = ref N{v: 4}; let z = small(5)?
+runtime.live_boxes() - base
+`
+	out, errs := runSession(t, in)
+	if errs != "error: too big\n" {
+		t.Errorf("errors:\n%s", errs)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	// The ten of the first xs, hidden and alive, and the two of the
+	// second: not the one shown, nor the one of the input that failed.
+	if last := lines[len(lines)-1]; last != "size = 12" {
+		t.Errorf("boxes alive at the end: %s, want 12\n%s", last, out)
+	}
+}
+
+// TestInputTime measures what an input costs once the host is running:
+// the session's check, the input's own check, the generation and the C
+// compile of its unit, and the run. A small input is about 0.2 s of
+// processor time; on a machine with a load average of 60 the clock said
+// 2 to 3.5 s. The bound is ten times that, for a runner busier still:
+// what it catches is an input that waits on something, such as a host
+// that never answers. The times are logged.
+func TestInputTime(t *testing.T) {
+	slow(t, "the time an input takes")
+	s := newSession(t)
+	dir := t.TempDir()
+	out, err := os.Create(filepath.Join(dir, "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	s.Start(compiler(t), out, out)
+	defer s.Quit()
+	if r := s.Eval("let a = 1\n", true); r.Errors != nil {
+		t.Fatal(r.Errors)
+	}
+	var worst time.Duration
+	for i, in := range []string{"let b = a + 1\n", "let mut xs = List[int]()\n", "xs.push(b)\n", "xs.len()\n"} {
+		start := time.Now()
+		r := s.Eval(in, true)
+		took := time.Since(start)
+		if r.Errors != nil {
+			t.Fatal(r.Errors)
+		}
+		t.Logf("input %d, %q: %v", i+2, strings.TrimSpace(in), took)
+		worst = max(worst, took)
+	}
+	if worst > 30*time.Second {
+		t.Errorf("an input took %v", worst)
+	}
+}

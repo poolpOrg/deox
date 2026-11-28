@@ -99,6 +99,10 @@ type Checker struct {
 
 	fn *funcState // current function, nil at package level
 
+	// scopes are the task scopes bound by with and their handles
+	// (scopes.go).
+	scopes scopeState
+
 	// exampleOf gives, for each file made of a file's examples, that
 	// file: an error in an example is reported there.
 	exampleOf map[string]string
@@ -1138,6 +1142,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			case isView(ft):
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
+			c.scopeField(n, f.Name, ft, f.At)
 			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Mut: f.Mut && n.Attrs["arena"], Tags: c.fieldTags(f)})
 		}
 		n.SetUnderlying(st)

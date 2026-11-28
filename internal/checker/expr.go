@@ -2851,7 +2851,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	case builtinfn:
 		return c.builtinCall(callee, e)
 	case funcref:
-		return c.callSig(callee, e, want)
+		op := c.callSig(callee, e, want)
+		c.scopeCall(callee, e, op)
+		return op
 	case value:
 		sig, ok := types.Underlying(callee.typ).(*types.Signature)
 		if tp, isParam := callee.typ.(*types.TypeParam); isParam && !ok {
