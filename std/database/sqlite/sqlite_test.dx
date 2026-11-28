@@ -361,3 +361,105 @@ struct Account {
     }
     return Ok(())
 }
+
+struct NewAccount {
+    @tag("sql", "account_id")
+    pub id: int
+    pub name: string
+    pub email: Option[string]
+    pub balance: f64
+    pub open: bool
+    pub visits: Option[i64]
+}
+
+@test fn structs_bind_named_parameters() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    discard db.exec("create table accounts (account_id integer primary key, name text, email text, balance real, open integer, visits integer)", [])?
+    let ann = NewAccount{ id: 0, name: "ann", email: Some("ann@example.com"), balance: 2.5, open: true, visits: Some(7) }
+    // The id is a field the insert does not name, and is left out;
+    // the parameters are in another order than the fields.
+    let r = db.exec_struct("insert into accounts (visits, open, balance, email, name) values (:visits, @open, $balance, :email, :name)", ann)?
+    assert(r.last_insert_id == 1, "one row")
+    let bob = NewAccount{ id: 0, name: "bob", email: None, balance: 0.0, open: false, visits: None }
+    discard db.exec_struct("insert into accounts (name, email, balance, open, visits) values (:name, :email, :balance, :open, :visits)", bob)?
+    let mut rows = db.query("select * from accounts order by account_id", [])?
+    let a = rows.scan[Account]()? or panic("a first row")
+    assert(a.id == 1 && a.name == "ann" && a.balance == 2.5 && a.open && a.visits == Some(7) && (a.email.copy() or "") == "ann@example.com", "the first row, read back")
+    let b = rows.scan[Account]()? or panic("a second row")
+    assert(b.id == 2 && b.email == None && b.visits == None && !b.open, "None is NULL")
+    // The tag names the parameter, and one struct serves the update.
+    let renamed = NewAccount{ id: 2, name: "robert", email: None, balance: 1.0, open: true, visits: None }
+    let u = db.exec_struct("update accounts set name = :name, open = :open where account_id = :account_id", renamed)?
+    assert(u.rows_affected == 1, "the update")
+    let mut found = db.query_struct("select * from accounts where account_id = :account_id", renamed)?
+    let c = found.scan[Account]()? or panic("the updated row")
+    assert(c.name == "robert" && c.open && c.balance == 0.0, "the fields the update names, and only those")
+    return Ok(())
+}
+
+@test fn structs_bind_through_a_tx_and_a_stmt() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    discard db.exec("create table accounts (account_id integer primary key, name text, email text, balance real, open integer, visits integer)", [])?
+    let n = db.transaction(fn(tx) {
+        let ann = NewAccount{ id: 0, name: "ann", email: None, balance: 1.0, open: true, visits: None }
+        discard tx.exec_struct("insert into accounts (name, balance, open) values (:name, :balance, :open)", ann)?
+        let mut rows = tx.query_struct("select * from accounts where name = :name", ann)?
+        return Ok(rows.scan_all[Account]()?.len())
+    })?
+    assert(n == 1, "inside the transaction")
+    let st = db.prepare("insert into accounts (name, balance, open) values (:name, :balance, :open)")?
+    for name in ["bob", "cy"] {
+        discard st.exec_struct(NewAccount{ id: 0, name: name.copy(), email: None, balance: 0.0, open: false, visits: None })?
+    }
+    let q = db.prepare("select * from accounts where open = :open order by account_id")?
+    let mut closed = q.query_struct(NewAccount{ id: 0, name: "", email: None, balance: 0.0, open: false, visits: None })?
+    let all = closed.scan_all[Account]()?
+    assert(all.len() == 2 && all[0].name == "bob" && all[1].name == "cy", "a prepared statement, run twice")
+    return Ok(())
+}
+
+struct Twice {
+    pub name: string
+    @tag("sql", "name")
+    pub other: string
+}
+
+@test fn a_parameter_no_field_gives_is_an_error_of_kind_arguments() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    discard db.exec("create table accounts (account_id integer primary key, name text, email text, balance real, open integer, visits integer)", [])?
+    let ann = NewAccount{ id: 0, name: "ann", email: None, balance: 1.0, open: true, visits: None }
+    for (query, want) in [
+        ("insert into accounts (name, visits) values (:name, :age)", "parameter 2 of the statement is given by no field: write it as :field"),
+        ("insert into accounts (name, balance) values (?, ?)", "parameter 1 of the statement is given by no field"),
+    ] {
+        match db.exec_struct(query, ann) {
+            Ok(_)  => panic(f"{query}: no error")
+            Err(e) => {
+                assert(e.kind.format() == "arguments", f"{query}: {e.message()}")
+                assert(strings.contains(e.message(), want), e.message())
+            }
+        }
+    }
+    match db.exec_struct("insert into accounts (name) values (:name)", Twice{ name: "a", other: "b" }) {
+        Ok(_)  => panic("two fields for one parameter: no error")
+        Err(e) => assert(e.kind.format() == "arguments" && strings.contains(e.message(), "the parameter :name is given by two fields; field other is the second"), e.message())
+    }
+    assert(count(db, "accounts") == 0, "nothing was inserted")
+    return Ok(())
+}
+
+struct Payment {
+    pub amount: decimal.Decimal
+    pub at: time.Date
+}
+
+@test fn structs_bind_decimals_and_times() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    discard db.exec("create table pay (amount text, at text)", [])?
+    let p = Payment{ amount: decimal.parse("1234567890123456789012345678.9012345678") or decimal.zero(), at: time.datetime(2026, 11, 19, 18, 30, 15) }
+    discard db.exec_struct("insert into pay values (:amount, :at)", p)?
+    let mut rows = db.query("select amount, at from pay", [])?
+    let back = rows.scan[Payment]()? or panic("the row")
+    assert(back.amount == p.amount && back.at.equals(p.at), "both kept exact")
+    return Ok
+}
