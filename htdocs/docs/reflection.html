@@ -28,21 +28,24 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>reflection.md</b></nav>
 <main>
 <h1 id="compile-time-reflection-a-design-sketch"><a href="#compile-time-reflection-a-design-sketch">Compile-time reflection: a design sketch</a></h1>
-<p>Status: a sketch, not a decision, whose first step is in (below, "How
-it would be built"). It is written to find out how much of what macros
-are used for in other languages deoxlang can offer without macros, and
-without weakening anything in SPEC §2.</p>
+<p>Status: a sketch, not a decision, whose steps 1 to 4, 6 and 7 are in
+(below, "How it would be built"). Step 5 is begun: docs/consteval.md's
+evaluator computes a package-level <code>let</code> at build time, as an
+optimization, and nothing yet asks for a constant. It is written to
+find out how much of what macros are used for in other languages
+deoxlang can offer without macros, and without weakening anything in
+SPEC §2.</p>
 <p>Type arguments are written in brackets in deoxlang, so the bound is
 <code>fields[B]</code> and the loop <code>for f in fields[T]</code>, as <code>List[T]</code> and
 <code>count[T]()</code> are.</p>
 <h2 id="what-is-missing-today"><a href="#what-is-missing-today">What is missing today</a></h2>
 <p>A program that wants to turn a struct into JSON, compare two values
 field by field, print one for debugging or map a database row onto
-one writes it out by hand, for every type. <code>std/encoding/json</code> has a dynamic
-<code>Value</code> and nothing typed; <code>std/database/sql</code> hands back columns one at a time.
-The compiler derives equality and hashing for structs (§3.1), and that
-is the only code written for each field that a user does not write
-themselves.</p>
+one writes it out by hand, for every type. <code>std/encoding/json</code> had a
+dynamic <code>Value</code> and nothing typed; <code>std/database/sql</code> handed back
+columns one at a time (step 7 gave both a typed form). The compiler
+derives equality and hashing for structs (§3.1), and that is the only
+code written for each field that a user does not write themselves.</p>
 <p>Other languages fill this gap in one of three ways:</p>
 <ul>
 <li><strong>Text or token macros</strong> (C, Rust's <code>macro_rules!</code>, procedural
@@ -131,11 +134,7 @@ type of every field of <code>T</code> that is visible here satisfies <code>B</co
 checked like the bounds that exist today: inside the function, a use of
 <code>f.get(v)</code> may call what <code>B</code> allows and nothing else. At the call, <code>T</code>
 is checked against it, and a failure names the field:</p>
-<pre class="code">error: Session does not satisfy fields[Format], which describe asks of T
-  --&gt; app/session.dx:4:5
-   |
- 4 |     conn: net.Conn
-   |     ^^^^ this field's type, net.Conn, is not Format</pre>
+<pre class="code">app/main.dx:12:19: Session does not satisfy fields[Format], which T asks of it: its field conn is net.Conn, and it has no method format</pre>
 <p>That is rule 2: the error is at the use only because the use is where
 the type is chosen. The body of <code>describe</code> was checked when it was
 written.</p>
@@ -145,10 +144,10 @@ to: an <code>int</code> gets no <code>encode</code> method from <code>std/encodi
 are declared in their type's package. A bound can be a union, and a
 <code>match</code> on a type picks the arm:</p>
 <pre class="code">pub interface Encode {
-    fn encode(out: mut strings.Builder)
+    fn encode(out: mut strbuf)
 }
 
-pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strings.Builder) {
+pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) {
     out.push("{")
     for f in fields[T] {
         if f.index &gt; 0 { out.push(",") }
@@ -196,7 +195,7 @@ literal may be filled by a loop over fields:</p>
         for f in fields[T] {
             let raw = obj.get(f.tag("json") or f.name) or return Err(missing(f.name))
             f: match type f.type {
-                int    =&gt; raw.as_number()?.to_int()?
+                int    =&gt; int_of(raw) or return Err(wrong(f.name, "an integer"))
                 string =&gt; raw.as_string() or return Err(wrong(f.name, "a string"))
                 Decode =&gt; f.type.decode(raw)?
             }
@@ -256,16 +255,24 @@ one type, as deoxlang source that <code>deox check</code> accepts. Each unrolled
 iteration starts with a <code>// field NAME</code> line, and each <code>match type</code>
 shows only the arm it took:</p>
 <pre class="code">$ deox expand app describe[Point]
-fn describe_Point(v: Point) -&gt; string {
+pub fn describe_Point(v: Point) -&gt; string {
     let mut parts = List[string]()
     // field x
-    parts.push(f"x: {v.x}")
+    {
+        parts.push(f"x: {v.x}")
+    }
     // field y
-    parts.push(f"y: {v.y}")
+    {
+        parts.push(f"y: {v.y}")
+    }
     // field label
-    parts.push(f"label: {v.label}")
+    {
+        parts.push(f"label: {v.label}")
+    }
     return f"Point{{{strings.join(parts, ", ")}}}"
 }</pre>
+<p>As built, each round is a block of its own, or a loop of one round
+when the body breaks or continues.</p>
 <p>The mapping from expanded lines back to source lines is the one the
 doc examples already use (<code>internal/checker/examples.go</code>): every
 diagnostic and every line in a debugger points at what the user wrote.</p>
@@ -401,9 +408,19 @@ type, as a type. <code>TestStatics</code> and <code>TestBuildsAcrossPackages</co
 checker, and <code>TestBuildValues</code> in cmd/deox (both backends,
 AddressSanitizer's leak checker, <code>deox expand</code>), hold it.</p>
 </li>
-<li><strong>Constant evaluation of pure calls,</strong> as an optimization first,
+<li>
+<p><strong>Constant evaluation of pure calls,</strong> as an optimization first,
 then where constants are required. Test: the same values on every
-target; the step budget; an impure call named in the error.</li>
+target; the step budget; an impure call named in the error.</p>
+<p><em>Begun,</em> as docs/consteval.md, whose step 1 is the optimization for
+a package-level <code>let</code>: an initialiser that calls functions with a
+body is evaluated at build time and emitted as static data, the same
+for every target, or left to start-up when it cannot be. Not yet:
+calls on constants inside a function body, such as a round's
+<code>quote(f.tag("json") or f.name)</code>; floats and strings; and any place
+that requires a constant, which waits for that sketch's <code>const</code>
+(its step 2).</p>
+</li>
 <li>
 <p>**<code>variants[T]</code>.**</p>
 <p><em>Done.</em> <code>variants[B]</code> is a <code>FieldsBound</code> marked <code>Enum</code>: an enum each

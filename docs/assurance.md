@@ -1,0 +1,382 @@
+# Cryptographic assurance: a design sketch
+
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done; the rest is not built. It is
+written to find out what the standard library's cryptography can show
+an auditor before one is hired: which published vectors run over
+which primitive, what is measured of time and what is checked of the
+machine code, what is fuzzed and against what, and what the code
+promises in the first place. An audit cannot be produced by code. The
+groundwork for one can, and most of it is tests.
+
+## Why
+
+std/crypto is written in the language for every primitive that is not
+RSA, ECDSA, ECDH or X.509 (SPEC §8.2), and the website's page for
+cryptographers ends on "not yet a fit if you need audited
+implementations". An audit is a firm reading the code for weeks; what
+it costs, and what it finds, depends on what it starts from. A firm
+handed a list of promises, the evidence for each and the places the
+evidence stops spends its time on the code. A firm handed a
+repository spends the first week writing that list.
+
+Much of the evidence exists already, in more places than one would
+look:
+
+| What | Where | Over |
+| --- | --- | --- |
+| Wycheproof, every case of the file | `TestWycheproof` (internal/cgen/crypto_test.go), and the same cases as tables in std (`scripts/crypto_vectors.py`) | ChaCha20-Poly1305, XChaCha20-Poly1305, AES-GCM, AES-CBC |
+| Wycheproof, every case of the file | `TestWycheproofPublicKey` (internal/cgen/pubkey_test.go), and tables (`scripts/pubkey_vectors.py`) | X25519, Ed25519; and RSA, ECDSA, ECDH through libcrypto, where the glue is what is tested |
+| NIST CAVP response files, RFC appendices | the `vectors_test.dx` tables, from the `cryptography_vectors` module | AES, AES-GCM, SHA-3, HKDF, Ed25519, X25519 and others |
+| Comparison with OpenSSL, Python and libsodium | `TestCryptoInterop`, `TestHashesInterop`, `TestPasswordsInterop`, `TestPublicKeyInterop`, `TestPublicKeyOpenSSL` | every cipher, hash, MAC, KDF and password hash, on inputs of awkward sizes |
+| No branch on a secret in the machine code | `TestSecretNoBranch` (docs/secrets.md, step 2) | the masks and selections of `subtle`, under both backends, gcc and clang |
+| Time, statistically | `@ct_test`, docs/secrets.md step 5 | planned, not built |
+| Fuzzing | `@fuzz` and `deox test -fuzz` (SPEC §8.5) | parsers in `encoding`, `net/url`, `math`, `time`; nothing in std/crypto |
+
+What is missing is of four kinds. **Vectors that exist and are not
+run:** Wycheproof's files for HMAC, HKDF, PBKDF2 and KMAC, whose
+packages are written in the language, are not read by any test; nor
+is NIST's ACVP, the successor to the CAVP files, with its Monte Carlo
+and large-data tests. Nothing notices when a newer Wycheproof adds a
+file for a primitive std has. **Constant time:** the static check
+covers the code `Secret[T]` reaches, and that is `subtle` and,
+step by step, the packages docs/secrets.md migrates; HMAC's
+comparison, the password hashes' verification and the AEADs' tag
+checks rest on `subtle` and are measured by nothing. **Fuzzing:**
+no crypto package has a fuzz function, though X.509, TLS records, DER
+signatures and PHC strings are parsers of hostile input, and nothing
+compares the library with a reference on inputs a fuzzer chose.
+**A statement of what is promised:** the doc comments promise
+constant time here and there, SPEC §8.2 lists the packages, and no
+page says which adversary, which targets, which inputs are secret, and
+what is outside.
+
+## How others do it
+
+- **BoringSSL** runs Wycheproof in its tests, has fuzzers in `fuzz/`
+  that OSS-Fuzz runs continuously, and validates constant time by
+  marking secrets uninitialised for Valgrind or MemorySanitizer
+  (`CONSTTIME_SECRET`, `BORINGSSL_CONSTANT_TIME_VALIDATION`): any
+  branch or address that depends on one is reported on the paths the
+  tests take. Its ACVP support is `acvptool`, which speaks to a
+  "module wrapper" over a pipe, and a directory of vectors with their
+  expected answers that runs offline.
+- **Go** reuses that: `crypto/internal/fips140test` builds BoringSSL's
+  `acvptool` at a pinned version and runs its vectors against a
+  wrapper written in Go. Wycheproof runs in `x/crypto`'s tests. Go's cryptography was audited
+  by Trail of Bits in 2025, after its FIPS 140-3 module was written;
+  the audit's scope was the module.
+- **RustCrypto** reads Wycheproof through `blobby`-packed files in
+  each crate; several crates (`aes-gcm`, `chacha20poly1305`) were
+  audited by NCC Group, crate by crate.
+- **libsodium** was audited in 2017 with a scope written by the
+  project; its tests are known answers, and constant time rests on
+  review and on `sodium_memcmp`.
+- **cryptofuzz** (Guido Vranken) fuzzes many libraries against each
+  other on OSS-Fuzz, each through a module of its own: one input
+  becomes an operation and its arguments, and every library that has
+  the operation must give the same answer. It has found bugs in
+  nearly every library it covers.
+- **dudect** measures a function on two classes of input and compares
+  the timings with Welch's t-test; **ctgrind** and SUPERCOP's
+  **TIMECOP** are the Valgrind marking of BoringSSL's kind, for any C.
+- **HACL\*, fiat-crypto, Jasmin** prove their code correct and
+  constant time. That is a different project, and the section on what
+  this is not comes back to it.
+
+The pattern is the same everywhere: the published vectors, a fuzzer
+against a second implementation, Valgrind or MSan over the tests with
+secrets marked, a statistical test of time, and a scope document for
+the auditor. deoxlang has the pieces for all of them in tree: a C
+backend that Valgrind runs (CI installs it), `@fuzz` with an engine,
+libcrypto bound by `pkey` as a reference that is already linked in the
+tests, the `answers` harness of internal/cgen, and the `@ct_test` that
+docs/secrets.md plans.
+
+## The idea
+
+Five pieces, each something a test enforces or a page an auditor
+reads, and one thing that stays the author's.
+
+### 1. A ledger of vectors
+
+Every file of Wycheproof's `testvectors_v1` is either run by a named
+test or listed, with the reason it is not: "no package: ARIA", "no
+package: ed448", "libcrypto's: RSA with three primes is refused by
+`rsa`". `TestWycheproofLedger` reads the directory the vector tests
+read (`$DEOX_WYCHEPROOF`), and fails on a file that is in neither
+list, and on a listed file that is no longer there. Moving the pinned
+commit in CI is then the act that says what a newer Wycheproof covers
+that std does not test.
+
+The files std has packages for and does not run today are run, by
+`TestWycheproofMacs` beside `TestWycheproof`:
+
+- `hmac_sha1`, `sha224`, `sha256`, `sha384`, `sha512`, `sha512_224`,
+  `sha512_256`, `sha3_224` to `sha3_512`: a valid case's tag, which is
+  the group's `tagSize` and may be truncated, against the head of
+  `hmac.sum` over the package's hasher; an invalid one, a tag with a
+  bit changed, never equal to it;
+- `hkdf_sha1` to `sha512`: `hkdf.derive`, and the invalid cases (an
+  output longer than 255 blocks) refused with `hkdf.Error`;
+- `pbkdf2_hmacsha1` to `sha512`;
+- `kmac128_no_customization` and `kmac256_no_customization`;
+- `chacha20_counter`, through `chacha20`'s block counter, which is 32
+  bits as RFC 8439's is: a case whose counter starts past 2^32 - 1 is
+  outside the API, and one that would carry into bit 32 must be
+  refused, not wrap.
+
+The driver is a program of internal/cgen/testdata, as `crypt.dx` is
+for the ciphers: one operation a line on standard input, one answer a
+line out, so a file of thousands of cases is one process.
+
+### 2. ACVP
+
+NIST's ACVP server publishes, for each algorithm it validates, a
+JSON file of test groups with the answers (`gen-val/json-files` of
+github.com/usnistgov/ACVP-Server). Besides known answers it has the
+two kinds of test the CAVP files read today only sample: **Monte
+Carlo tests**, a thousand iterations each feeding the next, which
+catch a state carried wrongly between calls; and **large data tests**
+for the hashes, a message of up to 8 GiB given as a repeated pattern,
+which catch a length counter that wraps.
+
+`TestACVP` reads the files from `$DEOX_ACVP`, a checkout pinned in
+CI as Wycheproof's is, and runs each group through a driver: SHA-1,
+SHA-2 (all six), SHA-3 and SHAKE with their MCT and LDT; HMAC over
+each; AES-ECB, CBC, CTR and GCM with their MCT; HKDF (the KDA HKDF
+files) and PBKDF; EdDSA key generation, signing and verification on
+Ed25519. The test reads the files directly rather than build
+BoringSSL's `acvptool` (below, "Alternatives"). The large-data tests
+are slow by nature and run only in the job that fetches the files.
+
+It is the harness #71's ML-KEM and ML-DSA are checked by: their
+ACVP files are of the same form.
+
+### 3. Constant time, three ways
+
+docs/secrets.md builds two instruments: the checker's rules with
+`TestSecretNoBranch` over the machine code, for code written with
+`Secret[T]`; and `@ct_test`, dudect's t-test run by `deox test -ct`
+(its step 5). This sketch adds no third design of its own for either,
+and asks two things of them.
+
+**Coverage.** Every function whose doc comment promises constant time
+has a `@ct_test`, whether or not its package is migrated to
+`Secret[T]`: `hmac.verify` and `Mac.verify`, `subtle.equal`, the
+AEADs' `open` on a forged tag (the time of a refusal must not say how
+many bytes of the tag were right), `password.verify`, `bcrypt`,
+`argon2` and `scrypt`'s verification, and the scalar multiplications
+docs/secrets.md step 7 migrates. `TestCtCoverage` in internal/doc
+holds the list to the doc comments: a promise without a test fails.
+
+**A Valgrind run over the vectors.** `@ct_test` measures one machine;
+`TestSecretNoBranch` checks the functions it is given. Between them is
+what BoringSSL's validation does: run the tests with the secrets
+marked undefined and let Memcheck report every branch and address
+that depends on one. Memcheck's client requests are a fixed
+instruction sequence that does nothing outside Valgrind, so a test
+build can carry them. A test-only builtin, `poison(s)` and
+`unpoison(s)` (where it lives is an open question), emits
+`VALGRIND_MAKE_MEM_UNDEFINED` and `_DEFINED` around the bytes of a
+key; the drivers of steps 1 and 2 poison each key, nonce and
+plaintext as they read it and unpoison each answer before they print
+it, and `TestCtValgrind` runs them under Memcheck at the release
+level and fails on "Conditional jump or move depends on uninitialised
+value" or "Use of uninitialised value" in a std/crypto function. It
+covers every path the vectors take, including the packages the
+checker does not yet reach, and costs nothing in a program that does
+not import the package.
+
+### 4. Fuzzing
+
+Three kinds of fuzz function, all `@fuzz` of SPEC §8.5, all in the
+packages' `fuzz_test.dx` with a corpus under `testdata/fuzz`:
+
+- **Parsers never panic, and refuse what they cannot read:**
+  `x509.parse`, the DER of `ecdsa.signature_to_raw`, `tls`'s record
+  and handshake readers, the PHC strings of `password`, `argon2` and
+  `bcrypt`, `pkey`'s key formats.
+- **Properties hold on any input:** the input split into key, nonce,
+  associated data and message; seal then open gives the message back
+  and a flipped bit is refused; a hash in one piece equals the hash in
+  pieces cut where the input says; a signature verifies and a flipped
+  bit does not; X25519 agrees both ways.
+- **The library agrees with libcrypto.** A fuzz function computes the
+  operation in std and through libcrypto's EVP interface, bound in
+  the test file with `extern "c"` as `pkey` binds it, and panics on a
+  difference: SHA-2, SHA-3, HMAC, HKDF, PBKDF2, AES-GCM,
+  ChaCha20-Poly1305, X25519, Ed25519. This is cryptofuzz's idea, with
+  one reference, in tree.
+
+The corpus runs with the tests, as for every `@fuzz`. Fuzzing itself
+runs in a scheduled CI job, a few minutes per function, whose inputs
+that fail are opened as issues with the crash file; whether that job
+exists is the author's to decide (below).
+
+### 5. The threat model
+
+`docs/threat-model.md` is the page an auditor starts from. It
+says, for std/crypto as a whole and then for each package:
+
+- **The adversary:** remote, measuring the time of operations over a
+  network; local and unprivileged, sharing caches and branch
+  predictors. Out: physical access, power and electromagnetic
+  analysis, fault injection, speculative execution beyond what
+  branch-free code gives for free.
+- **What is secret:** keys, nonces where they must be, plaintexts,
+  passwords, the state derived from them. What is not: lengths
+  (docs/secrets.md, "Secret lengths"), public keys, ciphertexts,
+  signatures.
+- **The promises, package by package:** constant time or not, on
+  which targets (amd64 and arm64; wasi makes none, docs/secrets.md),
+  with which backends; what is verified and what is refused; whether
+  the package is in the language or libcrypto's, and for the latter
+  what the glue is responsible for.
+- **The evidence for each promise:** the tests above by name, the
+  vectors by file and commit, the `declassify` calls of each package
+  (where review starts, docs/secrets.md step 7), the fuzz functions.
+- **The trust base:** the C compiler and its flags, the runtime's
+  `dx_rt_wipe` and barriers, the operating system's random source
+  behind `crypto/rand`, libcrypto for the four packages over it.
+- **The known gaps:** what the evidence does not cover, kept true by
+  whoever changes the code; the scalars left on the stack
+  (docs/secrets.md's first open question) are the first entry.
+
+It is tested as every page under docs/ is, and `TestCtCoverage`
+reads its table of promises rather than the doc comments alone, so the
+table cannot drift from the tests.
+
+### And the audit
+
+Commissioning one is not code: it is a scope, a budget and a firm, or
+a programme that pays for open-source audits (OSTIF, the Sovereign
+Tech Agency). The scope this sketch would propose is the packages
+written in the language, the `pkey` glue, `subtle`, and the backends'
+barriers and wipe; not libcrypto. The last step writes that proposal
+into the threat model page, and stops.
+
+## What this is not
+
+- **Not formal verification.** HACL\* and fiat-crypto prove their
+  code; every check here is a test, and a test shows the presence of
+  a bug, not its absence. Proving deoxlang's code would need a
+  semantics of the language in a prover, which is a project of years.
+  Generating C from a verified source (fiat-crypto emits C, Go and
+  Rust) and binding it would trade "written in deox" for "proved",
+  and is a choice for a package, not for this sketch.
+- **Not a FIPS 140 validation.** ACVP is the test suite of the
+  validation, and passing it is necessary, not sufficient: a
+  validation is a module boundary, self-tests at start-up, a lab and a
+  certificate. If a user needs one, that is an issue of its own.
+- **Not new language.** No step adds syntax or a checker rule; the
+  one builtin is in an internal package, for tests.
+
+## Alternatives not taken
+
+- **BoringSSL's `acvptool`, as Go does.** It brings the vectors with
+  their expected answers and a protocol many modules speak. It is a
+  Go program of another module, built at test time, and a wrapper in
+  deoxlang that speaks its pipe protocol; reading the server's JSON
+  directly is a few hundred lines of Go in a test and a driver in
+  deoxlang, and depends on nothing but the files. If ACVP's
+  JSON changes shape too often, the choice is revisited.
+- **Vendoring the vector files.** Wycheproof's directory is 109 MB and
+  ACVP's larger; the tables in std hold the cases that must run
+  everywhere, and the full files are fetched at a pinned commit, as
+  now.
+- **A deox module for cryptofuzz, on OSS-Fuzz.** It would put the
+  library beside every other one, continuously and for free. It needs
+  a C ABI for each operation, which `@export` gives a function but no
+  build mode yet packages as a library (SPEC §9), and a project
+  accepted by OSS-Fuzz; it is the next step after the
+  in-tree differential fuzzing, not instead of it, and is an open
+  question.
+- **MemorySanitizer instead of Valgrind.** It is faster, and needs
+  every byte the program touches to be instrumented, libc included,
+  which a C backend linking the system's libc does not give. Valgrind
+  needs nothing.
+
+## How it would be built
+
+Each step is one pull request, with its tests:
+
+1. **The ledger, and the MAC and KDF files.** `TestWycheproofLedger`
+   in internal/cgen, its list of files run and files not run with the
+   reasons; `TestWycheproofMacs` and its driver
+   internal/cgen/testdata/macs.dx, for the HMAC, HKDF, PBKDF2, KMAC
+   and ChaCha20 counter files above. Test: both, under the CI job that
+   fetches Wycheproof; the ledger's own failure on a file in neither
+   list and on a listed file missing, shown on lists of names.
+
+   *Done.* internal/cgen/wycheproof_test.go. `wyLedger` sorts the
+   names of the directory into the files a test runs (by name in
+   `wyCipherFiles`, `wyMacFiles` and the counter file, or by
+   `wyPublicKeyPatterns`) and those `wyNotRun` gives a reason for, by
+   the start of their names; a file in neither, a file run by name
+   that is missing, and a pattern or prefix that matches nothing are
+   each an error. At the pinned commit it is 150 files run and 209 not,
+   each with its reason. `TestWycheproofMacs` runs the 22 files of
+   HMAC (eleven hashes), HKDF (four), PBKDF2 (five) and KMAC (two),
+   2,370 cases, through testdata/macs.dx, which also computes each tag
+   in pieces and verifies it. `TestWycheproofChaCha20Counter` runs the
+   counter file through testdata/crypt.dx, which gained `xchacha20
+   xor`: 28 cases run, the 14 whose counter starts past 32 bits not,
+   and the XChaCha20 cases that carry into bit 32, which libsodium
+   allows, held to `CounterOverflow`. Nothing in std changed: every
+   case gave the file's answer. `TestWycheproofLedgerRefuses` shows
+   each of the ledger's errors on lists of names. The lists of
+   `TestWycheproof` and `TestWycheproofPublicKey` became the package
+   variables the ledger reads.
+2. **ACVP.** `TestACVP`, its driver, the pinned fetch in
+   .github/workflows/ci.yml beside Wycheproof's, `$DEOX_ACVP` in
+   CONTRIBUTING.md's list of what tests skip without. Test: every
+   group of the files named above, MCT and LDT included; a count of
+   cases per file logged, as `TestWycheproofPublicKey` logs its.
+3. **Fuzz functions that need no reference.** The parsers and the
+   properties of piece 4, with their corpora. Test: the corpora run
+   with the tests; each function fuzzed for a minute on a desk before
+   the pull request, and what it found fixed in the same one.
+4. **The Valgrind run.** `poison` and `unpoison`, the drivers
+   of steps 1 and 2 marking their inputs, `TestCtValgrind`. Test: the
+   run over every driver; a fixture with a branch on a poisoned byte
+   and one with a table indexed by one, both reported; the
+   `DX_CT_NO_BARRIER` build of docs/secrets.md step 2 reported where
+   the barriers kept a select.
+5. **Differential fuzzing against libcrypto.** The fuzz functions of
+   piece 4's last kind, skipped as `TestPublicKeyOpenSSL` is where
+   there is no libcrypto to link. Test: their corpora, which hold the
+   edge cases of the vector files as seeds.
+6. **`@ct_test` coverage.** Waits for docs/secrets.md step 5. A
+   `@ct_test` for each promise of piece 3, and `TestCtCoverage`.
+   Test: `deox test -ct` over std/crypto passing on a quiet machine,
+   its figures in the pull request.
+7. **The threat model page.** `docs/threat-model.md` as above,
+   with the evidence of steps 1 to 6 by name, and the audit's scope.
+   Test: internal/tutorial over it; `TestCtCoverage` reading its
+   table.
+8. **Scheduled fuzzing**, if the author wants the job: a workflow on
+   a schedule that fuzzes each function for a few minutes and keeps
+   the corpus between runs. Test: one run, by hand.
+
+## Open questions
+
+- **Where `-ct` and fuzzing run.** GitHub's runners are shared and
+  noisy, which dudect fails on; a quiet machine is a self-hosted
+  runner. Scheduled fuzzing costs runner minutes. Both are the
+  author's call, and neither blocks steps 1 to 5.
+- **cryptofuzz and OSS-Fuzz.** Whether to apply, after step 5, once
+  a package can be built as a C library.
+- **Where the poison builtin lives.** `std/internal/ct` would keep it
+  out of programs' reach (SPEC §8.4), but the drivers of steps 1 and 2
+  are programs under internal/cgen/testdata, which may not import it.
+  Either `subtle` exports it, documented as doing nothing outside
+  Valgrind, or the drivers become `@test` files of the packages they
+  test. It blocks step 4 only, and is asked on the issue then.
+- **The ACVP files' licence and size.** They are public domain, as
+  NIST's works are; the job fetches a sparse checkout of the
+  directories it reads.
+- **A security policy.** A `SECURITY.md` saying how to report a
+  vulnerability is what an auditor and a user look for first. It is a
+  page of the repository, not of this sketch, and the author's to
+  write.

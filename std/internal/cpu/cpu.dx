@@ -1,0 +1,45 @@
+// The instructions this CPU has for cryptography, for the standard
+// library's packages that choose between a kernel on them and their
+// portable code (docs/hwcrypto.md).
+//
+//   if cpu.sha2() { blocks_ni(st, data) } else { blocks(st, data) }
+//
+// The runtime asks the hardware or the system once, the first time a
+// question is asked: cpuid on amd64; the HWCAP bits on Linux and
+// FreeBSD, the ID register on OpenBSD, sysctl on macOS and the system's
+// answer on Windows for arm64. Each answer is the same for the life of
+// the process. Each name means the same on both architectures, where
+// both have it. wasm32 has none, a freestanding arm64 build answers
+// none, since the register it would read may trap there, and so does a
+// build by tcc, which cannot compile the kernels.
+//
+// DEOX_CPU takes features away, for a run that must take the portable
+// path on a machine that has them: `DEOX_CPU=-aes,-clmul`, or
+// `DEOX_CPU=none`. It cannot add one. A word it does not know is said
+// on stderr when the program starts, and ignored.
+//
+// The package is internal: only the standard library imports it.
+
+/// Whether the CPU has AES rounds as instructions: AES-NI on amd64,
+/// FEAT_AES on arm64.
+@noblock @builtin pub fn aes() -> bool
+
+/// Whether the CPU multiplies 64-bit polynomials over GF(2), carry-less:
+/// PCLMULQDQ on amd64, FEAT_PMULL on arm64.
+@noblock @builtin pub fn clmul() -> bool
+
+/// Whether the CPU has SHA-1's rounds as instructions: SHA-NI with SSSE3
+/// and SSE4.1 on amd64, FEAT_SHA1 on arm64.
+@noblock @builtin pub fn sha1() -> bool
+
+/// Whether the CPU has SHA-256's rounds as instructions: SHA-NI with
+/// SSSE3 and SSE4.1 on amd64, FEAT_SHA256 on arm64.
+@noblock @builtin pub fn sha2() -> bool
+
+/// Whether the CPU has SHA-512's rounds as instructions: SHA512 with AVX
+/// state saved by the system on amd64, FEAT_SHA512 on arm64.
+@noblock @builtin pub fn sha512() -> bool
+
+/// Whether the CPU has SHA-3's three-way xor, rotate and bit-clear:
+/// FEAT_SHA3 on arm64. amd64 has none.
+@noblock @builtin pub fn sha3() -> bool

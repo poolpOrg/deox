@@ -170,6 +170,14 @@ void dx_rt_wipe(void *p, dx_size n) {
 	for (dx_size i = 0; i < n; i++) d[i] = 0;
 }
 
+/* amd64's cpuid answers at any privilege. arm64's ID_AA64ISAR0_EL1 is
+ * readable at EL1 and above, but a freestanding program may run at EL0
+ * under a host, where reading it traps, so the word there is zero: the
+ * portable code (docs/hwcrypto.md). wasm32 has none of the features. */
+uint64_t dx_cpu_probe(void) {
+	return dx_cpu_x86();
+}
+
 __attribute__((weak)) const char *dx_rt_strerror(int code) {
 	(void)code;
 	return "error code from no system";

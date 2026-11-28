@@ -183,6 +183,71 @@ __asm__(
 	"	ldp d12, d13, [x1, #136]\n"
 	"	ldp d14, d15, [x1, #152]\n"
 	"	ret\n");
+#elif defined(__riscv) && __riscv_xlen == 64
+/* The record is ra, sp, s0 to s11 and, with the double-float convention,
+ * fs0 to fs11: what lp64d says a call preserves (deox_os.h). */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_ctx_switch) "\n"
+	".p2align 2\n"
+	DX_SYM(dx_ctx_switch) ":\n"
+	"	sd ra, 0(a0)\n"
+	"	sd sp, 8(a0)\n"
+	"	sd s0, 16(a0)\n"
+	"	sd s1, 24(a0)\n"
+	"	sd s2, 32(a0)\n"
+	"	sd s3, 40(a0)\n"
+	"	sd s4, 48(a0)\n"
+	"	sd s5, 56(a0)\n"
+	"	sd s6, 64(a0)\n"
+	"	sd s7, 72(a0)\n"
+	"	sd s8, 80(a0)\n"
+	"	sd s9, 88(a0)\n"
+	"	sd s10, 96(a0)\n"
+	"	sd s11, 104(a0)\n"
+#if defined(__riscv_float_abi_double)
+	"	fsd fs0, 112(a0)\n"
+	"	fsd fs1, 120(a0)\n"
+	"	fsd fs2, 128(a0)\n"
+	"	fsd fs3, 136(a0)\n"
+	"	fsd fs4, 144(a0)\n"
+	"	fsd fs5, 152(a0)\n"
+	"	fsd fs6, 160(a0)\n"
+	"	fsd fs7, 168(a0)\n"
+	"	fsd fs8, 176(a0)\n"
+	"	fsd fs9, 184(a0)\n"
+	"	fsd fs10, 192(a0)\n"
+	"	fsd fs11, 200(a0)\n"
+#endif
+	"	ld ra, 0(a1)\n"
+	"	ld sp, 8(a1)\n"
+	"	ld s0, 16(a1)\n"
+	"	ld s1, 24(a1)\n"
+	"	ld s2, 32(a1)\n"
+	"	ld s3, 40(a1)\n"
+	"	ld s4, 48(a1)\n"
+	"	ld s5, 56(a1)\n"
+	"	ld s6, 64(a1)\n"
+	"	ld s7, 72(a1)\n"
+	"	ld s8, 80(a1)\n"
+	"	ld s9, 88(a1)\n"
+	"	ld s10, 96(a1)\n"
+	"	ld s11, 104(a1)\n"
+#if defined(__riscv_float_abi_double)
+	"	fld fs0, 112(a1)\n"
+	"	fld fs1, 120(a1)\n"
+	"	fld fs2, 128(a1)\n"
+	"	fld fs3, 136(a1)\n"
+	"	fld fs4, 144(a1)\n"
+	"	fld fs5, 152(a1)\n"
+	"	fld fs6, 160(a1)\n"
+	"	fld fs7, 168(a1)\n"
+	"	fld fs8, 176(a1)\n"
+	"	fld fs9, 184(a1)\n"
+	"	fld fs10, 192(a1)\n"
+	"	fld fs11, 200(a1)\n"
+#endif
+	"	ret\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -220,6 +285,26 @@ __asm__(
 	"	mov sp, x29\n"
 	"	ldp x29, x30, [sp], #16\n"
 	"	ret\n");
+#elif defined(__riscv)
+/* A frame record as the C compiler makes one, so that a trace walks
+ * through: s0 points above the saved s0 and ra. */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_call_on_stack) "\n"
+	".p2align 2\n"
+	DX_SYM(dx_call_on_stack) ":\n"
+	"	addi sp, sp, -16\n"
+	"	sd ra, 8(sp)\n"
+	"	sd s0, 0(sp)\n"
+	"	addi s0, sp, 16\n"
+	"	mv sp, a0\n"
+	"	mv a0, a2\n"
+	"	jalr a1\n"
+	"	addi sp, s0, -16\n"
+	"	ld ra, 8(sp)\n"
+	"	ld s0, 0(sp)\n"
+	"	addi sp, sp, 16\n"
+	"	ret\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -256,6 +341,16 @@ __asm__(
 	"	ldr x15, [sp, #64]\n"
 	"	ldp x29, x30, [sp], #80\n"
 	"	ret\n");
+#elif defined(__riscv)
+/* Called as an ordinary function (deox.h), so nothing beyond the C
+ * convention is kept: the caller's stack pointer is the argument. */
+__asm__(
+	".text\n"
+	".globl " DX_SYM(dx_stack_strip) "\n"
+	".p2align 2\n"
+	DX_SYM(dx_stack_strip) ":\n"
+	"	mv a0, sp\n"
+	"	tail " DX_SYM(dx_stack_strip_c) "\n");
 #elif defined(__x86_64__)
 __asm__(
 	".text\n"
@@ -637,3 +732,60 @@ void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
 	sigaction(signo, &sa, NULL);
 	pthread_mutex_unlock(&dx_sig_mu);
 }
+
+/* The CPU's features on arm64, as each system reports them: Linux and
+ * FreeBSD in the auxiliary vector's HWCAP bits, which are the same on
+ * both, OpenBSD as the register itself, macOS by name. NetBSD's
+ * answer is a struct of every ID register, not read yet: none. */
+#if defined(__aarch64__)
+#if defined(__linux__) || defined(__FreeBSD__)
+#include <sys/auxv.h>
+#elif defined(__OpenBSD__)
+#include <sys/sysctl.h>
+#include <machine/cpu.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
+
+#if defined(__APPLE__)
+static bool dx_os_cpu_has(const char *name, bool otherwise) {
+	int v = 0;
+	size_t n = sizeof v;
+	if (sysctlbyname(name, &v, &n, NULL, 0) != 0) return otherwise;
+	return v != 0;
+}
+#endif
+
+static uint64_t dx_os_cpu_arm64(void) {
+	uint64_t w = 0;
+#if defined(__linux__) || defined(__FreeBSD__)
+	unsigned long h = 0;
+#if defined(__linux__)
+	h = getauxval(AT_HWCAP);
+#else
+	elf_aux_info(AT_HWCAP, &h, sizeof h);
+#endif
+	if (h & (1ul << 3)) w |= DX_CPU_AES;
+	if (h & (1ul << 4)) w |= DX_CPU_CLMUL;
+	if (h & (1ul << 5)) w |= DX_CPU_SHA1;
+	if (h & (1ul << 6)) w |= DX_CPU_SHA2;
+	if (h & (1ul << 17)) w |= DX_CPU_SHA3;
+	if (h & (1ul << 21)) w |= DX_CPU_SHA512;
+#elif defined(__OpenBSD__)
+	int mib[2] = { CTL_MACHDEP, CPU_ID_AA64ISAR0 };
+	uint64_t isar0 = 0;
+	size_t n = sizeof isar0;
+	if (sysctl(mib, 2, &isar0, &n, NULL, 0) == 0) w = dx_cpu_arm64_isar0(isar0);
+#elif defined(__APPLE__)
+	/* Every Apple core has AES, PMULL, SHA1 and SHA2; the names are
+	 * macOS 12's, and an older system answers for none of them. */
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_AES", true)) w |= DX_CPU_AES;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_PMULL", true)) w |= DX_CPU_CLMUL;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_SHA1", true)) w |= DX_CPU_SHA1;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_SHA256", true)) w |= DX_CPU_SHA2;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_SHA512", false)) w |= DX_CPU_SHA512;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_SHA3", false)) w |= DX_CPU_SHA3;
+#endif
+	return w;
+}
+#endif
