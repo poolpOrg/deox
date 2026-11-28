@@ -53,8 +53,12 @@ skips_fast=': the tables are Unicode '
 # TestCrossObjects compiles with a bare `clang --target=TRIPLE`, which
 # finds a target's C library headers only for glibc on arm64 there
 # (libc6-dev-arm64-cross): macOS and the BSDs have none, and musl's are
-# found by musl-gcc, not by clang.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64): clang has no usable C library headers'
+# found by musl-gcc, not by clang (for wasm32 as for the others).
+# Ubuntu has no musl toolchain for arm64, so TestCrossBuildRuns cannot
+# build linux-musl/arm64. The job installs no WebAssembly runtime
+# (wasmtime is not packaged for Ubuntu), so the tests of wasi/wasm32
+# builds skip; a desk with wasmtime, wasi-libc and binaryen runs them.
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|wasm32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/arm64: no cross toolchain for linux-musl/arm64|^(TestWasm|TestWasmTests|TestWasmExamples|TestWasmSystem|TestWasmTasks|TestWeb): no wasmtime'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
