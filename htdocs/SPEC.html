@@ -3921,8 +3921,9 @@ link winpthreads and the compiler's support library in so that they
 need no DLL but the system's, and ask for a main thread stack of
 8 MiB. Only the C backend builds for Windows, and only x86-64
 (docs/windows.md). Linux has a second C library:
-<code>linux-musl/amd64</code> and <code>linux-musl/arm64</code> are targets of their own
-(<code>x86_64-linux-musl</code>, <code>aarch64-linux-musl</code>). The C library is in the
+<code>linux-musl/amd64</code>, <code>linux-musl/arm64</code> and <code>linux-musl/riscv64</code> are
+targets of their own (<code>x86_64-linux-musl</code>, <code>aarch64-linux-musl</code>,
+<code>riscv64-linux-musl</code>). The C library is in the
 target's name because it is in the triple, the sysroot and the
 objects: a musl object and a glibc object of the same unit must not
 meet in one link, so they must not share a cache key, and a spelling
@@ -3964,13 +3965,13 @@ the continuous integration runs on Windows what Linux built.</p>
 <tbody>
 <tr><td><code>linux/amd64</code></td><td>natively</td><td>run in CI: the whole suite</td></tr>
 <tr><td><code>linux/arm64</code></td><td>from <code>linux/amd64</code> (clang, lld)</td><td>cross-built, and run under qemu in CI; a native job runs when the repository is public</td></tr>
-<tr><td><code>linux/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld, or <code>riscv64-linux-gnu-gcc</code> as <code>$CC</code>)</td><td>cross-built, and run under qemu in CI by <code>TestCrossBuildRuns</code>: sum's, pipe's and sim's selftests and a panic's trace, under the C backend; the LLVM backend refuses it (docs/targets.md)</td></tr>
+<tr><td><code>linux/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld, or <code>riscv64-linux-gnu-gcc</code> as <code>$CC</code>)</td><td>cross-built, and run under qemu in CI by <code>TestCrossBuildRuns</code>: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md)</td></tr>
 <tr><td><code>linux-musl/amd64</code></td><td>natively (<code>musl-gcc</code>)</td><td>built and run in CI</td></tr>
 <tr><td><code>darwin/arm64</code></td><td>natively</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md)</td></tr>
 <tr><td><code>freebsd/amd64</code></td><td>natively, in a virtual machine</td><td>run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md)</td></tr>
 <tr><td><code>windows/amd64</code></td><td>natively (mingw-w64 gcc or clang), and from Linux (mingw-w64)</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md)</td></tr>
 <tr><td><code>darwin/amd64</code></td><td>not yet</td><td>type-checks, and its units compile to objects on a Mac; nothing is linked or run</td></tr>
-<tr><td><code>linux-musl/arm64</code></td><td>from <code>linux/amd64</code> (zig cc, with the musl it carries)</td><td>cross-built and run under qemu by <code>TestCrossBuildRuns</code> where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI</td></tr>
+<tr><td><code>linux-musl/arm64</code>, <code>linux-musl/riscv64</code></td><td>from <code>linux/amd64</code> (zig cc, with the musl it carries)</td><td>cross-built and run under qemu by <code>TestCrossBuildRuns</code> where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI</td></tr>
 <tr><td><code>freebsd/arm64</code>, <code>openbsd</code>, <code>netbsd</code>, <code>windows/arm64</code></td><td>not yet</td><td>type-checks only (<code>deox check -target</code>)</td></tr>
 </tbody>
 </table>

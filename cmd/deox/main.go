@@ -222,10 +222,6 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for Windows: its IR passes arguments as the System V convention does; build with the C backend (drop -backend=llvm)")
 		os.Exit(2)
 	}
-	if backend == "llvm" && tgt.Resolve().Arch == "riscv64" {
-		fmt.Fprintln(os.Stderr, "the LLVM backend does not build for riscv64 yet (docs/targets.md, step 2); build with the C backend (drop -backend=llvm)")
-		os.Exit(2)
-	}
 	info := check(name, src)
 	if library {
 		if err := libraryProgram(name, info); err != nil {
