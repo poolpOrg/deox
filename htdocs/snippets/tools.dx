@@ -30,8 +30,23 @@ fn sum(n: borrow Node) -> int {
     return total
 }
 
+// No macros: a loop over a struct's fields, unrolled per type when built.
+fn describe[T: fields[formattable]](v: T) -> string {
+    let mut out = ""
+    for f in fields[T] {
+        out = f"{out}{f.name}={f.get(v)} "
+    }
+    return out
+}
+
+struct Token {
+    kind: string
+    line: int
+}
+
 fn main() {
     print(f"{eval(ref Add(left: ref Num(value: 2), right: ref Neg(inner: ref Num(value: 1))))}")
+    print(describe(Token{ kind: "ident", line: 3 }))
     with a = arena.new() {
         let leaf = a.make(Node{ value: 1, left: None, right: None })
         let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
