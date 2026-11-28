@@ -4065,6 +4065,9 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 }
 
 func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
+	if x.Type {
+		return g.genMatchType(x, consume)
+	}
 	st := g.subjectType(x.Subject)
 	rt := g.typeOf(x)
 	// A scope for the subject: a borrow through a handle is released

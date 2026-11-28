@@ -854,9 +854,11 @@ each of whose fields, those the bound's package can name, satisfies
 `B`, and `for f in fields[T]` walks them: checked once, with the field's
 type a type parameter bounded by `B`, and unrolled per struct by code
 generation, so a describer, a field-wise equality or a serializer is
-written once and costs what the hand-written version costs. The marker
-`formattable` is what an f-string interpolates. docs/reflection.md is
-the design; its first step is in.
+written once and costs what the hand-written version costs. A bound may list
+alternatives, `fields[int | string | Encode]`, and `match type f.type`
+picks the arm a field takes, checked to cover them and compiled only for
+it. The marker `formattable` is what an f-string interpolates.
+docs/reflection.md is the design; its first two steps are in.
 
 **A variant takes what it leaves unsaid from what is wanted.** `None`
 says nothing of what it holds, and `Ok(x)` nothing of its error type.

@@ -20,8 +20,8 @@ type FieldOp struct {
 	Arg    ast.Expr   // v, for get
 }
 
-// fieldsBound reads a bound written fields[B + ...], when no type of
-// that name is in scope.
+// fieldsBound reads a bound written fields[A | B + C ...], when no type
+// of that name is in scope.
 func (c *Checker) fieldsBound(b ast.Type, scope *types.Scope) (*types.FieldsBound, bool) {
 	nt, ok := b.(*ast.NamedType)
 	if !ok || len(nt.Path) != 1 || nt.Path[0] != "fields" {
@@ -31,50 +31,96 @@ func (c *Checker) fieldsBound(b ast.Type, scope *types.Scope) (*types.FieldsBoun
 		return nil, false
 	}
 	fb := &types.FieldsBound{Pkg: c.pkgOfScope(scope)}
-	if len(nt.Args) == 0 {
-		c.errorf(nt.At, "fields[...] names what every field must satisfy: fields[formattable], fields[equatable + Encode]")
+	if len(nt.Args) != 1 {
+		c.errorf(nt.At, "fields[...] names what each field must be or satisfy, its alternatives joined by | and the requirements of one by +: fields[formattable], fields[int | string | Encode], fields[equatable + Encode]")
 		return fb, true
 	}
-	for _, a := range nt.Args {
-		bt := c.typeOf(a, scope)
-		if n, ok := bt.(*types.Named); !ok || !isInterface(n) {
-			if bt != types.Typ[types.Invalid] {
-				c.errorf(a.Pos(), "fields[...] takes interfaces and markers, and %s is neither", bt)
+	var alts [][]ast.Type
+	if set, ok := nt.Args[0].(*ast.BoundSet); ok {
+		alts = set.Alts
+	} else {
+		alts = [][]ast.Type{{nt.Args[0]}}
+	}
+	for _, alt := range alts {
+		var reqs []types.Type
+		for _, a := range alt {
+			t := c.typeOf(a, scope)
+			if t == types.Typ[types.Invalid] {
+				continue
 			}
-			continue
+			if !types.IsRequirement(t) && len(alt) > 1 {
+				c.errorf(a.Pos(), "%s is a type, and + joins what a field satisfies: an interface or a marker; make it an alternative of its own with |", t)
+				continue
+			}
+			reqs = append(reqs, t)
 		}
-		fb.Bounds = append(fb.Bounds, bt)
+		if len(reqs) > 0 {
+			fb.Alts = append(fb.Alts, reqs)
+		}
 	}
 	return fb, true
 }
 
-func isInterface(n *types.Named) bool {
-	_, ok := n.Underlying().(*types.Interface)
-	return ok
+// meets reports whether a field's type meets every requirement of an
+// alternative, and says why not when it does not.
+func (c *Checker) meets(t types.Type, alt []types.Type) (string, bool) {
+	for _, r := range alt {
+		if !types.IsRequirement(r) {
+			if !types.Identical(t, r) {
+				return "it is not " + r.String(), false
+			}
+			continue
+		}
+		if missing, ok := c.implements(t, r.(*types.Named)); !ok {
+			return missing, false
+		}
+	}
+	return "", true
+}
+
+// implied reports whether a field that meets have meets want too: each
+// requirement of want is one of have's, or, have being a type, the
+// type satisfies it.
+func (c *Checker) implied(have, want []types.Type) bool {
+	if len(have) == 1 && !types.IsRequirement(have[0]) {
+		_, ok := c.meets(have[0], want)
+		return ok
+	}
+	for _, w := range want {
+		found := false
+		for _, h := range have {
+			if types.IsRequirement(w) && types.IsRequirement(h) && h.(*types.Named).Origin() == w.(*types.Named).Origin() {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 // checkFieldsArg checks a type argument against a fields[...] bound:
-// a struct whose fields each satisfy it, or a type parameter whose own
-// bound says as much. A failure names the field.
+// a struct whose fields each meet an alternative, or a type parameter
+// whose own bound allows no field the bound does not. A failure names
+// the field.
 func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg types.Type, pos token.Pos) {
 	if atp, ok := arg.(*types.TypeParam); ok {
 		have := atp.FieldsBound()
-		var missing []string
-		for _, want := range fb.Bounds {
-			found := false
-			if have != nil {
-				for _, h := range have.Bounds {
-					if hn, ok := h.(*types.Named); ok && hn.Origin() == want.(*types.Named).Origin() {
-						found = true
-					}
+		if have == nil {
+			c.errorf(pos, "%s may be any type here, and this needs each of its fields to meet %s; bound it: [%s: %s]", atp.Name, fb, atp.Name, fb)
+			return
+		}
+		for _, h := range have.Alts {
+			covered := false
+			for _, w := range fb.Alts {
+				if c.implied(h, w) {
+					covered = true
 				}
 			}
-			if !found {
-				missing = append(missing, want.String())
+			if !covered {
+				c.errorf(pos, "%s's bound %s lets a field be %s, which %s does not; narrow it to what this asks: [%s: %s]", atp.Name, have, types.AltsString([][]types.Type{h}), fb, atp.Name, fb)
 			}
-		}
-		if len(missing) > 0 {
-			c.errorf(pos, "%s may be any type here, and this needs each of its fields to be %s; bound it: [%s: %s]", atp.Name, strings.Join(missing, " and "), atp.Name, fb)
 		}
 		return
 	}
@@ -84,12 +130,58 @@ func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg
 		return
 	}
 	for _, f := range fields {
-		for _, b := range fb.Bounds {
-			if missing, ok := c.implements(f.Type, b.(*types.Named)); !ok {
-				c.errorf(pos, "%s does not satisfy %s, which %s asks of it: its field %s is %s, and %s", arg, fb, tp.Name, f.Name, f.Type, missing)
+		why := ""
+		ok := false
+		for _, alt := range fb.Alts {
+			missing, met := c.meets(f.Type, alt)
+			if met {
+				ok = true
+				break
+			}
+			if why == "" {
+				why = missing
 			}
 		}
+		if !ok && len(fb.Alts) > 0 {
+			if len(fb.Alts) > 1 {
+				why = "it is none of them"
+			}
+			c.errorf(pos, "%s does not satisfy %s, which %s asks of it: its field %s is %s, and %s", arg, fb, tp.Name, f.Name, f.Type, why)
+		}
 	}
+}
+
+// fieldType is the type a field has in the body of a fields loop, or in
+// an arm of a match type, when it meets one of alts: the type itself,
+// when alts allow one type; a type parameter bounded by an alternative's
+// interfaces and markers, when there is one alternative; else a type
+// parameter bounded by the markers every alternative gives.
+func (c *Checker) fieldType(name string, alts [][]types.Type) types.Type {
+	if len(alts) == 1 && len(alts[0]) == 1 && !types.IsRequirement(alts[0][0]) {
+		return alts[0][0]
+	}
+	tp := &types.TypeParam{Name: name, Index: -1}
+	if len(alts) == 1 {
+		tp.Bounds = append(tp.Bounds, alts[0]...)
+		return tp
+	}
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "formattable"} {
+		m, ok := c.universe.Lookup(marker).(*types.TypeName)
+		if !ok {
+			continue
+		}
+		mn := m.Type.(*types.Named)
+		all := true
+		for _, alt := range alts {
+			if !c.implied(alt, []types.Type{mn}) {
+				all = false
+			}
+		}
+		if all {
+			tp.Bounds = append(tp.Bounds, mn)
+		}
+	}
+	return tp
 }
 
 // fieldsLoop reports whether a for loop is `for f in fields[T]`.
@@ -124,8 +216,7 @@ func (c *Checker) fieldsFor(s *ast.ForStmt, ix *ast.IndexExpr) {
 			if bp, ok := s.Pattern.(*ast.BindPat); ok {
 				name = bp.Name
 			}
-			elem := &types.TypeParam{Name: name + ".type", Index: -1, Bounds: tp.FieldsBound().Bounds}
-			handle = &types.FieldHandle{Of: tp, Elem: elem}
+			handle = &types.FieldHandle{Of: tp, Elem: c.fieldType(name+".type", tp.FieldsBound().Alts)}
 		}
 	}
 	loop := c.enterLoop(s.Label)
@@ -220,9 +311,12 @@ func (c *Checker) fieldGet(e *ast.CallExpr) (*operand, bool) {
 	// one step down, whichever field the round is about.
 	out := *x
 	out.typ = h.Elem
+	if t, ok := c.fieldNarrow[v]; ok {
+		out.typ = t
+	}
 	out.pos = e.At
 	out.expr = nil
-	out.borrowed = !types.IsTrivial(h.Elem) || x.borrowed
+	out.borrowed = !types.IsTrivial(out.typ) || x.borrowed
 	out.field = x.v != nil
 	out.mutable = false
 	out.mutRef = false
@@ -252,4 +346,158 @@ func (c *Checker) pkgOfScope(scope *types.Scope) *types.Package {
 		}
 	}
 	return nil
+}
+
+// MatchTypeInfo describes a `match type f.type`: the handle, and per arm
+// the types it is for (none for _) and the type f.get(v) has inside it.
+type MatchTypeInfo struct {
+	Handle *types.Var
+	Arms   []*TypeArm
+}
+
+// TypeArm is one arm of a match type.
+type TypeArm struct {
+	Types []types.Type // nil for _
+	Elem  types.Type   // what f.get(v) is in the arm; a type parameter is bound to the field's type
+}
+
+// matchType checks `match type f.type { ... }`: each arm names types and
+// interfaces a field of the bound may be, and is checked once, with
+// f.get(v) of the type its alternatives give; the arms, tried in order,
+// must leave no alternative of the bound unmatched. Code generation
+// keeps, in each round, the first arm the field's type matches.
+func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
+	v, h := c.fieldHandle(e.Subject)
+	if v == nil {
+		c.errorf(e.Subject.Pos(), "match type takes the handle of a fields loop: match type f.type, in for f in fields[T]")
+		return c.invalidOp(e.At)
+	}
+	if !c.handleHere(v, e.At) {
+		return c.invalidOp(e.At)
+	}
+	if _, nested := c.fieldNarrow[v]; nested {
+		c.errorf(e.At, "%s.type is already narrowed by the match type around this one", v.Name())
+		return c.invalidOp(e.At)
+	}
+	fb := h.Of.FieldsBound()
+	info := &MatchTypeInfo{Handle: v}
+	covered := make([]bool, len(fb.Alts))
+	wild := false
+	var result *operand
+	saved := c.snapshot()
+	var branchMoves []map[*types.Var]token.Pos
+	var branchTerm []bool
+	allTerm := true
+	for _, arm := range e.Arms {
+		if arm.Guard != nil {
+			c.errorf(arm.Guard.Pos(), "an arm of a match type has no guard: it is chosen when the program is built")
+		}
+		ta := &TypeArm{}
+		var alts [][]types.Type
+		switch pat := arm.Pattern.(type) {
+		case *ast.WildcardPat:
+			if wild {
+				c.errorf(pat.At, "a second _ arm is never chosen")
+			}
+			wild = true
+			alts = fb.Alts
+		case *ast.TypePat:
+			if wild {
+				c.errorf(pat.At, "this arm is after _ and is never chosen")
+			}
+			for _, at := range pat.Types {
+				t := c.typeOf(at, c.fn.scope)
+				if t == types.Typ[types.Invalid] {
+					continue
+				}
+				reach := false
+				for i, alt := range fb.Alts {
+					if types.IsRequirement(t) {
+						if c.implied(alt, []types.Type{t}) {
+							reach = true
+							covered[i] = true
+						} else if len(alt) > 1 || types.IsRequirement(alt[0]) {
+							// A field that meets alt may satisfy t too.
+							reach = true
+						}
+						continue
+					}
+					if _, ok := c.meets(t, alt); ok {
+						reach = true
+						if len(alt) == 1 && !types.IsRequirement(alt[0]) {
+							covered[i] = true
+						}
+					}
+				}
+				if !reach {
+					c.errorf(at.Pos(), "%s is not a type %s allows: no field reaches this arm", t, fb)
+				}
+				ta.Types = append(ta.Types, t)
+				alts = append(alts, []types.Type{t})
+			}
+		default:
+			c.errorf(arm.Pattern.Pos(), "an arm of a match type names types, int | f64, or interfaces, Encode, or is _")
+		}
+		if wild {
+			for i := range covered {
+				covered[i] = true
+			}
+		}
+		ta.Elem = c.fieldType(v.Name()+".type", alts)
+		info.Arms = append(info.Arms, ta)
+		c.restore(saved)
+		c.pushScope()
+		c.fieldNarrow[v] = ta.Elem
+		var op *operand
+		if be, ok := arm.Body.(*ast.BlockExpr); ok {
+			op = c.blockValue(be.Block, want)
+		} else {
+			op = c.expr(arm.Body, want)
+		}
+		delete(c.fieldNarrow, v)
+		c.yieldOwned(op)
+		if op.mode == novalue && op.noval == nil {
+			op.noval = noValueOf(arm.At, "arm", arm.Body)
+		}
+		c.checkEscape(op, c.fn.scope)
+		c.popScope()
+		branchMoves = append(branchMoves, c.fn.moved)
+		branchTerm = append(branchTerm, c.fn.terminated)
+		if !c.fn.terminated {
+			allTerm = false
+		}
+		switch {
+		case result == nil:
+			result = op
+		case op.mode == invalid || result.mode == invalid:
+		case op.mode == value && isNever(op.typ):
+		case result.mode == value && isNever(result.typ):
+			result = op
+		default:
+			result = c.joinValues(result, op, want, arm.At)
+		}
+	}
+	c.restore(saved)
+	for i, m := range branchMoves {
+		if !branchTerm[i] {
+			for mv, p := range m {
+				c.fn.moved[mv] = p
+			}
+		}
+	}
+	c.fn.terminated = allTerm && len(e.Arms) > 0
+	var missing []string
+	for i, ok := range covered {
+		if !ok {
+			missing = append(missing, types.AltsString([][]types.Type{fb.Alts[i]}))
+		}
+	}
+	if len(missing) > 0 {
+		c.errorf(e.At, "%s allows a field to be %s, which no arm matches; add an arm for it, or _", fb, strings.Join(missing, " or "))
+	}
+	c.info.MatchTypes[e] = info
+	if result == nil {
+		return &operand{mode: novalue, typ: types.Unit, pos: e.At, isUnit: true}
+	}
+	return result
 }

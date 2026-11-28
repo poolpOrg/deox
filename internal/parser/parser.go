@@ -577,6 +577,31 @@ func (p *Parser) parseTypeParams() []*ast.TypeParam {
 	return tps
 }
 
+// parseTypeArg parses a type argument: a type, or, for a fields[...]
+// bound, alternatives joined by | of requirements joined by +, which
+// the checker allows there only.
+func (p *Parser) parseTypeArg() ast.Type {
+	pos := p.tok.Pos
+	first := p.parseType()
+	if !p.is(token.OR) && !p.is(token.ADD) {
+		return first
+	}
+	set := &ast.BoundSet{At: pos}
+	alt := []ast.Type{first}
+	for {
+		switch {
+		case p.got(token.ADD):
+			alt = append(alt, p.parseType())
+		case p.got(token.OR):
+			set.Alts = append(set.Alts, alt)
+			alt = []ast.Type{p.parseType()}
+		default:
+			set.Alts = append(set.Alts, alt)
+			return set
+		}
+	}
+}
+
 // parseBounds parses `A + B + C`.
 func (p *Parser) parseBounds() []ast.Type {
 	bounds := []ast.Type{p.parseType()}
@@ -714,7 +739,7 @@ func (p *Parser) parseType() ast.Type {
 		if p.is(token.LBRACK) {
 			p.next()
 			for !p.is(token.RBRACK) {
-				t.Args = append(t.Args, p.parseType())
+				t.Args = append(t.Args, p.parseTypeArg())
 				if !p.more() {
 					break
 				}
@@ -1594,14 +1619,34 @@ func (p *Parser) parseFuncLit() ast.Expr {
 
 func (p *Parser) parseMatch() ast.Expr {
 	m := &ast.MatchExpr{At: p.expect(token.MATCH)}
-	m.Own = p.got(token.OWN)
-	m.Mut = !m.Own && p.got(token.MUT)
-	m.Subject = p.parseHeaderExpr()
+	if p.isWord("type") && p.peek(1).Kind == token.IDENT {
+		// match type f.type: the subject is the handle, named alone. A
+		// variable may be called type, but no expression is a name
+		// followed by a name, so the two words decide.
+		p.next()
+		m.Type = true
+		id := &ast.Ident{At: p.tok.Pos, Name: p.expectIdent()}
+		p.expect(token.PERIOD)
+		p.expectWord("type")
+		m.Subject = id
+	} else {
+		m.Own = p.got(token.OWN)
+		m.Mut = !m.Own && p.got(token.MUT)
+		m.Subject = p.parseHeaderExpr()
+	}
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
 		arm := &ast.MatchArm{At: p.tok.Pos}
-		arm.Pattern = p.parsePattern()
+		if m.Type && !(p.is(token.IDENT) && p.tok.Lit == "_") {
+			tp := &ast.TypePat{At: p.tok.Pos, Types: []ast.Type{p.parseType()}}
+			for p.got(token.OR) {
+				tp.Types = append(tp.Types, p.parseType())
+			}
+			arm.Pattern = tp
+		} else {
+			arm.Pattern = p.parsePattern()
+		}
 		if p.got(token.IF) {
 			arm.Guard = p.parseHeaderExpr()
 		}

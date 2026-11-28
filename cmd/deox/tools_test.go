@@ -346,3 +346,87 @@ fn main() {
 		t.Errorf("deox expand without type arguments: exit %d\n%s", code, errs)
 	}
 }
+
+// TestMatchType runs a serializer written with a union bound and
+// `match type f.type` (docs/reflection.md, step 2) under each backend:
+// built-in fields, a nested struct through an interface, and a match
+// type that is a value; then deox expand keeps the arm each field takes.
+func TestMatchType(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "strings"
+
+interface Encode {
+    fn encode(out: mut strbuf)
+}
+
+fn quote(s: string) -> string { return "\"" + s + "\"" }
+
+fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) {
+    out.push("{")
+    for f in fields[T] {
+        if f.index > 0 { out.push(",") }
+        out.push(quote(f.name))
+        out.push(":")
+        match type f.type {
+            int | f64 | bool => out.push(f"{f.get(v)}")
+            string           => out.push(quote(f.get(v)))
+            Encode           => f.get(v).encode(&out)
+        }
+    }
+    out.push("}")
+}
+
+struct Point {
+    x: f64
+    y: f64
+}
+
+fn (p: Point) encode(out: mut strbuf) { encode(p, &out) }
+
+struct Place {
+    name: string
+    at: Point
+    visits: int
+    open: bool
+}
+
+fn size_of_field[T: fields[int | string]](v: T) -> int {
+    mut n = 0
+    for f in fields[T] {
+        n += match type f.type {
+            int    => f.get(v)
+            string => int(f.get(v).len())
+        }
+    }
+    return n
+}
+
+struct Pair { a: int, b: string }
+
+fn main() {
+    mut out = strbuf()
+    encode(Place{ name: "home", at: Point{ x: 1.5, y: -2.0 }, visits: 3, open: true }, &out)
+    print(out.into_string())
+    print(f"{size_of_field(Pair{ a: 40, b: "ab" })}")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "{\"name\":\"home\",\"at\":{\"x\":1.5,\"y\":-2},\"visits\":3,\"open\":true}\n42\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	for call, line := range map[string]string{"encode[Place]": "v.at.encode(&out)", "size_of_field[Pair]": "n += int(v.b.len())"} {
+		out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", call)
+		if code != 0 || !strings.Contains(out, line) || strings.Contains(out, "match type") {
+			t.Errorf("deox expand %s: exit %d\n%s%s", call, code, out, errs)
+		}
+	}
+}

@@ -47,6 +47,8 @@ type Info struct {
 	// FieldOps describes each f.name, f.index and f.get(v) on the
 	// handle of a `for f in fields[T]` loop.
 	FieldOps map[ast.Expr]*FieldOp
+	// MatchTypes describes each `match type f.type`.
+	MatchTypes map[*ast.MatchExpr]*MatchTypeInfo
 	// Funcs maps declarations to their objects.
 	Funcs map[*ast.FuncDecl]*types.Func
 	// Packages in dependency order, main last.
@@ -285,6 +287,7 @@ func newInfo() *Info {
 		Conversions: map[ast.Expr]*ErrConversion{},
 		Iters:       map[*ast.ForStmt]*IterInfo{},
 		FieldOps:    map[ast.Expr]*FieldOp{},
+		MatchTypes:  map[*ast.MatchExpr]*MatchTypeInfo{},
 		Funcs:       map[*ast.FuncDecl]*types.Func{},
 		Decls:       map[*types.Package][]*DeclInfo{},
 		StructLits:  map[*ast.StructLit]*types.Named{},

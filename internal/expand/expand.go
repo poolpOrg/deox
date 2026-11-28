@@ -191,6 +191,10 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 				x.op(e.Fun.(*ast.SelectorExpr).X.Pos().Offset, e.End.Offset+1, op)
 				return false
 			}
+		case *ast.MatchExpr:
+			if mi := x.info.MatchTypes[e]; mi != nil {
+				x.matchType(e, mi)
+			}
 		case *ast.FString:
 			// {f.name} in an f-string is the name itself, as text.
 			for _, part := range e.Parts {
@@ -390,4 +394,61 @@ func walkValue(v reflect.Value, f func(ast.Node) bool) {
 			walkValue(v.Index(i), f)
 		}
 	}
+}
+
+// matchType replaces a `match type f.type` with the arm the round's
+// field takes: its body, a block as a block and an expression as one.
+func (x *expander) matchType(e *ast.MatchExpr, mi *checker.MatchTypeInfo) {
+	x.sites = append(x.sites, site{off: e.At.Offset, end: e.End.Offset + 1, make: func() string {
+		r, ok := x.rounds[mi.Handle]
+		if !ok {
+			x.err = fmt.Errorf("a match type outside the round of its loop")
+			return ""
+		}
+		for i, arm := range mi.Arms {
+			match := arm.Types == nil
+			for _, t := range arm.Types {
+				if types.Satisfies(r.field.Type, t) {
+					match = true
+				}
+			}
+			if !match {
+				continue
+			}
+			body := e.Arms[i].Body
+			if be, ok := body.(*ast.BlockExpr); ok && !be.Bare {
+				return x.render(be.Block.At.Offset, be.Block.End.Offset+1)
+			}
+			return x.render(start(body), x.armEnd(e, i))
+		}
+		x.err = fmt.Errorf("no arm of a match type matches field %s", r.field.Name)
+		return ""
+	}})
+}
+
+// armEnd returns where the body of arm i of a match ends: before the
+// next arm, or the match's closing brace, without the space between.
+func (x *expander) armEnd(e *ast.MatchExpr, i int) int {
+	end := e.End.Offset
+	if i+1 < len(e.Arms) {
+		end = e.Arms[i+1].At.Offset
+	}
+	for end > 0 && strings.ContainsRune(" \t\n,", rune(x.src[end-1])) {
+		end--
+	}
+	return end
+}
+
+// start returns where the text of an expression begins: the least
+// position of anything in it, since a call is placed at its parenthesis
+// and a selection at its dot.
+func start(n ast.Node) int {
+	least := n.Pos().Offset
+	walk(n, func(m ast.Node) bool {
+		if p := m.Pos(); p.IsValid() && p.Offset < least {
+			least = p.Offset
+		}
+		return true
+	})
+	return least
 }

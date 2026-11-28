@@ -4298,6 +4298,9 @@ func patternBinds(p ast.Pattern, f func(*ast.BindPat)) {
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
+	if e.Type {
+		return c.matchType(e, want)
+	}
 	c.openXl(e.Subject)
 	subj := c.subjectExpr(e.Subject, e.Own, "match subject")
 	c.closeXl()

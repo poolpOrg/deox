@@ -306,6 +306,7 @@ func (t *FuncType) Pos() token.Pos  { return t.At }
 func (t *PtrType) Pos() token.Pos   { return t.At }
 
 func (*NamedType) typeNode() {}
+func (*BoundSet) typeNode()  {}
 func (*ArrayType) typeNode() {}
 func (*SliceType) typeNode() {}
 func (*TupleType) typeNode() {}
@@ -676,9 +677,12 @@ type MatchArm struct {
 
 // MatchExpr is `match x { arms }`.
 type MatchExpr struct {
-	At      token.Pos
-	Own     bool // `match own x`: the subject is consumed, payloads are moved into the bindings
-	Mut     bool // `match mut x`: the bindings are the payloads of x, changed in place
+	At  token.Pos
+	Own bool // `match own x`: the subject is consumed, payloads are moved into the bindings
+	Mut bool // `match mut x`: the bindings are the payloads of x, changed in place
+	// Type is `match type f.type`: Subject is the handle f of a fields
+	// loop, and each arm's pattern a TypePat or _ (docs/reflection.md).
+	Type    bool
 	Subject Expr
 	Arms    []*MatchArm
 	End     token.Pos // the closing brace
@@ -801,6 +805,20 @@ type Pattern interface {
 // WildcardPat is `_`.
 type WildcardPat struct{ At token.Pos }
 
+// TypePat is an arm of `match type f.type`: the types it is for,
+// `int | f64` or `Encode`, which a field's type is or satisfies.
+type TypePat struct {
+	At    token.Pos
+	Types []Type
+}
+
+// BoundSet is the argument of a fields[...] bound: alternatives joined
+// by |, each the requirements joined by + that a field may meet.
+type BoundSet struct {
+	At   token.Pos
+	Alts [][]Type
+}
+
 // BindPat binds a name.
 type BindPat struct {
 	At   token.Pos
@@ -872,6 +890,8 @@ type AtPat struct {
 
 func (p *AtPat) Pos() token.Pos       { return p.Bind.At }
 func (p *WildcardPat) Pos() token.Pos { return p.At }
+func (p *TypePat) Pos() token.Pos     { return p.At }
+func (t *BoundSet) Pos() token.Pos    { return t.At }
 func (p *BindPat) Pos() token.Pos     { return p.At }
 func (p *LitPat) Pos() token.Pos      { return p.At }
 func (p *RangePat) Pos() token.Pos    { return p.At }
@@ -881,6 +901,7 @@ func (p *VariantPat) Pos() token.Pos  { return p.At }
 func (p *OrPat) Pos() token.Pos       { return p.At }
 
 func (*WildcardPat) patternNode() {}
+func (*TypePat) patternNode()     {}
 func (*BindPat) patternNode()     {}
 func (*LitPat) patternNode()      {}
 func (*RangePat) patternNode()    {}

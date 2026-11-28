@@ -702,3 +702,66 @@ fn main() {}
     (identifier)
     (parameters)
     (block)))
+
+================================================================================
+a fields loop with a union bound and match type
+================================================================================
+
+fn encode[T: fields[int | string | equatable + Encode]](v: T) {
+    for f in fields[T] {
+        match type f.type {
+            int | string => print(f"{f.get(v)}")
+            _            => { }
+        }
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (bound_set
+                (type_identifier)
+                (type_identifier)
+                (type_identifier)
+                (type_identifier)))))))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block
+      (for_statement
+        (binding_pattern)
+        (index_expression
+          (identifier)
+          (identifier))
+        (block
+          (expression_statement
+            (match_type_expression
+              (identifier)
+              (match_block
+                (type_arm
+                  (type_identifier)
+                  (type_identifier)
+                  (call_expression
+                    (identifier)
+                    (arguments
+                      (fstring_literal
+                        (interpolation
+                          (call_expression
+                            (selector_expression
+                              (identifier)
+                              (field_identifier))
+                            (arguments
+                              (identifier))))))))
+                (type_arm
+                  (wildcard_pattern)
+                  (block))))))))))

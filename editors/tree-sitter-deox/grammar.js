@@ -43,6 +43,11 @@ function commaSep1(rule) {
   return seq(rule, repeat(seq(',', rule)), optional(','));
 }
 
+// sep1 is one or more of rule, separated by sep, as `int | f64`.
+function sep1(rule, sep) {
+  return seq(rule, repeat(seq(sep, rule)));
+}
+
 // The members of a braced body: fields, variants, arms. Each ends in a
 // comma, a terminator, or the closing brace.
 function members($, rule) {
@@ -315,7 +320,10 @@ module.exports = grammar({
       field('arguments', $.type_arguments),
     )),
 
-    type_arguments: $ => seq('[', commaSep1($._type), ']'),
+    type_arguments: $ => seq('[', commaSep1(choice($._type, $.bound_set)), ']'),
+
+    // The argument of a fields[...] bound: int | string | equatable + Encode.
+    bound_set: $ => prec.left(seq($._type, repeat1(seq(choice('|', '+'), $._type)))),
 
     slice_type: $ => seq('[', ']', field('element', $._type)),
 
@@ -470,6 +478,7 @@ module.exports = grammar({
       $.closure_expression,
       $.if_expression,
       $.match_expression,
+      $.match_type_expression,
       $.block,
       $.return_expression,
       $.break_expression,
@@ -590,6 +599,25 @@ module.exports = grammar({
     ),
 
     match_guard: $ => seq('if', $._expression),
+
+    // match type f.type { int | f64 => ..., Encode => ..., _ => ... }:
+    // the arm of a fields loop's round, chosen when the program is built.
+    match_type_expression: $ => seq(
+      'match',
+      'type',
+      field('handle', $.identifier),
+      '.',
+      'type',
+      field('body', alias($.type_match_block, $.match_block)),
+    ),
+
+    type_match_block: $ => members($, $.type_arm),
+
+    type_arm: $ => seq(
+      field('pattern', choice($.wildcard_pattern, sep1($._type, '|'))),
+      '=>',
+      field('body', choice($._expression, $.assignment_statement, $.send_statement)),
+    ),
 
     return_expression: $ => choice(
       prec.left(PREC.control, seq('return', $._expression)),

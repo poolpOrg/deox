@@ -433,6 +433,23 @@ fn describe[T: fields[formattable]](v: T) -> string {
 describe(Point{ x: 1, y: 2 })          // "x: 1, y: 2"
 ```
 
+A bound may give alternatives, joined by `|`, each requirements joined
+by `+`: a type, alone, or interfaces and markers. `match type f.type`
+picks, per field, the first arm whose types it is or satisfies; the arms
+must cover the bound, and only the arm a field takes is compiled for it:
+
+```
+fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) {
+    for f in fields[T] {
+        match type f.type {
+            int | f64 | bool => out.push(f"{f.get(v)}")
+            string           => out.push(quote(f.get(v)))
+            Encode           => f.get(v).encode(&out)
+        }
+    }
+}
+```
+
 `deox expand PATH describe[Point]` prints the function as it is for
 `Point`, unrolled, and checks what it prints.
 

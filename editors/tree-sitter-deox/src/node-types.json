@@ -110,6 +110,10 @@
         "named": true
       },
       {
+        "type": "match_type_expression",
+        "named": true
+      },
+      {
         "type": "nil_literal",
         "named": true
       },
@@ -716,6 +720,21 @@
     "type": "boolean_literal",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "bound_set",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "_type",
+          "named": true
+        }
+      ]
+    }
   },
   {
     "type": "bounds",
@@ -1981,6 +2000,10 @@
         {
           "type": "match_arm",
           "named": true
+        },
+        {
+          "type": "type_arm",
+          "named": true
         }
       ]
     }
@@ -2034,6 +2057,32 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "match_type_expression",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "match_block",
+            "named": true
+          }
+        ]
+      },
+      "handle": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -2747,8 +2796,54 @@
         {
           "type": "_type",
           "named": true
+        },
+        {
+          "type": "bound_set",
+          "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "type_arm",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "assignment_statement",
+            "named": true
+          },
+          {
+            "type": "send_statement",
+            "named": true
+          }
+        ]
+      },
+      "pattern": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "_type",
+            "named": true
+          },
+          {
+            "type": "wildcard_pattern",
+            "named": true
+          },
+          {
+            "type": "|",
+            "named": false
+          }
+        ]
+      }
     }
   },
   {

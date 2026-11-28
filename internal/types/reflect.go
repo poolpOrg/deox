@@ -5,20 +5,29 @@ import "strings"
 // Compile-time reflection (docs/reflection.md): the bound fields[B] and
 // the handle a `for f in fields[T]` loop binds.
 
-// FieldsBound is the bound fields[B + ...] on a type parameter: the
-// type is a struct, and the type of each of its fields that Pkg can
-// name satisfies every one of Bounds.
+// FieldsBound is the bound fields[A | B + C ...] on a type parameter:
+// the type is a struct, and the type of each of its fields that Pkg can
+// name meets one of the alternatives, all of that alternative's
+// requirements. A requirement is a type, which the field's type is, or
+// an interface or a marker, which it satisfies.
 type FieldsBound struct {
-	Bounds []Type
-	Pkg    *Package // where the bound is written: whose fields it sees
+	Alts [][]Type
+	Pkg  *Package // where the bound is written: whose fields it sees
 }
 
-func (b *FieldsBound) String() string {
+func (b *FieldsBound) String() string { return "fields[" + AltsString(b.Alts) + "]" }
+
+// AltsString writes alternatives as a bound writes them: A | B + C.
+func AltsString(alts [][]Type) string {
 	var parts []string
-	for _, x := range b.Bounds {
-		parts = append(parts, x.String())
+	for _, alt := range alts {
+		var reqs []string
+		for _, r := range alt {
+			reqs = append(reqs, r.String())
+		}
+		parts = append(parts, strings.Join(reqs, " + "))
 	}
-	return "fields[" + strings.Join(parts, " + ") + "]"
+	return strings.Join(parts, " | ")
 }
 
 // FieldsBound returns the parameter's fields[...] bound, or nil.
@@ -32,16 +41,119 @@ func (tp *TypeParam) FieldsBound() *FieldsBound {
 }
 
 // FieldHandle is the type of f in `for f in fields[T]`: one field of
-// Of, whose type is Elem, a type parameter bounded as the fields[...]
-// bound says. It is never a value: f is used through f.name, f.index
-// and f.get(v), and code generation unrolls the loop, binding Elem to
-// each field's type in turn.
+// Of, whose type is Elem: the type the bound allows when it allows one,
+// else a type parameter of its own, bounded by what every alternative
+// gives. It is never a value: f is used through f.name, f.index and
+// f.get(v), and code generation unrolls the loop, binding Elem to each
+// field's type in turn.
 type FieldHandle struct {
 	Of   *TypeParam
-	Elem *TypeParam
+	Elem Type
 }
 
 func (h *FieldHandle) String() string { return "a field of " + h.Of.Name }
+
+// IsRequirement reports whether t is an interface or a marker, which a
+// type satisfies, rather than a type, which a type is.
+func IsRequirement(t Type) bool {
+	n, ok := t.(*Named)
+	if !ok {
+		return false
+	}
+	_, ok = n.Underlying().(*Interface)
+	return ok
+}
+
+// Satisfies reports whether t meets req: is it, when req is a type;
+// has its property or its methods, by name, when req is a marker or an
+// interface. The checker has checked the signatures already, where the
+// bound is satisfied; code generation and deox expand pick the arm of a
+// match type with this, and need no more.
+func Satisfies(t, req Type) bool {
+	if !IsRequirement(req) {
+		return Identical(t, req)
+	}
+	n := req.(*Named)
+	it := n.Underlying().(*Interface)
+	switch it.Marker {
+	case "":
+	case "copyable":
+		return IsCopyable(t)
+	case "shareable":
+		return IsShareable(t)
+	case "trivial":
+		return IsTrivial(t)
+	case "equatable":
+		return IsEquatable(t)
+	case "hashable":
+		return IsHashable(t)
+	case "ordered":
+		return IsOrdered(t)
+	case "numeric":
+		return IsNumeric(t)
+	case "formattable":
+		return formattable(t)
+	default:
+		return false
+	}
+	if tn, ok := t.(*Named); ok && tn.Origin() == n.Origin() {
+		return true
+	}
+	if tp, ok := t.(*TypeParam); ok {
+		for _, b := range tp.InterfaceBounds() {
+			if b.Origin() == n.Origin() {
+				return true
+			}
+		}
+		return false
+	}
+	tn, ok := t.(*Named)
+	if !ok {
+		return len(it.Methods) == 0
+	}
+	for _, m := range it.Methods {
+		if tn.Method(m.Name) == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// SatisfiesAll reports whether t meets every requirement of alt.
+func SatisfiesAll(t Type, alt []Type) bool {
+	for _, r := range alt {
+		if !Satisfies(t, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// formattable is what an f-string interpolates: the built-in types but
+// bytes, and a type with format() or message().
+func formattable(t Type) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.Kind != Never && x.Kind != Bytes
+	case *Ref:
+		return formattable(x.Elem)
+	case *TypeParam:
+		for _, b := range x.InterfaceBounds() {
+			if it, ok := b.Underlying().(*Interface); ok && it.Marker == "formattable" {
+				return true
+			}
+		}
+		return false
+	case *Named:
+		if x.Method("format") != nil || x.Method("message") != nil {
+			return true
+		}
+		if b, ok := x.Underlying().(*Basic); ok {
+			return formattable(b)
+		}
+	}
+	return false
+}
 
 // VisibleFields returns the fields of a struct type that code in pkg
 // can name: all of them in the struct's own package, the pub ones

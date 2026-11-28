@@ -639,6 +639,16 @@ func (p *printer) typeList(ts []ast.Type) string {
 
 func (p *printer) typ(t ast.Type) string {
 	switch t := t.(type) {
+	case *ast.BoundSet:
+		var alts []string
+		for _, alt := range t.Alts {
+			var reqs []string
+			for _, r := range alt {
+				reqs = append(reqs, p.typ(r))
+			}
+			alts = append(alts, strings.Join(reqs, " + "))
+		}
+		return strings.Join(alts, " | ")
 	case *ast.NamedType:
 		s := strings.Join(t.Path, ".")
 		if len(t.Args) > 0 {
@@ -696,6 +706,12 @@ func (p *printer) pattern(pt ast.Pattern) string {
 	switch pt := pt.(type) {
 	case *ast.WildcardPat:
 		return "_"
+	case *ast.TypePat:
+		var ts []string
+		for _, t := range pt.Types {
+			ts = append(ts, p.typ(t))
+		}
+		return strings.Join(ts, " | ")
 	case *ast.BindPat:
 		return pt.Name
 	case *ast.LitPat:
@@ -1284,12 +1300,18 @@ func (p *printer) list(open, close string, spaced bool, openLine int, closeAt to
 
 func (p *printer) matchExpr(e *ast.MatchExpr) string {
 	head := "match "
-	if e.Own {
+	if e.Type {
+		head += "type "
+	} else if e.Own {
 		head += "own "
 	} else if e.Mut {
 		head += "mut "
 	}
-	head += p.expr(e.Subject) + " {"
+	head += p.expr(e.Subject)
+	if e.Type {
+		head += ".type"
+	}
+	head += " {"
 	armBody := func(arm *ast.MatchArm) string {
 		if be, ok := arm.Body.(*ast.BlockExpr); ok && be.Bare && len(be.Block.Stmts) == 1 {
 			return p.stmt(be.Block.Stmts[0])

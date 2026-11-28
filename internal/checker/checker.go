@@ -58,9 +58,12 @@ type Checker struct {
 	cfg      Config
 	pkgs     map[string]*pkg
 	universe *types.Scope
-	prelude  *pkg
-	errors   []*Error
-	file     string // current file, for errors
+	// fieldNarrow is the type f.get(v) has in the arm of a match type
+	// being checked, for each handle f (reflect.go).
+	fieldNarrow map[*types.Var]types.Type
+	prelude     *pkg
+	errors      []*Error
+	file        string // current file, for errors
 	// deferBounds is set while a package's declarations are resolved;
 	// pendingBounds are the bound checks put off until they all are.
 	deferBounds   bool
@@ -234,6 +237,7 @@ func newChecker(cfg Config) *Checker {
 		basicMethods: map[types.BasicKind]map[string]*types.Func{}}
 	c.info.Target = cfg.Target
 	c.universe = types.NewScope(nil)
+	c.fieldNarrow = map[*types.Var]types.Type{}
 	c.declareUniverse()
 	return c
 }

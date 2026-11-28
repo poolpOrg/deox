@@ -69,7 +69,7 @@ fn main() {
 	}
 	_, errs := CheckDir(Config{StdRoot: stdRoot}, filepath.Join(root, "cmd"))
 	want := map[int]string{
-		8:  "T may be any type here, and this needs each of its fields to be formattable; bound it: [T: fields[formattable]]",
+		8:  "T may be any type here, and this needs each of its fields to meet fields[formattable]; bound it: [T: fields[formattable]]",
 		11: "f is a field handle, not a value",
 		12: "f names a different field in each round, and a closure is made once",
 		13: "a field handle has name, index and get(v), not colour",
@@ -78,6 +78,76 @@ fn main() {
 		18: "T has no fields[...] bound",
 		22: "Outer does not satisfy fields[formattable], which T asks of it: its field inner is Inner",
 		23: "int is not a struct",
+	}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, w := range want {
+		t.Errorf("line %d: no error %q", line, w)
+	}
+}
+
+// TestMatchType checks union bounds and `match type f.type`
+// (docs/reflection.md, step 2): an arm outside the bound, an arm after
+// _, a guard, a bound no arm covers, a subject that is no handle, and a
+// bound passed on that is narrower, which is fine, or wider, which is not.
+func TestMatchType(t *testing.T) {
+	dir := t.TempDir()
+	src := `interface Encode { fn encode() -> string }
+
+fn enc[T: fields[int | string | Encode]](v: T) -> string {
+    mut out = ""
+    for f in fields[T] {
+        out = out + match type f.type {
+            int    => f"{f.get(v)}"
+            string => f.get(v).copy()
+            Encode => f.get(v).encode()
+        }
+    }
+    return out
+}
+fn missing[T: fields[int | string]](v: T) {
+    for f in fields[T] { match type f.type { int => { } } }
+}
+fn outside[T: fields[int | string]](v: T) {
+    for f in fields[T] {
+        match type f.type {
+            bool => { }
+            _    => { }
+            int  => { }
+        }
+    }
+}
+fn guarded[T: fields[int]](v: T) {
+    for f in fields[T] { match type f.type { int if true => { } } }
+}
+fn notahandle[T: fields[int]](v: T, f: int) { match type f.type { int => { } } }
+fn narrower[T: fields[int]](v: T) -> string { return enc(v) }
+fn wider[T: fields[int | bool]](v: T) -> string { return enc(v) }
+fn joined[T: fields[int + Encode]](v: T) { }
+struct Ok { a: int, b: string }
+struct Bad { a: int, b: bool }
+fn main() {
+    discard enc(Ok{ a: 1, b: "x" })
+    discard enc(Bad{ a: 1, b: true })
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "main.dx"), []byte(src))
+	want := map[int]string{
+		15: "fields[int | string] allows a field to be string, which no arm matches; add an arm for it, or _",
+		20: "bool is not a type fields[int | string] allows",
+		22: "this arm is after _ and is never chosen",
+		27: "an arm of a match type has no guard",
+		29: "match type takes the handle of a fields loop",
+		31: "T's bound fields[int | bool] lets a field be bool, which fields[int | string | Encode] does not",
+		32: "int is a type, and + joins what a field satisfies",
+		37: "Bad does not satisfy fields[int | string | Encode], which T asks of it: its field b is bool, and it is none of them",
 	}
 	for _, e := range errs {
 		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {

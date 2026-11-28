@@ -146,9 +146,9 @@ pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut stri
         out.push(quote(f.tag("json") or f.name))
         out.push(":")
         match type f.type {
-            int, f64, bool => out.push(f"{f.get(v)}")
-            string         => out.push(quote(f.get(v)))
-            Encode         => f.get(v).encode(out)
+            int | f64 | bool => out.push(f"{f.get(v)}")
+            string           => out.push(quote(f.get(v)))
+            Encode           => f.get(v).encode(&out)
         }
     }
     out.push("}")
@@ -323,7 +323,7 @@ Each step stands alone, with its own test:
    *Done.* The checker reads `fields[B]` in a type parameter's bounds,
    a struct is checked against it field by field at each instantiation
    (an error names the field and its type), and a type parameter passed
-   on must carry the same bound. `for f in fields[T]` requires `T` to be
+   on must carry a bound that implies it (step 2 says how). `for f in fields[T]` requires `T` to be
    a type parameter so bounded; `f` is usable only as `f.name`,
    `f.index` and `f.get(v)`, not as a value and not from a closure,
    which is compiled once while `f` names a field a round. `f.get(v)` is
@@ -346,6 +346,28 @@ Each step stands alone, with its own test:
 2. **Union bounds and `match type`.** Test: exhaustiveness against the
    bound; an arm outside the bound refused; an arm per field after
    expansion.
+
+   *Done.* A bound is alternatives joined by `|`, each requirements
+   joined by `+`: a type, alone in its alternative, which the field's
+   type is, or interfaces and markers it satisfies. A struct meets it
+   when each field meets one alternative, and a type parameter passed
+   on when each alternative of its own bound implies one of this. In
+   the body, `f.type` is the one type the bound allows, if it allows
+   one; a type parameter bounded by the alternative's requirements, if
+   there is one alternative; else one bounded by the markers every
+   alternative gives. An arm of `match type f.type` names types joined
+   by `|`, as a pattern's alternatives are (a comma would be read as
+   the end of an arm on one line), or is `_`; `f.get(v)` in it has the
+   type its types give, worked out the same way, so `int | f64 | bool`
+   formats and compares. An arm for a type outside the bound, one
+   after `_`, a guard, and a bound some alternative of which no arm
+   takes are errors. The C generator keeps, in each round, the first
+   arm whose types the field's type is or satisfies, binding the arm's
+   type parameter to it; `deox expand` writes that arm's body in the
+   match's place, and its second check is what found that a call is
+   placed at its parenthesis. `TestMatchType` (cmd/deox and the
+   checker) holds it. An arm that names an element, `List[E: Encode]`,
+   is not in step 2.
 3. **`@tag`.** Test: tags read as constants; a tag on something that is
    not a field refused.
 4. **Building values.** Test: a decoder for structs with nested

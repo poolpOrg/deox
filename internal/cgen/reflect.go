@@ -41,7 +41,9 @@ func (g *Gen) genFieldsFor(s *ast.ForStmt, ii *checker.IterInfo) {
 		for tp, t := range saved {
 			binds[tp] = t
 		}
-		binds[h.Elem] = f.Type
+		if tp, ok := h.Elem.(*types.TypeParam); ok {
+			binds[tp] = f.Type
+		}
 		g.fn.inst.binds = binds
 		g.fieldRounds[handle] = &fieldRound{field: f, index: i}
 		// Each round has its own continue label, after its own body.
@@ -80,4 +82,84 @@ func (g *Gen) genFieldOp(op *checker.FieldOp) string {
 		return fmt.Sprintf("((dx_size)%d)", r.index)
 	}
 	return fmt.Sprintf("%s.%s", g.genExpr(op.Arg, false), fieldC(r.field.Name))
+}
+
+// genMatchType emits the arm of a `match type f.type` that the field of
+// the round at hand takes, the first whose types it is or satisfies, and
+// nothing of the others: the choice is made here, not when it runs.
+func (g *Gen) genMatchType(x *ast.MatchExpr, consume bool) string {
+	mi := g.info.MatchTypes[x]
+	var r *fieldRound
+	if mi != nil {
+		r = g.fieldRounds[mi.Handle]
+	}
+	if r == nil {
+		g.errorf("internal: a match type outside the round of its loop")
+		return "0"
+	}
+	ft := r.field.Type
+	pick := -1
+	for i, arm := range mi.Arms {
+		if arm.Types == nil {
+			pick = i
+			break
+		}
+		for _, t := range arm.Types {
+			if types.Satisfies(ft, g.subst(t)) {
+				pick = i
+			}
+		}
+		if pick >= 0 {
+			break
+		}
+	}
+	if pick < 0 {
+		g.errorf("internal: no arm of a match type matches field %s, of type %s", r.field.Name, ft)
+		return "0"
+	}
+	arm, ta := x.Arms[pick], mi.Arms[pick]
+	saved := g.fn.inst.binds
+	if tp, ok := ta.Elem.(*types.TypeParam); ok {
+		binds := map[*types.TypeParam]types.Type{}
+		for k, v := range saved {
+			binds[k] = v
+		}
+		binds[tp] = ft
+		g.fn.inst.binds = binds
+	}
+	defer func() { g.fn.inst.binds = saved }()
+	rt := g.typeOf(x)
+	g.pushScope(false, "")
+	defer g.popScope()
+	res, flag := "", ""
+	if !isUnit(rt) && !isNever(rt) {
+		res = g.tmp("v")
+		g.w("%s %s;", g.cType(rt), res)
+		g.branchType(res, rt)
+		flag = g.borrowedResult(x, res, rt)
+	}
+	g.w("/* %s: %s */ {", r.field.Name, ft)
+	g.fn.indent++
+	g.pushScope(false, "")
+	if be, ok := arm.Body.(*ast.BlockExpr); ok {
+		g.genBranch(be.Block, res)
+	} else {
+		g.pushTemps()
+		pos := g.at(arm.Body.Pos())
+		if res != "" {
+			g.assignBranch(res, arm.Body)
+		} else {
+			g.genExpr(arm.Body, true)
+		}
+		g.flushTemps()
+		g.fn.pos = pos
+		g.popTemps()
+	}
+	g.popScope()
+	g.fn.indent--
+	g.w("}")
+	if res == "" {
+		return ""
+	}
+	return g.branchResult(res, rt, flag, consume)
 }
