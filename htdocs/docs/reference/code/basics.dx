@@ -1,0 +1,104 @@
+import "strings"
+
+// A distinct named type over int: x as Celsius converts.
+type Celsius = int
+
+pub struct Point {
+    pub x: f64
+    pub y: f64
+}
+
+enum Shape {
+    Circle(r: f64)
+    Rect(w: f64, h: f64)
+    Empty
+}
+
+interface Named {
+    fn name() -> string
+}
+
+fn (p: Point) norm2() -> f64 { return p.x * p.x + p.y * p.y }
+fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn Point.origin() -> Point { return Point{ x: 0.0, y: 0.0 } }
+
+fn (s: Shape) area() -> f64 {
+    return match s {
+        Circle(r)  => 3.0 * r * r
+        Rect(w, h) => w * h
+        Empty      => 0.0
+    }
+}
+
+fn (s: Shape) name() -> string {
+    return match s {
+        Circle(_)  => "circle"
+        Rect(_, _) => "rect"
+        Empty      => "empty"
+    }
+}
+
+fn shout(x: Named) -> string { return strings.to_upper(x.name()) }
+
+fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
+    if xs.len() == 0 { return None }
+    let mut best = xs[0].copy()
+    for x in xs {
+        if x > best { best = x.copy() }
+    }
+    return Some(best)
+}
+
+fn classify(code: int) -> string {
+    return match code {
+        200 | 204         => "ok"
+        n @ 400..=499     => f"client error {n}"
+        n if n % 100 == 0 => "round"
+        _                 => "other"
+    }
+}
+
+fn sum(parts: ..int) -> int {
+    let mut total = 0
+    for p in parts { total += p }
+    return total
+}
+
+fn greet(name: string, greeting: string = "hello") -> string {
+    return f"{greeting}, {name}"
+}
+
+fn main() {
+    let limit = 3
+    let mut count: size = 0
+    let t: Celsius = 21
+    let p0 = Point.origin()
+    let mut p = Point{ x: 3.0, y: 4.0 }
+    p.scale(2.0)
+    print(f"{p.norm2()} {p0.x} {t as int}")
+
+    let shapes = [Shape.Circle(r: 1.0), Rect(w: 2.0, h: 3.0), Empty]
+    for s in shapes {
+        print(f"{s.name()}: {s.area():.1f} {shout(s)}")
+        count += 1
+    }
+    print(f"{count} shapes, limit {limit}")
+
+    let xs = [3, 9, 4]
+    if let Some(m) = largest(xs[..]) { print(f"largest {m}") }
+    print(classify(404))
+    print(f"{sum(1, 2, 3)} {greet("ada")} {greet("bob", greeting: "hi")}")
+
+    let double = fn(x: int) => x * 2
+    let sign = if double(-1) < 0 { -1 } else { 1 }
+    print(f"{double(3)} {sign} {255:08x} {"ab":-4}|")
+
+    outer:
+    for i in 0..10 {
+        for j in 0..=i {
+            if i * j > 6 { break outer }
+        }
+    }
+    let (a, b) = (1, "one")
+    print(f"{a} {b}")
+}
