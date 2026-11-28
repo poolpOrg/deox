@@ -1243,7 +1243,8 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
         Ok(_)  => r.status >= 200
         Err(_) => false
     }
-    if r.refuse_take_over() || !sound { r = http.response(500, "internal server error\n") }
+    // A streaming response is HTTP/1.1's only, for now.
+    if r.refuse_take_over() || !sound || r.is_streaming() { r = http.response(500, "internal server error\n") }
     let mut fields = List[Field]()
     fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })
     push_headers(&fields, r.headers)

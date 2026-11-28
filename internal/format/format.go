@@ -705,6 +705,8 @@ func (p *printer) typ(t ast.Type) string {
 		return strings.Join(alts, " | ")
 	case *ast.ConstType:
 		return t.Lit
+	case *ast.UnitArgType:
+		return UnitExpr(t.Unit)
 	case *ast.NamedType:
 		s := strings.Join(t.Path, ".")
 		if len(t.Args) > 0 {
@@ -1147,6 +1149,28 @@ func (p *printer) expr(e ast.Expr) string {
 		}
 		sb.WriteString(`"`)
 		return sb.String()
+	case *ast.CmdLit:
+		// The text is kept as written: its quotes and spaces are the
+		// command's.
+		var sb strings.Builder
+		sb.WriteString(`cmd"`)
+		for _, part := range e.Parts {
+			if part.X == nil {
+				sb.WriteString(part.Text)
+				continue
+			}
+			sb.WriteString("{")
+			if part.Spread {
+				sb.WriteString("..")
+			}
+			sb.WriteString(p.expr(part.X))
+			if part.Spec != "" {
+				sb.WriteString(":" + part.Spec)
+			}
+			sb.WriteString("}")
+		}
+		sb.WriteString(`"`)
+		return sb.String()
 	case *ast.UnaryExpr:
 		return e.Op.String() + p.expr(e.X)
 	case *ast.BinaryExpr:
@@ -1454,7 +1478,7 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 		head += "mut "
 	}
 	head += p.expr(e.Subject)
-	if e.Type {
+	if e.Type && !e.Param {
 		head += ".type"
 	}
 	head += " {"

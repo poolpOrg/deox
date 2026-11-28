@@ -83,7 +83,8 @@ are spelled. Last updated: 2026-11-28.
   arm over a byte.
 - String literals: `"..."` with escapes, on one line; `r"..."` raw: no
   escapes, may span lines, cannot hold a `"`; `f"..."` with `{expr}`
-  interpolation (§19).
+  interpolation (§19); `cmd"..."`, a command (§19b). The prefix is one
+  only directly before the quote: `cmd` is an ordinary name elsewhere.
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue spawn select case chan defer errdefer unsafe
   asm extern own ref weak discard or true false nil`. Using one
@@ -458,6 +459,9 @@ fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
 fn zeroed[N: size]() -> [N]u8            // N is also a size in the body: for i in 0..N
 fn mean[U: unit](xs: []f64[U]) -> f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
+struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] // U is a unit of the method
+let p: Vec3[m / s] = Vec3{x: 1.0, y: 0.0, z: 0.0}
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type
@@ -499,7 +503,7 @@ fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
 
 Marker bounds use the inferred property names: `T: copyable`,
 `T: shareable`, `T: trivial`, `T: equatable`, `T: hashable`, `T: ordered`,
-`T: numeric`, and `T: formattable`, what an f-string can interpolate: the
+`T: numeric`, `T: float` (the float types, which are numeric), and `T: formattable`, what an f-string can interpolate: the
 built-in types and any type with `format()`. Several bounds join with `+`: `[T: HasArea + copyable]`. A
 bare `T` can only be moved (SPEC §3.1), so a generic function that copies,
 compares, hashes or shares a `T` says so in the bound. A key of a `Map`
@@ -541,6 +545,20 @@ fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) 
             string           => out.push(quote(f.get(v)))
             Encode           => f.get(v).encode(&out)
         }
+    }
+}
+```
+
+`match type T` does the same on a type parameter of the function or
+its receiver: each instance compiles the first arm that names its type,
+in which `T` is that type, or the `_` arm, which is required:
+
+```
+fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
+    match type T {
+        f32 => return matmul_f32(a, b)    // a and b are Tensor[f32] here
+        f64 => return matmul_f64(a, b)
+        _   => return matmul_any(a, b)
     }
 }
 ```
@@ -936,7 +954,9 @@ Built for `wasi/wasm32` and run in a page, a program declares the
 page's JavaScript the same way, `extern "js" fn now_ms() -> f64`, and
 implements it in the file beside the declaring one, `app_wasi.js` for
 `app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
-the parameters and result are bools, numbers, strings and `[]u8`, and
+the parameters and result are bools, numbers, strings, `[]u8` and
+`js.Value`, a result may be a `js.Promise[T]` that a task waits for,
+and
 a result `Result[T, js.Error]` catches a throw, `extern "js" fn
 parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
@@ -1211,6 +1231,7 @@ A file-level attribute is the first non-comment line of the file.
 @test(seeds: 500) fn replicates() { }  // run under the simulator with the seeds 1 to 500 (SPEC §8.5)
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
+@ct_test(32) fn sum_time(key: string) { }  // timed on 32 zero and 32 random bytes by deox test -ct
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
 @steps(1_000_000_000) const big: [4096]u64 = make()  // the most steps its evaluation may take
 @align(4096) let mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
@@ -1219,6 +1240,7 @@ A file-level attribute is the first non-comment line of the file.
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
+@wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
@@ -1288,7 +1310,8 @@ C gives the struct and refuses an assertion that disagrees, with the
 real size and every field's offset in the message, so a struct written
 to match a format, a device or a C header is checked where it is
 declared. `deox bind` writes them on every struct it binds, from the
-layout clang reports. On a struct without `@c` they are refused.
+layout clang reports. On a `@wire` struct they state its byte form.
+On any other struct they are refused.
 
 `@bits(uN)` before a struct, N one of 8, 16, 32, 64 and 128, makes it
 one integer whose fields are bit ranges, placed from bit 0 up in the
@@ -1300,6 +1323,17 @@ fields named `_`. `T.from_bits(raw)` and `v.bits()` convert from and to
 the integer. `@size(n)` may state a `@bits` struct's size, and
 `@offset(n)`, a byte offset, is refused on its fields. `deox bind` writes
 each run of a C struct's bit-fields as `@bits` structs (SPEC §9).
+
+`@wire(be)`, `@wire(le)` or `@wire` before a struct gives it a byte
+form: its fields one after the other with no padding, each word in the
+order the struct says, big-endian or little-endian, or the one `@be` or
+`@le` before the field says (SPEC §3.6). `@wire` alone is for a struct
+none of whose words is wider than a byte. A field is a fixed-width
+integer of 8 to 64 bits, `f32`, `f64`, a `@bits` struct, another
+`@wire` struct, or an array of these. `T.wire_size`, `T.get(xs, at)`,
+`T.read(s, at)`, `v.put(&xs, at)` and `v.push(&sb)` are derived.
+`@size(n)` and `@offset(n)` state the byte form, and `@be` and `@le`
+are refused on a field of any other struct.
 
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function
@@ -1373,6 +1407,45 @@ with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With
 not yet. A float prints as C's `%g`, six significant digits, so
 `{1.0 / 3.0}` is `0.333333` and does not read back; NaN and the
 infinities are spelled as the C library spells them.)
+
+## 19b. Command literals
+
+`cmd"..."` is a command to run, a `process.Pipeline` (SPEC §5.4). Its
+text is split into words when the program is compiled, and nothing
+interpolated is split again:
+
+```
+cmd"tar -czf {out} -C {dir} {..files}".run()?
+let head = cmd"git rev-parse --short HEAD".output()?
+cmd"journalctl -u app --since today | grep -c ERROR".output()?
+cmd"pg_dump {db} > {path} 2>> {log}".run()?
+cmd"LC_ALL=C sort -u {file}".run()?
+cmd"awk '{print $1}' {file}".run()?
+```
+
+- Spaces and tabs separate words. Text and interpolations written
+  together are one word: `--out={path}`, `{host}:/srv/backup/`.
+- `{x}` is one argument, formatted as in an f-string, a spec
+  included: `{mode:o}`. `{..xs}` is one argument for each element of
+  a list, an array or a slice, none for an empty one, and is a word
+  of its own.
+- `'...'` is text as it is, braces and operators included, and no
+  escape but `\"`, which is the quote: `'{print $1}'`, `'*.log'`,
+  `''` (an empty argument). Outside it the escapes of a string literal
+  apply, `\'` is an apostrophe, and `{{` and `}}` are braces.
+- Words of the form `NAME=value` before the program set that variable
+  for the command. The program is the first other word.
+- `|` joins two commands, standard output to standard input. `< p`,
+  `> p`, `>> p`, `2> p`, `2>> p` redirect a stream to or from the
+  file at the next word, which may be interpolated and need not be
+  spaced: `2>/dev/null`. `2>&1` sends standard error where standard
+  output goes, and is written after a redirection of standard output.
+- What sh would read otherwise is an error that says what to write:
+  `*`, `?` and `[` (globs), `$`, `` ` ``, `;`, `&`, `&&`, `||`, `(`,
+  `)`, `<<`, `|&`, `>&`, and `~` or `#` at the start of a word. Quoted,
+  each is text.
+
+A command literal is one line, as a string is.
 
 ## 20. Enum variants
 

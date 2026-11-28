@@ -1,6 +1,7 @@
 // arm64 under qemu's virt machine: a PL011 at 0x0900_0000, written
-// through volatile, and the level 1 table the boot code maps the first
-// two GiB with, device memory and then RAM.
+// through volatile, and the level 1 table that mmu_on maps the first
+// two GiB with, device memory and then RAM, before it turns the MMU on
+// with inline assembly (docs/asm.md).
 import "ffi"
 import "volatile"
 
@@ -13,6 +14,46 @@ let TXFF: u32 = 0x20
 
 /// The translation table the boot code fills and points TTBR0 at.
 @align(4096) @export("boot_l1") let mut boot_l1: [512]u64 = [512]u64{}
+
+/// Turns the MMU on over boot_l1: the first GiB as device memory,
+/// where the UART is, and the second, RAM, as normal memory, without
+/// which an unaligned access would fault. Called once, by the boot
+/// code, before host_main.
+@section(".text.boot") @export("mmu_on")
+fn mmu_on() {
+    // 39-bit VA, write-back walks, 4 KiB granule, no TTBR1, 40-bit PA.
+    let tcr: u64 = 25 | (1 << 8) | (1 << 10) | (3 << 12) | (1 << 23) | (2 << 32)
+    unsafe {
+        boot_l1[0] = (1 << 10) | (0 << 2) | 1                           // AF, device, block
+        boot_l1[1] = 0x4000_0000 | (1 << 10) | (3 << 8) | (1 << 2) | 1  // AF, inner shareable, normal, block
+        let l1: *mut [512]u64 = &boot_l1
+        asm {
+            arm64 {
+                "msr mair_el1, {mair}"
+                "msr tcr_el1, {tcr}"
+                "msr ttbr0_el1, {l1}"
+                "dsb sy"
+                "isb"
+                "tlbi vmalle1"
+                "dsb sy"
+                "isb"
+                "mrs {s}, sctlr_el1"
+                "orr {s}, {s}, #(1 << 0)"   // M
+                "orr {s}, {s}, #(1 << 2)"   // C
+                "orr {s}, {s}, #(1 << 12)"  // I
+                "bic {s}, {s}, #(1 << 1)"   // A: no alignment faults
+                "msr sctlr_el1, {s}"
+                "isb"
+                // MAIR: 0 device nGnRnE, 1 normal write-back.
+                mair = in(reg) 0xff00 as u64
+                tcr = in(reg) tcr
+                l1 = in(reg) l1
+                s = out(reg) _
+                options(nostack)
+            }
+        }
+    }
+}
 
 /// Turns the UART on, for transmitting and receiving. Called once, by
 /// the host, before anything prints.

@@ -23,8 +23,9 @@ type buildFlags struct {
 	trimPath bool   // build -trimpath
 	profile  bool   // build -profile
 	noHarden bool   // build -hardening=off
-	// buildmode is build -buildmode: "exe", or "c-archive" for a
-	// static library C calls (docs/mobile.md).
+	// buildmode is build -buildmode: "exe", or "c-archive" or
+	// "c-shared" for a static or shared library C calls
+	// (docs/mobile.md).
 	buildmode string
 
 	cov *coverFlags // build and test
@@ -39,6 +40,9 @@ type buildFlags struct {
 
 	fuzz     string        // test -fuzz=NAME: the @fuzz function to fuzz
 	fuzzTime time.Duration // test -fuzztime=D; 0 is until it fails or is stopped
+
+	ct     bool          // test -ct: time the @ct_test functions
+	ctTime time.Duration // test -cttime=D; 0 is the runner's 10s
 
 	cjobs int // build -j: how many compilers at once; 0 is the default
 
@@ -99,11 +103,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
 			switch v {
-			case "exe", "c-archive":
-			case "c-shared":
-				return rest, fmt.Errorf("-buildmode=c-shared is not built yet (docs/mobile.md, step 3); build a static library with -buildmode=c-archive")
+			case "exe", "c-archive", "c-shared":
 			default:
-				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program) or c-archive (a static library C calls)", v)
+				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program), c-archive (a static library C calls) or c-shared (a shared one)", v)
 			}
 			f.buildmode = v
 			rest = rest[n:]
@@ -133,6 +135,16 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 				return rest, fmt.Errorf("-fuzz takes the name of a @fuzz function: -fuzz=NAME")
 			}
 			f.fuzz = v
+			rest = rest[n:]
+		} else if test && rest[0] == "-ct" {
+			f.ct = true
+			rest = rest[1:]
+		} else if v, n, ok := flagValue(rest, "-cttime"); test && ok {
+			d, err := time.ParseDuration(v)
+			if err != nil || d <= 0 {
+				return rest, fmt.Errorf("-cttime takes a duration, as 10s or 1m; got %q", v)
+			}
+			f.ctTime = d
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-fuzztime"); test && ok {
 			d, err := time.ParseDuration(v)

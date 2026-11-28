@@ -1,6 +1,7 @@
 package repl
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,7 +65,7 @@ func runSession(t *testing.T, in string) (string, string) {
 		t.Fatal(err)
 	}
 	s.Start(compiler(t), out, errs)
-	Run(s, strings.NewReader(in), out, errs, false)
+	Run(s, strings.NewReader(in), out, errs, false, nil)
 	out.Close()
 	errs.Close()
 	o, _ := os.ReadFile(out.Name())
@@ -158,6 +159,166 @@ let p = P{x: 1.5}
 			}
 		})
 	}
+}
+
+// TestRedefine runs sessions that redefine a function after a value of
+// an earlier input took it: a closure, a function value and a method
+// table reach the new body, and a value made before one of the types
+// it passes was redefined keeps the old one.
+func TestRedefine(t *testing.T) {
+	cases := []struct {
+		name, in, out string
+	}{
+		{"a closure reaches the new body", `fn area(r: f64) -> f64 { return r }
+let f = fn(x: f64) -> f64 { return area(x) }
+f(2.0)
+fn area(r: f64) -> f64 { return 3.0 * r * r }
+f(2.0)
+`, "fn area(r: f64) -> f64\nf: fn(f64) -> f64 = <fn(f64) -> f64>\nf64 = 2\nfn area(r: f64) -> f64\nf64 = 12\n"},
+		{"a function value of a caller reaches the new callee", `fn inc(x: int) -> int { return x + 1 }
+fn twice(x: int) -> int { return inc(inc(x)) }
+let h = twice
+fn inc(x: int) -> int { return x + 10 }
+h(1)
+`, "fn inc(x: int) -> int\nfn twice(x: int) -> int\nh: fn(int) -> int = <fn(int) -> int>\nfn inc(x: int) -> int\nint = 21\n"},
+		{"a method table reaches the new method", `interface Shape { fn area() -> f64 }
+struct Sq { s: f64 }
+fn (q: Sq) area() -> f64 { return q.s }
+let sh: Shape = Sq{s: 3.0}
+fn (q: Sq) area() -> f64 { return q.s * q.s }
+sh.area()
+`, "interface Shape\nstruct Sq\nfn (q: Sq) area() -> f64\nsh: Shape = <Shape>\nfn (q: Sq) area() -> f64\nf64 = 9\n"},
+		{"a value made before a type was redefined keeps the old body", `struct P { x: int }
+fn px(p: P) -> int { return p.x as int }
+let g = fn() -> int { return px(P{x: 7}) }
+struct P { x: f64 }
+fn px(p: P) -> int { return (p.x * 2.0) as int }
+g()
+px(P{x: 1.5})
+`, "struct P\nfn px(p: P) -> int\ng: fn() -> int = <fn() -> int>\nstruct P\nfn px(p: P) -> int\nint = 7\nint = 3\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			out, errs := runSession(t, c.in)
+			if out != c.out {
+				t.Errorf("printed\n%s\nwant\n%s", out, c.out)
+			}
+			if errs != "" {
+				t.Errorf("errors\n%s", errs)
+			}
+		})
+	}
+}
+
+// TestRestart runs sessions whose host ends in the middle: a panic, then
+// the values named gone, the declarations kept, and :replay. The
+// panic's trace is the runtime's, and is left out of what is compared.
+func TestRestart(t *testing.T) {
+	cases := []struct {
+		name, in, out, errs string
+	}{
+		{"a panic ends the values and keeps the declarations", `fn twice(x: int) -> int { return 2 * x }
+let a = 2
+let mut xs = List[int](); xs.push(1)
+xs[10]
+xs
+twice(4)
+let a = 5
+a
+`, "fn twice(x: int) -> int\na: int = 2\nxs: List[int] = [1]\nint = 8\na: int = 5\nint = 5\n",
+			"panic: index out of range\n" +
+				"the session restarted: a and xs are gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
+				"[5]:1:1: xs is gone: it was a value of input 3, lost when the session restarted; compute it again, or :replay\n"},
+		{":replay runs the lost inputs again, in order", `print("one")
+let x = 1
+let y = x + 1
+panic("boom")
+:replay
+(x, y)
+:replay
+`, "one\nx: int = 1\ny: int = 2\none\nx: int = 1\ny: int = 2\n(int, int) = (1, 2)\n",
+			"panic: boom\n" +
+				"the session restarted: x and y are gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
+				":replay has nothing to run: no input was lost to a restart\n"},
+		{"the input that panicked is not replayed", `let mut n = 0
+n += 1
+let k = 10 / (n - 1)
+n
+:replay
+n
+:replay
+`, "n: int = 0\nn: int = 0\nint = 1\n",
+			"panic: division by zero\n" +
+				"the session restarted: n is gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
+				"[4]:1:1: n is gone: it was a value of input 1, lost when the session restarted; compute it again, or :replay\n" +
+				":replay has nothing to run: no input was lost to a restart\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			out, errs := runSession(t, c.in)
+			var kept []string
+			for _, l := range strings.SplitAfter(errs, "\n") {
+				if !strings.HasPrefix(l, "  at ") {
+					kept = append(kept, l)
+				}
+			}
+			errs = strings.Join(kept, "")
+			if out != c.out {
+				t.Errorf("printed\n%s\nwant\n%s", out, c.out)
+			}
+			if errs != c.errs {
+				t.Errorf("errors\n%s\nwant\n%s", errs, c.errs)
+			}
+		})
+	}
+}
+
+// TestInterrupt sends an interrupt to a session at its prompt, in the
+// middle of an input: the input is dropped, and the session goes on.
+func TestInterrupt(t *testing.T) {
+	t.Parallel()
+	pr, pw := io.Pipe()
+	intr := make(chan os.Signal, 1)
+	var out, errs lockedBuffer
+	done := make(chan struct{})
+	go func() {
+		Run(newSession(t), pr, &out, &errs, true, intr)
+		close(done)
+	}()
+	io.WriteString(pw, "let a = (1,\n")
+	for !strings.HasSuffix(out.String(), "...   ") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	intr <- os.Interrupt
+	io.WriteString(pw, "let b = 2\n")
+	pw.Close()
+	<-done
+	if got, want := out.String(), "deox> ...   \ndeox> b: int\ndeox> \n"; got != want {
+		t.Errorf("printed %q, want %q", got, want)
+	}
+	if errs.String() != "" {
+		t.Errorf("errors:\n%s", errs.String())
+	}
+}
+
+// lockedBuffer is a buffer that a session writes and a test reads.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 // TestShown checks the text each kind of value is shown with.

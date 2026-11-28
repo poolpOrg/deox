@@ -1,0 +1,23 @@
+import "time"
+
+fn list(xs: []int) -> List[int] {
+    let mut l = List[int]()
+    for x in xs { l.push(x) }
+    return l
+}
+
+@test fn the_fastest() {
+    assert((first_done(list([400, 10, 300]), 2000) or 99) == 1, "10 ms wins")
+    assert((first_done(list([5]), 2000) or 99) == 0, "alone")
+}
+
+@test fn too_late() {
+    let start = time.now()
+    assert(first_done(list([2000, 3000]), 50).is_none(), "none within 50 ms")
+    let waited = time.since(start)
+    assert(waited.millis() < 1500, f"returns at the deadline, not after {waited.millis()} ms")
+}
+
+@test fn nothing_to_wait_for() {
+    assert(first_done(List[int](), 20).is_none(), "no tasks")
+}

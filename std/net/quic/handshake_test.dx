@@ -1,0 +1,518 @@
+// The TLS 1.3 handshake for QUIC: two ends in one process, by level,
+// with the secrets each derives equal; a certificate that does not
+// verify, or a name that does not match, refused; what a peer sends
+// wrong refused with its alert; and RFC 8448's simple 1-RTT handshake
+// as a known answer for the key schedule, the Finished values and the
+// CertificateVerify.
+
+import "crypto/ecdsa"
+import "crypto/ed25519"
+import "crypto/pkey"
+import "crypto/rsa"
+import "crypto/x25519"
+import "crypto/x509"
+
+// A root on Ed25519 and a server's certificate under it, on the key
+// given.
+struct Pki {
+    root: x509.Certificate
+    leaf: x509.Certificate
+    key: pkey.Key
+}
+
+fn pki(key: own pkey.Key, name: string, days: int) -> Pki {
+    let (seed, _) = ed25519.generate()
+    let root_key = x509.ed25519_key(seed) or panic("the root's key")
+    let root = x509.self_signed(x509.ca_template("Test Root", 3650), root_key) or panic("the root")
+    let public = key.public_key() or panic("the server's public key")
+    let leaf = x509.sign(x509.server_template(name, days), public, root, root_key) or panic("the server's certificate")
+    return Pki{ root: root, leaf: leaf, key: key }
+}
+
+fn p256_key() -> pkey.Key {
+    return (ecdsa.generate(ecdsa.Curve.P256) or panic("a P-256 key")).pkey()
+}
+
+fn h3() -> List[string] {
+    let mut l = List[string]()
+    l.push("h3")
+    return l
+}
+
+fn client_params() -> Params {
+    let mut p = params()
+    p.initial_scid = Some("\x01\x02\x03\x04")
+    p.initial_max_data = 1 << 20
+    return p
+}
+
+fn server_params() -> Params {
+    let mut p = params()
+    p.original_dcid = Some("\x83\x94\xc8\xf0\x3e\x51\x57\x08")
+    p.initial_scid = Some("\x0a\x0b")
+    p.initial_max_streams_bidi = 100
+    return p
+}
+
+fn client_for(p: Pki, name: string) -> Handshake {
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut config = client_config(name, h3(), client_params())
+    config.roots = roots
+    return client_handshake(config) or panic("the client")
+}
+
+fn server_for(p: Pki, alpn: List[string]) -> Handshake {
+    let mut chain = List[x509.Certificate]()
+    chain.push(p.leaf.copy())
+    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn.copy(), params: server_params() }
+    return server_handshake(config) or panic("the server")
+}
+
+// What one end saw: its secrets by level and whether it completed.
+struct End {
+    hs_read: string
+    hs_write: string
+    ap_read: string
+    ap_write: string
+    suite: Suite
+    complete: bool
+}
+
+fn end() -> End {
+    return End{ hs_read: "", hs_write: "", ap_read: "", ap_write: "", suite: Suite.Aes128Gcm, complete: false }
+}
+
+fn keep(level: Level, data: string) -> string {
+    return data.copy()
+}
+
+// Moves what each end sends to the other until neither has more, the
+// server's flights through tamper first. An Error is the first feed
+// that failed, and says which end it was.
+fn pump(c: mut Handshake, s: mut Handshake, ce: mut End, se: mut End, tamper: fn(Level, string) -> string) -> Result[(), (bool, Error)] {
+    loop {
+        let mut moved = false
+        loop {
+            match c.poll() {
+                Some(ev) => {
+                    moved = true
+                    match ev {
+                        Send(level, data) => match s.feed(level, data) {
+                            Ok(_)  => { }
+                            Err(e) => return Err((false, e))
+                        }
+                        Secrets(level, suite, read, write) => record(&ce, level, suite, read, write)
+                        Complete          => ce.complete = true
+                    }
+                }
+                None     => break
+            }
+        }
+        loop {
+            match s.poll() {
+                Some(ev) => {
+                    moved = true
+                    match ev {
+                        Send(level, data) => match c.feed(level, tamper(level, data)) {
+                            Ok(_)  => { }
+                            Err(e) => return Err((true, e))
+                        }
+                        Secrets(level, suite, read, write) => record(&se, level, suite, read, write)
+                        Complete          => se.complete = true
+                    }
+                }
+                None     => break
+            }
+        }
+        if !moved { return Ok(()) }
+    }
+}
+
+fn record(e: mut End, level: Level, suite: Suite, read: string, write: string) {
+    e.suite = suite
+    match level {
+        Handshake   => {
+            e.hs_read = read.copy()
+            e.hs_write = write.copy()
+        }
+        Application => {
+            e.ap_read = read.copy()
+            e.ap_write = write.copy()
+        }
+        Initial     => assert(false, "no secrets at the Initial level")
+    }
+}
+
+fn agree(p: Pki, what: string) {
+    let mut c = client_for(p, "www.example.test")
+    let mut s = server_for(p, h3())
+    let mut ce = end()
+    let mut se = end()
+    match pump(&c, &s, &ce, &se, keep) {
+        Ok(_)          => { }
+        Err((at_c, e)) => assert(false, f"{what}: {if at_c { "the client" } else { "the server" }}: {e.message()}")
+    }
+    assert(ce.complete && se.complete && c.is_complete() && s.is_complete(), f"{what}: both ends complete")
+    assert(ce.hs_read.len() == 32 && ce.hs_read == se.hs_write && ce.hs_write == se.hs_read, f"{what}: the Handshake secrets")
+    assert(ce.ap_read.len() == 32 && ce.ap_read == se.ap_write && ce.ap_write == se.ap_read, f"{what}: the 1-RTT secrets")
+    assert(ce.hs_read != ce.hs_write && ce.ap_read != ce.hs_read, f"{what}: four secrets")
+    assert(ce.suite == Suite.Aes128Gcm && c.suite() == Suite.Aes128Gcm && s.suite() == Suite.Aes128Gcm, f"{what}: the suite")
+    assert(c.alpn() == "h3" && s.alpn() == "h3", f"{what}: ALPN")
+    assert(s.server_name() == "www.example.test", f"{what}: server_name {s.server_name()}")
+    assert(c.peer_certificates().len() == 1 && (c.peer_certificates().get(0).copy() or panic("a certificate")).der() == p.leaf.der(), f"{what}: the server's chain")
+    let cp = c.peer_params() or panic("the server's parameters")
+    let sp = s.peer_params() or panic("the client's parameters")
+    assert(cp.initial_max_streams_bidi == 100 && cp.original_dcid == Some("\x83\x94\xc8\xf0\x3e\x51\x57\x08"), f"{what}: the server's parameters")
+    assert(sp.initial_max_data == 1 << 20 && sp.initial_scid == Some("\x01\x02\x03\x04"), f"{what}: the client's parameters")
+    // The secrets make keys that open each other's packets.
+    let ck = keys(ce.suite, ce.ap_write)
+    let sk = keys(se.suite, se.ap_read)
+    assert(ck.key == sk.key && ck.iv == sk.iv && ck.hp == sk.hp, f"{what}: the 1-RTT keys")
+}
+
+@test fn a_handshake_completes_with_equal_secrets_on_every_key() {
+    agree(pki(p256_key(), "www.example.test", 30), "P-256")
+    agree(pki((ecdsa.generate(ecdsa.Curve.P384) or panic("a P-384 key")).pkey(), "www.example.test", 30), "P-384")
+    let (seed, _) = ed25519.generate()
+    agree(pki(x509.ed25519_key(seed) or panic("an Ed25519 key"), "www.example.test", 30), "Ed25519")
+    agree(pki((rsa.generate(2048) or panic("an RSA key")).pkey(), "www.example.test", 30), "RSA")
+}
+
+// A handshake of a client that offers only a suite, and a P-256 share
+// alone or with x25519's, to the end, with the secrets of each end.
+fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut config = client_config("www.example.test", h3(), client_params())
+    config.roots = roots
+    config.suites = List[u16]()
+    config.suites.push(suite)
+    config.x25519_share = x25519_share
+    let mut c = client_handshake(config) or panic("the client")
+    let mut s = server_for(p, h3())
+    let mut ce = end()
+    let mut se = end()
+    match pump(&c, &s, &ce, &se, keep) {
+        Ok(_)          => { }
+        Err((at_c, e)) => assert(false, f"{what}: {if at_c { "the client" } else { "the server" }}: {e.message()}")
+    }
+    assert(ce.complete && se.complete, f"{what}: both ends complete")
+    assert(ce.hs_read == se.hs_write && ce.ap_write == se.ap_read && ce.ap_read == se.ap_write, f"{what}: the secrets")
+    return (ce, se)
+}
+
+@test fn every_suite_and_both_groups_complete() {
+    let (a, _) = offered(0x1302, true, "AES-256-GCM")
+    assert(a.suite == Suite.Aes256Gcm && a.hs_read.len() == 48 && a.ap_read.len() == 48, "AES-256-GCM's secrets are SHA-384's")
+    let (b, _) = offered(0x1303, true, "ChaCha20-Poly1305")
+    assert(b.suite == Suite.Chacha20Poly1305 && b.ap_read.len() == 32, "ChaCha20-Poly1305")
+    let (c, _) = offered(0x1301, false, "P-256")
+    assert(c.suite == Suite.Aes128Gcm && c.ap_read.len() == 32, "a P-256 share")
+    // CCM is not offered by this server, nor QUIC's (RFC 9001 §5.3).
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut config = client_config("www.example.test", h3(), client_params())
+    config.roots = roots
+    config.suites = List[u16]()
+    config.suites.push(0x1304)
+    let (at_c, code) = refused(client_handshake(config) or panic("the client"), server_for(p, h3()), keep)
+    assert(!at_c && code == crypto_error(handshake_failure), f"no suite in common: {code_name(code)}")
+}
+
+@test fn crypto_data_is_reassembled_a_byte_at_a_time() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut c = client_for(p, "www.example.test")
+    let mut s = server_for(p, h3())
+    let mut flights = List[Event]()
+    let hello = match c.poll() {
+        Some(ev) => match ev {
+            Send(level, data) => {
+                assert(level == Level.Initial, "the ClientHello at Initial")
+                data.copy()
+            }
+            _                 => panic("the ClientHello first")
+        }
+        None     => panic("a ClientHello")
+    }
+    for i in 0..hello.len() {
+        match s.feed(Level.Initial, hello[i..i + 1]) {
+            Ok(_)  => { }
+            Err(e) => assert(false, e.message())
+        }
+        if i + 1 < hello.len() { assert(s.poll() == None, "nothing before the ClientHello is whole") }
+    }
+    loop {
+        match s.poll() {
+            Some(ev) => flights.push(ev)
+            None     => break
+        }
+    }
+    assert(flights.len() == 4, f"ServerHello, its secrets, the server's flight and its secrets: {flights.len()} events")
+    for ev in flights {
+        match ev {
+            Send(level, data) => {
+                for i in 0..data.len() {
+                    match c.feed(level, data[i..i + 1]) {
+                        Ok(_)  => { }
+                        Err(e) => assert(false, e.message())
+                    }
+                }
+            }
+            _                 => { }
+        }
+    }
+    let mut complete = false
+    loop {
+        match c.poll() {
+            Some(ev) => match ev {
+                Send(level, data) => match s.feed(level, data) {
+                    Ok(_)  => { }
+                    Err(e) => assert(false, e.message())
+                }
+                Complete          => complete = true
+                _                 => { }
+            }
+            None     => break
+        }
+    }
+    assert(complete && c.is_complete() && s.is_complete(), "both ends complete")
+}
+
+// The code an end refused a handshake with, and which end.
+fn refused(c: own Handshake, s: own Handshake, tamper: fn(Level, string) -> string) -> (bool, u64) {
+    let mut cc = c
+    let mut ss = s
+    let mut ce = end()
+    let mut se = end()
+    return match pump(&cc, &ss, &ce, &se, tamper) {
+        Ok(_)          => (false, 0)
+        Err((at_c, e)) => (at_c, e.code)
+    }
+}
+
+@test fn a_certificate_that_does_not_verify_is_refused() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    // Another name.
+    let (at_c, code) = refused(client_for(p, "other.example.test"), server_for(p, h3()), keep)
+    assert(at_c && code == crypto_error(bad_certificate), f"a name that does not match: {code_name(code)}")
+    // An issuer the client does not trust.
+    let other = pki(p256_key(), "www.example.test", 30)
+    let (at_c2, code2) = refused(client_for(other, "www.example.test"), server_for(p, h3()), keep)
+    assert(at_c2 && code2 == crypto_error(unknown_ca), f"an unknown issuer: {code_name(code2)}")
+    // The system's roots do not know a test root.
+    let sys = client_handshake(client_config("www.example.test", h3(), client_params())) or panic("the client")
+    let (at_c3, code3) = refused(sys, server_for(p, h3()), keep)
+    assert(at_c3 && code3 == crypto_error(unknown_ca), f"the system's roots: {code_name(code3)}")
+    // Verified a year on, past its 30 days.
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut config = client_config("www.example.test", h3(), client_params())
+    config.roots = roots
+    config.verify_at = 4102444800
+    let late = client_handshake(config) or panic("the client")
+    let (at_c4, code4) = refused(late, server_for(p, h3()), keep)
+    assert(at_c4 && code4 == crypto_error(certificate_expired), f"an expired certificate: {code_name(code4)}")
+}
+
+@test fn no_application_protocol_in_common_is_refused() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut other = List[string]()
+    other.push("hq-interop")
+    let (at_c, code) = refused(client_for(p, "www.example.test"), server_for(p, other), keep)
+    assert(!at_c && code == crypto_error(no_application_protocol), f"no ALPN in common: {code_name(code)}")
+    match client_handshake(client_config("www.example.test", List[string](), client_params())) {
+        Ok(_)  => assert(false, "a client that offers no protocol")
+        Err(e) => assert(e.code == crypto_error(internal_alert), e.message())
+    }
+}
+
+// The messages of a flight, each with its header.
+fn messages(flight: string) -> List[string] {
+    let mut out = List[string]()
+    let mut at: size = 0
+    while at + 4 <= flight.len() {
+        let n = (flight[at + 1] as size << 16) | (flight[at + 2] as size << 8) | flight[at + 3] as size
+        out.push(flight[at..at + 4 + n].copy())
+        at += 4 + n
+    }
+    return out
+}
+
+// The server's flight with one byte of the message of a kind flipped,
+// at an offset from its end.
+fn flip(data: string, kind: u8, from_end: size) -> string {
+    let mut sb = strbuf()
+    for m in messages(data) {
+        if m[0] == kind {
+            let i = m.len() - from_end
+            sb.push(m[..i])
+            sb.push_byte(m[i] ^ 0x01)
+            sb.push(m[i + 1..])
+        } else {
+            sb.push(m)
+        }
+    }
+    return sb.into_string()
+}
+
+fn bad_finished(level: Level, data: string) -> string {
+    return if level == Level.Handshake { flip(data, finished, 1) } else { data.copy() }
+}
+
+fn bad_signature(level: Level, data: string) -> string {
+    return if level == Level.Handshake { flip(data, certificate_verify, 1) } else { data.copy() }
+}
+
+// The server's flight at the Initial level, where it does not belong.
+fn wrong_level(level: Level, data: string) -> string {
+    return data.copy()
+}
+
+@test fn what_a_peer_sends_wrong_is_refused_with_its_alert() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let (at_c, code) = refused(client_for(p, "www.example.test"), server_for(p, h3()), bad_finished)
+    assert(at_c && code == crypto_error(decrypt_error), f"a Finished changed: {code_name(code)}")
+    let (at_c2, code2) = refused(client_for(p, "www.example.test"), server_for(p, h3()), bad_signature)
+    assert(at_c2 && code2 == crypto_error(decrypt_error), f"a CertificateVerify changed: {code_name(code2)}")
+
+    // The server's flight at the Initial level.
+    let mut c = client_for(p, "www.example.test")
+    let mut s = server_for(p, h3())
+    let hello = match c.poll() or panic("a ClientHello") {
+        Send(_, data) => data
+        _             => panic("a ClientHello")
+    }
+    s.feed(Level.Initial, hello) or panic("the ClientHello")
+    let mut fed = 0
+    loop {
+        match s.poll() {
+            Some(ev) => match ev {
+                Send(_, data) => {
+                    let r = c.feed(Level.Initial, data)
+                    if fed == 1 {
+                        match r {
+                            Ok(_)  => assert(false, "the server's flight at the Initial level")
+                            Err(e) => assert(e.code == crypto_error(unexpected_message), f"a message at the wrong level: {e.message()}")
+                        }
+                    }
+                    fed += 1
+                }
+                _             => { }
+            }
+            None     => break
+        }
+    }
+    assert(fed == 2, "two flights")
+    // Once failed, it stays failed.
+    match c.feed(Level.Handshake, "") {
+        Ok(_)  => assert(false, "a failed handshake fed")
+        Err(e) => assert(e.code == crypto_error(unexpected_message), e.message())
+    }
+
+    // A ClientHello that is not one, or that is not QUIC's.
+    let mut s2 = server_for(p, h3())
+    match s2.feed(Level.Initial, "\x01\x00\x00\x02\x03\x03") {
+        Ok(_)  => assert(false, "a ClientHello of two bytes")
+        Err(e) => assert(e.code == crypto_error(decode_error), e.message())
+    }
+    let mut s3 = server_for(p, h3())
+    match s3.feed(Level.Initial, "\x02\x00\x00\x00") {
+        Ok(_)  => assert(false, "a ServerHello to a server")
+        Err(e) => assert(e.code == crypto_error(unexpected_message), e.message())
+    }
+    let mut s4 = server_for(p, h3())
+    match s4.feed(Level.Initial, "\x01\x10\x00\x00") {
+        Ok(_)  => assert(false, "a message of a megabyte")
+        Err(e) => assert(e.code == crypto_buffer_exceeded, e.message())
+    }
+    // RFC 8448's ClientHello is TLS over TCP: no ALPN, no transport
+    // parameters.
+    let mut s5 = server_for(p, h3())
+    match s5.feed(Level.Initial, hx(rfc8448_client_hello)) {
+        Ok(_)  => assert(false, "a ClientHello without ALPN")
+        Err(e) => assert(e.code == crypto_error(no_application_protocol), e.message())
+    }
+}
+
+@test fn a_server_asked_for_a_certificate_is_answered_with_none() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut c = client_for(p, "www.example.test")
+    let mut s = server_for(p, h3())
+    s.ask_certificate = true
+    let mut ce = end()
+    let mut se = end()
+    match pump(&c, &s, &ce, &se, keep) {
+        Ok(_)          => { }
+        Err((at_c, e)) => assert(false, f"{if at_c { "the client" } else { "the server" }}: {e.message()}")
+    }
+    assert(ce.complete && se.complete && ce.ap_write == se.ap_read, "complete, with the same secrets")
+}
+
+// RFC 8448 §3, the simple 1-RTT handshake.
+let rfc8448_client_hello = "010000c00303cb34ecb1e78163ba1c38c6dacb196a6dffa21a8d9912ec18a2ef6283024dece7000006130113031302010000910000000b0009000006736572766572ff01000100000a00140012001d0017001800190100010101020103010400230000003300260024001d002099381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c002b0003020304000d0020001e040305030603020308040805080604010501060102010402050206020202002d00020101001c00024001"
+let rfc8448_server_hello = "020000560303a6af06a4121860dc5e6e60249cd34c95930c8ac5cb1434dac155772ed3e2692800130100002e00330024001d0020c9828876112095fe66762bdbf7c672e156d6cc253b833df1dd69b1b04e751f0f002b00020304"
+let rfc8448_encrypted_extensions = "080000240022000a00140012001d00170018001901000101010201030104001c0002400100000000"
+let rfc8448_certificate = "0b0001b9000001b50001b0308201ac30820115a003020102020102300d06092a864886f70d01010b0500300e310c300a06035504031303727361301e170d3136303733303031323335395a170d3236303733303031323335395a300e310c300a0603550403130372736130819f300d06092a864886f70d010101050003818d0030818902818100b4bb498f8279303d980836399b36c6988c0c68de55e1bdb826d3901a2461eafd2de49a91d015abbc9a95137ace6c1af19eaa6af98c7ced43120998e187a80ee0ccb0524b1b018c3e0b63264d449a6d38e22a5fda430846748030530ef0461c8ca9d9efbfae8ea6d1d03e2bd193eff0ab9a8002c47428a6d35a8d88d79f7f1e3f0203010001a31a301830090603551d1304023000300b0603551d0f0404030205a0300d06092a864886f70d01010b05000381810085aad2a0e5b9276b908c65f73a7267170618a54c5f8a7b337d2df7a594365417f2eae8f8a58c8f8172f9319cf36b7fd6c55b80f21a03015156726096fd335e5e67f2dbf102702e608ccae6bec1fc63a42a99be5c3eb7107c3c54e9b9eb2bd5203b1c3b84e0a8b2f759409ba3eac9d91d402dcc0cc8f8961229ac9187b42b4de10000"
+let rfc8448_certificate_verify = "0f000084080400805a747c5d88fa9bd2e55ab085a61015b7211f824cd484145ab3ff52f1fda8477b0b7abc90db78e2d33a5c141a078653fa6bef780c5ea248eeaaa785c4f394cab6d30bbe8d4859ee511f602957b15411ac027671459e46445c9ea58c181e818e95b8c3fb0bf3278409d3be152a3da5043e063dda65cdf5aea20d53dfacd42f74f3"
+let rfc8448_server_finished = "140000209b9b141d906337fbd2cbdce71df4deda4ab42c309572cb7fffee5454b78f0718"
+let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694fac6e98527b642f2edd5ce61"
+
+@test fn rfc_8448s_simple_handshake_is_a_known_answer() {
+    let ch = hx(rfc8448_client_hello)
+    let sh = hx(rfc8448_server_hello)
+    // The ClientHello as a server reads it.
+    let hello = read_client_hello(ch[4..]) or panic("RFC 8448's ClientHello")
+    assert(hello.suites.len() == 3 && hello.suites.contains(0x1301) && hello.session_id == "", "its suites")
+    assert(find_ext(hello.exts, ext_server_name) != None && find_ext(hello.exts, ext_alpn) == None, "its extensions")
+    let groups = read_u16s(find_ext(hello.exts, ext_supported_groups) or panic("supported_groups"), "groups") or panic("the groups")
+    assert(groups.len() == 9 && groups.get(0).copy() == Some(group_x25519), "its groups")
+
+    // The key exchange and the handshake secrets.
+    let shared = x25519.shared(hx("b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"), hx("99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c")) or panic("x25519")
+    assert(shared == hx("8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d"), "the shared secret")
+    let mut s = handshake_secrets(Suite.Aes128Gcm, shared, ch + sh)
+    assert(s.handshake == hx("1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac"), "the handshake secret")
+    assert(s.client_hs == hx("b3eddb126e067f35a780b3abf45e2d8f3b1a950738f52e9600746a0e27a55a21"), "c hs traffic")
+    assert(s.server_hs == hx("b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38"), "s hs traffic")
+    assert(s.master == hx("18df06843d13a08bf2a449844c5f8a478001bc4d4c627984d5a41da8d0402919"), "the master secret")
+
+    // The server's CertificateVerify, under its certificate's RSA key.
+    let ee = hx(rfc8448_encrypted_extensions)
+    let cert = hx(rfc8448_certificate)
+    let ders = read_certificate(cert[4..]) or panic("RFC 8448's Certificate")
+    assert(ders.len() == 1, "one certificate")
+    let leaf = x509.parse(ders.get(0).copy() or panic("the certificate")) or panic("its certificate parses")
+    let key = leaf.public_key() or panic("its key")
+    let cv = hx(rfc8448_certificate_verify)
+    let mut r = reader(cv[4..])
+    let scheme = r.u16("") or panic("the scheme")
+    let sig = r.vec16("") or panic("the signature")
+    assert(scheme == 0x0804, f"rsa_pss_rsae_sha256, not 0x{scheme:x}")
+    let content = signed_content(Suite.Aes128Gcm, true, ch + sh + ee + cert)
+    assert(signature_valid(key, scheme, content, sig), "the CertificateVerify verifies")
+    assert(!signature_valid(key, 0x0805, content, sig), "not as SHA-384")
+    assert(!signature_valid(key, scheme, signed_content(Suite.Aes128Gcm, false, ch + sh + ee + cert), sig), "not as the client's")
+
+    // The Finished of each side, and the application secrets.
+    let through_cv = ch + sh + ee + cert + cv
+    let sf = hx(rfc8448_server_finished)
+    assert(finished_data(Suite.Aes128Gcm, s.server_hs, through_cv) == sf[4..], "the server's Finished")
+    s.application(Suite.Aes128Gcm, through_cv + sf)
+    assert(s.client_ap == hx("9e40646ce79a7f9dc05af8889bce6552875afa0b06df0087f792ebb7c17504a5"), "c ap traffic")
+    assert(s.server_ap == hx("a11af9f05531f856ad47116b45a950328204b4f44bfb6b3a4b4f1f3fcb631643"), "s ap traffic")
+    assert(finished_data(Suite.Aes128Gcm, s.client_hs, through_cv + sf) == hx(rfc8448_client_finished)[4..], "the client's Finished")
+    // RFC 8448's traffic keys are TLS's ("tls13 key"); QUIC's are "quic key".
+    assert(expand_label(Suite.Aes128Gcm, s.server_hs, "key", "", 16) == hx("3fce516009c21727d0f2e4e86ee403bc"), "the server's handshake key")
+    assert(expand_label(Suite.Aes128Gcm, s.server_ap, "iv", "", 12) == hx("cf782b88dd83549aadf1e984"), "the server's application iv")
+}
+
+@test fn the_schedule_of_aes_256_gcm_is_over_sha_384() {
+    let s = handshake_secrets(Suite.Aes256Gcm, zeros_of(32), "hello")
+    assert(s.handshake.len() == 48 && s.client_hs.len() == 48 && s.server_hs.len() == 48 && s.master.len() == 48, "secrets of 48 bytes")
+    let k = keys(Suite.Aes256Gcm, s.client_hs)
+    assert(k.key.len() == 32, "a key of AES-256-GCM")
+    assert(finished_data(Suite.Aes256Gcm, s.server_hs, "x").len() == 48, "a Finished of 48 bytes")
+}

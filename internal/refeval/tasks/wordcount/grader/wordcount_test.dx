@@ -1,0 +1,44 @@
+import "os"
+import "path"
+import "strings"
+
+fn write_temp(text: string) -> Result[string, Error] {
+    let dir = os.mkdir_temp(os.temp_dir(), "wordcount-")?
+    let p = path.join(dir, "words.txt")
+    os.write_file(p, text)?
+    return Ok(p)
+}
+
+@test fn counts() -> Result[(), Error] {
+    let p = write_temp("The cat, the HAT.\nand (the) bat!\n  \"cat\"  ")?
+    let m = count_words(p)?
+    assert((m.get("the") or 0) == 3, f"the: {m.get("the") or 0}")
+    assert((m.get("cat") or 0) == 2, f"cat: {m.get("cat") or 0}")
+    assert((m.get("hat") or 0) == 1, "hat")
+    assert((m.get("bat") or 0) == 1, "bat")
+    assert((m.get("and") or 0) == 1, "and")
+    assert(m.len() == 5, f"five words, got {m.len()}")
+    return Ok
+}
+
+@test fn punctuation_alone() -> Result[(), Error] {
+    let p = write_temp("... !! word -- ?")?
+    let m = count_words(p)?
+    assert((m.get("word") or 0) == 1, "word")
+    assert((m.get("--") or 0) == 1, "-- is a word: only the listed marks are removed")
+    assert(m.len() == 2, f"two words, got {m.len()}")
+    return Ok
+}
+
+@test fn empty_file() -> Result[(), Error] {
+    let p = write_temp("")?
+    assert(count_words(p)?.len() == 0, "no words")
+    return Ok
+}
+
+@test fn missing_file() {
+    match count_words("/nonexistent/refeval/words.txt") {
+        Ok(_)  => panic("a missing file is an error")
+        Err(e) => assert(strings.starts_with(e.message(), "reading /nonexistent/refeval/words.txt: "), e.message())
+    }
+}

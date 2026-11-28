@@ -1,9 +1,10 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done (the type and its rules, value barriers, `subtle`'s
-secret forms, the wipe), and their *Done* paragraphs say what was
-built and how it is tested; steps 5 to 8 are not implemented. It is
+secret forms, the wipe, `@ct_test`, `poly1305` over secrets), and
+their *Done* paragraphs say what was built and how it is tested;
+steps 7 and 8 are not implemented. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -487,6 +488,38 @@ Each step stands alone, with its own test:
    internal/testrun/testrun_test.go, with a fixture where a comparison
    by `subtle.equal_secrets` passes and an early-exit loop fails, at the
    release level.
+
+   *Done.* `@ct_test(N)` is in `attrKinds`, and the checker collects
+   each into `Info.CtTests` with its N, an integer literal from 1 to
+   2^20, refusing one whose length, signature or other test attribute
+   is wrong (`TestCtTestFunctions`). The C backend writes the test
+   binary's main for both backends: a `dx_ct_call_I` for each, which
+   calls the function and says what an error it returns holds; the
+   timing tests in `--list` with the tests, where `--run NAME` calls
+   one on N zero bytes and on N random ones (`dx_ct_plain`); and
+   `--list-ct` and `--ct NAME SECONDS`, which times one
+   (`dx_ct_time`). Both are in deox.c, the hosted runtime, since the
+   harness needs `malloc`, `printf` and the system's random source;
+   the targets without it list no timing tests. The cycle counter is
+   `lfence; rdtsc` on amd64, `isb; mrs cntvct_el0` on arm64, the
+   monotonic clock elsewhere. Each round makes up to a thousand inputs
+   (at most 4 MiB of them), its classes from an xorshift seeded by the
+   system, before it times the first: written as the sketch had it,
+   each input made just before its call, a loop that only summed its
+   input showed |t| above 10 on an M-series Mac, the zeros and the
+   random bytes leaving the cache in different states; made ahead of
+   the round, |t| stays near 1. The slowest tenth of the first ten
+   thousand times sets the cut-off, as one of dudect's percentiles;
+   the classes' means and variances are kept by Welford's method, and
+   Welch's t is looked at after each round. The runner in
+   internal/testrun builds at `-O2` under `CT` as under `Bench`, runs
+   each in a process of its own for `CTTime` (10s when zero) plus the
+   test timeout, and counts it passed or failed, printing |t| and the
+   calls kept; `deox test -ct -cttime=D` sets them. Test: `TestCtTest`
+   over testdata/timing, under both backends: as tests, both functions
+   pass; timed for two seconds, `subtle.equal_secrets` over 256 bytes
+   passes with |t| near 1, and a loop that stops at the first nonzero
+   byte fails with |t| near 500 in the first round.
 6. **`poly1305` migrated: the proving step.** Its limbs, key halves
    and buffer become secrets, `sum` declassifies the tag and `verify`
    one mask; the public API is unchanged. Test: its vectors and those
@@ -494,6 +527,31 @@ Each step stands alone, with its own test:
    under `-ct` in both backends; its benchmark is measured against the
    current figure (bench/RESULTS.md); `TestSecrets` holds a copy of
    the package with the final selection written as an `if`, refused.
+
+   *Done.* The `Mac`'s limbs `r` and `h` and the key's second half
+   `pad` are `Secret[u64]`, the block being filled `[16]Secret[u8]`;
+   `word` gives a key's or a block's eight bytes as a secret, and
+   `absorb` and the last reduction are as they were but for their
+   types: the checker took them unchanged, every operation in them
+   already wrapping. The selection by `keep_g` is
+   `subtle.choose_secret`, through its barrier, where it was written
+   `(h & ~m) | (g & m)`. The tag comes out of a private `tag`, two
+   secret words; `sum` declassifies them once, as one `u128`, and
+   `verify` reads the given tag into two secret words and declassifies
+   the one mask `subtle.equal_secrets` gives, in place of `hmac.equal`
+   on two strings. A tag of the wrong length is refused first, its
+   length being public. Two `declassify` calls in all, which the
+   package's doc counts. The API is unchanged. Tests: the vectors and
+   the other tests of `poly1305` and `chacha20poly1305` pass under
+   both backends; `sum_takes_the_same_time` and
+   `verify_takes_the_same_time`, `@ct_test(32)` over the key, pass
+   under `-ct` for ten seconds in both, |t| between 1 and 3.5 over
+   1.3 to 1.5 million calls; `TestSecretsPoly1305` (beside
+   `TestSecrets`) checks the package clean and refuses a copy whose
+   selection is an `if g2 >> 63 == 0`, with the one message, which
+   names `subtle.choose_secret`. The benchmarks show no cost
+   (bench/RESULTS.md), as they should: a secret has its integer's
+   layout and a barrier is no instruction.
 7. **The rest of the constant-time packages**: `chacha20`, the
    bitsliced `aes`, `curve25519` with `x25519` and `ed25519`'s
    signing. Test: their vectors, a `@ct_test` for each promise their

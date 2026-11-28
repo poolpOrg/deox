@@ -24,7 +24,7 @@ func newSession(t *testing.T) *Session {
 func run(t *testing.T, s *Session, in string) (string, string) {
 	t.Helper()
 	var out, errs strings.Builder
-	Run(s, strings.NewReader(in), &out, &errs, false)
+	Run(s, strings.NewReader(in), &out, &errs, false, nil)
 	return out.String(), errs.String()
 }
 

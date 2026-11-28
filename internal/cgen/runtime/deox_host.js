@@ -583,11 +583,60 @@ export async function run(wasm, opts = {}) {
     },
   };
 
+  // The page's values a program holds, std/js's js.Value (docs/js.md):
+  // each is a slot of this table, which a value's drop releases and
+  // its copy takes again. Slot 0 is never given, and a released one is
+  // given again.
+  const slots = [undefined];
+  const free = [];
+  let live = 0;
+  const hold = (v) => {
+    const i = free.length > 0 ? free.pop() : slots.length;
+    slots[i] = v;
+    live++;
+    return i;
+  };
+  const deoxJS = {
+    release(i) {
+      slots[i] = undefined;
+      free.push(i);
+      live--;
+    },
+    dup(i) { return hold(slots[i]); },
+    live() { return live; },
+    settled(id) { return promises.get(id)?.done ? 1 : 0; },
+    forget(id) { promises.delete(id); },
+  };
+
+  // The promises the program holds, std/js's js.Promise: each is
+  // numbered as a fetch is, and settles as one does, which readies the
+  // task that waits on it; take_ gives the value it was resolved with,
+  // or throws the rejection, for the wrapper of the take_ import of the
+  // promised type.
+  const promises = new Map();
+  const promise = (r) => {
+    const id = nextFetch++;
+    const p = { done: false };
+    promises.set(id, p);
+    Promise.resolve(r).then((v) => [true, v], (e) => [false, e]).then(([ok, v]) => {
+      Object.assign(p, { done: true, ok, v });
+      settled.push([id, 0]);
+      wake?.();
+    });
+    return id;
+  };
+  const take = (id) => {
+    const p = promises.get(id);
+    promises.delete(id);
+    if (!p.ok) throw p.v;
+    return p.v;
+  };
+
   // An extern "js" function's wrapper (docs/js.md): it raises what
   // the program lowered to numbers, a string or a []u8 being an address
   // and a length, holds the result to the declared type, and gives it
   // back lowered, a string as the address of the data of a buffer from
-  // dx_js_alloc. A throw, the TypeError of a result of the wrong type
+  // dx_js_alloc, a js.Value as a slot it holds. A throw, the TypeError of a result of the wrong type
   // included, is the error of a Result, whose value is then written to
   // the address the last parameter gives, or a panic.
   const jsString = (s) => {
@@ -601,10 +650,13 @@ export async function run(wasm, opts = {}) {
       case "bool": return v !== 0;
       case "u32": return v >>> 0;
       case "u64": return BigInt.asUintN(64, v);
+      case "value": return slots[v];
     }
     return v;
   };
   const jsOut = (name, kind, r) => {
+    if (kind === "value") return hold(r);
+    if (kind === "promise") return promise(r);
     const want = kind === "string" ? "string" : kind === "bool" ? "boolean" : kind === "i64" || kind === "u64" ? "bigint" : "number";
     if (typeof r !== want) throw new TypeError(`${name} returned ${r === null ? "null" : typeof r}, and the program declares ${kind}, a ${want}`);
     if (kind === "string") return jsString(r);
@@ -616,7 +668,7 @@ export async function run(wasm, opts = {}) {
       case "bool": case "u8": d.setUint8(p, v); break;
       case "i8": d.setInt8(p, v); break;
       case "i16": case "u16": d.setInt16(p, v, true); break;
-      case "i32": case "u32": case "string": d.setInt32(p, v, true); break;
+      case "i32": case "u32": case "string": case "value": case "promise": d.setInt32(p, v, true); break;
       case "i64": d.setBigInt64(p, v, true); break;
       case "u64": d.setBigUint64(p, v, true); break;
       case "f32": d.setFloat32(p, v, true); break;
@@ -654,7 +706,7 @@ export async function run(wasm, opts = {}) {
   // option), and ENOSYS for what this host does not have. A program's
   // JS function that is not there stops the module before it starts.
   const module = await WebAssembly.compile(wasm);
-  const imports = { wasi_snapshot_preview1: {}, deox_web: {} };
+  const imports = { wasi_snapshot_preview1: {}, deox_web: {}, deox_js: {} };
   const loaded = new Map();
   const jsModule = async (name) => {
     if (opts.js?.[name]) return opts.js[name];
@@ -682,6 +734,11 @@ export async function run(wasm, opts = {}) {
     let have;
     if (imp.module === "wasi_snapshot_preview1") have = wasi[imp.name];
     else if (imp.module === "deox_web") have = web[imp.name];
+    else if (imp.module === "deox_js") {
+      have = imp.name.startsWith("take_") ? take : deoxJS[imp.name];
+      const sig = sigs.get(imp.module + "\t" + imp.name);
+      if (sig) have = jsWrap("the promise", have, sig);
+    }
     else if (imp.module.endsWith(".js")) {
       const m = await jsModule(imp.module);
       have = m[imp.name];
