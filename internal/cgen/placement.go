@@ -210,18 +210,10 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	}
 	found := fn.Decl.Body != nil && hasAsm(fn.Decl)
 	walkExprs(reflect.ValueOf(fn.Decl), func(e ast.Expr) {
-		if t := g.info.Types[e]; !found && (packedIn(t) || vecIn(t)) {
+		if t := g.info.Types[e]; !found && packedIn(t) {
 			found = true
 		}
 	})
-	if sig := fn.Sig; sig != nil && !found {
-		// A vector in the signature alone: the IR has no lowering of
-		// one yet (simd.go).
-		for _, p := range sig.Params {
-			found = found || vecIn(p.Type)
-		}
-		found = found || (sig.Result != nil && vecIn(sig.Result)) || (sig.Recv != nil && vecIn(sig.Recv.Type))
-	}
 	g.packedFns[fn.Decl] = found
 	return found
 }

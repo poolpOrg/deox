@@ -1720,9 +1720,10 @@ language pleasant to write.
   so that no result depends on the target, and an integer `abs` of the
   minimum traps. `v.to_bits()` is a float vector's encodings, a `Simd`
   of the unsigned integers of its lanes' width, and
-  `Simd[f32, 4].from_bits(u)` the floats back. Both backends lower a
+  `Simd[f32, 4].from_bits(u)` the floats back. The C backend lowers a
   `Simd` to the C compiler's vectors, or to a loop over the lanes where
-  it has none, with the same bits.
+  it has none, and the LLVM backend to LLVM's vectors, with the same
+  bits.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
   requires; `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax` and
@@ -1942,6 +1943,27 @@ detail the type does not expose.
   a reader cannot tell apart may differ in bytes, and then they
   differ: `unicode.normalize` makes them the same when the program
   asks, and `unicode.graphemes` counts what the reader counts.
+
+### 5.4 Command literals
+
+A command literal, `cmd"..."` (SYNTAX §19b), is a value of type
+`process.Pipeline` and needs `import "os/process"`; building it runs
+nothing, and its methods run it (§8.2, docs/commands.md). Its text is
+split into stages, words and redirections when the program is
+compiled, from the text alone: a value interpolated is one argument
+(`{x}`) or one per element (`{..xs}`), and is never split, expanded,
+or read as an operator, and no shell runs. So no value can become an
+option it was not written as, a second command or a redirection. An
+interpolation takes what an f-string takes; a list, an array or a
+slice written `{x}` is refused with `{..x}` as the fix. The
+interpolations are evaluated left to right when the literal is
+reached, each formatted as an f-string formats it; an empty value is
+an empty argument, and one that holds a NUL fails when the pipeline
+starts. The program is found as `process.Command` finds it, on PATH
+unless the word holds a slash. A literal is lowered to calls of
+`process.command` and `process.pipeline`, so it may stand wherever
+their results may, a package-level `let` included, and it is a use of
+the `process` capability where its pipeline is run.
 
 ## 6. Concurrency
 
@@ -2818,7 +2840,11 @@ weekends a calendar of a weekend alone, which covers every day;
 is_business, is_holiday and holidays answer about a day, and every
 question about a day outside the range is OutOfRange, an error
 rather than a guess; join is closed when either calendar is, over the
-days both cover); `net` (TCP and UDP, with a stop channel on a listener or connection
+days both cover; adjust moves a day by a Roll, Unadjusted, Following,
+ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
+is the nth business day after a day, the day itself not counted, and
+business_days_between counts as NumPy's busday_count, the first day
+counted and the last not); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2831,7 +2857,9 @@ fails as under pipefail with the first stage that failed, a stage
 before the last that SIGPIPE ended not counted, as an Error: NotFound,
 Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
-holding a NUL is refused; docs/commands.md);
+holding a NUL is refused; a stage that cannot open a file of its
+streams is Io, naming the file; a Pipeline is written as a command
+literal, cmd"a {x} | b > {f}", §5.4; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
@@ -2869,7 +2897,10 @@ the call, §2.7) and `volatile` (read and write of a number through a
 raw pointer, as one access the compiler keeps), both in `unsafe` and
 both built for every target, `none` included; `js` (what a page's
 JavaScript functions, §9, name beyond numbers, strings and byte
-slices: `js.Error`, what one threw, by `String(e)`);
+slices: `js.Error`, what one threw, by `String(e)`; and, built for
+`wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
+released by its drop, with `global()`, `get`, `set`, `index`, `call`,
+`new`, `kind` and the `as_` conversions);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3543,8 +3574,22 @@ capabilities are its own package's wherever it is compiled. A table
 entry stops the walk (`sqlite.open` is `fs`, `sqlite.open_memory`
 none), and the standard library's own `unsafe` and C are never charged
 to a caller. A package uses the union over its functions and its
-package-level initialisers. The sets are recorded and not yet enforced;
-the grants of deox.mod are the sketch's later steps.
+package-level initialisers.
+
+**Grants.** `allow PREFIX CAP...` in the root manifest grants the
+packages under PREFIX the capabilities listed, `none` for none; a
+dependency's own allow lines are not read. A package takes the line
+with the longest prefix that matches its path, as imports resolve. A
+manifest with no allow line checks nothing. Once it has one, every
+package of a dependency is checked, and one that no line matches is
+granted nothing; a package of the root module is checked only where a
+line at or below the root's prefix matches it. A package that uses a
+capability beyond its grant is an error at the first place its code
+names what brings it, with the chain from there to the standard
+library and the allow line that would grant it. `deox mod allow`
+appends a line for each dependency that no line covers, with what its
+packages use on every hosted target, tests included: the lines record
+the present, and a later version that reaches for more is refused.
 
 `deox audit DIR` reports them. It checks the package in DIR for every
 hosted target of §8.5, all but `none`, and prints for each module of
@@ -3559,7 +3604,10 @@ package does not build for are named at the end; one that does not
 build for this machine is an error. A local dependency is shown with
 its directory, a git one with the version the lockfile pins. `-json`
 writes one object a line, a field for each column, for a CI job to
-compare with the last release's.
+compare with the last release's. With allow lines, each module is shown with its
+grant, the root as not checked where no line names it, the refusals
+of every target that builds go to standard error, and the audit exits
+1 when there is one.
 
 ### 8.4 Package names and internal packages
 
@@ -3887,14 +3935,16 @@ named by the package's path and the JS file beside the declaring one,
 the implementation; `deox web` copies the file under `js/` and the host
 refuses to start a program whose file lacks one. A parameter is a
 `bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
-`f64`, a `string` or a `[]u8`, borrowed, or a `mut []u8`; the result
-is one of them but the slice, nothing, or a `Result[T, js.Error]` of
-one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`f64`, a `string`, a `[]u8` or a `js.Value`, borrowed, or a
+`mut []u8`; the result is one of them but the slice, nothing, or a
+`Result[T, js.Error]` of one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
 elements, so that what JS writes into a `mut []u8` is in the slice,
-valid for the call only. A result of another JS type than the one
+valid for the call only; a `js.Value` as the value its slot holds,
+and a `js.Value` result as any value at all, in a new slot that the
+result owns. A result of another JS type than the one
 declared (a `number` where a `bigint` is, a `string` where a
 `number` is) is a `TypeError`. Whatever the function throws, that
 `TypeError` included, is the error of a `Result[T, js.Error]`, whose
@@ -3953,8 +4003,14 @@ leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
 `SIGPIPE` is the process's, with `SO_NOSIGPIPE` on each connection),
-fails with an error without the host's handler seeing it. A shared library (`c-shared`) and the targets of
-phones are docs/mobile.md's later steps.
+fails with an error without the host's handler seeing it.
+`-buildmode=c-shared` writes a shared library instead (`libNAME.so`,
+`libNAME.dylib` on Darwin), every object position-independent, with
+the same header: it makes visible its exports and nothing of the
+runtime's, so that two libraries in one process each have their own,
+and a C function it declares and does not define is the host's, found
+when the library is loaded. The targets of phones are docs/mobile.md's
+later steps.
 
 ## 10. Compiler and toolchain
 
@@ -4108,11 +4164,17 @@ phones are docs/mobile.md's later steps.
   them, strings quoted, lists, arrays, tuples, structs and enums item
   by item to a depth of four and twenty items, and anything else as
   `<T>`. A type cannot be redefined while a value of the session has
-  it. Implementation status: a panic ends the host and the session's
-  values, and keeps its declarations; `^C` ends both; a redefined
+  it. A panic, or a signal, ends the host and the session's values:
+  the session restarts, names the values that are gone, and keeps its
+  declarations and the inputs that made the values, which `:replay`
+  runs again in order and nothing runs by itself; a later input that
+  names a gone value is told so and which input made it. At a terminal
+  `^C` at the prompt drops the input being typed. Implementation
+  status: `^C` while an input runs ends the host, which is an open
+  question of docs/repl.md; a redefined
   function is not reached by the values that hold the old one; an
   imported package's `let mut` values are each input's own; on
-  Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
+  Windows inputs are checked and not run (docs/repl.md, steps 4 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -4274,7 +4336,8 @@ phones are docs/mobile.md's later steps.
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
-  for `-fPIE`, and the tests
+  for `-fPIE`; a shared one (`c-shared`) the link's too, but for
+  `-pie`; and the tests
   that `internal/testrun` builds get none.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC

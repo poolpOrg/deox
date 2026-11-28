@@ -23,8 +23,9 @@ type buildFlags struct {
 	trimPath bool   // build -trimpath
 	profile  bool   // build -profile
 	noHarden bool   // build -hardening=off
-	// buildmode is build -buildmode: "exe", or "c-archive" for a
-	// static library C calls (docs/mobile.md).
+	// buildmode is build -buildmode: "exe", or "c-archive" or
+	// "c-shared" for a static or shared library C calls
+	// (docs/mobile.md).
 	buildmode string
 
 	cov *coverFlags // build and test
@@ -102,11 +103,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
 			switch v {
-			case "exe", "c-archive":
-			case "c-shared":
-				return rest, fmt.Errorf("-buildmode=c-shared is not built yet (docs/mobile.md, step 3); build a static library with -buildmode=c-archive")
+			case "exe", "c-archive", "c-shared":
 			default:
-				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program) or c-archive (a static library C calls)", v)
+				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program), c-archive (a static library C calls) or c-shared (a shared one)", v)
 			}
 			f.buildmode = v
 			rest = rest[n:]
