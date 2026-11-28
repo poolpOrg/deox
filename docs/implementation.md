@@ -111,6 +111,9 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   The driver for PostgreSQL is a module of its own,
   [deox-postgres](https://github.com/poolpOrg/deox-postgres): the wire protocol written in
   the language, with SCRAM-SHA-256 and TLS.
+  gRPC is one too, [deox-grpc](https://github.com/poolpOrg/deox-grpc):
+  unary calls over `http2` and `https`, with `encoding/protobuf`
+  messages, tested against grpc-go.
   `websocket` is RFC 6455 with permessage-deflate, a server inside an
   `http` handler (`websocket.upgrade(req, opts, f)`) and a client
   (`websocket.dial("ws://...")`); `wss` dials it over `tls`.

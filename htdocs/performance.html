@@ -162,7 +162,7 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
   <h2 class="h2"><span>08</span> Work done when built</h2>
   <span class="tag strong">Today</span>
   <ul class="claims">
-<li class="claim"><h4>Tables the compiler computes.</h4><p>A package-level value, or a <code>const</code>, computed from ordinary functions on integers is run by the compiler and emitted as read-only data, the same bits on every target, so nothing runs at start-up.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tables.dx">fn crc_table() -&gt; [256]u32 {
+<li class="claim"><h4>Tables the compiler computes.</h4><p>A package-level value, or a <code>const</code>, computed from ordinary functions on integers and floats is run by the compiler and emitted as read-only data, the same bits on every target, so nothing runs at start-up.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tables.dx">fn crc_table() -&gt; [256]u32 {
     let mut t = [256]u32{}
     for n in 0 as size..256 {
         let mut c = n as u32
@@ -174,7 +174,7 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     return t
 }
 
-let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">docs/consteval.md, steps 1 and 2</a></p></li>
+let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">docs/consteval.md, steps 1 to 3</a></p></li>
 <li class="claim"><h4>Bits laid out by declaration.</h4><p>A <code>@bits</code> struct is one integer whose fields are bit ranges: a read is a shift and a mask, a write a mask, a shift and an or, never C's bit-fields, whose order depends on the ABI.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/kernel.dx">@bits(u64) @size(8) struct Pte {
     present: bool
     writable: bool
@@ -203,7 +203,7 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/13">#13</a> SIMD on wasm's <code>simd128</code>, ChaCha20 over four blocks, and a choice of code by CPU at run time.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/72">#72</a> SHA, AES and carry-less multiply on the CPU's instructions; the runtime detects them today, and nothing uses them yet.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Floats, strings and lists computed when built, and the Unicode and curve25519 tables with them.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/9">#9</a> Strings and lists computed when built, and the Unicode and curve25519 tables with them.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/77">#77</a> Faster start-up for a script that changed, and builds without a system C compiler.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/14">#14</a> <code>@wire</code> formats declared as structs, and <code>@mmio</code> registers.</li>
   </ul>

@@ -21,17 +21,19 @@
 // The first half of the key is the point r the message is evaluated at,
 // as a polynomial modulo 2^130 - 5, and the second half is added to the
 // result. The arithmetic is on three limbs of 44, 44 and 42 bits with
-// 128-bit products, and it is written to take the same time whatever
-// the key and the message hold: there is no branch on and no table
-// indexed by anything derived from them, every operation on them is a
-// wrapping addition, a multiplication, a shift by a constant or a mask,
-// and the last reduction picks its result with a mask rather than a
-// comparison. That holds as far as the processor multiplies in constant
-// time, which the common 64-bit ones do. Tags are compared by `verify`
-// in time that does not depend on where they differ. The key and the
-// state are not wiped from memory.
+// 128-bit products, and it takes the same time whatever the key and the
+// message hold. The limbs, the halves of the key and the bytes of a
+// block are secrets (`Secret[u64]`, `Secret[u8]`), so the checker
+// refuses a branch on them, a table indexed by them, and any operation
+// on them but a wrapping one, a shift by a constant or a mask; the last
+// reduction picks its result by `subtle.choose_secret`. That holds as
+// far as the processor multiplies in constant time, which the common
+// 64-bit ones do. There are two `declassify` calls: `sum` lets the tag
+// out, and `verify` the mask that says whether the tags matched, which
+// it computes by `subtle.equal_secrets`. A Mac held in a local is wiped
+// where its scope ends; the key, a string, is not.
 import "encoding/binary"
-import "crypto/hmac"
+import "crypto/subtle"
 import "io"
 
 /// The size of a key in bytes.
@@ -58,8 +60,8 @@ let mask42: u64 = 0x3FF_FFFF_FFFF
 // The bit above a full block of sixteen bytes, 2^128, in the top limb.
 let high_bit: u64 = 1 << 40
 
-// The eight bytes of s at `at` as a little-endian word.
-fn word(s: string, at: size) -> u64 {
+// The eight bytes of s at `at` as a little-endian word, a secret.
+fn word(s: string, at: size) -> Secret[u64] {
     return binary.u64_le(s, at)
 }
 
@@ -67,13 +69,13 @@ fn word(s: string, at: size) -> u64 {
 /// an io.Writer.
 pub struct Mac {
     // The point r, clamped, in limbs of 44, 44 and 42 bits.
-    r: [3]u64
+    r: [3]Secret[u64]
     // The accumulator, in the same limbs, each kept below 2^45.
-    h: [3]u64
+    h: [3]Secret[u64]
     // The second half of the key, added at the end.
-    pad: [2]u64
+    pad: [2]Secret[u64]
     // The bytes of the block being filled.
-    buf: [16]u8
+    buf: [16]Secret[u8]
     held: size
 }
 
@@ -92,7 +94,7 @@ pub fn new(key: string) -> Result[Mac, Error] {
         ],
         h: [0, 0, 0],
         pad: [word(key, 16), word(key, 24)],
-        buf: [16]u8{},
+        buf: [16]Secret[u8]{},
         held: 0,
     })
 }
@@ -105,10 +107,9 @@ pub fn new(key: string) -> Result[Mac, Error] {
 //
 // The limbs of h come in below 2^45 and those of r are below 2^44, so
 // each of the three sums of products is below 2^95 * 3 and cannot wrap
-// its 128 bits; every operation is spelled as a wrapping one all the
-// same, so that none of them compiles to an overflow check, which
-// would be a branch on secret data.
-fn absorb(h: mut [3]u64, r: [3]u64, t0: u64, t1: u64, high: u64) {
+// its 128 bits; every operation is a wrapping one all the same, as
+// secrets must be: an overflow check would be a branch on them.
+fn absorb(h: mut [3]Secret[u64], r: [3]Secret[u64], t0: Secret[u64], t1: Secret[u64], high: u64) {
     let r0 = r[0]
     let r1 = r[1]
     let r2 = r[2]
@@ -177,7 +178,7 @@ pub fn (m: mut Mac) update(data: string) {
     }
 }
 
-fn buf_word(b: [16]u8, at: size) -> u64 {
+fn buf_word(b: [16]Secret[u8], at: size) -> Secret[u64] {
     return b[at] as u64 | (b[at + 1] as u64 << 8) | (b[at + 2] as u64 << 16) | (b[at + 3] as u64 << 24) |
         (b[at + 4] as u64 << 32) | (b[at + 5] as u64 << 40) | (b[at + 6] as u64 << 48) | (b[at + 7] as u64 << 56)
 }
@@ -192,10 +193,22 @@ pub fn (m: mut Mac) write(data: string) -> Result[(), io.Error] {
 /// authenticator is unchanged, but a key authenticates one message:
 /// the tags of two different messages under one key give the key away.
 pub fn (m: Mac) sum() -> string {
+    // A tag is public: it is sent with the message.
+    let t = m.tag()
+    let tag = declassify((t[1] as u128 << 64) | t[0] as u128)
+    let mut out = strbuf()
+    binary.push_u64_le(&out, u64.truncate(tag))
+    binary.push_u64_le(&out, u64.truncate(tag >> 64))
+    return out.into_string()
+}
+
+// The tag of everything fed so far, as two little-endian words, still
+// secret.
+fn (m: Mac) tag() -> [2]Secret[u64] {
     let mut h = m.h
     if m.held > 0 {
         // The last block: its bytes, a one, and zeros.
-        let mut last = [16]u8{}
+        let mut last = [16]Secret[u8]{}
         for i in 0..m.held { last[i] = m.buf[i] }
         last[m.held] = 1
         absorb(&h, m.r, buf_word(last, 0), buf_word(last, 8), 0)
@@ -236,10 +249,9 @@ pub fn (m: Mac) sum() -> string {
     let mut g2 = u64.wrapping_sub(u64.wrapping_add(h2, c), 1 << 42)
     // All ones when g is not negative, zero when it is.
     let keep_g = u64.wrapping_sub(g2 >> 63, 1)
-    let keep_h = ~keep_g
-    h0 = (h0 & keep_h) | (g0 & keep_g)
-    h1 = (h1 & keep_h) | (g1 & keep_g)
-    h2 = (h2 & keep_h) | (g2 & keep_g)
+    h0 = subtle.choose_secret(keep_g, g0, h0)
+    h1 = subtle.choose_secret(keep_g, g1, h1)
+    h2 = subtle.choose_secret(keep_g, g2, h2)
     // Add the second half of the key, modulo 2^128.
     let t0 = m.pad[0]
     let t1 = m.pad[1]
@@ -252,12 +264,7 @@ pub fn (m: Mac) sum() -> string {
     h2 = u64.wrapping_add(u64.wrapping_add(h2, (t1 >> 24) & mask42), c)
     h2 = h2 & mask42
     // The 128 bits, out of the limbs.
-    let lo = h0 | (h1 << 44)
-    let hi = (h1 >> 20) | (h2 << 24)
-    let mut out = strbuf()
-    binary.push_u64_le(&out, lo)
-    binary.push_u64_le(&out, hi)
-    return out.into_string()
+    return [h0 | (h1 << 44), (h1 >> 20) | (h2 << 24)]
 }
 
 /// The tag of msg under a 32-byte key, as 16 raw bytes. The key must
@@ -272,6 +279,10 @@ pub fn sum(key: string, msg: string) -> Result[string, Error] {
 /// same time wherever the tags differ; a tag of the wrong length is
 /// not the tag.
 pub fn verify(key: string, msg: string, tag: string) -> Result[bool, Error] {
-    let want = sum(key, msg)?
-    return Ok(hmac.equal(want, tag))
+    let mut m = new(key)?
+    m.update(msg)
+    if tag.len() != tag_size { return Ok(false) }
+    let want = m.tag()
+    let given: [2]Secret[u64] = [word(tag, 0), word(tag, 8)]
+    return Ok(declassify(subtle.equal_secrets(want[..], given[..])) != 0)
 }

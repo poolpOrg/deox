@@ -183,3 +183,35 @@ pub fn (v: Value) bytes() -> Option[List[u8]] {
     unsafe { js_copy_bytes(v, &b[..]) }
     return Some(b)
 }
+
+/// A JavaScript promise of a T, the result of an extern "js" function
+/// whose JavaScript returns one (or any value, which is resolved with):
+///
+///   extern "js" fn fetch_text(url: string) -> js.Promise[string]
+///
+///   fn load(url: string) -> Result[string, js.Error] {
+///       unsafe { return fetch_text(url).wait() }
+///   }
+///
+/// T is what crosses back from JavaScript, or (). A promise starts
+/// when the function returns, and dropping it lets it go unheard.
+pub struct Promise[T] {
+    id: i32
+}
+
+@builtin fn take[T](id: i32) -> Result[T, Error]
+@builtin fn forget(id: i32)
+
+/// Lets the promise go: what it settles with is not kept.
+pub fn (p: own Promise[T]) drop() {
+    forget(p.id)
+}
+
+/// Waits for the promise to settle, parking the calling task alone: the
+/// program's other tasks run, and the page goes on, meanwhile. The
+/// value it resolves with, held to T as an extern "js" function's result
+/// is, or the error it rejects with, by String(e). Outside a page,
+/// where there is no event loop to settle it, it is an error.
+pub fn (p: own Promise[T]) wait() -> Result[T, Error] {
+    return take(p.id)
+}
