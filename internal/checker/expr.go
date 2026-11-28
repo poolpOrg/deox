@@ -3433,7 +3433,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		recvChg[1] = c.xlMark()
 	}
 	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
-		c.errorf(e.At, "calling the C function %s needs an unsafe block (SPEC §9)", name)
+		if callee.fn.Extern == "js" {
+			c.errorf(e.At, "calling the JavaScript function %s needs an unsafe block: its JS can reach the whole of the program's memory (docs/js.md)", name)
+		} else {
+			c.errorf(e.At, "calling the C function %s needs an unsafe block (SPEC §9)", name)
+		}
 	}
 	if callee.fn == nil && sig.Extern != "" && c.fn.unsafe == 0 {
 		c.errorf(e.At, "calling through a C function pointer needs an unsafe block (SPEC §9)")
