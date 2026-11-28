@@ -1,0 +1,43 @@
+// What a type generic in units refuses (docs/units.md): two units for
+// one U, a type where a unit is wanted, a unit where a type is, and a
+// method body that mixes U with a known unit.
+unit m
+unit s
+
+struct Vec3[U: unit] {
+    x: f64[U]
+    y: f64[U]
+    z: f64[U]
+}
+
+fn (a: Vec3[U]) add(b: Vec3[U]) -> Vec3[U] {
+    return Vec3[U]{ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn (a: Vec3[U]) bad() -> f64[U] {
+    return a.x + 1.0 * m  // ERROR "cannot add f64[U] and untyped float[m]: the units differ by U/m; + needs one unit on both sides"
+}
+
+fn (a: Vec3[U]) wrong() -> f64[U] {
+    return a.dot(a)  // ERROR "cannot use a value of type f64[U**2] as f64[U] in return"
+}
+
+struct Box[T] {
+    v: T
+}
+
+fn take(b: Box[m]) { }  // ERROR "m is not a type: it is the unit declared at line 4:1"
+
+fn main() {
+    let p = Vec3[m]{ x: 1.0, y: 2.0, z: 3.0 }
+    let t = Vec3[s]{ x: 1.0, y: 2.0, z: 3.0 }
+    discard p.add(t)                             // ERROR "cannot use a value of type Vec3[s] as Vec3[m]"
+    let q: Vec3[m] = t                           // ERROR "cannot use a value of type Vec3[s] as Vec3[m] in let"
+    let r: Vec3[f64] = p                         // ERROR "U is a unit parameter, and f64 is a type; pass a unit, Vec3[m] or Vec3[m/s]"
+    let w = Vec3[f64]{ x: 1.0, y: 2.0, z: 3.0 }  // ERROR "U is a unit parameter, and f64 is a type; pass a unit, f[m] or f[m / s]"
+    let a: f64[m] = p.dot(p)                     // ERROR "cannot use a value of type f64[m**2] as f64[m] in let"
+}

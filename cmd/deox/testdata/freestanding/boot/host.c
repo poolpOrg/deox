@@ -18,16 +18,9 @@ extern uintptr_t dx_stack_limit;
 extern unsigned char boot_stack[];
 
 #if defined(__x86_64__)
-void port_out8(unsigned short port, unsigned char v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(port)); }
-unsigned char port_in8(unsigned short port) {
-	unsigned char v;
-	__asm__ volatile("inb %1, %0" : "=a"(v) : "Nd"(port));
-	return v;
-}
-
 /* qemu's isa-debug-exit at 0xf4: qemu exits with (code << 1) | 1. */
 __attribute__((noreturn)) static void quit(int code) {
-	port_out8(0xf4, (unsigned char)code);
+	__asm__ volatile("outb %0, $0xf4" : : "a"((unsigned char)code));
 	for (;;) __asm__ volatile("cli; hlt");
 }
 #elif defined(__aarch64__)

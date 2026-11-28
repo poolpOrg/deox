@@ -978,6 +978,8 @@ is the one type parameter with a default value (§11.2): `T()` is its
 zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
+`float` narrows `numeric` to the float types, and gives all that
+`numeric` gives.
 
 **A generic body may branch on its type parameter.** `match type T`, on
 a type parameter of the function or its receiver, names in each arm
@@ -1378,8 +1380,16 @@ instance, compiled as a function not generic; one generic in types as
 well has an instance for each binding of its type parameters alone.
 `math.sqrt` is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`: the root
 of an `f64[m**2]` is an `f64[m]`, and of an `f64[m**3]` is refused.
-Types generic in units and `std/units/si` are the sketch's later steps
-and are refused until built.
+A struct, an enum or a named type may have unit parameters,
+`struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }`. Its
+argument is a unit expression, `Vec3[m / s]`, and `Vec3[m]` and
+`Vec3[s]` are two types: one is refused where the other is wanted,
+and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
+`Vec3[U]` makes `U` a unit of the method, whose body is checked once
+and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
+every `Vec3[...]` has the layout of a `Vec3` without units and a
+method of a type generic only in units has one instance.
+`std/units/si` is the sketch's last step.
 
 ### 3.4 Default arguments and variadic parameters
 
@@ -1512,6 +1522,52 @@ Implementation status: in. Both backends lay the struct out as C's
 `struct { uintN_t m_bits; }`; a read is a shift and a mask of the
 member, a write a mask, a shift and an or, never C's bit-fields, whose
 order is the ABI's.
+
+### 3.6 Wire structs
+
+`@wire(be) struct T { ... }`, `@wire(le)` or `@wire` gives a struct a
+byte form (docs/layout.md): its fields one after the other in the order
+written, with no padding, each its own size. A word wider than a byte
+is in the struct's order, big-endian or little-endian, or in the one
+`@be` or `@le` before its field says; `@wire` alone is for a struct none
+of whose words is wider than a byte, and a word whose order nothing
+says is refused with both ways to say it. A field is a fixed-width
+integer of 8 to 64 bits, `f32` or `f64` as its IEEE bits, a `@bits`
+struct as its integer (§3.5), another `@wire` struct, in the order that
+struct says, or an array of these. Not `int`, `uint`, `size` or
+`offset`, which are ordinary numbers and never a format's field; not
+`bool`, whose byte could be neither 0 nor 1; not a 128-bit word; and
+nothing that owns memory. Every field is named: bytes a format
+reserves are a field such as `reserved: [2]u8`.
+
+In memory a `@wire` struct is an ordinary struct, laid out as the
+compiler likes, trivially copyable, compared and hashed by its fields.
+`@size(n)` states the size of its byte form and `@offset(n)` a field's
+offset in it, with the real figures in the error when they disagree. It
+takes neither `@c`, `@packed`, `@align`, `@arena` nor type parameters.
+
+The compiler derives, for a `@wire` struct `T`:
+
+- `T.wire_size`, the size of the byte form, a `size` constant;
+- `T.get(xs: []u8, at: size) -> Option[T]` and `T.read(s: string, at:
+  size) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
+  `at`: a message too short for its header is input, not a bug;
+- `v.put(xs: mut []u8, at: size)`, which writes the byte form and,
+  out of range, panics and writes nothing, and `v.push(sb: mut
+  strbuf)`, which appends it.
+
+A function or a method of the same name declared on `T` is refused.
+Each checks its length once, and every load and store after it is
+unchecked; a read copies out of the bytes, so nothing keeps a borrow
+of them, and `put` of what `get` read gives back the same bytes.
+`get` and `read` are `@noalloc @noblock @nopanic`, `put` `@noalloc
+@noblock` and `push` `@noblock` (docs/effects.md).
+
+Implementation status: in, without the `T: wire` bound of
+docs/layout.md. Both backends call the four functions as C the C
+generator writes beside the derived equality: an unaligned load or
+store of the runtime for each word, swapped where the order is not the
+target's.
 
 ## 4. Numerics
 
@@ -1823,8 +1879,11 @@ a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
 
 ### 4.5 Byte order
 
-A library concern. Explicit big-endian and little-endian encode and decode
-functions; nothing in the language is endianness-aware.
+Explicit big-endian and little-endian encode and decode functions
+(`std/encoding/binary`), and the byte form of a `@wire` struct (§3.6),
+whose declaration says the order of each word. Byte order is part of a
+declaration and never of a type, and the target's own order cannot be
+observed by safe code.
 
 ### 4.6 Secrets
 
@@ -1883,8 +1942,9 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5); the library's constant-time packages are not
-yet written over secrets (docs/secrets.md, steps 6 to 8).
+time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
+two `declassify` calls; the library's other constant-time packages
+are not yet (docs/secrets.md, steps 7 and 8).
 
 ## 5. Strings
 
@@ -2723,7 +2783,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
+`random`, `rational`), `tensor`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
@@ -2879,7 +2939,12 @@ days both cover; adjust moves a day by a Roll, Unadjusted, Following,
 ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
 is the nth business day after a day, the day itself not counted, and
 business_days_between counts as NumPy's busday_count, the first day
-counted and the last not); `net` (TCP and UDP, with a stop channel on a listener or connection
+counted and the last not); `time/daycount` (the day count conventions
+of ISDA 2006 §4.16, a Convention, ACT/360, ACT/365 (Fixed), ACT/ACT
+(ISDA) and the three 30/360, and act_act_icma, whose year fraction is a
+Fraction, an exact numerator and denominator in lowest terms, with of
+to multiply a Decimal by it and round once; 30E/360 (ISDA) needs the
+maturity, and its fraction without one is NeedsMaturity, an error); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2939,7 +3004,8 @@ JavaScript functions, §9, name beyond numbers, strings and byte
 slices: `js.Error`, what one threw, by `String(e)`; and, built for
 `wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
 released by its drop, with `global()`, `get`, `set`, `index`, `call`,
-`new`, `kind` and the `as_` conversions);
+`new`, `kind` and the `as_` conversions, and `js.Promise[T]`, whose
+`wait` parks the calling task alone until the promise settles);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3056,14 +3122,19 @@ start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
 bounded, server push is refused, and a response's trailers go in a
 last header block after its body); `quic` (RFC 9000's wire
-format and RFC 9001's packet protection so far, docs/quic.md:
+format, RFC 9001's packet protection and its TLS 1.3 handshake so
+far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
 keys of a TLS 1.3 secret and the Initial ones, payloads sealed under
 AES-GCM or ChaCha20-Poly1305 and headers masked, packet numbers
 shortened and recovered, the Retry integrity tag and key update, a
-packet that does not open dropped); `websocket` (RFC 6455 over a
+packet that does not open dropped; a TLS 1.3 handshake in deoxlang
+without records, fed and polled by encryption level, on x25519 or
+P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
+`x509`, carrying ALPN and the transport parameters, a peer's mistake
+refused with CRYPTO_ERROR and its alert); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
@@ -4004,8 +4075,11 @@ the implementation; `deox web` copies the file under `js/` and the host
 refuses to start a program whose file lacks one. A parameter is a
 `bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
 `f64`, a `string`, a `[]u8` or a `js.Value`, borrowed, or a
-`mut []u8`; the result is one of them but the slice, nothing, or a
-`Result[T, js.Error]` of one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`mut []u8`; the result is one of them but the slice, a
+`js.Promise[T]` of one of them or of `()`, nothing, or a
+`Result[T, js.Error]` of one (std/js). A promise's `wait()` is the
+value it resolves with, held to `T` as a result is, or what it rejects
+with as the error. A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
@@ -4862,6 +4936,10 @@ declared (§3.1, §6.3):
 - `shareable`: may cross to another task (§6.3).
 - `numeric`: the built-in number types and types declared over them,
   except `Secret[T]` (§4.6).
+- `float`: `f16`, `bf16`, `f32`, `f64` and types declared over them,
+  without a unit. It implies `numeric`, so a `float` parameter has all
+  that a `numeric` one has; generic code over it is code for the float
+  types only, such as std/math/complex's elementary functions.
 - `formattable`: what an f-string interpolates (SYNTAX §19).
 
 ### 11.2 Default values

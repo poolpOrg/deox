@@ -1,10 +1,10 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 6 of "How it would be
 built" are done (the type and its rules, value barriers, `subtle`'s
-secret forms, the wipe, `@ct_test`), and their *Done* paragraphs say
-what was built and how it is tested; steps 6 to 8 are not
-implemented. It is
+secret forms, the wipe, `@ct_test`, `poly1305` over secrets), and
+their *Done* paragraphs say what was built and how it is tested;
+steps 7 and 8 are not implemented. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -527,6 +527,31 @@ Each step stands alone, with its own test:
    under `-ct` in both backends; its benchmark is measured against the
    current figure (bench/RESULTS.md); `TestSecrets` holds a copy of
    the package with the final selection written as an `if`, refused.
+
+   *Done.* The `Mac`'s limbs `r` and `h` and the key's second half
+   `pad` are `Secret[u64]`, the block being filled `[16]Secret[u8]`;
+   `word` gives a key's or a block's eight bytes as a secret, and
+   `absorb` and the last reduction are as they were but for their
+   types: the checker took them unchanged, every operation in them
+   already wrapping. The selection by `keep_g` is
+   `subtle.choose_secret`, through its barrier, where it was written
+   `(h & ~m) | (g & m)`. The tag comes out of a private `tag`, two
+   secret words; `sum` declassifies them once, as one `u128`, and
+   `verify` reads the given tag into two secret words and declassifies
+   the one mask `subtle.equal_secrets` gives, in place of `hmac.equal`
+   on two strings. A tag of the wrong length is refused first, its
+   length being public. Two `declassify` calls in all, which the
+   package's doc counts. The API is unchanged. Tests: the vectors and
+   the other tests of `poly1305` and `chacha20poly1305` pass under
+   both backends; `sum_takes_the_same_time` and
+   `verify_takes_the_same_time`, `@ct_test(32)` over the key, pass
+   under `-ct` for ten seconds in both, |t| between 1 and 3.5 over
+   1.3 to 1.5 million calls; `TestSecretsPoly1305` (beside
+   `TestSecrets`) checks the package clean and refuses a copy whose
+   selection is an `if g2 >> 63 == 0`, with the one message, which
+   names `subtle.choose_secret`. The benchmarks show no cost
+   (bench/RESULTS.md), as they should: a secret has its integer's
+   layout and a barrier is no instruction.
 7. **The rest of the constant-time packages**: `chacha20`, the
    bitsliced `aes`, `curve25519` with `x25519` and `ed25519`'s
    signing. Test: their vectors, a `@ct_test` for each promise their

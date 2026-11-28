@@ -14,6 +14,10 @@ import (
 func (g *Gen) emitBuiltin(inst *fnInst) {
 	fn := inst.fn
 	sig := inst.sig
+	if wl := types.WireDerived(fn); wl != nil {
+		g.emitWire(inst, wl)
+		return
+	}
 	pkg := ""
 	if fn.Pkg != nil {
 		pkg = fn.Pkg.Name
@@ -464,6 +468,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_js_dup(p_slot);"
 	case "js..live_values":
 		body = "return dx_js_live();"
+	case "js..take":
+		body = g.jsTake(sig.Result.(*types.Named))
+	case "js..forget":
+		body = "dx_js_forget(p_id);"
 	case "web..request":
 		// The page's fetch, which suspends the module until it settles.
 		rt := sig.Result.(*types.Named)
@@ -735,7 +743,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..exit":
 		body = "dx_exit((int)p_code);"
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
-		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2":
+		"math..trunc", "math..cbrt", "math..asin", "math..acos", "math..atan", "math..sinh", "math..cosh", "math..tanh", "math..log10", "math..exp2",
+		"math..log1p", "math..expm1", "math..asinh", "math..acosh", "math..atanh":
 		body = fmt.Sprintf("return %s(p_x);", fn.Name())
 	case "io..temporary":
 		body = "return dx_rt_errno_temporary((int)p_code);"
@@ -745,6 +754,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return hypot(p_x, p_y);"
 	case "math..fmod":
 		body = "return fmod(p_x, p_y);"
+	case "math..copysign":
+		body = "return copysign(p_x, p_y);"
 	case "math..fma":
 		body = "return fma(p_x, p_y, p_z);"
 	case "math..popcount":
