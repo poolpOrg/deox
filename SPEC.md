@@ -978,6 +978,8 @@ is the one type parameter with a default value (§11.2): `T()` is its
 zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
+`float` narrows `numeric` to the float types, and gives all that
+`numeric` gives.
 
 **A generic body may branch on its type parameter.** `match type T`, on
 a type parameter of the function or its receiver, names in each arm
@@ -1378,8 +1380,16 @@ instance, compiled as a function not generic; one generic in types as
 well has an instance for each binding of its type parameters alone.
 `math.sqrt` is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`: the root
 of an `f64[m**2]` is an `f64[m]`, and of an `f64[m**3]` is refused.
-Types generic in units and `std/units/si` are the sketch's later steps
-and are refused until built.
+A struct, an enum or a named type may have unit parameters,
+`struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }`. Its
+argument is a unit expression, `Vec3[m / s]`, and `Vec3[m]` and
+`Vec3[s]` are two types: one is refused where the other is wanted,
+and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
+`Vec3[U]` makes `U` a unit of the method, whose body is checked once
+and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
+every `Vec3[...]` has the layout of a `Vec3` without units and a
+method of a type generic only in units has one instance.
+`std/units/si` is the sketch's last step.
 
 ### 3.4 Default arguments and variadic parameters
 
@@ -1512,6 +1522,52 @@ Implementation status: in. Both backends lay the struct out as C's
 `struct { uintN_t m_bits; }`; a read is a shift and a mask of the
 member, a write a mask, a shift and an or, never C's bit-fields, whose
 order is the ABI's.
+
+### 3.6 Wire structs
+
+`@wire(be) struct T { ... }`, `@wire(le)` or `@wire` gives a struct a
+byte form (docs/layout.md): its fields one after the other in the order
+written, with no padding, each its own size. A word wider than a byte
+is in the struct's order, big-endian or little-endian, or in the one
+`@be` or `@le` before its field says; `@wire` alone is for a struct none
+of whose words is wider than a byte, and a word whose order nothing
+says is refused with both ways to say it. A field is a fixed-width
+integer of 8 to 64 bits, `f32` or `f64` as its IEEE bits, a `@bits`
+struct as its integer (§3.5), another `@wire` struct, in the order that
+struct says, or an array of these. Not `int`, `uint`, `size` or
+`offset`, which are ordinary numbers and never a format's field; not
+`bool`, whose byte could be neither 0 nor 1; not a 128-bit word; and
+nothing that owns memory. Every field is named: bytes a format
+reserves are a field such as `reserved: [2]u8`.
+
+In memory a `@wire` struct is an ordinary struct, laid out as the
+compiler likes, trivially copyable, compared and hashed by its fields.
+`@size(n)` states the size of its byte form and `@offset(n)` a field's
+offset in it, with the real figures in the error when they disagree. It
+takes neither `@c`, `@packed`, `@align`, `@arena` nor type parameters.
+
+The compiler derives, for a `@wire` struct `T`:
+
+- `T.wire_size`, the size of the byte form, a `size` constant;
+- `T.get(xs: []u8, at: size) -> Option[T]` and `T.read(s: string, at:
+  size) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
+  `at`: a message too short for its header is input, not a bug;
+- `v.put(xs: mut []u8, at: size)`, which writes the byte form and,
+  out of range, panics and writes nothing, and `v.push(sb: mut
+  strbuf)`, which appends it.
+
+A function or a method of the same name declared on `T` is refused.
+Each checks its length once, and every load and store after it is
+unchecked; a read copies out of the bytes, so nothing keeps a borrow
+of them, and `put` of what `get` read gives back the same bytes.
+`get` and `read` are `@noalloc @noblock @nopanic`, `put` `@noalloc
+@noblock` and `push` `@noblock` (docs/effects.md).
+
+Implementation status: in, without the `T: wire` bound of
+docs/layout.md. Both backends call the four functions as C the C
+generator writes beside the derived equality: an unaligned load or
+store of the runtime for each word, swapped where the order is not the
+target's.
 
 ## 4. Numerics
 
@@ -1823,8 +1879,11 @@ a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
 
 ### 4.5 Byte order
 
-A library concern. Explicit big-endian and little-endian encode and decode
-functions; nothing in the language is endianness-aware.
+Explicit big-endian and little-endian encode and decode functions
+(`std/encoding/binary`), and the byte form of a `@wire` struct (§3.6),
+whose declaration says the order of each word. Byte order is part of a
+declaration and never of a type, and the target's own order cannot be
+observed by safe code.
 
 ### 4.6 Secrets
 
@@ -1883,8 +1942,9 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5); the library's constant-time packages are not
-yet written over secrets (docs/secrets.md, steps 6 to 8).
+time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
+two `declassify` calls; the library's other constant-time packages
+are not yet (docs/secrets.md, steps 7 and 8).
 
 ## 5. Strings
 
@@ -2274,10 +2334,29 @@ sleeper's deadline, so a sleep, a timer, a ticker or a context's
 deadline takes no real time and compute takes no virtual time. A task
 that reads the clock ten thousand times with no task parking meanwhile
 panics, saying to sleep or wait instead. A run in which every task
-waits and none sleeps is a deadlock: it prints the task dump of
-`runtime.dump_tasks()` and panics, with the seed. The network is not
-simulated, and a socket is refused with a panic saying so; what it
-becomes is the sketch's.
+waits, none sleeps and nothing is on the way on the network is a deadlock: it prints the task dump of
+`runtime.dump_tasks()` and panics, with the seed.
+The network is simulated, in memory, and nothing leaves the process.
+`std/net`'s calls keep their signatures. A listener and a UDP socket
+are an address in the simulator's table; a port of 0 is the next free
+one from 49152, the same in every run. A host name is known once
+something has listened or bound on it (`net.listen("a:7000")`) and
+stays known; `localhost` is 127.0.0.1 and then ::1; an address is
+itself, and a listener on every interface takes a dial to any of
+them. A dial to an address nobody listens on is refused
+(ECONNREFUSED), and one to a name nobody bound is `io.Error.NotFound`.
+What one end of a connection writes reaches the other after a latency
+drawn from a fifth stream of the seed, in the order it was written; a
+datagram arrives after one of its own, so two may arrive out of order,
+and one that nobody is bound to receive is lost. `runtime/sim`'s
+`sim.network().latency(min, max)` sets the bounds of the latencies
+drawn from then on, 10 µs to 1 ms until it is called, and changes
+nothing outside the simulator. A delivery is an event on the virtual
+clock, which moves to the first sleeper or the first delivery,
+whichever comes first; a dial takes a round trip. A connection holds
+256 KiB that its peer has not read, beyond which a write waits for the
+peer to read. A wait on any other descriptor, a pipe or a terminal,
+panics, saying that only sockets are simulated.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
@@ -2704,7 +2783,7 @@ The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`, `protobuf`), `compress/`,
 `archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
-`random`, `rational`), `tensor`, `time/business`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
+`random`, `rational`), `tensor`, `time/business`, `time/daycount`, `literal` (the shapes a type takes a literal in, §4.2), `frame`
 (dataframes),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
@@ -2860,7 +2939,12 @@ days both cover; adjust moves a day by a Roll, Unadjusted, Following,
 ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
 is the nth business day after a day, the day itself not counted, and
 business_days_between counts as NumPy's busday_count, the first day
-counted and the last not); `net` (TCP and UDP, with a stop channel on a listener or connection
+counted and the last not); `time/daycount` (the day count conventions
+of ISDA 2006 §4.16, a Convention, ACT/360, ACT/365 (Fixed), ACT/ACT
+(ISDA) and the three 30/360, and act_act_icma, whose year fraction is a
+Fraction, an exact numerator and denominator in lowest terms, with of
+to multiply a Decimal by it and round once; 30E/360 (ISDA) needs the
+maturity, and its fraction without one is NeedsMaturity, an error); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2920,7 +3004,8 @@ JavaScript functions, §9, name beyond numbers, strings and byte
 slices: `js.Error`, what one threw, by `String(e)`; and, built for
 `wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
 released by its drop, with `global()`, `get`, `set`, `index`, `call`,
-`new`, `kind` and the `as_` conversions);
+`new`, `kind` and the `as_` conversions, and `js.Promise[T]`, whose
+`wait` parks the calling task alone until the promise settles);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3021,7 +3106,8 @@ name); `runtime` (collect_cycles, live_boxes, with_stack and
 with_stack_get, which run a closure on a larger stack, §6.1,
 stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
-§10); `ffi`;
+§10); `runtime/sim` (what a test sees of the simulator, §6.2:
+network, and the latency of its deliveries); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, a Context made
 from it once, client, server, dial, dial_ctx and listen, and a Conn
 that is an io.Reader and an io.Writer with close, peer_certificate,
@@ -3036,19 +3122,28 @@ start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
 bounded, server push is refused, and a response's trailers go in a
 last header block after its body); `quic` (RFC 9000's wire
-format and RFC 9001's packet protection so far, docs/quic.md:
+format, RFC 9001's packet protection and its TLS 1.3 handshake so
+far, docs/quic.md:
 variable-length integers, packet headers up to the packet number,
 every frame and the transport parameters, each encoded and parsed, a
 malformed one refused with the code a connection closes with; the
 keys of a TLS 1.3 secret and the Initial ones, payloads sealed under
 AES-GCM or ChaCha20-Poly1305 and headers masked, packet numbers
 shortened and recovered, the Retry integrity tag and key update, a
-packet that does not open dropped); `websocket` (RFC 6455 over a
+packet that does not open dropped; a TLS 1.3 handshake in deoxlang
+without records, fed and polled by encryption level, on x25519 or
+P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
+`x509`, carrying ALPN and the transport parameters, a peer's mistake
+refused with CRYPTO_ERROR and its alert); `websocket` (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
 pings answered, the closing handshake, limits on message and frame
-size, permessage-deflate) and `wss` (its dial over tls).
+size, permessage-deflate), `wss` (its dial over tls) and `sse`
+(server-sent events after the WHATWG standard, read from any Reader
+under limits on a line and an event, with the last id and retry kept,
+and written to any Writer, a line break that would make two fields of
+one refused).
 `bigint` is integers of any size: an `Int` is a sign and limbs of 64
 bits, a value that every operation returns anew, made from any integer
 type, from text in any base from 2 to 36 and from bytes of either
@@ -3141,7 +3236,17 @@ record, each in its own transaction with its row, so a failure leaves
 the database at the migration before it; an applied migration whose
 text's SHA-256 has changed, a database at a version the list does not
 have and a list out of order are errors of kind `Arguments`, before
-anything is applied. There are no down migrations. A Conn keeps the
+anything is applied. There are no down migrations. `query[P, R](text)` is a `Query[P, R]`,
+the text bound to the struct whose fields give its parameters and the
+struct each row fills; `one` (an error of kind `NoRows` when there is
+no row), `optional`, `all`, `rows` and `exec` run it on a `Db`, which
+a `Conn` and a `Tx` are, and `NoParams` and `NoRow` stand for none.
+`check` prepares it on a database and compares names, not types: each
+parameter is given by a field of `P`, each field of `R` reads a column
+the statement returns, and no two of those columns share a name, each
+mismatch a line of the error with the edit that fixes it;
+`check_all` runs the `checker()` of every query and reports every
+failure in one error. A Conn keeps the
 statements it has prepared, by their
 text. A driver is a package that implements the `DriverConn` and
 `DriverStmt` interfaces and returns `sql.connect` of the first;
@@ -3634,6 +3739,15 @@ appends a line for each dependency that no line covers, with what its
 packages use on every hosted target, tests included: the lines record
 the present, and a later version that reaches for more is refused.
 
+A grant of `ffi` or `unsafe` is a trust boundary: C and a raw pointer
+can do anything, and the line says that a person read that code and
+what it does. A function of a package so granted, that uses what the
+line grants of the two, charges its callers in other packages the
+line's other capabilities in their place, so a safe wrapper over C
+granted `ffi unsafe` needs no grant from its callers, and one granted
+`ffi unsafe fs` charges them `fs`. What a line does not grant of the
+two is charged as any capability is.
+
 `deox audit DIR` reports them. It checks the package in DIR for every
 hosted target of §8.5, all but `none`, and prints for each module of
 the build, the root first: each place where its code names a function
@@ -3680,7 +3794,7 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
 `windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
-`riscv64`, which pairs with `linux` and `none` alone for now, and `wasm32`, which
+`riscv64`, which pairs with `linux`, the BSDs and `none`, and `wasm32`, which
 pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
@@ -3981,8 +4095,11 @@ the implementation; `deox web` copies the file under `js/` and the host
 refuses to start a program whose file lacks one. A parameter is a
 `bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
 `f64`, a `string`, a `[]u8` or a `js.Value`, borrowed, or a
-`mut []u8`; the result is one of them but the slice, nothing, or a
-`Result[T, js.Error]` of one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`mut []u8`; the result is one of them but the slice, a
+`js.Promise[T]` of one of them or of `()`, nothing, or a
+`Result[T, js.Error]` of one (std/js). A promise's `wait()` is the
+value it resolves with, held to `T` as a result is, or what it rejects
+with as the error. A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
@@ -4214,12 +4331,16 @@ later steps.
   declarations and the inputs that made the values, which `:replay`
   runs again in order and nothing runs by itself; a later input that
   names a gone value is told so and which input made it. At a terminal
-  `^C` at the prompt drops the input being typed. Implementation
-  status: `^C` while an input runs ends the host, which is an open
-  question of docs/repl.md; a redefined
-  function is not reached by the values that hold the old one; an
-  imported package's `let mut` values are each input's own; on
-  Windows inputs are checked and not run (docs/repl.md, steps 4 to 7).
+  `^C` at the prompt drops the input being typed. A redefined function
+  is reached by every later input and by the values of earlier ones
+  that hold the old one, a closure, a function value or an interface's
+  method, unless a type the function's parameters hold was redefined
+  in between: those values keep the old body. Implementation status:
+  `^C` while an input runs ends the host, which is an open question of
+  docs/repl.md; a generic function is reached that way only by the
+  inputs that use it, and a `@nopanic` one not at all; an imported
+  package's `let mut` values are each input's own; on Windows inputs
+  are checked and not run (docs/repl.md, steps 5 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -4604,7 +4725,11 @@ later steps.
   the code generator checks of the target and the runtime header asserts
   of the C compiler. The rest is the C toolchain. For this machine it is
   `$CC`, else `cc`, and naming this machine as the target changes
-  nothing: the executable is the same bytes. For another target it is
+  nothing: the executable is the same bytes. A machine with neither
+  and zig on `PATH` builds with `zig cc -target` this machine's triple,
+  musl's where musl's loader is in `/lib`, and with no zig either the
+  build fails saying what to install, or to build elsewhere with
+  `-target` and copy the executable (docs/startup.md). For another target it is
   `$CC` when set (given `--target=TRIPLE` when its name contains
   `clang`, run as it is otherwise, as a cross gcc wants), else `zig cc
   -target TRIPLE` when zig is installed, because zig carries the C
@@ -4675,7 +4800,7 @@ later steps.
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |
   | `darwin/amd64` | not yet | type-checks, and its units compile to objects on a Mac; nothing is linked or run |
   | `linux-musl/arm64`, `linux-musl/riscv64` | from `linux/amd64` (zig cc, with the musl it carries) | cross-built and run under qemu by `TestCrossBuildRuns` where zig and qemu are installed, under both backends: sum's, pipe's and sim's selftests and a panic's trace; not in CI |
-  | `freebsd/arm64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`) |
+  | `freebsd/arm64`, `freebsd/riscv64`, `openbsd`, `netbsd`, `windows/arm64` | not yet | type-checks only (`deox check -target`); `TestCrossObjects` compiles their objects where clang has the system's headers (`-sysroot`), which CI does not |
 
   A job that reports without failing the workflow has not yet been
   seen to pass; its line says what it is meant to show.
@@ -4839,6 +4964,10 @@ declared (§3.1, §6.3):
 - `shareable`: may cross to another task (§6.3).
 - `numeric`: the built-in number types and types declared over them,
   except `Secret[T]` (§4.6).
+- `float`: `f16`, `bf16`, `f32`, `f64` and types declared over them,
+  without a unit. It implies `numeric`, so a `float` parameter has all
+  that a `numeric` one has; generic code over it is code for the float
+  types only, such as std/math/complex's elementary functions.
 - `formattable`: what an f-string interpolates (SYNTAX §19).
 
 ### 11.2 Default values

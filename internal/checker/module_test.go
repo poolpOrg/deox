@@ -305,3 +305,82 @@ func TestAllowLines(t *testing.T) {
 		}
 	}
 }
+
+// TestTrustBoundary checks that a grant of ffi or unsafe is a trust
+// boundary (docs/capabilities.md, step 5): a safe wrapper over C granted
+// ffi unsafe is used by a package granted nothing; granted ffi unsafe fs
+// it charges its callers fs, with the line in the chain; and what a
+// line does not grant of the two is still charged to them.
+func TestTrustBoundary(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		allow string
+		want  [][]string
+	}{
+		{name: "ffi unsafe", allow: "allow example.com/wrap ffi unsafe\nallow example.com/user none\n"},
+		{name: "ffi unsafe fs", allow: "allow example.com/wrap ffi unsafe fs\nallow example.com/user none\n", want: [][]string{
+			{
+				"user/user.dx:4:21: example.com/user reaches the file system, and deox.mod allows it nothing (line 4)",
+				"    user.count calls wrap.clen (../user/user.dx:4:21)",
+				"    wrap.clen uses ffi unsafe, and line 3 of deox.mod trusts example.com/wrap with fs ffi unsafe",
+				"    allow example.com/user fs",
+			},
+		}},
+		{name: "ffi alone", allow: "allow example.com/wrap ffi\nallow example.com/user none\n", want: [][]string{
+			{
+				"user/user.dx:4:21: example.com/user reaches unsafe code, and deox.mod allows it nothing (line 4)",
+				"    user.count calls wrap.clen (../user/user.dx:4:21)",
+				"    wrap.clen has an unsafe block (../wrap/wrap.dx:6:5)",
+			},
+			{
+				"wrap/wrap.dx:6:5: example.com/wrap reaches unsafe code, and deox.mod allows it ffi only (line 3)",
+			},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			files := map[string]string{
+				"wrap/deox.mod": "module example.com/wrap\n",
+				"wrap/wrap.dx":  "import \"ffi\"\n\nextern \"c\" fn strlen(s: *ffi.c_char) -> ffi.c_size_t\n\npub fn clen(s: string) -> size {\n    unsafe {\n        let cs = ffi.to_cstring(s)\n        return strlen(cs.ptr()) as size\n    }\n}\n",
+				"user/deox.mod": "module example.com/user\nrequire example.com/wrap ../wrap\n",
+				"user/user.dx":  "import \"example.com/wrap\"\n\npub fn count(s: string) -> size {\n    return wrap.clen(s) + 1\n}\n",
+				"app/deox.mod":  "module example.com/app\nrequire example.com/user ../user\n" + c.allow,
+				"app/main.dx":   "import \"example.com/user\"\n\nfn main() {\n    print(f\"{user.count(\"abc\")}\")\n}\n",
+			}
+			for name, src := range files {
+				p := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, errs := CheckDir(Config{StdRoot: stdRoot}, filepath.Join(root, "app"))
+			if len(errs) != len(c.want) {
+				t.Fatalf("%d errors, want %d: %v", len(errs), len(c.want), errs)
+			}
+			for i, e := range errs {
+				got := e.Error()
+				if rel, err := filepath.Rel(root, e.File); err == nil {
+					got = filepath.ToSlash(rel) + got[len(e.File):]
+				}
+				for _, line := range c.want[i] {
+					if !strings.Contains(got, line) {
+						t.Errorf("error %d has no %q:\n%s", i, line, got)
+					}
+				}
+			}
+			if len(errs) == 0 {
+				// The root, unchecked, is charged no more than the user.
+				for p, pc := range info.Caps.Packages {
+					if p.Path == "example.com/app" && pc.Set&(CapFFI|CapUnsafe) != 0 {
+						t.Errorf("the root is charged %s", pc.Set)
+					}
+				}
+			}
+		})
+	}
+}

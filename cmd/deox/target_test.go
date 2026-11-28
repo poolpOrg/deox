@@ -52,6 +52,9 @@ func TestTriples(t *testing.T) {
 		"freebsd/arm64":      {"aarch64-unknown-freebsd", ""},
 		"netbsd/amd64":       {"x86_64-unknown-netbsd", ""},
 		"netbsd/arm64":       {"aarch64-unknown-netbsd", ""},
+		"freebsd/riscv64":    {"riscv64-unknown-freebsd", ""},
+		"openbsd/riscv64":    {"riscv64-unknown-openbsd", ""},
+		"netbsd/riscv64":     {"riscv64-unknown-netbsd", ""},
 		"windows/amd64":      {"x86_64-w64-mingw32", "x86_64-windows-gnu"},
 		"windows/arm64":      {"aarch64-w64-mingw32", "aarch64-windows-gnu"},
 		"none/amd64":         {"x86_64-unknown-none", "x86_64-freestanding-none"},
@@ -81,7 +84,7 @@ func TestTriples(t *testing.T) {
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "wasi/riscv64", "linux/riscv32"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "linux/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
 		}
@@ -144,6 +147,86 @@ func TestSelectToolchain(t *testing.T) {
 	got := selectToolchain(f, "", fakeEnv(nil, "ld.lld", f.Triple()+"-ld"))
 	if want := "clang --target=" + f.Triple(); strings.Join(got.cc, " ") != want || len(got.link) != 0 {
 		t.Errorf("%s: got %q link %q, want %q and the cross ld", f, strings.Join(got.cc, " "), got.link, want)
+	}
+}
+
+// TestHostWithoutCC: for this machine with no C compiler, zig builds
+// for this machine's triple, musl's on a musl system, and with neither
+// the preflight says how to get one (docs/startup.md, step 3).
+func TestHostWithoutCC(t *testing.T) {
+	h := target.Host()
+	if h.OS == "windows" {
+		t.Skip("Windows has its own message, windowsCompiler's")
+	}
+	musl := h
+	musl.Libc = "musl"
+	cases := []struct {
+		name    string
+		env     map[string]string
+		path    []string
+		musl    bool
+		sysroot string
+		kind    string
+		cc      string
+		noCC    bool
+	}{
+		{name: "cc wins", path: []string{"cc", "zig"}, kind: "native", cc: "cc"},
+		{name: "zig", path: []string{"zig"}, kind: "zig", cc: "zig cc -target " + h.ZigTriple()},
+		{name: "zig on musl", path: []string{"zig"}, musl: true, kind: "zig", cc: "zig cc -target " + musl.ZigTriple()},
+		{name: "CC wins", env: map[string]string{"CC": "gcc-13"}, path: []string{"zig"}, kind: "native", cc: "gcc-13"},
+		{name: "a sysroot is not zig's", sysroot: "/sr", path: []string{"zig"}, kind: "native", cc: "cc --sysroot=/sr", noCC: true},
+		{name: "neither", kind: "native", cc: "cc", noCC: true},
+	}
+	for _, c := range cases {
+		e := fakeEnv(c.env, c.path...)
+		e.musl = func() bool { return c.musl }
+		got := selectToolchain(h, c.sysroot, e)
+		if got.kind != c.kind || strings.Join(got.cc, " ") != c.cc || got.cross || got.noCC != c.noCC {
+			t.Errorf("%s: got %s %q cross=%v noCC=%v; want %s %q noCC=%v", c.name, got.kind, strings.Join(got.cc, " "), got.cross, got.noCC, c.kind, c.cc, c.noCC)
+		}
+		if c.kind == "zig" && strings.Join(got.ir, " ") != c.cc {
+			t.Errorf("%s: ir %q, want %q", c.name, got.ir, c.cc)
+		}
+		err := got.preflight(t.TempDir())
+		if c.noCC != (err != nil) || err != nil && err != noCCError {
+			t.Errorf("%s: preflight: %v", c.name, err)
+		}
+	}
+	for _, w := range []string{"no C compiler", "$CC", "apt install gcc", "xcode-select --install", "install zig", "deox build -target linux-musl/amd64"} {
+		if !strings.Contains(noCCError.Error(), w) {
+			t.Errorf("the message does not mention %q", w)
+		}
+	}
+}
+
+// TestBuildWithoutCC builds with an empty PATH: the build fails with
+// the message that says what to install. Then, where zig is installed,
+// with zig alone on PATH: the program builds and runs.
+func TestBuildWithoutCC(t *testing.T) {
+	if target.Host().OS == "windows" {
+		t.Skip("Windows has its own message, windowsCompiler's")
+	}
+	empty := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "hello")
+	out, err := deox(t, t.TempDir(), []string{"PATH=" + empty, "CC="}, "build", "-o", bin, "testdata/debug.dx")
+	if err == nil || !strings.Contains(out, noCCError.Error()) {
+		t.Fatalf("a build with no cc and no zig: %v\n%s", err, out)
+	}
+	zig, err := exec.LookPath("zig")
+	if err != nil {
+		t.Skip("zig is not installed")
+	}
+	slow(t, "builds the runtime with zig")
+	zdir := t.TempDir()
+	if err := os.Symlink(zig, filepath.Join(zdir, "zig")); err != nil {
+		t.Fatal(err)
+	}
+	out, err = deox(t, t.TempDir(), []string{"PATH=" + zdir, "CC="}, "build", "-o", bin, "../../examples/hello/hello.dx")
+	if err != nil {
+		t.Fatalf("a build with zig alone: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(bin).CombinedOutput(); err != nil || string(out) != "hello, world\n" {
+		t.Fatalf("the program zig built: %v\n%s", err, out)
 	}
 }
 

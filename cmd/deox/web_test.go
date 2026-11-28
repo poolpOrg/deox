@@ -570,6 +570,98 @@ live 0 of 4
 			t.Fatalf("under node: %v\n%s\nwant:\n%s", err, got, want)
 		}
 	})
+	// js.Promise (docs/js.md, step 4): a wait parks its task alone, so
+	// the other task runs and opens the gate the first waits on; a
+	// rejection, and a value of another type than the one declared, are
+	// errors; a promise that settled before its wait, one of (), one of
+	// a js.Value and one dropped unwaited leave nothing held.
+	t.Run("js promises", func(t *testing.T) {
+		pkg := filepath.Join(dir, "jspromises")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(pkg, "app_wasi.dx")
+		text := `import "js"
+import "time"
+
+extern "js" fn gate() -> js.Promise[string]
+extern "js" fn open(s: string)
+extern "js" fn refuse(ms: f64) -> js.Promise[f64]
+extern "js" fn resolved() -> js.Promise[f64]
+extern "js" fn wrong() -> js.Promise[i64]
+extern "js" fn nothing(ms: f64) -> js.Promise[()]
+extern "js" fn object() -> js.Promise[js.Value]
+
+fn text(r: Result[string, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn num(r: Result[f64, js.Error]) -> string {
+    return match r { Ok(v) => f"ok {v}", Err(e) => f"err {e.message()}" }
+}
+
+fn main() {
+    let done = chan int()
+    let tx = done.copy()
+    unsafe {
+        let g = gate()
+        spawn fn() {
+            print("the other task runs")
+            unsafe { open("opened by the other task") }
+            tx <- 1
+        }
+        print(text(g.wait()))
+        let _ = <-done
+        print(num(refuse(5.0).wait()))
+        let early = resolved()
+        time.sleep(time.milliseconds(5))
+        print(num(early.wait()))
+        match wrong().wait() {
+            Ok(v) => print(f"ok {v}")
+            Err(e) => print(f"err {e.message()}")
+        }
+        match nothing(1.0).wait() {
+            Ok(_) => print("ok ()")
+            Err(e) => print(f"err {e.message()}")
+        }
+        let _ = refuse(1.0)
+        match object().wait() {
+            Ok(v) => print(f"ok {v.get("a").as_f64() or 0.0}")
+            Err(e) => print(f"err {e.message()}")
+        }
+    }
+    print(f"live {js.live_values()}")
+}
+`
+		js := `let opened;
+const gated = new Promise((r) => { opened = r; });
+export function gate() { return gated; }
+export function open(s) { opened(s); }
+export function refuse(ms) { return new Promise((_, no) => setTimeout(() => no(new RangeError("refused")), ms)); }
+export function resolved() { return Promise.resolve(2.5); }
+export function wrong() { return 7; }
+export function nothing(ms) { return new Promise((r) => setTimeout(r, ms)); }
+export function object() { return Promise.resolve({ a: 3 }); }
+`
+		for name, content := range map[string]string{src: text, filepath.Join(pkg, "app_wasi.js"): js} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := node(site(t, src, "jspromises"))
+		want := `the other task runs
+ok opened by the other task
+err RangeError: refused
+ok 2.5
+err TypeError: the promise returned number, and the program declares i64, a bigint
+ok ()
+ok 3
+live 0
+`
+		if err != nil || got != want {
+			t.Fatalf("under node: %v\n%s\nwant:\n%s", err, got, want)
+		}
+	})
 	// A program with no tasks that sleeps and fetches (step 3): deox web
 	// links it with the scheduler, whose waits are the page's, so it
 	// runs without JSPI and the page's timer ticks meanwhile. Built for

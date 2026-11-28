@@ -472,6 +472,42 @@ Each step stands alone, with its own test:
 4. **Types generic in units.** `Vec3[m/s]`, methods with `U**2`.
    Test: the vector type of a simulation; `Vec3[m]` and `Vec3[s]`
    refused together.
+
+   *Done.* A struct, an enum or a named type may have unit
+   parameters, `struct Vec3[U: unit]`: `declareType` makes each a unit
+   parameter before any use of the type is resolved, and its fields,
+   `x: f64[U]`, are numbers whose vectors hold it. A unit argument is
+   held as a `types.UnitArg`, in an instance's `Args` as in a call's
+   bindings, and a type's own parameters passed on, the `Vec3[U]` of
+   its methods, are one too (`types.ParamArg`); `types.Subst`,
+   `types.Unify` (by `MatchUnit`) and `types.Identical` read it, so
+   `Vec3[m]` and `Vec3[s]` are two types and a call infers `U` from a
+   `Vec3[m]` as from an `f64[m]`. A type's argument is written as a
+   unit expression, `Vec3[m / s]`, which the parser reads as one
+   (`ast.UnitArgType`) when it holds `*` or `/`, and which the checker
+   reads as a unit wherever the parameter is one (`unitTypeArg` in
+   internal/checker/units.go), in a type and, as `Vec3[m]{...}` or
+   `Vec3[m].zero()`, in an expression; a type given for a unit is
+   refused, as is a unit given for a type. A receiver `Vec3[U]` binds
+   `U` as a unit in the method, so the body is checked once, and a
+   method returns `f64[U**2]` or `Vec3[U / s]`. The checker's instances
+   are keyed with their units, unit parameters told apart by identity,
+   while `types.KeyString` leaves units out, so `Vec3[m]` and
+   `Vec3[s]` are one C type, spelled as `Vec3` (`mangle`), and a method
+   of a type generic only in units is plain to both backends
+   (`generic` in internal/cgen/gen.go). Tested by `TestUnitTypes` in
+   internal/cgen, which generates the C and the IR of a program using
+   `Vec3[m]` and `Vec3[s]` and of the same program with a `Vec3`
+   without units, and holds them equal byte for byte with one
+   definition of the struct; by ok/unittypes.dx under both backends in
+   `TestPrograms` and `TestLLVMBackend` (a step of a simulation, a dot
+   product in `m**2`, a norm through `math.sqrt`, a velocity from
+   `per`, a function on the type, a body generic in `U` summing
+   vectors, and a type generic in a type and a unit); and by
+   err/unittypes.dx for the refusals: `Vec3[m]` and `Vec3[s]` passed
+   or assigned together, `Vec3[f64]` in a type and in an expression,
+   a unit given for a type, `U` plus a known unit in a method, and
+   `U**2` returned as `U`.
 5. **C and debuggers.** Units on `extern "c"` parameters and `@c`
    fields; the type's name with its unit in the debug information
    (internal/cgen/debuginfo.go). Test: a C function called with a unit

@@ -604,6 +604,32 @@ export async function run(wasm, opts = {}) {
     },
     dup(i) { return hold(slots[i]); },
     live() { return live; },
+    settled(id) { return promises.get(id)?.done ? 1 : 0; },
+    forget(id) { promises.delete(id); },
+  };
+
+  // The promises the program holds, std/js's js.Promise: each is
+  // numbered as a fetch is, and settles as one does, which readies the
+  // task that waits on it; take_ gives the value it was resolved with,
+  // or throws the rejection, for the wrapper of the take_ import of the
+  // promised type.
+  const promises = new Map();
+  const promise = (r) => {
+    const id = nextFetch++;
+    const p = { done: false };
+    promises.set(id, p);
+    Promise.resolve(r).then((v) => [true, v], (e) => [false, e]).then(([ok, v]) => {
+      Object.assign(p, { done: true, ok, v });
+      settled.push([id, 0]);
+      wake?.();
+    });
+    return id;
+  };
+  const take = (id) => {
+    const p = promises.get(id);
+    promises.delete(id);
+    if (!p.ok) throw p.v;
+    return p.v;
   };
 
   // An extern "js" function's wrapper (docs/js.md): it raises what
@@ -630,6 +656,7 @@ export async function run(wasm, opts = {}) {
   };
   const jsOut = (name, kind, r) => {
     if (kind === "value") return hold(r);
+    if (kind === "promise") return promise(r);
     const want = kind === "string" ? "string" : kind === "bool" ? "boolean" : kind === "i64" || kind === "u64" ? "bigint" : "number";
     if (typeof r !== want) throw new TypeError(`${name} returned ${r === null ? "null" : typeof r}, and the program declares ${kind}, a ${want}`);
     if (kind === "string") return jsString(r);
@@ -641,7 +668,7 @@ export async function run(wasm, opts = {}) {
       case "bool": case "u8": d.setUint8(p, v); break;
       case "i8": d.setInt8(p, v); break;
       case "i16": case "u16": d.setInt16(p, v, true); break;
-      case "i32": case "u32": case "string": case "value": d.setInt32(p, v, true); break;
+      case "i32": case "u32": case "string": case "value": case "promise": d.setInt32(p, v, true); break;
       case "i64": d.setBigInt64(p, v, true); break;
       case "u64": d.setBigUint64(p, v, true); break;
       case "f32": d.setFloat32(p, v, true); break;
@@ -707,7 +734,11 @@ export async function run(wasm, opts = {}) {
     let have;
     if (imp.module === "wasi_snapshot_preview1") have = wasi[imp.name];
     else if (imp.module === "deox_web") have = web[imp.name];
-    else if (imp.module === "deox_js") have = deoxJS[imp.name];
+    else if (imp.module === "deox_js") {
+      have = imp.name.startsWith("take_") ? take : deoxJS[imp.name];
+      const sig = sigs.get(imp.module + "\t" + imp.name);
+      if (sig) have = jsWrap("the promise", have, sig);
+    }
     else if (imp.module.endsWith(".js")) {
       const m = await jsModule(imp.module);
       have = m[imp.name];

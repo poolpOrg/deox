@@ -1,8 +1,8 @@
 # A REPL: a design sketch
 
-Status: a sketch, not a decision; steps 1 to 3 of "How it would be
-built" are done, but for `^C` while an input runs, and their *Done* paragraphs say what was built and
-how it is tested. It is
+Status: a sketch, not a decision; steps 1 to 4 of "How it would be
+built" are done, but for `^C` while an input runs, and their *Done*
+paragraphs say what was built and how it is tested. It is
 written to find out whether a compiled language with ownership can
 offer `deox repl`: evaluate declarations, statements and expressions
 one input at a time, keep what they define, and show each value with
@@ -499,6 +499,41 @@ In order, each step shipping on its own:
    function fixed after an earlier function that calls it was defined,
    the caller reaching the new body; `Point` refused while `p` lives,
    and accepted after `:reset`.
+
+   *Done.* Step 2 left two ways for an old body to be reached: each
+   input's unit is its own copy of the program, so a later input calls
+   the new definition, but a closure, a function value or an
+   interface's method table that an earlier input's value holds points
+   at that input's copy. Now every function of the session's package
+   starts, in an input's unit, with a prologue that calls the
+   function's slot when the slot holds another body (`replSlot`,
+   `internal/cgen/repl.go`). The host keeps the slots by key
+   (`dx_repl_slot`, `runtime/deox_repl.c`), and each unit, when it is
+   loaded and before its initialisers, sets the slot of each of its
+   functions to its own. So the newest loaded definition is the one
+   every copy reaches. Every unit has every non-generic function of
+   the session, used or not, so that the input after a redefinition
+   sets the slot whatever it names. A slot's key is the function's C
+   name and signature and the session's redefined types with the
+   number of times each was redefined (`cgen.REPL.Types`). A
+   definition whose parameters are laid out otherwise, the same `P`
+   with other fields, has another slot, and a value made before the
+   type changed keeps calling its own copy with its own layout. No
+   sketch slot per declaring object is needed, since the copies are
+   the slots' callers. What is left: a generic function's instance is
+   in the units that use it, so an earlier value reaches a redefined
+   generic body only when the latest input instantiated it too, and a
+   `@nopanic` body, whose bound is checked at its entry, has no
+   prologue. A type is not redefined while a value of the session has
+   it, as step 2 did.
+
+   Tests: `TestRedefine` in `internal/repl`: a closure that calls a
+   function redefined after it was made; a function value of a caller
+   whose callee is redefined; an interface value whose method is
+   redefined; a closure made before the type of the function's
+   parameter was redefined, which keeps the old body while a later
+   call reaches the new one. `TestRunning` keeps the type refused
+   while a value has it and accepted after `:reset`.
 5. **The fast path.** The evaluator on inputs it can compute, its
    values handed to the host, the Go formatter of its values. Test:
    every fast-path case of the table compared with its compiled text;

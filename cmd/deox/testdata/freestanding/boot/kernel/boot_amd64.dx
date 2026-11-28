@@ -1,10 +1,37 @@
 // x86-64 under qemu: COM1 is a 16550 on I/O ports, which only the in
-// and out instructions reach, so the host's assembly does the port
-// access (port_out8, port_in8) and this file the driver. The page
-// tables the boot code identity-maps the first GiB with are here.
+// and out instructions reach, written here as inline assembly
+// (docs/asm.md), and this file the driver. The page tables the boot
+// code identity-maps the first GiB with are here.
 
-extern "c" fn port_out8(port: u16, v: u8)
-extern "c" fn port_in8(port: u16) -> u8
+/// Writes v to an I/O port.
+fn port_out8(port: u16, v: u8) {
+    unsafe {
+        asm {
+            amd64 {
+                "out dx, al"
+                in("rdx") port
+                in("rax") v
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+}
+
+/// Reads a byte from an I/O port.
+fn port_in8(port: u16) -> u8 {
+    let mut v: u8
+    unsafe {
+        asm {
+            amd64 {
+                "in al, dx"
+                in("rdx") port
+                out("rax") v
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return v
+}
 
 let COM1: u16 = 0x3f8
 /// The line status register's bit for an empty transmit register.
@@ -18,22 +45,18 @@ let THRE: u8 = 0x20
 /// anything prints.
 @section(".text.boot") @export("uart_init")
 fn uart_init() {
-    unsafe {
-        port_out8(COM1 + 1, 0x00)  // no interrupts
-        port_out8(COM1 + 3, 0x80)  // the divisor latch
-        port_out8(COM1 + 0, 0x01)  // 115200 baud
-        port_out8(COM1 + 1, 0x00)
-        port_out8(COM1 + 3, 0x03)  // 8 bits, no parity, one stop bit
-        port_out8(COM1 + 2, 0xc7)  // FIFOs on and cleared
-    }
+    port_out8(COM1 + 1, 0x00)  // no interrupts
+    port_out8(COM1 + 3, 0x80)  // the divisor latch
+    port_out8(COM1 + 0, 0x01)  // 115200 baud
+    port_out8(COM1 + 1, 0x00)
+    port_out8(COM1 + 3, 0x03)  // 8 bits, no parity, one stop bit
+    port_out8(COM1 + 2, 0xc7)  // FIFOs on and cleared
 }
 
 /// Writes one byte, waiting for the transmit register to empty.
 @export("uart_putc")
 fn uart_putc(c: u8) {
-    unsafe {
-        while (port_in8(COM1 + 5) & THRE) == 0 { }
-        port_out8(COM1, c)
-    }
+    while (port_in8(COM1 + 5) & THRE) == 0 { }
+    port_out8(COM1, c)
     count_sent()
 }

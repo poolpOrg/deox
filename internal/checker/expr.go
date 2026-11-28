@@ -1820,6 +1820,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
 		}
+		if ok && e.Sel == "wire_size" && c.wireOf(n) != nil {
+			return c.wireSize(n, e)
+		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
 		}
@@ -2759,13 +2762,21 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 		c.errorf(e.At, "%s is not generic", x.typ)
 		return c.invalidOp(e.At)
 	}
-	args := c.typeArgs(e)
-	if len(args) != len(n.TypeParams) {
-		c.errorf(e.At, "%s takes %d type argument(s), %d given", n, len(n.TypeParams), len(args))
+	if len(e.Index) != len(n.TypeParams) {
+		c.errorf(e.At, "%s takes %d type argument(s), %d given", n, len(n.TypeParams), len(e.Index))
 		return c.invalidOp(e.At)
 	}
-	for i, a := range args {
-		c.checkTypeArg(n.TypeParams[i], a, e.Index[i].Pos())
+	args := make([]types.Type, len(e.Index))
+	for i, ix := range e.Index {
+		if tp := n.TypeParams[i]; tp.Unit != nil {
+			// Vec3[m / s]{...}: a unit, read as one.
+			if args[i] = c.unitArg(tp, ix); args[i] == nil {
+				return c.invalidOp(e.At)
+			}
+			continue
+		}
+		args[i] = c.typeArg(ix)
+		c.checkTypeArg(n.TypeParams[i], args[i], ix.Pos())
 	}
 	inst := n.Instantiate(args)
 	if !c.checkSimdShape(inst, e.At) {
@@ -4543,6 +4554,8 @@ func containsParam(t types.Type) bool {
 		return true
 	case *types.Basic:
 		return x.Unit.HasParam()
+	case *types.UnitArg:
+		return x.Vec.HasParam()
 	case *types.Named:
 		for _, a := range x.Args {
 			if containsParam(a) {
