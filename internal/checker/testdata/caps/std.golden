@@ -19,8 +19,6 @@ crypto/tls.dial_until fs net
 crypto/tls.listen fs net
 crypto/tls.server fs
 crypto/tls.server_context fs
-database/postgres.open fs net
-database/postgres.open_with fs net
 database/sqlite.open fs
 database/sqlite.open_with fs
 net.bind_udp net
@@ -108,13 +106,18 @@ os.write_file fs
 os.write_file_atomic fs process
 os.write_file_atomic_mode fs process
 os.write_lines fs
-os/process.Command.run process
-os/process.Command.run_ctx process
-os/process.Command.run_timeout process
-os/process.Command.run_until process
-os/process.Command.start process
-os/process.run process
-os/process.start process
+os/process.Command.run fs process
+os/process.Command.run_ctx fs process
+os/process.Command.run_timeout fs process
+os/process.Command.run_until fs process
+os/process.Command.start fs process
+os/process.Pipeline.capture fs process
+os/process.Pipeline.lines fs process
+os/process.Pipeline.output fs process
+os/process.Pipeline.run fs process
+os/process.Pipeline.status fs process
+os/process.run fs process
+os/process.start fs process
 os/pty.start process
 os/term.colors process
 os/term.window_changes process
