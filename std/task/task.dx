@@ -19,9 +19,14 @@
 // returns need not be: a task hands its result and its error over once
 // it has ended and dropped everything else it held.
 //
-// Cancellation is seen by asking: check()? in a child ends it with
-// Cancelled once a sibling has failed, and cancelled() says the same as
-// a bool. Parking operations do not observe it yet.
+// A cancelled child does not wait: a receive that would park yields
+// None, as from a closed channel; a send that would park drops its
+// value; a select that would park takes its case <-task.done(), else its
+// first receive with None; time.sleep returns early and time.sleep_or
+// false; and a read, a write, an accept or a dial with no stop channel
+// of its own returns io.Error.Cancelled. A loop that computes without
+// parking asks: check()? ends it with Cancelled, and cancelled() says
+// the same as a bool. sync.WaitGroup.wait and Mutex.lock still wait.
 
 @build(os != "none")
 import "sync"
@@ -44,11 +49,13 @@ pub fn (e: Error) message() -> string {
 }
 
 // What a scope's children share with it: the count of those still
-// running, the flag that cancels them, and the first error. The task
-// that sets the flag first stores its error; the others drop theirs.
+// running, the flag that cancels them, the channel closed with it that
+// their parks wait on, and the first error. The task that sets the flag
+// first stores its error and closes the channel; the others drop theirs.
 struct Shared[E] {
     running: sync.WaitGroup
     cancel: sync.AtomicInt
+    stop: chan ()
     first: sync.Mutex[Option[E]]
 }
 
@@ -71,18 +78,19 @@ pub fn scope() -> Scope[prelude.Error] {
 
 /// A scope whose tasks return Result[T, E] for any T.
 pub fn Scope[E].new() -> Scope[E] {
-    return Scope{ sh: Shared[E]{ running: sync.wait_group(), cancel: sync.atomic(0), first: cell[Option[E]](None) } }
+    return Scope{ sh: Shared[E]{ running: sync.wait_group(), cancel: sync.atomic(0), stop: chan ()(), first: cell[Option[E]](None) } }
 }
 
 // cell is sync.mutex without its bound: what it holds is put there by a
 // task that has ended by the time the parent reads it (launch).
 @builtin fn cell[T](v: own T) -> sync.Mutex[T]
 
-// launch runs f as a new task of the scope whose wait group is running
-// and whose flag is cancel. The task counts itself in running until it
-// has dropped f, so that once running is zero nothing of the task
-// refers to what it stored (deox.h, dx_spawn_scoped).
-@builtin fn launch(running: sync.WaitGroup, cancel: sync.AtomicInt, f: own fn())
+// launch runs f as a new task of the scope whose wait group is running,
+// whose flag is cancel and whose stop channel is stop. The task counts
+// itself in running until it has dropped f, so that once running is
+// zero nothing of the task refers to what it stored (deox.h,
+// dx_spawn_scoped).
+@builtin fn launch(running: sync.WaitGroup, cancel: sync.AtomicInt, stop: chan (), f: own fn())
 
 /// Starts f as a task of the scope and returns the handle its result
 /// comes back through. f is a closure, which captures what it uses by
@@ -92,15 +100,19 @@ pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
     let slot = cell[Option[T]](None)
     let out = slot.copy()
     let cancel = s.sh.cancel.copy()
+    let stop = s.sh.stop.copy()
     let first = s.sh.first.copy()
     s.sh.running.add(1)
-    launch(s.sh.running, s.sh.cancel, fn() {
+    launch(s.sh.running, s.sh.cancel, s.sh.stop, fn() {
         match f() {
             Ok(v)  => {
                 out.swap(Some(v))
             }
             Err(e) => {
-                if cancel.compare_swap(0, 1) { first.swap(Some(e)) }
+                if cancel.compare_swap(0, 1) {
+                    first.swap(Some(e))
+                    close(stop)
+                }
             }
         }
     })
@@ -125,7 +137,7 @@ pub fn (s: Scope[E]) is_cancelled() -> bool {
 /// Cancels the tasks still running and waits for them: the end of a
 /// block left without wait(). Their results and errors are dropped.
 fn (s: own Scope[E]) drop() {
-    s.sh.cancel.store(1)
+    if s.sh.cancel.compare_swap(0, 1) { close(s.sh.stop) }
     s.sh.running.wait()
 }
 
@@ -140,6 +152,11 @@ pub fn (h: own Handle[T]) take() -> T {
 /// Whether the scope the current task belongs to has been cancelled;
 /// false outside a scope.
 @builtin pub fn cancelled() -> bool
+
+/// A channel closed when the scope the current task belongs to is
+/// cancelled, for a select: case <-task.done(): is the arm a cancelled
+/// select takes. Outside a scope, a channel that is never closed.
+@builtin pub fn done() -> chan ()
 
 /// Err(Cancelled) when the scope the current task belongs to has been
 /// cancelled, for a loop that computes without parking:
