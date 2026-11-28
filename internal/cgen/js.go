@@ -192,3 +192,143 @@ func JSFiles(info *checker.Info) map[string]string {
 	}
 	return files
 }
+
+// jsExport writes the WebAssembly export of a function exported to
+// JavaScript (docs/js.md), under its name, and its line in the deox.js
+// section, module "export", from which the host wraps it. What does not
+// cross as a number is raised here from what the host lowered:
+//
+//   - a string or a []u8 is the address of the data of a buffer the host
+//     filled through dx_js_alloc, which is dropped after the call;
+//   - a js.Value is a slot the host took for it, released after the call;
+//   - a string result is the address of its data, its length and its
+//     release the host's through dx_js_ret_len and dx_js_ret_free;
+//   - a js.Value result is its slot, and a js.Promise's its number, which
+//     the host takes over.
+//
+// The call counts in dx_js_depth, under which a park panics: JavaScript
+// is below it on the stack.
+func (g *Gen) jsExport(inst *fnInst, name string) {
+	sig := inst.sig
+	if !g.jsHelpers {
+		g.jsHelpers = true
+		g.protos.WriteString("static inline dx_string dx_js_string(char *p) { dx_strbuf *b = (dx_strbuf *)(p - __builtin_offsetof(dx_strbuf, data)); return (dx_string){ b, 0, b->len }; }\n")
+	}
+	var params, pre, args, post, kinds []string
+	for i, p := range sig.Params {
+		a, v := fmt.Sprintf("p%d", i), fmt.Sprintf("a%d", i)
+		ct := g.cType(p.Type)
+		k := checker.JSKind(p.Type)
+		kinds = append(kinds, k)
+		switch k {
+		case "string":
+			params = append(params, "char *"+a)
+			pre = append(pre, fmt.Sprintf("dx_string %s = dx_js_string(%s);", v, a))
+			post = append(post, fmt.Sprintf("dx_str_drop(%s);", v))
+		case "bytes":
+			params = append(params, "char *"+a)
+			pre = append(pre, fmt.Sprintf("dx_string b%d = dx_js_string(%s); %s %s = { (void *)dx_str_data(b%d), b%d.len };", i, a, ct, v, i, i))
+			post = append(post, fmt.Sprintf("dx_str_drop(b%d);", i))
+		case "value":
+			params = append(params, "int32_t "+a)
+			pre = append(pre, fmt.Sprintf("%s %s = %s;", ct, v, g.jsValue(p.Type, a)))
+			post = append(post, fmt.Sprintf("dx_js_release(%s);", a))
+		case "bool", "i8", "i16":
+			params = append(params, "int32_t "+a)
+			pre = append(pre, fmt.Sprintf("%s %s = (%s)%s;", ct, v, ct, a))
+			if k == "bool" {
+				pre[len(pre)-1] = fmt.Sprintf("%s %s = %s != 0;", ct, v, a)
+			}
+		case "u8", "u16":
+			params = append(params, "uint32_t "+a)
+			pre = append(pre, fmt.Sprintf("%s %s = (%s)%s;", ct, v, ct, a))
+		default:
+			params = append(params, ct+" "+a)
+			pre = append(pre, fmt.Sprintf("%s %s = %s;", ct, v, a))
+		}
+		args = append(args, v)
+	}
+	call := g.entryV(inst) + "(" + strings.Join(args, ", ") + ")"
+	wide, res, body := "void", "-", call+";"
+	if sig.Result != nil {
+		res = checker.JSKind(sig.Result)
+		rt := g.resultCType(sig)
+		ret := "r"
+		switch res {
+		case "string":
+			wide, ret = "char *", "dx_js_ret(r)"
+		case "value":
+			wide, ret = "int32_t", "r."+fieldC("slot")
+		case "promise":
+			wide, ret = "int32_t", "r."+fieldC("id")
+		case "bool", "i8", "i16":
+			wide = "int32_t"
+		case "u8", "u16":
+			wide = "uint32_t"
+		default:
+			wide = rt
+		}
+		body = fmt.Sprintf("%s r = %s;", rt, call)
+		post = append(post, "dx_js_leave(lim);", "return "+ret+";")
+	} else {
+		post = append(post, "dx_js_leave(lim);")
+	}
+	if len(params) == 0 {
+		params = []string{"void"}
+	}
+	cname := g.uniqueName("dxe_" + sanitize(name))
+	fmt.Fprintf(&g.funcs, "__attribute__((export_name(%s))) %s %s(%s) {\n\tuintptr_t lim = dx_js_enter();\n", cString(name), wide, cname, strings.Join(params, ", "))
+	for _, l := range append(append(pre, body), post...) {
+		fmt.Fprintf(&g.funcs, "\t%s\n", l)
+	}
+	g.funcs.WriteString("}\n\n")
+	line := strings.Join([]string{"export", name, strings.Join(kinds, ","), res}, "\t") + "\n"
+	fmt.Fprintf(&g.funcs, "__asm__(\".section .custom_section.deox.js,\\\"\\\",@\\n.ascii \" %s \"\\n.text\\n\");\n", cString(asmString(line)))
+}
+
+// jsHostCall declares an import of the host's own, deox_js's name, of
+// signature sig, wrapped by the host as an extern "js" function is from
+// its line in the deox.js section, once, and returns the C function
+// that calls it.
+func (g *Gen) jsHostCall(name string, sig *types.Signature) string {
+	if g.jsTakes == nil {
+		g.jsTakes = map[string]string{}
+	}
+	if cname, ok := g.jsTakes["host:"+name]; ok {
+		return cname
+	}
+	cname := g.uniqueName("dxj_" + sanitize(name))
+	g.jsTakes["host:"+name] = cname
+	g.jsDecl(cname, "deox_js", name, sig)
+	return cname
+}
+
+// jsResolve is the body of std/js's resolve[T], which settles the
+// promise id of js.promise with v, through deox_js.resolve_ and T's
+// key, whose wrapper raises v as an extern "js" function's parameter.
+func (g *Gen) jsResolve(t types.Type) string {
+	id := &types.Param{Name: "id", Type: types.Typ[types.I32]}
+	if types.Identical(t, types.Unit) {
+		return g.jsHostCall("resolve_unit", &types.Signature{Params: []*types.Param{id}}) + "(p_id);"
+	}
+	key := "resolve_" + sanitize(g.typeKey(t))
+	return g.jsHostCall(key, &types.Signature{Params: []*types.Param{id, {Name: "v", Type: t}}}) + "(p_id, p_v);"
+}
+
+// jsFuncNew is the body of std/js's func_new: the closure f, a
+// fn(js.Value) -> js.Value, copied to the heap, whose address is the
+// function's in the host's table; and, once, the export dx_js_invoke,
+// through which JavaScript calls one, its arguments an array in a slot
+// that is released after the call, its result the slot of what f
+// returned.
+func (g *Gen) jsFuncNew(t types.Type) string {
+	ct := g.cType(t)
+	if !g.jsInvoke {
+		g.jsInvoke = true
+		fs := types.Underlying(t).(*types.Signature)
+		vt := g.cType(fs.Params[0].Type)
+		fmt.Fprintf(&g.funcs, "__attribute__((export_name(\"dx_js_invoke\"))) int32_t dx_js_invoke(void *p, int32_t a) {\n\t%s *c = p;\n\tuintptr_t lim = dx_js_enter();\n\t%s r = c->fn(c->env, (%s){ .%s = a });\n\tdx_js_leave(lim);\n\tdx_js_release(a);\n\treturn r.%s;\n}\n\n",
+			ct, g.cType(fs.Result), vt, fieldC("slot"), fieldC("slot"))
+	}
+	return fmt.Sprintf("%s *c = malloc(sizeof *c);\n\tif (c == NULL) dx_panic_cstr(\"out of memory\");\n\t*c = p_f;\n\treturn (dx_uint)(uintptr_t)c;", ct)
+}
