@@ -20,9 +20,7 @@ fn count_words(path: string) -> Result[size, CountError] {
     defer f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
-    mut n: size = 0
-    for _ in strings.fields(text) { n += 1 }
-    return Ok(n)
+    return Ok(strings.fields(text).count())
 }
 
 fn main() -> Result[(), Error] {

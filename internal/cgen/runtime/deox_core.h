@@ -998,6 +998,11 @@ done:
 	return true;
 }
 
+/* How many fields of s start at or after *pos, which is then the end:
+ * a field starts at a byte that is not white space after one that is,
+ * or at *pos. No branch depends on the text, so the loop is vectorised. */
+dx_size dx_rt_count_fields(dx_string s, dx_size *pos);
+
 /* Integers read from text: base 10, and any base from 2 to 36. */
 bool dx_rt_parse_int(dx_string s, dx_int *out);
 bool dx_rt_parse_int_base(dx_string s, dx_int base, dx_int *out);

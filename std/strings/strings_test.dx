@@ -31,6 +31,37 @@ fn third_field(n: size) -> string {
     assert(n == 2000, "discarded fields are still counted")
 }
 
+@test fn count_counts_what_next_returns() {
+    // Every string of up to six bytes over a space, a tab, a vertical
+    // tab, a letter and a byte past ASCII, from every offset an
+    // iterator can be at.
+    let alphabet = [" ", "\t", "\x0b", "a", "\xff"]
+    mut texts = List[string]()
+    texts.push("")
+    mut from: size = 0
+    for _ in 0..6 {
+        let upto = texts.len()
+        for i in from..upto {
+            for b in alphabet { texts.push(f"{texts.get(i) or ""}{b}") }
+        }
+        from = upto
+    }
+    for t in texts {
+        mut it = fields(t)
+        mut left = 0
+        for _ in fields(t) { left += 1 }
+        loop {
+            let c = it.copy().count()
+            assert(c == size(left), f"{c} fields counted in {t.len()} bytes, {left} left")
+            if it.next().is_none() { break }
+            left -= 1
+        }
+        assert(it.count() == 0, "none after the last")
+    }
+    let long = repeat("word  \n", 10000)
+    assert(fields(long).count() == 10000, "a long text")
+}
+
 @test fn split_and_join_round_trip() {
     let parts = split("a,b,,c", ",")
     assert(parts.len() == 4, "four parts including the empty one")
