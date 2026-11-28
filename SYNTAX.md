@@ -875,6 +875,17 @@ comes after the `wait`. A scope is not bound by `let` nor kept in a
 field, and a function that starts tasks in its caller's scope takes it
 by borrow: `fn fan(s: task.Scope[Error])`.
 
+A task of a cancelled scope does not wait: a receive gives `None`, so
+`let j = <-jobs or break` ends its loop, a sleep returns early, and a
+`select` takes the arm that receives from `task.done()`:
+
+```
+select {
+    case j := <-jobs:      handle(j)    // None once jobs is closed
+    case <-task.done():    return Err(task.Error.Cancelled)
+}
+```
+
 ## 12. Unsafe and foreign code
 
 ```
@@ -959,7 +970,8 @@ implements it in the file beside the declaring one, `app_wasi.js` for
 `app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
 the parameters and result are bools, numbers, strings, `[]u8` and
 `js.Value`, a result may be a `js.Promise[T]` that a task waits for,
-and
+`@export("greet") fn greet(name: string) -> string` is called from
+the page, and
 a result `Result[T, js.Error]` catches a throw, `extern "js" fn
 parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
@@ -1247,7 +1259,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
-@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
+@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration
@@ -1344,12 +1356,11 @@ and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. `@noblock`, `@noalloc` and `@nopanic` are
-checked today (SPEC §6.1): within a package each effect is inferred
-over the call graph, so a function without the attribute may be called
-by one with it when its own reach keeps it; across packages only what
-is written counts. `@nopanic` implies `@noalloc`. `@realtime` is
-reserved and refused with the step of the sketch that will check it.
+interface must keep. All four are checked (SPEC §6.1): within a
+package each effect is inferred over the call graph, so a function
+without the attribute may be called by one with it when its own reach
+keeps it; across packages only what is written counts. `@nopanic`
+implies `@noalloc`, and `@realtime` the three others.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

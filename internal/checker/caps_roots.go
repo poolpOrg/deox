@@ -53,8 +53,7 @@ var stdRoots = map[string]map[Cap]string{
 			d2i_PUBKEY free i2d_PKCS8PrivateKey_bio i2d_PUBKEY malloc memcpy`,
 	},
 	"crypto/rand": {
-		// clock and random, step 6 of docs/capabilities.md: none until then.
-		capLater: `bytes`,
+		CapRandom: `bytes`,
 	},
 	"crypto/subtle": {
 		0: `barrier mask_of wipe wipe_bytes wipe_list wipe_strbuf`,
@@ -184,7 +183,8 @@ var stdRoots = map[string]map[Cap]string{
 		0: `dup js_array js_bool js_byte_len js_bytes js_call js_copy_bytes
 			js_f64 js_get js_index js_kind js_new js_null js_number js_push
 			js_set js_string js_text js_truth js_undefined live_values release
-			forget take`,
+			forget take promise_new resolve reject func_new func_value func_free
+			js_events js_next js_unlisten run`,
 	},
 	"math": {
 		0: `abs acos acosh asin asinh atan atan2 atanh cbrt ceil copysign
@@ -193,9 +193,8 @@ var stdRoots = map[string]map[Cap]string{
 			sinh sqrt tan tanh trailing_zeros trunc`,
 	},
 	"math/random": {
-		// clock and random, step 6 of docs/capabilities.md: none until then.
-		capLater: `entropy`,
-		0:        `Rng.next seed`,
+		CapRandom: `entropy`,
+		0:         `Rng.next seed`,
 	},
 	"net": {
 		CapNet: `listen dial dial_until bind_udp`,
@@ -208,9 +207,9 @@ var stdRoots = map[string]map[Cap]string{
 			lstat set_modified symlink read_link hard_link truncate chown
 			lchown mkfifo mkdir_new sync_dir list_dir read_dir_raw mkdir
 			chmod rmdir rename cwd chdir`,
-		CapProcess: `env kill notify`,
-		// clock and random, step 6 of docs/capabilities.md: none until then.
-		capLater: `entropy`,
+		CapEnv:     `env`,
+		CapProcess: `kill notify`,
+		CapRandom:  `entropy`,
 		0: `File.close File.datasync File.flock File.read File.read_all
 			File.read_at File.seek File.set_stop File.stat File.sync
 			File.truncate File.write File.write_at args exit pause_ns pid
@@ -281,11 +280,11 @@ var stdRoots = map[string]map[Cap]string{
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.
-		0: `cancelled cell launch`,
+		0: `cancelled cell done launch`,
 	},
 	"time": {
-		// clock and random, step 6 of docs/capabilities.md: none until then.
-		capLater: `local_offset unix_nanos`,
+		// now is the monotonic clock, a timer: none.
+		CapClock: `local_offset unix_nanos`,
 		0:        `now sleep_ns sleep_or_ns`,
 	},
 	"volatile": {
@@ -295,10 +294,6 @@ var stdRoots = map[string]map[Cap]string{
 		CapNet: `request`,
 	},
 }
-
-// capLater marks the roots of the capabilities a later step adds
-// (clock and random, step 6): classified, and none until then.
-const capLater Cap = 1 << 7
 
 var (
 	stdRootsOnce sync.Once
@@ -312,7 +307,7 @@ func stdRootIndex() map[string]Cap {
 		for pkg, rows := range stdRoots {
 			for set, names := range rows {
 				for _, n := range strings.Fields(names) {
-					stdRootsMap[pkg+":"+n] = set &^ capLater
+					stdRootsMap[pkg+":"+n] = set
 				}
 			}
 		}

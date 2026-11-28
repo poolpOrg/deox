@@ -947,7 +947,7 @@ impl P {
 ```
 
 ```text error
-reference/code/mistakes/impl.dx:3:1: expected declaration, found identifier "impl"
+reference/code/mistakes/impl.dx:3:1: a statement stands in a function: put this one in fn main, or make the file a script, whose statements at the top level are its main, with a first line #!/usr/bin/env deox
 reference/code/mistakes/impl.dx:4:16: expected ':', found )
 reference/code/mistakes/impl.dx:5:1: expected declaration, found }
 3 error(s)

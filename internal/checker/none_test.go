@@ -16,7 +16,7 @@ var hostedStd = []string{
 	"context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
 	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
 	"log", "net", "net/http", "net/http2", "net/https", "net/websocket", "net/wss", "os",
-	"os/process", "os/pty", "os/term", "runtime", "sync", "task",
+	"os/process", "os/pty", "os/term", "runtime", "runtime/sim", "sync", "task",
 }
 
 // TestStdSortsForNone checks every standard package for none/amd64,

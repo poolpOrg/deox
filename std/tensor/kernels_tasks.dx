@@ -1,0 +1,60 @@
+@build(os != "none")
+
+// The rows of a large matmul split across the tasks of a scope, for a
+// target that has them; kernels_flat.dx computes them in one pass
+// where there are none. Each part is computed as rows_f32 computes it,
+// so the split changes where an element is computed and not its bits.
+
+import "task"
+
+// The operands of a matmul split across tasks, which share them.
+struct Operands[T: numeric] {
+    a: List[T]
+    bt: List[T]
+}
+
+// Rows 0 to m of the product, in parts rows_f32 computes one task each.
+fn split_rows_f32(a: []f32, bt: own List[f32], k: size, n: size, m: size, parts: size) -> List[f32] {
+    let ops = ref Operands[f32]{ a: copied(a), bt: bt }
+    let mut hs = List[task.Handle[List[f32]]]()
+    with s = task.scope() {
+        for p in 0..parts {
+            let lo = m * p / parts
+            let hi = m * (p + 1) / parts
+            let o = ops.copy()
+            hs.push(s.start(fn() { return Ok(rows_f32(o.a[..], o.bt[..], k, n, lo, hi)) }))
+        }
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(f"matmul: a task of the product failed: {e}")
+        }
+    }
+    let mut out = List[f32].with_capacity(m * n)
+    for h in hs.into_iter() {
+        for x in h.take() { out.push(x) }
+    }
+    return out
+}
+
+// Rows 0 to m of the product, in parts rows_f64 computes one task each.
+fn split_rows_f64(a: []f64, bt: own List[f64], k: size, n: size, m: size, parts: size) -> List[f64] {
+    let ops = ref Operands[f64]{ a: copied(a), bt: bt }
+    let mut hs = List[task.Handle[List[f64]]]()
+    with s = task.scope() {
+        for p in 0..parts {
+            let lo = m * p / parts
+            let hi = m * (p + 1) / parts
+            let o = ops.copy()
+            hs.push(s.start(fn() { return Ok(rows_f64(o.a[..], o.bt[..], k, n, lo, hi)) }))
+        }
+        match s.wait() {
+            Ok(_)  => { }
+            Err(e) => panic(f"matmul: a task of the product failed: {e}")
+        }
+    }
+    let mut out = List[f64].with_capacity(m * n)
+    for h in hs.into_iter() {
+        for x in h.take() { out.push(x) }
+    }
+    return out
+}
