@@ -3103,9 +3103,18 @@ transaction, committed when it returns Ok and rolled back when it
 returns Err, and what the function returns in its Ok is the result of
 `transaction`, whatever its type; a `Tx` that is dropped any other way, an early return or
 a panic, rolls back in its destructor; `nested` does the same with a
-savepoint. A Conn keeps the statements it has prepared, by their
+savepoint. `migrate` applies, in order, each `migration(version,
+name, text)` of a list that the table `deox_migrations` does not
+record, each in its own transaction with its row, so a failure leaves
+the database at the migration before it; an applied migration whose
+text's SHA-256 has changed, a database at a version the list does not
+have and a list out of order are errors of kind `Arguments`, before
+anything is applied. There are no down migrations. A Conn keeps the
+statements it has prepared, by their
 text. A driver is a package that implements the `DriverConn` and
-`DriverStmt` interfaces and returns `sql.connect` of the first.
+`DriverStmt` interfaces and returns `sql.connect` of the first;
+`DriverConn.split` cuts a text into its statements by the database's
+rules, which is how `migrate` runs a text of several.
 `sqlite` is the driver for SQLite: a binding to the system's
 libsqlite3 through the FFI, linked only into programs that import it.
 `open`, `open_memory` and `open_with` an `Options` (read-only, create,
@@ -3115,7 +3124,9 @@ by a struct whose destructor frees it, and a statement holds a counted
 handle on its database, so the database is closed after its last
 statement is finalized and a Rows or a Stmt that outlives its Conn
 reads on rather than touch freed memory. A text of more than one
-statement is refused whole. A Decimal is stored as its exact text and
+statement is refused whole; `split` cuts one at each `;` after which
+`sqlite3_complete` says a statement is whole, so strings, comments and
+trigger bodies keep theirs. A Decimal is stored as its exact text and
 a Time as RFC 3339. A call into SQLite holds its runtime worker until
 it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it

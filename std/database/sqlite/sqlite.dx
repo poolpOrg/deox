@@ -19,7 +19,8 @@
 // A statement holds its connection: the database is closed when the
 // Conn and every Rows and Stmt made from it are gone, statements
 // first, so nothing can use a handle the library has freed. A text of
-// more than one statement is refused rather than run in part.
+// more than one statement is refused rather than run in part; sql.migrate splits one
+// first, by SQLite's own rule (sqlite3_complete).
 //
 // SQLite does its work inside the call. A statement that runs for
 // long keeps its thread and not its worker: the runtime gives the
@@ -61,6 +62,7 @@ extern "c" fn sqlite3_progress_handler(db: *mut sqlite3, steps: ffi.c_int, callb
 extern "c" fn sqlite3_changes(db: *mut sqlite3) -> ffi.c_int
 extern "c" fn sqlite3_last_insert_rowid(db: *mut sqlite3) -> i64
 extern "c" fn sqlite3_prepare_v2(db: *mut sqlite3, sql: *ffi.c_char, n: ffi.c_int, stmt: *mut *mut sqlite3_stmt, tail: *mut *ffi.c_char) -> ffi.c_int
+extern "c" fn sqlite3_complete(sql: *ffi.c_char) -> ffi.c_int
 extern "c" fn sqlite3_finalize(stmt: *mut sqlite3_stmt) -> ffi.c_int
 extern "c" fn sqlite3_reset(stmt: *mut sqlite3_stmt) -> ffi.c_int
 extern "c" fn sqlite3_clear_bindings(stmt: *mut sqlite3_stmt) -> ffi.c_int
@@ -207,6 +209,31 @@ fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Erro
         }
         return Ok(st)
     }
+}
+
+// Each `;` that ends a statement by SQLite's own rule, which knows
+// strings, comments and the bodies of triggers, ends a piece, without
+// its `;`; a piece that is only trivia is dropped. The rest after the last one is a
+// statement too, unless it is only trivia.
+fn (c: Connection) split(text: string) -> Result[List[string], sql.Error] {
+    if has_nul(text) { return Err(sql.error(sql.Kind.Arguments, "the text holds a NUL byte")) }
+    let mut out = List[string]()
+    let mut start: size = 0
+    for i in 0..text.len() {
+        if text[i] != ';' { continue }
+        let piece = text[start..i + 1]
+        let raw = ffi.to_cstring(piece)
+        let mut complete = false
+        unsafe {
+            complete = sqlite3_complete(raw.ptr()) as int != 0
+        }
+        if complete {
+            if !only_trivia(piece) { out.push(text[start..i].copy()) }
+            start = i + 1
+        }
+    }
+    if !only_trivia(text[start..]) { out.push(text[start..].copy()) }
+    return Ok(out)
 }
 
 fn (s: Statement) param_count() -> size {
