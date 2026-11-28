@@ -1,6 +1,6 @@
 # Dataframes: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done; their *Done* paragraphs say what was built and how it
 is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
@@ -537,6 +537,39 @@ Each step stands alone, with its own test:
 5. **`sort`, `group_by` and the aggregates.** Test: against a `Map`
    and a sort over `rows`; the order of groups the same under every
    `DEOX_HASH_SEED`; `mean_dec` rounding.
+
+   *Done.* std/frame/group.dx. The aggregates are expressions,
+   `count`, `sum`, `min`, `max`, `mean`, `mean_dec`, `first`, `last`
+   and `n_unique` on any `Expr`, and `agg` takes each one alone or
+   aliased, of any expression over the frame; outside `agg`, and
+   inside another aggregate, one is `Mistyped` with where to write it.
+   A group is found without comparing keys: each key column's values
+   are numbered by a `Map` of the column's type, which hashes with
+   std's keyed hash (an `F64` by its bits, `-0.0` as `0.0` and one
+   NaN), a null numbered 0, and the numbers of the keys of a row by a
+   `Map` of pairs, one key after another. The groups are then numbered
+   by their first row, which is the order they come out in, the key
+   columns first and the aggregates after. With no keys, the frame is
+   one group. `count` counts the values that are not null, `sum` and
+   `mean` skip the nulls and are null for none, an `I64` or `Dec` sum
+   that does not fit is `Overflow` at the group's row, and the float
+   sums are step 4's `sum_f64`. `mean` of a `Dec` is refused with the
+   `mean_dec` call to write, which sums exactly and rounds once. `min`
+   and `max` skip the nulls, and a NaN unless there is nothing else,
+   and refuse a `Bool`; `first` and `last` are the group's first and
+   last rows, null or not; `n_unique` counts a null and a NaN as one
+   value each. `sort(keys, descending: false, nulls_last: true)` is
+   the prelude's stable sort of the row numbers, then a gather; a
+   float NaN comes after every number, `-0.0` and `0.0` tie, `false`
+   before `true`, text bytewise, and the nulls go where `nulls_last`
+   says whichever the direction. Tested by group_test.dx: every
+   aggregate over 120 trades against the same sums in a `Map` and the
+   group order against the first rows, two keys with null and NaN
+   keys, `mean_dec` half even and half up on a tie, sums of nothing
+   and an overflow, every error message, and `sort` on several keys,
+   both directions and both null placements against the prelude's
+   sort of the rows; under both backends, and the same under
+   `DEOX_HASH_SEED` 1, 2 and 77.
 6. **`join`.** Test: each `how` against nested loops over `rows`,
    duplicate keys on both sides, null keys (which match nothing, as in
    SQL), the `_right` suffix.
