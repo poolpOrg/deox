@@ -34,6 +34,8 @@ func flagSample(t *testing.T, name string) []string {
 		return []string{"-fuzztime=30s"}
 	case "-cttime=":
 		return []string{"-cttime=10s"}
+	case "-sched=":
+		return []string{"-sched=seeds:20"}
 	}
 	if strings.HasSuffix(name, "=") {
 		t.Fatalf("the command table lists %s, which this test has no value for", name)

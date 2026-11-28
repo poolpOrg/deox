@@ -78,6 +78,14 @@ type Options struct {
 	Target  target.Target
 	Sysroot string
 
+	// Sched runs every test under the simulator (docs/simulation.md),
+	// once per seed of the list: the runtime is compiled with -DDX_SIM
+	// and each run's DEOX_SCHED is the seed. When nil, only the tests
+	// written @test(seeds: N) are simulated, under the seeds 1 to N.
+	// The first seed that fails, the smallest, is reported with the
+	// command that reruns it.
+	Sched []uint64
+
 	Fuzz       string
 	FuzzTime   time.Duration
 	FuzzCache  string
@@ -136,6 +144,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		return fuzz(opts, dir, info, out)
 	}
 	if opts.Target.IsWasm() {
+		if opts.Sched != nil {
+			return nil, fmt.Errorf("-sched runs the tests on this machine: the simulator does not run under %s yet (docs/simulation.md, step 8)", opts.Target)
+		}
 		return runWasm(opts, dir, info, out)
 	}
 	if len(info.Tests) == 0 && len(info.Fuzzes) == 0 && len(info.CtTests) == 0 && (!opts.Bench || len(info.Benches) == 0) {
@@ -169,50 +180,10 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			return nil, err
 		}
 	}
-	host := target.Host()
-	bin := filepath.Join(tmp, "test"+host.ExeSuffix())
-	cc := opts.CC
-	if cc == "" {
-		cc = target.HostCC(target.OnPath)
-	}
-	// The libraries come after the sources: GNU ld resolves a library
-	// only for the objects named before it.
-	level := optLevel(opts)
-	args := append(append([]string{}, opts.CFlags...), "-std=gnu11", level)
-	args = append(args, host.ThreadFlags()...)
-	args = append(args, host.CFlags()...)
-	args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
-	// The runtime, compiled once for every package that is tested
-	// with these flags (rtcache.go); its source when that cannot be.
-	// A fast build compiles both with tcc when it can.
-	// A program with inline assembly is cc's, and compiled on its own
-	// with the dialect of its templates, which the runtime is not in
-	// (cgen.AsmFlags).
-	var inputs []string
-	asm := strings.Contains(c, cgen.AsmMark)
-	if !asm {
-		inputs = fastInputs(opts, level, args, tmp, h, rt, out)
-	}
-	if inputs == nil {
-		runtime := runtimeObject(cc, args, tmp, h, rt)
-		if runtime == "" {
-			runtime = filepath.Join(tmp, "deox.c")
-		}
-		prog := filepath.Join(tmp, "prog.c")
-		if flags := cgen.AsmFlags(host, c); len(flags) > 0 {
-			obj := filepath.Join(tmp, "prog_asm.o")
-			cargs := append(append(append([]string{}, args...), flags...), "-c", "-I", tmp, "-o", obj, prog)
-			if ccOut, err := exec.Command(cc, cargs...).CombinedOutput(); err != nil {
-				return nil, fmt.Errorf("C compilation failed:\n%s", ccOut)
-			}
-			prog = obj
-		}
-		inputs = []string{prog, runtime}
-	}
-	args = append(append(args, "-o", bin), inputs...)
+	// The IR unit, compiled by clang into an object the C compiler
+	// links with the rest.
+	irObj := ""
 	if ll != "" {
-		// The IR unit, compiled by clang into an object the C compiler
-		// links with the rest.
 		clang := opts.Clang
 		if clang == "" {
 			clang = "clang"
@@ -224,20 +195,74 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		if irOut, err := exec.Command(clang, optLevel(opts), "-c", "-Wno-override-module", "-o", obj, src).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("compiling the IR failed:\n%s", irOut)
 		}
-		args = append(args, obj)
+		irObj = obj
 	}
-	args = append(args, "-I", tmp, "-lm")
-	libs := cgen.Links(info)
-	args = append(args, target.HostLibraryFlags(libs)...)
-	for _, l := range libs {
-		// Named already, for the runtime.
-		if l != "m" {
-			args = append(args, "-l"+l)
+	host := target.Host()
+	level := optLevel(opts)
+	// link builds the test binary, with more C flags first: the
+	// simulator's binary is the same program over a runtime compiled
+	// with -DDX_SIM.
+	link := func(name string, extra ...string) (string, error) {
+		bin := filepath.Join(tmp, name+host.ExeSuffix())
+		cc := opts.CC
+		if cc == "" {
+			cc = target.HostCC(target.OnPath)
 		}
+		// The libraries come after the sources: GNU ld resolves a library
+		// only for the objects named before it.
+		args := append(append(append([]string{}, opts.CFlags...), extra...), "-std=gnu11", level)
+		args = append(args, host.ThreadFlags()...)
+		args = append(args, host.CFlags()...)
+		args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
+		// The runtime, compiled once for every package that is tested
+		// with these flags (rtcache.go); its source when that cannot be.
+		// A fast build compiles both with tcc when it can.
+		// A program with inline assembly is cc's, and compiled on its own
+		// with the dialect of its templates, which the runtime is not in
+		// (cgen.AsmFlags).
+		var inputs []string
+		asm := strings.Contains(c, cgen.AsmMark)
+		if !asm {
+			inputs = fastInputs(opts, level, args, tmp, name, h, rt, out)
+		}
+		if inputs == nil {
+			runtime := runtimeObject(cc, args, tmp, h, rt)
+			if runtime == "" {
+				runtime = filepath.Join(tmp, "deox.c")
+			}
+			prog := filepath.Join(tmp, "prog.c")
+			if flags := cgen.AsmFlags(host, c); len(flags) > 0 {
+				obj := filepath.Join(tmp, name+"-prog_asm.o")
+				cargs := append(append(append([]string{}, args...), flags...), "-c", "-I", tmp, "-o", obj, prog)
+				if ccOut, err := exec.Command(cc, cargs...).CombinedOutput(); err != nil {
+					return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
+				}
+				prog = obj
+			}
+			inputs = []string{prog, runtime}
+		}
+		args = append(append(args, "-o", bin), inputs...)
+		if irObj != "" {
+			args = append(args, irObj)
+		}
+		args = append(args, "-I", tmp, "-lm")
+		libs := cgen.Links(info)
+		args = append(args, target.HostLibraryFlags(libs)...)
+		for _, l := range libs {
+			// Named already, for the runtime.
+			if l != "m" {
+				args = append(args, "-l"+l)
+			}
+		}
+		args = append(args, host.LDFlags()...)
+		if ccOut, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("C compilation failed:\n%s", ccOut)
+		}
+		return bin, nil
 	}
-	args = append(args, host.LDFlags()...)
-	if ccOut, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("C compilation failed:\n%s", ccOut)
+	bin, err := link("test")
+	if err != nil {
+		return nil, err
 	}
 	list, err := exec.Command(bin, "--list").Output()
 	if err != nil {
@@ -255,15 +280,33 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			return nil, fmt.Errorf("coverage: %w", err)
 		}
 	}
+	var env []string
+	if opts.Cover {
+		env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
+	}
+	var seeds map[string][]uint64
+	if opts.Sched != nil || len(info.TestSeeds) > 0 {
+		if seeds, err = testSeeds(bin, opts.Sched); err != nil {
+			return nil, err
+		}
+	}
+	simBin := ""
 	for _, name := range strings.Fields(string(list)) {
 		res.Names = append(res.Names, name)
+		if len(seeds[name]) > 0 {
+			if simBin == "" {
+				if simBin, err = link("test-sim", "-DDX_SIM"); err != nil {
+					return nil, err
+				}
+			}
+			runSimulated(simBin, dir, name, seeds[name], env, timeout, opts.Verbose, res, out)
+			continue
+		}
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		cmd := exec.CommandContext(ctx, bin, "--run", name)
 		cmd.Dir = dir
-		if opts.Cover {
-			cmd.Env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
-		}
+		cmd.Env = env
 		var output bytes.Buffer
 		cmd.Stdout = &output
 		cmd.Stderr = &output
@@ -426,7 +469,7 @@ func mode(opts Options) string {
 // and tcc's support library for the system compiler to link; nil when
 // the build is not one, or tcc cannot compile them, which it says in a
 // line on out.
-func fastInputs(opts Options, level string, cflags []string, tmp, h, rt string, out io.Writer) []string {
+func fastInputs(opts Options, level string, cflags []string, tmp, name, h, rt string, out io.Writer) []string {
 	if level != target.FastLevel || opts.Cover || (opts.Backend != "" && opts.Backend != "c") || !target.TCCTarget(target.Host()) {
 		return nil
 	}
@@ -437,7 +480,7 @@ func fastInputs(opts Options, level string, cflags []string, tmp, h, rt string, 
 	flags := target.TCCFlags(cflags)
 	runtime, err := runtimeObjectErr(tcc, flags, tmp, h, rt)
 	if err == nil {
-		prog := filepath.Join(tmp, "prog.o")
+		prog := filepath.Join(tmp, name+"-prog.o")
 		var msg []byte
 		if msg, err = exec.Command(tcc, append(append([]string{}, flags...), "-c", "-I", tmp, "-o", prog, filepath.Join(tmp, "prog.c"))...).CombinedOutput(); err == nil {
 			inputs := []string{prog, runtime}

@@ -1,0 +1,185 @@
+// Checked effects, step 3 (docs/effects.md): @nopanic promises that a
+// function and everything it reaches never panics. No check is turned
+// off: each one in reach is proven by the source, or written in a form
+// that has none, and @noalloc is implied.
+import "math"
+import "strings"
+
+struct Biquad { b0: f32, b1: f32, b2: f32, a1: f32, a2: f32, z1: f32, z2: f32 }
+
+// Floats never trap, and a range loop over a mut slice's length proves
+// its index: the slice is never assigned whole, so its length holds.
+@nopanic
+fn (f: mut Biquad) run(buf: mut []f32) {
+    for i in 0..buf.len() {
+        let x = buf[i]
+        let y = f.b0 * x + f.z1
+        f.z1 = f.b1 * x - f.a1 * y + f.z2
+        f.z2 = f.b2 * x - f.a2 * y
+        buf[i] = y
+    }
+}
+
+// What never panics: wrapping arithmetic, constants, a helper of the
+// package whose reach keeps the effect, the builtins declared @nopanic.
+fn helper(x: u64) -> u64 { return u64.wrapping_mul(x, 3) }
+
+@nopanic
+fn fine(xs: List[u64], a: [8]u64, x: u64, j: size, d: u64, s: i64, n: u32) -> u64 {
+    let mut r = u64.wrapping_add(helper(x), 1 + 2)
+    r = u64.wrapping_add(r, a[j & 7])
+    r = u64.wrapping_add(r, x / 3)
+    r = u64.wrapping_add(r, x >> 3)
+    r = u64.wrapping_add(r, x << (n & 63))
+    r = u64.wrapping_add(r, xs.len() as u64)
+    r = u64.wrapping_add(r, n as u64)
+    r = u64.wrapping_add(r, u8.truncate(x) as u64)
+    if d == 0 { return r }
+    r = u64.wrapping_add(r, x / d)
+    if n < 64 {
+        r = u64.wrapping_add(r, x >> n)
+    }
+    if s < 1 { return r }
+    if 100 / s == 7 { return 0 }
+    return u64.wrapping_add(r, u64.saturate(math.sqrt(2.0)))
+}
+
+@nopanic
+fn adds(a: i32, b: i32) -> i32 {
+    return a + b                                    // ERROR "adds is @nopanic, but it computes a + b, which may overflow; write i32.wrapping_add(a, b), or i32.checked_add(a, b) and say what happens on None, or remove @nopanic"
+}
+
+@nopanic
+fn counts(n: int) -> int {
+    let mut c = n
+    c += 1                                          // ERROR "counts is @nopanic, but it computes c + 1, which may overflow"
+    return c
+}
+
+@nopanic
+fn negates(n: int) -> int {
+    return -n                                       // ERROR "negates is @nopanic, but it negates n, which overflows on int.min; write int.wrapping_sub(0, n)"
+}
+
+@nopanic
+fn divides(a: u64, b: u64) -> u64 {
+    return a / b                                    // ERROR "divides is @nopanic, but it divides a by b, which traps when b is zero; write if b == 0 { return } before it"
+}
+
+// A signed divisor that is not zero may still be -1.
+@nopanic
+fn signed(a: i64, b: i64) -> i64 {
+    if b == 0 { return 0 }
+    let r = a % b
+    return a / b                                    // ERROR "signed is @nopanic, but it divides a by b, which traps when b is zero, or -1 and a is i64.min; write if b < 1 { return } before it"
+}
+
+@nopanic
+fn shifts(x: u32, n: u32) -> u32 {
+    return x << n                                   // ERROR "shifts is @nopanic, but it shifts x by n, which traps unless n is below 32; mask the count, x << (n & 31), or test n < 32 before it"
+}
+
+@nopanic
+fn narrows(x: u32) -> u8 {
+    return x as u8                                  // ERROR "narrows is @nopanic, but it converts x to u8, which traps when it does not fit; write u8.truncate(x) or u8.saturate(x)"
+}
+
+@nopanic
+fn floors(x: f64) -> int {
+    return x as int                                 // ERROR "floors is @nopanic, but it converts x to int, which traps when it does not fit; write int.saturate(x)"
+}
+
+@nopanic
+fn picks(xs: []u8, i: size) -> u8 {
+    return xs[i]                                    // ERROR "picks is @nopanic, but it indexes xs with i, which the checker cannot prove in range; loop over 0..xs.len(), or write if i >= xs.len() { return } before it"
+}
+
+@nopanic
+fn guarded(xs: []u8, i: size) -> u8 {
+    if i >= xs.len() { return 0 }
+    return xs[i]
+}
+
+@nopanic
+fn slices(xs: []u8) -> size {
+    return xs[1..].len()                            // ERROR "slices is @nopanic, but it slices xs, and the bounds of a slice are checked"
+}
+
+@nopanic
+fn looks(m: Map[int, int]) -> int {
+    return m[1]                                     // ERROR "looks is @nopanic, but it reads m by key, which panics when the key is missing; write m.get(k) and say what happens on None"
+}
+
+@nopanic
+fn gives_up() {
+    panic("no")                                     // ERROR "gives_up is @nopanic, but it calls panic, which panics; say what happens instead: return an error, or test and leave, or remove @nopanic"
+}
+
+@nopanic
+fn insists(b: bool) {
+    assert(b)                                       // ERROR "insists is @nopanic, but it calls assert, which panics"
+}
+
+// Recursion needs the stack check that can panic.
+@nopanic
+fn down(n: u64) -> u64 {
+    if n == 0 { return 0 }
+    return down(n & 7)                              // ERROR "down is @nopanic, but it calls itself, and recursion needs a stack check, which can panic; write the recursion as a loop, or remove @nopanic"
+}
+
+@nopanic
+fn tick(n: u64) -> u64 {
+    if n == 0 { return 0 }
+    return tock(n >> 1)                             // ERROR "tick is @nopanic, but it calls tock, which calls tick back, and recursion needs a stack check"
+}
+
+@nopanic
+fn tock(n: u64) -> u64 {
+    return tick(n >> 1)                             // ERROR "tock is @nopanic, but it calls tick, which calls tock back"
+}
+
+// What its reach calls must be seen, and declared across packages.
+@nopanic
+fn through(f: fn() -> int) -> int {
+    return f()                                      // ERROR "through is @nopanic, but it calls a function value, whose effects are not known"
+}
+
+@nopanic
+fn finds(s: string) -> size {
+    return strings.index(s, "c") or 0               // ERROR "finds is @nopanic, but it calls strings.index, a builtin that is not declared @nopanic"
+}
+
+fn first[T](xs: []T) -> size { return xs.len() }
+
+@nopanic
+fn generic(xs: []int) -> size {
+    return first(xs)                                // ERROR "generic is @nopanic, but it calls first, a generic function, whose stack is known only per instance"
+}
+
+// @nopanic implies @noalloc: running out of memory is a panic.
+@nopanic
+fn boxes(n: int) -> ref int {
+    return ref n                                    // ERROR "boxes is @nopanic, but it makes a ref, which allocates its box; make it before the call and pass it in, or remove @nopanic"
+}
+
+@nopanic
+fn pushes(xs: mut List[int]) {
+    xs.push(1)                                      // ERROR "pushes is @nopanic, but it calls List.push, a builtin that is not declared @nopanic"
+}
+
+struct Cell { v: u64 }
+
+@nopanic
+fn handle(c: ref mut Cell) -> u64 {
+    return c.v                                      // ERROR "handle is @nopanic, but it reaches c.v through a ref mut handle, whose borrow count panics on a conflict"
+}
+
+@nopanic
+fn sends(ch: chan int) {
+    ch <- 1                                         // ERROR "sends is @nopanic, but it sends on a channel, which panics if it is closed"
+}
+
+// The promise may be made on an interface method.
+interface Filter {
+    @nopanic fn reset(mut)
+}

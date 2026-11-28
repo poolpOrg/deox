@@ -99,6 +99,10 @@ type Info struct {
 	// each runs as a test once per class of input, and deox test -ct
 	// times it on both classes and compares them.
 	CtTests []CtTest
+	// TestSeeds holds the seeds of each test written @test(seeds: N),
+	// which deox test runs under the simulator with the seeds 1 to N
+	// (docs/simulation.md).
+	TestSeeds map[*types.Func]int
 	// FuncRefs records a function name used as a C function pointer.
 	FuncRefs map[ast.Expr]*types.Func
 	// InBounds marks the indices the source proves within their
@@ -107,6 +111,12 @@ type Info struct {
 	// LanesInBounds marks the loads and stores of a Simd whose N
 	// elements the source proves within the slice (bounds.go).
 	LanesInBounds map[*ast.CallExpr]bool
+	// SafeOps marks the divisions, remainders and shifts, a
+	// *ast.BinaryExpr or the *ast.AssignStmt of /=, %=, <<= or >>=,
+	// that the source proves cannot trap: by a constant, or by a
+	// variable a test bounds (bounds.go). The backends keep their
+	// checks; @nopanic reads them (docs/effects.md).
+	SafeOps map[ast.Node]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
@@ -171,6 +181,12 @@ type Info struct {
 	// inferred over its package's call graph for a function with a
 	// body, declared for a builtin or a C function.
 	Effects map[*types.Func]Effect
+	// NoPanicCalls holds each function with a body that a @nopanic
+	// function reaches, itself included, with the functions with a body
+	// it calls. Both backends emit such a function without a stack check
+	// or a frame registration, behind an entry that checks the stack its
+	// calls may use (docs/effects.md, "Stacks").
+	NoPanicCalls map[*types.Func][]*types.Func
 	// IfaceBoxes marks each value used where an interface is wanted:
 	// boxed into an interface value, which allocates the box unless
 	// the value is lent to a borrowed parameter (effects.go). Unlike
@@ -425,6 +441,8 @@ func newInfo() *Info {
 		XlHeld:        map[ast.Expr]int{},
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
+		NoPanicCalls:  map[*types.Func][]*types.Func{},
+		SafeOps:       map[ast.Node]bool{},
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
 		JS:            map[*types.Func]JSImport{},

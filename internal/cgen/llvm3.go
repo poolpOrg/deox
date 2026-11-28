@@ -836,6 +836,9 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 	// value to drop, a defer, a borrow to release.
 	hasPad := false
 	for _, c := range fn.all {
+		if fn.noPanic {
+			break // nothing below it unwinds (nopanic.go)
+		}
 		if (c.v != nil && c.v.owned) || c.defer_ != nil || c.xl != "" {
 			hasPad = true
 		}

@@ -61,6 +61,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,6 +140,10 @@ var trimPath bool
 
 // jobs is -j of build and run, 0 for the default (compileJobs).
 var jobs int
+
+// hardening is cleared by -hardening=off: a build without the default
+// exploit mitigations of target.HardenFlags (docs/hardening.md).
+var hardening = true
 
 // library is -buildmode=c-archive: build writes a static library and
 // its header instead of a program (docs/mobile.md).
@@ -399,6 +404,21 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	if flags := os.Getenv("DEOX_CFLAGS"); flags != "" {
 		cflags = append(strings.Fields(flags), cflags...)
 	}
+	var hardLD []string
+	if hardening {
+		// First, so that $DEOX_CFLAGS can take any of them back
+		// (-fno-stack-protector).
+		hf := tc.target.HardenFlags(!debug && !fast)
+		if library {
+			// A static library may be linked into a shared one.
+			hf = slices.Clone(hf)
+			if i := slices.Index(hf, "-fPIE"); i >= 0 {
+				hf[i] = "-fPIC"
+			}
+		}
+		cflags = append(hf, cflags...)
+		hardLD = tc.target.HardenLDFlags()
+	}
 	// What makes the compiler build for the target leads its arguments;
 	// for this machine there is nothing to add.
 	ownFlags := cflags
@@ -433,7 +453,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	//
 	// A fast build compiles them with tcc when it can: ucc and uflags
 	// are the units' compiler and flags, tccRT the runtime it compiled.
-	ucc, uflags := cc, cflags
+	// The units are deoxlang, whose accesses are checked: they get the
+	// stack protector for arrays alone, the runtime the strong one
+	// (docs/hardening.md, step 1).
+	unitFlags, unitOwn := unitProtector(cflags), unitProtector(ownFlags)
+	ucc, uflags := cc, unitFlags
 	var tccLib, tccRT string
 	var tccOnce sync.Once
 	warnTCC := func(err error) { tccOnce.Do(func() { tccWarning(err) }) }
@@ -492,7 +516,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		u := units[i]
 		// A unit with inline assembly is cc's, with the dialect of its
 		// templates (cgen.AsmFlags).
-		cflags := cflags
+		cflags := unitFlags
 		asm := strings.Contains(u.C, cgen.AsmMark)
 		if asm {
 			cflags = append(append([]string{}, cflags...), cgen.AsmFlags(tc.target, u.C)...)
@@ -556,8 +580,13 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				irLevel = "-O0"
 			}
 			irFlags := append([]string{irLevel}, sectionFlags...)
+			for _, f := range ownFlags {
+				if f == "-fPIE" || f == "-fPIC" {
+					irFlags = append(irFlags, f)
+				}
+			}
 			if whole {
-				bcFlags := append(append([]string{}, ownFlags...), cgen.AsmFlags(tc.target, units[0].C)...)
+				bcFlags := append(append([]string{}, unitOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
 				if wholeBC = unitBitcode(tc, bcFlags, dir, cache, h, units[0].C); wholeBC == "" {
 					compileUnit(0)
 				} else {
@@ -566,10 +595,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					irFlags = append(irFlags, "-Wno-pass-failed", "-Xclang", "-mlink-bitcode-file", "-Xclang", wholeBC)
 				}
 			}
-			text := ll
+			attrs := hardenAttrs(unitOwn)
 			if wholeBC != "" {
-				text = cgen.FunctionAttrs(ll, builtinAttrs(ownFlags))
+				attrs = append(attrs, builtinAttrs(unitOwn)...)
 			}
+			text := cgen.FunctionAttrs(ll, attrs)
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
 			if _, err := os.Stat(irObj); err == nil {
 				return
@@ -647,7 +677,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// The executable itself is cached by its objects and libraries.
 	// Named as the system runs a program by, since deox run runs it
 	// where it lies: .exe on Windows.
-	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append([]string{}, cflags...), tc.link...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " "))+tc.target.ExeSuffix())
+	if usedTCC {
+		// tcc's objects are not position-independent.
+		hardLD = slices.DeleteFunc(slices.Clone(hardLD), func(f string) bool { return f == "-pie" })
+	}
+	cached := filepath.Join(cache, "bin", objectKey(tc.target, cc, append(append(append([]string{}, cflags...), tc.link...), hardLD...), strings.Join(objects, " "), strings.Join(append(append([]string{}, libFlags...), libs...), " "))+tc.target.ExeSuffix())
 	os.MkdirAll(filepath.Join(cache, "bin"), 0o755)
 	if inPlace {
 		if _, err := os.Stat(cached); err == nil {
@@ -677,6 +711,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// from a library only what it has already seen a need for.
 	args = append(args, "-lm")
 	args = append(args, linkerFlags(tc, tc.target.LDFlags())...)
+	args = append(args, hardLD...)
 	args = append(args, gcFlags...)
 	args = append(args, lk.flags...)
 	linkErr := tc.run("link", lk.dir, args)
@@ -964,6 +999,55 @@ func builtinAttrs(flags []string) []string {
 	return attrs
 }
 
+// hardenAttrs are the function attributes clang gives C compiled with
+// the hardening flags among flags, which it does not give IR: the
+// LLVM backend's functions get them from here. The last of
+// -fstack-protector-strong and -fno-stack-protector wins, as in clang.
+func hardenAttrs(flags []string) []string {
+	var ssp string
+	var probe bool
+	for _, f := range flags {
+		switch f {
+		case "-fstack-protector-strong":
+			ssp = "sspstrong"
+		case "-fstack-protector":
+			ssp = "ssp"
+		case "-fno-stack-protector":
+			ssp = ""
+		case "-fstack-clash-protection":
+			probe = true
+		case "-fno-stack-clash-protection":
+			probe = false
+		}
+	}
+	var attrs []string
+	if ssp != "" {
+		attrs = append(attrs, ssp)
+	}
+	if probe {
+		attrs = append(attrs, `"probe-stack"="inline-asm"`)
+	}
+	return attrs
+}
+
+// unitProtector is flags with the strong stack protector of
+// HardenFlags made the one for arrays alone. The strong one also
+// guards every function that takes a local's address, which generated
+// C does for nearly every call it passes an aggregate to; measured on
+// Linux arm64 it made bench/binarytrees 13% slower, where the one for
+// arrays costs nothing measurable. A program's own code cannot overrun
+// a local, its accesses being checked (SPEC §2.6): what is left to
+// catch is C writing past an array of the runtime or of a binding.
+func unitProtector(flags []string) []string {
+	i := slices.Index(flags, "-fstack-protector-strong")
+	if i < 0 {
+		return flags
+	}
+	out := slices.Clone(flags)
+	out[i] = "-fstack-protector"
+	return out
+}
+
 // unitBitcode returns the LLVM backend's C unit compiled to bitcode by
 // the IR's clang, from the cache or compiled into it, or "" when clang
 // does not take it; flags are the build's own, without those that pick
@@ -1242,6 +1326,7 @@ func main() {
 		os.Exit(2)
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
+	hardening = !flags.noHarden
 	library = flags.buildmode == "c-archive"
 	out, debug, profile, cov := flags.out, flags.debug, flags.profile, flags.cov
 	verbose, bench, pkgJobs, targetSet := flags.verbose, flags.bench, flags.jobs, flags.targetSet
@@ -1276,12 +1361,16 @@ func main() {
 		usage()
 	}
 	name := rest[0]
+	if flags.sched != "" && flags.fuzz != "" {
+		fmt.Fprintln(os.Stderr, "deox test: -fuzz and -sched do not go together: -sched runs the tests under the simulator, -fuzz runs one @fuzz function under the fuzzer; give one")
+		os.Exit(2)
+	}
 	if root, tree := treePattern(name); cmd == "test" && tree {
 		if flags.fuzz != "" {
 			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
 			os.Exit(2)
 		}
-		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, pkgJobs, verbose, bench, mode, flags.sched, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
@@ -1314,7 +1403,7 @@ func main() {
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz")}
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds}
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}

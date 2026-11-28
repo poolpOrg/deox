@@ -76,6 +76,7 @@ type Gen struct {
 	// leaves says, per function, whether it goes without a stack check
 	// (leaf.go).
 	leaves  map[*types.Func]*leafInfo
+	npNeeds map[*types.Func]int // the stack bounds of nopanic.go
 	fnQueue []*fnInst
 	fnDone  map[string]bool
 
@@ -480,6 +481,14 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 		fmt.Fprintf(out, " \"%s\",", ct.Func.Name())
 	}
 	out.WriteString(" NULL };\n")
+	// The seeds each test asks for, @test(seeds: N), 0 for one that
+	// names none: --list-seeds prints them for deox test, which runs
+	// those tests under the simulator (docs/simulation.md).
+	out.WriteString("static const int dx_test_seeds[] = {")
+	for _, t := range tests {
+		fmt.Fprintf(out, " %d,", g.info.TestSeeds[t])
+	}
+	out.WriteString(" 0 };\n")
 	out.WriteString("static void dx_run_test(const char *name) {\n")
 	for _, t := range tests {
 		inst := g.fnInsts[g.instKey(t, nil)]
@@ -532,6 +541,7 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\nstatic void dx_main_task(void *arg) {\n\t(void)arg;\n")
 	g.callInits(out)
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s\\n\", dx_test_names[i]);\n\t\treturn;\n\t}\n")
+	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-seeds\") == 0) {\n\t\tfor (int i = 0; dx_test_names[i]; i++) printf(\"%s %d\\n\", dx_test_names[i], dx_test_seeds[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--run\") == 0) {\n\t\tdx_run_test(dx_argv[2]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-fuzz\") == 0) {\n\t\tfor (int i = 0; dx_fuzz_names[i]; i++) printf(\"%s\\n\", dx_fuzz_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc >= 3 && strcmp(dx_argv[1], \"--run-fuzz\") == 0) {\n\t\tdx_run_fuzz(dx_argv[2], dx_argc - 3, dx_argv + 3);\n\t\treturn;\n\t}\n")
@@ -540,7 +550,7 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\tif (dx_argc == 3 && strcmp(dx_argv[1], \"--bench\") == 0) {\n\t\tdx_run_bench(dx_argv[2]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 2 && strcmp(dx_argv[1], \"--list-ct\") == 0) {\n\t\tfor (int i = 0; dx_ct_names[i]; i++) printf(\"%s\\n\", dx_ct_names[i]);\n\t\treturn;\n\t}\n")
 	out.WriteString("\tif (dx_argc == 4 && strcmp(dx_argv[1], \"--ct\") == 0) {\n\t\tdx_run_ct(dx_argv[2], strtod(dx_argv[3], NULL));\n\t\treturn;\n\t}\n")
-	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --run NAME | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...] | --list-ct | --ct NAME SECONDS\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
+	out.WriteString("\tfprintf(stderr, \"usage: %s --list | --list-seeds | --run NAME | --list-benches | --bench NAME | --list-fuzz | --run-fuzz NAME [FILE...] | --list-ct | --ct NAME SECONDS\\n\", dx_argv[0]);\n\tdx_exit_code = 2;\n}\n")
 	out.WriteString("\nint main(int argc, char **argv) {\n\tdx_init(argc, argv);\n\tdx_run(dx_main_task, NULL);\n}\n")
 }
 
@@ -2136,8 +2146,9 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	fs := newFnState(inst)
 	fs.ptrParams = true
-	fs.noCheck = g.uncheckedLeaf(inst)
-	if fs.noCheck && leafSink != nil {
+	fs.noPanic = len(inst.binds) == 0 && g.noPanicFn(inst.fn)
+	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
+	if fs.noCheck && !fs.noPanic && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
 		leafSink(inst.name, need)
 	}
@@ -2181,6 +2192,14 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
+	if fs.noPanic {
+		header := g.signatureC(inst)
+		body := noPanicBody(header, inst)
+		fmt.Fprintf(&g.protos, "%s;\n", body)
+		g.funcs.WriteString(g.assemble(body, fs, inst.name))
+		g.funcs.WriteString(g.noPanicEntryC(inst, header))
+		return
+	}
 	g.funcs.WriteString(g.assemble(g.signatureC(inst), fs, inst.name))
 }
 

@@ -1208,6 +1208,7 @@ A file-level attribute is the first non-comment line of the file.
 @cold fn unlikely() { }
 @deprecated("use open2") fn open() { }
 @test fn parses_empty() { }            // part of the test build
+@test(seeds: 500) fn replicates() { }  // run under the simulator with the seeds 1 to 500 (SPEC §8.5)
 @bench fn hash_1k(n: int) { }          // runs n iterations under deox test -bench
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @ct_test(32) fn sum_time(key: string) { }  // timed on 32 zero and 32 random bytes by deox test -ct
@@ -1221,7 +1222,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
-@nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic; not checked yet
+@nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
 @realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
@@ -1238,6 +1239,12 @@ in a profile and a panic trace, and a benchmark measures the call it
 is about. `@cold` says the function is rarely called: it is kept out
 of line and its callers are laid out for the path that does not call
 it. `@inline` beside `@noinline` or `@cold` is an error.
+
+`@test` takes one optional argument, by name as a call's is (§5b):
+`@test(seeds: N)`, N an integer literal of 1 or more, runs the test
+under the simulated scheduler with each of the seeds 1 to N (SPEC §6.2,
+§8.5). It is the only argument by name an attribute takes; another
+attribute's arguments are written alone.
 
 `@embed("PATH")` before a package-level `let NAME: string`, written
 with no value, gives it the contents of the file at PATH when the
@@ -1301,12 +1308,12 @@ and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. `@noblock` and `@noalloc` are checked today (SPEC
-§6.1): within a package each effect is inferred over the call graph,
-so a function without the attribute may be called by one with it when
-its own reach keeps it; across packages only what is written counts.
-`@nopanic` and `@realtime` are reserved and refused with the step of
-the sketch that will check them.
+interface must keep. `@noblock`, `@noalloc` and `@nopanic` are
+checked today (SPEC §6.1): within a package each effect is inferred
+over the call graph, so a function without the attribute may be called
+by one with it when its own reach keeps it; across packages only what
+is written counts. `@nopanic` implies `@noalloc`. `@realtime` is
+reserved and refused with the step of the sketch that will check it.
 
 The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a

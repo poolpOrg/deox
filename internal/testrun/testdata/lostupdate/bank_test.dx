@@ -1,0 +1,33 @@
+// A lost update across a park, for the simulator (docs/simulation.md,
+// step 3): each deposit reads the balance, hands the auditor what it
+// read, which parks it until the auditor takes it, and then writes back
+// what it read plus one. Run on one worker of the hosted scheduler the
+// deposits take turns and the test passes; under the simulator some
+// seeds run both reads before either write, and one deposit is lost.
+import "sync"
+
+fn deposit(balance: own sync.Mutex[int], audit: own chan int, wg: own sync.WaitGroup) {
+    let n = balance.get(fn(v) => v)
+    audit <- n
+    balance.lock(fn(v) { v = n + 1 })
+    wg.done()
+}
+
+fn audit(seen: own chan int) {
+    for _ in 0..2 {
+        let _ = <-seen
+    }
+}
+
+@test fn keeps_every_deposit() {
+    let balance = sync.mutex(0)
+    let seen = chan int()
+    let wg = sync.wait_group()
+    wg.add(2)
+    spawn audit(seen.copy())
+    spawn deposit(balance.copy(), seen.copy(), wg.copy())
+    spawn deposit(balance.copy(), seen.copy(), wg.copy())
+    wg.wait()
+    let total = balance.get(fn(v) => v)
+    assert(total == 2, f"two deposits of one left a balance of {total}")
+}
