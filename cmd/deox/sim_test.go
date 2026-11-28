@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // simProgram is fifty tasks over two unbuffered channels, a select
@@ -133,33 +134,178 @@ func TestSimRepeats(t *testing.T) {
 
 // TestSimRefusesNetwork holds the simulated runtime to refusing the
 // network, which it does not simulate yet (docs/simulation.md, step 4),
-// with the reason, and to reporting a deadlock, which on one thread
-// with nothing outside is every task waiting.
+// with the reason.
 func TestSimRefusesNetwork(t *testing.T) {
-	cases := []struct{ name, src, want string }{
-		{"listen", `import "net"
+	bin := buildSim(t, `import "net"
 
 fn main() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     print(f"listening on {l.addr()}")
     return Ok
 }
-`, "panic: cannot listen under simulation: the network is not simulated yet (docs/simulation.md, step 4); run this test without -DDX_SIM\n"},
-		{"deadlock", `fn main() {
-    let c = chan int()
+`)
+	want := "panic: cannot listen under simulation: the network is not simulated yet (docs/simulation.md, step 4); run this test without -DDX_SIM\n"
+	out, err := simRun(bin, "12")
+	if err == nil || !strings.HasPrefix(out, want) {
+		t.Errorf("under simulation: %v\n%s\nwant it to begin:\n%s", err, out, want)
+	}
+}
+
+// simRun runs a binary built by buildSim under one seed and returns
+// what it printed, both streams.
+func simRun(bin, seed string) (string, error) {
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "DEOX_SCHED="+seed)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// TestSimClock holds the virtual clock (docs/simulation.md, step 2):
+// an hour of time.tick, 3600 ticks of a second, is an hour on the
+// clock that starts at 2025-01-01T00:00:00Z, the same in every run,
+// and it costs the computation of 3600 ticks, not an hour. The bound
+// is on the processor time of the child, a second where the run takes
+// a few milliseconds: a clock that slept for real would spend nothing
+// there and fail on the virtual hour instead, and one that spun would
+// spend the hour.
+func TestSimClock(t *testing.T) {
+	bin := buildSim(t, `import "time"
+
+fn main() {
+    let start = time.now()
+    let wall = time.unix()
+    let t = time.tick(1 * time.second)
+    for _ in 0..3600 { let _ = <-t.c }
+    t.stop()
+    print(f"{(time.now() - start) / 1000000000} s from {wall}, now {time.unix()}")
+}
+`)
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "DEOX_SCHED=5")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("an hour of ticks: %v\n%s", err, out)
+	}
+	if want := "3600 s from 1735689600, now 1735693200\n"; string(out) != want {
+		t.Errorf("an hour of ticks printed %q, want %q", out, want)
+	}
+	if cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime(); cpu > time.Second {
+		t.Errorf("an hour of virtual ticks took %v of processor time", cpu)
+	}
+}
+
+// TestSimReports holds the simulator's two reports to their messages:
+// a run in which every task waits and none sleeps is a deadlock, and
+// ends with every task and what it waits on, then the panic with the
+// seed; a task that reads the clock in a loop without parking, which
+// would spin for ever on a clock that moves only when every task
+// waits, panics with the instruction. runtime.dump_tasks lists the
+// tasks too, from the scheduler, and the program goes on.
+func TestSimReports(t *testing.T) {
+	cases := []struct {
+		name, src string
+		fails     bool
+		want      []string
+	}{
+		{"deadlock", `fn wait_on(c: own chan int) {
     print(f"{<-c or -1}")
 }
-`, "panic: every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=12)\n"},
+
+fn main() {
+    let c = chan int()
+    spawn wait_on(c.copy())
+    print(f"{<-c or -1}")
+}
+`, true, []string{
+			"task dump: 2 tasks, 1 worker\n",
+			"\ntask 1 (main) [chan receive on 0x",
+			"]:\n  at main.main\n",
+			"\ntask 2 [chan receive on 0x",
+			"]:\n  at main.wait_on\n",
+			"panic: every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=12)\n",
+		}},
+		{"clock loop", `import "time"
+
+fn main() {
+    let start = time.now()
+    while time.now() - start < 1000000 { }
+    print("a millisecond passed")
+}
+`, true, []string{
+			"panic: this task reads the clock 10000 times without parking; under simulation time moves only when every task waits: sleep, or wait on a channel or a timer (DEOX_SCHED=12)\n",
+		}},
+		// A loop that sleeps parks, and its reads start counting again.
+		{"clock loop that sleeps", `import "time"
+
+fn main() {
+    let start = time.now()
+    let mut n = 0
+    while time.now() - start < 3600000000000 {
+        for _ in 0..100 { n += (time.now() - start) % 2 }
+        time.sleep(1 * time.second)
+    }
+    print(f"an hour passed, {n}")
+}
+`, false, []string{"an hour passed, 0\n"}},
+		{"dump_tasks", `import "runtime"
+import "time"
+
+fn napper() {
+    time.sleep(10 * time.second)
+}
+
+fn main() {
+    spawn napper()
+    time.sleep(1 * time.millisecond)
+    runtime.dump_tasks()
+    print("after the dump")
+}
+`, false, []string{
+			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at time.sleep\n",
+			"after the dump\n",
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			bin := buildSim(t, c.src)
-			cmd := exec.Command(bin)
-			cmd.Env = append(os.Environ(), "DEOX_SCHED=12")
-			out, err := cmd.CombinedOutput()
-			if err == nil || !strings.HasPrefix(string(out), c.want) {
-				t.Errorf("under simulation: %v\n%s\nwant it to begin:\n%s", err, out, c.want)
+			out, err := simRun(bin, "12")
+			if (err != nil) != c.fails {
+				t.Errorf("under simulation: %v\n%s", err, out)
+			}
+			at := 0
+			for _, w := range c.want {
+				i := strings.Index(out[at:], w)
+				if i < 0 {
+					t.Errorf("under simulation the output lacks, in order:\n%s\nit is:\n%s", w, out)
+					return
+				}
+				at += i + len(w)
 			}
 		})
+	}
+}
+
+// TestSimStdTime runs std/time's and std/context's tests under the
+// simulator, on the virtual clock, under three seeds: the timers, the
+// tickers, sleep_or and the deadlines of contexts are tasks that sleep,
+// and keep their meaning when time moves only as every task waits.
+func TestSimStdTime(t *testing.T) {
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Parallel()
+	for _, pkg := range []string{"time", "context"} {
+		for _, seed := range []string{"1", "2", "3"} {
+			t.Run(pkg+"/"+seed, func(t *testing.T) {
+				t.Parallel()
+				cmd := exec.Command(driver(t), "test", filepath.Join(std, pkg))
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=-DDX_SIM", "DEOX_SCHED="+seed)
+				out, err := cmd.CombinedOutput()
+				if err != nil || !strings.Contains(string(out), "ok: ") {
+					t.Errorf("std/%s under DEOX_SCHED=%s: %v\n%s", pkg, seed, err, out)
+				}
+			})
+		}
 	}
 }
