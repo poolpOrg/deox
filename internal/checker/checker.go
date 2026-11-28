@@ -66,8 +66,10 @@ type Checker struct {
 	arenaLit       *ast.StructLit
 	arenaLitPlaces []borrowPlace
 	prelude        *pkg
-	errors         []*Error
-	file           string // current file, for errors
+	// exports are the symbols @export names, which the program shares.
+	exports map[string]token.Pos
+	errors  []*Error
+	file    string // current file, for errors
 	// deferBounds is set while a package's declarations are resolved;
 	// pendingBounds are the bound checks put off until they all are.
 	deferBounds   bool
@@ -600,6 +602,7 @@ func (c *Checker) checkPackage(p *pkg) {
 	for _, vd := range p.values {
 		c.file = vd.file
 		c.checkValueDecl(p, vd)
+		c.checkValuePlacement(vd)
 	}
 	// Pass 5: bodies.
 	for _, fd := range p.funcs {
@@ -683,6 +686,25 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 			if sd, ok := d.(*ast.StructDecl); ok && len(sd.Implements) > 0 {
 				c.checkClaims(p, sd)
 			}
+		}
+	}
+	// Pass 3c: layout and placement, now that every type has its fields
+	// and every function its signature (layout.go).
+	for _, f := range p.files {
+		if c.deferredFile(p, f.Name) != late {
+			continue
+		}
+		c.file = f.Name
+		for _, d := range f.Decls {
+			if sd, ok := d.(*ast.StructDecl); ok {
+				c.checkStructLayout(p, sd)
+			}
+		}
+	}
+	for _, fd := range p.funcs {
+		if c.deferredFile(p, fd.file) == late {
+			c.file = fd.file
+			c.checkFuncPlacement(fd)
 		}
 	}
 }
@@ -817,6 +839,10 @@ var attrKinds = map[string]string{
 	"shareable":     "",
 	"copyable":      "",
 	"embed":         "a package-level value",
+	"packed":        "a struct",
+	"align":         "a struct|a package-level value",
+	"section":       "a function|a package-level value",
+	"export":        "a function|a package-level value",
 }
 
 // checkAttrs refuses an attribute that does not exist, one written
@@ -828,9 +854,9 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @arena, @nonexhaustive, @embed and @build", a.Name)
-		case kind != "" && kind != what:
-			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed and @build", a.Name)
+		case kind != "" && !strings.Contains("|"+kind+"|", "|"+what+"|"):
+			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, strings.ReplaceAll(kind, "|", " or "), what)
 		case seen[a.Name]:
 			c.errorf(a.At, "@%s is written twice; remove one", a.Name)
 		}

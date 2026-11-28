@@ -945,6 +945,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if x.mode == invalid {
 			return x
 		}
+		c.checkPackedAddr(e.X, e.At)
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
 				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with mut", x.v.Name())

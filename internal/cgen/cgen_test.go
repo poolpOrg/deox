@@ -180,6 +180,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "limit #1\na 30 3\nb 5 3\nlimit #2\nc 30 1\nd 8 9\nevaluated 2\ntag nobody\nhello world from nobody\ndrop nobody\ntag nobody\nhello you from nobody\ndrop nobody\ntag me\nhello world from me\ndrop me\nafter greet\n14 3\n8 4.5 10\n3 5\nexample:80\nexample:8080\nex/ x1\nex/x x1\nex/ x4\ne 1 2\n9\n6 1 4\na1 bb2\n0 1 6 6\n9 6 15 5 0\n9 2.5 c\ntag tmp\ntag other\none tmp one other \ndrop other\ndrop tmp\nafter names\n\ncat tom;dog 3;cat tom;\n2 0\n1 22\n3 bb2\n12\n6 3\n8\n5\n7\nend\ndrop one\n",
 		},
 		{
+			file:    "layout.dx",
+			wantOut: "4143 46 258 2 16909060 2 9 8 42 2 5\n",
+		},
+		{
+			file:    "memops.dx",
+			wantOut: "65 1 3 0 true 7 1\n",
+		},
+		{
 			file:    "mathsame.dx",
 			wantOut: "0 differ\n1.4901161193847656e-08 1.4901161193847656e-08 -1.4901161193847656e-08\n1.4901161249358807e-08 1.4901161249358807e-08\n0 5.5511151231257827e-17\n",
 		},
@@ -1358,6 +1366,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/params.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
+		{file: "../checker/testdata/ok/memops.dx", must: true},
+		{file: "../checker/testdata/ok/layout.dx", must: true},
 		{file: "../checker/testdata/ok/exittemps.dx", must: true},
 		{file: "../checker/testdata/ok/zeroarr.dx", must: true},
 		{file: "../checker/testdata/ok/neverend.dx", must: true},

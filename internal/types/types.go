@@ -315,9 +315,11 @@ type Named struct {
 	underlying Type
 	methods    map[string]*Func
 	Attrs      map[string]bool
-	instances  map[string]*Named
-	assoc      map[string]Type
-	assocFns   map[string]*Func // functions declared on the type: T.name(...)
+	// Align is the n of @align(n) on a @c struct, 0 without one.
+	Align     int64
+	instances map[string]*Named
+	assoc     map[string]Type
+	assocFns  map[string]*Func // functions declared on the type: T.name(...)
 }
 
 // NewNamed creates an uninstantiated named type; its underlying type is set
