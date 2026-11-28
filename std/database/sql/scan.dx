@@ -23,6 +23,8 @@
 // Option. The fields are those this package can name, the pub ones, and
 // a struct with any other is refused where scan is called.
 
+@build(os != "none" && os != "wasi")
+
 /// The row as a T: each field from the column its sql tag or its own
 /// name names.
 pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -> Result[T, Error] {
