@@ -28,10 +28,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>web-event-loop.md</b></nav>
 <main>
 <h1 id="webassembly-without-jspi-a-design-sketch"><a href="#webassembly-without-jspi-a-design-sketch">WebAssembly without JSPI: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step (issue #83): steps 1 to 3
-are done. It finds out whether a deoxlang program can run in a page
-that has no JavaScript Promise Integration (JSPI), sleeping and
-fetching without freezing it, and what that costs.</p>
+<p>Status: built (issue #83): steps 1 to 4 are done; the page in Safari
+is left to check by hand. It finds out whether a deoxlang program can
+run in a page that has no JavaScript Promise Integration (JSPI),
+sleeping and fetching without freezing it, and what that costs.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p><code>deox web</code> (docs/freestanding.md, WebAssembly step 4) writes a module,
 <code>deox_host.js</code> and a page. Two things there wait on the page: a sleep
@@ -275,10 +275,23 @@ without (<code>-O2</code>, wasi-libc of the Homebrew wasi-sysroot), an eighth
 more rather than the half again <code>pipe</code>'s figure suggested: a small
 program's Asyncify instruments little beyond the path to the park.</p>
 </li>
-<li><strong>A browser without JSPI.</strong> The page <code>deox web</code> writes, run in a
+<li>
+<p><strong>A browser without JSPI.</strong> The page <code>deox web</code> writes, run in a
 browser that has none, by a test that skips and says so where that
 browser is missing. Test: the programs of steps 1 to 3 print in that
-browser what they print under node. (Depends on open question 2.)</li>
+browser what they print under node. (Depends on open question 2.)</p>
+<p><em>Done.</em> The browser is node with JSPI hidden (Decided, below).
+Every program <code>TestWeb</code> runs, <code>diff</code>'s selftest and the two that call
+the page's JavaScript included, now runs both with JSPI and with
+<code>WebAssembly.Suspending</code> and <code>promising</code> deleted before the host is
+imported, and a test fails where the two print differently; those of
+steps 1 to 3 already did. <code>TestWeb</code> also fails if the <code>deox_host.js</code>
+it writes names either, which would be a second way to wait for a
+browser that has them. The help for <code>deox web</code> and the persona page
+say what is true now: a sleep and a fetch return to the page's event
+loop, in any browser. The page <code>deox web</code> writes is
+checked in Safari by hand, as Chrome is; what to check is on #83.</p>
+</li>
 </ol>
 <p>SPEC.md §8.5's sentence on <code>wasi/wasm32</code> and docs/freestanding.md's
 step 4 change with the steps that make them wrong.</p>

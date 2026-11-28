@@ -219,7 +219,13 @@ change <code>v</code> or the length of <code>xs</code>: an assignment to either,
 <code>&amp;xs</code>, a method that takes <code>xs</code> by anything but a borrow. A <code>for</code> loop
 reads its bound once, so a bound on a length holds only if the body
 does not change that length. A variable that a closure changes, a
-package-level one or a <code>mut</code> parameter has no facts. An index computed
+package-level one or a <code>mut</code> parameter has no facts, but for a <code>mut</code>
+slice parameter's length, which nothing but the function's own
+assignment of the whole slice or <code>&amp;xs</code> can change. The same tests
+prove what <code>@nopanic</code> asks of a divisor, not zero after
+<code>if d == 0 { return }</code> and at least 1 after <code>if d &lt; 1 { return }</code>,
+and of a shift count below the width (§6.1); the checks of a division
+and a shift stay. An index computed
 from the variable otherwise (<code>a[i - 1]</code>, <code>a[2 * i]</code>), a bound that is
 another variable, a test on another collection: each keeps its check.</p>
 <p>An index the source proves out of range is an error, not a check that
@@ -1736,8 +1742,9 @@ on amd64 and arm64 to it. std/crypto/subtle has the forms over
 secrets: <code>choose_secret</code> by a mask, <code>equal_secrets</code> giving one, <code>lookup</code>
 of a row of a table, and the <code>barrier</code> and <code>mask_of</code> they are made of,
 which both backends write in place of a call. The wipe of secret
-storage is in, in both backends. The timing tests are not yet
-(docs/secrets.md, steps 5 to 8).</p>
+storage is in, in both backends, and so is the statistical test of
+time, <code>@ct_test</code> (§8.5); the library's constant-time packages are not
+yet written over secrets (docs/secrets.md, steps 6 to 8).</p>
 <h2 id="5-strings"><a href="#5-strings">5. Strings</a></h2>
 <p>The deciding question is whether <code>string</code> guarantees valid UTF-8. Rust says
 yes and pays with <code>OsStr</code>, <code>Path</code>, <code>CStr</code>, and the conversions between them,
@@ -1976,9 +1983,32 @@ same. Borrows of anything, arithmetic, arrays and structs of scalars,
 indexing and the builtins that only read keep it, and
 <code>List.push_within(x) -&gt; Result[(), T]</code> pushes into the room the list
 already has and hands <code>x</code> back when there is none. The error names the
-allocation before any release on the way. <code>@nopanic</code> and <code>@realtime</code>
-are reserved for the same treatment (docs/effects.md) and are refused
-until checked.</p>
+allocation before any release on the way.</p>
+<p>**<code>@nopanic</code> is a checked promise that a function never panics.** It
+is inferred and declared as the other two are, and implies
+<code>@noalloc</code>, since running out of memory is a panic. No check of §2.6
+is turned off: every check in the function's reach must be one the
+source proves, or be written in a form that has none. So <code>+</code>, <code>-</code> and
+<code>*</code> on integers are refused unless the result is a constant, in favour
+of <code>T.wrapping_add(a, b)</code> and <code>T.checked_add(a, b)</code>; so is a negation
+of a signed integer; a division or a remainder needs a divisor that is
+a constant other than zero (and other than -1 for a signed <code>/</code>), or a
+variable a test proves not zero, or for a signed <code>/</code> at least 1
+(<code>if d &lt; 1 { return }</code>); a shift needs a constant count below the
+width, a count masked by one, or an unsigned count a test bounds; a
+conversion that may not fit is written <code>T.truncate(x)</code> or
+<code>T.saturate(x)</code>; an index must be proven as in §2.6, a slice with
+bounds and a map read by key are refused, as are a borrow through a
+<code>ref mut</code> handle (its count panics on a conflict), a send (on a closed
+channel it panics), <code>panic</code>, <code>assert</code> and <code>x or panic(..)</code>. The stack
+check of a prologue panics too, so a <code>@nopanic</code> function may not
+recurse, call a function value or a method through an interface or a
+bound, or call a generic function, and what it reaches has no stack
+check of its own: it is entered through a check that the stack its
+whole chain may use, bounded from the source, is there, which a
+<code>@nopanic</code> caller does not repeat. The builtins that cannot panic are
+declared <code>@nopanic</code>. <code>@realtime</code> is reserved for the same treatment
+(docs/effects.md) and is refused until checked.</p>
 <h3 id="62-scheduler"><a href="#62-scheduler">6.2 Scheduler</a></h3>
 <p>M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking
 I/O is integrated with the scheduler through the platform's readiness
@@ -3423,6 +3453,23 @@ them. An input that makes the function fail is written to
 ends in, so the tests run it from then on. <code>-fuzztime=D</code> stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.</p>
+<p>A timing test is a <code>@ct_test(N)</code> function, N an integer literal from 1
+to 2^20, with one <code>string</code> parameter, the input, and a result as a
+<code>@test</code> has. The tests run it twice, on N zero bytes and on N random
+ones. <code>deox test -ct DIR</code> then times each in a process of its own, as
+the benchmarks are, built as <code>deox build</code> builds: on inputs of the two
+classes, the class of each call chosen at random and the inputs of a
+round of calls made before the first is timed, it reads the processor's
+cycle counter around each call (<code>rdtsc</code> on amd64, <code>cntvct_el0</code> on
+arm64, the monotonic clock elsewhere), drops the times above the
+slowest tenth of the first ten thousand calls, and compares the classes
+by Welch's t-test. The test fails when |t| exceeds 10, as dudect takes
+a leak to show, and passes when <code>-cttime=D</code> (ten seconds by default)
+runs out first; an error the function returns fails it too. A pass is
+evidence about this machine, not a proof, and a busy machine fails what
+a quiet one passes, which is why the timing is asked for. It is the
+check of time behind the rules of secrets (§4.6); the targets without
+the hosted runtime run no timing tests.</p>
 <p>A test may run under the simulated scheduler (§6.2), once per seed.
 <code>deox test -sched=seed:N DIR</code> runs every test under the seed <code>N</code>, and
 <code>-sched=seeds:K</code> under each of the seeds 1 to <code>K</code>. A test written
@@ -3959,6 +4006,23 @@ directories with two caches for each backend and compare. On macOS
 the linker signs a program under the name of the file it writes, so
 the driver has it write <code>a.out</code> and moves the file into place, and
 the comparison holds there too (docs/macos.md).</li>
+<li><strong>Hardened builds</strong> (docs/hardening.md). A program for a hosted
+target is built with the exploit mitigations of
+<code>target.HardenFlags</code> and <code>target.HardenLDFlags</code>, whatever the C
+compiler defaults to: on Linux, the BSDs and macOS stack canaries,
+<code>-fstack-protector-strong</code> for the runtime and <code>-fstack-protector</code>,
+the one for arrays, for the program's units, whose accesses are
+checked; on the ELF systems a position-independent
+executable with full RELRO (<code>-z relro -z now</code>) and a stack that is
+not executable; on Linux amd64 and arm64 stack clash probes, and in
+an optimised build <code>_FORTIFY_SOURCE=2</code>; on Windows ASLR with high
+entropy and DEP. The LLVM backend's functions carry the attributes
+that clang gives C compiled so (<code>ssp</code>, <code>probe-stack</code>). They
+lead the compiler's flags, so <code>$DEOX_CFLAGS</code> can take one back;
+<code>deox build -hardening=off</code> leaves them all out. A library
+(<code>-buildmode=c-archive</code>) gets the compile flags alone, <code>-fPIC</code>
+for <code>-fPIE</code>, and the tests
+that <code>internal/testrun</code> builds get none.</li>
 <li><strong>Language server</strong> (<code>internal/lsp</code>, <code>deox lsp</code>). The Language
 Server Protocol over standard input and output, with the JSON-RPC
 framing and the protocol's types written by hand, since the toolchain

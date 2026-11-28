@@ -237,7 +237,7 @@ and right-associative. On a type of the program's own, <code>+ - * / %</code>
 and unary <code>-</code> call its methods <code>add sub mul div rem neg</code>, and <code>==</code>
 and <code>&lt;</code> call <code>equals</code> and <code>compare</code>. SYNTAX §14.</p>
 <p>Attributes stand before a declaration; the set is closed:
-<code>@test</code>, <code>@bench</code>, <code>@fuzz</code> (test functions), <code>@inline</code>, <code>@noinline</code>,
+<code>@test</code>, <code>@bench</code>, <code>@fuzz</code>, <code>@ct_test(n)</code> (test functions), <code>@inline</code>, <code>@noinline</code>,
 <code>@cold</code>, <code>@deprecated("why")</code>, <code>@nonexhaustive</code> (an enum callers must
 match with <code>_</code>), <code>@embed("file")</code> (a <code>let</code> holding a file's bytes),
 <code>@tag("json", "id")</code> (on a field, for reflective code), <code>@c</code>,

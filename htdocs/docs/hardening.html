@@ -28,9 +28,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hardening.md</b></nav>
 <main>
 <h1 id="hardened-builds-a-design-sketch"><a href="#hardened-builds-a-design-sketch">Hardened builds: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is built: the C
-backend passes the C compiler no hardening flag of its own, and a
-program gets whatever the compiler on the machine defaults to. It is
+<p>Status: a sketch, being built step by step. Step 1 is done: a
+program is built with stack canaries and, on the ELF systems, as a PIE
+with full RELRO, whatever the C compiler defaults to; its <em>Done</em>
+paragraph says how it is tested. The rest is not built. It is
 written to find out which of the exploit mitigations OpenBSD built
 into its compiler, linker and loader fit deox, what each costs, and
 which are on by default, behind a flag, or not taken. Issue #146.</p>
@@ -226,14 +227,11 @@ amd64, where most of these flags change something.</p>
 <p>The stripped sizes did not move by more than one 16 KiB page of
 Mach-O (105 KiB to 138 KiB, as today). Every program is within the
 noise of a machine at load average 80 but binarytrees, 11% slower
-with canaries: it is allocation and release, in the runtime's C,
-whose functions have the local arrays and addresses the strong
-variant guards. Step 1 measures it again, idle, and on Linux, where
-PIE, RELRO and <code>_FORTIFY_SOURCE</code> also change something (on macOS
-PIE is already so, and Apple's clang already protects some
-functions). Immediate binding costs at start-up, in proportion to
-the symbols the program imports from shared libraries; step 1
-measures it with docs/startup.md's timings.</p>
+with canaries. Step 1 found why, and what it costs on Linux, in its
+<em>Done</em> paragraph: the strong variant also guards every function that
+takes a local's address, which generated C does at nearly every call,
+so the program's own units get the variant for arrays and the
+runtime the strong one, and the cost is gone.</p>
 <table>
 <thead>
 <tr><th>Item</th><th>Decision</th></tr>
@@ -242,9 +240,9 @@ measures it with docs/startup.md's timings.</p>
 <tr><td>PIE</td><td><strong>on by default</strong>, every hosted target</td></tr>
 <tr><td><code>-z relro -z now</code></td><td><strong>on by default</strong>, ELF targets</td></tr>
 <tr><td><code>-z noexecstack</code></td><td><strong>on by default</strong>, ELF targets</td></tr>
-<tr><td><code>-fstack-protector-strong</code></td><td><strong>on by default</strong>, hosted targets but Windows</td></tr>
-<tr><td><code>-D_FORTIFY_SOURCE=2</code></td><td><strong>on by default</strong>, glibc and OpenBSD, not in a debug build</td></tr>
-<tr><td><code>-fstack-clash-protection</code></td><td><strong>on by default</strong>, Linux and FreeBSD</td></tr>
+<tr><td><code>-fstack-protector-strong</code></td><td><strong>on by default</strong> for the runtime, hosted targets but Windows; <code>-fstack-protector</code> for the program's units</td></tr>
+<tr><td><code>-D_FORTIFY_SOURCE=2</code></td><td><strong>on by default</strong>, Linux, in an optimised build</td></tr>
+<tr><td><code>-fstack-clash-protection</code></td><td><strong>on by default</strong>, Linux amd64 and arm64</td></tr>
 <tr><td><code>-fcf-protection=branch</code>, <code>-mbranch-protection=standard</code></td><td><strong>on by default</strong> once the runtime's assembly has its landing pads (step 2)</td></tr>
 <tr><td>shadow stacks: CET, shadow call stack</td><td><strong>not now</strong>: the runtime's stack switch would have to switch them (open question)</td></tr>
 <tr><td>RETGUARD</td><td><strong>OpenBSD's compiler's</strong>: nothing for deox to do</td></tr>
@@ -267,31 +265,39 @@ measures it with docs/startup.md's timings.</p>
 <tr><th>Target</th><th>Compile</th><th>Link</th></tr>
 </thead>
 <tbody>
-<tr><td>linux, freebsd, netbsd, openbsd</td><td><code>-fPIE -fstack-protector-strong</code>, <code>-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2</code> (glibc and OpenBSD), <code>-fstack-clash-protection</code> (Linux, FreeBSD)</td><td><code>-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack</code></td></tr>
+<tr><td>linux, freebsd, netbsd, openbsd</td><td><code>-fPIE -fstack-protector-strong</code>; on Linux <code>-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2</code>, and <code>-fstack-clash-protection</code> on amd64 and arm64</td><td><code>-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack</code></td></tr>
 <tr><td>darwin</td><td><code>-fstack-protector-strong</code></td><td>nothing: PIE is the platform's</td></tr>
 <tr><td>windows</td><td>nothing</td><td><code>-Wl,--dynamicbase,--high-entropy-va,--nxcompat</code>, defaults since binutils 2.36, written so an older one gets them</td></tr>
 <tr><td>wasi, none</td><td>nothing</td><td>nothing</td></tr>
 </tbody>
 </table>
 <ul>
+<li><code>_FORTIFY_SOURCE</code> on Linux alone: OpenBSD's libc has no checked
+variants, and musl ignores the macro. Stack clash probes on amd64
+and arm64 alone, where gcc and clang both have them; Apple's clang
+ignores the flag on arm64, with a warning.</li>
 <li><code>-U</code> first, because a compiler that already defines
 <code>_FORTIFY_SOURCE</code> (Ubuntu's gcc does) warns of a redefinition.
 Level 2, not 3: 3 needs gcc 12 or clang 16 and costs more for checks
 the runtime's C does not need, its sizes being known.</li>
 <li>A debug build gets them too, but <code>_FORTIFY_SOURCE</code>, which glibc
-refuses without optimisation.</li>
-<li>A <code>-fast</code> build compiled by tcc gets none: tcc knows none of them.
-A <code>-fast</code> build is never a release.</li>
+refuses without optimisation; so does a <code>-fast</code> one, which is never
+a release. What tcc compiles there gets none, tcc knowing none of
+them, and is linked without <code>-pie</code>, its objects not being
+position-independent.</li>
 <li>Windows has no stack protector by default because mingw-w64's needs
 libssp on some distributions, which deox would then have to find.</li>
 <li>The LLVM backend gets the same: <code>-fPIE</code> (which clang does honour on
-IR, since it is the relocation model), the <code>sspstrong</code> attribute on
-every function, and <code>"probe-stack"="inline-asm"</code> where the C has
-stack clash probes.</li>
-<li>A library (<code>-buildmode=c-archive</code>) gets the compile flags, not the
-link ones: the program that links it decides.</li>
-<li><code>$DEOX_CFLAGS</code> is put before the defaults today; it moves after
-them, so that <code>-fno-stack-protector</code> there wins.</li>
+IR, since it is the relocation model), the stack protector's
+attribute on every function, and <code>"probe-stack"="inline-asm"</code> where
+the C has stack clash probes.</li>
+<li>A library (<code>-buildmode=c-archive</code>) gets the compile flags, with
+<code>-fPIC</code> for <code>-fPIE</code> since it may be linked into a shared library,
+and not the link ones: the program that links it decides.</li>
+<li>They lead the compiler's arguments, before <code>$DEOX_CFLAGS</code>, so that
+<code>-fno-stack-protector</code> there wins.</li>
+<li>The tests <code>internal/testrun</code> builds for the Go test suite get none:
+they are not shipped.</li>
 <li>**<code>-hardening=off</code>** builds without any of them, for measuring and
 for a host that cannot link them; it is in the cache key like every
 flag. No finer switch: a user who wants one has <code>$DEOX_CFLAGS</code>.</li>
@@ -374,7 +380,8 @@ the flag stays one <code>$DEOX_CFLAGS</code> away.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li><strong>The default flags.</strong> <code>target.HardenFlags</code> and
+<li>
+<p><strong>The default flags.</strong> <code>target.HardenFlags</code> and
 <code>target.HardenLDFlags</code> (internal/target/cc.go), beside <code>CFlags</code> and
 <code>LDFlags</code>, by the table above; added in <code>build</code> (cmd/deox/main.go)
 after <code>$DEOX_CFLAGS</code> moves; the LLVM backend's <code>sspstrong</code> and
@@ -385,7 +392,35 @@ Linux build checked with <code>readelf</code> for <code>DYN</code>, <code>GNU_RE
 <code>BIND_NOW</code> and a stack that is not executable, and with <code>nm</code> for
 <code>__stack_chk_fail</code>, under both backends; a cross build for each
 hosted target that links. bench/RESULTS.md gets the measurement on
-Linux amd64.</li>
+Linux amd64.</p>
+<p><em>Done.</em> <code>target.HardenFlags</code> and <code>target.HardenLDFlags</code>
+(internal/target/cc.go) are the table above, and <code>build</code>
+(cmd/deox/main.go) puts them before <code>$DEOX_CFLAGS</code> and the rest, and
+the link's after the target's own; <code>-hardening=off</code> (or <code>=on</code>) is a
+flag of <code>deox build</code>. The measurement changed one line of the
+design: <code>-fstack-protector-strong</code> also guards every function that
+takes a local's address, and generated C takes one at nearly every
+call that passes an aggregate, so on Linux arm64 it made
+binarytrees 13% slower and strings and lisp 4 to 5%. The units of
+the program are compiled with <code>-fstack-protector</code> instead, the one
+for arrays (<code>unitProtector</code>), and the runtime keeps the strong one:
+deoxlang's own accesses are checked, and what canaries are left to
+catch is C writing past an array. Then every program of <code>bench/</code>
+is within 2% of <code>-hardening=off</code>, run interleaved ten times on
+Linux arm64 under Docker, and its stripped size is 800 bytes
+smaller (bench/RESULTS.md). The LLVM backend's functions get <code>ssp</code>
+and <code>probe-stack</code> through <code>cgen.FunctionAttrs</code> (<code>hardenAttrs</code>), and
+its IR is compiled <code>-fPIE</code>. <code>TestHardenFlags</code> holds the table per
+target; <code>TestHardenedELF</code> reads a Linux build under both backends
+with <code>debug/elf</code> for <code>ET_DYN</code>, <code>PT_GNU_RELRO</code>, <code>BIND_NOW</code>, a
+<code>PT_GNU_STACK</code> that is not executable and an import of
+<code>__stack_chk_fail</code>, and runs it and a <code>-hardening=off</code> build;
+<code>TestHardenAttrs</code> checks the attributes and that only
+<code>HardenFlags</code>' protector is the one for arrays. Not checked here:
+a link for every other hosted target, left to CI's cross jobs, and
+a measurement on amd64, which this machine runs only under
+emulation.</p>
+</li>
 <li><strong>Landing pads.</strong> <code>endbr64</code> and <code>bti c</code> in the runtime's assembly,
 the property notes, the IR module flags, and the two flags on by
 default. Tests: <code>objdump</code> of an amd64 and an arm64 build, under

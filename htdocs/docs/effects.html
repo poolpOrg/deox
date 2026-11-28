@@ -28,11 +28,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>effects.md</b></nav>
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built", the attributes with the inference of <code>@noblock</code>, and
-<code>@noalloc</code>, are done, and their <em>Done</em> paragraphs say what was built
-and how it is tested; steps 3 to 9 are not built, and <code>@nopanic</code> and
-<code>@realtime</code> are refused with the step that will check them. It is
+<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+would be built", the attributes with the inference of <code>@noblock</code>,
+<code>@noalloc</code> and <code>@nopanic</code>, are done, and their <em>Done</em> paragraphs say
+what was built and how it is tested; steps 4 to 9 are not built, and
+<code>@realtime</code> is refused with the step that will check it. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -395,14 +395,71 @@ borrowed loops, <code>push_within</code>, a lent interface value) and by
 of four prelude builtins; std/prelude's <code>push_within</code> test runs a
 <code>@noalloc</code> caller under both backends.</p>
 </li>
-<li>**<code>@nopanic</code>.** The bounds pass gains facts about divisors, shift
+<li>
+<p>**<code>@nopanic</code>.** The bounds pass gains facts about divisors, shift
 counts and <code>mut</code> slice parameters never assigned whole; unproven
 traps, recursion and unknown callees are refused; both backends
 move the stack check to the caller and skip the frame
 registration. Test: <code>TestEffects</code> for each trap; <code>TestNopanicStack</code>
 in internal/cgen/cgen_test.go reads the C and the IR for the
 caller's check and the callee's missing prologue, and runs a deep
-chain to see the caller's check fire.</li>
+chain to see the caller's check fire.</p>
+<p><em>Done.</em> <code>@nopanic</code> is the third effect of <code>effects.go</code>, inferred
+over the same call graph, and it implies <code>@noalloc</code>: every source
+that breaks <code>@noalloc</code> breaks it, and a declaration that says
+<code>@nopanic</code> keeps both. <code>internal/checker/nopanic.go</code> adds the
+checks that may fail: <code>+</code>, <code>-</code> and <code>*</code> on integers or integer
+lanes, and their assignment forms, unless the checker folds the
+result to a constant (the error names the <code>wrapping_</code> and
+<code>checked_</code> forms); a negation of a signed integer; a division, a
+remainder or a shift that the bounds pass did not prove
+(<code>Info.SafeOps</code>); a conversion that may not fit (named with
+<code>truncate</code> and <code>saturate</code>); an index not in <code>Info.InBounds</code>, a
+slice with a bound, <code>m[k]</code> read on a map; a field or a method
+reached through a <code>ref mut</code> handle; a send; <code>panic</code> and <code>assert</code>,
+which the error names as such; a call of a generic function,
+whose stack bound is per instance until step 6; and every call on
+a cycle, found by strongly connected components, each call that
+leads back being the error. The bounds pass learns three facts. A
+divisor <code>d</code> is not zero after <code>if d == 0 { return }</code>, in
+<code>if d != 0 { .. }</code> and on the right of <code>d != 0 &amp;&amp; ..</code>, and a signed
+one is at least 1 after <code>if d &lt; 1 { return }</code> and its kin: a
+signed <code>/</code> needs that, since <code>T.min / -1</code> traps, and <code>%</code> and an
+unsigned <code>/</code> only the first. A shift count is proven by a constant
+below the width, a mask by one, <code>n &amp; 63</code>, or an unsigned <code>n</code> below
+the width by a test. A <code>mut</code> slice parameter is a collection the
+facts may be about, as a local is: its length changes only by an
+assignment of the whole slice or a <code>&amp;buf</code>, which ends the facts
+about it, so <code>Biquad.run</code> above is accepted as written. The prelude
+builtins that cannot panic (<code>List.len</code>, <code>get</code>, <code>pop</code>,
+<code>push_within</code>, <code>Map.len</code>, <code>strbuf.len</code>, <code>get</code>, <code>as_bytes</code>, <code>swap</code>,
+<code>replace</code>) and every builtin of std/math are declared <code>@nopanic</code>.
+What a <code>@nopanic</code> function reaches is listed in
+<code>Info.NoPanicCalls</code>, with what each calls, and both backends emit
+each such function as a body without a stack check or a frame
+registration on the pad stack, <code>NAME_np</code> in C and <code>@ll_NAME</code> in
+IR, behind an entry under the usual name that checks its bound,
+<code>DX_STACK_NEED(n)</code> (deox.h, and deox_free.h for a freestanding
+build): the stride's mask says there is room, or
+<code>dx_stack_remaining()</code> is asked near a stride's end. The bound is
+the function's frame, taken from its source as <code>leaf.go</code> takes a
+leaf's, plus the most any callee needs. A function of the set
+calls another's body directly; every other caller goes through the
+entry, which C inlines into it, and an IR caller emits the check
+itself before the call, so a function value, an interface table, a
+drop and C go through a check whatever calls them. <code>deox build</code>
+does not report the bounds yet; step 9's interrupt handler needs
+them. Tested by <code>internal/checker/testdata/err/nopanic.dx</code>, one
+function per trap and the accepted forms of each, which
+<code>TestEffectsNoPanic</code> reads for the inferred effect and the reach;
+by <code>TestNopanicStack</code> in internal/cgen, which reads the C and the
+IR of <code>internal/cgen/testdata/nopanic.dx</code> for bodies without a
+check or a pad, direct calls between them and checked entries, and
+runs both backends' builds: a function whose bound is larger than
+a task's stack runs on one made large enough, and on a 256 KiB
+stack its caller's check panics with <code>stack overflow</code> before it
+runs.</p>
+</li>
 <li>**<code>@realtime</code>.** Count traffic on shareable types, locks, system
 calls. Test: <code>TestEffects</code>; <code>Biquad</code> above accepted, and refused
 once it copies a string.</li>

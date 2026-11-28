@@ -38,6 +38,33 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-28-hardened-builds-by-default"><a href="#2026-11-28-hardened-builds-by-default">2026-11-28, hardened builds by default</a></h2>
+<p>A program is now built with stack canaries and, on ELF systems, as a
+PIE with full RELRO and a stack that is not executable
+(docs/hardening.md, step 1). Measured on Linux arm64 in Docker
+(<code>golang:1.26-bookworm</code>, gcc 12) on the M4 Pro, under load from other
+builds: each program built with <code>-hardening=off</code> and without, the two
+run alternately ten times, user time of the best run.</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right"><code>-hardening=off</code></th><th style="text-align:right">hardened</th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees 18</td><td style="text-align:right">0.932 s</td><td style="text-align:right">0.937 s</td></tr>
+<tr><td>nbody 5000000</td><td style="text-align:right">0.259 s</td><td style="text-align:right">0.259 s</td></tr>
+<tr><td>sieve 50000000</td><td style="text-align:right">0.320 s</td><td style="text-align:right">0.323 s</td></tr>
+<tr><td>hashmap 2000000</td><td style="text-align:right">0.339 s</td><td style="text-align:right">0.327 s</td></tr>
+<tr><td>strings 2000000</td><td style="text-align:right">0.613 s</td><td style="text-align:right">0.612 s</td></tr>
+<tr><td>dispatch 1000000</td><td style="text-align:right">0.143 s</td><td style="text-align:right">0.141 s</td></tr>
+<tr><td>lisp 25</td><td style="text-align:right">0.283 s</td><td style="text-align:right">0.288 s</td></tr>
+<tr><td>mandelbrot 2000</td><td style="text-align:right">0.310 s</td><td style="text-align:right">0.310 s</td></tr>
+</tbody>
+</table>
+<p>The stripped executables are some 800 bytes smaller hardened (138 KiB
+for binarytrees), and hello starts in 1.5 ms either way. Before the
+program's own units were given the stack protector for arrays instead
+of the strong one, binarytrees took 13% longer hardened, and strings
+and lisp 4 to 5%.</p>
 <h2 id="2026-11-28-deox-run-finds-a-script-by-its-own-key"><a href="#2026-11-28-deox-run-finds-a-script-by-its-own-key">2026-11-28, deox run finds a script by its own key</a></h2>
 <p>docs/startup.md (#77, step 2): <code>deox run FILE</code> keys a lone file that
 imports only the standard library by its bytes, the compiler and the

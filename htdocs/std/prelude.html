@@ -321,13 +321,13 @@ For bugs; a failure a caller could handle is a Result.</p>
 a secret be seen is a call of this function, which <code>grep -n
 declassify</code> lists, as <code>grep -n unsafe</code> lists unsafe code.</p>
 <h3 id="swap"><a href="#swap">fn swap</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn swap[T](a: mut T, b: mut T)</pre>
 <p>Exchanges the values of two places: <code>swap(&amp;a, &amp;b)</code>, two fields,
 <code>swap(&amp;p.left, &amp;p.right)</code>, or two fields of the object behind a
 <code>ref mut</code> handle. Nothing is copied or dropped.</p>
 <h3 id="replace"><a href="#replace">fn replace</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>
 <p>Puts v in a place and returns what was there, which the caller now
 owns: the way to move a value out of a field, or of the object
@@ -478,7 +478,7 @@ pub fn (l: mut <a href="#List">List</a>[T]) push(x: own T)</pre>
 </div>
 <h4 id="List.push_within"><a href="#List.push_within">fn (List) push_within</a></h4>
 <div class="method">
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn (l: mut <a href="#List">List</a>[T]) push_within(x: own T) -&gt; <a href="#Result">Result</a>[(), T]</pre>
 <p>Appends x when the list has room for it, and hands it back as
 Err(x) when it is full: a push that never grows the list, and never
@@ -488,14 +488,14 @@ List.with_capacity gave and what the pops since have freed.</p>
 </div>
 <h4 id="List.get"><a href="#List.get">fn (List) get</a></h4>
 <div class="method">
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn (l: <a href="#List">List</a>[T]) get(i: size) -&gt; borrow <a href="#Option">Option</a>[T]</pre>
 <p>The element at i, borrowed from the list; None when i is len() or
 more.</p>
 </div>
 <h4 id="List.len"><a href="#List.len">fn (List) len</a></h4>
 <div class="method">
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn (l: <a href="#List">List</a>[T]) len() -&gt; size</pre>
 <p>The number of elements.</p>
 </div>
@@ -513,7 +513,7 @@ order.</p>
 </div>
 <h4 id="List.pop"><a href="#List.pop">fn (List) pop</a></h4>
 <div class="method">
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn (l: mut <a href="#List">List</a>[T]) pop() -&gt; <a href="#Option">Option</a>[T]</pre>
 <p>Removes and returns the last element.</p>
 </div>
@@ -713,7 +713,7 @@ pub fn (m: <a href="#Map">Map</a>[K, V]) get(k: K) -&gt; borrow <a href="#Option
 </div>
 <h4 id="Map.len"><a href="#Map.len">fn (Map) len</a></h4>
 <div class="method">
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn (m: <a href="#Map">Map</a>[K, V]) len() -&gt; size</pre>
 <p>The number of keys.</p>
 </div>
@@ -784,13 +784,13 @@ pub fn (b: mut <a href="#strbuf">strbuf</a>) push_rune(r: rune)</pre>
 </div>
 <h4 id="strbuf.len"><a href="#strbuf.len">fn (strbuf) len</a></h4>
 <div class="method">
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn (b: <a href="#strbuf">strbuf</a>) len() -&gt; size</pre>
 <p>The bytes so far.</p>
 </div>
 <h4 id="strbuf.get"><a href="#strbuf.get">fn (strbuf) get</a></h4>
 <div class="method">
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn (b: <a href="#strbuf">strbuf</a>) get(i: size) -&gt; <a href="#Option">Option</a>[u8]</pre>
 <p>The byte at i of what has been pushed so far, or None past the end.</p>
 </div>
@@ -862,7 +862,7 @@ left as it is. Bounds are checked as a slice&#39;s are.</p>
 </div>
 <h4 id="strbuf.as_bytes"><a href="#strbuf.as_bytes">fn (strbuf) as_bytes</a></h4>
 <div class="method">
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn (b: <a href="#strbuf">strbuf</a>) as_bytes() -&gt; borrow []u8</pre>
 <p>The bytes so far as a slice, without a copy. The slice borrows the
 builder: nothing can be pushed while it is in use.</p>

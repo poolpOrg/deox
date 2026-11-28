@@ -92,135 +92,135 @@ math.pi</code></pre>
 <p>The base of the natural logarithm.</p>
 <h2>Functions</h2>
 <h3 id="sqrt"><a href="#sqrt">fn sqrt</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn sqrt[U: unit](x: f64[U**2]) -&gt; f64[U]</pre>
 <p>The square root of x; NaN for a negative x. It keeps units: the
 root of an f64[m**2] is an f64[m], and of an f64 an f64.</p>
 <h3 id="pow"><a href="#pow">fn pow</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn pow(x: f64, y: f64) -&gt; f64</pre>
 <p>x raised to the power y. pow(x, 0.0) is 1 for every x, and a
 negative x with a y that is not a whole number gives NaN.</p>
 <h3 id="abs"><a href="#abs">fn abs</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn abs(x: f64) -&gt; f64</pre>
 <p>x without its sign. For an int, iabs.</p>
 <h3 id="floor"><a href="#floor">fn floor</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn floor(x: f64) -&gt; f64</pre>
 <p>The largest whole number not above x: floor(-2.7) is -3.</p>
 <h3 id="ceil"><a href="#ceil">fn ceil</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn ceil(x: f64) -&gt; f64</pre>
 <p>The smallest whole number not below x: ceil(-2.7) is -2.</p>
 <h3 id="round"><a href="#round">fn round</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn round(x: f64) -&gt; f64</pre>
 <p>The whole number nearest x, halves away from zero: round(2.5) is 3
 and round(-2.5) is -3.</p>
 <h3 id="sin"><a href="#sin">fn sin</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn sin(x: f64) -&gt; f64</pre>
 <p>The sine of x, x in radians.</p>
 <h3 id="cos"><a href="#cos">fn cos</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn cos(x: f64) -&gt; f64</pre>
 <p>The cosine of x, x in radians.</p>
 <h3 id="tan"><a href="#tan">fn tan</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn tan(x: f64) -&gt; f64</pre>
 <p>The tangent of x, x in radians.</p>
 <h3 id="atan2"><a href="#atan2">fn atan2</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn atan2(y: f64, x: f64) -&gt; f64</pre>
 <p>The angle in radians of the point (x, y) from the positive x axis,
 within -pi..=pi. The first argument is y.</p>
 <h3 id="exp"><a href="#exp">fn exp</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn exp(x: f64) -&gt; f64</pre>
 <p>e raised to the power x.</p>
 <h3 id="log"><a href="#log">fn log</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn log(x: f64) -&gt; f64</pre>
 <p>The natural logarithm of x; negative infinity for 0, NaN for a
 negative x.</p>
 <h3 id="log2"><a href="#log2">fn log2</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn log2(x: f64) -&gt; f64</pre>
 <p>The base-2 logarithm of x; negative infinity for 0, NaN for a
 negative x.</p>
 <h3 id="fmin"><a href="#fmin">fn fmin</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn fmin(x: f64, y: f64) -&gt; f64</pre>
 <p>The smaller of x and y; when one is NaN, the other. For ints, imin.</p>
 <h3 id="fmax"><a href="#fmax">fn fmax</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn fmax(x: f64, y: f64) -&gt; f64</pre>
 <p>The larger of x and y; when one is NaN, the other. For ints, imax.</p>
 <h3 id="trunc"><a href="#trunc">fn trunc</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn trunc(x: f64) -&gt; f64</pre>
 <p>x without its fraction, rounding toward zero: trunc(-2.7) is -2.</p>
 <h3 id="cbrt"><a href="#cbrt">fn cbrt</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn cbrt(x: f64) -&gt; f64</pre>
 <p>The cube root of x, defined for a negative x too: cbrt(-8.0) is -2.</p>
 <h3 id="hypot"><a href="#hypot">fn hypot</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn hypot(x: f64, y: f64) -&gt; f64</pre>
 <p>The square root of x*x + y*y, computed without overflowing in the
 squares.</p>
 <h3 id="fmod"><a href="#fmod">fn fmod</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn fmod(x: f64, y: f64) -&gt; f64</pre>
 <p>The remainder of x / y with the sign of x, as C&#39;s fmod; <code>%</code> is for integers.</p>
 <h3 id="fma"><a href="#fma">fn fma</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn fma(x: f64, y: f64, z: f64) -&gt; f64</pre>
 <p>x * y + z rounded once, as C&#39;s fma: the fused multiply-add, which
 <code>x * y + z</code> never is (SPEC §4.3), since that rounds twice.</p>
 <h3 id="asin"><a href="#asin">fn asin</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn asin(x: f64) -&gt; f64</pre>
 <p>The angle in radians whose sine is x, within -pi/2..=pi/2; NaN for
 x outside -1..=1.</p>
 <h3 id="acos"><a href="#acos">fn acos</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn acos(x: f64) -&gt; f64</pre>
 <p>The angle in radians whose cosine is x, within 0..=pi; NaN for x
 outside -1..=1.</p>
 <h3 id="atan"><a href="#atan">fn atan</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn atan(x: f64) -&gt; f64</pre>
 <p>The angle in radians whose tangent is x, within -pi/2..=pi/2.</p>
 <h3 id="sinh"><a href="#sinh">fn sinh</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn sinh(x: f64) -&gt; f64</pre>
 <p>The hyperbolic sine of x.</p>
 <h3 id="cosh"><a href="#cosh">fn cosh</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn cosh(x: f64) -&gt; f64</pre>
 <p>The hyperbolic cosine of x.</p>
 <h3 id="tanh"><a href="#tanh">fn tanh</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn tanh(x: f64) -&gt; f64</pre>
 <p>The hyperbolic tangent of x.</p>
 <h3 id="log10"><a href="#log10">fn log10</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn log10(x: f64) -&gt; f64</pre>
 <p>The base-10 logarithm of x; negative infinity for 0, NaN for a
 negative x.</p>
 <h3 id="exp2"><a href="#exp2">fn exp2</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn exp2(x: f64) -&gt; f64</pre>
 <p>2 raised to the power x.</p>
 <h3 id="nan"><a href="#nan">fn nan</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn nan() -&gt; f64</pre>
 <p>A not-a-number value. It is unequal to everything, itself included:
 test for one with is_nan.</p>
 <h3 id="inf"><a href="#inf">fn inf</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn inf() -&gt; f64</pre>
 <p>Positive infinity; 0.0 - inf() is the negative one.</p>
 <h3 id="is_nan"><a href="#is_nan">fn is_nan</a></h3>
@@ -255,16 +255,16 @@ pub fn inf() -&gt; f64</pre>
 <p>base to the power exp, exp not negative; traps on overflow. It is
 int.pow(base, exp as u64), which takes the exponent as a u64.</p>
 <h3 id="popcount"><a href="#popcount">fn popcount</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn popcount(x: u64) -&gt; int</pre>
 <p>The number of one bits in x.</p>
 <h3 id="leading_zeros"><a href="#leading_zeros">fn leading_zeros</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn leading_zeros(x: u64) -&gt; int</pre>
 <p>The number of zero bits above the highest one bit of x as 64 bits;
 64 for 0.</p>
 <h3 id="trailing_zeros"><a href="#trailing_zeros">fn trailing_zeros</a></h3>
-<pre>@noalloc @noblock
+<pre>@noalloc @nopanic @noblock
 pub fn trailing_zeros(x: u64) -&gt; int</pre>
 <p>The number of zero bits below the lowest one bit of x; 64 for 0.</p>
 </main>
