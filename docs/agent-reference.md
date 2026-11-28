@@ -1,10 +1,11 @@
 # A reference for agents: a design sketch
 
-Status: a sketch, not yet built. It is written to find out whether
-deoxlang can keep one of the promises of SPEC §1, goal 5, "a single
-reference document that fits in a context window", in a form that
-cannot drift from the language and whose usefulness is measured rather
-than assumed. Issue #68.
+Status: a sketch, being built step by step. Step 1 is done; its
+*Done* paragraph says what was built and how it is tested. It is
+written to find out whether deoxlang can keep one of the promises of
+SPEC §1, goal 5, "a single reference document that fits in a context
+window", in a form that cannot drift from the language and whose
+usefulness is measured rather than assumed. Issue #68.
 
 ## Why
 
@@ -108,11 +109,9 @@ by itself:
   `SYNTAX §14` names a heading that exists.
 - **The budget holds.** The test fails when the page passes its byte
   budget. Bytes stand in for tokens because the module has no
-  dependencies and no tokenizer; the ratio was measured once with the
-  API's token counter on SPEC.md and the tutorial (see "Measuring"),
-  and the budget is set at fifteen thousand tokens at that ratio, with
-  the measured count of the page recorded in its status line by the
-  eval.
+  dependencies and no tokenizer; the ratio is measured with the
+  API's token counter (see "Measuring"), and the budget is set at
+  fifteen thousand tokens at that ratio.
 
 What cannot be checked mechanically is whether the prose states a rule
 correctly. That is what the eval is for.
@@ -209,6 +208,23 @@ Each step stands alone, with its own test:
    `TestReferencePointers` (every `SPEC §` and `SYNTAX §` resolves).
    Test: those three, and the existing block checks over the new
    samples, including `fails=` blocks for the mistakes table.
+
+   *Done.* docs/reference.md is some 31 KB, sections 1 to 9: a
+   program that shows the syntax, types and ownership, collections,
+   errors, concurrency, the library by hand, modules and tests, unsafe
+   code and C, and seventeen mistakes from other languages, each a
+   program under docs/reference/code/mistakes/ shown with what the
+   compiler prints. The tests are in internal/tutorial/reference_test.go;
+   the keywords come from `token.Words` and the attributes from
+   `checker.Attributes`, both new, less `@builtin`, `@shareable` and
+   `@copyable`, which only the library writes. The budget is 52,000
+   bytes, fifteen thousand tokens at 3.5 bytes a token, a ratio not yet
+   measured: step 4 measures it. TestBlocks no longer asks the formatter
+   about a program a page shows failing, since some of the mistakes do
+   not parse. Nine of the seventeen errors are not instructions yet:
+   `x := 1`, `List<int>()`, an `impl` block, `|x| x * 2`, `c ? a : b`,
+   a C `for`, `fmt.Println`, `.unwrap()` and an `int` index each get a
+   parse or type error that does not say what to write.
 2. **`deox doc -brief` and the generated library section.** A flag that
    prints, for the names given, the signature and the first sentence of
    the doc comment, one declaration a line; the markers above, and the
