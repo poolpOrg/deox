@@ -194,8 +194,8 @@ The rules the program above follows:
   suffix: its type comes from where it stands. SPEC §4.2.
 
 The keywords are `fn let mut pub if else for while loop match return
-break continue spawn select case chan defer errdefer unsafe extern own
-ref weak discard or true false nil`, and `var` is reserved. These are
+break continue spawn select case chan defer errdefer unsafe asm extern
+own ref weak discard or true false nil`, and `var` is reserved. These are
 keywords only where a declaration or clause expects them, and names
 elsewhere: `type struct enum interface import unit with from in link
 borrow default where`.
@@ -652,8 +652,11 @@ Raw pointers `*T` and `*mut T`, `nil`, and calls into C live in
 with `link "m"`; `import "zlib.h"` reads a C header with clang instead,
 and `deox bind HEADER` prints declarations to keep. C's types are in
 `ffi` (`ffi.c_int`, `ffi.to_cstring(s)`). A result that borrows from
-one of several parameters names it: `-> borrow Row from a`. SYNTAX §12,
-SPEC §9.
+one of several parameters names it: `-> borrow Row from a`. Inline
+assembly is an `asm { amd64 { "pause" } arm64 { "yield" } }` statement
+inside `unsafe`, a block per architecture with typed operands,
+`x = in(reg) v` and `out("rax") t`, named in the template as `{x}`.
+SYNTAX §12, SPEC §9, docs/asm.md.
 
 ## 9. Mistakes from other languages
 

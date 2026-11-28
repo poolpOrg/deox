@@ -46,7 +46,7 @@
 (defconst deox-keywords
   '("fn" "let" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
-    "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "extern"
+    "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "asm" "extern"
     "own" "ref" "mut" "weak" "discard" "or" "as")
   "The reserved words, less the three constants.
 The words that open a declaration (type, struct, enum, interface,
@@ -57,7 +57,7 @@ import) are names anywhere else and are matched where they stand.")
 
 (defconst deox-builtin-types
   '("int" "uint" "size" "offset" "i8" "i16" "i32" "i64" "i128"
-    "u8" "u16" "u32" "u64" "u128" "f32" "f64"
+    "u8" "u16" "u32" "u64" "u128" "f32" "f64" "f16" "bf16"
     "bool" "rune" "string" "bytes" "strbuf" "never")
   "The types that have a name of their own in the language.")
 

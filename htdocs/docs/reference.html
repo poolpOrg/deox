@@ -211,8 +211,8 @@ it; the <code>//</code> comment that opens a file is the package's overview.</li
 suffix: its type comes from where it stands. SPEC §4.2.</li>
 </ul>
 <p>The keywords are <code>fn let mut pub if else for while loop match return
-break continue spawn select case chan defer errdefer unsafe extern own
-ref weak discard or true false nil</code>, and <code>var</code> is reserved. These are
+break continue spawn select case chan defer errdefer unsafe asm extern
+own ref weak discard or true false nil</code>, and <code>var</code> is reserved. These are
 keywords only where a declaration or clause expects them, and names
 elsewhere: <code>type struct enum interface import unit with from in link
 borrow default where</code>.</p>
@@ -608,8 +608,11 @@ deox get DIR            fetch dependencies into deox.lock and deox.sum</pre>
 with <code>link "m"</code>; <code>import "zlib.h"</code> reads a C header with clang instead,
 and <code>deox bind HEADER</code> prints declarations to keep. C's types are in
 <code>ffi</code> (<code>ffi.c_int</code>, <code>ffi.to_cstring(s)</code>). A result that borrows from
-one of several parameters names it: <code>-&gt; borrow Row from a</code>. SYNTAX §12,
-SPEC §9.</p>
+one of several parameters names it: <code>-&gt; borrow Row from a</code>. Inline
+assembly is an <code>asm { amd64 { "pause" } arm64 { "yield" } }</code> statement
+inside <code>unsafe</code>, a block per architecture with typed operands,
+<code>x = in(reg) v</code> and <code>out("rax") t</code>, named in the template as <code>{x}</code>.
+SYNTAX §12, SPEC §9, docs/asm.md.</p>
 <h2 id="9-mistakes-from-other-languages"><a href="#9-mistakes-from-other-languages">9. Mistakes from other languages</a></h2>
 <p>Each block below is a program as an agent first writes it, and what the
 compiler says; the sentence above each block is the fix.</p>

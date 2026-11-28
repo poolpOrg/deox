@@ -1,0 +1,240 @@
+// Records as structs: each field from the column its csv tag or its
+// own name names, by code the compiler unrolls for each struct
+// (docs/reflection.md). The package overview says what a field may be.
+
+/// The next record as a T, or None after the last. The first call
+/// reads the header first, unless the reader already has one.
+pub fn (r: mut Reader[R]) decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> Result[Option[T], Error] {
+    r.read_header()?
+    let rec = match r.read()? {
+        Some(rec) => rec
+        None      => return Ok(None)
+    }
+    let line = r.start
+    return match r.header {
+        Some(h) => Ok(Some(from_record[T](h, rec, line)?))
+        None    => Ok(None)
+    }
+}
+
+/// Every record that is left, each as a T, after the header.
+pub fn (r: mut Reader[R]) decode_all[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> Result[List[T], Error] {
+    let mut out = List[T]()
+    while let Some(v) = r.decode[T]()? { out.push(v) }
+    return Ok(out)
+}
+
+/// The header, read as the first record if no record has been read
+/// yet; an empty list for an empty input.
+pub fn (r: mut Reader[R]) header() -> Result[List[string], Error] {
+    r.read_header()?
+    return match r.header {
+        Some(h) => Ok(h.copy())
+        None    => Ok(List[string]())
+    }
+}
+
+fn (r: mut Reader[R]) read_header() -> Result[(), Error] {
+    match r.header {
+        Some(_) => return Ok(())
+        None    => { }
+    }
+    match r.read()? {
+        Some(rec) => r.header = Some(rec)
+        None      => { }
+    }
+    return Ok(())
+}
+
+/// The records of a text with a header, each as a T.
+pub fn decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](text: string) -> Result[List[T], Error] {
+    let mut r = reader(io.string_reader(text))
+    return r.decode_all[T]()
+}
+
+// The column of header named name.
+fn index_of(header: []string, name: string) -> Option[size] {
+    for i in 0..header.len() {
+        if header[i] == name { return Some(i) }
+    }
+    return None
+}
+
+// The text of the column name in rec, or None when the header has no
+// such column or the tag leaves the field out. A record shorter than
+// the header, which Fields.Any lets through, has empty fields at its
+// end.
+fn cell(header: []string, rec: []string, name: string) -> Option[string] {
+    if name == "-" { return None }
+    let i = index_of(header, name) or return None
+    if i >= rec.len() { return Some("") }
+    return Some(rec[i].copy())
+}
+
+// The text of a field that is not an Option: its column must be there.
+fn must(header: []string, rec: []string, name: string, field: string) -> Result[string, Error] {
+    return match cell(header, rec, name) {
+        Some(t) => Ok(t)
+        None    => Err(Missing(field: field.copy(), column: name.copy()))
+    }
+}
+
+// The text of an Option field: None when empty or absent.
+fn maybe(header: []string, rec: []string, name: string) -> Option[string] {
+    let t = cell(header, rec, name) or return None
+    if t.len() == 0 { return None }
+    return Some(t)
+}
+
+fn bad(line: size, column: string, t: string, what: string) -> Error {
+    return Field(line: line, column: column.copy(), why: f"\"{t}\" is not {what}")
+}
+
+fn want_int(t: string, line: size, column: string) -> Result[int, Error] {
+    return match strings.parse_int(t) {
+        Some(n) => Ok(n)
+        None    => Err(bad(line, column, t, "an integer"))
+    }
+}
+
+fn want_f64(t: string, line: size, column: string) -> Result[f64, Error] {
+    return match strings.parse_float(t) {
+        Some(x) => Ok(x)
+        None    => Err(bad(line, column, t, "a number"))
+    }
+}
+
+fn want_bool(t: string, line: size, column: string) -> Result[bool, Error] {
+    let l = strings.to_lower(t)
+    if l == "true" { return Ok(true) }
+    if l == "false" { return Ok(false) }
+    return Err(bad(line, column, t, "true or false"))
+}
+
+fn want_decimal(t: string, line: size, column: string) -> Result[decimal.Decimal, Error] {
+    return match decimal.parse(t) {
+        Ok(d)  => Ok(d)
+        Err(_) => Err(bad(line, column, t, "a decimal"))
+    }
+}
+
+fn want_date(t: string, line: size, column: string) -> Result[time.Date, Error] {
+    return match time.parse(t) {
+        Some(d) => Ok(d)
+        None    => Err(bad(line, column, t, "a date"))
+    }
+}
+
+fn from_record[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](header: []string, rec: []string, line: size) -> Result[T, Error] {
+    return Ok(T{
+        for f in fields[T] {
+            let name = f.tag("csv") or f.name
+            f: match type f.type {
+                int                     => want_int(must(header, rec, name, f.name)?, line, name)?
+                i64                     => want_int(must(header, rec, name, f.name)?, line, name)? as i64
+                f64                     => want_f64(must(header, rec, name, f.name)?, line, name)?
+                bool                    => want_bool(must(header, rec, name, f.name)?, line, name)?
+                string                  => must(header, rec, name, f.name)?
+                decimal.Decimal         => want_decimal(must(header, rec, name, f.name)?, line, name)?
+                time.Date               => want_date(must(header, rec, name, f.name)?, line, name)?
+                Option[int]             => match maybe(header, rec, name) {
+                    Some(t) => Some(want_int(t, line, name)?)
+                    None    => None
+                }
+                Option[i64]             => match maybe(header, rec, name) {
+                    Some(t) => Some(want_int(t, line, name)? as i64)
+                    None    => None
+                }
+                Option[f64]             => match maybe(header, rec, name) {
+                    Some(t) => Some(want_f64(t, line, name)?)
+                    None    => None
+                }
+                Option[bool]            => match maybe(header, rec, name) {
+                    Some(t) => Some(want_bool(t, line, name)?)
+                    None    => None
+                }
+                Option[string]          => maybe(header, rec, name)
+                Option[decimal.Decimal] => match maybe(header, rec, name) {
+                    Some(t) => Some(want_decimal(t, line, name)?)
+                    None    => None
+                }
+                Option[time.Date]       => match maybe(header, rec, name) {
+                    Some(t) => Some(want_date(t, line, name)?)
+                    None    => None
+                }
+            }
+        }
+    })
+}
+
+/// Writes the header for T: each field's csv tag or name, in the
+/// order the fields are declared, those tagged "-" left out.
+pub fn (w: mut Writer[W]) write_header[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> Result[(), Error] {
+    let mut rec = List[string]()
+    for f in fields[T] {
+        let name = f.tag("csv") or f.name
+        if name != "-" { rec.push(name.copy()) }
+    }
+    return w.write(rec)
+}
+
+/// Writes v as one record, its fields in the order write_header names
+/// them; None is an empty field.
+pub fn (w: mut Writer[W]) encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](v: T) -> Result[(), Error] {
+    let mut rec = List[string]()
+    for f in fields[T] {
+        let name = f.tag("csv") or f.name
+        if name != "-" {
+            rec.push(match type f.type {
+                int | i64 | f64 | bool  => f"{f.get(v)}"
+                string                  => f.get(v).copy()
+                decimal.Decimal         => f.get(v).format()
+                time.Date               => date_text(f.get(v))
+                Option[int] | Option[i64] | Option[f64] | Option[bool] => match f.get(v) {
+                    Some(x) => f"{x}"
+                    None    => ""
+                }
+                Option[string]          => match f.get(v) {
+                    Some(x) => x.copy()
+                    None    => ""
+                }
+                Option[decimal.Decimal] => match f.get(v) {
+                    Some(x) => x.format()
+                    None    => ""
+                }
+                Option[time.Date]       => match f.get(v) {
+                    Some(x) => date_text(x)
+                    None    => ""
+                }
+            })
+        }
+    }
+    return w.write(rec)
+}
+
+/// The text of rows with a header, as write_header and encode write
+/// them with the default options.
+pub fn encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -> string {
+    let mut w = writer(StringSink{ sb: strbuf() })
+    // Writing to a strbuf does not fail, and the default delimiter is
+    // valid.
+    discard w.write_header[T]()
+    for v in rows { discard w.encode(v) }
+    return w.into_sink().sb.into_string()
+}
+
+// A Writer into memory.
+struct StringSink {
+    sb: strbuf
+}
+
+fn (s: mut StringSink) write(data: string) -> Result[(), io.Error] {
+    s.sb.push(data)
+    return Ok(())
+}
+
+// A day at midnight UTC as the day alone, anything else as RFC 3339.
+fn date_text(d: time.Date) -> string {
+    if d.hour == 0 && d.minute == 0 && d.second == 0 && d.nanos == 0 && d.offset == 0 { return d.format_date() }
+    return d.format()
+}

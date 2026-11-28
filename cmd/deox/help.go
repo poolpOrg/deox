@@ -40,11 +40,13 @@ var commands = []command{
 	{name: "build", args: "PATH", lines: []string{
 		"compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)",
 		"check, emit and build take -target OS/ARCH to work for another platform"},
-		flags: []string{"-o", "-g", "-trimpath", "-profile", "-fast", "-O", "-release", "-j", "-cover", "-covermode=set", "-covermode=count", "-coverpkg=", "-backend=c", "-backend=llvm", "-target", "-sysroot"},
-		long:  "usage: deox build [-g [-trimpath]] [-profile] [-fast|-O] [-j N] [-cover] [-o OUT] [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] PATH\n\n" + modeHelp + "\n" + jobsHelp + "\n\n-g builds without optimisation and with what a debugger needs (docs/debugging.md; under\n-backend=llvm lines and names, not yet locals); -profile keeps\nframe pointers so that a profile or a task dump walks every stack. A program built with -cover\nwrites a profile into the directory $DEOX_COVERDIR each time it ends.\n\nThe same sources, compiler and flags give the same executable byte for byte, wherever and whenever\nit is built. A -g build names its sources where they are; -trimpath names them relative to the\nmodule's root instead, so that a debug build is the same on every machine too.\n\n" + targetHelp + "\n\n" + coverHelp},
+		flags: []string{"-o", "-g", "-trimpath", "-profile", "-fast", "-O", "-release", "-j", "-cover", "-covermode=set", "-covermode=count", "-coverpkg=", "-backend=c", "-backend=llvm", "-target", "-sysroot", "-buildmode=exe", "-buildmode=c-archive"},
+		long:  "usage: deox build [-g [-trimpath]] [-profile] [-fast|-O] [-j N] [-cover] [-o OUT] [-backend=c|llvm] [-target OS/ARCH] [-sysroot DIR] [-buildmode=exe|c-archive] PATH\n\n" + modeHelp + "\n" + jobsHelp + "\n\n-g builds without optimisation and with what a debugger needs (docs/debugging.md; under\n-backend=llvm lines and names, not yet locals); -profile keeps\nframe pointers so that a profile or a task dump walks every stack. A program built with -cover\nwrites a profile into the directory $DEOX_COVERDIR each time it ends.\n\nThe same sources, compiler and flags give the same executable byte for byte, wherever and whenever\nit is built. A -g build names its sources where they are; -trimpath names them relative to the\nmodule's root instead, so that a debug build is the same on every machine too.\n\n-buildmode=c-archive writes a static library (-o libNAME.a, the default) and its header (libNAME.h)\ninstead of a program: the package has no main, and C calls its @export functions, from any thread;\nthe runtime starts on the first call (docs/mobile.md).\n\n" + targetHelp + "\n\n" + coverHelp},
 	{name: "run", args: "PATH [ARG...]", lines: []string{"build the package at PATH into the cache and run it with the arguments"},
 		flags: []string{"-fast", "-O", "-release", "-j", "-backend=c", "-backend=llvm"},
 		long:  "usage: deox run [-fast|-O] [-j N] [-backend=c|llvm] PATH [ARG...]\n\n" + modeHelp + "\n" + jobsHelp + "\n\nThe program gets the arguments after PATH, this process's standard streams and environment, and\nits exit status is deox's. The executable is kept in the cache, so a second run of the same\nsources links nothing."},
+	{name: "repl", args: "", lines: []string{"read declarations, statements and expressions one input at a time, check each and show its type"},
+		long: "usage: deox repl\n\nA session is a script typed an input at a time (docs/repl.md): declarations join its package,\nstatements are the body of its main, and an expression is shown with its type. A let of a later\ninput hides the same name of an earlier one; a declaration replaces the earlier one of its name\nwhen the session still checks with it. An input with an error leaves the session as it was.\nInputs are checked and not yet run. Imports resolve as those of a file of the current directory.\n\n:type EXPR, :list, :save FILE, :reset, :help and :quit are its commands."},
 	{name: "test", args: "DIR", lines: []string{
 		"build the test binary of the package at DIR and run its @test functions; DIR/... for every package below DIR",
 		"-cover reports the share of the package's statements the tests ran,",
@@ -261,6 +263,8 @@ func dispatch(args []string) (int, bool) {
 		return completionCommand(rest, os.Stdout, os.Stderr), true
 	case "run":
 		return runCommand(rest), true
+	case "repl":
+		return replCommand(rest, os.Stdin, os.Stdout, os.Stderr), true
 	case "gdb-script", "lldb-script":
 		return scriptCommand(cmd, rest, os.Stdout, os.Stderr), true
 	}

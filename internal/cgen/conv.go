@@ -218,7 +218,7 @@ func sizeAlign(t types.Type, depth int) (size, align int64) {
 		switch u.Kind {
 		case types.Bool, types.I8, types.U8:
 			return 1, 1
-		case types.I16, types.U16:
+		case types.I16, types.U16, types.F16, types.BF16:
 			return 2, 2
 		case types.I32, types.U32, types.F32, types.Rune:
 			return 4, 4

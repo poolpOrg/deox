@@ -13,7 +13,7 @@ syn keyword deoxConditional if else match select case
 syn keyword deoxRepeat for while loop
 syn keyword deoxStatement return break continue defer errdefer spawn discard
 syn keyword deoxOperatorWord or as
-syn keyword deoxDeclaration fn let extern unsafe
+syn keyword deoxDeclaration fn let extern unsafe asm
 syn keyword deoxModifier pub own ref mut weak chan
 syn keyword deoxBoolean true false
 syn keyword deoxConstant nil
@@ -33,7 +33,7 @@ syn match deoxContextual "\<where\ze\s\+\u[A-Za-z0-9_.]*\s*\%(:\|==\)"
 syn match deoxContextual "\%([A-Za-z0-9_\])]\s\+\)\@<=from\ze\s\+\h\w*\s*\%({\|$\|where\>\)"
 
 " Types: the built-in ones by name, any other by its capital.
-syn keyword deoxType int uint size offset i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64
+syn keyword deoxType int uint size offset i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 f16 bf16
 syn keyword deoxType bool rune string bytes strbuf never
 syn match deoxTypeName "\<\u\w*\>"
 syn keyword deoxVariant Some None Ok Err

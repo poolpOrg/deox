@@ -108,8 +108,6 @@ interface Filter {
     @nopanic fn reset(mut)                          // ERROR "@nopanic is not checked yet (docs/effects.md, step 3): remove it until it is"
 }
 
-@noalloc                                            // ERROR "@noalloc is not checked yet (docs/effects.md, step 2): remove it until it is"
-fn quiet() { }
 
 @realtime                                           // ERROR "@realtime is not checked yet (docs/effects.md, step 4): remove it until it is"
 fn tick() { }
@@ -118,3 +116,125 @@ fn tick() { }
 
 @noblock(1)                                         // ERROR "@noblock takes nothing: remove the parentheses"
 fn args() { }
+
+// Checked effects, step 2: @noalloc promises that a function and
+// everything it reaches never allocates or releases heap memory, the
+// compiler's own allocations included.
+@noalloc
+fn quiet() { }
+
+// What never allocates: arithmetic, arrays, borrows, indexing, the
+// builtins declared @noalloc, a push that never grows the list, a
+// loop over borrowed strings, an interface value lent to a borrowed
+// parameter.
+@noalloc
+fn sums(xs: mut List[int], buf: mut []f32, names: List[string]) -> int {
+    let mut n = 0
+    let a = [1, 2, 3]
+    for i in 0..a.len() { n += a[i] }
+    for i in 0..buf.len() { buf[i] = buf[i] * 2.0 }
+    for s in names { n += s.len() as int }
+    if let Err(v) = xs.push_within(n) { n -= v }
+    n += (xs.pop() or 0)
+    n += (strings.index("abc", "c") or 0) as int
+    return n
+}
+
+@noalloc
+fn grows(xs: mut List[int]) {
+    xs.push(1)                                      // ERROR "grows is @noalloc, but it calls List.push, and a push may grow the list; use push_within, which never grows it, or remove @noalloc"
+}
+
+// The chain names each call down to the one that allocates.
+fn deep(n: int) -> ref int {
+    return ref n                                    // ERROR "boxes is @noalloc, but it calls middle2 (line 160), which calls deep (line 154), which makes a ref, which allocates its box"
+}
+
+fn middle2(n: int) -> int {
+    let r = deep(n)
+    return n
+}
+
+@noalloc
+fn boxes(n: int) -> int {
+    return middle2(n)
+}
+
+@noalloc
+fn chans() {
+    let ch = chan int(1)                            // ERROR "chans is @noalloc, but it makes a channel, which allocates it"
+}
+
+@noalloc
+fn spawns() {
+    spawn quiet()                                   // ERROR "spawns is @noalloc, but it spawns a task"
+}
+
+@noalloc
+fn formats(n: int) -> size {
+    let s = f"{n}"                                  // ERROR "formats is @noalloc, but it formats an f-string, which allocates the string"
+    return 0
+}
+
+@noalloc
+fn concat(a: string, b: string) -> size {
+    return (a + b).len()                            // ERROR "concat is @noalloc, but it concatenates strings, which allocates the result"
+}
+
+@noalloc
+fn owns(s: own string) -> size {                    // ERROR "owns is @noalloc, but it owns a string in s, and dropping it may free it; borrow it instead, or remove @noalloc"
+    return s.len()
+}
+
+@noalloc
+fn stores(m: mut Map[int, int], k: int) {
+    m[k] = 1                                        // ERROR "stores is @noalloc, but it inserts into a map, which may grow its table"
+}
+
+@noalloc
+fn keeps(f: mut Filter2, v: Gain) {
+    f.g = v
+}
+
+struct Gain { k: f32 }
+interface Scale { fn scale(x: f32) -> f32 }
+fn (g: Gain) scale(x: f32) -> f32 { return g.k * x }
+struct Filter2 { g: Gain }
+
+fn lend(s: Scale) -> f32 { return 1.0 }
+
+@noalloc
+fn lends(g: Gain) -> f32 {
+    return lend(g)
+}
+
+@noalloc
+fn moves(g: Gain) -> Scale {
+    return g                                        // ERROR "moves is @noalloc, but it moves a Gain into Scale, which boxes it; pass it to a borrowed parameter, which lends it without a box, or remove @noalloc"
+}
+
+enum Oops { Bad }
+fn (o: Oops) message() -> string { return "bad" }
+
+fn mayfail(n: int) -> Result[int, Oops] {
+    if n < 0 { return Err(Bad) }
+    return Ok(n)
+}
+
+@noalloc
+fn lifts(n: int) -> Result[int, Error] {
+    return Ok(mayfail(n)?)                          // ERROR "lifts is @noalloc, but it boxes the Oops into an Error on ?, which allocates the box"
+}
+
+@noalloc
+fn escapes(n: int) -> fn() -> int {
+    return fn() -> int { return n }                 // ERROR "escapes is @noalloc, but it makes a closure that outlives the call, whose captures are boxed"
+}
+
+@noalloc
+fn upper(s: string) -> size {
+    return strings.split(s, ",").len()              // ERROR "upper is @noalloc, but it calls strings.split, a builtin that is not declared @noalloc; use what the runtime declares @noalloc, or remove @noalloc"
+}
+
+// @noblock and @noalloc are inferred apart: spawning keeps @noblock.
+fn spawner() { spawn quiet() }

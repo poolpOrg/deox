@@ -148,6 +148,17 @@ fn (m: Matrix) index(i: size, j: size) -> borrow f64 {
     return m.data[i * m.cols + j]
 }
 
+// index_mut, from a mut receiver, returns the place m[i, j] changes:
+// assigned, added to, passed by &.
+fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64 {
+    assert(i < m.rows && j < m.cols, "matrix index out of range")
+    return m.data[i * m.cols + j]
+}
+
+fn bump(x: mut f64) {
+    x += 100.0
+}
+
 fn trace(m: Matrix) -> f64 {
     let mut t = 0.0
     for i in 0..m.rows {
@@ -173,6 +184,19 @@ struct Names {
 
 fn (n: Names) index(i: size) -> borrow string {
     return n.items[i]
+}
+
+// An element changed by a mut method of its own, and replaced whole.
+struct Bins {
+    bins: List[List[int]]
+}
+
+fn (b: Bins) index(i: size) -> borrow List[int] {
+    return b.bins[i]
+}
+
+fn (b: mut Bins) index_mut(i: size) -> borrow mut List[int] {
+    return b.bins[i]
 }
 
 fn at(name: string, i: size) -> size {
@@ -250,5 +274,24 @@ fn main() {
     let names = Names{ items: ns }
     let who = names[1]
     print(f"{who} {names[0].len()} {names[0] == "ada"}")
+    let mut w = Matrix.of(2, 2, [1.0, 2.0, 3.0, 4.0])
+    w[0, 1] = 2.5
+    w[at("i", 1), at("j", 1)] += num("k", w[0, 1])
+    bump(&w[1, 0])
+    w[0, 0] = w.rows as f64
+    print(f"{w[0, 0]} {w[0, 1]} {w[1, 0]} {w[1, 1]} {trace(w)}")
+    let mut bl = List[List[int]]()
+    bl.push(List[int]())
+    bl.push(List[int]())
+    let mut bins = Bins{ bins: bl }
+    bins[1].push(7)
+    bins[1].push(8)
+    bins[0] = List[int]()
+    bins[0].push(1)
+    print(f"{bins[1].len()} {bins[1][1]} {bins[0][0]}")
+    let h = ref mut Matrix.of(1, 2, [0.5, 0.25])
+    h[0, 1] = 9.0
+    h[0, 0] *= 4.0
+    print(f"{h[0, 0]} {h[0, 1]}")
     print("end")
 }

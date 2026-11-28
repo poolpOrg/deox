@@ -1,0 +1,213 @@
+// QUIC version 1 (RFC 9000), as docs/quic.md builds it. So far this
+// is the wire format and nothing that sends it: the variable-length
+// integers, the packet headers up to the packet number, every frame,
+// and the transport parameters, each encoded and parsed.
+//
+//   let frames = quic.parse_frames(payload)?
+//   let h = quic.parse_header(datagram, 0, 8)?        // 8: our connection IDs' length
+//   let p = quic.decode_params(ext, true)?            // a server's parameters
+//
+// A parse refuses what is malformed with the Error a connection would
+// be closed with: its code is RFC 9000 §20.1's, FRAME_ENCODING_ERROR
+// for a frame, TRANSPORT_PARAMETER_ERROR for the parameters. A header
+// that does not parse is not an error a peer is told of: the datagram
+// is dropped (§5.2), and the Error only says why. An encoder is given
+// values it made itself, and panics on one the wire cannot carry: a
+// number past max_varint, a connection ID longer than 20 bytes.
+//
+// Packet protection, the handshake and the connection are the later
+// steps of docs/quic.md.
+
+import "encoding/binary"
+
+/// The version this package speaks, QUIC version 1.
+pub let version1: u32 = 1
+
+/// The largest value of a variable-length integer, 2^62 - 1.
+pub let max_varint: u64 = 0x3fffffffffffffff
+
+/// The longest connection ID of version 1, in bytes.
+pub let max_cid_len: size = 20
+
+/// An endpoint closes with this when nothing went wrong.
+pub let no_error: u64 = 0x0
+/// An endpoint met something it did not expect in itself.
+pub let internal_error: u64 = 0x1
+/// A server refuses the connection.
+pub let connection_refused: u64 = 0x2
+/// The peer sent more than its flow control allowed.
+pub let flow_control_error: u64 = 0x3
+/// The peer opened more streams than it was allowed.
+pub let stream_limit_error: u64 = 0x4
+/// A frame for a stream in a state that does not take it.
+pub let stream_state_error: u64 = 0x5
+/// A stream's final size changed, or data went past it.
+pub let final_size_error: u64 = 0x6
+/// A frame that is badly formatted.
+pub let frame_encoding_error: u64 = 0x7
+/// Transport parameters that are badly formatted, out of range or not
+/// the sender's to send.
+pub let transport_parameter_error: u64 = 0x8
+/// More connection IDs than active_connection_id_limit.
+pub let connection_id_limit_error: u64 = 0x9
+/// A breach of the protocol that no more specific code covers.
+pub let protocol_violation: u64 = 0xa
+/// A token in an Initial packet that the server does not accept.
+pub let invalid_token: u64 = 0xb
+/// The application closed with a code of its own.
+pub let application_error: u64 = 0xc
+/// More CRYPTO data than this side buffers.
+pub let crypto_buffer_exceeded: u64 = 0xd
+/// A key update that breaks RFC 9001 §6.
+pub let key_update_error: u64 = 0xe
+/// The keys were used for as many packets as their AEAD allows.
+pub let aead_limit_reached: u64 = 0xf
+/// No network path can carry the connection.
+pub let no_viable_path: u64 = 0x10
+
+/// Why a frame, a header or the transport parameters were refused:
+/// the code a connection closes with (RFC 9000 §20.1), the type of the
+/// frame being read (0 when it is not a frame), and what was wrong.
+pub struct Error {
+    /// The code the connection closes with.
+    pub code: u64
+    /// The type of the frame being read, 0 outside a frame.
+    pub frame_type: u64
+    /// What was wrong, for a person to read.
+    pub reason: string
+}
+
+/// The error as one line starting with "quic: ".
+pub fn (e: Error) message() -> string {
+    return f"quic: {code_name(e.code)}: {e.reason}"
+}
+
+/// The name of a transport error code as RFC 9000 §20.1 spells it,
+/// CRYPTO_ERROR(n) for TLS's alert n, or the number in hex.
+pub fn code_name(code: u64) -> string {
+    if code >= 0x100 && code <= 0x1ff { return f"CRYPTO_ERROR({code - 0x100})" }
+    return match code {
+        0x0  => "NO_ERROR"
+        0x1  => "INTERNAL_ERROR"
+        0x2  => "CONNECTION_REFUSED"
+        0x3  => "FLOW_CONTROL_ERROR"
+        0x4  => "STREAM_LIMIT_ERROR"
+        0x5  => "STREAM_STATE_ERROR"
+        0x6  => "FINAL_SIZE_ERROR"
+        0x7  => "FRAME_ENCODING_ERROR"
+        0x8  => "TRANSPORT_PARAMETER_ERROR"
+        0x9  => "CONNECTION_ID_LIMIT_ERROR"
+        0xa  => "PROTOCOL_VIOLATION"
+        0xb  => "INVALID_TOKEN"
+        0xc  => "APPLICATION_ERROR"
+        0xd  => "CRYPTO_BUFFER_EXCEEDED"
+        0xe  => "KEY_UPDATE_ERROR"
+        0xf  => "AEAD_LIMIT_REACHED"
+        0x10 => "NO_VIABLE_PATH"
+        _    => f"error 0x{code:x}"
+    }
+}
+
+fn fail(code: u64, frame_type: u64, reason: own string) -> Error {
+    return Error{ code: code, frame_type: frame_type, reason: reason }
+}
+
+/// How many bytes put_varint writes for v: 1, 2, 4 or 8.
+pub fn varint_len(v: u64) -> size {
+    if v < 0x40 { return 1 }
+    if v < 0x4000 { return 2 }
+    if v < 0x40000000 { return 4 }
+    return 8
+}
+
+/// Appends v as a variable-length integer (RFC 9000 §16) in the fewest
+/// bytes. Panics past max_varint.
+pub fn put_varint(sb: mut strbuf, v: u64) {
+    put_varint_in(&sb, v, varint_len(v))
+}
+
+// v in n bytes, 1, 2, 4 or 8, which may be more than it needs: a
+// packet's Length is written in two so that it can be known late.
+fn put_varint_in(sb: mut strbuf, v: u64, n: size) {
+    if v > max_varint { panic(f"quic: {v} is past the largest variable-length integer, 2^62 - 1") }
+    if n < varint_len(v) { panic(f"quic: {v} does not fit a variable-length integer of {n} bytes") }
+    if n == 1 {
+        sb.push_byte(u8.truncate(v))
+    } else if n == 2 {
+        binary.push_u16_be(&sb, u16.truncate(v) | 0x4000)
+    } else if n == 4 {
+        binary.push_u32_be(&sb, u32.truncate(v) | 0x80000000)
+    } else {
+        binary.push_u64_be(&sb, v | 0xc000000000000000)
+    }
+}
+
+/// The variable-length integer at s[at] and where it ends, or None if
+/// s ends inside it. A value is taken in any of its lengths, as §16
+/// allows; a frame's type is the one place that must be shortest.
+pub fn read_varint(s: string, at: size) -> Option[(u64, size)] {
+    if at >= s.len() { return None }
+    let n = (1 as size) << (s[at] >> 6) as size
+    if n > s.len() - at { return None }
+    let mut v = (s[at] & 0x3f) as u64
+    for i in 1..n {
+        v = (v << 8) | s[at + i] as u64
+    }
+    return Some((v, at + n))
+}
+
+// A reader over the bytes of a frame, a header or the transport
+// parameters, whose failures carry the code and the frame type of
+// what is being read.
+struct Cursor {
+    buf: string
+    at: size
+    end: size
+    code: u64
+    frame_type: u64
+}
+
+fn cursor(buf: string, code: u64) -> Cursor {
+    return Cursor{ buf: buf.copy(), at: 0, end: buf.len(), code: code, frame_type: 0 }
+}
+
+fn (c: Cursor) fail(reason: own string) -> Error {
+    return fail(c.code, c.frame_type, reason)
+}
+
+fn (c: Cursor) left() -> size {
+    return c.end - c.at
+}
+
+fn (c: mut Cursor) varint(what: string) -> Result[u64, Error] {
+    if c.at < c.end {
+        let n = (1 as size) << (c.buf[c.at] >> 6) as size
+        if n <= c.end - c.at {
+            let (v, next) = read_varint(c.buf, c.at) or (0, 0)
+            c.at = next
+            return Ok(v)
+        }
+    }
+    return Err(c.fail(f"it ends inside {what}"))
+}
+
+fn (c: mut Cursor) byte(what: string) -> Result[u8, Error] {
+    if c.at >= c.end { return Err(c.fail(f"it ends before {what}")) }
+    let b = c.buf[c.at]
+    c.at += 1
+    return Ok(b)
+}
+
+fn (c: mut Cursor) bytes(n: u64, what: string) -> Result[string, Error] {
+    if n > c.left() as u64 { return Err(c.fail(f"{what} is longer than what is left of it")) }
+    let s = c.buf[c.at..c.at + n as size].copy()
+    c.at += n as size
+    return Ok(s)
+}
+
+fn (c: mut Cursor) u32(what: string) -> Result[u32, Error] {
+    if c.left() < 4 { return Err(c.fail(f"it ends inside {what}")) }
+    let v = binary.u32_be(c.buf, c.at)
+    c.at += 4
+    return Ok(v)
+}

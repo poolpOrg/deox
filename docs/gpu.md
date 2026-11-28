@@ -1,0 +1,368 @@
+# GPU compute: a design sketch
+
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. It is written to find out whether a deoxlang program can use
+the GPU, first by driving one through the FFI and then by writing its
+kernels in deoxlang, and whether those kernels can keep what SPEC §1
+promises: no undefined behaviour, no data race, checks that cannot be
+turned off (§2.6), and one result for one computation (§4.3).
+
+## Why
+
+A physics step, a particle system, an image filter, a matrix product
+and a model's inference are the same few operations over millions of
+numbers, and a GPU does them tens of times faster than the cores
+beside it. deoxlang has no way to reach one. The FFI (SPEC §9) can call
+any C library, and Vulkan, CUDA's driver API and WebGPU's `webgpu.h`
+are C, but nothing has been tried, `deox bind` has never read their
+headers, and a kernel would still be written in another language, in a
+string or a file built by another tool, with none of deoxlang's checks.
+Metal is Objective-C, which the FFI reaches only through `objc_msgSend`,
+and the driver links no framework (`link` names a `-l` library,
+`cgen.Links`).
+
+`Simd[T, N]` (docs/simd.md) is the CPU's half of the same story: lanes
+on one core. The GPU is the same idea at the scale of thousands of
+lanes, with memory of its own. The machine learning sketch (#86) names
+the GPU as what comes after it; this is that.
+
+## How others do it
+
+- **Futhark** is a language of its own: a pure, functional array
+  language whose `map`, `reduce` and `scan` cannot race by
+  construction. It compiles to OpenCL, CUDA or HIP C with the host code
+  beside it, as a C library a program calls. It keeps bounds checks
+  inside kernels: a failed one sets a flag in device memory, the
+  kernel stops, and the host reports the error after the launch. What
+  a program in another language gets is a function over arrays.
+- **Mojo** writes kernels in Mojo itself, compiled through MLIR and
+  LLVM for NVIDIA and AMD GPUs; the host side holds a `DeviceContext`
+  that allocates device buffers and enqueues a function over a grid.
+  The kernel is ordinary code with raw pointers and thread indices, and
+  nothing stops two threads writing one element.
+- **Julia** compiles a subset of Julia (`GPUCompiler.jl`, through LLVM)
+  for each vendor: PTX for CUDA.jl, AMDGPU.jl, Metal.jl's AIR, and
+  SPIR-V for oneAPI.jl; `KernelAbstractions.jl` writes one kernel for
+  all of them. A kernel may not allocate, and an exception inside one,
+  an out-of-bounds index among them, traps and is raised on the host
+  when the device is synchronised.
+- **wgpu** (Rust's WebGPU, also a C library as wgpu-native) puts one
+  API over Vulkan, Metal, Direct3D 12 and OpenGL. Kernels are written
+  in WGSL, or given as SPIR-V, and translated for each backend. An
+  access out of bounds is not undefined: the implementation clamps it
+  or drops it, so the program is memory safe and silently wrong.
+
+The vendors' own: CUDA C++ and HIP are C++ with kernels marked
+`__global__`; Metal Shading Language is C++ compiled by Apple's
+toolchain or from source at run time; Vulkan takes SPIR-V, which GLSL
+and HLSL compile to. rust-gpu compiles a subset of Rust to SPIR-V, and
+Zig has a SPIR-V backend of its own.
+
+Two things follow for deoxlang. Every language that writes kernels in
+itself compiles a restricted subset: no allocation, no recursion, no
+foreign calls. And none of them keeps all of its CPU checks: Futhark
+and Julia keep bounds, none checks races, and none makes a float
+result the same on the device as on the CPU.
+
+## The decision
+
+Two layers, the first useful without the second:
+
+1. **Vulkan through the FFI.** Vulkan's header is C, every vendor
+   ships a driver for Linux, Windows and Android, MoltenVK runs it on
+   Metal for macOS and iOS, and Mesa's lavapipe is a Vulkan device on
+   the CPU, which CI can run with no GPU. Its kernels are SPIR-V, a
+   documented binary format that the compiler can write itself.
+   `std/gpu` wraps it as a device, buffers and a way to run a module.
+2. **`@kernel` functions**, a subset of deoxlang that the checker
+   holds to rules of its own and a new generator writes as SPIR-V,
+   embedded in the program and run through layer 1.
+
+Why Vulkan and SPIR-V and not the others:
+
+- **CUDA and PTX** are one vendor's. LLVM has an NVPTX backend, which
+  the LLVM backend's IR could reach, but Apple's clang is built
+  without it (`clang -print-targets` lists neither NVPTX nor SPIR-V),
+  and the CUDA driver is not in any distribution's main archive. It is
+  the last step, for the cards where Vulkan leaves speed behind.
+- **SPIR-V through LLVM**, as the issue first proposed: LLVM's SPIR-V
+  backend writes OpenCL's flavour (the `Kernel` capability) well and
+  Vulkan's (`Shader`) partially, it is in no released Apple clang, and
+  the driver would need a second LLVM to build a program. The module
+  has no dependencies and keeps none (CONTRIBUTING.md); SPIR-V is
+  words in a list, and writing them in Go is the kind of thing
+  internal/cgen already does for C and for IR.
+- **Metal**, natively: Apple only, Objective-C, and kernels in a
+  language of C++'s. MoltenVK translates SPIR-V to it.
+- **WebGPU**: the nicest API of the four, and the only one a browser
+  offers, so the wasm32 target (#67) will want it. But wgpu-native and
+  Dawn are in no distribution's archive, and both take SPIR-V, so a
+  later `std/gpu` over `webgpu.h` reuses layer 2 unchanged.
+
+`std/gpu` is in the standard library, though SPEC §1 keeps the library
+to what the compiler and the runtime need, because the compiler does
+need it: `dev.run(kernel, ...)` is a call the checker types against the
+kernel's signature, as it types `Simd`'s operations, and the generated
+module is handed to the package. The Vulkan declarations under it are
+written by `deox bind` and committed (`std/gpu/vk.dx`), not imported
+from `vulkan/vulkan.h`, so that checking the library needs no Vulkan
+headers; `link "vulkan"` is in that file, so only a program that
+imports `gpu` links the loader.
+
+## Driving the GPU
+
+```
+import "gpu"
+
+fn main() -> Result[(), Error] {
+    let dev = gpu.open()?                     // the first device, or why there is none
+    let xs = dev.upload([1.0, 2.0, 3.0, 4.0] as [4]f32)?   // gpu.Buffer[f32]
+    let mut ys = dev.zeroed[f32](4)?
+    dev.run(saxpy, 4, 2.0, &xs, &mut ys)?     // four invocations of saxpy
+    print(f"{ys.read()?}")                    // [2, 4, 6, 8]
+    return Ok(())
+}
+```
+
+- **A device** is an owned value: the instance, the physical device,
+  the logical device and one compute queue. `gpu.open()` takes the
+  first discrete GPU, then the first integrated one, then any;
+  `gpu.devices()` lists them and `gpu.open_named(name)` picks one.
+  The error says what was missing: no loader (`libvulkan`), no driver,
+  no device with a compute queue.
+- **A buffer** `gpu.Buffer[T]` is device memory of `n` elements of a
+  plain type: a fixed-width number, `bool` as `u32`, a `Simd`, or a
+  `@c` struct of those. Its drop frees the memory. It is read and
+  written from the host by copies (`upload`, `read`, `write`), never
+  mapped into the program: a mapped buffer is memory another processor
+  writes, which a borrow cannot describe.
+- **Running** is synchronous: `run` records the dispatch, submits it,
+  and waits on a fence, a foreign call that the scheduler gives its
+  worker away for (SPEC §6.2), so other tasks run meanwhile. The
+  borrows in the call are the borrow rules of any call: `&mut ys` is
+  exclusive, so `ys` cannot be both read and written by one dispatch.
+- **A raw module**: `unsafe { dev.run_spirv(words, "main", n, ...) }`
+  runs SPIR-V the program brings, for a kernel written in GLSL or
+  taken from elsewhere. It is unsafe because nothing checks what the
+  module does with the buffers.
+
+## Kernels
+
+A kernel is a top-level function marked `@kernel`, whose first
+parameter is the invocation's index:
+
+```
+/// ys[i] = a * xs[i] + ys[i], one element an invocation.
+@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = a * xs[i] + ys[i]
+}
+```
+
+It is also an ordinary function: a program may call it on the CPU, and
+`gpu.cpu()` is a device that runs a kernel as a loop over its indices,
+which is the reference every test compares the GPU with and what a
+program falls back to without a GPU.
+
+**What a kernel may contain.** Parameters after the index are numbers,
+`bool`, `Simd`, `@c` structs of those, and slices `[]T` and `mut []T`
+of those, which are the dispatch's buffers. The body has `let`, `var`,
+`if`, `while`, `for` over a range, `match` over integers and enums
+without payloads, arithmetic, the casts of §4.4, `math`'s functions on
+one number, and calls of other functions that keep the same rules,
+which are inlined, since SPIR-V has no recursion and the checker
+refuses a cycle. It has no `List`, string, `Map`, box, closure,
+interface, `defer`, allocation, foreign call, `spawn`, channel, panic
+other than the checks, or package-level `var`; a package-level `let`
+of static data (SPEC §11.12) is a constant of the module.
+
+**No races.** §1 says safe code cannot race on shared data, and a
+dispatch is thousands of invocations at once. Three rules keep that:
+
+- A `[]T` parameter may be read at any index: nothing writes it during
+  the dispatch, since a buffer passed `&mut` cannot be passed again.
+- A `mut []T` parameter is indexed only at the invocation's own index,
+  `ys[i]`, where `i` is the first parameter itself, so each element has
+  one writer. `ys[i + 1]` is refused, read or write.
+- Or a `mut []T` of `u32` or `i32` is used only through the atomics,
+  `gpu.atomic_add(&hist, k, 1)` and its kin, at any index. One
+  parameter is one or the other, never both.
+
+Work that needs invocations to share partial results, a reduction or a
+tiled matrix product, needs workgroup memory and barriers, which are
+step 7 and an open question.
+
+**Checks.** A bounds check and an overflow trap are kept, as on the
+CPU, and proven away by the same pass (internal/checker/bounds.go): in
+`saxpy` the first line proves both indices. A check that fails writes
+its kind, its position in the source, and the invocation's index to a
+small status buffer that every dispatch carries (the first to fail
+wins, by an atomic compare-and-swap), and the invocation returns. When
+the fence is signalled `run` reads the status and panics, on the host,
+with the CPU's message and where it happened:
+
+```
+panic: index out of range
+  in kernel main.saxpy (/src/app/main.dx:4), invocation 4096
+  at main.main (/src/app/main.dx:12)
+```
+
+What the other invocations wrote is in the buffers, and nothing reads
+it: the process is ending (§7.6).
+
+**Floats.** §4.3 makes a float result the same on every target. Vulkan
+gives `OpFAdd`, `OpFSub` and `OpFMul` correctly rounded, and the
+`NoContraction` decoration forbids fusing them, so `+ - *` keep the
+rule exactly, on a device that also keeps denormals
+(`shaderDenormPreserveFloat32`, Vulkan 1.2); `gpu.open` reports that,
+and a kernel that uses floats on a device that flushes is an error at
+`run` that says so. `/` and `sqrt` are not: Vulkan allows 2.5 ULP for
+a division and less for a square root, and the transcendental functions
+are what each driver makes them. What deoxlang does with them is the
+first open question.
+
+**Lowering.** A new generator, internal/gpugen, writes one SPIR-V module
+for the kernels a program passes to `run`, from the checked tree as
+internal/cgen does: `Shader` capability, the `GLCompute` execution
+model, each slice a storage buffer of a runtime array whose length is
+`OpArrayLength`, an overflow test per operation as in cgen's C
+(`OpIAddCarry` for an unsigned add, the sign test for a signed one,
+`OpUMulExtended` and `OpSMulExtended` for products). The module is
+static data in the C unit, `std/gpu` creates its shader module once a
+device, and a `Simd[f32, 4]` is a SPIR-V vector of four.
+
+## Errors
+
+Each says what to write:
+
+```
+error: a kernel's first parameter is its invocation's index: write
+       @kernel fn saxpy(i: size, ...)
+error: ys is a mut []f32 of a kernel, indexed at its own invocation only:
+       write ys[i], or make ys a []f32 and write the result elsewhere
+error: hist is used through gpu.atomic_add and indexed: use one or the
+       other; write gpu.atomic_load(&hist, k) to read it
+error: a kernel cannot allocate: List[f32] is a heap value; pass a
+       mut []f32 buffer and write into it
+error: a kernel cannot call itself, through blur and blur_row: write
+       the recursion as a loop
+error: saxpy's parameter ys is a mut []f32: pass a gpu.Buffer[f32],
+       &mut ys
+error: gpu.Buffer[T] holds plain values: string is not one; encode it
+       as bytes in a Buffer[u8]
+```
+
+## Alternatives not taken
+
+- **Bindings only.** Layer 1 alone is what C and Go offer: kernels in
+  GLSL in a string. It gives the speed and none of the checks, and a
+  kernel in deoxlang that also runs on the CPU is what makes the GPU's
+  result testable.
+- **A dataflow library, as Futhark is a language**: `gpu.map(xs, f)`
+  over closures. It cannot race, but every kernel beyond a map is a new
+  combinator in the library, and a stencil or a histogram is awkward
+  in it. `@kernel` with the own-index rule is a map with an index,
+  which writes a stencil directly.
+- **Robust access, as WGSL does**: clamping an index makes the program
+  safe and the answer wrong. §2.6 asks for the trap.
+- **A GPU backend from LLVM IR** (NVPTX, AMDGPU, SPIR-V): three
+  vendors' backends, none in the toolchain a Mac ships, and a kernel
+  subset still to define. The subset comes first; NVPTX is step 9.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **Vulkan through the FFI.** `deox bind vulkan/vulkan.h` binds the
+   real header, and what internal/bind lacks for it is added (its
+   handles are pointers to opaque structs, its `PFN_` typedefs function
+   pointers, its unions opaque). A program under
+   internal/cgen/testdata creates an instance, picks a device with a
+   compute queue, uploads two storage buffers, runs a SPIR-V module
+   written out by hand as a `[N]u32` that adds them, and prints the
+   sum. Test: `TestVulkan` in internal/cgen builds it against the
+   header and runs it, skipping, saying why, when there is no Vulkan
+   header, loader or device; CI installs `libvulkan-dev` and
+   `mesa-vulkan-drivers` and does not allow the skip, so lavapipe runs
+   it.
+
+   *Done.* internal/bind needed nothing: `deox bind` reads vulkan.h
+   whole, and every struct the compute path uses is bound with its
+   fields, `@size` and `@offset`; what it makes opaque (the unions such
+   as `VkClearValue`, the bit-fields of the video headers) is off that
+   path. Two macros are not bound, `VK_API_VERSION_1_1` and
+   `VK_WHOLE_SIZE`, function-like and `(~0ULL)`, and the program writes
+   their values. cmd/deox/testdata/vulkan.dx imports `vulkan/vulkan.h`
+   as a package, makes three host-visible storage buffers, and runs a
+   module that adds two of them, a `[165]u32` whose assembly is in its
+   comment. Tested by `TestVulkan` in cmd/deox, which runs it through
+   `deox run` and skips, saying why, without clang, the header, the
+   loader or a device; and by `TestVulkanModule`, which assembles the
+   comment with `spirv-as`, compares the words, and runs `spirv-val`.
+   The driver job installs `libvulkan-dev`, `mesa-vulkan-drivers` and
+   `spirv-tools`, and allows neither skip. Found on the way: `&x` in
+   `unsafe` needs `let mut x` even where a `*T` is wanted, so every
+   create-info struct is declared mutable.
+2. **`std/gpu` with raw modules.** The binding of step 1 committed as
+   `std/gpu/vk.dx`, `Device`, `Buffer[T]`, `upload`, `zeroed`, `read`,
+   `write`, `devices`, and `run_spirv`, with the errors above for a
+   missing loader or device. Test: std/gpu's `_test.dx` runs step 1's
+   module through the package, a buffer's drop frees it (the device's
+   memory budget before and after), and each error.
+3. **`@kernel` in the checker, and `gpu.cpu()`.** The attribute in
+   SYNTAX.md §16, the subset, the race rules and `run`'s typing; no
+   SPIR-V yet: `run` on a GPU device refuses a kernel, `gpu.cpu()`
+   runs it. Test: every error above in
+   internal/checker/testdata/err/kernel.dx; saxpy and a histogram on
+   `gpu.cpu()` in `TestPrograms`.
+4. **internal/gpugen: integers and control flow.** Integer kernels,
+   their checks and the status buffer, and the panic on the host.
+   Test: each program of step 3 under lavapipe against `gpu.cpu()`,
+   value for value; `spirv-val` over every module when SPIRV-Tools is
+   installed; `TestKernelTraps` for an index and an overflow.
+5. **Floats.** `+ - *` with `NoContraction`, the denormal check, and
+   `/`, `sqrt` and `math` as the first open question settles. Test:
+   mathsame.dx's operations as a kernel, the same bits as the CPU on
+   lavapipe.
+6. **Atomics and vectors.** `gpu.atomic_*` on `u32` and `i32`, and
+   `Simd` parameters and values as SPIR-V vectors. Test: a histogram
+   of a million values against the CPU's; ok/simd.dx's operations in
+   a kernel.
+7. **Workgroups.** Shared memory and barriers, as the second open
+   question settles. Test: a reduction and a tiled matrix product
+   against `gpu.cpu()`, and a benchmark of the product against the CPU
+   with `Simd`.
+8. **macOS through MoltenVK.** Whatever MoltenVK's translation to Metal
+   needs, and whether `NoContraction` survives it. Test: steps 4 to 7
+   on the macOS job when MoltenVK is installed.
+9. **CUDA.** The LLVM backend's IR for a kernel with the
+   `nvptx64-nvidia-cuda` triple, through an upstream clang, and the
+   driver API's `cuModuleLoadData`, for the cards where Vulkan is
+   slower. Only when a user needs it; nothing in CI can run it.
+
+## Open questions
+
+- **Division, square root and the rest of `math`** on the device.
+  Correctly rounded in software (an `f32` division refined with a
+  correction step, or computed in `f64` where the device has it; Apple's
+  GPUs do not) keeps §4.3 and costs several instructions; the
+  hardware's approximations are fast and differ by vendor. A
+  recommendation: `/` and `sqrt` correctly rounded, and the fast forms
+  named, `gpu.fast_div(a, b)`, so that a program that wants them says
+  so. Blocks step 5.
+- **Workgroup memory and barriers.** A `@kernel(workgroup = 64)` with
+  a `shared` parameter, and a `gpu.barrier()` the checker requires
+  every invocation to reach (no barrier under a branch on the index)?
+  The race rules for shared memory, between two barriers, are those of
+  `mut []T` with the local index. Blocks step 7.
+- **Asynchrony.** `run` waits. Overlapping uploads with dispatches, or
+  two dispatches, wants a queue whose submissions are values the
+  program waits on, which may be tasks of a scope (docs/scopes.md).
+- **Two and three dimensions.** `i: size` is one dimension; an image
+  filter wants `(x, y)`. A `gpu.Index2` first parameter would be the
+  same rule with two components.
+- **`f16`** (#79) in buffers and kernels, which machine learning (#86)
+  wants first, behind Vulkan's `shaderFloat16`.
+- **Devices that flush denormals**: refuse floats on them, as the
+  design says, or let a program accept the difference by name.

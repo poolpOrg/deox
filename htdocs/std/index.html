@@ -77,6 +77,7 @@
 <tr><td><a href="database.sqlite.html">database/sqlite</a></td><td>SQLite, as a driver for <code>sql</code>: a binding to the system&#39;s libsqlite3 through the FFI.</td></tr>
 <tr><td><a href="encoding.base64.html">encoding/base64</a></td><td>Base64 text for bytes, the standard alphabet with padding (RFC 4648).</td></tr>
 <tr><td><a href="encoding.binary.html">encoding/binary</a></td><td>Fixed-width integers as bytes, little- and big-endian: appended to a strbuf, read from a string at an offset, read from and written to a slice of bytes.</td></tr>
+<tr><td><a href="encoding.csv.html">encoding/csv</a></td><td>CSV, comma-separated values as RFC 4180 writes them: records of fields, one record a line, read from an io.Reader and written to an io.Writer, and records as structs through the fields of a type.</td></tr>
 <tr><td><a href="encoding.hex.html">encoding/hex</a></td><td>Hexadecimal text for bytes.</td></tr>
 <tr><td><a href="encoding.json.html">encoding/json</a></td><td>JSON: a Value tree, a parser that accepts exactly RFC 8259, and an encoder that writes object keys in sorted order so output is stable.</td></tr>
 <tr><td><a href="encoding.pem.html">encoding/pem</a></td><td>PEM, the textual encoding of keys and certificates (RFC 7468): bytes in base64 between a <code>-----BEGIN label-----</code> and an <code>-----END label-----</code> line.</td></tr>
@@ -92,10 +93,12 @@
 <tr><td><a href="math.bigint.html">math/bigint</a></td><td>Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.</td></tr>
 <tr><td><a href="math.decimal.html">math/decimal</a></td><td>Exact decimal arithmetic, for money and measurements: numbers that are what their digits say, where a float is only near.</td></tr>
 <tr><td><a href="math.random.html">math/random</a></td><td>Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.</td></tr>
+<tr><td><a href="math.rational.html">math/rational</a></td><td>Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.</td></tr>
 <tr><td><a href="net.html">net</a></td><td>TCP and UDP sockets.</td></tr>
 <tr><td><a href="net.http.html">net/http</a></td><td>HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.</td></tr>
 <tr><td><a href="net.http2.html">net/http2</a></td><td>HTTP/2 (RFC 9113) with HPACK (RFC 7541): the same requests, responses and handlers as <code>http</code>, many at a time over one connection.</td></tr>
 <tr><td><a href="net.https.html">net/https</a></td><td>HTTP over TLS: the client and the server of <code>http</code> with <code>tls</code> underneath, in a package of their own so that a program that speaks plain HTTP imports <code>http</code> and links no TLS library.</td></tr>
+<tr><td><a href="net.quic.html">net/quic</a></td><td>QUIC version 1 (RFC 9000), as docs/quic.md builds it.</td></tr>
 <tr><td><a href="net.url.html">net/url</a></td><td>URLs: parsing into parts, assembling, percent-encoding and query strings, after RFC 3986.</td></tr>
 <tr><td><a href="net.websocket.html">net/websocket</a></td><td>WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.</td></tr>
 <tr><td><a href="net.wss.html">net/wss</a></td><td>WebSocket over TLS: a client for wss:// URLs, which is <code>websocket</code> with <code>tls</code> underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports <code>websocket</code> and links no TLS library.</td></tr>
