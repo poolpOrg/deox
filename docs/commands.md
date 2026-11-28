@@ -16,9 +16,8 @@ command when it reaches `sh -c`, and a failure in the middle of a
 pipeline is ignored unless `set -euo pipefail` is remembered and its
 exceptions are known.
 
-In deoxlang today it is safe and long. `std/os/process` takes the
-program and its arguments apart, and no literal makes a `List`
-(SPEC §4.2), so a call is built a push at a time:
+In deoxlang today it is safe and long: `std/os/process` takes the
+arguments as a `List`, and no literal makes one (SPEC §4.2):
 
 ```dx fragment
 mut args = List[string]()
@@ -101,7 +100,7 @@ On the literal's text, outside braces:
   unchanged, as sh would.
 - The escapes of a string literal apply outside single quotes (`\"`,
   `\\`, `\t`), and `\'` is an apostrophe.
-- `{{` and `}}` are braces, as in an f-string (§19).
+- `{{` and `}}` are braces, as in an f-string (SYNTAX.md §19).
 - A leading `NAME=value` word sets that variable for the stage, as in
   `cmd"LC_ALL=C sort -u {file}"`; NAME is a letter or `_` followed by
   letters, digits and `_`.
@@ -201,13 +200,12 @@ backup.dx:11:14: `$HOME` is not expanded; write {os.env("HOME") or ""}, or quote
 backup.dx:12:18: files is a List[string], which is several arguments; write {..files}
 backup.dx:13:18: {..files} must be a word of its own; to prefix each element, build the list first
 backup.dx:15:9: `2>&1` before `> {log}` means one thing in sh and another nowhere else; write `> {log} 2>&1` for both streams in the file
-backup.dx:3:1: a cmd literal is a process.Pipeline; add import "os/process"
+backup.dx:16:5: a cmd literal is a process.Pipeline; add import "os/process"
 ```
 
-Each of `;`, `&`, `||`, `(`, `)`, `` ` ``, `~` and `#` at the start of
-a word, `?` and `[` gets the same kind of error: what sh would have
-done with it, and the deoxlang that does that. Nothing in the literal
-is passed through silently with a meaning other than sh's.
+Each of `;`, `&`, `||`, `(`, `)`, `` ` ``, `?`, `[`, and `~` or `#` at
+the start of a word, gets the same kind of error: what sh would do with
+it, and the deoxlang that does that.
 
 ## What "impossible by construction" covers
 
@@ -290,8 +288,8 @@ A literal `5s` is not proposed. SPEC §4.2's untyped literals are
 numbers that take a number type from their context; `5s` would be a
 `time.Duration`, a type of a standard package, which the lexer and the
 checker would have to know by name, for a constant that `5 *
-time.second` already is. Sizes are the same question with no type at
-all: `64 << 20` is a constant now.
+time.second` already is; docs/units.md weighs dimensions on numbers,
+where such a form would belong. A size is `64 << 20`, a constant now.
 
 ## Startup
 
@@ -321,16 +319,15 @@ the cache where it lies. That makes an unchanged script a hash and an
 exec.
 
 The tcc fast path (`internal/target/fast.go`) would cut the cold and
-edited rows. Today it compiles nothing: the runtime and the generated
-code use `__int128`, which tcc lacks, and every fast build falls back
-to `cc -O0` (SPEC §10).
+edited rows, but compiles nothing yet: the runtime and generated code
+use `__int128`, which tcc lacks, so builds fall back to `cc -O0`
+(SPEC §10).
 
 ## Alternatives not taken
 
-- **Backticks**, `` `tar -czf {out}` ``, as in Julia. In Go a backtick
-  is a raw string, and SYNTAX.md §1 asks for nothing a Go or Rust
-  programmer would misread; in a shell it runs the command at once and
-  substitutes its output, which this does not.
+- **Backticks**, as in Julia. In Go a backtick is a raw string, which
+  SYNTAX.md §1 forbids misleading; in a shell it runs at once and
+  substitutes the output, which this does not.
 - **`process.cmd(f"...")`.** No new syntax, but an f-string is a string:
   its values are joined into the text before the call sees it. The
   checker would have to give one function's f-string argument another
@@ -338,9 +335,8 @@ to `cc -O0` (SPEC §10).
   refused or split at run time, which is the injection again.
 - **Splitting at run time**, as `shlex.split` does: the structure is
   then whatever the text holds when it runs.
-- **Running a shell with quoted values**, as zx does. It keeps every
-  shell feature and every shell's quirks, makes `sh` a dependency, and
-  rests safety on one quoting function being right for one shell.
+- **Running a shell with quoted values**, as zx does: every quirk of
+  the shell, and safety resting on one quoting function.
 - **More of sh**: `;`, `&&`, `$(...)`, globs, here-documents. Each is a
   statement, a call or a method already, and would bring sh's rules.
 
@@ -393,14 +389,12 @@ Each step stands alone, with its own test:
 ## Open questions
 
 - **A long command.** A literal is one line, as a string is.
-- **The exit status of a script** whose command failed: 1, as here, or
-  the command's own, as `set -e` gives.
+- **A script's status** when a command failed: 1, or the command's own.
 - **Standard error as a terminal.** A stage's standard error is a
   pipe, so that its end can be kept, and programs that colour their
   output when it is a terminal stop doing so. When the program's own
   standard error is a terminal, passing it through and keeping nothing
   may be the better default.
-- **Dependencies for a script.** A lone script imports std only. A
-  manifest in a comment under the `#!` line, as Python's inline script
-  metadata does, would let it require a module.
+- **Dependencies for a script**, through a manifest in a comment under
+  the `#!` line, as Python's inline script metadata has.
 - **Streaming.** A `start()` that gives the streams as they run.

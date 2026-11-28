@@ -316,11 +316,10 @@ last release, and the audit exits 1 when a grant is exceeded.
   were per code source, and failed on their cost, their stack
   inspection and the reflection around them. A check at build time
   costs nothing when the program runs.
-- **Effects in signatures** (`fn fetch() uses net`), as in Koka. They
-  are precise, and every signature that calls through would have to
-  carry them, interfaces and function types included. That is the
-  annotation burden SPEC §1 goal 4 rules out, for a property the
-  checker can infer.
+- **Effects in signatures** (`fn fetch() uses net`), as in Koka, or
+  declared as docs/effects.md declares `@noalloc`. Every signature that
+  calls through would carry them, the burden SPEC §1 goal 4 rules out,
+  and here it is the root, not the author, who decides what is allowed.
 - **Reachability from `main` only**, as capslock reports it. More
   precise, but a grant would then describe today's program, not the
   dependency's code, which is what an auditor reviews.
