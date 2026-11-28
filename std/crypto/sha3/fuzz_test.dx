@@ -1,0 +1,50 @@
+// The input cut where its own bytes say: each piece is as long as its
+// first byte, plus one, and an empty piece is fed before each piece
+// whose first byte is even.
+fn pieces_of(data: string) -> List[string] {
+    let mut out = List[string]()
+    let mut at: size = 0
+    while at < data.len() {
+        if data[at] % 2 == 0 { out.push("") }
+        let end = if at + data[at] as size + 1 < data.len() { at + data[at] as size + 1 } else { data.len() }
+        out.push(data[at..end].copy())
+        at = end
+    }
+    return out
+}
+
+@fuzz fn pieces_hash_as_one(data: string) {
+    let mut h = new()
+    let mut h224 = new224()
+    let mut h384 = new384()
+    let mut h512 = new512()
+    let mut s128 = new_shake128()
+    let mut s256 = new_shake256()
+    let mut k = new_kmac128("key", "fuzz")
+    let ps = pieces_of(data)
+    for p in ps {
+        h.update(p)
+        h224.update(p)
+        h384.update(p)
+        h512.update(p)
+        s128.update(p)
+        s256.update(p)
+        k.update(p)
+    }
+    assert(h.sum() == sum(data), "SHA3-256 in pieces is SHA3-256 in one")
+    assert(h224.sum() == sum224(data), "SHA3-224 in pieces is SHA3-224 in one")
+    assert(h384.sum() == sum384(data), "SHA3-384 in pieces is SHA3-384 in one")
+    assert(h512.sum() == sum512(data), "SHA3-512 in pieces is SHA3-512 in one")
+    assert(k.sum(32) == kmac128("key", data, 32, "fuzz"), "KMAC128 in pieces is KMAC128 in one")
+    // The output read in pieces is the output read in one, whatever the
+    // pieces: the input's own cuts serve again.
+    let n = data.len() + 200
+    let whole = shake128(data, n)
+    assert(s128.sum_len(n) == whole, "SHAKE128 in pieces is SHAKE128 in one")
+    assert(s256.sum_len(n) == shake256(data, n), "SHAKE256 in pieces is SHAKE256 in one")
+    let mut out = s128.xof()
+    let mut read = strbuf()
+    for p in ps { read.push(out.take(p.len())) }
+    read.push(out.take(200))
+    assert(read.into_string() == whole, "SHAKE128's output taken in pieces is its output in one")
+}

@@ -1,6 +1,6 @@
 # Cryptographic assurance: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done; the rest is not built. It is written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
@@ -368,6 +368,39 @@ Each step is one pull request, with its tests:
    properties of piece 4, with their corpora. Test: the corpora run
    with the tests; each function fuzzed for a minute on a desk before
    the pull request, and what it found fixed in the same one.
+
+   *Done.* 22 fuzz functions in the `fuzz_test.dx` of thirteen
+   packages, each with a corpus of seeds under `testdata/fuzz`: real
+   certificates, requests, keys, points and DER signatures for the
+   parsers, and for the properties inputs whose lengths sit around the
+   blocks. The parsers: `x509.parse`, `parse_pem_all`,
+   `parse_request` and `parse_request_pem`, where a certificate read
+   reads again with the same fingerprint; `pkey`'s `tlv`, which stays
+   inside its input, `spki`, the DER and PEM key readers, points and
+   scalars on the three curves, and `signature_to_raw` and
+   `signature_to_der`, each of which gives back what the other
+   accepts, so that no second encoding of a signature is read;
+   `password.verify_within` and `needs_rehash` on any stored string,
+   under limits small enough that one input costs milliseconds; and
+   `bcrypt.cost_of`, then `verify` at cost 4. The properties: seal then
+   open, a flipped bit of the sealed message or of the associated data
+   refused, and bytes never sealed refused, for ChaCha20-Poly1305,
+   XChaCha20-Poly1305 and AES-128- and 256-GCM; SHA-2 (six), SHA-3
+   (four), SHAKE, KMAC, BLAKE2b, keyed BLAKE2b, BLAKE2s, BLAKE3 and its
+   `derive_key` fed in pieces cut where the input says, equal to the
+   hash in one, and the output of SHAKE and BLAKE3 taken in the same
+   pieces equal to it taken in one; Ed25519, Ed25519ctx and Ed25519ph
+   signatures that verify, and fail on a flipped bit of the signature
+   or the message, or under another context; X25519 agreeing both ways;
+   a password and a bcrypt hash verifying and another password not;
+   `verify` and the key readers of Ed25519 and X25519 on any bytes. Each
+   was fuzzed for a minute on a desk, 10,000 to 60,000 runs (Ed25519's
+   signing, which signs three times an input, 1,536; bcrypt's
+   hash, 512). Nothing in std failed. The one failure was in a test:
+   Ed25519ctx takes a context of 1 to 255 bytes, and the test had
+   given it an empty one. `tls` has no reader of its own to fuzz,
+   since libssl reads its records and handshakes, and the PHC strings
+   of Argon2 are read by `password`, not by `argon2`.
 4. **The Valgrind run.** `poison` and `unpoison`, the drivers
    of steps 1 and 2 marking their inputs, `TestCtValgrind`. Test: the
    run over every driver; a fixture with a branch on a poisoned byte
