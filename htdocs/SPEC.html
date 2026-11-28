@@ -2112,8 +2112,9 @@ off. On Linux x86-64 with glibc a release build is walked through its
 unwind tables, by the unwinder of libgcc; every other build is walked
 through the frame pointers, inside the task's stack and never past it:
 a debug build, every build on arm64 and macOS, and a release build for
-x86-64 with musl or on a BSD, which the driver compiles with frame
-pointers because no unwinder is sure to be there. Elsewhere than Linux
+x86-64 with musl or on a BSD, or for riscv64, which the driver compiles
+with frame pointers because no unwinder is sure to be there. RISC-V's
+frame pointer is the caller's stack pointer, with the record below it. Elsewhere than Linux
 the names come from the dynamic linker and there are no lines.</p>
 <h3 id="77-scope-exit"><a href="#77-scope-exit">7.7 Scope exit</a></h3>
 <p>Destructors cover cleanup that belongs to a type (§2.8). For ad-hoc cleanup
@@ -2384,7 +2385,13 @@ system's TZif files by load_zone, or made by posix_zone, fixed_zone
 and utc_zone: offset_at, abbrev_at and is_dst_at an instant, in_zone
 to show one, format_zone to print it with the zone's abbreviation, and
 zoned and resolve to go from a wall clock back to an instant, with the
-gap and the overlap of a clock change told apart); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
+gap and the overlap of a clock change told apart; and Day, a calendar
+day with no time and no zone (docs/business-days.md), a count of days
+since 1970-01-01, equal, ordered and hashed by it: day, which refuses a
+day that does not exist, its fields, add_days, days_since, add_months
+and add_years, which clamp to the end of a shorter month, ISO 8601's
+2026-11-28 by format and parse_day, and at and Date.to_day between a
+day and an instant); <code>net</code> (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is <code>host:port</code>
 with an IPv6 address in brackets, <code>[::1]:8080</code>, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2414,7 +2421,10 @@ and body size, the client gives up after its timeout and the server
 after its header, body and write timeouts, with 431, 414, 413 and 408
 for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
-goes without the request's credentials); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
+goes without the request's credentials; <code>read_response_head</code> stops at
+the end of the headers and gives the body as a <code>Body</code>, an <code>io.Reader</code>
+that reads it as it arrives, framed as the headers say and refused as
+a whole body is, in constant memory and without <code>max_body</code>); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on <code>atomic</code>);
 <code>task</code> (task scopes, §6.1: Scope bound by <code>with</code>, start, wait, a
 Handle's take, and check and cancelled for the task that asks);
@@ -2557,7 +2567,12 @@ with <code>exec</code>, <code>query</code>, <code>query_row</code> and <code>pre
 for parameters given by name and <code>_ctx</code> forms that a context stops;
 <code>Rows</code> read one <code>Row</code> at a time, with typed columns by position and
 by name (<code>int</code>, <code>float</code>, <code>text</code>, <code>blob</code>, <code>bool</code>, <code>decimal</code>, <code>time</code>,
-<code>is_null</code>, and <code>opt_</code> forms that give None for NULL); a <code>Value</code> enum
+<code>is_null</code>, and <code>opt_</code> forms that give None for NULL), or as a
+struct by <code>scan[T]</code>, each field from the column its <code>sql</code> tag or its
+name names; <code>exec_struct</code> and <code>query_struct</code>, on a <code>Conn</code>, a <code>Tx</code> and a
+<code>Stmt</code>, bind each <code>:name</code> parameter of the statement from that field of
+a struct, ignore the fields it does not name and refuse a parameter no
+field gives, with an error of kind <code>Arguments</code>; a <code>Value</code> enum
 with Null; and errors as values that carry a <code>Kind</code>, the driver's
 code and the SQLSTATE. A value never becomes part of the text of a
 query: it travels beside it, bound by its type, and no function takes
@@ -2981,8 +2996,9 @@ condition handles combinations the suffix cannot express. A file with a
 and what stands before <code>_test</code> selects it like any other file:
 <code>pipe_windows_test.dx</code> holds tests for Windows alone.</p>
 <p>The systems are <code>darwin</code>, <code>linux</code>, <code>openbsd</code>, <code>freebsd</code>, <code>netbsd</code>,
-<code>windows</code>, <code>none</code> and <code>wasi</code>, the architectures <code>amd64</code>, <code>arm64</code> and
-<code>wasm32</code>, which pairs with <code>wasi</code> alone; any other word after an underscore is
+<code>windows</code>, <code>none</code> and <code>wasi</code>, the architectures <code>amd64</code>, <code>arm64</code>,
+<code>riscv64</code>, which pairs with <code>linux</code> alone for now, and <code>wasm32</code>, which
+pairs with <code>wasi</code> alone; any other word after an underscore is
 part of the file's name. <code>wasi/wasm32</code> is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
 them, and tasks and channels on one thread, switched by binaryen's
@@ -3319,7 +3335,11 @@ turns the check for a use after return off, whose fake frames the
 leak check cannot follow from a parked task (<code>ASAN_OPTIONS</code> turns it
 back on). <code>runtime.stack_remaining()</code> is the room a recursion has in
 the build it runs in. <code>deox run PATH ARGS</code> builds for this machine into
-the cache and runs the program, whose exit status is its own.
+the cache and runs the program, whose exit status is its own. It
+runs the cached executable where it lies, which the cache writes only
+by renaming a whole file into place, so that a program that did not
+change is one file from run to run (on macOS the system assesses
+each new executable before its first run, docs/startup.md).
 A build is fast or release. A release build compiles the C at <code>-O2</code>;
 a fast one at <code>-O0</code>, where the C compiler spends a quarter of the
 time (bench/RESULTS.md), and with tcc when <code>$DEOX_TCC</code> names one,
@@ -3692,7 +3712,7 @@ target's headers and libraries from the system's cross packages or
 from <code>-sysroot DIR</code> (<code>$DEOX_SYSROOT</code>), passed as <code>--sysroot</code>, and
 links with lld when lld is installed and the target's own <code>ld</code> is not.
 The triples are <code>x86_64-linux-gnu</code>, <code>aarch64-linux-gnu</code>,
-<code>arm64-apple-macos</code>, <code>x86_64-apple-macos</code>,
+<code>riscv64-linux-gnu</code> (rv64gc, lp64d), <code>arm64-apple-macos</code>, <code>x86_64-apple-macos</code>,
 <code>ARCH-unknown-openbsd|freebsd|netbsd</code> and <code>ARCH-w64-mingw32</code>.
 Windows is built with mingw-w64, since the generated C is GNU C and
 Microsoft's compiler does not read it: on Windows <code>$CC</code>, else <code>gcc</code>,
@@ -3723,7 +3743,7 @@ What the runtime needs of a target is declared in one header,
 <code>deox_os.h</code>: a context switch, memory for task stacks, a readiness
 poller, random bytes, process spawning, and the frames and names of
 a panic's trace. One file provides it for Linux, macOS and the BSDs
-(epoll or kqueue, an x86-64 or arm64 switch, an ELF executable or
+(epoll or kqueue, an x86-64, arm64 or riscv64 switch, an ELF executable or
 <code>dladdr</code>); for Windows another does, together with the POSIX calls
 the rest of the runtime is written in, over Win32.
 Status: from Linux amd64, <code>linux/arm64</code> is built with clang, lld and
@@ -3746,6 +3766,7 @@ the continuous integration runs on Windows what Linux built.</p>
 <tbody>
 <tr><td><code>linux/amd64</code></td><td>natively</td><td>run in CI: the whole suite</td></tr>
 <tr><td><code>linux/arm64</code></td><td>from <code>linux/amd64</code> (clang, lld)</td><td>cross-built, and run under qemu in CI; a native job runs when the repository is public</td></tr>
+<tr><td><code>linux/riscv64</code></td><td>from <code>linux/amd64</code> (clang, lld, or <code>riscv64-linux-gnu-gcc</code> as <code>$CC</code>)</td><td>cross-built, and run under qemu in CI by <code>TestCrossBuildRuns</code>: sum's, pipe's and sim's selftests and a panic's trace, under the C backend; the LLVM backend refuses it (docs/targets.md)</td></tr>
 <tr><td><code>linux-musl/amd64</code></td><td>natively (<code>musl-gcc</code>)</td><td>built and run in CI</td></tr>
 <tr><td><code>darwin/arm64</code></td><td>natively</td><td>run in CI for a push to the <code>platforms</code> branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md)</td></tr>
 <tr><td><code>freebsd/amd64</code></td><td>natively, in a virtual machine</td><td>run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md)</td></tr>
@@ -4168,7 +4189,7 @@ rune constant a <code>rune</code>. A named constant, <code>let K = 1 &lt;&lt; 20
 type it was given or took, and is no longer untyped; <code>let M: u8 = 200</code>
 makes <code>M + 100</code> an addition of <code>u8</code>s, which does not fit. A rune
 constant is one character: there is no arithmetic on runes, so <code>'a' +
-1</code> is refused and the way is <code>rune(u32('a') + 1)</code>. A rune constant
+1</code> is refused and the way is <code>('a' as u32 + 1) as rune</code>. A rune constant
 outside the scalar values is an error.</p>
 <p>Implementation status: not yet in full. Constants are folded only where
 they land in a number: in a <code>bool</code> context, <code>1 &lt;&lt; 70 &gt; 0</code> is computed at

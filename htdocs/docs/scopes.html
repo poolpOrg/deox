@@ -30,12 +30,13 @@
 <h1 id="structured-concurrency-a-design-sketch"><a href="#structured-concurrency-a-design-sketch">Structured concurrency: a design sketch</a></h1>
 <p>Status: a sketch, not a decision. Step 1 of "How it would be built"
 is done, and its <em>Done</em> paragraph says what was built and how it is
-tested; the rest is not implemented. The scope's spawn is spelled
-<code>s.start(f)</code>, since <code>spawn</code> is a keyword: read <code>s.spawn</code> below as
-that. The sketch was written to find out whether a task can be given a lexical lifetime in
-deoxlang, so that the tasks a function starts end before it returns,
-and what that buys: results without channels, errors that cancel,
-cancellation without a <code>ctx</code> argument, and tasks that borrow.</p>
+tested; steps 2 to 7 are not implemented. The scope's spawn, first
+sketched as <code>s.spawn(f)</code>, is built as <code>s.start(f)</code>, since <code>spawn</code> is a
+keyword; the text below uses the built name. The sketch was written to
+find out whether a task can be given a lexical lifetime in deoxlang,
+so that the tasks a function starts end before it returns, and what
+that buys: results without channels, errors that cancel, cancellation
+without a <code>ctx</code> argument, and tasks that borrow.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p><code>spawn</code> starts a task and forgets it (SPEC §6.1, SYNTAX.md §11). The
 runtime makes a task (<code>dx_spawn</code> in <code>runtime/deox.c</code>), puts it on a
@@ -78,20 +79,20 @@ read from two tasks at once is known without a <code>Sync</code>. And errors are
 values with <code>?</code> (§7.4), so the first error of a child can come back
 through the parent's <code>?</code> without an exception.</p>
 <h2 id="the-idea"><a href="#the-idea">The idea</a></h2>
-<p>A <strong>task scope</strong> is a value of the builtin type <code>task.Scope[E]</code>,
-bound by <code>with</code>. Tasks started through it are its children:</p>
+<p>A <strong>task scope</strong> is a value of the type <code>task.Scope[E]</code>, bound by
+<code>with</code>. Tasks started through it are its children:</p>
 <pre class="code">import "task"
 
 fn profile(id: int) -&gt; Result[Page, Error] {
     with s = task.scope() {
-        let user = s.spawn(fn() { return users.get(id) })
-        let feed = s.spawn(fn() { return posts.recent(id, 20) })
+        let user = s.start(fn() { return users.get(id) })
+        let feed = s.start(fn() { return posts.recent(id, 20) })
         s.wait()?
         return Ok(render(user.take(), feed.take()))
     }
 }</pre>
 <ul>
-<li><code>s.spawn(f)</code> starts <code>f</code> as a task and returns a <code>task.Handle[T]</code>,
+<li><code>s.start(f)</code> starts <code>f</code> as a task and returns a <code>task.Handle[T]</code>,
 where <code>f</code> is a <code>fn() -&gt; Result[T, E]</code>. The closure's result type is
 inferred as for any closure (SYNTAX.md §15), and <code>?</code> in it lifts into
 <code>E</code> as anywhere (§7.2).</li>
@@ -120,9 +121,11 @@ use, and the keyword says nothing <code>with</code> does not: a <code>with</code
 its binding and drops it at every exit, unwinding included (SYNTAX.md
 §10), and a <code>Scope</code>'s drop is the join. Both backends already lower
 <code>with</code> to a block with a cleanup (<code>genWith</code> in
-<code>internal/cgen/body.go</code>). The checker knows <code>Scope</code> as a builtin type,
-as it knows <code>sync.Mutex</code>; binding one anywhere but in a <code>with</code> is an
-error, so the join is always at a brace.</p>
+<code>internal/cgen/body.go</code>). <code>Scope</code> is an ordinary struct of std/task,
+written in deoxlang over <code>sync</code> rather than known to the checker as a
+builtin type, as the sketch first had it. Binding one anywhere but in
+a <code>with</code> is to be an error (step 2), so that the join is always at a
+brace.</p>
 <h2 id="borrowing-from-the-enclosing-frame"><a href="#borrowing-from-the-enclosing-frame">Borrowing from the enclosing frame</a></h2>
 <p>A child cannot outlive its scope, and its scope cannot outlive the
 <code>with</code>. So a child may borrow what outlives the <code>with</code>. This is the
@@ -150,8 +153,8 @@ place goes through the same share walk a move into a task makes today
     let mut left: u64 = 0
     let mut right: u64 = 0
     with s = task.scope() {
-        s.spawn(fn() { left = fold(data[..mid]); return Ok })
-        s.spawn(fn() { right = fold(data[mid..]); return Ok })
+        s.start(fn() { left = fold(data[..mid]); return Ok })
+        s.start(fn() { right = fold(data[mid..]); return Ok })
         s.wait()?
     }
     return Ok(left ^ right)
@@ -183,7 +186,7 @@ once would share its environment.</p>
 <h2 id="cancellation-and-deadlines-carried-by-the-task"><a href="#cancellation-and-deadlines-carried-by-the-task">Cancellation and deadlines, carried by the task</a></h2>
 <p>Every task has a <strong>context</strong>: the scope it is a child of, or none. The
 main task and a task from plain <code>spawn</code> have none. The runtime keeps it
-in <code>dx_task</code>, beside <code>pads</code> and the cycle roots, set by <code>s.spawn</code>. A
+in <code>dx_task</code>, beside <code>pads</code> and the cycle roots, set by <code>s.start</code>. A
 scope is cancelled when a child fails, when its deadline passes, when
 the scope it was made in is cancelled, or when the block is left
 without <code>wait</code>. Cancelling a scope cancels its children's scopes, so a
@@ -227,7 +230,7 @@ keeps working.</p>
     with s = task.scope() {
         loop {
             let conn = l.accept()?   // Cancelled when this task's own scope is
-            s.spawn(fn() { return h.serve_conn(conn) })
+            s.start(fn() { return h.serve_conn(conn) })
         }
     }
 }</pre>
@@ -266,7 +269,7 @@ the parent at zero. A cancel readies the parked children, and each
 park site, finding its task's scope cancelled, completes as listed;
 the I/O calls take the scope as their stop. <code>deox_tasks.c</code>
 (WebAssembly) runs the same code on one thread.</li>
-<li><strong>C backend.</strong> <code>s.spawn</code> lowers through <code>emitThunk</code>, with an
+<li><strong>C backend.</strong> <code>s.start</code> lowers through <code>emitThunk</code>, with an
 environment that holds a pointer for each borrowed capture and a
 value for each moved one, plus the handle's slot. <code>genWith</code> is
 unchanged: the scope's cleanup is its drop.</li>
@@ -439,7 +442,7 @@ scope.</li>
 defined but arbitrary. A warning for such a select in a function only
 called from scopes cannot be computed locally.</li>
 <li><strong>Limiting concurrency.</strong> <code>s.limit(n)</code>, parking a spawn while <code>n</code>
-children run, is what a hundred hosts need; <code>spawn</code> becomes a park.</li>
+children run, is what a hundred hosts need; <code>start</code> becomes a park.</li>
 </ul>
 </main>
 </div>
