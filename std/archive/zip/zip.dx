@@ -172,6 +172,89 @@ let sig_end64: u32 = 0x06064b50
 let sig_locator: u32 = 0x07064b50
 let sig_descriptor: u32 = 0x08074b50
 
+// The records of the format (APPNOTE.TXT, 4.3), as their bytes are.
+
+/// The end of central directory record.
+@wire(le) @size(22) struct EndRecord {
+    sig: u32
+    disk: u16
+    cd_disk: u16
+    disk_count: u16
+    count: u16
+    cd_size: u32
+    cd_off: u32
+    comment_len: u16
+}
+
+/// The ZIP64 end of central directory locator, just before the end
+/// record.
+@wire(le) @size(20) struct Locator64 {
+    sig: u32
+    cd_disk: u32
+    end_at: u64
+    disks: u32
+}
+
+/// The ZIP64 end of central directory record, without the extensible
+/// data that may follow it.
+@wire(le) @size(56) struct EndRecord64 {
+    sig: u32
+    rest: u64  // the size of the record after this field
+    made_by: u16
+    needed: u16
+    disk: u32
+    cd_disk: u32
+    disk_count: u64
+    count: u64
+    cd_size: u64
+    cd_off: u64
+}
+
+/// A central directory header, before its name, extra field and
+/// comment.
+@wire(le) @size(46) struct CentralHeader {
+    sig: u32
+    made_by: u16
+    needed: u16
+    flags: u16
+    method: u16
+    clock: u16
+    date: u16
+    crc: u32
+    csize: u32
+    usize: u32
+    name_len: u16
+    extra_len: u16
+    comment_len: u16
+    disk: u16
+    internal: u16
+    external: u32
+    @offset(42) offset: u32
+}
+
+/// A local file header, before its name and extra field.
+@wire(le) @size(30) struct LocalHeader {
+    sig: u32
+    needed: u16
+    flags: u16
+    method: u16
+    clock: u16
+    date: u16
+    crc: u32
+    csize: u32
+    usize: u32
+    name_len: u16
+    extra_len: u16
+}
+
+/// A data descriptor with ZIP64 sizes, after a streamed member's data.
+@wire(le) @size(24) struct Descriptor64 {
+    sig: u32
+    crc: u32
+    csize: u64
+    usize: u64
+}
+
 /// Reads the archive that data holds: finds and checks the central
 /// directory and every member's local header, and decompresses
 /// nothing yet.
@@ -211,30 +294,34 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
             // The last such record is the one: a comment that runs
             // past the file is an error, not a reason to look further
             // back for a record that fits.
-            if binary.u16_le(data, eocd - shift + 20) as size > n - eocd - 22 { return bad(eocd, "the comment of the archive runs past the file") }
+            if binary.u16_le(data, eocd - shift + 20) as size > n - eocd - EndRecord.wire_size { return bad(eocd, "the comment of the archive runs past the file") }
             break
         }
         if eocd == lowest { return bad(0, "not a zip file: no end of central directory") }
         eocd -= 1
     }
     let e = eocd - shift
-    let mut count = binary.u16_le(data, e + 10) as size
-    let mut cd_size = binary.u32_le(data, e + 12) as size
-    let mut cd_off = binary.u32_le(data, e + 16) as size
-    let mut disks = binary.u16_le(data, e + 4) != 0 || binary.u16_le(data, e + 6) != 0 || binary.u16_le(data, e + 8) != binary.u16_le(data, e + 10)
-    let comment = data[e + 22..e + 22 + binary.u16_le(data, e + 20) as size].copy()
+    let rec = EndRecord.read(data, e) or return bad(eocd, "the end of central directory is cut short")
+    let mut count = rec.count as size
+    let mut cd_size = rec.cd_size as size
+    let mut cd_off = rec.cd_off as size
+    let mut disks = rec.disk != 0 || rec.cd_disk != 0 || rec.disk_count != rec.count
+    let comment = data[e + EndRecord.wire_size..e + EndRecord.wire_size + rec.comment_len as size].copy()
     // Where the directory is expected to end.
     let mut end = eocd
-    if eocd >= 20 && binary.u32_le(data, e - 20) == sig_locator {
-        let rec = binary.u64_le(data, e - 12)
-        if rec > (eocd - 20) as u64 || (eocd - 20) as u64 - rec < 56 { return bad(eocd - 20, "the ZIP64 end record lies outside the file") }
-        let r = rec as size
-        let big = bytes_at(src, r, 56)?
-        if binary.u32_le(big, 0) != sig_end64 { return bad(r, "the ZIP64 end record is missing") }
-        disks = binary.u32_le(big, 16) != 0 || binary.u32_le(big, 20) != 0 || binary.u64_le(big, 24) != binary.u64_le(big, 32)
-        count = binary.u64_le(big, 32) as size
-        cd_size = binary.u64_le(big, 40) as size
-        cd_off = binary.u64_le(big, 48) as size
+    // The ZIP64 locator, when there is one, is just before it.
+    let lw = Locator64.wire_size
+    let loc = (if e >= lw { Locator64.read(data, e - lw) } else { None }) or Locator64{ sig: 0, cd_disk: 0, end_at: 0, disks: 0 }
+    if loc.sig == sig_locator {
+        let at = (eocd - lw) as u64
+        if loc.end_at > at || at - loc.end_at < EndRecord64.wire_size as u64 { return bad(eocd - lw, "the ZIP64 end record lies outside the file") }
+        let r = loc.end_at as size
+        let big = EndRecord64.read(bytes_at(src, r, EndRecord64.wire_size)?, 0) or return bad(r, "the ZIP64 end record is missing")
+        if big.sig != sig_end64 { return bad(r, "the ZIP64 end record is missing") }
+        disks = big.disk != 0 || big.cd_disk != 0 || big.disk_count != big.count
+        count = big.count as size
+        cd_size = big.cd_size as size
+        cd_off = big.cd_off as size
         end = r
     }
     if disks { return Err(Unsupported(name: "", why: "an archive split over several disks")) }
@@ -257,21 +344,23 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
     let mut spans = List[(size, size)]()
     let mut p: size = 0
     for _ in 0..count {
-        if cd_len - p < 46 || binary.u32_le(cd, p) != sig_central { return bad(cd_start + p, "a directory entry is missing or cut short") }
-        let made_by = binary.u16_le(cd, p + 4)
-        let flags = binary.u16_le(cd, p + 8)
-        let method = binary.u16_le(cd, p + 10) as int
-        let mut csize = binary.u32_le(cd, p + 20) as size
-        let mut usize = binary.u32_le(cd, p + 24) as size
-        let nlen = binary.u16_le(cd, p + 28) as size
-        let xlen = binary.u16_le(cd, p + 30) as size
-        let clen = binary.u16_le(cd, p + 32) as size
-        let ext = binary.u32_le(cd, p + 38)
-        let mut off = binary.u32_le(cd, p + 42) as size
-        if cd_len - p - 46 < nlen + xlen + clen { return bad(cd_start + p, "a directory entry runs past the directory") }
-        let name = cd[p + 46..p + 46 + nlen]
-        let extra = cd[p + 46 + nlen..p + 46 + nlen + xlen]
-        let mut modified = dos_to_unix(binary.u16_le(cd, p + 14), binary.u16_le(cd, p + 12))
+        let h = CentralHeader.read(cd, p) or return bad(cd_start + p, "a directory entry is missing or cut short")
+        if h.sig != sig_central { return bad(cd_start + p, "a directory entry is missing or cut short") }
+        let hw = CentralHeader.wire_size
+        let made_by = h.made_by
+        let flags = h.flags
+        let method = h.method as int
+        let mut csize = h.csize as size
+        let mut usize = h.usize as size
+        let nlen = h.name_len as size
+        let xlen = h.extra_len as size
+        let clen = h.comment_len as size
+        let ext = h.external
+        let mut off = h.offset as size
+        if cd_len - p - hw < nlen + xlen + clen { return bad(cd_start + p, "a directory entry runs past the directory") }
+        let name = cd[p + hw..p + hw + nlen]
+        let extra = cd[p + hw + nlen..p + hw + nlen + xlen]
+        let mut modified = dos_to_unix(h.date, h.clock)
         let mut uid = -1
         let mut gid = -1
         let mut x: size = 0
@@ -324,15 +413,16 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
         }
         // The local header: where the record says, before the
         // directory, and about the same member.
-        if off > cd_start || cd_start - off < base + 30 { return bad(cd_start + p, f"the member {name} lies outside the file") }
+        let lw = LocalHeader.wire_size
+        if off > cd_start || cd_start - off < base + lw { return bad(cd_start + p, f"the member {name} lies outside the file") }
         let lh = base + off
-        let local = bytes_at(src, lh, 30)?
-        if binary.u32_le(local, 0) != sig_local { return bad(lh, f"the member {name} has no local header") }
-        let lname = binary.u16_le(local, 26) as size
-        let lextra = binary.u16_le(local, 28) as size
-        if cd_start - lh - 30 < lname + lextra { return bad(lh, f"the local header of {name} runs into the directory") }
-        if lname != nlen || bytes_at(src, lh + 30, lname)? != name { return bad(lh, f"the local header of {name} names another member") }
-        let data_at = lh + 30 + lname + lextra
+        let local = LocalHeader.read(bytes_at(src, lh, lw)?, 0) or return bad(lh, f"the member {name} has no local header")
+        if local.sig != sig_local { return bad(lh, f"the member {name} has no local header") }
+        let lname = local.name_len as size
+        let lextra = local.extra_len as size
+        if cd_start - lh - lw < lname + lextra { return bad(lh, f"the local header of {name} runs into the directory") }
+        if lname != nlen || bytes_at(src, lh + lw, lname)? != name { return bad(lh, f"the local header of {name} names another member") }
+        let data_at = lh + lw + lname + lextra
         if csize > cd_start - data_at { return bad(lh, f"the data of {name} runs into the directory") }
         spans.push((lh, data_at + csize))
         let mut mode = 0o644
@@ -351,9 +441,9 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
         }
         entries.push(Entry{
             name: name.copy(),
-            comment: cd[p + 46 + nlen + xlen..p + 46 + nlen + xlen + clen].copy(),
+            comment: cd[p + hw + nlen + xlen..p + hw + nlen + xlen + clen].copy(),
             method: method,
-            crc32: binary.u32_le(cd, p + 16),
+            crc32: h.crc,
             compressed_size: csize,
             size: usize,
             modified: modified,
@@ -366,7 +456,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Result[Archive, Error] {
             gid: gid,
             data_at: data_at,
         })
-        p += 46 + nlen + xlen + clen
+        p += hw + nlen + xlen + clen
     }
     // No two members may share bytes: overlapping members are how a
     // few kilobytes claim to hold petabytes.
@@ -536,17 +626,19 @@ fn local_header(c: Central, streamed: bool) -> string {
     timestamp(&extra, c.modified)
     let (date, clock) = unix_to_dos(c.modified)
     let mut sb = strbuf()
-    binary.push_u32_le(&sb, sig_local)
-    binary.push_u16_le(&sb, if big { 45 } else { 20 })
-    binary.push_u16_le(&sb, c.flags | (if streamed { 8 } else { 0 }))
-    binary.push_u16_le(&sb, c.method)
-    binary.push_u16_le(&sb, clock)
-    binary.push_u16_le(&sb, date)
-    binary.push_u32_le(&sb, c.crc)
-    binary.push_u32_le(&sb, if big { 0xFFFFFFFF } else { c.csize as u32 })
-    binary.push_u32_le(&sb, if big { 0xFFFFFFFF } else { c.usize as u32 })
-    binary.push_u16_le(&sb, c.name.len() as u16)
-    binary.push_u16_le(&sb, extra.len() as u16)
+    LocalHeader{
+        sig: sig_local,
+        needed: if big { 45 } else { 20 },
+        flags: c.flags | (if streamed { 8 } else { 0 }),
+        method: c.method,
+        clock: clock,
+        date: date,
+        crc: c.crc,
+        csize: if big { 0xFFFFFFFF } else { c.csize as u32 },
+        usize: if big { 0xFFFFFFFF } else { c.usize as u32 },
+        name_len: c.name.len() as u16,
+        extra_len: extra.len() as u16,
+    }.push(&sb)
     sb.push(c.name)
     sb.push(extra.into_string())
     return sb.into_string()
@@ -709,10 +801,7 @@ pub fn (w: mut Writer[W]) end() -> Result[(), Error] {
     if !w.open { return Err(Entry(why: "no member has been begun")) }
     w.emit(true)?
     let mut sb = strbuf()
-    binary.push_u32_le(&sb, sig_descriptor)
-    binary.push_u32_le(&sb, w.cur.crc)
-    binary.push_u64_le(&sb, w.cur.csize as u64)
-    binary.push_u64_le(&sb, w.cur.usize as u64)
+    Descriptor64{ sig: sig_descriptor, crc: w.cur.crc, csize: w.cur.csize as u64, usize: w.cur.usize as u64 }.push(&sb)
     w.put(sb.into_string())?
     w.done.push(w.cur.copy())
     w.open = false
@@ -749,24 +838,27 @@ pub fn (w: mut Writer[W]) close() -> Result[(), Error] {
         }
         timestamp(&extra, c.modified)
         let (date, clock) = unix_to_dos(c.modified)
-        binary.push_u32_le(&sb, sig_central)
-        // Made on Unix, by version 3.0 of the format or 4.5.
-        binary.push_u16_le(&sb, 3 << 8 | (if big || c.flags & 8 != 0 { 45 } else { 30 }))
-        binary.push_u16_le(&sb, if big || c.flags & 8 != 0 { 45 } else { 20 })
-        binary.push_u16_le(&sb, c.flags)
-        binary.push_u16_le(&sb, c.method)
-        binary.push_u16_le(&sb, clock)
-        binary.push_u16_le(&sb, date)
-        binary.push_u32_le(&sb, c.crc)
-        binary.push_u32_le(&sb, if c.csize >= 0xFFFFFFFF { 0xFFFFFFFF } else { c.csize as u32 })
-        binary.push_u32_le(&sb, if c.usize >= 0xFFFFFFFF { 0xFFFFFFFF } else { c.usize as u32 })
-        binary.push_u16_le(&sb, c.name.len() as u16)
-        binary.push_u16_le(&sb, extra.len() as u16)
-        binary.push_u16_le(&sb, c.comment.len() as u16)
-        binary.push_u16_le(&sb, 0)
-        binary.push_u16_le(&sb, 0)
-        binary.push_u32_le(&sb, c.ext)
-        binary.push_u32_le(&sb, if c.offset >= 0xFFFFFFFF { 0xFFFFFFFF } else { c.offset as u32 })
+        let late = big || c.flags & 8 != 0
+        CentralHeader{
+            sig: sig_central,
+            // Made on Unix, by version 3.0 of the format or 4.5.
+            made_by: 3 << 8 | (if late { 45 } else { 30 }),
+            needed: if late { 45 } else { 20 },
+            flags: c.flags,
+            method: c.method,
+            clock: clock,
+            date: date,
+            crc: c.crc,
+            csize: if c.csize >= 0xFFFFFFFF { 0xFFFFFFFF } else { c.csize as u32 },
+            usize: if c.usize >= 0xFFFFFFFF { 0xFFFFFFFF } else { c.usize as u32 },
+            name_len: c.name.len() as u16,
+            extra_len: extra.len() as u16,
+            comment_len: c.comment.len() as u16,
+            disk: 0,
+            internal: 0,
+            external: c.ext,
+            offset: if c.offset >= 0xFFFFFFFF { 0xFFFFFFFF } else { c.offset as u32 },
+        }.push(&sb)
         sb.push(c.name)
         sb.push(extra.into_string())
         sb.push(c.comment)
@@ -774,29 +866,31 @@ pub fn (w: mut Writer[W]) close() -> Result[(), Error] {
     let len = sb.len()
     let count = w.done.len()
     if count >= 0xFFFF || len >= 0xFFFFFFFF || start >= 0xFFFFFFFF {
-        binary.push_u32_le(&sb, sig_end64)
-        binary.push_u64_le(&sb, 44)
-        binary.push_u16_le(&sb, 3 << 8 | 45)
-        binary.push_u16_le(&sb, 45)
-        binary.push_u32_le(&sb, 0)
-        binary.push_u32_le(&sb, 0)
-        binary.push_u64_le(&sb, count as u64)
-        binary.push_u64_le(&sb, count as u64)
-        binary.push_u64_le(&sb, len as u64)
-        binary.push_u64_le(&sb, start as u64)
-        binary.push_u32_le(&sb, sig_locator)
-        binary.push_u32_le(&sb, 0)
-        binary.push_u64_le(&sb, (start + len) as u64)
-        binary.push_u32_le(&sb, 1)
+        EndRecord64{
+            sig: sig_end64,
+            rest: EndRecord64.wire_size as u64 - 12,
+            made_by: 3 << 8 | 45,
+            needed: 45,
+            disk: 0,
+            cd_disk: 0,
+            disk_count: count as u64,
+            count: count as u64,
+            cd_size: len as u64,
+            cd_off: start as u64,
+        }.push(&sb)
+        Locator64{ sig: sig_locator, cd_disk: 0, end_at: (start + len) as u64, disks: 1 }.push(&sb)
     }
-    binary.push_u32_le(&sb, sig_end)
-    binary.push_u16_le(&sb, 0)
-    binary.push_u16_le(&sb, 0)
-    binary.push_u16_le(&sb, if count >= 0xFFFF { 0xFFFF } else { count as u16 })
-    binary.push_u16_le(&sb, if count >= 0xFFFF { 0xFFFF } else { count as u16 })
-    binary.push_u32_le(&sb, if len >= 0xFFFFFFFF { 0xFFFFFFFF } else { len as u32 })
-    binary.push_u32_le(&sb, if start >= 0xFFFFFFFF { 0xFFFFFFFF } else { start as u32 })
-    binary.push_u16_le(&sb, w.comment.len() as u16)
+    let short = if count >= 0xFFFF { 0xFFFF } else { count as u16 }
+    EndRecord{
+        sig: sig_end,
+        disk: 0,
+        cd_disk: 0,
+        disk_count: short,
+        count: short,
+        cd_size: if len >= 0xFFFFFFFF { 0xFFFFFFFF } else { len as u32 },
+        cd_off: if start >= 0xFFFFFFFF { 0xFFFFFFFF } else { start as u32 },
+        comment_len: w.comment.len() as u16,
+    }.push(&sb)
     sb.push(w.comment)
     return w.put(sb.into_string())
 }

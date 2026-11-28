@@ -103,6 +103,24 @@ dx_string dx_str_from(const char *data, dx_size len) {
 char *dx_js_alloc(int32_t n) __attribute__((export_name("dx_js_alloc")));
 char *dx_js_alloc(int32_t n) { return dx_strbuf_alloc((dx_size)n)->data; }
 
+int dx_js_depth;
+
+static dx_string dx_js_held;
+
+char *dx_js_ret(dx_string s) {
+	dx_js_held = s;
+	return (char *)dx_str_data(s);
+}
+
+int32_t dx_js_ret_len(void) __attribute__((export_name("dx_js_ret_len")));
+int32_t dx_js_ret_len(void) { return (int32_t)dx_js_held.len; }
+
+void dx_js_ret_free(void) __attribute__((export_name("dx_js_ret_free")));
+void dx_js_ret_free(void) {
+	if (dx_js_held.buf != NULL) dx_str_drop(dx_js_held);
+	dx_js_held = (dx_string){ 0 };
+}
+
 __attribute__((noreturn)) void dx_js_panic(char *msg) __attribute__((export_name("dx_js_panic")));
 __attribute__((noreturn)) void dx_js_panic(char *msg) {
 	dx_strbuf *b = (dx_strbuf *)(msg - __builtin_offsetof(dx_strbuf, data));
