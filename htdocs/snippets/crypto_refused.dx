@@ -1,0 +1,8 @@
+// A branch on a secret. htdocs/check.py expects this file to FAIL
+// `deox check` with the message shown on personas.html.
+fn main() {
+    let key: Secret[u8] = 42
+    if key == 0 {
+        print("weak key")
+    }
+}
