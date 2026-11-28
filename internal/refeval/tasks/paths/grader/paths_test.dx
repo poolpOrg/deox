@@ -1,0 +1,31 @@
+import "strings"
+
+fn show(ps: []string) -> string {
+    let mut l = List[string]()
+    for p in ps { l.push(p.copy()) }
+    return strings.join(by_extension(l), "\n")
+}
+
+@test fn groups() {
+    let got = show([
+        "src/main.go",
+        "a//b/./c/../d.txt",
+        "README",
+        "a/b/d.txt",
+        "x/y.txt",
+        "/abs/z.go",
+        "notes.md",
+        "Makefile",
+    ][..])
+    let want = ".go: main.go z.go\n.md: notes.md\n.txt: d.txt y.txt\nnone: Makefile README"
+    assert(got == want, got)
+}
+
+@test fn same_name_twice() {
+    let got = show(["a/f.txt", "b/f.txt", "./a/f.txt"][..])
+    assert(got == ".txt: f.txt f.txt", got)
+}
+
+@test fn none() {
+    assert(by_extension(List[string]()).len() == 0, "no paths")
+}
