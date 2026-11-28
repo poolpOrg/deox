@@ -3698,10 +3698,12 @@ later; strict first.
 **Capabilities.** The checker computes, for every function, what its
 code can do to the world outside the program (docs/capabilities.md):
 `fs`, naming a file or a directory; `net`, opening a connection or a
-listener by address; `process`, starting a process, sending a signal,
-installing a signal handler or reading the environment; `ffi`, a C
-declaration, a header import or a `link` line; `unsafe`, an `unsafe`
-block. A capability is acquired by name: the standard library's
+listener by address; `env`, reading the environment; `process`,
+starting a process, sending a signal or installing a signal handler;
+`clock`, reading the wall clock, and not the monotonic `time.now`;
+`random`, reading the system's entropy; `ffi`, a C declaration, a
+header import or a `link` line; `unsafe`, an `unsafe` block. Each is
+granted by name, `clock` and `random` as strictly as the others. A capability is acquired by name: the standard library's
 roots, listed in one table of the checker, are the functions that make
 a handle from a name (`os.open`, `net.dial`, `os.env`,
 `Command.start`), and using a handle once held (`File.read`,
