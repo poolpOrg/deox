@@ -91,7 +91,7 @@ are spelled. Last updated: 2026-11-28.
   `var x = ...` is told it is written `let mut x = ...`.
 - Contextual keywords: `with from in link borrow default where`, and
   the words that open a declaration, `type struct enum interface
-  import`. Each is a keyword in the one place the grammar expects it,
+  import unit const`. Each is a keyword in the one place the grammar expects it,
   where no name can stand, and an ordinary name everywhere else: `with
   x = ...` opening a statement, `from p` and `where T: ...` after a
   result type, `for x in xs`, `link "lib"` opening a declaration,
@@ -149,6 +149,7 @@ import json "encoding/json"       // alias
 
 let limit = 10                    // immutable binding, inferred int
 let mut count: size = 0           // mutable binding, explicit type
+const crc32_of: [256]u32 = crc32_table()  // computed when the program is built
 
 pub fn add(a: int, b: int) -> int {
     return a + b
@@ -173,7 +174,12 @@ T` and `*mut T` as well. A bare `mut x = ...` is an error that says to
 write `let mut`, and `deox fix` writes it.
 
 Package-level `let` and `let mut` are allowed and initialised in import order
-(SPEC §8). Every task can reach them: a `let` must be shareable, so not a
+(SPEC §8). A package-level `const`, with or without `pub`, is a `let`
+whose value the compiler must compute when the program is built, by
+running the functions it calls (docs/consteval.md): it is read-only
+static data, and what keeps the compiler from computing it is an error
+that says why (SPEC §8). It has a value written; `const mut` is
+refused with the `let mut` that replaces it. Every task can reach them: a `let` must be shareable, so not a
 `ref mut` nor anything that holds one, and a `mut` trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so `fn u64() -> u64` is allowed and hides
@@ -221,6 +227,7 @@ List[T]          // generic type arguments in square brackets
 Map[K, V]
 Simd[f32, 4]     // a constant argument for a parameter N: size; four lanes of f32 (SPEC §4.3)
 Mask[f32, 4]     // a lane comparison's result: a.lt(b)
+                 // v.shuffle([3, 2, 1, 0]): a shuffle's lanes are a literal
 (int, string)    // tuple; t.0 and t.1 are its elements, places like a struct's fields
 ()               // unit
 
@@ -449,6 +456,8 @@ struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
 fn largest[T: Shape](xs: []T) -> Option[T]
 fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
 fn zeroed[N: size]() -> [N]u8            // N is also a size in the body: for i in 0..N
+fn mean[U: unit](xs: []f64[U]) -> f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
+let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
 
 let xs = List[int]()                   // explicit when not inferable
 let ys: List[int] = List()             // inferred from expected type
@@ -669,8 +678,9 @@ path     = name { "." name }
 ```
 
 - A bare name is, in this order: a variant of the subject's enum
-  without payload; a package-level `let` of a number, rune, bool or
-  string of the subject's type, compared (§20); otherwise a binding.
+  without payload; a package-level `let` or `const` of a number, rune,
+  bool or string of the subject's type, compared (§20); otherwise a
+  binding.
 - A variant's payload is matched by position, `Deposit(n)`, even where
   it is built by name, `Deposit(amount: n)`.
 - Alternatives joined by `|` bind no names: `A(x) | B(x)` is refused.
@@ -838,6 +848,12 @@ with s = task.scope() {
 }                                       // left early: cancelled and joined
 ```
 
+The block either waits on every path that falls off its end or leaves
+by `?`, `return`, `break` or `continue`, which cancel and join; `take`
+comes after the `wait`. A scope is not bound by `let` nor kept in a
+field, and a function that starts tasks in its caller's scope takes it
+by borrow: `fn fan(s: task.Scope[Error])`.
+
 ## 12. Unsafe and foreign code
 
 ```
@@ -920,7 +936,9 @@ Built for `wasi/wasm32` and run in a page, a program declares the
 page's JavaScript the same way, `extern "js" fn now_ms() -> f64`, and
 implements it in the file beside the declaring one, `app_wasi.js` for
 `app_wasi.dx`, as `export function now_ms() { return performance.now(); }`;
-the parameters and result are bools and numbers (SPEC §9, docs/js.md).
+the parameters and result are bools, numbers, strings and `[]u8`, and
+a result `Result[T, js.Error]` catches a throw, `extern "js" fn
+parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
 Inline assembly is an `asm` statement, in `unsafe`, with a block per
 architecture, `amd64`, `arm64` or `riscv64` (docs/asm.md). A block is
@@ -1124,7 +1142,9 @@ fallback  or
   `i64[eur_cent].rescale(price)` of an `i64[EUR]` by 100.
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
-  `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.
+  `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`. The power
+  is named the same way, `i64.pow(x, n)`, which traps, and
+  `wrapping_pow`, `saturating_pow` and `checked_pow`, with `n` a `u64`.
 - A conversion is written `x as T`, not as a call: `x as i32` widens
   or traps on narrowing (SPEC §4.4). The two that change the value are
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
@@ -1192,6 +1212,7 @@ A file-level attribute is the first non-comment line of the file.
 @fuzz fn parse_never_panics(data: string) { }  // fed inputs by deox test -fuzz
 @ct_test(32) fn sum_time(key: string) { }  // timed on 32 zero and 32 random bytes by deox test -ct
 @embed("data/words.txt") let words: string   // the file's contents, read at build time
+@steps(1_000_000_000) const big: [4096]u64 = make()  // the most steps its evaluation may take
 @align(4096) let mut pml4: [512]u64 = [512]u64{}  // at a multiple of 4096 bytes
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
@@ -1225,6 +1246,13 @@ is relative to the directory of the file that declares it, written
 with slashes, and stays below it: no `..`, no absolute path. The file
 is part of what the build depends on, so a change to it alone rebuilds.
 A `mut`, another type, or a value written as well is an error.
+
+`@steps(n)` before a `const` replaces the budget of its evaluation, a
+hundred million steps, with `n`, a positive integer literal: one step
+is one expression evaluated. A `const` that needs more says so in its
+source, so that no flag changes what a package means. Before a `let`,
+which is evaluated as an optimization with a budget of its own, it is
+an error.
 
 `@tag(KEY, VALUE)` goes before a struct's field, on its line or on one
 of its own, and nowhere else: two string literals, the key not empty, a
@@ -1264,7 +1292,8 @@ two variants, another `@bits` struct, or a width written as a type,
 `u1` to `u127` or `i2` to `i127`, which is a type nowhere else. Gaps are
 fields named `_`. `T.from_bits(raw)` and `v.bits()` convert from and to
 the integer. `@size(n)` may state a `@bits` struct's size, and
-`@offset(n)`, a byte offset, is refused on its fields.
+`@offset(n)`, a byte offset, is refused on its fields. `deox bind` writes
+each run of a C struct's bit-fields as `@bits` structs (SPEC §9).
 
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function
@@ -1428,8 +1457,8 @@ match t {
 ```
 
 A bare name in a pattern that may fail to match is compared, not bound,
-when it names a package-level `let` of a number, a rune, a bool or a
-string of the subject's type; any other name binds.
+when it names a package-level `let` or `const` of a number, a rune, a
+bool or a string of the subject's type; any other name binds.
 
 ```
 let halt: u8 = 3

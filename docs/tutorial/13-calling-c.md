@@ -106,8 +106,10 @@ extern "c" fn compress(dest: *mut ffi.c_uchar, destLen: *mut ffi.c_ulong, source
 
 C's typedefs become the types under them, as they are in C. Enums
 become `ffi.c_int` constants, and macros whose value is a number or a
-string become constants too. A struct whose layout deoxlang cannot
-write, because it holds a union or bit-fields, becomes an opaque
+string become constants too. A union becomes its bytes, and each
+run of bit-fields a `@bits` struct, one integer whose fields are bit
+ranges. A struct whose layout deoxlang cannot write, such as one with
+a bit-field that no such integer can hold, becomes an opaque
 `@c struct { }` that you use through pointers. A comment says why, and
 another names each function that is left out, such as one returning
 `long double`. The file is a start: read it, then wrap the parts you

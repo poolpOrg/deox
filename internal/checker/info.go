@@ -291,6 +291,9 @@ type CallInfo struct {
 	Variant  *VariantInfo
 	ConvType types.Type
 	Conv     string // "truncate" or "saturate" for T.truncate(x) and T.saturate(x); "" traps
+	// Lanes is, for Conv "shuffle", the lane of the operands each lane
+	// of the result is taken from: the receiver's, then the other's.
+	Lanes []int64
 	// Static is T.name(...) on a type parameter, a function T's
 	// interface bound asks it to declare: Fn is nil, and code generation
 	// finds the function on the type T is bound to.

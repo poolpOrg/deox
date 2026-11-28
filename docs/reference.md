@@ -154,7 +154,9 @@ The rules the program above follows:
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
   `fn f[T: ordered](xs: []T)`. Never `<T>`.
 - **`let` is immutable, `let mut` changes.** There is no `var` and no
-  `:=`. Package-level `let` and `let mut` exist.
+  `:=`. Package-level `let` and `let mut` exist, and `const`, a `let`
+  the compiler computes when the program is built, or refuses saying
+  why (docs/consteval.md).
 - **Methods** are written Go's way, outside the type:
   `fn (p: Point) norm2() -> f64`, with the receiver's mode, `mut` to
   change it or `own` to consume it. `fn Point.origin()` is a function
@@ -230,7 +232,8 @@ match with `_`), `@embed("file")` (a `let` holding a file's bytes),
 `@tag("json", "id")` (on a field, for reflective code), `@c`,
 `@packed`, `@align(n)`, `@size(n)`, `@offset(n)`, `@bits(u64)` (C and
 bit layouts), `@section("name")`, `@export("name")`, `@arena`,
-`@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects), and
+`@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects),
+`@steps(n)` (a `const`'s budget of evaluation), and
 `@build(os == "linux")` at the top of a file. SYNTAX §16.
 
 ## 2. Types and ownership
@@ -549,42 +552,239 @@ lists the packages. Always in scope (the prelude): `print`, `eprint`,
 `panic`, `assert`, `replace`, `swap`, `close`, the collections, `Option`,
 `Result`, `Error`, `strbuf`, and the iterator functions.
 
-```text
-List[T]   push(x) pop() -> Option[T]  len()  get(i) -> Option[T]  first() last()
-          insert(i, x) remove(i) -> T  clear() truncate(n) extend(other) reverse()
-          contains(x) index_of(x) -> Option[size]  sort(less) map(f) -> List[U]
-          binary_search(x, less) dedup(eq) swap(i, j) into_iter()
-Map[K,V]  insert(k, v)  m[k] = v  get(k) -> Option[V]  contains(k) remove(k) -> Option[V]
-          len() keys() values() clear()  update(k, fn(mut V)) -> bool  upsert(k, init, fn(mut V))
-Set[T]    insert(x) -> bool  contains(x) remove(x) -> bool  len() items()
-strbuf    push(s) push_byte(b) push_rune(r) len() into_string() truncate(n)
-Option    is_some() is_none() take() replace(v);  opt or default
-Result    wrap(msg) -> Result[T, Error];  r or default;  r?
+Beyond what the signatures say: `m[k] = v` sets a key, `opt or default`
+and `r or default` unwrap with a fallback, `r?` returns the error. The
+blocks below are what `deox doc -brief PKG NAME...` prints for the
+declarations agents use most.
 
-strings   split(s, sep) join(list, sep) fields(s) lines(s) trim_space(s) trim(s, cut)
-          trim_prefix(s, p) trim_suffix(s, p) starts_with(s, p) ends_with(s, p)
-          contains(s, sub) index(s, sub) -> Option[size] count(s, sub) replace(s, old, new)
-          repeat(s, n) to_upper(s) to_lower(s) parse_int(s) -> Option[int]
-          parse_float(s) -> Option[f64] runes(s) rune_count(s) pad_left(s, w, pad)
-os        args() -> List[string]  read_file(p) -> Result[string, io.Error]
-          write_file(p, data) read_lines(p) open(p) create(p) exists(p) is_dir(p)
-          list_dir(p) mkdir_all(p) remove(p) env(name) -> Option[string] exit(code)
-          stdin_lines() -> io.BufReader;  File: read_all() write(s) close()
-io        Reader, Writer;  read_all(r) copy(dst, src) buffered(r) -> BufReader
-          BufReader: read_line() -> Result[Option[string], Error];  Error: message()
-path      join(a, ..rest) base(p) dir(p) ext(p) clean(p)
-flag      set(name, about) -> Flags;  f.string(name, short, default, help) f.int f.bool
-          f.parse_or_exit(os.args()) f.get_string(name) f.get_int f.get_bool f.rest()
-time      second millisecond minute (Durations)  now() since(start) sleep(d)
-          after(d) -> chan ()  now_utc() -> Date  parse_duration(s)
-json      parse(s) -> Result[Value, Error]  v.get(key) v.at(i) v.as_string() v.as_number()
-          v.encode();  encode(x) -> string, decode[T](s) -> Result[T, Error]: a struct by its fields
-http      get(url) -> Result[Response, Error]  post(url, type, body)  resp.ok() resp.body
-          resp.status  listen_and_serve_fn(addr, fn(req: Request) -> Response)
-          response(status, body)  req.path() req.query(k)
-task      scope()  s.start(f) -> Handle  s.wait()  h.take()  cancelled()
-sync      mutex(v) -> Mutex[T];  m.lock(fn(v) { ... })  m.get(fn(v) => ...)  wait_group()
-math      sqrt pow abs floor ceil round fmin fmax imin imax clamp;  x.sqrt() on a float
+<!-- std prelude: List.push List.pop List.get List.len List.first List.last
+List.insert List.remove List.contains List.index_of List.sort
+List.map List.extend List.reverse List.clear List.truncate
+List.into_iter Map.insert Map.get Map.contains Map.remove Map.len
+Map.keys Map.values Map.update Map.upsert Set.insert Set.contains
+Set.remove Set.len Set.items strbuf.push strbuf.push_byte
+strbuf.push_rune strbuf.len strbuf.into_string Option.is_some
+Option.is_none Option.take Result.wrap range map filter enumerate
+zip fold collect any all -->
+```text
+package prelude
+fn (l: mut List[T]) push(x: own T)  // Appends x, in constant time amortised.
+fn (l: mut List[T]) pop() -> Option[T]  // Removes and returns the last element.
+fn (l: List[T]) get(i: size) -> borrow Option[T]  // The element at i, borrowed from the list; None when i is len() or more.
+fn (l: List[T]) len() -> size  // The number of elements.
+fn (l: List[T]) first() -> borrow Option[T]  // The first element.
+fn (l: List[T]) last() -> borrow Option[T]  // The last element.
+fn (l: mut List[T]) insert(i: size, x: own T)  // Inserts x at i, shifting the rest up; i may be len().
+fn (l: mut List[T]) remove(i: size) -> T  // Removes and returns the element at i, shifting the rest down.
+fn (l: List[T]) contains(x: T) -> bool  // Whether some element equals x by `==`, searching from the front: a linear scan.
+fn (l: List[T]) index_of(x: T) -> Option[size]  // The index of the first element equal to x.
+fn (l: mut List[T]) sort(less: fn(T, T) -> bool)  // Sorts the list in place so that less(b, a) holds for no a before b.
+fn (l: List[T]) map[U](f: fn(T) -> U) -> List[U]  // A new list of f applied to every element, in order.
+fn (l: mut List[T]) extend(other: own List[T])  // Moves the elements of other onto the end, in order.
+fn (l: mut List[T]) reverse()  // Reverses the order of the elements, in place.
+fn (l: mut List[T]) clear()  // Removes every element, keeping the list's storage for reuse.
+fn (l: mut List[T]) truncate(n: size)  // Drops the elements from index n on; a list of n or fewer is left alone.
+fn (l: own List[T]) into_iter() -> ListIter[T]  // Consumes the list into an iterator over its elements, in order.
+fn (m: mut Map[K, V]) insert(k: own K, v: own V)  // Sets the value of k to v, replacing the value of a key already present.
+fn (m: Map[K, V]) get(k: K) -> borrow Option[V]  // The value of k, borrowed from the map, or None when k is not a key.
+fn (m: Map[K, V]) contains(k: K) -> bool  // Whether k is a key.
+fn (m: mut Map[K, V]) remove(k: K) -> Option[V]  // Removes k and returns its value.
+fn (m: Map[K, V]) len() -> size  // The number of keys.
+fn (m: Map[K, V]) keys() -> List[K]  // Copies of the keys, in no particular order.
+fn (m: Map[K, V]) values() -> List[V]  // Copies of the values, in no particular order.
+fn (m: mut Map[K, V]) update(k: K, f: fn(mut V)) -> bool  // Runs f on the value of k, in place; false when k is absent.
+fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))  // Inserts init under k when k is absent, then runs f on the value of k, in place.
+fn (s: mut Set[T]) insert(x: own T) -> bool  // Adds x; false when it was already there.
+fn (s: Set[T]) contains(x: T) -> bool  // Whether x is a member.
+fn (s: mut Set[T]) remove(x: T) -> bool  // Removes x; false when it was not there.
+fn (s: Set[T]) len() -> size  // The number of members.
+fn (s: Set[T]) items() -> List[T]  // The members, copied, in no particular order.
+fn (b: mut strbuf) push(s: string)  // Appends the bytes of s.
+fn (b: mut strbuf) push_byte(x: u8)  // Appends one byte.
+fn (b: mut strbuf) push_rune(r: rune)  // Appends a rune as UTF-8.
+fn (b: strbuf) len() -> size  // The bytes so far.
+fn (b: own strbuf) into_string() -> string  // Everything pushed, as a string.
+fn (o: Option[T]) is_some() -> bool  // Whether a value is there.
+fn (o: Option[T]) is_none() -> bool  // Whether no value is there: `o == None`.
+fn (o: mut Option[T]) take() -> Option[T]  // Leaves None in the option and returns what it held: the payload moves out of a field without a flag or a copy.
+fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]  // Attach context to an error on the way out (SPEC §7.3).
+fn range(lo: int, hi: int) -> RangeIter  // An iterator over lo, lo + 1, and so on up to hi - 1; none at all when hi is not above lo.
+fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -> U) -> Mapped[I, U]  // An iterator over f applied to each element of it.
+fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -> bool) -> Filtered[I]  // An iterator over the elements of it for which keep returns true, in order.
+fn enumerate[I: Iterator](it: own I) -> Enumerated[I]  // An iterator over (index, element) pairs, the index counting from 0.
+fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -> Zipped[A, B]  // An iterator over pairs of the elements of a and b, ending when either one ends.
+fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -> A) -> A  // fold(it, init, f): f over the elements, from init.
+fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T  // The elements, in a list.
+fn any[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool  // Whether some element satisfies pred.
+fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool  // Whether every element satisfies pred.
+```
+
+<!-- std strings: split join fields lines trim_space trim trim_prefix trim_suffix
+starts_with ends_with contains index count replace repeat to_upper
+to_lower parse_int parse_float runes rune_count pad_left -->
+```text
+package strings
+fn split(s: string, sep: string) -> List[string]  // The pieces of s between occurrences of sep: one more than there are occurrences, so an empty s gives one empty piece.
+fn join(parts: List[string], sep: string) -> string  // parts joined with sep between them.
+fn fields(s: string) -> Fields  // An iterator over the pieces of s between runs of ASCII white space, without empty pieces: none at all for an empty or all-blank s.
+fn lines(s: string) -> List[string]  // The lines of s, split on newlines, each without its newline and a carriage return before it; a final newline ends the last line rather than starting an empty one.
+fn trim_space(s: string) -> string  // s without leading and trailing ASCII whitespace.
+fn trim(s: string, cutset: string) -> string  // s without leading and trailing bytes from cutset.
+fn trim_prefix(s: string, prefix: string) -> string  // s without prefix at its start, or s; an empty prefix removes nothing.
+fn trim_suffix(s: string, suffix: string) -> string  // s without suffix at its end, or s; an empty suffix removes nothing.
+fn starts_with(s: string, prefix: string) -> bool  // Whether s begins with the bytes of prefix; true for an empty prefix.
+fn ends_with(s: string, suffix: string) -> bool  // Whether s ends with the bytes of suffix; true for an empty suffix.
+fn contains(s: string, sub: string) -> bool  // Whether sub occurs in s; an empty sub occurs in every string.
+fn index(s: string, sub: string) -> Option[size]  // The byte offset of the first occurrence of sub in s; 0 for an empty sub.
+fn count(s: string, sub: string) -> size  // The number of non-overlapping occurrences of sub in s; the length of s plus one for an empty sub.
+fn replace(s: string, old: string, new: string) -> string  // s with every occurrence of old replaced by new.
+fn repeat(s: string, n: size) -> string  // s repeated n times.
+fn to_upper(s: string) -> string  // s in upper case.
+fn to_lower(s: string) -> string  // s in lower case, by unicode.to_lower when it is not all ASCII.
+fn parse_int(s: string) -> Option[int]  // A decimal integer with an optional sign, or None.
+fn parse_float(s: string) -> Option[f64]  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
+fn runes(s: string) -> Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
+fn rune_count(s: string) -> size  // The number of runes in s.
+fn pad_left(s: string, width: size, pad: string) -> string  // s padded on the left with pad to width runes.
+```
+
+<!-- std os: args read_file write_file read_lines open create exists is_dir
+list_dir mkdir_all remove env exit stdin_lines File.read_all
+File.write File.close -->
+```text
+package os
+fn args() -> List[string]  // The command line: the program's name as it was run, then its arguments.
+fn read_file(path: string) -> Result[string, io.Error]  // The whole file as a string.
+fn write_file(path: string, data: string) -> Result[(), io.Error]  // Writes data as the whole file.
+fn read_lines(path: string) -> Result[List[string], io.Error]  // The lines of a file, as strings.lines splits them.
+fn open(path: string) -> Result[File, io.Error]  // Opens an existing file for reading only; a write to it fails.
+fn create(path: string) -> Result[File, io.Error]  // Creates or truncates a file for writing.
+fn exists(path: string) -> bool  // Whether anything exists at path.
+fn is_dir(path: string) -> bool  // Whether path is a directory, or a symbolic link to one; false when nothing is there.
+fn list_dir(path: string) -> Result[List[string], io.Error]  // The names in a directory, sorted, without . and ..
+fn mkdir_all(path: string) -> Result[(), io.Error]  // Creates a directory and every missing parent.
+fn remove(path: string) -> Result[(), io.Error]  // Removes a file, or a symbolic link without touching what it points at.
+fn env(name: string) -> Option[string]  // The value of an environment variable; None when it is not set, Some("") when it is set and empty.
+fn exit(code: int) -> never  // Ends the process now; destructors of live frames do not run.
+fn stdin_lines() -> io.BufReader[File]  // Standard input wrapped for reading by line: io.buffered(stdin()).
+fn (f: File) read_all() -> Result[string, io.Error]  // Everything from the file's position to its end, which may be "".
+fn (f: File) write(data: string) -> Result[(), io.Error]  // Writes all of data at the file's position, straight to the system: File keeps no buffer, so many small writes are many system calls (io.buffered_writer gathers them).
+fn (f: own File) close()  // Closes the file now instead of when it is dropped.
+```
+
+<!-- std io: Reader Writer read_all copy buffered BufReader.read_line
+Error.message -->
+```text
+package io
+interface Reader { ... }  // A source of bytes.
+interface Writer { ... }  // A sink of bytes.
+fn read_all[R: Reader](r: mut R) -> Result[string, Error]  // Reads a Reader to its end.
+fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> Result[size, Error]  // Copies src to dst until src ends; returns the byte count.
+fn buffered[R: Reader](r: own R) -> BufReader[R]  // Wraps a Reader for buffered and line-wise reading.
+fn (b: mut BufReader[R]) read_line() -> Result[Option[string], Error]  // The next line without its newline, or None at the end.
+fn (e: Error) message() -> string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).
+```
+
+<!-- std path: join base dir ext clean -->
+```text
+package path
+fn join(first: string, rest: ..string) -> string  // Joins elements with slashes, left to right: an empty one adds nothing, and an absolute one stands alone, what came before it dropped.
+fn base(p: string) -> string  // The last element of p; "/" for the root, "" for "".
+fn dir(p: string) -> string  // Everything but the last element; "." when there is none.
+fn ext(p: string) -> string  // The extension of the last element, with its dot; "" when none.
+fn clean(p: string) -> string  // The shortest equivalent path: repeated slashes, . elements and .. elements folded away; "." for an empty result.
+```
+
+<!-- std flag: set Flags.string Flags.int Flags.bool Flags.parse_or_exit
+Flags.get_string Flags.get_int Flags.get_bool Flags.rest -->
+```text
+package flag
+fn set(program: string, about: string) -> Flags  // A set of flags for a program, with a line about it for the usage.
+fn (f: mut Flags) string(name: string, short: string, default_: string, help: string)  // A flag holding any text; short may be "".
+fn (f: mut Flags) int(name: string, short: string, default_: int, help: string)  // A flag holding a decimal integer; short may be "".
+fn (f: mut Flags) bool(name: string, short: string, help: string)  // A flag that is false unless given; short may be "".
+fn (f: mut Flags) parse_or_exit(args: List[string])  // Parses, or prints the usage and exits: with 0 after --help, with 2 after an error.
+fn (f: Flags) get_string(name: string) -> string  // The value of a flag by its full name as text, whatever its type: what the arguments gave, else its default.
+fn (f: Flags) get_int(name: string) -> int  // The value of an int flag by its full name: what the arguments gave, else its default.
+fn (f: Flags) get_bool(name: string) -> bool  // The value of the bool flag declared under the full name `name`: what the arguments gave, else false.
+fn (f: Flags) rest() -> List[string]  // The arguments that were not flags, in order.
+```
+
+<!-- std time: second millisecond minute now since sleep after now_utc
+parse_duration -->
+```text
+package time
+let second: Duration = 1000000000 as Duration  // One second: 10^9 nanoseconds.
+let millisecond: Duration = 1000000 as Duration  // One millisecond: a million nanoseconds.
+let minute: Duration = 60000000000 as Duration  // One minute.
+fn now() -> int  // Monotonic nanoseconds since an arbitrary start; subtract two readings.
+fn since(start: int) -> Duration  // The time since a reading of now().
+fn sleep(d: Duration)  // Parks the task for d; other tasks keep running.
+fn after(d: Duration) -> chan ()  // A channel that receives once, after d: a timeout arm for select.
+fn now_utc() -> Date  // The current date and time in UTC, to the nanosecond.
+fn parse_duration(s: string) -> Option[Duration]  // A duration written as a signed sequence of numbers with units, such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us and ns.
+```
+
+<!-- std encoding/json: parse Value.get Value.at Value.as_string Value.as_number
+Value.encode encode decode -->
+```text
+package json // import "encoding/json"
+fn parse(s: string) -> Result[Value, Error]  // Parses a whole JSON text: one value, with only white space around it.
+fn (v: Value) get(key: string) -> borrow Option[Value]  // The member of an object, or None for anything else.
+fn (v: Value) at(i: size) -> borrow Option[Value]  // The element of an array, or None for anything else.
+fn (v: Value) as_string() -> Option[string]  // A copy of the text of a String; None for any other kind of value, numbers included.
+fn (v: Value) as_number() -> Option[f64]  // The value of a Number; None for any other kind, including a String that holds digits.
+fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
+fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string  // The JSON object for v: its fields as members, in declaration order, each named by its json tag or its own name, a tag of "-" leaving it out.
+fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> Result[T, Error]  // The T that the JSON object text describes: parse, then from_value.
+```
+
+<!-- std net/http: get post response listen_and_serve_fn Request.path Request.query
+Response.ok -->
+```text
+package http // import "net/http"
+fn get(target: string) -> Result[Response, Error]  // GET with the default client.
+fn post(target: string, content_type: string, body: string) -> Result[Response, Error]  // POST with the default client.
+fn response(status: int, body: string) -> Response  // A response with the standard reason phrase for the status.
+fn listen_and_serve_fn[F: fn(Request) -> Response + shareable + copyable](addr: string, f: own F) -> Result[(), Error]  // listen_and_serve with a function as the handler.
+fn (r: Request) path() -> string  // The decoded path of the target.
+fn (r: Request) query(key: string) -> Option[string]  // The first value of a query key.
+fn (r: Response) ok() -> bool  // Whether the status is 2xx.
+```
+
+<!-- std task: scope cancelled Scope.start Scope.wait Handle.take -->
+```text
+package task
+fn scope() -> Scope[prelude.Error]  // A scope whose tasks return any error, boxed: Scope[Error].new().
+fn cancelled() -> bool  // Whether the scope the current task belongs to has been cancelled; false outside a scope.
+fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T]  // Starts f as a task of the scope and returns the handle its result comes back through.
+fn (s: own Scope[E]) wait() -> Result[(), E]  // Parks until every task of the scope has ended, and returns the first error one of them returned, or Ok when none did.
+fn (h: own Handle[T]) take() -> T  // The task's result.
+```
+
+<!-- std sync: mutex wait_group Mutex.lock Mutex.get -->
+```text
+package sync
+fn mutex[T: shareable](v: own T) -> Mutex[T]  // Wraps v in a new lock.
+fn wait_group() -> WaitGroup  // A new wait group with a count of zero.
+fn (m: Mutex[T]) lock(f: fn(mut T))  // Runs f with exclusive access to the value, waiting for the lock.
+fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U  // Like lock, returning what f returns.
+```
+
+<!-- std math: sqrt pow abs floor ceil round fmin fmax imin imax clamp -->
+```text
+package math
+fn sqrt[U: unit](x: f64[U**2]) -> f64[U]  // The square root of x; NaN for a negative x.
+fn pow(x: f64, y: f64) -> f64  // x raised to the power y.
+fn abs(x: f64) -> f64  // x without its sign.
+fn floor(x: f64) -> f64  // The largest whole number not above x: floor(-2.7) is -3.
+fn ceil(x: f64) -> f64  // The smallest whole number not below x: ceil(-2.7) is -2.
+fn round(x: f64) -> f64  // The whole number nearest x, halves away from zero: round(2.5) is 3 and round(-2.5) is -3.
+fn fmin(x: f64, y: f64) -> f64  // The smaller of x and y; when one is NaN, the other.
+fn fmax(x: f64, y: f64) -> f64  // The larger of x and y; when one is NaN, the other.
+fn imin(a: int, b: int) -> int  // The smaller of a and b.
+fn imax(a: int, b: int) -> int  // The larger of a and b.
+fn clamp(n: int, lo: int, hi: int) -> int  // n held within lo..=hi.
 ```
 
 ## 7. Modules and tests

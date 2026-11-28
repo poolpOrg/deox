@@ -1,5 +1,0 @@
-fn half(n: int) -> Result[int, Error] { return Ok(n / 2) }
-
-fn main() {
-    half(4)
-}

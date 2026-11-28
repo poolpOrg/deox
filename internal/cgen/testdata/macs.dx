@@ -1,5 +1,6 @@
 // macs: the MACs and key derivations of the standard library behind
-// standard input, for the test that runs Wycheproof's files over them.
+// standard input, for the tests that run Wycheproof's and ACVP's files
+// over them.
 //
 // Each line of input is one operation, fields separated by spaces, in
 // hex with - for an empty one, and numbers in decimal:
@@ -7,15 +8,16 @@
 //   hmac HASH KEY MSG
 //   hkdf HASH IKM SALT INFO SIZE
 //   pbkdf2 HASH PASSWORD SALT ITERATIONS SIZE
-//   kmac128 | kmac256 KEY MSG SIZE         with no customisation
+//   hkdf-multi HASH IKM SALT SIZE INFO,INFO,...   one extract, an expand per INFO
+//   kmac128 | kmac256 KEY MSG SIZE [CUSTOM [xof]]  KMAC, or KMACXOF
 //
 //   HASH  sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256
 //         sha3-224 sha3-256 sha3-384 sha3-512
 //
-// Each line of output answers one: `ok` and the result in hex, or
-// `err` and the kind of error. A MAC is computed at once and in pieces
-// of uneven sizes, and macs fails unless the two agree and the tag
-// verifies.
+// Each line of output answers one: `ok` and the result in hex, the
+// results joined by commas for hkdf-multi, or `err` and the kind of
+// error. A MAC is computed at once and in pieces of uneven sizes, and
+// macs fails unless the two agree and the tag verifies.
 import "crypto/hkdf"
 import "crypto/hmac"
 import "crypto/pbkdf2"
@@ -74,6 +76,19 @@ fn run_keyed[H: hash.Hash + copyable](h: H, op: string, f: List[string]) -> Resu
             Err(OutputTooLong(_, _)) => Ok("err too-long")
         }
     }
+    if op == "hkdf-multi" {
+        if f.len() != 6 { return Err("hkdf-multi takes six fields") }
+        let prk = hkdf.extract(h, field(f.get(3) or "")?, field(f.get(2) or "")?)
+        let n = number(f.get(4) or "")?
+        let mut out = List[string]()
+        for info in strings.split(f.get(5) or "", ",") {
+            match hkdf.expand(h, prk, field(info)?, n) {
+                Ok(okm)                  => out.push(hex.encode(okm))
+                Err(OutputTooLong(_, _)) => return Ok("err too-long")
+            }
+        }
+        return Ok(f"ok {strings.join(out, ",")}")
+    }
     if op == "pbkdf2" {
         if f.len() != 6 { return Err("pbkdf2 takes six fields") }
         let password = field(f.get(2) or "")?
@@ -94,11 +109,18 @@ fn run(line: string) -> Result[string, string] {
     let f = strings.split(line, " ")
     let op = f.get(0) or ""
     if op == "kmac128" || op == "kmac256" {
-        if f.len() != 4 { return Err("kmac takes four fields") }
+        if f.len() < 4 || f.len() > 6 { return Err("kmac takes four to six fields") }
         let key = field(f.get(1) or "")?
         let msg = field(f.get(2) or "")?
         let n = number(f.get(3) or "")?
-        let tag = if op == "kmac128" { sha3.kmac128(key, msg, n, "") } else { sha3.kmac256(key, msg, n, "") }
+        let custom = if f.len() > 4 { field(f.get(4) or "")? } else { "" }
+        if f.len() == 6 {
+            let mut k = if op == "kmac128" { sha3.new_kmac128(key, custom) } else { sha3.new_kmac256(key, custom) }
+            k.update(msg)
+            let mut stream = k.xof()
+            return Ok(f"ok {hex.encode(stream.take(n))}")
+        }
+        let tag = if op == "kmac128" { sha3.kmac128(key, msg, n, custom) } else { sha3.kmac256(key, msg, n, custom) }
         return Ok(f"ok {hex.encode(tag)}")
     }
     let name = f.get(1) or ""

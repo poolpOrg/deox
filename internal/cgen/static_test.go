@@ -148,12 +148,19 @@ func staticInit(c, name string) string {
 func testComputedData(t *testing.T) {
 	c := generateFile(t, "../checker/testdata/ok/evalsame.dx", "", nil)
 	body := initBody(t, c, "dxg_init")
-	for _, name := range []string{"table", "int_results", "loop_results", "shape_table", "point_table", "mixed_results", "hello", "norm"} {
+	for _, name := range []string{"table", "int_results", "loop_results", "shape_table", "point_table", "mixed_results", "hello", "norm", "halt", "halt_pair"} {
 		if staticInit(c, name) == "" {
 			t.Errorf("%s is not read-only static data", name)
 		}
 		if strings.Contains(body, "dxg_"+name+" = ") {
 			t.Errorf("%s is assigned at start-up", name)
+		}
+	}
+	c = generateFile(t, "../checker/testdata/ok/powers.dx", "", nil)
+	body = initBody(t, c, "dxg_init")
+	for _, name := range []string{"built", "built_u", "built_none"} {
+		if staticInit(c, name) == "" || strings.Contains(body, "dxg_"+name+" = ") {
+			t.Errorf("the powers in %s are not computed by the compiler", name)
 		}
 	}
 	c = generateFile(t, "../checker/testdata/ok/evaltrap.dx", "", nil)

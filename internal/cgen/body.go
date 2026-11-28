@@ -619,7 +619,7 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 	case *ast.UnsafeStmt:
 		g.genStmt0(s.Body)
 	case *ast.AsmStmt:
-		g.errorf("%s: inline assembly is checked but not compiled yet (docs/asm.md, step 2)", s.Pos())
+		g.genAsm(s)
 	case *ast.SelectStmt:
 		g.genSelect(s)
 	default:
@@ -3628,6 +3628,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genBuiltinCall(x, ci, consume)
 	case checker.CallConversion:
 		t := g.subst(ci.ConvType)
+		if ci.Conv == "shuffle" {
+			return g.simdShuffle(t, ci)
+		}
 		if ci.Conv == "bits" || ci.Conv == "lanes" {
 			// To or from a vector (simd.go).
 			return g.simdConvert(t, g.subst(g.typeOf(ci.Args[0])), g.genExpr(ci.Args[0], false), ci.Conv)
@@ -3836,10 +3839,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		call = fmt.Sprintf("({ %s r_ = %s; dx_xl_end_n(&%s->hdr, %d); r_; })", g.cType(inst.sig.Result), call, xlHandle, g.info.XlHeld[x])
 	}
-	if inst.fn.Extern != "" {
+	if inst.fn.Extern != "" && inst.fn.Extern != "js" {
 		// On the system stack, through the wrapper of the C pointer type
 		// with this signature; the Func carries the ABI, its Signature
-		// does not.
+		// does not. A JavaScript function is called directly: a wasm
+		// module has the one stack (js.go).
 		es := *inst.sig
 		es.Extern = inst.fn.Extern
 		call = fmt.Sprintf("%s_call(%s)", g.ensureType(&es), strings.Join(append([]string{inst.name}, args...), ", "))
@@ -4971,9 +4975,13 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 	t := g.subst(ci.ConvType)
 	ct := g.cType(t)
 	mode, op, _ := checker.IntOp(ci.Conv)
-	bits, signed, _ := intLimits(types.Underlying(t).(*types.Basic))
+	bt := types.Underlying(t).(*types.Basic)
+	bits, signed, _ := intLimits(bt)
 	a := g.genExpr(ci.Args[0], false)
 	b := g.genExpr(ci.Args[1], false)
+	if op == "pow" {
+		return g.genPow(x, ci, bt, mode, a, b)
+	}
 	if mode == "wrapping" {
 		// Unsigned arithmetic wraps in C, and its low bits are those
 		// of the signed result; wide enough that nothing is promoted
@@ -5012,6 +5020,34 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 		bound = fmt.Sprintf("((%s < 0) != (%s < 0) ? %s : %s)", va, vb, lo, hi)
 	}
 	return fmt.Sprintf("%s%s ? %s : %s; })", head, over, bound, vr)
+}
+
+// genPow is T.pow(a, n) and its kin, through the runtime's power by
+// squaring: the trapping one traps, the others read its overflow.
+func (g *Gen) genPow(x *ast.CallExpr, ci *checker.CallInfo, bt *types.Basic, mode, a, n string) string {
+	t := g.subst(ci.ConvType)
+	ct := g.cType(t)
+	if mode == "" {
+		return fmt.Sprintf("dx_pow_%s(%s, (dx_u64)%s)", bt.Name, a, n)
+	}
+	va, vn, vr := g.tmp("a"), g.tmp("n"), g.tmp("r")
+	head := fmt.Sprintf("({ %s %s = %s; dx_u64 %s = %s; %s %s; bool over_%s = dx_pow_overflow_%s(%s, %s, &%s); ", ct, va, a, vn, n, ct, vr, vr, bt.Name, va, vn, vr)
+	switch mode {
+	case "wrapping":
+		return head + vr + "; })"
+	case "checked":
+		ot := g.typeOf(x)
+		return fmt.Sprintf("%sover_%s ? %s : %s; })", head, vr, g.optNone(ot), g.optSome(ot, vr))
+	}
+	bits, signed, _ := intLimits(bt)
+	lo, hi := intBounds(bits, signed)
+	lo, hi = fmt.Sprintf("((%s)%s)", ct, lo), fmt.Sprintf("((%s)%s)", ct, hi)
+	// A negative base to an odd power passed the low bound.
+	bound := hi
+	if signed {
+		bound = fmt.Sprintf("(%s < 0 && (%s & 1) ? %s : %s)", va, vn, lo, hi)
+	}
+	return fmt.Sprintf("%sover_%s ? %s : %s; })", head, vr, bound, vr)
 }
 
 // genEnumOp emits an enum ordinal operation (SPEC §3.2). An enum's tag
@@ -5258,5 +5294,5 @@ func (g *Gen) floatBits(to, from types.Type, v, conv string) string {
 	} else if b := basicOf(from); b.IsHalf() {
 		return fmt.Sprintf("((dx_u16)(%s).bits)", v)
 	}
-	return fmt.Sprintf("({ %s f_ = (%s); %s u_; __builtin_memcpy(&u_, &f_, sizeof u_); u_; })", g.cType(from), v, g.cType(to))
+	return fmt.Sprintf("({ %s bits_in_ = (%s); %s bits_out_; __builtin_memcpy(&bits_out_, &bits_in_, sizeof bits_out_); bits_out_; })", g.cType(from), v, g.cType(to))
 }

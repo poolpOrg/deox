@@ -99,6 +99,8 @@ type CapSite struct {
 	Pos  token.Pos
 	Cap  Cap
 	What string
+	// End is where an unsafe block ends, for the lines it spans.
+	End token.Pos
 }
 
 // capsPass computes the sets of one package's functions.
@@ -133,7 +135,7 @@ func (c *Checker) checkCaps(p *pkg) {
 		case fd.decl.Body != nil:
 			cp.collect(fc, fd.file, fd.decl)
 		case fd.decl.Extern != "" && !cp.std:
-			fc.Own = append(fc.Own, CapSite{fd.file, fd.decl.At, CapFFI, "extern \"" + fd.decl.Extern + "\" fn " + fd.decl.Name})
+			fc.Own = append(fc.Own, CapSite{File: fd.file, Pos: fd.decl.At, Cap: CapFFI, What: "extern \"" + fd.decl.Extern + "\" fn " + fd.decl.Name})
 		}
 		for _, s := range fc.Own {
 			fc.Set |= s.Cap
@@ -146,11 +148,11 @@ func (c *Checker) checkCaps(p *pkg) {
 			switch d := d.(type) {
 			case *ast.LinkDecl:
 				if !cp.std {
-					pc.Own = append(pc.Own, CapSite{f.Name, d.At, CapFFI, "link \"" + d.Lib + "\""})
+					pc.Own = append(pc.Own, CapSite{File: f.Name, Pos: d.At, Cap: CapFFI, What: "link \"" + d.Lib + "\""})
 				}
 			case *ast.ImportDecl:
 				if isHeader(d.Path) && !cp.std {
-					pc.Own = append(pc.Own, CapSite{f.Name, d.At, CapFFI, "import \"" + d.Path + "\""})
+					pc.Own = append(pc.Own, CapSite{File: f.Name, Pos: d.At, Cap: CapFFI, What: "import \"" + d.Path + "\""})
 				}
 			}
 		}
@@ -237,7 +239,7 @@ func (cp *capsPass) walk(fc *FuncCaps, file string, n any) {
 			}
 		case *ast.UnsafeStmt:
 			if !cp.std {
-				fc.Own = append(fc.Own, CapSite{file, x.At, CapUnsafe, "unsafe"})
+				fc.Own = append(fc.Own, CapSite{File: file, Pos: x.At, Cap: CapUnsafe, What: "unsafe", End: x.Body.End})
 			}
 		case *ast.AsmStmt:
 			// Inside an unsafe block, which is charged already: the
@@ -248,7 +250,7 @@ func (cp *capsPass) walk(fc *FuncCaps, file string, n any) {
 				for _, b := range x.Blocks {
 					what += " " + b.Arch
 				}
-				fc.Own = append(fc.Own, CapSite{file, x.At, CapUnsafe, what})
+				fc.Own = append(fc.Own, CapSite{File: file, Pos: x.At, Cap: CapUnsafe, What: what})
 			}
 		}
 		if e, ok := n.(ast.Expr); ok {

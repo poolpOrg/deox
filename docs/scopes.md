@@ -1,8 +1,8 @@
 # Structured concurrency: a design sketch
 
-Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its *Done* paragraph says what was built and how it is
-tested; steps 2 to 7 are not implemented. The scope's spawn, first
+Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested; steps 3 to 7 are not implemented. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
 find out whether a task can be given a lexical lifetime in deoxlang,
@@ -407,6 +407,36 @@ Each step stands alone, with its own test:
    `task.Error` into `E`. Touches `internal/checker/stmt.go`
    (`withStmt`) and the move tracking it already does per path. Test:
    each message above, and its fix accepted.
+
+   *Done.* In `internal/checker/scopes.go`, hooked from `withStmt`,
+   `letStmt`, the parameters of `checkBody`, the struct fields and the
+   call of a function. Whether a scope has waited rides on the move
+   tracking: `with` puts a marker for the scope among the moved
+   variables, `s.wait()` takes it out, and since the paths' moves are
+   joined as a union, the marker is there wherever some path has not
+   waited; branches, `match`, `or`, loops and their `break` and
+   `continue` need nothing of their own. A body that falls off its end
+   with the marker there is refused at its closing brace, and a
+   `take()` of a handle bound from `s.start`, or of the `start` call
+   itself, where the marker is there. A handle the checker cannot trace
+   (pushed into a list, as wordcount's are) is not checked and still
+   panics at run time when taken early. A `Scope` bound by `let`, taken
+   by an `own` parameter or held in a field is refused, outside std/task
+   itself; a borrowed parameter is allowed, so a helper may start tasks
+   in its caller's scope. And `Scope[E].new()` is refused when the
+   error conversion of `?` (§7.2) does not take a `task.Error` into
+   `E`; a type parameter `E` is not checked. The messages are the ones
+   above, with the names of the program; the one for an `own`
+   parameter and the one for a field are new. Tested by
+   `TestScopeChecks` (`internal/checker/scopes_test.go`): each refusal
+   whole, and beside it the code its message asks for accepted (a wait
+   on one branch only and then on both, a `match` on `wait`, leaving by
+   `return`, `break` and `continue`, a take before and after the wait
+   and on a path where only one branch waited, the `let`, the `own` and
+   the borrowed parameter, the field, an error with and without a
+   `task.Error` variant). `TestTaskScopes`' cases now wait, and
+   std/task's test of leaving without wait leaves only by `continue`
+   and `break`, since falling off is now refused.
 3. **Cancellation at park points.** The task's context in `dx_task`,
    `dx_park` and the I/O calls' stop, receive, send, sleep and select
    as listed. Touches `runtime/deox.c` and `runtime/deox_tasks.c`.

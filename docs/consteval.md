@@ -1,9 +1,9 @@
 # Compile-time evaluation: a design sketch
 
-Status: a sketch, not a decision; step 1 of "How it would be built" is
-done, and its *Done* paragraph says what was built and how it is
-tested. Steps 2 to 7 are not built: there is no `const` yet, and the
-evaluator has no floats, strings or lists. What it builds on was in
+Status: a sketch, not a decision; steps 1 and 2 of "How it would be
+built" are done, and their *Done* paragraphs say what was built and
+how it is tested. Steps 3 to 7 are not built: the evaluator has no
+floats, strings or lists. What it builds on was in
 before: a package-level value whose initialiser is a constant
 expression is emitted as static data (below, "What exists today"). It
 is written to find out whether the generated tables
@@ -65,7 +65,7 @@ package-level `let mut`. Nothing has to be marked.
 
 ## What exists today
 
-There is no `const` keyword. A package-level `let` is immutable, must
+Before step 2 there was no `const` keyword. A package-level `let` is immutable, must
 be shareable (SYNTAX.md §3), and is initialised in import order. A
 literal takes its type from context (SPEC §4.2), and the checker
 replaces `T.max`, `T.min` and `T.epsilon` with the literal each stands
@@ -380,7 +380,7 @@ In order, each step shipping on its own:
    10^8 would be ten seconds spent on every build of a program with a
    `let` that is too slow to compute, before it is computed at
    start-up anyway; 10^7 is a second. Step 2's `const` asks for its
-   value, and is where 10^8 and `@steps(n)` belong; whether the speed
+   value, and is where 10^8 and `@steps(n)` went; whether the speed
    calls for a compiled form is left to the measurements of steps 4
    and 7.
 
@@ -410,6 +410,60 @@ In order, each step shipping on its own:
    tables to `const`. Test: `internal/checker/testdata` cases for
    each error, with the call chain; a `const` used as a pattern
    constant; `deox fmt` on the new declaration.
+
+   *Done.* `const` is a contextual keyword (`token.CONST`, read where
+   a declaration opens, as `unit` is) and `ast.ValueDecl` has `Const`.
+   `const mut` is refused by the parser with the `let mut` that
+   replaces it, and a `const` with no value, `@embed` before a
+   `const`, and `@steps` before a `let`, a `let mut`, a function or
+   written wrong are refused by the checker. After a check with no
+   error, `evalGlobals` evaluates every `const`, whatever its
+   initialiser, and records its value in `Info.Values` as step 1 does
+   for a `let`; one it cannot compute is an error at the initialiser.
+   The error is chosen by what stopped the evaluation, now an
+   `EvalKind` of the `EvalError`: a spent budget says to write
+   `@steps(N)`; a trap (an overflow, an index out of bounds, a
+   conversion that does not fit, including in a value it reads) says
+   to correct the computation; what only the running program can do
+   (a package-level `let mut`, a foreign function, a builtin of `os`,
+   `io`, `net`, `time`, `task`, `sync` and the other hosted packages,
+   `print`) and what the evaluator does not do yet (floats, strings,
+   the other builtins) say to declare it with `let`, with that edit
+   as the fix. The chain of calls follows, a line each, innermost
+   last, each with its file: `EvalCall` gained `File`. A builtin's
+   receiver and arguments that are calls are evaluated before the
+   builtin is refused, as the program would, so `os.args().len()` is
+   refused for `os.args` and not for `len`. A `const`'s budget is
+   10^8 steps (`evalConstSteps`), or the `n` of its `@steps(n)`; a
+   `let` it reads is evaluated once, on a `let`'s 10^7, so its value
+   does not depend on who read it first. The `const` is
+   read-only static data through `Gen.constGlobal`, unchanged, and a
+   pattern constant as a `let` is. `std/hash`'s four tables,
+   `bzip2`'s `crc_of` and `flate`'s `len_sym` and `dist_sym` are
+   `const`, so a change that keeps one from being computed no longer
+   moves it to start-up in silence. The language server checks with
+   `Partial` and evaluates nothing, as before; the open question
+   below stays open. The tree-sitter grammar has a
+   `const_declaration`, and the vim, emacs and VS Code syntaxes the
+   word.
+
+   Tests: `testdata/err/consteval.dx` has a `const` for each error
+   (a trap with its two calls, a spent `@steps`, a `let mut` read, a
+   call of `os.args`, a recursion too deep, an index out of bounds, a
+   `const` reading one that traps, a float), each with its chain and
+   file, and a `let` that cannot be computed and is no error;
+   `testdata/err/constdecl.dx` the declaration's errors.
+   `TestConstBudget` holds a `const` to its own budget, `@steps` to
+   raising and lowering it, and a `let` read by a `const` to a
+   `let`'s; `TestEvalLeftToStartup` checks the kind of each reason.
+   `evalsame.dx` declares a `const` and a `pub const` that reads it,
+   uses the first as a pattern constant, and prints both next to the
+   same computation at run time, under both backends;
+   `TestStaticData` checks both are read-only static data, and its
+   `tables` case that the seven `const` tables still are, the same
+   bytes for the three targets. The parser's `TestConstDecl`, the
+   formatter's golden `const.dx`, and a tree-sitter corpus case hold
+   the declaration's spelling.
 3. **Floats.** The exact operations, rounded per operation, and the
    refusal of the inexact ones. Test: `mathsame.dx` extended so that
    each exact operation computed by a `const` equals the same

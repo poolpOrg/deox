@@ -1,0 +1,22 @@
+// A block that does not end (docs/asm.md): it traps, and what follows
+// the call is never reached.
+
+fn trap() -> never {
+    unsafe {
+        asm {
+            amd64 {
+                "ud2"
+                options(noreturn, nomem, nostack)
+            }
+            arm64 {
+                "brk #0"
+                options(noreturn, nomem, nostack)
+            }
+        }
+    }
+}
+
+fn main() {
+    print("before the trap")
+    trap()
+}
