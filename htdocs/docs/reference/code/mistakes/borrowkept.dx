@@ -1,0 +1,6 @@
+fn best(xs: []string) -> string {
+    let mut b = xs[0]
+    return b
+}
+
+fn main() { print(best(["a"])) }
