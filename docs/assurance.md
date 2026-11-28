@@ -1,6 +1,7 @@
 # Cryptographic assurance: a design sketch
 
-Status: a sketch, not a decision. Nothing below is built. It is
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done; the rest is not built. It is
 written to find out what the standard library's cryptography can show
 an auditor before one is hired: which published vectors run over
 which primitive, what is measured of time and what is checked of the
@@ -306,7 +307,27 @@ Each step is one pull request, with its tests:
    internal/cgen/testdata/macs.dx, for the HMAC, HKDF, PBKDF2, KMAC
    and ChaCha20 counter files above. Test: both, under the CI job that
    fetches Wycheproof; the ledger's own failure on a file in neither
-   list and on a listed file missing, shown on a temporary directory.
+   list and on a listed file missing, shown on lists of names.
+
+   *Done.* internal/cgen/wycheproof_test.go. `wyLedger` sorts the
+   names of the directory into the files a test runs (by name in
+   `wyCipherFiles`, `wyMacFiles` and the counter file, or by
+   `wyPublicKeyPatterns`) and those `wyNotRun` gives a reason for, by
+   the start of their names; a file in neither, a file run by name
+   that is missing, and a pattern or prefix that matches nothing are
+   each an error. At the pinned commit it is 150 files run and 209 not,
+   each with its reason. `TestWycheproofMacs` runs the 22 files of
+   HMAC (eleven hashes), HKDF (four), PBKDF2 (five) and KMAC (two),
+   2,370 cases, through testdata/macs.dx, which also computes each tag
+   in pieces and verifies it. `TestWycheproofChaCha20Counter` runs the
+   counter file through testdata/crypt.dx, which gained `xchacha20
+   xor`: 28 cases run, the 14 whose counter starts past 32 bits not,
+   and the XChaCha20 cases that carry into bit 32, which libsodium
+   allows, held to `CounterOverflow`. Nothing in std changed: every
+   case gave the file's answer. `TestWycheproofLedgerRefuses` shows
+   each of the ledger's errors on lists of names. The lists of
+   `TestWycheproof` and `TestWycheproofPublicKey` became the package
+   variables the ledger reads.
 2. **ACVP.** `TestACVP`, its driver, the pinned fetch in
    .github/workflows/ci.yml beside Wycheproof's, `$DEOX_ACVP` in
    CONTRIBUTING.md's list of what tests skip without. Test: every
