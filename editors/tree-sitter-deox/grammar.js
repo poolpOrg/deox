@@ -365,7 +365,8 @@ module.exports = grammar({
       field('arguments', $.type_arguments),
     )),
 
-    type_arguments: $ => seq('[', commaSep1(choice($._type, $.bound_set, $.bound_param)), ']'),
+    // A constant stands for a parameter N: size, Simd[f32, 4].
+    type_arguments: $ => seq('[', commaSep1(choice($._type, $.bound_set, $.bound_param, $.integer_literal)), ']'),
 
     // f64[m/s]: a built-in number with a unit (docs/units.md). The
     // bracket after a number's name holds a unit expression, never a

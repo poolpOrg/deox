@@ -1,0 +1,333 @@
+package cgen
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/types"
+)
+
+// Portable vectors (docs/simd.md). A Simd[T, N] is a struct whose one
+// member a holds the lanes: a GNU C vector of T, aligned as T, where
+// the compiler has vectors (DX_SIMD_VECTORS in deox_core.h), and an
+// array of N T where it has none. Both are subscripted as v.a[i] and
+// built as (S){ .a = { ... } }, so lane access and literals need no
+// case of their own. A Mask[T, N] is the same over signed lanes of T's
+// width, all ones for true. Every operation is a builtin of the prelude
+// whose body is written here twice, as vector code and as a loop over
+// the lanes, which the C preprocessor chooses between; the loop is the
+// reference the vector code is tested against.
+
+// simdShape is the lane type and count of a vector type.
+func (g *Gen) simdShape(t types.Type) (*types.Basic, int64) {
+	lane, n, ok := types.SimdShape(g.subst(t))
+	if !ok {
+		g.errorf("internal: %s has no concrete lanes", t)
+		return types.Typ[types.I32], 4
+	}
+	return lane, n
+}
+
+// simdDef defines the C struct of a Simd or a Mask instance.
+func (g *Gen) simdDef(n *types.Named, name string) string {
+	lane, count := g.simdShape(n)
+	if types.IsMask(n) {
+		lane = types.MaskLane(lane)
+	}
+	lt := g.cType(lane)
+	ls := types.LaneBits(lane) / 8
+	return fmt.Sprintf("\n#if DX_SIMD_VECTORS\ntypedef %s %s_v __attribute__((vector_size(%d), aligned(%d)));\nstruct %s { %s_v a; };\n#else\nstruct %s { %s a[%d]; };\n#endif\n",
+		lt, name, ls*count, ls, name, name, name, lt, count)
+}
+
+// laneSuffix is the name the runtime's arithmetic helpers carry for a
+// lane type: dx_add_i32.
+func laneSuffix(b *types.Basic) string { return b.Name }
+
+// unsignedLane is the unsigned integer of a lane's width, in C.
+func unsignedLane(b *types.Basic) string {
+	return fmt.Sprintf("dx_u%d", types.LaneBits(b))
+}
+
+// signedLane is the signed integer of a lane's width, in C.
+func signedLane(b *types.Basic) string {
+	return fmt.Sprintf("dx_i%d", types.LaneBits(b))
+}
+
+// laneLimits is the smallest and the largest value of an integer lane,
+// as C expressions.
+func laneLimits(b *types.Basic) (lo, hi string) {
+	bits := types.LaneBits(b)
+	u := unsignedLane(b)
+	if b.IsUnsigned() {
+		return "0", fmt.Sprintf("((%s)-1)", u)
+	}
+	s := signedLane(b)
+	return fmt.Sprintf("((%s)((%s)1 << %d))", s, u, bits-1), fmt.Sprintf("((%s)(((%s)1 << %d) - 1))", s, u, bits-1)
+}
+
+// vecLoop is the C of a body written twice: vector code, and a loop
+// over the lanes for the portable form.
+func vecLoop(vector, portable string) string {
+	return "\n#if DX_SIMD_VECTORS\n\t" + vector + "\n#else\n\t" + portable + "\n#endif\n\t"
+}
+
+// simdBuiltin writes the body of a builtin of the prelude's Simd or
+// Mask: self is the receiver, p_b, p_x and the like the parameters, as
+// emitBuiltin names them.
+func (g *Gen) simdBuiltin(inst *fnInst, recv, name string) string {
+	sig := inst.sig
+	// The vector type the operation is about: the receiver's, or for a
+	// function on the type its result's or its first parameter's.
+	var vt types.Type
+	switch {
+	case sig.Recv != nil:
+		vt = sig.Recv.Type
+	case sig.Result != nil && (types.IsSimd(g.subst(sig.Result)) || types.IsMask(g.subst(sig.Result))):
+		vt = sig.Result
+	case sig.Result != nil:
+		if on, ok := g.subst(sig.Result).(*types.Named); ok && len(on.Args) == 1 {
+			vt = on.Args[0] // Option[Simd[T, N]]
+		}
+	}
+	if vt == nil {
+		g.errorf("internal: no vector in %s.%s", recv, name)
+		return "abort();"
+	}
+	vt = g.subst(vt)
+	lane, n := g.simdShape(vt)
+	st := g.cType(vt)
+	lt := g.cType(lane)
+	nn := fmt.Sprint(n)
+	loop := func(stmt string) string {
+		return "for (dx_size i = 0; i < " + nn + "; i++) " + stmt
+	}
+	ret := func(code string) string { return st + " r;\n\t" + code + "\n\treturn r;" }
+	isFloat := lane.IsFloat()
+	u := unsignedLane(lane)
+	s := signedLane(lane)
+	bytes := types.LaneBits(lane) / 8 * n
+	vtypes := fmt.Sprintf("typedef %s uv_ __attribute__((vector_size(%d))); typedef %s sv_ __attribute__((vector_size(%d)));", u, bytes, s, bytes)
+	if recv == "Mask" {
+		mlane := types.MaskLane(lane)
+		ml := g.cType(mlane)
+		switch name {
+		case "splat":
+			return ret(loop(fmt.Sprintf("r.a[i] = p_x ? (%s)-1 : 0;", ml)))
+		case "bitand", "bitor", "bitxor":
+			op := map[string]string{"bitand": "&", "bitor": "|", "bitxor": "^"}[name]
+			return ret(vecLoop("r.a = self.a "+op+" p_n.a;", loop("r.a[i] = self.a[i] "+op+" p_n.a[i];")))
+		case "bitnot":
+			return ret(vecLoop("r.a = ~self.a;", loop("r.a[i] = ~self.a[i];")))
+		case "equals":
+			return loop("if (self.a[i] != p_n.a[i]) return false;") + "\n\treturn true;"
+		case "any":
+			return loop("if (self.a[i]) return true;") + "\n\treturn false;"
+		case "all":
+			return loop("if (!self.a[i]) return false;") + "\n\treturn true;"
+		case "count":
+			return "dx_size c = 0;\n\t" + loop("c += self.a[i] != 0;") + "\n\treturn c;"
+		case "bits":
+			return "dx_u64 b = 0;\n\t" + loop("if (self.a[i]) b |= (dx_u64)1 << i;") + "\n\treturn b;"
+		case "first":
+			rt := g.subst(sig.Result)
+			return loop(fmt.Sprintf("if (self.a[i]) return %s;", g.optSome(rt, "i"))) + fmt.Sprintf("\n\treturn %s;", g.optNone(rt))
+		case "choose":
+			rst := g.cType(g.subst(sig.Result))
+			vec := fmt.Sprintf("%s sv_ m_ = (sv_)self.a; r.a = (__typeof__(r.a))(((sv_)p_a.a & m_) | ((sv_)p_b.a & ~m_));", vtypes)
+			return rst + " r;\n\t" + vecLoop(vec, loop("r.a[i] = self.a[i] ? p_a.a[i] : p_b.a[i];")) + "\n\treturn r;"
+		case "format":
+			return "dx_sb sb = dx_sb_new();\n\tdx_sb_push_byte(&sb, '[');\n\t" +
+				loop("{ if (i > 0) dx_sb_push_cstr(&sb, \", \"); dx_sb_push_bool(&sb, self.a[i] != 0); }") +
+				"\n\tdx_sb_push_byte(&sb, ']');\n\treturn dx_sb_into_string(&sb);"
+		}
+		g.unsupported("the builtin Mask." + name)
+		return "abort();"
+	}
+	arith := func(op, helper string) string {
+		if isFloat {
+			return ret(vecLoop("r.a = self.a "+op+" p_b.a;", loop("r.a[i] = self.a[i] "+op+" p_b.a[i];")))
+		}
+		portable := loop(fmt.Sprintf("r.a[i] = dx_%s_%s(self.a[i], p_b.a[i]);", helper, laneSuffix(lane)))
+		if op == "*" {
+			// No target has an overflowing multiply of lanes: each lane
+			// is checked as a scalar's is, in both forms.
+			return ret(portable)
+		}
+		// The sum in unsigned lanes, where it wraps, and the lanes that
+		// overflowed: for unsigned lanes a sum below an operand, or a
+		// difference above the minuend; for signed ones a result whose
+		// sign neither operand's explains. One test for all of them.
+		var over string
+		switch {
+		case op == "+" && lane.IsUnsigned():
+			over = "z_ < x_"
+		case op == "+":
+			over = "(sv_)((x_ ^ z_) & (y_ ^ z_)) < 0"
+		case lane.IsUnsigned():
+			over = "x_ < y_"
+		default:
+			over = "(sv_)((x_ ^ y_) & (x_ ^ z_)) < 0"
+		}
+		vec := fmt.Sprintf("%s uv_ x_ = (uv_)self.a, y_ = (uv_)p_b.a, z_ = x_ %s y_; sv_ o_ = (sv_)(%s); dx_i64 any_ = 0; %s if (any_) dx_panic_cstr(\"integer overflow in %s\"); r.a = (__typeof__(r.a))z_;",
+			vtypes, op, over, loop("any_ |= o_[i];"), op)
+		return ret(vecLoop(vec, portable))
+	}
+	wide := func(op string) string {
+		// Modulo 2^n: in unsigned lanes, promoted to no narrower than
+		// unsigned int so that a product of two u16 cannot overflow int.
+		w := u
+		if types.LaneBits(lane) < 32 {
+			w = "unsigned"
+		}
+		vec := fmt.Sprintf("%s r.a = (__typeof__(r.a))((uv_)p_a.a %s (uv_)p_b.a);", vtypes, op)
+		return ret(vecLoop(vec, loop(fmt.Sprintf("r.a[i] = (%s)(%s)((%s)p_a.a[i] %s (%s)p_b.a[i]);", lt, u, w, op, w))))
+	}
+	switch name {
+	case "splat":
+		return ret(loop("r.a[i] = p_x;"))
+	case "add":
+		return arith("+", "add")
+	case "sub":
+		return arith("-", "sub")
+	case "mul":
+		return arith("*", "mul")
+	case "div":
+		return ret(vecLoop("r.a = self.a / p_b.a;", loop("r.a[i] = self.a[i] / p_b.a[i];")))
+	case "neg":
+		if isFloat {
+			return ret(vecLoop("r.a = -self.a;", loop("r.a[i] = -self.a[i];")))
+		}
+		return ret(loop(fmt.Sprintf("r.a[i] = dx_sub_%s(0, self.a[i]);", laneSuffix(lane))))
+	case "bitand", "bitor", "bitxor":
+		op := map[string]string{"bitand": "&", "bitor": "|", "bitxor": "^"}[name]
+		return ret(vecLoop("r.a = self.a "+op+" p_b.a;", loop("r.a[i] = self.a[i] "+op+" p_b.a[i];")))
+	case "bitnot":
+		return ret(vecLoop("r.a = ~self.a;", loop("r.a[i] = ~self.a[i];")))
+	case "shl", "shr":
+		check := fmt.Sprintf("__int128 n_ = (__int128)p_n;\n\tif (n_ < 0 || n_ >= %d) dx_panic_cstr(\"shift count out of range\");\n\t", types.LaneBits(lane))
+		if name == "shl" {
+			// In unsigned lanes, where no bit shifted out is undefined.
+			vec := fmt.Sprintf("%s r.a = (__typeof__(r.a))((uv_)self.a << (%s)n_);", vtypes, u)
+			return st + " r;\n\t" + check + vecLoop(vec, loop(fmt.Sprintf("r.a[i] = (%s)((%s)self.a[i] << n_);", lt, u))) + "\n\treturn r;"
+		}
+		return st + " r;\n\t" + check + vecLoop(fmt.Sprintf("r.a = self.a >> (%s)n_;", lt), loop("r.a[i] = self.a[i] >> n_;")) + "\n\treturn r;"
+	case "equals":
+		return loop("if (!(self.a[i] == p_b.a[i])) return false;") + "\n\treturn true;"
+	case "eq", "ne", "lt", "le", "gt", "ge":
+		op := map[string]string{"eq": "==", "ne": "!=", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}[name]
+		mt := g.cType(g.subst(sig.Result))
+		ml := g.cType(types.MaskLane(lane))
+		vec := fmt.Sprintf("m.a = (__typeof__(m.a))(self.a %s p_b.a);", op)
+		return mt + " m;\n\t" + vecLoop(vec, loop(fmt.Sprintf("m.a[i] = (self.a[i] %s p_b.a[i]) ? (%s)-1 : 0;", op, ml))) + "\n\treturn m;"
+	case "format":
+		push := "dx_sb_push_int(&sb, (dx_int)self.a[i]);"
+		switch {
+		case isFloat:
+			push = "dx_sb_push_f64(&sb, (dx_f64)self.a[i]);"
+		case lane.IsUnsigned():
+			push = "dx_sb_push_uint(&sb, (dx_uint)self.a[i]);"
+		}
+		return "dx_sb sb = dx_sb_new();\n\tdx_sb_push_byte(&sb, '[');\n\t" +
+			loop("{ if (i > 0) dx_sb_push_cstr(&sb, \", \"); "+push+" }") +
+			"\n\tdx_sb_push_byte(&sb, ']');\n\treturn dx_sb_into_string(&sb);"
+	case "wrapping_add":
+		return wide("+")
+	case "wrapping_sub":
+		return wide("-")
+	case "wrapping_mul":
+		return wide("*")
+	case "saturating_add", "saturating_sub":
+		lo, hi := laneLimits(lane)
+		b := "__builtin_add_overflow"
+		pos := "p_b.a[i] > 0"
+		if name == "saturating_sub" {
+			b = "__builtin_sub_overflow"
+			pos = "p_b.a[i] < 0"
+		}
+		if lane.IsUnsigned() {
+			pos = map[bool]string{true: "1", false: "0"}[name == "saturating_add"]
+		}
+		return ret(loop(fmt.Sprintf("{ %s v_; if (%s(p_a.a[i], p_b.a[i], &v_)) v_ = (%s) ? %s : %s; r.a[i] = v_; }", lt, b, pos, hi, lo)))
+	case "checked_add", "checked_sub", "checked_mul":
+		b := map[string]string{"checked_add": "__builtin_add_overflow", "checked_sub": "__builtin_sub_overflow", "checked_mul": "__builtin_mul_overflow"}[name]
+		rt := g.subst(sig.Result)
+		return st + " r;\n\t" + loop(fmt.Sprintf("{ %s v_; if (%s(p_a.a[i], p_b.a[i], &v_)) return %s; r.a[i] = v_; }", lt, b, g.optNone(rt))) + fmt.Sprintf("\n\treturn %s;", g.optSome(rt, "r"))
+	case "truncate", "saturate":
+		from := g.subst(sig.Params[0].Type)
+		flane, _ := g.simdShape(from)
+		return ret(loop(fmt.Sprintf("r.a[i] = %s;", g.convExprMode(flane, lane, "p_x.a[i]", name))))
+	}
+	g.unsupported("the builtin Simd." + name)
+	return "abort();"
+}
+
+// simdConvert is the C of a conversion the checker marked "bits", the
+// same bytes under another type, or "lanes", each lane converted as a
+// number is (SPEC §4.4).
+func (g *Gen) simdConvert(to, from types.Type, val, conv string) string {
+	ct := g.cType(to)
+	if conv == "bits" {
+		return fmt.Sprintf("({ %s s_ = %s; %s r_; __builtin_memcpy(&r_, &s_, sizeof r_); r_; })", g.cType(from), val, ct)
+	}
+	tl, n := g.simdShape(to)
+	fl, _ := g.simdShape(from)
+	return fmt.Sprintf("({ %s s_ = %s; %s r_; for (dx_size i_ = 0; i_ < %d; i_++) r_.a[i_] = %s; r_; })",
+		g.cType(from), val, ct, n, g.convExprMode(fl, tl, "s_.a[i_]", ""))
+}
+
+// indexValueChecked is the index of a lane, checked against the lanes
+// unless the source proves it.
+func (g *Gen) indexValueChecked(ix *ast.IndexExpr) string {
+	idx := g.indexValue(ix.Index[0])
+	if g.indexProven(ix) {
+		return idx
+	}
+	_, n := g.simdShape(g.typeOf(ix.X))
+	return fmt.Sprintf("({ dx_size i_ = %s; dx_bounds(i_, %d); i_; })", idx, n)
+}
+
+// isSimdKey reports whether a builtin's key is one of the prelude's
+// vectors', and gives the type's name and the operation's.
+func isSimdKey(key string) (recv, name string, ok bool) {
+	for _, r := range []string{"Simd", "Mask"} {
+		if rest, found := strings.CutPrefix(key, "prelude."+r+"."); found {
+			return r, rest, true
+		}
+	}
+	return "", "", false
+}
+
+// vecIn reports whether t holds a Simd or a Mask by value: a function
+// that touches one is compiled by the C generator under the LLVM
+// backend, whose IR has no vector lowering yet (docs/simd.md step 5).
+func vecIn(t types.Type) bool {
+	for i := 0; t != nil && i < 32; i++ {
+		switch x := t.(type) {
+		case *types.Named:
+			if types.IsSimd(x) || types.IsMask(x) {
+				return true
+			}
+			if on := x.Origin(); on != nil && len(x.Args) == 1 && on.Obj != nil && on.Obj.Name() == "Option" {
+				t = x.Args[0]
+				continue
+			}
+			return false
+		case *types.Array:
+			t = x.Elem
+		case *types.Ptr:
+			t = x.Elem
+		case *types.Tuple:
+			for _, e := range x.Elems {
+				if vecIn(e) {
+					return true
+				}
+			}
+			return false
+		default:
+			return false
+		}
+	}
+	return false
+}

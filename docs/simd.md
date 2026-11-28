@@ -1,6 +1,10 @@
 # Portable SIMD: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the *Done*
+paragraphs say what was built and how it is tested. One name differs
+from the text below: a mask's select is `m.choose(a, b)`, as
+std/crypto/subtle names it, since `select` is a keyword. It is
 written to find out whether deoxlang can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
@@ -356,6 +360,39 @@ Each step stands alone, with its own test:
    fallback. Test: every error above in
    internal/checker/testdata/err/simd.dx; in `TestPrograms`, each
    operation against its scalar loop, under gcc, clang and the fallback.
+
+   *Done.* `Simd[T, N]` and `Mask[T, N]` are builtin types of the
+   prelude (std/prelude/simd.dx), plain bits that copy as a number
+   does (`types.Opaque.Trivial`), and every operation is a builtin
+   method there: `+ - * /` and unary `-` reach `add`, `sub`, `mul`,
+   `div` and `neg` through the operator methods of SPEC §3.1, and
+   internal/checker/simd.go adds what a signature cannot say: the lane
+   types and widths (`checkSimdShape`), the operators each lane type
+   has, `& | ^ ~ << >>` and a mask's `!` as calls of `bitand` and its
+   kin recorded in `OpCalls`, compound assignments written out, `==`
+   through `equals`, a number beside a vector, an order and a mask
+   where a bool is wanted refused with the messages above, a lane as
+   `v[i]`, an array literal where a `Simd` is wanted, `Simd[T, N](arr)`
+   and `[N]T(v)`, a conversion of lanes, and the named integer forms
+   held to integer lanes. A type argument may now be an integer,
+   `Simd[f32, 4]` (`ast.ConstType`), and constant arguments compare
+   and unify by value. The C backend (internal/cgen/simd.go) declares
+   each instance as a struct whose member `a` is a GNU C vector
+   aligned as its lane, or an array of lanes where `DX_SIMD_VECTORS`
+   (deox_core.h) is 0, for tcc and for `-DDX_SIMD_PORTABLE`; each
+   builtin's body is written both ways, the vector form adding in
+   unsigned lanes and testing every lane for overflow with one branch,
+   a product checked lane by lane, the loop the reference. The LLVM
+   backend compiles a function that touches a vector in the C unit
+   until step 5 (`llKeepsInC`), and `types.LayoutOf` lays one out. A
+   shift by a `Simd` of counts, hashing a `Simd`, and the lane
+   functions and reductions of step 4 are not built. Tested by
+   ok/simd.dx, each operation against its scalar loop, in
+   `TestPrograms` and `TestLLVMBackend`; by `TestSimdLowerings`, which
+   builds it with every C compiler present as vector code and in the
+   portable form and holds every build to the same output; by
+   `TestSimdTraps` for overflow, negation, shift counts and lane
+   indices in both forms; and by err/simd.dx.
 3. **Loads and stores, and the bounds proof.** The new shape in
    internal/checker/bounds.go. Test: bounds_test cases for the shape
    and its failures; the generated C of `dot` has no `dx_bounds` in

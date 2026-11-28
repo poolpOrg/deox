@@ -22,6 +22,22 @@ _Static_assert(sizeof(void *) <= 8, "deoxlang needs pointers that fit a uint64")
 _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a little-endian target");
 #endif
 
+/* Portable vectors (docs/simd.md): a Simd's lanes are a GNU C vector
+ * where the compiler has them, and an array where it has none (tcc) or
+ * where the build asks for the portable form with -DDX_SIMD_PORTABLE.
+ * Both are laid out alike, N lanes aligned as one lane, and give the
+ * same bits. A vector wider than the target's registers is passed in
+ * memory, which gcc warns of; every unit is built with the same flags,
+ * so the warning says nothing here. */
+#if !defined(DX_SIMD_PORTABLE) && !defined(__TINYC__) && defined(__GNUC__)
+#define DX_SIMD_VECTORS 1
+#else
+#define DX_SIMD_VECTORS 0
+#endif
+#if DX_SIMD_VECTORS && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wpsabi"
+#endif
+
 typedef int64_t dx_int;
 typedef uint64_t dx_uint;
 /* size is 64 bits on every target: on wasm32, whose size_t is 32, it is

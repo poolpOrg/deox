@@ -23,6 +23,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		recv = fn.Recv.Obj.Name()
 	}
 	key := pkg + "." + recv + "." + fn.Name()
+	if r, op, ok := isSimdKey(key); ok {
+		// The prelude's vectors (simd.go).
+		fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", g.signatureC(inst), g.simdBuiltin(inst, r, op))
+		return
+	}
 	var body string
 	switch key {
 	case "prelude..print":

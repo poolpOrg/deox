@@ -1243,6 +1243,8 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 		return fmt.Sprintf("struct %s { char *p; };\n", name)
 	case "c_void":
 		return fmt.Sprintf("struct %s { char _; };\n", name)
+	case "Simd", "Mask":
+		return g.simdDef(n, name)
 	}
 	g.unsupported("the builtin type " + n.Obj.Name())
 	return fmt.Sprintf("struct %s { char _; };\n", name)

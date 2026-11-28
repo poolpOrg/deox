@@ -1068,6 +1068,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 	if types.IsSecret(x.typ) {
 		return c.secretUnary(e, x)
 	}
+	if op, done := c.simdUnary(e, x, before, want); done {
+		return op
+	}
 	switch e.Op {
 	case token.SUB:
 		if op := c.userOperator(e, e.X, nil, x.typ, "neg", before, want); op != nil {
@@ -1108,10 +1111,14 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		}
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
 	case token.SHL, token.SHR:
+		before := c.snapshot()
 		x := c.valueExpr(e.X, want, "operand")
 		y := c.valueExpr(e.Y, nil, "shift count")
 		if x.mode == invalid || y.mode == invalid {
 			return c.invalidOp(e.At)
+		}
+		if op, done := c.simdShift(e, x, y, before, want); done {
+			return op
 		}
 		if types.IsSecret(x.typ) || types.IsSecret(y.typ) {
 			return c.secretShift(e, x, y)
@@ -1145,6 +1152,10 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	}
 	if types.IsSecret(x.typ) || types.IsSecret(y.typ) {
 		return c.secretBinary(e, x, y)
+	}
+	if op, done := c.simdBinary(e, x, y, before, want); done {
+		// A vector's operator: the call of its method (simd.go).
+		return op
 	}
 	if name := OperatorMethod(e.Op); name != "" && !x.isUntyped() && !y.isUntyped() && types.Identical(x.typ, y.typ) {
 		// Arithmetic on a type of the program's own is a call of its
@@ -2094,6 +2105,14 @@ func (c *Checker) index(e *ast.IndexExpr, want types.Type) *operand {
 		elem = x.typ.(*types.Named).Args[0]
 	}
 	if elem == nil {
+		// A lane of a Simd, to read or to assign (docs/simd.md).
+		elem = vecIndexElem(x.typ)
+		if _, isRange := ix.typ.(*types.Range); isRange && elem != nil {
+			c.errorf(e.At, "a %s is not sliced; convert it to an array of its lanes first", x.typ)
+			return c.invalidOp(e.At)
+		}
+	}
+	if elem == nil {
 		if n, ok := x.typ.(*types.Named); ok && n.Method("update") != nil {
 			c.errorf(e.At, "cannot index %s; read with get(k), and change a value in place with update(k, fn(v) { ... })", x.typ)
 			return c.invalidOp(e.At)
@@ -2346,7 +2365,11 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 	for i, a := range args {
 		c.checkTypeArg(n.TypeParams[i], a, e.Index[i].Pos())
 	}
-	return &operand{mode: typexpr, typ: n.Instantiate(args), pos: e.At}
+	inst := n.Instantiate(args)
+	if !c.checkSimdShape(inst, e.At) {
+		return c.invalidOp(e.At)
+	}
+	return &operand{mode: typexpr, typ: inst, pos: e.At}
 }
 
 func (c *Checker) instantiateFunc(x *operand, e *ast.IndexExpr) *operand {
@@ -2388,7 +2411,9 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	// count itself until the call returns (holdOps).
 	c.openXl(XlOp{Expr: e})
 	defer c.closeXl()
-	return c.call0(e, want)
+	op := c.call0(e, want)
+	c.checkSimdCall(e)
+	return op
 }
 
 func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
@@ -2551,6 +2576,11 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
 		c.errorf(e.At, "a conversion takes exactly one argument")
 		return c.invalidOp(e.At)
+	}
+	if callee.conv == "" {
+		if op, done := c.simdConversion(callee, e); done {
+			return op
+		}
 	}
 	if !types.IsNumeric(t) && !isRuneType(t) {
 		// Not a number: a named type and what it is declared over.
@@ -4310,6 +4340,19 @@ func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, sub
 }
 
 func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
+	if at, ok := simdArrayWant(want); ok && e.Type == nil {
+		// [1.0, 2.0, 3.0, 4.0] where a Simd[f32, 4] is wanted: the
+		// literal of its lanes, every one written (docs/simd.md).
+		if int64(len(e.Elems)) != at.Len {
+			c.errorf(e.At, "a %s literal has %d lanes, and this one has %d; write each lane, or %s.splat(x)", want, at.Len, len(e.Elems), want)
+			return c.invalidOp(e.At)
+		}
+		op := c.arrayLit(e, at)
+		if op.mode == invalid {
+			return op
+		}
+		return &operand{mode: value, typ: want, pos: e.At}
+	}
 	var elem types.Type
 	var length int64 = -1
 	var lenParam *types.TypeParam

@@ -28,7 +28,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simd.md</b></nav>
 <main>
 <h1 id="portable-simd-a-design-sketch"><a href="#portable-simd-a-design-sketch">Portable SIMD: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the <em>Done</em>
+paragraphs say what was built and how it is tested. One name differs
+from the text below: a mask's select is <code>m.choose(a, b)</code>, as
+std/crypto/subtle names it, since <code>select</code> is a keyword. It is
 written to find out whether deoxlang can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
@@ -328,12 +332,46 @@ backend's scalar float operations (internal/cgen/llvm.go), and add
 backends, and an exact one in <code>deox_float.c</code> for the freestanding
 runtime). Test: <code>mathsame.dx</code> gains products whose fused and
 unfused results differ, under both backends and arm64's qemu.</li>
-<li>**<code>Simd[T, N]</code> and <code>Mask[T, N]</code>** in the prelude, the checker
+<li>
+<p>**<code>Simd[T, N]</code> and <code>Mask[T, N]</code>** in the prelude, the checker
 (lanes, widths, operators, trapping and named integer forms,
 comparisons, select, conversions) and the C backend with the
 fallback. Test: every error above in
 internal/checker/testdata/err/simd.dx; in <code>TestPrograms</code>, each
-operation against its scalar loop, under gcc, clang and the fallback.</li>
+operation against its scalar loop, under gcc, clang and the fallback.</p>
+<p><em>Done.</em> <code>Simd[T, N]</code> and <code>Mask[T, N]</code> are builtin types of the
+prelude (std/prelude/simd.dx), plain bits that copy as a number
+does (<code>types.Opaque.Trivial</code>), and every operation is a builtin
+method there: <code>+ - * /</code> and unary <code>-</code> reach <code>add</code>, <code>sub</code>, <code>mul</code>,
+<code>div</code> and <code>neg</code> through the operator methods of SPEC §3.1, and
+internal/checker/simd.go adds what a signature cannot say: the lane
+types and widths (<code>checkSimdShape</code>), the operators each lane type
+has, <code>&amp; | ^ ~ &lt;&lt; &gt;&gt;</code> and a mask's <code>!</code> as calls of <code>bitand</code> and its
+kin recorded in <code>OpCalls</code>, compound assignments written out, <code>==</code>
+through <code>equals</code>, a number beside a vector, an order and a mask
+where a bool is wanted refused with the messages above, a lane as
+<code>v[i]</code>, an array literal where a <code>Simd</code> is wanted, <code>Simd[T, N](arr)</code>
+and <code>[N]T(v)</code>, a conversion of lanes, and the named integer forms
+held to integer lanes. A type argument may now be an integer,
+<code>Simd[f32, 4]</code> (<code>ast.ConstType</code>), and constant arguments compare
+and unify by value. The C backend (internal/cgen/simd.go) declares
+each instance as a struct whose member <code>a</code> is a GNU C vector
+aligned as its lane, or an array of lanes where <code>DX_SIMD_VECTORS</code>
+(deox_core.h) is 0, for tcc and for <code>-DDX_SIMD_PORTABLE</code>; each
+builtin's body is written both ways, the vector form adding in
+unsigned lanes and testing every lane for overflow with one branch,
+a product checked lane by lane, the loop the reference. The LLVM
+backend compiles a function that touches a vector in the C unit
+until step 5 (<code>llKeepsInC</code>), and <code>types.LayoutOf</code> lays one out. A
+shift by a <code>Simd</code> of counts, hashing a <code>Simd</code>, and the lane
+functions and reductions of step 4 are not built. Tested by
+ok/simd.dx, each operation against its scalar loop, in
+<code>TestPrograms</code> and <code>TestLLVMBackend</code>; by <code>TestSimdLowerings</code>, which
+builds it with every C compiler present as vector code and in the
+portable form and holds every build to the same output; by
+<code>TestSimdTraps</code> for overflow, negation, shift counts and lane
+indices in both forms; and by err/simd.dx.</p>
+</li>
 <li><strong>Loads and stores, and the bounds proof.</strong> The new shape in
 internal/checker/bounds.go. Test: bounds_test cases for the shape
 and its failures; the generated C of <code>dot</code> has no <code>dx_bounds</code> in

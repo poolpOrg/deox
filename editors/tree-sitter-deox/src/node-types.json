@@ -2916,6 +2916,10 @@
         {
           "type": "bound_set",
           "named": true
+        },
+        {
+          "type": "integer_literal",
+          "named": true
         }
       ]
     }

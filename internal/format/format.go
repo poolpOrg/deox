@@ -687,6 +687,8 @@ func (p *printer) typ(t ast.Type) string {
 			alts = append(alts, strings.Join(reqs, " + "))
 		}
 		return strings.Join(alts, " | ")
+	case *ast.ConstType:
+		return t.Lit
 	case *ast.NamedType:
 		s := strings.Join(t.Path, ".")
 		if len(t.Args) > 0 {

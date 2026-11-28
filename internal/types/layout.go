@@ -289,6 +289,18 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				return l.record(lo, []nf{{"p", ptrT}})
 			case "Mutex", "AtomicInt", "WaitGroup":
 				return l.record(lo, []nf{{"p", ptrT}})
+			case "Simd", "Mask":
+				// N lanes, aligned as one lane is, under either lowering
+				// (docs/simd.md): the vector type is declared aligned(lane),
+				// and the portable one is an array.
+				lane, n, ok := SimdShape(x)
+				if !ok {
+					return fmt.Errorf("%s has no concrete lanes", t)
+				}
+				ls := LaneBits(lane) / 8
+				lo.Size, lo.Align = ls*n, ls
+				lo.Fields = []FieldLayout{{Name: "a", Off: 0, Type: &Array{Len: n, Elem: lane}}}
+				return nil
 			}
 			return fmt.Errorf("the backends do not lay out %s yet", t)
 		case *Basic, *Tuple, *Array, *Signature, *Named:

@@ -1487,6 +1487,36 @@ language pleasant to write.
   is written first; `o + s` is refused with the spelling that
   replaces it. No other operator mixes the two.
 - Floats never trap: NaN propagates, division by zero yields infinity.
+- **Portable vectors** (docs/simd.md). The prelude's `Simd[T, N]` is
+  `N` lanes of the number `T`, operated on together: `T` is `i8` to
+  `i64`, `u8` to `u64`, `f32` or `f64`, never `int`, `uint`, `size`
+  or `offset`, which mean an ordinary number and not a width a
+  register is cut into, and `N` is a power of two with `N` lanes of at
+  most 512 bits. A `Simd` is plain bits, copied as a number is and
+  aligned as its lane, and an array literal of `N` lanes becomes one
+  where one is wanted. Arithmetic is lane by lane through the
+  operators, both operands of the one type: `+ - * /` and unary `-` on
+  float lanes, `+ - *`, unary `-` on signed lanes, `& | ^ ~` and the
+  shifts by one integer count on integer lanes. Integer lanes keep
+  every rule above: a lane that overflows traps with the operator's
+  message, as does a shift count at or past the lane's width, and the
+  wrapping, saturating and checked forms are named on the type,
+  `Simd[u32, 4].wrapping_add(a, b)`. Integer lanes have no `/` and no
+  `%`, which no target computes on lanes. Float lanes follow the
+  exactness rules below lane for lane, so a lane of a vector result
+  equals the same computation on that lane's numbers. `a == b` is one
+  `bool`, true when every lane is equal, and `a < b` is refused: the
+  lanes are compared with `a.lt(b)` and its kin, each a `Mask[T, N]`,
+  which has `& | ^ !`, `any`, `all`, `count`, `bits`, `first` and
+  `m.choose(a, b)`, each lane from `a` where the mask is set. A mask is
+  not a `bool`. `v[i]` is a lane, to read or to assign, with its index
+  checked. `Simd[T, N](arr)` converts from `[N]T` and `[N]T(v)` back;
+  `Simd[U, N](v)` converts each lane under §4.4, trapping where one
+  does not fit, and `truncate` and `saturate` are named on the type. A
+  number beside a vector is refused with the splat to write, `v *
+  Simd[f32, 4].splat(k)`. Both backends lower a `Simd` to the C
+  compiler's vectors, or to a loop over the lanes where it has none,
+  with the same bits.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
   requires; `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax` and

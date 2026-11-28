@@ -2127,6 +2127,10 @@
                 {
                   "type": "SYMBOL",
                   "name": "bound_param"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "integer_literal"
                 }
               ]
             },
@@ -2153,6 +2157,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "bound_param"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "integer_literal"
                       }
                     ]
                   }

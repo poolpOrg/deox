@@ -796,6 +796,19 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 	t := g.typeOf(s.LHS)
 	r := g.tmp("r")
 	p := g.tmp("p")
+	if ix, ok := unparen(s.LHS).(*ast.IndexExpr); ok && types.IsSimd(g.subst(g.typeOf(ix.X))) {
+		// A lane of a vector has no address (clang refuses one): the
+		// lane is written where it is, after the value, as the
+		// subscript locates it once.
+		g.w("%s %s = %s;", g.cType(t), r, g.genExpr(s.RHS, false))
+		place := g.genPlace(s.LHS)
+		if s.Op != token.ASSIGN {
+			g.w("{ %s *%s = &%s; dx_size %s_i = %s; %s.a[%s_i] = %s; }", g.cType(g.typeOf(ix.X)), p, g.genPlace(ix.X), p, g.indexValueChecked(ix), p, p, g.arith(opOf(s.Op), t, "("+p+"->a["+p+"_i])", r))
+			return
+		}
+		g.w("%s = %s;", place, r)
+		return
+	}
 	// A field of a @packed struct may lie at any address, and the
 	// pointer says so.
 	pt := g.cType(t)
@@ -1936,6 +1949,15 @@ func (g *Gen) elementAt(t types.Type, base, idx string, proven bool) string {
 		}
 		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds(i_, %d); &%s.a[i_]; }))", idx, u.Len, base)
 	case *types.Opaque:
+		if u.Name == "Simd" {
+			// A lane: a vector's element is no object, so the index is
+			// checked inside the subscript, never through its address.
+			_, n := g.simdShape(t)
+			if proven {
+				return fmt.Sprintf("%s.a[%s]", base, idx)
+			}
+			return fmt.Sprintf("%s.a[({ dx_size i_ = %s; dx_bounds(i_, %d); i_; })]", base, idx, n)
+		}
 		if u.Name == "List" {
 			if proven {
 				return fmt.Sprintf("%s.items[%s]", base, idx)
@@ -3377,6 +3399,10 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 	var elemT types.Type
 	if at, ok := types.Underlying(g.subst(t)).(*types.Array); ok {
 		elemT = at.Elem
+	} else if lane, _, ok := types.SimdShape(g.subst(t)); ok {
+		// The lanes of a Simd, whose member a takes them as an array's
+		// does (simd.go).
+		elemT = lane
 	}
 	parts := g.inOrder(x.Elems, func(i int) string {
 		return g.coerce(g.genExpr(x.Elems[i], true), g.typeOf(x.Elems[i]), elemT)
@@ -3491,6 +3517,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.genBuiltinCall(x, ci, consume)
 	case checker.CallConversion:
 		t := g.subst(ci.ConvType)
+		if ci.Conv == "bits" || ci.Conv == "lanes" {
+			// To or from a vector (simd.go).
+			return g.simdConvert(t, g.subst(g.typeOf(ci.Args[0])), g.genExpr(ci.Args[0], false), ci.Conv)
+		}
 		if ci.Conv == "rename" {
 			// Between a named type and what it is declared over: the
 			// same C type, and the value moves.

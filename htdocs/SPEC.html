@@ -1366,6 +1366,36 @@ where the true result is below zero or above <code>size.max</code>. The size
 is written first; <code>o + s</code> is refused with the spelling that
 replaces it. No other operator mixes the two.</li>
 <li>Floats never trap: NaN propagates, division by zero yields infinity.</li>
+<li><strong>Portable vectors</strong> (docs/simd.md). The prelude's <code>Simd[T, N]</code> is
+<code>N</code> lanes of the number <code>T</code>, operated on together: <code>T</code> is <code>i8</code> to
+<code>i64</code>, <code>u8</code> to <code>u64</code>, <code>f32</code> or <code>f64</code>, never <code>int</code>, <code>uint</code>, <code>size</code>
+or <code>offset</code>, which mean an ordinary number and not a width a
+register is cut into, and <code>N</code> is a power of two with <code>N</code> lanes of at
+most 512 bits. A <code>Simd</code> is plain bits, copied as a number is and
+aligned as its lane, and an array literal of <code>N</code> lanes becomes one
+where one is wanted. Arithmetic is lane by lane through the
+operators, both operands of the one type: <code>+ - * /</code> and unary <code>-</code> on
+float lanes, <code>+ - *</code>, unary <code>-</code> on signed lanes, <code>&amp; | ^ ~</code> and the
+shifts by one integer count on integer lanes. Integer lanes keep
+every rule above: a lane that overflows traps with the operator's
+message, as does a shift count at or past the lane's width, and the
+wrapping, saturating and checked forms are named on the type,
+<code>Simd[u32, 4].wrapping_add(a, b)</code>. Integer lanes have no <code>/</code> and no
+<code>%</code>, which no target computes on lanes. Float lanes follow the
+exactness rules below lane for lane, so a lane of a vector result
+equals the same computation on that lane's numbers. <code>a == b</code> is one
+<code>bool</code>, true when every lane is equal, and <code>a &lt; b</code> is refused: the
+lanes are compared with <code>a.lt(b)</code> and its kin, each a <code>Mask[T, N]</code>,
+which has <code>&amp; | ^ !</code>, <code>any</code>, <code>all</code>, <code>count</code>, <code>bits</code>, <code>first</code> and
+<code>m.choose(a, b)</code>, each lane from <code>a</code> where the mask is set. A mask is
+not a <code>bool</code>. <code>v[i]</code> is a lane, to read or to assign, with its index
+checked. <code>Simd[T, N](arr)</code> converts from <code>[N]T</code> and <code>[N]T(v)</code> back;
+<code>Simd[U, N](v)</code> converts each lane under §4.4, trapping where one
+does not fit, and <code>truncate</code> and <code>saturate</code> are named on the type. A
+number beside a vector is refused with the splat to write, <code>v *
+Simd[f32, 4].splat(k)</code>. Both backends lower a <code>Simd</code> to the C
+compiler's vectors, or to a loop over the lanes where it has none,
+with the same bits.</li>
 <li><strong>Which float results are exact.</strong> <code>+ - * /</code> on floats, the
 conversions, and <code>math.sqrt</code> are correctly rounded, as IEEE 754
 requires; <code>floor</code>, <code>ceil</code>, <code>trunc</code>, <code>round</code>, <code>abs</code>, <code>fmin</code>, <code>fmax</code> and

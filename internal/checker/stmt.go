@@ -466,6 +466,16 @@ func opOfAssign(k token.Kind) token.Kind {
 		return token.QUO
 	case token.REM_ASSIGN:
 		return token.REM
+	case token.AND_ASSIGN:
+		return token.AND
+	case token.OR_ASSIGN:
+		return token.OR
+	case token.XOR_ASSIGN:
+		return token.XOR
+	case token.SHL_ASSIGN:
+		return token.SHL
+	case token.SHR_ASSIGN:
+		return token.SHR
 	}
 	return k
 }
@@ -596,6 +606,21 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	if s.Op != token.ASSIGN {
+		if simdCompound(lhs.typ, s.Op) {
+			// v += w on a vector: v = v + w, whose operator is checked
+			// as a vector's (simd.go).
+			left := clonePlace(s.LHS)
+			if left == nil {
+				c.errorf(s.At, "%s on a %s is the assignment x = x %s y, which reads its target twice; write it out here, where the target is an element or a call", s.Op, lhs.typ, opOfAssign(s.Op))
+				return
+			}
+			c.restore(before)
+			plain := &ast.AssignStmt{At: s.At, Op: token.ASSIGN, LHS: s.LHS,
+				RHS: &ast.BinaryExpr{At: s.At, Op: opOfAssign(s.Op), X: left, Y: s.RHS}}
+			c.info.OpAssigns[s] = plain
+			c.assignStmt(plain)
+			return
+		}
 		if name := OperatorMethod(s.Op); name != "" {
 			fn, _ := c.operatorMethod(lhs.typ, name, 2)
 			if fn == nil && (s.Op == token.MUL_ASSIGN || s.Op == token.QUO_ASSIGN) && scaledType(lhs.typ) && numberOperand(rhs) {
@@ -884,7 +909,11 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 	cond := c.valueExpr(s.Cond, types.Typ[types.Bool], "if condition")
 	if cond.mode == value && !isBool(cond.typ) {
 		if !c.secretBranch(cond, "if") {
-			c.errorf(cond.pos, "if condition must be bool, not %s", cond.typ)
+			if types.IsMask(cond.typ) {
+				c.errorf(cond.pos, "%s", maskCondition(cond.typ))
+			} else {
+				c.errorf(cond.pos, "if condition must be bool, not %s", cond.typ)
+			}
 		}
 	}
 }
@@ -1112,7 +1141,11 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 		cond := c.valueExpr(s.Cond, types.Typ[types.Bool], "while condition")
 		if cond.mode == value && !isBool(cond.typ) {
 			if !c.secretBranch(cond, "while") {
-				c.errorf(cond.pos, "while condition must be bool, not %s", cond.typ)
+				if types.IsMask(cond.typ) {
+					c.errorf(cond.pos, "%s", maskCondition(cond.typ))
+				} else {
+					c.errorf(cond.pos, "while condition must be bool, not %s", cond.typ)
+				}
 			}
 		}
 	}

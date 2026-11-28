@@ -998,7 +998,10 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
 		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
 		if n.Attrs["builtin"] {
-			n.SetUnderlying(&types.Opaque{Name: d.Name, Shareable: n.Attrs["shareable"], Copyable: n.Attrs["copyable"]})
+			// The prelude's vectors are plain bits, copied as a number
+			// is (docs/simd.md).
+			plain := p.Name == "prelude" && (d.Name == "Simd" || d.Name == "Mask")
+			n.SetUnderlying(&types.Opaque{Name: d.Name, Shareable: n.Attrs["shareable"], Copyable: n.Attrs["copyable"], Trivial: plain})
 			if p.Name == "prelude" && d.Name == "List" {
 				c.listType = n
 			}
@@ -1139,6 +1142,15 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.BoundSet:
 		c.errorf(t.At, "| and + join what a field may be in a fields[...] bound, and nowhere else")
 		return types.Typ[types.Invalid]
+	case *ast.ConstType:
+		// Only a constant parameter takes it; checkTypeArg says so of
+		// any other.
+		v, ok := intConst(t.Lit)
+		if !ok || v < 0 {
+			c.errorf(t.At, "the constant %s is not a size", t.Lit)
+			return types.Typ[types.Invalid]
+		}
+		return &types.ConstValue{Val: v}
 	case *ast.BoundParam:
 		c.errorf(t.At, "%s: ... names the element of a type in an alternative of a fields[...] bound or in an arm of a match type, List[%s: Codec], and nowhere else", t.Name, t.Name)
 		return types.Typ[types.Invalid]
@@ -1287,7 +1299,11 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		if typ == c.secretType && c.secretType != nil {
 			c.checkSecretArg(args[0], t.Args[0].Pos())
 		}
-		return typ.Instantiate(args)
+		inst := typ.Instantiate(args)
+		if !c.checkSimdShape(inst, t.At) {
+			return types.Typ[types.Invalid]
+		}
+		return inst
 	default:
 		if len(t.Args) > 0 {
 			c.errorf(t.At, "%s is not generic", tn.Name())
@@ -1316,6 +1332,10 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 				c.errorf(pos, "%s is a constant parameter of type %s; pass an integer constant", tp.Name, tp.Bounds[0])
 			}
 		}
+		return
+	}
+	if cv, ok := arg.(*types.ConstValue); ok {
+		c.errorf(pos, "%s is a type parameter, and %d is a constant; pass a type", tp.Name, cv.Val)
 		return
 	}
 	if c.deferBounds {

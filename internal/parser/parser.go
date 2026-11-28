@@ -704,6 +704,12 @@ func (p *Parser) parseTypeArg() ast.Type {
 		p.next()
 		return &ast.BoundParam{At: pos, Name: name, Bounds: p.parseBounds()}
 	}
+	if p.is(token.INT) {
+		// Simd[f32, 4]: a constant for a parameter N: size.
+		lit := p.tok.Lit
+		p.next()
+		return &ast.ConstType{At: pos, Lit: lit}
+	}
 	first := p.parseType()
 	if !p.is(token.OR) && !p.is(token.ADD) {
 		return first

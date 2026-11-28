@@ -313,6 +313,9 @@ type Opaque struct {
 	Name      string
 	Shareable bool
 	Copyable  bool
+	// Trivial marks a builtin type that is plain bits, copied
+	// implicitly as a number is: the prelude's Simd and Mask.
+	Trivial bool
 }
 
 // TypeParam is a generic parameter. Bounds holds interface types, or one
@@ -727,6 +730,10 @@ func Identical(a, b Type) bool {
 		return a == b
 	case *Struct, *Enum:
 		return a == b
+	case *ConstValue:
+		// The 4 of Simd[f32, 4], written in two places, is one constant.
+		y, ok := b.(*ConstValue)
+		return ok && x.Val == y.Val
 	}
 	return false
 }
@@ -920,7 +927,10 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 		if a.IsUntyped() {
 			return representable(a, p)
 		}
-		return a.Kind == p.Kind
+		return a.Kind == p.Kind && a.Unit.Equal(p.Unit)
+	case *ConstValue:
+		a, ok := actual.(*ConstValue)
+		return ok && a.Val == p.Val
 	case *Named:
 		a, ok := actual.(*Named)
 		if !ok || a.Origin() != p.Origin() || len(a.Args) != len(p.Args) {
@@ -1089,7 +1099,9 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 			}
 		}
 		return true
-	case *Ref, *Weak, *Chan, *Opaque, *Interface:
+	case *Opaque:
+		return x.Trivial
+	case *Ref, *Weak, *Chan, *Interface:
 		return false
 	case *TypeParam:
 		return hasMarker(x, "trivial")

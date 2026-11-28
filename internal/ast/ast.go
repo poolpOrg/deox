@@ -291,6 +291,13 @@ type Type interface {
 	typeNode()
 }
 
+// ConstType is an integer constant written as a type argument, the 4 of
+// `Simd[f32, 4]`: what a constant parameter `N: size` takes.
+type ConstType struct {
+	At  token.Pos
+	Lit string
+}
+
 // NamedType is `Name`, `pkg.Name`, or `Name[Args]`; with Unit set it is
 // a built-in number with a unit, `f64[m/s]` (docs/units.md).
 type NamedType struct {
@@ -360,6 +367,7 @@ type PtrType struct {
 }
 
 func (t *NamedType) Pos() token.Pos { return t.At }
+func (t *ConstType) Pos() token.Pos { return t.At }
 func (t *ArrayType) Pos() token.Pos { return t.At }
 func (t *SliceType) Pos() token.Pos { return t.At }
 func (t *TupleType) Pos() token.Pos { return t.At }
@@ -370,6 +378,7 @@ func (t *FuncType) Pos() token.Pos  { return t.At }
 func (t *PtrType) Pos() token.Pos   { return t.At }
 
 func (*NamedType) typeNode()  {}
+func (*ConstType) typeNode()  {}
 func (*BoundSet) typeNode()   {}
 func (*BoundParam) typeNode() {}
 func (*BorrowType) typeNode() {}

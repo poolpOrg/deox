@@ -1,0 +1,84 @@
+// Portable vectors (docs/simd.md): every operation of a Simd and a Mask
+// against the scalar loop that defines it. Each line prints the vector
+// result and then the same computed lane by lane, and the two must
+// agree, under either lowering.
+fn same_f32(v: Simd[f32, 4], want: [4]f32) -> bool {
+    let got = [4]f32(v)
+    for i in size(0)..4 {
+        if !(got[i] == want[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+fn same_i32(v: Simd[i32, 4], want: [4]i32) -> bool {
+    return [4]i32(v) == want
+}
+
+fn same_u8(v: Simd[u8, 16], want: [16]u8) -> bool {
+    return [16]u8(v) == want
+}
+
+fn main() {
+    let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
+    let b = Simd[f32, 4].splat(0.5)
+    let c = a * b + a
+    let af = [4]f32(a)
+    let bf = [4]f32(b)
+    let mut want: [4]f32 = [0.0, 0.0, 0.0, 0.0]
+    for i in size(0)..4 {
+        want[i] = af[i] * bf[i] + af[i]
+    }
+    print(f"{c} {same_f32(c, want)} {c[2]}")
+    let d = a / b - a
+    for i in size(0)..4 {
+        want[i] = af[i] / bf[i] - af[i]
+    }
+    print(f"{d} {same_f32(d, want)} {-a}")
+
+    let x: Simd[i32, 4] = [7, -3, 100, 2147483000]
+    let y = Simd[i32, 4]([2, 5, -50, 600])
+    let s = x - y
+    print(f"{s} {same_i32(s, [5, -8, 150, 2147482400])} {x * Simd[i32, 4]([3, 3, 3, 0])}")
+    print(f"{x & y} {x | y} {x ^ y} {~x}")
+    let two: u32 = 2
+    print(f"{x << two} {x >> 1} {y << 0}")
+    print(f"{Simd[i32, 4].wrapping_add(x, y)} {Simd[i32, 4].saturating_add(x, y)} {Simd[i32, 4].checked_add(x, y) == None}")
+    print(f"{Simd[i32, 4].checked_sub(x, y) or Simd[i32, 4].splat(0)} {Simd[i32, 4].wrapping_mul(x, x)}")
+
+    let m = a.lt(Simd[f32, 4].splat(2.5))
+    print(f"{m} {m.any()} {m.all()} {m.count()} {m.bits()} {m.first() or 9}")
+    print(f"{m.choose(a, b)} {(!m).choose(a, b)} {m & !m} {m | !m} {m ^ m}")
+    print(f"{a.eq(a).all()} {a.ne(b).count()} {a.le(b).any()} {a.gt(b).bits()} {a.ge(a).all()}")
+
+    let p: Simd[u8, 16] = [250, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255]
+    let q = Simd[u8, 16].splat(10)
+    let sat = Simd[u8, 16].saturating_add(p, q)
+    let mut wsat: [16]u8 = [16]u8{}
+    let pa = [16]u8(p)
+    for i in size(0)..16 {
+        wsat[i] = u8.saturating_add(pa[i], 10)
+    }
+    print(f"{sat} {same_u8(sat, wsat)}")
+    print(f"{Simd[u8, 16].wrapping_sub(p, q)} {Simd[u8, 16].saturating_sub(q, p)}")
+
+    let wide = Simd[f64, 4](a)
+    let ints = Simd[i64, 4](wide * Simd[f64, 4].splat(10.0))
+    let small = Simd[i8, 4].saturate(Simd[i32, 4]([300, -300, 5, -5]))
+    let cut = Simd[u8, 4].truncate(Simd[i32, 4]([256, 257, -1, 65]))
+    print(f"{wide} {ints} {small} {cut}")
+    let mi = Mask[i32, 4](m)
+    print(f"{mi} {Mask[f32, 4].splat(true).all()} {Mask[f32, 4].splat(false).any()}")
+
+    let mut acc = Simd[f64, 2].splat(1.0)
+    acc += Simd[f64, 2]([0.5, 0.25])
+    acc *= acc
+    let mut bits = Simd[u32, 4].splat(1)
+    bits <<= 3
+    bits |= Simd[u32, 4]([0, 1, 2, 4])
+    bits[3] = 77
+    print(f"{acc} {bits} {bits[0] + bits[3]}")
+    let nan = Simd[f64, 2]([0.0 / 0.0, 1.0])
+    print(f"{nan == nan} {nan.eq(nan)} {nan.ne(nan)} {a == a} {a != b}")
+}

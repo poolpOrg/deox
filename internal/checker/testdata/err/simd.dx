@@ -1,0 +1,33 @@
+// What a portable vector refuses (docs/simd.md): a lane type that is no
+// fixed-width number, a lane count that is no power of two, more than
+// 512 bits, a number beside a vector, an order, a Mask where a bool is
+// wanted, integer division, and the named integer forms on floats.
+fn widths() {
+    let a: Simd[int, 4] = [1, 2, 3, 4]              // ERROR "int is not a lane type: a lane is i8 to i64, u8 to u64, f32 or f64; write Simd[i64, 4]"
+    let b: Simd[f32, 3] = [1.0, 2.0, 3.0]           // ERROR "Simd[f32, 3]: a Simd has a power of two lanes; write Simd[f32, 4] and leave a lane unused"
+    let c = Simd[f64, 16].splat(1.0)                // ERROR "Simd[f64, 16] is 1024 bits, and a Simd is at most 512: write Simd[f64, 8], or two of them"
+    let d: Mask[string, 4] = Mask[f32, 4].splat(true) // ERROR "string is not a lane type"
+}
+
+fn ops(v: Simd[f32, 4], w: Simd[f32, 4], k: f32, n: Simd[u32, 4], m: Mask[f32, 4], i: Simd[i32, 4]) {
+    discard v * k                                   // ERROR "cannot apply * to Simd[f32, 4] and f32; both operands of * have one type: write v * Simd[f32, 4].splat(k)"
+    discard v + 1.0                                 // ERROR "cannot apply + to Simd[f32, 4] and untyped float; both operands of + have one type"
+    discard v < w                                   // ERROR "Simd[f32, 4] has no order, and < gives a bool; compare the lanes with a.lt(b), a Mask, and use .any(), .all() or .choose()"
+    if m { }                                        // ERROR "a Mask[f32, 4] is not a bool; write m.any() or m.all()"
+    discard n / n                                   // ERROR "Simd[u32, 4] has no /: no target divides integer lanes; divide lane by lane, q[i] = a[i] / b[i], or shift"
+    discard n % n                                   // ERROR "Simd[u32, 4] has no %: no target has it on lanes"
+    discard v & w                                   // ERROR "& needs integer lanes, not Simd[f32, 4]"
+    discard v << 1                                  // ERROR "<< needs integer lanes, not Simd[f32, 4]"
+    discard n << n                                  // ERROR "a shift of a Simd[u32, 4] takes one count for every lane, an integer, not Simd[u32, 4]"
+    discard -n                                      // ERROR "cannot negate Simd[u32, 4], whose lanes are unsigned"
+    discard ~v                                      // ERROR "~ needs integer lanes, not Simd[f32, 4]"
+    discard m + m                                   // ERROR "Mask[f32, 4] has &, |, ^ and !, lane by lane, and no +"
+    discard v + i                                   // ERROR "mismatched types Simd[f32, 4] and Simd[i32, 4]"
+    discard Simd[f32, 4].wrapping_add(v, w)         // ERROR "Simd[f32, 4].wrapping_add is for integer lanes, and Simd[f32, 4]'s are floats; a float lane never traps"
+    discard Simd[i32, 4].truncate(v)                // ERROR "Simd[i32, 4].truncate keeps the low bits of integer lanes, and Simd[f32, 4]'s are floats; use Simd[i32, 4].saturate(x) or Simd[i32, 4](x)"
+    discard Simd[f32, 4]([1.0, 2.0])                // ERROR "cannot convert [2]f32 to Simd[f32, 4]: a Simd converts from an array of its lanes, [4]f32, or from a Simd of as many lanes of another type"
+    let lits: Simd[f32, 4] = [1.0, 2.0]             // ERROR "a Simd[f32, 4] literal has 4 lanes, and this one has 2; write each lane, or Simd[f32, 4].splat(x)"
+    discard [8]f32(v)                               // ERROR "cannot convert Simd[f32, 4] to [8]f32: a Simd[f32, 4] converts to [4]f32"
+    discard Mask[i64, 4](m)                         // ERROR "cannot convert Mask[f32, 4] to Mask[i64, 4]"
+    discard v[0..2]                                 // ERROR "a Simd[f32, 4] is not sliced; convert it to an array of its lanes first"
+}
