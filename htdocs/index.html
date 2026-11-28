@@ -30,7 +30,7 @@
 </header>
 
 <div class="ticker" aria-label="Latest">
-  <p><b>Latest</b> binarytrees over arenas runs in a quarter of C's time, in 20 MiB. <a href="bench/RESULTS.html">Read the report →</a></p>
+  <p><b>Latest</b> units of measure, portable SIMD, <code>Secret[T]</code>, <code>@bits</code> registers, task scopes and typed JSON are in. <a href="personas.html">Who they are for →</a></p>
 </div>
 
 <main id="top">
@@ -58,6 +58,7 @@
     <ul class="stats">
       <li><b>[x]</b> statically typed</li>
       <li><b>[x]</b> C &amp; LLVM backends</li>
+      <li><b>[x]</b> freestanding</li>
       <li><b>[ ]</b> garbage collector</li>
     </ul>
   </div>
@@ -98,7 +99,7 @@ hello, world
     <article class="card c-green">
       <div class="sprite" aria-hidden="true">&amp;</div>
       <h3>TASKS</h3>
-      <p>Go's model: <code>spawn</code>, channels and <code>select</code>. A task is cheap, and one that waits on a channel, timer or socket costs nothing.</p>
+      <p>Go's model: <code>spawn</code>, channels and <code>select</code>, and task scopes that join. A task is cheap, and one that waits on a channel, timer or socket costs nothing.</p>
     </article>
     <article class="card c-cyan">
       <div class="sprite" aria-hidden="true">?</div>
@@ -113,12 +114,32 @@ hello, world
     <article class="card c-green">
       <div class="sprite" aria-hidden="true">&gt;_</div>
       <h3>TOOLS</h3>
-      <p><code>build test cover fmt doc prof lsp</code>, one binary. One formatter, no options. Errors that tell you the edit that fixes them.</p>
+      <p><code>build test cover fmt doc expand prof lsp</code>, one binary. One formatter, no options. Errors that tell you the edit that fixes them.</p>
     </article>
     <article class="card c-yellow">
       <div class="sprite" aria-hidden="true">A</div>
       <h3>LEARNABLE</h3>
       <p>Spelled-out over sigils. A C or Go programmer writes useful code on day one, and so does a model pattern-matching to Rust or Go.</p>
+    </article>
+    <article class="card c-pink">
+      <div class="sprite" aria-hidden="true">m/s</div>
+      <h3>UNITS</h3>
+      <p><code>f64[m / s]</code> and <code>i64[EUR]</code>: units checked when built and erased at run time. Euros plus dollars does not compile, and <code>rescale</code> converts by the exact ratio.</p>
+    </article>
+    <article class="card c-cyan">
+      <div class="sprite" aria-hidden="true">≡</div>
+      <h3>SIMD</h3>
+      <p><code>Simd[f32, 8]</code> and <code>Mask</code>, the same on every target. Lanes still trap on overflow, and a load the loop proves in bounds costs no check.</p>
+    </article>
+    <article class="card c-yellow">
+      <div class="sprite" aria-hidden="true">#</div>
+      <h3>SECRETS</h3>
+      <p><code>Secret[T]</code>: a branch, an index or a division on a key is a compile error, and what held one is wiped when its scope ends.</p>
+    </article>
+    <article class="card c-green">
+      <div class="sprite" aria-hidden="true">{}</div>
+      <h3>REFLECTION</h3>
+      <p><code>for f in fields[T]</code>, unrolled when built: <code>json.decode[T]</code> and <code>rows.scan[T]()</code> with no macros and nothing looked up at run time.</p>
     </article>
   </div>
 </section>
@@ -254,9 +275,9 @@ fn (f: Figure) area() -> f64 {
     <div class="slot"><b>CRYPTO</b><span>sha256 sha3 blake3 chacha20poly1305 aesgcm ed25519 x25519 argon2 — constant time, no C</span></div>
     <div class="slot"><b>DATA</b><span>json hex base64 binary bytes strings unicode regex</span></div>
     <div class="slot"><b>PACK</b><span>gzip zlib flate zstd lz4 xz bzip2 tar zip archive</span></div>
-    <div class="slot"><b>DB</b><span>sql sqlite — parameters bound by type, never spliced</span></div>
+    <div class="slot"><b>DB</b><span>sql sqlite — parameters bound by type, never spliced; rows scanned into structs</span></div>
     <div class="slot"><b>MATH</b><span>math bigint decimal random — money rounds only when asked by name</span></div>
-    <div class="slot"><b>SYS</b><span>os io path process flag term pty time context sync log</span></div>
+    <div class="slot"><b>SYS</b><span>os io path process flag term pty time context sync task log</span></div>
     <div class="slot"><b>MEM</b><span>arena runtime ffi slices — values made and released together</span></div>
   </div>
   <p class="fine"><a class="btn" href="std/index.html">Browse the standard library</a></p>
