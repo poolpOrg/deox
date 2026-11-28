@@ -1,0 +1,356 @@
+# Post-quantum cryptography: a design sketch
+
+Status: a sketch, not a decision. Nothing below is built. It is
+written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
+can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
+the checker holds them to constant time, and checked against NIST's
+own vectors, as the library's other cryptography is checked against
+published answers (issue #71).
+
+## Why
+
+A key agreed today by `x25519` or `ecdh`, and recorded by whoever
+watched the wire, is read the day a large enough quantum computer
+factors the discrete logarithm away. Signatures have longer to wait,
+since a forged signature must be made before it is checked, but
+whatever has to be trusted for decades (firmware, a root, a document)
+has the same problem. NIST published its answers in August 2024:
+ML-KEM, a key encapsulation mechanism from Kyber, and ML-DSA, a
+signature from Dilithium, both over module lattices; and SLH-DSA, a
+signature from SPHINCS+ that rests on hashes alone.
+
+The rest of the world has moved. Chrome, Firefox, Cloudflare and
+OpenSSL 3.5 offer X25519MLKEM768 first in a TLS 1.3 handshake, and
+OpenSSL 3.5 and later have ML-KEM, ML-DSA and SLH-DSA behind EVP. Go
+has `crypto/mlkem` (768 and 1024) in its standard library since 1.24,
+written in Go, and negotiates the hybrid in `crypto/tls` by default;
+ML-DSA is in its FIPS module. Rust has the RustCrypto `ml-kem` and
+`ml-dsa` crates, and `aws-lc-rs` binds AWS-LC's. BoringSSL and AWS-LC
+carry their own C; liboqs collects every candidate for experiments.
+Python's `cryptography` reaches them through OpenSSL.
+
+A cryptographer looking at deoxlang today finds the classical
+algorithms and none of these: `htdocs/personas.html` says so in its
+"Not yet a fit" list.
+
+## Where it goes
+
+SPEC §8.2 draws the line: "what is small, fixed and checkable against
+published answers is written in the language, and what is large and
+attacked through its edge cases is the system's". ML-KEM and ML-DSA
+are on the first side. Each is a few hundred lines over SHA-3, with
+no parsing of hostile formats beyond fixed-length byte strings, three
+parameter sets, and NIST's ACVP vectors to check every one against.
+They are exactly the kind of code `Secret[T]` was written for:
+straight-line arithmetic on secrets, where the known attacks were
+timing ones (KyberSlash, a division by `q` of a secret, in 2024; and
+the clang that turned the reference decoding's mask into a branch).
+
+Binding OpenSSL's instead, through `pkey`, would be less code and is
+the wrong trade. It needs OpenSSL 3.5, which no LTS distribution
+shipped until 2025 and LibreSSL does not have; it makes a program
+that only wants a KEM link libcrypto; and it gives up the one thing
+deoxlang can offer that the others cannot, a constant-time promise
+the compiler checks. OpenSSL remains the reference the tests compare
+with.
+
+So: `std/crypto/mlkem` and `std/crypto/mldsa`, in deoxlang, beside
+`x25519` and `ed25519`. The hybrid in TLS is OpenSSL's, since `tls`
+is OpenSSL's; what `tls` needs is a way to name groups and to say
+which one was used. SLH-DSA is a later, optional step.
+
+## The idea
+
+Both packages take the shape of the ones beside them: keys as typed
+values made from seeds, bytes in and out as strings at the boundary,
+secrets inside, and a doc comment that says what is promised about
+time and lists every `declassify`.
+
+```
+import "crypto/mlkem"
+
+// The receiver: a key pair from 64 random bytes.
+let dk = mlkem.generate768()
+let ek = dk.encapsulation_key()
+send(ek.bytes())                                    // 1184 bytes
+
+// The sender, with the receiver's encapsulation key.
+let ek = mlkem.encapsulation_key768(received)?      // checked, FIPS 203 §7.2
+let (shared, ct) = ek.encapsulate()                 // 32 bytes, 1088 bytes
+send(ct)
+
+// The receiver again.
+let shared = dk.decapsulate(ct)?                    // the same 32 bytes
+```
+
+```
+import "crypto/mldsa"
+
+let sk = mldsa.generate65()
+let pk = sk.public_key()
+let sig = sk.sign(msg, "")?                         // hedged; "" is the context
+assert(mldsa.verify65(pk.bytes(), msg, sig, ""))
+```
+
+### ML-KEM
+
+- **All three parameter sets**, 512, 768 and 1024, as three key types
+  each (`DecapsulationKey768`, `EncapsulationKey768`, and so on) over
+  one implementation generic over `K: size`, the module's rank. Go
+  leaves 512 out; here it costs a type and a table of vectors, and
+  ACVP tests it.
+- **A decapsulation key is its seed**, `d || z`, 64 bytes, as FIPS 203
+  §7.1 allows and the IETF's key formats prefer: `dk.seed()` gives it,
+  `mlkem.decapsulation_key768(seed)` takes it. The expanded key of
+  FIPS 203 (2400 bytes for 768) is what the key holds in memory, and
+  `dk.bytes()` gives it for the protocols that want it, with
+  `mlkem.decapsulation_key768_expanded(b)` running the check of §7.3
+  (the hash of the encapsulation key inside it).
+- **An encapsulation key is checked when it is read**: the modulus
+  check of §7.2, that every coefficient decodes below `q`. A key that
+  fails is an `Error`, not a panic.
+- **Decapsulation never fails on a well-formed ciphertext.** A
+  ciphertext of the right length that was tampered with gives the
+  implicit rejection key `J(z || c)`, as §6.3 says, picked by a mask;
+  `?` is only for a ciphertext of the wrong length.
+- **The randomness is `rand`'s.** The deterministic forms that ACVP
+  needs, key generation from `(d, z)` and encapsulation from `m`, are
+  private functions the package's tests call; only seeds are public.
+
+Inside, a polynomial is `[256]Secret[i16]` for a secret one and
+`[256]i16` for the public matrix and keys, in Montgomery form as the
+reference implementation and Go's are. The arithmetic is `i16` and
+`i32` wrapping forms with Barrett and Montgomery reduction; the NTT is
+the reference's, its zetas a table of public constants. What the
+checker refuses is what the attacks used:
+
+- **Compression divides by `q`.** `Compress_d(x)` is
+  `round(2^d * x / q)`; written with `/` on a secret it is refused
+  (§"Division and remainder" of docs/secrets.md), and the fix is the
+  multiplication by `floor(2^k / q)` and a shift that the patched
+  reference uses. The package's test of every `x` below `q` for every
+  `d` holds the two to the same answer.
+- **The final selection of decapsulation** compares the re-encrypted
+  ciphertext with the one received by `subtle.equal_secrets`, a mask,
+  and chooses `K'` or `K̄` with `subtle.choose_secret`; written as
+  `if c == c2` it does not compile.
+- **Sampling.** `SampleNTT` rejects candidates from SHAKE128 of the
+  public `ρ`, and branches on them, which is fine: the matrix is
+  public. `SamplePolyCBD` of a secret seed is bit counting, without a
+  branch.
+
+### ML-DSA
+
+- **All three parameter sets**, 44, 65 and 87, as with ML-KEM: a
+  private key is its 32-byte seed `ξ` (`sk.seed()`,
+  `mldsa.private_key65(seed)`), with the expanded encoding of FIPS 204
+  §7.2 as `sk.bytes()` for the protocols that want it.
+- **Signing is hedged by default**, with 32 fresh random bytes as
+  §3.4 recommends, and `sign_deterministic` for the protocols that
+  want the same signature twice. Both take the context string of
+  §5.2, up to 255 bytes, `""` for none; a longer one is an `Error`.
+- **Pure ML-DSA only.** HashML-DSA and the external-μ form are an
+  open question below.
+- **Verification is public** and takes bytes, like `ed25519.verify`:
+  `mldsa.verify65(public, msg, sig, ctx) -> bool`.
+
+Under `Secret[T]` the signing loop is where the care goes. A candidate
+`z` is rejected when its norm or that of `r0` is too large, and the
+loop runs again: FIPS 204 notes that the decision to reject may be
+made public, since a rejected candidate is thrown away. So each
+attempt computes both norms by masks and declassifies one bit, the
+only `declassify` in the loop; the count of attempts is public, as it
+is in every implementation. `Decompose` divides by `2γ2`, and is
+written by multiplication and shift for both values of `γ2`, as Go's
+is. `MakeHint` is over secrets, and the hints become public with the
+signature they are part of.
+
+A private key of ML-DSA-87 holds `s1`, `s2` and `t0` in NTT form, some
+23 KiB, and the matrix `A` is 56 KiB more. A task's stack is 256 KiB
+(SPEC §6.1) and a key is a value that is passed and copied, so the key
+keeps its vectors in `List`s, which `Secret[T]`'s step 4 wipes when
+they are dropped, and `A` is not stored at all: it is expanded from
+`ρ` an entry at a time where it is used, as the reference's low-memory
+forms do. That keeps signing within a few tens of KiB of stack. The
+cost is SHAKE128 over `ρ` on every signature, which Go also pays.
+
+### SHA-3 over secrets
+
+Both standards feed secrets to SHA-3: ML-KEM's `G(d || k)` and
+`J(z || c)` and its PRF, and nearly every call of ML-DSA's `H`.
+`std/crypto/sha3` today holds its state in `[25]u64`, so a secret fed
+to it must be declassified first, which is the one thing a
+`declassify` must not be used for. Keccak-f is xors, ands, nots and
+rotations by constants, every one of which `Secret[T]` allows, so the
+change is the state's type: `[25]Secret[u64]` and a buffer of
+`Secret[u8]`, with secret forms to feed and read it:
+
+```
+let mut h = sha3.new512()
+h.update_secret(seed[..])                 // []Secret[u8]
+let mut out: [64]Secret[u8] = [64]Secret[u8]{}
+h.sum_secret_into(&out)
+
+let mut x = sha3.new_shake256()
+x.update_secret(key[..])
+let mut o = x.xof()
+o.read_secret(buf[..])                    // fills a []Secret[u8]
+```
+
+The public functions are unchanged and declassify where their output
+leaves, once each; `update` of a public string takes it into the
+secret state as any public value is taken where a secret is wanted.
+The state is then wiped at the end of every scope that held a hasher,
+which closes the gap the package's doc admits today ("the state,
+which holds the key of a KMAC, is not wiped"). The cost of the wipe is
+a 200-byte store per hasher, measured in step 1.
+
+## Hybrid key exchange
+
+In TLS the hybrid is OpenSSL's business: X25519MLKEM768 is a named
+group, and OpenSSL 3.5 and later offer it first by default. What `tls`
+lacks is a way to choose the groups and to see the outcome:
+
+```
+let mut cfg = tls.config()
+cfg.groups = ["X25519MLKEM768", "X25519"]   // OpenSSL's names, in order
+let conn = tls.dial("example.com:443", cfg)?
+print(conn.group())                          // "X25519MLKEM768"
+```
+
+`groups` empty means the library's default, as today.
+`SSL_CTX_set1_groups_list` takes the list; an unknown name is an
+error at `dial` or `listen` with the library's reason, so a program
+that demands the hybrid from an OpenSSL older than 3.5 hears so
+rather than silently getting X25519. `conn.group()` is
+`SSL_group_to_name(SSL_get_negotiated_group())`, both OpenSSL 3.0.
+
+A program that builds its own protocol and wants the hybrid outside
+TLS has `mlkem` and `x25519` and an `hkdf`: the combination is three
+lines, and which one to offer as a function (the TLS concatenation,
+or the CFRG's X-Wing) is an open question.
+
+## Testing
+
+Every table is written by a script, as the others are
+(`scripts/crypto_vectors.py`), from published files named with their
+commit:
+
+- **ACVP.** The JSON of NIST's ACVP server (`gen-val/json-files`):
+  `ML-KEM-keyGen-FIPS203`, `ML-KEM-encapDecap-FIPS203` (encapsulation,
+  decapsulation, and the key checks of §7.2 and §7.3),
+  `ML-DSA-keyGen-FIPS204`, `ML-DSA-sigGen-FIPS204` (deterministic and
+  hedged with the given `rnd`, pure, with contexts) and
+  `ML-DSA-sigVer-FIPS204`. Every case of every parameter set the
+  packages implement passes; the cases of interfaces they do not
+  (HashML-DSA, external μ) are counted and named as skipped.
+- **C2SP/CCTV.** The accumulated vectors of ML-KEM, ten thousand
+  pseudo-random key generations, encapsulations and decapsulations
+  hashed into one SHAKE128 digest, and the "unlucky" vectors that
+  reach the rare rejection paths of `SampleNTT`; and for ML-DSA the
+  vectors for the rare paths of signing, where they exist.
+- **Wycheproof.** Its `mlkem_*` and `mldsa_*` files: malformed keys,
+  ciphertexts and signatures, each with the answer it expects.
+- **OpenSSL.** Where `openssl` is 3.5 or later, a Go test in
+  internal/cgen beside `pubkey_interop_test.go` generates keys on one
+  side and uses them on the other, both ways: OpenSSL decapsulates
+  what `mlkem` encapsulated and the reverse; OpenSSL verifies what
+  `mldsa` signed and the reverse. Older, it skips, saying why, and CI
+  installs one that is new enough.
+- **Constant time.** `TestSecrets` holds the checker to refusing a
+  copy of the decapsulation with `/` in `Compress` and one with the
+  final selection as an `if`. `@ct_test` (docs/secrets.md, step 5)
+  times decapsulation of valid against tampered ciphertexts, and
+  signing of two keys, once that step exists.
+- **Speed.** Key generation, encapsulation and decapsulation of
+  ML-KEM-768, and signing and verifying of ML-DSA-65, as benchmarks
+  against OpenSSL's on the same machine, in bench/RESULTS.md. Portable
+  code with no SIMD is not expected to match AVX2 assembly; within a
+  factor of two of Go's portable code is the aim.
+
+## Alternatives not taken
+
+- **Bind OpenSSL's, through `pkey`.** Above: a new dependency for a
+  small, fixed algorithm, no checked constant time, and no answer on
+  older systems.
+- **Generate the code** from the reference C or from a verified
+  implementation (libcrux's, extracted from F*). It would bring
+  proofs, but of the C or Rust it was extracted to, not of deoxlang;
+  the checker's rules are the proof here, and vectors the rest.
+- **Kyber and Dilithium as submitted.** The round-3 versions differ
+  from the standards in their hashing and their encodings, and
+  interoperate with nothing deployed; only the FIPS versions.
+- **One package, `pq`.** The library names packages by algorithm
+  (`x25519`, `ed25519`); `mlkem` and `mldsa` are what Go and OpenSSL
+  call them.
+
+## How it would be built
+
+Each step is one pull request, and stands alone with its own tests.
+
+1. **SHA-3 over secrets.** `Sponge` holds `[25]Secret[u64]` and a
+   buffer of `Secret[u8]`; `update_secret`, `sum_secret_into`,
+   `read_secret` and their kin on `Hasher`, `Shake` and `Output`; the
+   public forms unchanged, each declassifying its output once; the
+   doc comment's line on wiping replaced by what is now true. Test:
+   std/crypto/sha3's vectors pass unchanged; a new test feeds every
+   function of the package the same inputs as public and as secret
+   bytes, in one piece and split at every boundary of a block, and
+   compares the outputs; `TestSecretWipe`'s pattern finds the wipe of
+   a local `Hasher`; the benchmarks of `sha3` before and after are in
+   the pull request, and a slowdown over 5% is a reason to stop.
+2. **ML-KEM.** `std/crypto/mlkem`, all three parameter sets, as above,
+   with `scripts/crypto_vectors.py pq` writing
+   `vectors_test.dx` from ACVP, CCTV and Wycheproof. Test: every
+   vector; `Compress` and `Decompress` against exact rationals for
+   every input; the OpenSSL interop test; `TestSecrets` refusing the
+   two broken copies; the benchmarks.
+3. **ML-DSA.** `std/crypto/mldsa`, all three parameter sets, pure,
+   hedged and deterministic, with contexts. Test: every ACVP vector of
+   the pure interface; Wycheproof's; the OpenSSL interop test both
+   ways; a test that signing in a spawned task with the default stack
+   succeeds for ML-DSA-87; the benchmarks.
+4. **TLS groups.** `Config.groups` and `Conn.group()` in
+   std/crypto/tls. Test: a handshake between `tls.dial` and
+   `openssl s_server -groups X25519MLKEM768`, and between `tls.listen`
+   and `openssl s_client`, that negotiates the hybrid and says so;
+   one where the lists share nothing and the handshake fails with the
+   library's reason; an unknown name refused at `dial`. Skipped below
+   OpenSSL 3.5, saying why.
+5. **Timing tests.** Once `@ct_test` exists (docs/secrets.md, step 5):
+   decapsulation of valid against tampered ciphertexts, and signing
+   with two different keys, each a `@ct_test` that passes under both
+   backends at the release level.
+6. **SLH-DSA (optional).** FIPS 205 over `sha3` and `sha256`, the
+   twelve parameter sets or the few a protocol names. It is hashes
+   alone and needs little of `Secret[T]` beyond step 1; it waits for
+   someone who needs a signature whose security does not rest on
+   lattices.
+
+## Open questions
+
+- **Secrets at the boundary.** The shared secret of `decapsulate` and
+  the seeds of `seed()` leave as strings, declassified, as
+  `x25519.shared` returns a string today. When docs/secrets.md's step
+  7 settles how a migrated package hands a secret to its caller (a
+  `[32]Secret[u8]` that `hkdf` takes, say), both packages follow; the
+  functions here are written so that only their last line changes.
+- **A hybrid KEM outside TLS.** Whether `mlkem` offers the
+  combination as a function, and which: the concatenation of
+  X25519MLKEM768 as TLS uses it, or X-Wing, the CFRG's KEM that hashes
+  both secrets with the ciphertext and is what new protocols are being
+  told to use. Neither blocks a step above.
+- **HashML-DSA and external μ.** FIPS 204 §5.4 signs a digest of the
+  message, with the hash's OID bound in; the IETF's certificate
+  profiles prefer pure ML-DSA, and external μ (the hash of the key and
+  message computed elsewhere, as an HSM is given it) is what large
+  messages use instead. Leaving both out until a user names one is the
+  proposal.
+- **Key formats.** PKCS #8 and SubjectPublicKeyInfo for both, as the
+  LAMPS documents define them (the seed form of a private key, the
+  expanded form, or both), as `ed25519` reads and writes RFC 8410's.
+  It needs only DER, which the library writes in the language, and is
+  a step after 3 if wanted; certificates signed with ML-DSA are
+  `x509`'s, and so OpenSSL's.
+- **ML-KEM-512.** Included above because it is free; if nothing ever
+  uses it, it is three types and a table to maintain.
