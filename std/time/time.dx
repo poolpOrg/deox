@@ -1,6 +1,7 @@
-// Clocks, durations, sleeping, timers that deliver on channels, and
-// calendar dates with their RFC 3339 text. A target with no system
-// (none/ARCH) has the durations, the dates and the zones, and no clock:
+// Clocks, durations, sleeping, timers that deliver on channels,
+// calendar dates with their RFC 3339 text, and days with no time of
+// day (day.dx). A target with no system (none/ARCH) has the
+// durations, the dates, the days and the zones, and no clock:
 // clock.dx is the part that asks the system.
 //
 //   let start = time.now()
