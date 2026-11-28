@@ -1720,9 +1720,10 @@ language pleasant to write.
   so that no result depends on the target, and an integer `abs` of the
   minimum traps. `v.to_bits()` is a float vector's encodings, a `Simd`
   of the unsigned integers of its lanes' width, and
-  `Simd[f32, 4].from_bits(u)` the floats back. Both backends lower a
+  `Simd[f32, 4].from_bits(u)` the floats back. The C backend lowers a
   `Simd` to the C compiler's vectors, or to a loop over the lanes where
-  it has none, with the same bits.
+  it has none, and the LLVM backend to LLVM's vectors, with the same
+  bits.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
   requires; `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax` and
