@@ -85,9 +85,9 @@
 <section class="persona" id="library">
   <h2 class="h2"><span>04</span> A library for another program</h2>
   <ul class="claims">
-<li class="claim"><span class="tag strong">CI</span><h4><code>-buildmode=c-archive</code>.</h4><p>A static library and its C header, for a C host to call, or Swift and Kotlin through the C ABI. An export that cannot park runs on the caller's thread; one that may runs on a thread of the library's.</p><pre class="code sh"><span class="p">$</span> deox build -buildmode=c-archive -o libgreet.a ./greet
+<li class="claim"><span class="tag strong">CI</span><h4><code>-buildmode=c-archive</code> and <code>c-shared</code>.</h4><p>A static library, or a shared one (<code>.so</code>, or <code>.dylib</code> on macOS), and its C header, for a C host to call, or Swift and Kotlin through the C ABI. No Windows DLL yet: <code>c-archive</code> is the way there. An export that cannot park runs on the caller's thread; one that may runs on a thread of the library's.</p><pre class="code sh"><span class="p">$</span> deox build -buildmode=c-archive -o libgreet.a ./greet
 <span class="p">$</span> ls
-greet.dx  libgreet.a  libgreet.h</pre><p class="figure"><code>TestCArchive</code> links a library into a C host under both backends and calls it from five threads at once.</p><p class="src">Source: <a href="docs/mobile.html">docs/mobile.md, steps 1 and 2</a></p></li>
+greet.dx  libgreet.a  libgreet.h</pre><p class="figure"><code>TestCArchive</code> links a library into a C host under both backends and calls it from five threads at once; <code>TestCShared</code> does the same with the shared library, and loads two of them with <code>dlopen</code>.</p><p class="src">Source: <a href="docs/mobile.html">docs/mobile.md, steps 1 to 3</a></p></li>
   </ul>
 </section>
 
@@ -105,7 +105,7 @@ greet.dx  libgreet.a  libgreet.h</pre><p class="figure"><code>TestCArchive</code
   <span class="tag road">Planned</span>
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/63">#63</a> <code>none/riscv64</code>, booted under qemu; FreeBSD on riscv64 if asked for; then 32-bit machines, once the size of <code>int</code> and <code>size</code> there is decided: <code>none/arm</code> (Cortex-M4) and <code>none/riscv32</code>, <code>linux/arm</code> (armv7), and <code>linux/386</code> if asked for.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> <code>linux-android/arm64</code> and <code>/amd64</code>, <code>darwin-ios/arm64</code> and the iOS simulator, <code>-buildmode=c-shared</code>, and sample apps.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/84">#84</a> <code>linux-android/arm64</code> and <code>/amd64</code>, <code>darwin-ios/arm64</code> and the iOS simulator, and sample apps.</li>
 <li>Windows: the LLVM backend, profiling, and <code>windows/arm64</code> (<a href="docs/windows.html#not-there-yet">docs/windows.md</a>).</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>
