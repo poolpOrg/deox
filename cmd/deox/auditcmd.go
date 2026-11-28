@@ -79,13 +79,15 @@ func audit(std, dir string, asJSON bool, stdout, stderr io.Writer) int {
 		return 2
 	}
 	var built, failed []string
+	var refused []string // the grants exceeded, each once
+	seenRefusal := map[string]bool{}
 	uses := map[string]*auditUse{}
 	modules := map[string]bool{}
 	for _, tgt := range target.All() {
 		if tgt.IsFreestanding() {
 			continue
 		}
-		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tgt}, dir)
+		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tgt, IgnoreGrants: true}, dir)
 		if len(errs) > 0 {
 			if tgt == target.Host() {
 				for _, e := range errs {
@@ -98,6 +100,12 @@ func audit(std, dir string, asJSON bool, stdout, stderr io.Writer) int {
 			continue
 		}
 		built = append(built, tgt.String())
+		for _, e := range checker.GrantErrors(info, mod, std) {
+			if msg := e.Error(); !seenRefusal[msg] {
+				seenRefusal[msg] = true
+				refused = append(refused, msg)
+			}
+		}
 		auditTarget(info, mod, std, tgt.String(), uses, modules)
 	}
 	if len(built) == 0 {
@@ -135,7 +143,7 @@ func audit(std, dir string, asJSON bool, stdout, stderr io.Writer) int {
 				return 1
 			}
 		}
-		return 0
+		return refusals(refused, stderr)
 	}
 	names := make([]string, 0, len(modules))
 	for m := range modules {
@@ -150,8 +158,19 @@ func audit(std, dir string, asJSON bool, stdout, stderr io.Writer) int {
 		if v := moduleVersion(mod, m); v != "" {
 			head += " " + v
 		}
-		if m == mod.Prefix {
-			head += " (the root)"
+		switch line, checked := mod.GrantOf(m); {
+		case len(mod.Allow) == 0:
+			if m == mod.Prefix {
+				head += " (the root)"
+			}
+		case !checked:
+			head += " (the root, not checked)"
+		case line == nil:
+			head += " (allowed: none)"
+		case m == mod.Prefix:
+			head += " (the root, allowed: " + line.Set.String() + ")"
+		default:
+			head += " (allowed: " + line.Set.String() + ")"
 		}
 		fmt.Fprintln(stdout, head)
 		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
@@ -179,6 +198,20 @@ func audit(std, dir string, asJSON bool, stdout, stderr io.Writer) int {
 	}
 	if len(failed) > 0 {
 		fmt.Fprintf(stdout, "\nnot audited for %s, for which it does not build\n", strings.Join(failed, ", "))
+	}
+	return refusals(refused, stderr)
+}
+
+// refusals writes the grants of deox.mod that the build exceeds, and
+// is the audit's exit status: 1 when there is one.
+func refusals(refused []string, stderr io.Writer) int {
+	sort.Strings(refused)
+	for _, r := range refused {
+		fmt.Fprintln(stderr, r)
+	}
+	if len(refused) > 0 {
+		fmt.Fprintf(stderr, "%d grant(s) of %s exceeded\n", len(refused), checker.ManifestName)
+		return 1
 	}
 	return 0
 }

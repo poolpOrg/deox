@@ -294,6 +294,24 @@ Each step stands alone, with its own test:
    for qemu's `virt` machine under OpenSBI. Test: `TestBoot` gains the
    riscv64 kernel; `TestFreestanding`'s program linked into a host
    under `qemu-riscv64`.
+
+   *Done.* `none/riscv64` is a target (`Pairs` lets riscv64 pair with
+   `none`), with the triple `riscv64-unknown-none`. Its code is
+   compiled for `rv64gc` and `lp64d`, the hosted target's, where a
+   bare-metal clang would pick `rv64imac` and soft floats, and with the
+   `medany` code model, since a kernel links above the 2 GiB the default
+   one reaches (`target.RiscvFreeFlags`); a host is compiled the same
+   way, which lld checks object by object. The freestanding `sqrt` is
+   `fsqrt.d`. Tested by `TestBoot/riscv64`: the kernel boots under
+   `qemu-system-riscv64 -M virt` through OpenSBI, in supervisor mode,
+   turns the floating-point unit and Sv39 paging on over the root table
+   the deoxlang half exports (two gigapages, the devices and RAM),
+   drives the 16550 at `0x1000_0000` through volatile, and ends qemu
+   through the SiFive test device with the host's status for a panic;
+   OpenSBI's banner, on the same port, is left out of the comparison.
+   And by `TestFreestanding/riscv64`: the program linked with a host of
+   Linux system calls under `qemu-riscv64`. CI's driver job installs
+   `qemu-system-misc` and `opensbi`.
 4. **The BSDs on riscv64**, if asked for: FreeBSD's `ucontext` for the
    profiler and the cross sysroot. Test: the cross build of
    `TestCrossObjects`.

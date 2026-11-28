@@ -287,10 +287,8 @@ compilers write memory back before the block and read it again after;
 without `preserves_flags` the flags are lost; without `nostack` an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a `volatile` access or an atomic.
-Implementation status: the C backend compiles the amd64 and arm64
-blocks, and under `-backend=llvm` a function with `asm` is compiled
-in the C unit (docs/asm.md, step 3); riscv64's are checked and not
-compiled (step 5).
+Implementation status: both backends compile the amd64 and arm64
+blocks; riscv64's are checked and not compiled (docs/asm.md, step 5).
 
 ### 2.8 Deterministic cleanup
 
@@ -1766,9 +1764,10 @@ language pleasant to write.
   so that no result depends on the target, and an integer `abs` of the
   minimum traps. `v.to_bits()` is a float vector's encodings, a `Simd`
   of the unsigned integers of its lanes' width, and
-  `Simd[f32, 4].from_bits(u)` the floats back. Both backends lower a
+  `Simd[f32, 4].from_bits(u)` the floats back. The C backend lowers a
   `Simd` to the C compiler's vectors, or to a loop over the lanes where
-  it has none, with the same bits.
+  it has none, and the LLVM backend to LLVM's vectors, with the same
+  bits.
 - **Which float results are exact.** `+ - * /` on floats, the
   conversions, and `math.sqrt` are correctly rounded, as IEEE 754
   requires; `floor`, `ceil`, `trunc`, `round`, `abs`, `fmin`, `fmax` and
@@ -1922,8 +1921,9 @@ on amd64 and arm64 to it. std/crypto/subtle has the forms over
 secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
-storage is in, in both backends. The timing tests are not yet
-(docs/secrets.md, steps 5 to 8).
+storage is in, in both backends, and so is the statistical test of
+time, `@ct_test` (§8.5); the library's constant-time packages are not
+yet written over secrets (docs/secrets.md, steps 6 to 8).
 
 ## 5. Strings
 
@@ -1990,6 +1990,27 @@ detail the type does not expose.
   a reader cannot tell apart may differ in bytes, and then they
   differ: `unicode.normalize` makes them the same when the program
   asks, and `unicode.graphemes` counts what the reader counts.
+
+### 5.4 Command literals
+
+A command literal, `cmd"..."` (SYNTAX §19b), is a value of type
+`process.Pipeline` and needs `import "os/process"`; building it runs
+nothing, and its methods run it (§8.2, docs/commands.md). Its text is
+split into stages, words and redirections when the program is
+compiled, from the text alone: a value interpolated is one argument
+(`{x}`) or one per element (`{..xs}`), and is never split, expanded,
+or read as an operator, and no shell runs. So no value can become an
+option it was not written as, a second command or a redirection. An
+interpolation takes what an f-string takes; a list, an array or a
+slice written `{x}` is refused with `{..x}` as the fix. The
+interpolations are evaluated left to right when the literal is
+reached, each formatted as an f-string formats it; an empty value is
+an empty argument, and one that holds a NUL fails when the pipeline
+starts. The program is found as `process.Command` finds it, on PATH
+unless the word holds a slash. A literal is lowered to calls of
+`process.command` and `process.pipeline`, so it may stand wherever
+their results may, a package-level `let` included, and it is a use of
+the `process` capability where its pipeline is run.
 
 ## 6. Concurrency
 
@@ -2866,7 +2887,11 @@ weekends a calendar of a weekend alone, which covers every day;
 is_business, is_holiday and holidays answer about a day, and every
 question about a day outside the range is OutOfRange, an error
 rather than a guess; join is closed when either calendar is, over the
-days both cover); `net` (TCP and UDP, with a stop channel on a listener or connection
+days both cover; adjust moves a day by a Roll, Unadjusted, Following,
+ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
+is the nth business day after a day, the day itself not counted, and
+business_days_between counts as NumPy's busday_count, the first day
+counted and the last not); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2879,7 +2904,9 @@ fails as under pipefail with the first stage that failed, a stage
 before the last that SIGPIPE ended not counted, as an Error: NotFound,
 Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
-holding a NUL is refused; docs/commands.md);
+holding a NUL is refused; a stage that cannot open a file of its
+streams is Io, naming the file; a Pipeline is written as a command
+literal, cmd"a {x} | b > {f}", §5.4; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
@@ -2904,7 +2931,11 @@ a whole body is, in constant memory and without `max_body`;
 returns an `Incoming` at the end of the last head, its timeout
 covering the connections, the redirects and the head and not the
 body, whose waits end with the caller's stop or context, and whose
-drop ends the call; a
+drop ends the call; `streaming` is a Response whose body a `Producer`
+makes after the head, a piece at a time, each piece one chunk asked
+for only once the one before is written, under its own write timeout,
+unframed to HTTP/1.0 and cut short when the producer fails or the
+server stops, and answered with 500 over HTTP/2; a
 Response's trailers are read after a chunked body, a `Body`'s by its
 `trailers`, and sent after one when a handler sets them, except to
 HTTP/1.0); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
@@ -2917,7 +2948,10 @@ the call, §2.7) and `volatile` (read and write of a number through a
 raw pointer, as one access the compiler keeps), both in `unsafe` and
 both built for every target, `none` included; `js` (what a page's
 JavaScript functions, §9, name beyond numbers, strings and byte
-slices: `js.Error`, what one threw, by `String(e)`);
+slices: `js.Error`, what one threw, by `String(e)`; and, built for
+`wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
+released by its drop, with `global()`, `get`, `set`, `index`, `call`,
+`new`, `kind` and the `as_` conversions);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -2960,7 +2994,13 @@ slice of structs and read back as them through `fields[T]`, the
 struct checked against the frame before the first row with every
 field that does not fit listed; projections and views that share the
 columns' buffers by count, `concat`, and `format` in Polars's layout;
-a column's values lent as a slice borrowed from it); `protobuf` (protocol buffers: a wire Writer and Reader a
+a column's values lent as a slice borrowed from it; expressions, values
+built from `col` and literals with `+ - * /` and methods, checked
+against the frame's types before any row is computed, the operands of
+one type but for an integer in a decimal's place, integer overflow and
+division by zero errors and not traps, decimals exact unless a scale
+and a rounding are named, a null in an operand a null in the result;
+`filter`, `with_column` and `project`); `protobuf` (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through `fields[T]`, each
 field numbered by its proto tag, `@tag("proto", "3,zigzag")`, with
 `zigzag`, `fixed` and `unpacked` saying what the type does not; a
@@ -3120,9 +3160,18 @@ transaction, committed when it returns Ok and rolled back when it
 returns Err, and what the function returns in its Ok is the result of
 `transaction`, whatever its type; a `Tx` that is dropped any other way, an early return or
 a panic, rolls back in its destructor; `nested` does the same with a
-savepoint. A Conn keeps the statements it has prepared, by their
+savepoint. `migrate` applies, in order, each `migration(version,
+name, text)` of a list that the table `deox_migrations` does not
+record, each in its own transaction with its row, so a failure leaves
+the database at the migration before it; an applied migration whose
+text's SHA-256 has changed, a database at a version the list does not
+have and a list out of order are errors of kind `Arguments`, before
+anything is applied. There are no down migrations. A Conn keeps the
+statements it has prepared, by their
 text. A driver is a package that implements the `DriverConn` and
-`DriverStmt` interfaces and returns `sql.connect` of the first.
+`DriverStmt` interfaces and returns `sql.connect` of the first;
+`DriverConn.split` cuts a text into its statements by the database's
+rules, which is how `migrate` runs a text of several.
 `sqlite` is the driver for SQLite: a binding to the system's
 libsqlite3 through the FFI, linked only into programs that import it.
 `open`, `open_memory` and `open_with` an `Options` (read-only, create,
@@ -3132,7 +3181,9 @@ by a struct whose destructor frees it, and a statement holds a counted
 handle on its database, so the database is closed after its last
 statement is finalized and a Rows or a Stmt that outlives its Conn
 reads on rather than touch freed memory. A text of more than one
-statement is refused whole. A Decimal is stored as its exact text and
+statement is refused whole; `split` cuts one at each `;` after which
+`sqlite3_complete` says a statement is whole, so strings, comments and
+trigger bodies keep theirs. A Decimal is stored as its exact text and
 a Time as RFC 3339. A call into SQLite holds its runtime worker until
 it returns; a `_ctx` call is stopped by the library's progress
 handler, which asks the context as the statement runs, so that it
@@ -3591,8 +3642,22 @@ capabilities are its own package's wherever it is compiled. A table
 entry stops the walk (`sqlite.open` is `fs`, `sqlite.open_memory`
 none), and the standard library's own `unsafe` and C are never charged
 to a caller. A package uses the union over its functions and its
-package-level initialisers. The sets are recorded and not yet enforced;
-the grants of deox.mod are the sketch's later steps.
+package-level initialisers.
+
+**Grants.** `allow PREFIX CAP...` in the root manifest grants the
+packages under PREFIX the capabilities listed, `none` for none; a
+dependency's own allow lines are not read. A package takes the line
+with the longest prefix that matches its path, as imports resolve. A
+manifest with no allow line checks nothing. Once it has one, every
+package of a dependency is checked, and one that no line matches is
+granted nothing; a package of the root module is checked only where a
+line at or below the root's prefix matches it. A package that uses a
+capability beyond its grant is an error at the first place its code
+names what brings it, with the chain from there to the standard
+library and the allow line that would grant it. `deox mod allow`
+appends a line for each dependency that no line covers, with what its
+packages use on every hosted target, tests included: the lines record
+the present, and a later version that reaches for more is refused.
 
 `deox audit DIR` reports them. It checks the package in DIR for every
 hosted target of §8.5, all but `none`, and prints for each module of
@@ -3607,7 +3672,10 @@ package does not build for are named at the end; one that does not
 build for this machine is an error. A local dependency is shown with
 its directory, a git one with the version the lockfile pins. `-json`
 writes one object a line, a field for each column, for a CI job to
-compare with the last release's.
+compare with the last release's. With allow lines, each module is shown with its
+grant, the root as not checked where no line names it, the refusals
+of every target that builds go to standard error, and the audit exits
+1 when there is one.
 
 ### 8.4 Package names and internal packages
 
@@ -3637,7 +3705,7 @@ and what stands before `_test` selects it like any other file:
 
 The systems are `darwin`, `linux`, `openbsd`, `freebsd`, `netbsd`,
 `windows`, `none` and `wasi`, the architectures `amd64`, `arm64`,
-`riscv64`, which pairs with `linux` alone for now, and `wasm32`, which
+`riscv64`, which pairs with `linux` and `none` alone for now, and `wasm32`, which
 pairs with `wasi` alone; any other word after an underscore is
 part of the file's name. `wasi/wasm32` is WebAssembly under a WASI
 runtime: files, clocks, the environment and randomness as WASI gives
@@ -3738,6 +3806,24 @@ ends in, so the tests run it from then on. `-fuzztime=D` stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.
 
+A timing test is a `@ct_test(N)` function, N an integer literal from 1
+to 2^20, with one `string` parameter, the input, and a result as a
+`@test` has. The tests run it twice, on N zero bytes and on N random
+ones. `deox test -ct DIR` then times each in a process of its own, as
+the benchmarks are, built as `deox build` builds: on inputs of the two
+classes, the class of each call chosen at random and the inputs of a
+round of calls made before the first is timed, it reads the processor's
+cycle counter around each call (`rdtsc` on amd64, `cntvct_el0` on
+arm64, the monotonic clock elsewhere), drops the times above the
+slowest tenth of the first ten thousand calls, and compares the classes
+by Welch's t-test. The test fails when |t| exceeds 10, as dudect takes
+a leak to show, and passes when `-cttime=D` (ten seconds by default)
+runs out first; an error the function returns fails it too. A pass is
+evidence about this machine, not a proof, and a busy machine fails what
+a quiet one passes, which is why the timing is asked for. It is the
+check of time behind the rules of secrets (§4.6); the targets without
+the hosted runtime run no timing tests.
+
 A test may run under the simulated scheduler (§6.2), once per seed.
 `deox test -sched=seed:N DIR` runs every test under the seed `N`, and
 `-sched=seeds:K` under each of the seeds 1 to `K`. A test written
@@ -3797,6 +3883,8 @@ Calling C is a first-class, zero-marshalling operation:
 - A foreign function is declared with its C signature and called directly.
 - A struct marked as C-layout has exactly the layout the platform C ABI gives
   it, so it can be passed to and received from C by pointer or by value.
+  A struct of floats only, as SDL3's `SDL_FPoint` is, is passed as C
+  passes it, in floating-point registers where the ABI says so.
   `@c @packed` asks for every field at the next byte, as C's `packed`
   attribute does, and `@c @align(n)` for an alignment of n bytes; a
   field of a packed struct is a number, a bool, a raw pointer or a value
@@ -3917,14 +4005,16 @@ named by the package's path and the JS file beside the declaring one,
 the implementation; `deox web` copies the file under `js/` and the host
 refuses to start a program whose file lacks one. A parameter is a
 `bool`, a fixed-width integer of up to 64 bits, `int`, `uint`, `f32`,
-`f64`, a `string` or a `[]u8`, borrowed, or a `mut []u8`; the result
-is one of them but the slice, nothing, or a `Result[T, js.Error]` of
-one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
+`f64`, a `string`, a `[]u8` or a `js.Value`, borrowed, or a
+`mut []u8`; the result is one of them but the slice, nothing, or a
+`Result[T, js.Error]` of one (std/js). A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's
 elements, so that what JS writes into a `mut []u8` is in the slice,
-valid for the call only. A result of another JS type than the one
+valid for the call only; a `js.Value` as the value its slot holds,
+and a `js.Value` result as any value at all, in a new slot that the
+result owns. A result of another JS type than the one
 declared (a `number` where a `bigint` is, a `string` where a
 `number` is) is a `TypeError`. Whatever the function throws, that
 `TypeError` included, is the error of a `Result[T, js.Error]`, whose
@@ -3983,8 +4073,14 @@ leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
 `SIGPIPE` is the process's, with `SO_NOSIGPIPE` on each connection),
-fails with an error without the host's handler seeing it. A shared library (`c-shared`) and the targets of
-phones are docs/mobile.md's later steps.
+fails with an error without the host's handler seeing it.
+`-buildmode=c-shared` writes a shared library instead (`libNAME.so`,
+`libNAME.dylib` on Darwin), every object position-independent, with
+the same header: it makes visible its exports and nothing of the
+runtime's, so that two libraries in one process each have their own,
+and a C function it declares and does not define is the host's, found
+when the library is loaded. The targets of phones are docs/mobile.md's
+later steps.
 
 ## 10. Compiler and toolchain
 
@@ -4138,11 +4234,17 @@ phones are docs/mobile.md's later steps.
   them, strings quoted, lists, arrays, tuples, structs and enums item
   by item to a depth of four and twenty items, and anything else as
   `<T>`. A type cannot be redefined while a value of the session has
-  it. Implementation status: a panic ends the host and the session's
-  values, and keeps its declarations; `^C` ends both; a redefined
+  it. A panic, or a signal, ends the host and the session's values:
+  the session restarts, names the values that are gone, and keeps its
+  declarations and the inputs that made the values, which `:replay`
+  runs again in order and nothing runs by itself; a later input that
+  names a gone value is told so and which input made it. At a terminal
+  `^C` at the prompt drops the input being typed. Implementation
+  status: `^C` while an input runs ends the host, which is an open
+  question of docs/repl.md; a redefined
   function is not reached by the values that hold the old one; an
   imported package's `let mut` values are each input's own; on
-  Windows inputs are checked and not run (docs/repl.md, steps 3 to 7).
+  Windows inputs are checked and not run (docs/repl.md, steps 4 to 7).
   A build is fast or release. A release build compiles the C at `-O2`;
   a fast one at `-O0`, where the C compiler spends a quarter of the
   time (bench/RESULTS.md), and with tcc when `$DEOX_TCC` names one,
@@ -4304,7 +4406,8 @@ phones are docs/mobile.md's later steps.
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
-  for `-fPIE`, and the tests
+  for `-fPIE`; a shared one (`c-shared`) the link's too, but for
+  `-pie`; and the tests
   that `internal/testrun` builds get none.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
@@ -4591,6 +4694,7 @@ phones are docs/mobile.md's later steps.
   | `linux/arm64` | from `linux/amd64` (clang, lld) | cross-built, and run under qemu in CI; a native job runs when the repository is public |
   | `linux/riscv64` | from `linux/amd64` (clang, lld, or `riscv64-linux-gnu-gcc` as `$CC`) | cross-built, and run under qemu in CI by `TestCrossBuildRuns`: sum's, pipe's and sim's selftests and a panic's trace, under both backends (docs/targets.md) |
   | `linux-musl/amd64` | natively (`musl-gcc`) | built and run in CI |
+  | `none/amd64`, `none/arm64`, `none/riscv64` | from `linux/amd64` (clang, lld) | objects linked with a host of system calls and run under qemu in CI by `TestFreestanding`, and booted as kernels under qemu's system emulators by `TestBoot`, riscv64's through OpenSBI (docs/freestanding.md, docs/targets.md) |
   | `darwin/arm64` | natively | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails: build, check, the tests of every standard package, the examples' selftests; the driver's and the backends' Go suites weekly, reporting without failing the workflow (docs/macos.md) |
   | `freebsd/amd64` | natively, in a virtual machine | run in CI weekly: build, check, hello and a hundred tasks run repeatedly, the standard library's tests; reports without failing the workflow, and has not passed yet (docs/freebsd.md) |
   | `windows/amd64` | natively (mingw-w64 gcc or clang), and from Linux (mingw-w64) | run in CI for a push to the `platforms` branch (last run green at commit 533bdca), failing the workflow when it fails, natively and cross-built on Linux then run on Windows: build, check, a panic's trace, the tests of every standard package, the examples' selftests; the driver's Go suite and the backends' programs weekly, reporting without failing the workflow (docs/windows.md) |

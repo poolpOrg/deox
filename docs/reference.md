@@ -226,7 +226,7 @@ and unary `-` call its methods `add sub mul div rem neg`, and `==`
 and `<` call `equals` and `compare`. SYNTAX §14.
 
 Attributes stand before a declaration; the set is closed:
-`@test`, `@bench`, `@fuzz` (test functions), `@inline`, `@noinline`,
+`@test`, `@bench`, `@fuzz`, `@ct_test(n)` (test functions), `@inline`, `@noinline`,
 `@cold`, `@deprecated("why")`, `@nonexhaustive` (an enum callers must
 match with `_`), `@embed("file")` (a `let` holding a file's bytes),
 `@tag("json", "id")` (on a field, for reflective code), `@c`,

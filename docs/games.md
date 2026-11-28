@@ -1,6 +1,6 @@
 # A game framework through the FFI: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 are done;
+Status: a sketch, being built step by step. Steps 1 to 3 are done;
 their *Done* paragraphs say what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
@@ -320,6 +320,19 @@ Each step is one pull request with its tests.
    both ways across a callback too. Test: in `TestPrograms` and
    `TestLLVMBackend`, under arm64's qemu as well. If it passes as it is,
    this step is the test alone.
+
+   *Done.* It passed as it was: the step is the tests. `TestFloatStructs`
+   (internal/cgen) links testdata/floatstructs' main.dx with a C file
+   that takes and returns `{ float x, y; }` and `{ float r, g, b, a; }`
+   by value, sums six of them, past the registers onto the stack, and
+   calls back into the program with both, by value each way, under both
+   backends. floatstructs.dx (checker/testdata/ok), in `TestPrograms`
+   and `TestLLVMBackend`, passes the two-float struct to libm's
+   `conjf`, `cabsf` and `cimagf`, since C's `float complex` is laid out
+   and passed as that struct on amd64, arm64 and riscv64, and both
+   structs through `extern "c" fn` pointers to functions of its own;
+   cmd/deox's `TestCrossBuildRuns` runs it for the other architecture
+   under qemu against that architecture's libm, under both backends.
 4. **The game.** examples/grid/, its rules under `deox test`, its
    headless run in the cgen tests, skipping without SDL3; a CI job that
    builds a pinned SDL3 release on ubuntu-24.04 (cached as `ci-apt.sh`

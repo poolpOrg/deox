@@ -1286,6 +1286,10 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "stack overflow",
 		},
 		{
+			file:    "floatstructs.dx",
+			wantOut: "conj 1.5 2.25\nabs 5 imag 0.5\nswapped twice 1 2\ndim 0.25 0.5 0.125 1\nmix 1.5 2.5 3.5 -3.5\n",
+		},
+		{
 			file:    "ffi.dx",
 			dir:     "../../examples",
 			wantOut: "1 5 3 2 hello true 0 true hello=42 2.5 1099511627776 26\n",
@@ -1606,6 +1610,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
 		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
+		{file: "testdata/inlineasm.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
@@ -1660,6 +1665,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},
+		{file: "../checker/testdata/ok/floatstructs.dx", must: true},
 		{file: "../checker/testdata/ok/panics.dx", must: true},
 		{file: "../checker/testdata/ok/panicdefer.dx", must: true},
 		{file: "../checker/testdata/ok/errdefer.dx", must: true},

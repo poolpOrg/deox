@@ -1,6 +1,6 @@
 # Business days: a design sketch
 
-Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 3 of "How it would be
 built" are done, and their *Done* paragraphs say what was built and
 how it is tested; the rest is not. It is written to find out what a program
 that settles trades, accrues interest or counts days to a deadline
@@ -300,6 +300,32 @@ Each step stands alone, with its own test:
    from NumPy's `busday_offset` and `busday_count`
    (`scripts/busday_vectors.py`, checked in with its output, as
    `scripts/decimal_vectors.py` is), so the test needs no Python.
+
+   *Done.* std/time/business/business.dx has `Roll`, `adjust`,
+   `add_business_days` and `business_days_between` as above, with
+   three things settled. Every question checks its day, so
+   `adjust(d, Unadjusted)` is `OutOfRange` past the data too; the
+   modified rolls look no further than the month, so a month that
+   ends where the data does still rolls back inside it. A calendar
+   whose weekend is every day of the week has no business day, and
+   arithmetic on it is `Invalid` rather than a walk without end.
+   `business_days_between(a, b)` with `b` before `a` is NumPy's: minus
+   the business days after `b` up to `a`, `a` counted and `b` not, so
+   it is not minus `business_days_between(b, a)`. A calendar keeps,
+   beside its holidays, how many of them fall on a weekday, so a count
+   is whole weeks, at most six days and two binary searches;
+   `add_business_days` jumps by whole weeks with that count and walks
+   the last few days. Tested by std/time/business/business_test.dx:
+   each roll on a business day, over Easter, at both ends of a month
+   and over Christmas; a month that ends with the data; `OutOfRange`
+   and `Invalid` of each function; T+2 from a Saturday and over
+   Easter; and `add_business_days` and `business_days_between` against
+   a day-by-day walk from every day of 2025 to 2028 with `n` from -30
+   to 30, under a weekend of Saturday and Sunday and one of five days.
+   And by std/time/business/vectors_test.dx, 2,400 cases over TARGET
+   and a calendar of drawn holidays with a Friday and Saturday
+   weekend, answered by NumPy's `busday_offset` and `busday_count` and
+   written by scripts/busday_vectors.py.
 4. **Day counts** in std/time/daycount: `Convention`, `Fraction` with
    `to_f64` and `of`, and `act_act_icma`. Test: the worked examples of
    ISDA's 2006 definitions and of its "EMU and market conventions"

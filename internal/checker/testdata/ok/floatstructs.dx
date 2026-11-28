@@ -1,0 +1,56 @@
+// Small structs of floats by value, as SDL3's SDL_FPoint and SDL_FColor
+// are (docs/games.md, step 3): arm64 passes them in floating-point
+// registers, one a field, and amd64 packs two floats to a register.
+// C's float complex is laid out and passed as a struct of two floats on
+// both, so libm's complex functions take and return one, compiled by
+// the C compiler; a callback takes and returns both through a pointer.
+import "ffi"
+link "m"
+
+@c struct FPoint {
+    x: f32
+    y: f32
+}
+
+@c struct FColor {
+    r: f32
+    g: f32
+    b: f32
+    a: f32
+}
+
+extern "c" fn conjf(z: FPoint) -> FPoint
+extern "c" fn cabsf(z: FPoint) -> f32
+extern "c" fn cimagf(z: FPoint) -> f32
+
+fn swap(p: FPoint) -> FPoint {
+    return FPoint{ x: p.y, y: p.x }
+}
+
+fn dim(c: FColor, by: f32) -> FColor {
+    return FColor{ r: c.r * by, g: c.g * by, b: c.b * by, a: c.a }
+}
+
+fn mix(p: FPoint, c: FColor, q: FPoint) -> FColor {
+    return FColor{ r: c.r + p.x, g: c.g + p.y, b: c.b + q.x, a: c.a + q.y }
+}
+
+fn twice(f: extern "c" fn(FPoint) -> FPoint, p: FPoint) -> FPoint {
+    unsafe { return f(f(p)) }
+}
+
+fn main() {
+    unsafe {
+        let c = conjf(FPoint{ x: 1.5, y: -2.25 })
+        print(f"conj {c.x} {c.y}")
+        print(f"abs {cabsf(FPoint{ x: 3.0, y: 4.0 })} imag {cimagf(FPoint{ x: 1.0, y: 0.5 })}")
+        let s = twice(swap, FPoint{ x: 1.0, y: 2.0 })
+        print(f"swapped twice {s.x} {s.y}")
+        let d: extern "c" fn(FColor, f32) -> FColor = dim
+        let k = d(FColor{ r: 0.5, g: 1.0, b: 0.25, a: 1.0 }, 0.5)
+        print(f"dim {k.r} {k.g} {k.b} {k.a}")
+        let m: extern "c" fn(FPoint, FColor, FPoint) -> FColor = mix
+        let w = m(FPoint{ x: 1.0, y: 2.0 }, FColor{ r: 0.5, g: 0.5, b: 0.5, a: 0.5 }, conjf(FPoint{ x: 3.0, y: 4.0 }))
+        print(f"mix {w.r} {w.g} {w.b} {w.a}")
+    }
+}
