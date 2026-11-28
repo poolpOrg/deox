@@ -1,0 +1,277 @@
+package checker
+
+import (
+	"strings"
+	"sync"
+)
+
+// The roots of the standard library (docs/capabilities.md): for each
+// package, its functions that acquire a capability by name, and every
+// @builtin and extern "c" it declares that acquires none.
+// TestStdRootsClassified fails on a native of std that the table does
+// not list, and on an entry that names nothing, so a new builtin or C
+// function is classified when it is added.
+//
+// A listed function's set is the table's, and what it calls is not
+// followed: sqlite.open and sqlite.open_memory both call
+// sqlite3_open_v2, and only the first names a file. The library's own
+// unsafe blocks and C declarations are never charged as ffi or unsafe.
+//
+// Using a handle that was handed over is free: File.read,
+// Conn.write, Child.kill. So are print, the standard streams, os.args,
+// os.exit, os.pid, the monotonic time.now, time.sleep, spawn and
+// channels. Names are a function's name, or its type's and its name
+// for a method or an associated function.
+//
+// The trust store that OpenSSL finds by itself (SSL_CTX_set_default_verify_paths,
+// X509_STORE_set_default_paths) is the system's and named by no
+// caller; the files of a tls.Config are named by the caller, and are fs.
+var stdRoots = map[string]map[Cap]string{
+	"arena": {
+		0: `Arena.make raw_new raw_release raw_reset raw_used
+			raw_with_capacity`,
+	},
+	"atomic": {
+		0: `compare_swap fence fetch_add load store swap`,
+	},
+	"bytes": {
+		0: `common_prefix equal from_string index_of to_string`,
+	},
+	"crypto/pkey": {
+		0: `BIO_free BIO_new BIO_new_mem_buf BIO_read BIO_s_mem CRYPTO_free
+			CRYPTO_malloc ERR_clear_error ERR_error_string_n ERR_get_error
+			EVP_DigestSign EVP_DigestSignInit EVP_DigestVerify
+			EVP_DigestVerifyInit EVP_MD_CTX_free EVP_MD_CTX_new
+			EVP_PKEY_CTX_ctrl EVP_PKEY_CTX_free EVP_PKEY_CTX_new
+			EVP_PKEY_CTX_new_id EVP_PKEY_CTX_set0_rsa_oaep_label
+			EVP_PKEY_check EVP_PKEY_decrypt EVP_PKEY_decrypt_init
+			EVP_PKEY_derive EVP_PKEY_derive_init EVP_PKEY_derive_set_peer
+			EVP_PKEY_encrypt EVP_PKEY_encrypt_init EVP_PKEY_free
+			EVP_PKEY_get1_encoded_public_key EVP_PKEY_keygen
+			EVP_PKEY_keygen_init EVP_PKEY_up_ref EVP_aes_256_cbc
+			EVP_get_digestbyname d2i_AutoPrivateKey d2i_PKCS8PrivateKey_bio
+			d2i_PUBKEY free i2d_PKCS8PrivateKey_bio i2d_PUBKEY malloc memcpy`,
+	},
+	"crypto/rand": {
+		// clock and random, step 6 of docs/capabilities.md: none until then.
+		capLater: `bytes`,
+	},
+	"crypto/subtle": {
+		0: `barrier mask_of wipe wipe_bytes wipe_list wipe_strbuf`,
+	},
+	"crypto/tls": {
+		CapFS: `SSL_CTX_load_verify_locations SSL_CTX_use_certificate_chain_file
+			SSL_CTX_use_PrivateKey_file`,
+		0: `ASN1_STRING_get0_data ASN1_STRING_length ASN1_TIME_to_tm
+			BIO_ctrl_pending BIO_free BIO_new BIO_read BIO_s_mem BIO_write
+			CertCloseStore CertEnumCertificatesInStore CertOpenSystemStoreA
+			ERR_clear_error ERR_error_string_n ERR_get_error
+			GENERAL_NAMES_free GENERAL_NAME_get0_value OPENSSL_sk_num
+			OPENSSL_sk_value SSL_CIPHER_get_name SSL_CTX_check_private_key
+			SSL_CTX_ctrl SSL_CTX_free SSL_CTX_get_cert_store SSL_CTX_new
+			SSL_CTX_set_alpn_protos SSL_CTX_set_alpn_select_cb
+			SSL_CTX_set_default_verify_paths SSL_CTX_set_options
+			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl
+			SSL_do_handshake SSL_free SSL_get0_alpn_selected SSL_get0_param
+			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
+			SSL_get_verify_result SSL_get_version SSL_key_update SSL_new
+			SSL_read SSL_select_next_proto SSL_set1_host
+			SSL_set_accept_state SSL_set_bio SSL_set_connect_state
+			SSL_set_hostflags SSL_shutdown SSL_write TLS_client_method
+			TLS_server_method X509_NAME_print_ex X509_STORE_add_cert
+			X509_VERIFY_PARAM_set1_ip_asc X509_free X509_get0_notAfter
+			X509_get0_notBefore X509_get_ext_d2i X509_get_issuer_name
+			X509_get_subject_name X509_verify_cert_error_string d2i_X509
+			free malloc strlen`,
+	},
+	"crypto/x509": {
+		0: `ASN1_OCTET_STRING_free ASN1_OCTET_STRING_new
+			ASN1_OCTET_STRING_set ASN1_STRING_get0_data ASN1_STRING_length
+			ASN1_STRING_set ASN1_STRING_to_UTF8 ASN1_STRING_type
+			ASN1_TIME_set ASN1_TIME_to_tm BIO_free BIO_new BIO_read
+			BIO_s_mem CRYPTO_free CertCloseStore CertEnumCertificatesInStore
+			CertOpenSystemStoreA ERR_clear_error EVP_PKEY_free
+			EVP_get_digestbyname GENERAL_NAMES_free GENERAL_NAME_get0_value
+			OBJ_nid2ln OBJ_nid2sn OBJ_obj2nid OBJ_obj2txt OPENSSL_sk_free
+			OPENSSL_sk_new_null OPENSSL_sk_num OPENSSL_sk_push
+			OPENSSL_sk_value X509V3_get_d2i X509_EXTENSION_create_by_NID
+			X509_EXTENSION_free X509_NAME_ENTRY_get_data
+			X509_NAME_ENTRY_get_object X509_NAME_add_entry_by_txt
+			X509_NAME_entry_count X509_NAME_free X509_NAME_get_entry
+			X509_NAME_new X509_NAME_print_ex X509_REQ_add_extensions
+			X509_REQ_free X509_REQ_get_extensions X509_REQ_get_pubkey
+			X509_REQ_get_subject_name X509_REQ_new X509_REQ_set_pubkey
+			X509_REQ_set_subject_name X509_REQ_set_version X509_REQ_sign
+			X509_REQ_verify X509_STORE_CTX_free X509_STORE_CTX_get0_param
+			X509_STORE_CTX_get_error X509_STORE_CTX_init X509_STORE_CTX_new
+			X509_STORE_add_cert X509_STORE_free X509_STORE_new
+			X509_STORE_set_default_paths X509_VERIFY_PARAM_set1_host
+			X509_VERIFY_PARAM_set1_ip X509_VERIFY_PARAM_set_flags
+			X509_VERIFY_PARAM_set_hostflags X509_VERIFY_PARAM_set_purpose
+			X509_VERIFY_PARAM_set_time X509_add_ext X509_free
+			X509_get0_authority_key_id X509_get0_notAfter
+			X509_get0_notBefore X509_get0_serialNumber
+			X509_get0_subject_key_id X509_get_X509_PUBKEY X509_get_ext_d2i
+			X509_get_extended_key_usage X509_get_extension_flags
+			X509_get_issuer_name X509_get_key_usage X509_get_pathlen
+			X509_get_serialNumber X509_get_signature_nid
+			X509_get_subject_name X509_get_version X509_getm_notAfter
+			X509_getm_notBefore X509_new X509_set_issuer_name
+			X509_set_pubkey X509_set_subject_name X509_set_version X509_sign
+			X509_verify_cert X509_verify_cert_error_string d2i_X509
+			d2i_X509_REQ free i2d_X509 i2d_X509_PUBKEY i2d_X509_REQ malloc`,
+	},
+	"database/sqlite": {
+		CapFS: `open open_with`,
+		// open_memory opens through open_with, by no name.
+		0: `open_memory sqlite3_bind_blob sqlite3_bind_double sqlite3_bind_int64
+			sqlite3_bind_null sqlite3_bind_parameter_count
+			sqlite3_bind_parameter_index sqlite3_bind_text
+			sqlite3_bind_zeroblob sqlite3_busy_timeout sqlite3_changes
+			sqlite3_clear_bindings sqlite3_close_v2 sqlite3_column_blob
+			sqlite3_column_bytes sqlite3_column_count sqlite3_column_double
+			sqlite3_column_int64 sqlite3_column_name sqlite3_column_text
+			sqlite3_column_type sqlite3_errmsg sqlite3_errstr
+			sqlite3_extended_errcode sqlite3_extended_result_codes
+			sqlite3_finalize sqlite3_last_insert_rowid sqlite3_libversion
+			sqlite3_open_v2 sqlite3_prepare_v2 sqlite3_progress_handler
+			sqlite3_reset sqlite3_step`,
+	},
+	"encoding/binary": {
+		0: `get_u16_be get_u16_le get_u32_be get_u32_le get_u64_be
+			get_u64_le push_u16_be push_u16_le push_u32_be push_u32_le
+			push_u64_be push_u64_le put_u16_be put_u16_le put_u32_be
+			put_u32_le put_u64_be put_u64_le u16_be u16_le u32_be u32_le
+			u64_be u64_le`,
+	},
+	"ffi": {
+		0: `address as_ptr as_void cstring.ptr from_cstring ptr_at
+			string_data string_from to_cstring`,
+	},
+	"hash": {
+		0: `fnv64 of`,
+	},
+	"io": {
+		0: `describe temporary`,
+	},
+	"math": {
+		0: `abs acos asin atan atan2 cbrt ceil cos cosh exp exp2 floor fma
+			fmax fmin fmod hypot inf leading_zeros log log10 log2 nan
+			popcount pow round sin sinh sqrt tan tanh trailing_zeros trunc`,
+	},
+	"math/random": {
+		// clock and random, step 6 of docs/capabilities.md: none until then.
+		capLater: `entropy`,
+		0:        `Rng.next seed`,
+	},
+	"net": {
+		CapNet: `listen dial dial_until bind_udp`,
+		0: `Conn.close Conn.close_write Conn.read Conn.set_stop Conn.write
+			Listener.accept Listener.addr Listener.set_stop Udp.addr
+			Udp.close Udp.recv_from Udp.send_to`,
+	},
+	"os": {
+		CapFS: `open open_with create append read_file write_file remove stat
+			lstat set_modified symlink read_link hard_link truncate chown
+			lchown mkfifo mkdir_new sync_dir list_dir read_dir_raw mkdir
+			chmod rmdir rename cwd chdir`,
+		CapProcess: `env kill notify`,
+		// clock and random, step 6 of docs/capabilities.md: none until then.
+		capLater: `entropy`,
+		0: `File.close File.datasync File.flock File.read File.read_all
+			File.read_at File.seek File.set_stop File.stat File.sync
+			File.truncate File.write File.write_at args exit pause_ns pid
+			stderr stdin stdout`,
+	},
+	"os/process": {
+		// Command.start is written over rt_spawn, and is computed: a
+		// stream may name a file (Stdio's path), which is fs.
+		CapProcess: `rt_spawn`,
+		// A pipe and a descriptor are no name.
+		0: `Child.kill Child.pid Child.signal Child.stderr Child.stdin
+			Child.stdout Child.wait rt_fd rt_file rt_pipe`,
+	},
+	"os/pty": {
+		CapProcess: `rt_spawn`,
+		0:          `rt_kill rt_name rt_open rt_read rt_wait`,
+	},
+	"os/term": {
+		CapProcess: `window_changes`,
+		0: `fd rt_get_attrs rt_get_size rt_isatty rt_make_raw rt_set_attrs
+			rt_set_echo rt_set_size`,
+	},
+	"prelude": {
+		0: `Simd.load Simd.store List.clear List.contains List.extend List.filled List.get
+			List.index_of List.len List.map List.pop List.push List.remove
+			List.sort List.swap List.with_capacity Map.clear Map.contains
+			Map.get Map.insert Map.keys Map.len Map.remove Map.update
+			Map.upsert Map.values Map.with_capacity Mask.all Mask.any
+			Mask.bitand Mask.bitnot Mask.bitor Mask.bits Mask.bitxor
+			Mask.choose Mask.count Mask.equals Mask.first Mask.format
+			Mask.splat Result.wrap Simd.add Simd.bitand Simd.bitnot
+			Simd.bitor Simd.bitxor Simd.checked_add Simd.checked_mul
+			Simd.checked_sub Simd.div Simd.eq Simd.equals Simd.format
+			Simd.ge Simd.gt Simd.le Simd.lt Simd.mul Simd.ne Simd.neg
+			Simd.saturate Simd.saturating_add Simd.saturating_sub Simd.shl
+			Simd.shr Simd.splat Simd.sub Simd.truncate Simd.wrapping_add
+			Simd.wrapping_mul Simd.wrapping_sub assert close declassify
+			eprint panic print replace strbuf.as_bytes strbuf.copy_within
+			strbuf.get strbuf.into_string strbuf.len strbuf.push
+			strbuf.push_byte strbuf.push_bytes strbuf.push_repeat
+			strbuf.push_rune strbuf.remove_front strbuf.reserve
+			strbuf.substring strbuf.truncate swap`,
+	},
+	"runtime": {
+		CapFS: `start_cpu_profile write_heap_profile`,
+		0: `collect_cycles dump_tasks live_boxes stack_remaining
+			stop_cpu_profile with_stack with_stack_get`,
+	},
+	"slices": {
+		0: `copy fill`,
+	},
+	"strings": {
+		0: `Fields.count Fields.next ascii_lower ascii_upper common_prefix
+			contains ends_with fields from_bytes index join last_index
+			parse_float parse_int parse_int_base repeat replace split
+			starts_with to_bytes trim_space`,
+	},
+	"sync": {
+		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
+			WaitGroup.done WaitGroup.wait atomic mutex wait_group`,
+	},
+	"time": {
+		// clock and random, step 6 of docs/capabilities.md: none until then.
+		capLater: `local_offset unix_nanos`,
+		0:        `now sleep_ns sleep_or_ns`,
+	},
+	"volatile": {
+		0: `read write`,
+	},
+	"web": {
+		CapNet: `request`,
+	},
+}
+
+// capLater marks the roots of the capabilities a later step adds
+// (clock and random, step 6): classified, and none until then.
+const capLater Cap = 1 << 7
+
+var (
+	stdRootsOnce sync.Once
+	stdRootsMap  map[string]Cap
+)
+
+// stdRootIndex returns the roots table by "path:name".
+func stdRootIndex() map[string]Cap {
+	stdRootsOnce.Do(func() {
+		stdRootsMap = map[string]Cap{}
+		for pkg, rows := range stdRoots {
+			for set, names := range rows {
+				for _, n := range strings.Fields(names) {
+					stdRootsMap[pkg+":"+n] = set &^ capLater
+				}
+			}
+		}
+	})
+	return stdRootsMap
+}

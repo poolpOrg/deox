@@ -22,6 +22,11 @@ type Info struct {
 	// that took a type, other than a bare literal: what the backends
 	// emit in place of its arithmetic (SPEC §4.2).
 	Consts map[ast.Expr]*Folded
+	// Values holds the value of each package-level initialiser that
+	// calls a function and that the compiler computed itself
+	// (eval.go): the backends emit it as static data, where the
+	// initialiser would have computed it at start-up.
+	Values map[ast.Expr]*Value
 	// Uses resolves identifiers to the object they name.
 	Uses map[*ast.Ident]types.Object
 	// Defs gives the variable declared by a binding pattern or parameter.
@@ -91,6 +96,9 @@ type Info struct {
 	// InBounds marks the indices the source proves within their
 	// collection, which need no check at run time (bounds.go).
 	InBounds map[*ast.IndexExpr]bool
+	// LanesInBounds marks the loads and stores of a Simd whose N
+	// elements the source proves within the slice (bounds.go).
+	LanesInBounds map[*ast.CallExpr]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
@@ -155,9 +163,18 @@ type Info struct {
 	// inferred over its package's call graph for a function with a
 	// body, declared for a builtin or a C function.
 	Effects map[*types.Func]Effect
+	// Caps records what each function and each package uses of the
+	// world outside the program (docs/capabilities.md, caps.go).
+	Caps *Caps
+	// Boxes are the values of a concrete type taken where an interface
+	// is wanted, with the interface: the conversion names the methods
+	// of the type that the interface has.
+	Boxes map[ast.Expr]*types.Named
 	// Erased maps x * m and x / s, a number and a unit's name, to the
 	// number: the unit is attached or stripped by the checker, and the
-	// backends compile the operand alone (docs/units.md).
+	// backends compile the operand alone (docs/units.md). It maps
+	// T.rescale(x) to x times the factor, a multiplication the checker
+	// builds, or to x when the factor is one.
 	Erased map[ast.Expr]ast.Expr
 }
 
@@ -214,6 +231,9 @@ type Selection struct {
 	Builtin  string
 	Obj      types.Object // package member
 	Variant  *VariantInfo
+	// Bits is the field of a @bits struct a SelField reads: Field is
+	// then the struct's word, which the bits are a part of (bits.go).
+	Bits *types.BitField
 }
 
 // CallKind classifies a call.
@@ -233,6 +253,10 @@ const (
 	// and "count" are E.from_ordinal(n) and E.count() on the enum
 	// ConvType.
 	CallEnumOp
+	// CallBitsOp is T.from_bits(raw), Conv "from_bits" with ConvType
+	// the @bits struct, or v.bits(), Conv "bits" with ConvType the
+	// struct's integer; Args holds raw or v (docs/layout.md).
+	CallBitsOp
 )
 
 // CallInfo is a resolved call.
@@ -283,6 +307,10 @@ type ClosureInfo struct {
 	Sig      *types.Signature
 	Captures []*types.Var // outer variables used, in first-use order
 	Escapes  bool
+	// Task is set on a closure that is the body of a task: spawned, or
+	// passed to a task scope's spawn. What it captures crosses to the
+	// task, so the closure's builder marks it shared.
+	Task bool
 	// mutated are the captures the body assigns, mutates or moves.
 	mutated map[*types.Var]bool
 }
@@ -337,6 +365,7 @@ func newInfo() *Info {
 	return &Info{
 		Types:         map[ast.Expr]types.Type{},
 		Consts:        map[ast.Expr]*Folded{},
+		Values:        map[ast.Expr]*Value{},
 		Uses:          map[*ast.Ident]types.Object{},
 		Defs:          map[ast.Node]*types.Var{},
 		Selections:    map[*ast.SelectorExpr]*Selection{},
@@ -366,6 +395,7 @@ func newInfo() *Info {
 		FuncRefs:      map[ast.Expr]*types.Func{},
 		Borrowed:      map[ast.Expr]bool{},
 		InBounds:      map[*ast.IndexExpr]bool{},
+		LanesInBounds: map[*ast.CallExpr]bool{},
 		MatchDeref:    map[ast.Expr]bool{},
 		MatchArena:    map[ast.Expr]bool{},
 		MatchMut:      map[ast.Expr]bool{},
@@ -375,6 +405,8 @@ func newInfo() *Info {
 		XlHeld:        map[ast.Expr]int{},
 		MapStores:     map[*ast.IndexExpr]*types.Named{},
 		Effects:       map[*types.Func]Effect{},
+		Boxes:         map[ast.Expr]*types.Named{},
+		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
 	}
 }

@@ -194,14 +194,21 @@ static pthread_mutex_t dx_print_mu = PTHREAD_MUTEX_INITIALIZER;
  * case a select starts from drawn from generators seeded by
  * DEOX_SCHED. The runnable tasks are an array in the order they were
  * readied, which the schedule's draw indexes. The scheduler itself is
- * after the timers (dx_sim_schedule). */
+ * after the timers (dx_sim_schedule), and so is the virtual clock. */
 static struct {
 	uint64_t seed;
 	uint64_t sched;  /* the schedule's generator, a splitmix state */
 	uint64_t choice; /* select's */
 	dx_task **runq;
 	int n, cap;
+	int64_t now; /* the virtual clock, in nanoseconds since the Unix epoch */
+	int reads;   /* the clock reads by tasks since one last parked */
+	bool dump;   /* runtime.dump_tasks asked for a dump */
 } dx_sim;
+/* Where the virtual clock starts, 2025-01-01T00:00:00Z, and how many
+ * times tasks may read it without one parking (dx_sim_clock_read). */
+#define DX_SIM_EPOCH_NS (1735689600LL * 1000000000LL)
+#define DX_SIM_CLOCK_READS 10000
 #endif
 
 
@@ -250,6 +257,7 @@ void dx_init(int argc, char **argv) {
 	uint64_t state = dx_sim.seed;
 	dx_sim.sched = dx_rt_splitmix(&state);
 	dx_sim.choice = dx_rt_splitmix(&state);
+	dx_sim.now = DX_SIM_EPOCH_NS;
 #else
 	const char *seed = getenv("DEOX_SEED");
 	if (seed != NULL) {
@@ -526,6 +534,7 @@ struct dx_task {
 	void *wait_on;
 	uintptr_t task_fp;
 	volatile bool swapping;
+	dx_atomic *scope; /* the task scope's cancellation flag (dx_spawn_scoped), or NULL */
 #ifdef DX_ASAN
 	void *asan_fake; /* the sanitizer's fake frames of this task while it is off a thread */
 #endif
@@ -1281,6 +1290,44 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg, dx_size stack_size) {
 
 void dx_spawn(void (*fn)(void *), void *ctx) {
 	dx_ready(dx_task_new(fn, ctx, dx_sched.stack_size));
+}
+
+typedef struct {
+	dx_task_closure f;
+	dx_wg *running;
+} dx_scoped;
+
+static void dx_task_closure_run(void *p) {
+	dx_scoped s = *(dx_scoped *)p;
+	free(p);
+	s.f.fn(s.f.env);
+	dx_task *t = dx_current();
+	if (t->gc.nroots > 0) dx_collect_cycles();
+	dx_atomic *flag = t->scope;
+	t->scope = NULL;
+	if (s.f.drop) s.f.drop(s.f.env);
+	dx_wg_add(s.running, -1);
+	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
+	if (dx_dec(&flag->hdr)) free(flag);
+}
+
+void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_atomic *scope) {
+	dx_scoped *p = malloc(sizeof *p);
+	if (p == NULL) dx_panic_cstr("out of memory");
+	p->f = f;
+	p->running = running;
+	dx_share(&running->hdr);
+	dx_inc(&running->hdr);
+	dx_share(&scope->hdr);
+	dx_inc(&scope->hdr);
+	dx_task *t = dx_task_new(dx_task_closure_run, p, dx_sched.stack_size);
+	t->scope = scope;
+	dx_ready(t);
+}
+
+dx_atomic *dx_task_scope(void) {
+	dx_worker *w = dx_worker_now();
+	return w == NULL || w->current == NULL ? NULL : w->current->scope;
 }
 
 /* The task's stack and its size name the stack it is running on, which
@@ -4022,6 +4069,39 @@ static void dx_timer_remove(dx_timer *t) {
 	dx_timer_down(last->at);
 }
 
+#ifdef DX_SIM
+/* The virtual clock (docs/simulation.md, step 2). It starts at the
+ * same instant in every run, 2025-01-01T00:00:00Z, which is the wall
+ * clock's reading and the monotonic clock's alike, and moves only when
+ * every task waits: the scheduler then sets it to the first sleeper's
+ * deadline (dx_sim_wait_timer). Compute does not move it, so a task
+ * that waits for it to change without parking would spin for ever: the
+ * reads by tasks are counted, the count starts again whenever a task
+ * parks, and past DX_SIM_CLOCK_READS the run panics saying so. The
+ * runtime's own reads (a sleep's deadline, the scheduler's) are not
+ * counted. */
+static void dx_sim_clock_read(void) {
+	dx_worker *w = dx_cur_worker;
+	if (w == NULL || w->current == NULL) return;
+	if (++dx_sim.reads <= DX_SIM_CLOCK_READS) return;
+	static char msg[256];
+	snprintf(msg, sizeof msg, "this task reads the clock %d times without parking; under simulation time moves only when every task waits: sleep, or wait on a channel or a timer (DEOX_SCHED=%llu)", DX_SIM_CLOCK_READS, (unsigned long long)dx_sim.seed);
+	dx_panic_cstr(msg);
+}
+
+int64_t dx_now_ns(void) {
+	dx_sim_clock_read();
+	return dx_sim.now;
+}
+
+int64_t dx_unix_ns(void) {
+	dx_sim_clock_read();
+	return dx_sim.now;
+}
+
+/* The clock as the runtime reads it for itself: not counted. */
+#define DX_TIMER_NOW() dx_sim.now
+#else
 int64_t dx_now_ns(void) {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -4033,6 +4113,9 @@ int64_t dx_unix_ns(void) {
 	clock_gettime(CLOCK_REALTIME, &ts);
 	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
+
+#define DX_TIMER_NOW() dx_now_ns()
+#endif
 
 /* The timer thread readies tasks whose deadline has passed. A sleeping
  * task registers and parks under dx_timer_mu, released once it is off
@@ -4144,7 +4227,7 @@ void dx_sleep_ns(int64_t ns) {
 		dx_yield();
 		return;
 	}
-	dx_timer t = { dx_now_ns() + ns, dx_current(), -1, NULL };
+	dx_timer t = { DX_TIMER_NOW() + ns, dx_current(), -1, NULL };
 	pthread_mutex_lock(&dx_timer_mu);
 	/* The timer thread sleeps until the first deadline: only a new
 	 * first one is news to it. */
@@ -4171,7 +4254,7 @@ bool dx_sleep_or(int64_t ns, dx_chan *stop) {
 		return r == 0;
 	}
 	dx_sel sel = { 0, -1 };
-	dx_timer t = { dx_now_ns() + ns, dx_current(), -1, &sel };
+	dx_timer t = { DX_TIMER_NOW() + ns, dx_current(), -1, &sel };
 	dx_waiter cw;
 	memset(&cw, 0, sizeof cw);
 	cw.task = t.task;
@@ -4214,13 +4297,13 @@ bool dx_sleep_or(int64_t ns, dx_chan *stop) {
 /* WebAssembly scheduler's (above), and dx_ready, dx_rand and dx_init  */
 /* are the simulator's.                                                */
 
-/* The sleepers are still on the real clock here (the virtual clock is
- * step 2): the heap of timers is the hosted one, without its thread.
- * Readies, in deadline order, every sleeper whose time has come. */
+/* The sleepers are the hosted heap of timers, without its thread, on
+ * the virtual clock. Readies, in deadline order, every sleeper whose
+ * time has come. */
 static void dx_sim_fire_timers(void) {
 	if (dx_ntimers == 0) return;
 	pthread_mutex_lock(&dx_timer_mu);
-	int64_t now = dx_now_ns();
+	int64_t now = dx_sim.now;
 	while (dx_ntimers > 0 && dx_timers[0]->deadline <= now) {
 		dx_timer *t = dx_timers[0];
 		dx_timer_remove(t);
@@ -4230,19 +4313,18 @@ static void dx_sim_fire_timers(void) {
 	pthread_mutex_unlock(&dx_timer_mu);
 }
 
-/* Nothing can run: sleeps the thread until the first sleeper is due.
- * False when none is asleep. */
+/* Nothing can run: moves the clock to the first sleeper's deadline, at
+ * once, so that a test that sleeps for an hour takes as long as its
+ * computation. False when none is asleep. */
 static bool dx_sim_wait_timer(void) {
 	if (dx_ntimers == 0) return false;
-	int64_t d = dx_timers[0]->deadline - dx_now_ns();
-	if (d > 0) {
-		struct timespec ts;
-		ts.tv_sec = (time_t)(d / 1000000000);
-		ts.tv_nsec = (long)(d % 1000000000);
-		nanosleep(&ts, NULL);
-	}
+	if (dx_timers[0]->deadline > dx_sim.now) dx_sim.now = dx_timers[0]->deadline;
 	return true;
 }
+
+#if !defined(DX_OS_NO_PROFILER)
+static void dx_dump_run(void);
+#endif
 
 /* The end of the process: the main task returned, or os.exit. There
  * is no other thread to join. */
@@ -4256,16 +4338,30 @@ __attribute__((noreturn)) static void dx_sim_exit(int code) {
  * schedule's stream of the seed, one draw per switch where there is a
  * choice: a task readied by the one running is a candidate like any
  * other, no likelier to run next. Before each draw the sleepers that
- * are due are readied. When nothing is runnable and nothing is asleep,
- * every task waits on another and nothing from outside can come (a
- * wait on a descriptor is refused, dx_sim_no_net): the run is a
- * deadlock and ends saying so, with the seed. */
+ * are due are readied; when nothing is runnable the clock moves to the
+ * first sleeper. When nothing is runnable and nothing is asleep, every
+ * task waits on another and nothing from outside can come (a wait on a
+ * descriptor is refused, dx_sim_no_net): the run is a deadlock, and
+ * ends saying so, with every task and what it waits on, and the seed.
+ * A dump that runtime.dump_tasks asked for is taken here too, between
+ * two tasks, where every one of them is parked or runnable and its
+ * stack can be walked. */
 __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 	for (;;) {
 		if (dx_stopping()) dx_sim_exit(dx_stop.code);
+#if !defined(DX_OS_NO_PROFILER)
+		if (dx_sim.dump) {
+			dx_sim.dump = false;
+			dx_dump_run();
+		}
+#endif
 		dx_sim_fire_timers();
 		if (dx_sim.n == 0) {
 			if (dx_sim_wait_timer()) continue;
+#if !defined(DX_OS_NO_PROFILER)
+			fflush(stdout);
+			dx_dump_run();
+#endif
 			static char msg[128];
 			snprintf(msg, sizeof msg, "every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=%llu)", (unsigned long long)dx_sim.seed);
 			dx_panic_cstr(msg);
@@ -4298,12 +4394,15 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 			free(t);
 			break;
 		case DX_RUNNABLE:
-			/* It yielded: a candidate again, behind the others. */
+			/* It yielded: a candidate again, behind the others. A
+			 * yield does not let the clock move while it is runnable,
+			 * so its reads go on counting. */
 			dx_sim_push(t);
 			break;
 		default: /* parked: the waker readies it */
 			break;
 		}
+		if (state != DX_RUNNABLE) dx_sim.reads = 0;
 	}
 }
 
@@ -7238,11 +7337,15 @@ static void dx_dump_run(void) {
 	atomic_store(&dx_dump.hold, req);
 	atomic_store(&dx_dump.req, req);
 	int nworkers = 0, stopped = 0;
+#ifndef DX_SIM
+	/* Under simulation the dump is taken by the one worker between two
+	 * tasks (dx_sim_schedule): there is nobody to stop. */
 	for (dx_prof_thread *pt = atomic_load(&dx_prof_threads); pt != NULL; pt = pt->next) {
 		if (pt->kind != DX_THR_WORKER) continue;
 		nworkers++;
 		pthread_kill(pt->th, SIGPROF);
 	}
+#endif
 	for (int spin = 0; spin < 20000; spin++) {
 		stopped = 0;
 		for (dx_prof_thread *pt = atomic_load(&dx_prof_threads); pt != NULL; pt = pt->next)
@@ -7391,8 +7494,14 @@ static void dx_dump_signal(int signo) {
 	errno = saved;
 }
 
-/* runtime.dump_tasks: asks for a dump and waits until it is printed. */
+/* runtime.dump_tasks: asks for a dump and waits until it is printed.
+ * Under simulation the scheduler takes it, at the yield. */
 void dx_dump_tasks(void) {
+#ifdef DX_SIM
+	dx_sim.dump = true;
+	dx_yield();
+	return;
+#endif
 	if (dx_dump.pipe[1] < 0) return;
 	int before = atomic_load(&dx_dump.done);
 	if (write(dx_dump.pipe[1], "q", 1) < 0) return;

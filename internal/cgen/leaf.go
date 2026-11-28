@@ -208,7 +208,7 @@ func (g *Gen) leafCall(x *ast.CallExpr) (int, bool) {
 		return 0, false
 	}
 	switch ci.Kind {
-	case checker.CallIntOp, checker.CallConversion, checker.CallEnumOp:
+	case checker.CallIntOp, checker.CallConversion, checker.CallEnumOp, checker.CallBitsOp:
 		return 0, true
 	case checker.CallBuiltin:
 		return 0, ci.Builtin == "len"

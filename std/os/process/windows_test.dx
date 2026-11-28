@@ -7,7 +7,7 @@
 import "os"
 import "strings"
 
-@test fn directory_and_environment() -> Result[(), Error] {
+@test fn directory_and_environment() -> Result[(), prelude.Error] {
     let mut args = List[string]()
     args.push("/c")
     args.push("cd & echo %DEOX_TEST_VAR%")
@@ -24,7 +24,7 @@ import "strings"
     return Ok
 }
 
-@test fn a_signal_to_oneself_arrives_on_the_channel() -> Result[(), Error] {
+@test fn a_signal_to_oneself_arrives_on_the_channel() -> Result[(), prelude.Error] {
     let ch = os.notify(os.Signal.Interrupt)
     os.kill(os.pid(), os.Signal.Interrupt)?
     let got = <-ch or panic("the channel closed")
@@ -32,7 +32,7 @@ import "strings"
     return Ok
 }
 
-@test fn a_batch_file_is_not_run() -> Result[(), Error] {
+@test fn a_batch_file_is_not_run() -> Result[(), prelude.Error] {
     let path = os.temp_dir() + f"/deox_process_{os.pid()}.bat"
     os.write_file(path, "@echo off\r\necho ran\r\n")?
     match run(path, List[string]()) {
@@ -41,4 +41,30 @@ import "strings"
     }
     os.remove(path)?
     return Ok
+}
+
+@test fn dev_null_is_the_null_device() -> Result[(), prelude.Error] {
+    let mut args = List[string]()
+    args.push("/c")
+    args.push("echo gone & echo gone 1>&2")
+    let mut c = command("cmd.exe", args)
+    c.stdout = File(path: "/dev/null")
+    c.stderr = Stdout
+    let mut stages = List[Command]()
+    stages.push(c)
+    assert(pipeline(stages).output()? == "", "/dev/null took both streams")
+    return Ok
+}
+
+@test fn a_nul_in_an_argument_is_refused() {
+    let mut args = List[string]()
+    args.push("/c")
+    args.push("echo a\0b")
+    let mut stages = List[Command]()
+    stages.push(command("cmd.exe", args))
+    match pipeline(stages).run() {
+        Err(Io(program, _)) => assert(program == "cmd.exe", program)
+        Ok(_)               => panic("an argument with a NUL was passed")
+        Err(e)              => panic(e.message())
+    }
 }

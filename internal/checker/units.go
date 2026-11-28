@@ -3,6 +3,8 @@ package checker
 import (
 	"fmt"
 	"math/big"
+	"strconv"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -78,10 +80,26 @@ func (c *Checker) resolveUnit(p *pkg, u *types.UnitSym) {
 	c.unitResolving[u] = true
 	defer delete(c.unitResolving, u)
 	saved := c.file
-	v, ok := c.unitVecOf(d.Expr, p.Scope)
+	f, v, ok := c.unitFactorVec(d.Expr, p.Scope, true)
 	c.file = saved
 	if !ok {
 		u.Base = true
+		u.Vec = types.UnitVec{{Base: u, Exp: 1}}
+		return
+	}
+	if f.Cmp(big.NewRat(1, 1)) != 0 {
+		// A scaled unit, unit km = 1000 * m: a symbol of its own,
+		// Factor times what it is a scale of, with the scales of the
+		// units it names folded into the factor.
+		if f.Sign() <= 0 {
+			c.errorf(d.At, "the factor of unit %s is %s, and a scale is a positive number: unit %s = 1000 * m", d.Name, ratString(f), d.Name)
+			u.Base = true
+			u.Vec = types.UnitVec{{Base: u, Exp: 1}}
+			return
+		}
+		g, def := v.Expand()
+		u.Factor = new(big.Rat).Mul(f, g)
+		u.Def = append(types.UnitVec{}, def...)
 		u.Vec = types.UnitVec{{Base: u, Exp: 1}}
 		return
 	}
@@ -90,41 +108,217 @@ func (c *Checker) resolveUnit(p *pkg, u *types.UnitSym) {
 	u.Vec = append(types.UnitVec{}, v...)
 }
 
-// unitVecOf resolves a unit expression, in a scope, to its vector.
+// unitVecOf resolves a unit expression, in a scope, to its vector. A
+// factor has no place here: a scale is declared once, as a unit.
 func (c *Checker) unitVecOf(e ast.UnitExpr, scope *types.Scope) (types.UnitVec, bool) {
+	_, v, ok := c.unitFactorVec(e, scope, false)
+	return v, ok
+}
+
+// unitFactorVec resolves a unit expression to a factor and a vector.
+// With scaled set, it is a unit's declaration, where numbers and the
+// names of package-level lets are the factor of a scaled unit, unit km
+// = 1000 * m; elsewhere they are refused, and the factor is one.
+func (c *Checker) unitFactorVec(e ast.UnitExpr, scope *types.Scope, scaled bool) (*big.Rat, types.UnitVec, bool) {
+	one := func() *big.Rat { return big.NewRat(1, 1) }
 	switch x := e.(type) {
 	case *ast.UnitOne:
-		return types.UnitVec{}, true
-	case *ast.UnitParen:
-		return c.unitVecOf(x.X, scope)
-	case *ast.UnitOp:
-		l, ok := c.unitVecOf(x.X, scope)
-		if !ok {
-			return nil, false
+		return one(), types.UnitVec{}, true
+	case *ast.UnitNum:
+		if !scaled {
+			c.errorf(x.At, "a unit here holds no number but 1; a scale is declared as a unit of its own, unit km = %s * m, and named, f64[km]", x.Lit)
+			return nil, nil, false
 		}
-		r, ok := c.unitVecOf(x.Y, scope)
+		r, ok := new(big.Rat).SetString(strings.ReplaceAll(x.Lit, "_", ""))
 		if !ok {
-			return nil, false
+			c.errorf(x.At, "%s is not a number a unit's factor can hold; write it in decimal, 1000 or 0.001", x.Lit)
+			return nil, nil, false
+		}
+		return r, types.UnitVec{}, true
+	case *ast.UnitParen:
+		return c.unitFactorVec(x.X, scope, scaled)
+	case *ast.UnitOp:
+		lf, l, ok := c.unitFactorVec(x.X, scope, scaled)
+		if !ok {
+			return nil, nil, false
+		}
+		rf, r, ok := c.unitFactorVec(x.Y, scope, scaled)
+		if !ok {
+			return nil, nil, false
 		}
 		if x.Op == token.MUL {
-			return l.Mul(r), true
+			return lf.Mul(lf, rf), l.Mul(r), true
 		}
-		return l.Div(r), true
+		if rf.Sign() == 0 {
+			c.errorf(x.At, "a unit's factor divides by zero")
+			return nil, nil, false
+		}
+		return lf.Quo(lf, rf), l.Div(r), true
 	case *ast.UnitPow:
-		v, ok := c.unitVecOf(x.X, scope)
+		f, v, ok := c.unitFactorVec(x.X, scope, scaled)
 		if !ok {
-			return nil, false
+			return nil, nil, false
 		}
-		return v.Pow(x.N), true
+		p := one()
+		n := x.N
+		if n < 0 {
+			n = -n
+		}
+		for i := 0; i < n; i++ {
+			p.Mul(p, f)
+		}
+		if x.N < 0 {
+			if p.Sign() == 0 {
+				c.errorf(x.At, "a unit's factor divides by zero")
+				return nil, nil, false
+			}
+			p.Inv(p)
+		}
+		return p, v.Pow(x.N), true
 	case *ast.UnitName:
+		if scaled {
+			if f, ok, isLet := c.letFactor(x, scope); isLet {
+				return f, types.UnitVec{}, ok
+			}
+		}
 		u := c.lookupUnit(x, scope)
 		if u == nil {
-			return nil, false
+			return nil, nil, false
 		}
-		return u.Vec, true
+		return one(), u.Vec, true
 	}
 	c.errorf(e.Pos(), "not a unit expression")
-	return nil, false
+	return nil, nil, false
+}
+
+// letFactor reads a name in a scaled unit's declaration that is a
+// package-level let, unit deg = (math.pi / 180.0) * rad: its value is
+// part of the factor, and must be a constant. isLet is false when the
+// name is no let, for lookupUnit to resolve or refuse.
+func (c *Checker) letFactor(x *ast.UnitName, scope *types.Scope) (f *big.Rat, ok, isLet bool) {
+	var obj types.Object
+	switch len(x.Path) {
+	case 1:
+		obj = scope.Lookup(x.Path[0])
+	default:
+		if pn, ok := scope.Lookup(x.Path[0]).(*types.PkgName); ok {
+			obj = pn.Pkg.Scope.LookupLocal(x.Path[1])
+			if obj != nil && !isExported(obj) {
+				return nil, false, false
+			}
+		}
+	}
+	v, isVar := obj.(*types.Var)
+	if !isVar {
+		return nil, false, false
+	}
+	name := strings.Join(x.Path, ".")
+	r, why := c.letConst(v, 0)
+	if r == nil {
+		c.errorf(x.At, "%s cannot be part of a unit's factor: %s; a factor is made of number literals and package-level lets of constant numbers", name, why)
+		return nil, false, true
+	}
+	return r, true, true
+}
+
+// letConst is the exact value of a package-level let whose value is a
+// constant number: literals, other such lets, parentheses, a minus and
+// + - * /. It returns nil and the reason when it is not one.
+func (c *Checker) letConst(v *types.Var, depth int) (*big.Rat, string) {
+	if v.Mutable {
+		return nil, v.Name() + " is mutable"
+	}
+	if depth > 32 {
+		return nil, v.Name() + " is defined in terms of itself"
+	}
+	for _, p := range c.pkgs {
+		if p.Package != v.Pkg {
+			continue
+		}
+		for _, vd := range p.values {
+			if vd.obj == v && vd.decl.Value != nil {
+				return c.constRat(vd.decl.Value, p.Scope, depth+1)
+			}
+		}
+	}
+	return nil, v.Name() + " is not a package-level let"
+}
+
+// constRat folds a constant number expression exactly, for letConst.
+func (c *Checker) constRat(e ast.Expr, scope *types.Scope, depth int) (*big.Rat, string) {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return c.constRat(x.X, scope, depth)
+	case *ast.BasicLit:
+		if x.Kind != token.INT && x.Kind != token.FLOAT {
+			return nil, "its value is not a number"
+		}
+		if r, ok := new(big.Rat).SetString(strings.ReplaceAll(x.Lit, "_", "")); ok {
+			return r, ""
+		}
+		return nil, "its value " + x.Lit + " is not a decimal number"
+	case *ast.UnaryExpr:
+		if x.Op == token.SUB {
+			r, why := c.constRat(x.X, scope, depth)
+			if r == nil {
+				return nil, why
+			}
+			return r.Neg(r), ""
+		}
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO:
+			l, why := c.constRat(x.X, scope, depth)
+			if l == nil {
+				return nil, why
+			}
+			r, why := c.constRat(x.Y, scope, depth)
+			if r == nil {
+				return nil, why
+			}
+			switch x.Op {
+			case token.ADD:
+				return l.Add(l, r), ""
+			case token.SUB:
+				return l.Sub(l, r), ""
+			case token.MUL:
+				return l.Mul(l, r), ""
+			}
+			if r.Sign() == 0 {
+				return nil, "its value divides by zero"
+			}
+			return l.Quo(l, r), ""
+		}
+	case *ast.Ident:
+		if v, ok := scope.Lookup(x.Name).(*types.Var); ok && v.Pkg != nil {
+			return c.letConst(v, depth)
+		}
+	case *ast.SelectorExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			if pn, ok := scope.Lookup(id.Name).(*types.PkgName); ok {
+				if v, ok := pn.Pkg.Scope.LookupLocal(x.Sel).(*types.Var); ok {
+					return c.letConst(v, depth)
+				}
+			}
+		}
+	}
+	return nil, "its value is not a constant number"
+}
+
+// ratString spells a factor: an integer or a decimal when it has one,
+// and the nearest double otherwise.
+func ratString(r *big.Rat) string {
+	if r.IsInt() {
+		return r.Num().String()
+	}
+	for prec := 1; prec <= 30; prec++ {
+		s := r.FloatString(prec)
+		if back, ok := new(big.Rat).SetString(s); ok && back.Cmp(r) == 0 {
+			return s
+		}
+	}
+	f, _ := r.Float64()
+	return strconv.FormatFloat(f, 'g', -1, 64)
 }
 
 // lookupUnit finds the unit a name stands for, resolving an alias of
@@ -299,6 +493,9 @@ func (c *Checker) unitMismatch(op token.Kind, x, y types.Type) string {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 		verb = "cannot compare"
 	}
+	if hint := scaleHint(x, y); hint != "" {
+		return fmt.Sprintf("%s %s and %s: %s", verb, x, y, hint)
+	}
 	return fmt.Sprintf("%s %s and %s: the units differ by %s; %s needs one unit on both sides", verb, x, y, diff, op)
 }
 
@@ -318,4 +515,113 @@ func (c *Checker) foldUnit(e ast.Expr, float bool) (constVal, foldState, bool) {
 	}
 	v, st := c.result(big.NewInt(1), float, e.Pos())
 	return v, st, true
+}
+
+// scaleHint is what a refusal between two units of one dimension at
+// two scales says, f64[m] against f64[km]: how they relate, 1 km is
+// 1000 m, and the rescale that converts. It is "" when the units are
+// two dimensions.
+func scaleHint(x, y types.Type) string {
+	ux, uy := types.UnitOf(x), types.UnitOf(y)
+	fx, vx := ux.Expand()
+	fy, vy := uy.Expand()
+	if !vx.Equal(vy) || fx.Cmp(fy) == 0 {
+		return ""
+	}
+	b, _ := types.Underlying(x).(*types.Basic)
+	if b == nil || b.IsUntyped() {
+		if yb, ok := types.Underlying(y).(*types.Basic); ok && !yb.IsUntyped() {
+			b = yb
+		}
+	}
+	if b == nil || b.IsUntyped() {
+		b = types.Typ[types.F64]
+	}
+	ratio := new(big.Rat).Quo(fy, fx)
+	return fmt.Sprintf("1 %s is %s %s; rescale one side, %s.rescale(x)", uy, ratString(ratio), ux, types.WithUnit(types.Typ[b.Kind], ux))
+}
+
+// rescale checks T.rescale(x), a change of scale (docs/units.md): x's
+// unit and T's are one dimension once every scaled unit is replaced by
+// its definition, and the value is multiplied by the ratio of their
+// factors, computed here exactly and rounded once to T. On an integer
+// the factor is an integer and the multiplication traps on overflow;
+// the way back, which would drop a remainder, is refused. The call is
+// compiled as that multiplication (Info.Erased), or as x when the
+// factor is one.
+func (c *Checker) rescale(callee *operand, e *ast.CallExpr) *operand {
+	t := callee.typ
+	tb, _ := types.Underlying(t).(*types.Basic)
+	if tb == nil || !tb.IsNumeric() {
+		c.errorf(e.At, "rescale is named on a number with its unit, f64[m].rescale(x), and %s is not one", t)
+		return c.invalidOp(e.At)
+	}
+	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		c.errorf(e.At, "%s.rescale takes exactly one argument, the number to rescale", t)
+		return c.invalidOp(e.At)
+	}
+	arg := e.Args[0].Value
+	x := c.valueExpr(arg, nil, "rescale")
+	if x.mode == invalid {
+		return x
+	}
+	xb, _ := types.Underlying(x.typ).(*types.Basic)
+	if xb == nil || !xb.IsNumeric() {
+		c.errorf(x.pos, "%s.rescale takes a number, not %s", t, x.typ)
+		return c.invalidOp(e.At)
+	}
+	if xb.IsUntyped() {
+		// A constant takes T's number with its own unit:
+		// i64[eur_cent].rescale(5 * EUR) rescales an i64[EUR].
+		c.recordType(x, types.WithUnit(types.Typ[tb.Kind], xb.Unit))
+		xb = types.Underlying(x.typ).(*types.Basic)
+	}
+	if xb.Kind != tb.Kind {
+		c.errorf(x.pos, "%s.rescale rescales an %s, and this is %s; rescale changes a unit's scale, not the number, so convert first, x as %s", t, types.Typ[tb.Kind], x.typ, types.WithUnit(types.Typ[tb.Kind], xb.Unit))
+		return c.invalidOp(e.At)
+	}
+	ux, ut := xb.Unit, tb.Unit
+	fx, vx := ux.Expand()
+	ft, vt := ut.Expand()
+	if !vx.Equal(vt) {
+		c.errorf(x.pos, "cannot rescale %s to %s: they are two dimensions, which differ by %s; rescale changes the scale of one dimension, km to m", x.typ, t, vx.Div(vt))
+		return c.invalidOp(e.At)
+	}
+	ratio := new(big.Rat).Quo(fx, ft)
+	base := types.Typ[tb.Kind]
+	if ratio.Cmp(big.NewRat(1, 1)) == 0 {
+		c.info.Erased[e] = arg
+	} else {
+		lit := &ast.BasicLit{At: e.At, Kind: token.INT, Lit: ratString(ratio)}
+		var f Folded
+		if tb.IsFloat() {
+			lit.Kind = token.FLOAT
+			var v float64
+			if tb.Kind == types.F32 {
+				v32, _ := ratio.Float32()
+				v = float64(v32)
+			} else {
+				v, _ = ratio.Float64()
+			}
+			f = Folded{Float: v, IsFloat: true}
+		} else {
+			if !ratio.IsInt() {
+				c.errorf(x.pos, "cannot rescale %s to %s on an integer: 1 %s is %s %s, and the division would drop the remainder; rescale to the smaller unit only, or divide explicitly, (x as %s) / %s", x.typ, t, ux, ratString(ratio), ut, base, ratString(new(big.Rat).Inv(ratio)))
+				return c.invalidOp(e.At)
+			}
+			lo, hi := intRange(tb)
+			if ratio.Num().Cmp(lo) < 0 || ratio.Num().Cmp(hi) > 0 {
+				c.errorf(x.pos, "cannot rescale %s to %s: the factor %s does not fit in %s", x.typ, t, ratio.Num(), base)
+				return c.invalidOp(e.At)
+			}
+			f = Folded{Int: new(big.Int).Set(ratio.Num())}
+		}
+		c.info.Types[lit] = base
+		c.info.Consts[lit] = &f
+		mul := &ast.BinaryExpr{At: e.At, Op: token.MUL, X: arg, Y: lit}
+		c.info.Types[mul] = types.WithUnit(base, ut)
+		c.info.Erased[e] = mul
+	}
+	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{arg}, Conv: "rescale"}
+	return &operand{mode: value, typ: t, pos: e.At}
 }

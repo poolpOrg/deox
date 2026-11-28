@@ -148,6 +148,10 @@ func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg
 		c.checkVariantsArg(tp, fb, arg, pos)
 		return
 	}
+	if types.BitsOf(arg) != nil {
+		c.errorf(pos, "%s is a @bits struct, whose fields are bits of one integer, which %s does not reach: pass %s.bits(), or a struct of the fields' values", arg, fb, "v")
+		return
+	}
 	fields, ok := types.VisibleFields(arg, fb.Pkg)
 	if !ok {
 		c.errorf(pos, "%s is not a struct, and %s asks %s to be one", arg, fb, tp.Name)

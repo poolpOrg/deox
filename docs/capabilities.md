@@ -1,6 +1,8 @@
 # Capabilities per package: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. It is
+Status: a sketch, not a decision. Steps 1 and 2 are built: `@builtin`
+is the standard library's alone, and the checker records what each
+function uses; nothing is enforced yet. It is
 written to find out whether the checker can tell, from the source
 alone, what each dependency of a program can do to the world outside
 it, and refuse a build where a dependency can do more than its
@@ -340,6 +342,14 @@ Each step stands alone, with its own test:
    `inStd`, internal/checker), saying to import the standard package
    instead. Test: a module package that declares one is refused, and
    std still builds. Worth shipping even if nothing else follows.
+
+   *Done.* `checkBuiltinAttr` (internal/checker/builtinattr.go) refuses
+   `@builtin` on any declaration of a package whose directory is not
+   under the standard library's root, and names the std package that
+   offers the same function when there is one (`remove @builtin and
+   call os.env, imported from "os"`). `TestBuiltinOutsideStd` checks
+   both messages, and that the same declaration under std is accepted.
+   SPEC §8.2 says so. This was bug #3.
 2. **The roots table and what each function names.** A new
    internal/checker/caps.go: the table above; a record, per function,
    of what it names (from `Info.Calls`, `Info.Uses`, `Info.FuncRefs`,
@@ -354,6 +364,49 @@ Each step stands alone, with its own test:
    `time.load_zone` fs, `http.get` net, `tar.reader` none); and
    `TestCapsTravelWithCode`, over the generic, closure, interface and
    default-argument cases above across two packages.
+
+   *Done.* internal/checker/caps.go computes, after each package's
+   bodies and effects, a `FuncCaps` for every function: its set, the
+   functions it names with the first place it names each, and its own
+   sites (`unsafe` blocks, `extern "c"` declarations, and for the
+   package, `link` lines, header imports and the initialisers of
+   package-level values), into `Info.Caps`. Names are what an
+   identifier or a selection resolves to, every call's callee, the
+   defaults a call leaves out, the methods a bound asks of a call's or
+   a generic type's type arguments, the `next` of a `for` over an
+   iterator, an operator's method, the drops of values the function
+   owns, and the methods of a value boxed into an interface, which the
+   checker now records in `Info.Boxes` where it accepts the
+   conversion. Sets are a least fixed point within the package; an
+   import's are final by then. The roots table is caps_roots.go: every
+   native of std, of every target, under the capability it acquires or
+   under none, with `sqlite.open_memory` listed as none to stop the
+   walk at it. `clock` and `random` roots (`time.unix_nanos`,
+   `time.local_offset`, `crypto/rand.bytes`, `math/random.entropy`,
+   `os.entropy`) are classified and none until step 6.
+   `TestStdRootsClassified` fails on an unclassified native and on an
+   entry std does not declare; `TestStdCaps` compares the public
+   functions of std that use something, for linux/amd64, with
+   internal/checker/testdata/caps/std.golden (`-update-caps` rewrites
+   it), and checks the cases above by name; `TestCapsTravelWithCode`
+   checks the generic, generic-type, closure, interface and default
+   cases across two packages, each with a twin that uses none.
+
+   What the golden shows that the sketch did not expect:
+   `time.load_zone` reads `$ZONEINFO`, and `os.temp_dir` reads
+   `$TMPDIR`, so both are `process`, and so is everything that makes a
+   temporary file (`os.create_temp`, `os.write_file_atomic`, the
+   archive extractors), and `os/term.colors`, which reads `$TERM`: the
+   open question on the environment below decides whether they stay
+   so. `crypto/tls.build` loads the files a `tls.Config` names
+   (`SSL_CTX_load_verify_locations` and the certificate and key files,
+   classified `fs`), and every context is made by it, so `tls.client`,
+   `tls.dial`, `https.get` and `wss.dial` are `fs net` where
+   `http.get` is `net`. Splitting `build` so that a context with no
+   files names none would make them `net` again.
+   `Command.start` is written over the builtin `rt_spawn`, which is the
+   root; a stream of a `Command` or a `Pipeline` may name a file, so
+   starting one is `fs process`, the same shape as TLS.
 3. **`deox audit`.** cmd/deox/auditcmd.go and its entry in
    cmd/deox/help.go: the report above, every hosted target, `-json`.
    Test: `TestAudit` in cmd/deox over a module in testdata with a

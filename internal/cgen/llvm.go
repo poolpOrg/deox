@@ -1620,6 +1620,10 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		l.assign(plain) // a += b on a type with its own add(): a = a + b
 		return
 	}
+	if sel := l.g.bitsSel(s.LHS); sel != nil {
+		l.bitsAssign(s, sel)
+		return
+	}
 	target := s.LHS
 	if ix, ok := unparen(target).(*ast.IndexExpr); ok && l.g.info.MapStores[ix] != nil {
 		l.mapStore(ix, s.RHS)
@@ -2593,6 +2597,11 @@ func (l *llGen) exprBase(e ast.Expr) string {
 		}
 	case *ast.SelectorExpr:
 		sel := l.g.info.Selections[x]
+		if sel != nil && sel.Bits != nil {
+			// A field of a @bits struct is a value, read out of the
+			// word, and lies nowhere.
+			break
+		}
 		if sel != nil && sel.Kind == checker.SelField && (sel.Raw || sel.Derefs > 0) {
 			p, _ := l.handleField(x, sel, false)
 			return p
@@ -2630,6 +2639,17 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 	case checker.SelConst:
 		return l.expr(sel.Const, sel.Recv) // u32.max: its literal
 	case checker.SelField:
+		if sel.Bits != nil {
+			// The word, located as any field is, and the field's bits.
+			var p string
+			if sel.Raw || sel.Derefs > 0 {
+				p, _ = l.handleField(x, sel, false)
+			} else {
+				p, _ = l.fieldPtr(l.typeOf(x.X), l.exprBase(x.X), selFieldC(x, sel.Field))
+			}
+			bl := l.g.bitsOfRecv(sel.Recv)
+			return l.bitsRead(bl, sel.Bits, l.load(bl.Backing, p))
+		}
 		if sel.Raw || sel.Derefs > 0 {
 			p, ft := l.handleField(x, sel, false)
 			return llVal{t: ft, v: l.load(ft, p), place: true}
@@ -2685,6 +2705,9 @@ func (l *llGen) selector(x *ast.SelectorExpr) llVal {
 
 func (l *llGen) structLit(x *ast.StructLit) llVal {
 	t := l.g.subst(l.typeOf(x))
+	if types.BitsOf(t) != nil {
+		return l.bitsLit(x, t)
+	}
 	p := l.allocaFor(t, "lit")
 	st, ok := types.Underlying(t).(*types.Struct)
 	if !ok {
@@ -3710,6 +3733,9 @@ func minLit(bits int) string {
 // Calls
 
 func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
+	if inner := l.g.info.Erased[x]; inner != nil {
+		return l.expr(inner, want) // T.rescale(x): x times a factor
+	}
 	ci := l.g.info.Calls[x]
 	if ci == nil {
 		l.errorf("%s: the llvm backend cannot resolve this call", x.At)
@@ -3739,6 +3765,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.intOp(x, ci)
 	case checker.CallEnumOp:
 		return l.enumOp(x, ci)
+	case checker.CallBitsOp:
+		return l.bitsOp(x, ci)
 	case checker.CallDefault:
 		t := l.g.subst(ci.ConvType)
 		if l.isScalar(t) {

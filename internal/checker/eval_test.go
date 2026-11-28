@@ -1,0 +1,217 @@
+package checker
+
+import (
+	"hash/crc32"
+	"hash/crc64"
+	"strings"
+	"testing"
+
+	"github.com/poolpOrg/deox/internal/ast"
+)
+
+// evalAll checks src and evaluates each of its package-level values
+// afresh, by name: the value, or why there is none.
+func evalAll(t *testing.T, src string) (map[string]*Value, map[string]*EvalError, map[string]int64) {
+	t.Helper()
+	info, errs := Check(Config{StdRoot: stdRoot}, "eval.dx", []byte(src))
+	for _, e := range errs {
+		t.Fatalf("%v", e)
+	}
+	ev := newEvaluator(info)
+	vals, why, steps := map[string]*Value{}, map[string]*EvalError{}, map[string]int64{}
+	for _, p := range info.Packages {
+		for _, d := range info.Decls[p] {
+			if d.Var == nil {
+				continue
+			}
+			name := d.Var.Name()
+			if !p.IsMain {
+				name = p.Path + "." + name
+			}
+			v, err := ev.global(d.Var)
+			vals[name], why[name] = v, err
+			if g := ev.globals[d.Var]; g != nil {
+				steps[name] = g.steps
+			}
+		}
+	}
+	return vals, why, steps
+}
+
+// TestEvalTables evaluates the tables of the standard library that are
+// computed by a function, and compares each with the same table
+// computed by Go.
+func TestEvalTables(t *testing.T) {
+	vals, why, steps := evalAll(t, `import "hash"
+import "compress/bzip2"
+import "compress/flate"
+
+fn main() {}
+`)
+	crc32Of := crc32.MakeTable(crc32.IEEE)
+	crc64Of := crc64.MakeTable(crc64.ECMA)
+	want := map[string]func(i int) uint64{
+		"hash.crc32_of": func(i int) uint64 { return uint64(crc32Of[i]) },
+		"hash.crc64_of": func(i int) uint64 { return crc64Of[i] },
+		"hash.crc32_wide": func(i int) uint64 {
+			c := crc32Of[i%256]
+			for k := 0; k < i/256; k++ {
+				c = crc32Of[c&0xFF] ^ c>>8
+			}
+			return uint64(c)
+		},
+		"hash.crc64_wide": func(i int) uint64 {
+			c := crc64Of[i%256]
+			for k := 0; k < i/256; k++ {
+				c = crc64Of[c&0xFF] ^ c>>8
+			}
+			return c
+		},
+		"compress/bzip2.crc_of": func(i int) uint64 {
+			c := uint32(i) << 24
+			for range 8 {
+				if c&0x80000000 != 0 {
+					c = c<<1 ^ 0x04C11DB7
+				} else {
+					c <<= 1
+				}
+			}
+			return uint64(c)
+		},
+	}
+	for _, name := range []string{"hash.crc32_of", "hash.crc32_wide", "hash.crc64_of", "hash.crc64_wide", "compress/bzip2.crc_of", "compress/flate.len_sym", "compress/flate.dist_sym"} {
+		v := vals[name]
+		if v == nil {
+			t.Errorf("%s is not computed: %v", name, why[name])
+			continue
+		}
+		t.Logf("%s: %d steps", name, steps[name])
+		f := want[name]
+		if f == nil {
+			continue
+		}
+		for i, el := range v.Elems {
+			if el.Bits != f(i) {
+				t.Errorf("%s[%d] = %#x, want %#x", name, i, el.Bits, f(i))
+				break
+			}
+		}
+	}
+	// flate's tables against their definition: the code of each
+	// length 3..258, and of each distance, the near ones directly and
+	// the far ones by their high bits.
+	lenBase := []int{3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258}
+	lenSym := vals["compress/flate.len_sym"]
+	for n := 3; n <= 258 && lenSym != nil; n++ {
+		s := 0
+		for s+1 < len(lenBase) && lenBase[s+1] <= n {
+			s++
+		}
+		if n == 258 {
+			s = 28
+		}
+		if got := lenSym.Elems[n].Bits; got != uint64(s) {
+			t.Errorf("len_sym[%d] = %d, want %d", n, got, s)
+			break
+		}
+	}
+}
+
+// TestEvalLeftToStartup: what the evaluator does not compute, and why.
+// Each is a value initialised at start-up, as before.
+func TestEvalLeftToStartup(t *testing.T) {
+	saved := evalMaxSteps
+	evalMaxSteps = 100_000
+	defer func() { evalMaxSteps = saved }()
+	vals, why, _ := evalAll(t, `let mut counter: int = 0
+
+fn grow(n: u8) -> u8 { return n * 2 }
+fn noisy(n: int) -> int {
+    print("hi")
+    return n
+}
+fn spin(n: u64) -> u64 {
+    let mut x: u64 = 0
+    for i in 0..n { x = u64.wrapping_add(x, i) }
+    return x
+}
+fn reads() -> int { return counter + 1 }
+fn index(i: size) -> u8 {
+    let t: [3]u8 = [1, 2, 3]
+    return t[i]
+}
+fn deep(n: int) -> int {
+    if n == 0 { return 0 }
+    return deep(n - 1) + 1
+}
+
+let ok: u8 = grow(100)
+let trapped: u8 = grow(200)
+let effect: int = noisy(1)
+let slow: u64 = spin(1_000_000)
+let quick: u64 = spin(1_000)
+let mutable: int = reads()
+let outside: u8 = index(3)
+let nested: int = deep(5000)
+let shallow: int = deep(50)
+
+fn main() {}
+`)
+	if v := vals["ok"]; v == nil || v.Bits != 200 {
+		t.Errorf("ok is %v (%v), want 200", v, why["ok"])
+	}
+	if v := vals["quick"]; v == nil || v.Bits != 499500 {
+		t.Errorf("quick is %v (%v), want 499500", v, why["quick"])
+	}
+	if v := vals["shallow"]; v == nil || v.Bits != 50 {
+		t.Errorf("shallow is %v (%v), want 50", v, why["shallow"])
+	}
+	for name, want := range map[string]string{
+		"trapped": "a multiplication overflows",
+		"effect":  "print is a builtin",
+		"slow":    "more than 100000 steps",
+		"mutable": "counter is not a constant",
+		"outside": "an index out of bounds",
+		"nested":  "calls nest more than 1000 deep",
+	} {
+		if vals[name] != nil {
+			t.Errorf("%s was computed", name)
+			continue
+		}
+		if e := why[name]; e == nil || !strings.Contains(e.Msg, want) {
+			t.Errorf("%s: %v, want %q", name, e, want)
+		}
+	}
+	// The chain names the calls, innermost last.
+	if e := why["trapped"]; e != nil && (len(e.Chain) != 1 || e.Chain[0].Func != "grow") {
+		t.Errorf("trapped: the chain is %v, want grow", e.Chain)
+	}
+}
+
+// TestEvalRecorded: only an initialiser that calls a function is
+// recorded for the backends, which lay out the others themselves.
+func TestEvalRecorded(t *testing.T) {
+	info, errs := Check(Config{StdRoot: stdRoot}, "eval.dx", []byte(`fn twice(n: int) -> int { return n * 2 }
+
+let lit: int = 4
+let call: int = twice(lit)
+let mut changing: int = twice(3)
+
+fn main() { changing += call }
+`))
+	for _, e := range errs {
+		t.Fatalf("%v", e)
+	}
+	got := map[string]*Value{}
+	for _, d := range info.Decls[info.Packages[len(info.Packages)-1]] {
+		if d.Var != nil {
+			got[d.Var.Name()] = info.Values[d.Decl.(*ast.ValueDecl).Value]
+		}
+	}
+	if got["call"] == nil || got["call"].Bits != 8 {
+		t.Errorf("call is %v, want 8", got["call"])
+	}
+	if got["lit"] != nil || got["changing"] != nil {
+		t.Errorf("lit or changing is recorded: %v %v", got["lit"], got["changing"])
+	}
+}

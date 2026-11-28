@@ -365,7 +365,10 @@ type Named struct {
 	methods    map[string]*Func
 	Attrs      map[string]bool
 	// Align is the n of @align(n) on a @c struct, 0 without one.
-	Align     int64
+	Align int64
+	// Bits is the layout of a @bits struct, nil for any other type
+	// (bits.go).
+	Bits      *BitsLayout
 	instances map[string]*Named
 	assoc     map[string]Type
 	assocFns  map[string]*Func // functions declared on the type: T.name(...)

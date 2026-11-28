@@ -99,7 +99,7 @@
 <tr><td><a href="net.websocket.html">net/websocket</a></td><td>WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.</td></tr>
 <tr><td><a href="net.wss.html">net/wss</a></td><td>WebSocket over TLS: a client for wss:// URLs, which is <code>websocket</code> with <code>tls</code> underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports <code>websocket</code> and links no TLS library.</td></tr>
 <tr><td><a href="os.html">os</a></td><td>The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.</td></tr>
-<tr><td><a href="os.process.html">os/process</a></td><td>Child processes: run one to completion with its output captured, or spawn one and talk to it through its standard streams.</td></tr>
+<tr><td><a href="os.process.html">os/process</a></td><td>Child processes: run one to completion with its output captured, spawn one and talk to it through its standard streams, or run a pipeline of them, wired as a shell wires <code>a | b &gt; f</code>, where a failure in any stage is an Error.</td></tr>
 <tr><td><a href="os.pty.html">os/pty</a></td><td>Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.</td></tr>
 <tr><td><a href="os.term.html">os/term</a></td><td>The terminal a program runs in: whether there is one, its size, raw mode, a password read without echo, and the few escape sequences that colour text and move the cursor.</td></tr>
 <tr><td><a href="path.html">path</a></td><td>Slash-separated paths, as strings; nothing here touches the file system.</td></tr>

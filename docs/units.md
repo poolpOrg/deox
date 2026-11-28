@@ -1,7 +1,7 @@
 # Units of measure: a design sketch
 
-Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the *Done* paragraphs say
+Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the *Done* paragraphs say
 what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
@@ -395,6 +395,34 @@ Each step stands alone, with its own test:
    rad, EUR to eur_cent on `i64` with overflow trapping, the reverse
    refused on integers; the factor exact under docs/literals.md's
    first step.
+
+   *Done.* A unit declaration's expression may hold a factor, number
+   literals (`ast.UnitNum`) and the names of package-level `let`s of
+   constant numbers, which `letConst` in internal/checker/units.go
+   folds exactly, following other such lets across packages, so that
+   `unit deg = (math.pi / 180.0) * rad` reads std/math's `pi`. A factor
+   other than one makes a scaled unit: a `types.UnitSym` with `Factor`,
+   a `big.Rat` with the scales of the units it names folded in, and
+   `Def`, its vector over units that are not scaled; its own vector is
+   itself, so `f64[km]` and `f64[m]` are two types.
+   `types.UnitVec.Expand` replaces the scaled units of a vector by
+   their definitions. A factor that is not positive, not constant, or
+   written anywhere but a unit's declaration (`f64[1000 * m]`) is
+   refused. `T.rescale(x)` is a conversion named on the type
+   (`Checker.rescale`): the two units expand to one vector, the ratio
+   of their factors is computed exactly and rounded once to `T`, and
+   the call is recorded in `Info.Erased` as `x` times that factor, a
+   multiplication the checker builds with its value in `Info.Consts`,
+   which both backends compile as any other and which, on an integer,
+   traps on overflow; a ratio below one on an integer is refused. The
+   refusals between two scales of one dimension, a sum, a comparison,
+   an assignment or `as`, say how they relate, `1 km is 1000 m`, and
+   name the rescale. Tested by ok/rescale.dx under both backends in
+   `TestPrograms` and `TestLLVMBackend` (km to m, km/h to m/s, deg to
+   rad, mm to m on an `f32`, EUR to eur_cent on an `i64`, and the
+   overflow trap with the argument `overflow`), and by err/rescale.dx
+   for the refusals. The tree-sitter grammar does not read a factor
+   yet.
 3. **Unit parameters and `math.sqrt`.** `[U: unit]`, inference by
    matching, one instance per function whatever its units; `sqrt` in
    std/math/math.dx generic in `U`. Test: `mean` over metres and

@@ -203,10 +203,20 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..kill":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int e = dx_rt_kill((int)p_pid, ((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
-	case "process.Command.start":
+	case "process..rt_spawn":
+		// The streams are the codes of process.stream_code, which are
+		// the runtime's DX_STREAM_* and descriptors (deox_sys.h).
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int pid, in_fd, out_fd, err_fd; int e = dx_rt_spawn(self.m_cmd, (dx_list_raw *)&self.m_args, self.m_dir, (dx_list_raw *)&self.m_env, &pid, &in_fd, &out_fd, &err_fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ pid, in_fd, out_fd, err_fd } } };",
+		body = fmt.Sprintf("int streams[3] = { (int)p_in_code, (int)p_out_code, (int)p_err_code }, fds[3], pid;\n\tint e = dx_rt_spawn(p_c.m_cmd, (dx_list_raw *)&p_c.m_args, p_c.m_dir, (dx_list_raw *)&p_c.m_env, streams, &pid, fds);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ pid, fds[0], fds[1], fds[2] } } };",
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+	case "process..rt_pipe":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("int fds[2]; int e = dx_rt_pipe(fds);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = ((dx_int)fds[0] << 32) | (dx_int)(uint32_t)fds[1] } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+	case "process..rt_file":
+		body = fmt.Sprintf("return (%s){ (int)p_fd };", g.cType(sig.Result))
+	case "process..rt_fd":
+		body = "return (dx_int)p_f.fd;"
 	case "process.Child.pid":
 		body = "return self.pid;"
 	case "process.Child.stdin", "process.Child.stdout", "process.Child.stderr":
@@ -485,7 +495,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.close":
 		body = "if (self.fd >= 0) dx_rt_close(self.fd);\n\tif (self.stop) dx_chan_drop(self.stop);"
-	case "sync..mutex":
+	case "sync..mutex", "task..cell":
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v; return (%s){ c };", rt, rt)
 	case "sync.Mutex.lock":
@@ -504,6 +514,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "sync.AtomicInt.cell":
 		// The rest of AtomicInt is std/sync over std/atomic.
 		body = "return &self.p->v;"
+	case "task..launch":
+		// The closure moves into the task, which drops it when it ends.
+		body = "dx_spawn_scoped((dx_task_closure){ p_f.env, p_f.fn, p_f.drop }, p_running.p, p_cancel.p);"
+	case "task..cancelled":
+		body = "dx_atomic *a = dx_task_scope();\n\treturn a != NULL && __atomic_load_n(&a->v, __ATOMIC_SEQ_CST) != 0;"
 	case "sync..wait_group":
 		body = fmt.Sprintf("return (%s){ dx_wg_new() };", g.cType(sig.Result))
 	case "sync.WaitGroup.add":

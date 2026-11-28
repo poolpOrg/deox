@@ -1,9 +1,10 @@
 # Compile-time evaluation: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. Part
-of what it builds on is in: a package-level value whose initialiser is
-a constant expression is already emitted as static data (below, "What
-exists today"). It is written to find out whether the generated tables
+Status: a sketch, not a decision; step 1 of "How it would be built" is
+done, and its *Done* paragraph says what was built and how it is
+tested. What it builds on was in before: a package-level value whose
+initialiser is a constant expression is emitted as static data (below,
+"What exists today"). It is written to find out whether the generated tables
 of the standard library can be computed by the compiler from ordinary
 deoxlang functions, with one answer on every target, and what that
 would cost the checker.
@@ -331,6 +332,70 @@ In order, each step shipping on its own:
    bytes when built for `linux/amd64`, `none/arm64` and `wasi/wasm32`;
    an impure initialiser, one that traps and one that runs out of
    steps, each left in the initialiser and behaving as before.
+
+   *Done.* `internal/checker/eval.go` is an interpreter over the
+   checked program. After a check with no error, every package-level
+   `let` whose initialiser calls a function with a body is evaluated,
+   and what it computes is recorded in `Info.Values`, keyed by the
+   initialiser (a map of its own rather than `Info.Consts`, which
+   holds the scalars folded under SPEC §4.2). `Gen.constGlobal` lays
+   it out when its own constant folding cannot, so it is static data
+   in both backends exactly as a literal table is, and the package
+   initialiser no longer mentions it. The values are integers of up to
+   64 bits with §4.3's traps, its mixed comparisons, `size ± offset`,
+   `as`, `truncate`, `saturate` and the wrapping, saturating and
+   checked forms, `bool`, `rune`, and arrays, tuples, structs and
+   payload enums of them; the code is blocks, `let` with tuple
+   patterns, assignments and compound assignments to locals, elements
+   and fields, `if`, `if let`, `while`, `while let`, `loop`, `for` over
+   ranges and arrays with labels, `match` with guards and every
+   pattern but a struct's, calls of functions and of methods by value,
+   by `mut` (the caller's storage, changed in place) and by `own`,
+   generic instances with their bindings, operators a type defines,
+   and units erased. Reading another package-level value evaluates it
+   on its own budget, once. A struct's default is its fields'; an
+   enum's is left alone, since the backends still emit it as zeroed
+   memory (SPEC §11.2).
+
+   Purity is not computed ahead: the interpreter implements only pure
+   operations, and anything else ends the evaluation, which is sound
+   because with constant arguments the path taken is the one the
+   program would take at start-up. A builtin, a foreign function, a
+   package-level `mut`, a value that is not a constant, a float, a
+   string, a closure, `defer`, a call through an interface, a trap, a
+   call nested more than 1000 deep, more than 256 MiB of aggregates or
+   more than 10^7 steps leaves the value to the initialiser, as
+   before. The budget is set from the measurement this step asked for:
+   the interpreter runs some ten million steps a second on a busy
+   machine, a third of its time in Go's collector, and the tables take
+   4128 (`len_sym`), about 28000 (`crc32_of`, `crc64_of`, `crc_of`),
+   66835 (each `_wide`) and 687127 (`dist_sym`) steps. So the sketch's
+   10^8 would be ten seconds spent on every build of a program with a
+   `let` that is too slow to compute, before it is computed at
+   start-up anyway; 10^7 is a second. Step 2's `const` asks for its
+   value, and is where 10^8 and `@steps(n)` belong; whether the speed
+   calls for a compiled form is left to the measurements of steps 4
+   and 7.
+
+   Tests: `TestStaticData` builds a program that imports `std/hash`,
+   `bzip2` and `flate` for `linux/amd64`, `none/arm64` and
+   `wasi/wasm32`, and checks that each of the seven tables is read-only
+   static data, initialised by nothing, and the same text for the
+   three targets; it checks that every value of `evalsame.dx` is
+   static, and that `evaltrap.dx`'s value with an effect and its value
+   that traps stay in the initialiser, in order. `TestPrograms` runs
+   both: `evalsame.dx` prints each value computed by the compiler next
+   to the same call made at run time, under both backends
+   (`TestLLVMBackend` too), and `evaltrap.dx` prints what its
+   initialiser printed and traps with the multiplication's message.
+   In the checker, `TestEvalTables` compares the tables with Go's
+   `hash/crc32` and `hash/crc64` and with their definitions,
+   `TestEvalLeftToStartup` the reason given for a trap, an effect, a
+   spent budget (lowered for the test), a `mut` read, an index out of
+   bounds and a recursion too deep, with the chain of calls, and
+   `TestEvalRecorded` that only a value that calls a function is
+   recorded. `TestScalarConstants` now counts its `twice(21)` among the
+   constants.
 2. **`const`.** The declaration in `internal/parser` and
    `internal/ast` (`ValueDecl` gains `Const`), the errors above, and
    `@steps(n)` in the attribute set of `internal/checker/checker.go`

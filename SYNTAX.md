@@ -163,6 +163,8 @@ pub type Port = u16               // distinct named type, not an alias
 pub unit m                        // a base unit: a dimension of its own (docs/units.md)
 pub unit N = kg * m / s**2        // an alias of a unit expression
 unit rad = 1                      // an alias of no unit at all
+unit km = 1000 * m                // a scaled unit: a symbol of its own, 1000 m
+unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants
 ```
 
 A binding is declared with `let`, and one that changes with `let mut`:
@@ -822,6 +824,20 @@ select {
 `select` is not a loop: `break` and `continue` inside a case refer to the
 enclosing loop.
 
+A task scope (`import "task"`, SPEC §6.1) is a value bound by `with`
+whose tasks end at its brace. `s.start` is its spawn, since `spawn` is
+a keyword; each closure returns a `Result`, and its value comes back
+through the handle `start` returns:
+
+```
+with s = task.scope() {
+    let a = s.start(fn() { return fetch(u1) })
+    let b = s.start(fn() { return fetch(u2) })
+    s.wait()?                           // the first error, if any
+    use(a.take(), b.take())
+}                                       // left early: cancelled and joined
+```
+
 ## 12. Unsafe and foreign code
 
 ```
@@ -921,6 +937,7 @@ A concurrent word counter over files (`examples/wordcount.dx`).
 import "os"
 import "io"
 import "strings"
+import "task"
 
 enum CountError {
     Io(io.Error)
@@ -946,21 +963,23 @@ fn count_words(path: string) -> Result[size, CountError] {
 
 fn main() -> Result[(), Error] {
     let args = os.args()
-    let paths = args[1..]
-    let results = chan (string, Result[size, CountError])(paths.len())
-
-    for p in paths {
-        let path = p.copy()
-        let out = results.copy()
-        spawn fn() {
-            let n = count_words(path)
-            out <- (path, n)
+    let mut counts = List[task.Handle[(string, Result[size, CountError])]]()
+    with s = task.scope() {
+        for p in args[1..] {
+            let path = p.copy()
+            // A file that cannot be counted is a line of the report,
+            // not a failure of the scope: its Result is the task's value.
+            counts.push(s.start(fn() {
+                let n = count_words(path)
+                return Ok((path.copy(), n))
+            }))
         }
+        s.wait()?
     }
 
     let mut total: size = 0
-    for _ in 0..paths.len() {
-        let (path, r) = <-results or break
+    for h in counts.into_iter() {
+        let (path, r) = h.take()
         match r {
             Ok(n)  => { total += n; print(f"{path}: {n}") }
             Err(e) => print(f"{path}: {e}")
@@ -1054,6 +1073,9 @@ fallback  or
   `+ - %` and a comparison and none beside `*` and `/`, and a unit's
   name is the constant one of that unit: `x * m` attaches a unit,
   `(d / m) as f64` and `d as f64` strip one, `x as f64[m]` attaches one.
+  A change of scale is named on the type it goes to:
+  `f64[m].rescale(trip)` of an `f64[km]` multiplies by 1000, and
+  `i64[eur_cent].rescale(price)` of an `i64[EUR]` by 100.
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
   `i32.checked_sub(a, b)`, each for `add`, `sub` and `mul`.
@@ -1128,6 +1150,7 @@ A file-level attribute is the first non-comment line of the file.
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
+@bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates; not checked yet
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic; not checked yet
@@ -1185,6 +1208,16 @@ real size and every field's offset in the message, so a struct written
 to match a format, a device or a C header is checked where it is
 declared. `deox bind` writes them on every struct it binds, from the
 layout clang reports. On a struct without `@c` they are refused.
+
+`@bits(uN)` before a struct, N one of 8, 16, 32, 64 and 128, makes it
+one integer whose fields are bit ranges, placed from bit 0 up in the
+order written and filling the integer exactly (SPEC §3.5). A field's
+type is `bool`, a fixed-width integer, a payload-free enum of a power of
+two variants, another `@bits` struct, or a width written as a type,
+`u1` to `u127` or `i2` to `i127`, which is a type nowhere else. Gaps are
+fields named `_`. `T.from_bits(raw)` and `v.bits()` convert from and to
+the integer. `@size(n)` may state a `@bits` struct's size, and
+`@offset(n)`, a byte offset, is refused on its fields.
 
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function

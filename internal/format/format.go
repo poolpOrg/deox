@@ -536,6 +536,8 @@ func unitExpr(e ast.UnitExpr) string {
 		return strings.Join(x.Path, ".")
 	case *ast.UnitOne:
 		return "1"
+	case *ast.UnitNum:
+		return x.Lit
 	case *ast.UnitOp:
 		return unitExpr(x.X) + " " + x.Op.String() + " " + unitExpr(x.Y)
 	case *ast.UnitPow:

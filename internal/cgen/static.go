@@ -126,8 +126,105 @@ func (g *Gen) constGlobal(v *types.Var) *constVal {
 		return nil
 	}
 	c := g.constExpr(vd.Value, v.Type)
+	if c == nil {
+		if val := g.info.Values[vd.Value]; val != nil {
+			// Computed by the checker (docs/consteval.md).
+			c = g.constValue(val, v.Type)
+		}
+	}
 	g.constGlobals[v] = c
 	return c
+}
+
+// constValue lays out a value the checker computed as a constant of
+// type t, nil when this backend cannot hold it as static data.
+func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		if u.Kind == types.Bool {
+			return &constVal{kind: constBool, b: val.Bits != 0}
+		}
+		bits, signed, ok := intLimits(u)
+		if !ok || bits > 64 {
+			return nil
+		}
+		n := new(big.Int).SetUint64(val.Bits)
+		if signed {
+			n.SetInt64(int64(val.Bits))
+		}
+		return constInteger(n, u)
+	case *types.Array:
+		if int64(len(val.Elems)) != u.Len {
+			return nil
+		}
+		if u.Len > 0 && zeroBytes(u.Elem) && allZero(val) {
+			return &constVal{kind: constStruct, agg: true}
+		}
+		c := &constVal{kind: constArray, agg: true}
+		for _, el := range val.Elems {
+			if !c.add(g.constValue(el, u.Elem)) {
+				return nil
+			}
+		}
+		return c
+	case *types.Tuple:
+		if len(u.Elems) == 0 || len(val.Elems) != len(u.Elems) {
+			return nil
+		}
+		c := &constVal{kind: constTuple, agg: true}
+		for i, el := range val.Elems {
+			if !c.add(g.constValue(el, u.Elems[i])) {
+				return nil
+			}
+		}
+		return c
+	case *types.Struct:
+		if len(val.Elems) != len(u.Fields) {
+			return nil
+		}
+		c := &constVal{kind: constStruct, agg: true}
+		for i, f := range u.Fields {
+			if !c.add(g.constValue(val.Elems[i], f.Type)) {
+				return nil
+			}
+			c.names = append(c.names, fieldC(f.Name))
+		}
+		return c
+	case *types.Enum:
+		en, ok := t.(*types.Named)
+		if !ok || val.Tag < 0 || val.Tag >= len(u.Variants) {
+			return nil
+		}
+		if _, niche := g.optNiche(en); niche {
+			return nil
+		}
+		vr := u.Variants[val.Tag]
+		if len(val.Elems) != len(vr.Fields) {
+			return nil
+		}
+		c := &constVal{kind: constEnum, variant: vr, agg: true}
+		for i, f := range vr.Fields {
+			if !c.add(g.constValue(val.Elems[i], f.Type)) {
+				return nil
+			}
+			c.names = append(c.names, fieldName(f, i))
+		}
+		return c
+	}
+	return nil
+}
+
+// allZero reports whether every number in v is zero.
+func allZero(v *checker.Value) bool {
+	if v.Bits != 0 || v.Tag != 0 {
+		return false
+	}
+	for _, el := range v.Elems {
+		if !allZero(el) {
+			return false
+		}
+	}
+	return true
 }
 
 // constExpr evaluates e as a constant of type want, nil when it is not

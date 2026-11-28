@@ -202,7 +202,17 @@ fail, which changes nothing a program can observe. The proofs are:
   `v < xs.len() - k` says `v + k < xs.len()`, as
   `for v in 0..xs.len() - k` does, since the subtraction traps when
   `xs` is shorter than `k`; `v <= xs.len() - k` and `..=` say one
-  less. `let w = v` and `w = v` give `w` what is known of `v` there.
+  less, and `v + k <= xs.len()` for `k` of at least 1 says
+  `v + k - 1 < xs.len()`. `let w = v` and `w = v` give `w` what is
+  known of `v` there.
+- **A load or a store of `N` lanes** (`Simd[T, N].load(xs, v)`,
+  `x.store(&xs, v)`, below) is the `N` indices `v` to `v + N - 1` at
+  once, under the same facts: proven by `v + k < xs.len()` with `k` of
+  at least `N - 1`, which is what `v + N <= xs.len()` says, or by
+  `v + k < c` with `c + N - 1 - k` no greater than the length of a fixed
+  array, or by a constant `v` of at most that length less `N`. The
+  slice is `xs`, `&xs`, or a whole view of one, `xs[..]` or `&xs[..]`;
+  a store's `&xs` changes `xs`'s elements and not its length.
 
 What a test says holds from the test to the first statement that could
 change `v` or the length of `xs`: an assignment to either, `&v` or
@@ -216,7 +226,8 @@ another variable, a test on another collection: each keeps its check.
 An index the source proves out of range is an error, not a check that
 will trap: a constant index or slice past the end of a fixed array; an
 index under a test that puts it past the end, `xs[i]` under
-`if i >= xs.len()`; the variable of a loop that goes past the end on a
+`if i >= xs.len()`; a load or a store at a constant offset whose lanes
+go past the end of a fixed array; the variable of a loop that goes past the end on a
 round the body cannot skip, `for i in 0..=xs.len() { xs[i] }` or
 `for i in 0..5 { a[i] }` on a `[3]T`, when the index is evaluated on
 every round and nothing in the body leaves the loop early.
@@ -1278,9 +1289,26 @@ with a unit has the arithmetic but is not `numeric`: a generic body
 checked once could not tell that a square metre is not a metre.
 Units are erased before code generation: `f64[m]` is a `double` to
 both backends, to C and to a debugger, so a program with units
-compiles to the code of the same program without them. Scaled units,
-`unit km = 1000 * m` and `rescale`, unit parameters and `std/units/si`
-are the sketch's later steps and are refused until built.
+compiles to the code of the same program without them.
+
+A **scaled unit**, `unit km = 1000 * m`, `unit eur_cent = EUR / 100`
+or `unit deg = (math.pi / 180.0) * rad`, is a symbol of its own:
+`f64[km]` and `f64[m]` are two types, and `+`, a comparison, an
+assignment or `as` between them is refused with how they relate, `1
+km is 1000 m`, and the edit, `f64[m].rescale(x)`. Its factor is
+positive and constant: number literals and package-level `let`s of
+constant numbers, joined by `*`, `/` and `**`; a number has no other
+place in a unit, so `f64[1000 * m]` is refused. `T.rescale(x)` changes
+the scale: `x`'s unit and `T`'s are one dimension once every scaled
+unit is replaced by its definition, and the value is multiplied by the
+ratio of their factors, computed exactly and rounded once to `T`, so
+`f64[m / s].rescale(v)` of an `f64[km / h]` multiplies by 1000/3600.
+The number is not converted, `T` and `x` are one numeric type, and a
+constant `x` takes `T`'s. On an integer the ratio is an integer and the
+multiplication traps on overflow (§4.3); a ratio below one, the way
+from cents back to euros, is refused, since it would drop a remainder.
+Unit parameters and `std/units/si` are the sketch's later steps and
+are refused until built.
 
 ### 3.4 Default arguments and variadic parameters
 
@@ -1367,6 +1395,52 @@ of functions differed by one trailing option: `assert(cond)` has a
 default message, `gzip.decompress` and `zlib.decompress` a default
 output limit, and `path.join` and `winpath.join` take any number of
 elements.
+
+### 3.5 Bit-field structs
+
+`@bits(uN) struct T { ... }`, with N one of 8, 16, 32, 64 and 128, is
+one integer whose fields are bit ranges (docs/layout.md): placed from
+the least significant bit up, in the order written, their widths adding
+up to N exactly, which the checker holds them to and, when they do not,
+says by how many bits and which field to add or narrow. A field is a
+`bool` (one bit); a width, `u1` to `u127` or `i2` to `i127`; a
+fixed-width integer, `u8` to `u128` or `i8` to `i128`, at its own width;
+a payload-free enum of a power of two variants, at the width of its
+ordinal (§3.2), so that every pattern of its bits is a variant; or
+another `@bits` struct, at the width of its integer. A gap is a field
+named `_`, as many as needed, which is never read, written or named in
+a literal.
+
+A width is not a type: `u40` is written only as the type of a field of
+a `@bits` struct, and anywhere else is refused with the standard type
+to write. The field reads as the smallest standard integer that holds
+it, `u40` as a `u64` and `i12` as an `i16`, sign-extended. A write is a
+narrowing conversion (§4.4): a value the width does not hold traps,
+leaving the integer as it was, and a constant that it does not hold is
+a compile error; keeping the low bits is written out, `x & 0xFF`. A
+compound assignment, `e.avail += 1`, is the assignment `e.avail =
+e.avail + 1`, and is refused where its target is an element, which it
+would locate twice. `T.from_bits(raw)` makes a value of the integer,
+`v.bits()` gives it back, `_` bits included; every pattern is a value,
+so neither can fail. A literal names every field but the `_` ones, which
+are zero; every other write keeps them, so a reserved bit that hardware
+set is written back as it was.
+
+A field of a `@bits` struct is bits of an integer and has no address:
+`&v.f` is refused, and a field of a `@bits` field is changed by
+assigning the field whole, which the error says how to write. A `@bits`
+struct has no pattern, no reflected fields and no type parameters, and
+takes neither `@c`, `@packed`, `@align` nor `@arena`. It is its
+integer: trivially copyable, equal when the integers are, `_` bits
+included, `@size(n)` states its size, the integer's, and it has C's
+representation of a struct of that integer, so it may be a field of a
+`@c` struct and cross a foreign call (§9), where every supported ABI
+passes it as it passes the integer.
+
+Implementation status: in. Both backends lay the struct out as C's
+`struct { uintN_t m_bits; }`; a read is a shift and a mask of the
+member, a write a mask, a shift and an or, never C's bit-fields, whose
+order is the ABI's.
 
 ## 4. Numerics
 
@@ -1543,7 +1617,10 @@ language pleasant to write.
   which has `& | ^ !`, `any`, `all`, `count`, `bits`, `first` and
   `m.choose(a, b)`, each lane from `a` where the mask is set. A mask is
   not a `bool`. `v[i]` is a lane, to read or to assign, with its index
-  checked. `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
+  checked. `Simd[T, N].load(xs, i)` reads `xs[i..i + N]` from a slice of
+  `T` and `v.store(&ys, i)` writes it, each with one check,
+  `i + N <= len`, which traps as an index does and goes where the
+  source proves it (§2.6). `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
   back; `v as Simd[U, N]` converts each lane under §4.4, trapping where one
   does not fit, and `truncate` and `saturate` are named on the type. A
   number beside a vector is refused with the splat to write, `v *
@@ -1853,6 +1930,35 @@ Consequences: a task can call C and block in it, recursion works, debuggers
 show an ordinary backtrace, and there are no coloured functions. Stackless
 state machines (Rust async) are explicitly rejected.
 
+**A task scope gives tasks a lexical lifetime** (std/task,
+docs/scopes.md). A `task.Scope[E]` is bound by `with`, and the tasks
+started through it are its children; `task.scope()` is a
+`Scope[Error]`. `s.start(f)`, the scope's spawn (`spawn` itself is a
+keyword), runs the closure `f`, a `fn() -> Result[T, E]`, as a task and
+returns a `task.Handle[T]`. The closure captures as a spawned one does:
+by move, each capture shareable, and a function value with an
+environment is refused; the captured values are marked shared when
+the closure is made. Unlike a spawned closure's, its body cannot move
+a capture out, since its environment drops what it captured: it
+returns a copy. `s.wait()` takes the scope by own, parks until
+every child has ended, and returns `Ok` or the first error a child
+returned; the first child to fail cancels its siblings, and the errors
+after it are dropped. `h.take()` takes the handle by own and returns the
+child's value; it panics when the child failed or has not ended, so it
+is called after `s.wait()?`. A block left without `wait`, by `?`,
+`return`, `break` or `continue`, runs the scope's destructor, which
+cancels the children, waits for them and drops what they returned.
+Cancellation is seen by asking: `task.check()` returns
+`Err(task.Error.Cancelled)` in a task of a cancelled scope and
+`task.cancelled()` says so as a bool, both false outside a scope; no
+parking operation observes it yet. A child's result and error need not
+be shareable: a child is taken off its scope's count only once it has
+returned, collected its cycles and dropped its closure, so when `wait`
+returns nothing of the child refers to what it handed over. Not built
+yet: the static checks on `wait` and `take`, cancellation at park
+points, deadlines and nesting, and borrowing from the enclosing frame
+(docs/scopes.md, steps 2 to 7).
+
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
 parks the task or waits for another thread: a send, a receive, a
@@ -1953,10 +2059,17 @@ A lock is taken, or the task waits its turn and is handed the lock by
 the unlock, as on one thread there is nothing to barge. The same seed,
 binary and inputs give the same interleaving for a program that uses
 channels, `select`, locks and wait groups, whatever the addresses the
-process was laid out at. Sleeps are still on the real clock, the
-network is not simulated and a socket is refused with a panic saying
-so, and a run in which every task waits panics as a deadlock, with the
-seed; what each of these becomes is the sketch's.
+process was laid out at. Time is virtual: `time.now` and
+`time.unix_nanos` read one clock that starts at 2025-01-01T00:00:00Z in
+every run and moves only when no task can run, straight to the first
+sleeper's deadline, so a sleep, a timer, a ticker or a context's
+deadline takes no real time and compute takes no virtual time. A task
+that reads the clock ten thousand times with no task parking meanwhile
+panics, saying to sleep or wait instead. A run in which every task
+waits and none sleeps is a deadlock: it prints the task dump of
+`runtime.dump_tasks()` and panics, with the seed. The network is not
+simulated, and a socket is refused with a panic saying so; what it
+becomes is the sketch's.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
@@ -2239,6 +2352,18 @@ visibility, and import.
   constant costs what the literal would.
   A `mut` is laid out this way only while no initialiser of its package
   has run, so a store made by one is never kept past the variable's own.
+  A `let` whose initialiser calls functions is computed by the compiler
+  when what it reaches is pure and it is given constants
+  (docs/consteval.md): integer arithmetic of up to 64 bits with the
+  traps of §4.3 and its named forms, `bool`, `rune`, and arrays, tuples,
+  structs and enums of them, through loops, matches, methods and generic
+  functions. Its value is static data as above, the same on every
+  target. Anything else the evaluation reaches (a builtin, a foreign
+  function, a package-level `mut`, a value that is not itself a
+  constant, a float, a string), a trap, or more than ten million steps
+  of evaluation leaves the value to its initialiser, which computes it
+  at start-up, and traps there if it traps: the compiler changes when
+  the value is computed, never what it is.
 - **Package-level values** own their data and cannot be moved; copy them.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
@@ -2447,7 +2572,16 @@ gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a st
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
-`process` (run, start, Child, run_timeout, run_ctx, run_until);
+`process` (run, start, Child, run_timeout, run_ctx, run_until; a
+Command's three streams, each a Stream: a pipe, this program's own, the
+null device, a file read, written or appended to, or for standard error
+standard output; a Pipeline of commands, each one's standard output the
+next one's input, run with run, output, lines, status or capture, that
+fails as under pipefail with the first stage that failed, a stage
+before the last that SIGPIPE ended not counted, as an Error: NotFound,
+Io, or Exit with the status and the last 4 KiB of the stage's standard
+error, which is copied to the program's own as it arrives; an argument
+holding a NUL is refused; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
@@ -2466,6 +2600,8 @@ for answers; a message that can be read two ways is refused, as is
 one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials); `sync` (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on `atomic`);
+`task` (task scopes, §6.1: Scope bound by `with`, start, wait, a
+Handle's take, and check and cancelled for the task that asks);
 `atomic` (load, store, swap, compare_swap and fetch_add on an integer
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and `volatile` (read and write of a number through a
@@ -3002,6 +3138,30 @@ requesters and what each asked for. Linking two versions of the same module is u
 ecosystem and confusing in a small one, and under monomorphisation it also
 duplicates every generic instantiation. The rule most likely to loosen
 later; strict first.
+
+**Capabilities.** The checker computes, for every function, what its
+code can do to the world outside the program (docs/capabilities.md):
+`fs`, naming a file or a directory; `net`, opening a connection or a
+listener by address; `process`, starting a process, sending a signal,
+installing a signal handler or reading the environment; `ffi`, a C
+declaration, a header import or a `link` line; `unsafe`, an `unsafe`
+block. A capability is acquired by name: the standard library's
+roots, listed in one table of the checker, are the functions that make
+a handle from a name (`os.open`, `net.dial`, `os.env`,
+`Command.start`), and using a handle once held (`File.read`,
+`Conn.write`) is none. A function uses what it names, transitively: the
+functions it calls or names as values, the defaults of its parameters,
+the closures written in its body, the methods of a value it converts to
+an interface that the interface has, and the methods that the bounds of
+a generic it instantiates ask of the type arguments it chooses. A call
+through an interface, a function value or a bound names nothing: the
+code that made the value named what it runs. A generic body's
+capabilities are its own package's wherever it is compiled. A table
+entry stops the walk (`sqlite.open` is `fs`, `sqlite.open_memory`
+none), and the standard library's own `unsafe` and C are never charged
+to a caller. A package uses the union over its functions and its
+package-level initialisers. The sets are recorded and not yet enforced;
+`deox audit` and the grants of deox.mod are the sketch's later steps.
 
 ### 8.4 Package names and internal packages
 
@@ -4344,8 +4504,8 @@ The process ends:
 
 When `main` returns, the process ends whatever the other tasks are
 doing: they are not waited for, and nothing of theirs is dropped. A
-program that must wait for its tasks waits for them, with a channel or
-a `sync.WaitGroup`.
+program that must wait for its tasks waits for them, in a task scope
+(§6.1), with a channel or with a `sync.WaitGroup`.
 
 Implementation status: in, except that an `E` other than `Error` prints
 `error` alone, without its `message()`.
@@ -4473,8 +4633,9 @@ appear in an `@c` struct, as a parameter or result of an `extern "c"`
 function, or behind a raw pointer passed to C: the integer and float
 types (as the C types of the same width), `bool` (as C's `_Bool`),
 `rune` (as `uint32_t`), the types of `ffi`, raw pointers, `extern "c"`
-function pointers, `@c` structs, and fixed arrays of these, which C
-receives as a pointer. An `@c` struct is laid out as C lays out the
+function pointers, `@c` structs, `@bits` structs (as a struct of their
+integer, §3.5), and fixed arrays of these, which C receives as a
+pointer. An `@c` struct is laid out as C lays out the
 struct with the same members in the same order. Everything else,
 strings, collections, handles, enums, tuples, plain structs, has a
 layout of the implementation's choosing, which a program cannot

@@ -1,0 +1,91 @@
+// @bits(uN) structs (docs/layout.md): widths that do not add up, a
+// width outside a @bits struct, an enum whose variants are not a power
+// of two, fields bits cannot hold, and the uses a field of bits has no
+// address for.
+enum Three { A, B, C }
+
+enum Four { A, B, C, D }
+
+@bits(u8) struct Short {                            // ERROR "the fields of Short take 7 bits, and @bits(u8) is 8 (a 3, b 4): name the bit left, a field _: u1 at the end for bits that are reserved, or correct a width"
+    a: u3
+    b: u4
+}
+
+@bits(u16) struct Long {                            // ERROR "the fields of Long take 20 bits, 4 more than the 16 of @bits(u16) (a 12, b 8): narrow a field, or declare @bits of a wider integer"
+    a: u12
+    b: u8
+}
+
+@bits(u8) struct Odd {
+    mode: Three                                     // ERROR "field mode of the @bits struct Odd is Three, which has 3 variants: every pattern of a field's bits is a value, so an enum there has a power of two variants, 2, 4, 8 and so on. Add variants up to 4, or store the ordinal in a field _: u2 and convert it with Three.from_ordinal"
+    _: u6
+}
+
+@bits(u32) struct Kinds {
+    n: int                                          // ERROR "field n of the @bits struct Kinds is int, a number of this machine's choosing, and a field of bits has a width of its own: write i64, or a width such as i32"
+    s: string                                       // ERROR "field s of the @bits struct Kinds is string: a field of a @bits struct is a bool, a width (u1 to u127, i2 to i127), a fixed-width integer, a payload-free enum of a power of two variants, or another @bits struct"
+    w: u0                                           // ERROR "u0 is no width"
+    one: i1                                         // ERROR "i1 is no width"
+}
+
+@bits(i32) struct Signed {                          // ERROR "@bits takes the integer the struct is: @bits(u8), @bits(u16), @bits(u32), @bits(u64) or @bits(u128)"
+    a: u32
+}
+
+@bits(u8) @c struct WithC {                         // ERROR "@c says nothing of a @bits struct, which is its integer and has C's representation of it; remove @c"
+    a: u8
+}
+
+@bits(u8) struct Generic[T] {                       // ERROR "a @bits struct cannot be generic: its layout is decided where it is declared; remove [T]"
+    a: u8
+}
+
+@bits(u16) @size(4) struct Sized {                  // ERROR "Sized is 2 bytes, its @bits(u16), and @size(4) says 4; correct @size, or @bits"
+    @offset(1) a: u16                               // ERROR "@offset states a byte offset, and a field of a @bits struct is placed at a bit"
+}
+
+@bits(u8) struct Flags {
+    on: bool
+    mode: Four
+    level: u3
+    _: u2
+}
+
+@bits(u16) struct Outer {
+    inner: Flags
+    rest: u8
+}
+
+struct Loose {
+    frame: u40                                      // ERROR "u40 is a field width, written only as the type of a field of a @bits struct, and is no type: write u64, the standard integer that holds it (docs/layout.md)"
+}
+
+fn poke(x: mut u8) {
+    x = 1
+}
+
+fn (f: mut Flags) raise() {
+    f.level = 7
+}
+
+fn main() {
+    let mut f = Flags.from_bits(0)
+    f.level = 8                                     // ERROR "the constant 8 does not fit in field level of Flags, which is 3 bits and holds 0 to 7; keep the low bits with x & 7, or widen the field"
+    let g = Flags{ on: true, mode: Four.B, level: 9 }  // ERROR "the constant 9 does not fit in field level of Flags"
+    let h = Flags{ on: true, level: 1 }             // ERROR "missing field mode in Flags literal; every field must be given, and the _ ones are zero"
+    let k = Flags{ on: true, mode: Four.A, level: 1, _: 0 }  // ERROR "_ is a gap in Flags, zero in a literal; remove it, or write Flags.from_bits(raw) for every bit"
+    discard f._                                     // ERROR "_ is a gap in Flags: its bits are kept and never named; read f.bits() for every bit"
+    discard f.bits                                  // ERROR "bits is a method of a @bits struct; call it: f.bits()"
+    poke(&f.level)                                  // ERROR "f.level is bits 3 to 5 of a @bits struct and has no address; copy it out, let mut v = f.level, change v, and assign it back"
+    let mut o = Outer.from_bits(0)
+    o.inner.on = true                               // ERROR "o.inner is bits 0 to 7 of a @bits struct, and is changed whole: let mut v = o.inner, change v, and assign o.inner = v"
+    o.inner.raise()                                 // ERROR "o.inner is bits 0 to 7 of a @bits struct and has no address"
+    f.raise()
+    let Flags{ on, mode: _, level: _ } = f                      // ERROR "Flags is a @bits struct, whose fields are bits of one integer and have no pattern: read them, v.on, or match on v.bits()"
+    discard Flags.from_bits(1, 2)                   // ERROR "Flags.from_bits takes one u8, the struct's bits"
+    discard Flags.from_bits(256)                    // ERROR "256"
+    discard g
+    discard h
+    discard k
+    discard on
+}

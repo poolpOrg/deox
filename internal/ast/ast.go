@@ -205,8 +205,9 @@ type TypeDecl struct {
 	Type       Type
 }
 
-// UnitDecl is `unit m`, a base unit, or `unit N = kg * m / s**2`, an
-// alias of a unit expression (docs/units.md).
+// UnitDecl is `unit m`, a base unit, `unit N = kg * m / s**2`, an
+// alias of a unit expression, or `unit km = 1000 * m`, a scaled unit,
+// whose expression has a factor other than one (docs/units.md).
 type UnitDecl struct {
 	At   token.Pos
 	Pub  bool
@@ -215,7 +216,9 @@ type UnitDecl struct {
 }
 
 // UnitExpr is a unit expression: names of units, `*`, `/`, `**` with an
-// integer literal, the literal `1`, and parentheses.
+// integer literal, the literal `1`, and parentheses. In a scaled unit's
+// declaration it may also hold the factor: number literals and names
+// of package-level lets.
 type UnitExpr interface {
 	Node
 	unitNode()
@@ -229,6 +232,14 @@ type UnitName struct {
 
 // UnitOne is the literal `1`: no unit at all.
 type UnitOne struct{ At token.Pos }
+
+// UnitNum is a number other than 1 in a unit expression, `1000` in
+// `unit km = 1000 * m`: a factor of a scaled unit. Kind is INT or FLOAT.
+type UnitNum struct {
+	At   token.Pos
+	Kind token.Kind
+	Lit  string
+}
 
 // UnitOp is `X * Y` or `X / Y`; Op is MUL or QUO.
 type UnitOp struct {
@@ -253,12 +264,14 @@ type UnitParen struct {
 
 func (e *UnitName) Pos() token.Pos  { return e.At }
 func (e *UnitOne) Pos() token.Pos   { return e.At }
+func (e *UnitNum) Pos() token.Pos   { return e.At }
 func (e *UnitOp) Pos() token.Pos    { return e.At }
 func (e *UnitPow) Pos() token.Pos   { return e.At }
 func (e *UnitParen) Pos() token.Pos { return e.At }
 
 func (*UnitName) unitNode()  {}
 func (*UnitOne) unitNode()   {}
+func (*UnitNum) unitNode()   {}
 func (*UnitOp) unitNode()    {}
 func (*UnitPow) unitNode()   {}
 func (*UnitParen) unitNode() {}

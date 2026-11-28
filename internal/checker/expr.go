@@ -460,6 +460,12 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		c.errorf(pos, "%s", hint)
 		return want
 	}
+	if hint == "" && !op.isUntyped() {
+		if sh := scaleHint(want, op.typ); sh != "" {
+			// f64[km] where f64[m] is wanted (docs/units.md).
+			hint = ": " + sh
+		}
+	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
 	return want
 }
@@ -688,6 +694,11 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	if wn, ok := want.(*types.Named); ok {
 		if it, isIface := wn.Underlying().(*types.Interface); isIface && len(it.Statics) == 0 {
 			if _, ok := c.implements(op.typ, wn); ok {
+				if _, isIf := types.IsInterface(op.typ); op.expr != nil && !isIf {
+					if _, tp := op.typ.(*types.TypeParam); !tp {
+						c.info.Boxes[op.expr] = wn
+					}
+				}
 				return true
 			}
 		}
@@ -1029,6 +1040,9 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 			return x
 		}
 		c.checkPackedAddr(e.X, e.At)
+		if c.bitsAddrError(e.X, e.At) {
+			return c.invalidOp(e.At)
+		}
 		if x.arenaMut != "" {
 			c.errorf(e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back (docs/arenas.md)", x.arenaMut)
 			return c.invalidOp(e.At)
@@ -1755,6 +1769,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
+			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
+		}
 		if ok {
 			if en, ok := n.Underlying().(*types.Enum); ok {
 				v := en.Lookup(e.Sel)
@@ -1783,6 +1800,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				}
 				return op
 			}
+		}
+		if e.Sel == "rescale" {
+			// A change of scale between units (docs/units.md).
+			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
 		}
 		if e.Sel == "truncate" || e.Sel == "saturate" {
 			// The non-trapping narrowing conversions (SPEC §4.4).
@@ -1858,15 +1879,36 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 	if called && !isTuplePos(e.Sel) && (c.lookupMethod(x.typ, e.Sel) != nil || c.builtinMethod(x.typ, e.Sel) != "") {
 		fields = nil
 	}
-	{
+	// A field of a @bits struct is read from the struct's word, which
+	// is what the selection selects; v.bits() is the word (bits.go).
+	var bitf *types.BitField
+	wordCall := false
+	if bl := c.bitsOf(t); bl != nil {
+		word := fields
+		fields = nil
+		method := c.lookupMethod(x.typ, e.Sel) != nil
+		if bf := bl.Field(e.Sel); bf != nil && !(called && method) {
+			bitf, fields = bf, word
+		} else if e.Sel == types.BitsWord && !method {
+			if !called {
+				c.errorf(e.At, "bits is a method of a @bits struct; call it: %s.bits()", exprString(e.X))
+				return c.invalidOp(e.At)
+			}
+			wordCall, fields = true, word
+		} else if e.Sel == "_" {
+			c.errorf(e.At, "_ is a gap in %s: its bits are kept and never named; read %s.bits() for every bit", t, exprString(e.X))
+			return c.invalidOp(e.At)
+		}
+	}
+	if op := func() *operand {
 		for fi, f := range fields {
-			if f == nil || (f.Name != e.Sel && !isTuplePos(e.Sel)) {
+			if f == nil || (bitf == nil && f.Name != e.Sel && !isTuplePos(e.Sel)) {
 				continue
 			}
-			if !f.Pub && !c.sameOwner(t) {
+			if !f.Pub && !(bitf != nil && bitf.Pub) && !wordCall && !c.sameOwner(t) {
 				c.errorf(e.At, "field %s of %s is not exported; it can be read only inside its package", e.Sel, t)
 			}
-			c.info.Selections[e] = &Selection{Kind: SelField, Recv: x.typ, Index: fi, Field: f, Derefs: boolToInt(viaRef || viaPtr || viaArena), Raw: viaPtr || viaArena}
+			c.info.Selections[e] = &Selection{Kind: SelField, Recv: x.typ, Index: fi, Field: f, Derefs: boolToInt(viaRef || viaPtr || viaArena), Raw: viaPtr || viaArena, Bits: bitf}
 			if viaArena {
 				op := *x
 				op.typ = f.Type
@@ -1933,6 +1975,15 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			}
 			return op
 		}
+		return nil
+	}(); op != nil {
+		if wordCall {
+			return &operand{mode: convfn, typ: t, conv: "bits()", pos: e.At}
+		}
+		if bitf != nil {
+			op.typ = bitf.Type
+		}
+		return op
 	}
 	// Methods: declared, builtin, or through an interface.
 	if m := c.lookupMethod(x.typ, e.Sel); m != nil {
@@ -2829,11 +2880,20 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 
 // conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
+	if callee.conv == "rescale" {
+		return c.rescale(callee, e)
+	}
 	if _, _, ok := IntOp(callee.conv); ok {
 		return c.intOp(callee, e)
 	}
 	if EnumOp(callee.conv) {
 		return c.enumOp(callee, e)
+	}
+	switch callee.conv {
+	case "from_bits":
+		return c.fromBits(callee, e)
+	case "bits()":
+		return c.wordOf(callee, e)
 	}
 	t := callee.typ
 	if len(e.Args) == 0 && callee.conv == "" {
@@ -2882,6 +2942,10 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		// A conversion changes the number, never a unit into another:
 		// f64[m](x) attaches m to a plain x or converts a number that
 		// has m, and nothing turns seconds into metres.
+		if hint := scaleHint(t, x.typ); hint != "" {
+			c.errorf(x.pos, "cannot convert %s to %s: a conversion does not change a scale, and %s", x.typ, t, hint)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as %s (docs/units.md)", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
 		return c.invalidOp(e.At)
 	}
@@ -3500,6 +3564,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	recvChg := [2]int{c.xlMark(), c.xlMark()}
 	if callee.recv != nil && sig.Recv != nil {
 		c.checkReceiver(callee, sig.Recv)
+		if sig.Recv.Mode == ast.Mut && callee.recv.expr != nil {
+			c.bitsAddrError(callee.recv.expr, e.At)
+		}
 		if x := callee.recv; sig.Recv.Mode == ast.Mut && x.mode == value {
 			if callee.method != nil && callee.method.derefs > 0 && isMutHandle(x.typ) {
 				c.logChange(c.handleKey(x), handleBox(x.typ), e)
@@ -3515,6 +3582,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if callee.fn == nil && sig.Extern != "" && c.fn.unsafe == 0 {
 		c.errorf(e.At, "calling through a C function pointer needs an unsafe block (SPEC §9)")
 	}
+	taskSpawn := isTaskSpawn(callee.fn)
 	// Bind arguments to parameters.
 	params := sig.Params
 	bound := make([]ast.Expr, len(params))
@@ -3678,7 +3746,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 			c.escaping = p.Mode == ast.Own
 			opChg[i][0] = c.xlMark()
-			ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+			if isClosure && taskSpawn {
+				// The closure is a task's body: it captures as a spawned
+				// one does (spawn.go).
+				spawning := c.spawning
+				c.spawning, c.startingTask = true, true
+				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+				c.spawning, c.startingTask = spawning, false
+			} else {
+				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+			}
 			opChg[i][1] = c.xlMark()
 			c.escaping = true
 			if ops[i].mode == invalid {
@@ -3818,6 +3895,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.consume(op, "pass "+p.Name+" by own")
 				if c.spawning && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "cannot pass a value of type %s to a spawned task; it is not shareable (SPEC §6.3)", op.typ)
+				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
+					c.errorf(op.pos, "%s starts a task on %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: %s(fn() { ... })", name, exprString(bound[i]), op.typ, exprString(e.Fun))
 				}
 				continue
 			}
@@ -4437,6 +4516,9 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		c.errorf(e.At, "%s is not a struct", tx.typ)
 		return c.invalidOp(e.At)
 	}
+	if bl := c.bitsOf(n); bl != nil {
+		return c.bitsLit(e, n, bl)
+	}
 	if types.IsArenaType(n) && c.arenaLit != ast.Expr(e) {
 		c.errorf(e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
 	}
@@ -4845,8 +4927,10 @@ func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	escaping := c.escaping
 	spawning := c.spawning
+	startingTask := c.startingTask
 	c.escaping = true
 	c.spawning = false
+	c.startingTask = false
 	var wsig *types.Signature
 	if want != nil {
 		wsig, _ = types.Underlying(want).(*types.Signature)
@@ -4859,7 +4943,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 	scope := types.NewScope(c.fn.scope)
 	outer := c.fn
 	fs := newFuncState(outer, sig, scope, nil)
-	fs.runOnce = spawning
+	fs.runOnce = spawning && !startingTask
 	scope.Depth = fs.depth
 	c.fn = fs
 	for i, prm := range e.Params {
@@ -4931,7 +5015,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 	}
 	c.fn = outer
-	ci := &ClosureInfo{Sig: sig, Escapes: escaping, mutated: fs.mutated}
+	ci := &ClosureInfo{Sig: sig, Escapes: escaping, Task: spawning, mutated: fs.mutated}
 	for _, v := range fs.captureOrder {
 		ci.Captures = append(ci.Captures, v)
 	}
@@ -5864,6 +5948,10 @@ func (c *Checker) structOfPattern(p *ast.StructPat, t types.Type) (*types.Named,
 	}
 	if st == nil || n.Obj == nil || n.Obj.Name() != name {
 		c.errorf(p.At, "pattern %s{...} does not match a value of type %s", strings.Join(p.Path, "."), t)
+		return nil, nil
+	}
+	if n.Origin().Bits != nil {
+		c.errorf(p.At, "%s is a @bits struct, whose fields are bits of one integer and have no pattern: read them, v.%s, or match on v.bits()", n, firstBitsName(n.Origin().Bits))
 		return nil, nil
 	}
 	if n.Method("drop") != nil && n.Obj.Pkg != c.currentPkg() {

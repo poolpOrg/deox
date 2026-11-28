@@ -1,14 +1,18 @@
-// Child processes: run one to completion with its output captured, or
-// spawn one and talk to it through its standard streams.
+// Child processes: run one to completion with its output captured,
+// spawn one and talk to it through its standard streams, or run a
+// pipeline of them, wired as a shell wires `a | b > f`, where a
+// failure in any stage is an Error.
 //
 //   let out = process.run("git", args)?
 //   if out.status != 0 { eprint(out.stderr) }
 //   let mut child = process.start("cat", List[string]())?
+//   let head = process.pipeline(stages).output()?
 
 @build(os != "none" && os != "wasi")
 import "io"
 import "os"
 import "context"
+import "strings"
 import "time"
 
 /// What a finished command produced.
@@ -26,9 +30,31 @@ pub struct Output {
 @builtin @shareable
 pub struct Child { }
 
+/// Where a child's standard stream goes.
+pub enum Stream {
+    /// A pipe to this program, whose end Child's stdin(), stdout() or
+    /// stderr() gives. In a Pipeline, the place the pipeline gives it:
+    /// the stage before or after, or for the ends the input, the output
+    /// that output() keeps, or this program's own.
+    Pipe
+    /// This program's own.
+    Inherit
+    /// The null device: nothing to read, and what is written is lost.
+    Null
+    /// The file at path: read for standard input, created or truncated
+    /// for an output. "/dev/null" is the null device on every system.
+    File(path: string)
+    /// The file at path, created if it is missing, written at its end.
+    /// For standard output and standard error.
+    Append(path: string)
+    /// For standard error: where standard output goes, as `2>&1`.
+    Stdout
+}
+
 /// A command to start: the program, found on PATH, its arguments, the
-/// directory to run it in ("" for the current one), and KEY=VALUE
-/// entries added to the inherited environment, overriding its own.
+/// directory to run it in ("" for the current one), KEY=VALUE entries
+/// added to the inherited environment, overriding its own, and where
+/// each of its standard streams goes.
 pub struct Command {
     /// The program: a path when it holds a slash, else a name looked up on
     /// PATH.
@@ -39,30 +65,103 @@ pub struct Command {
     pub dir: string
     /// KEY=VALUE entries added to the inherited environment.
     pub env: List[string]
+    /// Its standard input.
+    pub stdin: Stream
+    /// Its standard output.
+    pub stdout: Stream
+    /// Its standard error.
+    pub stderr: Stream
 }
 
 /// A Command for cmd with args, in the current directory and
-/// environment; set dir and env on the result to change them.
+/// environment, with a pipe on each standard stream; set the fields of
+/// the result to change them.
 pub fn command(cmd: string, args: own List[string]) -> Command {
-    return Command{ cmd: cmd.copy(), args: args, dir: "", env: List[string]() }
+    return Command{ cmd: cmd.copy(), args: args, dir: "", env: List[string](), stdin: Pipe, stdout: Pipe, stderr: Pipe }
 }
 
-/// Starts the command with a pipe on each standard stream.
-@builtin pub fn (c: Command) start() -> Result[Child, io.Error]
+/// Starts the command, its streams where its fields say. A file is
+/// opened before the command starts, and an argument, a name or an
+/// entry of the environment that holds a NUL byte is refused.
+pub fn (c: Command) start() -> Result[Child, io.Error] {
+    let fin = open_stream(c.stdin, 0)?
+    let fout = open_stream(c.stdout, 1)?
+    let ferr = open_stream(c.stderr, 2)?
+    return rt_spawn(c, stream_code(c.stdin, 0, fin)?, stream_code(c.stdout, 1, fout)?, stream_code(c.stderr, 2, ferr)?)
+}
+
+// The file a stream names, opened as its stream uses it; None for a
+// stream that names none, and for the null device, which the runtime
+// opens as each system names it.
+fn open_stream(s: Stream, which: int) -> Result[Option[os.File], io.Error] {
+    return match s {
+        File(path)   => {
+            if path == "/dev/null" { return Ok(None) }
+            if which == 0 { return Ok(Some(os.open(path)?)) }
+            Ok(Some(os.create(path)?))
+        }
+        Append(path) => {
+            if which == 0 { return Err(io.Error.data("a standard input cannot be appended to")) }
+            if path == "/dev/null" { return Ok(None) }
+            Ok(Some(os.append(path)?))
+        }
+        _            => Ok(None)
+    }
+}
+
+// What the runtime is told of a stream: -1 a pipe, -2 this program's
+// own, -3 the null device, -4 standard output, or the descriptor of
+// the file open_stream opened.
+fn stream_code(s: Stream, which: int, f: Option[os.File]) -> Result[int, io.Error] {
+    return match s {
+        Pipe    => Ok(-1)
+        Inherit => Ok(-2)
+        Null    => Ok(-3)
+        Stdout  => {
+            if which != 2 { return Err(io.Error.data("Stream.Stdout is for standard error only")) }
+            Ok(-4)
+        }
+        _       => match f {
+            Some(file) => Ok(rt_fd(file))
+            None       => Ok(-3)
+        }
+    }
+}
+
+// Starts c with its streams as the codes of stream_code say.
+@builtin fn rt_spawn(c: Command, in_code: int, out_code: int, err_code: int) -> Result[Child, io.Error]
+// A pipe for two children, as `a | b` makes: the read end above bit
+// 32, the write end below, both blocking.
+@builtin fn rt_pipe() -> Result[int, io.Error]
+// The File that holds descriptor fd, closing it when dropped.
+@builtin fn rt_file(fd: int) -> os.File
+// The descriptor a File holds, still the File's.
+@builtin fn rt_fd(f: os.File) -> int
 
 /// Runs the command to completion, with nothing on its standard
-/// input, and captures both outputs.
+/// input, and captures both outputs. A stream the command sends
+/// elsewhere is captured as "".
 pub fn (c: Command) run() -> Result[Output, io.Error] {
     let mut child = c.start()?
     let input = child.stdin()
     input.close()
-    let mut out = child.stdout()
     let errs = chan string(1)
-    spawn drain(child.stderr(), errs.copy())
-    let stdout = io.read_all(&out)?
+    if is_pipe(c.stderr) { spawn drain(child.stderr(), errs.copy()) } else { errs <- "" }
+    let mut stdout = ""
+    if is_pipe(c.stdout) {
+        let mut out = child.stdout()
+        stdout = io.read_all(&out)?
+    }
     let stderr = <-errs or ""
     let status = child.wait()?
     return Ok(Output{ status: status, stdout: stdout, stderr: stderr })
+}
+
+fn is_pipe(s: Stream) -> bool {
+    return match s {
+        Pipe => true
+        _    => false
+    }
 }
 
 /// Starts cmd with args in the current directory and environment.
@@ -145,4 +244,392 @@ pub fn (c: Command) run_until(stop: own chan ()) -> Result[Output, io.Error] {
     let stdout = <-outs or ""
     let stderr = <-errs or ""
     return Ok(Output{ status: status?, stdout: stdout, stderr: stderr })
+}
+
+/// Why a Pipeline failed.
+pub enum Error {
+    /// The program is not on PATH, or not a program.
+    NotFound(program: string)
+    /// It could not be started, or a stream could not be opened, read
+    /// or written.
+    Io(program: string, err: io.Error)
+    /// It exited with a status other than 0, or was ended by a signal
+    /// (128 plus the signal). stderr is the end of what it wrote there,
+    /// its last 4 KiB.
+    Exit(program: string, status: int, stderr: string)
+}
+
+/// The error as a line: the program, what happened, and for an exit
+/// the last line it wrote to its standard error.
+pub fn (e: Error) message() -> string {
+    return match e {
+        NotFound(program)             => f"{program}: not found"
+        Io(program, err)              => f"{program}: {err.message()}"
+        Exit(program, status, stderr) => {
+            let last = last_line(stderr)
+            if last == "" { return f"{program} exited with status {status}" }
+            f"{program} exited with status {status}: {last}"
+        }
+    }
+}
+
+// The last line of s that is not empty, without its newline.
+fn last_line(s: string) -> string {
+    let ls = strings.lines(s)
+    let mut i = ls.len()
+    while i > 0 {
+        i -= 1
+        let l = strings.trim_right(ls[i], "\r")
+        if l != "" { return l }
+    }
+    return ""
+}
+
+/// Commands that run at once, each one's standard output the next
+/// one's standard input, as `a | b | c`. Building it runs nothing; a
+/// method runs it. A stage's stream left as Stream.Pipe goes where the
+/// pipeline puts it: to and from the next and previous stages, the
+/// first stage's input from this program's own standard input, or the
+/// text input() gave, and the last stage's output to this program's
+/// own, except where output(), lines() and capture() keep it. A
+/// stage's standard error left as Stream.Pipe goes to this program's
+/// own as it arrives, and its end is kept for Error.Exit.
+pub struct Pipeline {
+    /// The commands, in order.
+    pub stages: List[Command]
+    text: Option[string]
+    workdir: string
+    vars: List[string]
+    limit: Option[time.Duration]
+}
+
+/// A Pipeline of the commands, in order.
+pub fn pipeline(stages: own List[Command]) -> Pipeline {
+    return Pipeline{ stages: stages, text: None, workdir: "", vars: List[string](), limit: None }
+}
+
+/// The pipeline, with c as its last stage.
+pub fn (p: own Pipeline) pipe(c: own Command) -> Pipeline {
+    let mut q = p
+    q.stages.push(c)
+    return q
+}
+
+/// The pipeline, with text as its first stage's standard input.
+pub fn (p: own Pipeline) input(text: string) -> Pipeline {
+    let mut q = p
+    q.text = Some(text.copy())
+    return q
+}
+
+/// The pipeline, run in the directory at path, unless a stage says its
+/// own.
+pub fn (p: own Pipeline) dir(path: string) -> Pipeline {
+    let mut q = p
+    q.workdir = path.copy()
+    return q
+}
+
+/// The pipeline, with the variable name set to value in every stage's
+/// environment, unless the stage sets it itself.
+pub fn (p: own Pipeline) env(name: string, value: string) -> Pipeline {
+    let mut q = p
+    q.vars.push(f"{name}={value}")
+    return q
+}
+
+/// The pipeline, each of its stages ended with Terminate if they have
+/// not all ended once limit has passed; a stage so ended has failed.
+pub fn (p: own Pipeline) timeout(limit: time.Duration) -> Pipeline {
+    let mut q = p
+    q.limit = Some(limit)
+    return q
+}
+
+/// Runs the pipeline, its streams where the stages say, and fails if
+/// any stage did.
+pub fn (p: Pipeline) run() -> Result[(), Error] {
+    let ran = p.exec(false, true)?
+    return p.check(ran)
+}
+
+/// Runs the pipeline and gives the last stage's standard output, with
+/// its trailing newlines removed, as `$(...)` removes them; fails if
+/// any stage did.
+pub fn (p: Pipeline) output() -> Result[string, Error] {
+    let ran = p.exec(true, true)?
+    p.check(ran)?
+    return Ok(strings.trim_right(ran.stdout, "\r\n"))
+}
+
+/// Runs the pipeline and gives the lines of the last stage's standard
+/// output; fails if any stage did.
+pub fn (p: Pipeline) lines() -> Result[List[string], Error] {
+    let ran = p.exec(true, true)?
+    p.check(ran)?
+    return Ok(strings.lines(ran.stdout))
+}
+
+/// Runs the pipeline and gives its status, for the commands whose
+/// status is the answer (`grep -q`, `git diff --quiet`): 0, or the
+/// status of the first stage that failed, as under pipefail. Only
+/// failing to start one is an error.
+pub fn (p: Pipeline) status() -> Result[int, Error] {
+    let ran = p.exec(false, true)?
+    return Ok(match failed(ran.statuses) {
+        Some(i) => ran.statuses[i]
+        None    => 0
+    })
+}
+
+/// Runs the pipeline and gives what Command.run gives: the status, as
+/// status() says it, the last stage's standard output and every
+/// stage's standard error, whole and in order of the stages. No status
+/// is an error.
+pub fn (p: Pipeline) capture() -> Result[Output, io.Error] {
+    let ran = match p.exec(true, false) {
+        Ok(r)                => r
+        Err(NotFound(_))     => return Err(io.Error.NotFound)
+        Err(Io(_, err))      => return Err(err)
+        Err(Exit(_, _, why)) => return Err(io.Error.data(why))
+    }
+    let mut errs = strbuf()
+    for e in ran.stderrs { errs.push(e) }
+    let status = match failed(ran.statuses) {
+        Some(i) => ran.statuses[i]
+        None    => 0
+    }
+    return Ok(Output{ status: status, stdout: ran.stdout.copy(), stderr: errs.into_string() })
+}
+
+// What a pipeline left once every stage had ended.
+struct Ran {
+    statuses: List[int]
+    stdout: string
+    stderrs: List[string]
+}
+
+// The first stage that failed: exited with a status other than 0,
+// unless it was a stage before the last that SIGPIPE ended, which a
+// later stage that stopped reading did, as `yes | head -1`.
+fn failed(statuses: List[int]) -> Option[size] {
+    for i in 0..statuses.len() {
+        let st = statuses[i]
+        if st != 0 && !(st == 128 + 13 && i + 1 < statuses.len()) { return Some(i) }
+    }
+    return None
+}
+
+// The first stage's failure as an Error.
+fn (p: Pipeline) check(ran: Ran) -> Result[(), Error] {
+    match failed(ran.statuses) {
+        Some(i) => return Err(Exit(program: p.stages[i].cmd.copy(), status: ran.statuses[i], stderr: ran.stderrs[i].copy()))
+        None    => return Ok
+    }
+}
+
+// How much of a stage's standard error is kept for Error.Exit.
+let tail_size: size = 4096
+
+// Starts every stage, feeds the input, collects the last stage's
+// output when keep_out, and each stage's standard error that is left a
+// pipe: copied to this program's own as it arrives and its end kept
+// when tee, else kept whole. Then waits for them all.
+fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Result[Ran, Error] {
+    let n = p.stages.len()
+    if n == 0 { return Err(Io(program: "", err: io.Error.data("a pipeline with no stages"))) }
+    let mut kids = List[Child]()
+    let mut pids = List[int]()
+    let mut prev: Option[os.File] = None
+    for i in 0..n {
+        let s = p.stages[i]
+        let mut c = command(s.cmd, s.args.copy())
+        c.dir = if s.dir != "" { s.dir.copy() } else { p.workdir.copy() }
+        for v in s.env { c.env.push(v.copy()) }
+        for v in p.vars { c.env.push(v.copy()) }
+        c.stdin = copy_stream(s.stdin)
+        c.stdout = copy_stream(s.stdout)
+        c.stderr = copy_stream(s.stderr)
+        // The pipe to the next stage, whose write end is this one's.
+        let mut next: Option[os.File] = None
+        let mut write_end: Option[os.File] = None
+        if i + 1 < n {
+            let ends = match rt_pipe() {
+                Ok(e)    => e
+                Err(err) => {
+                    stop_all(pids)
+                    reap(kids)
+                    return Err(Io(program: s.cmd.copy(), err: err))
+                }
+            }
+            next = Some(rt_file(ends >> 32))
+            write_end = Some(rt_file(ends & 0xffffffff))
+        }
+        let started = start_stage(c, i == 0, i + 1 == n, p.text.is_some(), keep_out, prev, write_end)
+        prev = next
+        match own started {
+            Ok(child) => {
+                pids.push(child.pid())
+                kids.push(child)
+            }
+            Err(err)  => {
+                stop_all(pids)
+                reap(kids)
+                return Err(stage_error(s, p.workdir, err))
+            }
+        }
+    }
+    // The pipes this program reads and writes, taken out of the
+    // children before they are handed to the task that waits for them.
+    let outs = chan string(1)
+    let mut errs = List[chan string]()
+    for i in 0..n {
+        let s = p.stages[i]
+        if i == 0 && is_pipe(s.stdin) {
+            match p.text {
+                Some(t) => { spawn feed(kids[i].stdin(), t.copy()) }
+                None    => { }
+            }
+        }
+        if i + 1 == n && keep_out && is_pipe(s.stdout) { spawn drain(kids[i].stdout(), outs.copy()) } else if i + 1 == n { outs <- "" }
+        let ch = chan string(1)
+        if is_pipe(s.stderr) { spawn drain_err(kids[i].stderr(), tee, ch.copy()) } else { ch <- "" }
+        errs.push(ch)
+    }
+    let done = chan List[Result[int, io.Error]](1)
+    spawn await_all(kids, done.copy())
+    let mut results = List[Result[int, io.Error]]()
+    match p.limit {
+        Some(limit) => {
+            select {
+                case r := <-done: results = r or List[Result[int, io.Error]]()
+                case <-time.after(limit): {
+                    stop_all(pids)
+                    results = <-done or List[Result[int, io.Error]]()
+                }
+            }
+        }
+        None        => results = <-done or List[Result[int, io.Error]]()
+    }
+    let stdout = <-outs or ""
+    let mut stderrs = List[string]()
+    for ch in errs { stderrs.push(<-ch or "") }
+    let mut statuses = List[int]()
+    for i in 0..n {
+        match results[i] {
+            Ok(st)   => statuses.push(st)
+            Err(err) => return Err(Io(program: p.stages[i].cmd.copy(), err: err.copy()))
+        }
+    }
+    return Ok(Ran{ statuses: statuses, stdout: stdout, stderrs: stderrs })
+}
+
+// Starts one stage of a pipeline: its streams left a pipe made what
+// the stage's place in the pipeline makes them, prev the read end of
+// the pipe from the stage before and next the write end of the pipe to
+// the stage after. Both are closed here once the stage holds its own.
+fn start_stage(c: Command, first: bool, last: bool, has_text: bool, keep_out: bool, prev: own Option[os.File], next: own Option[os.File]) -> Result[Child, io.Error] {
+    let fin = open_stream(c.stdin, 0)?
+    let fout = open_stream(c.stdout, 1)?
+    let ferr = open_stream(c.stderr, 2)?
+    let mut in_code = stream_code(c.stdin, 0, fin)?
+    let mut out_code = stream_code(c.stdout, 1, fout)?
+    let err_code = stream_code(c.stderr, 2, ferr)?
+    if is_pipe(c.stdin) {
+        in_code = match prev {
+            Some(f) => rt_fd(f)
+            None    => if first && has_text { -1 } else { -2 }
+        }
+    }
+    if is_pipe(c.stdout) {
+        out_code = match next {
+            Some(f) => rt_fd(f)
+            None    => if last && keep_out { -1 } else { -2 }
+        }
+    }
+    return rt_spawn(c, in_code, out_code, err_code)
+}
+
+// The error of a stage that did not start.
+fn stage_error(s: Command, workdir: string, err: io.Error) -> Error {
+    match err {
+        io.Error.NotFound => {
+            // posix_spawn says the same of a directory that is missing.
+            let dir = if s.dir != "" { s.dir.copy() } else { workdir.copy() }
+            if dir != "" && !os.exists(dir) { return Io(program: s.cmd.copy(), err: io.Error.data(f"no directory {dir}")) }
+            return NotFound(program: s.cmd.copy())
+        }
+        _                 => return Io(program: s.cmd.copy(), err: err.copy())
+    }
+}
+
+fn copy_stream(s: Stream) -> Stream {
+    return match s {
+        Pipe         => Pipe
+        Inherit      => Inherit
+        Null         => Null
+        File(path)   => File(path: path.copy())
+        Append(path) => Append(path: path.copy())
+        Stdout       => Stdout
+    }
+}
+
+// Ends the stages already started, for a pipeline that stops.
+fn stop_all(pids: List[int]) {
+    for pid in pids { discard os.kill(pid, os.Signal.Terminate) }
+}
+
+// Reaps the stages already started.
+fn reap(kids: own List[Child]) {
+    let mut ks = kids
+    while let Some(k) = ks.pop() { discard k.wait() }
+}
+
+// Writes text to a stage's standard input and closes it. A stage that
+// stops reading early is not this program's failure: its own status
+// says what it thought.
+fn feed(f: own os.File, text: own string) {
+    let input = f
+    discard input.write(text)
+    input.close()
+}
+
+// Reads a stage's standard error to its end. With tee, each piece is
+// copied to this program's own as it arrives and only the last
+// tail_size bytes are kept, cut at the start of a character.
+fn drain_err(f: own os.File, tee: bool, out: own chan string) {
+    let mut src = f
+    let mut kept = ""
+    let mine = os.stderr()
+    loop {
+        let piece = src.read(65536) or ""
+        if piece == "" { break }
+        if !tee {
+            kept = kept + piece
+            continue
+        }
+        discard mine.write(piece)
+        kept = kept + piece
+        if kept.len() > 2 * tail_size {
+            let mut lo = kept.len() - tail_size
+            while lo < kept.len() && (kept[lo] & 0xc0) == 0x80 { lo += 1 }
+            kept = kept[lo..].copy()
+        }
+    }
+    if tee && kept.len() > tail_size {
+        let mut lo = kept.len() - tail_size
+        while lo < kept.len() && (kept[lo] & 0xc0) == 0x80 { lo += 1 }
+        kept = kept[lo..].copy()
+    }
+    out <- kept
+}
+
+// Waits for every stage, in order.
+fn await_all(kids: own List[Child], out: own chan List[Result[int, io.Error]]) {
+    let mut ks = kids
+    let mut rs = List[Result[int, io.Error]]()
+    // pop takes the last; the results are put back in order.
+    while let Some(k) = ks.pop() { rs.push(k.wait()) }
+    rs.reverse()
+    out <- rs
 }
