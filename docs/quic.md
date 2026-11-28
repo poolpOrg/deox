@@ -278,7 +278,8 @@ Each step stands alone, with its own test:
    parameters, and each malformed case refused with its code.
 
    *Done.* `std/net/quic` is the wire format of version 1 and nothing
-   that sends it. `read_varint`, `put_varint` and `varint_len` are the
+   that sends it, and builds for every target, `none` and `wasi`
+   included, since it uses nothing of the system. `read_varint`, `put_varint` and `varint_len` are the
    integers of §16; a value is read in any of its lengths, and only a
    frame's type must be written in its fewest bytes (§12.4), or the
    payload is refused with PROTOCOL_VIOLATION. `parse_header` reads a

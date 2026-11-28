@@ -1,8 +1,6 @@
 // Frames (RFC 9000 §19): what a packet's payload is made of, once
 // its protection is removed.
 
-@build(os != "none" && os != "wasi")
-
 // The largest count of streams of one kind, 2^60 (§4.6).
 let max_streams: u64 = 0x1000000000000000
 

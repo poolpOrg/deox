@@ -1,8 +1,6 @@
 // Transport parameters (RFC 9000 §18): what each end tells the other
 // in the TLS handshake about the limits it sets and the IDs it used.
 
-@build(os != "none" && os != "wasi")
-
 import "encoding/binary"
 
 /// A server's preferred address, to migrate to after the handshake
