@@ -50,12 +50,19 @@ typedef struct dx_ctx {
 #elif defined(__x86_64__)
 	uint64_t rbx, rbp, r12, r13, r14, r15; /* 0..40 */
 	uint64_t rsp;                          /* 48    */
+#elif defined(__riscv) && __riscv_xlen == 64
+	uint64_t ra;         /* 0   */
+	uint64_t sp;         /* 8   */
+	uint64_t s0_s11[12]; /* 16  */
+#if defined(__riscv_float_abi_double)
+	uint64_t fs0_fs11[12]; /* 112 */
+#endif
 #else
 #error "deoxlang runtime: unsupported architecture"
 #endif
 } dx_ctx;
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__riscv)
 #define DX_CTX_SP(c) ((uintptr_t)(c)->sp)
 #else
 #define DX_CTX_SP(c) ((uintptr_t)(c)->rsp)
@@ -70,6 +77,9 @@ static inline void dx_ctx_init(dx_ctx *c, void *stack, size_t size, uintptr_t to
 #if defined(__aarch64__)
 	c->sp = top;
 	c->x30 = (uint64_t)(uintptr_t)entry;
+#elif defined(__riscv)
+	c->sp = top;
+	c->ra = (uint64_t)(uintptr_t)entry;
 #elif defined(__x86_64__)
 	uint64_t *sp = (uint64_t *)(top - 16);
 	sp[0] = (uint64_t)(uintptr_t)entry; /* popped by ret */
@@ -106,6 +116,12 @@ static void dx_os_init(void);
 
 /* The processors the program may use: the default number of workers. */
 static int dx_os_ncpu(void);
+
+/* The CPU's features (DX_CPU_ bits) as the system reports them, on
+ * arm64, where reading the register itself may trap. */
+#if defined(__aarch64__)
+static uint64_t dx_os_cpu_arm64(void);
+#endif
 
 /* Blocks the calling thread until the process ends. */
 static void dx_os_pause(void);
