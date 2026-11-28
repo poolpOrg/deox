@@ -179,7 +179,9 @@ pub type Port = u16               // distinct named type, not an alias
 
 pub unit m                        // a base unit: a dimension of its own (docs/units.md)
 pub unit N = kg * m / s**2        // an alias of a unit expression
-unit rad = 1                      // an alias of no unit at all</pre>
+unit rad = 1                      // an alias of no unit at all
+unit km = 1000 * m                // a scaled unit: a symbol of its own, 1000 m
+unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants</pre>
 <p>A binding is declared with <code>let</code>, and one that changes with <code>let mut</code>:
 <code>mut</code> is the word for a place that changes in <code>ref mut T</code>, <code>weak mut
 T</code> and <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
@@ -891,7 +893,10 @@ one unit on both sides, <code>*</code> and <code>/</code> combine the units, a s
 the left operand's, a literal takes the unit wanted of it beside
 <code>+ - %</code> and a comparison and none beside <code>*</code> and <code>/</code>, and a unit's
 name is the constant one of that unit: <code>x * m</code> attaches a unit,
-<code>(d / m) as f64</code> and <code>d as f64</code> strip one, <code>x as f64[m]</code> attaches one.</li>
+<code>(d / m) as f64</code> and <code>d as f64</code> strip one, <code>x as f64[m]</code> attaches one.
+A change of scale is named on the type it goes to:
+<code>f64[m].rescale(trip)</code> of an <code>f64[km]</code> multiplies by 1000, and
+<code>i64[eur_cent].rescale(price)</code> of an <code>i64[EUR]</code> by 100.</li>
 <li>Arithmetic that does not trap is a call on the type (SPEC §4.3):
 <code>u64.wrapping_mul(a, b)</code>, <code>u8.saturating_add(a, b)</code>,
 <code>i32.checked_sub(a, b)</code>, each for <code>add</code>, <code>sub</code> and <code>mul</code>.</li>

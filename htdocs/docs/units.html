@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>units.md</b></nav>
 <main>
 <h1 id="units-of-measure-a-design-sketch"><a href="#units-of-measure-a-design-sketch">Units of measure: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would be
-built" is done, the rest is not decided; the <em>Done</em> paragraphs say
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, the rest is not decided; the <em>Done</em> paragraphs say
 what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
 on deoxlang's numbers, metres apart from seconds and euros apart from
@@ -361,10 +361,39 @@ units and of the same program without them and holds them equal
 byte for byte; by ok/units.dx under both backends in <code>TestPrograms</code>
 and <code>TestLLVMBackend</code>; and by err/units.dx for the refusals.</p>
 </li>
-<li>**Scaled units and <code>rescale</code>.** Test: km to m, km/h to m/s, deg to
+<li>
+<p>**Scaled units and <code>rescale</code>.** Test: km to m, km/h to m/s, deg to
 rad, EUR to eur_cent on <code>i64</code> with overflow trapping, the reverse
 refused on integers; the factor exact under docs/literals.md's
-first step.</li>
+first step.</p>
+<p><em>Done.</em> A unit declaration's expression may hold a factor, number
+literals (<code>ast.UnitNum</code>) and the names of package-level <code>let</code>s of
+constant numbers, which <code>letConst</code> in internal/checker/units.go
+folds exactly, following other such lets across packages, so that
+<code>unit deg = (math.pi / 180.0) * rad</code> reads std/math's <code>pi</code>. A factor
+other than one makes a scaled unit: a <code>types.UnitSym</code> with <code>Factor</code>,
+a <code>big.Rat</code> with the scales of the units it names folded in, and
+<code>Def</code>, its vector over units that are not scaled; its own vector is
+itself, so <code>f64[km]</code> and <code>f64[m]</code> are two types.
+<code>types.UnitVec.Expand</code> replaces the scaled units of a vector by
+their definitions. A factor that is not positive, not constant, or
+written anywhere but a unit's declaration (<code>f64[1000 * m]</code>) is
+refused. <code>T.rescale(x)</code> is a conversion named on the type
+(<code>Checker.rescale</code>): the two units expand to one vector, the ratio
+of their factors is computed exactly and rounded once to <code>T</code>, and
+the call is recorded in <code>Info.Erased</code> as <code>x</code> times that factor, a
+multiplication the checker builds with its value in <code>Info.Consts</code>,
+which both backends compile as any other and which, on an integer,
+traps on overflow; a ratio below one on an integer is refused. The
+refusals between two scales of one dimension, a sum, a comparison,
+an assignment or <code>as</code>, say how they relate, <code>1 km is 1000 m</code>, and
+name the rescale. Tested by ok/rescale.dx under both backends in
+<code>TestPrograms</code> and <code>TestLLVMBackend</code> (km to m, km/h to m/s, deg to
+rad, mm to m on an <code>f32</code>, EUR to eur_cent on an <code>i64</code>, and the
+overflow trap with the argument <code>overflow</code>), and by err/rescale.dx
+for the refusals. The tree-sitter grammar does not read a factor
+yet.</p>
+</li>
 <li>**Unit parameters and <code>math.sqrt</code>.** <code>[U: unit]</code>, inference by
 matching, one instance per function whatever its units; <code>sqrt</code> in
 std/math/math.dx generic in <code>U</code>. Test: <code>mean</code> over metres and

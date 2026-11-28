@@ -15,7 +15,7 @@ import (
 // helpers of 128-bit division.
 var coreUndefined = map[string]bool{
 	// The hooks.
-	"dx_malloc": true, "dx_calloc": true, "dx_realloc": true, "dx_free": true, "dx_panic_cstr": true, "dx_current_roots": true,
+	"dx_malloc": true, "dx_calloc": true, "dx_realloc": true, "dx_free": true, "dx_panic_cstr": true, "dx_current_roots": true, "dx_rt_wipe": true,
 	// The compiler's.
 	"memcpy": true, "memmove": true, "memset": true, "memcmp": true, "memchr": true, "strlen": true,
 	"__udivti3": true, "__umodti3": true, "__divti3": true, "__modti3": true,
@@ -105,5 +105,101 @@ func TestCoreIsFreestanding(t *testing.T) {
 				t.Errorf("the core calls what is neither a hook nor the compiler's: %s", strings.Join(extra, " "))
 			}
 		})
+	}
+}
+
+// listWipeHarness is a program over the core alone, with an allocator
+// of its own behind the core's hooks that knows the size of every
+// buffer and, when one is freed, counts the bytes still set in it. It
+// grows a list of eight-byte elements, every byte set, from nothing to
+// 1000 elements with dx_list_grow_wipe, as a List[Secret[u64]] grows,
+// and prints how many buffers were freed, how many bytes in them were
+// not zero, and whether the elements survived.
+const listWipeHarness = `#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "deox_core.h"
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+
+static struct { void *p; size_t n; } live[64];
+static int freed, set;
+
+static void track(void *p, size_t n) {
+	for (int i = 0; i < 64; i++) if (live[i].p == NULL) { live[i].p = p; live[i].n = n; return; }
+	abort();
+}
+void *dx_malloc(size_t n) { void *p = malloc(n); track(p, n); return p; }
+void *dx_calloc(size_t c, size_t n) { void *p = calloc(c, n); track(p, c * n); return p; }
+void *dx_realloc(void *old, size_t n) { (void)old; (void)n; abort(); }
+void dx_free(void *p) {
+	if (p == NULL) return;
+	for (int i = 0; i < 64; i++) {
+		if (live[i].p != p) continue;
+		const unsigned char *b = p;
+		for (size_t j = 0; j < live[i].n; j++) set += b[j] != 0;
+		freed++;
+		live[i].p = NULL;
+		free(p);
+		return;
+	}
+	abort();
+}
+void dx_rt_wipe(void *p, dx_size n) { memset(p, 0, n); }
+void dx_panic_cstr(const char *msg) { fprintf(stderr, "%s\n", msg); exit(2); }
+dx_roots *dx_current_roots(void) { static dx_roots r; return &r; }
+
+int main(void) {
+	dx_list_raw l = { NULL, 0, 0 };
+	for (uint64_t i = 0; i < 1000; i++) {
+		if (l.len == l.cap) dx_list_grow_wipe(&l, sizeof(uint64_t));
+		((uint64_t *)l.items)[l.len++] = ~i;
+	}
+	int ok = 1;
+	for (uint64_t i = 0; i < 1000; i++) ok &= ((uint64_t *)l.items)[i] == ~i;
+	printf("%d %d %d\n", freed, set, ok);
+	return 0;
+}
+`
+
+// TestListGrowWipes holds dx_list_grow_wipe, the growth of a List that
+// holds secrets (docs/secrets.md, step 4), to its promise: each buffer
+// it leaves is zero, its whole capacity, before it is freed, and the
+// elements are all in the new one. A list of 1000 grows from 8 by
+// doubling seven times, so seven buffers are freed.
+func TestListGrowWipes(t *testing.T) {
+	needCC(t)
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"deox_core.h", "deox_core.c"} {
+		data, err := runtimeFS.ReadFile("runtime/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	main := filepath.Join(dir, "main.c")
+	if err := os.WriteFile(main, []byte(listWipeHarness), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	obj, bin := filepath.Join(dir, "core.o"), filepath.Join(dir, "grow")
+	for _, args := range [][]string{
+		{"-std=gnu11", "-O1", "-c", "-x", "c", "-include", filepath.Join(dir, "deox_core.h"), filepath.Join(dir, "deox_core.c"), "-o", obj},
+		{"-std=gnu11", "-O1", "-I", dir, "-o", bin, main, obj},
+	} {
+		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+			t.Fatalf("cc: %v\n%s", err, out)
+		}
+	}
+	out, err := exec.Command(bin).CombinedOutput()
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "7 0 1" {
+		t.Errorf("got (buffers freed, bytes left set, elements kept) %q, want \"7 0 1\"", got)
 	}
 }

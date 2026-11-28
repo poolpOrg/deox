@@ -115,8 +115,11 @@ typedef struct dx_chan {
 	dx_waiter *recvq, *recvq_tail;
 	dx_waiter *sendq, *sendq_tail;
 	void (*drop_elem)(void *);
+	bool wipe; /* the elements hold secrets: a slot is wiped once taken */
 } dx_chan;
 dx_chan *dx_chan_new(dx_size elem_size, dx_size cap, void (*drop_elem)(void *));
+/* Marks c as carrying secrets (docs/secrets.md), and returns it. */
+dx_chan *dx_chan_wiping(dx_chan *c);
 void dx_chan_send(dx_chan *c, const void *elem);
 bool dx_chan_recv(dx_chan *c, void *out);
 bool dx_chan_try_send(dx_chan *c, const void *elem);

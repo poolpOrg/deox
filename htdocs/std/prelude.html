@@ -226,6 +226,8 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Simd"><code>pub struct Simd[T, N: size] { }</code></a>
 <ul>
 <li><a href="#Simd.splat"><code>pub fn Simd[T, N].splat(x: T) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.load"><code>pub fn Simd[T, N].load(xs: []T, i: size) -&gt; Simd[T, N]</code></a></li>
+<li><a href="#Simd.store"><code>pub fn (v: Simd[T, N]) store(ys: mut []T, i: size)</code></a></li>
 <li><a href="#Simd.add"><code>pub fn (a: Simd[T, N]) add(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.sub"><code>pub fn (a: Simd[T, N]) sub(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
 <li><a href="#Simd.mul"><code>pub fn (a: Simd[T, N]) mul(b: Simd[T, N]) -&gt; Simd[T, N]</code></a></li>
@@ -1046,6 +1048,22 @@ let c = a * Simd[f32, 4].splat(0.5) + a      // [1.5, 3, 4.5, 6]</code></pre>
 <pre>@noblock
 pub fn <a href="#Simd">Simd</a>[T, N].splat(x: T) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
 <p>A vector with every lane x.</p>
+</div>
+<h4 id="Simd.load"><a href="#Simd.load">fn Simd.load</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn <a href="#Simd">Simd</a>[T, N].load(xs: []T, i: size) -&gt; <a href="#Simd">Simd</a>[T, N]</pre>
+<p>The N elements of xs from i, xs[i..i + N], as a vector: one bounds
+check for all of them, <code>i + N &lt;= xs.len()</code>, which goes where the
+source proves it, as for an index. An array is borrowed as a slice.</p>
+</div>
+<h4 id="Simd.store"><a href="#Simd.store">fn (Simd) store</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (v: <a href="#Simd">Simd</a>[T, N]) store(ys: mut []T, i: size)</pre>
+<p>Writes the lanes to ys[i..i + N], with one bounds check, as load
+reads them: <code>v.store(&amp;ys, i)</code>, or <code>v.store(&amp;arr[..], i)</code> for an
+array or a List.</p>
 </div>
 <h4 id="Simd.add"><a href="#Simd.add">fn (Simd) add</a></h4>
 <div class="method">

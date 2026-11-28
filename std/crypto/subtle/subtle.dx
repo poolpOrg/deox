@@ -56,6 +56,12 @@
 // that grew and left its smaller buffer behind. It narrows the window
 // in which a memory dump or a later bug shows the secret; it does not
 // close it.
+//
+// Storage typed as holding a `Secret[T]` (docs/secrets.md) is wiped
+// without a call: a local array or struct of secrets at the end of its
+// scope, by every path out of it; a `List[Secret[T]]` when it grows,
+// the buffer it leaves, and when it is dropped, its whole capacity; and
+// the slot of a channel of secrets once its value is received.
 
 /// Whether a and b are the same bytes, in time that depends on their
 /// length alone, so that a comparison cannot tell where they differ.
@@ -189,7 +195,9 @@ pub fn lookup[T](table: []Secret[T], width: size, i: Secret[size], out: mut []Se
 /// length is unchanged. An element that was popped or truncated away
 /// is not reached, nor are the smaller buffers a List left behind as
 /// it grew: wipe before shrinking, and fill a List that will hold a
-/// secret to its full size before the secret goes in.
+/// secret to its full size before the secret goes in. A List of
+/// `Secret[T]` wipes the buffers it leaves as it grows, and its whole
+/// capacity when it is dropped, by itself.
 @builtin pub fn wipe_list[T: trivial](xs: mut List[T])
 
 /// Overwrites the bytes buf views with zeros, as wipe does: part of an
