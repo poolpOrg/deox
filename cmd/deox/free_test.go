@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
 
@@ -61,13 +62,18 @@ func TestFreestanding(t *testing.T) {
 			if native {
 				cc = []string{"cc"}
 			} else {
-				for _, tool := range []string{"clang", "ld.lld", "qemu-aarch64"} {
+				for _, tool := range []string{"clang", "ld.lld"} {
 					if _, err := exec.LookPath(tool); err != nil {
 						t.Skipf("no %s to build and run for %s", tool, arch)
 					}
 				}
 				if arch != "arm64" {
-					t.Skip("qemu-aarch64 runs arm64 only")
+					t.Skip("this test runs arm64 under qemu, and no other architecture")
+				}
+				// qemu-aarch64, or Debian's qemu-aarch64-static.
+				emu := crossRunner(target.Target{OS: "linux", Arch: "arm64"})
+				if emu == "" {
+					t.Skipf("no qemu-aarch64 to build and run for %s", arch)
 				}
 				probe := exec.Command("clang", "--target=aarch64-unknown-none", "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-")
 				probe.Stdin = strings.NewReader("int x;\n")
@@ -76,7 +82,7 @@ func TestFreestanding(t *testing.T) {
 				}
 				cc = []string{"clang", "--target=aarch64-linux-gnu"}
 				ld = []string{"ld.lld", "-static"}
-				run = []string{"qemu-aarch64"}
+				run = []string{emu}
 			}
 			obj := filepath.Join(dir, c.name+".o")
 			if out, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, prog); code != 0 {
