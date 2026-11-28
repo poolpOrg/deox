@@ -195,7 +195,7 @@ __attribute__((weak)) double fabs(double x) {
 	return b.f;
 }
 
-/* sqrt is one instruction on both architectures, correctly rounded. */
+/* sqrt is one instruction on every architecture, correctly rounded. */
 __attribute__((weak)) double sqrt(double x) {
 #if defined(__x86_64__)
 	double r;
@@ -204,6 +204,10 @@ __attribute__((weak)) double sqrt(double x) {
 #elif defined(__aarch64__)
 	double r;
 	__asm__("fsqrt %d0, %d1" : "=w"(r) : "w"(x));
+	return r;
+#elif defined(__riscv) && defined(__riscv_flen) && __riscv_flen >= 64
+	double r;
+	__asm__("fsqrt.d %0, %1" : "=f"(r) : "f"(x));
 	return r;
 #else
 	return __builtin_sqrt(x);

@@ -1,0 +1,401 @@
+import "math/decimal"
+import "time"
+
+struct Row {
+    pub a: i64
+    pub b: i64
+    pub x: f64
+    pub y: f64
+    pub p: decimal.Decimal
+    pub q: decimal.Decimal
+    pub s: string
+    pub t: string
+    pub ok: bool
+    pub on: bool
+    pub at: time.Date
+    pub n: Option[i64]
+    pub m: Option[decimal.Decimal]
+}
+
+fn table() -> List[Row] {
+    let mut out = List[Row]()
+    out.push(Row{ a: 7, b: 2, x: 0.1, y: 0.2, p: dec("19.99"), q: dec("0.125"), s: "EUR", t: "USD", ok: true, on: true, at: time.date(2026, 1, 1), n: Some(1), m: Some(dec("1.5")) })
+    out.push(Row{ a: -7, b: 2, x: -1.5, y: 1.5, p: dec("-3.10"), q: dec("-3.1"), s: "USD", t: "USD", ok: false, on: true, at: time.date(2025, 6, 30), n: None, m: None })
+    out.push(Row{ a: 0, b: -3, x: 1e300, y: 1e300, p: dec("0"), q: dec("2"), s: "", t: "eur", ok: true, on: false, at: time.date(2026, 1, 1), n: Some(-4), m: Some(dec("-0.25")) })
+    out.push(Row{ a: 9223372036854775807, b: 1, x: 0.0 / 0.0, y: 2.0, p: dec("1000000.01"), q: dec("0.001"), s: "été", t: "ete", ok: false, on: false, at: time.date(1999, 12, 31), n: Some(5), m: None })
+    return out
+}
+
+fn frame_of() -> Frame {
+    return match from_rows[Row](table()) {
+        Ok(f)  => f
+        Err(e) => panic(e.message())
+    }
+}
+
+fn ints(f: Frame, e: Expr) -> Result[List[i64], Error] {
+    let g = f.project([e.copy()])?
+    let mut out = List[i64]()
+    for v in g.cols[0].i64s() { out.push(v) }
+    return Ok(out)
+}
+
+fn ok(r: Result[decimal.Decimal, decimal.Error]) -> decimal.Decimal {
+    return match r {
+        Ok(d)  => d
+        Err(e) => panic(e.message())
+    }
+}
+
+fn ldec(s: string) -> Expr {
+    return match lit_dec(s) {
+        Ok(e)  => e
+        Err(e) => panic(e.message())
+    }
+}
+
+fn fails(f: Frame, e: Expr, want: string) {
+    match f.project([e.copy()]) {
+        Ok(_)    => panic(f"{e} was computed; want {want}")
+        Err(err) => assert(err.message() == want, err.message())
+    }
+}
+
+@test fn integer_arithmetic() -> Result[(), Error] {
+    let f = frame_of().slice(0, 3)
+    let rows = table()
+    let sum = f.project([
+        col("a") + col("b"),
+        (col("a") - col("b")).alias("d"),
+        (col("a") * col("b")).alias("p"),
+        (col("a") / col("b")).alias("q"),
+        (-col("a")).alias("neg"),
+        col("b").abs().alias("abs"),
+    ])?
+    assert(sum.columns()[0] == "a" && sum.columns()[1] == "d", "the output names")
+    for k in 0..6 as size {
+        let c = sum.cols[k]
+        assert(same_kind(c.kind(), I64), c.kind().name())
+        let v = c.i64s()
+        for i in 0..3 as size {
+            let r = rows[i]
+            let want = match k {
+                0 => r.a + r.b
+                1 => r.a - r.b
+                2 => r.a * r.b
+                3 => r.a / r.b
+                4 => -r.a
+                _ => if r.b < 0 { -r.b } else { r.b }
+            }
+            assert(v[i] == want, f"column {k} row {i}: {v[i]} where the loop gives {want}")
+        }
+    }
+    // Division cuts towards zero, as / on i64 does.
+    let q = ints(f, col("a") / col("b"))?
+    assert(q[0] == 3 && q[1] == -3 && q[2] == 0, "a / b")
+    return Ok(())
+}
+
+@test fn float_arithmetic() -> Result[(), Error] {
+    let f = frame_of()
+    let rows = table()
+    let g = f.project([
+        col("x") + col("y"),
+        (col("x") - col("y")).alias("d"),
+        (col("x") * col("y")).alias("p"),
+        (col("x") / col("y")).alias("q"),
+        col("x").abs().alias("abs"),
+    ])?
+    for k in 0..5 as size {
+        let v = g.cols[k].f64s()
+        for i in 0..rows.len() {
+            let r = rows[i]
+            let want = match k {
+                0 => r.x + r.y
+                1 => r.x - r.y
+                2 => r.x * r.y
+                3 => r.x / r.y
+                _ => if r.x < 0.0 { -r.x } else { r.x }
+            }
+            let same = f64.to_bits(v[i]) == f64.to_bits(want) || (v[i] != v[i] && want != want)
+            assert(same, f"column {k} row {i}: {v[i]} where the loop gives {want}")
+        }
+    }
+    // Infinity, not an error: floats are IEEE's.
+    let big = g.cols[0].f64s()
+    assert(big[2] == 1e300 + 1e300 && big[3] != big[3], "inf and NaN")
+    return Ok(())
+}
+
+@test fn decimal_arithmetic_is_exact() -> Result[(), Error] {
+    let f = frame_of()
+    let rows = table()
+    let g = f.project([
+        col("p") + col("q"),
+        (col("p") - col("q")).alias("d"),
+        (col("p") * col("q")).alias("m"),
+        (col("a") * col("p")).alias("ap"),
+        (col("p") + col("b")).alias("pb"),
+        (-col("q")).alias("neg"),
+        col("q").abs().alias("abs"),
+    ])?
+    let scales: [7]u32 = [3, 3, 5, 2, 2, 3, 3]
+    for k in 0..7 as size {
+        let c = g.cols[k]
+        assert(dec_scale(c.kind()) == scales[k], f"column {k} is {c.kind().name()}")
+    }
+    for i in 0..3 as size {
+        let r = rows[i]
+        let want = [
+            ok(r.p.add(r.q)),
+            ok(r.p.sub(r.q)),
+            ok(r.p.mul(r.q)),
+            ok(decimal.from_i64(r.a).mul(r.p)),
+            ok(r.p.add(decimal.from_i64(r.b))),
+            r.q.neg(),
+            r.q.abs(),
+        ]
+        for k in 0..7 as size {
+            let got = g.cols[k].dval(i)?
+            assert(got.equals(want[k]), f"column {k} row {i}: {got} where the loop gives {want[k]}")
+        }
+    }
+    let t = g.slice(1, 1).format()
+    assert(t == "shape: (1, 7)\n┌───────────────┬───────────────┬───────────────┬───────────────┬───────────────┬───────────────┬───────────────┐\n│ p             ┆ d             ┆ m             ┆ ap            ┆ pb            ┆ neg           ┆ abs           │\n│ ---           ┆ ---           ┆ ---           ┆ ---           ┆ ---           ┆ ---           ┆ ---           │\n│ decimal[38,3] ┆ decimal[38,3] ┆ decimal[38,5] ┆ decimal[38,2] ┆ decimal[38,2] ┆ decimal[38,3] ┆ decimal[38,3] │\n╞═══════════════╪═══════════════╪═══════════════╪═══════════════╪═══════════════╪═══════════════╪═══════════════╡\n│ -6.200        ┆ 0.000         ┆ 9.61000       ┆ 21.70         ┆ -1.10         ┆ 3.100         ┆ 3.100         │\n└───────────────┴───────────────┴───────────────┴───────────────┴───────────────┴───────────────┴───────────────┘", t)
+    // div_dec rounds where it is told.
+    let third = f.project([
+        lit_i64(1).div_dec(lit_i64(3), 4, decimal.Rounding.HalfEven).alias("third"),
+        col("p").div_dec(col("b"), 2, decimal.Rounding.HalfUp),
+    ])?
+    assert(third.cols[0].dval(0)?.format() == "0.3333", "1 / 3")
+    assert(third.cols[1].dval(0)?.format() == "10.00" && third.cols[1].dval(1)?.format() == "-1.55", "p / b rounded half up")
+    return Ok(())
+}
+
+@test fn comparisons_on_every_type() -> Result[(), Error] {
+    let f = frame_of()
+    let rows = table()
+    let ops = ["eq", "ne", "lt", "le", "gt", "ge"]
+    let pairs = [("a", "b"), ("x", "y"), ("p", "q"), ("s", "t"), ("at", "at"), ("a", "p")]
+    for pi in 0..6 as size {
+        let (l, r) = pairs[pi]
+        let es = [
+            col(l).eq(col(r)).alias("0"),
+            col(l).ne(col(r)).alias("1"),
+            col(l).lt(col(r)).alias("2"),
+            col(l).le(col(r)).alias("3"),
+            col(l).gt(col(r)).alias("4"),
+            col(l).ge(col(r)).alias("5"),
+        ]
+        let g = f.project(es)?
+        for k in 0..6 as size {
+            let c = g.cols[k]
+            for i in 0..rows.len() {
+                let row = rows[i]
+                let cmp = match pi {
+                    0 => if row.a < row.b { -1 } else if row.a == row.b { 0 } else { 1 }
+                    1 => 9
+                    2 => row.p.compare(row.q)
+                    3 => if row.s < row.t { -1 } else if row.s == row.t { 0 } else { 1 }
+                    4 => 0
+                    _ => decimal.from_i64(row.a).compare(row.p)
+                }
+                let want = if pi == 1 {
+                    match k {
+                        0 => row.x == row.y
+                        1 => row.x != row.y
+                        2 => row.x < row.y
+                        3 => row.x <= row.y
+                        4 => row.x > row.y
+                        _ => row.x >= row.y
+                    }
+                } else {
+                    match k {
+                        0 => cmp == 0
+                        1 => cmp != 0
+                        2 => cmp < 0
+                        3 => cmp <= 0
+                        4 => cmp > 0
+                        _ => cmp >= 0
+                    }
+                }
+                assert(c.bool_at(i) == want, f"{l} {ops[k]} {r} at row {i}")
+            }
+        }
+    }
+    let b = f.project([
+        col("ok").eq(col("on")),
+        col("ok").ne(col("on")).alias("ne"),
+        col("ok").and(col("on")).alias("and"),
+        col("ok").either(col("on")).alias("or"),
+        col("ok").not().alias("not"),
+    ])?
+    for i in 0..rows.len() {
+        let r = rows[i]
+        assert(b.cols[0].bool_at(i) == (r.ok == r.on) && b.cols[1].bool_at(i) == (r.ok != r.on), f"bool eq and ne at row {i}")
+        assert(b.cols[2].bool_at(i) == (r.ok && r.on) && b.cols[3].bool_at(i) == (r.ok || r.on) && b.cols[4].bool_at(i) == !r.ok, f"and, either, not at row {i}")
+    }
+    return Ok(())
+}
+
+@test fn nulls_propagate() -> Result[(), Error] {
+    let f = frame_of()
+    let g = f.project([
+        col("n") + col("b"),
+        col("n").gt(lit_i64(0)).alias("pos"),
+        col("m") * col("p"),
+        col("n").is_null().alias("none"),
+        col("n").fill_null(lit_i64(-1)).alias("filled"),
+        col("m").fill_null(col("a")).alias("mf"),
+    ])?
+    let s = g.cols[0]
+    assert(s.null_count() == 1 && s.is_null(1) && s.i64s()[0] == 3 && s.i64s()[3] == 6, "n + b")
+    let pos = g.cols[1]
+    assert(pos.null_count() == 1 && pos.is_null(1) && pos.bool_at(0) && !pos.bool_at(2), "n > 0")
+    let mp = g.cols[2]
+    assert(mp.null_count() == 2 && mp.is_null(1) && mp.is_null(3) && mp.dval(0)?.format() == "29.9850", "m * p")
+    let neg = f.project([col("n").gt(lit_i64(0)).not()])?.cols[0].copy()
+    assert(neg.null_count() == 1 && neg.is_null(1) && !neg.bool_at(1) && neg.bool_at(2), "not keeps the nulls")
+    let none = g.cols[3]
+    assert(none.null_count() == 0 && none.bool_at(1) && !none.bool_at(0), "is_null")
+    let filled = g.cols[4]
+    assert(filled.null_count() == 0 && filled.i64s()[1] == -1 && filled.i64s()[2] == -4, "fill_null")
+    let mf = g.cols[5]
+    assert(mf.null_count() == 0 && dec_scale(mf.kind()) == 2 && mf.dval(1)?.format() == "-7.00" && mf.dval(0)?.format() == "1.50", "fill_null of a Dec with an I64")
+    // filter keeps true, not null.
+    let kept = f.filter(col("n").gt(lit_i64(0)))?
+    assert(kept.height() == 2, f"{kept.height()} rows")
+    let a = kept.column("a")?
+    assert(a.i64s()[0] == 7 && a.i64s()[1] == 9223372036854775807, "the rows kept")
+    let m = kept.column("m")?
+    assert(m.null_count() == 1 && m.is_null(1), "the nulls kept")
+    return Ok(())
+}
+
+@test fn filter_and_with_column() -> Result[(), Error] {
+    let f = frame_of()
+    let g = f.with_column("notional", col("b") * col("p"))?
+    assert(g.width() == f.width() + 1 && g.columns()[g.width() - 1] == "notional", "added last")
+    let h = g.with_column("a", col("b"))?
+    assert(h.width() == g.width() && h.columns()[0] == "a" && h.column("a")?.i64s()[0] == 2, "replaced in place")
+    let usd = f.filter(col("t").eq(lit_str("USD")).and(col("s").ne(lit_str("USD"))))?
+    assert(usd.height() == 1 && usd.column("s")?.str_at(0) == "EUR", "EUR to USD")
+    let all = f.filter(lit_bool(true))?
+    assert(all.height() == 4, "every row")
+    let none = f.filter(lit_bool(false))?
+    assert(none.height() == 0 && none.width() == f.width(), "no row")
+    let sel = f.project([col("s"), (col("b") + lit_i64(1)).alias("b1"), ldec("0.10")])?
+    assert(sel.columns()[2] == "literal" && dec_scale(sel.cols[2].kind()) == 2, "a literal")
+    match f.project([col("a"), col("a") + lit_i64(1)]) {
+        Ok(_)  => panic("two columns named a")
+        Err(e) => assert(e.message() == "frame: two columns named \"a\"; rename one first", e.message())
+    }
+    let big = f.filter(when(col("p").gt(lit_i64(100))).then(lit_bool(true)).otherwise(col("ok").not()))?
+    assert(big.height() == 2 && big.column("a")?.i64s()[0] == -7, "when then otherwise")
+    let w = f.project([when(col("n").gt(lit_i64(0))).then(col("p")).otherwise(col("a")).alias("w")])?
+    assert(dec_scale(w.cols[0].kind()) == 2 && w.cols[0].dval(0)?.format() == "19.99" && w.cols[0].dval(1)?.format() == "-7.00", "a null mask is false")
+    return Ok(())
+}
+
+@test fn casts() -> Result[(), Error] {
+    let f = frame_of().slice(0, 2)
+    let g = f.project([
+        col("x").cast_i64(),
+        col("p").cast_i64().alias("pi"),
+        col("ok").cast_i64().alias("oi"),
+        col("at").cast_i64().alias("ns"),
+        col("a").cast_f64().alias("af"),
+        col("p").cast_f64().alias("pf"),
+        col("q").round_dec(1, decimal.Rounding.HalfEven).alias("qr"),
+        col("a").cast_dec(1, decimal.Rounding.HalfEven).alias("ad"),
+        col("p").cast_str().alias("ps"),
+        col("x").cast_str().alias("xs"),
+    ])?
+    let xi = g.cols[0].i64s()
+    assert(xi[0] == 0 && xi[1] == -1, "x as i64, cut towards zero")
+    let pi = g.cols[1].i64s()
+    assert(pi[0] == 19 && pi[1] == -3, "p as i64")
+    assert(g.cols[2].i64s()[0] == 1 && g.cols[2].i64s()[1] == 0, "ok as i64")
+    assert(g.cols[3].i64s()[1] == 1751241600000000000, "at as nanoseconds")
+    assert(g.cols[4].f64s()[1] == -7.0 && g.cols[5].f64s()[0] == 19.99, "to f64")
+    let xd = f.project([col("x").cast_dec(2, decimal.Rounding.HalfEven)])?.cols[0].copy()
+    assert(xd.dval(0)?.format() == "0.10" && xd.dval(1)?.format() == "-1.50", "x as a decimal")
+    assert(g.cols[6].dval(0)?.format() == "0.1" && g.cols[6].dval(1)?.format() == "-3.1", "q rounded half even")
+    assert(g.cols[7].dval(1)?.format() == "-7.0", "a as a decimal")
+    assert(g.cols[8].str_at(0) == "19.99" && g.cols[9].str_at(0) == "0.1" && frame_of().project([
+        col("x").cast_str(),
+    ])?.cols[0].str_at(2) == "1.0e300", "to text")
+    match frame_of().project([col("x").cast_i64()]) {
+        Ok(_)  => panic("1e300 as an i64")
+        Err(e) => assert(e.message() == "frame: the value of column \"x\" at row 2 does not fit", e.message())
+    }
+    match frame_of().slice(3, 1).project([col("x").cast_i64()]) {
+        Ok(_)  => panic("NaN as an i64")
+        Err(e) => assert(e.message() == "frame: the value of column \"x\" at row 0 does not fit", e.message())
+    }
+    return Ok(())
+}
+
+@test fn overflow_and_division_by_zero() {
+    let f = frame_of()
+    fails(f, col("a") + col("b"), "frame: the value of column \"a\" at row 3 does not fit")
+    fails(f, col("a") * lit_i64(2), "frame: the value of column \"a\" at row 3 does not fit")
+    fails(f, lit_i64(-9223372036854775807) - lit_i64(2), "frame: the value of column \"literal\" at row 0 does not fit")
+    fails(f, (lit_i64(-9223372036854775807) - lit_i64(1)).abs().alias("z"), "frame: the value of column \"literal\" at row 0 does not fit")
+    fails(f, (lit_i64(-9223372036854775807) - lit_i64(1)).neg(), "frame: the value of column \"literal\" at row 0 does not fit")
+    fails(f, col("a") / (col("b") - col("b")), "frame: division by zero in column \"a\" at row 0; filter the zeros out first")
+    fails(f, col("p").div_dec(col("a"), 2, decimal.Rounding.HalfEven), "frame: division by zero in column \"p\" at row 2; filter the zeros out first")
+    let huge = ldec("99999999999999999999999999999999999.999")
+    fails(f, col("p") + huge, "frame: the value of column \"p\" at row 0 does not fit")
+    fails(f, col("p").cast_dec(33, decimal.Rounding.HalfEven), "frame: the value of column \"p\" at row 3 does not fit")
+}
+
+@test fn every_type_error() {
+    let f = frame_of()
+    fails(f, col("amout") + lit_i64(1), "frame: no column \"amout\"; the columns are a, b, x, y, p, q, s, t, ok, on, at, n, m")
+    fails(f, col("a") + col("x"), "frame: i64 + f64 in col(\"a\") + col(\"x\"); cast the left side: col(\"a\").cast_f64()")
+    fails(f, col("x") * col("p"), "frame: f64 * decimal[38,2] in col(\"x\") * col(\"p\"); cast the right side: col(\"p\").cast_f64()")
+    fails(f, col("s") + col("t"), "frame: str + str in col(\"s\") + col(\"t\"); + takes numbers, and str is not one")
+    fails(f, col("at") - col("a"), "frame: datetime[ns, UTC] - i64 in col(\"at\") - col(\"a\"); - takes numbers, and datetime[ns, UTC] is not one")
+    fails(f, col("p") / col("q"), "frame: / of decimals in col(\"p\") / col(\"q\"); a quotient has to be rounded: col(\"p\").div_dec(col(\"q\"), 3, decimal.Rounding.HalfEven)")
+    let fine = ldec("1.00000000000000000001")
+    fails(f, (fine * fine) * fine, "frame: decimal[38,20] * decimal[38,20] in lit_dec(\"1.00000000000000000001\")? * lit_dec(\"1.00000000000000000001\")? has scale 40, past 38; round_dec one side first")
+    fails(f, col("s").lt(col("a")), "frame: str lt i64 in col(\"s\").lt(col(\"a\")); cast one side with cast_i64, cast_f64, cast_dec or cast_str so that both have one type")
+    fails(f, col("ok").lt(col("on")), "frame: bool lt bool in col(\"ok\").lt(col(\"on\")); a bool has no order, compare it with eq or ne")
+    fails(f, col("ok").and(col("a")), "frame: and of bool and i64 in col(\"ok\").and(col(\"a\")); and takes two bool masks, as comparisons give")
+    fails(f, col("a").not(), "frame: not of i64 in col(\"a\").not(); not takes a bool mask, as a comparison gives")
+    fails(f, -col("s"), "frame: - of str in -col(\"s\"); negate a number")
+    fails(f, col("ok").abs(), "frame: abs of bool in col(\"ok\").abs(); abs takes a number")
+    fails(f, col("s").fill_null(col("a")), "frame: fill_null of str with i64 in col(\"s\").fill_null(col(\"a\")); cast one side with cast_i64, cast_f64, cast_dec or cast_str so that both have one type")
+    fails(f, col("s").cast_i64(), "frame: cast_i64 of str in col(\"s\").cast_i64(); a cast does not parse text, a schema does when the text is read")
+    fails(f, col("at").cast_f64(), "frame: cast_f64 of datetime[ns, UTC] in col(\"at\").cast_f64(); cast_f64 takes a number or a bool")
+    fails(f, col("s").cast_dec(2, decimal.Rounding.HalfEven), "frame: cast_dec of str in col(\"s\").cast_dec(2, decimal.Rounding.HalfEven); cast_dec takes a number")
+    fails(f, col("a").cast_dec(39, decimal.Rounding.Down), "frame: scale 39 in col(\"a\").cast_dec(39, decimal.Rounding.Down); a decimal's scale is at most 38")
+    fails(f, col("a").round_dec(2, decimal.Rounding.HalfUp), "frame: round_dec of i64 in col(\"a\").round_dec(2, decimal.Rounding.HalfUp); round_dec takes a decimal, and cast_dec makes one")
+    fails(f, col("p").round_dec(40, decimal.Rounding.HalfUp), "frame: scale 40 in col(\"p\").round_dec(40, decimal.Rounding.HalfUp); a decimal's scale is at most 38")
+    fails(f, col("x").div_dec(col("a"), 2, decimal.Rounding.Up), "frame: div_dec of f64 by i64 in col(\"x\").div_dec(col(\"a\"), 2, decimal.Rounding.Up); div_dec takes decimals or integers, and cast_dec makes them")
+    fails(f, col("a").div_dec(col("p"), 39, decimal.Rounding.Up), "frame: scale 39 in col(\"a\").div_dec(col(\"p\"), 39, decimal.Rounding.Up); a decimal's scale is at most 38")
+    fails(f, when(col("a")).then(col("a")).otherwise(col("b")), "frame: when of i64 in when(col(\"a\")).then(col(\"a\")).otherwise(col(\"b\")); when takes a bool mask, as a comparison gives")
+    fails(f, when(col("ok")).then(col("a")).otherwise(col("x")), "frame: then is i64 and otherwise is f64 in when(col(\"ok\")).then(col(\"a\")).otherwise(col(\"x\")); cast the left side: col(\"a\").cast_f64()")
+    match f.filter(col("a") + lit_i64(1)) {
+        Ok(_)  => panic("an i64 as a mask")
+        Err(e) => assert(e.message() == "frame: filter of i64 col(\"a\") + lit_i64(1); filter takes a bool mask, as (col(\"a\") + lit_i64(1)).gt(...) gives", e.message())
+    }
+    match f.with_column("z", col("nope")) {
+        Ok(_)  => panic("a column that is not there")
+        Err(e) => assert(e.message() == "frame: no column \"nope\"; the columns are a, b, x, y, p, q, s, t, ok, on, at, n, m", e.message())
+    }
+}
+
+@test fn expressions_print_and_compare() {
+    let e = (col("a") + lit_i64(1)) * col("b").abs() - lit_f64(2.5)
+    assert(e.format() == "((col(\"a\") + lit_i64(1)) * col(\"b\").abs()) - lit_f64(2.5)", e.format())
+    let m = col("s").eq(lit_str("EUR")).and(col("ok").not()).either(col("n").is_null())
+    assert(m.format() == "col(\"s\").eq(lit_str(\"EUR\")).and(col(\"ok\").not()).either(col(\"n\").is_null())", m.format())
+    assert(f"{-col("a")}" == "-col(\"a\")", "neg")
+    assert(e == (col("a") + lit_i64(1)) * col("b").abs() - lit_f64(2.5), "the same tree")
+    assert(e != (col("a") + lit_i64(1)) * col("b").abs() - lit_f64(2.25), "another literal")
+    assert(col("a") + col("b") != col("b") + col("a"), "operands in another order")
+    assert(col("a").alias("x") == col("a").alias("x") && col("a").alias("x") != col("a").alias("y"), "aliases")
+    assert(e.output_name() == "a" && lit_i64(1).output_name() == "literal" && m.alias("k").output_name() == "k", "output names")
+}

@@ -1,6 +1,6 @@
 # Inline assembly: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done, and their *Done* paragraphs say what was
 built and how it is tested; the rest is not implemented. It is
 written to find out whether deoxlang can let unsafe code write a few
@@ -261,8 +261,7 @@ no arm64 inline assembly, and a unit with an `asm` goes to `cc`.
 inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()`,
 `${0:k}` for a modified placeholder, a `$` in the template as `$$`,
 `memory(none)` or `memory(read)` on the call for `nomem` and
-`readonly`, and `unreachable` after a `noreturn` one. A function with
-an `asm` is compiled in the C unit until step 3 (`llKeepsInC`).
+`readonly`, and `unreachable` after a `noreturn` one.
 
 ## Errors
 
@@ -435,6 +434,32 @@ Each step stands alone, with its own test:
    constraints and the result struct; `llKeepsInC` no longer keeps
    a function for its `asm`. Test: step 2's program in
    `TestLLVMBackend`, with the same output.
+
+   *Done.* internal/cgen/llvmasm.go lowers the block of the target's
+   architecture to a call of an `asm sideeffect` value, `inteldialect`
+   on amd64, from the same taking apart of the block as the C
+   (`asmPlan`, internal/cgen/asm.go), so the two backends agree on the
+   operands, the clobbers and the red zone by construction. The
+   constraints are the outputs, `=&` for `out` and `=` for `lateout`
+   and `inout`, then the inputs, then an input tied to each `inout` by
+   its output's number; a class is `r`, `x` or `w`, an explicit
+   register `{rax}`, and the type says how much of it is meant. A
+   placeholder is `${N:k}` and its kin, by the operand's number, and a
+   `$` in the text is `$$`. A block that may change the flags clobbers
+   `~{dirflag},~{fpsr},~{flags}` on amd64, as clang does, and `~{cc}`
+   on arm64; one that may write memory, `~{memory}`; `nomem` and
+   `readonly` are the call's `memory(none)` and `memory(read)`, which C
+   has no way to say. The outputs come back as one value or a struct,
+   are taken out of it first and stored in their places in the order
+   written, a `@bits` struct as its word and a field of one into its
+   bits. `llKeepsInC` no longer keeps a function for its `asm`. Tested
+   by internal/cgen/testdata/inlineasm.dx in `TestLLVMBackend`, the
+   same output as the C backend's; by `TestAsmInIR`, the program's
+   functions defined in the IR and no `asm` left in the C unit, for
+   both architectures; by `TestAsmLLVMLowering`, the IR of each rule
+   above for both; by `TestAsmTrap`, now built with each backend; and by `TestCrossBuildRuns`, which builds the
+   program with `-backend=llvm` for the other Linux architecture and
+   runs it under qemu.
 4. **The boot test in deoxlang.** `port_in8` and `port_out8` leave
    boot_amd64.S for an `asm` with `in al, dx` and `out dx, al` in the
    kernel's deoxlang half, and the arm64 kernel's `isb` and `dsb sy`

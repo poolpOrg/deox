@@ -1,0 +1,37 @@
+import "strings"
+
+fn args(line: string) -> List[string] {
+    let mut l = List[string]()
+    l.push("greet")
+    for a in strings.fields(line) { l.push(a.copy()) }
+    return l
+}
+
+fn out(line: string) -> string {
+    return match run(args(line)) {
+        Ok(s)  => s
+        Err(e) => f"error: {e.message()}"
+    }
+}
+
+@test fn defaults() {
+    assert(out("") == "hello, world\n", out(""))
+}
+
+@test fn flags() {
+    assert(out("--name ada") == "hello, ada\n", out("--name ada"))
+    assert(out("-n bob -c 2") == "hello, bob\nhello, bob\n", out("-n bob -c 2"))
+    assert(out("--count=0") == "", out("--count=0"))
+    assert(out("--shout -n eve") == "HELLO, EVE\n", out("--shout -n eve"))
+}
+
+@test fn positional() {
+    let got = out("x --name ada y")
+    assert(got == "hello, ada\nand x\nand y\n", got)
+}
+
+@test fn errors() {
+    assert(strings.starts_with(out("--bogus"), "error: "), out("--bogus"))
+    assert(strings.starts_with(out("-c many"), "error: "), out("-c many"))
+    assert(out("-c -1") == "error: count must not be negative", out("-c -1"))
+}

@@ -159,27 +159,126 @@ fn main() { discard f(1, 2) }
 	}
 }
 
-// TestAsmStaysInC: until docs/asm.md's step 3, the LLVM backend leaves
-// a function with an asm statement to the C unit.
-func TestAsmStaysInC(t *testing.T) {
+// TestAsmInIR: the LLVM backend compiles a function with an asm
+// statement itself, as a call of an asm value, and the C unit has none.
+func TestAsmInIR(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("testdata", "inlineasm.dx"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "inlineasm.dx", src)
-	if len(errs) != 0 {
-		t.Fatal(errs)
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: arch}}
+			info, errs := checker.Check(cfg, "inlineasm.dx", src)
+			if len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			c, ll, err := GenerateLLVM(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(c, AsmMark) {
+				t.Error("the C unit has an asm")
+			}
+			defined := false
+			for _, line := range strings.Split(ll, "\n") {
+				defined = defined || (strings.HasPrefix(line, "define") && strings.Contains(line, "swap64"))
+			}
+			if !defined {
+				t.Error("the IR does not define swap64")
+			}
+			if !strings.Contains(ll, " asm sideeffect ") {
+				t.Error("the IR has no asm")
+			}
+		})
 	}
-	c, ll, err := GenerateLLVM(info)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(c, AsmMark) {
-		t.Error("the C unit has no asm")
-	}
-	for _, line := range strings.Split(ll, "\n") {
-		if strings.HasPrefix(line, "define") && strings.Contains(line, "swap64") {
-			t.Errorf("the IR defines a function with asm: %s", line)
-		}
+}
+
+// TestAsmLLVMLowering holds the IR of a block to the rules of
+// docs/asm.md: outputs, then inputs, then the inputs tied to the
+// inouts; an explicit register in braces, out early clobber and lateout
+// not; memory and flags clobbered unless an option says not, nomem and
+// readonly as the call's memory effects; Intel's dialect and the red
+// zone on amd64; a placeholder by its index and width, a $ doubled.
+func TestAsmLLVMLowering(t *testing.T) {
+	src := `fn f(a: u32, b: u64) -> u64 {
+    let mut x: u64
+    let mut y: u64
+    let mut z = b
+    unsafe {
+        asm {
+            amd64 {
+                "op {a} {b} {x:e} {y} {z} {{}} $1"
+                a = in(reg) a
+                b = in(reg) b
+                x = out(reg) x
+                y = lateout(reg) y
+                z = inout(reg) z
+                out("r8") _
+                clobber("rcx")
+            }
+            arm64 {
+                "op {a} x9 {x:w} {y} {z} {{}} $1"
+                a = in(reg) a
+                in("x9") b
+                x = out(reg) x
+                y = lateout(reg) y
+                z = inout(reg) z
+                options(nomem, preserves_flags)
+            }
+        }
+        asm {
+            amd64 {
+                "nop"
+                options(readonly, nostack)
+            }
+            arm64 {
+                "nop"
+                options(readonly, nostack)
+            }
+        }
+    }
+    return x + y + z
+}
+
+fn main() { discard f(1, 2) }
+`
+	for _, tc := range []struct {
+		arch string
+		want []string
+	}{
+		{"amd64", []string{
+			`asm sideeffect inteldialect "lea rsp, [rsp - 128]\0A\09op ${3:k} ${4:q} ${0:k} ${1:q} ${2:q} {} $$1\0A\09lea rsp, [rsp + 128]", "=&r,=r,=r,r,r,2,~{r8},~{rcx},~{memory},~{dirflag},~{fpsr},~{flags}"(i32 `,
+			`asm sideeffect inteldialect "nop", "~{dirflag},~{fpsr},~{flags}"() nounwind memory(read)`,
+		}},
+		{"arm64", []string{
+			`asm sideeffect "op ${3:w} x9 ${0:w} ${1:x} ${2:x} {} $$1", "=&r,=r,=r,r,{x9},2"(i32 `,
+			`) nounwind memory(none)`,
+			`asm sideeffect "nop", "~{cc}"() nounwind memory(read)`,
+		}},
+	} {
+		t.Run(tc.arch, func(t *testing.T) {
+			cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: tc.arch}}
+			info, errs := checker.Check(cfg, "f.dx", []byte(src))
+			if len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			_, ll, err := GenerateLLVM(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(ll, w) {
+					t.Errorf("the IR has no %s", w)
+				}
+			}
+			if t.Failed() {
+				for _, l := range strings.Split(ll, "\n") {
+					if strings.Contains(l, " asm ") {
+						t.Log(l)
+					}
+				}
+			}
+		})
 	}
 }

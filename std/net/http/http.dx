@@ -3,7 +3,8 @@
 // that keeps connections alive and hands each request to a Handler.
 // Bodies are strings held whole; Client.open and read_response_head give
 // a response's body as a Body instead, a Reader of it as it arrives, in
-// constant memory however long it is. This package speaks http:// only and
+// constant memory however long it is, and a handler's streaming
+// response is made as it is sent. This package speaks http:// only and
 // links nothing; `https` is the same client and server over TLS, built
 // from what is exported here for any transport: outgoing, exchange_on,
 // redirected, deadline and read_response_head for a client, keeper and serve_stream for a
@@ -357,11 +358,52 @@ pub struct Response {
     // Who waits for the connection once this response is written:
     // take_over sets it.
     taker: Option[chan Raw]
+    // What makes the body after the head: streaming sets it.
+    producer: Option[Making]
+}
+
+// A Producer held in a Response, which crosses tasks. An interface
+// value is not shareable whatever it holds; this one holds what
+// streaming bounded to be.
+@shareable
+struct Making {
+    p: Producer
+}
+
+/// What makes the body of a streaming response a piece at a time, as
+/// it is sent: see streaming.
+pub interface Producer {
+    /// The next piece of the body, or None at its end. The server asks
+    /// for a piece only once the one before is written, so a producer
+    /// goes at the speed its client reads. stop closes when the server
+    /// stops: a producer that waits for what to send waits on it too.
+    fn next(mut, stop: chan ()) -> Result[Option[string], Error]
+}
+
+/// A response whose body p makes after the head is written, for as
+/// long as it likes: progress, a log's tail, server-sent events. Each
+/// piece goes out as one chunk, at once; an empty piece sends
+/// nothing, and None ends the body. A producer that fails ends the
+/// connection without the last chunk, which the client reads as a body
+/// cut short, and the error is logged. To an HTTP/1.0 client the body
+/// goes unframed and the connection closes after it; for a HEAD, a
+/// 204, a 304 or a 1xx p is not asked for anything. The server's
+/// write_timeout is for each piece, not for the body. The trailers of
+/// the response follow the last chunk.
+pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: own P) -> Response {
+    let mut r = typed(status, content_type, "")
+    r.producer = Some(Making{ p: p })
+    return r
+}
+
+/// Whether the body of the response is made as it is sent (streaming).
+pub fn (r: Response) is_streaming() -> bool {
+    return r.producer != None
 }
 
 /// A response with the standard reason phrase for the status.
 pub fn response(status: int, body: string) -> Response {
-    return Response{ status: status, reason: reason(status), headers: headers(), body: body.copy(), trailers: headers(), taker: None }
+    return Response{ status: status, reason: reason(status), headers: headers(), body: body.copy(), trailers: headers(), taker: None, producer: None }
 }
 
 /// A response carrying a Content-Type.
@@ -775,7 +817,7 @@ fn read_response_start[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Li
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
         f = framing(h, Limits{ max_line: lim.max_line, max_headers: lim.max_headers, max_body: max_body }, true)?
     }
-    return Ok((Response{ status: status, reason: phrase, headers: h, body: "", trailers: headers(), taker: None }, f))
+    return Ok((Response{ status: status, reason: phrase, headers: h, body: "", trailers: headers(), taker: None, producer: None }, f))
 }
 
 // ---------------------------------------------------------------------------
@@ -851,12 +893,21 @@ pub fn write_request[W: io.Writer](w: mut W, req: Request) -> Result[(), Error] 
 /// length, the body in one chunk and the trailers after the last,
 /// unless head or the status leave no body for them to follow. It
 /// writes what it is given: check_response says whether that is fit
-/// to send.
+/// to send. Of a streaming response it is the head, chunked, and the
+/// chunks are the server's to write.
 pub fn format_response(resp: Response, head: bool) -> string {
+    return format_message(resp, head, true)
+}
+
+// format_response, for a peer that reads chunks or, when chunks is
+// false, one of HTTP/1.0 that does not: a streaming response's head
+// then has no framing, and its body ends with the connection.
+fn format_message(resp: Response, head: bool, chunks: bool) -> string {
     let mut sb = strbuf()
     sb.push(f"HTTP/1.1 {resp.status} {resp.reason}\r\n")
     let bodiless = resp.status == 204 || resp.status == 304 || resp.status < 200
-    let chunked = resp.trailers.len() > 0 && !head && !bodiless
+    let streams = resp.is_streaming()
+    let chunked = (resp.trailers.len() > 0 || streams && chunks) && !head && !bodiless
     if chunked {
         resp.headers.each(fn(name, value) {
             if !same(name, "Content-Length") { sb.push(f"{name}: {value}\r\n") }
@@ -864,7 +915,7 @@ pub fn format_response(resp: Response, head: bool) -> string {
         sb.push("Transfer-Encoding: chunked\r\n")
     } else {
         resp.headers.write_to(&sb)
-        if !resp.headers.contains("Content-Length") && !bodiless {
+        if !resp.headers.contains("Content-Length") && !bodiless && !streams {
             sb.push(f"Content-Length: {resp.body.len()}\r\n")
         }
     }
@@ -872,7 +923,9 @@ pub fn format_response(resp: Response, head: bool) -> string {
         sb.push("Content-Type: text/plain; charset=utf-8\r\n")
     }
     sb.push("\r\n")
-    if chunked {
+    if streams {
+        // The server writes the body as it is made.
+    } else if chunked {
         if resp.body.len() > 0 { sb.push(f"{resp.body.len():x}\r\n{resp.body}\r\n") }
         sb.push("0\r\n")
         resp.trailers.write_to(&sb)
@@ -909,7 +962,9 @@ fn framing_field(name: string) -> bool {
 /// Content-Length, if the handler set one, that is a number, and
 /// trailers held to the rules of headers, none of them a field that
 /// frames the message (Content-Length, Transfer-Encoding, Host,
-/// Content-Type and their kin).
+/// Content-Type and their kin). A streaming response has neither a
+/// Content-Length nor a body of its own, and does not take the
+/// connection over.
 pub fn check_response(resp: Response) -> Result[(), Error] {
     if resp.status < 100 || resp.status > 999 { return Err(Malformed(what: f"status {resp.status}")) }
     if !is_text(resp.reason) { return Err(Malformed(what: "reason phrase: control character")) }
@@ -919,6 +974,11 @@ pub fn check_response(resp: Response) -> Result[(), Error] {
         if framing_field(name) { return Err(Unsupported(what: f"{name} as a trailer")) }
     }
     if resp.headers.contains("Transfer-Encoding") { return Err(Unsupported(what: "Transfer-Encoding on a response to send")) }
+    if resp.is_streaming() {
+        if resp.headers.contains("Content-Length") { return Err(Unsupported(what: "Content-Length on a streaming response")) }
+        if resp.body.len() > 0 { return Err(Unsupported(what: "a body of its own on a streaming response")) }
+        if resp.wants_take_over() { return Err(Unsupported(what: "a streaming response that takes the connection over")) }
+    }
     let lengths = resp.headers.get_all("Content-Length")
     if lengths.len() > 1 { return Err(Malformed(what: "more than one Content-Length")) }
     if lengths.len() == 1 {
@@ -1623,12 +1683,17 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: mut io.BufReader[S], h: H,
         close = true
     }
     let taken = resp.wants_take_over()
+    let bodiless = resp.status == 204 || resp.status == 304 || resp.status < 200
+    let streams = resp.is_streaming() && !head_only && !bodiless
+    // An HTTP/1.0 client reads a body it does not know the length of
+    // to the end of the connection.
+    if streams && old { close = true }
     if close && !taken { resp.headers.set("Connection", "close") }
     if !w.arm(cfg.write_timeout) {
         discard resp.refuse_take_over()
         return Done
     }
-    let sent = io.write_source(&r, format_response(resp, head_only))
+    let sent = io.write_source(&r, format_message(resp, head_only, !old))
     let written = w.disarm() && match sent {
         Ok(_)  => true
         Err(_) => false
@@ -1641,7 +1706,48 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: mut io.BufReader[S], h: H,
         if let Some(to) = resp.taker { return Taken(to: to.copy()) }
     }
     if !written { return Done }
+    if streams && !stream_body(&r, resp, cfg, w, !old) { return Done }
     return if close { Last } else { Again }
+}
+
+// Writes the body of a streaming response as its producer makes it,
+// each piece a chunk under its own write_timeout, and then the last
+// chunk and the trailers; or, when chunks is false, each piece as it
+// is. False when the connection is to be closed with the body cut
+// short: the producer failed, the peer did not take a piece in time,
+// or the server stopped.
+fn stream_body[S: io.Reader + io.Writer](r: mut io.BufReader[S], resp: Response, cfg: Server, w: Watch, chunks: bool) -> bool {
+    let mut p = (resp.producer or return true).p.copy()
+    loop {
+        let piece = match p.next(w.stop()) {
+            Ok(got) => got
+            Err(e)  => {
+                log.warn(f"http: a streaming response failed: {e.message()}")
+                return false
+            }
+        }
+        let data = piece or break
+        // An empty chunk would end the body.
+        if data.len() == 0 { continue }
+        if !w.arm(cfg.write_timeout) { return false }
+        let sent = io.write_source(&r, if chunks { f"{data.len():x}\r\n{data}\r\n" } else { data })
+        let written = w.disarm() && match sent {
+            Ok(_)  => true
+            Err(_) => false
+        }
+        if !written { return false }
+    }
+    if !chunks { return true }
+    let mut sb = strbuf()
+    sb.push("0\r\n")
+    resp.trailers.write_to(&sb)
+    sb.push("\r\n")
+    if !w.arm(cfg.write_timeout) { return false }
+    let sent = io.write_source(&r, sb.into_string())
+    return w.disarm() && match sent {
+        Ok(_)  => true
+        Err(_) => false
+    }
 }
 
 /// Serves the requests of one connection with h, under the server's

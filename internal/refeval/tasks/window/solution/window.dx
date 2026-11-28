@@ -1,0 +1,16 @@
+pub fn window_max(xs: []int, k: size) -> List[int] {
+    let mut out = List[int]()
+    if k == 0 || k > xs.len() { return out }
+    let mut d = Deque[size]()
+    for i in 0..xs.len() {
+        loop {
+            let j = d.back() or break
+            if xs[j] > xs[i] { break }
+            discard d.pop_back()
+        }
+        d.push_back(i)
+        if (d.front() or 0) + k <= i { discard d.pop_front() }
+        if i + 1 >= k { out.push(xs[d.front() or 0]) }
+    }
+    return out
+}

@@ -1,0 +1,58 @@
+fn err_of(r: Result[Map[string, string], ConfigError]) -> string {
+    return match r {
+        Ok(_)  => "ok"
+        Err(e) => e.message()
+    }
+}
+
+fn port_err(text: string) -> string {
+    return match port(text) {
+        Ok(p)  => f"ok {p}"
+        Err(e) => e.message()
+    }
+}
+
+@test fn parses() -> Result[(), ConfigError] {
+    let m = parse("# a comment\n\nname = demo \n  host=example.com\n   # indented comment\nempty =\n")?
+    assert(m.len() == 3, f"three keys, got {m.len()}")
+    assert(m["name"] == "demo", m["name"])
+    assert(m["host"] == "example.com", m["host"])
+    assert(m["empty"] == "", "an empty value")
+    return Ok
+}
+
+@test fn errors_say_where() {
+    let e1 = err_of(parse("a = 1\njust words\n"))
+    assert(e1 == "line 2: expected key = value", e1)
+    let e2 = err_of(parse("a = 1\n\nb = 2\na = 3\n"))
+    assert(e2 == "line 4: duplicate key a", e2)
+    let e3 = err_of(parse(" = 3\n"))
+    assert(e3 == "line 1: expected key = value", e3)
+    match parse("x\n") {
+        Err(Syntax(n)) => assert(n == 1, "the variant carries the line")
+        _              => panic("Syntax(1)")
+    }
+}
+
+@test fn ports() {
+    assert(port_err("name = x\n") == "ok 8080", "the default")
+    assert(port_err("port = 443\n") == "ok 443", port_err("port = 443\n"))
+    let bad = port_err("# c\nport = http\n")
+    assert(bad == "line 2: bad port http", bad)
+    let big = port_err("port = 70000")
+    assert(big == "line 1: bad port 70000", big)
+    assert(port_err("port = 0") == "line 1: bad port 0", "zero")
+    assert(port_err("a\n") == "line 1: expected key = value", "the parse error comes first")
+}
+
+fn boxed(text: string) -> Result[int, Error] {
+    let p = port(text)?
+    return Ok(p)
+}
+
+@test fn is_an_error() {
+    match boxed("port = -1") {
+        Ok(_)  => panic("a bad port")
+        Err(e) => assert(e.message() == "line 1: bad port -1", e.message())
+    }
+}

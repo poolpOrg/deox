@@ -21,6 +21,17 @@ static long sys3(long n, long a, long b, long c) {
 	__asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2) : "memory");
 	return x0;
 }
+#elif defined(__riscv)
+#define SYS_WRITE 64
+#define SYS_EXIT 93
+static long sys3(long n, long a, long b, long c) {
+	register long a7 __asm__("a7") = n;
+	register long a0 __asm__("a0") = a;
+	register long a1 __asm__("a1") = b;
+	register long a2 __asm__("a2") = c;
+	__asm__ volatile("ecall" : "+r"(a0) : "r"(a7), "r"(a1), "r"(a2) : "memory");
+	return a0;
+}
 #endif
 
 static void out(int fd, const char *p, size_t n) {
@@ -126,4 +137,6 @@ __attribute__((noreturn)) void host_main(void) {
 __asm__(".globl _start\n_start:\n\txor %rbp, %rbp\n\tand $-16, %rsp\n\tcall host_main\n");
 #elif defined(__aarch64__)
 __asm__(".globl _start\n_start:\n\tmov x29, #0\n\tmov x30, #0\n\tbl host_main\n");
+#elif defined(__riscv)
+__asm__(".globl _start\n_start:\n\tmv fp, zero\n\tmv ra, zero\n\tcall host_main\n");
 #endif
