@@ -152,6 +152,10 @@ func TestPrograms(t *testing.T) {
 			wantExit: 7,
 		},
 		{
+			file:    "errclosure.dx",
+			wantOut: "3\nno\nx\nexplicit\ninner\nboxed\n1.5\nzero\n9\nempty\n7\n3\n",
+		},
+		{
 			file:    "closinfer.dx",
 			wantOut: "2 <1> 10\n1 is odd\ndone\n6\n",
 		},

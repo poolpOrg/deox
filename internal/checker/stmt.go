@@ -2,7 +2,6 @@ package checker
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -257,6 +256,8 @@ func (c *Checker) stmt(s ast.Stmt) {
 		op := c.expr(s.X, nil)
 		if op.mode == novalue {
 			c.errorf(s.At, "discard needs a value; this call returns nothing")
+		} else if isOpen(op) {
+			c.reportOpen(s.X.Pos(), op, bindOpenFix)
 		}
 	case *ast.SpawnStmt:
 		c.hosted(s.At, "spawn")
@@ -340,9 +341,14 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	c.fixOpen(op, want)
 	if want == nil && isOpen(op) {
-		// Nothing after this statement settles what the constructor
-		// left open (SPEC: no inference across statements).
-		c.errorf(s.Value.Pos(), "%s", openLetMessage(s, op))
+		kw, name := "let", "x"
+		if s.Mutable {
+			kw = "mut"
+		}
+		if bp, ok := s.Pattern.(*ast.BindPat); ok {
+			name = bp.Name
+		}
+		c.reportOpen(s.Value.Pos(), op, "annotate the variable, "+kw+" "+name+": %s = ...")
 	}
 	if op.mutRef && !op.rawPtr {
 		c.errorf(op.pos, "& is only used to pass a mutable borrow to a mut parameter; in an unsafe block it makes a raw pointer")
@@ -642,9 +648,26 @@ func (c *Checker) checkReturn(e ast.Expr, pos token.Pos) {
 		if op.mode == value && !op.isUnit {
 			if c.fn.inferResult {
 				c.fixOpenFrom(op, c.fn.resultHint)
-				sig.Result = c.assignTo(op, nil, "return", op.pos)
-				c.fn.inferResult = false
 				c.checkReturnOwnership(op, pos)
+				if isOpen(op) {
+					if merged := mergeOpen(c.fn.openResult, op.typ.(*types.Named)); merged != nil {
+						c.fn.openReturns = append(c.fn.openReturns, op)
+						c.fn.openResult = merged
+						if !isOpenType(merged) {
+							c.settleResult(merged)
+						}
+						return
+					}
+				}
+				if c.fn.openResult != nil {
+					// A return that says what the open ones left out.
+					if n, ok := op.typ.(*types.Named); ok {
+						if merged := mergeOpen(c.fn.openResult, n); merged != nil {
+							c.fixOpenFrom(op, merged)
+						}
+					}
+				}
+				c.settleResult(c.assignTo(op, nil, "return", op.pos))
 				return
 			}
 			c.errorf(pos, "this function returns nothing; remove the value or declare a result type")
@@ -1338,29 +1361,20 @@ func (c *Checker) stmtTerminates(s ast.Stmt) bool {
 	return false
 }
 
-// openLetMessage words the error for a let or mut without a type whose
-// value is a variant constructor that left a type parameter of its enum
-// open: let x = Err("e") says the E of Result but not its T.
-func openLetMessage(s *ast.LetStmt, op *operand) string {
+// reportOpen reports a variant constructor that left a type parameter of
+// its enum open where nothing in the statement settles it, since no
+// later statement will (SPEC: no inference across statements): let x =
+// Err("e") says the E of Result but not its T. fix says how to give the
+// value a type, %s standing for it.
+func (c *Checker) reportOpen(pos token.Pos, op *operand, fix string) {
 	n := op.typ.(*types.Named)
-	var open []string
-	for i, a := range n.Args {
-		if tp, ok := a.(*types.TypeParam); ok && tp == n.Origin().TypeParams[i] {
-			open = append(open, tp.Name)
-		}
-	}
 	ctor := op.variant.Name
 	if len(op.variant.Fields) > 0 {
 		ctor += "(...)"
 	}
-	kw := "let"
-	if s.Mutable {
-		kw = "mut"
-	}
-	name := "x"
-	if bp, ok := s.Pattern.(*ast.BindPat); ok {
-		name = bp.Name
-	}
-	return fmt.Sprintf("cannot infer the %s of %s here; annotate the variable, %s %s: %s = ...",
-		strings.Join(open, " and "), ctor, kw, name, n)
+	c.errorf(pos, "cannot infer the %s of %s here; %s", openParams(n), ctor, fmt.Sprintf(fix, n))
 }
+
+// bindOpenFix is reportOpen's fix for a value that is not bound to a
+// variable: a match, if let or while let subject, or a discard.
+const bindOpenFix = "bind it to a variable with a type first, let x: %s = ..."
