@@ -587,7 +587,9 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 	sb.WriteString(p.list("(", ")", false, d.ParamsAt.Line, d.ParamsEnd, nil, params))
 	if d.Result != nil {
 		sb.WriteString(" -> ")
-		if d.ResultBorrow {
+		if d.ResultMut {
+			sb.WriteString("borrow mut ")
+		} else if d.ResultBorrow {
 			sb.WriteString("borrow ")
 		}
 		sb.WriteString(p.typ(d.Result))

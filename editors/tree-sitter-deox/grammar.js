@@ -245,7 +245,7 @@ module.exports = grammar({
     // The C variadic part of an extern function.
     variadic_marker: _ => '...',
 
-    borrow_modifier: _ => prec(1, 'borrow'),
+    borrow_modifier: _ => prec(1, seq('borrow', optional('mut'))),
 
     from_clause: $ => seq('from', field('source', $.identifier)),
 

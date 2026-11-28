@@ -254,6 +254,20 @@ struct Tally {
     assert(order == "apple fig kiwi ", "still in key order")
 }
 
+@test fn ordered_map_index() {
+    let mut m = ordered_map[string, int]()
+    for w in ["pear", "apple", "fig"] { m.insert(w.copy(), 0) }
+    m["fig"] = 7
+    m["apple"] += 2
+    m["apple"] += m["fig"]
+    assert(m["apple"] == 9 && m["fig"] == 7 && m["pear"] == 0, "m[k] reads, assigns and adds in place")
+    let mut lists = ordered_map[int, List[string]]()
+    lists.insert(1, List[string]())
+    lists[1].push("one")
+    lists[1].push("uno")
+    assert(lists[1].len() == 2 && lists[1][1] == "uno", "a mut method on m[k]")
+}
+
 @test fn list_ends_and_order() {
     let mut xs = List[string]()
     assert((xs.first() or "none") == "none" && (xs.last() or "none") == "none", "ends of an empty list")

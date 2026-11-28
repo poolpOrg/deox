@@ -286,6 +286,13 @@ fn pick(a: Table, b: Table, k: Key) -> borrow Row from a   // from a
 fn (s: Shape) area() -> f64                                // owned result
 ```
 
+`-> borrow mut E` is a mutable borrow from a `mut` receiver, and only
+`index_mut` returns one, for `m[i] = x` (§14, SPEC §3.1):
+
+```
+fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64
+```
+
 ## 5b. Arguments by name, defaults, and a variadic part
 
 An argument may be passed by name, in any order, after the ones passed
@@ -996,7 +1003,9 @@ fallback  or
   (SPEC §8.2). On a type of the program's own, `m[i]` and `m[i, j]`
   call its method `fn (m: Matrix) index(i: size, j: size) -> borrow
   f64`, with as many indices as it takes; the result is a borrow of
-  `m`, read and not assigned (SPEC §3.1).
+  `m`. Where the element is changed (`m[i, j] = x`, `m[i, j] += x`,
+  `&m[i, j]`, a `mut` method on it) they call `fn (m: mut Matrix)
+  index_mut(i: size, j: size) -> borrow mut f64` instead (SPEC §3.1).
 - `t.0`, `t.1` select a tuple's elements by position, counted from
   zero: places to read, to assign through a mutable tuple (`t.0 = 1`),
   and to borrow, each on its own (`f(&t.0, &t.1)`). They nest, `t.1.0`,

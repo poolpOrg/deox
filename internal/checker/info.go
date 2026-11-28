@@ -142,6 +142,15 @@ type Info struct {
 	// assignment a = a + b recorded here.
 	OpCalls   map[ast.Expr]*ast.CallExpr
 	OpAssigns map[*ast.AssignStmt]*ast.AssignStmt
+	// IndexMuts are the m[i, j] on a user type whose element is
+	// changed: assigned, passed by &, the receiver of a mut method. The
+	// call recorded here is m.index_mut(i, j), typed as the raw pointer
+	// *mut E it returns in the backends, and the place is what it
+	// points to; OpCalls keeps the index call for the reads.
+	IndexMuts map[*ast.IndexExpr]*ast.CallExpr
+	// PlaceReturns are the values returned by an index_mut, which
+	// returns -> borrow mut E: the backends return the place's address.
+	PlaceReturns map[ast.Expr]bool
 	// Effects records what each function keeps (docs/effects.md):
 	// inferred over its package's call graph for a function with a
 	// body, declared for a builtin or a C function.
@@ -340,6 +349,8 @@ func newInfo() *Info {
 		SizeOffsets:   map[ast.Node]bool{},
 		OpCalls:       map[ast.Expr]*ast.CallExpr{},
 		OpAssigns:     map[*ast.AssignStmt]*ast.AssignStmt{},
+		IndexMuts:     map[*ast.IndexExpr]*ast.CallExpr{},
+		PlaceReturns:  map[ast.Expr]bool{},
 		Closures:      map[*ast.FuncLit]*ClosureInfo{},
 		Conversions:   map[ast.Expr]*ErrConversion{},
 		Iters:         map[*ast.ForStmt]*IterInfo{},

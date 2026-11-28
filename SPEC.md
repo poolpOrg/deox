@@ -386,6 +386,17 @@ list that was passed. Inside, the result must be reached from the
 parameter itself, `xs[i]` or `xs[a..b]`: a slice first held in a local
 is refused, since what a local slice views is not tracked.
 
+A returned borrow is shared, with one exception: `-> borrow mut E` is
+the result of a method `index_mut` from a `mut` receiver, and of no
+other function (§3.1). It is a place in the receiver, reached from it
+by fields and built-in indexing (or through another type's
+`index_mut`), and it is never bound to a name: `m[i, j]` calls it
+where an element is changed, and the borrow ends with that statement,
+as the place `m[k]` of a `Map` does. While it lives, the receiver is
+borrowed mutably under the rules above, so `swap(&m[0], &m[1])` is
+refused as two mutable borrows of `m`. A call of `index_mut` by name
+is refused.
+
 This is Rust's lifetime elision rule with the lifetimes removed. There are no
 lifetime variables, no generic lifetime parameters, no variance, and no
 struct ever holds a borrow. Those four are where Rust's difficulty lives;
@@ -1037,12 +1048,21 @@ one index and a returned borrow (§2.9), makes `m[i, j]` the call
 is that borrow, so `let e = m[i, j]` borrows from `m` as `let v =
 xs[i]` borrows from a list, and `index` may return any borrow, a row
 `-> borrow []f64` among them, so that `m[i][j]` indexes the row. A
-range is refused there, since the method takes indices, and so is an
-assignment to `m[i, j]`: a method returns no mutable borrow, so a user
-type's element is read and not assigned, and the refusal names the
-method that would be needed. The checks are the method's: §2.6's
-proofs leave out the built-in collections' checks only. A named type
-over an array, a slice or a string keeps the built-in indexing.
+range is refused there, since the method takes indices. **An element
+changed**, assigned (`m[i, j] = x`), changed by a compound assignment
+(`m[i, j] += x`), passed by `&`, the receiver of a `mut` method or
+matched by `mut`, is reached through `fn (m: mut T) index_mut(i: I, j:
+J) -> borrow mut E` instead, the one function that returns a mutable
+borrow (§2.9): it takes the indices of `index` and gives its element,
+and a type that declares it declares `index` too. `m[i, j] += x`
+evaluates `x`, then calls `index_mut` once and changes the place it
+returns, so the element is located once. Without `index_mut` an
+element is read and not changed, and the refusal names the method to
+declare. Through a `ref mut` handle `h[i, j] = x` changes the object
+behind it, under the handle's exclusivity flag as a `mut` method does.
+The checks are the methods': §2.6's proofs leave out the built-in
+collections' checks only. A named type over an array, a slice or a
+string keeps the built-in indexing.
 
 One comparison asks nothing of what a value holds: `x == V` and `x != V`
 with a variant `V` that carries nothing test which variant `x` is, so
@@ -2653,9 +2673,11 @@ counter is `if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }`,
 which copies the key only the first time. There is no `add(k, delta)`:
 a method cannot bound its receiver's `V` by `numeric`. Indexing is
 built in for arrays, slices, lists, strings and `Map`; a type written
-in the language reads `m[i]` through its `index` method (§3.1), but
-cannot be assigned through it, because a method cannot return a
-mutable borrow, so `OrderedMap` has `update` and `upsert` only. Through a `ref mut` handle, `h.m[k]` reads, and
+in the language has it through its `index` and `index_mut` methods
+(§3.1), and `OrderedMap` has both: `m[k]` reads the value of a key
+that is there and changes it in place (`m[k] = v`, `m[k] += 1`,
+`m[k].push(x)`), and panics on a key that is not. Unlike a `Map`'s,
+`m[k] = v` on an absent key does not insert; `insert(k, v)` does. Through a `ref mut` handle, `h.m[k]` reads, and
 changes a number in place; anything else there goes through the
 methods, which take the exclusivity flag. `values()` asks for values
 that can be copied, and so do `keys()` of its keys and a `Set`'s

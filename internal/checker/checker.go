@@ -121,10 +121,6 @@ type Checker struct {
 	// storeIndex is the index expression that is the whole target of
 	// the plain assignment being checked: on a Map it inserts.
 	storeIndex *ast.IndexExpr
-	// targetIndex is the index expression that is the whole target of
-	// the assignment being checked, plain or compound: on a type with
-	// an index method it says why that is not enough.
-	targetIndex *ast.IndexExpr
 	// xlOpen are the bindings whose value is being checked, innermost
 	// last: a read through a ref mut handle made meanwhile may be one
 	// they keep (xl.go).
@@ -710,6 +706,10 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		if c.deferredFile(p, fd.file) == late && fd.decl.Receiver != nil && fd.decl.Name == "hash" {
 			c.file = fd.file
 			c.checkHashMethod(fd)
+		}
+		if c.deferredFile(p, fd.file) == late && fd.decl.Receiver != nil && fd.decl.Name == "index_mut" {
+			c.file = fd.file
+			c.checkIndexMutMethod(fd)
 		}
 	}
 	// Pass 3b: interface claims on structs, now that methods exist.
@@ -1433,6 +1433,42 @@ func (c *Checker) whyNotHashable(t types.Type) string {
 	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel or a handle); give it a hash() -> u64 method and an equals(), or key by something else", t)
 }
 
+// checkIndexMutMethod checks an index_mut method where it is declared:
+// it has the shape m[i, j] calls to change an element, and an index
+// beside it with the same indices and the same element, since every
+// m[i, j] that only reads calls index (docs/operators.md).
+func (c *Checker) checkIndexMutMethod(fd *funcDecl) {
+	d, sig, n := fd.decl, fd.obj.Sig, fd.obj.Recv
+	if sig == nil || n == nil {
+		return
+	}
+	name := n.Obj.Name()
+	if d.Receiver.Mode != ast.Mut || len(sig.TypeParams) != 0 || len(sig.Params) == 0 || sig.Result == nil || !sig.ResultMut {
+		c.errorf(d.At, "index_mut is what m[i, j] calls to change an element of %s: declare it as fn (m: mut %s) index_mut(i: I) -> borrow mut E, with the indices of its index method", name, name)
+		return
+	}
+	for _, p := range sig.Params {
+		if p.Mode != ast.Borrow {
+			c.errorf(d.At, "the indices of index_mut are borrowed, as m[i, j] passes them: parameter %s is %s", p.Name, p.Mode)
+			return
+		}
+	}
+	params := indexParams(sig)
+	ix := n.Method("index")
+	if ix == nil {
+		c.errorf(d.At, "%s has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: %s) index%s -> borrow %s beside it", name, name, params, sig.Result)
+		return
+	}
+	is := ix.Sig
+	same := is != nil && is.ResultBorrow && !is.ResultMut && is.Result != nil && types.Identical(is.Result, sig.Result) && len(is.Params) == len(sig.Params)
+	for i := 0; same && i < len(sig.Params); i++ {
+		same = types.Identical(is.Params[i].Type, sig.Params[i].Type)
+	}
+	if !same {
+		c.errorf(d.At, "index_mut and index of %s disagree: m[i, j] reads with one and changes with the other, so they take the same indices and give the same element; declare fn (m: %s) index%s -> borrow %s", name, name, params, sig.Result)
+	}
+}
+
 // checkHashMethod checks a hash() method where it is declared: it has
 // the shape the Map calls, and its type can be compared, since a key
 // that hashes is also tested for equality.
@@ -1462,7 +1498,7 @@ func (c *Checker) checkHashMethod(fd *funcDecl) {
 // Signatures
 
 func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.TypeParam) *types.Signature {
-	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, From: d.From, Variadic: d.Variadic}
+	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, ResultMut: d.ResultMut, From: d.From, Variadic: d.Variadic}
 	if d.Variadic && d.Extern == "" {
 		c.errorf(d.At, "only an extern \"c\" function can be variadic")
 	} else if d.Variadic && len(d.Params) == 0 {
@@ -1788,6 +1824,17 @@ func ownedByType(tp *types.TypeParam, scope *types.Scope) bool {
 // checkBorrowResult validates `-> borrow T from p`.
 func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 	if !sig.ResultBorrow {
+		return
+	}
+	if sig.ResultMut {
+		// A mutable borrow returned is index_mut's only: a place in its
+		// mut receiver, used where m[i, j] names a place and gone with
+		// the statement (docs/operators.md).
+		if d.Name != "index_mut" || d.Receiver == nil || d.Receiver.Mode != ast.Mut || d.From != "" {
+			c.errorf(d.At, "-> borrow mut is the result of index_mut only, a place in its mut receiver that m[i, j] assigns: fn (m: mut T) index_mut(i: I) -> borrow mut E; return a borrow, -> borrow %s, or take a fn(mut %s) to change it in place", sig.Result, sig.Result)
+			return
+		}
+		sig.From = d.Receiver.Name
 		return
 	}
 	var borrowed []string

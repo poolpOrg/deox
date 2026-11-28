@@ -388,6 +388,15 @@ func TestContextualKeywords(t *testing.T) {
 	if d.ResultBorrow || d.Result == nil {
 		t.Fatalf("-> borrow: %s", ast.Sprint(d))
 	}
+	// -> borrow mut E is index_mut's result (docs/operators.md).
+	d = parseOK(t, "fn (m: mut M) index_mut(i: size) -> borrow mut f64 { }").Decls[0].(*ast.FuncDecl)
+	if !d.ResultBorrow || !d.ResultMut || d.Result == nil {
+		t.Fatalf("-> borrow mut: %s", ast.Sprint(d))
+	}
+	d = parseOK(t, "fn f() -> borrow f64 { }").Decls[0].(*ast.FuncDecl)
+	if !d.ResultBorrow || d.ResultMut {
+		t.Fatalf("-> borrow f64: %s", ast.Sprint(d))
+	}
 	// In a select, `default:` is the default case; elsewhere default is a name.
 	d = parseOK(t, "fn f() {\n    let default = 1\n    select {\n        case <-c: default\n        default: g(default)\n    }\n}").Decls[0].(*ast.FuncDecl)
 	sel := d.Body.Stmts[1].(*ast.SelectStmt)

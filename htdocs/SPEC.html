@@ -364,6 +364,16 @@ the call the result borrows what the argument does, the array or the
 list that was passed. Inside, the result must be reached from the
 parameter itself, <code>xs[i]</code> or <code>xs[a..b]</code>: a slice first held in a local
 is refused, since what a local slice views is not tracked.</p>
+<p>A returned borrow is shared, with one exception: <code>-&gt; borrow mut E</code> is
+the result of a method <code>index_mut</code> from a <code>mut</code> receiver, and of no
+other function (§3.1). It is a place in the receiver, reached from it
+by fields and built-in indexing (or through another type's
+<code>index_mut</code>), and it is never bound to a name: <code>m[i, j]</code> calls it
+where an element is changed, and the borrow ends with that statement,
+as the place <code>m[k]</code> of a <code>Map</code> does. While it lives, the receiver is
+borrowed mutably under the rules above, so <code>swap(&amp;m[0], &amp;m[1])</code> is
+refused as two mutable borrows of <code>m</code>. A call of <code>index_mut</code> by name
+is refused.</p>
 <p>This is Rust's lifetime elision rule with the lifetimes removed. There are no
 lifetime variables, no generic lifetime parameters, no variance, and no
 struct ever holds a borrow. Those four are where Rust's difficulty lives;
@@ -953,12 +963,21 @@ one index and a returned borrow (§2.9), makes <code>m[i, j]</code> the call
 is that borrow, so <code>let e = m[i, j]</code> borrows from <code>m</code> as <code>let v =
 xs[i]</code> borrows from a list, and <code>index</code> may return any borrow, a row
 <code>-&gt; borrow []f64</code> among them, so that <code>m[i][j]</code> indexes the row. A
-range is refused there, since the method takes indices, and so is an
-assignment to <code>m[i, j]</code>: a method returns no mutable borrow, so a user
-type's element is read and not assigned, and the refusal names the
-method that would be needed. The checks are the method's: §2.6's
-proofs leave out the built-in collections' checks only. A named type
-over an array, a slice or a string keeps the built-in indexing.</p>
+range is refused there, since the method takes indices. **An element
+changed**, assigned (<code>m[i, j] = x</code>), changed by a compound assignment
+(<code>m[i, j] += x</code>), passed by <code>&amp;</code>, the receiver of a <code>mut</code> method or
+matched by <code>mut</code>, is reached through <code>fn (m: mut T) index_mut(i: I, j:
+J) -&gt; borrow mut E</code> instead, the one function that returns a mutable
+borrow (§2.9): it takes the indices of <code>index</code> and gives its element,
+and a type that declares it declares <code>index</code> too. <code>m[i, j] += x</code>
+evaluates <code>x</code>, then calls <code>index_mut</code> once and changes the place it
+returns, so the element is located once. Without <code>index_mut</code> an
+element is read and not changed, and the refusal names the method to
+declare. Through a <code>ref mut</code> handle <code>h[i, j] = x</code> changes the object
+behind it, under the handle's exclusivity flag as a <code>mut</code> method does.
+The checks are the methods': §2.6's proofs leave out the built-in
+collections' checks only. A named type over an array, a slice or a
+string keeps the built-in indexing.</p>
 <p>One comparison asks nothing of what a value holds: <code>x == V</code> and <code>x != V</code>
 with a variant <code>V</code> that carries nothing test which variant <code>x</code> is, so
 <code>opt == None</code> is written for an <code>Option</code> of anything, a handle, a
@@ -2460,9 +2479,11 @@ counter is <code>if !m.update(w, fn(n) { n += 1 }) { m[w.copy()] = 1 }</code>,
 which copies the key only the first time. There is no <code>add(k, delta)</code>:
 a method cannot bound its receiver's <code>V</code> by <code>numeric</code>. Indexing is
 built in for arrays, slices, lists, strings and <code>Map</code>; a type written
-in the language reads <code>m[i]</code> through its <code>index</code> method (§3.1), but
-cannot be assigned through it, because a method cannot return a
-mutable borrow, so <code>OrderedMap</code> has <code>update</code> and <code>upsert</code> only. Through a <code>ref mut</code> handle, <code>h.m[k]</code> reads, and
+in the language has it through its <code>index</code> and <code>index_mut</code> methods
+(§3.1), and <code>OrderedMap</code> has both: <code>m[k]</code> reads the value of a key
+that is there and changes it in place (<code>m[k] = v</code>, <code>m[k] += 1</code>,
+<code>m[k].push(x)</code>), and panics on a key that is not. Unlike a <code>Map</code>'s,
+<code>m[k] = v</code> on an absent key does not insert; <code>insert(k, v)</code> does. Through a <code>ref mut</code> handle, <code>h.m[k]</code> reads, and
 changes a number in place; anything else there goes through the
 methods, which take the exclusivity flag. <code>values()</code> asks for values
 that can be copied, and so do <code>keys()</code> of its keys and a <code>Set</code>'s
