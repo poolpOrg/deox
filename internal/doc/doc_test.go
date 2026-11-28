@@ -809,6 +809,8 @@ func TestCommand(t *testing.T) {
 	ok("package hex // import \"encoding/hex\"\n", filepath.Join(stdDir, "encoding", "hex"))
 	// -all.
 	ok("fn helper() -> int\n", "-all", "testdata/shapes", "helper")
+	// -brief.
+	ok("package strings\nfn join(parts: List[string], sep: string) -> string  // parts joined with sep between them.\n", "-brief", "strings", "join")
 
 	fail := func(wantStatus int, want string, args ...string) {
 		t.Helper()
@@ -827,6 +829,55 @@ func TestCommand(t *testing.T) {
 	fail(2, "usage: deox doc", "-o", "x", "testdata/shapes")
 	fail(2, "usage: deox doc")
 	fail(2, "usage: deox doc", "a", "b", "c")
+	fail(1, "declares no nothing, zip", "-brief", "testdata/shapes", "pick", "nothing", "zip")
+	fail(1, "std is every package", "-brief", "std", "split")
+	fail(2, "usage: deox doc", "-brief", "testdata/shapes")
+	fail(2, "usage: deox doc", "-brief", "-html", "-o", "x", "testdata/shapes", "pick")
+}
+
+func TestBrief(t *testing.T) {
+	p := mustBuild(t, "testdata/shapes", Options{})
+	brief := func(names ...string) (string, error) {
+		var sb strings.Builder
+		err := WriteBrief(&sb, p, names)
+		return sb.String(), err
+	}
+	got, err := brief("pick", "Grid.get", "sides", "Point")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `package shapes // import "example.com/docs/shapes"
+fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a  // A cell of a, never of b.
+fn (g: Grid[T]) get(i: size) -> borrow Option[T]  // The cell at i, borrowed from the grid.
+let sides: int = 4  // The number of sides of a rectangle.
+struct Point { ... }  // A point of the plane.
+    fn (p: Point) norm2() -> f64  // The square of the distance from the origin.
+    fn (p: mut Point) scale(k: f64)
+    fn (p: own Point) into_tuple() -> (f64, f64)  // Consumes the point.
+    fn (p: Point) is_origin() -> bool  // A method declared in another file than its type.
+`
+	if got != want {
+		t.Errorf("brief form:\n--- got\n%s--- want\n%s", got, want)
+	}
+	// Every name that is not there is named, and nothing is printed.
+	if got, err := brief("pick", "nothing", "Grid.none"); err == nil || got != "" || err.Error() != "doc: package example.com/docs/shapes declares no nothing, Grid.none" {
+		t.Errorf("missing names: %q, %v", got, err)
+	}
+}
+
+func TestFirstSentence(t *testing.T) {
+	for doc, want := range map[string]string{
+		"":                                 "",
+		"One.":                             "One.",
+		"One line\ncontinued. Two.":        "One line continued.",
+		"A value, e.g.x, here. Two.":       "A value, e.g.x, here.",
+		"No period\n\nA second paragraph.": "No period",
+		"Ends at `x.y`. Then more.":        "Ends at `x.y`.",
+	} {
+		if got := FirstSentence(doc); got != want {
+			t.Errorf("FirstSentence(%q) = %q, want %q", doc, got, want)
+		}
+	}
 }
 
 func TestCommandHTML(t *testing.T) {

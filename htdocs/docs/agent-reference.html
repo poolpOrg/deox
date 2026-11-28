@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>agent-reference.md</b></nav>
 <main>
 <h1 id="a-reference-for-agents-a-design-sketch"><a href="#a-reference-for-agents-a-design-sketch">A reference for agents: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 is done; its
-<em>Done</em> paragraph says what was built and how it is tested. It is
+<p>Status: a sketch, being built step by step. Steps 1 and 2 are done;
+their <em>Done</em> paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
 window", in a form that cannot drift from the language and whose
@@ -235,13 +235,39 @@ not parse. Nine of the seventeen errors are not instructions yet:
 a C <code>for</code>, <code>fmt.Println</code>, <code>.unwrap()</code> and an <code>int</code> index each get a
 parse or type error that does not say what to write.</p>
 </li>
-<li>**<code>deox doc -brief</code> and the generated library section.** A flag that
+<li>
+<p>**<code>deox doc -brief</code> and the generated library section.** A flag that
 prints, for the names given, the signature and the first sentence of
 the doc comment, one declaration a line; the markers above, and the
 test that regenerates them. Test: internal/doc's tests of the brief
 form (a function, a method, a type with its methods, a name that
 does not exist); internal/tutorial fails on a stale block and on a
-removed name.</li>
+removed name.</p>
+<p><em>Done.</em> <code>deox doc -brief PATH NAME...</code> prints each name on one line:
+the signature without its <code>pub</code> and attributes, then the first
+sentence of its doc comment as a <code>//</code> comment, a type followed by its
+methods indented. A name the package does not declare is an error
+that names every such name, and nothing is printed. The first
+sentence ends at the first period that ends a word and is followed
+by a space, so the <code>.</code> and <code>..</code> of a sentence about directories do
+not end it; with none, it is the first paragraph. The library section
+of docs/reference.md is now twelve markers, <code>&lt;!-- std PKG: NAME... --&gt;</code>,
+each over the block <code>deox doc -brief</code> writes: 153 declarations of the
+prelude, strings, os, io, path, flag, time, encoding/json, net/http,
+task, sync and math, chosen from the hand-written table they replace,
+by method (<code>List.push</code>) rather than by type, as a type brings all its
+methods. The page grew from 31 KB to 47 KB of its 52,000-byte budget:
+a signature with its sentence is some three times what the table
+gave a name, and step 6 is where the names no task uses are cut.
+Field names are not shown (<code>Response.body</code> is a field, so the brief
+form has no line for it), and json's <code>encode</code> and <code>decode</code> show their
+whole <code>fields[...]</code> bound, 760 bytes. Tests: <code>TestBrief</code> and
+<code>TestFirstSentence</code> in internal/doc, and the <code>-brief</code> cases of
+<code>TestCommand</code>; <code>TestReferenceLibrary</code> in internal/tutorial
+regenerates every block and fails on a stale one or a removed name,
+<code>-update</code> writing them, and <code>TestReferenceLibraryFails</code> shows it
+catching both on a page made for it.</p>
+</li>
 <li><strong>The tasks, the graders and the solutions.</strong> internal/refeval with
 its first thirty tasks and <code>TestSolutions</code>, which grades every
 solution with no model. Test: <code>TestSolutions</code>, and a task whose
