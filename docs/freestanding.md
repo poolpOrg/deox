@@ -139,9 +139,12 @@ frame pointers itself; the build passes `-fno-omit-frame-pointer`.
 
 Whether running destructors on a panic is right in a kernel is a real
 question. They may take locks, or touch the state that has just been
-found broken. The first version keeps them: §2.8 says cleanup is
-deterministic and a panic is a scope exit. An `@build`-level switch to
-skip them is a later decision.
+found broken. They run by default: §2.8 says cleanup is deterministic
+and a panic is a scope exit. A host for which that is wrong builds with
+`DEOX_CFLAGS=-DDX_PANIC_NO_CLEANUP`, and `dx_host_panic` is then called
+at once, every frame left as the panic found it. It is the host's
+choice, made once for the build like `-mgeneral-regs-only`, and not
+the program's: the same code runs either way.
 
 ## Stacks
 
@@ -154,8 +157,12 @@ a stack is; the language decides only that overflow is a panic and not
 a silent write into the next page.
 
 Leaves stay unchecked under the same 8 KiB rule (§6.1). An interrupt
-handler that runs on the interrupted stack needs that much room below
-it, so the margin should be the host's to set too.
+handler that runs on the interrupted stack needs room below it, so the
+margin is the host's to set: `DEOX_CFLAGS=-DDX_STACK_MARGIN=65536`
+gives 64 KiB. The default is 8 KiB, and less is refused when the
+runtime is compiled, as a leaf's frame may use that much unchecked; the
+leaf rule itself stays the compiler's, since what is a leaf is decided
+when the program is compiled and the host's margin only adds to it.
 
 ## Reference counts and cycles
 
@@ -479,15 +486,31 @@ The steps, after the first three of the freestanding build:
    and only where JSPI is (not wasmtime), so it would be a second
    scheduler beside the first. Left until one is wanted.
 
-## Open questions
+## Decided
 
-- Whether a panic in a freestanding build runs destructors, or is a
-  per-build choice.
-- Whether the margin under a checked frame, 64 KiB in a hosted build, is
-  the host's to set, and how a leaf's 8 KiB rule scales with it.
-- Whether tasks come back later in a freestanding build, scheduled by
-  the host through hooks (`dx_host_switch`, `dx_host_park`) rather than
-  pthreads. The runtime's context switch is already its own assembly
-  and would carry over.
-- Whether `none` is one target or two: a kernel (`-mno-red-zone`, no
-  vector registers) and firmware or a unikernel that keeps them.
+What this sketch left open, and how it was settled:
+
+- **A panic runs destructors**, unless the host builds with
+  `-DDX_PANIC_NO_CLEANUP` (Panics, above). `TestFreestanding` runs the
+  program both ways.
+- **The margin under a checked frame is the host's**, 8 KiB at the
+  least (Stacks, above). `TestFreestanding` builds with 64 KiB, and
+  checks that 4 KiB is refused.
+- **No tasks in a freestanding build.** Concurrency is the host's: a
+  kernel has its own scheduler, its own notion of a CPU and its own
+  locks, and calls into deoxlang code from whichever context it likes.
+  Hooks for switching and parking (`dx_host_switch`, `dx_host_park`)
+  would make the runtime's channels and select depend on how the host
+  sleeps and wakes, which is exactly what differs from one kernel to
+  the next; the WebAssembly build's tasks show the cost of a scheduler
+  over a host that has none to lend (Asyncify, half again in code
+  size). What a freestanding program shares across CPUs it shares
+  through unsafe code and `sync`'s atomics, which build there; a host
+  that wants deoxlang tasks is better served by the hosted runtime over
+  its own system interface.
+- **`none` is one target.** A kernel and a piece of firmware differ in
+  one flag, whether floating point may use the vector registers, and
+  the kernel adds `-mgeneral-regs-only` through `$DEOX_CFLAGS`. The red
+  zone is off for both, as either may take an interrupt on the stack it
+  runs on. Two targets would double the target matrix for that one
+  flag.

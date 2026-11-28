@@ -41,8 +41,21 @@ func TestFreestanding(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	prog, _ := filepath.Abs("testdata/freestanding/prog.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
-	for _, arch := range []string{"amd64", "arm64"} {
-		t.Run(arch, func(t *testing.T) {
+	cases := []struct{ name, arch, cflags, want string }{
+		{"amd64", "amd64", "", freeWant},
+		{"arm64", "arm64", "", freeWant},
+		// A host that would have the panic leave every frame as it is.
+		{"no-cleanup", runtime.GOARCH, "-DDX_PANIC_NO_CLEANUP", strings.Replace(freeWant, "cleanup: the guard\n", "", 1)},
+		// More room below a checked frame is the host's to give, less is
+		// refused when the runtime is compiled.
+		{"margin", runtime.GOARCH, "-DDX_STACK_MARGIN=65536", freeWant},
+	}
+	for _, c := range cases {
+		arch := c.arch
+		t.Run(c.name, func(t *testing.T) {
+			if c.cflags != "" {
+				t.Setenv("DEOX_CFLAGS", c.cflags)
+			}
 			native := arch == runtime.GOARCH
 			var cc, ld, run []string
 			if native {
@@ -65,7 +78,7 @@ func TestFreestanding(t *testing.T) {
 				ld = []string{"ld.lld", "-static"}
 				run = []string{"qemu-aarch64"}
 			}
-			obj := filepath.Join(dir, arch+".o")
+			obj := filepath.Join(dir, c.name+".o")
 			if out, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, prog); code != 0 {
 				t.Fatalf("deox build -target none/%s: exit %d\n%s%s", arch, code, out, errs)
 			}
@@ -86,12 +99,12 @@ func TestFreestanding(t *testing.T) {
 			if got := strings.Join(names, " "); got != "dx_host_alloc dx_host_free dx_host_panic dx_host_realloc dx_host_write" {
 				t.Errorf("the object leaves undefined %s, and should leave only the hooks", got)
 			}
-			hostObj := filepath.Join(dir, arch+"-host.o")
+			hostObj := filepath.Join(dir, c.name+"-host.o")
 			args := append(append([]string{}, cc[1:]...), "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c", hostC, "-o", hostObj)
 			if out, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
 				t.Fatalf("compiling the host: %v\n%s", err, out)
 			}
-			bin := filepath.Join(dir, arch+".elf")
+			bin := filepath.Join(dir, c.name+".elf")
 			var link *exec.Cmd
 			if native {
 				link = exec.Command("cc", "-nostdlib", "-static", "-no-pie", "-o", bin, hostObj, obj, "-lgcc")
@@ -111,11 +124,18 @@ func TestFreestanding(t *testing.T) {
 			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
 				t.Errorf("the program ended with %v, want the host's exit 3 for a panic", err)
 			}
-			if out.String() != freeWant {
-				t.Errorf("the program printed:\n%s\nwant:\n%s", out.String(), freeWant)
+			if out.String() != c.want {
+				t.Errorf("the program printed:\n%s\nwant:\n%s", out.String(), c.want)
 			}
 		})
 	}
+	t.Run("small-margin", func(t *testing.T) {
+		t.Setenv("DEOX_CFLAGS", "-DDX_STACK_MARGIN=4096")
+		_, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+runtime.GOARCH, "-o", filepath.Join(dir, "small.o"), prog)
+		if code == 0 || !strings.Contains(errs, "below the 8 KiB an unchecked leaf may use") {
+			t.Errorf("a 4 KiB margin built (exit %d):\n%s", code, errs)
+		}
+	})
 }
 
 // wasmReady skips a test that needs wasmtime, wasi-libc and a clang
