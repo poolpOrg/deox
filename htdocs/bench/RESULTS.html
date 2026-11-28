@@ -38,6 +38,28 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-11-28-deox-run-executes-the-cached-executable-in-place"><a href="#2026-11-28-deox-run-executes-the-cached-executable-in-place">2026-11-28, deox run executes the cached executable in place</a></h2>
+<p>docs/startup.md (#77) timed the stages of <code>deox run</code> for a script that
+runs <code>true</code> and did not change: on the M4 Pro above, 160 ms, of which
+some 105 were macOS assessing the executable <code>deox run</code> had just copied
+out of the cache, a file it had never run. A second exec of one file
+costs 1 ms. <code>deox run</code> now executes the cached file itself, and a
+build that misses links beside the cache and renames into it.</p>
+<p>Measured while some twenty other builds and test runs shared the
+machine (load average 210), each pair one after the other:</p>
+<table>
+<thead>
+<tr><th>unchanged script</th><th style="text-align:right">before</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td>five runs</td><td style="text-align:right">14.2 to 23.7 s</td><td style="text-align:right">0.24 to 1.36 s</td></tr>
+</tbody>
+</table>
+<p>Under that load the assessment, done by one system daemon for every
+new executable, is most of the time. On an idle machine it would be
+160 ms before and some 55 after, the front end, as the sketch's
+breakdown of stages gives it. On Linux the copy cost 0.1 ms and the
+first exec 1 ms (in a container), so nothing changes there.</p>
 <h2 id="2026-11-28-a-lisp-over-arenas"><a href="#2026-11-28-a-lisp-over-arenas">2026-11-28, a Lisp over arenas</a></h2>
 <p><code>examples/lisp.dx</code> now lives in an arena (docs/arenas.md, step 4): its
 code as it is read, the values it computes and its environments, with
