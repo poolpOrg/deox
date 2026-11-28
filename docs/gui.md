@@ -337,14 +337,12 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **This main thread or #80's.** docs/games.md (#80, poolpOrg/deox#100)
-  proposes the same guarantee another way: the main task starts on the
-  first thread, in the first worker's slot, and `runtime.lock_thread()`
-  returns a guard that keeps any task on the thread it is on. That
-  needs no thread kept aside and covers a GL context in any task; this
-  sketch's `main_thread(f)` reaches the first thread from any task, at
-  any time, and keeps a worker free while an event loop runs. One of
-  the two should be built, not both.
+- **#80's main thread.** docs/games.md (#80) first proposed the
+  main task on the first thread and `runtime.lock_thread()`, a guard
+  that keeps a task on its thread; it now builds on `main_thread`
+  instead, and keeps `lock_thread` among its alternatives, for the
+  thread-local C state (a GL context) of a task that is not on the
+  first thread.
 - **A webview module**, and when: over `webview/webview` (C++, so a
   library the user builds and links, since the driver builds no C++),
   or over the three engines directly. It would give the system's look
