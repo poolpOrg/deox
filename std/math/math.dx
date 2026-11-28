@@ -6,8 +6,9 @@
 //   math.imax(a, b)
 //   math.pi
 
-/// The square root of x; NaN for a negative x.
-@noalloc @noblock @builtin pub fn sqrt(x: f64) -> f64
+/// The square root of x; NaN for a negative x. It keeps units: the
+/// root of an f64[m**2] is an f64[m], and of an f64 an f64.
+@noalloc @noblock @builtin pub fn sqrt[U: unit](x: f64[U**2]) -> f64[U]
 /// x raised to the power y. pow(x, 0.0) is 1 for every x, and a
 /// negative x with a y that is not a whole number gives NaN.
 @noalloc @noblock @builtin pub fn pow(x: f64, y: f64) -> f64

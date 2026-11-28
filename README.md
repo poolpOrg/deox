@@ -182,7 +182,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/random`, and `literal`, the shapes a type takes a literal in.
+  `math/random`, `tensor`, n-dimensional arrays of numbers, and
+  `literal`, the shapes a type takes a literal in.
 
 A program links OpenSSL or libcrypto only if it imports a package that
 needs them.
@@ -214,6 +215,7 @@ deox web PATH                    build the program for wasi/wasm32 into a direct
 deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
                                  mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it
+deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
 deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
 deox lsp                         serve the Language Server Protocol on standard input and output

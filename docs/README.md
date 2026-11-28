@@ -47,7 +47,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Freestanding and WebAssembly builds](freestanding.md): a kernel's object, a WASI module, and a page that runs one | [#6](https://github.com/poolpOrg/deox/issues/6) | all five steps; WebAssembly 1–4 | stack switching in place of Asyncify |
 | [Arenas](arenas.md): a region allocator made safe by the borrow rules | [#7](https://github.com/poolpOrg/deox/issues/7) | all four steps | |
 | [Compile-time reflection](reflection.md): loops over a type's fields, in place of macros | [#8](https://github.com/poolpOrg/deox/issues/8) | 1–4, 6, 7; 5 begun | 5, constants where required |
-| [Compile-time evaluation](consteval.md): values computed by pure functions, emitted as read-only data | [#9](https://github.com/poolpOrg/deox/issues/9) | 1, for a package-level `let` | 2–7, `const` first |
+| [Compile-time evaluation](consteval.md): values computed by pure functions, emitted as read-only data | [#9](https://github.com/poolpOrg/deox/issues/9) | 1, for a package-level `let`; 2, `const` | 3–7, floats first |
 | [Literals for user types](literals.md): exact constants a decimal, a big integer or a rational takes as written | [#10](https://github.com/poolpOrg/deox/issues/10) | 1, 2 | 3–6, conversion at build time first |
 | [Units of measure](units.md): dimensions on numbers, checked and erased | [#11](https://github.com/poolpOrg/deox/issues/11) | 1, 2 | 3–6, unit parameters first |
 | [Operators with a scalar](operators.md): `v * k`, indexing and `**`, with no overloading | [#12](https://github.com/poolpOrg/deox/issues/12) | 1, 2 | 3–7, `index_mut` first |

@@ -1,7 +1,7 @@
 # A game framework through the FFI: a design sketch
 
-Status: a sketch, being built step by step. Step 1 is done; its
-*Done* paragraph says what was built and how it is tested. The main
+Status: a sketch, being built step by step. Steps 1 and 2 are done;
+their *Done* paragraphs say what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
 game framework can be used from deoxlang as it is written, through
 `import "SDL3/SDL.h"`, by a small game that CI plays without a screen,
@@ -297,6 +297,24 @@ Each step is one pull request with its tests.
    This step waits for it and adds what a game needs of it: a program
    that calls `SDL_Init` and makes a window inside `main_thread`, run
    on macOS-15 in step 4's job. It is not built twice.
+
+   *Done.* #85's step 1 landed `runtime.main_thread` (PR #138), and
+   `TestSDLMainThread` (internal/cgen) imports SDL3's own
+   `SDL3/SDL.h`, calls `SDL_Init` and makes a hidden window inside
+   `main_thread`, polls its events and prints the video driver, under
+   both backends: Cocoa on macOS, offscreen elsewhere. On macOS the
+   same `SDL_Init` outside it, on a worker, is refused by SDL ("No
+   available video device"), which shows the rule biting and that
+   `main` is never on the first thread by luck. It skips where clang
+   does not find SDL3, through `$CPATH` and `$LIBRARY_PATH` or
+   Homebrew's prefix on macOS; step 4's job installs it. Importing the
+   real header found two gaps, fixed here: Xcode's clang reports the
+   SDK's `SDKSettings.json` before the header under `-H`, so the
+   header import took it for the header and failed for every system
+   header (the import now takes the first file at depth one that is the
+   path); and `SDL_MAX_UINT64` and `SDL_SIZE_MAX` do not fit `int`, so
+   a macro past it is bound as a `u64`. The umbrella test data has
+   both macros.
 3. **Small float structs by value.** A C file of the test's that takes
    and returns `struct { float x, y; }` and `{ float r, g, b, a; }`,
    both ways across a callback too. Test: in `TestPrograms` and

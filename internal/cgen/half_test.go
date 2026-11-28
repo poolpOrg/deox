@@ -10,9 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/types"
 )
@@ -31,6 +34,7 @@ const halfWant = "0.0999756 0.100098 2e66 3dcd 2e66\n" +
 	"2 true\n" +
 	"1 true\n" +
 	"0 0 5 2\n" +
+	"0.75 0.300781 1.5 1.5 0.0999756 -1 -3 3\n" +
 	"same\n"
 
 // halfHarness runs the runtime's conversions and arithmetic of the
@@ -339,4 +343,63 @@ func halfIsNaN(op byte, got uint64) bool {
 		return math.IsNaN(types.HalfFromBits(types.BF16, uint16(got)))
 	}
 	return math.IsNaN(types.HalfFromBits(types.F16, uint16(got)))
+}
+
+// TestHalfLLVM reads the IR of ok/half.dx (docs/f16.md, step 2): its
+// functions are the IR's, not left to the C unit; on arm64 an f16
+// converts through the IR's half, which is the processor's fcvt, and
+// elsewhere through the runtime's conversions, as the C backend's do;
+// a bf16 converts in integer instructions everywhere; a conversion
+// from 64 bits rounds once, in the runtime; and a debug build
+// describes both as 16-bit floats. TestLLVMBackend runs the program
+// against the C backend's build, and cmd/deox's TestCrossBuildRuns
+// under the other architecture's qemu.
+func TestHalfLLVM(t *testing.T) {
+	src, err := os.ReadFile("../checker/testdata/ok/half.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range []string{"arm64", "amd64"} {
+		cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: arch}}
+		info, errs := checker.Check(cfg, "half.dx", src)
+		if len(errs) > 0 {
+			t.Fatalf("check: %v", errs[0])
+		}
+		_, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatalf("%s: %v", arch, err)
+		}
+		for _, f := range []string{"f_main", "f_sum", "f_same", "f_halves", "f_found", "f_apply", "f_twice", "Gain_m_scale"} {
+			if !regexp.MustCompile(`(?m)^define .*@ll_dxe_main_` + f + `\(`).MatchString(ll) {
+				t.Errorf("%s: %s is not in the IR", arch, f)
+			}
+		}
+		native := strings.Contains(ll, "fpext half") && strings.Contains(ll, "fptrunc float")
+		bridged := strings.Contains(ll, "@dxb_rt_f16_to_f32(") && strings.Contains(ll, "@dxb_rt_f16_from_f32(")
+		if arch == "arm64" && (!native || bridged) {
+			t.Errorf("arm64: f16 does not convert through the IR's half alone (half: %v, the runtime's: %v)", native, bridged)
+		}
+		if arch == "amd64" && (native || !bridged) {
+			t.Errorf("amd64: f16 does not convert through the runtime alone (half: %v, the runtime's: %v)", native, bridged)
+		}
+		for _, want := range []string{"@dxb_rt_f16_from_f64(", "@dxb_rt_bf16_from_f64(", "@dxb_rt_bf16_from_i128(", "@dxb_rt_f16_from_i128(", "@dxb_rt_bf16_from_u128("} {
+			if !strings.Contains(ll, want) {
+				t.Errorf("%s: the IR does not round through %s", arch, strings.Trim(want, "@("))
+			}
+		}
+		if strings.Contains(ll, "bfloat") || strings.Contains(ll, "dxb_rt_bf16_to_f32") || strings.Contains(ll, "dxb_rt_bf16_from_f32") {
+			t.Errorf("%s: a bf16 converts through LLVM's bfloat or the runtime, not integer instructions", arch)
+		}
+		if arch == "arm64" {
+			_, dl, _, err := GenerateLLVMDebug(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"f16", "bf16"} {
+				if !strings.Contains(dl, `!DIBasicType(name: "`+name+`", size: 16, encoding: DW_ATE_float)`) {
+					t.Errorf("the debug IR does not describe %s as a 16-bit float", name)
+				}
+			}
+		}
+	}
 }

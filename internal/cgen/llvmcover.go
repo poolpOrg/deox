@@ -72,7 +72,7 @@ func generateLLVMWith(info *checker.Info, tests bool, cov *coverPlan, debugFile 
 		if d.Func == nil || d.Func.Sig == nil {
 			continue
 		}
-		if len(d.Func.Sig.TypeParams) > 0 || (d.Func.Recv != nil && len(d.Func.Recv.TypeParams) > 0) {
+		if generic(d.Func) {
 			continue
 		}
 		g.instance(d.Func, nil)

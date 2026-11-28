@@ -87,6 +87,16 @@ func runCommand(args []string) int {
 			return 1
 		}
 	}
+	// A lone file's executable may be recorded under its own key, which
+	// is found before anything is parsed (scriptcache.go).
+	key := ""
+	if src != nil {
+		abs, _ := filepath.Abs(name)
+		key = scriptKey(abs, src, t, mode)
+		if bin := scriptLookup(key); bin != "" {
+			return runProgram(bin, name, args[1:])
+		}
+	}
 	// Where this run links when the executable is not cached: a file
 	// of its own, beside the cache's, so that moving it there is a
 	// rename. The cached executable is then run where it lies. The
@@ -104,8 +114,14 @@ func runCommand(args []string) int {
 	defer os.Remove(bin)
 	inPlace = true
 	bin = build(name, bin, src, false, false, mode == "fast", nil)
+	scriptRecord(key, bin, lastInfo)
+	return runProgram(bin, name, args[1:])
+}
 
-	cmd := exec.Command(bin, args[1:]...)
+// runProgram runs the executable bin, built from name, with args, and
+// returns its exit status.
+func runProgram(bin, name string, args []string) int {
+	cmd := exec.Command(bin, args...)
 	// The program is named as it would be had it been built in place.
 	abs, _ := filepath.Abs(name)
 	cmd.Args[0] = strings.TrimSuffix(filepath.Base(abs), ".dx")
@@ -113,7 +129,7 @@ func runCommand(args []string) int {
 	// An interrupt from the terminal reaches the program as well; what
 	// it does with it decides, and this process waits to report it.
 	signal.Ignore(os.Interrupt)
-	err = cmd.Run()
+	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
