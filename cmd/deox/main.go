@@ -207,7 +207,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			fmt.Fprintf(os.Stderr, "deox build -target %s: -cover and -profile need the hosted runtime\n", tgt)
 			os.Exit(2)
 		}
-		buildWasm(name, out, src, debug)
+		buildWasm(name, out, src, debug, false)
 		return out
 	}
 	if tgt.IsFreestanding() {
