@@ -13,6 +13,52 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, a Lisp over arenas
+
+`examples/lisp.dx` now lives in an arena (docs/arenas.md, step 4): its
+code as it is read, the values it computes and its environments, with
+lists as pairs of an `@arena enum` and bindings set through `mut`
+fields. `bench/lisp/arena` is that interpreter, and `bench/lisp/deox`
+the same one over counted boxes, `ref Value` pairs and `ref mut Env`,
+so that the two differ in where their values live and nothing else.
+The workload is `(fib 25)` and the sum of the squares of a list of
+2500 built by `range` and `map`. There is no C or other language here,
+and no LLVM column: the LLVM backend miscompiles `bench/lisp/deox`,
+whose `(fib 25)` comes out as `error: not a number: ()` (bench/suite.py
+leaves it out, saying why).
+
+`python3 bench/suite.py --only lisp`, on Linux (x86-64, 32 threads,
+gcc 16.2) while the machine was busy with other work:
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| deoxlang (C backend) | 0.08 | 129 | 218.4 | 78 |
+| deoxlang, arenas (C backend) | 0.07 | 121 | 90.4 | 176 |
+
+Allocations, counted by the heap profile with every one sampled
+(`DEOX_MEMPROFILE_RATE=1`), and the cycle collector's work, counted by
+gdb on a `-g` build of each (a breakpoint on `dx_collect_cycles` that
+adds up the candidates it is given):
+
+| | allocations | cycle collections |
+|---|---:|---:|
+| counted boxes | 3,544,344, all but 53 of them boxes | 15, over 2,097,103 candidates |
+| arenas | 63: 25 chunks, the rest strings and lists | none |
+
+Over arenas the interpreter runs in 0.41 of the time and the collector
+has nothing to do: the lambda that its own environment holds, the
+cycle the boxes leave to it, is two pointers in one arena. It peaks at
+twice the memory, though. Nothing an arena makes is given back before
+the arena is, and an evaluator makes temporaries, the numbers of each
+step and the lists of arguments of each call, that die long before the
+program does; the boxes free them as they go. An arena fits what dies
+together, which a syntax tree does and an evaluator's work does not.
+For comparison, the old `examples/lisp.dx`, whose lists were `List`s
+copied whole at every step, took 424 ms and 10 MiB on its six programs
+with `(fib 25)` for `(fib 20)`, one run each, against 73 ms and 176 MiB
+for the version over arenas, with 3,277,859 deep copies of a `Value`
+among its 4.9 million allocations.
+
 ## 2026-11-28, the LLVM backend level with the C backend
 
 Three things the LLVM backend did that the C backend does not, found by

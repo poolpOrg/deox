@@ -37,7 +37,7 @@ func (c *Checker) arenaField(st, name string, ft types.Type, pos token.Pos) {
 		return
 	}
 	if holdsView(ft) {
-		c.errorf(pos, "field %s of the @arena struct %s is %s; an @arena struct holds what an arena made as borrow T or Option[borrow T] of an @arena struct, and no other borrow (docs/arenas.md)", name, st, ft)
+		c.errorf(pos, "field %s of the @arena %s is %s; an @arena struct holds what an arena made as borrow T or Option[borrow T] of an @arena struct, and no other borrow (docs/arenas.md)", name, st, ft)
 		return
 	}
 	if types.IsTrivial(ft) {
@@ -48,7 +48,7 @@ func (c *Checker) arenaField(st, name string, ft types.Type, pos token.Pos) {
 		if !types.Identical(d, ft) {
 			what = fmt.Sprintf("%s, which holds %s, which %s", ft, d, why)
 		}
-		c.errorf(pos, "field %s of the @arena struct %s is %s; the arena would drop it when it is released, not when it is last used. Keep the %s as an ordinary owner beside the arena, and give the node what it needs to find it, such as an index (docs/arenas.md)", name, st, what, d)
+		c.errorf(pos, "field %s of the @arena %s is %s; the arena would drop it when it is released, not when it is last used. Keep the %s as an ordinary owner beside the arena, and give the node what it needs to find it, such as an index (docs/arenas.md)", name, st, what, d)
 	}
 }
 
@@ -61,7 +61,7 @@ func (c *Checker) arenaMutField(st, name string, ft types.Type, pos token.Pos) {
 	if arenaView(ft) || (types.IsTrivial(ft) && !holdsView(ft)) {
 		return
 	}
-	c.errorf(pos, "field %s of the @arena struct %s is mut and %s, which owns what it holds: replacing it would drop the old value while a borrow of it may still be in use. A mut field is a borrow T, an Option[borrow T] or a plain value; make the field a borrow of a value made in the arena, or leave it without mut (docs/arenas.md)", name, st, ft)
+	c.errorf(pos, "field %s of the @arena %s is mut and %s, which owns what it holds: replacing it would drop the old value while a borrow of it may still be in use. A mut field is a borrow T, an Option[borrow T] or a plain value; make the field a borrow of a value made in the arena, or leave it without mut (docs/arenas.md)", name, st, ft)
 }
 
 // arenaAssign checks n.f = v (or n.f += v) where f is a mut field of
@@ -88,12 +88,13 @@ func (c *Checker) arenaAssign(s *ast.AssignStmt, lhs *operand) {
 	}
 	c.assignTo(rhs, lhs.typ, "assignment to the mut field "+lhs.arenaMut, rhs.pos)
 	if arenaView(lhs.typ) {
-		same := map[*types.Var]bool{}
-		for _, p := range c.placesOf(lhs) {
-			same[p.root] = true
-		}
+		lroots := c.placesOf(lhs)
 		for _, p := range c.placesOf(rhs) {
-			if !same[p.root] {
+			same := false
+			for _, q := range lroots {
+				same = same || sameArena(p.root, q.root)
+			}
+			if !same {
 				c.errorf(rhs.pos, "this stores a borrow of %s in %s, a field of what another arena made, or of an arena not known to be the same here; what an arena's value points to must be in the same arena. Assign it where both are borrows of one arena variable (docs/arenas.md)", rootName(p), lhs.arenaMut)
 				break
 			}
@@ -186,7 +187,7 @@ func (c *Checker) borrowType(t *ast.BorrowType, scope *types.Scope) types.Type {
 		return elem
 	}
 	if !types.IsArenaType(elem) {
-		c.errorf(t.At, "borrow %s names what an arena made, and %s is not an @arena struct; a borrowed parameter is written without borrow", elem, elem)
+		c.errorf(t.At, "borrow %s names what an arena made, and %s is not an @arena struct or enum; a borrowed parameter is written without borrow", elem, elem)
 		return types.Typ[types.Invalid]
 	}
 	return &types.Ptr{Elem: elem, Arena: true}
@@ -214,7 +215,7 @@ type ArenaMake struct {
 }
 
 // arenaMake checks a.make(T{...}); ok is false when e is no such call.
-func (c *Checker) arenaMake(e *ast.CallExpr) (*operand, bool) {
+func (c *Checker) arenaMake(e *ast.CallExpr, want types.Type) (*operand, bool) {
 	sel, ok := e.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel != "make" {
 		return nil, false
@@ -233,29 +234,36 @@ func (c *Checker) arenaMake(e *ast.CallExpr) (*operand, bool) {
 		return recv, true
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" || e.Args[0].Spread {
-		c.errorf(e.At, "make takes the value to put in the arena, an @arena struct literal: a.make(Node{ ... })")
+		c.errorf(e.At, "make takes the value to put in the arena, an @arena struct literal or a variant of an @arena enum: a.make(Node{ ... }), a.make(Add(x, y))")
 		return c.invalidOp(e.At), true
 	}
-	lit, isLit := e.Args[0].Value.(*ast.StructLit)
-	if !isLit {
-		c.errorf(e.Args[0].Value.Pos(), "make takes an @arena struct literal, written in the call: a.make(Node{ ... }); the value is built in the arena")
+	lit := unparenExpr(e.Args[0].Value)
+	switch lit.(type) {
+	case *ast.StructLit, *ast.CallExpr, *ast.Ident, *ast.SelectorExpr:
+	default:
+		c.errorf(e.Args[0].Value.Pos(), "make takes an @arena struct literal or a variant of an @arena enum, written in the call: a.make(Node{ ... }), a.make(Add(x, y)); the value is built in the arena")
 		return c.invalidOp(e.At), true
 	}
 	saved := c.arenaLit
 	c.arenaLit, c.arenaLitPlaces = lit, nil
-	op := c.expr(lit, nil)
+	switch lit.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		// A variant without a payload, written bare: Nil.
+		c.arenaBare = lit
+	}
+	op := c.expr(lit, c.arenaWant(lit, want))
 	places := c.arenaLitPlaces
-	c.arenaLit, c.arenaLitPlaces = saved, nil
+	c.arenaLit, c.arenaLitPlaces, c.arenaBare = saved, nil, nil
 	if op.mode == invalid {
 		return op, true
 	}
 	n, ok := op.typ.(*types.Named)
 	if !ok || !types.IsArenaType(n) {
-		c.errorf(lit.Pos(), "%s is not an @arena struct; an arena makes the structs declared @arena struct", op.typ)
+		c.errorf(lit.Pos(), "%s is not an @arena struct or enum; an arena makes the types declared @arena struct and @arena enum", op.typ)
 		return c.invalidOp(e.At), true
 	}
 	for _, p := range places {
-		if recv.v == nil || p.root != recv.v {
+		if recv.v == nil || !sameArena(p.root, recv.v) {
 			c.errorf(lit.Pos(), "this %s holds a borrow of %s, and make puts it in another arena; what an arena's value points to must be in the same arena", n, rootName(p))
 			break
 		}
@@ -277,6 +285,167 @@ func (c *Checker) arenaMake(e *ast.CallExpr) (*operand, bool) {
 	out.mutRef = false
 	out.field = false
 	return &out, true
+}
+
+// arenaVariant checks a payload of a variant of the @arena enum en,
+// built at e (the call, or nil for a bare variant at pos): only make
+// builds one, and records what its borrows are of.
+func (c *Checker) arenaVariant(en *types.Named, v *types.Variant, e *ast.CallExpr, pos token.Pos, ops []*operand) {
+	var at ast.Expr = e
+	if e == nil {
+		at = c.arenaBare
+		c.arenaBare = nil
+	}
+	if at == nil || c.arenaLit != at {
+		form := v.Name
+		if len(v.Fields) > 0 {
+			form += "(...)"
+		}
+		c.errorf(pos, "%s is an @arena enum, which an arena makes: write the variant in a.make(%s), for an arena a", en, form)
+		return
+	}
+	for _, op := range ops {
+		if op != nil && op.mode == value && arenaView(op.typ) {
+			c.arenaLitPlaces = append(c.arenaLitPlaces, c.placesOf(op)...)
+		}
+	}
+}
+
+// arenaWant is the type make builds a bare variant name as, Num(3) or
+// Nil: the @arena enum of the borrow the call is wanted as, else the one
+// @arena enum of the package that has a variant of that name.
+func (c *Checker) arenaWant(lit ast.Expr, want types.Type) types.Type {
+	if p := types.ArenaPtr(want); p != nil {
+		return p.Elem
+	}
+	if call, ok := lit.(*ast.CallExpr); ok {
+		lit = call.Fun
+	}
+	id, ok := lit.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	if _, isVariant := c.fn.scope.Lookup(id.Name).(*types.VariantName); isVariant {
+		return nil
+	}
+	pkg := c.currentPkg()
+	if pkg == nil {
+		return nil
+	}
+	var found types.Type
+	for _, obj := range pkg.Scope.Names() {
+		tn, ok := obj.(*types.TypeName)
+		if !ok {
+			continue
+		}
+		n, ok := tn.Type.(*types.Named)
+		if !ok || !types.IsArenaType(n) {
+			continue
+		}
+		if en, ok := n.Underlying().(*types.Enum); ok && en.Lookup(id.Name) != nil {
+			if found != nil {
+				return nil // two of them: the name says which
+			}
+			found = n
+		}
+	}
+	return found
+}
+
+// arenaEnum returns the @arena enum t is a borrow of, for a match
+// through it.
+func arenaEnum(t types.Type) (types.Type, bool) {
+	p := types.ArenaPtr(t)
+	if p == nil {
+		return nil, false
+	}
+	if _, ok := types.Underlying(p.Elem).(*types.Enum); ok {
+		return p.Elem, true
+	}
+	return nil, false
+}
+
+// One arena a function: what a function is given of arenas, an Arena
+// and borrows of what arenas made, is taken to be of one arena, so that
+// it may build with them, a node that links two of its parameters, and
+// each call is checked to give it one. A closure's parameters are not
+// part of it, since a call through a function value is not checked.
+
+// arenaish reports whether t is an arena or a borrow of what one made.
+func arenaish(t types.Type) bool {
+	return isArena(t) || arenaView(t)
+}
+
+// regionOf is the arena a variable that leads to one is of, as far as
+// one function sees: its own variable, or, for the arena parameters of
+// the function being checked, all of them together (nil).
+func regionOf(v *types.Var) *types.Var {
+	if v != nil && v.IsParam && v.Depth == 1 && arenaish(v.Type) {
+		return nil
+	}
+	return v
+}
+
+// sameArena reports whether what leads to x and to y is of one arena.
+func sameArena(x, y *types.Var) bool {
+	return x == y || (x != nil && y != nil && regionOf(x) == nil && regionOf(y) == nil)
+}
+
+// arenaArgs checks a call to a function given two or more arenas or
+// borrows of what one made: they must all be of one arena, as the
+// function takes them to be.
+func (c *Checker) arenaArgs(sig *types.Signature, ops []*operand, recv *operand, name string) {
+	type arg struct {
+		root *types.Var
+		op   *operand
+	}
+	var args []arg
+	add := func(t types.Type, op *operand) {
+		if op == nil || op.mode != value || !arenaish(t) {
+			return
+		}
+		for _, p := range c.placesOf(op) {
+			if p.root != nil && arenaish(p.root.Type) {
+				args = append(args, arg{p.root, op})
+			}
+		}
+	}
+	if sig.Recv != nil {
+		add(sig.Recv.Type, recv)
+	}
+	for i, p := range sig.Params {
+		if i < len(ops) {
+			add(p.Type, ops[i])
+		}
+	}
+	for _, x := range args[min(1, len(args)):] {
+		if !sameArena(args[0].root, x.root) {
+			c.errorf(x.op.pos, "%s takes what one arena made, and this is of %s where an argument before it is of %s; pass it values of one arena (docs/arenas.md)", name, arenaName(x.root), arenaName(args[0].root))
+			return
+		}
+	}
+}
+
+// arenaName names the arena a variable leads to, in an error.
+func arenaName(v *types.Var) string {
+	if regionOf(v) == nil {
+		return "the arena this function was given"
+	}
+	return v.Name()
+}
+
+// arenaParams counts what a signature takes of arenas.
+func arenaParams(sig *types.Signature) int {
+	n := 0
+	if sig.Recv != nil && arenaish(sig.Recv.Type) {
+		n++
+	}
+	for _, p := range sig.Params {
+		if arenaish(p.Type) {
+			n++
+		}
+	}
+	return n
 }
 
 func rootName(p borrowPlace) string {

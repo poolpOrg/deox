@@ -3943,6 +3943,9 @@ func (g *Gen) subjectType(e ast.Expr) types.Type {
 	if g.info.MatchDeref[e] {
 		return t.(*types.Ref).Elem
 	}
+	if g.info.MatchArena[e] {
+		return types.ArenaPtr(t).Elem
+	}
 	return t
 }
 
@@ -3960,6 +3963,13 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		// bindings are pointers into it (bindPattern).
 		tmp := g.tmp("m")
 		g.w("%s *%s = &%s;", g.cType(t), tmp, g.genPlace(e))
+		return "(*" + tmp + ")", false
+	}
+	if g.info.MatchArena[e] {
+		// borrow T of an @arena enum: the patterns read what it points
+		// at, which the arena keeps for as long as the borrow lives.
+		tmp := g.tmp("m")
+		g.w("%s %s = %s;", g.cType(t), tmp, g.genExpr(e, false))
 		return "(*" + tmp + ")", false
 	}
 	if own && !g.info.MatchDeref[e] && !isTrivial(t) {

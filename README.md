@@ -22,8 +22,9 @@ on, and clang 15 or later for `-backend=llvm`.
   its own client: a task per connection, a hit counter kept by an actor
   task behind channels), `ffi.dx` (libc and libm through the C FFI),
   `callbacks.dx` (`qsort` calling back into a comparator written here),
-  `lisp.dx` (a small Lisp interpreter: recursive values, shared
-  environments, closures, and the cycles they make), and `kv.dx` (a
+  `lisp.dx` (a small Lisp interpreter whose code, values and
+  environments live in an arena, closures and the cycles they make
+  included), and `kv.dx` (a
   key-value server with a line protocol over persistent connections,
   an owner task for the map, a sweeper on a timer, and a load test of a
   thousand connections in the same program), and `mk.dx` (a task runner:

@@ -158,3 +158,50 @@ fn visit(v: borrow Vertex) {
         a.reset()
     }
 }
+
+// A syntax tree as an @arena enum: built bottom up in make, read by
+// match and if let through its borrows, its names dropped at release.
+@arena enum Expr {
+    Lit(int)
+    Var(string)
+    Add(borrow Expr, borrow Expr)
+    Mul(borrow Expr, borrow Expr)
+    Zero
+}
+
+fn value(e: borrow Expr, x: int) -> int {
+    return match e {
+        Lit(n)    => n
+        Var(_)    => x
+        Add(l, r) => value(l, x) + value(r, x)
+        Mul(l, r) => value(l, x) * value(r, x)
+        Zero      => 0
+    }
+}
+
+fn names(e: borrow Expr) -> string {
+    if let Var(name) = e { return name.copy() }
+    if let Add(l, r) = e { return names(l) + names(r) }
+    if let Mul(l, r) = e { return names(l) + names(r) }
+    return ""
+}
+
+// x * (x + n) + n, in a, from one leaf of each kind.
+fn poly(a: Arena, n: int) -> borrow Expr {
+    let x = a.make(Var("x"))
+    let k = a.make(Lit(n))
+    return a.make(Add(a.make(Mul(x, a.make(Add(x, k)))), k))
+}
+
+@test fn an_arena_enum_is_a_syntax_tree() {
+    mut a = new()
+    for n in 0..50 {
+        {
+            let p = poly(a, n)
+            assert(value(p, 3) == 3 * (3 + n) + n, f"poly {n} at 3 is {value(p, 3)}")
+            assert(names(p) == "xx", f"its names are {names(p)}")
+            assert(value(a.make(Zero), 1) == 0, "a variant without a payload")
+        }
+        a.reset()
+    }
+}

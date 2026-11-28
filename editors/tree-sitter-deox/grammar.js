@@ -241,7 +241,7 @@ module.exports = grammar({
 
     field_declaration: $ => seq(
       optional($.visibility_modifier),
-      optional($.mutable_specifier),
+      optional('mut'),
       field('name', alias($.identifier, $.field_identifier)),
       ':',
       field('type', $._type),

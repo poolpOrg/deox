@@ -34,8 +34,8 @@ fn escape() -> borrow Node {
 }
 fn send(c: chan borrow Node) { }
 fn keep(l: List[borrow Node]) { }
-fn mixed(a: arena.Arena, b: arena.Arena) {
-    let x = b.make(Node{ value: 1, next: None })
+fn mixed(a: arena.Arena) {
+    let b = arena.new(); let x = b.make(Node{ value: 1, next: None })
     discard a.make(Node{ value: 2, next: Some(x) })
 }
 fn main() {
@@ -137,7 +137,7 @@ fn bump(x: mut int) { x += 1 }
 }
 struct Plain { mut x: int }
 fn link(n: borrow Node, m: borrow Node) {
-    n.next = Some(m)
+    n.next = Some(m) // one arena: link's callers are checked
 }
 fn self_link(n: borrow Node) {
     n.next = Some(n)
@@ -163,7 +163,6 @@ fn main() {
 `, map[int]string{
 		7:  "field name of the @arena struct Node is mut and string, which owns what it holds",
 		13: "field x is declared mut, which only a field of an @arena struct may be",
-		15: "this stores a borrow of m in next, a field of what another arena made",
 		30: "cannot assign to a part of at, a mut field of what an arena made",
 		31: "cannot borrow into visits, a mut field of what an arena made",
 		32: "cannot call shift on at, a mut field of what an arena made",
@@ -194,4 +193,105 @@ func arenaErrors(t *testing.T, src string, want map[int]string) {
 			t.Errorf("line %d: no error %q", line, w)
 		}
 	}
+}
+
+// TestArenaEnums checks @arena enums (docs/arenas.md, open questions):
+// a variant is built only in make, of one arena, and a payload follows
+// the rules of an @arena struct's field; a plain enum holds no borrow of
+// what an arena made.
+func TestArenaEnums(t *testing.T) {
+	arenaErrors(t, `import "arena"
+
+struct Res { fd: int }
+fn (r: own Res) drop() { }
+@arena enum Expr {
+    Num(int)
+    Add(borrow Expr, borrow Expr)
+    Bad(Res)
+    Nil
+}
+enum Plain {
+    Holds(borrow Expr)
+}
+fn eval(e: borrow Expr) -> int {
+    return match e {
+        Num(n)    => n
+        Add(l, r) => eval(l) + eval(r)
+        _         => 0
+    }
+}
+fn left(e: borrow Expr) -> borrow Expr {
+    if let Add(l, _) = e { return l }
+    return e
+}
+fn main() {
+    let a = arena.new()
+    let b = arena.new()
+    let x = a.make(Num(1))
+    let y = b.make(Num(2))
+    let z = a.make(Nil)
+    discard a.make(Add(x, z))
+    discard a.make(Add(x, y))
+    discard Expr.Num(3)
+    print(f"{eval(left(x))}")
+}
+`, map[int]string{
+		8:  "field 0 of the @arena enum Expr, variant Bad, is Res, which has a destructor",
+		12: "a payload of variant Holds is borrow Expr, a borrow of what an arena made",
+		32: "this Expr holds a borrow of b, and make puts it in another arena",
+		33: "Expr is an @arena enum, which an arena makes: write the variant in a.make(Num(...))",
+	})
+}
+
+// TestArenaOneArena checks that what a function is given of arenas is
+// taken as one arena: it may link two of its parameters, return any of
+// them, and each call must give it values of one arena; such a function
+// is no function value. A result that views an arena made in the
+// function, through or or an if, is refused.
+func TestArenaOneArena(t *testing.T) {
+	arenaErrors(t, `import "arena"
+
+@arena struct Node {
+    value: int
+    mut next: Option[borrow Node]
+}
+fn link(n: borrow Node, m: borrow Node) {
+    n.next = Some(m)
+}
+fn pair(a: arena.Arena, n: borrow Node) -> borrow Node {
+    return a.make(Node{ value: n.value + 1, next: Some(n) })
+}
+fn either(n: borrow Node, m: borrow Node, c: bool) -> borrow Node {
+    return if c { n } else { m }
+}
+fn next_or(n: borrow Node, m: borrow Node) -> borrow Node {
+    return n.next or m
+}
+fn escape(n: borrow Node) -> borrow Node {
+    let b = arena.new()
+    return n.next or b.make(Node{ value: 0, next: None })
+}
+fn closure(a: arena.Arena) {
+    let f = fn(x: borrow Node, y: borrow Node) { x.next = Some(y) }
+}
+fn main() {
+    let a = arena.new()
+    let b = arena.new()
+    let x = a.make(Node{ value: 1, next: None })
+    let y = a.make(Node{ value: 2, next: None })
+    let z = b.make(Node{ value: 3, next: None })
+    link(x, y)
+    link(x, z)
+    discard pair(a, y)
+    discard pair(b, y)
+    discard either(x, y, true)
+    let f = link
+}
+`, map[int]string{
+		21: "a borrowed result must derive from what escape was given of arenas, and this derives from b",
+		24: "this stores a borrow of y in next",
+		33: "link takes what one arena made, and this is of b where an argument before it is of a",
+		35: "pair takes what one arena made, and this is of a where an argument before it is of b",
+		37: "link takes what one arena made in two or more parameters",
+	})
 }
