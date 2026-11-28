@@ -319,6 +319,15 @@ type ConstType struct {
 	Lit string
 }
 
+// UnitArgType is a unit written as a type argument, the m/s of
+// `Vec3[m/s]`: what a unit parameter `U: unit` takes. A unit that is a
+// name alone, `Vec3[m]`, is a NamedType, which the checker reads as a
+// unit where the parameter is one.
+type UnitArgType struct {
+	At   token.Pos
+	Unit UnitExpr
+}
+
 // NamedType is `Name`, `pkg.Name`, or `Name[Args]`; with Unit set it is
 // a built-in number with a unit, `f64[m/s]` (docs/units.md).
 type NamedType struct {
@@ -387,30 +396,32 @@ type PtrType struct {
 	Elem Type
 }
 
-func (t *NamedType) Pos() token.Pos { return t.At }
-func (t *ConstType) Pos() token.Pos { return t.At }
-func (t *ArrayType) Pos() token.Pos { return t.At }
-func (t *SliceType) Pos() token.Pos { return t.At }
-func (t *TupleType) Pos() token.Pos { return t.At }
-func (t *RefType) Pos() token.Pos   { return t.At }
-func (t *WeakType) Pos() token.Pos  { return t.At }
-func (t *ChanType) Pos() token.Pos  { return t.At }
-func (t *FuncType) Pos() token.Pos  { return t.At }
-func (t *PtrType) Pos() token.Pos   { return t.At }
+func (t *NamedType) Pos() token.Pos   { return t.At }
+func (t *ConstType) Pos() token.Pos   { return t.At }
+func (t *UnitArgType) Pos() token.Pos { return t.At }
+func (t *ArrayType) Pos() token.Pos   { return t.At }
+func (t *SliceType) Pos() token.Pos   { return t.At }
+func (t *TupleType) Pos() token.Pos   { return t.At }
+func (t *RefType) Pos() token.Pos     { return t.At }
+func (t *WeakType) Pos() token.Pos    { return t.At }
+func (t *ChanType) Pos() token.Pos    { return t.At }
+func (t *FuncType) Pos() token.Pos    { return t.At }
+func (t *PtrType) Pos() token.Pos     { return t.At }
 
-func (*NamedType) typeNode()  {}
-func (*ConstType) typeNode()  {}
-func (*BoundSet) typeNode()   {}
-func (*BoundParam) typeNode() {}
-func (*BorrowType) typeNode() {}
-func (*ArrayType) typeNode()  {}
-func (*SliceType) typeNode()  {}
-func (*TupleType) typeNode()  {}
-func (*RefType) typeNode()    {}
-func (*WeakType) typeNode()   {}
-func (*ChanType) typeNode()   {}
-func (*FuncType) typeNode()   {}
-func (*PtrType) typeNode()    {}
+func (*NamedType) typeNode()   {}
+func (*ConstType) typeNode()   {}
+func (*UnitArgType) typeNode() {}
+func (*BoundSet) typeNode()    {}
+func (*BoundParam) typeNode()  {}
+func (*BorrowType) typeNode()  {}
+func (*ArrayType) typeNode()   {}
+func (*SliceType) typeNode()   {}
+func (*TupleType) typeNode()   {}
+func (*RefType) typeNode()     {}
+func (*WeakType) typeNode()    {}
+func (*ChanType) typeNode()    {}
+func (*FuncType) typeNode()    {}
+func (*PtrType) typeNode()     {}
 
 // ---------------------------------------------------------------------------
 // Statements

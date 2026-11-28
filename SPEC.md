@@ -1370,8 +1370,16 @@ instance, compiled as a function not generic; one generic in types as
 well has an instance for each binding of its type parameters alone.
 `math.sqrt` is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`: the root
 of an `f64[m**2]` is an `f64[m]`, and of an `f64[m**3]` is refused.
-Types generic in units and `std/units/si` are the sketch's later steps
-and are refused until built.
+A struct, an enum or a named type may have unit parameters,
+`struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }`. Its
+argument is a unit expression, `Vec3[m / s]`, and `Vec3[m]` and
+`Vec3[s]` are two types: one is refused where the other is wanted,
+and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
+`Vec3[U]` makes `U` a unit of the method, whose body is checked once
+and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
+every `Vec3[...]` has the layout of a `Vec3` without units and a
+method of a type generic only in units has one instance.
+`std/units/si` is the sketch's last step.
 
 ### 3.4 Default arguments and variadic parameters
 

@@ -1101,9 +1101,10 @@ func (c *Checker) declareType(p *pkg, name string, pub bool, pos token.Pos, tpar
 	for i, tp := range tparams {
 		tps = append(tps, &types.TypeParam{Name: tp.Name, Index: i})
 	}
-	for _, tp := range tparams {
+	for i, tp := range tparams {
 		if isUnitBound(tp, p.Scope) {
-			c.errorf(tp.At, "a type generic in units, %s[%s: unit], is not built yet (docs/units.md); give the unit to its fields' functions instead, fn f[%s: unit](x: f64[%s])", name, tp.Name, tp.Name, tp.Name)
+			// Vec3[U: unit]: known as a unit before any use of Vec3 is.
+			types.NewUnitParam(tps[i], tp.At)
 		}
 	}
 	n := types.NewNamed(tn, tps)
@@ -1119,9 +1120,13 @@ func (c *Checker) declareType(p *pkg, name string, pub bool, pos token.Pos, tpar
 func (c *Checker) typeParamScope(parent *types.Scope, decls []*ast.TypeParam, tps []*types.TypeParam) *types.Scope {
 	scope := types.NewScope(parent)
 	for i, tp := range tps {
-		if isUnitBound(decls[i], parent) {
+		if tp.Unit != nil || isUnitBound(decls[i], parent) {
 			// [U: unit]: U is a unit in the body, f64[U], and no type.
-			c.declare(scope, tp.Name, types.NewUnitParam(tp, decls[i].At), decls[i].At)
+			u := tp.Unit
+			if u == nil {
+				u = types.NewUnitParam(tp, decls[i].At)
+			}
+			c.declare(scope, tp.Name, u, decls[i].At)
 			continue
 		}
 		tn := types.NewTypeName(tp.Name, decls[i].At, nil)
@@ -1481,6 +1486,13 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		}
 		args := make([]types.Type, len(t.Args))
 		for i, a := range t.Args {
+			if typ.TypeParams[i].Unit != nil {
+				// Vec3[m/s]: a unit, not a type.
+				if args[i] = c.unitTypeArg(tn.Name(), typ.TypeParams[i], a, scope); args[i] == nil {
+					return types.Typ[types.Invalid]
+				}
+				continue
+			}
 			args[i] = c.typeOf(a, scope)
 			c.checkTypeArg(typ.TypeParams[i], args[i], a.Pos())
 		}
@@ -1665,7 +1677,7 @@ func (c *Checker) checkHashMethod(fd *funcDecl) {
 	if len(n.TypeParams) > 0 {
 		args := make([]types.Type, len(n.TypeParams))
 		for i, tp := range n.TypeParams {
-			args[i] = tp
+			args[i] = types.ParamArg(tp)
 		}
 		self = n.Instantiate(args)
 	}
@@ -1773,6 +1785,10 @@ func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
 				c.errorf(a.Pos(), "receiver type arguments must be plain names binding the type's parameters")
 				continue
 			}
+			if u := named.TypeParams[i].Unit; u != nil {
+				c.declare(scope, an.Path[0], u, a.Pos())
+				continue
+			}
 			tn := types.NewTypeName(an.Path[0], a.Pos(), nil)
 			tn.Type = named.TypeParams[i]
 			c.declare(scope, an.Path[0], tn, a.Pos())
@@ -1789,7 +1805,7 @@ func (c *Checker) resolveSignature(p *pkg, fd *funcDecl) {
 		if len(recvNamed.TypeParams) > 0 {
 			args := make([]types.Type, len(recvNamed.TypeParams))
 			for i, tp := range recvNamed.TypeParams {
-				args[i] = tp
+				args[i] = types.ParamArg(tp)
 			}
 			recvT = recvNamed.Instantiate(args)
 		}
@@ -1846,6 +1862,9 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 	for i, a := range own.Args {
 		an := a.(*ast.NamedType)
 		tp := &types.TypeParam{Name: an.Path[0], Index: i}
+		if named.TypeParams[i].Unit != nil {
+			types.NewUnitParam(tp, an.At)
+		}
 		renamed[named.TypeParams[i]] = tp
 		tps = append(tps, tp)
 		decls = append(decls, &ast.TypeParam{At: an.At, Name: an.Path[0]})
@@ -1881,7 +1900,7 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 		if len(tps) > 0 {
 			args := make([]types.Type, len(tps))
 			for i, tp := range tps {
-				args[i] = tp
+				args[i] = types.ParamArg(tp)
 			}
 			self = named.Instantiate(args)
 		}
@@ -2229,7 +2248,7 @@ func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {
 	if len(n.TypeParams) > 0 {
 		args := make([]types.Type, len(n.TypeParams))
 		for i, tp := range n.TypeParams {
-			args[i] = tp
+			args[i] = types.ParamArg(tp)
 		}
 		self = n.Instantiate(args)
 	}
