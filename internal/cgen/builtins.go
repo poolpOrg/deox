@@ -278,6 +278,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude..swap":
 		// Bits change places: nothing is copied, nothing is dropped.
 		body = fmt.Sprintf("%s t = *p_a; *p_a = *p_b; *p_b = t;", g.cType(sig.Params[0].Type))
+	case "subtle..barrier":
+		// A call is open-coded (ctops.go); this instance serves a path that is not.
+		body = "return " + g.ctBarrierC(sig.Result, "p_x") + ";"
+	case "subtle..mask_of":
+		body = "return " + g.ctMaskOfC(sig.Result, "p_m") + ";"
 	case "prelude..declassify":
 		// A secret has the representation of what it holds.
 		body = "return p_s;"

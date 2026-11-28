@@ -1650,9 +1650,12 @@ Implementation status: the type, its rules and the masks are in, in
 both backends, and every mask a comparison makes passes a value
 barrier, so that neither gcc, clang nor LLVM can turn it back into a
 conditional move or a branch; `TestSecretNoBranch` holds the code made
-on amd64 and arm64 to it. The wipe of secret storage, `subtle`'s forms
-over secrets, whose `select` will put a barrier on the mask it takes,
-and the timing tests are not yet (docs/secrets.md, steps 3 to 8).
+on amd64 and arm64 to it. std/crypto/subtle has the forms over
+secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
+of a row of a table, and the `barrier` and `mask_of` they are made of,
+which both backends write in place of a call. The wipe of secret
+storage and the timing tests are not yet (docs/secrets.md, steps 4 to
+8).
 
 ## 5. Strings
 
@@ -2717,7 +2720,8 @@ SHAKE256 with an output read as a stream, cSHAKE and KMAC), `blake3`,
 key, a salt and a personalisation), and `sha1` and `md5`, which are
 broken for collision resistance and kept for the protocols that name
 them; `hmac` (RFC 2104), `hkdf` (RFC 5869) and `pbkdf2` (RFC 8018);
-`subtle` (comparison, selection and xor in constant time, and `wipe`);
+`subtle` (comparison, selection and xor in constant time, the same over
+`Secret[T]` with a table lookup, and `wipe`);
 `rand`. For the passwords of users there is `password`, the one
 package an application calls: `password.hash(pw)` returns an Argon2id
 string in the PHC format with the second recommended parameters of

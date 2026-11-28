@@ -171,3 +171,93 @@ struct State {
     wipe_bytes(&buf[0..0])
     assert(buf[0] == 1, "an empty view wipes nothing")
 }
+
+@test fn barrier_is_the_value_itself() {
+    let xs: [5]u64 = [0, 1, 0x8000000000000000, 0xffffffffffffffff, 0x0123456789abcdef]
+    for x in xs {
+        assert(declassify(barrier(x as Secret[u64])) == x, f"u64 {x}")
+        assert(declassify(barrier(u8.truncate(x) as Secret[u8])) == u8.truncate(x), f"u8 of {x}")
+        assert(declassify(barrier(i32.truncate(x) as Secret[i32])) == i32.truncate(x), f"i32 of {x}")
+        let w = ((x as u128) << 64) | (x ^ 0xffff) as u128
+        assert(declassify(barrier(w as Secret[u128])) == w, "a u128 keeps both halves")
+    }
+}
+
+@test fn mask_of_carries_a_mask_to_every_width() {
+    let ones: Secret[size] = 4 as Secret[size] == 4 as Secret[size]
+    let zero: Secret[size] = 4 as Secret[size] == 5 as Secret[size]
+    assert(declassify(mask_of[u8](ones)) == 0xff && declassify(mask_of[u8](zero)) == 0, "u8")
+    assert(declassify(mask_of[u16](ones)) == 0xffff && declassify(mask_of[u16](zero)) == 0, "u16")
+    assert(declassify(mask_of[u32](ones)) == 0xffffffff && declassify(mask_of[u32](zero)) == 0, "u32")
+    assert(declassify(mask_of[u64](ones)) == u64.max && declassify(mask_of[u64](zero)) == 0, "u64")
+    assert(declassify(mask_of[u128](ones)) == u128.max && declassify(mask_of[u128](zero)) == 0, "u128, widened")
+    assert(declassify(mask_of[i8](ones)) == -1 && declassify(mask_of[i64](ones)) == -1, "a signed mask is -1")
+    assert(declassify(mask_of[i128](ones)) == -1 && declassify(mask_of[i128](zero)) == 0, "i128, widened")
+}
+
+@test fn choose_secret_picks_by_the_mask() {
+    let a: Secret[u64] = 0x1111222233334444
+    let b: Secret[u64] = 0xaaaabbbbccccdddd
+    assert(declassify(choose_secret(a == a, a, b)) == declassify(a), "all ones takes a")
+    assert(declassify(choose_secret(a == b, a, b)) == declassify(b), "zero takes b")
+    assert(declassify(choose_secret(0xffffffff00000000 as Secret[u64], a, b)) == 0x11112222ccccdddd, "each bit from its side")
+    let s: Secret[u8] = 3
+    let t: Secret[u8] = 200
+    assert(declassify(choose_secret(s < t, s, t)) == 3 && declassify(choose_secret(t < s, s, t)) == 200, "the smaller of two u8")
+    let p: Secret[i32] = -5
+    let q: Secret[i32] = 7
+    assert(declassify(choose_secret(p < q, p, q)) == -5, "signed: -5 is below 7")
+    let w: Secret[u128] = u128.max
+    let z: Secret[u128] = 1
+    assert(declassify(choose_secret(z < w, w, z)) == u128.max, "u128")
+}
+
+@test fn equal_secrets_is_a_mask_of_equality() {
+    let empty: [0]Secret[u8] = [0]Secret[u8]{}
+    assert(declassify(equal_secrets(empty[..], empty[..])) == 0xff, "two empty arrays are equal")
+    let sizes: [6]size = [1, 2, 15, 16, 17, 64]
+    for n in sizes {
+        let bytes = noise(n, 11)
+        let mut a = List[Secret[u8]]()
+        for k in 0..n { a.push(bytes[k]) }
+        let mut b = List[Secret[u8]]()
+        for k in 0..n { b.push(bytes[k]) }
+        assert(declassify(equal_secrets(a[..], b[..])) == 0xff, f"{n} equal secrets")
+        assert(declassify(equal_secrets(a[..], b[..n - 1])) == 0, f"{n} secrets and fewer")
+        // A difference of any one bit, at any place, is seen.
+        for at in 0..n {
+            for bit in 0..8 as u8 {
+                let keep = b[at]
+                b[at] = keep ^ (1 as u8 << bit)
+                assert(declassify(equal_secrets(a[..], b[..])) == 0, f"{n} secrets differing in bit {bit} of {at}")
+                b[at] = keep
+            }
+        }
+    }
+    let x: [3]Secret[u64] = [1, u64.max, 3]
+    let y: [3]Secret[u64] = [1, u64.max, 3]
+    let z: [3]Secret[u64] = [1, u64.max, 2]
+    assert(declassify(equal_secrets(x[..], y[..])) == u64.max && declassify(equal_secrets(x[..], z[..])) == 0, "u64 elements give a u64 mask")
+}
+
+@test fn lookup_keeps_the_row_asked_for() {
+    // Rows of three limbs: row r holds 100r, 100r + 1, 100r + 2.
+    let mut table = List[Secret[u64]]()
+    for r in 0..10 as u64 {
+        for k in 0..3 as u64 { table.push(100 * r + k) }
+    }
+    for r in 0..10 as size {
+        let mut out: [3]Secret[u64] = [7, 7, 7]
+        lookup(table[..], 3, r as Secret[size], &out[..])
+        for k in 0..3 as size {
+            assert(declassify(out[k]) == 100 * r as u64 + k as u64, f"limb {k} of row {r}")
+        }
+    }
+    let mut past: [3]Secret[u64] = [7, 7, 7]
+    lookup(table[..], 3, 10 as Secret[size], &past[..])
+    for v in past { assert(declassify(v) == 0, "past the last row, zeros") }
+    let bytes: [4]Secret[u8] = [9, 8, 7, 6]
+    let mut one: [1]Secret[u8] = [0]
+    lookup(bytes[..], 1, 2 as Secret[size], &one[..])
+    assert(declassify(one[0]) == 7, "one entry of a table of u8")
+}

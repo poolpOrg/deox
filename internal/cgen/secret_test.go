@@ -192,8 +192,15 @@ func secretSelectSource(export bool) (string, []string) {
 	}
 	swap.WriteString("    return a[0] ^ b[1] ^ a[2] ^ b[3] ^ a[4]\n")
 	fn("swap", "f: [5]Secret[u64], g: [5]Secret[u64], s: Secret[u64]", "Secret[u64]", swap.String())
+	// A mask made by arithmetic, which no comparison's barrier covers,
+	// through subtle.barrier: the body of subtle.choose_secret written
+	// out, since a call of that generic function is no leaf, and the
+	// stack check it carries is a branch, on the frame's address. Both
+	// backends open-code the barrier.
+	fn("barriered", "c: Secret[u64], x: Secret[u64], y: Secret[u64]", "Secret[u64]",
+		"    let k = subtle.barrier(u64.wrapping_sub(0, c & 1))\n    return (k & x) | (~k & y)\n")
 	b.WriteString("fn main() { }\n")
-	return b.String(), names
+	return "import \"crypto/subtle\"\n" + b.String(), names
 }
 
 // secretSelectProbe is C that every compiler at -O2 makes a select or a

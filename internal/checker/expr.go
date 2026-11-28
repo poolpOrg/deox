@@ -657,6 +657,9 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 			return true
 		}
 		if b.IsUntyped() {
+			if types.IsSecret(want) {
+				return c.secretConstFits(op, want)
+			}
 			if tp, ok := want.(*types.TypeParam); ok {
 				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune
 			}
