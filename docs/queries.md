@@ -1,7 +1,8 @@
 # Database access past rows: a design sketch
 
-Status: a sketch, not a decision. Nothing in "How it would be built"
-is implemented yet. The sketch was written to answer the backend
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. The sketch was written to answer the backend
 persona's "not yet a fit if you want an ORM" (htdocs/personas.html):
 what deoxlang offers past the typed rows of docs/reflection.md step 7,
 and what it leaves out on purpose.
@@ -151,8 +152,9 @@ let r = db.exec_struct("insert into users (name, email) values (:name, :email)",
 ```
 
 - Every parameter of the statement must be given by a field: one that
-  is not is an error of kind `Arguments`, `the statement's parameter
-  :age is not a field of NewUser`.
+  is not is an error of kind `Arguments`, `parameter 2 of the
+  statement is given by no field: write it as :field, naming a field,
+  or tag the field with @tag("sql", ...)`.
 - A field the statement does not name is not bound, as a column the
   struct does not have is not read. The same struct serves the insert,
   which leaves out `id`, and the update, which names it.
@@ -269,6 +271,23 @@ Each step is one pull request, with its own tests:
    parameter no field gives, an error of kind `Arguments` naming both;
    the same struct through a `Tx` and a `Stmt`; the tag naming the
    parameter.
+
+   *Done.* `exec_struct[T]` and `query_struct[T]` on `Conn` and `Tx`,
+   and on `Stmt` without the text, sit in std/database/sql/bind.dx over
+   one reflective `bind_struct`. It asks the driver where each field's
+   name is, `param_index`, so it works over any driver that knows
+   names, SQLite's `:`, `@` and `$` among them; then every parameter
+   left unbound is an error, `parameter 2 of the statement is given by
+   no field`, which a `?` meets too, and so is a parameter two fields
+   name. The bound is `scan`'s union. The message cannot name the
+   struct, since the `T.name` docs/reflection.md shows is not built,
+   nor the parameter, since `DriverStmt` has no
+   way to ask a parameter's name; each is a line in a later step if a
+   driver method is added. Tested in std/database/sqlite by
+   `structs_bind_named_parameters`, `structs_bind_through_a_tx_and_a_stmt`,
+   `structs_bind_decimals_and_times` and
+   `a_parameter_no_field_gives_is_an_error_of_kind_arguments`, under
+   both backends.
 2. **`:name` in deox-postgres.** In that repository: the rewrite, and
    `param_index` by name. Tests: its unit tests for the lexer, strings,
    `E''` strings, quoted identifiers, dollar quotes, comments and `::`
