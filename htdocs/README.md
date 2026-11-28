@@ -17,13 +17,10 @@ root, then open http://localhost:8000.
 
 ## Publishing
 
-GitHub Pages serves this directory at https://deox.cc.
-`.github/workflows/pages.yml` publishes it on every push to main that
-changes it, and can be run by hand from the Actions tab. Pages can only
-serve a branch's root or its `docs/`, and `docs/` is the documentation,
-so the workflow uploads `htdocs/` instead. In the repository's Settings,
-under Pages, the source is "GitHub Actions" and the custom domain is
-deox.cc. `check.py` and this file are not published.
+Nothing publishes this directory for now: GitHub Pages is off for the
+repository, and no workflow deploys it. `CNAME` names deox.cc for the
+day it is served again; `check.py` and this file are not part of the
+site.
 
 ## Keeping the code honest
 
