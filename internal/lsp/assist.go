@@ -914,6 +914,7 @@ var attributes = [][2]string{
 	{"deprecated", "@deprecated(\"use other\")"},
 	{"export", "@export(\"name\"): a function or a package-level value under a C symbol"},
 	{"inline", "inline every call"},
+	{"kernel", "a GPU kernel: run once an invocation by gpu.Device.run, its index first (docs/gpu.md)"},
 	{"noalloc", "nothing it reaches allocates or frees: checked through every call (docs/effects.md)"},
 	{"noblock", "nothing it reaches parks the task: checked through every call (docs/effects.md)"},
 	{"noinline", "never inline"},

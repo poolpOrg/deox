@@ -2353,6 +2353,48 @@ hash keys and the random bytes together, and the whole run repeats.
 Closing is done by the sending side. Receiving from a closed channel yields
 an absence rather than a value. Sending on a closed channel panics.
 
+### 6.5 Kernels
+
+**A kernel is a function a device runs once an invocation, all at once**
+(docs/gpu.md). It is a top-level function marked `@kernel`, not generic
+and returning nothing, whose first parameter is the invocation's index,
+a `size`; the others are numbers, `bool`s, `Simd` values and `@c`
+structs of those, and slices `[]T` and `mut []T` of them, the dispatch's
+buffers. `gpu.Device.run(kernel, n, args...)` calls it for each index
+from 0 to `n`, and waits for the last: a `[]T` parameter takes a
+`gpu.Buffer[T]`, a `mut []T` one `&b` of one, and any other its own
+type. The checker types the call against the kernel's parameters, and
+the borrows of the call are those of any call, so a buffer written by
+one dispatch is not also read by it. A kernel is also an ordinary
+function, which a program may call.
+
+What a kernel reaches is what a device runs. Its values are the ones
+its parameters may be, payload-free enums, arrays of those and the
+unit; its statements are `let`, assignments, `if`, `while`, `loop`,
+`for` over a range, `match`, `break`, `continue` and `return`. It calls
+functions that keep the same rules, which a device inlines, so no
+function on a cycle of calls; builtins of those values, such as
+`std/math`'s, and `std/gpu`'s atomics. It has no heap value (a string, a
+`List`, a handle, an f-string), no interface or function value or
+closure, no foreign call, no `panic` or `assert`, no task, channel,
+`defer`, `with`, unsafe code or package-level `let mut`. What it
+cannot have is an error at the operation, with the function that
+reaches it named.
+
+**The invocations of a dispatch do not race (§1).** A `[]T` parameter
+is read at any index, since nothing writes it during the dispatch. A
+`mut []T` parameter is indexed only at the invocation's own index,
+`ys[i]` with `i` the first parameter itself, and passed to no other
+function; or else it is used only through `gpu.atomic_add(&ys, k, v)`
+and its kin, at any index, which a device has for `u32` and `i32`
+alone. One parameter is one or the other; `ys.len()` is either.
+
+A bounds check and an overflow trap are kept in a kernel as anywhere
+else (§2.6). `gpu.cpu()` is a device that runs the invocations one
+after another on the processor, the reference a GPU's results are
+compared with; a Vulkan device runs no kernel yet, and `run` returns an
+`Error` that says so (docs/gpu.md, step 4).
+
 ## 7. Errors and failure
 
 Recoverable errors are values; bugs are panics. This section is about the
@@ -3110,8 +3152,12 @@ checks what the module does with the buffers. A loader with no driver,
 no device that computes, no device of the name asked for, a buffer of
 no elements and a write of the wrong length are each an `Error` that
 says so; a machine with no loader does not link the program.
-`@kernel` functions, written in deoxlang and checked, are the
-sketch's later steps.
+`cpu` is the processor as a device, whose buffers are host memory and
+which runs kernels (§6.5) but no SPIR-V module; `run(kernel, n, ...)`
+dispatches a kernel, and `atomic_add` and its kin (`sub`, `min`, `max`,
+`and`, `or`, `xor`, `exchange`, `load`, `store`) are what a kernel's
+invocations share a `mut []u32` or `mut []i32` through, each returning
+what the element held, the arithmetic wrapping.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
 which returns a guard that owns the file, reads keys through it and

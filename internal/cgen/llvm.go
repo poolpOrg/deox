@@ -124,6 +124,10 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 			return false
 		}
 	}
+	if g.kernelRunIn(fn) {
+		// A dispatch is built by the C generator (kernel.go).
+		return false
+	}
 	return !g.llKeepsInC(fn)
 }
 
