@@ -12,3 +12,21 @@
 /test-*.log
 /selftests.log
 __pycache__/
+# The website: what htdocs/build.py writes from the rest of the repository
+# is not committed; the hand-written files are listed.
+/htdocs/*
+!/htdocs/README.md
+!/htdocs/build.py
+!/htdocs/check.py
+!/htdocs/index.html
+!/htdocs/personas.html
+!/htdocs/playground.html
+!/htdocs/playground.js
+!/htdocs/presets.json
+!/htdocs/data.json
+!/htdocs/main.js
+!/htdocs/style.css
+!/htdocs/404.html
+!/htdocs/CNAME
+!/htdocs/assets/
+!/htdocs/snippets/
