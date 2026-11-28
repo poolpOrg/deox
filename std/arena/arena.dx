@@ -33,6 +33,13 @@ pub fn new() -> Arena {
     return Arena{ raw: raw_new() }
 }
 
+/// A new arena whose first chunk, taken now, holds at least n bytes,
+/// and which a reset starts again from: an arena that knows what a
+/// round needs asks the allocator for it once.
+pub fn with_capacity(n: size) -> Arena {
+    return Arena{ raw: raw_with_capacity(n) }
+}
+
 fn (a: own Arena) drop() {
     raw_release(a.raw)
 }
@@ -42,8 +49,8 @@ fn (a: own Arena) drop() {
 /// values of an arena must be of this one.
 @builtin pub fn (a: Arena) make[T](v: own T) -> borrow T
 
-/// Releases everything the arena made, keeping its first chunk for what
-/// it makes next. Nothing it made may be in use: the borrow rules refuse
+/// Releases everything the arena made, keeping its chunks for what it
+/// makes next, and drops what those values owned. Nothing it made may be in use: the borrow rules refuse
 /// a reset while any of it is.
 pub fn (a: mut Arena) reset() {
     raw_reset(a.raw)
@@ -55,6 +62,7 @@ pub fn (a: Arena) used() -> size {
 }
 
 @builtin fn raw_new() -> u64
+@builtin fn raw_with_capacity(n: size) -> u64
 @builtin fn raw_release(raw: u64)
 @builtin fn raw_reset(raw: u64)
 @builtin fn raw_used(raw: u64) -> size

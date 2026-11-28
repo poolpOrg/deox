@@ -516,10 +516,21 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.expr(s.RHS, nil)
 			return
 		}
+		if lhs.arenaMut != "" {
+			if !lhs.arenaWhole {
+				c.errorf(s.At, "cannot assign to a part of %s, a mut field of what an arena made: an assignment replaces the field whole. Copy it into a variable, change that, and assign it back (docs/arenas.md)", lhs.arenaMut)
+				c.expr(s.RHS, nil)
+				return
+			}
+			c.arenaAssign(s, lhs)
+			return
+		}
 		if !lhs.place {
 			c.errorf(s.At, "cannot assign to this expression; the target must be a variable, field, or element")
 		} else if !lhs.mutable {
-			if lhs.v != nil {
+			if sel := c.arenaSelection(s.LHS); sel != nil {
+				c.errorf(s.At, "cannot assign to %s: a value an arena made is changed only in its mut fields, and %s is not one. Declare it mut %s: %s in %s, if it is a borrow or a plain value (docs/arenas.md)", sel.Field.Name, sel.Field.Name, sel.Field.Name, sel.Field.Type, types.ArenaPtr(sel.Recv).Elem)
+			} else if lhs.v != nil {
 				c.fixf(s.At, c.mutFix(lhs.v), "cannot assign through %s: it is immutable; declare it with mut", lhs.v.Name())
 			} else {
 				c.errorf(s.At, "cannot assign here: the target is immutable")
@@ -531,6 +542,10 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			// handle, however deep: h.a.name, h.list[1]. It is assigned
 			// as it is passed by &, under the same run-time count.
 			c.errorf(s.At, "cannot assign through a shared borrow")
+		}
+		if c.arenaSelection(s.LHS) != nil {
+			c.expr(s.RHS, nil)
+			return
 		}
 		if lhs.v != nil || lhs.srcs != nil {
 			c.checkMutableOp(lhs, "assign through", s.At)

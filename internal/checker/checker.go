@@ -958,6 +958,10 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			seen[f.Name] = true
 			ft := c.typeOf(f.Type, scope)
 			switch {
+			case f.Mut && !n.Attrs["arena"]:
+				c.errorf(f.At, "field %s is declared mut, which only a field of an @arena struct may be: one assigned through a borrow of what an arena made. A field of %s is changed through a mut variable or parameter of it; remove the mut", f.Name, d.Name)
+			case n.Attrs["arena"] && f.Mut:
+				c.arenaMutField(d.Name, f.Name, ft, f.Type.Pos())
 			case n.Attrs["arena"]:
 				c.arenaField(d.Name, f.Name, ft, f.Type.Pos())
 			case isView(ft) && arenaView(ft):
@@ -965,7 +969,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			case isView(ft):
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
-			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub})
+			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Mut: f.Mut && n.Attrs["arena"]})
 		}
 		n.SetUnderlying(st)
 	case *ast.EnumDecl:
@@ -1360,6 +1364,10 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 		if sig.ResultBorrow && types.IsArenaType(sig.Result) {
 			// -> borrow Node: what an arena made, from a parameter.
 			sig.Result = &types.Ptr{Elem: sig.Result, Arena: true}
+		}
+		if arenaView(sig.Result) {
+			// -> Option[borrow Node]: a borrow, as its type says.
+			sig.ResultBorrow = true
 		}
 		if isView(sig.Result) && !sig.ResultBorrow {
 			c.errorf(d.Result.Pos(), "result is a slice, which is a borrow; declare it '-> borrow %s'", sig.Result)

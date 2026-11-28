@@ -104,6 +104,12 @@ type operand struct {
 	rawPtr   bool       // &x in unsafe code: usable as a raw pointer
 	viaRef   bool       // reached through a ref handle
 
+	// A mut field of an arena's value (docs/arenas.md), or a part of
+	// one: arenaMut names the field, arenaWhole says this is all of it,
+	// which is what an assignment may replace.
+	arenaMut   string
+	arenaWhole bool
+
 	expr ast.Expr // the expression this operand came from
 
 	// Non-value operands.
@@ -943,6 +949,10 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if x.mode == invalid {
 			return x
 		}
+		if x.arenaMut != "" {
+			c.errorf(e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back (docs/arenas.md)", x.arenaMut)
+			return c.invalidOp(e.At)
+		}
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
 				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with mut", x.v.Name())
@@ -1542,6 +1552,13 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.mutable = false
 				op.mutRef = false
 				op.closed = true
+				op.arenaMut, op.arenaWhole = "", false
+				if f.Mut {
+					// Assigned through any borrow of the value: reading it
+					// copies, and nothing borrows into it.
+					op.arenaMut, op.arenaWhole = f.Name, true
+					op.place = false
+				}
 				return &op
 			}
 			op := &operand{mode: value, typ: f.Type, pos: e.At, v: x.v, field: true, place: x.place}
@@ -1575,6 +1592,7 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 				op.selectField(x, e.Sel)
 				op.borrowed = x.borrowed && !types.IsTrivial(f.Type)
 				op.mutable = x.mutable
+				op.arenaMut = x.arenaMut
 				op.tempRef = x.tempRef || (x.v == nil && !x.borrowed && !types.IsTrivial(f.Type))
 				if x.v == nil && !x.borrowed && x.srcs == nil && !types.IsTrivial(f.Type) {
 					// A field of a temporary. Moving it out takes the
@@ -3476,6 +3494,10 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			// what borrows from inside it through this place is in
 			// the way; another handle to it is the run-time check's.
 			c.checkMutablePlaces(c.throughOf(x), "call "+mname+" on", x.pos)
+			return
+		}
+		if x.arenaMut != "" {
+			c.errorf(x.pos, "cannot call %s on %s, a mut field of what an arena made: the method takes its receiver by mut, and the field is replaced whole by assignment. Copy it into a variable, call %s there, and assign it back (docs/arenas.md)", mname, x.arenaMut, mname)
 			return
 		}
 		if !x.place || !x.mutable {
