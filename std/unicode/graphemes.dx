@@ -26,6 +26,11 @@ let gb_lvt: u64 = 13
 
 let pictographic: u64 = 0x10
 
+// Indic_Conjunct_Break, bits 7 and 8 of break_props.
+let incb_consonant: u64 = 1
+let incb_extend: u64 = 2
+let incb_linker: u64 = 3
+
 // The break_props entry of c, with LV or LVT filled in for a Hangul
 // syllable.
 fn break_prop(c: u32) -> u64 {
@@ -59,6 +64,10 @@ pub fn next_grapheme(s: string, i: size) -> size {
     // 1 after a pictographic and any Extend, 2 after a ZWJ behind that.
     mut emoji: int = 0
     if p0 & pictographic != 0 { emoji = 1 }
+    // GB9c: 1 after a consonant and any Extend or Linker, 2 once a
+    // Linker is among them; a consonant then joins.
+    mut conjunct: int = 0
+    if (p0 >> 7) & 3 == incb_consonant { conjunct = 1 }
     let n = s.len()
     while j < n {
         let (r, len) = decode_rune(s, j)
@@ -77,6 +86,8 @@ pub fn next_grapheme(s: string, i: size) -> size {
             joins = cur == gb_v || cur == gb_t
         } else if prev == gb_lvt || prev == gb_t {
             joins = cur == gb_t
+        } else if conjunct == 2 && (p >> 7) & 3 == incb_consonant {
+            joins = true
         } else if emoji == 2 && p & pictographic != 0 {
             joins = true
         } else if prev == gb_regional && cur == gb_regional {
@@ -89,6 +100,14 @@ pub fn next_grapheme(s: string, i: size) -> size {
             emoji = 2
         } else if cur != gb_extend || emoji != 1 {
             emoji = 0
+        }
+        let ic = (p >> 7) & 3
+        if ic == incb_consonant {
+            conjunct = 1
+        } else if ic == incb_linker && conjunct >= 1 {
+            conjunct = 2
+        } else if ic != incb_extend {
+            conjunct = 0
         }
         if cur == gb_regional { regional += 1 } else { regional = 0 }
         prev = cur

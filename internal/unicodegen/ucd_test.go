@@ -196,11 +196,11 @@ func TestUCDConformance(t *testing.T) {
 		}
 	}
 	// The counts say that the files were read to the end.
-	if f := got["normalization lines"]; len(f) < 3 || f[0] != "19074" || f[2] != "1095035" {
-		t.Errorf("NormalizationTest.txt: ran %v, want 19074 lines and 1095035 other code points", f)
+	if f := got["normalization lines"]; len(f) < 3 || f[0] != "20034" || f[2] != "1094978" {
+		t.Errorf("NormalizationTest.txt: ran %v, want 20034 lines and 1094978 other code points", f)
 	}
-	if f := got["graphemes lines"]; len(f) < 1 || f[0] != "602" {
-		t.Errorf("GraphemeBreakTest.txt: ran %v, want 602 lines", f)
+	if f := got["graphemes lines"]; len(f) < 1 || f[0] != "766" {
+		t.Errorf("GraphemeBreakTest.txt: ran %v, want 766 lines", f)
 	}
 
 	t.Run("go", func(t *testing.T) {
