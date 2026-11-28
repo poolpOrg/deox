@@ -1026,7 +1026,9 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 }
 
 func (c *Checker) formattable(t types.Type) bool {
-	if tp, ok := t.(*types.TypeParam); ok && hasMarkerBound(tp, "formattable") {
+	if tp, ok := t.(*types.TypeParam); ok && (hasMarkerBound(tp, "formattable") || hasMarkerBound(tp, "numeric")) {
+		// Every type numeric admits formats: the built-in numbers, and
+		// the named types over them, a secret being left out of both.
 		return true
 	}
 	switch x := t.(type) {

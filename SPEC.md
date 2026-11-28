@@ -949,9 +949,9 @@ the opposite of C++'s, and what makes generic code mean what it says.
 shareable across tasks are nameable as bounds. A channel of `T` requires `T`
 shareable; a function that duplicates its argument requires it copyable.
 Inferred for concrete types, checked for generic ones, declared nowhere.
-`numeric` implies the three, since every type that meets it is a
-built-in number or a named one over a number, and a `numeric` parameter
-is the one type parameter with a default value (§11.2): `T()` is its
+`numeric` implies the three and `formattable`, since every type that
+meets it is a built-in number or a named one over a number, and a
+`numeric` parameter is the one type parameter with a default value (§11.2): `T()` is its
 zero, so `let mut acc = T()` starts a sum over any number type.
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
@@ -2552,8 +2552,8 @@ manifest.
 The library is laid out as Go's is: `crypto/` (every hash, cipher, key
 and protocol, those Go keeps in golang.org/x/crypto included),
 `encoding/` (`base64`, `hex`, `binary`, `csv`, `json`, `pem`), `compress/`,
-`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `decimal`,
-`random`), `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
+`archive/tar` and `archive/zip`, `hash/`, `math/` (`bigint`, `complex`, `decimal`,
+`random`, `rational`), `time/business`, `literal` (the shapes a type takes a literal in, §4.2),
 `net/` (`http`, `https`, `http2`, `quic`, `url`, `websocket`, `wss`),
 `os/` (`process`, `pty`, `term`), `path/winpath` and `database/`, the
 rest at the top. A package is named by the last element of its path, so
