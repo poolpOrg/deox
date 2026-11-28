@@ -1,0 +1,67 @@
+package checker
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestHeaderImport imports a C header beside the package as a package
+// (SPEC §9): its constants, structs and functions are there by the
+// header's name or an alias, a call is C's and needs unsafe, and a header
+// that is nowhere is an error that says where it was looked for.
+func TestHeaderImport(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang, which reads C headers")
+	}
+	dir := t.TempDir()
+	demo, err := os.ReadFile("../bind/testdata/demo.h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "demo.h"), demo, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := `import "ffi"
+import "demo.h"
+import d2 "demo.h"
+
+fn main() {
+    let p = demo.demo_point{ x: ffi.c_int(1), y: ffi.c_int(2), weight: ffi.c_double(0.5), tag: [ffi.c_uchar(0), ffi.c_uchar(0), ffi.c_uchar(0), ffi.c_uchar(0)] }
+    print(f"{demo.DEMO_VERSION} {demo.DEMO_NAME} {d2.DEMO_OK} {p.x}")
+    unsafe {
+        let name = ffi.to_cstring("x")
+        let ctx = demo.demo_open(name.ptr(), ffi.c_int(0))
+        demo.demo_close(ctx)
+    }
+    discard demo.demo_open(nil, ffi.c_int(0))
+}
+`
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := Check(Config{StdRoot: stdRoot}, path, []byte(src))
+	want := map[int]string{
+		13: "unsafe",
+	}
+	found := map[int]bool{}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		found[e.Pos.Line] = true
+	}
+	for line, w := range want {
+		if !found[line] {
+			t.Errorf("line %d: no error about %q", line, w)
+		}
+	}
+	missing := "import \"no_such_header_here.h\"\n\nfn main() {}\n"
+	_, errs = Check(Config{StdRoot: stdRoot}, path, []byte(missing))
+	if len(errs) != 1 || !strings.Contains(errs[0].Msg, `cannot import "no_such_header_here.h": no header no_such_header_here.h, beside the package or where clang looks`) {
+		t.Errorf("a header that is nowhere: %v", errs)
+	}
+}

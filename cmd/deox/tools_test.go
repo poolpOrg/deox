@@ -430,3 +430,41 @@ fn main() {
 		}
 	}
 }
+
+// TestHeaderImport builds and runs a program that imports C headers as
+// packages (SPEC §9), the system's: stdlib.h and math.h under aliases,
+// math.h with the macros glibc defines more than once, and zlib.h with
+// the library linked.
+func TestHeaderImport(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("no clang, which reads C headers")
+	}
+	probe := exec.Command("clang", "-x", "c", "-fsyntax-only", "-")
+	probe.Stdin = strings.NewReader("#include <zlib.h>\n")
+	if probe.Run() != nil {
+		t.Skip("no zlib.h")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "ffi"
+import "zlib.h"
+import c "stdlib.h"
+import cm "math.h"
+
+link "z"
+link "m"
+
+fn main() {
+    unsafe {
+        print(f"{c.abs(ffi.c_int(-42))} {cm.sqrt(4.0)}")
+        print(f"{ffi.from_cstring(zlib.zlibVersion()).len() > 0}")
+        print(f"{zlib.crc32(0, nil, 0)}")
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "42 2\ntrue\n0\n" {
+		t.Errorf("deox run: exit %d\n%s%s", code, out, errs)
+	}
+}

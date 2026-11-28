@@ -34,6 +34,10 @@ type Options struct {
 	Link   string   // a library to link, written as link "NAME"
 	Prefix string   // when set, only the names that start with it are bound
 	All    bool     // bind what every header declares, the system's too
+	// Export writes everything pub, functions, structs and their
+	// fields, for a package that is the header: `import "zlib.h"`
+	// binds it when the program is built (SPEC §9).
+	Export bool
 }
 
 // node is a JSON object with its keys in the order clang wrote them,
@@ -367,7 +371,17 @@ func (b *binder) collect(root *node) {
 					f.params = append(f.params, field{typ: pt})
 				}
 			}
-			b.funcs = append(b.funcs, f)
+			// C may declare a function more than once, as glibc's
+			// stdlib.h does reallocarray; deoxlang declares it once.
+			dup := false
+			for _, g := range b.funcs {
+				if g.name == f.name {
+					dup = true
+				}
+			}
+			if !dup {
+				b.funcs = append(b.funcs, f)
+			}
 		}
 	}
 }
@@ -435,11 +449,22 @@ func (b *binder) readMacros(clang, header string) error {
 			continue
 		}
 		m := defineLine.FindStringSubmatch(line)
-		if m == nil || !b.ours(file) || !b.named(m[1]) {
+		if m == nil || !b.ours(file) || !b.named(m[1]) || strings.HasPrefix(m[1], "__") {
+			// A name that starts with __ is the C implementation's own.
 			continue
 		}
 		if v, ok := macroValue(m[2]); ok {
-			b.macros = append(b.macros, macro{name: m[1], value: v, order: i})
+			// A macro defined again, as glibc's math.h does between
+			// #undefs, is what it was defined to last.
+			kept := false
+			for j := range b.macros {
+				if b.macros[j].name == m[1] {
+					b.macros[j].value, kept = v, true
+				}
+			}
+			if !kept {
+				b.macros = append(b.macros, macro{name: m[1], value: v, order: i})
+			}
 		}
 	}
 	return nil
@@ -673,8 +698,19 @@ func (b *binder) write(w io.Writer) error {
 		decls = append(decls, decl{order, text})
 	}
 	sort.SliceStable(decls, func(i, j int) bool { return decls[i].order < decls[j].order })
+	// A macro that names what is declared already, as math.h's
+	// #define FP_NAN FP_NAN does its enum constant, is that declaration.
+	taken := map[string]bool{}
+	for _, d := range decls {
+		for _, m := range declName.FindAllStringSubmatch(d.text, -1) {
+			taken[m[1]] = true
+		}
+	}
 	var macros []string
 	for _, m := range b.macros {
+		if taken[safeName(m.name)] {
+			continue
+		}
 		macros = append(macros, fmt.Sprintf("pub let %s = %s", safeName(m.name), m.value))
 	}
 	fmt.Fprintf(w, "// Bindings of %s, written by deox bind: the declarations of the\n// header as deoxlang reads them. Edit them as the library needs.\n\nimport \"ffi\"\n", filepath.Base(b.opts.Header))
@@ -733,7 +769,7 @@ func (b *binder) function(f *function) (string, error) {
 	if f.dots {
 		ps = append(ps, "...")
 	}
-	s := fmt.Sprintf("extern \"c\" fn %s(%s)", f.name, strings.Join(ps, ", "))
+	s := fmt.Sprintf("%sextern \"c\" fn %s(%s)", b.pub(), f.name, strings.Join(ps, ", "))
 	r, err := b.typ(f.result, false)
 	if err != nil {
 		return "", err
@@ -809,7 +845,7 @@ func (b *binder) definition(key string) (string, int, error) {
 			if r.why != "" {
 				why = fmt.Sprintf("// Opaque here: %s. Use it through pointers.\n", r.why)
 			}
-			return fmt.Sprintf("%s@c struct %s { }", why, name), r.order, nil
+			return fmt.Sprintf("%s@c %sstruct %s { }", why, b.pub(), name), r.order, nil
 		}
 		var fs []string
 		for _, f := range r.fields {
@@ -817,12 +853,12 @@ func (b *binder) definition(key string) (string, int, error) {
 			if err != nil {
 				return "", 0, err
 			}
-			fs = append(fs, fmt.Sprintf("    %s: %s", safeName(f.name), t))
+			fs = append(fs, fmt.Sprintf("    %s%s: %s", b.pub(), safeName(f.name), t))
 		}
 		if len(fs) == 0 {
-			return fmt.Sprintf("@c struct %s { }", name), r.order, nil
+			return fmt.Sprintf("@c %sstruct %s { }", b.pub(), name), r.order, nil
 		}
-		return fmt.Sprintf("@c struct %s {\n%s\n}", name, strings.Join(fs, "\n")), r.order, nil
+		return fmt.Sprintf("@c %sstruct %s {\n%s\n}", b.pub(), name, strings.Join(fs, "\n")), r.order, nil
 	}
 	td := b.typedefs[key]
 	if td == nil {
@@ -875,3 +911,15 @@ func sortedRecords(m map[string]*record) []*record {
 	sort.Slice(out, func(i, j int) bool { return out[i].order < out[j].order })
 	return out
 }
+
+// pub is what a declaration is preceded by: "pub " when the binding is a
+// package of its own, which its importer reaches through.
+func (b *binder) pub() string {
+	if b.opts.Export {
+		return "pub "
+	}
+	return ""
+}
+
+// declName finds the names a written declaration takes.
+var declName = regexp.MustCompile(`(?m)^(?:pub )?(?:let|type|extern "c" fn|@c (?:pub )?struct) ([A-Za-z_][A-Za-z0-9_]*)`)

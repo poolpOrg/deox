@@ -74,6 +74,11 @@ is the cast you were used to. Signed and unsigned overflow both panic;
 table is Go's, not C's: `&` binds like `*` and `|` like `+`, both
 tighter than `==`, so `x & mask == 0` means what you meant.
 
+A header need not be declared again by hand: `import "math.h"` reads it
+when the program is built and makes what it declares a package, `math`,
+or the import's alias (SPEC §9); `deox bind` writes the same declarations
+to a file, for when they need editing.
+
 Smaller differences: `int` is 64 bits; there are no header files (a
 package is a directory, `pub` exports); there is no preprocessor
 (platform files are chosen by a name suffix such as `_linux.dx` or a

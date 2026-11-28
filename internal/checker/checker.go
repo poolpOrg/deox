@@ -479,6 +479,14 @@ func (c *Checker) loadPackage(path string, pos token.Pos, importer string) (*pkg
 		c.errorf(pos, "cannot import %q from %q: packages under internal are importable only from %s (SPEC §8.4)", path, importer, from)
 		return nil, fmt.Errorf("internal")
 	}
+	if isHeader(path) {
+		p, err := c.loadHeader(path, importer)
+		if err != nil {
+			c.errorf(pos, "cannot import %q: %v", path, err)
+			return nil, err
+		}
+		return p, nil
+	}
 	dir, reason := c.resolveImport(path)
 	if dir == "" {
 		c.errorf(pos, "cannot import %q: %s", path, reason)

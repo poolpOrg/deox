@@ -2820,6 +2820,22 @@ anonymous member, becomes opaque. What cannot be said at all, `long
 double` or an inline function, is left out with a comment, never
 guessed.
 
+**A header is a package.** `import "zlib.h"` binds the header the same
+way when the program is checked, as Zig's `@cImport` does, and checks
+what it declares as a package named after it, `zlib`, or the import's
+alias; every name in it is public. The path ends in `.h`, which no
+package path does. The header is looked for beside the importing
+package first, then where the C compiler finds `#include <zlib.h>`;
+the importing package's directory is on the include path. A call into
+it is a foreign call, in `unsafe`, and the library is linked with
+`link "z"` as for declarations written by hand. A binding is kept for as
+long as the process runs, by the header's path, size and time, so a
+language server reads each header once. Where the declarations need
+editing (a pointer that is a buffer, an int that is a flag set, a
+struct that should be opaque), `deox bind` writes them to a file to
+edit instead. V's `#include`, by contrast, reaches the C compiler only,
+and V asks for each C function and struct to be declared again by hand.
+
 ### 9.1 Other languages
 
 The goal is to tap into existing libraries wherever they are written. The

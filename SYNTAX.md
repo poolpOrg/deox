@@ -684,6 +684,19 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size,
 unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, compare) }
 ```
 
+A C header is imported as a package: its path ends in `.h`, and what it
+declares is read by clang when the program is built (SPEC §9), so no
+declaration is written by hand.
+
+```
+import "zlib.h"                        // the package zlib: zlib.crc32, zlib.Z_OK
+import c "stdlib.h"                    // under an alias
+
+link "z"
+
+unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(ffi.c_int(-1))}") }
+```
+
 ## 13. A complete program
 
 A concurrent word counter over files (`examples/wordcount.dx`).
