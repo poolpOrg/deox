@@ -261,6 +261,9 @@ var stdRoots = map[string]map[Cap]string{
 			main_thread main_thread_get stack_remaining stop_cpu_profile
 			with_stack with_stack_get`,
 	},
+	"runtime/sim": {
+		0: `set_latency`,
+	},
 	"slices": {
 		0: `copy fill`,
 	},

@@ -2274,10 +2274,29 @@ sleeper's deadline, so a sleep, a timer, a ticker or a context's
 deadline takes no real time and compute takes no virtual time. A task
 that reads the clock ten thousand times with no task parking meanwhile
 panics, saying to sleep or wait instead. A run in which every task
-waits and none sleeps is a deadlock: it prints the task dump of
-`runtime.dump_tasks()` and panics, with the seed. The network is not
-simulated, and a socket is refused with a panic saying so; what it
-becomes is the sketch's.
+waits, none sleeps and nothing is on the way on the network is a deadlock: it prints the task dump of
+`runtime.dump_tasks()` and panics, with the seed.
+The network is simulated, in memory, and nothing leaves the process.
+`std/net`'s calls keep their signatures. A listener and a UDP socket
+are an address in the simulator's table; a port of 0 is the next free
+one from 49152, the same in every run. A host name is known once
+something has listened or bound on it (`net.listen("a:7000")`) and
+stays known; `localhost` is 127.0.0.1 and then ::1; an address is
+itself, and a listener on every interface takes a dial to any of
+them. A dial to an address nobody listens on is refused
+(ECONNREFUSED), and one to a name nobody bound is `io.Error.NotFound`.
+What one end of a connection writes reaches the other after a latency
+drawn from a fifth stream of the seed, in the order it was written; a
+datagram arrives after one of its own, so two may arrive out of order,
+and one that nobody is bound to receive is lost. `runtime/sim`'s
+`sim.network().latency(min, max)` sets the bounds of the latencies
+drawn from then on, 10 µs to 1 ms until it is called, and changes
+nothing outside the simulator. A delivery is an event on the virtual
+clock, which moves to the first sleeper or the first delivery,
+whichever comes first; a dial takes a round trip. A connection holds
+256 KiB that its peer has not read, beyond which a write waits for the
+peer to read. A wait on any other descriptor, a pipe or a terminal,
+panics, saying that only sockets are simulated.
 
 Threads are made as they are needed and kept: there are never more
 than the workers plus the calls that were taken from at one time, and
@@ -3021,7 +3040,8 @@ name); `runtime` (collect_cycles, live_boxes, with_stack and
 with_stack_get, which run a closure on a larger stack, §6.1,
 stack_remaining, the bytes of stack a recursion still has, and
 start_cpu_profile, stop_cpu_profile, write_heap_profile and dump_tasks,
-§10); `ffi`;
+§10); `runtime/sim` (what a test sees of the simulator, §6.2:
+network, and the latency of its deliveries); `ffi`;
 `tls` (a binding to the system's OpenSSL: a Config, a Context made
 from it once, client, server, dial, dial_ctx and listen, and a Conn
 that is an io.Reader and an io.Writer with close, peer_certificate,
