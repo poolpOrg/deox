@@ -857,7 +857,11 @@ the opposite of C++'s, and what makes generic code mean what it says.</p>
 <p><strong>Marker properties are bounds.</strong> Trivially copyable, copyable, and
 shareable across tasks are nameable as bounds. A channel of <code>T</code> requires <code>T</code>
 shareable; a function that duplicates its argument requires it copyable.
-Inferred for concrete types, checked for generic ones, declared nowhere.</p>
+Inferred for concrete types, checked for generic ones, declared nowhere.
+<code>numeric</code> implies the three, since every type that meets it is a
+built-in number or a named one over a number, and a <code>numeric</code> parameter
+is the one type parameter with a default value (§11.2): <code>T()</code> is its
+zero, so <code>let mut acc = T()</code> starts a sum over any number type.</p>
 <p><strong>A bound can ask about fields.</strong> <code>fields[B]</code> is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
 <code>B</code>, and <code>for f in fields[T]</code> walks them: checked once, with the field's
@@ -2312,6 +2316,14 @@ only with it set is wrong. <code>regex</code> (compile, is_match, find, find_fro
 replace, replace_with and split over a Pike VM with capture groups;
 nesting is limited to max_nesting and matching does not recurse, so
 no pattern overflows the stack);
+<code>peg</code> (compile, a parsing expression grammar in a string checked for
+undefined and duplicate rules, left recursion, repetitions of what
+matches nothing and labels given twice, each refusal naming the fix,
+and compiled to a parsing machine; Grammar.parse, which must consume
+the whole input and runs with an explicit stack, max_depth calls deep
+and max_steps long, into a flat Tree of rule nodes and labelled
+children, or a ParseError at the farthest byte reached with what was
+expected there; docs/parsers.md);
 <code>io</code> (Error, the Reader
 and Writer interfaces, BufReader with read_line, read_until, which
 stops at a length, and read_all, BufWriter that flushes when dropped,
@@ -2726,7 +2738,13 @@ that value, as in <code>hmac.sum(sha256.hash, key, msg)</code>,
 choice of hash costs no allocation and no indirect call. A length or
 a count out of range is an error value. The hashes are portable
 scalar code, with no assembly and no SIMD; none branches or indexes
-memory on the bytes it is given. The password hashes do index memory
+memory on the bytes it is given. <code>internal/cpu</code>, which only the
+library imports, says which of the CPU's instructions for cryptography
+the machine has (<code>aes</code>, <code>clmul</code>, <code>sha1</code>, <code>sha2</code>, <code>sha512</code>, <code>sha3</code>),
+as the runtime reads them once; <code>DEOX_CPU</code>, a comma-separated list of
+<code>-aes</code> and its kin or <code>none</code>, takes features away, never adds one, for
+a run on the portable code on a machine that has them. No package
+uses it yet (docs/hwcrypto.md). The password hashes do index memory
 by the password, by design: Argon2d and Argon2id, scrypt, and bcrypt
 through Blowfish's S-boxes. <code>subtle.wipe</code> overwrites an array, a
 struct of numbers, a List's elements, a strbuf or, with <code>wipe_bytes</code>,
