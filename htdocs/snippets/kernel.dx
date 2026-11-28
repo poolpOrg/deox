@@ -1,0 +1,36 @@
+// Snippets for the "Kernel and embedded developers" section of
+// personas.html. htdocs/check.py runs `deox check` on this file.
+
+/// An x86-64 page-table entry: one u64, its fields bit ranges from bit 0.
+@bits(u64) @size(8) struct Pte {
+    present: bool
+    writable: bool
+    user: bool
+    _: u9
+    frame: u40
+    _: u11
+    no_execute: bool
+}
+
+fn map(phys: u64) -> Pte {
+    let mut e = Pte.from_bits(0)
+    e.present = true
+    e.writable = true
+    e.frame = phys >> 12  // a shift and a mask; a value past 40 bits traps
+    return e
+}
+
+// Checked through every call it makes: nothing it reaches may park.
+@noblock
+fn checksum(xs: []u8) -> u32 {
+    let mut h: u32 = 0
+    for x in xs {
+        h = u32.wrapping_mul(h, 31) ^ x as u32
+    }
+    return h
+}
+
+fn main() {
+    let e = map(0x7654_3000)
+    print(f"{e.bits()} {e.frame} {checksum([1, 2, 3])}")
+}
