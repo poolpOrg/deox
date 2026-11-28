@@ -28,11 +28,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>agent-reference.md</b></nav>
 <main>
 <h1 id="a-reference-for-agents-a-design-sketch"><a href="#a-reference-for-agents-a-design-sketch">A reference for agents: a design sketch</a></h1>
-<p>Status: a sketch, not yet built. It is written to find out whether
-deoxlang can keep one of the promises of SPEC §1, goal 5, "a single
-reference document that fits in a context window", in a form that
-cannot drift from the language and whose usefulness is measured rather
-than assumed. Issue #68.</p>
+<p>Status: a sketch, being built step by step. Step 1 is done; its
+<em>Done</em> paragraph says what was built and how it is tested. It is
+written to find out whether deoxlang can keep one of the promises of
+SPEC §1, goal 5, "a single reference document that fits in a context
+window", in a form that cannot drift from the language and whose
+usefulness is measured rather than assumed. Issue #68.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>An agent that writes deoxlang has never seen it. Today it is pointed at
 SPEC.md (some 280 KB, seventy thousand tokens), SYNTAX.md (63 KB, sixteen
@@ -125,11 +126,9 @@ until the page names it. The same holds for the operators of SYNTAX
 <code>SYNTAX §14</code> names a heading that exists.</li>
 <li><strong>The budget holds.</strong> The test fails when the page passes its byte
 budget. Bytes stand in for tokens because the module has no
-dependencies and no tokenizer; the ratio was measured once with the
-API's token counter on SPEC.md and the tutorial (see "Measuring"),
-and the budget is set at fifteen thousand tokens at that ratio, with
-the measured count of the page recorded in its status line by the
-eval.</li>
+dependencies and no tokenizer; the ratio is measured with the
+API's token counter (see "Measuring"), and the budget is set at
+fifteen thousand tokens at that ratio.</li>
 </ul>
 <p>What cannot be checked mechanically is whether the prose states a rule
 correctly. That is what the eval is for.</p>
@@ -210,14 +209,32 @@ for a document.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li><strong>The page, by hand, and its offline checks.</strong> docs/reference.md
+<li>
+<p><strong>The page, by hand, and its offline checks.</strong> docs/reference.md
 with sections 1 to 4, 6 and 7 above, every sample a file under
 docs/reference/code/, and the library section written by hand for
 now. In internal/tutorial: <code>TestReferenceBudget</code> (the byte budget),
 <code>TestReferenceClosedSets</code> (every keyword and attribute named) and
 <code>TestReferencePointers</code> (every <code>SPEC §</code> and <code>SYNTAX §</code> resolves).
 Test: those three, and the existing block checks over the new
-samples, including <code>fails=</code> blocks for the mistakes table.</li>
+samples, including <code>fails=</code> blocks for the mistakes table.</p>
+<p><em>Done.</em> docs/reference.md is some 31 KB, sections 1 to 9: a
+program that shows the syntax, types and ownership, collections,
+errors, concurrency, the library by hand, modules and tests, unsafe
+code and C, and seventeen mistakes from other languages, each a
+program under docs/reference/code/mistakes/ shown with what the
+compiler prints. The tests are in internal/tutorial/reference_test.go;
+the keywords come from <code>token.Words</code> and the attributes from
+<code>checker.Attributes</code>, both new, less <code>@builtin</code>, <code>@shareable</code> and
+<code>@copyable</code>, which only the library writes. The budget is 52,000
+bytes, fifteen thousand tokens at 3.5 bytes a token, a ratio not yet
+measured: step 4 measures it. TestBlocks no longer asks the formatter
+about a program a page shows failing, since some of the mistakes do
+not parse. Nine of the seventeen errors are not instructions yet:
+<code>x := 1</code>, <code>List&lt;int&gt;()</code>, an <code>impl</code> block, <code>|x| x * 2</code>, <code>c ? a : b</code>,
+a C <code>for</code>, <code>import "fmt"</code>, <code>.unwrap()</code> and an <code>int</code> index each get a
+parse or type error that does not say what to write.</p>
+</li>
 <li>**<code>deox doc -brief</code> and the generated library section.** A flag that
 prints, for the names given, the signature and the first sentence of
 the doc comment, one declaration a line; the markers above, and the
