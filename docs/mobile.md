@@ -406,6 +406,33 @@ Each step stands alone, with its own test:
    header. Test: a C host that `dlopen`s `libgreet.so` (`.dylib` on
    macOS) and calls the exports of step 1; two libraries built from
    different packages loaded into one host, each with its own runtime.
+
+   *Done.* `deox build -buildmode=c-shared` writes `libNAME.so`, or
+   `libNAME.dylib` on Darwin, and the header of step 1, less the
+   comment on what to link with. Its objects are those of a static
+   library, compiled with `-DDX_LIB=1`, and on ELF always with
+   `-fPIC`, hardened or not (Darwin's code always is): a hardened
+   static library already had it, so the two share their objects in
+   the cache, and a shared library built with `-hardening=off` has
+   objects of its own. `writeShared` (`cmd/deox/libcmd.go`) links them
+   with `-shared` and a soname, or `-dynamiclib` and an
+   `@rpath/` install name, and with the hardening of a program's link
+   but `-pie`. What it makes visible is the exports and nothing else,
+   a version script on ELF and an exported symbols list on Darwin
+   (`cgen.LibraryExports`): without it, a second library loaded with
+   `RTLD_GLOBAL` would have its runtime's calls bound to the first
+   one's, and its initialiser never run. A C function the library
+   declares and does not define is the host's, found when it is
+   loaded, on ELF by default and on Darwin with `-undefined
+   dynamic_lookup`. A DLL is not built: `-target windows/...` is
+   refused, with `c-archive` as the way. Tested by `TestCShared` in
+   `cmd/deox/cshared_test.go`, under both backends: the host of step 1
+   linked against `libgreet` runs as it does with the archive, and
+   `testdata/cshared/host.c` `dlopen`s `libgreet` and
+   `testdata/cshared/tally`, another package with an initialiser and an
+   export that parks, calls both from its main thread and four of its
+   own, and finds no runtime symbol in either; `TestCSharedRefused`
+   checks the refusals.
 4. **`linux-android/arm64` and `linux-android/amd64`.** The target, the
    NDK toolchain and its preflight, the runtime's bionic corners,
    `deox test` through adb. Test: the selection and toolchain tables

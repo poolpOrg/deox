@@ -447,6 +447,51 @@ Each step stands alone, with its own test:
    refused with the chain and the line; a narrower line for one
    package; a root package confined by a line; a manifest with no line
    unchanged; `deox mod allow` followed by a build that passes.
+
+   *Done.* `ParseManifest` reads `allow PREFIX CAP...` into
+   `Module.Allow`, refusing an unknown capability, `none` beside
+   another, a capability twice and a prefix twice; `clock` and `random`
+   are unknown until step 6. `Module.GrantOf` is the rule above: the
+   longest line whose prefix matches, a dependency no line names granted
+   nothing, and a root package checked only under a line at or below
+   the root's prefix, so that `allow example.com none` does not confine
+   the program itself. After a check, internal/checker/grants.go
+   compares each package's set with its grant and reports, for each
+   capability over it, an error at the first place, by file and
+   position, where the package names a function of another package
+   that uses it, or has a site of its own. The chain then follows, by
+   the shortest way, from that function to the first function of the
+   standard library or a site, each hop with its place, and the fix is
+   the line to change, or to add for the dependency's module, granting
+   all that the package uses, so that one edit settles every error of
+   the package. The package is the unit, not the module: two packages
+   of one dependency over its line get an error each, as does a package
+   whose callee in another module is over its own line.
+   `Config.IgnoreGrants` leaves the lines unchecked, for `deox audit`,
+   which now shows each module's grant in its heading (`(allowed: fs)`,
+   `(the root, not checked)`), writes the refusals of every target that
+   builds to standard error and exits 1 when there is one. `deox mod
+   allow` (internal/modget/allow.go) checks every package of the module,
+   its tests included, for every hosted target, in parallel, and
+   appends a line for each dependency that no line covers with the
+   union of what its packages use, `none` when nothing.
+
+   Tests: `TestGrants`, in internal/checker/module_test.go, over a
+   module written to a temporary directory: a dependency over its grant
+   refused with the chain through another module to `net.dial` and the
+   line to change; the module it calls refused with the line to add; a
+   narrower line for one package; a root package confined by a line
+   while the main package is not; and the same tree with no line and
+   with every grant, which check clean. `TestAllowLines` covers the
+   manifest's refusals. `TestModAllow` writes the lines, `none` for a
+   dependency that only a test file imports, keeps a line already
+   there, adds a module's line beside a narrower one, and the build then
+   passes. `TestAuditGrants` covers the headings and the exit status.
+   SPEC §8.3 has it.
+
+   Calling into a package granted `ffi` or `unsafe` still charges the
+   caller both until step 5, so a program that grants a C wrapper `ffi
+   unsafe` must, for now, grant them to its callers too.
 5. **Grants of `ffi` and `unsafe` as trust boundaries.** Their callers
    charged only the other capabilities of the line. Test: a safe
    wrapper over a C library granted `ffi unsafe`, used by a package

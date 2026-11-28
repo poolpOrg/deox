@@ -472,6 +472,38 @@ Each step stands alone, with its own test:
    the minimum and sums that do not fit; and by err/simd.dx.
 5. **The LLVM backend,** in internal/cgen/llvm*.go. Test: the programs
    of steps 2 to 4 in `TestLLVMBackend`, the same bits as the C backend.
+
+   *Done.* A function that touches a vector is IR now: `llKeepsInC`
+   no longer keeps it in C. A `Simd` or a `Mask` lives in memory as
+   every aggregate of the IR does, laid out as the C unit's struct,
+   and an operation loads it as an LLVM vector `<N x T>`, computes,
+   and stores the result, which LLVM keeps in registers
+   (internal/cgen/llvmsimd.go). The builtins are open-coded where the
+   IR says them as simd.go's C does, bit for bit (`simdOp`): float
+   `+ - * /` and negation with no flags; integer `+ - *` and negation
+   through `llvm.sadd.with.overflow` and its kin, the lanes' overflow
+   bits joined by `llvm.vector.reduce.or` before the one branch to
+   the panic; the bit operations, the shifts with their count checked,
+   the wrapping and saturating forms (`llvm.sadd.sat` and its kin),
+   comparisons as `icmp` or `fcmp` widened to a mask's lanes, `==`
+   through `llvm.vector.reduce.and`, `choose` as a `select`, `reverse`
+   and the shuffles as `shufflevector`, a float `reduce_sum` as its
+   tree of shuffles and adds, `sqrt`, the roundings, `abs` and `fma`
+   as their intrinsics, and a mask's `any`, `all`, `count` and `bits`
+   on its `<N x i1>`. A float `min` and `max` are `select`s, not
+   `llvm.minnum`, which may order two zeros either way. A load or a
+   store is the vector load or store at the slice's element, after
+   step 3's one check unless the call is proven. An array literal, a
+   lane, `as` between a `Simd` and an array or another `Simd`, are
+   memory as an array's are. What stays the C builtin's, reached
+   through its bridge: `format`, the Options of `checked_*` and
+   `first`, an integer `reduce_sum`, `reduce_min` and `reduce_max`,
+   and `truncate` and `saturate`. Tested by ok/simd.dx in
+   `TestLLVMBackend`, the C backend's output bit for bit; by
+   `TestSimdInIR`, which finds ok/simd.dx's functions in the IR and
+   `dot`'s loads and products as `<8 x float>` with no check and no
+   bridge; and by `TestSimdTraps`, each trap under the LLVM backend
+   as well.
 6. **Targets.** `-msimd128` for wasi/wasm32, the `-cpu` levels in
    internal/target with the start-up check, and the fallback under
    `-mgeneral-regs-only`. Test: step 2's program under wasmtime, arm64's
