@@ -35,18 +35,9 @@ queries with parameters, rows with typed columns, prepared
 statements, transactions that cannot be left open, errors as values.
 A driver is another package: <code>sqlite</code> binds the system&#39;s SQLite,
 <code>postgres</code> speaks PostgreSQL&#39;s protocol. Each has an <code>open</code> that
-returns the Conn of this package.</p>
-<pre><code>let db = sqlite.open(&#34;app.db&#34;)?
-db.exec(&#34;create table if not exists item (id integer primary key, name text, price text)&#34;, [])?
-db.exec(&#34;insert into item (name, price) values (?, ?)&#34;, [sql.text(name), sql.decimal(price)])?
-mut rows = db.query(&#34;select id, name from item where name like ?&#34;, [sql.text(&#34;a%&#34;)])?
-while let Some(row) = rows.next()? {
-    print(f&#34;{row.int(0)?} {row.text(1)?}&#34;)
-}
-db.transaction(fn(tx) {
-    tx.exec(&#34;update item set price = ? where id = ?&#34;, [sql.decimal(p), sql.int(id)])?
-    return Ok
-})?</code></pre>
+returns the Conn of this package. The example of Conn.transaction
+opens a database, runs statements, commits one transaction and
+rolls another back, and is run as a test of this package.</p>
 <p>A value never becomes part of the text of a query. The text is
 written by the programmer, with <code>?</code> (or the driver&#39;s <code>$1</code>, <code>:name</code>)
 where a value goes, and the values travel beside it, each bound by
@@ -63,6 +54,28 @@ return or a panic included.</p>
 context: when it is cancelled or its deadline passes, the driver
 stops the statement and the call returns an error of kind
 Cancelled.</p>
+<p>Rows as structs: a row read into a T, each field from the column its
+sql tag or its own name names, by code the compiler unrolls for each
+struct (docs/reflection.md).</p>
+<pre><code>struct User {
+    @tag(&#34;sql&#34;, &#34;user_id&#34;)
+    pub id: int
+    pub name: string
+    pub email: Option[string]
+}
+
+mut rows = db.query(&#34;SELECT user_id, name, email FROM users&#34;, &amp;[])?
+while let Some(u) = rows.scan[User]()? { print(u.name) }
+let all = db.query(&#34;SELECT * FROM users&#34;, &amp;[])?.scan_all[User]()?</code></pre>
+<p>A column is found by name, compared without regard to ASCII case as
+SQL compares names, so the order of the columns does not matter and
+columns the struct has no field for are ignored. A field is int, i64,
+f64, bool, string, a Decimal or a Date, read as Row.int, Row.float
+and the others read them, or an Option of one of the first five, None
+for NULL. A column a field names that the row does not have is an
+error of kind Column, and so is NULL for a field that is not an
+Option. The fields are those this package can name, the pub ones, and
+a struct with any other is refused where scan is called.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#null"><code>pub fn null() -&gt; Value</code></a></li>
@@ -124,6 +137,8 @@ Cancelled.</p>
 <li><a href="#Rows.next"><code>pub fn (r: mut Rows) next() -&gt; Result[Option[Row], Error]</code></a></li>
 <li><a href="#Rows.columns"><code>pub fn (r: Rows) columns() -&gt; List[string]</code></a></li>
 <li><a href="#Rows.collect"><code>pub fn (r: mut Rows) collect() -&gt; Result[List[Row], Error]</code></a></li>
+<li><a href="#Rows.scan"><code>pub fn (r: mut Rows) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[Option[T], Error]</code></a></li>
+<li><a href="#Rows.scan_all"><code>pub fn (r: mut Rows) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[List[T], Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Row"><code>pub struct Row { ... }</code></a>
@@ -151,6 +166,7 @@ Cancelled.</p>
 <li><a href="#Row.decimal_by"><code>pub fn (r: Row) decimal_by(name: string) -&gt; Result[dec.Decimal, Error]</code></a></li>
 <li><a href="#Row.time_by"><code>pub fn (r: Row) time_by(name: string) -&gt; Result[clock.Date, Error]</code></a></li>
 <li><a href="#Row.is_null_by"><code>pub fn (r: Row) is_null_by(name: string) -&gt; bool</code></a></li>
+<li><a href="#Row.scan"><code>pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[T, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Tx"><code>pub struct Tx { ... }</code></a>
@@ -408,6 +424,29 @@ back when it returns Err, and rolled back if f panics or the
 commit fails. An error of f is returned as it is, and what f
 works out is the result: <code>let id = db.transaction(fn(tx) { ...
 return Ok(id) })?</code>.</p>
+<p>Example:
+let db = sqlite.open_memory() or panic(&#34;no database&#34;)
+discard db.exec(&#34;create table item (id integer primary key, name text, price integer)&#34;, []) or panic(&#34;create&#34;)
+let id = db.transaction(fn(tx) {
+let r = tx.exec(&#34;insert into item (name, price) values (?, ?)&#34;, [sql.text(&#34;apple&#34;), sql.int(120)])?
+discard tx.exec(&#34;update item set price = ? where id = ?&#34;, [sql.int(110), sql.int64(r.last_insert_id)])?
+return Ok(r.last_insert_id)
+}) or panic(&#34;transaction&#34;)</p>
+<pre><code>// An Err from f rolls back what f did.
+let failed: Result[(), sql.Error] = db.transaction(fn(tx) {
+    discard tx.exec(&#34;delete from item&#34;, [])?
+    return Err(sql.error(sql.Kind.Constraint, &#34;changed my mind&#34;))
+})
+match failed {
+    Err(e) =&gt; assert(e.text == &#34;changed my mind&#34;, &#34;the error of f is returned&#34;)
+    Ok(_) =&gt; panic(&#34;f failed&#34;)
+}
+
+mut rows = db.query(&#34;select name, price from item where id = ?&#34;, [sql.int64(id)]) or panic(&#34;query&#34;)
+match rows.next() {
+    Ok(Some(row)) =&gt; assert(row.text(0) == Ok(&#34;apple&#34;) &amp;&amp; row.int(1) == Ok(110), &#34;the update was committed&#34;)
+    _ =&gt; panic(&#34;the row was rolled back&#34;)
+}</code></pre>
 </div>
 <h3 id="Stmt"><a href="#Stmt">struct Stmt</a></h3>
 <pre>pub struct Stmt {
@@ -456,6 +495,16 @@ query.</p>
 <div class="method">
 <pre>pub fn (r: mut <a href="#Rows">Rows</a>) collect() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Row">Row</a>], <a href="#Error">Error</a>]</pre>
 <p>Every row that is left.</p>
+</div>
+<h4 id="Rows.scan"><a href="#Rows.scan">fn (Rows) scan</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Rows">Rows</a>) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[T], <a href="#Error">Error</a>]</pre>
+<p>The next row as a T, or None after the last.</p>
+</div>
+<h4 id="Rows.scan_all"><a href="#Rows.scan_all">fn (Rows) scan_all</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Rows">Rows</a>) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
+<p>Every row that is left, each as a T.</p>
 </div>
 <h3 id="Row"><a href="#Row">struct Row</a></h3>
 <pre>pub struct Row {
@@ -580,6 +629,12 @@ that is one, which is how SQLite keeps them exact.</p>
 <pre>pub fn (r: <a href="#Row">Row</a>) is_null_by(name: string) -&gt; bool</pre>
 <p>Whether the column with this name is NULL; false when there is no
 such column.</p>
+</div>
+<h4 id="Row.scan"><a href="#Row.scan">fn (Row) scan</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Row">Row</a>) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The row as a T: each field from the column its sql tag or its own
+name names.</p>
 </div>
 <h3 id="Tx"><a href="#Tx">struct Tx</a></h3>
 <pre>pub struct Tx {
