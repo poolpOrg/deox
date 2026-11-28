@@ -97,6 +97,9 @@ static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
  * Asyncify, the code before the import does not run again on the
  * rewind: what is after it does. */
 static __attribute__((noinline)) void dx_wasm_park(void) {
+	/* JavaScript called in, through an export or a js.Func, and its
+	 * frames are below: no unwind can save them (docs/js.md). */
+	if (dx_js_depth > 0) dx_panic_cstr("a function JavaScript called would park, which it cannot: JavaScript is below it on the stack; start a task, with js.promise, for what waits");
 	dx_task *t = dx_wasm_cur;
 	t->sp = dx_wasm_get_sp();
 	dx_wasm_unwinding = 1;

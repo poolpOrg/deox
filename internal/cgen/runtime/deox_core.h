@@ -1363,6 +1363,19 @@ __attribute__((import_module("deox_js"), import_name("live"))) int32_t dx_js_liv
  * ENOTSUP outside a page; only the runtime with tasks defines it. */
 __attribute__((import_module("deox_js"), import_name("forget"))) void dx_js_forget(int32_t id);
 int dx_rt_js_wait(int32_t id);
+/* js.promise's promise, which the program resolves or rejects, and
+ * js.func's function of a closure, which JavaScript calls through the
+ * export dx_js_invoke until func_drop. */
+__attribute__((import_module("deox_js"), import_name("promise_new"))) int32_t dx_js_promise_new(void);
+__attribute__((import_module("deox_js"), import_name("func_new"))) int32_t dx_js_func_new(void *closure);
+__attribute__((import_module("deox_js"), import_name("func_drop"))) void dx_js_func_drop(void *closure);
+/* How deep JavaScript has called into the module, through exports and
+ * js.Funcs, in which nothing parks; and the string result of an export,
+ * held until the host has read it. */
+extern int dx_js_depth;
+char *dx_js_ret(dx_string s);
+uintptr_t dx_js_enter(void);
+void dx_js_leave(uintptr_t old);
 #endif
 
 #endif /* DX_CORE_H */

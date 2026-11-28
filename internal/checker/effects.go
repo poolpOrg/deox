@@ -162,6 +162,11 @@ func (c *Checker) checkEffects(p *pkg) {
 		for _, ce := range checked {
 			if hasAttr(ef.fd.decl.Attrs, ce.attr) && ef.keeps&ce.eff == 0 {
 				e.report(ef, ce.eff, ce.attr)
+			} else if _, js := c.info.JSExports[ef.fd.obj]; js && ce.eff == NoBlock && ef.keeps&NoBlock == 0 {
+				// JavaScript calls an export on its own stack, which no
+				// task's park can save: it is held to @noblock as if
+				// it were written (docs/js.md).
+				e.report(ef, ce.eff, ce.attr)
 			}
 		}
 	}
@@ -269,12 +274,25 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		}
 	}
+	// What js.promise and std/js's run are given runs as a task of its
+	// own, as what a spawn starts does: it is not this function's reach.
+	detached := map[*ast.FuncLit]bool{}
 	walkChildren(ef.fd.decl.Body, func(n any) bool {
+		if fl, ok := n.(*ast.FuncLit); ok && detached[fl] {
+			return false
+		}
 		switch x := n.(type) {
 		case *ast.SpawnStmt:
 			spawned[unparenExpr(x.Call)] = true
 			ef.add(x.At, NoAlloc, "spawns a task, which allocates the task and its stack", "spawn it from a function that is not @noalloc")
 		case *ast.CallExpr:
+			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && (ci.Fn.Name() == "promise" || ci.Fn.Name() == "run") {
+				for _, a := range ci.Args {
+					if fl, ok := unparenExpr(a).(*ast.FuncLit); ok {
+						detached[fl] = true
+					}
+				}
+			}
 			if !spawned[x] {
 				e.call(ef, x)
 			}
@@ -522,6 +540,9 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 		case fn.Builtin:
 			what = fmt.Sprintf("%s, a builtin that is not declared @%s", called, ce.attr)
 			fix = fmt.Sprintf("use what the runtime declares @%s", ce.attr)
+		case fn.Extern == "js":
+			what = fmt.Sprintf("%s, a JavaScript function that is not declared @%s", called, ce.attr)
+			fix = fmt.Sprintf("declare it @%s if it returns at once", ce.attr)
 		case fn.Extern != "":
 			what = fmt.Sprintf("%s, a C function that is not declared @%s", called, ce.attr)
 			fix = fmt.Sprintf("declare it @%s if it keeps the promise (docs/effects.md step 7)", ce.attr)
@@ -632,11 +653,21 @@ func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 					chain = append([]string{fmt.Sprintf(t.verb, e.name(t.ef.fd.obj)) + fmt.Sprintf(" (line %d)", t.pos.Line)}, chain...)
 				}
 				var sb strings.Builder
-				fmt.Fprintf(&sb, "%s is @%s, but it ", e.name(ef.fd.obj), attr)
+				_, js := e.c.info.JSExports[ef.fd.obj]
+				js = js && !hasAttr(ef.fd.decl.Attrs, attr)
+				if js {
+					fmt.Fprintf(&sb, "%s is exported to JavaScript, which calls it on a stack of its own where nothing may park, but it ", e.name(ef.fd.obj))
+				} else {
+					fmt.Fprintf(&sb, "%s is @%s, but it ", e.name(ef.fd.obj), attr)
+				}
 				for _, link := range chain {
 					sb.WriteString(link + ", which ")
 				}
-				fmt.Fprintf(&sb, "%s; %s, or remove @%s", src.what, src.fix, attr)
+				if js {
+					fmt.Fprintf(&sb, "%s; %s, or return a js.Promise[T] of js.promise(f), whose task may park", src.what, src.fix)
+				} else {
+					fmt.Fprintf(&sb, "%s; %s, or remove @%s", src.what, src.fix, attr)
+				}
 				e.c.file = s.ef.fd.file
 				e.c.errorf(src.pos, "%s", sb.String())
 				return

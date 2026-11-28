@@ -3005,7 +3005,10 @@ slices: `js.Error`, what one threw, by `String(e)`; and, built for
 `wasi`, `js.Value`, any JavaScript value held in a slot of the host's,
 released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 `new`, `kind` and the `as_` conversions, and `js.Promise[T]`, whose
-`wait` parks the calling task alone until the promise settles);
+`wait` parks the calling task alone until the promise settles;
+`js.promise(f)`, a promise that f, run as a task, settles; `js.func(f)`,
+a JavaScript function of a closure; and `js.events`, the events of an
+`EventTarget` a for loop receives);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -4079,7 +4082,13 @@ refuses to start a program whose file lacks one. A parameter is a
 `js.Promise[T]` of one of them or of `()`, nothing, or a
 `Result[T, js.Error]` of one (std/js). A promise's `wait()` is the
 value it resolves with, held to `T` as a result is, or what it rejects
-with as the error. A `bool` crosses as a `boolean`, a 64-bit integer as a
+with as the error. In such a build, an `@export("name")` whose
+parameters and result are all of these is an export to JavaScript,
+which deox_host.js's `start` gives the page: its parameters are
+borrowed for the call, its result crosses as an `extern "js"`
+function's parameter does, and since JavaScript is below it on the
+stack it is held to `@noblock`, as if written; an export that waits
+returns a `js.Promise[T]` of `js.promise(f)`. A `bool` crosses as a `boolean`, a 64-bit integer as a
 `bigint`, any other number as a `number`, unsigned ones raised as
 unsigned; a `string` as a JS string, decoded from UTF-8 and encoded
 back, a copy each way; a `[]u8` as a `Uint8Array` viewing the slice's

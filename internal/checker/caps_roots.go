@@ -184,7 +184,8 @@ var stdRoots = map[string]map[Cap]string{
 		0: `dup js_array js_bool js_byte_len js_bytes js_call js_copy_bytes
 			js_f64 js_get js_index js_kind js_new js_null js_number js_push
 			js_set js_string js_text js_truth js_undefined live_values release
-			forget take`,
+			forget take promise_new resolve reject func_new func_value func_free
+			js_events js_next js_unlisten run`,
 	},
 	"math": {
 		0: `abs acos acosh asin asinh atan atan2 atanh cbrt ceil copysign
