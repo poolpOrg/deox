@@ -3,11 +3,10 @@
 Status: a sketch, not a decision. Nothing of it is implemented, nor is
 what it builds on: `@c @packed`, `@c @align(n)`, `@section`, `@export`
 and `volatile` are proposed in docs/freestanding.md ("Language
-additions", step 4), and neither the parser nor the checker knows any
-of them yet. It is written to find out how much of the hand-written
-shifting, masking and byte swapping in kernels, drivers, network code
-and file formats deoxlang can replace with declarations that the
-checker reads, and what that costs the type system.
+additions", step 4), and neither the parser nor the checker knows them
+yet. It is written to find out how much hand-written shifting, masking
+and byte swapping deoxlang can replace with declarations the checker
+reads, and what that costs the type system.
 
 ## Why
 
@@ -106,31 +105,26 @@ fn map_page(table: mut [512]Pte, i: size, phys: u64) {
   (SPEC §4.4): a value that does not fit traps, and a constant that
   does not fit is a compile error. Keeping the low bits is written out,
   `x & 0xFF_FFFF_FFFF`.
-- `Pte.from_bits(raw)` and `e.bits()` convert both ways. Since every
-  field accepts every pattern, the first cannot fail.
-- A literal names every field but the `_` ones, as any struct literal
-  does; `T.from_bits(0)` and assignments are the short way.
+- `Pte.from_bits(raw)` and `e.bits()` convert both ways; every field
+  accepts every pattern, so the first cannot fail. A literal names
+  every field but the `_` ones, as any struct literal does.
 
-A `@bits` struct is trivially copyable: it is its integer, so no
-ownership rule of §2 applies to it beyond those for an integer. It has
-C's representation of its backing type, so it may be passed to and
-returned from foreign functions (§9) and be a field of a `@c` struct.
-Equality compares the whole integer, `_` bits included. It cannot be
-generic: a layout is decided where it is declared.
+A `@bits` struct is its integer: trivially copyable, so §2 asks
+nothing more of it than of an integer, and with C's representation of
+its backing type, so it may cross a foreign call (§9) and be a field of
+a `@c` struct. Equality compares the whole integer, `_` bits included.
+It cannot be generic: a layout is decided where it is declared.
 
 In the C backend the struct is `typedef struct { uint64_t bits; }`,
 which every supported ABI passes as it passes the integer; a read is a
-shift and a mask, a write a mask, a shift and an or, all on the
-integer. C's own bit-fields are not used, since their order is the
-ABI's. The LLVM backend treats the type as the integer it is, an `i64`,
-not as an aggregate in memory.
+shift and a mask, a write a mask, a shift and an or. C's bit-fields
+are not used, since their order is the ABI's. The LLVM backend treats
+the type as its integer, `i64` here, not as an aggregate in memory.
 
-Why no `u40` type: some 250 new integer types would each need the trapping,
-wrapping and checked arithmetic of §4.3, the conversions of §4.4, a
-place in the `numeric` bound (§3.1), and, in C, a mask after every
-operation, for values that live in a field and are read into an
-ordinary integer anyway. Zig has them and pays for it at every
-operation. A width is a property of storage; the value is a number.
+Why no `u40` type: some 250 new integer types would each need the
+arithmetic of §4.3, the conversions of §4.4, a place in the `numeric`
+bound (§3.1), and in C a mask after every operation, for values read
+into an ordinary integer anyway. A width is a property of storage.
 
 ## Wire structs
 
@@ -201,13 +195,13 @@ C under both backends, as derived equality is. Reading copies out of
 the borrowed bytes, so nothing keeps a borrow (SPEC §2.2), and
 `put` of what was read gives back the bytes, `_` fields included.
 
+A generic function asks for these with a marker, `T: wire`, as `T:
+hashable` asks for a hash.
+
 This changes one sentence of SPEC §4.5, "nothing in the language is
 endianness-aware": byte order becomes part of a declaration. It is
-still not part of a type, values are still plain numbers, and the
-target's own order still cannot be observed by safe code.
-
-A generic function asks for this with a marker, `T: wire`, which gives
-it `T.wire_size`, `T.get` and `v.put`, as `T: hashable` gives a hash.
+still not part of a type, and the target's own order still cannot be
+observed by safe code.
 
 ## Sizes and offsets, checked
 
@@ -221,15 +215,12 @@ assertion that disagrees is an error that gives the real figures. Had
 net/ip.dx:14:1: Ipv4Header is 24 bytes on the wire, and @size(20) says 20; its fields are at vihl 0, tos 1, total_len 2, id 4, frag 6, ttl 8, protocol 9, checksum 10, src 12, dst 16, options 20: remove the field that does not belong or correct @size
 ```
 
-For a `@c` struct the figures are the target's C layout, which the
-checker has no notion of today: `@c` is accepted and otherwise not read
-by the checker, and every struct is emitted with its fields in
-declaration order (SPEC §9). The LLVM backend computes C layouts
-already (`llGen.layoutOf`, asserted against the C compiler with
-`_Static_assert`); that computation moves to `internal/types`, where
-the checker can use it, so a `@size` that holds under one backend holds
-under both. With docs/consteval.md, `T.wire_size` and a `@c` struct's
-size are constants that may be an array length.
+For a `@c` struct the figures are the target's C layout, of which the
+checker knows nothing today: it accepts `@c` and reads it no further,
+and every struct is emitted with its fields in declaration order (SPEC
+§9). The LLVM backend computes C layouts already (`llGen.layoutOf`,
+checked by `_Static_assert` in its C unit); moved to `internal/types`,
+the same computation serves the checker.
 
 ## Register blocks
 
@@ -331,17 +322,15 @@ With this sketch, bind asks clang for the layout it reads
   are the ABI's, which differs between Windows and the others. A
   layout written to match hardware cannot depend on it.
 - **Byte order in the type** (`u16be`, zerocopy's `U16<BE>`): every
-  numeric type twice, arithmetic on values whose type says nothing
-  about what they are, and conversions at every use. The order belongs
-  to the storage.
+  numeric type twice, and conversions at every use, for what is a
+  property of storage.
 - **Casting bytes to a packed struct in place** (C, zerocopy): it
   needs `unsafe` or an alignment and validity proof, gives native
   order only, and keeps a borrow of the buffer. Copying 20 or 46 bytes
   out costs less than the fourteen checks it replaces.
 - **A bit-pattern language in `match`** (Erlang): the most expressive
-  answer for variable formats, and a second pattern language. A
-  `@wire` struct covers the fixed headers that most formats start
-  with; what follows them stays code.
+  answer, and a second pattern language. A `@wire` struct covers the
+  fixed headers most formats start with; what follows stays code.
 
 ## How it would be built
 
@@ -395,19 +384,17 @@ In order, each step shipping on its own:
   significant bit, so `VersionIhl` above lists `ihl` first and the RFC
   lists `version` first. `@bits(u8, msb)` would follow the drawing;
   whether a second order is worth a second rule to remember.
-- **Reaching through a unit.** C code writes `f.a` where bind's
-  binding writes `f.bits0.a`. Letting the fields of a `@bits` field be
-  named through the struct that holds it would remove that, for every
-  struct, not only bound ones.
+- **Reaching through a unit.** C writes `f.a` where bind's binding
+  writes `f.bits0.a`; naming a `@bits` field's fields through the
+  struct that holds it would remove the difference.
 - **Derivation as library code.** `get` and `put` are derived by the
   compiler, as equality and hashing are (§3.1). With reflection's tags
   and building values, and consteval for offsets, they could be a
   generic function over `fields[T]` in `std/encoding/binary`; the same
   question as reflection's derived defaults.
-- **Views.** A borrowed view, `Ipv4Header.view(xs)`, whose field reads
-  load from the bytes, would spare copying a large header read for one
-  field; it is possible under §2.2's rules for slices, and waits for a
-  measurement that needs it.
+- **Views.** A borrowed `Ipv4Header.view(xs)` that loads each field
+  when read is possible under §2.2's rules for slices; it waits for a
+  header large enough that the copy shows.
 - **Vendors' register maps.** SVD files describe microcontrollers'
   registers; a `deox bind` for them, writing `@mmio` structs, would be
   the next tool.
