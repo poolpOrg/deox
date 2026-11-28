@@ -788,6 +788,7 @@ type llTemp struct {
 	live    bool
 	cond    string // when set, an i8 flag: dropped only if it was built
 	adopted bool   // a variable took the memory: not recycled with the statement
+	scratch bool   // memory with nothing to drop (a literal, a builder), recycled with the statement
 }
 
 type llVar struct {
@@ -1273,6 +1274,13 @@ func (l *llGen) dropAllScopes(depth int) {
 	}
 }
 
+// scratch hands memory that holds nothing to drop, a literal or an
+// f-string's builder, to the statement, which gives the slot back when
+// it ends.
+func (l *llGen) scratch(ptr string, t types.Type) {
+	l.fn.temps = append(l.fn.temps, &llTemp{ptr: ptr, t: t, scratch: true})
+}
+
 func (l *llGen) newTemp(t types.Type, ptr string) *llTemp {
 	tmp := &llTemp{ptr: ptr, t: t, live: !isTrivial(t)}
 	if tmp.live {
@@ -1301,6 +1309,10 @@ func (l *llGen) flushTemps() {
 // or a break out of the body drops them like any variable.
 func (l *llGen) keepTemps() {
 	for _, t := range l.fn.temps {
+		if t.scratch {
+			// The bindings may read a literal for as long.
+			t.adopted = true
+		}
 		if !t.live || l.dropBridge(t.t) == "" {
 			continue
 		}
@@ -2436,6 +2448,9 @@ func (l *llGen) stringValue(s string) llVal {
 	l.emit("store ptr @%s, ptr %s", name, p)
 	l.emit("store i64 0, ptr %s", l.gep(p, 8))
 	l.emit("store i64 %d, ptr %s", len(s), l.gep(p, 16))
+	// The slot is the statement's, like a temporary's: without this a
+	// function kept one for every literal it passes by address.
+	l.scratch(p, st)
 	return llVal{t: st, v: p, place: true}
 }
 
@@ -2807,6 +2822,7 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 func (l *llGen) fstring(x *ast.FString) llVal {
 	sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
 	sb := l.allocaFor(sbT, "sb")
+	l.scratch(sb, sbT)
 	l.memzero(sb, sbT)
 	l.fstringInto(x, sb)
 	l.rtBridge("dxb_rt_sb_into_string", "void dxb_rt_sb_into_string(dx_string *out, dx_sb *sb) { *out = dx_sb_into_string(sb); }", "declare void @dxb_rt_sb_into_string(ptr, ptr)")

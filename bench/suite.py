@@ -55,10 +55,8 @@ TOOL = {"rust": "rustc", "zig": os.environ.get("ZIG", "zig"), "v": os.environ.ge
 TIMEOUT = 120
 # The two deoxlang backends build the same source.
 SRC_LANG = {"llvm": "deox"}
-# What is left out, and why. The LLVM backend miscompiles
-# bench/lisp/deox: (fib 25) evaluates to "error: not a number: ()",
-# where the C backend's build prints 75025.
-SKIP = {("lisp", "llvm")}
+# What is left out, and why: (benchmark, language) pairs.
+SKIP = set()
 
 
 def wall(cmd, env=None, cwd=None):
