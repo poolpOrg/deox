@@ -29,16 +29,20 @@
 <main>
 <h1>package process</h1>
 <p><code>import &quot;os/process&quot;</code></p>
-<p>Child processes: run one to completion with its output captured, or
-spawn one and talk to it through its standard streams.</p>
+<p>Child processes: run one to completion with its output captured,
+spawn one and talk to it through its standard streams, or run a
+pipeline of them, wired as a shell wires <code>a | b &gt; f</code>, where a
+failure in any stage is an Error.</p>
 <pre><code>let out = process.run(&#34;git&#34;, args)?
 if out.status != 0 { eprint(out.stderr) }
-let mut child = process.start(&#34;cat&#34;, List[string]())?</code></pre>
+let mut child = process.start(&#34;cat&#34;, List[string]())?
+let head = process.pipeline(stages).output()?</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#command"><code>pub fn command(cmd: string, args: own List[string]) -&gt; Command</code></a></li>
 <li><a href="#start"><code>pub fn start(cmd: string, args: List[string]) -&gt; Result[Child, io.Error]</code></a></li>
 <li><a href="#run"><code>pub fn run(cmd: string, args: List[string]) -&gt; Result[Output, io.Error]</code></a></li>
+<li><a href="#pipeline"><code>pub fn pipeline(stages: own List[Command]) -&gt; Pipeline</code></a></li>
 <li><a href="#Output"><code>pub struct Output { ... }</code></a></li>
 <li><a href="#Child"><code>pub struct Child { }</code></a>
 <ul>
@@ -51,6 +55,7 @@ let mut child = process.start(&#34;cat&#34;, List[string]())?</code></pre>
 <li><a href="#Child.signal"><code>pub fn (c: Child) signal(sig: os.Signal) -&gt; Result[(), io.Error]</code></a></li>
 </ul>
 </li>
+<li><a href="#Stream"><code>pub enum Stream { ... }</code></a></li>
 <li><a href="#Command"><code>pub struct Command { ... }</code></a>
 <ul>
 <li><a href="#Command.start"><code>pub fn (c: Command) start() -&gt; Result[Child, io.Error]</code></a></li>
@@ -60,12 +65,32 @@ let mut child = process.start(&#34;cat&#34;, List[string]())?</code></pre>
 <li><a href="#Command.run_until"><code>pub fn (c: Command) run_until(stop: own chan ()) -&gt; Result[Output, io.Error]</code></a></li>
 </ul>
 </li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Pipeline"><code>pub struct Pipeline { ... }</code></a>
+<ul>
+<li><a href="#Pipeline.pipe"><code>pub fn (p: own Pipeline) pipe(c: own Command) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.input"><code>pub fn (p: own Pipeline) input(text: string) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.dir"><code>pub fn (p: own Pipeline) dir(path: string) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.env"><code>pub fn (p: own Pipeline) env(name: string, value: string) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.timeout"><code>pub fn (p: own Pipeline) timeout(limit: time.Duration) -&gt; Pipeline</code></a></li>
+<li><a href="#Pipeline.run"><code>pub fn (p: Pipeline) run() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Pipeline.output"><code>pub fn (p: Pipeline) output() -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Pipeline.lines"><code>pub fn (p: Pipeline) lines() -&gt; Result[List[string], Error]</code></a></li>
+<li><a href="#Pipeline.status"><code>pub fn (p: Pipeline) status() -&gt; Result[int, Error]</code></a></li>
+<li><a href="#Pipeline.capture"><code>pub fn (p: Pipeline) capture() -&gt; Result[Output, io.Error]</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Functions</h2>
 <h3 id="command"><a href="#command">fn command</a></h3>
 <pre>pub fn command(cmd: string, args: own <a href="prelude.html#List">List</a>[string]) -&gt; <a href="#Command">Command</a></pre>
 <p>A Command for cmd with args, in the current directory and
-environment; set dir and env on the result to change them.</p>
+environment, with a pipe on each standard stream; set the fields of
+the result to change them.</p>
 <h3 id="start"><a href="#start">fn start</a></h3>
 <pre>pub fn start(cmd: string, args: <a href="prelude.html#List">List</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Child">Child</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Starts cmd with args in the current directory and environment.</p>
@@ -74,6 +99,9 @@ environment; set dir and env on the result to change them.</p>
 <p>Runs cmd with args to completion in the current directory and
 environment, with nothing on its standard input, and captures both
 outputs.</p>
+<h3 id="pipeline"><a href="#pipeline">fn pipeline</a></h3>
+<pre>pub fn pipeline(stages: own <a href="prelude.html#List">List</a>[<a href="#Command">Command</a>]) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<p>A Pipeline of the commands, in order.</p>
 <h2>Types</h2>
 <h3 id="Output"><a href="#Output">struct Output</a></h3>
 <pre>pub struct Output {
@@ -128,6 +156,27 @@ plus the signal. Pipes still held by the Child are closed first.</p>
 <pre>pub fn (c: <a href="#Child">Child</a>) signal(sig: <a href="os.html#Signal">os.Signal</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>Sends the child a signal.</p>
 </div>
+<h3 id="Stream"><a href="#Stream">enum Stream</a></h3>
+<pre>pub enum Stream {
+    /// A pipe to this program, whose end Child&#39;s stdin(), stdout() or
+    /// stderr() gives. In a Pipeline, the place the pipeline gives it:
+    /// the stage before or after, or for the ends the input, the output
+    /// that output() keeps, or this program&#39;s own.
+    Pipe
+    /// This program&#39;s own.
+    Inherit
+    /// The null device: nothing to read, and what is written is lost.
+    Null
+    /// The file at path: read for standard input, created or truncated
+    /// for an output. &#34;/dev/null&#34; is the null device on every system.
+    File(path: string)
+    /// The file at path, created if it is missing, written at its end.
+    /// For standard output and standard error.
+    Append(path: string)
+    /// For standard error: where standard output goes, as `2&gt;&amp;1`.
+    Stdout
+}</pre>
+<p>Where a child&#39;s standard stream goes.</p>
 <h3 id="Command"><a href="#Command">struct Command</a></h3>
 <pre>pub struct Command {
     /// The program: a path when it holds a slash, else a name looked up on
@@ -139,20 +188,30 @@ plus the signal. Pipes still held by the Child are closed first.</p>
     pub dir: string
     /// KEY=VALUE entries added to the inherited environment.
     pub env: <a href="prelude.html#List">List</a>[string]
+    /// Its standard input.
+    pub stdin: <a href="#Stream">Stream</a>
+    /// Its standard output.
+    pub stdout: <a href="#Stream">Stream</a>
+    /// Its standard error.
+    pub stderr: <a href="#Stream">Stream</a>
 }</pre>
 <p>A command to start: the program, found on PATH, its arguments, the
-directory to run it in (&#34;&#34; for the current one), and KEY=VALUE
-entries added to the inherited environment, overriding its own.</p>
+directory to run it in (&#34;&#34; for the current one), KEY=VALUE entries
+added to the inherited environment, overriding its own, and where
+each of its standard streams goes.</p>
 <h4 id="Command.start"><a href="#Command.start">fn (Command) start</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Command">Command</a>) start() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Child">Child</a>, <a href="io.html#Error">io.Error</a>]</pre>
-<p>Starts the command with a pipe on each standard stream.</p>
+<p>Starts the command, its streams where its fields say. A file is
+opened before the command starts, and an argument, a name or an
+entry of the environment that holds a NUL byte is refused.</p>
 </div>
 <h4 id="Command.run"><a href="#Command.run">fn (Command) run</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Command">Command</a>) run() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Output">Output</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Runs the command to completion, with nothing on its standard
-input, and captures both outputs.</p>
+input, and captures both outputs. A stream the command sends
+elsewhere is captured as &#34;&#34;.</p>
 </div>
 <h4 id="Command.run_timeout"><a href="#Command.run_timeout">fn (Command) run_timeout</a></h4>
 <div class="method">
@@ -171,6 +230,103 @@ done; the status then reports the signal.</p>
 <pre>pub fn (c: <a href="#Command">Command</a>) run_until(stop: own chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Output">Output</a>, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Runs the command like run(), but ends it with Terminate once stop
 receives or closes.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The program is not on PATH, or not a program.
+    NotFound(program: string)
+    /// It could not be started, or a stream could not be opened, read
+    /// or written.
+    Io(program: string, err: <a href="io.html#Error">io.Error</a>)
+    /// It exited with a status other than 0, or was ended by a signal
+    /// (128 plus the signal). stderr is the end of what it wrote there,
+    /// its last 4 KiB.
+    Exit(program: string, status: int, stderr: string)
+}</pre>
+<p>Why a Pipeline failed.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as a line: the program, what happened, and for an exit
+the last line it wrote to its standard error.</p>
+</div>
+<h3 id="Pipeline"><a href="#Pipeline">struct Pipeline</a></h3>
+<pre>pub struct Pipeline {
+    /// The commands, in order.
+    pub stages: <a href="prelude.html#List">List</a>[<a href="#Command">Command</a>]
+    // private fields omitted
+}</pre>
+<p>Commands that run at once, each one&#39;s standard output the next
+one&#39;s standard input, as <code>a | b | c</code>. Building it runs nothing; a
+method runs it. A stage&#39;s stream left as Stream.Pipe goes where the
+pipeline puts it: to and from the next and previous stages, the
+first stage&#39;s input from this program&#39;s own standard input, or the
+text input() gave, and the last stage&#39;s output to this program&#39;s
+own, except where output(), lines() and capture() keep it. A
+stage&#39;s standard error left as Stream.Pipe goes to this program&#39;s
+own as it arrives, and its end is kept for Error.Exit.</p>
+<h4 id="Pipeline.pipe"><a href="#Pipeline.pipe">fn (Pipeline) pipe</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) pipe(c: own <a href="#Command">Command</a>) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<p>The pipeline, with c as its last stage.</p>
+</div>
+<h4 id="Pipeline.input"><a href="#Pipeline.input">fn (Pipeline) input</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) input(text: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<p>The pipeline, with text as its first stage&#39;s standard input.</p>
+</div>
+<h4 id="Pipeline.dir"><a href="#Pipeline.dir">fn (Pipeline) dir</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) dir(path: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<p>The pipeline, run in the directory at path, unless a stage says its
+own.</p>
+</div>
+<h4 id="Pipeline.env"><a href="#Pipeline.env">fn (Pipeline) env</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) env(name: string, value: string) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<p>The pipeline, with the variable name set to value in every stage&#39;s
+environment, unless the stage sets it itself.</p>
+</div>
+<h4 id="Pipeline.timeout"><a href="#Pipeline.timeout">fn (Pipeline) timeout</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#Pipeline">Pipeline</a>) timeout(limit: <a href="time.html#Duration">time.Duration</a>) -&gt; <a href="#Pipeline">Pipeline</a></pre>
+<p>The pipeline, each of its stages ended with Terminate if they have
+not all ended once limit has passed; a stage so ended has failed.</p>
+</div>
+<h4 id="Pipeline.run"><a href="#Pipeline.run">fn (Pipeline) run</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) run() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Runs the pipeline, its streams where the stages say, and fails if
+any stage did.</p>
+</div>
+<h4 id="Pipeline.output"><a href="#Pipeline.output">fn (Pipeline) output</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) output() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Runs the pipeline and gives the last stage&#39;s standard output, with
+its trailing newlines removed, as <code>$(...)</code> removes them; fails if
+any stage did.</p>
+</div>
+<h4 id="Pipeline.lines"><a href="#Pipeline.lines">fn (Pipeline) lines</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) lines() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="#Error">Error</a>]</pre>
+<p>Runs the pipeline and gives the lines of the last stage&#39;s standard
+output; fails if any stage did.</p>
+</div>
+<h4 id="Pipeline.status"><a href="#Pipeline.status">fn (Pipeline) status</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) status() -&gt; <a href="prelude.html#Result">Result</a>[int, <a href="#Error">Error</a>]</pre>
+<p>Runs the pipeline and gives its status, for the commands whose
+status is the answer (<code>grep -q</code>, <code>git diff --quiet</code>): 0, or the
+status of the first stage that failed, as under pipefail. Only
+failing to start one is an error.</p>
+</div>
+<h4 id="Pipeline.capture"><a href="#Pipeline.capture">fn (Pipeline) capture</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) capture() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Output">Output</a>, <a href="io.html#Error">io.Error</a>]</pre>
+<p>Runs the pipeline and gives what Command.run gives: the status, as
+status() says it, the last stage&#39;s standard output and every
+stage&#39;s standard error, whole and in order of the stages. No status
+is an error.</p>
 </div>
 </main>
 

@@ -28,8 +28,8 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>commands.md</b></nav>
 <main>
 <h1 id="commands-as-literals-a-design-sketch"><a href="#commands-as-literals-a-design-sketch">Commands as literals: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
-written to find out whether deoxlang can replace a shell script for
+<p>Status: a sketch, not a decision. Step 1 of "How it would be built",
+the library, is implemented; the literal is not. It is written to find out whether deoxlang can replace a shell script for
 the work shell scripts are used for, running other programs and wiring
 them together, with shell injection impossible by construction and a
 failed command an error that <code>?</code> can carry.</p>
@@ -327,7 +327,8 @@ statement, a call or a method already, and would bring sh's rules.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li>**Streams and pipelines in <code>std/os/process</code>, without the literal.**
+<li>
+<p>**Streams and pipelines in <code>std/os/process</code>, without the literal.**
 <code>Command</code> gets <code>stdin</code>, <code>stdout</code> and <code>stderr</code> (inherit, null, a pipe
 to the program, a file); the runtime's start takes three
 descriptors instead of always making three pipes (<code>dx_rt_start</code> in
@@ -338,7 +339,46 @@ methods above are deoxlang in process.dx. Its tests write
 <code>prelude.Error</code>. Test: in process_test.dx and posix_test.dx, <code>yes |
 head -1</code> succeeds, a failing middle stage is the error with its
 standard error, <code>&gt; f 2&gt;&amp;1</code> and <code>2&gt;&gt; f</code> reach the files, <code>/dev/null</code>
-on Windows, a NUL in an argument refused.</li>
+on Windows, a NUL in an argument refused.</p>
+<p><em>Done.</em> <code>Command</code> has <code>stdin</code>, <code>stdout</code> and <code>stderr</code>, each a
+<code>process.Stream</code>: <code>Pipe</code> (what <code>command()</code> gives, so <code>start()</code> and
+<code>run()</code> are as before), <code>Inherit</code>, <code>Null</code>, <code>File(path)</code>,
+<code>Append(path)</code>, and <code>Stdout</code> for standard error, <code>2&gt;&amp;1</code>.
+<code>Command.start</code> opens the files in deoxlang and hands the runtime
+three codes: <code>dx_rt_spawn</code> (deox_os_posix.c and deox_os_windows.c,
+declared in deox_sys.h with the <code>DX_STREAM_*</code> codes) makes a pipe
+only where asked, dups a descriptor it is given, opens the null
+device as the system names it (<code>/dev/null</code> written so is that
+device on Windows too), and refuses with <code>EINVAL</code> a NUL in the
+program, an argument, the directory or the environment. On POSIX it
+also gives the child SIGPIPE back, which the runtime ignores and a
+child would otherwise inherit ignored: without it <code>yes | head -1</code>
+ends yes with an error of its own, not the signal. <code>dx_rt_pipe</code>
+makes the blocking pipe two stages share. <code>Pipeline</code> (<code>pipeline(stages)</code>,
+<code>pipe</code>, <code>input</code>, <code>dir</code>, <code>env</code>, <code>timeout</code>) and <code>Error</code> (<code>NotFound</code>,
+<code>Io</code>, <code>Exit</code>, with <code>message()</code>) are deoxlang in process.dx, with
+<code>run</code>, <code>output</code>, <code>lines</code>, <code>status</code> and <code>capture</code>. A stage's stream
+left <code>Pipe</code> goes where the pipeline puts it: the next or previous
+stage, the input text, the kept output, or this program's own
+stream. A stage's standard error left <code>Pipe</code> is copied to this
+program's as it arrives, and its last 4 KiB are kept for <code>Exit</code>,
+whose message is the program, the status and the last line of that
+end. The first stage in order that failed is the error, and a stage
+before the last that SIGPIPE ended has not failed. A program that
+does not start is <code>NotFound</code>, unless what is missing is the
+directory, which posix_spawn reports the same way and <code>Io</code> names.
+The tests are in posix_test.dx: <code>yes | head -1</code>; a failing middle
+stage, its error and that error under <code>.wrap</code>; the first failing
+stage's status; <code>&gt; f 2&gt;&amp;1</code>, <code>2&gt;&gt; f</code>, <code>&lt; f</code> and <code>/dev/null</code>;
+<code>input</code>, <code>dir</code>, <code>env</code> and <code>lines</code>; <code>status</code> and <code>capture</code>; a
+missing program, a missing directory and a NUL in an argument,
+through a pipeline and through <code>Command.start</code>; and a timeout that
+ends both stages. windows_test.dx has <code>/dev/null</code> and the NUL for
+cmd.exe; the Windows runtime's half is compiled by the Windows jobs
+of CI and was not run on Windows for this change. The package's
+tests write <code>Result[(), prelude.Error]</code>, since <code>Error</code> there now
+names <code>process.Error</code>.</p>
+</li>
 <li><strong>The literal.</strong> A <code>CMDSTRING</code> token (internal/token,
 internal/lexer), a <code>CmdLit</code> node with its parts (internal/ast,
 internal/parser), the split and its errors in a new
