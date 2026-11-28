@@ -170,9 +170,10 @@ interface matches any type that satisfies it, and arms are tried in
 order, as in any <code>match</code>. After unrolling, each field keeps exactly one
 arm; the others are not compiled.</p>
 <p><code>Option[X]</code>, <code>List[X]</code> and <code>Map[K, X]</code> need an arm that names the
-element: <code>List[E: Encode] =&gt; ...</code> binds <code>E</code> inside the arm. A nested
-struct is handled by recursion, when the same function's bound holds
-for it: <code>fields[...]</code> can appear in an arm.</p>
+element: <code>List[E: Encode] =&gt; ...</code> binds <code>E</code> inside the arm, and the
+bound names it the same way, <code>fields[int | List[E: Encode]]</code> (step
+7). A nested struct is handled by a function on the type that the
+interface asks for, <code>Decode =&gt; f.type.decode(raw)?</code> (step 4).</p>
 <h2 id="tags"><a href="#tags">Tags</a></h2>
 <p>The set of attributes is closed (SYNTAX.md §16). Reflection needs
 data on fields that only the reading library understands, so this
@@ -210,9 +211,10 @@ failure part way leaves the fields that were already made, and they
 are dropped as on any early exit (§7.7).</p>
 <h2 id="enums"><a href="#enums">Enums</a></h2>
 <p><code>variants[T]</code> is to an enum what <code>fields[T]</code> is to a struct. A handle
-has <code>name</code>, <code>index</code>, the payload's fields through <code>fields[...]</code>, a
-<code>match</code> that binds the payload, and a constructor. It follows the same
-rules and comes after structs, since encoders want structs first.</p>
+has <code>name</code>, <code>index</code>, <code>is(x)</code>, the payload's fields through
+<code>fields[v]</code>, and a constructor, <code>v{ for p in fields[v] { ... } }</code>. It
+follows the same rules and comes after structs, since encoders want
+structs first.</p>
 <h2 id="constant-evaluation"><a href="#constant-evaluation">Constant evaluation</a></h2>
 <p>Most of what a reflective function computes from a field, such as
 <code>quote(f.tag("json") or f.name)</code>, depends only on constants. Rule 3
@@ -347,17 +349,139 @@ placed at its parenthesis. <code>TestMatchType</code> (cmd/deox and the
 checker) holds it. An arm that names an element, <code>List[E: Encode]</code>,
 is not in step 2.</p>
 </li>
-<li>**<code>@tag</code>.** Test: tags read as constants; a tag on something that is
-not a field refused.</li>
-<li><strong>Building values.</strong> Test: a decoder for structs with nested
+<li>
+<p>**<code>@tag</code>.** Test: tags read as constants; a tag on something that is
+not a field refused.</p>
+<p><em>Done.</em> A struct's field takes attributes, before it on its line or
+on lines of their own (<code>ast.Field.Attrs</code>, in the parser, the
+formatter and the tree-sitter grammar), and the only one it takes is
+<code>@tag(KEY, VALUE)</code>: two string literals, the key not empty and given
+once per field. <code>@tag</code> before anything else, and any other attribute
+before a field, is refused as a misplaced attribute is. The tags are
+kept on <code>types.Field</code>, through instantiation, and <code>f.tag(KEY)</code>, KEY
+a string literal, is an <code>Option[string]</code> that code generation writes
+as the constant it is for the round's field: <code>Some("id")</code> or <code>None</code>,
+nothing looked up when it runs. <code>deox expand</code> writes it the same way,
+and <code>f.tag(KEY) or FALLBACK</code> as the tag or as the fallback alone; it
+needed <code>Option[string].None</code> to be an <code>Option[string]</code>, which it was
+not (a variant without a payload took no type from the arguments
+written before it), and now is. <code>TestTags</code>, in the checker and in
+cmd/deox, holds it; <code>typedvariant.dx</code> the fix. The layout attributes
+of docs/layout.md can go on fields the same way, by adding them to
+<code>attrKinds</code> as "a field".</p>
+</li>
+<li>
+<p><strong>Building values.</strong> Test: a decoder for structs with nested
 structs; a field given no value refused; a failure part way, under
-the leak checker.</li>
+the leak checker.</p>
+<p><em>Done.</em> <code>T{ for f in fields[T] { ...; f: value } }</code> is a literal
+whose loop gives each field its value (<code>ast.StructLit.Fill</code>, and
+<code>ast.FillStmt</code> for <code>f: value</code>, in the parser, the formatter and the
+tree-sitter grammar). It is checked once. <code>T</code> is a type parameter
+bounded by <code>fields[...]</code>, the loop walks <code>fields[T]</code>, and <code>f: value</code>
+is a statement of the body itself, written once. The body neither
+breaks nor continues the loop, so every round that does not leave
+the function gives its field one value. The value is of the field's
+type, and an arm of <code>match type f.type</code> gives one of the type it
+narrows the field to. A field the literal's package cannot name would
+be left without a value. So a struct given for such a parameter, or
+for one passed on to it, is refused when it has one, once every body
+is checked (<code>checkBuilds</code>), naming the function and the field. Code
+generation declares a local for each field, dropped on an exit as
+any local is, so a failure part way drops what was made. Each round
+stores into its local, and the literal is made of the locals at the
+end. <code>deox expand</code> writes it as the literal with a block a field.</p>
+<p>A nested struct needs its decoder, and a type parameter had no way
+to name one. So an interface may now ask for a function on the
+type, <code>fn Self.decode(raw: json.Value) -&gt; Result[Self, Error]</code>.
+It is satisfied by <code>fn T.decode(...)</code>, called as <code>T.decode(raw)</code> or
+<code>f.type.decode(raw)</code>, and resolved in each instance. It bounds type
+parameters only: nothing is boxed into it. <code>f.type</code> is the field's
+type, as a type. <code>TestStatics</code> and <code>TestBuildsAcrossPackages</code> in the
+checker, and <code>TestBuildValues</code> in cmd/deox (both backends,
+AddressSanitizer's leak checker, <code>deox expand</code>), hold it.</p>
+</li>
 <li><strong>Constant evaluation of pure calls,</strong> as an optimization first,
 then where constants are required. Test: the same values on every
 target; the step budget; an impure call named in the error.</li>
-<li>**<code>variants[T]</code>.**</li>
-<li>**Typed <code>json.encode</code>/<code>json.decode</code> and <code>sql</code> row mapping** on top of
-it, measured for compile time against hand-written equivalents.</li>
+<li>
+<p>**<code>variants[T]</code>.**</p>
+<p><em>Done.</em> <code>variants[B]</code> is a <code>FieldsBound</code> marked <code>Enum</code>: an enum each
+field of each variant's payload of which meets <code>B</code>, checked variant
+by variant at each instantiation, an error naming the variant and
+the field. <code>for v in variants[T]</code> is unrolled per variant, as a
+fields loop is per field. A variant handle offers <code>v.name</code>,
+<code>v.index</code> and <code>v.is(x)</code>, the tag test. <code>for p in fields[v]</code> walks
+the variant's payload, its fields named as declared or <code>_0</code>, <code>_1</code>.
+Its handles are field handles, so <code>p.get(x)</code>, <code>p.type</code>, <code>match
+type p.type</code> and the rest are those of step 1 to 4. <code>p.get(x)</code> reads
+the payload of <code>x</code>, a <code>T</code>, after a test that <code>x</code> is the variant,
+which panics when it is not. A borrow cannot be checked to be of the
+round's variant without a pattern the loop does not have, and
+reading is guarded instead, as indexing is. <code>v{ for p in fields[v] {
+p: value } }</code> makes the variant through the literal of step 4: a
+variant without a payload is made by a loop of no rounds. <code>deox
+expand</code> writes <code>v.is(x)</code> and <code>p.get(x)</code> as matches, and the literal
+as the variant's constructor. <code>TestVariants</code> in the checker and
+<code>TestVariantsLoops</code> in cmd/deox hold it.</p>
+</li>
+<li>
+<p>**Typed <code>json.encode</code>/<code>json.decode</code> and <code>sql</code> row mapping** on top of
+it, measured for compile time against hand-written equivalents.</p>
+<p><em>Done.</em> <code>std/encoding/json</code> has <code>encode[T]</code>, <code>encode_to[T]</code>,
+<code>decode[T]</code> and <code>from_value[T]</code>, and <code>std/database/sql</code> has
+<code>row.scan[T]()</code>, <code>rows.scan[T]()</code> and <code>rows.scan_all[T]()</code>. Each is
+one reflective function over a union bound. A member or a column is
+named by the field's <code>json</code> or <code>sql</code> tag or by its name, and a json
+tag of <code>"-"</code> leaves the field out. A nested type joins in with
+<code>json.Encode</code> and <code>json.Decode</code>. The second asks for <code>fn
+Self.decode_json</code>, step 4's function on the type, so a nested struct
+is one line each way. A mismatch is a new <code>json.Error.Mismatch</code> that
+names its path, <code>"path[1].y is missing"</code>, and a row that does not fit
+is an error of kind <code>Column</code>.</p>
+<p>Lists and Options of structs needed the arms the sketch names under
+"Built-in types": <code>List[E: Encode]</code>. It is a pattern, an
+alternative of a bound and an arm of a <code>match type</code>, met by a <code>List</code>
+whose element meets the bounds, and it names the element <code>E</code> in the
+arm (<code>types.Pattern</code>, <code>ast.BoundParam</code>, in the parser, the formatter,
+<code>deox doc</code> and the tree-sitter grammar). Alternatives of one generic
+type, <code>Option[int] | Option[bool]</code>, give the field that type with
+its arguments bounded by what they share. Code generation binds a
+pattern's elements by unifying it with the field's type, and <code>deox
+expand</code> writes them as the types they are.</p>
+<p>Building it found four bugs, fixed here. An interface with <code>fn Self</code>
+functions and no methods was satisfied by any type when an arm was
+picked. A method given its type arguments, <code>rows.scan[User]()</code>, made
+code generation panic. <code>deox doc</code> could not print a <code>fields[...]</code>
+bound. And every exit from a literal a loop fills dropped each made
+field inline, which grew the code with the square of the fields. It
+now keeps one count of the fields made, dropped by one call per exit.</p>
+<p>Compile time, from <code>bench/reflect/compiletime.py</code>, is a struct of N
+fields of six kinds, encoded and decoded back. "By hand" is the same
+work written field by field over the <code>Value</code> API, with a helper call
+per field. Cold builds compile the standard library too; warm ones
+only the program. The machine had 32 processors at a load average
+of 8 to 12:</p>
+<table>
+<thead>
+<tr><th>fields</th><th>json, cold</th><th>by hand, cold</th><th>json, warm</th><th>by hand, warm</th></tr>
+</thead>
+<tbody>
+<tr><td>10</td><td>1.92 s</td><td>2.10 s</td><td>0.77 s</td><td>0.30 s</td></tr>
+<tr><td>50</td><td>1.94 s</td><td>1.86 s</td><td>1.18 s</td><td>0.55 s</td></tr>
+<tr><td>200</td><td>7.05 s</td><td>2.63 s</td><td>7.30 s</td><td>2.35 s</td></tr>
+</tbody>
+</table>
+<p>The difference is the C compiler's. A round of <code>from_value</code> is some
+45 lines of C, inlined: lookups, the arm and an early exit per
+failure. The hand-written version calls one helper per field. Run
+time is unaffected: no descriptor, nothing looked up. A step 5 that
+folds <code>f.tag("json") or f.name</code> and <code>key == "-"</code> at build time
+shortens every round. So does outlining a round's work into
+non-generic helpers. <code>TestTypedJSON</code>, the json package's
+<code>typed_test.dx</code>, sqlite's <code>rows_scan_into_structs_by_column_name</code>,
+<code>TestPatterns</code> and <code>TestFieldOrder</code> hold it.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
@@ -365,10 +489,12 @@ it, measured for compile time against hand-written equivalents.</li>
 through <code>Option[ref T]</code> instantiates itself; the unrolling must stop
 at the type, not at a depth. Ordinary generic recursion should
 already handle it; this needs checking.</li>
-<li><strong>Field order as API.</strong> Unrolling in declaration order makes the
-order observable (JSON key order, for one). It probably should be,
-as Go's <code>encoding/json</code> does, but then reordering fields is a
-visible change, and <code>deox doc</code> should say so.</li>
+<li><strong>Field order as API.</strong> Settled with step 7: declaration order is
+the order reflective code sees, so <code>json.encode</code> writes keys in it,
+as Go's <code>encoding/json</code> does, and reordering the fields of an encoded
+struct changes the output. <code>deox doc</code> prints a struct's tags and says
+so for a struct whose fields are tagged, the sign that such code
+walks it.</li>
 <li>**<code>fields[T]</code> for tuples and arrays.** Tuples could be structs with
 fields <code>_0</code>, <code>_1</code>; arrays with a constant length could unroll over
 indices. Neither is needed for the first users.</li>

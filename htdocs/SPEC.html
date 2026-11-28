@@ -844,12 +844,33 @@ generation, so a describer, a field-wise equality or a serializer is
 written once and costs what the hand-written version costs. A bound may list
 alternatives, <code>fields[int | string | Encode]</code>, and <code>match type f.type</code>
 picks the arm a field takes, checked to cover them and compiled only for
-it. The marker <code>formattable</code> is what an f-string interpolates.
-docs/reflection.md is the design; its first two steps are in.</p>
+it. The marker <code>formattable</code> is what an f-string interpolates. A field
+may carry tags, <code>@tag("json", "id")</code>, which the compiler does not
+interpret: <code>f.tag("json")</code> is an <code>Option[string]</code> the build fixes, read
+by the library the key is for. A literal <code>T{ for f in fields[T] { ...;
+f: value } }</code> builds a <code>T</code> field by field, each field given one value
+in every round, which is checked once, in the body. It builds only a
+struct whose every field the literal's package can name; a failure part
+way drops the fields already made. docs/reflection.md is the design.</p>
+<p>An alternative may name an element, <code>List[E: Encode]</code>, met by a <code>List</code>
+whose element meets the bounds. <code>json.encode</code>, <code>json.decode</code> and
+<code>rows.scan</code> are written this way, and the order of the fields they
+see, the declared one, is the order of the members they write.</p>
+<p><code>variants[B]</code> is the same bound for an enum, over its variants'
+payloads. <code>for v in variants[T]</code> walks the variants, <code>for p in
+fields[v]</code> a variant's payload, and <code>v{ for p in fields[v] { ... } }</code>
+makes one. Reading a payload's field from a value that is another
+variant panics.</p>
+<p><strong>An interface can ask for a function on the type.</strong> <code>fn Self.name(...)</code>
+in an interface is satisfied by a type that declares <code>fn T.name(...)</code>
+with that signature, <code>Self</code> being the type, and is called on a type
+parameter so bounded, <code>T.name(...)</code>. The call is resolved in each
+instance, not dispatched. Such an interface is a bound only: no value
+is boxed into it.</p>
 <p><strong>A variant takes what it leaves unsaid from what is wanted.</strong> <code>None</code>
 says nothing of what it holds, and <code>Ok(x)</code> nothing of its error type.
-The type wanted of the value decides: a declared type, a parameter, a
-result, the other branch of an <code>if</code> or a <code>match</code>, the left of an <code>or</code>.
+The type wanted of the value decides: the type written before it,
+<code>Option[string].None</code>, a declared type, a parameter, a result, the other branch of an <code>if</code> or a <code>match</code>, the left of an <code>or</code>.
 The wanted type reaches inside a literal, so <code>[Some(1), None]</code>,
 <code>(None, Ok(3))</code> and a struct literal's fields are typed element by
 element; in an array with no wanted type the first element that has a

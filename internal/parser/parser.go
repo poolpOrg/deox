@@ -51,6 +51,9 @@ type Parser struct {
 	// exprLevel < 0 means a struct literal may not start here because a
 	// block follows (if/for/while/match/with headers), as in Go.
 	exprLevel int
+	// fill is the handle of the loop that fills a struct literal whose
+	// body is being read: `fill: value` there is a FillStmt.
+	fill string
 }
 
 // ParseFile parses src as the file named name.
@@ -428,6 +431,14 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	nameAt := p.tok.Pos
 	d.Name = p.expectIdent()
 	d.TypeParams = p.parseTypeParams()
+	if p.is(token.PERIOD) && inInterface && d.Name == "Self" {
+		// fn Self.name(...): a function each type that satisfies the
+		// interface declares on itself.
+		p.next()
+		d.Owner = &ast.NamedType{At: nameAt, Path: []string{"Self"}}
+		d.Name = p.expectIdent()
+		d.TypeParams = p.parseTypeParams()
+	}
 	if p.is(token.PERIOD) && !inInterface {
 		// fn Type[T].name(...): a function in the type's namespace. What
 		// was read so far is the type, applied to names for its
@@ -582,6 +593,13 @@ func (p *Parser) parseTypeParams() []*ast.TypeParam {
 // the checker allows there only.
 func (p *Parser) parseTypeArg() ast.Type {
 	pos := p.tok.Pos
+	if p.is(token.IDENT) && p.peek(1).Kind == token.COLON {
+		// List[E: Codec]: an element the bounds say what it is.
+		name := p.tok.Lit
+		p.next()
+		p.next()
+		return &ast.BoundParam{At: pos, Name: name, Bounds: p.parseBounds()}
+	}
 	first := p.parseType()
 	if !p.is(token.OR) && !p.is(token.ADD) {
 		return first
@@ -646,7 +664,14 @@ func (p *Parser) parseStruct(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.St
 	p.expect(token.LBRACE)
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
-		f := &ast.Field{At: p.tok.Pos}
+		var attrs []*ast.Attr
+		for p.is(token.AT) {
+			// A field's attributes, before it on its line or on lines
+			// of their own.
+			attrs = append(attrs, p.parseAttrs()...)
+			p.skipNewlines()
+		}
+		f := &ast.Field{At: p.tok.Pos, Attrs: attrs}
 		f.Pub = p.got(token.PUB)
 		f.Mut = p.got(token.MUT)
 		f.Name = p.expectIdent()
@@ -903,6 +928,12 @@ func (p *Parser) parseHeaderExpr() ast.Expr {
 
 func (p *Parser) parseStmt() ast.Stmt {
 	pos := p.tok.Pos
+	if p.fill != "" && p.is(token.IDENT) && p.tok.Lit == p.fill && p.peek(1).Kind == token.COLON {
+		// f: value, in T{ for f in fields[T] { ... } }.
+		p.next()
+		p.next()
+		return &ast.FillStmt{At: pos, Name: p.fill, Value: p.parseExpr()}
+	}
 	// `with name = ...` is a statement; any other `with` is a name.
 	if p.isWord("with") && p.peek(1).Kind == token.IDENT && p.peek(2).Kind == token.ASSIGN {
 		return p.parseWith()
@@ -1379,6 +1410,25 @@ func endsInElse(s *ast.IfStmt) bool {
 func (p *Parser) parseStructLit(typ ast.Expr) ast.Expr {
 	lit := &ast.StructLit{At: p.expect(token.LBRACE), Type: typ}
 	p.skipNewlines()
+	if p.is(token.FOR) {
+		// T{ for f in fields[T] { ...; f: value } }
+		s := &ast.ForStmt{At: p.tok.Pos}
+		p.next()
+		s.Pattern = p.parsePattern()
+		p.expectWord("in")
+		s.Iter = p.parseHeaderExpr()
+		old := p.fill
+		p.fill = ""
+		if bp, ok := s.Pattern.(*ast.BindPat); ok {
+			p.fill = bp.Name
+		}
+		s.Body = p.parseBlock()
+		p.fill = old
+		lit.Fill = s
+		p.skipNewlines()
+		lit.End = p.expect(token.RBRACE)
+		return lit
+	}
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
 		f := &ast.FieldInit{At: p.tok.Pos}
 		f.Name = p.expectIdent()

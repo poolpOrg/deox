@@ -838,3 +838,140 @@ mut fields of an @arena struct
           (type_arguments
             (borrow_type
               (type_identifier))))))))
+
+====================
+attributes on fields
+====================
+
+struct User {
+    @tag("json", "id") @tag("sql", "user_id")
+    pub id: int
+    @tag("json", "-") hash: string
+}
+
+---
+
+(source_file
+  (struct_declaration
+    (type_identifier)
+    (field_declaration_list
+      (field_declaration
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content))))
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content))))
+        (visibility_modifier)
+        (field_identifier)
+        (type_identifier))
+      (field_declaration
+        (attribute
+          (identifier)
+          (attribute_arguments
+            (string_literal
+              (string_content))
+            (string_literal
+              (string_content))))
+        (field_identifier)
+        (type_identifier)))))
+
+====================
+a literal a loop fills, and a function on Self
+====================
+
+interface Decode {
+    fn Self.decode(raw: Value) -> Self
+}
+fn z[T: fields[int]]() -> T {
+    return T{
+        for f in fields[T] {
+            let k = 1
+            f: k
+        }
+    }
+}
+
+---
+
+(source_file
+  (interface_declaration
+    (type_identifier)
+    (interface_body
+      (function_declaration
+        (type_identifier)
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (type_identifier))))))
+    (parameters)
+    (type_identifier)
+    (block
+      (expression_statement
+        (return_expression
+          (struct_literal
+            (identifier)
+            (field_fill
+              (for_statement
+                (binding_pattern)
+                (index_expression
+                  (identifier)
+                  (identifier))
+                (block
+                  (let_declaration
+                    (binding_pattern)
+                    (integer_literal))
+                  (fill_statement
+                    (field_identifier)
+                    (identifier)))))))))))
+
+====================
+an element named in a bound and in an arm
+====================
+
+fn f[T: fields[int | List[E: Show + copyable]]]() { }
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (bound_set
+                (type_identifier)
+                (generic_type
+                  (type_identifier)
+                  (type_arguments
+                    (bound_param
+                      (type_identifier)
+                      (bounds
+                        (type_identifier)
+                        (type_identifier)))))))))))
+    (parameters)
+    (block)))

@@ -922,13 +922,37 @@ generation, so a describer, a field-wise equality or a serializer is
 written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
-it. The marker `formattable` is what an f-string interpolates.
-docs/reflection.md is the design; its first two steps are in.
+it. The marker `formattable` is what an f-string interpolates. A field
+may carry tags, `@tag("json", "id")`, which the compiler does not
+interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
+by the library the key is for. A literal `T{ for f in fields[T] { ...;
+f: value } }` builds a `T` field by field, each field given one value
+in every round, which is checked once, in the body. It builds only a
+struct whose every field the literal's package can name; a failure part
+way drops the fields already made. docs/reflection.md is the design.
+
+An alternative may name an element, `List[E: Encode]`, met by a `List`
+whose element meets the bounds. `json.encode`, `json.decode` and
+`rows.scan` are written this way, and the order of the fields they
+see, the declared one, is the order of the members they write.
+
+`variants[B]` is the same bound for an enum, over its variants'
+payloads. `for v in variants[T]` walks the variants, `for p in
+fields[v]` a variant's payload, and `v{ for p in fields[v] { ... } }`
+makes one. Reading a payload's field from a value that is another
+variant panics.
+
+**An interface can ask for a function on the type.** `fn Self.name(...)`
+in an interface is satisfied by a type that declares `fn T.name(...)`
+with that signature, `Self` being the type, and is called on a type
+parameter so bounded, `T.name(...)`. The call is resolved in each
+instance, not dispatched. Such an interface is a bound only: no value
+is boxed into it.
 
 **A variant takes what it leaves unsaid from what is wanted.** `None`
 says nothing of what it holds, and `Ok(x)` nothing of its error type.
-The type wanted of the value decides: a declared type, a parameter, a
-result, the other branch of an `if` or a `match`, the left of an `or`.
+The type wanted of the value decides: the type written before it,
+`Option[string].None`, a declared type, a parameter, a result, the other branch of an `if` or a `match`, the left of an `or`.
 The wanted type reaches inside a literal, so `[Some(1), None]`,
 `(None, Ok(3))` and a struct literal's fields are typed element by
 element; in an array with no wanted type the first element that has a

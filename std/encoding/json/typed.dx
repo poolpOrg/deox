@@ -1,0 +1,319 @@
+// Typed JSON: a struct written as an object and read back from one,
+// field by field, by code the compiler unrolls for each struct
+// (docs/reflection.md). Nothing is looked up when it runs: encode and
+// decode for a struct compile to what would be written by hand.
+//
+//   struct User {
+//       @tag("json", "user_id")
+//       id: int
+//       name: string
+//       email: Option[string]
+//       @tag("json", "-")
+//       password_hash: string
+//   }
+//
+//   let text = json.encode(user)          // {"user_id":7,"name":"ann","email":null}
+//   let back = json.decode[User](text)?
+//
+// A field is a member named by its json tag, @tag("json", "name"), or
+// by the field's own name; a tag of "-" leaves it out. The members are
+// written in the order the fields are declared, so reordering the
+// fields of a struct that is encoded changes its output.
+//
+// A field's type is int, i64, f64, bool, string or Value, an Option or
+// a List of one of them, or a type that encodes or decodes itself: a
+// nested struct says so with a line each,
+//
+//   fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &out) }
+//   fn Point.decode_json(v: json.Value) -> Result[Point, json.Error] { return json.from_value(v) }
+//
+// and an Option or a List of such a type is taken as well. Decoding
+// takes an Option field from a member that is null or absent, as None;
+// every other field's member must be there, of its type. A number for
+// an int or an i64 must be an integer that fits. Members the struct has
+// no field for are ignored. A field the tag leaves out is decoded as
+// None or as an empty List, and a field of any other type cannot be
+// left out of a struct that is decoded: decoding it is an error.
+
+/// A type that writes itself as JSON, which encode then takes as a
+/// field: fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &out) }.
+pub interface Encode {
+    /// Writes the value as JSON into out.
+    fn encode_json(out: mut strbuf)
+}
+
+/// A type that reads itself from a Value, which decode then takes as a
+/// field: fn Point.decode_json(v: json.Value) -> Result[Point, json.Error] { return json.from_value(v) }.
+pub interface Decode {
+    /// The value v describes, or a Mismatch whose path is from v.
+    fn Self.decode_json(v: Value) -> Result[Self, Error]
+}
+
+/// The JSON object for v: its fields as members, in declaration order,
+/// each named by its json tag or its own name, a tag of "-" leaving it
+/// out.
+pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string {
+    mut sb = strbuf()
+    encode_to(v, &sb)
+    return sb.into_string()
+}
+
+/// encode, written into out.
+pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut strbuf) {
+    out.push("{")
+    mut first = true
+    for f in fields[T] {
+        let key = f.tag("json") or f.name
+        if key != "-" {
+            if !first { out.push(",") }
+            first = false
+            write_string(key, &out)
+            out.push(":")
+            match type f.type {
+                int | i64 | bool  => out.push(f"{f.get(v)}")
+                f64               => write_number(f.get(v), &out)
+                string            => write_string(f.get(v), &out)
+                Value             => write(f.get(v), &out)
+                Encode            => f.get(v).encode_json(&out)
+                Option[E: Encode] => match f.get(v) {
+                    Some(x) => x.encode_json(&out)
+                    None    => out.push("null")
+                }
+                List[E: Encode]   => {
+                    out.push("[")
+                    for i in 0..f.get(v).len() {
+                        if i > 0 { out.push(",") }
+                        match f.get(v).get(i) {
+                            Some(x) => x.encode_json(&out)
+                            None    => { }
+                        }
+                    }
+                    out.push("]")
+                }
+                Option[int] | Option[i64] | Option[bool] => match f.get(v) {
+                    Some(x) => out.push(f"{x}")
+                    None    => out.push("null")
+                }
+                Option[f64]       => match f.get(v) {
+                    Some(x) => write_number(x, &out)
+                    None    => out.push("null")
+                }
+                Option[string]    => match f.get(v) {
+                    Some(x) => write_string(x, &out)
+                    None    => out.push("null")
+                }
+                List[int] | List[i64] | List[bool]       => {
+                    out.push("[")
+                    for i in 0..f.get(v).len() {
+                        if i > 0 { out.push(",") }
+                        match f.get(v).get(i) {
+                            Some(x) => out.push(f"{x}")
+                            None    => { }
+                        }
+                    }
+                    out.push("]")
+                }
+                List[f64]         => {
+                    out.push("[")
+                    for i in 0..f.get(v).len() {
+                        if i > 0 { out.push(",") }
+                        write_number(f.get(v).get(i) or 0.0, &out)
+                    }
+                    out.push("]")
+                }
+                List[string]      => {
+                    out.push("[")
+                    for i in 0..f.get(v).len() {
+                        if i > 0 { out.push(",") }
+                        match f.get(v).get(i) {
+                            Some(x) => write_string(x, &out)
+                            None    => { }
+                        }
+                    }
+                    out.push("]")
+                }
+            }
+        }
+    }
+    out.push("}")
+}
+
+/// The T that the JSON object text describes: parse, then from_value.
+pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> Result[T, Error] {
+    let v = parse(text)?
+    return from_value(v)
+}
+
+/// The T that an object describes, each field from the member its json
+/// tag or its own name names. A member that is missing or of another
+/// type is a Mismatch that names it, as a path from v: "at.y".
+pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -> Result[T, Error] {
+    match v {
+        Object(_) => { }
+        _         => return Err(Mismatch(path: "", msg: f"is {kind(v)} where an object was wanted"))
+    }
+    return Ok(T{
+        for f in fields[T] {
+            let key = f.tag("json") or f.name
+            let raw = if key == "-" { Value.Null } else { member(v, key) }
+            f: match type f.type {
+                int               => want_int(raw, key)?
+                i64               => want_i64(raw, key)?
+                f64               => want_f64(raw, key)?
+                bool              => want_bool(raw, key)?
+                string            => want_string(raw, key)?
+                Value             => {
+                    if key == "-" { return Err(skipped(key)) }
+                    match raw {
+                        Null => match v.get(key) {
+                            Some(_) => Value.Null
+                            None    => return Err(missing(key))
+                        }
+                        _    => raw
+                    }
+                }
+                Decode            => match f.type.decode_json(present(raw, key)?) {
+                    Ok(x)  => x
+                    Err(e) => return Err(within(key, e))
+                }
+                Option[E: Decode] => match raw {
+                    Null => None
+                    _    => match E.decode_json(raw) {
+                        Ok(x)  => Some(x)
+                        Err(e) => return Err(within(key, e))
+                    }
+                }
+                List[E: Decode]   => {
+                    mut out = List[E]()
+                    for (i, x) in enumerate(elements(raw, key)?.into_iter()) {
+                        match E.decode_json(x) {
+                            Ok(y)  => out.push(y)
+                            Err(e) => return Err(within(f"{key}[{i}]", e))
+                        }
+                    }
+                    out
+                }
+                Option[int]       => if raw.is_null() { None } else { Some(want_int(raw, key)?) }
+                Option[i64]       => if raw.is_null() { None } else { Some(want_i64(raw, key)?) }
+                Option[f64]       => if raw.is_null() { None } else { Some(want_f64(raw, key)?) }
+                Option[bool]      => if raw.is_null() { None } else { Some(want_bool(raw, key)?) }
+                Option[string]    => if raw.is_null() { None } else { Some(want_string(raw, key)?) }
+                List[int]         => {
+                    mut out = List[int]()
+                    for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_int(x, f"{key}[{i}]")?) }
+                    out
+                }
+                List[i64]         => {
+                    mut out = List[i64]()
+                    for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_i64(x, f"{key}[{i}]")?) }
+                    out
+                }
+                List[f64]         => {
+                    mut out = List[f64]()
+                    for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_f64(x, f"{key}[{i}]")?) }
+                    out
+                }
+                List[bool]        => {
+                    mut out = List[bool]()
+                    for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_bool(x, f"{key}[{i}]")?) }
+                    out
+                }
+                List[string]      => {
+                    mut out = List[string]()
+                    for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_string(x, f"{key}[{i}]")?) }
+                    out
+                }
+            }
+        }
+    })
+}
+
+// The member key of the object v, or Null when it has none.
+fn member(v: Value, key: string) -> Value {
+    return match v.get(key) {
+        Some(x) => x.copy()
+        None    => Value.Null
+    }
+}
+
+// What kind of value v is, for a message.
+fn kind(v: Value) -> string {
+    return match v {
+        Null      => "null"
+        Bool(_)   => "a boolean"
+        Number(_) => "a number"
+        String(_) => "a string"
+        Array(_)  => "an array"
+        Object(_) => "an object"
+    }
+}
+
+fn missing(path: string) -> Error {
+    return Mismatch(path: path.copy(), msg: "is missing")
+}
+
+fn skipped(path: string) -> Error {
+    return Mismatch(path: path.copy(), msg: "is left out by its json tag, and only an Option or a List can be decoded without a value")
+}
+
+fn wrong(path: string, v: Value, want: string) -> Error {
+    if v.is_null() { return missing(path) }
+    return Mismatch(path: path.copy(), msg: f"is {kind(v)} where {want} was wanted")
+}
+
+// The error e, met at path inside a member.
+fn within(path: string, e: own Error) -> Error {
+    return match own e {
+        Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, msg: msg)
+        other                => other
+    }
+}
+
+fn present(v: Value, path: string) -> Result[Value, Error] {
+    if v.is_null() { return Err(missing(path)) }
+    return Ok(v.copy())
+}
+
+fn elements(v: Value, path: string) -> Result[List[Value], Error] {
+    return match v {
+        Array(xs) => Ok(xs.copy())
+        Null      => Ok(List[Value]())
+        _         => Err(wrong(path, v, "an array"))
+    }
+}
+
+fn want_f64(v: Value, path: string) -> Result[f64, Error] {
+    return match v {
+        Number(n) => Ok(n)
+        _         => Err(wrong(path, v, "a number"))
+    }
+}
+
+fn want_i64(v: Value, path: string) -> Result[i64, Error] {
+    let n = want_f64(v, path)?
+    // -2^63 is the least an i64 holds and 2^63 the first it does not;
+    // within them a number is an integer when it converts back to itself.
+    if !(n >= -9223372036854775808.0 && n < 9223372036854775808.0) || f64(i64.saturate(n)) != n {
+        return Err(Mismatch(path: path.copy(), msg: f"is {n}, which is not an integer an i64 holds"))
+    }
+    return Ok(i64.saturate(n))
+}
+
+fn want_int(v: Value, path: string) -> Result[int, Error] {
+    let n = want_i64(v, path)?
+    return Ok(int(n))
+}
+
+fn want_bool(v: Value, path: string) -> Result[bool, Error] {
+    return match v {
+        Bool(b) => Ok(b)
+        _       => Err(wrong(path, v, "a boolean"))
+    }
+}
+
+fn want_string(v: Value, path: string) -> Result[string, Error] {
+    return match v {
+        String(s) => Ok(s.copy())
+        _         => Err(wrong(path, v, "a string"))
+    }
+}

@@ -53,6 +53,28 @@ return or a panic included.</p>
 context: when it is cancelled or its deadline passes, the driver
 stops the statement and the call returns an error of kind
 Cancelled.</p>
+<p>Rows as structs: a row read into a T, each field from the column its
+sql tag or its own name names, by code the compiler unrolls for each
+struct (docs/reflection.md).</p>
+<pre><code>struct User {
+    @tag(&#34;sql&#34;, &#34;user_id&#34;)
+    pub id: int
+    pub name: string
+    pub email: Option[string]
+}
+
+mut rows = db.query(&#34;SELECT user_id, name, email FROM users&#34;, &amp;[])?
+while let Some(u) = rows.scan[User]()? { print(u.name) }
+let all = db.query(&#34;SELECT * FROM users&#34;, &amp;[])?.scan_all[User]()?</code></pre>
+<p>A column is found by name, compared without regard to ASCII case as
+SQL compares names, so the order of the columns does not matter and
+columns the struct has no field for are ignored. A field is int, i64,
+f64, bool, string, a Decimal or a Date, read as Row.int, Row.float
+and the others read them, or an Option of one of the first five, None
+for NULL. A column a field names that the row does not have is an
+error of kind Column, and so is NULL for a field that is not an
+Option. The fields are those this package can name, the pub ones, and
+a struct with any other is refused where scan is called.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#null"><code>pub fn null() -&gt; Value</code></a></li>
@@ -114,6 +136,8 @@ Cancelled.</p>
 <li><a href="#Rows.next"><code>pub fn (r: mut Rows) next() -&gt; Result[Option[Row], Error]</code></a></li>
 <li><a href="#Rows.columns"><code>pub fn (r: Rows) columns() -&gt; List[string]</code></a></li>
 <li><a href="#Rows.collect"><code>pub fn (r: mut Rows) collect() -&gt; Result[List[Row], Error]</code></a></li>
+<li><a href="#Rows.scan"><code>pub fn (r: mut Rows) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[Option[T], Error]</code></a></li>
+<li><a href="#Rows.scan_all"><code>pub fn (r: mut Rows) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[List[T], Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Row"><code>pub struct Row { ... }</code></a>
@@ -141,6 +165,7 @@ Cancelled.</p>
 <li><a href="#Row.decimal_by"><code>pub fn (r: Row) decimal_by(name: string) -&gt; Result[dec.Decimal, Error]</code></a></li>
 <li><a href="#Row.time_by"><code>pub fn (r: Row) time_by(name: string) -&gt; Result[clock.Date, Error]</code></a></li>
 <li><a href="#Row.is_null_by"><code>pub fn (r: Row) is_null_by(name: string) -&gt; bool</code></a></li>
+<li><a href="#Row.scan"><code>pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[T, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Tx"><code>pub struct Tx { ... }</code></a>
@@ -470,6 +495,16 @@ query.</p>
 <pre>pub fn (r: mut <a href="#Rows">Rows</a>) collect() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Row">Row</a>], <a href="#Error">Error</a>]</pre>
 <p>Every row that is left.</p>
 </div>
+<h4 id="Rows.scan"><a href="#Rows.scan">fn (Rows) scan</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Rows">Rows</a>) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[T], <a href="#Error">Error</a>]</pre>
+<p>The next row as a T, or None after the last.</p>
+</div>
+<h4 id="Rows.scan_all"><a href="#Rows.scan_all">fn (Rows) scan_all</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Rows">Rows</a>) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
+<p>Every row that is left, each as a T.</p>
+</div>
 <h3 id="Row"><a href="#Row">struct Row</a></h3>
 <pre>pub struct Row {
     // private fields omitted
@@ -593,6 +628,12 @@ that is one, which is how SQLite keeps them exact.</p>
 <pre>pub fn (r: <a href="#Row">Row</a>) is_null_by(name: string) -&gt; bool</pre>
 <p>Whether the column with this name is NULL; false when there is no
 such column.</p>
+</div>
+<h4 id="Row.scan"><a href="#Row.scan">fn (Row) scan</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Row">Row</a>) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<p>The row as a T: each field from the column its sql tag or its own
+name names.</p>
 </div>
 <h3 id="Tx"><a href="#Tx">struct Tx</a></h3>
 <pre>pub struct Tx {

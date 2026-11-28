@@ -232,6 +232,8 @@ func (c *Checker) stmt(s ast.Stmt) {
 		c.guardExit(s.At, "return")
 		c.checkReturn(s.Value, s.At)
 		c.fn.terminated = true
+	case *ast.FillStmt:
+		c.fillStmt(s)
 	case *ast.BreakStmt:
 		c.checkLoopControl(token.BREAK, s.Label, s.At)
 		c.fn.terminated = true
