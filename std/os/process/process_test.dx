@@ -2,7 +2,7 @@ import "context"
 import "io"
 import "time"
 
-@test fn run_captures_output_and_status() -> Result[(), Error] {
+@test fn run_captures_output_and_status() -> Result[(), prelude.Error] {
     let mut args = List[string]()
     args.push("hello")
     let out = run("echo", args)?
@@ -22,7 +22,7 @@ import "time"
     }
 }
 
-@test fn spawn_and_talk() -> Result[(), Error] {
+@test fn spawn_and_talk() -> Result[(), prelude.Error] {
     let mut child = start("cat", List[string]())?
     assert(child.pid() > 0, "has a pid")
     let input = child.stdin()
@@ -36,7 +36,7 @@ import "time"
     return Ok
 }
 
-@test fn kill_ends_the_child() -> Result[(), Error] {
+@test fn kill_ends_the_child() -> Result[(), prelude.Error] {
     let mut args = List[string]()
     args.push("30")
     let child = start("sleep", args)?
@@ -46,7 +46,7 @@ import "time"
     return Ok
 }
 
-@test fn run_timeout_kills_a_slow_child() -> Result[(), Error] {
+@test fn run_timeout_kills_a_slow_child() -> Result[(), prelude.Error] {
     let mut sleeper = List[string]()
     sleeper.push("5")
     let before = time.now()
@@ -65,7 +65,7 @@ fn cancel_soon(ctx: own context.Context) {
     ctx.cancel()
 }
 
-@test fn run_ctx_stops_the_child_on_cancel() -> Result[(), Error] {
+@test fn run_ctx_stops_the_child_on_cancel() -> Result[(), prelude.Error] {
     let ctx = context.with_cancel(context.background())
     spawn cancel_soon(ctx.copy())
     let mut sleeper = List[string]()
@@ -92,7 +92,7 @@ fn pattern(n: size) -> string {
     return sb.into_string()
 }
 
-@test fn a_large_write_waits_for_a_slow_child() -> Result[(), Error] {
+@test fn a_large_write_waits_for_a_slow_child() -> Result[(), prelude.Error] {
     // Three MiB into a pipe that holds 64 KiB, to a child that starts
     // reading late: the write parks until the child takes it all.
     let mut args = List[string]()
@@ -116,7 +116,7 @@ fn close_soon(stop: own chan ()) {
     close(stop)
 }
 
-@test fn a_blocked_write_is_cancelled_by_its_stop_channel() -> Result[(), Error] {
+@test fn a_blocked_write_is_cancelled_by_its_stop_channel() -> Result[(), prelude.Error] {
     let mut args = List[string]()
     args.push("30")
     let mut child = start("sleep", args)?
@@ -137,7 +137,7 @@ fn close_soon(stop: own chan ()) {
     return Ok
 }
 
-@test fn a_write_to_a_child_that_left_is_a_broken_pipe() -> Result[(), Error] {
+@test fn a_write_to_a_child_that_left_is_a_broken_pipe() -> Result[(), prelude.Error] {
     let mut args = List[string]()
     args.push("-c")
     args.push("exec <&-; sleep 0.1")
@@ -152,7 +152,7 @@ fn close_soon(stop: own chan ()) {
     return Ok
 }
 
-@test fn read_all_waits_for_a_slow_child() -> Result[(), Error] {
+@test fn read_all_waits_for_a_slow_child() -> Result[(), prelude.Error] {
     let mut args = List[string]()
     args.push("-c")
     args.push("echo early; sleep 0.2; echo late")

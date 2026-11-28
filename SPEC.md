@@ -2434,7 +2434,16 @@ gap and the overlap of a clock change told apart); `net` (TCP and UDP, with a st
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
-`process` (run, start, Child, run_timeout, run_ctx, run_until);
+`process` (run, start, Child, run_timeout, run_ctx, run_until; a
+Command's three streams, each a Stream: a pipe, this program's own, the
+null device, a file read, written or appended to, or for standard error
+standard output; a Pipeline of commands, each one's standard output the
+next one's input, run with run, output, lines, status or capture, that
+fails as under pipefail with the first stage that failed, a stage
+before the last that SIGPIPE ended not counted, as an Error: NotFound,
+Io, or Exit with the status and the last 4 KiB of the stage's standard
+error, which is copied to the program's own as it arrives; an argument
+holding a NUL is refused; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
