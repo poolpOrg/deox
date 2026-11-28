@@ -459,7 +459,7 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "formattable"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
 		n.SetUnderlying(&types.Interface{Marker: marker})
@@ -1565,6 +1565,10 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		case marker == "equatable" && (unhashable || !types.IsHashable(arg)) && hasMarkerBound(tp, "hashable"):
 			// One cause, one error: what cannot be hashed is reported
 			// as that, and the message asks for equals() as well.
+		case marker == "float" && types.HasUnit(arg):
+			c.errorf(pos, "%s does not satisfy float: a number with a unit is not float, as it is not numeric; strip the unit, x as %s (docs/units.md)", arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
+		case marker == "float":
+			c.errorf(pos, "%s does not satisfy float: float is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", arg)
 		default:
 			c.errorf(pos, "%s does not satisfy %s: %s", arg, iface, missing)
 		}
@@ -1574,6 +1578,9 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		// it than its own bound gives.
 		var bounds []string
 		for _, b := range atp.Bounds {
+			if b.String() == "numeric" && strings.Contains(strings.Join(markers, " "), "float") {
+				continue // float says numeric too
+			}
 			bounds = append(bounds, b.String())
 		}
 		bounds = append(bounds, markers...)
@@ -1594,7 +1601,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 // hasMarkerBound reports whether tp is bounded by the named marker.
 func hasMarkerBound(tp *types.TypeParam, marker string) bool {
 	for _, b := range tp.InterfaceBounds() {
-		if it, ok := b.Underlying().(*types.Interface); ok && it.Marker == marker {
+		if it, ok := b.Underlying().(*types.Interface); ok && types.MarkerImplies(it.Marker, marker) {
 			return true
 		}
 	}
@@ -2162,6 +2169,8 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			// A secret has no operator a bound could promise; a number
 			// with a unit has them, but not as generic code reads them.
 			sat = types.IsNumericMarker(t) && !types.IsSecret(t)
+		case "float":
+			sat = types.IsFloatMarker(t)
 		case "formattable":
 			sat = c.formattable(t)
 		}

@@ -178,9 +178,10 @@ var stdRoots = map[string]map[Cap]string{
 		0: `describe temporary`,
 	},
 	"math": {
-		0: `abs acos asin atan atan2 cbrt ceil cos cosh exp exp2 floor fma
-			fmax fmin fmod hypot inf leading_zeros log log10 log2 nan
-			popcount pow round sin sinh sqrt tan tanh trailing_zeros trunc`,
+		0: `abs acos acosh asin asinh atan atan2 atanh cbrt ceil copysign
+			cos cosh exp exp2 expm1 floor fma fmax fmin fmod hypot inf
+			leading_zeros log log10 log1p log2 nan popcount pow round sin
+			sinh sqrt tan tanh trailing_zeros trunc`,
 	},
 	"math/random": {
 		// clock and random, step 6 of docs/capabilities.md: none until then.

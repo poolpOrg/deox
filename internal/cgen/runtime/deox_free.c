@@ -195,6 +195,12 @@ __attribute__((weak)) double fabs(double x) {
 	return b.f;
 }
 
+__attribute__((weak)) double copysign(double x, double y) {
+	dx_bits b = { x }, s = { y };
+	b.u = (b.u & ~(UINT64_C(1) << 63)) | (s.u & (UINT64_C(1) << 63));
+	return b.f;
+}
+
 /* sqrt is one instruction on both architectures, correctly rounded. */
 __attribute__((weak)) double sqrt(double x) {
 #if defined(__x86_64__)

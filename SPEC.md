@@ -980,6 +980,8 @@ is the one type parameter with a default value (§11.2): `T()` is its
 zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
+`float` narrows `numeric` to the float types, and gives all that
+`numeric` gives.
 
 **A bound can ask about fields.** `fields[B]` is satisfied by a struct
 each of whose fields, those the bound's package can name, satisfies
@@ -4711,6 +4713,10 @@ declared (§3.1, §6.3):
 - `shareable`: may cross to another task (§6.3).
 - `numeric`: the built-in number types and types declared over them,
   except `Secret[T]` (§4.6).
+- `float`: `f16`, `bf16`, `f32`, `f64` and types declared over them,
+  without a unit. It implies `numeric`, so a `float` parameter has all
+  that a `numeric` one has; generic code over it is code for the float
+  types only, such as std/math/complex's elementary functions.
 - `formattable`: what an f-string interpolates (SYNTAX §19).
 
 ### 11.2 Default values
