@@ -13,6 +13,292 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deoxlang backends
+
+Every benchmark in `bench/` now has a Zig and a V version beside the C,
+Rust, Go and deoxlang ones, each the idiomatic program in its language
+that reads the same input and prints the same output; the suite checks
+the outputs agree before it reports a time. `python3 bench/suite.py
+--runs 5 --micro`, with `$ZIG` and `$V` naming the compilers.
+
+Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
+Linux (kernel 7.2), load average under 1. Toolchains: gcc 16.2.1 as
+`cc -O2`, rustc 1.100.1 `-O`, go 1.27.1, zig 0.17.1 `-O ReleaseFast`,
+V 0.5.2 `-prod` (its C at `-O3`, with its default garbage collector),
+deoxlang at this commit, release builds. Run time is the best of 5
+wall-clock runs of the whole process; peak RSS is the worst of 5, read
+from `wait4`; a run over 120 s is stopped. Compile time is one cold
+build: an empty cache for Go and for Zig, whose standard library is
+compiled each time, which is most of its 11 s.
+
+### Summary (run time, ms)
+
+| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| wordcount | 59.5 | 64.1 | 94.1 | 47.0 | 2402.5 | 38.9 | 49.6 | 0.65× | 0.83× | 1.28× |
+| binarytrees | 701.4 | 1095.0 | 696.4 | 902.5 | 1060.5 | 2319.7 | 2348.6 | 3.31× | 3.35× | 1.01× |
+| nbody | 196.0 | 139.7 | 270.5 | 126.2 | 204.9 | 195.7 | 151.9 | 1.00× | 0.77× | 0.78× |
+| mandelbrot | 162.4 | 159.9 | 161.6 | 159.7 | 162.8 | 162.9 | 162.0 | 1.00× | 1.00× | 0.99× |
+| sieve | 111.5 | 133.2 | 142.4 | 120.1 | 275.7 | 128.7 | 148.7 | 1.15× | 1.33× | 1.15× |
+| hashmap | 174.1 | 307.2 | 309.0 | 162.0 | 224.0 | 196.7 | 245.0 | 1.13× | 1.41× | 1.25× |
+| strings | 231.7 | 83.0 | 224.9 | 523.9 | >120 s | 248.5 | 331.7 | 1.07× | 1.43× | 1.34× |
+| dispatch | 146.8 | 64.9 | 158.1 | 82.0 | 166.4 | 127.8 | 164.5 | 0.87× | 1.12× | 1.29× |
+| tasks | 1728.3 | 1428.4 | 134.1 | 545.8 | 8560.0 | 305.8 | 236.8 | 0.18× | 0.14× | 0.77× |
+
+### Reading it
+
+- **deoxlang** runs at C's speed in `nbody` and `mandelbrot`, within
+  15% of it in `sieve` and `hashmap`, and ahead of it in `wordcount` and
+  `dispatch` (where Rust and Zig are ahead of both). `binarytrees` is its one
+  outlier, 3.3× C: every node is a counted box, allocated, counted and
+  freed one at a time, where C frees a tree in one walk and Go collects
+  it; `docs/arenas.md` is the answer to that shape. In `tasks` its
+  scheduler is the second fastest, after Go's, for ping-pong it is the
+  fastest (26 ms for 200,000 round trips).
+- **Zig** is the fastest or close in the numeric benchmarks and in
+  `wordcount`. Its `dispatch` is a tagged union switched on, which is
+  how Zig writes polymorphism (it has no interfaces), stored inline;
+  the others dispatch through a pointer per object. Its `strings` is
+  the slowest of those that finish: `std.ascii.allocUpperString` and
+  `std.mem.join` are plain loops.
+- **V** finishes every benchmark but one. `strings` runs past the
+  limit: `[]string.join` over 2,000,001 parts, linear in its source,
+  is quadratic in a `-prod` build with the garbage collector (49 s for
+  200,000 parts, 3 s for 50,000; 0 ms with `-gc none`, and 0 ms in a
+  build without `-prod`). `wordcount` takes 2.4 s and 2.6 GiB because
+  `string.fields()` copies every word into a string of its own for the
+  collector to free. A V `spawn` is an OS thread, so the storm of
+  100,000 takes 8.9 s; its channels are fast (86 ms of ping-pong). V's
+  `int` is 32 bits: the V versions use `i64` where a sum or a square
+  would overflow it, as the others use 64-bit integers.
+- **tasks** compares different models and is not a race on equal
+  terms: C makes an OS thread per task and hands off through a mutex
+  and a condition variable; Rust uses `std::thread` and `mpsc`; Go its
+  goroutines; Zig `std.Io`'s concurrent tasks and queues; V OS threads
+  and its channels; deoxlang its own scheduler. Its output is the
+  program's own timing.
+
+### Details
+
+#### wordcount
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.06 | 14 | 59.5 | 257 |
+| Rust (rustc -O) | 0.16 | 370 | 64.1 | 257 |
+| Go (go build) | 1.56 | 1577 | 94.1 | 1001 |
+| Zig (ReleaseFast) | 11.74 | 576 | 47.0 | 271 |
+| V (-prod) | 2.56 | 168 | 2402.5 | 2610 |
+| deoxlang (C backend) | 0.05 | 95 | 38.9 | 257 |
+| deoxlang (LLVM backend) | 0.21 | 95 | 49.6 | 258 |
+
+outputs agree: `total: 35799047`
+
+#### binarytrees
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.10 | 18 | 701.4 | 34 |
+| Rust (rustc -O) | 0.07 | 333 | 1095.0 | 33 |
+| Go (go build) | 0.09 | 1496 | 696.4 | 42 |
+| Zig (ReleaseFast) | 11.24 | 563 | 902.5 | 16 |
+| V (-prod) | 1.98 | 139 | 1060.5 | 183 |
+| deoxlang (C backend) | 0.16 | 87 | 2319.7 | 98 |
+| deoxlang (LLVM backend) | 0.15 | 87 | 2348.6 | 98 |
+
+outputs agree: `long lived tree of depth 18	 check: 524287`
+
+#### nbody
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.06 | 14 | 196.0 | 16 |
+| Rust (rustc -O) | 0.10 | 360 | 139.7 | 16 |
+| Go (go build) | 0.08 | 1496 | 270.5 | 16 |
+| Zig (ReleaseFast) | 11.20 | 580 | 126.2 | 16 |
+| V (-prod) | 2.93 | 226 | 204.9 | 16 |
+| deoxlang (C backend) | 0.17 | 91 | 195.7 | 16 |
+| deoxlang (LLVM backend) | 0.15 | 91 | 151.9 | 16 |
+
+outputs agree: `-0.169083134`
+
+#### mandelbrot
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.03 | 14 | 162.4 | 16 |
+| Rust (rustc -O) | 0.07 | 332 | 159.9 | 16 |
+| Go (go build) | 0.08 | 1492 | 161.6 | 16 |
+| Zig (ReleaseFast) | 11.24 | 560 | 159.7 | 16 |
+| V (-prod) | 1.86 | 131 | 162.8 | 16 |
+| deoxlang (C backend) | 0.14 | 83 | 162.9 | 16 |
+| deoxlang (LLVM backend) | 0.14 | 83 | 162.0 | 16 |
+
+outputs agree: `2000x2000 iterations: 97631088`
+
+#### sieve
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.03 | 14 | 111.5 | 49 |
+| Rust (rustc -O) | 0.07 | 332 | 133.2 | 49 |
+| Go (go build) | 0.08 | 1492 | 142.4 | 126 |
+| Zig (ReleaseFast) | 11.42 | 573 | 120.1 | 48 |
+| V (-prod) | 1.87 | 131 | 275.7 | 50 |
+| deoxlang (C backend) | 0.05 | 87 | 128.7 | 50 |
+| deoxlang (LLVM backend) | 0.04 | 83 | 148.7 | 50 |
+
+outputs agree: `primes up to 50000000: 3001134`
+
+#### hashmap
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.08 | 14 | 174.1 | 145 |
+| Rust (rustc -O) | 0.14 | 351 | 307.2 | 104 |
+| Go (go build) | 0.08 | 1496 | 309.0 | 114 |
+| Zig (ReleaseFast) | 11.71 | 585 | 162.0 | 102 |
+| V (-prod) | 2.20 | 151 | 224.0 | 115 |
+| deoxlang (C backend) | 0.22 | 91 | 196.7 | 106 |
+| deoxlang (LLVM backend) | 0.20 | 91 | 245.0 | 106 |
+
+outputs agree: `strings: 250000 hits 31249875000`
+
+#### strings
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.06 | 14 | 231.7 | 139 |
+| Rust (rustc -O) | 0.13 | 348 | 83.0 | 77 |
+| Go (go build) | 0.08 | 1514 | 224.9 | 90 |
+| Zig (ReleaseFast) | 11.60 | 583 | 523.9 | 75 |
+| V (-prod) | 2.18 | 152 | over 120 s | — |
+| deoxlang (C backend) | 0.21 | 99 | 248.5 | 91 |
+| deoxlang (LLVM backend) | 0.19 | 95 | 331.7 | 90 |
+
+outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
+
+#### dispatch
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.04 | 14 | 146.8 | 55 |
+| Rust (rustc -O) | 0.15 | 364 | 64.9 | 63 |
+| Go (go build) | 0.12 | 1512 | 158.1 | 83 |
+| Zig (ReleaseFast) | 12.40 | 617 | 82.0 | 33 |
+| V (-prod) | 2.95 | 226 | 166.4 | 68 |
+| deoxlang (C backend) | 0.21 | 91 | 127.8 | 73 |
+| deoxlang (LLVM backend) | 0.20 | 87 | 164.5 | 74 |
+
+outputs agree: `34962334951.7 181 2147482401 431054001`
+
+#### tasks
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.04 | 14 | 1728.3 | 808 |
+| Rust (rustc -O) | 0.19 | 406 | 1428.4 | 16 |
+| Go (go build) | 0.09 | 1496 | 134.1 | 276 |
+| Zig (ReleaseFast) | 11.35 | 576 | 545.8 | 19 |
+| V (-prod) | 2.32 | 152 | 8560.0 | 1284 |
+| deoxlang (C backend) | 0.23 | 87 | 305.8 | 413 |
+| deoxlang (LLVM backend) | 0.17 | 87 | 236.8 | 412 |
+
+C (cc -O2):
+
+```
+pingpong 200000 round trips: 717 ms
+spawn storm 100000 tasks: 1231 ms (sum 100000)
+```
+
+Rust (rustc -O):
+
+```
+pingpong 200000 round trips: 795 ms
+spawn storm 100000 tasks: 965 ms (sum 100000)
+```
+
+Go (go build):
+
+```
+pingpong 200000 round trips: 51 ms
+spawn storm 100000 tasks: 88 ms (sum 100000)
+```
+
+Zig (ReleaseFast):
+
+```
+pingpong 200000 round trips: 891 ms
+spawn storm 100000 tasks: 107 ms (sum 100000)
+```
+
+V (-prod):
+
+```
+pingpong 200000 round trips: 86 ms
+spawn storm 100000 tasks: 8943 ms (sum 100000)
+```
+
+deoxlang (C backend):
+
+```
+pingpong 200000 round trips: 26 ms
+spawn storm 100000 tasks: 269 ms (sum 100000)
+```
+
+deoxlang (LLVM backend):
+
+```
+pingpong 200000 round trips: 28 ms
+spawn storm 100000 tasks: 243 ms (sum 100000)
+```
+
+#### Library micro-benchmarks (C backend)
+
+| function | ns/op | iterations |
+|---|---:|---:|
+| sha256_1k | 1,859 | 320,000 |
+| md5_64k | 67,244 | 8,000 |
+| sha1_64k | 50,487 | 16,000 |
+| sha256_64k | 102,606 | 6,400 |
+| sha512_64k | 72,611 | 8,000 |
+| sha3_256_64k | 346,017 | 1,600 |
+| hmac_sha256_64_bytes | 777 | 800,000 |
+| pbkdf2_sha256_1000_iterations | 263,232 | 3,200 |
+| blake3_1k | 905 | 640,000 |
+| blake3_64k | 52,448 | 16,000 |
+| blake2b_64k | 42,492 | 16,000 |
+| blake2s_64k | 67,696 | 8,000 |
+| argon2id_1_mib_3_passes | 1,365,928 | 640 |
+| argon2id_1_mib_3_passes_4_lanes | 561,842 | 1,600 |
+| scrypt_n_1024_r_8 | 1,049,233 | 640 |
+| bcrypt_cost_8 | 9,413,103 | 80 |
+| password_verify_refused | 390 | 1,600,000 |
+| hex_encode_1k | 1,034 | 640,000 |
+| split_join_100 | 2,022 | 320,000 |
+| to_upper_1k | 68 | 8,000,000 |
+| map_insert_get_1k | 20,010 | 32,000 |
+| list_sort_1k | 5,724 | 160,000 |
+| regex_find_all_1k | 73,800 | 12,800 |
+| regex_find_all_sparse_64k | 18,513 | 32,000 |
+| json_parse_1k | 39,046 | 16,000 |
+| chacha20poly1305_seal_64k | 87,048 | 8,000 |
+| aes256gcm_seal_64k | 458,523 | 1,600 |
+| aes256_ctr_64k | 318,246 | 1,600 |
+| x25519_shared | 55,415 | 16,000 |
+| ed25519_sign_64_bytes | 18,036 | 32,000 |
+| ed25519_verify_64_bytes | 62,123 | 16,000 |
+| zstd_decompress_1m | 1,391,551 | 512 |
+| zstd_compress_1m_level_1 | 10,600,345 | 64 |
+| zstd_compress_1m_level_3 | 8,937,946 | 64 |
+| lz4_decompress_1m | 1,009,645 | 640 |
+| lz4_compress_1m | 5,127,132 | 160 |
+| xz_decompress_1m | 8,222,503 | 64 |
+| bzip2_decompress_1m | 10,976,152 | 64 |
+| xxh64_1m | 39,465 | 16,000 |
+| tar_write_read_1m | 1,085,782 | 640 |
+| zip_write_read_1m | 18,095,911 | 32 |
+
 ## 2026-11-27, compile time: fast builds and parallel units
 
 `cc -O2` was nearly all of a build. A build is now fast (`-fast`, the

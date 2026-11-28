@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -40,8 +41,13 @@ BENCHES = {
     "dispatch": (["1000000"], True),
     "tasks": ([], False),  # prints its own timings
 }
-LANGS = ["c", "rust", "go", "deox", "llvm"]
-LABEL = {"c": "C (clang -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "deox": "deoxlang (C backend)", "llvm": "deoxlang (LLVM backend)"}
+LANGS = ["c", "rust", "go", "zig", "v", "deox", "llvm"]
+LABEL = {"c": "C (cc -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "zig": "Zig (ReleaseFast)", "v": "V (-prod)", "deox": "deoxlang (C backend)", "llvm": "deoxlang (LLVM backend)"}
+# The compilers of the languages that are not on every machine: $ZIG and
+# $V, else on PATH. A language whose compiler is missing is left out.
+TOOL = {"rust": "rustc", "zig": os.environ.get("ZIG", "zig"), "v": os.environ.get("V", "v")}
+# A run longer than this is stopped and reported as a timeout.
+TIMEOUT = 120
 # The two deoxlang backends build the same source.
 SRC_LANG = {"llvm": "deox"}
 
@@ -63,12 +69,21 @@ def build(name, lang, gocache):
         t = wall(["cc", "-std=gnu11", "-O2", "-o", binary, *src, "-lm", "-lpthread"])
     elif lang == "rust":
         src = glob.glob(os.path.join(src_dir, "*.rs"))
-        t = wall(["rustc", "-O", "-o", binary, *src])
+        t = wall([TOOL["rust"], "-O", "-o", binary, *src])
     elif lang == "go":
         env = dict(os.environ, GOCACHE=gocache, GOFLAGS="-buildvcs=false")
         # The package path is relative to bench/, whatever directory
         # the suite is run from.
         t = wall(["go", "build", "-o", binary, "./" + os.path.relpath(src_dir, ROOT) + "/"], env=env, cwd=ROOT)
+    elif lang == "zig":
+        src = glob.glob(os.path.join(src_dir, "*.zig"))
+        # Cold: an empty cache, the standard library compiled again.
+        cache = tempfile.mkdtemp()
+        t = wall([TOOL["zig"], "build-exe", "-O", "ReleaseFast", "--cache-dir", cache, "--global-cache-dir", cache, "-femit-bin=" + binary, *src])
+        shutil.rmtree(cache, ignore_errors=True)
+    elif lang == "v":
+        src = glob.glob(os.path.join(src_dir, "*.v"))
+        t = wall([TOOL["v"], "-prod", "-o", binary, *src])
     elif lang == "llvm":
         src = glob.glob(os.path.join(src_dir, "*.dx"))
         t = wall([os.path.join(OUT, "deox"), "build", "-backend=llvm", "-o", binary, *src])
@@ -82,23 +97,33 @@ def build(name, lang, gocache):
 
 
 def measure(binary, args, runs):
-    """Best-of-runs wall seconds, worst peak RSS in bytes, and stdout."""
+    """Best-of-runs wall seconds, worst peak RSS in bytes, and stdout; a
+    time of None when a run took longer than TIMEOUT. The peak is the
+    child's own, from wait4, as /usr/bin/time would report it."""
     best, rss, out = float("inf"), 0, ""
-    timeflag = "-l" if platform.system() == "Darwin" else "-v"
     for _ in range(runs):
-        t0 = time.perf_counter()
-        r = subprocess.run(["/usr/bin/time", timeflag, binary, *args], capture_output=True, text=True)
-        t = time.perf_counter() - t0
-        if r.returncode != 0:
-            sys.exit(f"{binary} failed:\n{r.stdout}{r.stderr}")
+        with tempfile.TemporaryFile() as so, tempfile.TemporaryFile() as se:
+            t0 = time.perf_counter()
+            p = subprocess.Popen([binary, *args], stdout=so, stderr=se)
+            timer = threading.Timer(TIMEOUT, p.kill)
+            timer.start()
+            _, status, usage = os.wait4(p.pid, 0)
+            t = time.perf_counter() - t0
+            timed_out = not timer.is_alive()
+            timer.cancel()
+            p.returncode = os.waitstatus_to_exitcode(status)
+            if timed_out:
+                return None, 0, ""
+            so.seek(0)
+            se.seek(0)
+            stdout, stderr = so.read().decode(), se.read().decode()
+        if p.returncode != 0:
+            sys.exit(f"{binary} failed:\n{stdout}{stderr}")
         best = min(best, t)
-        m = re.search(r"(\d+)\s+maximum resident set size", r.stderr)
-        if m:
-            rss = max(rss, int(m.group(1)))
-        m = re.search(r"Maximum resident set size \(kbytes\): (\d+)", r.stderr)
-        if m:
-            rss = max(rss, int(m.group(1)) * 1024)
-        out = r.stdout
+        # ru_maxrss is in KiB on Linux, in bytes on macOS.
+        peak = usage.ru_maxrss if platform.system() == "Darwin" else usage.ru_maxrss * 1024
+        rss = max(rss, peak)
+        out = stdout
     return best, rss, out
 
 
@@ -135,6 +160,7 @@ def main():
     gocache = tempfile.mkdtemp()
     lines = []
     summary = []
+    timeouts = []
     for name in names:
         args, compare = BENCHES[name]
         lines.append(f"\n### {name}\n")
@@ -145,8 +171,15 @@ def main():
         for lang in LANGS:
             if not os.path.isdir(os.path.join(ROOT, name, SRC_LANG.get(lang, lang))):
                 continue
+            if lang in TOOL and shutil.which(TOOL[lang]) is None:
+                continue
             binary, ct, size = build(name, lang, gocache)
             t, rss, out = measure(binary, args, a.runs)
+            if t is None:
+                lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | over {TIMEOUT} s | — |")
+                print(f"{name:12} {lang:7} over {TIMEOUT} s", file=sys.stderr)
+                timeouts.append((name, lang))
+                continue
             outs[lang] = out
             times[lang] = t
             lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | {t * 1000:.1f} | {rss // (1 << 20)} |")
@@ -163,11 +196,16 @@ def main():
                 lines.append("```\n" + out.strip() + "\n```")
         summary.append((name, times))
     shutil.rmtree(gocache, ignore_errors=True)
-    head = ["| benchmark | C | Rust | Go | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    head = ["| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, times in summary:
         row = f"| {name} |"
         for lang in LANGS:
-            row += f" {times[lang] * 1000:.1f} |" if lang in times else " — |"
+            if lang in times:
+                row += f" {times[lang] * 1000:.1f} |"
+            elif (name, lang) in timeouts:
+                row += f" >{TIMEOUT} s |"
+            else:
+                row += " — |"
         for num, den in (("deox", "c"), ("llvm", "c"), ("llvm", "deox")):
             row += f" {times[num] / times[den]:.2f}× |" if num in times and den in times else " — |"
         head.append(row)
