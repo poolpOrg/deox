@@ -139,8 +139,9 @@ ok   ct verify_time (|t| = 0.6 over 32498 calls, 3.267s)</pre><p class="src">Sou
 
 example.com/fetch ../fetch
   net     fetch.dx:6:26  net.dial</pre><p class="src">Source: <a href="docs/capabilities.html">docs/capabilities.md, steps 1 to 3</a> · <a href="README.html#commands">README, the commands</a></p></li>
+<li class="claim"><h4>Grants in deox.mod.</h4><p><code>allow PREFIX CAP...</code> in the root module's <code>deox.mod</code> grants the packages under a prefix what they may use, <code>none</code> for nothing. Once a manifest has one, every package of a dependency is checked, and one that reaches beyond its grant is a compile error, with the chain of calls from its code to the standard library and the line that would grant it. <code>deox mod allow</code> writes a line for each dependency with what it uses today, so a later version that reaches for more is refused.</p><p class="src">Source: <a href="SPEC.html#83-dependencies">SPEC §8.3</a> · <a href="docs/capabilities.html">docs/capabilities.md, step 4</a></p></li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> nothing refuses a build on it. Granting each dependency what it may reach in <code>deox.mod</code>, and refusing more, is <a href="https://github.com/poolpOrg/deox/issues/19">#19</a>.</p>
+  <p class="notfit"><b>Not yet:</b> calling into a package granted <code>ffi</code> or <code>unsafe</code> still charges its callers both, and the clock and randomness are not capabilities yet (<a href="https://github.com/poolpOrg/deox/issues/19">#19</a>).</p>
 </section>
 
 <section class="persona" id="effects">
@@ -181,7 +182,7 @@ fn add(a: u32, b: u32) -&gt; u32 {
   <h3 class="ph">And the rest</h3>
   <ul class="road">
 <li><a href="https://github.com/poolpOrg/deox/issues/146">#146</a> Hardened builds: landing pads, <code>pledge</code> and <code>unveil</code>, Landlock.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> Capabilities per package granted in <code>deox.mod</code>, and a build refused when a dependency reaches more.</li>
+<li><a href="https://github.com/poolpOrg/deox/issues/19">#19</a> The rest of capabilities: <code>ffi</code> and <code>unsafe</code> kept to the package that declares them, the clock and randomness.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/15">#15</a> <code>@realtime</code>, and the stack each <code>@nopanic</code> function needs, reported by the build.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/16">#16</a> The constant-time packages moved onto <code>Secret[T]</code>, with a <code>@ct_test</code> each.</li>
 <li><a href="https://github.com/poolpOrg/deox/issues/73">#73</a> Fuzzing the crypto parsers, a threat model, and a path to an audit.</li>
