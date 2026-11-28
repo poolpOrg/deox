@@ -1,0 +1,287 @@
+# Rational and complex numbers: a design sketch
+
+Status: a sketch, being built step by step. None of "How it would be
+built" is done yet. It is written to find out what a mathematician
+needs from deoxlang's numbers beyond the built-in ones and the two
+exact types std already has, `bigint.Int` and `decimal.Decimal`, and
+how much of that the operators and literals sketches already give.
+
+This sketch takes over step 7 of [docs/operators.md](operators.md)
+("`std/math/rational` and `std/math/complex`") and the rational type
+that [docs/literals.md](literals.md) assumes ("The standard library has
+no rational type. One, over `bigint.Int`, would take
+`literal.Rational`"). It adds no syntax and no checker rule of its own:
+everything below is library code over what those two sketches build,
+and each step says which of their steps it waits for.
+
+## Why
+
+The website's personas page says of mathematicians: not yet a fit if
+you need complex numbers or rationals. Both are a few hundred lines of
+library in every language that has them, and both are where a language
+shows whether its numbers compose:
+
+- **Exact arithmetic.** Solving a linear system over the rationals, a
+  continued fraction, a probability that must sum to exactly one,
+  Bernoulli numbers: each wants `1/3 + 1/6 == 1/2` to be true, which
+  no float gives. Today the program carries a numerator and a
+  denominator in two `bigint.Int`s and reduces them by hand.
+- **Complex arithmetic.** An FFT, a filter's transfer function, a
+  quantum state, the roots of a polynomial, a Mandelbrot set. Today
+  each program declares its own `struct C { re: f64, im: f64 }` with
+  its own `mul`, and gets `exp` and `sqrt` with the branch cuts wrong.
+- **Generic code.** The same Gaussian elimination over `f64`, over
+  rationals exactly and over complex numbers, which is what
+  docs/operators.md's `ring` and `field` are for, and which needs these
+  two types to exist to be tested at all.
+
+## How other languages do it
+
+- **Python.** `fractions.Fraction` is always in lowest terms over
+  unbounded integers, with the denominator positive; `Fraction(0.1)` is
+  the exact value of the double, `Fraction("0.1")` one tenth, and
+  `float(f)` is correctly rounded. `limit_denominator` finds the
+  closest fraction with a bounded denominator. `complex` is built in,
+  over doubles, written `1+2j`; `cmath` gives the elementary functions
+  with C99 Annex G's special values and branch cuts, signed zeros
+  deciding the side of a cut. Both are the references this sketch tests
+  against.
+- **Go.** `math/big.Rat` is a mutable rational over `big.Int`, with
+  `z.Add(x, y)`. `complex64` and `complex128` are built in, with
+  `real`, `imag` and `complex`, and `math/cmplx` has the functions.
+  There is no complex over integers or over rationals.
+- **Rust.** `num-rational`'s `Ratio<T>` and `num-complex`'s
+  `Complex<T>` are crates, generic over `T` through `num-traits`:
+  `Complex<T: Clone + Num>` has the ring operations, and the
+  elementary functions exist for `T: Float` only, by a second `impl`
+  block. `Ratio<i64>` overflows; `BigRational` is `Ratio<BigInt>`.
+- **C and C++.** C99's `double _Complex` with `<complex.h>`, and Annex
+  G for the infinities and the cuts. C++'s `std::complex<T>` is
+  specified for the three float types only; any other `T` is
+  unspecified behaviour.
+- **Julia.** `Rational{T}` and `Complex{T}` are parametric, written
+  `1//3` and `1 + 2im`, and promotion rules mix them with everything
+  else. `Complex{Rational{BigInt}}` works.
+- **Haskell and Lisp** have rationals in the numeric tower,
+  `Data.Ratio` and `1/3` as a literal of Common Lisp.
+
+What carries over: a rational is always reduced and has one
+representation for each value, so equality is field by field and a
+hash is cheap; a complex number over floats follows Annex G, since
+that is what Python, C and Go agree on and what users test against.
+What does not: Julia's promotions and Python's mixing of `Fraction`
+with `int` and `float` in one `+`, which are the implicit conversions
+SPEC §3 refuses.
+
+## The design
+
+Two packages, `std/math/rational` and `std/math/complex`, written in
+deoxlang, with no compiler support beyond what the operators and
+literals sketches add for every user type.
+
+### `rational.Rational`
+
+```
+pub struct Rational {
+    num: bigint.Int      // the sign is here
+    den: bigint.Int      // at least 1; gcd(num, den) is 1; zero is 0/1
+}
+```
+
+The fields are private and the invariant holds after every operation,
+so `==` is the derived field-by-field equality, `hash()` is derived
+too, and `compare()` gives `<` (SPEC §11.6). A fixed-width rational,
+Rust's `Ratio<i64>`, is left out: its operations would trap on
+overflow in the middle of an addition whose result fits, and the
+programs that want speed over exactness use floats.
+
+Construction and conversion:
+
+- `rational.from_int(n: int)`, `from_bigint(n: bigint.Int)`,
+  `from_ratio(num: bigint.Int, den: bigint.Int) -> Option[Rational]`,
+  `None` for a zero denominator, the result reduced.
+- `from_f64(x: f64) -> Option[Rational]`: the exact value of the double,
+  as `Fraction(0.1)` is; `None` for a NaN or an infinity.
+- `parse(s: string) -> Result[Rational, Error]`: the forms Python's
+  `Fraction(str)` takes, `"3/4"`, `"-7"`, `"1.25"`, `"1e-3"`, without
+  its whitespace and underscores; `Error` has `Syntax(at)` and
+  `ZeroDenominator`, and `message()`.
+- `(r: Rational) format() -> string`: `"3/4"`, and `"3"` for an
+  integer, as `str(Fraction)`.
+- `num()` and `den()` return borrows of the two integers;
+  `is_integer()`, `is_zero()`, `sign()`.
+- `to_f64()`: correctly rounded, ties to even, as `float(Fraction)`.
+- `floor()`, `ceil()`, `trunc()` and `round()` to a `bigint.Int`,
+  `round` with ties to even as Python's `round()`.
+- `limit_denominator(max: bigint.Int) -> Rational`: the closest
+  rational with a denominator at most `max`, Python's algorithm.
+
+Arithmetic, in the shapes of SPEC §3.1, so the operators work today:
+
+- `add`, `sub`, `mul`, `neg` give `+`, `-`, `*` and unary `-`.
+- `div` gives `/`, and panics on a zero divisor with
+  `rational: division by zero`, as `/` on an integer traps: an operator
+  returns the type itself (§3.1), so it has nowhere to put an error.
+  `checked_div` returns an `Option`. `recip()` and `checked_recip()`
+  likewise.
+- `abs()`; `pow(n: u64)`, the shape docs/operators.md's `**` calls;
+  `powi(n: i64)`, which takes a negative exponent through `recip`.
+
+And for the two other sketches:
+
+- `fn Rational.from_literal(lit: literal.Rational) -> Result[Rational,
+  Error]`, so that with docs/literals.md's step 3 `let x: Rational =
+  1/3` is a third, and with its step 5 `r * 2` and `r + 1/3` are exact.
+  Declaring it today is allowed (literals step 2); a literal is refused
+  with the message that says the conversion waits.
+- `fn Rational.zero()` and `fn Rational.one()`, the functions
+  docs/operators.md's `ring` asks of a user type. With its step 6,
+  `Rational` is a `field`.
+
+No `scale`: a rational scaled by an `int` would make `r * 2` call
+`scale` and `r * (1/3)` call `mul` from a literal, two meanings of `*`
+for one type. With literals beside values both are `mul`.
+
+### `complex.Complex[T]`
+
+```
+pub struct Complex[T: numeric] {
+    pub re: T
+    pub im: T
+}
+```
+
+The fields are public, as Python's `.real` and `.imag` are: a complex
+number has no invariant to keep. `==` is the derived equality, IEEE's
+over floats, so a complex number holding a NaN is not equal to itself.
+
+Over any number type, the ring:
+
+- `complex.of(re, im)`, and `add`, `sub`, `mul`, `neg`: `+`, `-`, `*`
+  and unary `-` on `Complex[int]` (the Gaussian integers), on
+  `Complex[f32]` and on `Complex[f64]`.
+- `conj()`, and `norm()`, `re² + im²` (C++'s `std::norm`), which needs
+  no square root.
+- `scale(k: T)` and `unscale(k: T)`, so `z * 2.0` and `z / 2.0` work
+  through docs/operators.md's step 1.
+- `fn Complex.zero()` and `fn Complex.one()`, for `ring`.
+
+Over the floats, what Python's `cmath` has: `/`, `abs` (by `hypot`),
+`arg` (by `atan2`), `polar` and `rect`, `exp`, `log`, `log10`, `sqrt`,
+`pow`, the six trigonometric and six hyperbolic functions and their
+inverses, `is_nan`, `is_inf`, `is_finite`, with Annex G's values at
+the infinities and on the branch cuts, the sign of a zero deciding the
+side. `format()` writes `1+2i`, and `-0` and `nan` as Python does.
+
+Which bound makes "over the floats" expressible is the first open
+question below: SPEC §11.8 allows no method for one instantiation, and
+a method cannot bound its receiver's `T` more than the struct does.
+The proposal is a `float` marker, the built-in float types and the
+types declared over them, beside `numeric` (§11.1), and the elementary
+functions as package functions over `Complex[T: float]`:
+`complex.exp(z)`, as Go's `cmplx.Exp(z)`. `/` is then the one
+operation in question, since it is a method.
+
+`f32` has no functions in std/math, which is all `f64`. A `float`
+generic body computes in `f64` and converts the result back, `math.exp(x
+as f64) as T`, which is how many C libraries compute `expf` and is
+within an ulp of the correctly rounded `f32`.
+
+## Errors
+
+The library's, each with what to do:
+
+```
+rational: division by zero; use checked_div to get None instead
+rational: zero denominator in "3/0"
+rational: not a rational at byte 2 of "1/x"; write 3/4, -7, 1.25 or 1e-3
+```
+
+The checker's messages for these types are those of the sketches they
+come from: `+` on a `Complex[bool]` is the bound's error, `x: Rational
+= 0.1` before literals step 3 is that step's.
+
+## Alternatives not taken
+
+- **Complex numbers built in**, as in Go and Python, with an `i` or `j`
+  suffix. SPEC §1's goal is that the library's types have the powers
+  of the built-in ones, and docs/literals.md rejects typed suffixes.
+  A built-in `complex128` would be the one number type that is a
+  struct.
+- **`Complex64` and `Complex128`, two concrete types.** They duplicate
+  every function and leave `Complex[Rational]`, exact complex numbers,
+  out. With generics over `numeric` and `float` they are not needed.
+- **A mutable rational**, Go's `z.Add(x, y)`, to reuse buffers. Every
+  other number type in deoxlang is a value, and operators need the
+  value form. A hot loop over rationals is a case for a later
+  `add_assign` with a `mut` receiver, if profiles ask.
+- **Mixing in one operator**, `r + 1` with `r` a `Rational` and `1` an
+  `int` variable. That is the implicit conversion §3 refuses;
+  `r + rational.from_int(n)` says what happens, and a literal adapts
+  through docs/literals.md.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **`std/math/rational`.** The type and every function of
+   `rational.Rational` above, `from_literal`, `zero` and `one` included, written over
+   `bigint.Int`. No compiler change. `scripts/fractions_vectors.py`
+   writes `std/math/rational/vectors_test.dx` as
+   `scripts/bigint_vectors.py` writes bigint's: both sides draw the
+   same operands from xorshift64, and the file holds one checksum per
+   block of cases over the text of the results of `+ - * /`, `compare`,
+   `floor`, `round`, `to_f64`, `from_f64`, `parse`, `format` and
+   `limit_denominator`, plus the edge cases written out. Test:
+   std/math/rational's tests under `TestStdPackages`, with the
+   operators `+ - * /` and `<` used in them; division by zero and a zero
+   denominator each panic with their message.
+2. **`complex.Complex[T]`, the ring.** The struct, `of`, `add`, `sub`,
+   `mul`, `neg`, `conj`, `norm`, `scale`, `unscale`, `zero`, `one`,
+   `format`, over `numeric`. Test: the ring laws on `Complex[int]`,
+   `Complex[f32]` and `Complex[f64]`, `z * 2.0` through `scale`. Waits
+   for the first open question only in that the bound must be chosen;
+   division is the next step's.
+3. **The float functions and division.** `/`, `abs`, `arg`, `polar`,
+   `rect`, and the elementary functions over the float bound decided by
+   the first open question (which may add the `float` marker in
+   internal/types and the checker, with a test of its own). Test:
+   `scripts/cmath_vectors.py` writes the values `cmath` gives over a
+   grid of finite points, the axes, the branch cuts with both signs of
+   zero and the infinities and NaNs of Annex G; the test compares each
+   within 2 ulps for `f64`, and to the correctly rounded `f32` within
+   one, and exactly where Annex G gives an exact value.
+4. **Literals.** With docs/literals.md's steps 3 to 5: `let x: Rational
+   = 1/3`, `r * 2`, `r == 0`, and `Complex.from_literal` taking a real
+   constant. Test: the literals of std/math/rational's doc examples, and
+   the value of a literal equal to `parse` of its text over the vectors.
+   Waits for those steps.
+5. **Generic code.** With docs/operators.md's steps 5 and 6: `r ** 3`,
+   `Rational` a `field`, `Complex[T]` a `ring`. Test, the one
+   docs/operators.md's step 7 named: a generic Gaussian elimination
+   solving the same systems exactly over `Rational`, to a tolerance
+   over `f64` and `Complex[f64]`, with the systems and their exact
+   solutions drawn by `fractions_vectors.py`. Waits for those steps.
+
+## Open questions
+
+- **The bound of the complex functions.** A `float` marker (f32, f64,
+  the f16 of issue #79 when it lands, and types declared over them) lets
+  `Complex[T: float]` functions be written once, at the price of a
+  seventh marker. Without it, they are written for `Complex[f64]` and
+  `Complex[f32]` by name, twice. And `/`, a method, cannot be on
+  `Complex[T]` for floats only: either it is there for every `T`, by
+  the textbook formula `a * conj(b) / norm(b)` (exact for rationals,
+  componentwise truncating for Gaussian integers, overflowing for
+  floats where `|b|` exceeds 1e154 and Python's scaled algorithm does
+  not), or `Complex` itself is bounded by `float` and Gaussian integers
+  and `Complex[Rational]` are left out. Blocks steps 2 and 3.
+- **The imaginary unit in a literal.** With no suffix, `3 + 4i` is
+  written `complex.of(3.0, 4.0)`. A `complex.i[T]()` would let `3.0 +
+  4.0 * i` read like the maths once literals adapt beside values.
+- **Decimal formatting of a rational**, Python 3.12's `f"{r:.10f}"`.
+  `format_fixed(digits: u32)` is enough for now; whether the f-string's
+  format spec reaches user types is a question for SYNTAX §19.
+- **A rational over a fixed-width integer**, generic `Ratio[T: ring]`
+  once `ring` exists, for the cases that want neither floats nor
+  allocation.
