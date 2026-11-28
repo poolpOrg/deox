@@ -4247,6 +4247,12 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 		return llVal{t: to, v: "undef"}
 	}
 	r := l.tmp()
+	if mode == "float_to_bits" || mode == "float_from_bits" {
+		// T.to_bits(x) and T.from_bits(u): the same bits, read as the
+		// other type (SPEC §4.4).
+		l.emit("%s = bitcast %s %s to %s", r, fty, v.v, tty)
+		return llVal{t: to, v: r}
+	}
 	switch {
 	case isFloatKind(fb) && isFloatKind(tb):
 		if fty == tty {
