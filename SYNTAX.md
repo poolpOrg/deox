@@ -875,6 +875,17 @@ comes after the `wait`. A scope is not bound by `let` nor kept in a
 field, and a function that starts tasks in its caller's scope takes it
 by borrow: `fn fan(s: task.Scope[Error])`.
 
+A task of a cancelled scope does not wait: a receive gives `None`, so
+`let j = <-jobs or break` ends its loop, a sleep returns early, and a
+`select` takes the arm that receives from `task.done()`:
+
+```
+select {
+    case j := <-jobs:      handle(j)    // None once jobs is closed
+    case <-task.done():    return Err(task.Error.Cancelled)
+}
+```
+
 ## 12. Unsafe and foreign code
 
 ```
