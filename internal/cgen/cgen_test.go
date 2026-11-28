@@ -1102,7 +1102,13 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "numericparam.dx",
-			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n",
+			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
+		},
+		{
+			file:      "tensorshape.dx",
+			wantOut:   "[2, 2] 7.5\n[[  3   3]\n [7.5 7.5]]\n",
+			wantExit:  -1,
+			wantPanic: "tensor shapes [2, 3] and [3] differ, and + wants one shape; to add a row to every row, write x.add_rows(b) or x + b.expand([2, 3])",
 		},
 		{
 			file:    "unrollnest.dx",

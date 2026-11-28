@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>tensors.md</b></nav>
 <main>
 <h1 id="tensors-autodiff-and-inference-a-design-sketch"><a href="#tensors-autodiff-and-inference-a-design-sketch">Tensors, autodiff and inference: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done, and its <em>Done</em> paragraph says what was built and how it is
-tested; the rest is not. It is
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested; the rest is not. It is
 written to find out what deoxlang needs to give a machine-learning
 programmer a first answer: an n-dimensional array that runs at the
 speed of its instructions, gradients of a program over such arrays,
@@ -133,7 +133,7 @@ let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
 let w = tensor.full[f32]([3, 2], 0.5)
 let y = x.matmul(w)                     // [2, 2]
 let z = (y + y) * 0.5 - y               // element by element, all zeros
-print(f"{y.shape()} {y.at([1, 0])}")    // [2, 2] 7.5</pre>
+print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5</pre>
 <ul>
 <li><strong>The element type is in the type.</strong> <code>Tensor[T: numeric]</code>: <code>f32</code>,
 <code>f64</code>, the integers, and <code>f16</code> and <code>bf16</code> once #79 is in. <code>x + y</code> on
@@ -345,14 +345,41 @@ sends one through a channel to another task, under <code>TestPrograms</code>
 and <code>TestLLVMBackend</code>; and by err/numericparam.dx, <code>T()</code> on an
 unbounded and on an <code>equatable</code> parameter. SPEC §3.1 says the rule.</p>
 </li>
-<li>**<code>std/tensor</code>, the array.** <code>Tensor[T: numeric]</code> with <code>from</code>,
+<li>
+<p>**<code>std/tensor</code>, the array.** <code>Tensor[T: numeric]</code> with <code>from</code>,
 <code>full</code>, <code>zeros</code>, <code>ones</code> (through a literal at the call), <code>shape</code>,
 <code>at</code>, <code>set</code>, <code>row</code>, <code>data</code>, <code>reshape</code>, <code>transpose</code>, <code>slice</code>,
 <code>concat</code>, <code>expand</code>, <code>add_rows</code>, the operators, the in-place forms,
 the reductions and the element functions above, <code>matmul</code> written
 once over <code>T</code>, <code>to[U]()</code> and formatting. SPEC §8.2 lists the
 package. Test: std/tensor/tensor_test.dx against values computed by
-hand, and every panic above by its message.</li>
+hand, and every panic above by its message.</p>
+<p><em>Done.</em> std/tensor is the package, with every name above. What
+building it settled: <code>t.data_mut()</code> is not offered, since only
+<code>index_mut</code> returns a mutable borrow (SPEC §2.9), and
+<code>t.into_list()</code> and <code>tensor.from_list(xs, shape)</code> move the buffer
+out and back instead, which is how a kernel changes a tensor it
+owns; the reductions along an axis are named <code>sum_along</code>,
+<code>max_along</code>, <code>mean_along</code> and <code>argmax_along</code>, beside <code>sum()</code> and the
+others over every element, since a method has one result type;
+<code>transpose</code> reverses the axes, as NumPy's does; <code>expand</code> matches
+from the last axis and repeats an axis of size 1; <code>matmul</code> takes a
+matrix or a vector on the right; <code>exp</code>, <code>log</code>, <code>tanh</code>, <code>sqrt</code> and
+<code>softmax</code> compute in <code>f64</code> and round to <code>T</code>, until step 4; and
+<code>t.shape_text()</code> is the shape as text, since a slice does not
+format. A type parameter bounded by <code>numeric</code> is now <code>formattable</code>
+too (<code>formattable</code> in internal/checker/expr.go and
+internal/types/reflect.go), so <code>format()</code> and the messages need no
+second bound. The <code>matmul</code> hint names <code>a.matmul(b.transpose())</code> or
+<code>a.transpose().matmul(b)</code> only when that product would multiply.
+Tested by std/tensor/tensor_test.dx, values computed by hand for
+every operation, and the message of each panic, read from the
+function that makes it; by ok/tensorshape.dx under <code>TestPrograms</code>,
+a program that dies on <code>x + b</code> with that message; and by
+ok/numericparam.dx, which now formats a <code>T</code> over <code>int</code>, <code>f32</code>, a
+named <code>f64</code> and a named <code>f64</code> with its own <code>format()</code>, under both
+backends. SPEC §8.2 lists the package, §3.1 says the rule.</p>
+</li>
 <li>**<code>match type T</code>.** On a type parameter of the function or its
 receiver, in the checker (exhaustiveness against the bound, <code>_</code>
 required when the bound is not a union of the arms) and in the C

@@ -181,7 +181,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
 - **Numbers:** `math`, `math/bigint`, `math/decimal` for money,
-  `math/random`, and `literal`, the shapes a type takes a literal in.
+  `math/random`, `tensor`, n-dimensional arrays of numbers, and
+  `literal`, the shapes a type takes a literal in.
 
 A program links OpenSSL or libcrypto only if it imports a package that
 needs them.
