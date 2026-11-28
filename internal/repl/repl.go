@@ -44,6 +44,11 @@ type Session struct {
 	gone  []*stmt // the inputs whose values a restart ended, for :replay
 	n     int     // the number of the last input
 
+	// redefined counts the redefinitions of each of the session's
+	// types, which tell a function's slot from its earlier ones
+	// (cgen.REPL.Types).
+	redefined map[string]int
+
 	// lastLocs is where each line of the file the last check saw came
 	// from, for reading its Info back as inputs.
 	lastLocs []loc
@@ -302,6 +307,14 @@ func (s *Session) addDecls(ds []*decl) Reply {
 		return Reply{Errors: errs}
 	}
 	s.decls = decls
+	for _, d := range replaced {
+		if d.sig != "" && !strings.HasPrefix(d.sig, "fn ") {
+			if s.redefined == nil {
+				s.redefined = map[string]int{}
+			}
+			s.redefined[d.key]++
+		}
+	}
 	var r Reply
 	for _, d := range ds {
 		if d.sig != "" {

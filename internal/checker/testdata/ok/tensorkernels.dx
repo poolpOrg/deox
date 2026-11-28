@@ -1,0 +1,56 @@
+// The f32 and f64 kernels of std/tensor (docs/tensors.md, step 4) fix
+// the order of every sum, so their bits are the same on every target,
+// under both backends and in the portable form of the C: this prints a
+// checksum of the bits of each, which the tests compare across them.
+import "tensor"
+
+fn noise(n: size, seed: u64) -> List[f64] {
+    let mut s = seed
+    let mut out = List[f64].with_capacity(n)
+    for _ in 0..n {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        out.push((((s >> 33) % 20001) as f64 - 10000.0) / 37.0)
+    }
+    return out
+}
+
+fn f32s(n: size, seed: u64) -> List[f32] {
+    let mut out = List[f32]()
+    for x in noise(n, seed) { out.push(x as f32) }
+    return out
+}
+
+// FNV-1a over the bits of each element.
+fn hash32(xs: []f32) -> u64 {
+    let mut h: u64 = 14695981039346656037
+    for x in xs {
+        h = u64.wrapping_mul(h ^ (Simd[f32, 1].splat(x).to_bits()[0] as u64), 1099511628211)
+    }
+    return h
+}
+
+fn hash64(xs: []f64) -> u64 {
+    let mut h: u64 = 14695981039346656037
+    for x in xs {
+        h = u64.wrapping_mul(h ^ Simd[f64, 1].splat(x).to_bits()[0], 1099511628211)
+    }
+    return h
+}
+
+fn main() {
+    for shape in [[3 as size, 5, 7], [5, 17, 9], [2, 9, 130], [64, 256, 128]] {
+        let (m, k, n) = (shape[0], shape[1], shape[2])
+        let a = tensor.from(f32s(m * k, 1)[..], [m, k])
+        let b = tensor.from(f32s(k * n, 2)[..], [k, n])
+        let a64 = tensor.from(noise(m * k, 1)[..], [m, k])
+        let b64 = tensor.from(noise(k * n, 2)[..], [k, n])
+        print(f"matmul {m}x{k}x{n}: {hash32(a.matmul(b).data())} {hash64(a64.matmul(b64).data())}")
+    }
+    let v = tensor.from(f32s(1027, 3)[..], [1027])
+    let w = tensor.from(noise(1027, 3)[..], [1027])
+    print(f"sum {hash32([v.sum()])} {hash64([w.sum()])}")
+    print(f"max {v.max()} {w.max()}")
+    let s = tensor.from(f32s(4 * 37, 4)[..], [4, 37]).softmax(1)
+    let s64 = tensor.from(noise(4 * 37, 4)[..], [4, 37]).softmax(1)
+    print(f"softmax {hash32(s.data())} {hash64(s64.data())}")
+}

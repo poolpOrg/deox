@@ -1,5 +1,7 @@
-// Inline assembly (docs/asm.md, step 2): blocks whose results
-// deoxlang can check, the same on amd64 and arm64.
+// Inline assembly (docs/asm.md, steps 2 and 5): blocks whose results
+// deoxlang can check, the same on amd64, arm64 and riscv64. RV64GC has
+// no byte reversal, leading zeros or population count (they are Zbb's),
+// so its blocks loop, through numeric labels.
 
 @bits(u64) struct Flags { carry: bool, zero: bool, _: u62 }
 
@@ -20,6 +22,23 @@ fn swap64(x: u64) -> u64 {
                 v = inout(reg) v
                 options(nomem, nostack, preserves_flags)
             }
+            riscv64 {
+                "li {t}, 0"
+                "li {n}, 8"
+                "1:"
+                "slli {t}, {t}, 8"
+                "andi {b}, {v}, 255"
+                "or {t}, {t}, {b}"
+                "srli {v}, {v}, 8"
+                "addi {n}, {n}, -1"
+                "bnez {n}, 1b"
+                "mv {v}, {t}"
+                v = inout(reg) v
+                t = out(reg) _
+                n = out(reg) _
+                b = out(reg) _
+                options(nomem, nostack)
+            }
         }
     }
     return v
@@ -39,6 +58,23 @@ fn swap32(x: u32) -> u32 {
                 "rev {v}, {v}"
                 v = inout(reg) x => v
                 options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "li {t}, 0"
+                "li {n}, 4"
+                "1:"
+                "slli {t}, {t}, 8"
+                "andi {b}, {v}, 255"
+                "or {t}, {t}, {b}"
+                "srli {v}, {v}, 8"
+                "addi {n}, {n}, -1"
+                "bnez {n}, 1b"
+                "mv {v}, {t}"
+                v = inout(reg) x => v
+                t = out(reg) _
+                n = out(reg) _
+                b = out(reg) _
+                options(nomem, nostack)
             }
         }
     }
@@ -63,13 +99,27 @@ fn clz(x: u64) -> u64 {
                 n = out(reg) n
                 options(nomem, nostack, preserves_flags)
             }
+            riscv64 {
+                "mv {t}, {x}"
+                "li {n}, 0"
+                "1:"
+                "bltz {t}, 2f"
+                "slli {t}, {t}, 1"
+                "addi {n}, {n}, 1"
+                "j 1b"
+                "2:"
+                x = in(reg) x
+                n = out(reg) n
+                t = out(reg) _
+                options(nomem, nostack)
+            }
         }
     }
     return n
 }
 
 /// The bits set in a word: arm64 counts them in a vector register it
-/// clobbers.
+/// clobbers, riscv64 clears the lowest one until none is left.
 fn popcount(x: u64) -> u64 {
     let mut n: u64
     unsafe {
@@ -89,6 +139,22 @@ fn popcount(x: u64) -> u64 {
                 n = out(reg) n
                 clobber("v0")
                 options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "mv {t}, {x}"
+                "li {n}, 0"
+                "1:"
+                "beqz {t}, 2f"
+                "addi {b}, {t}, -1"
+                "and {t}, {t}, {b}"
+                "addi {n}, {n}, 1"
+                "j 1b"
+                "2:"
+                x = in(reg) x
+                n = out(reg) n
+                t = out(reg) _
+                b = out(reg) _
+                options(nomem, nostack)
             }
         }
     }
@@ -112,6 +178,12 @@ fn add8(a: u8, b: u8) -> u8 {
                 b = in(reg) b
                 options(nomem, nostack, preserves_flags)
             }
+            riscv64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
         }
     }
     return s
@@ -132,6 +204,12 @@ fn add16(a: u16, b: u16) -> u16 {
                 s = inout(reg) s
                 b = in(reg) b
                 options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
             }
         }
     }
@@ -154,6 +232,12 @@ fn add32(a: u32, b: u32) -> u32 {
                 b = in(reg) b
                 options(nomem, nostack, preserves_flags)
             }
+            riscv64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
         }
     }
     return s
@@ -174,6 +258,12 @@ fn add64(a: u64, b: u64) -> u64 {
                 s = inout(reg) s
                 b = in(reg) b
                 options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
             }
         }
     }
@@ -223,6 +313,24 @@ fn modifiers(a: u64, b: u64) -> u64 {
                 all = lateout(reg) all
                 options(nomem, nostack, preserves_flags)
             }
+            riscv64 {
+                "add {l8}, {a}, {b}"
+                "andi {l8}, {l8}, 255"
+                "add {l16}, {a}, {b}"
+                "slli {l16}, {l16}, 48"
+                "srli {l16}, {l16}, 48"
+                "add {l32}, {a}, {b}"
+                "slli {l32}, {l32}, 32"
+                "srli {l32}, {l32}, 32"
+                "add {all}, {a}, {b}"
+                a = in(reg) a
+                b = in(reg) b
+                l8 = out(reg) lo8
+                l16 = out(reg) lo16
+                l32 = out(reg) lo32
+                all = lateout(reg) all
+                options(nomem, nostack)
+            }
         }
     }
     return lo8 + lo16 + lo32 + all
@@ -247,6 +355,15 @@ fn mulhi(a: u64, b: u64) -> u64 {
                 b = in(reg) b
                 h = out(reg) hi
                 options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "mulhu {h}, a0, {b}"
+                "mv t0, a0"
+                in("a0") a
+                b = in(reg) b
+                h = out(reg) hi
+                out("t0") _
+                options(nomem, nostack)
             }
         }
     }
@@ -273,6 +390,13 @@ fn fadd(a: f64, b: f32) -> f64 {
                 t = inout(vreg) t
                 options(nomem, nostack, preserves_flags)
             }
+            riscv64 {
+                "fadd.d {s}, {s}, {s}"
+                "fadd.s {t}, {t}, {t}"
+                s = inout(freg) s
+                t = inout(freg) t
+                options(nomem, nostack)
+            }
         }
     }
     return s + t as f64
@@ -296,6 +420,12 @@ fn twice(x: f64) -> f64 {
                 out("v2") y
                 options(nomem, nostack, preserves_flags)
             }
+            riscv64 {
+                "fadd.d f2, f1, f1"
+                in("f1") x
+                out("f2") y
+                options(nomem, nostack)
+            }
         }
     }
     return y
@@ -316,6 +446,12 @@ fn store(p: *mut u64, v: u64) {
                 p = in(reg) p
                 v = in(reg) v
                 options(nostack, preserves_flags)
+            }
+            riscv64 {
+                "sd {v}, 0({p})"
+                p = in(reg) p
+                v = in(reg) v
+                options(nostack)
             }
         }
     }
@@ -340,6 +476,13 @@ fn bits(f: Flags) -> u64 {
                 g = inout(reg) g
                 lo = out(reg) p.lo
                 options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "xori {g}, {g}, 3"
+                "li {lo}, 7"
+                g = inout(reg) g
+                lo = out(reg) p.lo
+                options(nomem, nostack)
             }
         }
     }
@@ -366,13 +509,20 @@ fn next(k: Secret[u64]) -> Secret[u64] {
                 m = out(reg) m
                 options(nomem, nostack, preserves_flags)
             }
+            riscv64 {
+                "addi {m}, {k}, 1"
+                k = in(reg) k
+                m = out(reg) m
+                options(nomem, nostack)
+            }
         }
     }
     return m
 }
 
 /// Something only the machine knows: cpuid leaf 0's vendor, which
-/// writes rbx and so saves it by hand, and arm64's counter frequency.
+/// writes rbx and so saves it by hand, arm64's counter frequency, and
+/// riscv64's time.
 fn machine() -> bool {
     let mut b: u64 = 0
     let mut c: u64 = 0
@@ -397,6 +547,15 @@ fn machine() -> bool {
                 c = out(reg) c
                 d = out(reg) d
                 options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "rdtime {b}"
+                "mv {c}, {b}"
+                "mv {d}, {b}"
+                b = out(reg) b
+                c = out(reg) c
+                d = out(reg) d
+                options(nomem, nostack)
             }
         }
     }

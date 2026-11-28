@@ -53,22 +53,22 @@ pub struct AtomicInt { }
 @builtin pub fn atomic(v: int) -> AtomicInt
 /// The integer in the counted cell, which every copy of the handle
 /// shares and keeps alive.
-@builtin fn (a: AtomicInt) cell() -> *mut int
+@realtime @builtin fn (a: AtomicInt) cell() -> *mut int
 /// The current value.
-pub fn (a: AtomicInt) load() -> int {
+@realtime pub fn (a: AtomicInt) load() -> int {
     unsafe { return ops.load(a.cell(), ops.Order.SeqCst) }
 }
 /// Sets the value to v.
-pub fn (a: AtomicInt) store(v: int) {
+@realtime pub fn (a: AtomicInt) store(v: int) {
     unsafe { ops.store(a.cell(), v, ops.Order.SeqCst) }
 }
 /// Adds d and returns the new value. The sum wraps, as the instruction
 /// does: another task may already have seen it.
-pub fn (a: AtomicInt) add(d: int) -> int {
+@realtime pub fn (a: AtomicInt) add(d: int) -> int {
     unsafe { return int.wrapping_add(ops.fetch_add(a.cell(), d, ops.Order.SeqCst), d) }
 }
 /// Stores desired if the value is expected; whether it did.
-pub fn (a: AtomicInt) compare_swap(expected: int, desired: int) -> bool {
+@realtime pub fn (a: AtomicInt) compare_swap(expected: int, desired: int) -> bool {
     unsafe { return ops.compare_swap(a.cell(), expected, desired, ops.Order.SeqCst) }
 }
 

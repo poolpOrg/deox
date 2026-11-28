@@ -1,6 +1,6 @@
 # Start-up, and builds without a system C compiler: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+Status: a sketch, being built step by step. Steps 1 to 3 of "How it
 would be built" are done; their *Done* paragraphs say what was built.
 It is written for issue #77, from the website's "Not yet a fit" line for
 sysadmins: every machine that builds a script needs a C compiler, and
@@ -337,6 +337,25 @@ Each step is one pull request, with its own test.
    and with neither the build fails with that message; where zig is
    installed, a program built so runs (not in CI, as the other zig
    tests).
+
+   *Done.* For this machine, `selectToolchain` (cmd/deox/target.go)
+   takes `$CC`, else `target.HostCC`'s compiler when it is on PATH,
+   else, with no sysroot, `zig cc -target` this machine's zig triple,
+   for the IR unit as well; on Linux the triple is musl's when musl's
+   loader is in `/lib`, since there is no compiler to ask which C
+   library the system has. With none of them the preflight fails with
+   the message above, which starts `cannot build:` as the Windows
+   one does rather than naming `deox build`, since `deox run` and
+   `deox test` print it too. Windows keeps its own message
+   (`windowsCompiler`), which comes first. `TestHostWithoutCC`
+   (cmd/deox/target_test.go) checks the choice and the preflight for
+   cc, zig, zig on musl, `$CC`, a sysroot and nothing;
+   `TestBuildWithoutCC` builds with an empty PATH and finds the
+   message, then, where zig is installed, builds hello with zig alone
+   on PATH and runs it. zig was not installed where this was written,
+   so that half has not been run. A program that links a system
+   library (OpenSSL) is not given the system's library directories
+   under zig, which links against the C library it carries.
 4. **128-bit integers under tcc.** The runtime's `dx_i128` and
    `dx_u128` for `__TINYC__`, and the generator's calls for a tcc unit.
    Test: the tests of 128-bit arithmetic, overflow and hashing run
