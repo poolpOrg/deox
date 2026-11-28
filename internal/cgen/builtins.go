@@ -330,6 +330,9 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = zero ? calloc(p_n, sizeof(%s)) : malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, et, g.copyFn(lt.Args[0]))
 		}
 		body = sb.String()
+	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3":
+		// The runtime's word of features (docs/hwcrypto.md).
+		body = fmt.Sprintf("return (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
 	case "random..entropy":
 		body = "return dx_rt_entropy();"
 	case "rand..bytes":

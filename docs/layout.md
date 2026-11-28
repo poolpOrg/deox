@@ -1,8 +1,8 @@
 # Declarative binary layout: a design sketch
 
 Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, the rest is not decided; the *Done* paragraphs say
-what was built and how it is tested. What it
+would be built" are done, steps 3 to 6 are not built and not decided;
+the *Done* paragraphs say what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
 §16 and SPEC §2.7 say what they are. It is written to find out how much hand-written shifting, masking
@@ -309,7 +309,7 @@ With this sketch, bind asks clang for the layout it reads
 
 - writes `@size(n)` on every struct it binds and `@offset(n)` on every
   field, so a layout deoxlang would get wrong is a compile error, not
-  a silent mismatch;
+  a silent mismatch (step 1 does this);
 - writes each run of bit-fields that clang places in one unit as a
   `@bits` struct of that unit's width, at the unit's offset: `struct
   demo_flags { unsigned a : 1; unsigned b : 3; }` becomes `@bits(u32)
