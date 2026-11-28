@@ -86,7 +86,8 @@ this from the repository's root:
 It runs `deox check` on every snippet, checks the snippets are formatted
 as `deox fmt` would, checks that each excerpt still matches its file,
 and checks that the examples shown as refused are still refused with the
-message the page prints.
+message the page prints. A snippet named `*_wasi.dx` is checked for
+`wasi/wasm32` alone, with the JavaScript module beside it.
 
 The samples on `index.html` and the benchmark figures on both pages are
 copied by hand from `examples/`, `docs/tutorial/` and
