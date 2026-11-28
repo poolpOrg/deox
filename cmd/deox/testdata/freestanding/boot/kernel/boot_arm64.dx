@@ -1,0 +1,33 @@
+// arm64 under qemu's virt machine: a PL011 at 0x0900_0000, written
+// through volatile, and the level 1 table the boot code maps the first
+// two GiB with, device memory and then RAM.
+import "ffi"
+import "volatile"
+
+let UART: size = 0x0900_0000
+let UART_DR: size = 0x00
+let UART_FR: size = 0x18
+let UART_CR: size = 0x30
+/// The flag register's bit for a full transmit FIFO.
+let TXFF: u32 = 0x20
+
+/// The translation table the boot code fills and points TTBR0 at.
+@align(4096) @export("boot_l1") mut boot_l1: [512]u64 = [512]u64{}
+
+/// Turns the UART on, for transmitting and receiving. Called once, by
+/// the host, before anything prints.
+@section(".text.boot") @export("uart_init")
+fn uart_init() {
+    unsafe { volatile.write(ffi.ptr_at[u32](UART + UART_CR), u32(0x301)) }
+}
+
+/// Writes one byte, waiting for room in the FIFO.
+@export("uart_putc")
+fn uart_putc(c: u8) {
+    unsafe {
+        let fr = ffi.ptr_at[u32](UART + UART_FR)
+        while (volatile.read(fr) & TXFF) != 0 { }
+        volatile.write(ffi.ptr_at[u32](UART + UART_DR), u32(c))
+    }
+    count_sent()
+}
