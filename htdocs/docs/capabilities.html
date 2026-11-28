@@ -28,9 +28,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>capabilities.md</b></nav>
 <main>
 <h1 id="capabilities-per-package-a-design-sketch"><a href="#capabilities-per-package-a-design-sketch">Capabilities per package: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Steps 1 and 2 are built: <code>@builtin</code>
+<p>Status: a sketch, not a decision. Steps 1 and 2 are done: <code>@builtin</code>
 is the standard library's alone, and the checker records what each
-function uses; nothing is enforced yet. It is
+function uses. Steps 3 to 7 are not built: there is no <code>deox audit</code>,
+no <code>allow</code> line, and nothing is enforced yet. It is
 written to find out whether the checker can tell, from the source
 alone, what each dependency of a program can do to the world outside
 it, and refuse a build where a dependency can do more than its
@@ -144,19 +145,20 @@ the lines record the present, and a later version that reaches for
 more is refused.</p>
 <h2 id="the-roots-in-the-standard-library"><a href="#the-roots-in-the-standard-library">The roots, in the standard library</a></h2>
 <p>The standard library is where every capability starts. Its roots are
-listed in one table in the checker, by package and function, and a
-test fails when a <code>@builtin</code> or an <code>extern "c"</code> of the library is
-missing from it. From the library as it is:</p>
+listed in one table in the checker (internal/checker/caps_roots.go),
+by package and function, and a test fails when a <code>@builtin</code> or an
+<code>extern "c"</code> of the library is missing from it. From the library as it
+is:</p>
 <table>
 <thead>
 <tr><th>capability</th><th>roots</th></tr>
 </thead>
 <tbody>
-<tr><td><code>fs</code></td><td><code>os</code>: <code>open</code>, <code>open_with</code>, <code>create</code>, <code>append</code>, <code>read_file</code>, <code>write_file</code>, <code>remove</code>, <code>stat</code>, <code>lstat</code>, <code>list_dir</code>, <code>read_dir</code>, <code>mkdir</code>, <code>rmdir</code>, <code>rename</code>, <code>chmod</code>, <code>chown</code>, <code>lchown</code>, <code>symlink</code>, <code>read_link</code>, <code>hard_link</code>, <code>truncate</code>, <code>set_modified</code>, <code>mkfifo</code>, <code>sync_dir</code>, <code>cwd</code>, <code>chdir</code>; <code>database/sqlite</code>: <code>open</code>, <code>open_with</code>; <code>runtime</code>: <code>start_cpu_profile</code>, <code>write_heap_profile</code></td></tr>
+<tr><td><code>fs</code></td><td><code>os</code>: <code>open</code>, <code>open_with</code>, <code>create</code>, <code>append</code>, <code>read_file</code>, <code>write_file</code>, <code>remove</code>, <code>stat</code>, <code>lstat</code>, <code>list_dir</code>, <code>read_dir</code>, <code>mkdir</code>, <code>rmdir</code>, <code>rename</code>, <code>chmod</code>, <code>chown</code>, <code>lchown</code>, <code>symlink</code>, <code>read_link</code>, <code>hard_link</code>, <code>truncate</code>, <code>set_modified</code>, <code>mkfifo</code>, <code>sync_dir</code>, <code>cwd</code>, <code>chdir</code>; <code>database/sqlite</code>: <code>open</code>, <code>open_with</code>; <code>runtime</code>: <code>start_cpu_profile</code>, <code>write_heap_profile</code>; <code>crypto/tls</code>: the C functions that load the files a <code>tls.Config</code> names</td></tr>
 <tr><td><code>net</code></td><td><code>net</code>: <code>listen</code>, <code>dial</code>, <code>dial_until</code>, <code>bind_udp</code>; <code>web</code>: <code>request</code></td></tr>
-<tr><td><code>process</code></td><td><code>os/process</code>: <code>Command.start</code>; <code>os/pty</code>: its spawn; <code>os</code>: <code>env</code>, <code>kill</code>, <code>notify</code>; <code>os/term</code>: <code>window_changes</code></td></tr>
-<tr><td><code>clock</code></td><td><code>time</code>: <code>unix_nanos</code> and the local offset</td></tr>
-<tr><td><code>random</code></td><td><code>crypto/rand</code>: <code>bytes</code>; <code>math/random</code>: <code>entropy</code></td></tr>
+<tr><td><code>process</code></td><td><code>os/process</code> and <code>os/pty</code>: the builtin <code>rt_spawn</code>, which <code>Command.start</code> and <code>pty.start</code> call; <code>os</code>: <code>env</code>, <code>kill</code>, <code>notify</code>; <code>os/term</code>: <code>window_changes</code></td></tr>
+<tr><td><code>clock</code></td><td><code>time</code>: <code>unix_nanos</code>, <code>local_offset</code></td></tr>
+<tr><td><code>random</code></td><td><code>crypto/rand</code>: <code>bytes</code>; <code>math/random</code>: <code>entropy</code>; <code>os</code>: <code>entropy</code></td></tr>
 </tbody>
 </table>
 <p>Everything else in the library is computed from these: <code>os.walk</code>,
@@ -200,7 +202,7 @@ the importing package's unit (§8.1, §8.7). Its capabilities are still
 those of the package that wrote it:</p>
 <pre class="code" data-lang="dx">// example.com/cache
 pub interface Store {
-    fn save(key: string, value: string) -&gt; Result[(), io.Error]
+    fn save(mut, key: string, value: string) -&gt; Result[(), io.Error]
 }
 
 pub fn remember[S: Store](s: mut S, key: string, value: string) -&gt; Result[(), io.Error] {
