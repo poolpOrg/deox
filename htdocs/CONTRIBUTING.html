@@ -118,11 +118,17 @@ go test ./cmd/deox -run 'TestPanicTrace/debug'</pre>
 <p>Many tests compare the library with a reference tool and skip, saying
 why, when the tool is missing: clang, gdb, valgrind, qemu, musl-gcc,
 the mingw-w64 cross compiler, OpenSSL, python3 with <code>cryptography</code>,
-<code>pynacl</code> and <code>blake3</code>, <code>b3sum</code>. <code>go test -v</code> shows the skips. In CI a
-job installs the tools and fails on a skip that <code>scripts/test.sh</code> does
-not allow it, so that a missing tool cannot hide a test. On a desk
-<code>scripts/test.sh ci-job NAME</code> lists the skips and allows them;
-<code>TEST_STRICT=1</code> holds it to CI's list.</p>
+<code>pynacl</code> and <code>blake3</code>, <code>b3sum</code>. The tests of published vectors skip
+without the files: the Wycheproof tests read <code>$DEOX_WYCHEPROOF</code>
+(<code>testvectors_v1</code> of github.com/C2SP/wycheproof), and <code>TestACVP</code> reads
+<code>$DEOX_ACVP</code> (<code>gen-val/json-files</code> of github.com/usnistgov/ACVP-Server),
+which CI fetches at the commits .github/workflows/ci.yml pins; set
+<code>DEOX_ACVP_LDT=all</code> for every one of ACVP's large data tests, 150 GiB
+of hashing, rather than the smallest of each hash. <code>go test -v</code> shows
+the skips. In CI a job installs the tools and fails on a skip that
+<code>scripts/test.sh</code> does not allow it, so that a missing tool cannot hide
+a test. On a desk <code>scripts/test.sh ci-job NAME</code> lists the skips and
+allows them; <code>TEST_STRICT=1</code> holds it to CI's list.</p>
 <h3 id="writing-a-test-that-stays-fast-and-does-not-flake"><a href="#writing-a-test-that-stays-fast-and-does-not-flake">Writing a test that stays fast, and does not flake</a></h3>
 <ul>
 <li>In <code>internal/cgen</code>, build through <code>compile</code>, <code>compileC</code> or

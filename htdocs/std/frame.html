@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>frame · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package frame</h1>
+<p><code>import &quot;frame&quot;</code></p>
+<p>Dataframes: columnar tables of named, typed columns, in the spirit
+of Polars. A Frame is an ordered list of columns of one length; it
+is never changed in place, and every operation returns a new one
+that shares, by count, the buffers of the columns it does not
+change.</p>
+<pre><code>struct Trade {
+    pub account: string
+    pub qty: i64
+    pub price: decimal.Decimal
+    pub fee: Option[decimal.Decimal]
+}
+
+let f = frame.from_rows[Trade](trades)?
+print(f&#34;{f.pick([&#34;account&#34;, &#34;price&#34;])?.head(5)}&#34;)
+let back = f.rows[Trade]()?</code></pre>
+<p>A column holds one of six types, Type&#39;s variants: I64, F64, Bool,
+Str, Dec with one scale for the whole column, and Time, nanoseconds
+since 1970 in UTC. Any of its values may be null. A struct field
+maps to the column its frame tag or its own name names, in the
+order the fields are declared, and a field tagged &#34;-&#34; is left out.
+The field types are:</p>
+<pre><code>int, i64, i32, i16, i8      I64, the narrow ones widened
+f64, f32                    F64, f32 widened
+bool                        Bool
+string                      Str
+decimal.Decimal             Dec, at the largest scale of the column
+time.Date                   Time</code></pre>
+<p>and an Option of each, None a null. rows checks the frame against
+the struct before it builds the first row, and its error lists every
+field that does not fit.</p>
+<p>A column&#39;s buffer is reached through Column: c.i64s() is the values
+of an I64 column as a slice borrowed from c, and f64s, coefficients
+and nanos are the same for F64, Dec and Time. A null&#39;s slot holds
+zero; is_null says which those are.</p>
+<p>format prints a frame as Polars does: its shape, a box with the
+names and types above the rows, and the first five and the last five
+rows of a frame of more than ten.</p>
+<p>Frames from structs and back, a column for each field, by code the
+compiler unrolls for each struct (docs/reflection.md). The package
+overview says what a field may be.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#empty"><code>pub fn empty() -&gt; Frame</code></a></li>
+<li><a href="#concat"><code>pub fn concat(frames: []Frame) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#from_rows"><code>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#schema"><code>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[Field]</code></a></li>
+<li><a href="#Type"><code>pub enum Type { ... }</code></a>
+<ul>
+<li><a href="#Type.name"><code>pub fn (t: Type) name() -&gt; string</code></a></li>
+<li><a href="#Type.format"><code>pub fn (t: Type) format() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Field"><code>pub struct Field { ... }</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+<li><a href="#Error.format"><code>pub fn (e: Error) format() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Column"><code>pub struct Column { ... }</code></a>
+<ul>
+<li><a href="#Column.name"><code>pub fn (c: Column) name() -&gt; borrow string</code></a></li>
+<li><a href="#Column.kind"><code>pub fn (c: Column) kind() -&gt; Type</code></a></li>
+<li><a href="#Column.len"><code>pub fn (c: Column) len() -&gt; size</code></a></li>
+<li><a href="#Column.null_count"><code>pub fn (c: Column) null_count() -&gt; size</code></a></li>
+<li><a href="#Column.is_null"><code>pub fn (c: Column) is_null(i: size) -&gt; bool</code></a></li>
+<li><a href="#Column.i64s"><code>pub fn (c: Column) i64s() -&gt; borrow []i64</code></a></li>
+<li><a href="#Column.f64s"><code>pub fn (c: Column) f64s() -&gt; borrow []f64</code></a></li>
+<li><a href="#Column.coefficients"><code>pub fn (c: Column) coefficients() -&gt; borrow []i128</code></a></li>
+<li><a href="#Column.nanos"><code>pub fn (c: Column) nanos() -&gt; borrow []i64</code></a></li>
+<li><a href="#Column.bool_at"><code>pub fn (c: Column) bool_at(i: size) -&gt; bool</code></a></li>
+<li><a href="#Column.str_at"><code>pub fn (c: Column) str_at(i: size) -&gt; borrow string</code></a></li>
+</ul>
+</li>
+<li><a href="#Frame"><code>pub struct Frame { ... }</code></a>
+<ul>
+<li><a href="#Frame.height"><code>pub fn (f: Frame) height() -&gt; size</code></a></li>
+<li><a href="#Frame.width"><code>pub fn (f: Frame) width() -&gt; size</code></a></li>
+<li><a href="#Frame.columns"><code>pub fn (f: Frame) columns() -&gt; List[string]</code></a></li>
+<li><a href="#Frame.schema"><code>pub fn (f: Frame) schema() -&gt; List[Field]</code></a></li>
+<li><a href="#Frame.column"><code>pub fn (f: Frame) column(name: string) -&gt; Result[Column, Error]</code></a></li>
+<li><a href="#Frame.pick"><code>pub fn (f: Frame) pick(names: []string) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.without"><code>pub fn (f: Frame) without(names: []string) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.rename"><code>pub fn (f: Frame) rename(from: string, to: string) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.head"><code>pub fn (f: Frame) head(n: size) -&gt; Frame</code></a></li>
+<li><a href="#Frame.slice"><code>pub fn (f: Frame) slice(start: size, n: size) -&gt; Frame</code></a></li>
+<li><a href="#Frame.format"><code>pub fn (f: Frame) format() -&gt; string</code></a></li>
+<li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[List[T], Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="empty"><a href="#empty">fn empty</a></h3>
+<pre>pub fn empty() -&gt; <a href="#Frame">Frame</a></pre>
+<p>A frame of no columns and no rows.</p>
+<h3 id="concat"><a href="#concat">fn concat</a></h3>
+<pre>pub fn concat(frames: []<a href="#Frame">Frame</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The rows of frames one after another. Every frame has the same
+column names and types, in the same order.</p>
+<h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>
+<pre>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](rows: []T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The frame of rows, a column for each field of T that is not tagged
+&#34;-&#34;, named by its frame tag or its own name. A Decimal column takes
+the largest scale of its values; Overflow when a value does not fit
+38 digits at that scale, or a Date is outside the years 1677 to
+2262.</p>
+<h3 id="schema"><a href="#schema">fn schema</a></h3>
+<pre>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#List">List</a>[<a href="#Field">Field</a>]</pre>
+<p>The names and types of the columns from_rows makes of a T. A
+Decimal field is Dec of scale 0 here, since its scale is its
+values&#39;.</p>
+<h2>Types</h2>
+<h3 id="Type"><a href="#Type">enum Type</a></h3>
+<pre>pub enum Type {
+    /// 64-bit integers.
+    I64
+    /// IEEE 754 binary64.
+    F64
+    /// true or false.
+    Bool
+    /// Text: one byte buffer, and an offset for each value.
+    Str
+    /// Decimals of one scale, held as their coefficients, i128s.
+    Dec(scale: u32)
+    /// Instants, as nanoseconds since 1970 in UTC.
+    Time
+}</pre>
+<p>The type of a column.</p>
+<h4 id="Type.name"><a href="#Type.name">fn (Type) name</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Type">Type</a>) name() -&gt; string</pre>
+<p>The type&#39;s name as Polars prints it: i64, f64, bool, str,
+decimal[38,2], datetime[ns, UTC].</p>
+</div>
+<h4 id="Type.format"><a href="#Type.format">fn (Type) format</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Type">Type</a>) format() -&gt; string</pre>
+<p>The name, as name returns it.</p>
+</div>
+<h3 id="Field"><a href="#Field">struct Field</a></h3>
+<pre>pub struct Field {
+    /// The column&#39;s name.
+    pub name: string
+    /// The column&#39;s type.
+    pub kind: <a href="#Type">Type</a>
+}</pre>
+<p>A column&#39;s name and type, as schema returns them.</p>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The frame has no column name; columns lists those it has.
+    NoColumn(name: string, columns: string)
+    /// Two columns would have the same name.
+    Duplicate(name: string)
+    /// The frames given to concat do not have the same columns: why
+    /// says where they differ.
+    Mismatch(why: string)
+    /// The struct does not fit the frame: each line of why is one
+    /// field that does not.
+    Schema(why: string)
+    /// The value of the column at row does not fit: a decimal past
+    /// 38 digits at the column&#39;s scale, a date outside the years 1677
+    /// to 2262, or an integer too large for a narrow field.
+    Overflow(column: string, row: size)
+}</pre>
+<p>What an operation on frames refuses. message says what to change.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>What went wrong, and the edit that fixes it.</p>
+</div>
+<h4 id="Error.format"><a href="#Error.format">fn (Error) format</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) format() -&gt; string</pre>
+<p>The message.</p>
+</div>
+<h3 id="Column"><a href="#Column">struct Column</a></h3>
+<pre>pub struct Column {
+    // private fields omitted
+}</pre>
+<p>A named column of one type: a view of len values of buffers that
+other columns may share.</p>
+<h4 id="Column.name"><a href="#Column.name">fn (Column) name</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) name() -&gt; borrow string</pre>
+<p>The column&#39;s name.</p>
+</div>
+<h4 id="Column.kind"><a href="#Column.kind">fn (Column) kind</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) kind() -&gt; <a href="#Type">Type</a></pre>
+<p>The column&#39;s type.</p>
+</div>
+<h4 id="Column.len"><a href="#Column.len">fn (Column) len</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) len() -&gt; size</pre>
+<p>The number of values, nulls included.</p>
+</div>
+<h4 id="Column.null_count"><a href="#Column.null_count">fn (Column) null_count</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) null_count() -&gt; size</pre>
+<p>The number of nulls.</p>
+</div>
+<h4 id="Column.is_null"><a href="#Column.is_null">fn (Column) is_null</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) is_null(i: size) -&gt; bool</pre>
+<p>Whether the value at i is null. Panics when i is not below len.</p>
+</div>
+<h4 id="Column.i64s"><a href="#Column.i64s">fn (Column) i64s</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) i64s() -&gt; borrow []i64</pre>
+<p>The values of an I64 column, a null&#39;s slot zero. Panics on a
+column of another type.</p>
+</div>
+<h4 id="Column.f64s"><a href="#Column.f64s">fn (Column) f64s</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) f64s() -&gt; borrow []f64</pre>
+<p>The values of an F64 column, a null&#39;s slot zero. Panics on a
+column of another type.</p>
+</div>
+<h4 id="Column.coefficients"><a href="#Column.coefficients">fn (Column) coefficients</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) coefficients() -&gt; borrow []i128</pre>
+<p>The coefficients of a Dec column, each value times 10 to the
+column&#39;s scale, a null&#39;s slot zero. Panics on a column of another
+type.</p>
+</div>
+<h4 id="Column.nanos"><a href="#Column.nanos">fn (Column) nanos</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) nanos() -&gt; borrow []i64</pre>
+<p>The values of a Time column as nanoseconds since 1970 in UTC, a
+null&#39;s slot zero. Panics on a column of another type.</p>
+</div>
+<h4 id="Column.bool_at"><a href="#Column.bool_at">fn (Column) bool_at</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) bool_at(i: size) -&gt; bool</pre>
+<p>The value at i of a Bool column, false for a null. Panics on a
+column of another type, or when i is not below len.</p>
+</div>
+<h4 id="Column.str_at"><a href="#Column.str_at">fn (Column) str_at</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Column">Column</a>) str_at(i: size) -&gt; borrow string</pre>
+<p>The value at i of a Str column, empty for a null. Panics on a
+column of another type, or when i is not below len.</p>
+</div>
+<h3 id="Frame"><a href="#Frame">struct Frame</a></h3>
+<pre>pub struct Frame {
+    // private fields omitted
+}</pre>
+<p>A table of named columns of one length.</p>
+<h4 id="Frame.height"><a href="#Frame.height">fn (Frame) height</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) height() -&gt; size</pre>
+<p>The number of rows.</p>
+</div>
+<h4 id="Frame.width"><a href="#Frame.width">fn (Frame) width</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) width() -&gt; size</pre>
+<p>The number of columns.</p>
+</div>
+<h4 id="Frame.columns"><a href="#Frame.columns">fn (Frame) columns</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) columns() -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The names of the columns, in order.</p>
+</div>
+<h4 id="Frame.schema"><a href="#Frame.schema">fn (Frame) schema</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) schema() -&gt; <a href="prelude.html#List">List</a>[<a href="#Field">Field</a>]</pre>
+<p>The name and type of each column, in order.</p>
+</div>
+<h4 id="Frame.column"><a href="#Frame.column">fn (Frame) column</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) column(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Column">Column</a>, <a href="#Error">Error</a>]</pre>
+<p>The column named name, sharing its buffers with the frame.</p>
+</div>
+<h4 id="Frame.pick"><a href="#Frame.pick">fn (Frame) pick</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) pick(names: []string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The columns named, in the order named.</p>
+</div>
+<h4 id="Frame.without"><a href="#Frame.without">fn (Frame) without</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) without(names: []string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The frame without the columns named.</p>
+</div>
+<h4 id="Frame.rename"><a href="#Frame.rename">fn (Frame) rename</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) rename(from: string, to: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<p>The frame with the column from named to.</p>
+</div>
+<h4 id="Frame.head"><a href="#Frame.head">fn (Frame) head</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) head(n: size) -&gt; <a href="#Frame">Frame</a></pre>
+<p>The first n rows, or all of them when there are fewer, sharing the
+buffers.</p>
+</div>
+<h4 id="Frame.slice"><a href="#Frame.slice">fn (Frame) slice</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) slice(start: size, n: size) -&gt; <a href="#Frame">Frame</a></pre>
+<p>The n rows from start, or those there are, sharing the buffers.</p>
+</div>
+<h4 id="Frame.format"><a href="#Frame.format">fn (Frame) format</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frame">Frame</a>) format() -&gt; string</pre>
+<p>The frame as text, as Polars prints it: the shape, then a box of
+the names and types over the rows, the first five and the last five
+when there are more than ten, a null as null.</p>
+</div>
+<h4 id="Frame.rows"><a href="#Frame.rows">fn (Frame) rows</a></h4>
+<div class="method">
+<pre>pub fn (fr: <a href="#Frame">Frame</a>) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
+<p>The rows of the frame as Ts, each field from the column its frame
+tag or its own name names; a field tagged &#34;-&#34;, which must be an
+Option, is None. Schema, before any row is built, when a field has
+no column, a column of another type, or nulls where the field is
+not an Option, with a line for each such field; Overflow when a
+value does not fit a narrow field.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

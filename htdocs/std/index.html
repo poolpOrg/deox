@@ -85,11 +85,13 @@
 <tr><td><a href="encoding.protobuf.html">encoding/protobuf</a></td><td>Protocol buffers: the wire format, and a struct written as a message and read back from one, field by field, by code the compiler unrolls for each struct (docs/reflection.md), as json&#39;s typed codec is.</td></tr>
 <tr><td><a href="ffi.html">ffi</a></td><td>C&#39;s own types under C&#39;s names, and C strings, for declarations of <code>extern &#34;c&#34;</code> functions (SPEC §4.1, §9).</td></tr>
 <tr><td><a href="flag.html">flag</a></td><td>Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.</td></tr>
+<tr><td><a href="frame.html">frame</a></td><td>Dataframes: columnar tables of named, typed columns, in the spirit of Polars.</td></tr>
 <tr><td><a href="gpu.html">gpu</a></td><td>GPU compute through Vulkan (docs/gpu.md): a device, buffers of device memory, and a dispatch of a SPIR-V module over them.</td></tr>
 <tr><td><a href="hash.html">hash</a></td><td>Hashing: FNV-1a over bytes, the runtime&#39;s own hash of any value a Map can key on, and the checksums of the compression formats, CRC-32, CRC-64 and Adler-32.</td></tr>
 <tr><td><a href="hash.xxhash.html">hash/xxhash</a></td><td>xxHash: the fast 32-bit and 64-bit checksums of LZ4 and Zstandard frames.</td></tr>
 <tr><td><a href="internal.cpu.html">internal/cpu</a></td><td>The instructions this CPU has for cryptography, for the standard library&#39;s packages that choose between a kernel on them and their portable code (docs/hwcrypto.md).</td></tr>
 <tr><td><a href="io.html">io</a></td><td>Reader and Writer, the two interfaces bytes move through, the error of the operating system&#39;s I/O calls, and buffering over either.</td></tr>
+<tr><td><a href="js.html">js</a></td><td>The page&#39;s JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).</td></tr>
 <tr><td><a href="literal.html">literal</a></td><td>The shapes a type takes a literal in.</td></tr>
 <tr><td><a href="log.html">log</a></td><td>Logging: lines with a level, a time and a prefix, to stderr through the package&#39;s functions or to any io.Writer through a Logger.</td></tr>
 <tr><td><a href="math.html">math</a></td><td>Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.</td></tr>

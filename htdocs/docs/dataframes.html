@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>dataframes.md</b></nav>
 <main>
 <h1 id="dataframes-a-design-sketch"><a href="#dataframes-a-design-sketch">Dataframes: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Step 1 of "How it would be built"
-is done; its <em>Done</em> paragraph says what was built and how it is
-tested. It is written to find out whether deoxlang can offer columnar
+<p>Status: a sketch, not a decision. Steps 1 and 2 of "How it would be
+built" are done; their <em>Done</em> paragraphs say what was built and how it
+is tested. It is written to find out whether deoxlang can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
 typed, whose Decimal arithmetic is as exact as <code>math/decimal</code>'s, whose
 kernels run at the speed of loops written by hand, and whose edges are
@@ -174,7 +174,8 @@ frame larger than that is split by rows (an open question).</li>
 <pre class="code">let f = frame.from_rows[Trade](trades)?        // a []Trade, column by field
 let back = f.rows[Trade]()?                    // List[Trade], checked first
 let s = frame.schema[Trade]()                  // names and type tags
-let qty: []i64 = f.values[i64]("qty")?          // the buffer, borrowed</pre>
+let c = f.column("qty")?                       // shares the buffer
+let qty: []i64 = c.i64s()                      // the buffer, borrowed from c</pre>
 <ul>
 <li><code>from_rows</code> and <code>rows</code> are unrolled for each struct, as typed JSON is,
 and map a field to the column its <code>@tag("frame", "name")</code> or its own
@@ -183,11 +184,15 @@ name names.</li>
 its error lists every mismatch, not the first: <code>column "price" is
 F64 where Trade.price is a Decimal; cast it with
 frame.col("price").cast_dec(2, decimal.Rounding.HalfEven)</code>.</li>
-<li><code>values[T]</code> is the way to a kernel the library does not have: a
-borrowed slice of a column's buffer (§2.9, returned borrows), for
-<code>I64</code>, <code>F64</code>, <code>Dec</code> (as <code>[]i128</code>) and <code>Time</code>, with <code>validity()</code> the
-bitmap beside it. A loop over it is a loop over a slice, with the
-bounds proof and <code>Simd</code> loads of docs/simd.md.</li>
+<li><code>i64s</code>, <code>f64s</code>, <code>coefficients</code> and <code>nanos</code> on a <code>Column</code> are the
+way to a kernel the library does not have: a borrowed slice of the
+column's buffer (§2.9, returned borrows), for <code>I64</code>, <code>F64</code>, <code>Dec</code>
+(as <code>[]i128</code>) and <code>Time</code>, with <code>is_null</code> beside it. A loop over it
+is a loop over a slice, with the bounds proof and <code>Simd</code> loads of
+docs/simd.md. One generic <code>values[T]</code> cannot be written: a bound
+cannot list concrete types outside <code>fields[...]</code>, and a <code>Result</code>
+cannot hold a slice, so the column is taken first, by name, and
+its buffer borrowed from it.</li>
 </ul>
 <p>A frame typed by its row, <code>Frame[Trade]</code>, is not offered: see
 "Alternatives not taken".</p>
@@ -244,9 +249,11 @@ not one whose mask is null, as SQL's <code>WHERE</code>.</li>
 </ul>
 <h2 id="operations"><a href="#operations">Operations</a></h2>
 <ul>
-<li><code>select(exprs)</code>, <code>with_column(name, expr)</code>, <code>drop(names)</code>,
+<li><code>select(exprs)</code>, <code>with_column(name, expr)</code>, <code>without(names)</code>,
 <code>rename(from, to)</code>: projections. A column that is only referenced is
-shared.</li>
+shared. <code>drop</code> is the destructor's name, hence <code>without</code>, and
+<code>select</code> is a keyword: <code>pick(names)</code> takes columns by name, and
+step 3 names the form that takes expressions.</li>
 <li><code>filter(mask)</code>: the rows where the mask is true. Each column is
 copied once, in runs.</li>
 <li><code>head(n)</code>, <code>slice(start, n)</code>: views that share the buffers.</li>
@@ -334,7 +341,8 @@ Those that are the checker's, each with a test:</p>
 <ul>
 <li>A field type <code>from_rows</code>, <code>rows</code> or <code>schema</code> cannot hold: the bound's
 message, as <code>sql.scan</code>'s, naming the field and the types it may be.</li>
-<li><code>values[T]</code> for a <code>T</code> that is no column's buffer: the same.
+<li>A slice from <code>i64s</code> and the rest kept past the column it was
+borrowed from (SPEC §2.9).
 The rest are <code>frame.Error</code> values, since the type of a column is not
 known to the checker: <code>/</code> on a <code>Dec</code> is one, found when the expression
 meets the schema and before any row is computed. Their messages are
@@ -365,7 +373,8 @@ most of pandas's surprises and copies. Polars dropped it.</li>
 <li><strong>Row-wise closures</strong>, <code>f.filter(|r| r.qty &gt; 0)</code>. A closure over a
 row makes a row a value per row, which is the cost the columnar
 layout exists to avoid, and a closure cannot be checked against a
-schema before it runs. <code>values[T]</code> and a loop is the escape hatch.</li>
+schema before it runs. A column's <code>i64s()</code> and a loop is the escape
+hatch.</li>
 <li><strong>A lazy API with a planner</strong>, now. Polars's lazy frames push
 filters below joins and read only the columns used. Eager evaluation
 is where Polars started and is simpler to make exact; an <code>Expr</code> tree
@@ -413,13 +422,48 @@ typed_test.dx, a struct of every field type decoded, encoded and
 decoded again, and each typed error; and by two fuzz targets,
 <code>parse_never_panics</code> and <code>format_round_trips</code>. Under both backends.</p>
 </li>
-<li>**<code>frame</code>: columns and frames.** The column types, <code>Frame</code>,
+<li>
+<p>**<code>frame</code>: columns and frames.** The column types, <code>Frame</code>,
 <code>from_rows</code>, <code>rows</code>, <code>schema</code>, <code>values</code>, <code>select</code> of names, <code>head</code>,
 <code>slice</code>, <code>rename</code>, <code>drop</code>, <code>concat</code> and <code>format</code>. Test: a round trip
 of a struct of every field type with and without nulls; <code>rows</code>
 refusing a schema with every mismatch listed; <code>values</code> borrowed
 while the frame is alive and refused past it, in the checker's
-tests; <code>format</code> against Polars's layout.</li>
+tests; <code>format</code> against Polars's layout.</p>
+<p><em>Done.</em> <code>std/frame</code> is written in deoxlang. A <code>Column</code> is a name, a
+<code>Type</code>, and a view, start and length, of a <code>ref</code> to its buffers: one
+list of values by the type (<code>i64</code> for <code>I64</code> and <code>Time</code>, <code>f64</code>, a
+bitmap for <code>Bool</code>, one string and <code>u32</code> offsets for <code>Str</code>, <code>i128</code>
+coefficients for <code>Dec</code>), and a validity bitmap that is empty when
+no value is null. <code>pick</code> (the <code>select</code> of names), <code>without</code> (the
+<code>drop</code>), <code>rename</code>, <code>head</code> and <code>slice</code> share the buffers by count;
+<code>concat</code> copies them into new ones, and asks for the same names
+and types, a <code>Dec</code>'s scale included, in the same order. <code>from_rows</code>
+and <code>rows</code> take the field types of the table above, the narrow
+integers checked on the way back (<code>Overflow</code>), and a field tagged
+<code>"-"</code>, which must be an <code>Option</code>, left out. <code>rows</code> lists every
+field that does not fit, each with the declaration that does:
+<code>column "price" is decimal[38,3] where field price is f64; declare
+the field decimal.Decimal</code>; the struct's name is not in the message,
+since reflection has no <code>T.name</code> yet. <code>schema[T]</code> gives a <code>Decimal</code>
+field <code>Dec</code> of scale 0, the scale being its values'. The values are
+lent by <code>i64s</code>, <code>f64s</code>, <code>coefficients</code> and <code>nanos</code> on a column, a
+null's slot holding zero, and <code>bool_at</code> and <code>str_at</code> read one value.
+Lending a slice of a shared buffer needed one change to the checker:
+a returned borrow may be reached through <code>ref</code> handles the source
+parameter holds, not through a <code>ref mut</code> (SPEC §2.9). <code>format</code> is
+Polars's: the shape, the box with names, <code>---</code> and types over the
+rows, the five first and five last of more than ten rows with a
+<code>…</code> row between, <code>null</code>, a float always with a point (<code>1.0e300</code>),
+a decimal at the column's scale, and an instant as
+<code>2026-11-28 12:34:56 UTC</code>; it does not cut wide frames or long
+strings as Polars does. Tested by frame_test.dx, a struct of every
+field type and one of every <code>Option</code> through <code>from_rows</code> and
+<code>rows</code>, each error's message, views and <code>concat</code> with nulls, and
+<code>format</code> against the layout, under both backends; and by the
+checker's testdata/err/refborrow.dx and framevalues.dx, a column's
+slice used while the column lives and refused past it.</p>
+</li>
 <li>**Expressions, <code>filter</code> and <code>with_column</code>,** with the scalar
 kernels. Test: each operation on each type against a loop over
 <code>rows</code>, nulls in either operand, overflow and decimal scales, every

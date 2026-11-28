@@ -28,9 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>js.md</b></nav>
 <main>
 <h1 id="a-javascript-ffi-for-the-browser-a-design-sketch"><a href="#a-javascript-ffi-for-the-browser-a-design-sketch">A JavaScript FFI for the browser: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Step 1 of "How it would
-be built" is done, and its <em>Done</em> paragraph says what was built and how
-it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
+<p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
+would be built" are done, and their <em>Done</em> paragraphs say what was built
+and how it is tested; the rest is not decided. It is written to find out how a deoxlang program built for
 WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript <code>Promise</code> meets
 the runtime's tasks, and how the boundary shows in capabilities
@@ -305,11 +305,43 @@ above 2^31 as a negative number, a <code>u64</code> as a signed <code>bigint</co
 JS number returned where a <code>bigint</code> is declared is a <code>TypeError</code>
 that ends the run.</p>
 </li>
-<li><strong>Strings, byte slices and throws.</strong> The <code>deox.js</code> custom section
+<li>
+<p><strong>Strings, byte slices and throws.</strong> The <code>deox.js</code> custom section
 with each import's signature; the host's wrappers; <code>dx_js_alloc</code>;
 <code>Result[T, js.Error]</code>. Tests: round trips of strings with every
 UTF-8 length, an empty one, a <code>mut []u8</code> filled by
-<code>crypto.getRandomValues</code>, a throw as an error and as a panic.</li>
+<code>crypto.getRandomValues</code>, a throw as an error and as a panic.</p>
+<p><em>Done.</em> <code>checkJSSignature</code> (internal/checker/js.go) takes a
+borrowed <code>string</code> or <code>[]u8</code> and a <code>mut []u8</code>, a <code>string</code> result, and
+a <code>Result[T, js.Error]</code> of any result or of <code>()</code>; <code>js.Error</code> is the
+whole of std/js for now, a struct of the thrown text with its
+<code>message()</code>. A <code>mut</code> that is not a slice's, an <code>own</code> string or
+slice, another slice, a <code>[]u8</code> result and a Result of another error
+are each an error that <code>TestExternJS</code> tests. The C backend
+(internal/cgen/js.go) passes a string or a slice as its data's
+address and its length, takes a string result as the address of the
+data of a buffer the host filled through the export <code>dx_js_alloc</code>
+(deox_core.c), and a Result as the thrown message's address or 0,
+with the value written through a last parameter; it calls the import
+directly rather than through <code>dx_foreign_call</code>'s thunk, since a
+module has one stack. Each import's line of the <code>deox.js</code> custom
+section, which inline assembly writes, wasm-ld concatenates across
+units and binaryen keeps, is its module, its name, its parameters'
+kinds and its result's, tab-separated (<code>main/app_wasi.js parse
+string ?f64</code>). deox_host.js builds a wrapper from it: a <code>bool</code>
+parameter as a <code>boolean</code>, a <code>u32</code> and a <code>u64</code> unsigned, a string
+decoded, a <code>[]u8</code> a <code>Uint8Array</code> over the memory; a result held to
+its JS type, or a <code>TypeError</code>; a throw the Result's error, or the
+export <code>dx_js_panic</code>, which panics with "f threw " and <code>String(e)</code>.
+<code>TestWeb</code>'s <code>js strings</code> case runs, under node, round trips of the
+empty string and of each UTF-8 length, a sum over a <code>[]u8</code>, a
+<code>mut []u8</code> filled by <code>crypto.getRandomValues</code>, the raised
+parameters, a <code>SyntaxError</code>, a <code>RangeError</code> and a thrown string as
+errors, a <code>bigint</code> result, a <code>number</code> where a <code>bigint</code> is declared as
+a <code>TypeError</code>, and a throw as a panic that ends the run; its <code>js</code>
+case now sees a <code>u64</code> arrive unsigned. std/js's tests check the
+error and its conversion to the boxed one.</p>
+</li>
 <li>**<code>js.Value</code> and <code>std/js</code>.** The slot table, drop and copy; the
 dynamic API. Tests: std/js's own under node, a slot count that
 returns to zero after a loop of a million values.</li>

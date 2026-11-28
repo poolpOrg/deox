@@ -397,6 +397,14 @@ the call the result borrows what the argument does, the array or the
 list that was passed. Inside, the result must be reached from the
 parameter itself, <code>xs[i]</code> or <code>xs[a..b]</code>: a slice first held in a local
 is refused, since what a local slice views is not tracked.</p>
+<p>The way from the parameter may pass through <code>ref</code> handles it holds:
+<code>fn (c: Column) i64s() -&gt; borrow []i64</code> may return
+<code>c.buf.ints[c.start..c.end]</code> where <code>buf</code> is a <code>ref Buf</code>. No handle
+changes the object behind a <code>ref</code>, and the parameter keeps its handle,
+so the object, for as long as the caller's borrow of it lasts. A <code>ref
+mut</code> on the way is refused: another handle may change its object
+meanwhile. This is how a value that shares its buffers by count, as a
+frame's columns do, lends them as slices.</p>
 <p>A returned borrow is shared, with one exception: <code>-&gt; borrow mut E</code> is
 the result of a method <code>index_mut</code> from a <code>mut</code> receiver, and of no
 other function (§3.1). It is a place in the receiver, reached from it
@@ -1505,6 +1513,16 @@ conversions are: <code>u64.wrapping_mul(a, b)</code> keeps the low bits,
 <code>u8.saturating_add(a, b)</code> clamps to the type's range, and
 <code>i32.checked_sub(a, b)</code> is an <code>Option[i32]</code>, <code>None</code> where the others
 would differ from the true result. Both operands have the type named.</li>
+<li>An integer power is named on the type too: <code>i64.pow(x, n)</code> is <code>x</code>
+multiplied by itself <code>n</code> times, <code>1</code> for <code>n == 0</code>, and traps on
+overflow as <code>*</code> does; <code>wrapping_pow</code>, <code>saturating_pow</code> and
+<code>checked_pow</code> are its forms that do not trap, as for the other
+arithmetic. The exponent is a <code>u64</code>, so a signed one is converted,
+<code>n as u64</code>, which traps on a negative <code>n</code> (§4.4). A number with a
+unit (§3.3) has no power, as the power's unit would not be the
+base's, and a <code>Secret[T]</code> (§4.6) has none either, as the power is a
+loop over the exponent's bits. <code>math.ipow(b, e)</code> is <code>int.pow(b, e as
+u64)</code>.</li>
 <li>Negating the smallest value of a signed type traps, as subtracting it
 from zero does; <code>-128</code> written as an <code>i8</code> is a constant, not a negation.</li>
 <li><strong>Integers of different types compare by value.</strong> <code>==</code>, <code>!=</code>, <code>&lt;</code>,
@@ -1670,8 +1688,8 @@ output, except through <code>declassify(s)</code>, the prelude function that
 gives the <code>T</code> inside. Code that handles keys is held by the checker to
 the rules constant-time code is written by (docs/secrets.md):</p>
 <ul>
-<li><code>&amp; | ^ ~</code> on secrets, the wrapping forms of §4.3, and shifts by a
-public count give secrets. A shift by a secret count is an error.</li>
+<li><code>&amp; | ^ ~</code> on secrets, the wrapping forms of §4.3 but the power, and
+shifts by a public count give secrets. A shift by a secret count is an error.</li>
 <li><code>+ - *</code> and unary <code>-</code> on a secret are errors, whose message gives the
 wrapping form: the trap is a branch on the operands. So are the
 checked and saturating forms.</li>
@@ -2408,7 +2426,8 @@ manifest.</p>
 and protocol, those Go keeps in golang.org/x/crypto included),
 <code>encoding/</code> (<code>base64</code>, <code>hex</code>, <code>binary</code>, <code>csv</code>, <code>json</code>, <code>pem</code>, <code>protobuf</code>), <code>compress/</code>,
 <code>archive/tar</code> and <code>archive/zip</code>, <code>hash/</code>, <code>math/</code> (<code>bigint</code>, <code>complex</code>, <code>decimal</code>,
-<code>random</code>, <code>rational</code>), <code>tensor</code>, <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2),
+<code>random</code>, <code>rational</code>), <code>tensor</code>, <code>time/business</code>, <code>literal</code> (the shapes a type takes a literal in, §4.2), <code>frame</code>
+(dataframes),
 <code>net/</code> (<code>http</code>, <code>https</code>, <code>http2</code>, <code>quic</code>, <code>url</code>, <code>websocket</code>, <code>wss</code>),
 <code>os/</code> (<code>process</code>, <code>pty</code>, <code>term</code>), <code>path/winpath</code> and <code>database/</code>, the
 rest at the top. A package is named by the last element of its path, so
@@ -2607,7 +2626,9 @@ Handle's take, and check and cancelled for the task that asks);
 through a raw pointer, and fence, each with a memory order written at
 the call, §2.7) and <code>volatile</code> (read and write of a number through a
 raw pointer, as one access the compiler keeps), both in <code>unsafe</code> and
-both built for every target, <code>none</code> included;
+both built for every target, <code>none</code> included; <code>js</code> (what a page's
+JavaScript functions, §9, name beyond numbers, strings and byte
+slices: <code>js.Error</code>, what one threw, by <code>String(e)</code>);
 <code>random</code> (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and <code>uuid()</code> and <code>entropy_bytes(n)</code>,
 which take no generator and every byte from the system's); <code>rand</code>
@@ -2644,7 +2665,13 @@ io.Reader and written to an io.Writer, strict by default with every
 error naming its line and column, the bytes of a quoted field kept as
 they are so that every record written reads back as itself, and
 records as structs through <code>fields[T]</code>, a column by its csv tag or its
-field's name); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
+field's name); <code>frame</code> (dataframes: tables of named columns typed I64,
+F64, Bool, Str, Dec of one scale and Time, with nulls, made from a
+slice of structs and read back as them through <code>fields[T]</code>, the
+struct checked against the frame before the first row with every
+field that does not fit listed; projections and views that share the
+columns' buffers by count, <code>concat</code>, and <code>format</code> in Polars's layout;
+a column's values lent as a slice borrowed from it); <code>protobuf</code> (protocol buffers: a wire Writer and Reader a
 field at a time, and a struct as a message through <code>fields[T]</code>, each
 field numbered by its proto tag, <code>@tag("proto", "3,zigzag")</code>, with
 <code>zigzag</code>, <code>fixed</code> and <code>unpacked</code> saying what the type does not; a
@@ -3540,13 +3567,24 @@ declarations (docs/js.md). Each is a WebAssembly import from the module
 named by the package's path and the JS file beside the declaring one,
 <code>app/app_wasi.js</code> for <code>app_wasi.dx</code>, whose export of the same name is
 the implementation; <code>deox web</code> copies the file under <code>js/</code> and the host
-refuses to start a program whose file lacks one. A parameter and the
-result are a <code>bool</code>, a fixed-width integer of up to 64 bits, <code>int</code>,
-<code>uint</code>, <code>f32</code> or <code>f64</code>, passed as the WebAssembly JS API passes them (a
-64-bit integer is a <code>bigint</code>); a result narrower than 32 bits is
-narrowed as it comes back. The call is foreign, in <code>unsafe</code>, and
-charged <code>ffi</code> (docs/capabilities.md). A declaration is refused for any
-other target, and a file for the page goes under the <code>_wasi</code> suffix.</p>
+refuses to start a program whose file lacks one. A parameter is a
+<code>bool</code>, a fixed-width integer of up to 64 bits, <code>int</code>, <code>uint</code>, <code>f32</code>,
+<code>f64</code>, a <code>string</code> or a <code>[]u8</code>, borrowed, or a <code>mut []u8</code>; the result
+is one of them but the slice, nothing, or a <code>Result[T, js.Error]</code> of
+one (std/js). A <code>bool</code> crosses as a <code>boolean</code>, a 64-bit integer as a
+<code>bigint</code>, any other number as a <code>number</code>, unsigned ones raised as
+unsigned; a <code>string</code> as a JS string, decoded from UTF-8 and encoded
+back, a copy each way; a <code>[]u8</code> as a <code>Uint8Array</code> viewing the slice's
+elements, so that what JS writes into a <code>mut []u8</code> is in the slice,
+valid for the call only. A result of another JS type than the one
+declared (a <code>number</code> where a <code>bigint</code> is, a <code>string</code> where a
+<code>number</code> is) is a <code>TypeError</code>. Whatever the function throws, that
+<code>TypeError</code> included, is the error of a <code>Result[T, js.Error]</code>, whose
+<code>message()</code> is <code>String(e)</code>; with any other result it is a panic,
+"f threw " and that text. A result narrower than 32 bits is narrowed as
+it comes back. The call is foreign, in <code>unsafe</code>, and charged <code>ffi</code>
+(docs/capabilities.md). A declaration is refused for any other
+target, and a file for the page goes under the <code>_wasi</code> suffix.</p>
 <h3 id="91-other-languages"><a href="#91-other-languages">9.1 Other languages</a></h3>
 <p>The goal is to tap into existing libraries wherever they are written. The
 route is always the C ABI, because every language that matters can speak it:</p>

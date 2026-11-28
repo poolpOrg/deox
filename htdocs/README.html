@@ -175,12 +175,14 @@ it, and <code>deox doc -html -o site std</code> builds a site of all of it.</p>
 <code>flag</code>, <code>log</code>, <code>time</code> (with IANA time zones and calendar days),
 <code>time/business</code> (holiday calendars, from data), <code>context</code>, <code>sync</code>,
 <code>task</code> (task scopes),
-and <code>atomic</code> and <code>volatile</code> for unsafe code.</li>
+and <code>atomic</code> and <code>volatile</code> for unsafe code; <code>js</code> for a page's
+JavaScript, called from a program built for WebAssembly.</li>
 <li><strong>Network:</strong> TCP and UDP, HTTP/1.1, HTTP/2, TLS (through OpenSSL 3),
 WebSocket, and QUIC's wire format.</li>
 <li><strong>Data:</strong> <code>strings</code>, <code>unicode</code>, <code>regex</code>, <code>bytes</code>, <code>slices</code>, and JSON,
 CSV, protocol buffers, hex, base64 and binary encodings; <code>peg</code>,
-parsers from parsing expression grammars, decoded into typed trees.</li>
+parsers from parsing expression grammars, decoded into typed trees; <code>frame</code>,
+dataframes of typed columns.</li>
 <li><strong>Databases:</strong> <code>database/sql</code>, with a driver for SQLite; PostgreSQL's is a module of its own, <a href="https://github.com/poolpOrg/deox-postgres">deox-postgres</a>.</li>
 <li><strong>Cryptography:</strong> hashes, MACs, key derivation, password hashing,
 AEADs, X25519 and Ed25519, and the post-quantum ML-KEM, all written

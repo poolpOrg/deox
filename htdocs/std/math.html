@@ -252,7 +252,8 @@ pub fn inf() -&gt; f64</pre>
 <p>The least common multiple; 0 when either is 0.</p>
 <h3 id="ipow"><a href="#ipow">fn ipow</a></h3>
 <pre>pub fn ipow(base: int, exp: int) -&gt; int</pre>
-<p>base to the power exp, exp not negative; traps on overflow.</p>
+<p>base to the power exp, exp not negative; traps on overflow. It is
+int.pow(base, exp as u64), which takes the exponent as a u64.</p>
 <h3 id="popcount"><a href="#popcount">fn popcount</a></h3>
 <pre>@noalloc @noblock
 pub fn popcount(x: u64) -&gt; int</pre>

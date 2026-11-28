@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>js · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package js</h1>
+<p><code>import &quot;js&quot;</code></p>
+<p>The page&#39;s JavaScript, for a program built for wasi/wasm32 and run
+in a page (deox web, docs/js.md). A program declares a JavaScript
+function as <code>extern &#34;js&#34; fn</code>, implemented in the file beside the
+declaring one; this package holds what such a declaration names
+beyond numbers, strings and byte slices: for now the error of one
+that catches what the function throws.</p>
+<pre><code>extern &#34;js&#34; fn parse(s: string) -&gt; Result[f64, js.Error]
+
+match unsafe { parse(text) } {
+    Ok(x)  =&gt; print(f&#34;{x}&#34;)
+    Err(e) =&gt; print(e.message())   // &#34;SyntaxError: ...&#34;
+}</code></pre>
+<p>A function whose result is not a Result panics with the exception&#39;s
+message instead.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#Error"><code>pub struct Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">struct Error</a></h3>
+<pre>pub struct Error {
+    // private fields omitted
+}</pre>
+<p>What a JavaScript function threw, as <code>String(e)</code> gives it, so that an
+Error&#39;s name and message: &#34;TypeError: x is not a function&#34;.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The exception as text: <code>String(e)</code> of what was thrown.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
