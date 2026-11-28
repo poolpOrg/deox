@@ -373,6 +373,111 @@ fn shake_of(bits: int, data: string, n: size) -> string {
     assert(tag != kmac128("a key of some length", "message", 32, "use"), "KMAC128 is another function")
 }
 
+fn secrets(s: string) -> List[Secret[u8]] {
+    let mut xs = List[Secret[u8]]()
+    for i in 0..s.len() { xs.push(s[i]) }
+    return xs
+}
+
+fn revealed(xs: []Secret[u8]) -> string {
+    let mut sb = strbuf()
+    for i in 0..xs.len() { sb.push_byte(declassify(xs[i])) }
+    return sb.into_string()
+}
+
+// The places to cut n bytes fed to a function of the given rate: both
+// ends and either side of every block boundary.
+fn cuts(n: size, rate: size) -> List[size] {
+    let mut at = List[size]()
+    at.push(0)
+    let mut b = rate
+    while b <= n + 1 {
+        if b - 1 > 0 && b - 1 < n { at.push(b - 1) }
+        if b < n { at.push(b) }
+        if b + 1 < n { at.push(b + 1) }
+        b += rate
+    }
+    if n > 0 { at.push(n) }
+    return at
+}
+
+@test fn secret_bytes_hash_as_public_ones() {
+    for v in variants() {
+        let data = input(3 * v.block + 1)
+        let sizes = [0, 1, v.block - 1, v.block, v.block + 1, 2 * v.block, 3 * v.block + 1]
+        for n in sizes {
+            let want = digest(v, data[..n])
+            let fresh = v.fresh
+            let mut all = fresh()
+            let s = secrets(data[..n])
+            all.update_secret(s[..])
+            let mut out = [64]Secret[u8]{}
+            all.sum_secret_into(&out)
+            assert(revealed(out[..v.size]) == want, f"{v.name}: {n} secret bytes")
+            assert(all.sum() == want, f"{v.name}: {n} secret bytes, summed publicly")
+            for cut in cuts(n, v.block) {
+                // Secret then public, and public then secret.
+                let mut a = fresh()
+                a.update_secret(s[..cut])
+                a.update(data[cut..n])
+                assert(a.sum() == want, f"{v.name}: {n} bytes, secret up to {cut}")
+                let mut b = fresh()
+                b.update(data[..cut])
+                b.update_secret(s[cut..])
+                let mut got = [64]Secret[u8]{}
+                b.sum_secret_into(&got)
+                assert(revealed(got[..v.size]) == want, f"{v.name}: {n} bytes, secret from {cut}")
+            }
+        }
+    }
+}
+
+@test fn secret_bytes_through_a_shake() {
+    let all_bits = [128, 256]
+    for bits in all_bits {
+        let rate: size = if bits == 128 { shake128_rate } else { shake256_rate }
+        let data = input(3 * rate + 1)
+        let sizes = [0, 1, rate - 1, rate, rate + 1, 3 * rate + 1]
+        for n in sizes {
+            let want = shake_of(bits, data[..n], 4 * rate)
+            let s = secrets(data[..n])
+            for cut in cuts(n, rate) {
+                let mut x = shake(bits)
+                x.update_secret(s[..cut])
+                x.update(data[cut..n])
+                assert(x.sum_len(4 * rate) == want, f"SHAKE{bits}: {n} bytes, secret up to {cut}")
+            }
+            // Read in secret pieces of every awkward size, and public
+            // ones between them: one stream either way.
+            let mut x = shake(bits)
+            x.update_secret(s[..])
+            let mut o = x.xof()
+            let mut got = strbuf()
+            let pieces = [1, 7, 8, rate - 9, 1, rate, 0, rate + 3]
+            for i in 0..pieces.len() {
+                let k: size = pieces[i]
+                if i % 2 == 0 {
+                    let mut buf = List[Secret[u8]]()
+                    for _ in 0..k { buf.push(0) }
+                    o.read_secret(&buf[..])
+                    got.push(revealed(buf[..]))
+                } else {
+                    got.push(o.take(k))
+                }
+            }
+            let read = got.into_string()
+            assert(read == want[..read.len()], f"SHAKE{bits}: {n} secret bytes, read in pieces")
+            assert(o.position() == read.len() as u64, f"SHAKE{bits}: the position counts secret reads")
+        }
+    }
+    // A cSHAKE takes secrets after its prefix as a SHAKE does.
+    let data = input(200)
+    let mut x = new_cshake256("N", "S")
+    let s = secrets(data)
+    x.update_secret(s[..])
+    assert(x.sum_len(64) == cshake256(data, 64, "N", "S"), "cSHAKE256 of secret bytes")
+}
+
 @bench fn sha3_256_1k(n: int) {
     let data = strings.repeat("x", 1024)
     for _ in 0..n { discard sum(data) }
