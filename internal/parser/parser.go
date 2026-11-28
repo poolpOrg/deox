@@ -451,7 +451,7 @@ func (p *Parser) parseFile() *ast.File {
 // follows, as in parseStmt.
 func (p *Parser) opensDecl() bool {
 	switch k := declKind(p.tok); {
-	case k == token.FN || k == token.PUB || k == token.EXTERN:
+	case k == token.FN || k == token.PUB || k == token.EXTERN || k == token.CONST:
 		return true
 	case k == token.LET || k == token.MUT || k == token.VAR:
 		return !p.script
