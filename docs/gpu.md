@@ -1,7 +1,8 @@
 # GPU compute: a design sketch
 
-Status: a sketch, not a decision. Nothing of "How it would be built"
-is done. It is written to find out whether a deoxlang program can use
+Status: a sketch, not a decision. Step 1 of "How it would be built"
+is done, and its *Done* paragraph says what was built and how it is
+tested; the rest is not implemented. It is written to find out whether a deoxlang program can use
 the GPU, first by driving one through the FFI and then by writing its
 kernels in deoxlang, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be
@@ -285,6 +286,24 @@ Each step stands alone, with its own test:
    header, loader or device; CI installs `libvulkan-dev` and
    `mesa-vulkan-drivers` and does not allow the skip, so lavapipe runs
    it.
+
+   *Done.* internal/bind needed nothing: `deox bind` reads vulkan.h
+   whole, and every struct the compute path uses is bound with its
+   fields, `@size` and `@offset`; what it makes opaque (the unions such
+   as `VkClearValue`, the bit-fields of the video headers) is off that
+   path. Two macros are not bound, `VK_API_VERSION_1_1` and
+   `VK_WHOLE_SIZE`, function-like and `(~0ULL)`, and the program writes
+   their values. cmd/deox/testdata/vulkan.dx imports `vulkan/vulkan.h`
+   as a package, makes three host-visible storage buffers, and runs a
+   module that adds two of them, a `[165]u32` whose assembly is in its
+   comment. Tested by `TestVulkan` in cmd/deox, which runs it through
+   `deox run` and skips, saying why, without clang, the header, the
+   loader or a device; and by `TestVulkanModule`, which assembles the
+   comment with `spirv-as`, compares the words, and runs `spirv-val`.
+   The driver job installs `libvulkan-dev`, `mesa-vulkan-drivers` and
+   `spirv-tools`, and allows neither skip. Found on the way: `&x` in
+   `unsafe` needs `let mut x` even where a `*T` is wanted, so every
+   create-info struct is declared mutable.
 2. **`std/gpu` with raw modules.** The binding of step 1 committed as
    `std/gpu/vk.dx`, `Device`, `Buffer[T]`, `upload`, `zeroed`, `read`,
    `write`, `devices`, and `run_spirv`, with the errors above for a

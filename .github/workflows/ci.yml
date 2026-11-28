@@ -124,8 +124,9 @@ jobs:
       # target; the arm64 cross C library, lld and qemu-user-static to
       # build for linux/arm64 and run it; qemu-system-x86 and
       # qemu-system-arm to boot TestBoot's kernels; file(1) to look at
-      # what was built. What is built for Windows is the windows-cross
-      # job's.
+      # what was built; the Vulkan loader, Mesa's lavapipe and
+      # SPIRV-Tools for TestVulkan. What is built for Windows is the
+      # windows-cross job's.
       - uses: ./.github/actions/apt
         with:
           name: driver
@@ -134,6 +135,7 @@ jobs:
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
             qemu-user-static qemu-system-x86 qemu-system-arm file libssl-dev
             clang-20 lld-20 libclang-rt-20-dev-wasm32
+            libvulkan-dev mesa-vulkan-drivers spirv-tools
       # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
       # 26 sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates
       # it), built with LLVM 20, so clang-20 and its wasm-ld build for
