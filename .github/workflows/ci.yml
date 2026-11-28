@@ -609,3 +609,22 @@ jobs:
           name: test-linux-arm64-log
           path: test-*.log
           retention-days: 7
+
+  # The one check main's ruleset requires, so that auto-merge waits for
+  # this run whichever of its jobs a push runs or skips. prose.yml has a
+  # job of the same name for the pushes this workflow does not run for.
+  all:
+    name: all checks
+    if: ${{ always() }}
+    needs: [lint, fast, driver, backends, macos, windows-cross, windows, linux-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

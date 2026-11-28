@@ -160,6 +160,63 @@ fn main() -> Result[(), io.Error] {
 			t.Error("a fetch to a closed port succeeded")
 		}
 	})
+	// extern "js" (docs/js.md, step 1): numbers and bools across, from
+	// the file beside the declaring one, which deox web copies under js/.
+	t.Run("js", func(t *testing.T) {
+		pkg := filepath.Join(dir, "jsapp")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(pkg, "app_wasi.dx")
+		text := `extern "js" fn add(a: i32, b: i32) -> i32
+extern "js" fn twice(x: int) -> int
+extern "js" fn half(x: f64) -> f32
+extern "js" fn is_big(x: f64) -> bool
+extern "js" fn wrap(x: i32) -> u8
+extern "js" fn neg(x: i32) -> i8
+extern "js" fn note(x: u64)
+
+fn main() {
+    unsafe {
+        note(18446744073709551615)
+        print(f"{add(2, 3)} {twice(1 << 40)} {half(3.0)} {is_big(3.5)} {is_big(0.5)} {wrap(300)} {neg(200)}")
+    }
+}
+`
+		js := `export function add(a, b) { return a + b; }
+export function twice(x) { return x * 2n; }
+export function half(x) { return x / 2; }
+export function is_big(x) { return x > 1; }
+export function wrap(x) { return x; }
+export function neg(x) { return x; }
+export function note(x) { console.log("note " + x); }
+`
+		for name, content := range map[string]string{src: text, filepath.Join(pkg, "app_wasi.js"): js} {
+			if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := site(t, src, "js")
+		if _, err := os.Stat(filepath.Join(s, "js", "main", "app_wasi.js")); err != nil {
+			t.Fatalf("deox web did not copy the JS: %v", err)
+		}
+		// A u64 crosses as an i64, a bigint whose bits it has; a result
+		// narrower than an i32 is narrowed on the way in.
+		got, err := node(s)
+		want := "note -1\n5 2199023255552 1.5 true false 44 -56\n"
+		if err != nil || got != want {
+			t.Errorf("under node: %v\n%s\nwant:\n%s", err, got, want)
+		}
+		// An export the program needs and the file lacks stops the
+		// module before it starts, naming both.
+		if err := os.WriteFile(filepath.Join(s, "js", "main", "app_wasi.js"), []byte(strings.Replace(js, "export function neg", "function neg", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err = node(s)
+		if err == nil || !strings.Contains(got, `main/app_wasi.js has no exported function neg, which the program declares extern "js"`) {
+			t.Errorf("without the export: %v\n%s", err, got)
+		}
+	})
 	// Tasks that sleep, in a page without JSPI: the scheduler returns to
 	// the page's event loop, which resumes it, and the page's own timer
 	// ticks meanwhile. With JSPI it prints the same.
