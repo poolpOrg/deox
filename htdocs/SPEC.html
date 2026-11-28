@@ -2411,10 +2411,7 @@ one to send that holds a line break, and a redirect to another origin
 goes without the request's credentials; <code>read_response_head</code> stops at
 the end of the headers and gives the body as a <code>Body</code>, an <code>io.Reader</code>
 that reads it as it arrives, framed as the headers say and refused as
-a whole body is, in constant memory and without <code>max_body</code>; a
-Response's trailers are read after a chunked body, a <code>Body</code>'s by its
-<code>trailers</code>, and sent after one when a handler sets them, except to
-HTTP/1.0); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
+a whole body is, in constant memory and without <code>max_body</code>); <code>sync</code> (Mutex, AtomicInt, WaitGroup, and Once: a function run once
 however many tasks ask; AtomicInt is built on <code>atomic</code>);
 <code>task</code> (task scopes, §6.1: Scope bound by <code>with</code>, start, wait, a
 Handle's take, and check and cancelled for the task that asks);
@@ -2502,8 +2499,7 @@ one connection per origin, and HTTP/1.1 otherwise); <code>http2</code> (RFC 9113
 with HPACK: what https speaks, a cleartext server for clients that
 start with it, and a ClientConn that many tasks send requests over;
 header blocks, streams, resets, control frames and windows are
-bounded, server push is refused, and a response's trailers go in a
-last header block after its body); <code>websocket</code> (RFC 6455 over a
+bounded, and server push is refused); <code>websocket</code> (RFC 6455 over a
 connection an http handler takes over, or one dialed: accept and
 upgrade with an Origin check and subprotocols, dial, a Conn that
 reads messages while any number of tasks write through its Sender,
