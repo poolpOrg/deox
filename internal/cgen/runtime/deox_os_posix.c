@@ -732,3 +732,60 @@ void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
 	sigaction(signo, &sa, NULL);
 	pthread_mutex_unlock(&dx_sig_mu);
 }
+
+/* The CPU's features on arm64, as each system reports them: Linux and
+ * FreeBSD in the auxiliary vector's HWCAP bits, which are the same on
+ * both, OpenBSD as the register itself, macOS by name. NetBSD's
+ * answer is a struct of every ID register, not read yet: none. */
+#if defined(__aarch64__)
+#if defined(__linux__) || defined(__FreeBSD__)
+#include <sys/auxv.h>
+#elif defined(__OpenBSD__)
+#include <sys/sysctl.h>
+#include <machine/cpu.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
+
+#if defined(__APPLE__)
+static bool dx_os_cpu_has(const char *name, bool otherwise) {
+	int v = 0;
+	size_t n = sizeof v;
+	if (sysctlbyname(name, &v, &n, NULL, 0) != 0) return otherwise;
+	return v != 0;
+}
+#endif
+
+static uint64_t dx_os_cpu_arm64(void) {
+	uint64_t w = 0;
+#if defined(__linux__) || defined(__FreeBSD__)
+	unsigned long h = 0;
+#if defined(__linux__)
+	h = getauxval(AT_HWCAP);
+#else
+	elf_aux_info(AT_HWCAP, &h, sizeof h);
+#endif
+	if (h & (1ul << 3)) w |= DX_CPU_AES;
+	if (h & (1ul << 4)) w |= DX_CPU_CLMUL;
+	if (h & (1ul << 5)) w |= DX_CPU_SHA1;
+	if (h & (1ul << 6)) w |= DX_CPU_SHA2;
+	if (h & (1ul << 17)) w |= DX_CPU_SHA3;
+	if (h & (1ul << 21)) w |= DX_CPU_SHA512;
+#elif defined(__OpenBSD__)
+	int mib[2] = { CTL_MACHDEP, CPU_ID_AA64ISAR0 };
+	uint64_t isar0 = 0;
+	size_t n = sizeof isar0;
+	if (sysctl(mib, 2, &isar0, &n, NULL, 0) == 0) w = dx_cpu_arm64_isar0(isar0);
+#elif defined(__APPLE__)
+	/* Every Apple core has AES, PMULL, SHA1 and SHA2; the names are
+	 * macOS 12's, and an older system answers for none of them. */
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_AES", true)) w |= DX_CPU_AES;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_PMULL", true)) w |= DX_CPU_CLMUL;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_SHA1", true)) w |= DX_CPU_SHA1;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_SHA256", true)) w |= DX_CPU_SHA2;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_SHA512", false)) w |= DX_CPU_SHA512;
+	if (dx_os_cpu_has("hw.optional.arm.FEAT_SHA3", false)) w |= DX_CPU_SHA3;
+#endif
+	return w;
+}
+#endif
