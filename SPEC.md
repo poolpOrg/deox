@@ -1873,8 +1873,9 @@ on amd64 and arm64 to it. std/crypto/subtle has the forms over
 secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
-storage is in, in both backends. The timing tests are not yet
-(docs/secrets.md, steps 5 to 8).
+storage is in, in both backends, and so is the statistical test of
+time, `@ct_test` (§8.5); the library's constant-time packages are not
+yet written over secrets (docs/secrets.md, steps 6 to 8).
 
 ## 5. Strings
 
@@ -1941,6 +1942,27 @@ detail the type does not expose.
   a reader cannot tell apart may differ in bytes, and then they
   differ: `unicode.normalize` makes them the same when the program
   asks, and `unicode.graphemes` counts what the reader counts.
+
+### 5.4 Command literals
+
+A command literal, `cmd"..."` (SYNTAX §19b), is a value of type
+`process.Pipeline` and needs `import "os/process"`; building it runs
+nothing, and its methods run it (§8.2, docs/commands.md). Its text is
+split into stages, words and redirections when the program is
+compiled, from the text alone: a value interpolated is one argument
+(`{x}`) or one per element (`{..xs}`), and is never split, expanded,
+or read as an operator, and no shell runs. So no value can become an
+option it was not written as, a second command or a redirection. An
+interpolation takes what an f-string takes; a list, an array or a
+slice written `{x}` is refused with `{..x}` as the fix. The
+interpolations are evaluated left to right when the literal is
+reached, each formatted as an f-string formats it; an empty value is
+an empty argument, and one that holds a NUL fails when the pipeline
+starts. The program is found as `process.Command` finds it, on PATH
+unless the word holds a slash. A literal is lowered to calls of
+`process.command` and `process.pipeline`, so it may stand wherever
+their results may, a package-level `let` included, and it is a use of
+the `process` capability where its pipeline is run.
 
 ## 6. Concurrency
 
@@ -2817,7 +2839,11 @@ weekends a calendar of a weekend alone, which covers every day;
 is_business, is_holiday and holidays answer about a day, and every
 question about a day outside the range is OutOfRange, an error
 rather than a guess; join is closed when either calendar is, over the
-days both cover); `net` (TCP and UDP, with a stop channel on a listener or connection
+days both cover; adjust moves a day by a Roll, Unadjusted, Following,
+ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
+is the nth business day after a day, the day itself not counted, and
+business_days_between counts as NumPy's busday_count, the first day
+counted and the last not); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
@@ -2830,7 +2856,9 @@ fails as under pipefail with the first stage that failed, a stage
 before the last that SIGPIPE ended not counted, as an Error: NotFound,
 Io, or Exit with the status and the last 4 KiB of the stage's standard
 error, which is copied to the program's own as it arrives; an argument
-holding a NUL is refused; docs/commands.md);
+holding a NUL is refused; a stage that cannot open a file of its
+streams is Io, naming the file; a Pipeline is written as a command
+literal, cmd"a {x} | b > {f}", §5.4; docs/commands.md);
 `context` (a tree of cancellation: background, with_cancel,
 with_deadline, with_timeout, done as a select arm, cancel, err,
 remaining; a context copies and crosses tasks; one with a deadline that
@@ -3689,6 +3717,24 @@ ends in, so the tests run it from then on. `-fuzztime=D` stops after
 D; without it, fuzzing goes on until an input fails. Fuzzing is not yet
 available on Windows, where the corpus still runs with the tests.
 
+A timing test is a `@ct_test(N)` function, N an integer literal from 1
+to 2^20, with one `string` parameter, the input, and a result as a
+`@test` has. The tests run it twice, on N zero bytes and on N random
+ones. `deox test -ct DIR` then times each in a process of its own, as
+the benchmarks are, built as `deox build` builds: on inputs of the two
+classes, the class of each call chosen at random and the inputs of a
+round of calls made before the first is timed, it reads the processor's
+cycle counter around each call (`rdtsc` on amd64, `cntvct_el0` on
+arm64, the monotonic clock elsewhere), drops the times above the
+slowest tenth of the first ten thousand calls, and compares the classes
+by Welch's t-test. The test fails when |t| exceeds 10, as dudect takes
+a leak to show, and passes when `-cttime=D` (ten seconds by default)
+runs out first; an error the function returns fails it too. A pass is
+evidence about this machine, not a proof, and a busy machine fails what
+a quiet one passes, which is why the timing is asked for. It is the
+check of time behind the rules of secrets (§4.6); the targets without
+the hosted runtime run no timing tests.
+
 A test may run under the simulated scheduler (§6.2), once per seed.
 `deox test -sched=seed:N DIR` runs every test under the seed `N`, and
 `-sched=seeds:K` under each of the seeds 1 to `K`. A test written
@@ -3934,8 +3980,14 @@ leaves the process's signals to its host: it does not ignore
 `SIGPIPE` as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
 `SIGPIPE` is the process's, with `SO_NOSIGPIPE` on each connection),
-fails with an error without the host's handler seeing it. A shared library (`c-shared`) and the targets of
-phones are docs/mobile.md's later steps.
+fails with an error without the host's handler seeing it.
+`-buildmode=c-shared` writes a shared library instead (`libNAME.so`,
+`libNAME.dylib` on Darwin), every object position-independent, with
+the same header: it makes visible its exports and nothing of the
+runtime's, so that two libraries in one process each have their own,
+and a C function it declares and does not define is the host's, found
+when the library is loaded. The targets of phones are docs/mobile.md's
+later steps.
 
 ## 10. Compiler and toolchain
 
@@ -4261,7 +4313,8 @@ phones are docs/mobile.md's later steps.
   lead the compiler's flags, so `$DEOX_CFLAGS` can take one back;
   `deox build -hardening=off` leaves them all out. A library
   (`-buildmode=c-archive`) gets the compile flags alone, `-fPIC`
-  for `-fPIE`, and the tests
+  for `-fPIE`; a shared one (`c-shared`) the link's too, but for
+  `-pie`; and the tests
   that `internal/testrun` builds get none.
 - **Language server** (`internal/lsp`, `deox lsp`). The Language
   Server Protocol over standard input and output, with the JSON-RPC
