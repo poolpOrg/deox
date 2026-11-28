@@ -1,8 +1,8 @@
 # Literals for user types: a design sketch
 
 Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, the rest is not decided; the *Done*
-paragraphs say what was built and how it is tested. It is
+would be built" are done, steps 3 to 6 are not built and not decided;
+the *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether a literal can become a value of a library's
 type, a decimal, a big integer, a rational, exactly and with its
 errors found when the program is built, and what that asks of the
@@ -25,7 +25,8 @@ instead goes through a double: `from_f64` gives back the shortest text
 that reads as that double, which is 19.99 here and is not for a
 literal of more than sixteen digits, and its documentation says that a
 float is a lossy input. The literal `19.99` itself is refused:
-`cannot use untyped float constant as decimal.Decimal in let`.
+`cannot use untyped float constant as decimal.Decimal in let`, now
+with a hint to give the type a `from_literal` (step 2).
 
 The people this serves:
 
@@ -54,7 +55,12 @@ untyped (SPEC §4.2): the context decides what a literal is, and the
 context is a type the checker knows. What is missing is a way for a
 library's type to be that context.
 
-## What the checker does today
+## What the checker did before step 1
+
+This section is the checker as the sketch found it; step 1 changed it,
+as its *Done* paragraph says, and the four lines below now give 4,
+the error that 300 does not fit in `u8`, the same `u128` and the same
+`f64`.
 
 An untyped constant is a kind, not a value. `types.Basic` has the
 kinds `UntypedInt`, `UntypedFloat`, `UntypedRune` and `UntypedNil`
@@ -123,11 +129,14 @@ value of its type. `0.1 + 0.2` as an `f64` becomes the double nearest
 0.3, not the sum of two rounded doubles, as in Go. That is a change a
 program can see, and the test of step 1 shows it.
 
-Constants are bounded: an integer of more than 65536 bits, or a
-rational whose numerator or denominator has more, is an error, so
-`1 << 100000000` cannot make the checker allocate without end. A 4096
-bit modulus is well inside. Division by zero in a constant is an error
-where it is written.
+Constants are bounded, so that `1 << 100000000` cannot make the
+checker allocate without end. As step 1 built it, an integer constant
+of more than 512 bits is an error (the sketch proposed 65536; a 4096
+bit modulus needs the bound raised), and a float constant whose
+numerator or denominator passes 8192 bits is left to run time, where
+float arithmetic does not trap. An integer division by zero in a
+constant is an error where it is written; a float one is left to run
+time, which gives an infinity.
 
 The `**` operator is proposed separately, in docs/operators.md. On
 constants it is exact: `2 ** 200` is an integer, `2 ** -1` a rational
@@ -218,10 +227,12 @@ let n = big * 3 + 1                               // the literals adapt; a.mul(b
 ```
 
 The last line is §3.3's rule carried one step further. Today `big * 3`
-is refused (`untyped int constant cannot be used as bigint.Int`):
-`binary` (internal/checker/expr.go) tries a user operator only when
-both operands are typed and identical. The literal takes the other
-operand's type first, then the operator is the method call it was.
+does not adapt the literal: a number beside a value, `v * k`, calls the
+type's `scale` method (docs/operators.md), and `bigint.Int` has none,
+so it is refused saying so. An operator of the type itself is tried by
+`binary` (internal/checker/expr.go) only when both operands are typed
+and identical. The literal takes the other operand's type first, then
+the operator is the method call it was.
 
 The standard library has no rational type. One, over `bigint.Int`,
 would take `literal.Rational`, and `let x: Rational = 1/3` would be one
@@ -276,16 +287,20 @@ A constant of the wrong kind is refused before anything runs:
 
 ```
 curve.dx:9:22: 1.5 is not an integer, and bigint.Int takes integer literals (its from_literal takes a literal.Integer); write an integer, or divide at run time
-shop.dx:12:30: 1/3 has no exact decimal, and decimal.Decimal takes decimal literals; write the digits you mean, 0.3333, or divide at run time with a scale and a rounding: decimal.one().div(decimal.from_int(3), 4, decimal.Rounding.HalfEven)?
+shop.dx:12:30: 1 / 3 has no exact decimal, and decimal.Decimal takes decimal literals (its from_literal takes a literal.Decimal); write the digits you mean, or divide at run time
 ```
 
-A type with no `from_literal` keeps today's message, with the fix
-added: `untyped float constant cannot be used as Money; give Money a
-from_literal function (docs/literals.md), or convert with a function
-of its package`. A constant that is too large for a built-in type,
-`let a: u8 = 200 + 100`, becomes `the constant 300 does not fit in u8,
-which holds 0 to 255`, the message a lone literal gets today, at build
-time instead of a trap.
+Step 2 gives these two messages as shown. The second does not spell
+out the division at run time, `decimal.one().div(decimal.from_int(3),
+4, decimal.Rounding.HalfEven)?`, as the sketch first proposed.
+
+A type with no `from_literal` keeps its message, with the fix added
+(step 2): `cannot use untyped float constant as Money in let; give
+Money a from_literal function (docs/literals.md), or convert with a
+function of its package`. A constant that is too large for a built-in
+type, `let a: u8 = 200 + 100`, is `the constant 300 does not fit in
+u8, which holds 0 to 255; use u16, which holds it`, the message a lone
+literal gets, at build time instead of a trap (step 1).
 
 ## The type system
 
@@ -376,18 +391,24 @@ Each step stands alone, with its own test:
    for a number or a number for a string, each refused with the message
    above; a `from_literal` that is not `pub` is refused from another
    package. A constant of the right kind is refused too, saying that
-   the conversion at build time is step 3, which waits for
-   docs/consteval.md's evaluator. A type with no `from_literal` keeps
-   its message, with the hint to add one. Tested by err/literal.dx,
+   the conversion at build time, step 3, is not built yet. A type with
+   no `from_literal` keeps its message, with the hint to add one. Tested by err/literal.dx,
    `TestLiteralPub` over testdata/modules/litpub, and std/literal's
    tests.
 3. **Conversion at build time.** A literal where a type with
    `from_literal` is wanted is evaluated by docs/consteval.md's
    evaluator; an `Err` is the compile error above; the value is
    recorded for the backends. A `from_literal` the evaluator cannot
-   run is refused at its declaration. Waits for that evaluator.
-   Touches internal/checker (the places a literal adapts: `sameType`,
-   `literalTakes`, `retypeLiteral`). Test: a Decimal of 38 digits
+   run is refused at its declaration. docs/consteval.md's evaluator
+   exists since its step 1, but runs only on a package-level `let` and
+   only as an optimization. This step waits for it to run at a literal,
+   where a value it cannot compute is an error (consteval's step 2 asks
+   the same for `const`); for strings and the compile-time heap
+   (consteval's step 5), since every shape carries its digits as a
+   `string` and `from_literal` parses them; and for 128-bit integers,
+   a `decimal.Decimal`'s coefficient, where the evaluator stops at 64
+   bits. Touches internal/checker (the places a literal adapts:
+   `sameType`, `literalTakes`, `retypeLiteral`). Test: a Decimal of 38 digits
    accepted and of 39 refused with the library's message; the
    evaluator's step budget reached by a hostile `from_literal`.
 4. **Values as data.** `constVal` holds 128-bit integers, which it
