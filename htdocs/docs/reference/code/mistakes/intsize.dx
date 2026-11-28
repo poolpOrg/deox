@@ -1,5 +1,0 @@
-fn main() {
-    let xs = [1, 2, 3]
-    let i: int = 1
-    print(f"{xs[i]}")
-}

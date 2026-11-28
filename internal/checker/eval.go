@@ -678,6 +678,9 @@ func (k intKind) arith(op token.Kind, a, b uint64) (uint64, string) {
 // one that does not fit.
 func (k intKind) intOp(name string, a, b uint64) (r uint64, fits bool) {
 	mode, op, _ := IntOp(name)
+	if op == "pow" {
+		return k.pow(mode, a, b)
+	}
 	x, y := k.big(a), k.big(b)
 	n := new(big.Int)
 	switch op {
@@ -701,6 +704,41 @@ func (k intKind) intOp(name string, a, b uint64) (r uint64, fits bool) {
 				return k.norm(uint64(1) << (k.bits - 1)), true
 			}
 			return 0, true
+		}
+		if k.signed {
+			return uint64(1)<<(k.bits-1) - 1, true
+		}
+		return k.norm(math.MaxUint64), true
+	}
+	return 0, false
+}
+
+// pow is T.pow(a, e) and its kin, with e a u64: false when it does
+// not fit, or when the trapping one traps.
+func (k intKind) pow(mode string, a, e uint64) (uint64, bool) {
+	x := k.big(a)
+	mod := new(big.Int).Lsh(big.NewInt(1), uint(k.bits))
+	// The low bits, from an exponentiation modulo 2^bits.
+	low := new(big.Int).Exp(new(big.Int).Mod(x, mod), new(big.Int).SetUint64(e), mod)
+	wrapped := k.norm(low.Uint64())
+	fits := true
+	if x.CmpAbs(big.NewInt(1)) > 0 {
+		// |x| >= 2: past 2^64 the true power fits none of the kinds.
+		if e > 64 {
+			fits = false
+		} else {
+			_, fits = k.fromBig(new(big.Int).Exp(x, new(big.Int).SetUint64(e), nil))
+		}
+	}
+	if fits {
+		return wrapped, true
+	}
+	switch mode {
+	case "wrapping":
+		return wrapped, true
+	case "saturating":
+		if x.Sign() < 0 && e%2 == 1 {
+			return k.norm(uint64(1) << (k.bits - 1)), true
 		}
 		if k.signed {
 			return uint64(1)<<(k.bits-1) - 1, true
@@ -1372,12 +1410,19 @@ func (ev *evaluator) intOpCall(x *ast.CallExpr, ci *CallInfo) *Value {
 	if !ok || len(ci.Args) != 2 {
 		return ev.fail(x, "%s.%s is not evaluated at build time yet", t, ci.Conv)
 	}
-	a, b := ev.expr(ci.Args[0], t), ev.expr(ci.Args[1], t)
+	mode, op, _ := IntOp(ci.Conv)
+	bt := t
+	if op == "pow" {
+		bt = types.Typ[types.U64]
+	}
+	a, b := ev.expr(ci.Args[0], t), ev.expr(ci.Args[1], bt)
 	if a == nil || b == nil {
 		return nil
 	}
 	r, fits := k.intOp(ci.Conv, a.Bits, b.Bits)
-	mode, _, _ := IntOp(ci.Conv)
+	if mode == "" && !fits {
+		return ev.fail(x, "a power overflows")
+	}
 	if mode != "checked" {
 		return &Value{Bits: r}
 	}

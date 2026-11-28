@@ -1634,6 +1634,16 @@ language pleasant to write.
   `u8.saturating_add(a, b)` clamps to the type's range, and
   `i32.checked_sub(a, b)` is an `Option[i32]`, `None` where the others
   would differ from the true result. Both operands have the type named.
+- An integer power is named on the type too: `i64.pow(x, n)` is `x`
+  multiplied by itself `n` times, `1` for `n == 0`, and traps on
+  overflow as `*` does; `wrapping_pow`, `saturating_pow` and
+  `checked_pow` are its forms that do not trap, as for the other
+  arithmetic. The exponent is a `u64`, so a signed one is converted,
+  `n as u64`, which traps on a negative `n` (§4.4). A number with a
+  unit (§3.3) has no power, as the power's unit would not be the
+  base's, and a `Secret[T]` (§4.6) has none either, as the power is a
+  loop over the exponent's bits. `math.ipow(b, e)` is `int.pow(b, e as
+  u64)`.
 - Negating the smallest value of a signed type traps, as subtracting it
   from zero does; `-128` written as an `i8` is a constant, not a negation.
 - **Integers of different types compare by value.** `==`, `!=`, `<`,
@@ -1800,8 +1810,8 @@ output, except through `declassify(s)`, the prelude function that
 gives the `T` inside. Code that handles keys is held by the checker to
 the rules constant-time code is written by (docs/secrets.md):
 
-- `& | ^ ~` on secrets, the wrapping forms of §4.3, and shifts by a
-  public count give secrets. A shift by a secret count is an error.
+- `& | ^ ~` on secrets, the wrapping forms of §4.3 but the power, and
+  shifts by a public count give secrets. A shift by a secret count is an error.
 - `+ - *` and unary `-` on a secret are errors, whose message gives the
   wrapping form: the trap is a branch on the operands. So are the
   checked and saturating forms.
@@ -2029,10 +2039,22 @@ returns a copy. `s.wait()` takes the scope by own, parks until
 every child has ended, and returns `Ok` or the first error a child
 returned; the first child to fail cancels its siblings, and the errors
 after it are dropped. `h.take()` takes the handle by own and returns the
-child's value; it panics when the child failed or has not ended, so it
-is called after `s.wait()?`. A block left without `wait`, by `?`,
-`return`, `break` or `continue`, runs the scope's destructor, which
-cancels the children, waits for them and drops what they returned.
+child's value, and is called after `s.wait()?`. A block left without
+`wait`, by `?`, `return`, `break` or `continue`, runs the scope's
+destructor, which cancels the children, waits for them and drops what
+they returned. The checker holds a scope to four rules, each refusal
+saying what to write. A `Scope` is bound only by `with`: not by `let`,
+not by an `own` parameter, not in a field; a function that starts
+tasks in its caller's scope takes the scope by borrow. Every path that
+falls off the end of the `with` body has called `s.wait()`; the paths
+that leave by `?`, `return`, `break`, `continue` or a panic need not.
+`h.take()` of a handle bound from `s.start`, or called on the `start`
+itself, is refused where some path to it has not waited; a handle the
+checker does not trace to its scope, one kept in a list, panics at
+run time when its child failed or has not ended. And
+`task.Scope[E].new()` needs `task.Error` to lift into `E` (§7.2): `E`
+is `Error`, or an enum with a variant whose one payload is
+`task.Error`, so that a cancellation has somewhere to go.
 Cancellation is seen by asking: `task.check()` returns
 `Err(task.Error.Cancelled)` in a task of a cancelled scope and
 `task.cancelled()` says so as a bool, both false outside a scope; no
@@ -2040,9 +2062,8 @@ parking operation observes it yet. A child's result and error need not
 be shareable: a child is taken off its scope's count only once it has
 returned, collected its cycles and dropped its closure, so when `wait`
 returns nothing of the child refers to what it handed over. Not built
-yet: the static checks on `wait` and `take`, cancellation at park
-points, deadlines and nesting, and borrowing from the enclosing frame
-(docs/scopes.md, steps 2 to 7).
+yet: cancellation at park points, deadlines and nesting, and borrowing
+from the enclosing frame (docs/scopes.md, steps 3 to 7).
 
 **`@noblock` is a checked promise that a function never parks.** A
 function declared `@noblock` (SYNTAX.md §16) may reach nothing that
