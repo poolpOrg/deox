@@ -3748,6 +3748,8 @@ Calling C is a first-class, zero-marshalling operation:
 - A foreign function is declared with its C signature and called directly.
 - A struct marked as C-layout has exactly the layout the platform C ABI gives
   it, so it can be passed to and received from C by pointer or by value.
+  A struct of floats only, as SDL3's `SDL_FPoint` is, is passed as C
+  passes it, in floating-point registers where the ABI says so.
   `@c @packed` asks for every field at the next byte, as C's `packed`
   attribute does, and `@c @align(n)` for an alignment of n bytes; a
   field of a packed struct is a number, a bool, a raw pointer or a value
