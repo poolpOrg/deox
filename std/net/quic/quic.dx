@@ -18,8 +18,6 @@
 // Packet protection, the handshake and the connection are the later
 // steps of docs/quic.md.
 
-@build(os != "none" && os != "wasi")
-
 import "encoding/binary"
 
 /// The version this package speaks, QUIC version 1.

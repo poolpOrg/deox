@@ -3,8 +3,6 @@
 // the packet number itself, so a header is parsed as far as can be
 // read before the keys are applied, and where the rest begins is kept.
 
-@build(os != "none" && os != "wasi")
-
 import "encoding/binary"
 
 /// What a packet is, by its header.
