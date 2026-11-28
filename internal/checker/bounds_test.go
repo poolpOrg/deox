@@ -152,6 +152,59 @@ fn bumped(i: mut size) -> bool {
     i += 1
     return false
 }
+fn pairs(xs: List[int]) -> int {
+    mut i: size = 0
+    mut s = 0
+    while i + 1 < xs.len() {
+        s += xs[i] + xs[i + 1]                  // proven
+        s += xs[i + 2]                          // checked
+        i += 2
+    }
+    return s
+}
+fn minus(xs: List[int], i: size) -> int {
+    if i < xs.len() - 2 { return xs[i + 2] }    // proven
+    if i <= xs.len() - 2 { return xs[1 + i] }   // proven
+    if i <= xs.len() - 2 { return xs[i + 2] }   // checked
+    return 0
+}
+fn windows(xs: List[int]) -> int {
+    mut s = 0
+    for i in 0..xs.len() - 1 { s += xs[i + 1] - xs[i] }   // proven
+    for i in 0..=xs.len() - 3 { s += xs[i + 2] }          // proven
+    for i in 0..xs.len() - 1 { s += xs[i + 2] }           // checked
+    return s
+}
+fn copied(xs: List[int], i: size) -> int {
+    if i < xs.len() {
+        let j = i
+        mut k: size = 0
+        k = j
+        return xs[j] + xs[k]                    // proven
+    }
+    return 0
+}
+fn copied_then_changed(xs: List[int], i: size) -> int {
+    if i < xs.len() {
+        mut j = i
+        j += 1
+        return xs[j]                            // checked
+    }
+    return 0
+}
+fn copy_outlives(xs: List[int], i: size) -> int {
+    mut n = i
+    if n < xs.len() {
+        let j = n
+        n += 5
+        return xs[j]                            // proven
+    }
+    return 0
+}
+fn offset_low(xs: List[int], i: size) -> int {
+    if i + 3 < xs.len() { return xs[i + 4] }    // checked
+    return 0
+}
 fn main() { }
 `
 	info, errs := checkSource(t, src)

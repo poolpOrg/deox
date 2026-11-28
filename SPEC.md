@@ -190,14 +190,18 @@ fail, which changes nothing a program can observe. The proofs are:
   on a `[16]T`;
 - `xs[xs.len() - k]` for a constant `k` of at least 1, since the
   subtraction traps below zero;
-- an index variable `v` that something known bounds where the index is
-  evaluated: `v < c` with `c` no greater than the length of the fixed
-  array, or `v < xs.len()` of the collection `xs` indexed. A
-  `for v in lo..hi` loop says so in its body, as do the tests that
-  guard code: the body of `if v < xs.len()` and of
-  `while v < xs.len()`, the right of `v < xs.len() && ..`, the code
-  after `if v >= xs.len() { return }`, and `v <= xs.len() - 1` as
-  well as `v < xs.len()`.
+- an index variable `v`, or `v + j` for a constant `j`, that something
+  known bounds where the index is evaluated: `v + k < c` with `c` no
+  greater than the length of the fixed array, or `v + k < xs.len()` of
+  the collection `xs` indexed, for a constant `k` of at least `j`
+  (`k` is 0 when the test is on `v` itself). A `for v in lo..hi` loop
+  says so in its body, as do the tests that guard code: the body of
+  `if v < xs.len()` and of `while v + 1 < xs.len()`, the right of
+  `v < xs.len() && ..`, the code after `if v >= xs.len() { return }`.
+  `v < xs.len() - k` says `v + k < xs.len()`, as
+  `for v in 0..xs.len() - k` does, since the subtraction traps when
+  `xs` is shorter than `k`; `v <= xs.len() - k` and `..=` say one
+  less. `let w = v` and `w = v` give `w` what is known of `v` there.
 
 What a test says holds from the test to the first statement that could
 change `v` or the length of `xs`: an assignment to either, `&v` or
@@ -205,8 +209,8 @@ change `v` or the length of `xs`: an assignment to either, `&v` or
 reads its bound once, so a bound on a length holds only if the body
 does not change that length. A variable that a closure changes, a
 package-level one or a `mut` parameter has no facts. An index computed
-from the variable (`a[i + 1]`), a bound that is another variable, a
-test on another collection: each keeps its check.
+from the variable otherwise (`a[i - 1]`, `a[2 * i]`), a bound that is
+another variable, a test on another collection: each keeps its check.
 
 An index the source proves out of range is an error, not a check that
 will trap: a constant index or slice past the end of a fixed array; an

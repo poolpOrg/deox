@@ -21,11 +21,14 @@ import (
 //     fixed array;
 //   - xs[xs.len() - k] for a constant k of at least 1: the subtraction
 //     traps when it would go below zero;
-//   - an index variable v with a fact about it where the index is
-//     evaluated: v < c or v < xs.len(), from a `for v in lo..hi` loop or
-//     from a test that guards the code, `if v < xs.len() { .. }`,
-//     `while v < xs.len() { .. }`, the right of `v < n && ..`, or the
-//     code after `if v >= xs.len() { return }`.
+//   - an index variable v, or v + j for a constant j, with a fact about
+//     v where the index is evaluated: v + k < c or v + k < xs.len() for
+//     a constant k of at least j, from a `for v in lo..hi` loop or from
+//     a test that guards the code, `if v < xs.len() { .. }`,
+//     `while v + 1 < xs.len() { .. }`, `if v < xs.len() - 2 { .. }`, the
+//     right of `v < n && ..`, or the code after
+//     `if v >= xs.len() { return }`; `let w = v` and `w = v` give w the
+//     facts v has there.
 //
 // A fact holds from the test to the first statement that could change
 // v or the length of xs: an assignment to either, &v or &xs, a method
@@ -51,11 +54,14 @@ const (
 )
 
 // ixBound is one fact about an index variable: compared with a constant
-// c, or with the length of the collection of.
+// c, or with the length of the collection of. A below fact may be
+// about v + off: v + off < the bound, so that v + j is within it too
+// for every j up to off. An atLeast fact is about v itself.
 type ixBound struct {
 	kind boundKind
 	c    int64
 	of   *types.Var
+	off  int64
 	at   token.Pos // the test or the loop it comes from
 }
 
@@ -152,6 +158,18 @@ func copyFacts(f facts) facts {
 // after is what holds once s has run and control goes on to the next
 // statement: the test of an if whose other side leaves.
 func (p *boundsPass) after(s ast.Stmt, f facts) facts {
+	switch s := s.(type) {
+	case *ast.LetStmt:
+		if bp, ok := s.Pattern.(*ast.BindPat); ok && s.Value != nil {
+			return p.copyOf(p.c.info.Defs[bp], s.Value, f)
+		}
+		return f
+	case *ast.AssignStmt:
+		if s.Op == token.ASSIGN {
+			return p.copyOf(p.indexVar(s.LHS), s.RHS, f)
+		}
+		return f
+	}
 	is, ok := s.(*ast.IfStmt)
 	if !ok || is.Let != nil {
 		return f
@@ -164,6 +182,21 @@ func (p *boundsPass) after(s ast.Stmt, f facts) facts {
 		return p.cond(is.Cond, true, f)
 	}
 	return f
+}
+
+// copyOf gives w, just set to e, the facts of the index variable e
+// names: they are about the value, which w now holds.
+func (p *boundsPass) copyOf(w *types.Var, e ast.Expr, f facts) facts {
+	if w == nil || !p.stable(w) || !isUnsigned(w.Type) {
+		return f
+	}
+	v := p.indexVar(e)
+	if v == nil || v == w || len(f[v]) == 0 {
+		return f
+	}
+	n := copyFacts(f)
+	n[w] = append([]ixBound(nil), f[v]...)
+	return n
 }
 
 // touchesAny reports whether s changes a variable the comparisons in
@@ -345,9 +378,11 @@ func (p *boundsPass) cond(e ast.Expr, truth bool, f facts) facts {
 // compare reads v op E, or E op v, for an index variable v.
 func (p *boundsPass) compare(x *ast.BinaryExpr, truth bool, f facts) facts {
 	op := x.Op
-	v, other := p.indexVar(x.X), x.Y
+	v, off := p.indexVarOff(x.X)
+	other := x.Y
 	if v == nil {
-		v, other = p.indexVar(x.Y), x.X
+		v, off = p.indexVarOff(x.Y)
+		other = x.X
 		op = map[token.Kind]token.Kind{token.LSS: token.GTR, token.LEQ: token.GEQ, token.GTR: token.LSS, token.GEQ: token.LEQ}[op]
 	}
 	if v == nil || p.touches(x, v) {
@@ -356,19 +391,24 @@ func (p *boundsPass) compare(x *ast.BinaryExpr, truth bool, f facts) facts {
 	if !truth {
 		op = map[token.Kind]token.Kind{token.LSS: token.GEQ, token.LEQ: token.GTR, token.GTR: token.LEQ, token.GEQ: token.LSS}[op]
 	}
+	// v + off op E: the addition traps rather than wrap, so where the
+	// test was reached v + off is that sum. What is below a bound is
+	// kept with its offset; what is at least one only for v itself.
 	at := x.At
 	if c, ok := p.constInt(other); ok {
 		switch op {
 		case token.LSS:
-			return f.with(v, ixBound{kind: below, c: c, at: at})
+			return f.with(v, ixBound{kind: below, c: c, off: off, at: at})
 		case token.LEQ:
 			if c < math.MaxInt64 {
-				return f.with(v, ixBound{kind: below, c: c + 1, at: at})
+				return f.with(v, ixBound{kind: below, c: c + 1, off: off, at: at})
 			}
 		case token.GEQ:
-			return f.with(v, ixBound{kind: atLeast, c: c, at: at})
+			if off == 0 {
+				return f.with(v, ixBound{kind: atLeast, c: c, at: at})
+			}
 		case token.GTR:
-			if c < math.MaxInt64 {
+			if off == 0 && c < math.MaxInt64 {
 				return f.with(v, ixBound{kind: atLeast, c: c + 1, at: at})
 			}
 		}
@@ -377,18 +417,25 @@ func (p *boundsPass) compare(x *ast.BinaryExpr, truth bool, f facts) facts {
 	if xs := p.lenOf(other); xs != nil && !p.touches(x, xs) {
 		switch op {
 		case token.LSS:
-			return f.with(v, ixBound{kind: below, of: xs, at: at})
+			return f.with(v, ixBound{kind: below, of: xs, off: off, at: at})
 		case token.GEQ, token.GTR:
-			return f.with(v, ixBound{kind: atLeast, of: xs, at: at})
+			if off == 0 {
+				return f.with(v, ixBound{kind: atLeast, of: xs, at: at})
+			}
 		}
 		return f
 	}
-	// v <= xs.len() - k for k >= 1: the subtraction traps below zero,
-	// so v < xs.len().
-	if xs, k := p.lenMinus(other); xs != nil && k >= 1 && !p.touches(x, xs) {
+	// v + off < xs.len() - k: the subtraction traps below zero, so
+	// v + off + k < xs.len(); and v + off <= xs.len() - k for k >= 1
+	// is v + off + k - 1 < xs.len().
+	if xs, k := p.lenMinus(other); xs != nil && k >= 0 && !p.touches(x, xs) && off <= math.MaxInt64-k {
 		switch op {
-		case token.LSS, token.LEQ:
-			return f.with(v, ixBound{kind: below, of: xs, at: at})
+		case token.LSS:
+			return f.with(v, ixBound{kind: below, of: xs, off: off + k, at: at})
+		case token.LEQ:
+			if k >= 1 {
+				return f.with(v, ixBound{kind: below, of: xs, off: off + k - 1, at: at})
+			}
 		}
 	}
 	return f
@@ -420,8 +467,16 @@ func (p *boundsPass) rangeFacts(s *ast.ForStmt, f facts) facts {
 	if xs := p.lenOf(r.Hi); xs != nil && !r.Inclusive && !p.touches(s.Body, xs) && !p.touches(r, xs) {
 		return f.with(v, ixBound{kind: below, of: xs, at: s.At})
 	}
-	if xs, k := p.lenMinus(r.Hi); xs != nil && k >= 1 && r.Inclusive && !p.touches(s.Body, xs) && !p.touches(r, xs) {
-		return f.with(v, ixBound{kind: below, of: xs, at: s.At})
+	// ..xs.len() - k: v + k < xs.len(); ..=xs.len() - k, k >= 1:
+	// v + k - 1 < xs.len(). The subtraction trapped before the first
+	// round if xs was shorter than k.
+	if xs, k := p.lenMinus(r.Hi); xs != nil && k >= 0 && !p.touches(s.Body, xs) && !p.touches(r, xs) {
+		switch {
+		case !r.Inclusive:
+			return f.with(v, ixBound{kind: below, of: xs, off: k, at: s.At})
+		case k >= 1:
+			return f.with(v, ixBound{kind: below, of: xs, off: k - 1, at: s.At})
+		}
 	}
 	return f
 }
@@ -661,15 +716,21 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 		p.prove(x)
 		return
 	}
-	id, ok := idx.(*ast.Ident)
-	if !ok {
-		return
-	}
-	v, _ := p.c.info.Uses[id].(*types.Var)
+	v, j := p.indexVarOff(idx)
 	if v == nil {
-		return
+		id, ok := idx.(*ast.Ident)
+		if !ok {
+			return
+		}
+		v, _ = p.c.info.Uses[id].(*types.Var)
+		if v == nil {
+			return
+		}
 	}
 	for _, b := range f[v] {
+		if j != 0 {
+			break
+		}
 		switch {
 		case b.kind == atLeast && b.of == nil && isArray && b.c >= n:
 			p.c.errorf(idx.Pos(), "%s[%s] is out of range: %s is at least %d here (line %d), and %s has %d elements",
@@ -682,7 +743,7 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 		}
 	}
 	for _, b := range f[v] {
-		if b.kind != below {
+		if b.kind != below || j > b.off {
 			continue
 		}
 		if (b.of == nil && isArray && b.c <= n) || (b.of != nil && b.of == base) {
@@ -787,6 +848,26 @@ func (p *boundsPass) indexVar(e ast.Expr) *types.Var {
 		return nil
 	}
 	return v
+}
+
+// indexVarOff reads e as v + k, for an index variable v and a constant
+// k >= 0 on either side; a lone v is v + 0.
+func (p *boundsPass) indexVarOff(e ast.Expr) (*types.Var, int64) {
+	if v := p.indexVar(e); v != nil {
+		return v, 0
+	}
+	b, ok := unparenExpr(e).(*ast.BinaryExpr)
+	if !ok || b.Op != token.ADD {
+		return nil, 0
+	}
+	for _, pair := range [][2]ast.Expr{{b.X, b.Y}, {b.Y, b.X}} {
+		if v := p.indexVar(pair[0]); v != nil {
+			if k, isConst := p.constInt(pair[1]); isConst && k >= 0 {
+				return v, k
+			}
+		}
+	}
+	return nil, 0
 }
 
 // stable reports whether only the statements of this function, which
