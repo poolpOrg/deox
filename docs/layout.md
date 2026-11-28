@@ -1,6 +1,8 @@
 # Declarative binary layout: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is implemented. What it
+Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the *Done* paragraphs say
+what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
 §16 and SPEC §2.7 say what they are. It is written to find out how much hand-written shifting, masking
@@ -54,8 +56,8 @@ and the checker verifies it where it is written:
   field of an `@mmio` one.
 
 The attribute set is closed (SYNTAX.md §16), so each is added there.
-Field attributes do not exist yet (`ast.Field` has no `Attrs`);
-reflection's `@tag` needs them too, and whichever comes first adds them.
+Field attributes came with reflection's `@tag` (`ast.Field.Attrs`), and
+`@size` and `@offset` are in (step 1).
 
 ## Bit-field structs
 
@@ -214,12 +216,11 @@ assertion that disagrees is an error that gives the real figures. Had
 net/ip.dx:14:1: Ipv4Header is 24 bytes on the wire, and @size(20) says 20; its fields are at vihl 0, tos 1, total_len 2, id 4, frag 6, ttl 8, protocol 9, checksum 10, src 12, dst 16, options 20: remove the field that does not belong or correct @size
 ```
 
-For a `@c` struct the figures are the target's C layout, of which the
-checker knows nothing today: it accepts `@c` and reads it no further,
-and every struct is emitted with its fields in declaration order (SPEC
-§9). The LLVM backend computes C layouts already (`llGen.layoutOf`,
-checked by `_Static_assert` in its C unit); moved to `internal/types`,
-the same computation serves the checker.
+For a `@c` struct the figures are the target's C layout, which
+`types.LayoutOf` computes (internal/types/layout.go): the computation
+the LLVM backend laid out its IR by, checked by `_Static_assert` in
+its C unit, moved to `internal/types` so that the checker reads the
+same one (step 1).
 
 ## Register blocks
 
@@ -345,6 +346,26 @@ In order, each step shipping on its own:
    opaque. Test: checker cases for a wrong size and offset; `TestBind`
    with a packed struct, now opaque with its reason, and `@size` on
    every bound struct, the bindings still checking.
+
+   *Done.* `types.LayoutOf` in internal/types/layout.go is the C
+   layout of any type the backends lay out, moved out of the LLVM
+   backend, whose `layoutOf` now converts its result and asserts it as
+   before, so `TestLLVMBackend` holds the computation to the C
+   compiler's. `@size` and `@offset` join the closed set, and
+   `checkSizeOffset` in internal/checker/layout.go holds them to that
+   layout on a `@c` struct, with the real size and every field's
+   offset in the refusal, and refuses them on a struct without `@c`.
+   `deox bind` asks clang for the layout of every complete record it
+   binds (`readLayouts` in internal/bind/layout.go, a probe that
+   forces each with `sizeof` under `-fdump-record-layouts`, since the
+   `-complete` form dumps a record before a trailing attribute is
+   applied) and writes `@size(n)` on the struct and `@offset(n)` on
+   each field; packed structs were already bound `@c @packed` or
+   opaque, which stands. Tested by err/clayout.dx and ok/clayout.dx in
+   internal/checker/testdata, the latter run under both backends by
+   `TestPrograms` and `TestLLVMBackend`, and by `TestBind` and
+   `TestBindPacked`, whose bindings carry the assertions and still
+   check.
 2. **`@bits` structs**, with `_` fields, `from_bits` and `bits`, in
    `internal/parser`, `internal/checker/layout.go`, `internal/types`,
    `internal/cgen/gen.go`, `body.go` and `llvm*.go`. Test: `Pte` in

@@ -280,6 +280,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "ok 2\na quarter of 6: 3 is odd\n1 is odd\na quarter of -8: negative\n5\n",
 		},
 		{
+			file:    "clayout.dx",
+			wantOut: "2 5.5 9 10 3 -4\n",
+		},
+		{
 			file:    "operators.dx",
 			wantOut: "2 -1 0 -2 3\n-1 -6 0\n1000 1999 998001 15511210043330985984000000\ndrop balance\ndrop deposit\n123 1.5\n200 255 255\nscalars\n2 4 2 4 0.5 1\n  k\n  v\n  v\n  k\n  v\n  k\n3 6 0.5\n3 6\n2997 2997 5994\nend\ndrop y\ndrop x\n",
 		},
@@ -1402,6 +1406,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/matchmut.dx", must: true},
 		{file: "../checker/testdata/ok/matchmutelem.dx", must: true},
 		{file: "../checker/testdata/ok/params.dx", must: true},
+		{file: "../checker/testdata/ok/clayout.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
 		{file: "../checker/testdata/ok/memops.dx", must: true},

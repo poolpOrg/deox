@@ -412,7 +412,9 @@ func (l *llGen) scalarLayout(t types.Type) (int64, int64) {
 	return 8, 8
 }
 
-// layoutOf computes the layout of any type.
+// layoutOf computes the layout of any type: types.LayoutOf's, which the
+// checker reads too, in the backend's own form, asserted once per type
+// in the C unit.
 func (l *llGen) layoutOf(t types.Type) *llLayout {
 	if l.isScalar(t) {
 		s, a := l.scalarLayout(t)
@@ -424,160 +426,50 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 	}
 	lo := &llLayout{}
 	l.layouts[key] = lo
-	assert := true
-	record := func(fields []struct {
-		name string
-		t    types.Type
-	}) {
-		var off, align int64 = 0, 1
-		for _, f := range fields {
-			fl := l.layoutOf(f.t)
-			off = roundUp(off, fl.align)
-			lo.fields = append(lo.fields, llField{name: f.name, off: off, typ: f.t})
-			off += fl.size
-			if fl.align > align {
-				align = fl.align
-			}
-		}
-		if len(fields) == 0 {
-			off, align = 1, 1
-		}
-		lo.size, lo.align = roundUp(off, align), align
-	}
-	type nf = struct {
-		name string
-		t    types.Type
-	}
-	sizeT := types.Typ[types.Size]
-	ptrT := &types.Ptr{Elem: types.Typ[types.U8]}
-	switch x := t.(type) {
-	case *types.Basic:
-		switch x.Kind {
-		case types.String, types.Bytes:
-			record([]nf{{"buf", ptrT}, {"off", sizeT}, {"len", sizeT}})
-		default:
-			l.errorf("internal: no layout for %s", t)
-		}
-	case *types.Tuple:
-		var fs []nf
-		for i, e := range x.Elems {
-			fs = append(fs, nf{fmt.Sprintf("_%d", i), e})
-		}
-		record(fs)
-	case *types.Array:
-		el := l.layoutOf(x.Elem)
-		lo.elem, lo.elemT, lo.n = el, x.Elem, int64(x.Len)
-		lo.size, lo.align = el.size*int64(x.Len), el.align
-	case *types.Slice:
-		record([]nf{{"ptr", ptrT}, {"len", sizeT}})
-	case *types.Signature:
-		record([]nf{{"env", ptrT}, {"fn", ptrT}, {"drop", ptrT}})
-	case *types.Named:
-		switch u := x.Underlying().(type) {
-		case *types.Struct:
-			var fs []nf
-			for _, f := range u.Fields {
-				fs = append(fs, nf{fieldC(f.Name), f.Type})
-			}
-			record(fs)
-			if o := x.Origin(); o.Attrs["packed"] {
-				// Every field at the next byte, and the struct at any.
-				var off int64
-				for i, f := range fs {
-					lo.fields[i].off = off
-					off += l.layoutOf(f.t).size
-				}
-				if len(fs) == 0 {
-					off = 1
-				}
-				lo.size, lo.align = off, 1
-			}
-			if a := x.Origin().Align; a > lo.align {
-				lo.align = a
-				lo.size = roundUp(lo.size, a)
-			}
-		case *types.Enum:
-			var maxSize, maxAlign int64 = 0, 1
-			lo.variants = map[string][]llField{}
-			for _, v := range u.Variants {
-				if len(v.Fields) == 0 {
-					continue
-				}
-				var off, align int64 = 0, 1
-				var fields []llField
-				for i, f := range v.Fields {
-					fl := l.layoutOf(f.Type)
-					off = roundUp(off, fl.align)
-					fields = append(fields, llField{name: fieldName(f, i), off: off, typ: f.Type})
-					off += fl.size
-					if fl.align > align {
-						align = fl.align
-					}
-				}
-				size := roundUp(off, align)
-				lo.variants[v.Name] = fields
-				if size > maxSize {
-					maxSize = size
-				}
-				if align > maxAlign {
-					maxAlign = align
-				}
-			}
-			if maxAlign < 4 {
-				maxAlign = 4
-			}
-			if len(lo.variants) == 0 {
-				lo.size, lo.align = 4, 4
-			} else {
-				lo.unionOff = roundUp(4, maxAlign)
-				lo.size, lo.align = roundUp(lo.unionOff+maxSize, maxAlign), maxAlign
-			}
-		case *types.Interface:
-			record([]nf{{"box", ptrT}, {"vt", ptrT}})
-		case *types.Opaque:
-			switch x.Obj.Name() {
-			case "List":
-				record([]nf{{"items", ptrT}, {"len", sizeT}, {"cap", sizeT}})
-			case "Map":
-				record([]nf{{"ents", ptrT}, {"used", ptrT}, {"len", sizeT}, {"cap", sizeT}})
-			case "strbuf":
-				record([]nf{{"sb", &types.Tuple{Elems: []types.Type{ptrT, sizeT, sizeT}}}})
-			case "File", "Listener", "Conn", "Udp":
-				record([]nf{{"fd", types.Typ[types.I32]}, {"stop", ptrT}})
-			case "Fields":
-				record([]nf{{"s", types.Typ[types.String]}, {"pos", sizeT}})
-			case "Child":
-				i32 := types.Typ[types.I32]
-				record([]nf{{"pid", i32}, {"in_fd", i32}, {"out_fd", i32}, {"err_fd", i32}})
-			case "cstring":
-				record([]nf{{"p", ptrT}})
-			case "Mutex", "AtomicInt", "WaitGroup":
-				record([]nf{{"p", ptrT}})
-			default:
-				l.errorf("the llvm backend does not lay out %s yet", t)
-				assert = false
-			}
-		case *types.Basic, *types.Tuple, *types.Array, *types.Signature, *types.Named:
-			// A named type over another has that type's layout.
-			*lo = *l.layoutOf(u)
-		default:
-			l.errorf("internal: no layout for %s", t)
-			assert = false
-		}
-	default:
-		l.errorf("internal: no layout for %s", t)
-		assert = false
-	}
-	if lo.align == 0 {
-		// Unsupported or still being laid out: keep the arithmetic sane.
+	tl, err := types.LayoutOf(t)
+	if err != nil {
+		l.errorf("the llvm backend cannot lay out %s: %v", t, err)
 		lo.size, lo.align = 1, 1
-		if assert {
-			l.errorf("internal: %s lays out as nothing (a type that contains itself by value?)", t)
-			assert = false
+		return lo
+	}
+	*lo = l.fromLayout(tl)
+	l.assertLayout(t, lo)
+	// What the type holds is asserted too, once each: the C unit
+	// checks every type the IR lays out, reached through a field or
+	// not.
+	for _, f := range tl.Fields {
+		l.layoutOf(f.Type)
+	}
+	for _, fs := range tl.Variants {
+		for _, f := range fs {
+			l.layoutOf(f.Type)
 		}
 	}
-	if assert {
-		l.assertLayout(t, lo)
+	if tl.ElemT != nil {
+		l.layoutOf(tl.ElemT)
+	}
+	return lo
+}
+
+// fromLayout converts a layout of types into the backend's.
+func (l *llGen) fromLayout(tl *types.Layout) llLayout {
+	fields := func(fs []types.FieldLayout) []llField {
+		var out []llField
+		for _, f := range fs {
+			out = append(out, llField{name: f.Name, off: f.Off, typ: f.Type})
+		}
+		return out
+	}
+	lo := llLayout{size: tl.Size, align: tl.Align, fields: fields(tl.Fields), elemT: tl.ElemT, n: tl.N, unionOff: tl.UnionOff}
+	if tl.Elem != nil {
+		el := l.fromLayout(tl.Elem)
+		lo.elem = &el
+	}
+	if tl.Variants != nil {
+		lo.variants = map[string][]llField{}
+		for name, fs := range tl.Variants {
+			lo.variants[name] = fields(fs)
+		}
 	}
 	return lo
 }

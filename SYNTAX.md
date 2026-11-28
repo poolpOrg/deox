@@ -1096,6 +1096,7 @@ A file-level attribute is the first non-comment line of the file.
 @section(".text.boot") fn early() { }        // in that section of the object
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
+@c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @noblock fn poll(q: Queue) -> Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates; not checked yet
 @nopanic fn step(x: f32) -> f32 { }           // nothing it reaches can panic; not checked yet
@@ -1144,6 +1145,15 @@ it calls a callback (SPEC §9), and reads and writes the value. A value
 placed or exported is in the object with its value, which is a
 constant. An exported name is a C identifier, not starting with `dx`
 and not `main`, and is exported once in a program.
+
+`@size(n)` before a `@c` struct and `@offset(n)` before one of its
+fields state its C layout in bytes (docs/layout.md). Both are
+assertions and neither moves anything: the checker computes the layout
+C gives the struct and refuses an assertion that disagrees, with the
+real size and every field's offset in the message, so a struct written
+to match a format, a device or a C header is checked where it is
+declared. `deox bind` writes them on every struct it binds, from the
+layout clang reports. On a struct without `@c` they are refused.
 
 `@noblock`, `@noalloc`, `@nopanic` and `@realtime` are the checked
 effects of docs/effects.md: each promises something of the function

@@ -3024,7 +3024,11 @@ Calling C is a first-class, zero-marshalling operation:
   attribute does, and `@c @align(n)` for an alignment of n bytes; a
   field of a packed struct is a number, a bool, a raw pointer or a value
   of alignment 1, and `&` of a wider one is an error, since the pointer
-  would be misaligned.
+  would be misaligned. `@size(n)` on a `@c` struct and `@offset(n)` on
+  a field assert that layout in bytes: the checker computes the layout
+  C gives the struct, the same computation the LLVM backend lays out
+  its IR by and the C unit checks with `_Static_assert`, and refuses an
+  assertion that disagrees with the real figures (docs/layout.md).
 - `@export("name")` gives a top-level function with C's representation
   throughout, or a package-level value of one, a C symbol of that name,
   which C calls or reads; `@section("name")` puts a function or a
@@ -3076,9 +3080,12 @@ anonymous member, becomes opaque. One that is packed, under
 `#pragma pack` or given an alignment is bound as a `@c @packed` struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain `@c` struct when its layout is the natural
-one, and as an opaque one otherwise. What cannot be said at all, `long
-double` or an inline function, is left out with a comment, never
-guessed.
+one, and as an opaque one otherwise. Every struct bound with its
+fields carries `@size(n)`, and every field `@offset(n)`, from the
+layout clang reports (`-fdump-record-layouts`), so a layout the
+compiler would get wrong is an error at the binding and never a silent
+mismatch. What cannot be said at all, `long double` or an inline
+function, is left out with a comment, never guessed.
 
 **A header is a package.** `import "zlib.h"` binds the header the same
 way when the program is checked, as Zig's `@cImport` does, and checks

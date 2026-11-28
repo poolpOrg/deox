@@ -1,7 +1,9 @@
 package checker
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -138,18 +140,20 @@ func (c *Checker) checkExportName(a *ast.Attr, name string) {
 // type has its fields: both lay out a C struct, and a field of a packed
 // one may lie at any address, so it is a number, a pointer or a value
 // of alignment 1, which code reaches whole and never through a pointer
-// (checkPackedAddr).
+// (checkPackedAddr). Then @size(n) on the struct and @offset(n) on its
+// fields are held to the layout (checkSizeOffset).
 func (c *Checker) checkStructLayout(p *pkg, d *ast.StructDecl) {
 	packed, align := attrOf(d.Attrs, "packed"), attrOf(d.Attrs, "align")
-	if packed == nil && align == nil {
-		return
-	}
 	n := c.namedOf(p, d.Name)
 	if n == nil {
 		return
 	}
 	st, ok := n.Underlying().(*types.Struct)
 	if !ok {
+		return
+	}
+	defer c.checkSizeOffset(d, n)
+	if packed == nil && align == nil {
 		return
 	}
 	if !hasAttr(d.Attrs, "c") {
@@ -186,6 +190,84 @@ func (c *Checker) checkStructLayout(p *pkg, d *ast.StructDecl) {
 	n.Align = want
 }
 
+// attrInt is the n of @name(n), an integer literal, and whether there
+// is one.
+func attrInt(a *ast.Attr) (int64, bool) {
+	if a == nil || len(a.Args) != 1 {
+		return 0, false
+	}
+	lit, ok := a.Args[0].(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(stripUnderscores(lit.Lit), 0, 64)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+// checkSizeOffset holds @size(n) on a @c struct and @offset(n) on its
+// fields to the struct's C layout (docs/layout.md): both are
+// assertions, which never move anything, and one that disagrees is an
+// error that gives the real figures, so a struct written to match a
+// format, a device or a C header is checked where it is declared. On
+// any other struct they are refused: a struct without @c is laid out
+// as the compiler likes.
+func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
+	size := attrOf(d.Attrs, "size")
+	var offsets []*ast.Attr
+	for _, f := range d.Fields {
+		if a := attrOf(f.Attrs, "offset"); a != nil {
+			offsets = append(offsets, a)
+		}
+	}
+	if size == nil && len(offsets) == 0 {
+		return
+	}
+	if !hasAttr(d.Attrs, "c") {
+		a := size
+		if a == nil {
+			a = offsets[0]
+		}
+		c.errorf(a.At, "@%s states the C layout of a @c struct, and %s has none: write @c @size(n) struct %s, or remove it", a.Name, d.Name, d.Name)
+		return
+	}
+	lo, err := types.LayoutOf(n)
+	if err != nil {
+		c.errorf(d.At, "the layout of %s cannot be computed: %v", d.Name, err)
+		return
+	}
+	figures := func() string {
+		var parts []string
+		for _, f := range lo.Fields {
+			parts = append(parts, fmt.Sprintf("%s %d", strings.TrimPrefix(f.Name, "m_"), f.Off))
+		}
+		if len(parts) == 0 {
+			return "it has no fields"
+		}
+		return "its fields are at " + strings.Join(parts, ", ")
+	}
+	if size != nil {
+		if want, ok := attrInt(size); !ok {
+			c.errorf(size.At, "@size takes a size in bytes, an integer literal: @size(%d)", lo.Size)
+		} else if want != lo.Size {
+			c.errorf(size.At, "%s is %d bytes as C lays it out, and @size(%d) says %d; %s: remove the field that does not belong, or correct @size", d.Name, lo.Size, want, want, figures())
+		}
+	}
+	for i, f := range d.Fields {
+		a := attrOf(f.Attrs, "offset")
+		if a == nil || i >= len(lo.Fields) {
+			continue
+		}
+		if want, ok := attrInt(a); !ok {
+			c.errorf(a.At, "@offset takes an offset in bytes, an integer literal: @offset(%d)", lo.Fields[i].Off)
+		} else if want != lo.Fields[i].Off {
+			c.errorf(a.At, "field %s of %s is at byte %d as C lays it out, and @offset(%d) says %d; %s: correct @offset, or the fields before it", f.Name, d.Name, lo.Fields[i].Off, want, want, figures())
+		}
+	}
+}
+
 // packedField reports whether a value of type t may lie at any address
 // in a packed struct: a scalar, which code reads and writes whole, or a
 // value whose own alignment is 1.
@@ -216,48 +298,15 @@ func alignOne(t types.Type) bool {
 	return false
 }
 
-// naturalAlign is a struct's alignment as C lays it out without
-// attributes, for the types a @c struct holds; 1 where it cannot tell,
-// which asks nothing of @align.
+// naturalAlign is a struct's alignment as C lays it out, before its own
+// @align is applied; 1 where the layout cannot be computed, which asks
+// nothing of @align.
 func naturalAlign(t types.Type) int64 {
-	if n, ok := t.(*types.Named); ok && n.Origin().Align > 0 {
-		if n.Origin().Attrs["packed"] {
-			return n.Origin().Align
-		}
+	lo, err := types.LayoutOf(t)
+	if err != nil {
+		return 1
 	}
-	switch x := types.Underlying(t).(type) {
-	case *types.Basic:
-		switch x.Kind {
-		case types.U8, types.I8, types.Bool:
-			return 1
-		case types.U16, types.I16:
-			return 2
-		case types.U32, types.I32, types.F32, types.Rune:
-			return 4
-		case types.U128, types.I128:
-			return 16
-		}
-		return 8
-	case *types.Ptr, *types.Signature:
-		return 8
-	case *types.Array:
-		return naturalAlign(x.Elem)
-	case *types.Struct:
-		if n, ok := t.(*types.Named); ok && n.Origin().Attrs["packed"] {
-			return 1
-		}
-		a := int64(1)
-		for _, f := range x.Fields {
-			if fa := naturalAlign(f.Type); fa > a {
-				a = fa
-			}
-		}
-		if n, ok := t.(*types.Named); ok && n.Origin().Align > a {
-			a = n.Origin().Align
-		}
-		return a
-	}
-	return 1
+	return lo.Align
 }
 
 // checkFuncPlacement checks @section and @export on a function once its

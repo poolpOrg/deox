@@ -1,0 +1,58 @@
+// @size(n) on a @c struct and @offset(n) on its fields are assertions
+// about C's layout (docs/layout.md): one that disagrees is refused with
+// the real figures, and neither moves anything.
+import "ffi"
+
+@c @size(24) struct Point {
+    x: ffi.c_int
+    y: ffi.c_int
+    weight: ffi.c_double
+    @offset(16) tag: [4]u8
+}
+
+@c @size(20) struct Short {                         // ERROR "Short is 24 bytes as C lays it out, and @size(20) says 20; its fields are at x 0, y 4, weight 8, tag 16: remove the field that does not belong, or correct @size"
+    x: ffi.c_int
+    y: ffi.c_int
+    weight: ffi.c_double
+    tag: [4]u8
+}
+
+@c struct Misplaced {
+    a: u8
+    @offset(1) b: u32                               // ERROR "field b of Misplaced is at byte 4 as C lays it out, and @offset(1) says 1; its fields are at a 0, b 4, c 8: correct @offset, or the fields before it"
+    @offset(8) c: u16
+}
+
+@c @packed @size(5) struct Packed {
+    a: u8
+    @offset(1) b: u32
+}
+
+@c @align(16) @size(16) struct Aligned {
+    a: u8
+}
+
+@size(8) struct Plain {                             // ERROR "@size states the C layout of a @c struct, and Plain has none: write @c @size(n) struct Plain, or remove it"
+    a: u64
+}
+
+struct Loose {
+    @offset(0) a: u64                               // ERROR "@offset states the C layout of a @c struct, and Loose has none"
+}
+
+@c @size("8") struct Text {                         // ERROR "@size takes a size in bytes, an integer literal: @size(8)"
+    a: u64
+}
+
+@c struct Arg {
+    @offset(-1) a: u64                              // ERROR "@offset takes an offset in bytes, an integer literal: @offset(0)"
+}
+
+@c @size(0) struct Empty { }                        // ERROR "Empty is 1 bytes as C lays it out, and @size(0) says 0; it has no fields"
+
+@offset(4) fn nope() { }                            // ERROR "@offset belongs before a field, not before a function; remove it"
+
+fn main() {
+    let p = Point{ x: 1, y: 2, weight: 3.0, tag: [0, 0, 0, 0] }
+    discard p.x
+}

@@ -756,18 +756,7 @@ func (g *Gen) unsupported(what string) {
 // of Error) is spelled there with the same prefixes.
 
 // cIdent replaces what is not a letter, a digit or an underscore.
-func cIdent(s string) string {
-	var sb strings.Builder
-	for _, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
-			sb.WriteRune(r)
-		default:
-			sb.WriteByte('_')
-		}
-	}
-	return sb.String()
-}
+func cIdent(s string) string { return types.CIdent(s) }
 
 // fieldC is the C member for a struct field, a named payload field of a
 // variant, or an interface method's slot in a method table.

@@ -1,0 +1,44 @@
+// @size(n) and @offset(n) state the C layout of a @c struct, and the
+// checker holds them to the layout both backends give it: a nested
+// struct, a packed one, an aligned one and an array field, with the
+// figures C's own offsetof gives.
+import "ffi"
+
+@c @size(24) struct Point {
+    @offset(0) x: ffi.c_int
+    @offset(4) y: ffi.c_int
+    @offset(8) weight: ffi.c_double
+    @offset(16) tag: [4]u8
+}
+
+@c @packed @size(5) struct Header {
+    @offset(0) kind: u8
+    @offset(1) len: u32
+}
+
+@c @size(40) struct Record {
+    @offset(0) head: Header
+    @offset(8) point: Point
+    @offset(32) count: u64
+}
+
+@c @align(16) @size(16) struct Line {
+    @offset(0) a: u8
+    @offset(8) b: *ffi.c_void
+}
+
+@c @size(48) struct Mixed {
+    @offset(0) flag: bool
+    @offset(2) small: u16
+    @offset(4) f: f32
+    @offset(16) wide: u128
+    @offset(32) last: i64
+}
+
+fn main() {
+    let head = Header{ kind: 1, len: 2 }
+    let point = Point{ x: 3, y: 4, weight: 5.5, tag: [6, 7, 8, 9] }
+    let r = Record{ head: head, point: point, count: 10 }
+    let m = Mixed{ flag: true, small: 2, f: 1.5, wide: 3, last: -4 }
+    print(f"{r.head.len} {r.point.weight} {r.point.tag[3]} {r.count} {m.wide} {m.last}")
+}

@@ -2712,7 +2712,11 @@ it, so it can be passed to and received from C by pointer or by value.
 attribute does, and <code>@c @align(n)</code> for an alignment of n bytes; a
 field of a packed struct is a number, a bool, a raw pointer or a value
 of alignment 1, and <code>&amp;</code> of a wider one is an error, since the pointer
-would be misaligned.</li>
+would be misaligned. <code>@size(n)</code> on a <code>@c</code> struct and <code>@offset(n)</code> on
+a field assert that layout in bytes: the checker computes the layout
+C gives the struct, the same computation the LLVM backend lays out
+its IR by and the C unit checks with <code>_Static_assert</code>, and refuses an
+assertion that disagrees with the real figures (docs/layout.md).</li>
 <li><code>@export("name")</code> gives a top-level function with C's representation
 throughout, or a package-level value of one, a C symbol of that name,
 which C calls or reads; <code>@section("name")</code> puts a function or a
@@ -2762,9 +2766,12 @@ anonymous member, becomes opaque. One that is packed, under
 <code>#pragma pack</code> or given an alignment is bound as a <code>@c @packed</code> struct
 when clang places every field at the next byte and each field may lie
 at any address, as a plain <code>@c</code> struct when its layout is the natural
-one, and as an opaque one otherwise. What cannot be said at all, <code>long
-double</code> or an inline function, is left out with a comment, never
-guessed.</p>
+one, and as an opaque one otherwise. Every struct bound with its
+fields carries <code>@size(n)</code>, and every field <code>@offset(n)</code>, from the
+layout clang reports (<code>-fdump-record-layouts</code>), so a layout the
+compiler would get wrong is an error at the binding and never a silent
+mismatch. What cannot be said at all, <code>long double</code> or an inline
+function, is left out with a comment, never guessed.</p>
 <p><strong>A header is a package.</strong> <code>import "zlib.h"</code> binds the header the same
 way when the program is checked, as Zig's <code>@cImport</code> does, and checks
 what it declares as a package named after it, <code>zlib</code>, or the import's

@@ -44,7 +44,7 @@ func TestBind(t *testing.T) {
 		"@c struct demo_ctx { }",
 		"pub let DEMO_ERR: ffi.c_int = -1",
 		"pub let DEMO_BIG: ffi.c_int = 16",
-		"@c struct demo_point {\n    x: ffi.c_int\n    y: ffi.c_int\n    weight: ffi.c_double\n    tag: [4]ffi.c_uchar\n}",
+		"@c @size(24) struct demo_point {\n    @offset(0) x: ffi.c_int\n    @offset(4) y: ffi.c_int\n    @offset(8) weight: ffi.c_double\n    @offset(16) tag: [4]ffi.c_uchar\n}",
 		"extern \"c\" fn demo_open(path: *ffi.c_char, flags: ffi.c_int) -> *mut demo_ctx",
 		"extern \"c\" fn demo_read(c: *mut demo_ctx, buf: *mut ffi.c_void, n: ffi.c_size_t, got: *mut ffi.c_size_t) -> ffi.c_int",
 		"extern \"c\" fn demo_log(c: *mut demo_ctx, fmt: *ffi.c_char, ...) -> ffi.c_int",
@@ -91,12 +91,12 @@ func TestBindPacked(t *testing.T) {
 	}
 	text := out.String()
 	for _, want := range []string{
-		"@c @packed struct pk_attr {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
-		"@c @packed struct pk_pragma {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
-		"@c struct pk_plain {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
-		"@c struct pk_loose {\n    a: ffi.c_char\n    b: ffi.c_int\n}",
-		"@c struct pk_bytes {\n    a: ffi.c_char\n    b: ffi.c_char\n}",
-		"@c struct pk_nested {\n    tag: ffi.c_char\n    inner: pk_attr\n    pad: [3]ffi.c_uchar\n}",
+		"@c @packed @size(5) struct pk_attr {\n    @offset(0) a: ffi.c_char\n    @offset(1) b: ffi.c_int\n}",
+		"@c @packed @size(5) struct pk_pragma {\n    @offset(0) a: ffi.c_char\n    @offset(1) b: ffi.c_int\n}",
+		"@c @size(8) struct pk_plain {\n    @offset(0) a: ffi.c_char\n    @offset(4) b: ffi.c_int\n}",
+		"@c @size(8) struct pk_loose {\n    @offset(0) a: ffi.c_char\n    @offset(4) b: ffi.c_int\n}",
+		"@c @size(2) struct pk_bytes {\n    @offset(0) a: ffi.c_char\n    @offset(1) b: ffi.c_char\n}",
+		"@c @size(9) struct pk_nested {\n    @offset(0) tag: ffi.c_char\n    @offset(1) inner: pk_attr\n    @offset(6) pad: [3]ffi.c_uchar\n}",
 		"// Opaque here: it is under #pragma pack, so C does not lay it out as a @c struct is laid out. Use it through pointers.\n@c struct pk_two { }",
 		"// Opaque here: it has an alignment of its own, so C does not lay it out as a @c struct is laid out. Use it through pointers.\n@c struct pk_wide { }",
 		"// Opaque here: it is packed, and field p is struct pk_plain, which a @packed struct holds only at an address of its own alignment. Use it through pointers.\n@c struct pk_holds { }",

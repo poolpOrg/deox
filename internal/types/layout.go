@@ -1,0 +1,329 @@
+package types
+
+import (
+	"fmt"
+	"strings"
+)
+
+// The memory layout of a type as the C compiler lays out the C
+// definition the backends write for it (SPEC §9): sizes, alignments and
+// field offsets, on the 64-bit targets the compiler builds for. The
+// checker reads it to hold @size(n) and @offset(n) to the truth
+// (docs/layout.md), and the LLVM backend to lay out its IR, which the
+// C unit beside it checks with _Static_assert.
+
+// FieldLayout is one field of a laid-out record: its name as the C
+// struct names it, its offset in bytes, and its type.
+type FieldLayout struct {
+	Name string
+	Off  int64
+	Type Type
+}
+
+// Layout is the layout of one type.
+type Layout struct {
+	Size, Align int64
+	Fields      []FieldLayout // structs, tuples, builtin records
+	Elem        *Layout       // arrays
+	ElemT       Type
+	N           int64
+	UnionOff    int64                    // enums with payloads: where the payload union starts
+	Variants    map[string][]FieldLayout // enum variant fields, by variant name
+}
+
+// RoundUp rounds n up to a multiple of the alignment a.
+func RoundUp(n, a int64) int64 { return (n + a - 1) / a * a }
+
+// IsNiche reports whether an Option of t is represented as t itself,
+// with null for None: a handle, a weak handle, a channel or an arena
+// pointer, none of which is ever null when there.
+func IsNiche(t Type) bool {
+	n, ok := t.(*Named)
+	if !ok || n.Obj == nil || n.Obj.Name() != "Option" || n.Obj.Pkg == nil || n.Obj.Pkg.Name != "prelude" || len(n.Args) != 1 {
+		return false
+	}
+	switch n.Args[0].(type) {
+	case *Ref, *Weak, *Chan:
+		return true
+	case *Ptr:
+		return ArenaPtr(n.Args[0]) != nil
+	}
+	return false
+}
+
+// IsScalar reports whether values of t travel in registers: numbers,
+// bools, runes, raw pointers, handles and C function pointers.
+// Everything else is memory.
+func IsScalar(t Type) bool {
+	if IsNiche(t) {
+		return true
+	}
+	switch x := t.(type) {
+	case *Ptr, *Chan, *Ref, *Weak:
+		return true
+	case *Signature:
+		return x.Extern != ""
+	}
+	b, ok := Underlying(t).(*Basic)
+	if !ok {
+		return false
+	}
+	switch b.Kind {
+	case String, Bytes, Never, Invalid:
+		return false
+	}
+	return true
+}
+
+// scalarSize is the size, which is also the alignment, of a scalar.
+func scalarSize(t Type) int64 {
+	if IsNiche(t) {
+		return 8
+	}
+	switch t.(type) {
+	case *Ptr, *Chan, *Ref, *Weak, *Signature:
+		return 8
+	}
+	b := Underlying(t).(*Basic)
+	if b.IsUntyped() {
+		return scalarSize(Default(b))
+	}
+	switch b.Kind {
+	case Bool, I8, U8:
+		return 1
+	case I16, U16:
+		return 2
+	case I32, U32, Rune, F32:
+		return 4
+	case I128, U128:
+		return 16
+	}
+	return 8
+}
+
+// LayoutOf computes the layout of t. It fails for a type the backends
+// do not lay out, and for one that holds itself by value.
+func LayoutOf(t Type) (*Layout, error) {
+	l := &layouter{done: map[Type]*Layout{}}
+	return l.of(t)
+}
+
+type layouter struct {
+	done map[Type]*Layout // by type; a nil value marks one being laid out
+}
+
+func (l *layouter) of(t Type) (*Layout, error) {
+	if IsScalar(t) {
+		s := scalarSize(t)
+		return &Layout{Size: s, Align: s}, nil
+	}
+	if n, ok := t.(*Named); ok {
+		// Instances of a generic type are shared, so the pointer is a
+		// key; a struct reached again while it is laid out holds
+		// itself by value.
+		if lo, seen := l.done[n]; seen {
+			if lo == nil {
+				return nil, fmt.Errorf("%s holds itself by value", t)
+			}
+			return lo, nil
+		}
+		l.done[n] = nil
+	}
+	lo := &Layout{}
+	if err := l.fill(t, lo); err != nil {
+		return nil, err
+	}
+	if n, ok := t.(*Named); ok {
+		l.done[n] = lo
+	}
+	return lo, nil
+}
+
+type nf struct {
+	name string
+	t    Type
+}
+
+// record lays out fields one after another, each at its alignment, as
+// C lays out a struct.
+func (l *layouter) record(lo *Layout, fields []nf) error {
+	var off, align int64 = 0, 1
+	for _, f := range fields {
+		fl, err := l.of(f.t)
+		if err != nil {
+			return err
+		}
+		off = RoundUp(off, fl.Align)
+		lo.Fields = append(lo.Fields, FieldLayout{Name: f.name, Off: off, Type: f.t})
+		off += fl.Size
+		if fl.Align > align {
+			align = fl.Align
+		}
+	}
+	if len(fields) == 0 {
+		off, align = 1, 1
+	}
+	lo.Size, lo.Align = RoundUp(off, align), align
+	return nil
+}
+
+func (l *layouter) fill(t Type, lo *Layout) error {
+	sizeT := Typ[Size]
+	ptrT := &Ptr{Elem: Typ[U8]}
+	switch x := t.(type) {
+	case *Basic:
+		switch x.Kind {
+		case String, Bytes:
+			return l.record(lo, []nf{{"buf", ptrT}, {"off", sizeT}, {"len", sizeT}})
+		}
+		return fmt.Errorf("no layout for %s", t)
+	case *Tuple:
+		var fs []nf
+		for i, e := range x.Elems {
+			fs = append(fs, nf{fmt.Sprintf("_%d", i), e})
+		}
+		return l.record(lo, fs)
+	case *Array:
+		el, err := l.of(x.Elem)
+		if err != nil {
+			return err
+		}
+		lo.Elem, lo.ElemT, lo.N = el, x.Elem, int64(x.Len)
+		lo.Size, lo.Align = el.Size*int64(x.Len), el.Align
+		return nil
+	case *Slice:
+		return l.record(lo, []nf{{"ptr", ptrT}, {"len", sizeT}})
+	case *Signature:
+		return l.record(lo, []nf{{"env", ptrT}, {"fn", ptrT}, {"drop", ptrT}})
+	case *Named:
+		switch u := x.Underlying().(type) {
+		case *Struct:
+			var fs []nf
+			for _, f := range u.Fields {
+				fs = append(fs, nf{CFieldName(f.Name), f.Type})
+			}
+			if err := l.record(lo, fs); err != nil {
+				return err
+			}
+			o := x.Origin()
+			if o.Attrs["packed"] {
+				// Every field at the next byte, and the struct at any.
+				var off int64
+				for i, f := range fs {
+					lo.Fields[i].Off = off
+					fl, _ := l.of(f.t)
+					off += fl.Size
+				}
+				if len(fs) == 0 {
+					off = 1
+				}
+				lo.Size, lo.Align = off, 1
+			}
+			if a := o.Align; a > lo.Align {
+				lo.Align = a
+				lo.Size = RoundUp(lo.Size, a)
+			}
+			return nil
+		case *Enum:
+			var maxSize, maxAlign int64 = 0, 1
+			lo.Variants = map[string][]FieldLayout{}
+			for _, v := range u.Variants {
+				if len(v.Fields) == 0 {
+					continue
+				}
+				var off, align int64 = 0, 1
+				var fields []FieldLayout
+				for i, f := range v.Fields {
+					fl, err := l.of(f.Type)
+					if err != nil {
+						return err
+					}
+					off = RoundUp(off, fl.Align)
+					name := CFieldName(f.Name)
+					if f.Name == "" {
+						name = fmt.Sprintf("_%d", i)
+					}
+					fields = append(fields, FieldLayout{Name: name, Off: off, Type: f.Type})
+					off += fl.Size
+					if fl.Align > align {
+						align = fl.Align
+					}
+				}
+				size := RoundUp(off, align)
+				lo.Variants[v.Name] = fields
+				if size > maxSize {
+					maxSize = size
+				}
+				if align > maxAlign {
+					maxAlign = align
+				}
+			}
+			if maxAlign < 4 {
+				maxAlign = 4
+			}
+			if len(lo.Variants) == 0 {
+				lo.Size, lo.Align = 4, 4
+			} else {
+				lo.UnionOff = RoundUp(4, maxAlign)
+				lo.Size, lo.Align = RoundUp(lo.UnionOff+maxSize, maxAlign), maxAlign
+			}
+			return nil
+		case *Interface:
+			return l.record(lo, []nf{{"box", ptrT}, {"vt", ptrT}})
+		case *Opaque:
+			switch x.Obj.Name() {
+			case "List":
+				return l.record(lo, []nf{{"items", ptrT}, {"len", sizeT}, {"cap", sizeT}})
+			case "Map":
+				return l.record(lo, []nf{{"ents", ptrT}, {"used", ptrT}, {"len", sizeT}, {"cap", sizeT}})
+			case "strbuf":
+				return l.record(lo, []nf{{"sb", &Tuple{Elems: []Type{ptrT, sizeT, sizeT}}}})
+			case "File", "Listener", "Conn", "Udp":
+				return l.record(lo, []nf{{"fd", Typ[I32]}, {"stop", ptrT}})
+			case "Fields":
+				return l.record(lo, []nf{{"s", Typ[String]}, {"pos", sizeT}})
+			case "Child":
+				i32 := Typ[I32]
+				return l.record(lo, []nf{{"pid", i32}, {"in_fd", i32}, {"out_fd", i32}, {"err_fd", i32}})
+			case "cstring":
+				return l.record(lo, []nf{{"p", ptrT}})
+			case "Mutex", "AtomicInt", "WaitGroup":
+				return l.record(lo, []nf{{"p", ptrT}})
+			}
+			return fmt.Errorf("the backends do not lay out %s yet", t)
+		case *Basic, *Tuple, *Array, *Signature, *Named:
+			// A named type over another has that type's layout.
+			inner, err := l.of(u)
+			if err != nil {
+				return err
+			}
+			*lo = *inner
+			return nil
+		}
+	}
+	return fmt.Errorf("no layout for %s", t)
+}
+
+// CFieldName is the member of the C struct that holds a field: the
+// backends prefix every field, so that no name clashes with C's.
+func CFieldName(name string) string {
+	if name == "" {
+		return ""
+	}
+	return "m_" + CIdent(name)
+}
+
+// CIdent spells a name as a C identifier: every character that is not
+// a letter, a digit or an underscore becomes an underscore.
+func CIdent(s string) string {
+	var sb strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
+			sb.WriteRune(r)
+		default:
+			sb.WriteByte('_')
+		}
+	}
+	return sb.String()
+}

@@ -171,6 +171,12 @@ type record struct {
 	byName   bool // anonymous, spelled by the typedef that names it
 	file     string
 	order    int
+	// size and offsets are the struct's layout as clang reports it
+	// (readLayouts), written as @size and @offset so that the checker
+	// holds the binding to it; known says they were read.
+	size    int64
+	offsets []int64
+	known   bool
 
 	checking, laidOut bool // layout's progress
 }
@@ -259,6 +265,7 @@ func Bind(opts Options, w io.Writer) error {
 		typedefs: map[string]*typedef{}, want: map[string]bool{}}
 	b.collect(root)
 	b.checkLayouts(clang)
+	b.readLayouts(clang)
 	if err := b.readMacros(clang, header); err != nil {
 		return err
 	}
@@ -933,17 +940,27 @@ func (b *binder) definition(key string) (string, int, error) {
 			return fmt.Sprintf("%s@c %sstruct %s { }", why, b.pub(), name), r.order, nil
 		}
 		var fs []string
-		for _, f := range r.fields {
+		for i, f := range r.fields {
 			t, err := b.typ(f.typ, false)
 			if err != nil {
 				return "", 0, err
 			}
-			fs = append(fs, fmt.Sprintf("    %s%s: %s", b.pub(), safeName(f.name), t))
+			at := ""
+			if r.known {
+				at = fmt.Sprintf("@offset(%d) ", r.offsets[i])
+			}
+			fs = append(fs, fmt.Sprintf("    %s%s%s: %s", at, b.pub(), safeName(f.name), t))
 		}
 		attrs := "@c "
 		if r.asPacked {
 			// C places every field at the next byte, as @packed does.
 			attrs = "@c @packed "
+		}
+		if r.known {
+			// The layout clang reports, asserted: a struct the compiler
+			// would lay out otherwise is an error here, not a mismatch
+			// found in the field.
+			attrs += fmt.Sprintf("@size(%d) ", r.size)
 		}
 		if len(fs) == 0 {
 			return fmt.Sprintf("%s%sstruct %s { }", attrs, b.pub(), name), r.order, nil
