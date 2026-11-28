@@ -3323,7 +3323,22 @@ entry stops the walk (`sqlite.open` is `fs`, `sqlite.open_memory`
 none), and the standard library's own `unsafe` and C are never charged
 to a caller. A package uses the union over its functions and its
 package-level initialisers. The sets are recorded and not yet enforced;
-`deox audit` and the grants of deox.mod are the sketch's later steps.
+the grants of deox.mod are the sketch's later steps.
+
+`deox audit DIR` reports them. It checks the package in DIR for every
+hosted target of §8.5, all but `none`, and prints for each module of
+the build, the root first: each place where its code names a function
+of another module or of the standard library, under every capability
+that function uses; its `unsafe` blocks, with the function they are in
+and the lines they span; its `extern "c"` declarations, `link` lines
+and header imports; and its calls to its own C functions. A line found
+for only some of the targets that build ends with them, an operating
+system standing for all of its architectures, and the targets the
+package does not build for are named at the end; one that does not
+build for this machine is an error. A local dependency is shown with
+its directory, a git one with the version the lockfile pins. `-json`
+writes one object a line, a field for each column, for a CI job to
+compare with the last release's.
 
 ### 8.4 Package names and internal packages
 
