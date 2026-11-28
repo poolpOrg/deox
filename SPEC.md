@@ -1883,8 +1883,9 @@ secrets: `choose_secret` by a mask, `equal_secrets` giving one, `lookup`
 of a row of a table, and the `barrier` and `mask_of` they are made of,
 which both backends write in place of a call. The wipe of secret
 storage is in, in both backends, and so is the statistical test of
-time, `@ct_test` (§8.5); the library's constant-time packages are not
-yet written over secrets (docs/secrets.md, steps 6 to 8).
+time, `@ct_test` (§8.5). `poly1305` is written over secrets, with
+two `declassify` calls; the library's other constant-time packages
+are not yet (docs/secrets.md, steps 7 and 8).
 
 ## 5. Strings
 
