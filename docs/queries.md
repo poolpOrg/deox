@@ -2,7 +2,8 @@
 
 Status: built. Every step of "How it would be built" is done, and
 its *Done* paragraph says what was built and how it is tested; the
-PostgreSQL halves of steps 2 to 4 are in deox-postgres. The sketch was
+PostgreSQL halves of steps 2 to 4 are deox-postgres's pull requests
+1 to 3. The sketch was
 written to answer the backend persona's "not yet a fit if you want an
 ORM" (htdocs/personas.html): what deoxlang offers past the typed rows
 of docs/reflection.md step 7, and what it leaves out on purpose.
