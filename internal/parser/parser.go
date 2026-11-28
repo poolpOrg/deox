@@ -1133,6 +1133,8 @@ func (p *Parser) parseStmt() ast.Stmt {
 	case token.UNSAFE:
 		p.next()
 		return &ast.UnsafeStmt{At: pos, Body: p.parseBlock()}
+	case token.ASM:
+		return p.parseAsm()
 	case token.SELECT:
 		return p.parseSelect()
 	case token.LBRACE:
@@ -2131,4 +2133,117 @@ func (p *Parser) parseLitPat() *ast.LitPat {
 	}
 	p.next()
 	return lp
+}
+
+// parseAsm parses `asm { ARCH { LINE... } ... }` (docs/asm.md). A line
+// is a template string, an operand, a clobber list or the options; the
+// checker says which may stand where.
+func (p *Parser) parseAsm() *ast.AsmStmt {
+	s := &ast.AsmStmt{At: p.expect(token.ASM)}
+	p.expect(token.LBRACE)
+	p.skipNewlines()
+	for !p.is(token.RBRACE) && !p.is(token.EOF) {
+		b := &ast.AsmBlock{At: p.tok.Pos}
+		if !p.is(token.IDENT) {
+			p.errorExpected("an architecture, amd64, arm64 or riscv64")
+			panic(bailout{})
+		}
+		b.Arch = p.tok.Lit
+		p.next()
+		p.expect(token.LBRACE)
+		p.skipNewlines()
+		for !p.is(token.RBRACE) && !p.is(token.EOF) {
+			b.Items = append(b.Items, p.parseAsmItem())
+			p.endStmt()
+			p.skipNewlines()
+		}
+		b.End = p.expect(token.RBRACE)
+		s.Blocks = append(s.Blocks, b)
+		p.endStmt()
+		p.skipNewlines()
+	}
+	s.End = p.tok.Pos
+	p.expect(token.RBRACE)
+	return s
+}
+
+func (p *Parser) parseAsmItem() *ast.AsmItem {
+	it := &ast.AsmItem{At: p.tok.Pos}
+	if p.is(token.STRING) {
+		it.Kind = ast.AsmTemplate
+		it.Text = &ast.BasicLit{At: p.tok.Pos, Kind: token.STRING, Lit: p.tok.Lit}
+		p.next()
+		return it
+	}
+	if !p.is(token.IDENT) {
+		p.errorExpected("a template string, an operand, clobber(...) or options(...)")
+		panic(bailout{})
+	}
+	switch {
+	case p.isWord("clobber") && p.peek(1).Kind == token.LPAREN:
+		it.Kind = ast.AsmClobber
+		p.next()
+		p.next()
+		p.skipNewlines()
+		for !p.is(token.RPAREN) {
+			if !p.is(token.STRING) {
+				p.errorExpected("a register, as a string")
+				panic(bailout{})
+			}
+			it.Regs = append(it.Regs, &ast.BasicLit{At: p.tok.Pos, Kind: token.STRING, Lit: p.tok.Lit})
+			p.next()
+			if !p.more() {
+				break
+			}
+		}
+		p.expect(token.RPAREN)
+		return it
+	case p.isWord("options") && p.peek(1).Kind == token.LPAREN:
+		it.Kind = ast.AsmOptions
+		p.next()
+		p.next()
+		p.skipNewlines()
+		for !p.is(token.RPAREN) {
+			if !p.is(token.IDENT) {
+				p.errorExpected("an option")
+				panic(bailout{})
+			}
+			it.Opts = append(it.Opts, &ast.AsmWord{At: p.tok.Pos, Name: p.tok.Lit})
+			p.next()
+			if !p.more() {
+				break
+			}
+		}
+		p.expect(token.RPAREN)
+		return it
+	}
+	it.Kind = ast.AsmOperand
+	if p.peek(1).Kind == token.ASSIGN {
+		it.Name, it.NameAt = p.tok.Lit, p.tok.Pos
+		p.next()
+		p.next()
+		if !p.is(token.IDENT) {
+			p.errorExpected("in, out, lateout or inout")
+			panic(bailout{})
+		}
+	}
+	it.Dir = p.tok.Lit
+	p.next()
+	p.expect(token.LPAREN)
+	switch {
+	case p.is(token.STRING):
+		it.Reg = &ast.BasicLit{At: p.tok.Pos, Kind: token.STRING, Lit: p.tok.Lit}
+	case p.is(token.IDENT):
+		it.Class = &ast.AsmWord{At: p.tok.Pos, Name: p.tok.Lit}
+	default:
+		p.errorExpected("a register class or a register")
+		panic(bailout{})
+	}
+	p.next()
+	p.expect(token.RPAREN)
+	it.X = p.parseExpr()
+	if p.got(token.FATARROW) {
+		it.Out = p.parseExpr()
+	}
+	return it
 }

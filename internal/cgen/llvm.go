@@ -1517,6 +1517,8 @@ func (l *llGen) stmt0(s ast.Stmt) {
 		l.withStmt(s)
 	case *ast.UnsafeStmt:
 		l.blockStmt(s.Body)
+	case *ast.AsmStmt:
+		l.errorf("%s: inline assembly is checked but not compiled yet (docs/asm.md, step 2)", s.Pos())
 	default:
 		l.errorf("%s: the llvm backend does not support this statement yet", s.Pos())
 	}

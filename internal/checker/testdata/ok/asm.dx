@@ -1,0 +1,229 @@
+// Inline assembly (docs/asm.md): forms the checker accepts. Every
+// statement has a block for amd64, arm64 and riscv64.
+
+import "ffi"
+
+struct Regs { lo: u32, hi: u32 }
+
+@bits(u64) struct Flags { carry: bool, _: u63 }
+
+/// The time-stamp counter, or the virtual count.
+fn ticks() -> u64 {
+    let mut t: u64
+    unsafe {
+        asm {
+            amd64 {
+                "rdtsc"
+                "shl rdx, 32"
+                "or rax, rdx"
+                out("rax") t
+                clobber("rdx")
+                options(nomem, nostack)
+            }
+            arm64 {
+                "mrs {t}, cntvct_el0"
+                t = out(reg) t
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "rdtime {t}"
+                t = out(reg) t
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return t
+}
+
+/// Adds in a register of each width, through every operand kind.
+fn widths(a: u8, b: u16, c: u32, d: u64) -> u64 {
+    let mut sum: u64 = d
+    let mut r = Regs{ lo: 0, hi: 0 }
+    let mut spare: u64 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "movzx {s}, {a}"
+                "add {s:e}, {c}"
+                "add {s}, {d}"
+                "mov {lo}, {c:e}"
+                a = in(reg) a
+                c = in(reg) c
+                d = in(reg) d
+                s = lateout(reg) sum
+                lo = out(reg) r.lo
+                inout("rcx") b as u64 => spare
+                out("r8") _
+                clobber("r9", "xmm0")
+            }
+            arm64 {
+                "add {s}, {d}, {a:x}"
+                "add {lo:w}, {c:w}, wzr"
+                a = in(reg) a as u64
+                c = in(reg) c
+                d = in(reg) d
+                s = out(reg) sum
+                lo = out(reg) r.lo
+                inout("x1") b as u64 => spare
+                out("x30") _
+                clobber("x2", "v0")
+            }
+            riscv64 {
+                "add {s}, {d}, {a}"
+                "mv {lo}, {c}"
+                a = in(reg) a as u64
+                c = in(reg) c
+                d = in(reg) d
+                s = out(reg) sum
+                lo = out(reg) r.lo
+                inout("a1") b as u64 => spare
+                clobber("ra", "t0")
+            }
+        }
+    }
+    return sum + r.lo as u64 + spare
+}
+
+/// A float in a float register.
+fn root(x: f64) -> f64 {
+    let mut y: f64
+    unsafe {
+        asm {
+            amd64 {
+                "sqrtsd {y}, {x}"
+                x = in(xmm_reg) x
+                y = out(xmm_reg) y
+                options(nomem, nostack, preserves_flags)
+            }
+            arm64 {
+                "fsqrt {y:d}, {x:d}"
+                x = in(vreg) x
+                y = out(vreg) y
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "fsqrt.d {y}, {x}"
+                x = in(freg) x
+                y = out(freg) y
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return y
+}
+
+/// A pointer in a register, a @bits struct and a C integer.
+fn store(p: *mut u64, v: u64, f: Flags, n: ffi.c_int) {
+    unsafe {
+        asm {
+            amd64 {
+                "mov qword ptr [{p}], {v}"
+                "{f} {n} {{braces}}"
+                p = in(reg) p
+                v = in(reg) v
+                f = in(reg) f
+                n = in(reg) n
+                options(nostack, preserves_flags)
+            }
+            arm64 {
+                "str {v}, [{p}]"
+                "// {f} {n}"
+                p = in(reg) p
+                v = in(reg) v
+                f = in(reg) f
+                n = in(reg) n
+                options(nostack, preserves_flags)
+            }
+            riscv64 {
+                "sd {v}, 0({p})"
+                "# {f} {n}"
+                p = in(reg) p
+                v = in(reg) v
+                f = in(reg) f
+                n = in(reg) n
+                options(nostack, preserves_flags)
+            }
+        }
+    }
+}
+
+/// A numeric label, and a loop around it.
+fn spin(n: u64) {
+    let mut count = n
+    unsafe {
+        asm {
+            amd64 {
+                "1:"
+                "dec {c}"
+                "jnz 1b"
+                c = inout(reg) count
+                options(nomem, nostack)
+            }
+            arm64 {
+                "1: subs {c}, {c}, #1; b.ne 1b"
+                c = inout(reg) count
+                options(nomem, nostack)
+            }
+            riscv64 {
+                "1: addi {c}, {c}, -1; bnez {c}, 1b"
+                c = inout(reg) count
+                options(nomem, nostack)
+            }
+        }
+    }
+}
+
+/// A secret in and a secret out.
+fn mask(k: Secret[u64]) -> Secret[u64] {
+    let mut m: Secret[u64] = 0 as u64
+    unsafe {
+        asm {
+            amd64 {
+                "mov {m}, {k}"
+                k = in(reg) k
+                m = out(reg) m
+                options(nomem)
+            }
+            arm64 {
+                "mov {m}, {k}"
+                k = in(reg) k
+                m = out(reg) m
+            }
+            riscv64 {
+                "mv {m}, {k}"
+                k = in(reg) k
+                m = out(reg) m
+            }
+        }
+    }
+    return m
+}
+
+/// A block that does not end: the function needs no return after it.
+fn halt() -> never {
+    unsafe {
+        asm {
+            amd64 {
+                "2: hlt; jmp 2b"
+                options(noreturn, nomem, nostack)
+            }
+            arm64 {
+                "2: wfi; b 2b"
+                options(noreturn, nomem, nostack)
+            }
+            riscv64 {
+                "2: wfi; j 2b"
+                options(noreturn, nomem, nostack)
+            }
+        }
+    }
+}
+
+fn main() {
+    print(f"{ticks()} {widths(1, 2, 3, 4)} {root(4.0)}")
+    let mut x: u64 = 0
+    unsafe { store(&x, 1, Flags.from_bits(0), 0 as ffi.c_int) }
+    spin(3)
+    discard mask(1 as u64)
+    if x == 2 { halt() }
+}

@@ -1,6 +1,8 @@
 # Inline assembly: a design sketch
 
-Status: a sketch, not a decision. Nothing of it is built. It is
+Status: a sketch, being built step by step. Step 1 of "How it would
+be built" is done, and its *Done* paragraph says what was built and
+how it is tested; the rest is not implemented. It is
 written to find out whether deoxlang can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -340,7 +342,43 @@ Each step stands alone, with its own test:
    above in internal/checker/testdata/err/asm.dx; ok/asm.dx, checked
    for `linux/amd64`, `linux/arm64` and `none/amd64`; the formatter's
    round trip over it; parser cases for each operand; the site in
-   `TestCapsTravelWithCode`'s neighbours in caps_test.go.
+   `Info.Caps`.
+
+   *Done.* `asm` is a reserved word (`token.ASM`), and `parseAsm`
+   (internal/parser) reads the statement into an `ast.AsmStmt` of
+   `ast.AsmBlock`s, each a list of `ast.AsmItem`s in the order
+   written: template lines, operands, a clobber list and the options.
+   `deox fmt` prints a line per item and a block per architecture
+   (`asmStmt`, internal/format), and the tree-sitter grammar has
+   `asm_statement`, `asm_block` and `asm_operand`; vim, emacs and
+   VS Code highlight the word. internal/checker/asm.go holds each
+   architecture's registers, by their whole names, with the other
+   names of each (`eax`, `w0`, `x10`) refused for the whole one and
+   the registers no block may name (`rsp`, `rbp`, `rip`; `sp`, `xzr`,
+   `x18`, `x29`, and `x30` as an input; `zero`, `sp`, `gp`, `tp`,
+   `s0`). `rbx` and `x19` are accepted until step 2 settles them. It
+   checks what the sections above say, with one more rule found on the
+   way: `in(R) 5`, an untyped number, is refused, since nothing says
+   which width the register holds; `5 as u64` is written. A local is
+   assigned after the statement when every block writes it, which
+   caught this sketch's first `ticks`, whose amd64 block wrote halves
+   and its arm64 block the whole. A statement whose blocks all say
+   `noreturn` ends its path, as a `return` does. The statement is a
+   site of its own in `Info.Caps`, `asm amd64 arm64`, after the
+   `unsafe` around it, which is charged as before. Both backends
+   refuse it with `inline assembly is checked but not compiled yet
+   (docs/asm.md, step 2)`. SYNTAX.md §2 and §12 and SPEC §2.7 say
+   so. Tested by internal/checker/testdata/err/asm.dx, every error; by
+   ok/asm.dx, every operand kind, a float in each float class, a
+   pointer, a `@bits` struct, a C integer, numeric labels, secrets in
+   and out, and a `noreturn` function, checked by `TestAsmTargets` for
+   `linux/amd64`, `linux/arm64`, `none/amd64`, `darwin/arm64` and
+   `linux/riscv64`, which also checks the errors for a target with no block and for
+   `wasi/wasm32`; by `TestAsmIsASite`; by `TestAsm` in
+   internal/parser; by the golden pair asm.input and asm.dx of
+   internal/format and its round trip over the tree; by the
+   tree-sitter corpus and its parse of every accepted file; and by
+   `TestAsmNotCompiledYet` in internal/cgen.
 2. **The C backend, amd64 and arm64.** internal/cgen: the lowering
    above, explicit registers as local register variables, the red
    zone stepped over, tcc passed by. Settle `rbx` and `x19`, which

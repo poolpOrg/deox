@@ -937,12 +937,80 @@ func (p *printer) stmt(s ast.Stmt) string {
 		return "with " + strings.Join(bs, ", ") + " " + p.block(s.Body)
 	case *ast.UnsafeStmt:
 		return "unsafe " + p.block(s.Body)
+	case *ast.AsmStmt:
+		return p.asmStmt(s)
 	case *ast.Block:
 		return p.block(s)
 	case *ast.SelectStmt:
 		return p.selectStmt(s)
 	}
 	return fmt.Sprintf("/* unknown statement %T */", s)
+}
+
+// asmStmt prints an asm statement a line per item, each block on lines
+// of its own, whatever the source did.
+func (p *printer) asmStmt(s *ast.AsmStmt) string {
+	open := "asm {"
+	if len(s.Blocks) > 0 {
+		open += p.openTrail(s.At.Line, s.Blocks[0].At.Line)
+	}
+	body := p.capture(func() {
+		p.indent++
+		p.lastLine = s.At.Line
+		for _, b := range s.Blocks {
+			p.begin(b.At.Line)
+			first := 0
+			if len(b.Items) > 0 {
+				first = startLine(b.Items[0])
+			}
+			p.buf.WriteString(p.pad() + b.Arch + " {" + p.openTrail(b.At.Line, first) + "\n")
+			p.indent++
+			p.lastLine = b.At.Line
+			for _, it := range b.Items {
+				p.item(startLine(it), endLine(it), p.asmItem(it))
+			}
+			p.flushCommentsBefore(b.End.Line)
+			p.indent--
+			p.line("}", b.End.Line)
+		}
+		p.flushCommentsBefore(s.End.Line)
+		p.indent--
+	})
+	return open + "\n" + body + p.pad() + "}"
+}
+
+func (p *printer) asmItem(it *ast.AsmItem) string {
+	switch it.Kind {
+	case ast.AsmTemplate:
+		return `"` + it.Text.Lit + `"`
+	case ast.AsmClobber:
+		var regs []string
+		for _, r := range it.Regs {
+			regs = append(regs, `"`+r.Lit+`"`)
+		}
+		return "clobber(" + strings.Join(regs, ", ") + ")"
+	case ast.AsmOptions:
+		var opts []string
+		for _, o := range it.Opts {
+			opts = append(opts, o.Name)
+		}
+		return "options(" + strings.Join(opts, ", ") + ")"
+	}
+	out := ""
+	if it.Name != "" {
+		out = it.Name + " = "
+	}
+	out += it.Dir + "("
+	if it.Reg != nil {
+		out += `"` + it.Reg.Lit + `"`
+	} else {
+		out += it.Class.Name
+	}
+	out += ") " + p.expr(it.X)
+	if it.Out != nil {
+		out += " => " + p.expr(it.Out)
+	}
+	return out
 }
 
 func (p *printer) ifStmt(s *ast.IfStmt) string {

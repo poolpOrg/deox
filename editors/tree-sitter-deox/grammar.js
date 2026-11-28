@@ -446,6 +446,7 @@ module.exports = grammar({
       $.discard_statement,
       $.spawn_statement,
       $.unsafe_block,
+      $.asm_statement,
       $.select_statement,
       $.with_statement,
       $.fill_statement,
@@ -504,6 +505,29 @@ module.exports = grammar({
     spawn_statement: $ => seq('spawn', $._expression),
 
     unsafe_block: $ => seq('unsafe', $.block),
+
+    // asm { amd64 { "rdtsc" ... } arm64 { ... } } (docs/asm.md). A line
+    // is a template string, or an operand, a clobber list or the
+    // options, which all begin with a word and a parenthesised list;
+    // the compiler tells them apart.
+    asm_statement: $ => seq('asm', members($, $.asm_block)),
+
+    asm_block: $ => seq(
+      field('architecture', $.identifier),
+      members($, choice($.string_literal, $.asm_operand)),
+    ),
+
+    asm_operand: $ => seq(
+      optional(seq(field('name', $.identifier), '=')),
+      field('kind', $.identifier),
+      '(',
+      commaSep(choice($.identifier, $.string_literal)),
+      ')',
+      optional(seq(
+        field('value', $._expression),
+        optional(seq('=>', field('place', $._expression))),
+      )),
+    ),
 
     with_statement: $ => seq(
       'with',
