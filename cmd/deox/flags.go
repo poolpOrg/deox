@@ -40,6 +40,9 @@ type buildFlags struct {
 	fuzz     string        // test -fuzz=NAME: the @fuzz function to fuzz
 	fuzzTime time.Duration // test -fuzztime=D; 0 is until it fails or is stopped
 
+	ct     bool          // test -ct: time the @ct_test functions
+	ctTime time.Duration // test -cttime=D; 0 is the runner's 10s
+
 	cjobs int // build -j: how many compilers at once; 0 is the default
 
 	// sched is test -sched=seed:N or -sched=seeds:K, as written, and
@@ -133,6 +136,16 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 				return rest, fmt.Errorf("-fuzz takes the name of a @fuzz function: -fuzz=NAME")
 			}
 			f.fuzz = v
+			rest = rest[n:]
+		} else if test && rest[0] == "-ct" {
+			f.ct = true
+			rest = rest[1:]
+		} else if v, n, ok := flagValue(rest, "-cttime"); test && ok {
+			d, err := time.ParseDuration(v)
+			if err != nil || d <= 0 {
+				return rest, fmt.Errorf("-cttime takes a duration, as 10s or 1m; got %q", v)
+			}
+			f.ctTime = d
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-fuzztime"); test && ok {
 			d, err := time.ParseDuration(v)

@@ -1,9 +1,10 @@
 # Secret types: a design sketch
 
-Status: a sketch, not a decision. Steps 1 to 4 of "How it would be
+Status: a sketch, not a decision. Steps 1 to 5 of "How it would be
 built" are done (the type and its rules, value barriers, `subtle`'s
-secret forms, the wipe), and their *Done* paragraphs say what was
-built and how it is tested; steps 5 to 8 are not implemented. It is
+secret forms, the wipe, `@ct_test`), and their *Done* paragraphs say
+what was built and how it is tested; steps 6 to 8 are not
+implemented. It is
 written to find out whether the checker can hold code that handles
 keys to the rules constant-time code is written by today, so that a
 branch on a secret is a compile error rather than a finding in an
@@ -487,6 +488,38 @@ Each step stands alone, with its own test:
    internal/testrun/testrun_test.go, with a fixture where a comparison
    by `subtle.equal_secrets` passes and an early-exit loop fails, at the
    release level.
+
+   *Done.* `@ct_test(N)` is in `attrKinds`, and the checker collects
+   each into `Info.CtTests` with its N, an integer literal from 1 to
+   2^20, refusing one whose length, signature or other test attribute
+   is wrong (`TestCtTestFunctions`). The C backend writes the test
+   binary's main for both backends: a `dx_ct_call_I` for each, which
+   calls the function and says what an error it returns holds; the
+   timing tests in `--list` with the tests, where `--run NAME` calls
+   one on N zero bytes and on N random ones (`dx_ct_plain`); and
+   `--list-ct` and `--ct NAME SECONDS`, which times one
+   (`dx_ct_time`). Both are in deox.c, the hosted runtime, since the
+   harness needs `malloc`, `printf` and the system's random source;
+   the targets without it list no timing tests. The cycle counter is
+   `lfence; rdtsc` on amd64, `isb; mrs cntvct_el0` on arm64, the
+   monotonic clock elsewhere. Each round makes up to a thousand inputs
+   (at most 4 MiB of them), its classes from an xorshift seeded by the
+   system, before it times the first: written as the sketch had it,
+   each input made just before its call, a loop that only summed its
+   input showed |t| above 10 on an M-series Mac, the zeros and the
+   random bytes leaving the cache in different states; made ahead of
+   the round, |t| stays near 1. The slowest tenth of the first ten
+   thousand times sets the cut-off, as one of dudect's percentiles;
+   the classes' means and variances are kept by Welford's method, and
+   Welch's t is looked at after each round. The runner in
+   internal/testrun builds at `-O2` under `CT` as under `Bench`, runs
+   each in a process of its own for `CTTime` (10s when zero) plus the
+   test timeout, and counts it passed or failed, printing |t| and the
+   calls kept; `deox test -ct -cttime=D` sets them. Test: `TestCtTest`
+   over testdata/timing, under both backends: as tests, both functions
+   pass; timed for two seconds, `subtle.equal_secrets` over 256 bytes
+   passes with |t| near 1, and a loop that stops at the first nonzero
+   byte fails with |t| near 500 in the first round.
 6. **`poly1305` migrated: the proving step.** Its limbs, key halves
    and buffer become secrets, `sum` declassifies the tag and `verify`
    one mask; the public API is unchanged. Test: its vectors and those
