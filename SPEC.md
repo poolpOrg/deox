@@ -896,6 +896,11 @@ in every round, which is checked once, in the body. It builds only a
 struct whose every field the literal's package can name; a failure part
 way drops the fields already made. docs/reflection.md is the design.
 
+An alternative may name an element, `List[E: Encode]`, met by a `List`
+whose element meets the bounds. `json.encode`, `json.decode` and
+`rows.scan` are written this way, and the order of the fields they
+see, the declared one, is the order of the members they write.
+
 `variants[B]` is the same bound for an enum, over its variants'
 payloads. `for v in variants[T]` walks the variants, `for p in
 fields[v]` a variant's payload, and `v{ for p in fields[v] { ... } }`

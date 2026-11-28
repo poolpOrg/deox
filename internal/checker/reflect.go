@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -48,7 +49,7 @@ func (c *Checker) fieldsBound(b ast.Type, scope *types.Scope) (*types.FieldsBoun
 	for _, alt := range alts {
 		var reqs []types.Type
 		for _, a := range alt {
-			t := c.typeOf(a, scope)
+			t := c.altType(a, scope)
 			if t == types.Typ[types.Invalid] {
 				continue
 			}
@@ -68,6 +69,11 @@ func (c *Checker) fieldsBound(b ast.Type, scope *types.Scope) (*types.FieldsBoun
 // meets reports whether a field's type meets every requirement of an
 // alternative, and says why not when it does not.
 func (c *Checker) meets(t types.Type, alt []types.Type) (string, bool) {
+	if len(alt) == 1 {
+		if p, ok := alt[0].(*types.Pattern); ok {
+			return c.meetsPattern(t, p)
+		}
+	}
 	for _, r := range alt {
 		if !types.IsRequirement(r) {
 			if !types.Identical(t, r) {
@@ -86,6 +92,11 @@ func (c *Checker) meets(t types.Type, alt []types.Type) (string, bool) {
 // requirement of want is one of have's, or, have being a type, the
 // type satisfies it.
 func (c *Checker) implied(have, want []types.Type) bool {
+	if len(have) == 1 {
+		if hp, ok := have[0].(*types.Pattern); ok {
+			return c.patternImplied(hp, want)
+		}
+	}
 	if len(have) == 1 && !types.IsRequirement(have[0]) {
 		_, ok := c.meets(have[0], want)
 		return ok
@@ -171,13 +182,85 @@ func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg
 // parameter bounded by the markers every alternative gives.
 func (c *Checker) fieldType(name string, alts [][]types.Type) types.Type {
 	if len(alts) == 1 && len(alts[0]) == 1 && !types.IsRequirement(alts[0][0]) {
+		if p, ok := alts[0][0].(*types.Pattern); ok {
+			return p.Instance()
+		}
 		return alts[0][0]
+	}
+	if t := c.sameGeneric(name, alts); t != nil {
+		return t
 	}
 	tp := &types.TypeParam{Name: name, Index: -1}
 	if len(alts) == 1 {
 		tp.Bounds = append(tp.Bounds, alts[0]...)
 		return tp
 	}
+	tp.Bounds = c.commonMarkers(alts)
+	return tp
+}
+
+// sameGeneric is the type a field has when every alternative is the same
+// generic type, Option[int] | Option[E: Encode]: that type, each argument
+// the one they share or a type parameter bounded by what the arguments
+// in that place all give. nil when the alternatives are not so.
+func (c *Checker) sameGeneric(name string, alts [][]types.Type) types.Type {
+	if len(alts) < 2 {
+		return nil
+	}
+	var origin *types.Named
+	var args [][]types.Type
+	for _, alt := range alts {
+		if len(alt) != 1 {
+			return nil
+		}
+		var n *types.Named
+		var as []types.Type
+		switch t := alt[0].(type) {
+		case *types.Pattern:
+			n, as = t.Of.Origin(), t.Args
+		case *types.Named:
+			if types.IsRequirement(t) || len(t.Args) == 0 {
+				return nil
+			}
+			n, as = t.Origin(), t.Args
+		default:
+			return nil
+		}
+		if origin == nil {
+			origin = n
+		} else if origin != n {
+			return nil
+		}
+		args = append(args, as)
+	}
+	out := make([]types.Type, len(args[0]))
+	for i := range out {
+		var place [][]types.Type
+		same := true
+		for _, as := range args {
+			a := as[i]
+			if tp, ok := a.(*types.TypeParam); ok {
+				place = append(place, tp.Bounds)
+				same = false
+				continue
+			}
+			place = append(place, []types.Type{a})
+			if !types.Identical(a, args[0][i]) {
+				same = false
+			}
+		}
+		if same {
+			out[i] = args[0][i]
+			continue
+		}
+		out[i] = &types.TypeParam{Name: fmt.Sprintf("%s.%d", name, i), Index: -1, Bounds: c.commonMarkers(place)}
+	}
+	return origin.Instantiate(out)
+}
+
+// commonMarkers are the markers every alternative gives.
+func (c *Checker) commonMarkers(alts [][]types.Type) []types.Type {
+	var out []types.Type
 	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "formattable"} {
 		m, ok := c.universe.Lookup(marker).(*types.TypeName)
 		if !ok {
@@ -191,10 +274,10 @@ func (c *Checker) fieldType(name string, alts [][]types.Type) types.Type {
 			}
 		}
 		if all {
-			tp.Bounds = append(tp.Bounds, mn)
+			out = append(out, mn)
 		}
 	}
-	return tp
+	return out
 }
 
 // fieldsLoop reports whether a for loop is `for f in fields[T]`.
@@ -491,12 +574,18 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 				c.errorf(pat.At, "this arm is after _ and is never chosen")
 			}
 			for _, at := range pat.Types {
-				t := c.typeOf(at, c.fn.scope)
+				t := c.altType(at, c.fn.scope)
 				if t == types.Typ[types.Invalid] {
 					continue
 				}
 				reach := false
 				for i, alt := range fb.Alts {
+					if p, ok := t.(*types.Pattern); ok {
+						r, cov := c.patternReach(p, alt)
+						reach = reach || r
+						covered[i] = covered[i] || cov
+						continue
+					}
 					if types.IsRequirement(t) {
 						if c.implied(alt, []types.Type{t}) {
 							reach = true
@@ -509,7 +598,7 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 					}
 					if _, ok := c.meets(t, alt); ok {
 						reach = true
-						if len(alt) == 1 && !types.IsRequirement(alt[0]) {
+						if _, pattern := alt[0].(*types.Pattern); len(alt) == 1 && !types.IsRequirement(alt[0]) && !pattern {
 							covered[i] = true
 						}
 					}
@@ -532,6 +621,18 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 		info.Arms = append(info.Arms, ta)
 		c.restore(saved)
 		c.pushScope()
+		for _, t := range ta.Types {
+			// List[E: Codec] => ...: E names the element in the arm.
+			if p, ok := t.(*types.Pattern); ok {
+				for _, a := range p.Args {
+					if tp, ok := a.(*types.TypeParam); ok && tp.Index == -1 {
+						tn := types.NewTypeName(tp.Name, arm.At, nil)
+						tn.Type = tp
+						c.declare(c.fn.scope, tp.Name, tn, arm.At)
+					}
+				}
+			}
+		}
 		c.fieldNarrow[v] = ta.Elem
 		// Where the field's own type is wanted, as in f: match type
 		// f.type { ... } in a literal a loop fills, an arm gives a value
@@ -548,11 +649,12 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 			op = c.expr(arm.Body, armWant)
 		}
 		if fieldWant && op.mode == value && !isNever(op.typ) {
+			// Taken in the arm, as the type it is there; what the
+			// match gives is an owned value of the field's type.
 			c.fixOpen(op, ta.Elem)
 			c.assignTo(op, ta.Elem, "the value of the arm", op.pos)
-			retyped := *op
-			retyped.typ = want
-			op = &retyped
+			c.consume(op, "give a field its value")
+			op = &operand{mode: value, typ: want, pos: op.pos, expr: op.expr}
 		}
 		delete(c.fieldNarrow, v)
 		c.yieldOwned(op)
@@ -653,4 +755,124 @@ func stringLit(e ast.Expr) (string, bool) {
 		return lit.Lit, true
 	}
 	return "", false
+}
+
+// altType reads an alternative of a fields[...] bound or the type of an
+// arm of a match type: a type, or a pattern, List[E: Codec], whose
+// parameters are made here, bounded as written.
+func (c *Checker) altType(a ast.Type, scope *types.Scope) types.Type {
+	nt, ok := a.(*ast.NamedType)
+	pattern := false
+	if ok {
+		for _, arg := range nt.Args {
+			if _, ok := arg.(*ast.BoundParam); ok {
+				pattern = true
+			}
+		}
+	}
+	if !pattern {
+		return c.typeOf(a, scope)
+	}
+	inner := types.NewScope(scope)
+	args := make([]ast.Type, len(nt.Args))
+	for i, arg := range nt.Args {
+		bp, ok := arg.(*ast.BoundParam)
+		if !ok {
+			args[i] = arg
+			continue
+		}
+		tp := &types.TypeParam{Name: bp.Name, Index: -1}
+		for _, b := range bp.Bounds {
+			if bt := c.typeOf(b, scope); bt != types.Typ[types.Invalid] {
+				tp.Bounds = append(tp.Bounds, bt)
+			}
+		}
+		tn := types.NewTypeName(bp.Name, bp.At, nil)
+		tn.Type = tp
+		inner.Insert(bp.Name, tn)
+		args[i] = &ast.NamedType{At: bp.At, Path: []string{bp.Name}}
+	}
+	t := c.namedTypeOf(&ast.NamedType{At: nt.At, Path: nt.Path, Args: args, End: nt.End}, inner)
+	n, ok := t.(*types.Named)
+	if !ok || len(n.Args) == 0 {
+		// namedTypeOf said what is wrong with the arguments.
+		return types.Typ[types.Invalid]
+	}
+	return &types.Pattern{Of: n.Origin(), Args: n.Args}
+}
+
+// meetsPattern reports whether t meets a pattern, and why not.
+func (c *Checker) meetsPattern(t types.Type, p *types.Pattern) (string, bool) {
+	n, ok := t.(*types.Named)
+	if !ok || n.Origin() != p.Of.Origin() || len(n.Args) != len(p.Args) {
+		return "it is not " + p.String(), false
+	}
+	for i, a := range p.Args {
+		if tp, ok := a.(*types.TypeParam); ok {
+			if missing, ok := c.meets(n.Args[i], tp.Bounds); !ok {
+				return fmt.Sprintf("its %s, %s, does not meet %s: %s", tp.Name, n.Args[i], p, missing), false
+			}
+			continue
+		}
+		if !types.Identical(n.Args[i], a) {
+			return "it is not " + p.String(), false
+		}
+	}
+	return "", true
+}
+
+// patternImplied reports whether a field that meets the pattern have
+// meets want: a pattern of the same type whose elements each meet what
+// want asks of them.
+func (c *Checker) patternImplied(have *types.Pattern, want []types.Type) bool {
+	if len(want) != 1 {
+		return false
+	}
+	wp, ok := want[0].(*types.Pattern)
+	if !ok || wp.Of.Origin() != have.Of.Origin() || len(wp.Args) != len(have.Args) {
+		return false
+	}
+	for i, w := range wp.Args {
+		h := have.Args[i]
+		wtp, wIsParam := w.(*types.TypeParam)
+		htp, hIsParam := h.(*types.TypeParam)
+		switch {
+		case wIsParam && hIsParam:
+			if !c.implied(htp.Bounds, wtp.Bounds) && len(wtp.Bounds) > 0 {
+				return false
+			}
+		case wIsParam:
+			if _, ok := c.meets(h, wtp.Bounds); !ok {
+				return false
+			}
+		case hIsParam:
+			return false
+		default:
+			if !types.Identical(h, w) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// patternReach says whether a field that meets alt may take an arm
+// written as the pattern p, and whether every such field does.
+func (c *Checker) patternReach(p *types.Pattern, alt []types.Type) (reach, cover bool) {
+	if len(alt) == 1 {
+		switch a := alt[0].(type) {
+		case *types.Pattern:
+			if a.Of.Origin() != p.Of.Origin() {
+				return false, false
+			}
+			return true, c.patternImplied(a, []types.Type{p})
+		default:
+			if !types.IsRequirement(a) {
+				_, ok := c.meetsPattern(a, p)
+				return ok, ok
+			}
+		}
+	}
+	// A field that satisfies interfaces and markers may be one.
+	return true, false
 }

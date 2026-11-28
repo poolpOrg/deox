@@ -31,7 +31,7 @@ func Func(info *checker.Info, pkg *types.Package, src []byte, fd *ast.FuncDecl, 
 	if len(args) != len(tps) {
 		return "", "", fmt.Errorf("%s takes %d type argument(s), %d given", fd.Name, len(tps), len(args))
 	}
-	x := &expander{info: info, pkg: pkg, src: src, binds: map[*types.TypeParam]types.Type{}, rounds: map[*types.Var]round{}, filling: map[*ast.ForStmt]bool{}}
+	x := &expander{info: info, pkg: pkg, src: src, binds: map[*types.TypeParam]types.Type{}, rounds: map[*types.Var]round{}, filling: map[*ast.ForStmt]bool{}, armParams: map[string]bool{}}
 	var suffix []string
 	for i, tp := range tps {
 		x.binds[tp] = args[i]
@@ -51,6 +51,19 @@ func Func(info *checker.Info, pkg *types.Package, src []byte, fd *ast.FuncDecl, 
 		return "", "", fmt.Errorf("the type parameters of %s do not close", fd.Name)
 	}
 	x.sites = append(x.sites, site{off: start + at, end: close + 1, text: name})
+	for _, mi := range info.MatchTypes {
+		for _, arm := range mi.Arms {
+			for _, t := range arm.Types {
+				if p, ok := t.(*types.Pattern); ok {
+					for _, a := range p.Args {
+						if tp, ok := a.(*types.TypeParam); ok {
+							x.armParams[tp.Name] = true
+						}
+					}
+				}
+			}
+		}
+	}
 	x.collect(fd)
 	sort.SliceStable(x.sites, func(i, j int) bool { return x.sites[i].off < x.sites[j].off })
 	out := x.render(start, end)
@@ -145,6 +158,9 @@ type expander struct {
 	// filling are the loops of literals they fill, which are written
 	// out by fill, not by loop.
 	filling map[*ast.ForStmt]bool
+	// armParams are the names the patterns of match type arms give
+	// elements, List[E: Codec], bound when an arm is chosen.
+	armParams map[string]bool
 }
 
 // render writes src[from:to] with the sites inside it replaced.
@@ -176,6 +192,14 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 			if len(e.Path) == 1 {
 				if t := x.paramNamed(e.Path[0]); t != "" {
 					x.sites = append(x.sites, site{off: e.At.Offset, end: e.At.Offset + len(e.Path[0]), text: t})
+				} else if x.armParams[e.Path[0]] {
+					name := e.Path[0]
+					x.sites = append(x.sites, site{off: e.At.Offset, end: e.At.Offset + len(name), make: func() string {
+						if t := x.paramNamed(name); t != "" {
+							return t
+						}
+						return name
+					}})
 				}
 			}
 		case *ast.Ident:
@@ -183,6 +207,16 @@ func (x *expander) collect(fd *ast.FuncDecl) {
 				if tp, ok := tn.Type.(*types.TypeParam); ok {
 					if t, ok := x.binds[tp]; ok {
 						x.sites = append(x.sites, site{off: e.At.Offset, end: e.At.Offset + len(e.Name), text: Spell(t, x.pkg)})
+					} else if tp.Index == -1 {
+						// An element an arm's pattern names, List[E: ...]:
+						// known when the arm is chosen for a field.
+						name := e.Name
+						x.sites = append(x.sites, site{off: e.At.Offset, end: e.At.Offset + len(name), make: func() string {
+							if t, ok := x.binds[tp]; ok {
+								return Spell(t, x.pkg)
+							}
+							return name
+						}})
 					}
 				}
 			}
@@ -475,6 +509,15 @@ func (x *expander) matchType(e *ast.MatchExpr, mi *checker.MatchTypeInfo) {
 			if !match {
 				continue
 			}
+			// The elements the arm's pattern names, for its body.
+			added := map[*types.TypeParam]types.Type{}
+			types.Unify(arm.Elem, r.field.Type, added)
+			for tp, t := range added {
+				if _, ok := x.binds[tp]; !ok {
+					x.binds[tp] = t
+					defer delete(x.binds, tp)
+				}
+			}
 			body := e.Arms[i].Body
 			if be, ok := body.(*ast.BlockExpr); ok && !be.Bare {
 				return x.render(be.Block.At.Offset, be.Block.End.Offset+1)
@@ -538,10 +581,16 @@ func (x *expander) fill(e *ast.StructLit, h *types.FieldHandle) {
 		value := fs.Value
 		x.sites = append(x.sites, site{off: fs.At.Offset, end: end, make: func() string {
 			v := x.render(start(value), end)
-			if last {
-				return v
+			name := x.rounds[handle].field.Name + "_value"
+			if !last {
+				return "let " + name + " = " + v
 			}
-			return "let " + x.rounds[handle].field.Name + "_value = " + v
+			if strings.HasPrefix(strings.TrimSpace(v), "{") {
+				// A block where a statement may begin is a statement:
+				// bound to a name, it is a value.
+				return "let " + name + " = " + v + "\n" + name
+			}
+			return v
 		}})
 	}
 	x.sites = append(x.sites, site{off: start(e), end: e.End.Offset + 1, make: func() string {

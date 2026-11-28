@@ -643,6 +643,12 @@ func (p *printer) typ(t ast.Type) string {
 	switch t := t.(type) {
 	case *ast.BorrowType:
 		return "borrow " + p.typ(t.Elem)
+	case *ast.BoundParam:
+		var bs []string
+		for _, b := range t.Bounds {
+			bs = append(bs, p.typ(b))
+		}
+		return t.Name + ": " + strings.Join(bs, " + ")
 	case *ast.BoundSet:
 		var alts []string
 		for _, alt := range t.Alts {

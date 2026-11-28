@@ -1074,6 +1074,9 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.BoundSet:
 		c.errorf(t.At, "| and + join what a field may be in a fields[...] bound, and nowhere else")
 		return types.Typ[types.Invalid]
+	case *ast.BoundParam:
+		c.errorf(t.At, "%s: ... names the element of a type in an alternative of a fields[...] bound or in an arm of a match type, List[%s: Codec], and nowhere else", t.Name, t.Name)
+		return types.Typ[types.Invalid]
 	case *ast.ArrayType:
 		elem := c.typeOf(t.Elem, scope)
 		// Length: an integer literal or a constant type parameter.

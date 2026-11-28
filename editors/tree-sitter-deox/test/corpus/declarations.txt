@@ -916,3 +916,34 @@ fn z[T: fields[int]]() -> T {
                   (fill_statement
                     (field_identifier)
                     (identifier)))))))))))
+
+====================
+an element named in a bound and in an arm
+====================
+
+fn f[T: fields[int | List[E: Show + copyable]]]() { }
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (bound_set
+                (type_identifier)
+                (generic_type
+                  (type_identifier)
+                  (type_arguments
+                    (bound_param
+                      (type_identifier)
+                      (bounds
+                        (type_identifier)
+                        (type_identifier)))))))))))
+    (parameters)
+    (block)))

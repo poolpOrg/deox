@@ -20,6 +20,10 @@ type fieldRound struct {
 	field *types.Field
 	index int
 	fill  *cvar // the local f: value stores into, in a literal a loop fills
+	// into and made are, in a struct a loop fills, the C place of the
+	// field and the count of fields made, which f: value sets to the
+	// field's index plus one.
+	into, made string
 	// variant is the round of the variants loop whose payload this
 	// field is in; nil for a struct's field.
 	variant *variantRound
@@ -71,9 +75,9 @@ func (g *Gen) genFieldsFor(s *ast.ForStmt, ii *checker.IterInfo) {
 		for tp, t := range saved {
 			binds[tp] = t
 		}
-		if tp, ok := h.Elem.(*types.TypeParam); ok {
-			binds[tp] = f.Type
-		}
+		// The field's type parameter, or those of the pattern it is,
+		// List[E], bound to the field's type and its elements.
+		types.Unify(h.Elem, f.Type, binds)
 		g.fn.inst.binds = binds
 		g.fieldRounds[handle] = &fieldRound{field: f, index: i, variant: g.roundOf(h)}
 		// Each round has its own continue label, after its own body.
@@ -157,12 +161,12 @@ func (g *Gen) genMatchType(x *ast.MatchExpr, consume bool) string {
 	}
 	arm, ta := x.Arms[pick], mi.Arms[pick]
 	saved := g.fn.inst.binds
-	if tp, ok := ta.Elem.(*types.TypeParam); ok {
+	if containsTypeParam(ta.Elem) {
 		binds := map[*types.TypeParam]types.Type{}
 		for k, v := range saved {
 			binds[k] = v
 		}
-		binds[tp] = ft
+		types.Unify(ta.Elem, ft, binds)
 		g.fn.inst.binds = binds
 	}
 	defer func() { g.fn.inst.binds = saved }()
@@ -235,11 +239,13 @@ func (g *Gen) staticFunc(s *checker.StaticRef) (*types.Func, map[*types.TypePara
 	return fn, binds
 }
 
-// genFill emits T{ for f in fields[T] { ... } }: a local for each
-// field, declared first and dropped as any local is on an exit, so a
-// failure part way drops the fields already made; the body unrolled, a
-// round a field, its f: value storing into the round's local; and the
-// literal made of the locals, which it takes.
+// genFill emits T{ for f in fields[T] { ... } }. A struct is made in a
+// local of its own, with a count of the fields made, the first ones,
+// which an exit drops as any local is dropped: one call that drops
+// those fields, so that the code of an exit does not grow with the
+// struct. The body is unrolled, a round a field, its f: value storing
+// into the field and counting it. A variant's payload is made in a
+// local a field, and the variant of them at the end.
 func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 	s := x.Fill
 	h := g.info.Iters[s].Elem.(*types.FieldHandle)
@@ -251,6 +257,9 @@ func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 	handle := g.info.Defs[s.Pattern]
 	if g.fieldRounds == nil {
 		g.fieldRounds = map[*types.Var]*fieldRound{}
+	}
+	if g.roundOf(h) == nil {
+		return g.genStructFill(x, h, n, fields, handle, consume)
 	}
 	locals := make([]*cvar, len(fields))
 	for i, f := range fields {
@@ -268,9 +277,9 @@ func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 		for tp, t := range saved {
 			binds[tp] = t
 		}
-		if tp, ok := h.Elem.(*types.TypeParam); ok {
-			binds[tp] = f.Type
-		}
+		// The field's type parameter, or those of the pattern it is,
+		// List[E], bound to the field's type and its elements.
+		types.Unify(h.Elem, f.Type, binds)
 		g.fn.inst.binds = binds
 		g.fieldRounds[handle] = &fieldRound{field: f, index: i, fill: locals[i], variant: g.roundOf(h)}
 		g.w("/* field %s */ {", f.Name)
@@ -317,8 +326,16 @@ func (g *Gen) genFill(x *ast.StructLit, consume bool) string {
 // genFillStmt emits f: value, into the local of the round's field.
 func (g *Gen) genFillStmt(s *ast.FillStmt) {
 	r := g.fieldRounds[g.info.FillStmts[s]]
-	if r == nil || r.fill == nil {
+	if r == nil || r.fill == nil && r.into == "" {
 		g.errorf("internal: %s: value outside the round of its loop", s.Name)
+		return
+	}
+	if r.into != "" {
+		ft := r.field.Type
+		g.w("%s = %s;", r.into, g.coerce(g.genExprHint(s.Value, ft, true), g.typeOf(s.Value), ft))
+		if r.made != "" {
+			g.w("%s = %d;", r.made, r.index+1)
+		}
 		return
 	}
 	cv := r.fill
@@ -426,4 +443,110 @@ func (g *Gen) genVariantOp(op *checker.VariantOp) string {
 		x = t
 	}
 	return g.variantTest(r.enum, r.variant, x)
+}
+
+// containsTypeParam reports whether t is or holds a type parameter.
+func containsTypeParam(t types.Type) bool {
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Named:
+		for _, a := range x.Args {
+			if containsTypeParam(a) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// methodSel is the selection a method call names, x.m in x.m(...) and
+// in x.m[T](...), a generic method given its type arguments.
+func methodSel(call *ast.CallExpr) *ast.SelectorExpr {
+	fun := call.Fun
+	if ix, ok := fun.(*ast.IndexExpr); ok {
+		fun = ix.X
+	}
+	return fun.(*ast.SelectorExpr)
+}
+
+// genStructFill is genFill for a struct.
+func (g *Gen) genStructFill(x *ast.StructLit, h *types.FieldHandle, n *types.Named, fields []*types.Field, handle *types.Var, consume bool) string {
+	s := x.Fill
+	cv := g.newLocal(types.NewVar("filled", s.At, n), n)
+	g.declLocal(cv, "")
+	if cv.owned {
+		cv.made = g.frameSlot("dx_size", strings.TrimPrefix(cv.name, "f_.")+"_made")
+		g.w("%s = 0;", cv.made)
+		g.w("%s = 1;", cv.live)
+		g.addCleanup(cleanup{v: cv})
+	}
+	saved := g.fn.inst.binds
+	for i, f := range fields {
+		binds := map[*types.TypeParam]types.Type{}
+		for tp, t := range saved {
+			binds[tp] = t
+		}
+		types.Unify(h.Elem, f.Type, binds)
+		g.fn.inst.binds = binds
+		g.fieldRounds[handle] = &fieldRound{field: f, index: i, into: cv.name + "." + fieldC(f.Name), made: cv.made}
+		g.w("/* field %s */ {", f.Name)
+		g.fn.indent++
+		g.pushScope(false, "")
+		g.genBlockStmts(s.Body.Stmts)
+		g.popScope()
+		g.fn.indent--
+		g.w("}")
+	}
+	g.fn.inst.binds = saved
+	delete(g.fieldRounds, handle)
+	out := g.ownedTemp(n, cv.name, consume)
+	if cv.owned {
+		g.w("%s = 0;", cv.live)
+	}
+	return out
+}
+
+// dropMadeFn returns the function that drops the first fields of a
+// struct, as many as it is told were made.
+func (g *Gen) dropMadeFn(n *types.Named) string {
+	key := "dropmade:" + g.typeKey(n)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_dropmade_" + g.mangle(n))
+	g.helpers[key] = name
+	ct := g.cType(n)
+	fmt.Fprintf(&g.protos, "static void %s(%s *v, dx_size made);\n", name, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static void %s(%s *v, dx_size made) {\n", name, ct)
+	for i, f := range n.Underlying().(*types.Struct).Fields {
+		if drop := g.dropStmt(f.Type, "(*v)."+fieldC(f.Name)); drop != "" {
+			fmt.Fprintf(&sb, "\tif (made > %d) { %s }\n", i, drop)
+		}
+	}
+	sb.WriteString("}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// tagOr emits f.tag(KEY) or FALLBACK as what it is for the round's
+// field: the tag, a constant, when the field has it, else the fallback
+// alone, so that no Option is made and tested for it.
+func (g *Gen) tagOr(x *ast.OrExpr, consume bool) (string, bool) {
+	op := g.info.FieldOps[x.X]
+	if op == nil || op.Op != "tag" {
+		return "", false
+	}
+	r := g.fieldRounds[op.Handle]
+	if r == nil {
+		return "", false
+	}
+	if v, ok := r.field.Tag(op.Key); ok {
+		return g.stringLit(v), true
+	}
+	if _, leaves := x.Fallback.(*ast.ControlExpr); leaves {
+		return "", false
+	}
+	return g.genExpr(x.Fallback, consume), true
 }

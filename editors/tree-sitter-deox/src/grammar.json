@@ -1875,6 +1875,10 @@
                 {
                   "type": "SYMBOL",
                   "name": "bound_set"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "bound_param"
                 }
               ]
             },
@@ -1897,6 +1901,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "bound_set"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "bound_param"
                       }
                     ]
                   }
@@ -1920,6 +1928,36 @@
         {
           "type": "STRING",
           "value": "]"
+        }
+      ]
+    },
+    "bound_param": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "identifier"
+            },
+            "named": true,
+            "value": "type_identifier"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ":"
+        },
+        {
+          "type": "FIELD",
+          "name": "bounds",
+          "content": {
+            "type": "SYMBOL",
+            "name": "bounds"
+          }
         }
       ]
     },
@@ -3544,12 +3582,84 @@
           "value": "{"
         },
         {
-          "type": "SYMBOL",
-          "name": "for_statement"
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_fill_loop"
+          },
+          "named": true,
+          "value": "for_statement"
         },
         {
           "type": "STRING",
           "value": "}"
+        }
+      ]
+    },
+    "_fill_loop": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "for"
+        },
+        {
+          "type": "FIELD",
+          "name": "pattern",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_pattern"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "in"
+        },
+        {
+          "type": "FIELD",
+          "name": "iterator",
+          "content": {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_fill_fields"
+            },
+            "named": true,
+            "value": "index_expression"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "body",
+          "content": {
+            "type": "SYMBOL",
+            "name": "block"
+          }
+        }
+      ]
+    },
+    "_fill_fields": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "operand",
+          "content": {
+            "type": "SYMBOL",
+            "name": "identifier"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "["
+        },
+        {
+          "type": "SYMBOL",
+          "name": "identifier"
+        },
+        {
+          "type": "STRING",
+          "value": "]"
         }
       ]
     },

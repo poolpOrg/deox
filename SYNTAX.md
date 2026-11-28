@@ -502,6 +502,23 @@ fn decode[T: fields[int | string | Decode]](raw: json.Value) -> Result[T, Error]
 }
 ```
 
+An alternative of a bound, and the type of an arm, may name the element
+of a generic type, `List[E: Encode]`: any `List` whose element meets
+the bounds, named `E` in the arm:
+
+```
+fn count[T: fields[int | List[E: Show]]](v: T) -> int {
+    mut n = 0
+    for f in fields[T] {
+        n += match type f.type {
+            int           => 1
+            List[E: Show] => int(f.get(v).len())
+        }
+    }
+    return n
+}
+```
+
 In such a literal, an arm of `match type f.type` gives a value of the
 type it narrows the field to. Every field of the struct must be one the
 literal's package can name. A failure part way drops the fields already

@@ -324,7 +324,15 @@ module.exports = grammar({
       field('arguments', $.type_arguments),
     )),
 
-    type_arguments: $ => seq('[', commaSep1(choice($._type, $.bound_set)), ']'),
+    type_arguments: $ => seq('[', commaSep1(choice($._type, $.bound_set, $.bound_param)), ']'),
+
+    // List[E: Codec], in a fields[...] alternative or a match type arm:
+    // an element the bounds say what it is.
+    bound_param: $ => seq(
+      field('name', alias($.identifier, $.type_identifier)),
+      ':',
+      field('bounds', $.bounds),
+    ),
 
     // The argument of a fields[...] bound: int | string | equatable + Encode.
     bound_set: $ => prec.left(seq($._type, repeat1(seq(choice('|', '+'), $._type)))),
@@ -545,7 +553,19 @@ module.exports = grammar({
     )),
 
     // T{ for f in fields[T] { ...; f: value } }
-    field_fill: $ => seq('{', $.for_statement, '}'),
+    // The loop walks fields[X], which a struct literal could not follow:
+    // fields[T] { f: 1 } is the loop's head and body.
+    field_fill: $ => seq('{', alias($._fill_loop, $.for_statement), '}'),
+
+    _fill_loop: $ => seq(
+      'for',
+      field('pattern', $._pattern),
+      'in',
+      field('iterator', alias($._fill_fields, $.index_expression)),
+      field('body', $.block),
+    ),
+
+    _fill_fields: $ => seq(field('operand', $.identifier), '[', $.identifier, ']'),
 
     _struct_type: $ => choice($.identifier, $.selector_expression, $.index_expression),
 

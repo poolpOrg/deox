@@ -308,6 +308,7 @@ func (t *PtrType) Pos() token.Pos   { return t.At }
 
 func (*NamedType) typeNode()  {}
 func (*BoundSet) typeNode()   {}
+func (*BoundParam) typeNode() {}
 func (*BorrowType) typeNode() {}
 func (*ArrayType) typeNode()  {}
 func (*SliceType) typeNode()  {}
@@ -842,6 +843,15 @@ type BoundSet struct {
 	Alts [][]Type
 }
 
+// BoundParam is `E: Codec` as a type argument, in an alternative of a
+// fields[...] or variants[...] bound or in an arm of a match type: any
+// type that meets the bounds, which the arm names E.
+type BoundParam struct {
+	At     token.Pos
+	Name   string
+	Bounds []Type
+}
+
 // BindPat binds a name.
 type BindPat struct {
 	At   token.Pos
@@ -915,6 +925,7 @@ func (p *AtPat) Pos() token.Pos       { return p.Bind.At }
 func (p *WildcardPat) Pos() token.Pos { return p.At }
 func (p *TypePat) Pos() token.Pos     { return p.At }
 func (t *BoundSet) Pos() token.Pos    { return t.At }
+func (t *BoundParam) Pos() token.Pos  { return t.At }
 func (t *BorrowType) Pos() token.Pos  { return t.At }
 func (p *BindPat) Pos() token.Pos     { return p.At }
 func (p *LitPat) Pos() token.Pos      { return p.At }

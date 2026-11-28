@@ -460,3 +460,66 @@ fn main() {
 		t.Errorf("line %d: no error %q", line, w)
 	}
 }
+
+// TestPatterns checks the alternatives and the arms that name an
+// element, List[E: Show] (docs/reflection.md, step 7): an arm whose
+// pattern is narrower or wider than the bound's, an arm of a type that
+// does not cover a pattern, an arm outside the bound, E: ... where no
+// pattern may be, and a struct whose field meets none of the patterns.
+func TestPatterns(t *testing.T) {
+	dir := t.TempDir()
+	src := `interface Show { fn show() -> string }
+struct Tag { name: string }
+fn (t: Tag) show() -> string { return t.name.copy() }
+struct Point { x: int }
+fn shows[T: fields[List[E: Show + copyable] | Option[E: Show]]](v: T) -> int {
+    mut n = 0
+    for f in fields[T] {
+        n += match type f.type {
+            List[E: Show] => int(f.get(v).len())
+            Option[E: Show] => 1
+        }
+    }
+    return n
+}
+fn uncovered[T: fields[List[E: Show]]](v: T) {
+    for f in fields[T] { match type f.type { List[Tag] => { } } }
+}
+fn outside[T: fields[int]](v: T) {
+    for f in fields[T] {
+        match type f.type {
+            List[E: Show] => { }
+            _ => { }
+        }
+    }
+}
+fn nowhere(xs: List[E: Show]) { }
+fn notgeneric[T: fields[Point[E: Show]]](v: T) { }
+struct Good { tags: List[Tag], best: Option[Tag] }
+struct Bad { ints: List[int] }
+fn main() {
+    discard shows(Good{ tags: List[Tag](), best: None })
+    discard shows(Bad{ ints: List[int]() })
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "main.dx"), []byte(src))
+	want := map[int]string{
+		16: "fields[List[E: Show]] allows a field to be List[E: Show], which no arm matches",
+		21: "List[E: Show] is not a type fields[int] allows: no field reaches this arm",
+		26: "E: ... names the element of a type in an alternative of a fields[...] bound or in an arm of a match type",
+		27: "Point takes 0 type argument(s), 1 given",
+		32: "Bad does not satisfy fields[List[E: Show + copyable] | Option[E: Show]], which T asks of it: its field ints is List[int], and it is none of them",
+	}
+	for _, e := range errs {
+		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
+			t.Errorf("unexpected %v", e)
+		}
+		delete(want, e.Pos.Line)
+	}
+	for line, w := range want {
+		t.Errorf("line %d: no error %q", line, w)
+	}
+}

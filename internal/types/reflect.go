@@ -130,6 +130,9 @@ func IsRequirement(t Type) bool {
 // bound is satisfied; code generation and deox expand pick the arm of a
 // match type with this, and need no more.
 func Satisfies(t, req Type) bool {
+	if p, ok := req.(*Pattern); ok {
+		return MatchPattern(t, p, nil)
+	}
 	if !IsRequirement(req) {
 		return Identical(t, req)
 	}
@@ -169,10 +172,15 @@ func Satisfies(t, req Type) bool {
 	}
 	tn, ok := t.(*Named)
 	if !ok {
-		return len(it.Methods) == 0
+		return len(it.Methods) == 0 && len(it.Statics) == 0
 	}
 	for _, m := range it.Methods {
 		if tn.Method(m.Name) == nil {
+			return false
+		}
+	}
+	for _, m := range it.Statics {
+		if tn.AssocFunc(m.Name) == nil {
 			return false
 		}
 	}
@@ -234,4 +242,59 @@ func VisibleFields(t Type, pkg *Package) (fields []*Field, ok bool) {
 		}
 	}
 	return fields, true
+}
+
+// Pattern is a generic type some of whose arguments are parameters with
+// bounds, written List[E: Codec]: it is met by any List whose element
+// meets Codec, and names that element E. It is an alternative of a
+// fields[...] bound or the type of an arm of a match type.
+type Pattern struct {
+	Of   *Named // the generic type, uninstantiated
+	Args []Type // a type, or a *TypeParam with its bounds
+}
+
+func (p *Pattern) String() string {
+	var parts []string
+	for _, a := range p.Args {
+		if tp, ok := a.(*TypeParam); ok {
+			var bs []string
+			for _, b := range tp.Bounds {
+				bs = append(bs, b.String())
+			}
+			parts = append(parts, tp.Name+": "+strings.Join(bs, " + "))
+			continue
+		}
+		parts = append(parts, a.String())
+	}
+	return p.Of.Obj.Name() + "[" + strings.Join(parts, ", ") + "]"
+}
+
+// Instance is the type a field that meets the pattern has where the
+// pattern is the only alternative: the generic type applied to the
+// pattern's arguments, its parameters standing for the elements.
+func (p *Pattern) Instance() *Named { return p.Of.Instantiate(p.Args) }
+
+// MatchPattern reports whether t meets p: an instance of p's type each
+// of whose arguments is the pattern's, or meets its bounds. binds, when
+// not nil, receives the elements the parameters stand for.
+func MatchPattern(t Type, p *Pattern, binds map[*TypeParam]Type) bool {
+	n, ok := t.(*Named)
+	if !ok || n.Origin() != p.Of.Origin() || len(n.Args) != len(p.Args) {
+		return false
+	}
+	for i, a := range p.Args {
+		if tp, ok := a.(*TypeParam); ok {
+			if !SatisfiesAll(n.Args[i], tp.Bounds) {
+				return false
+			}
+			if binds != nil {
+				binds[tp] = n.Args[i]
+			}
+			continue
+		}
+		if !Identical(n.Args[i], a) {
+			return false
+		}
+	}
+	return true
 }

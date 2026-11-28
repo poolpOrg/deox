@@ -505,6 +505,10 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 			members = append(members, &Member{Name: f.Name, Kind: "field", Doc: doc})
 		}
 		p.docLines(doc)
+		if len(f.Attrs) > 0 {
+			p.text("    ")
+			p.attrs(f.Attrs)
+		}
 		p.text("    " + pub(f.Pub) + f.Name + ": ")
 		p.typ(f.Type)
 		p.text("\n")
@@ -525,8 +529,31 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 	} else {
 		summary = append(summary, Piece{Text: " { }"})
 	}
+	tdoc := s.docAbove(firstLine(d.At.Line, d.Attrs))
+	if tagged(d) {
+		// Tags are for code that walks the fields, json.encode and
+		// rows.scan, which sees them in declaration order: the order is
+		// then what such code writes or reads, and part of the API.
+		note := "Its fields are tagged for code that walks them, such as json.encode, which sees them in the order they are declared: reordering them changes what that code writes."
+		if tdoc != "" {
+			tdoc += "\n\n"
+		}
+		tdoc += note
+	}
 	b.addType(&Type{Name: d.Name, Kind: "struct", Exported: d.Pub, Summary: summary, Decl: p.out,
-		Doc: s.docAbove(firstLine(d.At.Line, d.Attrs)), Members: members})
+		Doc: tdoc, Members: members})
+}
+
+// tagged reports whether a field of the struct carries a @tag.
+func tagged(d *ast.StructDecl) bool {
+	for _, f := range d.Fields {
+		for _, a := range f.Attrs {
+			if a.Name == "tag" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (b *builder) enumType(s *source, d *ast.EnumDecl) {

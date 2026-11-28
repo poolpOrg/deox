@@ -593,6 +593,13 @@ func (p *Parser) parseTypeParams() []*ast.TypeParam {
 // the checker allows there only.
 func (p *Parser) parseTypeArg() ast.Type {
 	pos := p.tok.Pos
+	if p.is(token.IDENT) && p.peek(1).Kind == token.COLON {
+		// List[E: Codec]: an element the bounds say what it is.
+		name := p.tok.Lit
+		p.next()
+		p.next()
+		return &ast.BoundParam{At: pos, Name: name, Bounds: p.parseBounds()}
+	}
 	first := p.parseType()
 	if !p.is(token.OR) && !p.is(token.ADD) {
 		return first

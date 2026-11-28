@@ -686,6 +686,104 @@ fn main() { print(f"{sum(Shape.Circle(r: 2))}") }
 	}
 }
 
+// TestTypedJSON builds and runs a program that encodes a struct with
+// json.encode and decodes it back with json.decode (docs/reflection.md,
+// step 7), from a package of its own, whose pub fields json walks: tags,
+// a nested struct, Lists and Options of structs and of strings, a raw
+// Value, and mismatches that name where they are. Under both backends,
+// and under AddressSanitizer's leak checker, since every mismatch is a
+// failure part way through a struct.
+func TestTypedJSON(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "encoding/json"
+
+struct Point {
+    pub x: int
+    pub y: int
+}
+
+fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &out) }
+fn Point.decode_json(v: json.Value) -> Result[Point, json.Error] { return json.from_value(v) }
+
+struct Place {
+    @tag("json", "title")
+    pub name: string
+    pub at: Point
+    pub path: List[Point]
+    pub home: Option[Point]
+    pub visits: int
+    pub rating: f64
+    pub open: bool
+    pub note: Option[string]
+    pub tags: List[string]
+    @tag("json", "-")
+    pub secret: Option[string]
+    pub extra: json.Value
+}
+
+fn show(text: string) {
+    match json.decode[Place](text) {
+        Ok(p)  => print(json.encode(p))
+        Err(e) => print(e.message())
+    }
+}
+
+fn main() {
+    mut path = List[Point]()
+    path.push(Point{ x: 1, y: 2 })
+    path.push(Point{ x: 3, y: 4 })
+    mut tags = List[string]()
+    tags.push("a\"b")
+    let p = Place{ name: "home", at: Point{ x: 1, y: -2 }, path: path, home: None, visits: 3, rating: 4.5, open: true,
+        note: Some("hi"), tags: tags, secret: Some("pw"), extra: json.Value.Null }
+    let text = json.encode(p)
+    print(text)
+    show(text)
+    show("{\"title\": \"x\", \"at\": {\"x\": 1, \"y\": 2}, \"path\": [{\"x\": 1, \"y\": 2}, {\"x\": 1}], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": [1]}")
+    show("{\"title\": \"x\", \"at\": {\"x\": 1.5, \"y\": 2}, \"path\": [], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": 1}")
+    show("{\"title\": \"x\", \"at\": {\"x\": 1, \"y\": 2}, \"path\": [], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [3], \"extra\": 1}")
+    show("{\"title\": \"x\", \"at\": {\"x\": 1, \"y\": 2}, \"path\": [], \"home\": {\"x\": 5, \"y\": 6}, \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": {\"k\": true}}")
+    show("[1]")
+    show("{\"title\": 3}")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "{\"title\":\"home\",\"at\":{\"x\":1,\"y\":-2},\"path\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}],\"home\":null,\"visits\":3,\"rating\":4.5,\"open\":true,\"note\":\"hi\",\"tags\":[\"a\\\"b\"],\"extra\":null}\n{\"title\":\"home\",\"at\":{\"x\":1,\"y\":-2},\"path\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4}],\"home\":null,\"visits\":3,\"rating\":4.5,\"open\":true,\"note\":\"hi\",\"tags\":[\"a\\\"b\"],\"extra\":null}\njson: path[1].y is missing\njson: at.x is 1.5, which is not an integer an i64 holds\njson: tags[0] is a number where a string was wanted\n{\"title\":\"x\",\"at\":{\"x\":1,\"y\":2},\"path\":[],\"home\":{\"x\":5,\"y\":6},\"visits\":1,\"rating\":1,\"open\":false,\"note\":null,\"tags\":[],\"extra\":{\"k\":true}}\njson: the value is an array where an object was wanted\njson: title is a number where a string was wanted\n"
+	runs := [][]string{{"run", "main.dx"}, {"run", "-O", "main.dx"}}
+	if _, err := exec.LookPath("clang"); err == nil {
+		runs = append(runs, []string{"run", "-backend=llvm", "main.dx"})
+	}
+	for _, args := range runs {
+		if out, errs, code := cli(t, cache, dir, "", args...); code != 0 || out != want {
+			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
+		}
+	}
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	bin := filepath.Join(dir, "prog")
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := exec.Command(driver(t), "build", "-o", bin, "main.dx")
+	build.Dir = dir
+	build.Env = append(os.Environ(), "DEOX_CACHE="+t.TempDir(), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address")
+	if bout, err := build.CombinedOutput(); err != nil {
+		if strings.Contains(string(bout), "asan") || strings.Contains(string(bout), "sanitize") {
+			t.Skipf("this C compiler has no AddressSanitizer to link:\n%s", bout)
+		}
+		t.Fatalf("build under AddressSanitizer: %v\n%s", err, bout)
+	}
+	run := exec.Command(bin)
+	run.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=1")
+	if rout, err := run.CombinedOutput(); err != nil || string(rout) != want {
+		t.Errorf("under AddressSanitizer: %v\n%s", err, rout)
+	}
+}
+
 // TestHeaderImport builds and runs a program that imports C headers as
 // packages (SPEC §9), the system's: stdlib.h and math.h under aliases,
 // math.h with the macros glibc defines more than once, and zlib.h with

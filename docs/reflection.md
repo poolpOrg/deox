@@ -164,9 +164,10 @@ order, as in any `match`. After unrolling, each field keeps exactly one
 arm; the others are not compiled.
 
 `Option[X]`, `List[X]` and `Map[K, X]` need an arm that names the
-element: `List[E: Encode] => ...` binds `E` inside the arm. A nested
-struct is handled by recursion, when the same function's bound holds
-for it: `fields[...]` can appear in an arm.
+element: `List[E: Encode] => ...` binds `E` inside the arm, and the
+bound names it the same way, `fields[int | List[E: Encode]]` (step
+7). A nested struct is handled by a function on the type that the
+interface asks for, `Decode => f.type.decode(raw)?` (step 4).
 
 ## Tags
 
@@ -446,16 +447,72 @@ Each step stands alone, with its own test:
 7. **Typed `json.encode`/`json.decode` and `sql` row mapping** on top of
    it, measured for compile time against hand-written equivalents.
 
+   *Done.* `std/encoding/json` has `encode[T]`, `encode_to[T]`,
+   `decode[T]` and `from_value[T]`, and `std/database/sql` has
+   `row.scan[T]()`, `rows.scan[T]()` and `rows.scan_all[T]()`. Each is
+   one reflective function over a union bound. A member or a column is
+   named by the field's `json` or `sql` tag or by its name, and a json
+   tag of `"-"` leaves the field out. A nested type joins in with
+   `json.Encode` and `json.Decode`. The second asks for `fn
+   Self.decode_json`, step 4's function on the type, so a nested struct
+   is one line each way. A mismatch is a new `json.Error.Mismatch` that
+   names its path, `"path[1].y is missing"`, and a row that does not fit
+   is an error of kind `Column`.
+
+   Lists and Options of structs needed the arms the sketch names under
+   "Built-in types": `List[E: Encode]`. It is a pattern, an
+   alternative of a bound and an arm of a `match type`, met by a `List`
+   whose element meets the bounds, and it names the element `E` in the
+   arm (`types.Pattern`, `ast.BoundParam`, in the parser, the formatter,
+   `deox doc` and the tree-sitter grammar). Alternatives of one generic
+   type, `Option[int] | Option[bool]`, give the field that type with
+   its arguments bounded by what they share. Code generation binds a
+   pattern's elements by unifying it with the field's type, and `deox
+   expand` writes them as the types they are.
+
+   Building it found four bugs, fixed here. An interface with `fn Self`
+   functions and no methods was satisfied by any type when an arm was
+   picked. A method given its type arguments, `rows.scan[User]()`, made
+   code generation panic. `deox doc` could not print a `fields[...]`
+   bound. And every exit from a literal a loop fills dropped each made
+   field inline, which grew the code with the square of the fields. It
+   now keeps one count of the fields made, dropped by one call per exit.
+
+   Compile time, from `bench/reflect/compiletime.py`, is a struct of N
+   fields of six kinds, encoded and decoded back. "By hand" is the same
+   work written field by field over the `Value` API, with a helper call
+   per field. Cold builds compile the standard library too; warm ones
+   only the program. The machine had 32 processors at a load average
+   of 8 to 12:
+
+   | fields | json, cold | by hand, cold | json, warm | by hand, warm |
+   | --- | --- | --- | --- | --- |
+   | 10 | 1.92 s | 2.10 s | 0.77 s | 0.30 s |
+   | 50 | 1.94 s | 1.86 s | 1.18 s | 0.55 s |
+   | 200 | 7.05 s | 2.63 s | 7.30 s | 2.35 s |
+
+   The difference is the C compiler's. A round of `from_value` is some
+   45 lines of C, inlined: lookups, the arm and an early exit per
+   failure. The hand-written version calls one helper per field. Run
+   time is unaffected: no descriptor, nothing looked up. A step 5 that
+   folds `f.tag("json") or f.name` and `key == "-"` at build time
+   shortens every round. So does outlining a round's work into
+   non-generic helpers. `TestTypedJSON`, the json package's
+   `typed_test.dx`, sqlite's `rows_scan_into_structs_by_column_name`,
+   `TestPatterns` and `TestFieldOrder` hold it.
+
 ## Open questions
 
 - **Recursive types.** `describe` on a type that contains itself
   through `Option[ref T]` instantiates itself; the unrolling must stop
   at the type, not at a depth. Ordinary generic recursion should
   already handle it; this needs checking.
-- **Field order as API.** Unrolling in declaration order makes the
-  order observable (JSON key order, for one). It probably should be,
-  as Go's `encoding/json` does, but then reordering fields is a
-  visible change, and `deox doc` should say so.
+- **Field order as API.** Settled with step 7: declaration order is
+  the order reflective code sees, so `json.encode` writes keys in it,
+  as Go's `encoding/json` does, and reordering the fields of an encoded
+  struct changes the output. `deox doc` prints a struct's tags and says
+  so for a struct whose fields are tagged, the sign that such code
+  walks it.
 - **`fields[T]` for tuples and arrays.** Tuples could be structs with
   fields `_0`, `_1`; arrays with a constant length could unroll over
   indices. Neither is needed for the first users.
