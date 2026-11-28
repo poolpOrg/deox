@@ -148,7 +148,7 @@ builds and runs. A few to start with:
 |---|---|
 | [`http.dx`](examples/http.dx) | an HTTP server and its client, a task per connection |
 | [`kv.dx`](examples/kv.dx) | a key-value server with its own load test |
-| [`lisp.dx`](examples/lisp.dx) | a small Lisp: closures, shared environments and their cycles |
+| [`lisp.dx`](examples/lisp.dx) | a small Lisp in an arena: code, values and environments, closures and their cycles included |
 | [`rx.dx`](examples/rx.dx) | regular expressions on a Pike VM, and a grep |
 | [`chip8.dx`](examples/chip8.dx) | a CHIP-8 emulator |
 | [`mk.dx`](examples/mk.dx) | a parallel task runner that skips what has not changed |

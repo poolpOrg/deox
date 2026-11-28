@@ -6,21 +6,36 @@
 // the scope of a, as they keep a slice inside the scope of what it
 // views: it cannot be returned but from a function that was given the
 // arena, nor stored but in another value of the same arena, sent, or
-// captured by a task. An @arena struct's fields hold plain values and
-// borrow T and Option[borrow T] of @arena structs: a tree, a list, a
-// graph without cycles, built bottom up.
+// captured by a task. An @arena struct's fields, and an @arena enum's
+// payloads, hold plain values, borrow T and Option[borrow T] of @arena
+// types, and what owns storage without a destructor, a string or a
+// list, which the arena drops when it is reset or released. A field
+// declared mut is assigned through any borrow of the value, which is
+// how a graph gets its cycles and a tree its parent links.
 //
 //     @arena struct Node {
 //         value: int
 //         left: Option[borrow Node]
 //         right: Option[borrow Node]
+//         mut parent: Option[borrow Node]
+//     }
+//
+//     @arena enum Expr {
+//         Num(int)
+//         Add(borrow Expr, borrow Expr)
 //     }
 //
 //     with a = arena.new() {
-//         let leaf = a.make(Node{ value: 1, left: None, right: None })
-//         let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
+//         let leaf = a.make(Node{ value: 1, left: None, right: None, parent: None })
+//         let root = a.make(Node{ value: 2, left: Some(leaf), right: None, parent: None })
+//         leaf.parent = Some(root)
+//         let e = a.make(Add(a.make(Num(1)), a.make(Num(2))))
 //         print(f"{sum(root)}")
 //     }   // released at once
+//
+// What a function is given of arenas, an Arena and borrows of what
+// arenas made, is one arena: it may build with all of them, and each
+// call is checked to give it one.
 
 /// An arena: memory taken in chunks, handed out a value at a time, and
 /// released whole when the arena is dropped.
@@ -33,17 +48,26 @@ pub fn new() -> Arena {
     return Arena{ raw: raw_new() }
 }
 
+/// A new arena whose first chunk, taken now, holds at least n bytes,
+/// and which a reset starts again from: an arena that knows what a
+/// round needs asks the allocator for it once.
+pub fn with_capacity(n: size) -> Arena {
+    return Arena{ raw: raw_with_capacity(n) }
+}
+
 fn (a: own Arena) drop() {
     raw_release(a.raw)
 }
 
 /// Builds v in the arena and returns a borrow of it. v is an @arena
-/// struct literal, written in the call, and what it holds of other
-/// values of an arena must be of this one.
+/// struct literal or a variant of an @arena enum, written in the call,
+/// and what it holds of other values of an arena must be of this one.
+/// A value that owns storage is dropped when the arena is reset or
+/// released.
 @builtin pub fn (a: Arena) make[T](v: own T) -> borrow T
 
-/// Releases everything the arena made, keeping its first chunk for what
-/// it makes next. Nothing it made may be in use: the borrow rules refuse
+/// Releases everything the arena made, keeping its chunks for what it
+/// makes next, and drops what those values owned. Nothing it made may be in use: the borrow rules refuse
 /// a reset while any of it is.
 pub fn (a: mut Arena) reset() {
     raw_reset(a.raw)
@@ -55,6 +79,7 @@ pub fn (a: Arena) used() -> size {
 }
 
 @builtin fn raw_new() -> u64
+@builtin fn raw_with_capacity(n: size) -> u64
 @builtin fn raw_release(raw: u64)
 @builtin fn raw_reset(raw: u64)
 @builtin fn raw_used(raw: u64) -> size

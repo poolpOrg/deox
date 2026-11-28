@@ -63,8 +63,9 @@ type Checker struct {
 	fieldNarrow map[*types.Var]types.Type
 	// arenaLit is the literal an arena's make is checking, which may hold
 	// views of the arena; arenaLitPlaces are the places they view.
-	arenaLit       *ast.StructLit
+	arenaLit       ast.Expr // a struct literal, a variant's call, or a bare variant
 	arenaLitPlaces []borrowPlace
+	arenaBare      ast.Expr // the bare variant make is checking, until it is reached
 	prelude        *pkg
 	errors         []*Error
 	file           string // current file, for errors
@@ -810,7 +811,7 @@ var attrKinds = map[string]string{
 	"bench":         "a function",
 	"fuzz":          "a function",
 	"c":             "a struct",
-	"arena":         "a struct",
+	"arena":         "a struct or an enum",
 	"nonexhaustive": "an enum",
 	"deprecated":    "",
 	"builtin":       "",
@@ -829,7 +830,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		switch {
 		case !ok:
 			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @c, @arena, @nonexhaustive, @embed and @build", a.Name)
-		case kind != "" && kind != what:
+		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name]:
 			c.errorf(a.At, "@%s is written twice; remove one", a.Name)
@@ -958,14 +959,18 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			seen[f.Name] = true
 			ft := c.typeOf(f.Type, scope)
 			switch {
+			case f.Mut && !n.Attrs["arena"]:
+				c.errorf(f.At, "field %s is declared mut, which only a field of an @arena struct may be: one assigned through a borrow of what an arena made. A field of %s is changed through a mut variable or parameter of it; remove the mut", f.Name, d.Name)
+			case n.Attrs["arena"] && f.Mut:
+				c.arenaMutField("struct "+d.Name, f.Name, ft, f.Type.Pos())
 			case n.Attrs["arena"]:
-				c.arenaField(d.Name, f.Name, ft, f.Type.Pos())
+				c.arenaField("struct "+d.Name, f.Name, ft, f.Type.Pos())
 			case isView(ft) && arenaView(ft):
 				c.errorf(f.Type.Pos(), "field %s is %s, a borrow of what an arena made; only an @arena struct, which an arena makes too, can hold one (docs/arenas.md)", f.Name, ft)
 			case isView(ft):
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
-			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub})
+			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Mut: f.Mut && n.Attrs["arena"]})
 		}
 		n.SetUnderlying(st)
 	case *ast.EnumDecl:
@@ -979,9 +984,18 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			}
 			seen[v.Name] = true
 			tv := &types.Variant{Name: v.Name, Index: i}
-			for _, f := range v.Fields {
+			for fi, f := range v.Fields {
 				ft := c.typeOf(f.Type, scope)
-				if isView(ft) {
+				switch {
+				case n.Attrs["arena"]:
+					name := f.Name
+					if name == "" {
+						name = fmt.Sprintf("%d", fi)
+					}
+					c.arenaField("enum "+d.Name+", variant "+v.Name+",", name, ft, f.Type.Pos())
+				case isView(ft) && arenaView(ft):
+					c.errorf(f.Type.Pos(), "a payload of variant %s is %s, a borrow of what an arena made; only an @arena struct or enum, which an arena makes too, can hold one (docs/arenas.md)", v.Name, ft)
+				case isView(ft):
 					c.errorf(f.Type.Pos(), "%s of variant %s is a slice, which is a borrow; an enum cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name, v.Name)
 				}
 				tv.Fields = append(tv.Fields, &types.Field{Name: f.Name, Type: ft, Pub: true})
@@ -1361,6 +1375,10 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 			// -> borrow Node: what an arena made, from a parameter.
 			sig.Result = &types.Ptr{Elem: sig.Result, Arena: true}
 		}
+		if arenaView(sig.Result) {
+			// -> Option[borrow Node]: a borrow, as its type says.
+			sig.ResultBorrow = true
+		}
 		if isView(sig.Result) && !sig.ResultBorrow {
 			c.errorf(d.Result.Pos(), "result is a slice, which is a borrow; declare it '-> borrow %s'", sig.Result)
 		}
@@ -1669,9 +1687,23 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 		c.errorf(d.At, "'from %s' must name a borrowed parameter of %s", sig.From, d.Name)
 		return
 	}
+	var arenas []string
+	for _, prm := range sig.Params {
+		if prm.Mode == ast.Borrow && arenaish(prm.Type) {
+			if isArena(prm.Type) {
+				arenas = append([]string{prm.Name}, arenas...)
+			} else {
+				arenas = append(arenas, prm.Name)
+			}
+		}
+	}
 	switch {
 	case d.Receiver != nil && d.Receiver.Mode == ast.Borrow:
 		sig.From = d.Receiver.Name
+	case arenaView(sig.Result) && len(arenas) > 0:
+		// What an arena made, from what the function was given of
+		// arenas, which is one arena: the Arena itself if it is given.
+		sig.From = arenas[0]
 	case len(borrowed) == 1:
 		sig.From = borrowed[0]
 	case len(borrowed) == 0:

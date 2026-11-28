@@ -505,7 +505,11 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 			members = append(members, &Member{Name: f.Name, Kind: "field", Doc: doc})
 		}
 		p.docLines(doc)
-		p.text("    " + pub(f.Pub) + f.Name + ": ")
+		mut := ""
+		if f.Mut {
+			mut = "mut "
+		}
+		p.text("    " + pub(f.Pub) + mut + f.Name + ": ")
 		p.typ(f.Type)
 		p.text("\n")
 	}

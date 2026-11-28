@@ -363,6 +363,11 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		ptr, st := l.handleSubject(e)
 		return ptr, false, st
 	}
+	if l.g.info.MatchArena[e] {
+		// borrow T of an @arena enum: the pointer is where it lies.
+		v := l.expr(e, nil)
+		return v.v, false, types.ArenaPtr(t).Elem
+	}
 	if sel, ok := unparen(e).(*ast.SelectorExpr); ok && !isTrivial(t) {
 		// A field of a temporary is a temporary: the bindings own its
 		// payloads, and what is left of it is dropped (takeApart).

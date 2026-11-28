@@ -651,8 +651,23 @@ dx_arena *dx_arena_new(void) {
 	if (a == NULL) dx_panic_cstr("out of memory");
 	a->chunks = NULL;
 	a->spare = NULL;
+	a->drops = NULL;
+	a->first = DX_ARENA_FIRST;
 	a->next = DX_ARENA_FIRST;
 	a->used = 0;
+	return a;
+}
+
+/* The first chunk is taken at once, of n bytes or more, and a reset
+ * starts the sizes again from it: an arena that knows what a round
+ * needs asks for it once. */
+dx_arena *dx_arena_with_capacity(size_t n) {
+	dx_arena *a = dx_arena_new();
+	size_t size = DX_ARENA_FIRST;
+	while (size < n && size < ((size_t)-1) / 4) size *= 2;
+	a->first = size;
+	a->chunks = dx_arena_chunk(size);
+	a->next = size < DX_ARENA_CAP ? size * 2 : size;
 	return a;
 }
 
@@ -703,7 +718,38 @@ void *dx_arena_alloc_slow(dx_arena *a, size_t size, size_t align) {
  * that serves a loop asks the allocator for memory, and the system for
  * pages, in its first round only. The chunks are taken back in the
  * order they were made, the smallest first, as the sizes grow again. */
+void dx_arena_defer(dx_arena *a, void *p, void (*fn)(void *)) {
+	dx_arena_drop *d = dx_arena_alloc(a, sizeof *d, _Alignof(dx_arena_drop));
+	a->used -= sizeof *d; /* the arena's own, not handed out */
+	d->p = p;
+	d->fn = fn;
+	d->next = a->drops;
+	a->drops = d;
+}
+
+/* Runs the drop list, the newest first: a value is dropped before what
+ * it was made from, as owners are at the end of a scope. */
+static void dx_arena_drops(dx_arena *a) {
+	dx_arena_drop *d = a->drops;
+	a->drops = NULL;
+	while (d != NULL) {
+		dx_arena_drop *next = d->next;
+		d->fn(d->p);
+		d = next;
+	}
+}
+
+#ifdef DX_DEBUG
+static void dx_chunks_poison(dx_chunk *c) {
+	for (; c != NULL; c = c->next) __builtin_memset(c + 1, 0xdb, c->used);
+}
+#endif
+
 void dx_arena_reset(dx_arena *a) {
+	dx_arena_drops(a);
+#ifdef DX_DEBUG
+	dx_chunks_poison(a->chunks);
+#endif
 	dx_chunk *spare = a->spare;
 	for (dx_chunk *c = a->chunks; c != NULL;) {
 		dx_chunk *next = c->next;
@@ -713,19 +759,23 @@ void dx_arena_reset(dx_arena *a) {
 	}
 	a->chunks = NULL;
 	a->spare = spare;
-	a->next = DX_ARENA_FIRST;
+	a->next = a->first;
 	a->used = 0;
 }
 
 static void dx_chunks_free(dx_chunk *c) {
 	while (c != NULL) {
 		dx_chunk *next = c->next;
+#ifdef DX_DEBUG
+		__builtin_memset(c + 1, 0xdb, c->size);
+#endif
 		dx_free(c);
 		c = next;
 	}
 }
 
 void dx_arena_release(dx_arena *a) {
+	dx_arena_drops(a);
 	dx_chunks_free(a->chunks);
 	dx_chunks_free(a->spare);
 	dx_free(a);

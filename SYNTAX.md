@@ -292,6 +292,11 @@ pub enum Shape {
     Empty
 }
 
+@arena struct Node {                   // made in an arena (docs/arenas.md)
+    name: string
+    mut parent: Option[borrow Node]    // mut: assigned through any borrow of the node
+}
+
 fn (p: Point) norm() -> f64 { return (p.x*p.x + p.y*p.y).sqrt() }
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
 fn (p: own Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
@@ -873,6 +878,7 @@ A file-level attribute is the first non-comment line of the file.
 ```
 @c struct timeval { ... }              // C layout
 @arena struct Node { ... }             // made by an arena, and may hold borrow Node (docs/arenas.md)
+@arena enum Expr { ... }               // the same, as variants: a.make(Add(l, r))
 @inline fn hot() { }
 @noinline fn kept_apart() { }
 @cold fn unlikely() { }

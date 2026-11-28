@@ -23,13 +23,7 @@ func isView(t types.Type) bool {
 }
 
 // arenaView reports whether t is `borrow T` or `Option[borrow T]`.
-func arenaView(t types.Type) bool {
-	if types.ArenaPtr(t) != nil {
-		return true
-	}
-	n, ok := t.(*types.Named)
-	return ok && n.Obj != nil && n.Obj.Name() == "Option" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1 && types.ArenaPtr(n.Args[0]) != nil
-}
+func arenaView(t types.Type) bool { return types.IsArenaView(t) }
 
 // holdsView reports whether a value of type t is, or carries, a slice:
 // in a tuple, an array, a handle, a channel or a type argument.
