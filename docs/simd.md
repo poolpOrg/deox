@@ -1,0 +1,400 @@
+# Portable SIMD: a design sketch
+
+Status: a sketch, not a decision. Nothing of it is implemented. It is
+written to find out whether deoxlang can offer fixed-width vectors that
+mean the same on every target and in both backends, keep every check of
+SPEC §2.6, and still run at the speed of the instructions they stand
+for.
+
+## Why
+
+A program that computes over many numbers at once has no way to say so.
+The C compiler vectorises some loops on its own: `DX_UNROLL_FULL`
+(internal/cgen/unroll.go) unrolls short loops so that n-body's pairs
+stay in registers, and the runtime searches strings sixteen bytes at a
+time with SSE2 and NEON (`dx_vec` in runtime/deox_core.h). Neither is
+something a program can ask for. What the compiler does not find, the
+program does not get. `chacha20` and `blake3` are portable scalar
+code, a block at a time (SPEC §8.2: "one thread and no SIMD"), though
+both are designed to run four or eight blocks across the lanes of a
+vector. A game's positions and colours are vectors of four `f32`; a
+physics step, a filter over audio samples, a dot product in an ML
+kernel and a database's scan of a column for matching rows are each the
+same few operations over thousands of numbers.
+
+The ways other languages offer this:
+
+- **Intrinsics** (C's `<immintrin.h>`, Rust's `std::arch`): fast, one
+  instruction set at a time, and `unsafe` in Rust.
+- **Vector types in the compiler** (GCC and Clang's `vector_size`,
+  Zig's `@Vector(N, T)`, Rust's `std::simd::Simd<T, N>`, Swift's
+  `SIMD4<Float>`, C#'s `Vector128<T>`): portable, and the compiler
+  picks the instructions. Rust's integer vectors wrap on overflow where
+  its scalars panic in a debug build.
+- **Auto-vectorisation** (Go, short of assembly): nothing to rely on.
+
+deoxlang is placed for the second: both backends lower through
+compilers that have vector types, generics take an integer constant
+(§3.1), and the rules that make floats mean the same everywhere (§4.3)
+are written. A vector type must keep that promise for lanes.
+
+## The idea
+
+A vector is a value of the prelude type `Simd[T, N]`: `N` lanes of the
+number type `T`, operated on together. It is declared as `List` is,
+`@builtin`, and the checker knows its operations.
+
+```
+let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]     // an array literal adapts
+let b = Simd[f32, 4].splat(0.5)
+let c = a * b + a                              // lane by lane, two roundings
+let x = c[2]                                   // a lane, as an array's element
+print(f"{c}")                                  // [1.5, 3, 4.5, 6]
+```
+
+- **Lanes.** `T` is a fixed-width number: `i8` to `i64`, `u8` to `u64`,
+  `f32` or `f64`. Not `int`, `uint`, `size` or `offset`, which mean "an
+  ordinary number" (§4.1) and not a width a register is cut into; nor
+  the 128-bit integers, which no target has lanes of.
+- **Widths.** `N` is a power of two, and `N` lanes of `T` are at most 512
+  bits: `Simd[u8, 64]`, `Simd[f32, 16]`, `Simd[f64, 8]` at the most.
+  Any such vector compiles on every target; one wider than the target's
+  registers is two or four of them (below, "Targets").
+- **Values.** A `Simd` is trivial, shareable, equatable, hashable with
+  integer lanes, and formattable, as above. `Simd[f32, 4](arr)`
+  converts from a `[4]f32` and `[4]f32(v)` back (§3.3).
+- **In memory** it is aligned as its lane is, so a field, a `List`'s
+  element or a box needs nothing new from the allocator, and every load
+  is unaligned, which costs nothing on the cores of the last decade.
+
+The spelling is Rust's `Simd<T, N>` with brackets. `Vec[f32, 4]` is
+what a Rust reader takes for a growable list; `f32x4` would be a second
+name for the same type, the kind of choice SYNTAX.md §1 avoids. With
+one generic type, code generic in the width is written once, `fn
+dot[N: size](a: Simd[f32, N], b: Simd[f32, N]) -> f32`.
+
+## Operations
+
+**Arithmetic** is lane by lane, through the operators, with both
+operands of the one type, as everywhere (§3.1): `+ - * /` and unary `-`
+on floats; `+ - *`, unary `-`, `& | ^ ~` and the shifts on integers. A
+shift takes a count of any integer type, the same for every lane, or a
+`Simd` of counts of the same width. Integers have no `/` and no `%`: no
+target divides integer lanes, and lane by lane is a loop the program
+can write.
+
+**Comparisons** give a mask, through methods: `a.eq(b)`, `a.ne(b)`,
+`a.lt(b)`, `a.le(b)`, `a.gt(b)`, `a.ge(b)`, each a `Mask[T, N]`. The
+operators keep their meaning: `a == b` is a `bool`, true when every lane
+is equal, so a `Simd` is a map key and an `assert` subject like any
+value, and `a < b` is refused, because a vector has no order. A mask
+has `&`, `|`, `^` and `!`, lane by lane, `m.any()`, `m.all()`,
+`m.count()`, `m.first()` (an `Option[size]`, the lowest lane set) and
+`m.bits()`, a `u64` with a bit per lane. `Mask[T, N]` converts to the
+mask of another lane type of the same width, `Mask[u32, 4](m)` for a
+`Mask[f32, 4]`, which costs nothing.
+
+**Select** is the mask's: `m.select(a, b)` takes each lane from `a`
+where `m` is set and from `b` where it is not, so a clamp is
+`v.lt(lo).select(lo, v)`.
+
+**Shuffles** take the lanes as a constant: `v.shuffle([3, 2, 1, 0])` is
+a `Simd[T, 4]` whatever the width of `v`, and `a.shuffle_with(b, [0,
+4, 1, 5])` numbers the lanes of `a` and then those of `b`. A lane that
+is not there is an error at the call, and an index that is not a
+literal is refused, since the instruction is chosen at compile time.
+`v.reverse()` is the common case with a name.
+
+**Reductions** are `v.reduce_sum()`, `v.reduce_min()` and
+`v.reduce_max()`, a `T`. A float sum's order is part of its result, so
+it is fixed: a tree, `(v0 + v1) + (v2 + v3)` for four lanes, which is a
+shuffle and an add a step on every target and under both backends.
+
+**Loads and stores** are from and to slices, at an offset:
+`Simd[f32, 8].load(xs, i)` reads `xs[i..i + 8]` and `v.store(&ys, i)`
+writes it. Each is one bounds check, `i + N <= len`, not `N` of them,
+and none where the source proves it (below). An array passed where the
+slice is wanted is borrowed as for any `[]T` parameter (§3).
+
+**Lane functions**: `a.min(b)` and `a.max(b)`, `v.abs()`, `v.sqrt()`,
+`v.floor()`, `v.ceil()`, `v.trunc()`, `v.round()`, all with the
+meanings `math` gives them on one number, and `a.fma(b, c)` (below).
+Conversions between lane types follow §4.4 per lane: `Simd[f64, 4](v)`
+widens a `Simd[f32, 4]`, `Simd[i32, 4](f)` traps if any lane does not
+fit, and `Simd[i32, 4].truncate(x)` and `Simd[u8, 16].saturate(x)` are
+the named forms. `v.to_bits()` and `Simd[f32, 4].from_bits(u)` cross
+between a float's lanes and their bits.
+
+## Integer lanes and overflow
+
+§2.6 says integer arithmetic traps on overflow in every build, and that
+no flag turns it off. A vector type is not a reason to make an
+exception, so the operators trap: `a + b` on `Simd[i32, 4]` panics,
+with the operator's usual message, if any lane overflows. The wrapping,
+saturating and checked forms are named on the type, as for scalars
+(§4.3): `Simd[u32, 4].wrapping_add(a, b)`,
+`Simd[u8, 16].saturating_sub(a, b)`, and `Simd[i16, 8].checked_mul(a,
+b)`, an `Option` that is `None` when any lane would differ.
+
+The check costs more than a scalar's, which reads the flag the add
+sets; a vector add sets none. An unsigned add compares the sum with an
+operand, a signed one takes the sign of `(a ^ r) & (b ^ r)`, and the
+lanes are joined into one test and one branch (`movemask` on SSE2,
+`umaxv` on NEON, `v128.any_true` on WebAssembly): two to four
+instructions an add, which step 7 measures. No target has an
+overflowing multiply of lanes, so a checked product is the widened one
+compared with its low half.
+
+Code that wants arithmetic modulo 2^n says so, as today: the ciphers
+already write `u32.wrapping_add` on every line (`std/crypto/chacha20`),
+and their vector form is the same text, branch-free, with a wider type.
+Bitwise operations, comparisons, selects and shuffles never trap. A
+shift by a constant count at or past the lane's width is an error; by
+a variable one, it traps, as for scalars.
+
+Operators that wrap on vectors and trap on scalars, Rust's choice,
+would make the type decide whether `a + b` is checked.
+
+## Floats
+
+Lanes follow §4.3 exactly. `+ - * /` and `sqrt` are correctly rounded
+in each lane, and so give the scalar's bits: a lane of a vector
+computation equals the same computation on that lane's numbers, which
+is what lets a test compare a vector kernel with its scalar loop bit
+for bit. Nothing is contracted. `a.fma(b, c)` is the one way to get a
+fused multiply-add, rounded once, and it is exact on every target:
+`llvm.fma` in IR, `__builtin_fma` per lane in C. Where the hardware has
+no fused multiply-add, x86-64 below AVX2 and WebAssembly, that is a
+call of the C library's exact `fma`, slow but the same bits. The
+scalar form is `math.fma(x, y, z)`, which does not exist today and
+comes with step 1.
+
+`min` and `max` are `math.fmin` and `math.fmax` in each lane: when one
+lane is NaN, the other. That is NEON's `fminnm` and LLVM's
+`llvm.minnum`, but not SSE2's `minps` or WebAssembly's `f32x4.min`,
+which treat NaN each in their own way; there a comparison and a select
+make up the difference. A `min` whose result depended on the target
+would break "one call has one result" (§4.3), and so would
+WebAssembly's relaxed SIMD, which is not used.
+
+Writing this found one thing to fix first. The LLVM backend marks
+scalar `fadd`, `fsub` and `fmul` `contract` (`binary` in
+internal/cgen/llvm.go), which lets the code generator fuse whatever
+`-ffp-contract=off` says: clang compiles such a pair to `fmadd` for
+arm64, and to `vfmadd213sd` under `-march=x86-64-v3`, with
+`-ffp-contract=off` given. `MathFlags` (internal/target/cc.go) says nothing fuses in the IR
+unit; on arm64 under `-backend=llvm` it does. Step 1 removes the flag.
+
+## Bounds
+
+A load is checked once, for its whole range, and the checker proves the
+usual loop (internal/checker/bounds.go) with one more shape: a load or
+store of `N` lanes at `v` where `v + N <= xs.len()` holds, under the
+same rules as `v < xs.len()` for an index (§2.6). The sum traps if it
+overflows, so the fact is sound.
+
+```
+/// The dot product of xs and ys over their common length.
+fn dot(xs: []f32, ys: []f32) -> f32 {
+    mut acc = Simd[f32, 8].splat(0.0)
+    mut i: size = 0
+    while i + 8 <= xs.len() && i + 8 <= ys.len() {
+        acc = Simd[f32, 8].load(xs, i).fma(Simd[f32, 8].load(ys, i), acc)   // no check
+        i += 8
+    }
+    mut total = acc.reduce_sum()
+    while i < xs.len() && i < ys.len() {
+        total += xs[i] * ys[i]
+        i += 1
+    }
+    return total
+}
+```
+
+Its result is not the scalar loop's, since the program chose another
+order and a fused product, but it is the same on every target.
+
+## A worked example: mandelbrot
+
+`bench/mandelbrot` counts escape iterations a pixel at a time; here,
+four pixels, a lane each:
+
+```
+fn escape4(cr: Simd[f64, 4], ci: Simd[f64, 4]) -> Simd[i64, 4] {
+    let two = Simd[f64, 4].splat(2.0)
+    let four = Simd[f64, 4].splat(4.0)
+    let one = Simd[i64, 4].splat(1)
+    let zero = Simd[i64, 4].splat(0)
+    mut zr = Simd[f64, 4].splat(0.0)
+    mut zi = Simd[f64, 4].splat(0.0)
+    mut n = zero
+    mut live = Mask[f64, 4].splat(true)
+    for _ in 0..50 {
+        live = live & (zr * zr + zi * zi).le(four)
+        if !live.any() { break }
+        let t = zr * zr - zi * zi + cr
+        zi = two * zr * zi + ci
+        zr = t
+        n += Mask[i64, 4](live).select(one, zero)
+    }
+    return n
+}
+```
+
+Each lane does the scalar program's operations in its order, so the
+total is the scalar's, `2000x2000 iterations: 97631088`, which the
+suite checks every language against (bench/RESULTS.md).
+
+## Targets
+
+What a width costs on each target. The driver passes no `-march`
+today, so amd64 is plain x86-64; the second row is a level of step 6:
+
+| target | registers | fused multiply-add | 256-bit vectors |
+|---|---|---|---|
+| amd64 | SSE2, 128 bits | library call | two registers |
+| amd64, `-cpu=x86-64-v3` | AVX2, 256 bits | an instruction | one register |
+| arm64 | NEON, 128 bits | an instruction | two registers |
+| wasi/wasm32 | simd128, 128 bits | library call | two registers |
+
+A program that wants the target's width names it in a file per
+architecture (§8.5), `type Lanes = Simd[f32, 8]` in `kernel_amd64.dx`.
+The compiler never chooses one: a sum over eight lanes is not a sum
+over four.
+
+- **x86-64 levels.** `-cpu=x86-64-v2`, `-v3` and `-v4` go to the C
+  compiler as `-march` and to the IR as `target-cpu`, and into the
+  cache key. The runtime reads `cpuid` before `main` and panics with
+  the level it lacks, rather than die of an illegal instruction.
+- **WebAssembly.** The build adds `-msimd128` (internal/wasmbuild),
+  which wasmtime and the browsers have run since 2023. Today it is not
+  given, and clang scalarises vector code.
+- **Freestanding.** Under `-mgeneral-regs-only`, which a kernel adds
+  through `$DEOX_CFLAGS` (docs/freestanding.md), gcc refuses to return
+  a `vector_size` value ("SSE register return with SSE disabled"). The
+  driver reads `$DEOX_CFLAGS` and asks for the fallback: integer lanes
+  in general registers, and float lanes refused, as scalar floats are
+  under that flag.
+- **tcc**, which a fast build tries first (internal/target/fast.go),
+  has no vector extension, and gets the fallback too.
+
+The **portable fallback** is a struct of `N` lanes and a loop per
+operation, with the same checks and order of additions. It is also the
+reference that every test compares the vector lowering with.
+
+## Lowering
+
+**The C backend** declares one type per `Simd` used:
+
+```
+typedef float dx_simd_f32x8 __attribute__((vector_size(32), aligned(4)));
+```
+
+GNU C (`-std=gnu11`, as today) gives these types operators, lane
+subscripts and comparisons that yield 0 and -1. Integer arithmetic is
+done unsigned, where wrapping is defined, with the overflow test beside
+it; shuffles are `__builtin_shufflevector`, lane casts
+`__builtin_convertvector`, loads `__builtin_memcpy`. gcc warns
+(`-Wpsabi`) that a vector wider than the registers is passed in memory;
+every unit is built with the same flags, so the warning is turned off.
+
+**The LLVM backend** uses `<8 x float>`, masks as `<8 x i1>`, `fadd`
+with no flags, `select`, `shufflevector`, `llvm.fma`, `llvm.minnum`, and
+`llvm.sadd.with.overflow.v4i32` with `llvm.vector.reduce.or` before the
+branch to the panic. A sum is its tree of shuffles, not
+`llvm.vector.reduce.fadd`, which adds lanes one at a time. A function
+generic in `T` or `N` is compiled by the C generator, as every generic
+function is (`llEligible`); one over a concrete `Simd` goes through IR.
+
+## Errors
+
+Each says what to write:
+
+```
+error: cannot apply * to Simd[f32, 4] and f32; both operands of * have
+       one type: write v * Simd[f32, 4].splat(k)
+error: Simd[f32, 4] has no order, and < gives a bool; compare the lanes
+       with a.lt(b), a Mask[f32, 4], and use .any(), .all() or .select()
+error: a Mask[f32, 4] is not a bool; write m.any() or m.all()
+error: Simd[f32, 3]: a Simd has a power of two lanes; write
+       Simd[f32, 4] and leave a lane unused
+error: int is not a lane type; write Simd[i64, 4]
+error: Simd[u32, 4] has no /: no target divides integer lanes; divide
+       lane by lane, q[i] = a[i] / b[i], or shift
+error: the lanes of a shuffle are a literal, [3, 2, 1, 0]: the
+       instruction is chosen when the program is compiled
+```
+
+## Alternatives not taken
+
+- **Intrinsics.** Three sets of names for one program, and a CPU that
+  lacks one is an illegal instruction. An instruction with no portable
+  form is a call of C, which costs nothing (§9).
+- **Arithmetic on `[N]T` arrays**, as in Odin and GLSL: no new type,
+  but an array's layout is fixed by `@c` and the FFI, and every `a + b`
+  on arrays would raise the question of whether it is a vector.
+- **A width the compiler chooses**, C#'s `Vector<T>` or a `Simd[f32]`
+  with no `N`: the same source would sum in a different order on
+  another machine, and a float result would depend on it.
+- **Auto-vectorisation only.** It stays, for scalar loops, but nothing
+  tells the program whether it happened, and a hash's rounds across
+  blocks are not what it finds.
+
+## How it would be built
+
+Each step stands alone, with its own test:
+
+1. **No contraction, and `math.fma`.** Remove `contract` from the LLVM
+   backend's scalar float operations (internal/cgen/llvm.go), and add
+   `math.fma` as a builtin over C's `fma` (std/math/math.dx, both
+   backends, and an exact one in `deox_float.c` for the freestanding
+   runtime). Test: `mathsame.dx` gains products whose fused and
+   unfused results differ, under both backends and arm64's qemu.
+2. **`Simd[T, N]` and `Mask[T, N]`** in the prelude, the checker
+   (lanes, widths, operators, trapping and named integer forms,
+   comparisons, select, conversions) and the C backend with the
+   fallback. Test: every error above in
+   internal/checker/testdata/err/simd.dx; in `TestPrograms`, each
+   operation against its scalar loop, under gcc, clang and the fallback.
+3. **Loads and stores, and the bounds proof.** The new shape in
+   internal/checker/bounds.go. Test: bounds_test cases for the shape
+   and its failures; the generated C of `dot` has no `dx_bounds` in
+   its loop.
+4. **Shuffles, reductions and the lane functions.** Test: step 2's
+   comparison extended, NaN lanes and the tree order of a sum included.
+5. **The LLVM backend,** in internal/cgen/llvm*.go. Test: the programs
+   of steps 2 to 4 in `TestLLVMBackend`, the same bits as the C backend.
+6. **Targets.** `-msimd128` for wasi/wasm32, the `-cpu` levels in
+   internal/target with the start-up check, and the fallback under
+   `-mgeneral-regs-only`. Test: step 2's program under wasmtime, arm64's
+   qemu and `TestFreestanding`'s host; a v3 binary refused at start
+   under qemu's `-cpu` for v2.
+7. **ChaCha20 over four blocks.** `std/crypto/chacha20` runs four
+   blocks at once in `Simd[u32, 4]`, a block a lane, with
+   `wrapping_add` as today, and keeps the scalar path for one. Test:
+   its vectors and `chacha20poly1305`'s unchanged; a benchmark against
+   the scalar path, and the same rounds with trapping `+`, to put a
+   number on the overflow section. `blake3`'s four chunks follow.
+8. **mandelbrot and nbody** as above, nbody's pairs in `Simd[f64, 2]`
+   or `4`. Test: `bench/suite.py`, which checks their output, and a
+   section of bench/RESULTS.md against C, Rust and Zig.
+9. **Choosing at run time.** `@clones("x86-64-v3")` on a function, an
+   attribute added to SYNTAX.md §16, compiles it for the baseline and
+   for each level named; a call goes through a pointer the runtime sets
+   from `cpuid` before `main`, so no version runs on a CPU that lacks
+   it. It is not an ifunc, which only ELF has. Test: each version run
+   under qemu's `-cpu`, with the same result.
+
+## Open questions
+
+- **Iterating by chunks.** `for v in simd.chunks[8](xs)`, with the tail
+  left over, would say once what every kernel writes by hand.
+- **Gathers and scatters**: a vector of indices is a vector of bounds
+  checks. Not needed by the first users.
+- **`@build(cpu == "x86-64-v3")`** would let a file pick its width by
+  level, and multiply the configurations to test.
+- **Scalars beside vectors.** `v * Simd.splat(k)` is long.
+  docs/operators.md proposes a scalar for a type, which `Simd[T, N]`
+  would take as `T`, so that `v * k` is written.
+- **SVE and RISC-V vectors**, whose width is the machine's, would be a
+  type of their own, if a target came that needed one.

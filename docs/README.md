@@ -43,6 +43,30 @@ Design sketches, for what is not settled:
   rules, and the one struct that may hold a borrow.
 - [Compile-time reflection](reflection.md): loops over a type's fields,
   checked where they are written, in place of macros.
+- [Compile-time evaluation](consteval.md): `const` values computed by
+  ordinary pure functions, emitted as read-only data.
+- [Literals for user types](literals.md): exact constants that a
+  decimal, a big integer or a rational takes as written.
+- [Units of measure](units.md): dimensions on numbers, checked at
+  compile time and erased before code is generated.
+- [Operators with a scalar](operators.md): `v * k` from one declared
+  scalar type, indexing and `**`, with no overloading.
+- [Portable SIMD](simd.md): vector types with lane-wise operators,
+  lowered by both backends.
+- [Declarative binary layout](layout.md): bit-field structs, wire
+  formats with a byte order, and register blocks.
+- [Checked effects](effects.md): `@noalloc`, `@nopanic`, `@noblock`
+  and `@realtime`, checked through every call.
+- [Secret types](secrets.md): constant-time code that the checker holds
+  to its promise, and secrets wiped when they end.
+- [Structured concurrency](scopes.md): task scopes that join, cancel,
+  carry deadlines and let tasks borrow from the frame.
+- [Deterministic simulation](simulation.md): tests run on a seeded
+  schedule and a virtual clock, replayed from the seed.
+- [Capabilities per package](capabilities.md): what each dependency may
+  reach, granted in the manifest and checked through imports.
+- [Commands as literals](commands.md): `cmd"..."` split at compile
+  time, so no argument can be re-split, and scripts without `main`.
 
 Every program, compiler error and output shown in the tutorial and in
 the language pages is checked by `go test ./internal/tutorial`.
