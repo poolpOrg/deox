@@ -3725,8 +3725,14 @@ leaves the process's signals to its host: it does not ignore
 <code>SIGPIPE</code> as a program does, and a write to a closed pipe or socket on
 its threads, which block the signal (and on Darwin, where a socket's
 <code>SIGPIPE</code> is the process's, with <code>SO_NOSIGPIPE</code> on each connection),
-fails with an error without the host's handler seeing it. A shared library (<code>c-shared</code>) and the targets of
-phones are docs/mobile.md's later steps.</p>
+fails with an error without the host's handler seeing it.
+<code>-buildmode=c-shared</code> writes a shared library instead (<code>libNAME.so</code>,
+<code>libNAME.dylib</code> on Darwin), every object position-independent, with
+the same header: it makes visible its exports and nothing of the
+runtime's, so that two libraries in one process each have their own,
+and a C function it declares and does not define is the host's, found
+when the library is loaded. The targets of phones are docs/mobile.md's
+later steps.</p>
 <h2 id="10-compiler-and-toolchain"><a href="#10-compiler-and-toolchain">10. Compiler and toolchain</a></h2>
 <ul>
 <li><strong>Implementation language: Go</strong>, for immediate productivity. Self-hosting is
@@ -4046,7 +4052,8 @@ that clang gives C compiled so (<code>ssp</code>, <code>probe-stack</code>). The
 lead the compiler's flags, so <code>$DEOX_CFLAGS</code> can take one back;
 <code>deox build -hardening=off</code> leaves them all out. A library
 (<code>-buildmode=c-archive</code>) gets the compile flags alone, <code>-fPIC</code>
-for <code>-fPIE</code>, and the tests
+for <code>-fPIE</code>; a shared one (<code>c-shared</code>) the link's too, but for
+<code>-pie</code>; and the tests
 that <code>internal/testrun</code> builds get none.</li>
 <li><strong>Language server</strong> (<code>internal/lsp</code>, <code>deox lsp</code>). The Language
 Server Protocol over standard input and output, with the JSON-RPC

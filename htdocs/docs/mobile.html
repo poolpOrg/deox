@@ -394,11 +394,39 @@ call on the calling thread"). Not done: chaining to a host's handler
 for a signal the program subscribed to (<code>os/signal</code>), which no test
 of this step needed.</p>
 </li>
-<li>**<code>-buildmode=c-shared</code>.** Position-independent objects, the runtime
+<li>
+<p>**<code>-buildmode=c-shared</code>.** Position-independent objects, the runtime
 included, under a cache key of their own; the shared library and its
 header. Test: a C host that <code>dlopen</code>s <code>libgreet.so</code> (<code>.dylib</code> on
 macOS) and calls the exports of step 1; two libraries built from
-different packages loaded into one host, each with its own runtime.</li>
+different packages loaded into one host, each with its own runtime.</p>
+<p><em>Done.</em> <code>deox build -buildmode=c-shared</code> writes <code>libNAME.so</code>, or
+<code>libNAME.dylib</code> on Darwin, and the header of step 1, less the
+comment on what to link with. Its objects are those of a static
+library, compiled with <code>-DDX_LIB=1</code>, and on ELF always with
+<code>-fPIC</code>, hardened or not (Darwin's code always is): a hardened
+static library already had it, so the two share their objects in
+the cache, and a shared library built with <code>-hardening=off</code> has
+objects of its own. <code>writeShared</code> (<code>cmd/deox/libcmd.go</code>) links them
+with <code>-shared</code> and a soname, or <code>-dynamiclib</code> and an
+<code>@rpath/</code> install name, and with the hardening of a program's link
+but <code>-pie</code>. What it makes visible is the exports and nothing else,
+a version script on ELF and an exported symbols list on Darwin
+(<code>cgen.LibraryExports</code>): without it, a second library loaded with
+<code>RTLD_GLOBAL</code> would have its runtime's calls bound to the first
+one's, and its initialiser never run. A C function the library
+declares and does not define is the host's, found when it is
+loaded, on ELF by default and on Darwin with <code>-undefined
+dynamic_lookup</code>. A DLL is not built: <code>-target windows/...</code> is
+refused, with <code>c-archive</code> as the way. Tested by <code>TestCShared</code> in
+<code>cmd/deox/cshared_test.go</code>, under both backends: the host of step 1
+linked against <code>libgreet</code> runs as it does with the archive, and
+<code>testdata/cshared/host.c</code> <code>dlopen</code>s <code>libgreet</code> and
+<code>testdata/cshared/tally</code>, another package with an initialiser and an
+export that parks, calls both from its main thread and four of its
+own, and finds no runtime symbol in either; <code>TestCSharedRefused</code>
+checks the refusals.</p>
+</li>
 <li>**<code>linux-android/arm64</code> and <code>linux-android/amd64</code>.** The target, the
 NDK toolchain and its preflight, the runtime's bionic corners,
 <code>deox test</code> through adb. Test: the selection and toolchain tables

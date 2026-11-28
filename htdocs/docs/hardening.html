@@ -293,7 +293,9 @@ attribute on every function, and <code>"probe-stack"="inline-asm"</code> where
 the C has stack clash probes.</li>
 <li>A library (<code>-buildmode=c-archive</code>) gets the compile flags, with
 <code>-fPIC</code> for <code>-fPIE</code> since it may be linked into a shared library,
-and not the link ones: the program that links it decides.</li>
+and not the link ones: the program that links it decides. A shared
+library (<code>-buildmode=c-shared</code>) is linked here, so it gets the link
+ones as well, all but <code>-pie</code>, which is a program's.</li>
 <li>They lead the compiler's arguments, before <code>$DEOX_CFLAGS</code>, so that
 <code>-fno-stack-protector</code> there wins.</li>
 <li>The tests <code>internal/testrun</code> builds for the Go test suite get none:
