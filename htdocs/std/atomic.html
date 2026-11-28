@@ -64,24 +64,30 @@ unsafe; fence touches no memory of its own and is called anywhere.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="load"><a href="#load">fn load</a></h3>
-<pre>pub fn load[T: numeric](p: *T, order: <a href="#Order">Order</a>) -&gt; T</pre>
+<pre>@realtime
+pub fn load[T: numeric](p: *T, order: <a href="#Order">Order</a>) -&gt; T</pre>
 <p>The integer at p.</p>
 <h3 id="store"><a href="#store">fn store</a></h3>
-<pre>pub fn store[T: numeric](p: *mut T, v: T, order: <a href="#Order">Order</a>)</pre>
+<pre>@realtime
+pub fn store[T: numeric](p: *mut T, v: T, order: <a href="#Order">Order</a>)</pre>
 <p>Writes v to p.</p>
 <h3 id="swap"><a href="#swap">fn swap</a></h3>
-<pre>pub fn swap[T: numeric](p: *mut T, v: T, order: <a href="#Order">Order</a>) -&gt; T</pre>
+<pre>@realtime
+pub fn swap[T: numeric](p: *mut T, v: T, order: <a href="#Order">Order</a>) -&gt; T</pre>
 <p>Writes v to p and returns what it replaced.</p>
 <h3 id="compare_swap"><a href="#compare_swap">fn compare_swap</a></h3>
-<pre>pub fn compare_swap[T: numeric](p: *mut T, expected: T, desired: T, order: <a href="#Order">Order</a>) -&gt; bool</pre>
+<pre>@realtime
+pub fn compare_swap[T: numeric](p: *mut T, expected: T, desired: T, order: <a href="#Order">Order</a>) -&gt; bool</pre>
 <p>Writes desired to p if p holds expected, in one step; whether it
 did.</p>
 <h3 id="fetch_add"><a href="#fetch_add">fn fetch_add</a></h3>
-<pre>pub fn fetch_add[T: numeric](p: *mut T, d: T, order: <a href="#Order">Order</a>) -&gt; T</pre>
+<pre>@realtime
+pub fn fetch_add[T: numeric](p: *mut T, d: T, order: <a href="#Order">Order</a>) -&gt; T</pre>
 <p>Adds d to the integer at p, wrapping, and returns what it was
 before.</p>
 <h3 id="fence"><a href="#fence">fn fence</a></h3>
-<pre>pub fn fence(order: <a href="#Order">Order</a>)</pre>
+<pre>@realtime
+pub fn fence(order: <a href="#Order">Order</a>)</pre>
 <p>Orders the memory operations before it against those after it, as
 the order says, with no memory operation of its own.</p>
 <h2>Types</h2>

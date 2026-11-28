@@ -124,23 +124,27 @@ pub struct AtomicInt { }</pre>
 <p>An integer updated atomically, with sequential consistency.</p>
 <h4 id="AtomicInt.load"><a href="#AtomicInt.load">fn (AtomicInt) load</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#AtomicInt">AtomicInt</a>) load() -&gt; int</pre>
+<pre>@realtime
+pub fn (a: <a href="#AtomicInt">AtomicInt</a>) load() -&gt; int</pre>
 <p>The current value.</p>
 </div>
 <h4 id="AtomicInt.store"><a href="#AtomicInt.store">fn (AtomicInt) store</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#AtomicInt">AtomicInt</a>) store(v: int)</pre>
+<pre>@realtime
+pub fn (a: <a href="#AtomicInt">AtomicInt</a>) store(v: int)</pre>
 <p>Sets the value to v.</p>
 </div>
 <h4 id="AtomicInt.add"><a href="#AtomicInt.add">fn (AtomicInt) add</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#AtomicInt">AtomicInt</a>) add(d: int) -&gt; int</pre>
+<pre>@realtime
+pub fn (a: <a href="#AtomicInt">AtomicInt</a>) add(d: int) -&gt; int</pre>
 <p>Adds d and returns the new value. The sum wraps, as the instruction
 does: another task may already have seen it.</p>
 </div>
 <h4 id="AtomicInt.compare_swap"><a href="#AtomicInt.compare_swap">fn (AtomicInt) compare_swap</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#AtomicInt">AtomicInt</a>) compare_swap(expected: int, desired: int) -&gt; bool</pre>
+<pre>@realtime
+pub fn (a: <a href="#AtomicInt">AtomicInt</a>) compare_swap(expected: int, desired: int) -&gt; bool</pre>
 <p>Stores desired if the value is expected; whether it did.</p>
 </div>
 <h3 id="WaitGroup"><a href="#WaitGroup">struct WaitGroup</a></h3>

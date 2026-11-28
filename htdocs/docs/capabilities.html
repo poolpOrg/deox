@@ -93,12 +93,14 @@ program:</p>
 <ul>
 <li><code>fs</code>: naming a file or directory, to open, change or list it.</li>
 <li><code>net</code>: opening a connection or a listener by address.</li>
+<li><code>env</code>: reading the environment, where credentials live.</li>
 <li><code>process</code>: starting a process, sending a signal, installing a
-signal handler, reading the environment.</li>
+signal handler.</li>
 <li><code>ffi</code>: declaring a C function, importing a header, linking a library.</li>
 <li><code>unsafe</code>: an <code>unsafe</code> block.</li>
 <li><code>clock</code> and <code>random</code>: the wall clock and the system's entropy, which
-harm nothing but make output depend on more than input. Step 6.</li>
+harm nothing but make output depend on more than input. The
+monotonic clock, <code>time.now</code>, is neither: it is a timer.</li>
 </ul>
 <p>The checker computes, for every function, the capabilities its code
 can exercise, and for every package the union over its functions. The
@@ -156,7 +158,8 @@ is:</p>
 <tbody>
 <tr><td><code>fs</code></td><td><code>os</code>: <code>open</code>, <code>open_with</code>, <code>create</code>, <code>append</code>, <code>read_file</code>, <code>write_file</code>, <code>remove</code>, <code>stat</code>, <code>lstat</code>, <code>list_dir</code>, <code>read_dir</code>, <code>mkdir</code>, <code>rmdir</code>, <code>rename</code>, <code>chmod</code>, <code>chown</code>, <code>lchown</code>, <code>symlink</code>, <code>read_link</code>, <code>hard_link</code>, <code>truncate</code>, <code>set_modified</code>, <code>mkfifo</code>, <code>sync_dir</code>, <code>cwd</code>, <code>chdir</code>; <code>database/sqlite</code>: <code>open</code>, <code>open_with</code>; <code>runtime</code>: <code>start_cpu_profile</code>, <code>write_heap_profile</code>; <code>crypto/tls</code>: the C functions that load the files a <code>tls.Config</code> names</td></tr>
 <tr><td><code>net</code></td><td><code>net</code>: <code>listen</code>, <code>dial</code>, <code>dial_until</code>, <code>bind_udp</code>; <code>web</code>: <code>request</code></td></tr>
-<tr><td><code>process</code></td><td><code>os/process</code> and <code>os/pty</code>: the builtin <code>rt_spawn</code>, which <code>Command.start</code> and <code>pty.start</code> call; <code>os</code>: <code>env</code>, <code>kill</code>, <code>notify</code>; <code>os/term</code>: <code>window_changes</code></td></tr>
+<tr><td><code>env</code></td><td><code>os</code>: <code>env</code></td></tr>
+<tr><td><code>process</code></td><td><code>os/process</code> and <code>os/pty</code>: the builtin <code>rt_spawn</code>, which <code>Command.start</code> and <code>pty.start</code> call; <code>os</code>: <code>kill</code>, <code>notify</code>; <code>os/term</code>: <code>window_changes</code></td></tr>
 <tr><td><code>clock</code></td><td><code>time</code>: <code>unix_nanos</code>, <code>local_offset</code></td></tr>
 <tr><td><code>random</code></td><td><code>crypto/rand</code>: <code>bytes</code>; <code>math/random</code>: <code>entropy</code>; <code>os</code>: <code>entropy</code></td></tr>
 </tbody>
@@ -504,25 +507,53 @@ its caller refused for <code>fs</code> with the trusting line in the chain; and
 granted <code>ffi</code> alone, the wrapper refused for <code>unsafe</code> and its caller
 too. <code>TestAuditGrants</code> checks the root's report. SPEC §8.3 has it.</p>
 </li>
-<li>**<code>clock</code> and <code>random</code>.** Their roots, and the decision below on
+<li>
+<p>**<code>clock</code> and <code>random</code>.** Their roots, and the decision below on
 whether they are granted unless denied. Test: <code>log</code> with timestamps
-charged <code>clock</code>; <code>math/random.seed</code> charged nothing.</li>
+charged <code>clock</code>; <code>math/random.seed</code> charged nothing.</p>
+<p><em>Decided</em> (on #19): <code>clock</code> and <code>random</code> are strict, like the
+others: a dependency that reads the wall clock or the system's
+entropy is granted them by its line, and <code>deox mod allow</code> writes
+them. The environment is a capability of its own, <code>env</code>, apart from
+<code>process</code>. The monotonic <code>time.now</code> stays out of <code>clock</code>: it is a
+timer, which says how long and not when.</p>
+<p><em>Done.</em> <code>CapEnv</code>, <code>CapClock</code> and <code>CapRandom</code> join the set, which is
+a <code>uint16</code> now, written <code>fs net env process clock random ffi
+unsafe</code>; <code>AllCaps</code> lists them in that order, for <code>deox audit</code>'s
+columns. In caps_roots.go, <code>os.env</code> is <code>env</code>, <code>time.unix_nanos</code> and
+<code>time.local_offset</code> are <code>clock</code>, and <code>crypto/rand.bytes</code>,
+<code>math/random.entropy</code> and <code>os.entropy</code> are <code>random</code>, where they were
+marked for later and none; <code>time.now</code>, <code>sleep_ns</code> and <code>sleep_or_ns</code>
+stay none. The refusal says "the environment", "the wall clock" and
+"the system's entropy", and <code>allow</code> reads the three words.</p>
+<p>What the golden (internal/checker/testdata/caps/std.golden) shows:
+<code>log</code> is <code>clock</code> throughout, as are <code>context</code>'s deadlines and the
+HTTP servers, which stamp the <code>Date</code> header, so
+<code>http.listen_and_serve</code> is <code>net clock</code>; the key generators, the
+password hashes, <code>x509.sign</code> and <code>math/bigint.Int.is_prime</code> are
+<code>random</code>; a temporary file is <code>fs env random</code>, <code>TMPDIR</code> and a random
+name, and <code>time.load_zone</code> is <code>fs env</code>. A websocket client masks
+every frame it sends with random bytes, so <code>websocket.dial</code> is <code>net
+clock random</code> and the methods of a <code>Conn</code> it made are <code>random</code>: the
+one place where using a handle is a capability, because the handle
+draws entropy each time and not once.</p>
+<p>Tests: <code>TestStdCaps</code> checks by name <code>log.format</code> and <code>log.info</code>
+<code>clock</code>, <code>math/random.seed</code> none and <code>math/random.new</code> <code>random</code>,
+<code>crypto/rand.bytes</code> <code>random</code>, <code>time.now</code> none and <code>time.now_utc</code>
+<code>clock</code>, and <code>os.env</code> and <code>time.load_zone</code> <code>env</code>; the golden is
+rewritten; <code>TestCapsTravelWithCode</code>'s environment cases are <code>env</code>;
+<code>TestAllowLines</code> reads the new words. SPEC §8.3 has it.</p>
+</li>
 <li>**The sets in <code>deox doc</code> and the language server.** Each public
 function's documentation says what it uses, so that an agent
 choosing a function sees it. Test: a golden <code>deox doc</code> page of
 <code>os</code>.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<p>Decided under step 6: the environment is <code>env</code>, a capability apart,
+as Deno has it; <code>clock</code> and <code>random</code> are strict; the monotonic
+<code>time.now</code> is none.</p>
 <ul>
-<li><strong>The environment.</strong> It is under <code>process</code> here, as Unix puts it.
-It is also where credentials live, and Deno gives it a permission of
-its own. <code>os.temp_dir</code> reads <code>TMPDIR</code>, which would charge every
-temporary file with <code>process</code>; the table can classify it as <code>fs</code>
-instead, but whether <code>env</code> should be a capability apart is open.</li>
-<li>**Whether <code>clock</code> and <code>random</code> are granted by default.** <code>log</code>,
-<code>context</code>'s deadlines and every TLS handshake use one or the other,
-so a strict default makes most network grants three words long.</li>
-<li><strong>Monotonic time.</strong> <code>time.now</code> is left out; it is also a timer.</li>
 <li><strong>A dependency's own declaration</strong> of what it uses, for the root to
 accept wholesale. That moves the review to the author.</li>
 <li><strong>Caching.</strong> The sets are computed on every check. They belong with

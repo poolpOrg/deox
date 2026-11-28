@@ -2088,8 +2088,18 @@ bound, or call a generic function, and what it reaches has no stack
 check of its own: it is entered through a check that the stack its
 whole chain may use, bounded from the source, is there, which a
 <code>@nopanic</code> caller does not repeat. The builtins that cannot panic are
-declared <code>@nopanic</code>. <code>@realtime</code> is reserved for the same treatment
-(docs/effects.md) and is refused until checked.</p>
+declared <code>@nopanic</code>.</p>
+<p>**<code>@realtime</code> is a checked promise for code with a deadline.** It
+implies the three others, and refuses, beyond them, what makes the
+time a call takes depend on another thread or the system: a <code>copy()</code>
+of a value that holds a count, which moves it atomically once the
+object has crossed a task (§6.3); a lock, a <code>select</code> with a <code>default</code>
+arm among them; and every builtin, C function or function of another
+package not declared <code>@realtime</code>, which is how a system call is
+refused. Explicit atomics are declared <code>@realtime</code>, <code>sync.AtomicInt</code>'s
+methods and std/atomic's operations, so that a callback shares data
+with the rest of the program through them. It says nothing yet of how
+long a loop runs (docs/effects.md, open questions).</p>
 <h3 id="62-scheduler"><a href="#62-scheduler">6.2 Scheduler</a></h3>
 <p>M:N work-stealing scheduler over a pool of OS threads, Go style. Blocking
 I/O is integrated with the scheduler through the platform's readiness
@@ -3474,10 +3484,12 @@ later; strict first.</p>
 <p><strong>Capabilities.</strong> The checker computes, for every function, what its
 code can do to the world outside the program (docs/capabilities.md):
 <code>fs</code>, naming a file or a directory; <code>net</code>, opening a connection or a
-listener by address; <code>process</code>, starting a process, sending a signal,
-installing a signal handler or reading the environment; <code>ffi</code>, a C
-declaration, a header import or a <code>link</code> line; <code>unsafe</code>, an <code>unsafe</code>
-block. A capability is acquired by name: the standard library's
+listener by address; <code>env</code>, reading the environment; <code>process</code>,
+starting a process, sending a signal or installing a signal handler;
+<code>clock</code>, reading the wall clock, and not the monotonic <code>time.now</code>;
+<code>random</code>, reading the system's entropy; <code>ffi</code>, a C declaration, a
+header import or a <code>link</code> line; <code>unsafe</code>, an <code>unsafe</code> block. Each is
+granted by name, <code>clock</code> and <code>random</code> as strictly as the others. A capability is acquired by name: the standard library's
 roots, listed in one table of the checker, are the functions that make
 a handle from a name (<code>os.open</code>, <code>net.dial</code>, <code>os.env</code>,
 <code>Command.start</code>), and using a handle once held (<code>File.read</code>,
@@ -5040,6 +5052,32 @@ program that must wait for its tasks waits for them, in a task scope
 (§6.1), with a channel or with a <code>sync.WaitGroup</code>.</p>
 <p>Implementation status: in, except that an <code>E</code> other than <code>Error</code> prints
 <code>error</code> alone, without its <code>message()</code>.</p>
+<p>A <strong>script</strong> is a file whose first line is <code>#!</code>, such as
+<code>#!/usr/bin/env deox</code>, built on its own. Statements may stand at its
+top level, among its declarations: they are the body of a <code>main</code> the
+compiler writes, <code>fn main() -&gt; Result[(), Error]</code>, in the order they
+stand, ending in <code>return Ok</code> when the last of them falls through. So
+<code>?</code> works on any error at the top level, and an error that reaches it
+is printed and ends the script with status 1, as above.</p>
+<ul>
+<li>A top-level <code>let</code> or <code>let mut</code> of a script is a local of that <code>main</code>:
+it may hold any type and its value may use <code>?</code>. A function of the
+script does not see it, and the error says to pass the value as a
+parameter; a closure within the top level does.</li>
+<li>Declarations stay declarations, visible everywhere, a <code>const</code> among
+them. A script with statements has no <code>fn main</code> besides; a <code>#!</code> file
+with no statement is an ordinary program.</li>
+<li>A script is a package of its own: one with statements, checked with
+other files of its directory or imported, is an error. A file that
+is not a script and has a statement at the top level is told to put
+it in <code>fn main</code> or to make the file a script, with the edit that
+adds the <code>#!</code> line.</li>
+<li><code>deox FILE ARG...</code> is <code>deox run FILE ARG...</code> for a <code>.dx</code> file, and
+for a file of any other name that starts with <code>#!</code> and is not named
+as a command is, so that a script installed as
+<code>/usr/local/bin/backup</code> runs through its <code>#!</code> line.</li>
+</ul>
+<p>Implementation status: in.</p>
 <h3 id="1116-runtime-panics"><a href="#1116-runtime-panics">11.16 Runtime panics</a></h3>
 <p>These are all the conditions that panic in safe code, with the message
 that opens the report (§7.6):</p>

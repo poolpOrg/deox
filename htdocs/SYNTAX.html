@@ -78,8 +78,11 @@ to the following declaration. In a doc comment, a line that is
 indented further, blank comment lines among them, are code run as a
 test of the package (SPEC §8.5). The first line of a file may be a <code>#!</code>
 line, <code>#!/usr/bin/env deox</code>, which is a comment: a file that has one
-and is executable is a script, and <code>deox FILE.dx ARG...</code> is <code>deox run
-FILE.dx ARG...</code>.</li>
+is a script, and <code>deox FILE ARG...</code> is <code>deox run FILE ARG...</code>. In a
+script, a statement may stand at the top level, where any other file
+has only declarations, and a <code>let</code> there is a statement, a local of
+the script's implicit <code>main</code> (SPEC §11.15). Whether a file is a
+script is its first two bytes, so the grammar stays context-free.</li>
 <li>
 <p>Integer literals: <code>42</code>, <code>0xff</code>, <code>0o755</code>, <code>0b1010</code>, with <code>_</code> separators.
 Untyped until context types them (SPEC §4.2). Grammar:</p>
@@ -1049,7 +1052,7 @@ struct User { @tag("json", "id") id: int }    // data on a field, for reflective
 @noblock fn poll(q: Queue) -&gt; Option[Job] { } // nothing it reaches parks the task (docs/effects.md)
 @noalloc fn fill(buf: mut []f32) { }          // nothing it reaches allocates or frees (docs/effects.md)
 @nopanic fn step(x: f32) -&gt; f32 { }           // nothing it reaches can panic, nor allocates (docs/effects.md)
-@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call; not checked yet
+@realtime fn render(buf: mut []f32) { }       // all three, and no count, lock or system call (docs/effects.md)
 interface Filter { @noblock fn run(mut, buf: mut []f32) }  // promised on the interface, for every type that claims it
 
 @build(os == "openbsd" || arch == "arm64")   // file-level build condition, above the first declaration</pre>
@@ -1135,12 +1138,11 @@ and of everything it reaches, and the checker holds it to the promise
 through every call, the ones the compiler inserts included. They go
 before a function, a method, a builtin or C declaration, which is
 trusted, or a method of an interface, which every type that claims the
-interface must keep. <code>@noblock</code>, <code>@noalloc</code> and <code>@nopanic</code> are
-checked today (SPEC §6.1): within a package each effect is inferred
-over the call graph, so a function without the attribute may be called
-by one with it when its own reach keeps it; across packages only what
-is written counts. <code>@nopanic</code> implies <code>@noalloc</code>. <code>@realtime</code> is
-reserved and refused with the step of the sketch that will check it.</p>
+interface must keep. All four are checked (SPEC §6.1): within a
+package each effect is inferred over the call graph, so a function
+without the attribute may be called by one with it when its own reach
+keeps it; across packages only what is written counts. <code>@nopanic</code>
+implies <code>@noalloc</code>, and <code>@realtime</code> the three others.</p>
 <p>The set is closed: unknown attributes are errors, and new ones are added
 to this document, not invented in code. An attribute before a
 declaration it says nothing about, <code>@noinline struct</code>, is an error too.</p>

@@ -28,11 +28,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>effects.md</b></nav>
 <main>
 <h1 id="checked-effects-a-design-sketch"><a href="#checked-effects-a-design-sketch">Checked effects: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
+<p>Status: a sketch, being built step by step. Steps 1 to 4 of "How it
 would be built", the attributes with the inference of <code>@noblock</code>,
-<code>@noalloc</code> and <code>@nopanic</code>, are done, and their <em>Done</em> paragraphs say
-what was built and how it is tested; steps 4 to 9 are not built, and
-<code>@realtime</code> is refused with the step that will check it. It is
+<code>@noalloc</code>, <code>@nopanic</code> and <code>@realtime</code>, are done, and their <em>Done</em>
+paragraphs say what was built and how it is tested; steps 5 to 9 are
+not built. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -460,9 +460,33 @@ a task's stack runs on one made large enough, and on a 256 KiB
 stack its caller's check panics with <code>stack overflow</code> before it
 runs.</p>
 </li>
-<li>**<code>@realtime</code>.** Count traffic on shareable types, locks, system
+<li>
+<p>**<code>@realtime</code>.** Count traffic on shareable types, locks, system
 calls. Test: <code>TestEffects</code>; <code>Biquad</code> above accepted, and refused
-once it copies a string.</li>
+once it copies a string.</p>
+<p><em>Done.</em> <code>@realtime</code> is the fourth effect of <code>effects.go</code>, and
+implies the three others: every source that breaks one breaks it,
+and a declaration that says <code>@realtime</code> keeps all four, so what it
+reaches is in <code>Info.NoPanicCalls</code> and goes without a stack check.
+What it adds is little, because the others already refuse most of
+it. Count traffic is the <code>copy()</code> of a value that holds a count,
+named as moving one ahead of the allocation <code>@noalloc</code> names; every
+release is already refused, and the counts of borrows are elided
+(§2.9). Locks are a <code>select</code> with a <code>default</code> arm, which keeps
+<code>@noblock</code> and takes each channel's lock, and every builtin not
+declared <code>@realtime</code>, <code>Mutex</code>'s among them. System calls are
+builtins too, and none that makes one is declared <code>@realtime</code>, so
+<code>print</code> and <code>time.sleep</code> are refused as undeclared. Declared
+<code>@realtime</code>: the prelude builtins and std/math's that are
+<code>@nopanic</code>, std/atomic's operations, and <code>sync.AtomicInt</code>'s <code>load</code>,
+<code>store</code>, <code>add</code> and <code>compare_swap</code>, so an atomic is how a callback
+talks to the rest. Loops are not refused: bounded time is still an
+open question. Tested by <code>internal/checker/testdata/err/realtime.dx</code>,
+whose errors <code>TestErrors</code> checks: the Biquad accepted, the same
+filter refused once it copies a string, an atomic accepted, a
+select, a <code>Mutex</code>, <code>print</code>, <code>time.sleep</code> and an overflow refused;
+<code>TestEffectsRealtime</code> reads the inferred effects and the reach.</p>
+</li>
 <li><strong>The sanitizer mode.</strong> <code>deox test -effects</code>, in internal/testrun,
 the runtime and both backends. Test: the standard library's tests
 pass under it in both; a builtin wrongly declared <code>@noalloc</code> in a
