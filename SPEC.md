@@ -2817,7 +2817,11 @@ weekends a calendar of a weekend alone, which covers every day;
 is_business, is_holiday and holidays answer about a day, and every
 question about a day outside the range is OutOfRange, an error
 rather than a guess; join is closed when either calendar is, over the
-days both cover); `net` (TCP and UDP, with a stop channel on a listener or connection
+days both cover; adjust moves a day by a Roll, Unadjusted, Following,
+ModifiedFollowing, Preceding or ModifiedPreceding, add_business_days
+is the nth business day after a day, the day itself not counted, and
+business_days_between counts as NumPy's busday_count, the first day
+counted and the last not); `net` (TCP and UDP, with a stop channel on a listener or connection
 that wakes a blocked accept, read or write; an address is `host:port`
 with an IPv6 address in brackets, `[::1]:8080`, read and printed that
 way, and split_host_port and join_host_port for its parts);
