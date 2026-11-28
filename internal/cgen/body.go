@@ -3716,6 +3716,13 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		args[0] = rp
 	}
 	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
+	if g.info.LanesInBounds[x] {
+		// A load or a store the source proves within its slice: the
+		// copy alone, with no check (simd.go).
+		if c, ok := g.simdLanesProven(inst, args); ok {
+			call = c
+		}
+	}
 	if xlHandle != "" {
 		// The exclusive access ends with the call; its result survives it.
 		if inst.sig.Result == nil || isNever(inst.sig.Result) {

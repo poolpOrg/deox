@@ -20,6 +20,50 @@ fn same_u8(v: Simd[u8, 16], want: [16]u8) -> bool {
     return v as [16]u8 == want
 }
 
+/// The dot product of xs and ys over their common length, eight lanes
+/// at a time: every load proven within its slice.
+fn dot(xs: []f32, ys: []f32) -> f32 {
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i: size = 0
+    while i + 8 <= xs.len() && i + 8 <= ys.len() {
+        acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
+        i += 8
+    }
+    let lanes = acc as [8]f32
+    let mut total: f32 = 0.0
+    for k in 0 as size..8 {
+        total += lanes[k]
+    }
+    while i < xs.len() && i < ys.len() {
+        total += xs[i] * ys[i]
+        i += 1
+    }
+    return total
+}
+
+/// The same sum in the same order, one element at a time: lane k of acc
+/// is the sum of every eighth product from k.
+fn dot_scalar(xs: []f32, ys: []f32) -> f32 {
+    let n = if xs.len() < ys.len() { xs.len() } else { ys.len() }
+    let mut lanes: [8]f32 = [8]f32{}
+    let mut i: size = 0
+    while i + 8 <= n {
+        for k in 0 as size..8 {
+            lanes[k] += xs[i + k] * ys[i + k]
+        }
+        i += 8
+    }
+    let mut total: f32 = 0.0
+    for k in 0 as size..8 {
+        total += lanes[k]
+    }
+    while i < n {
+        total += xs[i] * ys[i]
+        i += 1
+    }
+    return total
+}
+
 fn main() {
     let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
     let b = Simd[f32, 4].splat(0.5)
@@ -81,4 +125,25 @@ fn main() {
     print(f"{acc} {bits} {bits[0] + bits[3]}")
     let nan = [0.0 / 0.0, 1.0] as Simd[f64, 2]
     print(f"{nan == nan} {nan.eq(nan)} {nan.ne(nan)} {a == a} {a != b}")
+
+    let mut xs = List.filled(0, 0.0 as f32)
+    let mut ys = List.filled(0, 0.0 as f32)
+    for i in 0 as size..19 {
+        xs.push(0.1 * (i as f32) + 1.0)
+        ys.push(3.0 - 0.7 * (i as f32))
+    }
+    let dv = dot(xs[..], ys[..])
+    print(f"{dv} {dv == dot_scalar(xs[..], ys[..])} {Simd[f32, 4].load(xs[..], 15) as [4]f32 == [
+        xs[15],
+        xs[16],
+        xs[17],
+        xs[18],
+    ]}")
+    let mut out: [10]u16 = [10]u16{}
+    let ramp: Simd[u16, 4] = [1, 2, 3, 4]
+    ramp.store(&out[..], 0)
+    (ramp * Simd[u16, 4].splat(10)).store(&out[..], 6)
+    let mut view: []u16 = out[2..10]
+    Simd[u16, 2].splat(9).store(&view, 1)
+    print(f"{Simd[u16, 8].load(out, 2)} {out[0] + out[9]}")
 }

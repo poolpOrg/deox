@@ -91,6 +91,9 @@ type Info struct {
 	// InBounds marks the indices the source proves within their
 	// collection, which need no check at run time (bounds.go).
 	InBounds map[*ast.IndexExpr]bool
+	// LanesInBounds marks the loads and stores of a Simd whose N
+	// elements the source proves within the slice (bounds.go).
+	LanesInBounds map[*ast.CallExpr]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
@@ -355,6 +358,7 @@ func newInfo() *Info {
 		FuncRefs:      map[ast.Expr]*types.Func{},
 		Borrowed:      map[ast.Expr]bool{},
 		InBounds:      map[*ast.IndexExpr]bool{},
+		LanesInBounds: map[*ast.CallExpr]bool{},
 		MatchDeref:    map[ast.Expr]bool{},
 		MatchArena:    map[ast.Expr]bool{},
 		MatchMut:      map[ast.Expr]bool{},

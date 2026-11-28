@@ -255,6 +255,118 @@ fn main() { }
 	}
 }
 
+// TestLanesProofs checks which loads and stores of a Simd the checker
+// proves within their slice (bounds.go), marked as TestBoundsProofs
+// marks indices: a load of N lanes at i is the indices i to i + N - 1,
+// proven by i + N <= xs.len() and what implies it.
+func TestLanesProofs(t *testing.T) {
+	src := `fn dot(xs: []f32, ys: []f32) -> Simd[f32, 8] {
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i: size = 0
+    while i + 8 <= xs.len() && i + 8 <= ys.len() {
+        acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i) // proven
+        i += 8
+    }
+    return acc
+}
+fn short(xs: []f32, i: size) -> Simd[f32, 8] {
+    if i + 7 <= xs.len() { return Simd[f32, 8].load(xs, i) }     // checked
+    if i + 7 < xs.len() { return Simd[f32, 8].load(xs, i) }      // proven
+    if i + 8 <= xs.len() { discard Simd[f32, 4].load(xs, i + 4) } // proven
+    if i + 8 <= xs.len() { discard Simd[f32, 4].load(xs, i + 5) } // checked
+    if i < xs.len() { discard Simd[f32, 4].load(xs, i) }          // checked
+    if i + 4 <= xs.len() { discard Simd[f32, 4].load(xs, i) }     // proven
+    return Simd[f32, 8].splat(0.0)
+}
+fn ranged(xs: []u32) -> Simd[u32, 4] {
+    let mut acc = Simd[u32, 4].splat(0)
+    for i in 0..xs.len() - 3 {
+        acc |= Simd[u32, 4].load(xs, i)                          // proven
+    }
+    for i in 0..xs.len() - 2 {
+        acc |= Simd[u32, 4].load(xs, i)                          // checked
+    }
+    return acc
+}
+fn other(xs: []f32, ys: []f32, i: size) -> Simd[f32, 4] {
+    if i + 4 <= ys.len() { return Simd[f32, 4].load(xs, i) }     // checked
+    return Simd[f32, 4].splat(0.0)
+}
+fn arrays(a: [8]f32, i: size) -> Simd[f32, 4] {
+    discard Simd[f32, 4].load(a, 4)                             // proven
+    if i < 5 { return Simd[f32, 4].load(a, i) }                 // proven
+    if i < 6 { return Simd[f32, 4].load(a, i) }                 // checked
+    if i + 2 < 5 { return Simd[f32, 4].load(a, i + 2) }         // proven
+    if i + 2 < 6 { return Simd[f32, 4].load(a, i + 2) }         // checked
+    return Simd[f32, 4].load(a, i)                              // checked
+}
+fn stores(xs: []f32, n: size) {
+    let mut out = List.filled(n, 0.0 as f32)
+    let mut buf = [16]f32{}
+    let mut w: []f32 = buf[..]
+    let v = Simd[f32, 4].splat(1.0)
+    let mut i: size = 0
+    while i + 4 <= out.len() {
+        v.store(&out[..], i)                                    // proven
+        i += 4
+    }
+    if i + 4 <= w.len() {
+        v.store(&w, i)                                          // proven
+        v.store(&w, i)                                          // proven
+    }
+    if i + 4 <= xs.len() {
+        v.store(&out[..], i)                                    // checked
+    }
+    while i + 4 <= out.len() {
+        out.push(2.0)
+        v.store(&out[..], i)                                    // checked
+    }
+}
+fn main() { }
+`
+	info, errs := checkSource(t, src)
+	for _, e := range errs {
+		t.Errorf("%v", e)
+	}
+	lines := strings.Split(src, "\n")
+	seen := map[int]bool{}
+	for fd, fn := range info.Funcs {
+		if fn.Pkg == nil || !fn.Pkg.IsMain {
+			continue
+		}
+		walkAST(reflect.ValueOf(fd.Body), func(n any) {
+			x, ok := n.(*ast.CallExpr)
+			if !ok || lanesCall(info.Calls[x]) == "" {
+				return
+			}
+			line := x.At.Line
+			text := lines[line-1]
+			want := ""
+			switch {
+			case strings.HasSuffix(text, "// proven"):
+				want = "proven"
+			case strings.HasSuffix(text, "// checked"):
+				want = "checked"
+			default:
+				return
+			}
+			seen[line] = true
+			got := "checked"
+			if info.LanesInBounds[x] {
+				got = "proven"
+			}
+			if got != want {
+				t.Errorf("line %d: %s, want %s: %s", line, got, want, strings.TrimSpace(text))
+			}
+		})
+	}
+	for i, text := range lines {
+		if (strings.HasSuffix(text, "// proven") || strings.HasSuffix(text, "// checked")) && !seen[i+1] {
+			t.Errorf("line %d has no load or store: %s", i+1, strings.TrimSpace(text))
+		}
+	}
+}
+
 // TestBoundsErrors checks the indices the checker proves out of range.
 func TestBoundsErrors(t *testing.T) {
 	src := `fn main() {
