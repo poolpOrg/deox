@@ -91,7 +91,7 @@ func (g *Gen) seedExports() {
 				continue
 			}
 			if name := exportName(fd.Attrs); name != "" {
-				g.exportFunc(g.instance(d.Func, nil), name, fd.Attrs)
+				g.exportFunc(g.instance(d.Func, nil), name, fd.Attrs, g.info.Effects[d.Func]&checker.NoBlock != 0)
 			}
 		}
 	}
@@ -102,8 +102,10 @@ func (g *Gen) seedExports() {
 // runs the generated one as a callback runs (SPEC §9): on the task's
 // stack when C called from a task, on one of its own when C called
 // from a thread of its own, and directly in a freestanding build,
-// which has the one stack its host gave it.
-func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr) {
+// which has the one stack its host gave it. In a library a call from a
+// thread of the host's becomes a task, unless nothing the function
+// reaches parks (noblock), when it runs on that thread.
+func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock bool) {
 	sig := inst.sig
 	var fields, params, args, inits []string
 	for i, p := range sig.Params {
@@ -135,11 +137,15 @@ func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr) {
 		inits = []string{"0"}
 	}
 	tag := g.uniqueName("dxx_" + sanitize(name))
+	enter := "dx_callback_call"
+	if noblock && g.info.Library {
+		enter = "dx_callback_noblock"
+	}
 	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", sec, rt, name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.funcs, "struct %s_args { %s};\n", tag, strings.Join(fields, ""))
 	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", tag, tag, assign, g.entryV(inst), strings.Join(args, ", "))
-	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { struct %s_args a = { %s }; dx_callback_call(%s_thunk, &a);%s }\n",
-		sec, rt, name, strings.Join(params, ", "), tag, strings.Join(inits, ", "), tag, ret)
+	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { struct %s_args a = { %s }; %s(%s_thunk, &a);%s }\n",
+		sec, rt, name, strings.Join(params, ", "), tag, strings.Join(inits, ", "), enter, tag, ret)
 }
 
 // packedPlace reports whether a place is a field of a @packed struct,

@@ -1,7 +1,7 @@
 # A reference for agents: a design sketch
 
-Status: a sketch, being built step by step. Step 1 is done; its
-*Done* paragraph says what was built and how it is tested. It is
+Status: a sketch, being built step by step. Steps 1 and 2 are done;
+their *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether deoxlang can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
 window", in a form that cannot drift from the language and whose
@@ -232,6 +232,31 @@ Each step stands alone, with its own test:
    form (a function, a method, a type with its methods, a name that
    does not exist); internal/tutorial fails on a stale block and on a
    removed name.
+
+   *Done.* `deox doc -brief PATH NAME...` prints each name on one line:
+   the signature without its `pub` and attributes, then the first
+   sentence of its doc comment as a `//` comment, a type followed by its
+   methods indented. A name the package does not declare is an error
+   that names every such name, and nothing is printed. The first
+   sentence ends at the first period that ends a word and is followed
+   by a space, so the `.` and `..` of a sentence about directories do
+   not end it; with none, it is the first paragraph. The library section
+   of docs/reference.md is now twelve markers, `<!-- std PKG: NAME... -->`,
+   each over the block `deox doc -brief` writes: 153 declarations of the
+   prelude, strings, os, io, path, flag, time, encoding/json, net/http,
+   task, sync and math, chosen from the hand-written table they replace,
+   by method (`List.push`) rather than by type, as a type brings all its
+   methods. The page grew from 31 KB to 47 KB of its 52,000-byte budget:
+   a signature with its sentence is some three times what the table
+   gave a name, and step 6 is where the names no task uses are cut.
+   Field names are not shown (`Response.body` is a field, so the brief
+   form has no line for it), and json's `encode` and `decode` show their
+   whole `fields[...]` bound, 760 bytes. Tests: `TestBrief` and
+   `TestFirstSentence` in internal/doc, and the `-brief` cases of
+   `TestCommand`; `TestReferenceLibrary` in internal/tutorial
+   regenerates every block and fails on a stale one or a removed name,
+   `-update` writing them, and `TestReferenceLibraryFails` shows it
+   catching both on a page made for it.
 3. **The tasks, the graders and the solutions.** internal/refeval with
    its first thirty tasks and `TestSolutions`, which grades every
    solution with no model. Test: `TestSolutions`, and a task whose

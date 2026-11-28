@@ -255,6 +255,9 @@ func (p *printer) typ(t ast.Type) {
 			p.typeList(t.Args, ", ")
 			p.text("]")
 		}
+		if t.Unit != nil {
+			p.text("[" + format.UnitExpr(t.Unit) + "]")
+		}
 	case *ast.ArrayType:
 		text, ok := exprText(t.Len)
 		if !ok {

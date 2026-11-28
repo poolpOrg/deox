@@ -337,6 +337,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: rescaleWant,
 		},
 		{
+			file:    "unitparams.dx",
+			wantOut: "3 1 3\n5 9 3 1.41421\n3 1.41421 0 3 3\n",
+		},
+		{
 			file:      "rescale.dx",
 			args:      []string{"overflow"},
 			wantExit:  -1,
@@ -1102,7 +1106,13 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "numericparam.dx",
-			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n",
+			wantOut: "21 2 43\n0 0 0 0\n3 3\n6 15\n45\n<-3><-3><0.25><4.5><300K>\n",
+		},
+		{
+			file:      "tensorshape.dx",
+			wantOut:   "[2, 2] 7.5\n[[  3   3]\n [7.5 7.5]]\n",
+			wantExit:  -1,
+			wantPanic: "tensor shapes [2, 3] and [3] differ, and + wants one shape; to add a row to every row, write x.add_rows(b) or x + b.expand([2, 3])",
 		},
 		{
 			file:    "unrollnest.dx",
@@ -1458,6 +1468,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../bench/sieve/deox/sieve.dx", args: []string{"100000"}, must: true},
 		{file: "../../bench/mandelbrot/deox/mandelbrot.dx", args: []string{"120"}, must: true},
 		{file: "../../bench/nbody/deox/nbody.dx", args: []string{"2000"}, must: true},
+		{file: "../../bench/crypto/deox/crypto.dx", args: []string{"check"}, must: true},
 		{file: "../../examples/wordcount.dx", args: []string{"a", "b", "missing"}, files: map[string]string{"a": "one two three\n", "b": "four\n"}, must: true},
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},
@@ -1486,6 +1497,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/units.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", must: true},
 		{file: "../checker/testdata/ok/rescale.dx", args: []string{"overflow"}, must: true},
+		{file: "../checker/testdata/ok/unitparams.dx", must: true},
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},

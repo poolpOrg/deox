@@ -1,0 +1,56 @@
+// Unit parameters (docs/units.md): a function generic in a unit, [U:
+// unit], is checked once with U a dimension of its own, takes U from
+// its arguments by matching, and is compiled once whatever units it is
+// called with. math.sqrt is one: the root of an f64[m**2] is an f64[m].
+import "math"
+
+unit m
+unit s
+unit kg
+unit J = kg * m * m / (s * s)
+
+fn mean[U: unit](xs: []f64[U]) -> f64[U] {
+    let mut sum: f64[U] = 0.0
+    for x in xs {
+        sum += x
+    }
+    return sum / xs.len() as f64
+}
+
+fn square[U: unit](x: f64[U]) -> f64[U**2] {
+    return x * x
+}
+
+fn hypot[U: unit](a: f64[U], b: f64[U]) -> f64[U] {
+    return math.sqrt(square(a) + square(b))
+}
+
+fn zero[U: unit]() -> f64[U] {
+    return 0.0
+}
+
+fn per[U: unit](x: f64[U], t: f64[s]) -> f64[U / s] {
+    return x / t
+}
+
+fn main() {
+    let ds: [3]f64[m] = [1.0, 2.0, 6.0]
+    let ts: [2]f64[s] = [0.5, 1.5]
+    let d: f64[m] = mean(ds)
+    let t: f64[s] = mean(ts)
+    print(f"{d} {t} {mean([2.0, 4.0])}")
+    let a: f64[m] = 3.0
+    let b: f64[m] = 4.0
+    let c: f64[m] = hypot(a, b)
+    let area: f64[m**2] = square(a)
+    let side: f64[m] = math.sqrt(area)
+    print(f"{c} {area} {side} {math.sqrt(2.0)}")
+    let v = per(d, t)
+    let speed: f64[m / s] = v
+    let e: f64[J] = 4.0
+    let mass: f64[kg] = 2.0
+    let w: f64[m / s] = math.sqrt(e / mass)
+    let z: f64[kg] = zero()
+    let y = zero[m / s]()
+    print(f"{speed} {w} {z} {y + speed} {mean[m](ds)}")
+}

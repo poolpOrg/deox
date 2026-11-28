@@ -337,6 +337,10 @@ type TypeParam struct {
 	Index  int
 	Bounds []Type
 	Assoc  map[string]Type
+	// Unit is set for a unit parameter, [U: unit] (docs/units.md): the
+	// symbol U stands for in unit expressions, f64[U**2], which is bound
+	// to a UnitArg. Such a parameter has no bounds.
+	Unit *UnitSym
 }
 
 // IsConst reports whether the parameter is a constant (`N: size`).
@@ -575,8 +579,10 @@ func (t *Named) String() string {
 	return s
 }
 
-// KeyString returns a string that identifies t exactly, distinguishing
-// type parameters by identity. Two types with the same key are identical.
+// KeyString returns a string that identifies t's representation,
+// distinguishing type parameters by identity. Two types with the same
+// key are identical but for their units, which are erased
+// (docs/units.md): []f64[m] and []f64 are one type to a backend.
 func KeyString(t Type) string { return keyString(t) }
 
 // keyList is like typeListString but distinguishes type parameters by
@@ -591,6 +597,8 @@ func keyList(ts []Type) string {
 
 func keyString(t Type) string {
 	switch x := t.(type) {
+	case *Basic:
+		return x.Name
 	case *TypeParam:
 		return fmt.Sprintf("%s@%p", x.Name, x)
 	case *AssocRef:
@@ -750,6 +758,9 @@ func Identical(a, b Type) bool {
 		// The 4 of Simd[f32, 4], written in two places, is one constant.
 		y, ok := b.(*ConstValue)
 		return ok && x.Val == y.Val
+	case *UnitArg:
+		y, ok := b.(*UnitArg)
+		return ok && x.Vec.Equal(y.Vec)
 	}
 	return false
 }
@@ -764,7 +775,12 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 		return t
 	}
 	switch x := t.(type) {
-	case *Basic, *Opaque:
+	case *Basic:
+		if v, ok := SubstUnit(x.Unit, m); ok {
+			return WithUnit(x, v)
+		}
+		return t
+	case *Opaque:
 		return t
 	case *TypeParam:
 		if r, ok := m[x]; ok {
@@ -940,10 +956,30 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 		if !ok {
 			return false
 		}
+		if p.Unit.HasParam() {
+			// f64[U**2] against f64[m**2] binds U to m: matching, not
+			// solving (docs/units.md). A constant with no unit binds
+			// nothing; the call takes U from another argument, or 1.
+			if a.IsUntyped() {
+				if !representable(WithUnit(a, nil), WithUnit(p, nil)) {
+					return false
+				}
+				if len(a.Unit) == 0 {
+					return true
+				}
+			} else if a.Kind != p.Kind {
+				return false
+			}
+			_, _, ok := MatchUnit(p.Unit, a.Unit, binds)
+			return ok
+		}
 		if a.IsUntyped() {
 			return representable(a, p)
 		}
 		return a.Kind == p.Kind && a.Unit.Equal(p.Unit)
+	case *UnitArg:
+		a, ok := actual.(*UnitArg)
+		return ok && a.Vec.Equal(p.Vec)
 	case *ConstValue:
 		a, ok := actual.(*ConstValue)
 		return ok && a.Val == p.Val
