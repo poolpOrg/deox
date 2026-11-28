@@ -6,7 +6,7 @@
 //   mut r = tar.reader(file)
 //   while let Some(h) = r.next()? { let data = io.read_all(&r)? }
 //   let report = tar.extract(&r, "dest", tar.options())?
-//   tar.create(&w, "dir", tar.create_options())?
+//   let written = tar.create(&w, "dir", tar.create_options())?
 //
 // Reading understands the old v7 format, POSIX ustar, PAX extended
 // headers (long names, large sizes, times below the second, names in

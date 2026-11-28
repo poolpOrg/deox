@@ -6,14 +6,14 @@
 // returns the Conn of this package.
 //
 //   let db = sqlite.open("app.db")?
-//   db.exec("create table if not exists item (id integer primary key, name text, price text)", [])?
-//   db.exec("insert into item (name, price) values (?, ?)", [sql.text(name), sql.decimal(price)])?
+//   discard db.exec("create table if not exists item (id integer primary key, name text, price text)", [])?
+//   discard db.exec("insert into item (name, price) values (?, ?)", [sql.text(name), sql.decimal(price)])?
 //   mut rows = db.query("select id, name from item where name like ?", [sql.text("a%")])?
 //   while let Some(row) = rows.next()? {
 //       print(f"{row.int(0)?} {row.text(1)?}")
 //   }
 //   db.transaction(fn(tx) {
-//       tx.exec("update item set price = ? where id = ?", [sql.decimal(p), sql.int(id)])?
+//       discard tx.exec("update item set price = ? where id = ?", [sql.decimal(p), sql.int(id)])?
 //       return Ok
 //   })?
 //
