@@ -13,7 +13,7 @@ struct Key {
 }
 
 fn (k: Key) hash() -> u64 {
-    return u64(k.id)
+    return k.id as u64
 }
 
 fn (k: Key) equals(o: Key) -> bool {

@@ -107,7 +107,7 @@
   function: (selector_expression
     field: (field_identifier) @function.method))
 
-; Type(x), Shape.Circle(r: 1.0): a conversion or a variant, not a call.
+; Shape.Circle(r: 1.0), Some(x): a variant, not a call.
 ((call_expression
   function: (identifier) @type)
   (#match? @type "^[A-Z]"))
@@ -252,6 +252,7 @@
 "return" @keyword.return
 
 "or" @keyword.operator
+"as" @keyword.operator
 
 (visibility_modifier) @keyword.modifier
 (mode) @keyword.modifier

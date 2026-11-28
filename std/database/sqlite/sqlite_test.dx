@@ -27,7 +27,7 @@ fn code_of[T](r: Result[T, sql.Error]) -> int {
 fn count(db: sql.Conn, table: string) -> int {
     // A table's name cannot be a parameter; the tests pass constants.
     let row = db.query_row("select count(*) from " + table, []) or return -1
-    return int(row.int(0) or -1)
+    return (row.int(0) or -1) as int
 }
 
 fn temp_path(name: string) -> string {

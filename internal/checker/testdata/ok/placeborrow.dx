@@ -152,7 +152,7 @@ fn loops(m: mut Machine) {
     }
     for i in 0..2 {
         {
-            let item = m.list.get(size(i)) or break
+            let item = m.list.get(i as size) or break
             print(f"loop {item.name}")
         }
         m.list.push(noisy("item", i + 2))
@@ -167,7 +167,7 @@ fn total(xs: List[int], extra: int) -> int {
 }
 
 fn more(xs: mut List[int]) -> int {
-    xs.push(int(xs.len()))
+    xs.push(xs.len() as int)
     return 1
 }
 
@@ -196,7 +196,7 @@ fn kept() {
     let sum = total(t.seen, more(&t.spare))
     {
         let row = t.rows["a"]
-        t.seen.push(int(row.len()))
+        t.seen.push(row.len() as int)
         print(f"kept {t.seen.len()} {arr[0]} {sum} {row.len()}")
     }
     t.rows["a"].push(more(&t.spare))

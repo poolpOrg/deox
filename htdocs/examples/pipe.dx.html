@@ -212,7 +212,7 @@ fn run(src: own Source, opts: Options, parent: context.Context) -&gt; Outcome {
     let forwarders = sync.wait_group()
     let jobs = chan string(16)
     let merged = chan Tested(16)
-    let errs = chan string(size(opts.workers))
+    let errs = chan string(opts.workers as size)
     wg.add(2 * opts.workers + 2)
     forwarders.add(opts.workers)
     spawn generator(src, jobs.copy(), ctx.copy(), c.copy(), wg.copy())
@@ -232,7 +232,7 @@ fn run(src: own Source, opts: Options, parent: context.Context) -&gt; Outcome {
                     out.counted += 1
                     if r.prime {
                         out.primes += 1
-                        out.by_digit[size(r.n % 10)] += 1
+                        out.by_digit[(r.n % 10) as size] += 1
                     }
                     if out.counted == opts.stop_after { ctx.cancel() }
                 }

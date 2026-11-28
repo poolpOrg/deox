@@ -62,7 +62,7 @@ fn said(r: mut Rig) -> string {
     let mut parts = List[string]()
     let mut at: size = 0
     while at + 9 <= wire.len() {
-        let n = size(wire[at]) << 16 | size(wire[at + 1]) << 8 | size(wire[at + 2])
+        let n = wire[at] as size << 16 | wire[at + 1] as size << 8 | wire[at + 2] as size
         let kind = wire[at + 3]
         let flags = wire[at + 4]
         let id = binary.u32_be(wire, at + 5)
@@ -77,7 +77,7 @@ fn said(r: mut Rig) -> string {
             for f in fields { shown.push(f.name + "=" + f.value) }
             parts.push(f"HEADERS({id})[" + strings.join(shown, ",") + "]" + end)
         } else if kind == frame_rst_stream {
-            parts.push(f"RST({id},{code_name(int(binary.u32_be(payload, 0)))})")
+            parts.push(f"RST({id},{code_name(binary.u32_be(payload, 0) as int)})")
         } else if kind == frame_settings {
             if flags & flag_ack != 0 {
                 parts.push("SETTINGS+ACK")
@@ -93,7 +93,7 @@ fn said(r: mut Rig) -> string {
         } else if kind == frame_ping {
             parts.push(if flags & flag_ack != 0 { "PONG" } else { "PING" })
         } else if kind == frame_goaway {
-            parts.push(f"GOAWAY({binary.u32_be(payload, 0)},{code_name(int(binary.u32_be(payload, 4)))})")
+            parts.push(f"GOAWAY({binary.u32_be(payload, 0)},{code_name(binary.u32_be(payload, 4) as int)})")
         } else if kind == frame_window_update {
             parts.push(f"WINDOW({id},{binary.u32_be(payload, 0)})")
         } else {
@@ -305,7 +305,7 @@ fn verdict(pairs: string) -> string {
         r.c.feed(data(5, strings.repeat("u", 1000), false))
         let w = said(&r)
         for part in strings.split(w, "|") {
-            if strings.starts_with(part, "WINDOW(5,") { given += size(strings.parse_int(part[9..part.len() - 1]) or 0) }
+            if strings.starts_with(part, "WINDOW(5,") { given += (strings.parse_int(part[9..part.len() - 1]) or 0) as size }
         }
     }
     assert(given > 500000, f"the window of a body that nobody reads yet was given back: {given}")
@@ -386,7 +386,7 @@ fn verdict(pairs: string) -> string {
     let mut id: u32 = 1
     let mut refused = 0
     for _ in 0..150 {
-        r.c.feed(get(&r, id, "/") + frame(frame_rst_stream, 0, id, u32_payload(u32(cancel))))
+        r.c.feed(get(&r, id, "/") + frame(frame_rst_stream, 0, id, u32_payload(cancel as u32)))
         if strings.contains(said(&r), "REFUSED_STREAM") { refused += 1 }
         id += 2
     }
@@ -401,7 +401,7 @@ fn verdict(pairs: string) -> string {
     let mut total = 150
     while !r.c.dead && total < 1000 {
         id += 2
-        r.c.feed(get(&r, id, "/") + frame(frame_rst_stream, 0, id, u32_payload(u32(cancel))))
+        r.c.feed(get(&r, id, "/") + frame(frame_rst_stream, 0, id, u32_payload(cancel as u32)))
         while let Some((done, _)) = r.c.ready.pop_front() { r.c.respond(done, http.response(200, "")) }
         total += 1
     }
@@ -413,7 +413,7 @@ fn verdict(pairs: string) -> string {
     for round in 0..3 {
         later.c.now += 11 * time.second.nanos()
         for _ in 0..150 {
-            later.c.feed(get(&later, lid, "/") + frame(frame_rst_stream, 0, lid, u32_payload(u32(cancel))))
+            later.c.feed(get(&later, lid, "/") + frame(frame_rst_stream, 0, lid, u32_payload(cancel as u32)))
             while let Some((done, _)) = later.c.ready.pop_front() { later.c.respond(done, http.response(200, "")) }
             lid += 2
         }
@@ -666,7 +666,7 @@ fn answer(r: mut Rig, id: u32, pairs: string, end: bool) -> string {
     let a = g.c.request(get_req) or panic("no stream")
     let b = g.c.request(get_req) or panic("no stream")
     assert(!g.c.can_open(), "the server allows two at a time")
-    g.c.feed(frame(frame_rst_stream, 0, a, u32_payload(u32(refused_stream))))
+    g.c.feed(frame(frame_rst_stream, 0, a, u32_payload(refused_stream as u32)))
     assert(outcome(&g) == "1: http2: the server did not process the request", "REFUSED_STREAM")
     let c3 = g.c.request(get_req) or panic("no stream")
     discard said(&g)

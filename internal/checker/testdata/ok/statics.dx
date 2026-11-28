@@ -39,7 +39,7 @@ let maybe: (Option[int], Option[int]) = (Some(base), Some(-7))
 // A constant made of other constants.
 let again: ([6]int, Point) = (primes, Point{ x: base - 37, y: base })
 let corner: [2]Point = [Point{ x: 9, y: 9 }, Point{ x: base, y: -base }]
-let wide: [2]u8 = [u8(base), 1 << 7]
+let wide: [2]u8 = [base as u8, 1 << 7]
 
 // Mutable, but still laid out before the program starts.
 let mut counts: [3]int = [10, 20, 30]
@@ -67,8 +67,8 @@ fn square(n: int) -> int { return n * n }
 fn area(s: Shape) -> int {
     return match s {
         Empty     => 0
-        Circle(r) => 3 * int(r) * int(r)
-        Box(w, h) => int(w) * int(h)
+        Circle(r) => 3 * r as int * r as int
+        Box(w, h) => w as int * h as int
     }
 }
 

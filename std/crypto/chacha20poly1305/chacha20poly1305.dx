@@ -81,7 +81,7 @@ fn convert[T](r: own Result[T, chacha20.Error]) -> Result[T, aead.Error] {
 }
 
 fn le64(out: mut strbuf, v: u64) {
-    for i in 0..u64(8) { out.push_byte(u8.truncate(v >> (8 * i))) }
+    for i in 0..8 as u64 { out.push_byte(u8.truncate(v >> (8 * i))) }
 }
 
 // The tag of RFC 8439 §2.8: Poly1305, under the key that is the start
@@ -97,14 +97,14 @@ fn tag(c: mut chacha20.Cipher, ciphertext: string, aad: string) -> Result[string
     m.update(ciphertext)
     m.update(zeros[..(16 - ciphertext.len() % 16) % 16])
     let mut lengths = strbuf()
-    le64(&lengths, u64(aad.len()))
-    le64(&lengths, u64(ciphertext.len()))
+    le64(&lengths, aad.len() as u64)
+    le64(&lengths, ciphertext.len() as u64)
     m.update(lengths.into_string())
     return Ok(m.sum())
 }
 
 fn seal_with(c: mut chacha20.Cipher, plaintext: string, aad: string) -> Result[string, aead.Error] {
-    if u64(plaintext.len()) > max_plaintext { return Err(aead.Error.TooLong) }
+    if plaintext.len() as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     c.seek(1)
     let ciphertext = convert(c.xor(plaintext))?
     let t = tag(&c, ciphertext, aad)?
@@ -114,7 +114,7 @@ fn seal_with(c: mut chacha20.Cipher, plaintext: string, aad: string) -> Result[s
 fn open_with(c: mut chacha20.Cipher, sealed: string, aad: string) -> Result[string, aead.Error] {
     if sealed.len() < overhead { return Err(aead.Error.TooShort(got: sealed.len())) }
     let n = sealed.len() - overhead
-    if u64(n) > max_plaintext { return Err(aead.Error.TooLong) }
+    if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     let ciphertext = sealed[..n]
     // The tag is checked first, over the ciphertext: nothing is
     // decrypted unless the message is authentic.

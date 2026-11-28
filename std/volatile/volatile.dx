@@ -7,7 +7,7 @@
 //   const UART: size = 0x0900_0000
 //   unsafe {
 //       let tx = ffi.as_ptr[u32](...)          // the register's address
-//       volatile.write(tx, u32(b))
+//       volatile.write(tx, b as u32)
 //       while volatile.read(status) & 0x20 == 0 { }
 //   }
 //

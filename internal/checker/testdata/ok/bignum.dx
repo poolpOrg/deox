@@ -10,7 +10,7 @@ fn hex_of(s: string) -> string {
     while i < s.len() {
         let (r, n) = unicode.decode_rune(s, i)
         if i > 0 { sb.push(" ") }
-        sb.push(f"{u32(r):04X}")
+        sb.push(f"{r as u32:04X}")
         i += n
     }
     return sb.into_string()

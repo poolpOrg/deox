@@ -48,7 +48,7 @@ fn done(r: Result[(), string]) -> string {
     block.push(strings.repeat("\0", 356))
     let blank = block.into_string()
     let mut sum: u32 = 0
-    for i in 0..blank.len() { sum += u32(blank[i]) }
+    for i in 0..blank.len() { sum += blank[i] as u32 }
     let good = blank[..148] + f"{sum:06o}\0 " + blank[156..]
     assert(good.len() == 512 && detect(good) == Format.Tar, "a header whose checksum holds")
     assert(detect(blank) == Format.Unknown, "one whose checksum does not")

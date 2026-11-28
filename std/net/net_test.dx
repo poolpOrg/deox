@@ -79,7 +79,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
     loop {
         let chunk = src.read(65536) or break
         if chunk.len() == 0 { break }
-        for i in 0..chunk.len() { sum = (sum * 31 + size(chunk[i])) % 1000003 }
+        for i in 0..chunk.len() { sum = (sum * 31 + chunk[i] as size) % 1000003 }
         n += chunk.len()
     }
     out <- n
@@ -100,7 +100,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
     }
     let data = sb.into_string()
     let mut sum: size = 0
-    for j in 0..data.len() { sum = (sum * 31 + size(data[j])) % 1000003 }
+    for j in 0..data.len() { sum = (sum * 31 + data[j] as size) % 1000003 }
     c.write(data)?
     c.close()
     assert((<-got or 0) == data.len(), "every byte arrived")
@@ -252,7 +252,7 @@ fn has_ipv6() -> bool {
 }
 
 @test fn pauses_double_from_5_ms_to_a_second() {
-    let mut p = time.Duration(0)
+    let mut p = 0 as time.Duration
     let mut got = List[int]()
     for _ in 0..10 {
         p = retry_pause(p)

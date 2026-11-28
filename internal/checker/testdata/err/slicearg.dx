@@ -7,7 +7,7 @@ fn total(xs: []int) -> int {
 }
 
 fn bytes(xs: []u8) -> int {
-    return int(xs.len())
+    return xs.len() as int
 }
 
 fn count[T](xs: []T, like: T) -> size {

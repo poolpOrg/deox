@@ -120,13 +120,13 @@ pub fn (e: Error) message() -> string {
 
 fn text32(b: [32]u8) -> string {
     let mut sb = strbuf()
-    for i in 0..size(32) { sb.push_byte(b[i]) }
+    for i in 0..32 as size { sb.push_byte(b[i]) }
     return sb.into_string()
 }
 
 fn array32(s: string) -> [32]u8 {
     let mut out = [32]u8{}
-    for i in 0..size(32) { out[i] = s[i] }
+    for i in 0..32 as size { out[i] = s[i] }
     return out
 }
 
@@ -148,7 +148,7 @@ fn expand(seed: string) -> Signer {
     hasher.sum_into(&h)
     let mut wide = [64]u8{}
     let mut prefix = [32]u8{}
-    for i in 0..size(32) {
+    for i in 0..32 as size {
         wide[i] = h[i]
         prefix[i] = h[32 + i]
     }
@@ -255,7 +255,7 @@ fn verify_variant(public: string, variant: int, context: string, msg: string, si
     let k = curve25519.scalar_reduce(digest)
     // [S]B - [k]A, which is R for a signature that holds.
     let r = curve25519.double_base_mul(k, a.negate(), s).encode()
-    for i in 0..size(32) {
+    for i in 0..32 as size {
         if r[i] != sig[i] { return false }
     }
     return true

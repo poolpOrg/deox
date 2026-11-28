@@ -72,7 +72,7 @@ fn kind(e: Error) -> string {
     assert(text_of(c.read()?) == "T:κόσμε \u{1F600}", "text past ASCII")
     // Sizes around the three forms of a length.
     for n in [125, 126, 127, 65535, 65536, 300000] {
-        let data = strings.repeat("a", size(n))
+        let data = strings.repeat("a", n as size)
         c.write(Binary(data: data.copy()))?
         match c.read()? {
             Binary(b) => assert(b == data, f"{n} bytes came back as {b.len()}")
@@ -314,9 +314,9 @@ fn send_numbers(tx: own Sender, who: int, n: int, wg: own sync.WaitGroup) {
         let parts = strings.split_n(m, ":", 3)
         let who = strings.parse_int(parts.get(0) or "") or panic("who")
         let i = strings.parse_int(parts.get(1) or "") or panic("which")
-        assert(i == next[size(who)], f"sender {who}: message {i} when {next[size(who)]} was due")
+        assert(i == next[who as size], f"sender {who}: message {i} when {next[who as size]} was due")
         assert((parts.get(2) or "") == strings.repeat("p", 2000), "a message cut by another")
-        next[size(who)] += 1
+        next[who as size] += 1
     }
     wg.wait()
     // A read that is stopped loses nothing.

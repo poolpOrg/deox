@@ -30,8 +30,9 @@ const PREC = {
   compare: 5,
   add: 6,
   mul: 7,
-  unary: 8,
-  postfix: 9,
+  as: 8,
+  unary: 9,
+  postfix: 10,
 };
 
 // A comma-separated list with an optional trailing comma, possibly empty.
@@ -498,7 +499,6 @@ module.exports = grammar({
       $.tuple_expression,
       $.array_literal,
       $.typed_array_literal,
-      $.array_conversion,
       $.struct_literal,
       $.closure_expression,
       $.if_expression,
@@ -513,6 +513,7 @@ module.exports = grammar({
       $.ref_expression,
       $.weak_expression,
       $.binary_expression,
+      $.as_expression,
       $.range_expression,
       $.or_expression,
       $.selector_expression,
@@ -540,12 +541,6 @@ module.exports = grammar({
       field('type', choice($.slice_type, $.array_type)),
       field('body', $.array_elements),
     ),
-
-    // [4]u8(x): the array type as a conversion.
-    array_conversion: $ => prec(PREC.postfix, seq(
-      field('type', $.array_type),
-      field('arguments', $.arguments),
-    )),
 
     array_elements: $ => seq('{', commaSep($._expression), '}'),
 
@@ -683,6 +678,14 @@ module.exports = grammar({
     ref_expression: $ => prec(PREC.unary, seq('ref', optional('mut'), $._expression)),
 
     weak_expression: $ => prec(PREC.unary, seq('weak', $._expression)),
+
+    // x as T: a conversion. It binds tighter than * and looser than a
+    // prefix operator, so -x as u8 converts -x.
+    as_expression: $ => prec.left(PREC.as, seq(
+      field('value', $._expression),
+      'as',
+      field('type', $._type),
+    )),
 
     binary_expression: $ => {
       const table = [

@@ -126,7 +126,7 @@ fn grid(kind: Kind, tasks: bool, data: string) -> string {
     assert(hex.encode(i(password, salt, 1, 1024, 1, 32) or "") == cases[9].tag, "argon2.i")
     assert(hex.encode(id(password, salt, 1, 1024, 1, 32) or "") == cases[15].tag, "argon2.id")
     assert(Kind.Id.name() == "argon2id" && Kind.I.name() == "argon2i" && Kind.D.name() == "argon2d", "the names")
-    assert(size(Kind.D) == 0 && size(Kind.I) == 1 && size(Kind.Id) == 2, "the type numbers of the RFC")
+    assert(Kind.D as size == 0 && Kind.I as size == 1 && Kind.Id as size == 2, "the type numbers of the RFC")
 }
 
 @test fn tasks_and_turns_agree_again_and_again() {

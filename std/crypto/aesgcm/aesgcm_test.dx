@@ -24,7 +24,7 @@ fn noise(seed: u64, n: size) -> string {
 // s with one bit flipped.
 fn flip(s: string, bit: size) -> string {
     let mut sb = strbuf()
-    for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (u8(1) << u8(bit % 8)) } else { s[j] }) }
+    for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
     return sb.into_string()
 }
 
@@ -128,11 +128,11 @@ fn check(name: string, lines: []string) -> (int, int, int) {
 
 @test fn every_length_round_trips() {
     let key_sizes: [3]size = [16, 24, 32]
-    for n in 0..size(301) {
-        let key = noise(u64(n) + 3000, key_sizes[n % 3])
-        let msg = noise(u64(n), n)
-        let aad = noise(u64(n) + 1000, n % 37)
-        let nonce = noise(u64(n) + 2000, nonce_size)
+    for n in 0..301 as size {
+        let key = noise(n as u64 + 3000, key_sizes[n % 3])
+        let msg = noise(n as u64, n)
+        let aad = noise(n as u64 + 1000, n % 37)
+        let nonce = noise(n as u64 + 2000, nonce_size)
         let sealed = must(seal(key, nonce, msg, aad))
         assert(sealed.len() == n + overhead, f"{n} bytes seal to {sealed.len()}")
         if n >= 8 { assert(sealed[..n] != msg, f"{n} bytes came out unchanged") }
@@ -148,9 +148,9 @@ fn check(name: string, lines: []string) -> (int, int, int) {
     let aad = noise(78, 21)
     let c = new(noise(79, 32)) or panic("the key is 32 bytes")
     for i in 0..around.len() {
-        for d in 0..size(3) {
+        for d in 0..3 as size {
             let n = around[i] + d - 1
-            let nonce = noise(u64(n), nonce_size)
+            let nonce = noise(n as u64, nonce_size)
             let sealed = must(c.seal(nonce, all[..n], aad))
             assert(must(c.open(nonce, sealed, aad)) == all[..n], f"{n} bytes, there and back")
             // One flipped bit at the very end of the ciphertext.
@@ -242,9 +242,9 @@ fn check(name: string, lines: []string) -> (int, int, int) {
     for k in 0..key_sizes.len() {
         let key = noise(9, key_sizes[k])
         let c = new(key) or panic("the key has an AES length")
-        for n in 0..size(70) {
-            let nonce = noise(u64(n) + 10, nonce_size)
-            let msg = noise(u64(n) + 11, n)
+        for n in 0..70 as size {
+            let nonce = noise(n as u64 + 10, nonce_size)
+            let msg = noise(n as u64 + 11, n)
             let sealed = must(c.seal(nonce, msg, "aad"))
             assert(sealed == must(seal(key, nonce, msg, "aad")), f"{n} bytes: the kept cipher seals the same")
             assert(must(c.open(nonce, sealed, "aad")) == msg, f"{n} bytes: the kept cipher opens")

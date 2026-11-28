@@ -253,7 +253,7 @@ fn drain_errors() -> string {
         let mut buf = [256]ffi.c_char{}
         loop {
             let code = ERR_get_error()
-            if code == ffi.c_ulong(0) { break }
+            if code == 0 as ffi.c_ulong { break }
             ERR_error_string_n(code, &buf[0], 256)
             if out.len() > 0 { out.push("; ") }
             out.push(ffi.from_cstring(&buf[0]))
@@ -310,8 +310,8 @@ fn (b: MemBio) take() -> string {
         let mut buf = [256]u8{}
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 256)
-            if n <= ffi.c_int(0) { break }
-            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), size(n)))
+            if n <= 0 as ffi.c_int { break }
+            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as size))
         }
     }
     return out.into_string()
@@ -481,7 +481,7 @@ fn alpn_wire(names: List[string]) -> Result[string, Error] {
         for i in 0..name.len() {
             if name[i] == 0 { return Err(Config(detail: "ALPN protocol with a NUL in it")) }
         }
-        sb.push_byte(u8(name.len()))
+        sb.push_byte(name.len() as u8)
         sb.push(name)
     }
     return Ok(sb.into_string())
@@ -492,11 +492,11 @@ fn alpn_wire(names: List[string]) -> Result[string, Error] {
 // Context keeps alive.
 fn select_alpn(ssl: *SSL, out: *ffi.c_void, outlen: *ffi.c_void, offered: *ffi.c_void, offered_len: ffi.c_uint, arg: *ffi.c_void) -> ffi.c_int {
     unsafe {
-        let n = ffi.c_uint(strlen(arg))
-        if SSL_select_next_proto(out, outlen, arg, n, offered, offered_len) == ffi.c_int(openssl_npn_negotiated) {
-            return ffi.c_int(ssl_tlsext_err_ok)
+        let n = strlen(arg) as ffi.c_uint
+        if SSL_select_next_proto(out, outlen, arg, n, offered, offered_len) == openssl_npn_negotiated as ffi.c_int {
+            return ssl_tlsext_err_ok as ffi.c_int
         }
-        return ffi.c_int(ssl_tlsext_err_alert_fatal)
+        return ssl_tlsext_err_alert_fatal as ffi.c_int
     }
 }
 
@@ -535,7 +535,7 @@ fn build(config: Config, server: bool) -> Result[Context, Error] {
         let raw = SSL_CTX_new(if server { TLS_server_method() } else { TLS_client_method() })
         if raw == nil { return Err(config_error("creating the context")) }
         let ctx = SslCtx{ raw: raw }
-        if SSL_CTX_ctrl(raw, ffi.c_int(ssl_ctrl_set_min_proto_version), ffi.c_long(config.min_version.wire()), nil) != ffi.c_long(1) {
+        if SSL_CTX_ctrl(raw, ssl_ctrl_set_min_proto_version as ffi.c_int, config.min_version.wire() as ffi.c_long, nil) != 1 as ffi.c_long {
             return Err(config_error("setting the minimum version"))
         }
         discard SSL_CTX_set_options(raw, ssl_op_no_renegotiation)
@@ -546,37 +546,37 @@ fn build(config: Config, server: bool) -> Result[Context, Error] {
             let mut dir: *ffi.c_char = nil
             if config.roots_file.len() > 0 { file = roots_file.ptr() }
             if config.roots_dir.len() > 0 { dir = roots_dir.ptr() }
-            if SSL_CTX_load_verify_locations(raw, file, dir) != ffi.c_int(1) {
+            if SSL_CTX_load_verify_locations(raw, file, dir) != 1 as ffi.c_int {
                 return Err(config_error(f"loading the roots {config.roots_file}{config.roots_dir}"))
             }
         }
         if config.cert_file.len() > 0 {
-            if SSL_CTX_use_certificate_chain_file(raw, cert_file.ptr()) != ffi.c_int(1) {
+            if SSL_CTX_use_certificate_chain_file(raw, cert_file.ptr()) != 1 as ffi.c_int {
                 return Err(config_error(f"loading the certificate {config.cert_file}"))
             }
-            if SSL_CTX_use_PrivateKey_file(raw, key_file.ptr(), ffi.c_int(ssl_filetype_pem)) != ffi.c_int(1) {
+            if SSL_CTX_use_PrivateKey_file(raw, key_file.ptr(), ssl_filetype_pem as ffi.c_int) != 1 as ffi.c_int {
                 return Err(config_error(f"loading the key {config.key_file}"))
             }
-            if SSL_CTX_check_private_key(raw) != ffi.c_int(1) {
+            if SSL_CTX_check_private_key(raw) != 1 as ffi.c_int {
                 return Err(config_error(f"the key {config.key_file} is not the certificate's"))
             }
         }
         let mut mode = ssl_verify_none
         if verify { mode = ssl_verify_peer }
         if server && verify { mode = ssl_verify_peer | ssl_verify_fail_if_no_peer_cert }
-        SSL_CTX_set_verify(raw, ffi.c_int(mode), nil)
+        SSL_CTX_set_verify(raw, mode as ffi.c_int, nil)
         if server {
             // A server that verifies clients must name its sessions, or
             // the library refuses to resume them.
             let sid = "deox"
-            if SSL_CTX_set_session_id_context(raw, ffi.string_data(sid), ffi.c_uint(sid.len())) != ffi.c_int(1) {
+            if SSL_CTX_set_session_id_context(raw, ffi.string_data(sid), sid.len() as ffi.c_uint) != 1 as ffi.c_int {
                 return Err(config_error("naming the sessions"))
             }
             if wire.len() > 0 {
                 SSL_CTX_set_alpn_select_cb(raw, select_alpn, ffi.as_void[ffi.c_char](alpn.ptr()))
             }
         } else if wire.len() > 0 {
-            if SSL_CTX_set_alpn_protos(raw, ffi.string_data(wire), ffi.c_uint(wire.len())) != ffi.c_int(0) {
+            if SSL_CTX_set_alpn_protos(raw, ffi.string_data(wire), wire.len() as ffi.c_uint) != 0 as ffi.c_int {
                 return Err(config_error("setting the ALPN protocols"))
             }
         }
@@ -660,16 +660,16 @@ fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Result[Conn, 
                 // names and is not sent as a server name (RFC 6066).
                 // SSL_set1_host does this itself since 3.0; before, it
                 // would look for the address among the DNS names.
-                if ctx.inner.verify && X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl.raw), name.ptr()) != ffi.c_int(1) {
+                if ctx.inner.verify && X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl.raw), name.ptr()) != 1 as ffi.c_int {
                     return Err(config_error(f"server address {server_name}"))
                 }
             } else if server_name.len() > 0 {
-                if SSL_ctrl(ssl.raw, ffi.c_int(ssl_ctrl_set_tlsext_hostname), ffi.c_long(0), ffi.as_void[ffi.c_char](name.ptr())) != ffi.c_long(1) {
+                if SSL_ctrl(ssl.raw, ssl_ctrl_set_tlsext_hostname as ffi.c_int, 0 as ffi.c_long, ffi.as_void[ffi.c_char](name.ptr())) != 1 as ffi.c_long {
                     return Err(config_error(f"server name {server_name}"))
                 }
                 if ctx.inner.verify {
-                    SSL_set_hostflags(ssl.raw, ffi.c_uint(x509_check_flag_no_partial_wildcards))
-                    if SSL_set1_host(ssl.raw, name.ptr()) != ffi.c_int(1) {
+                    SSL_set_hostflags(ssl.raw, x509_check_flag_no_partial_wildcards as ffi.c_uint)
+                    if SSL_set1_host(ssl.raw, name.ptr()) != 1 as ffi.c_int {
                         return Err(config_error(f"server name {server_name}"))
                     }
                 }
@@ -772,10 +772,10 @@ fn (c: mut Conn) flush() -> Result[(), Error] {
     loop {
         let mut data = ""
         unsafe {
-            if BIO_ctrl_pending(c.ssl.wbio) == ffi.c_size_t(0) { break }
-            let n = BIO_read(c.ssl.wbio, c.buf.p, ffi.c_int(scratch_size))
-            if n <= ffi.c_int(0) { break }
-            data = ffi.string_from(c.buf.p, size(n))
+            if BIO_ctrl_pending(c.ssl.wbio) == 0 as ffi.c_size_t { break }
+            let n = BIO_read(c.ssl.wbio, c.buf.p, scratch_size as ffi.c_int)
+            if n <= 0 as ffi.c_int { break }
+            data = ffi.string_from(c.buf.p, n as size)
         }
         match c.conn.write(data) {
             Ok(_)  => { }
@@ -797,10 +797,10 @@ fn (c: mut Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
     let mut detail = ""
     let mut verdict = 0
     unsafe {
-        code = int(SSL_get_error(c.ssl.raw, rc))
+        code = SSL_get_error(c.ssl.raw, rc) as int
         if code == ssl_error_ssl || code == ssl_error_syscall {
             detail = drain_errors()
-            verdict = int(SSL_get_verify_result(c.ssl.raw))
+            verdict = SSL_get_verify_result(c.ssl.raw) as int
         }
     }
     if code == ssl_error_want_read {
@@ -832,7 +832,7 @@ fn (c: mut Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
         }
         if chunk.len() == 0 { return Err(c.fail(Truncated)) }
         unsafe {
-            if BIO_write(c.ssl.rbio, ffi.string_data(chunk), ffi.c_int(chunk.len())) != ffi.c_int(chunk.len()) {
+            if BIO_write(c.ssl.rbio, ffi.string_data(chunk), chunk.len() as ffi.c_int) != chunk.len() as ffi.c_int {
                 return Err(c.fail(Protocol(detail: "out of memory")))
             }
         }
@@ -845,7 +845,7 @@ fn (c: mut Conn) after(rc: ffi.c_int) -> Result[bool, Error] {
     if code == ssl_error_zero_return { return Ok(false) }
     let mut e = Error.Protocol(detail: if detail.len() > 0 { detail } else { f"the library failed with code {code}" })
     if !c.shaken && c.ctx.inner.verify && verdict != 0 {
-        unsafe { e = Certificate(reason: ffi.from_cstring(X509_verify_cert_error_string(ffi.c_long(verdict)))) }
+        unsafe { e = Certificate(reason: ffi.from_cstring(X509_verify_cert_error_string(verdict as ffi.c_long))) }
     }
     let dead = c.fail(e)
     // The library has queued an alert that tells the peer why.
@@ -860,12 +860,12 @@ pub fn (c: mut Conn) handshake() -> Result[(), Error] {
     if let Some(e) = c.err { return Err(e.copy()) }
     if c.shaken { return Ok }
     loop {
-        let mut rc = ffi.c_int(0)
+        let mut rc = 0 as ffi.c_int
         unsafe {
             ERR_clear_error()
             rc = SSL_do_handshake(c.ssl.raw)
         }
-        if rc == ffi.c_int(1) { break }
+        if rc == 1 as ffi.c_int { break }
         if !c.after(rc)? { return Err(c.fail(Closed)) }
     }
     c.flush()?
@@ -876,13 +876,13 @@ pub fn (c: mut Conn) handshake() -> Result[(), Error] {
         let mut verdict = 0
         let mut present = false
         unsafe {
-            verdict = int(SSL_get_verify_result(c.ssl.raw))
+            verdict = SSL_get_verify_result(c.ssl.raw) as int
             let cert = Cert{ raw: SSL_get1_peer_certificate(c.ssl.raw) }
             present = cert.raw != nil
         }
         if verdict != 0 {
             let mut reason = ""
-            unsafe { reason = ffi.from_cstring(X509_verify_cert_error_string(ffi.c_long(verdict))) }
+            unsafe { reason = ffi.from_cstring(X509_verify_cert_error_string(verdict as ffi.c_long)) }
             return Err(c.fail(Certificate(reason: reason)))
         }
         if !present { return Err(c.fail(Certificate(reason: "the peer sent no certificate"))) }
@@ -904,18 +904,18 @@ pub fn (c: mut Conn) recv(max: size) -> Result[string, Error] {
     if c.eof { return Ok("") }
     let want = if max < scratch_size { max } else { scratch_size }
     loop {
-        let mut rc = ffi.c_int(0)
+        let mut rc = 0 as ffi.c_int
         let mut data = ""
         let mut pending = false
         unsafe {
             ERR_clear_error()
-            rc = SSL_read(c.ssl.raw, c.buf.p, ffi.c_int(want))
-            if rc > ffi.c_int(0) {
-                data = ffi.string_from(c.buf.p, size(rc))
-                pending = BIO_ctrl_pending(c.ssl.wbio) != ffi.c_size_t(0)
+            rc = SSL_read(c.ssl.raw, c.buf.p, want as ffi.c_int)
+            if rc > 0 as ffi.c_int {
+                data = ffi.string_from(c.buf.p, rc as size)
+                pending = BIO_ctrl_pending(c.ssl.wbio) != 0 as ffi.c_size_t
             }
         }
-        if rc > ffi.c_int(0) {
+        if rc > 0 as ffi.c_int {
             // Reading can make the library answer: a key update. If the
             // answer cannot be sent, what was read is no less read.
             if pending { discard c.flush() }
@@ -938,14 +938,14 @@ pub fn (c: mut Conn) send(data: string) -> Result[(), Error] {
         let mut n = data.len() - off
         if n > record_max { n = record_max }
         loop {
-            let mut rc = ffi.c_int(0)
+            let mut rc = 0 as ffi.c_int
             let mut pending: size = 0
             unsafe {
                 ERR_clear_error()
-                rc = SSL_write(c.ssl.raw, ffi.string_data(data[off..off + n]), ffi.c_int(n))
-                pending = size(BIO_ctrl_pending(c.ssl.wbio))
+                rc = SSL_write(c.ssl.raw, ffi.string_data(data[off..off + n]), n as ffi.c_int)
+                pending = BIO_ctrl_pending(c.ssl.wbio) as size
             }
-            if rc > ffi.c_int(0) {
+            if rc > 0 as ffi.c_int {
                 // A few records go out in one write to the socket.
                 if pending >= 4 * record_max { c.flush()? }
                 break
@@ -1000,19 +1000,19 @@ pub fn (c: mut Conn) key_update() -> Result[(), Error] {
     let mut detail = ""
     unsafe {
         ERR_clear_error()
-        ok = SSL_key_update(c.ssl.raw, ffi.c_int(ssl_key_update_requested)) == ffi.c_int(1)
+        ok = SSL_key_update(c.ssl.raw, ssl_key_update_requested as ffi.c_int) == 1 as ffi.c_int
         if !ok { detail = drain_errors() }
     }
     if !ok { return Err(Protocol(detail: detail)) }
     // The library sends the message with its next record, or now if
     // asked to go on with its handshake.
     loop {
-        let mut rc = ffi.c_int(0)
+        let mut rc = 0 as ffi.c_int
         unsafe {
             ERR_clear_error()
             rc = SSL_do_handshake(c.ssl.raw)
         }
-        if rc == ffi.c_int(1) { break }
+        if rc == 1 as ffi.c_int { break }
         if !c.after(rc)? { return Err(c.fail(Closed)) }
     }
     return c.flush()
@@ -1092,10 +1092,10 @@ pub fn (c: Conn) cipher() -> string {
 pub fn (c: Conn) alpn() -> Option[string] {
     unsafe {
         let mut data: *ffi.c_void = nil
-        let mut n = ffi.c_uint(0)
+        let mut n = 0 as ffi.c_uint
         SSL_get0_alpn_selected(c.ssl.raw, &data, &n)
-        if data == nil || n == ffi.c_uint(0) { return None }
-        return Some(ffi.string_from(data, size(n)))
+        if data == nil || n == 0 as ffi.c_uint { return None }
+        return Some(ffi.string_from(data, n as size))
     }
 }
 
@@ -1122,7 +1122,7 @@ pub struct Certificate {
 fn name_text(name: *X509_NAME) -> string {
     let bio = mem_bio() or return ""
     unsafe {
-        if X509_NAME_print_ex(bio.raw, name, ffi.c_int(0), ffi.c_ulong(xn_flag_rfc2253)) < ffi.c_int(0) {
+        if X509_NAME_print_ex(bio.raw, name, 0 as ffi.c_int, xn_flag_rfc2253 as ffi.c_ulong) < 0 as ffi.c_int {
             ERR_clear_error()
             return ""
         }
@@ -1133,23 +1133,23 @@ fn name_text(name: *X509_NAME) -> string {
 fn time_text(t: *ASN1_TIME) -> string {
     unsafe {
         let mut tm = Tm{
-            sec: ffi.c_int(0),
-            min: ffi.c_int(0),
-            hour: ffi.c_int(0),
-            mday: ffi.c_int(0),
-            mon: ffi.c_int(0),
-            year: ffi.c_int(0),
-            wday: ffi.c_int(0),
-            yday: ffi.c_int(0),
-            isdst: ffi.c_int(0),
-            gmtoff: ffi.c_long(0),
+            sec: 0 as ffi.c_int,
+            min: 0 as ffi.c_int,
+            hour: 0 as ffi.c_int,
+            mday: 0 as ffi.c_int,
+            mon: 0 as ffi.c_int,
+            year: 0 as ffi.c_int,
+            wday: 0 as ffi.c_int,
+            yday: 0 as ffi.c_int,
+            isdst: 0 as ffi.c_int,
+            gmtoff: 0 as ffi.c_long,
             zone: nil,
         }
-        if ASN1_TIME_to_tm(t, &tm) != ffi.c_int(1) {
+        if ASN1_TIME_to_tm(t, &tm) != 1 as ffi.c_int {
             ERR_clear_error()
             return ""
         }
-        return f"{int(tm.year) + 1900:04}-{int(tm.mon) + 1:02}-{int(tm.mday):02}T{int(tm.hour):02}:{int(tm.min):02}:{int(tm.sec):02}Z"
+        return f"{tm.year as int + 1900:04}-{tm.mon as int + 1:02}-{tm.mday as int:02}T{tm.hour as int:02}:{tm.min as int:02}:{tm.sec as int:02}Z"
     }
 }
 
@@ -1159,7 +1159,7 @@ fn ip_text(raw: string) -> string {
     let mut i: size = 0
     while i + 1 < raw.len() {
         if i > 0 { sb.push(":") }
-        sb.push(f"{int(raw[i]) << 8 | int(raw[i + 1]):x}")
+        sb.push(f"{raw[i] as int << 8 | raw[i + 1] as int:x}")
         i += 2
     }
     return sb.into_string()
@@ -1184,16 +1184,16 @@ pub fn (c: Conn) peer_certificate() -> Option[Certificate] {
         out.issuer = name_text(X509_get_issuer_name(cert.raw))
         out.not_before = time_text(X509_get0_notBefore(cert.raw))
         out.not_after = time_text(X509_get0_notAfter(cert.raw))
-        let names = AltNames{ raw: X509_get_ext_d2i(cert.raw, ffi.c_int(nid_subject_alt_name), nil, nil) }
+        let names = AltNames{ raw: X509_get_ext_d2i(cert.raw, nid_subject_alt_name as ffi.c_int, nil, nil) }
         if names.raw != nil {
-            let count = int(OPENSSL_sk_num(names.raw))
+            let count = OPENSSL_sk_num(names.raw) as int
             for i in 0..count {
-                let mut kind = ffi.c_int(0)
-                let value = GENERAL_NAME_get0_value(OPENSSL_sk_value(names.raw, ffi.c_int(i)), &kind)
+                let mut kind = 0 as ffi.c_int
+                let value = GENERAL_NAME_get0_value(OPENSSL_sk_value(names.raw, i as ffi.c_int), &kind)
                 if value == nil { continue }
-                if int(kind) != gen_dns && int(kind) != gen_ipadd { continue }
-                let text = ffi.string_from(ASN1_STRING_get0_data(value), size(ASN1_STRING_length(value)))
-                if int(kind) == gen_dns {
+                if kind as int != gen_dns && kind as int != gen_ipadd { continue }
+                let text = ffi.string_from(ASN1_STRING_get0_data(value), ASN1_STRING_length(value) as size)
+                if kind as int == gen_dns {
                     out.dns_names.push(text)
                 } else {
                     out.ip_addresses.push(ip_text(text))

@@ -40,7 +40,7 @@ suite compiles.
 | `_, _ = divide(1, 1)` | `discard divide(1, 1)` |
 | a `*Point` that may be nil | `Option[Point]` and `if let Some(hit) = found {` |
 | `fmt.Sprintf("%s has %d", name, count)` | `f"{name} has {count}"` |
-| `int(b)` | `int(b)` |
+| `int(b)` | `b as int` |
 | `func(x int) int { return x * 2 }` | `fn(x) => x * 2` |
 | `ch := make(chan int, 1)` | `let ch = chan int(1)` |
 | `go worker(ch)` | `spawn worker(ch.copy())` |

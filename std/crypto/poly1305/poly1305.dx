@@ -120,25 +120,25 @@ fn absorb(h: mut [3]u64, r: [3]u64, t0: u64, t1: u64, high: u64) {
     let h1 = u64.wrapping_add(h[1], ((t0 >> 44) | (t1 << 20)) & mask44)
     let h2 = u64.wrapping_add(h[2], ((t1 >> 24) & mask42) | high)
     let d0 = u128.wrapping_add(
-        u128.wrapping_add(u128.wrapping_mul(u128(h0), u128(r0)), u128.wrapping_mul(u128(h1), u128(s2))),
-        u128.wrapping_mul(u128(h2), u128(s1)),
+        u128.wrapping_add(u128.wrapping_mul(h0 as u128, r0 as u128), u128.wrapping_mul(h1 as u128, s2 as u128)),
+        u128.wrapping_mul(h2 as u128, s1 as u128),
     )
     let mut d1 = u128.wrapping_add(
-        u128.wrapping_add(u128.wrapping_mul(u128(h0), u128(r1)), u128.wrapping_mul(u128(h1), u128(r0))),
-        u128.wrapping_mul(u128(h2), u128(s2)),
+        u128.wrapping_add(u128.wrapping_mul(h0 as u128, r1 as u128), u128.wrapping_mul(h1 as u128, r0 as u128)),
+        u128.wrapping_mul(h2 as u128, s2 as u128),
     )
     let mut d2 = u128.wrapping_add(
-        u128.wrapping_add(u128.wrapping_mul(u128(h0), u128(r2)), u128.wrapping_mul(u128(h1), u128(r1))),
-        u128.wrapping_mul(u128(h2), u128(r0)),
+        u128.wrapping_add(u128.wrapping_mul(h0 as u128, r2 as u128), u128.wrapping_mul(h1 as u128, r1 as u128)),
+        u128.wrapping_mul(h2 as u128, r0 as u128),
     )
     // A partial reduction: carries up the limbs, and what leaves the
     // top comes back at the bottom five times over.
     let mut c = u64.truncate(d0 >> 44)
     let mut n0 = u64.truncate(d0) & mask44
-    d1 = u128.wrapping_add(d1, u128(c))
+    d1 = u128.wrapping_add(d1, c as u128)
     c = u64.truncate(d1 >> 44)
     let mut n1 = u64.truncate(d1) & mask44
-    d2 = u128.wrapping_add(d2, u128(c))
+    d2 = u128.wrapping_add(d2, c as u128)
     c = u64.truncate(d2 >> 42)
     let n2 = u64.truncate(d2) & mask42
     n0 = u64.wrapping_add(n0, u64.wrapping_mul(c, 5))
@@ -178,8 +178,8 @@ pub fn (m: mut Mac) update(data: string) {
 }
 
 fn buf_word(b: [16]u8, at: size) -> u64 {
-    return u64(b[at]) | (u64(b[at + 1]) << 8) | (u64(b[at + 2]) << 16) | (u64(b[at + 3]) << 24) |
-        (u64(b[at + 4]) << 32) | (u64(b[at + 5]) << 40) | (u64(b[at + 6]) << 48) | (u64(b[at + 7]) << 56)
+    return b[at] as u64 | (b[at + 1] as u64 << 8) | (b[at + 2] as u64 << 16) | (b[at + 3] as u64 << 24) |
+        (b[at + 4] as u64 << 32) | (b[at + 5] as u64 << 40) | (b[at + 6] as u64 << 48) | (b[at + 7] as u64 << 56)
 }
 
 /// update, as the io.Writer interface spells it.

@@ -185,8 +185,10 @@ write <code>let mut</code>, and <code>deox fix</code> writes it.</p>
 <code>ref mut</code> nor anything that holds one, and a <code>mut</code> trivially copyable. Names share one namespace and an inner declaration hides an
 outer one, except where a type is written: there a name means the
 nearest type of that name, so <code>fn u64() -&gt; u64</code> is allowed and hides
-only the conversion <code>u64(x)</code>, in its own package.</p>
-<p>A named type is declared over any type, and <code>T(x)</code> converts to it and
+only <code>u64</code> used as a value, <code>u64.max</code> and <code>u64.truncate(x)</code>, in its
+own package; <code>x as u64</code> names the type where a type is written, and
+still converts.</p>
+<p>A named type is declared over any type, and <code>x as T</code> converts to it and
 back (SPEC §3.3). The conversion moves its argument. A literal written
 where the named type is wanted needs no conversion, as <code>8080</code> needs none
 to be a <code>Port</code>:</p>
@@ -196,8 +198,8 @@ type Quad = [4]u8
 let a: Pair = (1, "one")              // a literal adapts
 let b = Pair(make_tuple())            // a value is converted
 let (n, s) = b                        // and taken apart as a tuple
-let t = (int, string)(a)              // or converted back
-let q = [4]u8(Quad([1, 2, 3, 4]))</pre>
+let t = a as (int, string)            // or converted back
+let q = Quad([1, 2, 3, 4]) as [4]u8</pre>
 <h2 id="4-types"><a href="#4-types">4. Types</a></h2>
 <pre class="code">int  uint  size  offset
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64
@@ -697,7 +699,7 @@ fn wrap(ctx: ref SslContext) -&gt; Option[Ssl] {
 <code>unsafe</code>, <code>&amp;x</code> is also a raw pointer to <code>x</code>: <code>*mut T</code> when <code>x</code> is mutable,
 usable wherever a <code>*T</code> or <code>*mut T</code> is wanted, and <code>p.field</code> reads through
 a pointer. C's types live in the <code>ffi</code> package under C's names, each a
-distinct type: <code>ffi.c_int(x)</code> converts. <code>ffi.to_cstring(s)</code> copies a
+distinct type: <code>x as ffi.c_int</code> converts. <code>ffi.to_cstring(s)</code> copies a
 string into an owned NUL-terminated <code>ffi.cstring</code>; <code>.ptr()</code> is what C
 receives, and <code>ffi.from_cstring(p)</code> copies back. For bytes that are not
 text, <code>ffi.string_data(s)</code> is a pointer to the bytes of <code>s</code> themselves,
@@ -708,7 +710,7 @@ the link.</p>
 *ffi.c_char, ...) -&gt; ffi.c_int</code>. The extra arguments are values with C's
 representation, each with its own type and C's promotions, so an <code>int</code>
 arrives as a <code>long long</code> and an untyped float as a <code>double</code>; write
-<code>ffi.c_int(x)</code> for a <code>%d</code>.</p>
+<code>x as ffi.c_int</code> for a <code>%d</code>.</p>
 <p>A C function pointer type is <code>extern "c" fn(params) -&gt; R</code>. A top-level
 function whose parameters and result all have C's representation
 converts to it by name, so C can call back into it; calling through such
@@ -747,7 +749,7 @@ import c "stdlib.h"                    // under an alias
 
 link "z"
 
-unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(ffi.c_int(-1))}") }</pre>
+unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }</pre>
 <h2 id="13-a-complete-program"><a href="#13-a-complete-program">13. A complete program</a></h2>
 <p>A concurrent word counter over files (<code>examples/wordcount.dx</code>).</p>
 <pre class="code">import "os"
@@ -808,6 +810,7 @@ left.</p>
 <pre class="code">postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &amp;x   *p   &lt;-ch   ref x   ref mut x   weak h
                                         (&amp; only at a call site; * only in unsafe)
+as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
 mul       *   /   %   &lt;&lt;   &gt;&gt;   &amp;
 add       +   -   |   ^
 compare   ==   !=   &lt;   &lt;=   &gt;   &gt;=
@@ -861,7 +864,7 @@ k</code>, <code>k * v</code> and <code>v *= k</code> are <code>v.scale(k)</code>
 unscale(k: f32) -&gt; Vec</code> beside it, <code>v / k</code> and <code>v /= k</code> are
 <code>v.unscale(k)</code>. The operands are still evaluated as written, <code>k</code>
 before <code>v</code> in <code>k * v</code>. <code>k / v</code> and <code>v % k</code> are refused, and so is a
-number of another type, <code>v * f64(x)</code> says which to write; a literal
+number of another type, <code>v * x as f64</code> says which to write; a literal
 takes the scalar's type. A compound assignment is the assignment
 written out, so its target is a variable or a field. Nothing traps
 unless the method does (SPEC §3.1).</p>
@@ -869,10 +872,11 @@ unless the method does (SPEC §3.1).</p>
 <li>Arithmetic that does not trap is a call on the type (SPEC §4.3):
 <code>u64.wrapping_mul(a, b)</code>, <code>u8.saturating_add(a, b)</code>,
 <code>i32.checked_sub(a, b)</code>, each for <code>add</code>, <code>sub</code> and <code>mul</code>.</li>
-<li>Numeric conversions are calls: <code>i32(x)</code> widens or traps on narrowing
-(SPEC §4.4); <code>i8.truncate(x)</code> chops bits; <code>u8.saturate(x)</code> clamps,
-and takes a float too; <code>f64(x)</code> and <code>int(x)</code> cross between integers
-and floats under the rules of §4.4. <code>u64(b)</code> of a <code>bool</code> is 0 or 1;
+<li>A conversion is written <code>x as T</code>, not as a call: <code>x as i32</code> widens
+or traps on narrowing (SPEC §4.4). The two that change the value are
+calls on the type: <code>i8.truncate(x)</code> chops bits; <code>u8.saturate(x)</code> clamps,
+and takes a float too; <code>x as f64</code> and <code>x as int</code> cross between integers
+and floats under the rules of §4.4. <code>b as u64</code> of a <code>bool</code> is 0 or 1;
 the way back is <code>x != 0</code>.</li>
 </ul>
 <h2 id="15-closures"><a href="#15-closures">15. Closures</a></h2>

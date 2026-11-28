@@ -2,9 +2,9 @@
 // every code point with Go's unicode package is a Go test beside the
 // generator, internal/unicodegen.
 
-fn up(c: u32) -> u32 { return u32(upper(rune(c))) }
-fn low(c: u32) -> u32 { return u32(lower(rune(c))) }
-fn tit(c: u32) -> u32 { return u32(title(rune(c))) }
+fn up(c: u32) -> u32 { return upper(c as rune) as u32 }
+fn low(c: u32) -> u32 { return lower(c as rune) as u32 }
+fn tit(c: u32) -> u32 { return title(c as rune) as u32 }
 
 @test fn latin() {
     assert(upper('a') == 'A' && lower('Z') == 'z' && upper('1') == '1' && lower('[') == '[', "ASCII")
@@ -115,55 +115,55 @@ fn tit(c: u32) -> u32 { return u32(title(rune(c))) }
     assert(to_lower("\xed\xa0\x80Z") == "\xed\xa0\x80z", "an encoded surrogate")
     assert(to_title("\xf8x") == "\xf8X", "a byte that begins nothing")
     let (r, n) = decode_rune("\xe2\x82", 0)
-    assert(u32(r) == 0xFFFD && n == 1, "decode_rune reports U+FFFD and one byte")
+    assert(r as u32 == 0xFFFD && n == 1, "decode_rune reports U+FFFD and one byte")
     let (e, m) = decode_rune("x€", 1)
-    assert(u32(e) == 0x20AC && m == 3, "and a whole rune with its length")
+    assert(e as u32 == 0x20AC && m == 3, "and a whole rune with its length")
 }
 
 @test fn letters() {
     assert(is_letter('a') && is_letter('Z') && is_letter('é') && is_letter('ß'), "Latin")
-    assert(is_letter('λ') && is_letter('ж') && is_letter('中') && is_letter('あ') && is_letter(rune(0x5D0)) && is_letter(rune(0x10D0)), "other scripts")
-    assert(is_letter(rune(0x10400)) && is_letter(rune(0x20000)), "outside the BMP")
-    assert(!is_letter('1') && !is_letter(' ') && !is_letter('_') && !is_letter('×') && !is_letter(rune(0x301)) && !is_letter(rune(0x1F600)), "not letters")
+    assert(is_letter('λ') && is_letter('ж') && is_letter('中') && is_letter('あ') && is_letter(0x5D0 as rune) && is_letter(0x10D0 as rune), "other scripts")
+    assert(is_letter(0x10400 as rune) && is_letter(0x20000 as rune), "outside the BMP")
+    assert(!is_letter('1') && !is_letter(' ') && !is_letter('_') && !is_letter('×') && !is_letter(0x301 as rune) && !is_letter(0x1F600 as rune), "not letters")
     assert(is_letter('ª') && !is_lower('ª') && !is_upper('ª'), "a letter without case")
 }
 
 @test fn upper_and_lower() {
-    assert(is_upper('Q') && is_upper('É') && is_upper('Σ') && is_upper('Я') && is_upper(rune(0x10400)), "upper")
-    assert(is_lower('q') && is_lower('é') && is_lower('σ') && is_lower('я') && is_lower(rune(0x10428)) && is_lower('ß'), "lower")
+    assert(is_upper('Q') && is_upper('É') && is_upper('Σ') && is_upper('Я') && is_upper(0x10400 as rune), "upper")
+    assert(is_lower('q') && is_lower('é') && is_lower('σ') && is_lower('я') && is_lower(0x10428 as rune) && is_lower('ß'), "lower")
     assert(!is_upper('q') && !is_lower('Q') && !is_upper('1') && !is_lower('中') && !is_upper('中'), "neither")
-    assert(!is_upper(rune(0x1C5)) && !is_lower(rune(0x1C5)) && is_letter(rune(0x1C5)), "a title-case letter is neither upper nor lower")
+    assert(!is_upper(0x1C5 as rune) && !is_lower(0x1C5 as rune) && is_letter(0x1C5 as rune), "a title-case letter is neither upper nor lower")
     assert(!is_upper('×') && !is_lower('÷'), "the signs inside the Latin-1 letters")
 }
 
 @test fn digits_and_numbers() {
-    assert(is_digit('0') && is_digit('9') && is_digit(rune(0x663)) && is_digit(rune(0x96F)) && is_digit(rune(0xFF19)) && is_digit(rune(0x1D7D8)), "decimal digits of several scripts")
-    assert(!is_digit('a') && !is_digit(rune(0x2167)) && !is_digit('½') && !is_digit('²'), "numbers that are not decimal digits")
-    assert(is_number('7') && is_number(rune(0x2167)) && is_number('½') && is_number('²') && is_number(rune(0x663)), "numbers")
+    assert(is_digit('0') && is_digit('9') && is_digit(0x663 as rune) && is_digit(0x96F as rune) && is_digit(0xFF19 as rune) && is_digit(0x1D7D8 as rune), "decimal digits of several scripts")
+    assert(!is_digit('a') && !is_digit(0x2167 as rune) && !is_digit('½') && !is_digit('²'), "numbers that are not decimal digits")
+    assert(is_number('7') && is_number(0x2167 as rune) && is_number('½') && is_number('²') && is_number(0x663 as rune), "numbers")
     assert(!is_number('x') && !is_number('.'), "not numbers")
 }
 
 @test fn spaces_and_controls() {
-    assert(is_space(' ') && is_space('\t') && is_space('\n') && is_space('\r') && is_space(rune(0xB)) && is_space(rune(0xC)), "ASCII")
-    assert(is_space(rune(0x85)) && is_space(rune(0xA0)) && is_space(rune(0x1680)) && is_space(rune(0x2003)) && is_space(rune(0x2028)) && is_space(rune(0x202F)) && is_space(rune(0x3000)), "beyond")
-    assert(!is_space('x') && !is_space(rune(0x200B)) && !is_space(rune(0xFEFF)) && !is_space(rune(0x1C)), "a zero-width space is not White_Space")
-    assert(is_control('\n') && is_control(rune(0)) && is_control(rune(0x7F)) && is_control(rune(0x9F)), "controls")
-    assert(!is_control(' ') && !is_control(rune(0xA0)) && !is_control(rune(0x200E)), "format characters are not controls")
+    assert(is_space(' ') && is_space('\t') && is_space('\n') && is_space('\r') && is_space(0xB as rune) && is_space(0xC as rune), "ASCII")
+    assert(is_space(0x85 as rune) && is_space(0xA0 as rune) && is_space(0x1680 as rune) && is_space(0x2003 as rune) && is_space(0x2028 as rune) && is_space(0x202F as rune) && is_space(0x3000 as rune), "beyond")
+    assert(!is_space('x') && !is_space(0x200B as rune) && !is_space(0xFEFF as rune) && !is_space(0x1C as rune), "a zero-width space is not White_Space")
+    assert(is_control('\n') && is_control(0 as rune) && is_control(0x7F as rune) && is_control(0x9F as rune), "controls")
+    assert(!is_control(' ') && !is_control(0xA0 as rune) && !is_control(0x200E as rune), "format characters are not controls")
 }
 
 @test fn punctuation_and_symbols() {
-    assert(is_punct('!') && is_punct('-') && is_punct('_') && is_punct('¿') && is_punct(rune(0x2014)) && is_punct(rune(0x3002)) && is_punct(rune(0x60C)), "punctuation")
+    assert(is_punct('!') && is_punct('-') && is_punct('_') && is_punct('¿') && is_punct(0x2014 as rune) && is_punct(0x3002 as rune) && is_punct(0x60C as rune), "punctuation")
     assert(!is_punct('+') && !is_punct('$') && !is_punct('a') && !is_punct(' ') && !is_punct('€'), "symbols are not punctuation")
-    assert(is_symbol('+') && is_symbol('$') && is_symbol('<') && is_symbol('^') && is_symbol('€') && is_symbol('©') && is_symbol(rune(0x2211)) && is_symbol(rune(0x1F600)), "symbols")
+    assert(is_symbol('+') && is_symbol('$') && is_symbol('<') && is_symbol('^') && is_symbol('€') && is_symbol('©') && is_symbol(0x2211 as rune) && is_symbol(0x1F600 as rune), "symbols")
     assert(!is_symbol('!') && !is_symbol('a') && !is_symbol('1'), "not symbols")
 }
 
 @test fn folding() {
     assert(simple_fold('A') == 'a' && simple_fold('a') == 'A' && simple_fold('1') == '1', "pairs, and a rune without case")
-    assert(simple_fold('K') == 'k' && u32(simple_fold('k')) == 0x212A && simple_fold(rune(0x212A)) == 'K', "the orbit of k has three members")
+    assert(simple_fold('K') == 'k' && simple_fold('k') as u32 == 0x212A && simple_fold(0x212A as rune) == 'K', "the orbit of k has three members")
     assert(simple_fold('Σ') == 'ς' && simple_fold('ς') == 'σ' && simple_fold('σ') == 'Σ', "and so has sigma's")
-    assert(u32(simple_fold(rune(0x130))) == 0x130 && u32(simple_fold(rune(0x131))) == 0x131, "the Turkish letters fold to nothing else")
-    assert(u32(simple_fold(rune(0x10400))) == 0x10428, "Deseret")
+    assert(simple_fold(0x130 as rune) as u32 == 0x130 && simple_fold(0x131 as rune) as u32 == 0x131, "the Turkish letters fold to nothing else")
+    assert(simple_fold(0x10400 as rune) as u32 == 0x10428, "Deseret")
 }
 
 @test fn comparing_without_case() {

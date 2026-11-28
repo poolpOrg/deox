@@ -82,7 +82,7 @@ fn kind(e: Error) -> string {
 }
 
 @test fn lengths_are_errors() {
-    for n in [size(0), 1, 31, 33, 64] {
+    for n in [0 as size, 1, 31, 33, 64] {
         let s = strings.repeat("\x01", n)
         let good = strings.repeat("\x09", 32)
         match public_key(s) {

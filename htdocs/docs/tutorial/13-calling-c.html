@@ -99,7 +99,7 @@ C headers, so a wrong signature is yours to find.</p>
 <p>C's own types are in the <code>ffi</code> package under C's names: <code>ffi.c_int</code>,
 <code>ffi.c_long</code>, <code>ffi.c_size_t</code>, <code>ffi.c_char</code>, <code>ffi.c_void</code>. Each is a
 distinct type, so an <code>int</code> does not silently become a <code>c_int</code>:
-<code>ffi.c_int(x)</code> converts, and a literal adapts by itself, as <code>div(17, 5)</code>
+<code>x as ffi.c_int</code> converts, and a literal adapts by itself, as <code>div(17, 5)</code>
 shows.</p>
 <p><code>*T</code> is a read-only raw pointer and <code>*mut T</code> a mutable one. They exist
 only for foreign code. Inside <code>unsafe</code>, <code>&amp;x</code> takes a pointer to <code>x</code>,

@@ -13,7 +13,7 @@ fn (t: mut Table) grow() -> string {
 
 fn (t: mut Table) next() -> size {
     t.calls += 1
-    return size(t.calls)
+    return t.calls as size
 }
 
 fn more(xs: mut List[int]) -> int {

@@ -476,7 +476,7 @@ fn shows[T: fields[List[E: Show + copyable] | Option[E: Show]]](v: T) -> int {
     let mut n = 0
     for f in fields[T] {
         n += match type f.type {
-            List[E: Show] => int(f.get(v).len())
+            List[E: Show] => f.get(v).len() as int
             Option[E: Show] => 1
         }
     }

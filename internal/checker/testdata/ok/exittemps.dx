@@ -9,7 +9,7 @@ fn tok(name: string) -> Tok { return Tok{ name: name + "!" } }
 
 fn label(n: int) -> string { return f"label-{n}-with-a-long-tail-so-it-allocates" }
 
-fn join(a: Tok, b: int, c: string) -> int { return int(a.name.len()) + b + int(c.len()) }
+fn join(a: Tok, b: int, c: string) -> int { return a.name.len() as int + b + c.len() as int }
 
 fn half(n: int) -> Result[int, string] {
     if n % 2 != 0 { return Err(f"{n} is odd, and this message allocates") }
@@ -31,7 +31,7 @@ fn via_if(n: int) -> Result[int, string] {
 }
 
 fn via_or(xs: List[int], n: size) -> Result[int, string] {
-    let r = join(tok("o"), xs.get(n) or return Err(label(int(n))), label(1))
+    let r = join(tok("o"), xs.get(n) or return Err(label(n as int)), label(1))
     return Ok(r)
 }
 
@@ -44,7 +44,7 @@ fn via_block(n: int) -> Result[int, string] {
             extra
         }
     } + label(n + 1)
-    return Ok(int(r.len()))
+    return Ok(r.len() as int)
 }
 
 fn in_loop(xs: List[int]) -> int {

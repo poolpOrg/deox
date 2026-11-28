@@ -45,6 +45,7 @@ type Parser struct {
 	file   string
 	lex    *lexer.Lexer
 	tok    token.Token // current token
+	prev   token.Pos   // where the token before it began
 	ahead  []token.Token
 	errors ErrorList
 
@@ -82,6 +83,7 @@ func ParseFileComments(name string, src []byte) (*ast.File, []lexer.Comment, err
 // Token helpers
 
 func (p *Parser) next() {
+	p.prev = p.tok.Pos
 	if len(p.ahead) > 0 {
 		p.tok = p.ahead[0]
 		p.ahead = p.ahead[1:]
@@ -1159,7 +1161,7 @@ func (p *Parser) parseSelect() *ast.SelectStmt {
 func (p *Parser) parseExpr() ast.Expr { return p.parseBinary(1) }
 
 func (p *Parser) parseBinary(minPrec int) ast.Expr {
-	x := p.parseUnary()
+	x := p.parseAs()
 	for {
 		op := p.tok.Kind
 		prec := op.Precedence()
@@ -1218,6 +1220,21 @@ func (p *Parser) startsExpr() bool {
 		return true
 	}
 	return false
+}
+
+// parseAs reads a unary expression and the conversions after it,
+// x as T as U: as binds tighter than every binary operator and looser
+// than a prefix one, so -x as u8 converts -x and a * b as f64
+// converts b. as is a word only here, after an operand, and a name
+// everywhere else.
+func (p *Parser) parseAs() ast.Expr {
+	x := p.parseUnary()
+	for p.isWord("as") {
+		p.next()
+		t := p.parseType()
+		x = &ast.CallExpr{At: x.Pos(), Fun: &ast.TypeExpr{T: t}, Args: []*ast.Arg{{At: x.Pos(), Value: x}}, End: p.prev, As: true}
+	}
+	return x
 }
 
 func (p *Parser) parseUnary() ast.Expr {

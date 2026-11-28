@@ -23,9 +23,9 @@ fn main() {
     for n in [0, 1, 2, -1, 42, 1 << 20, 1 << 40, 9223372036854775807] {
         print(f"{hash.of(n):016x}")
     }
-    print(f"{hash.of(u8(200)):016x}")
+    print(f"{hash.of(200 as u8):016x}")
     print(f"{hash.of(true):016x}")
-    print(f"{hash.of(Port(443)):016x}")
+    print(f"{hash.of(443 as Port):016x}")
     // One string, of every length around a word.
     let text = "the quick brown fox jumps"
     for len in 0..text.len() + 1 {
@@ -37,7 +37,7 @@ fn main() {
     print(f"{hash.of(Key.Id(9)):016x}")
     print(f"{hash.of(Key.Name("nine")):016x}")
     print(f"{hash.of(Key.Nothing):016x}")
-    print(f"{hash.of(u128(1) << 100):016x}")
+    print(f"{hash.of(1 as u128 << 100):016x}")
 
     let mut m = Map[string, int]()
     for i in 0..40 { m.insert(f"k{i}", i) }

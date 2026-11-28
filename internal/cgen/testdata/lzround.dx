@@ -43,16 +43,16 @@ fn sample(seed: u64, len: size) -> string {
         x = x ^ (x >> 7)
         x = x ^ (x << 17)
         let kind = x % 8
-        let n = 1 + size((x >> 8) % 300)
+        let n = 1 + ((x >> 8) % 300) as size
         if kind < 3 || sb.len() < 4 {
             // Literals.
-            for i in 0..n { sb.push_byte(u8.truncate((x >> 20) + u64(i) * 7)) }
+            for i in 0..n { sb.push_byte(u8.truncate((x >> 20) + i as u64 * 7)) }
         } else if kind < 5 {
             // A run: a match at distance one to seven.
-            sb.copy_within(sb.len() - 1 - size((x >> 20) % 7) % sb.len(), n)
+            sb.copy_within(sb.len() - 1 - ((x >> 20) % 7) as size % sb.len(), n)
         } else {
             // A match from anywhere before.
-            sb.copy_within(size((x >> 20) % u64(sb.len())), n)
+            sb.copy_within(((x >> 20) % sb.len() as u64) as size, n)
         }
     }
     sb.truncate(len)
@@ -63,8 +63,8 @@ fn archives(dir: string) -> Result[int, Error] {
     let mut wrong = 0
     // One Deflater for many streams.
     let mut d = flate.deflater(6)
-    for round in 0..size(4) {
-        let data = sample(u64(round) + 99, 5000 + round * 30000)
+    for round in 0..4 as size {
+        let data = sample(round as u64 + 99, 5000 + round * 30000)
         d.reset()
         let mut out = strbuf()
         d.add(&out, data[..data.len() / 2], false)
@@ -76,12 +76,12 @@ fn archives(dir: string) -> Result[int, Error] {
     // A zip archive written to a file and read back from the file.
     let path = dir + "/a.zip"
     let mut w = zip.writer(os.create(path)?)
-    for i in 0..size(40) { w.add(zip.member(f"m{i}"), sample(u64(i), 100 + i * 700))? }
+    for i in 0..40 as size { w.add(zip.member(f"m{i}"), sample(i as u64, 100 + i * 700))? }
     w.close()?
     let a = zip.open(path)?
     if a.entries.len() != 40 { wrong += 1 }
     for i in 0..a.entries.len() {
-        if a.read_entry(i)? != sample(u64(i), 100 + i * 700) { wrong += 1 }
+        if a.read_entry(i)? != sample(i as u64, 100 + i * 700) { wrong += 1 }
     }
     // A tree with a file under two names, archived and extracted by
     // rename: one file under two names again.
@@ -109,17 +109,17 @@ fn streams() -> u64 {
     // Lengths on both sides of a block, so the whole-block and the
     // byte-wise paths both run.
     for n in [0, 1, 63, 64, 65, 200, 1000] {
-        sum = sum ^ xxhash.sum64(chacha20.xor(key, "0123456789ab", 1, text[..size(n)]) or "", 1)
+        sum = sum ^ xxhash.sum64(chacha20.xor(key, "0123456789ab", 1, text[..n as size]) or "", 1)
         let c = aes.new(key) or panic("aes")
-        sum = sum ^ xxhash.sum64(c.ctr("0123456789abcdef", text[..size(n)]) or "", 2)
+        sum = sum ^ xxhash.sum64(c.ctr("0123456789abcdef", text[..n as size]) or "", 2)
         let mut x = sha3.new_shake256()
         x.update(text)
         let mut xo = x.xof()
-        sum = sum ^ xxhash.sum64(xo.take(size(n)) + xo.take(7), 3)
+        sum = sum ^ xxhash.sum64(xo.take(n as size) + xo.take(7), 3)
         let mut h = blake3.new()
         h.update(text)
         let mut ho = h.xof()
-        sum = sum ^ xxhash.sum64(ho.take(size(n)) + ho.take(7), 4)
+        sum = sum ^ xxhash.sum64(ho.take(n as size) + ho.take(7), 4)
     }
     return sum
 }
@@ -127,9 +127,9 @@ fn streams() -> u64 {
 fn main() {
     let mut bad = 0
     let mut sum: u64 = 0
-    for round in 0..size(6) {
-        let data = sample(u64(round) * 7919 + 13, 1000 + round * 90000)
-        sum = sum ^ xxhash.sum64(data, u64(round))
+    for round in 0..6 as size {
+        let data = sample(round as u64 * 7919 + 13, 1000 + round * 90000)
+        sum = sum ^ xxhash.sum64(data, round as u64)
         let l = lz4.compress(data)
         if (lz4.decompress(l) or "") != data { bad += 1 }
         let mut lr = lz4.reader(Drip{ data: l.copy(), pos: 0, step: 1 + round * 977 })

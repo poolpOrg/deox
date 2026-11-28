@@ -222,7 +222,7 @@ fn rounds(s: mut [16]u32) {
 fn block_words(s: [16]u32, out: mut [16]u32) {
     let mut x = s
     rounds(&x)
-    for i in 0..size(16) { out[i] = u32.wrapping_add(x[i], s[i]) }
+    for i in 0..16 as size { out[i] = u32.wrapping_add(x[i], s[i]) }
 }
 
 // The state for a key, a counter and a nonce of twelve bytes found at
@@ -262,7 +262,7 @@ pub struct Cipher {
 pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(NonceLength(got: nonce.len())) }
-    return Ok(Cipher{ st: state(key, 0, nonce, 0), next: u64(counter), ks: [16]u32{}, used: block_size })
+    return Ok(Cipher{ st: state(key, 0, nonce, 0), next: counter as u64, ks: [16]u32{}, used: block_size })
 }
 
 /// A cipher for XChaCha20: a 32-byte key and a 24-byte nonce, which is
@@ -277,7 +277,7 @@ pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] 
     // eight bytes of the long one.
     let mut st = state(subkey, 0, nonce, 12)
     st[13] = 0
-    return Ok(Cipher{ st: st, next: u64(counter), ks: [16]u32{}, used: block_size })
+    return Ok(Cipher{ st: st, next: counter as u64, ks: [16]u32{}, used: block_size })
 }
 
 /// data XORed with the keystream from the block `counter` on, under a
@@ -311,14 +311,14 @@ pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
     rounds(&s)
     // The first and the last row, without the addition of the state.
     let mut out = strbuf()
-    for i in 0..size(4) { push_word(&out, s[i]) }
-    for i in 12..size(16) { push_word(&out, s[i]) }
+    for i in 0..4 as size { push_word(&out, s[i]) }
+    for i in 12..16 as size { push_word(&out, s[i]) }
     return Ok(out.into_string())
 }
 
 // The number of bytes of keystream left before the last block ends.
 fn (c: Cipher) left() -> u64 {
-    return u64(block_size - c.used) + (blocks - c.next) * u64(block_size)
+    return (block_size - c.used) as u64 + (blocks - c.next) * block_size as u64
 }
 
 // Generates the next block into c.ks. The caller has checked that
@@ -337,12 +337,12 @@ fn (c: mut Cipher) refill() {
 /// `CounterOverflow` and the cipher is unchanged.
 pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
     let n = data.len()
-    if u64(n) > c.left() { return Err(CounterOverflow) }
+    if n as u64 > c.left() { return Err(CounterOverflow) }
     let mut out = strbuf()
     let mut at: size = 0
     // What is left of the block in hand.
     while c.used < block_size && at < n {
-        out.push_byte(data[at] ^ u8.truncate(c.ks[c.used / 4] >> u32(8 * (c.used % 4))))
+        out.push_byte(data[at] ^ u8.truncate(c.ks[c.used / 4] >> (8 * (c.used % 4)) as u32))
         c.used += 1
         at += 1
     }
@@ -358,14 +358,14 @@ pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
         block_words(s, &ks)
         c.next += 1
         let b = data[at..at + block_size]
-        for i in 0..size(16) { binary.put_u32_le(&blk[..], 4 * i, ks[i] ^ binary.u32_le(b, 4 * i)) }
+        for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, ks[i] ^ binary.u32_le(b, 4 * i)) }
         out.push_bytes(blk)
         at += block_size
     }
     if at < n {
         c.refill()
         while at < n {
-            out.push_byte(data[at] ^ u8.truncate(c.ks[c.used / 4] >> u32(8 * (c.used % 4))))
+            out.push_byte(data[at] ^ u8.truncate(c.ks[c.used / 4] >> (8 * (c.used % 4)) as u32))
             c.used += 1
             at += 1
         }
@@ -382,6 +382,6 @@ pub fn (c: mut Cipher) keystream(n: size) -> Result[string, Error] {
 /// Moves to the start of the block `counter`, so that the next byte
 /// of keystream is its first. Any block costs the same.
 pub fn (c: mut Cipher) seek(counter: u32) {
-    c.next = u64(counter)
+    c.next = counter as u64
     c.used = block_size
 }

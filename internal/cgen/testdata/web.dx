@@ -40,7 +40,7 @@ fn handle(req: http.Request) -> http.Response {
         r.headers.set("X-Proto", req.proto)
         return r
     }
-    if strings.starts_with(p, "/bytes/") { return http.response(200, strings.repeat("b", size(strings.parse_int(p[7..]) or 0))) }
+    if strings.starts_with(p, "/bytes/") { return http.response(200, strings.repeat("b", (strings.parse_int(p[7..]) or 0) as size)) }
     return http.response(404, "no such page\n")
 }
 

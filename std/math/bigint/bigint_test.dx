@@ -171,7 +171,7 @@ fn fails(s: string, base: int) -> bool {
 
 fn sum_of(s: string) -> u64 {
     let mut x: u64 = 0xcbf29ce484222325
-    for i in 0..s.len() { x = u64.wrapping_mul(x ^ u64(s[i]), 0x100000001b3) }
+    for i in 0..s.len() { x = u64.wrapping_mul(x ^ s[i] as u64, 0x100000001b3) }
     return x
 }
 
@@ -239,7 +239,7 @@ fn sum_of(s: string) -> u64 {
     assert(from_int(5).bit(0) && !from_int(5).bit(1) && from_int(5).bit(2) && !from_int(5).bit(1000), "bits of a positive number")
     assert(from_int(-1).bit(1000) && !from_int(-2).bit(0) && from_int(-2).bit(1), "bits of a negative one")
     assert(zero().with_bit(70, true) == one().shl(70) && from_int(-1).with_bit(0, false) == from_int(-2), "with_bit")
-    assert(none(zero().trailing_zeros()) && from_int(8).trailing_zeros() == Some(size(3)) && one().shl(200).neg().trailing_zeros() == Some(size(200)), "trailing_zeros")
+    assert(none(zero().trailing_zeros()) && from_int(8).trailing_zeros() == Some(3 as size) && one().shl(200).neg().trailing_zeros() == Some(200 as size), "trailing_zeros")
     assert(from_int(4).is_even() && from_int(-3).is_odd() && zero().is_even(), "parity")
 }
 
@@ -319,7 +319,7 @@ let sizes: [22]size = [
 
 // The operand generator of scripts/bigint_vectors.py.
 fn draw(r: mut Xor) -> Int {
-    let count = sizes[size(r.next() % 22)]
+    let count = sizes[(r.next() % 22) as size]
     let mut m = List[u64]()
     for _ in 0..count {
         let k = r.next() % 6
@@ -360,7 +360,7 @@ fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
     let root = a.abs().sqrt() or panic("a root of a magnitude")
     assert(root.mul(root) <= a.abs() && root.add(one()).mul(root.add(one())) > a.abs(), "the root is the floor")
     let cube = a.nth_root(3) or panic("a cube root")
-    sb.push(f" {root.to_hex()} {cube.to_hex()} {a.pow(u64(k % 5)).to_hex()}")
+    sb.push(f" {root.to_hex()} {cube.to_hex()} {a.pow((k % 5) as u64).to_hex()}")
     if c.sign() > 0 {
         let e = b.abs().bit_and(one().shl(128).sub(one()))
         let p = a.mod_pow(e, c) or panic("a modulus above zero")
@@ -390,7 +390,7 @@ fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
 
 fn mix(x: u64, s: string) -> u64 {
     let mut v = x
-    for i in 0..s.len() { v = u64.wrapping_mul(v ^ u64(s[i]), 0x100000001b3) }
+    for i in 0..s.len() { v = u64.wrapping_mul(v ^ s[i] as u64, 0x100000001b3) }
     return v
 }
 
@@ -412,7 +412,7 @@ fn mix(x: u64, s: string) -> u64 {
             let a = draw(&r)
             let b = draw(&r)
             let c = draw(&r)
-            let k = size(r.next() % 200)
+            let k = (r.next() % 200) as size
             sum = mix(sum, case_text(a, b, c, k))
         }
         count += 1
@@ -479,17 +479,17 @@ fn mix(x: u64, s: string) -> u64 {
     let mut accepted: size = 0
     for round in 0..20000 {
         let mut sb = strbuf()
-        let len = size(r.next() % 80)
+        let len = (r.next() % 80) as size
         if r.next() % 3 == 0 { sb.push_byte('-') }
         for _ in 0..len {
             if r.next() % 12 == 0 {
-                sb.push_byte(alphabet[size(r.next() % u64(alphabet.len()))])
+                sb.push_byte(alphabet[(r.next() % alphabet.len() as u64) as size])
             } else {
-                sb.push_byte(u8('0') + u8(r.next() % 10))
+                sb.push_byte('0' as u8 + (r.next() % 10) as u8)
             }
         }
         let s = sb.into_string()
-        let base = int(r.next() % 40)
+        let base = (r.next() % 40) as int
         match parse_base(s, base) {
             Ok(v)  => {
                 accepted += 1
@@ -501,7 +501,7 @@ fn mix(x: u64, s: string) -> u64 {
     assert(accepted > 1000, "some of them are numbers")
     // A long text costs a multiplication, not its length squared.
     let mut long = strbuf()
-    for i in 0..200000 { long.push_byte(u8('1') + u8(i % 9)) }
+    for i in 0..200000 { long.push_byte('1' as u8 + (i % 9) as u8) }
     let v = parse(long.into_string()) or panic("digits")
     assert(v.bit_len() == 664383, "200 000 digits")
 }

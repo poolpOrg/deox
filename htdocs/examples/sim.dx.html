@@ -61,7 +61,7 @@ fn (r: mut Rng) next() -&gt; u64 {
 
 // between is a number from lo to hi, both included.
 fn (r: mut Rng) between(lo: int, hi: int) -&gt; int {
-    return lo + int(r.next() % u64(hi - lo + 1))
+    return lo + (r.next() % (hi - lo + 1) as u64) as int
 }
 
 struct Customer {
@@ -172,7 +172,7 @@ fn (s: Shop) shortest() -&gt; size {
 
 fn (s: mut Shop) serve(till: size, c: own Customer) {
     s.waits.push(s.now - c.arrived)
-    let took = time.seconds(20 + 4 * int(c.basket.len()) + s.rng.between(0, 20))
+    let took = time.seconds(20 + 4 * c.basket.len() as int + s.rng.between(0, 20))
     s.tills[till].busy = true
     s.log(f"till {till + 1} starts on customer {c.id}: {c.basket.len()} items, {took}")
     s.schedule(took, Finish(till: till, customer: c, took: took))
@@ -257,7 +257,7 @@ fn (s: Shop) report() {
     let day = s.now
     s.stats.each(fn(number, st) {
         total += st.takings
-        let share = if day &gt; time.seconds(0) { int(st.busy) * 100 / int(day) } else { 0 }
+        let share = if day &gt; time.seconds(0) { st.busy as int * 100 / day as int } else { 0 }
         print(f"  till {number}: served {st.served:3}, busy {share:3}%, longest line {st.longest}, took {money(st.takings)}")
     })
     print(f"  takings {money(total)}")
@@ -271,7 +271,7 @@ fn (s: Shop) report() {
     }
     let n = sorted.len()
     if n == 0 { return }
-    let mean = time.Duration(int(sum) / int(n))
+    let mean = (sum as int / n as int) as time.Duration
     print(f"  waited: {waited} of {n}; mean {mean}, median {sorted[n / 2]}, nine in ten under {sorted[n * 9 / 10]}, longest {sorted[n - 1]}")
     histogram(sorted)
 }
@@ -306,7 +306,7 @@ fn main() {
         eprint("sim: need 1 to 100 tills, up to a million customers, a gap of 1 to 86400 seconds, a seed of 0 or more")
         os.exit(2)
     }
-    simulate(Config{ tills: size(tills), customers: customers, seed: u64(flags.get_int("seed")), gap: gap, verbose: flags.get_bool("verbose") })
+    simulate(Config{ tills: tills as size, customers: customers, seed: flags.get_int("seed") as u64, gap: gap, verbose: flags.get_bool("verbose") })
 }
 </pre>
 </main>

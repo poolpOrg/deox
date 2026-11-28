@@ -15,7 +15,7 @@ fn pick(xs: List[string], i: size) -> Option[string] {
 fn first_long(xs: List[string]) -> string {
     for i in 0..xs.len() {
         if (pick(xs, i) or "").len() > 4 { return (pick(xs, i) or "").copy() }
-        if strings.trim_space(label(int(i))) == "item-1" { continue }
+        if strings.trim_space(label(i as int)) == "item-1" { continue }
         if strings.to_upper(pick(xs, i) or "") == "STOP" { break }
     }
     return "none"
@@ -24,7 +24,7 @@ fn first_long(xs: List[string]) -> string {
 fn find(xs: List[string], want: string) -> Option[size] {
     let mut i: size = 0
     while (pick(xs, i) or "").len() > 0 {
-        if label(int(i)) + "!" == want + "!" { return Some(i) }
+        if label(i as int) + "!" == want + "!" { return Some(i) }
         match pick(xs, i) {
             Some(s) => { if s + "?" == want { return Some(i + 100) } }
             None    => { }

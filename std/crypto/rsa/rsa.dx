@@ -232,7 +232,7 @@ pub fn (k: PublicKey) exponent() -> Result[string, pkey.Error] {
 pub fn (k: PublicKey) bits() -> Result[int, pkey.Error] {
     let n = k.modulus()?
     let mut top = n[0]
-    let mut bits = 8 * int(n.len())
+    let mut bits = 8 * n.len() as int
     while bits > 0 && top & 0x80 == 0 {
         top = top << 1
         bits -= 1

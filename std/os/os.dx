@@ -137,7 +137,7 @@ pub fn (f: File) set_len(len: u64) -> Result[(), io.Error] {
 
 /// The file's length in bytes.
 pub fn (f: File) size() -> Result[u64, io.Error] {
-    return Ok(u64(f.stat()?.size))
+    return Ok(f.stat()?.size as u64)
 }
 
 // flock(2) without waiting: op 0 unlocks, 1 asks for a shared lock, 2
@@ -471,8 +471,8 @@ fn temp_name(pattern: string) -> string {
         None    => sb.push(pattern)
     }
     let mut x = entropy()
-    for _ in 0..size(16) {
-        sb.push_byte("0123456789abcdef"[size(x & 15)])
+    for _ in 0..16 as size {
+        sb.push_byte("0123456789abcdef"[(x & 15) as size])
         x >>= 4
     }
     if let Some(i) = star { sb.push(pattern[i + 1..]) }

@@ -145,9 +145,9 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
         m.update_bytes(raw[..n / 2])
         m.update(data[n / 2..n])
         let mut out = [64]u8{}
-        for i in 0..size(64) { out[i] = 0xA5 }
+        for i in 0..64 as size { out[i] = 0xA5 }
         m.sum_into(&out)
-        for i in 0..size(64) {
+        for i in 0..64 as size {
             let want: u8 = if i < whole.len() { whole[i] } else { 0xA5 }
             assert(out[i] == want, f"{name}: byte {i} of sum_into")
         }
@@ -165,7 +165,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
         for bit in 0..8 {
             let mut forged = strbuf()
             for j in 0..tag.len() {
-                forged.push_byte(if j == i { tag[j] ^ (u8(1) << u8(bit)) } else { tag[j] })
+                forged.push_byte(if j == i { tag[j] ^ (1 as u8 << bit as u8) } else { tag[j] })
             }
             assert(!m.verify(forged.into_string()), f"{name}: a tag with bit {bit} of byte {i} flipped is refused")
         }

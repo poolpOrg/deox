@@ -78,7 +78,7 @@ fn chain(a: Arena, n: int) -> Option[borrow Named] {
     if n == 0 { return None }
     let next = chain(a, n - 1)
     let i = n - 1
-    return Some(a.make(Named{ name: f"node {i}", tags: List.filled(size(i % 4), i), next: next }))
+    return Some(a.make(Named{ name: f"node {i}", tags: List.filled((i % 4) as size, i), next: next }))
 }
 
 fn tag_sum(n: Option[borrow Named]) -> int {

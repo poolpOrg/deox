@@ -54,7 +54,7 @@ fn main() {
     let half: f32 = 0.5
     let yes = true
     let r = 'é'
-    print(f"{pi:.2f} {half} {yes &amp;&amp; !false} {r} is U+{u32(r):04X}")
+    print(f"{pi:.2f} {half} {yes &amp;&amp; !false} {r} is U+{r as u32:04X}")
 
     // Text: string is immutable bytes, strbuf builds one, bytes is not text.
     let s = "héllo"
@@ -93,7 +93,7 @@ fn main() {
 
     // A named type converts both ways, and only on request.
     let t: Celsius = 21.5
-    print(f"{f64(t) + 0.5}")
+    print(f"{t as f64 + 0.5}")
 
     // Default values are asked for.
     let zero = int()
@@ -147,7 +147,7 @@ limits as constants: <code>u8.max</code>, <code>i64.min</code>, <code>f64.epsilo
 <p>A <code>bool</code> is <code>true</code> or <code>false</code>, and is not a number: <code>if n</code> is an error,
 <code>if n != 0</code> is what is meant. <code>&amp;&amp;</code>, <code>||</code> and <code>!</code> work on it.</p>
 <p>A <code>rune</code> is one Unicode character, <code>'é'</code>, held as its code point.
-<code>u32(r)</code> is the number and <code>rune(n)</code> the way back. A rune literal
+<code>r as u32</code> is the number and <code>n as rune</code> the way back. A rune literal
 below 128, such as <code>'a'</code>, is also a <code>u8</code> where a byte is wanted, which
 is how a byte of a string is compared to a character.</p>
 <h2 id="text"><a href="#text">Text</a></h2>
@@ -229,7 +229,7 @@ it (chapter 9).</p>
 <h2 id="named-types"><a href="#named-types">Named types</a></h2>
 <p><code>type Celsius = f64</code> makes a new type stored as an <code>f64</code>. It has the
 arithmetic of an <code>f64</code> and none of its methods, and it does not mix
-with one: <code>f64(t)</code> converts, and <code>Celsius(x)</code> goes back. A literal
+with one: <code>t as f64</code> converts, and <code>x as Celsius</code> goes back. A literal
 needs no conversion, which is why <code>let t: Celsius = 21.5</code> is written
 plainly. A distinct type is how a port number stays out of a byte
 count.</p>

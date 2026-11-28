@@ -22,11 +22,11 @@ fn main() {
     print(f"{Port.max} {Port.min} {top} {table[0]} {table[2]}")
     print(f"{clamp_add(200, 100)} {clamp_add(1, 2)}")
     print(f"{f64.max} {f64.min} {f64.epsilon}")
-    print(f"{f32.max == f32(3.4028235e38)} {f32.min == -f32.max} {f64(f32.epsilon) == 1.1920928955078125e-7}")
+    print(f"{f32.max == 3.4028235e38 as f32} {f32.min == -f32.max} {f32.epsilon as f64 == 1.1920928955078125e-7}")
     print(f"{1.0 + f64.epsilon > 1.0} {1.0 + f64.epsilon / 2.0 > 1.0} {f64.max * 2.0 > f64.max}")
     // A float literal that an f32 does not hold exactly is rounded to one.
     let tenth: f32 = 0.1
-    print(f"{tenth == f32(0.1)} {f64(tenth) > 0.1}")
+    print(f"{tenth == 0.1 as f32} {tenth as f64 > 0.1}")
     let mut lowest = int.max
     for x in [5, -3, 9] {
         if x < lowest {

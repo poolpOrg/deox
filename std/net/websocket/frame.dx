@@ -57,13 +57,13 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
     if avail < 2 { return Ok(None) }
     let b1 = buf[at + 1]
     let masked = b1 & 0x80 != 0
-    let short = size(b1 & 0x7f)
+    let short = (b1 & 0x7f) as size
     if opcode >= 8 && short > control_max { return Err("control frame longer than 125 bytes") }
     let mut len = short
     let mut used: size = 2
     if short == 126 {
         if avail < 4 { return Ok(None) }
-        len = size(binary.u16_be(buf, at + 2))
+        len = binary.u16_be(buf, at + 2) as size
         if len < 126 { return Err("a length that is not in its shortest form") }
         used = 4
     } else if short == 127 {
@@ -71,13 +71,13 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
         let wide = binary.u64_be(buf, at + 2)
         if wide >> 63 != 0 { return Err("a length with its highest bit set") }
         if wide < 65536 { return Err("a length that is not in its shortest form") }
-        len = size(wide)
+        len = wide as size
         used = 10
     }
     let mut key = [4]u8{}
     if masked {
         if avail < used + 4 { return Ok(None) }
-        for i in 0..size(4) { key[i] = buf[at + used + i] }
+        for i in 0..4 as size { key[i] = buf[at + used + i] }
         used += 4
     }
     return Ok(Some(Header{ fin: fin, rsv1: rsv1, opcode: opcode, masked: masked, key: key, len: len, size: used }))
@@ -109,17 +109,17 @@ fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: Option[[4]u8]
     }
     let n = payload.len()
     if n < 126 {
-        sb.push_byte(m | u8(n))
+        sb.push_byte(m | n as u8)
     } else if n < 65536 {
         sb.push_byte(m | 126)
-        binary.push_u16_be(&sb, u16(n))
+        binary.push_u16_be(&sb, n as u16)
     } else {
         sb.push_byte(m | 127)
-        binary.push_u64_be(&sb, u64(n))
+        binary.push_u64_be(&sb, n as u64)
     }
     match key {
         Some(k) => {
-            for i in 0..size(4) { sb.push_byte(k[i]) }
+            for i in 0..4 as size { sb.push_byte(k[i]) }
             sb.push(mask(payload, k, 0))
         }
         None    => sb.push(payload)
@@ -202,7 +202,7 @@ fn receivable(code: int) -> bool {
 fn close_payload(code: int, reason: string) -> string {
     if code == no_status { return "" }
     let mut sb = strbuf()
-    binary.push_u16_be(&sb, u16(code))
+    binary.push_u16_be(&sb, code as u16)
     sb.push(reason)
     return sb.into_string()
 }
@@ -213,7 +213,7 @@ fn close_payload(code: int, reason: string) -> string {
 fn parse_close(payload: string) -> Result[(int, string), Error] {
     if payload.len() == 0 { return Ok((no_status, "")) }
     if payload.len() == 1 { return Err(Protocol(what: "close frame of one byte")) }
-    let code = int(binary.u16_be(payload, 0))
+    let code = binary.u16_be(payload, 0) as int
     if !receivable(code) { return Err(Protocol(what: f"close code {code}")) }
     let reason = payload[2..].copy()
     if !valid_utf8(reason) { return Err(InvalidUtf8) }

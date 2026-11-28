@@ -5,9 +5,9 @@
 // here walks a list its body shortens, and traps.
 fn sum_fixed(a: [16]u32) -> u32 {
     let mut t: u32 = 0
-    for i in 0..size(16) { t += a[i] }
-    for i in 0..=size(15) { t += a[i] }
-    for i in 4..size(8) { t += a[i] * 2 }
+    for i in 0..16 as size { t += a[i] }
+    for i in 0..=15 as size { t += a[i] }
+    for i in 4..8 as size { t += a[i] * 2 }
     return t + a[0] + a[15]
 }
 
@@ -35,19 +35,19 @@ fn count(s: string, c: u8) -> int {
 
 fn signed(a: [8]int) -> int {
     let mut t = 0
-    for i in 0..8 { t += a[size(i)] }
+    for i in 0..8 { t += a[i as size] }
     return t
 }
 
 fn fill(a: mut [16]u32) {
-    for i in 0..size(16) { a[i] = u32(i) * 3 }
+    for i in 0..16 as size { a[i] = i as u32 * 3 }
 }
 
 fn main() {
     let mut a = [16]u32{}
     fill(&a)
     let mut list = List[u32]()
-    for i in 0..size(16) { list.push(a[i]) }
+    for i in 0..16 as size { list.push(a[i]) }
     let fixed = list.copy()
     let eight = [1, 2, 3, 4, 5, 6, 7, 8]
     print(f"{sum_fixed(a)} {masked(a, 21)} {sum_slice(a)} {sum_slice(a[4..9])} {sum_list(fixed)} {count("a,b,,c", ',')} {signed(eight)}")

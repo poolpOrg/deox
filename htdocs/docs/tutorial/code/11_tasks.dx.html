@@ -83,9 +83,9 @@ fn main() {
     let mut answers: [8]int = [8]int{}
     for r in results {
         let (id, value) = r
-        answers[size(id)] = value
+        answers[id as size] = value
     }
-    for id in 0..8 { print(f"fib({20 + id}) = {answers[size(id)]}") }
+    for id in 0..8 { print(f"fib({20 + id}) = {answers[id as size]}") }
 
     // Cancellation: the task selects on ctx.done().
     let ctx = context.with_timeout(context.background(), time.seconds(5))

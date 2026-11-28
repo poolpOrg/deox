@@ -63,8 +63,8 @@ fn bad[T](why: own string) -&gt; Result[T, PackError] {
 
 fn crc_table() -&gt; [256]u32 {
     let mut table = [256]u32{}
-    for n in 0..size(256) {
-        let mut c = u32(n)
+    for n in 0..256 as size {
+        let mut c = n as u32
         for _ in 0..8 { c = if c &amp; 1 == 1 { 0xEDB8_8320 ^ (c &gt;&gt; 1) } else { c &gt;&gt; 1 } }
         table[n] = c
     }
@@ -75,7 +75,7 @@ let crc_of: [256]u32 = crc_table()
 
 fn crc32(data: string) -&gt; u32 {
     let mut crc: u32 = 0xFFFF_FFFF
-    for i in 0..data.len() { crc = crc_of[size((crc ^ u32(data[i])) &amp; 0xFF)] ^ (crc &gt;&gt; 8) }
+    for i in 0..data.len() { crc = crc_of[((crc ^ data[i] as u32) &amp; 0xFF) as size] ^ (crc &gt;&gt; 8) }
     return ~crc
 }
 
@@ -84,7 +84,7 @@ fn literals(out: mut strbuf, run: string) {
     let mut at: size = 0
     while at &lt; run.len() {
         let n = if run.len() - at &gt; 128 { 128 } else { run.len() - at }
-        out.push_byte(u8(n - 1))
+        out.push_byte((n - 1) as u8)
         out.push(run[at..at + n])
         at += n
     }
@@ -103,7 +103,7 @@ fn lz_pack(data: string) -&gt; string {
         let mut len: size = 0
         let mut dist: size = 0
         if i + 3 &lt;= n {
-            let key = u32(data[i]) &lt;&lt; 16 | u32(data[i + 1]) &lt;&lt; 8 | u32(data[i + 2])
+            let key = data[i] as u32 &lt;&lt; 16 | data[i + 1] as u32 &lt;&lt; 8 | data[i + 2] as u32
             if let Some(p) = seen.get(key) {
                 if i - p &lt;= 65535 {
                     dist = i - p
@@ -117,8 +117,8 @@ fn lz_pack(data: string) -&gt; string {
             continue
         }
         literals(&amp;out, data[pending..i])
-        out.push_byte(u8(128 + len - 3))
-        binary.push_u16_le(&amp;out, u16(dist))
+        out.push_byte((128 + len - 3) as u8)
+        binary.push_u16_le(&amp;out, dist as u16)
         i += len
         pending = i
     }
@@ -130,7 +130,7 @@ fn lz_unpack(packed: string) -&gt; Result[string, PackError] {
     let mut out = List[u8]()
     let mut i: size = 0
     while i &lt; packed.len() {
-        let control = size(packed[i])
+        let control = packed[i] as size
         if control &lt; 128 {
             if i + 2 + control &gt; packed.len() { return bad("a literal run passes the end") }
             for k in 0..=control { out.push(packed[i + 1 + k]) }
@@ -138,7 +138,7 @@ fn lz_unpack(packed: string) -&gt; Result[string, PackError] {
             continue
         }
         if i + 3 &gt; packed.len() { return bad("a match passes the end") }
-        let dist = size(binary.u16_le(packed, i + 1))
+        let dist = binary.u16_le(packed, i + 1) as size
         if dist == 0 || dist &gt; out.len() { return bad("a match reaches before the start") }
         for _ in 0..control - 125 { out.push(out[out.len() - dist]) }
         i += 3
@@ -159,9 +159,9 @@ struct Tree {
 // returns the depth of each byte value in it, 0 for an absent one.
 fn code_lengths(data: string) -&gt; [256]u8 {
     let mut count = [256]size{}
-    for i in 0..data.len() { count[size(data[i])] += 1 }
+    for i in 0..data.len() { count[data[i] as size] += 1 }
     let mut trees = heap(fn(a: Tree, b: Tree) =&gt; a.weight &lt; b.weight || (a.weight == b.weight &amp;&amp; a.id &lt; b.id))
-    for s in 0..size(256) {
+    for s in 0..256 as size {
         if count[s] &gt; 0 { trees.push(Tree{ weight: count[s], id: s }) }
     }
     let mut lengths = [256]u8{}
@@ -206,20 +206,20 @@ struct Code {
 fn canonical(lengths: [256]u8) -&gt; Result[Code, PackError] {
     let mut c = Code{ lengths: lengths, codes: [256]u64{}, symbols: List[u8](), first: [64]u64{}, start: [64]size{}, count: [64]u64{} }
     let mut next: u64 = 0
-    for len in 1..size(57) {
+    for len in 1..57 as size {
         next &lt;&lt;= 1
         c.first[len] = next
         c.start[len] = c.symbols.len()
-        for s in 0..size(256) {
-            if size(lengths[s]) != len { continue }
+        for s in 0..256 as size {
+            if lengths[s] as size != len { continue }
             c.codes[s] = next
-            c.symbols.push(u8(s))
+            c.symbols.push(s as u8)
             next += 1
         }
         c.count[len] = next - c.first[len]
-        if next &gt; 1 &lt;&lt; u64(len) { return bad("the code lengths describe no code") }
+        if next &gt; 1 &lt;&lt; len as u64 { return bad("the code lengths describe no code") }
     }
-    for s in 0..size(256) {
+    for s in 0..256 as size {
         if lengths[s] &gt; 56 { return bad("a code is longer than 56 bits") }
     }
     return Ok(c)
@@ -234,7 +234,7 @@ struct BitWriter {
 
 fn (w: mut BitWriter) write(out: mut strbuf, code: u64, len: u8) {
     for k in 0..len {
-        w.acc = w.acc &lt;&lt; 1 | u8.truncate(code &gt;&gt; u64(len - 1 - k)) &amp; 1
+        w.acc = w.acc &lt;&lt; 1 | u8.truncate(code &gt;&gt; (len - 1 - k) as u64) &amp; 1
         w.used += 1
         if w.used == 8 {
             out.push_byte(w.acc)
@@ -256,19 +256,19 @@ struct BitReader {
 
 fn (r: mut BitReader) bit() -&gt; Option[u64] {
     if r.at &gt;= r.data.len() * 8 { return None }
-    let b = r.data[r.at / 8] &gt;&gt; u8(7 - r.at % 8) &amp; 1
+    let b = r.data[r.at / 8] &gt;&gt; (7 - r.at % 8) as u8 &amp; 1
     r.at += 1
-    return Some(u64(b))
+    return Some(b as u64)
 }
 
 // symbol reads one code: the bits so far are a code of their length
 // when they fall among that length's consecutive codes.
 fn (r: mut BitReader) symbol(c: Code) -&gt; Result[u8, PackError] {
     let mut code: u64 = 0
-    for len in 1..size(57) {
+    for len in 1..57 as size {
         code = code &lt;&lt; 1 | (r.bit() or return bad("the bit stream ends early"))
         if code &gt;= c.first[len] &amp;&amp; code - c.first[len] &lt; c.count[len] {
-            return Ok(c.symbols[c.start[len] + size(code - c.first[len])])
+            return Ok(c.symbols[c.start[len] + (code - c.first[len]) as size])
         }
     }
     return bad("the bit stream holds no code")
@@ -280,22 +280,22 @@ fn compress(data: string) -&gt; Result[string, PackError] {
     let code = canonical(code_lengths(staged))?
     let mut out = strbuf()
     out.push("DXPK")
-    binary.push_u32_le(&amp;out, u32(data.len()))
+    binary.push_u32_le(&amp;out, data.len() as u32)
     binary.push_u32_le(&amp;out, crc32(data))
-    binary.push_u32_le(&amp;out, u32(staged.len()))
-    for s in 0..size(256) { out.push_byte(code.lengths[s]) }
+    binary.push_u32_le(&amp;out, staged.len() as u32)
+    for s in 0..256 as size { out.push_byte(code.lengths[s]) }
     let mut bits = BitWriter{ acc: 0, used: 0 }
-    for i in 0..staged.len() { bits.write(&amp;out, code.codes[size(staged[i])], code.lengths[size(staged[i])]) }
+    for i in 0..staged.len() { bits.write(&amp;out, code.codes[staged[i] as size], code.lengths[staged[i] as size]) }
     bits.finish(&amp;out)
     return Ok(out.into_string())
 }
 
 fn decompress(file: string) -&gt; Result[string, PackError] {
     if file.len() &lt; 272 || file[..4] != "DXPK" { return bad("not a pack file") }
-    let length = size(binary.u32_le(file, 4))
-    let staged_length = size(binary.u32_le(file, 12))
+    let length = binary.u32_le(file, 4) as size
+    let staged_length = binary.u32_le(file, 12) as size
     let mut lengths = [256]u8{}
-    for s in 0..size(256) { lengths[s] = file[16 + s] }
+    for s in 0..256 as size { lengths[s] = file[16 + s] }
     let code = canonical(lengths)?
     // Every code is at least a bit long, which bounds what a header may claim.
     if staged_length &gt; (file.len() - 272) * 8 { return bad("the bit stream ends early") }
@@ -337,7 +337,7 @@ fn selftest() -&gt; Result[(), PackError] {
     print(f"crc32 of 123456789: {crc32("123456789"):08x}")
     let text = strings.repeat("It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness.\n", 20)
     let mut every = strbuf()
-    for b in 0..256 { every.push_byte(u8(b)) }
+    for b in 0..256 { every.push_byte(b as u8) }
     discard round_trip("empty", "")?
     discard round_trip("one byte", "A")?
     discard round_trip("same byte", strings.repeat("a", 10000))?

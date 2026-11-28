@@ -57,7 +57,7 @@ pub enum Value {
 pub fn null() -> Value { return Null }
 
 /// An integer value.
-pub fn int(v: int) -> Value { return Int(i64(v)) }
+pub fn int(v: int) -> Value { return Int(v as i64) }
 
 /// An integer value from an i64.
 pub fn int64(v: i64) -> Value { return Int(v) }
@@ -91,7 +91,7 @@ pub fn opt_text(v: Option[string]) -> Value {
 /// An integer value, or NULL for None.
 pub fn opt_int(v: Option[int]) -> Value {
     return match v {
-        Some(n) => Int(i64(n))
+        Some(n) => Int(n as i64)
         None    => Null
     }
 }
@@ -547,7 +547,7 @@ pub fn (r: Row) is_null(i: size) -> bool {
 pub fn (r: Row) int(i: size) -> Result[i64, Error] {
     return match r.values.get(i) {
         Some(Int(v))  => Ok(v)
-        Some(Bool(v)) => Ok(i64(v))
+        Some(Bool(v)) => Ok(v as i64)
         _             => Err(r.wrong(i, "an integer"))
     }
 }
@@ -556,7 +556,7 @@ pub fn (r: Row) int(i: size) -> Result[i64, Error] {
 pub fn (r: Row) float(i: size) -> Result[f64, Error] {
     return match r.values.get(i) {
         Some(Float(v)) => Ok(v)
-        Some(Int(v))   => Ok(f64(v))
+        Some(Int(v))   => Ok(v as f64)
         _              => Err(r.wrong(i, "a float"))
     }
 }

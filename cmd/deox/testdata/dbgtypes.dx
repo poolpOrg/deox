@@ -48,7 +48,7 @@ fn double(n: int) -> int {
 }
 
 fn parse(text: string, limit: int) -> Result[int, string] {
-    let total = limit + int(text.len())
+    let total = limit + text.len() as int
     if total > 100 {
         let total = "shadow"
         return Err(total)  // stop: shadow
@@ -98,14 +98,14 @@ fn values() -> int {
     let f = double
     let k = 5
     let add = fn(n: int) -> int { return n + k }
-    let dur = time.Duration(90500000000)
+    let dur = 90500000000 as time.Duration
     let date = time.at(86400 + 3661, 3600)
     let flag = true
     let ratio = 2.5
     let letter = 'x'
     let small: u8 = 200
-    let sum = f(1) + add(1) + int(xs.len()) + int(sl.len())  // stop: values
-    return sum + int(names.len()) + shared2.x + node.value + p.x + pair.0 + int(s.len() + empty.len() + sb.len())
+    let sum = f(1) + add(1) + xs.len() as int + sl.len() as int  // stop: values
+    return sum + names.len() as int + shared2.x + node.value + p.x + pair.0 + (s.len() + empty.len() + sb.len()) as int
 }
 
 fn sender(c: own chan int) {
@@ -143,7 +143,7 @@ fn tasks() {
         print(f"{held}")
     }
     let first = <-full or 0
-    time.sleep(time.Duration(20000000))
+    time.sleep(20000000 as time.Duration)
     print(f"first {first}")  // stop: tasks
 }
 

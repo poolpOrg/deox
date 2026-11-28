@@ -46,7 +46,7 @@ struct Holder {
 @export("add_one") @section(".text.boot")
 fn add_one(x: ffi.c_int) -> ffi.c_int { return x + 1 }
 
-@noinline fn sum(g: Gdtr) -> u64 { return u64(g.limit) + g.base }
+@noinline fn sum(g: Gdtr) -> u64 { return g.limit as u64 + g.base }
 
 @noinline fn bump(e: mut Entry) {
     e.ptr.base += 0x100

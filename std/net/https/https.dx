@@ -378,7 +378,7 @@ pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
 /// fires, every connection's next wait ends too.
 pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> Result[(), Error] {
     let keeper = s.http.keeper()
-    let mut pause = time.Duration(0)
+    let mut pause = 0 as time.Duration
     loop {
         let conn = match l.accept() {
             Ok(c)  => c
@@ -393,7 +393,7 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
                 return Err(Tls(err: e))
             }
         }
-        pause = time.Duration(0)
+        pause = 0 as time.Duration
         spawn connection(conn, h.copy(), s.copy(), keeper.watch())
     }
 }

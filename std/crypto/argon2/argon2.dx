@@ -213,13 +213,13 @@ fn long_hash(input: []u8, n: size, out: mut List[u8]) {
         subtle.wipe(&v)
         return
     }
-    for k in 0..size(32) { out.push(v[k]) }
+    for k in 0..32 as size { out.push(v[k]) }
     let mut left = n - 32
     while left > 64 {
         let mut next = blake2.hash_b512.copy()
         next.update_bytes(v)
         next.sum_into(&v)
-        for k in 0..size(32) { out.push(v[k]) }
+        for k in 0..32 as size { out.push(v[k]) }
         left -= 32
     }
     let mut last = blake(left)
@@ -2058,12 +2058,12 @@ fn permute(b: mut [128]u64) {
 // over what the block held, which is what version 1.3 added.
 fn mix(m: mut List[u64], prev: size, other: size, cur: size, over: bool) {
     let mut r = [128]u64{}
-    for k in 0..size(128) { r[k] = m[prev + k] ^ m[other + k] }
+    for k in 0..128 as size { r[k] = m[prev + k] ^ m[other + k] }
     permute(&r)
     if over {
-        for k in 0..size(128) { m[cur + k] = m[cur + k] ^ r[k] ^ m[prev + k] ^ m[other + k] }
+        for k in 0..128 as size { m[cur + k] = m[cur + k] ^ r[k] ^ m[prev + k] ^ m[other + k] }
     } else {
-        for k in 0..size(128) { m[cur + k] = r[k] ^ m[prev + k] ^ m[other + k] }
+        for k in 0..128 as size { m[cur + k] = r[k] ^ m[prev + k] ^ m[other + k] }
     }
     subtle.wipe(&r)
 }
@@ -2075,21 +2075,21 @@ fn next_addresses(input: mut [128]u64, addr: mut [128]u64) {
     input[6] += 1
     addr = input
     permute(&addr)
-    for k in 0..size(128) { addr[k] = addr[k] ^ input[k] }
+    for k in 0..128 as size { addr[k] = addr[k] ^ input[k] }
     let mut first = addr
     permute(&addr)
-    for k in 0..size(128) { addr[k] = addr[k] ^ first[k] }
+    for k in 0..128 as size { addr[k] = addr[k] ^ first[k] }
 }
 
 // The input of the address blocks of a segment, its counter at zero.
 fn address_input(s: Shape, pass: size, lane: size, slice: size) -> [128]u64 {
     let mut input = [128]u64{}
-    input[0] = u64(pass)
-    input[1] = u64(lane)
-    input[2] = u64(slice)
-    input[3] = u64(s.blocks)
-    input[4] = u64(s.passes)
-    input[5] = u64(s.kind)
+    input[0] = pass as u64
+    input[1] = lane as u64
+    input[2] = slice as u64
+    input[3] = s.blocks as u64
+    input[4] = s.passes as u64
+    input[5] = s.kind as u64
     return input
 }
 
@@ -2105,7 +2105,7 @@ fn independent(s: Shape, pass: size, slice: size) -> bool {
 // other lane has anything yet.
 fn reference_lane(s: Shape, pass: size, slice: size, lane: size, j: u64) -> size {
     if pass == 0 && slice == 0 { return lane }
-    return size((j >> 32) % u64(s.lanes))
+    return ((j >> 32) % s.lanes as u64) as size
 }
 
 // The column of the block that block `idx` of a segment refers to,
@@ -2131,8 +2131,8 @@ fn reference_column(s: Shape, pass: size, slice: size, idx: size, same: bool, j:
     }
     let j1 = j & 0xFFFF_FFFF
     let x = (j1 * j1) >> 32
-    let y = (u64(area) * x) >> 32
-    let rel = area - 1 - size(y)
+    let y = (area as u64 * x) >> 32
+    let rel = area - 1 - y as size
     let mut start: size = 0
     if pass != 0 && slice != 3 { start = (slice + 1) * s.seg }
     return (start + rel) % s.q
@@ -2174,15 +2174,15 @@ fn fill_segment(m: mut List[u64], s: Shape, pass: size, slice: size, lane: size)
 fn first_block(h0: mut [72]u8, which: size, lane: size, words: mut List[u64], at: size) {
     let a = le32(which)
     let b = le32(lane)
-    for k in 0..size(4) {
+    for k in 0..4 as size {
         h0[64 + k] = a[k]
         h0[68 + k] = b[k]
     }
     let mut bytes = List[u8]()
     long_hash(h0, 1024, &bytes)
-    for w in 0..size(128) {
+    for w in 0..128 as size {
         let mut x: u64 = 0
-        for k in 0..size(8) { x = x | (u64(bytes[8 * w + k]) << u64(8 * k)) }
+        for k in 0..8 as size { x = x | (bytes[8 * w + k] as u64 << (8 * k) as u64) }
         words[at + w] = x
     }
     subtle.wipe_list(&bytes)
@@ -2191,8 +2191,8 @@ fn first_block(h0: mut [72]u8, which: size, lane: size, words: mut List[u64], at
 // The tag: H' of the last blocks of the lanes xored together.
 fn finish(last: mut [128]u64, n: size) -> string {
     let mut bytes = [1024]u8{}
-    for w in 0..size(128) {
-        for k in 0..size(8) { bytes[8 * w + k] = u8.truncate(last[w] >> u64(8 * k)) }
+    for w in 0..128 as size {
+        for k in 0..8 as size { bytes[8 * w + k] = u8.truncate(last[w] >> (8 * k) as u64) }
     }
     let mut tag = List[u8]()
     long_hash(bytes, n, &tag)
@@ -2208,20 +2208,20 @@ fn finish(last: mut [128]u64, n: size) -> string {
 fn run_flat(s: Shape, h0: mut [72]u8, n: size) -> string {
     // All of it at once, as zeros the system has not written yet: a
     // list that grows to this size holds twice as much on the way.
-    let mut m = List.filled(128 * s.q * s.lanes, u64(0))
+    let mut m = List.filled(128 * s.q * s.lanes, 0 as u64)
     for lane in 0..s.lanes {
         first_block(&h0, 0, lane, &m, 128 * s.q * lane)
         first_block(&h0, 1, lane, &m, 128 * s.q * lane + 128)
     }
     for pass in 0..s.passes {
-        for slice in 0..size(4) {
+        for slice in 0..4 as size {
             for lane in 0..s.lanes { fill_segment(&m, s, pass, slice, lane) }
         }
     }
     let mut last = [128]u64{}
     for lane in 0..s.lanes {
         let at = 128 * (lane * s.q + s.q - 1)
-        for k in 0..size(128) { last[k] = last[k] ^ m[at + k] }
+        for k in 0..128 as size { last[k] = last[k] ^ m[at + k] }
     }
     subtle.wipe_list(&m)
     return finish(&last, n)
@@ -2237,7 +2237,7 @@ pub fn derive(p: Params, password: string, salt: string, n: size) -> Result[stri
     if salt.len() > max32 { return Err(InputTooLong(what: "salt", got: salt.len())) }
     let lanes = p.parallelism
     let seg = p.memory_kib / (4 * lanes)
-    let s = Shape{ kind: size(p.kind), passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }
+    let s = Shape{ kind: p.kind as size, passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }
     // H0: BLAKE2b-512 of every parameter and every input, each input
     // behind its length.
     let mut h = blake2.hash_b512.copy()
@@ -2259,7 +2259,7 @@ pub fn derive(p: Params, password: string, salt: string, n: size) -> Result[stri
     h.sum_into(&d)
     subtle.wipe(&h)
     let mut h0 = [72]u8{}
-    for k in 0..size(64) { h0[k] = d[k] }
+    for k in 0..64 as size { h0[k] = d[k] }
     subtle.wipe(&d)
     let tag = if lanes > 1 && p.tasks { run_tasks(s, &h0, n) } else { run_flat(s, &h0, n) }
     subtle.wipe(&h0)

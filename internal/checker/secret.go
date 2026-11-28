@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -251,11 +252,11 @@ func (c *Checker) secretConversion(callee *operand, e *ast.CallExpr, x *operand)
 	case "truncate":
 	default:
 		if !types.IsSecret(t) && types.Identical(from, to) {
-			c.errorf(x.pos, "%s(%s) would make a public %s of a secret; declassify(%s) lets a secret out, where that is meant", t, text, to, text)
+			c.errorf(x.pos, "%s as %s would make a public %s of a secret; declassify(%s) lets a secret out, where that is meant", text, t, to, text)
 			return c.invalidOp(e.At)
 		}
 		if !wideningOf(from, to) {
-			c.errorf(x.pos, "%s(%s) traps when the value does not fit, and the trap is a branch on a secret; write %s.truncate(%s), which keeps the low bits", t, text, to, text)
+			c.errorf(x.pos, "%s as %s traps when the value does not fit, and the trap is a branch on a secret; write %s.truncate(%s), which keeps the low bits", text, t, to, text)
 			return c.invalidOp(e.At)
 		}
 	}
@@ -329,6 +330,24 @@ func (c *Checker) secretMatch(subj *operand) bool {
 // secretText spells e as it is written, near enough for the fix an
 // error about a secret gives: names, fields, literals, indices, calls
 // and operators.
+// namedTypeText spells a named type as it is written, Secret[size],
+// for a message; any other type is spelled T.
+func namedTypeText(t ast.Type) string {
+	n, ok := t.(*ast.NamedType)
+	if !ok {
+		return "T"
+	}
+	s := strings.Join(n.Path, ".")
+	if len(n.Args) > 0 {
+		args := make([]string, len(n.Args))
+		for i, a := range n.Args {
+			args[i] = namedTypeText(a)
+		}
+		s += "[" + strings.Join(args, ", ") + "]"
+	}
+	return s
+}
+
 func secretText(e ast.Expr) string {
 	switch x := e.(type) {
 	case *ast.Ident:
@@ -356,6 +375,9 @@ func secretText(e ast.Expr) string {
 		}
 		return s + "]"
 	case *ast.CallExpr:
+		if te, ok := x.Fun.(*ast.TypeExpr); ok && x.As {
+			return secretText(x.Args[0].Value) + " as " + namedTypeText(te.T)
+		}
 		s := secretText(x.Fun) + "("
 		for i, a := range x.Args {
 			if i > 0 {

@@ -119,7 +119,7 @@ fn main() -&gt; Result[(), Error] {
     if let Some(hit) = found { print(describe(hit)) }
 
     let b: u8 = 200
-    let wide = int(b) + add(q, r)
+    let wide = b as int + add(q, r)
     let doubled = xs.map(fn(x) =&gt; x * 2)
     let s = f"{name} has {count}"
     print(f"{s} {v} {wide} {doubled.len()} {first(xs) or 0} {area(Rect(w: 2, h: 3))}")
@@ -137,7 +137,7 @@ fn main() -&gt; Result[(), Error] {
 }
 
 fn dial(addr: string, timeout: int = 30) -&gt; int {
-    return int(addr.len()) + timeout
+    return addr.len() as int + timeout
 }
 
 fn join(parts: ..string) -&gt; string {

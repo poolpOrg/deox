@@ -104,7 +104,7 @@ fn main() -&gt; Result[(), Error] {
     let mut y = 7
     let big: u64 = 1 &lt;&lt; 40
     let c: u8 = 'A'
-    let ratio = f64(x) / 2.0
+    let ratio = x as f64 / 2.0
     let low = u8.truncate(big + 300)
     let port: Port = 8080
 
@@ -118,7 +118,7 @@ fn main() -&gt; Result[(), Error] {
     let mut p = Point{ x: 1, y: 2 }
     p.x += 1
     let q = p.copy()
-    let code = u8(Op.Jump)
+    let code = Op.Jump as u8
     let op = Op.from_ordinal(code) or Halt
 
     let mut names = List[string]()
@@ -137,7 +137,7 @@ fn main() -&gt; Result[(), Error] {
 
     let twice = apply(fn(v) =&gt; v * 2, x)
     let mask = (x &amp; 0x0f) | (1 &lt;&lt; 4) ^ ~0
-    print(f"{add(x, y)} {low} {c} {port} {total} {where_} {q.x} {int(op)} {names.len()} {shout} {twice} {mask} {checksum(line)} {max_users}")
+    print(f"{add(x, y)} {low} {c} {port} {total} {where_} {q.x} {op as int} {names.len()} {shout} {twice} {mask} {checksum(line)} {max_users}")
     print(describe(Word(text: "hi")))
 
     unsafe {

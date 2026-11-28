@@ -366,8 +366,8 @@ struct Extensions {
 fn (e: own Extensions) drop() {
     unsafe {
         if e.raw == nil { return }
-        let n = int(OPENSSL_sk_num(e.raw))
-        for i in 0..n { X509_EXTENSION_free(ffi.as_ptr[X509_EXTENSION](OPENSSL_sk_value(e.raw, ffi.c_int(i)))) }
+        let n = OPENSSL_sk_num(e.raw) as int
+        for i in 0..n { X509_EXTENSION_free(ffi.as_ptr[X509_EXTENSION](OPENSSL_sk_value(e.raw, i as ffi.c_int))) }
         OPENSSL_sk_free(e.raw)
     }
 }
@@ -438,8 +438,8 @@ fn (b: MemBio) take() -> string {
         let mut buf = [256]u8{}
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 256)
-            if n <= ffi.c_int(0) { break }
-            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), size(n)))
+            if n <= 0 as ffi.c_int { break }
+            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as size))
         }
         ERR_clear_error()
     }
@@ -466,7 +466,7 @@ fn load(der: string) -> Result[Cert, Error] {
     if !one_sequence(der) { return Err(Encoding(what: "a certificate", detail: "")) }
     unsafe {
         let mut p = ffi.string_data(der)
-        let raw = d2i_X509(nil, &p, ffi.c_long(der.len()))
+        let raw = d2i_X509(nil, &p, der.len() as ffi.c_long)
         if raw == nil { return Err(Encoding(what: "a certificate", detail: pkey.drain_errors())) }
         ERR_clear_error()
         return Ok(Cert{ raw: raw })
@@ -495,8 +495,8 @@ fn asn1_bytes(s: *ASN1_STRING) -> string {
     unsafe {
         if s == nil { return "" }
         let n = ASN1_STRING_length(s)
-        if n <= ffi.c_int(0) { return "" }
-        return ffi.string_from(ASN1_STRING_get0_data(s), size(n))
+        if n <= 0 as ffi.c_int { return "" }
+        return ffi.string_from(ASN1_STRING_get0_data(s), n as size)
     }
 }
 
@@ -504,7 +504,7 @@ fn name_text(name: *mut X509_NAME) -> string {
     unsafe {
         let bio = MemBio{ raw: BIO_new(BIO_s_mem()) }
         if bio.raw == nil { return "" }
-        if X509_NAME_print_ex(bio.raw, name, ffi.c_int(0), ffi.c_ulong(xn_flag_rfc2253)) < ffi.c_int(0) {
+        if X509_NAME_print_ex(bio.raw, name, 0 as ffi.c_int, xn_flag_rfc2253 as ffi.c_ulong) < 0 as ffi.c_int {
             ERR_clear_error()
             return ""
         }
@@ -515,26 +515,26 @@ fn name_text(name: *mut X509_NAME) -> string {
 fn name_attributes(name: *mut X509_NAME) -> List[Attribute] {
     let mut out = List[Attribute]()
     unsafe {
-        let n = int(X509_NAME_entry_count(name))
+        let n = X509_NAME_entry_count(name) as int
         for i in 0..n {
-            let entry = X509_NAME_get_entry(name, ffi.c_int(i))
+            let entry = X509_NAME_get_entry(name, i as ffi.c_int)
             if entry == nil { continue }
             let obj = X509_NAME_ENTRY_get_object(entry)
             let nid = OBJ_obj2nid(obj)
             let mut kind = ""
-            if nid != ffi.c_int(0) {
+            if nid != 0 as ffi.c_int {
                 kind = ffi.from_cstring(OBJ_nid2sn(nid))
             } else {
                 let mut buf = [128]ffi.c_char{}
-                discard OBJ_obj2txt(&buf[0], ffi.c_int(128), obj, ffi.c_int(1))
+                discard OBJ_obj2txt(&buf[0], 128 as ffi.c_int, obj, 1 as ffi.c_int)
                 kind = ffi.from_cstring(&buf[0])
             }
             let mut utf8: *ffi.c_void = nil
             let len = ASN1_STRING_to_UTF8(&utf8, X509_NAME_ENTRY_get_data(entry))
             let mut value = ""
             if utf8 != nil {
-                if len > ffi.c_int(0) { value = ffi.string_from(utf8, size(len)) }
-                CRYPTO_free(utf8, ffi.to_cstring("x509").ptr(), ffi.c_int(0))
+                if len > 0 as ffi.c_int { value = ffi.string_from(utf8, len as size) }
+                CRYPTO_free(utf8, ffi.to_cstring("x509").ptr(), 0 as ffi.c_int)
             }
             out.push(Attribute{ kind: kind, value: value })
         }
@@ -559,7 +559,7 @@ fn build_name(attributes: List[Attribute]) -> Result[NameHandle, Error] {
                 return Err(Input(what: f"the attribute {a.kind} of a name is empty or too long"))
             }
             let field = ffi.to_cstring(a.kind)
-            if X509_NAME_add_entry_by_txt(name.raw, field.ptr(), ffi.c_int(mbstring_utf8), ffi.string_data(a.value), ffi.c_int(a.value.len()), ffi.c_int(-1), ffi.c_int(0)) != ffi.c_int(1) {
+            if X509_NAME_add_entry_by_txt(name.raw, field.ptr(), mbstring_utf8 as ffi.c_int, ffi.string_data(a.value), a.value.len() as ffi.c_int, -1 as ffi.c_int, 0 as ffi.c_int) != 1 as ffi.c_int {
                 return Err(Input(what: f"the attribute {a.kind} cannot go into a name: {pkey.drain_errors()}"))
             }
         }
@@ -576,7 +576,7 @@ fn ip_text(raw: string) -> string {
     let mut i: size = 0
     while i + 1 < raw.len() {
         if i > 0 { sb.push(":") }
-        sb.push(f"{int(raw[i]) << 8 | int(raw[i + 1]):x}")
+        sb.push(f"{raw[i] as int << 8 | raw[i + 1] as int:x}")
         i += 2
     }
     return sb.into_string()
@@ -715,20 +715,20 @@ pub struct Certificate {
 fn date_of(t: *ASN1_STRING) -> time.Date {
     unsafe {
         let mut tm = Tm{
-            sec: ffi.c_int(0),
-            min: ffi.c_int(0),
-            hour: ffi.c_int(0),
-            mday: ffi.c_int(1),
-            mon: ffi.c_int(0),
-            year: ffi.c_int(70),
-            wday: ffi.c_int(0),
-            yday: ffi.c_int(0),
-            isdst: ffi.c_int(0),
-            gmtoff: ffi.c_long(0),
+            sec: 0 as ffi.c_int,
+            min: 0 as ffi.c_int,
+            hour: 0 as ffi.c_int,
+            mday: 1 as ffi.c_int,
+            mon: 0 as ffi.c_int,
+            year: 70 as ffi.c_int,
+            wday: 0 as ffi.c_int,
+            yday: 0 as ffi.c_int,
+            isdst: 0 as ffi.c_int,
+            gmtoff: 0 as ffi.c_long,
             zone: nil,
         }
-        if t == nil || ASN1_TIME_to_tm(t, &tm) != ffi.c_int(1) { ERR_clear_error() }
-        return time.datetime(int(tm.year) + 1900, int(tm.mon) + 1, int(tm.mday), int(tm.hour), int(tm.min), int(tm.sec))
+        if t == nil || ASN1_TIME_to_tm(t, &tm) != 1 as ffi.c_int { ERR_clear_error() }
+        return time.datetime(tm.year as int + 1900, tm.mon as int + 1, tm.mday as int, tm.hour as int, tm.min as int, tm.sec as int)
     }
 }
 
@@ -736,12 +736,12 @@ fn date_of(t: *ASN1_STRING) -> time.Date {
 fn alt_names(names: AltNames, dns: mut List[string], ips: mut List[string], emails: mut List[string], uris: mut List[string]) {
     unsafe {
         if names.raw == nil { return }
-        let count = int(OPENSSL_sk_num(names.raw))
+        let count = OPENSSL_sk_num(names.raw) as int
         for i in 0..count {
-            let mut kind = ffi.c_int(0)
-            let value = GENERAL_NAME_get0_value(OPENSSL_sk_value(names.raw, ffi.c_int(i)), &kind)
+            let mut kind = 0 as ffi.c_int
+            let value = GENERAL_NAME_get0_value(OPENSSL_sk_value(names.raw, i as ffi.c_int), &kind)
             if value == nil { continue }
-            let k = int(kind)
+            let k = kind as int
             if k != gen_dns && k != gen_ipadd && k != gen_email && k != gen_uri { continue }
             let text = asn1_bytes(ffi.as_ptr[ASN1_STRING](value))
             if k == gen_dns {
@@ -782,44 +782,44 @@ pub fn parse(der: string) -> Result[Certificate, Error] {
         let serial = X509_get0_serialNumber(x)
         let mut serial_text = hex.encode(asn1_bytes(serial))
         if serial_text.len() == 0 { serial_text = "00" }
-        if serial != nil && int(ASN1_STRING_type(serial)) == v_asn1_neg_integer { serial_text = "-" + serial_text }
+        if serial != nil && ASN1_STRING_type(serial) as int == v_asn1_neg_integer { serial_text = "-" + serial_text }
         let mut dns = List[string]()
         let mut ips = List[string]()
         let mut emails = List[string]()
         let mut uris = List[string]()
-        alt_names(AltNames{ raw: X509_get_ext_d2i(x, ffi.c_int(nid_subject_alt_name), nil, nil) }, &dns, &ips, &emails, &uris)
+        alt_names(AltNames{ raw: X509_get_ext_d2i(x, nid_subject_alt_name as ffi.c_int, nil, nil) }, &dns, &ips, &emails, &uris)
         let flags = X509_get_extension_flags(x)
         let mut usage = List[string]()
         if flags & exflag_kusage != 0 {
             let bits = X509_get_key_usage(x)
-            for i in 0..size(9) {
+            for i in 0..9 as size {
                 if bits & key_usage_bits[i] != 0 { usage.push(key_usage_names[i].copy()) }
             }
         }
         let mut ext_usage = List[string]()
         if flags & exflag_xkusage != 0 {
             let bits = X509_get_extended_key_usage(x)
-            for i in 0..size(7) {
+            for i in 0..7 as size {
                 if bits & ext_key_usage_bits[i] != 0 { ext_usage.push(ext_key_usage_names[i].copy()) }
             }
         }
         let nid = X509_get_signature_nid(x)
         let mut algorithm = "unknown"
-        if nid != ffi.c_int(0) {
+        if nid != 0 as ffi.c_int {
             let ln = OBJ_nid2ln(nid)
             if ln != nil { algorithm = ffi.from_cstring(ln) }
         }
         // The key as the certificate encodes it, whatever its algorithm.
         let pubkey = X509_get_X509_PUBKEY(x)
         let n = i2d_X509_PUBKEY(pubkey, nil)
-        if n <= ffi.c_int(0) { return Err(library("reading the public key")) }
-        let b = Buf{ p: malloc(size(n)) }
+        if n <= 0 as ffi.c_int { return Err(library("reading the public key")) }
+        let b = Buf{ p: malloc(n as size) }
         if b.p == nil { return Err(library("out of memory")) }
         let mut p = b.p
         if i2d_X509_PUBKEY(pubkey, &p) != n { return Err(library("reading the public key")) }
-        let spki = ffi.string_from(b.p, size(n))
+        let spki = ffi.string_from(b.p, n as size)
         let out = Certificate{
-            version: int(X509_get_version(x)) + 1,
+            version: X509_get_version(x) as int + 1,
             serial: serial_text,
             subject: name_text(subject),
             issuer: name_text(issuer),
@@ -833,7 +833,7 @@ pub fn parse(der: string) -> Result[Certificate, Error] {
             uris: uris,
             has_basic_constraints: flags & exflag_bcons != 0,
             is_ca: flags & exflag_ca != 0,
-            path_length: int(X509_get_pathlen(x)),
+            path_length: X509_get_pathlen(x) as int,
             key_usage: usage,
             ext_key_usage: ext_usage,
             signature_algorithm: algorithm,
@@ -1001,7 +1001,7 @@ pub fn verify_options(roots: own Pool, name: string) -> VerifyOptions {
 fn verdict(code: int) -> Error {
     let mut reason = ""
     unsafe {
-        let text = X509_verify_cert_error_string(ffi.c_long(code))
+        let text = X509_verify_cert_error_string(code as ffi.c_long)
         if text != nil { reason = ffi.from_cstring(text) }
     }
     return match code {
@@ -1033,52 +1033,52 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> Result[(), Error] {
         for der in options.roots.certs {
             let root = load(der)?
             // The store counts the certificate; ours goes with `root`.
-            if X509_STORE_add_cert(store.raw, root.raw) != ffi.c_int(1) { return Err(library("adding a root")) }
+            if X509_STORE_add_cert(store.raw, root.raw) != 1 as ffi.c_int { return Err(library("adding a root")) }
         }
         let mut held = List[Cert]()
         let untrusted = Stack{ raw: OPENSSL_sk_new_null() }
         if untrusted.raw == nil { return Err(library("out of memory")) }
         for i in options.intermediates {
             let cert = load(i.raw)?
-            if OPENSSL_sk_push(untrusted.raw, ffi.as_void[X509](cert.raw)) <= ffi.c_int(0) { return Err(library("out of memory")) }
+            if OPENSSL_sk_push(untrusted.raw, ffi.as_void[X509](cert.raw)) <= 0 as ffi.c_int { return Err(library("out of memory")) }
             held.push(cert)
         }
         let ctx = StoreCtx{ raw: X509_STORE_CTX_new() }
         if ctx.raw == nil { return Err(library("out of memory")) }
-        if X509_STORE_CTX_init(ctx.raw, store.raw, leaf.raw, untrusted.raw) != ffi.c_int(1) {
+        if X509_STORE_CTX_init(ctx.raw, store.raw, leaf.raw, untrusted.raw) != 1 as ffi.c_int {
             return Err(library("starting the verification"))
         }
         let param = X509_STORE_CTX_get0_param(ctx.raw)
-        discard X509_VERIFY_PARAM_set_flags(param, ffi.c_ulong(x509_v_flag_partial_chain))
-        if options.at != 0 { X509_VERIFY_PARAM_set_time(param, ffi.c_long(options.at)) }
+        discard X509_VERIFY_PARAM_set_flags(param, x509_v_flag_partial_chain as ffi.c_ulong)
+        if options.at != 0 { X509_VERIFY_PARAM_set_time(param, options.at as ffi.c_long) }
         let purpose = match options.usage {
             ServerAuth => x509_purpose_ssl_server
             ClientAuth => x509_purpose_ssl_client
             Any        => 0
         }
-        if purpose != 0 && X509_VERIFY_PARAM_set_purpose(param, ffi.c_int(purpose)) != ffi.c_int(1) {
+        if purpose != 0 && X509_VERIFY_PARAM_set_purpose(param, purpose as ffi.c_int) != 1 as ffi.c_int {
             return Err(library("setting the usage"))
         }
         if options.name.len() > 0 {
             match ip_bytes(options.name) {
                 Some(ip) => {
-                    if X509_VERIFY_PARAM_set1_ip(param, ffi.string_data(ip), ffi.c_size_t(ip.len())) != ffi.c_int(1) {
+                    if X509_VERIFY_PARAM_set1_ip(param, ffi.string_data(ip), ip.len() as ffi.c_size_t) != 1 as ffi.c_int {
                         return Err(library("setting the address to verify"))
                     }
                 }
                 None     => {
                     let name = ffi.to_cstring(options.name)
-                    if X509_VERIFY_PARAM_set1_host(param, name.ptr(), ffi.c_size_t(options.name.len())) != ffi.c_int(1) {
+                    if X509_VERIFY_PARAM_set1_host(param, name.ptr(), options.name.len() as ffi.c_size_t) != 1 as ffi.c_int {
                         return Err(library("setting the name to verify"))
                     }
-                    X509_VERIFY_PARAM_set_hostflags(param, ffi.c_uint(x509_check_flag_no_partial_wildcards))
+                    X509_VERIFY_PARAM_set_hostflags(param, x509_check_flag_no_partial_wildcards as ffi.c_uint)
                 }
             }
         }
         let rc = X509_verify_cert(ctx.raw)
-        let code = int(X509_STORE_CTX_get_error(ctx.raw))
+        let code = X509_STORE_CTX_get_error(ctx.raw) as int
         ERR_clear_error()
-        if rc == ffi.c_int(1) { return Ok }
+        if rc == 1 as ffi.c_int { return Ok }
         return Err(verdict(code))
     }
 }
@@ -1210,7 +1210,7 @@ fn usage_extensions(t: Template) -> Result[List[Extension], Error] {
         let mut bits: u32 = 0
         for name in t.key_usage {
             let mut known = false
-            for i in 0..size(9) {
+            for i in 0..9 as size {
                 if key_usage_names[i] == name {
                     bits = bits | key_usage_bits[i]
                     known = true
@@ -1256,10 +1256,10 @@ fn make_extension(e: Extension) -> Result[Ext, Error] {
     unsafe {
         let octets = Octets{ raw: ASN1_OCTET_STRING_new() }
         if octets.raw == nil { return Err(library("out of memory")) }
-        if ASN1_OCTET_STRING_set(octets.raw, ffi.string_data(e.value), ffi.c_int(e.value.len())) != ffi.c_int(1) {
+        if ASN1_OCTET_STRING_set(octets.raw, ffi.string_data(e.value), e.value.len() as ffi.c_int) != 1 as ffi.c_int {
             return Err(library("out of memory"))
         }
-        let ext = Ext{ raw: X509_EXTENSION_create_by_NID(nil, ffi.c_int(e.nid), ffi.c_int(if e.critical { 1 } else { 0 }), octets.raw) }
+        let ext = Ext{ raw: X509_EXTENSION_create_by_NID(nil, e.nid as ffi.c_int, (if e.critical { 1 } else { 0 }) as ffi.c_int, octets.raw) }
         if ext.raw == nil { return Err(library("making an extension")) }
         return Ok(ext)
     }
@@ -1347,35 +1347,35 @@ fn issue(t: Template, subject: List[Attribute], alt: Option[Extension], public: 
         let cert = Cert{ raw: X509_new() }
         if cert.raw == nil { return Err(library("out of memory")) }
         let x = cert.raw
-        if X509_set_version(x, ffi.c_long(2)) != ffi.c_int(1) { return Err(library("setting the version")) }
-        if ASN1_STRING_set(X509_get_serialNumber(x), ffi.string_data(serial), ffi.c_int(serial.len())) != ffi.c_int(1) {
+        if X509_set_version(x, 2 as ffi.c_long) != 1 as ffi.c_int { return Err(library("setting the version")) }
+        if ASN1_STRING_set(X509_get_serialNumber(x), ffi.string_data(serial), serial.len() as ffi.c_int) != 1 as ffi.c_int {
             return Err(library("setting the serial number"))
         }
-        if ASN1_TIME_set(X509_getm_notBefore(x), ffi.c_long(t.not_before.unix())) == nil { return Err(library("setting the validity")) }
-        if ASN1_TIME_set(X509_getm_notAfter(x), ffi.c_long(t.not_after.unix())) == nil { return Err(library("setting the validity")) }
-        if X509_set_subject_name(x, name.raw) != ffi.c_int(1) { return Err(library("setting the subject")) }
+        if ASN1_TIME_set(X509_getm_notBefore(x), t.not_before.unix() as ffi.c_long) == nil { return Err(library("setting the validity")) }
+        if ASN1_TIME_set(X509_getm_notAfter(x), t.not_after.unix() as ffi.c_long) == nil { return Err(library("setting the validity")) }
+        if X509_set_subject_name(x, name.raw) != 1 as ffi.c_int { return Err(library("setting the subject")) }
         match issuer {
             Some(ca) => {
                 let parent = load(ca.der)?
-                if X509_set_issuer_name(x, X509_get_subject_name(parent.raw)) != ffi.c_int(1) { return Err(library("setting the issuer")) }
+                if X509_set_issuer_name(x, X509_get_subject_name(parent.raw)) != 1 as ffi.c_int { return Err(library("setting the issuer")) }
             }
             None     => {
-                if X509_set_issuer_name(x, name.raw) != ffi.c_int(1) { return Err(library("setting the issuer")) }
+                if X509_set_issuer_name(x, name.raw) != 1 as ffi.c_int { return Err(library("setting the issuer")) }
             }
         }
-        if X509_set_pubkey(x, ffi.as_ptr[EVP_PKEY](public.handle())) != ffi.c_int(1) { return Err(library("setting the public key")) }
+        if X509_set_pubkey(x, ffi.as_ptr[EVP_PKEY](public.handle())) != 1 as ffi.c_int { return Err(library("setting the public key")) }
         for e in extensions {
             let ext = make_extension(e)?
-            if X509_add_ext(x, ext.raw, ffi.c_int(-1)) != ffi.c_int(1) { return Err(library("adding an extension")) }
+            if X509_add_ext(x, ext.raw, -1 as ffi.c_int) != 1 as ffi.c_int { return Err(library("adding an extension")) }
         }
-        if X509_sign(x, ffi.as_ptr[EVP_PKEY](issuer_key.handle()), md) <= ffi.c_int(0) { return Err(library("signing the certificate")) }
+        if X509_sign(x, ffi.as_ptr[EVP_PKEY](issuer_key.handle()), md) <= 0 as ffi.c_int { return Err(library("signing the certificate")) }
         let n = i2d_X509(x, nil)
-        if n <= ffi.c_int(0) { return Err(library("encoding the certificate")) }
-        let b = Buf{ p: malloc(size(n)) }
+        if n <= 0 as ffi.c_int { return Err(library("encoding the certificate")) }
+        let b = Buf{ p: malloc(n as size) }
         if b.p == nil { return Err(library("out of memory")) }
         let mut p = b.p
         if i2d_X509(x, &p) != n { return Err(library("encoding the certificate")) }
-        return parse(ffi.string_from(b.p, size(n)))
+        return parse(ffi.string_from(b.p, n as size))
     }
 }
 
@@ -1418,12 +1418,12 @@ pub struct Request {
 fn request_der(req: *mut X509_REQ) -> Result[string, Error] {
     unsafe {
         let n = i2d_X509_REQ(req, nil)
-        if n <= ffi.c_int(0) { return Err(library("encoding the request")) }
-        let b = Buf{ p: malloc(size(n)) }
+        if n <= 0 as ffi.c_int { return Err(library("encoding the request")) }
+        let b = Buf{ p: malloc(n as size) }
         if b.p == nil { return Err(library("out of memory")) }
         let mut p = b.p
         if i2d_X509_REQ(req, &p) != n { return Err(library("encoding the request")) }
-        return Ok(ffi.string_from(b.p, size(n)))
+        return Ok(ffi.string_from(b.p, n as size))
     }
 }
 
@@ -1433,11 +1433,11 @@ pub fn parse_request(der: string) -> Result[Request, Error] {
     if !one_sequence(der) { return Err(Encoding(what: "a certificate request", detail: "")) }
     unsafe {
         let mut p = ffi.string_data(der)
-        let req = Req{ raw: d2i_X509_REQ(nil, &p, ffi.c_long(der.len())) }
+        let req = Req{ raw: d2i_X509_REQ(nil, &p, der.len() as ffi.c_long) }
         if req.raw == nil { return Err(Encoding(what: "a certificate request", detail: pkey.drain_errors())) }
         let handle = PublicHandle{ raw: X509_REQ_get_pubkey(req.raw) }
         if handle.raw == nil { return Err(Encoding(what: "a certificate request", detail: pkey.drain_errors())) }
-        if X509_REQ_verify(req.raw, handle.raw) != ffi.c_int(1) {
+        if X509_REQ_verify(req.raw, handle.raw) != 1 as ffi.c_int {
             ERR_clear_error()
             return Err(BadSignature(reason: "the request is not signed by its own key"))
         }
@@ -1452,7 +1452,7 @@ pub fn parse_request(der: string) -> Result[Request, Error] {
         let mut uris = List[string]()
         let exts = Extensions{ raw: X509_REQ_get_extensions(req.raw) }
         if exts.raw != nil {
-            alt_names(AltNames{ raw: X509V3_get_d2i(exts.raw, ffi.c_int(nid_subject_alt_name), nil, nil) }, &dns, &ips, &emails, &uris)
+            alt_names(AltNames{ raw: X509V3_get_d2i(exts.raw, nid_subject_alt_name as ffi.c_int, nil, nil) }, &dns, &ips, &emails, &uris)
         }
         let subject = X509_REQ_get_subject_name(req.raw)
         let out = Request{
@@ -1486,19 +1486,19 @@ pub fn request(t: Template, key: pkey.Key) -> Result[Request, Error] {
     unsafe {
         let req = Req{ raw: X509_REQ_new() }
         if req.raw == nil { return Err(library("out of memory")) }
-        if X509_REQ_set_version(req.raw, ffi.c_long(0)) != ffi.c_int(1) { return Err(library("setting the version")) }
-        if X509_REQ_set_subject_name(req.raw, name.raw) != ffi.c_int(1) { return Err(library("setting the subject")) }
-        if X509_REQ_set_pubkey(req.raw, ffi.as_ptr[EVP_PKEY](key.handle())) != ffi.c_int(1) { return Err(library("setting the public key")) }
+        if X509_REQ_set_version(req.raw, 0 as ffi.c_long) != 1 as ffi.c_int { return Err(library("setting the version")) }
+        if X509_REQ_set_subject_name(req.raw, name.raw) != 1 as ffi.c_int { return Err(library("setting the subject")) }
+        if X509_REQ_set_pubkey(req.raw, ffi.as_ptr[EVP_PKEY](key.handle())) != 1 as ffi.c_int { return Err(library("setting the public key")) }
         if let Some(e) = alt {
             let ext = make_extension(Extension{ nid: e.nid, critical: e.critical, value: e.value.copy() })?
             let stack = Stack{ raw: OPENSSL_sk_new_null() }
-            if stack.raw == nil || OPENSSL_sk_push(stack.raw, ffi.as_void[X509_EXTENSION](ext.raw)) <= ffi.c_int(0) {
+            if stack.raw == nil || OPENSSL_sk_push(stack.raw, ffi.as_void[X509_EXTENSION](ext.raw)) <= 0 as ffi.c_int {
                 return Err(library("out of memory"))
             }
             // The request copies them.
-            if X509_REQ_add_extensions(req.raw, stack.raw) != ffi.c_int(1) { return Err(library("adding the names")) }
+            if X509_REQ_add_extensions(req.raw, stack.raw) != 1 as ffi.c_int { return Err(library("adding the names")) }
         }
-        if X509_REQ_sign(req.raw, ffi.as_ptr[EVP_PKEY](key.handle()), md) <= ffi.c_int(0) { return Err(library("signing the request")) }
+        if X509_REQ_sign(req.raw, ffi.as_ptr[EVP_PKEY](key.handle()), md) <= 0 as ffi.c_int { return Err(library("signing the request")) }
         return parse_request(request_der(req.raw)?)
     }
 }

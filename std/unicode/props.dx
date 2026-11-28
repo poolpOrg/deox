@@ -15,21 +15,21 @@
 /// are the same letter when their folds are equal. It is the lower
 /// case for nearly all letters; Cherokee folds to its capitals.
 pub fn fold(r: rune) -> rune {
-    let c = u32(r)
+    let c = r as u32
     if c < 0x80 {
-        if c >= 65 && c <= 90 { return rune(c + 32) }
+        if c >= 65 && c <= 90 { return (c + 32) as rune }
         return r
     }
     if c < 0xB5 { return r }
     let m = find_run(fold_runs[..], c)
     if m == none { return r }
-    return rune(m)
+    return m as rune
 }
 
 // The full_folds entry of c, or 0.
 fn full_fold(c: u32) -> u64 {
     if c < 0xDF || c > 0xFFFF { return 0 }
-    let x = u64(c)
+    let x = c as u64
     let mut lo: size = 0
     let mut hi: size = full_folds.len()
     while lo < hi {
@@ -69,14 +69,14 @@ pub fn fold_string(s: string) -> string {
             sb.push_byte(b)
             continue
         }
-        let e = full_fold(u32(r))
+        let e = full_fold(r as u32)
         if e == 0 {
             sb.push_rune(fold(r))
             continue
         }
-        sb.push_rune(rune(u32((e >> 32) & 0xFFFF)))
-        sb.push_rune(rune(u32((e >> 16) & 0xFFFF)))
-        if e & 0xFFFF != 0 { sb.push_rune(rune(u32(e & 0xFFFF))) }
+        sb.push_rune(((e >> 32) & 0xFFFF) as u32 as rune)
+        sb.push_rune(((e >> 16) & 0xFFFF) as u32 as rune)
+        if e & 0xFFFF != 0 { sb.push_rune((e & 0xFFFF) as u32 as rune) }
     }
     return sb.into_string()
 }
@@ -169,13 +169,13 @@ pub enum Category {
 /// The two-letter name of the category.
 pub fn (c: Category) name() -> string {
     let names = "CnLuLlLtLmLoMnMcMeNdNlNoPcPdPsPePiPfPoSmScSkSoZsZlZpCcCfCsCo"
-    let i = size(c) * 2
+    let i = c as size * 2
     return names[i..i + 2].copy()
 }
 
 /// The general category of r.
 pub fn category(r: rune) -> Category {
-    return Category.from_ordinal(start_of(category_starts[..], u32(r))) or Cn
+    return Category.from_ordinal(start_of(category_starts[..], r as u32)) or Cn
 }
 
 /// Whether r is a combining mark (categories Mn, Mc and Me).
@@ -200,7 +200,7 @@ pub fn is_assigned(r: rune) -> bool {
 /// punctuation), "Inherited" for marks that take the script of their
 /// base, and "Unknown" for a code point without one.
 pub fn script(r: rune) -> string {
-    return script_names[size(start_of(script_starts[..], u32(r)))].copy()
+    return script_names[start_of(script_starts[..], r as u32) as size].copy()
 }
 
 /// Whether r belongs to the named script, as script names it.

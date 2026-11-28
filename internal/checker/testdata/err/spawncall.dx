@@ -38,7 +38,7 @@ fn main() {
     let wg = sync.wait_group()
     spawn wg.done()                 // ERROR "spawn cannot start a task on a built-in method"
     spawn print("hello")            // ERROR "spawn"
-    spawn int(3)                    // ERROR "spawn starts a task on a call of a function or a method"
+    spawn 3 as int                    // ERROR "spawn starts a task on a call of a function or a method"
     spawn fn() { print("task") }()  // ERROR "spawn takes the closure itself, not a call of it"
     // What is allowed.
     spawn each(3, out.copy())

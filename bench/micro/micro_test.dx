@@ -138,10 +138,10 @@ fn words(n: int) -> List[string] {
     let ws = words(1000)
     for _ in 0..n {
         let mut m = Map[string, int]()
-        for i in 0..ws.len() { m.insert((ws.get(i) or "").copy(), int(i)) }
+        for i in 0..ws.len() { m.insert((ws.get(i) or "").copy(), i as int) }
         let mut hits = 0
         for i in 0..ws.len() { if m.contains(ws.get(i) or "") { hits += 1 } }
-        if size(hits) != ws.len() { panic("map") }
+        if hits as size != ws.len() { panic("map") }
     }
 }
 
@@ -236,7 +236,7 @@ fn bench_text(n: size) -> string {
     let mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[size(state >> 33) % words.len()])
+        sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
     return sb.into_string()

@@ -51,7 +51,7 @@ pub fn split_host_port(addr: string) -> Option[(string, string)] {
     let mut n = 0
     for i in 0..port.len() {
         if port[i] < '0' || port[i] > '9' { return None }
-        n = n * 10 + int(port[i] - '0')
+        n = n * 10 + (port[i] - '0') as int
     }
     if n > 65535 { return None }
     return Some((host, port))
@@ -87,7 +87,7 @@ pub struct Conn { }
 /// last one: 5 ms after none, then twice as long each time, a second
 /// at most.
 pub fn retry_pause(last: time.Duration) -> time.Duration {
-    if last <= time.Duration(0) { return 5 * time.millisecond }
+    if last <= 0 as time.Duration { return 5 * time.millisecond }
     if last >= time.second / 2 { return time.second }
     return last * 2
 }
@@ -98,7 +98,7 @@ pub fn retry_pause(last: time.Duration) -> time.Duration {
 /// ends the loop: Cancelled once the stop channel has fired, which is
 /// noticed between two tries, or whatever says the listener is broken.
 pub fn (l: Listener) accept_retry() -> Result[Conn, io.Error] {
-    let mut pause = time.Duration(0)
+    let mut pause = 0 as time.Duration
     loop {
         match l.accept() {
             Ok(c)  => return Ok(c)

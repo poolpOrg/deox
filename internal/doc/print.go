@@ -360,6 +360,13 @@ func exprText(e ast.Expr) (string, bool) {
 		if !ok {
 			break
 		}
+		if e.As {
+			v, ok := exprText(e.Args[0].Value)
+			if !ok {
+				return "...", false
+			}
+			return v + " as " + fun, true
+		}
 		var args []string
 		for _, a := range e.Args {
 			v, ok := exprText(a.Value)

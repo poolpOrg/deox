@@ -104,7 +104,7 @@ fn (v: Od) scale(k: f32) -> Od {
 }
 
 fn (v: Od) unscale(k: f64) -> Od {
-    return Od{ x: v.x / f32(k) }
+    return Od{ x: v.x / k as f32 }
 }
 
 struct Pt {
@@ -124,8 +124,8 @@ fn (c: Cnt) scale(k: int) -> Cnt {
 }
 
 fn scalars(v: Sc, k: f64, p: Pt, a: Vec, o: Od, c: Cnt) {
-    discard v * k                                   // ERROR "Sc is scaled by f32, its scale's parameter, not f64; convert the number: v * f32(k)"
-    discard k * v                                   // ERROR "Sc is scaled by f32, its scale's parameter, not f64; convert the number: f32(k) * v"
+    discard v * k                                   // ERROR "Sc is scaled by f32, its scale's parameter, not f64; convert the number: v * k as f32"
+    discard k * v                                   // ERROR "Sc is scaled by f32, its scale's parameter, not f64; convert the number: k as f32 * v"
     discard k / v                                   // ERROR "k / v: unscale divides a Sc by a number, v / k, and nothing divides a number by a Sc; call the method k / v stands for"
     discard v / 2.0                                 // ERROR "Sc has scale but no unscale, so v / 2.0 is not defined on it; a method fn (v: Sc) unscale(k: f32) -> Sc defines v / k, a division in each part"
     discard v % 2.0                                 // ERROR "v % 2.0: a number scales a Sc with * and divides it with /, and % has no one meaning between them; call a method for the remainder you mean"

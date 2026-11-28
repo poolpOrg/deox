@@ -36,7 +36,7 @@ struct Holder {
     n: int
 }
 
-fn bump(n: mut int, by: string) { n += int(by.len()) }
+fn bump(n: mut int, by: string) { n += by.len() as int }
 
 // The walk copies the next handle before it lets go of the current one.
 fn last(head: ref mut Node) -> string {

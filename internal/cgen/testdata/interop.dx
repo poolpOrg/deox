@@ -80,7 +80,7 @@ fn fuzz(seed: u64, count: size, file: string) -> Result[(), Error] {
     let mut raw_rejected: size = 0
     for _ in 0..count {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        let at = size(state >> 33) % file.len()
+        let at = (state >> 33) as size % file.len()
         let byte = u8.truncate(state >> 24)
         let mut sb = strbuf()
         sb.push(file[..at])
@@ -136,7 +136,7 @@ fn run(args: List[string]) -> Result[(), Error] {
     if cmd == "fuzz" && args.len() == 5 {
         let seed = strings.parse_int(args.get(2) or "") or return Err(Problem{ why: "the seed is not a number" })
         let count = strings.parse_int(args.get(3) or "") or return Err(Problem{ why: "the count is not a number" })
-        return fuzz(u64(seed), size(count), os.read_file(args.get(4) or "")?)
+        return fuzz(seed as u64, count as size, os.read_file(args.get(4) or "")?)
     }
     return Err(Problem{ why: "usage: interop pack FORMAT LEVEL IN OUT | unpack FORMAT IN OUT | fuzz SEED COUNT IN" })
 }

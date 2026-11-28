@@ -12,7 +12,7 @@
 
 /// The time since a reading of now().
 pub fn since(start: int) -> Duration {
-    return Duration(now() - start)
+    return (now() - start) as Duration
 }
 
 /// Seconds since the Unix epoch.
@@ -22,7 +22,7 @@ pub fn unix() -> int {
 
 /// Parks the task for d; other tasks keep running.
 pub fn sleep(d: Duration) {
-    sleep_ns(int(d))
+    sleep_ns(d as int)
 }
 
 /// Seconds east of UTC in the local zone at the Unix time secs.

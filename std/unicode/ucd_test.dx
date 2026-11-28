@@ -65,24 +65,24 @@ fn random_text(x: mut Xor) -> string {
         if kind == 0 {
             sb.push_byte(u8.truncate(x.next()))
         } else if kind == 1 {
-            sb.push_rune(rune(u32(0x300 + x.below(0x70))))
+            sb.push_rune((0x300 + x.below(0x70)) as u32 as rune)
         } else if kind == 2 {
-            sb.push_rune(rune(u32(0x1100 + x.below(0x100))))
+            sb.push_rune((0x1100 + x.below(0x100)) as u32 as rune)
         } else if kind == 3 {
-            sb.push_rune(rune(u32(0xAC00 + x.below(11172))))
+            sb.push_rune((0xAC00 + x.below(11172)) as u32 as rune)
         } else if kind == 4 {
-            sb.push_rune(rune(u32(0x1F1E6 + x.below(26))))
+            sb.push_rune((0x1F1E6 + x.below(26)) as u32 as rune)
         } else if kind == 5 {
-            sb.push_rune(rune(u32(0x1F300 + x.below(0x400))))
+            sb.push_rune((0x1F300 + x.below(0x400)) as u32 as rune)
         } else if kind == 6 {
-            sb.push_rune(rune(u32(0x200D)))
+            sb.push_rune(0x200D as u32 as rune)
         } else if kind == 7 {
-            sb.push_rune(rune(u32(0xC0 + x.below(0x2000))))
+            sb.push_rune((0xC0 + x.below(0x2000)) as u32 as rune)
         } else if kind == 8 {
-            let c = u32(x.below(0x110000))
-            if c < 0xD800 || c > 0xDFFF { sb.push_rune(rune(c)) }
+            let c = x.below(0x110000) as u32
+            if c < 0xD800 || c > 0xDFFF { sb.push_rune(c as rune) }
         } else {
-            sb.push_byte(u8(32 + x.below(95)))
+            sb.push_byte((32 + x.below(95)) as u8)
         }
     }
     return sb.into_string()
@@ -99,7 +99,7 @@ fn random_text(x: mut Xor) -> string {
             assert(is_normalized(n, f), f"round {round}: the normal form is not normalised")
             assert(is_normalized(s, f) == (n == s), f"round {round}: is_normalized disagrees with normalize")
             // Cut anywhere, a Normalizer gives the same.
-            let cut = size(x.below(u64(s.len()) + 1))
+            let cut = x.below(s.len() as u64 + 1) as size
             let mut z = normalizer(f)
             let mut sb = strbuf()
             sb.push(z.write(s[..cut]))
@@ -128,8 +128,8 @@ fn random_text(x: mut Xor) -> string {
     let mut sb = strbuf()
     sb.push("a")
     for i in 0..100000 {
-        sb.push_rune(rune(u32(0x301)))
-        sb.push_rune(rune(u32(0x323)))
+        sb.push_rune(0x301 as u32 as rune)
+        sb.push_rune(0x323 as u32 as rune)
     }
     let n = nfd(sb.into_string())
     assert(n.len() == 1 + 400000, "nothing is lost")
@@ -152,7 +152,7 @@ fn random_text(x: mut Xor) -> string {
 @test fn widths() {
     assert(width("") == 0 && width("hello") == 5, "ASCII")
     assert(width("日本語") == 6 && width("ｱ") == 1 && width("Ａ") == 2, "wide, halfwidth and fullwidth")
-    assert(width("e\u{301}") == 1 && rune_width(rune(u32(0x301))) == 0, "a combining mark takes no column")
+    assert(width("e\u{301}") == 1 && rune_width(0x301 as u32 as rune) == 0, "a combining mark takes no column")
     assert(width("\u{1112}\u{1161}\u{11AB}") == 2 && width("\u{D55C}") == 2, "Hangul, composed or not")
     assert(width("👨\u{200D}👩\u{200D}👧") == 2 && width("🇫🇷") == 2 && width("👍🏽") == 2, "one picture each")
     assert(width("\u{A9}") == 1 && width("❤") == 1 && width("❤\u{FE0F}") == 2, "text or emoji presentation")
@@ -161,8 +161,8 @@ fn random_text(x: mut Xor) -> string {
 }
 
 @test fn case_folding() {
-    assert(fold('A') == 'a' && fold('ß') == 'ß' && u32(fold(rune(u32(0x1E9E)))) == 0xDF, "simple folding keeps one code point")
-    assert(u32(fold(rune(u32(0xAB70)))) == 0x13A0 && u32(fold(rune(u32(0x3C2)))) == 0x3C3, "Cherokee folds upwards; final sigma to sigma")
+    assert(fold('A') == 'a' && fold('ß') == 'ß' && fold(0x1E9E as u32 as rune) as u32 == 0xDF, "simple folding keeps one code point")
+    assert(fold(0xAB70 as u32 as rune) as u32 == 0x13A0 && fold(0x3C2 as u32 as rune) as u32 == 0x3C3, "Cherokee folds upwards; final sigma to sigma")
     assert(fold_string("Straße") == "strasse" && fold_string("\u{FB01}N") == "fin", "full folding")
     assert(fold_string("ΌΣΟΣ") == "όσοσ" && fold_string("İ") == "i\u{307}", "Greek, and the dotted capital I")
     assert(caseless_equal("STRASSE", "straße") && !equal_fold("STRASSE", "straße"), "which simple folding cannot match")
@@ -173,9 +173,9 @@ fn random_text(x: mut Xor) -> string {
     // Every rune of a case orbit has the same fold, and the fold is in
     // the orbit.
     for x in 0..0x110000 {
-        let c = u32(x)
+        let c = x as u32
         if c >= 0xD800 && c <= 0xDFFF { continue }
-        let r = rune(c)
+        let r = c as rune
         let f = fold(r)
         assert(fold(f) == f, f"U+{c:04X}: the fold folds again")
         let mut o = simple_fold(r)
@@ -193,8 +193,8 @@ fn random_text(x: mut Xor) -> string {
 @test fn categories_and_scripts() {
     assert(category('A').name() == "Lu" && category('a').name() == "Ll" && category('1').name() == "Nd", "ASCII")
     assert(category('€').name() == "Sc" && category(' ').name() == "Zs" && category('\n').name() == "Cc", "currency, space, control")
-    assert(category(rune(u32(0x301))).name() == "Mn" && is_mark(rune(u32(0x301))) && !is_mark('a'), "marks")
-    assert(category(rune(u32(0x378))).name() == "Cn" && !is_assigned(rune(u32(0x378))) && is_assigned(rune(u32(0xE000))), "unassigned and private use")
+    assert(category(0x301 as u32 as rune).name() == "Mn" && is_mark(0x301 as u32 as rune) && !is_mark('a'), "marks")
+    assert(category(0x378 as u32 as rune).name() == "Cn" && !is_assigned(0x378 as u32 as rune) && is_assigned(0xE000 as u32 as rune), "unassigned and private use")
     assert(script('a') == "Latin" && script('я') == "Cyrillic" && script('語') == "Han" && script('1') == "Common", "scripts")
-    assert(script(rune(u32(0x301))) == "Inherited" && script(rune(u32(0x378))) == "Unknown" && in_script('ω', "Greek"), "inherited and unknown")
+    assert(script(0x301 as u32 as rune) == "Inherited" && script(0x378 as u32 as rune) == "Unknown" && in_script('ω', "Greek"), "inherited and unknown")
 }

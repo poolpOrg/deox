@@ -261,7 +261,7 @@ func TestCoverCount(t *testing.T) {
 	for _, l := range lines {
 		counts[strings.TrimSpace(strings.Split(text[l.l0-1], "//")[0])+"@"+strconv.Itoa(l.c0)] = l.count
 	}
-	for at, want := range map[string]int{"match op {@9": 2, "Add  => n += 1@21": 2, "return Some(int(s[0]) - 48)@5": 2} {
+	for at, want := range map[string]int{"match op {@9": 2, "Add  => n += 1@21": 2, "return Some(s[0] as int - 48)@5": 2} {
 		if got, ok := counts[at]; !ok || got != want {
 			t.Errorf("the block at %q ran %d times (found %v), want %d", at, got, ok, want)
 		}

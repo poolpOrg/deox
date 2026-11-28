@@ -598,11 +598,11 @@ fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
         x = *ffi.as_ptr[ffi.c_int](a)
         y = *ffi.as_ptr[ffi.c_int](b)
     }
-    let label = f"{int(x)} against {int(y)}"
-    if label.len() == 0 { return ffi.c_int(0) }
-    if x < y { return ffi.c_int(-1) }
-    if x > y { return ffi.c_int(1) }
-    return ffi.c_int(0)
+    let label = f"{x as int} against {y as int}"
+    if label.len() == 0 { return 0 as ffi.c_int }
+    if x < y { return -1 as ffi.c_int }
+    if x > y { return 1 as ffi.c_int }
+    return 0 as ffi.c_int
 }
 
 extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
@@ -610,7 +610,7 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(
 @test fn c_calls_back() {
     let mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
     unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
-    assert(int(xs[0]) == 1 && int(xs[7]) == 8, "sorted through a callback")
+    assert(xs[0] as int == 1 && xs[7] as int == 8, "sorted through a callback")
 }
 
 fn down(n: int, low: mut size) -> int {
@@ -626,7 +626,7 @@ fn down(n: int, low: mut size) -> int {
     let before = runtime.stack_remaining()
     down(64, &low)
     let cost = (before - low) / 64 + 1
-    let deep = runtime.with_stack_get(16 << 20, fn() => int(runtime.stack_remaining() / 4 * 3 / cost))
+    let deep = runtime.with_stack_get(16 << 20, fn() => (runtime.stack_remaining() / 4 * 3 / cost) as int)
     assert(deep > 10000, f"16 MiB hold {deep} levels of {cost} bytes")
     let mut at_bottom: size = 0
     assert(runtime.with_stack_get(16 << 20, fn() => down(deep, &at_bottom)) == deep, "as deep as that")

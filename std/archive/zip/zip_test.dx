@@ -41,7 +41,7 @@ fn same(got: string, want: string) {
 // sum is a short fingerprint of a member's bytes.
 fn sum(data: string) -> string {
     let mut acc: u64 = 0
-    for i in 0..data.len() { acc = u64.wrapping_add(acc, u64(data[i]) * u64(i + 1)) }
+    for i in 0..data.len() { acc = u64.wrapping_add(acc, data[i] as u64 * (i + 1) as u64) }
     return f"{data.len()}:{acc}"
 }
 
@@ -201,8 +201,8 @@ fn twice() -> string {
     let entry = good[cd..eocd]
     let mut end = strbuf()
     end.push("PK\x05\x06\x00\x00\x00\x00\x02\x00\x02\x00")
-    binary.push_u32_le(&end, u32(2 * entry.len()))
-    binary.push_u32_le(&end, u32(cd))
+    binary.push_u32_le(&end, (2 * entry.len()) as u32)
+    binary.push_u32_le(&end, cd as u32)
     end.push("\x00\x00")
     return good[..cd] + entry + entry + end.into_string()
 }
@@ -335,7 +335,7 @@ fn fuzz_inputs() -> Result[List[string], Error] {
             for flip in [0xFF, 0x80, 0x01] {
                 let mut bad = strbuf()
                 bad.push(good[..i])
-                bad.push_byte(good[i] ^ u8(flip))
+                bad.push_byte(good[i] ^ flip as u8)
                 bad.push(good[i + 1..])
                 discard survive(bad.into_string())
                 runs += 1
@@ -358,7 +358,7 @@ struct Rng {
 
 fn (g: mut Rng) next(n: size) -> size {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
-    return size(g.state >> 33) % n
+    return (g.state >> 33) as size % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.
@@ -390,7 +390,7 @@ fn mutate(g: mut Rng, good: string) -> string {
                     0 => u8.truncate(g.next(256))
                     1 => 0xFF
                     2 => 0
-                    _ => bytes[at] ^ u8(1 << g.next(8))
+                    _ => bytes[at] ^ (1 << g.next(8)) as u8
                 }
             }
             for i in 0..n { sb.push_byte(bytes[i]) }
@@ -470,7 +470,7 @@ fn summary(a: Archive) -> string {
     let inner = unhex(by_zip)
     os.write_file(dir + "/wrapped", "front matter" + inner + "and what follows")?
     let whole = os.open(dir + "/wrapped")?
-    let a = read_from(io.section(whole, 12, u64(inner.len())), u64(inner.len()))?
+    let a = read_from(io.section(whole, 12, inner.len() as u64), inner.len() as u64)?
     assert(summary(a) == summary(read(inner)?), "a section of a file")
     // The file is cut short after it was opened: reading a member is
     // an error, as is opening what is left.

@@ -107,7 +107,7 @@ func TestStaticTableCompiles(t *testing.T) {
 	for i := 0; i < 3000; i++ {
 		fmt.Fprintf(&src, "    (%d, %d, %d, %d),\n", i*10, i*10+5, i%3, -i)
 	}
-	src.WriteString("]\n\nfn main() {\n    let mut sum: i64 = 0\n    for row in table[..] {\n        let (lo, hi, kind, delta) = row\n        sum += i64(hi - lo) + i64(kind) + i64(delta)\n    }\n    print(f\"{sum}\")\n}\n")
+	src.WriteString("]\n\nfn main() {\n    let mut sum: i64 = 0\n    for row in table[..] {\n        let (lo, hi, kind, delta) = row\n        sum += (hi - lo) as i64 + kind as i64 + delta as i64\n    }\n    print(f\"{sum}\")\n}\n")
 	start := time.Now()
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "table.dx", []byte(src.String()))
 	if len(errs) > 0 {
@@ -161,7 +161,7 @@ func TestStaticAcrossPackages(t *testing.T) {
 	files := map[string]string{
 		"deox.mod": "module example.com/tables\n",
 		"tab/tab.dx": `pub let scale: int = 3
-pub let rows: [3](u32, i8) = [(1, -1), (2, -2), (u32(scale), -3)]
+pub let rows: [3](u32, i8) = [(1, -1), (2, -2), (scale as u32, -3)]
 pub let names: [3]string = ["one", "two", "three"]
 pub let mut hits: [2]int = [0, 0]
 
@@ -180,7 +180,7 @@ fn main() {
     let mut sum: u32 = 0
     for row in rows[..] {
         let (n, neg) = row
-        sum += n + u32(-neg)
+        sum += n + -neg as u32
     }
     for row in tab.rows[..] {
         let (n, _) = row

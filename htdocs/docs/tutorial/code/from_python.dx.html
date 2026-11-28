@@ -94,7 +94,7 @@ fn main() -&gt; Result[(), Error] {
 
     for i in 0..5 { total += i }
     for v in xs { total += v }
-    for (i, v) in enumerate(xs.copy().into_iter()) { total += int(i) * v }
+    for (i, v) in enumerate(xs.copy().into_iter()) { total += i as int * v }
     while total &gt; 100 { total -= 10 }
 
     let pair = (1, "one")
@@ -139,7 +139,7 @@ fn main() -&gt; Result[(), Error] {
 }
 
 fn dial(addr: string, timeout: int = 30) -&gt; int {
-    return int(addr.len()) + timeout
+    return addr.len() as int + timeout
 }
 
 fn total(xs: ..int) -&gt; int {

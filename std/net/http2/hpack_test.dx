@@ -57,9 +57,9 @@ fn bytes(digits: string) -> string {
             0x7fffffff,
         ] {
             let mut sb = strbuf()
-            write_int(&sb, 0, u8(n), size(v))
+            write_int(&sb, 0, n as u8, v as size)
             let wire = sb.into_string()
-            assert((read_int(wire, 0, u8(n)) or panic("round trip")) == (size(v), wire.len()), f"{v} with a prefix of {n} bits")
+            assert((read_int(wire, 0, n as u8) or panic("round trip")) == (v as size, wire.len()), f"{v} with a prefix of {n} bits")
         }
     }
     // What is no integer: one that never ends, one that ends the block,
@@ -85,7 +85,7 @@ fn bytes(digits: string) -> string {
 @test fn huffman_round_trips_and_refuses_bad_padding() {
     let h = huffman()
     let mut all = strbuf()
-    for b in 0..256 { all.push_byte(u8(b)) }
+    for b in 0..256 { all.push_byte(b as u8) }
     let texts = [
         "",
         "a",
@@ -219,15 +219,15 @@ fn bytes(digits: string) -> string {
     for round in 0..300 {
         let mut fields = List[Field]()
         for _ in 0..r.between(1, 12) {
-            let name = names[size(r.below(10))]
+            let name = names[r.below(10) as size]
             let mut value = strbuf()
-            for _ in 0..r.below(if name == "x-long" { 5000 } else { 30 }) { value.push_byte(u8(r.between(32, 126))) }
+            for _ in 0..r.below(if name == "x-long" { 5000 } else { 30 }) { value.push_byte(r.between(32, 126) as u8) }
             // A value from a few, so that entries repeat and are found.
             let v = if r.chance(0.5) { f"v{r.below(4)}" } else { value.into_string() }
             fields.push(Field{ name: name.copy(), value: v, sensitive: name == "authorization" })
         }
         if round % 37 == 5 {
-            let n = size(r.below(4097))
+            let n = r.below(4097) as size
             e.resize(n)
         }
         let wire = e.encode(fields)

@@ -145,14 +145,14 @@ enum Many {
 
 fn main() {
     let s = Shape.Empty
-    let a = int(s)                                  // ERROR "Shape has no ordinals: its variant Circle carries a payload"
+    let a = s as int                                  // ERROR "Shape has no ordinals: its variant Circle carries a payload"
     let b = Shape.from_ordinal(1)                   // ERROR "ordinals are for payload-free enums"
     let c = Shape.count()                           // ERROR "ordinals are for payload-free enums"
     let m = Many.V129
-    let d = i8(m)                                   // ERROR "Many has 130 variants and its ordinals do not fit in i8, which holds up to 127"
-    let e = u8(m)
-    let f = f64(Op.Add)                             // ERROR "cannot convert Op to f64; an enum's ordinal is an integer"
-    let g = Op(1)                                   // ERROR "cannot convert to Op; write Op.from_ordinal(n)"
+    let d = m as i8                                   // ERROR "Many has 130 variants and its ordinals do not fit in i8, which holds up to 127"
+    let e = m as u8
+    let f = Op.Add as f64                             // ERROR "cannot convert Op to f64; an enum's ordinal is an integer"
+    let g = 1 as Op                                   // ERROR "cannot convert to Op; write Op.from_ordinal(n)"
     let h = Op.from_ordinal("one")                  // ERROR "Op.from_ordinal takes an integer, not a value of type string"
     let i = Op.from_ordinal(1.5)                    // ERROR "Op.from_ordinal takes an integer"
     let j = Op.from_ordinal()                       // ERROR "Op.from_ordinal takes one integer"

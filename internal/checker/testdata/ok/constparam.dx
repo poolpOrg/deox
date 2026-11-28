@@ -26,7 +26,7 @@ fn describe[N: size](xs: [N]int) -> string {
     let scale = fn(k: size) -> size => k * N
     let mut copy = zeroed[N]()
     fill(&copy)
-    return f"{N} {half} {big} {scale(3)} {copy.len()} {copy[N - 1]} {int(N) + total(xs)}"
+    return f"{N} {half} {big} {scale(3)} {copy.len()} {copy[N - 1]} {N as int + total(xs)}"
 }
 
 fn main() {

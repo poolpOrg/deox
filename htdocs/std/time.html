@@ -45,12 +45,12 @@ Leap-second records are read past and not applied: instants are
 Unix time, as everywhere else in this package.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#nanosecond"><code>pub let nanosecond: Duration = Duration(1)</code></a></li>
-<li><a href="#microsecond"><code>pub let microsecond: Duration = Duration(1000)</code></a></li>
-<li><a href="#millisecond"><code>pub let millisecond: Duration = Duration(1000000)</code></a></li>
-<li><a href="#second"><code>pub let second: Duration = Duration(1000000000)</code></a></li>
-<li><a href="#minute"><code>pub let minute: Duration = Duration(60000000000)</code></a></li>
-<li><a href="#hour"><code>pub let hour: Duration = Duration(3600000000000)</code></a></li>
+<li><a href="#nanosecond"><code>pub let nanosecond: Duration = 1 as Duration</code></a></li>
+<li><a href="#microsecond"><code>pub let microsecond: Duration = 1000 as Duration</code></a></li>
+<li><a href="#millisecond"><code>pub let millisecond: Duration = 1000000 as Duration</code></a></li>
+<li><a href="#second"><code>pub let second: Duration = 1000000000 as Duration</code></a></li>
+<li><a href="#minute"><code>pub let minute: Duration = 60000000000 as Duration</code></a></li>
+<li><a href="#hour"><code>pub let hour: Duration = 3600000000000 as Duration</code></a></li>
 <li><a href="#millis"><code>pub fn millis(ns: int) -&gt; int</code></a></li>
 <li><a href="#hours"><code>pub fn hours(n: int) -&gt; Duration</code></a></li>
 <li><a href="#minutes"><code>pub fn minutes(n: int) -&gt; Duration</code></a></li>
@@ -143,22 +143,22 @@ Unix time, as everywhere else in this package.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="nanosecond"><a href="#nanosecond">let nanosecond</a></h3>
-<pre>pub let nanosecond: <a href="#Duration">Duration</a> = Duration(1)</pre>
+<pre>pub let nanosecond: <a href="#Duration">Duration</a> = 1 as Duration</pre>
 <p>One nanosecond, the unit a Duration counts.</p>
 <h3 id="microsecond"><a href="#microsecond">let microsecond</a></h3>
-<pre>pub let microsecond: <a href="#Duration">Duration</a> = Duration(1000)</pre>
+<pre>pub let microsecond: <a href="#Duration">Duration</a> = 1000 as Duration</pre>
 <p>One microsecond: 1000 nanoseconds.</p>
 <h3 id="millisecond"><a href="#millisecond">let millisecond</a></h3>
-<pre>pub let millisecond: <a href="#Duration">Duration</a> = Duration(1000000)</pre>
+<pre>pub let millisecond: <a href="#Duration">Duration</a> = 1000000 as Duration</pre>
 <p>One millisecond: a million nanoseconds.</p>
 <h3 id="second"><a href="#second">let second</a></h3>
-<pre>pub let second: <a href="#Duration">Duration</a> = Duration(1000000000)</pre>
+<pre>pub let second: <a href="#Duration">Duration</a> = 1000000000 as Duration</pre>
 <p>One second: 10^9 nanoseconds.</p>
 <h3 id="minute"><a href="#minute">let minute</a></h3>
-<pre>pub let minute: <a href="#Duration">Duration</a> = Duration(60000000000)</pre>
+<pre>pub let minute: <a href="#Duration">Duration</a> = 60000000000 as Duration</pre>
 <p>One minute.</p>
 <h3 id="hour"><a href="#hour">let hour</a></h3>
-<pre>pub let hour: <a href="#Duration">Duration</a> = Duration(3600000000000)</pre>
+<pre>pub let hour: <a href="#Duration">Duration</a> = 3600000000000 as Duration</pre>
 <p>One hour.</p>
 <h2>Functions</h2>
 <h3 id="millis"><a href="#millis">fn millis</a></h3>

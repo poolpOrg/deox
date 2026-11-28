@@ -35,7 +35,7 @@ pub fn grade(n: int) -> string {
 /// Blocks written on one line.
 pub fn digit(s: string) -> Option[int] {
     if s.len() != 1 || s[0] < '0' || s[0] > '9' { return None }  // cov: +1 +1
-    return Some(int(s[0]) - 48)                                  // cov: +1
+    return Some(s[0] as int - 48)                                // cov: +1
 }
 
 /// Match arms without braces, and one with.

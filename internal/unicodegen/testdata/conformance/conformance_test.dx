@@ -20,7 +20,7 @@ fn text_of(s: string) -> string {
     let mut it = strings.fields(s)
     while let Some(w) = it.next() {
         let c = strings.parse_int_base(w, 16) or panic(f"bad code point {w}")
-        sb.push_rune(rune(u32(c)))
+        sb.push_rune(c as u32 as rune)
     }
     return sb.into_string()
 }
@@ -30,7 +30,7 @@ fn hex_of(s: string) -> string {
     let mut i: size = 0
     while i < s.len() {
         let (r, n) = unicode.decode_rune(s, i)
-        sb.push(f"{u32(r):04X} ")
+        sb.push(f"{r as u32:04X} ")
         i += n
     }
     return sb.into_string()
@@ -94,35 +94,35 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         let cols = strings.split(line, ";")
         assert(cols.len() >= 5, f"line {number}: fewer than five columns")
         let mut c = List[string]()
-        for k in 0..5 { c.push(text_of(cols[size(k)])) }
+        for k in 0..5 { c.push(text_of(cols[k as size])) }
         if part1 {
             let (r, _) = unicode.decode_rune(c[0], 0)
-            discard listed.insert(u32(r))
+            discard listed.insert(r as u32)
         }
         // NFC: c2 == toNFC(c1) == toNFC(c2) == toNFC(c3); c4 == toNFC(c4) == toNFC(c5)
-        for k in 0..3 { bad += expect(number, c[size(k)], unicode.Form.Nfc, c[1]) }
-        for k in 3..5 { bad += expect(number, c[size(k)], unicode.Form.Nfc, c[3]) }
+        for k in 0..3 { bad += expect(number, c[k as size], unicode.Form.Nfc, c[1]) }
+        for k in 3..5 { bad += expect(number, c[k as size], unicode.Form.Nfc, c[3]) }
         // NFD: c3 == toNFD(c1) == toNFD(c2) == toNFD(c3); c5 == toNFD(c4) == toNFD(c5)
-        for k in 0..3 { bad += expect(number, c[size(k)], unicode.Form.Nfd, c[2]) }
-        for k in 3..5 { bad += expect(number, c[size(k)], unicode.Form.Nfd, c[4]) }
+        for k in 0..3 { bad += expect(number, c[k as size], unicode.Form.Nfd, c[2]) }
+        for k in 3..5 { bad += expect(number, c[k as size], unicode.Form.Nfd, c[4]) }
         // NFKC: c4 == toNFKC of all five. NFKD: c5 == toNFKD of all five.
         for k in 0..5 {
-            bad += expect(number, c[size(k)], unicode.Form.Nfkc, c[3])
-            bad += expect(number, c[size(k)], unicode.Form.Nfkd, c[4])
+            bad += expect(number, c[k as size], unicode.Form.Nfkc, c[3])
+            bad += expect(number, c[k as size], unicode.Form.Nfkd, c[4])
         }
         lines += 1
         if bad > 20 { panic("too many failures") }
     }
     let mut others: size = 0
     for x in 0..0x110000 {
-        let cp = u32(x)
+        let cp = x as u32
         if cp >= 0xD800 && cp <= 0xDFFF { continue }
         if listed.contains(cp) { continue }
         let mut sb = strbuf()
-        sb.push_rune(rune(cp))
+        sb.push_rune(cp as rune)
         let s = sb.into_string()
         for k in 0..4 {
-            let f = form(size(k))
+            let f = form(k as size)
             if unicode.normalize(s, f) != s || !unicode.is_normalized(s, f) {
                 print(f"U+{cp:04X} is not in Part 1 and {form_name(f)} changes it")
                 bad += 1
@@ -157,8 +157,8 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
                 }
             } else if w != "×" {
                 let c = strings.parse_int_base(w, 16) or panic(f"line {number}: bad code point {w}")
-                sb.push_rune(rune(u32(c)))
-                cluster.push_rune(rune(u32(c)))
+                sb.push_rune(c as u32 as rune)
+                cluster.push_rune(c as u32 as rune)
             }
         }
         let s = sb.into_string()
@@ -181,7 +181,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
 
 fn sum(h: u64, s: string) -> u64 {
     let mut x = h
-    for i in 0..s.len() { x = u64.wrapping_mul(x ^ u64(s[i]), 0x100000001b3) }
+    for i in 0..s.len() { x = u64.wrapping_mul(x ^ s[i] as u64, 0x100000001b3) }
     // A separator, so that "a" "bc" and "ab" "c" differ.
     return u64.wrapping_mul(x ^ 0xFF, 0x100000001b3)
 }
@@ -195,12 +195,12 @@ let basis: u64 = 0xcbf29ce484222325
         for c in block..block + 256 {
             if c >= 0xD800 && c <= 0xDFFF { continue }
             let mut sb = strbuf()
-            sb.push_rune(rune(c))
+            sb.push_rune(c as rune)
             let s = sb.into_string()
-            for k in 0..4 { sums[size(k)] = sum(sums[size(k)], unicode.normalize(s, form(size(k)))) }
+            for k in 0..4 { sums[k as size] = sum(sums[k as size], unicode.normalize(s, form(k as size))) }
             sums[4] = sum(sums[4], unicode.fold_string(s))
-            if unicode.is_assigned(rune(c)) { sums[5] = sum(sums[5], f"{unicode.rune_width(rune(c))}") }
-            sums[6] = sum(sums[6], f"{unicode.category(rune(c)).name()} {unicode.script(rune(c))}")
+            if unicode.is_assigned(c as rune) { sums[5] = sum(sums[5], f"{unicode.rune_width(c as rune)}") }
+            sums[6] = sum(sums[6], f"{unicode.category(c as rune).name()} {unicode.script(c as rune)}")
         }
         print(f"cp {block:06x} {sums[0]:016x} {sums[1]:016x} {sums[2]:016x} {sums[3]:016x} {sums[4]:016x} {sums[5]:016x} {sums[6]:016x}")
         block += 256
@@ -215,11 +215,11 @@ let basis: u64 = 0xcbf29ce484222325
         let s = text_of(line)
         let mut sums = List[u64].filled(5, basis)
         for k in 0..4 {
-            let f = form(size(k))
+            let f = form(k as size)
             let n = unicode.normalize(s, f)
             assert(unicode.is_normalized(n, f), f"random line {number}: the {form_name(f)} form is not normalised")
             assert(unicode.is_normalized(s, f) == (n == s), f"random line {number}: is_normalized disagrees with normalize for {form_name(f)}")
-            sums[size(k)] = sum(sums[size(k)], n)
+            sums[k as size] = sum(sums[k as size], n)
         }
         sums[4] = sum(sums[4], unicode.fold_string(s))
         print(f"rand {number} {sums[0]:016x} {sums[1]:016x} {sums[2]:016x} {sums[3]:016x} {sums[4]:016x}")

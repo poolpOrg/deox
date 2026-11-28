@@ -117,12 +117,12 @@ fn main() {
     h.n += bump_box(h.copy())
     print(f"{h.n}")
     let mut xs = List.filled(3, 1)
-    xs[size(t("index", 1))] += t("value", 5)
+    xs[t("index", 1) as size] += t("value", 5)
     xs[0] += bump(&xs[0])
     xs[2] -= bump(&xs[0])
     print(f"{xs[0]} {xs[1]} {xs[2]}")
     let mut arr = [1, 2, 3]
-    arr[size(t("ai", 2))] *= t("av", 4)
+    arr[t("ai", 2) as size] *= t("av", 4)
     arr[0] += bump(&arr[0])
     print(f"{arr[0]} {arr[1]} {arr[2]}")
     let mut m = Map[string, int]()
@@ -130,7 +130,7 @@ fn main() {
     m[s("key")] += t("added", 4)
     print(f"{m["<key>"]}")
     let mut f = 1.5
-    f += f64(bump(&n)) / 1000.0
+    f += bump(&n) as f64 / 1000.0
     print(f"{f > 1.0}")
 
     print("a callee that is computed, a receiver that is made")
@@ -140,10 +140,10 @@ fn main() {
     print(f"{make_box("a").plus(1) + make_box("b").plus(2) * make_box("c").plus(3)}")
 
     print("a place passed by & and what stands beside it")
-    add_to(&xs[size(t("slot", 1))], t("amount", 9))
-    add_to(&arr[size(t("aslot", 0))], t("aamount", 2))
-    two(&xs[size(t("left", 0))], &arr[size(t("right", 1))])
-    add_to(&h.items[size(t("hslot", 2))], t("hamount", 6))
+    add_to(&xs[t("slot", 1) as size], t("amount", 9))
+    add_to(&arr[t("aslot", 0) as size], t("aamount", 2))
+    two(&xs[t("left", 0) as size], &arr[t("right", 1) as size])
+    add_to(&h.items[t("hslot", 2) as size], t("hamount", 6))
     print(f"{xs[0]} {xs[1]} {arr[0]} {h.items[2]}")
 
     print("strings and literals")
@@ -155,7 +155,7 @@ fn main() {
     print(f"{lit.a} {lit.b} {pair.0} {pair.1[1]} {pair.2}")
     n = 5
     print(f"{n + bump(&n)} {bump(&n) + n} {n * bump(&n) - n}")
-    print(f"{t("l", 1) << size(t("r", 3))} {t("m", 7) % t("d", 4)} {-t("neg", 5) + t("pos", 6)}")
+    print(f"{t("l", 1) << t("r", 3) as size} {t("m", 7) % t("d", 4)} {-t("neg", 5) + t("pos", 6)}")
     print(f"{t("c1", 1) > 0 && bump(&n) > 0 || t("never", 1) > 0} {n}")
 
     print("a variadic part and defaults")

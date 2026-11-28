@@ -103,8 +103,8 @@ fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {
 
 // The eight bytes of s at `at` as a big-endian word.
 fn word(s: string, at: size) -> u64 {
-    return (u64(s[at]) << 56) | (u64(s[at + 1]) << 48) | (u64(s[at + 2]) << 40) | (u64(s[at + 3]) << 32) |
-        (u64(s[at + 4]) << 24) | (u64(s[at + 5]) << 16) | (u64(s[at + 6]) << 8) | u64(s[at + 7])
+    return (s[at] as u64 << 56) | (s[at + 1] as u64 << 48) | (s[at + 2] as u64 << 40) | (s[at + 3] as u64 << 32) |
+        (s[at + 4] as u64 << 24) | (s[at + 5] as u64 << 16) | (s[at + 6] as u64 << 8) | s[at + 7] as u64
 }
 
 // The multiplication below, bmul, rev and mix, follows BearSSL's
@@ -220,9 +220,9 @@ fn (c: Cipher) absorb(y: mut [2]u64, data: string) {
         let mut b0: u64 = 0
         for i in 0..n - at {
             if i < 8 {
-                b1 = b1 | (u64(data[at + i]) << u64(56 - 8 * i))
+                b1 = b1 | (data[at + i] as u64 << (56 - 8 * i) as u64)
             } else {
-                b0 = b0 | (u64(data[at + i]) << u64(120 - 8 * i))
+                b0 = b0 | (data[at + i] as u64 << (120 - 8 * i) as u64)
             }
         }
         c.mix(&y, b1, b0)
@@ -236,12 +236,12 @@ fn (c: Cipher) tag(mask: string, ciphertext: string, aad: string) -> string {
     let mut y: [2]u64 = [0, 0]
     c.absorb(&y, aad)
     c.absorb(&y, ciphertext)
-    c.mix(&y, u64(aad.len()) << 3, u64(ciphertext.len()) << 3)
+    c.mix(&y, aad.len() as u64 << 3, ciphertext.len() as u64 << 3)
     let t1 = y[1] ^ word(mask, 0)
     let t0 = y[0] ^ word(mask, 8)
     let mut out = strbuf()
-    for i in 0..u64(8) { out.push_byte(u8.truncate(t1 >> (56 - 8 * i))) }
-    for i in 0..u64(8) { out.push_byte(u8.truncate(t0 >> (56 - 8 * i))) }
+    for i in 0..8 as u64 { out.push_byte(u8.truncate(t1 >> (56 - 8 * i))) }
+    for i in 0..8 as u64 { out.push_byte(u8.truncate(t0 >> (56 - 8 * i))) }
     return out.into_string()
 }
 
@@ -252,19 +252,19 @@ fn (c: Cipher) tag(mask: string, ciphertext: string, aad: string) -> string {
 // the block after it.
 fn (c: Cipher) first_block(nonce: string) -> (u64, u64) {
     if nonce.len() == nonce_size {
-        let low = (u64(nonce[8]) << 56) | (u64(nonce[9]) << 48) | (u64(nonce[10]) << 40) | (u64(nonce[11]) << 32)
+        let low = (nonce[8] as u64 << 56) | (nonce[9] as u64 << 48) | (nonce[10] as u64 << 40) | (nonce[11] as u64 << 32)
         return (word(nonce, 0), low | 1)
     }
     let mut y: [2]u64 = [0, 0]
     c.absorb(&y, nonce)
-    c.mix(&y, 0, u64(nonce.len()) << 3)
+    c.mix(&y, 0, nonce.len() as u64 << 3)
     return (y[1], y[0])
 }
 
 fn block_bytes(high: u64, low: u64) -> string {
     let mut out = strbuf()
-    for i in 0..u64(8) { out.push_byte(u8.truncate(high >> (56 - 8 * i))) }
-    for i in 0..u64(8) { out.push_byte(u8.truncate(low >> (56 - 8 * i))) }
+    for i in 0..8 as u64 { out.push_byte(u8.truncate(high >> (56 - 8 * i))) }
+    for i in 0..8 as u64 { out.push_byte(u8.truncate(low >> (56 - 8 * i))) }
     return out.into_string()
 }
 
@@ -276,8 +276,8 @@ fn block_bytes(high: u64, low: u64) -> string {
 // 12-byte nonce starts at 1.
 fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.Error] {
     let before = 16 * ((1 << 32) - (low & 0xFFFF_FFFF))
-    if u64(data.len()) <= before { return convert(c.block.ctr(block_bytes(high, low), data)) }
-    let cut = size(before)
+    if data.len() as u64 <= before { return convert(c.block.ctr(block_bytes(high, low), data)) }
+    let cut = before as size
     let head = convert(c.block.ctr(block_bytes(high, low), data[..cut]))?
     let tail = convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..]))?
     return Ok(head + tail)
@@ -290,7 +290,7 @@ fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.E
 /// overview for what a repeated nonce costs.
 pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
     if nonce.len() == 0 { return Err(aead.Error.NonceLength(got: 0)) }
-    if u64(plaintext.len()) > max_plaintext { return Err(aead.Error.TooLong) }
+    if plaintext.len() as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     // One pass of CTR from the first counter block gives the mask of
     // the tag and then the ciphertext.
     let (high, low) = c.first_block(nonce)
@@ -306,14 +306,14 @@ pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[st
     if nonce.len() == 0 { return Err(aead.Error.NonceLength(got: 0)) }
     if sealed.len() < overhead { return Err(aead.Error.TooShort(got: sealed.len())) }
     let n = sealed.len() - overhead
-    if u64(n) > max_plaintext { return Err(aead.Error.TooLong) }
+    if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     let ciphertext = sealed[..n]
     // The tag is checked first, over the ciphertext: nothing is
     // decrypted unless the message is authentic.
     let (high, low) = c.first_block(nonce)
     let mask = c.ctr32(high, low, zero_block)?
     if !hmac.equal(c.tag(mask, ciphertext, aad), sealed[n..]) { return Err(aead.Error.Authentication) }
-    let next = (low & 0xFFFF_FFFF_0000_0000) | u64(u32.wrapping_add(u32.truncate(low), 1))
+    let next = (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), 1) as u64
     return c.ctr32(high, next, ciphertext)
 }
 

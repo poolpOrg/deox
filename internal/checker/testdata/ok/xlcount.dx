@@ -80,7 +80,7 @@ fn main() {
     print(f"{h.name} {h.hits} {h.items.len()}")
 
     // A while let lets go of its subject each round and when it ends.
-    let mut i = size(0)
+    let mut i = 0 as size
     while let Some(it) = h.items.get(i) {
         print(it)
         i += 1
@@ -107,7 +107,7 @@ fn main() {
     let mut ps = List[Pair]()
     ps.push(Pair{ inner: mk(2), n: 0 })
     ps.push(Pair{ inner: mk(3), n: 0 })
-    let mut at = size(0)
+    let mut at = 0 as size
     {
         let name = ps[next(&at)].inner.name
         print(name)

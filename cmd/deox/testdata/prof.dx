@@ -120,9 +120,9 @@ fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     unsafe {
         let x = *ffi.as_ptr[ffi.c_int](a)
         let y = *ffi.as_ptr[ffi.c_int](b)
-        if x < y { return ffi.c_int(-1) }
-        if x > y { return ffi.c_int(1) }
-        return ffi.c_int(0)
+        if x < y { return -1 as ffi.c_int }
+        if x > y { return 1 as ffi.c_int }
+        return 0 as ffi.c_int
     }
 }
 
@@ -132,19 +132,19 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(
 fn sort_rounds(rounds: int) -> int {
     let mut xs = List[ffi.c_int]()
     for i in 0..4096 {
-        xs.push(ffi.c_int(0))
+        xs.push(0 as ffi.c_int)
     }
     let mut seed = 12345
     let mut sum = 0
     for r in 0..rounds {
         for i in 0..4096 {
             seed = (seed * 1103515245 + 12345) % 2147483648
-            xs[size(i)] = ffi.c_int(seed % 100000)
+            xs[i as size] = (seed % 100000) as ffi.c_int
         }
         unsafe {
             qsort(ffi.as_void[ffi.c_int](&xs[0]), 4096, 4, by_value)
         }
-        sum += int(xs[0])
+        sum += xs[0] as int
     }
     return sum
 }
@@ -168,7 +168,7 @@ fn churn(n: int) -> int {
     let mut total = 0
     for i in 0..n {
         let s = strings.repeat("y", 2000)
-        total += int(s.len())
+        total += s.len() as int
     }
     return total
 }

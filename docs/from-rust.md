@@ -42,7 +42,7 @@ which the test suite compiles.
 | `xs.iter().map(\|v\| v * 2).collect()` | `let doubled = xs.map(fn(v) => v * 2)` |
 | `for v in &xs {` | `for v in xs {` |
 | `250u8.wrapping_add(10)` | `u8.wrapping_add(250, 10)` |
-| `x as i32` (checked: `i32::try_from(x)`) | `i32(x)` |
+| `x as i32` (checked: `i32::try_from(x)`) | `x as i32`, which traps where Rust's wraps |
 | `Rc::new(Point { .. })` / `Arc::new` | `let shared = ref Point{ x: 0.0, y: 0.0 }` |
 | `Rc::clone(&shared)` | `let also = shared.copy()` |
 | `Rc<RefCell<Node>>` | `ref mut Node` |

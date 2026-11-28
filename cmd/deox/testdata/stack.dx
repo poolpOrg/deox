@@ -14,7 +14,7 @@ fn down(n: int) -> int {
 // deep carries more arguments than fit in a glance, integers and
 // floats, so that a register lost on the way down shows in the sum.
 fn deep(n: int, a: int, b: int, c: int, d: int, e: int, x: f64, y: f64) -> f64 {
-    if n == 0 { return f64(a + b + c + d + e) + x + y }
+    if n == 0 { return (a + b + c + d + e) as f64 + x + y }
     return deep(n - 1, a + 1, b + 2, c + 3, d + 4, e + 5, x + 0.5, y + 0.25) + 1.0
 }
 

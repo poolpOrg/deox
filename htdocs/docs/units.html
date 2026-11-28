@@ -165,10 +165,10 @@ multiplication by one is not compiled.</p>
 refuses it and makes every literal carry its unit. Here the unit is on
 the same line, and the literal adapts as <code>port + 1</code> already does.</p>
 <h2 id="conversions"><a href="#conversions">Conversions</a></h2>
-<p><code>T(x)</code> is the conversion of §4.4 and does not change a unit into
+<p><code>x as T</code> is the conversion of §4.4 and does not change a unit into
 another:</p>
 <ul>
-<li><code>f64[m](x)</code> with <code>x: f64</code> attaches the unit; <code>f64(d)</code> with
+<li><code>f64[m](x)</code> with <code>x: f64</code> attaches the unit; <code>d as f64</code> with
 <code>d: f64[m]</code> strips it. Both are explicit and both cost nothing.</li>
 <li><code>f64[m](n)</code> with <code>n: i32[m]</code> converts the number and keeps the unit.</li>
 <li><code>f64[m](t)</code> with <code>t: f64[s]</code> is refused.</li>
@@ -217,7 +217,7 @@ constant parameter is (§3.1), bounded by <code>unit</code>:</p>
 <pre class="code" data-lang="dx">fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] {
     let mut sum: f64[U] = 0.0
     for x in xs { sum += x }
-    return sum / f64(xs.len())               // f64[U] / f64 is f64[U]
+    return sum / xs.len() as f64               // f64[U] / f64 is f64[U]
 }
 
 struct Vec3[U: unit] {
@@ -254,7 +254,7 @@ what lets the checker see the product.</p>
 <li><strong>Named types (§3.3).</strong> <code>type Speed = f64[m/s]</code> is a distinct type
 with methods of its own, as <code>Port</code> is over <code>u16</code>. <code>+</code>, <code>-</code>, <code>%</code> and
 the comparisons keep <code>Speed</code>; <code>*</code> and <code>/</code> give the computed unit,
-unnamed, since the unit has changed, and <code>Speed(x)</code> names it again.
+unnamed, since the unit has changed, and <code>x as Speed</code> names it again.
 A plain <code>type Meters = f64</code> keeps working, and means what it means.</li>
 <li><strong>User types.</strong> Units are on built-in numbers only: a user type's
 <code>mul</code> has one type (§3.1), and cannot combine two. A user type

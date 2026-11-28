@@ -96,7 +96,7 @@ The program asks with a declaration:
 fn crc32_table() -> [256]u32 {
     let mut table = [256]u32{}
     for n in 0..size(256) {
-        let mut c = u32(n)
+        let mut c = n as u32
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         table[n] = c
     }

@@ -210,6 +210,44 @@ func TestMessages(t *testing.T) {
 	}
 }
 
+// x as T binds tighter than every binary operator and looser than a
+// prefix one, chains left to right, and leaves as a name elsewhere.
+func TestAs(t *testing.T) {
+	conv := func(e ast.Expr) *ast.CallExpr {
+		t.Helper()
+		c, ok := e.(*ast.CallExpr)
+		if !ok || !c.As {
+			t.Fatalf("not a conversion: %s", ast.Sprint(e))
+		}
+		return c
+	}
+	value := func(src string) ast.Expr {
+		t.Helper()
+		return parseOK(t, src).Decls[0].(*ast.ValueDecl).Value
+	}
+	// a + b as f64 is a + (b as f64).
+	b := value("let x = a + b as f64").(*ast.BinaryExpr)
+	conv(b.Y)
+	// -x as u8 converts -x.
+	if _, ok := conv(value("let x = -n as u8")).Args[0].Value.(*ast.UnaryExpr); !ok {
+		t.Fatal("-n as u8 should convert -n")
+	}
+	// xs.len() as int - 1 is (xs.len() as int) - 1.
+	b = value("let x = xs.len() as int - 1").(*ast.BinaryExpr)
+	conv(b.X)
+	// x as u8 as int is (x as u8) as int.
+	outer := conv(value("let x = n as u8 as int"))
+	conv(outer.Args[0].Value)
+	// A qualified, a generic and a tuple type.
+	for _, src := range []string{"let x = n as time.Duration", "let x = p as (int, string)", "let x = q as [4]u8"} {
+		conv(value(src))
+	}
+	// as stays a name where no operand comes before it.
+	if _, ok := value("let x = as + 1").(*ast.BinaryExpr); !ok {
+		t.Fatal("as should be a name in operand position")
+	}
+}
+
 // A default, a variadic part and a spread argument (SYNTAX §5b).
 func TestDefaultsAndVariadics(t *testing.T) {
 	f := parseOK(t, "fn connect(addr: string, timeout: int = 30 * second, parts: ..string) { }\nfn main() {\n    connect(a, ..xs)\n    connect(a, parts: ..xs[1..])\n    connect(a, 1, b, c)\n}")

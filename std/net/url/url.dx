@@ -85,7 +85,7 @@ pub fn parse(s: string) -> Result[Url, Error] {
     {
         let mut i: size = 0
         while i < rest.len() {
-            let r = rune(rest[i])
+            let r = rest[i] as rune
             if r == ':' {
                 if i == 0 { return Err(BadScheme("")) }
                 scheme = strings.to_lower(rest[..i])
@@ -163,7 +163,7 @@ fn is_ipv6_literal(s: string) -> bool {
 fn parse_port(s: string) -> Result[int, Error] {
     if s.len() == 0 { return Ok(0) }
     for i in 0..s.len() {
-        if !strings.is_digit(rune(s[i])) { return Err(BadPort(s.copy())) }
+        if !strings.is_digit(s[i] as rune) { return Err(BadPort(s.copy())) }
     }
     let n = strings.parse_int(s) or return Err(BadPort(s.copy()))
     if n > 65535 { return Err(BadPort(s.copy())) }
@@ -215,8 +215,8 @@ fn as_written(s: string) -> string {
         let b = s[i]
         if b <= 0x20 || b >= 0x7f {
             sb.push_byte(37)
-            sb.push_byte(hexdigit(int(b) / 16))
-            sb.push_byte(hexdigit(int(b) % 16))
+            sb.push_byte(hexdigit(b as int / 16))
+            sb.push_byte(hexdigit(b as int % 16))
         } else {
             sb.push_byte(b)
         }
@@ -345,14 +345,14 @@ fn is_unreserved(r: rune) -> bool {
 }
 
 fn hexdigit(v: int) -> u8 {
-    if v < 10 { return u8(48 + v) }
-    return u8(55 + v)
+    if v < 10 { return (48 + v) as u8 }
+    return (55 + v) as u8
 }
 
 fn hexval(r: rune) -> Option[int] {
-    if r >= '0' && r <= '9' { return Some(int(r) - 48) }
-    if r >= 'a' && r <= 'f' { return Some(int(r) - 87) }
-    if r >= 'A' && r <= 'F' { return Some(int(r) - 55) }
+    if r >= '0' && r <= '9' { return Some(r as int - 48) }
+    if r >= 'a' && r <= 'f' { return Some(r as int - 87) }
+    if r >= 'A' && r <= 'F' { return Some(r as int - 55) }
     return None
 }
 
@@ -360,15 +360,15 @@ fn escape_with(s: string, keep: string, plus: bool) -> string {
     let mut sb = strbuf()
     for i in 0..s.len() {
         let b = s[i]
-        let r = rune(b)
+        let r = b as rune
         if b < 0x80 && (is_unreserved(r) || strings.contains(keep, s[i..i + 1])) {
             sb.push_byte(b)
         } else if plus && r == ' ' {
             sb.push_byte(43)
         } else {
             sb.push_byte(37)
-            sb.push_byte(hexdigit(int(b) / 16))
-            sb.push_byte(hexdigit(int(b) % 16))
+            sb.push_byte(hexdigit(b as int / 16))
+            sb.push_byte(hexdigit(b as int % 16))
         }
     }
     return sb.into_string()
@@ -402,9 +402,9 @@ fn unescape_with(s: string, plus: bool) -> Result[string, Error] {
         let b = s[i]
         if b == 37 {
             if i + 2 >= s.len() { return Err(BadEscape(i)) }
-            let hi = hexval(rune(s[i + 1])) or return Err(BadEscape(i))
-            let lo = hexval(rune(s[i + 2])) or return Err(BadEscape(i))
-            sb.push_byte(u8(hi * 16 + lo))
+            let hi = hexval(s[i + 1] as rune) or return Err(BadEscape(i))
+            let lo = hexval(s[i + 2] as rune) or return Err(BadEscape(i))
+            sb.push_byte((hi * 16 + lo) as u8)
             i += 3
             continue
         }

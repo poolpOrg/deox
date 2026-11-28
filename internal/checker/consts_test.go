@@ -29,8 +29,8 @@ func TestExactConstants(t *testing.T) {
     let p: u128 = (1 << 127) + 1
     let q = 3 * 4 + 1
     let r: f64 = 1 << 3
-    let s = int((1 << 70) >> 68)
-    let u = f64(7 / 2)
+    let s = ((1 << 70) >> 68) as int
+    let u = (7 / 2) as f64
     print(f"{a}{b}{c}{d}{e}{f}{g}{h}{i}{j}{k}{l}{m}{n}{o}{p}{q}{r}{s}{u}")
 }
 `
@@ -77,8 +77,8 @@ func TestExactConstants(t *testing.T) {
 		{"let a = 1 << 100000000", "at most 512 bits"},
 		{"let a: int = 1 / 0", "division by zero"},
 		{"let a: int = 5 % (2 - 2)", "division by zero"},
-		{"let a = u8(300)", "the constant 300 does not fit in u8"},
-		{"let a = u8(200 + 100)", "the constant 300 does not fit in u8"},
+		{"let a = 300 as u8", "the constant 300 does not fit in u8"},
+		{"let a = (200 + 100) as u8", "the constant 300 does not fit in u8"},
 		{"let a: u8 = 9\n    let b = a == 200 + 100", "the constant 300 does not fit in u8"},
 	}
 	// Floats never trap (SPEC §4.3): what exact folding cannot give is

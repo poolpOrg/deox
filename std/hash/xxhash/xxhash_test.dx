@@ -57,7 +57,7 @@ let answers: [20](size, u32, u32, u64, u64) = [
         let mut h32 = new32(7)
         let mut at: size = 0
         while at < data.len() {
-            let end = if at + size(step) < data.len() { at + size(step) } else { data.len() }
+            let end = if at + step as size < data.len() { at + step as size } else { data.len() }
             h64.update(data[at..end])
             h32.update(data[at..end])
             at = end

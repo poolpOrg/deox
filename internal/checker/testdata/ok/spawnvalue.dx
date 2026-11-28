@@ -15,7 +15,7 @@ fn (a: own Add) run(out: own chan int) { out <- a.k + 1 }
 
 fn (a: Add) peek(out: own chan int) { out <- a.k + 2 }
 
-fn show(r: own R, out: own chan int) { out <- r.n + int(r.parts.len()) }
+fn show(r: own R, out: own chan int) { out <- r.n + r.parts.len() as int }
 
 fn twice(n: int, out: own chan int) -> string {
     out <- n * 2

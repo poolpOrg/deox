@@ -395,7 +395,7 @@ fn size_of_field[T: fields[int | string]](v: T) -> int {
     for f in fields[T] {
         n += match type f.type {
             int    => f.get(v)
-            string => int(f.get(v).len())
+            string => f.get(v).len() as int
         }
     }
     return n
@@ -423,7 +423,7 @@ fn main() {
 			t.Errorf("deox %s: exit %d\n%s\nwant:\n%s%s", strings.Join(args, " "), code, out, want, errs)
 		}
 	}
-	for call, line := range map[string]string{"encode[Place]": "v.at.encode(&out)", "size_of_field[Pair]": "n += int(v.b.len())"} {
+	for call, line := range map[string]string{"encode[Place]": "v.at.encode(&out)", "size_of_field[Pair]": "n += v.b.len() as int"} {
 		out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", call)
 		if code != 0 || !strings.Contains(out, line) || strings.Contains(out, "match type") {
 			t.Errorf("deox expand %s: exit %d\n%s%s", call, code, out, errs)
@@ -506,7 +506,7 @@ fn decode[T: fields[int | string | Decode]](raw: json.Value) -> Result[T, string
             let key = f.tag("json") or f.name
             let v = raw.get(key) or return Err(f"missing {key}")
             f: match type f.type {
-                int    => int(v.as_number() or return Err(f"{key}: not a number"))
+                int    => (v.as_number() or return Err(f"{key}: not a number")) as int
                 string => v.as_string() or return Err(f"{key}: not a string")
                 Decode => f.type.decode(v)?
             }
@@ -558,7 +558,7 @@ fn main() {
 		}
 	}
 	out, errs, code := cli(t, cache, dir, "", "expand", "main.dx", "decode[Place]")
-	for _, line := range []string{"return Ok(Place{", "// field at", "at: {", "Point.decode(v)?", "int(v.as_number() or return Err("} {
+	for _, line := range []string{"return Ok(Place{", "// field at", "at: {", "Point.decode(v)?", "(v.as_number() or return Err(f\"{key}: not a number\")) as int"} {
 		if code != 0 || !strings.Contains(out, line) || strings.Contains(out, "fields[") {
 			t.Errorf("deox expand decode[Place]: exit %d, no %q\n%s%s", code, line, out, errs)
 		}
@@ -620,7 +620,7 @@ fn make[T: variants[int | string]](name: string, n: int) -> Option[T] {
             return Some(v{
                 for p in fields[v] {
                     p: match type p.type {
-                        int    => n + int(p.index)
+                        int    => n + p.index as int
                         string => f"{name}-{n}"
                     }
                 }
@@ -808,7 +808,7 @@ link "m"
 
 fn main() {
     unsafe {
-        print(f"{c.abs(ffi.c_int(-42))} {cm.sqrt(4.0)}")
+        print(f"{c.abs(-42 as ffi.c_int)} {cm.sqrt(4.0)}")
         print(f"{ffi.from_cstring(zlib.zlibVersion()).len() > 0}")
         print(f"{zlib.crc32(0, nil, 0)}")
     }

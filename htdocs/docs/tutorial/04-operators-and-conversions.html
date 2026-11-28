@@ -51,8 +51,8 @@
     let small: u8 = 200
     let big = 300
     let price = 2.9
-    print(f"{int(small) + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
-    print(f"{int(price)} {f64(big) / 7.0:.3f} {int(true)} {u64(a &lt; b)}")
+    print(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
+    print(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a &lt; b) as u64}")
 
     // Arithmetic that does not trap is asked for by name.
     let sum = u8.checked_add(small, 100)
@@ -81,6 +81,7 @@ added at the bottom:</p>
 <tbody>
 <tr><td>postfix</td><td><code>x.f</code> <code>t.0</code> <code>x[i]</code> <code>f(x)</code> <code>x?</code></td></tr>
 <tr><td>unary</td><td><code>-x</code> <code>!x</code> <code>~x</code> <code>&lt;-ch</code> <code>ref x</code> <code>weak h</code></td></tr>
+<tr><td>conversion</td><td><code>x as T</code></td></tr>
 <tr><td>multiplicative</td><td><code>*</code> <code>/</code> <code>%</code> <code>&lt;&lt;</code> <code>&gt;&gt;</code> <code>&amp;</code></td></tr>
 <tr><td>additive</td><td><code>+</code> <code>-</code> <code>|</code> <code>^</code></td></tr>
 <tr><td>comparison</td><td><code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code></td></tr>
@@ -147,17 +148,20 @@ true when <code>i</code> is negative. And <code>offset</code>, the signed partne
 indexes and slices as a <code>size</code> does (a negative one is out of range)
 and moves one: <code>pos + delta</code> is a <code>size</code>, and traps if it would go
 below zero.</p>
-<p>A conversion is a call on the type you want:</p>
+<p>A conversion names the type you want after <code>as</code>. It binds tighter than
+arithmetic, so <code>xs.len() as int - 1</code> converts the length and then
+subtracts, and looser than a sign, so <code>-n as u8</code> converts <code>-n</code>:</p>
 <ul>
-<li><code>int(x)</code> converts any number, and traps if the value does not fit.
-From a float it truncates toward zero, so <code>int(2.9)</code> is 2.</li>
+<li><code>x as int</code> converts any number, and traps if the value does not fit.
+From a float it truncates toward zero, so <code>2.9 as int</code> is 2.</li>
 <li><code>u8.truncate(x)</code> keeps the low bits of an integer, and
-<code>u8.saturate(x)</code> clamps to the range. Every integer type has both.</li>
-<li><code>f64(x)</code> turns an integer into a float, rounding if it must.</li>
-<li><code>int(b)</code> of a <code>bool</code> is 0 or 1. The way back is a comparison, <code>n != 0</code>.</li>
-<li><code>u32(r)</code> is a rune's code point and <code>rune(n)</code> the rune of one.</li>
+<code>u8.saturate(x)</code> clamps to the range. Every integer type has both.
+They are calls, not conversions, because they change the value.</li>
+<li><code>x as f64</code> turns an integer into a float, rounding if it must.</li>
+<li><code>b as int</code> of a <code>bool</code> is 0 or 1. The way back is a comparison, <code>n != 0</code>.</li>
+<li><code>r as u32</code> is a rune's code point and <code>n as rune</code> the rune of one.</li>
 <li>A named type converts to what it is declared over and back:
-<code>f64(t)</code>, <code>Celsius(x)</code>.</li>
+<code>t as f64</code>, <code>x as Celsius</code>.</li>
 </ul>
 <p>Text is not a conversion: <code>f"{n}"</code> makes a string of a number, and
 <code>strings.parse_int(s)</code> reads one back, as an <code>Option</code>.</p>

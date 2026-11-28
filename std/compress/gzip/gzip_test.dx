@@ -21,7 +21,7 @@ fn prose(seed: u64, n: size) -> string {
     let mut sb = strbuf()
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[size(state >> 33) % words.len()])
+        sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
     return sb.into_string()
@@ -70,7 +70,7 @@ fn refused(data: string) -> string {
 
 @test fn round_trips() -> Result[(), Error] {
     let mut every = strbuf()
-    for b in 0..256 { every.push_byte(u8(b)) }
+    for b in 0..256 { every.push_byte(b as u8) }
     let mut inputs = List[string]()
     inputs.push("")
     inputs.push("x")

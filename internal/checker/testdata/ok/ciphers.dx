@@ -78,8 +78,8 @@ fn main() -> Result[(), Error] {
     ]
     for i in 0..all.len() {
         let a = all[i]
-        let k = count(1, int(a.key_size))
-        let n = count(2, int(a.nonce_size))
+        let k = count(1, a.key_size as int)
+        let n = count(2, a.nonce_size as int)
         let s = a.seal(k, n, "hello", "")?
         print(f"{a.name}: key {a.key_size}, nonce {a.nonce_size}, +{a.overhead}: {hex.encode(s)} {a.open(k, n, s, "")?}")
     }

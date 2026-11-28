@@ -107,9 +107,9 @@ fn (a: Big) mul(b: Big) -> Big {
     for _ in 0..a.limbs.len() + b.limbs.len() { out.push(0) }
     for i in 0..a.limbs.len() {
         let mut carry: u64 = 0
-        let x = u64(a.limbs[i])
+        let x = a.limbs[i] as u64
         for j in 0..b.limbs.len() {
-            let t = x * u64(b.limbs[j]) + u64(out[i + j]) + carry
+            let t = x * b.limbs[j] as u64 + out[i + j] as u64 + carry
             out[i + j] = u32.truncate(t)
             carry = t >> 32
         }
@@ -122,7 +122,7 @@ fn (a: Big) mul_small(m: u32) -> Big {
     let mut out = List[u32]()
     let mut carry: u64 = 0
     for limb in a.limbs {
-        let t = u64(limb) * u64(m) + carry
+        let t = limb as u64 * m as u64 + carry
         out.push(u32.truncate(t))
         carry = t >> 32
     }
@@ -138,9 +138,9 @@ fn (a: Big) divmod_small(d: u32) -> (Big, u32) {
     let mut i = a.limbs.len()
     while i > 0 {
         i -= 1
-        let cur = rem << 32 | u64(a.limbs[i])
-        out[i] = u32.truncate(cur / u64(d))
-        rem = cur % u64(d)
+        let cur = rem << 32 | a.limbs[i] as u64
+        out[i] = u32.truncate(cur / d as u64)
+        rem = cur % d as u64
     }
     return (normal(out), u32.truncate(rem))
 }
@@ -188,14 +188,14 @@ fn parse(s: string) -> Option[Big] {
     for i in 0..s.len() {
         let c = s[i]
         if c < '0' || c > '9' { return None }
-        out = out.mul_small(10).add(big(u64(c - '0')))
+        out = out.mul_small(10).add(big((c - '0') as u64))
     }
     return Some(out)
 }
 
 fn factorial(n: size) -> Big {
     let mut out = big(1)
-    for k in 2..=n { out = out.mul_small(u32(k)) }
+    for k in 2..=n { out = out.mul_small(k as u32) }
     return out
 }
 
@@ -288,7 +288,7 @@ fn selftest() {
     check("(a + b) * c == a * c + b * c", a.add(b).mul(c) == a.mul(c).add(b.mul(c)))
     let (back, left) = a.mul(c).divmod_small(4294967295)
     check("(a * c) / c == a", back == a && left == 0)
-    check("q * 1000003 + r == a", q.mul_small(1000003).add(big(u64(r))) == a)
+    check("q * 1000003 + r == a", q.mul_small(1000003).add(big(r as u64)) == a)
     check("parse(format(a * b)) == a * b", (parse(a.mul(b).format()) or big(0)) == a.mul(b))
     check("carry runs to the top", big(18446744073709551615).add(big(1)).format() == "18446744073709551616")
     check("borrow runs to the top", (big(2).pow(96).sub(big(1)) or big(0)).format() == "79228162514264337593543950335")
@@ -313,11 +313,11 @@ fn main() {
         os.exit(2)
     }
     match cmd {
-        "fact" => print(f"{factorial(size(n))}")
-        "fib"  => print(f"{fibonacci(size(n))}")
-        "pow2" => print(f"{big(2).pow(size(n))}")
-        "e"    => print(e_digits(size(n)))
-        "pi"   => print(pi_digits(size(n)))
+        "fact" => print(f"{factorial(n as size)}")
+        "fib"  => print(f"{fibonacci(n as size)}")
+        "pow2" => print(f"{big(2).pow(n as size)}")
+        "e"    => print(e_digits(n as size))
+        "pi"   => print(pi_digits(n as size))
         _      => {
             eprint(f"big: unknown command {cmd}")
             os.exit(2)

@@ -2,7 +2,7 @@
 // an integer narrower than C's int, a slice with an inclusive upper
 // bound, a width on a bool or a rune in an f-string, and a 128-bit
 // integer handed to generic code.
-fn wide(n: u64) -> u128 { return u128(n) << 64 | u128(n) }
+fn wide(n: u64) -> u128 { return n as u128 << 64 | n as u128 }
 
 fn first[T: copyable](xs: List[T]) -> Option[T] {
     return match xs.get(0) {
@@ -15,7 +15,7 @@ fn main() {
     let a: u8 = 5
     let b: u16 = 5
     let c: i8 = 5
-    print(f"{~a} {~b} {~c} {~a >> 1} {u32(~a) + 1}")
+    print(f"{~a} {~b} {~c} {~a >> 1} {~a as u32 + 1}")
     let arr = [1, 2, 3, 4, 5]
     let mut list = List[int]()
     for x in arr { list.push(x * 10) }
@@ -25,10 +25,10 @@ fn main() {
     print(f"{true:6}|{false:-6}|{'x':3}|{'y':-3}|")
     let mut m = Map[u128, i128]()
     let k = wide(7)
-    m[k] = 0 - i128(wide(3))
+    m[k] = 0 - wide(3) as i128
     m[k + 1] = 5
     let v = m.get(k) or 0
-    print(f"{m.len()} {v} {m.contains(k)} {m.contains(u128(7))} {m[k + 1]}")
+    print(f"{m.len()} {v} {m.contains(k)} {m.contains(7 as u128)} {m[k + 1]}")
     let mut ws = List[u128]()
     ws.push(wide(1))
     ws.push(wide(2))

@@ -33,7 +33,7 @@ fn big(f: List[string]) -> string {
     let b = bigint.parse(f[3]) or return "error: B is not a number"
     let c = bigint.parse(f[4]) or return "error: C is not a number"
     let op = f[1]
-    let small = size(c.abs().rem(bigint.from_int(300)).to_u64() or 0)
+    let small = (c.abs().rem(bigint.from_int(300)).to_u64() or 0) as size
     if op == "add" { return f"{a.add(b)}" }
     if op == "sub" { return f"{a.sub(b)}" }
     if op == "mul" { return f"{a.mul(b)}" }
@@ -45,9 +45,9 @@ fn big(f: List[string]) -> string {
     if op == "not" { return f"{a.bit_not()} {a.neg()} {a.abs()} {a.bit_len()}" }
     if op == "shl" { return f"{a.shl(small)}" }
     if op == "shr" { return f"{a.shr(small)}" }
-    if op == "pow" { return f"{a.pow(u64(small % 9))}" }
+    if op == "pow" { return f"{a.pow((small % 9) as u64)}" }
     if op == "sqrt" { return show(a.sqrt()) }
-    if op == "root" { return show(a.nth_root(u64(small % 7))) }
+    if op == "root" { return show(a.nth_root((small % 7) as u64)) }
     if op == "modpow" { return show(a.mod_pow(b, c)) }
     if op == "modinv" { return show(a.mod_inv(c)) }
     if op == "prime" { return f"{a.is_prime()}" }
@@ -96,7 +96,7 @@ fn dec(f: List[string]) -> string {
     let mode = mode_of(f[2]) or return "error: unknown rounding"
     let wanted = strings.parse_int(f[3]) or return "error: SCALE is not a number"
     if wanted < 0 || wanted > 1000 { return "error: SCALE is out of range" }
-    let scale = u32(wanted)
+    let scale = wanted as u32
     if op == "fromf" {
         let x = strings.parse_float(f[4]) or return "error: A is not a float"
         return shown(decimal.from_f64(x))

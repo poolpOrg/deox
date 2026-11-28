@@ -11,33 +11,33 @@ pub fn encode(s: string) -> string {
     let mut sb = strbuf()
     let mut i: size = 0
     while i + 3 <= s.len() {
-        let n = (u32(s[i]) << 16) | (u32(s[i + 1]) << 8) | u32(s[i + 2])
-        sb.push_byte(alphabet[size((n >> 18) & 63)])
-        sb.push_byte(alphabet[size((n >> 12) & 63)])
-        sb.push_byte(alphabet[size((n >> 6) & 63)])
-        sb.push_byte(alphabet[size(n & 63)])
+        let n = (s[i] as u32 << 16) | (s[i + 1] as u32 << 8) | s[i + 2] as u32
+        sb.push_byte(alphabet[((n >> 18) & 63) as size])
+        sb.push_byte(alphabet[((n >> 12) & 63) as size])
+        sb.push_byte(alphabet[((n >> 6) & 63) as size])
+        sb.push_byte(alphabet[(n & 63) as size])
         i += 3
     }
     let rest = s.len() - i
     if rest == 1 {
-        let n = u32(s[i]) << 16
-        sb.push_byte(alphabet[size((n >> 18) & 63)])
-        sb.push_byte(alphabet[size((n >> 12) & 63)])
+        let n = s[i] as u32 << 16
+        sb.push_byte(alphabet[((n >> 18) & 63) as size])
+        sb.push_byte(alphabet[((n >> 12) & 63) as size])
         sb.push("==")
     } else if rest == 2 {
-        let n = (u32(s[i]) << 16) | (u32(s[i + 1]) << 8)
-        sb.push_byte(alphabet[size((n >> 18) & 63)])
-        sb.push_byte(alphabet[size((n >> 12) & 63)])
-        sb.push_byte(alphabet[size((n >> 6) & 63)])
+        let n = (s[i] as u32 << 16) | (s[i + 1] as u32 << 8)
+        sb.push_byte(alphabet[((n >> 18) & 63) as size])
+        sb.push_byte(alphabet[((n >> 12) & 63) as size])
+        sb.push_byte(alphabet[((n >> 6) & 63) as size])
         sb.push("=")
     }
     return sb.into_string()
 }
 
 fn value(b: u8) -> int {
-    if b >= 65 && b <= 90 { return int(b) - 65 }
-    if b >= 97 && b <= 122 { return int(b) - 71 }
-    if b >= 48 && b <= 57 { return int(b) + 4 }
+    if b >= 65 && b <= 90 { return b as int - 65 }
+    if b >= 97 && b <= 122 { return b as int - 71 }
+    if b >= 48 && b <= 57 { return b as int + 4 }
     if b == 43 { return 62 }
     if b == 47 { return 63 }
     return -1
@@ -52,7 +52,7 @@ pub fn decode(s: string) -> Option[string] {
     while i < s.len() {
         let mut n: u32 = 0
         let mut pad = 0
-        for k in 0..size(4) {
+        for k in 0..4 as size {
             let b = s[i + k]
             if b == 61 {
                 pad += 1
@@ -61,7 +61,7 @@ pub fn decode(s: string) -> Option[string] {
                 if pad > 0 { return None }
                 let v = value(b)
                 if v < 0 { return None }
-                n = (n << 6) | u32(v)
+                n = (n << 6) | v as u32
             }
         }
         if pad > 2 || (pad > 0 && i + 4 < s.len()) { return None }

@@ -52,7 +52,7 @@ fn third_field(n: size) -> string {
         for _ in fields(t) { left += 1 }
         loop {
             let c = it.copy().count()
-            assert(c == size(left), f"{c} fields counted in {t.len()} bytes, {left} left")
+            assert(c == left as size, f"{c} fields counted in {t.len()} bytes, {left} left")
             if it.next().is_none() { break }
             left -= 1
         }
@@ -96,7 +96,7 @@ fn third_field(n: size) -> string {
 // The position of sub in s as an int, -1 when absent.
 fn at(s: string, sub: string) -> int {
     return match index(s, sub) {
-        Some(i) => int(i)
+        Some(i) => i as int
         None    => -1
     }
 }
@@ -145,15 +145,15 @@ fn at(s: string, sub: string) -> int {
 
 @test fn runes_decode_and_encode() {
     let mut it = runes("aé😀\xff!")
-    assert((it.next() or ' ') == 'a' && (it.next() or ' ') == 'é' && (it.next() or ' ') == rune(0x1F600), "decoded runes")
-    assert((it.next() or ' ') == rune(0xFFFD) && (it.next() or ' ') == '!', "invalid byte becomes U+FFFD")
+    assert((it.next() or ' ') == 'a' && (it.next() or ' ') == 'é' && (it.next() or ' ') == 0x1F600 as rune, "decoded runes")
+    assert((it.next() or ' ') == 0xFFFD as rune && (it.next() or ' ') == '!', "invalid byte becomes U+FFFD")
     assert(rune_count("aé😀") == 3 && rune_len('😀') == 4 && rune_len('é') == 2 && rune_len('a') == 1, "counts and lengths")
     let mut rs = List[rune]()
     rs.push('o')
     rs.push('k')
     assert(from_runes(rs) == "ok", "from_runes")
     assert(reverse("abé") == "éba", "reverse by rune")
-    assert(u32('A') == 65 && rune(66) == 'B' && int('é') == 233, "rune conversions")
+    assert('A' as u32 == 65 && 66 as rune == 'B' && 'é' as int == 233, "rune conversions")
 }
 
 @test fn rune_classes() {
@@ -166,13 +166,13 @@ fn at(s: string, sub: string) -> int {
 }
 
 @test fn rune_classes_beyond_latin_1() {
-    assert(is_space(rune(0x3000)) && is_space(rune(0xA0)) && !is_space(rune(0x200B)), "space")
-    assert(is_digit(rune(0x663)) && !is_digit('½'), "digit")
+    assert(is_space(0x3000 as rune) && is_space(0xA0 as rune) && !is_space(0x200B as rune), "space")
+    assert(is_digit(0x663 as rune) && !is_digit('½'), "digit")
     assert(is_upper('Я') && is_lower('я') && is_upper('Σ') && !is_upper('σ') && !is_lower('中'), "upper and lower")
-    assert(is_alpha('中') && is_alpha('λ') && is_alpha(rune(0x10428)) && !is_alpha('×') && is_alnum(rune(0x663)), "alpha and alnum")
-    assert(is_punct('+') && is_punct('!') && is_punct('¿') && is_punct('€') && is_punct(rune(0x3002)) && !is_punct('é') && !is_punct(' '), "punctuation and symbols")
-    assert(rune_upper('я') == 'Я' && rune_lower('Σ') == 'σ' && u32(rune_upper('ÿ')) == 0x178 && rune_upper('ß') == 'ß', "case maps")
-    assert(u32(rune_lower(rune(0x10400))) == 0x10428 && u32(rune_upper(rune(0xAB70))) == 0x13A0, "outside the BMP and Cherokee")
+    assert(is_alpha('中') && is_alpha('λ') && is_alpha(0x10428 as rune) && !is_alpha('×') && is_alnum(0x663 as rune), "alpha and alnum")
+    assert(is_punct('+') && is_punct('!') && is_punct('¿') && is_punct('€') && is_punct(0x3002 as rune) && !is_punct('é') && !is_punct(' '), "punctuation and symbols")
+    assert(rune_upper('я') == 'Я' && rune_lower('Σ') == 'σ' && rune_upper('ÿ') as u32 == 0x178 && rune_upper('ß') == 'ß', "case maps")
+    assert(rune_lower(0x10400 as rune) as u32 == 0x10428 && rune_upper(0xAB70 as rune) as u32 == 0x13A0, "outside the BMP and Cherokee")
 }
 
 @test fn case_of_strings_beyond_ascii() {
@@ -245,7 +245,7 @@ fn bars(l: List[string]) -> string {
 @test fn common_prefix_counts_equal_bytes() {
     assert(common_prefix("", "") == 0 && common_prefix("abc", "") == 0 && common_prefix("abc", "abd") == 2, "short ones")
     let a = repeat("0123456789", 5)
-    for k in 0..size(50) {
+    for k in 0..50 as size {
         let b = a[..k] + "x" + a[k + 1..]
         assert(common_prefix(a, b) == k && common_prefix(b, a) == k, f"differ at {k}")
         assert(common_prefix(a[..k], a) == k, f"a prefix {k} long")

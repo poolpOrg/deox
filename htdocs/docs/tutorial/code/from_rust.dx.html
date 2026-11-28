@@ -103,7 +103,7 @@ fn digits(s: string) -&gt; Result[int, ParseError] {
     let mut n = 0
     for i in 0..s.len() {
         if s[i] &lt; '0' || s[i] &gt; '9' { return Err(BadDigit(at: i)) }
-        n = n * 10 + int(s[i] - '0')
+        n = n * 10 + (s[i] - '0') as int
     }
     return Ok(n)
 }
@@ -146,7 +146,7 @@ fn main() {
             -1
         }
     }
-    if let Some(i) = strings.index("a=b", "=") { count += int(i) }
+    if let Some(i) = strings.index("a=b", "=") { count += i as int }
     let big = digits("7") or panic("7 is a number")
     print(f"{n} {m} {k} {count} {big}")
 
@@ -156,7 +156,7 @@ fn main() {
     for v in xs { count += v }
     for i in 0..xs.len() { count += xs[i] }
     let words = ["b", "a"]
-    print(f"{first(words)} {doubled.len()} {count} {u8.wrapping_add(250, 10)} {i32(x)}")
+    print(f"{first(words)} {doubled.len()} {count} {u8.wrapping_add(250, 10)} {x as i32}")
 
     let shared = ref Point{ x: 0.0, y: 0.0 }
     let also = shared.copy()
@@ -171,7 +171,7 @@ fn main() {
 }
 
 fn dial(addr: string, timeout: int = 30) -&gt; int {
-    return int(addr.len()) + timeout
+    return addr.len() as int + timeout
 }
 
 fn join(parts: ..string) -&gt; string {
