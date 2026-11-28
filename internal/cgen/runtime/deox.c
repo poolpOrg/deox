@@ -188,6 +188,22 @@ char **dx_argv;
 static uint32_t dx_rand_state = 0x9e3779b9u;
 static pthread_mutex_t dx_print_mu = PTHREAD_MUTEX_INITIALIZER;
 
+#ifdef DX_SIM
+/* The simulated scheduler (docs/simulation.md): every task on the
+ * program's first thread and no other, the next task to run and the
+ * case a select starts from drawn from generators seeded by
+ * DEOX_SCHED. The runnable tasks are an array in the order they were
+ * readied, which the schedule's draw indexes. The scheduler itself is
+ * after the timers (dx_sim_schedule). */
+static struct {
+	uint64_t seed;
+	uint64_t sched;  /* the schedule's generator, a splitmix state */
+	uint64_t choice; /* select's */
+	dx_task **runq;
+	int n, cap;
+} dx_sim;
+#endif
+
 
 dx_u64 dx_rt_entropy(void);
 dx_u64 dx_rt_splitmix(dx_u64 *state);
@@ -223,11 +239,24 @@ void dx_init(int argc, char **argv) {
 	dx_argv = argv;
 	dx_hash_seed();
 	dx_os_init();
+#ifdef DX_SIM
+	/* DEOX_SCHED is the seed, a zero included; unset, it is zero. Two
+	 * streams are split from it, the schedule's and select's, so that
+	 * a program that selects once more shifts select's draws and not
+	 * the schedule. DEOX_SEED is not read: select's draws are the
+	 * seed's. */
+	const char *seed = getenv("DEOX_SCHED");
+	dx_sim.seed = seed != NULL ? (uint64_t)strtoull(seed, NULL, 0) : 0;
+	uint64_t state = dx_sim.seed;
+	dx_sim.sched = dx_rt_splitmix(&state);
+	dx_sim.choice = dx_rt_splitmix(&state);
+#else
 	const char *seed = getenv("DEOX_SEED");
 	if (seed != NULL) {
 		uint32_t v = (uint32_t)strtoul(seed, NULL, 10);
 		if (v != 0) dx_rand_state = v;
 	}
+#endif
 }
 
 static void dx_unwind(void);
@@ -858,6 +887,27 @@ static dx_task *dx_steal(dx_proc *p, dx_proc *victim) {
 	return first;
 }
 
+#ifdef DX_SIM
+/* Makes t a candidate for the next draw (dx_sim_schedule), behind
+ * those readied before it. Only a task can ready a task here: a
+ * callback from a thread of C's own has no place in a run that must
+ * repeat, and the queue is nobody else's to touch. */
+static void dx_sim_push(dx_task *t) {
+	if (dx_cur_worker == NULL) dx_panic_cstr("a callback from a thread that is not the program's cannot wake a task under simulation");
+	if (dx_sim.n == dx_sim.cap) {
+		dx_sim.cap = dx_sim.cap ? dx_sim.cap * 2 : 64;
+		dx_task **grown = realloc(dx_sim.runq, sizeof *grown * (dx_size)dx_sim.cap);
+		if (grown == NULL) dx_panic_cstr("out of memory");
+		dx_sim.runq = grown;
+	}
+	dx_sim.runq[dx_sim.n++] = t;
+}
+
+static void dx_ready(dx_task *t) {
+	t->state = DX_RUNNABLE;
+	dx_sim_push(t);
+}
+#else
 static void dx_ready(dx_task *t) {
 	t->state = DX_RUNNABLE;
 	dx_worker *w = dx_cur_worker;
@@ -884,6 +934,7 @@ static void dx_ready(dx_task *t) {
 	 * task runs on for long. */
 	dx_wake_one();
 }
+#endif /* DX_SIM */
 
 /* How long a task waits in a next slot before a worker with nothing to
  * do takes it. The slot is for the task that readies another and parks,
@@ -1508,6 +1559,9 @@ static bool dx_stop_begin(int code) {
 	int expected = 0;
 	if (!atomic_compare_exchange_strong(&dx_stop.on, &expected, 1)) return false;
 	dx_stop.code = code;
+#ifndef DX_SIM
+	/* Under simulation there is no other thread to tell: the scheduler
+	 * sees the flag at its next turn (dx_sim_schedule). */
 	pthread_mutex_lock(&dx_sched.mu);
 	pthread_cond_broadcast(&dx_sched.cv);
 	pthread_mutex_unlock(&dx_sched.mu);
@@ -1516,6 +1570,7 @@ static bool dx_stop_begin(int code) {
 	pthread_mutex_unlock(&dx_mon.mu);
 	dx_timer_stop();
 	dx_poll_stop();
+#endif
 	return true;
 }
 
@@ -1819,6 +1874,10 @@ static void *dx_worker_main(void *p) {
 	return NULL;
 }
 
+#ifdef DX_SIM
+__attribute__((noreturn)) static void dx_sim_run(void (*fn)(void *), void *arg, dx_size main_stack);
+#endif
+
 void dx_run(void (*fn)(void *), void *arg) {
 	dx_valgrind = DX_VALGRIND_REQUEST(0, DX_VG_RUNNING_ON_VALGRIND, 0, 0) != 0;
 	/* A power of two, at least twice the check margin: DEOX_STACK
@@ -1844,6 +1903,9 @@ void dx_run(void (*fn)(void *), void *arg) {
 		long long v = atoll(env);
 		if (v > 0) main_stack = dx_stack_round((dx_size)v, dx_sched.stack_size);
 	}
+#ifdef DX_SIM
+	dx_sim_run(fn, arg, main_stack);
+#else
 	int n = dx_os_ncpu();
 	env = getenv("DEOX_WORKERS");
 	if (env != NULL) {
@@ -1910,6 +1972,7 @@ void dx_run(void (*fn)(void *), void *arg) {
 	 * call exit; this thread has nothing left to do, and returning to
 	 * main would be a second exit. */
 	for (;;) dx_os_pause();
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -2841,6 +2904,12 @@ static int dx_cmp_chan(const void *a, const void *b) {
 	return x < y ? -1 : x > y ? 1 : 0;
 }
 
+#ifdef DX_SIM
+static uint32_t dx_rand(void) {
+	/* select's stream of the seed (dx_init). */
+	return (uint32_t)(dx_rt_splitmix(&dx_sim.choice) >> 32);
+}
+#else
 static uint32_t dx_rand(void) {
 	/* xorshift; seeded by dx_init when DEOX_SEED is set. */
 	uint32_t x = __atomic_load_n(&dx_rand_state, __ATOMIC_RELAXED);
@@ -2850,6 +2919,7 @@ static uint32_t dx_rand(void) {
 	__atomic_store_n(&dx_rand_state, x, __ATOMIC_RELAXED);
 	return x;
 }
+#endif
 
 int dx_select(dx_sel_case *cases, int n, bool has_default) {
 	if (n == 0) {
@@ -3243,7 +3313,23 @@ void dx_rt_close_write(int fd) {
 	if (fd >= 0) (void)shutdown(fd, SHUT_WR);
 }
 
+#ifdef DX_SIM
+/* The network is not simulated yet (docs/simulation.md, step 4) and
+ * there is no poller, so a task that waited on a descriptor would wait
+ * for ever: a socket is refused before it is made, and a wait on a
+ * descriptor (a pipe, the signal pipe) where it begins, each with the
+ * reason. */
+__attribute__((noreturn)) static void dx_sim_no_net(const char *what) {
+	static char msg[256];
+	snprintf(msg, sizeof msg, "cannot %s under simulation: the network is not simulated yet (docs/simulation.md, step 4); run this test without -DDX_SIM", what);
+	dx_panic_cstr(msg);
+}
+#endif
+
 int dx_wait_fd(int fd, int events) {
+#ifdef DX_SIM
+	dx_sim_no_net("wait on a descriptor");
+#endif
 	dx_pollwait w = { dx_current(), 0, false, NULL, NULL };
 	pthread_mutex_lock(&dx_poll_mu);
 	int e = dx_poll_register(fd, events, &w);
@@ -3261,6 +3347,9 @@ int dx_wait_fd(int fd, int events) {
  * one of them readies the task, and the other registration is
  * withdrawn afterwards. */
 int dx_wait_fd_or(int fd, int events, dx_chan *stop) {
+#ifdef DX_SIM
+	dx_sim_no_net("wait on a descriptor");
+#endif
 	if (stop == NULL) return dx_wait_fd(fd, events);
 	char tmp[64];
 	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
@@ -3567,6 +3656,9 @@ static int dx_resolve(dx_string addr, struct sockaddr_storage *ss, socklen_t *le
 }
 
 int dx_rt_listen(dx_string addr, int *fd_out) {
+#ifdef DX_SIM
+	dx_sim_no_net("listen");
+#endif
 	struct sockaddr_storage ss;
 	socklen_t len;
 	int e = dx_resolve(addr, &ss, &len);
@@ -3695,6 +3787,9 @@ static int dx_dial_one(const struct sockaddr *sa, socklen_t len, int *fd_out, dx
  * machines. Each is tried in the resolver's order; the error of the
  * first is the one reported when none answers. */
 int dx_rt_dial(dx_string addr, int *fd_out, dx_chan *stop) {
+#ifdef DX_SIM
+	dx_sim_no_net("dial");
+#endif
 	struct addrinfo *res;
 	int e = dx_resolve_all(addr, &res, stop);
 	if (e) return e;
@@ -3795,6 +3890,9 @@ dx_string dx_rt_local_addr(int fd) {
 }
 
 int dx_rt_bind_udp(dx_string addr, int *fd_out) {
+#ifdef DX_SIM
+	dx_sim_no_net("bind a socket");
+#endif
 	struct sockaddr_storage ss;
 	socklen_t len;
 	int e = dx_resolve(addr, &ss, &len);
@@ -4099,6 +4197,139 @@ bool dx_sleep_or(int64_t ns, dx_chan *stop) {
 	if (buf != tmp) free(buf);
 	return passed;
 }
+
+#ifdef DX_SIM
+/* ------------------------------------------------------------------ */
+/* The simulated scheduler (docs/simulation.md, step 1)                */
+/*                                                                     */
+/* Every task runs on the program's first thread, the one worker, and  */
+/* the runtime starts no other: no second worker, no poller, no timer  */
+/* thread and so no monitor, no resolver threads. A task runs until it */
+/* parks, yields or ends, as a hosted task does, and the next one is   */
+/* drawn from the runnable ones by the seed. The stack pool, the       */
+/* prologue check, foreign calls and the panic trace are the hosted    */
+/* runtime's, through the one proc and worker a hosted build with      */
+/* DEOX_WORKERS=1 would have; channels, select and wait groups are the */
+/* hosted code too, whose locks nothing contends. The mutex is the     */
+/* WebAssembly scheduler's (above), and dx_ready, dx_rand and dx_init  */
+/* are the simulator's.                                                */
+
+/* The sleepers are still on the real clock here (the virtual clock is
+ * step 2): the heap of timers is the hosted one, without its thread.
+ * Readies, in deadline order, every sleeper whose time has come. */
+static void dx_sim_fire_timers(void) {
+	if (dx_ntimers == 0) return;
+	pthread_mutex_lock(&dx_timer_mu);
+	int64_t now = dx_now_ns();
+	while (dx_ntimers > 0 && dx_timers[0]->deadline <= now) {
+		dx_timer *t = dx_timers[0];
+		dx_timer_remove(t);
+		/* A sleep that a channel ended first is left to its task. */
+		if (dx_timer_claim(t)) dx_ready(t->task);
+	}
+	pthread_mutex_unlock(&dx_timer_mu);
+}
+
+/* Nothing can run: sleeps the thread until the first sleeper is due.
+ * False when none is asleep. */
+static bool dx_sim_wait_timer(void) {
+	if (dx_ntimers == 0) return false;
+	int64_t d = dx_timers[0]->deadline - dx_now_ns();
+	if (d > 0) {
+		struct timespec ts;
+		ts.tv_sec = (time_t)(d / 1000000000);
+		ts.tv_nsec = (long)(d % 1000000000);
+		nanosleep(&ts, NULL);
+	}
+	return true;
+}
+
+/* The end of the process: the main task returned, or os.exit. There
+ * is no other thread to join. */
+__attribute__((noreturn)) static void dx_sim_exit(int code) {
+	fflush(stdout);
+	exit(code);
+}
+
+/* Runs the tasks until the main task ends. The next task is drawn
+ * from the runnable ones, kept in the order they were readied, by the
+ * schedule's stream of the seed, one draw per switch where there is a
+ * choice: a task readied by the one running is a candidate like any
+ * other, no likelier to run next. Before each draw the sleepers that
+ * are due are readied. When nothing is runnable and nothing is asleep,
+ * every task waits on another and nothing from outside can come (a
+ * wait on a descriptor is refused, dx_sim_no_net): the run is a
+ * deadlock and ends saying so, with the seed. */
+__attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
+	for (;;) {
+		if (dx_stopping()) dx_sim_exit(dx_stop.code);
+		dx_sim_fire_timers();
+		if (dx_sim.n == 0) {
+			if (dx_sim_wait_timer()) continue;
+			static char msg[128];
+			snprintf(msg, sizeof msg, "every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=%llu)", (unsigned long long)dx_sim.seed);
+			dx_panic_cstr(msg);
+		}
+		int i = 0;
+		if (dx_sim.n > 1) i = (int)(dx_rt_splitmix(&dx_sim.sched) % (uint64_t)dx_sim.n);
+		dx_task *t = dx_sim.runq[i];
+		memmove(&dx_sim.runq[i], &dx_sim.runq[i + 1], sizeof *dx_sim.runq * (dx_size)(dx_sim.n - i - 1));
+		dx_sim.n--;
+		w->current = t;
+		t->state = DX_RUNNING;
+		dx_asan_to_task(w, t);
+		dx_ctx_switch(&w->ctx, &t->ctx);
+		dx_asan_in_worker(w);
+		w->current = NULL;
+		int state = t->state;
+		if (t->unlock_after) {
+			pthread_mutex_t **m = t->unlock_after;
+			int n = t->unlock_count;
+			t->unlock_after = NULL;
+			t->unlock_count = 0;
+			for (int j = 0; j < n; j++) pthread_mutex_unlock(m[j]);
+		}
+		switch (state) {
+		case DX_FINISHED:
+			if (t->is_main) dx_sim_exit(dx_exit_code);
+			free(t->gc.roots);
+			*DX_STACK_OWNER(t->stack, t->stack_size) = NULL;
+			dx_stack_free(t->stack, t->stack_size);
+			free(t);
+			break;
+		case DX_RUNNABLE:
+			/* It yielded: a candidate again, behind the others. */
+			dx_sim_push(t);
+			break;
+		default: /* parked: the waker readies it */
+			break;
+		}
+	}
+}
+
+/* dx_run under simulation: one proc and one worker, on the program's
+ * first thread, and the main task; nothing else is started. */
+__attribute__((noreturn)) static void dx_sim_run(void (*fn)(void *), void *arg, dx_size main_stack) {
+	dx_proc *p = calloc(1, sizeof *p);
+	dx_worker *w = calloc(1, sizeof *w);
+	dx_sched.procs = calloc(1, sizeof(dx_proc *));
+	if (p == NULL || w == NULL || dx_sched.procs == NULL) dx_panic_cstr("out of memory");
+	dx_sched.nworkers = 1;
+	p->fcall = 1;
+	pthread_mutex_init(&p->mu, NULL);
+	dx_sched.procs[0] = p;
+	w->p = p;
+	pthread_cond_init(&w->cv, NULL);
+	dx_task *main_task = dx_task_new(fn, arg, main_stack);
+	main_task->is_main = true;
+	dx_main_task_ptr = main_task;
+	dx_prof_init();
+	dx_cur_worker = w;
+	dx_prof_thread_start(DX_THR_WORKER, w);
+	dx_ready(main_task);
+	dx_sim_schedule(w);
+}
+#endif /* DX_SIM */
 
 /* ------------------------------------------------------------------ */
 /* Format specs: the core has the rest (deox_core.c); floats are the
@@ -4901,6 +5132,37 @@ void dx_mutex_init(dx_mutex *m) {
 	m->head = m->tail = NULL;
 }
 
+#ifdef DX_SIM
+/* Under simulation the lock is the WebAssembly scheduler's
+ * (deox_tasks.c): on one thread it is taken, or the task waits its
+ * turn in order, and an unlock hands the lock to the first waiter,
+ * which runs when the seed draws it, so a task that comes meanwhile
+ * queues behind. The hosted lock's barging and its spin are races
+ * between threads, of which there are none here, and its starvation
+ * bound is a millisecond of real time, which a run that must repeat
+ * cannot read. */
+void dx_mutex_lock(dx_mutex *m) {
+	if (m->state == 0) {
+		m->state = DX_MU_LOCKED;
+		return;
+	}
+	dx_waiter w = { dx_current(), NULL, NULL, 0, false, NULL };
+	dx_wq_push(&m->head, &m->tail, &w);
+	dx_park(DX_WAIT_MUTEX, m, NULL, 0);
+	/* Handed over by the unlock: the lock is this task's. */
+}
+
+void dx_mutex_unlock(dx_mutex *m) {
+	dx_waiter *w = m->head;
+	if (w == NULL) {
+		m->state = 0;
+		return;
+	}
+	m->head = w->next;
+	if (m->tail == w) m->tail = NULL;
+	dx_ready(w->task);
+}
+#else
 static inline bool dx_mu_cas(dx_mutex *m, int32_t *old, int32_t new) {
 	return __atomic_compare_exchange_n(&m->state, old, new, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
 }
@@ -5020,6 +5282,7 @@ void dx_mutex_unlock(dx_mutex *m) {
 		}
 	}
 }
+#endif /* DX_SIM */
 
 void dx_mutex_destroy(dx_mutex *m) {
 	pthread_mutex_destroy(&m->mu);

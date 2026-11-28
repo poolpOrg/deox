@@ -28,11 +28,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>simulation.md</b></nav>
 <main>
 <h1 id="deterministic-simulation-testing-a-design-sketch"><a href="#deterministic-simulation-testing-a-design-sketch">Deterministic simulation testing: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is implemented. It is
-written to find out whether <code>deox test</code> can run a concurrent program's
-tests so that a failing interleaving of its tasks is found by a seed,
-reproduced from it, and made small, and how much of the runtime that
-asks to replace.</p>
+<p>Status: a sketch, being built step by step. Step 1 of "How it would be
+built" is done, the rest is not decided; the <em>Done</em> paragraphs say
+what was built and how it is tested. It is written to find out whether
+<code>deox test</code> can run a concurrent program's tests so that a failing
+interleaving of its tasks is found by a seed, reproduced from it, and
+made small, and how much of the runtime that asks to replace.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>A concurrency bug is a schedule. The test that has it passes a
 thousand times and fails on the build machine; the failure prints a
@@ -319,7 +320,8 @@ and possible later over the same decision stream (Open questions).</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li><strong>A native single-threaded scheduler under a seed.</strong> <code>-DDX_SIM</code> in
+<li>
+<p><strong>A native single-threaded scheduler under a seed.</strong> <code>-DDX_SIM</code> in
 <code>runtime/deox.c</code> takes <code>deox_tasks.c</code>'s queue, sleepers, channels,
 select, wait groups and mutex over <code>dx_ctx_switch</code>, starts no other
 thread, draws the next task and <code>select</code>'s case from <code>DEOX_SCHED</code>.
@@ -327,7 +329,56 @@ Tests that touch the network are refused under it, saying so. Test:
 <code>TestSimRepeats</code> in <code>cmd/deox</code>, a program of fifty tasks over
 channels, select and a mutex, whose printed interleaving is the same
 for one seed run twice, once with address randomisation off and
-once on, and differs between seeds.</li>
+once on, and differs between seeds.</p>
+<p><em>Done.</em> The hosted runtime compiled with <code>-DDX_SIM</code> is the
+simulator's scheduler, and until <code>deox test -sched</code> exists (step 3)
+a program is built with it through the driver's compiler flags:
+<code>DEOX_CFLAGS=-DDX_SIM deox build -o prog main.dx</code>, then
+<code>DEOX_SCHED=N ./prog</code>. The flags are in the cache's keys, so the two
+runtimes sit side by side in it. Under <code>DX_SIM</code> the runtime starts
+no thread but the program's own: <code>dx_run</code> makes one proc and one
+worker, as a hosted build with <code>DEOX_WORKERS=1</code> has them, and runs
+<code>dx_sim_schedule</code> on the first thread in place of the workers'
+loop; there is no poller, no timer thread and so no monitor, and
+no resolver threads. A task is a hosted task: its stack comes from
+the stack pool, so the prologue check, <code>runtime.with_stack</code>,
+foreign calls and the panic trace are what they are in a hosted
+build, and it runs until it parks, yields or ends. The runnable
+tasks are an array in the order they were readied, and at each
+switch the next is drawn from it by the seed, one draw where there
+is a choice: a task readied by the one running is a candidate like
+any other, no likelier to run next. Channels, select and wait
+groups are the hosted code, whose locks nothing contends on one
+thread; the mutex is <code>deox_tasks.c</code>'s (taken, or the task waits its
+turn, and an unlock hands the lock to the first waiter), since the
+hosted lock's barging is a race between threads and its starvation
+bound is a millisecond of real time. <code>DEOX_SCHED</code> is the seed, a
+zero included and the value when it is unset; two streams are split
+from it, the schedule's and <code>select</code>'s, so that a program that
+selects once more shifts <code>select</code>'s draws and not the schedule's;
+<code>DEOX_SEED</code> is not read. The sleepers are the hosted timer heap
+without its thread, still on the real clock: the scheduler readies
+those that are due before each draw and sleeps the thread until the
+first when nothing can run, which step 2 replaces. A socket
+(<code>listen</code>, <code>dial</code>, <code>bind</code>) and a wait on a descriptor are refused
+with a panic that says the network is not simulated yet and to run
+the test without <code>-DDX_SIM</code>; with nothing runnable and nothing
+asleep the run is a deadlock and panics saying so, with the seed.
+A callback from a thread of C's own that readies a task panics too.
+An ordinary build is untouched: with <code>DX_SIM</code> undefined the
+preprocessed runtime is byte for byte what it was. Tested by
+<code>TestSimRepeats</code> in cmd/deox (<code>sim_test.go</code>): fifty tasks over two
+unbuffered channels, a <code>select</code> and a mutex, each printing what it
+did; one seed run twice prints the same 111 lines, seeds 7 and 8
+differ, and <code>DEOX_SCHED=0</code> and the variable unset agree. Every run
+is a new process under address-space randomisation, so the two
+agreeing already shows no address steers a decision; on Linux a
+third run is made with randomisation off through <code>setarch -R</code>
+where it is installed, and on macOS, which gives no supported way
+to start a child without it, the test says so and makes only the
+runs with it on. <code>TestSimRefusesNetwork</code> holds the two panics to
+their messages.</p>
+</li>
 <li><strong>The virtual clock.</strong> <code>dx_now_ns</code>, <code>dx_unix_ns</code>, <code>dx_sleep_ns</code>,
 <code>dx_sleep_or</code>; the deadlock report with the task dump; the bound on
 clock reads. Test: std/time's and std/context's tests pass under
