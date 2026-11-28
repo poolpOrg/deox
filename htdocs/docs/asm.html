@@ -28,7 +28,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: a sketch, not a decision. Nothing of it is built. It is
+<p>Status: a sketch, being built step by step. Step 1 of "How it would
+be built" is done, and its <em>Done</em> paragraph says what was built and
+how it is tested; the rest is not implemented. It is
 written to find out whether deoxlang can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -330,7 +332,8 @@ thing to guess.</li>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <p>Each step stands alone, with its own test:</p>
 <ol>
-<li><strong>Syntax and the checker.</strong> <code>asm</code> becomes a reserved word
+<li>
+<p><strong>Syntax and the checker.</strong> <code>asm</code> becomes a reserved word
 (internal/token, SYNTAX.md §2), the statement is parsed into an
 <code>ast.AsmStmt</code> (internal/parser), printed by <code>deox fmt</code>
 (internal/format), and known to the tree-sitter grammar
@@ -346,7 +349,43 @@ names step 2. SYNTAX.md §12 gains the form. Tests: every error
 above in internal/checker/testdata/err/asm.dx; ok/asm.dx, checked
 for <code>linux/amd64</code>, <code>linux/arm64</code> and <code>none/amd64</code>; the formatter's
 round trip over it; parser cases for each operand; the site in
-<code>TestCapsTravelWithCode</code>'s neighbours in caps_test.go.</li>
+<code>Info.Caps</code>.</p>
+<p><em>Done.</em> <code>asm</code> is a reserved word (<code>token.ASM</code>), and <code>parseAsm</code>
+(internal/parser) reads the statement into an <code>ast.AsmStmt</code> of
+<code>ast.AsmBlock</code>s, each a list of <code>ast.AsmItem</code>s in the order
+written: template lines, operands, a clobber list and the options.
+<code>deox fmt</code> prints a line per item and a block per architecture
+(<code>asmStmt</code>, internal/format), and the tree-sitter grammar has
+<code>asm_statement</code>, <code>asm_block</code> and <code>asm_operand</code>; vim, emacs and
+VS Code highlight the word. internal/checker/asm.go holds each
+architecture's registers, by their whole names, with the other
+names of each (<code>eax</code>, <code>w0</code>, <code>x10</code>) refused for the whole one and
+the registers no block may name (<code>rsp</code>, <code>rbp</code>, <code>rip</code>; <code>sp</code>, <code>xzr</code>,
+<code>x18</code>, <code>x29</code>, and <code>x30</code> as an input; <code>zero</code>, <code>sp</code>, <code>gp</code>, <code>tp</code>,
+<code>s0</code>). <code>rbx</code> and <code>x19</code> are accepted until step 2 settles them. It
+checks what the sections above say, with one more rule found on the
+way: <code>in(R) 5</code>, an untyped number, is refused, since nothing says
+which width the register holds; <code>5 as u64</code> is written. A local is
+assigned after the statement when every block writes it, which
+caught this sketch's first <code>ticks</code>, whose amd64 block wrote halves
+and its arm64 block the whole. A statement whose blocks all say
+<code>noreturn</code> ends its path, as a <code>return</code> does. The statement is a
+site of its own in <code>Info.Caps</code>, <code>asm amd64 arm64</code>, after the
+<code>unsafe</code> around it, which is charged as before. Both backends
+refuse it with <code>inline assembly is checked but not compiled yet
+(docs/asm.md, step 2)</code>. SYNTAX.md §2 and §12 and SPEC §2.7 say
+so. Tested by internal/checker/testdata/err/asm.dx, every error; by
+ok/asm.dx, every operand kind, a float in each float class, a
+pointer, a <code>@bits</code> struct, a C integer, numeric labels, secrets in
+and out, and a <code>noreturn</code> function, checked by <code>TestAsmTargets</code> for
+<code>linux/amd64</code>, <code>linux/arm64</code>, <code>none/amd64</code>, <code>darwin/arm64</code> and
+<code>linux/riscv64</code>, which also checks the errors for a target with no block and for
+<code>wasi/wasm32</code>; by <code>TestAsmIsASite</code>; by <code>TestAsm</code> in
+internal/parser; by the golden pair asm.input and asm.dx of
+internal/format and its round trip over the tree; by the
+tree-sitter corpus and its parse of every accepted file; and by
+<code>TestAsmNotCompiledYet</code> in internal/cgen.</p>
+</li>
 <li><strong>The C backend, amd64 and arm64.</strong> internal/cgen: the lowering
 above, explicit registers as local register variables, the red
 zone stepped over, tcc passed by. Settle <code>rbx</code> and <code>x19</code>, which

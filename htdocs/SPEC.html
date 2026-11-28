@@ -256,6 +256,18 @@ order less the release, and <code>fetch_add</code> wraps. Each call but a
 fence's is in <code>unsafe</code>, and the pointee is a number of at most 64
 bits, an integer for an atomic. <code>ffi.ptr_at[T](addr)</code> is the pointer
 to an address, and <code>ffi.address(p)</code> the address a pointer holds.</p>
+<p>What neither reaches, a special register, port I/O, a barrier or an
+instruction with no portable form, is written as inline assembly: an
+<code>asm</code> statement inside <code>unsafe</code>, with a block per architecture whose
+operands name the values it reads, the places it writes and the
+registers it changes (SYNTAX §12, docs/asm.md). The checker holds a
+block to its operands: their types fit their registers, outputs are
+mutable locals, a local is assigned after the statement when every
+block writes it, a block that reads a <code>Secret</code> writes only secrets
+(§4.6), and a build for an architecture with no block is an error.
+What the instructions do is the author's, as a C function's is.
+Implementation status: checked; neither backend compiles it yet
+(docs/asm.md, step 2).</p>
 <h3 id="28-deterministic-cleanup"><a href="#28-deterministic-cleanup">2.8 Deterministic cleanup</a></h3>
 <p>Because destruction happens when the last owner leaves scope, resource cleanup
 is a property of the type, not of the call site. A type declares its

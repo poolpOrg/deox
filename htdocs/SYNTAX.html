@@ -111,7 +111,7 @@ escapes, may span lines, cannot hold a <code>"</code>; <code>f"..."</code> with 
 interpolation (§19).</li>
 <li>Keywords (reserved): <code>fn let mut pub if else for while loop match
 return break continue spawn select case chan defer errdefer unsafe
-extern own ref weak discard or true false nil</code>. Using one
+asm extern own ref weak discard or true false nil</code>. Using one
 as a name is an error that says so. <code>var</code> is reserved too, so that a
 <code>var x = ...</code> is told it is written <code>let mut x = ...</code>.</li>
 <li>Contextual keywords: <code>with from in link borrow default where</code>, and
@@ -762,6 +762,41 @@ unsafe {
     if atomic.compare_swap(&amp;owner, 0, me, atomic.Order.AcqRel) { ... }
 }
 atomic.fence(atomic.Order.SeqCst)                   // no pointer: no unsafe</pre>
+<p>Inline assembly is an <code>asm</code> statement, in <code>unsafe</code>, with a block per
+architecture, <code>amd64</code>, <code>arm64</code> or <code>riscv64</code> (docs/asm.md). A block is
+its template, one or more strings joined by newlines and written
+first, then a line per operand, a <code>clobber(...)</code> of the registers it
+changes and does not output, and its <code>options(...)</code>:</p>
+<pre class="code">let mut t: u64
+unsafe {
+    asm {
+        amd64 {
+            "rdtsc"
+            "shl rdx, 32"
+            "or rax, rdx"
+            out("rax") t
+            clobber("rdx")
+            options(nomem, nostack)
+        }
+        arm64 {
+            "mrs {t}, cntvct_el0"
+            t = out(reg) t
+            options(nomem, nostack, preserves_flags)
+        }
+    }
+}</pre>
+<p>An operand is <code>in(R) e</code>, <code>out(R) p</code>, <code>lateout(R) p</code>, <code>inout(R) p</code> or
+<code>inout(R) e =&gt; p</code>, where <code>R</code> is a register class, <code>reg</code> or the float
+class (<code>xmm_reg</code>, <code>vreg</code>, <code>freg</code>), or one register by its whole name,
+<code>"rax"</code>, <code>"x0"</code>, <code>"a0"</code>, and <code>p</code> is a mutable local, a field of one, or
+<code>_</code> for a register the block loses. <code>name = in(reg) e</code> names an
+operand for the template, which writes <code>{name}</code>, or <code>{name:e}</code> with a
+modifier, and <code>{{</code> for a brace. The options are <code>nomem</code>, <code>readonly</code>,
+<code>nostack</code>, <code>preserves_flags</code> and <code>noreturn</code>; without them a block is
+taken to read and write memory, change the flags and use the stack.
+Every block is checked whatever the target; a target whose
+architecture has no block is an error. The instructions are Intel's
+on amd64. Labels are numeric, <code>1:</code> and <code>jnz 1b</code>.</p>
 <p>A C header is imported as a package: its path ends in <code>.h</code>, and what it
 declares is read by clang when the program is built (SPEC §9), so no
 declaration is written by hand.</p>
